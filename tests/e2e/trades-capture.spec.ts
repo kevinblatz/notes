@@ -713,3 +713,27 @@ test('words added to a receipt and not read yet are kept when he leaves the Log 
   await expect(page.getByTestId('capture-box')).toHaveCount(0)
   await expect.poll(async () => (await storedLog(app)).find((entry) => entry.id === id)?.data.rawText).toBe('long mes 6104 stop 6096 out 6120 felt calm')
 })
+
+test('Undo on the receipt after another entry was trashed: the fills go, the receipt says so, and Ctrl+Z still brings the other entry back', async () => {
+  const { app, page } = await openJournal({ entries: true })
+  await log(page, SINGLE)
+  await expect(page.getByTestId('receipt-undo')).toBeVisible()
+  const id = await page.getByTestId('capture-box').getAttribute('data-receipt')
+  const other = logRows(page).nth(3)
+  await other.click()
+  await expect(page.getByTestId('entry-page')).toBeVisible()
+  await page.getByTestId('entry-trash').click()
+  await expect(page.getByTestId('entry-page')).toHaveCount(0)
+  const trashed = (await storedLog(app)).length
+  await page.getByTestId('receipt-undo').click()
+  await expect(receiptLine(page)).toHaveText('Taken back. Your words are saved as typed.')
+  await expect(page.getByTestId('receipt-undo')).toHaveCount(0)
+  await expect.poll(async () => (await storedLog(app)).find((entry) => entry.id === id)?.data.instrument).toBeNull()
+  // The trash is still the step Ctrl+Z takes back, once.
+  await page.getByTestId('receipt-done').click()
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await storedLog(app)).length).toBe(trashed + 1)
+  await page.keyboard.press('Control+z')
+  await page.waitForTimeout(400)
+  expect((await storedLog(app)).find((entry) => entry.id === id)?.data.instrument).toBeNull()
+})

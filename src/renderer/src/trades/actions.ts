@@ -456,6 +456,27 @@ export async function undoJournal(): Promise<void> {
   if (await updateEntry(step.id, () => step.before)) announce(`${step.label} undone.`)
 }
 
+/**
+ * Take back one entry's step by its label, and that entry's later steps with it, even when steps
+ * on other entries lie above it on the stack (those stay, in order). The receipt's Undo uses it.
+ * Resolves false when the step is no longer on the stack or the write failed.
+ */
+export async function undoEntryStep(id: string, label: string): Promise<boolean> {
+  const { undo } = getTrades()
+  let at = -1
+  for (let index = undo.length - 1; index >= 0 && at < 0; index--) {
+    const step = undo[index]!
+    if (step.kind === 'data' && step.id === id && step.label === label) at = index
+  }
+  const step = undo[at]
+  if (!step || step.kind !== 'data') return false
+  setTrades({ undo: undo.filter((other, index) => index < at || !(other.kind === 'data' && other.id === id)) })
+  if (!entryById(id)) return false
+  const ok = await updateEntry(id, () => step.before)
+  if (ok) announce(`${step.label} undone.`)
+  return ok
+}
+
 // ---------------------------------------------------------------- the config
 
 let configStored: JournalConfig | null = null

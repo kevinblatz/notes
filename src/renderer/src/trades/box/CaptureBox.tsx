@@ -35,7 +35,7 @@ import { useEscape } from '../../lib/escape'
 import { ACCEPT_ATTRIBUTE, imageFilesFrom } from '../../lib/images'
 import { loadSpelling, useSpeller } from '../../lib/spelling'
 import { registerFlusher } from '../../state/actions'
-import { addShots, draftText, openEntry, saveConfig, setBoxReceipt, setDraftText, submitDraft, undoJournal, updateDraft, updateEntry } from '../actions'
+import { addShots, draftText, openEntry, saveConfig, setBoxReceipt, setDraftText, submitDraft, undoEntryStep, updateDraft, updateEntry } from '../actions'
 import { DayMenu } from '../facts/DayMenu'
 import { FactSheet } from '../facts/FactSheet'
 import { clearFlash, flashKeys, pointAt, useLitKeys } from '../facts/light'
@@ -437,16 +437,9 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   const undoFill = async (): Promise<void> => {
     if (!receipt?.undo) return
     const { id, undo: label, before } = receipt
-    let done = false
-    // Later steps on this entry (a chip taken, a value changed) go first: the stack stays in order.
-    for (let step = 0; step < 40 && !done; step++) {
-      const stack = getTrades().undo
-      const top = stack[stack.length - 1]
-      if (!top || top.kind !== 'data' || top.id !== id) break
-      await undoJournal()
-      done = top.label === label
-    }
-    if (!done) await updateEntry(id, () => before)
+    // The fill and this entry's later steps (a chip taken, a value changed) go together; steps on
+    // other entries stay on the stack for Ctrl+Z.
+    if (!(await undoEntryStep(id, label))) await updateEntry(id, () => before)
     pointAt(id, [])
     field.current?.focus({ preventScroll: true })
   }
