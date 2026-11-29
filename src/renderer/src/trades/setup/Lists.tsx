@@ -6,13 +6,14 @@
  * would both answer to is pointed out quietly, never refused.
  */
 import { Archive } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { DEFAULT_CONFLUENCES, DEFAULT_MISTAKES, DEFAULT_SETUPS, DEFAULT_STATES } from '@shared/trades/defaults'
 import type { ListItem } from '@shared/trades/types'
 import { IconButton, Segmented } from '../../components/ui'
 import { newId } from '../../lib/ids'
 import { useConfig } from '../select'
-import { isStartingList, LIST_KEYS, LIST_NAMES, listClashes, oneLine, resetList, withItem, withNewItem, type Clash, type ListKey } from './model'
+import { useTrades } from '../store'
+import { isStartingList, LIST_KEYS, LIST_NAMES, listClashes, oneLine, openingList, resetList, withItem, withNewItem, type Clash, type ListKey } from './model'
 import { change } from './save'
 import { AddLine, AliasField, Fold, ResetLine, SectionHead, SetupText } from './parts'
 
@@ -51,7 +52,15 @@ function ItemRow({ list, item, clashes }: { list: ListKey; item: ListItem; clash
 
 export function ListsSection() {
   const config = useConfig()
-  const [list, setList] = useState<ListKey>(lastList)
+  // A picker's "Edit list…" names its list (`openSetup('lists', list)`); otherwise the one shown last.
+  const asked = useTrades((s) => s.setupList)
+  const [list, setList] = useState<ListKey>(() => (lastList = openingList(asked, lastList)))
+  useEffect(() => {
+    if (asked === null) return
+    lastList = asked
+    setList(asked)
+    setAlready(null)
+  }, [asked])
   const [already, setAlready] = useState<string | null>(null)
   const names = LIST_NAMES[list]
   const items = config[list]

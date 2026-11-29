@@ -20,6 +20,7 @@ import {
   listClashes,
   moved,
   namesFor,
+  openingList,
   nextColor,
   parseSize,
   readKey,
@@ -221,6 +222,11 @@ describe('also written as', () => {
 })
 
 describe('list items', () => {
+  it('Lists opens on the list a picker named, else on the one seen last', () => {
+    expect(openingList('confluences', 'setups')).toBe('confluences')
+    expect(openingList(null, 'mistakes')).toBe('mistakes')
+  })
+
   it('adds a new name; a name already there is not added twice, and an archived one comes back', () => {
     const config = defaultJournalConfig()
     const added = withNewItem(config, 'setups', 'mine', '  breaker   retest ')
