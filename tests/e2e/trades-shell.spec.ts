@@ -220,7 +220,9 @@ test('words typed in the box are kept as a draft through a restart, and Enter st
   const third = await start({ dataDir })
   await openTrades(third.page)
   await expect(logRows(third.page)).toHaveCount(1)
-  await expect(logRows(third.page).first()).toContainText('long mes off the 5m fvg after the sweep, tp hit')
+  // The row shows what was read from his words: the market and the R.
+  await expect(logRows(third.page).first()).toContainText('MES')
+  await expect(logRows(third.page).first()).toContainText('+2R')
   await expect(boxInput(third.page)).toHaveValue('')
   // The row opens the entry's page; Esc goes back to the Log.
   await logRows(third.page).first().click()
