@@ -115,9 +115,12 @@ describe('backup format version 2', () => {
       [entryId(5), false, true]
     ])
     expect(reader.journal.config).toEqual(SOURCE_CONFIG)
-    expect(summarize(new Library(tempDir()), reader)).toMatchObject({
+    // Closed again below: Windows will not remove a folder whose database is still open.
+    const empty = new Library(tempDir())
+    expect(summarize(empty, reader)).toMatchObject({
       noteCount: 2, entryCount: 3, trashedEntryCount: 1, attachmentCount: 3, missingAttachments: 0, overlappingNotes: 0, overlappingEntries: 0, currentNoteCount: 0, currentEntryCount: 0, warnings: []
     })
+    empty.close()
     reader.close()
     lib.close()
   })
