@@ -123,6 +123,9 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   const entry = useEntry(receipt?.id ?? null)
   const receiptRef = useRef(receipt)
   receiptRef.current = receipt
+  // What the field holds, also once React has let go of the field (the box going away with the Log).
+  const textRef = useRef(text)
+  textRef.current = text
   const fillStands = useTrades((s) => receipt !== null && receipt.undo !== null && s.undo.some((step) => step.kind === 'data' && step.id === receipt.id && step.label === receipt.undo))
   const lit = useLitKeys(receipt?.id ?? null)
 
@@ -176,9 +179,9 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   /** Words typed into a receipt and not read yet: saved into its entry (closing, hiding, quitting). */
   const keepReceiptWords = useCallback((): Promise<boolean> => {
     const shown = receiptRef.current
-    const typed = field.current?.value
+    const typed = field.current?.value ?? textRef.current
     const current = shown ? entryById(shown.id) : null
-    if (!shown || !current || typed === undefined || typed === current.data.rawText || typed.trim() === '') return Promise.resolve(true)
+    if (!shown || !current || typed === current.data.rawText || typed.trim() === '') return Promise.resolve(true)
     return readInto(shown.id, typed, true)
   }, [readInto])
   useEffect(() => registerFlusher(keepReceiptWords), [keepReceiptWords])

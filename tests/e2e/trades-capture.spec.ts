@@ -701,3 +701,15 @@ test('the three themes: the receipt is drawn from the theme’s own tokens', asy
     expect(seen.frame, `${theme} frame`).toBe(seen.sheet)
   }
 })
+
+test('words added to a receipt and not read yet are kept when he leaves the Log for another view', async () => {
+  const { app, page } = await openJournal({ accounts: true })
+  await log(page, 'long mes 6104 stop 6096')
+  const id = (await storedLog(app))[0]!.id
+  await boxInput(page).press('End')
+  await page.keyboard.insertText(' out 6120 felt calm')
+  // Straight to the Calendar: the Log, and the box with it, go away.
+  await page.getByTestId('trades-tab-calendar').click()
+  await expect(page.getByTestId('capture-box')).toHaveCount(0)
+  await expect.poll(async () => (await storedLog(app)).find((entry) => entry.id === id)?.data.rawText).toBe('long mes 6104 stop 6096 out 6120 felt calm')
+})
