@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { entryNet } from '@shared/trades/math'
-import { applySuggestions, chooseAlternative, dismissSuggestion, newEntryData, provenanceOf, readInto, ruleFromWords, setByHand, settleDefaults, takeBack, withdrawKeys } from '@shared/trades/reader/apply'
+import { applySuggestions, chooseAlternative, dismissSuggestion, hasTradeFacts, newEntryData, provenanceOf, readInto, ruleFromWords, setByHand, settleDefaults, takeBack, withdrawKeys } from '@shared/trades/reader/apply'
 import { readEntry, reconcile, type Field, type Suggestion } from '@shared/trades/reader/read'
 import type { Account, EntryData, JournalConfig, Leg } from '@shared/trades/types'
 import { ACCOUNTS, CORPUS, GROUPS } from './corpus'
@@ -112,6 +112,38 @@ describe('defaults that wait for the reading', () => {
       expect(data.contracts, text).toBeNull()
       expect(data.origins.contracts, text).toBeUndefined()
     }
+  })
+
+  it('drops last time’s accounts, size and instrument when the words hold no trade at all; the day and the rules stay', () => {
+    for (const text of ['honestly idk whats wrong with me today, felt anxous all morning ... tired, didnt sleep good', 'rough day mentally, frustrated with myself', 'just a note: need to journal more']) {
+      const data = settled(text, 'MES', { ...start(), rawText: text })
+      expect([data.legs, data.contracts, data.instrument, data.origins.instrument], text).toEqual([[], null, null, undefined])
+      expect(data.day, text).toBe(start().day)
+      expect(data.rules, text).toEqual(start().rules)
+    }
+    // Through the step behind Enter: his feelings are filled, nothing else.
+    const read = readInto({ ...start(), rawText: 'honestly idk whats wrong with me today, felt anxous all morning ... tired, didnt sleep good' }, journalContext(cfg, [], { lastInstrument: 'MES' }), cfg, counter())
+    expect([read.data.legs, read.data.instrument, read.data.contracts]).toEqual([[], null, null])
+    expect(read.data.states.map((state) => state.id)).toEqual(['anxious', 'tired'])
+    // One fact of a trade, read or typed by hand, keeps them.
+    expect(settled('felt anxious, took a long at 6104', 'MES', { ...start(), rawText: 'felt anxious, took a long at 6104' }).legs.map((item) => item.accountId)).toEqual(['apex1', 'apex2'])
+    expect(settled('felt anxious all morning', 'MES', { ...setByHand(start(), 'direction', 'long'), rawText: 'felt anxious all morning' }).legs.map((item) => item.accountId)).toEqual(['apex1', 'apex2'])
+    // An empty paragraph (a picture only) keeps them too.
+    expect(settled('').legs.map((item) => item.accountId)).toEqual(['apex1', 'apex2'])
+  })
+
+  it('tells whether an entry holds a trade fact, leaving defaults, the day, rules and feelings out', () => {
+    const cfg = configWithAccounts()
+    const carried = newEntryData(NOW, cfg, blankData({ contracts: 2, legs: [leg('leg-old-1', 'apex1')] }), counter('new'))
+    expect(hasTradeFacts(carried)).toBe(false)
+    expect(hasTradeFacts({ ...carried, instrument: 'MES', origins: { ...carried.origins, instrument: { from: 'default' } } })).toBe(false)
+    expect(hasTradeFacts({ ...carried, states: [{ id: 'anxious', phase: null }], mistakes: [{ id: 'chased' }], rules: carried.rules.map((rule) => ({ ...rule, answer: 'followed' as const })) })).toBe(false)
+    expect(hasTradeFacts({ ...carried, instrument: 'MES', origins: { ...carried.origins, instrument: words('instrument:MES') } })).toBe(true)
+    expect(hasTradeFacts({ ...carried, entryMin: 600 })).toBe(true)
+    expect(hasTradeFacts({ ...carried, kind: 'run', origins: { ...carried.origins, kind: words('kind:run') } })).toBe(true)
+    expect(hasTradeFacts({ ...carried, confluences: [{ id: 'fvg', tf: null }] })).toBe(true)
+    expect(hasTradeFacts({ ...carried, legs: [leg('mine', 'pa1')] })).toBe(true)
+    expect(hasTradeFacts({ ...carried, contracts: 3, origins: { ...carried.origins, contracts: words('contracts:3') } })).toBe(true)
   })
 
   it('never drops legs or a size he set by hand', () => {

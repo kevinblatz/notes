@@ -2520,5 +2520,21 @@ export const CORPUS: Case[] = [
       'high accounts:ids:apex1,apex2 «e1 … e2»',
       'high leg:copier-missed:pa1 «copier … fire … PA1»',
     ],
-    never: ['leg:copier-missed:pa1,apex1', 'leg:copier-missed:apex1', 'missed'] }
+    never: ['leg:copier-missed:pa1,apex1', 'leg:copier-missed:apex1', 'missed'] },
+  { name: 'F22 how he feels, no trade', proves: '"felt anxous all morning ... tired, didnt sleep good": feelings only, no market, no account, not a trade not taken', text: 'honestly idk whats wrong with me today, felt anxous all morning ... tired, didnt sleep good', ctx: SAMPLE, expect: [
+      'high mindset:anxious «anxous»',
+      'high mindset:tired «tired … didnt sleep»',
+    ],
+    never: ['instrument', 'direction', 'accounts', 'leg', 'missed', 'kind', 'outcome', 'rule'] },
+  { name: 'F23 a rough day in the head', proves: 'feelings about the day are no trade', text: 'rough day mentally. kept second guessing everything, frustrated with myself', ctx: SAMPLE, expect: [
+      'high mindset:hesitant «second guessing»',
+      'high mindset:frustrated «frustrated»',
+    ],
+    never: ['instrument', 'accounts', 'missed', 'outcome'] },
+  { name: 'F24 a note to himself', proves: 'a reminder with no trade in it reads as nothing', text: 'just a note: need to journal more and stop overthinking lol', ctx: SAMPLE, expect: [
+    ],
+    never: [''] },
+  { name: 'F25 before the open', proves: '"ready for the open": no session, no trade', text: 'feeling good today, slept 8 hours, ready for the open', ctx: SAMPLE, expect: [
+    ],
+    never: [''] }
 ]

@@ -874,6 +874,28 @@ export function newEntryData(now: number, config: JournalConfig, lastEntryWithLe
   return data
 }
 
+/** What makes words a trade (spec 3.3): an instrument, a direction, a price, a time, a result, a setup, a confluence, a size or an account. */
+const FACT_FIELDS: ReadonlySet<Field> = new Set<Field>([
+  'kind', 'instrument', 'direction', 'setup', 'confluence', 'entryPrice', 'stopPrice', 'targetPrice', 'exitPrice', 'stopDistance', 'resultPoints',
+  'entryTime', 'exitTime', 'window', 'tradeCount', 'winners', 'losers', 'breakevens', 'outcome', 'r', 'risk', 'accounts', 'leg', 'contracts', 'pnl'
+])
+const FACT_SCALARS: readonly ScalarField[] = [
+  'kind', 'instrument', 'direction', 'setup', 'entryPrice', 'stopPrice', 'targetPrice', 'exitPrice', 'stopDistance', 'resultPoints',
+  'entryMin', 'exitMin', 'window', 'tradeCount', 'winners', 'losers', 'breakevens', 'outcome', 'r', 'risk', 'contracts'
+]
+
+/**
+ * Does the entry hold anything that makes it a trade: an instrument, a direction, a price, a time,
+ * a result, a setup, a confluence, a size or an account, read or set by hand? Defaults (last time's
+ * accounts and instrument, today) do not count, and neither do the day, rules, feelings or mistakes.
+ * "honestly idk whats wrong with me today" holds none.
+ */
+export function hasTradeFacts(data: EntryData): boolean {
+  const own = (origin: { from: string } | undefined): boolean => origin?.from !== 'default'
+  if (FACT_SCALARS.some((field) => !isEmptyScalar(data, field) && own(data.origins[field]))) return true
+  return data.confluences.some((item) => own(item.origin)) || data.legs.some((leg) => own(leg.origin))
+}
+
 const PRICE_FIELDS: ReadonlySet<Field> = new Set<Field>(['entryPrice', 'stopPrice', 'targetPrice', 'exitPrice'])
 const SIZE_FIELDS: ReadonlySet<Field> = new Set<Field>(['accounts', 'leg', 'contracts'])
 
@@ -894,18 +916,21 @@ function pricesRead(reading: Reading): number[] {
  *   legs, contracts   last time's accounts and size go when the paragraph says anything about
  *                     accounts or size, at any confidence; an account that did not take it
  *                     ("copier didnt fire on the PA") alone keeps them, and gets its status on
- *                     its own leg when applied; a trade not taken (missed offered) has none;
+ *                     its own leg when applied; a trade not taken (missed offered) has none, and
+ *                     neither has a paragraph with no trade fact in it (`hasTradeFacts`);
  *   instrument        the last entry's instrument is put in (dim) only when the paragraph names
- *                     none, offers no choice of one, and every price read fits its range; a
+ *                     none, offers no choice of one, holds some trade fact, and every price read fits its range; a
  *                     default put in earlier goes when that stops being true.
  * Values from words and by hand are never touched. Call it before applying the reading.
  */
 export function settleDefaults(data: EntryData, reading: Reading, lastInstrument: string | null, config?: Pick<JournalConfig, 'rules' | 'profile'>, options?: ApplyOptions): EntryData {
   const draft = structuredClone(data)
   // An account that did not take it says nothing about the others: last time's accounts stay, and that one gets its status.
-  // A trade he did not take ("didnt take it", offered as missed) is on no account.
+  // A trade he did not take ("didnt take it", offered as missed) is on no account; words with no trade in
+  // them at all ("felt anxious all morning") are on no account and no market.
   const notTaken = reading.suggestions.some((suggestion) => suggestion.field === 'missed')
-  if (notTaken || reading.suggestions.some((suggestion) => SIZE_FIELDS.has(suggestion.field) && !(suggestion.field === 'leg' && isStatusKey(suggestion.key)))) {
+  const noTrade = draft.rawText.trim() !== '' && !reading.suggestions.some((suggestion) => FACT_FIELDS.has(suggestion.field)) && !hasTradeFacts(draft)
+  if (notTaken || noTrade || reading.suggestions.some((suggestion) => SIZE_FIELDS.has(suggestion.field) && !(suggestion.field === 'leg' && isStatusKey(suggestion.key)))) {
     draft.legs = draft.legs.filter((leg) => leg.origin?.from !== 'default')
     if (draft.origins.contracts?.from === 'default') emptyScalar(draft, 'contracts', DEFAULT_TIME_ZONE)
   }
@@ -917,8 +942,8 @@ export function settleDefaults(data: EntryData, reading: Reading, lastInstrument
     return !!band && prices.every((price) => price >= band[0] * 100 && price <= band[1] * 100)
   }
   // A default put in at an earlier reading stays while it still holds; it is never swapped for a newer "last instrument".
-  if (draft.origins.instrument?.from === 'default' && (named || !fits(draft.instrument))) emptyScalar(draft, 'instrument', DEFAULT_TIME_ZONE)
-  if (draft.instrument === null && !draft.origins.instrument && last !== null && !named && fits(last) && !draft.reader.dismissed.includes(defaultMarker('instrument'))) {
+  if (draft.origins.instrument?.from === 'default' && (named || noTrade || !fits(draft.instrument))) emptyScalar(draft, 'instrument', DEFAULT_TIME_ZONE)
+  if (draft.instrument === null && !draft.origins.instrument && last !== null && !named && !noTrade && fits(last) && !draft.reader.dismissed.includes(defaultMarker('instrument'))) {
     draft.instrument = last
     draft.origins.instrument = { from: 'default' }
   }
