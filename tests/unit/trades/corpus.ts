@@ -2384,5 +2384,44 @@ export const CORPUS: Case[] = [
       'medium leg:skipped:pa «skipped … PA»',
       'high outcome:win «hit tp»',
     ],
-    never: ['accounts', 'missed'] }
+    never: ['accounts', 'missed'] },
+  { name: 'F5 a trade he did not take', proves: '"didnt take the judas swing short at 9:35 ... wouldve been +3r": offered as not taken; no rule, no In time, no direction, no result', text: 'didnt take the judas swing short at 9:35, saw the sweep of bsl and mss on 1m but hesitated. wouldve been +3r', ctx: SAMPLE, expect: [
+      'medium missed:true «didnt take the … wouldve been»',
+      'medium timeframe:1m «1m»',
+      'medium confluence:sweep «sweep»',
+      'medium confluence:bsl «bsl»',
+      'medium confluence:mss@1m «mss»',
+      'high mindset:hesitant «hesitated»',
+    ],
+    never: ['rule', 'entryTime', 'direction', 'r:', 'outcome', 'kind', 'high confluence', 'accounts', 'leg'] },
+  { name: 'F6 seen, then passed on it', proves: '"saw a short on es at 6120 at 10:05 but passed on it": "it" is the short; nothing of it is filled', text: 'saw a short on es at 6120 at 10:05 but passed on it', ctx: SAMPLE, expect: [
+      'medium missed:true «passed on it»',
+    ],
+    never: ['entryTime', 'entryPrice', 'direction', 'high instrument', 'high missed'] },
+  { name: 'F7 what it would have been', proves: '"would have been 2r. sat on my hands": a trade not taken, its setup offered', text: 'the silver bullet at 10:10 off the 5m fvg after the ssl sweep, would have been 2r. sat on my hands', ctx: SAMPLE, expect: [
+      'medium missed:true «would have been»',
+      'medium timeframe:5m «5m»',
+      'medium setup:silver-bullet «silver bullet»',
+      'medium confluence:fvg@5m «5m fvg»',
+      'medium confluence:ssl «ssl»',
+      'medium confluence:sweep «sweep»',
+    ],
+    never: ['rule', 'entryTime', 'r:', 'outcome', 'high'] },
+  { name: 'F8 did not take the trade, sat it out', proves: '"did not take the trade ... sat it out": not taken, nothing of nq filled', text: 'did not take the trade, nq looked choppy. sat it out', ctx: SAMPLE, expect: [
+      'medium missed:true «did not take … sat it out»',
+    ],
+    never: ['instrument', 'mindset', 'rule'] },
+  { name: 'F9 a trade not taken on one account only', proves: '"didnt take it on the personal" is an account left out, never a trade not taken', text: 'long es 6100 on apex eval 1, didnt take it on the personal', ctx: SAMPLE, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'high entryPrice:610000 «long es 6100»',
+      'high accounts:ids:e1 «apex eval 1»',
+      'medium leg:skipped:own «take … personal»',
+    ],
+    never: ['missed'] },
+  { name: 'F10 took it, did not hold it', proves: '"didnt take it to tp" is how he managed it, not a trade not taken', text: 'took it at 6100 but didnt take it to tp, out 6108', ctx: SAMPLE, expect: [
+      'high entryPrice:610000 «took it at 6100»',
+      'high exitPrice:610800 «out 6108»',
+    ],
+    never: ['missed'] }
 ]

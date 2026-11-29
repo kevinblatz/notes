@@ -451,7 +451,7 @@ function vocabulary(ctx: ReaderContext, table: PhraseTable): Set<string> {
     for (const entry of entries) for (const token of entry.tokens) words.add(token)
   }
   const lists = [
-    LX.NEG_FORWARD, LX.NEG_SHORT, LX.NEG_BACKWARD, LX.COUNTERFACTUAL, LX.COUNTERFACTUAL_NEG, LX.HYPOTHETICAL, LX.HYPOTHETICAL_SENTENCE, LX.ALMOST, LX.HEDGES, LX.MISSED,
+    LX.NEG_FORWARD, LX.NEG_SHORT, LX.NEG_BACKWARD, LX.COUNTERFACTUAL, LX.COUNTERFACTUAL_NEG, LX.HYPOTHETICAL, LX.HYPOTHETICAL_SENTENCE, LX.ALMOST, LX.HEDGES, LX.MISSED, LX.MISSED_RESULT,
     LX.GENERAL_SENTENCE, LX.GENERAL_CLAUSE, LX.PSEUDO_TRIGGERS, LX.ENTRY_CUES, LX.EXIT_CUES, LX.STOP_CUES, LX.TARGET_CUES, LX.MONEY_UP, LX.MONEY_DOWN, LX.MONEY_NEUTRAL,
     LX.TRADE_NOUNS, LX.CONTRACT_NOUNS, LX.ACCOUNT_NOUNS, LX.TRADE_VERBS, LX.SWEEP_VERBS, LX.SWEEP_OBJECTS, LX.CLAUSE_STARTERS, LX.RISK_CUES, LX.SIZE_CUES, LX.POINT_NOUNS, LX.TICK_NOUNS,
     ...Object.values(LX.RULE_CONCEPTS), ...Object.values(LX.PHASE_CUES), LX.PLANNED_RR.words, LX.PLANNED_RR.got, LX.NOT_PNL_AFTER
@@ -796,7 +796,13 @@ const TRIGGERS = {
   generalClause: phrases(LX.GENERAL_CLAUSE)
 }
 const HEDGE_CLOSERS = LX.HEDGE_CLOSERS.split('|').map((phrase) => phrase.split(' '))
-const MISSED_WHOLE_CLAUSE = new Set(['sat', 'stayed', 'sidelined', 'on', "didn't", 'no'])
+const MISSED_WHOLE_CLAUSE = new Set(['sat', 'stayed', 'sidelined', 'on', "didn't", 'no', 'did', 'passed'])
+const TAKE_DENIED = new Set(["didn't", 'did'])
+/** A missed cue that ends on one of these points back at the sentence before it ("but passed on it")... */
+const MISSED_BACK = new Set(['it', 'that', 'this'])
+/** ... when the clause ends there, or only these follow. */
+const MISSED_BACK_AFTER = new Set(['tho', 'though', 'today', 'again', 'either', 'lol', 'smh', 'ngl', 'tbh', 'because', 'bc', 'cause', 'cuz'])
+const MISSED_RESULT = phrases(LX.MISSED_RESULT)
 const LABEL_OPENERS = new Set(['rule', 'rules', 'lesson', 'lessons', 'reminder', 'takeaway', 'note'])
 const STUDY = new Set(LX.STUDY_WORDS.split('|'))
 
@@ -853,7 +859,23 @@ function modalityFlags(toks: Tok[], hits: Hit[], text = ''): number[] {
   // "idk either way i longed it": the doubt is about what came before.
   pass(TRIGGERS.hedge, (i, n) => mark(clauseStart(i), wordsFollow(toks, i + n - 1, HEDGE_CLOSERS) > 0 ? i + n - 1 : clauseEnd(i), HEDGE))
   pass(TRIGGERS.soft, (i) => mark(clauseStart(i), clauseEnd(i), SOFT))
-  pass(TRIGGERS.missed, (i, n) => (MISSED_WHOLE_CLAUSE.has(toks[i]!.norm) ? mark(clauseStart(i), clauseEnd(i), MISSED) : mark(i + n, Math.min(clauseEnd(i), i + n + 7), MISSED)))
+  pass(TRIGGERS.missed, (i, n) => {
+    // "didnt take it on the personal": an account left out (resolveLegStatus), not a trade not taken.
+    if (TAKE_DENIED.has(toks[i]!.norm) && toks[i + n]?.norm === 'on' && toks[i + n]!.clause === toks[i]!.clause) {
+      mark(i + 1, Math.min(clauseEnd(i), i + 6), NEG)
+      return
+    }
+    if (MISSED_WHOLE_CLAUSE.has(toks[i]!.norm)) mark(clauseStart(i), clauseEnd(i), MISSED)
+    else mark(i + n, Math.min(clauseEnd(i), i + n + 7), MISSED)
+    // "saw a short at 6120 but passed on it", "the judas at 9:35, didnt take it": "it" is what the sentence said before.
+    const last = toks[i + n - 1]!
+    const after = toks[i + n]
+    if (MISSED_BACK.has(last.norm) && (!after || after.sentence !== last.sentence || after.clause !== last.clause || MISSED_BACK_AFTER.has(after.norm))) {
+      let start = i
+      while (start > 0 && toks[start - 1]!.sentence === toks[i]!.sentence) start--
+      mark(start, clauseEnd(i), MISSED)
+    }
+  })
   pass(TRIGGERS.neg, (i, n) => mark(i + n, Math.min(clauseEnd(i), i + n + 5), NEG))
   pass(TRIGGERS.negShort, (i, n) => mark(i + n, Math.min(clauseEnd(i), i + n + 2), NEG))
   pass(TRIGGERS.hypSentence, (i) => {
@@ -3504,8 +3526,15 @@ class Read {
       if ((this.flags[i] ?? 0) & NEG && !phrase.some((part) => NEG_WORDS.has(part))) return
       spans.push(this.span(i, i + phrase.length - 1))
     })
+    // "wouldve been +3r": a result he would have had, with no trade of his own beside it.
+    this.toks.forEach((tok, i) => {
+      const phrase = MISSED_RESULT.find((parts) => parts.every((part, offset) => this.toks[i + offset]?.norm === part && this.toks[i + offset]!.sentence === tok.sentence))
+      if (phrase && !((this.flags[i] ?? 0) & (HYP | ALMOST | GENERAL))) spans.push(this.span(i, i + phrase.length - 1))
+    })
     if (spans.length === 0) return
-    this.add('missed', 'true', true, 'Did not take it', 'medium', spans, 'missed')
+    this.add('missed', 'true', true, 'Did not take it', 'medium', mergeSpans(spans), 'missed')
+    // A trade not taken follows no rule and breaks none.
+    for (const suggestion of [...this.out.values()]) if (suggestion.field === 'rule' || suggestion.field === 'rulesAll') this.out.delete(suggestion.key)
     for (const suggestion of [...this.out.values()]) if (talk(suggestion)) this.out.delete(suggestion.key)
     // What he watched and did not take is offered with it, never filled: no trade of his own stands behind it.
     const IDEA = new Set<Field>(['instrument', 'bias', 'session', 'timeframe', 'setup', 'confluence'])

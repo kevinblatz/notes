@@ -570,7 +570,9 @@ export const HEDGE_CLOSERS = 'either way|regardless|anyway|anyways|whatever|but'
 /** Before a number (or "~6090", "6090ish") these say it is rough: a price or a time said so is offered, never filled. */
 export const ROUGH_PREV = 'around|about|roughly|approx|approximately|like|abt|bout|round'
 /** In the market, without the trader. */
-export const MISSED = "missed|missing|miss|sat out|stayed out|sidelined|on the sidelines|didn't trade|didn't take a trade|didn't take the trade|didn't take that trade|didn't take this trade|no trade|no trades"
+export const MISSED = "missed|missing|miss|sat out|sat it out|sat this one out|stayed out|sidelined|on the sidelines|didn't trade|didn't take a trade|didn't take the trade|didn't take that trade|didn't take this trade|didn't take it|didn't take that|didn't take this|didn't take the|did not take|didn't get in|didn't enter|passed on|passed on it|no trade|no trades"
+/** A result he would have had: a trade not taken when nothing else in the paragraph is a trade of his own ("wouldve been +3r"). */
+export const MISSED_RESULT = "would've been|would have been|woulda been|would of been|could've been|could have been|coulda been"
 /** A rule or a habit stated, not what happened in this trade. To the end of the sentence. */
 export const GENERAL_SENTENCE = 'my rule is|my rules are|rule is|rules are|i know my rule|lesson|lessons|reminder|takeaway|takeaways|remember'
 /** ... to the end of the clause. */

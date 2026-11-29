@@ -894,7 +894,7 @@ function pricesRead(reading: Reading): number[] {
  *   legs, contracts   last time's accounts and size go when the paragraph says anything about
  *                     accounts or size, at any confidence; an account that did not take it
  *                     ("copier didnt fire on the PA") alone keeps them, and gets its status on
- *                     its own leg when applied;
+ *                     its own leg when applied; a trade not taken (missed offered) has none;
  *   instrument        the last entry's instrument is put in (dim) only when the paragraph names
  *                     none, offers no choice of one, and every price read fits its range; a
  *                     default put in earlier goes when that stops being true.
@@ -903,7 +903,9 @@ function pricesRead(reading: Reading): number[] {
 export function settleDefaults(data: EntryData, reading: Reading, lastInstrument: string | null, config?: Pick<JournalConfig, 'rules' | 'profile'>, options?: ApplyOptions): EntryData {
   const draft = structuredClone(data)
   // An account that did not take it says nothing about the others: last time's accounts stay, and that one gets its status.
-  if (reading.suggestions.some((suggestion) => SIZE_FIELDS.has(suggestion.field) && !(suggestion.field === 'leg' && isStatusKey(suggestion.key)))) {
+  // A trade he did not take ("didnt take it", offered as missed) is on no account.
+  const notTaken = reading.suggestions.some((suggestion) => suggestion.field === 'missed')
+  if (notTaken || reading.suggestions.some((suggestion) => SIZE_FIELDS.has(suggestion.field) && !(suggestion.field === 'leg' && isStatusKey(suggestion.key)))) {
     draft.legs = draft.legs.filter((leg) => leg.origin?.from !== 'default')
     if (draft.origins.contracts?.from === 'default') emptyScalar(draft, 'contracts', DEFAULT_TIME_ZONE)
   }
