@@ -9,7 +9,8 @@
  *   updateEntry(id, recipe, opts)    THE way to change an entry (the draft included): `recipe` gets the current
  *                                    EntryData and returns the next (return the same object for "no change").
  *                                    Shown at once, written in order, rolled back with a toast when the write
- *                                    fails. `opts.undoLabel` makes it one Ctrl+Z step ("Filled 10 from your words").
+ *                                    fails. `opts.undoLabel` makes it one Ctrl+Z step ("Filled 10 from your words");
+                                    with `opts.joinUndo` it joins the step on top when that has the same label.
  *   draftText() / setDraftText(t)    the box's unsent words. The draft entry is made on the first non-empty
  *                                    change, written as he types (450 ms pause, 1500 ms at most) and thrown
  *                                    away again when it holds nothing. It survives hiding, quitting and a crash.
@@ -281,13 +282,16 @@ export function createEntry(data: EntryData): Entry {
  * returns the next; returning the same object means nothing changed. With `undoLabel` the
  * change is one step of the journal's undo. Resolves true once written, false when it was rolled back.
  */
-export function updateEntry(id: string, recipe: (data: EntryData) => EntryData, options: { undoLabel?: string } = {}): Promise<boolean> {
+export function updateEntry(id: string, recipe: (data: EntryData) => EntryData, options: { undoLabel?: string; joinUndo?: boolean } = {}): Promise<boolean> {
   const entry = entryById(id)
   if (!entry) return Promise.resolve(false)
   const next = recipe(entry.data)
   if (next === entry.data) return whenSaved(id)
   const lane = laneOf(entry)
-  if (options.undoLabel) pushUndo({ kind: 'data', id, before: entry.data, label: options.undoLabel })
+  // `joinUndo`: a change written as he types (a caption) joins the step just before it when that is the same one.
+  const top = getTrades().undo[getTrades().undo.length - 1]
+  const joins = options.joinUndo === true && top?.kind === 'data' && top.id === id && top.label === options.undoLabel
+  if (options.undoLabel && !joins) pushUndo({ kind: 'data', id, before: entry.data, label: options.undoLabel })
   putEntry({ ...entry, data: next, updatedAt: appNow() })
   lane.dirty = true
   return run(id, lane)
@@ -342,7 +346,8 @@ async function writeDraftText(): Promise<boolean> {
   else saved = whenSaved(createEntry({ ...newDraftData(), rawText: text }).id)
   const ok = await saved
   // Not written: the words are held here again, so the next flush (hiding, quitting) tries once more.
-  if (!ok && pendingText === null && !getTrades().draft) pendingText = text
+  // (A failed write puts the draft back to its older stored words, so those are not his words either.)
+  if (!ok && pendingText === null && getTrades().draft?.data.rawText !== text) pendingText = text
   syncUnsaved()
   return ok
 }
@@ -453,6 +458,27 @@ export async function undoJournal(): Promise<void> {
   }
   if (!entryById(step.id)) return
   if (await updateEntry(step.id, () => step.before)) announce(`${step.label} undone.`)
+}
+
+/**
+ * Take back one entry's step by its label, and that entry's later steps with it, even when steps
+ * on other entries lie above it on the stack (those stay, in order). The receipt's Undo uses it.
+ * Resolves false when the step is no longer on the stack or the write failed.
+ */
+export async function undoEntryStep(id: string, label: string): Promise<boolean> {
+  const { undo } = getTrades()
+  let at = -1
+  for (let index = undo.length - 1; index >= 0 && at < 0; index--) {
+    const step = undo[index]!
+    if (step.kind === 'data' && step.id === id && step.label === label) at = index
+  }
+  const step = undo[at]
+  if (!step || step.kind !== 'data') return false
+  setTrades({ undo: undo.filter((other, index) => index < at || !(other.kind === 'data' && other.id === id)) })
+  if (!entryById(id)) return false
+  const ok = await updateEntry(id, () => step.before)
+  if (ok) announce(`${step.label} undone.`)
+  return ok
 }
 
 // ---------------------------------------------------------------- the config
@@ -690,10 +716,18 @@ export async function addShots(files: readonly File[], target: ShotTarget = 'aut
   return attach(metas, target)
 }
 
+/** The entry each box's receipt is showing, or null (set by CaptureBox while it shows one). */
+const boxReceipts: Record<'inline' | 'overlay', string | null> = { inline: null, overlay: null }
+
+export function setBoxReceipt(variant: 'inline' | 'overlay', entryId: string | null): void {
+  boxReceipts[variant] = entryId
+}
+
 /**
  * The app's own chart snapshot (Ctrl+Alt+S) has gone into today's session log; it also goes onto
  * the entry he is working on, when there is one: the entry page showing, or the box when it is
- * open (the hotkey's overlay; or the Log's box while it holds a draft or the caret).
+ * open (the hotkey's overlay; or the Log's box while it holds a draft, a receipt or the caret).
+ * A box showing its receipt is about that entry: the picture goes onto it, not into a new draft.
  */
 export function attachSnapshot(meta: ShotMeta): boolean {
   if (!getTrades().loaded) return false
@@ -705,9 +739,11 @@ export function attachSnapshot(meta: ShotMeta): boolean {
     void attach([meta], { entryId: top.entryId })
     return true
   }
-  const inlineOpen = inFront && top === null && getTrades().config.ui.view === 'log' && (getTrades().draft !== null || pendingText !== null || document.activeElement?.matches('[data-capture-input]') === true)
+  const inlineShown = inFront && top === null && getTrades().config.ui.view === 'log'
+  const inlineOpen = inlineShown && (getTrades().draft !== null || pendingText !== null || boxReceipts.inline !== null || document.activeElement?.matches('[data-capture-input]') === true)
   if (!overlay && !inlineOpen) return false
-  void attach([meta], 'draft')
+  const receipt = overlay ? boxReceipts.overlay : boxReceipts.inline
+  void attach([meta], receipt !== null && entryById(receipt) ? { entryId: receipt } : 'draft')
   return true
 }
 
@@ -739,6 +775,24 @@ export function focusBox(): boolean {
   const box = document.querySelector<HTMLElement>('[data-capture-input="inline"]')
   if (!box || box.offsetParent === null) return false
   box.focus({ preventScroll: false })
+  return true
+}
+
+/**
+ * How many entries of the Esc stack are the Trades tab's own base level: an open page counts as
+ * the ground, so Ctrl+Z and Ctrl+N work on every page as they do on the strip's views.
+ */
+export function baseDepth(): number {
+  return getTrades().pages.length > 0 ? 1 : 0
+}
+
+/** Ctrl+N in Trades: the caret into the Log's box; a page showing over the Log closes first. */
+export function caretToBox(): boolean {
+  const state = getTrades()
+  if (state.pages.length === 0 || state.config.ui.view !== 'log') return focusBox()
+  closePages()
+  // The page layer gives the keyboard back as it goes; the caret follows once it has.
+  requestAnimationFrame(() => void focusBox())
   return true
 }
 

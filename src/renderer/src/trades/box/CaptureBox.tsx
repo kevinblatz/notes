@@ -35,7 +35,7 @@ import { useEscape } from '../../lib/escape'
 import { ACCEPT_ATTRIBUTE, imageFilesFrom } from '../../lib/images'
 import { loadSpelling, useSpeller } from '../../lib/spelling'
 import { registerFlusher } from '../../state/actions'
-import { addShots, draftText, openEntry, saveConfig, setDraftText, submitDraft, undoJournal, updateDraft, updateEntry } from '../actions'
+import { addShots, draftText, openEntry, saveConfig, setBoxReceipt, setDraftText, submitDraft, undoEntryStep, updateDraft, updateEntry } from '../actions'
 import { DayMenu } from '../facts/DayMenu'
 import { FactSheet } from '../facts/FactSheet'
 import { clearFlash, flashKeys, pointAt, useLitKeys } from '../facts/light'
@@ -123,17 +123,21 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   const entry = useEntry(receipt?.id ?? null)
   const receiptRef = useRef(receipt)
   receiptRef.current = receipt
+  // What the field holds, also once React has let go of the field (the box going away with the Log).
+  const textRef = useRef(text)
+  textRef.current = text
   const fillStands = useTrades((s) => receipt !== null && receipt.undo !== null && s.undo.some((step) => step.kind === 'data' && step.id === receipt.id && step.label === receipt.undo))
   const lit = useLitKeys(receipt?.id ?? null)
 
   const storedDraft = draft?.data.rawText ?? ''
-  // The draft changed elsewhere (it arrived with the journal, or the other box wrote it): show
-  // it, unless he is typing here or a receipt is showing.
+  // The draft changed elsewhere (it arrived with the journal, or the other box wrote it, or the
+  // other box saved it as an entry, which lands in `entries` and may leave `draft` null all
+  // along): show it, unless he is typing here or a receipt is showing.
   useEffect(() => {
     if (receiptRef.current || working.current) return
     const element = field.current
     if (element && document.activeElement !== element && element.value !== draftText()) setText(draftText())
-  }, [loaded, storedDraft])
+  }, [loaded, storedDraft, entries])
 
   // The entry of the receipt left the journal (moved to Trash elsewhere): there is nothing to show.
   useEffect(() => {
@@ -142,6 +146,13 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
       setText(draftText())
     }
   }, [receipt, loaded, entry])
+
+  // The chart snapshot goes onto the entry this receipt shows (actions.ts attachSnapshot).
+  const receiptId = receipt?.id ?? null
+  useEffect(() => {
+    setBoxReceipt(variant, receiptId)
+    return () => setBoxReceipt(variant, null)
+  }, [variant, receiptId])
 
   // The overlay is opened to be typed into.
   useEffect(() => {
@@ -163,7 +174,8 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
     const filled = plan.filled.length
     const label = filledLabel(filled)
     // His words first (and what they no longer say taken out); then the fill, as the one step Undo takes back.
-    let saved = updateEntry(id, (data) => (data === base ? plan.saved : read(data).saved))
+    // Changed words are a step of their own: Ctrl+Z on an earlier fill must not take them back under its label.
+    let saved = updateEntry(id, (data) => (data === base ? plan.saved : read(data).saved), base.rawText !== typed ? { undoLabel: 'Edit your words' } : {})
     if (plan.fills) saved = updateEntry(id, (data) => (data === plan.saved ? plan.data : read(data).data), filled > 0 ? { undoLabel: label } : {})
     flashKeys(id, plan.filled.map((suggestion) => suggestion.key))
     const text = typed.trim() === '' ? 'Saved your picture.' : receiptLine(filled, plan.withdrawn.length, again)
@@ -176,9 +188,9 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   /** Words typed into a receipt and not read yet: saved into its entry (closing, hiding, quitting). */
   const keepReceiptWords = useCallback((): Promise<boolean> => {
     const shown = receiptRef.current
-    const typed = field.current?.value
+    const typed = field.current?.value ?? textRef.current
     const current = shown ? entryById(shown.id) : null
-    if (!shown || !current || typed === undefined || typed === current.data.rawText || typed.trim() === '') return Promise.resolve(true)
+    if (!shown || !current || typed === current.data.rawText || typed.trim() === '') return Promise.resolve(true)
     return readInto(shown.id, typed, true)
   }, [readInto])
   useEffect(() => registerFlusher(keepReceiptWords), [keepReceiptWords])
@@ -350,8 +362,9 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   }
 
   // Ctrl+N and the log-trade hotkey mean "a new entry". While an earlier receipt is still showing
-  // in the Log's box, the caret they bring must never add words to that older entry: the receipt
-  // folds first (anything typed into it and not read yet is saved into it).
+  // (in the Log's box, or in the hotkey's panel pressed again), the caret they bring must never add
+  // words to that older entry: the receipt folds first (anything typed into it and not read yet is
+  // saved into it).
   const startFresh = (): void => {
     newEntryAt.current = -1000
     if (!receiptRef.current || working.current) return
@@ -361,14 +374,15 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   const startFreshRef = useRef(startFresh)
   startFreshRef.current = startFresh
   useEffect(() => {
-    if (!receipt || variant !== 'inline') return
+    // The hotkey's panel too: pressed again while it still shows a receipt, it means the next trade.
+    if (!receipt) return
     const expect = (): void => {
       // The app answers the same press by putting the caret here: before this runs, or right after.
       if (document.activeElement === field.current) startFreshRef.current()
       else newEntryAt.current = performance.now()
     }
     const onKey = (event: KeyboardEvent): void => {
-      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'n' && document.activeElement !== field.current) expect()
+      if (variant === 'inline' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'n' && document.activeElement !== field.current) expect()
     }
     window.addEventListener('keydown', onKey, true)
     const off = api.on('hotkey', (event) => {
@@ -426,16 +440,9 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   const undoFill = async (): Promise<void> => {
     if (!receipt?.undo) return
     const { id, undo: label, before } = receipt
-    let done = false
-    // Later steps on this entry (a chip taken, a value changed) go first: the stack stays in order.
-    for (let step = 0; step < 40 && !done; step++) {
-      const stack = getTrades().undo
-      const top = stack[stack.length - 1]
-      if (!top || top.kind !== 'data' || top.id !== id) break
-      await undoJournal()
-      done = top.label === label
-    }
-    if (!done) await updateEntry(id, () => before)
+    // The fill and this entry's later steps (a chip taken, a value changed) go together; steps on
+    // other entries stay on the stack for Ctrl+Z.
+    if (!(await undoEntryStep(id, label))) await updateEntry(id, () => before)
     pointAt(id, [])
     field.current?.focus({ preventScroll: true })
   }

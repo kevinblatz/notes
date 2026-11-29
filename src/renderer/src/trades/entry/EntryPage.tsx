@@ -11,13 +11,13 @@
  *                follows it sit in a right column that stays in view while the left scrolls.
  *
  * An entry that is gone (trashed elsewhere) closes its page quietly. Ctrl+Z takes back the last
- * journal action here too (the window's own Ctrl+Z stands aside while a page is open).
+ * journal action here too (the window's own, which counts an open page as the tab's ground).
  */
 import '../../styles/trades-entry.css'
 import { useEffect, useRef } from 'react'
 import type { Entry } from '@shared/trades/types'
 import { overlayDepth } from '../../lib/escape'
-import { backPage, openEntry, undoJournal } from '../actions'
+import { backPage, openEntry } from '../actions'
 import { FactSheet } from '../facts/FactSheet'
 import { EntryLinks } from '../links/EntryLinks'
 import { LookAlikeLine } from '../links/LookAlikeLine'
@@ -84,7 +84,7 @@ export function EntryPage({ entryId }: EntryPageProps) {
     ;(same ?? layer).focus({ preventScroll: true })
   }, [])
 
-  // ← → walk the Log's order; Ctrl+Z takes back the last journal action.
+  // ← → walk the Log's order.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || event.altKey || event.metaKey || event.isComposing) return
@@ -93,13 +93,8 @@ export function EntryPage({ entryId }: EntryPageProps) {
       if (isTyping(event.target)) return
       // Only the page is open: no menu, popover or picture preview above it.
       if (overlayDepth() !== 1) return
-      if (event.ctrlKey) {
-        if (event.key.toLowerCase() === 'z' && !event.shiftKey) {
-          event.preventDefault()
-          void undoJournal()
-        }
-        return
-      }
+      // Ctrl+Z is the window's (App.tsx counts the page as the tab's ground).
+      if (event.ctrlKey) return
       if (event.shiftKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
       if (event.target instanceof Element && event.target.closest(OWN_ARROWS)) return
       const to = event.key === 'ArrowLeft' ? previous : next

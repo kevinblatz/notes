@@ -22,6 +22,7 @@ import {
   seedJournal,
   storedConfig,
   storedDraft,
+  storedEntries,
   storedLog,
   storedTrash,
   tabNotes,
@@ -67,6 +68,10 @@ const press = (app: ElectronApplication, id: string): Promise<boolean> => app.ev
 const shown = (app: ElectronApplication): Promise<boolean> => app.evaluate(() => (globalThis as unknown as { __tnTest: Handle }).__tnTest.windows.isShown())
 const tab = (page: Page): Promise<string | null> => page.locator('.app').getAttribute('data-tab')
 const emptyLog = (page: Page) => page.getByTestId('log-empty')
+const setFailSaves = (app: ElectronApplication, on: boolean): Promise<void> =>
+  app.evaluate((_electron, value) => {
+    ;(globalThis as unknown as { __tnTest: Handle }).__tnTest.testHooks.failSaves = value
+  }, on)
 
 test('the app opens on Notes; the tabs switch by click and by Ctrl+1 / Ctrl+2, and Ctrl+N in Trades makes no note', async () => {
   const { app, page } = await start()
@@ -889,4 +894,155 @@ test('the log-trade hotkey opens the box over whatever is showing; with Trades i
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('trade-capture')).toHaveCount(0)
   await expect(page.getByTestId('entry-page')).toBeVisible()
+})
+
+test('a Trades page, Journal setup or the box left open behind Notes holds nothing back on the board: Ctrl+N and Esc are the board’s', async () => {
+  const { app, page } = await start()
+  await setNow(app, FRIDAY_MORNING)
+  await seedJournal(app, [wordsEntry('long mes 6104, out 6120')])
+  await openTrades(page)
+  const newNoteAndBack = async (): Promise<void> => {
+    await page.keyboard.press('Control+1')
+    await expect(board(page)).toBeVisible()
+    await page.keyboard.press('Control+n')
+    await expect(focusView(page)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(board(page)).toBeVisible()
+    // Esc on the board touches nothing in the hidden tab.
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Control+2')
+  }
+  // The caret in the box.
+  await boxInput(page).click()
+  await page.keyboard.insertText('half a thought')
+  await newNoteAndBack()
+  await expect(boxInput(page)).toHaveValue('half a thought')
+  // An entry page.
+  await logRows(page).first().click()
+  await expect(page.getByTestId('entry-page')).toBeVisible()
+  await newNoteAndBack()
+  await expect(page.getByTestId('entry-page')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('entry-page')).toHaveCount(0)
+  // Journal setup.
+  await page.getByTestId('trades-more').click()
+  await page.getByRole('menuitem', { name: /Journal setup/ }).click()
+  await expect(page.getByTestId('journal-setup')).toBeVisible()
+  await newNoteAndBack()
+  await expect(page.getByTestId('journal-setup')).toBeVisible()
+})
+
+test('a draft write that fails keeps the newest words: the next flush (quitting) writes them', async () => {
+  const first = await start()
+  await setNow(first.app, FRIDAY_MORNING)
+  await openTrades(first.page)
+  await boxInput(first.page).click()
+  await first.page.keyboard.type('long mes at 6104')
+  await expect.poll(async () => (await storedDraft(first.app))?.data.rawText).toBe('long mes at 6104')
+  await setFailSaves(first.app, true)
+  await first.page.keyboard.type(' stop 96')
+  await expect(first.page.locator('.toast').filter({ hasText: 'What you typed could not be saved yet' })).toBeVisible()
+  // He clicks away: the box still shows what he typed, not the older stored words.
+  await first.page.getByTestId('trades-tab-log').focus()
+  await expect(boxInput(first.page)).toHaveValue('long mes at 6104 stop 96')
+  // The disk is back; he quits at once.
+  await setFailSaves(first.app, false)
+  const dataDir = first.dataDir
+  await stop(first)
+  const second = await start({ dataDir })
+  expect((await storedDraft(second.app))?.data.rawText).toBe('long mes at 6104 stop 96')
+})
+
+test('the hotkey and a half-typed Log box: the caret stays in it; the panel over a page saves the same words once and the Log’s box lets them go', async () => {
+  const { app, page } = await start()
+  await setNow(app, FRIDAY_MORNING)
+  await seedJournal(app, [wordsEntry('short nq, stopped')])
+  await openTrades(page)
+  // The caret is in the Log's box (he clicked it, then went to the chart): the hotkey keeps it there, no panel over it.
+  await boxInput(page).click()
+  await page.keyboard.type('long mes at 6104')
+  await press(app, 'logTrade')
+  await expect(boxInput(page)).toBeFocused()
+  await expect(page.getByTestId('trade-capture')).toHaveCount(0)
+  // With a page on top the panel opens, holding the same words; saved there at once, they are one entry.
+  await logRows(page).first().click()
+  await expect(page.getByTestId('entry-page')).toBeVisible()
+  await press(app, 'logTrade')
+  await expect(boxInput(page, 'overlay')).toHaveValue('long mes at 6104')
+  await page.keyboard.type(' stop 96')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('trade-capture').getByTestId('receipt')).toBeVisible()
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('trade-capture')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('entry-page')).toHaveCount(0)
+  // The Log's box no longer holds words that are an entry now: typing there starts a new one.
+  await expect(boxInput(page)).toHaveValue('')
+  await expect.poll(async () => (await storedEntries(app)).map((entry) => [entry.data.draft, entry.data.rawText])).toEqual([
+    [false, 'short nq, stopped'],
+    [false, 'long mes at 6104 stop 96']
+  ])
+})
+
+test('Ctrl+Z and Ctrl+N work on every page: one step per press, and Ctrl+N goes back to the Log’s box', async () => {
+  const { app, page } = await start()
+  await setNow(app, FRIDAY_MORNING)
+  await seedJournal(app, [wordsEntry('first trade'), wordsEntry('second trade'), wordsEntry('third trade')])
+  await openTrades(page)
+  await expect(logRows(page)).toHaveCount(3)
+  await logRows(page).first().click()
+  await page.getByTestId('entry-trash').click()
+  await expect.poll(async () => (await storedLog(app)).length).toBe(2)
+  await logRows(page).first().click()
+  await page.getByTestId('entry-trash').click()
+  await expect.poll(async () => (await storedLog(app)).length).toBe(1)
+  // On an entry page, with the keyboard on nothing in particular: one press, one step back.
+  await logRows(page).first().click()
+  await expect(page.getByTestId('entry-page')).toBeVisible()
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await storedLog(app)).length).toBe(2)
+  await page.waitForTimeout(300)
+  expect((await storedLog(app)).length).toBe(2)
+  // Ctrl+N: the page goes and the caret is in the Log's box.
+  await page.keyboard.press('Control+n')
+  await expect(page.getByTestId('entry-page')).toHaveCount(0)
+  await expect(boxInput(page)).toBeFocused()
+  await boxInput(page).blur()
+  // On the day page too.
+  await page.getByTestId('log-day-page').first().click()
+  await expect(page.getByTestId('day-page')).toBeVisible()
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await storedLog(app)).length).toBe(3)
+  await expect(page.getByTestId('day-page')).toBeVisible()
+})
+
+test('a chart snapshot taken while a box shows its receipt goes onto that entry, not into a new draft', async () => {
+  const { app, page } = await start()
+  await setNow(app, FRIDAY_MORNING)
+  await openTrades(page)
+  await app.evaluate((_electron, png) => {
+    ;(globalThis as unknown as { __tnTest: Handle }).__tnTest.testHooks.desktopSources = [{ id: 'window:42:0', name: 'ES1! 6,123.25 ▲ +0.35% Unnamed - Google Chrome', png }]
+  }, makePng(800, 450, [40, 160, 150]).toString('base64'))
+  // The Log's box, after Enter.
+  await boxInput(page).click()
+  await page.keyboard.type('long mes at 6104 stop 96')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('receipt')).toBeVisible()
+  await press(app, 'snapshot')
+  await expect.poll(async () => (await storedLog(app))[0]?.data.shots.length).toBe(1)
+  expect(await storedDraft(app)).toBeNull()
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('receipt')).toHaveCount(0)
+  // The hotkey's panel, after Enter.
+  await page.keyboard.press('Control+1')
+  await press(app, 'logTrade')
+  await expect(boxInput(page, 'overlay')).toBeFocused()
+  await page.keyboard.type('short nq from the 15m ob')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('trade-capture').getByTestId('receipt')).toBeVisible()
+  await press(app, 'snapshot')
+  await expect.poll(async () => (await storedLog(app)).find((entry) => entry.data.rawText.startsWith('short nq'))?.data.shots.length).toBe(1)
+  await page.waitForTimeout(300)
+  expect(await storedDraft(app)).toBeNull()
 })

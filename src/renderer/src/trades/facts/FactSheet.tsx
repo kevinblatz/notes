@@ -132,7 +132,8 @@ export function FactSheet({ entryId, mode }: FactSheetProps) {
       <FactChip
         key={fact.id}
         entryId={entryId}
-        fact={fact}
+        // Side by side reads plain: where a value came from is the entry page's business.
+        fact={readOnly && fact.state === 'words' ? { ...fact, state: 'plain' } : fact}
         quote={fact.key ? quoteOf(data.rawText, data.reader.spans[fact.key]) : ''}
         onClick={click}
         onRemove={removerOf(fact)}

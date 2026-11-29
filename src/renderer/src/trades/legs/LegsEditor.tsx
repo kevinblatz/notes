@@ -21,6 +21,7 @@ import { legAccounts, legContracts, legNet } from '@shared/trades/math'
 import { setByHand } from '@shared/trades/reader/apply'
 import { ACCOUNT_KINDS, type Account, type AccountKind, type EntryData, type Leg } from '@shared/trades/types'
 import { IconButton, MenuList, Popover } from '../../components/ui'
+import { useEscape } from '../../lib/escape'
 import { newId } from '../../lib/ids'
 import { updateEntry } from '../actions'
 import { kindWord, money } from '../format'
@@ -317,6 +318,8 @@ function NameThem({ entryId, data, leg, onDone }: { entryId: string; data: Entry
   const [groupName, setGroupName] = useState(() => `${unnamed.firm ? `${unnamed.firm} ` : ''}${kindWord(unnamed.kind ?? 'evaluation', unnamed.count)}`.replace(/^./, (first) => first.toUpperCase()))
   const [busy, setBusy] = useState(false)
   const ready = names.every((name) => name.trim() !== '') && (!grouped || groupName.trim() !== '')
+  // Esc closes the form, the top-most thing, not the page under it.
+  useEscape(!busy, onDone)
 
   const submit = async (): Promise<void> => {
     if (!ready || busy) return

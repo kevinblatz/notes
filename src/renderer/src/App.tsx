@@ -142,13 +142,15 @@ export function App() {
         openPanel('settings')
       } else if (inFront === 'trades') {
         // In Trades these two keys belong to the journal; they never reach the board underneath.
-        if (overlayDepth() !== 0 || isTypingTarget(event.target) || event.shiftKey) return
+        // An open page is the tab's ground (it sits on the Esc stack): these keys work there too.
+        const journalActions = journalIfLoaded()
+        if (overlayDepth() !== (journalActions?.baseDepth() ?? 0) || isTypingTarget(event.target) || event.shiftKey) return
         if (key === 'n') {
           event.preventDefault()
-          journalIfLoaded()?.focusBox()
+          journalActions?.caretToBox()
         } else if (key === 'z') {
           event.preventDefault()
-          void journalIfLoaded()?.undoJournal()
+          void journalActions?.undoJournal()
         }
       } else if (useStore.getState().view.mode === 'board' && overlayDepth() === 0 && !isTypingTarget(event.target)) {
         if (key === 'n' && !event.shiftKey) {

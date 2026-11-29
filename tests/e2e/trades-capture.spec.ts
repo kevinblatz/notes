@@ -701,3 +701,81 @@ test('the three themes: the receipt is drawn from the theme’s own tokens', asy
     expect(seen.frame, `${theme} frame`).toBe(seen.sheet)
   }
 })
+
+test('words added to a receipt and not read yet are kept when he leaves the Log for another view', async () => {
+  const { app, page } = await openJournal({ accounts: true })
+  await log(page, 'long mes 6104 stop 6096')
+  const id = (await storedLog(app))[0]!.id
+  await boxInput(page).press('End')
+  await page.keyboard.insertText(' out 6120 felt calm')
+  // Straight to the Calendar: the Log, and the box with it, go away.
+  await page.getByTestId('trades-tab-calendar').click()
+  await expect(page.getByTestId('capture-box')).toHaveCount(0)
+  await expect.poll(async () => (await storedLog(app)).find((entry) => entry.id === id)?.data.rawText).toBe('long mes 6104 stop 6096 out 6120 felt calm')
+})
+
+test('Undo on the receipt after another entry was trashed: the fills go, the receipt says so, and Ctrl+Z still brings the other entry back', async () => {
+  const { app, page } = await openJournal({ entries: true })
+  await log(page, SINGLE)
+  await expect(page.getByTestId('receipt-undo')).toBeVisible()
+  const id = await page.getByTestId('capture-box').getAttribute('data-receipt')
+  const other = logRows(page).nth(3)
+  await other.click()
+  await expect(page.getByTestId('entry-page')).toBeVisible()
+  await page.getByTestId('entry-trash').click()
+  await expect(page.getByTestId('entry-page')).toHaveCount(0)
+  const trashed = (await storedLog(app)).length
+  await page.getByTestId('receipt-undo').click()
+  await expect(receiptLine(page)).toHaveText('Taken back. Your words are saved as typed.')
+  await expect(page.getByTestId('receipt-undo')).toHaveCount(0)
+  await expect.poll(async () => (await storedLog(app)).find((entry) => entry.id === id)?.data.instrument).toBeNull()
+  // The trash is still the step Ctrl+Z takes back, once.
+  await page.getByTestId('receipt-done').click()
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await storedLog(app)).length).toBe(trashed + 1)
+  await page.keyboard.press('Control+z')
+  await page.waitForTimeout(400)
+  expect((await storedLog(app)).find((entry) => entry.id === id)?.data.instrument).toBeNull()
+})
+
+test('words added to a receipt are a step of their own: Ctrl+Z takes them back first, and the first fill after', async () => {
+  const { app, page } = await openJournal({ accounts: true })
+  await log(page, 'long mes 6104 stop 6096')
+  const id = await page.getByTestId('capture-box').getAttribute('data-receipt')
+  const stored = async () => (await storedLog(app)).find((entry) => entry.id === id)!.data
+  await expect.poll(async () => (await stored()).instrument).toBe('MES')
+  await boxInput(page).press('End')
+  await page.keyboard.insertText(' ok')
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => (await stored()).rawText).toBe('long mes 6104 stop 6096 ok')
+  await page.getByTestId('receipt-done').click()
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await stored()).rawText).toBe('long mes 6104 stop 6096')
+  expect((await stored()).instrument).toBe('MES')
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await stored()).instrument).toBeNull()
+  expect((await stored()).rawText).toBe('long mes 6104 stop 6096')
+})
+
+test('the hotkey pressed again while its panel still shows a receipt starts a new entry: the new words never go into the old one', async () => {
+  const { app, page } = await openJournal({ accounts: true })
+  await page.keyboard.press('Control+1')
+  await press(app, 'logTrade')
+  await expect(boxInput(page, 'overlay')).toBeFocused()
+  await page.keyboard.insertText('long mes 6104 stop 6096')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('trade-capture').getByTestId('receipt')).toBeVisible()
+  await expect(receiptLine(page)).not.toHaveText('')
+  await expect(page.getByTestId('trade-capture').getByTestId('box-status')).not.toHaveText('Saving…')
+  const first = (await storedLog(app))[0]!.id
+  // He went back to the chart without Done; a while later, the next trade.
+  await press(app, 'logTrade')
+  await expect(boxInput(page, 'overlay')).toBeFocused()
+  await expect(page.getByTestId('trade-capture').getByTestId('receipt')).toHaveCount(0)
+  await expect(boxInput(page, 'overlay')).toHaveValue('')
+  await page.keyboard.insertText('short nq 21000')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('trade-capture').getByTestId('receipt')).toBeVisible()
+  await expect.poll(async () => (await storedLog(app)).map((entry) => entry.data.rawText).sort()).toEqual(['long mes 6104 stop 6096', 'short nq 21000'])
+  expect((await storedLog(app)).find((entry) => entry.id === first)!.data.rawText).toBe('long mes 6104 stop 6096')
+})

@@ -49,8 +49,11 @@ function focusInlineBox(token: number): boolean {
   const state = getState()
   if (state.capture || state.tab !== 'trades') return false
   const before = document.activeElement
-  // Pressed again with the caret already in the Log's box: it stays there, in the same session.
-  if (inlineTyping && before instanceof HTMLElement && before.matches('[data-capture-input="inline"]')) {
+  // The caret is already in the Log's box (pressed again, or he had clicked into it before going
+  // to the chart): it stays there, and no second box opens over the words he is typing.
+  if (before instanceof HTMLElement && before.matches('[data-capture-input="inline"]') && !state.panel) {
+    // Where the keyboard goes back to inside the window: nowhere new (it was in this box).
+    if (!inlineTyping) returnFocusTo = null
     inlineTyping = { token }
     return true
   }

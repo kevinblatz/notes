@@ -650,3 +650,40 @@ test('the keyboard alone: open from the Log, ★, the legs editor, a stepper, �
   await expect(entryPage(page)).toHaveCount(0)
   await expect(page.getByTestId('log')).toBeVisible()
 })
+
+test('a caption typed after another change is never taken back under that change’s name: Ctrl+Z takes the caption first', async () => {
+  const { app, page } = await withSample(
+    (pictures) => [blankEntry({ day: FRIDAY, loggedAt: FRIDAY_MORNING + 60_000, rawText: 'one chart', shots: [{ id: 'cap-shot', attachmentId: pictures[0]!, role: 'entry', caption: '', width: 320, height: 200 }] })],
+    { pictures: 1 }
+  )
+  const id = (await storedLog(app)).find((entry) => entry.data.rawText === 'one chart')!.id
+  await openById(page, id)
+  await page.getByTestId('entry-model').click()
+  await expect.poll(async () => (await storedEntry(app, id)).data.review.model).toBe(true)
+  await page.getByTestId('shot-caption').click()
+  await page.keyboard.type('entry on the 5m fvg retest')
+  await expect.poll(async () => (await storedEntry(app, id)).data.shots[0]!.caption).toBe('entry on the 5m fvg retest')
+  await entryPage(page).locator('.page-scroll').click({ position: { x: 5, y: 5 } })
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await storedEntry(app, id)).data.shots[0]!.caption).toBe('')
+  expect((await storedEntry(app, id)).data.review.model).toBe(true)
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await storedEntry(app, id)).data.review.model).toBe(false)
+})
+
+test('Esc in the Name them form closes the form only; the page stays and nothing is made', async () => {
+  const counted = blankEntry({ day: FRIDAY, loggedAt: FRIDAY_MORNING + 60_000, rawText: 'up 1400 across 3 evals', instrument: 'NQ', legs: [legOf(null, 140000, { unnamed: { count: 3, kind: 'evaluation', firm: 'Apex' }, contracts: 2 })] })
+  const { app, page } = await withSample(() => [counted])
+  const id = (await storedLog(app)).find((entry) => entry.data.rawText === 'up 1400 across 3 evals')!.id
+  const accountsBefore = (await storedConfig(app)).accounts.length
+  await openById(page, id)
+  await openLegs(page)
+  await page.locator('[data-testid="leg-row"][data-account=""]').getByTestId('leg-name-them').click()
+  await expect(page.getByTestId('legs-name')).toHaveCount(3)
+  await page.getByTestId('legs-name').first().fill('Apex 1')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('legs-name-form')).toHaveCount(0)
+  await expect(entryPage(page)).toBeVisible()
+  await expect(page.getByTestId('legs-editor')).toBeVisible()
+  expect((await storedConfig(app)).accounts.length).toBe(accountsBefore)
+})
