@@ -1403,6 +1403,7 @@ class Read {
   prices: PriceFact[] = []
   /** Clock-shaped numbers that name a moment of the day ("the 930 opening range"): looked through by the cue search. */
   clockRefs = new Set<number>()
+  clockTold: Array<{ tok: Tok; clock: Clock; overnight: boolean }> = []
   rValues: Array<{ tok: Tok; value: number; signed: boolean }> = []
   moneyValues: MoneyFact[] = []
 
@@ -1729,6 +1730,9 @@ class Read {
       if (clock && !full && after && S.clockNouns.has(after.norm)) {
         this.placed.add(i)
         this.clockRefs.add(i)
+        // "shorted nq at the 950 macro": the time named by what happens then, in the clause of the entry.
+        const lead = before && before.norm === 'the' ? this.prev(i, 2) : before
+        if (real && lead && S.timeAt.has(lead.norm) && ['macro', 'macros', 'open', 'opening', 'bell', 'candle', 'killzone', 'kz'].includes(after.norm) && this.clauseToks(i).some((other) => other.i < i && this.real(other.i) && (!!this.hitAt(other.i, 'dir') || ['entered', 'reentered', 're-entered', 'took'].includes(other.norm)))) this.clockTold.push({ tok, clock, overnight })
         continue
       }
       // "out 1022 at 21546", "in 1005 @ 21504": the time between the word for getting in or out and the price.
@@ -1833,6 +1837,8 @@ class Read {
   /** The price cue said after the number at `i`: "<price> as my target", "<price> was the stop". */
   cueAfter(i: number): { role: PriceRole; cue: Tok } | null {
     const link = this.next(i)
+    // "21733 entry", "6110 exit": the word for it straight after the price.
+    if (link && link.gap.trim() === '' && ['entry', 'fill', 'exit'].includes(link.norm)) return { role: link.norm === 'exit' ? 'exit' : 'entry', cue: link }
     if (!link || !['as', 'was', 'is', 'for'].includes(link.norm)) return null
     for (let step = 2; step <= 4; step++) {
       const tok = this.next(i, step)
@@ -2077,6 +2083,10 @@ class Read {
         else if (at && S.timeAt.has(at.norm) && this.clauseToks(i).some((tok) => tok.i < i && this.real(tok.i) && (['entered', 'reentered', 're-entered'].includes(tok.norm) || (!!this.hitAt(tok.i, 'dir') && !this.taken.has(tok.i))))) told.push({ ...item, confidence: 'medium' })
       }
       void cueAt
+    }
+    if (entry.length === 0 && told.length === 0 && this.clockTold.length === 1) {
+      const named = this.clockTold[0]!
+      told.push({ text: clock24(named.clock, named.overnight).text, sure: false, span: this.span(named.tok.i), confidence: 'medium' })
     }
     if (entry.length === 0 && told.length === 1) entry.push(told[0]!)
     if (entry.length === 1 || new Set(entry.map((item) => item.text)).size === 1) {

@@ -740,7 +740,7 @@ export const CORPUS: Case[] = [
       'high direction:long «long»',
       'high confluence:nwog «nwog»',
       'high confluence:ndog «ndog»',
-      'medium entryPrice:607800 «6078»',
+      'high entryPrice:607800 «6078 entry»',
       'medium stopPrice:607100 «stop below the low at 6071»',
       'high targetPrice:609500 «target the ndog at 6095»',
       'high contracts:5 «5 mes»',
