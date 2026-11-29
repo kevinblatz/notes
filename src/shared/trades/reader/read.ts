@@ -434,8 +434,9 @@ function correct(toks: Tok[]): Array<[number, number]> {
     const lone = length === 1 && (CORRECTION_ALONE.has(tok.norm) ? first?.i !== i - 1 : j === i + 1)
     if (!first || lone || !alike(first.num!, second.num!)) continue
     first.num = first.num!.kind === second.num!.kind ? { ...second.num! } : { ...first.num!, value: second.num!.value }
+    // (Set, not deleted: every token keeps the same shape, which the reader's hot loops rely on.)
     second.kind = 'word'
-    delete second.num
+    second.num = undefined
     pairs.push([first.i, second.i])
     i = j
   }
@@ -2797,11 +2798,15 @@ class Read {
     const merged: Evidence[] = []
     // "took an L on the first one, first one stopped for -1r": a result told again of the trade named by the same place.
     const ORDINAL = new Set(['first', 'second', 'third', 'fourth', 'last', '1st', '2nd', '3rd', '4th'])
+    const ordinals = new Map<number, string[]>()
+    for (const tok of this.toks) if (ORDINAL.has(tok.norm)) ordinals.set(tok.clause, [...(ordinals.get(tok.clause) ?? []), tok.norm])
+    const places = new Map<Evidence, string | null>()
     const placeOf = (item: Evidence): string | null => {
-      const at = item.toks[0]!
-      const words = this.clauseToks(at).filter((tok) => ORDINAL.has(tok.norm))
-      if (words.length !== 1) return null
-      return { '1st': 'first', '2nd': 'second', '3rd': 'third', '4th': 'fourth' }[words[0]!.norm] ?? words[0]!.norm
+      if (places.has(item)) return places.get(item)!
+      const words = ordinals.get(this.toks[item.toks[0]!]!.clause) ?? []
+      const place = words.length !== 1 ? null : ({ '1st': 'first', '2nd': 'second', '3rd': 'third', '4th': 'fourth' } as Record<string, string>)[words[0]!] ?? words[0]!
+      places.set(item, place)
+      return place
     }
     for (const item of list.sort((a, b) => a.toks[0]! - b.toks[0]!)) {
       const place = placeOf(item)
