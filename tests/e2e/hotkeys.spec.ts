@@ -883,6 +883,10 @@ test('log a trade (Ctrl+Alt+J) from the chart: the box takes the keyboard, Enter
   // A panel over the notes: Notes stays the tab in front, and nothing was written into today's log.
   await expect(page.locator('.app')).toHaveAttribute('data-tab', 'notes')
   await page.keyboard.type('long es at the open, +1r')
+  // The first Enter saves and shows the receipt in the panel; Enter again, on the same words, is Done.
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('trade-capture').getByTestId('receipt')).toBeVisible()
+  await expect(box).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.getByTestId('trade-capture')).toHaveCount(0)
   await expect.poll(async () => (await notesWindow(app)).focused).toBe(false)
