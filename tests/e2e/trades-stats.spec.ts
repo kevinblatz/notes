@@ -464,6 +464,16 @@ test('1280, 680 and 420 px: no sideways scroll on the calendar, the day page or 
       await expect(page.getByTestId('stats')).toHaveAttribute('data-page', key)
       expect(await noSidewaysScroll(page), `stats ${key} at ${width}`).toEqual([])
       rights.push(await page.getByTestId('stats-rests-on').evaluate((element) => Math.round(element.getBoundingClientRect().right)))
+      if (key === 'overview') {
+        // "Average win, loss" never breaks inside a figure: each stays with its word, the slash with the loss.
+        const pair = await tile(page, 'average-win-loss').locator('.tile-pair').evaluate((element) => {
+          const box = (selector: string): DOMRect => element.querySelector(selector)!.getBoundingClientRect()
+          const halves = Array.from(element.querySelectorAll('.tile-half')).map((half) => half.getClientRects().length)
+          return { halves, sepTop: Math.round(box('.tile-sep').top), lossTop: Math.round(box('.tile-pair-second .tile-half').top), lossBottom: Math.round(box('.tile-pair-second .tile-half').bottom), sepBottom: Math.round(box('.tile-sep').bottom) }
+        })
+        expect(pair.halves, `average win, loss at ${width}`).toEqual([1, 1])
+        expect(Math.abs(pair.sepBottom - pair.lossBottom), `the slash sits with the loss at ${width}`).toBeLessThanOrEqual(4)
+      }
     }
     // The header stays put from page to page, whether a page scrolls or not.
     expect(new Set(rights).size, `stats header at ${width}: ${rights.join(', ')}`).toBe(1)

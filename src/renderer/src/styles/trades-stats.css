@@ -589,10 +589,15 @@
   gap: 2px 8px;
   min-width: 0;
 }
-.tile-half {
+.tile-half,
+.tile-pair-second {
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
+  white-space: nowrap;
+}
+.tile-pair-second {
+  gap: 8px;
 }
 .tile-half.is-muted {
   color: var(--ink-muted);
