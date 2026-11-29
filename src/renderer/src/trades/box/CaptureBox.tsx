@@ -130,13 +130,14 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   const lit = useLitKeys(receipt?.id ?? null)
 
   const storedDraft = draft?.data.rawText ?? ''
-  // The draft changed elsewhere (it arrived with the journal, or the other box wrote it): show
-  // it, unless he is typing here or a receipt is showing.
+  // The draft changed elsewhere (it arrived with the journal, or the other box wrote it, or the
+  // other box saved it as an entry, which lands in `entries` and may leave `draft` null all
+  // along): show it, unless he is typing here or a receipt is showing.
   useEffect(() => {
     if (receiptRef.current || working.current) return
     const element = field.current
     if (element && document.activeElement !== element && element.value !== draftText()) setText(draftText())
-  }, [loaded, storedDraft])
+  }, [loaded, storedDraft, entries])
 
   // The entry of the receipt left the journal (moved to Trash elsewhere): there is nothing to show.
   useEffect(() => {

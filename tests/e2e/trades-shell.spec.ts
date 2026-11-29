@@ -22,6 +22,7 @@ import {
   seedJournal,
   storedConfig,
   storedDraft,
+  storedEntries,
   storedLog,
   storedTrash,
   tabNotes,
@@ -950,4 +951,35 @@ test('a draft write that fails keeps the newest words: the next flush (quitting)
   await stop(first)
   const second = await start({ dataDir })
   expect((await storedDraft(second.app))?.data.rawText).toBe('long mes at 6104 stop 96')
+})
+
+test('the hotkey and a half-typed Log box: the caret stays in it; the panel over a page saves the same words once and the Log’s box lets them go', async () => {
+  const { app, page } = await start()
+  await setNow(app, FRIDAY_MORNING)
+  await seedJournal(app, [wordsEntry('short nq, stopped')])
+  await openTrades(page)
+  // The caret is in the Log's box (he clicked it, then went to the chart): the hotkey keeps it there, no panel over it.
+  await boxInput(page).click()
+  await page.keyboard.type('long mes at 6104')
+  await press(app, 'logTrade')
+  await expect(boxInput(page)).toBeFocused()
+  await expect(page.getByTestId('trade-capture')).toHaveCount(0)
+  // With a page on top the panel opens, holding the same words; saved there at once, they are one entry.
+  await logRows(page).first().click()
+  await expect(page.getByTestId('entry-page')).toBeVisible()
+  await press(app, 'logTrade')
+  await expect(boxInput(page, 'overlay')).toHaveValue('long mes at 6104')
+  await page.keyboard.type(' stop 96')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('trade-capture').getByTestId('receipt')).toBeVisible()
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('trade-capture')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('entry-page')).toHaveCount(0)
+  // The Log's box no longer holds words that are an entry now: typing there starts a new one.
+  await expect(boxInput(page)).toHaveValue('')
+  await expect.poll(async () => (await storedEntries(app)).map((entry) => [entry.data.draft, entry.data.rawText])).toEqual([
+    [false, 'short nq, stopped'],
+    [false, 'long mes at 6104 stop 96']
+  ])
 })
