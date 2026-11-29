@@ -305,6 +305,7 @@ export function registerIpc(context: IpcContext): void {
         ok: true,
         path: summary.path,
         noteCount: summary.noteCount,
+        entryCount: summary.entryCount,
         attachmentCount: summary.attachmentCount,
         byteSize: summary.byteSize,
         missingFiles: summary.missingFiles
@@ -342,7 +343,7 @@ export function registerIpc(context: IpcContext): void {
   handle(IPC.runImport, async (payload): Promise<ImportResult> => {
     const { token, mode } = zImport.parse(payload)
     const failed = (error: string): ImportResult => ({
-      ok: false, mode, added: 0, skipped: 0, copied: 0, attachmentsImported: 0, missingAttachments: 0, safetyBackupPath: null, error
+      ok: false, mode, added: 0, skipped: 0, copied: 0, entriesAdded: 0, entriesSkipped: 0, entriesCopied: 0, attachmentsImported: 0, missingAttachments: 0, safetyBackupPath: null, error
     })
     if (!pendingImport || pendingImport.token !== token) return failed('Choose the backup file again.')
     const { filePath } = pendingImport

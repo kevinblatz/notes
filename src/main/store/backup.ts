@@ -3,12 +3,16 @@
  *
  * A backup is a single zip archive (extension .tnbackup) holding:
  *   manifest.json   format name + version, counts, and one record per image with its SHA-256
- *   data.json       every note (including Trash), the board layout, pins and preferences
+ *   data.json       every note (including Trash), the board layout, pins and preferences, and
+ *                   since format version 2 the trade journal: every entry (including Trash)
+ *                   and its config
  *   attachments/    the full-resolution images and their previews
  *
- * Import never trusts the archive: the manifest and data are schema-checked, note content is
- * re-sanitised, archive paths are validated and never used as file names on disk, and every
- * image is checked against its recorded hash and its real file signature.
+ * Import never trusts the archive: the manifest and data are schema-checked, note content and
+ * journal entries are re-sanitised, archive paths are validated and never used as file names on
+ * disk, and every image is checked against its recorded hash and its real file signature.
+ *
+ * A version 1 file (made before the journal existed) still imports: it simply holds no journal.
  */
 import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -19,13 +23,15 @@ import yazl from 'yazl'
 import { z } from 'zod'
 import { collectAttachmentIds, IMAGE_NODE, sanitizeDoc, sanitizeTags, sanitizeTitle } from '@shared/content'
 import { normalizeLayout } from '@shared/layout'
+import { entryAttachmentIds, sanitizeEntryData, sanitizeJournalConfig } from '@shared/trades/sanitize'
+import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import type { BoardLayout, ImportMode, ImportResult, RichDoc, RichNode } from '@shared/types'
 import { MAX_IMAGE_BYTES, sha256Hex, sniffImage } from './attachments'
 import { newRowId, SCHEMA_VERSION, type AttachmentRow, type NoteRecord } from './db'
 import type { Library } from './library'
 
 export const BACKUP_FORMAT = 'trading-notes-backup'
-export const BACKUP_FORMAT_VERSION = 1
+export const BACKUP_FORMAT_VERSION = 2
 export const BACKUP_EXTENSION = 'tnbackup'
 
 const MAX_JSON_BYTES = 256 * 1024 * 1024
@@ -57,7 +63,7 @@ const zManifest = z.object({
   schemaVersion: z.number().int().nonnegative(),
   appVersion: z.string().max(40),
   createdAt: z.number(),
-  counts: z.object({ notes: z.number(), trashed: z.number(), attachments: z.number(), pins: z.number() }).partial().default({}),
+  counts: z.object({ notes: z.number(), trashed: z.number(), attachments: z.number(), pins: z.number(), entries: z.number() }).partial().default({}),
   attachments: z.array(zManifestAttachment).max(MAX_ENTRIES)
 })
 
@@ -76,11 +82,28 @@ const zNote = z.object({
   extra: z.record(z.string(), z.unknown()).default({})
 })
 
+/** The envelope of a journal entry. What its data may hold is decided by sanitizeEntryData. */
+const zEntry = z.object({
+  id: zId,
+  revision: z.number().default(1),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+  deletedAt: z.number().nullable().default(null),
+  data: z.record(z.string(), z.unknown())
+})
+
+const zJournal = z.object({
+  entries: z.array(z.unknown()).max(MAX_ENTRIES).default([]),
+  config: z.unknown().optional()
+})
+
 const zData = z.object({
   notes: z.array(z.unknown()).max(MAX_ENTRIES),
   layout: z.unknown(),
   pins: z.array(z.string()).default([]),
-  preferences: z.unknown().optional()
+  preferences: z.unknown().optional(),
+  // Since format version 2. Checked on its own, so a damaged journal never stops the notes from importing.
+  journal: z.unknown().optional()
 })
 
 export type BackupManifest = z.infer<typeof zManifest>
@@ -91,6 +114,8 @@ export class BackupError extends Error {}
 export interface ExportSummary {
   path: string
   noteCount: number
+  /** Live journal entries (the box's unsent draft is not counted; it is in the file all the same). */
+  entryCount: number
   attachmentCount: number
   byteSize: number
   /** Images whose files were missing on disk and therefore could not be included. */
@@ -99,15 +124,15 @@ export interface ExportSummary {
 
 export async function exportBackup(library: Library, destPath: string, appVersion: string): Promise<ExportSummary> {
   const notes = library.db.listAll()
-  const referenced = new Set<string>()
-  for (const note of notes) for (const id of collectAttachmentIds(note.content)) referenced.add(id)
+  const entries = library.db.listAllEntries()
 
   const zip = new yazl.ZipFile()
   const manifestAttachments: ManifestAttachment[] = []
   let missingFiles = 0
 
   for (const row of library.db.listAttachments()) {
-    if (!referenced.has(row.id)) continue
+    // Every image a note or a journal entry uses, live or trashed, and nothing else.
+    if (!library.db.isAttachmentReferenced(row.id)) continue
     if (!library.attachments.hasOriginal(row)) {
       missingFiles++
       continue
@@ -135,13 +160,14 @@ export async function exportBackup(library: Library, destPath: string, appVersio
   }
 
   const live = notes.filter((n) => n.deletedAt === null).length
+  const liveEntries = entries.filter(isLoggedEntry).length
   const manifest: BackupManifest = {
     format: BACKUP_FORMAT,
     formatVersion: BACKUP_FORMAT_VERSION,
     schemaVersion: SCHEMA_VERSION,
     appVersion,
     createdAt: Date.now(),
-    counts: { notes: live, trashed: notes.length - live, attachments: manifestAttachments.length, pins: library.db.getPins().length },
+    counts: { notes: live, trashed: notes.length - live, attachments: manifestAttachments.length, pins: library.db.getPins().length, entries: liveEntries },
     attachments: manifestAttachments
   }
   const data = {
@@ -149,7 +175,9 @@ export async function exportBackup(library: Library, destPath: string, appVersio
     layout: library.db.getLayout(),
     // Every pin, including those of notes in Trash, so restoring such a note later brings its pin back.
     pins: library.db.getAllPins(),
-    preferences: library.getPreferences()
+    preferences: library.getPreferences(),
+    // Every entry, Trash and the box's unsent draft included.
+    journal: { entries, config: library.db.getJournalConfig() }
   }
   zip.addBuffer(Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'), 'manifest.json', { compress: true })
   zip.addBuffer(Buffer.from(JSON.stringify(data), 'utf8'), 'data.json', { compress: true })
@@ -166,7 +194,12 @@ export async function exportBackup(library: Library, destPath: string, appVersio
     rmSync(partial, { force: true })
     throw error
   }
-  return { path: destPath, noteCount: live, attachmentCount: manifestAttachments.length, byteSize: statSync(destPath).size, missingFiles }
+  return { path: destPath, noteCount: live, entryCount: liveEntries, attachmentCount: manifestAttachments.length, byteSize: statSync(destPath).size, missingFiles }
+}
+
+/** An entry that shows in the journal: not in Trash, and not the box's unsent draft. */
+function isLoggedEntry(entry: Entry): boolean {
+  return entry.deletedAt === null && !entry.data.draft
 }
 
 // ------------------------------------------------------------------ reading
@@ -228,6 +261,49 @@ function readEntry(zip: yauzl.ZipFile, entry: yauzl.Entry, maxBytes: number): Pr
 
 export interface BackupNote extends NoteRecord {}
 
+/** The journal as a backup holds it. `config` is null when the file has none (a version 1 file). */
+export interface BackupJournal {
+  entries: Entry[]
+  config: JournalConfig | null
+}
+
+/**
+ * Read the journal part of data.json. Each entry is checked on its own: one that is not an
+ * entry at all (no usable id, no times, data that is not an object, an id met twice) is left
+ * out and counted, and what the others hold goes through the same sanitiser as every save.
+ */
+function readJournal(raw: unknown, warnings: string[]): BackupJournal {
+  if (raw === undefined) return { entries: [], config: null }
+  const parsed = zJournal.safeParse(raw)
+  if (!parsed.success) {
+    warnings.push('The trade journal in the backup could not be read and will be skipped.')
+    return { entries: [], config: null }
+  }
+  const entries: Entry[] = []
+  const seen = new Set<string>()
+  let unreadable = 0
+  for (const item of parsed.data.entries) {
+    const entry = zEntry.safeParse(item)
+    if (!entry.success || seen.has(entry.data.id) || !Number.isFinite(entry.data.createdAt) || !Number.isFinite(entry.data.updatedAt)) {
+      unreadable++
+      continue
+    }
+    seen.add(entry.data.id)
+    const createdAt = Math.trunc(entry.data.createdAt)
+    entries.push({
+      id: entry.data.id,
+      revision: Math.max(1, Math.trunc(entry.data.revision) || 1),
+      createdAt,
+      updatedAt: Math.trunc(entry.data.updatedAt),
+      deletedAt: entry.data.deletedAt === null || !Number.isFinite(entry.data.deletedAt) ? null : Math.trunc(entry.data.deletedAt),
+      data: sanitizeEntryData(entry.data.data, createdAt)
+    })
+  }
+  if (unreadable > 0) warnings.push(`${unreadable} journal ${unreadable === 1 ? 'entry' : 'entries'} in the backup could not be read and will be skipped.`)
+  const config = typeof parsed.data.config === 'object' && parsed.data.config !== null ? sanitizeJournalConfig(parsed.data.config) : null
+  return { entries, config }
+}
+
 export class BackupReader {
   private constructor(
     public readonly filePath: string,
@@ -238,6 +314,7 @@ export class BackupReader {
     public readonly layout: unknown,
     public readonly pins: string[],
     public readonly preferences: unknown,
+    public readonly journal: BackupJournal,
     public readonly warnings: string[]
   ) {}
 
@@ -302,7 +379,9 @@ export class BackupReader {
       }
       if (unreadable > 0) warnings.push(`${unreadable} ${unreadable === 1 ? 'note' : 'notes'} in the backup could not be read and will be skipped.`)
 
-      return new BackupReader(filePath, zip, entries, manifest, notes, dataResult.data.layout, dataResult.data.pins, dataResult.data.preferences, warnings)
+      const journal = readJournal(dataResult.data.journal, warnings)
+
+      return new BackupReader(filePath, zip, entries, manifest, notes, dataResult.data.layout, dataResult.data.pins, dataResult.data.preferences, journal, warnings)
     } catch (error) {
       zip.close()
       throw error
@@ -317,17 +396,18 @@ export class BackupReader {
     return new Map(this.manifest.attachments.map((a) => [a.id, a]))
   }
 
-  /** IDs of every image the notes refer to. */
-  referencedAttachmentIds(notes: BackupNote[] = this.notes): string[] {
+  /** IDs of every image the notes and the journal entries refer to, each once. */
+  referencedAttachmentIds(notes: BackupNote[] = this.notes, entries: Entry[] = this.journal.entries): string[] {
     const ids = new Set<string>()
     for (const note of notes) for (const id of collectAttachmentIds(note.content)) ids.add(id)
+    for (const entry of entries) for (const id of entryAttachmentIds(entry.data)) ids.add(id)
     return [...ids]
   }
 
   /** Referenced images that the archive cannot supply. */
-  missingAttachmentIds(notes: BackupNote[] = this.notes): string[] {
+  missingAttachmentIds(notes: BackupNote[] = this.notes, entries: Entry[] = this.journal.entries): string[] {
     const index = this.manifestIndex()
-    return this.referencedAttachmentIds(notes).filter((id) => {
+    return this.referencedAttachmentIds(notes, entries).filter((id) => {
       const record = index.get(id)
       return !record || !this.entries.has(record.file)
     })
@@ -382,6 +462,47 @@ function remapAttachments(doc: RichDoc, map: Map<string, string>): RichDoc {
   return { type: 'doc', content: walk(doc.content) }
 }
 
+/** An entry's data with its pictures pointed at the attachments, and its links at the notes, as they were imported. */
+function remapEntryData(data: EntryData, attachmentIds: Map<string, string>, noteIds: Map<string, string>): EntryData {
+  if (attachmentIds.size === 0 && noteIds.size === 0) return data
+  return {
+    ...data,
+    shots: data.shots.map((shot) => ({ ...shot, attachmentId: attachmentIds.get(shot.attachmentId) ?? shot.attachmentId })),
+    noteIds: [...new Set(data.noteIds.map((id) => noteIds.get(id) ?? id))]
+  }
+}
+
+/** Both sides come out of the same sanitiser, which writes every key in one fixed order, so their JSON can be compared. */
+function sameEntryData(a: EntryData, b: EntryData): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
+/** `current` followed by the items of `incoming` whose id it does not have yet: what is here already always wins. */
+function uniteById<T extends { id: string }>(current: T[], incoming: T[]): T[] {
+  const have = new Set(current.map((item) => item.id))
+  return [...current, ...incoming.filter((item) => !have.has(item.id))]
+}
+
+/**
+ * The config after a merge: every list gains the backup's items it did not have, so the entries
+ * that come in still find their accounts, rules and list items. Who the trader is and how the
+ * tab is arranged (`profile`, `ui`) stay as they are here.
+ */
+export function mergeJournalConfig(current: JournalConfig, incoming: JournalConfig): JournalConfig {
+  return {
+    ...current,
+    accounts: uniteById(current.accounts, incoming.accounts),
+    groups: uniteById(current.groups, incoming.groups),
+    rules: uniteById(current.rules, incoming.rules),
+    setups: uniteById(current.setups, incoming.setups),
+    confluences: uniteById(current.confluences, incoming.confluences),
+    states: uniteById(current.states, incoming.states),
+    mistakes: uniteById(current.mistakes, incoming.mistakes),
+    windows: uniteById(current.windows, incoming.windows),
+    views: uniteById(current.views, incoming.views)
+  }
+}
+
 function sameWriting(a: NoteRecord, b: NoteRecord): boolean {
   return (
     (a.title ?? '') === (b.title ?? '') &&
@@ -408,14 +529,23 @@ export interface ImportOptions {
  *          version is added as a separate copy. Nothing existing is changed or removed, and
  *          preferences are untouched. Added notes go to the bottom of the board in the
  *          backup's order, keeping their side-by-side pairs.
+ *          Journal entries follow the same rule: an unknown one is added, an identical one is
+ *          skipped, one that differs comes in as a copy under a new id. The journal's lists
+ *          gain the backup's items they did not have; the profile and the tab's arrangement
+ *          are untouched. The box holds one unsent text, so the backup's is not brought in
+ *          when there is one here already.
  *
  * replace  Restores the collection to exactly what the backup holds: notes, Trash, layout,
- *          pins and preferences. The current collection is first written to an automatic
- *          safety backup, and only then replaced.
+ *          pins and preferences, journal entries and (when the backup has one) the journal's
+ *          config. The current collection is first written to an automatic safety backup,
+ *          whenever it holds a note or a journal entry, and only then replaced. A backup made
+ *          before the journal existed holds no entries, so none are left after it.
  */
 export async function importBackup(library: Library, reader: BackupReader, mode: ImportMode, options: ImportOptions): Promise<ImportResult> {
   const { db, attachments } = library
-  const result: ImportResult = { ok: true, mode, added: 0, skipped: 0, copied: 0, attachmentsImported: 0, missingAttachments: 0, safetyBackupPath: null }
+  const result: ImportResult = {
+    ok: true, mode, added: 0, skipped: 0, copied: 0, entriesAdded: 0, entriesSkipped: 0, entriesCopied: 0, attachmentsImported: 0, missingAttachments: 0, safetyBackupPath: null
+  }
 
   // 1. Decide which notes come in, and under which IDs.
   const noteIdMap = new Map<string, string>()
@@ -438,8 +568,29 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
     }
   }
 
-  // 2. Safety copy before anything destructive.
-  if (mode === 'replace' && db.listAll().length > 0) {
+  // The same for journal entries.
+  const incomingEntries: Entry[] = []
+  if (mode === 'replace') {
+    incomingEntries.push(...reader.journal.entries)
+  } else {
+    let boxInUse = db.listLiveEntries().some((entry) => entry.data.draft)
+    for (const entry of reader.journal.entries) {
+      const existing = db.getEntry(entry.id)
+      if (existing && sameEntryData(existing.data, entry.data)) {
+        result.entriesSkipped++
+      } else if (entry.deletedAt === null && entry.data.draft && boxInUse) {
+        // The text here stays in the box; the backup's is still in the backup file.
+        result.entriesSkipped++
+      } else {
+        if (entry.deletedAt === null && entry.data.draft) boxInUse = true
+        if (existing) result.entriesCopied++
+        incomingEntries.push(existing ? { ...entry, id: randomUUID() } : entry)
+      }
+    }
+  }
+
+  // 2. Safety copy before anything destructive, whenever there is a note or a journal entry to lose.
+  if (mode === 'replace' && (db.listAll().length > 0 || db.countEntries() > 0)) {
     const safetyPath = join(library.backupDir, `before-restore-${timestampForFile(Date.now())}.${BACKUP_EXTENSION}`)
     await exportBackup(library, safetyPath, options.appVersion)
     result.safetyBackupPath = safetyPath
@@ -451,7 +602,7 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
   const writtenRows: AttachmentRow[] = []
   const keepIds = new Set<string>()
   try {
-    for (const id of reader.referencedAttachmentIds(incoming)) {
+    for (const id of reader.referencedAttachmentIds(incoming, incomingEntries)) {
       const loaded = await reader.readAttachment(id)
       if (!loaded) {
         result.missingAttachments++
@@ -489,6 +640,12 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
       for (const note of incoming) {
         db.insertImportedNote({ ...note, content: remapAttachments(note.content, attachmentIdMap) })
       }
+      for (const entry of incomingEntries) {
+        db.insertImportedEntry({ ...entry, data: remapEntryData(entry.data, attachmentIdMap, noteIdMap) })
+      }
+      if (reader.journal.config) {
+        db.replaceJournalConfig(mode === 'replace' ? reader.journal.config : mergeJournalConfig(db.getJournalConfig(), reader.journal.config))
+      }
 
       const addedLive = new Set(incoming.filter((n) => n.deletedAt === null).map((n) => n.id))
       const backupLayout = normalizeLayout(reader.layout, reader.notes.filter((n) => n.deletedAt === null).map((n) => n.id), newRowId)
@@ -513,6 +670,7 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
     // 5. After a restore, drop image files the restored collection no longer uses.
     for (const old of oldAttachments) if (!keepIds.has(old.id)) attachments.remove(old)
     result.added = incoming.length - result.copied
+    result.entriesAdded = incomingEntries.length - result.entriesCopied
     return result
   } catch (error) {
     // The transaction rolled back; remove image files written for it that nothing references.
@@ -527,30 +685,55 @@ export interface InspectSummary {
   appVersion: string
   noteCount: number
   trashedCount: number
+  /** Journal entries in the backup that show in the journal (not in Trash, not the box's unsent draft). */
+  entryCount: number
+  trashedEntryCount: number
   attachmentCount: number
   pinCount: number
   missingAttachments: number
   overlappingNotes: number
+  /** Journal entries in the backup whose ID already exists in the current collection. */
+  overlappingEntries: number
   warnings: string[]
   currentNoteCount: number
+  /** Journal entries here now, counted the same way as `entryCount`. */
+  currentEntryCount: number
 }
 
 export function summarize(library: Library, reader: BackupReader): InspectSummary {
   const live = reader.notes.filter((n) => n.deletedAt === null)
-  const missing = reader.missingAttachmentIds().length
+  const missingInNotes = reader.missingAttachmentIds(reader.notes, [])
+  const missingInEntries = reader.missingAttachmentIds([], reader.journal.entries).filter((id) => !missingInNotes.includes(id))
   const warnings = [...reader.warnings]
-  if (missing > 0) warnings.push(`${missing} ${missing === 1 ? 'image is' : 'images are'} referenced by notes but missing from the backup. Those notes will import with an empty image placeholder.`)
+  if (missingInNotes.length > 0) {
+    const missing = missingInNotes.length
+    warnings.push(`${missing} ${missing === 1 ? 'image is' : 'images are'} referenced by notes but missing from the backup. Those notes will import with an empty image placeholder.`)
+  }
+  if (missingInEntries.length > 0) {
+    const missing = missingInEntries.length
+    warnings.push(`${missing} ${missing === 1 ? 'picture of a journal entry is' : 'pictures of journal entries are'} missing from the backup. Those entries will import with an empty picture placeholder.`)
+  }
+  // A file from before the journal existed. Replace restores exactly what a backup holds, so say what that means here.
+  if (reader.journal.config === null && reader.journal.entries.length === 0 && library.db.countEntries() > 0) {
+    warnings.push('This backup was made before the trade journal existed, so it holds no journal entries. Replace would leave the journal empty; Merge keeps the entries you have.')
+  }
+  const loggedEntries = reader.journal.entries.filter(isLoggedEntry)
+  const currentEntryCount = library.db.listLiveEntries().filter(isLoggedEntry).length
   return {
     fileName: basename(reader.filePath),
     createdAt: reader.manifest.createdAt,
     appVersion: reader.manifest.appVersion,
     noteCount: live.length,
     trashedCount: reader.notes.length - live.length,
+    entryCount: loggedEntries.length,
+    trashedEntryCount: reader.journal.entries.filter((e) => e.deletedAt !== null).length,
     attachmentCount: reader.manifest.attachments.length,
     pinCount: reader.pins.filter((id) => live.some((n) => n.id === id)).length,
-    missingAttachments: missing,
+    missingAttachments: missingInNotes.length + missingInEntries.length,
     overlappingNotes: reader.notes.filter((n) => library.db.getNote(n.id) !== null).length,
+    overlappingEntries: reader.journal.entries.filter((e) => library.db.getEntry(e.id) !== null).length,
     warnings,
-    currentNoteCount: library.db.countLive()
+    currentNoteCount: library.db.countLive(),
+    currentEntryCount
   }
 }

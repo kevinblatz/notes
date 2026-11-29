@@ -275,6 +275,8 @@ export interface ExportResult {
   canceled?: boolean
   path?: string
   noteCount?: number
+  /** Journal entries in the backup that show in the journal (not in Trash, not the box's unsent draft). */
+  entryCount?: number
   attachmentCount?: number
   byteSize?: number
   /** Images a note refers to whose file was missing on disk, so they are not in the backup. */
@@ -290,14 +292,21 @@ export interface ImportPreview {
   appVersion: string | null
   noteCount: number
   trashedCount: number
+  /** Journal entries in the backup that show in the journal (not in Trash, not the box's unsent draft). */
+  entryCount: number
+  trashedEntryCount: number
   attachmentCount: number
   pinCount: number
-  /** Images that notes reference but the archive does not contain. */
+  /** Images that notes or journal entries reference but the archive does not contain. */
   missingAttachments: number
   /** Notes in the backup whose ID already exists in the current collection. */
   overlappingNotes: number
+  /** Journal entries in the backup whose ID already exists in the current collection. */
+  overlappingEntries: number
   warnings: string[]
   currentNoteCount: number
+  /** Journal entries here now, counted the same way as `entryCount`. */
+  currentEntryCount: number
 }
 
 export type ImportMode = 'merge' | 'replace'
@@ -305,9 +314,14 @@ export type ImportMode = 'merge' | 'replace'
 export interface ImportResult {
   ok: boolean
   mode: ImportMode
+  /** Notes. */
   added: number
   skipped: number
   copied: number
+  /** Journal entries, counted the same way: brought in, already here unchanged, brought in as a copy. */
+  entriesAdded: number
+  entriesSkipped: number
+  entriesCopied: number
   attachmentsImported: number
   missingAttachments: number
   /** Where the automatic safety copy of the previous collection was written (replace only). */

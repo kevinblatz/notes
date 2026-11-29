@@ -713,7 +713,7 @@ test('export writes one archive with every note, image, the arrangement, pins an
     counts: Record<string, number>
     attachments: Array<{ id: string; file: string; preview: string | null; sha256: string; byteSize: number; originalName: string | null }>
   }
-  expect(manifest).toMatchObject({ format: 'trading-notes-backup', formatVersion: 1, counts: { notes: 5, trashed: 1, attachments: 3, pins: 2 } })
+  expect(manifest).toMatchObject({ format: 'trading-notes-backup', formatVersion: 2, counts: { notes: 5, trashed: 1, attachments: 3, pins: 2, entries: 0 } })
   expect(typeof manifest.schemaVersion).toBe('number')
   expect(manifest.appVersion).toMatch(/^\d+\.\d+\.\d+/)
   expect(manifest.attachments).toHaveLength(3)
