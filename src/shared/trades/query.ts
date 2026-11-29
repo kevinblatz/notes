@@ -71,7 +71,8 @@ const placeCache = new WeakMap<EntryData, { zone: string; place: number }>()
 /**
  * Where an entry sits inside its trading day: by the time he gave; without one, by the moment he
  * logged it when that was the same trading day (he logs close to the trade); otherwise at the end.
- * Remembered per entry, since reading the journal's clock is the slow part of sorting.
+ * Remembered per entry, since reading the journal's clock is the slow part of sorting (an entry's
+ * data is replaced on every edit, never changed in place, so what is remembered cannot go stale).
  */
 function placeInDay(data: EntryData, zone: string): number {
   const cached = placeCache.get(data)
