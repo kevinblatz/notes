@@ -14,6 +14,7 @@
  */
 import { ChevronDown, ImagePlus, Plus } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { SHOT_ROLES, type Shot, type ShotRole } from '@shared/trades/types'
 import { openImageList } from '../../components/ImagePreview'
 import { SpellTextArea } from '../../components/SpellInput'
@@ -101,16 +102,21 @@ export function Pictures({ entryId }: { entryId: string }) {
     const at = SHOT_ROLES.indexOf(tab)
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? SHOT_ROLES.length - 1 : (at + (event.key === 'ArrowLeft' ? -1 : 1) + SHOT_ROLES.length) % SHOT_ROLES.length
     const role = SHOT_ROLES[next]!
-    setShowing({ role, shotId: ordered.find((item) => item.role === role)?.id ?? null })
-    requestAnimationFrame(() => event.currentTarget?.querySelector<HTMLElement>(`[data-role="${role}"]`)?.focus())
+    const tabs = event.currentTarget
+    // Drawn now, not on the next frame, and the focus moved with it: the very next key press must
+    // find it already on the new tab (a key pressed in between would otherwise be lost).
+    flushSync(() => setShowing({ role, shotId: ordered.find((item) => item.role === role)?.id ?? null }))
+    tabs.querySelector<HTMLElement>(`[data-role="${role}"]`)?.focus()
   }
 
   const onPictureKey = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     if ((event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return
     event.preventDefault()
     event.stopPropagation()
-    show(stepShot(shots, shot?.id ?? null, event.key === 'ArrowLeft' ? -1 : 1))
-    requestAnimationFrame(() => frame.current?.querySelector<HTMLElement>('button.shot-image')?.focus({ preventScroll: true }))
+    // The picture is drawn anew for each shot: draw it now and put the focus on it at once, so
+    // ← → pressed quickly never lands on the page behind it (which would step to another entry).
+    flushSync(() => show(stepShot(shots, shot?.id ?? null, event.key === 'ArrowLeft' ? -1 : 1)))
+    frame.current?.querySelector<HTMLElement>('button.shot-image')?.focus({ preventScroll: true })
   }
 
   const zoom = (target: Shot): void =>

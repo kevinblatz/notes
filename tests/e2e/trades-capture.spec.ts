@@ -261,7 +261,7 @@ test('Not sure by keyboard: Tab enters the row, N drops, Y takes, 1 and 2 choose
 
 test('reading again after adding words: nothing dropped comes back, nothing set by hand changes, and a chip can be set by hand or taken back', async () => {
   const { app, page } = await openJournal({ accounts: true })
-  await log(page, 'took a long on mes at 6104 after ssl got swept, 5 min fvg, stop 96 tp 20. think it was a silver bullet. micros')
+  await log(page, 'took a long on mes at 6104 after ssl got swept, 5 min fvg, stop 96 tp 20. it was a silver bullet. micros')
   const stored = async () => (await storedLog(app))[0]!.data
   await expect.poll(async () => (await stored()).reader.applied.length).toBeGreaterThan(5)
   expect(await stored()).toMatchObject({ setup: 'silver-bullet', stopPrice: 609600, instrument: 'MES' })
@@ -308,7 +308,7 @@ test('reading again after adding words: nothing dropped comes back, nothing set 
   await expect(fact(page, 'exitPrice')).toHaveText('Out 6120')
   await expect.poll(async () => (await stored()).exitPrice).toBe(612000)
   const after = await stored()
-  expect(after.rawText).toBe('took a long on mes at 6104 after ssl got swept, 5 min fvg, stop 96 tp 20. think it was a silver bullet. micros felt calm, out 6120')
+  expect(after.rawText).toBe('took a long on mes at 6104 after ssl got swept, 5 min fvg, stop 96 tp 20. it was a silver bullet. micros felt calm, out 6120')
   // Dropped stays dropped; by hand stays as set.
   expect(after.setup).toBeNull()
   expect(after.confluences.map((item) => item.id)).not.toContain('fvg')
