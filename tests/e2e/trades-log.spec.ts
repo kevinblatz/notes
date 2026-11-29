@@ -289,7 +289,7 @@ test('grouping by setup, by confluence (rows repeat, no grand total) and by acco
 
 // ---------------------------------------------------------------- + Filter
 
-test('"+ Filter": one type-ahead with counts adds a filter; "Is not" adds a "not this"; the chips show above; Clear filters empties them', async () => {
+test('"+ Filter": one type-ahead with counts adds a filter; "Is not" adds a "not this"; the chips show under the view bar; Clear filters empties them', async () => {
   const { app, page } = await withSample()
   const { entries, ctx } = await stored(app)
   const filters = async () => (await storedConfig(app)).ui.lens.filters
@@ -309,6 +309,15 @@ test('"+ Filter": one type-ahead with counts adds a filter; "Is not" adds a "not
   await expect(page.getByRole('dialog', { name: 'Add a filter' })).toHaveCount(0)
   await expect(page.getByTestId('log-filter')).toBeFocused()
   await expect(page.getByTestId('filter-chip')).toHaveText(['Setup: Silver Bullet'])
+  // The chips stand under the view bar that made them, above the summary line (not over the box).
+  await expect(page.getByTestId('filter-row')).toHaveCount(1)
+  const below = async (upper: string, lower: string): Promise<boolean> => {
+    const [a, b] = await Promise.all([page.getByTestId(upper).boundingBox(), page.getByTestId(lower).boundingBox()])
+    return a !== null && b !== null && a.y + a.height <= b.y + 1
+  }
+  expect(await below('capture-box', 'filter-row')).toBe(true)
+  expect(await below('log-filter', 'filter-row')).toBe(true)
+  expect(await below('filter-row', 'log-summary')).toBe(true)
   await expect(logRows(page)).toHaveCount(silver.length)
   await expect.poll(filters).toEqual([{ dim: 'setup', values: ['silver-bullet'], not: false }])
   // The summary line follows the rows.

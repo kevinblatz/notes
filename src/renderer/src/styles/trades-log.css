@@ -157,6 +157,10 @@
 
 /* ------------------------------------------------------------------ the summary line */
 
+.log-top .filter-row {
+  padding: 2px 0 0;
+  border-bottom: 0;
+}
 .log-summary-line {
   display: flex;
   flex-wrap: wrap;

@@ -12,9 +12,9 @@
  */
 import { ChevronDown, MoreHorizontal, Settings2, Table2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { labelOf, sortEntries } from '@shared/trades/query'
+import { sortEntries } from '@shared/trades/query'
 import { isDayKey } from '@shared/trades/time'
-import { ACCOUNT_KINDS, type Filter, type Period, type Scope, type TradesViewKey } from '@shared/trades/types'
+import { ACCOUNT_KINDS, type Period, type Scope, type TradesViewKey } from '@shared/trades/types'
 import { IconButton, MenuList, Popover, Segmented, type MenuEntry } from '../components/ui'
 import { useEscape } from '../lib/escape'
 import { hasFiles, imageFilesFrom } from '../lib/images'
@@ -22,11 +22,9 @@ import { announce } from '../state/actions'
 import {
   addShots,
   backPage,
-  clearFilters,
   ensureJournalLoaded,
   exportCsv,
   openSetup,
-  removeFilter,
   setPeriod,
   setScope,
   setUnit,
@@ -35,7 +33,8 @@ import {
 import { CalendarView } from './calendar/CalendarView'
 import { DayPage } from './day/DayPage'
 import { EntryPage } from './entry/EntryPage'
-import { dimensionName, periodLabel, scopeLabel } from './format'
+import { periodLabel, scopeLabel } from './format'
+import { FilterRow } from './log/FilterRow'
 import { LogView } from './log/LogView'
 import { lensEntries, queryContextOf, useConfig, useLens, useQueryContext, useToday } from './select'
 import { JournalSetup } from './setup/JournalSetup'
@@ -44,7 +43,6 @@ import { getTrades, topPage, useTrades, type TradesPage } from './store'
 import { ComparePage } from './study/ComparePage'
 import { StudyPlayer } from './study/StudyPlayer'
 import { StudyView } from './study/StudyView'
-import { Chip } from './ui/Chip'
 import { Picker, type PickerOption } from './ui/Picker'
 
 const VIEWS: ReadonlyArray<{ key: TradesViewKey; label: string }> = [
@@ -295,46 +293,6 @@ function Strip() {
   )
 }
 
-// ---------------------------------------------------------------- the filter chips
-
-function FilterRow() {
-  const filters = useLens().filters
-  const ctx = useQueryContext()
-  if (filters.length === 0) return null
-  const text = (filter: Filter): string => {
-    const values = filter.values.map((key) => labelOf(filter.dim, key, ctx)).join(' or ')
-    return `${dimensionName(filter.dim)}: ${filter.not ? 'not ' : ''}${values}`
-  }
-  return (
-    <div className="filter-row" role="group" aria-label="Filters" data-testid="filter-row">
-      {filters.map((filter, index) => (
-        <Chip
-          key={`${filter.dim}:${filter.not}:${filter.values.join(',')}`}
-          onRemove={() => {
-            removeFilter(index)
-            announce('Filter removed.')
-          }}
-          removeLabel={`Remove filter ${text(filter)}`}
-          testId="filter-chip"
-        >
-          {text(filter)}
-        </Chip>
-      ))}
-      <button
-        type="button"
-        className="link-button filter-clear"
-        onClick={() => {
-          clearFilters()
-          announce('Filters cleared.')
-        }}
-        data-testid="filter-clear"
-      >
-        Clear all
-      </button>
-    </div>
-  )
-}
-
 // ---------------------------------------------------------------- pages
 
 const PAGE_NAMES: Record<TradesPage['kind'], string> = { entry: 'Entry', day: 'Day', study: 'Study', compare: 'Side by side' }
@@ -444,7 +402,8 @@ export default function TradesRoot({ hidden }: { hidden: boolean }) {
       ) : (
         <>
           <Strip />
-          <FilterRow />
+          {/* The Log draws its chips under its own view bar, by "+ Filter". */}
+          {view === 'log' ? null : <FilterRow />}
           <div className="trades-view" id="trades-view" role="tabpanel" aria-labelledby={`trades-tab-${view}`}>
             {view === 'log' ? <LogView /> : view === 'study' ? <StudyView /> : hidden ? null : view === 'calendar' ? <CalendarView /> : <StatsView />}
           </div>

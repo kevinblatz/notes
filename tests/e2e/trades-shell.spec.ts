@@ -369,7 +369,7 @@ test('the lens and the view are remembered: $ | R hides dollars, a period narrow
   await expect(second.page.getByTestId('journal-setup')).toHaveCount(0)
 })
 
-test('filters in force show as chips under the strip: one can be removed, or all cleared', async () => {
+test('filters in force show as chips (in the Log under its view bar, elsewhere under the strip): one can be removed, or all cleared', async () => {
   const { app, page } = await start()
   await setNow(app, FRIDAY_MORNING)
   const config = await storedConfig(app)
@@ -396,6 +396,13 @@ test('filters in force show as chips under the strip: one can be removed, or all
   await expect(chips.nth(1)).toContainText('Result: not Loss')
   await expect(logRows(page)).toHaveCount(1)
   await expect(logRows(page)).toContainText('a winner')
+  // In the Log the chips stand under its view bar; the other views show them under the strip.
+  await expect(page.getByTestId('log').getByTestId('filter-row')).toHaveCount(1)
+  await page.getByRole('tab', { name: 'Calendar' }).click()
+  await expect(chips).toHaveCount(2)
+  await expect(page.getByTestId('log').getByTestId('filter-row')).toHaveCount(0)
+  await page.getByRole('tab', { name: 'Log' }).click()
+  await expect(chips).toHaveCount(2)
 
   await chips.nth(1).getByRole('button', { name: /^Remove filter/ }).click()
   await expect(chips).toHaveCount(1)

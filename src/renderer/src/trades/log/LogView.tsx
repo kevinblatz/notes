@@ -26,6 +26,7 @@ import { count, summaryLine } from '../format'
 import { useAllEntries, useArrangement, useLens, useLogRows, useQueryContext } from '../select'
 import { useTrades } from '../store'
 import { fitColumns, findStop, layoutTable, layoutTiles, ROW_HEIGHT, tileColumns, tileHeight, TILE_GAP, windowOf, WINDOW_FROM, type Layout, type LogItem } from './arrange'
+import { FilterRow } from './FilterRow'
 import { GroupRow, stopId, TableHead, TableRow } from './LogTable'
 import { Tile } from './LogTiles'
 import { selectRow, useLogSelection } from './selection'
@@ -232,6 +233,8 @@ export function LogView() {
         <>
           <div ref={top} className="log-top" data-log-sticky>
             <ViewBar />
+            {/* The filters in force, under "+ Filter" that made them. */}
+            <FilterRow />
             <div className="log-summary-line">
               {/* A grouping that repeats rows has no grand total: its headings would not add up to it. */}
               <p className="log-summary" data-testid="log-summary">
