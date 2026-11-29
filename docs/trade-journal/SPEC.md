@@ -9,7 +9,7 @@ The contract for everyone building the trade journal. Read it with these files:
 | `docs/trade-journal/design-a.md` | Design A ("professional journal"): wireframes at 680 and 1280 px. |
 | `docs/trade-journal/design-b.md` | Design B ("the trader's day"): wireframes and flows. |
 | `docs/trade-journal/reader-design.md` | The paragraph reader: pipeline, tables, corpus, limits. |
-| `proto/reader/` | The reader's working prototype and its 63-paragraph corpus (113 tests pass). |
+| `src/shared/trades/reader/` | The paragraph reader (ported from the prototype), with its corpus and tests under `tests/unit/trades/`. |
 
 Where the two designs differ, **section 6 says which one is canonical for each view**. Anything in a design file that this spec does not mention is not in scope.
 
@@ -98,7 +98,7 @@ Applied by the window when an entry is created, each with origin `default` (dim;
 | Field | Default |
 |---|---|
 | `day` | today's trading day |
-| `rules` | a copy of the active rules, unanswered |
+| `rules` | a copy of the active rules, unanswered (no origin: a rule's `origin` says where its answer came from) |
 | `legs`, `contracts` | the accounts and size of the last entry that had legs (statuses reset, no results), unless the paragraph says anything about accounts or size |
 | `instrument` | the last entry's instrument, only when the paragraph names none, every price read fits its range, and the reader offers no "MES or MNQ" choice |
 
@@ -161,7 +161,7 @@ The line names what is shared and how that one went, and never says how this one
 
 ### 4.3 The reader (`reader/`)
 
-Port `proto/reader/` as `reader/lexicon.ts`, `reader/read.ts`, `reader/writeUp.ts`, with its corpus and tests under `tests/unit/trades/`. Its interfaces (`Suggestion`, `Reading`, `ReaderContext`, `reconcile`) stay; its stand-in `Account`, `AccountGroup`, `ListItem`, `RuleItem` are replaced by an adapter, `readerContext(...)`, from `JournalConfig`. `Span`, `WriteUp` and `HeadingKey` come from `types.ts`. The design, tables and limits are in `reader-design.md`. First fix the misreads its section 7 lists, each becoming a corpus case: a stop moved to breakeven on an open trade is not a breakeven result; "down 3r and 750 bucks" is a loss of both; "which is a win" is not an outcome; "took 2 longs both stopped" is a run of 2 with 2 losers; "long from 21340 to 21388" gives In and Out; "slept 4 hours" is tired; "forced 3 trades" is a mistake; "broke my rule about waiting for the killzone" breaks that rule. Add: a paragraph whose facts are all under "missed / sat out / didn't take it" offers `missed` (medium).
+The prototype is ported as `reader/lexicon.ts`, `reader/read.ts`, `reader/writeUp.ts`, with its corpus and tests under `tests/unit/trades/` (done; `proto/` is gone). Its interfaces (`Suggestion`, `Reading`, `ReaderContext`, `reconcile`) stay; its stand-in `Account`, `AccountGroup`, `ListItem`, `RuleItem` are replaced by an adapter, `readerContext(...)`, from `JournalConfig`. `Span`, `WriteUp` and `HeadingKey` come from `types.ts`. The design, tables and limits are in `reader-design.md`. First fix the misreads its section 7 lists, each becoming a corpus case: a stop moved to breakeven on an open trade is not a breakeven result; "down 3r and 750 bucks" is a loss of both; "which is a win" is not an outcome; "took 2 longs both stopped" is a run of 2 with 2 losers; "long from 21340 to 21388" gives In and Out; "slept 4 hours" is tired; "forced 3 trades" is a mistake; "broke my rule about waiting for the killzone" breaks that rule. Add: a paragraph whose facts are all under "missed / sat out / didn't take it" offers `missed` (medium).
 
 `reader/apply.ts` puts suggestions into an entry and is the only code that does:
 

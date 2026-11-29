@@ -324,6 +324,7 @@ async function main(): Promise<void> {
     toggle: () => manager.toggle(),
     isShown: () => manager.isShown(),
     quickNote: () => hotkeys.beginTyping('quickNote'),
+    logTrade: () => hotkeys.beginTyping('logTrade'),
     snapshot: () => void hotkeys.snapshot(),
     dock: (side) => {
       lib.setPreferences({ dockSide: side })

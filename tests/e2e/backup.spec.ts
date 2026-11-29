@@ -749,7 +749,7 @@ test('export writes one archive with every note, image, the arrangement, pins an
   expect(data.preferences).toMatchObject({ theme: 'midnight', fontSize: 19 })
   expect(JSON.stringify(data.notes.find((note) => note.title === 'London rules')!.content)).toBe(rich)
   // No picture is embedded in the note records.
-  expect(entries.get('data.json')!.length).toBeLessThan(20_000)
+  expect(JSON.stringify(data.notes).length).toBeLessThan(20_000)
 })
 
 test('restore into a brand-new profile: preview first, Add is the default, Replace needs confirming, and everything comes back', async () => {

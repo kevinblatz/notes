@@ -255,6 +255,8 @@ describe('backup format version 2', () => {
       profile: { name: 'K', timeZone: 'Europe/London', breakevenBandR100: 5, tradingWindow: null },
       accounts: [account('acct-9', 'Personal', { kind: 'personal' }), account('acct-1', 'My name for it', { color: 'pink' })],
       setups: [item('fvg', 'Fair value gap'), item('ob', 'Order block')],
+      rules: [],
+      mistakes: [],
       windows: defaultJournalConfig().windows.slice(0, 2),
       ui: { ...defaultJournalConfig().ui, view: 'calendar' }
     }

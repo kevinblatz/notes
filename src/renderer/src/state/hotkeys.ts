@@ -4,7 +4,6 @@
  * the main process, the candle-close chime, and opening today's log.
  */
 import { flushSync } from 'react-dom'
-import type { LogTradeEvent } from '@shared/hotkeys'
 import { formatOpacity } from '@shared/preferences'
 import { formatContracts } from '@shared/risk'
 import { cleanQuickNote, logImage, logParagraph, quickNoteLine } from '@shared/sessionLog'
@@ -65,7 +64,7 @@ function focusInlineBox(token: number): boolean {
   return true
 }
 
-export function handleHotkey(event: HotkeyEvent | LogTradeEvent): void {
+export function handleHotkey(event: HotkeyEvent): void {
   if (event.action === 'logTrade') {
     // The journal is fetched now if this is its first use; the box shows at once and waits for it.
     void journal().then((actions) => actions.ensureJournalLoaded())

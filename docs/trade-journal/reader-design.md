@@ -1,6 +1,6 @@
 # Trade reader (decisions 12 and 14): design, checked against a working prototype
 
-**Prototype and corpus** (pure TypeScript on the app's own modules): `proto/reader/` holds `tradeReader.ts` (engine), `readerLexicon.ts` (every alias table), `writeUp.ts`, `corpus.ts` (63 paragraphs with exact expectations), `tradeReader.test.ts`, `writeUp.test.ts`, `heldout.test.ts`, `harness.ts`. Run with `npx vitest run --config proto/reader/vitest.config.mts`. State: 113 tests pass, `tsc --noEmit` is clean under the app's strict settings, 1,900 words are read in about 35 ms. `Account`, `AccountGroup` and `ListItem` there stand in for the journal's own types.
+**Code and corpus** (pure TypeScript on the app's own modules): `src/shared/trades/reader/` holds `read.ts` (engine), `lexicon.ts` (every alias table), `writeUp.ts`, `context.ts` (the journal's lists as the reader's context) and `apply.ts` (readings onto an entry). The corpus is `tests/unit/trades/corpus.ts` (paragraphs with exact expectations; the H, V and N cases were added during hardening), run by `tests/unit/trades/reader.test.ts` and `writeUp.test.ts`: `npx vitest run tests/unit/trades`. Rules added after this document was written are described in the comments on their tables in `lexicon.ts`.
 
 ## 0. What it reuses
 

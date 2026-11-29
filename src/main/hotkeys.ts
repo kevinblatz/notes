@@ -7,7 +7,7 @@
  * and notes that had it keep it (the window puts the caret back where it was itself).
  * The snapshot, see-through and candle timer hotkeys never touch the keyboard.
  */
-import type { HotkeyId, LogTradeEvent } from '@shared/hotkeys'
+import type { HotkeyId } from '@shared/hotkeys'
 import { seeThroughToggleTarget } from '@shared/preferences'
 import { clockTime, localDateKey, snapshotCaption } from '@shared/sessionLog'
 import type { HotkeyEvent, Preferences } from '@shared/types'
@@ -84,9 +84,8 @@ export class HotkeyController {
     }
     const { token } = this.typing
     // Told before it gets the keyboard, so the strip is ready for the very first key typed.
-    const event: Extract<HotkeyEvent, { token: number }> | LogTradeEvent = { action, token, at: this.options.now() }
-    // HotkeyEvent (shared/types.ts) does not name 'logTrade' yet; the window's handler takes both shapes.
-    windows.send('hotkey', event as HotkeyEvent)
+    const event: HotkeyEvent = { action, token, at: this.options.now() }
+    windows.send('hotkey', event)
     if (!focused) windows.show(true)
   }
 

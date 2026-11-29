@@ -43,16 +43,6 @@ export const HOTKEY_INFO: Record<HotkeyId, { label: string; help: string; does: 
   logTrade: { label: 'Log a trade', help: 'The trade box: type what happened, Enter, then back to your chart.', does: 'opens the trade box' }
 }
 
-/**
- * What the window is told when the "log a trade" hotkey is pressed: like quick note and the risk
- * calculator, the window has the keyboard until it calls endTyping(token).
- */
-export interface LogTradeEvent {
-  action: 'logTrade'
-  token: number
-  at: number
-}
-
 /** Apply an untrusted update to stored bindings. Unknown hotkeys and invalid values are ignored. */
 export function mergeHotkeys(base: HotkeyBindings, patch: unknown): HotkeyBindings {
   const next = { ...base }
