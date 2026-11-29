@@ -179,8 +179,19 @@ const S = {
   ruleBroken: set(LX.RULE_BROKEN_VERBS),
   ruleKept: set(LX.RULE_KEPT_VERBS),
   ruleOwners: set(LX.RULE_OWNERS),
-  directionPlurals: set(LX.DIRECTION_PLURALS)
+  directionPlurals: set(LX.DIRECTION_PLURALS),
+  tradeLimitNext: set(LX.TRADE_LIMIT_NEXT),
+  clockNouns: set(LX.CLOCK_NOUNS),
+  cueAfterBetween: set(LX.CUE_AFTER_BETWEEN),
+  timeAt: set(LX.TIME_AT),
+  phaseNotNext: set(LX.PHASE_NOT_NEXT),
+  sessionAheadPrev: set(LX.SESSION_AHEAD_PREV)
 }
+const wordLists = (list: string): string[][] => list.split('|').map((phrase) => phrase.split(' '))
+const SESSION_AHEAD_NEXT = wordLists(LX.SESSION_AHEAD_NEXT)
+const RESULT_ON_NEXT = wordLists(LX.RESULT_ON_NEXT)
+const PER_TRADE_NEXT = wordLists(LX.PER_TRADE_NEXT)
+const MONEY_PERIOD_NEXT = wordLists(LX.MONEY_PERIOD_NEXT)
 const FIGURATIVE_RESULT = LX.FIGURATIVE_RESULT_PREV.split('|').map((phrase) => phrase.split(' '))
 
 const isVerbLike = (w: string): boolean => /ed$/.test(w) || IRREGULAR_PAST.has(w)
@@ -278,7 +289,7 @@ function parseNum(rawIn: string, instrumentKeys: string[]): Num | null {
   const base = { sign: 0 as -1 | 0 | 1, decimals: 0, intDigits: 0, grouped: false, approx }
   const sign = (text: string | undefined): -1 | 0 | 1 => (text === '+' ? 1 : text === '-' ? -1 : 0)
   let m: RegExpExecArray | null
-  if ((m = /^([+-])?(\d+(?:[.,]\d+)?)r$/.exec(s))) return { ...base, kind: 'r', value: parseFloat(m[2]!.replace(',', '.')), sign: sign(m[1]) }
+  if ((m = /^([+-])?(\d+(?:[.,]\d+)?|\.\d+)r$/.exec(s))) return { ...base, kind: 'r', value: parseFloat(m[2]!.replace(',', '.')), sign: sign(m[1]) }
   if ((m = /^(\d{1,2}(?::\d{2})?(?:am|pm)?|\d{3,4})-(\d{1,2}(?::\d{2})?(?:am|pm)?|\d{3,4})$/.exec(s))) {
     const written = (part: string): boolean => /:|am|pm/.test(part) || part.length >= 3
     const ta = clockOf(/^\d{1,2}$/.test(m[1]!) ? `${m[1]}:00` : m[1]!)
@@ -497,6 +508,7 @@ function phraseTable(ctx: ReaderContext): PhraseTable {
   list('conf', ctx.confluences)
   list('mind', ctx.mindset)
   list('mistake', ctx.mistakes)
+  for (const [id, aliases] of Object.entries(LX.MISTAKE_MAYBE)) if (ctx.mistakes.some((item) => item.id === id)) add('mistake', id, aliases, { weak: true })
   for (const [id, aliases] of Object.entries(LX.OUTCOME)) add('outcome', id, aliases)
   add('dayresult', 'day', LX.DAY_RESULT)
   add('runphrase', 'run', LX.RUN_PHRASES)
@@ -510,8 +522,15 @@ function phraseTable(ctx: ReaderContext): PhraseTable {
     const tokens = words(account.name)
     for (let from = 0; from < tokens.length; from++) {
       for (let to = from + 2; to <= tokens.length; to++) {
-        const part = tokens.slice(from, to).join(' ')
-        parts.set(part, (parts.get(part) ?? new Set()).add(account.id))
+        const slice = tokens.slice(from, to)
+        // "PA 1" is as often typed "PA1": a name's letters and the number after them, written as one word.
+        const glued = slice.reduce<string[]>((joined, token) => {
+          const last = joined[joined.length - 1]
+          if (last !== undefined && /^[a-z]+$/.test(last) && /^\d+$/.test(token)) joined[joined.length - 1] = last + token
+          else joined.push(token)
+          return joined
+        }, [])
+        for (const part of new Set([slice.join(' '), glued.join(' ')])) parts.set(part, (parts.get(part) ?? new Set()).add(account.id))
       }
     }
   }
@@ -520,6 +539,14 @@ function phraseTable(ctx: ReaderContext): PhraseTable {
   for (const group of ctx.groups) add('group', group.id, group.name.toLowerCase())
   tables.set(ctx, table)
   return table
+}
+
+/** One of `list` stands right after token `i`, in its sentence: its length in words, else 0. */
+function wordsFollow(toks: Tok[], i: number, list: string[][]): number {
+  for (const phrase of list) {
+    if (phrase.every((part, offset) => toks[i + 1 + offset]?.norm === part && toks[i + 1 + offset]!.sentence === toks[i]!.sentence)) return phrase.length
+  }
+  return 0
 }
 
 function matchPhrases(text: string, toks: Tok[], table: PhraseTable): Hit[] {
@@ -574,6 +601,12 @@ function matchPhrases(text: string, toks: Tok[], table: PhraseTable): Hit[] {
       }
     }
   }
+  // "be on the first one": breakeven, said as the first word of its clause and of one trade among several.
+  toks.forEach((tok, i) => {
+    const on = toks[i + 1]
+    if (tok.norm !== 'be' || (i > 0 && toks[i - 1]!.clause === tok.clause) || !on || on.norm !== 'on' || on.clause !== tok.clause) return
+    if (wordsFollow(toks, i + 1, RESULT_ON_NEXT)) found.push({ type: 'outcome', id: 'breakeven', start: i, end: i, strong: false, weak: false, selfNeg: false })
+  })
   // Longest first within a type; a shorter hit of the same type inside a longer one goes.
   const kept: Hit[] = []
   for (const hit of found.sort((a, b) => b.end - b.start - (a.end - a.start) || a.start - b.start)) {
@@ -1228,6 +1261,8 @@ class Read {
   // ---- numbers
 
   prices: PriceFact[] = []
+  /** Clock-shaped numbers that name a moment of the day ("the 930 opening range"): looked through by the cue search. */
+  clockRefs = new Set<number>()
   rValues: Array<{ tok: Tok; value: number; signed: boolean }> = []
   moneyValues: MoneyFact[] = []
 
@@ -1249,7 +1284,7 @@ class Read {
       const tok = this.prev(i, step)
       if (!tok) break
       const word = tok.norm
-      if (this.timeframeToks.has(tok.i)) continue
+      if (this.timeframeToks.has(tok.i) || this.clockRefs.has(tok.i)) continue
       if (tok.kind === 'num') break
       if (S.relational.has(word)) near = true
       if (word === 'at') sawAt = true
@@ -1300,7 +1335,9 @@ class Read {
         const two = this.prev(i, 2)
         const PLAN = new Set([...S.targetCues, 'rr', 'r:r', 'reward'])
         const afterOutcome = !!one && !!this.hitAt(one.i, 'outcome')
-        const planned = !afterOutcome && num.sign === 0 && ((!!one && PLAN.has(one.norm)) || (!!one && !!two && ['was', 'is', 'of', 'at', 'a', 'the', 'like'].includes(one.norm) && PLAN.has(two.norm)))
+        // "held for the 3r target": the plan again, unless it was reached ("hit the 3r target").
+        const namedAfter = !!after && PLAN.has(after.norm) && !this.prevIn(i, new Set(['hit', 'got', 'reached', 'made', 'banked']), 2)
+        const planned = !afterOutcome && num.sign === 0 && ((!!one && PLAN.has(one.norm)) || (!!one && !!two && ['was', 'is', 'of', 'at', 'a', 'the', 'like'].includes(one.norm) && PLAN.has(two.norm)) || namedAfter)
         if (real && !planned) this.rValues.push({ tok, value: num.sign === -1 ? -num.value : num.value, signed: num.sign !== 0 })
         continue
       }
@@ -1399,6 +1436,12 @@ class Read {
       // ---- a plain number: its unit word first
       const count = num.decimals === 0 && num.sign === 0 ? num.value : null
       const unit = after && after.gap.trim() === '' ? after : null
+      // "10 a pull": the size of each trade, with no word for contracts. A cue before it says otherwise ("risked 150 a trade").
+      if (unit && count !== null && count >= 1 && count <= 500 && wordsFollow(this.toks, i, PER_TRADE_NEXT) && ['none', 'size', 'level'].includes(this.cueOf(i).role)) {
+        this.placed.add(i)
+        if (real) this.contracts.push({ tok, count, end: i })
+        continue
+      }
       if (unit && count !== null) {
         const instrumentAfter = this.hitAt(unit.i, 'inst')
         if (S.contractNouns.has(unit.norm) || (instrumentAfter && instrumentAfter.start === unit.i)) {
@@ -1418,7 +1461,9 @@ class Read {
         // "4 trades", and "2 longs": directions in the plural count trades too.
         if (S.tradeNouns.has(unit.norm) || (S.directionPlurals.has(unit.norm) && count >= 2 && count <= 30)) {
           this.placed.add(i)
-          if (real) this.tradeCounts.push({ min: count, max: count, from: i, to: unit.i })
+          // "my 2 trade max": a limit he set himself, not trades taken.
+          const limit = S.tradeLimitNext.has(this.next(unit.i)?.norm ?? '')
+          if (real && !limit) this.tradeCounts.push({ min: count, max: count, from: i, to: unit.i })
           continue
         }
         if (S.winNouns.has(unit.norm) || S.lossNouns.has(unit.norm) || S.beNouns.has(unit.norm)) {
@@ -1529,8 +1574,9 @@ class Read {
         if (real && num.value >= 50 && num.decimals !== 1) this.moneyValues.push({ tok, cents: value100 * num.sign, signed: true, strength: said ? 2 : 1, per: null, cue: said ? cue.cue : null })
         continue
       }
-      if (clock && !full && after && ['open', 'news', 'cpi', 'fomc', 'nfp', 'candle', 'close', 'macro', 'bell'].includes(after.norm)) {
+      if (clock && !full && after && S.clockNouns.has(after.norm)) {
         this.placed.add(i)
+        this.clockRefs.add(i)
         continue
       }
       if (clock && !full && before && S.timePrev.has(before.norm) && cue.role !== 'stop' && cue.role !== 'target') {
@@ -1539,8 +1585,11 @@ class Read {
         continue
       }
       if (full && num.sign === 0) {
-        if (cue.role === 'level') this.placed.add(i)
-        if (real) this.prices.push({ tok, value: value100, role: cue.role === 'money+' || cue.role === 'money-' || cue.role === 'money' || cue.role === 'risk' || cue.role === 'size' ? 'none' : (cue.role as PriceRole), cue: cue.cue, near: cue.near, short: false })
+        const role: PriceRole = cue.role === 'money+' || cue.role === 'money-' || cue.role === 'money' || cue.role === 'risk' || cue.role === 'size' ? 'none' : (cue.role as PriceRole)
+        // "had 21480 as target", "6096 was my stop": the cue comes after the number.
+        const said = role === 'none' || role === 'level' ? this.cueAfter(i) : null
+        if (cue.role === 'level' && !said) this.placed.add(i)
+        if (real) this.prices.push(said ? { tok, value: value100, role: said.role, cue: said.cue, near: false, short: false } : { tok, value: value100, role, cue: cue.cue, near: cue.near, short: false })
         continue
       }
       // A short number after a price cue: "stop 96", "tp 30", "in at 04.50".
@@ -1565,6 +1614,22 @@ class Read {
   winCounts: Array<{ count: number; from: number; to: number }> = []
   lossCounts: Array<{ count: number; from: number; to: number }> = []
   beCounts: Array<{ count: number; from: number; to: number }> = []
+
+  /** The price cue said after the number at `i`: "<price> as my target", "<price> was the stop". */
+  cueAfter(i: number): { role: PriceRole; cue: Tok } | null {
+    const link = this.next(i)
+    if (!link || !['as', 'was', 'is', 'for'].includes(link.norm)) return null
+    for (let step = 2; step <= 4; step++) {
+      const tok = this.next(i, step)
+      if (!tok) return null
+      if (S.stopCues.has(tok.norm)) return { role: 'stop', cue: tok }
+      if (S.targetCues.has(tok.norm)) return { role: 'target', cue: tok }
+      if (['entry', 'fill'].includes(tok.norm)) return { role: 'entry', cue: tok }
+      if (tok.norm === 'exit') return { role: 'exit', cue: tok }
+      if (!S.cueAfterBetween.has(tok.norm)) return null
+    }
+    return null
+  }
 
   /** "won 3 lost 2": counts, not dollars. */
   wonLostPair(i: number, cue: Tok): boolean {
@@ -1648,7 +1713,7 @@ class Read {
       const all = this.prices.filter((price) => price.role === role || (field === 'exitPrice' && price.role === 'reached'))
       if (all.length === 0) return
       const values = [...new Set(all.map((price) => price.value))]
-      const span = (price: PriceFact): Span => this.span(price.cue && price.cue.i < price.tok.i && price.tok.i - price.cue.i <= 6 && role !== 'reached' ? price.cue.i : price.tok.i, price.tok.i)
+      const span = (price: PriceFact): Span => (price.cue && price.cue.i > price.tok.i && price.cue.i - price.tok.i <= 4 ? this.span(price.tok.i, price.cue.i) : this.span(price.cue && price.cue.i < price.tok.i && price.tok.i - price.cue.i <= 6 && role !== 'reached' ? price.cue.i : price.tok.i, price.tok.i))
       for (const price of all) this.placed.add(price.tok.i)
       const instrument = this.instrument
       const offGrid = (price: PriceFact): boolean => !!instrument && price.value % instrument.tick100 !== 0
@@ -1704,7 +1769,7 @@ class Read {
   resolveTimes(): void {
     const ENTRY_BEFORE = new Set(['entered', 'entry', 'in', 'took', 'filled', 'long', 'short', 'longed', 'shorted', 'got', 'trade', 'reentered'])
     const EXIT_BEFORE = new Set(['out', 'exited', 'exit', 'closed', 'stopped', 'covered', 'flat', 'done'])
-    const NARRATIVE_AFTER = new Set(['open', 'news', 'cpi', 'fomc', 'nfp', 'candle', 'close', 'macro', 'bell'])
+    const NARRATIVE_AFTER = S.clockNouns
     const entry: Array<{ text: string; sure: boolean; span: Span; confidence: Confidence }> = []
     const exit: Array<{ text: string; sure: boolean; span: Span; confidence: Confidence }> = []
     for (const time of this.times) {
