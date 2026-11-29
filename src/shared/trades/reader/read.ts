@@ -1157,6 +1157,8 @@ class Read {
       const before = this.prev(i)
       const after = this.next(i)
       if ((tok.norm === 'long' || tok.norm === 'short') && ((after && S.notDirNext.has(after.norm)) || (before && S.notDirPrev.has(before.norm)))) continue
+      // "held 2 hours which is long for me": how long, said of something.
+      if ((tok.norm === 'long' || tok.norm === 'short') && before && ['is', 'was', 'felt', 'feels', 'seemed'].includes(before.norm) && after && after.norm === 'for' && ['me', 'him', 'once', 'a', 'my'].includes(this.next(i, 2)?.norm ?? '')) continue
       if (hit.weak) {
         weak.set(hit.id, [...(weak.get(hit.id) ?? []), this.span(i)])
         continue
