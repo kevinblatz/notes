@@ -236,6 +236,32 @@ const PLANNED_RR_GOT = wordLists(LX.PLANNED_RR.got)
 const PLANNED_RR_BETWEEN = new Set(LX.PLANNED_RR.between.split('|'))
 const FIGURATIVE_RESULT = LX.FIGURATIVE_RESULT_PREV.split('|').map((phrase) => phrase.split(' '))
 
+const SLIPS = Object.entries(LX.REAL_WORD_SLIPS).map(([typed, meant]) => ({ typed: typed.split(' '), meant: meant.split(' ') }))
+/** REAL_WORD_SLIPS: a real word typed for another inside a phrase the reader knows. */
+function fixSlips(toks: Tok[]): Tok[] {
+  for (let i = 0; i < toks.length; i++) {
+    for (const slip of SLIPS) {
+      if (!slip.typed.every((part, offset) => toks[i + offset]?.norm === part && (offset === 0 || toks[i + offset]!.gap.trim() === ''))) continue
+      slip.typed.forEach((part, offset) => {
+        const tok = toks[i + offset]!
+        if (slip.meant[offset] && slip.meant[offset] !== part) {
+          tok.norm = slip.meant[offset]!
+          tok.fuzzy = true
+        }
+      })
+    }
+  }
+  return toks
+}
+
+/** The same letters with one pair of neighbours swapped: "revnege" for "revenge". */
+function transposed(a: string, b: string): boolean {
+  if (a.length !== b.length || a === b) return false
+  let i = 0
+  while (a[i] === b[i]) i++
+  return a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2)
+}
+
 const isVerbLike = (w: string): boolean => /ed$/.test(w) || IRREGULAR_PAST.has(w)
 
 // ---------------------------------------------------------------- 1. lexing
@@ -421,7 +447,8 @@ function lex(text: string, ctx: ReaderContext, table: PhraseTable): Tok[] {
         let bestDistance = limit + 1
         for (const word of fuzzyWords) {
           if (Math.abs(word.length - lower.length) > limit || (word[0] !== lower[0] && limit === 2)) continue
-          const distance = editDistance(lower, word)
+          // Two letters swapped ("revnege") is one slip of the fingers.
+          const distance = transposed(lower, word) ? 1 : editDistance(lower, word)
           if (distance < bestDistance) {
             best = [word]
             bestDistance = distance
@@ -3057,7 +3084,7 @@ class Read {
       if ((hit.id === 'early-entry' || hit.id === 'late-entry') && after && ['to', 'for'].includes(after.norm)) continue
       const bare = this.toks.slice(hit.start, hit.end + 1).map((tok) => tok.norm).join(' ')
       if ((bare === 'too early' || bare === 'too late') && !this.clauseToks(hit.start).some((tok) => ['entered', 'enter', 'entry', 'in', 'got', 'jumped', 'hopped', 'took', 're', 'reentered', 're-entered', 'long', 'short', 'longed', 'shorted', 'bought', 'sold', 'chased', 'was', 'trade'].includes(tok.norm))) continue
-      if (hit.id === 'revenge' && hit.start === hit.end && after && !['traded', 'trade', 'trading', 'trades', 'entry', 'long', 'short'].includes(after.norm) && !this.prevIn(hit.start, new Set(['a', 'pure', 'total', 'was', 'straight']), 2)) continue
+      if (hit.id === 'revenge' && hit.start === hit.end && after && !['traded', 'trade', 'trading', 'trades', 'entry', 'long', 'short', 'after', 'again', 'scalp', 'scalped', 'entered', 'took', 'then', 'for'].includes(after.norm) && !this.prevIn(hit.start, new Set(['a', 'pure', 'total', 'was', 'straight']), 2)) continue
       const subject = this.prev(hit.start)
       if (subject && S.marketSubjects.has(subject.norm)) continue
       const name = this.ctx.mistakes.find((item) => item.id === hit.id)?.name ?? hit.id
@@ -3309,7 +3336,7 @@ const FIELD_ORDER: Field[] = [
 export function readEntry(text: string, ctx: ReaderContext): Reading {
   if (!/\p{L}|\d/u.test(text)) return { suggestions: [], unplaced: [] }
   const table = phraseTable(ctx)
-  const toks = lex(text, ctx, table)
+  const toks = fixSlips(lex(text, ctx, table))
   segment(toks)
   const hits = matchPhrases(text, toks, table)
   const read = new Read(text, toks, hits, ctx)
@@ -3348,7 +3375,7 @@ export function readEntry(text: string, ctx: ReaderContext): Reading {
 /** How the reader saw each word: for tests, and for a "why did it read that?" view. */
 export function readTokens(text: string, ctx: ReaderContext): Array<{ text: string; norm: string; clause: number; modality: Modality; fuzzy: boolean }> {
   const table = phraseTable(ctx)
-  const toks = lex(text, ctx, table)
+  const toks = fixSlips(lex(text, ctx, table))
   segment(toks)
   const flags = modalityFlags(toks, matchPhrases(text, toks, table))
   return toks.map((tok, i) => ({ text: tok.raw, norm: tok.norm, clause: tok.clause, modality: (flags[i] ?? 0) & GENERAL && !((flags[i] ?? 0) & (CF | CFNEG)) ? 'general' : modalityOfFlags(flags[i] ?? 0), fuzzy: tok.fuzzy }))

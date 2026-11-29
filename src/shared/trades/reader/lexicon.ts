@@ -124,6 +124,11 @@ export const DEFAULT_SETUPS: ListItem[] = [
   { id: 'mmxm', name: 'Market maker model', aliases: 'mmxm|mmbm|mmsm|market maker buy model|market maker sell model' }
 ]
 /** Next to a setup name these say it was the trade: "silver bullet setup", "took the unicorn". */
+/**
+ * Slips that are real words, so no corrector catches them: read as meant only inside the phrase
+ * ("sliver bullet" is Silver Bullet; "sliver" alone stays). Offered, like any word read past a typo.
+ */
+export const REAL_WORD_SLIPS: Record<string, string> = { 'sliver bullet': 'silver bullet', 'silver bulet': 'silver bullet', 'kill zone': 'killzone', 'order clock': 'order block', 'fair value cap': 'fair value gap', 'breaker black': 'breaker block' }
 export const SETUP_ATTACH_PREV = 'took|take|taking|traded|trading|classic|textbook|my|a|an|another|clean|perfect|was|is'
 export const SETUP_ATTACH_NEXT = 'setup|setups|model|play|entry|trade|trades|long|short|scalp|scalps|scalping|worked|hit'
 
@@ -175,7 +180,7 @@ export const SWEEP_OBJECTS = 'high|highs|low|lows|liquidity|liq|stops|ssl|bsl|eq
 export const SWEEP_BETWEEN = 'out|the|that|those|these|asia|asian|london|ny|pd|session|overnight|equal|old|prior|previous|recent|a|an|some|all|day|week|of|below|above|under|over|side'
 
 export const DEFAULT_MINDSET: ListItem[] = [
-  { id: 'calm', name: 'Calm', aliases: 'calm|relaxed|chill|composed|at peace|level headed|collected|at ease|calmer|calmed down|calmed me down', strong: 'calmed me down' },
+  { id: 'calm', name: 'Calm', aliases: 'calm|relaxed|chill|composed|at peace|level headed|collected|at ease|calmer|calmed down|calmed me down|zen', strong: 'calmed me down|zen' },
   { id: 'confident', name: 'Confident', aliases: 'confident|confidence|sure of myself|conviction' },
   { id: 'patient', name: 'Patient', aliases: 'patient|patience|patiently' },
   { id: 'focused', name: 'Focused', aliases: 'focused|locked in|dialed in|in the zone' },
@@ -211,7 +216,8 @@ export const SHORT_SLEEP = { state: 'tired', hours: 5, verbs: 'slept|sleep', hou
  */
 export const MINDSET_MAYBE: Record<string, string> = {
   proud: 'happy with it|happy with that|happy with this one|happy with how|happy with my|happy with the',
-  euphoric: 'feels unreal|felt unreal|feeling unreal|feels amazing|felt amazing|on top of the world'
+  euphoric: 'feels unreal|felt unreal|feeling unreal|feels amazing|felt amazing|on top of the world',
+  frustrated: 'annoying|so annoying|was annoying|super annoying'
 }
 /** Straight after a feeling word these are his own doing, so the feeling is his: "patient entry for once", "impatient exit". */
 export const OWN_ACT_NEXT = 'entry|entries|execution|exit|exits|trade|trading|management'

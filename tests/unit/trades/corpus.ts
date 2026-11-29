@@ -828,6 +828,7 @@ export const CORPUS: Case[] = [
       'high direction:long «long»',
       'high entryPrice:610400 «long es at 6104»',
       'high outcome:breakeven «got stopped at be»',
+      'medium mindset:frustrated «annoying»',
     ],
     never: ['mistake', 'kind', 'outcome:loss'] },
   { name: 'V3 up in R and in dollars', proves: '"up 2r and 600 bucks": the "up" goes for both', text: 'good day. 3 scalps on mes, up 2r and 600 bucks on the PA', ctx: HELD, expect: [
