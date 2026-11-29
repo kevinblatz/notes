@@ -1406,7 +1406,7 @@ export const CORPUS: Case[] = [
       'high timeframe:5m «5m»',
       'high confluence:ob@15m «15m ob»',
       'high confluence:fvg@5m «5m fvg»',
-      'high entryTime:03:30 «330am»',
+      'medium entryTime:03:30 «330am»',
       'high contracts:1 «1 con»',
       'high accounts:ids:pa1,pa2 «2 PAs»',
       'high r:180 «+1.8r»',

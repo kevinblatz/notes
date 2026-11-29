@@ -224,7 +224,8 @@ const S = {
   standingVerbs: set(LX.ACCOUNT_STANDING_VERBS),
   otherMarkets: set(LX.OTHER_MARKETS),
   tfLevelNext: set(LX.TIMEFRAME_WORD_LEVELS),
-  sizeAdded: set(LX.SIZE_ADDED)
+  sizeAdded: set(LX.SIZE_ADDED),
+  roughPrev: set(LX.ROUGH_PREV)
 }
 const wordLists = (list: string): string[][] => list.split('|').map((phrase) => phrase.split(' '))
 const SESSION_AHEAD_NEXT = wordLists(LX.SESSION_AHEAD_NEXT)
@@ -711,6 +712,8 @@ const ALMOST = 16
 const HEDGE = 32
 const MISSED = 64
 const GENERAL = 128
+/** A softener (SOFTENERS): a hedge for facts, nothing for feelings. */
+const SOFT = 256
 
 export type Modality = 'fact' | 'neg' | 'cf' | 'cfneg' | 'hyp' | 'almost' | 'missed' | 'general' | 'hedge'
 
@@ -722,7 +725,7 @@ function modalityOfFlags(flags: number): Modality {
   if (flags & ALMOST) return 'almost'
   if (flags & HYP) return 'hyp'
   if (flags & GENERAL) return 'general'
-  if (flags & HEDGE) return 'hedge'
+  if (flags & (HEDGE | SOFT)) return 'hedge'
   return 'fact'
 }
 
@@ -738,10 +741,12 @@ const TRIGGERS = {
   hypSentence: phrases(LX.HYPOTHETICAL_SENTENCE),
   almost: phrases(LX.ALMOST),
   hedge: phrases(LX.HEDGES),
+  soft: phrases(LX.SOFTENERS),
   missed: phrases(LX.MISSED),
   generalSentence: phrases(LX.GENERAL_SENTENCE),
   generalClause: phrases(LX.GENERAL_CLAUSE)
 }
+const HEDGE_CLOSERS = LX.HEDGE_CLOSERS.split('|').map((phrase) => phrase.split(' '))
 const MISSED_WHOLE_CLAUSE = new Set(['sat', 'stayed', 'sidelined', 'on', "didn't", 'no'])
 const LABEL_OPENERS = new Set(['rule', 'rules', 'lesson', 'lessons', 'reminder', 'takeaway', 'note'])
 const STUDY = new Set(LX.STUDY_WORDS.split('|'))
@@ -796,7 +801,9 @@ function modalityFlags(toks: Tok[], hits: Hit[]): number[] {
   pass(TRIGGERS.negBack, (i) => mark(Math.max(clauseStart(i), i - 3), i - 1, NEG))
   pass(TRIGGERS.cfNeg, (i, n) => mark(i + n, Math.min(clauseEnd(i), i + n + 9), CFNEG))
   pass(TRIGGERS.cf, (i, n) => mark(i + n, Math.min(clauseEnd(i), i + n + 9), CF))
-  pass(TRIGGERS.hedge, (i) => mark(clauseStart(i), clauseEnd(i), HEDGE))
+  // "idk either way i longed it": the doubt is about what came before.
+  pass(TRIGGERS.hedge, (i, n) => mark(clauseStart(i), wordsFollow(toks, i + n - 1, HEDGE_CLOSERS) > 0 ? i + n - 1 : clauseEnd(i), HEDGE))
+  pass(TRIGGERS.soft, (i) => mark(clauseStart(i), clauseEnd(i), SOFT))
   pass(TRIGGERS.missed, (i, n) => (MISSED_WHOLE_CLAUSE.has(toks[i]!.norm) ? mark(clauseStart(i), clauseEnd(i), MISSED) : mark(i + n, Math.min(clauseEnd(i), i + n + 7), MISSED)))
   pass(TRIGGERS.neg, (i, n) => mark(i + n, Math.min(clauseEnd(i), i + n + 5), NEG))
   pass(TRIGGERS.negShort, (i, n) => mark(i + n, Math.min(clauseEnd(i), i + n + 2), NEG))
@@ -823,6 +830,15 @@ function modalityFlags(toks: Tok[], hits: Hit[]): number[] {
     if (LABEL_OPENERS.has(tok.norm) || ['always', 'remember', 'avoid'].includes(tok.norm)) mark(i, sentenceEnd(i), GENERAL)
     // "stop chasing after 10am"
     if (tok.norm === 'stop' && /ing$/.test(toks[i + 1]?.norm ?? '') && toks[i + 1]!.sentence === tok.sentence) mark(i, sentenceEnd(i), GENERAL)
+  })
+  // "was that a breaker or an ob?": a question he asks himself says nothing for sure.
+  toks.forEach((tok, i) => {
+    const next = toks[i + 1]
+    if (next && next.sentence !== tok.sentence && next.gap.includes('?')) {
+      let start = i
+      while (start > 0 && toks[start - 1]!.sentence === tok.sentence) start--
+      mark(start, i, HEDGE)
+    }
   })
   // A sentence about a backtest, a replay or a video is study, not a trade taken.
   toks.forEach((tok, i) => {
@@ -889,7 +905,7 @@ const SESSION_LABELS: Record<string, string> = { asia: 'Asia', london: 'London',
 
 class Read {
   readonly out = new Map<string, Suggestion>()
-  readonly flags: number[]
+  flags: number[]
   /** Number tokens that were given a role. */
   readonly placed = new Set<number>()
   /** Word tokens another reading has taken ("bias long" is not a direction). */
@@ -969,6 +985,11 @@ class Read {
   }
   tokConfidence(i: number, base: Confidence): Confidence {
     return this.toks[i]!.fuzzy || this.mod(i) === 'hedge' ? 'medium' : base
+  }
+
+  /** "around 6100", "like 6075", "~6090", "6090ish": a number said roughly (ROUGH_PREV). */
+  rough(i: number): boolean {
+    return this.toks[i]!.num?.approx === true || S.roughPrev.has(this.prev(i)?.norm ?? '') || this.next(i)?.norm === 'ish'
   }
 
   add(field: Field, valueKey: string, value: unknown, label: string, confidence: Confidence, spans: Span[], why: string, alternatives?: Alternative[]): void {
@@ -1984,7 +2005,7 @@ class Read {
         const wrongSide =
           this.direction !== null && entries[0] && field !== 'entryPrice' && field !== 'exitPrice' && (field === 'stopPrice' ? (this.direction === 'long' ? first.value >= entries[0].value : first.value <= entries[0].value) : this.direction === 'long' ? first.value <= entries[0].value : first.value >= entries[0].value)
         // "from 6090ish", "~6090", "around 6090": a price said roughly is offered.
-        const rough = (price: PriceFact): boolean => price.tok.num!.approx || ['around', 'about', 'roughly', 'approx', 'approximately', 'ish'].includes(this.prev(price.tok.i)?.norm ?? '') || this.next(price.tok.i)?.norm === 'ish'
+        const rough = (price: PriceFact): boolean => this.rough(price.tok.i)
         let confidence: Confidence = first.near || first.role === 'reached' || first === orderEntry || wrongSide || offGrid(first) || all.some((price) => price.tok.fuzzy || this.mod(price.tok.i) === 'hedge' || rough(price)) ? 'medium' : 'high'
         const distance = alternatives.get(first)
         if (first === orderEntry) {
@@ -2073,7 +2094,7 @@ class Read {
         if (this.hitAt(tok.i, 'inst')) continue
         if (!S.fillers.has(tok.norm) && !['it', 'a', 'the', 'my', 'this', 'that', 'one', 'by'].includes(tok.norm)) break
       }
-      const item = { text: read.text, sure: read.sure, span: this.span(i, end), confidence: (read.sure ? this.tokConfidence(i, 'high') : 'medium') as Confidence }
+      const item = { text: read.text, sure: read.sure, span: this.span(i, end), confidence: (read.sure && !this.rough(i) ? this.tokConfidence(i, 'high') : 'medium') as Confidence }
       if (role === 'exit') exit.push(item)
       else if (role === 'entry') entry.push(item)
       else {
@@ -3048,7 +3069,18 @@ class Read {
 
   // ---- mindset, mistakes, rules
 
+  /** "kinda nervous", "sort of bored": a softener says how strong the feeling was, not whether he had it. */
   resolveMindset(): void {
+    const flags = this.flags
+    this.flags = flags.map((flag) => flag & ~SOFT)
+    try {
+      this.readMindset()
+    } finally {
+      this.flags = flags
+    }
+  }
+
+  readMindset(): void {
     const phaseAt = (hit: Hit): 'before' | 'during' | 'after' | null => {
       const clause = this.clauseToks(hit.start)
       let best: { phase: 'before' | 'during' | 'after'; distance: number } | null = null

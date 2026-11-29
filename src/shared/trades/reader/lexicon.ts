@@ -546,7 +546,13 @@ export const HYPOTHETICAL_SENTENCE = 'next time|tomorrow|next week|next session|
 /** It nearly happened. */
 export const ALMOST = 'almost|nearly|about to|close to|this close to|on the verge|damn near|urge to|tempted to|was tempted'
 /** Said, but not as certain. */
-export const HEDGES = "maybe|i think|i guess|idk|not sure|probably|prob|prolly|perhaps|possibly|supposedly|i believe|pretty sure|might have|may have|could be|or was it|not 100|so far|for now|still on|still in it|still open"
+export const HEDGES = "maybe|i think|think|iirc|if i remember right|i reckon|i guess|idk|not sure|probably|prob|prolly|perhaps|possibly|supposedly|i believe|pretty sure|might have|may have|could be|or was it|not 100|so far|for now|still on|still in it|still open"
+/** A softener: doubt about a fact ("kinda looked like a breaker"), but only a way of saying a feeling ("kinda nervous"). */
+export const SOFTENERS = 'kinda|kind of|sorta|sort of'
+/** After a hedge these say the doubt was about what came before, not what follows: "idk either way i longed it". */
+export const HEDGE_CLOSERS = 'either way|regardless|anyway|anyways|whatever|but'
+/** Before a number (or "~6090", "6090ish") these say it is rough: a price or a time said so is offered, never filled. */
+export const ROUGH_PREV = 'around|about|roughly|approx|approximately|like|abt|bout|round'
 /** In the market, without the trader. */
 export const MISSED = "missed|missing|miss|sat out|stayed out|sidelined|on the sidelines|didn't trade|didn't take a trade|didn't take the trade|didn't take that trade|didn't take this trade|no trade|no trades"
 /** A rule or a habit stated, not what happened in this trade. To the end of the sentence. */
