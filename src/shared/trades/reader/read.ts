@@ -394,6 +394,52 @@ function parseNum(rawIn: string, instrumentKeys: string[]): Num | null {
   return null
 }
 
+const CORRECTION_MARKERS = phrasesOf(LX.CORRECTION.markers)
+const CORRECTION_ALONE = new Set(LX.CORRECTION.alone.split('|'))
+const CORRECTION_BETWEEN = new Set(LX.CORRECTION.between.split('|'))
+function phrasesOf(list: string): string[][] {
+  return list.split('|').map((phrase) => phrase.split(' ')).sort((a, b) => b.length - a.length)
+}
+
+/**
+ * CORRECTION: "at 21412 actually no 21414". The number taken back gets the value of the one that
+ * replaces it (so it keeps its own cue and role), and the replacing number is a word from then on.
+ * Returns each pair as [taken back, replacing].
+ */
+function correct(toks: Tok[]): Array<[number, number]> {
+  const pairs: Array<[number, number]> = []
+  const alike = (a: Num, b: Num): boolean => {
+    if (a.kind === 'time' && b.kind === 'time') return true
+    if (!(a.kind === b.kind || (a.kind === 'qty' && b.kind === 'plain')) || a.value === b.value) return false
+    return a.value > 0 && b.value > 0 && a.value >= 100 === b.value >= 100 && Math.max(a.value, b.value) / Math.min(a.value, b.value) <= 2
+  }
+  for (let i = 0; i < toks.length; i++) {
+    const tok = toks[i]!
+    const length = CORRECTION_MARKERS.find((phrase) => phrase.every((part, offset) => toks[i + offset]?.norm === part && toks[i + offset]!.sentence === tok.sentence))?.length ?? 0
+    if (length === 0) continue
+    let j = i + length
+    while (toks[j] && toks[j]!.kind === 'word' && toks[j]!.sentence === tok.sentence && CORRECTION_BETWEEN.has(toks[j]!.norm) && j - (i + length) < 4) j++
+    const second = toks[j]
+    if (!second || second.kind !== 'num' || second.sentence !== tok.sentence) continue
+    let first: Tok | null = null
+    for (let k = i - 1; k >= 0 && k >= i - 6 && toks[k]!.sentence === tok.sentence; k--) {
+      if (toks[k]!.kind === 'num') {
+        first = toks[k]!
+        break
+      }
+    }
+    // "wait it was 3" needs its words; "21412 actually 21414" stands straight after the number.
+    const lone = length === 1 && (CORRECTION_ALONE.has(tok.norm) ? first?.i !== i - 1 : j === i + 1)
+    if (!first || lone || !alike(first.num!, second.num!)) continue
+    first.num = first.num!.kind === second.num!.kind ? { ...second.num! } : { ...first.num!, value: second.num!.value }
+    second.kind = 'word'
+    delete second.num
+    pairs.push([first.i, second.i])
+    i = j
+  }
+  return pairs
+}
+
 /** Every single word the reader's own tables use: a typed word found here is never "corrected" away. */
 function vocabulary(ctx: ReaderContext, table: PhraseTable): Set<string> {
   const words = new Set<string>()
@@ -3431,6 +3477,7 @@ export function readEntry(text: string, ctx: ReaderContext): Reading {
   const table = phraseTable(ctx)
   const toks = fixSlips(lex(text, ctx, table))
   segment(toks)
+  const corrections = correct(toks)
   const hits = matchPhrases(text, toks, table)
   const read = new Read(text, toks, hits, ctx)
   const timeframes = read.resolveTimeframes()
@@ -3459,6 +3506,11 @@ export function readEntry(text: string, ctx: ReaderContext): Reading {
   read.resolveForced()
   read.resolveRules()
   read.resolveMissed()
+  // A number taken back and the one that replaced it: the words of both stand behind what was read.
+  for (const [first, second] of corrections) {
+    const was = read.span(first)
+    for (const suggestion of read.out.values()) if (suggestion.spans.some((span) => span.from <= was.from && span.to >= was.to)) suggestion.spans = mergeSpans([...suggestion.spans, read.span(second)])
+  }
   const suggestions = [...read.out.values()].sort((a, b) => FIELD_ORDER.indexOf(a.field) - FIELD_ORDER.indexOf(b.field) || (a.spans[0]?.from ?? 0) - (b.spans[0]?.from ?? 0))
   const reading: Reading = { suggestions, unplaced: read.unplaced() }
   if (read.otherMarket) reading.otherMarket = read.otherMarket.norm

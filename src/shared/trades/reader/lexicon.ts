@@ -523,7 +523,7 @@ export const TRADE_VERBS =
 
 /** Contain a trigger word but are not one. They take precedence over every trigger. */
 export const PSEUDO_TRIGGERS =
-  "not only|no doubt|not gonna lie|no cap|no joke|no wonder|no matter|can't complain|can't wait|nothing but|no brainer|not bad|no way|no shit|no lie|no kidding|not gonna|if anything|as if|what if|even if|would do again|could not be happier|couldn't be happier|no more|not even mad"
+  "actually no|no actually|wait no|no wait|no sorry|not only|no doubt|not gonna lie|no cap|no joke|no wonder|no matter|can't complain|can't wait|nothing but|no brainer|not bad|no way|no shit|no lie|no kidding|not gonna|if anything|as if|what if|even if|would do again|could not be happier|couldn't be happier|no more|not even mad"
 /** Negation that reaches forward to the end of the clause (at most six words). */
 export const NEG_FORWARD =
   "didn't|did not|don't|do not|doesn't|never|not|wasn't|weren't|isn't|aren't|couldn't|can't|cannot|won't|wouldn't|haven't|hadn't|hasn't|ain't|failed to|forgot to|refused to|avoided|skipped|resisted|zero|nor|neither|instead of|rather than|stopped myself from|held back from|kept myself from|didnt|dont|wasnt|couldnt|cant|wont|havent"
@@ -549,6 +549,17 @@ export const ALMOST = 'almost|nearly|about to|close to|this close to|on the verg
 export const HEDGES = "maybe|i think|think|iirc|if i remember right|i reckon|i guess|idk|not sure|probably|prob|prolly|perhaps|possibly|supposedly|i believe|pretty sure|might have|may have|could be|or was it|not 100|so far|for now|still on|still in it|still open"
 /** A softener: doubt about a fact ("kinda looked like a breaker"), but only a way of saying a feeling ("kinda nervous"). */
 export const SOFTENERS = 'kinda|kind of|sorta|sort of'
+/**
+ * He takes a number back as he types: "at 21412 actually no 21414", "2 cons, wait no it was 3". After
+ * a number, one of `markers` and at most four of `between` lead in the number that replaces it (of the
+ * same kind and size): the second is read in the place of the first, which is never filled. "actually"
+ * and "sorry" alone count only straight after the number.
+ */
+export const CORRECTION = {
+  markers: "actually no|no actually|wait no|no wait|nah wait|wait|actually|i mean|sorry|correction|scratch that|or rather|my bad|no sorry",
+  alone: 'actually|sorry',
+  between: "it|was|it's|its|make|that|more|like|no|is|i|had|got|filled|at|in|was"
+}
 /** After a hedge these say the doubt was about what came before, not what follows: "idk either way i longed it". */
 export const HEDGE_CLOSERS = 'either way|regardless|anyway|anyways|whatever|but'
 /** Before a number (or "~6090", "6090ish") these say it is rough: a price or a time said so is offered, never filled. */
