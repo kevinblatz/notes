@@ -3,7 +3,8 @@
  * ever pre-filled. The word lists (setups, confluences, states, mistakes) and the rules mirror
  * the paragraph reader's vocabulary (reader/lexicon.ts), which is their single source.
  */
-import type { Arrangement, JournalConfig, JournalUi, Lens, SavedView, TimeWindow } from './types'
+import * as LX from './reader/lexicon'
+import type { Arrangement, JournalConfig, JournalUi, Lens, ListItem, Rule, SavedView, TimeWindow } from './types'
 
 export const DEFAULT_TIME_ZONE = 'America/New_York'
 
@@ -53,6 +54,30 @@ export const DEFAULT_UI: JournalUi = {
   statsPage: 'overview'
 }
 
+/** A list of the reader's vocabulary as the journal stores it. The name always counts, so it is not repeated as an alias. */
+function listFrom(items: readonly LX.ListItem[]): ListItem[] {
+  return items.map((item) => {
+    const aliases = (item.aliases ?? '').split('|').filter((alias) => alias && alias !== item.name.toLowerCase())
+    const strong = (item.strong ?? '').split('|').filter(Boolean)
+    return strong.length > 0 ? { id: item.id, name: item.name, aliases, strong, archived: false } : { id: item.id, name: item.name, aliases, archived: false }
+  })
+}
+
+export const DEFAULT_SETUPS: ListItem[] = listFrom(LX.DEFAULT_SETUPS)
+export const DEFAULT_CONFLUENCES: ListItem[] = listFrom(LX.DEFAULT_CONFLUENCES)
+export const DEFAULT_STATES: ListItem[] = listFrom(LX.DEFAULT_MINDSET)
+export const DEFAULT_MISTAKES: ListItem[] = listFrom(LX.DEFAULT_MISTAKES)
+
+/** Five rules on, and "Inside my time window" waiting until he sets his hours. */
+export const DEFAULT_RULES: Rule[] = LX.DEFAULT_RULES.map((rule) => ({
+  id: rule.id,
+  text: rule.text,
+  aliases: (rule.aliases ?? '').split('|').filter(Boolean),
+  active: rule.active,
+  archived: false,
+  auto: rule.auto
+}))
+
 /** A fresh config each call (callers may mutate their copy). */
 export function defaultJournalConfig(): JournalConfig {
   return structuredClone({
@@ -60,12 +85,11 @@ export function defaultJournalConfig(): JournalConfig {
     profile: { name: '', timeZone: DEFAULT_TIME_ZONE, breakevenBandR100: 10, tradingWindow: null },
     accounts: [],
     groups: [],
-    // The logic package fills these five from reader/lexicon.ts (see docs/trade-journal/SPEC.md, section 4).
-    rules: [],
-    setups: [],
-    confluences: [],
-    states: [],
-    mistakes: [],
+    rules: DEFAULT_RULES,
+    setups: DEFAULT_SETUPS,
+    confluences: DEFAULT_CONFLUENCES,
+    states: DEFAULT_STATES,
+    mistakes: DEFAULT_MISTAKES,
     windows: DEFAULT_WINDOWS,
     views: BUILT_IN_VIEWS,
     ui: DEFAULT_UI

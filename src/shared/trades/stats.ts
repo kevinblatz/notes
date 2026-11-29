@@ -1,0 +1,725 @@
+/**
+ * The journal's statistics (spec 4.1). The input is always the lens result, and every number is
+ * worked out from his own entries on the spot: nothing is stored, nothing is pre-filled.
+ *
+ * Honest numbers, in three ways:
+ *   - every figure says how many it counted (`n`) and what it left out, with the reason;
+ *   - a figure from under 10 is not a figure yet (`few`), from 10 to 29 it is `early`, and from
+ *     30 on it is shown with its range; totals and counts are facts and always show;
+ *   - something he watched and did not take, a draft and a trashed entry are in none of them.
+ *
+ * Units: money in cents, R in hundredths, rates as a fraction from 0 to 1, the profit factor in
+ * hundredths (1.85 is 185). Averages are rounded to the whole cent and the whole hundredth.
+ */
+import { legAccounts, legNet, inScope, markOf, planOf } from './math'
+import { TELLS, compareWhen, groupContext, groupEntries, groupKeysOf, isCounted, isLive, labelOf, netOf, tallyOf, tradeR, type QueryContext, type Tell } from './query'
+import type { AccountKind, Cents, DayKey, Dimension, Entry, R100 } from './types'
+
+// ---------------------------------------------------------------- tiers and ranges
+
+export type Tier = 'few' | 'early' | 'ok'
+
+/** Under 10: counts only, "too few trades to say". 10 to 29: early. 30 or more: the value with its range. */
+export function tierOf(n: number): Tier {
+  return n < 10 ? 'few' : n < 30 ? 'early' : 'ok'
+}
+
+export type LeftOutReason =
+  | 'no-money' // entries with no money result
+  | 'no-outcome' // trades with no outcome
+  | 'run-without-counts' // runs whose winners and losers were not stated
+  | 'no-r' // trades with no stop to measure R against
+  | 'run' // runs: many trades, no single R
+  | 'no-losing-entries' // nothing to divide by yet
+  | 'too-few-days' // fewer than 2 days
+  | 'unanswered' // entries with no rule answered
+  | 'breakeven' // neither won nor lost
+  | 'no-result' // nothing to tell won from lost
+
+export interface LeftOut {
+  reason: LeftOutReason
+  count: number
+}
+
+export interface Figure {
+  /** null: nothing to work it out from. */
+  value: number | null
+  /** How many it counted. */
+  n: number
+  tier: Tier
+  /** The 95 % range, when the figure has one. */
+  low: number | null
+  high: number | null
+  leftOut: LeftOut[]
+  /** A total or a count: a fact, shown whatever `n` is. */
+  fact: boolean
+}
+
+const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`
+
+/** What a tile says about the entries a figure could not use. Plain and calm: it is a count, not a fault. */
+export function leftOutText(item: LeftOut): string {
+  switch (item.reason) {
+    case 'no-money':
+      return `${plural(item.count, 'entry', 'entries')} with no money result`
+    case 'no-outcome':
+      return `${plural(item.count, 'trade', 'trades')} with no outcome`
+    case 'run-without-counts':
+      return `${plural(item.count, 'run', 'runs')} without winners and losers`
+    case 'no-r':
+      return `${plural(item.count, 'trade', 'trades')} without a stop`
+    case 'run':
+      return plural(item.count, 'run', 'runs')
+    case 'no-losing-entries':
+      return 'no losing entries yet'
+    case 'too-few-days':
+      return 'fewer than 2 days'
+    case 'unanswered':
+      return `${plural(item.count, 'entry', 'entries')} with no rule answered`
+    case 'breakeven':
+      return plural(item.count, 'breakeven', 'breakevens')
+    case 'no-result':
+      return `${plural(item.count, 'entry', 'entries')} with no result`
+  }
+}
+
+/** Only the reasons that left something out (a reason with nothing behind it is not said). */
+function reasons(...items: Array<[LeftOutReason, number]>): LeftOut[] {
+  return items.filter(([, count]) => count > 0).map(([reason, count]) => ({ reason, count }))
+}
+
+/** The 97.5th percentile of the normal distribution: two-sided 95 %. */
+const Z95 = 1.959964
+
+/**
+ * The 95 % Wilson range of a rate of k out of n, as fractions. Unlike the textbook range it
+ * never leaves 0 to 1 and stays honest for small n and for rates of 0 and 1. Null with nothing counted.
+ */
+export function wilson(k: number, n: number): { low: number; high: number } | null {
+  if (n <= 0) return null
+  const p = k / n
+  const z2 = Z95 * Z95
+  const centre = p + z2 / (2 * n)
+  const half = Z95 * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))
+  const denom = 1 + z2 / n
+  // At the ends the formula gives 0 and 1 exactly; say so rather than 0.9999999.
+  return { low: k === 0 ? 0 : Math.max(0, (centre - half) / denom), high: k === n ? 1 : Math.min(1, (centre + half) / denom) }
+}
+
+/** Two-sided 95 % values of Student's t: exact to three places for 1 to 30 degrees of freedom, then 40, 60 and 120. */
+const T95 = [
+  12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.16, 2.145, 2.131, 2.12, 2.11, 2.101, 2.093, 2.086, 2.08, 2.074, 2.069, 2.064, 2.06, 2.056,
+  2.052, 2.048, 2.045, 2.042
+] as const
+const T95_BEYOND: ReadonlyArray<readonly [number, number]> = [[30, 2.042], [40, 2.021], [60, 2.0], [120, 1.98], [Infinity, 1.96]]
+
+/**
+ * The two-sided 95 % t value for a number of degrees of freedom. Between the table's rows past 30
+ * it is read off a straight line in 1/df, which is how the printed tables are meant to be used.
+ */
+export function tValue95(df: number): number {
+  if (!(df >= 1)) return NaN
+  if (df <= 30) return T95[Math.floor(df) - 1]!
+  for (let index = 1; index < T95_BEYOND.length; index++) {
+    const [lowDf, lowT] = T95_BEYOND[index - 1]!
+    const [highDf, highT] = T95_BEYOND[index]!
+    if (df <= highDf) return lowT + ((1 / lowDf - 1 / df) / (1 / lowDf - 1 / highDf)) * (highT - lowT)
+  }
+  return 1.96
+}
+
+export interface MeanInterval {
+  mean: number
+  /** mean ± t × s ÷ √n; null for a single value, which has no spread to measure. */
+  low: number | null
+  high: number | null
+  n: number
+}
+
+/** The mean of some values with its 95 % range (Student's t on n − 1). Null with no values. */
+export function meanInterval(values: readonly number[]): MeanInterval | null {
+  const n = values.length
+  if (n === 0) return null
+  const mean = values.reduce((a, b) => a + b, 0) / n
+  if (n === 1) return { mean, low: null, high: null, n }
+  const spread = Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (n - 1))
+  const half = (tValue95(n - 1) * spread) / Math.sqrt(n)
+  return { mean, low: mean - half, high: mean + half, n }
+}
+
+const whole = (value: number): number => {
+  const rounded = Math.round(value)
+  return rounded === 0 ? 0 : rounded
+}
+
+/** An average (of R, or of money) as a figure, rounded to the whole unit. */
+function meanFigure(values: readonly number[], leftOut: LeftOut[]): Figure {
+  const interval = meanInterval(values)
+  if (!interval) return { value: null, n: 0, tier: 'few', low: null, high: null, leftOut, fact: false }
+  return { value: whole(interval.mean), n: interval.n, tier: tierOf(interval.n), low: interval.low === null ? null : whole(interval.low), high: interval.high === null ? null : whole(interval.high), leftOut, fact: false }
+}
+
+/** A rate of k out of n as a figure with its Wilson range. */
+function rateFigure(k: number, n: number, leftOut: LeftOut[]): Figure {
+  const range = wilson(k, n)
+  return { value: range ? k / n : null, n, tier: tierOf(n), low: range?.low ?? null, high: range?.high ?? null, leftOut, fact: false }
+}
+
+/** A total: a fact with no range. Null while nothing has been added to it. */
+function totalFigure(value: number, n: number, leftOut: LeftOut[]): Figure {
+  return { value: n === 0 ? null : value, n, tier: tierOf(n), low: null, high: null, leftOut, fact: true }
+}
+
+// ---------------------------------------------------------------- one pass over the entries
+
+interface Gathered {
+  counted: Entry[]
+  missed: number
+  /** Entries with a money result, with it. */
+  money: Array<{ entry: Entry; cents: Cents }>
+  noMoney: number
+  accountResults: number
+  partial: boolean
+  beforeFees: boolean
+  wins: number
+  losses: number
+  breakevens: number
+  runsWithoutCounts: number
+  noOutcome: number
+  /** The R of every single trade that has one. */
+  rs: Array<{ entry: Entry; r: R100 }>
+  noR: number
+  runs: number
+  planFollowed: number
+  planAnswered: number
+  planUnanswered: number
+}
+
+function gather(entries: readonly Entry[], ctx: QueryContext): Gathered {
+  const g: Gathered = {
+    counted: [], missed: 0, money: [], noMoney: 0, accountResults: 0, partial: false, beforeFees: false, wins: 0, losses: 0, breakevens: 0,
+    runsWithoutCounts: 0, noOutcome: 0, rs: [], noR: 0, runs: 0, planFollowed: 0, planAnswered: 0, planUnanswered: 0
+  }
+  const band = ctx.config.profile.breakevenBandR100
+  for (const entry of entries) {
+    if (!isLive(entry)) continue
+    if (entry.data.missed) {
+      g.missed++
+      continue
+    }
+    g.counted.push(entry)
+    const net = netOf(entry, ctx)
+    if (net.known) {
+      g.money.push({ entry, cents: net.cents })
+      g.accountResults += net.accountResults
+      g.partial ||= net.partial
+      g.beforeFees ||= net.beforeFees
+    } else g.noMoney++
+
+    const tally = tallyOf(entry, band)
+    g.wins += tally.wins
+    g.losses += tally.losses
+    g.breakevens += tally.breakevens
+    if (!tally.counted) {
+      if (entry.data.kind === 'run') g.runsWithoutCounts++
+      else g.noOutcome++
+    }
+
+    if (entry.data.kind === 'run') g.runs++
+    else {
+      const r = tradeR(entry)
+      if (r === null) g.noR++
+      else g.rs.push({ entry, r })
+    }
+
+    const plan = planOf(entry.data)
+    if (plan.status === 'none') g.planUnanswered++
+    else {
+      g.planAnswered++
+      if (plan.status === 'followed') g.planFollowed++
+    }
+  }
+  return g
+}
+
+const netFigure = (g: Gathered): Figure => totalFigure(g.money.reduce((sum, item) => sum + item.cents, 0), g.money.length, reasons(['no-money', g.noMoney]))
+const winRateFigure = (g: Gathered): Figure => rateFigure(g.wins, g.wins + g.losses, reasons(['run-without-counts', g.runsWithoutCounts], ['no-outcome', g.noOutcome]))
+const averageRFigure = (g: Gathered): Figure => meanFigure(g.rs.map((item) => item.r), reasons(['no-r', g.noR], ['run', g.runs]))
+
+// ---------------------------------------------------------------- overview
+
+export interface Overview {
+  /** Entries he took: what the figures are about. */
+  entries: number
+  /** Seen and not taken: in the lists, in none of the figures. */
+  missed: number
+  accountResults: number
+  wins: number
+  losses: number
+  breakevens: number
+  /** Some of the money is not the whole story (a taken leg without a result). */
+  partial: boolean
+  /** Some of the money was worked out from prices without fees. */
+  beforeFees: boolean
+  /** The sum of the money in scope, in cents. n: entries with money. */
+  net: Figure
+  /** Wins ÷ (wins + losses), with its Wilson range. n: wins + losses (a run adds the ones he stated). */
+  winRate: Figure
+  /** The mean R of single trades, in hundredths, with its t range. n: trades with R. */
+  averageR: Figure
+  /** Gross winning money ÷ gross losing money by entry, in hundredths. Null while no entry has lost. */
+  profitFactor: Figure
+  /** Mean money of the winning and of the losing entries, each with its own n and tier. */
+  averageWin: Figure
+  averageLoss: Figure
+  /** The deepest fall of the running net from its highest point, by day, in cents (0 or below). n: days. */
+  drawdown: Figure & { from: DayKey | null; to: DayKey | null }
+  /** Entries with every answered rule followed ÷ entries with an answered rule. */
+  plan: Figure & { followed: number }
+}
+
+export function computeOverview(entries: readonly Entry[], ctx: QueryContext): Overview {
+  const g = gather(entries, ctx)
+  const winning = g.money.filter((item) => item.cents > 0).map((item) => item.cents)
+  const losing = g.money.filter((item) => item.cents < 0).map((item) => item.cents)
+  const grossWin = winning.reduce((a, b) => a + b, 0)
+  const grossLoss = -losing.reduce((a, b) => a + b, 0)
+  const noMoney = reasons(['no-money', g.noMoney])
+  const profitFactor: Figure = {
+    value: grossLoss > 0 ? Math.round((grossWin * 100) / grossLoss) : null,
+    n: g.money.length,
+    tier: tierOf(g.money.length),
+    low: null,
+    high: null,
+    leftOut: grossLoss > 0 || g.money.length === 0 ? noMoney : [...noMoney, { reason: 'no-losing-entries', count: 0 }],
+    fact: false
+  }
+  return {
+    entries: g.counted.length,
+    missed: g.missed,
+    accountResults: g.accountResults,
+    wins: g.wins,
+    losses: g.losses,
+    breakevens: g.breakevens,
+    partial: g.partial,
+    beforeFees: g.beforeFees,
+    net: netFigure(g),
+    winRate: winRateFigure(g),
+    averageR: averageRFigure(g),
+    profitFactor,
+    averageWin: meanFigure(winning, []),
+    averageLoss: meanFigure(losing, []),
+    drawdown: drawdownOf(daysOf(g)),
+    plan: { ...rateFigure(g.planFollowed, g.planAnswered, reasons(['unanswered', g.planUnanswered])), followed: g.planFollowed }
+  }
+}
+
+// ---------------------------------------------------------------- series
+
+export interface DayPoint {
+  day: DayKey
+  /** Entries he took that day. */
+  entries: number
+  net: Cents
+  /** Entries with money that day. */
+  moneyEntries: number
+  r: R100
+  /** Single trades with R that day. */
+  rTrades: number
+}
+
+function daysOf(g: Gathered): DayPoint[] {
+  const days = new Map<DayKey, DayPoint>()
+  const at = (day: DayKey): DayPoint => {
+    let point = days.get(day)
+    if (!point) days.set(day, (point = { day, entries: 0, net: 0, moneyEntries: 0, r: 0, rTrades: 0 }))
+    return point
+  }
+  for (const entry of g.counted) at(entry.data.day).entries++
+  for (const { entry, cents } of g.money) {
+    const point = at(entry.data.day)
+    point.net += cents
+    point.moneyEntries++
+  }
+  for (const { entry, r } of g.rs) {
+    const point = at(entry.data.day)
+    point.r += r
+    point.rTrades++
+  }
+  return [...days.values()].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
+}
+
+/** Net (and R) per trading day, oldest first: every day he took something. */
+export function dailySeries(entries: readonly Entry[], ctx: QueryContext): DayPoint[] {
+  return daysOf(gather(entries, ctx))
+}
+
+/**
+ * The deepest peak-to-trough fall of the running net, by day. The running net starts at zero, so
+ * a losing first day is a fall from the start (`from` null). Needs two days with money.
+ */
+function drawdownOf(days: readonly DayPoint[]): Overview['drawdown'] {
+  const withMoney = days.filter((day) => day.moneyEntries > 0)
+  const n = withMoney.length
+  if (n < 2) return { value: null, n, tier: tierOf(n), low: null, high: null, leftOut: [{ reason: 'too-few-days', count: n }], fact: true, from: null, to: null }
+  let running = 0
+  let peak = 0
+  let peakDay: DayKey | null = null
+  let deepest = 0
+  let from: DayKey | null = null
+  let to: DayKey | null = null
+  for (const day of withMoney) {
+    running += day.net
+    if (running >= peak) {
+      peak = running
+      peakDay = day.day
+    } else if (running - peak < deepest) {
+      deepest = running - peak
+      from = peakDay
+      to = day.day
+    }
+  }
+  return { value: deepest, n, tier: tierOf(n), low: null, high: null, leftOut: [], fact: true, from, to }
+}
+
+export interface EquityPoint {
+  id: string
+  day: DayKey
+  /** What this entry added. */
+  change: number
+  /** The running total after it. */
+  value: number
+  /** How far the running total is under its highest so far (0 or below): the underwater strip. */
+  under: number
+}
+
+export interface EquitySeries {
+  unit: 'money' | 'r'
+  points: EquityPoint[]
+  /** Counted in the line. */
+  n: number
+  leftOut: LeftOut[]
+}
+
+/**
+ * The running total by entry, in time order, to be drawn stepped: money over the entries that
+ * have any, or (unit 'r') R over the single trades that have one.
+ */
+export function equitySeries(entries: readonly Entry[], ctx: QueryContext, unit: 'money' | 'r' = 'money'): EquitySeries {
+  const g = gather(entries, ctx)
+  const zone = ctx.config.profile.timeZone
+  const changes = (unit === 'money' ? g.money.map((item) => ({ entry: item.entry, change: item.cents })) : g.rs.map((item) => ({ entry: item.entry, change: item.r }))).sort((a, b) => compareWhen(a.entry, b.entry, zone))
+  let value = 0
+  let peak = 0
+  const points = changes.map(({ entry, change }): EquityPoint => {
+    value += change
+    peak = Math.max(peak, value)
+    return { id: entry.id, day: entry.data.day, change, value, under: value - peak }
+  })
+  return { unit, points, n: points.length, leftOut: unit === 'money' ? reasons(['no-money', g.noMoney]) : reasons(['no-r', g.noR], ['run', g.runs]) }
+}
+
+/** Half an R. */
+export const R_BIN = 50
+
+export interface RDot {
+  id: string
+  r: R100
+  /** The lower edge of its half-R bin (−1.2R is in the bin from −1.5R). */
+  bin: R100
+  /** Its place in the bin's pile, 0 at the bottom, in time order. */
+  stack: number
+}
+
+export interface RDistribution {
+  dots: RDot[]
+  /** The mean R with its range, as in the overview. */
+  mean: Figure
+}
+
+/** One dot per single trade with an R, in half-R bins. */
+export function rDistribution(entries: readonly Entry[], ctx: QueryContext): RDistribution {
+  const g = gather(entries, ctx)
+  const zone = ctx.config.profile.timeZone
+  const piles = new Map<number, number>()
+  const dots = [...g.rs]
+    .sort((a, b) => compareWhen(a.entry, b.entry, zone))
+    .map(({ entry, r }): RDot => {
+      const bin = Math.floor(r / R_BIN) * R_BIN
+      const stack = piles.get(bin) ?? 0
+      piles.set(bin, stack + 1)
+      return { id: entry.id, r, bin: bin === 0 ? 0 : bin, stack }
+    })
+  return { dots, mean: averageRFigure(g) }
+}
+
+// ---------------------------------------------------------------- edge
+
+export interface BreakdownRow {
+  key: string
+  label: string
+  /** Entries he took under this heading. */
+  entries: number
+  ids: string[]
+  wins: number
+  losses: number
+  breakevens: number
+  winRate: Figure
+  averageR: Figure
+  net: Figure
+}
+
+export interface Breakdown {
+  dim: Dimension
+  /** By how many entries each row holds, never by how it performed. */
+  rows: BreakdownRow[]
+  multi: boolean
+  /** Rows overlap: an entry is under more than one of them, so they do not add up to the total. */
+  overlapping: boolean
+}
+
+/** The fixed line under the table. */
+export const LUCK_LINE = 'With this many rows, some look good or bad by luck.'
+
+function rowOf(key: string, label: string, entries: readonly Entry[], ctx: QueryContext): BreakdownRow {
+  const g = gather(entries, ctx)
+  return { key, label, entries: g.counted.length, ids: g.counted.map((entry) => entry.id), wins: g.wins, losses: g.losses, breakevens: g.breakevens, winRate: winRateFigure(g), averageR: averageRFigure(g), net: netFigure(g) }
+}
+
+/** The entries broken down by a dimension. A heading holding only things he did not take has no row. */
+export function breakdown(entries: readonly Entry[], dim: Dimension, ctx: QueryContext): Breakdown {
+  const grouping = groupEntries(entries, dim, ctx)
+  const rows = grouping.groups.map((group) => rowOf(group.key, group.label, group.entries, groupContext(group, ctx))).filter((row) => row.entries > 0)
+  // Stable: equal counts keep the grouping's own order.
+  rows.sort((a, b) => b.entries - a.entries)
+  return { dim, rows, multi: grouping.multi, overlapping: grouping.overlapping }
+}
+
+// ---------------------------------------------------------------- process
+
+export type ProcessBoxKey = 'followed-won' | 'followed-lost' | 'broke-won' | 'broke-lost'
+
+export interface ProcessBox {
+  key: ProcessBoxKey
+  label: string
+  count: number
+  ids: string[]
+  /** The box holds 10 or more: until then it shows its count and nothing else. */
+  enough: boolean
+  /** Its share of the entries in the four boxes, once it holds enough. */
+  share: number | null
+}
+
+export interface ProcessMatrix {
+  /** Plan followed and won, followed and lost, broke a rule and won, broke a rule and lost. */
+  boxes: ProcessBox[]
+  /** Entries in the four boxes. */
+  n: number
+  leftOut: LeftOut[]
+}
+
+const BOX_LABELS: Record<ProcessBoxKey, string> = {
+  'followed-won': 'Good trade',
+  'followed-lost': 'Good trade, normal loss',
+  'broke-won': 'Got away with it',
+  'broke-lost': 'Tuition'
+}
+const BOX_KEYS: readonly ProcessBoxKey[] = ['followed-won', 'followed-lost', 'broke-won', 'broke-lost']
+const BOX_NEEDS = 10
+
+/** The plan (followed, or broke a rule) against the result (won or lost), by entry. */
+export function processMatrix(entries: readonly Entry[], ctx: QueryContext): ProcessMatrix {
+  const ids: Record<ProcessBoxKey, string[]> = { 'followed-won': [], 'followed-lost': [], 'broke-won': [], 'broke-lost': [] }
+  let unanswered = 0
+  let breakeven = 0
+  let noResult = 0
+  const band = ctx.config.profile.breakevenBandR100
+  for (const entry of entries) {
+    if (!isCounted(entry)) continue
+    const plan = planOf(entry.data).status
+    if (plan === 'none') {
+      unanswered++
+      continue
+    }
+    const mark = markOf(entry, band)
+    if (mark === 'flat') breakeven++
+    else if (mark === 'none') noResult++
+    else ids[`${plan}-${mark === 'up' ? 'won' : 'lost'}`].push(entry.id)
+  }
+  const n = BOX_KEYS.reduce((sum, key) => sum + ids[key].length, 0)
+  const boxes = BOX_KEYS.map((key): ProcessBox => {
+    const count = ids[key].length
+    const enough = count >= BOX_NEEDS
+    return { key, label: BOX_LABELS[key], count, ids: ids[key], enough, share: enough ? count / n : null }
+  })
+  return { boxes, n, leftOut: reasons(['unanswered', unanswered], ['breakeven', breakeven], ['no-result', noResult]) }
+}
+
+/** The average R of the single trades among some entries. */
+function averageROf(entries: readonly Entry[], ctx: QueryContext): Figure {
+  return averageRFigure(gather(entries, ctx))
+}
+
+export interface RuleRow {
+  ruleId: string
+  text: string
+  /** Entries where it was followed, and their average R. */
+  followed: { n: number; averageR: Figure }
+  /** Entries where it was "not this time", and their average R. */
+  broken: { n: number; averageR: Figure }
+  /** "Did not apply". */
+  na: number
+  unanswered: number
+}
+
+/** Each rule: how often it was followed and not, and the average R each way. His list's order, then rules since removed. */
+export function ruleTable(entries: readonly Entry[], ctx: QueryContext): RuleRow[] {
+  const rows = new Map<string, { text: string; followed: Entry[]; broken: Entry[]; na: number; unanswered: number }>()
+  for (const entry of entries) {
+    if (!isCounted(entry)) continue
+    for (const rule of entry.data.rules) {
+      let row = rows.get(rule.ruleId)
+      if (!row) rows.set(rule.ruleId, (row = { text: rule.text, followed: [], broken: [], na: 0, unanswered: 0 }))
+      if (rule.answer === 'followed') row.followed.push(entry)
+      else if (rule.answer === 'broken') row.broken.push(entry)
+      else if (rule.answer === 'na') row.na++
+      else row.unanswered++
+    }
+  }
+  const order = new Map(ctx.config.rules.map((rule, index) => [rule.id, index]))
+  return [...rows]
+    .sort(([a], [b]) => (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity))
+    .map(([ruleId, row]) => ({
+      ruleId,
+      // The rule as he words it now; one since removed keeps the words it had on the entry.
+      text: ctx.config.rules.find((rule) => rule.id === ruleId)?.text ?? row.text,
+      followed: { n: row.followed.length, averageR: averageROf(row.followed, ctx) },
+      broken: { n: row.broken.length, averageR: averageROf(row.broken, ctx) },
+      na: row.na,
+      unanswered: row.unanswered
+    }))
+}
+
+export interface WentWithRow {
+  key: string
+  label: string
+  /** In k of n entries. */
+  k: number
+  n: number
+  /** Average R of the trades it went with, and of the ones it did not. Said as "went with", never as a cause. */
+  with: Figure
+  without: Figure
+}
+
+/** For each mistake or state: how many entries it went with, and the average R with and without it. The most common first. */
+export function wentWith(entries: readonly Entry[], dim: 'mistake' | 'state', ctx: QueryContext): WentWithRow[] {
+  const counted = entries.filter(isCounted)
+  const having = new Map<string, Set<string>>()
+  for (const entry of counted) {
+    for (const key of groupKeysOf(entry, dim, ctx)) {
+      if (key === 'none') continue
+      const set = having.get(key)
+      if (set) set.add(entry.id)
+      else having.set(key, new Set([entry.id]))
+    }
+  }
+  const rows = [...having].map(([key, set]): WentWithRow => ({
+    key,
+    label: labelOf(dim, key, ctx),
+    k: set.size,
+    n: counted.length,
+    with: averageROf(counted.filter((entry) => set.has(entry.id)), ctx),
+    without: averageROf(counted.filter((entry) => !set.has(entry.id)), ctx)
+  }))
+  return rows.sort((a, b) => b.k - a.k)
+}
+
+export interface TellRow {
+  tell: Tell
+  label: string
+  entries: number
+  ids: string[]
+  net: Figure
+  averageR: Figure
+}
+
+/** Each tell with the entries that carry it and what they added up to. Rows overlap (a trade can be second and after a loss). */
+export function tellTable(entries: readonly Entry[], ctx: QueryContext): TellRow[] {
+  const rows: TellRow[] = []
+  for (const tell of TELLS) {
+    const having = entries.filter((entry) => isCounted(entry) && (ctx.tells.get(entry.id) ?? []).includes(tell))
+    if (having.length === 0) continue
+    const g = gather(having, ctx)
+    rows.push({ tell, label: labelOf('tell', tell, ctx), entries: having.length, ids: having.map((entry) => entry.id), net: netFigure(g), averageR: averageRFigure(g) })
+  }
+  return rows
+}
+
+// ---------------------------------------------------------------- accounts
+
+export interface AccountCard {
+  /** An account id, or 'unnamed' for accounts that are only counted. */
+  key: string
+  label: string
+  kind: AccountKind | null
+  firm: string
+  entries: number
+  net: Figure
+  /** The account's running net by entry, to be drawn stepped. */
+  line: EquityPoint[]
+}
+
+export interface KindTotal {
+  kind: AccountKind | 'unknown'
+  /** Entries with a taken leg on an account of this kind. */
+  entries: number
+  /** Accounts with a money result, added over the entries. */
+  accountResults: number
+  net: Cents
+}
+
+export interface AccountCards {
+  /** In the order of his accounts list, accounts not named yet last. */
+  accounts: AccountCard[]
+  /** Evaluation, funded, personal, sim: only the kinds that have entries. */
+  kinds: KindTotal[]
+}
+
+const KIND_ORDER: ReadonlyArray<AccountKind | 'unknown'> = ['evaluation', 'funded', 'personal', 'sim', 'unknown']
+
+/** Per account: net, entries and its line; then the totals by kind of account. All inside the lens's accounts. */
+export function accountCards(entries: readonly Entry[], ctx: QueryContext): AccountCards {
+  const counted = entries.filter(isCounted)
+  const config = ctx.config
+  const grouping = groupEntries(counted, 'account', ctx)
+  const order = new Map(config.accounts.map((account, index) => [account.id, index]))
+  const accounts = grouping.groups
+    .filter((group) => group.account !== null)
+    .sort((a, b) => (order.get(a.key) ?? Infinity) - (order.get(b.key) ?? Infinity))
+    .map((group): AccountCard => {
+      const inGroup = groupContext(group, ctx)
+      const account = config.accounts.find((item) => item.id === group.key)
+      return { key: group.key, label: group.label, kind: account?.kind ?? null, firm: account?.firm ?? '', entries: group.entries.length, net: netFigure(gather(group.entries, inGroup)), line: equitySeries(group.entries, inGroup).points }
+    })
+
+  const totals = new Map<AccountKind | 'unknown', KindTotal>()
+  for (const entry of counted) {
+    const seen = new Set<AccountKind | 'unknown'>()
+    for (const leg of entry.data.legs) {
+      if (leg.status !== 'taken' || !inScope(leg, ctx.scope, config)) continue
+      const kind = (leg.accountId !== null ? config.accounts.find((item) => item.id === leg.accountId)?.kind : leg.unnamed?.kind) ?? 'unknown'
+      let total = totals.get(kind)
+      if (!total) totals.set(kind, (total = { kind, entries: 0, accountResults: 0, net: 0 }))
+      if (!seen.has(kind)) {
+        seen.add(kind)
+        total.entries++
+      }
+      const net = legNet(leg, entry.data)
+      if (net) {
+        total.net += net.cents
+        total.accountResults += legAccounts(leg)
+      }
+    }
+  }
+  return { accounts, kinds: KIND_ORDER.flatMap((kind) => totals.get(kind) ?? []) }
+}

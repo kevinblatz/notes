@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { tokenize } from '@shared/spelling'
 import { CORPUS, REAL_NOTE } from './corpus'
 import { context, speller } from './harness'
-import { readEntry } from './tradeReader'
-import { HEADINGS, organizeWriteUp, voteFromFields, writeUpDoc, type SentenceVote } from './writeUp'
+import { readEntry } from '@shared/trades/reader/read'
+import { HEADINGS, organizeWriteUp, voteFromFields, writeUpDoc, type SentenceVote } from '@shared/trades/reader/writeUp'
 
 const vote: SentenceVote = (sentence) => voteFromFields(readEntry(sentence, context()).suggestions.map((suggestion) => suggestion.field))
 const organized = (raw: string): ReturnType<typeof organizeWriteUp> => organizeWriteUp(raw, speller, vote)

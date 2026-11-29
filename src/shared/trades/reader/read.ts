@@ -1,5 +1,5 @@
 /**
- * The trade reader (reference prototype for src/shared/tradeReader.ts): one messy paragraph in,
+ * The trade reader: one messy paragraph in,
  * a typed list of suggestions out. Pure, offline, deterministic: no AI service, no network.
  *
  *   1. lex        the app's own tokenizer and spelling corrector give the words (the stored text
@@ -17,26 +17,23 @@
  *
  * It never invents: a value comes from words in the text (its `spans`), or it is not suggested.
  */
-import { editDistance } from '@shared/dictionary'
-import { isInflectionOf, tokenize, wordsWithContext, type Speller, type WordContext } from '@shared/spelling'
-import { spelledOutTerms } from '@shared/tradingTerms'
-import { CONTRACTIONS, IRREGULAR_PAST, TOO_WORDS } from '@shared/wordFixes'
-import * as LX from './readerLexicon'
-import type { Account, AccountGroup, AccountKind, InstrumentInfo, ListItem, RuleItem } from './readerLexicon'
+import { editDistance } from '../../dictionary'
+import { isInflectionOf, tokenize, wordsWithContext, type Speller, type WordContext } from '../../spelling'
+import { spelledOutTerms } from '../../tradingTerms'
+import { CONTRACTIONS, IRREGULAR_PAST, TOO_WORDS } from '../../wordFixes'
+import * as LX from './lexicon'
+import type { Account, AccountGroup, AccountKind, InstrumentInfo, ListItem, RuleItem } from './lexicon'
+import type { Span } from '../types'
+
+export type { Span }
 
 // ---------------------------------------------------------------- what comes out
 
 /** high: goes straight into the field, marked "from your words". medium: offered, never filled. */
 export type Confidence = 'high' | 'medium'
 
-export interface Span {
-  /** Offsets in the text exactly as typed (UTF-16 units, as the editor counts). */
-  from: number
-  to: number
-}
-
 export type Field =
-  | 'kind' | 'date' | 'instrument' | 'direction' | 'bias' | 'session' | 'timeframe' | 'setup' | 'confluence'
+  | 'kind' | 'missed' | 'date' | 'instrument' | 'direction' | 'bias' | 'session' | 'timeframe' | 'setup' | 'confluence'
   | 'entryPrice' | 'stopPrice' | 'targetPrice' | 'exitPrice' | 'stopDistance' | 'resultPoints'
   | 'entryTime' | 'exitTime' | 'window' | 'contracts' | 'accounts' | 'leg' | 'pnl' | 'risk' | 'r' | 'outcome'
   | 'tradeCount' | 'winners' | 'losers' | 'breakevens' | 'mindset' | 'mistake' | 'rule' | 'rulesAll' | 'newRule'
@@ -81,8 +78,10 @@ export interface Reading {
 }
 
 export interface ReaderContext {
-  /** The moment of logging (local clock), for "yesterday", "friday", "11/25". */
+  /** The moment of logging, for "yesterday", "friday", "11/25". */
   now: number
+  /** Today's calendar date on the journal's clock ('YYYY-MM-DD'); without it, the date of `now` on this machine's clock. */
+  today?: string
   /** The app's spelling corrector; null before the word list has loaded (typos are then read as typed). */
   speller: Speller | null
   instruments: InstrumentInfo[]
@@ -111,7 +110,7 @@ export function defaultContext(now: number, speller: Speller | null): ReaderCont
     confluences: LX.DEFAULT_CONFLUENCES,
     mindset: LX.DEFAULT_MINDSET,
     mistakes: LX.DEFAULT_MISTAKES,
-    rules: LX.DEFAULT_RULES
+    rules: LX.DEFAULT_RULES.filter((rule) => rule.active)
   }
 }
 
@@ -169,8 +168,20 @@ const S = {
   soStarts: set(LX.SO_STARTS),
   subjects: set(LX.SUBJECTS),
   ruleStop: set(LX.RULE_STOPWORDS),
-  ruleNeg: set(LX.RULE_NEGATORS)
+  ruleNeg: set(LX.RULE_NEGATORS),
+  stopAtBeBetween: set(LX.STOP_AT_BE_BETWEEN),
+  bePlace: set(LX.BE_PLACE_WORDS),
+  forceVerbs: set(LX.FORCE_VERBS),
+  forceBetween: set(LX.FORCE_BETWEEN),
+  sleepVerbs: set(LX.SHORT_SLEEP.verbs),
+  sleepBetween: set(LX.SHORT_SLEEP.between),
+  hourNouns: set(LX.SHORT_SLEEP.hourNouns),
+  ruleBroken: set(LX.RULE_BROKEN_VERBS),
+  ruleKept: set(LX.RULE_KEPT_VERBS),
+  ruleOwners: set(LX.RULE_OWNERS),
+  directionPlurals: set(LX.DIRECTION_PLURALS)
 }
+const FIGURATIVE_RESULT = LX.FIGURATIVE_RESULT_PREV.split('|').map((phrase) => phrase.split(' '))
 
 const isVerbLike = (w: string): boolean => /ed$/.test(w) || IRREGULAR_PAST.has(w)
 
@@ -313,7 +324,7 @@ function vocabulary(ctx: ReaderContext, table: PhraseTable): Set<string> {
     ...Object.values(LX.RULE_CONCEPTS), ...Object.values(LX.PHASE_CUES)
   ]
   for (const list of lists) for (const phrase of list.split('|')) for (const word of phrase.split(' ')) words.add(word)
-  for (const rule of ctx.rules) for (const word of straight(rule.text).toLowerCase().split(/[^a-z0-9']+/)) if (word) words.add(word)
+  for (const rule of ctx.rules) for (const word of straight(`${rule.text} ${rule.aliases ?? ''}`).toLowerCase().split(/[^a-z0-9']+/)) if (word) words.add(word)
   return words
 }
 
@@ -490,7 +501,7 @@ function phraseTable(ctx: ReaderContext): PhraseTable {
   add('dayresult', 'day', LX.DAY_RESULT)
   add('runphrase', 'run', LX.RUN_PHRASES)
   for (const [kind, aliases] of Object.entries(LX.ACCOUNT_KINDS)) add('akind', kind, aliases)
-  const firms = new Set(ctx.accounts.map((account) => account.firm?.toLowerCase()).filter((firm): firm is string => !!firm))
+  const firms = new Set(ctx.accounts.filter((account) => !account.archived).map((account) => account.firm?.toLowerCase()).filter((firm): firm is string => !!firm))
   for (const [firm, aliases] of Object.entries(LX.FIRM_ALIASES)) add('firm', firm, aliases)
   for (const firm of firms) if (!LX.FIRM_ALIASES[firm]) add('firm', firm, firm)
   const active = ctx.accounts.filter((account) => !account.archived)
@@ -1229,6 +1240,11 @@ class Read {
     const or = this.prev(i)
     const first = this.prev(i, 2)
     if (or && or.norm === 'or' && first && first.kind === 'num' && first.num!.kind === this.toks[i]!.num!.kind) return this.cueOf(first.i)
+    // "down 3r and 750 bucks": the up or down said of the R goes for the money after "and" as well.
+    if (or && or.norm === 'and' && first && first.kind === 'num' && first.num!.kind === 'r' && this.toks[i]!.num!.kind !== 'r') {
+      const shared = this.cueOf(first.i)
+      if (shared.role === 'money+' || shared.role === 'money-') return shared
+    }
     for (let step = 1; step <= 7; step++) {
       const tok = this.prev(i, step)
       if (!tok) break
@@ -1399,7 +1415,8 @@ class Read {
           if (real) this.accountCounts.push({ tok, count, end })
           continue
         }
-        if (S.tradeNouns.has(unit.norm)) {
+        // "4 trades", and "2 longs": directions in the plural count trades too.
+        if (S.tradeNouns.has(unit.norm) || (S.directionPlurals.has(unit.norm) && count >= 2 && count <= 30)) {
           this.placed.add(i)
           if (real) this.tradeCounts.push({ min: count, max: count, from: i, to: unit.i })
           continue
@@ -1617,6 +1634,16 @@ class Read {
       price.value = expanded
       price.near = !anchorFromText || side === null
     }
+    // "long from 21340 to 21388": the price after "to" is where it was taken off. Sure only when it lies on the winning side.
+    for (const price of full) {
+      const to = this.prev(price.tok.i)
+      const from = this.prev(price.tok.i, 2)
+      const entry = from ? entries.find((candidate) => candidate.tok.i === from.i) : undefined
+      if (price.role !== 'none' || !to || to.norm !== 'to' || !entry || this.prev(entry.tok.i)?.norm !== 'from' || !this.real(price.tok.i)) continue
+      price.role = 'exit'
+      price.cue = to
+      price.near = this.direction === null || (this.direction === 'long' ? price.value <= entry.value : price.value >= entry.value)
+    }
     const emit = (field: 'entryPrice' | 'stopPrice' | 'targetPrice' | 'exitPrice', role: PriceRole, word: string): void => {
       const all = this.prices.filter((price) => price.role === role || (field === 'exitPrice' && price.role === 'reached'))
       if (all.length === 0) return
@@ -1731,7 +1758,8 @@ class Read {
     const SHORT: Record<string, number> = { sun: 0, mon: 1, tue: 2, tues: 2, wed: 3, thu: 4, thur: 4, thurs: 4, fri: 5, sat: 6 }
     const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
     const today = new Date(this.ctx.now)
-    const midnight = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+    const given = /^(\d{4})-(\d{2})-(\d{2})$/.exec(this.ctx.today ?? '')
+    const midnight = given ? new Date(Number(given[1]), Number(given[2]) - 1, Number(given[3])) : new Date(today.getFullYear(), today.getMonth(), today.getDate())
     const key = (date: Date): string => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
     const show = (date: Date): string => `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][date.getDay()]} ${date.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][date.getMonth()]}`
     const weekdayAt = (i: number): number | null => {
@@ -1961,12 +1989,18 @@ class Read {
       size: { tok: Tok; count: number; end: number } | null
       bare: boolean
       money: MoneyFact | null
+      count: number | null
     }
     const legs: Leg[] = []
     for (const ref of refs) {
       // "<number> [contracts] on [both|the|my|each] <ref>"
       let j = ref.start - 1
-      while (j >= 0 && this.toks[j]!.clause === this.toks[ref.start]!.clause && ['both', 'the', 'my', 'each', 'all', 'of', 'two', 'three'].includes(this.toks[j]!.norm)) j--
+      // "both PAs", "the two evals": how many, for accounts his list does not pin down.
+      let said: number | null = ref.singular ? 1 : null
+      while (j >= 0 && this.toks[j]!.clause === this.toks[ref.start]!.clause && ['both', 'the', 'my', 'each', 'all', 'of', 'two', 'three'].includes(this.toks[j]!.norm)) {
+        said = LX.NUMBER_WORDS[this.toks[j]!.norm] ?? said
+        j--
+      }
       const on = this.toks[j]
       if (!on || on.norm !== 'on' || on.clause !== this.toks[ref.start]!.clause) continue
       let k = j - 1
@@ -1977,7 +2011,7 @@ class Read {
       const bare = !known && number.num!.kind === 'plain' && number.num!.decimals === 0 && number.num!.sign === 0 && number.num!.value <= 200 && !this.placed.has(number.i)
       const size = known ?? (bare ? { tok: number, count: number.num!.value, end: number.i } : null)
       const money = this.moneyValues.find((item) => item.tok.i === number.i) ?? null
-      if (size || money) legs.push({ ref, number, size, bare, money })
+      if (size || money) legs.push({ ref, number, size, bare, money, count: said })
     }
     if (legs.length < 2) {
       // One group of accounts: a bare number tied to it is simply the size ("2 on both PAs").
@@ -1999,7 +2033,7 @@ class Read {
       this.placed.add(leg.number.i)
       if (leg.size) this.legSizes.add(leg.number.i)
       if (leg.money) this.legMoney.add(leg.number.i)
-      this.add('leg', `${refKey}:${leg.size ? leg.size.count : ''}:${leg.money ? leg.money.cents : ''}`, { ids, kind: ref.kind, firm: ref.firm, contracts: leg.size ? leg.size.count : null, pnlCents: leg.money ? leg.money.cents : null }, `${name}: ${parts}`, 'high', [this.span(leg.number.i, ref.end)], 'per-account')
+      this.add('leg', `${refKey}:${leg.size ? leg.size.count : ''}:${leg.money ? leg.money.cents : ''}`, { ids, kind: ref.kind, firm: ref.firm, count: ids ? ids.length : leg.count, contracts: leg.size ? leg.size.count : null, pnlCents: leg.money ? leg.money.cents : null }, `${name}: ${parts}`, 'high', [this.span(leg.number.i, ref.end)], 'per-account')
     }
     return true
   }
@@ -2071,6 +2105,9 @@ class Read {
       const before = this.prev(hit.start)
       const after = this.next(hit.end)
       if (after && S.notOutcomeNext.has(after.norm) && hit.start === hit.end) continue
+      // "stop at be" on a trade still open says where the stop sits; "which is a win" is a way of speaking.
+      if (hit.id === 'breakeven' && this.stopSitsThere(hit)) continue
+      if (hit.start === hit.end && this.figurative(hit.start)) continue
       if (before && hit.start === hit.end && ['loss', 'win', 'green', 'red'].includes(first.norm) && ['daily', 'max', 'weekly', 'trailing'].includes(before.norm)) continue
       // "lost 300" / "lost 2 trades" are read as numbers; "worked on my patience" is not a result.
       if (['worked', 'paid'].includes(first.norm) && after && ['on', 'for'].includes(after.norm) && this.next(hit.end, 2)?.kind !== 'num') continue
@@ -2104,6 +2141,28 @@ class Read {
       } else merged.push(item)
     }
     return merged
+  }
+
+  /** A breakeven phrase that only names a place ("at be"), straight after the stop: the stop was moved there. */
+  stopSitsThere(hit: Hit): boolean {
+    for (let i = hit.start; i <= hit.end; i++) if (!S.bePlace.has(this.toks[i]!.norm)) return false
+    for (let step = 1; step <= 4; step++) {
+      const tok = this.prev(hit.start, step)
+      if (!tok) return false
+      if (S.stopCues.has(tok.norm)) return true
+      if (!S.stopAtBeBetween.has(tok.norm)) return false
+    }
+    return false
+  }
+
+  /** "which is a win", "call it a win": the word is praise or blame for something else, not this trade's result. */
+  figurative(i: number): boolean {
+    let at = i - 1
+    if (this.toks[at] && ['a', 'an', 'the', 'my'].includes(this.toks[at]!.norm)) at--
+    return FIGURATIVE_RESULT.some((phrase) => phrase.every((part, offset) => {
+      const tok = this.toks[at - (phrase.length - 1) + offset]
+      return !!tok && tok.sentence === this.toks[i]!.sentence && tok.norm === part
+    }))
   }
 
   resolveRun(evidence: Evidence[]): void {
@@ -2156,7 +2215,8 @@ class Read {
     if (exact && this.winCounts.length + this.lossCounts.length === 0) {
       this.toks.forEach((tok, i) => {
         const after = this.toks[i + 1]
-        if (tok.norm !== 'all' || !after || after.sentence !== tok.sentence || !this.real(i)) return
+        // "all stopped", and "both stopped" of exactly two.
+        if (!(tok.norm === 'all' || (tok.norm === 'both' && exact.min === 2)) || !after || after.sentence !== tok.sentence || !this.real(i)) return
         const field = ['losers', 'losses', 'red', 'stopped'].includes(after.norm) ? 'losers' : ['winners', 'wins', 'green'].includes(after.norm) ? 'winners' : null
         if (field) this.add(field, String(exact.min), exact.min, `${exact.min} ${field}`, 'high', [this.span(exact.from, exact.to), this.span(i, after.i)], 'all-of-count')
       })
@@ -2224,10 +2284,13 @@ class Read {
       if (everyTrade) {
         const sum = Math.round((this.rPerTrade ? rs.reduce((total, r) => total + r.value, 0) : evidence.reduce((total, item) => total + (item.r ?? 0), 0)) * 100) / 100
         this.add('r', String(Math.round(sum * 100)), sum, `${showR(sum)} net`, 'medium', rs.map((r) => this.span(r.tok.i)), 'r:sum')
-      } else if (rs.length === 1) {
-        const r = rs[0]!
+      } else {
+        // One R is the one to weigh; among several in a run, the one said as the day's total ("-1r each. down 3r").
         const NET = new Set(['up', 'down', 'net', 'netted', 'total', 'overall', 'ended', 'finished', 'day', 'session', 'morning', 'week'])
-        const net = this.isRun && this.clauseToks(r.tok.i).some((tok) => NET.has(tok.norm))
+        const saidNet = rs.filter((candidate) => this.isRun && this.clauseToks(candidate.tok.i).some((tok) => NET.has(tok.norm)))
+        const r = rs.length === 1 ? rs[0]! : saidNet.length === 1 ? saidNet[0]! : null
+        if (!r) return
+        const net = saidNet.includes(r)
         const down = !r.signed && !!this.prevIn(r.tok.i, new Set(['down', 'lost', 'minus']), 3)
         const value = down ? -r.value : r.value
         if (net) this.add('r', String(Math.round(value * 100)), value, `${showR(value)} net`, this.tokConfidence(r.tok.i, 'high'), [this.span(r.tok.i)], 'r:net')
@@ -2300,6 +2363,27 @@ class Read {
       entry.spans.push(this.hitSpan(hit))
       found.set(key, entry)
     }
+    // "slept 4 hours", "3 hrs of sleep": short sleep, said in numbers.
+    const sleepy = LX.SHORT_SLEEP
+    if (this.ctx.mindset.some((item) => item.id === sleepy.state)) {
+      this.toks.forEach((tok, i) => {
+        const unit = this.toks[i + 1]
+        if (tok.kind !== 'num' || tok.num!.kind !== 'plain' || tok.num!.sign !== 0 || tok.num!.value > sleepy.hours || !unit || unit.sentence !== tok.sentence || !S.hourNouns.has(unit.norm) || !this.real(i)) return
+        let start = i - 1
+        while (this.toks[start] && this.toks[start]!.sentence === tok.sentence && S.sleepBetween.has(this.toks[start]!.norm)) start--
+        const verb = this.toks[start] && this.toks[start]!.sentence === tok.sentence && S.sleepVerbs.has(this.toks[start]!.norm) ? this.toks[start]! : null
+        const of = this.toks[i + 2]?.norm === 'of' ? this.toks[i + 3] : this.toks[i + 2]
+        const noun = of && of.sentence === tok.sentence && of.norm === 'sleep' ? of : null
+        if (!verb && !noun) return
+        const hit: Hit = { type: 'mind', id: sleepy.state, start: verb ? verb.i : i, end: noun ? noun.i : unit.i, strong: true, weak: false, selfNeg: false }
+        if (!this.real(hit.start)) return
+        const phase = phaseAt(hit)
+        const key = `${hit.id}${phase ? `@${phase}` : ''}`
+        const entry = found.get(key) ?? { id: hit.id, confidence: this.tokConfidence(i, 'high'), spans: [], phase }
+        entry.spans.push(this.hitSpan(hit))
+        found.set(key, entry)
+      })
+    }
     for (const [key, entry] of found) {
       // "felt calm ... calm after it hit": the one with its moment says it all.
       if (entry.phase === null && [...found.values()].some((other) => other.id === entry.id && other.phase !== null)) continue
@@ -2329,13 +2413,30 @@ class Read {
     }
   }
 
+  /** "forced 3 trades", "forcing a few entries": trades that were not there. */
+  resolveForced(): void {
+    if (!this.ctx.mistakes.some((item) => item.id === 'no-plan')) return
+    this.toks.forEach((tok, i) => {
+      if (!S.forceVerbs.has(tok.norm)) return
+      const mod = this.mod(i)
+      if (mod !== 'fact' && mod !== 'hedge' && mod !== 'cfneg') return
+      let end = i + 1
+      while (this.toks[end] && this.toks[end]!.clause === tok.clause && end - i <= 3 && (this.toks[end]!.kind === 'num' || S.forceBetween.has(this.toks[end]!.norm))) end++
+      const noun = this.toks[end]
+      if (!noun || noun.clause !== tok.clause || !(S.tradeNouns.has(noun.norm) || S.directionPlurals.has(noun.norm) || ['entry', 'entries', 'long', 'short'].includes(noun.norm))) return
+      const name = this.ctx.mistakes.find((item) => item.id === 'no-plan')!.name
+      this.mistakesFound.add('no-plan')
+      this.add('mistake', 'no-plan', 'no-plan', name, mod === 'cfneg' || tok.fuzzy ? 'medium' : mod === 'hedge' ? 'medium' : 'high', [this.span(i, noun.i)], mod === 'cfneg' ? 'regret' : 'said')
+    })
+  }
+
   resolveRules(): void {
     const conceptOf = new Map<string, string>()
     for (const [concept, list] of Object.entries(LX.RULE_CONCEPTS)) for (const word of list.split('|')) conceptOf.set(word, concept)
     const DOMAIN = new Set(['killzone', 'sweep', 'bias', 'htf', 'stop', 'chase', 'revenge', 'news', 'overtrade', 'mss', 'risk', 'lunch', 'fomo', 'confirm'])
     const concept = (word: string): string => conceptOf.get(word) ?? word
-    const cuesOf = (rule: RuleItem): { need: string[]; negative: boolean } => {
-      const all = words(rule.text)
+    const cuesOf = (wording: string): { need: string[]; negative: boolean } => {
+      const all = words(wording)
       const negative = all.some((word) => S.ruleNeg.has(word))
       let need = [...new Set(all.filter((word) => !S.ruleStop.has(word) && !S.ruleNeg.has(word)).map(concept))]
       if (need.some((item) => DOMAIN.has(item))) need = need.filter((item) => item !== 'first' && item !== 'plan' || !need.some((other) => other !== item && DOMAIN.has(other)) || item === 'plan')
@@ -2351,8 +2452,34 @@ class Read {
       if (existing && (existing.status !== 'mentioned' || value === 'mentioned')) return
       status.set(id, { status: value, confidence, spans, why })
     }
-    for (const rule of this.ctx.rules) {
-      const { need, negative } = cuesOf(rule)
+    // "broke my rule about waiting for the killzone": said outright, whatever the words after "about" would mean alone.
+    this.toks.forEach((verb, i) => {
+      const broke = S.ruleBroken.has(verb.norm)
+      if (!broke && !S.ruleKept.has(verb.norm)) return
+      const owner = this.toks[i + 1]
+      const noun = this.toks[i + 2]
+      const about = this.toks[i + 3]
+      if (!owner || !noun || !about || about.sentence !== verb.sentence || !S.ruleOwners.has(owner.norm) || !['rule', 'rules'].includes(noun.norm) || !['about', 'of', 'on', 'for', 'to', 'that', 'where'].includes(about.norm)) return
+      const flags = this.flags[i] ?? 0
+      if (flags & (CF | CFNEG | HYP | ALMOST | GENERAL | MISSED)) return
+      const happened = !(flags & NEG)
+      const rest = this.toks.filter((tok) => tok.sentence === verb.sentence && tok.i > about.i && tok.i <= about.i + 12)
+      for (const rule of this.ctx.rules) {
+        for (const wording of [rule.text, ...(rule.aliases ?? '').split('|')].filter((text) => text.trim())) {
+          const { need } = cuesOf(wording)
+          if (need.length === 0) continue
+          const matched = need.map((item) => rest.find((candidate) => concept(candidate.norm) === item || (candidate.kind === 'num' && String(candidate.num!.value) === item)))
+          if (matched.some((tok) => !tok)) continue
+          put(rule.id, broke === happened ? 'broken' : 'followed', this.tokConfidence(i, 'high'), [this.span(i, Math.max(...matched.map((tok) => tok!.i)))], broke ? 'said:broke-rule' : 'said:kept-rule')
+          break
+        }
+      }
+    })
+    // A rule is read in each of its wordings (its text, then "also written as"); the first that says something decides.
+    const wordings: Array<{ rule: RuleItem; wording: string }> = this.ctx.rules.flatMap((rule) => [rule.text, ...(rule.aliases ?? '').split('|')].filter((wording) => wording.trim()).map((wording) => ({ rule, wording })))
+    for (const { rule, wording } of wordings) {
+      if (status.has(rule.id) && status.get(rule.id)!.status !== 'mentioned') continue
+      const { need, negative } = cuesOf(wording)
       if (need.length === 0) continue
       // The words of a rule must meet in one clause ("planned, risked 150" is not "risk as planned").
       const groups: Tok[][] = [...new Set(this.toks.map((tok) => tok.clause))].map((clause) => this.toks.filter((tok) => tok.clause === clause))
@@ -2439,6 +2566,27 @@ class Read {
     }
   }
 
+  /**
+   * Seen, not taken: the words say "missed / sat out / no trades" and nothing in the paragraph is
+   * a fact about a trade of his own. Offered, never filled.
+   */
+  resolveMissed(): void {
+    const TRADE_FACTS = new Set<Field>(['kind', 'direction', 'entryPrice', 'stopPrice', 'targetPrice', 'exitPrice', 'stopDistance', 'resultPoints', 'entryTime', 'exitTime', 'window', 'contracts', 'accounts', 'leg', 'pnl', 'risk', 'r', 'outcome', 'tradeCount', 'winners', 'losers', 'breakevens'])
+    for (const suggestion of this.out.values()) {
+      if (TRADE_FACTS.has(suggestion.field) || (suggestion.field === 'mistake' && suggestion.value !== 'missed-entry')) return
+    }
+    const spans: Span[] = []
+    this.toks.forEach((tok, i) => {
+      const phrase = TRIGGERS.missed.find((parts) => parts.every((part, offset) => this.toks[i + offset]?.norm === part && this.toks[i + offset]!.sentence === tok.sentence))
+      // A bare "miss" is as often longing as a trade not taken ("i miss trading the open").
+      if (!phrase || (phrase.length === 1 && phrase[0] === 'miss') || (this.flags[i] ?? 0) & (CF | CFNEG | HYP | ALMOST | GENERAL)) return
+      // "didn't miss it", "not missing out": denied, unless the phrase carries its own "no" or "didn't".
+      if ((this.flags[i] ?? 0) & NEG && !phrase.some((part) => NEG_WORDS.has(part))) return
+      spans.push(this.span(i, i + phrase.length - 1))
+    })
+    if (spans.length > 0) this.add('missed', 'true', true, 'Did not take it', 'medium', spans, 'missed')
+  }
+
   unplaced(): Span[] {
     for (const hit of this.hits) for (let i = hit.start; i <= hit.end; i++) this.placed.add(i)
     return this.toks.filter((tok) => tok.kind === 'num' && !this.placed.has(tok.i) && this.real(tok.i)).map((tok) => this.span(tok.i))
@@ -2463,7 +2611,7 @@ function money(cents: number): string {
 }
 
 const FIELD_ORDER: Field[] = [
-  'kind', 'date', 'instrument', 'direction', 'bias', 'session', 'timeframe', 'setup', 'confluence', 'entryTime', 'exitTime', 'window', 'entryPrice', 'stopPrice', 'targetPrice',
+  'kind', 'missed', 'date', 'instrument', 'direction', 'bias', 'session', 'timeframe', 'setup', 'confluence', 'entryTime', 'exitTime', 'window', 'entryPrice', 'stopPrice', 'targetPrice',
   'exitPrice', 'stopDistance', 'contracts', 'accounts', 'leg', 'tradeCount', 'winners', 'losers', 'breakevens', 'outcome', 'r', 'resultPoints', 'pnl', 'risk', 'mindset', 'mistake', 'rule', 'rulesAll', 'newRule'
 ]
 
@@ -2495,7 +2643,9 @@ export function readEntry(text: string, ctx: ReaderContext): Reading {
   read.resolveResult(evidence)
   read.resolveMindset()
   read.resolveMistakes()
+  read.resolveForced()
   read.resolveRules()
+  read.resolveMissed()
   const suggestions = [...read.out.values()].sort((a, b) => FIELD_ORDER.indexOf(a.field) - FIELD_ORDER.indexOf(b.field) || (a.spans[0]?.from ?? 0) - (b.spans[0]?.from ?? 0))
   return { suggestions, unplaced: read.unplaced() }
 }
@@ -2533,6 +2683,12 @@ export interface Reconciled {
 }
 
 const MULTI: ReadonlySet<Field> = new Set(['timeframe', 'confluence', 'mindset', 'mistake', 'rule', 'leg'])
+const FIELDS: ReadonlySet<string> = new Set<Field>([
+  'kind', 'missed', 'date', 'instrument', 'direction', 'bias', 'session', 'timeframe', 'setup', 'confluence',
+  'entryPrice', 'stopPrice', 'targetPrice', 'exitPrice', 'stopDistance', 'resultPoints', 'entryTime', 'exitTime', 'window',
+  'contracts', 'accounts', 'leg', 'pnl', 'risk', 'r', 'outcome', 'tradeCount', 'winners', 'losers', 'breakevens',
+  'mindset', 'mistake', 'rule', 'rulesAll', 'newRule'
+])
 
 /**
  * Merge a new reading with what the trader already did. `provenance` says, for each single-valued
@@ -2549,7 +2705,15 @@ export function reconcile(reading: Reading, state: ReaderState, provenance: Part
       result.kept.push(suggestion)
       continue
     }
-    if (dismissed.has(suggestion.key) || suggestion.alternatives?.some((alternative) => applied.has(alternative.key))) continue
+    // One side of a choice was picked earlier: while the words still allow it, it is kept like any applied reading.
+    const picked = suggestion.alternatives?.find((alternative) => applied.has(alternative.key))
+    if (picked) {
+      seen.add(picked.key)
+      const field = picked.key.slice(0, picked.key.indexOf(':')) as Field
+      result.kept.push({ key: picked.key, field: FIELDS.has(field) ? field : suggestion.field, value: picked.value, label: picked.label, confidence: suggestion.confidence, spans: suggestion.spans, why: suggestion.why })
+      continue
+    }
+    if (dismissed.has(suggestion.key)) continue
     if (suggestion.alternatives && suggestion.alternatives.every((alternative) => dismissed.has(alternative.key))) continue
     if (!MULTI.has(suggestion.field) && provenance[suggestion.field] === 'hand') continue
     if (suggestion.confidence === 'high' && !suggestion.alternatives) result.fill.push(suggestion)

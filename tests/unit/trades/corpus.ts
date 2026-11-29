@@ -1,13 +1,15 @@
 /**
  * The reader's test corpus: paragraphs written the way the owner types (lower case, typos, run-on
  * sentences, ICT slang, swearing, no units), each with the exact suggestions expected and what
- * must never be suggested. The first is a real note of his, verbatim.
+ * must never be suggested. The first is a real note of his, verbatim. H1 to H12 are twelve
+ * paragraphs written before any output was seen and first used only to measure the reader; the
+ * misreads they showed are fixed, and V1 to V20 say the same things in other words.
  *
  * A line of `expect` is "<confidence> <field>:<value> «source words»" (several source spans are
  * joined by " … "). `never` lists key prefixes that must not appear at any confidence.
  */
-import type { ReaderContext } from './tradeReader'
-import type { Account, AccountGroup, RuleItem } from './readerLexicon'
+import type { ReaderContext } from '@shared/trades/reader/read'
+import type { Account, AccountGroup, RuleItem } from '@shared/trades/reader/lexicon'
 
 export interface Case {
   name: string
@@ -41,6 +43,8 @@ Missed dump to NWOG taking shit, got back and took 4-5 trades in the hour of 845
 Biggest headache today is missing that new week opening gap while shitting, i know my rule is not to trade first 15 min but granted the conditions of overnight dump.`
 
 const WITH = { accounts: ACCOUNTS, groups: GROUPS }
+/** As the held-out sample was read: his accounts, and MES as the last instrument. */
+const HELD = { ...WITH, lastInstrument: 'MES' }
 
 export const CORPUS: Case[] = [
   { name: 'R1 the real note', proves: 'a run: count, window, size, net result across counted accounts; nothing invented', text: REAL_NOTE, expect: [
@@ -154,6 +158,7 @@ export const CORPUS: Case[] = [
     ],
     never: ['confluence:sweep', 'rule:sweep-first:followed', 'rule:no-move-stop:followed', 'kind', 'high mistake', 'high rule', 'r:'] },
   { name: 'T7 a plan that never became a trade', proves: 'plans, wishes and missed trades fill nothing', text: 'was gonna short the nwog at 6130 but it never came back up to it, no trade. wanted to long the sweep of pdl too but sat out bc of cpi. frustrating but no fomo which is good', expect: [
+      'medium missed:true «no trade … sat out»',
       'high mindset:frustrated «frustrating»',
     ],
     never: ['direction', 'entryPrice', 'confluence', 'mistake', 'mindset:fomo', 'instrument', 'kind', 'outcome', 'rule'] },
@@ -261,6 +266,7 @@ export const CORPUS: Case[] = [
     ],
     never: ['mindset:calm «', 'mindset:anxious «', 'mistake', 'direction', 'kind'] },
   { name: 'T14 the market is not the trader', proves: 'calm, patient, hesitant said of price', text: 'asia was calm and slow, london was patient then just ripped. price was hesitant at the nwog. no trade for me just watched', expect: [
+      'medium missed:true «no trade»',
       'high confluence:nwog «nwog»',
     ],
     never: ['mindset', 'session', 'direction', 'kind', 'outcome'] },
@@ -269,7 +275,9 @@ export const CORPUS: Case[] = [
       'high confluence:fvg «fvg»',
     ],
     never: ['direction', 'outcome', 'mistake:early-entry', 'kind', 'pnl'] },
-  { name: 'T16 dollars that are not a result', proves: 'balance, pass target, loss limit, payout, account size', text: 'apex 50k eval, need 1200 more to pass. balance at 52,300 rn. daily loss limit is 1000 so i sized down. payout on the PA was 2k last week. no trades today tho', ctx: WITH, expect: [],
+  { name: 'T16 dollars that are not a result', proves: 'balance, pass target, loss limit, payout, account size', text: 'apex 50k eval, need 1200 more to pass. balance at 52,300 rn. daily loss limit is 1000 so i sized down. payout on the PA was 2k last week. no trades today tho', ctx: WITH, expect: [
+      'medium missed:true «no trades»',
+    ],
     never: ['pnl', 'risk', 'contracts', 'entryPrice', 'outcome', 'kind', 'direction'] },
   { name: 'T17 numbers that are not prices or times', proves: '"2022 model", "first 15 min", "1:3", "10/10", "12%"', text: '2022 model on the 1 min, waited the first 15 min like my rule says. 1:3 rr planned, risked 150 to make 450. tp hit 10/10 trade, up about 12% on the eval this week', expect: [
       'high timeframe:1m «1 min»',
@@ -356,6 +364,7 @@ export const CORPUS: Case[] = [
     ],
     never: ['direction', 'entryPrice', 'outcome', 'confluence:mss', 'high kind', 'high r:'] },
   { name: 'T24 a day without a trade', proves: 'the feeling is read, the market is not his trade', text: 'no trades today sat on my hands the whole ny am. fomo was real tho watching nq rip without me', expect: [
+      'medium missed:true «no trades»',
       'high mindset:fomo «fomo»',
     ],
     never: ['instrument', 'session', 'kind', 'direction', 'mistake', 'outcome'] },
@@ -614,8 +623,10 @@ export const CORPUS: Case[] = [
       'high r:250 «2.5r»',
     ],
     never: ['mistake', 'rule', 'high stopPrice', 'entryPrice', 'kind'] },
-  { name: 'T44 the market moved, he did not', proves: 'handles the market dropped are not his result', text: 'no trade today cpi at 830 was crazy. es dropped 40 handles in 5 min then ripped back 60. glad i sat out, old me wouldve fomod in at the top', expect: [],
-    never: [''] },
+  { name: 'T44 the market moved, he did not', proves: 'handles the market dropped are not his result', text: 'no trade today cpi at 830 was crazy. es dropped 40 handles in 5 min then ripped back 60. glad i sat out, old me wouldve fomod in at the top', expect: [
+      'medium missed:true «no trade … sat out»',
+    ],
+    never: ['resultPoints', 'pnl', 'instrument', 'mindset', 'mistake', 'entryTime', 'direction', 'kind', 'outcome', 'confluence'] },
   { name: 'T45 paid for it', proves: 'one loss said three ways is one trade; "paid for it" is not a win', text: 'small loss. short es 6101 stopped 6105.5, 2 lots. didnt feel right from the start tbh, ignored the htf and paid for it. -1r exactly', expect: [
       'high instrument:ES «es»',
       'high direction:short «short»',
@@ -655,7 +666,290 @@ export const CORPUS: Case[] = [
     ],
     never: ['mistake:early-entry', 'resultPoints', 'kind', 'rule'] },
   { name: 'T48 a backtest', proves: 'backtest numbers are not his results; the market closing early is not his mistake', text: 'friday: no trades, market closed early. saturday backtested the nwog idea, 12 of 20 winners, avg 1.8r. looks decent', expect: [
+      'medium missed:true «no trades»',
       'high date:2026-11-27 «friday»',
     ],
-    never: ['kind', 'winners', 'r:', 'confluence', 'mistake', 'tradeCount'] }
+    never: ['kind', 'winners', 'r:', 'confluence', 'mistake', 'tradeCount'] },
+  // The twelve held-out paragraphs of the prototype (written before any output was seen), now with their right readings,
+  // and one or two other wordings of each fix so that none of them is a paragraph learned by heart.
+  { name: 'H1 a short with its prices and R', proves: 'unseen text: entry, stop and R filled; "took most off" is offered as the exit, and "the PA only" with two PAs names no account', text: 'alright solid morning. nq short off the london high sweep at 950, 1m ifvg entry 21612, stop 21630, came down to 21570 where i took most off. 2 minis on the PA only bc evals are on cooldown. +2.3r, like 1900 bucks', ctx: HELD, expect: [
+      'high instrument:NQ «nq»',
+      'high direction:short «short»',
+      'high timeframe:1m «1m»',
+      'high confluence:session-hl «london high»',
+      'high confluence:sweep «sweep»',
+      'high confluence:ifvg@1m «1m ifvg»',
+      'high entryPrice:2161200 «entry 21612»',
+      'high stopPrice:2163000 «stop 21630»',
+      'medium exitPrice:2157000 «came down to 21570»',
+      'high contracts:2 «2 minis»',
+      'high r:230 «+2.3r»',
+      'medium pnl:190000 «1900 bucks»',
+      'high rule:sweep-first:followed «sweep»',
+    ],
+    never: ['accounts', 'outcome', 'kind', 'entryTime', 'mistake'] },
+  { name: 'H2 three tries at one idea', proves: 'a run told as R per trade: counts and the sum are offered, never filled', text: 'ugh. longed es 3 times into the same fvg and it kept failing, -1r -1r then the 3rd one finally went +2r so basically flat. shouldve stopped after 2 like my rule says. frustrated but glad i didnt size up', ctx: HELD, expect: [
+      'high kind:run «3 times»',
+      'high instrument:ES «es»',
+      'high direction:long «longed»',
+      'high confluence:fvg «fvg»',
+      'high tradeCount:3-3 «3 times»',
+      'medium winners:1 «+2r»',
+      'medium losers:2 «-1r … -1r»',
+      'medium r:0 «-1r … -1r … +2r»',
+      'high mindset:frustrated «frustrated»',
+    ],
+    never: ['outcome', 'mistake', 'rule', 'high winners', 'high losers', 'high r:'] },
+  { name: 'H3 a morning missed', proves: 'every fact is under "missed / no trades": offered as not taken, and nothing of the market is his', text: 'missed the whole move bc i was on the phone with my mom lol. came back and nq was already 100 pts lower. no trades. kinda annoyed but not chasing', ctx: HELD, expect: [
+      'medium missed:true «missed … no trades»',
+      'high mindset:frustrated «annoyed»',
+    ],
+    never: ['direction', 'instrument', 'resultPoints', 'mistake', 'kind', 'outcome', 'high missed'] },
+  { name: 'H4 long from one price to another', proves: '"long from 21340 to 21388" gives In and Out; "the 930 sweep" is not his time in', text: 'copy traded 6 accounts today, 4 apex evals and 2 PAs, 3 mnq each. one clean long from 21340 to 21388 after the 930 sweep of pdl. up 288 per account so like 1700 total. felt in the zone', ctx: HELD, expect: [
+      'high instrument:MNQ «mnq»',
+      'high direction:long «long»',
+      'high confluence:sweep «sweep»',
+      'high confluence:pdl «pdl»',
+      'high entryPrice:2134000 «long from 21340»',
+      'high exitPrice:2138800 «to 21388»',
+      'high contracts:3/account «3 mnq each»',
+      'high accounts:count:6 «6 accounts … 4 apex evals … 2 PAs»',
+      'high pnl:28800/account «up 288»',
+      'high mindset:focused «in the zone»',
+      'high rule:sweep-first:followed «sweep»',
+    ],
+    never: ['entryTime', 'pnl:170000', 'kind', 'outcome'] },
+  { name: 'H5 a red day in counts', proves: 'winners and losers as stated; "lunch range" and "trading lunch" are not the session', text: 'tuesday was ass. got chopped in the lunch range, 4 trades 1 winner 3 losers, all mes. -450 on the day. revenge traded the last 2 for sure. i gotta stop trading lunch', ctx: HELD, expect: [
+      'high kind:run «4 trades … 1 winner … 3 losers»',
+      'high date:2026-11-24 «tuesday»',
+      'medium instrument:MES «mes»',
+      'high tradeCount:4-4 «4 trades»',
+      'high winners:1 «1 winner»',
+      'high losers:3 «3 losers»',
+      'high pnl:-45000 «-450»',
+      'high mistake:revenge «revenge traded»',
+    ],
+    never: ['session', 'outcome', 'direction', 'rule'] },
+  { name: 'H6 entry, stop near a level, target at a level', proves: 'a stop "below the low at" is offered; the target after a level name is filled', text: 'took the nwog long at open, 6078 entry stop below the low at 6071, target the ndog at 6095. hit tp in like 6 minutes lol. 5 mes x 3 accounts. easiest 2.4r of my life', ctx: HELD, expect: [
+      'high instrument:MES «mes»',
+      'high direction:long «long»',
+      'high confluence:nwog «nwog»',
+      'high confluence:ndog «ndog»',
+      'medium entryPrice:607800 «6078»',
+      'medium stopPrice:607100 «stop below the low at 6071»',
+      'high targetPrice:609500 «target the ndog at 6095»',
+      'high contracts:5 «5 mes»',
+      'high accounts:count:3 «3 accounts»',
+      'high outcome:win «hit tp»',
+      'medium r:240 «2.4r»',
+    ],
+    never: ['entryTime', 'kind', 'session', 'mistake'] },
+  { name: 'H7 which is a win', proves: '"which is a win" praises the decision: it is not the trade\'s outcome', text: 'not much today. one scalp on mnq for +4 points, 10 contracts, so +80. meh. was tired and unfocused so i shut it down early which is a win', ctx: HELD, expect: [
+      'high instrument:MNQ «mnq»',
+      'high contracts:10 «10 contracts»',
+      'high resultPoints:400:points «+4 points»',
+      'medium pnl:8000 «+80»',
+      'high mindset:tired «tired»',
+      'high mindset:distracted «unfocused»',
+    ],
+    never: ['outcome', 'kind', 'mistake', 'direction'] },
+  { name: 'H8 stopped, then back in', proves: 'two results in turn look like two trades: offered as a run, prices of each trade left alone', text: 'mss on the 5 then retrace to the ob, short 21455, got stopped at 21470 for -1r, re entered at 21462 same idea and it ran to 21400. second one +4r so net +3r. both PAs 2 minis', ctx: HELD, expect: [
+      'medium kind:run «got stopped … re entered … second one … +4r so net +3r»',
+      'medium instrument:NQ «21455 … 21462 … minis»',
+      'high direction:short «short»',
+      'high confluence:mss «mss»',
+      'high confluence:ob «ob»',
+      'high contracts:2 «2 minis»',
+      'high accounts:ids:pa1,pa2 «both PAs»',
+      'medium tradeCount:2-2 «got stopped … +4r so net +3r»',
+      'medium winners:1 «+4r so net +3r»',
+      'medium losers:1 «got stopped»',
+      'medium r:300 «-1r … +4r … +3r»',
+    ],
+    never: ['outcome', 'entryPrice', 'stopPrice', 'exitPrice', 'timeframe', 'high kind', 'high r:'] },
+  { name: 'H9 two longs, both stopped', proves: '"took 2 longs both stopped" is a run of 2 with 2 losers; a bias that "was wrong" is not a bias', text: 'bias was wrong today. thought we go up to pdh, instead we dumped thru the asia low and never looked back. took 2 longs both stopped. -600 across my 3 evals. need to respect the daily', ctx: HELD, expect: [
+      'high kind:run «2 longs»',
+      'high direction:long «longs»',
+      'high confluence:pdh «pdh»',
+      'high confluence:session-hl «asia low»',
+      'high accounts:ids:apex1,apex2,ts1 «3 evals»',
+      'high tradeCount:2-2 «2 longs»',
+      'high losers:2 «2 longs … both stopped»',
+      'high pnl:-60000/total «-600»',
+    ],
+    never: ['bias', 'outcome', 'rule', 'winners'] },
+  { name: 'H10 a stop at breakeven on an open trade', proves: '"stop at be" says where the stop sits: no breakeven result, and "now at 6092" is no exit', text: 'held my runner overnight on the personal account, es long from 6055 now at 6092, stop at be. feels good to finally let one run', ctx: HELD, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'high entryPrice:605500 «long from 6055»',
+      'high accounts:count:1:personal «personal account»',
+    ],
+    never: ['outcome', 'exitPrice', 'kind', 'mistake', 'stopPrice'] },
+  { name: 'H11 exit, size and money on each account', proves: '"+120 each" on all five accounts; "15 handles in 4 minutes" and "at 1015" stay unsaid', text: 'got the silver bullet at 1015, 15 handles in 4 minutes on 4 mnq. exited at 21390 when it tapped the 1h fvg. closed green on all 5 accounts +120 each', ctx: HELD, expect: [
+      'high instrument:MNQ «mnq»',
+      'high timeframe:1h «1h»',
+      'medium setup:silver-bullet «silver bullet»',
+      'high confluence:fvg@1h «1h fvg»',
+      'high exitPrice:2139000 «exited at 21390»',
+      'high contracts:4 «4 mnq»',
+      'high accounts:ids:apex1,apex2,pa1,pa2,ts1 «all 5 accounts»',
+      'high outcome:win «closed green»',
+      'high pnl:12000/account «+120 each»',
+    ],
+    never: ['entryTime', 'resultPoints', 'kind', 'entryPrice'] },
+  { name: 'H12 a trash day', proves: '"slept 4 hours" is tired, "forced 3 trades" a mistake, "down 3r and 750 bucks" a loss of both, "broke my rule about waiting for the killzone" breaks that rule', text: 'trash day. slept 4 hours, forced 3 trades before 945, all stopped. -1r each. down 3r and 750 bucks. broke my rule about waiting for the killzone. done for the week', ctx: HELD, expect: [
+      'high kind:run «3 trades»',
+      'high tradeCount:3-3 «3 trades»',
+      'high losers:3 «3 trades … all stopped»',
+      'high r:-300 «3r»',
+      'high pnl:-75000 «down 3r and 750 bucks»',
+      'high mindset:tired «slept 4 hours»',
+      'high mistake:no-plan «forced 3 trades»',
+      'high rule:killzone:broken «broke my rule about waiting for the killzone»',
+    ],
+    never: ['outcome', 'entryTime', 'pnl:75000', 'mistake:revenge', 'rule:killzone:followed', 'winners'] },
+  { name: 'V1 stop now at breakeven', proves: 'the stop moved to breakeven on a trade still running is not a breakeven result', text: 'short nq 21450 off the 5m fvg, hit tp1 and trimmed half, sl now at breakeven and letting the rest ride', ctx: HELD, expect: [
+      'high instrument:NQ «nq»',
+      'high direction:short «short»',
+      'high timeframe:5m «5m»',
+      'high confluence:fvg@5m «5m fvg»',
+      'high entryPrice:2145000 «short nq 21450»',
+      'high outcome:win «hit tp1»',
+    ],
+    never: ['outcome:breakeven', 'mistake', 'kind'] },
+  { name: 'V2 stopped at breakeven', proves: 'a trade that was stopped at breakeven still is one, and "way too early" about the stop is not an early entry', text: 'long es at 6104, moved my stop to be way too early and got stopped at be. annoying', ctx: HELD, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'high entryPrice:610400 «long es at 6104»',
+      'high outcome:breakeven «got stopped at be»',
+    ],
+    never: ['mistake', 'kind', 'outcome:loss'] },
+  { name: 'V3 up in R and in dollars', proves: '"up 2r and 600 bucks": the "up" goes for both', text: 'good day. 3 scalps on mes, up 2r and 600 bucks on the PA', ctx: HELD, expect: [
+      'high kind:run «3 scalps»',
+      'high instrument:MES «mes»',
+      'high accounts:count:1:funded «PA»',
+      'high tradeCount:3-3 «3 scalps»',
+      'high r:200 «2r»',
+      'high pnl:60000 «up 2r and 600 bucks»',
+    ],
+    never: ['pnl:-', 'r:-', 'outcome'] },
+  { name: 'V4 call it a win', proves: '"a win in itself", "call it a win" after a scratch: the scratch is the result', text: 'took the long at 6110, scratched it for like nothing. honestly not forcing anything after that is a win in itself, call it a win', ctx: HELD, expect: [
+      'high direction:long «long»',
+      'high entryPrice:611000 «long at 6110»',
+      'high outcome:breakeven «scratched»',
+    ],
+    never: ['outcome:win', 'mistake', 'kind'] },
+  { name: 'V5 it was a win', proves: 'said of the trade itself, "a win" is the outcome', text: 'long mes off the sweep, it was a win. +1.5r', ctx: HELD, expect: [
+      'high instrument:MES «mes»',
+      'high direction:long «long»',
+      'high confluence:sweep «sweep»',
+      'high outcome:win «win»',
+      'high r:150 «+1.5r»',
+      'high rule:sweep-first:followed «sweep»',
+    ],
+    never: ['kind', 'mistake'] },
+  { name: 'V6 three shorts all stopped', proves: 'directions in the plural count trades, and "all stopped" makes each a loser', text: '3 shorts on nq this morning all stopped. -900 total. done', ctx: HELD, expect: [
+      'high kind:run «3 shorts»',
+      'high instrument:NQ «nq»',
+      'high direction:short «shorts»',
+      'high tradeCount:3-3 «3 shorts»',
+      'high losers:3 «3 shorts … all stopped»',
+      'high pnl:-90000/total «-900 total»',
+    ],
+    never: ['outcome', 'winners'] },
+  { name: 'V7 two shorts both winners', proves: '"both" of exactly two', text: 'took 2 shorts both winners, nq was weak all morning', ctx: HELD, expect: [
+      'high kind:run «2 shorts»',
+      'high direction:short «shorts»',
+      'high tradeCount:2-2 «2 shorts»',
+      'high winners:2 «2 shorts … both winners»',
+    ],
+    never: ['outcome', 'losers', 'instrument'] },
+  { name: 'V8 short from one price to another', proves: 'the same on the short side', text: 'short es from 6130 to 6112 during ny am, felt calm', ctx: HELD, expect: [
+      'high instrument:ES «es»',
+      'high direction:short «short»',
+      'high session:ny-am «ny am»',
+      'high entryPrice:613000 «short es from 6130»',
+      'high exitPrice:611200 «to 6112»',
+      'high mindset:calm «calm»',
+    ],
+    never: ['kind', 'stopPrice', 'targetPrice'] },
+  { name: 'V9 from a price to a worse one', proves: 'an Out on the losing side is offered, not filled', text: 'long nq from 21500 to 21460, should have waited for the mss', ctx: HELD, expect: [
+      'high instrument:NQ «nq»',
+      'high direction:long «long»',
+      'high entryPrice:2150000 «long nq from 21500»',
+      'medium exitPrice:2146000 «to 21460»',
+    ],
+    never: ['high exitPrice', 'outcome', 'rule'] },
+  { name: 'V10 hours of sleep', proves: '"3 hrs of sleep" is tired', text: 'got like 3 hrs of sleep and it showed. chased a long on es and got stopped out', ctx: HELD, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'high outcome:loss «got stopped out»',
+      'high mindset:tired «3 hrs of sleep»',
+      'high mistake:chased «chased»',
+    ],
+    never: ['kind', 'entryTime'] },
+  { name: 'V11 a full night', proves: 'eight hours is not short sleep', text: 'slept 8 hours, felt focused. long es at 6104 hit tp', ctx: HELD, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'high entryPrice:610400 «long es at 6104»',
+      'high outcome:win «hit tp»',
+      'high mindset:focused «focused»',
+    ],
+    never: ['mindset:tired', 'kind'] },
+  { name: 'V12 forcing entries', proves: '"forcing a few entries" is the same mistake in other words', text: 'bored in the chop so i started forcing a few entries, 2 losers. -300', ctx: HELD, expect: [
+      'high kind:run «2 losers»',
+      'high losers:2 «2 losers»',
+      'medium pnl:-30000 «-300»',
+      'high mindset:bored «bored»',
+      'high mistake:no-plan «forcing a few entries»',
+    ],
+    never: ['outcome', 'direction'] },
+  { name: 'V13 almost forced one', proves: 'a mistake nearly made is not one; the day is offered as not taken', text: 'almost forced a trade at lunch but sat on my hands. no trades', ctx: HELD, expect: [
+      'medium missed:true «no trades»',
+    ],
+    never: ['mistake', 'kind', 'session'] },
+  { name: 'V14 ignored a rule', proves: '"ignored my rule about moving the stop" breaks that rule, whatever "moving the stop" alone would mean', text: 'ignored my rule about moving the stop again and it cost me, long es stopped out -1r', ctx: HELD, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'high outcome:loss «stopped out»',
+      'high r:-100 «-1r»',
+      'high rule:no-move-stop:broken «ignored my rule about moving the stop»',
+    ],
+    never: ['mistake', 'rule:no-move-stop:followed', 'kind'] },
+  { name: 'V15 kept a rule', proves: '"kept my rule about ..." follows it', text: 'kept my rule about waiting for the sweep today, long nq hit tp +2r', ctx: HELD, expect: [
+      'high instrument:NQ «nq»',
+      'high direction:long «long»',
+      'high outcome:win «hit tp»',
+      'high r:200 «+2r»',
+      'high rule:sweep-first:followed «kept my rule about waiting for the sweep»',
+    ],
+    never: ['rule:sweep-first:broken', 'confluence', 'kind'] },
+  { name: 'V16 did not break a rule', proves: 'denied, it is followed', text: 'didnt break my rule about waiting for the killzone, short es paid +1r', ctx: HELD, expect: [
+      'high instrument:ES «es»',
+      'high direction:short «short»',
+      'high r:100 «+1r»',
+      'high rule:killzone:followed «break my rule about waiting for the killzone»',
+    ],
+    never: ['rule:killzone:broken', 'kind'] },
+  { name: 'V17 saw it, did not take it', proves: '"didnt take the trade": offered as not taken, with what he saw', text: 'saw the unicorn setup on nq at 10 but didnt take the trade, wasnt sure about the bias', ctx: HELD, expect: [
+      'medium missed:true «didnt take the trade»',
+      'high instrument:NQ «nq»',
+      'medium setup:unicorn «unicorn setup»',
+    ],
+    never: ['direction', 'entryTime', 'bias', 'high missed', 'high setup'] },
+  { name: 'V18 missed one, took the next', proves: 'a trade of his own in the paragraph: nothing is offered as not taken', text: 'missed the first move this morning then took a long at 6104 off the fvg, hit tp', ctx: HELD, expect: [
+      'high direction:long «long»',
+      'high confluence:fvg «fvg»',
+      'high entryPrice:610400 «long at 6104»',
+      'high outcome:win «hit tp»',
+    ],
+    never: ['missed'] },
+  { name: 'V19 sat out', proves: 'the shortest form', text: 'watched es all day, sat out. no setup', ctx: HELD, expect: [
+      'medium missed:true «sat out»',
+    ],
+    never: ['instrument', 'high missed'] },
+  { name: 'V20 "miss" as longing', proves: 'a bare "miss" is not a trade not taken', text: 'i miss trading the open but my rule is no trades before 945', ctx: HELD, expect: [
+      'medium newRule:no trades before 945 «no trades before 945»',
+    ],
+    never: ['missed', 'entryTime'] }
 ]

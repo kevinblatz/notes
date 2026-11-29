@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { readEntry, readTokens, reconcile, type Field, type Provenance, type ReaderState, type Suggestion } from './tradeReader'
+import { readEntry, readTokens, reconcile, type Field, type Provenance, type ReaderState, type Suggestion } from '@shared/trades/reader/read'
 import { CORPUS, REAL_NOTE } from './corpus'
 import { context, line, reading, NOW } from './harness'
-import { defaultContext } from './tradeReader'
+import { defaultContext } from '@shared/trades/reader/read'
 
 /** Does a "never" entry match a line? It may be written with or without the confidence. */
 const forbidden = (never: string, row: string): boolean => row.startsWith(never) || row.slice(row.indexOf(' ') + 1).startsWith(never)

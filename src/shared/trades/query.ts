@@ -1,0 +1,835 @@
+/**
+ * The questions every view asks of the entries: which ones (the lens), in what order, under which
+ * headings, and what they add up to. Pure and synchronous: the window holds every entry and works
+ * all of this out on the spot, so nothing derived is ever stored.
+ *
+ * Three rules hold in every function here:
+ *   - a draft or a trashed entry is never in a result;
+ *   - something he watched and did not take is in the lists, and in no money, win-rate or R sum;
+ *   - a time only counts when he gave it (a default time places nothing).
+ */
+import { INSTRUMENT_KEYS, type InstrumentKey } from '../risk'
+import { fold, highlight, tokenize, type Segment } from '../search'
+import { entryInScope, entryNet, inScope, legAccounts, legContracts, markOf, outcomeOf, planOf, realizedR, type EntryNet } from './math'
+import { DAY_ROLL_MIN, MINUTES_PER_DAY, WEEKDAY_KEYS, addDays, inWindow, journalClock, mondayOf, monthKey, periodRange, sessionOf, tradingDayAt, weekKey, weekdayOf, windowsAt } from './time'
+import { TIMEFRAMES, type Cents, type ClockMinutes, type DayKey, type Dimension, type Entry, type EntryData, type Filter, type JournalConfig, type Leg, type Lens, type R100, type Scope, type SortField, type SortKey } from './types'
+
+// ---------------------------------------------------------------- the context
+
+export type Tell = 'first' | 'second' | 'third-plus' | 'after-loss' | 'quick-reentry' | 'big-size' | 'outside-window'
+export const TELLS: readonly Tell[] = ['first', 'second', 'third-plus', 'after-loss', 'quick-reentry', 'big-size', 'outside-window']
+
+/** What the functions here need to know besides the entries themselves. Make one with `queryContext`. */
+export interface QueryContext {
+  config: JournalConfig
+  /** Today's trading day: the period of the lens is counted from it. */
+  today: DayKey
+  /** The lens's accounts: money is added over these, and only these are account groups. */
+  scope: Scope
+  /** Set inside one account's group (an account id, or 'unnamed'): only that account's legs carry money there. */
+  account: string | null
+  /** The tells of every entry, by id, worked out once over all his entries (they need the entries around each one). */
+  tells: ReadonlyMap<string, readonly Tell[]>
+}
+
+const ALL: Scope = { type: 'all' }
+
+/** `entries` is everything he has logged (not the lens result): tells look at the day and at the trades before. */
+export function queryContext(config: JournalConfig, entries: readonly Entry[], today: DayKey, scope: Scope = ALL): QueryContext {
+  return { config, today, scope, account: null, tells: allTells(entries, config) }
+}
+
+/** In no view and no figure: the unsent text of the box, and anything in the Trash. */
+export const isLive = (entry: Entry): boolean => entry.deletedAt === null && !entry.data.draft
+
+/** Counted in money, win rate and R: live and actually taken. */
+export const isCounted = (entry: Entry): boolean => isLive(entry) && !entry.data.missed
+
+// ---------------------------------------------------------------- time of an entry
+
+const given = (data: EntryData, field: 'entryMin' | 'exitMin' | 'window', value: ClockMinutes | null): ClockMinutes | null => (value !== null && data.origins[field]?.from !== 'default' ? value : null)
+
+/** When it started, if he gave a time: the In time of a trade, the start of a run's window. */
+export function realStartMin(data: EntryData): ClockMinutes | null {
+  const entry = given(data, 'entryMin', data.entryMin)
+  const window = given(data, 'window', data.windowStartMin)
+  return data.kind === 'run' ? window ?? entry : entry ?? window
+}
+
+/** When it ended, if he gave a time. */
+export function realEndMin(data: EntryData): ClockMinutes | null {
+  const exit = given(data, 'exitMin', data.exitMin)
+  const window = given(data, 'window', data.windowEndMin)
+  return data.kind === 'run' ? window ?? exit : exit ?? window
+}
+
+/** A clock time as minutes into the trading day, which starts at 18:00 the evening before. */
+const intoDay = (min: ClockMinutes): number => (min - DAY_ROLL_MIN + MINUTES_PER_DAY) % MINUTES_PER_DAY
+
+const placeCache = new WeakMap<EntryData, { zone: string; place: number }>()
+
+/**
+ * Where an entry sits inside its trading day: by the time he gave; without one, by the moment he
+ * logged it when that was the same trading day (he logs close to the trade); otherwise at the end.
+ * Remembered per entry, since reading the journal's clock is the slow part of sorting (an entry's
+ * data is replaced on every edit, never changed in place, so what is remembered cannot go stale).
+ */
+function placeInDay(data: EntryData, zone: string): number {
+  const cached = placeCache.get(data)
+  if (cached && cached.zone === zone) return cached.place
+  const start = realStartMin(data)
+  let place = MINUTES_PER_DAY
+  if (start !== null) place = intoDay(start)
+  else if (tradingDayAt(data.loggedAt, zone) === data.day) place = intoDay(journalClock(data.loggedAt, zone).minutes)
+  placeCache.set(data, { zone, place })
+  return place
+}
+
+/** Time order: the trading day, the place in it, then the order he logged them in. */
+export function compareWhen(a: Entry, b: Entry, zone: string): number {
+  if (a.data.day !== b.data.day) return a.data.day < b.data.day ? -1 : 1
+  return placeInDay(a.data, zone) - placeInDay(b.data, zone) || a.data.loggedAt - b.data.loggedAt
+}
+
+// ---------------------------------------------------------------- tells
+
+/** Minis count ten micros, so a size can be compared across the two. */
+const microsPer = (instrument: InstrumentKey | null): number => (instrument === 'ES' || instrument === 'NQ' ? 10 : 1)
+
+/** How big he traded, in micro contracts over every account taken; null when a size is not known. */
+export function sizeOf(data: EntryData): number | null {
+  const taken = data.legs.filter((leg) => leg.status === 'taken')
+  if (taken.length === 0) return data.contracts === null ? null : data.contracts * microsPer(data.instrument)
+  let size = 0
+  for (const leg of taken) {
+    const contracts = legContracts(leg, data)
+    if (contracts === null) return null
+    size += contracts * legAccounts(leg) * microsPer(leg.instrument ?? data.instrument)
+  }
+  return size
+}
+
+const QUICK_REENTRY_MIN = 15
+const BIG_SIZE_LOOKS_BACK = 20
+const BIG_SIZE_NEEDS = 5
+
+function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = sorted.length >> 1
+  return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2
+}
+
+/**
+ * The tells of one entry, given where it stands: its place among the day's trades (0 first), the
+ * trade before it that day, and the sizes of the (up to 20) entries before it, unknown sizes as null.
+ */
+function tellsAt(entry: Entry, place: number, before: Entry | null, sizesBefore: ReadonlyArray<number | null>, config: Pick<JournalConfig, 'profile'>): Tell[] {
+  const tells: Tell[] = [place === 0 ? 'first' : place === 1 ? 'second' : 'third-plus']
+  const start = realStartMin(entry.data)
+  if (before) {
+    if (markOf(before, config.profile.breakevenBandR100) === 'down') tells.push('after-loss')
+    const last = realEndMin(before.data) ?? realStartMin(before.data)
+    if (start !== null && last !== null) {
+      const gap = intoDay(start) - intoDay(last)
+      if (gap >= 0 && gap < QUICK_REENTRY_MIN) tells.push('quick-reentry')
+    }
+  }
+  const size = sizeOf(entry.data)
+  const known = sizesBefore.filter((value): value is number => value !== null)
+  // At least 1.5 times the median, compared in whole numbers.
+  if (size !== null && known.length >= BIG_SIZE_NEEDS && size * 2 >= median(known) * 3) tells.push('big-size')
+  const window = config.profile.tradingWindow
+  if (window && start !== null && !inWindow(start, window)) tells.push('outside-window')
+  return tells
+}
+
+/** Every counted entry's tells in one pass over the entries in time order. */
+function allTells(entries: readonly Entry[], config: Pick<JournalConfig, 'profile'>): Map<string, Tell[]> {
+  const zone = config.profile.timeZone
+  const ordered = entries.filter(isCounted).sort((a, b) => compareWhen(a, b, zone))
+  const tells = new Map<string, Tell[]>()
+  const sizes: Array<number | null> = []
+  let before: Entry | null = null
+  let place = 0
+  for (const entry of ordered) {
+    if (before && before.data.day !== entry.data.day) {
+      before = null
+      place = 0
+    }
+    tells.set(entry.id, tellsAt(entry, place, before, sizes.slice(-BIG_SIZE_LOOKS_BACK), config))
+    sizes.push(sizeOf(entry.data))
+    before = entry
+    place++
+  }
+  return tells
+}
+
+/**
+ * Things about an entry that are only visible next to the others:
+ *   first, second, third-plus   its place among that day's trades;
+ *   after-loss      the trade before it that day lost;
+ *   quick-reentry   under 15 minutes after the last one (both times given);
+ *   big-size        at least 1.5 times the median size of the 20 entries before it (5 must have a size);
+ *   outside-window  its time is outside "my time window".
+ * `dayEntries` are that day's entries, `history` everything logged (only what came before is used).
+ * Something he did not take has no tells.
+ */
+export function tellsOf(entry: Entry, dayEntries: readonly Entry[], history: readonly Entry[], config: Pick<JournalConfig, 'profile'>): Tell[] {
+  if (!isCounted(entry)) return []
+  const zone = config.profile.timeZone
+  const earlier = (other: Entry): boolean => other.id !== entry.id && isCounted(other) && compareWhen(other, entry, zone) < 0
+  const sameDay = dayEntries.filter((other) => other.data.day === entry.data.day && earlier(other)).sort((a, b) => compareWhen(a, b, zone))
+  const sizes = history
+    .filter(earlier)
+    .sort((a, b) => compareWhen(a, b, zone))
+    .slice(-BIG_SIZE_LOOKS_BACK)
+    .map((other) => sizeOf(other.data))
+  return tellsAt(entry, sameDay.length, sameDay[sameDay.length - 1] ?? null, sizes, config)
+}
+
+// ---------------------------------------------------------------- group keys
+
+export const ALL_DIMENSIONS: readonly Dimension[] = [
+  'day', 'week', 'month', 'weekday', 'hour', 'setup', 'confluence', 'timeframe', 'session', 'killzone', 'account', 'market',
+  'instrument', 'direction', 'bias', 'outcome', 'plan', 'rule', 'state', 'mistake', 'kind', 'reviewed', 'tell', 'pictures'
+]
+
+/** Dimensions where one entry can stand under several headings, so groups overlap and their totals must not be added. */
+export const MULTI_VALUED: ReadonlySet<Dimension> = new Set<Dimension>(['confluence', 'timeframe', 'killzone', 'account', 'rule', 'state', 'mistake', 'tell'])
+
+const NONE = ['none']
+const pad = (value: number): string => String(value).padStart(2, '0')
+const unique = (keys: string[]): string[] => (keys.length === 0 ? NONE : [...new Set(keys)])
+
+/** The key a leg is grouped under: its account, or 'unnamed' for accounts that are only counted. */
+const accountKey = (leg: Pick<Leg, 'accountId'>): string => leg.accountId ?? 'unnamed'
+
+/**
+ * The headings an entry stands under for a dimension. Always at least one key: an entry with
+ * nothing to say for the dimension is under 'none' (a plan with no answer: 'unanswered'), so
+ * grouping never loses a row and "not this" filters can name the empty case.
+ */
+export function groupKeysOf(entry: Entry, dim: Dimension, ctx: QueryContext): string[] {
+  const data = entry.data
+  switch (dim) {
+    case 'day':
+      return [data.day]
+    case 'week':
+      return [weekKey(data.day)]
+    case 'month':
+      return [monthKey(data.day)]
+    case 'weekday':
+      return [WEEKDAY_KEYS[weekdayOf(data.day)]!]
+    case 'hour': {
+      const start = realStartMin(data)
+      return start === null ? NONE : [pad(Math.floor(start / 60))]
+    }
+    case 'setup':
+      return data.setup === null ? NONE : [data.setup]
+    case 'confluence':
+      return unique(data.confluences.map((item) => item.id))
+    case 'timeframe':
+      return unique(data.timeframes.map((item) => item.id))
+    case 'state':
+      return unique(data.states.map((item) => item.id))
+    case 'mistake':
+      return unique(data.mistakes.map((item) => item.id))
+    case 'session':
+      return [sessionKey(data, ctx.config) ?? 'none']
+    case 'killzone': {
+      const start = realStartMin(data)
+      if (start === null) return NONE
+      const zones = windowsAt(start, ctx.config.windows, 'killzone')
+      return zones.length === 0 ? ['outside'] : zones.map((zone) => zone.id)
+    }
+    case 'account':
+      return unique(data.legs.filter((leg) => leg.status === 'taken' && inScope(leg, ctx.scope, ctx.config)).map(accountKey))
+    case 'market':
+      return [data.instrument === 'ES' || data.instrument === 'MES' ? 'sp' : data.instrument === 'NQ' || data.instrument === 'MNQ' ? 'nq' : 'none']
+    case 'instrument':
+      return [data.instrument ?? 'none']
+    case 'direction':
+      return [data.direction ?? 'none']
+    case 'bias':
+      return [data.bias ?? 'none']
+    case 'outcome':
+      // Something he did not take has no result of his own, whatever the paragraph says it would have done.
+      return [data.missed ? 'none' : data.kind === 'run' ? 'run' : outcomeOf(data, ctx.config.profile.breakevenBandR100) ?? 'none']
+    case 'plan': {
+      const status = planOf(data).status
+      return [status === 'none' ? 'unanswered' : status]
+    }
+    case 'rule':
+      return unique(data.rules.filter((rule) => rule.answer === 'followed' || rule.answer === 'broken').map((rule) => `${rule.ruleId}:${rule.answer}`))
+    case 'kind':
+      return [data.missed ? 'missed' : data.kind]
+    case 'reviewed':
+      return [data.review.lookedAt !== null ? 'yes' : 'no']
+    case 'pictures':
+      return [data.shots.length > 0 ? 'yes' : 'no']
+    case 'tell':
+      return unique([...(ctx.tells.get(entry.id) ?? [])])
+  }
+}
+
+/** The session said in words; otherwise the one holding a time he gave. */
+export function sessionKey(data: EntryData, config: Pick<JournalConfig, 'windows'>): string | null {
+  if (data.session !== null) return data.session
+  const start = realStartMin(data)
+  return start === null ? null : sessionOf({ session: null, kind: 'trade', entryMin: start, windowStartMin: null }, config.windows)
+}
+
+// ---------------------------------------------------------------- labels
+
+const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
+const WEEKDAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
+const MONTH_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'] as const
+
+/** "Thu Nov 19"; the year is added when it is not the year of `beside` (today, or the entry it is compared with). */
+export function dayLabel(day: DayKey, beside?: DayKey): string {
+  const month = Number(day.slice(5, 7))
+  const text = `${WEEKDAY_SHORT[weekdayOf(day)]} ${MONTH_SHORT[month - 1] ?? day.slice(5, 7)} ${Number(day.slice(8, 10))}`
+  return beside !== undefined && beside.slice(0, 4) !== day.slice(0, 4) ? `${text}, ${day.slice(0, 4)}` : text
+}
+
+/** The Monday of an ISO week key ('2026-W47'); null when the key is not one. */
+export function mondayOfWeek(week: string): DayKey | null {
+  const match = /^(\d{4})-W(\d{2})$/.exec(week)
+  if (!match) return null
+  // 4 January is always in week 1.
+  return addDays(mondayOf(`${match[1]}-01-04`), (Number(match[2]) - 1) * 7)
+}
+
+const EMPTY_LABEL: Partial<Record<Dimension, string>> = {
+  hour: 'No time',
+  setup: 'No setup',
+  confluence: 'No confluence',
+  timeframe: 'No timeframe',
+  session: 'No session',
+  killzone: 'No time',
+  account: 'No account',
+  market: 'No market',
+  instrument: 'No market',
+  direction: 'No direction',
+  bias: 'No bias',
+  outcome: 'No result',
+  rule: 'No rule answered',
+  state: 'No state',
+  mistake: 'No mistake',
+  tell: 'Didn’t take it'
+}
+
+const FIXED_LABELS: Partial<Record<Dimension, Record<string, string>>> = {
+  market: { sp: 'S&P', nq: 'Nasdaq' },
+  direction: { long: 'Long', short: 'Short' },
+  bias: { bullish: 'Bullish', bearish: 'Bearish', neutral: 'Neutral' },
+  outcome: { win: 'Win', loss: 'Loss', breakeven: 'Breakeven', run: 'Run' },
+  plan: { followed: 'Plan followed', broke: 'Broke a rule', unanswered: 'Not answered' },
+  kind: { trade: 'One trade', run: 'Several', missed: 'Didn’t take it' },
+  reviewed: { yes: 'Looked at', no: 'Not looked at yet' },
+  pictures: { yes: 'With pictures', no: 'No pictures' },
+  killzone: { outside: 'Outside the killzones' },
+  account: { unnamed: 'Not named yet' },
+  tell: {
+    first: 'First of the day',
+    second: 'Second of the day',
+    'third-plus': 'Third or later',
+    'after-loss': 'After a loss',
+    'quick-reentry': 'Back in within 15 minutes',
+    'big-size': 'Bigger size than usual',
+    'outside-window': 'Outside my time window'
+  }
+}
+
+const nameIn = (list: ReadonlyArray<{ id: string; name: string }>, id: string): string | undefined => list.find((item) => item.id === id)?.name
+
+/** The words shown for a group key. A key nothing is known about (a list item since removed) is shown as it is. */
+export function labelOf(dim: Dimension, key: string, ctx: Pick<QueryContext, 'config' | 'today'>): string {
+  if (key === 'none' && EMPTY_LABEL[dim]) return EMPTY_LABEL[dim]
+  const fixed = FIXED_LABELS[dim]?.[key]
+  if (fixed) return fixed
+  const config = ctx.config
+  switch (dim) {
+    case 'day':
+      return dayLabel(key, ctx.today)
+    case 'week': {
+      const monday = mondayOfWeek(key)
+      return monday ? `Week of ${dayLabel(monday, ctx.today).slice(4)}` : key
+    }
+    case 'month': {
+      const month = MONTH_LONG[Number(key.slice(5, 7)) - 1]
+      return month ? `${month} ${key.slice(0, 4)}` : key
+    }
+    case 'weekday': {
+      const index = (WEEKDAY_KEYS as readonly string[]).indexOf(key)
+      return index === -1 ? key : WEEKDAY_LONG[index]!
+    }
+    case 'hour':
+      return `${key}:00`
+    case 'setup':
+      return nameIn(config.setups, key) ?? key
+    case 'confluence':
+      return nameIn(config.confluences, key) ?? key
+    case 'state':
+      return nameIn(config.states, key) ?? key
+    case 'mistake':
+      return nameIn(config.mistakes, key) ?? key
+    case 'session':
+    case 'killzone':
+      return nameIn(config.windows, key) ?? key
+    case 'account':
+      return nameIn(config.accounts, key) ?? key
+    case 'rule': {
+      const cut = key.lastIndexOf(':')
+      const text = config.rules.find((rule) => rule.id === key.slice(0, cut))?.text ?? key.slice(0, cut)
+      return `${text}: ${key.slice(cut + 1) === 'followed' ? 'followed' : 'not this time'}`
+    }
+    default:
+      return key
+  }
+}
+
+// ---------------------------------------------------------------- the lens
+
+function matchesFilter(entry: Entry, filter: Filter, ctx: QueryContext): boolean {
+  // A filter with nothing chosen yet filters nothing.
+  if (filter.values.length === 0) return true
+  const keys = groupKeysOf(entry, filter.dim, ctx)
+  return filter.values.some((value) => keys.includes(value)) !== filter.not
+}
+
+/** The test a lens puts every entry to: live, with a taken leg on its accounts, in its period, and through every filter. */
+function lensTest(lens: Lens, ctx: QueryContext): (entry: Entry) => boolean {
+  const range = periodRange(lens.period, ctx.today)
+  const scoped = ctx.scope === lens.scope ? ctx : { ...ctx, scope: lens.scope }
+  return (entry) => {
+    if (!isLive(entry) || !entryInScope(entry.data, lens.scope, ctx.config)) return false
+    if (range && (entry.data.day < range.from || entry.data.day > range.to)) return false
+    return lens.filters.every((filter) => matchesFilter(entry, filter, scoped))
+  }
+}
+
+export function matchesLens(entry: Entry, lens: Lens, ctx: QueryContext): boolean {
+  return lensTest(lens, ctx)(entry)
+}
+
+/** The entries inside the lens, in the order given. */
+export function filterEntries(entries: readonly Entry[], lens: Lens, ctx: QueryContext): Entry[] {
+  return entries.filter(lensTest(lens, ctx))
+}
+
+// ---------------------------------------------------------------- money, R and the tally of one entry
+
+/** An entry's money over the lens's accounts (inside one account's group: on that account alone). */
+export function netOf(entry: Entry, ctx: Pick<QueryContext, 'config' | 'scope' | 'account'>): EntryNet {
+  const data = ctx.account === null ? entry.data : { ...entry.data, legs: entry.data.legs.filter((leg) => accountKey(leg) === ctx.account) }
+  return entryNet(data, ctx.scope, ctx.config)
+}
+
+/** The R of one trade he took. A run has many trades and no single R, so it has none here. */
+export function tradeR(entry: Entry): R100 | null {
+  return entry.data.missed || entry.data.kind !== 'trade' ? null : realizedR(entry.data)
+}
+
+export interface Tally {
+  wins: number
+  losses: number
+  breakevens: number
+  /** false: nothing to count (no outcome, a run without its winners and losers, or not taken). */
+  counted: boolean
+}
+
+/**
+ * What an entry adds to "13W 7L 2BE": one trade adds its outcome; a run adds the winners, losers
+ * and breakevens he stated, and nothing when he stated none (they are never guessed from its money).
+ */
+export function tallyOf(entry: Entry, band: R100): Tally {
+  const data = entry.data
+  if (data.missed) return { wins: 0, losses: 0, breakevens: 0, counted: false }
+  if (data.kind === 'run') {
+    const counted = data.winners !== null || data.losers !== null || data.breakevens !== null
+    return { wins: data.winners ?? 0, losses: data.losers ?? 0, breakevens: data.breakevens ?? 0, counted }
+  }
+  const outcome = outcomeOf(data, band)
+  return { wins: outcome === 'win' ? 1 : 0, losses: outcome === 'loss' ? 1 : 0, breakevens: outcome === 'breakeven' ? 1 : 0, counted: outcome !== null }
+}
+
+// ---------------------------------------------------------------- the summary line
+
+/** "23 entries · 61 account results · 13W 7L 2BE · +6.5R · +$3,240". */
+export interface Summary {
+  /** Every entry in the list, the ones he did not take included. */
+  entries: number
+  /** Of those, how many he did not take: they are in none of the figures below. */
+  missed: number
+  /** Accounts with a money result, added over the entries. */
+  accountResults: number
+  wins: number
+  losses: number
+  breakevens: number
+  /** R added over the single trades that have one (runs have no R of their own). */
+  r: R100
+  rTrades: number
+  net: Cents
+  /** Entries with any money result. */
+  netEntries: number
+  /** Some entry's money is not the whole story (a taken leg without a result). */
+  partial: boolean
+  /** Some of the money was worked out from prices without fees. */
+  beforeFees: boolean
+}
+
+export function summarize(entries: readonly Entry[], ctx: QueryContext): Summary {
+  const sum: Summary = { entries: 0, missed: 0, accountResults: 0, wins: 0, losses: 0, breakevens: 0, r: 0, rTrades: 0, net: 0, netEntries: 0, partial: false, beforeFees: false }
+  const band = ctx.config.profile.breakevenBandR100
+  for (const entry of entries) {
+    if (!isLive(entry)) continue
+    sum.entries++
+    if (entry.data.missed) {
+      sum.missed++
+      continue
+    }
+    const tally = tallyOf(entry, band)
+    sum.wins += tally.wins
+    sum.losses += tally.losses
+    sum.breakevens += tally.breakevens
+    const r = tradeR(entry)
+    if (r !== null) {
+      sum.r += r
+      sum.rTrades++
+    }
+    const net = netOf(entry, ctx)
+    if (net.known) {
+      sum.net += net.cents
+      sum.netEntries++
+      sum.accountResults += net.accountResults
+      sum.partial ||= net.partial
+      sum.beforeFees ||= net.beforeFees
+    }
+  }
+  return sum
+}
+
+// ---------------------------------------------------------------- sorting
+
+/** What an entry is sorted by for a field; null (nothing to sort by) always goes last, whichever way the column points. */
+function sortValue(entry: Entry, by: SortField, ctx: QueryContext): number | string | null {
+  const data = entry.data
+  switch (by) {
+    case 'when':
+      // Handled by compareWhen.
+      return null
+    case 'logged':
+      return data.loggedAt
+    case 'net': {
+      const net = netOf(entry, ctx)
+      return net.known ? net.cents : null
+    }
+    case 'r':
+      return data.missed ? null : realizedR(data)
+    case 'setup':
+      return data.setup === null ? null : fold(labelOf('setup', data.setup, ctx))
+    case 'market':
+      return data.instrument
+    case 'plan': {
+      const plan = planOf(data)
+      return plan.answered === 0 ? null : plan.followed / plan.answered
+    }
+    case 'accounts': {
+      let accounts = 0
+      for (const leg of data.legs) if (leg.status === 'taken' && inScope(leg, ctx.scope, ctx.config)) accounts += legAccounts(leg)
+      return accounts === 0 ? null : accounts
+    }
+  }
+}
+
+/**
+ * A new array in the order of the keys: the first key decides, the next breaks its ties, and
+ * entries equal on every key keep the order they came in (so sorting twice never shuffles rows).
+ */
+export function sortEntries(entries: readonly Entry[], keys: readonly SortKey[], ctx: QueryContext): Entry[] {
+  const live = entries.filter(isLive)
+  if (keys.length === 0) return live
+  const zone = ctx.config.profile.timeZone
+  const rows = live.map((entry) => ({ entry, values: keys.map((key) => sortValue(entry, key.by, ctx)) }))
+  rows.sort((a, b) => {
+    for (let index = 0; index < keys.length; index++) {
+      const key = keys[index]!
+      const turn = key.dir === 'desc' ? -1 : 1
+      if (key.by === 'when') {
+        const order = compareWhen(a.entry, b.entry, zone)
+        if (order !== 0) return order * turn
+        continue
+      }
+      const left = a.values[index] ?? null
+      const right = b.values[index] ?? null
+      if (left === right) continue
+      if (left === null) return 1
+      if (right === null) return -1
+      return (left < right ? -1 : 1) * turn
+    }
+    return 0
+  })
+  return rows.map((row) => row.entry)
+}
+
+// ---------------------------------------------------------------- grouping
+
+export interface Group {
+  key: string
+  label: string
+  entries: Entry[]
+  /** The group's own summary line. In an account's group the money is that account's alone. */
+  summary: Summary
+  /** Set for an account's group; `groupContext` narrows the money to it. */
+  account: string | null
+}
+
+export interface Grouping {
+  dim: Dimension
+  groups: Group[]
+  /** The dimension can put one entry under several headings. */
+  multi: boolean
+  /** Some entry here is under more than one heading: rows repeat, so the groups do not add up to a grand total. */
+  overlapping: boolean
+}
+
+/** The context for figures inside one group. */
+export function groupContext(group: Pick<Group, 'account'>, ctx: QueryContext): QueryContext {
+  return group.account === null ? ctx : { ...ctx, account: group.account }
+}
+
+/** Dimensions whose headings follow the order of the rows (so the Log's sort also orders its day groups). */
+const TIME_DIMENSIONS: ReadonlySet<Dimension> = new Set<Dimension>(['day', 'week', 'month'])
+
+/** The natural order of a dimension's keys, when it has one. */
+function fixedOrder(dim: Dimension, config: JournalConfig): readonly string[] | null {
+  switch (dim) {
+    case 'weekday':
+      return ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
+    case 'hour':
+      return Array.from({ length: 24 }, (_, hour) => pad(hour))
+    case 'timeframe':
+      return TIMEFRAMES
+    case 'session':
+    case 'killzone':
+      return config.windows.map((window) => window.id)
+    case 'market':
+      return ['sp', 'nq']
+    case 'instrument':
+      return INSTRUMENT_KEYS
+    case 'direction':
+      return ['long', 'short']
+    case 'bias':
+      return ['bullish', 'bearish', 'neutral']
+    case 'outcome':
+      return ['win', 'loss', 'breakeven', 'run']
+    case 'plan':
+      return ['followed', 'broke', 'unanswered']
+    case 'kind':
+      return ['trade', 'run', 'missed']
+    case 'reviewed':
+    case 'pictures':
+      return ['yes', 'no']
+    case 'tell':
+      return TELLS
+    default:
+      return null
+  }
+}
+
+/** His own lists have no natural order: their groups go by how many entries they hold, then by the list. */
+function listOrder(dim: Dimension, config: JournalConfig): readonly string[] {
+  switch (dim) {
+    case 'setup':
+      return config.setups.map((item) => item.id)
+    case 'confluence':
+      return config.confluences.map((item) => item.id)
+    case 'state':
+      return config.states.map((item) => item.id)
+    case 'mistake':
+      return config.mistakes.map((item) => item.id)
+    case 'account':
+      return config.accounts.map((item) => item.id)
+    case 'rule':
+      return config.rules.flatMap((rule) => [`${rule.id}:followed`, `${rule.id}:broken`])
+    default:
+      return []
+  }
+}
+
+/** 'none' is always the last heading, 'outside' just before it. */
+const tail = (key: string): number => (key === 'none' ? 2 : key === 'outside' ? 1 : 0)
+
+/**
+ * The entries under their headings for a dimension. Days, weeks and months come in the order of
+ * the rows given; dimensions with a natural order (weekdays, sessions, outcomes) in that order;
+ * his own lists by how many entries each heading holds, never by how they performed.
+ */
+export function groupEntries(entries: readonly Entry[], dim: Dimension, ctx: QueryContext): Grouping {
+  const byKey = new Map<string, Entry[]>()
+  let overlapping = false
+  for (const entry of entries) {
+    if (!isLive(entry)) continue
+    const keys = groupKeysOf(entry, dim, ctx)
+    if (keys.length > 1) overlapping = true
+    for (const key of keys) {
+      const list = byKey.get(key)
+      if (list) list.push(entry)
+      else byKey.set(key, [entry])
+    }
+  }
+  const keys = [...byKey.keys()]
+  if (!TIME_DIMENSIONS.has(dim)) {
+    const fixed = fixedOrder(dim, ctx.config)
+    const order = fixed ?? listOrder(dim, ctx.config)
+    const rank = new Map(order.map((key, index) => [key, index]))
+    const seen = new Map(keys.map((key, index) => [key, index]))
+    const at = (key: string): number => rank.get(key) ?? order.length + seen.get(key)!
+    keys.sort((a, b) => tail(a) - tail(b) || (fixed ? 0 : byKey.get(b)!.length - byKey.get(a)!.length) || at(a) - at(b))
+  }
+  const groups = keys.map((key): Group => {
+    const account = dim === 'account' && key !== 'none' ? key : null
+    const list = byKey.get(key)!
+    return { key, label: labelOf(dim, key, ctx), entries: list, summary: summarize(list, groupContext({ account }, ctx)), account }
+  })
+  return { dim, groups, multi: MULTI_VALUED.has(dim), overlapping }
+}
+
+// ---------------------------------------------------------------- facets
+
+export interface Facet {
+  dim: Dimension
+  key: string
+  label: string
+  count: number
+}
+
+/** Every value the entries have, with how many entries have it: what "+ Filter" offers. Per dimension, the most common first. */
+export function facetCounts(entries: readonly Entry[], ctx: QueryContext, dims: readonly Dimension[] = ALL_DIMENSIONS): Facet[] {
+  const live = entries.filter(isLive)
+  const facets: Facet[] = []
+  for (const dim of dims) {
+    const counts = new Map<string, number>()
+    for (const entry of live) for (const key of groupKeysOf(entry, dim, ctx)) counts.set(key, (counts.get(key) ?? 0) + 1)
+    const rows = [...counts].map(([key, count]): Facet => ({ dim, key, label: labelOf(dim, key, ctx), count }))
+    // Stable, so equal counts stay in the order they were first met.
+    facets.push(...rows.sort((a, b) => b.count - a.count))
+  }
+  return facets
+}
+
+// ---------------------------------------------------------------- search
+
+/** "Thu Nov 19 · MES long · Silver Bullet": only the parts the entry has. */
+export function headlineOf(entry: Entry, ctx: Pick<QueryContext, 'config' | 'today'>): string {
+  const data = entry.data
+  const market = [data.instrument, data.direction].filter(Boolean).join(' ')
+  return [dayLabel(data.day, ctx.today), market, data.setup === null ? '' : labelOf('setup', data.setup, ctx)].filter(Boolean).join(' · ')
+}
+
+export interface EntrySearchResult {
+  id: string
+  day: DayKey
+  label: Segment[]
+  snippet: Segment[]
+  /** Where the snippet's words came from. */
+  source: 'paragraph' | 'facts' | 'caption'
+  score: number
+}
+
+export interface EntrySearchOptions {
+  limit?: number
+}
+
+const SNIPPET_BEFORE = 40
+const SNIPPET_LENGTH = 150
+
+/** A stretch of the text around the first query word found, cut at a word where it can be. */
+function snippetAround(text: string, tokens: readonly string[]): string {
+  const flat = text.replace(/\s+/g, ' ').trim()
+  if (flat.length <= SNIPPET_LENGTH) return flat
+  const folded = fold(flat)
+  let first = -1
+  for (const token of tokens) {
+    const at = folded.indexOf(token)
+    if (at !== -1 && (first === -1 || at < first)) first = at
+  }
+  if (first === -1) return `${flat.slice(0, SNIPPET_LENGTH).trimEnd()}…`
+  let start = Math.max(0, first - SNIPPET_BEFORE)
+  if (start > 0) {
+    const space = flat.indexOf(' ', start)
+    if (space !== -1 && space < first) start = space + 1
+  }
+  const end = Math.min(flat.length, start + SNIPPET_LENGTH)
+  return `${start > 0 ? '…' : ''}${flat.slice(start, end).trim()}${end < flat.length ? '…' : ''}`
+}
+
+/**
+ * Word search over the paragraphs, the days and the facts (setup, confluences, mistakes, states,
+ * session, captions, the lesson line). Every query word must be somewhere in the entry. A match
+ * in the headline ranks first, then the facts, then the paragraph; ties go to the more recent
+ * trade. With no query words: every entry, the most recent first.
+ */
+export function searchEntries(entries: readonly Entry[], query: string, ctx: QueryContext, options: EntrySearchOptions = {}): EntrySearchResult[] {
+  const tokens = tokenize(query)
+  const config = ctx.config
+  const found: Array<{ entry: Entry; result: EntrySearchResult }> = []
+  for (const entry of entries) {
+    if (!isLive(entry)) continue
+    const data = entry.data
+    const headline = headlineOf(entry, ctx)
+    const session = sessionKey(data, config)
+    const facts = [
+      ...data.confluences.map((item) => `${item.tf ?? ''} ${labelOf('confluence', item.id, ctx)}`.trim()),
+      ...data.mistakes.map((item) => labelOf('mistake', item.id, ctx)),
+      ...data.states.map((item) => labelOf('state', item.id, ctx)),
+      session === null ? '' : labelOf('session', session, ctx)
+    ]
+      .filter(Boolean)
+      .join(', ')
+    const captions = [...data.shots.map((shot) => shot.caption.trim()), data.review.lesson.trim()].filter(Boolean).join('\n')
+    // The day key itself is searchable ("2026-11-19") without being shown twice.
+    const fHeadline = fold(`${headline} ${data.day}`)
+    const fFacts = fold(facts)
+    const fBody = fold(data.rawText)
+    const fCaptions = fold(captions)
+
+    let score = 0
+    let matchedAll = true
+    for (const token of tokens) {
+      const inHeadline = fHeadline.includes(token)
+      const inFacts = fFacts.includes(token)
+      const inBody = fBody.includes(token)
+      const inCaptions = fCaptions.includes(token)
+      if (!inHeadline && !inFacts && !inBody && !inCaptions) {
+        matchedAll = false
+        break
+      }
+      score += (inHeadline ? 8 : 0) + (inFacts ? 4 : 0) + (inBody ? 2 : 0) + (inCaptions ? 1 : 0)
+    }
+    if (!matchedAll) continue
+
+    let source: EntrySearchResult['source'] = 'paragraph'
+    let snippetText = data.rawText
+    if (tokens.length > 0 && !tokens.some((token) => fBody.includes(token))) {
+      if (tokens.some((token) => fFacts.includes(token))) {
+        source = 'facts'
+        snippetText = facts
+      } else if (tokens.some((token) => fCaptions.includes(token))) {
+        source = 'caption'
+        snippetText = captions
+      }
+    }
+    if (!snippetText.trim()) {
+      source = facts ? 'facts' : 'caption'
+      snippetText = facts || captions
+    }
+    found.push({ entry, result: { id: entry.id, day: data.day, label: highlight(headline, tokens), snippet: highlight(snippetAround(snippetText, tokens), tokens), source, score } })
+  }
+  const zone = config.profile.timeZone
+  found.sort((a, b) => b.result.score - a.result.score || compareWhen(b.entry, a.entry, zone))
+  const results = found.map((item) => item.result)
+  return typeof options.limit === 'number' ? results.slice(0, options.limit) : results
+}

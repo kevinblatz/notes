@@ -1,5 +1,5 @@
 /**
- * The words the trade reader knows (reference prototype for the 0.2.0 journal). Every table is
+ * The words the trade reader knows. Every table is
  * plain data: "a|b|multi word alias". Aliases are written as the reader sees them: lower case,
  * after the spelling corrector (didnt -> didn't, bc -> because), apostrophes straight.
  *
@@ -20,6 +20,8 @@ export interface RuleItem {
   id: string
   /** The rule as the trader wrote it: "Waited for the killzone", "Did not move the stop". */
   text: string
+  /** "Also written as": other wordings of the same rule, each read the way the text is. */
+  aliases?: string
 }
 
 export interface InstrumentInfo {
@@ -89,8 +91,9 @@ export const SESSION_ATTACH_PREV = 'in|during|for|traded|trade|trading|took|scal
 export const SESSION_ATTACH_NEXT = 'trade|trades|scalp|scalps|entry|entries|setup|long|short|longs|shorts'
 
 /** minutes -> id. Anything else ("7 min") is a length of time, not a chart timeframe. */
-export const TIMEFRAME_MINUTES: Record<number, string> = { 1: '1m', 2: '2m', 3: '3m', 5: '5m', 10: '10m', 15: '15m', 30: '30m', 45: '45m', 60: '1h', 120: '2h', 240: '4h' }
-export const TIMEFRAME_WORDS: Record<string, string> = { daily: 'D', weekly: 'W', hourly: '1h', monthly: 'M' }
+export const TIMEFRAME_MINUTES: Record<number, string> = { 1: '1m', 2: '2m', 3: '3m', 5: '5m', 15: '15m', 30: '30m', 60: '1h', 240: '4h' }
+/** Both tables only name timeframes of the journal's fixed list (`TIMEFRAMES` in the data contract). */
+export const TIMEFRAME_WORDS: Record<string, string> = { daily: 'D', weekly: 'W', hourly: '1h' }
 /** A timeframe names one of these: "5 min fvg", "daily bias", "15m chart". */
 export const STRUCTURE_NOUNS =
   'fvg|fvgs|ifvg|ifvgs|ob|obs|breaker|bpr|mss|choch|cisd|bos|chart|charts|candle|candles|tf|timeframe|close|closure|high|highs|low|lows|gap|bias|structure|sweep|swing|range|level|trend|bisi|sibi|displacement|imbalance|wick|open|order|fair|smt|eql|eqh|block|inversion|setup|entry|confirmation'
@@ -189,6 +192,8 @@ export const DEFAULT_MINDSET: ListItem[] = [
   { id: 'proud', name: 'Proud', aliases: 'proud', strong: 'proud' },
   { id: 'disappointed', name: 'Disappointed', aliases: 'disappointed|disappointing|bummed|gutted|upset', strong: 'disappointed|bummed|gutted' }
 ]
+/** "slept 4 hours", "3 hrs of sleep": this many hours or fewer is short sleep, read as the state with this id. */
+export const SHORT_SLEEP = { state: 'tired', hours: 5, verbs: 'slept|sleep', hourNouns: 'hour|hours|hr|hrs', between: 'only|like|maybe|about|around|for|just|barely' }
 /** Words that say the feeling is the trader's own: "i was calm", "felt patient", "my patience". */
 export const EXPERIENCER = "i|i'm|im|i've|ive|felt|feel|feeling|feelings|mentally|emotionally|mindset|myself|me|my|head|mind|mood|stayed|kept|got|was|am|been|being|remained|waited|sat|woke"
 /** A clause about these is about the market, not the trader: "price was calm". */
@@ -225,15 +230,28 @@ export const DEFAULT_MISTAKES: ListItem[] = [
   { id: 'missed-entry', name: 'Missed entry', aliases: "missed my entry|missed the entry|missed entry|didn't pull the trigger|couldn't pull the trigger" },
   { id: 'broke-limit', name: 'Broke loss limit', aliases: 'hit my daily loss|hit daily loss|hit max loss|blew the account|blew my account|blew an account|blown account|blew up|blown up|blew it up' }
 ]
+/** "forced 3 trades", "forcing a few entries": trades that were not there (the "No plan" mistake). */
+export const FORCE_VERBS = 'forced|forcing|force'
+export const FORCE_BETWEEN = 'a|an|the|some|few|couple|more|another|my|these|those|of|bad|dumb'
 /** "moved stop to be": managing the trade, not the mistake. */
 export const STOP_TO_BE = 'to be|to breakeven|to break even|to b/e|to entry|up to be|to my entry'
 
-export const DEFAULT_RULES: RuleItem[] = [
-  { id: 'killzone', text: 'Waited for the killzone' },
-  { id: 'htf-bias', text: 'HTF bias aligned' },
-  { id: 'sweep-first', text: 'Liquidity swept first' },
-  { id: 'risk-planned', text: 'Risk as planned' },
-  { id: 'no-move-stop', text: 'Did not move the stop' }
+/** A rule a new journal starts with. The reader only needs `id`, `text` and `aliases`. */
+export interface DefaultRule extends RuleItem {
+  /** A rule the app can answer itself (see `Rule.auto` in the data contract). */
+  auto: 'time-window' | 'with-bias' | null
+  /** Only active rules are put on new entries, and only those are read. */
+  active: boolean
+}
+
+export const DEFAULT_RULES: DefaultRule[] = [
+  { id: 'sweep-first', text: 'Liquidity swept first', auto: null, active: true },
+  { id: 'killzone', text: 'Waited for the killzone', auto: null, active: true },
+  { id: 'htf-bias', text: 'HTF bias aligned', auto: 'with-bias', active: true },
+  { id: 'risk-planned', text: 'Risk as planned', auto: null, active: true },
+  { id: 'no-move-stop', text: 'Did not move the stop', auto: null, active: true },
+  // Answered from the In time once the trader has set his hours; switched off until then.
+  { id: 'time-window', text: 'Inside my time window', auto: 'time-window', active: false }
 ]
 /** Word -> concept, so a rule and a sentence meet whatever form the word takes. */
 export const RULE_CONCEPTS: Record<string, string> = {
@@ -260,6 +278,10 @@ export const RULE_CONCEPTS: Record<string, string> = {
   lunch: 'lunch',
   fomo: "fomo|fomoed|fomo'd"
 }
+/** "broke my rule about waiting for the killzone": the rule named after it was broken; "kept my rule about ..." followed. */
+export const RULE_BROKEN_VERBS = 'broke|broken|break|breaking|violated|ignored|disrespected'
+export const RULE_KEPT_VERBS = 'followed|kept|respected|honored|obeyed'
+export const RULE_OWNERS = 'my|the|a|that|another|own'
 /** In a rule's text these make it a rule about NOT doing something. */
 export const RULE_NEGATORS = "no|not|never|don't|dont|didn't|didnt|did not|without|avoid|avoided"
 /** Rule words that carry no meaning of their own. */
@@ -274,6 +296,12 @@ export const OUTCOME = {
 /** "green candle", "red folder", "win rate", "loss limit": not how the trade went. */
 export const NOT_OUTCOME_NEXT = 'candle|candles|folder|news|rate|limit|day|days|week|on|streak|line|zone'
 export const NOT_OUTCOME_PREV = 'daily|max|weekly|trailing|a|the'
+/** "stop at be", "sl now at breakeven": where the stop sits on a trade still open, not how it ended. Words that may stand between. */
+export const STOP_AT_BE_BETWEEN = 'is|was|now|still|sitting|sits|set|moved|trailed|up|down|my|the|already|locked|parked'
+/** A breakeven phrase made only of these says a place ("at be"), with no verb of ending in it. */
+export const BE_PLACE_WORDS = 'at|to|for|be|breakeven|break|even|b/e'
+/** Before "a win" / "a loss" these make it a way of speaking, not a result: "which is a win", "call it a win". */
+export const FIGURATIVE_RESULT_PREV = "which is|which was|that's|thats|that is|as|call it|calling it|counts as|count as|count that as|take that as|taking that as|in itself"
 /** Said of the day, not of one trade. */
 export const DAY_RESULT = 'green day|red day|green on the day|red on the day|green week|red week'
 
@@ -281,6 +309,8 @@ export const DAY_RESULT = 'green day|red day|green on the day|red on the day|gre
 export const RUN_PHRASES =
   'hit a few|lost a few|won a few|won some|lost some|few winners|few losers|couple winners|couple losers|all scalps|a pull|per trade|each trade|every trade|each time|per pull|mixed bag|few trades|bunch of trades|several trades|multiple trades|some scalps|few scalps|bunch of scalps|a few scalps|couple scalps|couple trades|re entered|re-entered|reentered|second entry|second trade|third trade|2nd entry|2nd trade|another one|second attempt|second try|second one|third one|first one|first trade|first entry|first time|second time'
 export const TRADE_NOUNS = 'trade|trades|scalp|scalps|entries|positions|position|attempts|attempt|tries|shots|pulls|setups'
+/** Direction words in the plural count trades: "took 2 longs", "3 shorts". */
+export const DIRECTION_PLURALS = 'longs|shorts'
 export const CONTRACT_NOUNS = 'contract|contracts|con|cons|car|cars|lot|lots|micro|micros|mini|minis'
 export const ACCOUNT_NOUNS = 'account|accounts|acct|accts|acc|accs'
 export const WIN_NOUNS = 'win|wins|winner|winners|w|ws'
@@ -364,7 +394,7 @@ export const ALMOST = 'almost|nearly|about to|close to|this close to|on the verg
 /** Said, but not as certain. */
 export const HEDGES = "maybe|i think|i guess|idk|not sure|probably|prob|prolly|perhaps|possibly|supposedly|i believe|pretty sure|might have|may have|could be|or was it|not 100|so far|for now|still on|still in it|still open"
 /** In the market, without the trader. */
-export const MISSED = "missed|missing|miss|sat out|stayed out|sidelined|on the sidelines|didn't trade|didn't take a trade|no trade|no trades"
+export const MISSED = "missed|missing|miss|sat out|stayed out|sidelined|on the sidelines|didn't trade|didn't take a trade|didn't take the trade|didn't take that trade|didn't take this trade|no trade|no trades"
 /** A rule or a habit stated, not what happened in this trade. To the end of the sentence. */
 export const GENERAL_SENTENCE = 'my rule is|my rules are|rule is|rules are|i know my rule|lesson|lessons|reminder|takeaway|takeaways|remember'
 /** ... to the end of the clause. */
