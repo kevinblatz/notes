@@ -1,50 +1,177 @@
 /**
- * STUB (shell). Stage B2 "Entry page" replaces this file; the name and the props are the contract.
+ * One entry's page (spec 6.3), opened over the strip by `openEntry(id)`: where one trade is
+ * read, corrected and studied. The shell wraps it in the page layer (Esc is back one level, the
+ * keyboard is moved in and given back); this fills <Page testId="entry-page">.
  *
- * One entry's page (spec 6.3), opened over the strip by `openEntry(id)`. The shell wraps it in
- * the page layer (Esc is "back one level", the keyboard is moved in and given back); the page
- * fills <Page testId="entry-page" bar={<PageBar … />}>. ← → move through the Log's arrangement
- * with `openEntry(id, { replace: true })`.
+ *   The bar      ← where he came from, "‹ 3 of 23 ›" over the Log's order (← → too, never while
+ *                a text box has the caret), Saved, ★ model, Move to Trash, ⋯
+ *   The page     the headline (day · market direction · setup; the mark, net, R, accounts); then
+ *                the pictures, which lead; his words; the fact sheet with the legs editor in
+ *                it; the look-alike line; the links. From 1180 px wide the fact sheet and what
+ *                follows it sit in a right column that stays in view while the left scrolls.
  *
- * This stand-in shows the paragraph under a Back bar, with Move to Trash.
+ * An entry that is gone (trashed elsewhere) closes its page quietly. Ctrl+Z takes back the last
+ * journal action here too (the window's own Ctrl+Z stands aside while a page is open).
  */
 import '../../styles/trades-entry.css'
-import { Trash2 } from 'lucide-react'
-import { IconButton } from '../../components/ui'
-import { trashEntry } from '../actions'
-import { day } from '../format'
-import { useEntry, useToday } from '../select'
+import { useEffect, useRef } from 'react'
+import type { Entry } from '@shared/trades/types'
+import { overlayDepth } from '../../lib/escape'
+import { backPage, openEntry, undoJournal } from '../actions'
+import { FactSheet } from '../facts/FactSheet'
+import { EntryLinks } from '../links/EntryLinks'
+import { LookAlikeLine } from '../links/LookAlikeLine'
+import { useEntry, useLogRows, useQueryContext, useToday, useUnit } from '../select'
+import { useTrades } from '../store'
+import { AccountDots } from '../ui/AccountDots'
+import { Mark, markName } from '../ui/Mark'
 import { Page } from '../ui/Page'
 import { PageBar } from '../ui/PageBar'
+import { watchAttempts } from './attempts'
+import { EntryBarEnd } from './EntryBar'
+import { backLabel, headlineOfEntry, positionIn } from './model'
+import { Pictures } from './Pictures'
+import { Words } from './Words'
 
 export interface EntryPageProps {
   entryId: string
 }
 
+/** A key pressed here belongs to the text he is typing, not to the page. */
+function isTyping(target: EventTarget | null): boolean {
+  const element = target as HTMLElement | null
+  if (!element || !element.tagName) return false
+  return element.isContentEditable || element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.tagName === 'SELECT'
+}
+
+/** Places where ← and → already mean something of their own: the role tabs, the picture, a radio group, a menu. */
+const OWN_ARROWS = '[role="tablist"], [role="radiogroup"], [role="menu"], [role="listbox"], .entry-shot-frame'
+
 export function EntryPage({ entryId }: EntryPageProps) {
   const entry = useEntry(entryId)
   const today = useToday()
+  const order = useLogRows().order
+  const pages = useTrades((s) => s.pages)
+  const view = useTrades((s) => s.config.ui.view)
+  const root = useRef<HTMLDivElement>(null)
+  const gone = entry === null
+
+  const position = positionIn(order, entryId)
+  const previous = position?.previous ?? null
+  const next = position?.next ?? null
+
+  // Trashed elsewhere, or gone with an import: the page closes without a word.
+  useEffect(() => {
+    if (gone) backPage()
+  }, [gone])
+
+  useEffect(() => watchAttempts(entryId), [entryId])
+
+  // ← → walk the Log's order; Ctrl+Z takes back the last journal action.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || event.altKey || event.metaKey || event.isComposing) return
+      const layer = root.current?.closest('.trades-page')
+      if (!layer || !(event.target instanceof Node) || !layer.contains(event.target)) return
+      if (isTyping(event.target)) return
+      // Only the page is open: no menu, popover or picture preview above it.
+      if (overlayDepth() !== 1) return
+      if (event.ctrlKey) {
+        if (event.key.toLowerCase() === 'z' && !event.shiftKey) {
+          event.preventDefault()
+          void undoJournal()
+        }
+        return
+      }
+      if (event.shiftKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
+      if (event.target instanceof Element && event.target.closest(OWN_ARROWS)) return
+      const to = event.key === 'ArrowLeft' ? previous : next
+      if (!to) return
+      event.preventDefault()
+      openEntry(to, { replace: true })
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [previous, next])
+
   return (
     <Page
       testId="entry-page"
+      className="entry-page"
       bar={
         <PageBar
-          backLabel="Log"
-          end={
-            <IconButton label="Move to Trash" onClick={() => void trashEntry(entryId)} data-testid="entry-trash">
-              <Trash2 size={15} />
-            </IconButton>
+          backLabel={backLabel(pages, view, today)}
+          position={
+            position
+              ? {
+                  index: position.index,
+                  total: position.total,
+                  onPrevious: previous ? () => openEntry(previous, { replace: true }) : null,
+                  onNext: next ? () => openEntry(next, { replace: true }) : null
+                }
+              : undefined
           }
-        >
-          {entry ? day(entry.data.day, today) : null}
-        </PageBar>
+          end={entry ? <EntryBarEnd entry={entry} /> : null}
+        />
       }
     >
       {entry ? (
-        <p className="stub-words" data-testid="entry-words">
-          {entry.data.rawText}
-        </p>
-      ) : null}
+        <div ref={root} className="entry" data-entry={entryId}>
+          <Headline entry={entry} />
+          <div className="entry-columns">
+            <div className="entry-main">
+              <Pictures entryId={entryId} />
+              <Words entryId={entryId} />
+            </div>
+            <aside className="entry-side" aria-label="Facts">
+              <FactSheet entryId={entryId} mode="page" />
+              <LookAlikeLine entryId={entryId} />
+              <EntryLinks entryId={entryId} />
+            </aside>
+          </div>
+        </div>
+      ) : (
+        <div ref={root} />
+      )}
     </Page>
+  )
+}
+
+/** "Wed Nov 25 · MES long · Silver Bullet", with the mark, net, R and the accounts' dots. */
+function Headline({ entry }: { entry: Entry }) {
+  const ctx = useQueryContext()
+  const unit = useUnit()
+  const head = headlineOfEntry(entry, ctx, unit)
+  const said = head.missed ? 'Not taken' : markName(head.mark)
+  return (
+    <header className="entry-head" data-testid="entry-head">
+      <h1 className="entry-title" data-testid="entry-title">
+        {head.title}
+      </h1>
+      <div className="entry-figures" data-testid="entry-figures">
+        {head.missed ? (
+          <span className="entry-missed">Not taken</span>
+        ) : (
+          <Mark mark={head.mark} run={head.run} label={said} />
+        )}
+        {head.net ? (
+          <span className="num is-strong entry-net" data-testid="entry-net">
+            {head.net}
+          </span>
+        ) : null}
+        {head.netNote ? <span className="entry-net-note">{head.netNote}</span> : null}
+        {head.r ? (
+          <span className="num entry-r" data-testid="entry-r">
+            {head.r}
+          </span>
+        ) : null}
+        {head.dots.length > 0 ? (
+          <span className="entry-accounts" data-testid="entry-accounts">
+            <AccountDots dots={head.dots} />
+            {head.accounts ? <span className="entry-accounts-text">{head.accounts}</span> : null}
+          </span>
+        ) : null}
+      </div>
+    </header>
   )
 }
