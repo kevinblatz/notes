@@ -67,6 +67,11 @@
   min-height: 98px;
   padding: 4px 4px 6px;
 }
+/* Over a receipt the paragraph is read: the box is as tall as his words, no taller. */
+.capture-box.has-receipt .box-input,
+.capture-box.is-overlay.has-receipt .box-input {
+  min-height: 0;
+}
 .box-input::placeholder {
   color: var(--ink-faint);
 }
@@ -291,6 +296,25 @@
 }
 .chip.is-figure .chip-text {
   font-variant-numeric: tabular-nums;
+}
+.fact-accounts-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.fact-accounts-lead .chip {
+  min-width: 0;
+}
+.fact-accounts-lead .chip-text {
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+/* A phrase of the accounts line wraps as a whole when it fits on a line of its own. */
+.fact-phrase {
+  display: inline-block;
+  max-width: 100%;
 }
 .chip.is-net .chip-text {
   font-weight: 600;

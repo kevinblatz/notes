@@ -172,6 +172,41 @@ function Stepper({ value, base = 0, min, onChange, name, testId }: { value: numb
   )
 }
 
+const kindName = (kind: AccountKind): string => kindWord(kind).replace(/^./, (first) => first.toUpperCase())
+
+/** Evaluation ▾: the kind of the accounts being named, from the same small menu as the statuses (not a native select). */
+function KindMenu({ value, onChange }: { value: AccountKind; onChange: (next: AccountKind) => void }) {
+  const [open, setOpen] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        className="legs-input legs-kind"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`Kind: ${kindName(value)}`}
+        data-testid="legs-name-kind"
+        data-kind={value}
+        onClick={() => setOpen((now) => !now)}
+      >
+        <span className="legs-kind-text">{kindName(value)}</span>
+        <ChevronDown size={13} aria-hidden="true" />
+      </button>
+      <Popover anchor={button.current} open={open} onClose={() => setOpen(false)} role="menu" label="Kind">
+        <MenuList
+          onDone={() => {
+            setOpen(false)
+            button.current?.focus()
+          }}
+          entries={ACCOUNT_KINDS.map((kind) => ({ label: kindName(kind), checked: kind === value, onSelect: () => onChange(kind) }))}
+        />
+      </Popover>
+    </>
+  )
+}
+
 /** Taken ▾: one of the three statuses, from a small menu. */
 function StatusMenu({ value, onChange, name, testId }: { value: LegStatus | null; onChange: (next: LegStatus) => void; name: string; testId: string }) {
   const [open, setOpen] = useState(false)
@@ -364,25 +399,16 @@ function NameThem({ entryId, data, leg, onDone }: { entryId: string; data: Entry
         ))}
       </div>
       <div className="legs-naming-line">
-        <label className="legs-naming-field">
-          <span>Kind</span>
-          <select
-            className="legs-input"
+        <div className="legs-naming-field">
+          <span aria-hidden="true">Kind</span>
+          <KindMenu
             value={kind}
-            data-testid="legs-name-kind"
-            onChange={(event) => {
-              const next = event.target.value as AccountKind
+            onChange={(next) => {
               setKind(next)
               if (!edited) setNames(defaultNames(unnamed.count, next, config.accounts.map((account) => account.name)))
             }}
-          >
-            {ACCOUNT_KINDS.map((option) => (
-              <option key={option} value={option}>
-                {kindWord(option).replace(/^./, (first) => first.toUpperCase())}
-              </option>
-            ))}
-          </select>
-        </label>
+          />
+        </div>
         <label className="legs-naming-field">
           <span>Firm</span>
           <input type="text" className="legs-input" value={firm} maxLength={80} spellCheck={false} placeholder="Optional" data-testid="legs-name-firm" onChange={(event) => setFirm(event.target.value)} />
