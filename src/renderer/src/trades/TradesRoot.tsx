@@ -343,9 +343,10 @@ const PAGE_NAMES: Record<TradesPage['kind'], string> = { entry: 'Entry', day: 'D
  * A page over the strip. Esc goes back one level; the keyboard moves into the page when it
  * opens and returns to where it was when it closes.
  */
-function PageLayer({ page }: { page: TradesPage }) {
+function PageLayer({ page, hidden }: { page: TradesPage; hidden: boolean }) {
   const layer = useRef<HTMLElement>(null)
-  useEscape(true, backPage)
+  // Left open behind the Notes tab, the page is not "on top": Esc and the board's keys are the board's.
+  useEscape(!hidden, backPage)
   useEffect(() => {
     const before = document.activeElement
     layer.current?.focus({ preventScroll: true })
@@ -383,7 +384,12 @@ export default function TradesRoot({ hidden }: { hidden: boolean }) {
   // Coming to the front: a key pressed next must not land on something the Notes tab left
   // focused and that is now hidden.
   useEffect(() => {
-    if (hidden) return
+    if (hidden) {
+      // Going behind Notes: nothing in here keeps the keyboard (a focused box or field holds Esc while focused).
+      const active = document.activeElement
+      if (active instanceof HTMLElement && root.current?.contains(active)) active.blur()
+      return
+    }
     const active = document.activeElement
     if (!(active instanceof HTMLElement) || active === document.body || active.offsetParent === null) root.current?.focus({ preventScroll: true })
   }, [hidden])
@@ -442,7 +448,7 @@ export default function TradesRoot({ hidden }: { hidden: boolean }) {
           <div className="trades-view" id="trades-view" role="tabpanel" aria-labelledby={`trades-tab-${view}`}>
             {view === 'log' ? <LogView /> : view === 'study' ? <StudyView /> : hidden ? null : view === 'calendar' ? <CalendarView /> : <StatsView />}
           </div>
-          {page ? <PageLayer key={depth} page={page} /> : null}
+          {page ? <PageLayer key={depth} page={page} hidden={hidden} /> : null}
           {setup ? <JournalSetup section={setup} /> : null}
         </>
       )}

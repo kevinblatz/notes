@@ -890,3 +890,39 @@ test('the log-trade hotkey opens the box over whatever is showing; with Trades i
   await expect(page.getByTestId('trade-capture')).toHaveCount(0)
   await expect(page.getByTestId('entry-page')).toBeVisible()
 })
+
+test('a Trades page, Journal setup or the box left open behind Notes holds nothing back on the board: Ctrl+N and Esc are the board’s', async () => {
+  const { app, page } = await start()
+  await setNow(app, FRIDAY_MORNING)
+  await seedJournal(app, [wordsEntry('long mes 6104, out 6120')])
+  await openTrades(page)
+  const newNoteAndBack = async (): Promise<void> => {
+    await page.keyboard.press('Control+1')
+    await expect(board(page)).toBeVisible()
+    await page.keyboard.press('Control+n')
+    await expect(focusView(page)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(board(page)).toBeVisible()
+    // Esc on the board touches nothing in the hidden tab.
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Control+2')
+  }
+  // The caret in the box.
+  await boxInput(page).click()
+  await page.keyboard.insertText('half a thought')
+  await newNoteAndBack()
+  await expect(boxInput(page)).toHaveValue('half a thought')
+  // An entry page.
+  await logRows(page).first().click()
+  await expect(page.getByTestId('entry-page')).toBeVisible()
+  await newNoteAndBack()
+  await expect(page.getByTestId('entry-page')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('entry-page')).toHaveCount(0)
+  // Journal setup.
+  await page.getByTestId('trades-more').click()
+  await page.getByRole('menuitem', { name: /Journal setup/ }).click()
+  await expect(page.getByTestId('journal-setup')).toBeVisible()
+  await newNoteAndBack()
+  await expect(page.getByTestId('journal-setup')).toBeVisible()
+})

@@ -7,11 +7,14 @@ import { X } from 'lucide-react'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { IconButton, useFocusTrap } from '../../components/ui'
 import { useEscape } from '../../lib/escape'
+import { useStore } from '../../state/store'
 
 export function WideSheet({ title, onClose, testId, children }: { title: string; onClose: () => void; testId?: string; children: ReactNode }) {
   const panel = useRef<HTMLDivElement>(null)
-  useEscape(true, onClose)
-  useFocusTrap(panel, true)
+  // Left open behind the Notes tab it holds neither Esc nor Tab: those are the board's then.
+  const shown = useStore((s) => s.tab === 'trades')
+  useEscape(shown, onClose)
+  useFocusTrap(panel, shown)
   useEffect(() => {
     panel.current?.querySelector<HTMLElement>('[data-autofocus], button')?.focus({ preventScroll: true })
   }, [])
