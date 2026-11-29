@@ -122,9 +122,10 @@ describe('reading one trade', () => {
   const plan = read(entry)
 
   it('stores prices in hundredths, the market, the direction and R', () => {
-    expect(plan.data).toMatchObject({ kind: 'trade', instrument: 'MES', direction: 'long', entryPrice: 610400, stopPrice: 609600, targetPrice: 612000, entryMin: 582, r: 200, outcome: 'win', contracts: 2, setup: 'silver-bullet' })
-    expect(plan.filled).toHaveLength(18)
-    expect(plan.offers).toEqual([])
+    expect(plan.data).toMatchObject({ kind: 'trade', instrument: 'MES', direction: 'long', entryPrice: 610400, stopPrice: 609600, targetPrice: 612000, entryMin: 582, r: 200, outcome: 'win', contracts: 2, setup: null })
+    expect(plan.filled).toHaveLength(17)
+    // "think it was a silver bullet idk": a setup he is not sure of is asked, never filled.
+    expect(plan.offers.map((offer) => [offer.kind, offer.text])).toEqual([['reading', 'Silver Bullet?']])
   })
 
   it('offers the moment of logging only when no time was read, and taking it is by hand', () => {
@@ -167,7 +168,7 @@ describe('reading one trade', () => {
     // The words step already takes it out and keeps the rest, where its words are now.
     expect(again.saved.states).toEqual([])
     expect(again.saved.entryPrice).toBe(610400)
-    expect(again.saved.reader.applied).toHaveLength(17)
+    expect(again.saved.reader.applied).toHaveLength(16)
     expect(again.fills).toBe(false)
     expect(receiptLine(0, 1, true)).toBe('Read again. Took back 1 no longer in your words.')
   })

@@ -30,7 +30,8 @@ describe('the rows of one trade', () => {
   it('draws only the rows that hold something, each chip saying where it came from', () => {
     const rows = factRows(data, config, { ...extras, ruleChips: true })
     expect(rows.map((row) => row.id)).toEqual(['trade', 'prices', 'result', 'accounts', 'plan', 'mind', 'worked'])
-    expect(texts(data, 'trade')).toEqual(['MES', 'Long', '5m', 'Silver Bullet', 'Liquidity sweep', 'FVG 5m', 'MSS'])
+    // The setup he was not sure of ("think it was a silver bullet idk") is asked in the Not sure row, not drawn here.
+    expect(texts(data, 'trade')).toEqual(['MES', 'Long', '5m', 'Liquidity sweep', 'FVG 5m', 'MSS'])
     expect(texts(data, 'prices')).toEqual(['In 6104', '9:42', 'Stop 6096', 'Target 6120', 'Out 6120'])
     expect(texts(data, 'mind')).toEqual(['Calm'])
     const market = rows[0]!.facts[0]!
@@ -120,7 +121,7 @@ describe('what can still be added', () => {
     expect(choices.map((group) => group.row)).toEqual(['trade', 'prices', 'result', 'accounts', 'mind', 'mistakes'])
     expect(choices[0]!.choices.map((choice) => choice.label)).toEqual(['Market', 'Direction', 'Timeframe', 'Setup', 'Confluence', 'Bias', 'Session', 'Did not take it'])
     const full = read(SINGLE)
-    expect(addChoices(full).find((group) => group.row === 'trade')!.choices.map((choice) => choice.label)).toEqual(['Timeframe', 'Confluence', 'Bias', 'Session', 'Did not take it'])
+    expect(addChoices(full).find((group) => group.row === 'trade')!.choices.map((choice) => choice.label)).toEqual(['Timeframe', 'Setup', 'Confluence', 'Bias', 'Session', 'Did not take it'])
     expect(addChoices(full).find((group) => group.row === 'prices')!.choices.map((choice) => choice.label)).toEqual(['Time out', 'Day'])
     const run = read(REAL_NOTE)
     expect(addChoices(run).find((group) => group.row === 'prices')!.choices.map((choice) => choice.label)).toEqual(['Winners', 'Losers', 'Breakeven'])
