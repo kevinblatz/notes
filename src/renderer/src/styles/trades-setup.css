@@ -237,6 +237,43 @@
 .setup-select:focus {
   border-color: var(--accent);
 }
+/* A choice of a few (an account's kind, the breakeven band): drawn like the app's other menu
+   buttons, only its words and a small chevron at rest. */
+.setup-menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  height: 30px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.setup-menu-button:hover,
+.setup-menu-button[aria-expanded='true'] {
+  background: var(--line);
+}
+.setup-menu-button svg {
+  flex: none;
+  color: var(--ink-faint);
+}
+.setup-menu-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.setup-block .setup-menu-button {
+  margin-left: -7px;
+}
+.setup-field .setup-menu-button {
+  border-color: var(--line);
+  font-size: var(--ui-size);
+  font-weight: 400;
+}
 .setup-size {
   display: inline-flex;
   flex-direction: column;
