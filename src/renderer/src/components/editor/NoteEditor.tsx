@@ -498,7 +498,13 @@ export function NoteEditor({ view }: { view: NoteView }) {
         <MenuList
           onDone={closeMenu}
           keepFocus={!menu?.keyboard}
-          entries={[...spellingEntries(spelling, (replacement) => spelling && replaceWord(spelling, replacement)), ...editEntries(hasSelection, refocusText)]}
+          entries={[
+            ...spellingEntries(spelling, (replacement) => spelling && replaceWord(spelling, replacement)),
+            ...editEntries(hasSelection, refocusText),
+            { kind: 'separator' },
+            // The journal's code is fetched only when this is first used; the note is written and closed first.
+            { label: 'Log as a trade', onSelect: () => void import('../../trades/links/noteToTrade').then((module) => module.logNoteAsTrade(view.noteId)) }
+          ]}
         />
       </Popover>
     </section>

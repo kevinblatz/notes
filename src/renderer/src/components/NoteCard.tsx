@@ -4,7 +4,7 @@
  * selection keep their normal behaviour. Pinning gives a small "pressed in" pop.
  */
 import { useDraggable } from '@dnd-kit/core'
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronsDownUp, ChevronsUpDown, Ellipsis, GripVertical, Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChartCandlestick, ChevronsDownUp, ChevronsUpDown, Ellipsis, GripVertical, Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
 import { memo, useCallback, useEffect, useRef, useState, type AnimationEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { noteLabel } from '@shared/content'
 import type { MoveDirection } from '@shared/layout'
@@ -133,6 +133,8 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
       icon: note.collapsed ? <ChevronsUpDown size={15} /> : <ChevronsDownUp size={15} />,
       onSelect: () => setCollapsed(note.id, !note.collapsed)
     },
+    // The journal's code is fetched only when this is first used.
+    { label: 'Log as a trade', icon: <ChartCandlestick size={15} />, onSelect: () => void import('../trades/links/noteToTrade').then((module) => module.logNoteAsTrade(note.id)) },
     { kind: 'separator' },
     { label: 'Move up', icon: <ArrowUp size={15} />, hint: 'Alt+↑', onSelect: () => move('up') },
     { label: 'Move down', icon: <ArrowDown size={15} />, hint: 'Alt+↓', onSelect: () => move('down') },

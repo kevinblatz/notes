@@ -214,3 +214,13 @@ export function pairedPictures(left: Pick<EntryData, 'shots'>, right: Pick<Entry
   }
   return { left: pick(left), right: pick(right) }
 }
+
+/** "Wed Nov 25 · MES long · Silver Bullet": the day and the trade, as the entry page heads it. */
+export function titleOf(data: EntryData, config: JournalConfig, today: string): string {
+  const parts = [dayLabel(data.day, today)]
+  const what = [data.instrument ?? '', data.direction ?? ''].filter(Boolean).join(' ')
+  if (what) parts.push(what)
+  if (data.setup) parts.push(labelOf('setup', data.setup, { config, today }))
+  if (data.missed) parts.push('didn’t take it')
+  return parts.join(' · ')
+}
