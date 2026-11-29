@@ -2752,6 +2752,11 @@ class Read {
       if (['lost', 'won', 'loss', 'win'].includes(first.norm) && hit.start === hit.end && after && after.kind === 'num') continue
       if (['green', 'red'].includes(first.norm) && hit.start === hit.end && !(before && ['closed', 'finished', 'ended', 'was', 'went', 'stayed', 'day'].includes(before.norm))) continue
       if (['paid', 'printed', 'banked', 'worked', 'win', 'loss', 'lost', 'won'].includes(first.norm) && hit.start === hit.end && this.clauseToks(hit.start).some((tok) => (S.marketSubjects.has(tok.norm) || S.structure.has(tok.norm) || !!this.hitAt(tok.i, 'conf')) && tok.i < hit.start && hit.start - tok.i <= 2)) continue
+      // "target 6102, hit it": "it" is the target only when the last price word before it is one.
+      if (hit.id === 'win' && this.toks.slice(hit.start, hit.end + 1).map((tok) => tok.norm).join(' ') === 'hit it') {
+        const word = this.toks.slice(0, hit.start).reverse().find((tok) => tok.sentence === first.sentence && (S.stopCues.has(tok.norm) || S.targetCues.has(tok.norm)))
+        if (!word || !S.targetCues.has(word.norm)) continue
+      }
       const r = this.rValues.find((value) => value.tok.clause === first.clause && !usedR.has(value.tok.i))
       if (r) usedR.add(r.tok.i)
       const toks = []

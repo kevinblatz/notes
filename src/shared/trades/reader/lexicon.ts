@@ -266,7 +266,8 @@ export const DEFAULT_MISTAKES: ListItem[] = [
  * with that id is offered, never filled.
  */
 export const MISTAKE_MAYBE: Record<string, string> = {
-  oversized: 'sized up|sizing up|upped size|upped my size|upped the size|went heavier|bigger size|added size'
+  oversized: 'sized up|sizing up|upped size|upped my size|upped the size|went heavier|bigger size|added size',
+  'no-plan': "no confluence|zero confluence|no real reason|idk why i took|don't know why i took|dont know why i took|no idea why i took"
 }
 /** "forced 3 trades", "forcing a few entries": trades that were not there (the "No plan" mistake). */
 export const FORCE_VERBS = 'forced|forcing|force'
@@ -344,7 +345,7 @@ export const RULE_NEGATORS = "no|not|never|don't|dont|didn't|didnt|did not|witho
 export const RULE_STOPWORDS = 'the|a|an|my|to|for|of|as|i|is|was|be|in|on|at|and|or|did|do|it|that|this|with|before|after|only|always|every|any|all|when|then|than|into|out|up|down|have|has|had|take|took|taking|get|got|per|day|made|make'
 
 export const OUTCOME = {
-  win: "winner|won|win|tp hit|hit tp|hit my tp|hit target|hit my target|target hit|hit the target|full tp|took profit|took profits|tp'd|tpd|tped|tp'ed|paid|printed|banked|worked|worked out|played out|green|closed green|hit tp1|tp1 hit|tp2 hit|hit tp2|ran to target|ran to tp|reached target",
+  win: "hit it|winner|won|win|tp hit|hit tp|hit my tp|hit target|hit my target|target hit|hit the target|full tp|took profit|took profits|tp'd|tpd|tped|tp'ed|paid|printed|banked|worked|worked out|played out|green|closed green|hit tp1|tp1 hit|tp2 hit|hit tp2|ran to target|ran to tp|reached target",
   loss: "stopped out|got stopped|was stopped|stopped for|stopped on|stop hit|hit my stop|hit stop|hit the stop|sl hit|hit sl|full stop|loser|loss|lost|took the l|took an l|took a l|didn't work|red|closed red|full loss|stop out|stopout|wicked out|got wicked out|tagged my stop|tagged the stop|stopped me|stopped me out",
   breakeven:
     "breakeven|break even|b/e|scratch|scratched|stopped out at be|stopped at be|stopped out at breakeven|stopped at breakeven|got stopped at be|got stopped out at be|stopped out be|got out at be|out at be|closed at be|be trade|went be|ended be|be'd|at be|at breakeven|for be|stopped at entry|got stopped at entry|stopped out at entry|got stopped out at entry|stopped at my entry|out at entry|closed at entry|out for nothing"
