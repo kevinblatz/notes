@@ -66,8 +66,12 @@ function moment(ms: number | null, zone: string): Cell {
   return text(`${clock.date} ${clockText(clock.minutes)}`)
 }
 
+/** A leg's money, as the journal counts it: something he watched and did not take has none. */
+const netOfRow = (leg: Leg, data: EntryData): number | null => (data.missed ? null : legNet(leg, data)?.cents ?? null)
+
 /** How a leg's net is known, or why it has none. */
 function netBasis(leg: Leg, data: EntryData): string {
+  if (data.missed) return 'not taken'
   if (leg.status === 'skipped') return 'skipped'
   if (leg.status === 'copier-missed') return 'copier missed'
   const net = legNet(leg, data)
@@ -118,7 +122,7 @@ const COLUMNS: ReadonlyArray<readonly [string, (row: Row) => Cell]> = [
   ['firm', (row) => text(row.leg === null ? null : row.leg.accountId === null ? row.leg.unnamed?.firm : accountOf(row)?.firm)],
   ['accounts in row', ({ leg }) => (leg === null ? NO_CELL : count(legAccounts(leg)))],
   ['contracts', ({ data, leg }) => count(leg === null ? data.contracts : legContracts(leg, data))],
-  ['net', ({ data, leg }) => dollars(leg === null ? null : legNet(leg, data)?.cents ?? null)],
+  ['net', ({ data, leg }) => dollars(leg === null ? null : netOfRow(leg, data))],
   ['net basis', ({ data, leg }) => (leg === null ? NO_CELL : text(netBasis(leg, data)))],
   ['fees', ({ leg }) => dollars(leg?.feesCents ?? null)],
   ['plan followed', ({ data }) => (planOf(data).answered === 0 ? NO_CELL : count(planOf(data).followed))],
