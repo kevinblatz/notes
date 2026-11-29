@@ -44,8 +44,10 @@ export function filterChoices(facets: readonly Facet[], query: string, dimension
   const sections: ChoiceSection[] = []
   let room = MAX_CHOICES
   for (const dim of FILTER_ORDER) {
-    const all = byDim.get(dim)
-    if (!all || room <= 0) continue
+    const found = byDim.get(dim)
+    if (!found || room <= 0) continue
+    // "No setup" and its like are offered after the values that say something.
+    const all = [...found.filter((facet) => facet.key !== 'none'), ...found.filter((facet) => facet.key === 'none')]
     const name = dimensionName(dim)
     let choices: Facet[]
     let more = 0
@@ -82,4 +84,15 @@ export function pickFilterValue(filters: readonly Filter[], dim: Dimension, key:
   const now = filters.find((filter) => filter.dim === dim && filter.not === not)
   if (!now) return { dim, values: [key], not }
   return { dim, values: now.values.includes(key) ? now.values.filter((value) => value !== key) : [...now.values, key], not }
+}
+
+/**
+ * The lens's filters after a value is picked: the picked filter stays where it was in the row
+ * of chips (a new one goes last), and a filter left with no value is gone.
+ */
+export function pickedFilters(filters: readonly Filter[], dim: Dimension, key: string, not: boolean): Filter[] {
+  const next = pickFilterValue(filters, dim, key, not)
+  const at = filters.findIndex((filter) => filter.dim === dim && filter.not === not)
+  if (at === -1) return [...filters, next]
+  return next.values.length === 0 ? filters.filter((_, index) => index !== at) : filters.map((filter, index) => (index === at ? next : filter))
 }

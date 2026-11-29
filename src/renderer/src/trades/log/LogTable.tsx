@@ -64,7 +64,11 @@ export function TableHead({ fit, sort }: { fit: Fit; sort: readonly SortKey[] })
               >
                 <span>{spec.label}</span>
                 {state ? state.dir === 'desc' ? <ArrowDown size={12} aria-hidden="true" /> : <ArrowUp size={12} aria-hidden="true" /> : null}
-                {state?.place ? <span className="log-sort-place">{state.place}</span> : null}
+                {state?.place ? (
+                  <span className="log-sort-place" aria-hidden="true">
+                    {state.place}
+                  </span>
+                ) : null}
               </button>
             )}
           </span>
@@ -96,7 +100,7 @@ export interface GroupRowProps {
 export const GroupRow = memo(function GroupRow({ group, dim, unit, today, rowIndex, tabbable, plain }: GroupRowProps) {
   const label = dim === 'day' && group.key === today ? `Today · ${group.label}` : group.label
   return (
-    <div className="log-group" role={plain ? 'presentation' : 'row'} aria-rowindex={rowIndex} data-testid="log-group" data-group={group.key}>
+    <div className="log-group" role={plain ? 'presentation' : 'row'} aria-rowindex={rowIndex} data-testid="log-group-head" data-group={group.key}>
       <span role={plain ? undefined : 'gridcell'} className="log-group-text">
         <span className="log-group-label">{label}</span>
         <span className="log-group-summary">{summaryLine(group.summary, unit)}</span>

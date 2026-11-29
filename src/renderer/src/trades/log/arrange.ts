@@ -246,9 +246,12 @@ export const TILE_GAP = 10
 /** The two lines under a tile's picture, and its frame. */
 export const TILE_TEXT = 54
 
-/** How many tiles across: two up to 899 px, three up to 1279, four from 1280. */
+/**
+ * How many tiles across, for the Log's own width (the window less a scrollbar): two in a
+ * narrow window, three from about 900 px, four from a 1280 px window.
+ */
 export function tileColumns(width: number): number {
-  return width >= 1280 ? 4 : width >= 900 ? 3 : 2
+  return width >= 1260 ? 4 : width >= 880 ? 3 : 2
 }
 
 /** A tile's height for the width it gets: a 16:10 picture and its two lines. */

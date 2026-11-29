@@ -8,7 +8,7 @@ import { facetCounts, groupContext } from '@shared/trades/query'
 import type { Filter, SavedView } from '@shared/trades/types'
 import { dimensionName } from '../../../src/renderer/src/trades/format'
 import { coverShot, firstWords, rowFacts, rowSaid, tileLine, tradesText } from '../../../src/renderer/src/trades/log/facts'
-import { filterChoices, hasFilterValue, pickFilterValue, UNTYPED_PER_DIMENSION } from '../../../src/renderer/src/trades/log/filters'
+import { filterChoices, hasFilterValue, pickedFilters, pickFilterValue, UNTYPED_PER_DIMENSION } from '../../../src/renderer/src/trades/log/filters'
 import { viewName, withoutView, withRenamedView, withRestoredView, withSavedView } from '../../../src/renderer/src/trades/log/views'
 import { contextFor, entry, journal, money, rules, trade } from './fixtures'
 
@@ -170,6 +170,24 @@ describe('+ Filter', () => {
     expect(pickFilterValue([first], 'setup', 'judas', true)).toEqual({ dim: 'setup', values: ['judas'], not: true })
     expect(hasFilterValue([first], 'setup', 'silver-bullet', false)).toBe(true)
     expect(hasFilterValue([first], 'setup', 'silver-bullet', true)).toBe(false)
+  })
+
+  it('the row of chips keeps its order: a picked filter stays in place, a new one goes last, an emptied one leaves', () => {
+    const setup: Filter = { dim: 'setup', values: ['silver-bullet'], not: false }
+    const result: Filter = { dim: 'outcome', values: ['loss'], not: true }
+    const both = [setup, result]
+    expect(pickedFilters(both, 'setup', 'judas', false)).toEqual([{ dim: 'setup', values: ['silver-bullet', 'judas'], not: false }, result])
+    expect(pickedFilters(both, 'kind', 'missed', true)).toEqual([setup, result, { dim: 'kind', values: ['missed'], not: true }])
+    expect(pickedFilters(both, 'setup', 'silver-bullet', false)).toEqual([result])
+    // The same dimension in the other sense is a filter of its own.
+    expect(pickedFilters(both, 'outcome', 'loss', false)).toEqual([setup, result, { dim: 'outcome', values: ['loss'], not: false }])
+  })
+
+  it('values with nothing to say ("No setup") are offered after the others', () => {
+    const none = trade('none', 100)
+    const some = [...entries, none, trade('none-2', 100), trade('none-3', 100)]
+    const section = filterChoices(facetCounts(some, contextFor(some, config)), '', dimensionName).find((each) => each.dim === 'setup')!
+    expect(section.choices.map((facet) => facet.key)).toEqual(['silver-bullet', 'judas', 'none'])
   })
 })
 

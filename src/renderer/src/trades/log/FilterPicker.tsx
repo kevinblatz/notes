@@ -9,32 +9,48 @@
  */
 import { Check } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import type { Facet } from '@shared/trades/query'
+import { facetCounts, filterEntries, type Facet } from '@shared/trades/query'
 import { Popover, Segmented } from '../../components/ui'
 import { announce } from '../../state/actions'
-import { addFilter, removeFilter } from '../actions'
+import { setLens } from '../actions'
 import { dimensionName } from '../format'
-import { useLens, useLensFacets } from '../select'
+import { useAllEntries, useLens, useLensFacets, useQueryContext } from '../select'
 import { getTrades } from '../store'
-import { filterChoices, hasFilterValue, pickFilterValue } from './filters'
+import { filterChoices, hasFilterValue, pickedFilters } from './filters'
 
 type Sense = 'is' | 'not'
 
 function pick(facet: Facet, not: boolean): void {
   const filters = getTrades().config.ui.lens.filters
-  const next = pickFilterValue(filters, facet.dim, facet.key, not)
-  const said = `${dimensionName(facet.dim)}: ${not ? 'not ' : ''}${facet.label}`
-  if (next.values.length === 0) {
-    removeFilter(filters.findIndex((filter) => filter.dim === facet.dim && filter.not === not))
-    announce(`Filter removed. ${said}.`)
-  } else {
-    addFilter(next)
-    announce(`Filter added. ${said}.`)
-  }
+  const next = pickedFilters(filters, facet.dim, facet.key, not)
+  setLens({ filters: next })
+  announce(`${next.length < filters.length || hasFilterValue(filters, facet.dim, facet.key, not) ? 'Filter value removed' : 'Filter added'}. ${dimensionName(facet.dim)}: ${not ? 'not ' : ''}${facet.label}.`)
+}
+
+/**
+ * The values to offer. For a dimension that already has a filter, its values are counted
+ * WITHOUT that filter: otherwise "Setup: Silver Bullet" would leave no other setup to add
+ * beside it. Every other dimension is counted over the entries showing.
+ */
+function useChoosableFacets(): Facet[] {
+  const showing = useLensFacets()
+  const all = useAllEntries()
+  const lens = useLens()
+  const ctx = useQueryContext()
+  return useMemo(() => {
+    const filtered = [...new Set(lens.filters.map((filter) => filter.dim))]
+    if (filtered.length === 0) return showing
+    const facets = showing.filter((facet) => !filtered.includes(facet.dim))
+    for (const dim of filtered) {
+      const without = { ...lens, filters: lens.filters.filter((filter) => filter.dim !== dim) }
+      facets.push(...facetCounts(filterEntries(all, without, ctx), ctx, [dim]))
+    }
+    return facets
+  }, [showing, all, lens, ctx])
 }
 
 export function FilterPicker({ anchor, onClose }: { anchor: HTMLElement | null; onClose: () => void }) {
-  const facets = useLensFacets()
+  const facets = useChoosableFacets()
   const filters = useLens().filters
   const [query, setQuery] = useState('')
   const [sense, setSense] = useState<Sense>('is')

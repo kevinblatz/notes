@@ -203,8 +203,9 @@ describe('the list', () => {
     expect(flat.items.map((item) => (item.kind === 'tiles' ? item.entries.length : 0))).toEqual([2, 1])
   })
 
-  it('two tiles across up to 899 px, three to 1279, four from 1280; a tile is a 16:10 picture and two lines', () => {
-    expect([420, 680, 899, 900, 1279, 1280, 1920].map(tileColumns)).toEqual([2, 2, 2, 3, 3, 4, 4])
+  it('two tiles across in a narrow window, three from about 900 px, four from a 1280 px window; a tile is a 16:10 picture and two lines', () => {
+    // Widths of the Log itself: the window less an 11 px scrollbar.
+    expect([409, 669, 879, 880, 949, 1259, 1269, 1909].map(tileColumns)).toEqual([2, 2, 2, 3, 3, 3, 4, 4])
     expect(tileHeight(680, 2)).toBe(Math.round(((680 - 24 - 10) / 2) * 0.625) + 54)
     expect(tileHeight(0, 2)).toBeGreaterThan(100)
   })

@@ -56,11 +56,6 @@ export const Tile = memo(function Tile({ entry, group, ctx, unit, selected, with
           <Mark mark={facts.mark} run={facts.run} />
           {facts.missed ? <span className="log-tile-quiet">Not taken</span> : <Num strong>{figure}</Num>}
           {alsoR ? <span className="log-tile-quiet log-figure">{alsoR}</span> : null}
-          {facts.plan ? (
-            <span className="log-tile-quiet" title={facts.planSaid}>
-              plan {facts.plan}
-            </span>
-          ) : null}
           <span className="log-tile-dots" title={facts.accountsSaid}>
             <AccountDots dots={facts.dots} max={4} />
           </span>

@@ -43,9 +43,11 @@
   margin-left: -8px;
 }
 .log-bar-end {
-  flex: 1;
+  /* Never squeezed under the left group: when both do not fit one line, this group takes the next. */
+  flex: 1 0 auto;
   justify-content: flex-end;
   gap: 6px;
+  max-width: 100%;
 }
 .log-bar-button {
   display: inline-flex;
@@ -351,17 +353,26 @@
   border-bottom: 1px solid var(--line-strong);
 }
 .log-group-text {
+  display: flex;
   flex: 1;
+  align-items: baseline;
+  gap: 10px;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The name gives way last: a long setup name is cut only once the summary has gone. */
 .log-group-label {
-  margin-right: 10px;
+  flex: 0 1 auto;
+  min-width: 48px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: 600;
 }
 .log-group-summary {
+  flex: 1 100 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--ink-soft);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
@@ -469,11 +480,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* One line: what does not fit a narrow tile wraps out of sight instead of spilling over its edge. */
 .log-tile-result {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 0 8px;
   min-width: 0;
+  height: 18px;
+  overflow: hidden;
+  line-height: 18px;
   white-space: nowrap;
 }
 .log-tile-result .mark {
