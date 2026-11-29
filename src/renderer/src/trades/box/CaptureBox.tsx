@@ -30,6 +30,7 @@ import { ruleFromWords, setByHand } from '@shared/trades/reader/apply'
 import type { AccountKind, DayKey, Entry, EntryData } from '@shared/trades/types'
 import { SpellTextArea } from '../../components/SpellInput'
 import { Segmented } from '../../components/ui'
+import { api } from '../../lib/api'
 import { useEscape } from '../../lib/escape'
 import { ACCEPT_ATTRIBUTE, imageFilesFrom } from '../../lib/images'
 import { loadSpelling, useSpeller } from '../../lib/spelling'
@@ -95,8 +96,8 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   const dayButton = useRef<HTMLButtonElement>(null)
   /** Enter is being handled: a second press waits its turn. */
   const working = useRef(false)
-  const pointerInside = useRef(false)
-  const tabAt = useRef(-1000)
+  /** When Ctrl+N or the log-trade hotkey was last pressed: the caret arriving right after starts a new entry. */
+  const newEntryAt = useRef(-1000)
 
   const [text, setText] = useState(draftText)
   const [focused, setFocused] = useState(false)
@@ -154,14 +155,17 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
     const loadedSpeller = await loadSpelling({ urgent: true }).catch(() => null)
     const now = entryById(id)
     if (!now) return false
-    const plan = planReading({ id, data: { ...now.data, rawText: typed } }, config$(), Object.values(getTrades().entries), loadedSpeller)
-    const filled = plan.filled.length
-    const label = filled > 0 ? filledLabel(filled) : 'Read your words again'
+    const read = (data: EntryData) => planReading({ id, data: data.rawText === typed ? data : { ...data, rawText: typed } }, config$(), Object.values(getTrades().entries), loadedSpeller)
     const base = now.data
-    const saved = updateEntry(id, (data) => (data === base ? plan.data : planReading({ id, data: { ...data, rawText: typed } }, config$(), Object.values(getTrades().entries), loadedSpeller).data), filled > 0 || again ? { undoLabel: label } : {})
+    const plan = read(base)
+    const filled = plan.filled.length
+    const label = filledLabel(filled)
+    // His words first (and what they no longer say taken out); then the fill, as the one step Undo takes back.
+    let saved = updateEntry(id, (data) => (data === base ? plan.saved : read(data).saved))
+    if (plan.fills) saved = updateEntry(id, (data) => (data === plan.saved ? plan.data : read(data).data), filled > 0 ? { undoLabel: label } : {})
     flashKeys(id, plan.filled.map((suggestion) => suggestion.key))
     const text = typed.trim() === '' ? 'Saved your picture.' : receiptLine(filled, plan.withdrawn.length, again)
-    setReceipt((shown) => (shown && shown.id === id ? { ...shown, line: text, undo: filled > 0 ? label : null } : { id, line: text, undo: filled > 0 ? label : null, before: base }))
+    setReceipt({ id, line: text, undo: filled > 0 ? label : null, before: plan.saved })
     const ok = await saved
     if (!ok) setNote(NOT_SAVED)
     return ok
@@ -331,27 +335,41 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
     }
   }
 
-  const onFieldFocus = (event: React.FocusEvent<HTMLTextAreaElement>): void => {
-    setFocused(true)
-    // The caret was put here from outside (Ctrl+N, the hotkey) while an earlier receipt was
-    // still showing: that is the start of a new entry, never more words for the old one.
-    const fromInside = event.relatedTarget instanceof Node && root.current?.contains(event.relatedTarget)
-    const byHand = pointerInside.current || event.timeStamp - tabAt.current < 120
-    pointerInside.current = false
-    if (receiptRef.current && !fromInside && !byHand && !working.current) {
-      void keepReceiptWords()
-      fold()
-    }
+  // Ctrl+N and the log-trade hotkey mean "a new entry". While an earlier receipt is still showing
+  // in the Log's box, the caret they bring must never add words to that older entry: the receipt
+  // folds first (anything typed into it and not read yet is saved into it).
+  const startFresh = (): void => {
+    newEntryAt.current = -1000
+    if (!receiptRef.current || working.current) return
+    void keepReceiptWords()
+    fold()
   }
-  // Which key brought the keyboard here is only known at the window: Tab is him walking, anything else is the app.
+  const startFreshRef = useRef(startFresh)
+  startFreshRef.current = startFresh
   useEffect(() => {
-    if (!receipt) return
+    if (!receipt || variant !== 'inline') return
+    const expect = (): void => {
+      // The app answers the same press by putting the caret here: before this runs, or right after.
+      if (document.activeElement === field.current) startFreshRef.current()
+      else newEntryAt.current = performance.now()
+    }
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Tab') tabAt.current = event.timeStamp
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'n' && document.activeElement !== field.current) expect()
     }
     window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [receipt])
+    const off = api.on('hotkey', (event) => {
+      if (event.action === 'logTrade') expect()
+    })
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      off()
+    }
+  }, [receipt, variant])
+
+  const onFieldFocus = (): void => {
+    setFocused(true)
+    if (performance.now() - newEntryAt.current < 200) startFresh()
+  }
 
   const onFieldPoint = (event: ReactMouseEvent<HTMLTextAreaElement>): void => {
     if (!receipt || pieces.length === 0) return
@@ -435,9 +453,6 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
       data-variant={variant}
       data-receipt={receipt?.id}
       onPaste={onPaste}
-      onPointerDownCapture={() => {
-        pointerInside.current = true
-      }}
       onKeyDown={onRootKeyDown}
     >
       <div className="box-frame">
@@ -459,10 +474,7 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
             if (note) setNote(null)
           }}
           onFocus={onFieldFocus}
-          onBlur={() => {
-            setFocused(false)
-            pointerInside.current = false
-          }}
+          onBlur={() => setFocused(false)}
           onKeyDown={onKeyDown}
           onSelect={(event) => {
             // The caret among words that were read lights their chips, as the pointer does.
@@ -622,10 +634,11 @@ function OfferChip({ offer, index, onTake, onDrop, onKey, onPoint }: { offer: Of
     <span className="chip is-unsure has-remove receipt-offer" data-state="unsure" data-offer={index} data-kind={offer.kind} data-testid="offer" onKeyDown={onKey}>
       {offer.choices ? (
         <>
+          {offer.lead ? <span className="receipt-lead">{offer.lead}</span> : null}
           {offer.choices.map((choice, at) => (
             <span key={choice.key} className="receipt-choice">
               {at > 0 ? <span className="receipt-or">or</span> : null}
-              <button type="button" className="chip-main" data-first-choice={at === 0 ? '' : undefined} aria-label={`${choice.label} (press ${at + 1})`} title={`Press ${at + 1}`} onClick={() => onTake(choice.key)} {...point}>
+              <button type="button" className="chip-main" data-first-choice={at === 0 ? '' : undefined} aria-label={`${offer.lead ? `${offer.lead} ` : ''}${choice.label} (press ${at + 1})`} title={`Press ${at + 1}`} onClick={() => onTake(choice.key)} {...point}>
                 <span className="chip-text">{choice.label}</span>
               </button>
             </span>

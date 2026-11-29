@@ -227,6 +227,14 @@
   color: var(--ink-faint);
   font-size: 12px;
 }
+.receipt-lead {
+  min-width: 0;
+  padding-left: 9px;
+  overflow: hidden;
+  color: var(--ink-soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .receipt-choice + .receipt-or {
   margin: 0 5px 0 -5px;
 }

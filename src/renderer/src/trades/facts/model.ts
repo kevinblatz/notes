@@ -188,15 +188,17 @@ export function legDots(data: EntryData, config: Pick<JournalConfig, 'accounts'>
   return dots
 }
 
-/** The net of the whole entry as the Result row shows it; null when unknown or when the lens hides dollars. */
+/**
+ * The net of the whole entry as the Result row shows it; null when unknown or when the lens hides
+ * dollars. Always in ink, also when it is worked out from the prices: its arithmetic is one click away.
+ */
 export function netFact(data: EntryData, config: Pick<JournalConfig, 'accounts' | 'groups'>, unit: Unit): Fact | null {
   const net = entryNet(data, { type: 'all' }, config)
   const written = net.known ? money(net.cents, unit) : null
   if (!written) return null
   const key = moneyKeyOf(data)
-  const typed = data.legs.some((leg) => leg.status === 'taken' && leg.netCents !== null)
   const notes = [net.accountResults > 1 ? `across ${net.accountResults} accounts` : '', net.beforeFees ? 'before fees' : '', net.partial ? 'so far' : ''].filter(Boolean)
-  return { id: 'net', field: 'legs', text: notes.length > 0 ? `${written} ${notes.join(', ')}` : written, state: key ? 'words' : typed ? 'plain' : 'dim', key, figure: true }
+  return { id: 'net', field: 'legs', text: notes.length > 0 ? `${written} ${notes.join(', ')}` : written, state: key ? 'words' : 'plain', key, figure: true }
 }
 
 function resultFacts(data: EntryData, config: JournalConfig): Fact[] {

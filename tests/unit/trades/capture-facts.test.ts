@@ -10,7 +10,7 @@ import { speller } from './harness'
 const NOW = Date.UTC(2026, 10, 27, 15, 30)
 const account = (id: string, name: string, patch: Partial<Account> = {}): Account => ({ id, name, firm: 'Apex', kind: 'evaluation', sizeCents: 5_000_000, color: 'blue', archived: false, ...patch })
 const config: JournalConfig = { ...defaultJournalConfig(), accounts: [account('e1', 'Eval 1'), account('e2', 'Eval 2', { color: 'violet' }), account('e3', 'Eval 3', { color: 'pink' }), account('pa', 'PA 1', { kind: 'funded', color: 'amber' })] }
-const extras = { today: '2026-11-27', unit: 'money' as const, tells: [] as string[] }
+const extras: { today: string; unit: 'money' | 'r'; tells: string[] } = { today: '2026-11-27', unit: 'money', tells: [] }
 
 function counter(): { newId: () => string } {
   let next = 0
@@ -50,7 +50,7 @@ describe('the rows of one trade', () => {
 
   it('says the accounts in one line and shows the arithmetic math.ts did', () => {
     expect(accountsLine(data, config, 'money')).toBe('Eval 1, Eval 2, Eval 3 × 2 MES, +$160 each')
-    expect(netFact(data, config, 'money')).toMatchObject({ text: '+$480 across 3 accounts, before fees', state: 'dim', key: null })
+    expect(netFact(data, config, 'money')).toMatchObject({ text: '+$480 across 3 accounts, before fees', state: 'plain', key: null })
     expect(netArithmetic(data, config)).toEqual(['16 pts × $5 × 2 × 3 accounts = +$480, before fees'])
     // The size is in the line, so it is not said twice.
     expect(texts(data, 'accounts')).toEqual(['Eval 1, Eval 2, Eval 3 × 2 MES, +$160 each'])

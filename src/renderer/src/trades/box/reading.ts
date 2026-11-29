@@ -2,8 +2,9 @@
  * The reading step behind Enter in the box, as plain functions (no React, no store).
  *
  * From an entry that already holds his words, the config, the other entries and the word list:
- *   planReading   what the reading would do: the recipe `updateEntry` runs, how many values it
- *                 fills ("Filled 10 from your words"), and what it is not sure about.
+ *   planReading   what the reading would do, as the two recipes `updateEntry` runs (his words
+ *                 saved; then the fill, which is the one undo step), how many values it fills
+ *                 ("Filled 10 from your words"), and what it is not sure about.
  *   offersOf      the "Not sure" row of an entry as it stands now (the same reading, nothing changed).
  *   takeOffer / dropOffer   what taking or dropping one "Not sure" chip does to the entry.
  *   wordPieces    the paragraph cut at the edges of the words behind each filled value, so the
@@ -14,7 +15,7 @@
  */
 import type { Speller } from '@shared/spelling'
 import { journalClock } from '@shared/trades/time'
-import { applySuggestions, chooseAlternative, dismissSuggestion, provenanceOf, readInto, setByHand, takeBack, type ApplyOptions } from '@shared/trades/reader/apply'
+import { applySuggestions, chooseAlternative, dismissSuggestion, provenanceOf, readInto, setByHand, takeBack, withdrawKeys, type ApplyOptions } from '@shared/trades/reader/apply'
 import { readerContext } from '@shared/trades/reader/context'
 import { readEntry, reconcile, type Suggestion } from '@shared/trades/reader/read'
 import type { Entry, EntryData, JournalConfig, Span } from '@shared/trades/types'
@@ -27,6 +28,8 @@ export interface Offer {
   text: string
   /** Two readings the words allow, picked with 1 and 2; null when there is one. */
   choices: Array<{ key: string; label: string }> | null
+  /** What the two readings are about, when their own words do not say ("Waited for the killzone:"). */
+  lead: string | null
   /**
    *   reading       an ordinary reading at medium confidence
    *   run           "Looks like 2 trades. Log as a run?"
@@ -40,12 +43,19 @@ export interface Offer {
 }
 
 export interface ReadPlan {
-  /** For `updateEntry`: the reading, done on whatever data it is handed. */
-  recipe: (data: EntryData) => EntryData
-  /** The entry after the reading. */
+  /**
+   * The entry with his words saved and nothing new filled: what was read before is kept where
+   * its words still are (with fresh positions), a value whose words are gone is withdrawn, and
+   * the write-up is rebuilt. This is what Undo of the fill goes back to.
+   */
+  saved: EntryData
+  /** The entry after the reading: `saved` plus what this reading fills. */
   data: EntryData
-  /** True when the reading changes anything at all (a fill, a withdrawal, the write-up). */
-  changes: boolean
+  /** For `updateEntry`, in this order: first the words (no undo step), then the fill (ONE undo step). */
+  saveRecipe: (data: EntryData) => EntryData
+  fillRecipe: (data: EntryData) => EntryData
+  /** True when the fill step changes anything (a value, a default that depends on the words). */
+  fills: boolean
   /** Values this reading put in. */
   filled: Suggestion[]
   /** Keys whose words are gone: their values were taken back out. */
@@ -87,12 +97,20 @@ function offerText(suggestion: Suggestion, reading: readonly Suggestion[]): stri
   return `${suggestion.label.replace(/[?.]+$/, '')}?`
 }
 
+/** A rule's answer in the journal's own words: a rule is followed or "not this time", never "broken". */
+const answerWords = (key: string, label: string): string => (key.endsWith(':broken') ? 'Not this time' : key.endsWith(':followed') ? 'Followed' : label)
+
 function offerOf(suggestion: Suggestion, reading: readonly Suggestion[]): Offer {
-  const choices = suggestion.alternatives && suggestion.alternatives.length > 0 ? suggestion.alternatives.slice(0, 2).map((alternative) => ({ key: alternative.key, label: alternative.label })) : null
+  const rule = suggestion.field === 'rule'
+  const choices = suggestion.alternatives && suggestion.alternatives.length > 0 ? suggestion.alternatives.slice(0, 2).map((alternative) => ({ key: alternative.key, label: rule ? answerWords(alternative.key, alternative.label) : alternative.label })) : null
+  // "Rule text: followed or broken?" names the rule before the colon.
+  const colon = suggestion.label.lastIndexOf(':')
+  const lead = rule && colon > 0 ? `${suggestion.label.slice(0, colon)}:` : null
   return {
     key: suggestion.key,
-    text: offerText(suggestion, reading),
+    text: rule && lead ? `${lead} ${choices ? `${choices.map((choice) => choice.label.toLowerCase()).join(' or ')}` : answerWords(suggestion.key, suggestion.label.slice(colon + 1).trim()).toLowerCase()}?` : offerText(suggestion, reading),
     choices,
+    lead: choices ? lead : null,
     kind: suggestion.field === 'kind' ? 'run' : suggestion.field === 'newRule' ? 'rule' : 'reading',
     spans: suggestion.spans,
     suggestion
@@ -112,6 +130,7 @@ function loggedTimeOffer(data: EntryData, asked: readonly Suggestion[], config: 
     key: LOGGED_TIME_KEY,
     text: `${label}?`,
     choices: null,
+    lead: null,
     kind: 'logged-time',
     spans: [],
     suggestion: { key: LOGGED_TIME_KEY, field: 'entryTime', value: minutes, label, confidence: 'medium', spans: [], why: 'logged' }
@@ -135,13 +154,23 @@ function offersFrom(data: EntryData, asked: readonly Suggestion[], reading: read
  */
 export function planReading(entry: Pick<Entry, 'id' | 'data'>, config: JournalConfig, entries: readonly Entry[], speller: Speller | null, options?: ApplyOptions): ReadPlan {
   const context = readerContext(config, historyBefore(entry, entries), entry.data.loggedAt, speller)
-  const result = readInto(entry.data, context, config, options)
+  const steps = (data: EntryData): { saved: EntryData; result: ReturnType<typeof readInto> } => {
+    const result = readInto(data, context, config, options)
+    // The same reading without its new fills: withdrawals and what was kept, as apply.ts does them.
+    const asked = reconcile(result.reading, { dismissed: data.reader.dismissed, applied: data.reader.applied }, provenanceOf(data))
+    const saved = applySuggestions(withdrawKeys(data, asked.withdraw, config, options), asked.kept, config, options)
+    saved.writeUp = result.data.writeUp
+    return { saved, result }
+  }
   const before = entry.data
+  const { saved, result } = steps(before)
   return {
-    // The entry may have moved on by the time the recipe runs (a picture arrived): then it is read as it is then.
-    recipe: (data) => (data === before ? result.data : readInto(data, context, config, options).data),
+    saved,
     data: result.data,
-    changes: result.filled.length > 0 || result.withdrawn.length > 0 || !sameButSpans(before, result.data),
+    // The entry may have moved on by the time a recipe runs (a picture arrived): then it is read as it is then.
+    saveRecipe: (data) => (data === before ? saved : steps(data).saved),
+    fillRecipe: (data) => (data === saved ? result.data : readInto(data, context, config, options).data),
+    fills: result.filled.length > 0 || !sameButSpans(saved, result.data),
     filled: result.filled,
     withdrawn: result.withdrawn,
     offers: offersFrom(result.data, result.ask, result.reading.suggestions, config)

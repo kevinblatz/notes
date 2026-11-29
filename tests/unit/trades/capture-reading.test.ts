@@ -54,7 +54,6 @@ describe('reading the real note', () => {
       'pnl:140000/total'
     ])
     expect(filledLabel(plan.filled.length)).toBe('Filled 10 from your words')
-    expect(plan.changes).toBe(true)
     expect(plan.data).toMatchObject({ kind: 'run', day: '2026-11-25', setup: 'continuation', windowStartMin: 525, windowEndMin: 570, tradeCountMin: 4, tradeCountMax: 5, contracts: 10 })
     expect(plan.data.legs).toMatchObject([{ unnamed: { count: 3, kind: 'evaluation' }, netCents: 140000 }])
     // Nothing invented: no price, no direction, no time in, no outcome.
@@ -78,12 +77,16 @@ describe('reading the real note', () => {
     ])
   })
 
-  it('the recipe gives the same entry for the data it was planned on, and reads newer data as it is then', () => {
-    expect(plan.recipe(entry.data)).toBe(plan.data)
+  it('saves the words first and fills in a second step, so undoing the fill leaves his words', () => {
+    expect(plan.saved).toMatchObject({ rawText: REAL_NOTE, kind: 'trade', setup: null, legs: [], reader: { applied: [], dismissed: [] } })
+    expect(plan.saved.writeUp).toEqual(plan.data.writeUp)
+    expect(plan.fills).toBe(true)
+    expect(plan.saveRecipe(entry.data)).toBe(plan.saved)
+    expect(plan.fillRecipe(plan.saved)).toBe(plan.data)
+    // The entry moved on meanwhile (a picture arrived): it is read as it is then.
     const withPicture: EntryData = { ...entry.data, shots: [{ id: 's1', attachmentId: 'a1', role: 'entry', caption: '', width: 10, height: 10 }] }
-    const later = plan.recipe(withPicture)
-    expect(later.shots).toHaveLength(1)
-    expect(later.kind).toBe('run')
+    expect(plan.saveRecipe(withPicture)).toMatchObject({ kind: 'trade', shots: [{ id: 's1' }] })
+    expect(plan.fillRecipe(plan.saveRecipe(withPicture))).toMatchObject({ kind: 'run', shots: [{ id: 's1' }] })
   })
 
   it('choosing between two readings fills that one; the row is then worked out from the entry alone', () => {
@@ -161,13 +164,19 @@ describe('reading one trade', () => {
     const again = read(after(entry, { ...plan.data, rawText: SINGLE.replace('felt calm ', '') }))
     expect(again.withdrawn).toEqual(['mindset:calm'])
     expect(again.data.states).toEqual([])
+    // The words step already takes it out and keeps the rest, where its words are now.
+    expect(again.saved.states).toEqual([])
+    expect(again.saved.entryPrice).toBe(610400)
+    expect(again.saved.reader.applied).toHaveLength(17)
+    expect(again.fills).toBe(false)
     expect(receiptLine(0, 1, true)).toBe('Read again. Took back 1 no longer in your words.')
   })
 
   it('reading the same words again changes nothing', () => {
     const again = read(after(entry, plan.data))
-    expect(again.changes).toBe(false)
+    expect(again.fills).toBe(false)
     expect(again.filled).toEqual([])
+    expect(again.saved).toEqual(plan.data)
   })
 
   it('goes by the entries logged before it for the last instrument, never by later ones', () => {
