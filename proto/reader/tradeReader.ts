@@ -1,0 +1,2560 @@
+/**
+ * The trade reader (reference prototype for src/shared/tradeReader.ts): one messy paragraph in,
+ * a typed list of suggestions out. Pure, offline, deterministic: no AI service, no network.
+ *
+ *   1. lex        the app's own tokenizer and spelling corrector give the words (the stored text
+ *                 is never changed: every token keeps its offsets in the text as typed); numbers
+ *                 are read into typed quantities ("845-930", "+2r", "$1,400", "5mnq", "10am").
+ *   2. segment    sentences from the tokenizer, clauses at punctuation and at "but / then / so /
+ *                 because / and I ..." when there is none.
+ *   3. match      longest-first phrase matching against the alias tables, the trader's own lists
+ *                 and account names; ICT terms written out count as their codes.
+ *   4. modality   after NegEx / ConText: trigger words with a scope decide whether a mention is
+ *                 a fact, denied, a plan, a regret, a near miss, a hedge, missed, or a rule.
+ *   5. resolve    one resolver per field turns mentions into suggestions with a confidence;
+ *                 numbers get a role from their unit, their cue word, their order and whether
+ *                 they fit the instrument's price scale.
+ *
+ * It never invents: a value comes from words in the text (its `spans`), or it is not suggested.
+ */
+import { editDistance } from '@shared/dictionary'
+import { isInflectionOf, tokenize, wordsWithContext, type Speller, type WordContext } from '@shared/spelling'
+import { spelledOutTerms } from '@shared/tradingTerms'
+import { CONTRACTIONS, IRREGULAR_PAST, TOO_WORDS } from '@shared/wordFixes'
+import * as LX from './readerLexicon'
+import type { Account, AccountGroup, AccountKind, InstrumentInfo, ListItem, RuleItem } from './readerLexicon'
+
+// ---------------------------------------------------------------- what comes out
+
+/** high: goes straight into the field, marked "from your words". medium: offered, never filled. */
+export type Confidence = 'high' | 'medium'
+
+export interface Span {
+  /** Offsets in the text exactly as typed (UTF-16 units, as the editor counts). */
+  from: number
+  to: number
+}
+
+export type Field =
+  | 'kind' | 'date' | 'instrument' | 'direction' | 'bias' | 'session' | 'timeframe' | 'setup' | 'confluence'
+  | 'entryPrice' | 'stopPrice' | 'targetPrice' | 'exitPrice' | 'stopDistance' | 'resultPoints'
+  | 'entryTime' | 'exitTime' | 'window' | 'contracts' | 'accounts' | 'leg' | 'pnl' | 'risk' | 'r' | 'outcome'
+  | 'tradeCount' | 'winners' | 'losers' | 'breakevens' | 'mindset' | 'mistake' | 'rule' | 'rulesAll' | 'newRule'
+
+export interface AccountsValue {
+  /** How many accounts, when a number was given ("across 3 accounts", "both"). */
+  count: number | null
+  kind: AccountKind | null
+  firm: string | null
+  /** A size said in place of a name ("the 150k"), in dollars. */
+  size: number | null
+  /** The trader's own accounts, when the words pin them down; null when only a count or a kind is known. */
+  ids: string[] | null
+}
+
+export interface Alternative {
+  key: string
+  value: unknown
+  label: string
+}
+
+export interface Suggestion {
+  /** Stable identity: the field and the value, never the position in the text. */
+  key: string
+  field: Field
+  value: unknown
+  /** The value in plain words, for the chip. */
+  label: string
+  confidence: Confidence
+  /** The words it came from, in text order. */
+  spans: Span[]
+  /** Why, as a short code: "cue:stop", "unit:contracts", "order", "regret", "derived:bias+direction". */
+  why: string
+  /** Two readings the words allow: the trader picks one. `value` is the first. */
+  alternatives?: Alternative[]
+}
+
+export interface Reading {
+  suggestions: Suggestion[]
+  /** Numbers the reader saw but could not give a role (shown only when the trader looks). */
+  unplaced: Span[]
+}
+
+export interface ReaderContext {
+  /** The moment of logging (local clock), for "yesterday", "friday", "11/25". */
+  now: number
+  /** The app's spelling corrector; null before the word list has loaded (typos are then read as typed). */
+  speller: Speller | null
+  instruments: InstrumentInfo[]
+  /** The instrument of the last entry: decides between MES and MNQ for "micros", never fills on its own. */
+  lastInstrument: string | null
+  /** A recent chart price per instrument in hundredths (from a snapshot caption), to expand "stop 96". */
+  refPrice100?: Record<string, number>
+  accounts: Account[]
+  groups: AccountGroup[]
+  setups: ListItem[]
+  confluences: ListItem[]
+  mindset: ListItem[]
+  mistakes: ListItem[]
+  rules: RuleItem[]
+}
+
+export function defaultContext(now: number, speller: Speller | null): ReaderContext {
+  return {
+    now,
+    speller,
+    instruments: LX.DEFAULT_INSTRUMENTS,
+    lastInstrument: null,
+    accounts: [],
+    groups: [],
+    setups: LX.DEFAULT_SETUPS,
+    confluences: LX.DEFAULT_CONFLUENCES,
+    mindset: LX.DEFAULT_MINDSET,
+    mistakes: LX.DEFAULT_MISTAKES,
+    rules: LX.DEFAULT_RULES
+  }
+}
+
+// ---------------------------------------------------------------- small helpers
+
+const set = (list: string): Set<string> => new Set(list.split('|'))
+const pad = (n: number): string => String(n).padStart(2, '0')
+const straight = (s: string): string => s.replace(/’/g, "'")
+
+const S = {
+  notDirNext: set(LX.NOT_DIRECTION_NEXT),
+  notDirPrev: set(LX.NOT_DIRECTION_PREV),
+  sessionLevelNext: set(LX.SESSION_LEVEL_NEXT),
+  sessionAgentNext: set(LX.SESSION_AGENT_NEXT),
+  sessionAttachPrev: set(LX.SESSION_ATTACH_PREV),
+  sessionAttachNext: set(LX.SESSION_ATTACH_NEXT),
+  structure: set(LX.STRUCTURE_NOUNS),
+  durationPrev: set(LX.DURATION_PREV),
+  setupPrev: set(LX.SETUP_ATTACH_PREV),
+  setupNext: set(LX.SETUP_ATTACH_NEXT),
+  ambiguousCodes: set(LX.AMBIGUOUS_CODES),
+  sweepVerbs: set(LX.SWEEP_VERBS),
+  sweepObjects: set(LX.SWEEP_OBJECTS),
+  sweepBetween: set(LX.SWEEP_BETWEEN),
+  experiencer: set(LX.EXPERIENCER),
+  marketSubjects: set(LX.MARKET_SUBJECTS),
+  notOutcomeNext: set(LX.NOT_OUTCOME_NEXT),
+  notOutcomePrev: set(LX.NOT_OUTCOME_PREV),
+  tradeNouns: set(LX.TRADE_NOUNS),
+  contractNouns: set(LX.CONTRACT_NOUNS),
+  accountNouns: set(LX.ACCOUNT_NOUNS),
+  winNouns: set(LX.WIN_NOUNS),
+  lossNouns: set(LX.LOSS_NOUNS),
+  beNouns: set(LX.BE_NOUNS),
+  pointNouns: set(LX.POINT_NOUNS),
+  tickNouns: set(LX.TICK_NOUNS),
+  entryCues: set(LX.ENTRY_CUES),
+  exitCues: set(LX.EXIT_CUES),
+  stopCues: set(LX.STOP_CUES),
+  targetCues: set(LX.TARGET_CUES),
+  moneyUp: set(LX.MONEY_UP),
+  moneyDown: set(LX.MONEY_DOWN),
+  moneyNeutral: set(LX.MONEY_NEUTRAL),
+  notPnl: set(LX.NOT_PNL),
+  riskCues: set(LX.RISK_CUES),
+  sizeCues: set(LX.SIZE_CUES),
+  timePrev: set(LX.TIME_PREV),
+  fillers: set(LX.CUE_FILLERS),
+  relational: set(LX.RELATIONAL),
+  levelNouns: set(LX.LEVEL_NOUNS),
+  narrativeVerbs: set(LX.NARRATIVE_VERBS),
+  moveVerbs: set(LX.MOVE_VERBS),
+  tradeVerbs: set(LX.TRADE_VERBS),
+  clauseStarters: set(LX.CLAUSE_STARTERS),
+  soStarts: set(LX.SO_STARTS),
+  subjects: set(LX.SUBJECTS),
+  ruleStop: set(LX.RULE_STOPWORDS),
+  ruleNeg: set(LX.RULE_NEGATORS)
+}
+
+const isVerbLike = (w: string): boolean => /ed$/.test(w) || IRREGULAR_PAST.has(w)
+
+// ---------------------------------------------------------------- 1. lexing
+
+type NumKind = 'plain' | 'money' | 'k' | 'r' | 'time' | 'timeRange' | 'range' | 'tf' | 'date' | 'ratio' | 'percent' | 'ordinal' | 'qty'
+
+interface Clock {
+  h: number
+  m: number
+  /** am / pm was typed, or the hour is 13 to 23. */
+  fixed: boolean
+}
+
+interface Num {
+  kind: NumKind
+  value: number
+  sign: -1 | 0 | 1
+  /** Digits after the decimal point, as typed. */
+  decimals: number
+  /** Digits before it. */
+  intDigits: number
+  grouped: boolean
+  approx: boolean
+  a?: number
+  b?: number
+  ta?: Clock
+  tb?: Clock
+  /** qty: the instrument code glued to the number ("5mnq"). */
+  unit?: string
+}
+
+interface Tok {
+  i: number
+  from: number
+  to: number
+  raw: string
+  /** The word as the reader matches it: lower case, corrected, apostrophes straight. */
+  norm: string
+  kind: 'word' | 'num'
+  num?: Num
+  sentence: number
+  sentenceStart: boolean
+  clause: number
+  /** The text between the token before and this one. */
+  gap: string
+  /** Read through the reader's own near-match (the corrector had no answer): never more than "medium". */
+  fuzzy: boolean
+  market: boolean
+  caps: boolean
+  line: number
+}
+
+function clockOf(text: string): Clock | null {
+  let m = /^(\d{1,2}):(\d{2})(?::\d{2})?(am|pm)?$/.exec(text)
+  if (!m) {
+    const bare = /^(\d{1,2})(am|pm)$/.exec(text)
+    if (bare) m = [bare[0], bare[1]!, '00', bare[2]!] as unknown as RegExpExecArray
+  }
+  if (!m) {
+    const packed = /^(\d{1,2})(\d{2})$/.exec(text)
+    if (packed) m = [packed[0], packed[1]!, packed[2]!, undefined] as unknown as RegExpExecArray
+  }
+  if (!m) return null
+  let h = Number(m[1])
+  const min = Number(m[2])
+  const half = m[3] as string | undefined
+  if (min > 59 || h > 23) return null
+  if (half) {
+    if (h < 1 || h > 12) return null
+    if (half === 'pm' && h < 12) h += 12
+    if (half === 'am' && h === 12) h = 0
+  }
+  return { h, m: min, fixed: !!half || h >= 13 || h === 0 }
+}
+
+/** A clock time without am or pm: 7 to 12 are the morning session, 1 to 6 the afternoon unless the words say overnight. */
+function clock24(clock: Clock, overnight: boolean): { text: string; sure: boolean } {
+  if (clock.fixed || clock.h >= 7) return { text: `${pad(clock.h)}:${pad(clock.m)}`, sure: true }
+  return overnight ? { text: `${pad(clock.h)}:${pad(clock.m)}`, sure: true } : { text: `${pad(clock.h + 12)}:${pad(clock.m)}`, sure: false }
+}
+
+function parseNum(rawIn: string, instrumentKeys: string[]): Num | null {
+  let s = straight(rawIn).toLowerCase().replace(/−/g, '-')
+  let approx = false
+  if (s.startsWith('~')) {
+    approx = true
+    s = s.slice(1)
+  }
+  if (/\dish$/.test(s)) {
+    approx = true
+    s = s.slice(0, -3)
+  }
+  const base = { sign: 0 as -1 | 0 | 1, decimals: 0, intDigits: 0, grouped: false, approx }
+  const sign = (text: string | undefined): -1 | 0 | 1 => (text === '+' ? 1 : text === '-' ? -1 : 0)
+  let m: RegExpExecArray | null
+  if ((m = /^([+-])?(\d+(?:[.,]\d+)?)r$/.exec(s))) return { ...base, kind: 'r', value: parseFloat(m[2]!.replace(',', '.')), sign: sign(m[1]) }
+  if ((m = /^(\d{1,2}(?::\d{2})?(?:am|pm)?|\d{3,4})-(\d{1,2}(?::\d{2})?(?:am|pm)?|\d{3,4})$/.exec(s))) {
+    const written = (part: string): boolean => /:|am|pm/.test(part) || part.length >= 3
+    const ta = clockOf(/^\d{1,2}$/.test(m[1]!) ? `${m[1]}:00` : m[1]!)
+    const tb = clockOf(/^\d{1,2}$/.test(m[2]!) ? `${m[2]}:00` : m[2]!)
+    if (ta && tb && written(m[1]!) && written(m[2]!)) return { ...base, kind: 'timeRange', value: 0, ta, tb }
+    if (/^\d+$/.test(m[1]!) && /^\d+$/.test(m[2]!)) return { ...base, kind: 'range', value: 0, a: Number(m[1]), b: Number(m[2]), ta: ta ?? undefined, tb: tb ?? undefined }
+    return null
+  }
+  if (/^\d{1,2}:\d{2}(?::\d{2})?(?:am|pm)?$/.test(s) || /^\d{1,2}(?:am|pm)$/.test(s)) {
+    const clock = clockOf(s)
+    return clock ? { ...base, kind: 'time', value: 0, ta: clock } : null
+  }
+  if ((m = /^(\d{1,3})(m|min|mins|h|hr|hrs)$/.exec(s))) return { ...base, kind: 'tf', value: Number(m[1]) * (m[2]!.startsWith('h') ? 60 : 1) }
+  if ((m = /^([mh])(\d{1,3})$/.exec(s))) return { ...base, kind: 'tf', value: Number(m[2]) * (m[1] === 'h' ? 60 : 1) }
+  if ((m = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/.exec(s))) return { ...base, kind: 'date', value: m[3] ? Number(m[3]) : 0, a: Number(m[1]), b: Number(m[2]) }
+  if (/^\d+:\d+$/.test(s)) return { ...base, kind: 'ratio', value: 0 }
+  if (/%$/.test(s)) return { ...base, kind: 'percent', value: 0 }
+  if (/^\d+(?:st|nd|rd|th)$/.test(s)) return { ...base, kind: 'ordinal', value: parseInt(s, 10) }
+  if ((m = /^(\d+)x$/.exec(s)) || (m = /^x(\d+)$/.exec(s))) return { ...base, kind: 'qty', value: Number(m[1]) }
+  if ((m = new RegExp(`^(\\d+)(${instrumentKeys.join('|')})$`).exec(s))) return { ...base, kind: 'qty', value: Number(m[1]), unit: m[2]!.toUpperCase() }
+  if ((m = /^([+-])?\$(\d[\d,]*(?:\.\d+)?)(k)?$/.exec(s)) || (m = /^([+-])?(\d[\d,]*(?:\.\d+)?)()\$$/.exec(s))) {
+    return { ...base, kind: 'money', value: parseFloat(m[2]!.replace(/,/g, '')) * (m[3] ? 1000 : 1), sign: sign(m[1]) }
+  }
+  if ((m = /^([+-])?(\d+(?:\.\d+)?)k$/.exec(s))) return { ...base, kind: 'k', value: parseFloat(m[2]!) * 1000, sign: sign(m[1]) }
+  if ((m = /^([+-])?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?$/.exec(s))) {
+    const whole = m[2]!.replace(/,/g, '')
+    return { ...base, kind: 'plain', value: parseFloat(`${whole}.${m[3] ?? '0'}`), sign: sign(m[1]), decimals: (m[3] ?? '').length, intDigits: whole.length, grouped: m[2]!.includes(',') }
+  }
+  return null
+}
+
+/** Every single word the reader's own tables use: a typed word found here is never "corrected" away. */
+function vocabulary(ctx: ReaderContext, table: PhraseTable): Set<string> {
+  const words = new Set<string>()
+  for (const [first, entries] of table) {
+    words.add(first)
+    for (const entry of entries) for (const token of entry.tokens) words.add(token)
+  }
+  const lists = [
+    LX.NEG_FORWARD, LX.NEG_SHORT, LX.NEG_BACKWARD, LX.COUNTERFACTUAL, LX.COUNTERFACTUAL_NEG, LX.HYPOTHETICAL, LX.HYPOTHETICAL_SENTENCE, LX.ALMOST, LX.HEDGES, LX.MISSED,
+    LX.GENERAL_SENTENCE, LX.GENERAL_CLAUSE, LX.PSEUDO_TRIGGERS, LX.ENTRY_CUES, LX.EXIT_CUES, LX.STOP_CUES, LX.TARGET_CUES, LX.MONEY_UP, LX.MONEY_DOWN, LX.MONEY_NEUTRAL,
+    LX.TRADE_NOUNS, LX.CONTRACT_NOUNS, LX.ACCOUNT_NOUNS, LX.TRADE_VERBS, LX.SWEEP_VERBS, LX.SWEEP_OBJECTS, LX.CLAUSE_STARTERS, LX.RISK_CUES, LX.SIZE_CUES, LX.POINT_NOUNS, LX.TICK_NOUNS,
+    ...Object.values(LX.RULE_CONCEPTS), ...Object.values(LX.PHASE_CUES)
+  ]
+  for (const list of lists) for (const phrase of list.split('|')) for (const word of phrase.split(' ')) words.add(word)
+  for (const rule of ctx.rules) for (const word of straight(rule.text).toLowerCase().split(/[^a-z0-9']+/)) if (word) words.add(word)
+  return words
+}
+
+function lex(text: string, ctx: ReaderContext, table: PhraseTable): Tok[] {
+  const speller = ctx.speller && ctx.speller.ready ? ctx.speller : null
+  const base = speller ? wordsWithContext(text, speller) : { tokens: tokenize(text), words: [] }
+  const contexts = new Map<unknown, WordContext>(base.words.map((word) => [word.token, word.context]))
+  const vocab = vocabulary(ctx, table)
+  const fuzzyWords = [...vocab].filter((word) => word.length >= 5 && /^[a-z]+$/.test(word))
+  const instrumentKeys = ctx.instruments.map((instrument) => instrument.key.toLowerCase())
+  const toks: Tok[] = []
+  let previousEnd = 0
+  for (const token of base.tokens) {
+    const gap = text.slice(previousEnd, token.from)
+    previousEnd = token.to
+    const raw = token.text
+    const typed = straight(raw).toLowerCase()
+    // "didnt", "shouldve", "im": read with the apostrophe (wordFixes.ts CONTRACTIONS), word list or not.
+    const lower = token.kind === 'word' && CONTRACTIONS[typed] ? CONTRACTIONS[typed]!.toLowerCase() : typed
+    const context = contexts.get(token)
+    const tok: Tok = {
+      i: toks.length, from: token.from, to: token.to, raw, norm: lower, kind: 'word', sentence: token.sentence, sentenceStart: token.sentenceStart, clause: 0, gap,
+      fuzzy: false, market: context?.marketSentence ?? false, caps: /\p{Lu}/u.test(raw) && !/\p{Ll}/u.test(raw) && raw.length > 1, line: 0
+    }
+    if (token.kind !== 'word') {
+      const num = parseNum(raw, instrumentKeys)
+      if (num) {
+        tok.kind = 'num'
+        tok.num = num
+      }
+    } else if (!vocab.has(lower)) {
+      // The corrector's answer, unless the reader knows the word as typed ("shoulda", "fomod", "tpd").
+      const fixed = speller ? speller.fix(raw, context) : null
+      if (fixed) tok.norm = straight(fixed).toLowerCase()
+      else if (speller && lower.length >= 5 && !speller.check(raw, context)) {
+        // Unknown and uncorrected ("sweeped", "swep"): the nearest word the reader itself uses.
+        const limit = lower.length >= 8 ? 2 : 1
+        let best: string[] = []
+        let bestDistance = limit + 1
+        for (const word of fuzzyWords) {
+          if (Math.abs(word.length - lower.length) > limit || (word[0] !== lower[0] && limit === 2)) continue
+          const distance = editDistance(lower, word)
+          if (distance < bestDistance) {
+            best = [word]
+            bestDistance = distance
+          } else if (distance === bestDistance) best.push(word)
+        }
+        if (best.length > 0 && bestDistance <= limit && best.every((word) => word === best[0] || isInflectionOf(word, best[0]!) || word.slice(0, 4) === best[0]!.slice(0, 4))) {
+          tok.norm = best[0]!
+          tok.fuzzy = true
+        }
+      }
+    }
+    toks.push(tok)
+  }
+  // "b/e" is two word tokens for the tokenizer: one word for the reader.
+  for (let i = 0; i + 1 < toks.length; i++) {
+    const a = toks[i]!
+    const b = toks[i + 1]!
+    if (a.norm === 'b' && b.norm === 'e' && b.gap === '/') {
+      a.norm = 'b/e'
+      a.to = b.to
+      a.raw = text.slice(a.from, a.to)
+      toks.splice(i + 1, 1)
+    }
+  }
+  // "tp 1 at 6120": the 1 names the target.
+  for (let i = 0; i + 1 < toks.length; i++) {
+    const a = toks[i]!
+    const b = toks[i + 1]!
+    if (a.norm === 'tp' && b.kind === 'num' && b.num!.kind === 'plain' && b.num!.intDigits === 1 && b.num!.decimals === 0 && b.num!.value >= 1 && b.num!.value <= 3 && b.gap === ' ' && b.sentence === a.sentence) {
+      a.norm = `tp${b.num!.value}`
+      a.to = b.to
+      a.raw = text.slice(a.from, a.to)
+      toks.splice(i + 1, 1)
+    }
+  }
+  // "re entered to early": the corrector writes "too" (wordFixes.ts TOO_WORDS); the reader reads it so.
+  toks.forEach((tok, i) => {
+    const after = toks[i + 1]
+    if (tok.norm === 'to' && after && after.sentence === tok.sentence && TOO_WORDS.has(after.norm) && !['slow', 'high', 'low'].includes(after.norm)) tok.norm = 'too'
+  })
+  let line = 0
+  let cursor = 0
+  toks.forEach((tok, i) => {
+    tok.i = i
+    for (; cursor < tok.from; cursor++) if (text[cursor] === '\n') line++
+    tok.line = line
+  })
+  return toks
+}
+
+/** 2. Clauses: at punctuation, and where a new clause plainly starts without any. */
+function segment(toks: Tok[]): void {
+  let clause = -1
+  toks.forEach((tok, i) => {
+    const next = toks[i + 1]
+    const nextWord = next && next.sentence === tok.sentence ? next.norm : ''
+    let starts = i === 0 || tok.sentenceStart || /[,;:()—–]|\s-\s|\.\.\./.test(tok.gap)
+    if (!starts && tok.kind === 'word') {
+      if (tok.norm === 'so') starts = S.soStarts.has(nextWord)
+      else if (S.clauseStarters.has(tok.norm)) starts = true
+      else if (tok.norm === 'and' || tok.norm === 'or') starts = S.subjects.has(nextWord) || isVerbLike(nextWord)
+    }
+    if (starts) clause++
+    tok.clause = Math.max(0, clause)
+  })
+}
+
+// ---------------------------------------------------------------- 3. phrase matching
+
+type HitType = 'inst' | 'instClass' | 'dir' | 'biasw' | 'session' | 'setup' | 'conf' | 'mind' | 'mistake' | 'outcome' | 'dayresult' | 'runphrase' | 'firm' | 'akind' | 'account' | 'group'
+
+interface PhraseEntry {
+  type: HitType
+  id: string
+  tokens: string[]
+  strong: boolean
+  weak: boolean
+  /** The alias has a negation word of its own ("no stop", "didn't sleep"): it is not negated by it. */
+  selfNeg: boolean
+}
+
+interface Hit {
+  type: HitType
+  id: string
+  start: number
+  end: number
+  strong: boolean
+  weak: boolean
+  selfNeg: boolean
+}
+
+type PhraseTable = Map<string, PhraseEntry[]>
+
+const EMPHASIS = new Set(['way', 'really', 'just', 'kinda', 'far', 'fucking', 'freaking', 'literally', 'basically', 'totally', 'completely', 'it'])
+const NEG_WORDS = new Set(["no", "not", "never", "without", "didn't", "couldn't", "can't", "don't", "wasn't"])
+const tables = new WeakMap<ReaderContext, PhraseTable>()
+
+const words = (text: string): string[] => straight(text).toLowerCase().split(/[^a-z0-9'&!/+]+/).filter(Boolean)
+
+function phraseTable(ctx: ReaderContext): PhraseTable {
+  const cached = tables.get(ctx)
+  if (cached) return cached
+  const table: PhraseTable = new Map()
+  const add = (type: HitType, id: string, aliases: string, options: { strong?: string; weak?: boolean } = {}): void => {
+    const strong = new Set((options.strong ?? '').split('|'))
+    for (const alias of aliases.split('|')) {
+      const tokens = words(alias)
+      if (tokens.length === 0) continue
+      const entry: PhraseEntry = { type, id, tokens, strong: strong.has(alias), weak: options.weak ?? false, selfNeg: tokens.some((token) => NEG_WORDS.has(token)) }
+      const list = table.get(tokens[0]!) ?? []
+      if (!list.some((other) => other.type === type && other.id === id && other.tokens.join(' ') === tokens.join(' '))) list.push(entry)
+      table.set(tokens[0]!, list)
+    }
+  }
+  for (const instrument of ctx.instruments) add('inst', instrument.key, `${instrument.key.toLowerCase()}|${instrument.aliases}`)
+  add('instClass', 'micro', LX.INSTRUMENT_CLASS.micro)
+  add('instClass', 'mini', LX.INSTRUMENT_CLASS.mini)
+  add('dir', 'long', LX.DIRECTION.long.strong)
+  add('dir', 'long', LX.DIRECTION.long.weak, { weak: true })
+  add('dir', 'short', LX.DIRECTION.short.strong)
+  add('dir', 'short', LX.DIRECTION.short.weak, { weak: true })
+  for (const [id, aliases] of Object.entries(LX.BIAS)) add('biasw', id, aliases)
+  for (const [id, aliases] of Object.entries(LX.SESSIONS)) add('session', id, aliases)
+  const list = (type: HitType, items: ListItem[]): void => {
+    for (const item of items) add(type, item.id, `${item.name.toLowerCase()}${item.aliases ? `|${item.aliases}` : ''}`, { strong: item.strong })
+  }
+  list('setup', ctx.setups)
+  list('conf', ctx.confluences)
+  list('mind', ctx.mindset)
+  list('mistake', ctx.mistakes)
+  for (const [id, aliases] of Object.entries(LX.OUTCOME)) add('outcome', id, aliases)
+  add('dayresult', 'day', LX.DAY_RESULT)
+  add('runphrase', 'run', LX.RUN_PHRASES)
+  for (const [kind, aliases] of Object.entries(LX.ACCOUNT_KINDS)) add('akind', kind, aliases)
+  const firms = new Set(ctx.accounts.map((account) => account.firm?.toLowerCase()).filter((firm): firm is string => !!firm))
+  for (const [firm, aliases] of Object.entries(LX.FIRM_ALIASES)) add('firm', firm, aliases)
+  for (const firm of firms) if (!LX.FIRM_ALIASES[firm]) add('firm', firm, firm)
+  const active = ctx.accounts.filter((account) => !account.archived)
+  const parts = new Map<string, Set<string>>()
+  for (const account of active) {
+    const tokens = words(account.name)
+    for (let from = 0; from < tokens.length; from++) {
+      for (let to = from + 2; to <= tokens.length; to++) {
+        const part = tokens.slice(from, to).join(' ')
+        parts.set(part, (parts.get(part) ?? new Set()).add(account.id))
+      }
+    }
+  }
+  for (const account of active) add('account', account.id, account.name.toLowerCase())
+  for (const [part, ids] of parts) if (ids.size === 1) add('account', [...ids][0]!, part)
+  for (const group of ctx.groups) add('group', group.id, group.name.toLowerCase())
+  tables.set(ctx, table)
+  return table
+}
+
+function matchPhrases(text: string, toks: Tok[], table: PhraseTable): Hit[] {
+  const found: Hit[] = []
+  for (let i = 0; i < toks.length; i++) {
+    const first = toks[i]!
+    const keys = [first.norm, first.norm.replace(/'s$/, '')]
+    for (const key of new Set(keys)) {
+      for (const entry of table.get(key) ?? []) {
+        let ok = true
+        let at = i
+        let skipped = false
+        for (let j = 1; j < entry.tokens.length && ok; j++) {
+          let tok = toks[++at]
+          // One word of emphasis inside a phrase is looked through: "took profit way too early".
+          if (tok && !skipped && EMPHASIS.has(tok.norm) && tok.norm !== entry.tokens[j] && ['mistake', 'mind', 'outcome'].includes(entry.type)) {
+            skipped = true
+            tok = toks[++at]
+          }
+          ok = !!tok && tok.sentence === first.sentence && (tok.norm === entry.tokens[j] || tok.norm.replace(/'s$/, '') === entry.tokens[j])
+        }
+        if (ok) found.push({ type: entry.type, id: entry.id, start: i, end: at, strong: entry.strong, weak: entry.weak, selfNeg: entry.selfNeg })
+      }
+    }
+  }
+  // ICT terms written out, however they are spaced or hyphenated ("buy-side liquidity").
+  const SPELLED: Record<string, string> = { bisi: 'fvg', sibi: 'fvg', bb: 'breaker' }
+  for (const term of spelledOutTerms(text)) {
+    const inside = toks.filter((tok) => tok.from >= term.from && tok.to <= term.to)
+    if (inside.length === 0) continue
+    const id = SPELLED[term.code.toLowerCase()] ?? term.code.toLowerCase()
+    found.push({ type: 'conf', id, start: inside[0]!.i, end: inside[inside.length - 1]!.i, strong: false, weak: false, selfNeg: false })
+  }
+  // "took out the asia low", "ran the highs", "london high taken".
+  for (let i = 0; i < toks.length; i++) {
+    const tok = toks[i]!
+    if (S.sweepVerbs.has(tok.norm)) {
+      for (let j = i + 1; j <= i + 5 && toks[j] && toks[j]!.clause === tok.clause; j++) {
+        const word = toks[j]!.norm
+        if (S.sweepObjects.has(word)) {
+          found.push({ type: 'conf', id: 'sweep', start: i, end: j, strong: false, weak: false, selfNeg: false })
+          break
+        }
+        if (!S.sweepBetween.has(word)) break
+      }
+    }
+    if (S.sweepObjects.has(tok.norm)) {
+      const next = toks[i + 1]
+      const after = next && ['got', 'was', 'were', 'is', 'get', 'gets'].includes(next.norm) ? toks[i + 2] : next
+      if (after && after.clause === tok.clause && ['taken', 'swept', 'raided', 'purged', 'cleared', 'ran', 'run'].includes(after.norm)) {
+        found.push({ type: 'conf', id: 'sweep', start: i, end: after.i, strong: false, weak: false, selfNeg: false })
+      }
+    }
+  }
+  // Longest first within a type; a shorter hit of the same type inside a longer one goes.
+  const kept: Hit[] = []
+  for (const hit of found.sort((a, b) => b.end - b.start - (a.end - a.start) || a.start - b.start)) {
+    const clash = kept.some((other) => other.type === hit.type && hit.start <= other.end && other.start <= hit.end && (other.id !== hit.id || (hit.start >= other.start && hit.end <= other.end)))
+    if (!clash) kept.push(hit)
+  }
+  const inside = (hit: Hit, type: HitType): boolean => kept.some((other) => other.type === type && other !== hit && hit.start >= other.start && hit.end <= other.end)
+  return kept
+    .filter((hit) => {
+      if (hit.type === 'instClass') return !inside(hit, 'inst')
+      if (hit.type === 'outcome') return !inside(hit, 'runphrase') && !inside(hit, 'dayresult') && !inside(hit, 'mistake')
+      if (hit.type === 'session') return !inside(hit, 'conf')
+      if (hit.type === 'akind') return !inside(hit, 'account')
+      if (hit.type === 'firm') return !inside(hit, 'account')
+      return true
+    })
+    .sort((a, b) => a.start - b.start || b.end - a.end)
+}
+
+// ---------------------------------------------------------------- 4. modality
+
+const NEG = 1
+const CF = 2
+const CFNEG = 4
+const HYP = 8
+const ALMOST = 16
+const HEDGE = 32
+const MISSED = 64
+const GENERAL = 128
+
+export type Modality = 'fact' | 'neg' | 'cf' | 'cfneg' | 'hyp' | 'almost' | 'missed' | 'general' | 'hedge'
+
+function modalityOfFlags(flags: number): Modality {
+  if (flags & CFNEG) return 'cfneg'
+  if (flags & CF) return 'cf'
+  if (flags & NEG) return 'neg'
+  if (flags & MISSED) return 'missed'
+  if (flags & ALMOST) return 'almost'
+  if (flags & HYP) return 'hyp'
+  if (flags & GENERAL) return 'general'
+  if (flags & HEDGE) return 'hedge'
+  return 'fact'
+}
+
+const phrases = (list: string): string[][] => list.split('|').map((phrase) => phrase.split(' ')).sort((a, b) => b.length - a.length)
+const TRIGGERS = {
+  pseudo: phrases(LX.PSEUDO_TRIGGERS),
+  negBack: phrases(LX.NEG_BACKWARD),
+  cfNeg: phrases(LX.COUNTERFACTUAL_NEG),
+  cf: phrases(LX.COUNTERFACTUAL),
+  neg: phrases(LX.NEG_FORWARD),
+  negShort: phrases(LX.NEG_SHORT),
+  hyp: phrases(LX.HYPOTHETICAL),
+  hypSentence: phrases(LX.HYPOTHETICAL_SENTENCE),
+  almost: phrases(LX.ALMOST),
+  hedge: phrases(LX.HEDGES),
+  missed: phrases(LX.MISSED),
+  generalSentence: phrases(LX.GENERAL_SENTENCE),
+  generalClause: phrases(LX.GENERAL_CLAUSE)
+}
+const MISSED_WHOLE_CLAUSE = new Set(['sat', 'stayed', 'sidelined', 'on', "didn't", 'no'])
+const LABEL_OPENERS = new Set(['rule', 'rules', 'lesson', 'lessons', 'reminder', 'takeaway', 'note'])
+const STUDY = new Set(LX.STUDY_WORDS.split('|'))
+
+function modalityFlags(toks: Tok[], hits: Hit[]): number[] {
+  const flags = toks.map(() => 0)
+  const used = toks.map(() => false)
+  // A lexicon alias with its own negation word keeps it ("no stop", "didn't sleep").
+  for (const hit of hits) if (hit.selfNeg) for (let i = hit.start; i <= hit.end; i++) used[i] = true
+  const matchAt = (i: number, list: string[][]): number => {
+    for (const phrase of list) {
+      let ok = true
+      for (let j = 0; j < phrase.length && ok; j++) {
+        const tok = toks[i + j]
+        ok = !!tok && !used[i + j] && tok.sentence === toks[i]!.sentence && tok.norm === phrase[j]
+      }
+      if (ok) return phrase.length
+    }
+    return 0
+  }
+  const clauseStart = (i: number): number => {
+    let j = i
+    while (j > 0 && toks[j - 1]!.clause === toks[i]!.clause) j--
+    return j
+  }
+  const clauseEnd = (i: number): number => {
+    let j = i
+    while (j + 1 < toks.length && toks[j + 1]!.clause === toks[i]!.clause) j++
+    return j
+  }
+  const sentenceEnd = (i: number): number => {
+    let j = i
+    while (j + 1 < toks.length && toks[j + 1]!.sentence === toks[i]!.sentence) j++
+    return j
+  }
+  const mark = (from: number, to: number, flag: number): void => {
+    for (let i = Math.max(0, from); i <= Math.min(toks.length - 1, to); i++) flags[i]! |= flag
+  }
+  const claim = (i: number, length: number): void => {
+    for (let j = i; j < i + length; j++) used[j] = true
+  }
+  const pass = (list: string[][], apply: (i: number, length: number) => void, keep = false): void => {
+    for (let i = 0; i < toks.length; i++) {
+      const length = matchAt(i, list)
+      if (length === 0) continue
+      apply(i, length)
+      if (!keep) claim(i, length)
+      i += length - 1
+    }
+  }
+  pass(TRIGGERS.pseudo, () => undefined)
+  pass(TRIGGERS.negBack, (i) => mark(Math.max(clauseStart(i), i - 3), i - 1, NEG))
+  pass(TRIGGERS.cfNeg, (i, n) => mark(i + n, Math.min(clauseEnd(i), i + n + 9), CFNEG))
+  pass(TRIGGERS.cf, (i, n) => mark(i + n, Math.min(clauseEnd(i), i + n + 9), CF))
+  pass(TRIGGERS.hedge, (i) => mark(clauseStart(i), clauseEnd(i), HEDGE))
+  pass(TRIGGERS.missed, (i, n) => (MISSED_WHOLE_CLAUSE.has(toks[i]!.norm) ? mark(clauseStart(i), clauseEnd(i), MISSED) : mark(i + n, Math.min(clauseEnd(i), i + n + 7), MISSED)))
+  pass(TRIGGERS.neg, (i, n) => mark(i + n, Math.min(clauseEnd(i), i + n + 5), NEG))
+  pass(TRIGGERS.negShort, (i, n) => mark(i + n, Math.min(clauseEnd(i), i + n + 2), NEG))
+  pass(TRIGGERS.hypSentence, (i) => {
+    let end = clauseEnd(i)
+    while (toks[end + 1] && toks[end + 1]!.sentence === toks[i]!.sentence && ['and', 'then', 'or', 'also', 'plus'].includes(toks[end + 1]!.norm)) end = clauseEnd(end + 1)
+    mark(clauseStart(i), end, HYP)
+  })
+  pass(TRIGGERS.almost, (i, n) => mark(i + n, Math.min(clauseEnd(i), i + n + 5), ALMOST))
+  pass(TRIGGERS.hyp, (i, n) => mark(i + n, clauseEnd(i), HYP), true)
+  pass(
+    TRIGGERS.generalSentence,
+    (i) => {
+      let end = clauseEnd(i)
+      while (toks[end + 1] && toks[end + 1]!.sentence === toks[i]!.sentence && !['but', 'tho', 'though', 'however', 'so', 'although', 'except'].includes(toks[end + 1]!.norm)) end = clauseEnd(end + 1)
+      mark(i, end, GENERAL)
+    },
+    true
+  )
+  pass(TRIGGERS.generalClause, (i, n) => (toks[i]!.norm === 'max' ? mark(i, i + n + 2, GENERAL) : mark(clauseStart(i), clauseEnd(i), GENERAL)), true)
+  // "Rule: ...", "Lesson ...", "always ...", "remember ...": the sentence is an instruction, not what happened.
+  toks.forEach((tok, i) => {
+    if (!tok.sentenceStart || tok.kind !== 'word') return
+    if (LABEL_OPENERS.has(tok.norm) || ['always', 'remember', 'avoid'].includes(tok.norm)) mark(i, sentenceEnd(i), GENERAL)
+    // "stop chasing after 10am"
+    if (tok.norm === 'stop' && /ing$/.test(toks[i + 1]?.norm ?? '') && toks[i + 1]!.sentence === tok.sentence) mark(i, sentenceEnd(i), GENERAL)
+  })
+  // A sentence about a backtest, a replay or a video is study, not a trade taken.
+  toks.forEach((tok, i) => {
+    if (STUDY.has(tok.norm)) {
+      let start = i
+      while (start > 0 && toks[start - 1]!.sentence === tok.sentence) start--
+      mark(start, sentenceEnd(i), GENERAL)
+    }
+  })
+  return flags
+}
+
+// ---------------------------------------------------------------- 5. resolving
+
+type PriceRole = 'entry' | 'stop' | 'target' | 'exit' | 'level' | 'reached' | 'none'
+
+interface PriceFact {
+  tok: Tok
+  /** Price in hundredths of a point. */
+  value: number
+  role: PriceRole
+  cue: Tok | null
+  /** The stop is only said to be near this level: "stop above the high at 6095". */
+  near: boolean
+  /** Typed in short ("stop 96"): expanded against a full price. */
+  short: boolean
+}
+
+interface MoneyFact {
+  tok: Tok
+  cents: number
+  /** A plus, a minus, or a word like "up" / "lost" gave the sign. */
+  signed: boolean
+  /** 3: a dollar sign or a money word. 2: a result word. 1: a bare "+450". */
+  strength: number
+  per: 'account' | 'total' | null
+  cue: Tok | null
+}
+
+interface AccountRef {
+  start: number
+  end: number
+  ids: string[]
+  kind: AccountKind | null
+  firm: string | null
+  size: number | null
+  /** "the eval", "my PA": one account. */
+  singular: boolean
+}
+
+interface Evidence {
+  outcome: 'win' | 'loss' | 'breakeven'
+  toks: number[]
+  r: number | null
+}
+
+const SESSION_LABELS: Record<string, string> = { asia: 'Asia', london: 'London', 'ny-am': 'NY AM', 'ny-lunch': 'NY lunch', 'ny-pm': 'NY PM' }
+
+class Read {
+  readonly out = new Map<string, Suggestion>()
+  readonly flags: number[]
+  /** Number tokens that were given a role. */
+  readonly placed = new Set<number>()
+  /** Word tokens another reading has taken ("bias long" is not a direction). */
+  readonly taken = new Set<number>()
+  direction: 'long' | 'short' | null = null
+  bias: string | null = null
+  isRun = false
+  /** Two results or two directions were told: perhaps two trades. */
+  maybeRun = false
+  instrument: InstrumentInfo | null = null
+
+  constructor(
+    readonly text: string,
+    readonly toks: Tok[],
+    readonly hits: Hit[],
+    readonly ctx: ReaderContext
+  ) {
+    this.flags = modalityFlags(toks, hits)
+  }
+
+  // ---- reading around a token
+
+  mod(i: number): Modality {
+    return modalityOfFlags(this.flags[i] ?? 0)
+  }
+  modHit(hit: Hit): Modality {
+    return hit.selfNeg ? modalityOfFlags((this.flags[hit.start] ?? 0) & ~NEG) : this.mod(hit.start)
+  }
+  /** A fact, or a fact said with a hedge. */
+  real(i: number): boolean {
+    const mod = this.mod(i)
+    return mod === 'fact' || mod === 'hedge'
+  }
+  prev(i: number, steps = 1): Tok | null {
+    const tok = this.toks[i - steps]
+    return tok && tok.clause === this.toks[i]!.clause ? tok : null
+  }
+  next(i: number, steps = 1): Tok | null {
+    const tok = this.toks[i + steps]
+    return tok && tok.clause === this.toks[i]!.clause ? tok : null
+  }
+  /** Any of the `count` tokens before `i` in its clause is in `words`. */
+  prevIn(i: number, wordSet: Set<string>, count: number): Tok | null {
+    for (let step = 1; step <= count; step++) {
+      const tok = this.prev(i, step)
+      if (!tok) return null
+      if (wordSet.has(tok.norm)) return tok
+    }
+    return null
+  }
+  nextIn(i: number, wordSet: Set<string>, count: number): Tok | null {
+    for (let step = 1; step <= count; step++) {
+      const tok = this.next(i, step)
+      if (!tok) return null
+      if (wordSet.has(tok.norm)) return tok
+    }
+    return null
+  }
+  hitAt(i: number, type: HitType): Hit | null {
+    return this.hits.find((hit) => hit.type === type && hit.start <= i && i <= hit.end) ?? null
+  }
+  sentenceToks(i: number): Tok[] {
+    return this.toks.filter((tok) => tok.sentence === this.toks[i]!.sentence)
+  }
+  clauseToks(i: number): Tok[] {
+    return this.toks.filter((tok) => tok.clause === this.toks[i]!.clause)
+  }
+  span(a: number, b: number = a): Span {
+    return { from: this.toks[a]!.from, to: this.toks[b]!.to }
+  }
+  hitSpan(hit: Hit): Span {
+    return this.span(hit.start, hit.end)
+  }
+  hitConfidence(hit: Hit, base: Confidence): Confidence {
+    for (let i = hit.start; i <= hit.end; i++) if (this.toks[i]!.fuzzy) return 'medium'
+    return this.modHit(hit) === 'hedge' ? 'medium' : base
+  }
+  tokConfidence(i: number, base: Confidence): Confidence {
+    return this.toks[i]!.fuzzy || this.mod(i) === 'hedge' ? 'medium' : base
+  }
+
+  add(field: Field, valueKey: string, value: unknown, label: string, confidence: Confidence, spans: Span[], why: string, alternatives?: Alternative[]): void {
+    const key = `${field}:${valueKey}`
+    const existing = this.out.get(key)
+    if (existing) {
+      existing.spans = mergeSpans([...existing.spans, ...spans])
+      if (confidence === 'high') existing.confidence = 'high'
+      return
+    }
+    const suggestion: Suggestion = { key, field, value, label, confidence, spans: mergeSpans(spans), why }
+    if (alternatives) suggestion.alternatives = alternatives
+    this.out.set(key, suggestion)
+  }
+
+  // ---- instrument
+
+  resolveInstrument(): void {
+    const byKey = new Map(this.ctx.instruments.map((instrument) => [instrument.key, instrument]))
+    const mentions = this.hits.filter((hit) => hit.type === 'inst' && this.real(hit.start))
+    const attachedTo = (hit: Hit): boolean => {
+      const i = hit.start
+      const before = this.prev(i)
+      const after = this.next(hit.end)
+      if (before && (before.kind === 'num' || this.hitAt(before.i, 'dir') || S.tradeVerbs.has(before.norm) || ['on', 'trading', 'traded', 'scalping', 'scalped'].includes(before.norm))) return true
+      if (this.prevIn(i, S.tradeVerbs, 3)) return true
+      if (after && (this.hitAt(after.i, 'dir') || (after.kind === 'num' && after.num!.kind === 'plain') || S.tradeNouns.has(after.norm))) return true
+      return this.toks[i]!.sentenceStart && !!after && after.kind === 'num'
+    }
+    const usable = mentions.filter((hit) => {
+      const tok = this.toks[hit.start]!
+      // "es" is also a word: an instrument in capitals, in a market sentence, or next to a trade.
+      if (hit.start === hit.end && tok.norm === 'es') return tok.caps || tok.market || attachedTo(hit)
+      return true
+    })
+    const glued = this.toks.filter((tok) => tok.kind === 'num' && tok.num!.kind === 'qty' && tok.num!.unit && this.real(tok.i))
+    const attached = new Map<string, Span[]>()
+    const loose = new Map<string, Span[]>()
+    for (const hit of usable) {
+      const after = this.next(hit.end)
+      // "nq lead es", "watching nq rip": what the market did, not what was traded.
+      if (!attachedTo(hit) && after && (S.sessionAgentNext.has(after.norm) || ['rip', 'ripped', 'ripping', 'dump', 'dumping', 'lagged', 'lagging', 'was', 'is', 'looked', 'kept', 'just'].includes(after.norm))) continue
+      const target = attachedTo(hit) ? attached : loose
+      target.set(hit.id, [...(target.get(hit.id) ?? []), this.hitSpan(hit)])
+    }
+    for (const tok of glued) attached.set(tok.num!.unit!, [...(attached.get(tok.num!.unit!) ?? []), this.span(tok.i)])
+    const classes = this.hits.filter((hit) => hit.type === 'instClass' && this.real(hit.start))
+    const label = (key: string): string => key
+    let chosen: string | null = null
+    if (attached.size === 1) {
+      const [key, spans] = [...attached][0]!
+      chosen = key
+      this.add('instrument', key, key, label(key), 'high', [...spans, ...(loose.get(key) ?? [])], 'attached')
+    } else if (attached.size === 2) {
+      const keys = [...attached.keys()]
+      this.add('instrument', keys.join('|'), keys[0], keys.map(label).join(' or '), 'medium', [...attached.values()].flat(), 'two-instruments', keys.map((key) => ({ key: `instrument:${key}`, value: key, label: label(key) })))
+    } else if (attached.size === 0 && loose.size === 1) {
+      const [key, spans] = [...loose][0]!
+      chosen = key
+      this.add('instrument', key, key, label(key), 'medium', spans, 'mentioned')
+    }
+    // "on the micros": the micro of the family named, or a choice between the micros.
+    if (classes.length > 0) {
+      const micro = classes[0]!.id === 'micro'
+      const family = chosen ? byKey.get(chosen)?.family : null
+      const pool = this.ctx.instruments.filter((instrument) => instrument.micro === micro && (!family || instrument.family === family))
+      const spans = classes.map((hit) => this.hitSpan(hit))
+      if (chosen && byKey.get(chosen)?.micro === micro) {
+        // Already the right kind ("2 mnq ... on the micros").
+      } else if (pool.length === 1) {
+        if (chosen) this.out.delete(`instrument:${chosen}`)
+        chosen = pool[0]!.key
+        this.add('instrument', chosen, chosen, label(chosen), 'medium', spans, 'class+family')
+      } else if (pool.length > 1 && !chosen && attached.size === 0) {
+        const ordered = [...pool].sort((a, b) => Number(b.key === this.ctx.lastInstrument) - Number(a.key === this.ctx.lastInstrument))
+        const keys = ordered.map((instrument) => instrument.key)
+        this.add('instrument', keys.join('|'), keys[0], keys.join(' or '), 'medium', spans, 'class', keys.map((key) => ({ key: `instrument:${key}`, value: key, label: label(key) })))
+      }
+    }
+    this.instrument = chosen ? byKey.get(chosen) ?? null : null
+    this.instrumentSaid = chosen !== null
+  }
+  instrumentSaid = false
+
+  /** Could this number be a price of the instrument traded (of any known instrument when none is known)? */
+  plausiblePrice(value: number): boolean {
+    const bands = this.instrument ? [this.instrument.band] : this.ctx.instruments.map((instrument) => instrument.band)
+    return bands.some(([low, high]) => value >= low && value <= high)
+  }
+
+  // ---- direction and bias
+
+  resolveBias(): void {
+    const found = new Map<string, { confidence: Confidence; spans: Span[] }>()
+    const put = (id: string, confidence: Confidence, span: Span): void => {
+      const entry = found.get(id) ?? { confidence: 'medium' as Confidence, spans: [] }
+      if (confidence === 'high') entry.confidence = 'high'
+      entry.spans.push(span)
+      found.set(id, entry)
+    }
+    const HTF = new Set(['htf', 'daily', 'weekly', '4h', 'h4', '1h', 'overall', 'premarket'])
+    for (const hit of this.hits.filter((candidate) => candidate.type === 'biasw')) {
+      const i = hit.start
+      const tok = this.toks[i]!
+      const mod = this.mod(i)
+      if (mod !== 'fact' && mod !== 'hedge') continue
+      const clause = this.clauseToks(i)
+      const hasBias = clause.some((other) => other.norm === 'bias' && Math.abs(other.i - i) <= 4)
+      const short = ['bull', 'bulls', 'bear', 'bears'].includes(tok.norm)
+      const after = this.next(i)
+      if (short && !hasBias) continue
+      if (after && (S.structure.has(after.norm) || ['engulfing', 'move', 'push', 'momentum', 'pressure', 'leg', 'run', 'reaction', 'orderflow', 'flow'].includes(after.norm)) && after.norm !== 'bias') continue
+      const subject = this.prevIn(i, new Set(['i', "i'm", 'im']), 3)
+      const htf = clause.some((other) => HTF.has(other.norm) || (other.kind === 'num' && other.num!.kind === 'tf' && other.num!.value >= 60))
+      const base: Confidence = hasBias || subject || htf ? 'high' : 'medium'
+      const biasWord = clause.find((other) => other.norm === 'bias' && Math.abs(other.i - i) <= 4)
+      put(hit.id, this.hitConfidence(hit, base), biasWord ? this.span(Math.min(i, biasWord.i), Math.max(i, biasWord.i)) : this.span(i))
+      if (biasWord) this.taken.add(biasWord.i)
+    }
+    this.toks.forEach((tok, i) => {
+      // "bias long", "bias was short"
+      if (tok.norm === 'bias' && this.real(i)) {
+        const after = this.next(i)
+        const word = after && ['was', 'is', 'still'].includes(after.norm) ? this.next(i, 2) : after
+        const side = word && (['long', 'up', 'higher', 'longs'].includes(word.norm) ? 'bullish' : ['short', 'down', 'lower', 'shorts'].includes(word.norm) ? 'bearish' : null)
+        if (word && side) {
+          put(side, 'high', this.span(i, word.i))
+          this.taken.add(word.i)
+        }
+      }
+      // "looking for longs", "expecting lower": a bias by nature is what was expected.
+      if (['looking', 'expecting', 'expected', 'wanted', 'anticipating'].includes(tok.norm)) {
+        const mod = this.mod(i)
+        if (mod === 'neg' || mod === 'cf' || mod === 'cfneg') return
+        let j = i + 1
+        while (this.toks[j] && this.toks[j]!.clause === tok.clause && ['for', 'to', 'see', 'a', 'the', 'more', 'some', 'go', 'price', 'prices', 'it'].includes(this.toks[j]!.norm)) j++
+        const word = this.toks[j]
+        if (!word || word.clause !== tok.clause) return
+        const side = ['longs', 'higher', 'buys', 'upside', 'bullish'].includes(word.norm) ? 'bullish' : ['shorts', 'lower', 'sells', 'downside', 'bearish'].includes(word.norm) ? 'bearish' : null
+        if (side && found.size === 0) {
+          put(side, 'medium', this.span(i, word.i))
+          this.taken.add(word.i)
+        }
+      }
+    })
+    const label = (id: string): string => id.charAt(0).toUpperCase() + id.slice(1)
+    if (found.size === 1) {
+      const [id, entry] = [...found][0]!
+      this.bias = id
+      this.add('bias', id, id, label(id), entry.confidence, entry.spans, 'bias')
+    } else if (found.size === 2) {
+      const ids = [...found.keys()]
+      this.add('bias', ids.join('|'), ids[0], ids.map(label).join(' or '), 'medium', [...found.values()].flatMap((entry) => entry.spans), 'two-biases', ids.map((id) => ({ key: `bias:${id}`, value: id, label: label(id) })))
+    }
+  }
+
+  dirAttached = new Map<string, Span[]>()
+  dirLoose = new Map<string, Span[]>()
+  dirWeak = new Map<string, Span[]>()
+
+  collectDirection(): void {
+    const attached = this.dirAttached
+    const loose = this.dirLoose
+    const weak = this.dirWeak
+    const ATTACH_PREV = new Set(['took', 'take', 'taking', 'went', 'go', 'got', 'entered', 'enter', 'was', 'am', "i'm", 'opened', 'sent', 'a', 'an', 'the', 'my', 'another', 'first', 'second', 'quick', 'small', 'one', 'that', 'this', 'in', 'reentered', 're-entered', 'still'])
+    const ATTACH_NEXT = new Set(['at', 'from', 'on', 'in', 'into', 'off', 'here', 'there', 'position', 'trade', 'entry', 'scalp', 'again', 'and'])
+    const PLURAL_PREV = new Set(['took', 'taking', 'take', 'few', 'some', 'couple', 'two', 'three', 'all', 'only', 'more', 'multiple', 'both'])
+    for (const hit of this.hits.filter((candidate) => candidate.type === 'dir')) {
+      const i = hit.start
+      const tok = this.toks[i]!
+      if (this.taken.has(i) || !this.real(i)) continue
+      const before = this.prev(i)
+      const after = this.next(i)
+      if ((tok.norm === 'long' || tok.norm === 'short') && ((after && S.notDirNext.has(after.norm)) || (before && S.notDirPrev.has(before.norm)))) continue
+      if (hit.weak) {
+        weak.set(hit.id, [...(weak.get(hit.id) ?? []), this.span(i)])
+        continue
+      }
+      const plural = tok.norm === 'longs' || tok.norm === 'shorts'
+      let isAttached = ['longed', 'shorted', 'shorting', 'longing'].includes(tok.norm) || this.clauseToks(i).length === 1
+      if (plural) isAttached = !!this.prevIn(i, PLURAL_PREV, 2) || (!!before && before.kind === 'num')
+      else if (!isAttached) {
+        isAttached =
+          !!this.prevIn(i, ATTACH_PREV, 2) ||
+          (!!before && (!!this.hitAt(before.i, 'inst') || !!this.hitAt(before.i, 'setup'))) ||
+          (!!before && before.kind === 'num' && before.num!.kind === 'plain' && this.plausiblePrice(before.num!.value)) ||
+          (!!after && (ATTACH_NEXT.has(after.norm) || !!this.hitAt(after.i, 'inst') || (after.kind === 'num' && ['plain', 'qty'].includes(after.num!.kind)))) ||
+          (!!this.toks[i + 1] && this.toks[i + 1]!.gap.includes('@'))
+      }
+      const target = isAttached ? attached : loose
+      target.set(hit.id, [...(target.get(hit.id) ?? []), this.span(i)])
+    }
+    // Both a long and a short were taken: more than one trade.
+    if (attached.size === 2) this.bothDirections = [...attached.values()].flat()
+  }
+
+  resolveDirection(): void {
+    const attached = this.dirAttached
+    const loose = this.dirLoose
+    const weak = this.dirWeak
+    const label = (id: string): string => (id === 'long' ? 'Long' : 'Short')
+    const pick = (map: Map<string, Span[]>, confidence: Confidence, why: string): boolean => {
+      if (map.size !== 1) return false
+      const [id, spans] = [...map][0]!
+      this.direction = id as 'long' | 'short'
+      const fuzzy = spans.some((span) => this.toks.some((tok) => tok.from === span.from && (tok.fuzzy || this.mod(tok.i) === 'hedge')))
+      this.add('direction', id, id, label(id), fuzzy ? 'medium' : confidence, [...spans, ...(map === attached ? loose.get(id) ?? [] : [])], why)
+      return true
+    }
+    // Two directions taken, or a run that names both: no direction is picked.
+    const named = new Set([...attached.keys(), ...loose.keys()])
+    if (attached.size === 2 || (this.isRun && named.size === 2)) return
+    if (pick(attached, named.size === 2 ? 'medium' : 'high', 'attached')) return
+    if (loose.size === 2) return
+    if (pick(loose, 'medium', 'mentioned')) return
+    if (weak.size === 2) {
+      // "bought 6088 sold 6101": the first one said is the way in.
+      const first = [...weak].sort((a, b) => a[1][0]!.from - b[1][0]!.from)[0]!
+      weak.clear()
+      weak.set(first[0], first[1])
+    }
+    pick(weak, 'medium', 'bought/sold')
+  }
+  bothDirections: Span[] | null = null
+
+  // ---- sessions, timeframes, setups, confluences
+
+  resolveSession(): void {
+    const attached = new Map<string, Span[]>()
+    const loose = new Map<string, Span[]>()
+    for (const hit of this.hits.filter((candidate) => candidate.type === 'session')) {
+      if (!this.real(hit.start)) continue
+      const after = this.next(hit.end)
+      const first = this.toks[hit.start]!
+      if (after && S.sessionLevelNext.has(after.norm)) continue
+      const single = hit.start === hit.end
+      if (after && single && S.sessionAgentNext.has(after.norm)) continue
+      // A bare "asia" or "london" or "lunch" is the time of the trade only when something ties it to the trade.
+      const ownClause = !single && this.clauseToks(hit.start).length === hit.end - hit.start + 1
+      const timeBefore = this.prev(hit.start)
+      const afterTime = !!timeBefore && timeBefore.kind === 'num' && (['time', 'timeRange'].includes(timeBefore.num!.kind) || this.windows.some((window) => (window.end ?? window.tok.i) === timeBefore.i))
+      const isAttached = ownClause || afterTime || !!this.prevIn(hit.start, S.sessionAttachPrev, 3) || (!!after && S.sessionAttachNext.has(after.norm))
+      if (single && !isAttached && ['asia', 'asian', 'london', 'lon', 'ldn', 'tokyo', 'lunch'].includes(first.norm) && this.prevIn(hit.start, new Set(['the', 'that', 'this']), 1) === null && after && after.kind === 'word' && !['was', 'is', 'session', 'killzone', 'kz'].includes(after.norm)) continue
+      const target = isAttached ? attached : loose
+      target.set(hit.id, [...(target.get(hit.id) ?? []), this.hitSpan(hit)])
+    }
+    const label = (id: string): string => SESSION_LABELS[id] ?? id
+    if (attached.size === 1) {
+      const [id, spans] = [...attached][0]!
+      this.add('session', id, id, label(id), 'high', spans, 'attached')
+    } else if (attached.size === 2) {
+      const ids = [...attached.keys()]
+      this.add('session', ids.join('|'), ids[0], ids.map(label).join(' or '), 'medium', [...attached.values()].flat(), 'two-sessions', ids.map((id) => ({ key: `session:${id}`, value: id, label: label(id) })))
+    } else if (attached.size === 0 && loose.size === 1) {
+      const [id, spans] = [...loose][0]!
+      this.add('session', id, id, label(id), 'medium', spans, 'mentioned')
+    }
+  }
+
+  /** The chart timeframe a token names ("5m", "5" + "min", "daily" before a structure word), or null. */
+  timeframeAt(i: number): { id: string; end: number } | null {
+    const tok = this.toks[i]
+    if (!tok) return null
+    const structureAfter = (j: number): boolean => {
+      const after = this.toks[j]
+      return !!after && after.sentence === tok.sentence && (S.structure.has(after.norm) || !!this.hitAt(after.i, 'conf'))
+    }
+    if (tok.kind === 'word') {
+      const id = LX.TIMEFRAME_WORDS[tok.norm]
+      return id && structureAfter(i + 1) ? { id, end: i } : null
+    }
+    const num = tok.num!
+    let minutes: number | null = null
+    let end = i
+    if (num.kind === 'tf') minutes = num.value
+    else if (num.kind === 'plain' && num.decimals === 0 && num.sign === 0) {
+      const unit = this.toks[i + 1]
+      if (unit && unit.sentence === tok.sentence && unit.gap.trim() === '') {
+        if (['min', 'mins', 'minute', 'minutes', 'm'].includes(unit.norm)) minutes = num.value
+        else if (['hr', 'hrs', 'hour', 'hours', 'h'].includes(unit.norm)) minutes = num.value * 60
+        if (minutes !== null) end = i + 1
+      }
+    }
+    if (minutes === null) return null
+    const id = LX.TIMEFRAME_MINUTES[minutes]
+    if (!id) return null
+    const before = this.prev(i)
+    const named = structureAfter(end + 1)
+    const onThe = !!before && (before.norm === 'on' || (before.norm === 'the' && this.prev(i, 2)?.norm === 'on'))
+    // "first 15 min", "held for 5 min": a length of time, unless a structure word follows.
+    if (!named && before && S.durationPrev.has(before.norm) && !onThe) return null
+    if (!named && !onThe && end !== i) return null
+    return { id, end }
+  }
+
+  timeframeToks = new Map<number, string>()
+
+  resolveTimeframes(): Map<number, string> {
+    const at = this.timeframeToks
+    const found = new Map<string, Span[]>()
+    const sure = new Set<string>()
+    for (let i = 0; i < this.toks.length; i++) {
+      const timeframe = this.timeframeAt(i)
+      if (!timeframe) continue
+      for (let j = i; j <= timeframe.end; j++) {
+        at.set(j, timeframe.id)
+        if (this.toks[j]!.kind === 'num') this.placed.add(j)
+      }
+      if (this.real(i)) {
+        found.set(timeframe.id, [...(found.get(timeframe.id) ?? []), this.span(i, timeframe.end)])
+        if (this.mod(i) === 'fact') sure.add(timeframe.id)
+      }
+      i = timeframe.end
+    }
+    for (const [id, spans] of found) this.add('timeframe', id, id, id, sure.has(id) ? 'high' : 'medium', spans, 'timeframe')
+    return at
+  }
+
+  resolveSetup(): void {
+    const titleLine = this.toks.some((tok) => tok.line > 0) && this.toks.filter((tok) => tok.line === 0).length <= 14
+    const attached = new Map<string, Span[]>()
+    const loose = new Map<string, Span[]>()
+    for (const hit of this.hits.filter((candidate) => candidate.type === 'setup')) {
+      if (!this.real(hit.start)) continue
+      const before = this.prev(hit.start)
+      const after = this.next(hit.end)
+      const isAttached = (titleLine && this.toks[hit.start]!.line === 0) || (!!before && S.setupPrev.has(before.norm)) || (!!after && S.setupNext.has(after.norm)) || this.toks[hit.start]!.sentenceStart
+      const target = isAttached ? attached : loose
+      target.set(hit.id, [...(target.get(hit.id) ?? []), this.hitSpan(hit)])
+    }
+    const name = (id: string): string => this.ctx.setups.find((item) => item.id === id)?.name ?? id
+    if (attached.size === 1) {
+      const [id, spans] = [...attached][0]!
+      this.add('setup', id, id, name(id), 'high', [...spans, ...(loose.get(id) ?? [])], 'attached')
+    } else if (attached.size === 2 || (attached.size === 0 && loose.size === 2)) {
+      const ids = [...(attached.size === 2 ? attached : loose).keys()]
+      this.add('setup', ids.join('|'), ids[0], ids.map(name).join(' or '), 'medium', [...(attached.size === 2 ? attached : loose).values()].flat(), 'two-setups', ids.map((id) => ({ key: `setup:${id}`, value: id, label: name(id) })))
+    } else if (attached.size === 0 && loose.size === 1) {
+      const [id, spans] = [...loose][0]!
+      this.add('setup', id, id, name(id), 'medium', spans, 'mentioned')
+    }
+  }
+
+  resolveConfluences(timeframes: Map<number, string>): void {
+    const found = new Map<string, { confidence: Confidence; spans: Span[]; tf: string | null }>()
+    for (const hit of this.hits.filter((candidate) => candidate.type === 'conf')) {
+      const mod = this.modHit(hit)
+      if (mod !== 'fact' && mod !== 'hedge') continue
+      const first = this.toks[hit.start]!
+      if (hit.start === hit.end && S.ambiguousCodes.has(first.norm) && !first.market && !first.caps) continue
+      const entry = found.get(hit.id) ?? { confidence: 'medium' as Confidence, spans: [], tf: null }
+      if (this.hitConfidence(hit, 'high') === 'high') entry.confidence = 'high'
+      // "5 min fvg", "fvg on the 5m"
+      let tf = timeframes.get(hit.start - 1) ?? null
+      if (!tf) {
+        const on = this.toks[hit.end + 1]
+        if (on && on.norm === 'on' && on.sentence === first.sentence) tf = timeframes.get(hit.end + 2) ?? (this.toks[hit.end + 2]?.norm === 'the' ? timeframes.get(hit.end + 3) ?? null : null)
+      }
+      let start = hit.start
+      if (timeframes.has(hit.start - 1)) while (start > 0 && timeframes.has(start - 1)) start--
+      entry.spans.push(this.span(start, hit.end))
+      entry.tf ??= tf
+      found.set(hit.id, entry)
+    }
+    for (const [id, entry] of found) {
+      const name = this.ctx.confluences.find((item) => item.id === id)?.name ?? id.toUpperCase()
+      this.add('confluence', id, { id, tf: entry.tf }, entry.tf ? `${entry.tf} ${name}` : name, entry.confidence, entry.spans, 'named')
+    }
+  }
+
+  // ---- numbers
+
+  prices: PriceFact[] = []
+  rValues: Array<{ tok: Tok; value: number; signed: boolean }> = []
+  moneyValues: MoneyFact[] = []
+
+  /** The cue word that governs the number at `i`, looking back over filler words. */
+  cueOf(i: number): { role: PriceRole | 'money+' | 'money-' | 'money' | 'risk' | 'size' | 'notpnl'; cue: Tok | null; near: boolean; sawAt: boolean } {
+    let level: Tok | null = null
+    let near = false
+    let sawAt = this.toks[i]!.gap.includes('@')
+    let sawTo = false
+    const or = this.prev(i)
+    const first = this.prev(i, 2)
+    if (or && or.norm === 'or' && first && first.kind === 'num' && first.num!.kind === this.toks[i]!.num!.kind) return this.cueOf(first.i)
+    for (let step = 1; step <= 7; step++) {
+      const tok = this.prev(i, step)
+      if (!tok) break
+      const word = tok.norm
+      if (this.timeframeToks.has(tok.i)) continue
+      if (tok.kind === 'num') break
+      if (S.relational.has(word)) near = true
+      if (word === 'at') sawAt = true
+      if (word === 'to') sawTo = true
+      if (S.notPnl.has(word) && !S.targetCues.has(word)) return { role: 'notpnl', cue: tok, near, sawAt }
+      if (S.stopCues.has(word)) return { role: 'stop', cue: tok, near: near && level !== null, sawAt }
+      if (S.targetCues.has(word)) return { role: 'target', cue: tok, near: false, sawAt }
+      if (S.riskCues.has(word)) return { role: 'risk', cue: tok, near, sawAt }
+      if (S.sizeCues.has(word)) return { role: 'size', cue: tok, near, sawAt }
+      if (level === null) {
+        if (S.moneyUp.has(word) && !(word === 'up' && sawTo)) return { role: 'money+', cue: tok, near, sawAt }
+        if (S.moneyDown.has(word) && !(word === 'down' && sawTo)) return { role: 'money-', cue: tok, near, sawAt }
+        if (S.moveVerbs.has(word) && sawTo) return { role: 'reached', cue: tok, near, sawAt }
+        if (S.exitCues.has(word) && (sawAt || step === 1 || word !== 'out')) return { role: 'exit', cue: tok, near, sawAt }
+        if (S.entryCues.has(word) && !(['in', 'got', 'took', 'chased', 'jumped', 'hopped'].includes(word) && !sawAt && !(word === 'in' && step === 1))) return { role: 'entry', cue: tok, near, sawAt }
+        if (word === 'pnl' || word === 'p&l' || word === 'p/l' || word === 'ended' || word === 'finished') return { role: 'money', cue: tok, near, sawAt }
+      } else if (S.exitCues.has(word) || S.entryCues.has(word) || S.moveVerbs.has(word) || S.narrativeVerbs.has(word)) break
+      if (S.levelNouns.has(word) || this.hitAt(tok.i, 'conf') || this.hitAt(tok.i, 'session')) {
+        level ??= tok
+        continue
+      }
+      if (S.narrativeVerbs.has(word)) return { role: 'level', cue: tok, near, sawAt }
+      if (this.hitAt(tok.i, 'inst')) continue
+      if (S.fillers.has(word) || word === 'out' || word === 'in' || word === 'got' || word === 'took' || word === 'and') continue
+      break
+    }
+    return { role: level ? 'level' : 'none', cue: level, near, sawAt }
+  }
+
+  resolveNumbers(timeframes: Map<number, string>): void {
+    const overnightWords = new Set(['london', 'asia', 'asian', 'overnight', 'lokz', 'globex'])
+    for (const tok of this.toks) {
+      if (tok.kind !== 'num' || timeframes.has(tok.i)) continue
+      const num = tok.num!
+      const i = tok.i
+      const after = this.toks[i + 1] && this.toks[i + 1]!.sentence === tok.sentence ? this.toks[i + 1]! : null
+      const before = this.prev(i)
+      const real = this.real(i)
+      const overnight = this.sentenceToks(i).some((other) => overnightWords.has(other.norm))
+      if (num.kind === 'percent' || num.kind === 'ordinal' || num.kind === 'ratio') {
+        this.placed.add(i)
+        continue
+      }
+      if (num.kind === 'r') {
+        this.placed.add(i)
+        // "target 2r", "looking for 3r": the plan, not the result.
+        const one = this.prev(i)
+        const two = this.prev(i, 2)
+        const PLAN = new Set([...S.targetCues, 'rr', 'r:r', 'reward'])
+        const afterOutcome = !!one && !!this.hitAt(one.i, 'outcome')
+        const planned = !afterOutcome && num.sign === 0 && ((!!one && PLAN.has(one.norm)) || (!!one && !!two && ['was', 'is', 'of', 'at', 'a', 'the', 'like'].includes(one.norm) && PLAN.has(two.norm)))
+        if (real && !planned) this.rValues.push({ tok, value: num.sign === -1 ? -num.value : num.value, signed: num.sign !== 0 })
+        continue
+      }
+      if (num.kind === 'date') {
+        this.placed.add(i)
+        this.dates.push(tok)
+        continue
+      }
+      // "between 930 and 1015", "from 9:30 to 10:15": a window of time.
+      if (before && ['between', 'from'].includes(before.norm) && (num.kind === 'time' || num.kind === 'plain')) {
+        const joiner = this.toks[i + 1]
+        const second = this.toks[i + 2]
+        const clockAt = (candidate: Tok | undefined): Clock | null => {
+          if (!candidate || candidate.kind !== 'num') return null
+          if (candidate.num!.kind === 'time') return candidate.num!.ta!
+          const plain = candidate.num!
+          if (plain.kind !== 'plain' || plain.decimals !== 0 || plain.sign !== 0 || plain.grouped || this.plausiblePrice(plain.value)) return null
+          return plain.intDigits >= 3 ? clockOf(String(plain.value)) : plain.value >= 1 && plain.value <= 12 ? clockOf(`${plain.value}:00`) : null
+        }
+        const a = clockAt(tok)
+        const b = clockAt(second)
+        if (a && b && joiner && ['and', 'to', 'til', 'till', 'until'].includes(joiner.norm) && (num.kind === 'time' || second!.num!.kind === 'time' || (num.intDigits >= 3 && second!.num!.intDigits >= 3))) {
+          this.placed.add(i)
+          this.placed.add(second!.i)
+          if (real) this.windows.push({ tok, a, b, overnight, end: second!.i })
+          continue
+        }
+      }
+      if (num.kind === 'time') {
+        this.placed.add(i)
+        if (real) this.times.push({ tok, clock: num.ta!, overnight })
+        continue
+      }
+      if (num.kind === 'timeRange') {
+        this.placed.add(i)
+        if (real && !this.prevIn(i, new Set(['bullet', 'macro', 'killzone', 'kz']), 2)) this.windows.push({ tok, a: num.ta!, b: num.tb!, overnight })
+        continue
+      }
+      if (num.kind === 'tf') continue
+      if (num.kind === 'qty') {
+        this.placed.add(i)
+        if (real) this.contracts.push({ tok, count: num.value, end: i })
+        continue
+      }
+      // "2 or 3 trades": a count between the two.
+      if (num.kind === 'plain' && num.decimals === 0 && num.sign === 0 && after && after.norm === 'or' && this.toks[i + 2]?.kind === 'num' && this.toks[i + 2]!.num!.kind === 'plain' && S.tradeNouns.has(this.toks[i + 3]?.norm ?? '')) {
+        this.placed.add(i)
+        this.placed.add(i + 2)
+        if (real) this.tradeCounts.push({ min: Math.min(num.value, this.toks[i + 2]!.num!.value), max: Math.max(num.value, this.toks[i + 2]!.num!.value), from: i, to: i + 3 })
+        continue
+      }
+      // "went 3 for 4": three winners of four trades.
+      if (num.kind === 'plain' && num.decimals === 0 && num.sign === 0 && after && after.norm === 'for' && this.toks[i + 2]?.kind === 'num' && this.toks[i + 2]!.num!.kind === 'plain' && this.toks[i + 2]!.num!.decimals === 0 && this.toks[i + 2]!.num!.value >= num.value && this.toks[i + 2]!.num!.value <= 30 && !S.pointNouns.has(this.toks[i + 3]?.norm ?? '') && !this.prevIn(i, new Set([...S.entryCues, ...S.exitCues, ...S.stopCues, ...S.targetCues, 'at']), 2)) {
+        this.placed.add(i)
+        this.placed.add(i + 2)
+        if (real) {
+          this.winCounts.push({ count: num.value, from: i, to: i + 2 })
+          this.tradeCounts.push({ min: this.toks[i + 2]!.num!.value, max: this.toks[i + 2]!.num!.value, from: i, to: i + 2 })
+        }
+        continue
+      }
+      if (this.placed.has(i)) continue
+      if (num.kind === 'range') {
+        if (after && S.tradeNouns.has(after.norm)) {
+          this.placed.add(i)
+          if (real) this.tradeCounts.push({ min: num.a!, max: num.b!, from: i, to: after.i })
+        } else if (num.ta && num.tb && this.prevIn(i, new Set(['between', 'from', 'of', 'window']), 2) && !this.prevIn(i, new Set(['bullet', 'macro']), 2)) {
+          this.placed.add(i)
+          if (real) this.windows.push({ tok, a: num.ta, b: num.tb, overnight })
+        } else if (this.prevIn(i, new Set(['bullet', 'macro', 'killzone', 'kz']), 2)) this.placed.add(i)
+        continue
+      }
+      if (num.kind === 'money' || num.kind === 'k') {
+        const cue = this.cueOf(i)
+        const accountContext = !!this.hitAt(before?.i ?? -1, 'firm') || !!this.hitAt(before?.i ?? -1, 'akind') || (!!after && (S.accountNouns.has(after.norm) || !!this.hitAt(after.i, 'akind') || !!this.hitAt(after.i, 'firm')))
+        if (num.kind === 'k' && (accountContext || (num.value >= 25000 && cue.role !== 'money+' && cue.role !== 'money-'))) {
+          this.placed.add(i)
+          this.accountSizes.push({ tok, size: num.value })
+          continue
+        }
+        if (cue.role === 'notpnl') {
+          this.placed.add(i)
+          continue
+        }
+        if (cue.role === 'risk') {
+          this.placed.add(i)
+          if (real) this.add('risk', String(Math.round(num.value * 100)), Math.round(num.value * 100), `Risk $${num.value}`, this.tokConfidence(i, 'high'), [this.span(cue.cue!.i, i)], 'cue:risk')
+          continue
+        }
+        const sign = num.sign !== 0 ? num.sign : cue.role === 'money-' ? -1 : cue.role === 'money+' ? 1 : 0
+        if (num.kind === 'k' && sign === 0 && cue.role !== 'money') continue
+        this.placed.add(i)
+        if (real) this.moneyValues.push({ tok, cents: Math.round(num.value * 100) * (sign === -1 ? -1 : 1), signed: sign !== 0, strength: num.kind === 'money' || cue.cue ? 3 : 2, per: null, cue: cue.cue })
+        continue
+      }
+      // ---- a plain number: its unit word first
+      const count = num.decimals === 0 && num.sign === 0 ? num.value : null
+      const unit = after && after.gap.trim() === '' ? after : null
+      if (unit && count !== null) {
+        const instrumentAfter = this.hitAt(unit.i, 'inst')
+        if (S.contractNouns.has(unit.norm) || (instrumentAfter && instrumentAfter.start === unit.i)) {
+          this.placed.add(i)
+          if (real) this.contracts.push({ tok, count, end: instrumentAfter ? instrumentAfter.end : unit.i })
+          continue
+        }
+        const kindAfter = this.hitAt(unit.i, 'akind')
+        const firmAfter = this.hitAt(unit.i, 'firm')
+        if (S.accountNouns.has(unit.norm) || kindAfter || firmAfter) {
+          this.placed.add(i)
+          let end = unit.i
+          while (this.toks[end + 1] && this.toks[end + 1]!.clause === tok.clause && (S.accountNouns.has(this.toks[end + 1]!.norm) || !!this.hitAt(end + 1, 'akind') || !!this.hitAt(end + 1, 'firm'))) end++
+          if (real) this.accountCounts.push({ tok, count, end })
+          continue
+        }
+        if (S.tradeNouns.has(unit.norm)) {
+          this.placed.add(i)
+          if (real) this.tradeCounts.push({ min: count, max: count, from: i, to: unit.i })
+          continue
+        }
+        if (S.winNouns.has(unit.norm) || S.lossNouns.has(unit.norm) || S.beNouns.has(unit.norm)) {
+          // "3 wins", "2 losers" (not "1 loss limit", and "2 l" only next to its "3 w").
+          const single = unit.norm.length <= 2
+          const partner = this.sentenceToks(i).some((other) => other.i !== unit.i && (S.winNouns.has(other.norm) || S.lossNouns.has(other.norm)) && other.norm.length <= 2)
+          if (!single || partner) {
+            this.placed.add(i)
+            if (real) (S.winNouns.has(unit.norm) ? this.winCounts : S.lossNouns.has(unit.norm) ? this.lossCounts : this.beCounts).push({ count, from: i, to: unit.i })
+            continue
+          }
+        }
+        if (unit.norm === 'r') {
+          this.placed.add(i)
+          if (real) this.rValues.push({ tok, value: num.value, signed: false })
+          continue
+        }
+        if (['am', 'pm'].includes(unit.norm) && count >= 1 && count <= 12) {
+          this.placed.add(i)
+          const clock = clockOf(`${count}${unit.norm}`)
+          if (real && clock) this.times.push({ tok, clock, overnight, end: unit.i })
+          continue
+        }
+        if (['dollars', 'bucks', 'usd'].includes(unit.norm)) {
+          const cue = this.cueOf(i)
+          this.placed.add(i)
+          const sign = cue.role === 'money-' ? -1 : cue.role === 'money+' ? 1 : 0
+          if (real && cue.role !== 'notpnl') this.moneyValues.push({ tok, cents: Math.round(num.value * 100) * (sign === -1 ? -1 : 1), signed: sign !== 0, strength: 3, per: null, cue: cue.cue })
+          continue
+        }
+        if (unit.norm === 'times' && count >= 2 && count <= 30 && this.clauseToks(i).some((other) => other.i < i && (S.tradeVerbs.has(other.norm) || !!this.hitAt(other.i, 'dir')))) {
+          this.placed.add(i)
+          if (real) this.tradeCounts.push({ min: count, max: count, from: i, to: unit.i })
+          continue
+        }
+        if (['min', 'mins', 'minute', 'minutes', 'sec', 'secs', 'seconds', 'hr', 'hrs', 'hour', 'hours', 'days', 'day', 'weeks', 'week', 'months', 'times', 'years'].includes(unit.norm)) {
+          this.placed.add(i)
+          continue
+        }
+      }
+      if (unit && (S.pointNouns.has(unit.norm) || S.tickNouns.has(unit.norm))) {
+        this.placed.add(i)
+        if (!real) continue
+        const ticks = S.tickNouns.has(unit.norm)
+        const cue = this.cueOf(i)
+        const stopAfter = this.next(unit.i)
+        if (cue.role === 'stop' || (stopAfter && S.stopCues.has(stopAfter.norm))) {
+          this.add('stopDistance', `${Math.round(num.value * 100)}:${ticks ? 'ticks' : 'points'}`, { value: num.value, unit: ticks ? 'ticks' : 'points' }, `Stop ${num.value} ${ticks ? 'ticks' : 'pts'}`, this.tokConfidence(i, 'high'), [this.span(Math.min(i, cue.role === 'stop' ? cue.cue!.i : i), Math.max(unit.i, stopAfter && S.stopCues.has(stopAfter.norm) ? stopAfter.i : unit.i))], 'unit:points')
+        } else if (cue.role !== 'target' && cue.role !== 'risk' && (num.sign !== 0 || cue.role === 'money+' || cue.role === 'money-' || this.prevIn(i, new Set(['caught', 'got', 'for', 'grabbed', 'took', 'made', 'banked']), 2))) {
+          const sign = num.sign === -1 || cue.role === 'money-' ? -1 : 1
+          this.add('resultPoints', `${sign * Math.round(num.value * 100)}:${ticks ? 'ticks' : 'points'}`, { value: sign * num.value, unit: ticks ? 'ticks' : 'points' }, `${sign > 0 ? '+' : '-'}${num.value} ${ticks ? 'ticks' : 'pts'}`, this.tokConfidence(i, 'high'), [this.span(i, unit.i)], 'unit:points')
+        }
+        continue
+      }
+      // ---- then its cue word
+      const cue = this.cueOf(i)
+      const value100 = Math.round(num.value * 100)
+      const full = this.plausiblePrice(num.value)
+      const clock = num.decimals === 0 && num.sign === 0 && num.intDigits >= 3 && num.intDigits <= 4 && !num.grouped ? clockOf(String(num.value)) : null
+      if (cue.role === 'notpnl') {
+        this.placed.add(i)
+        continue
+      }
+      if (cue.role === 'size' && count !== null && count <= 500) {
+        this.placed.add(i)
+        if (real) this.contracts.push({ tok, count, end: i })
+        // "sized 4 4 and 6": each number that follows is a size too.
+        for (let j = i + 1; this.toks[j] && this.toks[j]!.sentence === tok.sentence; j++) {
+          const other = this.toks[j]!
+          if (other.norm === 'and') continue
+          if (other.kind !== 'num' || other.num!.kind !== 'plain' || other.num!.decimals !== 0 || other.num!.value > 500) break
+          this.placed.add(j)
+          if (real) this.contracts.push({ tok: other, count: other.num!.value, end: j })
+        }
+        continue
+      }
+      if (this.placed.has(i)) continue
+      if (cue.role === 'risk' && num.value >= 20 && !full) {
+        this.placed.add(i)
+        if (real) this.add('risk', String(value100), value100, `Risk $${num.value}`, this.tokConfidence(i, 'high'), [this.span(cue.cue!.i, i)], 'cue:risk')
+        continue
+      }
+      if (cue.role === 'exit' && !full && cue.cue && ['closed', 'finished', 'ended'].includes(cue.cue.norm) && num.sign === 0 && num.value >= 20 && !clock) {
+        this.placed.add(i)
+        const down = this.clauseToks(i).some((other) => other.i < i && i - other.i <= 3 && S.moneyDown.has(other.norm))
+        if (real) this.moneyValues.push({ tok, cents: value100 * (down ? -1 : 1), signed: down, strength: 2, per: null, cue: cue.cue })
+        continue
+      }
+      if ((cue.role === 'money+' || cue.role === 'money-' || cue.role === 'money') && !full) {
+        const pair = this.wonLostPair(i, cue.cue!)
+        if (pair) continue
+        this.placed.add(i)
+        const sign = num.sign !== 0 ? num.sign : cue.role === 'money-' ? -1 : cue.role === 'money+' ? 1 : 0
+        if (real && num.value >= 20) this.moneyValues.push({ tok, cents: value100 * (sign === -1 ? -1 : 1), signed: sign !== 0, strength: 2, per: null, cue: cue.cue })
+        continue
+      }
+      // "1400 pnl", "450 profit": the cue after the number.
+      if (after && ['pnl', 'p&l', 'profit', 'loss', 'p/l'].includes(after.norm) && after.gap.trim() === '' && !full) {
+        this.placed.add(i)
+        const sign = num.sign !== 0 ? num.sign : after.norm === 'loss' ? -1 : after.norm === 'profit' ? 1 : cue.role === 'money-' ? -1 : cue.role === 'money+' ? 1 : 0
+        if (real) this.moneyValues.push({ tok, cents: value100 * (sign === -1 ? -1 : 1), signed: sign !== 0, strength: 3, per: null, cue: after })
+        continue
+      }
+      if (num.sign !== 0 && !full) {
+        // "+450", "-300": money by the trader's habit, when it is too big to be points or R.
+        this.placed.add(i)
+        const said = !!cue.cue && (S.moneyNeutral.has(cue.cue.norm) || S.exitCues.has(cue.cue.norm))
+        if (real && num.value >= 50 && num.decimals !== 1) this.moneyValues.push({ tok, cents: value100 * num.sign, signed: true, strength: said ? 2 : 1, per: null, cue: said ? cue.cue : null })
+        continue
+      }
+      if (clock && !full && after && ['open', 'news', 'cpi', 'fomc', 'nfp', 'candle', 'close', 'macro', 'bell'].includes(after.norm)) {
+        this.placed.add(i)
+        continue
+      }
+      if (clock && !full && before && S.timePrev.has(before.norm) && cue.role !== 'stop' && cue.role !== 'target') {
+        this.placed.add(i)
+        if (real) this.times.push({ tok, clock, overnight })
+        continue
+      }
+      if (full && num.sign === 0) {
+        if (cue.role === 'level') this.placed.add(i)
+        if (real) this.prices.push({ tok, value: value100, role: cue.role === 'money+' || cue.role === 'money-' || cue.role === 'money' || cue.role === 'risk' || cue.role === 'size' ? 'none' : (cue.role as PriceRole), cue: cue.cue, near: cue.near, short: false })
+        continue
+      }
+      // A short number after a price cue: "stop 96", "tp 30", "in at 04.50".
+      if (!full && num.sign === 0 && num.value < 1000 && ['stop', 'target', 'exit', 'entry'].includes(cue.role) && !(cue.role === 'entry' && !cue.sawAt && !['entered', 'entry', 'filled', 'avg', 'average'].includes(cue.cue!.norm))) {
+        if (real) this.prices.push({ tok, value: value100, role: cue.role as PriceRole, cue: cue.cue, near: false, short: true })
+        continue
+      }
+      if (count !== null && count >= 1 && count <= 12 && after && ["o'clock", 'oclock'].includes(after.norm)) {
+        this.placed.add(i)
+        const hour = clockOf(`${count}:00`)
+        if (real && hour) this.times.push({ tok, clock: hour, overnight, end: after.i })
+      }
+    }
+  }
+  dates: Tok[] = []
+  times: Array<{ tok: Tok; clock: Clock; overnight: boolean; end?: number }> = []
+  windows: Array<{ tok: Tok; a: Clock; b: Clock; overnight: boolean; end?: number }> = []
+  contracts: Array<{ tok: Tok; count: number; end: number }> = []
+  accountCounts: Array<{ tok: Tok; count: number; end: number }> = []
+  accountSizes: Array<{ tok: Tok; size: number }> = []
+  tradeCounts: Array<{ min: number; max: number; from: number; to: number }> = []
+  winCounts: Array<{ count: number; from: number; to: number }> = []
+  lossCounts: Array<{ count: number; from: number; to: number }> = []
+  beCounts: Array<{ count: number; from: number; to: number }> = []
+
+  /** "won 3 lost 2": counts, not dollars. */
+  wonLostPair(i: number, cue: Tok): boolean {
+    const num = this.toks[i]!.num!
+    if (num.decimals !== 0 || num.sign !== 0 || num.value > 30 || !['won', 'lost'].includes(cue.norm)) return false
+    const other = cue.norm === 'won' ? 'lost' : 'won'
+    const partner = this.sentenceToks(i).find((tok) => tok.norm === other && this.toks[tok.i + 1]?.kind === 'num' && this.toks[tok.i + 1]!.num!.kind === 'plain' && this.toks[tok.i + 1]!.num!.value <= 30)
+    const nounAfter = this.toks[i + 1] && (S.tradeNouns.has(this.toks[i + 1]!.norm) || ['of', 'out'].includes(this.toks[i + 1]!.norm))
+    if (!partner && !nounAfter) return false
+    this.placed.add(i)
+    if (this.real(i)) (cue.norm === 'won' ? this.winCounts : this.lossCounts).push({ count: num.value, from: cue.i, to: i })
+    return true
+  }
+
+  // ---- prices
+
+  resolvePrices(): void {
+    const label = (value: number): string => (value % 100 === 0 ? String(value / 100) : (value / 100).toFixed(2))
+    const full = this.prices.filter((price) => !price.short)
+    // "shorted the retrace into the fvg at 6138, stop 6146, target 6110": the price before the stop is the entry.
+    const hasEntry = (): boolean => full.some((price) => price.role === 'entry')
+    let orderEntry: PriceFact | null = null
+    if (!hasEntry()) {
+      const firstManaged = this.prices.find((price) => price.role === 'stop' || price.role === 'target' || price.role === 'exit')
+      if (firstManaged) {
+        const candidate = [...full].reverse().find((price) => price.tok.i < firstManaged.tok.i && price.tok.sentence === firstManaged.tok.sentence && (price.role === 'level' || price.role === 'none'))
+        const traded = candidate && this.sentenceToks(candidate.tok.i).some((tok) => tok.i < candidate.tok.i && (S.tradeVerbs.has(tok.norm) || !!this.hitAt(tok.i, 'dir')) && this.real(tok.i))
+        if (candidate && traded) {
+          candidate.role = 'entry'
+          orderEntry = candidate
+        }
+      }
+    }
+    const traded = full.filter((price) => price.role === 'entry' && price.cue && ['bought', 'sold'].includes(price.cue.norm))
+    if (traded.length === 2 && traded[0]!.cue!.norm !== traded[1]!.cue!.norm) traded[1]!.role = 'exit'
+    const entries = full.filter((price) => price.role === 'entry')
+    const reference = this.instrument?.key ?? this.ctx.lastInstrument
+    const anchor = entries[0]?.value ?? full[0]?.value ?? (reference ? this.ctx.refPrice100?.[reference] : undefined) ?? null
+    const anchorFromText = entries.length > 0 || full.length > 0
+    // Short prices: "stop 96" beside "long 6104" is 6096.
+    const alternatives = new Map<PriceFact, number>()
+    for (const price of this.prices.filter((candidate) => candidate.short)) {
+      const num = price.tok.num!
+      if (anchor === null) {
+        price.role = 'none'
+        continue
+      }
+      const digits = num.intDigits
+      const step = 10 ** digits * 100
+      const base = Math.floor(anchor / step) * step
+      const options = [base - step + price.value, base + price.value, base + step + price.value]
+      const expanded = options.reduce((best, option) => (Math.abs(option - anchor) < Math.abs(best - anchor) ? option : best))
+      // The same number read as a distance in points ("stop 30" on NQ).
+      const distancePlausible = price.role === 'stop' && num.decimals === 0 && price.value <= anchor * 0.0075
+      const side = this.direction === null ? null : price.role === 'stop' ? (this.direction === 'long' ? expanded < anchor : expanded > anchor) : price.role === 'target' ? (this.direction === 'long' ? expanded > anchor : expanded < anchor) : null
+      if (side === false && distancePlausible) {
+        this.placed.add(price.tok.i)
+        this.add('stopDistance', `${price.value}:points`, { value: price.value / 100, unit: 'points' }, `Stop ${price.value / 100} pts`, 'medium', [this.span(price.cue!.i, price.tok.i)], 'short:distance')
+        price.role = 'none'
+        continue
+      }
+      if (side === false) {
+        price.role = 'none'
+        continue
+      }
+      if (distancePlausible) alternatives.set(price, price.value)
+      price.value = expanded
+      price.near = !anchorFromText || side === null
+    }
+    const emit = (field: 'entryPrice' | 'stopPrice' | 'targetPrice' | 'exitPrice', role: PriceRole, word: string): void => {
+      const all = this.prices.filter((price) => price.role === role || (field === 'exitPrice' && price.role === 'reached'))
+      if (all.length === 0) return
+      const values = [...new Set(all.map((price) => price.value))]
+      const span = (price: PriceFact): Span => this.span(price.cue && price.cue.i < price.tok.i && price.tok.i - price.cue.i <= 6 && role !== 'reached' ? price.cue.i : price.tok.i, price.tok.i)
+      for (const price of all) this.placed.add(price.tok.i)
+      const instrument = this.instrument
+      const offGrid = (price: PriceFact): boolean => !!instrument && price.value % instrument.tick100 !== 0
+      if (values.length === 1) {
+        const first = all[0]!
+        const wrongSide =
+          this.direction !== null && entries[0] && field !== 'entryPrice' && field !== 'exitPrice' && (field === 'stopPrice' ? (this.direction === 'long' ? first.value >= entries[0].value : first.value <= entries[0].value) : this.direction === 'long' ? first.value <= entries[0].value : first.value >= entries[0].value)
+        let confidence: Confidence = first.near || first.role === 'reached' || first === orderEntry || wrongSide || offGrid(first) || all.some((price) => price.tok.fuzzy || this.mod(price.tok.i) === 'hedge') ? 'medium' : 'high'
+        const distance = alternatives.get(first)
+        if (first === orderEntry) {
+          // The entry immediately followed by its stop: as good as a cue.
+          const after = this.toks[first.tok.i + 1]
+          if (after && S.stopCues.has(after.norm) && !offGrid(first)) confidence = 'high'
+        }
+        if (distance !== undefined) {
+          this.add(field, `${first.value}|distance:${distance}`, first.value, `${word} ${label(first.value)} or a ${distance / 100} pt stop`, 'medium', all.map(span), 'short:two-readings', [
+            { key: `${field}:${first.value}`, value: first.value, label: `${word} ${label(first.value)}` },
+            { key: `stopDistance:${distance}:points`, value: { value: distance / 100, unit: 'points' }, label: `Stop ${distance / 100} pts` }
+          ])
+        } else this.add(field, String(first.value), first.value, `${word} ${label(first.value)}`, confidence, all.map(span), first.short ? 'short:expanded' : first === orderEntry ? 'order' : first.role === 'reached' ? 'reached' : `cue:${role}`)
+      } else if (values.length === 2 && !this.isRun && !this.maybeRun) {
+        this.add(field, values.join('|'), values[0], values.map((value) => `${word} ${label(value)}`).join(' or '), 'medium', all.map(span), 'two-prices', values.map((value) => ({ key: `${field}:${value}`, value, label: `${word} ${label(value)}` })))
+      }
+    }
+    emit('entryPrice', 'entry', 'Entry')
+    emit('stopPrice', 'stop', 'Stop')
+    emit('targetPrice', 'target', 'Target')
+    emit('exitPrice', 'exit', 'Exit')
+    // No instrument was named and the prices fit only another family than the last one traded.
+    if (!this.instrumentSaid && entries.length > 0) {
+      const families = [...new Set(this.ctx.instruments.map((instrument) => instrument.family))].filter((family) => {
+        const band = this.ctx.instruments.find((instrument) => instrument.family === family)!.band
+        return entries.every((price) => price.value / 100 >= band[0] && price.value / 100 <= band[1])
+      })
+      const last = this.ctx.instruments.find((instrument) => instrument.key === this.ctx.lastInstrument)
+      const offered = [...this.out.values()].find((suggestion) => suggestion.field === 'instrument')
+      if (families.length === 1 && offered?.alternatives) {
+        // "micros" and prices that fit one family: the micro of that family.
+        const fits = offered.alternatives.filter((alternative) => this.ctx.instruments.find((instrument) => instrument.key === alternative.value)?.family === families[0])
+        if (fits.length === 1) {
+          this.out.delete(offered.key)
+          this.add('instrument', String(fits[0]!.value), fits[0]!.value, fits[0]!.label, 'medium', [...offered.spans, ...entries.map((price) => this.span(price.tok.i))], 'class+price-scale')
+        }
+      } else if (families.length === 1 && (!last || last.family !== families[0]) && !offered) {
+        const keys = this.ctx.instruments.filter((instrument) => instrument.family === families[0]).map((instrument) => instrument.key)
+        this.add('instrument', keys.join('|'), keys[0], keys.join(' or '), 'medium', entries.map((price) => this.span(price.tok.i)), 'price-scale', keys.map((key) => ({ key: `instrument:${key}`, value: key, label: key })))
+      }
+    }
+  }
+
+  // ---- times and dates
+
+  resolveTimes(): void {
+    const ENTRY_BEFORE = new Set(['entered', 'entry', 'in', 'took', 'filled', 'long', 'short', 'longed', 'shorted', 'got', 'trade', 'reentered'])
+    const EXIT_BEFORE = new Set(['out', 'exited', 'exit', 'closed', 'stopped', 'covered', 'flat', 'done'])
+    const NARRATIVE_AFTER = new Set(['open', 'news', 'cpi', 'fomc', 'nfp', 'candle', 'close', 'macro', 'bell'])
+    const entry: Array<{ text: string; sure: boolean; span: Span; confidence: Confidence }> = []
+    const exit: Array<{ text: string; sure: boolean; span: Span; confidence: Confidence }> = []
+    for (const time of this.times) {
+      const i = time.tok.i
+      const end = time.end ?? i
+      const after = this.next(end)
+      const read = clock24(time.clock, time.overnight)
+      if (after && NARRATIVE_AFTER.has(after.norm)) continue
+      let role: 'entry' | 'exit' | null = null
+      let cueAt = i
+      for (let step = 1; step <= 4; step++) {
+        const tok = this.prev(i, step)
+        if (!tok || tok.kind === 'num') break
+        if (EXIT_BEFORE.has(tok.norm) || (tok.norm === 'hit' && [this.prev(tok.i)?.norm, this.next(tok.i)?.norm].some((word) => !!word && (S.targetCues.has(word) || S.stopCues.has(word))))) {
+          role = 'exit'
+          cueAt = tok.i
+          break
+        }
+        if (ENTRY_BEFORE.has(tok.norm) || this.hitAt(tok.i, 'dir')) {
+          role = 'entry'
+          cueAt = tok.i
+          break
+        }
+        if (!S.fillers.has(tok.norm) && !['it', 'a', 'the', 'my', 'this', 'that', 'one', 'by'].includes(tok.norm)) break
+      }
+      const item = { text: read.text, sure: read.sure, span: this.span(i, end), confidence: (read.sure ? this.tokConfidence(i, 'high') : 'medium') as Confidence }
+      if (role === 'exit') exit.push(item)
+      else if (role === 'entry') entry.push(item)
+      else {
+        // "got it at 9:42 entered short": a time right before the entry.
+        const soon = this.nextIn(end, new Set(['entered', 'took', 'shorted', 'longed', 'went']), 2)
+        if (soon) entry.push({ ...item, confidence: 'medium' })
+      }
+      void cueAt
+    }
+    if (entry.length === 1 || new Set(entry.map((item) => item.text)).size === 1) {
+      if (entry[0]) this.add('entryTime', entry[0].text, entry[0].text, `In ${entry[0].text}`, entry[0].confidence, entry.map((item) => item.span), 'cue:entry')
+    }
+    if (exit.length === 1) this.add('exitTime', exit[0]!.text, exit[0]!.text, `Out ${exit[0]!.text}`, exit[0]!.confidence, [exit[0]!.span], 'cue:exit')
+    if (this.windows.length === 1) {
+      const window = this.windows[0]!
+      const from = clock24(window.a, window.overnight)
+      const to = clock24(window.b, window.overnight)
+      const value = { from: from.text, to: to.text }
+      this.add('window', `${from.text}-${to.text}`, value, `${from.text}–${to.text}`, this.isRun && from.sure && to.sure ? 'high' : 'medium', [this.span(window.tok.i, window.end ?? window.tok.i)], 'range')
+    }
+  }
+
+  resolveDate(): void {
+    const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
+    const SHORT: Record<string, number> = { sun: 0, mon: 1, tue: 2, tues: 2, wed: 3, thu: 4, thur: 4, thurs: 4, fri: 5, sat: 6 }
+    const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+    const today = new Date(this.ctx.now)
+    const midnight = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+    const key = (date: Date): string => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+    const show = (date: Date): string => `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][date.getDay()]} ${date.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][date.getMonth()]}`
+    const weekdayAt = (i: number): number | null => {
+      const tok = this.toks[i]
+      if (!tok || tok.kind !== 'word') return null
+      const full = DAYS.indexOf(tok.norm.replace(/'s$/, ''))
+      return full !== -1 ? full : SHORT[tok.norm] ?? null
+    }
+    const early = (i: number): boolean => this.toks[i]!.sentence === 0
+    const usable = (i: number): boolean => this.real(i)
+    const saysToday = this.toks.some((tok) => ['today', 'tonight'].includes(tok.norm))
+    /** The latest date on or before today with this month and day. */
+    const recent = (month: number, day: number, year: number): Date | null => {
+      if (month < 1 || month > 12 || day < 1 || day > 31) return null
+      let date = new Date(year || midnight.getFullYear(), month - 1, day)
+      if (date.getMonth() !== month - 1) return null
+      if (!year && date.getTime() > midnight.getTime()) date = new Date(midnight.getFullYear() - 1, month - 1, day)
+      return date.getTime() > midnight.getTime() ? null : date
+    }
+    // "11/25", "wednesday 11/25", "nov 25"
+    for (const tok of this.dates) {
+      const i = tok.i
+      const before = this.prev(i)
+      const cued = !!before && (weekdayAt(before.i) !== null || ['on', 'from', 'for', 'date'].includes(before.norm))
+      if (!usable(i) || !(cued || early(i))) continue
+      const year = tok.num!.value ? (tok.num!.value < 100 ? 2000 + tok.num!.value : tok.num!.value) : 0
+      const date = recent(tok.num!.a!, tok.num!.b!, year)
+      if (!date) continue
+      this.placed.add(i)
+      const weekday = before ? weekdayAt(before.i) : null
+      const agrees = weekday === null || weekday === date.getDay()
+      this.add('date', key(date), key(date), show(date), agrees ? 'high' : 'medium', [this.span(weekday !== null ? before!.i : i, i)], weekday !== null ? 'weekday+date' : 'date')
+      return
+    }
+    for (let i = 0; i < this.toks.length; i++) {
+      const tok = this.toks[i]!
+      const month = tok.kind === 'word' ? MONTHS.indexOf(tok.norm.slice(0, 3)) : -1
+      const day = this.toks[i + 1]
+      if (month !== -1 && ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec', 'january', 'february', 'march', 'april', 'june', 'july', 'august', 'september', 'october', 'november', 'december'].includes(tok.norm) && day && day.kind === 'num' && (day.num!.kind === 'plain' || day.num!.kind === 'ordinal') && usable(i) && early(i)) {
+        const date = recent(month + 1, day.num!.value, 0)
+        if (!date) continue
+        this.placed.add(day.i)
+        this.add('date', key(date), key(date), show(date), 'high', [this.span(i, day.i)], 'month+day')
+        return
+      }
+    }
+    for (let i = 0; i < this.toks.length; i++) {
+      const tok = this.toks[i]!
+      if (!usable(i)) continue
+      if ((tok.norm === 'yesterday' || tok.norm === 'yday') && !saysToday) {
+        const date = new Date(midnight.getFullYear(), midnight.getMonth(), midnight.getDate() - 1)
+        this.add('date', key(date), key(date), show(date), early(i) ? 'high' : 'medium', [this.span(i)], 'yesterday')
+        return
+      }
+      const weekday = weekdayAt(i)
+      if (weekday !== null && DAYS.includes(tok.norm.replace(/'s$/, '')) && !saysToday) {
+        const back = (midnight.getDay() - weekday + 7) % 7
+        const date = new Date(midnight.getFullYear(), midnight.getMonth(), midnight.getDate() - back)
+        const before = this.prev(i)
+        const cued = !!before && ['on', 'last', 'from', 'this'].includes(before.norm)
+        this.add('date', key(date), key(date), show(date), early(i) || cued ? 'high' : 'medium', [this.span(i)], 'weekday')
+        return
+      }
+    }
+  }
+
+  // ---- size, accounts, money
+
+  resolveContracts(): void {
+    if (this.contracts.length === 0) return
+    const perOf = (end: number): 'trade' | 'account' | 'total' | null => {
+      const a = this.toks[end + 1]?.norm
+      const b = this.toks[end + 2]?.norm
+      const two = `${a} ${b}`
+      if (['a pull', 'per trade', 'each trade', 'a trade', 'per pull', 'every trade', 'each time', 'a pop', 'a clip'].includes(two)) return 'trade'
+      if (['per account', 'each account', 'an account', 'on each', 'per acct'].includes(two) || a === 'each') return 'account'
+      if (a === 'total' || two === 'in total' || a === 'combined') return 'total'
+      return null
+    }
+    // Sizes tied to an account ("2 on the PA") are legs, read with the accounts.
+    const free = this.contracts.filter((size) => !this.legSizes.has(size.tok.i))
+    const values = [...new Set(free.map((size) => size.count))]
+    if (values.length === 1) {
+      const first = free[0]!
+      const per = perOf(first.end)
+      const extra = per ? (per === 'trade' ? 2 : per === 'account' && this.toks[first.end + 1]?.norm === 'each' ? 1 : 2) : 0
+      const label = `${first.count} ${first.count === 1 ? 'contract' : 'contracts'}${per === 'trade' ? ' a trade' : per === 'account' ? ' per account' : per === 'total' ? ' in total' : ''}`
+      this.add('contracts', `${first.count}${per ? `/${per}` : ''}`, { count: first.count, per }, label, this.tokConfidence(first.tok.i, first.count > 100 ? 'medium' : 'high'), free.map((size) => this.span(size.tok.i, size === first ? first.end + extra : size.end)), 'unit:contracts')
+    } else if (values.length === 2 && !this.isRun && !this.maybeRun) {
+      this.add('contracts', values.join('|'), { count: values[0], per: null }, values.map((value) => `${value} contracts`).join(' or '), 'medium', free.map((size) => this.span(size.tok.i, size.end)), 'two-sizes', values.map((value) => ({ key: `contracts:${value}`, value: { count: value, per: null }, label: `${value} contracts` })))
+    }
+  }
+  legSizes = new Set<number>()
+
+  resolveAccounts(): void {
+    const active = this.ctx.accounts.filter((account) => !account.archived)
+    const refs = this.accountRefs()
+    const counts: Array<{ count: number; from: number; to: number }> = this.accountCounts.map((item) => ({ count: item.count, from: item.tok.i, to: item.end }))
+    // "both PAs", "two accounts", "three evals"
+    this.toks.forEach((tok, i) => {
+      const count = LX.NUMBER_WORDS[tok.norm]
+      const after = this.next(i)
+      if (count === undefined || !after || !this.real(i)) return
+      const noun = ['my', 'the', 'of'].includes(after.norm) ? this.next(i, 2) : after
+      if (noun && (S.accountNouns.has(noun.norm) || this.hitAt(noun.i, 'akind') || this.hitAt(noun.i, 'firm'))) counts.push({ count, from: i, to: noun.i })
+    })
+    // "all my apex accounts", "every account", "all evals"
+    const allSpans: Span[] = []
+    this.toks.forEach((tok, i) => {
+      if (!['all', 'every'].includes(tok.norm) || !this.real(i)) return
+      for (let step = 1; step <= 3; step++) {
+        const after = this.toks[i + step]
+        if (!after || after.sentence !== tok.sentence) return
+        if (S.accountNouns.has(after.norm) || this.hitAt(after.i, 'akind') || this.hitAt(after.i, 'firm')) {
+          let end = after.i
+          while (this.toks[end + 1] && this.toks[end + 1]!.clause === tok.clause && (S.accountNouns.has(this.toks[end + 1]!.norm) || !!this.hitAt(end + 1, 'akind') || this.accountSizes.some((item) => item.tok.i === end + 1))) end++
+          allSpans.push(this.span(i, end))
+          return
+        }
+        if (!['my', 'the', 'of', 'these', 'those', 'three', 'two', 'four', 'five'].includes(after.norm) && after.kind !== 'num') return
+      }
+    })
+    if (refs.length + counts.length + allSpans.length === 0) return
+    if (this.resolveLegs(refs, active)) return
+    const spans: Span[] = [...allSpans, ...counts.map((item) => this.span(item.from, item.to)), ...refs.map((ref) => this.span(ref.start, ref.end))]
+    const ids = new Set(refs.flatMap((ref) => ref.ids))
+    const one = <T>(values: Array<T | null>): T | null => {
+      const set = [...new Set(values.filter((value): value is T => value !== null))]
+      return set.length === 1 ? set[0]! : null
+    }
+    const kindCount = new Set(refs.map((ref) => ref.kind).filter(Boolean)).size
+    const kind = one(refs.map((ref) => ref.kind))
+    const firm = one(refs.map((ref) => ref.firm))
+    const size = one(refs.map((ref) => ref.size))
+    let count = counts[0]?.count ?? null
+    // "the eval", "my PA": one account.
+    if (count === null && refs.length === 1 && refs[0]!.singular) count = 1
+    if (kindCount > 1 && ids.size === 0) {
+      // Two kinds named without sizes ("evals and the PA"): only a count can be kept.
+      if (count !== null) this.add('accounts', `count:${count}`, { count, kind: null, firm: null, size: null, ids: null } satisfies AccountsValue, `${count} accounts`, 'high', spans, 'count')
+      return
+    }
+    const filtered = kind !== null || firm !== null || size !== null
+    const pool = active.filter((account) => (kind === null || account.kind === kind) && (firm === null || (account.firm ?? '').toLowerCase() === firm) && (size === null || account.size === size))
+    let resolved: string[] | null = null
+    if (ids.size > 0) resolved = [...ids]
+    else if (filtered && pool.length > 0 && (count === null || count === pool.length)) resolved = pool.map((account) => account.id)
+    else if (!filtered && count !== null && count === active.length) resolved = active.map((account) => account.id)
+    const quantified = allSpans.length > 0 || count !== null || ids.size > 0
+    const stated = refs.some((ref) => !!this.prevIn(ref.start, new Set(['all', 'on', 'the', 'my', 'both', 'these', 'those', 'across', 'in']), 2))
+    const kindWord: Record<AccountKind, string> = { evaluation: 'eval', funded: 'funded', personal: 'personal', sim: 'sim' }
+    const what = `${size ? `${size / 1000}k ` : ''}${kind ? `${kindWord[kind]} ` : ''}${firm ? `${firm.charAt(0).toUpperCase()}${firm.slice(1)} ` : ''}`
+    const nameOf = (id: string): string => active.find((account) => account.id === id)?.name ?? id
+    const label = resolved ? resolved.map(nameOf).join(', ') : count !== null ? `${count} ${what}account${count === 1 ? '' : 's'}` : `${allSpans.length > 0 ? 'all ' : ''}${what}accounts`.replace(/^./, (ch) => ch.toUpperCase())
+    const valueKey = resolved ? `ids:${resolved.join(',')}` : `${count !== null ? `count:${count}` : 'count:?'}${kind ? `:${kind}` : ''}${firm ? `:${firm}` : ''}${size ? `:${size / 1000}k` : ''}`
+    // A firm or a kind alone with several accounts to choose from, and no "all" or "both": offered, not filled.
+    const confidence: Confidence = resolved !== null ? (quantified || resolved.length === 1 ? 'high' : 'medium') : count !== null || stated ? 'high' : 'medium'
+    this.add('accounts', valueKey, { count: count ?? (resolved ? resolved.length : null), kind, firm, size, ids: resolved } satisfies AccountsValue, label, confidence, spans, resolved ? 'registry' : 'count')
+  }
+
+  /** Each place the text points at accounts: a name, a group, a firm, a kind, a size, or several of these together ("apex 50k", "apex PAs"). */
+  accountRefs(): AccountRef[] {
+    const SINGULAR = new Set(['eval', 'evaluation', 'combine', 'challenge', 'pa', 'xfa'])
+    const NEEDS_CONTEXT = new Set(['funded', 'personal', 'sim', 'demo', 'paper', 'practice', 'challenge', 'challenges', 'combine', 'combines', 'pa', 'alpha', 'lucid'])
+    const hits = this.hits
+      .filter((hit) => ['account', 'group', 'firm', 'akind'].includes(hit.type) && this.real(hit.start))
+      .filter((hit) => {
+        const word = this.toks[hit.start]!.norm
+        if (hit.start !== hit.end || !NEEDS_CONTEXT.has(word)) return true
+        // "funded", "sim", "pa": accounts only where accounts are being talked about.
+        const after = this.next(hit.end)
+        const before = this.prev(hit.start)
+        return (!!after && (S.accountNouns.has(after.norm) || !!this.hitAt(after.i, 'akind'))) || (!!before && (!!this.hitAt(before.i, 'firm') || ['on', 'my', 'the', 'both', 'all', 'two', 'three', 'a', 'an'].includes(before.norm))) || this.toks[hit.start]!.caps
+      })
+      .sort((a, b) => a.start - b.start)
+    const refs: AccountRef[] = []
+    for (const hit of hits) {
+      const last = refs[refs.length - 1]
+      const sizeBetween = !!last && hit.start === last.end + 2 && this.accountSizes.some((item) => item.tok.i === last.end + 1)
+      const ref = last && (hit.start <= last.end + 1 || sizeBetween) ? last : { start: hit.start, end: hit.end, ids: [], kind: null, firm: null, size: null, singular: false }
+      if (ref !== last) refs.push(ref)
+      ref.end = Math.max(ref.end, hit.end)
+      if (hit.type === 'account') ref.ids.push(hit.id)
+      if (hit.type === 'group') ref.ids.push(...(this.ctx.groups.find((group) => group.id === hit.id)?.accountIds ?? []).filter((id) => this.ctx.accounts.some((account) => account.id === id && !account.archived)))
+      if (hit.type === 'firm') ref.firm = hit.id
+      if (hit.type === 'akind') {
+        ref.kind = hit.id as AccountKind
+        const word = this.toks[hit.start]!.norm
+        const before = this.prev(ref.start)
+        const after = this.next(hit.end)
+        ref.singular = SINGULAR.has(word) && !!before && ['the', 'my', 'an', 'a', 'one', 'this', 'that'].includes(before.norm) && !(after && after.norm === 'accounts')
+      }
+    }
+    // A size on its own ("on the 150k") points at accounts when it is said like one.
+    for (const item of this.accountSizes) {
+      if (refs.some((ref) => item.tok.i >= ref.start - 1 && item.tok.i <= ref.end + 1)) continue
+      if (this.prevIn(item.tok.i, new Set(['on', 'my', 'the', 'both']), 2) && this.real(item.tok.i)) refs.push({ start: item.tok.i, end: item.tok.i, ids: [], kind: null, firm: null, size: item.size, singular: !!this.prevIn(item.tok.i, new Set(['the', 'my']), 1) })
+    }
+    refs.sort((a, b) => a.start - b.start)
+    for (const ref of refs) {
+      const noun = this.next(ref.end)
+      const before = this.prev(ref.start)
+      if (noun && ['account', 'acct', 'acc'].includes(noun.norm) && before && ['the', 'my', 'an', 'a', 'one', 'this', 'that'].includes(before.norm)) {
+        ref.singular = true
+        ref.end = noun.i
+      }
+    }
+    for (const ref of refs) {
+      const sizeAfter = this.accountSizes.find((item) => item.tok.i === ref.end + 1 || item.tok.i === ref.start - 1 || (item.tok.i > ref.start && item.tok.i < ref.end))
+      if (sizeAfter) {
+        ref.size = sizeAfter.size
+        ref.start = Math.min(ref.start, sizeAfter.tok.i)
+        ref.end = Math.max(ref.end, sizeAfter.tok.i)
+      }
+    }
+    return refs
+  }
+
+  /**
+   * Sizes and results tied to different accounts: "3 mes on both PAs and 2 on apex 50k", "+450 on
+   * apex and -200 on topstep". True when the legs carry the accounts (two or more of them).
+   */
+  resolveLegs(refs: AccountRef[], active: Account[]): boolean {
+    interface Leg {
+      ref: AccountRef
+      number: Tok
+      size: { tok: Tok; count: number; end: number } | null
+      bare: boolean
+      money: MoneyFact | null
+    }
+    const legs: Leg[] = []
+    for (const ref of refs) {
+      // "<number> [contracts] on [both|the|my|each] <ref>"
+      let j = ref.start - 1
+      while (j >= 0 && this.toks[j]!.clause === this.toks[ref.start]!.clause && ['both', 'the', 'my', 'each', 'all', 'of', 'two', 'three'].includes(this.toks[j]!.norm)) j--
+      const on = this.toks[j]
+      if (!on || on.norm !== 'on' || on.clause !== this.toks[ref.start]!.clause) continue
+      let k = j - 1
+      while (k >= 0 && this.toks[k]!.clause === on.clause && (S.contractNouns.has(this.toks[k]!.norm) || !!this.hitAt(k, 'inst'))) k--
+      const number = this.toks[k]
+      if (!number || number.kind !== 'num' || number.clause !== on.clause) continue
+      const known = this.contracts.find((item) => item.tok.i === number.i) ?? null
+      const bare = !known && number.num!.kind === 'plain' && number.num!.decimals === 0 && number.num!.sign === 0 && number.num!.value <= 200 && !this.placed.has(number.i)
+      const size = known ?? (bare ? { tok: number, count: number.num!.value, end: number.i } : null)
+      const money = this.moneyValues.find((item) => item.tok.i === number.i) ?? null
+      if (size || money) legs.push({ ref, number, size, bare, money })
+    }
+    if (legs.length < 2) {
+      // One group of accounts: a bare number tied to it is simply the size ("2 on both PAs").
+      for (const leg of legs) {
+        if (leg.size && leg.bare) {
+          this.contracts.push(leg.size)
+          this.placed.add(leg.number.i)
+        }
+      }
+      return false
+    }
+    for (const leg of legs) {
+      const ref = leg.ref
+      const pool = active.filter((account) => (ref.kind === null || account.kind === ref.kind) && (ref.firm === null || (account.firm ?? '').toLowerCase() === ref.firm) && (ref.size === null || account.size === ref.size))
+      const ids = ref.ids.length > 0 ? ref.ids : pool.length > 0 ? pool.map((account) => account.id) : null
+      const refKey = ids ? ids.join(',') : [ref.kind ? `kind=${ref.kind}` : null, ref.firm ? `firm=${ref.firm}` : null, ref.size ? `size=${ref.size}` : null].filter(Boolean).join('&')
+      const name = ids ? ids.map((id) => active.find((account) => account.id === id)?.name ?? id).join(', ') : this.text.slice(this.toks[ref.start]!.from, this.toks[ref.end]!.to)
+      const parts = [leg.size ? `${leg.size.count} contract${leg.size.count === 1 ? '' : 's'}` : null, leg.money ? money(leg.money.cents) : null].filter(Boolean).join(', ')
+      this.placed.add(leg.number.i)
+      if (leg.size) this.legSizes.add(leg.number.i)
+      if (leg.money) this.legMoney.add(leg.number.i)
+      this.add('leg', `${refKey}:${leg.size ? leg.size.count : ''}:${leg.money ? leg.money.cents : ''}`, { ids, kind: ref.kind, firm: ref.firm, contracts: leg.size ? leg.size.count : null, pnlCents: leg.money ? leg.money.cents : null }, `${name}: ${parts}`, 'high', [this.span(leg.number.i, ref.end)], 'per-account')
+    }
+    return true
+  }
+  legMoney = new Set<number>()
+
+  resolveMoney(): void {
+    const values = this.moneyValues.filter((item) => !this.legMoney.has(item.tok.i))
+    if (values.length === 0) return
+    const NET = new Set(['net', 'netted', 'total', 'overall', 'ended', 'finished', 'closed'])
+    const perOf = (i: number): 'account' | 'total' | null => {
+      const clause = this.clauseToks(i).filter((tok) => tok.i > i)
+      const text = clause.map((tok) => tok.norm).join(' ')
+      if (/^(?:pnl |profit |dollars |bucks )?(?:each|per account|per acct|an account|a piece|apiece|on each)\b/.test(text)) return 'account'
+      if (/\b(?:across|total|combined|altogether|all together|between)\b/.test(text) || this.prevIn(i, new Set(['total', 'combined', 'net', 'netted']), 3)) return 'total'
+      return null
+    }
+    // The day's result: said with "net / ended / finished / total", or followed by "on the day".
+    const netOf = (item: MoneyFact): boolean => {
+      if (item.cue && NET.has(item.cue.norm)) return true
+      if (this.prevIn(item.tok.i, NET, 3)) return true
+      const after = this.clauseToks(item.tok.i).filter((tok) => tok.i > item.tok.i).slice(0, 4).map((tok) => tok.norm).join(' ')
+      return /^(?:pnl |profit |dollars |bucks )?(?:on the day|for the day|on the week|total|net|overall|all in|today|in total|across|on the session)\b/.test(after)
+    }
+    const scored = values.map((item) => ({ ...item, net: netOf(item), per: perOf(item.tok.i) }))
+    const distinct = [...new Set(scored.map((item) => item.cents))]
+    const describe = (cents: number, per: 'account' | 'total' | null): string => `${money(cents)}${per === 'account' ? ' per account' : per === 'total' ? ' in total' : ''}`
+    const spanOf = (item: (typeof scored)[number]): Span => {
+      let from = item.tok.i
+      let to = item.tok.i
+      if (item.cue && Math.abs(item.cue.i - item.tok.i) <= 3) {
+        from = Math.min(from, item.cue.i)
+        to = Math.max(to, item.cue.i)
+      }
+      const after = this.toks[to + 1]
+      if (after && after.clause === item.tok.clause && ['pnl', 'p&l', 'profit', 'dollars', 'bucks'].includes(after.norm)) to++
+      const then = this.toks[to + 1]
+      if (then && then.clause === item.tok.clause && ['each', 'total', 'combined'].includes(then.norm)) to++
+      return this.span(from, to)
+    }
+    const added = scored.filter((item) => !!this.prevIn(item.tok.i, new Set(['another', 'more', 'additional', 'extra']), 2) || ['more'].includes(this.toks[item.tok.i + 1]?.norm ?? ''))
+    if (scored.length === 2 && added.length === 1 && scored.every((item) => item.signed)) {
+      const sum = scored[0]!.cents + scored[1]!.cents
+      this.add('pnl', String(sum), { cents: sum, per: null }, `${money(sum)} (${scored.map((item) => money(item.cents)).join(' and ')})`, 'medium', scored.map(spanOf), 'sum')
+      return
+    }
+    let chosen = distinct.length === 1 ? scored[0]! : null
+    if (!chosen) {
+      const net = scored.filter((item) => item.net)
+      if (net.length === 1) chosen = net[0]!
+    }
+    if (chosen) {
+      const same = scored.filter((item) => item.cents === chosen!.cents)
+      const confidence: Confidence = chosen.signed && (chosen.strength >= 2 || chosen.net || chosen.per !== null) && same.every((item) => this.mod(item.tok.i) === 'fact' && !item.tok.fuzzy) ? 'high' : 'medium'
+      this.add('pnl', `${chosen.cents}${chosen.per ? `/${chosen.per}` : ''}`, { cents: chosen.cents, per: chosen.per }, describe(chosen.cents, chosen.per), confidence, same.map(spanOf), chosen.signed ? 'cue:money' : 'sign-assumed')
+    } else if (distinct.length === 2) {
+      this.add('pnl', distinct.join('|'), { cents: distinct[0], per: null }, distinct.map((cents) => money(cents)).join(' or '), 'medium', scored.map(spanOf), 'two-amounts', distinct.map((cents) => ({ key: `pnl:${cents}`, value: { cents, per: null }, label: money(cents) })))
+    }
+  }
+
+  // ---- how it went
+
+  evidence(): Evidence[] {
+    const list: Evidence[] = []
+    const usedR = new Set<number>()
+    for (const hit of this.hits.filter((candidate) => candidate.type === 'outcome')) {
+      const mod = this.modHit(hit)
+      if (mod !== 'fact' && mod !== 'hedge') continue
+      const first = this.toks[hit.start]!
+      const before = this.prev(hit.start)
+      const after = this.next(hit.end)
+      if (after && S.notOutcomeNext.has(after.norm) && hit.start === hit.end) continue
+      if (before && hit.start === hit.end && ['loss', 'win', 'green', 'red'].includes(first.norm) && ['daily', 'max', 'weekly', 'trailing'].includes(before.norm)) continue
+      // "lost 300" / "lost 2 trades" are read as numbers; "worked on my patience" is not a result.
+      if (['worked', 'paid'].includes(first.norm) && after && ['on', 'for'].includes(after.norm) && this.next(hit.end, 2)?.kind !== 'num') continue
+      if (['lost', 'won', 'loss', 'win'].includes(first.norm) && hit.start === hit.end && after && after.kind === 'num') continue
+      if (['green', 'red'].includes(first.norm) && hit.start === hit.end && !(before && ['closed', 'finished', 'ended', 'was', 'went', 'stayed', 'day'].includes(before.norm))) continue
+      if (['paid', 'printed', 'banked', 'worked', 'win', 'loss', 'lost', 'won'].includes(first.norm) && hit.start === hit.end && this.clauseToks(hit.start).some((tok) => S.marketSubjects.has(tok.norm) && tok.i < hit.start && hit.start - tok.i <= 2)) continue
+      const r = this.rValues.find((value) => value.tok.clause === first.clause && !usedR.has(value.tok.i))
+      if (r) usedR.add(r.tok.i)
+      const toks = []
+      for (let i = hit.start; i <= hit.end; i++) toks.push(i)
+      list.push({ outcome: hit.id as Evidence['outcome'], toks, r: r ? r.value : null })
+    }
+    for (const r of this.rValues) {
+      if (usedR.has(r.tok.i) || !r.signed) continue
+      list.push({ outcome: r.value > 0 ? 'win' : r.value < 0 ? 'loss' : 'breakeven', toks: [r.tok.i], r: r.value })
+    }
+    // "stopped out at be" in one clause is one trade: breakeven wins over the stop.
+    const AGAIN = new Set(['second', 'another', 'again', 'then', 're-entered', 'reentered', 'next', 'also', 'twice', 'both', 'first', 'third', '2nd', '3rd', 'other', 'last', 're', 'revenge', 'flipped'])
+    const merged: Evidence[] = []
+    for (const item of list.sort((a, b) => a.toks[0]! - b.toks[0]!)) {
+      const last = merged[merged.length - 1]
+      const a = last ? this.toks[last.toks[last.toks.length - 1]!]! : null
+      const b = this.toks[item.toks[0]!]!
+      const sameClause = !!a && a.clause === b.clause
+      // The same result said twice in a sentence ("stopped out -1r, lost 300") is one trade, unless the words say "again".
+      const sameSentence = !!a && !this.toks.slice(a.i + 1, b.i + 3).some((tok) => AGAIN.has(tok.norm)) && !(last!.r !== null && item.r !== null)
+      if (last && ((sameClause && (last.outcome === 'breakeven' || item.outcome === 'breakeven')) || ((sameClause || sameSentence) && last.outcome === item.outcome))) {
+        if (item.outcome === 'breakeven') last.outcome = 'breakeven'
+        last.toks.push(...item.toks)
+        last.r ??= item.r
+      } else merged.push(item)
+    }
+    return merged
+  }
+
+  resolveRun(evidence: Evidence[]): void {
+    const spans: Span[] = []
+    let strong = false
+    const explicit = this.tradeCounts.filter((count) => count.max >= 2)
+    for (const count of explicit) spans.push(this.span(count.from, count.to))
+    if (explicit.length > 0) strong = true
+    const STRONG_PHRASES = /^(?:hit a few|lost a few|won a few|won some|lost some|few winners|few losers|couple winners|couple losers|all scalps|a pull|per trade|each trade|every trade|each time|per pull|mixed bag|few trades|bunch of trades|several trades|multiple trades|some scalps|few scalps|bunch of scalps|a few scalps|couple scalps|couple trades)$/
+    const weak: Span[] = []
+    for (const hit of this.hits.filter((candidate) => candidate.type === 'runphrase')) {
+      if (!this.real(hit.start)) continue
+      const phrase = this.toks.slice(hit.start, hit.end + 1).map((tok) => tok.norm).join(' ')
+      if (STRONG_PHRASES.test(phrase)) {
+        strong = true
+        spans.push(this.hitSpan(hit))
+      } else weak.push(this.hitSpan(hit))
+    }
+    if (this.winCounts.length + this.lossCounts.length > 0) {
+      strong = true
+      for (const count of [...this.winCounts, ...this.lossCounts, ...this.beCounts]) spans.push(this.span(count.from, count.to))
+    }
+    // "scalps", "trades", "longs" in the plural after "took": several.
+    this.toks.forEach((tok, i) => {
+      if (!['scalps', 'trades'].includes(tok.norm) || !this.real(i)) return
+      const before = this.prev(i)
+      if (before && ['took', 'few', 'some', 'several', 'multiple', 'many', 'all', 'these', 'those', 'my'].includes(before.norm) && !explicit.some((count) => count.to === i) && !this.hitAt(i, 'runphrase')) {
+        if (['took', 'few', 'some', 'several', 'multiple', 'many', 'all'].includes(before.norm)) {
+          strong = true
+          spans.push(this.span(before.i, i))
+        }
+      }
+    })
+    const twoOutcomes = evidence.length >= 2 && !this.partials()
+    if (!strong && !twoOutcomes && !this.bothDirections && weak.length === 0) return
+    if (!strong && weak.length > 0 && !twoOutcomes && !this.bothDirections) {
+      // "re-entered", "second entry" alone: perhaps two trades.
+      if (!weak.some((span) => /re.?entered|second|2nd|third|another/i.test(this.text.slice(span.from, span.to)))) return
+    }
+    this.isRun = strong
+    this.maybeRun = true
+    const all = [...spans, ...(strong ? [] : weak), ...(strong ? [] : this.bothDirections ?? []), ...(strong || !twoOutcomes ? [] : evidence.map((item) => this.span(Math.min(...item.toks), Math.max(...item.toks))))]
+    this.add('kind', 'run', 'run', 'Several trades (a run)', strong ? 'high' : 'medium', all, strong ? 'several-trades' : 'looks-like-two')
+    if (explicit.length === 1 || new Set(explicit.map((count) => `${count.min}-${count.max}`)).size === 1) {
+      const count = explicit[0]
+      if (count) this.add('tradeCount', `${count.min}-${count.max}`, { min: count.min, max: count.max }, count.min === count.max ? `${count.min} trades` : `${count.min}–${count.max} trades`, this.tokConfidence(count.from, 'high'), explicit.map((item) => this.span(item.from, item.to)), 'count')
+    }
+    // "3 trades, all losers": every one of a stated number.
+    const exact = explicit.length === 1 && explicit[0]!.min === explicit[0]!.max ? explicit[0]! : null
+    if (exact && this.winCounts.length + this.lossCounts.length === 0) {
+      this.toks.forEach((tok, i) => {
+        const after = this.toks[i + 1]
+        if (tok.norm !== 'all' || !after || after.sentence !== tok.sentence || !this.real(i)) return
+        const field = ['losers', 'losses', 'red', 'stopped'].includes(after.norm) ? 'losers' : ['winners', 'wins', 'green'].includes(after.norm) ? 'winners' : null
+        if (field) this.add(field, String(exact.min), exact.min, `${exact.min} ${field}`, 'high', [this.span(exact.from, exact.to), this.span(i, after.i)], 'all-of-count')
+      })
+    }
+    const total = (list: Array<{ count: number; from: number; to: number }>): number => list.reduce((sum, item) => sum + item.count, 0)
+    if (this.winCounts.length > 0) this.add('winners', String(total(this.winCounts)), total(this.winCounts), `${total(this.winCounts)} winners`, 'high', this.winCounts.map((item) => this.span(item.from, item.to)), 'count')
+    if (this.lossCounts.length > 0) this.add('losers', String(total(this.lossCounts)), total(this.lossCounts), `${total(this.lossCounts)} losers`, 'high', this.lossCounts.map((item) => this.span(item.from, item.to)), 'count')
+    if (this.beCounts.length > 0) this.add('breakevens', String(total(this.beCounts)), total(this.beCounts), `${total(this.beCounts)} breakeven`, 'high', this.beCounts.map((item) => this.span(item.from, item.to)), 'count')
+    // Each trade's result told in turn ("first one stopped out for -1r second one +3r").
+    const stated = explicit[0]
+    const signedR = this.rValues.filter((r) => r.signed)
+    if (exact && signedR.length === exact.min && this.winCounts.length + this.lossCounts.length === 0) {
+      // "3 times ... +1r +1.5r -1r": one R for each trade said.
+      const spans = (list: typeof signedR): Span[] => list.map((r) => this.span(r.tok.i))
+      const wins = signedR.filter((r) => r.value > 0)
+      const losses = signedR.filter((r) => r.value < 0)
+      if (wins.length > 0) this.add('winners', String(wins.length), wins.length, `${wins.length} winner${wins.length === 1 ? '' : 's'}`, 'medium', spans(wins), 'counted')
+      if (losses.length > 0) this.add('losers', String(losses.length), losses.length, `${losses.length} loser${losses.length === 1 ? '' : 's'}`, 'medium', spans(losses), 'counted')
+      this.rPerTrade = true
+    } else
+    if (twoOutcomes && this.winCounts.length + this.lossCounts.length === 0 && (!stated || (stated.min === stated.max && stated.min === evidence.length))) {
+      const of = (outcome: Evidence['outcome']): Evidence[] => evidence.filter((item) => item.outcome === outcome)
+      const span = (items: Evidence[]): Span[] => items.map((item) => this.span(Math.min(...item.toks), Math.max(...item.toks)))
+      if (!stated) this.add('tradeCount', `${evidence.length}-${evidence.length}`, { min: evidence.length, max: evidence.length }, `${evidence.length} trades`, 'medium', span(evidence), 'counted')
+      if (of('win').length > 0) this.add('winners', String(of('win').length), of('win').length, `${of('win').length} winner${of('win').length === 1 ? '' : 's'}`, 'medium', span(of('win')), 'counted')
+      if (of('loss').length > 0) this.add('losers', String(of('loss').length), of('loss').length, `${of('loss').length} loser${of('loss').length === 1 ? '' : 's'}`, 'medium', span(of('loss')), 'counted')
+      if (of('breakeven').length > 0) this.add('breakevens', String(of('breakeven').length), of('breakeven').length, `${of('breakeven').length} breakeven`, 'medium', span(of('breakeven')), 'counted')
+    }
+  }
+
+  rPerTrade = false
+
+  /** "tp1 hit, runner stopped at be": one trade taken off in parts. */
+  partials(): boolean {
+    return this.toks.some((tok, i) => ['runner', 'runners', 'partial', 'partials', 'tp1', 'tp2', 'trimmed', 'scaled'].includes(tok.norm) && this.real(i))
+  }
+
+  resolveResult(evidence: Evidence[]): void {
+    if (this.partials() && !this.isRun && evidence.length >= 2) {
+      const win = evidence.find((item) => item.outcome === 'win')
+      if (win) this.add('outcome', 'win', 'win', 'Win (partials)', 'medium', [this.span(Math.min(...win.toks), Math.max(...win.toks))], 'partials')
+      if (this.rValues.length === 1) {
+        const r = this.rValues[0]!
+        this.add('r', String(Math.round(r.value * 100)), r.value, `${r.value > 0 ? '+' : ''}${r.value}R`, r.signed ? 'high' : 'medium', [this.span(r.tok.i)], 'r')
+      }
+      return
+    }
+    const several = evidence.length >= 2 || this.isRun
+    // R: one result is the result; several are each a trade's.
+    const rs = this.rValues
+    const showR = (value: number): string => `${value > 0 ? '+' : ''}${value}R`
+    if (rs.length === 1 && !several) {
+      const r = rs[0]!
+      let value = r.value
+      let confidence: Confidence = this.tokConfidence(r.tok.i, 'high')
+      if (!r.signed) {
+        const lossNear = this.prevIn(r.tok.i, new Set(['lost', 'down', 'loss', 'minus', 'full']), 3) || this.clauseToks(r.tok.i).some((tok) => this.hitAt(tok.i, 'outcome')?.id === 'loss')
+        const winNear = this.prevIn(r.tok.i, new Set(['made', 'for', 'caught', 'up', 'banked', 'got', 'worked', 'paid', 'hit']), 3) || this.clauseToks(r.tok.i).some((tok) => this.hitAt(tok.i, 'outcome')?.id === 'win')
+        if (lossNear && !winNear) value = -value
+        else if (!winNear) confidence = 'medium'
+      }
+      this.add('r', String(Math.round(value * 100)), value, showR(value), confidence, [this.span(r.tok.i)], r.signed ? 'r' : 'r:sign-from-words')
+    } else if (rs.length >= 1 && several) {
+      const everyTrade = this.rPerTrade || (evidence.length >= 2 && evidence.every((item) => item.r !== null) && rs.every((r) => r.signed))
+      if (everyTrade) {
+        const sum = Math.round((this.rPerTrade ? rs.reduce((total, r) => total + r.value, 0) : evidence.reduce((total, item) => total + (item.r ?? 0), 0)) * 100) / 100
+        this.add('r', String(Math.round(sum * 100)), sum, `${showR(sum)} net`, 'medium', rs.map((r) => this.span(r.tok.i)), 'r:sum')
+      } else if (rs.length === 1) {
+        const r = rs[0]!
+        const NET = new Set(['up', 'down', 'net', 'netted', 'total', 'overall', 'ended', 'finished', 'day', 'session', 'morning', 'week'])
+        const net = this.isRun && this.clauseToks(r.tok.i).some((tok) => NET.has(tok.norm))
+        const down = !r.signed && !!this.prevIn(r.tok.i, new Set(['down', 'lost', 'minus']), 3)
+        const value = down ? -r.value : r.value
+        if (net) this.add('r', String(Math.round(value * 100)), value, `${showR(value)} net`, this.tokConfidence(r.tok.i, 'high'), [this.span(r.tok.i)], 'r:net')
+        else this.add('r', String(Math.round(value * 100)), value, `${showR(value)} (one of the trades)`, 'medium', [this.span(r.tok.i)], 'r:one-of-several')
+      }
+    } else if (rs.length === 2 && !several) {
+      const values = [...new Set(rs.map((r) => r.value))]
+      if (values.length === 1) this.add('r', String(Math.round(values[0]! * 100)), values[0], showR(values[0]!), 'high', rs.map((r) => this.span(r.tok.i)), 'r')
+    }
+    if (several) return
+    const outcomes = [...new Set(evidence.filter((item) => item.toks.some((i) => this.hitAt(i, 'outcome'))).map((item) => item.outcome))]
+    if (outcomes.length !== 1) return
+    const item = evidence.find((candidate) => candidate.outcome === outcomes[0] && candidate.toks.some((i) => this.hitAt(i, 'outcome')))!
+    const hitsOf = item.toks.map((i) => this.hitAt(i, 'outcome')).filter((hit): hit is Hit => !!hit)
+    const label = { win: 'Win', loss: 'Loss', breakeven: 'Breakeven' }[outcomes[0]!]
+    // Words and numbers must agree: "stopped out" with "+2R" is two trades or a partial.
+    const sign = this.rValues[0]?.value ?? (this.moneyValues[0] ? this.moneyValues[0].cents : 0)
+    const disagree = (outcomes[0] === 'loss' && sign > 0) || (outcomes[0] === 'win' && sign < 0)
+    const confidence: Confidence = disagree || hitsOf.some((hit) => this.hitConfidence(hit, 'high') === 'medium') ? 'medium' : 'high'
+    this.add('outcome', outcomes[0]!, outcomes[0], label, confidence, [...new Set(hitsOf)].map((hit) => this.hitSpan(hit)), 'said')
+  }
+
+  // ---- mindset, mistakes, rules
+
+  resolveMindset(): void {
+    const phaseAt = (hit: Hit): 'before' | 'during' | 'after' | null => {
+      const clause = this.clauseToks(hit.start)
+      let best: { phase: 'before' | 'during' | 'after'; distance: number } | null = null
+      for (const [phase, list] of Object.entries(LX.PHASE_CUES) as Array<['before' | 'during' | 'after', string]>) {
+        for (const cue of list.split('|')) {
+          const parts = cue.split(' ')
+          for (const tok of clause) {
+            if (tok.i >= hit.start && tok.i <= hit.end) continue
+            if (parts.every((part, offset) => this.toks[tok.i + offset]?.norm === part && this.toks[tok.i + offset]!.clause === tok.clause)) {
+              const distance = Math.min(Math.abs(tok.i - hit.start), Math.abs(tok.i - hit.end))
+              if (distance <= 7 && (!best || distance < best.distance)) best = { phase, distance }
+            }
+          }
+        }
+      }
+      return best ? best.phase : null
+    }
+    const found = new Map<string, { id: string; confidence: Confidence; spans: Span[]; phase: 'before' | 'during' | 'after' | null }>()
+    for (const hit of this.hits.filter((candidate) => candidate.type === 'mind')) {
+      const mod = this.modHit(hit)
+      if (mod !== 'fact' && mod !== 'hedge') continue
+      if (this.hitAt(hit.start, 'mistake') && this.hitAt(hit.start, 'mistake')!.end > hit.end) continue
+      const clause = this.clauseToks(hit.start)
+      const before = clause.filter((tok) => tok.i < hit.start)
+      const marketSubject = before.length > 0 && S.marketSubjects.has(before[0]!.norm) && !before.some((tok) => ['i', "i'm", 'im', 'my', 'me'].includes(tok.norm))
+      if (marketSubject) continue
+      if (!hit.strong) {
+        const near = clause.some((tok) => S.experiencer.has(tok.norm) && Math.abs(tok.i - hit.start) <= 5 && (tok.i < hit.start || ['mentally', 'emotionally', 'mindset'].includes(tok.norm)))
+        const starter = before.length === 1 && ['but', 'and', 'then', 'so', 'also'].includes(before[0]!.norm)
+        const earlier = starter ? this.toks.filter((tok) => tok.sentence === this.toks[hit.start]!.sentence && tok.clause === this.toks[hit.start]!.clause - 1) : []
+        const carried = earlier.some((tok) => ['i', "i'm", 'im', 'felt', 'feeling'].includes(tok.norm))
+        const FILL = new Set(['and', 'but', 'today', 'tho', 'af', 'overall', 'mostly', 'all', 'day', 'the', 'whole', 'time', 'very', 'pretty', 'kinda', 'super', 'really', 'so', 'just', 'still', 'again', 'mentally', 'morning', 'session', 'throughout', 'lol', 'fr', 'ngl', 'tbh', 'honestly', 'af.'])
+        const onlyFeelings = this.sentenceToks(hit.start).every((tok) => FILL.has(tok.norm) || !!this.hitAt(tok.i, 'mind'))
+        const alone = carried || onlyFeelings || clause.length === hit.end - hit.start + 1 || (before.length === 0 && this.toks[hit.start]!.sentenceStart && clause.length <= 3)
+        if (!near && !alone) continue
+        // "was calm" needs someone it is said of: "i was calm", not "the open was calm".
+        const was = before.filter((tok) => ['was', 'got', 'stayed', 'kept', 'been', 'being', 'remained', 'am'].includes(tok.norm))
+        const self = before.some((tok) => ['i', "i'm", 'im', "i've", 'ive', 'felt', 'feel', 'feeling', 'mentally', 'emotionally', 'myself', 'my', 'me', 'mindset', 'mood', 'head', 'mind'].includes(tok.norm))
+        if (was.length > 0 && !self && before.some((tok) => tok.kind === 'word' && !S.experiencer.has(tok.norm) && !['the', 'a', 'and', 'so', 'just', 'really', 'very', 'pretty', 'kinda', 'super', 'too', 'still', 'also', 'but', 'then'].includes(tok.norm))) continue
+      }
+      const phase = phaseAt(hit)
+      const key = `${hit.id}${phase ? `@${phase}` : ''}`
+      const entry = found.get(key) ?? { id: hit.id, confidence: 'medium' as Confidence, spans: [], phase }
+      if (this.hitConfidence(hit, 'high') === 'high') entry.confidence = 'high'
+      entry.spans.push(this.hitSpan(hit))
+      found.set(key, entry)
+    }
+    for (const [key, entry] of found) {
+      // "felt calm ... calm after it hit": the one with its moment says it all.
+      if (entry.phase === null && [...found.values()].some((other) => other.id === entry.id && other.phase !== null)) continue
+      const name = this.ctx.mindset.find((item) => item.id === entry.id)?.name ?? entry.id
+      this.add('mindset', key, { id: entry.id, phase: entry.phase }, entry.phase ? `${name} (${entry.phase})` : name, entry.confidence, entry.spans, entry.phase ? `phase:${entry.phase}` : 'felt')
+    }
+  }
+
+  mistakesFound = new Set<string>()
+
+  resolveMistakes(): void {
+    const stopToBe = LX.STOP_TO_BE.split('|').map((phrase) => phrase.split(' '))
+    for (const hit of this.hits.filter((candidate) => candidate.type === 'mistake')) {
+      const mod = this.modHit(hit)
+      if (mod !== 'fact' && mod !== 'hedge' && mod !== 'cfneg') continue
+      const after = this.next(hit.end)
+      if (hit.id === 'moved-stop' && stopToBe.some((phrase) => phrase.every((part, offset) => this.toks[hit.end + 1 + offset]?.norm === part))) continue
+      if ((hit.id === 'early-entry' || hit.id === 'late-entry') && after && ['to', 'for'].includes(after.norm)) continue
+      const bare = this.toks.slice(hit.start, hit.end + 1).map((tok) => tok.norm).join(' ')
+      if ((bare === 'too early' || bare === 'too late') && !this.clauseToks(hit.start).some((tok) => ['entered', 'enter', 'entry', 'in', 'got', 'jumped', 'hopped', 'took', 're', 'reentered', 're-entered', 'long', 'short', 'longed', 'shorted', 'bought', 'sold', 'chased', 'was', 'trade'].includes(tok.norm))) continue
+      if (hit.id === 'revenge' && hit.start === hit.end && after && !['traded', 'trade', 'trading', 'trades', 'entry', 'long', 'short'].includes(after.norm) && !this.prevIn(hit.start, new Set(['a', 'pure', 'total', 'was', 'straight']), 2)) continue
+      const subject = this.prev(hit.start)
+      if (subject && S.marketSubjects.has(subject.norm)) continue
+      const name = this.ctx.mistakes.find((item) => item.id === hit.id)?.name ?? hit.id
+      this.mistakesFound.add(hit.id)
+      this.add('mistake', hit.id, hit.id, name, mod === 'cfneg' ? 'medium' : this.hitConfidence(hit, 'high'), [this.hitSpan(hit)], mod === 'cfneg' ? 'regret' : 'said')
+    }
+  }
+
+  resolveRules(): void {
+    const conceptOf = new Map<string, string>()
+    for (const [concept, list] of Object.entries(LX.RULE_CONCEPTS)) for (const word of list.split('|')) conceptOf.set(word, concept)
+    const DOMAIN = new Set(['killzone', 'sweep', 'bias', 'htf', 'stop', 'chase', 'revenge', 'news', 'overtrade', 'mss', 'risk', 'lunch', 'fomo', 'confirm'])
+    const concept = (word: string): string => conceptOf.get(word) ?? word
+    const cuesOf = (rule: RuleItem): { need: string[]; negative: boolean } => {
+      const all = words(rule.text)
+      const negative = all.some((word) => S.ruleNeg.has(word))
+      let need = [...new Set(all.filter((word) => !S.ruleStop.has(word) && !S.ruleNeg.has(word)).map(concept))]
+      if (need.some((item) => DOMAIN.has(item))) need = need.filter((item) => item !== 'first' && item !== 'plan' || !need.some((other) => other !== item && DOMAIN.has(other)) || item === 'plan')
+      if (need.includes('sweep')) need = need.filter((item) => item !== 'first')
+      if (need.includes('bias') && need.includes('htf')) need = need.filter((item) => item !== 'htf')
+      return { need, negative }
+    }
+    const MISTAKE_BREAKS: Record<string, string[]> = { oversized: ['risk'], 'moved-stop': ['move', 'stop'], chased: ['chase'], revenge: ['revenge'], overtraded: ['overtrade'], 'traded-news': ['news'], 'against-bias': ['bias'] }
+    const sentences = [...new Set(this.toks.map((tok) => tok.sentence))]
+    const status = new Map<string, { status: 'followed' | 'broken' | 'mentioned'; confidence: Confidence; spans: Span[]; why: string }>()
+    const put = (id: string, value: 'followed' | 'broken' | 'mentioned', confidence: Confidence, spans: Span[], why: string): void => {
+      const existing = status.get(id)
+      if (existing && (existing.status !== 'mentioned' || value === 'mentioned')) return
+      status.set(id, { status: value, confidence, spans, why })
+    }
+    for (const rule of this.ctx.rules) {
+      const { need, negative } = cuesOf(rule)
+      if (need.length === 0) continue
+      // The words of a rule must meet in one clause ("planned, risked 150" is not "risk as planned").
+      const groups: Tok[][] = [...new Set(this.toks.map((tok) => tok.clause))].map((clause) => this.toks.filter((tok) => tok.clause === clause))
+      for (const group of groups) {
+        const matched: Tok[] = []
+        const ok = need.every((item) => {
+          const tok = group.find((candidate) => concept(candidate.norm) === item || (candidate.kind === 'num' && String(candidate.num!.value) === item))
+          if (tok) matched.push(tok)
+          return !!tok
+        })
+        if (!ok) continue
+        const stopAt = matched.find((tok) => concept(tok.norm) === 'stop')
+        if (stopAt && need.includes('move') && LX.STOP_TO_BE.split('|').some((phrase) => phrase.split(' ').every((part, offset) => this.toks[stopAt.i + 1 + offset]?.norm === part))) continue
+        const mods = matched.map((tok) => ((this.flags[tok.i] ?? 0) & GENERAL ? 'general' : this.mod(tok.i)))
+        const order: Modality[] = ['general', 'cfneg', 'cf', 'neg', 'missed', 'almost', 'hyp', 'hedge', 'fact']
+        const mod = order.find((candidate) => mods.includes(candidate))!
+        let from = Math.min(...matched.map((tok) => tok.i))
+        if (mod === 'neg' || mod === 'cf' || mod === 'cfneg' || mod === 'general') {
+          for (let j = from - 1; j >= Math.max(0, from - (mod === 'general' ? 3 : 6)) && this.toks[j]!.sentence === this.toks[from]!.sentence; j--) {
+            if (/^(?:didn't|didnt|never|not|no|without|should|shouldn't|shouldnt|shoulda|should've|wish|couldn't|coulda|could|instead)$/.test(this.toks[j]!.norm)) {
+              from = j
+              break
+            }
+          }
+        }
+        const spans = [this.span(from, Math.max(...matched.map((tok) => tok.i)))]
+        const done = (happened: boolean): 'followed' | 'broken' => (happened !== negative ? 'followed' : 'broken')
+        if (mod === 'general') put(rule.id, 'mentioned', 'medium', spans, 'rule-stated')
+        else if (mod === 'fact') put(rule.id, done(true), 'high', spans, 'said')
+        else if (mod === 'hedge') put(rule.id, done(true), 'medium', spans, 'hedged')
+        else if (mod === 'neg') put(rule.id, done(false), 'high', spans, 'denied')
+        else if (mod === 'cf') put(rule.id, done(false), 'medium', spans, 'regret')
+        else if (mod === 'cfneg') put(rule.id, done(true), 'medium', spans, 'regret')
+        if (status.has(rule.id)) break
+      }
+      // A tagged mistake breaks the rule about it.
+      if (!status.has(rule.id) || status.get(rule.id)!.status === 'mentioned') {
+        for (const [mistake, concepts] of Object.entries(MISTAKE_BREAKS)) {
+          const suggestion = this.out.get(`mistake:${mistake}`)
+          if (suggestion && concepts.every((item) => need.includes(item)) && need.filter((item) => DOMAIN.has(item) || item === 'move').every((item) => concepts.includes(item) || item === 'plan')) put(rule.id, 'broken', 'medium', suggestion.spans, 'derived:mistake')
+        }
+      }
+      // "HTF bias aligned": the bias and the direction read above agree or do not.
+      if (!status.has(rule.id) && need.includes('bias') && need.includes('align') && this.bias && this.direction && this.bias !== 'neutral') {
+        const aligned = (this.bias === 'bullish') === (this.direction === 'long')
+        const spans = [...(this.out.get(`bias:${this.bias}`)?.spans ?? []), ...(this.out.get(`direction:${this.direction}`)?.spans ?? [])]
+        if (this.out.get(`bias:${this.bias}`)?.confidence === 'high') put(rule.id, aligned ? 'followed' : 'broken', 'medium', spans, 'derived:bias+direction')
+      }
+    }
+    for (const [id, entry] of status) {
+      const rule = this.ctx.rules.find((item) => item.id === id)!
+      this.add('rule', `${id}:${entry.status}`, { id, status: entry.status === 'mentioned' ? null : entry.status }, `${rule.text}: ${entry.status === 'mentioned' ? 'followed or broken?' : entry.status}`, entry.confidence, entry.spans, entry.why, entry.status === 'mentioned' ? [
+        { key: `rule:${id}:followed`, value: { id, status: 'followed' }, label: 'Followed' },
+        { key: `rule:${id}:broken`, value: { id, status: 'broken' }, label: 'Broken' }
+      ] : undefined)
+    }
+    // "followed my plan", "stuck to my rules": every rule at once, offered.
+    const ALL = [/\b(?:followed|stuck to|traded|respected|kept to) (?:my|the|all my|all the|every) (?:plan|rules|rule|process)\b/, /\ball rules followed\b/, /\bby the book\b/]
+    for (const sentence of sentences) {
+      const inSentence = this.toks.filter((tok) => tok.sentence === sentence)
+      const text = inSentence.map((tok) => tok.norm).join(' ')
+      const match = ALL.map((pattern) => pattern.exec(text)).find(Boolean)
+      if (!match) continue
+      const startWord = text.slice(0, match.index).split(' ').filter(Boolean).length
+      const length = match[0].split(' ').length
+      const first = inSentence[startWord]
+      const last = inSentence[startWord + length - 1]
+      if (!first || !last || this.mod(first.i) !== 'fact' || this.mod(last.i) !== 'fact') continue
+      this.add('rulesAll', 'followed', 'followed', 'Every rule followed', 'medium', [this.span(first.i, last.i)], 'said')
+    }
+    // "my rule is not to trade first 15 min but ...": a rule of the trader's that is not on the list yet.
+    for (let i = 0; i < this.toks.length; i++) {
+      const tok = this.toks[i]!
+      const opens = (tok.norm === 'rule' && ['is', 'was'].includes(this.toks[i + 1]?.norm ?? '') && this.toks[i - 1]?.norm === 'my') || (tok.norm === 'rule' && tok.sentenceStart && /^\s*:/.test(this.toks[i + 1]?.gap ?? ''))
+      if (!opens) continue
+      const start = ['is', 'was'].includes(this.toks[i + 1]?.norm ?? '') ? i + 2 : i + 1
+      let end = start
+      while (this.toks[end + 1] && this.toks[end + 1]!.sentence === tok.sentence && !['but', 'tho', 'though', 'however', 'so', 'and'].includes(this.toks[end + 1]!.norm) && !/[,;.]/.test(this.toks[end + 1]!.gap)) end++
+      if (!this.toks[start] || this.toks[start]!.sentence !== tok.sentence || end - start < 1) continue
+      const covered = [...status.values()].some((entry) => entry.spans.some((span) => span.from >= this.toks[start]!.from && span.to <= this.toks[end]!.to))
+      if (covered) continue
+      const text = this.text.slice(this.toks[start]!.from, this.toks[end]!.to)
+      this.add('newRule', text.toLowerCase(), { text }, `Add to your rules: “${text}”`, 'medium', [this.span(start, end)], 'rule-stated')
+    }
+  }
+
+  unplaced(): Span[] {
+    for (const hit of this.hits) for (let i = hit.start; i <= hit.end; i++) this.placed.add(i)
+    return this.toks.filter((tok) => tok.kind === 'num' && !this.placed.has(tok.i) && this.real(tok.i)).map((tok) => this.span(tok.i))
+  }
+}
+
+/** In text order, with spans that overlap (or lie inside one another) made one. */
+function mergeSpans(spans: Span[]): Span[] {
+  const out: Span[] = []
+  for (const span of [...spans].sort((a, b) => a.from - b.from || b.to - a.to)) {
+    const last = out[out.length - 1]
+    if (last && span.from <= last.to) last.to = Math.max(last.to, span.to)
+    else out.push({ ...span })
+  }
+  return out
+}
+
+function money(cents: number): string {
+  const abs = Math.abs(cents)
+  const text = abs % 100 === 0 ? (abs / 100).toLocaleString('en-US') : (abs / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return `${cents < 0 ? '-' : '+'}$${text}`
+}
+
+const FIELD_ORDER: Field[] = [
+  'kind', 'date', 'instrument', 'direction', 'bias', 'session', 'timeframe', 'setup', 'confluence', 'entryTime', 'exitTime', 'window', 'entryPrice', 'stopPrice', 'targetPrice',
+  'exitPrice', 'stopDistance', 'contracts', 'accounts', 'leg', 'tradeCount', 'winners', 'losers', 'breakevens', 'outcome', 'r', 'resultPoints', 'pnl', 'risk', 'mindset', 'mistake', 'rule', 'rulesAll', 'newRule'
+]
+
+/** Read one paragraph (or a title line and paragraphs) into suggestions. Pure: the same text and context give the same reading. */
+export function readEntry(text: string, ctx: ReaderContext): Reading {
+  if (!/\p{L}|\d/u.test(text)) return { suggestions: [], unplaced: [] }
+  const table = phraseTable(ctx)
+  const toks = lex(text, ctx, table)
+  segment(toks)
+  const hits = matchPhrases(text, toks, table)
+  const read = new Read(text, toks, hits, ctx)
+  const timeframes = read.resolveTimeframes()
+  read.resolveInstrument()
+  read.resolveBias()
+  read.collectDirection()
+  read.resolveNumbers(timeframes)
+  const evidence = read.evidence()
+  read.resolveRun(evidence)
+  read.resolveDirection()
+  read.resolveSession()
+  read.resolveSetup()
+  read.resolveConfluences(timeframes)
+  read.resolveDate()
+  read.resolveTimes()
+  read.resolveAccounts()
+  read.resolveContracts()
+  read.resolvePrices()
+  read.resolveMoney()
+  read.resolveResult(evidence)
+  read.resolveMindset()
+  read.resolveMistakes()
+  read.resolveRules()
+  const suggestions = [...read.out.values()].sort((a, b) => FIELD_ORDER.indexOf(a.field) - FIELD_ORDER.indexOf(b.field) || (a.spans[0]?.from ?? 0) - (b.spans[0]?.from ?? 0))
+  return { suggestions, unplaced: read.unplaced() }
+}
+
+/** How the reader saw each word: for tests, and for a "why did it read that?" view. */
+export function readTokens(text: string, ctx: ReaderContext): Array<{ text: string; norm: string; clause: number; modality: Modality; fuzzy: boolean }> {
+  const table = phraseTable(ctx)
+  const toks = lex(text, ctx, table)
+  segment(toks)
+  const flags = modalityFlags(toks, matchPhrases(text, toks, table))
+  return toks.map((tok, i) => ({ text: tok.raw, norm: tok.norm, clause: tok.clause, modality: (flags[i] ?? 0) & GENERAL && !((flags[i] ?? 0) & (CF | CFNEG)) ? 'general' : modalityOfFlags(flags[i] ?? 0), fuzzy: tok.fuzzy }))
+}
+
+// ---------------------------------------------------------------- reading again after an edit
+
+/** Where a field's value came from. Only "words" values follow the text when it is read again. */
+export type Provenance = 'hand' | 'words' | 'default'
+
+export interface ReaderState {
+  /** Suggestion keys the trader dismissed: never offered again for this entry. */
+  dismissed: string[]
+  /** Suggestion keys now in the fields because the reader put them there (filled or accepted). */
+  applied: string[]
+}
+
+export interface Reconciled {
+  /** Put into the fields now (confident, the field is empty, a default, or held an older reading). */
+  fill: Suggestion[]
+  /** Offered: the trader accepts or dismisses. */
+  ask: Suggestion[]
+  /** Keys applied earlier whose words are gone from the text: their values are taken back out. */
+  withdraw: string[]
+  /** Already in the fields from an earlier reading, with fresh spans for the highlight. */
+  kept: Suggestion[]
+}
+
+const MULTI: ReadonlySet<Field> = new Set(['timeframe', 'confluence', 'mindset', 'mistake', 'rule', 'leg'])
+
+/**
+ * Merge a new reading with what the trader already did. `provenance` says, for each single-valued
+ * field, where its present value came from; a field set by hand is never touched.
+ */
+export function reconcile(reading: Reading, state: ReaderState, provenance: Partial<Record<Field, Provenance>>): Reconciled {
+  const dismissed = new Set(state.dismissed)
+  const applied = new Set(state.applied)
+  const result: Reconciled = { fill: [], ask: [], withdraw: [], kept: [] }
+  const seen = new Set<string>()
+  for (const suggestion of reading.suggestions) {
+    seen.add(suggestion.key)
+    if (applied.has(suggestion.key)) {
+      result.kept.push(suggestion)
+      continue
+    }
+    if (dismissed.has(suggestion.key) || suggestion.alternatives?.some((alternative) => applied.has(alternative.key))) continue
+    if (suggestion.alternatives && suggestion.alternatives.every((alternative) => dismissed.has(alternative.key))) continue
+    if (!MULTI.has(suggestion.field) && provenance[suggestion.field] === 'hand') continue
+    if (suggestion.confidence === 'high' && !suggestion.alternatives) result.fill.push(suggestion)
+    else result.ask.push(suggestion)
+  }
+  for (const key of applied) if (!seen.has(key)) result.withdraw.push(key)
+  return result
+}

@@ -1,0 +1,201 @@
+import { describe, expect, it } from 'vitest'
+import { readEntry, readTokens, reconcile, type Field, type Provenance, type ReaderState, type Suggestion } from './tradeReader'
+import { CORPUS, REAL_NOTE } from './corpus'
+import { context, line, reading, NOW } from './harness'
+import { defaultContext } from './tradeReader'
+
+/** Does a "never" entry match a line? It may be written with or without the confidence. */
+const forbidden = (never: string, row: string): boolean => row.startsWith(never) || row.slice(row.indexOf(' ') + 1).startsWith(never)
+
+describe('the corpus: what is read, and what never is', () => {
+  for (const item of CORPUS) {
+    it(item.name, () => {
+      const rows = reading(item.text, context(item.ctx ?? {}))
+      expect(rows).toEqual(item.expect)
+      for (const never of item.never) for (const row of rows) expect(forbidden(never, row), `${item.name}: "${row}" must not be suggested (${never || 'nothing at all'})`).toBe(false)
+    })
+  }
+
+  it('has at least 25 paragraphs, runs and single trades, and the real note', () => {
+    expect(CORPUS.length).toBeGreaterThanOrEqual(25)
+    expect(CORPUS.filter((item) => item.expect.some((row) => row.includes(' kind:run'))).length).toBeGreaterThanOrEqual(8)
+    expect(CORPUS[0]!.text).toBe(REAL_NOTE)
+  })
+})
+
+describe('never invents', () => {
+  const all = CORPUS.map((item) => ({ item, result: readEntry(item.text, context(item.ctx ?? {})) }))
+
+  it('every suggestion points at words that are in the text, in order, without overlap', () => {
+    for (const { item, result } of all) {
+      for (const suggestion of result.suggestions) {
+        expect(suggestion.spans.length, `${item.name} ${suggestion.key}`).toBeGreaterThan(0)
+        let end = 0
+        for (const span of suggestion.spans) {
+          expect(span.from, `${item.name} ${suggestion.key}`).toBeGreaterThanOrEqual(end)
+          expect(span.to).toBeGreaterThan(span.from)
+          expect(span.to).toBeLessThanOrEqual(item.text.length)
+          expect(item.text.slice(span.from, span.to).trim()).toBe(item.text.slice(span.from, span.to))
+          end = span.to
+        }
+      }
+    }
+  })
+
+  it('every number in a suggestion is a number that was typed', () => {
+    const digits = (text: string): string => text.replace(/[^0-9]/g, '')
+    for (const { item, result } of all) {
+      for (const suggestion of result.suggestions) {
+        if (/sum|counted/.test(suggestion.why)) continue
+        const source = digits(suggestion.spans.map((span) => item.text.slice(span.from, span.to)).join(' '))
+        const value = suggestion.value as Record<string, unknown> | number | string
+        let typed: string | null = null
+        if (['entryPrice', 'stopPrice', 'targetPrice', 'exitPrice'].includes(suggestion.field)) typed = String(Math.floor((value as number) / 100)).slice(-2)
+        else if (suggestion.field === 'pnl') typed = String(Math.abs((value as { cents: number }).cents) / 100).replace('.', '')
+        else if (suggestion.field === 'r') typed = digits(String(Math.abs(value as number)))
+        else if (suggestion.field === 'contracts') typed = String((value as { count: number }).count)
+        else if (suggestion.field === 'tradeCount') typed = String((value as { max: number }).max)
+        else if (['winners', 'losers', 'breakevens'].includes(suggestion.field)) typed = String(value)
+        if (typed !== null) expect(source.includes(typed), `${item.name}: ${suggestion.key} from «${source}»`).toBe(true)
+      }
+    }
+  })
+
+  it('reads nothing from nothing', () => {
+    for (const text of ['', '   ', 'lol', 'ok', '🔥🔥', 'idk', '...', 'thanks', 'shit']) expect(readEntry(text, context()).suggestions, text).toEqual([])
+  })
+
+  it('is a pure function: the same words and context give the same reading', () => {
+    for (const item of CORPUS) {
+      const ctx = context(item.ctx ?? {})
+      expect(readEntry(item.text, ctx)).toEqual(readEntry(item.text, ctx))
+    }
+  })
+
+  it('keeps what it read when a line that says nothing is added', () => {
+    for (const item of CORPUS) {
+      const ctx = context(item.ctx ?? {})
+      const before = readEntry(item.text, ctx).suggestions.map((suggestion) => suggestion.key)
+      const after = readEntry(`${item.text}\nok thats it.`, ctx).suggestions.map((suggestion) => suggestion.key)
+      expect(after, item.name).toEqual(before)
+    }
+  })
+})
+
+describe('negation, regret, plans and hedges (after NegEx / ConText)', () => {
+  const modality = (text: string, word: string): string => {
+    const tokens = readTokens(text, context())
+    const found = tokens.find((token) => token.norm === word || token.text === word)
+    if (!found) throw new Error(`no "${word}" in "${text}": ${tokens.map((token) => token.norm).join(' ')}`)
+    return found.modality
+  }
+  const cases: Array<[string, string, string]> = [
+    ['didnt wait for the sweep', 'sweep', 'neg'],
+    ['no fomo today and felt calm', 'fomo', 'neg'],
+    ['no fomo today and felt calm', 'calm', 'fact'],
+    ['the sweep never came', 'sweep', 'neg'],
+    ['mss wasnt there', 'mss', 'neg'],
+    ['took it without the mss', 'mss', 'neg'],
+    ['didnt chase and waited for the mss', 'mss', 'fact'],
+    ['should have waited for the mss', 'mss', 'cf'],
+    ['shoulda waited for the mss', 'mss', 'cf'],
+    ['should of waited for the mss', 'mss', 'cf'],
+    ['shouldnt have chased it', 'chased', 'cfneg'],
+    ['wish i hadnt moved my stop', 'moved', 'cfneg'],
+    ['was gonna short the nwog', 'short', 'hyp'],
+    ['wanted to long the sweep', 'sweep', 'hyp'],
+    ['if price takes the pdh then i want to see a mss', 'pdh', 'hyp'],
+    ['if price takes the pdh then i want to see a mss', 'mss', 'hyp'],
+    ['next time wait for the mss, this time i just hopped in', 'mss', 'hyp'],
+    ['next time wait for the mss, this time i just hopped in', 'hopped', 'fact'],
+    ['almost revenge traded after', 'revenge', 'almost'],
+    ['i think it was an ob', 'ob', 'hedge'],
+    ['missed the dump to nwog', 'nwog', 'missed'],
+    ['i know my rule is not to trade first 15 min but i was patient', 'trade', 'general'],
+    ['i know my rule is not to trade first 15 min but i was patient', 'patient', 'fact'],
+    ['lesson dont chase the first push wait for mss', 'mss', 'general'],
+    ['not gonna lie the fvg was clean', 'fvg', 'fact'],
+    ['no doubt the sweep was clean', 'sweep', 'fact'],
+    ['waited for the sweep then took it', 'sweep', 'fact'],
+    ['took the long bc the fvg held', 'fvg', 'fact'],
+    ['price would wanna sweep and mitigate that 5 min fvg', 'fvg', 'hyp'],
+    ['so instead of waiting for it i took the fvg', 'waiting', 'neg']
+  ]
+  for (const [text, word, expected] of cases) it(`"${text}": ${word} is ${expected}`, () => expect(modality(text, word)).toBe(expected))
+})
+
+describe('without the word list', () => {
+  it('still reads words typed correctly, and guesses at none', () => {
+    const ctx = defaultContext(NOW, null)
+    const text = 'long es 6104 stop 96 tp 30, 3 cons, closed it +450 on the eval'
+    expect(readEntry(text, ctx).suggestions.map((suggestion) => line(text, suggestion))).toEqual(CORPUS.find((item) => item.name.startsWith('T2'))!.expect)
+    const typo = 'tok a shrot on nq, liqudity sweeped'
+    expect(readEntry(typo, ctx).suggestions.map((suggestion) => suggestion.key)).toEqual(['instrument:NQ', 'confluence:sweep', 'rule:sweep-first:followed'])
+    expect(readTokens(typo, ctx).some((token) => token.fuzzy)).toBe(false)
+  })
+})
+
+describe('reading again after an edit', () => {
+  const ctx = context()
+  const first = 'took a long on es at 6104 stop 6096, felt calm'
+  const state = (patch: Partial<ReaderState> = {}): ReaderState => ({ dismissed: [], applied: [], ...patch })
+  const keys = (list: Suggestion[]): string[] => list.map((suggestion) => suggestion.key)
+
+  it('fills what it is sure of and offers the rest', () => {
+    const result = reconcile(readEntry(first, ctx), state(), {})
+    expect(keys(result.fill)).toEqual(['instrument:ES', 'direction:long', 'entryPrice:610400', 'stopPrice:609600', 'mindset:calm'])
+    expect(result.ask).toEqual([])
+  })
+
+  it('keeps what was applied, with fresh spans, and adds only what is new', () => {
+    const applied = keys(reconcile(readEntry(first, ctx), state(), {}).fill)
+    const edited = `ok so ${first} and tp 6130. hit tp`
+    const result = reconcile(readEntry(edited, ctx), state({ applied }), {})
+    expect(keys(result.kept)).toEqual(applied)
+    expect(keys(result.fill)).toEqual(['targetPrice:613000', 'outcome:win'])
+    expect(result.withdraw).toEqual([])
+    const direction = result.kept.find((suggestion) => suggestion.key === 'direction:long')!
+    expect(edited.slice(direction.spans[0]!.from, direction.spans[0]!.to)).toBe('long')
+  })
+
+  it('never offers again what was dismissed, wherever the words move', () => {
+    const result = reconcile(readEntry(`felt calm. ${first.replace(', felt calm', '')}`, ctx), state({ dismissed: ['mindset:calm'] }), {})
+    expect(keys(result.fill)).not.toContain('mindset:calm')
+    expect(keys(result.ask)).not.toContain('mindset:calm')
+  })
+
+  it('never touches a field set by hand', () => {
+    const provenance: Partial<Record<Field, Provenance>> = { direction: 'hand', entryPrice: 'hand' }
+    const result = reconcile(readEntry(first, ctx), state(), provenance)
+    expect(keys(result.fill)).toEqual(['instrument:ES', 'stopPrice:609600', 'mindset:calm'])
+  })
+
+  it('takes a value back out when its words are gone, and reads the new ones', () => {
+    const applied = keys(reconcile(readEntry(first, ctx), state(), {}).fill)
+    const result = reconcile(readEntry(first.replace('long', 'short').replace(', felt calm', ''), ctx), state({ applied }), {})
+    expect(result.withdraw.sort()).toEqual(['direction:long', 'mindset:calm'])
+    expect(keys(result.fill)).toEqual(['direction:short'])
+  })
+
+  it('a choice between two is settled by picking one, or by dismissing both', () => {
+    const text = 'up 300 on the micros'
+    const reading = readEntry(text, ctx)
+    expect(keys(reconcile(reading, state(), {}).ask)).toEqual(['instrument:MES|MNQ'])
+    expect(keys(reconcile(reading, state({ applied: ['instrument:MNQ'] }), {}).ask)).toEqual([])
+    expect(keys(reconcile(reading, state({ dismissed: ['instrument:MES', 'instrument:MNQ'] }), {}).ask)).toEqual([])
+    expect(keys(reconcile(reading, state({ dismissed: ['instrument:MES|MNQ'] }), {}).ask)).toEqual([])
+  })
+})
+
+describe('speed', () => {
+  it('reads a 2,000-word dump at once', () => {
+    const ctx = context()
+    const text = Array.from({ length: 40 }, (_, i) => CORPUS[(i * 7) % CORPUS.length]!.text).join(' ')
+    readEntry(text, ctx)
+    const started = performance.now()
+    const result = readEntry(text, ctx)
+    const ms = performance.now() - started
+    console.log(`[reader] ${text.split(/\s+/).length} words: ${ms.toFixed(1)} ms, ${result.suggestions.length} suggestions`)
+    expect(ms).toBeLessThan(400)
+  })
+})
