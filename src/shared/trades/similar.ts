@@ -180,7 +180,8 @@ function resultText(data: EntryData, config: JournalConfig, unit: 'money' | 'r')
   const r = realizedR(data)
   if (unit === 'money') {
     const net = entryNet(data, { type: 'all' }, config)
-    if (net.known) return moneyText(net.cents)
+    // Said as the rest of the tab says it: worked out without fees, or not every account in yet.
+    if (net.known) return `${moneyText(net.cents)}${net.beforeFees ? ' before fees' : ''}${net.partial ? ' so far' : ''}`
   }
   if (r !== null) return rText(r)
   // In R mode a dollar figure is never shown, so money only tells which way it went.

@@ -198,9 +198,16 @@ describe('the line', () => {
 
   it('works the money out from the prices when none was typed, over every account', () => {
     const priced = match({ instrument: 'MES', direction: 'long', entryPrice: 610000, stopPrice: 609000, exitPrice: 611600, contracts: 2, legs: [leg('l1', 'acct-eval-1'), leg('l2', 'acct-eval-2'), leg('l3', 'acct-pa-1')] })
-    // 16 points × $5 × 2 contracts × 3 accounts.
-    expect(lookAlikeLine(current, priced, named, 'money')).toMatch(/That one: \+\$480\.$/)
+    // 16 points × $5 × 2 contracts × 3 accounts, with no fees known: said "before fees", as everywhere else.
+    expect(lookAlikeLine(current, priced, named, 'money')).toMatch(/That one: \+\$480 before fees\.$/)
     expect(lookAlikeLine(current, priced, named, 'r')).toMatch(/That one: \+1\.6R\.$/)
+    const feesKnown = match({ ...priced.entry.data, legs: priced.entry.data.legs.map((one) => ({ ...one, feesCents: 0 })) })
+    expect(lookAlikeLine(current, feesKnown, named, 'money')).toMatch(/That one: \+\$480\.$/)
+  })
+
+  it('says when not every account of that one has a result yet', () => {
+    const someIn = match({ legs: [money(48000, 'acct-eval-1'), leg('l-open', 'acct-eval-2')] })
+    expect(lookAlikeLine(current, someIn, named, 'money')).toMatch(/That one: \+\$480 so far\.$/)
   })
 
   it('names the setup, and the timeframe only when both had the confluence on it', () => {
