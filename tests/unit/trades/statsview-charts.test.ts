@@ -6,7 +6,9 @@ import { describe, expect, it } from 'vitest'
 import { computeOverview } from '@shared/trades/stats'
 import { binSpan, columnsOf, extentWithZero, linear, niceAxis, niceStep, pileDots, steppedPath, underwaterPath } from '../../../src/renderer/src/trades/stats/chartGeometry'
 import { cellText, logFilters, moneyRange, percent, rateRange, ratio, rRange, shown, TAKEN_ONLY, tally, wholeDollars } from '../../../src/renderer/src/trades/stats/figures'
-import { contextFor, trade, trades } from './fixtures'
+import { filterEntries } from '@shared/trades/query'
+import type { Filter, Lens } from '@shared/trades/types'
+import { contextFor, entry, trade, trades } from './fixtures'
 
 function averageRFigureFor(rs: number[]) {
   const entries = rs.map((value, index) => trade(`v-${index}`, value))
@@ -121,5 +123,37 @@ describe('opening a figure in the Log', () => {
     ]
     expect(logFilters(lens, [{ dim: 'setup', values: ['judas'], not: false }])).toEqual([{ dim: 'session', values: ['ny-am'], not: false }, { dim: 'setup', values: ['judas'], not: false }, TAKEN_ONLY])
     expect(logFilters([TAKEN_ONLY], [])).toEqual([TAKEN_ONLY])
+  })
+})
+
+describe('a figure opened in the Log shows exactly the entries it counted', () => {
+  const cf = (...ids: string[]) => ids.map((id) => ({ id, tf: null }))
+  const entries = [
+    entry('a', { confluences: cf('fvg', 'ob') }),
+    entry('b', { confluences: cf('ob') }),
+    entry('c', { confluences: cf('fvg') }),
+    entry('d', { kind: 'run', confluences: cf('fvg', 'ob') }),
+    entry('e', { missed: true, confluences: cf('fvg', 'ob') })
+  ]
+  const ctx = contextFor(entries)
+  const lensOf = (filters: Filter[]): Lens => ({ scope: { type: 'all' }, period: { type: 'all' }, filters, unit: 'money' })
+  const ids = (filters: Filter[]) => filterEntries(entries, lensOf(filters), ctx).map((item) => item.id)
+  const opened = (lens: Filter[], add: Filter[]) => ids(logFilters(lens, add))
+  const expected = (lens: Filter[], add: Filter[]) => ids([...lens, ...add, TAKEN_ONLY])
+
+  it('a row of a dimension that holds several values keeps the lens’s filter on it', () => {
+    const lens: Filter[] = [{ dim: 'confluence', values: ['fvg'], not: false }]
+    const add: Filter[] = [{ dim: 'confluence', values: ['ob'], not: false }]
+    expect(opened(lens, add)).toEqual(expected(lens, add))
+    expect(opened(lens, add)).toEqual(['a', 'd'])
+  })
+  it('leaving out what he did not take keeps a lens that leaves out runs', () => {
+    const lens: Filter[] = [{ dim: 'kind', values: ['run'], not: true }]
+    expect(opened(lens, [])).toEqual(['a', 'b', 'c'])
+  })
+  it('a “not this” of the lens on the same dimension stays', () => {
+    const lens: Filter[] = [{ dim: 'confluence', values: ['fvg'], not: true }]
+    const add: Filter[] = [{ dim: 'confluence', values: ['fvg'], not: true }, { dim: 'confluence', values: ['ob'], not: false }]
+    expect(opened(lens, add)).toEqual(expected(lens, add))
   })
 })
