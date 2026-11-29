@@ -49,6 +49,8 @@ export interface Account {
   color: AccountColor
   /** Archived accounts stay on old entries and leave the pickers. */
   archived: boolean
+  /** His own words for it ("e1", "the big one"), read by the paragraph reader as its name. Missing on older configs. */
+  aliases?: string[]
 }
 
 export interface AccountGroup {

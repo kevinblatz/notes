@@ -287,6 +287,19 @@ describe('isEmptyEntry and entryAttachmentIds', () => {
 })
 
 describe('sanitizeJournalConfig', () => {
+  it('keeps his own words for an account, cleaned, without repeats, and leaves them out when there are none', () => {
+    const base = defaultJournalConfig()
+    const config = sanitizeJournalConfig({
+      ...base,
+      accounts: [
+        { id: 'acct-e1', name: 'Apex Eval 1', firm: 'Apex', kind: 'evaluation', sizeCents: 5_000_000, color: 'blue', archived: false, aliases: ['e1', ' E1 ', '', 42, 'eval one'] },
+        { id: 'acct-e2', name: 'Apex Eval 2', firm: 'Apex', kind: 'evaluation', sizeCents: 5_000_000, color: 'violet', archived: false }
+      ]
+    })
+    expect(config.accounts[0]!.aliases).toEqual(['e1', 'eval one'])
+    expect('aliases' in config.accounts[1]!).toBe(false)
+  })
+
   const account = (n: number, over: Record<string, unknown> = {}): Record<string, unknown> => ({ id: `acct-${n}`, name: `Eval ${n}`, firm: 'Apex', kind: 'evaluation', sizeCents: 5_000_000, color: 'blue', archived: false, ...over })
 
   it('gives what a new journal starts with for anything that is not a config', () => {

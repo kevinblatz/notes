@@ -496,6 +496,9 @@ function account(value: unknown): Account | null {
   const id = listId(a?.id)
   const kind = accountKind(a?.kind)
   if (!a || !id || !kind) return null
+  // His own words for the account are kept only when there are some: an account without them
+  // stays exactly as it was stored before they existed.
+  const aliases = words(a.aliases, MAX_ALIASES, MAX_NAME)
   return {
     id,
     name: line(a.name, MAX_NAME),
@@ -503,7 +506,8 @@ function account(value: unknown): Account | null {
     kind,
     sizeCents: int(a.sizeCents, 1, MAX_MONEY_CENTS),
     color: oneOf(a.color, ACCOUNT_COLORS) ?? 'gray',
-    archived: a.archived === true
+    archived: a.archived === true,
+    ...(aliases.length > 0 ? { aliases } : {})
   }
 }
 
