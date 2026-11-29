@@ -217,7 +217,9 @@ const S = {
   stopMovedTo: set(LX.R_MANAGED.movedTo),
   stopMoveVerbs: set(LX.R_MANAGED.verbs),
   partialProfit: set(LX.PARTIAL_REST.profit),
-  partialRest: set(LX.PARTIAL_REST.rest)
+  partialRest: set(LX.PARTIAL_REST.rest),
+  moneyPeriodOwner: set(LX.MONEY_PERIOD_OWNER),
+  standingVerbs: set(LX.ACCOUNT_STANDING_VERBS)
 }
 const wordLists = (list: string): string[][] => list.split('|').map((phrase) => phrase.split(' '))
 const SESSION_AHEAD_NEXT = wordLists(LX.SESSION_AHEAD_NEXT)
@@ -2375,8 +2377,14 @@ class Read {
       const known = this.contracts.find((item) => item.tok.i === number.i) ?? null
       const bare = !known && number.num!.kind === 'plain' && number.num!.decimals === 0 && number.num!.sign === 0 && number.num!.value <= 200 && !this.placed.has(number.i)
       const size = known ?? (bare ? { tok: number, count: number.num!.value, end: number.i } : null)
-      const money = this.moneyValues.find((item) => item.tok.i === number.i) ?? null
-      if (size || money) legs.push({ ref, number, size, bare, money, count: said })
+      let money = this.moneyValues.find((item) => item.tok.i === number.i) ?? null
+      // "bagged 620 on the PAs and 310 on the eval": a bare amount told the same way as the one before it is money too.
+      const before = legs[legs.length - 1]
+      if (!money && !known && before && before.money && !before.size && number.num!.kind === 'plain' && number.num!.sign === 0 && !this.placed.has(number.i) && this.prev(number.i)?.norm === 'and' && this.prev(number.i, 2)?.i === before.ref.end && number.sentence === before.number.sentence) {
+        money = { tok: number, cents: Math.round(number.num!.value * 100) * (before.money.cents < 0 ? -1 : 1), signed: before.money.signed, strength: before.money.strength, per: null, cue: before.money.cue }
+        this.moneyValues.push(money)
+      }
+      if ((size && !(bare && before?.money && !before.size)) || money) legs.push({ ref, number, size: money && !known ? null : size, bare, money, count: said })
     }
     if (legs.length < 2) {
       // One group of accounts: a bare number tied to it is simply the size ("2 on both PAs").
@@ -2413,6 +2421,8 @@ class Read {
       for (let step = 1; step <= 5; step++) {
         const tok = this.prev(item.tok.i, step)
         if (!tok || tok.kind === 'num' || S.moneyDayWords.has(tok.norm)) break
+        // "first win this week made 300": the week only says which win; the amount is its result.
+        if (S.moneyPeriodPrev.has(tok.norm) && this.prev(tok.i)?.norm === 'this' && S.moneyPeriodOwner.has(this.prev(tok.i, 2)?.norm ?? '')) break
         if (S.moneyPeriodPrev.has(tok.norm)) return true
       }
       return wordsFollow(this.toks, unit && ['pnl', 'p&l', 'profit', 'dollars', 'bucks'].includes(unit.norm) ? unit.i : item.tok.i, MONEY_PERIOD_NEXT) > 0
@@ -2420,7 +2430,16 @@ class Read {
     // "2 quick losses -$120 each": each of the trades just counted, which is neither the entry's result nor an account's.
     const eachTrade = (item: MoneyFact): boolean =>
       this.next(item.tok.i)?.norm === 'each' && [...this.winCounts, ...this.lossCounts, ...this.beCounts, ...this.tradeCounts].some((count) => count.to < item.tok.i && item.tok.i - count.to <= 3 && this.toks[count.to]!.sentence === item.tok.sentence)
-    const values = this.moneyValues.filter((item) => !this.legMoney.has(item.tok.i) && !period(item) && !eachTrade(item))
+    // "the 150k is up 2k after this", "the eval is up 3k now": where an account stands, not what this trade made.
+    const standing = (item: MoneyFact): boolean => {
+      const cue = item.cue && item.cue.i < item.tok.i ? item.cue : null
+      if (!cue) return false
+      let at = cue.i - 1
+      while (this.toks[at] && this.toks[at]!.clause === item.tok.clause && S.standingVerbs.has(this.toks[at]!.norm)) at--
+      if (at === cue.i - 1) return false
+      return this.refs.some((ref) => ref.end === at || (ref.end === at - 1 && ['account', 'acct', 'acc'].includes(this.toks[at]!.norm)))
+    }
+    const values = this.moneyValues.filter((item) => !this.legMoney.has(item.tok.i) && !period(item) && !eachTrade(item) && !standing(item))
     if (values.length === 0) return
     const NET = new Set(['net', 'netted', 'total', 'overall', 'ended', 'finished', 'closed'])
     const perOf = (i: number): 'account' | 'total' | null => {

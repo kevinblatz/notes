@@ -432,14 +432,19 @@ export const ENTRY_CUES = 'entered|enter|entry|filled|fill|bought|sold|avg|avera
 export const EXIT_CUES = 'out|exit|exited|closed|covered|trimmed|flattened|stopped|profit|profits'
 export const STOP_CUES = 'stop|sl|stoploss|invalidation'
 export const TARGET_CUES = 'tp|tp1|tp2|tp3|target|targets|tgt|targeting|targeted|aiming|aimed'
-export const MONEY_UP = 'up|made|profit|gained|banked|netted|net|green|won|plus|pocketed|earned|secured'
-export const MONEY_DOWN = 'down|lost|loss|red|minus|gave|cost|lose'
+export const MONEY_UP = 'up|made|profit|gained|banked|netted|net|green|won|plus|pocketed|earned|secured|bagged|booked|collected|scored|snagged'
+export const MONEY_DOWN = 'down|lost|loss|red|minus|gave|cost|lose|donated|bled|torched|burned|burnt'
 export const MONEY_NEUTRAL = 'pnl|p&l|p/l|total|result|finished|ended|closed|for'
 /** Dollars that are not the result of the trade. */
 /** After an amount these make it the running total of a longer stretch, not this entry's result: "up 2100 on the week". */
 export const MONEY_PERIOD_NEXT = 'on the week|for the week|this week|on the month|for the month|this month|on the year|for the year|this year|wtd|mtd|ytd|all time|overall this'
 /** The same said before it, up to five words back and with no word for the day between: "week total is +2400", "on the month im up 3k". */
 export const MONEY_PERIOD_PREV = 'week|weekly|month|monthly|year|yearly|wtd|mtd|ytd|lifetime'
+/** "first win this week made 300", "best trade this month": "this <period>" after one of these only says which trade. */
+export const MONEY_PERIOD_OWNER = 'win|winner|trade|dub|w|green|one|scalp|long|short|trades|wins'
+/** "the 150k is up 2k", "my eval's now up 3k": an account, these, then up or down: where the account stands, not this trade's result. */
+export const ACCOUNT_STANDING_VERBS = "is|was|now|sits|sitting|at|still|currently|'s|are|were|stands|standing|already"
+
 export const MONEY_DAY_WORDS = 'today|day|session|trade|morning|afternoon'
 /** Earlier in the clause of an amount these make it the price of something bought: "bought a new 100k eval for 150 bucks". */
 export const PURCHASE_VERBS = 'bought|purchased|spent|renewed|subscribed|buying|ordered'
