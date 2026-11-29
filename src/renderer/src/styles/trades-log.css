@@ -1,1 +1,672 @@
-/* B1 Log: the view bar, the table and the picture tiles. Shared pieces and tokens are in trades.css; add only what this package draws. */
+/*
+ * The Log (trades/log/): the view bar, the summary line, the table and the pictures.
+ *
+ * Drawn straight on --ground with hairlines, 13 px chrome and 30 px rows; only tiles and
+ * popovers sit on a sheet. The view bar and the column headings stick to the top while the list
+ * scrolls with the view (the box scrolls away). Rows and headings have FIXED heights, the same
+ * as in trades/log/arrange.ts: the list is windowed by arithmetic, so change them in both places.
+ *
+ * Selection is drawn in ink (teal means gain here); the accent only rings the keyboard's place.
+ * Figures stay in ink; gain and loss colour sits on the mark alone. No cursor keyword is written.
+ */
+
+.log {
+  min-width: 0;
+  padding-bottom: 36px;
+}
+
+/* ------------------------------------------------------------------ the view bar */
+
+.log-top {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: 6px 12px 0;
+  background: var(--ground);
+}
+.log-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.log-bar-start,
+.log-bar-end {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.log-bar-start {
+  /* Lines the first button's words up with the summary line and the rows under it. */
+  margin-left: -8px;
+}
+.log-bar-end {
+  /* Never squeezed under the left group: when both do not fit one line, this group takes the next. */
+  flex: 1 0 auto;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 100%;
+}
+.log-bar-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 26px;
+  padding: 0 7px 0 8px;
+  border-radius: 6px;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.log-bar-button:hover,
+.log-bar-button[aria-expanded='true'] {
+  color: var(--ink);
+  background: var(--line);
+}
+.log-bar-button svg {
+  flex: none;
+  color: var(--ink-faint);
+}
+.log-bar-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.log-bar-quiet {
+  color: var(--ink-faint);
+}
+/* The saved view names what he is looking at: the bar's one heading. */
+.log-bar-button.is-view {
+  max-width: 220px;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.log-layout {
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--line);
+}
+.log-layout button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--ink-faint);
+}
+.log-layout button:hover {
+  color: var(--ink-soft);
+}
+/* In ink, not accent: a state, not the primary action. */
+.log-layout button.is-selected {
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+
+.log-search {
+  display: flex;
+  flex: 0 1 170px;
+  align-items: center;
+  gap: 6px;
+  min-width: 96px;
+  height: 26px;
+  padding: 0 4px 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  color: var(--ink-faint);
+}
+.log-search:focus-within {
+  border-color: var(--ink-faint);
+}
+.log-search svg {
+  flex: none;
+}
+.log-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  background: none;
+  border: 0;
+  outline: 0;
+  color: var(--ink);
+  user-select: text;
+}
+.log-search input::placeholder {
+  color: var(--ink-faint);
+}
+.log-search-clear {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: var(--ink-soft);
+}
+.log-search-clear:hover {
+  color: var(--ink);
+  background: var(--line);
+}
+
+/* ------------------------------------------------------------------ the summary line */
+
+.log-summary-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+  padding: 7px 0 8px;
+}
+.log-summary {
+  min-width: 0;
+  margin: 0;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.log-part {
+  white-space: nowrap;
+}
+.log-repeat {
+  flex: none;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 20px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* ------------------------------------------------------------------ the table */
+
+.log-table,
+.log-tiles {
+  outline: 0;
+}
+.log-tiles {
+  padding-top: 3px;
+}
+.log-head,
+.log-row {
+  display: grid;
+  grid-template-columns: var(--log-columns);
+  column-gap: 10px;
+  align-items: center;
+  box-sizing: border-box;
+  padding: 0 12px;
+}
+.log-head {
+  position: sticky;
+  top: var(--log-top, 0px);
+  z-index: 2;
+  height: 26px;
+  background: var(--ground);
+  border-bottom: 1px solid var(--line-strong);
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+.log-th {
+  grid-row: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.log-th.is-right {
+  text-align: right;
+}
+.log-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  height: 22px;
+  border-radius: 4px;
+  color: inherit;
+}
+.log-sort:hover {
+  color: var(--ink);
+}
+.log-sort.is-sorted {
+  color: var(--ink);
+  font-weight: 600;
+}
+.log-sort svg {
+  flex: none;
+}
+.log-sort-place {
+  color: var(--ink-soft);
+  font-size: 10.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.log-list {
+  box-sizing: border-box;
+}
+.log-row {
+  height: 30px;
+  border-bottom: 1px solid var(--line);
+  cursor: var(--cursor-pointer);
+}
+.log-row:hover {
+  background: var(--line);
+}
+.log-row.is-selected {
+  background: color-mix(in srgb, var(--ink) 11%, transparent);
+  box-shadow: inset 2px 0 0 var(--ink);
+}
+/* The keyboard's place: the ring goes on the selected row, not round the whole list. */
+.log-table:focus-visible .log-row.is-selected,
+.log-tiles:focus-visible .log-tile.is-selected {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.log-cell {
+  grid-row: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.log-cell.is-mark {
+  display: flex;
+  justify-content: center;
+  overflow: visible;
+}
+.log-cell.is-mark .mark {
+  vertical-align: 0;
+}
+.log-cell.is-date,
+.log-cell.is-time {
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.log-cell.is-time {
+  text-align: right;
+}
+.log-cell.is-market {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.log-instrument {
+  font-weight: 600;
+}
+.log-trades,
+.log-direction {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.log-trades {
+  margin-left: 2px;
+}
+.log-cell.is-confluences,
+.log-cell.is-mind,
+.log-cell.is-mistakes,
+.log-cell.is-words {
+  color: var(--ink-soft);
+}
+/* An entry with only words: they are its facts, so they read as such. */
+.log-cell.is-words.is-lead {
+  color: var(--ink);
+}
+.log-cell.is-words.is-picture-only {
+  color: var(--ink-muted);
+  font-style: italic;
+}
+.log-cell.is-accounts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.log-accounts-count {
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.log-cell.is-plan {
+  font-variant-numeric: tabular-nums;
+}
+.log-cell.is-r,
+.log-cell.is-net {
+  text-align: right;
+}
+.log-figure {
+  font-variant-numeric: tabular-nums;
+}
+.log-cell.is-not-taken {
+  color: var(--ink-muted);
+}
+
+/* A group heading: the group's name and its own summary, on a stronger hairline. */
+.log-group {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 8px 6px 12px;
+  border-bottom: 1px solid var(--line-strong);
+}
+.log-group-text {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  white-space: nowrap;
+}
+/* The name gives way last: a long setup name is cut only once the summary has gone. */
+.log-group-label {
+  flex: 0 1 auto;
+  min-width: 48px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.log-group-summary {
+  flex: 1 100 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.log-group-end {
+  flex: none;
+}
+.log-day-link {
+  margin-bottom: -2px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.log-day-link:hover {
+  color: var(--ink);
+  background: var(--line);
+}
+
+/* ------------------------------------------------------------------ the pictures */
+
+.log-tiles .log-group {
+  margin-bottom: 0;
+  border-bottom: 0;
+}
+.log-tile-row {
+  display: grid;
+  gap: 10px;
+  box-sizing: border-box;
+  margin-bottom: 10px;
+  padding: 0 12px;
+}
+.log-tile {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: var(--cursor-pointer);
+}
+.log-tile:hover {
+  background: var(--sheet-hover);
+}
+.log-tile.is-selected {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+.log-tile-cover {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line);
+}
+.log-tile-cover .shot-image {
+  height: 100%;
+  border-radius: 0;
+}
+.log-tile-cover .shot-image img {
+  height: 100%;
+  object-fit: cover;
+}
+/* No picture: the first words, in the note's own face, fading out at the bottom of the frame. */
+.log-tile-words {
+  height: 100%;
+  margin: 0;
+  padding: 11px 13px 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-family: var(--note-font);
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  mask-image: linear-gradient(to bottom, #000 62%, transparent);
+}
+.log-tile-more {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ground) 82%, transparent);
+  color: var(--ink-soft);
+  font-size: 11.5px;
+}
+.log-tile-text {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  box-sizing: border-box;
+  height: 52px;
+  padding: 0 11px;
+}
+.log-tile-line {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* One line: what does not fit a narrow tile wraps out of sight instead of spilling over its edge. */
+.log-tile-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  min-width: 0;
+  height: 18px;
+  overflow: hidden;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.log-tile-result .mark {
+  vertical-align: 0;
+}
+.log-tile-quiet {
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+.log-tile-day {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+/* A tile of words with no facts at all has only its result line. */
+.log-tile-line:empty {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ empty */
+
+.log-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 18px;
+}
+
+/* ------------------------------------------------------------------ popovers */
+
+.log-name form {
+  display: grid;
+  gap: 7px;
+  width: 270px;
+  max-width: 100%;
+  padding: 8px;
+}
+.log-name label {
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+.log-name-line {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+.log-name input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  background: var(--sheet);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  outline: 0;
+  user-select: text;
+}
+.log-name input:focus {
+  border-color: var(--accent);
+}
+.log-name-help {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.log-filter {
+  display: flex;
+  flex-direction: column;
+  width: 310px;
+  padding: 5px;
+}
+.log-filter-top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.log-filter-top .picker-search {
+  flex: 1;
+  min-width: 0;
+}
+.log-filter-top .segmented button {
+  padding: 4px 8px;
+}
+.log-filter-top .segmented button.is-selected {
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+.log-filter-list {
+  max-height: 300px;
+  margin-top: 4px;
+  overflow-y: auto;
+}
+.log-filter-dim {
+  padding: 8px 9px 2px 27px;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+.log-filter-count {
+  flex: none;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.log-filter-more {
+  padding: 1px 9px 4px 27px;
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+.log-filter-help {
+  flex: none;
+  margin: 4px 0 0;
+  padding: 6px 9px 3px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.log-columns {
+  width: 250px;
+  padding: 8px;
+}
+.log-columns-help {
+  margin: 2px 4px 6px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.log-columns ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.log-columns-row {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  padding-left: 4px;
+  border-radius: 6px;
+}
+.log-columns-row:hover {
+  background: var(--line);
+}
+.log-columns-row label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 30px;
+}
+.log-columns-row input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.log-columns-move {
+  display: inline-flex;
+  flex: none;
+}
+.log-columns-move .icon-button {
+  width: 26px;
+  height: 26px;
+}
+.log-columns-move .icon-button[aria-disabled='true'] {
+  opacity: 0.3;
+  cursor: var(--cursor-arrow);
+}
+.log-columns-reset {
+  margin: 8px 4px 2px;
+  color: var(--ink-soft);
+  font-weight: 500;
+}
