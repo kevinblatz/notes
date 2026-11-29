@@ -9,6 +9,7 @@ import {
   groupContext,
   groupEntries,
   groupKeysOf,
+  hasTradeFacts,
   headlineOf,
   labelOf,
   matchesLens,
@@ -266,8 +267,59 @@ describe('tells', () => {
     const untimed = trade('untimed', 100)
     expect(tellsOf(inside, [inside], [], profile)).toEqual(['first'])
     expect(tellsOf(outside, [outside], [], profile)).toEqual(['first', 'outside-window'])
-    expect(tellsOf(untimed, [untimed], [], profile)).toEqual(['first'])
+    // No time: no place in the day can be known either.
+    expect(tellsOf(untimed, [untimed], [], profile)).toEqual([])
     expect(tellsOf(outside, [outside], [], config)).toEqual(['first'])
+  })
+
+  it('places only trades with a time he gave, among the ones that have one (an untimed run after a loss is not "after a loss")', () => {
+    // The tester's day: a timed loss at 10:40, then a run "around the open" with no time, logged at 10:44.
+    const loss = trade('loss', -100, null, { entryMin: at(9, 50), exitMin: at(10, 40) })
+    const early = trade('early', 50, null, { entryMin: at(9, 35), exitMin: at(9, 40) })
+    const run = entry('run', { kind: 'run', legs: [money(30000)], loggedAt: Date.UTC(2026, 10, 27, 15, 44) })
+    const later = trade('later', 100, null, { entryMin: at(10, 50) })
+    const day = [early, loss, run, later]
+    const ctx = queryContext(config, day, TODAY)
+    expect(tellsOf(run, day, day, config)).toEqual([])
+    expect(groupKeysOf(run, 'tell', ctx)).toEqual(['none'])
+    expect(labelOf('tell', 'none', ctx)).toBe('No tell')
+    // The timed ones are numbered among themselves; the run takes no place between them.
+    expect(tellsOf(later, day, day, config)).toEqual(['third-plus', 'after-loss', 'quick-reentry'])
+    expect(groupKeysOf(later, 'tell', ctx)).toEqual(['third-plus', 'after-loss', 'quick-reentry'])
+    expect(groupKeysOf(loss, 'tell', ctx)).toEqual(['second', 'quick-reentry'])
+    // A time the app filled in (the log time) is not his: no place either.
+    const guessed = trade('guessed', 100, null, { entryMin: at(10, 52), origins: { entryMin: { from: 'default' } } })
+    expect(tellsOf(guessed, [...day, guessed], [], config)).toEqual([])
+    // A run with its window said is placed by the window's start.
+    const windowed = entry('windowed', { kind: 'run', legs: [money(-5000)], windowStartMin: at(11, 30), windowEndMin: at(11, 45) })
+    expect(tellsOf(windowed, [...day, windowed], [], config)).toEqual(['third-plus'])
+  })
+
+  it('gives no place and no tell to an entry with no trade in it', () => {
+    const feeling = entry('feeling', { rawText: 'tired today, didnt sleep, staying patient', entryMin: null })
+    // What the app carries over by default (last time's contract and accounts, statuses reset) is not a trade fact.
+    const carried = entry('carried', {
+      rawText: 'just watching',
+      instrument: 'MES',
+      contracts: 2,
+      legs: [leg('l1', 'acct-eval-1')],
+      origins: { instrument: { from: 'default' }, contracts: { from: 'default' } }
+    })
+    const first = trade('first', 100, null, { entryMin: at(9, 40) })
+    const day = [feeling, carried, first]
+    expect(hasTradeFacts(feeling.data)).toBe(false)
+    expect(hasTradeFacts(carried.data)).toBe(false)
+    expect(tellsOf(feeling, day, day, config)).toEqual([])
+    expect(tellsOf(carried, day, day, config)).toEqual([])
+    expect(tellsOf(first, day, day, config)).toEqual(['first'])
+    expect(groupKeysOf(feeling, 'tell', contextFor(day, config))).toEqual(['none'])
+    // Each of these is enough to be about a trade.
+    const facts: Array<Partial<EntryData>> = [
+      { instrument: 'MES' }, { direction: 'long' }, { entryPrice: 610425 }, { stopDistance: 1000 }, { entryMin: at(9, 30) }, { windowStartMin: at(9, 30) },
+      { outcome: 'win' }, { r: -100 }, { resultPoints: 2200 }, { setup: 'silver-bullet' }, { confluences: [{ id: 'fvg', tf: null }] }, { winners: 2 },
+      { legs: [leg('l1', 'acct-eval-1', { status: 'copier-missed' })] }, { legs: [money(40000)] }
+    ]
+    for (const patch of facts) expect(hasTradeFacts(entry('x', patch).data), JSON.stringify(patch)).toBe(true)
   })
 
   it('gives none to something he did not take, a draft or a trashed entry, and does not count them in the day', () => {
