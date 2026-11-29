@@ -36,7 +36,7 @@ import type {
 } from '@shared/types'
 
 /** Bump when the schema changes and append a migration to MIGRATIONS. */
-export const SCHEMA_VERSION = 1
+export const SCHEMA_VERSION = 2
 
 type Migration = (db: DatabaseSync) => void
 
@@ -105,6 +105,28 @@ const MIGRATIONS: Migration[] = [
         key TEXT PRIMARY KEY,
         value_json TEXT NOT NULL
       );
+    `)
+  },
+  // Version 2: the trade journal. An entry is one document (EntryData) in data_json; nothing
+  // worked out from it is stored. trade_attachments mirrors data.shots and is rewritten on every
+  // save, so "is this image still used" is one indexed lookup, as it is for notes.
+  (db) => {
+    db.exec(`
+      CREATE TABLE trades (
+        id TEXT PRIMARY KEY,
+        data_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        deleted_at INTEGER,
+        revision INTEGER NOT NULL DEFAULT 1
+      );
+      CREATE INDEX trades_deleted ON trades(deleted_at);
+      CREATE TABLE trade_attachments (
+        trade_id TEXT NOT NULL REFERENCES trades(id) ON DELETE CASCADE,
+        attachment_id TEXT NOT NULL,
+        PRIMARY KEY (trade_id, attachment_id)
+      );
+      CREATE INDEX trade_attachments_attachment ON trade_attachments(attachment_id);
     `)
   }
 ]
