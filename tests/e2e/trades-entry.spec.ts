@@ -670,3 +670,20 @@ test('a caption typed after another change is never taken back under that change
   await page.keyboard.press('Control+z')
   await expect.poll(async () => (await storedEntry(app, id)).data.review.model).toBe(false)
 })
+
+test('Esc in the Name them form closes the form only; the page stays and nothing is made', async () => {
+  const counted = blankEntry({ day: FRIDAY, loggedAt: FRIDAY_MORNING + 60_000, rawText: 'up 1400 across 3 evals', instrument: 'NQ', legs: [legOf(null, 140000, { unnamed: { count: 3, kind: 'evaluation', firm: 'Apex' }, contracts: 2 })] })
+  const { app, page } = await withSample(() => [counted])
+  const id = (await storedLog(app)).find((entry) => entry.data.rawText === 'up 1400 across 3 evals')!.id
+  const accountsBefore = (await storedConfig(app)).accounts.length
+  await openById(page, id)
+  await openLegs(page)
+  await page.locator('[data-testid="leg-row"][data-account=""]').getByTestId('leg-name-them').click()
+  await expect(page.getByTestId('legs-name')).toHaveCount(3)
+  await page.getByTestId('legs-name').first().fill('Apex 1')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('legs-name-form')).toHaveCount(0)
+  await expect(entryPage(page)).toBeVisible()
+  await expect(page.getByTestId('legs-editor')).toBeVisible()
+  expect((await storedConfig(app)).accounts.length).toBe(accountsBefore)
+})
