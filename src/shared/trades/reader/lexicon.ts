@@ -343,6 +343,18 @@ export const FIGURATIVE_RESULT_PREV = "which is|which was|that's|thats|that is|a
 export const PARTIAL_HALF = { first: 'half', rest: 'rest|runner|runners|remainder|half|other' }
 /** "out at +1.8r when it tagged the asia high": after an exit, these lead in the level it was taken off at, which is no sweep before the entry. */
 export const EXIT_LEVEL_LINKS = 'when|once|as|until|til|till|where'
+/** ...unless "then" leads the link in, or one of these follows: "got out, then when it swept the low i re entered" (a sweep before the next entry). "re" counts before entered or entry. */
+export const REENTRY_WORDS = 'reentered|re-entered|reentry|re-entry|re|rentered'
+/**
+ * "entered early on the 2022 model before the mss even printed": a structure after `prev` is no
+ * reason for the entry when one of `next` follows it, or one of `entry` stands earlier in the clause.
+ * "swept the low before the mss" keeps both.
+ */
+export const CONFLUENCE_NOT_YET = {
+  prev: 'before',
+  next: 'even|printed|formed|confirmed|closed|showed|happened|came|shifted|appeared|printing|forming|confirming|was|had|did|could',
+  entry: 'entered|entry|jumped|hopped|aped|chased|got in|went in|early|front-ran|frontran'
+}
 /**
  * The plan said as a ratio and then said to have come in: "rr was 1 to 3 on this one and i actually
  * got it". The ratio alone is never a result; with one of `got` after it in the sentence, a win of

@@ -208,7 +208,11 @@ const S = {
   leaveVerbs: set(LX.LEG_STATUS.leaveVerbs),
   leaveParticles: set(LX.LEG_STATUS.leaveParticles),
   takeVerbs: set(LX.LEG_STATUS.takeVerbs),
-  legStatusBetween: set(LX.LEG_STATUS.between)
+  legStatusBetween: set(LX.LEG_STATUS.between),
+  notYetPrev: set(LX.CONFLUENCE_NOT_YET.prev),
+  notYetNext: set(LX.CONFLUENCE_NOT_YET.next),
+  notYetEntry: set(LX.CONFLUENCE_NOT_YET.entry),
+  reentry: set(LX.REENTRY_WORDS)
 }
 const wordLists = (list: string): string[][] => list.split('|').map((phrase) => phrase.split(' '))
 const SESSION_AHEAD_NEXT = wordLists(LX.SESSION_AHEAD_NEXT)
@@ -1290,7 +1294,20 @@ class Read {
     if (this.toks[at] && ['it', 'price', 'we', 'they'].includes(this.toks[at]!.norm)) at--
     const link = this.toks[at]
     if (!link || link.sentence !== this.toks[hit.start]!.sentence || !S.exitLevelLinks.has(link.norm)) return false
+    // "got out, then when it swept the low i re entered": the sweep came after the exit, before the next entry.
+    if (this.toks[at - 1]?.norm === 'then' || this.toks.some((tok) => tok.sentence === link.sentence && tok.i > hit.end && S.reentry.has(tok.norm) && (tok.norm !== 're' || ['entered', 'entry', 'enter'].includes(this.toks[tok.i + 1]?.norm ?? '')))) return false
     return this.toks.some((tok) => tok.sentence === link.sentence && tok.i < link.i && this.real(tok.i) && (S.exitCues.has(tok.norm) || S.targetCues.has(tok.norm) || this.hitAt(tok.i, 'outcome')?.id === 'win'))
+  }
+
+  /** "entered early before the mss even printed": a structure that came after the entry is none of its reasons (CONFLUENCE_NOT_YET). */
+  notYet(hit: Hit): boolean {
+    let at = hit.start - 1
+    while (this.toks[at] && ['the', 'a', 'an', 'any', 'my', 'that', 'its'].includes(this.toks[at]!.norm)) at--
+    const before = this.toks[at]
+    if (!before || before.clause !== this.toks[hit.start]!.clause || !S.notYetPrev.has(before.norm)) return false
+    const after = this.next(hit.end)
+    if (after && S.notYetNext.has(after.norm)) return true
+    return this.toks.some((tok) => tok.clause === before.clause && tok.i < before.i && S.notYetEntry.has(tok.norm) && this.real(tok.i))
   }
 
   resolveConfluences(timeframes: Map<number, string>): void {
@@ -1301,6 +1318,7 @@ class Read {
       const first = this.toks[hit.start]!
       if (hit.start === hit.end && S.ambiguousCodes.has(first.norm) && !first.market && !first.caps) continue
       if (hit.id === 'sweep' && this.exitLevel(hit)) continue
+      if (this.notYet(hit)) continue
       const entry = found.get(hit.id) ?? { confidence: 'medium' as Confidence, spans: [], tf: null }
       if (this.hitConfidence(hit, 'high') === 'high') entry.confidence = 'high'
       // "5 min fvg", "fvg on the 5m"
@@ -1870,7 +1888,9 @@ class Read {
         const first = all[0]!
         const wrongSide =
           this.direction !== null && entries[0] && field !== 'entryPrice' && field !== 'exitPrice' && (field === 'stopPrice' ? (this.direction === 'long' ? first.value >= entries[0].value : first.value <= entries[0].value) : this.direction === 'long' ? first.value <= entries[0].value : first.value >= entries[0].value)
-        let confidence: Confidence = first.near || first.role === 'reached' || first === orderEntry || wrongSide || offGrid(first) || all.some((price) => price.tok.fuzzy || this.mod(price.tok.i) === 'hedge') ? 'medium' : 'high'
+        // "from 6090ish", "~6090", "around 6090": a price said roughly is offered.
+        const rough = (price: PriceFact): boolean => price.tok.num!.approx || ['around', 'about', 'roughly', 'approx', 'approximately', 'ish'].includes(this.prev(price.tok.i)?.norm ?? '') || this.next(price.tok.i)?.norm === 'ish'
+        let confidence: Confidence = first.near || first.role === 'reached' || first === orderEntry || wrongSide || offGrid(first) || all.some((price) => price.tok.fuzzy || this.mod(price.tok.i) === 'hedge' || rough(price)) ? 'medium' : 'high'
         const distance = alternatives.get(first)
         if (first === orderEntry) {
           // The entry immediately followed by its stop: as good as a cue.
@@ -2212,13 +2232,15 @@ class Read {
       }
       if (!status) continue
       const pool = active.filter((account) => (ref.kind === null || account.kind === ref.kind) && (ref.firm === null || (account.firm ?? '').toLowerCase() === ref.firm) && (ref.size === null || account.size === ref.size))
-      const ids = ref.ids.length > 0 ? [...new Set(ref.ids)] : (ref.kind !== null || ref.firm !== null || ref.size !== null) && pool.length > 0 && !(ref.singular && pool.length > 1) ? pool.map((account) => account.id) : null
+      // A kind or a firm stands for every such account only said in the plural ("the evals"), or when he has just one.
+      const plural = /s$/.test(this.toks[ref.end]!.norm)
+      const ids = ref.ids.length > 0 ? [...new Set(ref.ids)] : (ref.kind !== null || ref.firm !== null || ref.size !== null) && (pool.length === 1 || (pool.length > 1 && plural && !ref.singular)) ? pool.map((account) => account.id) : null
       const refKey = ids ? ids.join(',') : [ref.kind ? `kind=${ref.kind}` : null, ref.firm ? `firm=${ref.firm}` : null, ref.size ? `size=${ref.size}` : null].filter(Boolean).join('&')
       const name = ids ? ids.map((id) => active.find((account) => account.id === id)?.name ?? id).join(', ') : this.text.slice(this.toks[ref.start]!.from, this.toks[ref.end]!.to)
       const confidence: Confidence = sure && ref.named && ids !== null ? 'high' : 'medium'
       const spans = [...cue.map((tok) => this.span(tok.i)), this.span(ref.start, ref.end)].sort((a, b) => a.from - b.from)
       used.push(ref)
-      this.add('leg', `${status}:${refKey}`, { ids, kind: ref.kind, firm: ref.firm, count: ids ? ids.length : ref.singular ? 1 : null, contracts: null, pnlCents: null, status }, `${name}: ${status === 'skipped' ? 'skipped' : 'the copier missed it'}`, confidence, spans, 'leg-status')
+      this.add('leg', `${status}:${refKey}`, { ids, kind: ref.kind, firm: ref.firm, count: ids ? ids.length : plural ? null : 1, contracts: null, pnlCents: null, status }, `${name}: ${status === 'skipped' ? 'skipped' : 'the copier missed it'}`, confidence, spans, 'leg-status')
     }
     return used
   }
@@ -2275,7 +2297,7 @@ class Read {
       if (ref.ids.length > 0 || ref.kind === null || !number || number.clause !== this.toks[ref.end]!.clause || number.kind !== 'num' || this.placed.has(number.i)) continue
       const num = number.num!
       const follows = this.next(number.i)
-      if (num.kind !== 'plain' || num.decimals !== 0 || num.sign !== 0 || num.value < 1 || num.value > 20 || (follows && follows.kind === 'word' && follows.gap.trim() === '' && !['and', 'or', 'so', 'but', 'then', 'today', 'too', 'only', 'for', 'on', 'at', 'with', "didn't", 'never', 'did', 'was', 'got', 'missed', 'skipped', 'copied', 'is', "wasn't"].includes(follows.norm))) continue
+      if (num.kind !== 'plain' || num.decimals !== 0 || num.sign !== 0 || num.value < 1 || num.value > 20 || (follows && follows.kind === 'word' && follows.gap.trim() === '' && !['and', 'or', 'so', 'but', 'then', 'today', 'too', 'only', 'for', 'on', 'at', 'with', "didn't", 'never', 'did', 'was', 'got', 'missed', 'skipped', 'copied', 'is', "wasn't", 'again', 'either', 'too', 'also'].includes(follows.norm))) continue
       const named = this.ctx.accounts.filter((account) => !account.archived && account.kind === ref.kind && (ref.firm === null || (account.firm ?? '').toLowerCase() === ref.firm) && words(account.name).slice(-1)[0] === String(num.value))
       ref.end = number.i
       ref.singular = true
@@ -2483,7 +2505,7 @@ class Read {
       if (['worked', 'paid'].includes(first.norm) && after && ['on', 'for'].includes(after.norm) && this.next(hit.end, 2)?.kind !== 'num') continue
       if (['lost', 'won', 'loss', 'win'].includes(first.norm) && hit.start === hit.end && after && after.kind === 'num') continue
       if (['green', 'red'].includes(first.norm) && hit.start === hit.end && !(before && ['closed', 'finished', 'ended', 'was', 'went', 'stayed', 'day'].includes(before.norm))) continue
-      if (['paid', 'printed', 'banked', 'worked', 'win', 'loss', 'lost', 'won'].includes(first.norm) && hit.start === hit.end && this.clauseToks(hit.start).some((tok) => S.marketSubjects.has(tok.norm) && tok.i < hit.start && hit.start - tok.i <= 2)) continue
+      if (['paid', 'printed', 'banked', 'worked', 'win', 'loss', 'lost', 'won'].includes(first.norm) && hit.start === hit.end && this.clauseToks(hit.start).some((tok) => (S.marketSubjects.has(tok.norm) || S.structure.has(tok.norm) || !!this.hitAt(tok.i, 'conf')) && tok.i < hit.start && hit.start - tok.i <= 2)) continue
       const r = this.rValues.find((value) => value.tok.clause === first.clause && !usedR.has(value.tok.i))
       if (r) usedR.add(r.tok.i)
       const toks = []
