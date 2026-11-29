@@ -16,7 +16,7 @@ import type { DayPoint, EquitySeries, RDistribution } from '@shared/trades/stats
 import { R_BIN } from '@shared/trades/stats'
 import type { DayKey } from '@shared/trades/types'
 import { count, day as dayLabel, money, r as rText, type Unit } from '../format'
-import { binSpan, columnsOf, extentWithZero, linear, niceAxis, pileDots, steppedPath, underwaterPath } from './charts'
+import { binSpan, columnsOf, extentWithZero, linear, niceAxis, pileDots, steppedPath, underwaterPath } from './chartGeometry'
 
 /** A value in the chart's unit: "+$1,880" or "+2.4R". */
 export function valueText(value: number, unit: Unit): string {

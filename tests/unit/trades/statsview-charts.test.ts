@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { computeOverview } from '@shared/trades/stats'
-import { binSpan, columnsOf, extentWithZero, linear, niceAxis, niceStep, pileDots, steppedPath, underwaterPath } from '../../../src/renderer/src/trades/stats/charts'
+import { binSpan, columnsOf, extentWithZero, linear, niceAxis, niceStep, pileDots, steppedPath, underwaterPath } from '../../../src/renderer/src/trades/stats/chartGeometry'
 import { cellText, logFilters, moneyRange, percent, rateRange, ratio, rRange, shown, TAKEN_ONLY, tally, wholeDollars } from '../../../src/renderer/src/trades/stats/figures'
 import { contextFor, trade, trades } from './fixtures'
 
