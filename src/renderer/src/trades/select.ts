@@ -13,15 +13,18 @@
  *   useScopeEntries()       the lens without its period (the Calendar pages by month itself)
  *   useLensSummary()        "23 entries · 61 account results · 13W 7L 2BE · +6.5R · +$3,240" as numbers
  *   useLensFacets()         every value the lens entries have, with counts (what "+ Filter" offers)
+ *   useLogRows()            the Log's rows: the lens entries the search lets through, sorted and grouped by the
+ *                           arrangement, and `order`, the ids as the Log shows them (the entry page's "3 of 23",
+ *                           Study's "Replay these"). ONE source, so every view walks the entries the same way.
  *   useLookAlikes(id)       the earlier entries this one looks like, best first
  *   useLens(), useArrangement(), useUnit(), useToday(), useConfig(), useDraft()
  *
  * The same answers without a hook, for actions: the functions taking a TradesState.
  */
-import { facetCounts, filterEntries, queryContext, summarize, type Facet, type QueryContext, type Summary } from '@shared/trades/query'
+import { facetCounts, filterEntries, groupEntries, queryContext, searchEntries, sortEntries, summarize, type Facet, type Grouping, type QueryContext, type Summary } from '@shared/trades/query'
 import { findLookAlikes, type LookAlike } from '@shared/trades/similar'
 import { tradingDayAt } from '@shared/trades/time'
-import type { Arrangement, DayKey, Entry, JournalConfig, Lens } from '@shared/trades/types'
+import type { Arrangement, DayKey, Dimension, Entry, JournalConfig, Lens, SortKey } from '@shared/trades/types'
 import { appNow, useStore } from '../state/store'
 import { entryById, getTrades, useTrades, type TradesState } from './store'
 
@@ -95,6 +98,45 @@ const facetMemo = memo((entries: Entry[], ctx: QueryContext): Facet[] => facetCo
 
 export function lensFacets(state: TradesState = getTrades()): Facet[] {
   return facetMemo(lensEntries(state), queryContextOf(state))
+}
+
+/** The Log's rows, as every view that walks "the entries showing" must see them. */
+export interface LogRows {
+  /** The lens's entries that the search text lets through, in the arrangement's order. */
+  entries: Entry[]
+  /** The same under the arrangement's grouping; null when the Log is not grouped. */
+  grouping: Grouping | null
+  /** Ids in the order the Log shows them, each once (a grouping that repeats rows counts the first place). */
+  order: string[]
+}
+
+/** Newest first when no column is sorted: the Log is never in "no particular order". */
+const WHEN_DESC: SortKey[] = [{ by: 'when', dir: 'desc' }]
+
+const logRowsMemo = memo((entries: Entry[], sort: SortKey[], group: Dimension | null, search: string, ctx: QueryContext): LogRows => {
+  let rows = entries
+  if (search.trim() !== '') {
+    const found = new Set(searchEntries(entries, search, ctx).map((result) => result.id))
+    rows = entries.filter((entry) => found.has(entry.id))
+  }
+  const sorted = sortEntries(rows, sort.length > 0 ? sort : WHEN_DESC, ctx)
+  if (group === null) return { entries: sorted, grouping: null, order: sorted.map((entry) => entry.id) }
+  const grouping = groupEntries(sorted, group, ctx)
+  const seen = new Set<string>()
+  const order: string[] = []
+  for (const each of grouping.groups) {
+    for (const entry of each.entries) {
+      if (seen.has(entry.id)) continue
+      seen.add(entry.id)
+      order.push(entry.id)
+    }
+  }
+  return { entries: sorted, grouping, order }
+})
+
+export function logRows(state: TradesState = getTrades()): LogRows {
+  const { sort, group } = state.config.ui.arrangement
+  return logRowsMemo(lensEntries(state), sort, group, state.search, queryContextOf(state))
 }
 
 const lastWithLegs = memo((entries: Entry[]): Entry | null => {
@@ -176,6 +218,11 @@ export function useLensSummary(): Summary {
 export function useLensFacets(): Facet[] {
   useClockOffset()
   return useTrades(lensFacets)
+}
+
+export function useLogRows(): LogRows {
+  useClockOffset()
+  return useTrades(logRows)
 }
 
 export function useLookAlikes(entryId: string): LookAlike[] {
