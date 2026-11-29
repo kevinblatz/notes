@@ -34,7 +34,7 @@ import { Page } from '../ui/Page'
 import { PageBar } from '../ui/PageBar'
 import { ShotImage } from '../ui/ShotImage'
 import { arrowsAreOwn, usePageKeys } from './keys'
-import { contextOf, picturesOf, unansweredRules, wordsOf, type SentenceFields, type WordsPart } from './model'
+import { captionsBeforeReveal, contextOf, picturesOf, unansweredRules, wordsOf, type SentenceFields, type WordsPart } from './model'
 import { ResultLine } from './ResultLine'
 import { studyTitle } from './session'
 
@@ -170,8 +170,11 @@ function StudyCard({ entry, onNext, onPrevious, last, keepLesson }: StudyCardPro
   // Asked as the entry was when it came up: a rule answered here stays in its row until he moves on.
   const [asked] = useState(() => unansweredRules(entry.data))
   const data = entry.data
+  const fields = useMemo(() => sentenceFields(config, data.loggedAt), [config, data.loggedAt])
   const pictures = useMemo(() => picturesOf(data), [data])
-  const words = useMemo(() => wordsOf(data, sentenceFields(config, data.loggedAt)), [data, config])
+  const words = useMemo(() => wordsOf(data, fields), [data, fields])
+  // A caption on a picture shown first can tell how it went: it waits for the reveal too.
+  const firstShown = useMemo(() => (revealed ? pictures.first : captionsBeforeReveal(pictures.first, fields)), [revealed, pictures, fields])
   const context = useMemo(() => contextOf(data, config, today), [data, config, today])
   const rulesAsked = data.rules.filter((rule) => asked.includes(rule.ruleId))
 
@@ -219,7 +222,7 @@ function StudyCard({ entry, onNext, onPrevious, last, keepLesson }: StudyCardPro
         {revealed ? null : <span className="study-hidden">result hidden</span>}
       </p>
 
-      <Pictures shots={pictures.first} testId="study-pictures" />
+      <Pictures shots={firstShown} testId="study-pictures" />
       <Words parts={words.first} testId="study-words" />
       {words.first.length === 0 && words.later.length > 0 && !revealed ? <p className="study-quiet">Your words about this one come with the result.</p> : null}
 

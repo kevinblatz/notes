@@ -123,6 +123,15 @@ export function wordsOf(data: Pick<EntryData, 'rawText' | 'writeUp'>, fieldsOf: 
 }
 
 /**
+ * The pictures shown before the reveal, with any caption that tells how it went held back ("hit tp
+ * +2r", "stopped out"): asked the same question as his words. The caption itself is untouched;
+ * the player shows it whole after the reveal.
+ */
+export function captionsBeforeReveal(shots: readonly Shot[], fieldsOf: SentenceFields = () => []): Shot[] {
+  return shots.map((shot) => (shot.caption !== '' && wordsOf({ rawText: shot.caption, writeUp: null }, fieldsOf).later.length > 0 ? { ...shot, caption: '' } : shot))
+}
+
+/**
  * The context of a trade, without its result: "Thu Nov 19 · NQ · Short · NY AM · 5m · Judas ·
  * Sweep, SMT, FVG 5m". Only what the entry holds.
  */
