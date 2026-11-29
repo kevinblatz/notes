@@ -222,7 +222,8 @@ const S = {
   partialRest: set(LX.PARTIAL_REST.rest),
   moneyPeriodOwner: set(LX.MONEY_PERIOD_OWNER),
   standingVerbs: set(LX.ACCOUNT_STANDING_VERBS),
-  otherMarkets: set(LX.OTHER_MARKETS)
+  otherMarkets: set(LX.OTHER_MARKETS),
+  tfLevelNext: set(LX.TIMEFRAME_WORD_LEVELS)
 }
 const wordLists = (list: string): string[][] => list.split('|').map((phrase) => phrase.split(' '))
 const SESSION_AHEAD_NEXT = wordLists(LX.SESSION_AHEAD_NEXT)
@@ -1255,7 +1256,8 @@ class Read {
     }
     if (tok.kind === 'word') {
       const id = LX.TIMEFRAME_WORDS[tok.norm]
-      return id && structureAfter(i + 1) ? { id, end: i } : null
+      // "off the weekly open", "the daily high": a level of that stretch, not a chart he read.
+      return id && structureAfter(i + 1) && !S.tfLevelNext.has(this.toks[i + 1]!.norm) ? { id, end: i } : null
     }
     const num = tok.num!
     let minutes: number | null = null
@@ -2236,6 +2238,16 @@ class Read {
     if (kindCount > 1 && ids.size === 0) {
       // Two kinds named without sizes ("evals and the PA"): only a count can be kept.
       if (count !== null) this.add('accounts', `count:${count}`, { count, kind: null, firm: null, size: null, ids: null } satisfies AccountsValue, `${count} accounts`, 'high', spans, 'count')
+      // "started on the eval then went to the PA": one account of each kind, offered as a leg each.
+      else if (refs.every((ref) => ref.kind !== null && !/s$/.test(this.toks[ref.end]!.norm)) && [...new Set(refs.map((ref) => ref.kind))].every((kind) => refs.some((ref) => ref.kind === kind && ref.singular))) {
+        for (const ref of refs.filter((candidate, index) => candidate.singular && refs.findIndex((other) => other.singular && other.kind === candidate.kind) === index)) {
+          const pool = active.filter((account) => account.kind === ref.kind && (ref.firm === null || (account.firm ?? '').toLowerCase() === ref.firm))
+          const own = pool.length === 1 ? [pool[0]!.id] : null
+          const refKey = own ? own.join(',') : [`kind=${ref.kind}`, ref.firm ? `firm=${ref.firm}` : null].filter(Boolean).join('&')
+          const name = own ? pool[0]!.name : this.text.slice(this.toks[ref.start]!.from, this.toks[ref.end]!.to)
+          this.add('leg', `${refKey}::`, { ids: own, kind: ref.kind, firm: ref.firm, count: 1, contracts: null, pnlCents: null }, `${name}: one account`, 'medium', [this.span(ref.start, ref.end)], 'one-of-each-kind')
+        }
+      }
       return
     }
     const filtered = kind !== null || firm !== null || size !== null
@@ -2708,7 +2720,9 @@ class Read {
       if (count === undefined || tok.norm === 'couple' || tok.norm === 'both' || !this.real(i)) return
       const link = this.countedAfter(i) ?? this.next(i)
       const noun = link && ['were', 'was', 'are'].includes(link.norm) ? this.next(i, 2) : link
-      if (!noun || noun.norm.length <= 2 || noun.norm === 'stops' || (count > 1 && !/s$/.test(noun.norm))) return
+      // "one L one W": a single letter counts beside its partner, as "1 L 1 W" does.
+      const partner = !!noun && noun.norm.length <= 2 && this.sentenceToks(i).some((other) => other.i !== noun.i && (S.winNouns.has(other.norm) || S.lossNouns.has(other.norm)) && other.norm.length <= 2 && S.winNouns.has(other.norm) !== S.winNouns.has(noun.norm))
+      if (!noun || (noun.norm.length <= 2 && !partner) || noun.norm === 'stops' || (count > 1 && !/s$/.test(noun.norm))) return
       const list = S.winNouns.has(noun.norm) ? this.winCounts : S.lossNouns.has(noun.norm) ? this.lossCounts : S.beNouns.has(noun.norm) ? this.beCounts : null
       // "one winner" counts; "that one loss", "one win away from passing" do not.
       const loose = count === 1 && (!!this.prevIn(i, new Set(['that', 'the', 'this', 'my', 'another']), 1) || ['away', 'from', 'short'].includes(this.next(noun.i)?.norm ?? ''))

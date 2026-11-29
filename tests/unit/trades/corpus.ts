@@ -1590,8 +1590,10 @@ export const CORPUS: Case[] = [
     never: ['entryTime:15:30', 'entryPrice:33000', 'stopPrice'] },
   { name: 'MV27 an account name does not run across a comma', proves: '"went to the PA, 2 cons each" does not name "PA 2"', text: 'started on the eval then went to the PA, 2 cons each', ctx: WITH, expect: [
       'high contracts:2/account «2 cons each»',
+      'medium leg:kind=evaluation:: «eval»',
+      'medium leg:kind=funded:: «PA»',
     ],
-    never: ['accounts:ids', 'leg', 'instrument'] },
+    never: ['accounts:ids', 'leg:pa', 'leg:kind=funded:2', 'instrument'] },
   { name: 'MV28 the risk said after its points', proves: '"2 points risk" is the distance to the stop', text: 'long es 6100, 2 points risk, got 6 points', ctx: WITH, expect: [
       'high instrument:ES «es»',
       'high direction:long «long»',

@@ -105,6 +105,8 @@ export const SESSION_AHEAD_PREV = 'before|until|til|till|ahead of'
 export const TIMEFRAME_MINUTES: Record<number, string> = { 1: '1m', 2: '2m', 3: '3m', 5: '5m', 15: '15m', 30: '30m', 60: '1h', 240: '4h' }
 /** Both tables only name timeframes of the journal's fixed list (`TIMEFRAMES` in the data contract). */
 export const TIMEFRAME_WORDS: Record<string, string> = { daily: 'D', weekly: 'W', hourly: '1h' }
+/** After one of those, these make it a level of the stretch, not a chart read: "off the weekly open", "the daily high". */
+export const TIMEFRAME_WORD_LEVELS = 'open|opening|close|high|highs|low|lows|range|profile|vwap'
 /** A timeframe names one of these: "5 min fvg", "daily bias", "15m chart". */
 export const STRUCTURE_NOUNS =
   'fvg|fvgs|ifvg|ifvgs|ob|obs|breaker|bpr|mss|choch|cisd|bos|chart|charts|candle|candles|tf|timeframe|close|closure|high|highs|low|lows|gap|bias|structure|sweep|swing|range|level|trend|bisi|sibi|displacement|imbalance|wick|open|order|fair|smt|eql|eqh|block|inversion|setup|entry|confirmation'
