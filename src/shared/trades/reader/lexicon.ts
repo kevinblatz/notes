@@ -169,13 +169,13 @@ export const SWEEP_OBJECTS = 'high|highs|low|lows|liquidity|liq|stops|ssl|bsl|eq
 export const SWEEP_BETWEEN = 'out|the|that|those|these|asia|asian|london|ny|pd|session|overnight|equal|old|prior|previous|recent|a|an|some|all|day|week|of|below|above|under|over|side'
 
 export const DEFAULT_MINDSET: ListItem[] = [
-  { id: 'calm', name: 'Calm', aliases: 'calm|relaxed|chill|composed|at peace|level headed|collected|at ease' },
+  { id: 'calm', name: 'Calm', aliases: 'calm|relaxed|chill|composed|at peace|level headed|collected|at ease|calmer|calmed down|calmed me down', strong: 'calmed me down' },
   { id: 'confident', name: 'Confident', aliases: 'confident|confidence|sure of myself|conviction' },
   { id: 'patient', name: 'Patient', aliases: 'patient|patience|patiently' },
   { id: 'focused', name: 'Focused', aliases: 'focused|locked in|dialed in|in the zone' },
   { id: 'disciplined', name: 'Disciplined', aliases: 'disciplined|discipline' },
   { id: 'anxious', name: 'Anxious', aliases: 'anxious|anxiety|nervous|nerves|jittery|shaky|on edge|uneasy|worried', strong: 'anxious|anxiety|nervous|jittery|on edge' },
-  { id: 'fearful', name: 'Fearful', aliases: 'scared|afraid|fear|fearful|spooked|terrified', strong: 'scared|afraid|fearful|spooked|terrified' },
+  { id: 'fearful', name: 'Fearful', aliases: 'scared|afraid|fear|fearful|spooked|terrified|panicked|panicking|panic', strong: 'scared|afraid|fearful|spooked|terrified|panicked|panicking' },
   {
     id: 'hesitant',
     name: 'Hesitant',
@@ -191,7 +191,7 @@ export const DEFAULT_MINDSET: ListItem[] = [
   { id: 'tired', name: 'Tired', aliases: "tired|exhausted|sleepy|drained|no sleep|didn't sleep|barely slept|no energy|burnt out|burned out", strong: "exhausted|no sleep|didn't sleep|barely slept" },
   { id: 'distracted', name: 'Distracted', aliases: "distracted|distraction|couldn't focus|can't focus|unfocused", strong: "distracted|couldn't focus|can't focus|unfocused" },
   { id: 'overconfident', name: 'Overconfident', aliases: 'overconfident|cocky|invincible', strong: 'overconfident|cocky' },
-  { id: 'euphoric', name: 'Euphoric', aliases: 'euphoric|euphoria|hyped', strong: 'euphoric|euphoria' },
+  { id: 'euphoric', name: 'Euphoric', aliases: 'euphoric|euphoria|hyped|ecstatic|on cloud nine', strong: 'euphoric|euphoria|ecstatic|on cloud nine' },
   { id: 'stressed', name: 'Stressed', aliases: 'stressed|stress|stressful|overwhelmed', strong: 'stressed|overwhelmed' },
   { id: 'relieved', name: 'Relieved', aliases: 'relieved|relief', strong: 'relieved' },
   { id: 'proud', name: 'Proud', aliases: 'proud', strong: 'proud' },
@@ -199,6 +199,16 @@ export const DEFAULT_MINDSET: ListItem[] = [
 ]
 /** "slept 4 hours", "3 hrs of sleep": this many hours or fewer is short sleep, read as the state with this id. */
 export const SHORT_SLEEP = { state: 'tired', hours: 5, verbs: 'slept|sleep', hourNouns: 'hour|hours|hr|hrs', between: 'only|like|maybe|about|around|for|just|barely' }
+/**
+ * Ways of speaking that point at a state without naming it ("happy with it" is close to proud,
+ * "feels unreal" to euphoric): the state with that id is offered, never filled.
+ */
+export const MINDSET_MAYBE: Record<string, string> = {
+  proud: 'happy with it|happy with that|happy with this one|happy with how|happy with my|happy with the',
+  euphoric: 'feels unreal|felt unreal|feeling unreal|feels amazing|felt amazing|on top of the world'
+}
+/** Straight after a feeling word these are his own doing, so the feeling is his: "patient entry for once", "impatient exit". */
+export const OWN_ACT_NEXT = 'entry|entries|execution|exit|exits|trade|trading|management'
 /** Words that say the feeling is the trader's own: "i was calm", "felt patient", "my patience". */
 export const EXPERIENCER = "i|i'm|im|i've|ive|felt|feel|feeling|feelings|mentally|emotionally|mindset|myself|me|my|head|mind|mood|stayed|kept|got|was|am|been|being|remained|waited|sat|woke"
 /** A clause about these is about the market, not the trader: "price was calm". */
@@ -247,6 +257,14 @@ export const MISTAKE_MAYBE: Record<string, string> = {
 /** "forced 3 trades", "forcing a few entries": trades that were not there (the "No plan" mistake). */
 export const FORCE_VERBS = 'forced|forcing|force'
 export const FORCE_BETWEEN = 'a|an|the|some|few|couple|more|another|my|these|those|of|bad|dumb'
+/**
+ * Wished for afterwards ("should have held", "if i had just let it run"): the mistake with that id is
+ * the thing not done. Offered, never filled. Not before REGRET_NOT_NEXT ("should have held off").
+ */
+export const MISTAKE_REGRET_NOT: Record<string, string> = {
+  'cut-early': 'held|held it|held on|held longer|held the runner|let it run|let it ride|let it play out|stayed in|trusted it|trusted the trade'
+}
+export const REGRET_NOT_NEXT = 'off|back|my|the|a|for|until|til|till|out'
 /** "moved stop to be": managing the trade, not the mistake. */
 export const STOP_TO_BE = 'to be|to breakeven|to break even|to b/e|to entry|up to be|to my entry'
 
@@ -318,6 +336,23 @@ export const STOP_AT_BE_BETWEEN = 'is|was|now|still|sitting|sits|set|moved|trail
 export const BE_PLACE_WORDS = 'at|to|for|be|breakeven|break|even|b/e'
 /** Before "a win" / "a loss" these make it a way of speaking, not a result: "which is a win", "call it a win". */
 export const FIGURATIVE_RESULT_PREV = "which is|which was|that's|thats|that is|as|call it|calling it|counts as|count as|count that as|take that as|taking that as|in itself"
+/**
+ * One trade taken off in two halves: "took half off at 1r and let the rest run to 3r". The first
+ * word stands before the first R, one of the second before the other.
+ */
+export const PARTIAL_HALF = { first: 'half', rest: 'rest|runner|runners|remainder|half|other' }
+/** "out at +1.8r when it tagged the asia high": after an exit, these lead in the level it was taken off at, which is no sweep before the entry. */
+export const EXIT_LEVEL_LINKS = 'when|once|as|until|til|till|where'
+/**
+ * The plan said as a ratio and then said to have come in: "rr was 1 to 3 on this one and i actually
+ * got it". The ratio alone is never a result; with one of `got` after it in the sentence, a win of
+ * that many R is offered.
+ */
+export const PLANNED_RR = {
+  words: 'rr|r:r|r/r|risk reward|risk to reward',
+  between: 'was|is|of|at|about|like|a|around|the|on|this|one|trade',
+  got: 'got it|got all of it|got the full|got the whole|got the full thing|hit it|it hit|got there|it delivered|it paid|got paid in full|took it all|it got there|caught all of it|caught the whole'
+}
 /** Said of the day, not of one trade. */
 export const DAY_RESULT = 'green day|red day|green on the day|red on the day|green week|red week'
 
@@ -383,12 +418,14 @@ export const NOT_PNL = 'balance|drawdown|dd|limit|need|needed|away|pass|passing|
 export const NOT_PNL_AFTER = 'payout|payouts|drawdown|dd|buffer|withdrawal|withdrawals|fee|fees|commission|commissions|comms|reset|resets|away|threshold|balance|limit|cushion|short of'
 export const NOT_PNL_BETWEEN = 'from|the|of|in|a|an|my|to|left|until|til|till|trailing|max|daily|weekly|on|for|is|as|first|second|next|in fees|more'
 /** After "<kind> <account>" verbs like these tell what became of the account, not that the trade was on it: "passed my apex eval". */
-export const ACCOUNT_EVENT_PREV = 'passed|passing|pass|failed|failing|blew|blown|reset|resetting|bought|purchased|started|opened|activated|lost|busted|breached'
+export const ACCOUNT_EVENT_PREV = 'passed|passing|pass|failed|failing|blew|blown|reset|resetting|bought|purchased|started|activated|busted|breached'
 /** Next to a firm or an account these say money moved out of it, which is no trade: "payout from topstep". */
 export const ACCOUNT_PAYOUT_WORDS = 'payout|payouts|withdrawal|withdrawals|withdrew|withdraw|paid out|cashed out'
 export const RISK_CUES = 'risk|risked|risking'
 export const SIZE_CUES = 'size|sized|sizing'
 export const TIME_PREV = 'at|around|by|til|till|until|before|after|from|about|like'
+/** Straight after a clock-shaped number these make it the time of getting in or out: "1345 entry at 21705". */
+export const TIME_OF_NEXT = { entry: 'entry|entered|fill|filled', exit: 'exit|exited' }
 /** Of these, the ones that say when something was done ("shorted ... around 145"), not what it came before or after. */
 export const TIME_AT = 'at|around|about|like'
 /** After a clock-shaped number these make it a moment of the day being talked about ("the 930 opening range", "the 10 candle"), never a price or the time in. */

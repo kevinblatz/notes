@@ -189,7 +189,14 @@ const S = {
   instrumentSwitchPrev: set(LX.INSTRUMENT_SWITCH_PREV),
   notPnlBetween: set(LX.NOT_PNL_BETWEEN),
   accountEventPrev: set(LX.ACCOUNT_EVENT_PREV),
-  countAdjectives: set(LX.COUNT_ADJECTIVES)
+  countAdjectives: set(LX.COUNT_ADJECTIVES),
+  ownActNext: set(LX.OWN_ACT_NEXT),
+  regretNotNext: set(LX.REGRET_NOT_NEXT),
+  halfFirst: set(LX.PARTIAL_HALF.first),
+  halfRest: set(LX.PARTIAL_HALF.rest),
+  exitLevelLinks: set(LX.EXIT_LEVEL_LINKS),
+  timeOfEntry: set(LX.TIME_OF_NEXT.entry),
+  timeOfExit: set(LX.TIME_OF_NEXT.exit)
 }
 const wordLists = (list: string): string[][] => list.split('|').map((phrase) => phrase.split(' '))
 const SESSION_AHEAD_NEXT = wordLists(LX.SESSION_AHEAD_NEXT)
@@ -198,6 +205,9 @@ const PER_TRADE_NEXT = wordLists(LX.PER_TRADE_NEXT)
 const MONEY_PERIOD_NEXT = wordLists(LX.MONEY_PERIOD_NEXT)
 const NOT_PNL_AFTER = wordLists(LX.NOT_PNL_AFTER)
 const ACCOUNT_PAYOUT_WORDS = wordLists(LX.ACCOUNT_PAYOUT_WORDS)
+const PLANNED_RR_WORDS = wordLists(LX.PLANNED_RR.words)
+const PLANNED_RR_GOT = wordLists(LX.PLANNED_RR.got)
+const PLANNED_RR_BETWEEN = new Set(LX.PLANNED_RR.between.split('|'))
 const FIGURATIVE_RESULT = LX.FIGURATIVE_RESULT_PREV.split('|').map((phrase) => phrase.split(' '))
 
 const isVerbLike = (w: string): boolean => /ed$/.test(w) || IRREGULAR_PAST.has(w)
@@ -259,8 +269,9 @@ function clockOf(text: string): Clock | null {
     if (bare) m = [bare[0], bare[1]!, '00', bare[2]!] as unknown as RegExpExecArray
   }
   if (!m) {
-    const packed = /^(\d{1,2})(\d{2})$/.exec(text)
-    if (packed) m = [packed[0], packed[1]!, packed[2]!, undefined] as unknown as RegExpExecArray
+    // "942", and "330am".
+    const packed = /^(\d{1,2})(\d{2})(am|pm)?$/.exec(text)
+    if (packed) m = [packed[0], packed[1]!, packed[2]!, packed[3]] as unknown as RegExpExecArray
   }
   if (!m) return null
   let h = Number(m[1])
@@ -304,7 +315,7 @@ function parseNum(rawIn: string, instrumentKeys: string[]): Num | null {
     if (/^\d+$/.test(m[1]!) && /^\d+$/.test(m[2]!)) return { ...base, kind: 'range', value: 0, a: Number(m[1]), b: Number(m[2]), ta: ta ?? undefined, tb: tb ?? undefined }
     return null
   }
-  if (/^\d{1,2}:\d{2}(?::\d{2})?(?:am|pm)?$/.test(s) || /^\d{1,2}(?:am|pm)$/.test(s)) {
+  if (/^\d{1,2}:\d{2}(?::\d{2})?(?:am|pm)?$/.test(s) || /^\d{1,4}(?:am|pm)$/.test(s)) {
     const clock = clockOf(s)
     return clock ? { ...base, kind: 'time', value: 0, ta: clock } : null
   }
@@ -338,7 +349,7 @@ function vocabulary(ctx: ReaderContext, table: PhraseTable): Set<string> {
     LX.NEG_FORWARD, LX.NEG_SHORT, LX.NEG_BACKWARD, LX.COUNTERFACTUAL, LX.COUNTERFACTUAL_NEG, LX.HYPOTHETICAL, LX.HYPOTHETICAL_SENTENCE, LX.ALMOST, LX.HEDGES, LX.MISSED,
     LX.GENERAL_SENTENCE, LX.GENERAL_CLAUSE, LX.PSEUDO_TRIGGERS, LX.ENTRY_CUES, LX.EXIT_CUES, LX.STOP_CUES, LX.TARGET_CUES, LX.MONEY_UP, LX.MONEY_DOWN, LX.MONEY_NEUTRAL,
     LX.TRADE_NOUNS, LX.CONTRACT_NOUNS, LX.ACCOUNT_NOUNS, LX.TRADE_VERBS, LX.SWEEP_VERBS, LX.SWEEP_OBJECTS, LX.CLAUSE_STARTERS, LX.RISK_CUES, LX.SIZE_CUES, LX.POINT_NOUNS, LX.TICK_NOUNS,
-    ...Object.values(LX.RULE_CONCEPTS), ...Object.values(LX.PHASE_CUES)
+    ...Object.values(LX.RULE_CONCEPTS), ...Object.values(LX.PHASE_CUES), LX.PLANNED_RR.words, LX.PLANNED_RR.got, LX.NOT_PNL_AFTER
   ]
   for (const list of lists) for (const phrase of list.split('|')) for (const word of phrase.split(' ')) words.add(word)
   for (const rule of ctx.rules) for (const word of straight(`${rule.text} ${rule.aliases ?? ''}`).toLowerCase().split(/[^a-z0-9']+/)) if (word) words.add(word)
@@ -513,6 +524,7 @@ function phraseTable(ctx: ReaderContext): PhraseTable {
   list('setup', ctx.setups)
   list('conf', ctx.confluences)
   list('mind', ctx.mindset)
+  for (const [id, aliases] of Object.entries(LX.MINDSET_MAYBE)) if (ctx.mindset.some((item) => item.id === id)) add('mind', id, aliases, { strong: aliases, weak: true })
   list('mistake', ctx.mistakes)
   for (const [id, aliases] of Object.entries(LX.MISTAKE_MAYBE)) if (ctx.mistakes.some((item) => item.id === id)) add('mistake', id, aliases, { weak: true })
   for (const [id, aliases] of Object.entries(LX.OUTCOME)) add('outcome', id, aliases)
@@ -1254,6 +1266,16 @@ class Read {
     }
   }
 
+  /** "out at +1.8r when it tagged the asia high": the level the trade was taken off at, told after the exit. Not a sweep before the entry. */
+  exitLevel(hit: Hit): boolean {
+    if (!S.sweepVerbs.has(this.toks[hit.start]!.norm)) return false
+    let at = hit.start - 1
+    if (this.toks[at] && ['it', 'price', 'we', 'they'].includes(this.toks[at]!.norm)) at--
+    const link = this.toks[at]
+    if (!link || link.sentence !== this.toks[hit.start]!.sentence || !S.exitLevelLinks.has(link.norm)) return false
+    return this.toks.some((tok) => tok.sentence === link.sentence && tok.i < link.i && this.real(tok.i) && (S.exitCues.has(tok.norm) || S.targetCues.has(tok.norm) || this.hitAt(tok.i, 'outcome')?.id === 'win'))
+  }
+
   resolveConfluences(timeframes: Map<number, string>): void {
     const found = new Map<string, { confidence: Confidence; spans: Span[]; tf: string | null }>()
     for (const hit of this.hits.filter((candidate) => candidate.type === 'conf')) {
@@ -1261,6 +1283,7 @@ class Read {
       if (mod !== 'fact' && mod !== 'hedge') continue
       const first = this.toks[hit.start]!
       if (hit.start === hit.end && S.ambiguousCodes.has(first.norm) && !first.market && !first.caps) continue
+      if (hit.id === 'sweep' && this.exitLevel(hit)) continue
       const entry = found.get(hit.id) ?? { confidence: 'medium' as Confidence, spans: [], tf: null }
       if (this.hitConfidence(hit, 'high') === 'high') entry.confidence = 'high'
       // "5 min fvg", "fvg on the 5m"
@@ -1516,7 +1539,7 @@ class Read {
           if (real) this.rValues.push({ tok, value: num.value, signed: false })
           continue
         }
-        if (['am', 'pm'].includes(unit.norm) && count >= 1 && count <= 12) {
+        if (['am', 'pm'].includes(unit.norm) && ((count >= 1 && count <= 12) || (count >= 100 && count <= 1259 && !this.plausiblePrice(count)))) {
           this.placed.add(i)
           const clock = clockOf(`${count}${unit.norm}`)
           if (real && clock) this.times.push({ tok, clock, overnight, end: unit.i })
@@ -1545,9 +1568,9 @@ class Read {
         const ticks = S.tickNouns.has(unit.norm)
         const cue = this.cueOf(i)
         const stopAfter = this.next(unit.i)
-        if (cue.role === 'stop' || (stopAfter && S.stopCues.has(stopAfter.norm))) {
-          this.add('stopDistance', `${Math.round(num.value * 100)}:${ticks ? 'ticks' : 'points'}`, { value: num.value, unit: ticks ? 'ticks' : 'points' }, `Stop ${num.value} ${ticks ? 'ticks' : 'pts'}`, this.tokConfidence(i, 'high'), [this.span(Math.min(i, cue.role === 'stop' ? cue.cue!.i : i), Math.max(unit.i, stopAfter && S.stopCues.has(stopAfter.norm) ? stopAfter.i : unit.i))], 'unit:points')
-        } else if (cue.role !== 'target' && cue.role !== 'risk' && (num.sign !== 0 || cue.role === 'money+' || cue.role === 'money-' || this.prevIn(i, new Set(['caught', 'got', 'for', 'grabbed', 'took', 'made', 'banked']), 2))) {
+        if (cue.role === 'stop' || cue.role === 'risk' || (stopAfter && S.stopCues.has(stopAfter.norm))) {
+          this.add('stopDistance', `${Math.round(num.value * 100)}:${ticks ? 'ticks' : 'points'}`, { value: num.value, unit: ticks ? 'ticks' : 'points' }, `Stop ${num.value} ${ticks ? 'ticks' : 'pts'}`, this.tokConfidence(i, 'high'), [this.span(Math.min(i, cue.role === 'stop' || cue.role === 'risk' ? cue.cue!.i : i), Math.max(unit.i, stopAfter && S.stopCues.has(stopAfter.norm) ? stopAfter.i : unit.i))], 'unit:points')
+        } else if (cue.role !== 'target' && (num.sign !== 0 || cue.role === 'money+' || cue.role === 'money-' || this.prevIn(i, new Set(['caught', 'got', 'for', 'grabbed', 'took', 'made', 'banked']), 2))) {
           const sign = num.sign === -1 || cue.role === 'money-' ? -1 : 1
           this.add('resultPoints', `${sign * Math.round(num.value * 100)}:${ticks ? 'ticks' : 'points'}`, { value: sign * num.value, unit: ticks ? 'ticks' : 'points' }, `${sign > 0 ? '+' : '-'}${num.value} ${ticks ? 'ticks' : 'pts'}`, this.tokConfidence(i, 'high'), [this.span(i, unit.i)], 'unit:points')
         }
@@ -1576,9 +1599,10 @@ class Read {
         continue
       }
       if (this.placed.has(i)) continue
-      if (cue.role === 'risk' && num.value >= 20 && !full) {
+      if (cue.role === 'risk' && !full && num.sign === 0 && num.value > 0) {
+        // Dollars, unless the paragraph speaks in points ("caught 22 points ... risked 10"): settled below.
         this.placed.add(i)
-        if (real) this.add('risk', String(value100), value100, `Risk $${num.value}`, this.tokConfidence(i, 'high'), [this.span(cue.cue!.i, i)], 'cue:risk')
+        if (real) this.bareRisk.push({ tok, cue: cue.cue!, value: num.value })
         continue
       }
       if (cue.role === 'exit' && !full && cue.cue && ['closed', 'finished', 'ended'].includes(cue.cue.norm) && num.sign === 0 && num.value >= 20 && !clock) {
@@ -1615,6 +1639,12 @@ class Read {
         this.clockRefs.add(i)
         continue
       }
+      // "1345 entry at 21705": the time, said right before the word for getting in (or out).
+      if (clock && !full && after && (S.timeOfEntry.has(after.norm) || S.timeOfExit.has(after.norm)) && ['none', 'level'].includes(cue.role)) {
+        this.placed.add(i)
+        if (real) this.times.push({ tok, clock, overnight, role: S.timeOfExit.has(after.norm) ? 'exit' : 'entry' })
+        continue
+      }
       if (clock && !full && before && S.timePrev.has(before.norm) && cue.role !== 'stop' && cue.role !== 'target') {
         this.placed.add(i)
         if (real) this.times.push({ tok, clock, overnight })
@@ -1640,8 +1670,30 @@ class Read {
       }
     }
   }
+  bareRisk: Array<{ tok: Tok; cue: Tok; value: number }> = []
+
+  /**
+   * "risked 150" is dollars. "caught 22 points ... risked 10" is the stop in points: filled when the R
+   * said agrees with the two (22 / 10 is "a little over 2r"), offered when the number is too small for dollars.
+   */
+  resolveBareRisk(): void {
+    const points = [...this.out.values()].find((suggestion) => suggestion.field === 'resultPoints' && (suggestion.value as { unit: string }).unit === 'points')
+    const gained = points ? Math.abs((points.value as { value: number }).value) : null
+    for (const item of this.bareRisk) {
+      const i = item.tok.i
+      const agrees = gained !== null && this.rValues.some((r) => Math.abs(gained / item.value - Math.abs(r.value)) <= 0.35)
+      if (gained !== null && (agrees || item.value < 20)) {
+        this.add('stopDistance', `${Math.round(item.value * 100)}:points`, { value: item.value, unit: 'points' }, `Stop ${item.value} pts`, agrees ? this.tokConfidence(i, 'high') : 'medium', [this.span(item.cue.i, i)], agrees ? 'risk:points=result/R' : 'risk:points')
+      } else if (item.value >= 20) {
+        const value100 = Math.round(item.value * 100)
+        // Beside a result in points and with no R to settle it, the number may be points as well: offered.
+        this.add('risk', String(value100), value100, `Risk $${item.value}`, gained !== null ? 'medium' : this.tokConfidence(i, 'high'), [this.span(item.cue.i, i)], 'cue:risk')
+      }
+    }
+  }
+
   dates: Tok[] = []
-  times: Array<{ tok: Tok; clock: Clock; overnight: boolean; end?: number }> = []
+  times: Array<{ tok: Tok; clock: Clock; overnight: boolean; end?: number; role?: 'entry' | 'exit' }> = []
   windows: Array<{ tok: Tok; a: Clock; b: Clock; overnight: boolean; end?: number }> = []
   contracts: Array<{ tok: Tok; count: number; end: number }> = []
   accountCounts: Array<{ tok: Tok; count: number; end: number }> = []
@@ -1765,7 +1817,9 @@ class Read {
       const to = this.prev(price.tok.i)
       const from = this.prev(price.tok.i, 2)
       const entry = from ? entries.find((candidate) => candidate.tok.i === from.i) : undefined
-      if (price.role !== 'none' || !to || to.norm !== 'to' || !entry || this.prev(entry.tok.i)?.norm !== 'from' || !this.real(price.tok.i)) continue
+      // ... and "short mnq 21555 to 21530": the same, with the entry told by its direction or its market.
+      const told = !!entry && (this.prev(entry.tok.i)?.norm === 'from' || (!!entry.cue && (!!this.hitAt(entry.cue.i, 'dir') || S.entryCues.has(entry.cue.norm)) && entry.tok.i - entry.cue.i <= 3))
+      if (price.role !== 'none' || !to || to.norm !== 'to' || !entry || !told || !this.real(price.tok.i)) continue
       price.role = 'exit'
       price.cue = to
       price.near = this.direction === null || (this.direction === 'long' ? price.value <= entry.value : price.value >= entry.value)
@@ -1840,9 +1894,9 @@ class Read {
       const after = this.next(end)
       const read = clock24(time.clock, time.overnight)
       if (after && NARRATIVE_AFTER.has(after.norm)) continue
-      let role: 'entry' | 'exit' | null = null
+      let role: 'entry' | 'exit' | null = time.role ?? null
       let cueAt = i
-      for (let step = 1; step <= 4; step++) {
+      for (let step = 1; step <= 4 && !time.role; step++) {
         const tok = this.prev(i, step)
         if (!tok || tok.kind === 'num') break
         if (EXIT_BEFORE.has(tok.norm) || (tok.norm === 'hit' && [this.prev(tok.i)?.norm, this.next(tok.i)?.norm].some((word) => !!word && (S.targetCues.has(word) || S.stopCues.has(word))))) {
@@ -2034,6 +2088,12 @@ class Read {
     let count = counts[0]?.count ?? null
     // "the eval", "my PA": one account.
     if (count === null && refs.length === 1 && refs[0]!.singular) count = 1
+    // "eval 3 and eval 4", neither on his list by that number: two accounts all the same.
+    const unnamed = refs.filter((ref) => ref.ids.length === 0)
+    if (count === null && refs.length >= 2 && refs.every((ref) => ref.singular) && unnamed.length > 0 && new Set(refs.map((ref) => ref.kind)).size === 1) {
+      count = refs.length
+      ids.clear()
+    }
     if (kindCount > 1 && ids.size === 0) {
       // Two kinds named without sizes ("evals and the PA"): only a count can be kept.
       if (count !== null) this.add('accounts', `count:${count}`, { count, kind: null, firm: null, size: null, ids: null } satisfies AccountsValue, `${count} accounts`, 'high', spans, 'count')
@@ -2053,7 +2113,9 @@ class Read {
     const label = resolved ? resolved.map(nameOf).join(', ') : count !== null ? `${count} ${what}account${count === 1 ? '' : 's'}` : `${allSpans.length > 0 ? 'all ' : ''}${what}accounts`.replace(/^./, (ch) => ch.toUpperCase())
     const valueKey = resolved ? `ids:${resolved.join(',')}` : `${count !== null ? `count:${count}` : 'count:?'}${kind ? `:${kind}` : ''}${firm ? `:${firm}` : ''}${size ? `:${size / 1000}k` : ''}`
     // A firm or a kind alone with several accounts to choose from, and no "all" or "both": offered, not filled.
-    const confidence: Confidence = resolved !== null ? (quantified || resolved.length === 1 ? 'high' : 'medium') : count !== null || stated ? 'high' : 'medium'
+    // "passed my apex eval": what became of the account, which does not say the trade was on it. Offered.
+    const event = refs.length > 0 && refs.every((ref) => !!this.prevIn(ref.start, S.accountEventPrev, 3))
+    const confidence: Confidence = event ? 'medium' : resolved !== null ? (quantified || resolved.length === 1 ? 'high' : 'medium') : count !== null || stated ? 'high' : 'medium'
     this.add('accounts', valueKey, { count: count ?? (resolved ? resolved.length : null), kind, firm, size, ids: resolved } satisfies AccountsValue, label, confidence, spans, resolved ? 'registry' : 'count')
   }
 
@@ -2061,8 +2123,16 @@ class Read {
   accountRefs(): AccountRef[] {
     const SINGULAR = new Set(['eval', 'evaluation', 'combine', 'challenge', 'pa', 'xfa'])
     const NEEDS_CONTEXT = new Set(['funded', 'personal', 'sim', 'demo', 'paper', 'practice', 'challenge', 'challenges', 'combine', 'combines', 'pa', 'alpha', 'lucid'])
+    // "got my first payout from topstep": money taken out of an account is no trade on it.
+    const paidOut = (hit: Hit): boolean => {
+      for (let j = Math.max(0, hit.start - 5); j <= hit.end + 2 && j < this.toks.length; j++) {
+        if (j >= hit.start && j <= hit.end) continue
+        if (this.toks[j]!.clause === this.toks[hit.start]!.clause && j > 0 && wordsFollow(this.toks, j - 1, ACCOUNT_PAYOUT_WORDS) > 0) return true
+      }
+      return false
+    }
     const hits = this.hits
-      .filter((hit) => ['account', 'group', 'firm', 'akind'].includes(hit.type) && this.real(hit.start))
+      .filter((hit) => ['account', 'group', 'firm', 'akind'].includes(hit.type) && this.real(hit.start) && !paidOut(hit))
       .filter((hit) => {
         const word = this.toks[hit.start]!.norm
         if (hit.start !== hit.end || !NEEDS_CONTEXT.has(word)) return true
@@ -2091,6 +2161,19 @@ class Read {
         const after = this.next(hit.end)
         ref.singular = SINGULAR.has(word) && !!before && ['the', 'my', 'an', 'a', 'one', 'this', 'that'].includes(before.norm) && !(after && after.norm === 'accounts')
       }
+    }
+    // "eval 1", "pa 2": the account of that kind with that number closing its name ("Apex 50k 1"), when there is exactly one.
+    for (const ref of refs) {
+      const number = this.toks[ref.end + 1]
+      if (ref.ids.length > 0 || ref.kind === null || !number || number.clause !== this.toks[ref.end]!.clause || number.kind !== 'num' || this.placed.has(number.i)) continue
+      const num = number.num!
+      const follows = this.next(number.i)
+      if (num.kind !== 'plain' || num.decimals !== 0 || num.sign !== 0 || num.value < 1 || num.value > 20 || (follows && follows.kind === 'word' && follows.gap.trim() === '' && !['and', 'or', 'so', 'but', 'then', 'today', 'too', 'only', 'for', 'on', 'at', 'with'].includes(follows.norm))) continue
+      const named = this.ctx.accounts.filter((account) => !account.archived && account.kind === ref.kind && (ref.firm === null || (account.firm ?? '').toLowerCase() === ref.firm) && words(account.name).slice(-1)[0] === String(num.value))
+      ref.end = number.i
+      ref.singular = true
+      this.placed.add(number.i)
+      if (named.length === 1) ref.ids.push(named[0]!.id)
     }
     // A size on its own ("on the 150k") points at accounts when it is said like one.
     for (const item of this.accountSizes) {
@@ -2484,7 +2567,67 @@ class Read {
     return this.toks.some((tok, i) => ['runner', 'runners', 'partial', 'partials', 'tp1', 'tp2', 'trimmed', 'scaled'].includes(tok.norm) && this.real(i))
   }
 
+  /**
+   * "took half off at 1r and let the rest run to 3r": one trade, a win, and its R is the two halves
+   * together (offered: the halves are his words, the sum is the reader's). "half off at 1r, rest at be" likewise.
+   */
+  resolveHalves(evidence: Evidence[]): boolean {
+    if (this.isRun || evidence.some((item) => item.outcome === 'loss')) return false
+    const rs = this.rValues
+    const first = rs.find((r) => r.value > 0 && !!this.prevIn(r.tok.i, S.halfFirst, 5))
+    if (!first || rs.length > 2) return false
+    const second = rs.find((r) => r !== first && r.tok.i > first.tok.i && r.value > 0 && !!this.prevIn(r.tok.i, S.halfRest, 5)) ?? null
+    const flat = evidence.find((item) => item.outcome === 'breakeven' && item.toks[0]! > first.tok.i) ?? null
+    if ((second === null) === (flat === null) || rs.length !== (second ? 2 : 1)) return false
+    const spans = [this.span(first.tok.i), second ? this.span(second.tok.i) : this.span(Math.min(...flat!.toks), Math.max(...flat!.toks))]
+    const blend = Math.round(((first.value + (second ? second.value : 0)) / 2) * 100) / 100
+    this.add('outcome', 'win', 'win', 'Win (partials)', second && [first, second].every((r) => this.mod(r.tok.i) === 'fact') ? 'high' : 'medium', spans, 'partials')
+    this.add('r', String(Math.round(blend * 100)), blend, `+${blend}R (half at ${first.value}R, half at ${second ? `${second.value}R` : 'breakeven'})`, 'medium', spans, 'partials:sum of the halves')
+    return true
+  }
+
+  /**
+   * "rr was 1 to 3 on this one and i actually got it": the plan, and that it came in. A win of that
+   * many R, offered: neither is said outright. The ratio alone gives nothing.
+   */
+  resolvePlannedRR(evidence: Evidence[]): boolean {
+    if (this.isRun || evidence.length > 0 || this.rValues.length > 0) return false
+    for (let i = 0; i < this.toks.length; i++) {
+      const length = i > 0 ? wordsFollow(this.toks, i - 1, PLANNED_RR_WORDS) : this.toks[0]!.norm === 'rr' ? 1 : 0
+      if (length === 0 || this.mod(i) !== 'fact') continue
+      // The ratio stands after the word ("rr was 1 to 3") or right before it ("1:3 rr").
+      const ratioAt = (j: number): { multiple: number; from: number; to: number } | null => {
+        const tok = this.toks[j]
+        if (!tok || tok.kind !== 'num' || tok.sentence !== this.toks[i]!.sentence) return null
+        const pair = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(tok.raw)
+        const to = this.toks[j + 1]
+        const other = this.toks[j + 2]
+        const parts = pair ? [Number(pair[1]), Number(pair[2])] : tok.num!.kind === 'plain' && to && ['to', ':'].includes(to.norm) && other && other.kind === 'num' && other.num!.kind === 'plain' ? [tok.num!.value, other.num!.value] : null
+        if (!parts || Math.min(...parts) !== 1 || Math.max(...parts) > 20) return null
+        return { multiple: Math.max(...parts), from: j, to: pair ? j : j + 2 }
+      }
+      let ratio = ratioAt(i - 1) ?? (this.toks[i - 3] ? ratioAt(i - 3) : null)
+      for (let j = i + length; !ratio && j <= i + length + 3 && this.toks[j]; j++) {
+        ratio = ratioAt(j)
+        if (!ratio && !PLANNED_RR_BETWEEN.has(this.toks[j]!.norm)) break
+      }
+      if (!ratio || ratio.multiple <= 1) continue
+      for (let j = ratio.from; j <= ratio.to; j++) this.placed.add(j)
+      for (let j = Math.max(i + length, ratio.to + 1); this.toks[j] && this.toks[j]!.sentence === this.toks[i]!.sentence; j++) {
+        const got = wordsFollow(this.toks, j - 1, PLANNED_RR_GOT)
+        if (got === 0 || this.mod(j) !== 'fact') continue
+        const spans = [this.span(Math.min(i, ratio.from), Math.max(i + length - 1, ratio.to)), this.span(j, j + got - 1)]
+        this.add('outcome', 'win', 'win', 'Win', 'medium', spans, 'rr:got-it')
+        this.add('r', String(Math.round(ratio.multiple * 100)), ratio.multiple, `+${ratio.multiple}R`, 'medium', spans, 'rr:got-it')
+        return true
+      }
+    }
+    return false
+  }
+
   resolveResult(evidence: Evidence[]): void {
+    if (this.resolveHalves(evidence)) return
+    if (this.resolvePlannedRR(evidence)) return
     if (this.partials() && !this.isRun && evidence.length >= 2) {
       const win = evidence.find((item) => item.outcome === 'win')
       if (win) this.add('outcome', 'win', 'win', 'Win (partials)', 'medium', [this.span(Math.min(...win.toks), Math.max(...win.toks))], 'partials')
@@ -2576,7 +2719,10 @@ class Read {
         // "calm the whole time, ..." opening a sentence: said of himself, with the "i was" left out.
         const opens = before.length === 0 && this.toks[hit.start]!.sentenceStart && (clause.length <= 3 || clause.filter((tok) => tok.i > hit.end).every((tok) => FILL.has(tok.norm)))
         const alone = carried || onlyFeelings || clause.length === hit.end - hit.start + 1 || opens
-        if (!near && !alone) continue
+        // "patient entry for once": said of what he did.
+        const act = this.next(hit.end)
+        const ownAct = !!act && S.ownActNext.has(act.norm)
+        if (!near && !alone && !ownAct) continue
         // "was calm" needs someone it is said of: "i was calm", not "the open was calm".
         const was = before.filter((tok) => ['was', 'got', 'stayed', 'kept', 'been', 'being', 'remained', 'am'].includes(tok.norm))
         const self = before.some((tok) => ['i', "i'm", 'im', "i've", 'ive', 'felt', 'feel', 'feeling', 'mentally', 'emotionally', 'myself', 'my', 'me', 'mindset', 'mood', 'head', 'mind'].includes(tok.norm))
@@ -2585,7 +2731,7 @@ class Read {
       const phase = phaseAt(hit)
       const key = `${hit.id}${phase ? `@${phase}` : ''}`
       const entry = found.get(key) ?? { id: hit.id, confidence: 'medium' as Confidence, spans: [], phase }
-      if (this.hitConfidence(hit, 'high') === 'high') entry.confidence = 'high'
+      if (!hit.weak && this.hitConfidence(hit, 'high') === 'high') entry.confidence = 'high'
       entry.spans.push(this.hitSpan(hit))
       found.set(key, entry)
     }
@@ -2636,6 +2782,25 @@ class Read {
       const name = this.ctx.mistakes.find((item) => item.id === hit.id)?.name ?? hit.id
       this.mistakesFound.add(hit.id)
       this.add('mistake', hit.id, hit.id, name, mod === 'cfneg' || hit.weak ? 'medium' : this.hitConfidence(hit, 'high'), [this.hitSpan(hit)], mod === 'cfneg' ? 'regret' : hit.weak ? 'maybe' : 'said')
+    }
+  }
+
+  /** "should have held", "if i had just let it run": the mistake is the thing not done. Offered. */
+  resolveRegrets(): void {
+    for (const [id, list] of Object.entries(LX.MISTAKE_REGRET_NOT)) {
+      const item = this.ctx.mistakes.find((mistake) => mistake.id === id)
+      if (!item || this.mistakesFound.has(id)) continue
+      const phrases = wordLists(list).sort((a, b) => b.length - a.length)
+      for (let i = 0; i < this.toks.length; i++) {
+        if (i === 0 || this.mod(i) !== 'cf') continue
+        const length = wordsFollow(this.toks, i - 1, phrases)
+        if (length === 0) continue
+        const after = this.next(i + length - 1)
+        if (after && S.regretNotNext.has(after.norm)) continue
+        this.mistakesFound.add(id)
+        this.add('mistake', id, id, item.name, 'medium', [this.span(i, i + length - 1)], 'regret:not-done')
+        break
+      }
     }
   }
 
@@ -2867,6 +3032,7 @@ export function readEntry(text: string, ctx: ReaderContext): Reading {
   read.resolveBias()
   read.collectDirection()
   read.resolveNumbers(timeframes)
+  read.resolveBareRisk()
   const evidence = read.evidence()
   read.resolveRun(evidence)
   read.resolveDirection()
@@ -2882,6 +3048,7 @@ export function readEntry(text: string, ctx: ReaderContext): Reading {
   read.resolveResult(evidence)
   read.resolveMindset()
   read.resolveMistakes()
+  read.resolveRegrets()
   read.resolveForced()
   read.resolveRules()
   read.resolveMissed()
