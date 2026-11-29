@@ -128,17 +128,21 @@
   font-size: 12.5px;
 }
 .box-status {
-  flex: 1 1 120px;
+  flex: 1 0 auto;
   min-width: 0;
   padding: 0 4px;
   color: var(--ink-faint);
   font-size: 12px;
   text-align: right;
+  /* The hint is one unbroken line: with no room beside the controls it moves under them whole,
+     never "Enter saves it ·" over "Shift+Enter for a new line". (Hidden under 560 px.) */
+  white-space: nowrap;
 }
 .box-status.is-note {
-  flex-basis: 100%;
+  flex: 1 1 100%;
   color: var(--ink);
   text-align: left;
+  white-space: normal;
 }
 .box-shots {
   display: inline-flex;
