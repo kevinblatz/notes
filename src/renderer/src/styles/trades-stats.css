@@ -7,6 +7,17 @@
  * Nothing here moves: no transition on a chart, no animation anywhere.
  */
 
+/* ------------------------------------------------------------------ the scroller */
+
+/*
+ * The Calendar and Stats keep the scrollbar's room whether or not a page needs it, so the header
+ * and the grid do not shift sideways between a page that scrolls and one that does not.
+ */
+.trades-view:has(> .stats),
+.trades-view:has(> .calendar) {
+  scrollbar-gutter: stable;
+}
+
 /* ------------------------------------------------------------------ calendar */
 
 /*

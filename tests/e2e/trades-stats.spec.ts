@@ -458,12 +458,25 @@ test('1280, 680 and 420 px: no sideways scroll on the calendar, the day page or 
     expect(await noSidewaysScroll(page), `day page at ${width}`).toEqual([])
     await page.keyboard.press('Escape')
     await view(page, 'stats')
+    const rights: number[] = []
     for (const key of ['overview', 'edge', 'process', 'accounts'] as const) {
       await page.getByTestId(`stats-tab-${key}`).click()
       await expect(page.getByTestId('stats')).toHaveAttribute('data-page', key)
       expect(await noSidewaysScroll(page), `stats ${key} at ${width}`).toEqual([])
+      rights.push(await page.getByTestId('stats-rests-on').evaluate((element) => Math.round(element.getBoundingClientRect().right)))
     }
+    // The header stays put from page to page, whether a page scrolls or not.
+    expect(new Set(rights).size, `stats header at ${width}: ${rights.join(', ')}`).toBe(1)
   }
+  // A page that does not fill the window keeps the scrollbar's room all the same.
+  await setWindowSize(app, page, 1280, 2000)
+  await page.getByTestId('stats-tab-accounts').click()
+  expect(await page.locator('.trades-view').evaluate((element) => [getComputedStyle(element).scrollbarGutter, element.scrollHeight > element.clientHeight])).toEqual(['stable', false])
+  const roomy = await page.getByTestId('stats-rests-on').evaluate((element) => Math.round(element.getBoundingClientRect().right))
+  await page.getByTestId('stats-tab-overview').click()
+  expect(await page.getByTestId('stats-rests-on').evaluate((element) => Math.round(element.getBoundingClientRect().right))).toBe(roomy)
+  await view(page, 'calendar')
+  expect(await page.locator('.trades-view').evaluate((element) => getComputedStyle(element).scrollbarGutter)).toBe('stable')
 
   await setWindowSize(app, page, 960, 800)
   for (const theme of ['Charcoal', 'Midnight', 'Paper'] as const) {
