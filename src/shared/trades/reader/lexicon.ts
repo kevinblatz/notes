@@ -73,11 +73,11 @@ export const INSTRUMENT_SWITCH_PREV = 'switched|switch|switching|moved|swapped|f
 export const INSTRUMENT_CLASS = { micro: 'micros|micro', mini: 'minis|mini' }
 
 export const DIRECTION = {
-  long: { strong: 'long|longs|longed|longing', weak: 'bought|buy' },
-  short: { strong: 'short|shorts|shorted|shorting', weak: 'sold|sell' }
+  long: { strong: 'long|longs|longed|longing', weak: 'bought|buy|buying' },
+  short: { strong: 'short|shorts|shorted|shorting', weak: 'sold|sell|selling' }
 }
 /** "long day", "long wick", "short term": not a direction. */
-export const NOT_DIRECTION_NEXT = 'term|time|day|days|way|wick|wicks|story|run|as|ago|enough|squeeze|lived|covering|while|of|week|weekend|session|candle|candles|body|tail|shadow|hours|hour|night|morning'
+export const NOT_DIRECTION_NEXT = 'term|time|day|days|way|wick|wicks|story|run|as|ago|enough|squeeze|lived|covering|while|of|week|weekend|session|candle|candles|body|tail|shadow|hours|hour|night|morning|pressure|power|climax|volume|programs|program'
 /** "too long", "all day long", "cut short", "fell short". */
 export const NOT_DIRECTION_PREV = 'too|so|how|as|very|for|day|pretty|way|cut|fell|falls|came|coming|up|no|that'
 
