@@ -2771,8 +2771,12 @@ class Read {
       for (let i = hit.start; i <= hit.end; i++) toks.push(i)
       list.push({ outcome: hit.id as Evidence['outcome'], toks, r: r ? r.value : null })
     }
-    for (const r of this.rValues) {
-      if (usedR.has(r.tok.i) || !r.signed) continue
+    const looseR = this.rValues.filter((r) => !usedR.has(r.tok.i) && r.signed)
+    for (const r of looseR) {
+      // "first one -1r, then the second one ran +3r. net +2r": the net that the others add up to is no trade of its own.
+      const others = this.rValues.filter((other) => other !== r && other.signed)
+      const netWord = [this.prev(r.tok.i), this.prev(r.tok.i, 2), this.next(r.tok.i)].some((tok) => !!tok && R_NET.has(tok.norm))
+      if (netWord && others.length >= 2 && Math.abs(others.reduce((sum, other) => sum + other.value, 0) - r.value) < 0.001) continue
       list.push({ outcome: r.value > 0 ? 'win' : r.value < 0 ? 'loss' : 'breakeven', toks: [r.tok.i], r: r.value })
     }
     // "trailed my stop to be ... and it tagged me out": a stop-out after the stop went to entry is breakeven,
@@ -2784,7 +2788,22 @@ class Read {
     // "stopped out at be" in one clause is one trade: breakeven wins over the stop.
     const AGAIN = new Set(['second', 'another', 'again', 'then', 're-entered', 'reentered', 'next', 'also', 'twice', 'both', 'first', 'third', '2nd', '3rd', 'other', 'last', 're', 'revenge', 'flipped'])
     const merged: Evidence[] = []
+    // "took an L on the first one, first one stopped for -1r": a result told again of the trade named by the same place.
+    const ORDINAL = new Set(['first', 'second', 'third', 'fourth', 'last', '1st', '2nd', '3rd', '4th'])
+    const placeOf = (item: Evidence): string | null => {
+      const at = item.toks[0]!
+      const words = this.clauseToks(at).filter((tok) => ORDINAL.has(tok.norm))
+      if (words.length !== 1) return null
+      return { '1st': 'first', '2nd': 'second', '3rd': 'third', '4th': 'fourth' }[words[0]!.norm] ?? words[0]!.norm
+    }
     for (const item of list.sort((a, b) => a.toks[0]! - b.toks[0]!)) {
+      const place = placeOf(item)
+      const same = place ? merged.find((other) => placeOf(other) === place && other.outcome === item.outcome && (other.r === null || item.r === null)) : undefined
+      if (same) {
+        same.toks.push(...item.toks)
+        same.r ??= item.r
+        continue
+      }
       const last = merged[merged.length - 1]
       const a = last ? this.toks[last.toks[last.toks.length - 1]!]! : null
       const b = this.toks[item.toks[0]!]!
