@@ -17,6 +17,7 @@ import {
   type JournalConfig,
   type ListItem,
   type Rule,
+  type Scope,
   type TimeWindow,
   type WindowKind
 } from '@shared/trades/types'
@@ -205,11 +206,27 @@ export function withAccount(config: JournalConfig, id: string, patch: Partial<Om
   return { ...config, accounts }
 }
 
-/** Remove an account no entry uses; it leaves every group too. (Main refuses it anyway while an entry uses it.) */
+/**
+ * The lens after an account or a group it was on has gone: a lens on nothing would show no entry
+ * anywhere in the tab, with nothing to say why. It falls back to the accounts left, or to all.
+ */
+function lensWithout(config: JournalConfig, gone: { accountId?: string; groupId?: string }): JournalConfig['ui'] {
+  const scope = config.ui.lens.scope
+  let next: Scope | null = null
+  if (scope.type === 'group' && scope.groupId === gone.groupId) next = { type: 'all' }
+  if (scope.type === 'accounts' && gone.accountId !== undefined && scope.accountIds.includes(gone.accountId)) {
+    const left = scope.accountIds.filter((id) => id !== gone.accountId)
+    next = left.length > 0 ? { type: 'accounts', accountIds: left } : { type: 'all' }
+  }
+  return next === null ? config.ui : { ...config.ui, lens: { ...config.ui.lens, scope: next }, activeViewId: null }
+}
+
+/** Remove an account no entry uses; it leaves every group and the lens too. (Main refuses it anyway while an entry uses it.) */
 export function withoutAccount(config: JournalConfig, id: string): JournalConfig {
   if (!config.accounts.some((account) => account.id === id)) return config
   return {
     ...config,
+    ui: lensWithout(config, { accountId: id }),
     accounts: config.accounts.filter((account) => account.id !== id),
     groups: config.groups.map((group) => (group.members.some((member) => member.accountId === id) ? { ...group, members: group.members.filter((member) => member.accountId !== id) } : group))
   }
@@ -236,7 +253,7 @@ export function withGroup(config: JournalConfig, id: string, change: (group: Acc
 }
 
 export function withoutGroup(config: JournalConfig, id: string): JournalConfig {
-  return config.groups.some((group) => group.id === id) ? { ...config, groups: config.groups.filter((group) => group.id !== id) } : config
+  return config.groups.some((group) => group.id === id) ? { ...config, groups: config.groups.filter((group) => group.id !== id), ui: lensWithout(config, { groupId: id }) } : config
 }
 
 export function withMember(group: AccountGroup, accountId: string): AccountGroup {

@@ -38,6 +38,7 @@ import {
   withNewRule,
   withNewWindow,
   withoutAccount,
+  withoutGroup,
   withoutMember,
   withRule,
   withSeveralAccounts,
@@ -93,6 +94,21 @@ describe('accounts', () => {
     expect(made.accounts[1]).toMatchObject({ id: 'new', name: 'Account 3', color: 'violet', kind: 'evaluation', archived: false })
     expect(nextColor([])).toBe('blue')
     expect(nextColor(['blue', 'violet', 'pink', 'amber', 'orange', 'gray', 'blue'].map((color) => ({ color: color as Account['color'] })))).toBe('violet')
+  })
+
+  it('removing a group or an account the lens is on puts the lens back where it shows his entries', () => {
+    const base: JournalConfig = {
+      ...defaultJournalConfig(),
+      accounts: [account('a'), account('b')],
+      groups: [{ id: 'g', name: 'G', members: [{ accountId: 'a', contracts: null }] }]
+    }
+    const onGroup: JournalConfig = { ...base, ui: { ...base.ui, lens: { ...base.ui.lens, scope: { type: 'group', groupId: 'g' } } } }
+    expect(withoutGroup(onGroup, 'g').ui.lens.scope).toEqual({ type: 'all' })
+    const onAccounts: JournalConfig = { ...base, ui: { ...base.ui, lens: { ...base.ui.lens, scope: { type: 'accounts', accountIds: ['a', 'b'] } } } }
+    expect(withoutAccount(onAccounts, 'a').ui.lens.scope).toEqual({ type: 'accounts', accountIds: ['b'] })
+    const onOne: JournalConfig = { ...base, ui: { ...base.ui, lens: { ...base.ui.lens, scope: { type: 'accounts', accountIds: ['a'] } } } }
+    expect(withoutAccount(onOne, 'a').ui.lens.scope).toEqual({ type: 'all' })
+    expect(withoutGroup(base, 'g').ui).toBe(base.ui)
   })
 
   it('removing one takes it out of its groups too; editing leaves the rest alone', () => {
