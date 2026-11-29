@@ -102,7 +102,7 @@ function CompareSide({ entry, pinned, only, picture, pictures, testId }: Compare
   return (
     <section className={`compare-side${pinned ? ' is-pinned' : ''}`} data-testid={testId} data-entry={entry.id} aria-label={pinned ? `${title}, pinned` : title}>
       <header className="compare-side-head">
-        <button type="button" className="compare-open" onClick={() => openEntry(entry.id)} title="Open this entry">
+        <button type="button" className="compare-open" onClick={() => openEntry(entry.id)} title={`Open ${title}`}>
           {title}
         </button>
         {pinned ? <span className="compare-pinned">pinned</span> : null}
