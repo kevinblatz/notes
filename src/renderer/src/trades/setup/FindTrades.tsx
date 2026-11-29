@@ -13,8 +13,7 @@ import { searchEntries, type EntrySearchResult } from '@shared/trades/query'
 import type { Segment } from '@shared/search'
 import { closePanel, switchTab } from '../../state/actions'
 import { ensureJournalLoaded, openEntry } from '../actions'
-import { dayNear } from '../format'
-import { useAllEntries, useQueryContext, useToday } from '../select'
+import { useAllEntries, useQueryContext } from '../select'
 import { useTrades } from '../store'
 import { Mark, markName } from '../ui/Mark'
 
@@ -38,7 +37,6 @@ async function openFound(id: string): Promise<void> {
 
 function ResultRow({ result, active, optionId, onHover }: { result: EntrySearchResult; active: boolean; optionId: string; onHover: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
-  const today = useToday()
   const entry = useTrades((s) => s.entries[result.id])
   const band = useTrades((s) => s.config.profile.breakevenBandR100)
   useEffect(() => {
@@ -58,8 +56,8 @@ function ResultRow({ result, active, optionId, onHover }: { result: EntrySearchR
           </div>
         ) : null}
       </div>
+      {/* The day leads the headline already; the mark says how it went. */}
       <div className="result-meta">
-        <span>{dayNear(result.day, today)}</span>
         <Mark mark={mark} run={entry?.data.kind === 'run'} label={markName(mark)} />
       </div>
     </div>

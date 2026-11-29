@@ -581,6 +581,12 @@
   color: var(--ink-soft);
   font-size: 12.5px;
 }
+.setup-aliases::placeholder {
+  color: color-mix(in srgb, var(--ink-faint) 75%, transparent);
+}
+.setup-rule-words > .setup-help {
+  padding-left: 8px;
+}
 /* Most items have no other words: the hint stays, its box does not, so a long list stays quiet. */
 .setup-aliases:placeholder-shown:not(:hover):not(:focus) {
   border-color: transparent;
@@ -735,6 +741,28 @@
     'name end'
     'hours hours';
 }
+/* From a section of 340 px the hours sit beside the name; how long a window lasts shows from
+   440 px, and below that only when it runs past midnight (under the hours). */
+@container (min-width: 340px) {
+  .setup-window {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: 'name hours end';
+  }
+  /* A grid, so the note under the hours never widens their column. */
+  .setup-window-hours {
+    display: grid;
+    grid-template-columns: auto auto auto;
+    justify-items: end;
+  }
+  .setup-window-length {
+    display: none;
+  }
+  .setup-window-length.is-crossing {
+    display: block;
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+}
 .setup-window-name {
   grid-area: name;
 }
@@ -754,12 +782,16 @@
   margin-left: 4px;
 }
 @container (min-width: 440px) {
-  .setup-window {
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    grid-template-areas: 'name hours end';
+  .setup-window-hours {
+    grid-template-columns: auto auto auto auto;
   }
-  .setup-window-length {
+  .setup-window-length,
+  .setup-window-length.is-crossing {
+    display: block;
+    grid-column: auto;
+    justify-self: start;
     min-width: 7.5em;
+    margin-left: 4px;
   }
 }
 

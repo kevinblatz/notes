@@ -102,7 +102,7 @@ function WindowRow({ window, removable }: { window: TimeWindow; removable: boole
           to
         </span>
         <ClockField value={window.endMin} label={`${name} to`} className="setup-clock" testId="setup-window-to" onCommit={(end) => end !== null && end !== window.startMin && set({ endMin: end })} />
-        <span className="setup-meta num setup-window-length">
+        <span className={`setup-meta num setup-window-length${crosses ? ' is-crossing' : ''}`}>
           {lengthText(windowLength(window))}
           {crosses ? ', past midnight' : ''}
         </span>
