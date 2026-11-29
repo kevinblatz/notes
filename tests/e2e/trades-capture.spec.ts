@@ -529,6 +529,19 @@ test('words with no trade in them: no time is offered for them, and the page is 
   await expect(offers(page).filter({ hasText: 'when you logged it' })).toHaveCount(0)
   await page.getByTestId('receipt-open').click()
   await expect(page.getByTestId('entry-title')).toHaveText('Fri Nov 27 · honestly idk whats wrong with me today')
+  // Not a trade: no mark and no "no result yet".
+  await expect(page.getByTestId('entry-figures').locator('.mark')).toHaveCount(0)
+})
+
+test('a trade with no result yet says so in words on its page, and its mark is a dotted square, not a 0', async () => {
+  const { page } = await openJournal({ accounts: true })
+  await log(page, 'long nq off the 5m fvg, waiting on it')
+  await page.getByTestId('receipt-open').click()
+  await expect(page.getByTestId('entry-no-result')).toHaveText('no result yet')
+  const outline = page.getByTestId('entry-no-result').locator('.mark-outline')
+  await expect(outline).toHaveAttribute('stroke-dasharray', /\d/)
+  // As wide as it is tall: nothing like a digit.
+  expect(await outline.evaluate((rect) => rect.getAttribute('width') === rect.getAttribute('height'))).toBe(true)
 })
 
 test('a failed write keeps the words in the box and says so; the next Enter saves them', async () => {

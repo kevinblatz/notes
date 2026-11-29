@@ -66,7 +66,11 @@ describe('the headline', () => {
     expect(headlineOfEntry(missed, ctx, 'money')).toMatchObject({ missed: true, r: null, net: null })
     const words = entry('o', { rawText: 'slept badly' })
     // Words with no trade in them are titled from those words.
-    expect(headlineOfEntry(words, ctx, 'money')).toMatchObject({ title: 'Fri Nov 27 · slept badly', mark: 'none', net: null, r: null, dots: [] })
+    expect(headlineOfEntry(words, ctx, 'money')).toMatchObject({ title: 'Fri Nov 27 · slept badly', mark: 'none', net: null, r: null, dots: [], noResult: 'no-trade' })
+    // A trade with nothing to show for it yet says so in words.
+    const open = entry('y', { rawText: 'long nq off the 5m fvg', instrument: 'NQ', direction: 'long' })
+    expect(headlineOfEntry(open, ctx, 'money')).toMatchObject({ mark: 'none', net: null, r: null, noResult: 'yet' })
+    expect(headlineOfEntry(missed, ctx, 'money').noResult).toBeNull()
   })
 
   it('words with no trade are titled from his first words, never from last time\'s market', () => {

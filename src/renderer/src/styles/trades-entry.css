@@ -104,6 +104,12 @@
 .entry-figures .mark {
   vertical-align: middle;
 }
+.entry-no-result {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-muted);
+}
 .entry-net-note,
 .entry-accounts-text {
   color: var(--ink-soft);

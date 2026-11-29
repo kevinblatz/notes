@@ -57,6 +57,12 @@ export interface Headline {
   rValue: R100 | null
   /** "3 accounts", when more than one took it. */
   accounts: string | null
+  /**
+   * Why no result shows: 'yet' for a trade with no result yet (said in words: "no result yet"),
+   * 'no-trade' for words with no trade in them (nothing is said, no mark is drawn); null when a
+   * result, a figure or "Not taken" shows.
+   */
+  noResult: 'yet' | 'no-trade' | null
   dots: Array<{ id: string; color: AccountColor | null }>
 }
 
@@ -104,9 +110,10 @@ export function headlineOfEntry(entry: Entry, ctx: Pick<QueryContext, 'config' |
   const written = net.known ? money(net.cents, unit) : null
   const rValue = data.missed || data.kind !== 'trade' ? null : realizedR(data)
   const notes = [net.beforeFees ? 'before fees' : '', net.partial ? 'so far' : ''].filter(Boolean)
+  const mark = markOf(data, config.profile.breakevenBandR100)
   return {
     title: entryTitle(entry, ctx),
-    mark: markOf(data, config.profile.breakevenBandR100),
+    mark,
     run: data.kind === 'run',
     missed: data.missed,
     net: written,
@@ -114,6 +121,7 @@ export function headlineOfEntry(entry: Entry, ctx: Pick<QueryContext, 'config' |
     r: rValue === null ? null : r(rValue),
     rValue,
     accounts: net.accountResults > 1 ? count(net.accountResults, 'account', 'accounts') : null,
+    noResult: data.missed || mark !== 'none' || written !== null || rValue !== null ? null : holdsTradeFacts(data) ? 'yet' : 'no-trade',
     dots: entryDots(data, config)
   }
 }
