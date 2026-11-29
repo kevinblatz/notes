@@ -163,6 +163,12 @@ function Headline({ entry }: { entry: Entry }) {
       <div className="entry-figures" data-testid="entry-figures">
         {head.missed ? (
           <span className="entry-missed">Not taken</span>
+        ) : head.noResult === 'no-trade' ? null : head.noResult === 'yet' ? (
+          // Said in words: the mark alone is too small to tell "no result" from a figure.
+          <span className="entry-no-result" data-testid="entry-no-result">
+            <Mark mark="none" run={head.run} />
+            no result yet
+          </span>
         ) : (
           <Mark mark={head.mark} run={head.run} label={said} />
         )}

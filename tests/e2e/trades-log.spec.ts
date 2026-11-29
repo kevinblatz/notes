@@ -289,7 +289,7 @@ test('grouping by setup, by confluence (rows repeat, no grand total) and by acco
 
 // ---------------------------------------------------------------- + Filter
 
-test('"+ Filter": one type-ahead with counts adds a filter; "Is not" adds a "not this"; the chips show above; Clear filters empties them', async () => {
+test('"+ Filter": one type-ahead with counts adds a filter; "Is not" adds a "not this"; the chips show under the view bar; Clear filters empties them', async () => {
   const { app, page } = await withSample()
   const { entries, ctx } = await stored(app)
   const filters = async () => (await storedConfig(app)).ui.lens.filters
@@ -309,6 +309,15 @@ test('"+ Filter": one type-ahead with counts adds a filter; "Is not" adds a "not
   await expect(page.getByRole('dialog', { name: 'Add a filter' })).toHaveCount(0)
   await expect(page.getByTestId('log-filter')).toBeFocused()
   await expect(page.getByTestId('filter-chip')).toHaveText(['Setup: Silver Bullet'])
+  // The chips stand under the view bar that made them, above the summary line (not over the box).
+  await expect(page.getByTestId('filter-row')).toHaveCount(1)
+  const below = async (upper: string, lower: string): Promise<boolean> => {
+    const [a, b] = await Promise.all([page.getByTestId(upper).boundingBox(), page.getByTestId(lower).boundingBox()])
+    return a !== null && b !== null && a.y + a.height <= b.y + 1
+  }
+  expect(await below('capture-box', 'filter-row')).toBe(true)
+  expect(await below('log-filter', 'filter-row')).toBe(true)
+  expect(await below('filter-row', 'log-summary')).toBe(true)
   await expect(logRows(page)).toHaveCount(silver.length)
   await expect.poll(filters).toEqual([{ dim: 'setup', values: ['silver-bullet'], not: false }])
   // The summary line follows the rows.
@@ -509,7 +518,7 @@ test('search narrows the rows and the summary line; Esc clears the text first; n
 
 // ---------------------------------------------------------------- pictures
 
-test('the pictures layout: a tile per entry with its cover picture or its first words, two across at 680 and four from 1280, opened by Enter', async () => {
+test('the pictures layout: a tile per entry with its cover picture or its first words, under the headings with their summaries, two across at 680 and four from 1280, opened by Enter', async () => {
   const ctx = await start()
   const { app, page } = ctx
   await setNow(app, FRIDAY_MORNING)
@@ -539,7 +548,10 @@ test('the pictures layout: a tile per entry with its cover picture or its first 
   await expect(firstTile.locator('img')).toHaveAttribute('src', new RegExp(entryShot!))
   await expect(firstTile).toContainText('2 pictures')
   await expect(firstTile.locator('.log-tile-line')).toHaveText('10:40 · NQ long · Silver Bullet')
-  await expect(firstTile.locator('.log-tile-day')).toHaveText('Fri Nov 27')
+  // Under its day heading (Group: Day, with its summary) the tile does not say the day again.
+  await expect(page.getByTestId('log-group-head').first()).toContainText('Today · Fri Nov 27')
+  await expect(page.getByTestId('log-group-head').first().locator('.log-group-summary')).not.toHaveText('')
+  await expect(firstTile.locator('.log-tile-day')).toHaveCount(0)
   await expect(firstTile).toContainText('−$250')
   await expect(tiles.nth(1).locator('img')).toHaveAttribute('src', new RegExp(only!))
   // No picture: a quiet tile with the first words.
@@ -547,7 +559,11 @@ test('the pictures layout: a tile per entry with its cover picture or its first 
   await expect(tiles.nth(2).locator('.log-tile-words')).toContainText('shouldnt have taken a second one')
   await expect.poll(() => firstTile.locator('img').evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBe(320)
 
-  // Three across here (960), two at 680, four from 1280; never a sideways scroll.
+  // Three across here (960), two at 680, four from 1280; never a sideways scroll. (Counted with no
+  // grouping, so one day's few tiles do not cut the row short; each tile then says its day.)
+  await groupBy(page, 'No grouping')
+  await expect(page.getByTestId('log-group-head')).toHaveCount(0)
+  await expect(firstTile.locator('.log-tile-day')).toHaveText('Fri Nov 27')
   const across = async (): Promise<number> => {
     const tops = await tiles.evaluateAll((list) => list.slice(0, 6).map((tile) => Math.round(tile.getBoundingClientRect().top)))
     return tops.filter((top) => top === tops[0]).length
@@ -563,11 +579,11 @@ test('the pictures layout: a tile per entry with its cover picture or its first 
   expect(await noSidewaysScroll(page)).toEqual([])
   await setWindowSize(app, page, 960, 900)
 
-  // Under another grouping the headings stay, with their summaries.
+  // Under another grouping the headings stay, with their summaries; and under days again.
   await groupBy(page, 'Setup')
   await expect(page.getByTestId('log-group-head').first()).toContainText('Silver Bullet')
   await groupBy(page, 'Day')
-  await expect(page.getByTestId('log-group-head')).toHaveCount(0)
+  await expect(page.getByTestId('log-group-head').first()).toContainText('Today · Fri Nov 27')
 
   // By keyboard: → and ↓ move over the tiles, Enter opens.
   await page.getByTestId('log-tiles').focus()

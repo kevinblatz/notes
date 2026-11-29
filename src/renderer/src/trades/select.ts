@@ -73,19 +73,27 @@ export function queryContextOf(state: TradesState = getTrades()): QueryContext {
   return contextOf(allEntries(state), stableConfig(state.config), todayOf(state), state.config.ui.lens.scope)
 }
 
-const filterMemo = memo((entries: Entry[], lens: Lens, ctx: QueryContext): Entry[] => filterEntries(entries, lens, ctx))
+// Keyed on the parts of the lens that choose entries, never on the lens object: $ | R makes a new
+// lens and must leave the same entries array (and so the Log, Stats and Study as they are).
+const filterMemo = memo((entries: Entry[], scope: Lens['scope'], period: Lens['period'], filters: Lens['filters'], ctx: QueryContext): Entry[] =>
+  filterEntries(entries, { scope, period, filters, unit: 'money' }, ctx)
+)
 
 /** The entries the lens lets through. */
 export function lensEntries(state: TradesState = getTrades()): Entry[] {
-  return filterMemo(allEntries(state), state.config.ui.lens, queryContextOf(state))
+  const lens = state.config.ui.lens
+  return filterMemo(allEntries(state), lens.scope, lens.period, lens.filters, queryContextOf(state))
 }
 
-const timelessLens = memo((lens: Lens): Lens => ({ ...lens, period: { type: 'all' } }))
-const scopeMemo = memo((entries: Entry[], lens: Lens, ctx: QueryContext): Entry[] => filterEntries(entries, lens, ctx))
+const ALL_TIME: Lens['period'] = { type: 'all' }
+const scopeMemo = memo((entries: Entry[], scope: Lens['scope'], filters: Lens['filters'], ctx: QueryContext): Entry[] =>
+  filterEntries(entries, { scope, period: ALL_TIME, filters, unit: 'money' }, ctx)
+)
 
 /** The lens without its period: the Calendar shows every month under the same accounts and filters. */
 export function scopeEntries(state: TradesState = getTrades()): Entry[] {
-  return scopeMemo(allEntries(state), timelessLens(state.config.ui.lens), queryContextOf(state))
+  const lens = state.config.ui.lens
+  return scopeMemo(allEntries(state), lens.scope, lens.filters, queryContextOf(state))
 }
 
 const summaryMemo = memo((entries: Entry[], ctx: QueryContext): Summary => summarize(entries, ctx))

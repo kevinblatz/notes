@@ -40,7 +40,9 @@ describe('row facts', () => {
       direction: 'long',
       trades: '',
       plan: '2/3',
-      planSaid: 'Plan: 2 of 3 followed',
+      // The rule with no answer is open: said beside the count, so "2/3" never looks like the whole plan.
+      planSaid: 'Plan: 2 of 3 followed · 1 open',
+      planOpen: 1,
       r: 200,
       accounts: 5,
       accountsSaid: 'Eval 1, Eval 2, 3 not named yet',
@@ -57,7 +59,7 @@ describe('row facts', () => {
     expect(facts.dots.map((dot) => dot.color)).toEqual(['blue', 'blue', null, null])
     expect(tileLine(facts, false)).toBe(`9:42 · MES long · ${facts.setup}`)
     expect(tileLine(facts, true).startsWith('Fri Nov 27 · 9:42')).toBe(true)
-    expect(rowSaid(facts, '+$400', 'Win')).toBe(`Fri Nov 27, 9:42, MES long, ${facts.setup}, 5 accounts, Plan: 2 of 3 followed, win, +$400`)
+    expect(rowSaid(facts, '+$400', 'Win')).toBe(`Fri Nov 27, 9:42, MES long, ${facts.setup}, 5 accounts, Plan: 2 of 3 followed · 1 open, win, +$400`)
   })
 
   it('200 legs: four dots, the whole count, and every name still said', () => {

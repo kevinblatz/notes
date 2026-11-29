@@ -104,6 +104,12 @@
 .entry-figures .mark {
   vertical-align: middle;
 }
+.entry-no-result {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-muted);
+}
 .entry-net-note,
 .entry-accounts-text {
   color: var(--ink-soft);
@@ -649,6 +655,27 @@
 .legs-input:focus {
   border-color: var(--accent);
   outline: 0;
+}
+/* The kind in "Name them": a menu button drawn like the fields beside it, not a native select. */
+.legs-kind {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  text-align: left;
+}
+.legs-kind svg {
+  flex: none;
+  color: var(--ink-faint);
+}
+.legs-kind:hover,
+.legs-kind[aria-expanded='true'] {
+  background: var(--line);
+}
+.legs-kind-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .legs-check {
   display: inline-flex;

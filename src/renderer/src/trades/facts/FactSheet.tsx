@@ -17,7 +17,7 @@
  */
 import '../../styles/trades-box.css'
 import { ChevronRight, Plus } from 'lucide-react'
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react'
 import { labelOf } from '@shared/trades/query'
 import { setByHand, takeBack } from '@shared/trades/reader/apply'
 import type { EntryData, EntryRule, RuleAnswer, ScalarField } from '@shared/trades/types'
@@ -121,7 +121,7 @@ export function FactSheet({ entryId, mode }: FactSheetProps) {
       ? undefined
       : fact.id === 'net'
         ? () => setSumOpen((open) => !open)
-        : fact.id === 'legs'
+        : fact.id === 'legs' || fact.id === 'legSizes'
           ? () => setLegsOpen((open) => !open)
           : fact.id.startsWith('rule:')
             ? () => setPlanOpen(true)
@@ -137,7 +137,7 @@ export function FactSheet({ entryId, mode }: FactSheetProps) {
         quote={fact.key ? quoteOf(data.rawText, data.reader.spans[fact.key]) : ''}
         onClick={click}
         onRemove={removerOf(fact)}
-        expanded={fact.id === 'net' ? sumOpen : fact.id === 'legs' ? legsOpen : editor?.field === fact.field && editor?.item === fact.item && fact.field !== null ? true : undefined}
+        expanded={fact.id === 'net' ? sumOpen : fact.id === 'legs' || fact.id === 'legSizes' ? legsOpen : editor?.field === fact.field && editor?.item === fact.item && fact.field !== null ? true : undefined}
       />
     )
   }
@@ -172,10 +172,18 @@ export function FactSheet({ entryId, mode }: FactSheetProps) {
         <div className="section-row fact-row" data-testid={`fact-row-${row.id}`}>
           <span className="section-label">{row.label}</span>
           <span className="section-values">
-            {row.id === 'accounts' ? <AccountDots dots={legDots(data, config)} /> : null}
             {row.id === 'plan' && planLine(data) ? <span className="fact-plan-line">{planLine(data)}</span> : null}
             {row.id === 'worked' ? (
               <span className="fact-worked">{row.facts.map((fact) => fact.text).join(' · ')}</span>
+            ) : row.id === 'accounts' && row.facts[0]?.id === 'legs' ? (
+              <>
+                {/* The dots stay beside the line they stand for; a long line wraps inside its chip. */}
+                <span className="fact-accounts-lead">
+                  <AccountDots dots={legDots(data, config)} />
+                  {chipOf(row.facts[0])}
+                </span>
+                {row.facts.slice(1).map(chipOf)}
+              </>
             ) : (
               row.facts.map(chipOf)
             )}
@@ -286,8 +294,26 @@ function FactChip({ entryId, fact, quote, onClick, onRemove, expanded }: { entry
       className={`${fact.figure ? 'is-figure' : ''}${fact.id === 'net' ? ' is-net' : ''}${flashed ? ' organize-flash' : ''}`}
       testId={`fact-${fact.id}`}
     >
-      {fact.text}
+      {fact.id === 'legs' ? <Phrases text={fact.text} /> : fact.text}
     </Chip>
+  )
+}
+
+/** A line of ", " parts that wraps only between parts: "−$250 in total" never splits. */
+function Phrases({ text }: { text: string }) {
+  const parts = text.split(', ')
+  return (
+    <>
+      {parts.map((part, index) => (
+        <Fragment key={index}>
+          {index > 0 ? ' ' : null}
+          <span className="fact-phrase">
+            {part}
+            {index < parts.length - 1 ? ',' : ''}
+          </span>
+        </Fragment>
+      ))}
+    </>
   )
 }
 

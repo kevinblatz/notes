@@ -1,7 +1,8 @@
 /**
  * The mark: a small static candle that says how an entry went without a word and without
- * relying on colour alone. Body up for a win, body down for a loss, a dash for breakeven, an
- * outline when there is no result yet. A run of trades is drawn wider. Nothing here moves.
+ * relying on colour alone. Body up for a win, body down for a loss, a dash for breakeven, a
+ * small dotted square when there is no result yet (a solid outline beside tabular figures read
+ * as the digit 0). A run of trades is drawn wider. Nothing here moves.
  *
  * Props: `mark` (math.ts `markOf`), `run` (wider), `label` (read out; without it the mark is
  * decoration beside a figure that already says the same).
@@ -46,7 +47,7 @@ export function Mark({ mark, run = false, label }: { mark: MarkKind; run?: boole
           <line className="mark-dash" x1={left} y1={8} x2={left + body} y2={8} />
         </>
       ) : (
-        <rect className="mark-outline" x={left + 0.5} y={4.5} width={body - 1} height={7} rx={1} />
+        <rect className="mark-outline" x={left + 0.5} y={5.5} width={body - 1} height={body - 1} strokeDasharray="0.01 1.9" />
       )}
     </svg>
   )

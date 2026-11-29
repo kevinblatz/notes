@@ -19,9 +19,11 @@ export interface TileProps {
   ctx: QueryContext
   unit: Unit
   selected: boolean
+  /** Not under a day heading: the tile says its own day. */
+  showDay: boolean
 }
 
-export const Tile = memo(function Tile({ entry, group, ctx, unit, selected }: TileProps) {
+export const Tile = memo(function Tile({ entry, group, ctx, unit, selected, showDay }: TileProps) {
   const facts = useMemo(() => rowFacts(entry, ctx), [entry, ctx])
   const cover = coverShot(entry.data)
   const shots = entry.data.shots.length
@@ -54,8 +56,8 @@ export const Tile = memo(function Tile({ entry, group, ctx, unit, selected }: Ti
           <Mark mark={facts.mark} run={facts.run} />
           {facts.missed ? <span className="log-tile-quiet">Not taken</span> : <Num strong>{figure}</Num>}
           {alsoR ? <span className="log-tile-quiet log-figure">{alsoR}</span> : null}
-          {/* Tiles stand under no day heading, so each says its day. */}
-          <span className="log-tile-quiet log-tile-day">{facts.date}</span>
+          {/* Under a day heading the heading says the day; otherwise each tile says its own. */}
+          {showDay ? <span className="log-tile-quiet log-tile-day">{facts.date}</span> : null}
         </span>
       </div>
     </div>

@@ -157,6 +157,10 @@
 
 /* ------------------------------------------------------------------ the summary line */
 
+.log-top .filter-row {
+  padding: 2px 0 0;
+  border-bottom: 0;
+}
 .log-summary-line {
   display: flex;
   flex-wrap: wrap;
@@ -336,6 +340,11 @@
 }
 .log-cell.is-plan {
   font-variant-numeric: tabular-nums;
+}
+/* Rules left open beside "1/1": quiet, the same ink as the dim figures, never a colour. */
+.log-plan-open {
+  margin-left: 2px;
+  color: var(--ink-muted);
 }
 .log-cell.is-r,
 .log-cell.is-net {

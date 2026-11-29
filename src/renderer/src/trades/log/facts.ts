@@ -9,6 +9,7 @@ import { inScope, legAccounts } from '@shared/trades/math'
 import { labelOf, netOf, realStartMin, tradeR, type QueryContext } from '@shared/trades/query'
 import type { AccountColor, Direction, Entry, EntryData, R100, Shot } from '@shared/trades/types'
 import { clock, count, day, MINUS } from '../format'
+import { openRules } from '../facts/model'
 
 /** One dot of ui/AccountDots (its `AccountDot`, restated so this file stays free of React). */
 export interface RowDot {
@@ -43,8 +44,10 @@ export interface RowFacts {
   accountsSaid: string
   /** "5/5"; '' when no rule was answered. */
   plan: string
-  /** "Plan: 5 of 5 followed". */
+  /** "Plan: 5 of 5 followed", and the rules left open: "Plan: 1 of 1 followed · 4 open". */
   planSaid: string
+  /** Rules on the entry not answered yet (shown as a quiet marker beside `plan`, never coloured). */
+  planOpen: number
   r: R100 | null
   net: EntryNet
   /** The first line of the paragraph, cut to a length a row can hold. */
@@ -95,6 +98,7 @@ export function rowFacts(entry: Entry, ctx: QueryContext): RowFacts {
   const data = entry.data
   const start = realStartMin(data)
   const plan = planOf(data)
+  const open = openRules(data)
   const dots: RowDot[] = []
   const accountNames: string[] = []
   let accounts = 0
@@ -128,7 +132,8 @@ export function rowFacts(entry: Entry, ctx: QueryContext): RowFacts {
     accounts,
     accountsSaid: accountNames.join(', '),
     plan: plan.answered === 0 ? '' : `${plan.followed}/${plan.answered}`,
-    planSaid: plan.answered === 0 ? '' : `Plan: ${plan.followed} of ${plan.answered} followed`,
+    planSaid: plan.answered === 0 ? '' : `Plan: ${plan.followed} of ${plan.answered} followed${open > 0 ? ` · ${open} open` : ''}`,
+    planOpen: open,
     r: tradeR(entry),
     net: netOf(entry, ctx),
     words,

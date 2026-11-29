@@ -67,6 +67,11 @@
   min-height: 98px;
   padding: 4px 4px 6px;
 }
+/* Over a receipt the paragraph is read: the box is as tall as his words, no taller. */
+.capture-box.has-receipt .box-input,
+.capture-box.is-overlay.has-receipt .box-input {
+  min-height: 0;
+}
 .box-input::placeholder {
   color: var(--ink-faint);
 }
@@ -128,17 +133,21 @@
   font-size: 12.5px;
 }
 .box-status {
-  flex: 1 1 120px;
+  flex: 1 0 auto;
   min-width: 0;
   padding: 0 4px;
   color: var(--ink-faint);
   font-size: 12px;
   text-align: right;
+  /* The hint is one unbroken line: with no room beside the controls it moves under them whole,
+     never "Enter saves it ·" over "Shift+Enter for a new line". (Hidden under 560 px.) */
+  white-space: nowrap;
 }
 .box-status.is-note {
-  flex-basis: 100%;
+  flex: 1 1 100%;
   color: var(--ink);
   text-align: left;
+  white-space: normal;
 }
 .box-shots {
   display: inline-flex;
@@ -287,6 +296,25 @@
 }
 .chip.is-figure .chip-text {
   font-variant-numeric: tabular-nums;
+}
+.fact-accounts-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.fact-accounts-lead .chip {
+  min-width: 0;
+}
+.fact-accounts-lead .chip-text {
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+/* A phrase of the accounts line wraps as a whole when it fits on a line of its own. */
+.fact-phrase {
+  display: inline-block;
+  max-width: 100%;
 }
 .chip.is-net .chip-text {
   font-weight: 600;

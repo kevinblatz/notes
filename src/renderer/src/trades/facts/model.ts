@@ -8,7 +8,7 @@
  * gives no chip, so an empty row is simply absent.
  */
 import { INSTRUMENTS } from '@shared/risk'
-import { entryNet, legAccounts, legContracts, legNet, outcomeOf, planOf, plannedRR, pointsOf, realizedR } from '@shared/trades/math'
+import { entryNet, legAccounts, legContracts, legNet, legSize, outcomeOf, planOf, plannedRR, pointsOf, realizedR } from '@shared/trades/math'
 import { realStartMin } from '@shared/trades/query'
 import { sessionOf, windowsAt } from '@shared/trades/time'
 import type { AccountKind, DayKey, EntryData, EntryRule, JournalConfig, Origin, R100, RuleAnswer, ScalarField } from '@shared/trades/types'
@@ -118,6 +118,12 @@ function priceFacts(data: EntryData, extras: FactExtras): Fact[] {
   return facts
 }
 
+/** The trade's in-and-out row is named for what it holds: "Prices" for prices alone, "Entry & exit" once a time is in it. */
+function pricesLabel(facts: readonly Fact[]): string {
+  if (facts.some((fact) => fact.id === 'entryMin' || fact.id === 'exitMin')) return 'Entry & exit'
+  return facts.some((fact) => fact.id !== 'day') ? 'Prices' : 'Day'
+}
+
 /** "3 evals", "3 Apex evals", "3 accounts". */
 function unnamedWords(count: number, kind: AccountKind | null, firm: string | null): string {
   const what = kind ? kindWord(kind, count) : count === 1 ? 'account' : 'accounts'
@@ -169,12 +175,38 @@ function lineSaysSize(data: EntryData): boolean {
   return taken.length > 0 && data.contracts !== null && taken.every((leg) => legContracts(leg, data) === data.contracts)
 }
 
-/** Where the legs came from, for the Accounts chip: by hand as soon as one leg is his. */
-export function legsFact(data: EntryData, config: Pick<JournalConfig, 'accounts' | 'groups'>, unit: Unit): Fact | null {
-  if (data.legs.length === 0) return null
+/** Where the legs came from, for the Accounts chips: by hand as soon as one leg is his. */
+function legsOrigin(data: EntryData): { state: FactState; key: string | null } {
   const hand = data.legs.some((leg) => !leg.origin)
   const words = data.legs.find((leg) => leg.origin?.from === 'words')?.origin
-  return { id: 'legs', field: 'legs', text: accountsLine(data, config, unit), state: hand ? 'plain' : words ? 'words' : 'dim', key: hand ? null : keyOf(words), figure: true }
+  return { state: hand ? 'plain' : words ? 'words' : 'dim', key: hand ? null : keyOf(words) }
+}
+
+export function legsFact(data: EntryData, config: Pick<JournalConfig, 'accounts' | 'groups'>, unit: Unit): Fact | null {
+  if (data.legs.length === 0) return null
+  return { id: 'legs', field: 'legs', text: accountsLine(data, config, unit), ...legsOrigin(data), figure: true }
+}
+
+/**
+ * The sizes when the accounts that took it trade different sizes (the line cannot say "× 2"):
+ * "2 · 2 · 1 contracts" beside named accounts in the line's order, otherwise "5 contracts on 3
+ * accounts". '' when the sizes are the same, or when one of them is not known.
+ */
+export function legSizesLine(data: EntryData): string {
+  const taken = data.legs.filter((leg) => leg.status === 'taken')
+  const sizes = taken.map((leg) => legContracts(leg, data))
+  if (taken.length === 0 || sizes.some((size) => size === null) || new Set(sizes).size === 1) return ''
+  const each = data.kind === 'run' ? ' a trade' : ''
+  const named = taken.every((leg) => leg.accountId !== null) && taken.length <= 3
+  if (named) return `${sizes.join(' · ')} contracts${each}`
+  const accounts = taken.reduce((sum, leg) => sum + legAccounts(leg), 0)
+  const total = taken.reduce((sum, leg) => sum + legSize(leg, data), 0)
+  return `${count(total, 'contract', 'contracts')}${each} on ${count(accounts, 'account', 'accounts')}`
+}
+
+/** The entry's own size is a chip only while no leg carries a size of its own and the accounts line does not say it. */
+function entrySizeShows(data: EntryData): boolean {
+  return data.contracts !== null && !lineSaysSize(data) && data.legs.every((leg) => leg.contracts === null)
 }
 
 /** The dots of the Accounts row: one per account, hollow when not named yet. */
@@ -219,10 +251,19 @@ function resultFacts(data: EntryData, config: JournalConfig): Fact[] {
   return facts
 }
 
-/** "3 of 3 followed"; '' while no rule is answered. Ordinary words: no percent, no grade. */
+/**
+ * "3 of 3 followed", and the rules not answered yet beside it: "1 of 1 followed · 4 open".
+ * '' while no rule is answered. Ordinary words: no percent, no grade.
+ */
 export function planLine(data: Pick<EntryData, 'rules'>): string {
   const plan = planOf(data)
-  return plan.answered === 0 ? '' : `${plan.followed} of ${plan.answered} followed`
+  const open = openRules(data)
+  return plan.answered === 0 ? '' : `${plan.followed} of ${plan.answered} followed${open > 0 ? ` · ${open} open` : ''}`
+}
+
+/** Rules on the entry with no answer yet ("did not apply" is an answer). */
+export function openRules(data: Pick<EntryData, 'rules'>): number {
+  return data.rules.filter((rule) => rule.answer === null).length
 }
 
 function ruleFact(rule: EntryRule): Fact {
@@ -260,12 +301,15 @@ function workedFacts(data: EntryData, config: JournalConfig, extras: FactExtras)
 export function factRows(data: EntryData, config: JournalConfig, extras: FactExtras): FactRow[] {
   const net = netFact(data, config, extras.unit)
   const legs = legsFact(data, config, extras.unit)
+  const sizes = legSizesLine(data)
+  const prices = priceFacts(data, extras)
   const rows: FactRow[] = [
     { id: 'trade', label: 'Trade', facts: tradeFacts(data, config) },
-    { id: 'prices', label: data.kind === 'run' ? 'Run' : 'Prices', facts: priceFacts(data, extras) },
+    { id: 'prices', label: data.kind === 'run' ? 'Run' : pricesLabel(prices), facts: prices },
     { id: 'result', label: 'Result', facts: [...resultFacts(data, config), ...(net ? [net] : [])] },
     // The size is part of the accounts line ("× 2 MES") when that line can say it; otherwise it is a chip of its own.
-    { id: 'accounts', label: 'Accounts', facts: [...(legs ? [legs] : []), ...(data.contracts !== null && !lineSaysSize(data) ? [scalar(data, 'contracts', 'contracts', data.kind === 'run' ? `${data.contracts} a trade` : count(data.contracts, 'contract', 'contracts'), true)] : [])] },
+    // Legs of different sizes say their sizes; the entry's own size is a chip only while no leg has one of its own.
+    { id: 'accounts', label: 'Accounts', facts: [...(legs ? [legs] : []), ...(sizes ? [{ id: 'legSizes', field: 'legs' as const, text: sizes, ...legsOrigin(data), figure: true }] : []), ...(entrySizeShows(data) ? [scalar(data, 'contracts', 'contracts', data.kind === 'run' ? `${data.contracts} a trade` : count(data.contracts!, 'contract', 'contracts'), true)] : [])] },
     { id: 'plan', label: 'Plan', facts: extras.ruleChips ? data.rules.filter((rule) => rule.answer !== null && rule.origin?.from === 'words').map(ruleFact) : [] },
     { id: 'mind', label: 'Mind', facts: mindFacts(data, config) },
     { id: 'mistakes', label: 'Mistakes', facts: data.mistakes.map((mistake) => ({ id: `mistake:${mistake.id}`, field: 'mistakes' as const, item: mistake.id, text: nameIn(config.mistakes, mistake.id), state: stateOf(mistake.origin), key: keyOf(mistake.origin) })) },
@@ -302,7 +346,7 @@ export function addChoices(data: EntryData): Array<{ row: RowId; label: string; 
     },
     {
       row: 'prices',
-      label: run ? 'Run' : 'Prices',
+      label: run ? 'Run' : 'Entry & exit',
       choices: run
         ? [
             ...choice(data.windowStartMin === null || data.windowEndMin === null, 'window', 'Time window'),

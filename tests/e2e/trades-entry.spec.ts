@@ -487,6 +487,17 @@ test('Name them: the accounts and a group are made, the counted leg becomes name
   expect(await form.getByTestId('legs-name').evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value))).toEqual(['Eval 1', 'Eval 2', 'Eval 3'])
   await expect(form.getByTestId('legs-name-firm')).toHaveValue('Apex')
   await expect(form.getByTestId('legs-name-group')).toBeChecked()
+  // The kind is a small menu like the statuses, not a native select; the names follow it until he types one.
+  const kind = form.getByTestId('legs-name-kind')
+  await expect(kind).toHaveAccessibleName('Kind: Eval')
+  await kind.click()
+  await page.getByRole('menu', { name: 'Kind' }).getByRole('menuitemcheckbox', { name: 'Funded account' }).click()
+  await expect(kind).toHaveAccessibleName('Kind: Funded account')
+  await expect(kind).toBeFocused()
+  await kind.click()
+  await page.getByRole('menu', { name: 'Kind' }).getByRole('menuitemcheckbox', { name: 'Eval' }).click()
+  await expect(kind).toHaveText('Eval')
+  expect(await form.getByTestId('legs-name').evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value))).toEqual(['Eval 1', 'Eval 2', 'Eval 3'])
   await form.getByTestId('legs-name').nth(2).fill('Apex Eval 3')
   await form.getByTestId('legs-name-save').click()
 

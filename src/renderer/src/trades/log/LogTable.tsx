@@ -105,7 +105,8 @@ export interface GroupRowProps {
 function GroupSummary({ text }: { text: string }) {
   const parts = text.split(' · ')
   return (
-    <span className="log-group-summary">
+    // At narrow widths the leftmost parts give way; the whole line is still there on hover.
+    <span className="log-group-summary" title={text}>
       {parts.map((part, index) => (
         <span key={index} className="log-group-part" style={{ order: parts.length - index }}>
           {index > 0 ? <span className="log-group-sep"> · </span> : null}
@@ -205,6 +206,8 @@ function cell(key: ColumnKey, facts: RowFacts, fit: Fit, unit: Unit): ReactNode 
       return facts.plan ? (
         <span key={key} role="gridcell" className={base} style={at} title={facts.planSaid}>
           <span aria-hidden="true">{facts.plan}</span>
+          {/* Rules not answered yet: a quiet mark, never a colour; the sentence says how many. */}
+          {facts.planOpen > 0 ? <span className="log-plan-open" aria-hidden="true" data-testid="log-plan-open">*</span> : null}
           <span className="sr-only">{facts.planSaid}</span>
         </span>
       ) : null

@@ -173,6 +173,8 @@
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
+  /* The scrollbar's room is kept when nothing scrolls: a filter that shortens the Log never shifts it sideways. */
+  scrollbar-gutter: stable;
 }
 .trades > .load-error {
   grid-row: 3;

@@ -522,6 +522,28 @@ test('Enter with an empty box does nothing but leave it; words alone are saved a
   expect(carried.data.legs.every((leg) => leg.origin?.from === 'default' && leg.netCents === null)).toBe(true)
 })
 
+test('words with no trade in them: no time is offered for them, and the page is titled from his first words', async () => {
+  const { page } = await openJournal({ entries: true })
+  await log(page, 'honestly idk whats wrong with me today, felt anxous all morning, kept wantign to click buttons. tired, didnt sleep good')
+  await expect(page.getByTestId('fact-row-mind')).toBeVisible()
+  await expect(offers(page).filter({ hasText: 'when you logged it' })).toHaveCount(0)
+  await page.getByTestId('receipt-open').click()
+  await expect(page.getByTestId('entry-title')).toHaveText('Fri Nov 27 · honestly idk whats wrong with me today')
+  // Not a trade: no mark and no "no result yet".
+  await expect(page.getByTestId('entry-figures').locator('.mark')).toHaveCount(0)
+})
+
+test('a trade with no result yet says so in words on its page, and its mark is a dotted square, not a 0', async () => {
+  const { page } = await openJournal({ accounts: true })
+  await log(page, 'long nq off the 5m fvg, waiting on it')
+  await page.getByTestId('receipt-open').click()
+  await expect(page.getByTestId('entry-no-result')).toHaveText('no result yet')
+  const outline = page.getByTestId('entry-no-result').locator('.mark-outline')
+  await expect(outline).toHaveAttribute('stroke-dasharray', /\d/)
+  // As wide as it is tall: nothing like a digit.
+  expect(await outline.evaluate((rect) => rect.getAttribute('width') === rect.getAttribute('height'))).toBe(true)
+})
+
 test('a failed write keeps the words in the box and says so; the next Enter saves them', async () => {
   const { app, page } = await openJournal()
   await boxInput(page).click()
@@ -634,6 +656,13 @@ test('keyboard only, from the first key to Done', async () => {
 test('nothing scrolls sideways at 680 and 420 px, with a long paragraph, many chips and a long setup name', async () => {
   const { app, page } = await openJournal({ entries: true })
   const long = `${REAL_NOTE} ${'and then more words about the same thing '.repeat(120)}`
+  // At 680 the hint under an empty box is one unbroken line, never "Enter saves it ·" over the rest;
+  // the Log's scroller keeps its scrollbar's room, so a shorter list never shifts sideways.
+  await setWindowSize(app, page, 680, 800)
+  const status = page.getByTestId('box-status')
+  await expect(status).toHaveText('Enter saves it · Shift+Enter for a new line')
+  expect(await status.evaluate((element) => element.getClientRects().length === 1 && element.getBoundingClientRect().height < parseFloat(getComputedStyle(element).lineHeight || '16') * 1.5 + 2)).toBe(true)
+  expect(await page.locator('.trades-view').evaluate((element) => getComputedStyle(element).scrollbarGutter)).toBe('stable')
   for (const width of [680, 420]) {
     await setWindowSize(app, page, width, 800)
     await log(page, width === 680 ? long : SINGLE)

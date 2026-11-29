@@ -35,7 +35,7 @@ import { useEscape } from '../../lib/escape'
 import { ACCEPT_ATTRIBUTE, imageFilesFrom } from '../../lib/images'
 import { loadSpelling, useSpeller } from '../../lib/spelling'
 import { registerFlusher } from '../../state/actions'
-import { addShots, draftText, openEntry, saveConfig, setBoxReceipt, setDraftText, submitDraft, undoEntryStep, updateDraft, updateEntry } from '../actions'
+import { addShots, draftText, openEntry, saveConfig, setBoxBusy, setBoxReceipt, setDraftText, submitDraft, undoEntryStep, updateDraft, updateEntry } from '../actions'
 import { DayMenu } from '../facts/DayMenu'
 import { FactSheet } from '../facts/FactSheet'
 import { clearFlash, flashKeys, pointAt, useLitKeys } from '../facts/light'
@@ -98,6 +98,8 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   const working = useRef(false)
   /** Enter came again while the first was being handled: it runs once that one is finished. */
   const enterAgain = useRef(false)
+  /** Ctrl+N or the log-trade hotkey came while Enter was being handled: a new entry once it is finished. */
+  const freshAgain = useRef(false)
   /** When Ctrl+N or the log-trade hotkey was last pressed: the caret arriving right after starts a new entry. */
   const newEntryAt = useRef(-1000)
 
@@ -251,11 +253,21 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   const work = (job: () => Promise<unknown>): void => {
     working.current = true
     setBusy(true)
+    setBoxBusy(variant, true)
     void job()
       .catch(() => setNote(NOT_SAVED))
       .finally(() => {
         working.current = false
         setBusy(false)
+        // A snapshot that came meanwhile goes onto the entry the receipt now shows.
+        setBoxBusy(variant, false, receiptRef.current?.id ?? null)
+        if (freshAgain.current) {
+          // "A new entry" came after the Enter: the receipt folds (an Enter pressed meanwhile was for the old one).
+          freshAgain.current = false
+          enterAgain.current = false
+          startFreshRef.current()
+          return
+        }
         if (!enterAgain.current) return
         enterAgain.current = false
         // The latest Enter handler: it sees the receipt the first press made.
@@ -367,7 +379,12 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   // saved into it).
   const startFresh = (): void => {
     newEntryAt.current = -1000
-    if (!receiptRef.current || working.current) return
+    // Enter is still being saved and read: remembered, and done once it is (see `work`).
+    if (working.current) {
+      freshAgain.current = true
+      return
+    }
+    if (!receiptRef.current) return
     void keepReceiptWords()
     fold()
   }
@@ -375,7 +392,8 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   startFreshRef.current = startFresh
   useEffect(() => {
     // The hotkey's panel too: pressed again while it still shows a receipt, it means the next trade.
-    if (!receipt) return
+    // While an Enter is being read the receipt may not show yet: the press is listened for then too.
+    if (!receipt && !busy) return
     const expect = (): void => {
       // The app answers the same press by putting the caret here: before this runs, or right after.
       if (document.activeElement === field.current) startFreshRef.current()
@@ -392,7 +410,7 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
       window.removeEventListener('keydown', onKey, true)
       off()
     }
-  }, [receipt, variant])
+  }, [receipt, busy, variant])
 
   const onFieldFocus = (): void => {
     setFocused(true)
