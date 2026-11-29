@@ -193,3 +193,15 @@ describe('the plan line', () => {
     expect(planLine({ rules: [rule('a', null)] })).toBe('')
   })
 })
+
+describe('the row of prices and times', () => {
+  const label = (data: EntryData): string | undefined => factRows(data, config, extras).find((row) => row.id === 'prices')?.label
+  const base = newEntryData(NOW, config, null, counter())
+
+  it('is named for what it holds: times alone are not prices', () => {
+    expect(label({ ...base, entryMin: 640, exitMin: 646 })).toBe('Entry & exit')
+    expect(label({ ...base, entryPrice: 2148000, entryMin: 640 })).toBe('Entry & exit')
+    expect(label({ ...base, entryPrice: 2148000, stopPrice: 2150000 })).toBe('Prices')
+    expect(label({ ...base, day: '2026-11-25', origins: { day: { from: 'words', key: 'day:2026-11-25' } } })).toBe('Day')
+  })
+})

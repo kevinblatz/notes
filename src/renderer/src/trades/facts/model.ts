@@ -118,6 +118,12 @@ function priceFacts(data: EntryData, extras: FactExtras): Fact[] {
   return facts
 }
 
+/** The trade's in-and-out row is named for what it holds: "Prices" for prices alone, "Entry & exit" once a time is in it. */
+function pricesLabel(facts: readonly Fact[]): string {
+  if (facts.some((fact) => fact.id === 'entryMin' || fact.id === 'exitMin')) return 'Entry & exit'
+  return facts.some((fact) => fact.id !== 'day') ? 'Prices' : 'Day'
+}
+
 /** "3 evals", "3 Apex evals", "3 accounts". */
 function unnamedWords(count: number, kind: AccountKind | null, firm: string | null): string {
   const what = kind ? kindWord(kind, count) : count === 1 ? 'account' : 'accounts'
@@ -296,9 +302,10 @@ export function factRows(data: EntryData, config: JournalConfig, extras: FactExt
   const net = netFact(data, config, extras.unit)
   const legs = legsFact(data, config, extras.unit)
   const sizes = legSizesLine(data)
+  const prices = priceFacts(data, extras)
   const rows: FactRow[] = [
     { id: 'trade', label: 'Trade', facts: tradeFacts(data, config) },
-    { id: 'prices', label: data.kind === 'run' ? 'Run' : 'Prices', facts: priceFacts(data, extras) },
+    { id: 'prices', label: data.kind === 'run' ? 'Run' : pricesLabel(prices), facts: prices },
     { id: 'result', label: 'Result', facts: [...resultFacts(data, config), ...(net ? [net] : [])] },
     // The size is part of the accounts line ("× 2 MES") when that line can say it; otherwise it is a chip of its own.
     // Legs of different sizes say their sizes; the entry's own size is a chip only while no leg has one of its own.
@@ -339,7 +346,7 @@ export function addChoices(data: EntryData): Array<{ row: RowId; label: string; 
     },
     {
       row: 'prices',
-      label: run ? 'Run' : 'Prices',
+      label: run ? 'Run' : 'Entry & exit',
       choices: run
         ? [
             ...choice(data.windowStartMin === null || data.windowEndMin === null, 'window', 'Time window'),
