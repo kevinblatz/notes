@@ -1,1 +1,38 @@
-/* B3 Study and links: study, the player, compare, the look-alike line and links. Shared pieces and tokens are in trades.css; add only what this package draws. */
+/*
+ * B3 Study and links (spec 6.7, 6.9, 4.2): the look-alike line, an entry's links, Study's three
+ * doors, the player and side by side. Shared pieces and tokens are in trades.css; this file adds
+ * only what these views draw.
+ *
+ * Chrome is the sans face at 13 px on --ground with hairlines; his words keep the note font. The
+ * result is never coloured: gain and loss sit on the mark alone. Nothing moves on its own here,
+ * cursors come from the app's family and every colour is a token.
+ */
+
+/* ------------------------------------------------------------------ the look-alike line */
+
+.look-alike {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+.look-alike-text {
+  flex: 1 1 260px;
+  min-width: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.look-alike-more {
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+.look-alike-open {
+  flex: none;
+  white-space: nowrap;
+}
