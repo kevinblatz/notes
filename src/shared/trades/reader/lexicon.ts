@@ -61,6 +61,8 @@ export const DEFAULT_INSTRUMENTS: InstrumentInfo[] = [
   { key: 'MNQ', aliases: 'mnq|mnq1!|micro nq|micro nas|micro nasdaq', family: 'NQ', micro: true, band: [10000, 49999], tick100: 25 }
 ]
 
+/** Before "to <market>" these say the trading moved there: "then switched to es". Both markets were traded. */
+export const INSTRUMENT_SWITCH_PREV = 'switched|switch|switching|moved|swapped|flipped|rotated|went|over|hopped|jumped'
 /** Words for a class of instrument rather than one: "on the micros". */
 export const INSTRUMENT_CLASS = { micro: 'micros|micro', mini: 'minis|mini' }
 
@@ -336,6 +338,8 @@ export const LOSS_NOUNS = 'loss|losses|loser|losers|l|ls|stopouts|stops'
 export const BE_NOUNS = 'breakeven|breakevens|be|scratches|scratch'
 export const POINT_NOUNS = 'pt|pts|point|points|handle|handles'
 export const TICK_NOUNS = 'tick|ticks'
+/** Between a count and what it counts: "2 quick losses", "3 small wins", "two nq shorts" (a market may stand there too). */
+export const COUNT_ADJECTIVES = 'quick|small|tiny|big|full|straight|clean|nice|solid|easy|dumb|stupid|bad|ugly|good|consecutive|little|separate|different'
 export const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, both: 2, couple: 2 }
 
 export const ACCOUNT_KINDS: Record<AccountKind, string> = {
@@ -371,7 +375,17 @@ export const MONEY_NEUTRAL = 'pnl|p&l|p/l|total|result|finished|ended|closed|for
 /** Dollars that are not the result of the trade. */
 /** After an amount these make it the running total of a longer stretch, not this entry's result: "up 2100 on the week". */
 export const MONEY_PERIOD_NEXT = 'on the week|for the week|this week|on the month|for the month|this month|on the year|for the year|this year|wtd|mtd|ytd|all time|overall this'
-export const NOT_PNL = 'balance|drawdown|limit|need|needed|away|pass|passing|payout|payouts|buffer|trailing|threshold|withdraw|withdrew|withdrawal|target|goal|fee|fees|comms|commission|commissions|reset|account|max'
+export const NOT_PNL = 'balance|drawdown|dd|limit|need|needed|away|pass|passing|payout|payouts|buffer|trailing|threshold|withdraw|withdrew|withdrawal|target|goal|fee|fees|comms|commission|commissions|reset|account|max'
+/**
+ * The same said after the amount: "$1500 payout", "800 from the trailing dd", "500 away from passing".
+ * Only the words of NOT_PNL_BETWEEN may stand between the amount and one of these.
+ */
+export const NOT_PNL_AFTER = 'payout|payouts|drawdown|dd|buffer|withdrawal|withdrawals|fee|fees|commission|commissions|comms|reset|resets|away|threshold|balance|limit|cushion|short of'
+export const NOT_PNL_BETWEEN = 'from|the|of|in|a|an|my|to|left|until|til|till|trailing|max|daily|weekly|on|for|is|as|first|second|next|in fees|more'
+/** After "<kind> <account>" verbs like these tell what became of the account, not that the trade was on it: "passed my apex eval". */
+export const ACCOUNT_EVENT_PREV = 'passed|passing|pass|failed|failing|blew|blown|reset|resetting|bought|purchased|started|opened|activated|lost|busted|breached'
+/** Next to a firm or an account these say money moved out of it, which is no trade: "payout from topstep". */
+export const ACCOUNT_PAYOUT_WORDS = 'payout|payouts|withdrawal|withdrawals|withdrew|withdraw|paid out|cashed out'
 export const RISK_CUES = 'risk|risked|risking'
 export const SIZE_CUES = 'size|sized|sizing'
 export const TIME_PREV = 'at|around|by|til|till|until|before|after|from|about|like'
