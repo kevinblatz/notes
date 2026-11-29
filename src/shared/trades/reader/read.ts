@@ -2375,6 +2375,20 @@ class Read {
       if (resolved.length === 0) return
       count = resolved.length
     }
+    // ... and when accounts said as a set ("all 3 evals") lose one told only by its kind ("eval 3", not on his
+    // list by that number): one fewer took it, which one is not said.
+    const fits = (ref: AccountRef, id: string): boolean => {
+      const account = active.find((candidate) => candidate.id === id)
+      return !!account && (ref.kind === null || account.kind === ref.kind) && (ref.firm === null || (account.firm ?? '').toLowerCase() === ref.firm) && (ref.size === null || account.size === ref.size)
+    }
+    const unpinned = resolved && ids.size === 0 ? left.filter((ref) => ref.ids.length === 0 && (ref.kind !== null || ref.firm !== null || ref.size !== null) && resolved!.some((id) => fits(ref, id))) : []
+    if (resolved && unpinned.length > 0) {
+      if (!unpinned.every((ref) => ref.singular)) return
+      count = resolved.length - unpinned.length
+      if (count <= 0) return
+      resolved = null
+      ids.clear()
+    }
     const quantified = allSpans.length > 0 || count !== null || ids.size > 0
     const stated = refs.some((ref) => !!this.prevIn(ref.start, new Set(['all', 'on', 'the', 'my', 'both', 'these', 'those', 'across', 'in']), 2))
     const kindWord: Record<AccountKind, string> = { evaluation: 'eval', funded: 'funded', personal: 'personal', sim: 'sim' }
@@ -2413,8 +2427,11 @@ class Read {
       let status: 'skipped' | 'copier-missed' | null = null
       let sure = false
       let cue: Tok[] = []
-      const copier = this.toks.find((tok) => tok.clause === clause && S.copier.has(tok.norm))
       const failed = around.find((tok) => S.copierFailed.has(tok.norm) && asTyped(tok.i))
+      // "the copier, which usually works fine, missed eval 2": the copier earlier in the sentence is the subject
+      // of a failure word that opens its own clause.
+      const opens = (tok: Tok | undefined): boolean => !!tok && (tok.i === 0 || this.toks[tok.i - 1]!.clause !== tok.clause)
+      const copier = this.toks.find((tok) => tok.clause === clause && S.copier.has(tok.norm)) ?? (opens(failed) ? this.toks.find((tok) => tok.sentence === this.toks[ref.start]!.sentence && tok.i < failed!.i && S.copier.has(tok.norm)) : undefined)
       const denied = around.find((tok) => S.copierActs.has(tok.norm) && this.mod(tok.i) === 'neg')
       const copyDenied = around.find((tok) => S.copyVerbs.has(tok.norm) && (this.mod(tok.i) === 'neg' || (this.prev(tok.i)?.norm === 'to' && S.copierFailed.has(this.prev(tok.i, 2)?.norm ?? '') && asTyped(tok.i - 2))))
       const skip = around.find((tok) => tok.i < ref.start && S.skipVerbs.has(tok.norm) && asTyped(tok.i))
@@ -2536,7 +2553,9 @@ class Read {
         // "the 50k eval", "my 150k funded": one account, told by its size, unless the words are plural.
         const lead = this.prev(ref.start)
         const plural = /s$/.test(this.toks[ref.end]!.norm) || /s$/.test(this.next(ref.end)?.norm ?? '')
-        if (sizeAfter.tok.i === ref.start && ref.ids.length === 0 && lead && ['the', 'my', 'this', 'that'].includes(lead.norm) && !plural) ref.singular = true
+        // ... and "50k eval" said on its own, at the start of what it says.
+        const alone = !lead || lead.clause !== this.toks[ref.start]!.clause
+        if (sizeAfter.tok.i === ref.start && ref.ids.length === 0 && ((lead && ['the', 'my', 'this', 'that'].includes(lead.norm)) || alone) && !plural && ref.kind !== null) ref.singular = true
       }
     }
     return refs
