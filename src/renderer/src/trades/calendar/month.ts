@@ -13,11 +13,10 @@
  * Every figure is query.ts `summarize` over the cell's entries: the Calendar never adds money up
  * itself, so a cell and the Log's day heading always agree.
  */
-import { markOf, planOf } from '@shared/trades/math'
+import { markOf, planOf, type Mark } from '@shared/trades/math'
 import { compareWhen, summarize, type QueryContext, type Summary } from '@shared/trades/query'
 import { addDays, daysOfMonthGrid, monthKey, weekdayOf, DAY_ROLL_MIN } from '@shared/trades/time'
 import type { DayKey, Entry, EntryData, Lens } from '@shared/trades/types'
-import type { TapeMark } from '../ui/Tape'
 
 /**
  * The weekday cell an entry belongs in. An entry's `day` is already its trading day (time.ts puts
@@ -30,6 +29,13 @@ export function cellDayOf(data: Pick<EntryData, 'day' | 'entryMin' | 'windowStar
   if (weekday !== 0) return data.day
   const start = data.kind === 'run' ? data.windowStartMin : data.entryMin
   return start !== null && start >= DAY_ROLL_MIN ? addDays(data.day, 1) : addDays(data.day, -2)
+}
+
+/** A mark of the day's tape (the shape ui/Tape draws). */
+export interface TapeMark {
+  id: string
+  mark: Mark
+  run: boolean
 }
 
 /** One plan dot per entry he took: every answered rule followed, one broken, or none answered. */
