@@ -12,8 +12,12 @@ import { bindingsFromPreferences, HOTKEY_IDS, preferencesFromBindings } from '@s
 import { IPC } from '@shared/ipc'
 import { MAX_USER_WORD_LENGTH, MAX_USER_WORDS } from '@shared/preferences'
 import { MAX_CONTRACTS } from '@shared/risk'
+import type { CreateEntryInput, EntryData, JournalSnapshot, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
 import type {
   AppInfo,
+  CsvExportResult,
+  EntryRestoreResult,
+  EntryTrashResult,
   ExportResult,
   ImportPreview,
   ImportResult,
@@ -33,6 +37,7 @@ import { MAX_IMAGE_BYTES, MAX_PREVIEW_BYTES } from './store/attachments'
 import { BACKUP_EXTENSION, BackupReader, exportBackup, importBackup, summarize, timestampForFile } from './store/backup'
 import { SCHEMA_VERSION } from './store/db'
 import type { Library } from './store/library'
+import { MAX_TEXT_FILE_BYTES, safeFileName, writeTextFile } from './store/textFile'
 import type { WindowManager } from './windowManager'
 
 const zId = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/)
@@ -76,6 +81,27 @@ const zToken = z.number().int().positive()
 // list capped) by mergePreferences, as every other preference is.
 const zSpellingWords = z.array(z.string().max(MAX_USER_WORD_LENGTH * 4)).max(MAX_USER_WORDS * 2)
 
+// The journal. These envelopes check shape and size only: what an entry or the config may hold
+// is decided field by field by the sanitisers the store runs on every write (trades/sanitize.ts).
+const MAX_ENTRY_JSON = 2 * 1024 * 1024
+const MAX_CONFIG_JSON = 4 * 1024 * 1024
+/** A plain object whose JSON is no longer than `max` characters. */
+const zSizedObject = <T>(max: number): z.ZodType<T> =>
+  z.custom<T>((value) => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+    try {
+      return JSON.stringify(value).length <= max
+    } catch {
+      return false
+    }
+  })
+const zEntryData = zSizedObject<EntryData>(MAX_ENTRY_JSON)
+const zCreateEntry = z.object({ id: zId, data: zEntryData })
+const zSaveEntry = z.object({ id: zId, expectedRevision: z.number().int().nonnegative(), data: zEntryData })
+const zEntryRef = z.object({ id: zId })
+const zSaveConfig = z.object({ config: zSizedObject<Record<string, unknown>>(MAX_CONFIG_JSON) })
+const zCsvExport = z.object({ text: z.string().max(MAX_TEXT_FILE_BYTES), suggestedName: z.string().max(200) })
+
 function toBytes(value: ArrayBuffer | ArrayBufferView): Uint8Array {
   if (value instanceof ArrayBuffer) return new Uint8Array(value)
   return new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
@@ -102,7 +128,7 @@ export function registerIpc(context: IpcContext): void {
   // closed in between, so the file is never held open while the user decides (on Windows an
   // open file cannot be moved, renamed or deleted).
   let pendingImport: { token: string; filePath: string } | null = null
-  /** Backup files written by this run; the only paths "Show file" may reveal. */
+  /** Files written by this run (backups, a CSV export); the only paths "Show file" may reveal. */
   const revealable = new Set<string>()
 
   const appInfo = (): AppInfo => ({
@@ -349,6 +375,63 @@ export function registerIpc(context: IpcContext): void {
     }
   })
 
+  // ---- the trade journal
+
+  // Every live entry and the config in one answer. Asked for when the Trades tab is first
+  // opened, never as part of the start-up snapshot.
+  handle(IPC.loadJournal, (): JournalSnapshot => library.loadJournal())
+
+  handle(IPC.saveJournalConfig, (payload): SaveConfigResult => {
+    assertWritable()
+    return library.saveJournalConfig(zSaveConfig.parse(payload).config)
+  })
+
+  handle(IPC.createEntry, (payload) => {
+    assertWritable()
+    const input: CreateEntryInput = zCreateEntry.parse(payload)
+    return library.createEntry(input)
+  })
+
+  handle(IPC.saveEntry, (payload): SaveEntryResult => {
+    assertWritable()
+    const input: SaveEntryInput = zSaveEntry.parse(payload)
+    return library.saveEntry(input)
+  })
+
+  handle(IPC.trashEntry, (payload): EntryTrashResult => {
+    assertWritable()
+    return library.trashEntry(zEntryRef.parse(payload).id)
+  })
+
+  handle(IPC.restoreEntry, (payload): EntryRestoreResult | null => {
+    assertWritable()
+    return library.restoreEntry(zEntryRef.parse(payload).id)
+  })
+
+  // Like discarding an empty note: tidying up, so it is not held back when saving is failing.
+  handle(IPC.discardEntry, (payload) => library.discardEntry(zEntryRef.parse(payload).id))
+
+  // The window builds the CSV from the entries it is showing; here it is only written to the
+  // place the user picks. The window suggests a name, never a path.
+  handle(IPC.exportJournalCsv, async (payload): Promise<CsvExportResult> => {
+    const { text, suggestedName } = zCsvExport.parse(payload)
+    const win = windows.window
+    if (!win) throw new Error('The notes window is not available.')
+    const chosen = await dialog.showSaveDialog(win, {
+      title: 'Export CSV',
+      defaultPath: join(app.getPath('documents'), safeFileName(suggestedName, 'csv', `Trading Notes trades ${timestampForFile(Date.now()).slice(0, 10)}`)),
+      filters: [{ name: 'CSV', extensions: ['csv'] }]
+    })
+    if (chosen.canceled || !chosen.filePath) return { canceled: true }
+    try {
+      writeTextFile(chosen.filePath, text)
+    } catch (error) {
+      throw new Error(`The file could not be written: ${messageOf(error)}`)
+    }
+    revealable.add(chosen.filePath)
+    return { path: chosen.filePath }
+  })
+
   handle(IPC.openExternal, async (payload) => {
     if (!isOpenableExternalUrl(payload)) return false
     await shell.openExternal(payload)
@@ -359,8 +442,8 @@ export function registerIpc(context: IpcContext): void {
 
   handle(IPC.showInFolder, (payload) => {
     const target = z.string().max(4000).parse(payload)
-    // Only files this app itself wrote during this run can be revealed: the exported backup
-    // and the automatic safety copies. The window cannot make Explorer open any other path.
+    // Only files this app itself wrote during this run can be revealed: the exported backup,
+    // the automatic safety copies and the journal's CSV export. The window cannot make Explorer open any other path.
     if (revealable.has(target)) shell.showItemInFolder(target)
   })
 

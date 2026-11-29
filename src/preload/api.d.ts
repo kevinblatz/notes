@@ -1,11 +1,15 @@
 import type { HotkeyId } from '@shared/hotkeys'
 import type { WindowAction } from '@shared/ipc'
+import type { CreateEntryInput, Entry, JournalConfig, JournalSnapshot, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
 import type {
   AttachmentMeta,
   BoardLayout,
   CreateNoteInput,
   CreateNoteResult,
+  CsvExportResult,
   EditCommand,
+  EntryRestoreResult,
+  EntryTrashResult,
   ExportResult,
   HotkeyStatus,
   HotkeyStatuses,
@@ -34,7 +38,9 @@ export interface TnApi {
   discardNote(id: string): Promise<LayoutResult & { discarded: boolean }>
   trashNote(id: string): Promise<LayoutResult>
   restoreNote(id: string): Promise<RestoreResult | null>
+  /** Everything in Trash, notes and journal entries together, newest first. */
   listTrash(): Promise<TrashEntry[]>
+  /** Delete from Trash for good. The ids may name notes, journal entries or both. */
   purge(ids: string[] | 'all'): Promise<LayoutResult>
   saveLayout(layout: BoardLayout): Promise<BoardLayout>
   setPins(ids: string[]): Promise<string[]>
@@ -57,6 +63,21 @@ export interface TnApi {
   exportBackup(): Promise<ExportResult>
   inspectBackup(): Promise<ImportPreview | { error: string } | null>
   runImport(token: string, mode: ImportMode): Promise<ImportResult>
+  /** Every live journal entry (drafts included) and the journal's config. Asked for on first use of the Trades tab. */
+  loadJournal(): Promise<JournalSnapshot>
+  /** Store the config. An account an entry still has a leg on is kept and named in `keptAccountIds`. */
+  saveJournalConfig(config: JournalConfig): Promise<SaveConfigResult>
+  /** Store a new entry under an id made here (crypto.randomUUID()). The data comes back as stored. */
+  createEntry(input: CreateEntryInput): Promise<{ entry: Entry }>
+  /** Save an entry on the revision the edit was based on: `stale` brings the stored entry, `missing` means gone or in Trash. */
+  saveEntry(input: SaveEntryInput): Promise<SaveEntryResult>
+  trashEntry(id: string): Promise<EntryTrashResult>
+  /** Null when there is no such entry in Trash. */
+  restoreEntry(id: string): Promise<EntryRestoreResult | null>
+  /** Delete the box's unsent draft for good, only when it is a draft with no words and no picture. */
+  discardEntry(id: string): Promise<{ discarded: boolean }>
+  /** Write CSV text to a file the user picks in a save dialog. Rejects when the file cannot be written. */
+  exportJournalCsv(text: string, suggestedName: string): Promise<CsvExportResult>
   openExternal(url: string): Promise<boolean>
   openDataFolder(): Promise<boolean>
   showInFolder(path: string): Promise<void>

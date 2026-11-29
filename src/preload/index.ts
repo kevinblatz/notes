@@ -5,6 +5,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { HotkeyId } from '@shared/hotkeys'
 import { IPC, type WindowAction } from '@shared/ipc'
+import type { CreateEntryInput, JournalConfig, SaveEntryInput } from '@shared/trades/types'
 import type {
   CreateNoteInput,
   EditCommand,
@@ -49,6 +50,14 @@ const api: TnApi = {
   exportBackup: () => ipcRenderer.invoke(IPC.exportBackup),
   inspectBackup: () => ipcRenderer.invoke(IPC.inspectBackup),
   runImport: (token: string, mode: ImportMode) => ipcRenderer.invoke(IPC.runImport, { token, mode }),
+  loadJournal: () => ipcRenderer.invoke(IPC.loadJournal),
+  saveJournalConfig: (config: JournalConfig) => ipcRenderer.invoke(IPC.saveJournalConfig, { config }),
+  createEntry: (input: CreateEntryInput) => ipcRenderer.invoke(IPC.createEntry, input),
+  saveEntry: (input: SaveEntryInput) => ipcRenderer.invoke(IPC.saveEntry, input),
+  trashEntry: (id: string) => ipcRenderer.invoke(IPC.trashEntry, { id }),
+  restoreEntry: (id: string) => ipcRenderer.invoke(IPC.restoreEntry, { id }),
+  discardEntry: (id: string) => ipcRenderer.invoke(IPC.discardEntry, { id }),
+  exportJournalCsv: (text: string, suggestedName: string) => ipcRenderer.invoke(IPC.exportJournalCsv, { text, suggestedName }),
   openExternal: (url: string) => ipcRenderer.invoke(IPC.openExternal, url),
   openDataFolder: () => ipcRenderer.invoke(IPC.openDataFolder),
   showInFolder: (path: string) => ipcRenderer.invoke(IPC.showInFolder, path),

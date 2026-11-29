@@ -5,6 +5,7 @@
 import { DEFAULT_CANDLE_MINUTES, type CandleMinutes } from './candles'
 import { DEFAULT_HOTKEYS, type HotkeyBindings, type HotkeyId } from './hotkeys'
 import type { InstrumentKey, StopUnit } from './risk'
+import type { Entry } from './trades/types'
 
 /** ProseMirror/Tiptap-compatible structured document. This is the source of truth for note content. */
 export interface RichMark {
@@ -313,6 +314,18 @@ export interface ImportResult {
   safetyBackupPath: string | null
   error?: string
 }
+
+/** Trashing a journal entry: what Trash holds now, notes and entries together. */
+export interface EntryTrashResult {
+  trashCount: number
+}
+
+export interface EntryRestoreResult extends EntryTrashResult {
+  entry: Entry
+}
+
+/** The journal's CSV export: where the file was written, or that the save dialog was closed. */
+export type CsvExportResult = { path: string } | { canceled: true }
 
 export type EditCommand = 'cut' | 'copy' | 'paste' | 'pastePlain' | 'selectAll' | 'undo' | 'redo'
 
