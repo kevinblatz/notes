@@ -280,6 +280,8 @@ function ownedKeys(data: EntryData): Set<string> {
   }
   for (const origin of Object.values(data.origins)) note(origin)
   for (const list of [data.timeframes, data.confluences, data.states, data.mistakes, data.rules, data.legs]) for (const item of list) note(item.origin)
+  // A status the words set on one of last time's accounts is owned by its key while that leg carries it.
+  for (const key of data.reader.applied) if (data.legs.some((leg) => carriesStatusOf(leg, key))) owned.add(key)
   return owned
 }
 
@@ -300,6 +302,23 @@ function parseMoneyKey(key: string): { cents: Cents; per: 'account' | 'total' | 
 /** "leg:skipped:pa2", "leg:copier-missed:kind=evaluation": an account the words say did not take the trade. */
 const isStatusKey = (key: string): boolean => key.startsWith('leg:skipped:') || key.startsWith('leg:copier-missed:')
 const isStatusLeg = (leg: Leg): boolean => leg.status !== 'taken' && isStatusKey(wordsKey(leg.origin) ?? '')
+
+/** The status and the accounts a status key names ("leg:copier-missed:pa2,pa3"); null when it names them by kind or firm. */
+function statusKeyIds(key: string): { status: Leg['status']; ids: string[] } | null {
+  const match = /^leg:(skipped|copier-missed):([^=&]+)$/.exec(key)
+  return match ? { status: match[1] as Leg['status'], ids: match[2]!.split(',') } : null
+}
+
+/**
+ * One of last time's accounts (a default leg) that the words say did not take it this time: the
+ * leg stays where it is, a default, with the status of that key. Withdrawing the key makes it
+ * taken again, so the accounts that did take it are never lost.
+ */
+function carriesStatusOf(leg: Leg, key: string): boolean {
+  if (leg.origin?.from !== 'default' || leg.accountId === null || leg.status === 'taken') return false
+  const named = statusKeyIds(key)
+  return !!named && named.status === leg.status && named.ids.includes(leg.accountId)
+}
 
 /** A leg read with its own result ("+450 on apex and -200 on topstep") keeps it whatever the total says. */
 const hasOwnMoney = (leg: Leg): boolean => !isStatusLeg(leg) && /^leg:.*:-?\d+$/.test(wordsKey(leg.origin) ?? '')
@@ -559,11 +578,17 @@ function applyOne(draft: EntryData, suggestion: Suggestion, config: ConfigForApp
       if (!read) return false
       if (read.status === 'skipped' || read.status === 'copier-missed') {
         // An account that did not take it: a leg of its own, with no size and no money, beside the others.
+        // One of last time's accounts keeps its leg with that status; the rest of them still took it.
         if (!isStatusKey(key)) return false
         const status = read.status
         const ids = Array.isArray(read.ids) ? [...new Set(read.ids.filter((id): id is string => typeof id === 'string' && config.accounts.some((account) => account.id === id)))] : []
-        if (ids.length > 0) for (const id of ids) draft.legs.push({ ...blankLeg(newId(), key), accountId: id, status })
-        else {
+        const named = statusKeyIds(key)
+        for (const id of ids) {
+          const carried = named && named.ids.includes(id) ? draft.legs.find((leg) => leg.origin?.from === 'default' && leg.accountId === id) : undefined
+          if (carried) Object.assign(carried, { status, netCents: null, netFrom: null })
+          else draft.legs.push({ ...blankLeg(newId(), key), accountId: id, status })
+        }
+        if (ids.length === 0) {
           const count = isInt(read.count) && read.count >= 1 ? read.count : 1
           draft.legs.push({ ...blankLeg(newId(), key), unnamed: { count, kind: isKind(read.kind) ? read.kind : null, firm: firmName(typeof read.firm === 'string' ? read.firm : null, config) }, status })
         }
@@ -607,7 +632,9 @@ function applyOne(draft: EntryData, suggestion: Suggestion, config: ConfigForApp
 export function applySuggestions(data: EntryData, suggestions: readonly Suggestion[], config: ConfigForApply, options?: ApplyOptions): EntryData {
   const draft = structuredClone(data)
   const newId = idMaker(options)
-  const ordered = [...suggestions].sort((a, b) => ORDER.indexOf(a.field) - ORDER.indexOf(b.field))
+  // An account that did not take it comes after the legs that did, so it is never pushed out by them.
+  const rank = (suggestion: Suggestion): number => ORDER.indexOf(suggestion.field) + (suggestion.field === 'leg' && isStatusKey(suggestion.key) ? 0.5 : 0)
+  const ordered = [...suggestions].sort((a, b) => rank(a) - rank(b))
   for (const suggestion of ordered) {
     if (suggestion.alternatives && suggestion.alternatives.length > 0) continue
     if (applyOne(draft, suggestion, config, newId)) markApplied(draft, suggestion)
@@ -655,6 +682,7 @@ function withdrawFrom(draft: EntryData, keys: readonly string[], zone: string): 
   }
   const money = moneyKey(draft)
   if (money && gone.has(money)) clearSharedMoney(draft)
+  for (const key of gone) for (const leg of draft.legs) if (carriesStatusOf(leg, key)) leg.status = 'taken'
   draft.legs = draft.legs.filter((leg) => !from(leg.origin))
   draft.reader.applied = draft.reader.applied.filter((key) => !gone.has(key))
 }
@@ -782,14 +810,17 @@ export function provenanceOf(data: EntryData): Partial<Record<Field, Provenance>
  *   day     today's trading day on the journal's clock;
  *   rules   a copy of the active rules, unanswered;
  *   legs, contracts   the accounts and size of the last entry that had legs (statuses reset, no
- *           results; accounts since archived or removed are left out).
+ *           results; accounts since archived or removed are left out; nothing when no account
+ *           took that entry).
  * The In time is never filled, and the instrument waits for the first reading (`settleDefaults`).
  */
 export function newEntryData(now: number, config: JournalConfig, lastEntryWithLegs: Entry | EntryData | null = null, options?: ApplyOptions): EntryData {
   const newId = idMaker(options)
   const last = lastEntryWithLegs ? ('data' in lastEntryWithLegs ? lastEntryWithLegs.data : lastEntryWithLegs) : null
   const legs: Leg[] = []
-  for (const leg of last?.legs ?? []) {
+  // An entry no account took (a missed copy, a skipped trade) carries no account forward.
+  const carried = last && last.legs.some((leg) => leg.status === 'taken') ? last.legs : []
+  for (const leg of carried) {
     if (leg.accountId !== null && !config.accounts.some((account) => account.id === leg.accountId && !account.archived)) continue
     if (leg.accountId === null && (!leg.unnamed || leg.unnamed.count < 1)) continue
     legs.push({ id: newId(), accountId: leg.accountId, unnamed: leg.unnamed ? { ...leg.unnamed } : null, contracts: leg.contracts, instrument: leg.instrument, status: 'taken', netCents: null, netFrom: null, feesCents: null, origin: { from: 'default' } })
@@ -861,7 +892,9 @@ function pricesRead(reading: Reading): number[] {
 /**
  * Settle the defaults that depend on what the paragraph says (spec 3.3), once a reading is known:
  *   legs, contracts   last time's accounts and size go when the paragraph says anything about
- *                     accounts or size, at any confidence;
+ *                     accounts or size, at any confidence; an account that did not take it
+ *                     ("copier didnt fire on the PA") alone keeps them, and gets its status on
+ *                     its own leg when applied;
  *   instrument        the last entry's instrument is put in (dim) only when the paragraph names
  *                     none, offers no choice of one, and every price read fits its range; a
  *                     default put in earlier goes when that stops being true.
@@ -869,7 +902,8 @@ function pricesRead(reading: Reading): number[] {
  */
 export function settleDefaults(data: EntryData, reading: Reading, lastInstrument: string | null, config?: Pick<JournalConfig, 'rules' | 'profile'>, options?: ApplyOptions): EntryData {
   const draft = structuredClone(data)
-  if (reading.suggestions.some((suggestion) => SIZE_FIELDS.has(suggestion.field))) {
+  // An account that did not take it says nothing about the others: last time's accounts stay, and that one gets its status.
+  if (reading.suggestions.some((suggestion) => SIZE_FIELDS.has(suggestion.field) && !(suggestion.field === 'leg' && isStatusKey(suggestion.key)))) {
     draft.legs = draft.legs.filter((leg) => leg.origin?.from !== 'default')
     if (draft.origins.contracts?.from === 'default') emptyScalar(draft, 'contracts', DEFAULT_TIME_ZONE)
   }

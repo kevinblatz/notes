@@ -13,6 +13,9 @@
  * other wordings of the same classes. Q1 to Q18 are a fifth (hardening round 4: hedges before any fact,
  * rough numbers, numbers taken back as he types, trades still open, questions he asks himself, a
  * result told twice, where he stands, prices before their words); QV1 to QV20 are other wordings.
+ * F cases come from the last fix round: what a tester found typing as he does into the sample
+ * journal (accounts missed by the copier, trades not taken, late logs, his account shorthand,
+ * paragraphs with no trade in them), each with other wordings of the same kind.
  *
  * A line of `expect` is "<confidence> <field>:<value> «source words»" (several source spans are
  * joined by " … "). `never` lists key prefixes that must not appear at any confidence.
@@ -40,6 +43,18 @@ export const ACCOUNTS: Account[] = [
   { id: 'old', name: 'Apex 50k old', firm: 'Apex', kind: 'evaluation', size: 50000, archived: true }
 ]
 export const GROUPS: AccountGroup[] = [{ id: 'g-copy', name: 'copy group', accountIds: ['apex1', 'apex2', 'ts1'] }]
+/** The sample journal's accounts (tests/e2e/trades-seed.ts), as the tester used them: no aliases set. */
+export const SAMPLE_ACCOUNTS: Account[] = [
+  { id: 'e1', name: 'Apex Eval 1', firm: 'Apex', kind: 'evaluation', size: 50000, archived: false },
+  { id: 'e2', name: 'Apex Eval 2', firm: 'Apex', kind: 'evaluation', size: 50000, archived: false },
+  { id: 'pa', name: 'Apex PA', firm: 'Apex', kind: 'funded', size: 50000, archived: false },
+  { id: 'ts', name: 'Topstep 50k', firm: 'Topstep', kind: 'evaluation', size: 50000, archived: false },
+  { id: 'own', name: 'Personal', firm: null, kind: 'personal', size: null, archived: false }
+]
+export const SAMPLE_GROUPS: AccountGroup[] = [
+  { id: 'group-apex', name: 'Apex copy', accountIds: ['e1', 'e2', 'pa'] },
+  { id: 'group-evals', name: 'Evals', accountIds: ['e1', 'e2', 'ts'] }
+]
 export const THREE_EVALS: Account[] = ACCOUNTS.filter((account) => ['apex1', 'apex2', 'ts1'].includes(account.id))
 export const RULES_WITH_15: RuleItem[] = [
   { id: 'no-first-15', text: 'No trades in the first 15 min' },
@@ -54,6 +69,8 @@ Biggest headache today is missing that new week opening gap while shitting, i kn
 const WITH = { accounts: ACCOUNTS, groups: GROUPS }
 /** As the held-out sample was read: his accounts, and MES as the last instrument. */
 const HELD = { ...WITH, lastInstrument: 'MES' }
+/** As the tester read the sample journal (the last fix round, F cases). */
+const SAMPLE = { accounts: SAMPLE_ACCOUNTS, groups: SAMPLE_GROUPS, lastInstrument: 'MES' }
 
 export const CORPUS: Case[] = [
   { name: 'R1 the real note', proves: 'a run: count, window, size, net result across counted accounts; nothing invented', text: REAL_NOTE, expect: [
@@ -2332,5 +2349,40 @@ export const CORPUS: Case[] = [
       'medium confluence:breaker «breaker»',
       'high entryPrice:610000 «long es 6100»',
     ],
-    never: ['high confluence'] }
+    never: ['high confluence'] },
+
+  // ---- the last fix round (F): what the tester found typing as he does, read with the sample journal's accounts
+  { name: 'F1 the copier missed one of the copy group', proves: '"copier didnt fire on apex pa so only e1 and e2 got it": the PA missed it (the others stay)', text: 'long es 6118 out 6126 +1.5r, copier didnt fire on apex pa so only e1 and e2 got it', ctx: SAMPLE, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'high entryPrice:611800 «long es 6118»',
+      'high exitPrice:612600 «out 6126»',
+      'high leg:copier-missed:pa «copier … fire … apex pa»',
+      'high r:150 «+1.5r»',
+    ],
+    never: ['accounts:ids:e1,e2,pa', 'leg:skipped'] },
+  { name: 'F2 the copier missed the PA, said by kind', proves: '"the copier missed the PA this time": offered for his one PA', text: 'short nq 21480 out 21460, the copier missed the PA this time', ctx: SAMPLE, expect: [
+      'high instrument:NQ «nq»',
+      'high direction:short «short»',
+      'high entryPrice:2148000 «short nq 21480»',
+      'high exitPrice:2146000 «out 21460»',
+      'medium leg:copier-missed:pa «copier … missed … PA»',
+    ],
+    never: ['accounts', 'high leg'] },
+  { name: 'F3 the copier did not copy, first', proves: '"copier didnt copy to apex pa" before the trade', text: 'copier didnt copy to apex pa, long mes 6070 to 6080', ctx: SAMPLE, expect: [
+      'high instrument:MES «mes»',
+      'high direction:long «long»',
+      'high entryPrice:607000 «long mes 6070»',
+      'medium exitPrice:608000 «to 6080»',
+      'high leg:copier-missed:pa «copy … apex pa»',
+    ],
+    never: ['accounts'] },
+  { name: 'F4 skipped one account', proves: '"skipped the PA on this one": offered as skipped, nothing else about accounts', text: 'skipped the PA on this one, long es 6100 hit tp', ctx: SAMPLE, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'high entryPrice:610000 «long es 6100»',
+      'medium leg:skipped:pa «skipped … PA»',
+      'high outcome:win «hit tp»',
+    ],
+    never: ['accounts', 'missed'] }
 ]

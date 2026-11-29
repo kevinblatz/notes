@@ -332,6 +332,52 @@ describe('every field mapping', () => {
     expect(apply(own, [skipped, missed], cfg).legs).toEqual(own.legs)
   })
 
+  it('marks one of last time’s accounts that did not take it, and keeps the others taken (never "no account took it")', () => {
+    const cfg = configWithAccounts()
+    const last = blankData({ contracts: 2, legs: [leg('leg-old-1', 'apex1'), leg('leg-old-2', 'apex2'), leg('leg-old-3', 'pa1', { contracts: 1 })] })
+    const start = (): EntryData => newEntryData(NOW, cfg, last, counter('new'))
+    const missed = sug('leg', 'copier-missed:pa1', { ids: ['pa1'], kind: null, firm: null, count: 1, contracts: null, pnlCents: null, status: 'copier-missed' })
+    const skipped = sug('leg', 'skipped:ts1', { ids: ['ts1'], kind: null, firm: null, count: 1, contracts: null, pnlCents: null, status: 'skipped' })
+    const text = 'long es 6118 out 6126 +1.5r, copier didnt fire on PA1'
+    const reading = readEntry(text, journalContext(cfg, [], { lastInstrument: 'MES' }))
+    expect(reading.suggestions.map((suggestion) => suggestion.key)).toContain('leg:copier-missed:pa1')
+    // Read alone, it leaves last time's accounts where they are.
+    const settled = settleDefaults({ ...start(), rawText: text }, reading, 'MES', cfg, counter())
+    expect(settled.legs.map((item) => item.accountId)).toEqual(['apex1', 'apex2', 'pa1'])
+    expect(settled.contracts).toBe(2)
+    const data = apply(settled, [missed, sug('pnl', '30000/total', { cents: 30000, per: 'total' })], cfg)
+    expect(data.legs.map((item) => [item.accountId, item.status, item.contracts, item.netCents])).toEqual([['apex1', 'taken', null, 15000], ['apex2', 'taken', null, 15000], ['pa1', 'copier-missed', 1, null]])
+    expect(data.reader.applied).toContain('leg:copier-missed:pa1')
+    expect(entryNet(data, { type: 'all' }, cfg).cents).toBe(30000)
+    // An account that was not among them is added, not taken.
+    const both = apply(data, [skipped], cfg)
+    expect(both.legs.map((item) => [item.accountId, item.status])).toEqual([['apex1', 'taken'], ['apex2', 'taken'], ['pa1', 'copier-missed'], ['ts1', 'skipped']])
+    // Taken back or withdrawn, the account took it again; the added one goes.
+    expect(takeBack(both, 'leg:copier-missed:pa1', cfg).legs.map((item) => [item.accountId, item.status])).toEqual([['apex1', 'taken'], ['apex2', 'taken'], ['pa1', 'taken'], ['ts1', 'skipped']])
+    expect(withdrawKeys(both, ['leg:skipped:ts1', 'leg:copier-missed:pa1'], cfg, counter()).legs.map((item) => [item.accountId, item.status])).toEqual([['apex1', 'taken'], ['apex2', 'taken'], ['pa1', 'taken']])
+    expect(withdrawKeys(both, both.reader.applied, cfg, counter())).toEqual(withdrawKeys(settled, [], cfg, counter()))
+    // The whole step behind Enter, and reading the same words again.
+    const ctx = journalContext(cfg, [], { lastInstrument: 'MES' })
+    const once = readInto({ ...start(), rawText: text }, ctx, cfg, counter())
+    expect(once.data.legs.map((item) => [item.accountId, item.status])).toEqual([['apex1', 'taken'], ['apex2', 'taken'], ['pa1', 'copier-missed']])
+    expect(readInto(once.data, ctx, cfg, counter()).data).toEqual(once.data)
+    const gone = readInto({ ...once.data, rawText: 'long es 6118 out 6126 +1.5r' }, ctx, cfg, counter())
+    expect(gone.withdrawn).toEqual(['leg:copier-missed:pa1'])
+    expect(gone.data.legs.map((item) => [item.accountId, item.status])).toEqual([['apex1', 'taken'], ['apex2', 'taken'], ['pa1', 'taken']])
+    // Accounts said as well: they are the ones that took it, the missed one beside them.
+    const said = readInto({ ...start(), rawText: 'long es 6118 out 6126 on apex 50k 1 and apex 50k 2, copier didnt fire on PA1' }, ctx, cfg, counter())
+    expect(said.data.legs.map((item) => [item.accountId, item.status])).toEqual([['apex1', 'taken'], ['apex2', 'taken'], ['pa1', 'copier-missed']])
+  })
+
+  it('never carries forward an entry no account took', () => {
+    const cfg = configWithAccounts()
+    const none = blankData({ contracts: 2, legs: [leg('leg-old-1', 'pa1', { status: 'copier-missed', origin: words('leg:copier-missed:pa1') })] })
+    expect(newEntryData(NOW, cfg, none, counter('new')).legs).toEqual([])
+    expect(newEntryData(NOW, cfg, none, counter('new')).contracts).toBeNull()
+    const skippedAll = blankData({ legs: [leg('leg-old-1', 'pa1', { status: 'skipped' }), leg('leg-old-2', 'pa2', { status: 'copier-missed' })] })
+    expect(newEntryData(NOW, cfg, skippedAll, counter('new')).legs).toEqual([])
+  })
+
   it('puts money on legs: one leg whole, several by size to the cent, "each" on every leg, and an unnamed account when there is none', () => {
     const cfg = configWithAccounts()
     const total = sug('pnl', '140000/total', { cents: 140000, per: 'total' })
