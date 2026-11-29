@@ -579,6 +579,9 @@ export const CORRECTION = {
   alone: 'actually|sorry',
   between: "it|was|it's|its|make|that|more|like|no|is|i|had|got|filled|at|in|was"
 }
+/** A clause that opens with one of these and then one of QUESTION_SUBJECTS is a question, "?" or not: "was that a breaker idk". */
+export const QUESTION_OPENERS = 'was|is|were|are|did|does|do|could|would|am'
+export const QUESTION_SUBJECTS = "that|it|this|i|these|those|there"
 /** After a hedge these say the doubt was about what came before, not what follows: "idk either way i longed it". */
 export const HEDGE_CLOSERS = 'either way|regardless|anyway|anyways|whatever|but'
 /** Before a number (or "~6090", "6090ish") these say it is rough: a price or a time said so is offered, never filled. */

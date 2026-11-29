@@ -2536,5 +2536,64 @@ export const CORPUS: Case[] = [
     never: [''] },
   { name: 'F25 before the open', proves: '"ready for the open": no session, no trade', text: 'feeling good today, slept 8 hours, ready for the open', ctx: SAMPLE, expect: [
     ],
-    never: [''] }
+    never: [''] },
+  { name: 'F26 a direction taken back', proves: '"long es 6100, wait no short": a short at 6100, never a long', text: 'long es 6100, wait no short, out 6090', ctx: SAMPLE, expect: [
+      'high instrument:ES «es»',
+      'high direction:short «long … short»',
+      'high entryPrice:610000 «long es 6100 … short»',
+      'high exitPrice:609000 «out 6090»',
+    ],
+    never: ['direction:long', 'kind:run'] },
+  { name: 'F27 a direction taken back straight away', proves: '"went long wait no short at 6120": short', text: 'went long wait no short at 6120 on es', ctx: SAMPLE, expect: [
+      'high instrument:ES «es»',
+      'high direction:short «long … short»',
+      'high entryPrice:612000 «short at 6120»',
+    ],
+    never: ['direction:long', 'kind:run'] },
+  { name: 'F28 an account taken back', proves: '"on e1 actually e2": e2', text: 'long es 6100 on e1 actually e2', ctx: SAMPLE, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'high entryPrice:610000 «long es 6100»',
+      'high accounts:ids:e2 «e1 … e2»',
+    ],
+    never: ['accounts:ids:e1'] },
+  { name: 'F29 a setup taken back', proves: '"the silver bullet, no wait the judas swing": the judas swing, offered', text: 'took the silver bullet, no wait the judas swing, long es 6100', ctx: SAMPLE, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'medium setup:judas «silver bullet … judas swing»',
+      'high entryPrice:610000 «long es 6100»',
+    ],
+    never: ['setup:silver-bullet'] },
+  { name: 'F30 a question with no question mark', proves: '"was that a breaker or an ob idk": neither filled', text: 'was that a breaker or an ob idk, long nq 21500', ctx: SAMPLE, expect: [
+      'high instrument:NQ «nq»',
+      'high direction:long «long»',
+      'medium confluence:breaker «breaker»',
+      'medium confluence:ob «ob»',
+      'high entryPrice:2150000 «long nq 21500»',
+    ],
+    never: ['high confluence'] },
+  { name: 'F31 a setup asked about', proves: '"was it a silver bullet, short es ...": the setup offered, the trade filled', text: 'was it a silver bullet, short es 6110 hit tp', ctx: SAMPLE, expect: [
+      'high instrument:ES «es»',
+      'high direction:short «short»',
+      'medium setup:silver-bullet «silver bullet»',
+      'high entryPrice:611000 «short es 6110»',
+      'high outcome:win «hit tp»',
+    ],
+    never: ['high setup'] },
+  { name: 'F32 is that a judas swing lol', proves: 'a question that ends in "lol": offered', text: 'is that a judas swing lol. long mes 6080', ctx: SAMPLE, expect: [
+      'high instrument:MES «mes»',
+      'high direction:long «long»',
+      'medium setup:judas «judas swing»',
+      'high entryPrice:608000 «long mes 6080»',
+    ],
+    never: ['high setup'] },
+  { name: 'F33 did i move my stop', proves: '"did i move my stop too early": asked, so the mistake and the rule are only offered', text: 'did i move my stop too early, long es 6100 out 6104', ctx: SAMPLE, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'high entryPrice:610000 «long es 6100»',
+      'high exitPrice:610400 «out 6104»',
+      'medium mistake:moved-stop «move my stop»',
+      'medium rule:no-move-stop:broken «move my stop»',
+    ],
+    never: ['high mistake', 'high rule'] }
 ]

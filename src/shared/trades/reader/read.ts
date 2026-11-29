@@ -443,6 +443,39 @@ function correct(toks: Tok[]): Array<[number, number]> {
   return pairs
 }
 
+/** What a word can be taken back as: "long, wait no short", "es i mean nq", "on e1 actually e2". */
+const WORD_CORRECTED: ReadonlySet<HitType> = new Set<HitType>(['dir', 'inst', 'setup', 'conf', 'session', 'account'])
+
+/**
+ * CORRECTION of a word: "long wait no short at 6120". The word taken back reads as the one that
+ * replaces it (it keeps its own place, and so its role: "long es 6100, wait no short" is a short at
+ * 6100), and the replacing word is no longer read on its own. Returns each pair as [taken back, replacing].
+ */
+function correctWords(toks: Tok[], hits: Hit[]): Array<[Hit, Hit]> {
+  const pairs: Array<[Hit, Hit]> = []
+  for (let i = 0; i < toks.length; i++) {
+    const tok = toks[i]!
+    const length = CORRECTION_MARKERS.find((phrase) => phrase.every((part, offset) => toks[i + offset]?.norm === part && toks[i + offset]!.sentence === tok.sentence))?.length ?? 0
+    if (length === 0) continue
+    let j = i + length
+    while (toks[j] && toks[j]!.kind === 'word' && toks[j]!.sentence === tok.sentence && (CORRECTION_BETWEEN.has(toks[j]!.norm) || ['the', 'a', 'an'].includes(toks[j]!.norm)) && j - (i + length) < 2) j++
+    const second = hits.find((hit) => hit.start === j && WORD_CORRECTED.has(hit.type) && toks[j]!.sentence === tok.sentence)
+    if (!second) continue
+    // The word taken back is the last of its kind before the marker, a few words back at most ("long es 6100, wait no short").
+    const first = hits.filter((hit) => hit.type === second.type && hit.end < i && hit.end >= i - 4 && toks[hit.start]!.sentence === tok.sentence && hit.id !== second.id).sort((a, b) => b.end - a.end)[0]
+    // "actually", "sorry", "wait" alone: only straight between the two words.
+    const lone = length === 1 && (first?.end !== i - 1 || j !== i + 1)
+    if (!first || lone || (first.type === 'dir' && second.weak && !first.weak)) continue
+    // The word taken back reads as the one that replaced it, in its own place (and the replacing word as itself).
+    first.id = second.id
+    first.strong = second.strong
+    first.weak = second.weak
+    pairs.push([first, second])
+    i = second.end
+  }
+  return pairs
+}
+
 /** Every single word the reader's own tables use: a typed word found here is never "corrected" away. */
 function vocabulary(ctx: ReaderContext, table: PhraseTable): Set<string> {
   const words = new Set<string>()
@@ -818,6 +851,8 @@ const MISSED_BACK = new Set(['it', 'that', 'this'])
 /** ... when the clause ends there, or only these follow. */
 const MISSED_BACK_AFTER = new Set(['tho', 'though', 'today', 'again', 'either', 'lol', 'smh', 'ngl', 'tbh', 'because', 'bc', 'cause', 'cuz'])
 const MISSED_RESULT = phrases(LX.MISSED_RESULT)
+const QUESTION_OPENERS = new Set(LX.QUESTION_OPENERS.split('|'))
+const QUESTION_SUBJECTS = new Set(LX.QUESTION_SUBJECTS.split('|'))
 const LABEL_OPENERS = new Set(['rule', 'rules', 'lesson', 'lessons', 'reminder', 'takeaway', 'note'])
 const STUDY = new Set(LX.STUDY_WORDS.split('|'))
 
@@ -917,6 +952,15 @@ function modalityFlags(toks: Tok[], hits: Hit[], text = ''): number[] {
     // "stop chasing after 10am"
     if (tok.norm === 'stop' && /ing$/.test(toks[i + 1]?.norm ?? '') && toks[i + 1]!.sentence === tok.sentence) mark(i, sentenceEnd(i), GENERAL)
   })
+  // "was that a breaker or an ob idk", "is it a judas swing lol": a question typed without its "?" (a clause
+  // that opens with the verb before "that", "it", "this" or "i") says nothing for sure either.
+  toks.forEach((tok, i) => {
+    const next = toks[i + 1]
+    if (clauseStart(i) !== i || !QUESTION_OPENERS.has(tok.norm) || !next || next.clause !== tok.clause || !QUESTION_SUBJECTS.has(next.norm)) return
+    // "was it a win" asks; "is it ok to ..." and "was i up" tell nothing different, so a clause of two words is left alone.
+    if (clauseEnd(i) - i < 2) return
+    mark(i, clauseEnd(i), HEDGE)
+  })
   // "was that a breaker or an ob?": a question he asks himself says nothing for sure.
   toks.forEach((tok, i) => {
     const next = toks[i + 1]
@@ -996,6 +1040,8 @@ class Read {
   readonly placed = new Set<number>()
   /** Word tokens another reading has taken ("bias long" is not a direction). */
   readonly taken = new Set<number>()
+  /** Word tokens that replaced another as he typed ("short" in "long wait no short"), read in its place: correctWords. */
+  readonly takenBack = new Set<number>()
   direction: 'long' | 'short' | null = null
   bias: string | null = null
   isRun = false
@@ -2453,7 +2499,7 @@ class Read {
     // "passed my apex eval": what became of the account, which does not say the trade was on it. Offered.
     const event = refs.length > 0 && refs.every((ref) => !!this.prevIn(ref.start, S.accountEventPrev, 3))
     // "on pa1 and e2" with no account he calls pa1: the accounts read are not all he named. Offered.
-    const stray = this.toks.some((tok) => SHORTHAND.test(tok.norm) && this.real(tok.i) && !this.hitAt(tok.i, 'account'))
+    const stray = this.toks.some((tok) => SHORTHAND.test(tok.norm) && this.real(tok.i) && !this.hitAt(tok.i, 'account') && !this.takenBack.has(tok.i))
     const confidence: Confidence = event || stray ? 'medium' : resolved !== null ? (quantified || resolved.length === 1 ? 'high' : 'medium') : count !== null || stated ? 'high' : 'medium'
     this.add('accounts', valueKey, { count: count ?? (resolved ? resolved.length : null), kind, firm, size, ids: resolved } satisfies AccountsValue, label, confidence, spans, resolved ? 'registry' : 'count')
   }
@@ -3602,7 +3648,9 @@ export function readEntry(text: string, ctx: ReaderContext): Reading {
   segment(toks)
   const corrections = correct(toks)
   const hits = matchPhrases(text, toks, table)
+  const wordCorrections = correctWords(toks, hits)
   const read = new Read(text, toks, hits, ctx)
+  for (const [, second] of wordCorrections) for (let i = second.start; i <= second.end; i++) read.takenBack.add(i)
   const timeframes = read.resolveTimeframes()
   read.resolveInstrument()
   read.resolveBias()
@@ -3633,6 +3681,10 @@ export function readEntry(text: string, ctx: ReaderContext): Reading {
   for (const [first, second] of corrections) {
     const was = read.span(first)
     for (const suggestion of read.out.values()) if (suggestion.spans.some((span) => span.from <= was.from && span.to >= was.to)) suggestion.spans = mergeSpans([...suggestion.spans, read.span(second)])
+  }
+  for (const [first, second] of wordCorrections) {
+    const was = read.span(first.start, first.end)
+    for (const suggestion of read.out.values()) if (suggestion.spans.some((span) => span.from <= was.from && span.to >= was.to)) suggestion.spans = mergeSpans([...suggestion.spans, read.span(second.start, second.end)])
   }
   const suggestions = [...read.out.values()].sort((a, b) => FIELD_ORDER.indexOf(a.field) - FIELD_ORDER.indexOf(b.field) || (a.spans[0]?.from ?? 0) - (b.spans[0]?.from ?? 0))
   const reading: Reading = { suggestions, unplaced: read.unplaced() }
