@@ -297,8 +297,12 @@ function parseMoneyKey(key: string): { cents: Cents; per: 'account' | 'total' | 
   return match ? { cents: Number(match[1]), per: (match[2] as 'account' | 'total' | undefined) ?? null } : null
 }
 
+/** "leg:skipped:pa2", "leg:copier-missed:kind=evaluation": an account the words say did not take the trade. */
+const isStatusKey = (key: string): boolean => key.startsWith('leg:skipped:') || key.startsWith('leg:copier-missed:')
+const isStatusLeg = (leg: Leg): boolean => leg.status !== 'taken' && isStatusKey(wordsKey(leg.origin) ?? '')
+
 /** A leg read with its own result ("+450 on apex and -200 on topstep") keeps it whatever the total says. */
-const hasOwnMoney = (leg: Leg): boolean => /^leg:.*:-?\d+$/.test(wordsKey(leg.origin) ?? '')
+const hasOwnMoney = (leg: Leg): boolean => !isStatusLeg(leg) && /^leg:.*:-?\d+$/.test(wordsKey(leg.origin) ?? '')
 
 /**
  * Drop from the record every key that no longer owns anything (its value was replaced or edited
@@ -338,9 +342,9 @@ function shareMoney(draft: EntryData, newId: () => string): void {
     draft.legs = draft.legs.filter((leg) => !madeForMoney(leg))
     return
   }
-  // Its own leg is only needed while there is no other.
-  if (draft.legs.some((leg) => !madeForMoney(leg))) draft.legs = draft.legs.filter((leg) => !madeForMoney(leg))
-  if (draft.legs.length === 0) draft.legs.push({ id: newId(), accountId: null, unnamed: { count: 1, kind: null, firm: null }, contracts: null, instrument: null, status: 'taken', netCents: null, netFrom: null, feesCents: null, origin: { from: 'words', key } })
+  // Its own leg is only needed while no other leg took the trade.
+  if (draft.legs.some((leg) => !madeForMoney(leg) && leg.status === 'taken')) draft.legs = draft.legs.filter((leg) => !madeForMoney(leg))
+  if (!draft.legs.some((leg) => leg.status === 'taken')) draft.legs.push({ id: newId(), accountId: null, unnamed: { count: 1, kind: null, firm: null }, contracts: null, instrument: null, status: 'taken', netCents: null, netFrom: null, feesCents: null, origin: { from: 'words', key } })
   for (const leg of draft.legs) if (madeForMoney(leg)) leg.origin = { from: 'words', key }
   if (draft.legs.some(hasOwnMoney)) return
   const taken = draft.legs.filter((leg) => leg.status === 'taken')
@@ -437,7 +441,7 @@ function applyOne(draft: EntryData, suggestion: Suggestion, config: ConfigForApp
     let count = read.count
     if (read.per === 'total') {
       // "10 contracts in total": per account only when the accounts are known and it divides.
-      const accounts = draft.legs.reduce((sum, leg) => sum + (leg.accountId !== null ? 1 : leg.unnamed?.count ?? 0), 0)
+      const accounts = draft.legs.filter((leg) => leg.status === 'taken').reduce((sum, leg) => sum + (leg.accountId !== null ? 1 : leg.unnamed?.count ?? 0), 0)
       if (accounts > 1) {
         if (count % accounts !== 0) return false
         count = count / accounts
@@ -537,20 +541,34 @@ function applyOne(draft: EntryData, suggestion: Suggestion, config: ConfigForApp
       const read = suggestion.value as Partial<AccountsValue> | null
       if (!read) return false
       const ids = Array.isArray(read.ids) ? read.ids.filter((id): id is string => typeof id === 'string' && config.accounts.some((account) => account.id === id)) : []
+      // Accounts read as left out or missed stay beside the ones that took it.
+      const left = draft.legs.filter(isStatusLeg)
       const made: Leg[] = []
       if (ids.length > 0) for (const id of [...new Set(ids)]) made.push({ ...blankLeg(newId(), key), accountId: id })
       else {
         const count = isInt(read.count) && read.count >= 1 ? read.count : 1
         made.push({ ...blankLeg(newId(), key), unnamed: { count, kind: isKind(read.kind) ? read.kind : null, firm: firmName(typeof read.firm === 'string' ? read.firm : null, config) } })
       }
-      draft.legs = made
+      draft.legs = [...made, ...left]
       return true
     }
     case 'leg': {
       if (!legsOpen(draft)) return false
       if (draft.legs.some((leg) => wordsKey(leg.origin) === key)) return true
-      const read = suggestion.value as { ids?: unknown; kind?: unknown; firm?: unknown; count?: unknown; contracts?: unknown; pnlCents?: unknown } | null
+      const read = suggestion.value as { ids?: unknown; kind?: unknown; firm?: unknown; count?: unknown; contracts?: unknown; pnlCents?: unknown; status?: unknown } | null
       if (!read) return false
+      if (read.status === 'skipped' || read.status === 'copier-missed') {
+        // An account that did not take it: a leg of its own, with no size and no money, beside the others.
+        if (!isStatusKey(key)) return false
+        const status = read.status
+        const ids = Array.isArray(read.ids) ? [...new Set(read.ids.filter((id): id is string => typeof id === 'string' && config.accounts.some((account) => account.id === id)))] : []
+        if (ids.length > 0) for (const id of ids) draft.legs.push({ ...blankLeg(newId(), key), accountId: id, status })
+        else {
+          const count = isInt(read.count) && read.count >= 1 ? read.count : 1
+          draft.legs.push({ ...blankLeg(newId(), key), unnamed: { count, kind: isKind(read.kind) ? read.kind : null, firm: firmName(typeof read.firm === 'string' ? read.firm : null, config) }, status })
+        }
+        return true
+      }
       // Legs that came from a default, from "across 3 accounts" or from money alone make way; other legs read the same way stay.
       draft.legs = draft.legs.filter((leg) => (wordsKey(leg.origin) ?? '').startsWith('leg:'))
       const contracts = isInt(read.contracts) && read.contracts >= 1 ? read.contracts : null
@@ -856,7 +874,7 @@ export function settleDefaults(data: EntryData, reading: Reading, lastInstrument
     if (draft.origins.contracts?.from === 'default') emptyScalar(draft, 'contracts', DEFAULT_TIME_ZONE)
   }
   const last = (INSTRUMENT_KEYS as readonly string[]).includes(lastInstrument ?? '') ? (lastInstrument as InstrumentKey) : null
-  const named = reading.suggestions.some((suggestion) => suggestion.field === 'instrument')
+  const named = reading.suggestions.some((suggestion) => suggestion.field === 'instrument') || !!reading.otherMarket
   const prices = pricesRead(reading)
   const fits = (key: InstrumentKey | null): boolean => {
     const band = LX.DEFAULT_INSTRUMENTS.find((instrument) => instrument.key === key)?.band
