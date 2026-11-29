@@ -20,6 +20,8 @@ export interface RuleItem {
   id: string
   /** The rule as the trader wrote it: "Waited for the killzone", "Did not move the stop". */
   text: string
+  /** "Also written as": other wordings of the same rule, each read the way the text is. */
+  aliases?: string
 }
 
 export interface InstrumentInfo {
@@ -89,8 +91,9 @@ export const SESSION_ATTACH_PREV = 'in|during|for|traded|trade|trading|took|scal
 export const SESSION_ATTACH_NEXT = 'trade|trades|scalp|scalps|entry|entries|setup|long|short|longs|shorts'
 
 /** minutes -> id. Anything else ("7 min") is a length of time, not a chart timeframe. */
-export const TIMEFRAME_MINUTES: Record<number, string> = { 1: '1m', 2: '2m', 3: '3m', 5: '5m', 10: '10m', 15: '15m', 30: '30m', 45: '45m', 60: '1h', 120: '2h', 240: '4h' }
-export const TIMEFRAME_WORDS: Record<string, string> = { daily: 'D', weekly: 'W', hourly: '1h', monthly: 'M' }
+export const TIMEFRAME_MINUTES: Record<number, string> = { 1: '1m', 2: '2m', 3: '3m', 5: '5m', 15: '15m', 30: '30m', 60: '1h', 240: '4h' }
+/** Both tables only name timeframes of the journal's fixed list (`TIMEFRAMES` in the data contract). */
+export const TIMEFRAME_WORDS: Record<string, string> = { daily: 'D', weekly: 'W', hourly: '1h' }
 /** A timeframe names one of these: "5 min fvg", "daily bias", "15m chart". */
 export const STRUCTURE_NOUNS =
   'fvg|fvgs|ifvg|ifvgs|ob|obs|breaker|bpr|mss|choch|cisd|bos|chart|charts|candle|candles|tf|timeframe|close|closure|high|highs|low|lows|gap|bias|structure|sweep|swing|range|level|trend|bisi|sibi|displacement|imbalance|wick|open|order|fair|smt|eql|eqh|block|inversion|setup|entry|confirmation'
@@ -228,12 +231,22 @@ export const DEFAULT_MISTAKES: ListItem[] = [
 /** "moved stop to be": managing the trade, not the mistake. */
 export const STOP_TO_BE = 'to be|to breakeven|to break even|to b/e|to entry|up to be|to my entry'
 
-export const DEFAULT_RULES: RuleItem[] = [
-  { id: 'killzone', text: 'Waited for the killzone' },
-  { id: 'htf-bias', text: 'HTF bias aligned' },
-  { id: 'sweep-first', text: 'Liquidity swept first' },
-  { id: 'risk-planned', text: 'Risk as planned' },
-  { id: 'no-move-stop', text: 'Did not move the stop' }
+/** A rule a new journal starts with. The reader only needs `id`, `text` and `aliases`. */
+export interface DefaultRule extends RuleItem {
+  /** A rule the app can answer itself (see `Rule.auto` in the data contract). */
+  auto: 'time-window' | 'with-bias' | null
+  /** Only active rules are put on new entries, and only those are read. */
+  active: boolean
+}
+
+export const DEFAULT_RULES: DefaultRule[] = [
+  { id: 'sweep-first', text: 'Liquidity swept first', auto: null, active: true },
+  { id: 'killzone', text: 'Waited for the killzone', auto: null, active: true },
+  { id: 'htf-bias', text: 'HTF bias aligned', auto: 'with-bias', active: true },
+  { id: 'risk-planned', text: 'Risk as planned', auto: null, active: true },
+  { id: 'no-move-stop', text: 'Did not move the stop', auto: null, active: true },
+  // Answered from the In time once the trader has set his hours; switched off until then.
+  { id: 'time-window', text: 'Inside my time window', auto: 'time-window', active: false }
 ]
 /** Word -> concept, so a rule and a sentence meet whatever form the word takes. */
 export const RULE_CONCEPTS: Record<string, string> = {

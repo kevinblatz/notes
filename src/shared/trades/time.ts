@@ -1,0 +1,219 @@
+/**
+ * The journal's clock and calendar. Every time in the journal is a time on ONE clock, the zone in
+ * the trader's profile (New York unless changed), read with Intl only so daylight saving follows
+ * by itself. Days are 'YYYY-MM-DD' keys and are moved about as plain calendar dates (worked in
+ * UTC, where no day is ever 23 or 25 hours long).
+ */
+import { DEFAULT_TIME_ZONE } from './defaults'
+import type { ClockMinutes, DayKey, EntryData, Period, TimeWindow, WindowKind } from './types'
+
+export const MINUTES_PER_DAY = 1440
+/** The futures day turns over at 18:00 on the journal's clock: Sunday evening already belongs to Monday. */
+export const DAY_ROLL_MIN = 18 * 60
+
+/** Sunday first, as `Date.getDay()` counts. */
+export const WEEKDAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
+export type WeekdayKey = (typeof WEEKDAY_KEYS)[number]
+
+export interface JournalClock {
+  /** The calendar date on the journal's clock (not yet the trading day). */
+  date: DayKey
+  minutes: ClockMinutes
+  /** 0 Sunday to 6 Saturday. */
+  weekday: number
+}
+
+const formatters = new Map<string, Intl.DateTimeFormat>()
+
+/** One formatter per zone; a zone the runtime does not know reads as New York rather than throwing. */
+function formatterFor(zone: string): Intl.DateTimeFormat {
+  const cached = formatters.get(zone)
+  if (cached) return cached
+  let made: Intl.DateTimeFormat
+  try {
+    made = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+  } catch {
+    made = zone === DEFAULT_TIME_ZONE ? new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : formatterFor(DEFAULT_TIME_ZONE)
+  }
+  formatters.set(zone, made)
+  return made
+}
+
+const pad = (value: number, width = 2): string => String(value).padStart(width, '0')
+
+function dayKey(year: number, month: number, day: number): DayKey {
+  return `${pad(year, 4)}-${pad(month)}-${pad(day)}`
+}
+
+/** A day key as a UTC midnight, or null when it is not a real date. */
+function utcOf(day: DayKey): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day)
+  if (!match) return null
+  const [year, month, date] = [Number(match[1]), Number(match[2]), Number(match[3])]
+  const ms = Date.UTC(year, month - 1, date)
+  const back = new Date(ms)
+  return back.getUTCFullYear() === year && back.getUTCMonth() === month - 1 && back.getUTCDate() === date ? ms : null
+}
+
+function keyOfUtc(ms: number): DayKey {
+  const date = new Date(ms)
+  return dayKey(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate())
+}
+
+export function isDayKey(value: unknown): value is DayKey {
+  return typeof value === 'string' && utcOf(value) !== null
+}
+
+/** What the journal's clock shows at a moment. */
+export function journalClock(ms: number, zone: string): JournalClock {
+  const parts: Record<string, number> = {}
+  for (const part of formatterFor(zone).formatToParts(new Date(ms))) if (part.type !== 'literal') parts[part.type] = Number(part.value)
+  const date = dayKey(parts.year ?? 1970, parts.month ?? 1, parts.day ?? 1)
+  return { date, minutes: ((parts.hour ?? 0) % 24) * 60 + (parts.minute ?? 0), weekday: weekdayOf(date) }
+}
+
+/** 0 Sunday to 6 Saturday. */
+export function weekdayOf(day: DayKey): number {
+  const ms = utcOf(day)
+  return ms === null ? 0 : new Date(ms).getUTCDay()
+}
+
+/** The day `count` calendar days later (earlier when negative). An unreadable day comes back as it is. */
+export function addDays(day: DayKey, count: number): DayKey {
+  const ms = utcOf(day)
+  return ms === null ? day : keyOfUtc(ms + Math.trunc(count) * 86_400_000)
+}
+
+/**
+ * The trading day a moment belongs to: the clock's date, moved to the next date from 18:00 on.
+ * The weekend has no day of its own: Saturday, and Sunday before 18:00, give the Friday before,
+ * and Friday evening stays Friday.
+ */
+export function tradingDayAt(ms: number, zone: string): DayKey {
+  const { date, minutes, weekday } = journalClock(ms, zone)
+  if (weekday === 6) return addDays(date, -1)
+  if (weekday === 0) return minutes >= DAY_ROLL_MIN ? addDays(date, 1) : addDays(date, -2)
+  if (weekday === 5) return date
+  return minutes >= DAY_ROLL_MIN ? addDays(date, 1) : date
+}
+
+/** 'YYYY-MM'. */
+export function monthKey(day: DayKey): string {
+  return day.slice(0, 7)
+}
+
+/** The Monday of a day's week. */
+export function mondayOf(day: DayKey): DayKey {
+  return addDays(day, -((weekdayOf(day) + 6) % 7))
+}
+
+/** 'YYYY-Www', the ISO week (Monday first; the week belongs to the year its Thursday is in). */
+export function weekKey(day: DayKey): string {
+  const thursday = addDays(mondayOf(day), 3)
+  const year = Number(thursday.slice(0, 4))
+  const firstThursday = addDays(mondayOf(dayKey(year, 1, 4)), 3)
+  const week = Math.round(((utcOf(thursday) ?? 0) - (utcOf(firstThursday) ?? 0)) / (7 * 86_400_000)) + 1
+  return `${pad(year, 4)}-W${pad(week)}`
+}
+
+export interface GridWeek {
+  /** 'YYYY-Www'. */
+  week: string
+  /** Monday to Friday. Days of a neighbouring month are there so every row has five cells. */
+  days: Array<{ day: DayKey; inMonth: boolean }>
+}
+
+/** The calendar page of a month ('YYYY-MM'): every week that has a weekday in it, Monday to Friday. */
+export function daysOfMonthGrid(month: string): GridWeek[] {
+  const first = `${month}-01`
+  if (utcOf(first) === null) return []
+  const weeks: GridWeek[] = []
+  for (let monday = mondayOf(first); ; monday = addDays(monday, 7)) {
+    const days = [0, 1, 2, 3, 4].map((offset) => {
+      const day = addDays(monday, offset)
+      return { day, inMonth: monthKey(day) === month }
+    })
+    if (days.some((cell) => cell.inMonth)) weeks.push({ week: weekKey(monday), days })
+    else if (monday > first) break
+  }
+  return weeks
+}
+
+/**
+ * The first and last day of a period, both included; null for all time. A week runs from its
+ * Monday to its Sunday here, so an entry given a weekend date by hand still falls inside its week.
+ */
+export function periodRange(period: Period, today: DayKey): { from: DayKey; to: DayKey } | null {
+  switch (period.type) {
+    case 'all':
+      return null
+    case 'today':
+      return { from: today, to: today }
+    case 'week': {
+      const monday = mondayOf(today)
+      return { from: monday, to: addDays(monday, 6) }
+    }
+    case 'month':
+      return monthRange(monthKey(today))
+    case 'last-month':
+      return monthRange(monthKey(addDays(`${monthKey(today)}-01`, -1)))
+    case 'year':
+      return { from: `${today.slice(0, 4)}-01-01`, to: `${today.slice(0, 4)}-12-31` }
+    case 'range':
+      return period.from <= period.to ? { from: period.from, to: period.to } : { from: period.to, to: period.from }
+  }
+}
+
+function monthRange(month: string): { from: DayKey; to: DayKey } {
+  const first = `${month}-01`
+  // Day 28 plus four days is always in the next month; its first day less one is this month's last.
+  const next = `${monthKey(addDays(`${month}-28`, 4))}-01`
+  return { from: first, to: addDays(next, -1) }
+}
+
+/** Whether a time lies in a stretch of the clock. The end is exclusive; a stretch may cross midnight. */
+export function inWindow(min: ClockMinutes, window: Pick<TimeWindow, 'startMin' | 'endMin'>): boolean {
+  const { startMin, endMin } = window
+  if (startMin === endMin) return false
+  return startMin < endMin ? min >= startMin && min < endMin : min >= startMin || min < endMin
+}
+
+/** The windows of one kind that hold a time, in list order. */
+export function windowsAt(min: ClockMinutes | null, windows: readonly TimeWindow[], kind: WindowKind): TimeWindow[] {
+  if (min === null) return []
+  return windows.filter((window) => window.kind === kind && inWindow(min, window))
+}
+
+/**
+ * An entry's session: the one said in words; otherwise the session holding its In time (a run:
+ * the start of its window); otherwise none. A time that was never given places nothing.
+ */
+export function sessionOf(data: Pick<EntryData, 'session' | 'kind' | 'entryMin' | 'windowStartMin'>, windows: readonly TimeWindow[]): string | null {
+  if (data.session !== null) return data.session
+  const min = data.kind === 'run' ? data.windowStartMin ?? data.entryMin : data.entryMin ?? data.windowStartMin
+  return windowsAt(min, windows, 'session')[0]?.id ?? null
+}
+
+/**
+ * A time as typed into a field, on the journal's clock: "942", "9:42", "0942", "9.42", "10am",
+ * "2:30 pm", "14:05". Read as written: a time without am or pm is never moved to the afternoon.
+ * Null for anything that is not a time of day.
+ */
+export function parseClock(text: string): ClockMinutes | null {
+  const match = /^(\d{1,2})(?:[:.\s]?(\d{2}))?\s*(a|am|a\.m\.|p|pm|p\.m\.)?$/i.exec(text.trim())
+  if (!match) return null
+  let hours = Number(match[1])
+  const minutes = match[2] === undefined ? 0 : Number(match[2])
+  const half = match[3]?.[0]?.toLowerCase()
+  if (minutes > 59) return null
+  if (half) {
+    if (hours < 1 || hours > 12) return null
+    hours = (hours % 12) + (half === 'p' ? 12 : 0)
+  } else if (hours > 23) return null
+  return hours * 60 + minutes
+}
+
+/** "09:42" (24-hour, as the reader's keys write a time). */
+export function clockText(min: ClockMinutes): string {
+  return `${pad(Math.floor(min / 60))}:${pad(min % 60)}`
+}

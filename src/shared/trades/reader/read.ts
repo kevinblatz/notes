@@ -78,8 +78,10 @@ export interface Reading {
 }
 
 export interface ReaderContext {
-  /** The moment of logging (local clock), for "yesterday", "friday", "11/25". */
+  /** The moment of logging, for "yesterday", "friday", "11/25". */
   now: number
+  /** Today's calendar date on the journal's clock ('YYYY-MM-DD'); without it, the date of `now` on this machine's clock. */
+  today?: string
   /** The app's spelling corrector; null before the word list has loaded (typos are then read as typed). */
   speller: Speller | null
   instruments: InstrumentInfo[]
@@ -108,7 +110,7 @@ export function defaultContext(now: number, speller: Speller | null): ReaderCont
     confluences: LX.DEFAULT_CONFLUENCES,
     mindset: LX.DEFAULT_MINDSET,
     mistakes: LX.DEFAULT_MISTAKES,
-    rules: LX.DEFAULT_RULES
+    rules: LX.DEFAULT_RULES.filter((rule) => rule.active)
   }
 }
 
@@ -310,7 +312,7 @@ function vocabulary(ctx: ReaderContext, table: PhraseTable): Set<string> {
     ...Object.values(LX.RULE_CONCEPTS), ...Object.values(LX.PHASE_CUES)
   ]
   for (const list of lists) for (const phrase of list.split('|')) for (const word of phrase.split(' ')) words.add(word)
-  for (const rule of ctx.rules) for (const word of straight(rule.text).toLowerCase().split(/[^a-z0-9']+/)) if (word) words.add(word)
+  for (const rule of ctx.rules) for (const word of straight(`${rule.text} ${rule.aliases ?? ''}`).toLowerCase().split(/[^a-z0-9']+/)) if (word) words.add(word)
   return words
 }
 
@@ -487,7 +489,7 @@ function phraseTable(ctx: ReaderContext): PhraseTable {
   add('dayresult', 'day', LX.DAY_RESULT)
   add('runphrase', 'run', LX.RUN_PHRASES)
   for (const [kind, aliases] of Object.entries(LX.ACCOUNT_KINDS)) add('akind', kind, aliases)
-  const firms = new Set(ctx.accounts.map((account) => account.firm?.toLowerCase()).filter((firm): firm is string => !!firm))
+  const firms = new Set(ctx.accounts.filter((account) => !account.archived).map((account) => account.firm?.toLowerCase()).filter((firm): firm is string => !!firm))
   for (const [firm, aliases] of Object.entries(LX.FIRM_ALIASES)) add('firm', firm, aliases)
   for (const firm of firms) if (!LX.FIRM_ALIASES[firm]) add('firm', firm, firm)
   const active = ctx.accounts.filter((account) => !account.archived)
@@ -1728,7 +1730,8 @@ class Read {
     const SHORT: Record<string, number> = { sun: 0, mon: 1, tue: 2, tues: 2, wed: 3, thu: 4, thur: 4, thurs: 4, fri: 5, sat: 6 }
     const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
     const today = new Date(this.ctx.now)
-    const midnight = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+    const given = /^(\d{4})-(\d{2})-(\d{2})$/.exec(this.ctx.today ?? '')
+    const midnight = given ? new Date(Number(given[1]), Number(given[2]) - 1, Number(given[3])) : new Date(today.getFullYear(), today.getMonth(), today.getDate())
     const key = (date: Date): string => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
     const show = (date: Date): string => `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][date.getDay()]} ${date.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][date.getMonth()]}`
     const weekdayAt = (i: number): number | null => {
@@ -2331,8 +2334,8 @@ class Read {
     for (const [concept, list] of Object.entries(LX.RULE_CONCEPTS)) for (const word of list.split('|')) conceptOf.set(word, concept)
     const DOMAIN = new Set(['killzone', 'sweep', 'bias', 'htf', 'stop', 'chase', 'revenge', 'news', 'overtrade', 'mss', 'risk', 'lunch', 'fomo', 'confirm'])
     const concept = (word: string): string => conceptOf.get(word) ?? word
-    const cuesOf = (rule: RuleItem): { need: string[]; negative: boolean } => {
-      const all = words(rule.text)
+    const cuesOf = (wording: string): { need: string[]; negative: boolean } => {
+      const all = words(wording)
       const negative = all.some((word) => S.ruleNeg.has(word))
       let need = [...new Set(all.filter((word) => !S.ruleStop.has(word) && !S.ruleNeg.has(word)).map(concept))]
       if (need.some((item) => DOMAIN.has(item))) need = need.filter((item) => item !== 'first' && item !== 'plan' || !need.some((other) => other !== item && DOMAIN.has(other)) || item === 'plan')
@@ -2348,8 +2351,11 @@ class Read {
       if (existing && (existing.status !== 'mentioned' || value === 'mentioned')) return
       status.set(id, { status: value, confidence, spans, why })
     }
-    for (const rule of this.ctx.rules) {
-      const { need, negative } = cuesOf(rule)
+    // A rule is read in each of its wordings (its text, then "also written as"); the first that says something decides.
+    const wordings: Array<{ rule: RuleItem; wording: string }> = this.ctx.rules.flatMap((rule) => [rule.text, ...(rule.aliases ?? '').split('|')].filter((wording) => wording.trim()).map((wording) => ({ rule, wording })))
+    for (const { rule, wording } of wordings) {
+      if (status.has(rule.id) && status.get(rule.id)!.status !== 'mentioned') continue
+      const { need, negative } = cuesOf(wording)
       if (need.length === 0) continue
       // The words of a rule must meet in one clause ("planned, risked 150" is not "risk as planned").
       const groups: Tok[][] = [...new Set(this.toks.map((tok) => tok.clause))].map((clause) => this.toks.filter((tok) => tok.clause === clause))

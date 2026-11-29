@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { buildDictionary, Speller } from '@shared/spelling'
+import { defaultJournalConfig } from '@shared/trades/defaults'
+import { readerContext } from '@shared/trades/reader/context'
 import { defaultContext, readEntry, type ReaderContext, type Suggestion } from '@shared/trades/reader/read'
+import type { Entry, JournalConfig } from '@shared/trades/types'
 
 export const speller = new Speller(buildDictionary(readFileSync(resolve(__dirname, '../../../src/shared/words/en-US.txt'), 'utf8')))
 
@@ -21,4 +24,9 @@ export function line(text: string, suggestion: Suggestion): string {
 
 export function reading(text: string, ctx: ReaderContext = context()): string[] {
   return readEntry(text, ctx).suggestions.map((suggestion) => line(text, suggestion))
+}
+
+/** The same moment through the journal's own door: a config's lists, adapted for the reader. */
+export function journalContext(config: JournalConfig = defaultJournalConfig(), history: Entry[] = [], patch: Partial<ReaderContext> = {}): ReaderContext {
+  return { ...readerContext(config, history, NOW, speller), today: '2026-11-28', ...patch }
 }
