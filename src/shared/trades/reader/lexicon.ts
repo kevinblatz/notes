@@ -265,8 +265,18 @@ export const MISTAKE_REGRET_NOT: Record<string, string> = {
   'cut-early': 'held|held it|held on|held longer|held the runner|let it run|let it ride|let it play out|stayed in|trusted it|trusted the trade'
 }
 export const REGRET_NOT_NEXT = 'off|back|my|the|a|for|until|til|till|out'
-/** "moved stop to be": managing the trade, not the mistake. */
+/** "moved stop to be": managing the trade, not the mistake. A stop-out told after it is breakeven, unless a loss is told in figures. */
 export const STOP_TO_BE = 'to be|to breakeven|to break even|to b/e|to entry|up to be|to my entry'
+/**
+ * An R said as the point where the trade was managed, not its result: after one of `prev`
+ * ("trailed my stop to be after 1r", "once 2r"), or after "at" when the stop was moved (`verbs`)
+ * to one of `movedTo` just before ("moved to be at 1r").
+ */
+export const R_MANAGED = {
+  prev: 'after|once|past|beyond',
+  movedTo: 'be|breakeven|entry|b/e',
+  verbs: 'moved|move|moving|trailed|trail|trailing|put|dragged|pulled|bumped'
+}
 
 /** A rule a new journal starts with. The reader only needs `id`, `text` and `aliases`. */
 export interface DefaultRule extends RuleItem {
@@ -323,7 +333,7 @@ export const OUTCOME = {
   win: "winner|won|win|tp hit|hit tp|hit my tp|hit target|hit my target|target hit|hit the target|full tp|took profit|took profits|tp'd|tpd|tped|tp'ed|paid|printed|banked|worked|worked out|played out|green|closed green|hit tp1|tp1 hit|tp2 hit|hit tp2|ran to target|ran to tp|reached target",
   loss: "stopped out|got stopped|was stopped|stopped for|stopped on|stop hit|hit my stop|hit stop|hit the stop|sl hit|hit sl|full stop|loser|loss|lost|took the l|took an l|took a l|didn't work|red|closed red|full loss|stop out|stopout|wicked out|got wicked out|tagged my stop|tagged the stop|stopped me|stopped me out",
   breakeven:
-    "breakeven|break even|b/e|scratch|scratched|stopped out at be|stopped at be|stopped out at breakeven|stopped at breakeven|got stopped at be|got stopped out at be|stopped out be|got out at be|out at be|closed at be|be trade|went be|ended be|be'd|at be|at breakeven|for be"
+    "breakeven|break even|b/e|scratch|scratched|stopped out at be|stopped at be|stopped out at breakeven|stopped at breakeven|got stopped at be|got stopped out at be|stopped out be|got out at be|out at be|closed at be|be trade|went be|ended be|be'd|at be|at breakeven|for be|stopped at entry|got stopped at entry|stopped out at entry|got stopped out at entry|stopped at my entry|out at entry|closed at entry|out for nothing"
 }
 /** "green candle", "red folder", "win rate", "loss limit": not how the trade went. */
 export const NOT_OUTCOME_NEXT = 'candle|candles|folder|news|rate|limit|day|days|week|on|streak|line|zone'
@@ -341,6 +351,12 @@ export const FIGURATIVE_RESULT_PREV = "which is|which was|that's|thats|that is|a
  * word stands before the first R, one of the second before the other.
  */
 export const PARTIAL_HALF = { first: 'half', rest: 'rest|runner|runners|remainder|half|other' }
+/**
+ * A part taken off in profit (`profit`), then the rest (`rest`): "got tp1 then be on the runner",
+ * "took partials at 2r and the runner got stopped at entry" are a win (offered); "took half at 1r
+ * then the rest got stopped out" leaves both the result and its R unsaid.
+ */
+export const PARTIAL_REST = { profit: 'tp1|partial|partials|half|trimmed|trim|scaled', rest: 'rest|runner|runners|remainder' }
 /** "out at +1.8r when it tagged the asia high": after an exit, these lead in the level it was taken off at, which is no sweep before the entry. */
 export const EXIT_LEVEL_LINKS = 'when|once|as|until|til|till|where'
 /** ...unless "then" leads the link in, or one of these follows: "got out, then when it swept the low i re entered" (a sweep before the next entry). "re" counts before entered or entry. */

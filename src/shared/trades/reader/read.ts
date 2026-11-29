@@ -212,7 +212,12 @@ const S = {
   notYetPrev: set(LX.CONFLUENCE_NOT_YET.prev),
   notYetNext: set(LX.CONFLUENCE_NOT_YET.next),
   notYetEntry: set(LX.CONFLUENCE_NOT_YET.entry),
-  reentry: set(LX.REENTRY_WORDS)
+  reentry: set(LX.REENTRY_WORDS),
+  rTriggerPrev: set(LX.R_MANAGED.prev),
+  stopMovedTo: set(LX.R_MANAGED.movedTo),
+  stopMoveVerbs: set(LX.R_MANAGED.verbs),
+  partialProfit: set(LX.PARTIAL_REST.profit),
+  partialRest: set(LX.PARTIAL_REST.rest)
 }
 const wordLists = (list: string): string[][] => list.split('|').map((phrase) => phrase.split(' '))
 const SESSION_AHEAD_NEXT = wordLists(LX.SESSION_AHEAD_NEXT)
@@ -1428,7 +1433,9 @@ class Read {
         // "held for the 3r target": the plan again, unless it was reached ("hit the 3r target").
         const namedAfter = !!after && PLAN.has(after.norm) && !this.prevIn(i, new Set(['hit', 'got', 'reached', 'made', 'banked']), 2)
         const planned = !afterOutcome && num.sign === 0 && ((!!one && PLAN.has(one.norm)) || (!!one && !!two && ['was', 'is', 'of', 'at', 'a', 'the', 'like'].includes(one.norm) && PLAN.has(two.norm)) || namedAfter)
-        if (real && !planned) this.rValues.push({ tok, value: num.sign === -1 ? -num.value : num.value, signed: num.sign !== 0 })
+        // "trailed my stop to be after 1r", "moved to be at 1r": where the trade was managed, not how it ended.
+        const managed = num.sign === 0 && !!one && (S.rTriggerPrev.has(one.norm) || (one.norm === 'at' && !!this.prevIn(i, S.stopMovedTo, 3) && this.clauseToks(i).some((other) => other.i < i && S.stopMoveVerbs.has(other.norm))))
+        if (real && !planned && !managed) this.rValues.push({ tok, value: num.sign === -1 ? -num.value : num.value, signed: num.sign !== 0 })
         continue
       }
       if (num.kind === 'date') {
@@ -2516,6 +2523,12 @@ class Read {
       if (usedR.has(r.tok.i) || !r.signed) continue
       list.push({ outcome: r.value > 0 ? 'win' : r.value < 0 ? 'loss' : 'breakeven', toks: [r.tok.i], r: r.value })
     }
+    // "trailed my stop to be ... and it tagged me out": a stop-out after the stop went to entry is breakeven,
+    // unless a loss is told in figures.
+    const movedAt = this.stopMovedToEntry()
+    if (movedAt !== null && !this.rValues.some((r) => r.value < 0) && !this.moneyValues.some((item) => item.cents < 0)) {
+      for (const item of list) if (item.outcome === 'loss' && item.toks[0]! > movedAt && item.r === null) item.outcome = 'breakeven'
+    }
     // "stopped out at be" in one clause is one trade: breakeven wins over the stop.
     const AGAIN = new Set(['second', 'another', 'again', 'then', 're-entered', 'reentered', 'next', 'also', 'twice', 'both', 'first', 'third', '2nd', '3rd', 'other', 'last', 're', 'revenge', 'flipped'])
     const merged: Evidence[] = []
@@ -2533,6 +2546,20 @@ class Read {
       } else merged.push(item)
     }
     return merged
+  }
+
+  /** Where "moved / trailed my stop to be" is said as done (STOP_TO_BE after a stop word and a move verb), or null. */
+  stopMovedToEntry(): number | null {
+    const phrases = LX.STOP_TO_BE.split('|').map((phrase) => phrase.split(' '))
+    for (let i = 0; i < this.toks.length; i++) {
+      if (!S.stopCues.has(this.toks[i]!.norm) || !this.real(i)) continue
+      const verb = this.prevIn(i, S.stopMoveVerbs, 3) ?? this.nextIn(i, S.stopMoveVerbs, 1)
+      if (!verb || this.mod(verb.i) !== 'fact') continue
+      let at = i + 1
+      if (this.toks[at] && S.stopMoveVerbs.has(this.toks[at]!.norm)) at++
+      if (phrases.some((phrase) => phrase.every((part, offset) => this.toks[at + offset]?.norm === part && this.toks[at + offset]!.sentence === this.toks[i]!.sentence))) return i
+    }
+    return null
   }
 
   /** A breakeven phrase that only names a place ("at be"), straight after the stop: the stop was moved there. */
@@ -2701,9 +2728,29 @@ class Read {
     return { value: r.value, sure: !loss && !!this.prevIn(i, new Set(['for', 'got', 'hit']), 3) }
   }
 
+  /** A part taken off in profit, then what became of the rest (PARTIAL_REST): flat, or stopped out. Null when the words do not tell both. */
+  partialThenRest(evidence: Evidence[]): { flat: boolean; spans: Span[] } | null {
+    const profit = this.toks.find((tok, i) => S.partialProfit.has(tok.norm) && this.real(i))
+    if (!profit) return null
+    const rest = this.toks.find((tok, i) => i > profit.i && S.partialRest.has(tok.norm) && this.real(i))
+    if (!rest) return null
+    if (evidence.some((item) => item.outcome === 'win' && item.toks[0]! > rest.i)) return null
+    const flatSaid = evidence.find((item) => item.outcome === 'breakeven' && item.toks[0]! > profit.i)
+    const flatWord = this.toks.find((tok) => tok.clause === rest.clause && Math.abs(tok.i - rest.i) <= 3 && S.bePlace.has(tok.norm) && ['be', 'breakeven', 'b/e', 'entry'].includes(tok.norm) && this.real(tok.i))
+    const lost = evidence.find((item) => item.outcome === 'loss' && item.toks[0]! > profit.i)
+    if (flatSaid || flatWord) {
+      const at = flatSaid ? this.span(Math.min(...flatSaid.toks), Math.max(...flatSaid.toks)) : this.span(flatWord!.i)
+      return { flat: true, spans: [this.span(profit.i), this.span(rest.i), at].sort((a, b) => a.from - b.from).filter((span, index, all) => index === 0 || span.from >= all[index - 1]!.to) }
+    }
+    return lost ? { flat: false, spans: [] } : null
+  }
+
   /** "tp1 hit, runner stopped at be": one trade taken off in parts. */
   partials(): boolean {
-    return this.toks.some((tok, i) => ['runner', 'runners', 'partial', 'partials', 'tp1', 'tp2', 'trimmed', 'scaled'].includes(tok.norm) && this.real(i))
+    if (this.toks.some((tok, i) => ['runner', 'runners', 'partial', 'partials', 'tp1', 'tp2', 'trimmed', 'scaled'].includes(tok.norm) && this.real(i))) return true
+    // "took half at 1r then the rest got stopped at entry": one trade in two parts (PARTIAL_HALF).
+    const half = this.toks.find((tok, i) => S.halfFirst.has(tok.norm) && this.real(i))
+    return !!half && this.toks.some((tok, i) => i > half.i && S.halfRest.has(tok.norm) && this.real(i))
   }
 
   /**
@@ -2714,12 +2761,14 @@ class Read {
     if (this.isRun || evidence.some((item) => item.outcome === 'loss')) return false
     const rs = this.rValues
     const first = rs.find((r) => r.value > 0 && !!this.prevIn(r.tok.i, S.halfFirst, 5))
-    if (!first || rs.length > 2) return false
+    if (!first || rs.length > 3) return false
     const second = rs.find((r) => r !== first && r.tok.i > first.tok.i && r.value > 0 && !!this.prevIn(r.tok.i, S.halfRest, 5)) ?? null
     const flat = evidence.find((item) => item.outcome === 'breakeven' && item.toks[0]! > first.tok.i) ?? null
-    if ((second === null) === (flat === null) || rs.length !== (second ? 2 : 1)) return false
-    const spans = [this.span(first.tok.i), second ? this.span(second.tok.i) : this.span(Math.min(...flat!.toks), Math.max(...flat!.toks))]
     const blend = Math.round(((first.value + (second ? second.value : 0)) / 2) * 100) / 100
+    // "took half at 1r then the rest got stopped at entry. so +.5r": the two together, said by him as well.
+    const total = rs.find((r) => r !== first && r !== second && r.tok.i > first.tok.i && r.value > 0 && Math.abs(r.value - blend) < 0.005) ?? null
+    if ((second === null) === (flat === null) || rs.length !== (second ? 2 : 1) + (total ? 1 : 0)) return false
+    const spans = [this.span(first.tok.i), second ? this.span(second.tok.i) : this.span(Math.min(...flat!.toks), Math.max(...flat!.toks)), ...(total ? [this.span(total.tok.i)] : [])]
     this.add('outcome', 'win', 'win', 'Win (partials)', second && [first, second].every((r) => this.mod(r.tok.i) === 'fact') ? 'high' : 'medium', spans, 'partials')
     this.add('r', String(Math.round(blend * 100)), blend, `+${blend}R (half at ${first.value}R, half at ${second ? `${second.value}R` : 'breakeven'})`, 'medium', spans, 'partials:sum of the halves')
     return true
@@ -2774,6 +2823,13 @@ class Read {
         const r = this.rValues[0]!
         this.add('r', String(Math.round(r.value * 100)), r.value, `${r.value > 0 ? '+' : ''}${r.value}R`, r.signed ? 'high' : 'medium', [this.span(r.tok.i)], 'r')
       }
+      return
+    }
+    // "got tp1 then be on the runner", "took half at 1r then the rest got stopped out": a part taken in
+    // profit and the rest flat is a win (offered); the rest stopped out leaves the whole unknown.
+    const rest = this.isRun ? null : this.partialThenRest(evidence)
+    if (rest) {
+      if (rest.flat) this.add('outcome', 'win', 'win', 'Win (partials)', 'medium', rest.spans, 'partials')
       return
     }
     const several = evidence.length >= 2 || this.isRun
