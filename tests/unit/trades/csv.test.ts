@@ -140,14 +140,16 @@ describe('rows', () => {
 
   it('writes no money for something he did not take, as the journal shows none', () => {
     // The accounts and size carried over from the last entry, and the prices he watched.
-    const watched = entry('entry-watched', { missed: true, instrument: 'MES', direction: 'long', entryPrice: 610000, exitPrice: 611000, contracts: 2, legs: [leg('l-carried', 'acct-eval-1'), money(25000, 'acct-eval-2')] })
+    const watched = entry('entry-watched', { missed: true, instrument: 'MES', direction: 'long', entryPrice: 610000, stopPrice: 609500, exitPrice: 611000, contracts: 2, legs: [leg('l-carried', 'acct-eval-1'), money(25000, 'acct-eval-2')] })
     const rows = table([watched])
     expect(rows.map((row) => [row.account, row.net, row['net basis']])).toEqual([
       ['Eval 1', '', 'not taken'],
       ['Eval 2', '', 'not taken']
     ])
     // The facts of what he watched stay.
-    expect(rows[0]).toMatchObject({ missed: 'yes', points: '10', in: '6100', out: '6110' })
+    expect(rows[0]).toMatchObject({ missed: 'yes', points: '10', in: '6100', stop: '6095', out: '6110' })
+    // Nor a result of his own: no R and no outcome, as the Log and the entry page show it.
+    expect(rows[0]).toMatchObject({ R: '', outcome: '' })
   })
 })
 

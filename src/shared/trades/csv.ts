@@ -112,8 +112,9 @@ const COLUMNS: ReadonlyArray<readonly [string, (row: Row) => Cell]> = [
   ['target', ({ data }) => decimal(data.targetPrice)],
   ['out', ({ data }) => decimal(data.exitPrice)],
   ['points', ({ data }) => decimal(pointsOf(data))],
-  ['R', ({ data }) => decimal(realizedR(data))],
-  ['outcome', ({ data, config }) => text(outcomeOf(data, config.profile.breakevenBandR100))],
+  // Something he watched and did not take has no result of his own, as everywhere in the journal.
+  ['R', ({ data }) => decimal(data.missed ? null : realizedR(data))],
+  ['outcome', ({ data, config }) => text(data.missed ? null : outcomeOf(data, config.profile.breakevenBandR100))],
   ['trades in run', ({ data }) => tradesInRun(data)],
   ['winners', ({ data }) => count(data.kind === 'run' ? data.winners : null)],
   ['losers', ({ data }) => count(data.kind === 'run' ? data.losers : null)],
