@@ -369,7 +369,7 @@ describe('a version 1 backup', () => {
 
   it('still imports, and holds no journal', async () => {
     const reader = await BackupReader.open(await v1(tempDir()))
-    expect(reader.journal).toEqual({ entries: [], config: null })
+    expect(reader.journal).toEqual({ entries: [], config: null, unreadable: false })
     const target = new Library(tempDir())
     expect(summarize(target, reader)).toMatchObject({ noteCount: 1, entryCount: 0, trashedEntryCount: 0, overlappingEntries: 0, warnings: [] })
     const result = await importBackup(target, reader, 'replace', APP)
@@ -457,8 +457,8 @@ describe('a backup that cannot be trusted', () => {
       'data.json': JSON.stringify({ notes: [{ id: noteId(1), title: null, content: text('still here'), tags: [], createdAt: 1, updatedAt: 2 }], layout: { rows: [] }, journal: { entries: 'all of them' } })
     })
     const reader = await BackupReader.open(file)
-    expect(reader.warnings).toEqual(['The trade journal in the backup could not be read and will be skipped.'])
-    expect(reader.journal).toEqual({ entries: [], config: null })
+    expect(reader.warnings).toEqual(['The trade journal in the backup could not be read. Your journal here is kept as it is, with Merge or Replace.'])
+    expect(reader.journal).toEqual({ entries: [], config: null, unreadable: true })
     const target = new Library(tempDir())
     await importBackup(target, reader, 'merge', APP)
     reader.close()
@@ -466,18 +466,51 @@ describe('a backup that cannot be trusted', () => {
     target.close()
   })
 
-  it('says what a Replace would do when the journal in a new file cannot be read', async () => {
+  it('says in one line that a Replace keeps the journal when the journal in a new file cannot be read', async () => {
     const file = join(tempDir(), 'm.tnbackup')
     await writeZip(file, { 'manifest.json': manifest(), 'data.json': JSON.stringify({ notes: [], layout: { rows: [] }, journal: { entries: 'all of them' } }) })
     const reader = await BackupReader.open(file)
     const { lib: target } = seed()
-    const words = summarize(target, reader).warnings.join(' ')
+    const warnings = summarize(target, reader).warnings
     reader.close()
-    // The file was made with the journal; it is damaged, not old.
-    expect(words).not.toMatch(/made before the trade journal existed/)
-    expect(words).toMatch(/Replace would leave the journal empty; Merge keeps the entries you have\./)
+    // The file was made with the journal; it is damaged, not old. One line, and it says what Replace does.
+    expect(warnings).toEqual(['The trade journal in the backup could not be read. Your journal here is kept as it is, with Merge or Replace.'])
     target.close()
   })
+
+  for (const [what, journal] of [
+    ['not a journal', { entries: 'all of them' }],
+    ['missing from a version 2 file', undefined]
+  ] as const) {
+    it(`replace keeps the entries, Trash, config and pictures here when the backup's journal is ${what}`, async () => {
+      const { lib: target, shared, entryOnly, trashedOnly } = seed()
+      const before = target.db.listAllEntries()
+      const file = join(tempDir(), 'm.tnbackup')
+      await writeZip(file, {
+        'manifest.json': manifest(),
+        'data.json': JSON.stringify({ notes: [{ id: noteId(7), title: null, content: text('from the backup'), tags: [], createdAt: 1, updatedAt: 2 }], layout: { rows: [] }, journal })
+      })
+      const reader = await BackupReader.open(file)
+      expect(reader.journal.unreadable).toBe(true)
+      const result = await importBackup(target, reader, 'replace', APP)
+      reader.close()
+      // The notes are the backup's...
+      expect(target.listLive().map((n) => n.plainText)).toEqual(['from the backup'])
+      // ...the journal is what was here, every entry exactly as it was (the box's text and Trash too).
+      expect(target.db.listAllEntries()).toEqual(before)
+      expect(target.db.listTrashedEntries().map((e) => e.id)).toEqual([entryId(4)])
+      expect(target.getJournalConfig()).toEqual(SOURCE_CONFIG)
+      // The pictures the entries use are still there, files and all.
+      for (const id of [shared, entryOnly, trashedOnly]) {
+        const row = target.db.getAttachment(id)
+        expect(row).not.toBeNull()
+        expect(target.attachments.hasOriginal(row!)).toBe(true)
+        expect(target.db.isAttachmentReferenced(id)).toBe(true)
+      }
+      expect(result.safetyBackupPath).not.toBeNull()
+      target.close()
+    })
+  }
 
   it('reports an entry picture the archive does not hold and still imports the entry', async () => {
     const file = join(tempDir(), 'm.tnbackup')
