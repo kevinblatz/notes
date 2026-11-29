@@ -1701,6 +1701,14 @@ class Read {
         this.clockRefs.add(i)
         continue
       }
+      // "out 1022 at 21546", "in 1005 @ 21504": the time between the word for getting in or out and the price.
+      const nextNum = this.toks[i + 2]
+      if (clock && !full && before && (S.timeOfEntry.has(before.norm) || S.timeOfExit.has(before.norm) || ['in', 'out'].includes(before.norm)) && after && after.norm === 'at' && nextNum && nextNum.clause === tok.clause && nextNum.kind === 'num' && nextNum.num!.kind === 'plain' && this.plausiblePrice(nextNum.num!.value)) {
+        this.placed.add(i)
+        this.clockRefs.add(i)
+        if (real) this.times.push({ tok, clock, overnight, role: S.timeOfExit.has(before.norm) || before.norm === 'out' ? 'exit' : 'entry' })
+        continue
+      }
       // "1345 entry at 21705": the time, said right before the word for getting in (or out).
       if (clock && !full && after && (S.timeOfEntry.has(after.norm) || S.timeOfExit.has(after.norm)) && ['none', 'level'].includes(cue.role)) {
         this.placed.add(i)
@@ -1878,18 +1886,24 @@ class Read {
     }
     // "long from 21340 to 21388": the price after "to" is where it was taken off. Sure only when it lies on the winning side.
     for (const price of full) {
-      const to = this.prev(price.tok.i)
-      const from = this.prev(price.tok.i, 2)
+      // "es long 6119 → 6131": an arrow from the entry says where it was taken off, as "from ... to" does.
+      const arrow = /→|->|=>|⇒/.test(price.tok.gap) && !!this.prev(price.tok.i) && entries.some((candidate) => candidate.tok.i === price.tok.i - 1)
+      const to = arrow ? price.tok : this.prev(price.tok.i)
+      const from = arrow ? this.prev(price.tok.i) : this.prev(price.tok.i, 2)
       const entry = from ? entries.find((candidate) => candidate.tok.i === from.i) : undefined
       // ... and "short mnq 21555 to 21530": the same, with the entry told by its direction or its market.
-      const withFrom = !!entry && this.prev(entry.tok.i)?.norm === 'from'
+      const withFrom = !!entry && (arrow || this.prev(entry.tok.i)?.norm === 'from')
       const told = withFrom || (!!entry && !!entry.cue && (!!this.hitAt(entry.cue.i, 'dir') || S.entryCues.has(entry.cue.norm)) && entry.tok.i - entry.cue.i <= 3)
-      if (price.role !== 'none' || !to || to.norm !== 'to' || !entry || !told || !this.real(price.tok.i)) continue
+      if (price.role !== 'none' || !to || (to.norm !== 'to' && !arrow) || !entry || !told || !this.real(price.tok.i)) continue
       const losing = this.direction === null || (this.direction === 'long' ? price.value <= entry.value : price.value >= entry.value)
       if (!withFrom) {
         // Without "from" it may be the plan as well ("long es 6100 to 6120 was the plan but got stopped"):
         // never against the result that is told, and sure only beside a win that is.
-        const said = (outcome: string): boolean => this.hits.some((hit) => hit.type === 'outcome' && hit.id === outcome && this.real(hit.start))
+        // A win told in words, or in figures: "+400 on the trade", "+2r".
+        const said = (outcome: string): boolean =>
+          this.hits.some((hit) => hit.type === 'outcome' && hit.id === outcome && this.real(hit.start)) ||
+          (outcome === 'win' && (this.rValues.some((r) => r.signed && r.value > 0) || this.moneyValues.some((item) => item.signed && item.cents > 0))) ||
+          (outcome === 'loss' && (this.rValues.some((r) => r.signed && r.value < 0) || this.moneyValues.some((item) => item.signed && item.cents < 0)))
         const after = this.next(price.tok.i)
         if ((!losing && (said('loss') || said('breakeven'))) || (after && ['was', 'is', 'as'].includes(after.norm))) continue
         price.role = 'exit'
@@ -1977,6 +1991,13 @@ class Read {
       let cueAt = i
       for (let step = 1; step <= 4 && !time.role; step++) {
         const tok = this.prev(i, step)
+        // "in at 21504 at 1005": the time of the price said just before it.
+        const price = tok && tok.kind === 'num' && step <= 2 ? this.prices.find((candidate) => candidate.tok.i === tok.i && (candidate.role === 'entry' || candidate.role === 'exit')) : undefined
+        if (price) {
+          role = price.role === 'exit' ? 'exit' : 'entry'
+          cueAt = tok!.i
+          break
+        }
         if (!tok || tok.kind === 'num') break
         if (EXIT_BEFORE.has(tok.norm) || (tok.norm === 'hit' && [this.prev(tok.i)?.norm, this.next(tok.i)?.norm].some((word) => !!word && (S.targetCues.has(word) || S.stopCues.has(word))))) {
           role = 'exit'

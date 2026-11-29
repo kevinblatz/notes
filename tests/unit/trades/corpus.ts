@@ -1582,7 +1582,7 @@ export const CORPUS: Case[] = [
       'high instrument:NQ «nq»',
       'high direction:long «long»',
       'high session:london «london»',
-      'medium entryTime:03:30 «330 am»',
+      'high entryTime:03:30 «330 am»',
       'high entryPrice:2148000 «long nq 21480»',
       'high contracts:1 «1 con»',
     ],
