@@ -1516,7 +1516,9 @@ class Read {
         if (S.moneyUp.has(word) && !(word === 'up' && sawTo)) return { role: 'money+', cue: tok, near, sawAt }
         if (S.moneyDown.has(word) && !(word === 'down' && sawTo)) return { role: 'money-', cue: tok, near, sawAt }
         if (S.moveVerbs.has(word) && sawTo) return { role: 'reached', cue: tok, near, sawAt }
-        if (S.exitCues.has(word) && (sawAt || step === 1 || word !== 'out')) return { role: 'exit', cue: tok, near, sawAt }
+        // "out like 6105", "out around 6105": only a rough word between.
+        const roughOnly = step === 2 && S.roughPrev.has(this.prev(i)?.norm ?? '')
+        if (S.exitCues.has(word) && (sawAt || step === 1 || roughOnly || word !== 'out')) return { role: 'exit', cue: tok, near, sawAt }
         if (S.entryCues.has(word) && !(['in', 'got', 'took', 'chased', 'jumped', 'hopped'].includes(word) && !sawAt && !(word === 'in' && step === 1))) return { role: 'entry', cue: tok, near, sawAt }
         if (word === 'pnl' || word === 'p&l' || word === 'p/l' || word === 'ended' || word === 'finished') return { role: 'money', cue: tok, near, sawAt }
       } else if (S.exitCues.has(word) || S.entryCues.has(word) || S.moveVerbs.has(word) || S.narrativeVerbs.has(word)) break
@@ -2441,9 +2443,11 @@ class Read {
       const failed = around.find((tok) => S.copierFailed.has(tok.norm) && asTyped(tok.i))
       // "the copier, which usually works fine, missed eval 2": the copier earlier in the sentence is the subject
       // of a failure word that opens its own clause.
-      const opens = (tok: Tok | undefined): boolean => !!tok && (tok.i === 0 || this.toks[tok.i - 1]!.clause !== tok.clause)
-      const copier = this.toks.find((tok) => tok.clause === clause && S.copier.has(tok.norm)) ?? (opens(failed) ? this.toks.find((tok) => tok.sentence === this.toks[ref.start]!.sentence && tok.i < failed!.i && S.copier.has(tok.norm)) : undefined)
       const denied = around.find((tok) => S.copierActs.has(tok.norm) && this.mod(tok.i) === 'neg')
+      const opens = (tok: Tok | undefined): boolean => !!tok && (tok.i === 0 || this.toks[tok.i - 1]!.clause !== tok.clause)
+      // ... or of an act denied there ("copier, as usual, didnt fire on PA2").
+      const verb = opens(failed) ? failed : denied && opens(this.toks[denied.i - 1]) && NEG_WORDS.has(this.toks[denied.i - 1]!.norm.replace(/^didnt$/, "didn't")) ? denied : undefined
+      const copier = this.toks.find((tok) => tok.clause === clause && S.copier.has(tok.norm)) ?? (verb ? this.toks.find((tok) => tok.sentence === this.toks[ref.start]!.sentence && tok.i < verb.i && S.copier.has(tok.norm)) : undefined)
       const copyDenied = around.find((tok) => S.copyVerbs.has(tok.norm) && (this.mod(tok.i) === 'neg' || (this.prev(tok.i)?.norm === 'to' && S.copierFailed.has(this.prev(tok.i, 2)?.norm ?? '') && asTyped(tok.i - 2))))
       const skip = around.find((tok) => tok.i < ref.start && S.skipVerbs.has(tok.norm) && asTyped(tok.i))
       const leave = around.find((tok) => tok.i < ref.start && S.leaveVerbs.has(tok.norm) && asTyped(tok.i) && this.toks.some((other) => other.clause === clause && other.i > tok.i && other.i <= ref.end + 1 && S.leaveParticles.has(other.norm) && (other.i === tok.i + 1 || other.i === ref.end + 1)))
@@ -3386,7 +3390,9 @@ class Read {
         })
         if (!ok) continue
         const stopAt = matched.find((tok) => concept(tok.norm) === 'stop')
-        if (stopAt && need.includes('move') && LX.STOP_TO_BE.split('|').some((phrase) => phrase.split(' ').every((part, offset) => this.toks[stopAt.i + 1 + offset]?.norm === part))) continue
+        // "moved my stop to be", "sl moved to be": managing the trade, not moving the stop away.
+        const toBeAt = stopAt && S.stopMoveVerbs.has(this.toks[stopAt.i + 1]?.norm ?? '') ? stopAt.i + 2 : (stopAt?.i ?? 0) + 1
+        if (stopAt && need.includes('move') && LX.STOP_TO_BE.split('|').some((phrase) => phrase.split(' ').every((part, offset) => this.toks[toBeAt + offset]?.norm === part))) continue
         const mods = matched.map((tok) => ((this.flags[tok.i] ?? 0) & GENERAL ? 'general' : this.mod(tok.i)))
         const order: Modality[] = ['general', 'cfneg', 'cf', 'neg', 'missed', 'almost', 'hyp', 'hedge', 'fact']
         const mod = order.find((candidate) => mods.includes(candidate))!
