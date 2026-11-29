@@ -68,6 +68,36 @@ describe('never invents', () => {
     }
   })
 
+  it('never fills a setup, a direction or a price at high with a hedge before it in its clause', () => {
+    // "think it was a silver bullet", "i think i went short around 6100", "prob a judas swing": offered at most.
+    // A hedge that a closer follows ("idk either way i longed it") is about what came before.
+    const HEDGE = [['think'], ['maybe'], ['prob'], ['probably'], ['pretty', 'sure'], ['kinda'], ['not', 'sure'], ['idk']]
+    const CLOSERS = new Set(['either', 'regardless', 'anyway', 'anyways', 'whatever', 'but'])
+    const FIELDS = new Set<Field>(['setup', 'direction', 'entryPrice', 'stopPrice', 'targetPrice', 'exitPrice'])
+    for (const { item, result } of all) {
+      const tokens = readTokens(item.text, context(item.ctx ?? {}))
+      let cursor = 0
+      const at = tokens.map((token) => {
+        const from = item.text.indexOf(token.text, cursor)
+        cursor = from + token.text.length
+        return from
+      })
+      for (const suggestion of result.suggestions) {
+        if (!FIELDS.has(suggestion.field) || suggestion.confidence !== 'high') continue
+        const start = suggestion.spans[0]!.from
+        const first = at.findIndex((from) => from >= start)
+        if (first < 0) continue
+        const clause = tokens[first]!.clause
+        for (let i = first - 1; i >= 0 && tokens[i]!.clause === clause; i--) {
+          const hedge = HEDGE.find((words) => words.every((word, offset) => tokens[i + offset]?.norm === word))
+          if (!hedge) continue
+          const after = tokens[i + hedge.length]
+          expect(!!after && after.clause === clause && CLOSERS.has(after.norm), `${item.name}: ${suggestion.key} is filled after "${hedge.join(' ')}"`).toBe(true)
+        }
+      }
+    }
+  })
+
   it('reads nothing from nothing', () => {
     for (const text of ['', '   ', 'lol', 'ok', '🔥🔥', 'idk', '...', 'thanks', 'shit']) expect(readEntry(text, context()).suggestions, text).toEqual([])
   })
