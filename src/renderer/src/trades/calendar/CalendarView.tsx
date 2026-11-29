@@ -81,9 +81,10 @@ interface CellProps {
   focused: boolean
   selected: boolean
   onPick: (day: DayKey) => void
+  onFocusDay: (day: DayKey) => void
 }
 
-function DayCell({ cell, unit, tint, tintKind, hasLog, today, focused, selected, onPick }: CellProps) {
+function DayCell({ cell, unit, tint, tintKind, hasLog, today, focused, selected, onPick, onFocusDay }: CellProps) {
   const figure = dayFigure(cell, unit)
   return (
     <div
@@ -96,6 +97,9 @@ function DayCell({ cell, unit, tint, tintKind, hasLog, today, focused, selected,
       data-day={cell.day}
       data-testid="calendar-day"
       onClick={() => onPick(cell.day)}
+      onFocus={() => {
+        if (!focused) onFocusDay(cell.day)
+      }}
     >
       <span className="cal-cell-top" aria-hidden="true">
         <span className="cal-date num">{Number(cell.day.slice(8, 10))}</span>
@@ -288,6 +292,7 @@ export function CalendarView() {
                   focused={cell.day === focusDay}
                   selected={showPane && cell.day === selected}
                   onPick={pick}
+                  onFocusDay={setFocusDay}
                 />
               ))}
               <WeekCell week={week} unit={unit} />

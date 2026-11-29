@@ -10,7 +10,7 @@
  *
  * The day's entries are the Calendar's: the lens's accounts and filters, not its period.
  */
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Chip } from '../ui/Chip'
 import { realStartMin, labelOf, netOf, tradeR, type QueryContext } from '@shared/trades/query'
 import type { DayKey, Entry } from '@shared/trades/types'
@@ -183,11 +183,17 @@ function DayReview({ day }: { day: DayKey }) {
   const [saving, setSaving] = useState(false)
   const form = useRef<HTMLFormElement>(null)
   const opener = useRef<HTMLButtonElement>(null)
+  const returnFocus = useRef(false)
   const close = (): void => {
+    returnFocus.current = true
     setOpen(false)
-    // Back to the button that opened it, which is there again once the form has gone.
-    requestAnimationFrame(() => opener.current?.focus())
   }
+  // Back to the button that opened it, which is there again once the form has gone.
+  useEffect(() => {
+    if (open || !returnFocus.current) return
+    returnFocus.current = false
+    opener.current?.focus()
+  }, [open])
   useEscape(open && !saving, close)
 
   const save = async (): Promise<void> => {
