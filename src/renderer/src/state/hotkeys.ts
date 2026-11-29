@@ -48,10 +48,16 @@ export function endInlineTyping(): void {
 /** True when the hotkey's press was answered by the Log's own box, so no second box opens over it. */
 function focusInlineBox(token: number): boolean {
   const state = getState()
-  if (state.capture || state.tab !== 'trades' || state.panel || overlayDepth() > 0) return false
+  if (state.capture || state.tab !== 'trades') return false
+  const before = document.activeElement
+  // Pressed again with the caret already in the Log's box: it stays there, in the same session.
+  if (inlineTyping && before instanceof HTMLElement && before.matches('[data-capture-input="inline"]')) {
+    inlineTyping = { token }
+    return true
+  }
+  if (state.panel || overlayDepth() > 0) return false
   const actions = journalIfLoaded()
   if (!actions) return false
-  const before = document.activeElement
   if (!actions.focusBox()) return false
   // Pressed again while already there: where the keyboard goes back to stays as first remembered.
   if (!inlineTyping) returnFocusTo = before

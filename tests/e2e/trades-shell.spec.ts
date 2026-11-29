@@ -8,7 +8,7 @@
  */
 import type { ElectronApplication, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { board, collectConsoleErrors, editorBody, focusView, noteByText, notes, storedNotes, writeNote } from './helpers'
+import { board, collectConsoleErrors, copyImageToClipboard, editorBody, focusView, makePng, noteByText, notes, storedNotes, writeNote } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched, type LaunchOptions } from './launch'
 import {
   boxInput,
@@ -35,7 +35,7 @@ interface Handle extends JournalHandle {
   windows: { hide: () => void; show: (focus: boolean) => void; isShown: () => boolean }
   shortcuts: { trigger: (id: string) => boolean }
   hotkeys: { record: { lastHandBack: string | null } }
-  testHooks: { failSaves: boolean }
+  testHooks: { failSaves: boolean; desktopSources: Array<{ id: string; name: string; display_id?: string; png: string }> | null }
   setNow: (ms: number) => void
 }
 
@@ -393,6 +393,69 @@ test('filters in force show as chips under the strip: one can be removed, or all
   await expect(page.getByTestId('filter-row')).toHaveCount(0)
   await expect(logRows(page)).toHaveCount(3)
   await expect.poll(async () => (await storedConfig(app)).ui.lens.filters).toEqual([])
+})
+
+test('pictures: a pasted picture goes onto the entry page showing, else into the box’s draft; the app’s own snapshot follows the same rule', async () => {
+  const { app, page } = await start()
+  await setNow(app, FRIDAY_MORNING)
+  const [openId, scoredId] = await seedJournal(app, [wordsEntry('still open, no result'), scoredTrade('closed for a win', 200, 20_000, { loggedAt: FRIDAY_MORNING + 60_000 })])
+  await openTrades(page)
+  const shotsOf = async (id: string) => (await storedLog(app)).find((entry) => entry.id === id)!.data.shots
+  const images = (): Promise<number> => app.evaluate(() => (globalThis as unknown as { __tnTest: { library: { db: { listAttachments: () => unknown[] } } } }).__tnTest.library.db.listAttachments().length)
+
+  // On an entry's page: onto that entry. Role on arrival: 'entry' while it has no result, 'after' once it has.
+  await logRows(page).filter({ hasText: 'still open' }).click()
+  await expect(page.getByTestId('entry-page')).toBeVisible()
+  await copyImageToClipboard(app, makePng(640, 360, [40, 160, 150]))
+  await page.keyboard.press('Control+v')
+  await expect.poll(async () => (await shotsOf(openId!)).map((shot) => [shot.role, shot.width, shot.height])).toEqual([['entry', 640, 360]])
+  await page.keyboard.press('Escape')
+  await logRows(page).filter({ hasText: 'closed for a win' }).click()
+  await expect(page.getByTestId('entry-page')).toBeVisible()
+  await copyImageToClipboard(app, makePng(320, 200, [200, 60, 60]))
+  await page.keyboard.press('Control+v')
+  await expect.poll(async () => (await shotsOf(scoredId!)).map((shot) => shot.role)).toEqual(['after'])
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('entry-page')).toHaveCount(0)
+
+  // With no page showing: into the box's draft, which a picture alone is enough to make.
+  expect(await storedDraft(app)).toBeNull()
+  await boxInput(page).click()
+  await copyImageToClipboard(app, makePng(300, 200, [90, 90, 200]))
+  await page.keyboard.press('Control+v')
+  await expect.poll(async () => (await storedDraft(app))?.data.shots.length).toBe(1)
+  expect((await storedDraft(app))!.data).toMatchObject({ draft: true, rawText: '', shots: [{ role: 'entry', caption: '', width: 300, height: 200 }] })
+  // Each picture is one managed image file; the entries only refer to them.
+  expect(await images()).toBe(3)
+
+  // The app's own chart snapshot goes to today's session log, and onto the draft too while the box is in use.
+  const chart = makePng(800, 450, [40, 160, 150]).toString('base64')
+  await app.evaluate((_electron, png) => {
+    ;(globalThis as unknown as { __tnTest: Handle }).__tnTest.testHooks.desktopSources = [{ id: 'window:42:0', name: 'ES1! 6,123.25 ▲ +0.35% Unnamed - Google Chrome', png }]
+  }, chart)
+  await press(app, 'snapshot')
+  await expect.poll(async () => (await storedDraft(app))?.data.shots.length).toBe(2)
+  const snapshot = (await storedDraft(app))!.data.shots[1]!
+  expect(snapshot).toMatchObject({ role: 'entry', width: 800, height: 450 })
+  expect(snapshot.caption).toContain('ES1! 6,123.25')
+  await expect(page.locator('.toast').filter({ hasText: 'Chart snapshot added to today’s log and to this entry' })).toBeVisible()
+  await expect.poll(async () => (await storedNotes(app)).length).toBe(1)
+
+  // Back on Notes the snapshot goes to the log only.
+  await page.keyboard.press('Control+1')
+  await press(app, 'snapshot')
+  await expect.poll(images).toBe(5)
+  await page.waitForTimeout(400)
+  expect((await storedDraft(app))!.data.shots).toHaveLength(2)
+
+  // Enter with only pictures in the box still makes an entry: a picture alone is complete.
+  await page.keyboard.press('Control+2')
+  await boxInput(page).click()
+  await page.keyboard.type('two charts')
+  await page.keyboard.press('Enter')
+  await expect(logRows(page)).toHaveCount(3)
+  await expect.poll(async () => (await storedLog(app)).find((entry) => entry.data.rawText === 'two charts')?.data.shots.length).toBe(2)
+  expect(await storedDraft(app)).toBeNull()
 })
 
 // ---------------------------------------------------------------- budgets
