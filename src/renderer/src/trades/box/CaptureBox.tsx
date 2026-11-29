@@ -174,7 +174,8 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
     const filled = plan.filled.length
     const label = filledLabel(filled)
     // His words first (and what they no longer say taken out); then the fill, as the one step Undo takes back.
-    let saved = updateEntry(id, (data) => (data === base ? plan.saved : read(data).saved))
+    // Changed words are a step of their own: Ctrl+Z on an earlier fill must not take them back under its label.
+    let saved = updateEntry(id, (data) => (data === base ? plan.saved : read(data).saved), base.rawText !== typed ? { undoLabel: 'Edit your words' } : {})
     if (plan.fills) saved = updateEntry(id, (data) => (data === plan.saved ? plan.data : read(data).data), filled > 0 ? { undoLabel: label } : {})
     flashKeys(id, plan.filled.map((suggestion) => suggestion.key))
     const text = typed.trim() === '' ? 'Saved your picture.' : receiptLine(filled, plan.withdrawn.length, again)

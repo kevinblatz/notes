@@ -737,3 +737,22 @@ test('Undo on the receipt after another entry was trashed: the fills go, the rec
   await page.waitForTimeout(400)
   expect((await storedLog(app)).find((entry) => entry.id === id)?.data.instrument).toBeNull()
 })
+
+test('words added to a receipt are a step of their own: Ctrl+Z takes them back first, and the first fill after', async () => {
+  const { app, page } = await openJournal({ accounts: true })
+  await log(page, 'long mes 6104 stop 6096')
+  const id = await page.getByTestId('capture-box').getAttribute('data-receipt')
+  const stored = async () => (await storedLog(app)).find((entry) => entry.id === id)!.data
+  await expect.poll(async () => (await stored()).instrument).toBe('MES')
+  await boxInput(page).press('End')
+  await page.keyboard.insertText(' ok')
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => (await stored()).rawText).toBe('long mes 6104 stop 6096 ok')
+  await page.getByTestId('receipt-done').click()
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await stored()).rawText).toBe('long mes 6104 stop 6096')
+  expect((await stored()).instrument).toBe('MES')
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await stored()).instrument).toBeNull()
+  expect((await stored()).rawText).toBe('long mes 6104 stop 6096')
+})
