@@ -410,6 +410,11 @@ export const MONEY_NEUTRAL = 'pnl|p&l|p/l|total|result|finished|ended|closed|for
 /** Dollars that are not the result of the trade. */
 /** After an amount these make it the running total of a longer stretch, not this entry's result: "up 2100 on the week". */
 export const MONEY_PERIOD_NEXT = 'on the week|for the week|this week|on the month|for the month|this month|on the year|for the year|this year|wtd|mtd|ytd|all time|overall this'
+/** The same said before it, up to five words back and with no word for the day between: "week total is +2400", "on the month im up 3k". */
+export const MONEY_PERIOD_PREV = 'week|weekly|month|monthly|year|yearly|wtd|mtd|ytd|lifetime'
+export const MONEY_DAY_WORDS = 'today|day|session|trade|morning|afternoon'
+/** Earlier in the clause of an amount these make it the price of something bought: "bought a new 100k eval for 150 bucks". */
+export const PURCHASE_VERBS = 'bought|purchased|spent|renewed|subscribed|buying|ordered'
 export const NOT_PNL = 'balance|drawdown|dd|limit|need|needed|away|pass|passing|payout|payouts|buffer|trailing|threshold|withdraw|withdrew|withdrawal|target|goal|fee|fees|comms|commission|commissions|reset|account|max'
 /**
  * The same said after the amount: "$1500 payout", "800 from the trailing dd", "500 away from passing".

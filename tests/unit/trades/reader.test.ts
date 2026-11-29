@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { readEntry, readTokens, reconcile, type Field, type Provenance, type ReaderState, type Suggestion } from '@shared/trades/reader/read'
-import { CORPUS, REAL_NOTE } from './corpus'
+import { ACCOUNTS, CORPUS, GROUPS, REAL_NOTE } from './corpus'
 import { context, line, reading, NOW } from './harness'
 import { defaultContext } from '@shared/trades/reader/read'
+
+const WITH_ACCOUNTS = { accounts: ACCOUNTS, groups: GROUPS }
 
 /** Does a "never" entry match a line? It may be written with or without the confidence. */
 const forbidden = (never: string, row: string): boolean => row.startsWith(never) || row.slice(row.indexOf(' ') + 1).startsWith(never)
@@ -45,7 +47,9 @@ describe('never invents', () => {
   it('every number in a suggestion is a number that was typed', () => {
     // A count typed as a word ("first two were losers") is typed all the same.
     const WORDS: Record<string, string> = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10' }
-    const digits = (text: string): string => text.toLowerCase().replace(/[a-z]+/g, (word) => WORDS[word] ?? '').replace(/[^0-9]/g, '')
+    // ... and so is an amount typed with "k" ("made 1.2k" is 1200).
+    const thousands = (text: string): string => text.replace(/(\d+(?:\.\d+)?)k\b/gi, (_, figure: string) => String(Math.round(parseFloat(figure) * 1000)))
+    const digits = (text: string): string => thousands(text).toLowerCase().replace(/[a-z]+/g, (word) => WORDS[word] ?? '').replace(/[^0-9]/g, '')
     for (const { item, result } of all) {
       for (const suggestion of result.suggestions) {
         if (/sum|counted/.test(suggestion.why)) continue
@@ -81,6 +85,87 @@ describe('never invents', () => {
       const before = readEntry(item.text, ctx).suggestions.map((suggestion) => suggestion.key)
       const after = readEntry(`${item.text}\nok thats it.`, ctx).suggestions.map((suggestion) => suggestion.key)
       expect(after, item.name).toEqual(before)
+    }
+  })
+})
+
+describe('figures that are not the trade', () => {
+  const NUMERIC: Field[] = ['pnl', 'risk', 'r', 'resultPoints', 'stopDistance', 'entryPrice', 'stopPrice', 'targetPrice', 'exitPrice', 'contracts', 'entryTime', 'exitTime']
+  const overlaps = (suggestion: Suggestion, from: number, to: number): boolean => suggestion.spans.some((span) => span.from < to && from < span.to)
+
+  it('reads any beginning of a paragraph without throwing, and never points outside it', () => {
+    for (const item of CORPUS) {
+      const ctx = context(item.ctx ?? {})
+      for (let length = 0; length <= item.text.length; length += 10) {
+        const prefix = item.text.slice(0, length)
+        const result = readEntry(prefix, ctx)
+        for (const span of [...result.suggestions.flatMap((suggestion) => suggestion.spans), ...result.unplaced]) {
+          expect(span.from, `${item.name} at ${length}`).toBeGreaterThanOrEqual(0)
+          expect(span.to, `${item.name} at ${length}`).toBeLessThanOrEqual(prefix.length)
+          expect(span.to).toBeGreaterThan(span.from)
+        }
+      }
+    }
+  })
+
+  it('never reads an account size as money, points, a price or a size', () => {
+    // "the 50k", "150k eval", "my 100k": a size of 25k and up, said as an account.
+    const SIZE = /\b(?:the|my|a|an|on|new|both|this|that)\s+(\d{2,3})k\b|\b(\d{2,3})k\s+(?:eval|evals|account|accounts|pa|pas|funded|combine|challenge|xfa)\b/gi
+    const check = (name: string, text: string, ctx = context(WITH_ACCOUNTS)): void => {
+      const result = readEntry(text, ctx)
+      for (const match of text.matchAll(SIZE)) {
+        const figure = match[1] ?? match[2]!
+        if (Number(figure) < 25) continue
+        const from = match.index + match[0].indexOf(figure)
+        const to = from + figure.length + 1
+        for (const suggestion of result.suggestions) {
+          if (!NUMERIC.includes(suggestion.field)) continue
+          // The words of an amount may run up to the size ("made 2k on the 150k"); its value is never the size.
+          const value = suggestion.value as { cents?: number; value?: number; count?: number } | number
+          const number = typeof value === 'number' ? value : value.cents ?? value.value ?? value.count ?? 0
+          const isSize = [Number(figure), Number(figure) * 100, Number(figure) * 1000, Number(figure) * 100000].includes(Math.abs(number))
+          expect(isSize && overlaps(suggestion, from, to), `${name}: ${suggestion.key} from the account size "${figure}k" in "${text}"`).toBe(false)
+          expect(suggestion.spans.some((span) => span.from >= from && span.to <= to), `${name}: ${suggestion.key} read from "${figure}k" alone`).toBe(false)
+        }
+      }
+    }
+    for (const item of CORPUS) check(item.name, item.text, context(item.ctx ?? {}))
+    for (const size of ['25k', '50k', '100k', '150k', '250k']) {
+      for (const text of [`long es 6100 on the ${size} +300`, `${size} eval, long nq 21480 stop 21460`, `made 500 on the ${size}`, `my ${size} account is close, short es 6130 stop 6136 tp 6110`, `2 cons on the ${size} eval and 1 on the ${size} pa`, `lost 2 points on es on my ${size}`, `passed the ${size} today, +420 on the last trade`]) {
+        check('made up', text)
+        const fields = readEntry(text, context(WITH_ACCOUNTS)).suggestions.filter((suggestion) => suggestion.field === 'pnl').map((suggestion) => (suggestion.value as { cents: number }).cents)
+        for (const cents of fields) expect(Math.abs(cents), text).toBeLessThan(2500000)
+      }
+    }
+  })
+
+  it('never fills a figure from what would have, could have or might have happened', () => {
+    // From the words to the end of their clause.
+    const WISH = /\b(?:would have|would've|woulda|would of|could have|could've|coulda|could of|if i had|if i'd|if only i)\b[^,.;!?\n]*/gi
+    const check = (name: string, text: string, ctx = context(WITH_ACCOUNTS)): void => {
+      const result = readEntry(text, ctx)
+      for (const clause of text.matchAll(WISH)) {
+        // "... but took 1r": what did happen starts a clause of its own.
+        const wished = clause[0].split(/\s(?:but|instead|so|then|and i|and it)\s/)[0]!
+        for (const figure of wished.matchAll(/[+-]?\$?\d[\d,.]*[a-z]*/gi)) {
+          const from = clause.index + figure.index
+          const to = from + figure[0].length
+          for (const suggestion of result.suggestions) {
+            if (!NUMERIC.includes(suggestion.field) || suggestion.confidence !== 'high') continue
+            expect(overlaps(suggestion, from, to), `${name}: ${suggestion.key} filled from "${figure[0]}" in "${clause[0]}"`).toBe(false)
+          }
+        }
+      }
+    }
+    for (const item of CORPUS) check(item.name, item.text, context(item.ctx ?? {}))
+    for (const wish of ['would have been', 'could have been', 'woulda been', 'coulda had', 'if i had held it was', "would've made"]) {
+      for (const figure of ['5r', '+3r', '+$900', '$1,200', '40 points', '22 pts', '6130', '1.2k', '-2r']) {
+        for (const text of [`long es 6100. ${wish} ${figure}`, `${wish} ${figure} but took 1r on the nq short`, `short nq 21650 stop 21670, ${wish} ${figure}, closed at breakeven`]) {
+          check('made up', text)
+          const keys = readEntry(text, context(WITH_ACCOUNTS)).suggestions.map((suggestion) => `${suggestion.confidence} ${suggestion.key}`)
+          for (const never of ['high r:500', 'high r:300', 'high r:-200', 'high pnl:90000', 'high pnl:120000', 'high resultPoints:4000', 'high resultPoints:2200', 'high targetPrice:613000', 'high exitPrice:613000', 'high entryPrice:613000']) expect(keys, text).not.toContain(never)
+        }
+      }
     }
   })
 })

@@ -190,6 +190,9 @@ const S = {
   notPnlBetween: set(LX.NOT_PNL_BETWEEN),
   accountEventPrev: set(LX.ACCOUNT_EVENT_PREV),
   countAdjectives: set(LX.COUNT_ADJECTIVES),
+  moneyPeriodPrev: set(LX.MONEY_PERIOD_PREV),
+  moneyDayWords: set(LX.MONEY_DAY_WORDS),
+  purchaseVerbs: set(LX.PURCHASE_VERBS),
   ownActNext: set(LX.OWN_ACT_NEXT),
   regretNotNext: set(LX.REGRET_NOT_NEXT),
   halfFirst: set(LX.PARTIAL_HALF.first),
@@ -1716,6 +1719,8 @@ class Read {
 
   /** "$1500 payout", "800 from the trailing dd": the words after the amount at `i` say it is no trade result. */
   notPnlAfter(i: number): boolean {
+    // "bought a new 100k eval for 150 bucks": what something cost.
+    if (this.clauseToks(i).some((tok) => tok.i < i && S.purchaseVerbs.has(tok.norm))) return true
     let at = i
     const unit = this.next(at)
     if (unit && ['dollars', 'bucks', 'usd'].includes(unit.norm)) at = unit.i
@@ -1818,11 +1823,24 @@ class Read {
       const from = this.prev(price.tok.i, 2)
       const entry = from ? entries.find((candidate) => candidate.tok.i === from.i) : undefined
       // ... and "short mnq 21555 to 21530": the same, with the entry told by its direction or its market.
-      const told = !!entry && (this.prev(entry.tok.i)?.norm === 'from' || (!!entry.cue && (!!this.hitAt(entry.cue.i, 'dir') || S.entryCues.has(entry.cue.norm)) && entry.tok.i - entry.cue.i <= 3))
+      const withFrom = !!entry && this.prev(entry.tok.i)?.norm === 'from'
+      const told = withFrom || (!!entry && !!entry.cue && (!!this.hitAt(entry.cue.i, 'dir') || S.entryCues.has(entry.cue.norm)) && entry.tok.i - entry.cue.i <= 3)
       if (price.role !== 'none' || !to || to.norm !== 'to' || !entry || !told || !this.real(price.tok.i)) continue
+      const losing = this.direction === null || (this.direction === 'long' ? price.value <= entry.value : price.value >= entry.value)
+      if (!withFrom) {
+        // Without "from" it may be the plan as well ("long es 6100 to 6120 was the plan but got stopped"):
+        // never against the result that is told, and sure only beside a win that is.
+        const said = (outcome: string): boolean => this.hits.some((hit) => hit.type === 'outcome' && hit.id === outcome && this.real(hit.start))
+        const after = this.next(price.tok.i)
+        if ((!losing && (said('loss') || said('breakeven'))) || (after && ['was', 'is', 'as'].includes(after.norm))) continue
+        price.role = 'exit'
+        price.cue = to
+        price.near = losing || !said('win')
+        continue
+      }
       price.role = 'exit'
       price.cue = to
-      price.near = this.direction === null || (this.direction === 'long' ? price.value <= entry.value : price.value >= entry.value)
+      price.near = losing
     }
     const emit = (field: 'entryPrice' | 'stopPrice' | 'targetPrice' | 'exitPrice', role: PriceRole, word: string): void => {
       const all = this.prices.filter((price) => price.role === role || (field === 'exitPrice' && price.role === 'reached'))
@@ -2127,7 +2145,7 @@ class Read {
     const paidOut = (hit: Hit): boolean => {
       for (let j = Math.max(0, hit.start - 5); j <= hit.end + 2 && j < this.toks.length; j++) {
         if (j >= hit.start && j <= hit.end) continue
-        if (this.toks[j]!.clause === this.toks[hit.start]!.clause && j > 0 && wordsFollow(this.toks, j - 1, ACCOUNT_PAYOUT_WORDS) > 0) return true
+        if (this.toks[j]!.clause === this.toks[hit.start]!.clause && ACCOUNT_PAYOUT_WORDS.some((phrase) => phrase.every((part, offset) => this.toks[j + offset]?.norm === part && this.toks[j + offset]!.sentence === this.toks[j]!.sentence))) return true
       }
       return false
     }
@@ -2270,6 +2288,12 @@ class Read {
     // "up 2100 on the week": the running total of a longer stretch is not this entry's result.
     const period = (item: MoneyFact): boolean => {
       const unit = this.next(item.tok.i)
+      // "week total is +2400", "on the month im up 3k": the stretch named before the amount.
+      for (let step = 1; step <= 5; step++) {
+        const tok = this.prev(item.tok.i, step)
+        if (!tok || tok.kind === 'num' || S.moneyDayWords.has(tok.norm)) break
+        if (S.moneyPeriodPrev.has(tok.norm)) return true
+      }
       return wordsFollow(this.toks, unit && ['pnl', 'p&l', 'profit', 'dollars', 'bucks'].includes(unit.norm) ? unit.i : item.tok.i, MONEY_PERIOD_NEXT) > 0
     }
     // "2 quick losses -$120 each": each of the trades just counted, which is neither the entry's result nor an account's.
@@ -2972,8 +2996,10 @@ class Read {
    */
   resolveMissed(): void {
     const TRADE_FACTS = new Set<Field>(['kind', 'direction', 'entryPrice', 'stopPrice', 'targetPrice', 'exitPrice', 'stopDistance', 'resultPoints', 'entryTime', 'exitTime', 'window', 'contracts', 'accounts', 'leg', 'pnl', 'risk', 'r', 'outcome', 'tradeCount', 'winners', 'losers', 'breakevens'])
+    // An account only offered ("apex 50k eval, need 1200 more to pass") is talk about the account, not a trade on it.
+    const talk = (suggestion: Suggestion): boolean => suggestion.field === 'accounts' && suggestion.confidence === 'medium'
     for (const suggestion of this.out.values()) {
-      if (TRADE_FACTS.has(suggestion.field) || (suggestion.field === 'mistake' && suggestion.value !== 'missed-entry')) return
+      if ((TRADE_FACTS.has(suggestion.field) && !talk(suggestion)) || (suggestion.field === 'mistake' && suggestion.value !== 'missed-entry')) return
     }
     const spans: Span[] = []
     this.toks.forEach((tok, i) => {
@@ -2986,6 +3012,7 @@ class Read {
     })
     if (spans.length === 0) return
     this.add('missed', 'true', true, 'Did not take it', 'medium', spans, 'missed')
+    for (const suggestion of [...this.out.values()]) if (talk(suggestion)) this.out.delete(suggestion.key)
     // What he watched and did not take is offered with it, never filled: no trade of his own stands behind it.
     const IDEA = new Set<Field>(['instrument', 'bias', 'session', 'timeframe', 'setup', 'confluence'])
     for (const suggestion of this.out.values()) if (IDEA.has(suggestion.field)) suggestion.confidence = 'medium'
