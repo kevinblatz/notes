@@ -1,6 +1,6 @@
 /**
- * The trading hotkeys: quick note, chart snapshot, risk calculator, candle timer, see-through
- * and today's log, plus their Settings rows.
+ * The trading hotkeys: quick note, chart snapshot, risk calculator, candle timer, see-through,
+ * today's log and the trade box, plus their Settings rows.
  *
  * Real OS-level global hotkeys cannot be pressed under a virtual display, so these tests use
  * __tnTest.shortcuts.trigger(id), which runs exactly the function a real press runs. Real key
@@ -14,7 +14,7 @@ import { expect, test } from './fixtures'
 import { clickEmptySpace, collectConsoleErrors, editorBody, focusView, makePaintedPng, makePng, readPng, windowCount } from './helpers'
 import { launch, removeDataDir, type Launched, type LaunchOptions } from './launch'
 
-type HotkeyId = 'toggle' | 'quickNote' | 'snapshot' | 'risk' | 'candleTimer' | 'seeThrough' | 'openLog'
+type HotkeyId = 'toggle' | 'quickNote' | 'snapshot' | 'risk' | 'candleTimer' | 'seeThrough' | 'openLog' | 'logTrade'
 interface Status { id: HotkeyId; accelerator: string; enabled: boolean; registered: boolean; error: string | null }
 interface Box { x: number; y: number; width: number; height: number }
 interface Size { width: number; height: number }
@@ -863,6 +863,62 @@ test('open today’s log: the notes take the keyboard with the caret at the end 
   await expect.poll(async () => (await sessionLogs(app)).map((note) => note.extra.sessionLog).sort()).toEqual(['2026-11-25', '2026-11-27'])
 })
 
+test('log a trade (Ctrl+Alt+J) from the chart: the box takes the keyboard, Enter stores the entry, and the chart gets the keyboard back', async () => {
+  const { app, page } = await start()
+  // Registered with the system like the others, on its own combination.
+  expect((await statuses(app)).logTrade).toEqual({ id: 'logTrade', accelerator: 'Control+Alt+J', enabled: true, registered: true, error: null })
+  expect(await registered(app, 'Control+Alt+J')).toBe(true)
+  const entries = (): Promise<Array<{ draft: boolean; rawText: string }>> =>
+    app.evaluate(() =>
+      (globalThis as unknown as { __tnTest: { library: { loadJournal: () => { entries: Array<{ data: { draft: boolean; rawText: string } }> } } } }).__tnTest.library
+        .loadJournal()
+        .entries.map((entry) => ({ draft: entry.data.draft, rawText: entry.data.rawText }))
+    )
+  const box = page.locator('[data-capture-input="overlay"]')
+
+  await focusOtherApp(app)
+  await pressAt(app, 'logTrade', at(25, 10, 32, 14))
+  await expect(box).toBeFocused()
+  expect(await notesWindow(app)).toEqual({ visible: true, focused: true })
+  // A panel over the notes: Notes stays the tab in front, and nothing was written into today's log.
+  await expect(page.locator('.app')).toHaveAttribute('data-tab', 'notes')
+  await page.keyboard.type('long es at the open, +1r')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('trade-capture')).toHaveCount(0)
+  await expect.poll(async () => (await notesWindow(app)).focused).toBe(false)
+  expect((await notesWindow(app)).visible).toBe(true)
+  expect(await handBack(app)).toBe('blur')
+  await expect.poll(entries).toEqual([{ draft: false, rawText: 'long es at the open, +1r' }])
+  expect(await sessionLogs(app)).toEqual([])
+
+  // Esc gives the keyboard back the same way and keeps the words as the box's draft.
+  await app.evaluate(() => ((globalThis as Record<string, unknown>).__probe as { other: { focus: () => void } }).other.focus())
+  await expect.poll(async () => (await notesWindow(app)).focused).toBe(false)
+  await press(app, 'logTrade')
+  await expect(box).toBeFocused()
+  await page.keyboard.type('not sure yet')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('trade-capture')).toHaveCount(0)
+  await expect.poll(async () => (await notesWindow(app)).focused).toBe(false)
+  await expect.poll(entries).toEqual([
+    { draft: false, rawText: 'long es at the open, +1r' },
+    { draft: true, rawText: 'not sure yet' }
+  ])
+
+  // The quick note hotkey while the box is open takes the panel over; the draft is still there afterwards.
+  await press(app, 'logTrade')
+  await expect(box).toHaveValue('not sure yet')
+  await pressAt(app, 'quickNote', at(25, 10, 40, 0))
+  await expect(stripInput(page)).toBeFocused()
+  await expect(page.getByTestId('trade-capture')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(strip(page)).toBeHidden()
+  await press(app, 'logTrade')
+  await expect(box).toHaveValue('not sure yet')
+  await page.keyboard.press('Escape')
+  expect(await windowCount(app)).toBe(2)
+})
+
 test('the tray menu offers Quick note and Snapshot chart', async () => {
   const { app, page } = await start()
   const hasTray = await app.evaluate(() => (globalThis as unknown as { __tnTest: Handle }).__tnTest.tray !== null)
@@ -971,13 +1027,13 @@ test('every hotkey switched off is released, and nothing runs at rest with the t
   const { app, page } = await start()
   await openHotkeySettings(page)
   const settings = page.getByTestId('settings')
-  const names = ['Show or hide notes', 'Quick note', 'Snapshot chart', 'Risk calculator', 'Candle timer', 'See-through', 'Open today’s log']
+  const names = ['Show or hide notes', 'Quick note', 'Snapshot chart', 'Risk calculator', 'Candle timer', 'See-through', 'Open today’s log', 'Log a trade']
   for (const name of names) {
     const toggle = settings.getByRole('switch', { name: `${name} hotkey` })
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-checked', 'false')
   }
-  for (const accelerator of ['Control+Shift+Space', 'Control+Alt+N', 'Control+Alt+S', 'Control+Alt+R', 'Control+Alt+T', 'Control+Alt+O', 'Control+Alt+L']) {
+  for (const accelerator of ['Control+Shift+Space', 'Control+Alt+N', 'Control+Alt+S', 'Control+Alt+R', 'Control+Alt+T', 'Control+Alt+O', 'Control+Alt+L', 'Control+Alt+J']) {
     expect(await registered(app, accelerator), accelerator).toBe(false)
   }
   expect(Object.values(await statuses(app)).every((status) => !status.enabled && !status.registered && status.error === null)).toBe(true)
