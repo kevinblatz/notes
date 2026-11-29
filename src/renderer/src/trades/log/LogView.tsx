@@ -120,10 +120,8 @@ export function LogView() {
   const fit = useMemo(() => fitColumns(view.width, arrangement.columns, unit, arrangement.group === 'day'), [view.width, arrangement.columns, unit, arrangement.group])
   const across = tileColumns(view.width)
   const tile = tileHeight(view.width, across)
-  // Pictures under day headings would be a tile or two per heading and a lot of empty page: the
-  // chart book runs on as one grid there, each tile carrying its day. Other headings stay.
-  const tiled = useMemo(() => (rows.grouping?.dim === 'day' ? { entries: rows.entries, grouping: null } : rows), [rows])
-  const layout = useMemo(() => (pictures ? layoutTiles(tiled, across, tile) : layoutTable(rows)), [pictures, rows, tiled, across, tile])
+  // Pictures stand under the same headings as the rows, each heading with its summary.
+  const layout = useMemo(() => (pictures ? layoutTiles(rows, across, tile) : layoutTable(rows)), [pictures, rows, across, tile])
   const contexts = useGroupContexts(layout, ctx)
   const at = findStop(layout.stops, selected)
   const stop = at === -1 ? null : layout.stops[at]!
@@ -200,7 +198,7 @@ export function LogView() {
 
   const [first, end] = layout.items.length <= WINDOW_FROM ? [0, layout.items.length] : windowOf(layout.items, view.from, view.to)
   const shown = layout.items.slice(first, end)
-  const dim = pictures ? (tiled.grouping ? grouping!.dim : null) : (grouping?.dim ?? null)
+  const dim = grouping?.dim ?? null
   const listStyle = { height: layout.height, paddingTop: shown[0]?.top ?? 0 }
   const active = stop && stop.item >= first && stop.item < end ? stopId(stop.id, stop.group) : undefined
 
@@ -216,7 +214,7 @@ export function LogView() {
     return (
       <div key={item.key} className="log-tile-row" role="presentation" style={{ height: item.height - TILE_GAP, gridTemplateColumns: `repeat(${across}, minmax(0, 1fr))` }}>
         {item.entries.map((entry) => (
-          <Tile key={entry.id} entry={entry} group={groupKey} ctx={own} unit={unit} selected={stop?.id === entry.id && stop.group === groupKey} />
+          <Tile key={entry.id} entry={entry} group={groupKey} ctx={own} unit={unit} selected={stop?.id === entry.id && stop.group === groupKey} showDay={dim !== 'day'} />
         ))}
       </div>
     )
