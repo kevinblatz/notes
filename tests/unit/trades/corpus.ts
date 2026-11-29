@@ -6,7 +6,7 @@
  * misreads they showed are fixed, and V1 to V20 say the same things in other words. N1 to N16 are a
  * second unseen sample (hardening round 1), read with the sample accounts below. M1 to M18 are a
  * third (hardening round 2: shorthand prices, points and ticks, money said with "k", partial
- * exits, what did not or would have happened, money that is no trade result); MV1 to MV26 say the
+ * exits, what did not or would have happened, money that is no trade result); MV1 to MV29 say the
  * same kinds of thing in other words.
  *
  * A line of `expect` is "<confidence> <field>:<value> «source words»" (several source spans are
@@ -1585,5 +1585,24 @@ export const CORPUS: Case[] = [
       'high entryPrice:2148000 «long nq 21480»',
       'high contracts:1 «1 con»',
     ],
-    never: ['entryTime:15:30', 'entryPrice:33000', 'stopPrice'] }
+    never: ['entryTime:15:30', 'entryPrice:33000', 'stopPrice'] },
+  { name: 'MV27 an account name does not run across a comma', proves: '"went to the PA, 2 cons each" does not name "PA 2"', text: 'started on the eval then went to the PA, 2 cons each', ctx: WITH, expect: [
+      'high contracts:2/account «2 cons each»',
+    ],
+    never: ['accounts:ids', 'leg', 'instrument'] },
+  { name: 'MV28 the risk said after its points', proves: '"2 points risk" is the distance to the stop', text: 'long es 6100, 2 points risk, got 6 points', ctx: WITH, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'high entryPrice:610000 «long es 6100»',
+      'high stopDistance:200:points «2 points risk»',
+      'high resultPoints:600:points «6 points»',
+    ],
+    never: ['risk', 'pnl', 'stopPrice', 'resultPoints:200'] },
+  { name: 'MV29 setups seen are not trades taken', proves: '"saw two setups but only took one" is one trade', text: 'saw two setups but only took one, long es 6100 hit tp', ctx: WITH, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'high entryPrice:610000 «long es 6100»',
+      'high outcome:win «hit tp»',
+    ],
+    never: ['kind', 'tradeCount', 'winners', 'contracts'] }
 ]

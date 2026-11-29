@@ -587,7 +587,8 @@ function matchPhrases(text: string, toks: Tok[], table: PhraseTable): Hit[] {
             skipped = true
             tok = toks[++at]
           }
-          ok = !!tok && tok.sentence === first.sentence && (tok.norm === entry.tokens[j] || tok.norm.replace(/'s$/, '') === entry.tokens[j])
+          // A phrase does not run across a comma: "went to the PA, 2 cons each" does not name "PA 2".
+          ok = !!tok && tok.sentence === first.sentence && !/[,;:()]/.test(tok.gap) && (tok.norm === entry.tokens[j] || tok.norm.replace(/'s$/, '') === entry.tokens[j])
         }
         if (ok) found.push({ type: entry.type, id: entry.id, start: i, end: at, strong: entry.strong, weak: entry.weak, selfNeg: entry.selfNeg })
       }
@@ -1571,8 +1572,10 @@ class Read {
         const ticks = S.tickNouns.has(unit.norm)
         const cue = this.cueOf(i)
         const stopAfter = this.next(unit.i)
-        if (cue.role === 'stop' || cue.role === 'risk' || (stopAfter && S.stopCues.has(stopAfter.norm))) {
-          this.add('stopDistance', `${Math.round(num.value * 100)}:${ticks ? 'ticks' : 'points'}`, { value: num.value, unit: ticks ? 'ticks' : 'points' }, `Stop ${num.value} ${ticks ? 'ticks' : 'pts'}`, this.tokConfidence(i, 'high'), [this.span(Math.min(i, cue.role === 'stop' || cue.role === 'risk' ? cue.cue!.i : i), Math.max(unit.i, stopAfter && S.stopCues.has(stopAfter.norm) ? stopAfter.i : unit.i))], 'unit:points')
+        // "8 tick stop", "risked 10 points", "20 points risk": the distance to the stop.
+        const stopWord = (word: string | undefined): boolean => !!word && (S.stopCues.has(word) || word === 'risk')
+        if (cue.role === 'stop' || cue.role === 'risk' || stopWord(stopAfter?.norm)) {
+          this.add('stopDistance', `${Math.round(num.value * 100)}:${ticks ? 'ticks' : 'points'}`, { value: num.value, unit: ticks ? 'ticks' : 'points' }, `Stop ${num.value} ${ticks ? 'ticks' : 'pts'}`, this.tokConfidence(i, 'high'), [this.span(Math.min(i, cue.role === 'stop' || cue.role === 'risk' ? cue.cue!.i : i), Math.max(unit.i, stopAfter && stopWord(stopAfter.norm) ? stopAfter.i : unit.i))], 'unit:points')
         } else if (cue.role !== 'target' && (num.sign !== 0 || cue.role === 'money+' || cue.role === 'money-' || this.prevIn(i, new Set(['caught', 'got', 'for', 'grabbed', 'took', 'made', 'banked']), 2))) {
           const sign = num.sign === -1 || cue.role === 'money-' ? -1 : 1
           this.add('resultPoints', `${sign * Math.round(num.value * 100)}:${ticks ? 'ticks' : 'points'}`, { value: sign * num.value, unit: ticks ? 'ticks' : 'points' }, `${sign > 0 ? '+' : '-'}${num.value} ${ticks ? 'ticks' : 'pts'}`, this.tokConfidence(i, 'high'), [this.span(i, unit.i)], 'unit:points')
@@ -2451,7 +2454,8 @@ class Read {
       const count = LX.NUMBER_WORDS[tok.norm]
       if (count === undefined || count < 2 || tok.norm === 'couple' || tok.norm === 'both' || !this.real(i)) return
       const thing = this.countedAfter(i) ?? this.next(i)
-      if (!thing || !(/s$/.test(thing.norm) && (S.tradeNouns.has(thing.norm) || S.directionPlurals.has(thing.norm)))) return
+      // Only words for trades taken: "two setups" may have been watched.
+      if (!thing || !(['trades', 'scalps', 'entries'].includes(thing.norm) || S.directionPlurals.has(thing.norm))) return
       if (S.tradeLimitNext.has(this.next(thing.i)?.norm ?? '') || this.hitAt(i, 'runphrase')) return
       this.tradeCounts.push({ min: count, max: count, from: i, to: thing.i })
     })
