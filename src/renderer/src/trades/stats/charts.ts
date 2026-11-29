@@ -46,7 +46,7 @@ export function niceAxis(min: number, max: number, target = 3, minStep = 1): { m
   const low = min < 0 ? min - room : 0
   const high = max > 0 ? max + room : min < 0 ? 0 : step
   const ticks: number[] = []
-  for (let value = Math.ceil(low / step) * step; value <= high; value += step) ticks.push(Math.round(value))
+  for (let value = Math.ceil(low / step) * step; value <= high; value += step) ticks.push(Math.round(value) || 0)
   if (!ticks.includes(0)) ticks.push(0)
   ticks.sort((a, b) => a - b)
   return { min: low, max: high, ticks }

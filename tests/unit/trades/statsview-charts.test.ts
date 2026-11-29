@@ -1,0 +1,125 @@
+/**
+ * The geometry of the Stats charts (trades/stats/charts.ts) and how a figure is worded in its
+ * three tiers (trades/stats/figures.ts). Every value here comes from stats.ts on made-up entries.
+ */
+import { describe, expect, it } from 'vitest'
+import { computeOverview } from '@shared/trades/stats'
+import { binSpan, columnsOf, extentWithZero, linear, niceAxis, niceStep, pileDots, steppedPath, underwaterPath } from '../../../src/renderer/src/trades/stats/charts'
+import { cellText, logFilters, moneyRange, percent, rateRange, ratio, rRange, shown, TAKEN_ONLY, tally, wholeDollars } from '../../../src/renderer/src/trades/stats/figures'
+import { contextFor, trade, trades } from './fixtures'
+
+function averageRFigureFor(rs: number[]) {
+  const entries = rs.map((value, index) => trade(`v-${index}`, value))
+  return computeOverview(entries, contextFor(entries)).averageR
+}
+
+describe('scales and axes', () => {
+  it('linear maps the domain onto pixels, a one-value domain onto the middle', () => {
+    const y = linear(0, 100, 100, 0)
+    expect(y(0)).toBe(100)
+    expect(y(25)).toBe(75)
+    expect(linear(5, 5, 0, 10)(5)).toBe(5)
+  })
+  it('the extent always takes in zero', () => {
+    expect(extentWithZero([])).toEqual([0, 0])
+    expect(extentWithZero([300, 900])).toEqual([0, 900])
+    expect(extentWithZero([-200, 50])).toEqual([-200, 50])
+  })
+  it('round steps of 1, 2 and 5', () => {
+    expect(niceStep(577_000, 4)).toBe(200_000)
+    expect(niceStep(90, 3)).toBe(50)
+    expect(niceStep(0)).toBe(1)
+  })
+  it('an axis keeps the data’s span, with a little room, and labels only round values inside it, zero among them', () => {
+    const axis = niceAxis(-30_000, 577_000, 4, 100)
+    expect(axis.min).toBeLessThan(-30_000)
+    expect(axis.min).toBeGreaterThan(-100_000)
+    expect(axis.max).toBeGreaterThan(577_000)
+    expect(axis.ticks).toEqual([0, 200_000, 400_000, 600_000])
+    expect(niceAxis(0, 0, 3, 100).ticks).toContain(0)
+    const losing = niceAxis(-250, 0, 3, 50)
+    expect(losing.max).toBe(0)
+    expect(losing.ticks[losing.ticks.length - 1]).toBe(0)
+  })
+})
+
+describe('the stepped line and its underwater strip', () => {
+  const x = (i: number): number => i * 10
+  const y = (v: number): number => -v
+  it('starts at zero and steps to each running total', () => {
+    expect(steppedPath([], x, y)).toBe('')
+    expect(steppedPath([5, 3], x, y)).toBe('M0 0 H10 V-5 H20 V-3 H30')
+  })
+  it('the strip is drawn only where the total sat under its best', () => {
+    expect(underwaterPath([0, 0], x, y)).toBe('')
+    expect(underwaterPath([0, -2], x, y)).toBe('M0 0 H10 V0 H20 V2 H30 V0 Z')
+  })
+})
+
+describe('day columns and R piles', () => {
+  const y = linear(-100, 100, 100, 0)
+  it('a gain stands on the zero line, a loss hangs from it, a flat day is a short tick', () => {
+    const [gain, loss, flat] = columnsOf([100, -50, 0], 300, y)
+    expect(gain).toMatchObject({ sign: 1, y: 0, height: 50 })
+    expect(loss).toMatchObject({ sign: -1, y: 50, height: 25 })
+    expect(flat).toMatchObject({ sign: 0, y: 49, height: 2 })
+    expect(gain!.x).toBeLessThan(loss!.x)
+    expect(columnsOf([], 300, y)).toEqual([])
+  })
+  it('the bins always take in both sides of zero; dots pile upwards inside the chart', () => {
+    expect(binSpan([], 50)).toEqual({ from: -50, to: 0 })
+    expect(binSpan([-150, 200], 50)).toEqual({ from: -150, to: 200 })
+    const dots = Array.from({ length: 30 }, (_, stack) => ({ bin: 0, stack }))
+    const places = pileDots(dots, -50, 0, 50, 100, 80, 4)
+    expect(places.every((place) => place.cy >= 4 && place.cy <= 76)).toBe(true)
+    expect(places[0]!.cx).toBe(75)
+    expect(places[1]!.cy).toBeLessThan(places[0]!.cy)
+  })
+})
+
+describe('a figure in its tier', () => {
+  const ctx9 = contextFor(trades('t', 9, 100, 1000))
+  const nine = computeOverview(trades('t', 9, 100, 1000), ctx9)
+  const ten = computeOverview(trades('u', 10, 100, 1000), contextFor(trades('u', 10, 100, 1000)))
+
+  it('under 10 the value is not shown and the range is not given; counts still are', () => {
+    expect(nine.winRate.tier).toBe('few')
+    expect(shown(nine.winRate, percent)).toBeNull()
+    expect(rateRange(nine.winRate)).toBeNull()
+    expect(cellText(nine.averageR, String)).toEqual({ text: 'too few', tier: 'few' })
+    expect(tally(nine.wins, nine.losses, nine.breakevens)).toBe('9W 0L')
+  })
+  it('from 10 the value and its range are shown, marked early', () => {
+    expect(ten.winRate.tier).toBe('early')
+    expect(shown(ten.winRate, percent)).toBe('100%')
+    expect(rateRange(ten.winRate)).toMatch(/^likely \d+ to 100%$/)
+    expect(shown(ten.averageR, String)).toBe('100')
+  })
+  it('a fact always shows, whatever its n', () => {
+    expect(shown(nine.net, String)).toBe('9000')
+  })
+  it('the R range and the money range, dollars hidden in R', () => {
+    const figure = averageRFigureFor([50, 150, 100, 120, 80, 90, 110, 100, 95, 105])
+    expect(rRange(figure)).toMatch(/^about \+0\.\d+R to \+1\.\d+R$/)
+    expect(moneyRange({ ...figure, low: 40_949, high: 62_290 }, 'money')).toBe('about +$409 to +$623')
+    expect(moneyRange(figure, 'r')).toBeNull()
+  })
+  it('percent, ratio and whole dollars', () => {
+    expect(percent(0.5749)).toBe('57%')
+    expect(ratio(193)).toBe('1.93')
+    expect(ratio(5)).toBe('0.05')
+    expect(wholeDollars(51_614)).toBe(51_600)
+    expect(wholeDollars(-34_651)).toBe(-34_700)
+  })
+})
+
+describe('opening a figure in the Log', () => {
+  it('keeps the lens’s filters, puts the figure’s in place of one on the same dimension, and leaves out what he did not take', () => {
+    const lens = [
+      { dim: 'setup' as const, values: ['silver-bullet', 'judas'], not: false },
+      { dim: 'session' as const, values: ['ny-am'], not: false }
+    ]
+    expect(logFilters(lens, [{ dim: 'setup', values: ['judas'], not: false }])).toEqual([{ dim: 'session', values: ['ny-am'], not: false }, { dim: 'setup', values: ['judas'], not: false }, TAKEN_ONLY])
+    expect(logFilters([TAKEN_ONLY], [])).toEqual([TAKEN_ONLY])
+  })
+})
