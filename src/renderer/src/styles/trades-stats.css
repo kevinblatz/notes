@@ -9,6 +9,17 @@
 
 /* ------------------------------------------------------------------ calendar */
 
+/*
+ * --cal-empty: a day of the month with nothing logged, the quietest cell. In the dark themes the
+ * sheet is already the dimmest cell (a wash lightens it); in Paper a wash darkens the sheet, so an
+ * empty day is recessed toward the ground instead of being the brightest card on the grid.
+ */
+.calendar {
+  --cal-empty: var(--sheet);
+}
+[data-theme='paper'] .calendar {
+  --cal-empty: color-mix(in srgb, var(--ground) 62%, var(--sheet));
+}
 .calendar {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -103,6 +114,9 @@
 .cal-cell.is-selected {
   border-color: var(--ink-soft);
   box-shadow: inset 0 0 0 1px var(--ink-soft);
+}
+.cal-cell.is-empty {
+  background: var(--cal-empty);
 }
 .cal-cell.is-other {
   background: transparent;

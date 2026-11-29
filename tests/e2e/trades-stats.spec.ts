@@ -478,6 +478,19 @@ test('1280, 680 and 420 px: no sideways scroll on the calendar, the day page or 
     expect(background).toContain('gradient')
     expect(ink.trim()).not.toBe('')
     expect(net).not.toBe('')
+    // A day with nothing logged (Thanksgiving) is the quietest cell: never brighter than the sheet, in Paper recessed below it.
+    await expect(cell(page, '2026-11-26')).toHaveClass(/is-empty/)
+    const [empty, sheet] = await cell(page, '2026-11-26').evaluate((element) => {
+      const probe = document.createElement('span')
+      probe.style.color = 'var(--sheet)'
+      element.append(probe)
+      const sheetColor = getComputedStyle(probe).color
+      probe.remove()
+      const light = (color: string): number => (color.match(/[\d.]+/g) ?? []).slice(0, 3).reduce((sum, value) => sum + Number(value), 0)
+      return [light(getComputedStyle(element).backgroundColor), light(sheetColor)]
+    })
+    if (theme === 'Paper') expect(empty).toBeLessThan(sheet)
+    else expect(empty).toBe(sheet)
     await view(page, 'stats')
     await page.getByTestId('stats-tab-overview').click()
     await expect(page.getByTestId('chart-equity').locator('.chart-line')).toHaveCount(1)
