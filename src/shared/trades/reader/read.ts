@@ -1067,6 +1067,9 @@ class Read {
       if (before && before.norm === 'to' && S.instrumentSwitchPrev.has(this.prev(i, 2)?.norm ?? '')) return true
       if (this.prevIn(i, S.tradeVerbs, 3)) return true
       if (after && (this.hitAt(after.i, 'dir') || (after.kind === 'num' && after.num!.kind === 'plain') || S.tradeNouns.has(after.norm))) return true
+      // "es, stop 6106": the market, then (in the same sentence) a price told by its word.
+      const then = this.toks[hit.end + 1]
+      if (then && then.sentence === this.toks[i]!.sentence && (S.stopCues.has(then.norm) || S.targetCues.has(then.norm) || ['entry', 'entered', 'filled'].includes(then.norm)) && this.next(then.i)?.kind === 'num') return true
       return this.toks[i]!.sentenceStart && !!after && after.kind === 'num'
     }
     const usable = mentions.filter((hit) => {
@@ -1501,8 +1504,6 @@ class Read {
       if (level !== null && reach < 10 && (S.levelNouns.has(word) || this.clockRefs.has(tok.i))) reach++
       if (this.timeframeToks.has(tok.i) || this.clockRefs.has(tok.i)) continue
       if (tok.kind === 'num') break
-      // "6104.5 in, 6098.5 sl": a word that closes the clause of the number before it is that number's.
-      if (tok.clause !== this.toks[i]!.clause && this.prev(tok.i)?.kind === 'num' && this.toks[tok.i + 1]?.clause !== tok.clause) break
       if (S.relational.has(word)) near = true
       if (word === 'at') sawAt = true
       if (word === 'to') sawTo = true
@@ -1955,7 +1956,9 @@ class Read {
       const firstManaged = this.prices.find((price) => price.role === 'stop' || price.role === 'target' || price.role === 'exit')
       if (firstManaged) {
         const candidate = [...full].reverse().find((price) => price.tok.i < firstManaged.tok.i && price.tok.sentence === firstManaged.tok.sentence && (price.role === 'level' || price.role === 'none'))
-        const traded = candidate && this.sentenceToks(candidate.tok.i).some((tok) => tok.i < candidate.tok.i && (S.tradeVerbs.has(tok.norm) || !!this.hitAt(tok.i, 'dir')) && this.real(tok.i))
+        // ... or the market straight before it, with the direction told elsewhere: "i longed it. mes 6066, out 6074".
+        const marketFirst = !!candidate && this.direction !== null && !!this.hitAt(candidate.tok.i - 1, 'inst') && this.real(candidate.tok.i)
+        const traded = candidate && (marketFirst || this.sentenceToks(candidate.tok.i).some((tok) => tok.i < candidate.tok.i && (S.tradeVerbs.has(tok.norm) || !!this.hitAt(tok.i, 'dir')) && this.real(tok.i)))
         if (candidate && traded) {
           candidate.role = 'entry'
           orderEntry = candidate
