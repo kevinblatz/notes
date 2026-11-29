@@ -157,6 +157,10 @@ async function main(): Promise<void> {
     lib.close()
     quitConfirmed = true
     app.quit()
+    // Everything is written and the database is closed. If a window or a helper process still
+    // keeps the app from ending (seen now and then on a slow Windows machine), end it anyway: a
+    // quit must never leave a process behind that holds the single-instance lock.
+    setTimeout(() => app.exit(0), 5000).unref()
   }
 
   const blocked = isTest ? new Set((process.env.TRADING_NOTES_TEST_BLOCKED_SHORTCUTS ?? '').split(',').filter(Boolean)) : new Set<string>()
