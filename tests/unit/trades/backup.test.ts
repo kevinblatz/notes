@@ -466,6 +466,19 @@ describe('a backup that cannot be trusted', () => {
     target.close()
   })
 
+  it('says what a Replace would do when the journal in a new file cannot be read', async () => {
+    const file = join(tempDir(), 'm.tnbackup')
+    await writeZip(file, { 'manifest.json': manifest(), 'data.json': JSON.stringify({ notes: [], layout: { rows: [] }, journal: { entries: 'all of them' } }) })
+    const reader = await BackupReader.open(file)
+    const { lib: target } = seed()
+    const words = summarize(target, reader).warnings.join(' ')
+    reader.close()
+    // The file was made with the journal; it is damaged, not old.
+    expect(words).not.toMatch(/made before the trade journal existed/)
+    expect(words).toMatch(/Replace would leave the journal empty; Merge keeps the entries you have\./)
+    target.close()
+  })
+
   it('reports an entry picture the archive does not hold and still imports the entry', async () => {
     const file = join(tempDir(), 'm.tnbackup')
     await writeZip(file, {

@@ -713,9 +713,14 @@ export function summarize(library: Library, reader: BackupReader): InspectSummar
     const missing = missingInEntries.length
     warnings.push(`${missing} ${missing === 1 ? 'picture of a journal entry is' : 'pictures of journal entries are'} missing from the backup. Those entries will import with an empty picture placeholder.`)
   }
-  // A file from before the journal existed. Replace restores exactly what a backup holds, so say what that means here.
+  // A file with no journal: made before the journal existed, or one whose journal could not be read.
+  // Replace restores exactly what a backup holds, so say what that means here.
   if (reader.journal.config === null && reader.journal.entries.length === 0 && library.db.countEntries() > 0) {
-    warnings.push('This backup was made before the trade journal existed, so it holds no journal entries. Replace would leave the journal empty; Merge keeps the entries you have.')
+    warnings.push(
+      reader.manifest.formatVersion < 2
+        ? 'This backup was made before the trade journal existed, so it holds no journal entries. Replace would leave the journal empty; Merge keeps the entries you have.'
+        : 'Replace would leave the journal empty; Merge keeps the entries you have.'
+    )
   }
   const loggedEntries = reader.journal.entries.filter(isLoggedEntry)
   const currentEntryCount = library.db.listLiveEntries().filter(isLoggedEntry).length
