@@ -46,6 +46,17 @@ export interface Account {
   /** Nominal size in dollars (50000), when the trader gave one. */
   size: number | null
   archived: boolean
+  /** His own words for it, matched like its name ("e1|the big one"), when he gave any. */
+  aliases?: string
+}
+
+/**
+ * The shorthand for an account of each kind, before the number its name ends in: "e1", "eval2",
+ * "pa1", "funded2". Read only when exactly one account of that kind ends in that number.
+ */
+export const ACCOUNT_SHORTHAND: Partial<Record<AccountKind, string[]>> = {
+  evaluation: ['e', 'eval', 'evaluation'],
+  funded: ['pa', 'funded']
 }
 
 export interface AccountGroup {
@@ -587,6 +598,6 @@ export const IMPERATIVE_OPENERS = "don't|dont|never|always|remember|avoid|only"
 /** Words a new clause starts at when there is no punctuation. */
 export const CLAUSE_STARTERS = 'but|then|because|cuz|cause|tho|though|although|however|btw|which|except|so'
 /** "so" starts a clause only before these (organize.ts SO_STARTS). */
-export const SO_STARTS = "i|i'm|im|we|you|they|he|she|the|it|it's|its|that|this|there|now|then|my|price|market|today|overall|basically|yeah|ok|okay|hopefully|instead"
+export const SO_STARTS = "only|just|i|i'm|im|we|you|they|he|she|the|it|it's|its|that|this|there|now|then|my|price|market|today|overall|basically|yeah|ok|okay|hopefully|instead"
 /** "and" starts a clause before a subject or a new verb. */
 export const SUBJECTS = "i|i'm|im|it|it's|we|they|he|she|price|market|that|this|then|my"

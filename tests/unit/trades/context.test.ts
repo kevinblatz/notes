@@ -104,6 +104,23 @@ describe('readerContext', () => {
     expect(keys('long es on apex 50k old, hit tp', config).join(' ')).not.toContain('acct-old')
   })
 
+  it('passes his own words for an account, and reads them and his shorthand as its name', () => {
+    const config = defaultJournalConfig()
+    config.accounts = [account('acct-e1', 'Apex Eval 1'), account('acct-e2', 'Apex Eval 2'), account('acct-pa', 'Apex PA', { kind: 'funded', aliases: ['The Big One', ' pa1 ', ''] }), account('acct-ts', 'Topstep 50k', { aliases: ['TS|top'] })]
+    const ctx = readerContext(config, [], NOW, speller)
+    expect(ctx.accounts.map((item) => [item.id, item.aliases])).toEqual([['acct-e1', undefined], ['acct-e2', undefined], ['acct-pa', 'the big one|pa1'], ['acct-ts', 'ts top']])
+    expect(keys('long es on the big one, hit tp', config)).toContain('high accounts:ids:acct-pa')
+    expect(keys('long es on pa1, hit tp', config)).toContain('high accounts:ids:acct-pa')
+    expect(keys('long es on e1 and e2, hit tp', config)).toContain('high accounts:ids:acct-e1,acct-e2')
+    expect(keys('long es on eval2, hit tp', config)).toContain('high accounts:ids:acct-e2')
+    // An archived account's words name nothing.
+    config.accounts.find((item) => item.id === 'acct-pa')!.archived = true
+    expect(keys('long es on the big one, hit tp', config).join(' ')).not.toContain('acct-pa')
+    // Two evals ending in 1: "e1" names neither.
+    config.accounts.push(account('acct-tf', 'Tradeify 1'))
+    expect(keys('long es on e1, hit tp', config).join(' ')).not.toContain('accounts:ids')
+  })
+
   it('does not match archived list items, and matches his own aliases however they are typed in setup', () => {
     const config = defaultJournalConfig()
     config.setups.push({ id: 'setup-open-drive', name: 'Open Drive', aliases: ['The Drive', 'Bob’s play'], archived: false })

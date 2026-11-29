@@ -60,7 +60,9 @@ export function readerContext(config: JournalConfig, history: readonly Entry[], 
       firm: account.firm.trim() ? account.firm.trim() : null,
       kind: account.kind,
       size: account.sizeCents === null ? null : Math.round(account.sizeCents / 100),
-      archived: account.archived
+      archived: account.archived,
+      // His own words for it are read as its name.
+      ...(joined(account.aliases) ? { aliases: joined(account.aliases) } : {})
     })),
     groups: config.groups.map((group) => ({ id: group.id, name: group.name, accountIds: group.members.map((member) => member.accountId) })),
     setups: listFor(config.setups),

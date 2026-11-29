@@ -597,6 +597,8 @@ type PhraseTable = Map<string, PhraseEntry[]>
 const EMPHASIS = new Set(['way', 'really', 'just', 'kinda', 'far', 'fucking', 'freaking', 'literally', 'basically', 'totally', 'completely', 'it'])
 const NEG_WORDS = new Set(["no", "not", "never", "without", "didn't", "couldn't", "can't", "don't", "wasn't"])
 const tables = new WeakMap<ReaderContext, PhraseTable>()
+/** A word shaped like account shorthand ("e1", "pa2"): LX.ACCOUNT_SHORTHAND and a number. */
+const SHORTHAND = new RegExp(`^(?:${Object.values(LX.ACCOUNT_SHORTHAND).flat().join('|')})\\d{1,2}$`)
 
 const words = (text: string): string[] => straight(text).toLowerCase().split(/[^a-z0-9'&!/+]+/).filter(Boolean)
 
@@ -660,6 +662,19 @@ function phraseTable(ctx: ReaderContext): PhraseTable {
   }
   for (const account of active) add('account', account.id, account.name.toLowerCase())
   for (const [part, ids] of parts) if (ids.size === 1) add('account', [...ids][0]!, part)
+  // His own words for an account ("e1", "the big one") are its names, when they name only that one.
+  const own = new Map<string, Set<string>>()
+  for (const account of active) for (const alias of (account.aliases ?? '').split('|').map((text) => words(text).join(' ')).filter(Boolean)) own.set(alias, (own.get(alias) ?? new Set()).add(account.id))
+  for (const [alias, ids] of own) if (ids.size === 1) add('account', [...ids][0]!, alias)
+  // "e1", "eval2", "pa1", "funded2": the one account of that kind whose name ends in that number.
+  const short = new Map<string, Set<string>>()
+  for (const account of active) {
+    const number = words(account.name).slice(-1)[0] ?? ''
+    if (!/^\d{1,2}$/.test(number)) continue
+    for (const stem of LX.ACCOUNT_SHORTHAND[account.kind] ?? []) short.set(`${stem}${number}`, (short.get(`${stem}${number}`) ?? new Set()).add(account.id))
+  }
+  const taken = new Set([...own.keys(), ...active.map((account) => words(account.name).join(' ')), ...[...parts.keys()]])
+  for (const [alias, ids] of short) if (ids.size === 1 && !taken.has(alias)) add('account', [...ids][0]!, alias)
   for (const group of ctx.groups) add('group', group.id, group.name.toLowerCase())
   tables.set(ctx, table)
   return table
@@ -2437,7 +2452,9 @@ class Read {
     // A firm or a kind alone with several accounts to choose from, and no "all" or "both": offered, not filled.
     // "passed my apex eval": what became of the account, which does not say the trade was on it. Offered.
     const event = refs.length > 0 && refs.every((ref) => !!this.prevIn(ref.start, S.accountEventPrev, 3))
-    const confidence: Confidence = event ? 'medium' : resolved !== null ? (quantified || resolved.length === 1 ? 'high' : 'medium') : count !== null || stated ? 'high' : 'medium'
+    // "on pa1 and e2" with no account he calls pa1: the accounts read are not all he named. Offered.
+    const stray = this.toks.some((tok) => SHORTHAND.test(tok.norm) && this.real(tok.i) && !this.hitAt(tok.i, 'account'))
+    const confidence: Confidence = event || stray ? 'medium' : resolved !== null ? (quantified || resolved.length === 1 ? 'high' : 'medium') : count !== null || stated ? 'high' : 'medium'
     this.add('accounts', valueKey, { count: count ?? (resolved ? resolved.length : null), kind, firm, size, ids: resolved } satisfies AccountsValue, label, confidence, spans, resolved ? 'registry' : 'count')
   }
 
@@ -2458,8 +2475,14 @@ class Read {
     }
     for (const ref of refs) {
       const clause = this.toks[ref.start]!.clause
-      // "PA1 got it": an account that is the subject of its own verb is told about there.
-      const after = this.next(ref.end)
+      // "PA1 got it", "e1 and e2 got it": an account that is the subject of its own verb is told about there.
+      let end = ref.end
+      for (let joined = this.next(end); joined && ['and', '&', 'n'].includes(joined.norm) && joined.clause === this.toks[end]!.clause; joined = this.next(end)) {
+        const other = refs.find((candidate) => candidate.start === joined!.i + 1)
+        if (!other) break
+        end = other.end
+      }
+      const after = this.next(end)
       if (after && ['got', 'took', 'had', 'filled', 'did', 'was', 'made', 'hit'].includes(after.norm) && this.real(after.i)) continue
       const around = this.toks.filter((tok) => tok.clause === clause && (tok.i < ref.start || tok.i > ref.end) && near(tok.i, tok.i < ref.start ? ref.start : ref.end))
       let status: 'skipped' | 'copier-missed' | null = null
@@ -2536,7 +2559,9 @@ class Read {
     for (const hit of hits) {
       const last = refs[refs.length - 1]
       const sizeBetween = !!last && hit.start === last.end + 2 && this.accountSizes.some((item) => item.tok.i === last.end + 1)
-      const ref = last && (hit.start <= last.end + 1 || sizeBetween) ? last : { start: hit.start, end: hit.end, ids: [], kind: null, firm: null, size: null, singular: false }
+      // "pa1, e1": two accounts listed, not one told in two words.
+      const listed = !!last && hit.start === last.end + 1 && /[,;:]/.test(this.toks[hit.start]!.gap)
+      const ref = last && (hit.start <= last.end + 1 || sizeBetween) && !listed ? last : { start: hit.start, end: hit.end, ids: [], kind: null, firm: null, size: null, singular: false }
       if (ref !== last) refs.push(ref)
       ref.end = Math.max(ref.end, hit.end)
       if (this.real(hit.start)) ref.real = true

@@ -367,6 +367,9 @@ describe('every field mapping', () => {
     // Accounts said as well: they are the ones that took it, the missed one beside them.
     const said = readInto({ ...start(), rawText: 'long es 6118 out 6126 on apex 50k 1 and apex 50k 2, copier didnt fire on PA1' }, ctx, cfg, counter())
     expect(said.data.legs.map((item) => [item.accountId, item.status])).toEqual([['apex1', 'taken'], ['apex2', 'taken'], ['pa1', 'copier-missed']])
+    // ... and in his shorthand, as the tester typed it.
+    const short = readInto({ ...start(), rawText: 'long es 6118 out 6126 +1.5r, copier didnt fire on PA1 so only e1 and e2 got it' }, ctx, cfg, counter())
+    expect(short.data.legs.map((item) => [item.accountId, item.status, item.origin?.from])).toEqual([['apex1', 'taken', 'words'], ['apex2', 'taken', 'words'], ['pa1', 'copier-missed', 'words']])
   })
 
   it('never carries forward an entry no account took', () => {

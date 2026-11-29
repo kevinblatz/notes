@@ -71,6 +71,10 @@ const WITH = { accounts: ACCOUNTS, groups: GROUPS }
 const HELD = { ...WITH, lastInstrument: 'MES' }
 /** As the tester read the sample journal (the last fix round, F cases). */
 const SAMPLE = { accounts: SAMPLE_ACCOUNTS, groups: SAMPLE_GROUPS, lastInstrument: 'MES' }
+/** The same, with words of his own for two accounts. */
+const SAMPLE_ALIASED = { ...SAMPLE, accounts: SAMPLE_ACCOUNTS.map((account) => (account.id === 'pa' ? { ...account, aliases: 'the big one|pa1' } : account.id === 'ts' ? { ...account, aliases: 'ts' } : account)) }
+/** Two evaluation accounts end in 1: "e1" names neither. */
+const TWO_ONES = { ...SAMPLE, accounts: [...SAMPLE_ACCOUNTS, { id: 'tf1', name: 'Tradeify 1', firm: 'Tradeify', kind: 'evaluation' as const, size: 50000, archived: false }] }
 
 export const CORPUS: Case[] = [
   { name: 'R1 the real note', proves: 'a run: count, window, size, net result across counted accounts; nothing invented', text: REAL_NOTE, expect: [
@@ -1655,8 +1659,9 @@ export const CORPUS: Case[] = [
     ],
     never: ['missed', 'accounts', 'leg:skipped'] },
   { name: 'PV4 the copier missed one, another took it', proves: '"copier didn\'t fire on PA2 so only PA1 got it": PA2 missed, PA1 is not', text: 'copier didnt fire on PA2 so only PA1 got it, +300', ctx: WITH, expect: [
+      'high accounts:ids:pa1 «PA1»',
       'high leg:copier-missed:pa2 «copier … fire … PA2»',
-      'medium pnl:30000 «+300»',
+      'high pnl:30000 «+300»',
     ],
     never: ['leg:copier-missed:pa1', 'leg:skipped', 'missed'] },
   { name: 'PV5 no account left out', proves: '"the copier was fine", "almost skipped it", "should have skipped PA2": no leg has a status', text: 'the copier was fine today. almost skipped it, long es 6100 on PA1. should have skipped PA2 on that one', ctx: WITH, expect: [
@@ -2357,6 +2362,7 @@ export const CORPUS: Case[] = [
       'high direction:long «long»',
       'high entryPrice:611800 «long es 6118»',
       'high exitPrice:612600 «out 6126»',
+      'high accounts:ids:e1,e2 «e1 … e2»',
       'high leg:copier-missed:pa «copier … fire … apex pa»',
       'high r:150 «+1.5r»',
     ],
@@ -2433,6 +2439,7 @@ export const CORPUS: Case[] = [
       'high entryTime:10:15 «10:15»',
       'high entryPrice:609500 «short es at 6095»',
       'high exitPrice:608500 «out 6085»',
+      'high accounts:ids:e1 «e1»',
       'high r:200 «+2r»',
       'high rule:sweep-first:followed «sweep»',
     ],
@@ -2462,5 +2469,56 @@ export const CORPUS: Case[] = [
       'high entryPrice:611000 «short es 6110»',
       'high exitPrice:610000 «out 6100»',
     ],
-    never: ['missed'] }
+    never: ['missed'] },
+  { name: 'F15 his shorthand for two evals', proves: '"2 cons on eval1 and eval2": Apex Eval 1 and 2, the only evals ending so', text: 'long mes 6070, 2 cons on eval1 and eval2, +1r', ctx: SAMPLE, expect: [
+      'high instrument:MES «mes»',
+      'high direction:long «long»',
+      'high entryPrice:607000 «long mes 6070»',
+      'high contracts:2 «2 cons»',
+      'high accounts:ids:e1,e2 «eval1 … eval2»',
+      'high r:100 «+1r»',
+    ],
+    never: ['accounts:ids:e1,e2,ts', 'accounts:count'] },
+  { name: 'F16 shorthand for an account he does not have', proves: '"pa1 and e2" with no PA ending in 1: e2 offered, never filled as all he named', text: '2 cons on pa1 and e2, long es 6100 hit tp', ctx: SAMPLE, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'high entryPrice:610000 «long es 6100»',
+      'high contracts:2 «2 cons»',
+      'medium accounts:ids:e2 «e2»',
+      'high outcome:win «hit tp»',
+    ],
+    never: ['high accounts', 'accounts:ids:pa'] },
+  { name: 'F17 shorthand that fits two accounts', proves: '"on e1" with two evals ending in 1: neither is read', text: 'long es 6100 on e1, +1r', ctx: TWO_ONES, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'high entryPrice:610000 «long es 6100»',
+      'high r:100 «+1r»',
+    ],
+    never: ['accounts', 'leg'] },
+  { name: 'F18 his own words for accounts', proves: 'aliases are names: "the big one" is the PA, "ts" the Topstep', text: 'short nq 21500 on the big one and ts', ctx: SAMPLE_ALIASED, expect: [
+      'high instrument:NQ «nq»',
+      'high direction:short «short»',
+      'high entryPrice:2150000 «short nq 21500»',
+      'high accounts:ids:pa,ts «the big one … ts»',
+    ],
+    never: [] },
+  { name: 'F19 an alias shaped like shorthand', proves: '"pa1" is his word for the PA (its name has no number): read as it, and the copier missing e2 beside it', text: 'long es 6100 on pa1, copier missed e2', ctx: SAMPLE_ALIASED, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'high entryPrice:610000 «long es 6100»',
+      'high accounts:ids:pa «pa1»',
+      'high leg:copier-missed:e2 «copier … missed … e2»',
+    ],
+    never: ['missed', 'accounts:ids:pa,e2'] },
+  { name: 'F20 the copier missed two, one took it', proves: '"copier missed pa2 and pa1, e1 got it": both PAs missed it, e1 took it (a comma lists accounts, it does not join them)', text: 'copier missed pa2 and pa1, e1 got it', ctx: WITH, expect: [
+      'high accounts:ids:apex1 «e1»',
+      'high leg:copier-missed:pa2 «copier … missed … pa2»',
+      'high leg:copier-missed:pa1 «copier … missed … pa1»',
+    ],
+    never: ['accounts:ids:pa1', 'leg:copier-missed:apex1', 'missed'] },
+  { name: 'F21 the copier missed one, the others took it', proves: '"copier didnt fire on PA1, e1 and e2 got it": the two that got it are no accounts the copier missed', text: 'copier didnt fire on PA1, e1 and e2 got it', ctx: WITH, expect: [
+      'high accounts:ids:apex1,apex2 «e1 … e2»',
+      'high leg:copier-missed:pa1 «copier … fire … PA1»',
+    ],
+    never: ['leg:copier-missed:pa1,apex1', 'leg:copier-missed:apex1', 'missed'] }
 ]
