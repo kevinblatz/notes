@@ -12,7 +12,7 @@
  * percent risk, trade management, accounts left out or missed by the copier); PV1 to PV23 are
  * other wordings of the same classes. Q1 to Q18 are a fifth (hardening round 4: hedges before any fact,
  * rough numbers, numbers taken back as he types, trades still open, questions he asks himself, a
- * result told twice, where he stands, prices before their words); QV1 to QV19 are other wordings.
+ * result told twice, where he stands, prices before their words); QV1 to QV20 are other wordings.
  *
  * A line of `expect` is "<confidence> <field>:<value> «source words»" (several source spans are
  * joined by " … "). `never` lists key prefixes that must not appear at any confidence.
@@ -2325,5 +2325,12 @@ export const CORPUS: Case[] = [
       'high accounts:ids:pa1 «PA1»',
       'high leg:copier-missed:pa2 «copier … fire … PA2»',
     ],
-    never: ['accounts:ids:pa1,pa2', 'leg:pa1'] }
+    never: ['accounts:ids:pa1,pa2', 'leg:pa1'] },
+  { name: 'QV20 a question at the very end', proves: '"was it a breaker?" as the last words: offered, never filled', text: 'long es 6100. was it a breaker?', ctx: WITH, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'medium confluence:breaker «breaker»',
+      'high entryPrice:610000 «long es 6100»',
+    ],
+    never: ['high confluence'] }
 ]

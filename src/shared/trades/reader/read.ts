@@ -800,7 +800,7 @@ const MISSED_WHOLE_CLAUSE = new Set(['sat', 'stayed', 'sidelined', 'on', "didn't
 const LABEL_OPENERS = new Set(['rule', 'rules', 'lesson', 'lessons', 'reminder', 'takeaway', 'note'])
 const STUDY = new Set(LX.STUDY_WORDS.split('|'))
 
-function modalityFlags(toks: Tok[], hits: Hit[]): number[] {
+function modalityFlags(toks: Tok[], hits: Hit[], text = ''): number[] {
   const flags = toks.map(() => 0)
   const used = toks.map(() => false)
   // A lexicon alias with its own negation word keeps it ("no stop", "didn't sleep").
@@ -883,7 +883,7 @@ function modalityFlags(toks: Tok[], hits: Hit[]): number[] {
   // "was that a breaker or an ob?": a question he asks himself says nothing for sure.
   toks.forEach((tok, i) => {
     const next = toks[i + 1]
-    if (next && next.sentence !== tok.sentence && next.gap.includes('?')) {
+    if (next ? next.sentence !== tok.sentence && next.gap.includes('?') : text.slice(tok.to).includes('?')) {
       let start = i
       while (start > 0 && toks[start - 1]!.sentence === tok.sentence) start--
       mark(start, i, HEDGE)
@@ -972,7 +972,7 @@ class Read {
     readonly hits: Hit[],
     readonly ctx: ReaderContext
   ) {
-    this.flags = modalityFlags(toks, hits)
+    this.flags = modalityFlags(toks, hits, text)
   }
 
   // ---- reading around a token
@@ -3591,7 +3591,7 @@ export function readTokens(text: string, ctx: ReaderContext): Array<{ text: stri
   const table = phraseTable(ctx)
   const toks = fixSlips(lex(text, ctx, table))
   segment(toks)
-  const flags = modalityFlags(toks, matchPhrases(text, toks, table))
+  const flags = modalityFlags(toks, matchPhrases(text, toks, table), text)
   return toks.map((tok, i) => ({ text: tok.raw, norm: tok.norm, clause: tok.clause, modality: (flags[i] ?? 0) & GENERAL && !((flags[i] ?? 0) & (CF | CFNEG)) ? 'general' : modalityOfFlags(flags[i] ?? 0), fuzzy: tok.fuzzy }))
 }
 
