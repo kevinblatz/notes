@@ -295,8 +295,8 @@ Engineers work in their own working copy and branch, commit early and often, and
 | B1 | **Log** | `trades/log/**`, `styles/trades-log.css`, `tests/e2e/trades-log.spec.ts` |
 | B2 | **Entry page** | `trades/entry/**`, `trades/legs/**`, `styles/trades-entry.css`, `components/ImagePreview.tsx`, `tests/e2e/trades-entry.spec.ts` |
 | B2 | **Calendar and stats** | `trades/calendar/**`, `trades/day/**`, `trades/stats/**`, `styles/trades-stats.css`, `tests/e2e/trades-stats.spec.ts` |
-| B3 | **Study and links** | `trades/study/**`, `trades/links/**`, `components/FindPalette.tsx`, the note menus (`components/NoteCard.tsx`, `components/editor/NoteEditor.tsx`), `styles/trades-study.css`, `tests/e2e/trades-study.spec.ts` |
-| B3 | **Setup** | `trades/setup/**`, `styles/trades-setup.css`, `tests/e2e/trades-setup.spec.ts` |
+| B3 | **Study and links** | `trades/study/**`, `trades/links/**`, the note menus (`components/NoteCard.tsx`, `components/editor/NoteEditor.tsx`), `styles/trades-study.css`, `tests/e2e/trades-study.spec.ts` |
+| B3 | **Setup and Find** | `trades/setup/**`, `components/FindPalette.tsx` (the Trades tab), `styles/trades-setup.css`, `tests/e2e/trades-setup.spec.ts` |
 | C | **Integration** | everything: cross-view tests, performance tests, README, version 0.2.0, the full suite |
 
 Each stage-B package replaces stubs the shell created; a stub's props are the contract. **Cut first, in this order,** if something proves too hard: the peek pane, right-click cell menus, column reordering, close it later, the Find tab, the tells table, the Accounts stats page's lines.
