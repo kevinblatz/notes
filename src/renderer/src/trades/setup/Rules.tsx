@@ -6,7 +6,7 @@
  * stays off until they are set.
  */
 import { Archive, ArrowDown, ArrowUp } from 'lucide-react'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { MAX_RULE_TEXT } from '@shared/trades/sanitize'
 import type { Rule } from '@shared/trades/types'
 import { IconButton, Switch } from '../../components/ui'
@@ -20,18 +20,23 @@ import { AddLine, Fold, SectionHead, SetupText } from './parts'
 
 function TradingHours() {
   const window = useConfig().profile.tradingWindow
+  // One end typed and not the other is kept here until both are there (or both are emptied).
+  const [half, setHalf] = useState<{ start: number | null; end: number | null }>({ start: window?.startMin ?? null, end: window?.endMin ?? null })
   const set = (start: number | null, end: number | null): void => {
+    setHalf({ start, end })
     if (start === null && end === null) void change((now) => withTradingWindow(now, null))
     else if (start !== null && end !== null && start !== end) void change((now) => withTradingWindow(now, { startMin: start, endMin: end }))
   }
+  const start = window?.startMin ?? half.start
+  const end = window?.endMin ?? half.end
   return (
     <div className="setup-hours" role="group" aria-label="My trading hours" data-testid="setup-trading-window">
       <span className="setup-hours-label">My hours</span>
-      <ClockField value={window?.startMin ?? null} label="My hours from" placeholder="9:30" className="setup-clock" testId="setup-window-start" onCommit={(start) => set(start, start === null ? null : (window?.endMin ?? null))} />
+      <ClockField value={start} label="My hours from" placeholder="9:30" className="setup-clock" testId="setup-window-start" onCommit={(next) => set(next, end)} />
       <span className="setup-to" aria-hidden="true">
         to
       </span>
-      <ClockField value={window?.endMin ?? null} label="My hours to" placeholder="11:30" className="setup-clock" testId="setup-window-end" onCommit={(end) => set(end === null ? null : (window?.startMin ?? null), end)} />
+      <ClockField value={end} label="My hours to" placeholder="11:30" className="setup-clock" testId="setup-window-end" onCommit={(next) => set(start, next)} />
       <span className="setup-help is-inline">{window ? `On the journal’s clock, ${clockRange(window.startMin, window.endMin)}.` : 'Set both to switch this rule on.'}</span>
     </div>
   )
