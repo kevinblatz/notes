@@ -12,6 +12,7 @@
  *   config              the JournalConfig, `config.ui` included (view, lens, arrangement, tint, stats page).
  *   pages               the pages open over the strip, the one showing last. Empty: the strip's view shows.
  *   setup               the Journal setup sheet's open section, or null.
+ *   setupList           the list the Lists section opens on (from a picker's "Edit list…"), or null.
  *   search              the Log's search text (never stored).
  *   undo                the journal's own undo stack (30 deep), newest last.
  *   saving              ids of entries with a write waiting or in flight; `failed` those whose last write failed.
@@ -33,6 +34,9 @@ export type TradesPage =
 export type SetupSection = 'accounts' | 'groups' | 'rules' | 'lists' | 'times' | 'you'
 export const SETUP_SECTIONS: readonly SetupSection[] = ['accounts', 'groups', 'rules', 'lists', 'times', 'you']
 
+/** The four word lists of the Lists section ("Edit list…" in a picker opens on the right one). */
+export type SetupList = 'setups' | 'confluences' | 'states' | 'mistakes'
+
 /** One step Ctrl+Z in Trades takes back. */
 export type JournalUndo =
   /** An entry moved to Trash: undo restores it. */
@@ -51,6 +55,8 @@ export interface TradesState {
   config: JournalConfig
   pages: TradesPage[]
   setup: SetupSection | null
+  /** The list the Lists section should open on, when he came from a picker's "Edit list…"; null otherwise. */
+  setupList: SetupList | null
   search: string
   undo: JournalUndo[]
   saving: Record<string, true>
@@ -67,6 +73,7 @@ function emptyState(): TradesState {
     config: defaultJournalConfig(),
     pages: [],
     setup: null,
+    setupList: null,
     search: '',
     undo: [],
     saving: {},

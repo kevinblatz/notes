@@ -22,7 +22,7 @@
  *   saveConfig(recipe)               change the JournalConfig (lists, accounts, rules, profile, saved views).
  *   setUi(patch) and the setters under "the lens and the arrangement": remembered, written after a pause.
  *   openEntry / openDay / openStudy / openCompare / backPage / closePages / showInLog(filters)
- *   openSetup(section) / closeSetup()
+ *   openSetup(section, list?) / closeSetup()   list: which word list the Lists section opens on
  *   addShots(files, target)          pictures onto an entry or the draft; role on arrival by spec 5.
  *   attachSnapshot(meta)             the app's own chart snapshot, when the box or an entry page is open.
  *   exportCsv(ids)                   the entries given, in that order, through the save dialog.
@@ -60,7 +60,7 @@ import { endInlineTyping } from '../state/hotkeys'
 import { cleanMessage, DEBOUNCE_MS, MAX_WAIT_MS } from '../state/saver'
 import { appNow, getState, setState } from '../state/store'
 import { lastEntryWithLegs } from './select'
-import { clearTrades, entryById, getTrades, MAX_JOURNAL_UNDO, setTrades, topPage, type JournalUndo, type SetupSection, type TradesPage } from './store'
+import { clearTrades, entryById, getTrades, MAX_JOURNAL_UNDO, setTrades, topPage, type JournalUndo, type SetupList, type SetupSection, type TradesPage } from './store'
 
 /** Counts resets: an answer that arrives for the journal as it was before an import is dropped. */
 let epoch = 0
@@ -642,12 +642,12 @@ export function showInLog(filters: Filter[]): void {
   closePages()
 }
 
-export function openSetup(section: SetupSection = 'accounts'): void {
-  setTrades({ setup: section })
+export function openSetup(section: SetupSection = 'accounts', list: SetupList | null = null): void {
+  setTrades({ setup: section, setupList: section === 'lists' ? list : null })
 }
 
 export function closeSetup(): void {
-  setTrades({ setup: null })
+  setTrades({ setup: null, setupList: null })
 }
 
 // ---------------------------------------------------------------- pictures
