@@ -332,6 +332,52 @@ test('replaying one he studied before: no answer is chosen before the reveal, th
   await expect.poll(async () => (await storedEntry(app, id)).data.review.takeAgain).toBe('change')
 })
 
+test('each study answer is its own Ctrl+Z step: an earlier ★ on the entry page never takes them back with it', async () => {
+  const { app, page, extraId } = await withSample({ width: 960, height: 900 })
+  const review = async () => {
+    const data = (await storedEntry(app, extraId)).data
+    return { model: data.review.model, takeAgain: data.review.takeAgain, lesson: data.review.lesson, rule: data.rules.find((rule) => rule.ruleId === 'killzone')?.answer ?? null }
+  }
+  // An earlier step: ★ on the entry page.
+  await openById(page, extraId)
+  await page.getByTestId('entry-model').click()
+  await expect.poll(async () => (await review()).model).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('entry-page')).toHaveCount(0)
+
+  // Then the study answers: would I take it again, the open rule, a lesson line (written twice: one step).
+  await view(page, 'study')
+  await page.getByTestId('study-door-unseen').click()
+  await expect.poll(() => shownId(page)).toBe(extraId)
+  await focusPage(page)
+  await page.keyboard.press('2')
+  await card(page).getByTestId('study-rules').getByRole('radio', { name: 'Not this time' }).click()
+  await focusPage(page)
+  await page.keyboard.press('Space')
+  const lesson = card(page).getByTestId('study-lesson')
+  await lesson.fill('Wait for the killzone.')
+  await page.keyboard.press('Enter')
+  await lesson.fill('Wait for the killzone, even when it looks clean.')
+  await page.keyboard.press('Enter')
+  await expect.poll(review).toEqual({ model: true, takeAgain: 'change', lesson: 'Wait for the killzone, even when it looks clean.', rule: 'broken' })
+
+  // Ctrl+Z takes them back one at a time, newest first, and the ★ last.
+  await focusPage(page)
+  await page.keyboard.press('Control+z')
+  await expect.poll(review).toEqual({ model: true, takeAgain: 'change', lesson: '', rule: 'broken' })
+  await expect(lesson).toHaveValue('')
+  await page.keyboard.press('Control+z')
+  await expect.poll(review).toEqual({ model: true, takeAgain: 'change', lesson: '', rule: null })
+  await page.keyboard.press('Control+z')
+  await expect.poll(review).toEqual({ model: true, takeAgain: null, lesson: '', rule: null })
+  await page.keyboard.press('Control+z')
+  await expect.poll(review).toEqual({ model: false, takeAgain: null, lesson: '', rule: null })
+  // Leaving the emptied lesson field writes nothing back.
+  await lesson.focus()
+  await focusPage(page)
+  await expect.poll(async () => (await review()).lesson).toBe('')
+})
+
 test('an empty journal: Study says one calm line', async () => {
   const ctx = await launch({ size: { width: 960, height: 800 } })
   live.push(ctx)
