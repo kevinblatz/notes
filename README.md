@@ -298,6 +298,77 @@ The app's pointers are always the standard size. If you have made the Windows mo
 
 Nothing keeps moving afterwards: each effect stops by itself within about half a second.
 
+## The trade journal (the Trades tab)
+
+The title bar has two tabs, **Notes** and **Trades** (**Ctrl + 1** and **Ctrl + 2**). Trades is a
+journal of your trades that you fill by typing, the way you would tell a friend what happened.
+It works before you set anything up; everything in it stays on this computer.
+
+**Logging a trade**
+
+1. Press **Ctrl + Alt + J** from the chart (or click the box at the top of the Log).
+2. Type one paragraph, as fast and messy as you like: what you saw, why you took it, the prices,
+   how many contracts on which accounts, how it went, how you felt.
+3. Press **Enter**. Your words are saved first, always. Then the journal fills in what you
+   *plainly* said: "Filled 10 from your words". A dot on a fact means it came from your words;
+   point at it to see which words.
+4. What it is less sure of waits in a **Not sure** row ("MES or MNQ?", "Silver Bullet?"): **Y**
+   takes one, **N** drops it, **1** or **2** picks between two. A setup you hedge ("think it was a
+   silver bullet idk"), a price said roughly ("around 6100") or a figure you corrected ("21412
+   actually no 21414") is asked, never filled.
+5. **Undo** (or **Ctrl + Z**) takes back every fill at once and keeps your words. **✕** on a
+   fact takes back just that one. Add words and press **Enter** again to read the whole paragraph
+   again: what you dropped stays dropped, and what you set by hand is never changed.
+6. **Enter** on the same words is Done; from the hotkey, the keyboard goes back to the chart.
+   **Esc** closes it without losing anything.
+
+It understands ICT words (FVG, IFVG, order block, breaker, MSS, SMT, sweeps of SSL / BSL, PDH,
+NWOG, killzones, Silver Bullet, Judas, the 2022 model and more), the four markets (ES, MES, NQ,
+MNQ), shorthand prices ("in 6104, stop 96, tp 20"), times ("got in at 942"), R, points, money
+("+450 each", "up 1400 across 3 accounts"), contracts, your accounts by name, kind, firm or size
+("both PAs", "eval 1", "the 150k"), accounts the copier missed or that you skipped, runs of
+several trades ("took 4-5 trades in the first hour"), your feelings, your mistakes and your rules.
+It never guesses: what you did not say stays empty, and anything can be set or changed by hand.
+
+**The Log** lists your trades as a table or as pictures. Click a column heading to sort (Shift
+for a second column), choose **Group** (day, setup, confluence, timeframe, session, account and
+more), **+ Filter** by anything you have logged (type to find it; "is not" too), search your
+words, and save the arrangement as a view of your own. **↑ ↓** move, **Enter** opens, **Delete**
+moves to Trash (with Undo). **⋯** exports the trades showing as a CSV file.
+
+Above every page: **Accounts** (all of them, one kind, one firm, a group, or the ones you
+choose), **Period**, and **$ | R** to see results in R only.
+
+**A trade's page** leads with its pictures (HTF, Before, Entry, Exit, After: paste, drop or
+**+**; **← →** step through them; click to zoom), then your words (As typed, or Organized under
+headings), then the facts, each editable. **Accounts** opens the accounts editor: contracts per
+account, a group in one click, an account skipped or missed by the copier, the net and fees of
+each (a total you typed is shared by size to the cent), and **Name them** for accounts you have
+not named yet. **★** marks a model example. **‹ ›** walk through the Log as it is arranged.
+
+**The Calendar** shows a month: each day's result, its trades as small candles, whether you kept
+your plan, and a sign when that day has a session log. A day opens its page: its trades, pictures,
+session log, and **Review this day** (three short questions, saved into that day's session log).
+
+**Stats** has four pages: Overview, Edge, Process and Accounts. Every figure comes from your
+own logged trades and says how many it rests on. Under 10 trades it says "Too few trades to say"
+rather than show a number that means nothing; from 10 it shows a range. Any row, box or bar opens
+those trades in the Log.
+
+**Study** replays trades one at a time, oldest first: the pictures before the entry and what you
+saw, then **Would I take this again?** (**1 2 3**) and any rule you did not answer, and only then,
+with **Space**, the result. Add one lesson line, star a model example, and move on. A trade that
+looks like an earlier one says so ("This looks like your trade from Thu Nov 19: …", with your name in front if you give one) with
+**Side by side** to compare the two.
+
+**Notes and trades:** a note's menu has **Log as a trade**; a trade's page links that day's
+session log and any notes you link. **Find** (**Ctrl + K**) has a Trades tab.
+
+**Journal setup** (the gear menu, or **⋯** in Trades): your accounts (add several at once),
+groups for the copier, your rules, your lists of setups, confluences, feelings and mistakes
+("also written as" teaches the journal your own words for them), your time zone and sessions,
+and what to call you. Trash, Undo and Backup cover your trades as well as your notes.
+
 ## Backup and import
 
 Gear, then **Backup and import**.
