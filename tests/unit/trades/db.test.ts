@@ -253,6 +253,41 @@ describe('journal entries', () => {
   })
 })
 
+describe('a large journal', () => {
+  it('loads 2,000 entries in one call, quickly', () => {
+    const lib = ticking()
+    const full = entry({
+      rawText: 'took mes long at 6104.25 after the sweep of the lows, 5m fvg, felt calm, up 320 across 2 evals. '.repeat(4),
+      instrument: 'MES',
+      direction: 'long',
+      entryPrice: 610425,
+      stopPrice: 609825,
+      exitPrice: 612025,
+      setup: 'fvg',
+      confluences: [{ id: 'fvg', tf: '5m' }, { id: 'sweep', tf: null }],
+      legs: [leg('l1', 'acct-1', { netCents: 16000, netFrom: 'split' }), leg('l2', 'acct-2', { netCents: 16000, netFrom: 'split' })],
+      rules: [1, 2, 3, 4, 5].map((n) => ({ ruleId: `rule-${n}`, text: `Rule ${n}`, answer: 'followed' as const })),
+      reader: { applied: ['instrument:MES', 'direction:long'], dismissed: [], spans: { 'instrument:MES': [{ from: 5, to: 8 }], 'direction:long': [{ from: 9, to: 13 }] } }
+    })
+    lib.db.transaction(() => {
+      for (let n = 0; n < 2000; n++) lib.createEntry({ id: entryId(n), data: full })
+    })
+    const started = performance.now()
+    const journal = lib.loadJournal()
+    const took = performance.now() - started
+    expect(journal.entries).toHaveLength(2000)
+    expect(journal.entries[1999]!.data).toEqual(full)
+    // Far inside what opening the tab may take, with room for a slow machine.
+    expect(took).toBeLessThan(1500)
+    // Saving the config (which the tab does as its arrangement changes) does not read the entries.
+    const again = performance.now()
+    lib.saveJournalConfig({ ...defaultJournalConfig(), accounts: [account('acct-1', 'Eval 1'), account('acct-2', 'Eval 2')] })
+    expect(lib.saveJournalConfig({ ...defaultJournalConfig(), accounts: [account('acct-1', 'Eval 1')] }).keptAccountIds).toEqual(['acct-2'])
+    expect(performance.now() - again).toBeLessThan(1500)
+    lib.close()
+  })
+})
+
 describe('trash covers notes and entries', () => {
   it('lists both kinds newest first and counts both', () => {
     const lib = ticking()
