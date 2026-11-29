@@ -266,7 +266,8 @@ export const DEFAULT_MISTAKES: ListItem[] = [
  * with that id is offered, never filled.
  */
 export const MISTAKE_MAYBE: Record<string, string> = {
-  oversized: 'sized up|sizing up|upped size|upped my size|upped the size|went heavier|bigger size|added size'
+  oversized: 'sized up|sizing up|upped size|upped my size|upped the size|went heavier|bigger size|added size',
+  'no-plan': "no confluence|zero confluence|no real reason|idk why i took|don't know why i took|dont know why i took|no idea why i took"
 }
 /** "forced 3 trades", "forcing a few entries": trades that were not there (the "No plan" mistake). */
 export const FORCE_VERBS = 'forced|forcing|force'
@@ -344,7 +345,7 @@ export const RULE_NEGATORS = "no|not|never|don't|dont|didn't|didnt|did not|witho
 export const RULE_STOPWORDS = 'the|a|an|my|to|for|of|as|i|is|was|be|in|on|at|and|or|did|do|it|that|this|with|before|after|only|always|every|any|all|when|then|than|into|out|up|down|have|has|had|take|took|taking|get|got|per|day|made|make'
 
 export const OUTCOME = {
-  win: "winner|won|win|tp hit|hit tp|hit my tp|hit target|hit my target|target hit|hit the target|full tp|took profit|took profits|tp'd|tpd|tped|tp'ed|paid|printed|banked|worked|worked out|played out|green|closed green|hit tp1|tp1 hit|tp2 hit|hit tp2|ran to target|ran to tp|reached target",
+  win: "hit it|winner|won|win|tp hit|hit tp|hit my tp|hit target|hit my target|target hit|hit the target|full tp|took profit|took profits|tp'd|tpd|tped|tp'ed|paid|printed|banked|worked|worked out|played out|green|closed green|hit tp1|tp1 hit|tp2 hit|hit tp2|ran to target|ran to tp|reached target",
   loss: "stopped out|got stopped|was stopped|stopped for|stopped on|stop hit|hit my stop|hit stop|hit the stop|sl hit|hit sl|full stop|loser|loss|lost|took the l|took an l|took a l|didn't work|red|closed red|full loss|stop out|stopout|wicked out|got wicked out|tagged my stop|tagged the stop|stopped me|stopped me out",
   breakeven:
     "breakeven|break even|b/e|scratch|scratched|stopped out at be|stopped at be|stopped out at breakeven|stopped at breakeven|got stopped at be|got stopped out at be|stopped out be|got out at be|out at be|closed at be|be trade|went be|ended be|be'd|at be|at breakeven|for be|stopped at entry|got stopped at entry|stopped out at entry|got stopped out at entry|stopped at my entry|out at entry|closed at entry|out for nothing"
@@ -459,6 +460,10 @@ export const MONEY_PERIOD_OWNER = 'win|winner|trade|dub|w|green|one|scalp|long|s
 /** "the 150k is up 2k", "my eval's now up 3k": an account, these, then up or down: where the account stands, not this trade's result. */
 export const ACCOUNT_STANDING_VERBS = "is|was|now|sits|sitting|at|still|currently|'s|are|were|stands|standing|already"
 
+/** Straight before an amount these say where he stands, not what this trade made: "im at +800 on the eval after this one". */
+export const SELF_STANDING_PREV = "i'm at|im at|i am at|sitting at|i'm now at|im now at|now at|currently at|i'm up to|im up to|i'm down to|im down to|back to|back at|that puts me at|puts me at|brings me to|that's me at"
+/** After an amount these say it is this trade's own result: "+100 on the trade". */
+export const MONEY_TRADE_NEXT = 'on the trade|on that trade|on this trade|on this one|on that one|on it|for the trade|on the position'
 export const MONEY_DAY_WORDS = 'today|day|session|trade|morning|afternoon'
 /** Earlier in the clause of an amount these make it the price of something bought: "bought a new 100k eval for 150 bucks". */
 export const PURCHASE_VERBS = 'bought|purchased|spent|renewed|subscribed|buying|ordered'
@@ -523,7 +528,7 @@ export const TRADE_VERBS =
 
 /** Contain a trigger word but are not one. They take precedence over every trigger. */
 export const PSEUDO_TRIGGERS =
-  "not only|no doubt|not gonna lie|no cap|no joke|no wonder|no matter|can't complain|can't wait|nothing but|no brainer|not bad|no way|no shit|no lie|no kidding|not gonna|if anything|as if|what if|even if|would do again|could not be happier|couldn't be happier|no more|not even mad"
+  "actually no|no actually|wait no|no wait|no sorry|not only|no doubt|not gonna lie|no cap|no joke|no wonder|no matter|can't complain|can't wait|nothing but|no brainer|not bad|no way|no shit|no lie|no kidding|not gonna|if anything|as if|what if|even if|would do again|could not be happier|couldn't be happier|no more|not even mad"
 /** Negation that reaches forward to the end of the clause (at most six words). */
 export const NEG_FORWARD =
   "didn't|did not|don't|do not|doesn't|never|not|wasn't|weren't|isn't|aren't|couldn't|can't|cannot|won't|wouldn't|haven't|hadn't|hasn't|ain't|failed to|forgot to|refused to|avoided|skipped|resisted|zero|nor|neither|instead of|rather than|stopped myself from|held back from|kept myself from|didnt|dont|wasnt|couldnt|cant|wont|havent"
@@ -546,7 +551,24 @@ export const HYPOTHETICAL_SENTENCE = 'next time|tomorrow|next week|next session|
 /** It nearly happened. */
 export const ALMOST = 'almost|nearly|about to|close to|this close to|on the verge|damn near|urge to|tempted to|was tempted'
 /** Said, but not as certain. */
-export const HEDGES = "maybe|i think|i guess|idk|not sure|probably|prob|prolly|perhaps|possibly|supposedly|i believe|pretty sure|might have|may have|could be|or was it|not 100|so far|for now|still on|still in it|still open"
+export const HEDGES = "maybe|i think|think|iirc|if i remember right|i reckon|i guess|idk|not sure|probably|prob|prolly|perhaps|possibly|supposedly|i believe|pretty sure|might have|may have|could be|or was it|not 100|so far|for now|still on|still in it|still open"
+/** A softener: doubt about a fact ("kinda looked like a breaker"), but only a way of saying a feeling ("kinda nervous"). */
+export const SOFTENERS = 'kinda|kind of|sorta|sort of'
+/**
+ * He takes a number back as he types: "at 21412 actually no 21414", "2 cons, wait no it was 3". After
+ * a number, one of `markers` and at most four of `between` lead in the number that replaces it (of the
+ * same kind and size): the second is read in the place of the first, which is never filled. "actually"
+ * and "sorry" alone count only straight after the number.
+ */
+export const CORRECTION = {
+  markers: "actually no|no actually|wait no|no wait|nah wait|wait|actually|i mean|sorry|correction|scratch that|or rather|my bad|no sorry",
+  alone: 'actually|sorry',
+  between: "it|was|it's|its|make|that|more|like|no|is|i|had|got|filled|at|in|was"
+}
+/** After a hedge these say the doubt was about what came before, not what follows: "idk either way i longed it". */
+export const HEDGE_CLOSERS = 'either way|regardless|anyway|anyways|whatever|but'
+/** Before a number (or "~6090", "6090ish") these say it is rough: a price or a time said so is offered, never filled. */
+export const ROUGH_PREV = 'around|about|roughly|approx|approximately|like|abt|bout|round'
 /** In the market, without the trader. */
 export const MISSED = "missed|missing|miss|sat out|stayed out|sidelined|on the sidelines|didn't trade|didn't take a trade|didn't take the trade|didn't take that trade|didn't take this trade|no trade|no trades"
 /** A rule or a habit stated, not what happened in this trade. To the end of the sentence. */
