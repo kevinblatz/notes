@@ -7,7 +7,10 @@
  * second unseen sample (hardening round 1), read with the sample accounts below. M1 to M18 are a
  * third (hardening round 2: shorthand prices, points and ticks, money said with "k", partial
  * exits, what did not or would have happened, money that is no trade result); MV1 to MV29 say the
- * same kinds of thing in other words.
+ * same kinds of thing in other words. P1 to P18 are a fourth (hardening round 3: slang for
+ * results, misspelled key terms, times and prices typed together, markets that are not his,
+ * percent risk, trade management, accounts left out or missed by the copier); PV1 to PV23 are
+ * other wordings of the same classes.
  *
  * A line of `expect` is "<confidence> <field>:<value> «source words»" (several source spans are
  * joined by " … "). `never` lists key prefixes that must not appear at any confidence.
@@ -1876,5 +1879,123 @@ export const CORPUS: Case[] = [
       'high r:300 «3r»',
       'high mindset:calm «zen»',
     ],
-    never: ['mistake', 'timeframe:2h', 'pnl', 'kind', 'tradeCount'] }
+    never: ['mistake', 'timeframe:2h', 'pnl', 'kind', 'tradeCount'] },
+  { name: 'PV6 a time after each price', proves: '"6100 at 9:45, out at 6112 at 10:02": each time goes with the price before it', text: 'long es 6100 at 9:45, out at 6112 at 10:02', ctx: WITH, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'high entryTime:09:45 «9:45»',
+      'high exitTime:10:02 «10:02»',
+      'high entryPrice:610000 «long es 6100»',
+      'high exitPrice:611200 «out at 6112»',
+    ],
+    never: ['entryPrice:94500', 'exitPrice:100200'] },
+  { name: 'PV7 times and prices interleaved, no market named', proves: '"in at 6104 at 1005, out 1022 at 6110": both times, both prices; the market is only offered', text: 'in at 6104 at 1005, out 1022 at 6110', ctx: WITH, expect: [
+      'medium instrument:ES|MES «6104»',
+      'high entryTime:10:05 «1005»',
+      'high exitTime:10:22 «1022»',
+      'high entryPrice:610400 «in at 6104»',
+      'high exitPrice:611000 «out 1022 at 6110»',
+    ],
+    never: ['entryPrice:100500', 'exitPrice:102200', 'high instrument'] },
+  { name: 'PV8 an arrow typed as two characters', proves: '"21810 -> 21770" is in and out', text: 'short nq 21810 -> 21770', ctx: WITH, expect: [
+      'high instrument:NQ «nq»',
+      'high direction:short «short»',
+      'high entryPrice:2181000 «short nq 21810»',
+      'high exitPrice:2177000 «21770»',
+    ],
+    never: ['targetPrice', 'pnl'] },
+  { name: 'PV9 half off, the rest stopped out', proves: '"took half at 1r then the rest got stopped out": the whole result and its R are not said', text: 'took half at 1r then the rest got stopped out', ctx: WITH, expect: [
+    ],
+    never: ['outcome', 'r:', 'kind', 'losers'] },
+  { name: 'PV10 partials, then the runner at entry', proves: 'a part taken in profit and the runner stopped at entry is a win, offered; never breakeven', text: 'long es 6100, took partials at 2r and the runner got stopped at entry', ctx: WITH, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'high entryPrice:610000 «long es 6100»',
+      'medium outcome:win «partials … runner … got stopped at entry»',
+    ],
+    never: ['outcome:breakeven', 'high outcome', 'kind', 'r:'] },
+  { name: 'PV11 the stop moved to entry at 1r', proves: '"moved my stop to be at 1r and got stopped": breakeven; the 1r and the move are no result and no mistake', text: 'moved my stop to be at 1r and got stopped, long es 6100', ctx: WITH, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'high entryPrice:610000 «long es 6100»',
+      'high outcome:breakeven «got stopped»',
+    ],
+    never: ['r:', 'outcome:loss', 'mistake'] },
+  { name: 'PV12 an account\'s standing, then the trade\'s result', proves: '"the eval is up 3k now, made 500 on this one": +500', text: 'the eval is up 3k now, made 500 on this one', ctx: WITH, expect: [
+      'high accounts:count:1:evaluation «eval»',
+      'high pnl:50000 «made 500»',
+    ],
+    never: ['pnl:300000', 'pnl:350000'] },
+  { name: 'PV13 a bare amount after one said on an account', proves: '"made 300 on PA1 and 150 on the eval": a leg each with its result; 150 is no size', text: 'made 300 on PA1 and 150 on the eval', ctx: WITH, expect: [
+      'high leg:pa1::30000 «300 on PA1»',
+      'high leg:kind=evaluation::15000 «150 on the eval»',
+    ],
+    never: ['contracts', 'pnl'] },
+  { name: 'PV14 a structure the entry came before', proves: '"jumped in before the fvg even formed": no FVG', text: 'jumped in before the fvg even formed, long es 6100', ctx: WITH, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'high entryPrice:610000 «long es 6100»',
+      'high mistake:early-entry «jumped in»',
+    ],
+    never: ['confluence'] },
+  { name: 'PV15 a sweep before a structure', proves: '"swept the low before the mss": both are confluences', text: 'swept the low before the mss, long es 6100', ctx: WITH, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'high confluence:sweep «swept the low»',
+      'high confluence:mss «mss»',
+      'high entryPrice:610000 «long es 6100»',
+      'high rule:sweep-first:followed «swept»',
+    ],
+    never: ['mistake'] },
+  { name: 'PV16 a loss in percent', proves: '"risked 0.5% and lost 1%": a loss of 2R, offered', text: 'risked 0.5% and lost 1%, short nq', ctx: WITH, expect: [
+      'high instrument:NQ «nq»',
+      'high direction:short «short»',
+      'medium outcome:loss «0.5% … lost 1%»',
+      'medium r:-200 «0.5% … lost 1%»',
+    ],
+    never: ['pnl', 'risk', 'high r:', 'outcome:win'] },
+  { name: 'PV17 a size typed as a word', proves: '"three micros" is 3 contracts', text: 'three micros on PA1, long mes 6100', ctx: WITH, expect: [
+      'high instrument:MES «mes»',
+      'high direction:long «long»',
+      'high entryPrice:610000 «long mes 6100»',
+      'high contracts:3 «three micros»',
+      'high accounts:ids:pa1 «PA1»',
+    ],
+    never: ['accounts:count:3'] },
+  { name: 'PV18 his market, then one that is not', proves: '"then bought gold at 2650": ES and its price; gold\'s price is none of this entry', text: 'long es 6100 then bought gold at 2650', ctx: WITH, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'high entryPrice:610000 «long es 6100»',
+    ],
+    never: ['entryPrice:265000', 'instrument:MES', 'exitPrice'] },
+  { name: 'PV19 one W, two Ls', proves: 'a single letter counts beside its partner', text: 'one w and two ls today on nq', ctx: WITH, expect: [
+      'high kind:run «one w … two ls»',
+      'high instrument:NQ «nq»',
+      'high winners:1 «one w»',
+      'high losers:2 «two ls»',
+    ],
+    never: ['outcome', 'pnl'] },
+  { name: 'PV20 the weekly open, and how long', proves: '"off the weekly open" is no timeframe; "which is long for me" is no direction', text: 'nq long off the weekly open, held like 2 hours which is long for me', ctx: WITH, expect: [
+      'high instrument:NQ «nq»',
+      'high direction:long «long»',
+    ],
+    never: ['timeframe', 'contracts'] },
+  { name: 'PV21 this month only says which trade', proves: '"best trade this month, booked 450 on the PA": the 450 is this trade\'s', text: 'best trade this month, booked 450 on the PA', ctx: WITH, expect: [
+      'high accounts:count:1:funded «PA»',
+      'high pnl:45000 «booked 450»',
+    ],
+    never: ['pnl:-45000'] },
+  { name: 'PV22 long es 6100 to 6120, nothing else', proves: 'without a result told, the price after "to" may be the plan: offered', text: 'long es 6100 to 6120', ctx: WITH, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'high entryPrice:610000 «long es 6100»',
+      'medium exitPrice:612000 «to 6120»',
+    ],
+    never: ['high exitPrice', 'targetPrice', 'outcome'] },
+  { name: 'PV23 three losses of 150 each on four accounts', proves: '"-150 each" after a count of trades is each trade\'s; no result for the entry is made up', text: '3 losses -150 each on all 4 evals', ctx: WITH, expect: [
+      'high kind:run «3 losses»',
+      'high accounts:count:4:evaluation «all 4 evals»',
+      'high losers:3 «3 losses»',
+    ],
+    never: ['pnl', 'outcome'] }
 ]
