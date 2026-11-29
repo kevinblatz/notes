@@ -132,7 +132,8 @@ test('right-click a misspelled word: suggestions first, one undo step; Add to di
   const items = await menu.locator('.menu-item .menu-text').allTextContents()
   expect(items[0]).toBe('displacement')
   expect(items).toContain('Add to dictionary')
-  expect(items.slice(-5)).toEqual(['Cut', 'Copy', 'Paste', 'Paste as plain text', 'Select all'])
+  // The editing items come after the spelling ones; the note's own item (Log as a trade) closes the menu.
+  expect(items.slice(-6)).toEqual(['Cut', 'Copy', 'Paste', 'Paste as plain text', 'Select all', 'Log as a trade'])
   await menu.getByRole('menuitem', { name: 'displacement', exact: true }).click()
   await expect(editorBody(page)).toHaveText('the displacement was clean and kenzie said so ')
   await expect.poll(() => underlined(page)).toEqual(['kenzie'])

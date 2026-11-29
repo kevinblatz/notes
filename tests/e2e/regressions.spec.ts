@@ -553,7 +553,8 @@ test('R3: the right-click menu in a note closes when the note is scrolled with t
   await page.mouse.click(point.x, point.y, { button: 'right' })
   const menu = editMenu(page)
   await expect(menu).toBeVisible()
-  await expect(menu.locator('.menu-item .menu-text')).toHaveText(['Cut', 'Copy', 'Paste', 'Paste as plain text', 'Select all'])
+  // The editing items, then (after a separator) the note's own: Log as a trade.
+  await expect(menu.locator('.menu-item .menu-text')).toHaveText(['Cut', 'Copy', 'Paste', 'Paste as plain text', 'Select all', 'Log as a trade'])
   for (const label of ['Cut', 'Copy', 'Paste']) await expect(menu.locator('.menu-item').filter({ has: page.getByText(label, { exact: true }) })).toBeVisible()
   await expect(focusView(page)).toBeVisible()
 
