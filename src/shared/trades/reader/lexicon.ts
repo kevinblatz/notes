@@ -526,9 +526,12 @@ export const TRADE_VERBS =
 
 // ---------------------------------------------------------------- negation, hedging, plans (after NegEx / ConText)
 
-/** Contain a trigger word but are not one. They take precedence over every trigger. */
+/**
+ * Contain a trigger word but are not one. They take precedence over every trigger. Among them a late
+ * log ("forgot to log wednesday:", "didnt log this yesterday"): what follows is the trade, and its day is read.
+ */
 export const PSEUDO_TRIGGERS =
-  "actually no|no actually|wait no|no wait|no sorry|not only|no doubt|not gonna lie|no cap|no joke|no wonder|no matter|can't complain|can't wait|nothing but|no brainer|not bad|no way|no shit|no lie|no kidding|not gonna|if anything|as if|what if|even if|would do again|could not be happier|couldn't be happier|no more|not even mad"
+  "actually no|no actually|wait no|no wait|no sorry|not only|no doubt|not gonna lie|no cap|no joke|no wonder|no matter|can't complain|can't wait|nothing but|no brainer|not bad|no way|no shit|no lie|no kidding|not gonna|if anything|as if|what if|even if|would do again|could not be happier|couldn't be happier|no more|not even mad|forgot to log|forgot to add this|forgot to add it|forgot to add that|forgot to add the trade|forgot to add my trade|forgot to put this|forgot to put it|forgot to put that|forgot to put in this|forgot to put in my trade|forgot to put in the trade|forgot to journal|forgot to write|forgot to enter|forgot to post|forgot to record|forgot to note|didn't log|didn't get to log|never logged|never got to log|didn't journal|late log|logging late|logging this late"
 /** Negation that reaches forward to the end of the clause (at most six words). */
 export const NEG_FORWARD =
   "didn't|did not|don't|do not|doesn't|never|not|wasn't|weren't|isn't|aren't|couldn't|can't|cannot|won't|wouldn't|haven't|hadn't|hasn't|ain't|failed to|forgot to|refused to|avoided|skipped|resisted|zero|nor|neither|instead of|rather than|stopped myself from|held back from|kept myself from|didnt|dont|wasnt|couldnt|cant|wont|havent"

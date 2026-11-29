@@ -692,6 +692,13 @@ describe('reading again after the text changed', () => {
     expect(read(declined).ask).toEqual([])
   })
 
+  it('puts a late log on the day it names: "forgot to log wednesday:"', () => {
+    const result = readInto(begin('forgot to log wednesday: short es at 6095 at 10:15 after bsl sweep, out 6085 +2r'), ctx, cfg, counter())
+    expect(result.data.day).toBe('2026-11-25')
+    expect(result.data.origins.day).toEqual(words('date:2026-11-25'))
+    expect([result.data.direction, result.data.entryPrice, result.data.entryMin]).toEqual(['short', 609500, 615])
+  })
+
   it('reads the owner’s real note into a run with its money on three counted evals', () => {
     const note = CORPUS[0]!
     const result = readInto(begin(note.text), journalContext(defaultJournalConfig()), defaultJournalConfig(), counter())
