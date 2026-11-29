@@ -77,10 +77,10 @@ export function FactSheet({ entryId, mode }: FactSheetProps) {
   const rows = useMemo((): FactRow[] => {
     if (!data) return []
     const tells = (tellKeys ?? []).map((tell) => labelOf('tell', tell, ctx))
-    return factRows(data, config, { today, unit, tells })
+    return factRows(data, config, { today, unit, tells, ruleChips: mode === 'receipt' })
     // The tells' words only change with the tells themselves.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, config, today, unit, tellKeys])
+  }, [data, config, today, unit, tellKeys, mode])
   const choices = useMemo(() => (data && mode !== 'compare' ? addChoices(data) : []), [data, mode])
 
   if (!data) return null
@@ -203,6 +203,8 @@ export function FactSheet({ entryId, mode }: FactSheetProps) {
         ...group.choices.map((choice: AddChoice): MenuEntry => ({ label: choice.label, onSelect: () => openField(choice.field, adding.anchor) }))
       ])
     : []
+  // In the receipt the one menu also leads to the rules, while no rule is answered yet.
+  if (adding && adding.row === null && mode === 'receipt' && planAbsent && !planOpen) addEntries.push({ kind: 'separator' }, { label: 'Plan: answer your rules', onSelect: () => setPlanOpen(true) })
 
   return (
     <div
@@ -231,11 +233,6 @@ export function FactSheet({ entryId, mode }: FactSheetProps) {
             <Plus size={13} aria-hidden="true" />
             Add a detail
           </button>
-          {planAbsent && !planOpen ? (
-            <button type="button" className="fact-add-detail" data-testid="fact-add-plan" onClick={() => setPlanOpen(true)}>
-              Plan
-            </button>
-          ) : null}
         </div>
       ) : mode === 'page' && (absent.length > 0 || (planAbsent && !planOpen)) ? (
         <div className="fact-add-line" data-testid="fact-add-line">

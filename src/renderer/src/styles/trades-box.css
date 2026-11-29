@@ -220,12 +220,15 @@
   align-items: center;
   min-width: 0;
 }
-.receipt-choice .chip-main {
-  padding: 1px 7px;
+.receipt-offer .receipt-choice .chip-main {
+  padding: 1px 8px;
 }
 .receipt-or {
   color: var(--ink-faint);
   font-size: 12px;
+}
+.receipt-choice + .receipt-or {
+  margin: 0 5px 0 -5px;
 }
 .receipt-foot {
   display: flex;
@@ -360,7 +363,8 @@
   color: var(--ink);
   background: var(--line);
 }
-.fact-add-line > .fact-add-detail:first-child {
+.fact-add-line > .fact-add-detail:first-child,
+.fact-add-word + .fact-add-detail {
   margin-left: -7px;
 }
 

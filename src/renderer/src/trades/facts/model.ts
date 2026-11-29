@@ -50,6 +50,8 @@ export interface FactRow {
 export interface FactExtras {
   today: DayKey
   unit: Unit
+  /** The receipt: the rules his words answered are chips of their own (they light their words and can be taken back). */
+  ruleChips?: boolean
   /** The entry's tells, already in words ("Second of the day"). */
   tells: readonly string[]
 }
@@ -161,6 +163,12 @@ export function accountsLine(data: EntryData, config: Pick<JournalConfig, 'accou
   return line
 }
 
+/** True when the accounts line itself states the size: every account that took it trades the entry's own size. */
+function lineSaysSize(data: EntryData): boolean {
+  const taken = data.legs.filter((leg) => leg.status === 'taken')
+  return taken.length > 0 && data.contracts !== null && taken.every((leg) => legContracts(leg, data) === data.contracts)
+}
+
 /** Where the legs came from, for the Accounts chip: by hand as soon as one leg is his. */
 export function legsFact(data: EntryData, config: Pick<JournalConfig, 'accounts' | 'groups'>, unit: Unit): Fact | null {
   if (data.legs.length === 0) return null
@@ -245,7 +253,7 @@ function workedFacts(data: EntryData, config: JournalConfig, extras: FactExtras)
 /**
  * The rows of the sheet, in order, each only when it holds something. The Result row's net and
  * the Accounts row's line are separate (`netFact`, `legsFact`): they are drawn with their own
- * controls. `rulesFromWords`: the receipt shows the rules his words answered as chips.
+ * controls.
  */
 export function factRows(data: EntryData, config: JournalConfig, extras: FactExtras): FactRow[] {
   const net = netFact(data, config, extras.unit)
@@ -254,8 +262,9 @@ export function factRows(data: EntryData, config: JournalConfig, extras: FactExt
     { id: 'trade', label: 'Trade', facts: tradeFacts(data, config) },
     { id: 'prices', label: data.kind === 'run' ? 'Run' : 'Prices', facts: priceFacts(data, extras) },
     { id: 'result', label: 'Result', facts: [...resultFacts(data, config), ...(net ? [net] : [])] },
-    { id: 'accounts', label: 'Accounts', facts: [...(legs ? [legs] : []), ...(data.contracts !== null ? [scalar(data, 'contracts', 'contracts', data.kind === 'run' ? `${data.contracts} a trade` : count(data.contracts, 'contract', 'contracts'), true)] : [])] },
-    { id: 'plan', label: 'Plan', facts: data.rules.filter((rule) => rule.answer !== null && rule.origin?.from === 'words').map(ruleFact) },
+    // The size is part of the accounts line ("× 2 MES") when that line can say it; otherwise it is a chip of its own.
+    { id: 'accounts', label: 'Accounts', facts: [...(legs ? [legs] : []), ...(data.contracts !== null && !lineSaysSize(data) ? [scalar(data, 'contracts', 'contracts', data.kind === 'run' ? `${data.contracts} a trade` : count(data.contracts, 'contract', 'contracts'), true)] : [])] },
+    { id: 'plan', label: 'Plan', facts: extras.ruleChips ? data.rules.filter((rule) => rule.answer !== null && rule.origin?.from === 'words').map(ruleFact) : [] },
     { id: 'mind', label: 'Mind', facts: mindFacts(data, config) },
     { id: 'mistakes', label: 'Mistakes', facts: data.mistakes.map((mistake) => ({ id: `mistake:${mistake.id}`, field: 'mistakes' as const, item: mistake.id, text: nameIn(config.mistakes, mistake.id), state: stateOf(mistake.origin), key: keyOf(mistake.origin) })) },
     { id: 'worked', label: 'Worked out', facts: workedFacts(data, config, extras) }
