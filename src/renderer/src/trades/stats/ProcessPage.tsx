@@ -27,11 +27,12 @@ function nAndR(n: number, figure: Figure): string {
   return `${n} · ${averageRText(figure)}`
 }
 
+/** Plan and mark, as processMatrix sorts them: a run is in a box by the sign of its money, so 'outcome' could not find it. */
 const BOX_FILTERS: Record<ProcessBox['key'], [string, string]> = {
-  'followed-won': ['followed', 'win'],
-  'followed-lost': ['followed', 'loss'],
-  'broke-won': ['broke', 'win'],
-  'broke-lost': ['broke', 'loss']
+  'followed-won': ['followed', 'up'],
+  'followed-lost': ['followed', 'down'],
+  'broke-won': ['broke', 'up'],
+  'broke-lost': ['broke', 'down']
 }
 
 function Matrix() {
@@ -40,10 +41,10 @@ function Matrix() {
   const matrix = useMemo(() => processMatrix(entries, ctx), [entries, ctx])
   const box = (key: ProcessBox['key']): ProcessBox => matrix.boxes.find((item) => item.key === key)!
   const open = (key: ProcessBox['key']): void => {
-    const [plan, outcome] = BOX_FILTERS[key]
+    const [plan, mark] = BOX_FILTERS[key]
     openInLog([
       { dim: 'plan', values: [plan], not: false },
-      { dim: 'outcome', values: [outcome], not: false }
+      { dim: 'mark', values: [mark], not: false }
     ])
   }
   const cell = (key: ProcessBox['key']) => {

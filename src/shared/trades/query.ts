@@ -191,7 +191,7 @@ export function tellsOf(entry: Entry, dayEntries: readonly Entry[], history: rea
 
 export const ALL_DIMENSIONS: readonly Dimension[] = [
   'day', 'week', 'month', 'weekday', 'hour', 'setup', 'confluence', 'timeframe', 'session', 'killzone', 'account', 'market',
-  'instrument', 'direction', 'bias', 'outcome', 'plan', 'rule', 'state', 'mistake', 'kind', 'reviewed', 'tell', 'pictures'
+  'instrument', 'direction', 'bias', 'outcome', 'mark', 'plan', 'rule', 'state', 'mistake', 'kind', 'reviewed', 'tell', 'pictures'
 ]
 
 /** Dimensions where one entry can stand under several headings, so groups overlap and their totals must not be added. */
@@ -255,6 +255,9 @@ export function groupKeysOf(entry: Entry, dim: Dimension, ctx: QueryContext): st
     case 'outcome':
       // Something he did not take has no result of his own, whatever the paragraph says it would have done.
       return [data.missed ? 'none' : data.kind === 'run' ? 'run' : outcomeOf(data, ctx.config.profile.breakevenBandR100) ?? 'none']
+    case 'mark':
+      // Up, down or flat as the tape and the Process boxes have it: a run by the sign of its money, else of its R.
+      return [markOf(data, ctx.config.profile.breakevenBandR100)]
     case 'plan': {
       const status = planOf(data).status
       return [status === 'none' ? 'unanswered' : status]
@@ -314,6 +317,7 @@ const EMPTY_LABEL: Partial<Record<Dimension, string>> = {
   direction: 'No direction',
   bias: 'No bias',
   outcome: 'No result',
+  mark: 'No result',
   rule: 'No rule answered',
   state: 'No state',
   mistake: 'No mistake',
@@ -325,6 +329,7 @@ const FIXED_LABELS: Partial<Record<Dimension, Record<string, string>>> = {
   direction: { long: 'Long', short: 'Short' },
   bias: { bullish: 'Bullish', bearish: 'Bearish', neutral: 'Neutral' },
   outcome: { win: 'Win', loss: 'Loss', breakeven: 'Breakeven', run: 'Run' },
+  mark: { up: 'Up', down: 'Down', flat: 'Flat' },
   plan: { followed: 'Plan followed', broke: 'Broke a rule', unanswered: 'Not answered' },
   kind: { trade: 'One trade', run: 'Several', missed: 'Didn’t take it' },
   reviewed: { yes: 'Looked at', no: 'Not looked at yet' },
@@ -625,6 +630,8 @@ function fixedOrder(dim: Dimension, config: JournalConfig): readonly string[] | 
       return ['bullish', 'bearish', 'neutral']
     case 'outcome':
       return ['win', 'loss', 'breakeven', 'run']
+    case 'mark':
+      return ['up', 'down', 'flat']
     case 'plan':
       return ['followed', 'broke', 'unanswered']
     case 'kind':

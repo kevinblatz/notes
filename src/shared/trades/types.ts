@@ -123,7 +123,7 @@ export type Dimension =
   | 'day' | 'week' | 'month' | 'weekday' | 'hour'
   | 'setup' | 'confluence' | 'timeframe' | 'session' | 'killzone'
   | 'account' | 'market' | 'instrument' | 'direction' | 'bias'
-  | 'outcome' | 'plan' | 'rule' | 'state' | 'mistake' | 'kind' | 'reviewed' | 'tell' | 'pictures'
+  | 'outcome' | 'mark' | 'plan' | 'rule' | 'state' | 'mistake' | 'kind' | 'reviewed' | 'tell' | 'pictures'
 
 export interface Filter {
   dim: Dimension

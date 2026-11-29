@@ -129,6 +129,29 @@ describe('group keys', () => {
     expect(keys(entry('g', { missed: true, outcome: 'win' }), 'outcome')).toEqual(['none'])
   })
 
+  it('gives the mark, up, down or flat, as the tape and the Process boxes have it (a run too)', () => {
+    expect(keys(trade('a', 200), 'mark')).toEqual(['up'])
+    expect(keys(trade('b', -100), 'mark')).toEqual(['down'])
+    expect(keys(trade('c', 10), 'mark')).toEqual(['flat'])
+    // A run has no outcome key of its own; its mark is the sign of its money, else of its R.
+    expect(keys(entry('d', { kind: 'run', legs: [money(40000)] }), 'mark')).toEqual(['up'])
+    expect(keys(entry('e', { kind: 'run', legs: [money(-12500)] }), 'mark')).toEqual(['down'])
+    expect(keys(entry('f', { kind: 'run', r: -50 }), 'mark')).toEqual(['down'])
+    expect(keys(entry('g', { kind: 'run' }), 'mark')).toEqual(['none'])
+    expect(keys(entry('h'), 'mark')).toEqual(['none'])
+    expect(keys(entry('i', { missed: true, outcome: 'win' }), 'mark')).toEqual(['none'])
+  })
+
+  it('lets a mark filter find exactly what the Process box counted, a run included', () => {
+    const won = entry('won', { rules: rules('followed'), outcome: 'win' })
+    const run = entry('run', { kind: 'run', rules: rules('followed'), legs: [money(40000)] })
+    const lost = entry('lost', { rules: rules('followed'), outcome: 'loss' })
+    const all = [won, run, lost]
+    const filters = [{ dim: 'plan' as const, values: ['followed'], not: false }, { dim: 'mark' as const, values: ['up'], not: false }]
+    expect(ids(filterEntries(all, lens({ filters }), contextFor(all, config)))).toEqual(['won', 'run'])
+    expect(groupEntries(all, 'mark', contextFor(all, config)).groups.map((group) => [group.key, group.entries.length])).toEqual([['up', 2], ['down', 1]])
+  })
+
   it('gives the plan and each answered rule', () => {
     const followed = entry('a', { rules: rules('followed', 'followed', 'na', null) })
     const broke = entry('b', { rules: rules('followed', 'broken') })
@@ -292,6 +315,7 @@ describe('labels', () => {
   it('has calm words for every fixed key, never a judging one', () => {
     const fixed: Array<[Dimension, string[]]> = [
       ['outcome', ['win', 'loss', 'breakeven', 'run', 'none']],
+      ['mark', ['up', 'down', 'flat', 'none']],
       ['plan', ['followed', 'broke', 'unanswered']],
       ['kind', ['trade', 'run', 'missed']],
       ['tell', ['first', 'second', 'third-plus', 'after-loss', 'quick-reentry', 'big-size', 'outside-window', 'none']],

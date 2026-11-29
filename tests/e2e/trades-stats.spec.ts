@@ -17,7 +17,7 @@ import { percent, ratio, wholeDollars } from '../../src/renderer/src/trades/stat
 import { expect, test } from './fixtures'
 import { storedNotes } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched } from './launch'
-import { FRIDAY, FRIDAY_MORNING, logRows, noSidewaysScroll, openTrades, scoredTrade, seedJournal, storedConfig, storedLog, type JournalHandle } from './trades-helpers'
+import { FRIDAY, FRIDAY_MORNING, blankEntry, legOf, logRows, noSidewaysScroll, openTrades, scoredTrade, seedJournal, storedConfig, storedLog, type JournalHandle } from './trades-helpers'
 import { sampleConfig, sampleEntries } from './trades-seed'
 
 interface Handle extends JournalHandle {
@@ -319,8 +319,22 @@ test('every Overview figure equals stats.ts on the same entries; the header says
   await expect(page.getByTestId('chart-r-dot')).toHaveCount(overview.averageR.n)
 })
 
-test('a breakdown row, a box of the 2 × 2 and a day bar each open the Log with that filter and the same count', async () => {
-  const { app, page } = await withSample()
+test('a breakdown row, a box of the 2 × 2 (one holding a run) and a day bar each open the Log with that filter and the same count', async () => {
+  // A run with a rule broken that gave money back: it is in Tuition by the sign of its money.
+  const brokeRun = blankEntry({
+    kind: 'run',
+    day: '2026-11-25',
+    loggedAt: Date.UTC(2026, 10, 25, 15, 50),
+    windowStartMin: 600,
+    windowEndMin: 640,
+    instrument: 'MES',
+    tradeCountMin: 4,
+    tradeCountMax: 4,
+    legs: [legOf(null, -21000)],
+    rules: [{ ruleId: 'did-not-move-stop', text: 'Did not move the stop', answer: 'broken' }],
+    rawText: 'scalped the open 4 times, moved my stop on the last one, gave back 210'
+  })
+  const { app, page } = await withSample([brokeRun])
   const { entries, ctx } = await stored(app)
   await view(page, 'stats')
 
@@ -350,11 +364,15 @@ test('a breakdown row, a box of the 2 × 2 and a day bar each open the Log with 
   await page.getByTestId('stats-tab-process').click()
   const matrix = processMatrix(entries, ctx)
   const tuition = matrix.boxes.find((item) => item.key === 'broke-lost')!
+  const runId = entries.find((entry) => entry.data.rawText === brokeRun.rawText)!.id
+  expect(tuition.ids).toContain(runId)
   const box = page.locator('[data-testid="process-box"][data-key="broke-lost"]')
   await expect(box).toHaveAttribute('data-count', String(tuition.count))
   await expect(box).toContainText('Tuition')
   await box.click()
   await expect(logRows(page)).toHaveCount(tuition.count)
+  await expect(page.locator(`[data-testid="log-row"][data-id="${runId}"]`)).toHaveCount(1)
+  await expect.poll(async () => (await storedConfig(app)).ui.lens.filters).toContainEqual({ dim: 'mark', values: ['down'], not: false })
 
   // A day bar.
   await page.getByTestId('filter-clear').click()

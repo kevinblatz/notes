@@ -181,6 +181,7 @@ const DIMENSION_NAMES: Record<Dimension, string> = {
   direction: 'Direction',
   bias: 'Bias',
   outcome: 'Result',
+  mark: 'Up or down',
   plan: 'Plan',
   rule: 'Rule',
   state: 'Mind',
