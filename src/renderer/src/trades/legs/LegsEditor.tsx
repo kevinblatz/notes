@@ -149,14 +149,15 @@ export function LegsEditor({ entryId }: LegsEditorProps) {
 }
 
 /** − [2] +, typing works too. `value` null: no size known. */
-function Stepper({ value, min, onChange, name, testId }: { value: number | null; min: number; onChange: (next: number) => void; name: string; testId?: string }) {
-  const shown = value ?? 0
+function Stepper({ value, base = 0, min, onChange, name, testId }: { value: number | null; base?: number; min: number; onChange: (next: number) => void; name: string; testId?: string }) {
+  // No single size (the All row over mixed sizes): the steps start from the largest.
+  const shown = value ?? base
   return (
     <span className="legs-stepper" data-testid={testId}>
       <IconButton label={`Fewer contracts on ${name}`} className="legs-step" disabled={shown <= min} onClick={() => onChange(shown - 1)}>
         <Minus size={13} />
       </IconButton>
-      <WholeField label={`Contracts on ${name}`} value={value} max={MAX_CONTRACTS} className="legs-count" placeholder="0" onCommit={(next) => onChange(next ?? min)} />
+      <WholeField label={`Contracts on ${name}`} value={value} max={MAX_CONTRACTS} className="legs-count" placeholder={base > 0 ? '–' : '0'} onCommit={(next) => onChange(next ?? min)} />
       <IconButton label={`More contracts on ${name}`} className="legs-step" disabled={shown >= MAX_CONTRACTS} onClick={() => onChange(shown + 1)}>
         <Plus size={13} />
       </IconButton>
@@ -205,7 +206,7 @@ function AllRow({ entryId, data }: { entryId: string; data: EntryData }) {
       <span className="legs-who">
         <span className="legs-name">All</span>
       </span>
-      <Stepper value={commonContracts(data)} min={1} name="every account" testId="legs-all-contracts" onChange={(next) => changeLegs(entryId, (now) => setAllContracts(now, next), 'Size on every account')} />
+      <Stepper value={commonContracts(data)} base={Math.max(1, ...data.legs.map((leg) => legContracts(leg, data) ?? 1))} min={1} name="every account" testId="legs-all-contracts" onChange={(next) => changeLegs(entryId, (now) => setAllContracts(now, next), 'Size on every account')} />
       <span className="legs-money">
         <StatusMenu value={commonStatus(data)} name="Every account" testId="legs-all-status" onChange={(status) => changeLegs(entryId, (now) => setAllStatus(now, status), STATUS_WORDS[status])} />
         {unit === 'money' ? (
@@ -264,9 +265,8 @@ function LegRow({ entryId, data, leg, account, unit, onName, children }: { entry
           {counted ? <span className="legs-unnamed">, not named</span> : null}
           {account?.archived ? <span className="legs-unnamed"> (archived)</span> : null}
         </span>
-        {counted && leg?.unnamed ? <span className="legs-each">{leg.unnamed.count > 1 ? `each of ${leg.unnamed.count}` : ''}</span> : null}
       </span>
-      <Stepper value={on ? contracts : 0} min={0} name={name} testId="leg-contracts" onChange={setSize} />
+      <Stepper value={on ? contracts : null} min={0} name={name} testId="leg-contracts" onChange={setSize} />
       {leg ? (
         <span className="legs-money">
           <StatusMenu value={leg.status} name={name} testId="leg-status" onChange={(status) => changeLegs(entryId, (now) => setLegStatus(now, leg.id, status), `${STATUS_WORDS[status]}: ${name}`)} />

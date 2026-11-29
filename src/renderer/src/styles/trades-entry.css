@@ -527,9 +527,6 @@
   min-width: 0;
   padding-left: 15px;
 }
-.legs-row.is-all .legs-money {
-  padding-left: 0;
-}
 .legs-field {
   display: inline-flex;
   align-items: center;
@@ -690,4 +687,9 @@
   font-variant-numeric: tabular-nums;
   text-align: center;
   white-space: nowrap;
+}
+
+/* The entry page lies over the Log, whose view bar is sticky at z-index 3: the page must cover it. */
+.trades-page[data-page='entry'] {
+  z-index: 4;
 }
