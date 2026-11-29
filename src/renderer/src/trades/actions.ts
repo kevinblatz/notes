@@ -743,6 +743,24 @@ export function focusBox(): boolean {
   return true
 }
 
+/**
+ * How many entries of the Esc stack are the Trades tab's own base level: an open page counts as
+ * the ground, so Ctrl+Z and Ctrl+N work on every page as they do on the strip's views.
+ */
+export function baseDepth(): number {
+  return getTrades().pages.length > 0 ? 1 : 0
+}
+
+/** Ctrl+N in Trades: the caret into the Log's box; a page showing over the Log closes first. */
+export function caretToBox(): boolean {
+  const state = getTrades()
+  if (state.pages.length === 0 || state.config.ui.view !== 'log') return focusBox()
+  closePages()
+  // The page layer gives the keyboard back as it goes; the caret follows once it has.
+  requestAnimationFrame(() => void focusBox())
+  return true
+}
+
 /** The inline box is done (Enter on unchanged text, Esc): when the global hotkey led here, the keyboard goes back to the chart. */
 export function inlineBoxDone(): void {
   endInlineTyping()

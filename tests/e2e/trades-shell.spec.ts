@@ -983,3 +983,36 @@ test('the hotkey and a half-typed Log box: the caret stays in it; the panel over
     [false, 'long mes at 6104 stop 96']
   ])
 })
+
+test('Ctrl+Z and Ctrl+N work on every page: one step per press, and Ctrl+N goes back to the Log’s box', async () => {
+  const { app, page } = await start()
+  await setNow(app, FRIDAY_MORNING)
+  await seedJournal(app, [wordsEntry('first trade'), wordsEntry('second trade'), wordsEntry('third trade')])
+  await openTrades(page)
+  await expect(logRows(page)).toHaveCount(3)
+  await logRows(page).first().click()
+  await page.getByTestId('entry-trash').click()
+  await expect.poll(async () => (await storedLog(app)).length).toBe(2)
+  await logRows(page).first().click()
+  await page.getByTestId('entry-trash').click()
+  await expect.poll(async () => (await storedLog(app)).length).toBe(1)
+  // On an entry page, with the keyboard on nothing in particular: one press, one step back.
+  await logRows(page).first().click()
+  await expect(page.getByTestId('entry-page')).toBeVisible()
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await storedLog(app)).length).toBe(2)
+  await page.waitForTimeout(300)
+  expect((await storedLog(app)).length).toBe(2)
+  // Ctrl+N: the page goes and the caret is in the Log's box.
+  await page.keyboard.press('Control+n')
+  await expect(page.getByTestId('entry-page')).toHaveCount(0)
+  await expect(boxInput(page)).toBeFocused()
+  await boxInput(page).blur()
+  // On the day page too.
+  await page.getByTestId('log-day-page').first().click()
+  await expect(page.getByTestId('day-page')).toBeVisible()
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await storedLog(app)).length).toBe(3)
+  await expect(page.getByTestId('day-page')).toBeVisible()
+})
