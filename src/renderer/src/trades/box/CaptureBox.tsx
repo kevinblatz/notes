@@ -96,6 +96,8 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   const dayButton = useRef<HTMLButtonElement>(null)
   /** Enter is being handled: a second press waits its turn. */
   const working = useRef(false)
+  /** Enter came again while the first was being handled: it runs once that one is finished. */
+  const enterAgain = useRef(false)
   /** When Ctrl+N or the log-trade hotkey was last pressed: the caret arriving right after starts a new entry. */
   const newEntryAt = useRef(-1000)
 
@@ -221,44 +223,56 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
 
   /** Enter on the draft: the words are saved first, always; then they are read. */
   const submit = async (typed: string): Promise<void> => {
-    working.current = true
-    setBusy(true)
     setNote(null)
     // The word list is fetched while the words are being saved; neither waits for the other.
     void loadSpelling({ urgent: true }).catch(() => null)
     const saved = await submitDraft({ text: typed, recipe: withChoices })
     if (!saved) {
-      working.current = false
-      setBusy(false)
       setNote(NOT_SAVED)
       return
     }
     setReceipt({ id: saved.id, line: '', undo: null, before: saved.data })
     await readInto(saved.id, typed, false)
-    working.current = false
-    setBusy(false)
+  }
+
+  /** One Enter at a time; a press that came meanwhile is handled once this one is finished. */
+  const work = (job: () => Promise<unknown>): void => {
+    working.current = true
+    setBusy(true)
+    void job()
+      .catch(() => setNote(NOT_SAVED))
+      .finally(() => {
+        working.current = false
+        setBusy(false)
+        if (!enterAgain.current) return
+        enterAgain.current = false
+        // The latest Enter handler: it sees the receipt the first press made.
+        onEnterRef.current()
+      })
   }
 
   const onEnter = (): void => {
     const element = field.current
-    if (!element || working.current) return
+    if (!element) return
+    if (working.current) {
+      enterAgain.current = true
+      return
+    }
     const typed = element.value
-    if (receipt) {
-      const current = entryById(receipt.id)
+    const shown = receiptRef.current
+    if (shown) {
+      const current = entryById(shown.id)
       // Unchanged (or emptied: the saved words are never thrown away from here): Done.
       if (!current || typed === current.data.rawText || typed.trim() === '') return finish()
-      working.current = true
-      setBusy(true)
       setNote(null)
-      void readInto(receipt.id, typed, true).finally(() => {
-        working.current = false
-        setBusy(false)
-      })
+      work(() => readInto(shown.id, typed, true))
       return
     }
     if (typed.trim() === '' && (draft?.data.shots.length ?? 0) === 0) return finish()
-    void submit(typed)
+    work(() => submit(typed))
   }
+  const onEnterRef = useRef(onEnter)
+  onEnterRef.current = onEnter
 
   // ---------------------------------------------------------------- the "Not sure" row
 

@@ -188,6 +188,11 @@ test('words typed in the box are kept as a draft through a restart, and Enter st
   await second.page.keyboard.type('+2r')
   await second.page.keyboard.press('Enter')
   await expect(logRows(second.page)).toHaveCount(1)
+  // The box becomes the receipt, still holding his paragraph; Enter on the same words is Done and empties it.
+  await expect(second.page.getByTestId('receipt')).toBeVisible()
+  await expect(boxInput(second.page)).toHaveValue('long mes off the 5m fvg after the sweep, tp hit\n+2r')
+  await second.page.keyboard.press('Enter')
+  await expect(second.page.getByTestId('receipt')).toHaveCount(0)
   await expect(boxInput(second.page)).toHaveValue('')
   await expect.poll(async () => (await storedLog(second.app)).length).toBe(1)
   const [entry] = await storedLog(second.app)
@@ -197,12 +202,11 @@ test('words typed in the box are kept as a draft through a restart, and Enter st
   expect(entry!.data.loggedAt).toBeGreaterThanOrEqual(FRIDAY_MORNING)
   expect(entry!.data.loggedAt).toBeLessThan(FRIDAY_MORNING + 60_000)
   expect(await storedDraft(second.app)).toBeNull()
-  // The defaults of a new entry: the active rules, unanswered. Nothing was read from the words.
+  // The defaults of a new entry: the active rules. What the words plainly say was read in.
   expect(entry!.data.rules.length).toBeGreaterThan(0)
   expect(entry!.data.rules.map((rule) => rule.text)).toContain('Liquidity swept first')
-  expect(entry!.data.rules.every((rule) => rule.answer === null)).toBe(true)
-  expect(entry!.data.reader.applied).toEqual([])
-  expect(entry!.data.instrument).toBeNull()
+  expect(entry!.data.reader.applied.length).toBeGreaterThan(0)
+  expect(entry!.data.instrument).toBe('MES')
 
   // A box emptied again leaves no draft behind.
   await boxInput(second.page).click()
@@ -828,6 +832,10 @@ test('the log-trade hotkey opens the box over whatever is showing; with Trades i
   // Notes stays the tab in front: the box is a panel over it.
   expect(await tab(page)).toBe('notes')
   await page.keyboard.type('short nq from the 15m ob, stopped')
+  // The first Enter saves and shows the receipt in the panel; Enter again, on the same words, is Done.
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('trade-capture').getByTestId('receipt')).toBeVisible()
+  await expect(boxInput(page, 'overlay')).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.getByTestId('trade-capture')).toHaveCount(0)
   await expect.poll(() => shown(app)).toBe(false)
