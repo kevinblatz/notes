@@ -53,11 +53,19 @@ describe('row facts', () => {
     expect(facts.confluences.endsWith(' 5m, ' + config.confluences.find((item) => item.id === 'sweep')!.name)).toBe(true)
     // A state felt twice is named once.
     expect(facts.mind).toBe(config.states.find((item) => item.id === 'calm')!.name)
-    // Two named dots and three hollow ones.
-    expect(facts.dots.map((dot) => dot.color)).toEqual(['blue', 'blue', null, null, null])
+    // Four dots at most (two named, two hollow); the count beside them says five.
+    expect(facts.dots.map((dot) => dot.color)).toEqual(['blue', 'blue', null, null])
     expect(tileLine(facts, false)).toBe(`9:42 · MES long · ${facts.setup}`)
     expect(tileLine(facts, true).startsWith('Fri Nov 27 · 9:42')).toBe(true)
     expect(rowSaid(facts, '+$400', 'Win')).toBe(`Fri Nov 27, 9:42, MES long, ${facts.setup}, 5 accounts, Plan: 2 of 3 followed, win, +$400`)
+  })
+
+  it('200 legs: four dots, the whole count, and every name still said', () => {
+    const legs = Array.from({ length: 200 }, (_, index) => money(100, index % 2 === 0 ? 'acct-eval-1' : null))
+    const facts = rowFacts(entry('many', { legs }), contextFor([], config))
+    expect(facts.dots).toHaveLength(4)
+    expect(facts.accounts).toBe(200)
+    expect(facts.net).toMatchObject({ cents: 20_000, accountResults: 200 })
   })
 
   it('a default time does not exist; a time he gave does', () => {

@@ -538,7 +538,8 @@ test('the pictures layout: a tile per entry with its cover picture or its first 
   const firstTile = tiles.nth(0)
   await expect(firstTile.locator('img')).toHaveAttribute('src', new RegExp(entryShot!))
   await expect(firstTile).toContainText('2 pictures')
-  await expect(firstTile).toContainText('Fri Nov 27 · 10:40 · NQ long · Silver Bullet')
+  await expect(firstTile.locator('.log-tile-line')).toHaveText('10:40 · NQ long · Silver Bullet')
+  await expect(firstTile.locator('.log-tile-day')).toHaveText('Fri Nov 27')
   await expect(firstTile).toContainText('−$250')
   await expect(tiles.nth(1).locator('img')).toHaveAttribute('src', new RegExp(only!))
   // No picture: a quiet tile with the first words.

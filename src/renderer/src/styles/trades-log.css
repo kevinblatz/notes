@@ -187,6 +187,9 @@
 .log-tiles {
   outline: 0;
 }
+.log-tiles {
+  padding-top: 3px;
+}
 .log-head,
 .log-row {
   display: grid;
@@ -499,10 +502,13 @@
   color: var(--ink-soft);
   font-size: 12.5px;
 }
-.log-tile-dots {
-  display: inline-flex;
-  flex: none;
+.log-tile-day {
   margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+/* A tile of words with no facts at all has only its result line. */
+.log-tile-line:empty {
+  display: none;
 }
 
 /* ------------------------------------------------------------------ empty */

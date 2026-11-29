@@ -33,6 +33,8 @@ function GroupMenu() {
   const set = (next: Dimension | null): void => {
     setArrangement({ group: next })
     announce(next === null ? 'No grouping.' : `Grouped by ${dimensionName(next).toLowerCase()}.`)
+    // The keyboard goes back to where the menu was opened from.
+    button.current?.focus()
   }
   const entries: MenuEntry[] = [
     { label: 'No grouping', checked: group === null, onSelect: () => set(null) },
@@ -190,7 +192,14 @@ function MoreMenu() {
   const button = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState<'menu' | 'columns' | null>(null)
   const entries: MenuEntry[] = [
-    { label: 'Export CSV', icon: <Table2 size={15} />, onSelect: () => void exportCsv(logRows(getTrades()).order) },
+    {
+      label: 'Export CSV',
+      icon: <Table2 size={15} />,
+      onSelect: () => {
+        button.current?.focus()
+        void exportCsv(logRows(getTrades()).order)
+      }
+    },
     { label: 'Columns…', icon: <Columns3 size={15} />, onSelect: () => setOpen('columns') }
   ]
   return (

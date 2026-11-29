@@ -177,7 +177,7 @@ function cell(key: ColumnKey, facts: RowFacts, fit: Fit, unit: Unit): ReactNode 
     case 'accounts':
       return facts.accounts > 0 ? (
         <span key={key} role="gridcell" className={base} style={at} title={facts.accountsSaid}>
-          <AccountDots dots={facts.dots} max={4} />
+          <AccountDots dots={facts.dots} />
           <span className="log-accounts-count">{facts.accounts}</span>
           <span className="sr-only">{facts.accounts === 1 ? 'account' : 'accounts'}</span>
         </span>

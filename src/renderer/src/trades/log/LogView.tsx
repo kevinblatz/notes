@@ -200,7 +200,7 @@ export function LogView() {
     return (
       <div key={item.key} className="log-tile-row" role="presentation" style={{ height: item.height - TILE_GAP, gridTemplateColumns: `repeat(${across}, minmax(0, 1fr))` }}>
         {item.entries.map((entry) => (
-          <Tile key={entry.id} entry={entry} group={groupKey} ctx={own} unit={unit} selected={stop?.id === entry.id && stop.group === groupKey} withDate={dim !== 'day'} />
+          <Tile key={entry.id} entry={entry} group={groupKey} ctx={own} unit={unit} selected={stop?.id === entry.id && stop.group === groupKey} />
         ))}
       </div>
     )

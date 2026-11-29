@@ -56,6 +56,8 @@ export interface RowFacts {
 }
 
 const WORDS_KEPT = 180
+/** Dots drawn for a row's accounts; the count beside them is always the whole number. */
+export const MAX_DOTS = 4
 
 /** The first line he typed, without the rest of a 20,000 character paragraph behind it. */
 export function firstWords(rawText: string): string {
@@ -104,8 +106,9 @@ export function rowFacts(entry: Entry, ctx: QueryContext): RowFacts {
     const account = leg.accountId === null ? null : ctx.config.accounts.find((each) => each.id === leg.accountId)
     const color = leg.accountId === null ? null : (account?.color ?? 'gray')
     accountNames.push(leg.accountId === null ? `${many} not named yet` : (account?.name ?? 'An account since removed'))
-    // A counted group ("3 evals, not named") is one hollow dot per account, as far as dots go.
-    for (let index = 0; index < Math.min(many, 8) && dots.length < 8; index++) dots.push({ id: leg.id, color })
+    // A counted group ("3 evals, not named") is one hollow dot per account. Four dots at most:
+    // the number beside them says how many accounts there are.
+    for (let index = 0; index < many && dots.length < MAX_DOTS; index++) dots.push({ id: leg.id, color })
   }
   const words = firstWords(data.rawText)
   return {

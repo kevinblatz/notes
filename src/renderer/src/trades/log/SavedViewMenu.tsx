@@ -17,7 +17,8 @@ import { MAX_VIEW_NAME, viewName, withoutView, withRenamedView, withRestoredView
 /** What the button reads once the lens or the arrangement no longer is a saved view's. */
 const UNNAMED = 'Custom view'
 
-function removeView(view: SavedView): void {
+function removeView(view: SavedView, back: HTMLElement | null): void {
+  back?.focus()
   const at = getTrades().config.views.findIndex((each) => each.id === view.id)
   void saveConfig((config) => withoutView(config, view.id))
   toast(`Removed the view “${view.name}”`, { action: { label: 'Undo', run: () => void saveConfig((config) => withRestoredView(config, view, at)) } })
@@ -36,13 +37,14 @@ export function SavedViewMenu() {
   const choose = (view: SavedView): void => {
     applySavedView(view.id)
     announce(`${view.name}.`)
+    button.current?.focus()
   }
   const item = (view: SavedView): MenuEntry => ({ label: view.name, checked: view.id === activeId, onSelect: () => choose(view) })
   const entries: MenuEntry[] = views.filter((view) => view.builtIn).map(item)
   if (own.length > 0) entries.push({ kind: 'separator' }, { kind: 'label', label: 'Yours' }, ...own.map(item))
   entries.push({ kind: 'separator' }, { label: 'Save this view…', onSelect: () => setOpen('save') })
   if (active && !active.builtIn) {
-    entries.push({ label: `Rename “${active.name}”…`, onSelect: () => setOpen('rename') }, { label: `Remove “${active.name}”`, onSelect: () => removeView(active) })
+    entries.push({ label: `Rename “${active.name}”…`, onSelect: () => setOpen('rename') }, { label: `Remove “${active.name}”`, onSelect: () => removeView(active, button.current) })
   }
 
   const close = (): void => {
