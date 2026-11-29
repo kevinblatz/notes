@@ -10,6 +10,8 @@ export interface TrayActions {
   quickNote: () => void
   /** Capture the chart into today's log, as its hotkey does. */
   snapshot: () => void
+  /** The trade box, as its hotkey opens it. The menu offers it when this is given. */
+  logTrade?: () => void
   dock: (side: DockSide) => void
   isAlwaysOnTop: () => boolean
   setAlwaysOnTop: (flag: boolean) => void
@@ -68,6 +70,7 @@ export class TrayController {
       { label: this.actions.isShown() ? 'Hide notes' : 'Show notes', click: () => this.actions.toggle() },
       { label: 'Quick note', click: () => this.actions.quickNote() },
       { label: 'Snapshot chart', click: () => this.actions.snapshot() },
+      ...(this.actions.logTrade ? [{ label: 'Log a trade', click: () => this.actions.logTrade?.() }] : []),
       { type: 'separator' },
       { label: 'Dock to right half', click: () => this.actions.dock('right') },
       { label: 'Dock to left half', click: () => this.actions.dock('left') },

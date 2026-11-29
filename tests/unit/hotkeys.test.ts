@@ -292,6 +292,9 @@ describe('hotkey preferences', () => {
     const all = Object.values(bindingsFromPreferences(DEFAULT_PREFERENCES)).map((b) => b.accelerator)
     expect(new Set(all).size).toBe(HOTKEY_IDS.length)
     for (const chrome of ['Control+Shift+N', 'Control+Shift+T', 'Control+Shift+R', 'Control+Shift+O']) expect(all).not.toContain(chrome)
+    // Eight in all: show/hide and the seven trading hotkeys, the trade box (Ctrl+Alt+J) among them.
+    expect(HOTKEY_IDS).toEqual(['toggle', 'quickNote', 'snapshot', 'risk', 'candleTimer', 'seeThrough', 'openLog', 'logTrade'])
+    expect(DEFAULT_HOTKEYS.logTrade).toEqual({ accelerator: 'Control+Alt+J', enabled: true })
     expect(DEFAULT_PREFERENCES).toMatchObject({ shortcutEnabled: true, candleTimer: false, candleMinutes: 5, candleChime: true, seeThroughOpacity: 0.7, riskInstrument: 'MES', riskCents: null, riskUnit: 'points' })
   })
 
@@ -307,6 +310,15 @@ describe('hotkey preferences', () => {
     const bindings = bindingsFromPreferences(prefs)
     expect(bindings.toggle).toEqual({ accelerator: 'Control+Shift+Space', enabled: true })
     expect(preferencesFromBindings(bindings)).toEqual({ shortcut: prefs.shortcut, shortcutEnabled: true, hotkeys: prefs.hotkeys })
+  })
+
+  it('give the trade box its default to preferences stored before it existed', () => {
+    // What 0.1.5 stored: six trading hotkeys, one of them rebound. The seventh arrives with its default.
+    const { logTrade: _new, ...stored } = { ...DEFAULT_HOTKEYS, quickNote: { accelerator: 'Control+Alt+Q', enabled: true } }
+    const prefs = mergePreferences(DEFAULT_PREFERENCES, { hotkeys: stored })
+    expect(prefs.hotkeys.quickNote.accelerator).toBe('Control+Alt+Q')
+    expect(prefs.hotkeys.logTrade).toEqual({ accelerator: 'Control+Alt+J', enabled: true })
+    expect(mergeHotkeys(DEFAULT_HOTKEYS, { logTrade: { accelerator: 'Control+Alt+G', enabled: false } }).logTrade).toEqual({ accelerator: 'Control+Alt+G', enabled: false })
   })
 
   it('validate the trading tools’ settings', () => {
