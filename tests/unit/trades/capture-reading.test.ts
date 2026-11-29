@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { defaultJournalConfig } from '@shared/trades/defaults'
-import { newEntryData, ruleFromWords, setByHand, takeBack } from '@shared/trades/reader/apply'
+import { hasTradeFacts, newEntryData, ruleFromWords, setByHand, takeBack } from '@shared/trades/reader/apply'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import {
   dropOffer,
   filledLabel,
-  holdsTradeFacts,
   LOGGED_TIME_KEY,
   offersOf,
   planReading,
@@ -147,14 +146,14 @@ describe('reading one trade', () => {
   it('offers no time for words with no trade in them, even with last time\'s market and accounts on the entry', () => {
     const mindset = saved('honestly idk whats wrong with me today, felt anxous all morning. tired, didnt sleep good')
     const defaulted = { ...mindset, data: { ...mindset.data, instrument: 'MES' as const, origins: { ...mindset.data.origins, instrument: { from: 'default' as const } } } }
-    expect(holdsTradeFacts(defaulted.data)).toBe(false)
+    expect(hasTradeFacts(defaulted.data)).toBe(false)
     expect(read(defaulted).offers.filter((offer) => offer.kind === 'logged-time')).toEqual([])
     expect(offersOf(defaulted, config, [], speller).filter((offer) => offer.kind === 'logged-time')).toEqual([])
     // Words that hold a trade offer it already before the fill lands (the row does not grow after).
     const trade = saved('long es from the fvg, stopped out')
     expect(offersOf(trade, config, [], speller).map((offer) => offer.kind)).toContain('logged-time')
     // The same market said in his words is a trade.
-    expect(holdsTradeFacts({ ...defaulted.data, origins: { ...defaulted.data.origins, instrument: { from: 'words', key: 'instrument:MES' } } })).toBe(true)
+    expect(hasTradeFacts({ ...defaulted.data, origins: { ...defaulted.data.origins, instrument: { from: 'words', key: 'instrument:MES' } } })).toBe(true)
   })
 
   it('reading again keeps what he took back and what he set by hand', () => {

@@ -2625,6 +2625,23 @@ class Read {
         ref.singular = SINGULAR.has(word) && !!before && ['the', 'my', 'an', 'a', 'one', 'this', 'that'].includes(before.norm) && !(after && after.norm === 'accounts')
       }
     }
+    // A group said with a firm or a kind of its own ("the apex evals" where a group is called "Evals"):
+    // only the group's accounts of that firm and kind. A firm or kind word that is part of the group's
+    // own name ("the evals" for that group) narrows nothing; accounts he named outright never are.
+    for (const ref of refs) {
+      if (ref.named || ref.ids.length === 0) continue
+      const inRef = hits.filter((hit) => hit.start >= ref.start && hit.end <= ref.end)
+      const groupTokens = new Set(inRef.filter((hit) => hit.type === 'group').flatMap((hit) => Array.from({ length: hit.end - hit.start + 1 }, (_, k) => hit.start + k)))
+      if (groupTokens.size === 0) continue
+      const own = (hit: { start: number; end: number }): boolean => !Array.from({ length: hit.end - hit.start + 1 }, (_, k) => hit.start + k).some((i) => groupTokens.has(i))
+      const firm = inRef.find((hit) => hit.type === 'firm' && own(hit))?.id ?? null
+      const kind = (inRef.find((hit) => hit.type === 'akind' && own(hit))?.id ?? null) as AccountKind | null
+      if (firm === null && kind === null) continue
+      ref.ids = ref.ids.filter((id) => {
+        const account = this.ctx.accounts.find((item) => item.id === id)
+        return !!account && (firm === null || (account.firm ?? '').toLowerCase() === firm) && (kind === null || account.kind === kind)
+      })
+    }
     // "eval 1", "pa 2": the account of that kind with that number closing its name ("Apex 50k 1"), when there is exactly one.
     for (const ref of refs) {
       const number = this.toks[ref.end + 1]

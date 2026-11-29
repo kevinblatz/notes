@@ -24,6 +24,23 @@ const texts = (data: EntryData, row: string, more: Partial<typeof extras & { rul
 
 const SINGLE = 'took a long on mes at 6104 got in at 942 after ssl got swept, 5 min fvg + mss, stop 96 tp 20, out 6120. 2 cons on all 3 evals. hit tp +2r. felt calm didnt move my stop, think it was a silver bullet idk'
 
+describe('the accounts line', () => {
+  it('is from his words when the only reading on last time\'s accounts is one that did not take it', () => {
+    const data: EntryData = {
+      ...newEntryData(NOW, config, null, counter()),
+      draft: false,
+      rawText: 'copier didnt fire on the pa',
+      legs: [leg('l1', 'e1', { origin: { from: 'default' } }), leg('l2', 'pa', { status: 'copier-missed', origin: { from: 'default' } })],
+      reader: { applied: ['leg:copier-missed:pa'], dismissed: [], spans: {} }
+    }
+    const fact = factRows(data, config, extras).find((row) => row.id === 'accounts')!.facts.find((item) => item.field === 'legs')!
+    expect(fact).toMatchObject({ state: 'words', key: 'leg:copier-missed:pa' })
+    // Without the reading the same legs are plain defaults.
+    const plain = factRows({ ...data, reader: { applied: [], dismissed: [], spans: {} } }, config, extras).find((row) => row.id === 'accounts')!.facts.find((item) => item.field === 'legs')!
+    expect(plain).toMatchObject({ state: 'dim', key: null })
+  })
+})
+
 describe('the rows of one trade', () => {
   const data = read(SINGLE)
 

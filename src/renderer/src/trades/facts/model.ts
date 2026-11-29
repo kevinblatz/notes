@@ -176,10 +176,15 @@ function lineSaysSize(data: EntryData): boolean {
 }
 
 /** Where the legs came from, for the Accounts chips: by hand as soon as one leg is his. */
+/** A status read from his words onto last time's accounts ("copier didnt fire on the PA"): the leg stays a default, the key says so. */
+const STATUS_KEY = /^leg:(skipped|copier-missed):/
+
 function legsOrigin(data: EntryData): { state: FactState; key: string | null } {
   const hand = data.legs.some((leg) => !leg.origin)
   const words = data.legs.find((leg) => leg.origin?.from === 'words')?.origin
-  return { state: hand ? 'plain' : words ? 'words' : 'dim', key: hand ? null : keyOf(words) }
+  // Only a status was read onto default legs: the line still says what his words said, and ✕ takes that back.
+  const status = words ? null : (data.reader.applied.find((key) => STATUS_KEY.test(key)) ?? null)
+  return { state: hand ? 'plain' : words || status ? 'words' : 'dim', key: hand ? null : (keyOf(words) ?? status) }
 }
 
 export function legsFact(data: EntryData, config: Pick<JournalConfig, 'accounts' | 'groups'>, unit: Unit): Fact | null {

@@ -3,12 +3,12 @@
  * Back leads, "3 of 23", the headline, and the pictures in the order the filmstrip walks them.
  * Every figure comes from math.ts and query.ts; nothing here invents one.
  */
+import { hasTradeFacts } from '@shared/trades/reader/apply'
 import { entryNet, legAccounts, markOf, realizedR, type Mark } from '@shared/trades/math'
 import { dayLabel, headlineOf, type QueryContext } from '@shared/trades/query'
 import { MAX_CAPTION } from '@shared/trades/sanitize'
 import { SHOT_ROLES, type AccountColor, type Entry, type EntryData, type JournalConfig, type R100, type Shot, type ShotRole, type TradesViewKey } from '@shared/trades/types'
 import { count, dayNear, money, r, type Unit } from '../format'
-import { holdsTradeFacts } from '../box/reading'
 import { firstWords } from '../log/facts'
 import type { TradesPage } from '../store'
 
@@ -99,7 +99,7 @@ export function titleWords(rawText: string): string {
  * words ("Fri Nov 20 · didnt trade today"): last time's market is not a trade he took.
  */
 export function entryTitle(entry: Entry, ctx: Pick<QueryContext, 'config' | 'today'>): string {
-  const words = holdsTradeFacts(entry.data) ? '' : titleWords(entry.data.rawText)
+  const words = hasTradeFacts(entry.data) ? '' : titleWords(entry.data.rawText)
   return words ? `${dayLabel(entry.data.day, ctx.today)} · ${words}` : headlineOf(entry, ctx)
 }
 
@@ -121,7 +121,7 @@ export function headlineOfEntry(entry: Entry, ctx: Pick<QueryContext, 'config' |
     r: rValue === null ? null : r(rValue),
     rValue,
     accounts: net.accountResults > 1 ? count(net.accountResults, 'account', 'accounts') : null,
-    noResult: data.missed || mark !== 'none' || written !== null || rValue !== null ? null : holdsTradeFacts(data) ? 'yet' : 'no-trade',
+    noResult: data.missed || mark !== 'none' || written !== null || rValue !== null ? null : hasTradeFacts(data) ? 'yet' : 'no-trade',
     dots: entryDots(data, config)
   }
 }
