@@ -154,3 +154,32 @@ describe('typed values', () => {
     expect(listIdFor('???', [])).toBe('item')
   })
 })
+
+describe('legs that carry their own sizes', () => {
+  const base: EntryData = { ...newEntryData(NOW, config, null, counter()), instrument: 'MES', contracts: 2 }
+  const sizes = (data: EntryData): string[] => factRows(data, config, extras).find((row) => row.id === 'accounts')?.facts.map((fact) => fact.text) ?? []
+
+  it('say each size beside named accounts, and the entry size is not a chip of its own', () => {
+    const data: EntryData = { ...base, legs: [leg('a', 'e1', { contracts: 2 }), leg('b', 'e2', { contracts: 2 }), leg('c', 'pa', { contracts: 1 })] }
+    expect(sizes(data)).toEqual(['Eval 1, Eval 2, PA 1', '2 · 2 · 1 contracts'])
+    expect(sizes(data).join(' ')).not.toMatch(/(^|\s)2 contracts/)
+  })
+
+  it('add up past three accounts or with accounts not named yet', () => {
+    const data: EntryData = { ...base, legs: [leg('a', 'e1', { contracts: 2 }), leg('b', 'e2', { contracts: 2 }), leg('c', 'e3', { contracts: 2 }), leg('d', 'pa', { contracts: 1 })] }
+    expect(sizes(data)).toEqual(['4 accounts', '7 contracts on 4 accounts'])
+    const unnamed: EntryData = { ...base, legs: [leg('u', null, { contracts: 1 }), leg('a', 'e1', { contracts: 3 })] }
+    expect(sizes(unnamed)).toEqual(['4 accounts', '6 contracts on 4 accounts'])
+  })
+
+  it('of one size are said in the line, never contradicted by the entry size', () => {
+    const data: EntryData = { ...base, contracts: 1, legs: [leg('a', 'e1', { contracts: 2 }), leg('b', 'e2', { contracts: 2 })] }
+    expect(sizes(data)).toEqual(['Eval 1, Eval 2 × 2 MES'])
+  })
+
+  it('leave the entry size as a chip while no leg has a size of its own', () => {
+    const data: EntryData = { ...base, legs: [leg('a', 'e1'), leg('b', 'e2')] }
+    expect(sizes(data)).toEqual(['Eval 1, Eval 2 × 2 MES'])
+    expect(sizes({ ...base, legs: [] })).toEqual(['2 contracts'])
+  })
+})

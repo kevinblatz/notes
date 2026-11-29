@@ -121,7 +121,7 @@ export function FactSheet({ entryId, mode }: FactSheetProps) {
       ? undefined
       : fact.id === 'net'
         ? () => setSumOpen((open) => !open)
-        : fact.id === 'legs'
+        : fact.id === 'legs' || fact.id === 'legSizes'
           ? () => setLegsOpen((open) => !open)
           : fact.id.startsWith('rule:')
             ? () => setPlanOpen(true)
@@ -137,7 +137,7 @@ export function FactSheet({ entryId, mode }: FactSheetProps) {
         quote={fact.key ? quoteOf(data.rawText, data.reader.spans[fact.key]) : ''}
         onClick={click}
         onRemove={removerOf(fact)}
-        expanded={fact.id === 'net' ? sumOpen : fact.id === 'legs' ? legsOpen : editor?.field === fact.field && editor?.item === fact.item && fact.field !== null ? true : undefined}
+        expanded={fact.id === 'net' ? sumOpen : fact.id === 'legs' || fact.id === 'legSizes' ? legsOpen : editor?.field === fact.field && editor?.item === fact.item && fact.field !== null ? true : undefined}
       />
     )
   }
