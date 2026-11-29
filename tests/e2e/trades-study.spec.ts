@@ -304,6 +304,34 @@ test('the three doors say what they hold; the player holds the result back, asks
   expect(stored.filter((entry) => entry.data.review.lookedAt === null)).toHaveLength(0)
 })
 
+test('replaying one he studied before: no answer is chosen before the reveal, then "Last time: Yes"; a new answer replaces it', async () => {
+  const { app, page } = await withSample({ width: 960, height: 900 })
+  await view(page, 'study')
+  await page.getByTestId('study-door-model').click()
+  await expect(player(page)).toBeVisible()
+  const id = (await shownId(page))!
+  expect((await storedEntry(app, id)).data.review.takeAgain).toBe('yes')
+
+  const again = card(page).getByTestId('study-take-again')
+  // Before the reveal he judges it fresh: nothing chosen, nothing said about last time.
+  await expect(again.locator('[aria-checked="true"]')).toHaveCount(0)
+  await expect(again).not.toContainText('Last time')
+  await expect(card(page).getByTestId('study-last-time')).toHaveCount(0)
+
+  // After the reveal his earlier answer is shown as what it was, still not chosen.
+  await focusPage(page)
+  await page.keyboard.press('Space')
+  await expect(card(page).getByTestId('study-result')).toBeVisible()
+  await expect(card(page).getByTestId('study-last-time')).toHaveText('Last time: Yes')
+  await expect(again.locator('[aria-checked="true"]')).toHaveCount(0)
+
+  // A new answer replaces it: chosen, stored, and the "last time" line goes.
+  await again.getByRole('radio', { name: 'With a change' }).click()
+  await expect(again.locator('[data-value="change"]')).toHaveAttribute('aria-checked', 'true')
+  await expect(card(page).getByTestId('study-last-time')).toHaveCount(0)
+  await expect.poll(async () => (await storedEntry(app, id)).data.review.takeAgain).toBe('change')
+})
+
 test('an empty journal: Study says one calm line', async () => {
   const ctx = await launch({ size: { width: 960, height: 800 } })
   live.push(ctx)

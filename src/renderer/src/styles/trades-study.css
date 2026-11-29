@@ -315,6 +315,12 @@
   color: var(--ink);
   font-weight: 600;
 }
+/* His answer from an earlier look, said after the reveal in plain quiet ink (not chosen). */
+.study-last-time {
+  color: var(--ink-muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
 .study-rules {
   display: grid;
   margin: 0;

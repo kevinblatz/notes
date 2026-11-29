@@ -169,6 +169,9 @@ function StudyCard({ entry, onNext, onPrevious, last, keepLesson }: StudyCardPro
   const [revealed, setRevealed] = useState(false)
   // Asked as the entry was when it came up: a rule answered here stays in its row until he moves on.
   const [asked] = useState(() => unansweredRules(entry.data))
+  // His answer from an earlier look waits for the reveal (spec 6.7: he judges it fresh); one given now replaces it.
+  const [earlier] = useState(() => entry.data.review.takeAgain)
+  const [answered, setAnswered] = useState(false)
   const data = entry.data
   const fields = useMemo(() => sentenceFields(config, data.loggedAt), [config, data.loggedAt])
   const pictures = useMemo(() => picturesOf(data), [data])
@@ -188,6 +191,13 @@ function StudyCard({ entry, onNext, onPrevious, last, keepLesson }: StudyCardPro
     ;(same ?? layer).focus({ preventScroll: true })
   }, [])
 
+  const takeAgain = (value: NonNullable<Review['takeAgain']>): void => {
+    setAnswered(true)
+    setReview(entry.id, { takeAgain: value })
+  }
+  const chosen = answered ? data.review.takeAgain : null
+  const lastTime = revealed && !answered ? TAKE_AGAIN.find((option) => option.value === earlier) : undefined
+
   const reveal = (): void => {
     setRevealed(true)
     // The keyboard goes to what was just shown, so Tab carries on from there.
@@ -198,7 +208,7 @@ function StudyCard({ entry, onNext, onPrevious, last, keepLesson }: StudyCardPro
     if (event.shiftKey) return false
     const choice = TAKE_AGAIN.find((option) => option.key === event.key)
     if (choice) {
-      setReview(entry.id, { takeAgain: choice.value })
+      takeAgain(choice.value)
       return true
     }
     if (event.key === ' ' && !revealed) {
@@ -237,16 +247,21 @@ function StudyCard({ entry, onNext, onPrevious, last, keepLesson }: StudyCardPro
                 key={option.value}
                 type="button"
                 role="radio"
-                aria-checked={data.review.takeAgain === option.value}
+                aria-checked={chosen === option.value}
                 className="study-option"
                 data-value={option.value}
-                onClick={() => setReview(entry.id, { takeAgain: option.value })}
+                onClick={() => takeAgain(option.value)}
               >
                 <kbd>{option.key}</kbd>
                 {option.label}
               </button>
             ))}
           </span>
+          {lastTime ? (
+            <span className="study-last-time" data-testid="study-last-time">
+              Last time: {lastTime.label}
+            </span>
+          ) : null}
         </div>
         {rulesAsked.length > 0 ? (
           <ul className="study-rules" aria-label="Rules not answered yet" data-testid="study-rules">
