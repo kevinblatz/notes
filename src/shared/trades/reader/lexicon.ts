@@ -459,6 +459,10 @@ export const MONEY_PERIOD_OWNER = 'win|winner|trade|dub|w|green|one|scalp|long|s
 /** "the 150k is up 2k", "my eval's now up 3k": an account, these, then up or down: where the account stands, not this trade's result. */
 export const ACCOUNT_STANDING_VERBS = "is|was|now|sits|sitting|at|still|currently|'s|are|were|stands|standing|already"
 
+/** Straight before an amount these say where he stands, not what this trade made: "im at +800 on the eval after this one". */
+export const SELF_STANDING_PREV = "i'm at|im at|i am at|sitting at|i'm now at|im now at|now at|currently at|i'm up to|im up to|i'm down to|im down to|back to|back at|that puts me at|puts me at|brings me to|that's me at"
+/** After an amount these say it is this trade's own result: "+100 on the trade". */
+export const MONEY_TRADE_NEXT = 'on the trade|on that trade|on this trade|on this one|on that one|on it|for the trade|on the position'
 export const MONEY_DAY_WORDS = 'today|day|session|trade|morning|afternoon'
 /** Earlier in the clause of an amount these make it the price of something bought: "bought a new 100k eval for 150 bucks". */
 export const PURCHASE_VERBS = 'bought|purchased|spent|renewed|subscribed|buying|ordered'

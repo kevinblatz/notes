@@ -232,6 +232,8 @@ const SESSION_AHEAD_NEXT = wordLists(LX.SESSION_AHEAD_NEXT)
 const RESULT_ON_NEXT = wordLists(LX.RESULT_ON_NEXT)
 const PER_TRADE_NEXT = wordLists(LX.PER_TRADE_NEXT)
 const MONEY_PERIOD_NEXT = wordLists(LX.MONEY_PERIOD_NEXT)
+const SELF_STANDING_PREV = wordLists(LX.SELF_STANDING_PREV)
+const MONEY_TRADE_NEXT = wordLists(LX.MONEY_TRADE_NEXT)
 const NOT_PNL_AFTER = wordLists(LX.NOT_PNL_AFTER)
 const ACCOUNT_PAYOUT_WORDS = wordLists(LX.ACCOUNT_PAYOUT_WORDS)
 const PLANNED_RR_WORDS = wordLists(LX.PLANNED_RR.words)
@@ -2648,6 +2650,7 @@ class Read {
       this.next(item.tok.i)?.norm === 'each' && [...this.winCounts, ...this.lossCounts, ...this.beCounts, ...this.tradeCounts].some((count) => count.to < item.tok.i && item.tok.i - count.to <= 3 && this.toks[count.to]!.sentence === item.tok.sentence)
     // "the 150k is up 2k after this", "the eval is up 3k now": where an account stands, not what this trade made.
     const standing = (item: MoneyFact): boolean => {
+      if (SELF_STANDING_PREV.some((phrase) => phrase.every((part, offset) => this.toks[item.tok.i - phrase.length + offset]?.norm === part && this.toks[item.tok.i - phrase.length + offset]!.sentence === item.tok.sentence))) return true
       const cue = item.cue && item.cue.i < item.tok.i ? item.cue : null
       if (!cue) return false
       let at = cue.i - 1
@@ -2719,7 +2722,8 @@ class Read {
     }
     if (chosen) {
       const same = scored.filter((item) => item.cents === chosen!.cents)
-      const confidence: Confidence = chosen.signed && (chosen.strength >= 2 || chosen.net || chosen.per !== null || tied(chosen)) && same.every((item) => this.mod(item.tok.i) === 'fact' && !item.tok.fuzzy) ? 'high' : 'medium'
+      const ownTrade = wordsFollow(this.toks, chosen.tok.i, MONEY_TRADE_NEXT) > 0
+      const confidence: Confidence = chosen.signed && (chosen.strength >= 2 || chosen.net || chosen.per !== null || tied(chosen) || ownTrade) && same.every((item) => this.mod(item.tok.i) === 'fact' && !item.tok.fuzzy) ? 'high' : 'medium'
       this.add('pnl', `${chosen.cents}${chosen.per ? `/${chosen.per}` : ''}`, { cents: chosen.cents, per: chosen.per }, describe(chosen.cents, chosen.per), confidence, same.map(spanOf), chosen.signed ? 'cue:money' : 'sign-assumed')
     } else if (distinct.length === 2) {
       this.add('pnl', distinct.join('|'), { cents: distinct[0], per: null }, distinct.map((cents) => money(cents)).join(' or '), 'medium', scored.map(spanOf), 'two-amounts', distinct.map((cents) => ({ key: `pnl:${cents}`, value: { cents, per: null }, label: money(cents) })))
