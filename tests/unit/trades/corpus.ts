@@ -988,7 +988,7 @@ export const CORPUS: Case[] = [
       'high rule:sweep-first:broken «no sweep»',
     ],
     never: ['confluence:sweep', 'confluence:mss', 'outcome:win', 'pnl:15000', 'pnl:-15000', 'high stopPrice', 'kind'] },
-  { name: 'N3 three trades told one by one', proves: '"first two were losers" is a count, "net +.5r" the run\'s R, "15m bullish ob" a 15m order block and no bias; each trade\'s own R is not the entry\'s', text: 'took 3 trades in the am session all on es. first two were losers -1r each cuz i kept shorting into the 15m bullish ob like an idiot. third one i flipped long off the same ob and it ran 2.5r. net +.5r on the day, +125 on the PA', ctx: WITH, expect: [
+  { name: 'N3 three trades told one by one', proves: '"first two were losers" is a count, "net +.5r" the run\'s R, "15m bullish ob" a 15m order block and no bias; the third, told only by its R, is offered as the one winner; each trade\'s own R is not the entry\'s', text: 'took 3 trades in the am session all on es. first two were losers -1r each cuz i kept shorting into the 15m bullish ob like an idiot. third one i flipped long off the same ob and it ran 2.5r. net +.5r on the day, +125 on the PA', ctx: WITH, expect: [
       'high kind:run «3 trades … two were losers»',
       'high instrument:ES «es»',
       'high session:ny-am «am session»',
@@ -996,11 +996,12 @@ export const CORPUS: Case[] = [
       'high confluence:ob@15m «15m bullish ob … ob»',
       'high accounts:count:1:funded «PA»',
       'high tradeCount:3-3 «3 trades»',
+      'medium winners:1 «2.5r»',
       'high losers:2 «two were losers»',
       'high r:50 «+.5r»',
       'high pnl:12500 «+125»',
     ],
-    never: ['direction', 'bias', 'r:-100', 'r:250', 'pnl:25000', 'outcome', 'winners'] },
+    never: ['direction', 'bias', 'r:-100', 'r:250', 'pnl:25000', 'outcome', 'high winners'] },
   { name: 'N4 a day he stayed out', proves: 'nothing of a trade is filled: what he watched is offered with "did not take it"; the feelings are his', text: 'didnt trade today. pce at 830 and i dont trust it. watched nq dump 200 points off the 4h fvg tho which was my level so kinda proud i stayed out but also annoyed', ctx: WITH, expect: [
       'medium missed:true «didnt trade … stayed out»',
       'medium timeframe:4h «4h»',

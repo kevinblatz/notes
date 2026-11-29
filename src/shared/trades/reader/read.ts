@@ -804,6 +804,8 @@ interface Evidence {
   r: number | null
 }
 
+/** In the clause of an R these say it is the total of several trades: "net +.5r on the day", "down 3r". */
+const R_NET = new Set(['up', 'down', 'net', 'netted', 'total', 'overall', 'ended', 'finished', 'day', 'session', 'morning', 'week'])
 const SESSION_LABELS: Record<string, string> = { asia: 'Asia', london: 'London', 'ny-am': 'NY AM', 'ny-lunch': 'NY lunch', 'ny-pm': 'NY PM' }
 
 class Read {
@@ -2362,6 +2364,13 @@ class Read {
     if (this.winCounts.length > 0) this.add('winners', String(total(this.winCounts)), total(this.winCounts), `${total(this.winCounts)} winners`, 'high', this.winCounts.map((item) => this.span(item.from, item.to)), 'count')
     if (this.lossCounts.length > 0) this.add('losers', String(total(this.lossCounts)), total(this.lossCounts), `${total(this.lossCounts)} losers`, 'high', this.lossCounts.map((item) => this.span(item.from, item.to)), 'count')
     if (this.beCounts.length > 0) this.add('breakevens', String(total(this.beCounts)), total(this.beCounts), `${total(this.beCounts)} breakeven`, 'high', this.beCounts.map((item) => this.span(item.from, item.to)), 'count')
+    // "3 trades, first two were losers, third one ran 2.5r": the trades left over, when each has its own R on the other side.
+    if (exact && this.beCounts.length === 0 && (this.winCounts.length === 0) !== (this.lossCounts.length === 0)) {
+      const gains = this.winCounts.length === 0
+      const rest = exact.min - total(gains ? this.lossCounts : this.winCounts)
+      const told = this.rValues.filter((r) => this.signedR(r).value > 0 === gains && this.next(r.tok.i)?.norm !== 'each' && !this.clauseToks(r.tok.i).some((tok) => R_NET.has(tok.norm)))
+      if (rest >= 1 && told.length === rest) this.add(gains ? 'winners' : 'losers', String(rest), rest, `${rest} ${gains ? 'winner' : 'loser'}${rest === 1 ? '' : 's'}`, 'medium', told.map((r) => this.span(r.tok.i)), 'counted')
+    }
     // Each trade's result told in turn ("first one stopped out for -1r second one +3r").
     const stated = explicit[0]
     const signedR = this.rValues.filter((r) => r.signed)
@@ -2432,8 +2441,7 @@ class Read {
         this.add('r', String(Math.round(sum * 100)), sum, `${showR(sum)} net`, 'medium', rs.map((r) => this.span(r.tok.i)), 'r:sum')
       } else {
         // One R is the one to weigh; among several in a run, the one said as the day's total ("-1r each. down 3r").
-        const NET = new Set(['up', 'down', 'net', 'netted', 'total', 'overall', 'ended', 'finished', 'day', 'session', 'morning', 'week'])
-        const saidNet = rs.filter((candidate) => this.clauseToks(candidate.tok.i).some((tok) => NET.has(tok.norm)))
+        const saidNet = rs.filter((candidate) => this.clauseToks(candidate.tok.i).some((tok) => R_NET.has(tok.norm)))
         const r = rs.length === 1 ? rs[0]! : saidNet.length === 1 ? saidNet[0]! : null
         if (!r) return
         const net = saidNet.includes(r)
