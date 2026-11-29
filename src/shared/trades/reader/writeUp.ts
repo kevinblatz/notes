@@ -1,14 +1,15 @@
 /**
- * The organized write-up (reference prototype for decision 12b): the trader's own paragraph,
+ * The organized write-up: the trader's own paragraph,
  * tidied by the app's Organize rules and sorted under short headings where the sentences can be
  * told apart. No wording is invented or dropped; the raw text is stored beside it, untouched,
  * and the write-up is always made again from the raw text, never from itself.
  */
-import { classifyStatement, organizeNote, sharedKeys } from '@shared/organize'
-import { tokenize, type Speller } from '@shared/spelling'
-import type { RichDoc, RichNode } from '@shared/types'
+import { classifyStatement, organizeNote, sharedKeys } from '../../organize'
+import { tokenize, type Speller } from '../../spelling'
+import type { RichDoc, RichNode } from '../../types'
+import type { HeadingKey, WriteUp } from '../types'
 
-export type HeadingKey = 'saw' | 'why' | 'happened' | 'felt' | 'lesson' | 'also'
+export type { HeadingKey, WriteUp }
 
 export const HEADINGS: Record<HeadingKey, string> = {
   saw: 'What I saw',
@@ -19,14 +20,6 @@ export const HEADINGS: Record<HeadingKey, string> = {
   also: 'Also'
 }
 const ORDER: HeadingKey[] = ['saw', 'why', 'happened', 'felt', 'lesson', 'also']
-
-export interface WriteUp {
-  /** The whole text tidied (words, capitals, punctuation), in the order it was written. */
-  tidy: string
-  /** Under headings, when at least two different ones could be told apart; otherwise one section without a heading. */
-  sections: Array<{ heading: HeadingKey | null; sentences: string[] }>
-  wordsFixed: number
-}
 
 /** A sentence that gives the reason for the trade rather than describing the market. */
 const WHY = /\b(?:because|since|that's why|thats why|reason|reasoning|bias|expecting|expected|my idea|the idea|plan was|i knew|i figured|i thought|my entry|wanted to see|looking for|so i took|so i went|so i entered|so instead)\b/i

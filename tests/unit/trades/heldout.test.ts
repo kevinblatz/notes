@@ -1,6 +1,5 @@
-import { appendFileSync, writeFileSync } from 'node:fs'
-import { it } from 'vitest'
-import { readEntry } from './tradeReader'
+import { expect, it } from 'vitest'
+import { readEntry } from '@shared/trades/reader/read'
 import { ACCOUNTS, GROUPS } from './corpus'
 import { context, line } from './harness'
 
@@ -16,7 +15,6 @@ import { context, line } from './harness'
  *                  "15 handles in 4 minutes", "slept 4 hours", "forced 3 trades").
  * These are the first cases to add to corpus.ts, with the right reading, when the reader is built.
  */
-const OUT = new URL('./heldout.out.txt', import.meta.url).pathname
 export const HELD_OUT: string[] = [
   'alright solid morning. nq short off the london high sweep at 950, 1m ifvg entry 21612, stop 21630, came down to 21570 where i took most off. 2 minis on the PA only bc evals are on cooldown. +2.3r, like 1900 bucks',
   'ugh. longed es 3 times into the same fvg and it kept failing, -1r -1r then the 3rd one finally went +2r so basically flat. shouldve stopped after 2 like my rule says. frustrated but glad i didnt size up',
@@ -32,14 +30,10 @@ export const HELD_OUT: string[] = [
   'trash day. slept 4 hours, forced 3 trades before 945, all stopped. -1r each. down 3r and 750 bucks. broke my rule about waiting for the killzone. done for the week'
 ]
 
-it('held-out sample', () => {
-  writeFileSync(OUT, '')
+it('held-out sample reads without throwing', () => {
   for (const text of HELD_OUT) {
     const ctx = context({ accounts: ACCOUNTS, groups: GROUPS, lastInstrument: 'MES' })
     const result = readEntry(text, ctx)
-    appendFileSync(OUT, `\n> ${text}\n`)
-    for (const suggestion of result.suggestions) appendFileSync(OUT, `    ${line(text, suggestion)}\n`)
-    const unplaced = result.unplaced.map((span) => text.slice(span.from, span.to))
-    if (unplaced.length > 0) appendFileSync(OUT, `    // unplaced: ${unplaced.join(', ')}\n`)
+    expect(result.suggestions.map((suggestion) => line(text, suggestion)).length).toBeGreaterThan(0)
   }
 })

@@ -6,8 +6,8 @@
  * A line of `expect` is "<confidence> <field>:<value> «source words»" (several source spans are
  * joined by " … "). `never` lists key prefixes that must not appear at any confidence.
  */
-import type { ReaderContext } from './tradeReader'
-import type { Account, AccountGroup, RuleItem } from './readerLexicon'
+import type { ReaderContext } from '@shared/trades/reader/read'
+import type { Account, AccountGroup, RuleItem } from '@shared/trades/reader/lexicon'
 
 export interface Case {
   name: string

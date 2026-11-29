@@ -1,5 +1,5 @@
 /**
- * The words the trade reader knows (reference prototype for the 0.2.0 journal). Every table is
+ * The words the trade reader knows. Every table is
  * plain data: "a|b|multi word alias". Aliases are written as the reader sees them: lower case,
  * after the spelling corrector (didnt -> didn't, bc -> because), apostrophes straight.
  *

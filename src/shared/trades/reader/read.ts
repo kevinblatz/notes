@@ -1,5 +1,5 @@
 /**
- * The trade reader (reference prototype for src/shared/tradeReader.ts): one messy paragraph in,
+ * The trade reader: one messy paragraph in,
  * a typed list of suggestions out. Pure, offline, deterministic: no AI service, no network.
  *
  *   1. lex        the app's own tokenizer and spelling corrector give the words (the stored text
@@ -17,23 +17,20 @@
  *
  * It never invents: a value comes from words in the text (its `spans`), or it is not suggested.
  */
-import { editDistance } from '@shared/dictionary'
-import { isInflectionOf, tokenize, wordsWithContext, type Speller, type WordContext } from '@shared/spelling'
-import { spelledOutTerms } from '@shared/tradingTerms'
-import { CONTRACTIONS, IRREGULAR_PAST, TOO_WORDS } from '@shared/wordFixes'
-import * as LX from './readerLexicon'
-import type { Account, AccountGroup, AccountKind, InstrumentInfo, ListItem, RuleItem } from './readerLexicon'
+import { editDistance } from '../../dictionary'
+import { isInflectionOf, tokenize, wordsWithContext, type Speller, type WordContext } from '../../spelling'
+import { spelledOutTerms } from '../../tradingTerms'
+import { CONTRACTIONS, IRREGULAR_PAST, TOO_WORDS } from '../../wordFixes'
+import * as LX from './lexicon'
+import type { Account, AccountGroup, AccountKind, InstrumentInfo, ListItem, RuleItem } from './lexicon'
+import type { Span } from '../types'
+
+export type { Span }
 
 // ---------------------------------------------------------------- what comes out
 
 /** high: goes straight into the field, marked "from your words". medium: offered, never filled. */
 export type Confidence = 'high' | 'medium'
-
-export interface Span {
-  /** Offsets in the text exactly as typed (UTF-16 units, as the editor counts). */
-  from: number
-  to: number
-}
 
 export type Field =
   | 'kind' | 'date' | 'instrument' | 'direction' | 'bias' | 'session' | 'timeframe' | 'setup' | 'confluence'
