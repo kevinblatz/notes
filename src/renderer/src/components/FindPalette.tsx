@@ -4,7 +4,7 @@
  * choosing a result scrolls to the note and outlines it.
  *
  * A third tab, Trades, searches the journal's entries (trades/setup/FindTrades, loaded only when
- * it is chosen) and opens the entry found. Opened while Trades is in front, Find starts there.
+ * it is chosen) and opens the entry found. Find itself always opens on the notes, as it did.
  */
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
@@ -156,7 +156,7 @@ export function FindPalette({ mode }: { mode: 'find' | 'pins' }) {
   const [tag, setTag] = useState<string | null>(null)
   const [active, setActive] = useState(0)
   // Find over trades instead of notes. Not part of the app's panel state: it is a tab of Find.
-  const [trades, setTrades] = useState(() => mode === 'find' && useStore.getState().tab === 'trades')
+  const [trades, setTrades] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
 

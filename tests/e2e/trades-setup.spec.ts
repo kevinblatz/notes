@@ -339,9 +339,10 @@ test('lists: a renamed item follows on old entries, a new word is read on the ne
   await page.keyboard.press('Escape')
   await expect(entryPage(page)).toHaveCount(0)
 
-  // The new word is read on the next Enter.
-  const read = await logWords(app, page, 'took the wick fill long on es at 942, stop 6098')
-  expect(read.setup).toBe('turtle-soup')
+  // The new word is read on the next Enter (the words are stored first, the fill right after).
+  const text = 'took the wick fill long on es at 942, stop 6098'
+  await logWords(app, page, text)
+  await expect.poll(async () => (await storedLog(app)).find((entry) => entry.data.rawText === text)!.data.setup).toBe('turtle-soup')
 
   // Reset: the starting list as it was; his own items archived, never dropped.
   await openFromGear(page)
@@ -472,9 +473,11 @@ test('Find’s Trades tab finds an entry by a word of its paragraph and by its s
   const word = [...counts].find(([, n]) => n === 1)![0]
   const target = entries.find((entry) => entry.data.rawText.toLowerCase().includes(word))!
 
-  // From Trades, Find opens on its Trades tab.
+  // Find opens on the notes as it always has; its Trades tab is one click away.
   await page.keyboard.press('Control+k')
   const palette = page.getByTestId('palette')
+  await expect(palette.getByRole('tab', { name: 'Find', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await palette.getByTestId('find-tab-trades').click()
   await expect(palette.getByTestId('find-tab-trades')).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByTestId('find-trades-input')).toBeFocused()
   await expect(page.getByTestId('find-trade')).toHaveCount(8)
@@ -506,6 +509,7 @@ test('Find’s Trades tab finds an entry by a word of its paragraph and by its s
 
   // Nothing found: one calm line.
   await page.keyboard.press('Control+k')
+  await palette.getByTestId('find-tab-trades').click()
   await page.keyboard.type('zzzqqq')
   await expect(page.getByTestId('find-trades-results')).toContainText('No entry has all of those words.')
   // Back to Find: the notes' search, keyboard in it.
