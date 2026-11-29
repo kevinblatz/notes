@@ -47,6 +47,13 @@ function isTyping(target: EventTarget | null): boolean {
 /** Places where ← and → already mean something of their own: the role tabs, the picture, a radio group, a menu. */
 const OWN_ARROWS = '[role="tablist"], [role="radiogroup"], [role="menu"], [role="listbox"], .entry-shot-frame'
 
+/** ‹ or › pressed: the new page puts the keyboard back on the same button, so Enter can go on. */
+let stepButton: 'Previous' | 'Next' | null = null
+function step(to: string, button: 'Previous' | 'Next'): void {
+  stepButton = button
+  openEntry(to, { replace: true })
+}
+
 export function EntryPage({ entryId }: EntryPageProps) {
   const entry = useEntry(entryId)
   const today = useToday()
@@ -66,6 +73,16 @@ export function EntryPage({ entryId }: EntryPageProps) {
   }, [gone])
 
   useEffect(() => watchAttempts(entryId), [entryId])
+
+  // Moving to the next entry draws a new page: the keyboard stays on the page, not lost to the window.
+  useEffect(() => {
+    const layer = root.current?.closest<HTMLElement>('.trades-page')
+    const button = stepButton
+    stepButton = null
+    if (!layer || !(document.activeElement === null || document.activeElement === document.body)) return
+    const same = button ? layer.querySelector<HTMLButtonElement>(`.page-position button[aria-label="${button}"]:not(:disabled)`) : null
+    ;(same ?? layer).focus({ preventScroll: true })
+  }, [])
 
   // ← → walk the Log's order; Ctrl+Z takes back the last journal action.
   useEffect(() => {
@@ -106,8 +123,8 @@ export function EntryPage({ entryId }: EntryPageProps) {
               ? {
                   index: position.index,
                   total: position.total,
-                  onPrevious: previous ? () => openEntry(previous, { replace: true }) : null,
-                  onNext: next ? () => openEntry(next, { replace: true }) : null
+                  onPrevious: previous ? () => step(previous, 'Previous') : null,
+                  onNext: next ? () => step(next, 'Next') : null
                 }
               : undefined
           }

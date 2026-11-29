@@ -693,3 +693,6 @@
 .trades-page[data-page='entry'] {
   z-index: 4;
 }
+.legs:focus {
+  outline: 0;
+}

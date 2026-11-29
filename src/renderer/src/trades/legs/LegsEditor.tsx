@@ -75,6 +75,12 @@ export function LegsEditor({ entryId }: LegsEditorProps) {
   const unit = useUnit()
   const entries = useAllEntries()
   const [naming, setNaming] = useState<string | null>(null)
+  const root = useRef<HTMLDivElement>(null)
+  // The form closes: the keyboard stays in the editor (Ctrl+Z works from there), never lost to the window.
+  const doneNaming = (): void => {
+    setNaming(null)
+    requestAnimationFrame(() => root.current?.focus({ preventScroll: true }))
+  }
 
   const data = entry?.data ?? null
   const last = useMemo(() => (entry ? lastWithLegs(entries, entry) : null), [entries, entry])
@@ -89,7 +95,7 @@ export function LegsEditor({ entryId }: LegsEditorProps) {
   const sameNow = lastLegs !== null && isSameAs(data, lastLegs)
 
   return (
-    <div className="legs" data-testid="legs-editor" data-entry={entryId} role="group" aria-label="Accounts on this entry">
+    <div ref={root} className="legs" tabIndex={-1} data-testid="legs-editor" data-entry={entryId} role="group" aria-label="Accounts on this entry">
       {lastLegs || groups.length > 0 ? (
         <div className="legs-quick" role="toolbar" aria-label="Put accounts on quickly">
           {lastLegs ? (
@@ -135,7 +141,7 @@ export function LegsEditor({ entryId }: LegsEditorProps) {
         ))}
         {unnamed.map((leg) => (
           <LegRow key={leg.id} entryId={entryId} data={data} leg={leg} account={null} unit={unit} onName={() => setNaming(leg.id)}>
-            {naming === leg.id ? <NameThem entryId={entryId} data={data} leg={leg} onDone={() => setNaming(null)} /> : null}
+            {naming === leg.id ? <NameThem entryId={entryId} data={data} leg={leg} onDone={doneNaming} /> : null}
           </LegRow>
         ))}
         {rows.length === 0 && unnamed.length === 0 && orphans.length === 0 ? <p className="legs-none">No accounts yet. Add them in Journal setup.</p> : null}
