@@ -145,13 +145,13 @@ test('Friday’s first trade looks like Thursday 19 November; Side by side pins 
   await openById(page, friday.id)
   const line = page.getByTestId('entry-page').getByTestId('look-alike')
   await expect(line).toBeVisible()
-  await expect(line.locator('.look-alike-text')).toHaveText(lookAlikeLine(friday, found[0]!, config, 'money'))
+  await expect(line.locator('.look-alike-text')).toHaveText(`${lookAlikeLine(friday, found[0]!, config, 'money')} And ${found.length - 1} more like this.`)
   await expect(line).toContainText('Kev, this looks like your trade from Thu Nov 19')
   // That day's result, in dollars, from math.ts.
   const thursday = howItWent(found[0]!.entry.data, config, { type: 'all' }, 'money')
   expect(thursday.figure).not.toBeNull()
   await expect(line).toContainText(`That one: ${thursday.figure}`)
-  await expect(line).toContainText(`and ${found.length - 1} more like this`)
+  await expect(line).toContainText(`And ${found.length - 1} more like this.`)
 
   await line.getByRole('button', { name: 'Side by side' }).click()
   const compare = page.getByTestId('compare')
@@ -284,6 +284,8 @@ test('the three doors say what they hold; the player holds the result back, asks
   await page.keyboard.press('ArrowRight')
   await expect.poll(() => shownId(page)).toBe(unseen[1]!.id)
   await expect(card(page).getByTestId('study-result')).toHaveCount(0)
+  const second = howItWent(unseen[1]!.data, config, { type: 'all' }, 'money')
+  if (second.figure) expect(await player(page).innerText()).not.toContain(second.figure)
 
   // Straight to the last one: "That was the last one." and back to Study, where the queue has shrunk by those moved past.
   for (let step = 2; step < unseen.length; step++) {

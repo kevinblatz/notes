@@ -29,8 +29,7 @@
   overflow-wrap: anywhere;
 }
 .look-alike-more {
-  color: var(--ink-faint);
-  white-space: nowrap;
+  color: var(--ink-soft);
 }
 .look-alike-open {
   flex: none;
@@ -235,7 +234,7 @@
   margin: 0;
 }
 .study-shot img {
-  max-height: 64vh;
+  max-height: 56vh;
   object-fit: contain;
 }
 .study-shot-tabs {

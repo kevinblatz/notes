@@ -4,10 +4,12 @@
  * own facts in words (never a score of their own).
  */
 import { describe, expect, it } from 'vitest'
+import { readerContext } from '@shared/trades/reader/context'
+import { readEntry } from '@shared/trades/reader/read'
 import { similarity } from '@shared/trades/similar'
 import type { EntryData, Shot, ShotRole } from '@shared/trades/types'
 import { compareFacts, contextOf, doorsOf, howItWent, pairedPictures, picturesOf, sentencesIn, titleOf, unansweredRules, wordsOf } from '../../../src/renderer/src/trades/study/model'
-import { entry, journal, money, NY, rules, TODAY } from './fixtures'
+import { entry, journal, LOGGED, money, NY, rules, TODAY } from './fixtures'
 
 const shot = (id: string, role: ShotRole): Shot => ({ id, attachmentId: `att-${id}`, role, caption: '', width: null, height: null })
 const review = (patch: Partial<EntryData['review']> = {}): EntryData['review'] => ({ lookedAt: null, takeAgain: null, model: false, lesson: '', ...patch })
@@ -61,6 +63,18 @@ describe('what the player shows before the reveal', () => {
     expect(shown).not.toContain('+2.2r')
     expect(kept).toContain('+2.2r')
     expect([...sentencesIn(shown), ...sentencesIn(kept)].sort()).toEqual(sentencesIn(raw).sort())
+  })
+
+  it('holds back a sentence in which the reader finds a result, even one the write-up would show', () => {
+    const context = readerContext(journal(), [], LOGGED, null)
+    const fields = (sentence: string): string[] => readEntry(sentence, context).suggestions.map((suggestion) => suggestion.field)
+    const raw = 'first two were losers bc i kept shorting into the 15m bullish ob. third one i flipped long and it paid. net -80 each on the evals'
+    const shown = wordsOf({ rawText: raw, writeUp: null }, fields).first.map((part) => part.text).join(' ')
+    expect(shown).not.toMatch(/losers|-80/)
+    const writeUp = { tidy: '', wordsFixed: 0, sections: [{ heading: 'saw' as const, sentences: ['SSL swept into the 5m FVG.', 'Net +480 on the evals.'] }] }
+    const split = wordsOf({ rawText: 'x', writeUp }, fields)
+    expect(split.first).toEqual([{ heading: 'saw', label: 'What I saw', text: 'SSL swept into the 5m FVG.' }])
+    expect(split.later).toEqual([{ heading: 'saw', label: 'What I saw', text: 'Net +480 on the evals.' }])
   })
 
   it('cuts sentences after . ! ? and at line breaks', () => {

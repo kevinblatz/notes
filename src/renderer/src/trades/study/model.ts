@@ -71,23 +71,42 @@ export function sentencesIn(text: string): string[] {
     .filter(Boolean)
 }
 
+/** What the reader reads in a sentence, as field names ('pnl', 'r', 'setup'): reader/read.ts `readEntry`. */
+export type SentenceFields = (sentence: string) => readonly string[]
+
+/** Fields that tell how it went: a sentence in which the reader finds one waits for the reveal. */
+const RESULT_FIELDS: ReadonlySet<string> = new Set(['pnl', 'r', 'outcome', 'winners', 'losers', 'breakevens', 'exitPrice', 'exitTime', 'resultPoints', 'leg'])
+
 /**
  * His words, split at the reveal. With a write-up that has headings, "What I saw" and "Why I took
  * it" come first and the rest after. Without one (or when the write-up could not tell its
  * sentences apart) each sentence is asked the write-up's own question, `headingOf`: sentences
- * about the setup, and those it cannot place, come first; a result, a feeling or a lesson waits
- * for the reveal. Nothing is reworded and nothing is dropped: every sentence is in one half.
+ * about the setup, and those it cannot place, come first; a result, a feeling or a lesson waits.
+ * Either way a sentence shown first in which the reader finds a result (`fieldsOf`: "net -80
+ * each", "+2r", "first two were losers") waits too, under its own heading. Nothing is reworded
+ * and nothing is dropped: every sentence is in one half, in its order.
  */
-export function wordsOf(data: Pick<EntryData, 'rawText' | 'writeUp'>): { first: WordsPart[]; later: WordsPart[] } {
+export function wordsOf(data: Pick<EntryData, 'rawText' | 'writeUp'>, fieldsOf: SentenceFields = () => []): { first: WordsPart[]; later: WordsPart[] } {
+  const tellsResult = (sentence: string): boolean => fieldsOf(sentence).some((field) => RESULT_FIELDS.has(field))
   const first: WordsPart[] = []
   const later: WordsPart[] = []
+  const add = (to: WordsPart[], heading: HeadingKey | null, sentences: string[]): void => {
+    if (sentences.length === 0) return
+    const last = to[to.length - 1]
+    if (last && last.heading === heading) last.text = `${last.text} ${sentences.join(' ')}`
+    else to.push({ heading, label: heading ? HEADINGS[heading] : null, text: sentences.join(' ') })
+  }
   const sections = data.writeUp?.sections.filter((section) => section.sentences.length > 0) ?? []
   if (sections.some((section) => section.heading !== null)) {
+    const held: Array<{ heading: HeadingKey | null; sentences: string[] }> = []
     for (const section of sections) {
-      const part = { heading: section.heading, label: section.heading ? HEADINGS[section.heading] : null, text: section.sentences.join(' ') }
-      if (section.heading !== null && SHOWN_HEADINGS.has(section.heading)) first.push(part)
-      else later.push(part)
+      if (section.heading !== null && SHOWN_HEADINGS.has(section.heading)) {
+        add(first, section.heading, section.sentences.filter((sentence) => !tellsResult(sentence)))
+        const kept = section.sentences.filter(tellsResult)
+        if (kept.length > 0) held.push({ heading: section.heading, sentences: kept })
+      } else held.push({ heading: section.heading, sentences: section.sentences })
     }
+    for (const section of held) add(later, section.heading, section.sentences)
     return { first, later }
   }
   const sentences = sections.length > 0 ? sections.flatMap((section) => section.sentences) : sentencesIn(data.rawText)
@@ -95,11 +114,11 @@ export function wordsOf(data: Pick<EntryData, 'rawText' | 'writeUp'>): { first: 
   const kept: string[] = []
   for (const sentence of sentences) {
     const heading = headingOf(sentence)
-    if (heading === null || SHOWN_HEADINGS.has(heading)) shown.push(sentence)
+    if ((heading === null || SHOWN_HEADINGS.has(heading)) && !tellsResult(sentence)) shown.push(sentence)
     else kept.push(sentence)
   }
-  if (shown.length > 0) first.push({ heading: null, label: null, text: shown.join(' ') })
-  if (kept.length > 0) later.push({ heading: null, label: null, text: kept.join(' ') })
+  add(first, null, shown)
+  add(later, null, kept)
   return { first, later }
 }
 

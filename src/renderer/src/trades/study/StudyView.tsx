@@ -12,7 +12,6 @@ import '../../styles/trades-study.css'
 import { ChevronRight, Star } from 'lucide-react'
 import { useMemo } from 'react'
 import { openStudy } from '../actions'
-import { count } from '../format'
 import { useConfig, useLogRows } from '../select'
 import { useTrades } from '../store'
 import { EmptyState } from '../ui/EmptyState'
@@ -22,7 +21,7 @@ import { studyFrom } from './session'
 const DOOR_ORDER: readonly Door[] = ['replay', 'unseen', 'model']
 
 const WHAT: Record<Door, string> = {
-  replay: 'Every entry showing, oldest first.',
+  replay: 'Everything showing, oldest first.',
   unseen: 'The ones Study has not been through yet.',
   model: 'The ones you starred as examples.'
 }
@@ -68,7 +67,7 @@ export function StudyView() {
                 aria-label={name}
                 aria-describedby={`study-door-${door}-what`}
                 onClick={() => {
-                  studyFrom(door === 'replay' ? `${title}` : title)
+                  studyFrom(title)
                   openStudy(ids, 0)
                 }}
               >
@@ -78,7 +77,7 @@ export function StudyView() {
                 </span>
                 <span className="study-door-count num">{ids.length}</span>
                 <span className="study-door-what" id={`study-door-${door}-what`}>
-                  {empty ? WHY_EMPTY[door] : door === 'replay' ? `${count(ids.length, 'entry', 'entries')} showing, oldest first.` : WHAT[door]}
+                  {empty ? WHY_EMPTY[door] : WHAT[door]}
                 </span>
                 <ChevronRight size={16} className="study-door-go" aria-hidden="true" />
               </button>

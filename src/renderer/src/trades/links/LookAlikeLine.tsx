@@ -29,8 +29,10 @@ export function LookAlikeLine({ entryId }: LookAlikeLineProps) {
   const more = found.length - 1
   return (
     <p className="look-alike" data-testid="look-alike" data-match={best.entry.id}>
-      <span className="look-alike-text">{text}</span>
-      {more > 0 ? <span className="look-alike-more">and {more} more like this</span> : null}
+      <span className="look-alike-text">
+        {text}
+        {more > 0 ? <span className="look-alike-more"> And {more} more like this.</span> : null}
+      </span>
       <button
         type="button"
         className="link-button look-alike-open"

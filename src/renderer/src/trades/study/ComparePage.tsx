@@ -45,6 +45,9 @@ export function ComparePage({ pinnedId, otherIds }: ComparePageProps) {
   const facts = useMemo(() => (pinned && other ? compareFacts(pinned, other, config) : null), [pinned, other, config])
   const pictures = useMemo(() => (pinned && other ? pairedPictures(pinned.data, other.data) : null), [pinned, other])
 
+  // With no picture on either side no frame is drawn; with one, the other side keeps its place.
+  const hasPictures = pictures !== null && (pictures.left !== null || pictures.right !== null)
+
   const previous = index > 0 ? () => setAt(index - 1) : null
   const next = index < others.length - 1 ? () => setAt(index + 1) : null
   usePageKeys(root, (event) => {
@@ -72,8 +75,8 @@ export function ComparePage({ pinnedId, otherIds }: ComparePageProps) {
               <span className="compare-facts">{facts.common.length > 0 ? facts.common.join(' · ') : 'Nothing in particular'}</span>
             </p>
             <div className="compare-sides">
-              <CompareSide entry={pinned} pinned only={facts.onlyLeft} picture={pictures.left} testId="compare-left" />
-              <CompareSide key={other.id} entry={other} pinned={false} only={facts.onlyRight} picture={pictures.right} testId="compare-right" />
+              <CompareSide entry={pinned} pinned only={facts.onlyLeft} picture={pictures.left} pictures={hasPictures} testId="compare-left" />
+              <CompareSide key={other.id} entry={other} pinned={false} only={facts.onlyRight} picture={pictures.right} pictures={hasPictures} testId="compare-right" />
             </div>
           </>
         ) : null}
@@ -82,7 +85,17 @@ export function ComparePage({ pinnedId, otherIds }: ComparePageProps) {
   )
 }
 
-function CompareSide({ entry, pinned, only, picture, testId }: { entry: Entry; pinned: boolean; only: string[]; picture: ReturnType<typeof pairedPictures>['left']; testId: string }) {
+interface CompareSideProps {
+  entry: Entry
+  pinned: boolean
+  only: string[]
+  picture: ReturnType<typeof pairedPictures>['left']
+  /** Either side has a picture: a side without one shows a quiet frame in its place. */
+  pictures: boolean
+  testId: string
+}
+
+function CompareSide({ entry, pinned, only, picture, pictures, testId }: CompareSideProps) {
   const config = useConfig()
   const today = useToday()
   const title = titleOf(entry.data, config, today)
@@ -94,7 +107,7 @@ function CompareSide({ entry, pinned, only, picture, testId }: { entry: Entry; p
         </button>
         {pinned ? <span className="compare-pinned">pinned</span> : null}
       </header>
-      {picture ? <ShotImage shot={picture} className="compare-shot" /> : <p className="compare-no-shot">No picture on this one</p>}
+      {picture ? <ShotImage shot={picture} className="compare-shot" /> : pictures ? <p className="compare-no-shot">No picture on this one</p> : null}
       <ResultLine entry={entry} testId={`${testId}-result`} />
       <p className="compare-only" data-testid={`${testId}-only`}>
         <span className="compare-label">Only here</span>

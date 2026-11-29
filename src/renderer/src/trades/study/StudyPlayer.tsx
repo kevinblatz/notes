@@ -20,8 +20,10 @@ import '../../styles/trades-study.css'
 import { ArrowRight, Star } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { setByHand } from '@shared/trades/reader/apply'
+import { readerContext } from '@shared/trades/reader/context'
+import { readEntry } from '@shared/trades/reader/read'
 import { MAX_CAPTION } from '@shared/trades/sanitize'
-import type { Entry, Review, RuleAnswer, Shot } from '@shared/trades/types'
+import type { Entry, JournalConfig, Review, RuleAnswer, Shot } from '@shared/trades/types'
 import { openImagePreview } from '../../state/actions'
 import { appNow } from '../../state/store'
 import { backPage, openStudy, updateEntry } from '../actions'
@@ -32,7 +34,7 @@ import { Page } from '../ui/Page'
 import { PageBar } from '../ui/PageBar'
 import { ShotImage } from '../ui/ShotImage'
 import { arrowsAreOwn, usePageKeys } from './keys'
-import { contextOf, picturesOf, unansweredRules, wordsOf, type WordsPart } from './model'
+import { contextOf, picturesOf, unansweredRules, wordsOf, type SentenceFields, type WordsPart } from './model'
 import { ResultLine } from './ResultLine'
 import { studyTitle } from './session'
 
@@ -54,6 +56,12 @@ const ANSWERS: ReadonlyArray<{ value: RuleAnswer; label: string }> = [
 ]
 
 const ROLE_NAMES: Record<Shot['role'], string> = { htf: 'HTF', before: 'Before', entry: 'Entry', exit: 'Exit', after: 'After' }
+
+/** The reader's fields in one sentence, read with his lists (nothing is filled: this only looks). */
+function sentenceFields(config: JournalConfig, loggedAt: number): SentenceFields {
+  const context = readerContext(config, [], loggedAt, null)
+  return (sentence) => readEntry(sentence, context).suggestions.map((suggestion) => suggestion.field)
+}
 
 /** One small change to the review, stored at once. */
 function setReview(id: string, patch: Partial<Review>): void {
@@ -163,7 +171,7 @@ function StudyCard({ entry, onNext, onPrevious, last, keepLesson }: StudyCardPro
   const [asked] = useState(() => unansweredRules(entry.data))
   const data = entry.data
   const pictures = useMemo(() => picturesOf(data), [data])
-  const words = useMemo(() => wordsOf(data), [data])
+  const words = useMemo(() => wordsOf(data, sentenceFields(config, data.loggedAt)), [data, config])
   const context = useMemo(() => contextOf(data, config, today), [data, config, today])
   const rulesAsked = data.rules.filter((rule) => asked.includes(rule.ruleId))
 
