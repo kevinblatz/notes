@@ -35,7 +35,7 @@ import { useEscape } from '../../lib/escape'
 import { ACCEPT_ATTRIBUTE, imageFilesFrom } from '../../lib/images'
 import { loadSpelling, useSpeller } from '../../lib/spelling'
 import { registerFlusher } from '../../state/actions'
-import { addShots, draftText, openEntry, saveConfig, setDraftText, submitDraft, undoJournal, updateDraft, updateEntry } from '../actions'
+import { addShots, draftText, openEntry, saveConfig, setBoxReceipt, setDraftText, submitDraft, undoJournal, updateDraft, updateEntry } from '../actions'
 import { DayMenu } from '../facts/DayMenu'
 import { FactSheet } from '../facts/FactSheet'
 import { clearFlash, flashKeys, pointAt, useLitKeys } from '../facts/light'
@@ -146,6 +146,13 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
       setText(draftText())
     }
   }, [receipt, loaded, entry])
+
+  // The chart snapshot goes onto the entry this receipt shows (actions.ts attachSnapshot).
+  const receiptId = receipt?.id ?? null
+  useEffect(() => {
+    setBoxReceipt(variant, receiptId)
+    return () => setBoxReceipt(variant, null)
+  }, [variant, receiptId])
 
   // The overlay is opened to be typed into.
   useEffect(() => {

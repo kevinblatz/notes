@@ -691,10 +691,18 @@ export async function addShots(files: readonly File[], target: ShotTarget = 'aut
   return attach(metas, target)
 }
 
+/** The entry each box's receipt is showing, or null (set by CaptureBox while it shows one). */
+const boxReceipts: Record<'inline' | 'overlay', string | null> = { inline: null, overlay: null }
+
+export function setBoxReceipt(variant: 'inline' | 'overlay', entryId: string | null): void {
+  boxReceipts[variant] = entryId
+}
+
 /**
  * The app's own chart snapshot (Ctrl+Alt+S) has gone into today's session log; it also goes onto
  * the entry he is working on, when there is one: the entry page showing, or the box when it is
- * open (the hotkey's overlay; or the Log's box while it holds a draft or the caret).
+ * open (the hotkey's overlay; or the Log's box while it holds a draft, a receipt or the caret).
+ * A box showing its receipt is about that entry: the picture goes onto it, not into a new draft.
  */
 export function attachSnapshot(meta: ShotMeta): boolean {
   if (!getTrades().loaded) return false
@@ -706,9 +714,11 @@ export function attachSnapshot(meta: ShotMeta): boolean {
     void attach([meta], { entryId: top.entryId })
     return true
   }
-  const inlineOpen = inFront && top === null && getTrades().config.ui.view === 'log' && (getTrades().draft !== null || pendingText !== null || document.activeElement?.matches('[data-capture-input]') === true)
+  const inlineShown = inFront && top === null && getTrades().config.ui.view === 'log'
+  const inlineOpen = inlineShown && (getTrades().draft !== null || pendingText !== null || boxReceipts.inline !== null || document.activeElement?.matches('[data-capture-input]') === true)
   if (!overlay && !inlineOpen) return false
-  void attach([meta], 'draft')
+  const receipt = overlay ? boxReceipts.overlay : boxReceipts.inline
+  void attach([meta], receipt !== null && entryById(receipt) ? { entryId: receipt } : 'draft')
   return true
 }
 

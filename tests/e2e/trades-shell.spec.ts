@@ -1016,3 +1016,33 @@ test('Ctrl+Z and Ctrl+N work on every page: one step per press, and Ctrl+N goes 
   await expect.poll(async () => (await storedLog(app)).length).toBe(3)
   await expect(page.getByTestId('day-page')).toBeVisible()
 })
+
+test('a chart snapshot taken while a box shows its receipt goes onto that entry, not into a new draft', async () => {
+  const { app, page } = await start()
+  await setNow(app, FRIDAY_MORNING)
+  await openTrades(page)
+  await app.evaluate((_electron, png) => {
+    ;(globalThis as unknown as { __tnTest: Handle }).__tnTest.testHooks.desktopSources = [{ id: 'window:42:0', name: 'ES1! 6,123.25 ▲ +0.35% Unnamed - Google Chrome', png }]
+  }, makePng(800, 450, [40, 160, 150]).toString('base64'))
+  // The Log's box, after Enter.
+  await boxInput(page).click()
+  await page.keyboard.type('long mes at 6104 stop 96')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('receipt')).toBeVisible()
+  await press(app, 'snapshot')
+  await expect.poll(async () => (await storedLog(app))[0]?.data.shots.length).toBe(1)
+  expect(await storedDraft(app)).toBeNull()
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('receipt')).toHaveCount(0)
+  // The hotkey's panel, after Enter.
+  await page.keyboard.press('Control+1')
+  await press(app, 'logTrade')
+  await expect(boxInput(page, 'overlay')).toBeFocused()
+  await page.keyboard.type('short nq from the 15m ob')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('trade-capture').getByTestId('receipt')).toBeVisible()
+  await press(app, 'snapshot')
+  await expect.poll(async () => (await storedLog(app)).find((entry) => entry.data.rawText.startsWith('short nq'))?.data.shots.length).toBe(1)
+  await page.waitForTimeout(300)
+  expect(await storedDraft(app)).toBeNull()
+})
