@@ -77,6 +77,17 @@ export function entriesByCell(entries: readonly Entry[]): Map<DayKey, Entry[]> {
   return byDay
 }
 
+/**
+ * The entries a day page shows. A weekday: its Calendar cell (a weekend entry included where the
+ * grid draws it). A weekend date he set by hand has no cell; the Log still heads its entries with
+ * that date, and its "Day page" shows exactly those.
+ */
+export function entriesOfDay(day: DayKey, entries: readonly Entry[]): Entry[] {
+  const weekday = weekdayOf(day)
+  if (weekday === 0 || weekday === 6) return entries.filter((entry) => entry.data.day === day)
+  return entriesByCell(entries).get(day) ?? []
+}
+
 /** One day's cell (also the day page's list): its entries in time order, their marks and plan dots. */
 export function dayOf(day: DayKey, entries: readonly Entry[], ctx: QueryContext, inMonth = true): CalendarDay {
   const zone = ctx.config.profile.timeZone

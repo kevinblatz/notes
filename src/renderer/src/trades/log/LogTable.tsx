@@ -97,13 +97,32 @@ export interface GroupRowProps {
   plain?: boolean
 }
 
+/**
+ * A heading's summary in whole parts: where the line is short, the parts on its left give way
+ * first ("2 entries", "6 account results"), so the result is the last to go and no figure is
+ * ever cut in half ("+$1,2…"). The text is the summary line itself, separators included.
+ */
+function GroupSummary({ text }: { text: string }) {
+  const parts = text.split(' · ')
+  return (
+    <span className="log-group-summary">
+      {parts.map((part, index) => (
+        <span key={index} className="log-group-part" style={{ order: parts.length - index }}>
+          {index > 0 ? <span className="log-group-sep"> · </span> : null}
+          {part}
+        </span>
+      ))}
+    </span>
+  )
+}
+
 export const GroupRow = memo(function GroupRow({ group, dim, unit, today, rowIndex, tabbable, plain }: GroupRowProps) {
   const label = dim === 'day' && group.key === today ? `Today · ${group.label}` : group.label
   return (
     <div className="log-group" role={plain ? 'presentation' : 'row'} aria-rowindex={rowIndex} data-testid="log-group-head" data-group={group.key}>
       <span role={plain ? undefined : 'gridcell'} className="log-group-text">
         <span className="log-group-label">{label}</span>
-        <span className="log-group-summary">{summaryLine(group.summary, unit)}</span>
+        <GroupSummary text={summaryLine(group.summary, unit)} />
       </span>
       {dim === 'day' ? (
         <span role={plain ? undefined : 'gridcell'} className="log-group-end">

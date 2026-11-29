@@ -113,7 +113,8 @@ export function OverviewPage({ width }: { width: number }) {
         testId="tile-drawdown"
         title="Largest drawdown"
         value={drawdown.value === null ? null : money(drawdown.value)}
-        basis={drawdown.value === null ? null : drawdown.value === 0 ? `never below a high · ${count(drawdown.n, 'day', 'days')}` : `${drawdown.from ? dayLabel(drawdown.from, ctx.today) : 'the start'} to ${drawdown.to ? dayLabel(drawdown.to, ctx.today) : ''} · ${count(drawdown.n, 'day', 'days')}`}
+        // The days it rests on, said as "from 27 days" like every other tile: "Oct 30 to Nov 3 · 27 days" read as how long the fall lasted.
+        basis={drawdown.value === null ? null : drawdown.value === 0 ? `never below a high · from ${count(drawdown.n, 'day', 'days')}` : `${drawdown.from ? dayLabel(drawdown.from, ctx.today) : 'the start'} to ${drawdown.to ? dayLabel(drawdown.to, ctx.today) : ''} · from ${count(drawdown.n, 'day', 'days')}`}
         leftOut={leftOutLines(drawdown.leftOut)}
       />
     )

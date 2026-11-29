@@ -17,10 +17,14 @@ import { cellText, leftOutLines, percent } from './figures'
 import { openInLog, openKey } from './open'
 
 /** "14 · +0.6R", "5 · too few", "0". */
+/** An average R in a cell: the value, "too few", or "no R" when none of the trades has one (a bare "—" said nothing). */
+function averageRText(figure: Figure): string {
+  return figure.n === 0 ? 'no R' : cellText(figure, r).text
+}
+
 function nAndR(n: number, figure: Figure): string {
   if (n === 0) return '0'
-  const { text } = cellText(figure, r)
-  return `${n} · ${text}`
+  return `${n} · ${averageRText(figure)}`
 }
 
 const BOX_FILTERS: Record<ProcessBox['key'], [string, string]> = {
@@ -156,7 +160,7 @@ function WentWith({ dim, title }: { dim: 'mistake' | 'state'; title: string }) {
             <td className="num">
               {row.k} of {row.n}
             </td>
-            <td className="num">{cellText(row.with, r).text}</td>
+            <td className="num">{averageRText(row.with)}</td>
             <td className="num">{nAndR(row.n - row.k, row.without)}</td>
           </tr>
         ))}
@@ -196,7 +200,7 @@ function Tells({ unit }: { unit: Unit }) {
                 </button>
               </th>
               <td className="num">{row.entries}</td>
-              <td className={`num${unit === 'money' ? ' is-strong' : ''}`}>{unit === 'money' ? (row.net.n > 0 && row.net.value !== null ? money(row.net.value) : '') : cellText(row.averageR, r).text}</td>
+              <td className={`num${unit === 'money' ? ' is-strong' : ''}`}>{unit === 'money' ? (row.net.n > 0 && row.net.value !== null ? money(row.net.value) : '') : averageRText(row.averageR)}</td>
             </tr>
           ))}
         </tbody>

@@ -9,6 +9,7 @@
  * Money follows the lens: with dollars hidden, `money` gives null and nothing in dollars is drawn.
  * Every text goes through format.ts; only the percent and the ratio, which it has no word for, are here.
  */
+import { MULTI_VALUED } from '@shared/trades/query'
 import { leftOutText, type Figure, type LeftOut } from '@shared/trades/stats'
 import type { Filter } from '@shared/trades/types'
 import { MINUS, money, r, type Unit } from '../format'
@@ -73,11 +74,23 @@ export function tally(wins: number, losses: number, breakevens: number): string 
 export const TAKEN_ONLY: Filter = { dim: 'kind', values: ['missed'], not: true }
 
 /**
- * The filters that open a figure's entries in the Log: the lens's own, with the figure's added in
- * place of any on the same dimension and sense, and what he did not take left out. So the Log shows
- * exactly the entries the figure counted.
+ * Whether `narrow` lets through only entries `wide` lets through, so `wide` can give way to it:
+ * the same filter again, or one value of a dimension an entry has one value of, taken from the
+ * values `wide` already allows. Anything else (a dimension with several values per entry, a
+ * "not this") must stay beside it, or the Log would show entries the figure never counted.
+ */
+function within(narrow: Filter, wide: Filter): boolean {
+  if (narrow.dim !== wide.dim || narrow.not !== wide.not) return false
+  if (narrow.not) return narrow.values.length === wide.values.length && wide.values.every((value) => narrow.values.includes(value))
+  return !MULTI_VALUED.has(narrow.dim) && narrow.values.every((value) => wide.values.includes(value))
+}
+
+/**
+ * The filters that open a figure's entries in the Log: the lens's own, with the figure's added
+ * (in place of a lens filter it only narrows), and what he did not take left out. So the Log
+ * shows exactly the entries the figure counted.
  */
 export function logFilters(current: readonly Filter[], add: readonly Filter[]): Filter[] {
   const all = [...add, TAKEN_ONLY]
-  return [...current.filter((filter) => !all.some((other) => other.dim === filter.dim && other.not === filter.not)), ...all]
+  return [...current.filter((filter) => !all.some((other) => within(other, filter))), ...all]
 }

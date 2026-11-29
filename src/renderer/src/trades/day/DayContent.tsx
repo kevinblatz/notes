@@ -21,7 +21,7 @@ import { announce, openImagePreview, openNote, toast } from '../../state/actions
 import { openEntry } from '../actions'
 import { clock, count, result, type Unit } from '../format'
 import { useQueryContext, useScopeEntries, useUnit } from '../select'
-import { dayOf, entriesByCell, dayValue, type CalendarDay } from '../calendar/month'
+import { dayOf, entriesOfDay, dayValue, type CalendarDay } from '../calendar/month'
 import { Mark, markName } from '../ui/Mark'
 import { Num } from '../ui/Num'
 import { SectionRow } from '../ui/SectionRow'
@@ -34,7 +34,7 @@ import { saveReview } from './sessionLogs'
 export function useDay(day: DayKey): CalendarDay {
   const entries = useScopeEntries()
   const ctx = useQueryContext()
-  return useMemo(() => dayOf(day, entriesByCell(entries).get(day) ?? [], ctx), [day, entries, ctx])
+  return useMemo(() => dayOf(day, entriesOfDay(day, entries), ctx), [day, entries, ctx])
 }
 
 /** "2 entries · 1W 1L 1BE": the counts, which are facts and always show. */

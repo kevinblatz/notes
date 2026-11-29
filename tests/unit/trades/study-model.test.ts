@@ -8,7 +8,7 @@ import { readerContext } from '@shared/trades/reader/context'
 import { readEntry } from '@shared/trades/reader/read'
 import { similarity } from '@shared/trades/similar'
 import type { EntryData, Shot, ShotRole } from '@shared/trades/types'
-import { compareFacts, contextOf, doorsOf, howItWent, pairedPictures, picturesOf, sentencesIn, titleOf, unansweredRules, wordsOf } from '../../../src/renderer/src/trades/study/model'
+import { captionsBeforeReveal, compareFacts, contextOf, doorsOf, howItWent, pairedPictures, picturesOf, sentencesIn, titleOf, unansweredRules, wordsOf } from '../../../src/renderer/src/trades/study/model'
 import { entry, journal, LOGGED, money, NY, rules, TODAY } from './fixtures'
 
 const shot = (id: string, role: ShotRole): Shot => ({ id, attachmentId: `att-${id}`, role, caption: '', width: null, height: null })
@@ -75,6 +75,15 @@ describe('what the player shows before the reveal', () => {
     const split = wordsOf({ rawText: 'x', writeUp }, fields)
     expect(split.first).toEqual([{ heading: 'saw', label: 'What I saw', text: 'SSL swept into the 5m FVG.' }])
     expect(split.later).toEqual([{ heading: 'saw', label: 'What I saw', text: 'Net +480 on the evals.' }])
+  })
+
+  it('holds back a picture caption that tells how it went, and keeps the others', () => {
+    const context = readerContext(journal(), [], LOGGED, null)
+    const fields = (sentence: string): string[] => readEntry(sentence, context).suggestions.map((suggestion) => suggestion.field)
+    const shots = [{ ...shot('1', 'entry'), caption: 'hit tp for +2r' }, { ...shot('2', 'before'), caption: 'ssl swept into the 5m fvg' }]
+    const shown = captionsBeforeReveal(shots, fields)
+    expect(shown.map((each) => each.caption)).toEqual(['', 'ssl swept into the 5m fvg'])
+    expect(shots[0]!.caption).toBe('hit tp for +2r')
   })
 
   it('cuts sentences after . ! ? and at line breaks', () => {
