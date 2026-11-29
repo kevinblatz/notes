@@ -65,7 +65,7 @@ export function EntryLinks({ entryId }: EntryLinksProps) {
   const unlinkAt = (noteId: string, at: number): void => {
     unlink(entryId, noteId)
     requestAnimationFrame(() => {
-      const buttons = Array.from(list.current?.querySelectorAll<HTMLButtonElement>('.entry-link-open') ?? [])
+      const buttons = Array.from(list.current?.querySelectorAll<HTMLButtonElement>('[data-testid="link-note-row"] .entry-link-open') ?? [])
       const target = buttons[Math.min(at, buttons.length - 1)] ?? list.current?.parentElement?.querySelector<HTMLButtonElement>('[data-testid="link-note"]')
       target?.focus({ preventScroll: true })
     })
