@@ -1053,3 +1053,71 @@ test('a chart snapshot taken while a box shows its receipt goes onto that entry,
   await page.waitForTimeout(300)
   expect(await storedDraft(app)).toBeNull()
 })
+
+/** Hold the journal's next new entry in the main process until `release` is called: Enter stays "being saved". */
+async function holdNextEntry(app: ElectronApplication): Promise<() => Promise<void>> {
+  await app.evaluate(() => {
+    const test = globalThis as unknown as { __tnTest: { library: { createEntry: (input: unknown) => unknown } }; __tnRelease?: () => void }
+    const library = test.__tnTest.library
+    const original = library.createEntry.bind(library)
+    library.createEntry = (input: unknown) =>
+      new Promise((resolve) => {
+        test.__tnRelease = () => {
+          library.createEntry = original
+          resolve(original(input))
+        }
+      })
+  })
+  await expect.poll(() => app.evaluate(() => typeof (globalThis as unknown as { __tnRelease?: unknown }).__tnRelease)).toBe('undefined')
+  return async () => {
+    await expect.poll(() => app.evaluate(() => typeof (globalThis as unknown as { __tnRelease?: unknown }).__tnRelease)).toBe('function')
+    await app.evaluate(() => {
+      const test = globalThis as unknown as { __tnRelease?: () => void }
+      test.__tnRelease!()
+      delete test.__tnRelease
+    })
+  }
+}
+
+test('a snapshot or the log-trade hotkey while the first Enter is still being saved: the picture goes onto that entry, and the receipt folds for a new one once it is read', async () => {
+  const { app, page } = await start()
+  await setNow(app, FRIDAY_MORNING)
+  await openTrades(page)
+  await app.evaluate((_electron, png) => {
+    ;(globalThis as unknown as { __tnTest: Handle }).__tnTest.testHooks.desktopSources = [{ id: 'window:42:0', name: 'ES1! 6,123.25 ▲ +0.35% Unnamed - Google Chrome', png }]
+  }, makePng(800, 450, [40, 160, 150]).toString('base64'))
+
+  // The snapshot comes while the words are still being saved: it waits, and goes onto the entry they became.
+  let release = await holdNextEntry(app)
+  await boxInput(page).click()
+  await page.keyboard.type('long mes at 6104 stop 96')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('box-status')).toHaveText('Saving…')
+  await press(app, 'snapshot')
+  await page.waitForTimeout(300)
+  await release()
+  await expect(page.getByTestId('receipt')).toBeVisible()
+  await expect.poll(async () => (await storedLog(app)).find((entry) => entry.data.rawText.startsWith('long mes'))?.data.shots.length).toBe(1)
+  await page.waitForTimeout(300)
+  expect(await storedDraft(app)).toBeNull()
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('receipt')).toHaveCount(0)
+
+  // The hotkey comes while the words are still being saved: once they are read, the receipt folds
+  // and the next words are a new entry, never more words for the first one.
+  release = await holdNextEntry(app)
+  await boxInput(page).click()
+  await page.keyboard.type('short nq from the 15m ob')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('box-status')).toHaveText('Saving…')
+  await press(app, 'logTrade')
+  await page.waitForTimeout(200)
+  await release()
+  await expect.poll(async () => (await storedLog(app)).some((entry) => entry.data.rawText === 'short nq from the 15m ob')).toBe(true)
+  await expect(page.getByTestId('receipt')).toHaveCount(0)
+  await expect(boxInput(page)).toBeFocused()
+  await expect(boxInput(page)).toHaveValue('')
+  await page.keyboard.type('a second trade')
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => (await storedLog(app)).map((entry) => entry.data.rawText).sort()).toEqual(['a second trade', 'long mes at 6104 stop 96', 'short nq from the 15m ob'])
+})

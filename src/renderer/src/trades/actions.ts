@@ -723,6 +723,22 @@ export function setBoxReceipt(variant: 'inline' | 'overlay', entryId: string | n
   boxReceipts[variant] = entryId
 }
 
+/** A box whose Enter is still being saved and read; snapshots that arrive meanwhile wait for it. */
+const boxBusy: Record<'inline' | 'overlay', boolean> = { inline: false, overlay: false }
+const heldSnapshots: Record<'inline' | 'overlay', ShotMeta[]> = { inline: [], overlay: [] }
+
+/**
+ * Set by CaptureBox around an Enter. When it is done, the snapshots held meanwhile go where they
+ * would have gone had they come a moment later: onto the entry its receipt now shows (`entryId`),
+ * or into the draft when nothing was saved.
+ */
+export function setBoxBusy(variant: 'inline' | 'overlay', busy: boolean, entryId: string | null = null): void {
+  boxBusy[variant] = busy
+  if (busy || heldSnapshots[variant].length === 0) return
+  const held = heldSnapshots[variant].splice(0)
+  void attach(held, entryId !== null && entryById(entryId) ? { entryId } : 'draft')
+}
+
 /**
  * The app's own chart snapshot (Ctrl+Alt+S) has gone into today's session log; it also goes onto
  * the entry he is working on, when there is one: the entry page showing, or the box when it is
@@ -742,6 +758,12 @@ export function attachSnapshot(meta: ShotMeta): boolean {
   const inlineShown = inFront && top === null && getTrades().config.ui.view === 'log'
   const inlineOpen = inlineShown && (getTrades().draft !== null || pendingText !== null || boxReceipts.inline !== null || document.activeElement?.matches('[data-capture-input]') === true)
   if (!overlay && !inlineOpen) return false
+  const box = overlay ? 'overlay' : 'inline'
+  // The words are being saved and read: the entry they become is not known yet. Held, not lost.
+  if (boxBusy[box]) {
+    heldSnapshots[box].push(meta)
+    return true
+  }
   const receipt = overlay ? boxReceipts.overlay : boxReceipts.inline
   void attach([meta], receipt !== null && entryById(receipt) ? { entryId: receipt } : 'draft')
   return true
