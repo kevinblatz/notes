@@ -426,6 +426,29 @@ export const NOT_PNL_BETWEEN = 'from|the|of|in|a|an|my|to|left|until|til|till|tr
 export const ACCOUNT_EVENT_PREV = 'passed|passing|pass|failed|failing|blew|blown|reset|resetting|bought|purchased|started|activated|busted|breached'
 /** Next to a firm or an account these say money moved out of it, which is no trade: "payout from topstep". */
 export const ACCOUNT_PAYOUT_WORDS = 'payout|payouts|withdrawal|withdrawals|withdrew|withdraw|paid out|cashed out'
+/**
+ * An account that did not take the trade (a leg with a status), read in the clause that names it.
+ * copier-missed: the copier with a failure as typed ("the copier missed eval 2") or an act of it
+ * denied ("copier didn't fire on eval 3"), or a copy denied with no copier named ("eval 3 didn't
+ * copy", "failed to copy to PA2"). skipped: a skip verb as typed before the account ("skipped PA2"),
+ * a leave verb with out or off ("left the topstep out", "took PA1 off"), or a take verb denied
+ * before "on" ("didn't take it on the personal"). Said almost, wished or planned, none of these
+ * counts ("almost skipped it", "should have skipped PA2", "next time skip PA2"). The copier, a
+ * copy and a skip verb are sure words: with an account named outright the leg is filled; the
+ * leave and take wordings, and accounts told by a kind or a firm, are offered.
+ */
+export const LEG_STATUS = {
+  copier: 'copier|copiers|copytrader|replicator|tradesyncer|syncer',
+  copierFailed: 'missed|miss|failed|skipped|glitched|bugged|lagged|dropped',
+  copierActs: 'fire|fired|work|worked|copy|copied|pick|picked|catch|caught|trigger|triggered|send|sent|take|took|go|went|fill|filled|place|placed|execute|executed|connect|connected|mirror|mirrored',
+  copyVerbs: 'copy|copied|mirror|mirrored|sync|synced|replicate|replicated',
+  skipVerbs: 'skipped|skip|skipping|excluded|exclude|benched',
+  leaveVerbs: 'left|leave|leaving|kept|keep|sat|took|turned|had',
+  leaveParticles: 'out|off',
+  takeVerbs: 'take|took|taken|trade|traded|run|ran|put|place|placed|enter|entered',
+  /** All that may stand between those words and the account (besides other accounts): "didn't take it on the personal". */
+  between: "on|to|for|the|my|over|onto|into|it|at|didn't|did|not|never|wasn't|was|this|that|a|and|or|both|either|even|again|also|copy|fire|work|go|out|off"
+}
 export const RISK_CUES = 'risk|risked|risking'
 export const SIZE_CUES = 'size|sized|sizing'
 export const TIME_PREV = 'at|around|by|til|till|until|before|after|from|about|like'

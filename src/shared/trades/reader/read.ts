@@ -199,7 +199,16 @@ const S = {
   halfRest: set(LX.PARTIAL_HALF.rest),
   exitLevelLinks: set(LX.EXIT_LEVEL_LINKS),
   timeOfEntry: set(LX.TIME_OF_NEXT.entry),
-  timeOfExit: set(LX.TIME_OF_NEXT.exit)
+  timeOfExit: set(LX.TIME_OF_NEXT.exit),
+  copier: set(LX.LEG_STATUS.copier),
+  copierFailed: set(LX.LEG_STATUS.copierFailed),
+  copierActs: set(LX.LEG_STATUS.copierActs),
+  copyVerbs: set(LX.LEG_STATUS.copyVerbs),
+  skipVerbs: set(LX.LEG_STATUS.skipVerbs),
+  leaveVerbs: set(LX.LEG_STATUS.leaveVerbs),
+  leaveParticles: set(LX.LEG_STATUS.leaveParticles),
+  takeVerbs: set(LX.LEG_STATUS.takeVerbs),
+  legStatusBetween: set(LX.LEG_STATUS.between)
 }
 const wordLists = (list: string): string[][] => list.split('|').map((phrase) => phrase.split(' '))
 const SESSION_AHEAD_NEXT = wordLists(LX.SESSION_AHEAD_NEXT)
@@ -818,6 +827,10 @@ interface AccountRef {
   size: number | null
   /** "the eval", "my PA": one account. */
   singular: boolean
+  /** Said as a fact (or with a hedge), not denied, wished or planned. */
+  real?: boolean
+  /** An account named outright: its name, or its kind with its number ("eval 3"). */
+  named?: boolean
 }
 
 interface Evidence {
@@ -2067,7 +2080,11 @@ class Read {
 
   resolveAccounts(): void {
     const active = this.ctx.accounts.filter((account) => !account.archived)
-    const refs = this.accountRefs()
+    const every = this.accountRefs()
+    // "skipped PA2", "copier didn't fire on eval 3": accounts that did not take it are legs of their own.
+    const left = this.resolveLegStatus(every, active)
+    const leftIds = new Set(left.flatMap((ref) => ref.ids))
+    const refs = every.filter((ref) => ref.real && !left.includes(ref))
     this.refs = refs
     const counts: Array<{ count: number; from: number; to: number }> = this.accountCounts.map((item) => ({ count: item.count, from: item.tok.i, to: item.end }))
     // "both PAs", "two accounts", "three evals"
@@ -2126,6 +2143,12 @@ class Read {
     if (ids.size > 0) resolved = [...ids]
     else if (filtered && pool.length > 0 && (count === null || count === pool.length)) resolved = pool.map((account) => account.id)
     else if (!filtered && count !== null && count === active.length) resolved = active.map((account) => account.id)
+    // "on all 3 evals, the copier missed eval 3": the one that missed is not among those that took it.
+    if (resolved && leftIds.size > 0) {
+      resolved = resolved.filter((id) => !leftIds.has(id))
+      if (resolved.length === 0) return
+      count = resolved.length
+    }
     const quantified = allSpans.length > 0 || count !== null || ids.size > 0
     const stated = refs.some((ref) => !!this.prevIn(ref.start, new Set(['all', 'on', 'the', 'my', 'both', 'these', 'those', 'across', 'in']), 2))
     const kindWord: Record<AccountKind, string> = { evaluation: 'eval', funded: 'funded', personal: 'personal', sim: 'sim' }
@@ -2141,6 +2164,65 @@ class Read {
   }
 
   /** Each place the text points at accounts: a name, a group, a firm, a kind, a size, or several of these together ("apex 50k", "apex PAs"). */
+  /**
+   * Accounts the words say did not take the trade (LEG_STATUS): each becomes a leg with its
+   * status, never with money or a size. Returns the refs so used.
+   */
+  resolveLegStatus(refs: AccountRef[], active: Account[]): AccountRef[] {
+    const used: AccountRef[] = []
+    const asTyped = (i: number): boolean => this.real(i)
+    const inRef = (i: number): boolean => refs.some((other) => i >= other.start && i <= other.end)
+    // Only these, other accounts and "and" may stand between the words and the account they are about.
+    const joins = S.legStatusBetween
+    const near = (a: number, b: number): boolean => {
+      for (let j = Math.min(a, b) + 1; j < Math.max(a, b); j++) if (!joins.has(this.toks[j]!.norm) && !inRef(j)) return false
+      return true
+    }
+    for (const ref of refs) {
+      const clause = this.toks[ref.start]!.clause
+      // "PA1 got it": an account that is the subject of its own verb is told about there.
+      const after = this.next(ref.end)
+      if (after && ['got', 'took', 'had', 'filled', 'did', 'was', 'made', 'hit'].includes(after.norm) && this.real(after.i)) continue
+      const around = this.toks.filter((tok) => tok.clause === clause && (tok.i < ref.start || tok.i > ref.end) && near(tok.i, tok.i < ref.start ? ref.start : ref.end))
+      let status: 'skipped' | 'copier-missed' | null = null
+      let sure = false
+      let cue: Tok[] = []
+      const copier = this.toks.find((tok) => tok.clause === clause && S.copier.has(tok.norm))
+      const failed = around.find((tok) => S.copierFailed.has(tok.norm) && asTyped(tok.i))
+      const denied = around.find((tok) => S.copierActs.has(tok.norm) && this.mod(tok.i) === 'neg')
+      const copyDenied = around.find((tok) => S.copyVerbs.has(tok.norm) && (this.mod(tok.i) === 'neg' || (this.prev(tok.i)?.norm === 'to' && S.copierFailed.has(this.prev(tok.i, 2)?.norm ?? '') && asTyped(tok.i - 2))))
+      const skip = around.find((tok) => tok.i < ref.start && S.skipVerbs.has(tok.norm) && asTyped(tok.i))
+      const leave = around.find((tok) => tok.i < ref.start && S.leaveVerbs.has(tok.norm) && asTyped(tok.i) && this.toks.some((other) => other.clause === clause && other.i > tok.i && other.i <= ref.end + 1 && S.leaveParticles.has(other.norm) && (other.i === tok.i + 1 || other.i === ref.end + 1)))
+      const take = around.find((tok) => tok.i < ref.start && S.takeVerbs.has(tok.norm) && this.mod(tok.i) === 'neg' && !!this.prevIn(ref.start, new Set(['on']), 3))
+      // The nearest of the words that apply tells it.
+      const dist = (tok: Tok | undefined): number => (tok ? Math.min(Math.abs(tok.i - ref.start), Math.abs(tok.i - ref.end)) : Infinity)
+      const viaCopier = copier && (failed || denied) ? (failed ?? denied)! : undefined
+      const options: Array<{ tok: Tok | undefined; status: 'skipped' | 'copier-missed'; sure: boolean; cue: Tok[] }> = [
+        { tok: copyDenied, status: 'copier-missed', sure: true, cue: copyDenied ? [copyDenied] : [] },
+        { tok: viaCopier, status: 'copier-missed', sure: true, cue: viaCopier ? [copier!, viaCopier] : [] },
+        { tok: skip, status: 'skipped', sure: !!skip && this.mod(skip.i) === 'fact', cue: skip ? [skip] : [] },
+        { tok: leave, status: 'skipped', sure: false, cue: leave ? [leave] : [] },
+        { tok: take, status: 'skipped', sure: false, cue: take ? [take] : [] }
+      ]
+      const best = options.filter((option) => option.tok).sort((a, b) => dist(a.tok) - dist(b.tok))[0]
+      if (best) {
+        status = best.status
+        sure = best.sure
+        cue = [...new Set(best.cue)]
+      }
+      if (!status) continue
+      const pool = active.filter((account) => (ref.kind === null || account.kind === ref.kind) && (ref.firm === null || (account.firm ?? '').toLowerCase() === ref.firm) && (ref.size === null || account.size === ref.size))
+      const ids = ref.ids.length > 0 ? [...new Set(ref.ids)] : (ref.kind !== null || ref.firm !== null || ref.size !== null) && pool.length > 0 && !(ref.singular && pool.length > 1) ? pool.map((account) => account.id) : null
+      const refKey = ids ? ids.join(',') : [ref.kind ? `kind=${ref.kind}` : null, ref.firm ? `firm=${ref.firm}` : null, ref.size ? `size=${ref.size}` : null].filter(Boolean).join('&')
+      const name = ids ? ids.map((id) => active.find((account) => account.id === id)?.name ?? id).join(', ') : this.text.slice(this.toks[ref.start]!.from, this.toks[ref.end]!.to)
+      const confidence: Confidence = sure && ref.named && ids !== null ? 'high' : 'medium'
+      const spans = [...cue.map((tok) => this.span(tok.i)), this.span(ref.start, ref.end)].sort((a, b) => a.from - b.from)
+      used.push(ref)
+      this.add('leg', `${status}:${refKey}`, { ids, kind: ref.kind, firm: ref.firm, count: ids ? ids.length : ref.singular ? 1 : null, contracts: null, pnlCents: null, status }, `${name}: ${status === 'skipped' ? 'skipped' : 'the copier missed it'}`, confidence, spans, 'leg-status')
+    }
+    return used
+  }
+
   accountRefs(): AccountRef[] {
     const SINGULAR = new Set(['eval', 'evaluation', 'combine', 'challenge', 'pa', 'xfa'])
     const NEEDS_CONTEXT = new Set(['funded', 'personal', 'sim', 'demo', 'paper', 'practice', 'challenge', 'challenges', 'combine', 'combines', 'pa', 'alpha', 'lucid'])
@@ -2153,7 +2235,7 @@ class Read {
       return false
     }
     const hits = this.hits
-      .filter((hit) => ['account', 'group', 'firm', 'akind'].includes(hit.type) && this.real(hit.start) && !paidOut(hit))
+      .filter((hit) => ['account', 'group', 'firm', 'akind'].includes(hit.type) && !paidOut(hit))
       .filter((hit) => {
         const word = this.toks[hit.start]!.norm
         if (hit.start !== hit.end || !NEEDS_CONTEXT.has(word)) return true
@@ -2172,7 +2254,11 @@ class Read {
       const ref = last && (hit.start <= last.end + 1 || sizeBetween) ? last : { start: hit.start, end: hit.end, ids: [], kind: null, firm: null, size: null, singular: false }
       if (ref !== last) refs.push(ref)
       ref.end = Math.max(ref.end, hit.end)
-      if (hit.type === 'account') ref.ids.push(hit.id)
+      if (this.real(hit.start)) ref.real = true
+      if (hit.type === 'account') {
+        ref.ids.push(hit.id)
+        ref.named = true
+      }
       if (hit.type === 'group') ref.ids.push(...(this.ctx.groups.find((group) => group.id === hit.id)?.accountIds ?? []).filter((id) => this.ctx.accounts.some((account) => account.id === id && !account.archived)))
       if (hit.type === 'firm') ref.firm = hit.id
       if (hit.type === 'akind') {
@@ -2189,17 +2275,20 @@ class Read {
       if (ref.ids.length > 0 || ref.kind === null || !number || number.clause !== this.toks[ref.end]!.clause || number.kind !== 'num' || this.placed.has(number.i)) continue
       const num = number.num!
       const follows = this.next(number.i)
-      if (num.kind !== 'plain' || num.decimals !== 0 || num.sign !== 0 || num.value < 1 || num.value > 20 || (follows && follows.kind === 'word' && follows.gap.trim() === '' && !['and', 'or', 'so', 'but', 'then', 'today', 'too', 'only', 'for', 'on', 'at', 'with'].includes(follows.norm))) continue
+      if (num.kind !== 'plain' || num.decimals !== 0 || num.sign !== 0 || num.value < 1 || num.value > 20 || (follows && follows.kind === 'word' && follows.gap.trim() === '' && !['and', 'or', 'so', 'but', 'then', 'today', 'too', 'only', 'for', 'on', 'at', 'with', "didn't", 'never', 'did', 'was', 'got', 'missed', 'skipped', 'copied', 'is', "wasn't"].includes(follows.norm))) continue
       const named = this.ctx.accounts.filter((account) => !account.archived && account.kind === ref.kind && (ref.firm === null || (account.firm ?? '').toLowerCase() === ref.firm) && words(account.name).slice(-1)[0] === String(num.value))
       ref.end = number.i
       ref.singular = true
       this.placed.add(number.i)
-      if (named.length === 1) ref.ids.push(named[0]!.id)
+      if (named.length === 1) {
+        ref.ids.push(named[0]!.id)
+        ref.named = true
+      }
     }
     // A size on its own ("on the 150k") points at accounts when it is said like one.
     for (const item of this.accountSizes) {
       if (refs.some((ref) => item.tok.i >= ref.start - 1 && item.tok.i <= ref.end + 1)) continue
-      if (this.prevIn(item.tok.i, new Set(['on', 'my', 'the', 'both']), 2) && this.real(item.tok.i)) refs.push({ start: item.tok.i, end: item.tok.i, ids: [], kind: null, firm: null, size: item.size, singular: !!this.prevIn(item.tok.i, new Set(['the', 'my']), 1) })
+      if (this.prevIn(item.tok.i, new Set(['on', 'my', 'the', 'both']), 2)) refs.push({ start: item.tok.i, end: item.tok.i, ids: [], kind: null, firm: null, size: item.size, singular: !!this.prevIn(item.tok.i, new Set(['the', 'my']), 1), real: this.real(item.tok.i) })
     }
     refs.sort((a, b) => a.start - b.start)
     for (const ref of refs) {
@@ -3010,6 +3099,8 @@ class Read {
       const phrase = TRIGGERS.missed.find((parts) => parts.every((part, offset) => this.toks[i + offset]?.norm === part && this.toks[i + offset]!.sentence === tok.sentence))
       // A bare "miss" is as often longing as a trade not taken ("i miss trading the open").
       if (!phrase || (phrase.length === 1 && phrase[0] === 'miss') || (this.flags[i] ?? 0) & (CF | CFNEG | HYP | ALMOST | GENERAL)) return
+      // "the copier missed eval 2": the copier missed, not he.
+      if (this.clauseToks(i).some((other) => S.copier.has(other.norm))) return
       // "didn't miss it", "not missing out": denied, unless the phrase carries its own "no" or "didn't".
       if ((this.flags[i] ?? 0) & NEG && !phrase.some((part) => NEG_WORDS.has(part))) return
       spans.push(this.span(i, i + phrase.length - 1))

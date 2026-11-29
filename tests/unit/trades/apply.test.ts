@@ -26,6 +26,7 @@ const sug = (field: Field, valueKey: string, value: unknown, patch: Partial<Sugg
 const fresh = (patch: Partial<EntryData> = {}): EntryData => ({ ...newEntryData(NOW, config, null, counter('new')), draft: false, ...patch })
 const apply = (data: EntryData, suggestions: Suggestion[], cfg: JournalConfig = config): EntryData => applySuggestions(data, suggestions, cfg, counter())
 const words = (key: string): { from: 'words'; key: string } => ({ from: 'words', key })
+const wordsKey = (item: Leg): string | null => (item.origin?.from === 'words' ? item.origin.key ?? null : null)
 
 describe('a new entry', () => {
   it('starts as a draft with today’s trading day, the active rules unanswered, and nothing else', () => {
@@ -302,6 +303,35 @@ describe('every field mapping', () => {
     expect(total.reader.applied).toContain('pnl:20000/total')
   })
 
+  it('puts an account that did not take it beside the others, with its status and never money or size', () => {
+    const cfg = configWithAccounts()
+    const skipped = sug('leg', 'skipped:pa2', { ids: ['pa2'], kind: null, firm: null, count: 1, contracts: null, pnlCents: null, status: 'skipped' })
+    const missed = sug('leg', 'copier-missed:kind=evaluation', { ids: null, kind: 'evaluation', firm: null, count: 1, contracts: null, pnlCents: null, status: 'copier-missed' }, { confidence: 'medium' })
+    const data = apply(fresh(), [sug('accounts', 'ids:pa1', { count: 1, ids: ['pa1'] }), skipped, missed, sug('contracts', '2', { count: 2, per: null }), sug('pnl', '42000', { cents: 42000, per: null })], cfg)
+    expect(data.legs).toEqual([
+      leg('made-0001', 'pa1', { netCents: 42000, netFrom: 'typed', origin: words('accounts:ids:pa1') }),
+      leg('made-0002', 'pa2', { status: 'skipped', origin: words('leg:skipped:pa2') }),
+      leg('made-0003', null, { unnamed: { count: 1, kind: 'evaluation', firm: null }, status: 'copier-missed', origin: words('leg:copier-missed:kind=evaluation') })
+    ])
+    expect(entryNet(data, { type: 'all' }, cfg).cents).toBe(42000)
+    // In either order: the accounts that took it do not push the others out, and a total is shared only over those that took it.
+    const reversed = apply(fresh(), [skipped, sug('accounts', 'ids:apex1,apex2', { count: 2, ids: ['apex1', 'apex2'] }), sug('contracts', '10/total', { count: 10, per: 'total' }), sug('pnl', '30000/total', { cents: 30000, per: 'total' })], cfg)
+    expect(reversed.legs.map((item) => [item.accountId, item.status, item.netCents])).toEqual([['apex1', 'taken', 15000], ['apex2', 'taken', 15000], ['pa2', 'skipped', null]])
+    expect(reversed.contracts).toBe(5)
+    // A result with only a skipped account still has an account of its own to live on.
+    const alone = apply(fresh(), [skipped, sug('pnl', '42000', { cents: 42000, per: null })], cfg)
+    expect(alone.legs.map((item) => [item.accountId, item.status, item.netCents])).toEqual([['pa2', 'skipped', null], [null, 'taken', 42000]])
+    // Taken back, it goes and is never offered again; withdrawn, the entry is as before; a status on a key that is not a status key is refused.
+    const back = takeBack(data, 'leg:skipped:pa2', cfg)
+    expect(back.legs.map((item) => item.accountId)).toEqual(['pa1', null])
+    expect(back.reader.dismissed).toEqual(['leg:skipped:pa2'])
+    expect(withdrawKeys(data, data.reader.applied, cfg, counter())).toEqual(withdrawKeys(fresh(), [], cfg, counter()))
+    expect(apply(fresh(), [sug('leg', 'pa2::', { ids: ['pa2'], status: 'skipped' })], cfg).legs).toEqual([])
+    // Legs he set by hand are never rebuilt for it.
+    const own = setByHand(data, 'legs', [leg('mine', 'pa2')], cfg)
+    expect(apply(own, [skipped, missed], cfg).legs).toEqual(own.legs)
+  })
+
   it('puts money on legs: one leg whole, several by size to the cent, "each" on every leg, and an unnamed account when there is none', () => {
     const cfg = configWithAccounts()
     const total = sug('pnl', '140000/total', { cents: 140000, per: 'total' })
@@ -549,6 +579,27 @@ describe('reading again after the text changed', () => {
     expect(result.data.reader.dismissed).toEqual(['mindset:calm'])
   })
 
+  it('reads an account left out or missed by the copier, and withdraws it when its words go', () => {
+    const text = 'long es 6100, 2 cons on PA1, skipped PA2 on this one. the copier missed eval 2'
+    const once = read(begin(text))
+    expect(once.filled.map((suggestion) => suggestion.key)).toEqual(expect.arrayContaining(['accounts:ids:pa1', 'leg:skipped:pa2', 'leg:copier-missed:apex2']))
+    expect(once.data.legs.map((item) => [item.accountId, item.status])).toEqual([['pa1', 'taken'], ['pa2', 'skipped'], ['apex2', 'copier-missed']])
+    expect(read(once.data).data).toEqual(once.data)
+    const gone = read(once.data, 'long es 6100, 2 cons on PA1')
+    expect(gone.withdrawn.sort()).toEqual(['leg:copier-missed:apex2', 'leg:skipped:pa2'])
+    expect(gone.data.legs.map((item) => [item.accountId, item.status])).toEqual([['pa1', 'taken']])
+    // Taken back, it stays out however often the words are read.
+    const back = takeBack(once.data, 'leg:skipped:pa2', cfg)
+    expect(read(back).data.legs.map((item) => item.accountId)).toEqual(['pa1', 'apex2'])
+    // An offer turned down is never offered again.
+    const offered = read(begin('2 cons on PA1, left the topstep out'))
+    const offer = offered.ask.find((suggestion) => suggestion.key === 'leg:skipped:ts1')!
+    expect(offer.confidence).toBe('medium')
+    expect(offered.data.legs.map((item) => item.accountId)).toEqual(['pa1'])
+    const dismissed = dismissSuggestion(offered.data, offer)
+    expect(read(dismissed).ask.map((suggestion) => suggestion.key)).not.toContain('leg:skipped:ts1')
+  })
+
   it('leaves everything set by hand untouched', () => {
     let own = read(begin(first)).data
     own = setByHand(own, 'direction', 'short', cfg)
@@ -688,6 +739,20 @@ describe('properties, over every corpus paragraph', () => {
         expect(mistakes.filter((item) => item.id === 'chased'), text).toHaveLength(1)
       }
     }
+  })
+
+  it('a leg read as skipped or missed by the copier carries no money and no size of its own', () => {
+    let seen = 0
+    for (const text of texts) {
+      const data = applySuggestions({ ...newEntryData(NOW, cfg), rawText: text }, everything(text), cfg, counter())
+      for (const item of data.legs) {
+        if (item.status === 'taken') continue
+        seen++
+        expect([item.netCents, item.netFrom, item.contracts, item.feesCents], text).toEqual([null, null, null, null])
+        expect(wordsKey(item), text).toMatch(/^leg:(skipped|copier-missed):/)
+      }
+    }
+    expect(seen).toBeGreaterThan(3)
   })
 
   it('every applied key has its words, and they are words of the paragraph', () => {

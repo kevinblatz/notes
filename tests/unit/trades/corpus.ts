@@ -1221,8 +1221,9 @@ export const CORPUS: Case[] = [
       'high stopDistance:800:ticks «8 tick stop»',
       'high contracts:3/account «3 cons each»',
       'high accounts:ids:apex1,apex2 «eval 1 … eval 2»',
+      'medium leg:copier-missed:kind=evaluation «copier … fire … eval 3»',
     ],
-    never: ['stopPrice', 'accounts:count', 'accounts:ids:apex1,apex2,ts1', 'outcome:loss', 'leg', 'contracts:8', 'kind'] },
+    never: ['stopPrice', 'accounts:count', 'accounts:ids:apex1,apex2,ts1', 'outcome:loss', 'leg:apex', 'leg:ts1', 'leg:skipped', 'contracts:8', 'kind', 'missed'] },
   { name: 'M5 the day in k, the week in k', proves: '"made 1.2k today" is the result, "up 3k on the week" is not; "two nq shorts" counts trades; an R of each is not the entry\'s', text: 'made 1.2k today across everything. two nq shorts in the am session both off the 5m fvg after the london high got swept. first one 2r second one 1.5r. im up 3k on the week now', ctx: WITH, expect: [
       'high kind:run «two nq shorts»',
       'high instrument:NQ «nq»',
@@ -1604,5 +1605,40 @@ export const CORPUS: Case[] = [
       'high entryPrice:610000 «long es 6100»',
       'high outcome:win «hit tp»',
     ],
-    never: ['kind', 'tradeCount', 'winners', 'contracts'] }
+    never: ['kind', 'tradeCount', 'winners', 'contracts'] },
+  { name: 'PV1 an account skipped by name', proves: '"skipped PA2" is a leg with its status, filled; the account that took it stays taken', text: 'skipped PA2 on this one, 2 minis on PA1 short nq 21500', ctx: WITH, expect: [
+      'high instrument:NQ «nq»',
+      'high direction:short «short»',
+      'high entryPrice:2150000 «short nq 21500»',
+      'high contracts:2 «2 minis»',
+      'high accounts:ids:pa1 «PA1»',
+      'high leg:skipped:pa2 «skipped … PA2»',
+    ],
+    never: ['accounts:ids:pa1,pa2', 'accounts:ids:pa2', 'leg:pa', 'leg:copier', 'missed'] },
+  { name: 'PV2 accounts left out, told by a firm or a kind', proves: '"left the topstep out", "didn\'t take it on the personal": offered, the accounts that took it read as before', text: 'left the topstep out today, long es 6100 on the apex evals. didnt take it on the personal either', ctx: WITH, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'high entryPrice:610000 «long es 6100»',
+      'medium accounts:ids:apex1,apex2 «apex evals»',
+      'medium leg:skipped:ts1 «left … topstep»',
+      'medium leg:skipped:kind=personal «take … personal»',
+    ],
+    never: ['accounts:ids:apex1,apex2,ts1', 'high leg', 'leg:copier', 'missed'] },
+  { name: 'PV3 the copier missed, by name and by number', proves: '"the copier missed eval 2" (on his list: filled) and "eval 3 didn\'t copy" (not on it: offered as one eval); neither is a trade he missed', text: 'the copier missed eval 2 and eval 3 didnt copy', ctx: WITH, expect: [
+      'high leg:copier-missed:apex2 «copier … missed … eval 2»',
+      'medium leg:copier-missed:kind=evaluation «eval 3 … copy»',
+    ],
+    never: ['missed', 'accounts', 'leg:skipped'] },
+  { name: 'PV4 the copier missed one, another took it', proves: '"copier didn\'t fire on PA2 so only PA1 got it": PA2 missed, PA1 is not', text: 'copier didnt fire on PA2 so only PA1 got it, +300', ctx: WITH, expect: [
+      'high leg:copier-missed:pa2 «copier … fire … PA2»',
+      'medium pnl:30000 «+300»',
+    ],
+    never: ['leg:copier-missed:pa1', 'leg:skipped', 'missed'] },
+  { name: 'PV5 no account left out', proves: '"the copier was fine", "almost skipped it", "should have skipped PA2": no leg has a status', text: 'the copier was fine today. almost skipped it, long es 6100 on PA1. should have skipped PA2 on that one', ctx: WITH, expect: [
+      'high instrument:ES «es»',
+      'high direction:long «long»',
+      'high entryPrice:610000 «long es 6100»',
+      'high accounts:ids:pa1 «PA1»',
+    ],
+    never: ['leg', 'missed', 'accounts:ids:pa1,pa2'] }
 ]
