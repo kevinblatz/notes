@@ -498,6 +498,8 @@ export const LEG_STATUS = {
 }
 export const RISK_CUES = 'risk|risked|risking'
 export const SIZE_CUES = 'size|sized|sizing'
+/** Said as done, the size changed while in the trade ("added at 6068", "3 micros then 6 after the add"): the size is offered, with the other as a choice. */
+export const SIZE_ADDED = 'added|add|adding|doubled|scaled|averaged|pyramided'
 export const TIME_PREV = 'at|around|by|til|till|until|before|after|from|about|like'
 /** Straight after a clock-shaped number these make it the time of getting in or out: "1345 entry at 21705". */
 export const TIME_OF_NEXT = { entry: 'entry|entered|fill|filled', exit: 'exit|exited' }

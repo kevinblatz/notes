@@ -223,7 +223,8 @@ const S = {
   moneyPeriodOwner: set(LX.MONEY_PERIOD_OWNER),
   standingVerbs: set(LX.ACCOUNT_STANDING_VERBS),
   otherMarkets: set(LX.OTHER_MARKETS),
-  tfLevelNext: set(LX.TIMEFRAME_WORD_LEVELS)
+  tfLevelNext: set(LX.TIMEFRAME_WORD_LEVELS),
+  sizeAdded: set(LX.SIZE_ADDED)
 }
 const wordLists = (list: string): string[][] => list.split('|').map((phrase) => phrase.split(' '))
 const SESSION_AHEAD_NEXT = wordLists(LX.SESSION_AHEAD_NEXT)
@@ -1860,6 +1861,8 @@ class Read {
 
   // ---- prices
 
+  pricesSay: 'win' | 'loss' | null = null
+
   resolvePrices(): void {
     const label = (value: number): string => (value % 100 === 0 ? String(value / 100) : (value / 100).toFixed(2))
     const full = this.prices.filter((price) => !price.short)
@@ -1879,6 +1882,22 @@ class Read {
     }
     const traded = full.filter((price) => price.role === 'entry' && price.cue && ['bought', 'sold'].includes(price.cue.norm))
     if (traded.length === 2 && traded[0]!.cue!.norm !== traded[1]!.cue!.norm) traded[1]!.role = 'exit'
+    // "one short on nq off the 4h fvg, 21810 to 21770": two bare prices joined by "to" in the sentence that
+    // tells the trade, and no other entry: in and out, offered.
+    if (!full.some((price) => price.role === 'entry')) {
+      for (const price of full) {
+        const to = this.toks[price.tok.i + 1]
+        const other = full.find((candidate) => candidate.tok.i === price.tok.i + 2)
+        if (price.role !== 'none' || !other || other.role !== 'none' || !to || to.norm !== 'to' || to.clause !== price.tok.clause || !this.real(price.tok.i)) continue
+        if (!this.sentenceToks(price.tok.i).some((tok) => !!this.hitAt(tok.i, 'dir') && this.real(tok.i))) continue
+        price.role = 'entry'
+        price.near = true
+        other.role = 'exit'
+        other.cue = to
+        other.near = true
+        break
+      }
+    }
     const entries = full.filter((price) => price.role === 'entry')
     const reference = this.instrument?.key ?? this.ctx.lastInstrument
     const anchor = entries[0]?.value ?? full[0]?.value ?? (reference ? this.ctx.refPrice100?.[reference] : undefined) ?? null
@@ -1979,6 +1998,10 @@ class Read {
     emit('stopPrice', 'stop', 'Stop')
     emit('targetPrice', 'target', 'Target')
     emit('exitPrice', 'exit', 'Exit')
+    // What the prices say of the result, when one entry and one exit are plainly read with a direction.
+    const exits = full.filter((price) => price.role === 'exit' && !price.near)
+    const sureEntries = entries.filter((price) => !price.near)
+    if (this.direction && sureEntries.length === 1 && exits.length === 1 && exits[0]!.value !== sureEntries[0]!.value) this.pricesSay = (exits[0]!.value > sureEntries[0]!.value) === (this.direction === 'long') ? 'win' : 'loss'
     // No instrument was named and the prices fit only another family than the last one traded.
     if (!this.instrumentSaid && !this.otherMarket && entries.length > 0) {
       const families = [...new Set(this.ctx.instruments.map((instrument) => instrument.family))].filter((family) => {
@@ -2155,6 +2178,17 @@ class Read {
       this.contracts.push({ tok, count, end: unit.i })
     })
     if (this.contracts.length === 0) return
+    // "3 micros then 6 after the add": the size changed while in it, so either is his to pick.
+    const added = this.toks.some((tok, i) => S.sizeAdded.has(tok.norm) && this.real(i))
+    if (added) {
+      for (const size of [...this.contracts]) {
+        const link = this.toks[size.end + 1]
+        const other = this.toks[size.end + 2]
+        if (!link || !other || !['then', 'to'].includes(link.norm) || other.clause !== size.tok.clause || other.kind !== 'num' || other.num!.kind !== 'plain' || other.num!.decimals !== 0 || other.num!.sign !== 0 || other.num!.value > 100 || this.placed.has(other.i)) continue
+        this.placed.add(other.i)
+        this.contracts.push({ tok: other, count: other.num!.value, end: other.i })
+      }
+    }
     const perOf = (end: number): 'trade' | 'account' | 'total' | null => {
       const a = this.toks[end + 1]?.norm
       const b = this.toks[end + 2]?.norm
@@ -2172,7 +2206,7 @@ class Read {
       const per = perOf(first.end)
       const extra = per ? (per === 'trade' ? 2 : per === 'account' && this.toks[first.end + 1]?.norm === 'each' ? 1 : 2) : 0
       const label = `${first.count} ${first.count === 1 ? 'contract' : 'contracts'}${per === 'trade' ? ' a trade' : per === 'account' ? ' per account' : per === 'total' ? ' in total' : ''}`
-      this.add('contracts', `${first.count}${per ? `/${per}` : ''}`, { count: first.count, per }, label, this.tokConfidence(first.tok.i, first.count > 100 ? 'medium' : 'high'), free.map((size) => this.span(size.tok.i, size === first ? first.end + extra : size.end)), 'unit:contracts')
+      this.add('contracts', `${first.count}${per ? `/${per}` : ''}`, { count: first.count, per }, label, this.tokConfidence(first.tok.i, first.count > 100 || added ? 'medium' : 'high'), free.map((size) => this.span(size.tok.i, size === first ? first.end + extra : size.end)), 'unit:contracts')
     } else if (values.length === 2 && !this.isRun && !this.maybeRun) {
       this.add('contracts', values.join('|'), { count: values[0], per: null }, values.map((value) => `${value} contracts`).join(' or '), 'medium', free.map((size) => this.span(size.tok.i, size.end)), 'two-sizes', values.map((value) => ({ key: `contracts:${value}`, value: { count: value, per: null }, label: `${value} contracts` })))
     }
@@ -2826,8 +2860,9 @@ class Read {
     if (r.signed) return { value: r.value, sure: true }
     const i = r.tok.i
     const said = (outcome: string): boolean => this.clauseToks(i).some((tok) => this.hitAt(tok.i, 'outcome')?.id === outcome)
-    const win = !!this.prevIn(i, new Set(['made', 'caught', 'up', 'banked', 'worked', 'paid']), 3) || said('win')
-    const loss = !!this.prevIn(i, new Set(['lost', 'down', 'loss', 'minus']), 3) || said('loss') || (!win && !!this.prevIn(i, new Set(['full']), 3))
+    // "es long 6119 → 6131 ... 3r": the prices tell which way it went.
+    const win = !!this.prevIn(i, new Set(['made', 'caught', 'up', 'banked', 'worked', 'paid']), 3) || said('win') || this.pricesSay === 'win'
+    const loss = !!this.prevIn(i, new Set(['lost', 'down', 'loss', 'minus']), 3) || said('loss') || (!win && !!this.prevIn(i, new Set(['full']), 3)) || this.pricesSay === 'loss'
     if (loss && !win) return { value: -r.value, sure: true }
     if (win && !loss) return { value: r.value, sure: true }
     return { value: r.value, sure: !loss && !!this.prevIn(i, new Set(['for', 'got', 'hit']), 3) }
