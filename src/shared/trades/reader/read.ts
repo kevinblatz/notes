@@ -75,6 +75,8 @@ export interface Reading {
   suggestions: Suggestion[]
   /** Numbers the reader saw but could not give a role (shown only when the trader looks). */
   unplaced: Span[]
+  /** A market traded that is none of his ("gold", "ym"), as typed: no instrument is filled or put in by default. */
+  otherMarket?: string
 }
 
 export interface ReaderContext {
@@ -219,7 +221,8 @@ const S = {
   partialProfit: set(LX.PARTIAL_REST.profit),
   partialRest: set(LX.PARTIAL_REST.rest),
   moneyPeriodOwner: set(LX.MONEY_PERIOD_OWNER),
-  standingVerbs: set(LX.ACCOUNT_STANDING_VERBS)
+  standingVerbs: set(LX.ACCOUNT_STANDING_VERBS),
+  otherMarkets: set(LX.OTHER_MARKETS)
 }
 const wordLists = (list: string): string[][] => list.split('|').map((phrase) => phrase.split(' '))
 const SESSION_AHEAD_NEXT = wordLists(LX.SESSION_AHEAD_NEXT)
@@ -1020,11 +1023,23 @@ class Read {
     }
     this.instrument = chosen ? byKey.get(chosen) ?? null : null
     this.instrumentSaid = chosen !== null
+    // "got long gold at 2650", "short ym at 44210": a market that is not one of his. Nothing is filled for it,
+    // and its prices are taken as typed.
+    if (!chosen && attached.size === 0) {
+      this.otherMarket = this.toks.find((tok, i) => {
+        if (!S.otherMarkets.has(tok.norm) || !this.real(i)) return false
+        const before = this.prev(i)
+        const after = this.next(i)
+        return (!!before && (before.kind === 'num' || !!this.hitAt(before.i, 'dir') || S.tradeVerbs.has(before.norm) || ['trading', 'traded', 'scalping', 'scalped'].includes(before.norm))) || (!!after && (after.kind === 'num' || after.norm === 'at'))
+      }) ?? null
+    }
   }
   instrumentSaid = false
+  otherMarket: Tok | null = null
 
   /** Could this number be a price of the instrument traded (of any known instrument when none is known)? */
   plausiblePrice(value: number): boolean {
+    if (this.otherMarket && !this.instrument) return value > 0
     const bands = this.instrument ? [this.instrument.band] : this.ctx.instruments.map((instrument) => instrument.band)
     return bands.some(([low, high]) => value >= low && value <= high)
   }
@@ -1125,7 +1140,7 @@ class Read {
           !!this.prevIn(i, ATTACH_PREV, 2) ||
           (!!before && (!!this.hitAt(before.i, 'inst') || !!this.hitAt(before.i, 'setup'))) ||
           (!!before && before.kind === 'num' && before.num!.kind === 'plain' && this.plausiblePrice(before.num!.value)) ||
-          (!!after && (ATTACH_NEXT.has(after.norm) || !!this.hitAt(after.i, 'inst') || (after.kind === 'num' && ['plain', 'qty'].includes(after.num!.kind)))) ||
+          (!!after && (ATTACH_NEXT.has(after.norm) || !!this.hitAt(after.i, 'inst') || (!!this.otherMarket && S.otherMarkets.has(after.norm)) || (after.kind === 'num' && ['plain', 'qty'].includes(after.num!.kind)))) ||
           (!!this.toks[i + 1] && this.toks[i + 1]!.gap.includes('@'))
       }
       const target = isAttached ? attached : loose
@@ -1405,7 +1420,7 @@ class Read {
         continue
       }
       if (S.narrativeVerbs.has(word)) return { role: 'level', cue: tok, near, sawAt }
-      if (this.hitAt(tok.i, 'inst')) continue
+      if (this.hitAt(tok.i, 'inst') || (!!this.otherMarket && S.otherMarkets.has(word))) continue
       if (S.fillers.has(word) || word === 'out' || word === 'in' || word === 'got' || word === 'took' || word === 'and') continue
       break
     }
@@ -1546,7 +1561,7 @@ class Read {
         const instrumentAfter = this.hitAt(unit.i, 'inst')
         // "2 nq shorts", "2 quick losses": what is counted stands after a market or a word that describes it.
         const counted = this.countedAfter(i)
-        if (S.contractNouns.has(unit.norm) || (instrumentAfter && instrumentAfter.start === unit.i && !(counted && counted.i > instrumentAfter.end && (S.directionPlurals.has(counted.norm) || S.tradeNouns.has(counted.norm))))) {
+        if (S.contractNouns.has(unit.norm) || (!!this.otherMarket && S.otherMarkets.has(unit.norm) && count <= 100) || (instrumentAfter && instrumentAfter.start === unit.i && !(counted && counted.i > instrumentAfter.end && (S.directionPlurals.has(counted.norm) || S.tradeNouns.has(counted.norm))))) {
           this.placed.add(i)
           if (real) this.contracts.push({ tok, count, end: instrumentAfter ? instrumentAfter.end : unit.i })
           continue
@@ -1922,7 +1937,7 @@ class Read {
     emit('targetPrice', 'target', 'Target')
     emit('exitPrice', 'exit', 'Exit')
     // No instrument was named and the prices fit only another family than the last one traded.
-    if (!this.instrumentSaid && entries.length > 0) {
+    if (!this.instrumentSaid && !this.otherMarket && entries.length > 0) {
       const families = [...new Set(this.ctx.instruments.map((instrument) => instrument.family))].filter((family) => {
         const band = this.ctx.instruments.find((instrument) => instrument.family === family)!.band
         return entries.every((price) => price.value / 100 >= band[0] && price.value / 100 <= band[1])
@@ -3304,7 +3319,9 @@ export function readEntry(text: string, ctx: ReaderContext): Reading {
   read.resolveRules()
   read.resolveMissed()
   const suggestions = [...read.out.values()].sort((a, b) => FIELD_ORDER.indexOf(a.field) - FIELD_ORDER.indexOf(b.field) || (a.spans[0]?.from ?? 0) - (b.spans[0]?.from ?? 0))
-  return { suggestions, unplaced: read.unplaced() }
+  const reading: Reading = { suggestions, unplaced: read.unplaced() }
+  if (read.otherMarket) reading.otherMarket = read.otherMarket.norm
+  return reading
 }
 
 /** How the reader saw each word: for tests, and for a "why did it read that?" view. */

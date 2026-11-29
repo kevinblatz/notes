@@ -874,7 +874,7 @@ export function settleDefaults(data: EntryData, reading: Reading, lastInstrument
     if (draft.origins.contracts?.from === 'default') emptyScalar(draft, 'contracts', DEFAULT_TIME_ZONE)
   }
   const last = (INSTRUMENT_KEYS as readonly string[]).includes(lastInstrument ?? '') ? (lastInstrument as InstrumentKey) : null
-  const named = reading.suggestions.some((suggestion) => suggestion.field === 'instrument')
+  const named = reading.suggestions.some((suggestion) => suggestion.field === 'instrument') || !!reading.otherMarket
   const prices = pricesRead(reading)
   const fits = (key: InstrumentKey | null): boolean => {
     const band = LX.DEFAULT_INSTRUMENTS.find((instrument) => instrument.key === key)?.band

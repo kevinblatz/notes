@@ -61,6 +61,12 @@ export const DEFAULT_INSTRUMENTS: InstrumentInfo[] = [
   { key: 'MNQ', aliases: 'mnq|mnq1!|micro nq|micro nas|micro nasdaq', family: 'NQ', micro: true, band: [10000, 49999], tick100: 25 }
 ]
 
+/**
+ * Markets that are none of his four, said as typed: "got long gold at 2650", "1 mgc", "short ym at
+ * 44210". Traded (next to a number, a direction or a trade verb), nothing is filled for the market,
+ * no instrument is put in by default, its prices are read as typed and "1 mgc" is a size.
+ */
+export const OTHER_MARKETS = 'gold|gc|mgc|silver|sil|ym|mym|dow|rty|m2k|russell|cl|mcl|crude|oil|6e|euro|btc|bitcoin|mbt|eth|ether|zb|bonds|nikkei|dax'
 /** Before "to <market>" these say the trading moved there: "then switched to es". Both markets were traded. */
 export const INSTRUMENT_SWITCH_PREV = 'switched|switch|switching|moved|swapped|flipped|rotated|went|over|hopped|jumped'
 /** Words for a class of instrument rather than one: "on the micros". */
