@@ -377,11 +377,30 @@
 .log-group-summary {
   flex: 1 100 0;
   min-width: 0;
+  /* One line of whole parts: the parts are laid from the right (the result first) and those that
+     do not fit wrap onto a second line that is never seen, so the leftmost give way first. */
+  display: flex;
+  flex-flow: row-reverse wrap;
+  justify-content: flex-end;
+  column-gap: 1.1em;
+  height: 1.4em;
+  line-height: 1.4em;
   overflow: hidden;
-  text-overflow: ellipsis;
   color: var(--ink-soft);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
+}
+.log-group-part {
+  position: relative;
+  white-space: nowrap;
+}
+/* The " · " sits in the gap before its part; before the leftmost part showing it falls outside the line and is not seen. */
+.log-group-sep {
+  position: absolute;
+  right: 100%;
+  width: 1.1em;
+  text-align: center;
+  white-space: pre;
 }
 .log-group-end {
   flex: none;
