@@ -14,9 +14,9 @@
  */
 import type { Speller } from '@shared/spelling'
 import { journalClock } from '@shared/trades/time'
-import { applySuggestions, chooseAlternative, dismissSuggestion, readInto, setByHand, takeBack, type ApplyOptions } from '@shared/trades/reader/apply'
+import { applySuggestions, chooseAlternative, dismissSuggestion, provenanceOf, readInto, setByHand, takeBack, type ApplyOptions } from '@shared/trades/reader/apply'
 import { readerContext } from '@shared/trades/reader/context'
-import type { Suggestion } from '@shared/trades/reader/read'
+import { readEntry, reconcile, type Suggestion } from '@shared/trades/reader/read'
 import type { Entry, EntryData, JournalConfig, Span } from '@shared/trades/types'
 import { clock, price } from '../format'
 
@@ -156,8 +156,12 @@ function sameButSpans(a: EntryData, b: EntryData): boolean {
 
 /** The "Not sure" row of an entry as it stands: what a reading of its words would still ask. */
 export function offersOf(entry: Pick<Entry, 'id' | 'data'>, config: JournalConfig, entries: readonly Entry[], speller: Speller | null): Offer[] {
-  if (entry.data.rawText.trim() === '') return []
-  return planReading(entry, config, entries, speller).offers
+  const data = entry.data
+  if (data.rawText.trim() === '') return []
+  // Only the asking half of a reading: nothing is applied and no write-up is built.
+  const reading = readEntry(data.rawText, readerContext(config, historyBefore(entry, entries), data.loggedAt, speller))
+  const asked = reconcile(reading, { dismissed: data.reader.dismissed, applied: data.reader.applied }, provenanceOf(data)).ask
+  return offersFrom(data, asked, reading.suggestions, config)
 }
 
 /**
