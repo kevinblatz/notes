@@ -267,7 +267,7 @@ export const CORPUS: Case[] = [
     never: ['mindset:calm «', 'mindset:anxious «', 'mistake', 'direction', 'kind'] },
   { name: 'T14 the market is not the trader', proves: 'calm, patient, hesitant said of price', text: 'asia was calm and slow, london was patient then just ripped. price was hesitant at the nwog. no trade for me just watched', expect: [
       'medium missed:true «no trade»',
-      'high confluence:nwog «nwog»',
+      'medium confluence:nwog «nwog»',
     ],
     never: ['mindset', 'session', 'direction', 'kind', 'outcome'] },
   { name: 'T15 long and short that are not directions', proves: '"long day", "too long", "came up short", "long wick"', text: 'long day. held it way too long and came up short on the target, the 4h had a long wick into the fvg. ended flat on the day basically', expect: [
@@ -679,6 +679,7 @@ export const CORPUS: Case[] = [
       'high confluence:session-hl «london high»',
       'high confluence:sweep «sweep»',
       'high confluence:ifvg@1m «1m ifvg»',
+      'medium entryTime:09:50 «950»',
       'high entryPrice:2161200 «entry 21612»',
       'high stopPrice:2163000 «stop 21630»',
       'medium exitPrice:2157000 «came down to 21570»',
@@ -687,7 +688,7 @@ export const CORPUS: Case[] = [
       'medium pnl:190000 «1900 bucks»',
       'high rule:sweep-first:followed «sweep»',
     ],
-    never: ['accounts', 'outcome', 'kind', 'entryTime', 'mistake'] },
+    never: ['accounts', 'outcome', 'kind', 'high entryTime', 'mistake'] },
   { name: 'H2 three tries at one idea', proves: 'a run told as R per trade: counts and the sum are offered, never filled', text: 'ugh. longed es 3 times into the same fvg and it kept failing, -1r -1r then the 3rd one finally went +2r so basically flat. shouldve stopped after 2 like my rule says. frustrated but glad i didnt size up', ctx: HELD, expect: [
       'high kind:run «3 times»',
       'high instrument:ES «es»',
@@ -757,7 +758,8 @@ export const CORPUS: Case[] = [
       'medium kind:run «got stopped … re entered … second one … +4r so net +3r»',
       'medium instrument:NQ «21455 … 21462 … minis»',
       'high direction:short «short»',
-      'high confluence:mss «mss»',
+      'high timeframe:5m «5»',
+      'high confluence:mss@5m «mss»',
       'high confluence:ob «ob»',
       'high contracts:2 «2 minis»',
       'high accounts:ids:pa1,pa2 «both PAs»',
@@ -766,7 +768,7 @@ export const CORPUS: Case[] = [
       'medium losers:1 «got stopped»',
       'medium r:300 «-1r … +4r … +3r»',
     ],
-    never: ['outcome', 'entryPrice', 'stopPrice', 'exitPrice', 'timeframe', 'high kind', 'high r:'] },
+    never: ['outcome', 'entryPrice', 'stopPrice', 'exitPrice', 'high kind', 'high r:'] },
   { name: 'H9 two longs, both stopped', proves: '"took 2 longs both stopped" is a run of 2 with 2 losers; a bias that "was wrong" is not a bias', text: 'bias was wrong today. thought we go up to pdh, instead we dumped thru the asia low and never looked back. took 2 longs both stopped. -600 across my 3 evals. need to respect the daily', ctx: HELD, expect: [
       'high kind:run «2 longs»',
       'high direction:long «longs»',
@@ -933,7 +935,7 @@ export const CORPUS: Case[] = [
     never: ['rule:killzone:broken', 'kind'] },
   { name: 'V17 saw it, did not take it', proves: '"didnt take the trade": offered as not taken, with what he saw', text: 'saw the unicorn setup on nq at 10 but didnt take the trade, wasnt sure about the bias', ctx: HELD, expect: [
       'medium missed:true «didnt take the trade»',
-      'high instrument:NQ «nq»',
+      'medium instrument:NQ «nq»',
       'medium setup:unicorn «unicorn setup»',
     ],
     never: ['direction', 'entryTime', 'bias', 'high missed', 'high setup'] },
