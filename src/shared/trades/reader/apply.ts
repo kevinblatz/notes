@@ -856,12 +856,15 @@ export function settleDefaults(data: EntryData, reading: Reading, lastInstrument
     if (draft.origins.contracts?.from === 'default') emptyScalar(draft, 'contracts', DEFAULT_TIME_ZONE)
   }
   const last = (INSTRUMENT_KEYS as readonly string[]).includes(lastInstrument ?? '') ? (lastInstrument as InstrumentKey) : null
-  const band = LX.DEFAULT_INSTRUMENTS.find((instrument) => instrument.key === last)?.band
   const named = reading.suggestions.some((suggestion) => suggestion.field === 'instrument')
-  const fits = !!band && pricesRead(reading).every((price) => price >= band[0] * 100 && price <= band[1] * 100)
-  const wanted = last !== null && !named && fits && !draft.reader.dismissed.includes(defaultMarker('instrument'))
-  if (draft.origins.instrument?.from === 'default' && (!wanted || draft.instrument !== last)) emptyScalar(draft, 'instrument', DEFAULT_TIME_ZONE)
-  if (wanted && draft.instrument === null && !draft.origins.instrument) {
+  const prices = pricesRead(reading)
+  const fits = (key: InstrumentKey | null): boolean => {
+    const band = LX.DEFAULT_INSTRUMENTS.find((instrument) => instrument.key === key)?.band
+    return !!band && prices.every((price) => price >= band[0] * 100 && price <= band[1] * 100)
+  }
+  // A default put in at an earlier reading stays while it still holds; it is never swapped for a newer "last instrument".
+  if (draft.origins.instrument?.from === 'default' && (named || !fits(draft.instrument))) emptyScalar(draft, 'instrument', DEFAULT_TIME_ZONE)
+  if (draft.instrument === null && !draft.origins.instrument && last !== null && !named && fits(last) && !draft.reader.dismissed.includes(defaultMarker('instrument'))) {
     draft.instrument = last
     draft.origins.instrument = { from: 'default' }
   }
@@ -885,6 +888,9 @@ export interface ReadResult {
  * kept, with fresh spans; a value whose words are gone is withdrawn; dismissed readings are not
  * offered again; anything set by hand is untouched. The write-up is rebuilt from the raw text
  * every time (it stays null until the word list has loaded).
+ *
+ * The default instrument comes from `context.lastInstrument`: when an older entry is read again,
+ * build the context from the entries before it (or with no last instrument), not from today's.
  */
 export function readInto(data: EntryData, context: ReaderContext, config: JournalConfig, options?: ApplyOptions): ReadResult {
   const reading = readEntry(data.rawText, context)

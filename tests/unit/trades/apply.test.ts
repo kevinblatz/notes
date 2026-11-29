@@ -140,6 +140,8 @@ describe('defaults that wait for the reading', () => {
     expect(settled('took a long on es at 6104 stop 6096, hit tp', 'MES', first).instrument).toBeNull()
     const own = setByHand(first, 'instrument', 'ES')
     expect(settled('took a long on nq at 21450, hit tp', 'MES', own).instrument).toBe('ES')
+    // A default once put in is not swapped when the last instrument has since changed.
+    expect(settled('took a long at 6104 stop 6096, hit tp', 'ES', first).instrument).toBe('MES')
     // A default he cleared by hand is not put back.
     const cleared = setByHand(first, 'instrument', null)
     expect(settled('took a long at 6104 stop 6096, hit tp', 'MES', cleared).instrument).toBeNull()
