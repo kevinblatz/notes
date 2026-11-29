@@ -198,12 +198,16 @@
   height: 30px;
   padding: 0 7px;
   background: transparent;
-  border: 1px solid var(--line);
+  /* At rest a box is only its words; pointing at it or an empty box shows its edge. */
+  border: 1px solid transparent;
   border-radius: 6px;
   outline: 0;
   color: var(--ink);
   user-select: text;
   text-overflow: ellipsis;
+}
+.setup-input:placeholder-shown {
+  border-color: var(--line);
 }
 .setup-input::placeholder {
   color: var(--ink-faint);
@@ -576,6 +580,10 @@
   height: 26px;
   color: var(--ink-soft);
   font-size: 12.5px;
+}
+/* Most items have no other words: the hint stays, its box does not, so a long list stays quiet. */
+.setup-aliases:placeholder-shown:not(:hover):not(:focus) {
+  border-color: transparent;
 }
 .setup-hours {
   display: flex;
