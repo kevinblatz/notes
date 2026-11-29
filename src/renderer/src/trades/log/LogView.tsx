@@ -17,7 +17,7 @@
  * coming back, the row is still selected and the keyboard carries on from it.
  */
 import '../../styles/trades-log.css'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { groupContext, summarize, type QueryContext } from '@shared/trades/query'
 import { announce } from '../../state/actions'
 import { CaptureBox } from '../box/CaptureBox'
@@ -81,6 +81,21 @@ function useGroupContexts(layout: Layout, ctx: QueryContext): Map<string, QueryC
     for (const item of layout.items) if (item.kind === 'group') byGroup.set(item.group.key, groupContext(item.group, ctx))
     return byGroup
   }, [layout, ctx])
+}
+
+/** A line of " · " parts that wraps only between parts, so "+$5,470" never stands alone half-split. */
+function Unbroken({ text }: { text: string }) {
+  const parts = text.split(' · ')
+  return (
+    <>
+      {parts.map((part, index) => (
+        <Fragment key={index}>
+          {index > 0 ? ' · ' : null}
+          <span className="log-part">{part}</span>
+        </Fragment>
+      ))}
+    </>
+  )
 }
 
 export function LogView() {
@@ -220,7 +235,7 @@ export function LogView() {
             <div className="log-summary-line">
               {/* A grouping that repeats rows has no grand total: its headings would not add up to it. */}
               <p className="log-summary" data-testid="log-summary">
-                {grouping?.overlapping ? count(summary.entries, 'entry', 'entries') : summaryLine(summary, unit)}
+                <Unbroken text={grouping?.overlapping ? count(summary.entries, 'entry', 'entries') : summaryLine(summary, unit)} />
               </p>
               {grouping?.overlapping ? (
                 <span className="log-repeat" data-testid="log-repeat" title="An entry stands under each heading it belongs to, so the headings do not add up to one total.">

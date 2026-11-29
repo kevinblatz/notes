@@ -171,6 +171,9 @@
   color: var(--ink-soft);
   font-variant-numeric: tabular-nums;
 }
+.log-part {
+  white-space: nowrap;
+}
 .log-repeat {
   flex: none;
   padding: 0 8px;
