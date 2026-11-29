@@ -67,6 +67,10 @@ const press = (app: ElectronApplication, id: string): Promise<boolean> => app.ev
 const shown = (app: ElectronApplication): Promise<boolean> => app.evaluate(() => (globalThis as unknown as { __tnTest: Handle }).__tnTest.windows.isShown())
 const tab = (page: Page): Promise<string | null> => page.locator('.app').getAttribute('data-tab')
 const emptyLog = (page: Page) => page.getByTestId('log-empty')
+const setFailSaves = (app: ElectronApplication, on: boolean): Promise<void> =>
+  app.evaluate((_electron, value) => {
+    ;(globalThis as unknown as { __tnTest: Handle }).__tnTest.testHooks.failSaves = value
+  }, on)
 
 test('the app opens on Notes; the tabs switch by click and by Ctrl+1 / Ctrl+2, and Ctrl+N in Trades makes no note', async () => {
   const { app, page } = await start()
@@ -925,4 +929,25 @@ test('a Trades page, Journal setup or the box left open behind Notes holds nothi
   await expect(page.getByTestId('journal-setup')).toBeVisible()
   await newNoteAndBack()
   await expect(page.getByTestId('journal-setup')).toBeVisible()
+})
+
+test('a draft write that fails keeps the newest words: the next flush (quitting) writes them', async () => {
+  const first = await start()
+  await setNow(first.app, FRIDAY_MORNING)
+  await openTrades(first.page)
+  await boxInput(first.page).click()
+  await first.page.keyboard.type('long mes at 6104')
+  await expect.poll(async () => (await storedDraft(first.app))?.data.rawText).toBe('long mes at 6104')
+  await setFailSaves(first.app, true)
+  await first.page.keyboard.type(' stop 96')
+  await expect(first.page.locator('.toast').filter({ hasText: 'What you typed could not be saved yet' })).toBeVisible()
+  // He clicks away: the box still shows what he typed, not the older stored words.
+  await first.page.getByTestId('trades-tab-log').focus()
+  await expect(boxInput(first.page)).toHaveValue('long mes at 6104 stop 96')
+  // The disk is back; he quits at once.
+  await setFailSaves(first.app, false)
+  const dataDir = first.dataDir
+  await stop(first)
+  const second = await start({ dataDir })
+  expect((await storedDraft(second.app))?.data.rawText).toBe('long mes at 6104 stop 96')
 })

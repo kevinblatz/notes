@@ -342,7 +342,8 @@ async function writeDraftText(): Promise<boolean> {
   else saved = whenSaved(createEntry({ ...newDraftData(), rawText: text }).id)
   const ok = await saved
   // Not written: the words are held here again, so the next flush (hiding, quitting) tries once more.
-  if (!ok && pendingText === null && !getTrades().draft) pendingText = text
+  // (A failed write puts the draft back to its older stored words, so those are not his words either.)
+  if (!ok && pendingText === null && getTrades().draft?.data.rawText !== text) pendingText = text
   syncUnsaved()
   return ok
 }
