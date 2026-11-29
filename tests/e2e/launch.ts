@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -78,6 +79,13 @@ function killHard(app: ElectronApplication): void {
   }
 }
 
+/** The app and every process it started (on Windows the wrapper's whole tree), gone at once. */
+function killTree(app: ElectronApplication): void {
+  const wrapper = app.process().pid
+  if (process.platform === 'win32' && typeof wrapper === 'number') spawnSync('taskkill', ['/T', '/F', '/PID', String(wrapper)], { stdio: 'ignore' })
+  killHard(app)
+}
+
 const running = new Set<ElectronApplication>()
 
 /** Force-close anything a failed test left running, so it cannot disturb the next test. */
@@ -117,10 +125,41 @@ export async function launch(options: LaunchOptions = {}): Promise<Launched> {
   await page.waitForSelector('.app[data-ready="true"]')
   if (options.size) await setWindowSize(app, page, options.size.width, options.size.height)
   const quit = async (): Promise<void> => {
-    const closed = app.waitForEvent('close').catch(() => undefined)
-    await app.evaluate(() => (globalThis as unknown as { __tnTest: { quit: () => Promise<void> } }).__tnTest.quit()).catch(() => undefined)
-    await closed
-    await waitForExit(app)
+    const started = Date.now()
+    const marks: string[] = []
+    const mark = (what: string): void => void marks.push(`${what} +${Date.now() - started} ms`)
+    let closedSeen = false
+    const closed = app.waitForEvent('close', { timeout: 0 }).then(
+      () => {
+        closedSeen = true
+        mark('close')
+      },
+      () => undefined
+    )
+    // The answer to this call may never come once the process is ending, so it is not waited
+    // for on its own: what counts is that the app's main process ends.
+    void app.evaluate(() => (globalThis as unknown as { __tnTest: { quit: () => Promise<void> } }).__tnTest.quit()).then(
+      () => mark('quit answered'),
+      () => mark('quit call ended')
+    )
+    try {
+      await waitForExit(app, 45_000)
+      mark('main process gone')
+    } catch (error) {
+      // A real failure: Quit did not end the app. Clear it away so the next test starts clean.
+      killTree(app)
+      throw new Error(`${(error as Error).message} (${marks.join(', ')})`)
+    }
+    // Playwright's "close" waits for the process it started (a shell wrapper on Windows) and its
+    // output pipes. A helper process of Chromium that outlives the app can hold those open; it is
+    // cleared away, and that is noted, not failed: the app itself has quit.
+    await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 10_000))])
+    if (!closedSeen) {
+      console.warn(`[launch] the app quit but its helper processes were still running 10 s later; cleared them (${marks.join(', ')})`)
+      killTree(app)
+    } else if (Date.now() - started > 15_000) {
+      console.warn(`[launch] a slow quit: ${marks.join(', ')}`)
+    }
   }
   return { app, page, dataDir, quit }
 }
