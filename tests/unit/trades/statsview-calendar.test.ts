@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { summarize } from '@shared/trades/query'
 import type { RichDoc } from '@shared/types'
-import { addMonths, cellDayOf, entriesByCell, moneyStep, monthOf, moveDay, planStep, startDayOf, tintCap } from '../../../src/renderer/src/trades/calendar/month'
+import { addMonths, cellDayOf, entriesByCell, entriesOfDay, moneyStep, monthOf, moveDay, planStep, startDayOf, tintCap } from '../../../src/renderer/src/trades/calendar/month'
 import { hasWords, reviewBlocks, reviewOf, withoutReview, withReview } from '../../../src/renderer/src/trades/day/review'
 import { contextFor, entry, rules, trade } from './fixtures'
 
@@ -21,6 +21,15 @@ describe('the cell an entry is drawn in', () => {
     expect(cellDayOf(at('2026-11-29'))).toBe('2026-11-27')
     expect(cellDayOf(at('2026-11-29', 18 * 60))).toBe('2026-11-30')
     expect(cellDayOf({ day: '2026-11-29', entryMin: null, windowStartMin: 19 * 60, kind: 'run' })).toBe('2026-11-30')
+  })
+})
+
+describe('the entries of a day page', () => {
+  it('a weekday holds its cell; a weekend date set by hand holds the entries the Log heads with it', () => {
+    const friday = entry('fri', { day: '2026-11-27' })
+    const saturday = entry('sat', { day: '2026-11-28' })
+    expect(entriesOfDay('2026-11-27', [friday, saturday]).map((item) => item.id)).toEqual(['fri', 'sat'])
+    expect(entriesOfDay('2026-11-28', [friday, saturday]).map((item) => item.id)).toEqual(['sat'])
   })
 })
 
