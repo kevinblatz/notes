@@ -2,12 +2,15 @@
  * Find notes (Ctrl+K) and the pinned index, in one collapsible palette.
  * Searching reads titles, body text, image captions and tags. It never changes the board;
  * choosing a result scrolls to the note and outlines it.
+ *
+ * A third tab, Trades, searches the journal's entries (trades/setup/FindTrades, loaded only when
+ * it is chosen) and opens the entry found. Find itself always opens on the notes, as it did.
  */
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { GripVertical, Pin, PinOff, Search } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { noteLabel } from '@shared/content'
 import { collectTags, searchNotes, type SearchResult, type Segment } from '@shared/search'
 import type { Note } from '@shared/types'
@@ -17,6 +20,9 @@ import { useStore } from '../state/store'
 import { IconButton, useFocusTrap } from './ui'
 
 const RECENT_COUNT = 8
+
+/** The journal's search: its code loads with the journal, the first time the tab is chosen. */
+const FindTrades = lazy(() => import('../trades/setup/FindTrades'))
 
 function Marked({ segments }: { segments: Segment[] }) {
   return (
@@ -149,6 +155,8 @@ export function FindPalette({ mode }: { mode: 'find' | 'pins' }) {
   const [query, setQuery] = useState('')
   const [tag, setTag] = useState<string | null>(null)
   const [active, setActive] = useState(0)
+  // Find over trades instead of notes. Not part of the app's panel state: it is a tab of Find.
+  const [trades, setTrades] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
 
@@ -159,13 +167,20 @@ export function FindPalette({ mode }: { mode: 'find' | 'pins' }) {
   // the pinned list by its tab leaves the keyboard on the tab the user just used.
   useEffect(() => {
     if (mode === 'find') {
-      input.current?.focus()
+      if (!trades) input.current?.focus()
       return
     }
     const tab = panel.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
     if (tab && document.activeElement === tab) return
     ;(panel.current?.querySelector<HTMLElement>('.pin-open') ?? tab)?.focus()
+    // Only the mode moves the keyboard here; the Trades tab focuses its own box.
   }, [mode])
+  // Back from Trades to Find: the keyboard goes into the notes' search box again.
+  const wasTrades = useRef(trades)
+  useEffect(() => {
+    if (wasTrades.current && !trades && mode === 'find') input.current?.focus()
+    wasTrades.current = trades
+  }, [trades, mode])
 
   const all = useMemo(() => Object.values(notes), [notes])
   const tags = useMemo(() => collectTags(all), [all])
@@ -209,6 +224,18 @@ export function FindPalette({ mode }: { mode: 'find' | 'pins' }) {
     }
   }
 
+  // ← → move along the tabs and choose the one they land on.
+  const onTabKey = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+    const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
+    const at = tabs.indexOf(document.activeElement as HTMLButtonElement)
+    if (at === -1) return
+    event.preventDefault()
+    const next = tabs[(at + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length]!
+    next.focus()
+    next.click()
+  }
+
   let counter = -1
   return (
     <div
@@ -218,17 +245,54 @@ export function FindPalette({ mode }: { mode: 'find' | 'pins' }) {
         if (event.target === event.currentTarget) closePanel()
       }}
     >
-      <div ref={panel} className="palette" role="dialog" aria-modal="true" aria-label={mode === 'find' ? 'Find notes' : 'Pinned notes'} data-testid="palette">
-        <div className="palette-tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={mode === 'find'} className={mode === 'find' ? 'is-selected' : ''} onClick={() => openPanel('find')}>
+      <div ref={panel} className="palette" role="dialog" aria-modal="true" aria-label={trades ? 'Find trades' : mode === 'find' ? 'Find notes' : 'Pinned notes'} data-testid="palette">
+        <div className="palette-tabs" role="tablist" onKeyDown={onTabKey}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'find' && !trades}
+            className={mode === 'find' && !trades ? 'is-selected' : ''}
+            onClick={() => {
+              setTrades(false)
+              openPanel('find')
+            }}
+          >
             Find
           </button>
-          <button type="button" role="tab" aria-selected={mode === 'pins'} className={mode === 'pins' ? 'is-selected' : ''} onClick={() => openPanel('pins')}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'pins' && !trades}
+            className={mode === 'pins' && !trades ? 'is-selected' : ''}
+            onClick={() => {
+              setTrades(false)
+              openPanel('pins')
+            }}
+          >
             Pinned{pins.length > 0 ? ` ${pins.length}` : ''}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={trades}
+            className={trades ? 'is-selected' : ''}
+            data-testid="find-tab-trades"
+            // Out of the Tab order until chosen (← → reach it), so Tab through the notes' tabs is as it was.
+            tabIndex={trades ? 0 : -1}
+            onClick={() => {
+              setTrades(true)
+              openPanel('find')
+            }}
+          >
+            Trades
           </button>
         </div>
 
-        {mode === 'pins' ? (
+        {trades ? (
+          <Suspense fallback={<p className="palette-empty">Opening your journal…</p>}>
+            <FindTrades />
+          </Suspense>
+        ) : mode === 'pins' ? (
           <div className="palette-body">
             <PinnedIndex />
           </div>
