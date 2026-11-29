@@ -1,0 +1,146 @@
+/**
+ * What the entry page works out about one entry, as plain functions (no React, no store): where
+ * Back leads, "3 of 23", the headline, and the pictures in the order the filmstrip walks them.
+ * Every figure comes from math.ts and query.ts; nothing here invents one.
+ */
+import { entryNet, legAccounts, markOf, realizedR, type Mark } from '@shared/trades/math'
+import { headlineOf, type QueryContext } from '@shared/trades/query'
+import { MAX_CAPTION } from '@shared/trades/sanitize'
+import { SHOT_ROLES, type AccountColor, type Entry, type EntryData, type JournalConfig, type R100, type Shot, type ShotRole, type TradesViewKey } from '@shared/trades/types'
+import { count, dayNear, money, r, type Unit } from '../format'
+import type { TradesPage } from '../store'
+
+// ---------------------------------------------------------------- the back bar
+
+const VIEW_NAMES: Record<TradesViewKey, string> = { log: 'Log', calendar: 'Calendar', stats: 'Stats', study: 'Study' }
+
+/** Where Back leads: the page under this one when there is one ("Fri Nov 27", "Study"), else the view of the strip. */
+export function backLabel(pages: readonly TradesPage[], view: TradesViewKey, today: string): string {
+  const under = pages[pages.length - 2]
+  if (!under) return VIEW_NAMES[view]
+  if (under.kind === 'day') return dayNear(under.day, today)
+  if (under.kind === 'study') return 'Study'
+  if (under.kind === 'compare') return 'Side by side'
+  return 'Entry'
+}
+
+export interface Position {
+  index: number
+  total: number
+  previous: string | null
+  next: string | null
+}
+
+/** "3 of 23" in the Log's order, with the entries either side; null when the Log does not show this one. */
+export function positionIn(order: readonly string[], id: string): Position | null {
+  const index = order.indexOf(id)
+  if (index < 0) return null
+  return { index, total: order.length, previous: order[index - 1] ?? null, next: order[index + 1] ?? null }
+}
+
+// ---------------------------------------------------------------- the headline
+
+export interface Headline {
+  /** "Wed Nov 25 · MES long · Silver Bullet"; just the day when nothing else is known. */
+  title: string
+  mark: Mark
+  run: boolean
+  missed: boolean
+  /** "+$480" (null when unknown or when dollars are hidden). */
+  net: string | null
+  /** "before fees", "so far": what the net leaves out. */
+  netNote: string | null
+  /** "+2R" for one trade he took; null otherwise. */
+  r: string | null
+  rValue: R100 | null
+  /** "3 accounts", when more than one took it. */
+  accounts: string | null
+  dots: Array<{ id: string; color: AccountColor | null }>
+}
+
+/** One dot per account that took it, hollow when not named yet (the Accounts row's dots). */
+export function entryDots(data: Pick<EntryData, 'legs'>, config: Pick<JournalConfig, 'accounts'>): Headline['dots'] {
+  const dots: Headline['dots'] = []
+  for (const leg of data.legs) {
+    if (leg.status !== 'taken') continue
+    if (leg.accountId !== null) dots.push({ id: leg.accountId, color: config.accounts.find((account) => account.id === leg.accountId)?.color ?? 'gray' })
+    else for (let n = 0; n < Math.min(legAccounts(leg), 12); n++) dots.push({ id: `${leg.id}:${n}`, color: null })
+  }
+  return dots
+}
+
+export function headlineOfEntry(entry: Entry, ctx: Pick<QueryContext, 'config' | 'today'>, unit: Unit): Headline {
+  const data = entry.data
+  const config = ctx.config
+  const net = entryNet(data, { type: 'all' }, config)
+  const written = net.known ? money(net.cents, unit) : null
+  const rValue = data.missed || data.kind !== 'trade' ? null : realizedR(data)
+  const notes = [net.beforeFees ? 'before fees' : '', net.partial ? 'so far' : ''].filter(Boolean)
+  return {
+    title: headlineOf(entry, ctx),
+    mark: markOf(data, config.profile.breakevenBandR100),
+    run: data.kind === 'run',
+    missed: data.missed,
+    net: written,
+    netNote: written && notes.length > 0 ? notes.join(', ') : null,
+    r: rValue === null ? null : r(rValue),
+    rValue,
+    accounts: net.accountResults > 1 ? count(net.accountResults, 'account', 'accounts') : null,
+    dots: entryDots(data, config)
+  }
+}
+
+// ---------------------------------------------------------------- pictures
+
+export const ROLE_NAMES: Record<ShotRole, string> = { htf: 'HTF', before: 'Before', entry: 'Entry', exit: 'Exit', after: 'After' }
+
+/** The pictures in the order the filmstrip walks them: by role (HTF to After), then as added. */
+export function orderedShots(shots: readonly Shot[]): Shot[] {
+  return SHOT_ROLES.flatMap((role) => shots.filter((shot) => shot.role === role))
+}
+
+/** How many pictures each role holds. */
+export function roleCounts(shots: readonly Shot[]): Record<ShotRole, number> {
+  const counts: Record<ShotRole, number> = { htf: 0, before: 0, entry: 0, exit: 0, after: 0 }
+  for (const shot of shots) counts[shot.role] += 1
+  return counts
+}
+
+/** The picture showing: the one asked for while it is there, else the first of the role asked for, else the first. */
+export function shownShot(shots: readonly Shot[], wantedId: string | null, wantedRole: ShotRole | null): Shot | null {
+  const ordered = orderedShots(shots)
+  return ordered.find((shot) => shot.id === wantedId) ?? (wantedRole ? ordered.find((shot) => shot.role === wantedRole) : undefined) ?? ordered[0] ?? null
+}
+
+/** One step through the pictures (← →), stopping at the ends. */
+export function stepShot(shots: readonly Shot[], currentId: string | null, delta: -1 | 1): Shot | null {
+  const ordered = orderedShots(shots)
+  const at = ordered.findIndex((shot) => shot.id === currentId)
+  return ordered[Math.max(0, Math.min(ordered.length - 1, (at < 0 ? 0 : at) + delta))] ?? null
+}
+
+export function withShotRole(data: EntryData, shotId: string, role: ShotRole): EntryData {
+  const shot = data.shots.find((item) => item.id === shotId)
+  if (!shot || shot.role === role) return data
+  return { ...data, shots: data.shots.map((item) => (item.id === shotId ? { ...item, role } : item)) }
+}
+
+/** A caption as he types it: one line, at most MAX_CAPTION characters (what the store keeps). */
+export function withShotCaption(data: EntryData, shotId: string, caption: string): EntryData {
+  const clean = caption.replace(/[\r\n]+/g, ' ').slice(0, MAX_CAPTION)
+  const shot = data.shots.find((item) => item.id === shotId)
+  if (!shot || shot.caption === clean) return data
+  return { ...data, shots: data.shots.map((item) => (item.id === shotId ? { ...item, caption: clean } : item)) }
+}
+
+export function withoutShot(data: EntryData, shotId: string): EntryData {
+  return data.shots.some((shot) => shot.id === shotId) ? { ...data, shots: data.shots.filter((shot) => shot.id !== shotId) } : data
+}
+
+/** A removed picture put back where it was (Undo on the toast), unless it is there already. */
+export function withShotBack(data: EntryData, shot: Shot, index: number): EntryData {
+  if (data.shots.some((item) => item.id === shot.id)) return data
+  const shots = [...data.shots]
+  shots.splice(Math.max(0, Math.min(index, shots.length)), 0, shot)
+  return { ...data, shots }
+}
