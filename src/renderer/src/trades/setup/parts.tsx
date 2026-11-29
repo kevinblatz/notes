@@ -2,12 +2,12 @@
  * The small pieces every section of Journal setup is made of: a text box that saves itself, a
  * folded list for what is archived, the "are you sure" of a reset, a size stepper, the colour dot.
  */
-import { ChevronRight, Minus, Plus } from 'lucide-react'
+import { ChevronDown, ChevronRight, Minus, Plus } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { ACCOUNT_COLORS, ACCOUNT_KINDS, type AccountColor, type AccountKind } from '@shared/trades/types'
-import { Popover } from '../../components/ui'
+import { MenuList, Popover } from '../../components/ui'
 import { WholeField } from '../ui/fields'
-import { COLOR_NAMES, KIND_NAMES } from './model'
+import { aliasText, COLOR_NAMES, KIND_NAMES, splitAliases } from './model'
 
 /** How long a pause in typing is before the words are saved (leaving the box saves at once). */
 const PAUSE_MS = 700
@@ -27,6 +27,9 @@ export interface SetupTextProps {
   testId?: string
   autoFocus?: boolean
   onEnter?: () => void
+  /** After leaving the box (its words committed), with what it holds. */
+  onLeave?: (text: string) => void
+  title?: string
   id?: string
 }
 
@@ -35,7 +38,7 @@ export interface SetupTextProps {
  * sheet closes). It is uncontrolled: typing never re-renders the list around it, and Ctrl+Z
  * inside it is the box's own undo. A value changed from outside shows once he is not typing here.
  */
-export function SetupText({ value, onCommit, label, placeholder, maxLength = 80, required, tidy, className, testId, autoFocus, onEnter, id }: SetupTextProps) {
+export function SetupText({ value, onCommit, label, placeholder, maxLength = 80, required, tidy, className, testId, autoFocus, onEnter, onLeave, title, id }: SetupTextProps) {
   const input = useRef<HTMLInputElement>(null)
   const committed = useRef(value)
   const latest = useRef({ onCommit, required, value })
@@ -86,6 +89,7 @@ export function SetupText({ value, onCommit, label, placeholder, maxLength = 80,
       className={`setup-input${className ? ` ${className}` : ''}`}
       defaultValue={value}
       aria-label={label}
+      title={title}
       placeholder={placeholder}
       maxLength={maxLength}
       autoComplete="off"
@@ -101,8 +105,54 @@ export function SetupText({ value, onCommit, label, placeholder, maxLength = 80,
         if (latest.current.required && element.value.trim() === '') element.value = latest.current.value
         commit(element)
         if (tidy) element.value = tidy(element.value)
+        onLeave?.(element.value)
       }}
       onKeyDown={onKeyDown}
+    />
+  )
+}
+
+export interface AliasFieldProps {
+  aliases: readonly string[]
+  /** The item's own name (it always counts, so it is never kept as another word). */
+  name: string
+  /** Who the words are for, in the field's accessible name ("Also written as, for FVG"). */
+  forName: string
+  testId: string
+  onCommit: (aliases: string[]) => void
+  /** The quiet link shown while there are none. */
+  more?: string
+  placeholder?: string
+}
+
+/**
+ * "Also written as": the other words the reader knows an item by. With some, they show as a dim
+ * line of words that saves itself; with none, only a small "+ other spellings" link, so a list
+ * of empty ones does not read as a form to fill in. The link opens the box with the caret in
+ * it; leaving it empty folds it back to the link.
+ */
+export function AliasField({ aliases, name, forName, testId, onCommit, more = '+ other spellings', placeholder = 'Also written as' }: AliasFieldProps) {
+  const [open, setOpen] = useState(false)
+  if (aliases.length === 0 && !open) {
+    return (
+      <button type="button" className="link-button setup-aliases-open" aria-label={`Other spellings for ${forName}`} data-testid={`${testId}-open`} onClick={() => setOpen(true)}>
+        {more}
+      </button>
+    )
+  }
+  return (
+    <SetupText
+      className="setup-aliases"
+      value={aliasText(aliases)}
+      label={`Also written as, for ${forName}`}
+      title="Also written as"
+      placeholder={placeholder}
+      maxLength={2000}
+      autoFocus={open && aliases.length === 0}
+      tidy={(text) => aliasText(splitAliases(text, name))}
+      testId={testId}
+      onCommit={(text) => onCommit(splitAliases(text, name))}
+      onLeave={(text) => setOpen(text.trim() !== '')}
     />
   )
 }
@@ -252,16 +302,70 @@ export function ColorButton({ color, onChange, name }: { color: AccountColor; on
   )
 }
 
-export function KindSelect({ value, onChange, label, testId }: { value: AccountKind; onChange: (next: AccountKind) => void; label: string; testId?: string }) {
+export interface MenuSelectProps<T extends string | number> {
+  value: T
+  options: ReadonlyArray<{ value: T; label: string }>
+  onChange: (next: T) => void
+  /** The button's accessible name; it reads "label: chosen". */
+  label: string
+  testId?: string
+  id?: string
+  className?: string
+}
+
+/**
+ * One of a few choices, drawn like the app's other menus (the Log's "Group: Day ▾"): a quiet
+ * button naming what is chosen, and a menu with a tick on it. The keyboard lands on the chosen
+ * one; Esc closes and gives the keyboard back to the button.
+ */
+export function MenuSelect<T extends string | number>({ value, options, onChange, label, testId, id, className }: MenuSelectProps<T>) {
+  const [open, setOpen] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  const menu = useId()
+  const chosen = options.find((option) => option.value === value)
+  useEffect(() => {
+    if (open) document.querySelector<HTMLElement>(`[data-menu="${CSS.escape(menu)}"] [aria-checked="true"]`)?.focus({ preventScroll: true })
+  }, [open, menu])
   return (
-    <select className="select setup-select" aria-label={label} value={value} data-testid={testId} onChange={(event) => onChange(event.target.value as AccountKind)}>
-      {ACCOUNT_KINDS.map((kind) => (
-        <option key={kind} value={kind}>
-          {KIND_NAMES[kind]}
-        </option>
-      ))}
-    </select>
+    <>
+      <button
+        ref={button}
+        id={id}
+        type="button"
+        className={`setup-menu-button${className ? ` ${className}` : ''}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`${label}: ${chosen?.label ?? ''}`}
+        data-testid={testId}
+        data-value={String(value)}
+        onClick={() => setOpen(!open)}
+      >
+        <span className="setup-menu-text">{chosen?.label ?? ''}</span>
+        <ChevronDown size={13} aria-hidden="true" />
+      </button>
+      <Popover anchor={button.current} open={open} onClose={() => setOpen(false)} role="menu" label={label} className="setup-menu">
+        <div data-menu={menu}>
+          <MenuList
+            entries={options.map((option) => ({
+              label: option.label,
+              checked: option.value === value,
+              onSelect: () => {
+                if (option.value !== value) onChange(option.value)
+                button.current?.focus()
+              }
+            }))}
+            onDone={() => setOpen(false)}
+          />
+        </div>
+      </Popover>
+    </>
   )
+}
+
+const KIND_OPTIONS = ACCOUNT_KINDS.map((kind) => ({ value: kind, label: KIND_NAMES[kind] }))
+
+export function KindSelect({ value, onChange, label, testId }: { value: AccountKind; onChange: (next: AccountKind) => void; label: string; testId?: string }) {
+  return <MenuSelect value={value} options={KIND_OPTIONS} onChange={onChange} label={label} testId={testId} className="setup-kind" />
 }
 
 /** The input and button at the bottom of a list: type a name, Enter (or Add) puts it in. */

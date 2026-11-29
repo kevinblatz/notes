@@ -8,7 +8,7 @@ import { MINUS } from '../format'
 import { useConfig } from '../select'
 import { bandChoices, bandText, oneLine } from './model'
 import { change } from './save'
-import { SectionHead, SetupText } from './parts'
+import { MenuSelect, SectionHead, SetupText } from './parts'
 
 export function YouSection() {
   const profile = useConfig().profile
@@ -36,25 +36,21 @@ export function YouSection() {
         </p>
       </div>
       <div className="setup-block">
-        <label className="setup-label" htmlFor="setup-band">
+        <span className="setup-label" id="setup-band-label">
           Breakeven band
-        </label>
-        <select
+        </span>
+        <MenuSelect
           id="setup-band"
-          className="select setup-select num"
+          className="num"
           value={band}
-          data-testid="setup-band"
-          onChange={(event) => {
-            const next = Math.max(0, Math.min(MAX_BREAKEVEN_BAND, Number(event.target.value)))
+          label="Breakeven band"
+          testId="setup-band"
+          options={bandChoices(band).map((choice) => ({ value: choice, label: choice === 0 ? 'None' : `±${bandText(choice)}` }))}
+          onChange={(choice) => {
+            const next = Math.max(0, Math.min(MAX_BREAKEVEN_BAND, choice))
             void change((config) => ({ ...config, profile: { ...config.profile, breakevenBandR100: next } }))
           }}
-        >
-          {bandChoices(band).map((choice) => (
-            <option key={choice} value={choice}>
-              {choice === 0 ? 'None' : `±${bandText(choice)}`}
-            </option>
-          ))}
-        </select>
+        />
         <p className="setup-help" data-testid="setup-band-help">
           {band === 0
             ? 'Only a result of exactly 0R is breakeven. Anything above is a win (W), anything below a loss (L).'

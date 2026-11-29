@@ -20,6 +20,7 @@ import {
   listClashes,
   moved,
   namesFor,
+  openingList,
   nextColor,
   parseSize,
   readKey,
@@ -30,6 +31,7 @@ import {
   splitAliases,
   windowLength,
   withAccount,
+  withAccountAliases,
   withItem,
   withMember,
   withMemberSize,
@@ -126,6 +128,17 @@ describe('accounts', () => {
     expect(renamed.accounts[0]).toBe(config.accounts[0])
   })
 
+  it('also written as: split like a list item’s, never the name, and stored only when there are some', () => {
+    const config: JournalConfig = { ...defaultJournalConfig(), accounts: [account('a', { name: 'Apex Eval 1' }), account('b')] }
+    const taught = withAccountAliases(config, 'a', 'e1,  eval one , E1, apex eval 1')
+    expect(taught.accounts[0]!.aliases).toEqual(['e1', 'eval one'])
+    expect(taught.accounts[1]).toBe(config.accounts[1])
+    expect(sanitizeJournalConfig(taught).accounts[0]!.aliases).toEqual(['e1', 'eval one'])
+    const emptied = withAccountAliases(taught, 'a', ' , ')
+    expect('aliases' in emptied.accounts[0]!).toBe(false)
+    expect(withAccountAliases(config, 'nope', 'x')).toBe(config)
+  })
+
   it('counts each entry once per account it has a leg on', () => {
     const one = entry(crypto.randomUUID(), { legs: [leg('a'), leg('a'), leg('b')] })
     const two = entry(crypto.randomUUID(), { legs: [leg('a'), leg(null)] })
@@ -209,6 +222,11 @@ describe('also written as', () => {
 })
 
 describe('list items', () => {
+  it('Lists opens on the list a picker named, else on the one seen last', () => {
+    expect(openingList('confluences', 'setups')).toBe('confluences')
+    expect(openingList(null, 'mistakes')).toBe('mistakes')
+  })
+
   it('adds a new name; a name already there is not added twice, and an archived one comes back', () => {
     const config = defaultJournalConfig()
     const added = withNewItem(config, 'setups', 'mine', '  breaker   retest ')

@@ -194,6 +194,57 @@ test('Friday’s first trade looks like Thursday 19 November; Side by side pins 
   await expect(compare).not.toContainText('$')
 })
 
+test('side by side reads straight across: a side with no picture keeps a frame as tall as the other’s, and shared rows sit on one line', async () => {
+  const ctx = await launch({ size: { width: 1400, height: 900 } })
+  live.push(ctx)
+  dirs.add(ctx.dataDir)
+  const { app, page } = ctx
+  const png = makePng(800, 500, [70, 120, 150]).toString('base64')
+  const attachmentId = await app.evaluate((_electron, b64) => {
+    const { library } = (globalThis as unknown as { __tnTest: Handle }).__tnTest
+    return library.importImage({ bytes: new Uint8Array(Buffer.from(b64, 'base64')), name: 'chart.png', width: 800, height: 500, preview: null }).id
+  }, png)
+  // Friday's first trade gets a picture; the look-alikes it is compared with have none.
+  const entries = sampleEntries()
+  const first = entries.filter((data) => data.day === FRIDAY).sort((a, b) => (a.entryMin ?? 0) - (b.entryMin ?? 0))[0]!
+  first.shots = [{ id: randomUUID(), attachmentId, role: 'entry', caption: '', width: 800, height: 500 }]
+  await seedJournal(app, entries, sampleConfig())
+  await setNow(app, FRIDAY_MORNING)
+  await openTrades(page)
+  const { friday } = await fridayFirst(app)
+  await openById(page, friday.id)
+  await page.getByTestId('entry-page').getByTestId('look-alike').getByRole('button', { name: 'Side by side' }).click()
+  const compare = page.getByTestId('compare')
+  const left = compare.getByTestId('compare-left')
+  const right = compare.getByTestId('compare-right')
+  await expect(left.locator('.compare-shot img')).toBeVisible()
+  await expect(right.locator('.compare-no-shot')).toHaveText('No picture on this one')
+
+  const box = async (locator: ReturnType<Page['locator']>) => (await locator.boundingBox())!
+  await expect.poll(async () => (await box(left.locator('.compare-shot'))).height).toBeGreaterThan(200)
+  const shot = await box(left.locator('.compare-shot'))
+  const frame = await box(right.locator('.compare-no-shot'))
+  expect(Math.abs(frame.height - shot.height)).toBeLessThanOrEqual(1)
+  expect(Math.abs(frame.y - shot.y)).toBeLessThanOrEqual(1)
+  for (const id of ['result', 'only'] as const) {
+    const [a, b] = [await box(left.getByTestId(`compare-left-${id}`)), await box(right.getByTestId(`compare-right-${id}`))]
+    expect(Math.abs(a.y - b.y), id).toBeLessThanOrEqual(1)
+  }
+
+  // Every fact row the two sides share starts on the same line, however each wraps.
+  const rowsOf = async (side: typeof left) =>
+    side.locator('.fact-block').evaluateAll((blocks) => Object.fromEntries(blocks.map((block) => [block.getAttribute('data-row'), block.getBoundingClientRect().top])))
+  const [leftRows, rightRows] = [await rowsOf(left), await rowsOf(right)]
+  const shared = Object.keys(leftRows).filter((id) => id in rightRows)
+  expect(shared.length).toBeGreaterThan(3)
+  for (const id of shared) expect(Math.abs(leftRows[id]! - rightRows[id]!), id).toBeLessThanOrEqual(1)
+  // Rows keep their order on each side.
+  for (const rows of [leftRows, rightRows]) {
+    const tops = ['trade', 'prices', 'result', 'accounts', 'plan', 'mind', 'mistakes', 'worked'].filter((id) => id in rows).map((id) => rows[id]!)
+    expect(tops).toEqual([...tops].sort((a, b) => a - b))
+  }
+})
+
 test('an entry with no look-alike shows no line and takes no room', async () => {
   const { app, page } = await withSample()
   const entries = await storedLog(app)
@@ -302,6 +353,80 @@ test('the three doors say what they hold; the player holds the result back, asks
   await expect(page.getByTestId('study-door-model')).toHaveAttribute('data-count', String(models.length + 1))
   const stored = await storedLog(app)
   expect(stored.filter((entry) => entry.data.review.lookedAt === null)).toHaveLength(0)
+})
+
+test('replaying one he studied before: no answer is chosen before the reveal, then "Last time: Yes"; a new answer replaces it', async () => {
+  const { app, page } = await withSample({ width: 960, height: 900 })
+  await view(page, 'study')
+  await page.getByTestId('study-door-model').click()
+  await expect(player(page)).toBeVisible()
+  const id = (await shownId(page))!
+  expect((await storedEntry(app, id)).data.review.takeAgain).toBe('yes')
+
+  const again = card(page).getByTestId('study-take-again')
+  // Before the reveal he judges it fresh: nothing chosen, nothing said about last time.
+  await expect(again.locator('[aria-checked="true"]')).toHaveCount(0)
+  await expect(again).not.toContainText('Last time')
+  await expect(card(page).getByTestId('study-last-time')).toHaveCount(0)
+
+  // After the reveal his earlier answer is shown as what it was, still not chosen.
+  await focusPage(page)
+  await page.keyboard.press('Space')
+  await expect(card(page).getByTestId('study-result')).toBeVisible()
+  await expect(card(page).getByTestId('study-last-time')).toHaveText('Last time: Yes')
+  await expect(again.locator('[aria-checked="true"]')).toHaveCount(0)
+
+  // A new answer replaces it: chosen, stored, and the "last time" line goes.
+  await again.getByRole('radio', { name: 'With a change' }).click()
+  await expect(again.locator('[data-value="change"]')).toHaveAttribute('aria-checked', 'true')
+  await expect(card(page).getByTestId('study-last-time')).toHaveCount(0)
+  await expect.poll(async () => (await storedEntry(app, id)).data.review.takeAgain).toBe('change')
+})
+
+test('each study answer is its own Ctrl+Z step: an earlier ★ on the entry page never takes them back with it', async () => {
+  const { app, page, extraId } = await withSample({ width: 960, height: 900 })
+  const review = async () => {
+    const data = (await storedEntry(app, extraId)).data
+    return { model: data.review.model, takeAgain: data.review.takeAgain, lesson: data.review.lesson, rule: data.rules.find((rule) => rule.ruleId === 'killzone')?.answer ?? null }
+  }
+  // An earlier step: ★ on the entry page.
+  await openById(page, extraId)
+  await page.getByTestId('entry-model').click()
+  await expect.poll(async () => (await review()).model).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('entry-page')).toHaveCount(0)
+
+  // Then the study answers: would I take it again, the open rule, a lesson line (written twice: one step).
+  await view(page, 'study')
+  await page.getByTestId('study-door-unseen').click()
+  await expect.poll(() => shownId(page)).toBe(extraId)
+  await focusPage(page)
+  await page.keyboard.press('2')
+  await card(page).getByTestId('study-rules').getByRole('radio', { name: 'Not this time' }).click()
+  await focusPage(page)
+  await page.keyboard.press('Space')
+  const lesson = card(page).getByTestId('study-lesson')
+  await lesson.fill('Wait for the killzone.')
+  await page.keyboard.press('Enter')
+  await lesson.fill('Wait for the killzone, even when it looks clean.')
+  await page.keyboard.press('Enter')
+  await expect.poll(review).toEqual({ model: true, takeAgain: 'change', lesson: 'Wait for the killzone, even when it looks clean.', rule: 'broken' })
+
+  // Ctrl+Z takes them back one at a time, newest first, and the ★ last.
+  await focusPage(page)
+  await page.keyboard.press('Control+z')
+  await expect.poll(review).toEqual({ model: true, takeAgain: 'change', lesson: '', rule: 'broken' })
+  await expect(lesson).toHaveValue('')
+  await page.keyboard.press('Control+z')
+  await expect.poll(review).toEqual({ model: true, takeAgain: 'change', lesson: '', rule: null })
+  await page.keyboard.press('Control+z')
+  await expect.poll(review).toEqual({ model: true, takeAgain: null, lesson: '', rule: null })
+  await page.keyboard.press('Control+z')
+  await expect.poll(review).toEqual({ model: false, takeAgain: null, lesson: '', rule: null })
+  // Leaving the emptied lesson field writes nothing back.
+  await lesson.focus()
+  await focusPage(page)
+  await expect.poll(async () => (await review()).lesson).toBe('')
 })
 
 test('an empty journal: Study says one calm line', async () => {

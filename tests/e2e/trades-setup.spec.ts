@@ -124,6 +124,30 @@ test('opened from the gear menu, the Accounts lens and Edit list… on the right
   await expect(section(page)).toHaveAttribute('data-section', 'lists')
 })
 
+test('accounts: "also written as" teaches the journal e1 for Apex Eval 1, stored only while there are some', async () => {
+  const { app, page } = await withSample()
+  await openFromGear(page)
+  const row = accountRow(page, 'Apex Eval 1')
+  // None yet: a small link, no empty box.
+  await expect(row.getByTestId('setup-account-aliases')).toHaveCount(0)
+  await row.getByRole('button', { name: 'Other spellings for Apex Eval 1' }).click()
+  const box = row.getByTestId('setup-account-aliases')
+  await expect(box).toBeFocused()
+  await page.keyboard.type('e1,  eval one , Apex Eval 1')
+  await page.keyboard.press('Tab')
+  await expect(box).toHaveValue('e1, eval one')
+  await expect.poll(async () => (await stored(app)).accounts.find((a) => a.id === 'acct-apex-e1')!.aliases).toEqual(['e1', 'eval one'])
+  await expect(page.getByTestId('setup-saved')).toHaveText('Saved')
+  // The others are left as they were, with no aliases stored.
+  expect((await stored(app)).accounts.filter((a) => a.id !== 'acct-apex-e1').every((a) => !('aliases' in a))).toBe(true)
+
+  // Emptied: nothing is stored, and the link is back.
+  await retype(box, '')
+  await expect(row.getByTestId('setup-account-aliases')).toHaveCount(0)
+  await expect(row.getByTestId('setup-account-aliases-open')).toBeVisible()
+  await expect.poll(async () => 'aliases' in (await stored(app)).accounts.find((a) => a.id === 'acct-apex-e1')!).toBe(false)
+})
+
 test('accounts: added, edited, archived and brought back, removed when unused, kept with Archive offered when in use, and several at once', async () => {
   const { app, page } = await withSample()
   await openFromGear(page)
@@ -138,7 +162,13 @@ test('accounts: added, edited, archived and brought back, removed when unused, k
   await page.keyboard.press('Tab')
   const row = page.getByTestId('setup-account').last()
   await retype(row.getByTestId('setup-account-firm'), 'Lucid')
-  await row.getByTestId('setup-account-kind').selectOption('funded')
+  // The kind: a menu like the app's others, the keyboard on the one chosen.
+  await row.getByTestId('setup-account-kind').click()
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Evaluation' })).toBeFocused()
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Evaluation' })).toHaveAttribute('aria-checked', 'true')
+  await page.getByRole('menuitemcheckbox', { name: 'Funded' }).click()
+  await expect(row.getByTestId('setup-account-kind')).toHaveAccessibleName('Kind of Lucid 1: Funded')
+  await expect(row.getByTestId('setup-account-kind')).toBeFocused()
   await row.getByTestId('setup-account-size').fill('150k')
   await row.getByTestId('setup-account-size').press('Enter')
   await expect(row.getByTestId('setup-account-size')).toHaveValue('150k')
@@ -257,12 +287,21 @@ test('rules: added, switched off, reordered, a quiet note past seven, the time-w
   await page.getByRole('button', { name: 'Move Wait for displacement up' }).click()
   // Its words, too.
   const wait = page.getByTestId('setup-rule').filter({ has: page.locator('input[value="Wait for displacement"]') })
+  // A rule with no other words shows a small link, not an empty box; the link opens the box.
+  await expect(wait.getByTestId('setup-rule-aliases')).toHaveCount(0)
+  await wait.getByRole('button', { name: 'Other spellings for Wait for displacement' }).click()
+  await expect(wait.getByTestId('setup-rule-aliases')).toBeFocused()
   await retype(wait.getByTestId('setup-rule-aliases'), 'displacement,  waited for displacement ')
   await expect(wait.getByTestId('setup-rule-aliases')).toHaveValue('displacement, waited for displacement')
 
   // The time-window rule stays off until hours are set.
   const timeRule = page.getByRole('switch', { name: 'Inside my time window: on new entries' })
   await expect(timeRule).toBeDisabled()
+  // Empty boxes, not hours that look set; the example is in the help line.
+  await expect(page.getByTestId('setup-window-start')).toHaveValue('')
+  await expect(page.getByTestId('setup-window-start')).not.toHaveAttribute('placeholder', /\d/)
+  await expect(page.getByTestId('setup-window-end')).not.toHaveAttribute('placeholder', /\d/)
+  await expect(page.getByTestId('setup-window-help')).toHaveText('Set both to switch this rule on, e.g. 9:30 to 11:30.')
   await page.getByTestId('setup-window-start').fill('930')
   await page.getByTestId('setup-window-start').press('Enter')
   await page.getByTestId('setup-window-end').fill('1130')
@@ -299,6 +338,11 @@ test('lists: a renamed item follows on old entries, a new word is read on the ne
 
   await retype(item('silver-bullet').getByTestId('setup-item-name'), 'SB 10am')
   await expect.poll(async () => (await stored(app)).setups.find((s) => s.id === 'silver-bullet')!.name).toBe('SB 10am')
+  // Other words show as a box only when there are some; otherwise a small link opens it.
+  if ((await stored(app)).setups.find((s) => s.id === 'turtle-soup')!.aliases.length === 0) {
+    await expect(item('turtle-soup').getByTestId('setup-item-aliases')).toHaveCount(0)
+    await item('turtle-soup').getByRole('button', { name: 'Other spellings for Turtle Soup' }).click()
+  }
   await retype(item('turtle-soup').getByTestId('setup-item-aliases'), 'wick fill, judas')
   await expect(item('turtle-soup').getByTestId('setup-item-clash')).toHaveText('“judas” also reads as Judas Swing.')
   await expect.poll(async () => (await stored(app)).setups.find((s) => s.id === 'turtle-soup')!.aliases).toEqual(['wick fill', 'judas'])
@@ -437,7 +481,12 @@ test('his name shows in its places and nowhere else; the breakeven band changes 
   await expect(mark).toHaveClass(/is-flat/)
   await openFromGear(page)
   await goTo(page, 'you')
-  await page.getByTestId('setup-band').selectOption('0')
+  await expect(page.getByTestId('setup-band')).toHaveAccessibleName('Breakeven band: ±0.10R')
+  await page.getByTestId('setup-band').click()
+  await page.keyboard.press('Home')
+  await expect(page.getByRole('menuitemcheckbox', { name: 'None' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('setup-band')).toHaveAccessibleName('Breakeven band: None')
   await expect.poll(async () => (await stored(app)).profile.breakevenBandR100).toBe(0)
   await expect(page.getByTestId('setup-band-help')).toHaveText('Only a result of exactly 0R is breakeven. Anything above is a win (W), anything below a loss (L).')
   await closeSheet(page)

@@ -63,20 +63,32 @@ function sentenceFields(config: JournalConfig, loggedAt: number): SentenceFields
   return (sentence) => readEntry(sentence, context).suggestions.map((suggestion) => suggestion.field)
 }
 
-/** One small change to the review, stored at once. */
-function setReview(id: string, patch: Partial<Review>): void {
-  void updateEntry(id, (data) => {
-    const same = (Object.keys(patch) as Array<keyof Review>).every((key) => data.review[key] === patch[key])
-    return same ? data : { ...data, review: { ...data.review, ...patch } }
-  })
+/**
+ * One small change to the review, stored at once. Each answer is its own step of the journal's
+ * undo (`label`), so Ctrl+Z on an earlier change never takes his study answers back with it; the
+ * lesson line joins its own step while he edits it (`join`), as a caption does.
+ */
+function setReview(id: string, patch: Partial<Review>, label?: string, join = false): void {
+  void updateEntry(
+    id,
+    (data) => {
+      const same = (Object.keys(patch) as Array<keyof Review>).every((key) => data.review[key] === patch[key])
+      return same ? data : { ...data, review: { ...data.review, ...patch } }
+    },
+    label ? { undoLabel: label, joinUndo: join } : {}
+  )
 }
 
 function answerRule(id: string, ruleId: string, answer: RuleAnswer): void {
-  void updateEntry(id, (data) => {
-    const rule = data.rules.find((item) => item.ruleId === ruleId)
-    if (!rule || rule.answer === answer) return data
-    return setByHand(data, 'rules', data.rules.map((item) => (item.ruleId === ruleId ? { ...item, answer } : item)), getTrades().config)
-  })
+  void updateEntry(
+    id,
+    (data) => {
+      const rule = data.rules.find((item) => item.ruleId === ruleId)
+      if (!rule || rule.answer === answer) return data
+      return setByHand(data, 'rules', data.rules.map((item) => (item.ruleId === ruleId ? { ...item, answer } : item)), getTrades().config)
+    },
+    { undoLabel: 'Rule answer' }
+  )
 }
 
 /** ‹ › or Next pressed: the new page puts the keyboard back on the same kind of button, so Enter can go on. */
@@ -169,6 +181,9 @@ function StudyCard({ entry, onNext, onPrevious, last, keepLesson }: StudyCardPro
   const [revealed, setRevealed] = useState(false)
   // Asked as the entry was when it came up: a rule answered here stays in its row until he moves on.
   const [asked] = useState(() => unansweredRules(entry.data))
+  // His answer from an earlier look waits for the reveal (spec 6.7: he judges it fresh); one given now replaces it.
+  const [earlier] = useState(() => entry.data.review.takeAgain)
+  const [answered, setAnswered] = useState(false)
   const data = entry.data
   const fields = useMemo(() => sentenceFields(config, data.loggedAt), [config, data.loggedAt])
   const pictures = useMemo(() => picturesOf(data), [data])
@@ -188,6 +203,13 @@ function StudyCard({ entry, onNext, onPrevious, last, keepLesson }: StudyCardPro
     ;(same ?? layer).focus({ preventScroll: true })
   }, [])
 
+  const takeAgain = (value: NonNullable<Review['takeAgain']>): void => {
+    setAnswered(true)
+    setReview(entry.id, { takeAgain: value }, 'Study answer')
+  }
+  const chosen = answered ? data.review.takeAgain : null
+  const lastTime = revealed && !answered ? TAKE_AGAIN.find((option) => option.value === earlier) : undefined
+
   const reveal = (): void => {
     setRevealed(true)
     // The keyboard goes to what was just shown, so Tab carries on from there.
@@ -198,7 +220,7 @@ function StudyCard({ entry, onNext, onPrevious, last, keepLesson }: StudyCardPro
     if (event.shiftKey) return false
     const choice = TAKE_AGAIN.find((option) => option.key === event.key)
     if (choice) {
-      setReview(entry.id, { takeAgain: choice.value })
+      takeAgain(choice.value)
       return true
     }
     if (event.key === ' ' && !revealed) {
@@ -237,16 +259,21 @@ function StudyCard({ entry, onNext, onPrevious, last, keepLesson }: StudyCardPro
                 key={option.value}
                 type="button"
                 role="radio"
-                aria-checked={data.review.takeAgain === option.value}
+                aria-checked={chosen === option.value}
                 className="study-option"
                 data-value={option.value}
-                onClick={() => setReview(entry.id, { takeAgain: option.value })}
+                onClick={() => takeAgain(option.value)}
               >
                 <kbd>{option.key}</kbd>
                 {option.label}
               </button>
             ))}
           </span>
+          {lastTime ? (
+            <span className="study-last-time" data-testid="study-last-time">
+              Last time: {lastTime.label}
+            </span>
+          ) : null}
         </div>
         {rulesAsked.length > 0 ? (
           <ul className="study-rules" aria-label="Rules not answered yet" data-testid="study-rules">
@@ -303,9 +330,14 @@ function Revealed({ entry, later, words, keepLesson }: { entry: Entry; later: Sh
   const field = useRef<HTMLInputElement>(null)
   const keep = (): void => {
     const typed = field.current?.value.trim()
-    if (typed !== undefined) setReview(entry.id, { lesson: typed.slice(0, MAX_CAPTION) })
+    if (typed !== undefined) setReview(entry.id, { lesson: typed.slice(0, MAX_CAPTION) }, 'Lesson', true)
   }
   keepLesson.current = keep
+  // Changed behind the field (Ctrl+Z took it back): the field shows what is stored, so leaving it never writes the old line again.
+  useEffect(() => {
+    const input = field.current
+    if (input && input.value.trim() !== data.review.lesson) input.value = data.review.lesson
+  }, [data.review.lesson])
   useEffect(
     () => () => {
       keepLesson.current = () => undefined
@@ -343,7 +375,7 @@ function Revealed({ entry, later, words, keepLesson }: { entry: Entry; later: Sh
           className={`ghost-button study-model${data.review.model ? ' is-on' : ''}`}
           data-testid="study-model"
           aria-pressed={data.review.model}
-          onClick={() => setReview(entry.id, { model: !data.review.model })}
+          onClick={() => setReview(entry.id, { model: !data.review.model }, 'Model example')}
           title="A model example of its setup"
         >
           <Star size={15} aria-hidden="true" fill={data.review.model ? 'currentColor' : 'none'} />

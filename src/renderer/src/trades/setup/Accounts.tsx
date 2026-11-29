@@ -1,5 +1,6 @@
 /**
- * Accounts: a row per account (colour, name, firm, kind, size), Archive and Bring back, "Add
+ * Accounts: a row per account (colour, name, firm, kind, size, and the other names he writes it
+ * by, "e1" for "Apex Eval 1", which the paragraph reader reads as it), Archive and Bring back, "Add
  * account" and "Add several…". An account no entry uses can be removed; one in use stays (the
  * main process refuses to drop it anyway) and the row says so calmly, offering Archive instead.
  * Archived accounts sit folded at the bottom: they stay on old entries and leave the pickers.
@@ -14,10 +15,10 @@ import { count as countText } from '../format'
 import { useAllEntries, useConfig } from '../select'
 import { getTrades } from '../store'
 import { WholeField } from '../ui/fields'
-import { accountUse, KIND_NAMES, namesFor, oneLine, sizeText, withAccount, withNewAccount, withoutAccount, withSeveralAccounts } from './model'
+import { accountUse, KIND_NAMES, namesFor, oneLine, sizeText, withAccount, withAccountAliases, withNewAccount, withoutAccount, withSeveralAccounts } from './model'
 import { SizeField } from './SizeField'
 import { change } from './save'
-import { ColorButton, Fold, KindSelect, SectionHead, SetupText } from './parts'
+import { AliasField, ColorButton, Fold, KindSelect, SectionHead, SetupText } from './parts'
 
 function AccountRow({ account, used, focusName, onArchive }: { account: Account; used: number; focusName: boolean; onArchive: () => void }) {
   const [kept, setKept] = useState(false)
@@ -50,6 +51,17 @@ function AccountRow({ account, used, focusName, onArchive }: { account: Account;
         <SetupText className="setup-account-firm" value={account.firm} label={`Firm of ${name}`} placeholder="Firm" tidy={oneLine} testId="setup-account-firm" onCommit={(text) => set({ firm: oneLine(text) })} />
         <KindSelect value={account.kind} label={`Kind of ${name}`} testId="setup-account-kind" onChange={(kind) => set({ kind })} />
         <SizeField value={account.sizeCents} label={`Size of ${name}`} testId="setup-account-size" onCommit={(sizeCents) => set({ sizeCents })} />
+      </span>
+      <span className="setup-account-aliases">
+        <AliasField
+          aliases={account.aliases ?? []}
+          name={account.name}
+          forName={name}
+          more="+ other names"
+          placeholder="Also written as, e.g. e1"
+          testId="setup-account-aliases"
+          onCommit={(aliases) => void change((config) => withAccountAliases(config, account.id, aliases.join(',')))}
+        />
       </span>
       <span className="setup-row-end">
         {used > 0 ? <span className="setup-meta num" title={`${name} is on ${countText(used, 'entry', 'entries')}`}>{countText(used, 'entry', 'entries')}</span> : null}

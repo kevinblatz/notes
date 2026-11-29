@@ -237,6 +237,43 @@
 .setup-select:focus {
   border-color: var(--accent);
 }
+/* A choice of a few (an account's kind, the breakeven band): drawn like the app's other menu
+   buttons, only its words and a small chevron at rest. */
+.setup-menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  height: 30px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.setup-menu-button:hover,
+.setup-menu-button[aria-expanded='true'] {
+  background: var(--line);
+}
+.setup-menu-button svg {
+  flex: none;
+  color: var(--ink-faint);
+}
+.setup-menu-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.setup-block .setup-menu-button {
+  margin-left: -7px;
+}
+.setup-field .setup-menu-button {
+  border-color: var(--line);
+  font-size: var(--ui-size);
+  font-weight: 400;
+}
 .setup-size {
   display: inline-flex;
   flex-direction: column;
@@ -325,7 +362,13 @@
   grid-template-areas:
     'dot name end'
     '. details details'
+    '. aliases aliases'
     'note note note';
+}
+.setup-account-aliases {
+  grid-area: aliases;
+  display: flex;
+  min-width: 0;
 }
 .setup-account > .setup-color {
   grid-area: dot;
@@ -356,6 +399,7 @@
     grid-template-columns: auto minmax(0, 1.2fr) minmax(0, 2fr) auto;
     grid-template-areas:
       'dot name details end'
+      '. aliases aliases .'
       'note note note note';
   }
 }
@@ -587,6 +631,22 @@
 .setup-rule-words > .setup-help {
   padding-left: 8px;
 }
+/* No other words yet: a small quiet link, not an empty box. */
+.link-button.setup-aliases-open {
+  justify-self: start;
+  align-self: start;
+  width: max-content;
+  max-width: 100%;
+  padding: 1px 7px;
+  color: var(--ink-faint);
+  font-size: 12px;
+  font-weight: 400;
+  text-decoration: none;
+}
+.link-button.setup-aliases-open:hover,
+.link-button.setup-aliases-open:focus-visible {
+  color: var(--ink-soft);
+}
 /* Most items have no other words: the hint stays, its box does not, so a long list stays quiet. */
 .setup-aliases:placeholder-shown:not(:hover):not(:focus) {
   border-color: transparent;
@@ -620,7 +680,8 @@
 .setup-item-name {
   grid-area: name;
 }
-.setup-item > .setup-aliases {
+.setup-item > .setup-aliases,
+.setup-item > .setup-aliases-open {
   grid-area: aliases;
 }
 .setup-item > .setup-row-end {

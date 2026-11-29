@@ -24,6 +24,11 @@ import {
 
 /** The four word lists he edits under Lists. */
 export type ListKey = 'setups' | 'confluences' | 'states' | 'mistakes'
+
+/** The list the Lists section opens on: the one a picker's "Edit list…" names, else the one he saw last. */
+export function openingList(asked: ListKey | null, last: ListKey): ListKey {
+  return asked ?? last
+}
 export const LIST_KEYS: readonly ListKey[] = ['setups', 'confluences', 'states', 'mistakes']
 
 /** How each list is named: the tab, one item ("a setup"), and the list in a sentence. */
@@ -203,6 +208,20 @@ export function withAccount(config: JournalConfig, id: string, patch: Partial<Om
   if (at === -1) return config
   const accounts = [...config.accounts]
   accounts[at] = { ...accounts[at]!, ...patch }
+  return { ...config, accounts }
+}
+
+/**
+ * An account's "also written as" ("e1" for "Apex Eval 1"), split as a list item's are. Kept on
+ * the account only when he gives some: emptied, the field goes (as the sanitiser stores it).
+ */
+export function withAccountAliases(config: JournalConfig, id: string, text: string): JournalConfig {
+  const at = config.accounts.findIndex((account) => account.id === id)
+  if (at === -1) return config
+  const { aliases: _old, ...rest } = config.accounts[at]!
+  const aliases = splitAliases(text, rest.name)
+  const accounts = [...config.accounts]
+  accounts[at] = aliases.length > 0 ? { ...rest, aliases } : rest
   return { ...config, accounts }
 }
 
