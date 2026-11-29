@@ -1,5 +1,0 @@
-{
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "types": ["node"], "paths": { "@shared/*": ["../../src/shared/*"] }, "lib": ["ES2023", "DOM"] },
-  "include": ["*.ts"]
-}

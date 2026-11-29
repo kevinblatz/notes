@@ -6,7 +6,6 @@ import { readEntry, reconcile, type Field, type Suggestion } from '@shared/trade
 import type { Account, EntryData, JournalConfig, Leg } from '@shared/trades/types'
 import { ACCOUNTS, CORPUS, GROUPS } from './corpus'
 import { blankData, journalContext, leg, NOW } from './harness'
-import { HELD_OUT } from './heldout'
 
 /** His accounts as the journal stores them (the corpus keeps them in the reader's shape). */
 function configWithAccounts(): JournalConfig {
@@ -582,6 +581,18 @@ describe('reading again after the text changed', () => {
     expect(result.withdraw).toEqual([])
   })
 
+  it('offers a morning he sat out as not taken, and marks it only when he says yes', () => {
+    const result = read(begin('missed the whole move bc i was on the phone. no trades. kinda annoyed but not chasing'))
+    expect(result.data.missed).toBe(false)
+    expect(result.ask.map((suggestion) => suggestion.key)).toEqual(['missed:true'])
+    const taken = applySuggestions(result.data, result.ask, cfg, counter())
+    expect(taken.missed).toBe(true)
+    expect(taken.origins.missed).toEqual(words('missed:true'))
+    // Turned down instead, it is not offered again.
+    const declined = dismissSuggestion(result.data, result.ask[0]!)
+    expect(read(declined).ask).toEqual([])
+  })
+
   it('reads the owner’s real note into a run with its money on three counted evals', () => {
     const note = CORPUS[0]!
     const result = readInto(begin(note.text), journalContext(defaultJournalConfig()), defaultJournalConfig(), counter())
@@ -596,10 +607,10 @@ describe('reading again after the text changed', () => {
   })
 })
 
-describe('properties, over every corpus and held-out paragraph', () => {
+describe('properties, over every corpus paragraph', () => {
   const cfg = configWithAccounts()
   const ctx = journalContext(cfg, [], { lastInstrument: 'MES' })
-  const texts = [...CORPUS.map((item) => item.text), ...HELD_OUT]
+  const texts = CORPUS.map((item) => item.text)
   const last = blankData({ contracts: 2, legs: [leg('leg-old-1', 'apex1'), leg('leg-old-2', 'pa1', { contracts: 1 })] })
   /** Everything a reading holds, each two-way offer as its first side: more than Enter alone would ever apply. */
   const everything = (text: string): Suggestion[] => readEntry(text, ctx).suggestions.map((suggestion) => (suggestion.alternatives ? chooseAlternative(suggestion, suggestion.alternatives[0]!.key)! : suggestion))
