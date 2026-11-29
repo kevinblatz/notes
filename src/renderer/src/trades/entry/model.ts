@@ -4,10 +4,12 @@
  * Every figure comes from math.ts and query.ts; nothing here invents one.
  */
 import { entryNet, legAccounts, markOf, realizedR, type Mark } from '@shared/trades/math'
-import { headlineOf, type QueryContext } from '@shared/trades/query'
+import { dayLabel, headlineOf, type QueryContext } from '@shared/trades/query'
 import { MAX_CAPTION } from '@shared/trades/sanitize'
 import { SHOT_ROLES, type AccountColor, type Entry, type EntryData, type JournalConfig, type R100, type Shot, type ShotRole, type TradesViewKey } from '@shared/trades/types'
 import { count, dayNear, money, r, type Unit } from '../format'
+import { holdsTradeFacts } from '../box/reading'
+import { firstWords } from '../log/facts'
 import type { TradesPage } from '../store'
 
 // ---------------------------------------------------------------- the back bar
@@ -69,6 +71,32 @@ export function entryDots(data: Pick<EntryData, 'legs'>, config: Pick<JournalCon
   return dots
 }
 
+const TITLE_WORDS = 60
+
+/**
+ * His first words as a title: up to the first full stop or comma when that is long enough to say
+ * something, else cut at a word near 60 characters. '' when there are no words.
+ */
+export function titleWords(rawText: string): string {
+  const line = firstWords(rawText).replace(/…$/, '')
+  if (line === '') return ''
+  const clause = /^(.{12,}?)[.,;!?](\s|$)/.exec(line)
+  if (clause && clause[1]!.length <= TITLE_WORDS) return clause[1]!.trim()
+  if (line.length <= TITLE_WORDS) return line.replace(/[.,;!?\s]+$/, '')
+  const cut = line.slice(0, TITLE_WORDS + 1)
+  const space = cut.lastIndexOf(' ')
+  return `${(space > 20 ? cut.slice(0, space) : cut.slice(0, TITLE_WORDS)).replace(/[.,;!?\s]+$/, '')}…`
+}
+
+/**
+ * "Wed Nov 25 · MES long · Silver Bullet". Words with no trade in them are titled from those
+ * words ("Fri Nov 20 · didnt trade today"): last time's market is not a trade he took.
+ */
+export function entryTitle(entry: Entry, ctx: Pick<QueryContext, 'config' | 'today'>): string {
+  const words = holdsTradeFacts(entry.data) ? '' : titleWords(entry.data.rawText)
+  return words ? `${dayLabel(entry.data.day, ctx.today)} · ${words}` : headlineOf(entry, ctx)
+}
+
 export function headlineOfEntry(entry: Entry, ctx: Pick<QueryContext, 'config' | 'today'>, unit: Unit): Headline {
   const data = entry.data
   const config = ctx.config
@@ -77,7 +105,7 @@ export function headlineOfEntry(entry: Entry, ctx: Pick<QueryContext, 'config' |
   const rValue = data.missed || data.kind !== 'trade' ? null : realizedR(data)
   const notes = [net.beforeFees ? 'before fees' : '', net.partial ? 'so far' : ''].filter(Boolean)
   return {
-    title: headlineOf(entry, ctx),
+    title: entryTitle(entry, ctx),
     mark: markOf(data, config.profile.breakevenBandR100),
     run: data.kind === 'run',
     missed: data.missed,

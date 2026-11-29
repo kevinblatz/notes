@@ -8,6 +8,7 @@ import {
   backLabel,
   entryDots,
   headlineOfEntry,
+  titleWords,
   orderedShots,
   positionIn,
   roleCounts,
@@ -64,7 +65,19 @@ describe('the headline', () => {
     const missed = entry('m', { missed: true, r: 200, legs: [leg('a', 'e1', { netCents: 500, netFrom: 'typed' })] })
     expect(headlineOfEntry(missed, ctx, 'money')).toMatchObject({ missed: true, r: null, net: null })
     const words = entry('o', { rawText: 'slept badly' })
-    expect(headlineOfEntry(words, ctx, 'money')).toMatchObject({ title: 'Fri Nov 27', mark: 'none', net: null, r: null, dots: [] })
+    // Words with no trade in them are titled from those words.
+    expect(headlineOfEntry(words, ctx, 'money')).toMatchObject({ title: 'Fri Nov 27 · slept badly', mark: 'none', net: null, r: null, dots: [] })
+  })
+
+  it('words with no trade are titled from his first words, never from last time\'s market', () => {
+    const mindset = entry('w', { rawText: 'honestly idk whats wrong with me today, felt anxous all morning', instrument: 'MES', origins: { day: { from: 'default' }, instrument: { from: 'default' } } })
+    expect(headlineOfEntry(mindset, ctx, 'money').title).toBe('Fri Nov 27 · honestly idk whats wrong with me today')
+    expect(titleWords('didnt trade today. pce at 830 and i dont trust it')).toBe('didnt trade today')
+    expect(titleWords('ok so the thing is i keep looking at the pnl during the trade and it makes me want to close early')).toBe('ok so the thing is i keep looking at the pnl during the…')
+    expect(titleWords('   ')).toBe('')
+    // The market in his words makes it a trade: the usual title.
+    const said = entry('t', { rawText: 'mes long, felt anxious', instrument: 'MES', direction: 'long', origins: { day: { from: 'default' }, instrument: { from: 'words', key: 'instrument:MES' } } })
+    expect(headlineOfEntry(said, ctx, 'money').title).toBe('Fri Nov 27 · MES long')
   })
 
   it('counted accounts are hollow dots, one per account', () => {

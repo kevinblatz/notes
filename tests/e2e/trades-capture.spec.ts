@@ -522,6 +522,15 @@ test('Enter with an empty box does nothing but leave it; words alone are saved a
   expect(carried.data.legs.every((leg) => leg.origin?.from === 'default' && leg.netCents === null)).toBe(true)
 })
 
+test('words with no trade in them: no time is offered for them, and the page is titled from his first words', async () => {
+  const { page } = await openJournal({ entries: true })
+  await log(page, 'honestly idk whats wrong with me today, felt anxous all morning, kept wantign to click buttons. tired, didnt sleep good')
+  await expect(page.getByTestId('fact-row-mind')).toBeVisible()
+  await expect(offers(page).filter({ hasText: 'when you logged it' })).toHaveCount(0)
+  await page.getByTestId('receipt-open').click()
+  await expect(page.getByTestId('entry-title')).toHaveText('Fri Nov 27 · honestly idk whats wrong with me today')
+})
+
 test('a failed write keeps the words in the box and says so; the next Enter saves them', async () => {
   const { app, page } = await openJournal()
   await boxInput(page).click()
