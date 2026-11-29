@@ -9,7 +9,8 @@
  *   updateEntry(id, recipe, opts)    THE way to change an entry (the draft included): `recipe` gets the current
  *                                    EntryData and returns the next (return the same object for "no change").
  *                                    Shown at once, written in order, rolled back with a toast when the write
- *                                    fails. `opts.undoLabel` makes it one Ctrl+Z step ("Filled 10 from your words").
+ *                                    fails. `opts.undoLabel` makes it one Ctrl+Z step ("Filled 10 from your words");
+                                    with `opts.joinUndo` it joins the step on top when that has the same label.
  *   draftText() / setDraftText(t)    the box's unsent words. The draft entry is made on the first non-empty
  *                                    change, written as he types (450 ms pause, 1500 ms at most) and thrown
  *                                    away again when it holds nothing. It survives hiding, quitting and a crash.
@@ -281,13 +282,16 @@ export function createEntry(data: EntryData): Entry {
  * returns the next; returning the same object means nothing changed. With `undoLabel` the
  * change is one step of the journal's undo. Resolves true once written, false when it was rolled back.
  */
-export function updateEntry(id: string, recipe: (data: EntryData) => EntryData, options: { undoLabel?: string } = {}): Promise<boolean> {
+export function updateEntry(id: string, recipe: (data: EntryData) => EntryData, options: { undoLabel?: string; joinUndo?: boolean } = {}): Promise<boolean> {
   const entry = entryById(id)
   if (!entry) return Promise.resolve(false)
   const next = recipe(entry.data)
   if (next === entry.data) return whenSaved(id)
   const lane = laneOf(entry)
-  if (options.undoLabel) pushUndo({ kind: 'data', id, before: entry.data, label: options.undoLabel })
+  // `joinUndo`: a change written as he types (a caption) joins the step just before it when that is the same one.
+  const top = getTrades().undo[getTrades().undo.length - 1]
+  const joins = options.joinUndo === true && top?.kind === 'data' && top.id === id && top.label === options.undoLabel
+  if (options.undoLabel && !joins) pushUndo({ kind: 'data', id, before: entry.data, label: options.undoLabel })
   putEntry({ ...entry, data: next, updatedAt: appNow() })
   lane.dirty = true
   return run(id, lane)

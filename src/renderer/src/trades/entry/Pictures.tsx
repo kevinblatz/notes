@@ -200,7 +200,9 @@ function ShotLine({ entryId, shot, onRemoved }: { entryId: string; shot: Shot; o
     if (timer.current !== null) window.clearTimeout(timer.current)
     timer.current = null
     const text = typed.current
-    void updateEntry(entryId, (data) => withShotCaption(data, shot.id, text))
+    // A step of its own (one per caption, however often it is written as he types): Ctrl+Z on an
+    // earlier change must never take his caption back with it.
+    void updateEntry(entryId, (data) => withShotCaption(data, shot.id, text), { undoLabel: 'Caption', joinUndo: true })
   }
   // Leaving the page writes what was typed: no timer outlives it.
   useEffect(() => () => {

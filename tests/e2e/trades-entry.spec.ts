@@ -650,3 +650,23 @@ test('the keyboard alone: open from the Log, ★, the legs editor, a stepper, �
   await expect(entryPage(page)).toHaveCount(0)
   await expect(page.getByTestId('log')).toBeVisible()
 })
+
+test('a caption typed after another change is never taken back under that change’s name: Ctrl+Z takes the caption first', async () => {
+  const { app, page } = await withSample(
+    (pictures) => [blankEntry({ day: FRIDAY, loggedAt: FRIDAY_MORNING + 60_000, rawText: 'one chart', shots: [{ id: 'cap-shot', attachmentId: pictures[0]!, role: 'entry', caption: '', width: 320, height: 200 }] })],
+    { pictures: 1 }
+  )
+  const id = (await storedLog(app)).find((entry) => entry.data.rawText === 'one chart')!.id
+  await openById(page, id)
+  await page.getByTestId('entry-model').click()
+  await expect.poll(async () => (await storedEntry(app, id)).data.review.model).toBe(true)
+  await page.getByTestId('shot-caption').click()
+  await page.keyboard.type('entry on the 5m fvg retest')
+  await expect.poll(async () => (await storedEntry(app, id)).data.shots[0]!.caption).toBe('entry on the 5m fvg retest')
+  await entryPage(page).locator('.page-scroll').click({ position: { x: 5, y: 5 } })
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await storedEntry(app, id)).data.shots[0]!.caption).toBe('')
+  expect((await storedEntry(app, id)).data.review.model).toBe(true)
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await storedEntry(app, id)).data.review.model).toBe(false)
+})
