@@ -525,4 +525,37 @@ describe('journal config', () => {
     expect(still.keptAccountIds).toEqual(['acct-1', 'acct-2'])
     lib.close()
   })
+
+  it('keeps a kept account in its groups, at its place and size, even when the window took it out of them first', () => {
+    const lib = ticking()
+    const accounts = [account('acct-1', 'Eval 1'), account('acct-2', 'Eval 2'), account('acct-3', 'Eval 3')]
+    const groups = [
+      { id: 'grp-1', name: 'Evals', members: [{ accountId: 'acct-1', contracts: 2 }, { accountId: 'acct-2', contracts: 3 }, { accountId: 'acct-3', contracts: 1 }] },
+      { id: 'grp-2', name: 'Big ones', members: [{ accountId: 'acct-2', contracts: null }] },
+      { id: 'grp-3', name: 'Gone', members: [{ accountId: 'acct-2', contracts: 1 }] }
+    ]
+    lib.saveJournalConfig({ ...defaultJournalConfig(), accounts, groups })
+    lib.createEntry({ id: entryId(1), data: entry({ rawText: 'in trash', legs: [leg('l1', 'acct-2')] }) })
+    lib.trashEntry(entryId(1))
+
+    // What setup sends when he removes Eval 2: the account gone, and gone from every group; one group removed too.
+    const sent = {
+      ...defaultJournalConfig(),
+      accounts: accounts.filter((a) => a.id !== 'acct-2'),
+      groups: [
+        { id: 'grp-1', name: 'Evals', members: [{ accountId: 'acct-1', contracts: 2 }, { accountId: 'acct-3', contracts: 1 }] },
+        { id: 'grp-2', name: 'Big ones', members: [] }
+      ]
+    }
+    const result = lib.saveJournalConfig(sent)
+    expect(result.keptAccountIds).toEqual(['acct-2'])
+    expect(result.config.groups).toEqual(groups.slice(0, 2))
+    expect(lib.getJournalConfig().groups).toEqual(groups.slice(0, 2))
+
+    // An account that is not kept leaves its groups as asked.
+    const freed = lib.saveJournalConfig({ ...result.config, accounts: result.config.accounts.filter((a) => a.id !== 'acct-3'), groups: [{ ...groups[0]!, members: groups[0]!.members.filter((m) => m.accountId !== 'acct-3') }] })
+    expect(freed.keptAccountIds).toEqual([])
+    expect(freed.config.groups).toEqual([{ ...groups[0]!, members: groups[0]!.members.slice(0, 2) }])
+    lib.close()
+  })
 })
