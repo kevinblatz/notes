@@ -112,19 +112,33 @@ export interface DotPlace {
 
 /**
  * The R distribution's piles: one dot per trade, its bin (a half R) along the bottom, its place in
- * the pile upwards. Bins from `fromBin` to `toBin` share the width; a pile that would leave the
- * chart is squeezed so every dot stays inside.
+ * the pile upwards. Bins from `fromBin` to `toBin` share the width. A pile taller than `maxRows`
+ * folds into columns side by side inside its bin (oldest on the left), so no pile is a tall,
+ * crowded column and every dot is still its own target; only when even that does not fit the
+ * bin's width is the pile squeezed, so every dot stays inside.
  */
-export function pileDots(dots: ReadonlyArray<{ bin: number; stack: number }>, fromBin: number, toBin: number, binSize: number, width: number, height: number, radius: number): DotPlace[] {
+export function pileDots(dots: ReadonlyArray<{ bin: number; stack: number }>, fromBin: number, toBin: number, binSize: number, width: number, height: number, radius: number, maxRows = 8): DotPlace[] {
   const bins = Math.round((toBin - fromBin) / binSize) + 1
   const slot = width / Math.max(1, bins)
+  const full = radius * 2 + 1.5
   const tallest = dots.reduce((most, dot) => Math.max(most, dot.stack + 1), 1)
-  const pitch = Math.min(radius * 2 + 1.5, (height - radius * 2) / Math.max(1, tallest - 1 || 1))
-  return dots.map((dot, index) => ({
-    index,
-    cx: r(((dot.bin - fromBin) / binSize) * slot + slot / 2),
-    cy: r(height - radius - dot.stack * pitch),
-  }))
+  const sizes = new Map<number, number>()
+  for (const dot of dots) sizes.set(dot.bin, Math.max(sizes.get(dot.bin) ?? 0, dot.stack + 1))
+  // How many rows a pile may have: maxRows, unless the widest pile's columns would not fit its bin.
+  const columnsFit = Math.max(1, Math.floor((slot - 2) / full))
+  const rows = Math.max(Math.min(tallest, maxRows), Math.ceil(tallest / columnsFit))
+  const pitch = Math.min(full, (height - radius * 2) / Math.max(1, rows - 1 || 1))
+  return dots.map((dot, index) => {
+    const size = sizes.get(dot.bin) ?? 1
+    const columns = Math.ceil(size / rows)
+    const column = Math.floor(dot.stack / rows)
+    const row = dot.stack % rows
+    return {
+      index,
+      cx: r(((dot.bin - fromBin) / binSize) * slot + slot / 2 + (column - (columns - 1) / 2) * full),
+      cy: r(height - radius - row * pitch)
+    }
+  })
 }
 
 /** The span of bins to draw: from the lowest to the highest dot, and always the bins on both sides of zero. */

@@ -7,8 +7,30 @@
  * Nothing here moves: no transition on a chart, no animation anywhere.
  */
 
+/* ------------------------------------------------------------------ the scroller */
+
+/*
+ * The Calendar and Stats keep the scrollbar's room whether or not a page needs it, so the header
+ * and the grid do not shift sideways between a page that scrolls and one that does not.
+ */
+.trades-view:has(> .stats),
+.trades-view:has(> .calendar) {
+  scrollbar-gutter: stable;
+}
+
 /* ------------------------------------------------------------------ calendar */
 
+/*
+ * --cal-empty: a day of the month with nothing logged, the quietest cell. In the dark themes the
+ * sheet is already the dimmest cell (a wash lightens it); in Paper a wash darkens the sheet, so an
+ * empty day is recessed toward the ground instead of being the brightest card on the grid.
+ */
+.calendar {
+  --cal-empty: var(--sheet);
+}
+[data-theme='paper'] .calendar {
+  --cal-empty: color-mix(in srgb, var(--ground) 62%, var(--sheet));
+}
 .calendar {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -103,6 +125,9 @@
 .cal-cell.is-selected {
   border-color: var(--ink-soft);
   box-shadow: inset 0 0 0 1px var(--ink-soft);
+}
+.cal-cell.is-empty {
+  background: var(--cal-empty);
 }
 .cal-cell.is-other {
   background: transparent;
@@ -451,6 +476,8 @@
 .day-review-open {
   align-self: flex-start;
   margin-top: 4px;
+  /* Its words line up with the column's left edge; only the hover wash reaches past it. */
+  margin-left: -7px;
 }
 .day-review-answers {
   margin: 0 0 8px;
@@ -564,10 +591,15 @@
   gap: 2px 8px;
   min-width: 0;
 }
-.tile-half {
+.tile-half,
+.tile-pair-second {
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
+  white-space: nowrap;
+}
+.tile-pair-second {
+  gap: 8px;
 }
 .tile-half.is-muted {
   color: var(--ink-muted);

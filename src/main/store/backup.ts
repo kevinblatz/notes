@@ -265,19 +265,27 @@ export interface BackupNote extends NoteRecord {}
 export interface BackupJournal {
   entries: Entry[]
   config: JournalConfig | null
+  /**
+   * true when the file should hold a journal (format 2) but its journal part cannot be read.
+   * Nothing of it comes in, and a Replace keeps the journal that is here (entries, config, pictures).
+   */
+  unreadable: boolean
 }
+
+const UNREADABLE_JOURNAL = 'The trade journal in the backup could not be read. Your journal here is kept as it is, with Merge or Replace.'
 
 /**
  * Read the journal part of data.json. Each entry is checked on its own: one that is not an
  * entry at all (no usable id, no times, data that is not an object, an id met twice) is left
  * out and counted, and what the others hold goes through the same sanitiser as every save.
  */
-function readJournal(raw: unknown, warnings: string[]): BackupJournal {
-  if (raw === undefined) return { entries: [], config: null }
+function readJournal(raw: unknown, formatVersion: number, warnings: string[]): BackupJournal {
+  // A version 1 file was made before the journal existed; a version 2 file always holds one.
+  if (raw === undefined && formatVersion < 2) return { entries: [], config: null, unreadable: false }
   const parsed = zJournal.safeParse(raw)
   if (!parsed.success) {
-    warnings.push('The trade journal in the backup could not be read and will be skipped.')
-    return { entries: [], config: null }
+    warnings.push(UNREADABLE_JOURNAL)
+    return { entries: [], config: null, unreadable: true }
   }
   const entries: Entry[] = []
   const seen = new Set<string>()
@@ -301,7 +309,7 @@ function readJournal(raw: unknown, warnings: string[]): BackupJournal {
   }
   if (unreadable > 0) warnings.push(`${unreadable} journal ${unreadable === 1 ? 'entry' : 'entries'} in the backup could not be read and will be skipped.`)
   const config = typeof parsed.data.config === 'object' && parsed.data.config !== null ? sanitizeJournalConfig(parsed.data.config) : null
-  return { entries, config }
+  return { entries, config, unreadable: false }
 }
 
 export class BackupReader {
@@ -379,7 +387,7 @@ export class BackupReader {
       }
       if (unreadable > 0) warnings.push(`${unreadable} ${unreadable === 1 ? 'note' : 'notes'} in the backup could not be read and will be skipped.`)
 
-      const journal = readJournal(dataResult.data.journal, warnings)
+      const journal = readJournal(dataResult.data.journal, manifest.formatVersion, warnings)
 
       return new BackupReader(filePath, zip, entries, manifest, notes, dataResult.data.layout, dataResult.data.pins, dataResult.data.preferences, journal, warnings)
     } catch (error) {
@@ -539,7 +547,9 @@ export interface ImportOptions {
  *          pins and preferences, journal entries and (when the backup has one) the journal's
  *          config. The current collection is first written to an automatic safety backup,
  *          whenever it holds a note or a journal entry, and only then replaced. A backup made
- *          before the journal existed holds no entries, so none are left after it.
+ *          before the journal existed holds no entries, so none are left after it. A version 2
+ *          backup whose journal cannot be read restores the notes only: the journal here (its
+ *          entries, Trash, config and their pictures) is kept as it is.
  */
 export async function importBackup(library: Library, reader: BackupReader, mode: ImportMode, options: ImportOptions): Promise<ImportResult> {
   const { db, attachments } = library
@@ -568,8 +578,10 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
     }
   }
 
-  // The same for journal entries.
+  // The same for journal entries. A Replace from a file whose journal cannot be read keeps the
+  // journal here: its entries go back in as they are, with the pictures they use.
   const incomingEntries: Entry[] = []
+  const keptEntries = mode === 'replace' && reader.journal.unreadable ? db.listAllEntries() : []
   if (mode === 'replace') {
     incomingEntries.push(...reader.journal.entries)
   } else {
@@ -631,6 +643,13 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
       keepIds.add(targetId)
       result.attachmentsImported++
     }
+    for (const id of new Set(keptEntries.flatMap((e) => entryAttachmentIds(e.data)))) {
+      if (keepIds.has(id)) continue
+      const existing = db.getAttachment(id)
+      if (!existing) continue
+      keepIds.add(id)
+      newRows.push(existing)
+    }
 
     // 4. One transaction for every database change.
     const oldAttachments = mode === 'replace' ? db.listAttachments() : []
@@ -643,6 +662,7 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
       for (const entry of incomingEntries) {
         db.insertImportedEntry({ ...entry, data: remapEntryData(entry.data, attachmentIdMap, noteIdMap) })
       }
+      for (const entry of keptEntries) db.insertImportedEntry(entry)
       if (reader.journal.config) {
         db.replaceJournalConfig(mode === 'replace' ? reader.journal.config : mergeJournalConfig(db.getJournalConfig(), reader.journal.config))
       }
@@ -713,9 +733,10 @@ export function summarize(library: Library, reader: BackupReader): InspectSummar
     const missing = missingInEntries.length
     warnings.push(`${missing} ${missing === 1 ? 'picture of a journal entry is' : 'pictures of journal entries are'} missing from the backup. Those entries will import with an empty picture placeholder.`)
   }
-  // A file with no journal: made before the journal existed, or one whose journal could not be read.
-  // Replace restores exactly what a backup holds, so say what that means here.
-  if (reader.journal.config === null && reader.journal.entries.length === 0 && library.db.countEntries() > 0) {
+  // A file with no journal (made before the journal existed): Replace restores exactly what a
+  // backup holds, so say what that means here. A journal that could not be read is kept by
+  // Replace, and the reader's one line already says so.
+  if (!reader.journal.unreadable && reader.journal.config === null && reader.journal.entries.length === 0 && library.db.countEntries() > 0) {
     warnings.push(
       reader.manifest.formatVersion < 2
         ? 'This backup was made before the trade journal existed, so it holds no journal entries. Replace would leave the journal empty; Merge keeps the entries you have.'

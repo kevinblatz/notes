@@ -389,7 +389,11 @@ export interface EquityPoint {
   change: number
   /** The running total after it. */
   value: number
-  /** How far the running total is under its highest so far (0 or below): the underwater strip. */
+  /**
+   * How far the running total at the end of this entry's day is under its highest end of day so
+   * far (0 or below): the underwater strip. By day, as the largest drawdown is, so the strip's
+   * deepest point is that figure (in money); every entry of a day has the day's value.
+   */
   under: number
 }
 
@@ -403,19 +407,28 @@ export interface EquitySeries {
 
 /**
  * The running total by entry, in time order, to be drawn stepped: money over the entries that
- * have any, or (unit 'r') R over the single trades that have one.
+ * have any, or (unit 'r') R over the single trades that have one. Its underwater values are by
+ * day (see `under`), never by entry, so the page has one deepest figure.
  */
 export function equitySeries(entries: readonly Entry[], ctx: QueryContext, unit: 'money' | 'r' = 'money'): EquitySeries {
   const g = gather(entries, ctx)
   const zone = ctx.config.profile.timeZone
   const changes = (unit === 'money' ? g.money.map((item) => ({ entry: item.entry, change: item.cents })) : g.rs.map((item) => ({ entry: item.entry, change: item.r }))).sort((a, b) => compareWhen(a.entry, b.entry, zone))
   let value = 0
-  let peak = 0
-  const points = changes.map(({ entry, change }): EquityPoint => {
+  const running = changes.map(({ entry, change }) => {
     value += change
-    peak = Math.max(peak, value)
-    return { id: entry.id, day: entry.data.day, change, value, under: value - peak }
+    return { entry, change, value }
   })
+  // The running total at the end of each day (the entries are in time order, so a day's last one).
+  const endOfDay = new Map<DayKey, number>()
+  for (const item of running) endOfDay.set(item.entry.data.day, item.value)
+  const underOn = new Map<DayKey, number>()
+  let peak = 0
+  for (const [day, total] of endOfDay) {
+    peak = Math.max(peak, total)
+    underOn.set(day, total - peak)
+  }
+  const points = running.map(({ entry, change, value }): EquityPoint => ({ id: entry.id, day: entry.data.day, change, value, under: underOn.get(entry.data.day)! }))
   return { unit, points, n: points.length, leftOut: unit === 'money' ? reasons(['no-money', g.noMoney]) : reasons(['no-r', g.noR], ['run', g.runs]) }
 }
 

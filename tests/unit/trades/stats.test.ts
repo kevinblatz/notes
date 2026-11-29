@@ -242,6 +242,23 @@ describe('the largest drawdown', () => {
     expect(overview(days(10000, 10000, 0)).drawdown).toMatchObject({ value: 0, from: null, to: null, leftOut: [] })
   })
 
+  it('is the deepest point of the underwater strip, which is drawn by day too (one deepest figure on the page)', () => {
+    // A day that dips by entry and ends higher, then two losing days: by entry the deepest is −$400, by day −$300.
+    const list = [
+      trade('a', null, 10000, { day: '2026-11-02', entryMin: 600 }),
+      trade('b', null, -40000, { day: '2026-11-03', entryMin: 600 }),
+      trade('c', null, 30000, { day: '2026-11-03', entryMin: 660 }),
+      trade('d', null, -15000, { day: '2026-11-04', entryMin: 600 }),
+      trade('e', null, -5000, { day: '2026-11-05', entryMin: 600 })
+    ]
+    const ctx = contextFor(list, config)
+    const tile = computeOverview(list, ctx).drawdown
+    const strip = equitySeries(list, ctx).points
+    expect(tile).toMatchObject({ value: -30000, from: '2026-11-02', to: '2026-11-05' })
+    expect(Math.min(...strip.map((point) => point.under))).toBe(tile.value)
+    expect(strip.map((point) => point.under)).toEqual([0, -10000, -10000, -25000, -30000])
+  })
+
   it('adds a day’s entries before looking for the fall', () => {
     const list = [trade('a', null, -5000, { day: '2026-11-02' }), trade('b', null, 9000, { day: '2026-11-02' }), trade('c', null, -1000, { day: '2026-11-03' })]
     expect(overview(list).drawdown).toMatchObject({ value: -1000, n: 2, from: '2026-11-02', to: '2026-11-03' })
@@ -260,11 +277,12 @@ describe('series', () => {
   ]
   const ctx = contextFor(list, config)
 
-  it('steps the running net by entry in time order, with how far under the high it is', () => {
+  it('steps the running net by entry in time order, with how far under the high it is by day', () => {
     const series = equitySeries(list, ctx)
+    // The dip inside the 25th is not a fall by day: the day ended at its best so far.
     expect(series.points).toEqual([
       { id: 'early', day: '2026-11-25', change: 10000, value: 10000, under: 0 },
-      { id: 'late', day: '2026-11-25', change: -4000, value: 6000, under: -4000 },
+      { id: 'late', day: '2026-11-25', change: -4000, value: 6000, under: 0 },
       { id: 'run', day: '2026-11-26', change: 7000, value: 13000, under: 0 }
     ])
     expect([series.unit, series.n, series.leftOut]).toEqual(['money', 3, [{ reason: 'no-money', count: 2 }]])
@@ -272,7 +290,7 @@ describe('series', () => {
 
   it('steps R over the single trades that have one', () => {
     const series = equitySeries(list, ctx, 'r')
-    expect(series.points.map((point) => [point.id, point.change, point.value, point.under])).toEqual([['early', 200, 200, 0], ['late', -100, 100, -100], ['next', 50, 150, -50]])
+    expect(series.points.map((point) => [point.id, point.change, point.value, point.under])).toEqual([['early', 200, 200, 0], ['late', -100, 100, 0], ['next', 50, 150, 0]])
     expect(series.leftOut).toEqual([{ reason: 'no-r', count: 1 }, { reason: 'run', count: 1 }])
   })
 

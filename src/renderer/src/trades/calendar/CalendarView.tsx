@@ -92,7 +92,7 @@ function DayCell({ cell, unit, tint, tintKind, hasLog, today, focused, selected,
       tabIndex={focused ? 0 : -1}
       aria-selected={selected}
       aria-label={cellName(cell, unit, hasLog, today)}
-      className={`cal-cell${cell.inMonth ? '' : ' is-other'}${cell.day === today ? ' is-today' : ''}${selected ? ' is-selected' : ''}`}
+      className={`cal-cell${cell.inMonth ? (cell.entries.length === 0 ? ' is-empty' : '') : ' is-other'}${cell.day === today ? ' is-today' : ''}${selected ? ' is-selected' : ''}`}
       data-tint={tint === 0 ? undefined : `${tintKind === 'plan' ? 'plan' : tint > 0 ? 'gain' : 'loss'}-${Math.abs(tint)}`}
       data-day={cell.day}
       data-testid="calendar-day"

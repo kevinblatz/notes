@@ -569,7 +569,7 @@ const DIMENSIONS: Record<Dimension, true> = {
   day: true, week: true, month: true, weekday: true, hour: true,
   setup: true, confluence: true, timeframe: true, session: true, killzone: true,
   account: true, market: true, instrument: true, direction: true, bias: true,
-  outcome: true, plan: true, rule: true, state: true, mistake: true, kind: true, reviewed: true, tell: true, pictures: true
+  outcome: true, mark: true, plan: true, rule: true, state: true, mistake: true, kind: true, reviewed: true, tell: true, pictures: true
 }
 const SORT_FIELDS: Record<SortField, true> = { when: true, net: true, r: true, setup: true, market: true, plan: true, accounts: true, logged: true }
 const COLUMNS: Record<ColumnKey, true> = {

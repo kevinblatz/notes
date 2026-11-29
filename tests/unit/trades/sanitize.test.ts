@@ -334,6 +334,15 @@ describe('sanitizeJournalConfig', () => {
     expect(sanitizeJournalConfig(filled)).toEqual(filled)
   })
 
+  it('keeps a mark filter and a mark grouping, in the lens and in a saved view (a Process box opens with one)', () => {
+    const lens = { scope: { type: 'all' }, period: { type: 'all' }, filters: [{ dim: 'plan', values: ['followed'], not: false }, { dim: 'mark', values: ['up'], not: false }], unit: 'money' }
+    const arrangement = { group: 'mark', sort: [{ by: 'when', dir: 'desc' }], layout: 'table', columns: null }
+    const config = sanitizeJournalConfig({ ui: { lens, arrangement }, views: [{ id: 'v-up', name: 'Up days', lens, arrangement, builtIn: false }] })
+    expect(config.ui.lens.filters).toEqual(lens.filters)
+    expect(config.ui.arrangement.group).toBe('mark')
+    expect(config.views.find((view) => view.id === 'v-up')).toMatchObject({ lens: { filters: lens.filters }, arrangement: { group: 'mark' } })
+  })
+
   it('fills only the parts that are missing', () => {
     const config = sanitizeJournalConfig({ profile: { name: '  Kev  ' }, accounts: [account(1)], ui: { view: 'calendar' } })
     const base = defaultJournalConfig()

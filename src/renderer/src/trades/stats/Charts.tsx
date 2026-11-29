@@ -93,7 +93,7 @@ export function EquityChart({ series, width }: { series: EquitySeries; width: nu
   const deepest = Math.min(0, ...unders)
   const yUnder = linear(deepest === 0 ? -1 : deepest, 0, STRIP_HEIGHT - 2, 2)
   const last = values[values.length - 1]!
-  const label = `Equity, stepped by entry over ${count(values.length, unit === 'r' ? 'trade' : 'entry', unit === 'r' ? 'trades' : 'entries')}: from 0 to ${valueText(last, unit)}, highest ${valueText(Math.max(0, ...values), unit)}, deepest fall from a high ${valueText(deepest, unit)}.`
+  const label = `Equity, stepped by entry over ${count(values.length, unit === 'r' ? 'trade' : 'entry', unit === 'r' ? 'trades' : 'entries')}: from 0 to ${valueText(last, unit)}, highest ${valueText(Math.max(0, ...values), unit)}, deepest fall from a high by day ${valueText(deepest, unit)}.`
   return (
     <ChartFrame title="Equity" note={`${count(values.length, unit === 'r' ? 'trade with R' : 'entry with money', unit === 'r' ? 'trades with R' : 'entries with money')} · ${valueText(last, unit)}`} testId="chart-equity">
       <svg className="chart-svg" width={width} height={LINE_HEIGHT} viewBox={`0 0 ${width} ${LINE_HEIGHT}`} role="img" aria-label={label}>
@@ -107,7 +107,7 @@ export function EquityChart({ series, width }: { series: EquitySeries; width: nu
         ))}
         <path className="chart-line" d={steppedPath(values, x, y)} />
       </svg>
-      <svg className="chart-svg chart-strip" width={width} height={STRIP_HEIGHT} viewBox={`0 0 ${width} ${STRIP_HEIGHT}`} role="img" aria-label={deepest === 0 ? 'Underwater: never below a high.' : `Underwater: how far the running total sat under its best, deepest ${valueText(deepest, unit)}.`}>
+      <svg className="chart-svg chart-strip" width={width} height={STRIP_HEIGHT} viewBox={`0 0 ${width} ${STRIP_HEIGHT}`} role="img" aria-label={deepest === 0 ? 'Underwater: never below a high.' : `Underwater: how far the running total sat under its best at the end of each day, deepest ${valueText(deepest, unit)}.`}>
         <line className="chart-zero" x1={GUTTER} x2={GUTTER + plot} y1={yUnder(0)} y2={yUnder(0)} />
         <text className="chart-label" x={GUTTER - 8} y={yUnder(0)} dy="0.32em" textAnchor="end">
           Under
@@ -115,7 +115,7 @@ export function EquityChart({ series, width }: { series: EquitySeries; width: nu
         {deepest < 0 ? (
           <>
             <path className="chart-under" d={underwaterPath(unders, x, yUnder)} />
-            <text className="chart-label" x={GUTTER - 8} y={STRIP_HEIGHT - 4} textAnchor="end">
+            <text className="chart-label" x={GUTTER - 8} y={STRIP_HEIGHT - 4} textAnchor="end" data-testid="chart-under-deepest">
               {tickText(deepest, unit)}
             </text>
           </>
@@ -252,7 +252,8 @@ export function RChart({ dist, width, nameOf, onOpen }: { dist: RDistribution; w
               <title>{name}</title>
               <circle className="chart-hit-area" cx={left + place.cx} cy={place.cy} r={DOT + 3} />
               {kind === 'flat' ? (
-                <rect className="chart-dot is-flat" x={left + place.cx - DOT + 1} y={place.cy - 1} width={DOT * 2 - 2} height={2} />
+                // Breakeven: a bar as wide as a dot, thick enough to be seen beside the dots.
+                <rect className="chart-dot is-flat" x={left + place.cx - DOT - 1} y={place.cy - 1.5} width={DOT * 2 + 2} height={3} rx={1.5} />
               ) : (
                 <circle className={`chart-dot is-${kind}`} cx={left + place.cx} cy={place.cy} r={kind === 'loss' ? DOT - 0.6 : DOT} />
               )}

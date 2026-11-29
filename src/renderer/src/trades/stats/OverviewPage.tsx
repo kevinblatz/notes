@@ -99,10 +99,13 @@ export function OverviewPage({ width }: { width: number }) {
         value={
           <span className="tile-pair">
             <Half figure={averageWin} write={(value) => money(wholeDollars(value))} label="wins" />
-            <span className="tile-sep" aria-hidden="true">
-              /
+            {/* The slash goes with the loss, so a narrow tile breaks between the two figures, never inside one. */}
+            <span className="tile-pair-second">
+              <span className="tile-sep" aria-hidden="true">
+                /
+              </span>
+              <Half figure={averageLoss} write={(value) => money(wholeDollars(value))} label="losses" />
             </span>
-            <Half figure={averageLoss} write={(value) => money(wholeDollars(value))} label="losses" />
           </span>
         }
         range={winRangeText ? `win ${winRangeText}` : null}

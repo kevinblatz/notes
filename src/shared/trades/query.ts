@@ -12,7 +12,7 @@ import { INSTRUMENT_KEYS, type InstrumentKey } from '../risk'
 import { fold, highlight, tokenize, type Segment } from '../search'
 import { entryInScope, entryNet, inScope, legAccounts, legContracts, markOf, outcomeOf, planOf, realizedR, type EntryNet } from './math'
 import { DAY_ROLL_MIN, MINUTES_PER_DAY, WEEKDAY_KEYS, addDays, inWindow, journalClock, mondayOf, monthKey, periodRange, sessionOf, tradingDayAt, weekKey, weekdayOf, windowsAt } from './time'
-import { TIMEFRAMES, type Cents, type ClockMinutes, type DayKey, type Dimension, type Entry, type EntryData, type Filter, type JournalConfig, type Leg, type Lens, type R100, type Scope, type SortField, type SortKey } from './types'
+import { TIMEFRAMES, type Cents, type ClockMinutes, type DayKey, type Dimension, type Entry, type EntryData, type Filter, type JournalConfig, type Leg, type Lens, type R100, type ScalarField, type Scope, type SortField, type SortKey } from './types'
 
 // ---------------------------------------------------------------- the context
 
@@ -119,19 +119,48 @@ function median(values: readonly number[]): number {
   return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2
 }
 
+/** A value he said or typed: one the app filled in by default (last time's contract, the log time) is not his. */
+const said = (data: EntryData, field: ScalarField, value: unknown): boolean => value !== null && data.origins[field]?.from !== 'default'
+
 /**
- * The tells of one entry, given where it stands: its place among the day's trades (0 first), the
- * trade before it that day, and the sizes of the (up to 20) entries before it, unknown sizes as null.
+ * Whether an entry is about a trade at all: a contract, a direction, a price, a time, a result,
+ * a setup, a confluence, a count of trades, or an account whose part is not the default (skipped,
+ * missed by the copier, or with its own money). A paragraph about how the morning felt has none,
+ * and takes no place in the day's order.
  */
-function tellsAt(entry: Entry, place: number, before: Entry | null, sizesBefore: ReadonlyArray<number | null>, config: Pick<JournalConfig, 'profile'>): Tell[] {
-  const tells: Tell[] = [place === 0 ? 'first' : place === 1 ? 'second' : 'third-plus']
+export function hasTradeFacts(data: EntryData): boolean {
+  if (realStartMin(data) !== null || realEndMin(data) !== null) return true
+  const scalars: Array<[ScalarField, unknown]> = [
+    ['instrument', data.instrument], ['direction', data.direction], ['setup', data.setup],
+    ['entryPrice', data.entryPrice], ['stopPrice', data.stopPrice], ['targetPrice', data.targetPrice], ['exitPrice', data.exitPrice],
+    ['stopDistance', data.stopDistance], ['resultPoints', data.resultPoints], ['outcome', data.outcome], ['r', data.r],
+    ['tradeCount', data.tradeCountMin], ['winners', data.winners], ['losers', data.losers], ['breakevens', data.breakevens]
+  ]
+  if (scalars.some(([field, value]) => said(data, field, value))) return true
+  if (data.confluences.some((item) => item.origin?.from !== 'default')) return true
+  return data.legs.some((leg) => leg.status !== 'taken' || leg.netCents !== null)
+}
+
+/** In the day's order (first, second, after a loss, back in quickly): about a trade, and at a time he gave. */
+const inSequence = (entry: Entry): boolean => realStartMin(entry.data) !== null && hasTradeFacts(entry.data)
+
+/**
+ * The tells of one entry, given where it stands: its place among the day's timed trades (0 first;
+ * null when it has no time of its own, so no place can be known), the timed trade before it that
+ * day, and the sizes of the (up to 20) entries before it, unknown sizes as null.
+ */
+function tellsAt(entry: Entry, place: number | null, before: Entry | null, sizesBefore: ReadonlyArray<number | null>, config: Pick<JournalConfig, 'profile'>): Tell[] {
+  const tells: Tell[] = []
   const start = realStartMin(entry.data)
-  if (before) {
-    if (markOf(before, config.profile.breakevenBandR100) === 'down') tells.push('after-loss')
-    const last = realEndMin(before.data) ?? realStartMin(before.data)
-    if (start !== null && last !== null) {
-      const gap = intoDay(start) - intoDay(last)
-      if (gap >= 0 && gap < QUICK_REENTRY_MIN) tells.push('quick-reentry')
+  if (place !== null && start !== null) {
+    tells.push(place === 0 ? 'first' : place === 1 ? 'second' : 'third-plus')
+    if (before) {
+      if (markOf(before, config.profile.breakevenBandR100) === 'down') tells.push('after-loss')
+      const last = realEndMin(before.data) ?? realStartMin(before.data)
+      if (last !== null) {
+        const gap = intoDay(start) - intoDay(last)
+        if (gap >= 0 && gap < QUICK_REENTRY_MIN) tells.push('quick-reentry')
+      }
     }
   }
   const size = sizeOf(entry.data)
@@ -146,7 +175,7 @@ function tellsAt(entry: Entry, place: number, before: Entry | null, sizesBefore:
 /** Every counted entry's tells in one pass over the entries in time order. */
 function allTells(entries: readonly Entry[], config: Pick<JournalConfig, 'profile'>): Map<string, Tell[]> {
   const zone = config.profile.timeZone
-  const ordered = entries.filter(isCounted).sort((a, b) => compareWhen(a, b, zone))
+  const ordered = entries.filter((entry) => isCounted(entry) && hasTradeFacts(entry.data)).sort((a, b) => compareWhen(a, b, zone))
   const tells = new Map<string, Tell[]>()
   const sizes: Array<number | null> = []
   let before: Entry | null = null
@@ -156,42 +185,49 @@ function allTells(entries: readonly Entry[], config: Pick<JournalConfig, 'profil
       before = null
       place = 0
     }
-    tells.set(entry.id, tellsAt(entry, place, before, sizes.slice(-BIG_SIZE_LOOKS_BACK), config))
+    const timed = inSequence(entry)
+    tells.set(entry.id, tellsAt(entry, timed ? place : null, timed ? before : null, sizes.slice(-BIG_SIZE_LOOKS_BACK), config))
     sizes.push(sizeOf(entry.data))
-    before = entry
-    place++
+    if (timed) {
+      before = entry
+      place++
+    }
   }
   return tells
 }
 
 /**
  * Things about an entry that are only visible next to the others:
- *   first, second, third-plus   its place among that day's trades;
- *   after-loss      the trade before it that day lost;
- *   quick-reentry   under 15 minutes after the last one (both times given);
+ *   first, second, third-plus   its place among that day's timed trades;
+ *   after-loss      the timed trade before it that day lost;
+ *   quick-reentry   under 15 minutes after the last one;
  *   big-size        at least 1.5 times the median size of the 20 entries before it (5 must have a size);
  *   outside-window  its time is outside "my time window".
+ * The first three need a time he gave, on this entry and on the ones it is placed among: a time
+ * guessed from when he logged it would put trades in an order he never said. An entry with no
+ * trade in it (hasTradeFacts) has no tells and takes no place.
  * `dayEntries` are that day's entries, `history` everything logged (only what came before is used).
  * Something he did not take has no tells.
  */
 export function tellsOf(entry: Entry, dayEntries: readonly Entry[], history: readonly Entry[], config: Pick<JournalConfig, 'profile'>): Tell[] {
-  if (!isCounted(entry)) return []
+  if (!isCounted(entry) || !hasTradeFacts(entry.data)) return []
   const zone = config.profile.timeZone
-  const earlier = (other: Entry): boolean => other.id !== entry.id && isCounted(other) && compareWhen(other, entry, zone) < 0
-  const sameDay = dayEntries.filter((other) => other.data.day === entry.data.day && earlier(other)).sort((a, b) => compareWhen(a, b, zone))
+  const earlier = (other: Entry): boolean => other.id !== entry.id && isCounted(other) && hasTradeFacts(other.data) && compareWhen(other, entry, zone) < 0
+  const sameDay = dayEntries.filter((other) => other.data.day === entry.data.day && inSequence(other) && earlier(other)).sort((a, b) => compareWhen(a, b, zone))
   const sizes = history
     .filter(earlier)
     .sort((a, b) => compareWhen(a, b, zone))
     .slice(-BIG_SIZE_LOOKS_BACK)
     .map((other) => sizeOf(other.data))
-  return tellsAt(entry, sameDay.length, sameDay[sameDay.length - 1] ?? null, sizes, config)
+  const timed = inSequence(entry)
+  return tellsAt(entry, timed ? sameDay.length : null, timed ? sameDay[sameDay.length - 1] ?? null : null, sizes, config)
 }
 
 // ---------------------------------------------------------------- group keys
 
 export const ALL_DIMENSIONS: readonly Dimension[] = [
   'day', 'week', 'month', 'weekday', 'hour', 'setup', 'confluence', 'timeframe', 'session', 'killzone', 'account', 'market',
-  'instrument', 'direction', 'bias', 'outcome', 'plan', 'rule', 'state', 'mistake', 'kind', 'reviewed', 'tell', 'pictures'
+  'instrument', 'direction', 'bias', 'outcome', 'mark', 'plan', 'rule', 'state', 'mistake', 'kind', 'reviewed', 'tell', 'pictures'
 ]
 
 /** Dimensions where one entry can stand under several headings, so groups overlap and their totals must not be added. */
@@ -255,6 +291,9 @@ export function groupKeysOf(entry: Entry, dim: Dimension, ctx: QueryContext): st
     case 'outcome':
       // Something he did not take has no result of his own, whatever the paragraph says it would have done.
       return [data.missed ? 'none' : data.kind === 'run' ? 'run' : outcomeOf(data, ctx.config.profile.breakevenBandR100) ?? 'none']
+    case 'mark':
+      // Up, down or flat as the tape and the Process boxes have it: a run by the sign of its money, else of its R.
+      return [markOf(data, ctx.config.profile.breakevenBandR100)]
     case 'plan': {
       const status = planOf(data).status
       return [status === 'none' ? 'unanswered' : status]
@@ -314,10 +353,11 @@ const EMPTY_LABEL: Partial<Record<Dimension, string>> = {
   direction: 'No direction',
   bias: 'No bias',
   outcome: 'No result',
+  mark: 'No result',
   rule: 'No rule answered',
   state: 'No state',
   mistake: 'No mistake',
-  tell: 'Didn’t take it'
+  tell: 'No tell'
 }
 
 const FIXED_LABELS: Partial<Record<Dimension, Record<string, string>>> = {
@@ -325,6 +365,7 @@ const FIXED_LABELS: Partial<Record<Dimension, Record<string, string>>> = {
   direction: { long: 'Long', short: 'Short' },
   bias: { bullish: 'Bullish', bearish: 'Bearish', neutral: 'Neutral' },
   outcome: { win: 'Win', loss: 'Loss', breakeven: 'Breakeven', run: 'Run' },
+  mark: { up: 'Up', down: 'Down', flat: 'Flat' },
   plan: { followed: 'Plan followed', broke: 'Broke a rule', unanswered: 'Not answered' },
   kind: { trade: 'One trade', run: 'Several', missed: 'Didn’t take it' },
   reviewed: { yes: 'Looked at', no: 'Not looked at yet' },
@@ -625,6 +666,8 @@ function fixedOrder(dim: Dimension, config: JournalConfig): readonly string[] | 
       return ['bullish', 'bearish', 'neutral']
     case 'outcome':
       return ['win', 'loss', 'breakeven', 'run']
+    case 'mark':
+      return ['up', 'down', 'flat']
     case 'plan':
       return ['followed', 'broke', 'unanswered']
     case 'kind':

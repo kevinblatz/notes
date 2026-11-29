@@ -74,8 +74,30 @@ describe('day columns and R piles', () => {
     const dots = Array.from({ length: 30 }, (_, stack) => ({ bin: 0, stack }))
     const places = pileDots(dots, -50, 0, 50, 100, 80, 4)
     expect(places.every((place) => place.cy >= 4 && place.cy <= 76)).toBe(true)
-    expect(places[0]!.cx).toBe(75)
     expect(places[1]!.cy).toBeLessThan(places[0]!.cy)
+    // A short pile is one column in the middle of its bin.
+    const three = pileDots(dots.slice(0, 3), -50, 0, 50, 100, 80, 4)
+    expect(three.map((place) => place.cx)).toEqual([75, 75, 75])
+  })
+  it('folds a tall pile into columns inside its bin, every dot apart and inside the bin', () => {
+    // 14 trades at about −1R: two columns of at most 8, side by side, centred on the bin.
+    const dots = [...Array.from({ length: 14 }, (_, stack) => ({ bin: -100, stack })), { bin: 100, stack: 0 }]
+    const places = pileDots(dots, -150, 100, 50, 600, 108, 3.5)
+    const pile = places.slice(0, 14)
+    const columns = [...new Set(pile.map((place) => place.cx))].sort((a, b) => a - b)
+    expect(columns).toHaveLength(2)
+    expect(new Set(pile.map((place) => place.cy)).size).toBe(8)
+    // Centred on the bin (slot 100 wide, the −1R bin is the second: centre 150) and inside it.
+    expect((columns[0]! + columns[1]!) / 2).toBeCloseTo(150, 0)
+    expect(columns[0]! - 3.5).toBeGreaterThan(100)
+    expect(columns[1]! + 3.5).toBeLessThan(200)
+    // No two dots on the same spot.
+    expect(new Set(pile.map((place) => `${place.cx},${place.cy}`)).size).toBe(14)
+    // A lone dot elsewhere stays in the middle of its bin, at the bottom.
+    expect(places[14]).toMatchObject({ cx: 550, cy: 104.5 })
+    // The oldest are on the left, bottom up.
+    expect(pile[0]!.cx).toBe(columns[0])
+    expect(pile[8]!.cx).toBe(columns[1])
   })
 })
 

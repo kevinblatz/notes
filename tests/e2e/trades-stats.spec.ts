@@ -17,7 +17,7 @@ import { percent, ratio, wholeDollars } from '../../src/renderer/src/trades/stat
 import { expect, test } from './fixtures'
 import { storedNotes } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched } from './launch'
-import { FRIDAY, FRIDAY_MORNING, logRows, noSidewaysScroll, openTrades, scoredTrade, seedJournal, storedConfig, storedLog, type JournalHandle } from './trades-helpers'
+import { FRIDAY, FRIDAY_MORNING, blankEntry, legOf, logRows, noSidewaysScroll, openTrades, scoredTrade, seedJournal, storedConfig, storedLog, type JournalHandle } from './trades-helpers'
 import { sampleConfig, sampleEntries } from './trades-seed'
 
 interface Handle extends JournalHandle {
@@ -310,6 +310,8 @@ test('every Overview figure equals stats.ts on the same entries; the header says
   await expect(tile(page, 'drawdown')).toContainText(money(overview.drawdown.value!)!)
   // The days it rests on, not how long the fall lasted.
   await expect(tile(page, 'drawdown')).toContainText(`· from ${overview.drawdown.n} days`)
+  // The underwater strip is drawn by day like the tile: one deepest figure on the page.
+  await expect(page.getByTestId('chart-under-deepest')).toHaveText(money(overview.drawdown.value!)!)
   // What each tile left out.
   await expect(tile(page, 'average-r')).toContainText('2 runs')
   await expect(tile(page, 'net')).toContainText('with no money result')
@@ -319,8 +321,22 @@ test('every Overview figure equals stats.ts on the same entries; the header says
   await expect(page.getByTestId('chart-r-dot')).toHaveCount(overview.averageR.n)
 })
 
-test('a breakdown row, a box of the 2 × 2 and a day bar each open the Log with that filter and the same count', async () => {
-  const { app, page } = await withSample()
+test('a breakdown row, a box of the 2 × 2 (one holding a run) and a day bar each open the Log with that filter and the same count', async () => {
+  // A run with a rule broken that gave money back: it is in Tuition by the sign of its money.
+  const brokeRun = blankEntry({
+    kind: 'run',
+    day: '2026-11-25',
+    loggedAt: Date.UTC(2026, 10, 25, 15, 50),
+    windowStartMin: 600,
+    windowEndMin: 640,
+    instrument: 'MES',
+    tradeCountMin: 4,
+    tradeCountMax: 4,
+    legs: [legOf(null, -21000)],
+    rules: [{ ruleId: 'did-not-move-stop', text: 'Did not move the stop', answer: 'broken' }],
+    rawText: 'scalped the open 4 times, moved my stop on the last one, gave back 210'
+  })
+  const { app, page } = await withSample([brokeRun])
   const { entries, ctx } = await stored(app)
   await view(page, 'stats')
 
@@ -350,11 +366,15 @@ test('a breakdown row, a box of the 2 × 2 and a day bar each open the Log with 
   await page.getByTestId('stats-tab-process').click()
   const matrix = processMatrix(entries, ctx)
   const tuition = matrix.boxes.find((item) => item.key === 'broke-lost')!
+  const runId = entries.find((entry) => entry.data.rawText === brokeRun.rawText)!.id
+  expect(tuition.ids).toContain(runId)
   const box = page.locator('[data-testid="process-box"][data-key="broke-lost"]')
   await expect(box).toHaveAttribute('data-count', String(tuition.count))
   await expect(box).toContainText('Tuition')
   await box.click()
   await expect(logRows(page)).toHaveCount(tuition.count)
+  await expect(page.locator(`[data-testid="log-row"][data-id="${runId}"]`)).toHaveCount(1)
+  await expect.poll(async () => (await storedConfig(app)).ui.lens.filters).toContainEqual({ dim: 'mark', values: ['down'], not: false })
 
   // A day bar.
   await page.getByTestId('filter-clear').click()
@@ -436,14 +456,44 @@ test('1280, 680 and 420 px: no sideways scroll on the calendar, the day page or 
     }
     await expect(page.getByTestId('day-page')).toBeVisible()
     expect(await noSidewaysScroll(page), `day page at ${width}`).toEqual([])
+    // "Review this day" starts at the column's left edge, like the words above it.
+    const [textLeft, columnLeft] = await page.getByTestId('day-page').getByTestId('day-review-open').evaluate((element) => {
+      const range = document.createRange()
+      range.selectNodeContents(element)
+      return [Math.round(range.getBoundingClientRect().left), Math.round(element.parentElement!.getBoundingClientRect().left)]
+    })
+    expect(Math.abs(textLeft - columnLeft), `review button at ${width}`).toBeLessThanOrEqual(1)
     await page.keyboard.press('Escape')
     await view(page, 'stats')
+    const rights: number[] = []
     for (const key of ['overview', 'edge', 'process', 'accounts'] as const) {
       await page.getByTestId(`stats-tab-${key}`).click()
       await expect(page.getByTestId('stats')).toHaveAttribute('data-page', key)
       expect(await noSidewaysScroll(page), `stats ${key} at ${width}`).toEqual([])
+      rights.push(await page.getByTestId('stats-rests-on').evaluate((element) => Math.round(element.getBoundingClientRect().right)))
+      if (key === 'overview') {
+        // "Average win, loss" never breaks inside a figure: each stays with its word, the slash with the loss.
+        const pair = await tile(page, 'average-win-loss').locator('.tile-pair').evaluate((element) => {
+          const box = (selector: string): DOMRect => element.querySelector(selector)!.getBoundingClientRect()
+          const halves = Array.from(element.querySelectorAll('.tile-half')).map((half) => half.getClientRects().length)
+          return { halves, sepTop: Math.round(box('.tile-sep').top), lossTop: Math.round(box('.tile-pair-second .tile-half').top), lossBottom: Math.round(box('.tile-pair-second .tile-half').bottom), sepBottom: Math.round(box('.tile-sep').bottom) }
+        })
+        expect(pair.halves, `average win, loss at ${width}`).toEqual([1, 1])
+        expect(Math.abs(pair.sepBottom - pair.lossBottom), `the slash sits with the loss at ${width}`).toBeLessThanOrEqual(4)
+      }
     }
+    // The header stays put from page to page, whether a page scrolls or not.
+    expect(new Set(rights).size, `stats header at ${width}: ${rights.join(', ')}`).toBe(1)
   }
+  // A page that does not fill the window keeps the scrollbar's room all the same.
+  await setWindowSize(app, page, 1280, 2000)
+  await page.getByTestId('stats-tab-accounts').click()
+  expect(await page.locator('.trades-view').evaluate((element) => [getComputedStyle(element).scrollbarGutter, element.scrollHeight > element.clientHeight])).toEqual(['stable', false])
+  const roomy = await page.getByTestId('stats-rests-on').evaluate((element) => Math.round(element.getBoundingClientRect().right))
+  await page.getByTestId('stats-tab-overview').click()
+  expect(await page.getByTestId('stats-rests-on').evaluate((element) => Math.round(element.getBoundingClientRect().right))).toBe(roomy)
+  await view(page, 'calendar')
+  expect(await page.locator('.trades-view').evaluate((element) => getComputedStyle(element).scrollbarGutter)).toBe('stable')
 
   await setWindowSize(app, page, 960, 800)
   for (const theme of ['Charcoal', 'Midnight', 'Paper'] as const) {
@@ -458,6 +508,19 @@ test('1280, 680 and 420 px: no sideways scroll on the calendar, the day page or 
     expect(background).toContain('gradient')
     expect(ink.trim()).not.toBe('')
     expect(net).not.toBe('')
+    // A day with nothing logged (Thanksgiving) is the quietest cell: never brighter than the sheet, in Paper recessed below it.
+    await expect(cell(page, '2026-11-26')).toHaveClass(/is-empty/)
+    const [empty, sheet] = await cell(page, '2026-11-26').evaluate((element) => {
+      const probe = document.createElement('span')
+      probe.style.color = 'var(--sheet)'
+      element.append(probe)
+      const sheetColor = getComputedStyle(probe).color
+      probe.remove()
+      const light = (color: string): number => (color.match(/[\d.]+/g) ?? []).slice(0, 3).reduce((sum, value) => sum + Number(value), 0)
+      return [light(getComputedStyle(element).backgroundColor), light(sheetColor)]
+    })
+    if (theme === 'Paper') expect(empty).toBeLessThan(sheet)
+    else expect(empty).toBe(sheet)
     await view(page, 'stats')
     await page.getByTestId('stats-tab-overview').click()
     await expect(page.getByTestId('chart-equity').locator('.chart-line')).toHaveCount(1)

@@ -24,7 +24,7 @@ import {
 } from '@shared/content'
 import { insertNote, normalizeLayout, removeNote, restoreAt, trashOriginOf } from '@shared/layout'
 import { entryAttachmentIds, isEmptyEntry, isRowId, MAX_ACCOUNTS, sanitizeEntryData, sanitizeJournalConfig } from '@shared/trades/sanitize'
-import type { Account, CreateEntryInput, Entry, EntryData, JournalConfig, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
+import type { Account, AccountGroup, CreateEntryInput, Entry, EntryData, JournalConfig, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
 import type {
   AttachmentMeta,
   BoardLayout,
@@ -670,6 +670,8 @@ export class NotesDb {
         // The kept accounts go last, with room made for them under the cap.
         const raw = typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {}
         config = sanitizeJournalConfig({ ...raw, accounts: [...config.accounts.slice(0, MAX_ACCOUNTS - kept.length), ...kept] })
+        // And the groups it was in before keep it (the window takes it out of them first).
+        config = sanitizeJournalConfig({ ...config, groups: withKeptMembers(config.groups, before.groups, new Set(kept.map((a) => a.id))) })
       }
       this.setSetting(JOURNAL_SETTING, config)
       return { config, keptAccountIds: kept.map((a) => a.id) }
@@ -884,6 +886,24 @@ export class NotesDb {
   replaceLayout(layout: unknown): BoardLayout {
     return this.saveLayout(layout)
   }
+}
+
+/**
+ * A kept account stays in the groups it was in: the window takes an account out of its groups
+ * before it asks to remove it, so the memberships stored before are put back, each at its place
+ * and with its usual size. A group the request removed altogether stays removed.
+ */
+function withKeptMembers(groups: AccountGroup[], before: AccountGroup[], keptIds: ReadonlySet<string>): AccountGroup[] {
+  return groups.map((group) => {
+    const old = before.find((item) => item.id === group.id)
+    if (!old) return group
+    const members = [...group.members]
+    old.members.forEach((member, index) => {
+      if (!keptIds.has(member.accountId) || members.some((item) => item.accountId === member.accountId)) return
+      members.splice(Math.min(index, members.length), 0, member)
+    })
+    return members.length === group.members.length ? group : { ...group, members }
+  })
 }
 
 export function toAttachmentMeta(row: AttachmentRow): AttachmentMeta {
