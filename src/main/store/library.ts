@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { countImages, emptyDoc, noteLabel, truncate } from '@shared/content'
 import { loadPreferences, mergePreferences, rememberSeeThrough } from '@shared/preferences'
 import { localDateKey, SESSION_LOG_FIELD, sessionLogTitle } from '@shared/sessionLog'
+import type { CreateEntryInput, Entry, EntryData, JournalConfig, JournalSnapshot, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
 import type {
   AttachmentMeta,
   BoardLayout,
@@ -26,7 +27,7 @@ import type { SavedWindowState } from '@shared/windowBounds'
 import { AttachmentStore, type StoreImageInput } from './attachments'
 import { NotesDb, toAttachmentMeta, type AttachmentRow, type DbOptions } from './db'
 
-/** How long an image may stay unused by any note before startup housekeeping deletes it. */
+/** How long an image may stay unused by any note or journal entry before startup housekeeping deletes it. */
 export const ORPHAN_GRACE_MS = 14 * 24 * 60 * 60 * 1000
 
 export interface StoredSession {
@@ -104,20 +105,75 @@ export class Library {
     return note ? { note, ...this.layoutState() } : null
   }
 
+  /** Everything in Trash, notes and journal entries together, the most recently trashed first. */
   listTrash(): TrashEntry[] {
-    return this.db.listTrash().map((note) => ({
+    const notes = this.db.listTrash().map((note): TrashEntry => ({
       id: note.id,
+      kind: 'note',
       label: noteLabel(note),
       snippet: truncate(note.plainText.replace(/\s+/g, ' ').trim(), 160),
       imageCount: countImages(note.content),
       deletedAt: note.deletedAt ?? 0
     }))
+    const entries = this.db.listTrashedEntries().map((entry): TrashEntry => ({
+      id: entry.id,
+      kind: 'entry',
+      label: entryTrashLabel(entry.data),
+      snippet: truncate(entry.data.rawText.replace(/\s+/g, ' ').trim(), 160),
+      imageCount: entry.data.shots.length,
+      deletedAt: entry.deletedAt ?? 0
+    }))
+    // Both lists arrive newest first; a stable sort keeps that order among equal times.
+    return [...notes, ...entries].sort((a, b) => b.deletedAt - a.deletedAt)
   }
 
-  /** Delete trashed notes for good, together with image files nothing else uses. */
+  /**
+   * Delete trashed notes and journal entries for good, together with image files nothing else
+   * uses. One transaction, so an image a purged note and a purged entry shared goes with them.
+   */
   purge(ids: string[] | 'all'): LayoutResult {
-    for (const orphan of this.db.purgeNotes(ids)) this.attachments.remove(orphan)
+    const orphans = this.db.transaction(() => [...this.db.purgeNotes(ids), ...this.db.purgeEntries(ids)])
+    for (const orphan of orphans) this.attachments.remove(orphan)
     return this.layoutState()
+  }
+
+  // ---- the trade journal
+
+  /** Every live entry (drafts included) and the config, in one call: the window works everything else out. */
+  loadJournal(): JournalSnapshot {
+    return { entries: this.db.listLiveEntries(), config: this.db.getJournalConfig() }
+  }
+
+  getJournalConfig(): JournalConfig {
+    return this.db.getJournalConfig()
+  }
+
+  saveJournalConfig(config: unknown): SaveConfigResult {
+    return this.db.saveJournalConfig(config)
+  }
+
+  createEntry(input: CreateEntryInput): { entry: Entry } {
+    return { entry: this.db.createEntry(input) }
+  }
+
+  saveEntry(input: SaveEntryInput): SaveEntryResult {
+    return this.db.saveEntry(input)
+  }
+
+  trashEntry(id: string): { trashCount: number } {
+    this.db.trashEntry(id)
+    return { trashCount: this.db.countTrash() }
+  }
+
+  /** Null when there is no such entry in Trash. */
+  restoreEntry(id: string): { entry: Entry; trashCount: number } | null {
+    const entry = this.db.restoreEntry(id)
+    return entry ? { entry, trashCount: this.db.countTrash() } : null
+  }
+
+  /** Throws away the box's unsent draft once it is empty; anything else is left alone (`discarded: false`). */
+  discardEntry(id: string): { discarded: boolean } {
+    return { discarded: this.db.discardEmptyEntry(id) }
   }
 
   saveLayout(layout: unknown): BoardLayout {
@@ -146,8 +202,8 @@ export class Library {
   }
 
   /**
-   * Startup housekeeping: remove half-written temp files, and images that no note has
-   * referred to for a while. An image is not removed the first time it is seen unused: it
+   * Startup housekeeping: remove half-written temp files, and images that no note and no
+   * journal entry has referred to for a while. An image is not removed the first time it is seen unused: it
    * may have been cut to the clipboard to be pasted into another note, possibly after a
    * restart. It is removed only once it has stayed unused for the whole grace period.
    */
@@ -212,6 +268,24 @@ export class Library {
   setSession(patch: Partial<StoredSession>): void {
     this.db.setSetting('session', { ...this.getSession(), ...patch })
   }
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** "Thu Nov 19" for a trading day ('2026-11-19'). Plain arithmetic on the date itself: no clock, no locale. */
+function dayLabel(day: string): string {
+  const [year, month, date] = day.split('-').map(Number)
+  const at = new Date(Date.UTC(year ?? 1970, (month ?? 1) - 1, date ?? 1))
+  return Number.isNaN(at.getTime()) ? day : `${WEEKDAYS[at.getUTCDay()]} ${MONTHS[at.getUTCMonth()]} ${at.getUTCDate()}`
+}
+
+/** How a trashed entry is named in the Trash panel: its day, then how its paragraph starts. */
+export function entryTrashLabel(data: Pick<EntryData, 'day' | 'rawText' | 'shots'>, max = 80): string {
+  const day = dayLabel(data.day)
+  const firstLine = data.rawText.split('\n').find((line) => line.trim().length > 0)
+  if (firstLine) return truncate(`${day} · ${firstLine.replace(/\s+/g, ' ').trim()}`, max)
+  return data.shots.length > 0 ? `${day} · Picture only` : day
 }
 
 function isRect(value: unknown): value is { x: number; y: number; width: number; height: number } {

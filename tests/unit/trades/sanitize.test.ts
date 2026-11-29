@@ -271,7 +271,8 @@ describe('isEmptyEntry and entryAttachmentIds', () => {
     expect(isEmptyEntry({ ...blank, rawText: 'x' })).toBe(false)
     expect(isEmptyEntry({ ...blank, shots: fullEntry().shots })).toBe(false)
     // Facts without words or a picture are still an empty box: nothing he typed would be lost.
-    expect(isEmptyEntry({ ...blank, instrument: 'ES', legs: fullEntry().legs })).toBe(true)
+    const factsOnly: EntryData = { ...blank, instrument: 'ES', legs: fullEntry().legs }
+    expect(isEmptyEntry(factsOnly)).toBe(true)
   })
 
   it('lists each attachment once', () => {

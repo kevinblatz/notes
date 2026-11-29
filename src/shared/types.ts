@@ -212,8 +212,11 @@ export interface Snapshot {
   clockOffsetMs: number
 }
 
+/** One thing in Trash: a note, or a journal entry. */
 export interface TrashEntry {
   id: string
+  kind: 'note' | 'entry'
+  /** A note's title or first line; an entry's day and the start of its paragraph. */
   label: string
   snippet: string
   imageCount: number

@@ -1,5 +1,5 @@
 /**
- * SQLite persistence for notes, board layout, pins, attachment records and settings.
+ * SQLite persistence for notes, board layout, pins, journal entries, attachment records and settings.
  *
  * Uses the SQLite engine built into Electron's Node runtime (`node:sqlite`), so there is no
  * native module to compile. Deliberately free of any `electron` import: the same class is
@@ -23,6 +23,8 @@ import {
   sanitizeTitle
 } from '@shared/content'
 import { insertNote, normalizeLayout, removeNote, restoreAt, trashOriginOf } from '@shared/layout'
+import { entryAttachmentIds, isEmptyEntry, isRowId, MAX_ACCOUNTS, sanitizeEntryData, sanitizeJournalConfig } from '@shared/trades/sanitize'
+import type { Account, CreateEntryInput, Entry, EntryData, JournalConfig, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
 import type {
   AttachmentMeta,
   BoardLayout,
@@ -173,6 +175,18 @@ interface NoteRow {
   revision: number
   extra_json: string
 }
+
+interface TradeRow {
+  id: string
+  data_json: string
+  created_at: number
+  updated_at: number
+  deleted_at: number | null
+  revision: number
+}
+
+/** The settings row that holds the journal's config (JournalConfig), apart from `preferences`. */
+const JOURNAL_SETTING = 'journal'
 
 export interface DbOptions {
   now?: () => number
@@ -354,8 +368,11 @@ export class NotesDb {
     return Number((this.stmt('SELECT COUNT(*) AS n FROM notes WHERE deleted_at IS NULL').get() as { n: number }).n)
   }
 
+  /** Everything in Trash: notes and journal entries together, as the Trash panel shows them. */
   countTrash(): number {
-    return Number((this.stmt('SELECT COUNT(*) AS n FROM notes WHERE deleted_at IS NOT NULL').get() as { n: number }).n)
+    return Number(
+      (this.stmt('SELECT (SELECT COUNT(*) FROM notes WHERE deleted_at IS NOT NULL) + (SELECT COUNT(*) FROM trades WHERE deleted_at IS NOT NULL) AS n').get() as { n: number }).n
+    )
   }
 
   private linkAttachments(noteId: string, doc: RichDoc): void {
@@ -454,7 +471,10 @@ export class NotesDb {
     })
   }
 
-  /** Permanently delete trashed notes. Returns attachment rows that nothing references any more. */
+  /**
+   * Permanently delete trashed notes. Returns attachment rows that nothing references any more:
+   * an image a journal entry also uses stays.
+   */
   purgeNotes(ids: string[] | 'all'): AttachmentRow[] {
     return this.transaction(() => {
       const targets = ids === 'all' ? this.listTrash().map((n) => n.id) : ids.filter((id) => this.getNote(id)?.deletedAt != null)
@@ -466,17 +486,193 @@ export class NotesDb {
         for (const row of linked.all(id) as Array<{ attachment_id: string }>) candidates.add(row.attachment_id)
         remove.run(id)
       }
-      const stillUsed = this.stmt('SELECT 1 FROM note_attachments WHERE attachment_id = ? LIMIT 1')
-      const orphans: AttachmentRow[] = []
-      for (const attachmentId of candidates) {
-        if (stillUsed.get(attachmentId)) continue
-        const row = this.getAttachment(attachmentId)
-        if (row) {
-          orphans.push(row)
-          this.deleteAttachment(attachmentId)
-        }
+      return this.dropUnreferenced(candidates)
+    })
+  }
+
+  /** Delete the attachment records among `candidates` that nothing refers to any more, and return them. */
+  private dropUnreferenced(candidates: Iterable<string>): AttachmentRow[] {
+    const orphans: AttachmentRow[] = []
+    for (const attachmentId of candidates) {
+      if (this.isAttachmentReferenced(attachmentId)) continue
+      const row = this.getAttachment(attachmentId)
+      if (row) {
+        orphans.push(row)
+        this.deleteAttachment(attachmentId)
       }
-      return orphans
+    }
+    return orphans
+  }
+
+  // ---------------------------------------------------------------- journal entries
+
+  /**
+   * A stored entry. Its data is sanitised again on the way out, so a row written by an older
+   * version (or damaged by hand) still loads as a complete EntryData and never fails the journal.
+   */
+  private toEntry(row: TradeRow): Entry {
+    return {
+      id: row.id,
+      revision: row.revision,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      deletedAt: row.deleted_at,
+      data: sanitizeEntryData(safeJson<unknown>(row.data_json, null), row.created_at)
+    }
+  }
+
+  getEntry(id: string): Entry | null {
+    const row = this.stmt('SELECT * FROM trades WHERE id = ?').get(id) as TradeRow | undefined
+    return row ? this.toEntry(row) : null
+  }
+
+  /** Live entries, drafts included, oldest first. */
+  listLiveEntries(): Entry[] {
+    return (this.stmt('SELECT * FROM trades WHERE deleted_at IS NULL ORDER BY created_at, id').all() as unknown as TradeRow[]).map((r) => this.toEntry(r))
+  }
+
+  listTrashedEntries(): Entry[] {
+    return (this.stmt('SELECT * FROM trades WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC').all() as unknown as TradeRow[]).map((r) => this.toEntry(r))
+  }
+
+  /** Every entry, Trash included (used by backup). */
+  listAllEntries(): Entry[] {
+    return (this.stmt('SELECT * FROM trades ORDER BY created_at, id').all() as unknown as TradeRow[]).map((r) => this.toEntry(r))
+  }
+
+  countEntries(): number {
+    return Number((this.stmt('SELECT COUNT(*) AS n FROM trades').get() as { n: number }).n)
+  }
+
+  /** trade_attachments is derived: it always lists exactly the attachments of the entry's pictures. */
+  private linkEntryAttachments(entryId: string, data: EntryData): void {
+    this.stmt('DELETE FROM trade_attachments WHERE trade_id = ?').run(entryId)
+    const insert = this.stmt('INSERT OR IGNORE INTO trade_attachments (trade_id, attachment_id) VALUES (?, ?)')
+    for (const attachmentId of entryAttachmentIds(data)) insert.run(entryId, attachmentId)
+  }
+
+  /** Store a new entry. The id is made in the window; the data is sanitised here. */
+  createEntry(input: CreateEntryInput): Entry {
+    if (!isRowId(input.id)) throw new Error('Invalid entry ID.')
+    return this.transaction(() => {
+      if (this.getEntry(input.id)) throw new Error('An entry with this ID already exists.')
+      const now = this.now()
+      const data = sanitizeEntryData(input.data, now)
+      this.stmt('INSERT INTO trades (id, data_json, created_at, updated_at, revision) VALUES (?, ?, ?, ?, 1)').run(input.id, JSON.stringify(data), now, now)
+      this.linkEntryAttachments(input.id, data)
+      return this.getEntry(input.id)!
+    })
+  }
+
+  /**
+   * Save an entry, as notes are saved: the caller names the revision its edit was based on, and
+   * a save based on an older one is turned away with the stored entry instead of overwriting it.
+   */
+  saveEntry(input: SaveEntryInput): SaveEntryResult {
+    return this.transaction((): SaveEntryResult => {
+      const current = this.getEntry(input.id)
+      if (!current || current.deletedAt !== null) return { status: 'missing' }
+      if (current.revision !== input.expectedRevision) return { status: 'stale', current }
+      const now = this.now()
+      const data = sanitizeEntryData(input.data, now)
+      this.stmt('UPDATE trades SET data_json = ?, updated_at = ?, revision = revision + 1 WHERE id = ?').run(JSON.stringify(data), now, input.id)
+      this.linkEntryAttachments(input.id, data)
+      return { status: 'ok', entry: this.getEntry(input.id)! }
+    })
+  }
+
+  trashEntry(id: string): boolean {
+    return this.stmt('UPDATE trades SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL').run(this.now(), id).changes > 0
+  }
+
+  restoreEntry(id: string): Entry | null {
+    return this.transaction(() => {
+      const entry = this.getEntry(id)
+      if (!entry || entry.deletedAt === null) return null
+      this.stmt('UPDATE trades SET deleted_at = NULL WHERE id = ?').run(id)
+      return this.getEntry(id)
+    })
+  }
+
+  /**
+   * Permanently remove the unsent text of the box once it holds nothing. Refuses anything else:
+   * an entry that was sent, or one that still has a word or a picture, can only go by way of Trash.
+   */
+  discardEmptyEntry(id: string): boolean {
+    return this.transaction(() => {
+      const entry = this.getEntry(id)
+      if (!entry) return true
+      if (!entry.data.draft || !isEmptyEntry(entry.data)) return false
+      this.stmt('DELETE FROM trades WHERE id = ?').run(id)
+      return true
+    })
+  }
+
+  /** Permanently delete trashed entries. Returns attachment rows that nothing references any more. */
+  purgeEntries(ids: string[] | 'all'): AttachmentRow[] {
+    return this.transaction(() => {
+      const trashed = this.stmt('SELECT id FROM trades WHERE deleted_at IS NOT NULL').all() as Array<{ id: string }>
+      const wanted = ids === 'all' ? null : new Set(ids)
+      const targets = trashed.map((r) => r.id).filter((id) => wanted === null || wanted.has(id))
+      if (targets.length === 0) return []
+      const candidates = new Set<string>()
+      const linked = this.stmt('SELECT attachment_id FROM trade_attachments WHERE trade_id = ?')
+      const remove = this.stmt('DELETE FROM trades WHERE id = ?')
+      for (const id of targets) {
+        for (const row of linked.all(id) as Array<{ attachment_id: string }>) candidates.add(row.attachment_id)
+        remove.run(id)
+      }
+      return this.dropUnreferenced(candidates)
+    })
+  }
+
+  // ---------------------------------------------------------------- journal config
+
+  /** The journal's config. What is missing or unreadable is what a new journal starts with. */
+  getJournalConfig(): JournalConfig {
+    return sanitizeJournalConfig(this.getSetting<unknown>(JOURNAL_SETTING))
+  }
+
+  /** Ids of the accounts that any entry, live or trashed, has a leg on. */
+  accountIdsInUse(): Set<string> {
+    const used = new Set<string>()
+    try {
+      const rows = this.stmt(
+        `SELECT DISTINCT json_extract(leg.value, '$.accountId') AS id FROM trades, json_each(trades.data_json, '$.legs') AS leg`
+      ).all() as Array<{ id: unknown }>
+      for (const row of rows) if (typeof row.id === 'string') used.add(row.id)
+    } catch {
+      // A row whose JSON was damaged by hand stops the query above; read the entries one by one instead.
+      used.clear()
+      for (const entry of this.listAllEntries()) for (const leg of entry.data.legs) if (leg.accountId) used.add(leg.accountId)
+    }
+    return used
+  }
+
+  /**
+   * Store the config. An account the request leaves out while an entry (live or trashed) still
+   * has a leg on it is kept as it was, and named in `keptAccountIds`: old results must never
+   * lose the account they belong to. Archiving is how such an account leaves the pickers.
+   */
+  saveJournalConfig(input: unknown): SaveConfigResult {
+    return this.transaction(() => {
+      const before = this.getJournalConfig()
+      let config = sanitizeJournalConfig(input)
+      const sent = new Set(config.accounts.map((a) => a.id))
+      const removed = before.accounts.filter((a) => !sent.has(a.id))
+      let kept: Account[] = []
+      if (removed.length > 0) {
+        const used = this.accountIdsInUse()
+        kept = removed.filter((a) => used.has(a.id))
+      }
+      if (kept.length > 0) {
+        // Sanitised again from what was sent, so a group that still lists a kept account keeps it.
+        // The kept accounts go last, with room made for them under the cap.
+        const raw = typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {}
+        config = sanitizeJournalConfig({ ...raw, accounts: [...config.accounts.slice(0, MAX_ACCOUNTS - kept.length), ...kept] })
+      }
+      this.setSetting(JOURNAL_SETTING, config)
+      return { config, keptAccountIds: kept.map((a) => a.id) }
     })
   }
 
@@ -591,11 +787,21 @@ export class NotesDb {
     return (this.stmt('SELECT * FROM attachments ORDER BY created_at').all() as Array<Record<string, unknown>>).map(toAttachmentRow)
   }
 
-  /** Attachment records that no note (live or trashed) refers to. */
-  unreferencedAttachments(): AttachmentRow[] {
+  /**
+   * Whether a note or a journal entry, live or trashed, still uses this image. The one place
+   * that decides it: purging, startup housekeeping and backup export all ask here.
+   */
+  isAttachmentReferenced(id: string): boolean {
     return (
-      this.stmt('SELECT * FROM attachments WHERE id NOT IN (SELECT attachment_id FROM note_attachments)').all() as Array<Record<string, unknown>>
-    ).map(toAttachmentRow)
+      this.stmt(
+        `SELECT EXISTS (SELECT 1 FROM note_attachments WHERE attachment_id = ?1) OR EXISTS (SELECT 1 FROM trade_attachments WHERE attachment_id = ?1) AS used`
+      ).get(id) as { used: number }
+    ).used === 1
+  }
+
+  /** Attachment records that no note and no journal entry (live or trashed) refers to. */
+  unreferencedAttachments(): AttachmentRow[] {
+    return this.listAttachments().filter((row) => !this.isAttachmentReferenced(row.id))
   }
 
   deleteAttachment(id: string): void {
@@ -645,10 +851,33 @@ export class NotesDb {
     this.linkAttachments(note.id, content)
   }
 
-  /** Remove every note, pin, layout row and attachment record. Settings are left alone. */
+  /** Insert an entry from a backup with its own times and revision. Its data is sanitised again here. */
+  insertImportedEntry(entry: Entry): void {
+    const data = sanitizeEntryData(entry.data, entry.createdAt)
+    this.stmt('INSERT INTO trades (id, data_json, created_at, updated_at, deleted_at, revision) VALUES (?, ?, ?, ?, ?, ?)').run(
+      entry.id,
+      JSON.stringify(data),
+      entry.createdAt,
+      entry.updatedAt,
+      entry.deletedAt,
+      Math.max(1, Math.trunc(entry.revision) || 1)
+    )
+    this.linkEntryAttachments(entry.id, data)
+  }
+
+  /** Put a whole config in place (used by import). Unlike a save from the window, nothing is held back. */
+  replaceJournalConfig(config: unknown): JournalConfig {
+    const next = sanitizeJournalConfig(config)
+    this.setSetting(JOURNAL_SETTING, next)
+    return next
+  }
+
+  /** Remove every note, pin, layout row, journal entry and attachment record. Settings are left alone. */
   clearCollection(): void {
     this.transaction(() => {
-      this.db.exec('DELETE FROM pins; DELETE FROM board_slots; DELETE FROM board_rows; DELETE FROM note_attachments; DELETE FROM notes; DELETE FROM attachments;')
+      this.db.exec(
+        'DELETE FROM pins; DELETE FROM board_slots; DELETE FROM board_rows; DELETE FROM note_attachments; DELETE FROM notes; DELETE FROM trade_attachments; DELETE FROM trades; DELETE FROM attachments;'
+      )
     })
   }
 

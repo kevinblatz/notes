@@ -2,8 +2,13 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { defaultJournalConfig } from '@shared/trades/defaults'
+import { sanitizeEntryData } from '@shared/trades/sanitize'
+import type { Account, EntryData, JournalConfig, Leg, Shot } from '@shared/trades/types'
+import type { RichDoc } from '@shared/types'
 import { NotesDb, SCHEMA_VERSION } from '../../../src/main/store/db'
-import { cleanupTempDirs, tempDir, text } from '../helpers'
+import { entryTrashLabel, Library, ORPHAN_GRACE_MS } from '../../../src/main/store/library'
+import { cleanupTempDirs, makePng, tempDir, text } from '../helpers'
 
 afterEach(cleanupTempDirs)
 
@@ -101,5 +106,388 @@ describe('schema version 2', () => {
     const dir = tempDir()
     new NotesDb(join(dir, 'notes.db')).close()
     expect(existsSync(join(dir, 'backups'))).toBe(false)
+  })
+})
+
+// ---------------------------------------------------------------- entries
+
+const NOW = Date.UTC(2026, 10, 19, 15, 0)
+const entryId = (n: number): string => `entry-${String(n).padStart(8, '0')}`
+const noteId = (n: number): string => `note-${String(n).padStart(8, '0')}`
+const atEnd = { kind: 'row' as const, index: 9999 }
+const RED = makePng(8, 6, [200, 30, 30])
+const GREEN = makePng(4, 4, [30, 200, 30])
+
+/** A complete entry holding only what is given. */
+const entry = (over: Partial<EntryData> = {}): EntryData => sanitizeEntryData({ day: '2026-11-19', loggedAt: NOW, ...over }, NOW)
+const shot = (id: string, attachmentId: string, over: Partial<Shot> = {}): Shot => ({ id, attachmentId, role: 'entry', caption: '', width: null, height: null, ...over })
+const leg = (id: string, accountId: string, over: Partial<Leg> = {}): Leg => ({ id, accountId, unnamed: null, contracts: null, instrument: null, status: 'taken', netCents: null, netFrom: null, feesCents: null, ...over })
+const account = (id: string, name: string, over: Partial<Account> = {}): Account => ({ id, name, firm: '', kind: 'evaluation', sizeCents: null, color: 'blue', archived: false, ...over })
+const imageNote = (attachmentId: string): RichDoc => ({ type: 'doc', content: [{ type: 'noteImage', attrs: { attachmentId, width: 100, caption: '', naturalWidth: 8, naturalHeight: 6 } }] })
+
+/** A library whose clock moves one second on every reading, so every write has its own time. */
+function ticking(dir = tempDir()): Library {
+  let now = NOW
+  return new Library(dir, { now: () => (now += 1000) })
+}
+
+describe('journal entries', () => {
+  it('creates, saves, and turns away a save based on an older revision', () => {
+    const lib = ticking()
+    const { entry: created } = lib.createEntry({ id: entryId(1), data: entry({ rawText: 'took mes long', draft: true }) })
+    expect(created).toMatchObject({ id: entryId(1), revision: 1, deletedAt: null, createdAt: NOW + 1000, updatedAt: NOW + 1000 })
+    expect(created.data).toEqual(entry({ rawText: 'took mes long', draft: true }))
+
+    const saved = lib.saveEntry({ id: entryId(1), expectedRevision: 1, data: entry({ rawText: 'took mes long at 6104.25', instrument: 'MES', direction: 'long', entryPrice: 610425 }) })
+    expect(saved.status).toBe('ok')
+    if (saved.status !== 'ok') throw new Error('unreachable')
+    expect(saved.entry).toMatchObject({ revision: 2, createdAt: NOW + 1000, updatedAt: NOW + 2000 })
+    expect(saved.entry.data).toMatchObject({ draft: false, instrument: 'MES', direction: 'long', entryPrice: 610425, rawText: 'took mes long at 6104.25' })
+
+    // A second window state still on revision 1 does not overwrite the newer text.
+    const stale = lib.saveEntry({ id: entryId(1), expectedRevision: 1, data: entry({ rawText: 'older words' }) })
+    expect(stale).toEqual({ status: 'stale', current: saved.entry })
+    expect(lib.loadJournal().entries).toEqual([saved.entry])
+
+    // Retrying on the current revision goes through.
+    expect(lib.saveEntry({ id: entryId(1), expectedRevision: 2, data: entry({ rawText: 'older words' }) })).toMatchObject({ status: 'ok', entry: { revision: 3 } })
+    lib.close()
+  })
+
+  it('reports an entry that is gone or in Trash as missing', () => {
+    const lib = ticking()
+    expect(lib.saveEntry({ id: entryId(9), expectedRevision: 1, data: entry({ rawText: 'x' }) })).toEqual({ status: 'missing' })
+    lib.createEntry({ id: entryId(1), data: entry({ rawText: 'x' }) })
+    lib.trashEntry(entryId(1))
+    expect(lib.saveEntry({ id: entryId(1), expectedRevision: 1, data: entry({ rawText: 'y' }) })).toEqual({ status: 'missing' })
+    expect(lib.db.getEntry(entryId(1))!.data.rawText).toBe('x')
+    lib.close()
+  })
+
+  it('refuses a second entry under the same id, and an id that is not one', () => {
+    const lib = ticking()
+    lib.createEntry({ id: entryId(1), data: entry({ rawText: 'first' }) })
+    expect(() => lib.createEntry({ id: entryId(1), data: entry({ rawText: 'second' }) })).toThrow(/already exists/)
+    expect(() => lib.createEntry({ id: '../x', data: entry() })).toThrow(/Invalid entry ID/)
+    expect(lib.loadJournal().entries.map((e) => e.data.rawText)).toEqual(['first'])
+    lib.close()
+  })
+
+  it('sanitises what the window sends on create and on save', () => {
+    const lib = ticking()
+    const junk = { ...entry({ rawText: 'kept' }), entryPrice: 1e15, net: 5, legs: [{ id: 'bad id', accountId: 'a' }], shots: [{ id: 's', attachmentId: '../x' }] } as unknown as EntryData
+    expect(lib.createEntry({ id: entryId(1), data: junk }).entry.data).toEqual(entry({ rawText: 'kept' }))
+    const saved = lib.saveEntry({ id: entryId(1), expectedRevision: 1, data: junk })
+    expect(saved.status === 'ok' && saved.entry.data).toEqual(entry({ rawText: 'kept' }))
+    lib.close()
+  })
+
+  it('discards only a draft that holds nothing', () => {
+    const lib = ticking()
+    const image = lib.importImage({ bytes: RED, name: null, width: 8, height: 6, preview: null })
+    lib.createEntry({ id: entryId(1), data: entry({ draft: true }) })
+    lib.createEntry({ id: entryId(2), data: entry({ draft: true, rawText: 'half a thought' }) })
+    lib.createEntry({ id: entryId(3), data: entry({ draft: true, shots: [shot('s1', image.id)] }) })
+    lib.createEntry({ id: entryId(4), data: entry({ draft: false }) })
+    lib.createEntry({ id: entryId(5), data: entry({ draft: true, rawText: '  \n ' }) })
+
+    expect(lib.discardEntry(entryId(1))).toEqual({ discarded: true })
+    expect(lib.discardEntry(entryId(2))).toEqual({ discarded: false })
+    expect(lib.discardEntry(entryId(3))).toEqual({ discarded: false })
+    // An entry that was sent is never thrown away here, even when it is empty.
+    expect(lib.discardEntry(entryId(4))).toEqual({ discarded: false })
+    expect(lib.discardEntry(entryId(5))).toEqual({ discarded: true })
+    // Already gone is as good as discarded.
+    expect(lib.discardEntry(entryId(1))).toEqual({ discarded: true })
+    expect(lib.loadJournal().entries.map((e) => e.id)).toEqual([entryId(2), entryId(3), entryId(4)])
+    // A discarded draft leaves nothing in Trash.
+    expect(lib.listTrash()).toEqual([])
+    lib.close()
+  })
+
+  it('keeps an entry that is only words, and one that is only a picture, across a restart', () => {
+    const dir = tempDir()
+    const lib = ticking(dir)
+    const image = lib.importImage({ bytes: RED, name: 'chart.png', width: 8, height: 6, preview: null })
+    const words = entry({ rawText: 'Not the greatest feeling day but up 1400 pnl across 3 accounts. All evals.' })
+    const picture = entry({ shots: [shot('shot-1', image.id, { role: 'before', caption: 'NY open', width: 8, height: 6 })] })
+    lib.createEntry({ id: entryId(1), data: words })
+    lib.createEntry({ id: entryId(2), data: picture })
+    lib.close()
+
+    const reopened = new Library(dir)
+    const entries = reopened.loadJournal().entries
+    expect(entries.map((e) => e.data)).toEqual([words, picture])
+    // Nothing was filled in on the way: every fact of both is still empty.
+    for (const stored of entries) expect(stored.data).toMatchObject({ instrument: null, direction: null, outcome: null, r: null, legs: [], rules: [], entryMin: null })
+    reopened.close()
+  })
+
+  it('loads live entries oldest first, drafts included, and leaves trashed ones out', () => {
+    const lib = ticking()
+    lib.createEntry({ id: entryId(2), data: entry({ rawText: 'first made' }) })
+    lib.createEntry({ id: entryId(1), data: entry({ rawText: 'second made', draft: true }) })
+    lib.createEntry({ id: entryId(3), data: entry({ rawText: 'trashed' }) })
+    lib.trashEntry(entryId(3))
+    expect(lib.loadJournal().entries.map((e) => e.data.rawText)).toEqual(['first made', 'second made'])
+    lib.close()
+  })
+
+  it('still loads an entry whose stored JSON is damaged', () => {
+    const dir = tempDir()
+    const lib = ticking(dir)
+    lib.createEntry({ id: entryId(1), data: entry({ rawText: 'fine' }) })
+    lib.createEntry({ id: entryId(2), data: entry({ rawText: 'to be damaged', legs: [leg('l1', 'acct-1')] }) })
+    lib.saveJournalConfig({ ...defaultJournalConfig(), accounts: [account('acct-1', 'Eval 1')] })
+    lib.close()
+    const raw = new DatabaseSync(join(dir, 'notes.db'))
+    raw.prepare(`UPDATE trades SET data_json = '{broken' WHERE id = ?`).run(entryId(2))
+    raw.close()
+    const reopened = new Library(dir)
+    const entries = reopened.loadJournal().entries
+    expect(entries.map((e) => e.id)).toEqual([entryId(1), entryId(2)])
+    expect(entries[1]!.data).toMatchObject({ rawText: '', legs: [], draft: false })
+    // The account check falls back to reading entries one by one and still answers.
+    expect(reopened.saveJournalConfig({ ...defaultJournalConfig(), accounts: [] }).keptAccountIds).toEqual([])
+    reopened.close()
+  })
+})
+
+describe('trash covers notes and entries', () => {
+  it('lists both kinds newest first and counts both', () => {
+    const lib = ticking()
+    const image = lib.importImage({ bytes: RED, name: null, width: 8, height: 6, preview: null })
+    lib.createNote({ id: noteId(1), title: 'A note', content: text('note words'), tags: [], placement: atEnd })
+    lib.createNote({ id: noteId(2), title: null, content: text('later note'), tags: [], placement: atEnd })
+    lib.createEntry({ id: entryId(1), data: entry({ rawText: '  took mes long\tat the open\nsecond line', shots: [shot('s1', image.id), shot('s2', image.id)] }) })
+    lib.createEntry({ id: entryId(2), data: entry({ day: '2026-11-20', shots: [shot('s1', image.id)] }) })
+    expect(lib.layoutState().trashCount).toBe(0)
+
+    expect(lib.trashEntry(entryId(1))).toEqual({ trashCount: 1 })
+    expect(lib.trashNote(noteId(1)).trashCount).toBe(2)
+    expect(lib.trashEntry(entryId(2))).toEqual({ trashCount: 3 })
+    expect(lib.trashNote(noteId(2)).trashCount).toBe(4)
+    // Trashing twice changes nothing.
+    expect(lib.trashEntry(entryId(2))).toEqual({ trashCount: 4 })
+
+    expect(lib.listTrash().map(({ deletedAt: _d, ...rest }) => rest)).toEqual([
+      { id: noteId(2), kind: 'note', label: 'later note', snippet: 'later note', imageCount: 0 },
+      { id: entryId(2), kind: 'entry', label: 'Fri Nov 20 · Picture only', snippet: '', imageCount: 1 },
+      { id: noteId(1), kind: 'note', label: 'A note', snippet: 'note words', imageCount: 0 },
+      { id: entryId(1), kind: 'entry', label: 'Thu Nov 19 · took mes long at the open', snippet: 'took mes long at the open second line', imageCount: 2 }
+    ])
+    lib.close()
+  })
+
+  it('names a trashed entry by its day and how its paragraph starts', () => {
+    expect(entryTrashLabel(entry({ rawText: 'up 1400 across 3 accounts' }))).toBe('Thu Nov 19 · up 1400 across 3 accounts')
+    expect(entryTrashLabel(entry({ day: '2026-01-05', rawText: 'w'.repeat(200) }))).toHaveLength(80)
+    expect(entryTrashLabel(entry({ day: '2026-01-05', rawText: 'w'.repeat(200) })).endsWith('…')).toBe(true)
+    expect(entryTrashLabel(entry({ day: '2026-03-02' }))).toBe('Mon Mar 2')
+  })
+
+  it('restores an entry with everything it held', () => {
+    const lib = ticking()
+    const data = entry({ rawText: 'back again', instrument: 'NQ', legs: [leg('l1', 'acct-1', { netCents: 48000, netFrom: 'typed' })] })
+    lib.createEntry({ id: entryId(1), data })
+    lib.trashEntry(entryId(1))
+    expect(lib.loadJournal().entries).toEqual([])
+    const restored = lib.restoreEntry(entryId(1))
+    expect(restored).toMatchObject({ trashCount: 0, entry: { id: entryId(1), deletedAt: null, revision: 1 } })
+    expect(restored!.entry.data).toEqual(data)
+    expect(lib.loadJournal().entries).toEqual([restored!.entry])
+    // Nothing to restore: a live entry, or an id that was never there.
+    expect(lib.restoreEntry(entryId(1))).toBeNull()
+    expect(lib.restoreEntry(entryId(7))).toBeNull()
+    lib.close()
+  })
+
+  it('purges chosen ids of either kind, and everything with "all"', () => {
+    const lib = ticking()
+    for (const n of [1, 2, 3]) lib.createNote({ id: noteId(n), title: `n${n}`, content: text('x'), tags: [], placement: atEnd })
+    for (const n of [1, 2, 3]) lib.createEntry({ id: entryId(n), data: entry({ rawText: `e${n}` }) })
+    for (const n of [1, 2]) {
+      lib.trashNote(noteId(n))
+      lib.trashEntry(entryId(n))
+    }
+    // A live entry named in the list is not touched.
+    expect(lib.purge([noteId(1), entryId(1), entryId(3)]).trashCount).toBe(2)
+    expect(lib.listTrash().map((t) => t.id).sort()).toEqual([entryId(2), noteId(2)])
+    expect(lib.loadJournal().entries.map((e) => e.id)).toEqual([entryId(3)])
+    expect(lib.purge('all').trashCount).toBe(0)
+    expect(lib.listTrash()).toEqual([])
+    expect(lib.db.getEntry(entryId(2))).toBeNull()
+    expect(lib.listLive().map((n) => n.id)).toEqual([noteId(3)])
+    lib.close()
+  })
+})
+
+describe('pictures shared between notes and entries', () => {
+  const fileOf = (lib: Library, id: string): string | null => {
+    const row = lib.getAttachment(id)
+    return row ? lib.attachments.originalPath(row) : null
+  }
+
+  it('keeps an image a note and an entry share until both are purged, whichever goes first', () => {
+    for (const first of ['note', 'entry'] as const) {
+      const lib = ticking()
+      const image = lib.importImage({ bytes: RED, name: null, width: 8, height: 6, preview: null })
+      const path = fileOf(lib, image.id)!
+      lib.createNote({ id: noteId(1), title: null, content: imageNote(image.id), tags: [], placement: atEnd })
+      // "Log as a trade" reuses the note's attachment id: no copy is made.
+      lib.createEntry({ id: entryId(1), data: entry({ shots: [shot('s1', image.id)], noteIds: [noteId(1)] }) })
+      lib.trashNote(noteId(1))
+      lib.trashEntry(entryId(1))
+
+      lib.purge([first === 'note' ? noteId(1) : entryId(1)])
+      expect(lib.getAttachment(image.id), `after purging the ${first}`).not.toBeNull()
+      expect(existsSync(path)).toBe(true)
+      expect(lib.db.isAttachmentReferenced(image.id)).toBe(true)
+
+      lib.purge([first === 'note' ? entryId(1) : noteId(1)])
+      expect(lib.getAttachment(image.id)).toBeNull()
+      expect(existsSync(path)).toBe(false)
+      lib.close()
+    }
+  })
+
+  it('removes a shared image when the note and the entry are purged together', () => {
+    const lib = ticking()
+    const image = lib.importImage({ bytes: RED, name: null, width: 8, height: 6, preview: null })
+    const path = fileOf(lib, image.id)!
+    lib.createNote({ id: noteId(1), title: null, content: imageNote(image.id), tags: [], placement: atEnd })
+    lib.createEntry({ id: entryId(1), data: entry({ shots: [shot('s1', image.id)] }) })
+    lib.trashNote(noteId(1))
+    lib.trashEntry(entryId(1))
+    lib.purge('all')
+    expect(lib.getAttachment(image.id)).toBeNull()
+    expect(existsSync(path)).toBe(false)
+    lib.close()
+  })
+
+  it('keeps an image while a live note or a live entry still shows it', () => {
+    const lib = ticking()
+    const image = lib.importImage({ bytes: RED, name: null, width: 8, height: 6, preview: null })
+    lib.createNote({ id: noteId(1), title: null, content: imageNote(image.id), tags: [], placement: atEnd })
+    lib.createEntry({ id: entryId(1), data: entry({ shots: [shot('s1', image.id)] }) })
+    lib.createEntry({ id: entryId(2), data: entry({ shots: [shot('s1', image.id)] }) })
+    lib.trashNote(noteId(1))
+    lib.trashEntry(entryId(1))
+    lib.purge('all')
+    expect(existsSync(fileOf(lib, image.id)!)).toBe(true)
+    lib.close()
+  })
+
+  it('never collects an image only an entry uses, live or trashed, and collects it once the entry lets go', () => {
+    const lib = ticking()
+    const kept = lib.importImage({ bytes: RED, name: null, width: 8, height: 6, preview: null })
+    const trashed = lib.importImage({ bytes: GREEN, name: null, width: 4, height: 4, preview: null })
+    lib.createEntry({ id: entryId(1), data: entry({ shots: [shot('s1', kept.id)] }) })
+    lib.createEntry({ id: entryId(2), data: entry({ shots: [shot('s1', trashed.id)] }) })
+    lib.trashEntry(entryId(2))
+
+    const later = NOW + 10 * ORPHAN_GRACE_MS
+    expect(lib.db.unreferencedAttachments()).toEqual([])
+    expect(lib.collectGarbage(later)).toEqual({ removed: 0, waiting: 0 })
+    expect(lib.collectGarbage(later + ORPHAN_GRACE_MS)).toEqual({ removed: 0, waiting: 0 })
+    expect(existsSync(fileOf(lib, kept.id)!)).toBe(true)
+    expect(existsSync(fileOf(lib, trashed.id)!)).toBe(true)
+
+    // The picture is taken off the entry: trade_attachments follows the save, and the image
+    // is now unused. It waits out the grace period like any other.
+    const path = fileOf(lib, kept.id)!
+    expect(lib.saveEntry({ id: entryId(1), expectedRevision: 1, data: entry({ rawText: 'picture removed' }) }).status).toBe('ok')
+    expect(lib.db.unreferencedAttachments().map((row) => row.id)).toEqual([kept.id])
+    expect(lib.collectGarbage(later)).toEqual({ removed: 0, waiting: 1 })
+    expect(lib.collectGarbage(later + ORPHAN_GRACE_MS)).toEqual({ removed: 1, waiting: 0 })
+    expect(existsSync(path)).toBe(false)
+    expect(existsSync(fileOf(lib, trashed.id)!)).toBe(true)
+    lib.close()
+  })
+
+  it('rewrites trade_attachments with every save', () => {
+    const dir = tempDir()
+    const lib = ticking(dir)
+    const a = lib.importImage({ bytes: RED, name: null, width: 8, height: 6, preview: null })
+    const b = lib.importImage({ bytes: GREEN, name: null, width: 4, height: 4, preview: null })
+    lib.createEntry({ id: entryId(1), data: entry({ shots: [shot('s1', a.id), shot('s2', a.id)] }) })
+    lib.saveEntry({ id: entryId(1), expectedRevision: 1, data: entry({ shots: [shot('s2', a.id), shot('s3', b.id)] }) })
+    lib.saveEntry({ id: entryId(1), expectedRevision: 2, data: entry({ shots: [shot('s3', b.id)] }) })
+    lib.close()
+    const raw = new DatabaseSync(join(dir, 'notes.db'))
+    expect(raw.prepare('SELECT trade_id, attachment_id FROM trade_attachments').all()).toEqual([{ trade_id: entryId(1), attachment_id: b.id }])
+    raw.close()
+  })
+})
+
+describe('journal config', () => {
+  it('is what a new journal starts with until something is saved', () => {
+    const lib = ticking()
+    expect(lib.loadJournal()).toEqual({ entries: [], config: defaultJournalConfig() })
+    lib.close()
+  })
+
+  it('is stored sanitised, apart from the preferences, and survives a restart', () => {
+    const dir = tempDir()
+    const lib = ticking(dir)
+    lib.setPreferences({ fontSize: 19 })
+    const sent = { ...defaultJournalConfig(), profile: { name: ' Kev ', timeZone: 'Nowhere/Land', breakevenBandR100: 15, tradingWindow: null }, accounts: [account('acct-1', 'Eval 1'), { id: 'bad id', name: 'x', kind: 'evaluation' }], secret: 1 }
+    const result = lib.saveJournalConfig(sent)
+    expect(result.keptAccountIds).toEqual([])
+    expect(result.config.profile).toEqual({ name: 'Kev', timeZone: 'America/New_York', breakevenBandR100: 15, tradingWindow: null })
+    expect(result.config.accounts).toEqual([account('acct-1', 'Eval 1')])
+    expect(result.config).not.toHaveProperty('secret')
+    lib.close()
+
+    const reopened = new Library(dir)
+    expect(reopened.getJournalConfig()).toEqual(result.config)
+    expect(reopened.getPreferences().fontSize).toBe(19)
+    reopened.close()
+  })
+
+  it('fills in the parts a stored config is missing', () => {
+    const lib = ticking()
+    lib.db.setSetting('journal', { profile: { name: 'Kev' }, accounts: [account('acct-1', 'Eval 1')] })
+    const config = lib.getJournalConfig()
+    expect(config.profile).toEqual({ ...defaultJournalConfig().profile, name: 'Kev' })
+    expect(config.accounts).toEqual([account('acct-1', 'Eval 1')])
+    expect(config.windows).toEqual(defaultJournalConfig().windows)
+    expect(config.ui).toEqual(defaultJournalConfig().ui)
+    lib.db.setSetting('journal', 'not a config')
+    expect(lib.getJournalConfig()).toEqual(defaultJournalConfig())
+    lib.close()
+  })
+
+  it('keeps an account while any entry, live or trashed, has a leg on it', () => {
+    const lib = ticking()
+    const accounts = [account('acct-1', 'Eval 1'), account('acct-2', 'Eval 2', { firm: 'Apex' }), account('acct-3', 'Eval 3'), account('acct-4', 'Never used')]
+    const withAccounts: JournalConfig = { ...defaultJournalConfig(), accounts, groups: [{ id: 'grp-1', name: 'Evals', members: [{ accountId: 'acct-2', contracts: 2 }, { accountId: 'acct-4', contracts: 1 }] }] }
+    expect(lib.saveJournalConfig(withAccounts)).toEqual({ config: withAccounts, keptAccountIds: [] })
+
+    lib.createEntry({ id: entryId(1), data: entry({ rawText: 'live', legs: [leg('l1', 'acct-1'), leg('l2', 'acct-2')] }) })
+    lib.createEntry({ id: entryId(2), data: entry({ rawText: 'in trash', legs: [leg('l1', 'acct-3', { status: 'skipped' })] }) })
+    lib.trashEntry(entryId(2))
+
+    // The request drops every account. The three in use stay exactly as they were stored.
+    const emptied = lib.saveJournalConfig({ ...withAccounts, accounts: [] })
+    expect(emptied.keptAccountIds).toEqual(['acct-1', 'acct-2', 'acct-3'])
+    expect(emptied.config.accounts).toEqual(accounts.slice(0, 3))
+    // The group keeps its member that is still there and loses the one that went.
+    expect(emptied.config.groups).toEqual([{ id: 'grp-1', name: 'Evals', members: [{ accountId: 'acct-2', contracts: 2 }] }])
+    expect(lib.getJournalConfig()).toEqual(emptied.config)
+
+    // Archiving is allowed, and so is renaming: only removal is held back.
+    const archived = lib.saveJournalConfig({ ...emptied.config, accounts: emptied.config.accounts.map((a) => ({ ...a, archived: true, name: `${a.name} (old)` })) })
+    expect(archived.keptAccountIds).toEqual([])
+    expect(archived.config.accounts.map((a) => [a.name, a.archived])).toEqual([['Eval 1 (old)', true], ['Eval 2 (old)', true], ['Eval 3 (old)', true]])
+
+    // Once no entry is left on it, live or trashed, an account can go.
+    lib.purge([entryId(2)])
+    const after = lib.saveJournalConfig({ ...archived.config, accounts: archived.config.accounts.filter((a) => a.id !== 'acct-3') })
+    expect(after.keptAccountIds).toEqual([])
+    expect(after.config.accounts.map((a) => a.id)).toEqual(['acct-1', 'acct-2'])
+    const still = lib.saveJournalConfig({ ...after.config, accounts: [] })
+    expect(still.keptAccountIds).toEqual(['acct-1', 'acct-2'])
+    lib.close()
   })
 })
