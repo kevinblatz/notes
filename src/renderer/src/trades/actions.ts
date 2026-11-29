@@ -1,0 +1,767 @@
+/**
+ * Everything the Trades tab can do. Views call these; they never talk to the main process
+ * directly and never set the store themselves.
+ *
+ * CONTRACT for the views (stage B):
+ *
+ *   ensureJournalLoaded()            fetch the journal once; false when it could not be (retry by calling again).
+ *   createEntry(data)                a new entry, shown at once; returns it. `whenSaved(id)` tells when it is stored.
+ *   updateEntry(id, recipe, opts)    THE way to change an entry (the draft included): `recipe` gets the current
+ *                                    EntryData and returns the next (return the same object for "no change").
+ *                                    Shown at once, written in order, rolled back with a toast when the write
+ *                                    fails. `opts.undoLabel` makes it one Ctrl+Z step ("Filled 10 from your words").
+ *   draftText() / setDraftText(t)    the box's unsent words. The draft entry is made on the first non-empty
+ *                                    change, written as he types (450 ms pause, 1500 ms at most) and thrown
+ *                                    away again when it holds nothing. It survives hiding, quitting and a crash.
+ *   updateDraft(recipe)              change the draft (made if there is none): pictures, One trade | Several.
+ *   submitDraft({ text, recipe })    Enter in the box: the draft becomes an entry (`draft: false`, logged now).
+ *                                    `recipe` runs in the same step (the reader's fills). Null when there is
+ *                                    nothing to save or the write failed: keep the words in the box then.
+ *   trashEntry(id) / restoreEntry(id) / undoJournal()
+ *   saveConfig(recipe)               change the JournalConfig (lists, accounts, rules, profile, saved views).
+ *   setUi(patch) and the setters under "the lens and the arrangement": remembered, written after a pause.
+ *   openEntry / openDay / openStudy / openCompare / backPage / closePages / showInLog(filters)
+ *   openSetup(section) / closeSetup()
+ *   addShots(files, target)          pictures onto an entry or the draft; role on arrival by spec 5.
+ *   attachSnapshot(meta)             the app's own chart snapshot, when the box or an entry page is open.
+ *   exportCsv(ids)                   the entries given, in that order, through the save dialog.
+ *   focusBox()                       caret into the inline box (it must carry data-capture-input="inline").
+ *   inlineBoxDone()                  pass as the inline CaptureBox's onDone: gives the keyboard back to the
+ *                                    chart when the box was reached by the global hotkey.
+ */
+import { markOf } from '@shared/trades/math'
+import { entriesToCsv } from '@shared/trades/csv'
+import { isLive } from '@shared/trades/query'
+import { newEntryData } from '@shared/trades/reader/apply'
+import { isEmptyEntry, MAX_SHOTS } from '@shared/trades/sanitize'
+import { tradingDayAt } from '@shared/trades/time'
+import type {
+  Arrangement,
+  DayKey,
+  Entry,
+  EntryData,
+  Filter,
+  JournalConfig,
+  JournalUi,
+  Lens,
+  Period,
+  Scope,
+  Shot,
+  ShotRole,
+  StatsPage,
+  TradesViewKey
+} from '@shared/trades/types'
+import { api } from '../lib/api'
+import { newId } from '../lib/ids'
+import { importImageFile } from '../lib/images'
+import { announce, registerFlusher, reportUnsavedFrom, toast } from '../state/actions'
+import { endInlineTyping } from '../state/hotkeys'
+import { cleanMessage, DEBOUNCE_MS, MAX_WAIT_MS } from '../state/saver'
+import { appNow, getState, setState } from '../state/store'
+import { lastEntryWithLegs } from './select'
+import { clearTrades, entryById, getTrades, MAX_JOURNAL_UNDO, setTrades, topPage, type JournalUndo, type SetupSection, type TradesPage } from './store'
+
+/** Counts resets: an answer that arrives for the journal as it was before an import is dropped. */
+let epoch = 0
+
+function errorToast(prefix: string, error: unknown): void {
+  toast(`${prefix} ${cleanMessage(error)}`, { kind: 'error', duration: 9000 })
+}
+
+// ---------------------------------------------------------------- loading
+
+let loading: Promise<boolean> | null = null
+let flusherOff: (() => void) | null = null
+
+/** Fetch the journal on first use. Resolves false when it could not be fetched (the tab says so and offers to try again). */
+export function ensureJournalLoaded(): Promise<boolean> {
+  if (getTrades().loaded) return Promise.resolve(true)
+  if (!loading) {
+    const mine: Promise<boolean> = load().finally(() => {
+      if (loading === mine) loading = null
+    })
+    loading = mine
+  }
+  return loading
+}
+
+async function load(): Promise<boolean> {
+  const started = epoch
+  try {
+    const snapshot = await api.loadJournal()
+    if (started !== epoch) return false
+    const entries: Record<string, Entry> = {}
+    let draft: Entry | null = null
+    for (const entry of snapshot.entries) {
+      if (!entry.data.draft) entries[entry.id] = entry
+      // There is one box, so one draft: the newest. (An older one stays stored and out of every view.)
+      else if (!draft || entry.updatedAt > draft.updatedAt) draft = entry
+    }
+    setTrades({ loaded: true, loadError: null, entries, draft, config: snapshot.config })
+    configStored = snapshot.config
+    flusherOff ??= registerFlusher(flushJournal)
+    return true
+  } catch (error) {
+    if (started === epoch) setTrades({ loadError: cleanMessage(error) })
+    return false
+  }
+}
+
+/** An import replaced or extended the journal: forget what the window held and fetch it again if it was in use. */
+export async function resetJournal(): Promise<void> {
+  const inUse = getTrades().loaded || loading !== null
+  epoch++
+  loading = null
+  lanes.clear()
+  pendingText = null
+  if (draftTimer !== null) window.clearTimeout(draftTimer)
+  if (uiTimer !== null) window.clearTimeout(uiTimer)
+  draftTimer = uiTimer = draftDirtySince = null
+  configDirty = false
+  clearTrades()
+  syncUnsaved()
+  if (inUse) await ensureJournalLoaded()
+}
+
+// ---------------------------------------------------------------- the store's two slots
+
+/** Put an entry where it belongs: the draft in its own slot, everything else by id. */
+function putEntry(entry: Entry): void {
+  setTrades((s) => {
+    if (entry.data.draft) {
+      if (s.draft && s.draft.id !== entry.id) return s
+      if (!(entry.id in s.entries)) return { draft: entry }
+      const { [entry.id]: _moved, ...rest } = s.entries
+      return { draft: entry, entries: rest }
+    }
+    return { entries: { ...s.entries, [entry.id]: entry }, draft: s.draft?.id === entry.id ? null : s.draft }
+  })
+}
+
+function removeEntry(id: string): void {
+  setTrades((s) => {
+    if (s.draft?.id === id) return { draft: null }
+    if (!(id in s.entries)) return s
+    const { [id]: _gone, ...rest } = s.entries
+    return { entries: rest }
+  })
+}
+
+function flag(key: 'saving' | 'failed', id: string, on: boolean): void {
+  setTrades((s) => {
+    if (on === id in s[key]) return s
+    if (on) return { [key]: { ...s[key], [id]: true } } as Pick<typeof s, typeof key>
+    const { [id]: _off, ...rest } = s[key]
+    return { [key]: rest } as Pick<typeof s, typeof key>
+  })
+}
+
+/** The main process goes by the last report when Windows shuts down: true while anything here is unwritten. */
+function syncUnsaved(): void {
+  reportUnsavedFrom('journal', pendingText !== null || uiTimer !== null || configRunning !== null || [...lanes.values()].some((lane) => lane.running !== null))
+}
+
+// ---------------------------------------------------------------- saving entries
+//
+// Each entry has a lane: its writes go out one at a time, always with the newest data the window
+// holds, on the revision the last answer gave. An edit made while a write is in flight is sent
+// when that write comes back. A write refused as out of date is sent once more on the stored
+// revision (the window holds the newest data); if it still fails the entry goes back to what is
+// stored and a toast says so.
+
+interface Lane {
+  /** The entry as last known stored; null until its first write has come back. */
+  stored: Entry | null
+  dirty: boolean
+  running: Promise<boolean> | null
+}
+
+const lanes = new Map<string, Lane>()
+
+function laneOf(entry: Entry): Lane {
+  let lane = lanes.get(entry.id)
+  if (!lane) {
+    // No lane yet: what the store holds is what is stored.
+    lane = { stored: entry, dirty: false, running: null }
+    lanes.set(entry.id, lane)
+  }
+  return lane
+}
+
+function run(id: string, lane: Lane): Promise<boolean> {
+  if (!lane.running) {
+    flag('saving', id, true)
+    const mine: Promise<boolean> = drain(id, lane).catch(() => false).then(async (ok) => {
+      lane.running = null
+      // An edit that slipped in after the last write was read goes out now.
+      if (lane.dirty && lanes.get(id) === lane) return (await run(id, lane)) && ok
+      flag('saving', id, false)
+      syncUnsaved()
+      return ok
+    })
+    lane.running = mine
+    syncUnsaved()
+  }
+  return lane.running
+}
+
+async function drain(id: string, lane: Lane): Promise<boolean> {
+  const started = epoch
+  while (lane.dirty) {
+    lane.dirty = false
+    const entry = entryById(id)
+    if (!entry) return true
+    const sent = entry.data
+    try {
+      // A box that holds nothing leaves nothing behind: never stored, and removed again once emptied.
+      if (!(sent.draft && isEmptyEntry(sent) && !lane.stored)) {
+        const stored = await write(entry, lane)
+        if (started !== epoch) return false
+        lane.stored = stored
+        const now = entryById(id)
+        // Typed on meanwhile: his newer words stay, on the revision just stored.
+        if (now) putEntry(now.data === sent ? stored : { ...now, revision: stored.revision, createdAt: stored.createdAt })
+        if (stored.data.draft && isEmptyEntry(stored.data) && !lane.dirty) {
+          const { discarded } = await api.discardEntry(id)
+          if (started !== epoch) return false
+          if (discarded) lane.stored = null
+        }
+      }
+      if (!lane.stored && !lane.dirty) {
+        removeEntry(id)
+        lanes.delete(id)
+        flag('failed', id, false)
+        return true
+      }
+      flag('failed', id, false)
+    } catch (error) {
+      if (started !== epoch) return false
+      lane.dirty = false
+      // Back to what is stored. Undo steps that lead to data never written go with it.
+      if (lane.stored) putEntry(lane.stored)
+      else {
+        removeEntry(id)
+        lanes.delete(id)
+      }
+      setTrades((s) => ({ undo: s.undo.filter((step) => !(step.kind === 'data' && step.id === id)) }))
+      flag('failed', id, true)
+      errorToast(sent.draft ? 'What you typed could not be saved yet.' : lane.stored ? 'That change could not be saved.' : 'The entry could not be saved.', error)
+      return false
+    }
+  }
+  return true
+}
+
+async function write(entry: Entry, lane: Lane): Promise<Entry> {
+  if (!lane.stored) return (await api.createEntry({ id: entry.id, data: entry.data })).entry
+  let result = await api.saveEntry({ id: entry.id, expectedRevision: lane.stored.revision, data: entry.data })
+  if (result.status === 'stale') result = await api.saveEntry({ id: entry.id, expectedRevision: result.current.revision, data: entry.data })
+  if (result.status === 'ok') return result.entry
+  throw new Error(result.status === 'missing' ? 'It is no longer in the journal.' : 'It changed elsewhere.')
+}
+
+/** Resolves once everything known about this entry is written: true when it is, false when a write failed. */
+export function whenSaved(id: string): Promise<boolean> {
+  return lanes.get(id)?.running ?? Promise.resolve(true)
+}
+
+/** A new entry, in the views at once. It is written in the background; `whenSaved(entry.id)` tells how that went. */
+export function createEntry(data: EntryData): Entry {
+  const now = appNow()
+  const entry: Entry = { id: newId(), revision: 0, createdAt: now, updatedAt: now, deletedAt: null, data }
+  const lane: Lane = { stored: null, dirty: true, running: null }
+  lanes.set(entry.id, lane)
+  putEntry(entry)
+  void run(entry.id, lane)
+  return entry
+}
+
+/**
+ * Change an entry (the draft included). `recipe` gets the entry's data as the window holds it and
+ * returns the next; returning the same object means nothing changed. With `undoLabel` the
+ * change is one step of the journal's undo. Resolves true once written, false when it was rolled back.
+ */
+export function updateEntry(id: string, recipe: (data: EntryData) => EntryData, options: { undoLabel?: string } = {}): Promise<boolean> {
+  const entry = entryById(id)
+  if (!entry) return Promise.resolve(false)
+  const next = recipe(entry.data)
+  if (next === entry.data) return whenSaved(id)
+  const lane = laneOf(entry)
+  if (options.undoLabel) pushUndo({ kind: 'data', id, before: entry.data, label: options.undoLabel })
+  putEntry({ ...entry, data: next, updatedAt: appNow() })
+  lane.dirty = true
+  return run(id, lane)
+}
+
+// ---------------------------------------------------------------- the draft (the box's unsent words)
+
+/** Typed but not yet put into the draft entry; null when the store's draft is current. */
+let pendingText: string | null = null
+let draftTimer: number | null = null
+let draftDirtySince: number | null = null
+
+/** A fresh draft with the defaults of spec 3.3 (today, the active rules, last time's accounts and size). */
+function newDraftData(): EntryData {
+  const state = getTrades()
+  return newEntryData(appNow(), state.config, lastEntryWithLegs(state))
+}
+
+/** The box's unsent words as the window holds them. */
+export function draftText(): string {
+  return pendingText ?? getTrades().draft?.data.rawText ?? ''
+}
+
+/**
+ * The box's words changed. Nothing is read; they are only kept: written after a short pause in
+ * typing, and at least every 1500 ms while he types on (as notes are).
+ */
+export function setDraftText(text: string): void {
+  if (text === draftText()) return
+  pendingText = text
+  const now = Date.now()
+  draftDirtySince ??= now
+  if (draftTimer !== null) window.clearTimeout(draftTimer)
+  draftTimer = window.setTimeout(() => void writeDraftText(), Math.max(0, Math.min(DEBOUNCE_MS, draftDirtySince + MAX_WAIT_MS - now)))
+  syncUnsaved()
+}
+
+/** Put the typed words into the draft entry now (making it when they are its first), and write it. */
+async function writeDraftText(): Promise<boolean> {
+  if (draftTimer !== null) window.clearTimeout(draftTimer)
+  draftTimer = draftDirtySince = null
+  if (pendingText === null) return getTrades().draft ? whenSaved(getTrades().draft!.id) : true
+  // Typed before the journal arrived (the hotkey's box opens at once): the words wait for it.
+  if (!getTrades().loaded && !(await ensureJournalLoaded())) return false
+  const text = pendingText
+  if (text === null) return true
+  pendingText = null
+  const draft = getTrades().draft
+  let saved: Promise<boolean>
+  if (draft) saved = updateEntry(draft.id, (data) => (data.rawText === text ? data : { ...data, rawText: text }))
+  else if (text.trim() === '') saved = Promise.resolve(true)
+  else saved = whenSaved(createEntry({ ...newDraftData(), rawText: text }).id)
+  const ok = await saved
+  // Not written: the words are held here again, so the next flush (hiding, quitting) tries once more.
+  if (!ok && pendingText === null && !getTrades().draft) pendingText = text
+  syncUnsaved()
+  return ok
+}
+
+/** With the journal here: change the draft, making it when there is none. A draft left with nothing in it is dropped. */
+function changeDraft(recipe: (data: EntryData) => EntryData): Promise<boolean> {
+  void writeDraftText()
+  const draft = getTrades().draft
+  if (draft) return updateEntry(draft.id, recipe)
+  const data = recipe({ ...newDraftData(), rawText: pendingText ?? '' })
+  if (isEmptyEntry(data)) return Promise.resolve(true)
+  return whenSaved(createEntry({ ...data, draft: true }).id)
+}
+
+/** Change the draft, making it when there is none (pictures, One trade | Several). A draft left with no words and no pictures is dropped. */
+export async function updateDraft(recipe: (data: EntryData) => EntryData): Promise<boolean> {
+  if (!(await ensureJournalLoaded())) return false
+  return changeDraft(recipe)
+}
+
+/**
+ * Enter in the box: the draft becomes an entry. `text` is what the box holds (so nothing typed
+ * a moment ago is missed); `recipe` runs in the same step, on the data about to be saved (the
+ * reader's fills). Resolves the entry, or null when the box holds nothing or the write failed:
+ * the box keeps its words then.
+ */
+export async function submitDraft(options: { text?: string; recipe?: (data: EntryData) => EntryData } = {}): Promise<Entry | null> {
+  if (!(await ensureJournalLoaded())) return null
+  if (options.text !== undefined && options.text !== draftText()) pendingText = options.text
+  const written = writeDraftText()
+  const draft = getTrades().draft
+  if (!draft || isEmptyEntry(draft.data)) {
+    await written
+    return null
+  }
+  const now = appNow()
+  const zone = getTrades().config.profile.timeZone
+  const ok = await updateEntry(draft.id, (data) => {
+    // Logged now, not when the first word was typed; a day nobody chose is today's.
+    const sent: EntryData = { ...data, draft: false, loggedAt: now, day: data.origins.day?.from === 'default' ? tradingDayAt(now, zone) : data.day }
+    return options.recipe ? options.recipe(sent) : sent
+  })
+  if (!ok) return null
+  announce('Entry saved.')
+  return entryById(draft.id)
+}
+
+// ---------------------------------------------------------------- trash and undo
+
+function pushUndo(step: JournalUndo): void {
+  setTrades((s) => ({ undo: [...s.undo.slice(-(MAX_JOURNAL_UNDO - 1)), step] }))
+}
+
+/** Move an entry to Trash (with an Undo toast). It leaves every view and any page showing it closes. */
+export async function trashEntry(id: string): Promise<boolean> {
+  if (!entryById(id)) return false
+  await whenSaved(id)
+  const lane = lanes.get(id)
+  // Never stored (its first write failed): there is nothing to move.
+  if (lane && !lane.stored) return false
+  try {
+    const result = await api.trashEntry(id)
+    removeEntry(id)
+    lanes.delete(id)
+    setTrades((s) => ({ pages: s.pages.filter((page) => !(page.kind === 'entry' && page.entryId === id) && !(page.kind === 'compare' && page.pinnedId === id)) }))
+    setState({ trashCount: result.trashCount })
+    pushUndo({ kind: 'trash', id, label: 'Move to Trash' })
+    toast('Entry moved to Trash', { action: { label: 'Undo', run: () => void restoreEntry(id) } })
+    announce('Entry moved to Trash.')
+    return true
+  } catch (error) {
+    errorToast('The entry could not be moved to Trash.', error)
+    return false
+  }
+}
+
+/** Bring an entry back from Trash (the Undo toast, Ctrl+Z, the Trash panel). */
+export async function restoreEntry(id: string): Promise<boolean> {
+  try {
+    const result = await api.restoreEntry(id)
+    if (!result) return false
+    setState({ trashCount: result.trashCount })
+    setTrades((s) => ({ undo: s.undo.filter((step) => !(step.kind === 'trash' && step.id === id)) }))
+    // Before the journal is fetched there is nothing to bring up to date: the fetch will include it.
+    if (getTrades().loaded) putEntry(result.entry)
+    announce('Entry restored.')
+    return true
+  } catch (error) {
+    errorToast('The entry could not be restored.', error)
+    return false
+  }
+}
+
+/** Entries were deleted from Trash for good: Undo can no longer bring them back. */
+export function entriesPurged(ids: string[] | 'all'): void {
+  setTrades((s) => ({ undo: s.undo.filter((step) => step.kind !== 'trash' || (ids !== 'all' && !ids.includes(step.id))) }))
+}
+
+/** Ctrl+Z in Trades: take back the last journal action. */
+export async function undoJournal(): Promise<void> {
+  const { undo } = getTrades()
+  const step = undo[undo.length - 1]
+  if (!step) return
+  setTrades({ undo: undo.slice(0, -1) })
+  if (step.kind === 'trash') {
+    await restoreEntry(step.id)
+    return
+  }
+  if (!entryById(step.id)) return
+  if (await updateEntry(step.id, () => step.before)) announce(`${step.label} undone.`)
+}
+
+// ---------------------------------------------------------------- the config
+
+let configStored: JournalConfig | null = null
+let configDirty = false
+let configRunning: Promise<boolean> | null = null
+let uiTimer: number | null = null
+
+function writeConfig(): Promise<boolean> {
+  if (uiTimer !== null) window.clearTimeout(uiTimer)
+  uiTimer = null
+  configDirty = true
+  if (!configRunning) {
+    const mine: Promise<boolean> = drainConfig().catch(() => false).then(async (ok) => {
+      configRunning = null
+      if (configDirty) return (await writeConfig()) && ok
+      syncUnsaved()
+      return ok
+    })
+    configRunning = mine
+  }
+  syncUnsaved()
+  return configRunning
+}
+
+async function drainConfig(): Promise<boolean> {
+  const started = epoch
+  while (configDirty) {
+    configDirty = false
+    const sent = getTrades().config
+    try {
+      const result = await api.saveJournalConfig(sent)
+      if (started !== epoch) return false
+      configStored = result.config
+      // Adopted only when storing changed something: a new object would make every list work itself out again.
+      if (getTrades().config === sent && JSON.stringify(result.config) !== JSON.stringify(sent)) setTrades({ config: result.config })
+      if (result.keptAccountIds.length > 0) {
+        const count = result.keptAccountIds.length
+        toast(`${count === 1 ? 'That account has' : `${count} accounts have`} entries, so ${count === 1 ? 'it stays' : 'they stay'}. Archive ${count === 1 ? 'it' : 'them'} to take ${count === 1 ? 'it' : 'them'} out of the pickers.`, { duration: 8000 })
+      }
+    } catch (error) {
+      if (started !== epoch) return false
+      configDirty = false
+      if (configStored) setTrades({ config: configStored })
+      errorToast('That change to the journal’s setup could not be saved.', error)
+      return false
+    }
+  }
+  return true
+}
+
+/** Change the journal's config (accounts, groups, rules, lists, times, profile, saved views). Written at once. */
+export function saveConfig(recipe: (config: JournalConfig) => JournalConfig): Promise<boolean> {
+  const before = getTrades().config
+  const next = recipe(before)
+  if (next === before) return configRunning ?? Promise.resolve(true)
+  setTrades({ config: next })
+  return writeConfig()
+}
+
+/** What the tab remembers between restarts (view, lens, arrangement, tint, stats page): shown at once, written after a pause. */
+export function setUi(patch: Partial<JournalUi>): void {
+  setTrades((s) => ({ config: { ...s.config, ui: { ...s.config.ui, ...patch } } }))
+  if (uiTimer !== null) window.clearTimeout(uiTimer)
+  uiTimer = window.setTimeout(() => void writeConfig(), DEBOUNCE_MS)
+  syncUnsaved()
+}
+
+// ---------------------------------------------------------------- the lens and the arrangement
+
+export function setView(view: TradesViewKey): void {
+  if (getTrades().config.ui.view !== view) setUi({ view })
+}
+
+/** Any change to the lens leaves the saved view it came from. */
+export function setLens(patch: Partial<Lens>): void {
+  setUi({ lens: { ...getTrades().config.ui.lens, ...patch }, activeViewId: null })
+}
+
+export const setScope = (scope: Scope): void => setLens({ scope })
+export const setPeriod = (period: Period): void => setLens({ period })
+/** '$' or 'R': R hides every dollar figure in the tab. */
+export const setUnit = (unit: Lens['unit']): void => setLens({ unit })
+
+/** Add a filter; one already set on the same dimension and sense is replaced. */
+export function addFilter(filter: Filter): void {
+  const { filters } = getTrades().config.ui.lens
+  setLens({ filters: [...filters.filter((f) => !(f.dim === filter.dim && f.not === filter.not)), filter] })
+}
+
+export function removeFilter(index: number): void {
+  setLens({ filters: getTrades().config.ui.lens.filters.filter((_, i) => i !== index) })
+}
+
+export function clearFilters(): void {
+  if (getTrades().config.ui.lens.filters.length > 0) setLens({ filters: [] })
+}
+
+export function setArrangement(patch: Partial<Arrangement>): void {
+  setUi({ arrangement: { ...getTrades().config.ui.arrangement, ...patch }, activeViewId: null })
+}
+
+/** Put a saved view's lens and arrangement in place. The $ | R choice is his and stays as it is. */
+export function applySavedView(id: string): void {
+  const { config } = getTrades()
+  const view = config.views.find((v) => v.id === id)
+  if (view) setUi({ lens: { ...view.lens, unit: config.ui.lens.unit }, arrangement: view.arrangement, activeViewId: id })
+}
+
+export const setStatsPage = (statsPage: StatsPage): void => setUi({ statsPage })
+export const setCalendarTint = (calendarTint: JournalUi['calendarTint']): void => setUi({ calendarTint })
+
+/** The Log's search text. Not stored. */
+export function setSearch(search: string): void {
+  setTrades({ search })
+}
+
+// ---------------------------------------------------------------- pages
+
+function pushPage(page: TradesPage, replace = false): void {
+  setTrades((s) => ({ pages: replace && s.pages.length > 0 ? [...s.pages.slice(0, -1), page] : [...s.pages, page], setup: null }))
+}
+
+/** Open an entry's page. `replace` swaps the page showing for it (← → on the entry page) instead of stacking. */
+export function openEntry(entryId: string, options: { replace?: boolean } = {}): void {
+  if (!entryById(entryId)) return
+  const top = topPage()
+  if (top?.kind === 'entry' && top.entryId === entryId) return
+  pushPage({ kind: 'entry', entryId }, options.replace === true && top?.kind === 'entry')
+}
+
+export function openDay(day: DayKey, options: { replace?: boolean } = {}): void {
+  pushPage({ kind: 'day', day }, options.replace === true && topPage()?.kind === 'day')
+}
+
+/** The study player over these entries, oldest first as given. Moving inside it replaces the page. */
+export function openStudy(ids: string[], index = 0): void {
+  if (ids.length === 0) return
+  pushPage({ kind: 'study', ids, index: Math.max(0, Math.min(index, ids.length - 1)) }, topPage()?.kind === 'study')
+}
+
+/** Side by side: one entry pinned, the others flipped against it. */
+export function openCompare(pinnedId: string, otherIds: string[]): void {
+  if (!entryById(pinnedId) || otherIds.length === 0) return
+  pushPage({ kind: 'compare', pinnedId, otherIds }, topPage()?.kind === 'compare')
+}
+
+/** Back one level (the Back bar, Esc). */
+export function backPage(): void {
+  setTrades((s) => (s.pages.length === 0 ? s : { pages: s.pages.slice(0, -1) }))
+}
+
+export function closePages(): void {
+  setTrades((s) => (s.pages.length === 0 ? s : { pages: [] }))
+}
+
+/** "Open these in the Log": a Stats row, box, dot or bar sets the lens's filters and shows the Log. */
+export function showInLog(filters: Filter[]): void {
+  setUi({ view: 'log', lens: { ...getTrades().config.ui.lens, filters }, activeViewId: null })
+  closePages()
+}
+
+export function openSetup(section: SetupSection = 'accounts'): void {
+  setTrades({ setup: section })
+}
+
+export function closeSetup(): void {
+  setTrades({ setup: null })
+}
+
+// ---------------------------------------------------------------- pictures
+
+/** What a picture needs to become a shot. */
+export interface ShotMeta {
+  attachmentId: string
+  width: number | null
+  height: number | null
+  caption?: string
+}
+
+/** Where pictures go: a named entry, the box's draft, or 'auto' (the entry page showing, else the draft). */
+export type ShotTarget = { entryId: string } | 'draft' | 'auto'
+
+/** Role on arrival: 'entry' while the entry has no result, 'after' once it has. One click changes it later. */
+export function roleOnArrival(data: EntryData): ShotRole {
+  const band = getTrades().config.profile.breakevenBandR100
+  return markOf(data, band) !== 'none' || data.exitPrice !== null ? 'after' : 'entry'
+}
+
+function withShots(data: EntryData, metas: readonly ShotMeta[]): EntryData {
+  const room = Math.max(0, MAX_SHOTS - data.shots.length)
+  if (room === 0 || metas.length === 0) return data
+  const role = roleOnArrival(data)
+  const shots: Shot[] = metas.slice(0, room).map((meta) => ({ id: newId(), attachmentId: meta.attachmentId, role, caption: meta.caption ?? '', width: meta.width, height: meta.height }))
+  return { ...data, shots: [...data.shots, ...shots] }
+}
+
+/** With the journal here. Resolves how many were added. */
+function attach(metas: readonly ShotMeta[], target: ShotTarget): number {
+  if (metas.length === 0) return 0
+  const top = topPage()
+  const entryId = target === 'auto' ? (top?.kind === 'entry' ? top.entryId : null) : target === 'draft' ? null : target.entryId
+  let before = 0
+  let after = 0
+  const count = (data: EntryData): EntryData => {
+    before = data.shots.length
+    const next = withShots(data, metas)
+    after = next.shots.length
+    return next
+  }
+  if (entryId !== null) {
+    if (!entryById(entryId)) return 0
+    void updateEntry(entryId, count)
+  } else void changeDraft(count)
+  const added = after - before
+  if (added < metas.length) toast(`An entry holds up to ${MAX_SHOTS} pictures.`, { duration: 5000 })
+  if (added > 0) announce(added === 1 ? 'Picture added.' : `${added} pictures added.`)
+  return added
+}
+
+/** Add picture files (pasted, dropped, picked). Resolves how many were added. */
+export async function addShots(files: readonly File[], target: ShotTarget = 'auto'): Promise<number> {
+  const pictures = files.filter((file) => file.type.startsWith('image/'))
+  if (pictures.length === 0 || !(await ensureJournalLoaded())) return 0
+  const metas: ShotMeta[] = []
+  for (const file of pictures) {
+    try {
+      const image = await importImageFile(file)
+      metas.push({ attachmentId: image.attachment.id, width: image.width, height: image.height })
+    } catch (error) {
+      toast(cleanMessage(error), { kind: 'error', duration: 9000 })
+    }
+  }
+  return attach(metas, target)
+}
+
+/**
+ * The app's own chart snapshot (Ctrl+Alt+S) has gone into today's session log; it also goes onto
+ * the entry he is working on, when there is one: the entry page showing, or the box when it is
+ * open (the hotkey's overlay; or the Log's box while it holds a draft or the caret).
+ */
+export function attachSnapshot(meta: ShotMeta): boolean {
+  if (!getTrades().loaded) return false
+  const app = getState()
+  const top = topPage()
+  const overlay = app.capture?.kind === 'logTrade'
+  const inFront = app.tab === 'trades'
+  if (!overlay && inFront && top?.kind === 'entry') {
+    void attach([meta], { entryId: top.entryId })
+    return true
+  }
+  const inlineOpen = inFront && top === null && getTrades().config.ui.view === 'log' && (getTrades().draft !== null || pendingText !== null || document.activeElement?.matches('[data-capture-input]') === true)
+  if (!overlay && !inlineOpen) return false
+  void attach([meta], 'draft')
+  return true
+}
+
+// ---------------------------------------------------------------- export
+
+/** Write these entries (in this order) as CSV through the save dialog. */
+export async function exportCsv(ids: readonly string[]): Promise<void> {
+  const { entries, config } = getTrades()
+  const list = ids.map((id) => entries[id]).filter((entry): entry is Entry => entry !== undefined && isLive(entry))
+  if (list.length === 0) {
+    toast('There is nothing to export here yet.', { duration: 4000 })
+    return
+  }
+  try {
+    const today = tradingDayAt(appNow(), config.profile.timeZone)
+    const result = await api.exportJournalCsv(entriesToCsv(list, config), `trades-${today}.csv`)
+    if ('canceled' in result) return
+    toast(`Exported ${list.length} ${list.length === 1 ? 'entry' : 'entries'}`, { duration: 5000 })
+    announce('Export finished.')
+  } catch (error) {
+    errorToast('The export could not be written.', error)
+  }
+}
+
+// ---------------------------------------------------------------- the box and the keyboard
+
+/** Caret into the Log's box (Ctrl+N in Trades, the global hotkey with Trades in front). False when it is not on screen. */
+export function focusBox(): boolean {
+  const box = document.querySelector<HTMLElement>('[data-capture-input="inline"]')
+  if (!box || box.offsetParent === null) return false
+  box.focus({ preventScroll: false })
+  return true
+}
+
+/** The inline box is done (Enter on unchanged text, Esc): when the global hotkey led here, the keyboard goes back to the chart. */
+export function inlineBoxDone(): void {
+  endInlineTyping()
+}
+
+// ---------------------------------------------------------------- flushing
+
+/** Before the window hides, the app quits or a backup runs: everything typed or changed is written. */
+async function flushJournal(): Promise<boolean> {
+  const results = await Promise.all([writeDraftText(), uiTimer !== null ? writeConfig() : (configRunning ?? true), ...[...lanes.values()].map((lane) => lane.running ?? true)])
+  // The draft's own write was started by writeDraftText above; wait for whatever that queued too.
+  const late = await Promise.all([...lanes.values()].map((lane) => lane.running ?? true))
+  return !results.includes(false) && !late.includes(false)
+}
+
+/** For the automated tests and for views that must wait: everything pending written. */
+export const flushJournalNow = flushJournal
+
+/** Taken out again only by a hot reload in development. */
+export function disposeJournal(): void {
+  flusherOff?.()
+  flusherOff = null
+}

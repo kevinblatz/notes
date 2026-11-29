@@ -1,7 +1,7 @@
 /**
- * The two panels a typing hotkey opens at the top of the notes window, under the title bar:
- * the quick note strip and the risk calculator. Whatever is open underneath (a note in the
- * editor, the board, a panel) is left exactly as it was. Closing either one gives the keyboard
+ * The panels a typing hotkey opens at the top of the notes window, under the title bar: the
+ * quick note strip, the risk calculator and the trade box. Whatever is open underneath (a note
+ * in the editor, the board, a panel) is left exactly as it was. Closing one gives the keyboard
  * back to where it was before the hotkey.
  */
 import { CornerDownLeft, Copy, PenLine } from 'lucide-react'
@@ -36,7 +36,53 @@ export function HotkeyPanels() {
   const capture = useStore((s) => s.capture)
   if (!capture) return null
   // Kept (with what is typed in it) when a later press takes the panel over in a new session.
+  if (capture.kind === 'logTrade') return <TradeBoxPanel key="logTrade" capture={capture} />
   return capture.kind === 'quickNote' ? <QuickNoteStrip key="quickNote" capture={capture} /> : <RiskPanel key="risk" capture={capture} />
+}
+
+type TradeBox = typeof import('../trades/box/CaptureBox').CaptureBox
+let tradeBox: TradeBox | null = null
+
+/**
+ * Fetch the trade box's code ahead of its first use. The Trades tab is not part of start-up;
+ * with its box already here, the hotkey's panel is drawn and focused in the frame the key is
+ * pressed, like the quick note strip.
+ */
+export function preloadTradeBox(): Promise<void> {
+  return import('../trades/box/CaptureBox').then((module) => {
+    tradeBox = module.CaptureBox
+  })
+}
+
+/**
+ * The trade box in the capture layer (Ctrl+Alt+J): the same box as at the top of the Log, with
+ * the same draft. Its words are kept as they are typed, so closing it any way loses nothing.
+ */
+function TradeBoxPanel({ capture }: { capture: CaptureState }) {
+  const [ready, setReady] = useState(tradeBox !== null)
+  const card = useRef<HTMLDivElement>(null)
+  // Pressed before the box's code arrived (the very first moments after start-up): it follows at once.
+  useEffect(() => {
+    let live = true
+    if (!tradeBox) void preloadTradeBox().then(() => live && setReady(true))
+    return () => {
+      live = false
+    }
+  }, [])
+  // On every press the caret goes into the box; until the box is there the panel itself holds
+  // the keyboard, so nothing typed lands in a note underneath.
+  useLayoutEffect(() => {
+    const field = card.current?.querySelector<HTMLElement>('[data-capture-input]')
+    ;(field ?? card.current)?.focus({ preventScroll: true })
+  }, [capture.presses, ready])
+  const Box = tradeBox
+  return (
+    <Layer label="Log a trade" onOutside={endCapture}>
+      <div ref={card} className="trade-capture" tabIndex={-1} data-testid="trade-capture" data-presses={capture.presses}>
+        {Box ? <Box variant="overlay" onDone={endCapture} /> : null}
+      </div>
+    </Layer>
+  )
 }
 
 /**
@@ -48,7 +94,7 @@ function useTabInside(card: React.RefObject<HTMLElement | null>): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Tab' || event.ctrlKey || event.altKey || event.metaKey || !card.current) return
-      const items = Array.from(card.current.querySelectorAll<HTMLElement>('input:not([disabled]), button:not([disabled])')).filter(
+      const items = Array.from(card.current.querySelectorAll<HTMLElement>('input:not([disabled]), textarea:not([disabled]), button:not([disabled])')).filter(
         (item) => item.tabIndex >= 0 && item.offsetParent !== null
       )
       const first = items[0]

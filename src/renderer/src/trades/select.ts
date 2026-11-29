@@ -1,0 +1,183 @@
+/**
+ * What the views read from the journal's store. Every list, sum and facet is worked out here by
+ * the pure modules, and remembered for as long as what it was made from is the same object:
+ * `entries` (which only changes when an entry does, never while he types in the box), the
+ * config's lists, the lens, and today's trading day.
+ *
+ * CONTRACT for the views (stage B). Hooks re-render only when their result changes:
+ *
+ *   useEntry(id)            one entry (the draft included), or null
+ *   useAllEntries()         every live entry, in no particular order
+ *   useQueryContext()       the QueryContext for query.ts and stats.ts (config, today, the lens's scope, tells)
+ *   useLensEntries()        the entries the lens lets through (Log, Stats and Study start here)
+ *   useScopeEntries()       the lens without its period (the Calendar pages by month itself)
+ *   useLensSummary()        "23 entries · 61 account results · 13W 7L 2BE · +6.5R · +$3,240" as numbers
+ *   useLensFacets()         every value the lens entries have, with counts (what "+ Filter" offers)
+ *   useLookAlikes(id)       the earlier entries this one looks like, best first
+ *   useLens(), useArrangement(), useUnit(), useToday(), useConfig(), useDraft()
+ *
+ * The same answers without a hook, for actions: the functions taking a TradesState.
+ */
+import { facetCounts, filterEntries, queryContext, summarize, type Facet, type QueryContext, type Summary } from '@shared/trades/query'
+import { findLookAlikes, type LookAlike } from '@shared/trades/similar'
+import { tradingDayAt } from '@shared/trades/time'
+import type { Arrangement, DayKey, Entry, JournalConfig, Lens } from '@shared/trades/types'
+import { appNow, useStore } from '../state/store'
+import { entryById, getTrades, useTrades, type TradesState } from './store'
+
+/** Remembers the last answer for as long as every input is the same object (or the same string). */
+function memo<Args extends readonly unknown[], Result>(compute: (...args: Args) => Result): (...args: Args) => Result {
+  let lastArgs: Args | null = null
+  let last!: Result
+  return (...args) => {
+    if (lastArgs === null || args.some((arg, index) => arg !== lastArgs![index])) {
+      last = compute(...args)
+      lastArgs = args
+    }
+    return last
+  }
+}
+
+/** Today's trading day on the journal's clock. Worked out when asked, so it is right after midnight too. */
+export function todayOf(state: TradesState = getTrades()): DayKey {
+  return tradingDayAt(appNow(), state.config.profile.timeZone)
+}
+
+const listEntries = memo((entries: Record<string, Entry>): Entry[] => Object.values(entries))
+
+/** Every live entry (no draft, nothing from Trash), in no particular order. */
+export function allEntries(state: TradesState = getTrades()): Entry[] {
+  return listEntries(state.entries)
+}
+
+/**
+ * The config with the `ui` of the first time it was seen with these lists: what the tab
+ * remembers (view, lens, tint) changes often and matters to no query, so a change there must not
+ * make the tells of every entry be worked out again.
+ */
+const stableConfig = (() => {
+  let last: JournalConfig | null = null
+  const keys = ['profile', 'accounts', 'groups', 'rules', 'setups', 'confluences', 'states', 'mistakes', 'windows', 'views'] as const
+  return (config: JournalConfig): JournalConfig => {
+    if (last === null || keys.some((key) => config[key] !== last![key])) last = config
+    return last
+  }
+})()
+
+const contextOf = memo((entries: Entry[], config: JournalConfig, today: DayKey, scope: Lens['scope']): QueryContext => queryContext(config, entries, today, scope))
+
+export function queryContextOf(state: TradesState = getTrades()): QueryContext {
+  return contextOf(allEntries(state), stableConfig(state.config), todayOf(state), state.config.ui.lens.scope)
+}
+
+const filterMemo = memo((entries: Entry[], lens: Lens, ctx: QueryContext): Entry[] => filterEntries(entries, lens, ctx))
+
+/** The entries the lens lets through. */
+export function lensEntries(state: TradesState = getTrades()): Entry[] {
+  return filterMemo(allEntries(state), state.config.ui.lens, queryContextOf(state))
+}
+
+const timelessLens = memo((lens: Lens): Lens => ({ ...lens, period: { type: 'all' } }))
+const scopeMemo = memo((entries: Entry[], lens: Lens, ctx: QueryContext): Entry[] => filterEntries(entries, lens, ctx))
+
+/** The lens without its period: the Calendar shows every month under the same accounts and filters. */
+export function scopeEntries(state: TradesState = getTrades()): Entry[] {
+  return scopeMemo(allEntries(state), timelessLens(state.config.ui.lens), queryContextOf(state))
+}
+
+const summaryMemo = memo((entries: Entry[], ctx: QueryContext): Summary => summarize(entries, ctx))
+
+export function lensSummary(state: TradesState = getTrades()): Summary {
+  return summaryMemo(lensEntries(state), queryContextOf(state))
+}
+
+const facetMemo = memo((entries: Entry[], ctx: QueryContext): Facet[] => facetCounts(entries, ctx))
+
+export function lensFacets(state: TradesState = getTrades()): Facet[] {
+  return facetMemo(lensEntries(state), queryContextOf(state))
+}
+
+const lastWithLegs = memo((entries: Entry[]): Entry | null => {
+  let last: Entry | null = null
+  for (const entry of entries) if (entry.data.legs.length > 0 && (!last || entry.data.loggedAt > last.data.loggedAt)) last = entry
+  return last
+})
+
+/** The entry logged last among those with accounts: a new entry starts with its accounts and size (spec 3.3). */
+export function lastEntryWithLegs(state: TradesState = getTrades()): Entry | null {
+  return lastWithLegs(allEntries(state))
+}
+
+/** Look-alikes are asked for one entry at a time (a receipt, an entry page); kept until an entry or the config changes. */
+const lookAlikeCache = { entries: null as Entry[] | null, config: null as JournalConfig | null, found: new Map<string, LookAlike[]>() }
+const NO_LOOK_ALIKES: LookAlike[] = []
+
+export function lookAlikesOf(entryId: string, state: TradesState = getTrades()): LookAlike[] {
+  const entries = allEntries(state)
+  const config = stableConfig(state.config)
+  if (lookAlikeCache.entries !== entries || lookAlikeCache.config !== config) {
+    lookAlikeCache.entries = entries
+    lookAlikeCache.config = config
+    lookAlikeCache.found.clear()
+  }
+  let found = lookAlikeCache.found.get(entryId)
+  if (!found) {
+    const entry = state.entries[entryId]
+    found = entry ? findLookAlikes(entry, entries, config) : NO_LOOK_ALIKES
+    lookAlikeCache.found.set(entryId, found.length > 0 ? found : NO_LOOK_ALIKES)
+  }
+  return found.length > 0 ? found : NO_LOOK_ALIKES
+}
+
+// ---------------------------------------------------------------- hooks
+
+/**
+ * The app's clock is only ever moved by the automated tests; reading it through the notes'
+ * store makes the day-dependent hooks follow when it is.
+ */
+function useClockOffset(): void {
+  useStore((s) => s.clockOffsetMs)
+}
+
+export const useEntry = (id: string | null): Entry | null => useTrades((s) => (id === null ? null : entryById(id, s)))
+export const useDraft = (): Entry | null => useTrades((s) => s.draft)
+export const useConfig = (): JournalConfig => useTrades((s) => s.config)
+export const useLens = (): Lens => useTrades((s) => s.config.ui.lens)
+export const useArrangement = (): Arrangement => useTrades((s) => s.config.ui.arrangement)
+/** 'r' hides every dollar figure in the tab. */
+export const useUnit = (): Lens['unit'] => useTrades((s) => s.config.ui.lens.unit)
+export const useAllEntries = (): Entry[] => useTrades(allEntries)
+
+export function useToday(): DayKey {
+  useClockOffset()
+  return useTrades(todayOf)
+}
+
+export function useQueryContext(): QueryContext {
+  useClockOffset()
+  return useTrades(queryContextOf)
+}
+
+export function useLensEntries(): Entry[] {
+  useClockOffset()
+  return useTrades(lensEntries)
+}
+
+export function useScopeEntries(): Entry[] {
+  useClockOffset()
+  return useTrades(scopeEntries)
+}
+
+export function useLensSummary(): Summary {
+  useClockOffset()
+  return useTrades(lensSummary)
+}
+
+export function useLensFacets(): Facet[] {
+  useClockOffset()
+  return useTrades(lensFacets)
+}
+
+export function useLookAlikes(entryId: string): LookAlike[] {
+  return useTrades((s) => lookAlikesOf(entryId, s))
+}

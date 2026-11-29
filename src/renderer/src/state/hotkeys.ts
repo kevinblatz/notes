@@ -1,16 +1,18 @@
 /**
- * The window's side of the trading hotkeys: the quick note strip and the risk calculator
- * (which hold the keyboard only while they are open), chart snapshots arriving from the main
- * process, the candle-close chime, and opening today's log.
+ * The window's side of the trading hotkeys: the quick note strip, the risk calculator and the
+ * trade box (which hold the keyboard only while they are open), chart snapshots arriving from
+ * the main process, the candle-close chime, and opening today's log.
  */
 import { flushSync } from 'react-dom'
+import type { LogTradeEvent } from '@shared/hotkeys'
 import { formatOpacity } from '@shared/preferences'
 import { formatContracts } from '@shared/risk'
 import { cleanQuickNote, logImage, logParagraph, quickNoteLine } from '@shared/sessionLog'
 import type { HotkeyEvent, SnapshotEvent } from '@shared/types'
 import { api } from '../lib/api'
 import { playChime } from '../lib/chime'
-import { announce, currentEditor, flashOpacityReadout, toast } from './actions'
+import { overlayDepth } from '../lib/escape'
+import { announce, currentEditor, flashOpacityReadout, journal, journalIfLoaded, toast } from './actions'
 import { cleanMessage } from './saver'
 import { appendToSessionLog, openSessionLog } from './sessionLog'
 import { appNow, getState, setState } from './store'
@@ -28,8 +30,44 @@ export function registerQuickNoteFlush(flush: (() => Promise<boolean>) | null): 
   flushQuickNote = flush
 }
 
-export function handleHotkey(event: HotkeyEvent): void {
-  if (event.action === 'quickNote' || event.action === 'risk') {
+/**
+ * The global "log a trade" hotkey led to the Log's own box (Trades was in front with nothing on
+ * top): the main process is waiting to hear that typing ended, as it does for the panels.
+ */
+let inlineTyping: { token: number } | null = null
+
+/** The Log's box is done after the hotkey led to it: the keyboard goes back to where it was. */
+export function endInlineTyping(): void {
+  const session = inlineTyping
+  if (!session) return
+  inlineTyping = null
+  restoreFocus()
+  api.endTyping(session.token)
+}
+
+/** True when the hotkey's press was answered by the Log's own box, so no second box opens over it. */
+function focusInlineBox(token: number): boolean {
+  const state = getState()
+  if (state.capture || state.tab !== 'trades' || state.panel || overlayDepth() > 0) return false
+  const actions = journalIfLoaded()
+  if (!actions) return false
+  const before = document.activeElement
+  if (!actions.focusBox()) return false
+  // Pressed again while already there: where the keyboard goes back to stays as first remembered.
+  if (!inlineTyping) returnFocusTo = before
+  inlineTyping = { token }
+  return true
+}
+
+export function handleHotkey(event: HotkeyEvent | LogTradeEvent): void {
+  if (event.action === 'logTrade') {
+    // The journal is fetched now if this is its first use; the box shows at once and waits for it.
+    void journal().then((actions) => actions.ensureJournalLoaded())
+    if (focusInlineBox(event.token)) return
+    // The overlay takes the session over from the Log's box (he went elsewhere in between).
+    inlineTyping = null
+  }
+  if (event.action === 'quickNote' || event.action === 'risk' || event.action === 'logTrade') {
     const current = getState().capture
     // Only when nothing is open yet: where the keyboard was before it. A panel still open
     // from an earlier press (the notes were hidden meanwhile, which ended that session) is
@@ -73,7 +111,7 @@ function restoreFocus(): void {
   if (active instanceof HTMLElement) active.blur()
 }
 
-/** Close the quick note strip or the risk calculator; the main process gives the keyboard back. */
+/** Close the quick note strip, the risk calculator or the trade box; the main process gives the keyboard back. */
 export function endCapture(): void {
   const capture = getState().capture
   if (!capture) return
@@ -126,8 +164,10 @@ export async function handleSnapshot(event: SnapshotEvent): Promise<void> {
   }
   try {
     await appendToSessionLog(event.at, [logImage({ attachmentId: event.attachment.id, caption: event.caption, width: event.width, height: event.height })])
-    if (event.windowShown) toast('Chart snapshot added to today’s log', { duration: 4000, action: { label: 'Open', run: () => void openSessionLog(appNow()) } })
-    announce('Chart snapshot added to today’s session log.')
+    // The entry he is working on (its page, or the box) gets the picture too.
+    const onEntry = journalIfLoaded()?.attachSnapshot({ attachmentId: event.attachment.id, width: event.width, height: event.height, caption: event.caption }) === true
+    if (event.windowShown) toast(onEntry ? 'Chart snapshot added to today’s log and to this entry' : 'Chart snapshot added to today’s log', { duration: 4000, action: { label: 'Open', run: () => void openSessionLog(appNow()) } })
+    announce(onEntry ? 'Chart snapshot added to today’s session log and to this entry.' : 'Chart snapshot added to today’s session log.')
   } catch (error) {
     toast(`The chart snapshot could not be added to today’s log. ${cleanMessage(error)}`, { kind: 'error', duration: 9000 })
   }

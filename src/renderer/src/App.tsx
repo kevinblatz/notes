@@ -1,10 +1,11 @@
 /**
- * The window has two states: the Board (all notes) and Focused Note (one note, full window).
- * Panels (find, pins, settings, backup, trash) and the image preview are overlays inside
- * this same window.
+ * The window has two tabs. Notes has two states: the Board (all notes) and Focused Note (one
+ * note, full window). Trades is the trade journal; its code is fetched the first time it is
+ * needed and the board stays mounted (hidden) underneath it. Panels (find, pins, settings,
+ * backup, trash) and the image preview are overlays inside this same window.
  */
 import { X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { fontVar } from '@shared/content'
 import { opacityShortcutSteps } from '@shared/preferences'
 import { api } from './lib/api'
@@ -13,15 +14,29 @@ import { BackupPanel } from './components/BackupPanel'
 import { Board } from './components/Board'
 import { NoteEditor } from './components/editor/NoteEditor'
 import { FindPalette } from './components/FindPalette'
-import { HotkeyPanels } from './components/HotkeyPanels'
+import { HotkeyPanels, preloadTradeBox } from './components/HotkeyPanels'
 import { ImagePreview } from './components/ImagePreview'
 import { SettingsPanel } from './components/SettingsPanel'
 import { TitleBar } from './components/TitleBar'
 import { Toasts } from './components/Toasts'
 import { TrashPanel } from './components/TrashPanel'
-import { flushAll, followStoredOpacity, initialize, openPanel, startDraft, stepWindowOpacity, trackPointerForOpacity, undoLast } from './state/actions'
+import {
+  flushAll,
+  followStoredOpacity,
+  initialize,
+  journalIfLoaded,
+  openPanel,
+  startDraft,
+  stepWindowOpacity,
+  switchTab,
+  trackPointerForOpacity,
+  undoLast
+} from './state/actions'
 import { handleCandleClose, handleHotkey, handleSnapshot } from './state/hotkeys'
 import { setState, useStore } from './state/store'
+
+/** The Trades tab is not part of start-up: its code arrives when the tab is first shown. */
+const TradesRoot = lazy(() => import('./trades/TradesRoot'))
 
 function isTypingTarget(target: EventTarget | null): boolean {
   const element = target as HTMLElement | null
@@ -33,6 +48,7 @@ export function App() {
   const ready = useStore((s) => s.ready)
   const loadError = useStore((s) => s.loadError)
   const view = useStore((s) => s.view)
+  const tab = useStore((s) => s.tab)
   const panel = useStore((s) => s.panel)
   const prefs = useStore((s) => s.prefs)
   const shortcut = useStore((s) => s.shortcut)
@@ -40,6 +56,17 @@ export function App() {
   const announcement = useStore((s) => s.announcement)
   const [returning, setReturning] = useState(false)
   const wasNote = useRef(false)
+  // Once shown, Trades stays mounted (hidden) so it keeps its place when he comes back to it.
+  const [tradesOpened, setTradesOpened] = useState(false)
+  if (tab === 'trades' && !tradesOpened) setTradesOpened(true)
+
+  // Once the window has settled: fetch the trade box's code, so the "log a trade" hotkey opens
+  // it in the frame it is pressed. One request when idle; nothing is loaded from the journal itself.
+  useEffect(() => {
+    if (!ready) return
+    const handle = window.requestIdleCallback(() => void preloadTradeBox().catch(() => undefined), { timeout: 4000 })
+    return () => window.cancelIdleCallback(handle)
+  }, [ready])
 
   useEffect(() => {
     void initialize()
@@ -100,15 +127,29 @@ export function App() {
         stepWindowOpacity(opacitySteps, 'shortcut')
         return
       }
-      // Quick note and the risk calculator keep the keyboard to themselves while open.
+      // Quick note, the risk calculator and the trade box keep the keyboard to themselves while open.
       if (useStore.getState().capture) return
       const key = event.key.toLowerCase()
-      if (key === 'k' && !event.shiftKey) {
+      const inFront = useStore.getState().tab
+      if ((key === '1' || key === '2') && !event.shiftKey) {
+        event.preventDefault()
+        void switchTab(key === '1' ? 'notes' : 'trades')
+      } else if (key === 'k' && !event.shiftKey) {
         event.preventDefault()
         openPanel('find')
       } else if (key === ',' && !event.shiftKey) {
         event.preventDefault()
         openPanel('settings')
+      } else if (inFront === 'trades') {
+        // In Trades these two keys belong to the journal; they never reach the board underneath.
+        if (overlayDepth() !== 0 || isTypingTarget(event.target) || event.shiftKey) return
+        if (key === 'n') {
+          event.preventDefault()
+          journalIfLoaded()?.focusBox()
+        } else if (key === 'z') {
+          event.preventDefault()
+          void journalIfLoaded()?.undoJournal()
+        }
       } else if (useStore.getState().view.mode === 'board' && overlayDepth() === 0 && !isTypingTarget(event.target)) {
         if (key === 'n' && !event.shiftKey) {
           event.preventDefault()
@@ -134,7 +175,7 @@ export function App() {
   }, [])
 
   return (
-    <div className={`app${returning ? ' is-returning' : ''}`} data-view={view.mode} data-ready={ready}>
+    <div className={`app${returning ? ' is-returning' : ''}`} data-view={view.mode} data-tab={tab} data-ready={ready}>
       <TitleBar />
       {shortcut.enabled && !shortcut.registered && !noticeDismissed && ready ? (
         <div className="banner" role="alert" data-testid="shortcut-banner">
@@ -159,8 +200,13 @@ export function App() {
           </div>
         ) : (
           <>
-            <Board hidden={view.mode !== 'board'} />
+            <Board hidden={view.mode !== 'board' || tab !== 'notes'} />
             {view.mode === 'note' ? <NoteEditor key={view.noteId} view={view} /> : null}
+            {tradesOpened ? (
+              <Suspense fallback={null}>
+                <TradesRoot hidden={tab !== 'trades'} />
+              </Suspense>
+            ) : null}
           </>
         )}
       </main>

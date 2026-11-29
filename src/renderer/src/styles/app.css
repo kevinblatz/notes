@@ -66,6 +66,24 @@
   --hl-rose: rgba(240, 137, 122, 0.3);
   --hl-violet: rgba(181, 160, 238, 0.28);
   --hl-gray: rgba(235, 229, 217, 0.15);
+
+  /*
+   * The trade journal: gain, loss and flat. They colour the mark, bars and calendar washes,
+   * never a figure (figures stay in ink) and never alone (the mark's shape says the same).
+   * --danger stays for real errors; a loss never wears it.
+   */
+  --gain: #6ec4bc;
+  --loss: #f0897a;
+  --flat: var(--ink-muted);
+  --gain-wash-1: color-mix(in srgb, var(--gain) 10%, transparent);
+  --gain-wash-2: color-mix(in srgb, var(--gain) 18%, transparent);
+  --gain-wash-3: color-mix(in srgb, var(--gain) 26%, transparent);
+  --loss-wash-1: color-mix(in srgb, var(--loss) 10%, transparent);
+  --loss-wash-2: color-mix(in srgb, var(--loss) 18%, transparent);
+  --loss-wash-3: color-mix(in srgb, var(--loss) 26%, transparent);
+  --flat-wash-1: color-mix(in srgb, var(--flat) 10%, transparent);
+  --flat-wash-2: color-mix(in srgb, var(--flat) 18%, transparent);
+  --flat-wash-3: color-mix(in srgb, var(--flat) 26%, transparent);
 }
 
 [data-theme='midnight'] {
@@ -111,6 +129,9 @@
   --hl-rose: rgba(245, 150, 135, 0.42);
   --hl-violet: rgba(190, 170, 245, 0.45);
   --hl-gray: rgba(37, 39, 43, 0.12);
+
+  --gain: #1f7a73;
+  --loss: #b93a2a;
 }
 
 /* ------------------------------------------------------------------ base */

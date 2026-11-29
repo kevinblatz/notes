@@ -1,8 +1,9 @@
 /**
- * The slim strip at the top: a drag region, the window opacity control, the settings gear
- * (the only other permanent toolbar button) and the two essential window controls.
+ * The slim strip at the top: the two tabs (Notes, Trades), a drag region, the window opacity
+ * control, the settings gear (the only other permanent toolbar button) and the two essential
+ * window controls. The centre stays an empty drag strip at every width.
  */
-import { Archive, EyeOff, Minus, Pin, Power, Search, Settings, SlidersHorizontal, Trash2, X } from 'lucide-react'
+import { Archive, BookOpen, EyeOff, Minus, Pin, Power, Search, Settings, SlidersHorizontal, Trash2, X } from 'lucide-react'
 import {
   useEffect,
   useId,
@@ -32,14 +33,16 @@ import {
   beginOpacityAdjust,
   flushAll,
   getOpacityLive,
+  journal,
   openPanel,
   setGearOpen,
   setSolidWhileInUse,
   shownOpacity,
   stepWindowOpacity,
-  subscribeOpacity
+  subscribeOpacity,
+  switchTab
 } from '../state/actions'
-import { useStore } from '../state/store'
+import { useStore, type Tab } from '../state/store'
 import { CandleChip } from './CandleChip'
 import { IconButton, MenuList, Popover, Switch, type MenuEntry } from './ui'
 
@@ -269,6 +272,47 @@ function OpacityControl() {
   )
 }
 
+const TABS: ReadonlyArray<{ tab: Tab; label: string; keys: string }> = [
+  { tab: 'notes', label: 'Notes', keys: 'Ctrl+1' },
+  { tab: 'trades', label: 'Trades', keys: 'Ctrl+2' }
+]
+
+/**
+ * Notes | Trades, at the left of the title bar, in a box the window cannot be dragged by (the
+ * drag strip starts after it). ← → move between the two, as in any tablist.
+ */
+function TitleTabs() {
+  const tab = useStore((s) => s.tab)
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if ((event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') || event.ctrlKey || event.altKey || event.metaKey) return
+    event.preventDefault()
+    const next: Tab = tab === 'notes' ? 'trades' : 'notes'
+    const buttons = event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')
+    void switchTab(next).then((switched) => {
+      if (switched) buttons[next === 'notes' ? 0 : 1]?.focus()
+    })
+  }
+  return (
+    <div className="titlebar-tabs" role="tablist" aria-label="Notes or Trades" onKeyDown={onKeyDown} data-testid="title-tabs">
+      {TABS.map((item) => (
+        <button
+          key={item.tab}
+          type="button"
+          role="tab"
+          aria-selected={tab === item.tab}
+          tabIndex={tab === item.tab ? 0 : -1}
+          className={tab === item.tab ? 'is-selected' : ''}
+          title={`${item.label} (${item.keys})`}
+          onClick={() => void switchTab(item.tab)}
+          data-testid={`tab-${item.tab}`}
+        >
+          {item.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export function TitleBar() {
   const gearOpen = useStore((s) => s.gearOpen)
   const trashCount = useStore((s) => s.trashCount)
@@ -286,6 +330,12 @@ export function TitleBar() {
     { label: pinCount > 0 ? `Pinned notes (${pinCount})` : 'Pinned notes', icon: <Pin size={15} />, onSelect: () => openPanel('pins') },
     { label: 'Backup and import', icon: <Archive size={15} />, onSelect: () => openPanel('backup') },
     { label: trashCount > 0 ? `Trash (${trashCount})` : 'Trash', icon: <Trash2 size={15} />, onSelect: () => openPanel('trash') },
+    {
+      label: 'Journal setup',
+      icon: <BookOpen size={15} />,
+      // The sheet belongs to the Trades tab, so that comes to the front with it.
+      onSelect: () => void switchTab('trades').then((switched) => (switched ? journal().then((actions) => actions.openSetup('accounts')) : undefined))
+    },
     { kind: 'separator' },
     { label: 'Hide to tray', icon: <EyeOff size={15} />, hint: shortcut.registered ? formatAccelerator(shortcut.accelerator) : undefined, onSelect: hide },
     { label: 'Quit Trading Notes', icon: <Power size={15} />, onSelect: () => void api.windowAction('quit') }
@@ -293,6 +343,7 @@ export function TitleBar() {
 
   return (
     <header className="titlebar">
+      <TitleTabs />
       <div className="titlebar-drag" onDoubleClick={() => void api.windowAction('toggle-maximize')} />
       <div className="titlebar-controls">
         <CandleChip />

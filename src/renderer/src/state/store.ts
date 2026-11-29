@@ -38,6 +38,9 @@ export type View =
 
 export type Panel = 'find' | 'pins' | 'settings' | 'backup' | 'trash'
 
+/** The two tabs of the title bar. The board stays mounted under Trades; the journal loads on first use. */
+export type Tab = 'notes' | 'trades'
+
 export interface Toast {
   id: number
   message: string
@@ -49,9 +52,9 @@ export type UndoEntry =
   | { kind: 'layout'; before: BoardLayout; after: BoardLayout; noteId: string | null; anchor: MoveAnchor | null; label: string }
   | { kind: 'trash'; noteId: string; label: string }
 
-/** Quick note or the risk calculator, open because its hotkey was pressed. */
+/** Quick note, the risk calculator or the trade box, open because its hotkey was pressed. */
 export interface CaptureState {
-  kind: 'quickNote' | 'risk'
+  kind: 'quickNote' | 'risk' | 'logTrade'
   /** Names the typing session in the main process; ending it gives the keyboard back. */
   token: number
   /** When the hotkey was pressed (app clock): the time a quick note line carries. */
@@ -77,6 +80,8 @@ export interface AppState {
   hotkeys: HotkeyStatuses
   windowStatus: WindowStatus
   app: AppInfo | null
+  /** Which tab is in front. Always 'notes' at start-up. */
+  tab: Tab
   view: View
   panel: Panel | null
   gearOpen: boolean
@@ -114,6 +119,7 @@ export const useStore = create<AppState>(() => ({
   hotkeys: defaultStatuses(),
   windowStatus: { dock: 'right', alwaysOnTop: true, focused: true, maximized: false },
   app: null,
+  tab: 'notes',
   view: { mode: 'board' },
   panel: null,
   gearOpen: false,

@@ -1,23 +1,23 @@
 /**
  * What the trading hotkeys do. Each press runs one of these, and so does the test trigger.
  *
- * Keyboard rule: the notes never take the keyboard on their own. Quick note and the risk
- * calculator need typing, so they take it for that moment, and give it back afterwards to
+ * Keyboard rule: the notes never take the keyboard on their own. Quick note, the risk
+ * calculator and the trade box need typing, so they take it for that moment, and give it back afterwards to
  * where it was: hidden notes are hidden again, a chart that had the keyboard gets it back,
  * and notes that had it keep it (the window puts the caret back where it was itself).
  * The snapshot, see-through and candle timer hotkeys never touch the keyboard.
  */
-import type { HotkeyId } from '@shared/hotkeys'
+import type { HotkeyId, LogTradeEvent } from '@shared/hotkeys'
 import { seeThroughToggleTarget } from '@shared/preferences'
 import { clockTime, localDateKey, snapshotCaption } from '@shared/sessionLog'
-import type { Preferences } from '@shared/types'
+import type { HotkeyEvent, Preferences } from '@shared/types'
 import { encodeSnapshot, type CaptureResult, type CropReport } from './snapshot'
 import type { Library } from './store/library'
 import type { WindowManager } from './windowManager'
 
 /** How the keyboard goes back when typing ends. */
 export type HandBack = 'hide' | 'minimize' | 'blur' | 'none'
-export type TypingAction = 'quickNote' | 'risk'
+export type TypingAction = 'quickNote' | 'risk' | 'logTrade'
 
 interface TypingSession {
   token: number
@@ -60,11 +60,12 @@ export class HotkeyController {
       snapshot: () => void this.snapshot(),
       candleTimer: () => this.toggleCandleTimer(),
       seeThrough: () => this.toggleSeeThrough(),
-      openLog: () => this.openLog()
+      openLog: () => this.openLog(),
+      logTrade: () => this.beginTyping('logTrade')
     }
   }
 
-  /** Quick note or the risk calculator: the window takes the keyboard until it calls endTyping. */
+  /** Quick note, the risk calculator or the trade box: the window takes the keyboard until it calls endTyping. */
   beginTyping(action: TypingAction): void {
     const { windows } = this.options
     const win = windows.window
@@ -83,7 +84,9 @@ export class HotkeyController {
     }
     const { token } = this.typing
     // Told before it gets the keyboard, so the strip is ready for the very first key typed.
-    windows.send('hotkey', { action, token, at: this.options.now() })
+    const event: Extract<HotkeyEvent, { token: number }> | LogTradeEvent = { action, token, at: this.options.now() }
+    // HotkeyEvent (shared/types.ts) does not name 'logTrade' yet; the window's handler takes both shapes.
+    windows.send('hotkey', event as HotkeyEvent)
     if (!focused) windows.show(true)
   }
 

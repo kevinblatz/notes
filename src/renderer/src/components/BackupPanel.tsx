@@ -10,8 +10,8 @@ import { flushAll, reloadAfterImport } from '../state/actions'
 import { cleanMessage } from '../state/saver'
 import { Sheet } from './Sheet'
 
-/** Shown when the note being written cannot be stored: a backup taken now would miss its newest text. */
-const UNSAVED_NOTE = 'The note you are writing could not be saved yet, so nothing was done. Go back to it and use Try again first.'
+/** Shown when the note being written, or something in the trade journal, cannot be stored: a backup taken now would miss it. */
+const UNSAVED_NOTE = 'What you were writing could not be saved yet, so nothing was done. Go back to it and try again first.'
 
 const plural = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`
 const megabytes = (bytes: number): string => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`)
@@ -75,7 +75,7 @@ export function BackupPanel() {
       <section className="setting-section">
         <h2>Export</h2>
         <p className="setting-help">
-          Writes one <code>.tnbackup</code> file with every note (including Trash), every screenshot at full resolution, your board arrangement, pins and settings. Keep it somewhere other than this computer.
+          Writes one <code>.tnbackup</code> file with every note and every trade journal entry (including Trash), every screenshot at full resolution, your board arrangement, pins, journal setup and settings. Keep it somewhere other than this computer.
         </p>
         <button type="button" className="primary-button" disabled={busy !== null} onClick={() => void doExport()} data-testid="export-backup">
           Export backup…
@@ -84,6 +84,11 @@ export function BackupPanel() {
           <p className="setting-success" role="status">
             Saved {plural(exported.noteCount ?? 0, 'note')} and {plural(exported.attachmentCount ?? 0, 'image')} ({megabytes(exported.byteSize ?? 0)}).{' '}
             <button type="button" className="link-button" onClick={() => exported.path && void api.showInFolder(exported.path)}>Show file</button>
+          </p>
+        ) : null}
+        {exported?.ok && (exported.entryCount ?? 0) > 0 ? (
+          <p className="setting-help" data-testid="export-journal">
+            Your trade journal is in it too: {plural(exported.entryCount ?? 0, 'entry', 'entries')}.
           </p>
         ) : null}
         {exported?.ok && (exported.missingFiles ?? 0) > 0 ? (
@@ -109,6 +114,9 @@ export function BackupPanel() {
               {preview.createdAt ? `Made ${new Date(preview.createdAt).toLocaleString()}. ` : ''}
               Contains {plural(preview.noteCount, 'note')}, {plural(preview.attachmentCount, 'image')} and {plural(preview.pinCount, 'pin')}
               {preview.trashedCount > 0 ? `, plus ${plural(preview.trashedCount, 'note')} in Trash` : ''}.
+              {preview.entryCount + preview.trashedEntryCount > 0
+                ? ` Its trade journal holds ${plural(preview.entryCount, 'entry', 'entries')}${preview.trashedEntryCount > 0 ? `, plus ${preview.trashedEntryCount} in Trash` : ''}.`
+                : ''}
             </p>
             {preview.warnings.map((warning) => (
               <p key={warning} className="setting-warning">{warning}</p>
@@ -124,6 +132,7 @@ export function BackupPanel() {
                     {preview.overlappingNotes > 0
                       ? ` ${plural(preview.overlappingNotes, 'note')} in the backup already ${preview.overlappingNotes === 1 ? 'exists' : 'exist'} here: identical ones are skipped, and where the wording differs the backup's version is added as a separate copy. Nothing is overwritten.`
                       : ' Nothing is overwritten.'}
+                    {preview.entryCount + preview.trashedEntryCount > 0 ? ' Journal entries are added the same way, and your own journal setup stays as it is.' : ''}
                   </span>
                 </span>
               </label>
@@ -133,6 +142,9 @@ export function BackupPanel() {
                   <strong>Replace my notes with this backup</strong>
                   <span className="setting-help">
                     Removes your current {plural(preview.currentNoteCount, 'note')}, Trash, pins and arrangement, and restores exactly what the backup holds, including its settings. A safety backup of what you have now is saved automatically first.
+                    {preview.currentEntryCount > 0 || preview.entryCount + preview.trashedEntryCount > 0
+                      ? ` Your trade journal (${plural(preview.currentEntryCount, 'entry', 'entries')}) and its setup are replaced with the backup’s as well.`
+                      : ''}
                   </span>
                 </span>
               </label>
@@ -167,6 +179,15 @@ export function BackupPanel() {
                 {result.skipped > 0 ? `, skipped ${result.skipped} you already have` : ''}, with {plural(result.attachmentsImported, 'new image')}.
               </p>
             )}
+            {result.mode === 'replace' ? (
+              result.entriesAdded > 0 ? <p>Your trade journal is the backup’s now: {plural(result.entriesAdded, 'entry', 'entries')}.</p> : null
+            ) : result.entriesAdded + result.entriesCopied + result.entriesSkipped > 0 ? (
+              <p>
+                Added {plural(result.entriesAdded + result.entriesCopied, 'journal entry', 'journal entries')}
+                {result.entriesCopied > 0 ? ` (${result.entriesCopied} as a separate copy because your version differs)` : ''}
+                {result.entriesSkipped > 0 ? `, skipped ${result.entriesSkipped} you already have` : ''}.
+              </p>
+            ) : null}
             {result.missingAttachments > 0 ? <p>{plural(result.missingAttachments, 'image')} could not be found in the backup; those notes show an empty placeholder.</p> : null}
             {result.safetyBackupPath ? (
               <p>

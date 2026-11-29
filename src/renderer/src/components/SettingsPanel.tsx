@@ -198,7 +198,7 @@ export function SettingsPanel() {
         <div className="setting-row">
           <div>
             <div className="setting-label">Backup and import</div>
-            <div className="setting-help">Export everything to one file, or bring a backup in.</div>
+            <div className="setting-help">Export everything, notes and trade journal, to one file, or bring a backup in.</div>
           </div>
           <button type="button" className="small-button" onClick={() => openPanel('backup')}>Open</button>
         </div>

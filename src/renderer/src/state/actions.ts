@@ -10,7 +10,7 @@ import { api } from '../lib/api'
 import { captureBoardPositions } from '../lib/flip'
 import { newId } from '../lib/ids'
 import { cleanMessage, type NoteSaver, type SaveState } from './saver'
-import { getState, setState, useStore, type CaretHint, type Panel, type Toast, type UndoEntry } from './store'
+import { getState, setState, useStore, type CaretHint, type Panel, type Tab, type Toast, type UndoEntry } from './store'
 
 const MAX_UNDO = 30
 let toastCounter = 0
@@ -54,15 +54,53 @@ export function currentEditor(): EditorHandle | null {
 }
 
 let reportedUnsaved = false
+const unsavedSources = new Set<'note' | 'journal'>()
 /**
- * Keep the main process informed about whether the open note holds writing that is not
- * stored yet. When Windows shuts down there is no time to ask, so it goes by the last report.
+ * Keep the main process informed about whether the window holds writing that is not stored
+ * yet: the open note, or the trade journal. When Windows shuts down there is no time to ask,
+ * so it goes by the last report. One report covers both; it is true while either has something.
  */
+export function reportUnsavedFrom(source: 'note' | 'journal', unsaved: boolean): void {
+  if (unsaved) unsavedSources.add(source)
+  else unsavedSources.delete(source)
+  const any = unsavedSources.size > 0
+  if (any === reportedUnsaved) return
+  reportedUnsaved = any
+  api.reportUnsaved(any)
+}
+
 export function noteSaveState(state: SaveState): void {
-  const unsaved = state.kind === 'pending' || state.kind === 'saving' || state.kind === 'error'
-  if (unsaved === reportedUnsaved) return
-  reportedUnsaved = unsaved
-  api.reportUnsaved(unsaved)
+  reportUnsavedFrom('note', state.kind === 'pending' || state.kind === 'saving' || state.kind === 'error')
+}
+
+// ---------------------------------------------------------------- the trade journal's side
+//
+// The journal's actions (and the paragraph reader behind them) are a separate piece of code
+// that loads on first use, never at start-up. The notes' actions reach it through these two.
+
+type JournalActions = typeof import('../trades/actions')
+let journalModule: JournalActions | null = null
+
+/** The journal's actions, loading their code if this is the first use. */
+export function journal(): Promise<JournalActions> {
+  return import('../trades/actions').then((module) => (journalModule = module))
+}
+
+/** The journal's actions when their code is already here; null before the first use (nothing to do then). */
+export function journalIfLoaded(): JournalActions | null {
+  return journalModule
+}
+
+const flushers = new Set<() => Promise<boolean>>()
+/**
+ * Add something `flushAll` must write before the window hides, the app quits or a backup runs.
+ * `flush` resolves false when something could not be written. Returns the way to take it out again.
+ */
+export function registerFlusher(flush: () => Promise<boolean>): () => void {
+  flushers.add(flush)
+  return () => {
+    flushers.delete(flush)
+  }
 }
 
 // ---------------------------------------------------------------- startup
@@ -92,6 +130,7 @@ export async function initialize(restoreSession = true): Promise<void> {
     const open = restoreSession ? snapshot.session.openNoteId : null
     if (open && snapshot.notes.some((n) => n.id === open)) {
       setState({
+        tab: 'notes',
         view: { mode: 'note', noteId: open, isNew: false, placement: null, caret: null, initialFiles: [] },
         recoveredNotice: snapshot.session.recoveredFromUncleanExit
       })
@@ -109,6 +148,8 @@ export async function reloadAfterImport(): Promise<void> {
   setState({ view: { mode: 'board' }, undo: [], preview: null, recoveredNotice: false })
   void api.setSession(null)
   await initialize(false)
+  // The import replaced or extended the journal too: what the window held of it is out of date.
+  await journalModule?.resetJournal()
 }
 
 // ---------------------------------------------------------------- toasts / announcements
@@ -156,20 +197,41 @@ export function closeImagePreview(): void {
   setState({ preview: null })
 }
 
+// ---------------------------------------------------------------- tabs
+
+/**
+ * Notes or Trades in front. Going to Trades first writes the open note and returns to the
+ * board; when that write fails the note stays open (with its toast) and the tab does not
+ * change. The journal is fetched the first time Trades shows.
+ */
+export async function switchTab(tab: Tab): Promise<boolean> {
+  if (getState().tab === tab) return true
+  if (tab === 'trades') {
+    if (!(await returnToBoard())) return false
+    setState({ tab: 'trades', gearOpen: false })
+    void journal().then((actions) => actions.ensureJournalLoaded())
+  } else {
+    setState({ tab: 'notes', gearOpen: false })
+  }
+  announce(tab === 'trades' ? 'Trades' : 'Notes')
+  return true
+}
+
 // ---------------------------------------------------------------- board <-> focused note
 
 /** Click on empty board space: open a blank draft that will land at `placement`. */
 export function startDraft(placement: Placement, files: File[] = []): void {
   if (getState().view.mode !== 'board') return
   const noteId = newId()
-  setState({ view: { mode: 'note', noteId, isNew: true, placement, caret: null, initialFiles: files }, panel: null, gearOpen: false })
+  setState({ tab: 'notes', view: { mode: 'note', noteId, isNew: true, placement, caret: null, initialFiles: files }, panel: null, gearOpen: false })
   void api.setSession(noteId)
 }
 
 export function openNote(noteId: string, caret: CaretHint | null = null): void {
   const state = getState()
   if (!state.notes[noteId] || state.view.mode !== 'board') return
-  setState({ view: { mode: 'note', noteId, isNew: false, placement: null, caret, initialFiles: [] }, panel: null, gearOpen: false })
+  // Whatever opens a note brings the Notes tab to the front with it.
+  setState({ tab: 'notes', view: { mode: 'note', noteId, isNew: false, placement: null, caret, initialFiles: [] }, panel: null, gearOpen: false })
   void api.setSession(noteId)
 }
 
@@ -242,12 +304,13 @@ export async function revealNote(noteId: string): Promise<void> {
     const ok = await returnToBoard()
     if (!ok) return
   }
-  setState({ panel: null, gearOpen: false, spotlight: { noteId, token: ++spotlightCounter } })
+  setState({ tab: 'notes', panel: null, gearOpen: false, spotlight: { noteId, token: ++spotlightCounter } })
 }
 
 /**
  * Write whatever is pending. Used before the window hides, the app quits, or a backup runs.
- * Resolves false when the note being edited could not be written.
+ * Resolves false when the note being edited, or anything a registered flusher holds (the
+ * trade journal), could not be written.
  */
 export async function flushAll(): Promise<boolean> {
   let saved = true
@@ -257,6 +320,9 @@ export async function flushAll(): Promise<boolean> {
   } catch {
     saved = false
   }
+  // Every flusher runs, also after a failure: one thing that cannot be written must not keep the rest unwritten.
+  const results = await Promise.all([...flushers].map((flush) => flush().catch(() => false)))
+  if (results.includes(false)) saved = false
   // An opacity picked with the wheel or the keys a moment ago is not stored yet either.
   await commitOpacity()
   return saved
@@ -383,6 +449,7 @@ export async function restoreNote(noteId: string): Promise<void> {
   }
 }
 
+/** Delete from Trash for good. The ids may name notes, journal entries or both. */
 export async function purgeNotes(ids: string[] | 'all'): Promise<void> {
   try {
     const result = await api.purge(ids)
@@ -392,9 +459,16 @@ export async function purgeNotes(ids: string[] | 'all'): Promise<void> {
       trashCount: result.trashCount,
       undo: s.undo.filter((u) => u.kind !== 'trash' || (ids !== 'all' && !ids.includes(u.noteId)))
     }))
+    // An entry that is gone for good can no longer be brought back by the journal's Undo.
+    journalModule?.entriesPurged(ids)
   } catch (error) {
     reportError('Trash could not be emptied.', error)
   }
+}
+
+/** Restore a journal entry from the Trash panel. */
+export async function restoreTrashedEntry(entryId: string): Promise<void> {
+  await (await journal()).restoreEntry(entryId)
 }
 
 /** Save a change to a note that is not open in the editor (checklist tick, collapse). */

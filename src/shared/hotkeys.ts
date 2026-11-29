@@ -8,7 +8,7 @@
  */
 import { isValidAccelerator } from './accelerator'
 
-export const HOTKEY_IDS = ['toggle', 'quickNote', 'snapshot', 'risk', 'candleTimer', 'seeThrough', 'openLog'] as const
+export const HOTKEY_IDS = ['toggle', 'quickNote', 'snapshot', 'risk', 'candleTimer', 'seeThrough', 'openLog', 'logTrade'] as const
 export type HotkeyId = (typeof HOTKEY_IDS)[number]
 export type TradingHotkeyId = Exclude<HotkeyId, 'toggle'>
 export const TRADING_HOTKEY_IDS = HOTKEY_IDS.filter((id): id is TradingHotkeyId => id !== 'toggle')
@@ -28,7 +28,8 @@ export const DEFAULT_HOTKEYS: HotkeyBindings = {
   risk: { accelerator: 'Control+Alt+R', enabled: true },
   candleTimer: { accelerator: 'Control+Alt+T', enabled: true },
   seeThrough: { accelerator: 'Control+Alt+O', enabled: true },
-  openLog: { accelerator: 'Control+Alt+L', enabled: true }
+  openLog: { accelerator: 'Control+Alt+L', enabled: true },
+  logTrade: { accelerator: 'Control+Alt+J', enabled: true }
 }
 
 export const HOTKEY_INFO: Record<HotkeyId, { label: string; help: string; does: string }> = {
@@ -38,7 +39,18 @@ export const HOTKEY_INFO: Record<HotkeyId, { label: string; help: string; does: 
   risk: { label: 'Risk calculator', help: 'Contracts for a dollar risk and a stop. Enter copies the count.', does: 'opens the risk calculator' },
   candleTimer: { label: 'Candle timer', help: 'Shows or hides the countdown to the next candle close.', does: 'shows and hides the candle timer' },
   seeThrough: { label: 'See-through', help: 'Solid, or the see-through opacity you chose last.', does: 'switches see-through on and off' },
-  openLog: { label: 'Open today’s log', help: 'Today’s session log, ready to write at the end.', does: 'opens today’s session log' }
+  openLog: { label: 'Open today’s log', help: 'Today’s session log, ready to write at the end.', does: 'opens today’s session log' },
+  logTrade: { label: 'Log a trade', help: 'The trade box: type what happened, Enter, then back to your chart.', does: 'opens the trade box' }
+}
+
+/**
+ * What the window is told when the "log a trade" hotkey is pressed: like quick note and the risk
+ * calculator, the window has the keyboard until it calls endTyping(token).
+ */
+export interface LogTradeEvent {
+  action: 'logTrade'
+  token: number
+  at: number
 }
 
 /** Apply an untrusted update to stored bindings. Unknown hotkeys and invalid values are ignored. */
