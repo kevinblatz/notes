@@ -43,7 +43,9 @@ describe('never invents', () => {
   })
 
   it('every number in a suggestion is a number that was typed', () => {
-    const digits = (text: string): string => text.replace(/[^0-9]/g, '')
+    // A count typed as a word ("first two were losers") is typed all the same.
+    const WORDS: Record<string, string> = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10' }
+    const digits = (text: string): string => text.toLowerCase().replace(/[a-z]+/g, (word) => WORDS[word] ?? '').replace(/[^0-9]/g, '')
     for (const { item, result } of all) {
       for (const suggestion of result.suggestions) {
         if (/sum|counted/.test(suggestion.why)) continue
@@ -52,7 +54,8 @@ describe('never invents', () => {
         let typed: string | null = null
         if (['entryPrice', 'stopPrice', 'targetPrice', 'exitPrice'].includes(suggestion.field)) typed = String(Math.floor((value as number) / 100)).slice(-2)
         else if (suggestion.field === 'pnl') typed = String(Math.abs((value as { cents: number }).cents) / 100).replace('.', '')
-        else if (suggestion.field === 'r') typed = digits(String(Math.abs(value as number)))
+        // "+.5r" is typed without its zero.
+        else if (suggestion.field === 'r') typed = digits(String(Math.abs(value as number))).replace(/^0+(?=\d)/, '')
         else if (suggestion.field === 'contracts') typed = String((value as { count: number }).count)
         else if (suggestion.field === 'tradeCount') typed = String((value as { max: number }).max)
         else if (['winners', 'losers', 'breakevens'].includes(suggestion.field)) typed = String(value)

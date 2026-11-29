@@ -2314,7 +2314,9 @@ class Read {
       const noun = link && ['were', 'was', 'are'].includes(link.norm) ? this.next(i, 2) : link
       if (!noun || noun.norm.length <= 2 || noun.norm === 'stops' || (count > 1 && !/s$/.test(noun.norm))) return
       const list = S.winNouns.has(noun.norm) ? this.winCounts : S.lossNouns.has(noun.norm) ? this.lossCounts : S.beNouns.has(noun.norm) ? this.beCounts : null
-      if (list && (count > 1 || this.prevIn(i, new Set(['only', 'just', 'and', 'with', 'had', 'took', 'got']), 1) || !this.prev(i))) list.push({ count, from: i, to: noun.i })
+      // "one winner" counts; "that one loss", "one win away from passing" do not.
+      const loose = count === 1 && (!!this.prevIn(i, new Set(['that', 'the', 'this', 'my', 'another']), 1) || ['away', 'from', 'short'].includes(this.next(noun.i)?.norm ?? ''))
+      if (list && !loose) list.push({ count, from: i, to: noun.i })
     })
     if (this.winCounts.length + this.lossCounts.length > 0) {
       strong = true
@@ -2450,7 +2452,7 @@ class Read {
     const hitsOf = item.toks.map((i) => this.hitAt(i, 'outcome')).filter((hit): hit is Hit => !!hit)
     const label = { win: 'Win', loss: 'Loss', breakeven: 'Breakeven' }[outcomes[0]!]
     // Words and numbers must agree: "stopped out" with "+2R" is two trades or a partial.
-    const sign = this.rValues[0]?.value ?? (this.moneyValues[0] ? this.moneyValues[0].cents : 0)
+    const sign = this.rValues[0] ? this.signedR(this.rValues[0]).value : this.moneyValues[0] ? this.moneyValues[0].cents : 0
     const disagree = (outcomes[0] === 'loss' && sign > 0) || (outcomes[0] === 'win' && sign < 0)
     const confidence: Confidence = disagree || hitsOf.some((hit) => this.hitConfidence(hit, 'high') === 'medium') ? 'medium' : 'high'
     this.add('outcome', outcomes[0]!, outcomes[0], label, confidence, [...new Set(hitsOf)].map((hit) => this.hitSpan(hit)), 'said')
