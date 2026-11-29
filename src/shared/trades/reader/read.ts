@@ -33,7 +33,7 @@ export type { Span }
 export type Confidence = 'high' | 'medium'
 
 export type Field =
-  | 'kind' | 'date' | 'instrument' | 'direction' | 'bias' | 'session' | 'timeframe' | 'setup' | 'confluence'
+  | 'kind' | 'missed' | 'date' | 'instrument' | 'direction' | 'bias' | 'session' | 'timeframe' | 'setup' | 'confluence'
   | 'entryPrice' | 'stopPrice' | 'targetPrice' | 'exitPrice' | 'stopDistance' | 'resultPoints'
   | 'entryTime' | 'exitTime' | 'window' | 'contracts' | 'accounts' | 'leg' | 'pnl' | 'risk' | 'r' | 'outcome'
   | 'tradeCount' | 'winners' | 'losers' | 'breakevens' | 'mindset' | 'mistake' | 'rule' | 'rulesAll' | 'newRule'
@@ -1961,12 +1961,18 @@ class Read {
       size: { tok: Tok; count: number; end: number } | null
       bare: boolean
       money: MoneyFact | null
+      count: number | null
     }
     const legs: Leg[] = []
     for (const ref of refs) {
       // "<number> [contracts] on [both|the|my|each] <ref>"
       let j = ref.start - 1
-      while (j >= 0 && this.toks[j]!.clause === this.toks[ref.start]!.clause && ['both', 'the', 'my', 'each', 'all', 'of', 'two', 'three'].includes(this.toks[j]!.norm)) j--
+      // "both PAs", "the two evals": how many, for accounts his list does not pin down.
+      let said: number | null = ref.singular ? 1 : null
+      while (j >= 0 && this.toks[j]!.clause === this.toks[ref.start]!.clause && ['both', 'the', 'my', 'each', 'all', 'of', 'two', 'three'].includes(this.toks[j]!.norm)) {
+        said = LX.NUMBER_WORDS[this.toks[j]!.norm] ?? said
+        j--
+      }
       const on = this.toks[j]
       if (!on || on.norm !== 'on' || on.clause !== this.toks[ref.start]!.clause) continue
       let k = j - 1
@@ -1977,7 +1983,7 @@ class Read {
       const bare = !known && number.num!.kind === 'plain' && number.num!.decimals === 0 && number.num!.sign === 0 && number.num!.value <= 200 && !this.placed.has(number.i)
       const size = known ?? (bare ? { tok: number, count: number.num!.value, end: number.i } : null)
       const money = this.moneyValues.find((item) => item.tok.i === number.i) ?? null
-      if (size || money) legs.push({ ref, number, size, bare, money })
+      if (size || money) legs.push({ ref, number, size, bare, money, count: said })
     }
     if (legs.length < 2) {
       // One group of accounts: a bare number tied to it is simply the size ("2 on both PAs").
@@ -1999,7 +2005,7 @@ class Read {
       this.placed.add(leg.number.i)
       if (leg.size) this.legSizes.add(leg.number.i)
       if (leg.money) this.legMoney.add(leg.number.i)
-      this.add('leg', `${refKey}:${leg.size ? leg.size.count : ''}:${leg.money ? leg.money.cents : ''}`, { ids, kind: ref.kind, firm: ref.firm, contracts: leg.size ? leg.size.count : null, pnlCents: leg.money ? leg.money.cents : null }, `${name}: ${parts}`, 'high', [this.span(leg.number.i, ref.end)], 'per-account')
+      this.add('leg', `${refKey}:${leg.size ? leg.size.count : ''}:${leg.money ? leg.money.cents : ''}`, { ids, kind: ref.kind, firm: ref.firm, count: ids ? ids.length : leg.count, contracts: leg.size ? leg.size.count : null, pnlCents: leg.money ? leg.money.cents : null }, `${name}: ${parts}`, 'high', [this.span(leg.number.i, ref.end)], 'per-account')
     }
     return true
   }
@@ -2536,6 +2542,12 @@ export interface Reconciled {
 }
 
 const MULTI: ReadonlySet<Field> = new Set(['timeframe', 'confluence', 'mindset', 'mistake', 'rule', 'leg'])
+const FIELDS: ReadonlySet<string> = new Set<Field>([
+  'kind', 'missed', 'date', 'instrument', 'direction', 'bias', 'session', 'timeframe', 'setup', 'confluence',
+  'entryPrice', 'stopPrice', 'targetPrice', 'exitPrice', 'stopDistance', 'resultPoints', 'entryTime', 'exitTime', 'window',
+  'contracts', 'accounts', 'leg', 'pnl', 'risk', 'r', 'outcome', 'tradeCount', 'winners', 'losers', 'breakevens',
+  'mindset', 'mistake', 'rule', 'rulesAll', 'newRule'
+])
 
 /**
  * Merge a new reading with what the trader already did. `provenance` says, for each single-valued
@@ -2552,7 +2564,15 @@ export function reconcile(reading: Reading, state: ReaderState, provenance: Part
       result.kept.push(suggestion)
       continue
     }
-    if (dismissed.has(suggestion.key) || suggestion.alternatives?.some((alternative) => applied.has(alternative.key))) continue
+    // One side of a choice was picked earlier: while the words still allow it, it is kept like any applied reading.
+    const picked = suggestion.alternatives?.find((alternative) => applied.has(alternative.key))
+    if (picked) {
+      seen.add(picked.key)
+      const field = picked.key.slice(0, picked.key.indexOf(':')) as Field
+      result.kept.push({ key: picked.key, field: FIELDS.has(field) ? field : suggestion.field, value: picked.value, label: picked.label, confidence: suggestion.confidence, spans: suggestion.spans, why: suggestion.why })
+      continue
+    }
+    if (dismissed.has(suggestion.key)) continue
     if (suggestion.alternatives && suggestion.alternatives.every((alternative) => dismissed.has(alternative.key))) continue
     if (!MULTI.has(suggestion.field) && provenance[suggestion.field] === 'hand') continue
     if (suggestion.confidence === 'high' && !suggestion.alternatives) result.fill.push(suggestion)
