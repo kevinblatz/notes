@@ -164,7 +164,7 @@ export function FactEditor({ entryId, field, item, anchor, onClose }: FactEditor
           selected={data.setup ? [data.setup] : []}
           onChange={(ids) => set('setup', ids[0] ?? null)}
           onAdd={(name) => void addListItem('setups', name).then((id) => id && set('setup', id))}
-          onEditList={() => openSetup('lists')}
+          onEditList={() => openSetup('lists', 'setups')}
         />
       )
     case 'timeframes':
@@ -206,7 +206,7 @@ export function FactEditor({ entryId, field, item, anchor, onClose }: FactEditor
           selected={selected}
           onChange={withIds}
           onAdd={(name) => void addListItem('confluences', name).then((id) => id && !selected.includes(id) && withIds([...selected, id]))}
-          onEditList={() => openSetup('lists')}
+          onEditList={() => openSetup('lists', 'confluences')}
         />
       )
     }
@@ -241,7 +241,7 @@ export function FactEditor({ entryId, field, item, anchor, onClose }: FactEditor
           selected={selected}
           onChange={withIds}
           onAdd={(name) => void addListItem('states', name).then((id) => id && !selected.includes(id) && withIds([...selected, id]))}
-          onEditList={() => openSetup('lists')}
+          onEditList={() => openSetup('lists', 'states')}
         />
       )
     }
@@ -259,7 +259,7 @@ export function FactEditor({ entryId, field, item, anchor, onClose }: FactEditor
           selected={selected}
           onChange={withIds}
           onAdd={(name) => void addListItem('mistakes', name).then((id) => id && !selected.includes(id) && withIds([...selected, id]))}
-          onEditList={() => openSetup('lists')}
+          onEditList={() => openSetup('lists', 'mistakes')}
         />
       )
     }
