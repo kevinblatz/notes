@@ -1,0 +1,78 @@
+/**
+ * How the Stats pages word a figure from stats.ts: its value, its range and what it left out, in
+ * the three tiers (spec 4.1). Pure, so the honesty rules are tested where they are decided:
+ *
+ *   few     the value is not shown at all (the tile says "Too few trades to say"); counts still are
+ *   early   the value muted and marked early, with its range
+ *   ok      the value with its range
+ *
+ * Money follows the lens: with dollars hidden, `money` gives null and nothing in dollars is drawn.
+ * Every text goes through format.ts; only the percent and the ratio, which it has no word for, are here.
+ */
+import { leftOutText, type Figure, type LeftOut } from '@shared/trades/stats'
+import type { Filter } from '@shared/trades/types'
+import { MINUS, money, r, type Unit } from '../format'
+
+/** A rate from 0 to 1 as a whole percent: "65%". */
+export function percent(rate: number): string {
+  return `${Math.round(rate * 100)}%`
+}
+
+/** A ratio in hundredths, as a plain number with two places: 185 → "1.85". */
+export function ratio(value: number): string {
+  const whole = Math.floor(Math.abs(value) / 100)
+  return `${value < 0 ? MINUS : ''}${whole}.${String(Math.abs(value) % 100).padStart(2, '0')}`
+}
+
+/** The figure's value as text, or null when it is not to be shown (few, nothing, or dollars hidden). */
+export function shown(figure: Figure, write: (value: number) => string | null): string | null {
+  if (figure.value === null || (!figure.fact && figure.tier === 'few')) return null
+  return write(figure.value)
+}
+
+/** "likely 43 to 82%": the Wilson range of a rate. */
+export function rateRange(figure: Figure): string | null {
+  if (figure.tier === 'few' || figure.low === null || figure.high === null) return null
+  return `likely ${Math.round(figure.low * 100)} to ${percent(figure.high)}`
+}
+
+/** "about −0.2R to +1.0R": the t range of an average R. */
+export function rRange(figure: Figure): string | null {
+  if (figure.tier === 'few' || figure.low === null || figure.high === null) return null
+  return `about ${r(Math.round(figure.low))} to ${r(Math.round(figure.high))}`
+}
+
+/** "about +$300 to +$460": the range of an average in money; null with dollars hidden. */
+export function moneyRange(figure: Figure, unit: Unit): string | null {
+  if (unit === 'r' || figure.tier === 'few' || figure.low === null || figure.high === null) return null
+  return `about ${money(Math.round(figure.low))} to ${money(Math.round(figure.high))}`
+}
+
+/** What the tile says it left out, each reason once, worded by stats.ts. */
+export function leftOutLines(items: readonly LeftOut[]): string[] {
+  return items.map(leftOutText)
+}
+
+/** A short cell for a table: the value, "early" folded into a muted look by the caller, or "too few" under 10. */
+export function cellText(figure: Figure, write: (value: number) => string | null): { text: string; tier: Figure['tier'] } {
+  const text = shown(figure, write)
+  return { text: text ?? (figure.tier === 'few' && figure.n > 0 ? 'too few' : '—'), tier: figure.tier }
+}
+
+/** "13W 7L 2BE". */
+export function tally(wins: number, losses: number, breakevens: number): string {
+  return `${wins}W ${losses}L${breakevens > 0 ? ` ${breakevens}BE` : ''}`
+}
+
+/** Things he did not take are in no figure, so the Log opened from a figure leaves them out too. */
+export const TAKEN_ONLY: Filter = { dim: 'kind', values: ['missed'], not: true }
+
+/**
+ * The filters that open a figure's entries in the Log: the lens's own, with the figure's added in
+ * place of any on the same dimension and sense, and what he did not take left out. So the Log shows
+ * exactly the entries the figure counted.
+ */
+export function logFilters(current: readonly Filter[], add: readonly Filter[]): Filter[] {
+  const all = [...add, TAKEN_ONLY]
+  return [...current.filter((filter) => !all.some((other) => other.dim === filter.dim && other.not === filter.not)), ...all]
+}
