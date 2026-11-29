@@ -1501,6 +1501,8 @@ class Read {
       if (level !== null && reach < 10 && (S.levelNouns.has(word) || this.clockRefs.has(tok.i))) reach++
       if (this.timeframeToks.has(tok.i) || this.clockRefs.has(tok.i)) continue
       if (tok.kind === 'num') break
+      // "6104.5 in, 6098.5 sl": a word that closes the clause of the number before it is that number's.
+      if (tok.clause !== this.toks[i]!.clause && this.prev(tok.i)?.kind === 'num' && this.toks[tok.i + 1]?.clause !== tok.clause) break
       if (S.relational.has(word)) near = true
       if (word === 'at') sawAt = true
       if (word === 'to') sawTo = true
@@ -1910,6 +1912,9 @@ class Read {
     const link = this.next(i)
     // "21733 entry", "6110 exit": the word for it straight after the price.
     if (link && link.gap.trim() === '' && ['entry', 'fill', 'exit'].includes(link.norm)) return { role: link.norm === 'exit' ? 'exit' : 'entry', cue: link }
+    // "6104.5 in, 6098.5 sl, 6116.5 tp": the same with the short words, when the word closes what it says.
+    const closes = !!link && link.gap.trim() === '' && this.toks[link.i + 1]?.clause !== link.clause
+    if (closes && ['in', 'out', ...S.stopCues, ...S.targetCues].includes(link!.norm)) return { role: link!.norm === 'in' ? 'entry' : link!.norm === 'out' ? 'exit' : S.stopCues.has(link!.norm) ? 'stop' : 'target', cue: link! }
     if (!link || !['as', 'was', 'is', 'for'].includes(link.norm)) return null
     for (let step = 2; step <= 4; step++) {
       const tok = this.next(i, step)
