@@ -320,7 +320,7 @@ export const CORPUS: Case[] = [
   { name: 'R5 a string of mistakes', proves: 'mistakes as said, the rule each one breaks', text: 'fomod in on the first push, no confirmation nothing. chased it at 6142 then oversized on the re entry to make it back. 3 losers in a row, down 900 on the day across the 2 evals. tilted af', expect: [
       'high kind:run «3 losers»',
       'medium instrument:ES|MES «6142»',
-      'high entryPrice:614200 «chased it at 6142»',
+      'medium entryPrice:614200 «chased it at 6142»',
       'high accounts:count:2:evaluation «2 evals»',
       'high losers:3 «3 losers»',
       'high pnl:-90000/total «down 900»',
@@ -1037,7 +1037,7 @@ export const CORPUS: Case[] = [
   { name: 'N6 a long, then a revenge short', proves: 'both sides taken: no direction; "-2r total" is the entry\'s R; two losses in turn are offered as a run', text: 'idk what that was. longed mes at 6090 for no reason, moved my stop twice, then revenge traded the short and got wicked out again. -2r total. done for today i need to walk away. frustrated and tilted', ctx: WITH, expect: [
       'medium kind:run «longed … short … got wicked out … -2r»',
       'high instrument:MES «mes»',
-      'high entryPrice:609000 «longed mes at 6090»',
+      'medium entryPrice:609000 «longed mes at 6090»',
       'medium tradeCount:2-2 «got wicked out … -2r»',
       'medium losers:2 «got wicked out … -2r»',
       'high r:-200 «-2r»',

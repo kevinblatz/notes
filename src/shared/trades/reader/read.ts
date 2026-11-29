@@ -2062,7 +2062,8 @@ class Read {
           this.direction !== null && entries[0] && field !== 'entryPrice' && field !== 'exitPrice' && (field === 'stopPrice' ? (this.direction === 'long' ? first.value >= entries[0].value : first.value <= entries[0].value) : this.direction === 'long' ? first.value <= entries[0].value : first.value >= entries[0].value)
         // "from 6090ish", "~6090", "around 6090": a price said roughly is offered.
         const rough = (price: PriceFact): boolean => this.rough(price.tok.i)
-        let confidence: Confidence = first.near || first.role === 'reached' || first === orderEntry || wrongSide || offGrid(first) || all.some((price) => price.tok.fuzzy || this.mod(price.tok.i) === 'hedge' || rough(price)) ? 'medium' : 'high'
+        // In a run each trade has its own prices: one price told is one trade's, offered.
+        let confidence: Confidence = this.maybeRun || first.near || first.role === 'reached' || first === orderEntry || wrongSide || offGrid(first) || all.some((price) => price.tok.fuzzy || this.mod(price.tok.i) === 'hedge' || rough(price)) ? 'medium' : 'high'
         const distance = alternatives.get(first)
         if (first === orderEntry) {
           // The entry immediately followed by its stop: as good as a cue.
