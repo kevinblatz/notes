@@ -756,3 +756,26 @@ test('words added to a receipt are a step of their own: Ctrl+Z takes them back f
   await expect.poll(async () => (await stored()).instrument).toBeNull()
   expect((await stored()).rawText).toBe('long mes 6104 stop 6096')
 })
+
+test('the hotkey pressed again while its panel still shows a receipt starts a new entry: the new words never go into the old one', async () => {
+  const { app, page } = await openJournal({ accounts: true })
+  await page.keyboard.press('Control+1')
+  await press(app, 'logTrade')
+  await expect(boxInput(page, 'overlay')).toBeFocused()
+  await page.keyboard.insertText('long mes 6104 stop 6096')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('trade-capture').getByTestId('receipt')).toBeVisible()
+  await expect(receiptLine(page)).not.toHaveText('')
+  await expect(page.getByTestId('trade-capture').getByTestId('box-status')).not.toHaveText('Saving…')
+  const first = (await storedLog(app))[0]!.id
+  // He went back to the chart without Done; a while later, the next trade.
+  await press(app, 'logTrade')
+  await expect(boxInput(page, 'overlay')).toBeFocused()
+  await expect(page.getByTestId('trade-capture').getByTestId('receipt')).toHaveCount(0)
+  await expect(boxInput(page, 'overlay')).toHaveValue('')
+  await page.keyboard.insertText('short nq 21000')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('trade-capture').getByTestId('receipt')).toBeVisible()
+  await expect.poll(async () => (await storedLog(app)).map((entry) => entry.data.rawText).sort()).toEqual(['long mes 6104 stop 6096', 'short nq 21000'])
+  expect((await storedLog(app)).find((entry) => entry.id === first)!.data.rawText).toBe('long mes 6104 stop 6096')
+})

@@ -362,8 +362,9 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   }
 
   // Ctrl+N and the log-trade hotkey mean "a new entry". While an earlier receipt is still showing
-  // in the Log's box, the caret they bring must never add words to that older entry: the receipt
-  // folds first (anything typed into it and not read yet is saved into it).
+  // (in the Log's box, or in the hotkey's panel pressed again), the caret they bring must never add
+  // words to that older entry: the receipt folds first (anything typed into it and not read yet is
+  // saved into it).
   const startFresh = (): void => {
     newEntryAt.current = -1000
     if (!receiptRef.current || working.current) return
@@ -373,14 +374,15 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   const startFreshRef = useRef(startFresh)
   startFreshRef.current = startFresh
   useEffect(() => {
-    if (!receipt || variant !== 'inline') return
+    // The hotkey's panel too: pressed again while it still shows a receipt, it means the next trade.
+    if (!receipt) return
     const expect = (): void => {
       // The app answers the same press by putting the caret here: before this runs, or right after.
       if (document.activeElement === field.current) startFreshRef.current()
       else newEntryAt.current = performance.now()
     }
     const onKey = (event: KeyboardEvent): void => {
-      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'n' && document.activeElement !== field.current) expect()
+      if (variant === 'inline' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'n' && document.activeElement !== field.current) expect()
     }
     window.addEventListener('keydown', onKey, true)
     const off = api.on('hotkey', (event) => {
