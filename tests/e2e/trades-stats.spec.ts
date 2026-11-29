@@ -456,6 +456,13 @@ test('1280, 680 and 420 px: no sideways scroll on the calendar, the day page or 
     }
     await expect(page.getByTestId('day-page')).toBeVisible()
     expect(await noSidewaysScroll(page), `day page at ${width}`).toEqual([])
+    // "Review this day" starts at the column's left edge, like the words above it.
+    const [textLeft, columnLeft] = await page.getByTestId('day-page').getByTestId('day-review-open').evaluate((element) => {
+      const range = document.createRange()
+      range.selectNodeContents(element)
+      return [Math.round(range.getBoundingClientRect().left), Math.round(element.parentElement!.getBoundingClientRect().left)]
+    })
+    expect(Math.abs(textLeft - columnLeft), `review button at ${width}`).toBeLessThanOrEqual(1)
     await page.keyboard.press('Escape')
     await view(page, 'stats')
     const rights: number[] = []

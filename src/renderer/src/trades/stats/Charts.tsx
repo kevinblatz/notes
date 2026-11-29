@@ -252,7 +252,8 @@ export function RChart({ dist, width, nameOf, onOpen }: { dist: RDistribution; w
               <title>{name}</title>
               <circle className="chart-hit-area" cx={left + place.cx} cy={place.cy} r={DOT + 3} />
               {kind === 'flat' ? (
-                <rect className="chart-dot is-flat" x={left + place.cx - DOT + 1} y={place.cy - 1} width={DOT * 2 - 2} height={2} />
+                // Breakeven: a bar as wide as a dot, thick enough to be seen beside the dots.
+                <rect className="chart-dot is-flat" x={left + place.cx - DOT - 1} y={place.cy - 1.5} width={DOT * 2 + 2} height={3} rx={1.5} />
               ) : (
                 <circle className={`chart-dot is-${kind}`} cx={left + place.cx} cy={place.cy} r={kind === 'loss' ? DOT - 0.6 : DOT} />
               )}

@@ -476,6 +476,8 @@
 .day-review-open {
   align-self: flex-start;
   margin-top: 4px;
+  /* Its words line up with the column's left edge; only the hover wash reaches past it. */
+  margin-left: -7px;
 }
 .day-review-answers {
   margin: 0 0 8px;
