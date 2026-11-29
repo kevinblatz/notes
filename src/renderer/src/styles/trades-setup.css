@@ -643,7 +643,8 @@
 .setup-item-name {
   grid-area: name;
 }
-.setup-item > .setup-aliases {
+.setup-item > .setup-aliases,
+.setup-item > .setup-aliases-open {
   grid-area: aliases;
 }
 .setup-item > .setup-row-end {

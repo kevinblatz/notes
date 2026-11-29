@@ -14,9 +14,9 @@ import { newId } from '../../lib/ids'
 import { clockRange } from '../format'
 import { useConfig } from '../select'
 import { ClockField } from '../ui/fields'
-import { activeRuleCount, aliasText, moved, oneLine, RULES_SOFT_CEILING, splitAliases, withNewRule, withRule, withTradingWindow } from './model'
+import { activeRuleCount, moved, oneLine, RULES_SOFT_CEILING, withNewRule, withRule, withTradingWindow } from './model'
 import { change } from './save'
-import { AddLine, Fold, SectionHead, SetupText } from './parts'
+import { AddLine, AliasField, Fold, SectionHead, SetupText } from './parts'
 
 function TradingHours() {
   const window = useConfig().profile.tradingWindow
@@ -32,12 +32,14 @@ function TradingHours() {
   return (
     <div className="setup-hours" role="group" aria-label="My trading hours" data-testid="setup-trading-window">
       <span className="setup-hours-label">My hours</span>
-      <ClockField value={start} label="My hours from" placeholder="9:30" className="setup-clock" testId="setup-window-start" onCommit={(next) => set(next, end)} />
+      <ClockField value={start} label="My hours from" className="setup-clock" testId="setup-window-start" onCommit={(next) => set(next, end)} />
       <span className="setup-to" aria-hidden="true">
         to
       </span>
-      <ClockField value={end} label="My hours to" placeholder="11:30" className="setup-clock" testId="setup-window-end" onCommit={(next) => set(start, next)} />
-      <span className="setup-help is-inline">{window ? `On the journal’s clock, ${clockRange(window.startMin, window.endMin)}.` : 'Set both to switch this rule on.'}</span>
+      <ClockField value={end} label="My hours to" className="setup-clock" testId="setup-window-end" onCommit={(next) => set(start, next)} />
+      <span className="setup-help is-inline" data-testid="setup-window-help">
+        {window ? `On the journal’s clock, ${clockRange(window.startMin, window.endMin)}.` : 'Set both to switch this rule on, e.g. 9:30 to 11:30.'}
+      </span>
     </div>
   )
 }
@@ -53,16 +55,7 @@ function RuleRow({ rule, first, last }: { rule: Rule; first: boolean; last: bool
       <Switch checked={rule.active} disabled={waiting} label={`${name}: on new entries`} onChange={(active) => set({ active })} />
       <span className="setup-rule-words">
         <SetupText className="setup-rule-text" value={rule.text} label="Rule" required maxLength={MAX_RULE_TEXT} tidy={(text) => oneLine(text, MAX_RULE_TEXT)} testId="setup-rule-text" onCommit={(text) => set({ text: oneLine(text, MAX_RULE_TEXT) })} />
-        <SetupText
-          className="setup-aliases"
-          value={aliasText(rule.aliases)}
-          label={`Also written as, for ${name}`}
-          placeholder="Also written as"
-          maxLength={2000}
-          tidy={(text) => aliasText(splitAliases(text, rule.text))}
-          testId="setup-rule-aliases"
-          onCommit={(text) => set({ aliases: splitAliases(text, rule.text) })}
-        />
+        <AliasField aliases={rule.aliases} name={rule.text} forName={name} testId="setup-rule-aliases" onCommit={(aliases) => set({ aliases })} />
         {rule.auto === 'time-window' ? <TradingHours /> : null}
         {rule.auto === 'with-bias' ? <span className="setup-help is-inline">Answers itself from your bias and the direction of the trade.</span> : null}
       </span>

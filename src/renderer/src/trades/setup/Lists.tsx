@@ -12,9 +12,9 @@ import type { ListItem } from '@shared/trades/types'
 import { IconButton, Segmented } from '../../components/ui'
 import { newId } from '../../lib/ids'
 import { useConfig } from '../select'
-import { aliasText, isStartingList, LIST_KEYS, LIST_NAMES, listClashes, oneLine, resetList, splitAliases, withItem, withNewItem, type Clash, type ListKey } from './model'
+import { isStartingList, LIST_KEYS, LIST_NAMES, listClashes, oneLine, resetList, withItem, withNewItem, type Clash, type ListKey } from './model'
 import { change } from './save'
-import { AddLine, Fold, ResetLine, SectionHead, SetupText } from './parts'
+import { AddLine, AliasField, Fold, ResetLine, SectionHead, SetupText } from './parts'
 
 const STARTING: Record<ListKey, readonly ListItem[]> = { setups: DEFAULT_SETUPS, confluences: DEFAULT_CONFLUENCES, states: DEFAULT_STATES, mistakes: DEFAULT_MISTAKES }
 
@@ -34,16 +34,7 @@ function ItemRow({ list, item, clashes }: { list: ListKey; item: ListItem; clash
   return (
     <div className="setup-row setup-item" data-testid="setup-item" data-id={item.id}>
       <SetupText className="setup-item-name" value={item.name} label={`Name of ${name}`} required tidy={oneLine} testId="setup-item-name" onCommit={(text) => set({ name: oneLine(text) })} />
-      <SetupText
-        className="setup-aliases"
-        value={aliasText(item.aliases)}
-        label={`Also written as, for ${name}`}
-        placeholder="Also written as"
-        maxLength={2000}
-        tidy={(text) => aliasText(splitAliases(text, item.name))}
-        testId="setup-item-aliases"
-        onCommit={(text) => set({ aliases: splitAliases(text, item.name) })}
-      />
+      <AliasField aliases={item.aliases} name={item.name} forName={name} testId="setup-item-aliases" onCommit={(aliases) => set({ aliases })} />
       <span className="setup-row-end">
         <IconButton label={`Archive ${name}`} data-testid="setup-item-archive" onClick={() => set({ archived: true })}>
           <Archive size={14} />

@@ -281,12 +281,21 @@ test('rules: added, switched off, reordered, a quiet note past seven, the time-w
   await page.getByRole('button', { name: 'Move Wait for displacement up' }).click()
   // Its words, too.
   const wait = page.getByTestId('setup-rule').filter({ has: page.locator('input[value="Wait for displacement"]') })
+  // A rule with no other words shows a small link, not an empty box; the link opens the box.
+  await expect(wait.getByTestId('setup-rule-aliases')).toHaveCount(0)
+  await wait.getByRole('button', { name: 'Other spellings for Wait for displacement' }).click()
+  await expect(wait.getByTestId('setup-rule-aliases')).toBeFocused()
   await retype(wait.getByTestId('setup-rule-aliases'), 'displacement,  waited for displacement ')
   await expect(wait.getByTestId('setup-rule-aliases')).toHaveValue('displacement, waited for displacement')
 
   // The time-window rule stays off until hours are set.
   const timeRule = page.getByRole('switch', { name: 'Inside my time window: on new entries' })
   await expect(timeRule).toBeDisabled()
+  // Empty boxes, not hours that look set; the example is in the help line.
+  await expect(page.getByTestId('setup-window-start')).toHaveValue('')
+  await expect(page.getByTestId('setup-window-start')).not.toHaveAttribute('placeholder', /\d/)
+  await expect(page.getByTestId('setup-window-end')).not.toHaveAttribute('placeholder', /\d/)
+  await expect(page.getByTestId('setup-window-help')).toHaveText('Set both to switch this rule on, e.g. 9:30 to 11:30.')
   await page.getByTestId('setup-window-start').fill('930')
   await page.getByTestId('setup-window-start').press('Enter')
   await page.getByTestId('setup-window-end').fill('1130')
@@ -323,6 +332,11 @@ test('lists: a renamed item follows on old entries, a new word is read on the ne
 
   await retype(item('silver-bullet').getByTestId('setup-item-name'), 'SB 10am')
   await expect.poll(async () => (await stored(app)).setups.find((s) => s.id === 'silver-bullet')!.name).toBe('SB 10am')
+  // Other words show as a box only when there are some; otherwise a small link opens it.
+  if ((await stored(app)).setups.find((s) => s.id === 'turtle-soup')!.aliases.length === 0) {
+    await expect(item('turtle-soup').getByTestId('setup-item-aliases')).toHaveCount(0)
+    await item('turtle-soup').getByRole('button', { name: 'Other spellings for Turtle Soup' }).click()
+  }
   await retype(item('turtle-soup').getByTestId('setup-item-aliases'), 'wick fill, judas')
   await expect(item('turtle-soup').getByTestId('setup-item-clash')).toHaveText('“judas” also reads as Judas Swing.')
   await expect.poll(async () => (await stored(app)).setups.find((s) => s.id === 'turtle-soup')!.aliases).toEqual(['wick fill', 'judas'])
