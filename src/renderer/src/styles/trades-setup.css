@@ -749,15 +749,15 @@
     grid-template-areas: 'name hours end';
   }
   /* A grid, so the note under the hours never widens their column. */
-  .setup-window-hours {
+  .setup-window .setup-window-hours {
     display: grid;
     grid-template-columns: auto auto auto;
     justify-items: end;
   }
-  .setup-window-length {
+  .setup-window .setup-window-length {
     display: none;
   }
-  .setup-window-length.is-crossing {
+  .setup-window .setup-window-length.is-crossing {
     display: block;
     grid-column: 1 / -1;
     margin: 0;
@@ -782,11 +782,11 @@
   margin-left: 4px;
 }
 @container (min-width: 440px) {
-  .setup-window-hours {
+  .setup-window .setup-window-hours {
     grid-template-columns: auto auto auto auto;
   }
-  .setup-window-length,
-  .setup-window-length.is-crossing {
+  .setup-window .setup-window-length,
+  .setup-window .setup-window-length.is-crossing {
     display: block;
     grid-column: auto;
     justify-self: start;
