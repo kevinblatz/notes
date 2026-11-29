@@ -169,7 +169,7 @@ function SessionLog({ day }: { day: DayKey }) {
           <NoteContent doc={shown} onToggleTask={ignoreTask} onOpenLink={(href) => void api.openExternal(href)} onOpenImage={openImagePreview} />
         </div>
       ) : (
-        <p className="day-quiet">{note ? 'Nothing written in it yet.' : 'No session log this day.'}</p>
+        <p className="day-quiet">{!note ? 'No session log this day.' : reviewOf(note.content) ? 'Nothing else in it yet.' : 'Nothing written in it yet.'}</p>
       )}
     </section>
   )

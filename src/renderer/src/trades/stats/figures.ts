@@ -45,7 +45,12 @@ export function rRange(figure: Figure): string | null {
 /** "about +$300 to +$460": the range of an average in money; null with dollars hidden. */
 export function moneyRange(figure: Figure, unit: Unit): string | null {
   if (unit === 'r' || figure.tier === 'few' || figure.low === null || figure.high === null) return null
-  return `about ${money(Math.round(figure.low))} to ${money(Math.round(figure.high))}`
+  return `about ${money(wholeDollars(figure.low))} to ${money(wholeDollars(figure.high))}`
+}
+
+/** An average of money said to the whole dollar: "+$516" (the cents of a mean are not information). */
+export function wholeDollars(cents: number): number {
+  return Math.round(cents / 100) * 100
 }
 
 /** What the tile says it left out, each reason once, worded by stats.ts. */

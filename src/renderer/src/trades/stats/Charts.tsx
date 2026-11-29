@@ -85,7 +85,7 @@ export function EquityChart({ series, width }: { series: EquitySeries; width: nu
     )
   }
   const [low, high] = extentWithZero(values)
-  const axis = niceAxis(low, high, 3, unit === 'r' ? 50 : 100)
+  const axis = niceAxis(low, high, 4, unit === 'r' ? 50 : 100)
   const plot = Math.max(80, width - GUTTER - 4)
   const x = linear(0, values.length + 1, GUTTER, GUTTER + plot)
   const y = linear(axis.min, axis.max, LINE_HEIGHT - 6, 8)
@@ -141,7 +141,7 @@ export function DaysChart({ days, unit, width, onOpen }: { days: readonly DayPoi
   const down = values.filter((value) => value < 0).length
   const flat = values.length - up - down
   const [low, high] = extentWithZero(values)
-  const axis = niceAxis(low, high, 2, unit === 'r' ? 50 : 100)
+  const axis = niceAxis(low, high, 3, unit === 'r' ? 50 : 100)
   const plot = Math.max(80, width - GUTTER - 4)
   const y = linear(axis.min, axis.max, DAYS_HEIGHT - 18, 6)
   const columns = columnsOf(values, plot, y)
@@ -191,8 +191,8 @@ export function DaysChart({ days, unit, width, onOpen }: { days: readonly DayPoi
   )
 }
 
-const R_HEIGHT = 128
-const DOT = 4
+const R_HEIGHT = 156
+const DOT = 3.5
 
 export function RChart({ dist, width, nameOf, onOpen }: { dist: RDistribution; width: number; nameOf: (id: string) => string; onOpen: (id: string) => void }) {
   const { dots, mean } = dist
@@ -208,7 +208,7 @@ export function RChart({ dist, width, nameOf, onOpen }: { dist: RDistribution; w
   const left = 4
   const bins = (span.to - span.from) / R_BIN + 1
   const slot = plot / bins
-  const pileHeight = R_HEIGHT - 40
+  const pileHeight = R_HEIGHT - 48
   const places = pileDots(dots, span.from, span.to, R_BIN, plot, pileHeight, DOT)
   const edgeX = (value: number): number => left + ((value - span.from) / R_BIN) * slot
   const wholeRs: number[] = []
@@ -226,9 +226,12 @@ export function RChart({ dist, width, nameOf, onOpen }: { dist: RDistribution; w
         {wholeRs
           .filter((_, index) => index % step === 0)
           .map((value) => (
-            <text key={value} className="chart-label" x={edgeX(value)} y={pileHeight + 16} textAnchor="middle">
-              {value === 0 ? '0' : rText(value)}
-            </text>
+            <g key={value}>
+              <line className="chart-axis" x1={edgeX(value)} x2={edgeX(value)} y1={pileHeight + 2} y2={pileHeight + 6} />
+              <text className="chart-label" x={edgeX(value)} y={pileHeight + 18} textAnchor="middle">
+                {value === 0 ? '0' : rText(value)}
+              </text>
+            </g>
           ))}
         {places.map((place) => {
           const dot = dots[place.index]!
@@ -260,6 +263,17 @@ export function RChart({ dist, width, nameOf, onOpen }: { dist: RDistribution; w
           <g className="chart-mean" aria-hidden="true">
             {mean.low !== null && mean.high !== null ? <line x1={edgeX(Math.max(span.from, mean.low))} x2={edgeX(Math.min(span.to + R_BIN, mean.high))} y1={R_HEIGHT - 10} y2={R_HEIGHT - 10} /> : null}
             <line className="chart-mean-tick" x1={edgeX(mean.value!)} x2={edgeX(mean.value!)} y1={R_HEIGHT - 16} y2={R_HEIGHT - 4} />
+            {(() => {
+              // The words go on whichever side of the whisker has room for them.
+              const start = edgeX(Math.max(span.from, mean.low ?? mean.value!))
+              const end = edgeX(Math.min(span.to + R_BIN, mean.high ?? mean.value!))
+              const before = start - left > 130
+              return (
+                <text className="chart-label" x={before ? start - 8 : end + 8} y={R_HEIGHT - 10} dy="0.32em" textAnchor={before ? 'end' : 'start'}>
+                  mean and its range
+                </text>
+              )
+            })()}
           </g>
         ) : null}
       </svg>

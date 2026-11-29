@@ -67,7 +67,7 @@
 }
 .cal-row {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(64px, 0.9fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(64px, 104px);
   gap: 4px;
 }
 .cal-head-cell {
@@ -611,7 +611,7 @@
   overflow: visible;
 }
 .chart-strip {
-  margin-top: 2px;
+  margin-top: 10px;
 }
 .chart-label {
   fill: var(--ink-soft);
@@ -637,9 +637,8 @@
   stroke-linejoin: round;
 }
 .chart-under {
-  fill: var(--loss-wash-2);
-  stroke: var(--loss);
-  stroke-width: 1;
+  fill: var(--loss-wash-3);
+  stroke: none;
 }
 .chart-bar.is-gain {
   fill: var(--gain);
@@ -813,7 +812,7 @@
   text-align: left;
   overflow-wrap: anywhere;
 }
-.edge-figure {
+.stats-table .edge-figure {
   white-space: nowrap;
   text-align: right;
 }

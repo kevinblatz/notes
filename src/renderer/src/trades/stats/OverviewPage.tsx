@@ -11,7 +11,7 @@ import { count, day as dayLabel, money, r, type Unit } from '../format'
 import { useLensEntries, useQueryContext, useUnit } from '../select'
 import { Tile, TOO_FEW } from '../ui/Tile'
 import { DaysChart, EquityChart, RChart } from './Charts'
-import { leftOutLines, moneyRange, percent, rateRange, ratio, rRange, shown, tally } from './figures'
+import { leftOutLines, moneyRange, wholeDollars, percent, rateRange, ratio, rRange, shown, tally } from './figures'
 import { openKey } from './open'
 
 /** One of the two figures of "Average win, loss": its value, "early" when it is, or why not. */
@@ -98,11 +98,11 @@ export function OverviewPage({ width }: { width: number }) {
         title="Average win, loss"
         value={
           <span className="tile-pair">
-            <Half figure={averageWin} write={(value) => money(value)} label="wins" />
+            <Half figure={averageWin} write={(value) => money(wholeDollars(value))} label="wins" />
             <span className="tile-sep" aria-hidden="true">
               /
             </span>
-            <Half figure={averageLoss} write={(value) => money(value)} label="losses" />
+            <Half figure={averageLoss} write={(value) => money(wholeDollars(value))} label="losses" />
           </span>
         }
         range={winRangeText ? `win ${winRangeText}` : null}

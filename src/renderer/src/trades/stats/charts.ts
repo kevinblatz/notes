@@ -35,17 +35,21 @@ export function niceStep(span: number, target = 3): number {
 }
 
 /**
- * A few round values for an axis, zero always among them, and the domain widened to the outer
- * ones so the line never runs off the top. Few labels on purpose: the chart is read by its shape.
+ * A few round values for an axis, zero always among them. The domain is the data's own (with a
+ * little room at both ends), not widened to the next round value, so the line fills the chart;
+ * labels are only the round values that fall inside it. Few on purpose: a chart is read by its shape.
  */
 export function niceAxis(min: number, max: number, target = 3, minStep = 1): { min: number; max: number; ticks: number[] } {
-  const step = Math.max(minStep, niceStep(max - min, target))
-  const low = Math.floor(min / step) * step
-  const high = Math.ceil(max / step) * step
+  const span = max - min
+  const step = Math.max(minStep, niceStep(span, target))
+  const room = span > 0 ? span * 0.06 : step
+  const low = min < 0 ? min - room : 0
+  const high = max > 0 ? max + room : min < 0 ? 0 : step
   const ticks: number[] = []
-  for (let value = low; value <= high + step / 2; value += step) ticks.push(Math.round(value))
-  if (ticks.length === 1) ticks.push(ticks[0]! + step)
-  return { min: ticks[0]!, max: ticks[ticks.length - 1]!, ticks }
+  for (let value = Math.ceil(low / step) * step; value <= high; value += step) ticks.push(Math.round(value))
+  if (!ticks.includes(0)) ticks.push(0)
+  ticks.sort((a, b) => a - b)
+  return { min: low, max: high, ticks }
 }
 
 /**
