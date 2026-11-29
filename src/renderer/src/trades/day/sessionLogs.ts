@@ -4,59 +4,17 @@
  * same call the hotkeys use (state/sessionLog.ts `ensureSessionLog`), and saved through the
  * ordinary save path, naming the revision it is based on.
  *
- *   useSessionLogDays()      the dates that have a live session log (the Calendar's ▫)
- *   useSessionLog(day)       that day's log note, or null
+ *   (the lookup itself, useSessionLogDays and useSessionLog, is the shell's: trades/sessionLogs.ts)
  *   saveReview(day, a)       write "Review" into that day's log (made when there is none); an
  *                            earlier review of the day is replaced, never added to
  */
-import { SESSION_LOG_FIELD } from '@shared/sessionLog'
 import type { Note } from '@shared/types'
 import type { DayKey } from '@shared/trades/types'
 import { api } from '../../lib/api'
 import { ensureSessionLog } from '../../state/sessionLog'
-import { getState, setState, useStore } from '../../state/store'
+import { setState } from '../../state/store'
+import { sessionLogOf } from '../sessionLogs'
 import { withReview, type ReviewAnswers } from './review'
-
-const dateOf = (note: Note): string | null => {
-  const value = note.extra[SESSION_LOG_FIELD]
-  return note.deletedAt === null && typeof value === 'string' ? value : null
-}
-
-/** Remembered while the notes object is the same, so the Calendar does not walk every note on each render. */
-let lastNotes: Record<string, Note> | null = null
-let lastDays: ReadonlySet<string> = new Set()
-let lastById = new Map<string, Note>()
-
-function index(notes: Record<string, Note>): void {
-  if (notes === lastNotes) return
-  const days = new Set<string>()
-  const byDay = new Map<string, Note>()
-  for (const note of Object.values(notes)) {
-    const day = dateOf(note)
-    if (day === null) continue
-    days.add(day)
-    // Two logs for one date should not happen; the newer one is the one shown.
-    const known = byDay.get(day)
-    if (!known || known.updatedAt < note.updatedAt) byDay.set(day, note)
-  }
-  lastNotes = notes
-  lastDays = days
-  lastById = byDay
-}
-
-export function useSessionLogDays(): ReadonlySet<string> {
-  return useStore((s) => {
-    index(s.notes)
-    return lastDays
-  })
-}
-
-export function useSessionLog(day: DayKey): Note | null {
-  return useStore((s) => {
-    index(s.notes)
-    return lastById.get(day) ?? null
-  })
-}
 
 /** A moment on that date on this computer's clock: session logs are kept by local date. */
 function noonOf(day: DayKey): number {
@@ -69,8 +27,7 @@ function keep(note: Note): void {
 
 /** Saved: the note as stored. Throws when it could not be written (the caller says so and keeps his words). */
 export async function saveReview(day: DayKey, answers: ReviewAnswers): Promise<Note> {
-  index(getState().notes)
-  let note = lastById.get(day) ?? null
+  let note = sessionLogOf(day)
   for (let attempt = 0; attempt < 5; attempt++) {
     if (!note) note = await ensureSessionLog(noonOf(day))
     const result = await api.saveNote({ id: note.id, expectedRevision: note.revision, content: withReview(note.content, answers) })

@@ -182,7 +182,8 @@
 
 .trades-page {
   display: block;
-  z-index: 2;
+  /* Above the Log's sticky view bar (z-index 3), which would otherwise show through a page. */
+  z-index: 4;
   outline: 0;
 }
 .page {

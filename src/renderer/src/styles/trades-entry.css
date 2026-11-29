@@ -689,10 +689,6 @@
   white-space: nowrap;
 }
 
-/* The entry page lies over the Log, whose view bar is sticky at z-index 3: the page must cover it. */
-.trades-page[data-page='entry'] {
-  z-index: 4;
-}
 .legs:focus {
   outline: 0;
 }

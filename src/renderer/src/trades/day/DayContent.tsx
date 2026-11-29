@@ -27,7 +27,8 @@ import { Num } from '../ui/Num'
 import { SectionRow } from '../ui/SectionRow'
 import { ShotImage } from '../ui/ShotImage'
 import { hasWords, reviewOf, REVIEW_PROMPTS, withoutReview, type ReviewAnswers } from './review'
-import { saveReview, useSessionLog } from './sessionLogs'
+import { useSessionLog } from '../sessionLogs'
+import { saveReview } from './sessionLogs'
 
 /** The day's cell as the Calendar works it out, for the day and the scope showing. */
 export function useDay(day: DayKey): CalendarDay {

@@ -25,7 +25,7 @@ import { useConfig, useQueryContext, useScopeEntries, useToday, useUnit } from '
 import { Num } from '../ui/Num'
 import { Tape } from '../ui/Tape'
 import { dayCounts, dayFigure, DayContent, useDay } from '../day/DayContent'
-import { useSessionLogDays } from '../day/sessionLogs'
+import { useSessionLogDays } from '../sessionLogs'
 import { addMonths, dayOf, dayValue, entriesByCell, monthOf, moneyStep, moveDay, planStep, startDayOf, tintCap, type CalendarDay, type CalendarWeek, type PlanDot } from './month'
 
 const WIDE = '(min-width: 1180px)'

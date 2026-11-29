@@ -583,11 +583,21 @@ test('keyboard only, from the first key to Done', async () => {
   await page.keyboard.press('Enter')
   await expect(receipt(page)).toBeVisible()
   await expect.poll(async () => (await storedLog(app))[0]?.data.rawText).toBe('long es 6100 stop 6090, 2 micros\nfelt calm')
-  // Into the Not sure row, drop the offers with N until the row is gone: the keyboard is back in the words.
+  // Into the Not sure row, drop the offers with N until the row is gone (those behind "+N more" come
+  // forward as others go): the keyboard is back in the words.
   await page.keyboard.press('Tab')
-  const count = await offers(page).count()
-  expect(count).toBeGreaterThan(0)
-  for (let index = 0; index < count; index++) await page.keyboard.press('n')
+  const remaining = async (): Promise<number> => {
+    if ((await page.getByTestId('not-sure').count()) === 0) return 0
+    const more = (await page.getByTestId('not-sure-more').count()) > 0 ? Number((await page.getByTestId('not-sure-more').textContent())?.match(/^\+(\d+) more$/)?.[1] ?? 0) : 0
+    return (await offers(page).count()) + more
+  }
+  let left = await remaining()
+  expect(left).toBeGreaterThan(0)
+  while (left > 0) {
+    await page.keyboard.press('n')
+    left -= 1
+    await expect.poll(remaining).toBe(left)
+  }
   await expect(page.getByTestId('not-sure')).toHaveCount(0)
   await expect(boxInput(page)).toBeFocused()
   // Walk to a chip with Tab and change it from the keyboard: Enter opens its editor, type, Enter.

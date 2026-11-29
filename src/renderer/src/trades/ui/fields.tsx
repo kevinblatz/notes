@@ -15,7 +15,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import { parseDecimal, parseDollars } from '@shared/risk'
 import { parseClock } from '@shared/trades/time'
 import { useEscape } from '../../lib/escape'
-import { clock, price } from '../format'
+import { clock, MINUS, price } from '../format'
 
 interface FieldProps<T> {
   value: T | null
@@ -137,7 +137,7 @@ function parseSignedDollars(text: string): number | null {
 
 function showDollars(cents: number): string {
   const text = (Math.abs(cents) / 100).toFixed(cents % 100 === 0 ? 0 : 2)
-  return `${cents < 0 ? '-' : ''}${text}`
+  return `${cents < 0 ? MINUS : ''}${text}`
 }
 
 const MONEY: Kind<number> = { parse: parseSignedDollars, show: showDollars, hint: 'An amount, like 450 or -150', inputMode: 'text' }
