@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { newEntryData, setByHand } from '@shared/trades/reader/apply'
-import type { Account, EntryData, JournalConfig, Leg } from '@shared/trades/types'
+import type { Account, EntryData, EntryRule, JournalConfig, Leg } from '@shared/trades/types'
 import { planReading } from '../../../src/renderer/src/trades/box/reading'
 import { accountsLine, addChoices, factRows, legDots, listIdFor, netArithmetic, netFact, parsePoints, parseR, planLine } from '../../../src/renderer/src/trades/facts/model'
 import { REAL_NOTE } from './corpus'
@@ -46,7 +46,7 @@ describe('the rows of one trade', () => {
     expect(stop).toMatchObject({ text: 'Stop 6095', state: 'plain', key: null })
     expect(texts(data, 'plan')).toEqual([])
     expect(texts(data, 'plan', { ruleChips: true })).toEqual(['Liquidity swept first: followed', 'Did not move the stop: followed'])
-    expect(planLine(data)).toBe('2 of 2 followed')
+    expect(planLine(data)).toBe('2 of 2 followed · 3 open')
   })
 
   it('says the accounts in one line and shows the arithmetic math.ts did', () => {
@@ -181,5 +181,15 @@ describe('legs that carry their own sizes', () => {
     const data: EntryData = { ...base, legs: [leg('a', 'e1'), leg('b', 'e2')] }
     expect(sizes(data)).toEqual(['Eval 1, Eval 2 × 2 MES'])
     expect(sizes({ ...base, legs: [] })).toEqual(['2 contracts'])
+  })
+})
+
+describe('the plan line', () => {
+  const rule = (ruleId: string, answer: EntryRule['answer']): EntryRule => ({ ruleId, text: ruleId, answer })
+
+  it('says the rules left open beside the answered ones, so one answer never reads as the whole plan', () => {
+    expect(planLine({ rules: [rule('a', 'followed'), rule('b', null), rule('c', null), rule('d', null), rule('e', null)] })).toBe('1 of 1 followed · 4 open')
+    expect(planLine({ rules: [rule('a', 'followed'), rule('b', 'na'), rule('c', 'broken')] })).toBe('1 of 2 followed')
+    expect(planLine({ rules: [rule('a', null)] })).toBe('')
   })
 })

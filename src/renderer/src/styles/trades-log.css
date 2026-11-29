@@ -337,6 +337,11 @@
 .log-cell.is-plan {
   font-variant-numeric: tabular-nums;
 }
+/* Rules left open beside "1/1": quiet, the same ink as the dim figures, never a colour. */
+.log-plan-open {
+  margin-left: 2px;
+  color: var(--ink-muted);
+}
 .log-cell.is-r,
 .log-cell.is-net {
   text-align: right;

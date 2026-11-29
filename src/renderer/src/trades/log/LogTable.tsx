@@ -205,6 +205,8 @@ function cell(key: ColumnKey, facts: RowFacts, fit: Fit, unit: Unit): ReactNode 
       return facts.plan ? (
         <span key={key} role="gridcell" className={base} style={at} title={facts.planSaid}>
           <span aria-hidden="true">{facts.plan}</span>
+          {/* Rules not answered yet: a quiet mark, never a colour; the sentence says how many. */}
+          {facts.planOpen > 0 ? <span className="log-plan-open" aria-hidden="true" data-testid="log-plan-open">*</span> : null}
           <span className="sr-only">{facts.planSaid}</span>
         </span>
       ) : null

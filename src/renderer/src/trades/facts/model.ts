@@ -245,10 +245,19 @@ function resultFacts(data: EntryData, config: JournalConfig): Fact[] {
   return facts
 }
 
-/** "3 of 3 followed"; '' while no rule is answered. Ordinary words: no percent, no grade. */
+/**
+ * "3 of 3 followed", and the rules not answered yet beside it: "1 of 1 followed · 4 open".
+ * '' while no rule is answered. Ordinary words: no percent, no grade.
+ */
 export function planLine(data: Pick<EntryData, 'rules'>): string {
   const plan = planOf(data)
-  return plan.answered === 0 ? '' : `${plan.followed} of ${plan.answered} followed`
+  const open = openRules(data)
+  return plan.answered === 0 ? '' : `${plan.followed} of ${plan.answered} followed${open > 0 ? ` · ${open} open` : ''}`
+}
+
+/** Rules on the entry with no answer yet ("did not apply" is an answer). */
+export function openRules(data: Pick<EntryData, 'rules'>): number {
+  return data.rules.filter((rule) => rule.answer === null).length
 }
 
 function ruleFact(rule: EntryRule): Fact {
