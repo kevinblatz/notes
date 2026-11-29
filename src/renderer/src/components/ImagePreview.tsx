@@ -1,28 +1,82 @@
-/** Larger image view with zoom and pan. An overlay inside the notes window, closed with Esc. */
-import { Minus, Plus, RotateCcw, X } from 'lucide-react'
+/**
+ * Larger image view with zoom and pan. An overlay inside the notes window, closed with Esc.
+ *
+ * A note opens one picture (`openImagePreview`). A trade's page opens a list of them
+ * (`openImageList`): then ← and → step through the list, the bar says "2 of 5", and closing
+ * gives the keyboard back to where it was. The list lives only while one of its pictures shows.
+ */
+import { ChevronLeft, ChevronRight, Minus, Plus, RotateCcw, X } from 'lucide-react'
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent } from 'react'
+import { create } from 'zustand'
 import { attachmentUrl } from '@shared/types'
 import { useEscape } from '../lib/escape'
-import { closeImagePreview } from '../state/actions'
-import { useStore } from '../state/store'
+import { closeImagePreview, openImagePreview } from '../state/actions'
+import { useStore, type ImagePreviewState } from '../state/store'
 import { IconButton, useFocusTrap } from './ui'
 
 const MIN_ZOOM = 1
 const MAX_ZOOM = 8
 
+interface PreviewList {
+  items: ImagePreviewState[]
+  index: number
+  /** Where the keyboard was when the list opened; it goes back there when the preview closes. */
+  returnTo: HTMLElement | null
+}
+
+const usePreviewList = create<{ list: PreviewList | null }>(() => ({ list: null }))
+
+/** Open the preview on one picture of a list; ← and → then step through the others. */
+export function openImageList(items: readonly ImagePreviewState[], index: number): void {
+  const item = items[index]
+  if (!item) return
+  const returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  usePreviewList.setState({ list: { items: [...items], index, returnTo } })
+  openImagePreview(item.attachmentId, item.caption)
+}
+
+/** The list the preview steps through, while the picture showing is one of it. */
+function listOf(list: PreviewList | null, preview: ImagePreviewState | null): PreviewList | null {
+  return list && preview && list.items[list.index]?.attachmentId === preview.attachmentId ? list : null
+}
+
+function stepList(delta: -1 | 1): void {
+  const list = listOf(usePreviewList.getState().list, useStore.getState().preview)
+  if (!list) return
+  const index = list.index + delta
+  const item = list.items[index]
+  if (!item) return
+  usePreviewList.setState({ list: { ...list, index } })
+  openImagePreview(item.attachmentId, item.caption)
+}
+
 export function ImagePreview() {
   const preview = useStore((s) => s.preview)
+  const list = listOf(usePreviewList((s) => s.list), preview)
   const [zoom, setZoom] = useState(1)
   const [offset, setOffset] = useState({ x: 0, y: 0 })
   const panel = useRef<HTMLDivElement>(null)
+  const stage = useRef<HTMLDivElement>(null)
   const dragging = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null)
+  const stepping = list !== null
 
   useEscape(preview !== null, closeImagePreview)
   useFocusTrap(panel, preview !== null)
   useEffect(() => {
     setZoom(1)
     setOffset({ x: 0, y: 0 })
-    if (preview) panel.current?.querySelector<HTMLElement>('button')?.focus()
+    if (!preview) return
+    // Stepping through a list keeps the keyboard on the picture, so ← → go on working.
+    if (usePreviewList.getState().list && listOf(usePreviewList.getState().list, preview)) stage.current?.focus()
+    else panel.current?.querySelector<HTMLElement>('button')?.focus()
+  }, [preview])
+  // Closed: a list is done with, and the keyboard goes back to the picture it was opened from.
+  useEffect(() => {
+    if (preview) return
+    const done = usePreviewList.getState().list
+    if (!done) return
+    usePreviewList.setState({ list: null })
+    if (done.returnTo?.isConnected) done.returnTo.focus({ preventScroll: true })
   }, [preview])
 
   if (!preview) return null
@@ -47,9 +101,35 @@ export function ImagePreview() {
   }
 
   return (
-    <div className="preview-layer" ref={panel} role="dialog" aria-modal="true" aria-label="Image preview" data-overlay data-testid="image-preview">
+    <div
+      className="preview-layer"
+      ref={panel}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Image preview"
+      data-overlay
+      data-testid="image-preview"
+      onKeyDown={
+        stepping
+          ? (event) => {
+              if ((event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return
+              event.preventDefault()
+              stepList(event.key === 'ArrowLeft' ? -1 : 1)
+            }
+          : undefined
+      }
+    >
       <div className="preview-bar">
-        <span className="preview-caption" title={preview.caption || undefined}>
+        {list ? (
+          <span className="preview-step">
+            <IconButton label="Previous picture" hint="←" disabled={list.index === 0} onClick={() => stepList(-1)}><ChevronLeft size={16} /></IconButton>
+            <span className="preview-count" aria-live="polite" data-testid="preview-count">
+              {list.index + 1} of {list.items.length}
+            </span>
+            <IconButton label="Next picture" hint="→" disabled={list.index === list.items.length - 1} onClick={() => stepList(1)}><ChevronRight size={16} /></IconButton>
+          </span>
+        ) : null}
+        <span className="preview-caption" title={preview.caption || undefined} data-testid="preview-caption">
           {preview.caption}
         </span>
         <IconButton label="Zoom out" hint="-" disabled={zoom <= MIN_ZOOM} onClick={() => applyZoom(zoom / 1.4)}><Minus size={16} /></IconButton>
@@ -59,7 +139,10 @@ export function ImagePreview() {
         <IconButton label="Close preview" hint="Esc" onClick={closeImagePreview}><X size={16} /></IconButton>
       </div>
       <div
+        ref={stage}
         className={`preview-stage${zoom > 1 ? ' is-zoomed' : ''}`}
+        role={stepping ? 'group' : undefined}
+        aria-label={stepping ? 'Picture: ← and → step through the pictures' : undefined}
         onWheel={onWheel}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
