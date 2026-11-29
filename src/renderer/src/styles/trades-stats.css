@@ -1,1 +1,988 @@
-/* B2 Calendar and stats: the calendar, the day page and the stats pages. Shared pieces and tokens are in trades.css; add only what this package draws. */
+/*
+ * B2 Calendar and stats: the calendar, the day page and the stats pages. Shared pieces and
+ * tokens are in trades.css; only what this package draws is here.
+ *
+ * Figures stay in ink. Gain and loss sit on marks, bars and washes (--gain-wash-1..3,
+ * --loss-wash-1..3); the plan tint uses the neutral --flat washes, because plan is not money.
+ * Nothing here moves: no transition on a chart, no animation anywhere.
+ */
+
+/* ------------------------------------------------------------------ calendar */
+
+.calendar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0 20px;
+  padding: 10px var(--pad-x) 32px;
+}
+.calendar.has-pane {
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 420px);
+  align-items: start;
+}
+.cal-main {
+  min-width: 0;
+}
+
+.cal-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-bottom: 10px;
+}
+.cal-paging {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.cal-month {
+  min-width: 9.5em;
+  margin: 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+}
+.cal-today {
+  margin-left: 6px;
+}
+.cal-tint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cal-tint-label {
+  color: var(--ink-soft);
+}
+.cal-tint .segmented button.is-selected {
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+
+.cal-grid {
+  display: grid;
+  gap: 4px;
+  outline: 0;
+}
+.cal-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(64px, 104px);
+  gap: 4px;
+}
+.cal-head-cell {
+  padding: 0 8px 2px;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+.cal-head-cell.is-week {
+  text-align: right;
+}
+
+.cal-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  min-height: 84px;
+  padding: 6px 8px 7px;
+  overflow: hidden;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: var(--cursor-pointer);
+}
+.cal-cell:hover {
+  border-color: var(--line-strong);
+}
+.cal-cell:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* Selected (the day in the pane): drawn in ink, as selection is in Trades. */
+.cal-cell.is-selected {
+  border-color: var(--ink-soft);
+  box-shadow: inset 0 0 0 1px var(--ink-soft);
+}
+.cal-cell.is-other {
+  background: transparent;
+}
+.cal-cell.is-other .cal-date {
+  color: var(--ink-faint);
+}
+.cal-cell[data-tint='gain-1'] { background-image: linear-gradient(var(--gain-wash-1), var(--gain-wash-1)); }
+.cal-cell[data-tint='gain-2'] { background-image: linear-gradient(var(--gain-wash-2), var(--gain-wash-2)); }
+.cal-cell[data-tint='gain-3'] { background-image: linear-gradient(var(--gain-wash-3), var(--gain-wash-3)); }
+.cal-cell[data-tint='loss-1'] { background-image: linear-gradient(var(--loss-wash-1), var(--loss-wash-1)); }
+.cal-cell[data-tint='loss-2'] { background-image: linear-gradient(var(--loss-wash-2), var(--loss-wash-2)); }
+.cal-cell[data-tint='loss-3'] { background-image: linear-gradient(var(--loss-wash-3), var(--loss-wash-3)); }
+.cal-cell[data-tint='plan-1'] { background-image: linear-gradient(var(--flat-wash-1), var(--flat-wash-1)); }
+.cal-cell[data-tint='plan-2'] { background-image: linear-gradient(var(--flat-wash-2), var(--flat-wash-2)); }
+.cal-cell[data-tint='plan-3'] { background-image: linear-gradient(var(--flat-wash-3), var(--flat-wash-3)); }
+
+.cal-cell-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 18px;
+}
+.cal-date {
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  text-align: left;
+}
+/* Today: the date in ink, on a quiet disc. */
+.cal-cell.is-today .cal-date {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  margin: -1px 0 -1px -4px;
+  padding: 0 4px;
+  border-radius: 10px;
+  background: var(--line-strong);
+  color: var(--ink);
+  font-weight: 600;
+}
+/* ▫ the day has a session log: a small outlined square. */
+.cal-log {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1.25px solid var(--ink-soft);
+  border-radius: 2px;
+}
+.cal-cell-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+}
+.cal-cell .tape {
+  max-width: 100%;
+  overflow: hidden;
+}
+.cal-net {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+}
+
+.plan-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+/* ● all followed, ○ one broken, · none answered: told apart by shape, all in ink. */
+.plan-dot {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  vertical-align: 0;
+}
+.plan-dot.is-followed {
+  background: var(--ink-soft);
+}
+.plan-dot.is-broke {
+  box-shadow: inset 0 0 0 1.25px var(--ink-soft);
+}
+.plan-dot.is-none {
+  width: 3px;
+  height: 3px;
+  margin: 0 2px;
+  background: var(--ink-faint);
+}
+.plan-more {
+  color: var(--ink-faint);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-week {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 0;
+  padding: 26px 4px 6px 0;
+  text-align: right;
+}
+.cal-week-line {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.cal-empty {
+  margin: 14px 0 0;
+  color: var(--ink-soft);
+}
+.cal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 14px 0 0;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+.cal-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Narrow: the week column keeps only its net, the cells their tape and net. */
+@media (max-width: 599px) {
+  .calendar {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .cal-grid,
+  .cal-row {
+    gap: 3px;
+  }
+  .cal-row {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(48px, 0.8fr);
+  }
+  .cal-cell {
+    min-height: 68px;
+    padding: 4px 5px 5px;
+  }
+  .cal-head-cell {
+    padding: 0 5px 2px;
+  }
+  .cal-net {
+    font-size: 12px;
+  }
+  .cal-week-line {
+    display: none;
+  }
+  .cal-month {
+    min-width: 8.5em;
+  }
+}
+
+/* The day pane, from 1180 px. */
+.cal-pane {
+  position: sticky;
+  top: 10px;
+  min-width: 0;
+  padding: 12px 16px 16px;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.cal-pane-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.cal-pane-head h2 {
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.cal-pane-sub {
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+.cal-pane-head .link-button {
+  flex: none;
+}
+
+/* ------------------------------------------------------------------ the day */
+
+.day-page {
+  max-width: 760px;
+  margin: 0 auto;
+  padding-top: 14px;
+}
+.day-heading {
+  margin-bottom: 10px;
+}
+.day-kicker {
+  margin: 0 0 2px;
+  color: var(--ink-soft);
+}
+.day-heading h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.day-content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.day-facts {
+  padding: 4px 0 8px;
+  border-bottom: 1px solid var(--line);
+}
+.day-quiet {
+  color: var(--ink-soft);
+}
+.day-facts .day-quiet {
+  font-size: 12px;
+}
+.day-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.day-section {
+  min-width: 0;
+  padding: 12px 0 4px;
+}
+.day-section + .day-section {
+  border-top: 1px solid var(--line);
+}
+.day-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.day-section-title {
+  margin: 0 0 6px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.day-none {
+  margin: 0;
+  padding: 4px 0;
+}
+
+.day-entries {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.day-entry {
+  display: grid;
+  grid-template-columns: 3.2em 4.2em minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  text-align: left;
+}
+.day-entry:hover {
+  background: var(--line);
+}
+.day-entry-time {
+  color: var(--ink-soft);
+  text-align: left;
+}
+.day-entry-market {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-soft);
+}
+.day-entry-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.day-entry-result {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 5.5em;
+}
+@media (max-width: 479px) {
+  .day-entry {
+    grid-template-columns: 3em minmax(0, 1fr) auto;
+  }
+  .day-entry-market {
+    display: none;
+  }
+}
+
+.day-shots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+.day-shot img {
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+}
+
+.day-log {
+  max-height: 420px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 10px 14px;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.cal-pane .day-log {
+  max-height: 280px;
+  background: var(--ground);
+}
+
+.day-review-open {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+.day-review-answers {
+  margin: 0 0 8px;
+}
+.day-review-answers dt {
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+.day-review-answers dd {
+  margin: 1px 0 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.day-review-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.day-review-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.day-review-field span {
+  color: var(--ink-soft);
+}
+.day-review-field textarea {
+  width: 100%;
+  min-height: 52px;
+  padding: 7px 9px;
+  resize: vertical;
+  background: var(--sheet);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  color: var(--ink);
+  font: inherit;
+  font-family: var(--note-font);
+  line-height: 1.45;
+  outline: 0;
+  user-select: text;
+  cursor: var(--cursor-text);
+}
+.day-review-field textarea:focus {
+  border-color: var(--accent);
+}
+.cal-pane .day-review-field textarea {
+  background: var(--ground);
+}
+.day-review-form .day-quiet {
+  margin: 0;
+  font-size: 12px;
+}
+.day-review-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* ------------------------------------------------------------------ stats */
+
+.stats {
+  padding: 6px var(--pad-x) 40px;
+}
+.stats-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-bottom: 12px;
+}
+.stats-tabs {
+  padding: 0;
+}
+.stats-tabs button {
+  height: 28px;
+}
+.stats-rests {
+  margin: 0;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.stats-page {
+  min-width: 0;
+}
+.stats-page:focus {
+  outline: 0;
+}
+
+.stats-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 599px) {
+  .stats-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+}
+.stats-tiles .tile {
+  min-height: 112px;
+}
+.stats-tiles .tile-line {
+  overflow-wrap: anywhere;
+}
+.tile-pair {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+}
+.tile-half {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.tile-half.is-muted {
+  color: var(--ink-muted);
+}
+.tile-sep {
+  color: var(--ink-faint);
+  font-weight: 400;
+}
+.stats-tiers {
+  margin: 8px 0 0;
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+
+/* ------------------------------------------------------------------ charts */
+
+.chart {
+  margin: 22px 0 0;
+  min-width: 0;
+}
+.chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  margin-bottom: 6px;
+}
+.chart-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.chart-note {
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.chart-svg {
+  display: block;
+  max-width: 100%;
+  overflow: visible;
+}
+.chart-strip {
+  margin-top: 10px;
+}
+.chart-label {
+  fill: var(--ink-soft);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.chart-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.chart-zero {
+  stroke: var(--ink-faint);
+  stroke-width: 1;
+}
+.chart-axis {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+.chart-line {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.chart-under {
+  fill: var(--loss-wash-3);
+  stroke: none;
+}
+.chart-bar.is-gain {
+  fill: var(--gain);
+}
+.chart-bar.is-loss {
+  fill: var(--loss);
+}
+.chart-bar.is-flat {
+  fill: var(--flat);
+}
+/* Gain dots are filled, loss dots are rings: shape and side say it as well as colour. */
+.chart-dot.is-gain {
+  fill: var(--gain);
+}
+.chart-dot.is-loss {
+  fill: none;
+  stroke: var(--loss);
+  stroke-width: 1.5;
+}
+.chart-dot.is-flat {
+  fill: var(--flat);
+}
+.chart-mean line {
+  stroke: var(--ink-soft);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+.chart-mean .chart-mean-tick {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+.chart-hit {
+  outline: 0;
+  cursor: var(--cursor-pointer);
+}
+.chart-hit-area {
+  fill: transparent;
+  stroke: none;
+}
+.chart-hit:hover .chart-hit-area {
+  fill: var(--line);
+}
+.chart-hit:focus-visible .chart-hit-area {
+  fill: var(--line);
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.chart-few {
+  margin: 0;
+  padding: 14px 0;
+  color: var(--ink-soft);
+}
+
+/* ------------------------------------------------------------------ sections and tables */
+
+.stats-section {
+  min-width: 0;
+  margin-top: 18px;
+}
+.stats-section:first-child {
+  margin-top: 0;
+}
+.stats-section-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.stats-heading {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.stats-section-head .stats-heading {
+  margin: 0;
+}
+.stats-heading-quiet {
+  margin-left: 6px;
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+.edge-pick {
+  color: var(--ink);
+  background: var(--line);
+}
+.stats-quiet {
+  margin: 6px 0;
+  color: var(--ink-soft);
+}
+.stats-notes {
+  margin-top: 10px;
+}
+.stats-notes p,
+.stats-notes-line {
+  margin: 4px 0 0;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.stats-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 18px 28px;
+  align-items: start;
+}
+.stats-columns > .stats-section {
+  margin-top: 0;
+}
+.stats-process > .stats-section,
+.stats-process > .stats-columns + .stats-section {
+  margin-top: 26px;
+}
+
+.stats-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+}
+.stats-table th,
+.stats-table td {
+  height: 30px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: middle;
+}
+.stats-table th:first-child,
+.stats-table td:first-child {
+  padding-left: 0;
+}
+.stats-table th:last-child,
+.stats-table td:last-child {
+  padding-right: 0;
+}
+.stats-table thead th {
+  height: 26px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.stats-table .num {
+  text-align: right;
+}
+.stats-table th.num,
+.stats-table td.num {
+  white-space: nowrap;
+}
+.stats-table tbody th {
+  font-weight: 400;
+}
+.stats-label,
+.edge-open {
+  overflow-wrap: anywhere;
+}
+.stats-table .is-few {
+  color: var(--ink-faint);
+}
+.edge-row {
+  cursor: var(--cursor-pointer);
+}
+.edge-row:hover th,
+.edge-row:hover td {
+  background: var(--line);
+}
+.edge-open {
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  padding: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.stats-table .edge-figure {
+  white-space: nowrap;
+  text-align: right;
+}
+.edge-figure .num {
+  display: inline-block;
+  min-width: 4.2em;
+}
+.edge-mark {
+  display: inline-block;
+  margin-right: 6px;
+  vertical-align: -1px;
+}
+.edge-track {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+.edge-half,
+.edge-zero {
+  stroke: var(--ink-faint);
+  stroke-width: 1;
+}
+.edge-whisker {
+  stroke: var(--ink-soft);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+.edge-dot {
+  fill: var(--ink);
+}
+.edge-bar.is-gain {
+  fill: var(--gain);
+}
+.edge-bar.is-loss {
+  fill: var(--loss);
+}
+.edge-bar.is-flat {
+  fill: var(--flat);
+}
+/* Narrow: the tally and the small marks go; the figures stay. */
+@media (max-width: 599px) {
+  .edge-tally,
+  .edge-mark {
+    display: none;
+  }
+  .stats-table th,
+  .stats-table td {
+    padding: 0 5px;
+  }
+}
+.cell-open {
+  min-height: 26px;
+  padding: 0 6px;
+  margin-right: -6px;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cell-open:hover:not(:disabled) {
+  background: var(--line);
+}
+.cell-open:disabled {
+  color: var(--ink-faint);
+}
+
+/* ------------------------------------------------------------------ process: the 2 × 2 */
+
+.process-matrix {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+  align-items: stretch;
+  max-width: 560px;
+}
+.process-axis {
+  align-self: end;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+.process-axis.is-row {
+  align-self: center;
+  padding-right: 6px;
+}
+.process-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+  min-height: 66px;
+  padding: 8px 10px;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  text-align: left;
+}
+.process-box:hover {
+  background: var(--sheet-hover);
+  border-color: var(--line-strong);
+}
+.process-count {
+  font-size: 18px;
+  font-weight: 600;
+  text-align: left;
+}
+.process-name {
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.process-share {
+  color: var(--ink-soft);
+  font-size: 12px;
+  text-align: left;
+}
+
+/* ------------------------------------------------------------------ accounts */
+
+.account-cards {
+  display: grid;
+  gap: 10px;
+}
+.account-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px 12px 10px;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  text-align: left;
+}
+.account-card:hover {
+  background: var(--sheet-hover);
+}
+.account-card-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.account-card-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.account-card-about {
+  color: var(--ink-soft);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-card-figures {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 4px;
+}
+.account-card-net {
+  font-size: 16px;
+  text-align: left;
+}
+.account-card-count {
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+.account-line {
+  margin-top: 6px;
+}
