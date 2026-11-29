@@ -69,6 +69,20 @@ describe('a note as the start of an entry', () => {
     expect(entryFromNote(note({ title: 'Mine', extra: { sessionLog: 'yesterday' } }), options)).toMatchObject({ rawText: 'Mine', day: '2026-11-25' })
   })
 
+  it('gives a session log dated on a weekend the trading day it belongs to', () => {
+    // Weeks run Monday to Friday: a Saturday or a Sunday is no trading day of its own.
+    const saturday = note({ extra: { sessionLog: '2026-11-28' }, createdAt: Date.UTC(2026, 10, 28, 15, 0) })
+    expect(entryFromNote(saturday, options).day).toBe('2026-11-27')
+    // Sunday 19:00 in New York: the Asia open already belongs to Monday.
+    const sundayEvening = note({ extra: { sessionLog: '2026-11-29' }, createdAt: Date.UTC(2026, 10, 30, 0, 0) })
+    expect(entryFromNote(sundayEvening, options).day).toBe('2026-11-30')
+    // Sunday afternoon is still the weekend after Friday.
+    const sundayAfternoon = note({ extra: { sessionLog: '2026-11-29' }, createdAt: Date.UTC(2026, 10, 29, 18, 0) })
+    expect(entryFromNote(sundayAfternoon, options).day).toBe('2026-11-27')
+    // A weekday log keeps its own date, whenever the note was made.
+    expect(entryFromNote(note({ extra: { sessionLog: '2026-11-19' }, createdAt: Date.UTC(2026, 10, 20, 1, 0) }), options).day).toBe('2026-11-19')
+  })
+
   it('takes the trading day the note was made on, on the journal’s clock', () => {
     // 19:30 on Wednesday in New York already belongs to Thursday.
     expect(entryFromNote(note({ createdAt: Date.UTC(2026, 10, 26, 0, 30) }), options).day).toBe('2026-11-26')

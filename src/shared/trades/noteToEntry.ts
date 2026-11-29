@@ -7,7 +7,7 @@ import { IMAGE_NODE, isValidId } from '../content'
 import { SESSION_LOG_FIELD } from '../sessionLog'
 import type { Note, RichNode } from '../types'
 import { DEFAULT_TIME_ZONE } from './defaults'
-import { isDayKey, tradingDayAt } from './time'
+import { addDays, isDayKey, journalClock, tradingDayAt, weekdayOf } from './time'
 import type { DayKey, Shot } from './types'
 
 export interface NoteSeed {
@@ -29,7 +29,7 @@ const size = (value: unknown): number | null => (typeof value === 'number' && Nu
  * The text is the note's title and its plain text (a session log's title is the app's own label,
  * not his words, so it is left out). Pictures keep their attachment ids and captions, each once,
  * in the note's order; they arrive as "entry" pictures, as on a new entry. The day is the session
- * log's date, else the trading day the note was made on.
+ * log's date (a weekend date moved to its trading day), else the trading day the note was made on.
  */
 export function entryFromNote(note: Pick<Note, 'title' | 'plainText' | 'content' | 'createdAt' | 'extra'>, options: NoteSeedOptions = {}): NoteSeed {
   const newId = options.newId ?? (() => globalThis.crypto.randomUUID())
@@ -51,9 +51,22 @@ export function entryFromNote(note: Pick<Note, 'title' | 'plainText' | 'content'
     }
   }
   walk(note.content.content)
+  const zone = options.zone ?? DEFAULT_TIME_ZONE
   return {
     rawText: [title, body].filter(Boolean).join('\n'),
     shots,
-    day: isLog ? logDate : tradingDayAt(note.createdAt, options.zone ?? DEFAULT_TIME_ZONE)
+    day: isLog ? logDay(logDate, note.createdAt, zone) : tradingDayAt(note.createdAt, zone)
   }
+}
+
+/**
+ * A session log's date as a trading day. A weekday is its own; a weekend has none (weeks run
+ * Monday to Friday), so a log dated Saturday or Sunday goes where the note was made: the Friday
+ * before, or Monday once Sunday's 18:00 open has passed.
+ */
+function logDay(date: DayKey, createdAt: number, zone: string): DayKey {
+  const weekday = weekdayOf(date)
+  if (weekday !== 0 && weekday !== 6) return date
+  if (journalClock(createdAt, zone).date === date) return tradingDayAt(createdAt, zone)
+  return addDays(date, weekday === 6 ? -1 : -2)
 }
