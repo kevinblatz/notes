@@ -310,6 +310,8 @@ test('every Overview figure equals stats.ts on the same entries; the header says
   await expect(tile(page, 'drawdown')).toContainText(money(overview.drawdown.value!)!)
   // The days it rests on, not how long the fall lasted.
   await expect(tile(page, 'drawdown')).toContainText(`· from ${overview.drawdown.n} days`)
+  // The underwater strip is drawn by day like the tile: one deepest figure on the page.
+  await expect(page.getByTestId('chart-under-deepest')).toHaveText(money(overview.drawdown.value!)!)
   // What each tile left out.
   await expect(tile(page, 'average-r')).toContainText('2 runs')
   await expect(tile(page, 'net')).toContainText('with no money result')
