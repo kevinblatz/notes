@@ -224,6 +224,18 @@ export function FindPalette({ mode }: { mode: 'find' | 'pins' }) {
     }
   }
 
+  // ← → move along the tabs and choose the one they land on.
+  const onTabKey = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+    const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
+    const at = tabs.indexOf(document.activeElement as HTMLButtonElement)
+    if (at === -1) return
+    event.preventDefault()
+    const next = tabs[(at + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length]!
+    next.focus()
+    next.click()
+  }
+
   let counter = -1
   return (
     <div
@@ -234,7 +246,7 @@ export function FindPalette({ mode }: { mode: 'find' | 'pins' }) {
       }}
     >
       <div ref={panel} className="palette" role="dialog" aria-modal="true" aria-label={trades ? 'Find trades' : mode === 'find' ? 'Find notes' : 'Pinned notes'} data-testid="palette">
-        <div className="palette-tabs" role="tablist">
+        <div className="palette-tabs" role="tablist" onKeyDown={onTabKey}>
           <button
             type="button"
             role="tab"
@@ -265,6 +277,8 @@ export function FindPalette({ mode }: { mode: 'find' | 'pins' }) {
             aria-selected={trades}
             className={trades ? 'is-selected' : ''}
             data-testid="find-tab-trades"
+            // Out of the Tab order until chosen (← → reach it), so Tab through the notes' tabs is as it was.
+            tabIndex={trades ? 0 : -1}
             onClick={() => {
               setTrades(true)
               openPanel('find')

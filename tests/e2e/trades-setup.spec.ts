@@ -496,7 +496,11 @@ test('Find’s Trades tab finds an entry by a word of its paragraph and by its s
   await expect(palette.getByRole('tab', { name: 'Find', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('combobox', { name: 'Find notes' })).toBeFocused()
   await expect(page.getByRole('combobox', { name: 'Find notes' })).toHaveAttribute('placeholder', 'Find a word in your notes')
-  await palette.getByTestId('find-tab-trades').click()
+  // By keyboard: the Trades tab is out of the Tab order (Tab through the notes' tabs is as it was); → reaches it.
+  await expect(palette.getByTestId('find-tab-trades')).toHaveAttribute('tabindex', '-1')
+  await palette.getByRole('tab', { name: 'Pinned', exact: true }).focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(palette.getByTestId('find-tab-trades')).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByTestId('find-trades-input')).toBeFocused()
   await page.keyboard.type('turtle soup')
   const turtles = entries.filter((entry) => entry.data.setup === 'turtle-soup').map((entry) => entry.id)
