@@ -150,6 +150,9 @@ describe('reading one trade', () => {
     expect(holdsTradeFacts(defaulted.data)).toBe(false)
     expect(read(defaulted).offers.filter((offer) => offer.kind === 'logged-time')).toEqual([])
     expect(offersOf(defaulted, config, [], speller).filter((offer) => offer.kind === 'logged-time')).toEqual([])
+    // Words that hold a trade offer it already before the fill lands (the row does not grow after).
+    const trade = saved('long es from the fvg, stopped out')
+    expect(offersOf(trade, config, [], speller).map((offer) => offer.kind)).toContain('logged-time')
     // The same market said in his words is a trade.
     expect(holdsTradeFacts({ ...defaulted.data, origins: { ...defaulted.data.origins, instrument: { from: 'words', key: 'instrument:MES' } } })).toBe(true)
   })

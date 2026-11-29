@@ -125,6 +125,12 @@ const TRADE_SCALARS: ReadonlyArray<[keyof EntryData, ScalarField]> = [
   ['outcome', 'outcome'], ['r', 'r'], ['riskCents', 'risk'], ['contracts', 'contracts']
 ]
 
+/** The reader's fields that make words a trade (as reader/apply.ts counts them). */
+const TRADE_FIELDS: ReadonlySet<string> = new Set([
+  'kind', 'instrument', 'direction', 'setup', 'confluence', 'entryPrice', 'stopPrice', 'targetPrice', 'exitPrice', 'stopDistance', 'resultPoints',
+  'entryTime', 'exitTime', 'window', 'tradeCount', 'winners', 'losers', 'breakevens', 'outcome', 'r', 'risk', 'accounts', 'leg', 'contracts', 'pnl'
+])
+
 /**
  * Does the entry hold anything that makes it a trade: a market, a direction, a setup, a price, a
  * time, a result, a size, a confluence, an account, or "several", read or set by hand? Defaults
@@ -144,9 +150,10 @@ export function holdsTradeFacts(data: EntryData): boolean {
  * the moment of logging is offered; taking it sets the time by hand. Words with no trade in them
  * (how he feels, what he is working on) are not a trade: no time is offered for them.
  */
-function loggedTimeOffer(data: EntryData, asked: readonly Suggestion[], config: Pick<JournalConfig, 'profile'>): Offer | null {
+function loggedTimeOffer(data: EntryData, asked: readonly Suggestion[], reading: readonly Suggestion[], config: Pick<JournalConfig, 'profile'>): Offer | null {
   if (data.kind !== 'trade' || data.missed || data.entryMin !== null || data.rawText.trim() === '') return null
-  if (!holdsTradeFacts(data)) return null
+  // What the words say counts as well as what is on the entry: the row is the same before the fill lands and after.
+  if (!holdsTradeFacts(data) && !reading.some((suggestion) => TRADE_FIELDS.has(suggestion.field))) return null
   if (data.reader.dismissed.includes(LOGGED_TIME_KEY) || asked.some((suggestion) => suggestion.field === 'entryTime')) return null
   const minutes = journalClock(data.loggedAt, config.profile.timeZone).minutes
   const label = `Around ${clock(minutes)}, when you logged it`
@@ -165,7 +172,7 @@ function loggedTimeOffer(data: EntryData, asked: readonly Suggestion[], config: 
 function offersFrom(data: EntryData, asked: readonly Suggestion[], reading: readonly Suggestion[], config: Pick<JournalConfig, 'profile'>): Offer[] {
   const offers = asked.map((suggestion) => offerOf(suggestion, reading))
   offers.sort((a, b) => Number(b.kind === 'run') - Number(a.kind === 'run'))
-  const logged = loggedTimeOffer(data, asked, config)
+  const logged = loggedTimeOffer(data, asked, reading, config)
   return logged ? [...offers, logged] : offers
 }
 
