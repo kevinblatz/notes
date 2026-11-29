@@ -346,6 +346,7 @@ function parseNum(rawIn: string, instrumentKeys: string[]): Num | null {
   if ((m = /^([mh])(\d{1,3})$/.exec(s))) return { ...base, kind: 'tf', value: Number(m[2]) * (m[1] === 'h' ? 60 : 1) }
   if ((m = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/.exec(s))) return { ...base, kind: 'date', value: m[3] ? Number(m[3]) : 0, a: Number(m[1]), b: Number(m[2]) }
   if (/^\d+:\d+$/.test(s)) return { ...base, kind: 'ratio', value: 0 }
+  if ((m = /^([+-])?(\d+(?:\.\d+)?|\.\d+)%$/.exec(s))) return { ...base, kind: 'percent', value: parseFloat(m[2]!), sign: sign(m[1]) }
   if (/%$/.test(s)) return { ...base, kind: 'percent', value: 0 }
   if (/^\d+(?:st|nd|rd|th)$/.test(s)) return { ...base, kind: 'ordinal', value: parseInt(s, 10) }
   if ((m = /^(\d+)x$/.exec(s)) || (m = /^x(\d+)$/.exec(s))) return { ...base, kind: 'qty', value: Number(m[1]) }
@@ -2080,6 +2081,14 @@ class Read {
   // ---- size, accounts, money
 
   resolveContracts(): void {
+    // "two contracts on three evals", "three micros": a size typed as a word.
+    this.toks.forEach((tok, i) => {
+      const count = LX.NUMBER_WORDS[tok.norm]
+      const unit = this.next(i)
+      if (count === undefined || ['both', 'couple'].includes(tok.norm) || !unit || !S.contractNouns.has(unit.norm) || !this.real(i)) return
+      if ((count > 1) !== /s$/.test(unit.norm) || this.contracts.some((size) => size.tok.i === i)) return
+      this.contracts.push({ tok, count, end: unit.i })
+    })
     if (this.contracts.length === 0) return
     const perOf = (end: number): 'trade' | 'account' | 'total' | null => {
       const a = this.toks[end + 1]?.norm
@@ -2832,6 +2841,28 @@ class Read {
     return false
   }
 
+  /**
+   * "risked 1% on the personal and made about 2.5%": a result said as a share of the account. With
+   * the risk said the same way it is an R; either way it tells win or loss. Offered: what he means
+   * by the percent is his.
+   */
+  resolvePercent(): void {
+    if (this.isRun || [...this.out.values()].some((suggestion) => suggestion.field === 'r' || suggestion.field === 'outcome')) return
+    const percents = this.toks.filter((tok) => tok.kind === 'num' && tok.num!.kind === 'percent' && this.real(tok.i))
+    const risk = percents.find((tok) => !!this.prevIn(tok.i, S.riskCues, 2))
+    const results = percents.filter((tok) => tok !== risk && (!!this.prevIn(tok.i, S.moneyUp, 3) || !!this.prevIn(tok.i, S.moneyDown, 3) || tok.num!.sign !== 0))
+    if (results.length !== 1) return
+    const result = results[0]!
+    const sign = result.num!.sign !== 0 ? result.num!.sign : this.prevIn(result.i, S.moneyDown, 3) ? -1 : 1
+    const cue = this.prevIn(result.i, sign < 0 ? S.moneyDown : S.moneyUp, 3)
+    const spans = [...(risk ? [this.span(risk.i)] : []), this.span(cue ? cue.i : result.i, result.i)]
+    const outcome = sign > 0 ? 'win' : 'loss'
+    this.add('outcome', outcome, outcome, sign > 0 ? 'Win' : 'Loss', 'medium', spans, 'percent')
+    if (!risk || risk.num!.value <= 0) return
+    const r = Math.round((sign * result.num!.value / risk.num!.value) * 100) / 100
+    this.add('r', String(Math.round(r * 100)), r, `${r > 0 ? '+' : ''}${r}R (${result.num!.value}% on ${risk.num!.value}% risked)`, 'medium', spans, 'percent:sum')
+  }
+
   resolveResult(evidence: Evidence[]): void {
     if (this.resolveHalves(evidence)) return
     if (this.resolvePlannedRR(evidence)) return
@@ -3265,6 +3296,7 @@ export function readEntry(text: string, ctx: ReaderContext): Reading {
   read.resolvePrices()
   read.resolveMoney()
   read.resolveResult(evidence)
+  read.resolvePercent()
   read.resolveMindset()
   read.resolveMistakes()
   read.resolveRegrets()
