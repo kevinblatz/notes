@@ -124,6 +124,30 @@ test('opened from the gear menu, the Accounts lens and Edit list… on the right
   await expect(section(page)).toHaveAttribute('data-section', 'lists')
 })
 
+test('accounts: "also written as" teaches the journal e1 for Apex Eval 1, stored only while there are some', async () => {
+  const { app, page } = await withSample()
+  await openFromGear(page)
+  const row = accountRow(page, 'Apex Eval 1')
+  // None yet: a small link, no empty box.
+  await expect(row.getByTestId('setup-account-aliases')).toHaveCount(0)
+  await row.getByRole('button', { name: 'Other spellings for Apex Eval 1' }).click()
+  const box = row.getByTestId('setup-account-aliases')
+  await expect(box).toBeFocused()
+  await page.keyboard.type('e1,  eval one , Apex Eval 1')
+  await page.keyboard.press('Tab')
+  await expect(box).toHaveValue('e1, eval one')
+  await expect.poll(async () => (await stored(app)).accounts.find((a) => a.id === 'acct-apex-e1')!.aliases).toEqual(['e1', 'eval one'])
+  await expect(page.getByTestId('setup-saved')).toHaveText('Saved')
+  // The others are left as they were, with no aliases stored.
+  expect((await stored(app)).accounts.filter((a) => a.id !== 'acct-apex-e1').every((a) => !('aliases' in a))).toBe(true)
+
+  // Emptied: nothing is stored, and the link is back.
+  await retype(box, '')
+  await expect(row.getByTestId('setup-account-aliases')).toHaveCount(0)
+  await expect(row.getByTestId('setup-account-aliases-open')).toBeVisible()
+  await expect.poll(async () => 'aliases' in (await stored(app)).accounts.find((a) => a.id === 'acct-apex-e1')!).toBe(false)
+})
+
 test('accounts: added, edited, archived and brought back, removed when unused, kept with Archive offered when in use, and several at once', async () => {
   const { app, page } = await withSample()
   await openFromGear(page)

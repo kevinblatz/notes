@@ -207,6 +207,20 @@ export function withAccount(config: JournalConfig, id: string, patch: Partial<Om
 }
 
 /**
+ * An account's "also written as" ("e1" for "Apex Eval 1"), split as a list item's are. Kept on
+ * the account only when he gives some: emptied, the field goes (as the sanitiser stores it).
+ */
+export function withAccountAliases(config: JournalConfig, id: string, text: string): JournalConfig {
+  const at = config.accounts.findIndex((account) => account.id === id)
+  if (at === -1) return config
+  const { aliases: _old, ...rest } = config.accounts[at]!
+  const aliases = splitAliases(text, rest.name)
+  const accounts = [...config.accounts]
+  accounts[at] = aliases.length > 0 ? { ...rest, aliases } : rest
+  return { ...config, accounts }
+}
+
+/**
  * The lens after an account or a group it was on has gone: a lens on nothing would show no entry
  * anywhere in the tab, with nothing to say why. It falls back to the accounts left, or to all.
  */

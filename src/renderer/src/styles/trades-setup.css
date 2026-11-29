@@ -325,7 +325,13 @@
   grid-template-areas:
     'dot name end'
     '. details details'
+    '. aliases aliases'
     'note note note';
+}
+.setup-account-aliases {
+  grid-area: aliases;
+  display: flex;
+  min-width: 0;
 }
 .setup-account > .setup-color {
   grid-area: dot;
@@ -356,6 +362,7 @@
     grid-template-columns: auto minmax(0, 1.2fr) minmax(0, 2fr) auto;
     grid-template-areas:
       'dot name details end'
+      '. aliases aliases .'
       'note note note note';
   }
 }
@@ -586,6 +593,22 @@
 }
 .setup-rule-words > .setup-help {
   padding-left: 8px;
+}
+/* No other words yet: a small quiet link, not an empty box. */
+.link-button.setup-aliases-open {
+  justify-self: start;
+  align-self: start;
+  width: max-content;
+  max-width: 100%;
+  padding: 1px 7px;
+  color: var(--ink-faint);
+  font-size: 12px;
+  font-weight: 400;
+  text-decoration: none;
+}
+.link-button.setup-aliases-open:hover,
+.link-button.setup-aliases-open:focus-visible {
+  color: var(--ink-soft);
 }
 /* Most items have no other words: the hint stays, its box does not, so a long list stays quiet. */
 .setup-aliases:placeholder-shown:not(:hover):not(:focus) {

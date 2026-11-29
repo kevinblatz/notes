@@ -30,6 +30,7 @@ import {
   splitAliases,
   windowLength,
   withAccount,
+  withAccountAliases,
   withItem,
   withMember,
   withMemberSize,
@@ -124,6 +125,17 @@ describe('accounts', () => {
     const renamed = withAccount(config, 'b', { name: 'Apex PA', archived: true })
     expect(renamed.accounts[1]).toMatchObject({ name: 'Apex PA', archived: true })
     expect(renamed.accounts[0]).toBe(config.accounts[0])
+  })
+
+  it('also written as: split like a list item’s, never the name, and stored only when there are some', () => {
+    const config: JournalConfig = { ...defaultJournalConfig(), accounts: [account('a', { name: 'Apex Eval 1' }), account('b')] }
+    const taught = withAccountAliases(config, 'a', 'e1,  eval one , E1, apex eval 1')
+    expect(taught.accounts[0]!.aliases).toEqual(['e1', 'eval one'])
+    expect(taught.accounts[1]).toBe(config.accounts[1])
+    expect(sanitizeJournalConfig(taught).accounts[0]!.aliases).toEqual(['e1', 'eval one'])
+    const emptied = withAccountAliases(taught, 'a', ' , ')
+    expect('aliases' in emptied.accounts[0]!).toBe(false)
+    expect(withAccountAliases(config, 'nope', 'x')).toBe(config)
   })
 
   it('counts each entry once per account it has a leg on', () => {
