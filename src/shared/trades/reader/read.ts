@@ -3062,7 +3062,7 @@ class Read {
     const forOf = this.winCounts.find((item) => item.of !== undefined)
     const total = (list: Array<{ count: number; from: number; to: number }>): number => (list === this.winCounts && forOf ? forOf.count : list.reduce((sum, item) => sum + item.count, 0))
     const retold = forOf ? this.winCounts.filter((item) => item !== forOf).reduce((sum, item) => sum + item.count, 0) : 0
-    if (this.winCounts.length > 0) this.add('winners', String(total(this.winCounts)), total(this.winCounts), `${total(this.winCounts)} winners`, forOf && retold > forOf.count ? 'medium' : 'high', this.winCounts.map((item) => this.span(item.from, item.to)), 'count')
+    if (this.winCounts.length > 0) this.add('winners', String(total(this.winCounts)), total(this.winCounts), `${total(this.winCounts)} winner${total(this.winCounts) === 1 ? '' : 's'}`, forOf && retold > forOf.count ? 'medium' : 'high', this.winCounts.map((item) => this.span(item.from, item.to)), 'count')
     // ... and when a loss is told as well ("first long stopped"), the trades that were not winners are the losers: offered.
     if (forOf && forOf.of! > forOf.count && this.lossCounts.length + this.beCounts.length === 0 && !evidence.some((item) => item.outcome === 'breakeven')) {
       const rest = forOf.of! - forOf.count
@@ -3071,7 +3071,7 @@ class Read {
       for (const tok of this.toks) if (tok.norm === 'stopped' && this.real(tok.i) && !this.hitAt(tok.i, 'outcome') && (!this.next(tok.i) || STOPPED_NEXT.has(this.next(tok.i)!.norm))) lost.push(this.span(tok.i))
       if (lost.length > 0) this.add('losers', String(rest), rest, `${rest} loser${rest === 1 ? '' : 's'}`, 'medium', [this.span(forOf.from, forOf.to), ...lost], 'counted')
     }
-    if (this.lossCounts.length > 0) this.add('losers', String(total(this.lossCounts)), total(this.lossCounts), `${total(this.lossCounts)} losers`, 'high', this.lossCounts.map((item) => this.span(item.from, item.to)), 'count')
+    if (this.lossCounts.length > 0) this.add('losers', String(total(this.lossCounts)), total(this.lossCounts), `${total(this.lossCounts)} loser${total(this.lossCounts) === 1 ? '' : 's'}`, 'high', this.lossCounts.map((item) => this.span(item.from, item.to)), 'count')
     if (this.beCounts.length > 0) this.add('breakevens', String(total(this.beCounts)), total(this.beCounts), `${total(this.beCounts)} breakeven`, 'high', this.beCounts.map((item) => this.span(item.from, item.to)), 'count')
     // "3 trades, first two were losers, third one ran 2.5r": the trades left over, when each has its own R on the other side.
     if (exact && this.beCounts.length === 0 && (this.winCounts.length === 0) !== (this.lossCounts.length === 0)) {
