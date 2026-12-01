@@ -14,7 +14,7 @@ import type { TradesPage } from '../store'
 
 // ---------------------------------------------------------------- the back bar
 
-const VIEW_NAMES: Record<TradesViewKey, string> = { log: 'Log', calendar: 'Calendar', stats: 'Stats', study: 'Study' }
+const VIEW_NAMES: Record<TradesViewKey, string> = { log: 'Trades', calendar: 'Calendar', stats: 'Stats', study: 'Study' }
 
 /** Where Back leads: the page under this one when there is one ("Fri Nov 27", "Study"), else the view of the strip. */
 export function backLabel(pages: readonly TradesPage[], view: TradesViewKey, today: string): string {

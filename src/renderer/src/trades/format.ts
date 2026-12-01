@@ -213,6 +213,16 @@ export function toneOf(value: number): Tone {
   return value > 0 ? 'gain' : value < 0 ? 'loss' : 'flat'
 }
 
+/**
+ * A result in dollars in its three parts, for a figure drawn large (ui/Money.tsx): the sign
+ * ('+', '−' or '' for zero), the dollars ("$1,250") and the cents (".50", or '' when there are
+ * none). The three joined are exactly `money(cents)`.
+ */
+export function moneyParts(cents: Cents): { sign: string; whole: string; fraction: string } {
+  const match = /^([+−]?)(\$[\d,]+)(\.\d+)?$/.exec(moneyText(cents))
+  return match ? { sign: match[1]!, whole: match[2]!, fraction: match[3] ?? '' } : { sign: '', whole: moneyText(cents), fraction: '' }
+}
+
 /** A day's (or any set's) trades by how they went. `trades` is all of them, with or without a result. */
 export interface Tally {
   trades: number

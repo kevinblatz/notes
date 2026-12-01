@@ -59,7 +59,7 @@ function Row({ row, dim, unit, scale }: { row: BreakdownRow; dim: Dimension; uni
   return (
     <tr className="edge-row" onClick={() => openKey(dim, row.key)} data-testid="edge-row" data-key={row.key}>
       <th scope="row">
-        <button type="button" className="edge-open" title={`${row.label}: open these ${row.entries} in the Log`}>
+        <button type="button" className="edge-open" title={`${row.label}: open these ${row.entries} in Trades`}>
           {row.label}
         </button>
       </th>

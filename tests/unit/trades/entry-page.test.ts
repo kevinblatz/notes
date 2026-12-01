@@ -26,7 +26,7 @@ const leg = (id: string, accountId: string | null, patch: Partial<Leg> = {}): Le
 
 describe('the back bar', () => {
   it('Back names the page underneath, else the view of the strip', () => {
-    expect(backLabel([{ kind: 'entry', entryId: 'a' }], 'log', TODAY)).toBe('Log')
+    expect(backLabel([{ kind: 'entry', entryId: 'a' }], 'log', TODAY)).toBe('Trades')
     expect(backLabel([{ kind: 'entry', entryId: 'a' }], 'calendar', TODAY)).toBe('Calendar')
     expect(backLabel([{ kind: 'day', day: TODAY }, { kind: 'entry', entryId: 'a' }], 'calendar', TODAY)).toBe('Today')
     expect(backLabel([{ kind: 'day', day: '2026-11-19' }, { kind: 'entry', entryId: 'a' }], 'calendar', TODAY)).toBe('Thu Nov 19')

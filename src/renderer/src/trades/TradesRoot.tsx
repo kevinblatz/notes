@@ -1,6 +1,8 @@
 /**
- * The Trades tab: the strip (Log, Calendar, Stats, Study), the lens (which accounts, which
- * period, dollars or R), the chips of the filters in force, and under them the view. Pages
+ * The Trades tab: the strip (Calendar, Trades, Stats, Study: DAY.md 5.1), the lens (which
+ * accounts, which period, dollars or R), the chips of the filters in force, and under them the
+ * view. The tab opens on the calendar. The list of trades is called "Trades" wherever he reads
+ * it; in the code, in the stored view key and in the test ids it is still the log. Pages
  * (an entry, a day, the study player, compare) open over all of it in the note editor's
  * Back-bar pattern; Journal setup opens as a sheet.
  *
@@ -11,7 +13,7 @@
  * The views are the stage-B components; until they exist their stubs stand in.
  */
 import { ChevronDown, MoreHorizontal, Settings2, Table2 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { sortEntries } from '@shared/trades/query'
 import { isDayKey } from '@shared/trades/time'
 import { ACCOUNT_KINDS, type Period, type Scope, type TradesViewKey } from '@shared/trades/types'
@@ -47,8 +49,8 @@ import { StudyView } from './study/StudyView'
 import { Picker, type PickerOption } from './ui/Picker'
 
 const VIEWS: ReadonlyArray<{ key: TradesViewKey; label: string }> = [
-  { key: 'log', label: 'Log' },
   { key: 'calendar', label: 'Calendar' },
+  { key: 'log', label: 'Trades' },
   { key: 'stats', label: 'Stats' },
   { key: 'study', label: 'Study' }
 ]
@@ -57,7 +59,7 @@ const KIND_LABELS = { evaluation: 'Evals', funded: 'Funded', personal: 'Personal
 
 // ---------------------------------------------------------------- the strip
 
-/** Log, Calendar, Stats, Study: a tablist in the Find palette's tab style. ← → move between them. */
+/** Calendar, Trades, Stats, Study: a tablist in the Find palette's tab style. ← → move between them. */
 function ViewTabs({ view }: { view: TradesViewKey }) {
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home' && event.key !== 'End') return
@@ -69,7 +71,7 @@ function ViewTabs({ view }: { view: TradesViewKey }) {
     event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus()
   }
   return (
-    <div className="palette-tabs trades-tabs" role="tablist" aria-label="Trades" onKeyDown={onKeyDown}>
+    <div className="palette-tabs trades-tabs" role="tablist" aria-label="Views of the journal" onKeyDown={onKeyDown}>
       {VIEWS.map((item) => (
         <button
           key={item.key}
@@ -330,6 +332,25 @@ function PageLayer({ page, hidden }: { page: TradesPage; hidden: boolean }) {
   )
 }
 
+// ---------------------------------------------------------------- the pieces (a test page)
+
+/** The shared pieces on one sheet (ui/Pieces.tsx): fetched only when asked for. */
+const Pieces = lazy(() => import('./ui/Pieces'))
+
+/**
+ * True while the window's address ends in "#pieces". Only the desktop tests set that, to look at
+ * the shared pieces in the three themes; the app itself never does.
+ */
+function usePiecesPage(): boolean {
+  const [shown, setShown] = useState(() => window.location.hash === '#pieces')
+  useEffect(() => {
+    const onHash = (): void => setShown(window.location.hash === '#pieces')
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+  return shown
+}
+
 // ---------------------------------------------------------------- the tab
 
 export default function TradesRoot({ hidden }: { hidden: boolean }) {
@@ -339,6 +360,7 @@ export default function TradesRoot({ hidden }: { hidden: boolean }) {
   const depth = useTrades((s) => s.pages.length)
   const page = useTrades((s) => topPage(s))
   const setup = useTrades((s) => s.setup)
+  const pieces = usePiecesPage()
   const root = useRef<HTMLElement>(null)
   const [dropping, setDropping] = useState(false)
 
@@ -412,6 +434,13 @@ export default function TradesRoot({ hidden }: { hidden: boolean }) {
           </div>
           {page ? <PageLayer key={depth} page={page} hidden={hidden} /> : null}
           {setup ? <JournalSetup section={setup} /> : null}
+          {pieces ? (
+            <section className="focus-view trades-page" aria-label="The shared pieces" data-page="pieces">
+              <Suspense fallback={null}>
+                <Pieces />
+              </Suspense>
+            </section>
+          ) : null}
         </>
       )}
     </section>

@@ -4,8 +4,10 @@
  * drawing lives in its package's file (trades-box.css, trades-log.css, ...).
  *
  * One product with the notes: chrome is the sans face at 13 px on --ground with hairlines;
- * only tiles, panes, popovers and the box sit on --sheet. Figures stay in ink: gain and loss
- * colour the mark, bars and washes (tokens in app.css), never a number and never alone.
+ * only tiles, panes, popovers and the box sit on --sheet. Counts, prices and R stay in ink.
+ * Since the day rebuild (the last part of this file) a RESULT IN MONEY is coloured by its sign,
+ * and so are the W / L mark and a card's left edge; gain and loss are still never said by
+ * colour alone (the sign and the letter say the same).
  * Nothing here loops; the global [data-motion='reduce'] rule switches the rest off.
  * Cursors come from the app's family (feel.css): no cursor keyword is written here.
  */
@@ -714,4 +716,336 @@ button.shot-image {
   overflow-wrap: anywhere;
   user-select: text;
   cursor: var(--cursor-text);
+}
+
+/* ================================================================== the day rebuild (DAY.md 5)
+ *
+ * Money is the largest thing on a day and on a trade, and it is coloured: gain and loss are
+ * clear at a glance on the figure, on the W / L mark and on a card's left edge. (This replaces
+ * "figures stay in ink" for results; every other figure is still in ink.)
+ *
+ * --gain-ink, --loss-ink   TEXT colours for money and marks. Lighter than --gain / --loss on the
+ *                          dark themes and darker on paper, so they pass AA (4.5 : 1) on the
+ *                          ground, on a sheet, and on the strongest wash over a sheet. Use
+ *                          --gain / --loss for bars, edges and washes, these for anything read.
+ * --figure-xl … -sm        the scale of the figures (ui/Money.tsx).
+ * --star                   a starred trade.
+ * --mark-…                 the marks on his words (ui/Marked.tsx). Never the gain or loss hue.
+ */
+
+:root,
+[data-theme='charcoal'],
+[data-theme='midnight'] {
+  --gain-ink: #8fd9d0;
+  --loss-ink: #f9b3a7;
+  --star: var(--ink-amber);
+  --mark-confluence: var(--hl-blue);
+  --mark-setup: color-mix(in srgb, var(--ink-violet) 62%, transparent);
+  --mark-state: var(--ink-soft);
+  --mark-mistake: var(--ink-amber);
+  --mark-why: var(--ink-faint);
+  --figure-xl: clamp(28px, 7vw, 38px);
+  --figure-lg: 26px;
+  --figure-md: 17px;
+  --figure-sm: 13px;
+}
+[data-theme='paper'] {
+  --gain-ink: #125850;
+  --loss-ink: #8a2416;
+}
+
+/* ------------------------------------------------------------------ money */
+
+.money {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.45em;
+  min-width: 0;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.money-figure {
+  font-size: var(--figure-md);
+  font-weight: 620;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.money.is-gain .money-figure {
+  color: var(--gain-ink);
+}
+.money.is-loss .money-figure {
+  color: var(--loss-ink);
+}
+.money.is-xl .money-figure {
+  font-size: var(--figure-xl);
+  font-weight: 680;
+  line-height: 1.02;
+  letter-spacing: -0.032em;
+}
+.money.is-lg .money-figure {
+  font-size: var(--figure-lg);
+  font-weight: 660;
+  line-height: 1.08;
+  letter-spacing: -0.024em;
+}
+.money.is-sm .money-figure {
+  font-size: var(--figure-sm);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0;
+}
+/* On the large sizes the cents step back, so the dollars are read first. */
+.money.is-xl .money-cents,
+.money.is-lg .money-cents {
+  font-size: 0.56em;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.money-note {
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ the W / L / flat mark */
+
+.result-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+.result-mark.is-sm {
+  min-width: 19px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  font-size: 10.5px;
+}
+.result-mark.is-lg {
+  min-width: 30px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 12px;
+  font-size: 13px;
+}
+.result-mark.is-win {
+  background: var(--gain-wash-3);
+  color: var(--gain-ink);
+}
+.result-mark.is-loss {
+  background: var(--loss-wash-3);
+  color: var(--loss-ink);
+}
+.result-mark.is-breakeven {
+  background: var(--flat-wash-2);
+  color: var(--ink-soft);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+/* Seen, not taken: it says so and carries no result. */
+.result-mark.is-missed {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink-soft);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+/* A card's left edge in the colour of how it went (data-tone: gain, loss, flat; nothing without one). */
+.result-edge[data-tone] {
+  box-shadow: inset 3px 0 0 var(--flat);
+}
+.result-edge[data-tone='gain'] {
+  box-shadow: inset 3px 0 0 var(--gain);
+}
+.result-edge[data-tone='loss'] {
+  box-shadow: inset 3px 0 0 var(--loss);
+}
+
+/* ------------------------------------------------------------------ the side and the star */
+
+.side {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.side-arrow {
+  flex: none;
+  color: var(--ink-soft);
+}
+
+.star {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  color: var(--ink-faint);
+}
+.star svg {
+  transition: transform 0.12s var(--ease);
+}
+button.star:hover {
+  background: var(--line);
+  color: var(--ink-soft);
+}
+button.star:active svg {
+  transform: scale(0.84);
+}
+.star.is-on,
+button.star.is-on:hover {
+  color: var(--star);
+}
+.star.is-on svg {
+  fill: currentColor;
+}
+.star.is-shown {
+  width: auto;
+  height: auto;
+}
+
+/* ------------------------------------------------------------------ his words with marks */
+
+.marked {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.marked-mark {
+  border-radius: 3px;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+/* Underlines first, the plainest one first, so the more telling one shows where two overlap. */
+.marked-mark.is-why {
+  text-decoration-line: underline;
+  text-decoration-style: solid;
+  text-decoration-color: var(--mark-why);
+}
+.marked-mark.is-state {
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-color: var(--mark-state);
+  text-decoration-thickness: 2px;
+}
+.marked-mark.is-mistake {
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-color: var(--mark-mistake);
+  text-decoration-thickness: 1px;
+}
+/* What he tags: a confluence is washed, a setup is ringed and set heavier (told apart by form, not by hue). */
+.marked-mark.is-confluence {
+  background: var(--mark-confluence);
+}
+.marked-mark.is-setup {
+  box-shadow: inset 0 0 0 1px var(--mark-setup);
+  font-weight: 600;
+}
+.marked-mark.is-confluence,
+.marked-mark.is-setup {
+  margin: 0 -2px;
+  padding: 1px 2px;
+}
+button.marked-mark {
+  display: inline;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  letter-spacing: inherit;
+}
+button.marked-mark.is-setup {
+  font-weight: 600;
+}
+button.marked-mark:hover {
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+button.marked-mark.is-setup:hover {
+  box-shadow: inset 0 0 0 1px var(--ink-violet);
+}
+
+/* ------------------------------------------------------------------ the pieces, on one sheet (a test page: #pieces) */
+
+.pieces {
+  height: 100%;
+  overflow: auto;
+  padding: 18px clamp(14px, 4vw, 32px) 40px;
+  background: var(--ground);
+}
+.pieces h2 {
+  margin: 26px 0 10px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.pieces h2:first-child {
+  margin-top: 0;
+}
+.pieces-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px 26px;
+  min-width: 0;
+}
+.pieces-row + .pieces-row {
+  margin-top: 12px;
+}
+.pieces-sheet {
+  display: grid;
+  gap: 8px;
+  max-width: 620px;
+  padding: 14px 16px 15px 18px;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.pieces-sheet + .pieces-sheet {
+  margin-top: 10px;
+}
+.pieces-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+}
+.pieces-head .money {
+  margin-left: auto;
+}
+.pieces-facts {
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.pieces-words {
+  max-width: 62ch;
+  margin: 0;
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+.pieces-wash {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: var(--radius);
 }
