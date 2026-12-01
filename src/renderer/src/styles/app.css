@@ -790,20 +790,22 @@ kbd {
  *
  *  - What NoteContent marked `is-gap` (empty lines, the extra line breaks of a run) is not shown.
  *  - What is left sits close: one small, even space between blocks, a little more over a heading.
- *  - The body is cut at about nine lines of text. A note with a picture gets more, and its
- *    pictures are kept low, so the picture and the words both show.
+ *  - The body is cut at about nine lines of text: nine short thoughts, one line each with the
+ *    spaces between them, are the most that still fit whole. A note with a picture gets more,
+ *    and its pictures are kept low, so the picture and the words both show.
  */
 .board.is-compact .note-body {
   --card-line: calc(var(--note-size) * 1.55);
-  --card-cut: calc(var(--card-line) * 9.5);
-  --card-fade: calc(var(--card-line) * 2.6);
+  --card-gap: calc(var(--note-size) * 0.3);
+  --card-cut: calc(var(--card-line) * 9 + var(--card-gap) * 8 + 1px);
+  --card-fade: calc(var(--card-line) * 2.7);
   max-height: var(--card-cut);
   /* Cut, not scrolled: "clip" can never be scrolled by a selection, a focus or a search. */
   overflow-x: visible;
   overflow-y: clip;
 }
 .board.is-compact .note-body.has-picture {
-  --card-cut: calc(var(--card-line) * 14);
+  --card-cut: calc(var(--card-line) * 15);
 }
 .board.is-compact .prose {
   position: relative;
@@ -812,6 +814,8 @@ kbd {
  * The fade at the foot of a cut card. It is as tall as the text is long: nothing at all while
  * the whole note fits (its height works out below zero), growing with what is hidden up to its
  * full height. So a note that fits is never dimmed, and nothing has to find out which is which.
+ * Its last quarter is the card's plain colour: the line the cut runs through is under it, so
+ * no line is seen sliced, and about nine lines can be read above.
  */
 .board.is-compact .note-body > .prose::after {
   content: '';
@@ -820,7 +824,7 @@ kbd {
   right: 0;
   bottom: calc(100% - var(--card-cut));
   height: clamp(0px, calc((100% - var(--card-cut)) * 3), var(--card-fade));
-  background: linear-gradient(to bottom, transparent, var(--card) 86%);
+  background: linear-gradient(to bottom, transparent, var(--card) 74%);
   pointer-events: none;
 }
 
@@ -833,7 +837,7 @@ kbd {
 }
 /* Every block but the first one shown (the ones before it may be hidden gaps). */
 .board.is-compact .prose > :not(.is-gap) ~ :not(.is-gap) {
-  margin-top: 0.3em;
+  margin-top: var(--card-gap);
 }
 .board.is-compact .prose > :not(.is-gap) ~ :is(h1, h2, h3) {
   margin-top: 0.6em;
