@@ -203,6 +203,11 @@ interface SlotRead {
   loose: Node[]
   /** No reading of this account's orders has every entry open and every exit close: the first moment that does not fit. */
   unsoundAt: number | null
+  /**
+   * How many of the fills left out are bare orders (no bracket says they were exits): they were
+   * left out on the position alone, because only so is the account flat after its last fill.
+   */
+  bare: number
 }
 
 function readSlot(orders: readonly FileOrder[]): SlotRead {
@@ -257,7 +262,8 @@ function readSlot(orders: readonly FileOrder[]): SlotRead {
   // The canceled half of a bracket whose entry is not in the file: older than every entry the file does hold.
   const firstEntry = nodes.reduce((first, node) => (node.children > 0 && node.order.placedAt !== null ? Math.min(first, node.order.placedAt) : first), Number.POSITIVE_INFINITY)
   const loose = nodes.filter((node) => !filled(node.order) && roleOf(node) === 'orphan' && node.order.placedAt !== null && node.order.placedAt < firstEntry)
-  return { nodes, kept, dropped, loose, unsoundAt }
+  const bare = fills.slice(0, chosen).filter((fill) => fill.role === 'free').length
+  return { nodes, kept, dropped, loose, unsoundAt, bare }
 }
 
 /** "9:36": a moment on a clock. */
@@ -295,6 +301,11 @@ function analyse(orders: readonly FileOrder[], zone: string, oldestPageRows: num
     for (const node of read.nodes) entryOf.set(node.order, node.parent?.order.id ?? null)
     kept.push(...read.kept)
     cutOff.push(...read.dropped, ...read.loose)
+    if (read.bare > 0) {
+      warnings.push(
+        `${own[0]!.account}: its first ${read.bare === 1 ? 'fill has' : `${read.bare} fills have`} no entry in the file and ${read.bare === 1 ? 'was' : 'were'} read as the end of an earlier trade, because only so is the account flat after its last fill. If a trade was still open when you exported, check this account's trades against the platform.`
+      )
+    }
     if (read.unsoundAt !== null) warnings.push(`${own[0]!.account}: its orders around ${clockTime(read.unsoundAt, zone)} do not fit together as entries and exits. Check this account's trades against the platform.`)
   }
 

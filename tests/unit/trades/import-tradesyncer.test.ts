@@ -367,6 +367,24 @@ describe('a file that starts in the middle of a trade', () => {
     expect(trades.every((trade) => trade.tOut !== null && trade.tIn >= file.completeFrom!)).toBe(true)
   })
 
+  it('wherever the export ends, a trade it gives is a trade of the whole day: never one made from a cut-off exit', () => {
+    for (const name of ['day-four-accounts.csv', 'page-1-of-2.csv']) {
+      const lines = text(name).split('\r\n')
+      const truth = new Map(buildTrades([read(name)]).map((trade) => [trade.key, trade]))
+      for (let rows = 1; rows < lines.length; rows++) {
+        const cut = parse(lines.slice(0, rows + 1).join('\r\n')) as ParsedFile
+        expect(cut.rows).toBe(rows)
+        for (const trade of buildTrades([cut])) {
+          const whole = truth.get(trade.key)
+          expect(whole, `${name} cut to ${rows} rows: ${trade.key}`).toBeDefined()
+          expect([trade.direction, trade.qty, trade.entry, trade.exit, trade.tOut, trade.grossCents], `${name} cut to ${rows} rows: ${trade.key}`).toEqual([whole!.direction, whole!.qty, whole!.entry, whole!.exit, whole!.tOut, whole!.grossCents])
+        }
+        // The only thing a cut file ever says is that it is cut.
+        expect(cut.warnings.filter((warning) => !warning.startsWith('This file starts in the middle of a trade.') && !warning.startsWith('This file has exactly 100 orders'))).toEqual([])
+      }
+    }
+  })
+
   it('without a full page the warning does not blame the page', () => {
     // The newest trade's 12 rows taken away: 88 rows.
     const lines = text('page-1-of-2.csv').split('\r\n')
@@ -400,6 +418,11 @@ describe('a file that starts in the middle of a trade', () => {
     ]
     const file = parse([header, ...rows.map((cells) => cells.join(','))].join('\n')) as ParsedFile
     expect(file.cut?.orders).toEqual(['1'])
+    // No bracket says the first fill was an exit: the position alone does, and the file says that it went by that.
+    expect(file.warnings).toEqual([
+      `${A1}: its first fill has no entry in the file and was read as the end of an earlier trade, because only so is the account flat after its last fill. If a trade was still open when you exported, check this account's trades against the platform.`,
+      'This file starts in the middle of a trade. It is complete from 9:10 on: the orders before that are missing, and 1 order that ended an earlier trade was left out. Export the earlier orders too if those trades should be in the journal.'
+    ])
     expect(file.completeFrom).toBe(utc(18, '15:10:00'))
     const trades = buildTrades([file])
     expect(trades).toHaveLength(1)
