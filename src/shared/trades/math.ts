@@ -7,6 +7,16 @@ import { INSTRUMENTS } from '../risk'
 import { inWindow } from './time'
 import type { Cents, Entry, EntryData, Hundredths, JournalConfig, Leg, Outcome, R100, RuleAnswer, Scope } from './types'
 
+/**
+ * A trade or a run: anything but a trading day's own record (DAY.md 3). The window keeps day
+ * records apart from the entries; this is the second guard, used by every function that takes
+ * entries (query, stats, similar, csv), so a day record that reached one changes no list, count,
+ * figure, look-alike or export.
+ */
+export function isTradeLike(entry: Entry | EntryData): boolean {
+  return ('data' in entry ? entry.data : entry).kind !== 'day'
+}
+
 /** |R| at or under this is breakeven when the profile says nothing else (0.10R). */
 export const DEFAULT_BREAKEVEN_BAND_R100 = 10
 
@@ -79,7 +89,7 @@ export type Mark = 'up' | 'down' | 'flat' | 'none'
  */
 export function markOf(entry: Entry | EntryData, band: R100 = DEFAULT_BREAKEVEN_BAND_R100): Mark {
   const data = 'data' in entry ? entry.data : entry
-  if (data.missed) return 'none'
+  if (data.missed || !isTradeLike(data)) return 'none'
   if (data.kind === 'run') {
     const value = typedMoney(data) ?? data.r
     return value === null ? 'none' : value > 0 ? 'up' : value < 0 ? 'down' : 'flat'

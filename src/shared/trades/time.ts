@@ -105,6 +105,57 @@ function zoneOffsetAt(ms: number, zone: string): number {
   return (utcOf(clock.date) ?? 0) + clock.minutes * 60_000 - minute
 }
 
+/** How far a zone's clock is ahead of UTC at a moment, in minutes (New York in winter: -300; Chicago: -360). */
+export function zoneOffsetMinutes(ms: number, zone: string): number {
+  return Math.round(zoneOffsetAt(ms, zone) / 60_000)
+}
+
+/** Whether the runtime knows a clock by this name (an IANA zone). */
+export function isTimeZone(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 64) return false
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** This computer's clock as an IANA zone ("America/Chicago"); null when the runtime does not say. */
+export function computerZone(): string | null {
+  try {
+    const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone
+    return isTimeZone(zone) ? zone : null
+  } catch {
+    return null
+  }
+}
+
+const HALF_YEAR_MS = 182 * 86_400_000
+
+/**
+ * Whether two zones are the same clock to him: the same time now, and half a year before and
+ * after (so the same daylight saving too). "America/Chicago" and "US/Central" are one clock.
+ */
+export function sameClock(a: string, b: string, atMs: number): boolean {
+  if (a === b) return true
+  return [atMs - HALF_YEAR_MS, atMs, atMs + HALF_YEAR_MS].every((ms) => zoneOffsetMinutes(ms, a) === zoneOffsetMinutes(ms, b))
+}
+
+/**
+ * Stretches of one clock as the same stretches of the day on another: a session that runs 7:00
+ * to 12:00 in New York is 6:00 to 11:00 in Chicago. Moved by the difference between the two
+ * clocks at `atMs` (the two may change to summer time on different dates, so the day matters);
+ * a stretch pushed past midnight wraps (`inWindow` reads start > end as crossing midnight).
+ * Everything else about each item is kept; nothing is changed when the clocks agree.
+ */
+export function shiftWindows<T extends { startMin: ClockMinutes; endMin: ClockMinutes }>(windows: readonly T[], fromZone: string, toZone: string, atMs: number): T[] {
+  const delta = zoneOffsetMinutes(atMs, toZone) - zoneOffsetMinutes(atMs, fromZone)
+  if (delta === 0) return [...windows]
+  const move = (min: ClockMinutes): ClockMinutes => (((min + delta) % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY
+  return windows.map((window) => ({ ...window, startMin: move(window.startMin), endMin: move(window.endMin) }))
+}
+
 /**
  * A wall-clock time on a zone, as ms UTC: the inverse of what Intl gives. `month` is 1 to 12.
  *
