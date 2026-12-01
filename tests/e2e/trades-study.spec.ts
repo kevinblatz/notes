@@ -222,10 +222,20 @@ test('side by side reads straight across: a side with no picture keeps a frame a
 
   const box = async (locator: ReturnType<Page['locator']>) => (await locator.boundingBox())!
   await expect.poll(async () => (await box(left.locator('.compare-shot'))).height).toBeGreaterThan(200)
-  const shot = await box(left.locator('.compare-shot'))
-  const frame = await box(right.locator('.compare-no-shot'))
-  expect(Math.abs(frame.height - shot.height)).toBeLessThanOrEqual(1)
-  expect(Math.abs(frame.y - shot.y)).toBeLessThanOrEqual(1)
+  // Both frames are measured in one go, once the picture is in: two separate measurements can
+  // straddle a layout pass (seen once on Windows CI as 1.3 px between them).
+  const frames = () =>
+    compare.evaluate((root) => {
+      const shot = root.querySelector('[data-testid="compare-left"] .compare-shot')!
+      const frame = root.querySelector('[data-testid="compare-right"] .compare-no-shot')!
+      const img = shot.querySelector('img')
+      const [a, b] = [shot.getBoundingClientRect(), frame.getBoundingClientRect()]
+      return { loaded: img !== null && img.complete && img.naturalWidth > 0, height: Math.abs(b.height - a.height), top: Math.abs(b.y - a.y), shot: [a.y, a.height], frame: [b.y, b.height] }
+    })
+  await expect.poll(async () => (await frames()).loaded).toBe(true)
+  const measured = await frames()
+  expect(measured.height, JSON.stringify(measured)).toBeLessThanOrEqual(1)
+  expect(measured.top, JSON.stringify(measured)).toBeLessThanOrEqual(1)
   for (const id of ['result', 'only'] as const) {
     const [a, b] = [await box(left.getByTestId(`compare-left-${id}`)), await box(right.getByTestId(`compare-right-${id}`))]
     expect(Math.abs(a.y - b.y), id).toBeLessThanOrEqual(1)
