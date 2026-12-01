@@ -4,7 +4,10 @@
  * window is built against these types; nothing here touches the journal.
  */
 import type { InstrumentKey } from '../../risk'
-import type { Cents, ClockMinutes, DayKey, Direction, EntryData, Hundredths } from '../types'
+import type { Account, Cents, ClockMinutes, DayKey, Direction, EntryData, Hundredths } from '../types'
+
+/** Whose export a file is: the platform's own (Tradovate) or the copier's (Tradesyncer: every account in one file). */
+export type ExportSource = 'tradovate' | 'tradesyncer'
 
 export type ReportKind = 'orders' | 'fills' | 'performance' | 'positions'
 
@@ -30,6 +33,11 @@ export interface FileFill {
   orderId: string | null
   /** The fees of this fill when the file gives them; null: not in the file (never assumed zero). */
   feeCents: Cents | null
+  /**
+   * Its place among the fills of its file when the file's own structure tells it (an entry before
+   * the exit it was bracketed with): fills of one moment are put in this order before any id.
+   */
+  seq?: number
 }
 
 export interface FileOrder {
@@ -48,6 +56,14 @@ export interface FileOrder {
   avgFill: Price4 | null
   /** The order's own note as the file has it ("Stop Loss", "Exit"). */
   text: string
+  /** A copier's file: the leader's order this one copies; null: none named (the leader's own order, or a copy the file does not link). */
+  leaderId?: string | null
+  /**
+   * A file whose orders come as brackets (an entry with a stop and a target on the other side):
+   * the entry order this one protects; null: it is an entry itself, or its entry is not in the
+   * file. Missing: the file says nothing about brackets.
+   */
+  entryId?: string | null
 }
 
 /** One matched buy and sell, as the Performance and Position History reports give them. */
@@ -80,12 +96,27 @@ export interface ParsedFile {
   warnings: string[]
   /** Its times carried no zone of their own and were read on the zone given. */
   zoned: boolean
+  /** Whose export it is; missing: Tradovate's. */
+  source?: ExportSource
+  /**
+   * null: nothing in the file shows that it begins inside a trade. Otherwise the file starts in
+   * the middle of a trade (an export of the latest orders only): the moment (ms UTC) from which
+   * every account's orders are whole. Orders that end a trade whose entry is not in the file are
+   * in `orders` and `cut.orders`, never in `fills`: they cannot become a trade.
+   */
+  completeFrom: number | null
+  /** With `completeFrom`: the ids of the orders left out, and the warning that says so (it is in `warnings` too). */
+  cut?: { orders: string[]; warning: string } | null
+  /** The zone its warnings tell times on. */
+  clock?: string
 }
 
 export interface ParseFailure {
   error: 'empty' | 'not-csv' | 'unknown-columns' | 'too-large'
   /** The first line as found (cut to a readable length), so the window can show what it was given. */
   header: string
+  /** With 'unknown-columns': the columns the reader needs and did not find. */
+  missing?: string[]
 }
 
 /** One round trip of one account in one contract, flat to flat (or still open at the end of the file). */
@@ -119,6 +150,10 @@ export interface FileTrade {
   /** Which order closed it, by the order of its last closing fill. */
   exitBy: 'stop' | 'target' | 'market' | null
   warnings: string[]
+  /** Whose export it came from; missing: Tradovate's. */
+  source?: ExportSource
+  /** A copier's file: this account is the leader the other accounts copy (their orders name its orders). */
+  leader?: boolean
 }
 
 export type ImportAction = 'new' | 'fills' | 'joins' | 'refresh' | 'same'
@@ -146,8 +181,19 @@ export interface ImportPlan {
   days: DayKey[]
   counts: Record<ImportAction, number>
   /** For the sheet's totals line: the files' own sum, per platform account. */
-  totals: Array<{ account: string; trades: number; grossCents: Cents | null; feesCents: Cents | null; wins: number; losses: number }>
+  totals: Array<{
+    account: string
+    trades: number
+    grossCents: Cents | null
+    feesCents: Cents | null
+    /** Where `feesCents` is from: the file's own fees, or his fee per side (Profile.feePerSide) where the file has none. */
+    feesFrom: 'file' | 'setting' | null
+    wins: number
+    losses: number
+  }>
   warnings: string[]
+  /** As ParsedFile.completeFrom, over the files given (pages of one export are read as one). */
+  completeFrom: number | null
 }
 
 export interface PlanOptions {
@@ -155,4 +201,10 @@ export interface PlanOptions {
   now: number
   /** Ids for the legs an import makes. */
   newId: () => string
+  /**
+   * Accounts the window is about to add for platform accounts the journal does not know yet
+   * (each with its `platformIds`): the plan is made as if they were in the config already, so
+   * every leg is on its account. Import then stores them with the entries.
+   */
+  accounts?: readonly Account[]
 }

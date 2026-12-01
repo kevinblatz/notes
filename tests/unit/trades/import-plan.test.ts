@@ -25,7 +25,7 @@ function fill(t: number, side: 'buy' | 'sell', qty: number, price: number, more:
   return { t, account: A1, contract: 'MESZ6', side, qty, price: p(price), fillId: String(++nextFill), orderId: null, feeCents: null, ...more }
 }
 function file(fills: FileFill[], orders: FileOrder[] = [], kind: ParsedFile['kind'] = 'fills', warnings: string[] = []): ParsedFile {
-  return { kind, name: `${kind}.csv`, accounts: [...new Set(fills.map((f) => f.account))], fills, orders, pairs: [], rows: fills.length, skipped: 0, warnings, zoned: false }
+  return { kind, name: `${kind}.csv`, accounts: [...new Set(fills.map((f) => f.account))], fills, orders, pairs: [], rows: fills.length, skipped: 0, warnings, zoned: false, completeFrom: null }
 }
 function options(): PlanOptions {
   let n = 0
@@ -269,15 +269,15 @@ describe('the plan', () => {
     const plan = planImport([file([...withFees, ...day(A2, 1)])], { entries: [], config: config() }, options())
     expect(plan.totals).toEqual([
       // $140.00 − $46.25 + $25.00; fees 2 × $0.62 + 2 × $0.62 + 4 × $0.62.
-      { account: A1, trades: 3, grossCents: 11875, feesCents: 496, wins: 2, losses: 1 },
-      { account: A2, trades: 3, grossCents: 11875, feesCents: null, wins: 2, losses: 1 }
+      { account: A1, trades: 3, grossCents: 11875, feesCents: 496, feesFrom: 'file', wins: 2, losses: 1 },
+      { account: A2, trades: 3, grossCents: 11875, feesCents: null, feesFrom: null, wins: 2, losses: 1 }
     ])
   })
 
   it('leaves an open trade and a market with no known point value out of the totals’ money', () => {
     const fills = [...day(), fill(at(100), 'buy', 1, 7400), fill(at(110), 'buy', 1, 110.5, { contract: 'ZNH7' }), fill(at(111), 'sell', 1, 110.75, { contract: 'ZNH7' })]
     const plan = planImport([file(fills)], { entries: [], config: config() }, options())
-    expect(plan.totals).toEqual([{ account: A1, trades: 5, grossCents: 11875, feesCents: null, wins: 2, losses: 1 }])
+    expect(plan.totals).toEqual([{ account: A1, trades: 5, grossCents: 11875, feesCents: null, feesFrom: null, wins: 2, losses: 1 }])
     expect(plan.entries.map((e) => e.line.grossCents)).toEqual([14000, -4625, 2500, null, null])
     expect(plan.entries[3]!.line).toMatchObject({ exit: null, market: 'MES' })
     expect(plan.entries[4]!.line).toMatchObject({ market: 'ZN', entry: 11050, exit: 11075 })

@@ -15,11 +15,23 @@
  * again whenever the legs change. A net typed onto a leg by hand ends that: the key is dropped
  * and every net then stands as typed.
  *
+ * An entry whose numbers came from the platform's file (`imported`) is read like any other, with
+ * four guards (docs/trade-journal/IMPORT.md 3.2), because the file is a fact and his words are his:
+ *   1  it never becomes a run, a trade he did not take or another day, and no count of trades
+ *      is put on it;
+ *   2  its legs are never added to, removed, resized or given money by words. One exception: an
+ *      account said to be skipped or missed by the copier gets that status on its leg when the
+ *      leg is not from a file (and is taken again when the words go), or a status leg of its own
+ *      when it has none here;
+ *   3  outcome, points and money are never filled from words, and R only when it cannot be
+ *      worked out from the file's prices and a stop;
+ *   4  defaults from "last time" (accounts, size, market) are never put on it or taken off it.
+ *
  * Every function returns a new entry and leaves its input alone.
  */
 import { INSTRUMENT_KEYS, type InstrumentKey } from '../../risk'
 import { DEFAULT_TIME_ZONE } from '../defaults'
-import { autoAnswers, legSize, splitTotal } from '../math'
+import { autoAnswers, legSize, splitTotal, stopDistanceOf } from '../math'
 import { isDayKey, parseClock, tradingDayAt } from '../time'
 import {
   TIMEFRAMES,
@@ -281,7 +293,7 @@ function ownedKeys(data: EntryData): Set<string> {
   for (const origin of Object.values(data.origins)) note(origin)
   for (const list of [data.timeframes, data.confluences, data.states, data.mistakes, data.rules, data.legs]) for (const item of list) note(item.origin)
   // A status the words set on one of last time's accounts is owned by its key while that leg carries it.
-  for (const key of data.reader.applied) if (data.legs.some((leg) => carriesStatusOf(leg, key))) owned.add(key)
+  for (const key of data.reader.applied) if (data.legs.some((leg) => carriesStatusOf(leg, key, data))) owned.add(key)
   return owned
 }
 
@@ -314,10 +326,50 @@ function statusKeyIds(key: string): { status: Leg['status']; ids: string[] } | n
  * leg stays where it is, a default, with the status of that key. Withdrawing the key makes it
  * taken again, so the accounts that did take it are never lost.
  */
-function carriesStatusOf(leg: Leg, key: string): boolean {
-  if (leg.origin?.from !== 'default' || leg.accountId === null || leg.status === 'taken') return false
+function carriesStatusOf(leg: Leg, key: string, data?: Pick<EntryData, 'imported'>): boolean {
+  if (leg.accountId === null || leg.status === 'taken') return false
+  // On an imported entry it is a leg that was there before the words: any leg this key did not make itself.
+  if (data?.imported ? wordsKey(leg.origin) === key || leg.origin?.from === 'default' : leg.origin?.from !== 'default') return false
   const named = statusKeyIds(key)
   return !!named && named.status === leg.status && named.ids.includes(leg.accountId)
+}
+
+// ---------------------------------------------------------------- an entry from the platform's file
+
+/** A platform account's name as it is compared (as import/entry.ts `platformName`). */
+const platformName = (name: string): string => name.replace(/\s+/g, ' ').trim().toLowerCase()
+
+/**
+ * Whether a leg of an imported entry is what a file says an account made: it carries the file's
+ * net, or its account is one of those whose files supplied the trade (a trade still open has a
+ * file leg with no net yet). Words never touch such a leg.
+ */
+function isFileLeg(leg: Leg, data: Pick<EntryData, 'imported'>, config: Pick<JournalConfig, 'accounts'>): boolean {
+  if (leg.netFrom === 'file') return true
+  if (!data.imported || leg.accountId === null) return false
+  const names = new Set((config.accounts.find((account) => account.id === leg.accountId)?.platformIds ?? []).map(platformName))
+  return data.imported.trades.some((trade) => names.has(platformName(trade.account)))
+}
+
+/**
+ * What words never fill on an imported entry: it stays one trade, taken, on its day (guard 1);
+ * its accounts and size are the file's (guard 2); so is its result (guard 3). The market, the
+ * direction and the In and Out are the file's too, even where the file left one empty (a trade
+ * still open has no Out yet; a market the journal does not know has no contract): words about
+ * them would put a guess beside facts.
+ */
+const NEVER_ON_IMPORTED: ReadonlySet<Field> = new Set<Field>([
+  'kind', 'missed', 'date', 'window', 'tradeCount', 'winners', 'losers', 'breakevens',
+  'accounts', 'contracts',
+  'outcome', 'resultPoints', 'pnl',
+  'instrument', 'direction', 'entryPrice', 'exitPrice', 'entryTime', 'exitTime'
+])
+
+/** Whether R follows from the entry's own prices and a stop that is more than a stand-in ("my usual stop" is replaced by anything said). */
+function rWorksOut(data: EntryData): boolean {
+  if (data.direction === null || data.entryPrice === null || data.exitPrice === null) return false
+  if (data.stopPrice === null && data.origins.stopDistance?.from === 'default') return false
+  return stopDistanceOf(data) !== null
 }
 
 /** A leg read with its own result ("+450 on apex and -200 on topstep") keeps it whatever the total says. */
@@ -355,6 +407,8 @@ const madeForMoney = (leg: Leg): boolean => isMoneyKey(wordsKey(leg.origin) ?? '
  * leg at all the money gets one unnamed account to live on.
  */
 function shareMoney(draft: EntryData, newId: () => string): void {
+  // The money of an imported entry is the file's: no reading is ever shared over its legs.
+  if (draft.imported) return
   const key = moneyKey(draft)
   const money = key ? parseMoneyKey(key) : null
   if (!key || !money) {
@@ -417,6 +471,8 @@ function refreshAuto(draft: EntryData, config: Pick<JournalConfig, 'rules' | 'pr
 }
 
 function settle(draft: EntryData, config: Pick<JournalConfig, 'rules' | 'profile'> | undefined, newId: () => string): EntryData {
+  // A money reading is never remembered on an imported entry as if its legs carried it.
+  if (draft.imported) draft.reader.applied = draft.reader.applied.filter((key) => !isMoneyKey(key))
   prune(draft)
   shareMoney(draft, newId)
   refreshAuto(draft, config)
@@ -449,10 +505,53 @@ function legsOpen(draft: EntryData): boolean {
   return draft.legs.every((leg) => leg.origin !== undefined)
 }
 
+/**
+ * The one thing words may say about the accounts of an imported entry (guard 2): that an account
+ * was skipped, or that the copier missed it. A leg that is not from a file (worked out by size,
+ * or his own) gets that status and keeps its size, so it is simply taken again when the words go;
+ * an account with no leg here gets a status leg; the file's own leg is left alone, whatever the
+ * words say. Where he already set a status by hand, his hand stands and the words add nothing.
+ */
+function applyStatusToImported(draft: EntryData, suggestion: Suggestion, config: ConfigForApply, newId: () => string): boolean {
+  const key = suggestion.key
+  const read = suggestion.value as { ids?: unknown; kind?: unknown; firm?: unknown; count?: unknown; status?: unknown } | null
+  if (!read || (read.status !== 'skipped' && read.status !== 'copier-missed') || !isStatusKey(key)) return false
+  const status = read.status
+  // Already said and applied: nothing changes.
+  if (draft.legs.some((leg) => wordsKey(leg.origin) === key) || (draft.reader.applied.includes(key) && draft.legs.some((leg) => carriesStatusOf(leg, key, draft)))) return true
+  const ids = Array.isArray(read.ids) ? [...new Set(read.ids.filter((id): id is string => typeof id === 'string' && config.accounts.some((account) => account.id === id)))] : []
+  if (ids.length === 0) {
+    // "The copier missed one eval": an account he does not name gets a status leg of its own, as on any entry.
+    const count = isInt(read.count) && read.count >= 1 ? read.count : 1
+    draft.legs.push({ ...blankLeg(newId(), key), unnamed: { count, kind: isKind(read.kind) ? read.kind : null, firm: firmName(typeof read.firm === 'string' ? read.firm : null, config) }, status })
+    return true
+  }
+  const named = statusKeyIds(key)
+  const legsOf = (id: string): Leg[] => draft.legs.filter((leg) => leg.accountId === id)
+  // A status he set by hand on one of these accounts is his: the words then change nothing here.
+  if (ids.some((id) => legsOf(id).some((leg) => leg.status !== 'taken' && !isFileLeg(leg, draft, config)))) return false
+  let any = false
+  for (const id of ids) {
+    const own = legsOf(id)
+    if (own.some((leg) => isFileLeg(leg, draft, config))) continue
+    if (own.length === 0) draft.legs.push({ ...blankLeg(newId(), key), accountId: id, status })
+    else if (named && named.ids.includes(id)) for (const leg of own) leg.status = status
+    else continue
+    any = true
+  }
+  return any
+}
+
 function applyOne(draft: EntryData, suggestion: Suggestion, config: ConfigForApply, newId: () => string): boolean {
   const key = suggestion.key
   const origin = { from: 'words' as const, key }
   const scalar = SCALAR_OF[suggestion.field]
+
+  if (draft.imported) {
+    if (NEVER_ON_IMPORTED.has(suggestion.field)) return false
+    if (suggestion.field === 'r' && rWorksOut(draft)) return false
+    if (suggestion.field === 'leg') return applyStatusToImported(draft, suggestion, config, newId)
+  }
 
   if (suggestion.field === 'contracts') {
     const read = suggestion.value as { count?: unknown; per?: unknown } | null
@@ -665,10 +764,16 @@ export function ruleFromWords(config: JournalConfig, suggestion: Suggestion, opt
 
 // ---------------------------------------------------------------- taking back
 
-function withdrawFrom(draft: EntryData, keys: readonly string[], zone: string): void {
+function withdrawFrom(draft: EntryData, keys: readonly string[], zone: string, profile?: JournalConfig['profile']): void {
   const gone = new Set(keys)
   const from = (origin: { from: string; key?: string } | undefined): boolean => gone.has(wordsKey(origin) ?? '')
+  // On an imported entry a stop said in words stood in for "my usual stop": when the words go, the stand-in is back.
+  const usual = draft.imported && draft.stopPrice === null && from(draft.origins.stopDistance) ? usualStopOf(draft, profile) : null
   for (const field of Object.keys(draft.origins) as ScalarField[]) if (from(draft.origins[field])) emptyScalar(draft, field, zone)
+  if (usual !== null && draft.stopDistance === null) {
+    draft.stopDistance = usual
+    draft.origins.stopDistance = { from: 'default' }
+  }
   draft.timeframes = draft.timeframes.filter((item) => !from(item.origin))
   draft.confluences = draft.confluences.filter((item) => !from(item.origin))
   draft.states = draft.states.filter((item) => !from(item.origin))
@@ -681,10 +786,16 @@ function withdrawFrom(draft: EntryData, keys: readonly string[], zone: string): 
     delete rule.origin
   }
   const money = moneyKey(draft)
-  if (money && gone.has(money)) clearSharedMoney(draft)
-  for (const key of gone) for (const leg of draft.legs) if (carriesStatusOf(leg, key)) leg.status = 'taken'
+  if (money && gone.has(money) && !draft.imported) clearSharedMoney(draft)
+  for (const key of gone) for (const leg of draft.legs) if (carriesStatusOf(leg, key, draft)) leg.status = 'taken'
   draft.legs = draft.legs.filter((leg) => !from(leg.origin))
   draft.reader.applied = draft.reader.applied.filter((key) => !gone.has(key))
+}
+
+/** "My usual stop" for the entry's market, in hundredths of a point; null when none is set. */
+function usualStopOf(data: Pick<EntryData, 'instrument'>, profile: JournalConfig['profile'] | undefined): Hundredths | null {
+  const usual = data.instrument === 'ES' || data.instrument === 'MES' ? profile?.usualStop?.sp : data.instrument === 'NQ' || data.instrument === 'MNQ' ? profile?.usualStop?.nq : null
+  return usual != null && usual > 0 ? usual : null
 }
 
 /**
@@ -695,14 +806,14 @@ function withdrawFrom(draft: EntryData, keys: readonly string[], zone: string): 
  */
 export function withdrawKeys(data: EntryData, keys: readonly string[], config?: Pick<JournalConfig, 'rules' | 'profile'>, options?: ApplyOptions): EntryData {
   const draft = structuredClone(data)
-  withdrawFrom(draft, keys, config?.profile.timeZone ?? DEFAULT_TIME_ZONE)
+  withdrawFrom(draft, keys, config?.profile.timeZone ?? DEFAULT_TIME_ZONE, config?.profile)
   return settle(draft, config, idMaker(options))
 }
 
 /** Take one reading back for good: its value goes, and the key is never offered again on this entry. */
 export function takeBack(data: EntryData, key: string, config?: Pick<JournalConfig, 'rules' | 'profile'>, options?: ApplyOptions): EntryData {
   const draft = structuredClone(data)
-  withdrawFrom(draft, [key], config?.profile.timeZone ?? DEFAULT_TIME_ZONE)
+  withdrawFrom(draft, [key], config?.profile.timeZone ?? DEFAULT_TIME_ZONE, config?.profile)
   dismissKey(draft, key)
   return settle(draft, config, idMaker(options))
 }
@@ -925,6 +1036,8 @@ function pricesRead(reading: Reading): number[] {
  */
 export function settleDefaults(data: EntryData, reading: Reading, lastInstrument: string | null, config?: Pick<JournalConfig, 'rules' | 'profile'>, options?: ApplyOptions): EntryData {
   const draft = structuredClone(data)
+  // An imported entry has no defaults from "last time": its accounts, size and market are the file's (guard 4).
+  if (draft.imported) return settle(draft, config, idMaker(options))
   // An account that did not take it says nothing about the others: last time's accounts stay, and that one gets its status.
   // A trade he did not take ("didnt take it", offered as missed) is on no account; words with no trade in
   // them at all ("felt anxious all morning") are on no account and no market.
