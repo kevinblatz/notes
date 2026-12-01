@@ -97,6 +97,51 @@ export function tradingDayAt(ms: number, zone: string): DayKey {
   return minutes >= DAY_ROLL_MIN ? addDays(date, 1) : date
 }
 
+/** How far a zone's clock is ahead of UTC at a moment, in ms (New York in winter: minus five hours). */
+function zoneOffsetAt(ms: number, zone: string): number {
+  // The formatter reads to the minute, and every zone in use today is a whole number of minutes from UTC.
+  const minute = Math.floor(ms / 60_000) * 60_000
+  const clock = journalClock(minute, zone)
+  return (utcOf(clock.date) ?? 0) + clock.minutes * 60_000 - minute
+}
+
+/**
+ * A wall-clock time on a zone, as ms UTC: the inverse of what Intl gives. `month` is 1 to 12.
+ *
+ * The zone's offset is taken a day before and a day after, so the answer is right on the days the
+ * clocks change. Two wall-clock times are special on those days, and both are read the way a
+ * JavaScript Date reads them:
+ *   an hour that is skipped (02:30 when the clocks go forward) is read on the clock from before
+ *   the change, which lands the same distance past it (03:30);
+ *   an hour that comes twice (01:30 when they go back) is the first of the two.
+ * US and European clocks change early on a Sunday, while the futures market is closed, so no fill
+ * can carry such a time.
+ */
+export function zonedMoment(year: number, month: number, date: number, hour: number, minute: number, second: number, zone: string): number {
+  const wall = Date.UTC(year, month - 1, date, hour, minute, second)
+  if (!Number.isFinite(wall)) return Number.NaN
+  const before = zoneOffsetAt(wall - 86_400_000, zone)
+  const after = zoneOffsetAt(wall + 86_400_000, zone)
+  // The earlier moment first: the larger offset.
+  for (const offset of before >= after ? [before, after] : [after, before]) {
+    if (zoneOffsetAt(wall - offset, zone) === offset) return wall - offset
+  }
+  return wall - before
+}
+
+/**
+ * A moment from a trading day and clock minutes on the journal's clock. Minutes from 18:00 on
+ * belong to the evening before (Monday 19:30 is Sunday evening), as `tradingDayAt` counts the
+ * other way. NaN for a day that is not a date.
+ */
+export function momentOf(day: DayKey, minutes: ClockMinutes, zone: string): number {
+  const date = minutes >= DAY_ROLL_MIN ? addDays(day, -1) : day
+  const ms = utcOf(date)
+  if (ms === null) return Number.NaN
+  const at = new Date(ms)
+  return zonedMoment(at.getUTCFullYear(), at.getUTCMonth() + 1, at.getUTCDate(), Math.floor(minutes / 60), minutes % 60, 0, zone)
+}
+
 /** 'YYYY-MM'. */
 export function monthKey(day: DayKey): string {
   return day.slice(0, 7)
