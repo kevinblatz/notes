@@ -490,7 +490,7 @@ export function joinPages(files: readonly ParsedFile[]): ParsedFile[] {
     for (const account of page.accounts) if (!accounts.includes(account)) accounts.push(account)
     // What a page said about its own start is asked again of the whole.
     const own = analyse(page.orders, page.clock ?? 'UTC', page.rows).warnings
-    for (const warning of page.warnings) if (!own.includes(warning)) warnings.push(page.name ? `${page.name}: ${warning}` : warning)
+    for (const warning of page.warnings) if (!own.includes(warning) && !warnings.includes(warning)) warnings.push(warning)
     for (const order of page.orders) {
       const held = orders.get(orderKey(order))
       if (!held || (held.filledQty === 0 && order.filledQty > 0)) orders.set(orderKey(order), order)
