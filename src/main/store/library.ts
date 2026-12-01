@@ -8,6 +8,8 @@ import { join } from 'node:path'
 import { countImages, emptyDoc, noteLabel, truncate } from '@shared/content'
 import { loadPreferences, mergePreferences, rememberSeeThrough } from '@shared/preferences'
 import { localDateKey, SESSION_LOG_FIELD, sessionLogTitle } from '@shared/sessionLog'
+import { DEFAULT_TIME_ZONE } from '@shared/trades/defaults'
+import { computerZone, isTimeZone } from '@shared/trades/time'
 import type { CreateEntryInput, Entry, EntryData, JournalConfig, JournalSnapshot, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
 import type {
   AttachmentMeta,
@@ -139,9 +141,19 @@ export class Library {
 
   // ---- the trade journal
 
-  /** Every live entry (drafts included) and the config, in one call: the window works everything else out. */
+  /** Every live entry (drafts and day records included) and the config, in one call: the window works everything else out. */
   loadJournal(): JournalSnapshot {
     return { entries: this.db.listLiveEntries(), config: this.db.getJournalConfig() }
+  }
+
+  /**
+   * What the window asks for when the Trades tab is first shown: `loadJournal`, after a new
+   * journal has been started on the computer's clock (db.ts `startJournal`). `zone` is the
+   * window's own clock; one the runtime does not know falls back to this process's, then New York.
+   */
+  openJournal(zone?: unknown): JournalSnapshot {
+    this.db.startJournal(isTimeZone(zone) ? zone : (computerZone() ?? DEFAULT_TIME_ZONE))
+    return this.loadJournal()
   }
 
   getJournalConfig(): JournalConfig {
@@ -281,9 +293,12 @@ function dayLabel(day: string): string {
 }
 
 /** How a trashed entry is named in the Trash panel: its day, then how its paragraph starts. */
-export function entryTrashLabel(data: Pick<EntryData, 'day' | 'rawText' | 'shots'>, max = 80): string {
+export function entryTrashLabel(data: Pick<EntryData, 'day' | 'rawText' | 'shots'> & Partial<Pick<EntryData, 'kind' | 'dayNotes'>>, max = 80): string {
   const day = dayLabel(data.day)
-  const firstLine = data.rawText.split('\n').find((line) => line.trim().length > 0)
+  // A day's own record: its words about the day, else its plan, else what it is.
+  const words = data.kind === 'day' && data.rawText.trim() === '' ? (data.dayNotes?.morning ?? '') : data.rawText
+  const firstLine = words.split('\n').find((line) => line.trim().length > 0)
+  if (data.kind === 'day' && !firstLine) return `${day} · Notes on the day`
   if (firstLine) return truncate(`${day} · ${firstLine.replace(/\s+/g, ' ').trim()}`, max)
   return data.shots.length > 0 ? `${day} · Picture only` : day
 }

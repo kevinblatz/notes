@@ -4,6 +4,7 @@
  * the paragraph reader's vocabulary (reader/lexicon.ts), which is their single source.
  */
 import * as LX from './reader/lexicon'
+import { isTimeZone, shiftWindows } from './time'
 import type { Arrangement, JournalConfig, JournalUi, Lens, ListItem, Rule, SavedView, TimeWindow } from './types'
 
 export const DEFAULT_TIME_ZONE = 'America/New_York'
@@ -46,8 +47,9 @@ export const BUILT_IN_VIEWS: SavedView[] = [
   view('missed', 'Missed', { filters: [{ dim: 'kind', values: ['missed'], not: false }] }, {})
 ]
 
+/** The Trades tab opens on the calendar (DAY.md 5.1) until he chooses another view. */
 export const DEFAULT_UI: JournalUi = {
-  view: 'log',
+  view: 'calendar',
   lens: DEFAULT_LENS,
   arrangement: DEFAULT_ARRANGEMENT,
   activeViewId: 'all',
@@ -79,9 +81,18 @@ export const DEFAULT_RULES: Rule[] = LX.DEFAULT_RULES.map((rule) => ({
   auto: rule.auto
 }))
 
-/** A fresh config each call (callers may mutate their copy). */
-export function defaultJournalConfig(): JournalConfig {
-  return structuredClone({
+/**
+ * A fresh config each call (callers may mutate their copy).
+ *
+ * Without a zone: the New York journal every stored part is measured against (the sanitiser's
+ * base, and what a journal of before 0.3.0 without a stored clock runs on).
+ * With `zone` (this computer's clock): what a NEW journal starts with (DAY.md 3). Its clock is
+ * that zone, the sessions and killzones are moved so they keep their New York hours (by the
+ * difference between the two clocks at `atMs`), and the clock counts as compared with the
+ * computer's. A zone the runtime does not know is New York.
+ */
+export function defaultJournalConfig(zone?: string, atMs: number = Date.now()): JournalConfig {
+  const config: JournalConfig = structuredClone({
     version: 1 as const,
     profile: { name: '', timeZone: DEFAULT_TIME_ZONE, breakevenBandR100: 10, tradingWindow: null },
     accounts: [],
@@ -95,4 +106,11 @@ export function defaultJournalConfig(): JournalConfig {
     views: BUILT_IN_VIEWS,
     ui: DEFAULT_UI
   })
+  if (zone === undefined) return config
+  if (isTimeZone(zone) && zone !== DEFAULT_TIME_ZONE) {
+    config.profile.timeZone = zone
+    config.windows = shiftWindows(config.windows, DEFAULT_TIME_ZONE, zone, atMs)
+  }
+  config.profile.clockChecked = true
+  return config
 }

@@ -204,10 +204,10 @@ function MoreMenu() {
   ]
   return (
     <>
-      <IconButton ref={button} label="Log options" aria-haspopup="menu" aria-expanded={open !== null} onClick={() => setOpen(open ? null : 'menu')} data-testid="log-more">
+      <IconButton ref={button} label="List options" aria-haspopup="menu" aria-expanded={open !== null} onClick={() => setOpen(open ? null : 'menu')} data-testid="log-more">
         <MoreHorizontal size={16} />
       </IconButton>
-      <Popover anchor={button.current} open={open === 'menu'} onClose={() => setOpen(null)} align="end" role="menu" label="Log options">
+      <Popover anchor={button.current} open={open === 'menu'} onClose={() => setOpen(null)} align="end" role="menu" label="List options">
         {/* "Columns…" swaps the menu for the panel instead of closing. */}
         <MenuList entries={entries} onDone={() => setOpen((now) => (now === 'menu' ? null : now))} />
       </Popover>
@@ -218,7 +218,7 @@ function MoreMenu() {
 
 export function ViewBar() {
   return (
-    <div className="log-bar" role="group" aria-label="Arrange the Log" data-testid="log-bar">
+    <div className="log-bar" role="group" aria-label="Arrange the list" data-testid="log-bar">
       <div className="log-bar-start">
         <SavedViewMenu />
         <FilterButton />

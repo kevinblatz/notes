@@ -197,9 +197,9 @@ export async function exportBackup(library: Library, destPath: string, appVersio
   return { path: destPath, noteCount: live, entryCount: liveEntries, attachmentCount: manifestAttachments.length, byteSize: statSync(destPath).size, missingFiles }
 }
 
-/** An entry that shows in the journal: not in Trash, and not the box's unsent draft. */
+/** An entry that shows in the journal: not in Trash, not the box's unsent draft, and not a day's own record (it travels, uncounted). */
 function isLoggedEntry(entry: Entry): boolean {
-  return entry.deletedAt === null && !entry.data.draft
+  return entry.deletedAt === null && !entry.data.draft && entry.data.kind !== 'day'
 }
 
 // ------------------------------------------------------------------ reading

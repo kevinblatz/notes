@@ -103,7 +103,7 @@ test('opened from the Log: the headline equals math.ts, $ | R follows the lens, 
 
   await openById(page, order[0]!)
   const first = entries.find((entry) => entry.id === order[0])!
-  await expect(page.getByTestId('page-back')).toHaveText('Log')
+  await expect(page.getByTestId('page-back')).toHaveText('Trades')
   await expect(position(page)).toHaveText(`1 of ${order.length}`)
   await expect(page.getByTestId('entry-title')).toHaveText(headlineOf(first, ctx))
   await expect(page.getByTestId('entry-net')).toHaveText(money(entryNet(first.data, { type: 'all' }, config).cents)!)

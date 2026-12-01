@@ -19,11 +19,20 @@
  *   useLookAlikes(id)       the earlier entries this one looks like, best first
  *   useLens(), useArrangement(), useUnit(), useToday(), useConfig(), useDraft()
  *
+ * The day rebuild (DAY.md 3):
+ *   useDayRecord(day)       the day's own record (his words about the day, its pictures, its notes), or null
+ *   useDayTrades(day)       that day's entries (trades and runs, never a draft or a day record) in time order,
+ *                           whatever the lens: the day page's cards and "Trade 3 of 11" count the same list
+ *   useTradeNumber(id)      an entry's 1-based place in its day, or null
+ *   useClockQuestion()      { journal, computer } (two IANA zones) while the journal's clock has not been
+ *                           compared with a computer on another clock; null otherwise
+ *   useShowRules()          profile.trackRules === true: the plan is shown nowhere otherwise
+ *
  * The same answers without a hook, for actions: the functions taking a TradesState.
  */
-import { facetCounts, filterEntries, groupEntries, queryContext, searchEntries, sortEntries, summarize, type Facet, type Grouping, type QueryContext, type Summary } from '@shared/trades/query'
+import { compareWhen, facetCounts, filterEntries, groupEntries, isLive, queryContext, searchEntries, sortEntries, summarize, type Facet, type Grouping, type QueryContext, type Summary } from '@shared/trades/query'
 import { findLookAlikes, type LookAlike } from '@shared/trades/similar'
-import { tradingDayAt } from '@shared/trades/time'
+import { computerZone, sameClock, tradingDayAt } from '@shared/trades/time'
 import type { Arrangement, DayKey, Dimension, Entry, JournalConfig, Lens, SortKey } from '@shared/trades/types'
 import { appNow, useStore } from '../state/store'
 import { entryById, getTrades, useTrades, type TradesState } from './store'
@@ -179,6 +188,71 @@ export function lookAlikesOf(entryId: string, state: TradesState = getTrades()):
   return found.length > 0 ? found : NO_LOOK_ALIKES
 }
 
+// ---------------------------------------------------------------- days
+
+/** A day's own record, or null when nothing was ever put on the day. (One that holds nothing is not shown: sanitize.ts `isEmptyDay`.) */
+export function dayRecordOf(day: DayKey, state: TradesState = getTrades()): Entry | null {
+  return state.days[day] ?? null
+}
+
+const NO_TRADES: Entry[] = []
+
+/** Every entry by its day, each day in time order (the Log's "when"), and each entry's place in its day. */
+const dayIndex = memo((entries: Entry[], zone: string): { byDay: Map<DayKey, Entry[]>; numbers: Map<string, number> } => {
+  const byDay = new Map<DayKey, Entry[]>()
+  for (const entry of entries) {
+    if (!isLive(entry)) continue
+    const list = byDay.get(entry.data.day)
+    if (list) list.push(entry)
+    else byDay.set(entry.data.day, [entry])
+  }
+  const numbers = new Map<string, number>()
+  for (const list of byDay.values()) {
+    list.sort((a, b) => compareWhen(a, b, zone))
+    list.forEach((entry, index) => numbers.set(entry.id, index + 1))
+  }
+  return { byDay, numbers }
+})
+
+/**
+ * A day's entries, the first of the day first: its trades and runs (and anything he only wrote
+ * or pictured), never the box's draft, never the day's own record. Not narrowed by the lens, so
+ * a trade's number is the same wherever it is shown.
+ */
+export function dayTradesOf(day: DayKey, state: TradesState = getTrades()): Entry[] {
+  return dayIndex(allEntries(state), state.config.profile.timeZone).byDay.get(day) ?? NO_TRADES
+}
+
+/** An entry's place in its day, from 1 ("Trade 3 of 11"); null for anything that is not one of the day's entries. */
+export function tradeNumberOf(id: string, state: TradesState = getTrades()): number | null {
+  return dayIndex(allEntries(state), state.config.profile.timeZone).numbers.get(id) ?? null
+}
+
+// ---------------------------------------------------------------- the journal's clock
+
+export interface ClockQuestion {
+  /** The journal's clock (an IANA zone; format.ts `zoneName` says it as a city). */
+  journal: string
+  /** This computer's clock. */
+  computer: string
+}
+
+const questionOf = memo((journal: string, computer: string): ClockQuestion => ({ journal, computer }))
+
+/**
+ * The one question about the clock (DAY.md 5.11): asked while the journal's clock has not been
+ * compared with this computer's and the two differ ("This journal runs on New York time. Your
+ * computer is on Chicago time."). Answer with actions.ts `switchClock(question.computer)` or
+ * `dismissClockQuestion()`. Null otherwise, and always null for a journal started on 0.3.0.
+ */
+export function clockQuestion(state: TradesState = getTrades()): ClockQuestion | null {
+  if (!state.loaded || state.config.profile.clockChecked === true) return null
+  const journal = state.config.profile.timeZone
+  const computer = computerZone()
+  if (computer === null || sameClock(journal, computer, appNow())) return null
+  return questionOf(journal, computer)
+}
+
 // ---------------------------------------------------------------- hooks
 
 /**
@@ -236,3 +310,10 @@ export function useLogRows(): LogRows {
 export function useLookAlikes(entryId: string): LookAlike[] {
   return useTrades((s) => lookAlikesOf(entryId, s))
 }
+
+export const useDayRecord = (day: DayKey): Entry | null => useTrades((s) => dayRecordOf(day, s))
+export const useDayTrades = (day: DayKey): Entry[] => useTrades((s) => dayTradesOf(day, s))
+export const useTradeNumber = (id: string): number | null => useTrades((s) => tradeNumberOf(id, s))
+export const useClockQuestion = (): ClockQuestion | null => useTrades((s) => clockQuestion(s))
+/** Whether his rules (the plan) are shown at all: only when he switched "Track my rules" on. */
+export const useShowRules = (): boolean => useTrades((s) => s.config.profile.trackRules === true)

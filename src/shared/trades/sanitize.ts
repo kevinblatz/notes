@@ -8,13 +8,16 @@
  * the edge (a price of 9 billion is a slip, not 1,000,000); text is capped; lists are capped and
  * hold each item once; keys this file does not name are dropped.
  *
- * Pure, and free of the other trades modules: it needs only the contract and the defaults.
+ * Pure, and free of the other trades modules: it needs only the contract, the defaults and the
+ * check of a chart's fit.
  */
 import { INSTRUMENT_KEYS, type InstrumentKey } from '../risk'
+import { cleanFit } from './chart/geometry'
 import { BUILT_IN_VIEWS, DEFAULT_ARRANGEMENT, DEFAULT_LENS, DEFAULT_TIME_ZONE, defaultJournalConfig } from './defaults'
 import {
   ACCOUNT_COLORS,
   ACCOUNT_KINDS,
+  DAY_SHOT_ROLES,
   SHOT_ROLES,
   TIMEFRAMES,
   type Account,
@@ -23,6 +26,7 @@ import {
   type Arrangement,
   type ColumnKey,
   type DayKey,
+  type DayNotes,
   type Dimension,
   type EntryConfluence,
   type EntryData,
@@ -51,6 +55,7 @@ import {
   type ScalarField,
   type Scope,
   type Shot,
+  type ShotRole,
   type SortField,
   type SortKey,
   type Span,
@@ -112,6 +117,10 @@ const MAX_CHART_OFFSETS = 8
 export const MAX_DISMISSED = 40
 /** "name|size|mtime" of a file: a long file name fits. */
 const MAX_FILE_KEY = 400
+/** Write-ups kept on one day (each as long as a paragraph may be). */
+export const MAX_WRITE_UPS = 40
+/** Commission and fees for one contract, one side: up to $50. */
+export const MAX_FEE_PER_SIDE = 5_000
 
 // ---------------------------------------------------------------- small readers
 
@@ -323,20 +332,32 @@ function leg(value: unknown): Leg | null {
 
 const pixels = (value: unknown): number | null => int(value, 1, 99_999)
 
-/** A picture must name a real attachment id; its role falls back to the plainest one. */
-function shot(value: unknown): Shot | null {
+const EVERY_SHOT_ROLE: readonly ShotRole[] = [...SHOT_ROLES, ...DAY_SHOT_ROLES]
+
+/**
+ * A picture must name a real attachment id; its role falls back to the plainest one. `roles` are
+ * the roles its entry may give a picture: 'morning' and 'chart' belong to a day record only.
+ * A chart's fit is kept only when every number of it holds (chart/geometry.ts `cleanFit`); a
+ * picture without one has no such key, as before fits existed.
+ */
+function shot(value: unknown, roles: readonly ShotRole[]): Shot | null {
   const s = bag(value)
   const id = listId(s?.id)
   if (!s || !id || !isRowId(s.attachmentId)) return null
+  const chart = cleanFit(s.chart)
   return {
     id,
     attachmentId: s.attachmentId,
-    role: oneOf(s.role, SHOT_ROLES) ?? 'entry',
+    role: oneOf(s.role, roles) ?? 'entry',
     caption: line(s.caption, MAX_CAPTION),
     width: pixels(s.width),
-    height: pixels(s.height)
+    height: pixels(s.height),
+    ...(chart ? { chart } : {})
   }
 }
+
+const tradeShot = (value: unknown): Shot | null => shot(value, SHOT_ROLES)
+const dayShot = (value: unknown): Shot | null => shot(value, EVERY_SHOT_ROLE)
 
 const HEADINGS: readonly HeadingKey[] = ['saw', 'why', 'happened', 'felt', 'lesson', 'also']
 /** Six headings and the one without a heading; twice that leaves room for a section met twice. */
@@ -425,10 +446,11 @@ function origins(value: unknown): EntryData['origins'] {
 function importMark(value: unknown): ImportMark | null {
   const m = bag(value)
   const tIn = int(m?.tIn, 0, MAX_MOMENT)
-  if (!m || m.source !== 'tradovate' || tIn === null) return null
+  const source = oneOf(m?.source, ['tradovate', 'tradesyncer'] as const)
+  if (!m || source === null || tIn === null) return null
   const tOut = int(m.tOut, 0, MAX_MOMENT)
   return {
-    source: 'tradovate',
+    source,
     at: int(m.at, 0, MAX_MOMENT) ?? 0,
     contract: line(m.contract, MAX_CONTRACT),
     trades: collect(
@@ -448,15 +470,107 @@ function importMark(value: unknown): ImportMark | null {
   }
 }
 
+/** A moment (ms): any finite number in a date's range, to the whole millisecond; null otherwise. */
+function moment(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= MAX_MOMENT ? Math.round(value) : null
+}
+
+/**
+ * A day's own notes: the plan before the open, and every write-up exactly as typed, oldest
+ * first (not trimmed: the day reader's spans count from the first character). A write-up with no
+ * words, or without an id, is dropped.
+ */
+function dayNotes(value: unknown, fallbackNow: number): DayNotes {
+  const n = bag(value) ?? {}
+  const writeUps = collect(
+    n.writeUps,
+    MAX_WRITE_UPS,
+    (raw) => {
+      const w = bag(raw)
+      const id = listId(w?.id)
+      const words = text(w?.text, MAX_PARAGRAPH)
+      return w && id && words.trim() !== '' ? { id, at: moment(w.at) ?? fallbackNow, text: words } : null
+    },
+    (w) => w.id
+  )
+  // Oldest first; two of the same moment stay in the order sent.
+  const ordered = writeUps.map((item, index) => ({ item, index })).sort((a, b) => a.item.at - b.item.at || a.index - b.index)
+  return { morning: text(n.morning, MAX_PARAGRAPH), writeUps: ordered.map((each) => each.item) }
+}
+
+export function emptyDayNotes(): DayNotes {
+  return { morning: '', writeUps: [] }
+}
+
+/**
+ * A trading day's own record (DAY.md 3): its day, his words about the day as a whole, its
+ * pictures and its notes. It is never a trade and never a draft, so every trade field is the
+ * empty default whatever was sent.
+ */
+function dayRecord(d: Bag, fallbackNow: number): EntryData {
+  const loggedAt = int(d.loggedAt, 0, MAX_MOMENT) ?? fallbackNow
+  return {
+    draft: false,
+    kind: 'day',
+    missed: false,
+    day: isDayKey(d.day) ? d.day : fallbackDay(loggedAt),
+    loggedAt,
+    entryMin: null,
+    exitMin: null,
+    windowStartMin: null,
+    windowEndMin: null,
+    instrument: null,
+    direction: null,
+    bias: null,
+    session: null,
+    setup: null,
+    timeframes: [],
+    confluences: [],
+    entryPrice: null,
+    stopPrice: null,
+    targetPrice: null,
+    exitPrice: null,
+    stopDistance: null,
+    resultPoints: null,
+    outcome: null,
+    r: null,
+    riskCents: null,
+    contracts: null,
+    legs: [],
+    tradeCountMin: null,
+    tradeCountMax: null,
+    winners: null,
+    losers: null,
+    breakevens: null,
+    rules: [],
+    mistakes: [],
+    states: [],
+    rawText: text(d.rawText, MAX_PARAGRAPH),
+    writeUp: null,
+    shots: collect(d.shots, MAX_SHOTS, dayShot, (s) => s.id),
+    noteIds: [],
+    review: review(null),
+    reader: readerRecord(null),
+    origins: {},
+    dayNotes: dayNotes(d.dayNotes, loggedAt)
+  }
+}
+
 /**
  * A complete EntryData from anything. `fallbackNow` stands in for a missing log time, and gives
  * the day when none was sent. Ids of setups, sessions, confluences, states, mistakes, rules and
  * accounts are not checked against the config: the lists change over time and an old entry keeps
  * what it had.
+ *
+ * What 0.3.0 added (a star, a name, an import mark, a chart's fit) is written only when it is
+ * there, so an entry of before comes out exactly as it went in.
  */
 export function sanitizeEntryData(input: unknown, fallbackNow: number): EntryData {
   const d = bag(input) ?? {}
+  if (d.kind === 'day') return dayRecord(d, fallbackNow)
   const imported = importMark(d.imported)
+  const starredAt = moment(d.starredAt)
+  const label = line(d.label, MAX_NAME)
   const loggedAt = int(d.loggedAt, 0, MAX_MOMENT) ?? fallbackNow
   const tradeCountMin = count(d.tradeCountMin, 1)
   const tradeCountMax = count(d.tradeCountMax, 1)
@@ -509,7 +623,7 @@ export function sanitizeEntryData(input: unknown, fallbackNow: number): EntryDat
     // Exactly as typed: not trimmed, because the reader's spans count from its first character.
     rawText: text(d.rawText, MAX_PARAGRAPH),
     writeUp: writeUp(d.writeUp),
-    shots: collect(d.shots, MAX_SHOTS, shot, (s) => s.id),
+    shots: collect(d.shots, MAX_SHOTS, tradeShot, (s) => s.id),
     noteIds: collect(
       d.noteIds,
       MAX_ENTRY_LIST,
@@ -521,13 +635,25 @@ export function sanitizeEntryData(input: unknown, fallbackNow: number): EntryDat
     reader: readerRecord(d.reader),
     origins: origins(d.origins),
     // Only when a file supplied the numbers: an entry of before has no such key at all.
-    ...(imported ? { imported } : {})
+    ...(imported ? { imported } : {}),
+    ...(starredAt !== null ? { starredAt } : {}),
+    ...(label !== '' ? { label } : {})
   }
 }
 
 /** Nothing typed and no picture: the only kind of entry that may be thrown away without asking. */
 export function isEmptyEntry(data: Pick<EntryData, 'rawText' | 'shots'>): boolean {
   return data.rawText.trim().length === 0 && data.shots.length === 0
+}
+
+/** A day record with nothing on it (no words, no pictures, no plan, no write-up): it is shown nowhere. */
+export function isEmptyDay(data: Pick<EntryData, 'rawText' | 'shots' | 'dayNotes'>): boolean {
+  return isEmptyEntry(data) && (data.dayNotes?.morning ?? '').trim().length === 0 && (data.dayNotes?.writeUps.length ?? 0) === 0
+}
+
+/** One line of his naming a trade: line breaks become spaces, the ends are trimmed, at most 80 characters. */
+export function cleanLabel(value: string): string {
+  return line(value, MAX_NAME)
 }
 
 /** The attachments an entry's pictures use, each once. */
@@ -729,6 +855,19 @@ function profile(value: unknown, base: Profile): Profile {
   // "My usual stop": only when it was sent, so a profile of before stays as it was stored.
   const stop = bag(p.usualStop)
   if (stop) next.usualStop = { sp: int(stop.sp, 1, MAX_POINTS), nq: int(stop.nq, 1, MAX_POINTS) }
+  // What 0.3.0 added, each only when it was sent: fees per contract and side for the markets the
+  // journal knows, whether his rules are tracked, and whether the clock was compared once.
+  const fees = bag(p.feePerSide)
+  if (fees) {
+    const feePerSide: NonNullable<Profile['feePerSide']> = {}
+    for (const key of INSTRUMENT_KEYS) {
+      const cents = Object.hasOwn(fees, key) ? int(fees[key], 0, MAX_FEE_PER_SIDE) : null
+      if (cents !== null) feePerSide[key] = cents
+    }
+    next.feePerSide = feePerSide
+  }
+  if (typeof p.trackRules === 'boolean') next.trackRules = p.trackRules
+  if (typeof p.clockChecked === 'boolean') next.clockChecked = p.clockChecked
   return next
 }
 

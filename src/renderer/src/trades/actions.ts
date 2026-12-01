@@ -19,8 +19,18 @@
  *                                    `recipe` runs in the same step (the reader's fills). Null when there is
  *                                    nothing to save or the write failed: keep the words in the box then.
  *   trashEntry(id) / restoreEntry(id) / undoJournal()
- *   applyBatch({ create, update }, label)   several entries made and changed as ONE undo step (an import,
- *                                    a chart put on every trade of a day). Resolves the new entries' ids.
+ *   updateDay(day, recipe, opts)     THE way to change a trading day's own record (his words about the day, its
+ *                                    pictures, its notes). The record is made on first use and saved like any
+ *                                    entry; every door above (updateEntry by its id, applyBatch, undo, Trash,
+ *                                    the saving and failed marks) works for it too.
+ *   addDayShots(day, metas, role)    pictures onto a day: 'morning' (before the open) or 'chart' (the day's chart).
+ *   addDayPictures(day, files, role) the same from files (pasted, dropped, chosen).
+ *   toggleStar(id) / setLabel(id, text)   a trade's star and its name, one undo step each.
+ *   switchClock(zone)                the journal's clock becomes `zone`: windows moved, imported times read again,
+ *                                    one Undo. dismissClockQuestion() answers "keep it" (select.ts clockQuestion).
+ *   applyBatch({ create, update, days }, label)   several entries made and changed as ONE undo step (an
+ *                                    import, a day's write-up placed on its trades and on the day's record).
+ *                                    Resolves the new entries' ids.
  *   saveConfig(recipe)               change the JournalConfig (lists, accounts, rules, profile, saved views).
  *   setUi(patch) and the setters under "the lens and the arrangement": remembered, written after a pause.
  *   openEntry / openDay / openStudy / openCompare / openWalk / backPage / closePages / showInLog(filters)
@@ -38,8 +48,9 @@ import { markOf } from '@shared/trades/math'
 import { entriesToCsv } from '@shared/trades/csv'
 import { isLive } from '@shared/trades/query'
 import { newEntryData } from '@shared/trades/reader/apply'
-import { isEmptyEntry, MAX_SHOTS } from '@shared/trades/sanitize'
-import { tradingDayAt } from '@shared/trades/time'
+import { cleanLabel, isEmptyDay, isEmptyEntry, MAX_SHOTS, sanitizeEntryData } from '@shared/trades/sanitize'
+import { computerZone, isDayKey, isTimeZone, reclocked, shiftWindows, tradingDayAt } from '@shared/trades/time'
+import type { ChartFit } from '@shared/trades/chart/types'
 import type {
   Arrangement,
   DayKey,
@@ -63,8 +74,9 @@ import { announce, registerFlusher, reportUnsavedFrom, toast } from '../state/ac
 import { endInlineTyping } from '../state/hotkeys'
 import { cleanMessage, DEBOUNCE_MS, MAX_WAIT_MS } from '../state/saver'
 import { appNow, getState, setState } from '../state/store'
+import { zoneName } from './format'
 import { lastEntryWithLegs } from './select'
-import { clearTrades, entryById, getTrades, MAX_JOURNAL_UNDO, setTrades, topPage, type JournalUndo, type SetupList, type SetupSection, type TradesPage } from './store'
+import { clearTrades, entryById, getTrades, MAX_JOURNAL_UNDO, mergeDayData, setTrades, splitDayRecords, topPage, type JournalUndo, type SetupList, type SetupSection, type TradesPage, type TradesState } from './store'
 
 /** Counts resets: an answer that arrives for the journal as it was before an import is dropped. */
 let epoch = 0
@@ -93,16 +105,20 @@ export function ensureJournalLoaded(): Promise<boolean> {
 async function load(): Promise<boolean> {
   const started = epoch
   try {
-    const snapshot = await api.loadJournal()
+    // This computer's clock goes along: a new journal starts on it (DAY.md 3).
+    const snapshot = await api.loadJournal(computerZone() ?? undefined)
     if (started !== epoch) return false
     const entries: Record<string, Entry> = {}
+    const dayRecords: Entry[] = []
     let draft: Entry | null = null
     for (const entry of snapshot.entries) {
-      if (!entry.data.draft) entries[entry.id] = entry
+      // A day's own record is kept apart, as the draft is: it is never a trade.
+      if (entry.data.kind === 'day') dayRecords.push(entry)
+      else if (!entry.data.draft) entries[entry.id] = entry
       // There is one box, so one draft: the newest. (An older one stays stored and out of every view.)
       else if (!draft || entry.updatedAt > draft.updatedAt) draft = entry
     }
-    setTrades({ loaded: true, loadError: null, entries, draft, config: snapshot.config })
+    setTrades({ loaded: true, loadError: null, entries, draft, ...splitDayRecords(dayRecords), config: snapshot.config })
     configStored = snapshot.config
     flusherOff ??= registerFlusher(flushJournal)
     return true
@@ -128,11 +144,38 @@ export async function resetJournal(): Promise<void> {
   if (inUse) await ensureJournalLoaded()
 }
 
-// ---------------------------------------------------------------- the store's two slots
+// ---------------------------------------------------------------- the store's slots
 
-/** Put an entry where it belongs: the draft in its own slot, everything else by id. */
+/** A day's own record into its slot. A second record for the day waits as an extra; the older of two is the day's. */
+function putDayRecord(s: TradesState, entry: Entry): Partial<TradesState> {
+  const day = entry.data.day
+  const held = s.days[day]
+  if (!held || held.id === entry.id) return { days: { ...s.days, [day]: entry } }
+  const { days, dayExtras } = splitDayRecords([held, ...(s.dayExtras[day] ?? []).filter((extra) => extra.id !== entry.id), entry])
+  return { days: { ...s.days, ...days }, dayExtras: { ...s.dayExtras, ...dayExtras } }
+}
+
+/** Take a day's record out. An extra of that day, when there is one, becomes the day's. */
+function removeDayRecord(s: TradesState, id: string): Partial<TradesState> | null {
+  for (const [day, extras] of Object.entries(s.dayExtras)) {
+    if (!extras.some((extra) => extra.id === id)) continue
+    const { [day]: _list, ...rest } = s.dayExtras
+    const left = extras.filter((extra) => extra.id !== id)
+    return { dayExtras: left.length > 0 ? { ...rest, [day]: left } : rest }
+  }
+  const record = Object.values(s.days).find((held) => held.id === id)
+  if (!record) return null
+  const day = record.data.day
+  const { [day]: _gone, ...days } = s.days
+  const { [day]: extras = [], ...otherExtras } = s.dayExtras
+  if (extras.length === 0) return { days }
+  return { days: { ...days, [day]: extras[0]! }, dayExtras: extras.length > 1 ? { ...otherExtras, [day]: extras.slice(1) } : otherExtras }
+}
+
+/** Put an entry where it belongs: the draft in its own slot, a day's record under its day, everything else by id. */
 function putEntry(entry: Entry): void {
   setTrades((s) => {
+    if (entry.data.kind === 'day') return putDayRecord(s, entry)
     if (entry.data.draft) {
       if (s.draft && s.draft.id !== entry.id) return s
       if (!(entry.id in s.entries)) return { draft: entry }
@@ -146,7 +189,7 @@ function putEntry(entry: Entry): void {
 function removeEntry(id: string): void {
   setTrades((s) => {
     if (s.draft?.id === id) return { draft: null }
-    if (!(id in s.entries)) return s
+    if (!(id in s.entries)) return removeDayRecord(s, id) ?? s
     const { [id]: _gone, ...rest } = s.entries
     return { entries: rest }
   })
@@ -272,6 +315,12 @@ export function whenSaved(id: string): Promise<boolean> {
 
 /** A new entry, in the views at once. It is written in the background; `whenSaved(entry.id)` tells how that went. */
 export function createEntry(data: EntryData): Entry {
+  // A day has one record: a second one's words and pictures go onto the one that is there.
+  const held = data.kind === 'day' ? getTrades().days[data.day] : undefined
+  if (held) {
+    void updateEntry(held.id, (mine) => mergeDayData(mine, data) ?? mine)
+    return entryById(held.id) ?? held
+  }
   const now = appNow()
   const entry: Entry = { id: newId(), revision: 0, createdAt: now, updatedAt: now, deletedAt: null, data }
   const lane: Lane = { stored: null, dirty: true, running: null }
@@ -287,9 +336,11 @@ export function createEntry(data: EntryData): Entry {
  * change is one step of the journal's undo. Resolves true once written, false when it was rolled back.
  */
 export function updateEntry(id: string, recipe: (data: EntryData) => EntryData, options: { undoLabel?: string; joinUndo?: boolean } = {}): Promise<boolean> {
-  const entry = entryById(id)
-  if (!entry) return Promise.resolve(false)
-  const next = recipe(entry.data)
+  const found = entryById(id)
+  if (!found) return Promise.resolve(false)
+  // A day's record first takes in what other records of its day hold (a backup brought a second one).
+  const entry = found.data.kind === 'day' ? absorbDayExtras(found) : found
+  const next = sameKind(entry.data, recipe(entry.data))
   if (next === entry.data) return whenSaved(id)
   const lane = laneOf(entry)
   // `joinUndo`: a change written as he types (a caption) joins the step just before it when that is the same one.
@@ -299,6 +350,110 @@ export function updateEntry(id: string, recipe: (data: EntryData) => EntryData, 
   putEntry({ ...entry, data: next, updatedAt: appNow() })
   lane.dirty = true
   return run(id, lane)
+}
+
+/**
+ * A day's record stays a day's record of that day, and a trade never becomes one: whatever a
+ * recipe returns, the kind (and a day record's day) are the entry's own.
+ */
+function sameKind(before: EntryData, next: EntryData): EntryData {
+  if (next === before) return next
+  if (before.kind === 'day') return next.kind === 'day' && next.day === before.day && !next.draft ? next : { ...next, kind: 'day', day: before.day, draft: false }
+  return next.kind === 'day' ? { ...next, kind: before.kind } : next
+}
+
+/**
+ * When a day has more than one record, the oldest is the day's; on its next change the others'
+ * words and pictures are added to it (store.ts `mergeDayData`: nothing twice, nothing cut) and
+ * the others go to Trash once the day's record is stored. Returns the record to change.
+ */
+function absorbDayExtras(record: Entry): Entry {
+  const day = record.data.day
+  const extras = getTrades().dayExtras[day]
+  if (!extras || extras.length === 0) return record
+  let data = record.data
+  const taken: Entry[] = []
+  const left: Entry[] = []
+  for (const extra of extras) {
+    const merged = mergeDayData(data, extra.data)
+    if (merged === null) left.push(extra)
+    else {
+      data = merged
+      taken.push(extra)
+    }
+  }
+  if (taken.length === 0) return record
+  const lane = laneOf(record)
+  setTrades((s) => {
+    const { [day]: _list, ...rest } = s.dayExtras
+    return { dayExtras: left.length > 0 ? { ...rest, [day]: left } : rest }
+  })
+  const next: Entry = data === record.data ? record : { ...record, data, updatedAt: appNow() }
+  if (next !== record) {
+    putEntry(next)
+    lane.dirty = true
+  }
+  const started = epoch
+  void (next === record ? whenSaved(record.id) : run(record.id, lane)).then(async (ok) => {
+    // Not stored: the others stay where they are and are found again on the next start.
+    if (!ok || started !== epoch) return
+    for (const extra of taken) {
+      try {
+        setState({ trashCount: (await api.trashEntry(extra.id)).trashCount })
+      } catch {
+        // Still stored, and already on the day's record: adding it again changes nothing.
+      }
+    }
+  })
+  return next
+}
+
+// ---------------------------------------------------------------- a day's own record
+
+/** A day's record with nothing on it yet: the shape of any entry, kind 'day', every trade field empty. */
+export function newDayData(day: DayKey): EntryData {
+  const now = appNow()
+  return sanitizeEntryData({ kind: 'day', day, loggedAt: now }, now)
+}
+
+/**
+ * Change a trading day's own record: his words about the day (`rawText`), its pictures (`shots`,
+ * roles 'morning' and 'chart') and its notes (`dayNotes`). `recipe` gets the record's data (an
+ * empty one when the day has none yet) and returns the next; returning the same object means
+ * nothing changed. The record is made the first time something is put on the day, and never for
+ * nothing. With `undoLabel` the change is one step of the journal's undo (`joinUndo` as for
+ * `updateEntry`). Resolves true once written, false when it was rolled back.
+ */
+export function updateDay(day: DayKey, recipe: (data: EntryData) => EntryData, options: { undoLabel?: string; joinUndo?: boolean } = {}): Promise<boolean> {
+  if (!getTrades().loaded || !isDayKey(day)) return Promise.resolve(false)
+  const held = getTrades().days[day]
+  if (held) return updateEntry(held.id, recipe, options)
+  const base = newDayData(day)
+  const next = sameKind(base, recipe(base))
+  if (next === base || isEmptyDay(next)) return Promise.resolve(true)
+  const entry = createEntry(next)
+  // Taking it back leaves the day with an empty record, which shows nowhere.
+  if (options.undoLabel) pushUndo({ kind: 'data', id: entry.id, before: base, label: options.undoLabel })
+  return whenSaved(entry.id)
+}
+
+/** A trade's star (DAY.md 5.4): on now, or off. One undo step. False for a draft, a day's record, or an entry that is not here. */
+export function toggleStar(id: string): Promise<boolean> {
+  const entry = getTrades().entries[id]
+  if (!entry) return Promise.resolve(false)
+  const on = entry.data.starredAt == null
+  announce(on ? 'Starred.' : 'Star removed.')
+  return updateEntry(id, (data) => ({ ...data, starredAt: on ? appNow() : null }), { undoLabel: on ? 'Star' : 'Remove the star' })
+}
+
+/** A few words of his naming a trade: one line, at most 80 characters; '' takes the name away. One undo step (typing on joins it). */
+export function setLabel(id: string, text: string): Promise<boolean> {
+  const entry = getTrades().entries[id]
+  if (!entry) return Promise.resolve(false)
+  const label = cleanLabel(text)
+  if (label === (entry.data.label ?? '')) return whenSaved(id)
+  announce(label === '' ? 'Name removed.' : 'Name saved.')
+  return updateEntry(id, (data) => ({ ...data, label }), { undoLabel: 'Name the trade', joinUndo: true })
 }
 
 // ---------------------------------------------------------------- the draft (the box's unsent words)
@@ -407,7 +562,9 @@ function pushUndo(step: JournalUndo): void {
 
 /** Move an entry to Trash (with an Undo toast). It leaves every view and any page showing it closes. */
 export async function trashEntry(id: string): Promise<boolean> {
-  if (!entryById(id)) return false
+  const found = entryById(id)
+  if (!found) return false
+  const wasDay = found.data.kind === 'day'
   await whenSaved(id)
   const lane = lanes.get(id)
   // Never stored (its first write failed): there is nothing to move.
@@ -419,8 +576,9 @@ export async function trashEntry(id: string): Promise<boolean> {
     setTrades((s) => ({ pages: s.pages.filter((page) => !(page.kind === 'entry' && page.entryId === id) && !(page.kind === 'compare' && page.pinnedId === id)) }))
     setState({ trashCount: result.trashCount })
     pushUndo({ kind: 'trash', id, label: 'Move to Trash' })
-    toast('Entry moved to Trash', { action: { label: 'Undo', run: () => void restoreEntry(id) } })
-    announce('Entry moved to Trash.')
+    const what = wasDay ? 'The day’s notes' : 'Entry'
+    toast(`${what} moved to Trash`, { action: { label: 'Undo', run: () => void restoreEntry(id) } })
+    announce(`${what} moved to Trash.`)
     return true
   } catch (error) {
     errorToast('The entry could not be moved to Trash.', error)
@@ -437,7 +595,7 @@ export async function restoreEntry(id: string): Promise<boolean> {
     setTrades((s) => ({ undo: s.undo.filter((step) => !(step.kind === 'trash' && step.id === id)) }))
     // Before the journal is fetched there is nothing to bring up to date: the fetch will include it.
     if (getTrades().loaded) putEntry(result.entry)
-    announce('Entry restored.')
+    announce(result.entry.data.kind === 'day' ? 'The day’s notes restored.' : 'Entry restored.')
     return true
   } catch (error) {
     errorToast('The entry could not be restored.', error)
@@ -475,20 +633,47 @@ export async function undoJournal(): Promise<void> {
  * back and said by its own toast, as for a single entry.
  */
 export async function applyBatch(
-  batch: { create?: readonly EntryData[]; update?: ReadonlyArray<{ id: string; recipe: (data: EntryData) => EntryData }> },
+  batch: {
+    create?: readonly EntryData[]
+    update?: ReadonlyArray<{ id: string; recipe: (data: EntryData) => EntryData }>
+    /** Changes to days' own records, each made when its day has none yet (as `updateDay`). */
+    days?: ReadonlyArray<{ day: DayKey; recipe: (data: EntryData) => EntryData }>
+  },
   undoLabel: string
 ): Promise<{ ok: boolean; made: string[] }> {
   const changed: Array<{ id: string; before: EntryData }> = []
   const waits: Array<Promise<boolean>> = []
-  for (const change of batch.update ?? []) {
-    const entry = entryById(change.id)
-    if (!entry) continue
-    const next = change.recipe(entry.data)
-    if (next === entry.data) continue
-    changed.push({ id: change.id, before: entry.data })
-    waits.push(updateEntry(change.id, () => next))
+  const change = (id: string, recipe: (data: EntryData) => EntryData): void => {
+    const found = entryById(id)
+    if (!found) return
+    const entry = found.data.kind === 'day' ? absorbDayExtras(found) : found
+    const next = sameKind(entry.data, recipe(entry.data))
+    if (next === entry.data) return
+    changed.push({ id, before: entry.data })
+    waits.push(updateEntry(id, () => next))
   }
-  const made = (batch.create ?? []).map((data) => createEntry(data).id)
+  for (const item of batch.update ?? []) change(item.id, item.recipe)
+  for (const item of batch.days ?? []) {
+    if (!isDayKey(item.day)) continue
+    const held = getTrades().days[item.day]
+    if (held) {
+      change(held.id, item.recipe)
+      continue
+    }
+    const base = newDayData(item.day)
+    const next = sameKind(base, item.recipe(base))
+    if (next === base || isEmptyDay(next)) continue
+    // A day's record made here is "changed from empty": undo empties it again (it then shows nowhere).
+    const entry = createEntry(next)
+    changed.push({ id: entry.id, before: base })
+    waits.push(whenSaved(entry.id))
+  }
+  // A day's record among `create` goes through the same door (one record a day).
+  const made: string[] = []
+  for (const data of batch.create ?? []) {
+    if (data.kind === 'day' && getTrades().days[data.day]) change(getTrades().days[data.day]!.id, (mine) => mergeDayData(mine, data) ?? mine)
+    else made.push(createEntry(data).id)
+  }
   for (const id of made) waits.push(whenSaved(id))
   if (made.length > 0 || changed.length > 0) pushUndo({ kind: 'batch', label: undoLabel, made, changed })
   const results = await Promise.all(waits)
@@ -497,6 +682,18 @@ export async function applyBatch(
 
 /** Take a batch back: what it changed returns to what it was, what it made goes to Trash (quietly: one step, one word). */
 async function undoBatch(step: Extract<JournalUndo, { kind: 'batch' }>): Promise<void> {
+  const clock = step.clock
+  // The clock first, so the entries below are read on the clock they were written on.
+  if (clock) {
+    void saveConfig((config) => {
+      const { clockChecked: _was, ...profile } = config.profile
+      return {
+        ...config,
+        profile: { ...profile, timeZone: clock.from, ...(clock.wasChecked === undefined ? {} : { clockChecked: clock.wasChecked }) },
+        windows: shiftWindows(config.windows, clock.to, clock.from, clock.at)
+      }
+    })
+  }
   for (const change of step.changed) if (entryById(change.id)) await updateEntry(change.id, () => change.before)
   let trashCount: number | null = null
   for (const id of step.made) {
@@ -608,6 +805,43 @@ export function saveConfig(recipe: (config: JournalConfig) => JournalConfig): Pr
   if (next === before) return configRunning ?? Promise.resolve(true)
   setTrades({ config: next })
   return writeConfig()
+}
+
+// ---------------------------------------------------------------- the journal's clock
+
+/**
+ * The journal's clock becomes `zone` (DAY.md 3 and 5.11; "Use Chicago time", "Use this
+ * computer's clock"). In one step, with one Undo:
+ *   the profile's zone is `zone` and the clock counts as checked;
+ *   every window (sessions, killzones, macros) is moved so it stays the same stretch of the day;
+ *   every entry a platform's file supplied gets its day and its In and Out minutes again from the
+ *   file's moments. What he typed stays as typed: a typed time, his own time window.
+ * Resolves true once everything is written.
+ */
+export async function switchClock(zone: string): Promise<boolean> {
+  const state = getTrades()
+  if (!state.loaded || !isTimeZone(zone)) return false
+  const from = state.config.profile.timeZone
+  if (from === zone) return dismissClockQuestion()
+  const at = appNow()
+  const changed: Array<{ id: string; before: EntryData }> = []
+  const waits: Array<Promise<boolean>> = []
+  for (const entry of Object.values(state.entries)) {
+    const next = reclocked(entry.data, from, zone)
+    if (next === entry.data) continue
+    changed.push({ id: entry.id, before: entry.data })
+    waits.push(updateEntry(entry.id, () => next))
+  }
+  waits.push(saveConfig((config) => ({ ...config, profile: { ...config.profile, timeZone: zone, clockChecked: true }, windows: shiftWindows(config.windows, from, zone, at) })))
+  pushUndo({ kind: 'batch', label: 'Change the clock', made: [], changed, clock: { from, to: zone, at, wasChecked: state.config.profile.clockChecked } })
+  announce(`The journal now runs on ${zoneName(zone)} time.`)
+  return !(await Promise.all(waits)).includes(false)
+}
+
+/** "Keep it": the journal's clock was compared with the computer's, and stays. The question is not asked again. */
+export function dismissClockQuestion(): Promise<boolean> {
+  if (!getTrades().loaded) return Promise.resolve(false)
+  return saveConfig((config) => (config.profile.clockChecked === true ? config : { ...config, profile: { ...config.profile, clockChecked: true } }))
 }
 
 /** What the tab remembers between restarts (view, lens, arrangement, tint, stats page): shown at once, written after a pause. */
@@ -734,6 +968,8 @@ export interface ShotMeta {
   width: number | null
   height: number | null
   caption?: string
+  /** How the picture maps to prices and moments, when the chart reader has read it (a day's chart). */
+  chart?: ChartFit | null
 }
 
 /** Where pictures go: a named entry, the box's draft, or 'auto' (the entry page showing, else the draft). */
@@ -801,6 +1037,11 @@ function attach(metas: readonly ShotMeta[], target: ShotTarget): number {
 export async function addShots(files: readonly File[], target: ShotTarget = 'auto'): Promise<number> {
   const pictures = files.filter((file) => file.type.startsWith('image/'))
   if (pictures.length === 0 || !(await ensureJournalLoaded())) return 0
+  return attach(await importPictures(pictures), target)
+}
+
+/** Store picture files as attachments. One that cannot be read is said by a toast and left out. */
+async function importPictures(pictures: readonly File[]): Promise<ShotMeta[]> {
   const metas: ShotMeta[] = []
   for (const file of pictures) {
     try {
@@ -810,7 +1051,37 @@ export async function addShots(files: readonly File[], target: ShotTarget = 'aut
       toast(cleanMessage(error), { kind: 'error', duration: 9000 })
     }
   }
-  return attach(metas, target)
+  return metas
+}
+
+/**
+ * Pictures onto a trading day: 'morning' for before the open, 'chart' for the day's chart (a
+ * meta's `chart` is its fit, when it was read). One undo step. Returns how many were added (a
+ * record holds up to 40 pictures).
+ */
+export function addDayShots(day: DayKey, metas: readonly ShotMeta[], role: 'morning' | 'chart'): number {
+  if (metas.length === 0 || !getTrades().loaded || !isDayKey(day)) return 0
+  let added = 0
+  void updateDay(
+    day,
+    (data) => {
+      const room = Math.max(0, MAX_SHOTS - data.shots.length)
+      const shots: Shot[] = metas.slice(0, room).map((meta) => ({ id: newId(), attachmentId: meta.attachmentId, role, caption: meta.caption ?? '', width: meta.width, height: meta.height, ...(meta.chart ? { chart: meta.chart } : {}) }))
+      added = shots.length
+      return shots.length === 0 ? data : { ...data, shots: [...data.shots, ...shots] }
+    },
+    { undoLabel: metas.length === 1 ? 'Add a picture' : 'Add pictures' }
+  )
+  if (added < metas.length) toast(`A day holds up to ${MAX_SHOTS} pictures.`, { duration: 5000 })
+  if (added > 0) announce(added === 1 ? 'Picture added.' : `${added} pictures added.`)
+  return added
+}
+
+/** The same from picture files (pasted, dropped, chosen). Resolves how many were added. */
+export async function addDayPictures(day: DayKey, files: readonly File[], role: 'morning' | 'chart'): Promise<number> {
+  const pictures = files.filter((file) => file.type.startsWith('image/'))
+  if (pictures.length === 0 || !(await ensureJournalLoaded())) return 0
+  return addDayShots(day, await importPictures(pictures), role)
 }
 
 /** The entry each box's receipt is showing, or null (set by CaptureBox while it shows one). */

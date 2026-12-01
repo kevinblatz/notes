@@ -421,7 +421,7 @@ test('times: a new zone moves the clock typed times are read on and the Calendar
   await expect(page.locator('.cal-cell.is-today')).toHaveAttribute('data-day', '2026-11-27')
 
   // A paragraph with no time: its day is Tokyo's, and the time offered is the log time there.
-  await page.getByRole('tab', { name: 'Log' }).click()
+  await page.getByTestId('trades-tab-log').click()
   await boxInput(page).click()
   await page.keyboard.insertText('short nq off the 1m fvg')
   await page.keyboard.press('Enter')

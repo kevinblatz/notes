@@ -6,11 +6,16 @@
  * nothing. With the lens on R, `money` and `result` give no dollar figure at all.
  *
  * CONTRACT for the views (stage B): use these, never toFixed or toLocaleString of your own.
+ *
+ * For the day rebuild (DAY.md 5): `toneOf` (which way a figure is coloured), `dayLine` and
+ * `shortTally` (a day's trades in words), `heldFor` (how long a trade was held), `pts` (points
+ * with their unit), `tradeName` and `tradeTitle` (a trade in one line), `zoneName` (a clock by
+ * its city).
  */
-import { dayLabel, type Summary } from '@shared/trades/query'
+import { dayLabel, realStartMin, type Summary } from '@shared/trades/query'
 import { moneyText, rText } from '@shared/trades/similar'
 import { addDays, weekdayOf } from '@shared/trades/time'
-import type { AccountKind, Cents, ClockMinutes, DayKey, Dimension, Hundredths, JournalConfig, Lens, Period, R100, Scope } from '@shared/trades/types'
+import type { AccountKind, Cents, ClockMinutes, DayKey, Dimension, EntryData, Hundredths, JournalConfig, Lens, Period, R100, Scope } from '@shared/trades/types'
 
 export const MINUS = '−'
 
@@ -197,4 +202,90 @@ const DIMENSION_NAMES: Record<Dimension, string> = {
 /** What a dimension is called on a filter chip, in "Group: …" and in "+ Filter". */
 export function dimensionName(dim: Dimension): string {
   return DIMENSION_NAMES[dim]
+}
+
+// ---------------------------------------------------------------- the day rebuild (DAY.md 5)
+
+/** Which way a figure is coloured: by its sign, and zero in ink. */
+export type Tone = 'gain' | 'loss' | 'flat'
+
+export function toneOf(value: number): Tone {
+  return value > 0 ? 'gain' : value < 0 ? 'loss' : 'flat'
+}
+
+/**
+ * A result in dollars in its three parts, for a figure drawn large (ui/Money.tsx): the sign
+ * ('+', '−' or '' for zero), the dollars ("$1,250") and the cents (".50", or '' when there are
+ * none). The three joined are exactly `money(cents)`.
+ */
+export function moneyParts(cents: Cents): { sign: string; whole: string; fraction: string } {
+  const match = /^([+−]?)(\$[\d,]+)(\.\d+)?$/.exec(moneyText(cents))
+  return match ? { sign: match[1]!, whole: match[2]!, fraction: match[3] ?? '' } : { sign: '', whole: moneyText(cents), fraction: '' }
+}
+
+/** A day's (or any set's) trades by how they went. `trades` is all of them, with or without a result. */
+export interface Tally {
+  trades: number
+  wins: number
+  losses: number
+  flats: number
+}
+
+/** The tally of a `summarize` result (query.ts). */
+export function tallyOf(summary: Pick<Summary, 'entries' | 'wins' | 'losses' | 'breakevens'>): Tally {
+  return { trades: summary.entries, wins: summary.wins, losses: summary.losses, flats: summary.breakevens }
+}
+
+/** "11 trades · 6 wins · 4 losses · 1 flat": a part with nothing in it is left out ("1 trade · 1 win"). */
+export function dayLine(tally: Tally): string {
+  const parts = [count(tally.trades, 'trade', 'trades')]
+  if (tally.wins > 0) parts.push(count(tally.wins, 'win', 'wins'))
+  if (tally.losses > 0) parts.push(count(tally.losses, 'loss', 'losses'))
+  if (tally.flats > 0) parts.push(count(tally.flats, 'flat', 'flat'))
+  return parts.join(' · ')
+}
+
+/** "6 W 4 L" (a calendar cell, a line beside the tags); '' when nothing was won or lost. */
+export function shortTally(tally: Pick<Tally, 'wins' | 'losses'>): string {
+  return tally.wins + tally.losses === 0 ? '' : `${tally.wins} W ${tally.losses} L`
+}
+
+/** How long a trade was held: "52s", "11 min", "1 h 5 min", "2 h". Null when the two moments do not give a length. */
+export function heldFor(ms: number | null): string | null {
+  if (ms === null || !Number.isFinite(ms) || ms < 0) return null
+  const seconds = Math.floor(ms / 1000)
+  if (seconds < 60) return `${seconds}s`
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `${minutes} min`
+  const rest = minutes % 60
+  return rest === 0 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 60)} h ${rest} min`
+}
+
+/** A result in points with its unit: "+16 pts", "−4.25 pts", "+1 pt", "0 pts". */
+export function pts(value: Hundredths): string {
+  return `${points(value)} ${Math.abs(value) === 100 ? 'pt' : 'pts'}`
+}
+
+/**
+ * A trade in one line, from its facts: "MES long at 9:38", "Long at 9:38", "MES short", "Run of
+ * trades at 9:30", "Trade". Only a time he gave (or a file did) is said.
+ */
+export function tradeName(data: Pick<EntryData, 'kind' | 'instrument' | 'direction' | 'entryMin' | 'exitMin' | 'windowStartMin' | 'windowEndMin' | 'origins'>): string {
+  const start = realStartMin(data as EntryData)
+  const at = start === null ? '' : ` at ${clock(start)}`
+  if (data.kind === 'run') return `${data.instrument ? `${data.instrument} run` : 'Run'} of trades${at}`
+  const what = [data.instrument, data.direction].filter(Boolean).join(' ')
+  const text = `${what === '' ? 'Trade' : what}${at}`
+  return text.replace(/^./, (first) => first.toUpperCase())
+}
+
+/** His own name for the trade when he gave one, else `tradeName`. */
+export function tradeTitle(data: Parameters<typeof tradeName>[0] & Pick<EntryData, 'label'>): string {
+  return data.label && data.label.trim() !== '' ? data.label : tradeName(data)
+}
+
+/** A clock by its city, as he would say it: "America/New_York" is "New York", "America/Chicago" is "Chicago". */
+export function zoneName(zone: string): string {
+  const last = zone.split('/').pop() ?? zone
+  return last.replace(/_/g, ' ')
 }

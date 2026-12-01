@@ -149,7 +149,7 @@ export function DaysChart({ days, unit, width, onOpen }: { days: readonly DayPoi
   const reading = `${up} up, ${down} down${flat > 0 ? `, ${flat} flat` : ''}`
   return (
     <ChartFrame title="Days" note={`${count(values.length, 'day', 'days')} · ${reading}`} testId="chart-days">
-      <svg className="chart-svg" width={width} height={DAYS_HEIGHT} viewBox={`0 0 ${width} ${DAYS_HEIGHT}`} role="group" aria-label={`Net by trading day: ${reading}. Each day opens its entries in the Log.`} onKeyDown={onMarksKey}>
+      <svg className="chart-svg" width={width} height={DAYS_HEIGHT} viewBox={`0 0 ${width} ${DAYS_HEIGHT}`} role="group" aria-label={`Net by trading day: ${reading}. Each day opens its entries in Trades.`} onKeyDown={onMarksKey}>
         {axis.ticks.map((tick) => (
           <g key={tick}>
             <line className={tick === 0 ? 'chart-zero' : 'chart-grid'} x1={GUTTER} x2={GUTTER + plot} y1={y(tick)} y2={y(tick)} />

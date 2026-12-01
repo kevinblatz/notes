@@ -154,7 +154,7 @@ function WentWith({ dim, title }: { dim: 'mistake' | 'state'; title: string }) {
         {rows.map((row: WentWithRow) => (
           <tr key={row.key} className="edge-row" onClick={() => openKey(dim, row.key)}>
             <th scope="row">
-              <button type="button" className="edge-open" title={`${row.label}: open these ${row.k} in the Log`}>
+              <button type="button" className="edge-open" title={`${row.label}: open these ${row.k} in Trades`}>
                 {row.label}
               </button>
             </th>

@@ -6,7 +6,7 @@
  * Nothing here is learned or tuned: two entries are compared by the facts on them, each with a
  * fixed weight, and an earlier entry is a look-alike only past three fixed thresholds.
  */
-import { entryNet, markOf, planOf, realizedR } from './math'
+import { entryNet, isTradeLike, markOf, planOf, realizedR } from './math'
 import { compareWhen, dayLabel, isLive, labelOf, sessionKey } from './query'
 import type { Cents, Entry, EntryData, JournalConfig, R100, Timeframe } from './types'
 
@@ -117,6 +117,8 @@ export interface LookAlike extends Similarity {
 export function findLookAlikes(entry: Entry, entries: readonly Entry[], config: Pick<JournalConfig, 'windows' | 'profile'>): LookAlike[] {
   const zone = config.profile.timeZone
   const found: LookAlike[] = []
+  // A day's own record looks like nothing, and nothing looks like it (`isLive` leaves it out below).
+  if (!isTradeLike(entry)) return found
   for (const other of entries) {
     if (other.id === entry.id || !isLive(other) || other.data.day >= entry.data.day) continue
     const result = similarity(entry, other, config)

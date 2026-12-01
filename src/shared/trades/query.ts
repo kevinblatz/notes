@@ -4,13 +4,13 @@
  * all of this out on the spot, so nothing derived is ever stored.
  *
  * Three rules hold in every function here:
- *   - a draft or a trashed entry is never in a result;
+ *   - a draft or a trashed entry is never in a result, and neither is a trading day's own record;
  *   - something he watched and did not take is in the lists, and in no money, win-rate or R sum;
  *   - a time only counts when he gave it (a default time places nothing).
  */
 import { INSTRUMENT_KEYS, type InstrumentKey } from '../risk'
 import { fold, highlight, tokenize, type Segment } from '../search'
-import { entryInScope, entryNet, inScope, legAccounts, legContracts, markOf, outcomeOf, planOf, realizedR, type EntryNet } from './math'
+import { entryInScope, entryNet, inScope, isTradeLike, legAccounts, legContracts, markOf, outcomeOf, planOf, realizedR, type EntryNet } from './math'
 import { DAY_ROLL_MIN, MINUTES_PER_DAY, WEEKDAY_KEYS, addDays, inWindow, journalClock, mondayOf, monthKey, periodRange, sessionOf, tradingDayAt, weekKey, weekdayOf, windowsAt } from './time'
 import { TIMEFRAMES, type Cents, type ClockMinutes, type DayKey, type Dimension, type Entry, type EntryData, type Filter, type JournalConfig, type Leg, type Lens, type R100, type ScalarField, type Scope, type SortField, type SortKey } from './types'
 
@@ -39,8 +39,8 @@ export function queryContext(config: JournalConfig, entries: readonly Entry[], t
   return { config, today, scope, account: null, tells: allTells(entries, config) }
 }
 
-/** In no view and no figure: the unsent text of the box, and anything in the Trash. */
-export const isLive = (entry: Entry): boolean => entry.deletedAt === null && !entry.data.draft
+/** In no view and no figure: the unsent text of the box, anything in the Trash, and a day's own record (math.ts `isTradeLike`). */
+export const isLive = (entry: Entry): boolean => entry.deletedAt === null && !entry.data.draft && isTradeLike(entry)
 
 /** Counted in money, win rate and R: live and actually taken. */
 export const isCounted = (entry: Entry): boolean => isLive(entry) && !entry.data.missed
