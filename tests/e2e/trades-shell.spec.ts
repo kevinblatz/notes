@@ -1525,6 +1525,16 @@ test('the shared pieces in the three themes: money coloured by its sign from the
   await expect(page.getByTestId('mark-flat')).toHaveText('flat')
   await expect(page.getByTestId('mark-missed')).toHaveText('missed')
   await expect(page.getByTestId('mark-unknown')).toHaveCount(0)
+  // An unknown result is never a zero: nothing is drawn. A figure that is not a result is in ink.
+  await expect(page.getByTestId('money-unknown')).toHaveCount(0)
+  await expect(page.getByTestId('money-plain')).toHaveAttribute('data-tone', 'flat')
+  await expect(page.getByTestId('money-xl-gain')).toHaveAttribute('data-tone', 'gain')
+  await expect(page.getByTestId('money-xl-loss')).toHaveAttribute('data-tone', 'loss')
+  await expect(page.getByTestId('money-xl-zero')).toHaveAttribute('data-tone', 'flat')
+  // A star that is only shown, and words that are only shown: nothing to press.
+  await expect(pieces.getByRole('img', { name: 'Starred' })).toHaveCount(1)
+  await expect(page.getByTestId('card-gain').locator('.marked')).toHaveText(/silver bullet window/)
+  await expect(page.getByTestId('card-gain').locator('.marked button')).toHaveCount(0)
   await expect(pieces.getByRole('img', { name: 'Short' }).first()).toBeVisible()
 
   // The star is a toggle, by the mouse and by the keyboard.

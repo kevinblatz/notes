@@ -1,92 +1,25 @@
 /**
- * The shared pieces of the day rebuild (src/renderer/src/trades/ui): what each draws and says,
- * his words cut at their marks without a character changed, and the two text colours for money
- * measured against every ground they are read on, in the three themes.
+ * The shared pieces of the day rebuild (src/renderer/src/trades/ui), their pure parts: money in
+ * its parts, his words cut at their marks without a character changed, and the two text colours
+ * for money measured against every ground they are read on, in the three themes. What the
+ * pieces draw and say is checked in the built app (tests/e2e/trades-shell.spec.ts).
  */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { money, moneyParts } from '../../../src/renderer/src/trades/format'
-import { MARK_ORDER, Marked, markSegments, type TextMark } from '../../../src/renderer/src/trades/ui/Marked'
-import { Money } from '../../../src/renderer/src/trades/ui/Money'
-import { ResultMark, resultName } from '../../../src/renderer/src/trades/ui/ResultMark'
-import { Side } from '../../../src/renderer/src/trades/ui/Side'
-import { Star } from '../../../src/renderer/src/trades/ui/Star'
+import { money, moneyParts, toneOf } from '../../../src/renderer/src/trades/format'
+import { MARK_ORDER, markKindName, markSegments, type TextMark } from '../../../src/renderer/src/trades/ui/marks'
 
-const html = (element: ReturnType<typeof createElement>): string => renderToStaticMarkup(element)
-/** What a reader of the page gets: the text without the tags. */
-const textOf = (markup: string): string => markup.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/&quot;/g, '"')
-
-describe('Money', () => {
-  it('writes exactly what format.money writes, whatever the size', () => {
-    for (const cents of [421000, -125050, 0, 5, -99, 100000000]) {
+describe('money in its parts', () => {
+  it('the parts joined are exactly what format.money writes', () => {
+    for (const cents of [421000, -125050, 0, 5, -99, 100000000, -1]) {
       const parts = moneyParts(cents)
       expect(parts.sign + parts.whole + parts.fraction).toBe(money(cents))
-      for (const size of ['xl', 'lg', 'md', 'sm'] as const) expect(textOf(html(createElement(Money, { cents, size })))).toBe(money(cents))
     }
     expect(moneyParts(-125050)).toEqual({ sign: '−', whole: '$1,250', fraction: '.50' })
     expect(moneyParts(48000)).toEqual({ sign: '+', whole: '$480', fraction: '' })
     expect(moneyParts(0)).toEqual({ sign: '', whole: '$0', fraction: '' })
-  })
-
-  it('is coloured by its sign, zero in ink, and plain when asked', () => {
-    expect(html(createElement(Money, { cents: 100 }))).toContain('data-tone="gain"')
-    expect(html(createElement(Money, { cents: -100 }))).toContain('data-tone="loss"')
-    expect(html(createElement(Money, { cents: 0 }))).toContain('data-tone="flat"')
-    expect(html(createElement(Money, { cents: 100, plain: true }))).toContain('data-tone="flat"')
-    expect(html(createElement(Money, { cents: 100, size: 'xl' }))).toContain('class="money is-xl is-gain"')
-  })
-
-  it('says "before fees" quietly after the figure, and draws nothing for an unknown result', () => {
-    expect(textOf(html(createElement(Money, { cents: -12550, beforeFees: true })))).toBe('−$125.50 before fees')
-    expect(html(createElement(Money, { cents: 100 }))).not.toContain('before fees')
-    for (const cents of [null, undefined, Number.NaN]) expect(html(createElement(Money, { cents }))).toBe('')
-  })
-})
-
-describe('ResultMark', () => {
-  it('W, L and flat, each with a name to read out', () => {
-    expect(html(createElement(ResultMark, { outcome: 'win' }))).toBe('<span class="result-mark is-win is-md" role="img" aria-label="Win" data-result="win">W</span>')
-    expect(textOf(html(createElement(ResultMark, { outcome: 'loss' })))).toBe('L')
-    expect(html(createElement(ResultMark, { outcome: 'loss', size: 'sm' }))).toContain('aria-label="Loss"')
-    expect(textOf(html(createElement(ResultMark, { outcome: 'breakeven' })))).toBe('flat')
-    expect(html(createElement(ResultMark, { outcome: 'breakeven' }))).toContain('aria-label="Flat"')
-  })
-
-  it('a missed trade says so and carries no result; an unknown one draws nothing', () => {
-    const missed = html(createElement(ResultMark, { outcome: 'win', missed: true }))
-    expect(textOf(missed)).toBe('missed')
-    expect(missed).toContain('aria-label="Missed"')
-    expect(missed).not.toContain('is-win')
-    expect(html(createElement(ResultMark, { outcome: null }))).toBe('')
-    expect(html(createElement(ResultMark, { outcome: undefined }))).toBe('')
-    expect([resultName('win'), resultName(null), resultName(null, true)]).toEqual(['Win', null, 'Missed'])
-  })
-})
-
-describe('Side and Star', () => {
-  it('the side is an arrow and a word; alone, the arrow is still read out', () => {
-    expect(textOf(html(createElement(Side, { direction: 'long' })))).toBe('Long')
-    expect(textOf(html(createElement(Side, { direction: 'short' })))).toBe('Short')
-    const arrow = html(createElement(Side, { direction: 'short', short: true }))
-    expect(textOf(arrow)).toBe('')
-    expect(arrow).toContain('aria-label="Short"')
-    expect(html(createElement(Side, { direction: null }))).toBe('')
-  })
-
-  it('the star is a toggle button that says which way it is', () => {
-    const off = html(createElement(Star, { on: false, onToggle: () => undefined }))
-    expect(off).toContain('aria-pressed="false"')
-    expect(off).toContain('aria-label="Star this trade"')
-    const on = html(createElement(Star, { on: true, onToggle: () => undefined, label: 'Star' }))
-    expect(on).toContain('aria-pressed="true"')
-    expect(on).toContain('aria-label="Starred"')
-    expect(on).toContain('class="star is-on"')
-    // Without something to do it is only shown, and only when on.
-    expect(html(createElement(Star, { on: true }))).toContain('role="img"')
-    expect(html(createElement(Star, { on: false }))).toBe('')
+    expect([toneOf(48000), toneOf(-1), toneOf(0)]).toEqual(['gain', 'loss', 'flat'])
   })
 })
 
@@ -145,21 +78,10 @@ describe('his words with marks', () => {
       [6, 9, ['why']],
       [text.length - 4, text.length, ['mistake']]
     ])
-    expect(textOf(html(createElement(Marked, { text, marks: wild })))).toBe(text)
   })
 
-  it('drawn: the text is unchanged; a mark with an id is a button only when there is something to do', () => {
-    const marks = [mark('5m fvg', 'confluence', 'fvg'), mark('felt rushed', 'state', null), mark('moved my stop', 'mistake', 'moved-stop')]
-    const still = html(createElement(Marked, { text, marks }))
-    expect(textOf(still)).toBe(text)
-    expect(still).not.toContain('<button')
-    expect(still).toContain('<span class="marked-mark is-confluence" title="Confluence" data-mark="confluence">5m fvg</span>')
-    const live = html(createElement(Marked, { text, marks, onMark: () => undefined }))
-    expect(textOf(live)).toBe(text)
-    expect(live.match(/<button/g)).toHaveLength(2)
-    expect(live).toContain('data-mark-id="fvg"')
-    // No id: it names nothing to look up, so it stays words.
-    expect(live).toContain('<span class="marked-mark is-state" title="State of mind" data-mark="state">felt rushed</span>')
+  it('every kind has a name for its tooltip', () => {
+    expect(MARK_ORDER.map(markKindName)).toEqual(['Setup', 'Confluence', 'Mistake', 'State of mind', 'Why'])
   })
 })
 

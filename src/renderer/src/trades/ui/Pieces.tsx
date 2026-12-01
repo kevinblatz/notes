@@ -93,7 +93,8 @@ export default function Pieces() {
         <Money cents={48000} size="sm" />
         <Money cents={-7525} size="sm" />
         <Money cents={0} size="sm" />
-        <Money cents={500000} size="sm" plain />
+        <Money cents={500000} size="sm" plain testId="money-plain" />
+        <Money cents={null} size="sm" testId="money-unknown" />
       </div>
       <div className="pieces-row">
         <span className="pieces-wash" style={{ background: 'var(--gain-wash-3)' }}>

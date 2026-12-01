@@ -28,7 +28,7 @@ describe('opening the journal', () => {
     const snapshot = lib.openJournal('America/Chicago')
     expect(snapshot.config.profile.timeZone).toBe('America/Chicago')
     expect(snapshot.config.profile.clockChecked).toBe(true)
-    expect(snapshot.config.windows).toEqual(shiftWindows(DEFAULT_WINDOWS, DEFAULT_TIME_ZONE, 'America/Chicago', lib.db.now()))
+    expect(snapshot.config.windows).toEqual(shiftWindows(DEFAULT_WINDOWS, DEFAULT_TIME_ZONE, 'America/Chicago', Date.now()))
     expect(snapshot.config.ui.view).toBe('calendar')
     // Stored: the clock no longer moves with the computer.
     expect(lib.openJournal('Europe/London').config).toEqual(snapshot.config)
