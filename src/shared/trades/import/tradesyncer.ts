@@ -6,7 +6,7 @@
  *
  * The rows. Columns are found by their header names, in any order; columns this reader does not
  * know are ignored. Every row becomes a FileOrder. Times are UTC. A price is read as the exact
- * decimal it is (7408.875 is 74,088,750 in Price4); one that Price4 cannot hold is never rounded:
+ * decimal it is (6910.875 is 69,108,750 in Price4); one that Price4 cannot hold is never rounded:
  * its row is left out and named. A Filled order is one fill of `quantity` at `fillPrice`
  * (`fillSize` may be the last partial fill only); a Canceled order with a `fillSize` above zero
  * filled that much; any other status is read as not filled, counted and named in a warning.
@@ -56,7 +56,7 @@ export function looksLikeExport(firstLine: string): boolean {
   return NEEDED.every((name) => cells.has(name.toLowerCase()))
 }
 
-/** "2026-12-01 16:17:46" (UTC, no zone mark; a T, a fraction and a Z are taken too) to ms; null when it is not a time. */
+/** "2026-11-18 15:20:05" (UTC, no zone mark; a T, a fraction and a Z are taken too) to ms; null when it is not a time. */
 function utc(cell: string): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3})\d*)?Z?$/.exec(cell)
   if (!m) return null
