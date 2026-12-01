@@ -51,6 +51,8 @@ export interface Account {
   archived: boolean
   /** His own words for it ("e1", "the big one"), read by the paragraph reader as its name. Missing on older configs. */
   aliases?: string[]
+  /** The names this account has in the platform's files ("APEX-123456-07"): how an import knows whose trades a file holds. */
+  platformIds?: string[]
 }
 
 export interface AccountGroup {
@@ -180,6 +182,23 @@ export interface Profile {
   breakevenBandR100: number
   /** "My time window" for the auto rule; null until set. */
   tradingWindow: { startMin: ClockMinutes; endMin: ClockMinutes } | null
+  /**
+   * "My usual stop", in points, for ES / MES and for NQ / MNQ. An imported trade whose file holds no
+   * stop order gets it as a default stop distance (dim, replaced by anything typed or read), so it has an R.
+   */
+  usualStop?: { sp: Hundredths | null; nq: Hundredths | null }
+}
+
+/** What importing remembers (docs/trade-journal/IMPORT.md). */
+export interface ImportPrefs {
+  /** A group id: imported trades are also put on its other accounts, by size. null: only the file's account. */
+  copyTo: string | null
+  /** The clock a file's times are on when the file does not say (an IANA zone); null: this computer's. */
+  zone: string | null
+  /** The chart clocks that worked before, as minutes ahead of UTC, most recent first. */
+  chartOffsets: number[]
+  /** Files in Downloads he said "not now" to ("name|size|mtime"), newest last, at most 40. */
+  dismissed: string[]
 }
 
 /** What the tab remembers between restarts. */
@@ -206,6 +225,8 @@ export interface JournalConfig {
   windows: TimeWindow[]
   views: SavedView[]
   ui: JournalUi
+  /** Missing until he imports for the first time. */
+  importing?: ImportPrefs
 }
 
 // ---------------------------------------------------------------- an entry
@@ -287,8 +308,12 @@ export interface Leg {
    * total; null: worked out from the prices (math.ts), or unknown.
    */
   netCents: Cents | null
-  /** 'split': shared out of a total by size, shown as such until typed over. */
-  netFrom: 'typed' | 'split' | null
+  /**
+   * 'split': shared out of a total by size, shown as such until typed over.
+   * 'file': what the platform's file says this account made on this trade (its fills add up to it),
+   * less `feesCents` when the file gave fees; before fees when it did not.
+   */
+  netFrom: 'typed' | 'split' | 'file' | null
   /** Fees of the whole leg; null: unknown (results then read "before fees"). Never assumed zero. */
   feesCents: Cents | null
   origin?: Origin
@@ -407,6 +432,28 @@ export interface EntryData {
   reader: ReaderRecord
   /** Origins of the single-valued fields. */
   origins: Partial<Record<ScalarField, Origin>>
+  /** Set when the entry's numbers came from the platform's file; missing or null otherwise. */
+  imported?: ImportMark | null
+}
+
+/**
+ * An entry whose numbers a platform's file supplied (docs/trade-journal/IMPORT.md). Those numbers
+ * carry no origin: they are facts, and the paragraph reader never overwrites a value without one.
+ */
+export interface ImportMark {
+  source: 'tradovate'
+  /** When a file last supplied it (ms). */
+  at: number
+  /** The contract as the file names it ("MESZ6"). */
+  contract: string
+  /**
+   * One per account whose own file supplied this trade. `key` names the trade in that account's
+   * files, the same on every import: account | contract root | direction | the second it opened.
+   */
+  trades: Array<{ account: string; key: string }>
+  /** The trade's own moments from the file (ms UTC): exact where entryMin and exitMin are whole minutes. */
+  tIn: number
+  tOut: number | null
 }
 
 /** A stored entry. */
