@@ -386,7 +386,7 @@ test('a saved view: made from what is showing, applied after changing things, re
 
   // Built-ins first; one of them puts its lens and arrangement in place.
   let menu = await openMenu()
-  await expect(menu.getByRole('menuitemcheckbox')).toHaveText(['All trades', 'This week', 'By setup', 'Not looked at yet', 'Mistakes', 'Got away with it', 'Missed'])
+  await expect(menu.getByRole('menuitemcheckbox')).toHaveText(['All trades', 'This week', 'By setup', 'Not looked at yet', 'Needs your notes', 'Mistakes', 'Got away with it', 'Missed'])
   await expect(menu.getByRole('menuitemcheckbox', { name: 'All trades' })).toHaveAttribute('aria-checked', 'true')
   await menu.getByRole('menuitemcheckbox', { name: 'Got away with it' }).click()
   await expect(viewButton).toHaveText('Got away with it')

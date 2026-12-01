@@ -9,7 +9,7 @@ import type { Dimension, Filter } from '@shared/trades/types'
 /** The order dimensions are offered in: the idea first, then when, then who and how it went. */
 export const FILTER_ORDER: readonly Dimension[] = [
   'setup', 'confluence', 'timeframe', 'session', 'killzone', 'market', 'instrument', 'direction', 'bias',
-  'outcome', 'plan', 'rule', 'mistake', 'state', 'tell', 'account', 'kind', 'reviewed', 'pictures',
+  'outcome', 'plan', 'rule', 'mistake', 'state', 'tell', 'account', 'kind', 'reviewed', 'noted', 'pictures',
   'weekday', 'hour', 'month', 'week', 'day'
 ]
 

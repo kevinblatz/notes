@@ -227,7 +227,7 @@ export function tellsOf(entry: Entry, dayEntries: readonly Entry[], history: rea
 
 export const ALL_DIMENSIONS: readonly Dimension[] = [
   'day', 'week', 'month', 'weekday', 'hour', 'setup', 'confluence', 'timeframe', 'session', 'killzone', 'account', 'market',
-  'instrument', 'direction', 'bias', 'outcome', 'mark', 'plan', 'rule', 'state', 'mistake', 'kind', 'reviewed', 'tell', 'pictures'
+  'instrument', 'direction', 'bias', 'outcome', 'mark', 'plan', 'rule', 'state', 'mistake', 'kind', 'reviewed', 'tell', 'pictures', 'noted'
 ]
 
 /** Dimensions where one entry can stand under several headings, so groups overlap and their totals must not be added. */
@@ -306,9 +306,19 @@ export function groupKeysOf(entry: Entry, dim: Dimension, ctx: QueryContext): st
       return [data.review.lookedAt !== null ? 'yes' : 'no']
     case 'pictures':
       return [data.shots.length > 0 ? 'yes' : 'no']
+    case 'noted':
+      return [isNoted(data) ? 'yes' : 'no']
     case 'tell':
       return unique([...(ctx.tells.get(entry.id) ?? [])])
   }
+}
+
+/**
+ * Whether an entry has anything of his on it: words, a setup, a confluence, a state or a mistake.
+ * An imported trade has its numbers from the file and is not noted until he adds one of these.
+ */
+export function isNoted(data: Pick<EntryData, 'rawText' | 'setup' | 'confluences' | 'states' | 'mistakes'>): boolean {
+  return data.rawText.trim() !== '' || data.setup !== null || data.confluences.length > 0 || data.states.length > 0 || data.mistakes.length > 0
 }
 
 /** The session said in words; otherwise the one holding a time he gave. */
@@ -370,6 +380,7 @@ const FIXED_LABELS: Partial<Record<Dimension, Record<string, string>>> = {
   kind: { trade: 'One trade', run: 'Several', missed: 'Didn’t take it' },
   reviewed: { yes: 'Looked at', no: 'Not looked at yet' },
   pictures: { yes: 'With pictures', no: 'No pictures' },
+  noted: { yes: 'With notes', no: 'Needs notes' },
   killzone: { outside: 'Outside the killzones' },
   account: { unnamed: 'Not named yet' },
   tell: {
@@ -674,6 +685,7 @@ function fixedOrder(dim: Dimension, config: JournalConfig): readonly string[] | 
       return ['trade', 'run', 'missed']
     case 'reviewed':
     case 'pictures':
+    case 'noted':
       return ['yes', 'no']
     case 'tell':
       return TELLS

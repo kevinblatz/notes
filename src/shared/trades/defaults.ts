@@ -40,6 +40,7 @@ export const BUILT_IN_VIEWS: SavedView[] = [
   view('week', 'This week', { period: { type: 'week' } }, {}),
   view('by-setup', 'By setup', {}, { group: 'setup' }),
   view('not-looked-at', 'Not looked at yet', { filters: [{ dim: 'reviewed', values: ['no'], not: false }] }, { sort: [{ by: 'when', dir: 'asc' }] }),
+  view('needs-notes', 'Needs your notes', { filters: [{ dim: 'noted', values: ['no'], not: false }] }, { sort: [{ by: 'when', dir: 'asc' }] }),
   view('mistakes', 'Mistakes', { filters: [{ dim: 'mistake', values: ['none'], not: true }] }, { group: 'mistake' }),
   view('got-away', 'Got away with it', { filters: [{ dim: 'plan', values: ['broke'], not: false }, { dim: 'outcome', values: ['win'], not: false }] }, {}),
   view('missed', 'Missed', { filters: [{ dim: 'kind', values: ['missed'], not: false }] }, {})

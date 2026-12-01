@@ -11,7 +11,7 @@
  * Pure, and free of the other trades modules: it needs only the contract and the defaults.
  */
 import { INSTRUMENT_KEYS, type InstrumentKey } from '../risk'
-import { DEFAULT_ARRANGEMENT, DEFAULT_LENS, DEFAULT_TIME_ZONE, defaultJournalConfig } from './defaults'
+import { BUILT_IN_VIEWS, DEFAULT_ARRANGEMENT, DEFAULT_LENS, DEFAULT_TIME_ZONE, defaultJournalConfig } from './defaults'
 import {
   ACCOUNT_COLORS,
   ACCOUNT_KINDS,
@@ -32,6 +32,8 @@ import {
   type EntryTimeframe,
   type Filter,
   type HeadingKey,
+  type ImportMark,
+  type ImportPrefs,
   type JournalConfig,
   type JournalUi,
   type Leg,
@@ -99,6 +101,17 @@ export const MAX_COUNT = 1_000
 export const MAX_BREAKEVEN_BAND = 100
 /** The latest moment a JavaScript date can hold. */
 const MAX_MOMENT = 8.64e15
+/** Accounts whose files supplied one trade (ImportMark.trades). */
+export const MAX_MARK_TRADES = 64
+/** The names one account has in the platform's files. */
+export const MAX_PLATFORM_IDS = 8
+/** A contract as a file names it ("MESZ6"). */
+const MAX_CONTRACT = 40
+/** Chart clocks remembered, and files in Downloads he said "not now" to. */
+const MAX_CHART_OFFSETS = 8
+export const MAX_DISMISSED = 40
+/** "name|size|mtime" of a file: a long file name fits. */
+const MAX_FILE_KEY = 400
 
 // ---------------------------------------------------------------- small readers
 
@@ -301,7 +314,7 @@ function leg(value: unknown): Leg | null {
       status: oneOf(l.status, LEG_STATUSES) ?? 'taken',
       netCents,
       // Where a net came from means nothing without the net.
-      netFrom: netCents === null ? null : oneOf(l.netFrom, ['typed', 'split'] as const),
+      netFrom: netCents === null ? null : oneOf(l.netFrom, ['typed', 'split', 'file'] as const),
       feesCents: int(l.feesCents, 0, MAX_MONEY_CENTS)
     },
     l.origin
@@ -406,6 +419,36 @@ function origins(value: unknown): EntryData['origins'] {
 }
 
 /**
+ * The mark of an entry whose numbers a platform's file supplied. It needs its source and the
+ * trade's opening moment; anything less is no mark at all (the entry is then an ordinary one).
+ */
+function importMark(value: unknown): ImportMark | null {
+  const m = bag(value)
+  const tIn = int(m?.tIn, 0, MAX_MOMENT)
+  if (!m || m.source !== 'tradovate' || tIn === null) return null
+  const tOut = int(m.tOut, 0, MAX_MOMENT)
+  return {
+    source: 'tradovate',
+    at: int(m.at, 0, MAX_MOMENT) ?? 0,
+    contract: line(m.contract, MAX_CONTRACT),
+    trades: collect(
+      m.trades,
+      MAX_MARK_TRADES,
+      (raw) => {
+        const t = bag(raw)
+        // The key is compared exactly on the next import, so it is kept exactly or not at all.
+        const key = typeof t?.key === 'string' && t.key.length > 0 && t.key.length <= MAX_KEY ? t.key : null
+        return t && key !== null && typeof t.account === 'string' ? { account: line(t.account, MAX_NAME), key } : null
+      },
+      (t) => t.key
+    ),
+    tIn,
+    // A trade cannot close before it opened.
+    tOut: tOut !== null && tOut >= tIn ? tOut : null
+  }
+}
+
+/**
  * A complete EntryData from anything. `fallbackNow` stands in for a missing log time, and gives
  * the day when none was sent. Ids of setups, sessions, confluences, states, mistakes, rules and
  * accounts are not checked against the config: the lists change over time and an old entry keeps
@@ -413,6 +456,7 @@ function origins(value: unknown): EntryData['origins'] {
  */
 export function sanitizeEntryData(input: unknown, fallbackNow: number): EntryData {
   const d = bag(input) ?? {}
+  const imported = importMark(d.imported)
   const loggedAt = int(d.loggedAt, 0, MAX_MOMENT) ?? fallbackNow
   const tradeCountMin = count(d.tradeCountMin, 1)
   const tradeCountMax = count(d.tradeCountMax, 1)
@@ -475,7 +519,9 @@ export function sanitizeEntryData(input: unknown, fallbackNow: number): EntryDat
 
     review: review(d.review),
     reader: readerRecord(d.reader),
-    origins: origins(d.origins)
+    origins: origins(d.origins),
+    // Only when a file supplied the numbers: an entry of before has no such key at all.
+    ...(imported ? { imported } : {})
   }
 }
 
@@ -499,6 +545,8 @@ function account(value: unknown): Account | null {
   // His own words for the account are kept only when there are some: an account without them
   // stays exactly as it was stored before they existed.
   const aliases = words(a.aliases, MAX_ALIASES, MAX_NAME)
+  // The same for its names in the platform's files.
+  const platformIds = words(a.platformIds, MAX_PLATFORM_IDS, MAX_NAME)
   return {
     id,
     name: line(a.name, MAX_NAME),
@@ -507,7 +555,8 @@ function account(value: unknown): Account | null {
     sizeCents: int(a.sizeCents, 1, MAX_MONEY_CENTS),
     color: oneOf(a.color, ACCOUNT_COLORS) ?? 'gray',
     archived: a.archived === true,
-    ...(aliases.length > 0 ? { aliases } : {})
+    ...(aliases.length > 0 ? { aliases } : {}),
+    ...(platformIds.length > 0 ? { platformIds } : {})
   }
 }
 
@@ -569,7 +618,7 @@ const DIMENSIONS: Record<Dimension, true> = {
   day: true, week: true, month: true, weekday: true, hour: true,
   setup: true, confluence: true, timeframe: true, session: true, killzone: true,
   account: true, market: true, instrument: true, direction: true, bias: true,
-  outcome: true, mark: true, plan: true, rule: true, state: true, mistake: true, kind: true, reviewed: true, tell: true, pictures: true
+  outcome: true, mark: true, plan: true, rule: true, state: true, mistake: true, kind: true, reviewed: true, tell: true, pictures: true, noted: true
 }
 const SORT_FIELDS: Record<SortField, true> = { when: true, net: true, r: true, setup: true, market: true, plan: true, accounts: true, logged: true }
 const COLUMNS: Record<ColumnKey, true> = {
@@ -676,7 +725,48 @@ function profile(value: unknown, base: Profile): Profile {
     const endMin = minutes(w?.endMin)
     if (startMin !== null && endMin !== null) next.tradingWindow = { startMin, endMin }
   }
+  // "My usual stop": only when it was sent, so a profile of before stays as it was stored.
+  const stop = bag(p.usualStop)
+  if (stop) next.usualStop = { sp: int(stop.sp, 1, MAX_POINTS), nq: int(stop.nq, 1, MAX_POINTS) }
   return next
+}
+
+/** What importing remembers. A copy group must be a group of this config; a clock must be one the runtime knows. */
+function importPrefs(value: unknown, groups: ReadonlySet<string>): ImportPrefs | null {
+  const i = bag(value)
+  if (!i) return null
+  const copyTo = listId(i.copyTo)
+  const dismissed = collect(
+    i.dismissed,
+    MAX_CONFIG_LIST,
+    (item) => (typeof item === 'string' && item.length > 0 && item.length <= MAX_FILE_KEY ? item : null),
+    (item) => item
+  )
+  return {
+    copyTo: copyTo !== null && groups.has(copyTo) ? copyTo : null,
+    zone: isTimeZone(i.zone) ? i.zone : null,
+    // Minutes ahead of UTC: from UTC-12 to UTC+14, most recent first.
+    chartOffsets: collect(
+      i.chartOffsets,
+      MAX_CHART_OFFSETS,
+      (item) => int(item, -12 * 60, 14 * 60),
+      (item) => String(item)
+    ),
+    // Newest last: the oldest are the ones let go.
+    dismissed: dismissed.slice(-MAX_DISMISSED)
+  }
+}
+
+/**
+ * The saved views as sent, with one addition: a list stored before "Needs your notes" existed
+ * gets it, next to its neighbour "Not looked at yet". Built-in views cannot be removed, so a
+ * list that has the neighbour and not the new one is simply an older list.
+ */
+function withNewBuiltIns(views: SavedView[]): SavedView[] {
+  const neighbour = views.findIndex((view) => view.builtIn && view.id === 'not-looked-at')
+  const added = BUILT_IN_VIEWS.find((view) => view.id === 'needs-notes')
+  if (neighbour === -1 || !added || views.some((view) => view.id === 'needs-notes') || views.length >= MAX_CONFIG_LIST) return views
+  return [...views.slice(0, neighbour + 1), structuredClone(added), ...views.slice(neighbour + 1)]
 }
 
 function ui(value: unknown, base: JournalUi): JournalUi {
@@ -705,18 +795,22 @@ export function sanitizeJournalConfig(input: unknown): JournalConfig {
   if (!c) return base
   const accounts = Array.isArray(c.accounts) ? collect(c.accounts, MAX_ACCOUNTS, account, byId) : base.accounts
   const known = new Set(accounts.map(byId))
+  const groups = collect(Array.isArray(c.groups) ? c.groups : base.groups, MAX_CONFIG_LIST, (g) => group(g, known), byId)
+  const importing = importPrefs(c.importing, new Set(groups.map(byId)))
   return {
     version: 1,
     profile: profile(c.profile, base.profile),
     accounts,
-    groups: collect(Array.isArray(c.groups) ? c.groups : base.groups, MAX_CONFIG_LIST, (g) => group(g, known), byId),
+    groups,
     rules: Array.isArray(c.rules) ? collect(c.rules, MAX_CONFIG_LIST, rule, byId) : base.rules,
     setups: Array.isArray(c.setups) ? collect(c.setups, MAX_CONFIG_LIST, listItem, byId) : base.setups,
     confluences: Array.isArray(c.confluences) ? collect(c.confluences, MAX_CONFIG_LIST, listItem, byId) : base.confluences,
     states: Array.isArray(c.states) ? collect(c.states, MAX_CONFIG_LIST, listItem, byId) : base.states,
     mistakes: Array.isArray(c.mistakes) ? collect(c.mistakes, MAX_CONFIG_LIST, listItem, byId) : base.mistakes,
     windows: Array.isArray(c.windows) ? collect(c.windows, MAX_CONFIG_LIST, timeWindow, byId) : base.windows,
-    views: Array.isArray(c.views) ? collect(c.views, MAX_CONFIG_LIST, savedView, byId) : base.views,
-    ui: ui(c.ui, base.ui)
+    views: Array.isArray(c.views) ? withNewBuiltIns(collect(c.views, MAX_CONFIG_LIST, savedView, byId)) : base.views,
+    ui: ui(c.ui, base.ui),
+    // Missing until he imports for the first time.
+    ...(importing ? { importing } : {})
   }
 }

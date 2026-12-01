@@ -126,6 +126,8 @@ export type Dimension =
   | 'setup' | 'confluence' | 'timeframe' | 'session' | 'killzone'
   | 'account' | 'market' | 'instrument' | 'direction' | 'bias'
   | 'outcome' | 'mark' | 'plan' | 'rule' | 'state' | 'mistake' | 'kind' | 'reviewed' | 'tell' | 'pictures'
+  /** 'yes' | 'no': has words, a setup, a confluence, a state or a mistake. */
+  | 'noted'
 
 export interface Filter {
   dim: Dimension
