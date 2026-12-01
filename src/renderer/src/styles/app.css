@@ -412,25 +412,25 @@ kbd {
  * A card's own colour, as a value of its own: the fade at the foot of a cut card (below) is
  * drawn in it, so it has to follow the card through hover and the spotlight, step for step.
  */
-@property --card {
+@property --note-sheet {
   syntax: '<color>';
   inherits: true;
   initial-value: transparent;
 }
 .note {
-  --card: var(--sheet);
+  --note-sheet: var(--sheet);
   position: relative;
   grid-column: 1 / -1;
   min-width: 0;
   padding: 13px 18px 14px;
-  background: var(--card);
+  background: var(--note-sheet);
   border-radius: var(--radius);
   cursor: var(--cursor-pointer);
   user-select: text;
-  transition: --card 120ms var(--ease);
+  transition: --note-sheet 120ms var(--ease);
 }
 .note:hover {
-  --card: var(--sheet-hover);
+  --note-sheet: var(--sheet-hover);
 }
 .note:focus-visible {
   outline-offset: 2px;
@@ -552,11 +552,11 @@ kbd {
   0%,
   35% {
     box-shadow: 0 0 0 2px var(--accent);
-    --card: color-mix(in srgb, var(--accent) 9%, var(--sheet));
+    --note-sheet: color-mix(in srgb, var(--accent) 9%, var(--sheet));
   }
   100% {
     box-shadow: 0 0 0 2px transparent;
-    --card: var(--sheet);
+    --note-sheet: var(--sheet);
   }
 }
 
@@ -824,7 +824,7 @@ kbd {
   right: 0;
   bottom: calc(100% - var(--card-cut));
   height: clamp(0px, calc((100% - var(--card-cut)) * 3), var(--card-fade));
-  background: linear-gradient(to bottom, transparent, var(--card) 74%);
+  background: linear-gradient(to bottom, transparent, var(--note-sheet) 74%);
   pointer-events: none;
 }
 
