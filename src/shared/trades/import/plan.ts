@@ -15,9 +15,10 @@
  */
 import { isNoted, realStartMin } from '../query'
 import { journalClock, momentOf, tradingDayAt } from '../time'
-import type { Cents, DayKey, Entry, EntryData, JournalConfig } from '../types'
+import { ACCOUNT_COLORS, type Account, type AccountKind, type Cents, type DayKey, type Entry, type EntryData, type JournalConfig } from '../types'
 import { buildTrades } from './build'
-import { accountIdOf, entryFromTrades, fileNet, importedRoot, leadOf, mergeTrades, platformName, pricesFit, toHundredths } from './entry'
+import { accountIdOf, entryFromTrades, feesOf, fileNet, importedRoot, leadOf, mergeTrades, platformName, pricesFit, toHundredths } from './entry'
+import { joinPages } from './tradesyncer'
 import { familyOf, pointValueCents } from './products'
 import type { FileTrade, ImportAction, ImportPlan, ParsedFile, PlannedEntry, PlanOptions } from './types'
 
@@ -85,9 +86,32 @@ interface Resolved {
 
 const live = (entry: Entry): boolean => entry.deletedAt === null && !entry.data.draft
 
-export function planImport(files: readonly ParsedFile[], journal: { entries: readonly Entry[]; config: JournalConfig }, options: PlanOptions): ImportPlan {
-  const config = journal.config
+/**
+ * The accounts an import would add: one for each platform account in the files that no journal
+ * account claims yet, named as the file names it until he gives it a name, an evaluation unless
+ * said otherwise, of the firm given for all (DAY.md 5.10). Hand them back as `options.accounts`
+ * to plan with them, and store them with the entries on Import.
+ */
+export function newAccountsFor(names: readonly string[], config: Pick<JournalConfig, 'accounts'>, options: { newId: () => string; kind?: AccountKind; firm?: string }): Account[] {
+  const made: Account[] = []
+  const uses = new Map(ACCOUNT_COLORS.map((color) => [color, config.accounts.filter((account) => account.color === color).length]))
+  for (const name of names) {
+    const clean = name.replace(/\s+/g, ' ').trim().slice(0, 80)
+    if (clean === '' || accountIdOf(clean, config) !== null || made.some((account) => platformName(account.platformIds![0]!) === platformName(clean))) continue
+    // The colour used least so far, as the window picks one for an account added by hand.
+    const color = [...ACCOUNT_COLORS].sort((a, b) => uses.get(a)! - uses.get(b)! || ACCOUNT_COLORS.indexOf(a) - ACCOUNT_COLORS.indexOf(b))[0]!
+    uses.set(color, uses.get(color)! + 1)
+    made.push({ id: options.newId(), name: clean, firm: options.firm ?? '', kind: options.kind ?? 'evaluation', sizeCents: null, color, archived: false, platformIds: [clean] })
+  }
+  return made
+}
+
+export function planImport(given: readonly ParsedFile[], journal: { entries: readonly Entry[]; config: JournalConfig }, options: PlanOptions): ImportPlan {
+  // Accounts the window is about to add are part of the journal for this plan: every leg is on its account from the start.
+  const adding = (options.accounts ?? []).filter((account) => !journal.config.accounts.some((own) => own.id === account.id))
+  const config: JournalConfig = adding.length === 0 ? journal.config : { ...journal.config, accounts: [...journal.config.accounts, ...adding] }
   const zone = config.profile.timeZone
+  const files = joinPages(given)
   const trades = buildTrades(files)
   const entries = journal.entries.filter(live)
   const warnings: string[] = []
@@ -300,13 +324,16 @@ export function planImport(files: readonly ParsedFile[], journal: { entries: rea
     .map((name) => {
       const own = ofAccount(name)
       const withMoney = own.filter((trade) => trade.grossCents !== null)
-      const net = (trade: FileTrade): Cents => fileNet(trade) ?? 0
+      const net = (trade: FileTrade): Cents => fileNet(trade, config.profile) ?? 0
+      const fees = withMoney.map((trade) => feesOf(trade, config.profile))
+      // The fees of the day only when every trade with a result has them: a part of them would read as all of them.
+      const known = fees.length > 0 && fees.every((fee) => fee !== null)
       return {
         account: name,
         trades: own.length,
         grossCents: withMoney.length === 0 ? null : withMoney.reduce((sum, trade) => sum + trade.grossCents!, 0),
-        // The fees of the day only when every trade with a result has them: a part of them would read as all of them.
-        feesCents: withMoney.length > 0 && withMoney.every((trade) => trade.feesCents !== null) ? withMoney.reduce((sum, trade) => sum + trade.feesCents!, 0) : null,
+        feesCents: known ? fees.reduce((sum, fee) => sum + fee!.cents, 0) : null,
+        feesFrom: !known ? null : fees.some((fee) => fee!.from === 'setting') ? ('setting' as const) : ('file' as const),
         wins: withMoney.filter((trade) => net(trade) > 0).length,
         losses: withMoney.filter((trade) => net(trade) < 0).length
       }
@@ -322,5 +349,6 @@ export function planImport(files: readonly ParsedFile[], journal: { entries: rea
     if (trade.account === '') warn('One file does not say which account it is from: its trades are on an account not named yet.')
   }
 
-  return { entries: planned, accounts, days: [...new Set(planned.map((item) => item.day))].sort(), counts, totals, warnings }
+  const starts = files.map((file) => file.completeFrom).filter((moment): moment is number => moment !== null)
+  return { entries: planned, accounts, days: [...new Set(planned.map((item) => item.day))].sort(), counts, totals, warnings, completeFrom: starts.length === 0 ? null : Math.max(...starts) }
 }

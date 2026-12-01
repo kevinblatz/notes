@@ -13,7 +13,8 @@
 import { splitTotal } from '../math'
 import type { Cents } from '../types'
 import { contractRoot, instrumentOf, pointValueCents, tick4Of } from './products'
-import type { FileFill, FileOrder, FilePair, FileTrade, ParsedFile, Price4 } from './types'
+import { joinPages } from './tradesyncer'
+import type { ExportSource, FileFill, FileOrder, FilePair, FileTrade, ParsedFile, Price4 } from './types'
 
 /** An order placed up to a second before a trade's first fill, or after its last, still belongs to it (clocks of one platform, read to the second). */
 const ORDER_TOLERANCE_MS = 1000
@@ -33,6 +34,8 @@ function inTimeOrder(fills: readonly FileFill[]): FileFill[] {
     .map((fill, index) => ({ fill, index }))
     .sort((a, b) => {
       if (a.fill.t !== b.fill.t) return a.fill.t - b.fill.t
+      // The file's own structure (an entry before the exit bracketed with it) comes before any id.
+      if (a.fill.seq !== undefined && b.fill.seq !== undefined && a.fill.seq !== b.fill.seq) return a.fill.seq - b.fill.seq
       if (a.fill.fillId !== null && b.fill.fillId !== null) return compareIds(a.fill.fillId, b.fill.fillId) || a.index - b.index
       if (a.fill.orderId !== null && b.fill.orderId !== null) return compareIds(a.fill.orderId, b.fill.orderId) || a.index - b.index
       return a.index - b.index
@@ -204,7 +207,8 @@ const RESTED: ReadonlySet<FileOrder['status']> = new Set(['filled', 'canceled', 
  * order on the closing side, placed while the trade was open, that rested in the market. A stop
  * on the losing side of the entry is the stop; one at or beyond the entry was moved to breakeven
  * (or trails a profit) and is not the stop the trade was taken with, so it is left out. A limit
- * on the winning side is the target. With several, the first placed.
+ * on the winning side is the target. With several, the first placed. In a bracket the leg that
+ * was canceled still tells the level he had; the one that filled is the exit.
  */
 function withOrders(trade: FileTrade, orders: readonly FileOrder[]): FileTrade {
   const closingSide = trade.direction === 'long' ? 'sell' : 'buy'
@@ -214,8 +218,15 @@ function withOrders(trade: FileTrade, orders: readonly FileOrder[]): FileTrade {
   const during = orders
     .filter((order) => order.side === closingSide && order.placedAt !== null && order.placedAt >= from && order.placedAt <= to && RESTED.has(order.status))
     .sort((a, b) => a.placedAt! - b.placedAt! || compareIds(a.id, b.id))
-  const stop = during.find((order) => (order.type === 'stop' || order.type === 'stop-limit') && order.stop !== null && (trade.entry - order.stop) * side > 0)?.stop ?? null
-  const target = during.find((order) => order.type === 'limit' && order.limit !== null && (order.limit - trade.entry) * side > 0)?.limit ?? null
+  // A file that links each bracket to its entry (FileOrder.entryId) says outright which stop and target are this trade's:
+  // the legs of the orders that opened it, whenever they were placed (a resting entry's bracket is older than its fill).
+  const bracketed = orders.some((order) => order.entryId !== undefined)
+  const opening = new Set(trade.fills.filter((fill) => fill.side !== closingSide && fill.orderId !== null).map((fill) => fill.orderId!))
+  const legs = bracketed
+    ? orders.filter((order) => order.side === closingSide && order.entryId != null && opening.has(order.entryId) && RESTED.has(order.status)).sort((a, b) => (a.placedAt ?? 0) - (b.placedAt ?? 0) || compareIds(a.id, b.id))
+    : during
+  const stop = legs.find((order) => (order.type === 'stop' || order.type === 'stop-limit') && order.stop !== null && (trade.entry - order.stop) * side > 0)?.stop ?? null
+  const target = legs.find((order) => order.type === 'limit' && order.limit !== null && (order.limit - trade.entry) * side > 0)?.limit ?? null
 
   let exitBy: FileTrade['exitBy'] = null
   if (trade.tOut !== null) {
@@ -285,6 +296,16 @@ export function tradesOf(fills: readonly FileFill[], orders: readonly FileOrder[
   }
   trades.sort((a, b) => a.tIn - b.tIn || (a.account < b.account ? -1 : a.account > b.account ? 1 : 0) || (a.contract < b.contract ? -1 : a.contract > b.contract ? 1 : 0))
 
+  // A copier's file: the leader is the account whose orders the other accounts' orders name.
+  const owner = new Map<string, string>()
+  for (const order of orders) owner.set(order.id, order.account)
+  const leaders = new Set<string>()
+  for (const order of orders) {
+    const leader = order.leaderId ? owner.get(order.leaderId) : undefined
+    if (leader !== undefined && leader !== order.account) leaders.add(leader)
+  }
+  if (leaders.size > 0) for (const trade of trades) if (leaders.has(trade.account)) trade.leader = true
+
   // Two contracts of one root opened the same way in the same second on one account would share a key: the later one says so.
   const seen = new Map<string, number>()
   return trades.map((trade) => {
@@ -332,7 +353,9 @@ function unique<T>(marked: ReadonlyArray<{ item: T; mark: string }>, seen: Set<s
  *   account and contract that has no fills from another file, and otherwise as a P&L to check.
  * The same fill, order or pair in two files is counted once.
  */
-export function buildTrades(files: readonly ParsedFile[]): FileTrade[] {
+export function buildTrades(given: readonly ParsedFile[]): FileTrade[] {
+  // Pages of one copier export are one export: read together, so an exit finds its entry on the other page.
+  const files = joinPages(given)
   const named = new Set<string>()
   for (const file of files) for (const account of file.accounts) named.add(account)
   // A report that does not name its account belongs to the one account the other files name, when there is exactly one.
@@ -391,5 +414,7 @@ export function buildTrades(files: readonly ParsedFile[]): FileTrade[] {
     const base = { account: pair.account, contract: pair.contract, qty: pair.qty, fillId: null, orderId: null, feeCents: null }
     fills.push({ ...base, t: pair.boughtAt, side: 'buy', price: pair.buy }, { ...base, t: pair.soldAt, side: 'sell', price: pair.sell })
   }
-  return tradesOf(fills, [...orders.values()], pairs)
+  const sources = new Map<string, ExportSource>()
+  for (const file of files) if (file.source) for (const account of file.accounts) if (!sources.has(account)) sources.set(account, file.source)
+  return tradesOf(fills, [...orders.values()], pairs).map((trade) => (sources.has(trade.account) ? { ...trade, source: sources.get(trade.account)! } : trade))
 }

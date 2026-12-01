@@ -21,7 +21,7 @@ function file(kind: ParsedFile['kind'], parts: Partial<ParsedFile> = {}): Parsed
   const fills = parts.fills ?? []
   const orders = parts.orders ?? []
   const accounts = parts.accounts ?? [...new Set([...fills.map((f) => f.account), ...orders.map((o) => o.account)])]
-  return { kind, name: `${kind}.csv`, accounts, fills, orders, pairs: parts.pairs ?? [], rows: fills.length + orders.length, skipped: 0, warnings: [], zoned: false }
+  return { kind, name: `${kind}.csv`, accounts, fills, orders, pairs: parts.pairs ?? [], rows: fills.length + orders.length, skipped: 0, warnings: [], zoned: false, completeFrom: null }
 }
 
 describe('round trips, flat to flat', () => {

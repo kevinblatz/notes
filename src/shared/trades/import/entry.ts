@@ -50,15 +50,29 @@ function entryPrice(trade: FileTrade, price: Price4 | null): Hundredths | null {
   return hundredths >= 1 && hundredths <= MAX_PRICE ? hundredths : null
 }
 
-/** What the file says this account made: the gross less the fees when the file gave them; null without a result. */
-export function fileNet(trade: Pick<FileTrade, 'grossCents' | 'feesCents'>): Cents | null {
-  return trade.grossCents === null ? null : trade.grossCents - (trade.feesCents ?? 0)
+/**
+ * A closed trade's fees and where they are from: the file's own when it gave them; otherwise his
+ * fee for one contract, one side, in this market (Profile.feePerSide; DAY.md 3) times every
+ * contract bought and every contract sold (a round trip of 8 is 8 × 2 sides). Null: not known
+ * (no fees in the file and no setting for the market), and for a trade with no result yet.
+ */
+export function feesOf(trade: Pick<FileTrade, 'grossCents' | 'feesCents' | 'instrument' | 'fills'>, profile?: Pick<JournalConfig['profile'], 'feePerSide'>): { cents: Cents; from: 'file' | 'setting' } | null {
+  if (trade.grossCents === null) return null
+  if (trade.feesCents !== null) return { cents: trade.feesCents, from: 'file' }
+  const perSide = trade.instrument === null ? undefined : profile?.feePerSide?.[trade.instrument]
+  if (perSide === undefined || !Number.isSafeInteger(perSide) || perSide < 0) return null
+  return { cents: trade.fills.reduce((sides, fill) => sides + fill.qty, 0) * perSide, from: 'setting' }
+}
+
+/** What this account made on the trade: the fills' gross less its fees when they are known (the file's, or his fee per side); null without a result. */
+export function fileNet(trade: Pick<FileTrade, 'grossCents' | 'feesCents' | 'instrument' | 'fills'>, profile?: Pick<JournalConfig['profile'], 'feePerSide'>): Cents | null {
+  return trade.grossCents === null ? null : trade.grossCents - (feesOf(trade, profile)?.cents ?? 0)
 }
 
 /** The leg of an account whose own file supplied the trade. An account no journal account claims yet is one unnamed account. */
-function fileLeg(id: string, trade: FileTrade, config: Pick<JournalConfig, 'accounts'>): Leg {
+function fileLeg(id: string, trade: FileTrade, config: Pick<JournalConfig, 'accounts' | 'profile'>): Leg {
   const accountId = accountIdOf(trade.account, config)
-  const netCents = fileNet(trade)
+  const netCents = fileNet(trade, config.profile)
   return {
     id,
     accountId,
@@ -68,7 +82,7 @@ function fileLeg(id: string, trade: FileTrade, config: Pick<JournalConfig, 'acco
     status: 'taken',
     netCents,
     netFrom: netCents === null ? null : 'file',
-    feesCents: netCents === null ? null : trade.feesCents
+    feesCents: feesOf(trade, config.profile)?.cents ?? null
   }
 }
 
@@ -104,9 +118,12 @@ function copyLegs(trades: readonly FileTrade[], taken: ReadonlySet<string>, conf
   return legs
 }
 
-/** The trade that gives an entry its numbers: the first to open, then by account name. */
+/**
+ * The trade that gives an entry its numbers: the copier's leader when the file names one (the
+ * account the others copy), else the first to open, then by account name.
+ */
 export function leadOf(trades: readonly FileTrade[]): FileTrade {
-  return [...trades].sort((a, b) => a.tIn - b.tIn || (a.account < b.account ? -1 : a.account > b.account ? 1 : 0))[0]!
+  return [...trades].sort((a, b) => Number(b.leader === true) - Number(a.leader === true) || a.tIn - b.tIn || (a.account < b.account ? -1 : a.account > b.account ? 1 : 0))[0]!
 }
 
 const markOf = (trade: FileTrade): { account: string; key: string } => ({ account: trade.account, key: trade.key })
@@ -182,7 +199,7 @@ export function entryFromTrades(trades: readonly FileTrade[], config: JournalCon
   const legs = ordered.map((trade) => fileLeg(options.newId(), trade, config))
   const taken = new Set(legs.map((leg) => leg.accountId).filter((id): id is string => id !== null))
   draft.legs = [...legs, ...copyLegs(ordered, taken, config, options.newId)]
-  draft.imported = { source: 'tradovate', at: options.now, contract: lead.contract, trades: ordered.map(markOf), tIn: lead.tIn, tOut: lead.tOut }
+  draft.imported = { source: lead.source ?? 'tradovate', at: options.now, contract: lead.contract, trades: ordered.map(markOf), tIn: lead.tIn, tOut: lead.tOut }
   return settled(draft, config, options)
 }
 
@@ -239,7 +256,7 @@ function fillTyped(before: EntryData, trades: readonly FileTrade[], config: Jour
     kept.push(leg)
   }
   draft.legs = [...fromFile, ...copies, ...kept]
-  draft.imported = { source: 'tradovate', at: options.now, contract: lead.contract, trades: ordered.map(markOf), tIn: lead.tIn, tOut: lead.tOut }
+  draft.imported = { source: lead.source ?? 'tradovate', at: options.now, contract: lead.contract, trades: ordered.map(markOf), tIn: lead.tIn, tOut: lead.tOut }
   return settled(draft, config, options)
 }
 
@@ -275,12 +292,17 @@ function legsOfMark(data: EntryData, mark: ImportMark, config: Pick<JournalConfi
 function refreshImported(before: EntryData, mark: ImportMark, trades: readonly FileTrade[], config: JournalConfig, options: PlanOptions): EntryData {
   const draft = structuredClone(before)
   const next: ImportMark = { ...mark, trades: mark.trades.map((item) => ({ ...item })), at: options.now }
-  const first = mark.trades[0] ? platformName(mark.trades[0].account) : null
+  let first = mark.trades[0] ? platformName(mark.trades[0].account) : null
   const legs = legsOfMark(draft, mark, config)
-  for (const trade of trades) {
+  // The leader's own trade first: when it joins an entry a copy made, it becomes the entry's first account.
+  for (const trade of [...trades].sort((a, b) => Number(b.leader === true) - Number(a.leader === true))) {
     const name = platformName(trade.account)
     const marked = next.trades.findIndex((item) => platformName(item.account) === name)
-    if (marked === -1) next.trades.push(markOf(trade))
+    if (marked === -1 && trade.leader === true && name !== first) {
+      next.trades.unshift(markOf(trade))
+      next.source = trade.source ?? next.source
+      first = name
+    } else if (marked === -1) next.trades.push(markOf(trade))
     else next.trades[marked] = markOf(trade)
 
     const accountId = accountIdOf(trade.account, config)
