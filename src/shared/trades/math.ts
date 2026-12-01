@@ -107,7 +107,10 @@ export function legSize(leg: Leg, data: Pick<EntryData, 'contracts'>): number {
 
 export interface LegNet {
   cents: Cents
-  /** Worked out from the prices with the leg's fees unknown: the true net is a little lower. */
+  /**
+   * The leg's fees are not in the figure and not known: the true net is a little lower. So for a
+   * net worked out from the prices, and for one a platform's file supplied without fees.
+   */
   beforeFees: boolean
   /** 'typed': on the leg (typed, read, or shared out of a total). 'worked-out': from points, size and the contract. */
   basis: 'typed' | 'worked-out'
@@ -115,13 +118,14 @@ export interface LegNet {
 
 /**
  * The net result of a whole leg (all its accounts together): what is on the leg when something
- * is; otherwise, for one trade with known points, size and contract, points × point value ×
+ * is (a net from a platform's file is what the fills add up to: before fees when the file gave
+ * none); otherwise, for one trade with known points, size and contract, points × point value ×
  * contracts × accounts, less the leg's fees when they are known. Null: unknown, or the leg was
  * not taken (skipped, or the copier missed it) and so has no result at all.
  */
 export function legNet(leg: Leg, data: EntryData): LegNet | null {
   if (leg.status !== 'taken') return null
-  if (leg.netCents !== null) return { cents: leg.netCents, beforeFees: false, basis: 'typed' }
+  if (leg.netCents !== null) return { cents: leg.netCents, beforeFees: leg.netFrom === 'file' && leg.feesCents === null, basis: 'typed' }
   if (data.kind !== 'trade') return null
   const points = pointsOf(data)
   const contracts = legContracts(leg, data)

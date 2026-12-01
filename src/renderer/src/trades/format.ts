@@ -189,7 +189,8 @@ const DIMENSION_NAMES: Record<Dimension, string> = {
   kind: 'Kind',
   reviewed: 'Looked at',
   tell: 'Tell',
-  pictures: 'Pictures'
+  pictures: 'Pictures',
+  noted: 'Notes'
 }
 
 /** What a dimension is called on a filter chip, in "Group: …" and in "+ Filter". */

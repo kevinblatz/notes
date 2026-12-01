@@ -76,7 +76,7 @@ function netBasis(leg: Leg, data: EntryData): string {
   if (leg.status === 'copier-missed') return 'copier missed'
   const net = legNet(leg, data)
   if (!net) return ''
-  if (net.basis === 'typed') return leg.netFrom === 'split' ? 'split by size' : 'typed'
+  if (net.basis === 'typed') return leg.netFrom === 'split' ? 'split by size' : leg.netFrom === 'file' ? (net.beforeFees ? 'from file, before fees' : 'from file') : 'typed'
   return net.beforeFees ? 'worked out, before fees' : 'worked out'
 }
 

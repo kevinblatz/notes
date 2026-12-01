@@ -373,7 +373,8 @@ describe('labels', () => {
       ['tell', ['first', 'second', 'third-plus', 'after-loss', 'quick-reentry', 'big-size', 'outside-window', 'none']],
       ['market', ['sp', 'nq', 'none']],
       ['reviewed', ['yes', 'no']],
-      ['pictures', ['yes', 'no']]
+      ['pictures', ['yes', 'no']],
+      ['noted', ['yes', 'no']]
     ]
     for (const [dim, list] of fixed) {
       for (const key of list) {
