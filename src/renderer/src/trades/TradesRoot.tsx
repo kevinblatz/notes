@@ -34,6 +34,7 @@ import { CalendarView } from './calendar/CalendarView'
 import { DayPage } from './day/DayPage'
 import { EntryPage } from './entry/EntryPage'
 import { periodLabel, scopeLabel } from './format'
+import { WalkPage } from './import/WalkPage'
 import { FilterRow } from './log/FilterRow'
 import { LogView } from './log/LogView'
 import { lensEntries, queryContextOf, useConfig, useLens, useQueryContext, useToday } from './select'
@@ -295,7 +296,7 @@ function Strip() {
 
 // ---------------------------------------------------------------- pages
 
-const PAGE_NAMES: Record<TradesPage['kind'], string> = { entry: 'Entry', day: 'Day', study: 'Study', compare: 'Side by side' }
+const PAGE_NAMES: Record<TradesPage['kind'], string> = { entry: 'Entry', day: 'Day', study: 'Study', compare: 'Side by side', walk: 'Going through the day' }
 
 /**
  * A page over the strip. Esc goes back one level; the keyboard moves into the page when it
@@ -320,6 +321,8 @@ function PageLayer({ page, hidden }: { page: TradesPage; hidden: boolean }) {
         <DayPage key={page.day} day={page.day} />
       ) : page.kind === 'study' ? (
         <StudyPlayer ids={page.ids} index={page.index} />
+      ) : page.kind === 'walk' ? (
+        <WalkPage ids={page.ids} index={page.index} />
       ) : (
         <ComparePage pinnedId={page.pinnedId} otherIds={page.otherIds} />
       )}

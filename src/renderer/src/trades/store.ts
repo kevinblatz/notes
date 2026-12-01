@@ -29,6 +29,8 @@ export type TradesPage =
   | { kind: 'day'; day: DayKey }
   | { kind: 'study'; ids: string[]; index: number }
   | { kind: 'compare'; pinnedId: string; otherIds: string[] }
+  /** Going through trades that need notes, one at a time (IMPORT.md 5.3). */
+  | { kind: 'walk'; ids: string[]; index: number }
 
 /** The sections of the Journal setup sheet (spec 6.8). */
 export type SetupSection = 'accounts' | 'groups' | 'rules' | 'lists' | 'times' | 'you'
@@ -43,6 +45,8 @@ export type JournalUndo =
   | { kind: 'trash'; id: string; label: string }
   /** An entry changed: undo saves the earlier data back ("Filled 10 from your words", "Name them", bulk changes). */
   | { kind: 'data'; id: string; before: EntryData; label: string }
+  /** Several entries made or changed in one go (an import, a chart put on every trade of a day): undo takes all of it back. */
+  | { kind: 'batch'; label: string; made: string[]; changed: Array<{ id: string; before: EntryData }> }
 
 export const MAX_JOURNAL_UNDO = 30
 

@@ -19,11 +19,15 @@
  *                                    `recipe` runs in the same step (the reader's fills). Null when there is
  *                                    nothing to save or the write failed: keep the words in the box then.
  *   trashEntry(id) / restoreEntry(id) / undoJournal()
+ *   applyBatch({ create, update }, label)   several entries made and changed as ONE undo step (an import,
+ *                                    a chart put on every trade of a day). Resolves the new entries' ids.
  *   saveConfig(recipe)               change the JournalConfig (lists, accounts, rules, profile, saved views).
  *   setUi(patch) and the setters under "the lens and the arrangement": remembered, written after a pause.
- *   openEntry / openDay / openStudy / openCompare / backPage / closePages / showInLog(filters)
+ *   openEntry / openDay / openStudy / openCompare / openWalk / backPage / closePages / showInLog(filters)
  *   openSetup(section, list?) / closeSetup()   list: which word list the Lists section opens on
  *   addShots(files, target)          pictures onto an entry or the draft; role on arrival by spec 5.
+ *   registerPictureSink(sink)        a view that takes pasted, dropped and snapshot pictures itself while it
+ *                                    shows (the day's chart): the newest sink is asked first.
  *   attachSnapshot(meta)             the app's own chart snapshot, when the box or an entry page is open.
  *   exportCsv(ids)                   the entries given, in that order, through the save dialog.
  *   focusBox()                       caret into the inline box (it must carry data-capture-input="inline").
@@ -456,8 +460,74 @@ export async function undoJournal(): Promise<void> {
     await restoreEntry(step.id)
     return
   }
+  if (step.kind === 'batch') {
+    await undoBatch(step)
+    return
+  }
   if (!entryById(step.id)) return
   if (await updateEntry(step.id, () => step.before)) announce(`${step.label} undone.`)
+}
+
+/**
+ * Several entries in one step of the journal's undo: `create` are made new, `update` are changed.
+ * Shown at once and written in the background like any single change. Resolves the new entries'
+ * ids (in the order given) and whether every write went through; a write that failed is rolled
+ * back and said by its own toast, as for a single entry.
+ */
+export async function applyBatch(
+  batch: { create?: readonly EntryData[]; update?: ReadonlyArray<{ id: string; recipe: (data: EntryData) => EntryData }> },
+  undoLabel: string
+): Promise<{ ok: boolean; made: string[] }> {
+  const changed: Array<{ id: string; before: EntryData }> = []
+  const waits: Array<Promise<boolean>> = []
+  for (const change of batch.update ?? []) {
+    const entry = entryById(change.id)
+    if (!entry) continue
+    const next = change.recipe(entry.data)
+    if (next === entry.data) continue
+    changed.push({ id: change.id, before: entry.data })
+    waits.push(updateEntry(change.id, () => next))
+  }
+  const made = (batch.create ?? []).map((data) => createEntry(data).id)
+  for (const id of made) waits.push(whenSaved(id))
+  if (made.length > 0 || changed.length > 0) pushUndo({ kind: 'batch', label: undoLabel, made, changed })
+  const results = await Promise.all(waits)
+  return { ok: !results.includes(false), made }
+}
+
+/** Take a batch back: what it changed returns to what it was, what it made goes to Trash (quietly: one step, one word). */
+async function undoBatch(step: Extract<JournalUndo, { kind: 'batch' }>): Promise<void> {
+  for (const change of step.changed) if (entryById(change.id)) await updateEntry(change.id, () => change.before)
+  let trashCount: number | null = null
+  for (const id of step.made) {
+    if (!entryById(id)) continue
+    await whenSaved(id)
+    const lane = lanes.get(id)
+    try {
+      // Never stored (its first write failed): it only has to leave the window.
+      if (!lane || lane.stored) trashCount = (await api.trashEntry(id)).trashCount
+      removeEntry(id)
+      lanes.delete(id)
+    } catch (error) {
+      errorToast('An entry could not be taken back.', error)
+    }
+  }
+  const gone = new Set(step.made)
+  setTrades((s) => ({ pages: s.pages.filter((page) => !(page.kind === 'entry' && gone.has(page.entryId)) && !(page.kind === 'compare' && gone.has(page.pinnedId)) && page.kind !== 'walk') }))
+  if (trashCount !== null) setState({ trashCount })
+  announce(`${step.label} undone.`)
+}
+
+/** Take back the newest batch with this label wherever it lies on the stack (an import's own Undo). */
+export async function undoBatchStep(label: string): Promise<boolean> {
+  const { undo } = getTrades()
+  let at = -1
+  for (let index = undo.length - 1; index >= 0 && at < 0; index--) if (undo[index]!.kind === 'batch' && undo[index]!.label === label) at = index
+  const step = undo[at]
+  if (!step || step.kind !== 'batch') return false
+  setTrades({ undo: undo.filter((_, index) => index !== at) })
+  await undoBatch(step)
+  return true
 }
 
 /**
@@ -627,6 +697,12 @@ export function openCompare(pinnedId: string, otherIds: string[]): void {
   pushPage({ kind: 'compare', pinnedId, otherIds }, topPage()?.kind === 'compare')
 }
 
+/** Go through these entries one at a time, adding a line to each (IMPORT.md 5.3). Moving on replaces the page. */
+export function openWalk(ids: string[], index = 0): void {
+  if (ids.length === 0) return
+  pushPage({ kind: 'walk', ids, index: Math.max(0, Math.min(index, ids.length - 1)) }, topPage()?.kind === 'walk')
+}
+
 /** Back one level (the Back bar, Esc). */
 export function backPage(): void {
   setTrades((s) => (s.pages.length === 0 ? s : { pages: s.pages.slice(0, -1) }))
@@ -677,9 +753,30 @@ function withShots(data: EntryData, metas: readonly ShotMeta[]): EntryData {
   return { ...data, shots: [...data.shots, ...shots] }
 }
 
+/**
+ * A view that takes pictures itself while it is showing (the day's chart on the day page, the
+ * walk-through's trade). Returns true when it took them; the newest sink is asked first.
+ */
+export type PictureSink = (metas: readonly ShotMeta[]) => boolean
+const pictureSinks: PictureSink[] = []
+
+export function registerPictureSink(sink: PictureSink): () => void {
+  pictureSinks.push(sink)
+  return () => {
+    const at = pictureSinks.lastIndexOf(sink)
+    if (at >= 0) pictureSinks.splice(at, 1)
+  }
+}
+
+function sinkTakes(metas: readonly ShotMeta[]): boolean {
+  for (let index = pictureSinks.length - 1; index >= 0; index--) if (pictureSinks[index]!(metas)) return true
+  return false
+}
+
 /** With the journal here. Resolves how many were added. */
 function attach(metas: readonly ShotMeta[], target: ShotTarget): number {
   if (metas.length === 0) return 0
+  if (target === 'auto' && sinkTakes(metas)) return metas.length
   const top = topPage()
   const entryId = target === 'auto' ? (top?.kind === 'entry' ? top.entryId : null) : target === 'draft' ? null : target.entryId
   let before = 0
@@ -751,6 +848,8 @@ export function attachSnapshot(meta: ShotMeta): boolean {
   const top = topPage()
   const overlay = app.capture?.kind === 'logTrade'
   const inFront = app.tab === 'trades'
+  // A view that is collecting pictures (the day's chart) comes before the entry and the box.
+  if (!overlay && inFront && sinkTakes([meta])) return true
   if (!overlay && inFront && top?.kind === 'entry') {
     void attach([meta], { entryId: top.entryId })
     return true
