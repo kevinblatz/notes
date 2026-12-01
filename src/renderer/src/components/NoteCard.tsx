@@ -2,10 +2,15 @@
  * One note on the board. Controls appear only on hover or keyboard focus: a drag handle,
  * pin, and a small menu. Clicking the note opens it; links, checkboxes, images and text
  * selection keep their normal behaviour. Pinning gives a small "pressed in" pop.
+ *
+ * With "Compact cards" on (the board's `is-compact`), a card shows the note without its empty
+ * lines and cuts a long one short with a fade. That is all done in the style sheet, on what is
+ * rendered here either way: nothing is measured and nothing is left out of the document.
  */
 import { useDraggable } from '@dnd-kit/core'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChartCandlestick, ChevronsDownUp, ChevronsUpDown, Ellipsis, GripVertical, Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
 import { memo, useCallback, useEffect, useRef, useState, type AnimationEvent, type KeyboardEvent, type MouseEvent } from 'react'
+import { hasPicture } from '@shared/compactCard'
 import { noteLabel } from '@shared/content'
 import type { MoveDirection } from '@shared/layout'
 import type { Note } from '@shared/types'
@@ -198,12 +203,16 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
           </button>
         </p>
       ) : (
-        <NoteContent
-          doc={note.content}
-          onToggleTask={(index, checked) => toggleTask(note.id, index, checked)}
-          onOpenLink={(href) => void api.openExternal(href)}
-          onOpenImage={openImagePreview}
-        />
+        // The body is what a compact card cuts short (in the style sheet); a note with a picture
+        // is given more room, so the picture and the words under it both show.
+        <div className={hasPicture(note.content) ? 'note-body has-picture' : 'note-body'}>
+          <NoteContent
+            doc={note.content}
+            onToggleTask={(index, checked) => toggleTask(note.id, index, checked)}
+            onOpenLink={(href) => void api.openExternal(href)}
+            onOpenImage={openImagePreview}
+          />
+        </div>
       )}
       {note.tags.length > 0 ? (
         <div className="note-tags">

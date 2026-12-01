@@ -64,6 +64,7 @@ export function Board({ hidden }: { hidden: boolean }) {
   const pins = useStore((s) => s.pins)
   const spotlight = useStore((s) => s.spotlight)
   const ready = useStore((s) => s.ready)
+  const compact = useStore((s) => s.prefs.compactCards)
 
   const scroller = useRef<HTMLDivElement>(null)
   const board = useRef<HTMLDivElement>(null)
@@ -290,7 +291,7 @@ export function Board({ hidden }: { hidden: boolean }) {
       >
         <div
           ref={board}
-          className={`board${wide ? ' is-wide' : ' is-stacked'}${drag ? ' is-dragging' : ''}${empty ? ' is-empty' : ''}`}
+          className={`board${wide ? ' is-wide' : ' is-stacked'}${compact ? ' is-compact' : ''}${drag ? ' is-dragging' : ''}${empty ? ' is-empty' : ''}`}
           data-testid="board"
           onPointerDown={onPointerDown}
           onClick={onClick}

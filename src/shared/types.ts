@@ -133,6 +133,11 @@ export interface Preferences {
   spellcheck: boolean
   /** Words added to the spelling dictionary with "Add to dictionary": never underlined or changed. */
   spellingWords: string[]
+  /**
+   * On the board, a card leaves out a note's empty lines and cuts a long note short with a fade.
+   * Only how the card is drawn: the note itself is never changed. Off shows every card whole.
+   */
+  compactCards: boolean
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -157,7 +162,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   riskCents: null,
   riskUnit: 'points',
   spellcheck: true,
-  spellingWords: []
+  spellingWords: [],
+  compactCards: true
 }
 
 export interface ShortcutStatus {

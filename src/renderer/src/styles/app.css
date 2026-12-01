@@ -408,19 +408,29 @@ kbd {
   pointer-events: none;
 }
 
+/*
+ * A card's own colour, as a value of its own: the fade at the foot of a cut card (below) is
+ * drawn in it, so it has to follow the card through hover and the spotlight, step for step.
+ */
+@property --card {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
 .note {
+  --card: var(--sheet);
   position: relative;
   grid-column: 1 / -1;
   min-width: 0;
   padding: 13px 18px 14px;
-  background: var(--sheet);
+  background: var(--card);
   border-radius: var(--radius);
   cursor: var(--cursor-pointer);
   user-select: text;
-  transition: background-color 120ms var(--ease);
+  transition: --card 120ms var(--ease);
 }
 .note:hover {
-  background: var(--sheet-hover);
+  --card: var(--sheet-hover);
 }
 .note:focus-visible {
   outline-offset: 2px;
@@ -484,6 +494,7 @@ kbd {
   position: absolute;
   top: 9px;
   right: 10px;
+  z-index: 1;
   color: var(--accent);
 }
 .note:hover .note-pin-mark,
@@ -541,11 +552,11 @@ kbd {
   0%,
   35% {
     box-shadow: 0 0 0 2px var(--accent);
-    background: color-mix(in srgb, var(--accent) 9%, var(--sheet));
+    --card: color-mix(in srgb, var(--accent) 9%, var(--sheet));
   }
   100% {
     box-shadow: 0 0 0 2px transparent;
-    background: var(--sheet);
+    --card: var(--sheet);
   }
 }
 
@@ -767,6 +778,93 @@ kbd {
 .note-image[data-missing] .note-image-missing,
 .image-missing {
   display: block;
+}
+
+/* ------------------------------------------------------------------ compact cards */
+
+/*
+ * "Compact cards" (Settings, on unless switched off): on the board a card shows the note
+ * without its air and cuts a long note short. All of it is here, in the style sheet, on the
+ * very same elements a roomy card has: nothing is measured, nothing observes anything, and the
+ * note is not touched. Opening a note shows it as written.
+ *
+ *  - What NoteContent marked `is-gap` (empty lines, the extra line breaks of a run) is not shown.
+ *  - What is left sits close: one small, even space between blocks, a little more over a heading.
+ *  - The body is cut at about nine lines of text. A note with a picture gets more, and its
+ *    pictures are kept low, so the picture and the words both show.
+ */
+.board.is-compact .note-body {
+  --card-line: calc(var(--note-size) * 1.55);
+  --card-cut: calc(var(--card-line) * 9.5);
+  --card-fade: calc(var(--card-line) * 2.6);
+  max-height: var(--card-cut);
+  /* Cut, not scrolled: "clip" can never be scrolled by a selection, a focus or a search. */
+  overflow-x: visible;
+  overflow-y: clip;
+}
+.board.is-compact .note-body.has-picture {
+  --card-cut: calc(var(--card-line) * 14);
+}
+.board.is-compact .prose {
+  position: relative;
+}
+/*
+ * The fade at the foot of a cut card. It is as tall as the text is long: nothing at all while
+ * the whole note fits (its height works out below zero), growing with what is hidden up to its
+ * full height. So a note that fits is never dimmed, and nothing has to find out which is which.
+ */
+.board.is-compact .note-body > .prose::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% - var(--card-cut));
+  height: clamp(0px, calc((100% - var(--card-cut)) * 3), var(--card-fade));
+  background: linear-gradient(to bottom, transparent, var(--card) 86%);
+  pointer-events: none;
+}
+
+.board.is-compact .prose .is-gap {
+  display: none;
+}
+.board.is-compact .prose > * {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+/* Every block but the first one shown (the ones before it may be hidden gaps). */
+.board.is-compact .prose > :not(.is-gap) ~ :not(.is-gap) {
+  margin-top: 0.3em;
+}
+.board.is-compact .prose > :not(.is-gap) ~ :is(h1, h2, h3) {
+  margin-top: 0.6em;
+}
+.board.is-compact .prose > :not(.is-gap) ~ hr {
+  margin-top: 0.7em;
+  margin-bottom: 0.4em;
+}
+.board.is-compact .prose :is(li, blockquote, li > div) > :is(p, ul, ol, blockquote, pre, h1, h2, h3) {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+.board.is-compact .prose :is(blockquote, li > div) > :not(.is-gap) ~ :not(.is-gap),
+.board.is-compact .prose li > :not(.is-gap) ~ :not(.is-gap) {
+  margin-top: 0.12em;
+}
+.board.is-compact .prose li:not(.is-gap) ~ li:not(.is-gap) {
+  margin-top: 0.08em;
+}
+/* A picture is shown whole and kept low: never wider than the note made it, never tall. */
+.board.is-compact .prose > .note-image {
+  margin-bottom: 0.45em;
+}
+.board.is-compact .note-image-button {
+  width: fit-content;
+  max-width: 100%;
+}
+.board.is-compact .note-image img {
+  width: auto;
+  max-width: 100%;
+  max-height: calc(var(--note-size) * 1.55 * 6.5);
 }
 
 /* ------------------------------------------------------------------ focused note */
