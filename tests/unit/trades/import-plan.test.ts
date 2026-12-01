@@ -99,7 +99,7 @@ describe('a new entry from a file’s trade', () => {
       imported: { source: 'tradovate', at: NOW, contract: 'MESZ6', trades: [{ account: A1, key: `${A1}|MES|long|2026-12-01T14:38:07Z` }], tIn: at(8, 7), tOut: at(27, 12) }
     })
     // 8.5 points × $5 × 2 = $85.00, less $2.48 of fees.
-    expect(data.legs).toEqual([{ id: 'leg-new-1', accountId: 'acct-eval-1', unnamed: null, contracts: 2, instrument: null, status: 'taken', netCents: 8252, netFrom: 'file', feesCents: 248 }])
+    expect(data.legs).toEqual([{ id: 'leg-new-1', accountId: 'acct-eval-1', unnamed: null, contracts: 2, instrument: null, status: 'taken', netCents: 8252, netFrom: 'file', feesCents: 248, feesFrom: 'file' }])
     expect(legNet(data.legs[0]!, data)).toEqual({ cents: 8252, beforeFees: false, basis: 'typed' })
   })
 
@@ -141,7 +141,7 @@ describe('a new entry from a file’s trade', () => {
 
   it('leaves the account unnamed (one account) while no journal account claims the file’s name', () => {
     const data = entryFromTrades([trade!], baseJournal(), options())
-    expect(data.legs).toEqual([{ id: 'leg-new-1', accountId: null, unnamed: { count: 1, kind: null, firm: null }, contracts: 2, instrument: null, status: 'taken', netCents: 8252, netFrom: 'file', feesCents: 248 }])
+    expect(data.legs).toEqual([{ id: 'leg-new-1', accountId: null, unnamed: { count: 1, kind: null, firm: null }, contracts: 2, instrument: null, status: 'taken', netCents: 8252, netFrom: 'file', feesCents: 248, feesFrom: 'file' }])
     expect(accountIdOf(A1, baseJournal())).toBeNull()
     expect(accountIdOf(` ${A1.toLowerCase()} `, config())).toBe('acct-eval-1')
     expect(accountIdOf('', config())).toBeNull()
@@ -312,7 +312,7 @@ describe('the plan', () => {
     // The Fills report brought fees: the numbers differ.
     expect(again.counts).toEqual({ new: 0, fills: 0, joins: 0, refresh: 3, same: 0 })
     expect(again.entries.map((e) => e.line.note)).toEqual(['Updates its numbers', 'Updates its numbers', 'Updates its numbers'])
-    expect(again.entries[0]!.data.legs).toEqual([{ ...entries[0]!.data.legs[0]!, netCents: 14000 - 124, feesCents: 124 }])
+    expect(again.entries[0]!.data.legs).toEqual([{ ...entries[0]!.data.legs[0]!, netCents: 14000 - 124, feesCents: 124, feesFrom: 'file' }])
     expect(again.entries[0]!.data.imported).toEqual({ ...entries[0]!.data.imported!, at: NOW })
     expect(planImport([file(day().map((f) => ({ ...f, feeCents: 62 * f.qty })), [], 'fills')], { entries: applied(entries, again), config: made }, options()).counts.same).toBe(3)
   })
@@ -376,7 +376,7 @@ describe('the plan', () => {
     // Its leg gets its exact numbers (27.75 points × $5 less $1.24), in place; the first account's leg and the entry's numbers stay.
     expect(first.data.legs).toEqual([
       entries[0]!.data.legs[0],
-      { id: entries[0]!.data.legs[1]!.id, accountId: 'acct-pa-1', unnamed: null, contracts: 1, instrument: null, status: 'taken', netCents: 13875 - 124, netFrom: 'file', feesCents: 124 }
+      { id: entries[0]!.data.legs[1]!.id, accountId: 'acct-pa-1', unnamed: null, contracts: 1, instrument: null, status: 'taken', netCents: 13875 - 124, netFrom: 'file', feesCents: 124, feesFrom: 'file' }
     ])
     expect(first.data).toMatchObject({ entryPrice: 738000, entryMin: 578, imported: { at: NOW, tIn: at(8, 7), trades: [{ account: A1 }, { account: A3, key: `${A3}|MES|long|2026-12-01T14:38:08Z` }] } })
     // Then both files are already here.
