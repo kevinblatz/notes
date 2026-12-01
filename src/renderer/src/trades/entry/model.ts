@@ -128,7 +128,7 @@ export function headlineOfEntry(entry: Entry, ctx: Pick<QueryContext, 'config' |
 
 // ---------------------------------------------------------------- pictures
 
-export const ROLE_NAMES: Record<ShotRole, string> = { htf: 'HTF', before: 'Before', entry: 'Entry', exit: 'Exit', after: 'After' }
+export const ROLE_NAMES: Record<ShotRole, string> = { htf: 'HTF', before: 'Before', entry: 'Entry', exit: 'Exit', after: 'After', morning: 'Before the open', chart: 'The day’s chart' }
 
 /** The pictures in the order the filmstrip walks them: by role (HTF to After), then as added. */
 export function orderedShots(shots: readonly Shot[]): Shot[] {
@@ -137,7 +137,7 @@ export function orderedShots(shots: readonly Shot[]): Shot[] {
 
 /** How many pictures each role holds. */
 export function roleCounts(shots: readonly Shot[]): Record<ShotRole, number> {
-  const counts: Record<ShotRole, number> = { htf: 0, before: 0, entry: 0, exit: 0, after: 0 }
+  const counts: Record<ShotRole, number> = { htf: 0, before: 0, entry: 0, exit: 0, after: 0, morning: 0, chart: 0 }
   for (const shot of shots) counts[shot.role] += 1
   return counts
 }

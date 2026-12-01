@@ -308,6 +308,8 @@ export function groupKeysOf(entry: Entry, dim: Dimension, ctx: QueryContext): st
       return [data.shots.length > 0 ? 'yes' : 'no']
     case 'noted':
       return [isNoted(data) ? 'yes' : 'no']
+    case 'starred':
+      return [data.starredAt != null ? 'yes' : 'no']
     case 'tell':
       return unique([...(ctx.tells.get(entry.id) ?? [])])
   }
@@ -686,6 +688,7 @@ function fixedOrder(dim: Dimension, config: JournalConfig): readonly string[] | 
     case 'reviewed':
     case 'pictures':
     case 'noted':
+    case 'starred':
       return ['yes', 'no']
     case 'tell':
       return TELLS

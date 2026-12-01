@@ -165,6 +165,7 @@ export function periodLabel(period: Period, today: DayKey): string {
 }
 
 const DIMENSION_NAMES: Record<Dimension, string> = {
+  starred: 'Starred',
   day: 'Day',
   week: 'Week',
   month: 'Month',

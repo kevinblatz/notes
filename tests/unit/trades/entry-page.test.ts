@@ -97,7 +97,7 @@ describe('pictures', () => {
 
   it('walks by role, HTF to After, then as added', () => {
     expect(orderedShots(shots).map((item) => item.id)).toEqual(['h', 'e', 'e2', 'a'])
-    expect(roleCounts(shots)).toEqual({ htf: 1, before: 0, entry: 2, exit: 0, after: 1 })
+    expect(roleCounts(shots)).toEqual({ htf: 1, before: 0, entry: 2, exit: 0, after: 1, morning: 0, chart: 0 })
   })
 
   it('shows the picture asked for, else the first of its role, else the first', () => {

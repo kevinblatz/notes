@@ -11,6 +11,7 @@
  * Numbers are integers: prices and points in hundredths, money in cents, R in hundredths.
  */
 import type { InstrumentKey } from '../risk'
+import type { ChartFit } from './chart/types'
 
 /** 'YYYY-MM-DD': a trading day on the journal's clock (New York unless changed). Sunday evening belongs to Monday. */
 export type DayKey = string
@@ -128,6 +129,8 @@ export type Dimension =
   | 'outcome' | 'mark' | 'plan' | 'rule' | 'state' | 'mistake' | 'kind' | 'reviewed' | 'tell' | 'pictures'
   /** 'yes' | 'no': has words, a setup, a confluence, a state or a mistake. */
   | 'noted'
+  /** 'yes' | 'no': he starred it. */
+  | 'starred'
 
 export interface Filter {
   dim: Dimension
@@ -189,6 +192,12 @@ export interface Profile {
    * stop order gets it as a default stop distance (dim, replaced by anything typed or read), so it has an R.
    */
   usualStop?: { sp: Hundredths | null; nq: Hundredths | null }
+  /** Commission and fees for one contract, one side, per market: a file without fees gets them from here (DAY.md 3). */
+  feePerSide?: Partial<Record<InstrumentKey, Cents>>
+  /** false or missing: the plan (his rules) is shown nowhere. */
+  trackRules?: boolean
+  /** The journal's clock was compared with this computer's once (DAY.md 5.11). */
+  clockChecked?: boolean
 }
 
 /** What importing remembers (docs/trade-journal/IMPORT.md). */
@@ -233,13 +242,17 @@ export interface JournalConfig {
 
 // ---------------------------------------------------------------- an entry
 
-export type EntryKind = 'trade' | 'run'
+/** 'day' is a trading day's own record (DAY.md 3): never a trade, kept out of every list and figure. */
+export type EntryKind = 'trade' | 'run' | 'day'
 export type Direction = 'long' | 'short'
 export type Bias = 'bullish' | 'bearish' | 'neutral'
 export type Outcome = 'win' | 'loss' | 'breakeven'
 export type Phase = 'before' | 'during' | 'after'
-export type ShotRole = 'htf' | 'before' | 'entry' | 'exit' | 'after'
+export type ShotRole = 'htf' | 'before' | 'entry' | 'exit' | 'after' | 'morning' | 'chart'
+/** The roles a trade's picture can have, in the order they are offered. */
 export const SHOT_ROLES: readonly ShotRole[] = ['htf', 'before', 'entry', 'exit', 'after']
+/** The roles of a day record's pictures: before the open, and the day's chart. */
+export const DAY_SHOT_ROLES: readonly ShotRole[] = ['morning', 'chart']
 /** Shown as: followed / not this time / did not apply. null: not answered (unknown, never counted as broken). */
 export type RuleAnswer = 'followed' | 'broken' | 'na'
 
@@ -328,6 +341,16 @@ export interface Shot {
   caption: string
   width: number | null
   height: number | null
+  /** How the picture's pixels map to prices and moments (IMPORT.md 4), when it is a chart that was read or set by hand. */
+  chart?: ChartFit | null
+}
+
+/** A day record's own notes (DAY.md 3). */
+export interface DayNotes {
+  /** Before the open: his plan or bias, free text. */
+  morning: string
+  /** Every write-up of the day exactly as typed, oldest first. Never edited by the journal. */
+  writeUps: Array<{ id: string; at: number; text: string }>
 }
 
 export type HeadingKey = 'saw' | 'why' | 'happened' | 'felt' | 'lesson' | 'also'
@@ -436,6 +459,12 @@ export interface EntryData {
   origins: Partial<Record<ScalarField, Origin>>
   /** Set when the entry's numbers came from the platform's file; missing or null otherwise. */
   imported?: ImportMark | null
+  /** When he starred it (ms); missing or null: not starred. */
+  starredAt?: number | null
+  /** A few words of his naming the trade (at most 80 characters). */
+  label?: string
+  /** On a day record only. */
+  dayNotes?: DayNotes | null
 }
 
 /**
@@ -443,7 +472,7 @@ export interface EntryData {
  * carry no origin: they are facts, and the paragraph reader never overwrites a value without one.
  */
 export interface ImportMark {
-  source: 'tradovate'
+  source: 'tradovate' | 'tradesyncer'
   /** When a file last supplied it (ms). */
   at: number
   /** The contract as the file names it ("MESZ6"). */

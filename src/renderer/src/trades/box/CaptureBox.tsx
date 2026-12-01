@@ -441,7 +441,9 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
     field.current?.focus({ preventScroll: true })
   }
 
-  const shownKind = receipt ? entry?.data.kind ?? 'trade' : kind ?? 'trade'
+  // The box only ever holds a trade or a run (a day record is never typed here).
+  const receiptKind = entry?.data.kind === 'run' ? 'run' : 'trade'
+  const shownKind = receipt ? receiptKind : kind ?? 'trade'
   const chooseKind = (next: 'trade' | 'run'): void => {
     if (receipt) void updateEntry(receipt.id, (data) => setKindByHand(data, next, config$()), { undoLabel: next === 'run' ? 'Log as several trades' : 'Log as one trade' })
     else setKind(next)

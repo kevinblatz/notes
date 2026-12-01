@@ -55,7 +55,7 @@ const ANSWERS: ReadonlyArray<{ value: RuleAnswer; label: string }> = [
   { value: 'na', label: 'Did not apply' }
 ]
 
-const ROLE_NAMES: Record<Shot['role'], string> = { htf: 'HTF', before: 'Before', entry: 'Entry', exit: 'Exit', after: 'After' }
+const ROLE_NAMES: Record<Shot['role'], string> = { htf: 'HTF', before: 'Before', entry: 'Entry', exit: 'Exit', after: 'After', morning: 'Before the open', chart: 'The day’s chart' }
 
 /** The reader's fields in one sentence, read with his lists (nothing is filled: this only looks). */
 function sentenceFields(config: JournalConfig, loggedAt: number): SentenceFields {
