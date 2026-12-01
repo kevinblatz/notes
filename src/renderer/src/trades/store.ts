@@ -9,6 +9,12 @@
  *                       an entry changes, so lists memoised on it stay put while he types in the box.
  *   draft               the unsent text and pictures of the box: a real stored entry (`data.draft`),
  *                       at most one, kept out of `entries` so that typing never recomputes a list.
+ *   days                each trading day's own record (EntryData.kind 'day': his words about the day, its pictures,
+ *                       its notes), by day. Real stored entries, kept out of `entries` as the draft is, so no list,
+ *                       count or figure ever holds one. Read with select.ts `useDayRecord`, change with
+ *                       actions.ts `updateDay`.
+ *   dayExtras           further records of a day that already has one (a backup brought a second): the oldest is
+ *                       the day's; the others wait here until the day's next change adds their words and pictures.
  *   config              the JournalConfig, `config.ui` included (view, lens, arrangement, tint, stats page).
  *   pages               the pages open over the strip, the one showing last. Empty: the strip's view shows.
  *   setup               the Journal setup sheet's open section, or null.
@@ -21,7 +27,8 @@
  */
 import { create } from 'zustand'
 import { defaultJournalConfig } from '@shared/trades/defaults'
-import type { DayKey, Entry, EntryData, JournalConfig } from '@shared/trades/types'
+import { MAX_PARAGRAPH, MAX_SHOTS, MAX_WRITE_UPS, emptyDayNotes } from '@shared/trades/sanitize'
+import type { DayKey, DayNotes, Entry, EntryData, JournalConfig } from '@shared/trades/types'
 
 /** A page over the strip, in the note editor's Back-bar pattern. */
 export type TradesPage =
@@ -45,8 +52,22 @@ export type JournalUndo =
   | { kind: 'trash'; id: string; label: string }
   /** An entry changed: undo saves the earlier data back ("Filled 10 from your words", "Name them", bulk changes). */
   | { kind: 'data'; id: string; before: EntryData; label: string }
-  /** Several entries made or changed in one go (an import, a chart put on every trade of a day): undo takes all of it back. */
-  | { kind: 'batch'; label: string; made: string[]; changed: Array<{ id: string; before: EntryData }> }
+  /**
+   * Several entries made or changed in one go (an import, a day's write-up placed on its trades):
+   * undo takes all of it back. `clock` is set when the same step changed the journal's clock
+   * (actions.ts `switchClock`): undo puts the clock and the windows back as well.
+   */
+  | { kind: 'batch'; label: string; made: string[]; changed: Array<{ id: string; before: EntryData }>; clock?: ClockChange }
+
+/** A change of the journal's clock, as its undo needs it. */
+export interface ClockChange {
+  from: string
+  to: string
+  /** The moment the windows were moved at (the two clocks' difference on that day). */
+  at: number
+  /** `profile.clockChecked` as it was before. */
+  wasChecked: boolean | undefined
+}
 
 export const MAX_JOURNAL_UNDO = 30
 
@@ -56,6 +77,10 @@ export interface TradesState {
   loadError: string | null
   entries: Record<string, Entry>
   draft: Entry | null
+  /** Each day's own record, by trading day. Never in `entries`. */
+  days: Record<DayKey, Entry>
+  /** Other records of a day that has one already, oldest first: added to the day's on its next change. */
+  dayExtras: Record<DayKey, Entry[]>
   config: JournalConfig
   pages: TradesPage[]
   setup: SetupSection | null
@@ -73,6 +98,8 @@ function emptyState(): TradesState {
     loadError: null,
     entries: {},
     draft: null,
+    days: {},
+    dayExtras: {},
     // Only until the stored config arrives; nothing is drawn from it before `loaded`.
     config: defaultJournalConfig(),
     pages: [],
@@ -100,7 +127,76 @@ export function topPage(state: TradesState = getTrades()): TradesPage | null {
   return state.pages[state.pages.length - 1] ?? null
 }
 
-/** An entry by id, the draft included; null when it is not here (trashed, or never was). */
+const dayIds = new WeakMap<Record<DayKey, Entry>, Map<string, Entry>>()
+
+/** A day's own record by its entry id; null when the id is not one. */
+export function dayRecordById(id: string, state: TradesState = getTrades()): Entry | null {
+  let byId = dayIds.get(state.days)
+  if (!byId) {
+    byId = new Map(Object.values(state.days).map((record) => [record.id, record]))
+    dayIds.set(state.days, byId)
+  }
+  return byId.get(id) ?? null
+}
+
+/**
+ * Anything stored by id: an entry, the draft, or a day's own record (so the same actions change
+ * all three). Null when it is not here (trashed, or never was). A view that lists or counts
+ * trades never starts from here: it reads `entries` through select.ts.
+ */
 export function entryById(id: string, state: TradesState = getTrades()): Entry | null {
-  return state.entries[id] ?? (state.draft?.id === id ? state.draft : null)
+  return state.entries[id] ?? (state.draft?.id === id ? state.draft : dayRecordById(id, state))
+}
+
+// ---------------------------------------------------------------- day records (pure)
+
+/** Older first; two made at the same moment by id, so the choice is the same on every load. */
+const olderFirst = (a: Entry, b: Entry): number => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+
+/**
+ * The day records of a journal, one per day: when a day has several (a backup brought a second),
+ * the oldest is the day's and the others are its extras, oldest first.
+ */
+export function splitDayRecords(records: readonly Entry[]): Pick<TradesState, 'days' | 'dayExtras'> {
+  const days: Record<DayKey, Entry> = {}
+  const dayExtras: Record<DayKey, Entry[]> = {}
+  for (const record of [...records].sort(olderFirst)) {
+    const day = record.data.day
+    if (!(day in days)) days[day] = record
+    else (dayExtras[day] ??= []).push(record)
+  }
+  return { days, dayExtras }
+}
+
+/** `addition` after `words` as a new paragraph; nothing when the words already hold it. */
+function appended(words: string, addition: string): string {
+  if (addition.trim() === '' || words.includes(addition.trim())) return words
+  return words.trim() === '' ? addition : `${words.replace(/\s+$/, '')}\n\n${addition}`
+}
+
+/**
+ * A day's record with another record of the same day added to it: the other's words about the
+ * day and its plan as new paragraphs, its write-ups in time order, its pictures after the day's
+ * own. Nothing is added twice (the same words, the same write-up, the same picture), so adding
+ * the same record again changes nothing. Null when it does not fit (a paragraph, the pictures or
+ * the write-ups would pass what an entry may hold): the other record is then left as it is,
+ * because nothing of his may be cut.
+ */
+export function mergeDayData(day: EntryData, other: EntryData): EntryData | null {
+  const mine: DayNotes = day.dayNotes ?? emptyDayNotes()
+  const theirs: DayNotes = other.dayNotes ?? emptyDayNotes()
+  const rawText = appended(day.rawText, other.rawText)
+  const morning = appended(mine.morning, theirs.morning)
+  const writeUps = [...mine.writeUps]
+  for (const item of theirs.writeUps) if (!writeUps.some((held) => held.id === item.id || held.text === item.text)) writeUps.push(item)
+  writeUps.sort((a, b) => a.at - b.at)
+  const shots = [...day.shots]
+  for (const shot of other.shots) {
+    if (shots.some((held) => held.attachmentId === shot.attachmentId && held.role === shot.role)) continue
+    // Two records made on different computers may have given a picture the same id.
+    shots.push(shots.some((held) => held.id === shot.id) ? { ...shot, id: `${shot.id}-${shots.length}`.slice(0, 64) } : shot)
+  }
+  if (rawText.length > MAX_PARAGRAPH || morning.length > MAX_PARAGRAPH || writeUps.length > MAX_WRITE_UPS || shots.length > MAX_SHOTS) return null
+  const same = rawText === day.rawText && morning === mine.morning && writeUps.length === mine.writeUps.length && shots.length === day.shots.length
+  return same ? day : { ...day, rawText, shots, dayNotes: { morning, writeUps } }
 }

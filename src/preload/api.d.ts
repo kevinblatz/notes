@@ -63,8 +63,11 @@ export interface TnApi {
   exportBackup(): Promise<ExportResult>
   inspectBackup(): Promise<ImportPreview | { error: string } | null>
   runImport(token: string, mode: ImportMode): Promise<ImportResult>
-  /** Every live journal entry (drafts included) and the journal's config. Asked for on first use of the Trades tab. */
-  loadJournal(): Promise<JournalSnapshot>
+  /**
+   * Every live journal entry (drafts and day records included) and the journal's config. Asked for on
+   * first use of the Trades tab. `zone` is this computer's clock: a new journal starts on it.
+   */
+  loadJournal(zone?: string): Promise<JournalSnapshot>
   /** Store the config. An account an entry still has a leg on is kept and named in `keptAccountIds`. */
   saveJournalConfig(config: JournalConfig): Promise<SaveConfigResult>
   /** Store a new entry under an id made here (crypto.randomUUID()). The data comes back as stored. */

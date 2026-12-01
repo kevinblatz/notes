@@ -23,6 +23,7 @@ import {
   sanitizeTitle
 } from '@shared/content'
 import { insertNote, normalizeLayout, removeNote, restoreAt, trashOriginOf } from '@shared/layout'
+import { defaultJournalConfig } from '@shared/trades/defaults'
 import { entryAttachmentIds, isEmptyEntry, isRowId, MAX_ACCOUNTS, sanitizeEntryData, sanitizeJournalConfig } from '@shared/trades/sanitize'
 import type { Account, AccountGroup, CreateEntryInput, Entry, EntryData, JournalConfig, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
 import type {
@@ -187,6 +188,8 @@ interface TradeRow {
 
 /** The settings row that holds the journal's config (JournalConfig), apart from `preferences`. */
 const JOURNAL_SETTING = 'journal'
+/** Set once the journal has been opened by 0.3.0 or later: its home (the calendar) was put in place then. */
+const JOURNAL_HOME_SETTING = 'journalHome'
 
 export interface DbOptions {
   now?: () => number
@@ -631,6 +634,31 @@ export class NotesDb {
   /** The journal's config. What is missing or unreadable is what a new journal starts with. */
   getJournalConfig(): JournalConfig {
     return sanitizeJournalConfig(this.getSetting<unknown>(JOURNAL_SETTING))
+  }
+
+  /**
+   * The Trades tab is being opened. Two things happen here, each once in a journal's life:
+   *
+   *   A NEW journal (no stored config and no entry, live or trashed) starts on this computer's
+   *   clock, with the sessions and killzones at their New York hours (DAY.md 3), and is stored at
+   *   once so its clock never moves with the computer afterwards. A journal that already holds
+   *   entries keeps the clock it was written on.
+   *
+   *   A journal of before 0.3.0 that was last left on the list opens on the calendar this one
+   *   time (DAY.md 5.1); from then on the view he chooses is remembered as before.
+   */
+  startJournal(zone: string): void {
+    this.transaction(() => {
+      const stored = this.getSetting<unknown>(JOURNAL_SETTING)
+      const firstOpen = this.getSetting<unknown>(JOURNAL_HOME_SETTING) !== true
+      if (stored === undefined) {
+        if (this.countEntries() === 0) this.setSetting(JOURNAL_SETTING, defaultJournalConfig(zone, this.now()))
+      } else if (firstOpen) {
+        const config = sanitizeJournalConfig(stored)
+        if (config.ui.view === 'log') this.setSetting(JOURNAL_SETTING, { ...config, ui: { ...config.ui, view: 'calendar' } })
+      }
+      if (firstOpen) this.setSetting(JOURNAL_HOME_SETTING, true)
+    })
   }
 
   /** Ids of the accounts that any entry, live or trashed, has a leg on. */

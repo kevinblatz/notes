@@ -193,6 +193,24 @@ export function momentOf(day: DayKey, minutes: ClockMinutes, zone: string): numb
   return zonedMoment(at.getUTCFullYear(), at.getUTCMonth() + 1, at.getUTCDate(), Math.floor(minutes / 60), minutes % 60, 0, zone)
 }
 
+/**
+ * An entry as it reads after the journal's clock changed from one zone to another. Only what a
+ * platform's file supplied moves: an entry with an import mark gets its day and its In and Out
+ * minutes again from the mark's two moments. A value he typed over the file's stays as typed (it
+ * no longer equals what the file gives on the old clock), and an entry without a mark is his
+ * typing throughout: it comes back as the same object.
+ */
+export function reclocked<T extends Pick<EntryData, 'day' | 'entryMin' | 'exitMin' | 'imported'>>(data: T, fromZone: string, toZone: string): T {
+  const mark = data.imported
+  if (!mark) return data
+  const patch: Partial<Pick<EntryData, 'day' | 'entryMin' | 'exitMin'>> = {}
+  if (data.day === tradingDayAt(mark.tIn, fromZone)) patch.day = tradingDayAt(mark.tIn, toZone)
+  if (data.entryMin === journalClock(mark.tIn, fromZone).minutes) patch.entryMin = journalClock(mark.tIn, toZone).minutes
+  if (mark.tOut !== null && data.exitMin === journalClock(mark.tOut, fromZone).minutes) patch.exitMin = journalClock(mark.tOut, toZone).minutes
+  const same = (patch.day ?? data.day) === data.day && (patch.entryMin ?? data.entryMin) === data.entryMin && (patch.exitMin ?? data.exitMin) === data.exitMin
+  return same ? data : { ...data, ...patch }
+}
+
 /** 'YYYY-MM'. */
 export function monthKey(day: DayKey): string {
   return day.slice(0, 7)

@@ -379,8 +379,9 @@ export function registerIpc(context: IpcContext): void {
   // ---- the trade journal
 
   // Every live entry and the config in one answer. Asked for when the Trades tab is first
-  // opened, never as part of the start-up snapshot.
-  handle(IPC.loadJournal, (): JournalSnapshot => library.loadJournal())
+  // opened, never as part of the start-up snapshot. The window sends its clock's zone: a new
+  // journal starts on it (anything that is not a zone falls back to this process's own).
+  handle(IPC.loadJournal, (payload): JournalSnapshot => library.openJournal(payload))
 
   handle(IPC.saveJournalConfig, (payload): SaveConfigResult => {
     assertWritable()
