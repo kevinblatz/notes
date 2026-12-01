@@ -331,6 +331,8 @@ export interface Leg {
   netFrom: 'typed' | 'split' | 'file' | null
   /** Fees of the whole leg; null: unknown (results then read "before fees"). Never assumed zero. */
   feesCents: Cents | null
+  /** Where an imported leg's fees are from: the platform's file, or his fee per side (Profile.feePerSide). Missing: typed or unknown. */
+  feesFrom?: 'file' | 'setting'
   origin?: Origin
 }
 

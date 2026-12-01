@@ -313,6 +313,9 @@ function leg(value: unknown): Leg | null {
   const unnamedCount = u ? count(u.count, 1) : null
   if (!accountId && unnamedCount === null) return null
   const netCents = money(l.netCents)
+  const feesCents = int(l.feesCents, 0, MAX_MONEY_CENTS)
+  // Where fees came from means nothing without the fees.
+  const feesFrom = feesCents === null ? null : oneOf(l.feesFrom, ['file', 'setting'] as const)
   return withOrigin(
     {
       id,
@@ -324,7 +327,8 @@ function leg(value: unknown): Leg | null {
       netCents,
       // Where a net came from means nothing without the net.
       netFrom: netCents === null ? null : oneOf(l.netFrom, ['typed', 'split', 'file'] as const),
-      feesCents: int(l.feesCents, 0, MAX_MONEY_CENTS)
+      feesCents,
+      ...(feesFrom ? { feesFrom } : {})
     },
     l.origin
   )

@@ -73,6 +73,7 @@ export function fileNet(trade: Pick<FileTrade, 'grossCents' | 'feesCents' | 'ins
 function fileLeg(id: string, trade: FileTrade, config: Pick<JournalConfig, 'accounts' | 'profile'>): Leg {
   const accountId = accountIdOf(trade.account, config)
   const netCents = fileNet(trade, config.profile)
+  const fees = feesOf(trade, config.profile)
   return {
     id,
     accountId,
@@ -82,7 +83,8 @@ function fileLeg(id: string, trade: FileTrade, config: Pick<JournalConfig, 'acco
     status: 'taken',
     netCents,
     netFrom: netCents === null ? null : 'file',
-    feesCents: feesOf(trade, config.profile)?.cents ?? null
+    feesCents: fees?.cents ?? null,
+    ...(fees ? { feesFrom: fees.from } : {})
   }
 }
 
