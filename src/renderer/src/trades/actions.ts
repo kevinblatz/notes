@@ -76,7 +76,7 @@ import { cleanMessage, DEBOUNCE_MS, MAX_WAIT_MS } from '../state/saver'
 import { appNow, getState, setState } from '../state/store'
 import { zoneName } from './format'
 import { lastEntryWithLegs } from './select'
-import { clearTrades, entryById, getTrades, MAX_JOURNAL_UNDO, mergeDayData, setTrades, splitDayRecords, topPage, type JournalUndo, type SetupList, type SetupSection, type TradesPage, type TradesState } from './store'
+import { clearTrades, entryById, getTrades, MAX_JOURNAL_UNDO, mergeDayData, setTrades, splitDayRecords, topPage, type ImportFile, type JournalUndo, type SetupList, type SetupSection, type TradesPage, type TradesState } from './store'
 
 /** Counts resets: an answer that arrives for the journal as it was before an import is dropped. */
 let epoch = 0
@@ -958,6 +958,18 @@ export function openSetup(section: SetupSection = 'accounts', list: SetupList | 
 
 export function closeSetup(): void {
   setTrades({ setup: null, setupList: null })
+}
+
+/**
+ * Opens the import sheet (DAY.md 5.10), from anywhere: with the files to read (a drop, the
+ * Downloads line), or with none, in which case the sheet asks for them itself.
+ */
+export function openImport(files: readonly ImportFile[] = []): void {
+  setTrades({ importing: { files: [...files] } })
+}
+
+export function closeImport(): void {
+  setTrades({ importing: null })
 }
 
 // ---------------------------------------------------------------- pictures

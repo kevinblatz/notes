@@ -86,10 +86,18 @@ export interface TradesState {
   setup: SetupSection | null
   /** The list the Lists section should open on, when he came from a picker's "Edit list…"; null otherwise. */
   setupList: SetupList | null
+  /** The import sheet: null while closed; open with the files handed to it (none: it asks for them itself). */
+  importing: { files: ImportFile[] } | null
   search: string
   undo: JournalUndo[]
   saving: Record<string, true>
   failed: Record<string, true>
+}
+
+/** A platform's file as the import takes it: its name and its text. */
+export interface ImportFile {
+  name: string
+  text: string
 }
 
 function emptyState(): TradesState {
@@ -105,6 +113,7 @@ function emptyState(): TradesState {
     pages: [],
     setup: null,
     setupList: null,
+    importing: null,
     search: '',
     undo: [],
     saving: {},
