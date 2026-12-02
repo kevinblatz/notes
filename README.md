@@ -317,7 +317,9 @@ its trades in order, and a page for each trade. Everything in it stays on this c
    at once, as fast and messy as you like, and press **Enter** (**Shift + Enter** for a new line).
    Each part of what you wrote goes onto the trade it is about. A trade the file did not have is
    made from your words. One line says what happened, with **Undo**.
-5. Paste your morning charts and plan under **Before the open**, and the day's chart under it.
+5. Paste your morning charts and plan under **Before the open**. Then paste the day's TradingView
+   screenshot under it (**Ctrl + V**, drop, or choose a file): the journal reads the chart's own
+   price and time labels and draws every trade on its candles, numbered like the cards.
 
 Good to know:
 
@@ -340,6 +342,15 @@ Good to know:
 losses, and a star when a trade that day is starred. Each week's total sits on the right, and the
 month's total at the top. Click a day (or **Enter**) to open it.
 
+**The day's chart**: once read, each trade sits on its candles the way TradingView's long / short
+position tool draws one: the target and stop zones, the entry, the exit, and its tags (In, Out with
+the money, Stop, Target). Point at a trade to light its card; click it to open the trade. The line
+under the chart says what was read ("7,348 to 7,426 · 8:12 to 11:08 · chart clock UTC−6 · 11 of 11
+trades on their candles"). The picture itself is never changed. A chart it cannot read for sure is
+kept as a picture, with one line saying why and **Set the scales by hand** (drag two lines onto two
+price labels and two onto two time labels, type what they say). **Adjust** and **Remove** sit under
+every chart; a second chart (a 5-minute and a 1-minute) can be added.
+
 **A day's page**: the day's money and its accounts (click "on 4 accounts" for each one), the box,
 before the open, the day's chart, then every trade as a numbered card: time, long or short, size
 and accounts ("8 MES × 4"), in and out, points, money, a **W** / **L** / flat mark, a star, and the
@@ -347,7 +358,7 @@ start of what you wrote with its key words marked. "Go through them" walks the t
 notes yet: type a line, **Enter** saves it and opens the next. **‹ ›** (or **Alt + ← / →**) go to
 the days before and after. An old "several trades" entry offers **Split this into its trades**.
 
-**A trade's page**: its chart, large, with real zoom: the wheel zooms where you point, drag to
+**A trade's page**: the trade drawn on the day's chart (or its own pictures), large, with real zoom: the wheel zooms where you point, drag to
 move, double-click to go close or back, **+ − 0**, **Fit**, **1:1** and **Full window**. Beside it
 the money with its mark, points and R, side and size, in and out with their times and how long it
 was held, stop and target, session and killzone, and the accounts (click for each account's
@@ -367,8 +378,9 @@ press **Enter**. It is saved to today ("Saved to today · Open the day"); when t
 in, the trade it belongs to gets its numbers and keeps your words.
 
 **Study** shows your **Starred** trades on top, each on its own, so the ones you want to see again
-are one click away. Below, Study replays trades one at a time: the chart before the entry and what
-you saw, then whether you would take it again, and only then the result.
+are one click away. Below, Study replays trades one at a time: the day's chart cut at the entry
+candle (nothing after it shows) and what you saw, then whether you would take it again, and only
+then the result, drawn on the chart.
 
 **Stats** has four pages: Overview, Edge, Process and Accounts. Every figure comes from your own
 trades and says how many it rests on; under 10 trades it says "Too few trades to say". On **Edge**,
@@ -473,13 +485,16 @@ Not verified by automation, so worth a look on your own machine:
   made-up files in the same layout. If an export ever looks different, the review says which
   columns it could not find and imports nothing. To check: export a day you know well and compare
   each account's total in the review with Tradesyncer's.
+- **Reading your own chart screenshots.** Checked on one real TradingView screenshot of yours
+  (every trade of that day on its candles) and on made-up charts in many themes, fonts and sizes.
+  It only draws when it is sure; otherwise it says why and you set the scales by hand.
 - **Money figures on Windows.** They are set in Windows' own font for plain zeros; the tests run
   on Linux, where the app's own font stands in.
 
 Known limitations: the app is not code-signed (SmartScreen asks once); search does not read
 text inside screenshots; the journal reads Tradesyncer's "Orders history" export (other
-platforms' files are not read yet), and it does not draw your trades on a pasted chart yet (that
-comes next); there is no sync between computers (use Backup and import). The
+platforms' files are not read yet); a chart is read from its price and time labels, so a
+screenshot without them (cut off, or a chart of days rather than hours) is set by hand; there is no sync between computers (use Backup and import). The
 spelling checker knows US English (and accepts the common British spellings), and Organize tells
 what a sentence is about from the words in it, so now and then it may leave a stray where it was
 or move one you would have kept (one Ctrl + Z undoes it all).
