@@ -251,12 +251,10 @@ function readings(spans: readonly Span[]): string[] {
  */
 export function readLabel(grey: Grey, word: Word): Label | null {
   const { width, height, data } = grey
-  const x0 = Math.max(0, word.x0 - 3)
-  const x1 = Math.min(width - 1, word.x1 + 3)
+  let x0 = Math.max(0, word.x0 - 3)
+  let x1 = Math.min(width - 1, word.x1 + 3)
   const y0 = Math.max(0, word.y0 - 2)
   const y1 = Math.min(height - 1, word.y1 + 2)
-  const w = x1 - x0 + 1
-  const h = y1 - y0 + 1
 
   // The background is the most common brightness in the box (text never covers half of it).
   const hist = new Int32Array(256)
@@ -273,6 +271,18 @@ export function readLabel(grey: Grey, word: Word): Label | null {
   let contrast = 0
   for (let v = 0; v < 256; v++) if (hist[v]! > 0 && (v - bg) * sign > contrast) contrast = (v - bg) * sign
   if (contrast < 20) return null
+
+  // The scan joins glyphs by their edges; a thick stroke's far edge can be left out of the word
+  // (the flag of a bold 1). The box grows while its side column still holds ink.
+  const inkAt = (x: number): boolean => {
+    for (let y = y0; y <= y1; y++) if ((data[y * width + x]! - bg) * sign >= INK * contrast) return true
+    return false
+  }
+  const reach = word.bandBottom - word.bandTop + 1
+  while (x0 > 0 && word.x0 - x0 < reach && inkAt(x0)) x0--
+  while (x1 < width - 1 && x1 - word.x1 < reach && inkAt(x1)) x1++
+  const w = x1 - x0 + 1
+  const h = y1 - y0 + 1
 
   const ink = new Float32Array(w * h)
   for (let y = 0; y < h; y++) {

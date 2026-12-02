@@ -190,7 +190,10 @@ export function findWords(grey: Grey): Word[] | null {
         const overlap = Math.min(c.y1, line.bandBottom) - Math.max(c.y0, line.bandTop) + 1
         const peer = Math.abs(h - H) <= Math.max(1, 0.3 * Math.max(h, H)) && overlap >= 0.7 * Math.min(h, H)
         const mark = h <= 0.6 * H && c.y0 >= line.bandTop - 0.15 * H && c.y1 <= line.bandBottom + 0.4 * H
-        if (!peer && !mark) continue
+        // A thick stroke (bold text on a big screen) has no jumps inside it: a glyph's hole is a
+        // component of its own, inside the glyph's box.
+        const inside = c.x0 > line.x0 && c.x1 <= line.x1 && c.y0 > line.bandTop && c.y1 < line.bandBottom
+        if (!peer && !mark && !inside) continue
         joined = line
         break
       }

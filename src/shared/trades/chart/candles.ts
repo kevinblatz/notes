@@ -219,7 +219,9 @@ export function candleLattice(profile: Float32Array, start: number, places: read
   let origin = 0
   for (let i = 0; i < places.length; i++) origin += places[i]! - steps[i]! * perStep * spacing
   origin /= places.length
-  for (let i = 0; i < places.length; i++) if (Math.abs(places[i]! - (origin + steps[i]! * perStep * spacing)) > 2.5) return null
+  // The labels' ink is a few pixels off their candles on a big screen: allow a quarter spacing, at least 2.5 px.
+  const slackPx = Math.max(2.5, Math.min(0.25 * spacing, 6))
+  for (let i = 0; i < places.length; i++) if (Math.abs(places[i]! - (origin + steps[i]! * perStep * spacing)) > slackPx) return null
 
   const folded = fold(profile, start, origin, spacing, bins)
   let total = 0
