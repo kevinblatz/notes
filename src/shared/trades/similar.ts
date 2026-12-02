@@ -194,7 +194,7 @@ function resultText(data: EntryData, config: JournalConfig, unit: 'money' | 'r')
 /**
  * "Kev, this looks like your trade from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: +$480,
  * plan followed 5 of 6." Without a name it starts "This looks like". The plan is only said when
- * a rule was answered. Something he did not take has no result of his, so the line stops at what is shared.
+ * he tracks his rules and a rule was answered. Something he did not take has no result of his, so the line stops at what is shared.
  */
 export function lookAlikeLine(entry: Entry, match: LookAlike, config: JournalConfig, unit: 'money' | 'r'): string {
   const data = match.entry.data
@@ -204,6 +204,7 @@ export function lookAlikeLine(entry: Entry, match: LookAlike, config: JournalCon
   const shared = sharedText(match.shared, config)
   const opening = `${name ? `${name}, this` : 'This'} looks like ${what}${shared ? `: ${shared}` : ''}.`
   if (data.missed) return opening
-  const plan = planOf(data)
+  // The plan only when he tracks his rules (Profile.trackRules): otherwise it is shown nowhere.
+  const plan = config.profile.trackRules === true ? planOf(data) : { answered: 0, followed: 0 }
   return `${opening} That one: ${resultText(data, config, unit)}${plan.answered > 0 ? `, plan followed ${plan.followed} of ${plan.answered}` : ''}.`
 }

@@ -78,6 +78,8 @@ const press = (app: ElectronApplication, id: string): Promise<boolean> => app.ev
 const shown = (app: ElectronApplication): Promise<boolean> => app.evaluate(() => (globalThis as unknown as { __tnTest: Handle }).__tnTest.windows.isShown())
 const tab = (page: Page): Promise<string | null> => page.locator('.app').getAttribute('data-tab')
 const emptyLog = (page: Page) => page.getByTestId('log-empty')
+/** The day page's box, where a day is written (DAY.md 5.3.2). The list holds no box any more (5.5). */
+const dayBox = (page: Page) => page.getByTestId('day-box')
 const setFailSaves = (app: ElectronApplication, on: boolean): Promise<void> =>
   app.evaluate((_electron, value) => {
     ;(globalThis as unknown as { __tnTest: Handle }).__tnTest.testHooks.failSaves = value
@@ -108,14 +110,17 @@ test('the app opens on Notes; the tabs switch by click and by Ctrl+1 / Ctrl+2, a
   // The board is still mounted underneath (hidden), with its note.
   await expect(notes(page)).toHaveCount(1)
 
-  // Ctrl+N in Trades: the caret goes into the box; no note is started and none is stored.
+  // Ctrl+N in Trades: today's day page, the one place a day is written, with the caret in its box;
+  // no note is started and none is stored. Esc goes back to the list.
   await page.keyboard.press('Control+n')
-  await expect(boxInput(page)).toBeFocused()
+  await expect(page.getByTestId('day-page')).toBeVisible()
+  await expect(dayBox(page)).toBeFocused()
   await expect(focusView(page)).toHaveCount(0)
   expect(await tab(page)).toBe('trades')
   expect(await storedNotes(app)).toHaveLength(1)
   await page.keyboard.press('Escape')
-  await expect(boxInput(page)).not.toBeFocused()
+  await expect(page.getByTestId('day-page')).toHaveCount(0)
+  await expect(page.getByTestId('log')).toBeVisible()
 
   // By key, both ways.
   await page.keyboard.press('Control+1')
@@ -170,19 +175,29 @@ test('the app opens on Notes; the tabs switch by click and by Ctrl+1 / Ctrl+2, a
   expect(errors.filter((e) => !e.includes('Content Security Policy') && !e.includes('simulated disk failure'))).toEqual([])
 })
 
-test('words typed in the box are kept as a draft through a restart, and Enter stores an entry that survives one', async () => {
+test('words typed in the day’s box and in the quick box are kept through a restart; Enter places or saves them, and what it made survives one', async () => {
   const first = await start()
   await setNow(first.app, FRIDAY_MORNING)
   await openTrades(first.page)
-  await expect(emptyLog(first.page)).toContainText('Nothing logged yet')
+  await expect(emptyLog(first.page)).toContainText('No trades yet')
 
-  await boxInput(first.page).click()
+  // The day's box (Ctrl+N: today's page). Shift+Enter is a new line; nothing is placed while he types.
+  await first.page.keyboard.press('Control+n')
+  await expect(dayBox(first.page)).toBeFocused()
+  await first.page.keyboard.type('slept badly, bias short below the overnight high')
+  await first.page.keyboard.press('Shift+Enter')
+  await first.page.keyboard.type('waiting for the sweep')
+  expect(await storedLog(first.app)).toEqual([])
+  expect(await storedDays(first.app)).toEqual([])
+
+  // The quick box (the hotkey's panel): written without being asked to, a real stored entry
+  // marked as the box's draft, in no list.
+  await press(first.app, 'logTrade')
+  await expect(boxInput(first.page, 'overlay')).toBeFocused()
   await first.page.keyboard.type('long mes off the 5m fvg after the sweep')
-  // Written without being asked to: a real stored entry, marked as the box's draft, in no list.
   await expect.poll(async () => (await storedDraft(first.app))?.data.rawText).toBe('long mes off the 5m fvg after the sweep')
   expect(await storedLog(first.app)).toEqual([])
-  await expect(logRows(first.page)).toHaveCount(0)
-  // More words, then quit at once: nothing typed is lost.
+  // More words, then quit at once: nothing typed in either box is lost.
   await first.page.keyboard.type(', tp hit')
   const dataDir = first.dataDir
   await stop(first)
@@ -192,23 +207,28 @@ test('words typed in the box are kept as a draft through a restart, and Enter st
   expect(await tab(second.page)).toBe('notes')
   expect((await storedDraft(second.app))?.data).toMatchObject({ draft: true, rawText: 'long mes off the 5m fvg after the sweep, tp hit', day: FRIDAY })
   await openTrades(second.page)
-  await expect(boxInput(second.page)).toHaveValue('long mes off the 5m fvg after the sweep, tp hit')
   await expect(logRows(second.page)).toHaveCount(0)
+  await second.page.keyboard.press('Control+n')
+  await expect(dayBox(second.page)).toHaveValue('slept badly, bias short below the overnight high\nwaiting for the sweep')
 
-  // Shift+Enter is a new line; Enter saves: the draft becomes the entry (same id), holding the words as typed.
+  // Enter places the day's words: the write-up is kept whole on the day, and one line answers.
+  await second.page.keyboard.press('Control+End')
+  await second.page.keyboard.press('Enter')
+  await expect(second.page.getByTestId('day-answer')).toBeVisible()
+  await expect(dayBox(second.page)).toHaveValue('')
+  await expect.poll(async () => (await storedDays(second.app)).map((record) => record.data.dayNotes?.writeUps.map((item) => item.text))).toEqual([['slept badly, bias short below the overnight high\nwaiting for the sweep']])
+  expect(await storedLog(second.app)).toEqual([])
+
+  // The quick box holds its draft. Shift+Enter is a new line; Enter saves: the draft becomes the entry (same id), holding the words as typed.
   const draftId = (await storedDraft(second.app))!.id
-  await boxInput(second.page).click()
+  await press(second.app, 'logTrade')
+  await expect(boxInput(second.page, 'overlay')).toHaveValue('long mes off the 5m fvg after the sweep, tp hit')
   await second.page.keyboard.press('Control+End')
   await second.page.keyboard.press('Shift+Enter')
   await second.page.keyboard.type('+2r')
   await second.page.keyboard.press('Enter')
-  await expect(logRows(second.page)).toHaveCount(1)
-  // The box becomes the receipt, still holding his paragraph; Enter on the same words is Done and empties it.
-  await expect(second.page.getByTestId('receipt')).toBeVisible()
-  await expect(boxInput(second.page)).toHaveValue('long mes off the 5m fvg after the sweep, tp hit\n+2r')
-  await second.page.keyboard.press('Enter')
-  await expect(second.page.getByTestId('receipt')).toHaveCount(0)
-  await expect(boxInput(second.page)).toHaveValue('')
+  await expect(second.page.getByTestId('trade-capture').getByTestId('box-status')).toHaveText('Saved to today')
+  await expect(boxInput(second.page, 'overlay')).toHaveValue('')
   await expect.poll(async () => (await storedLog(second.app)).length).toBe(1)
   const [entry] = await storedLog(second.app)
   expect(entry!.id).toBe(draftId)
@@ -217,19 +237,18 @@ test('words typed in the box are kept as a draft through a restart, and Enter st
   expect(entry!.data.loggedAt).toBeGreaterThanOrEqual(FRIDAY_MORNING)
   expect(entry!.data.loggedAt).toBeLessThan(FRIDAY_MORNING + 60_000)
   expect(await storedDraft(second.app)).toBeNull()
-  // The defaults of a new entry: the active rules. What the words plainly say was read in.
-  expect(entry!.data.rules.length).toBeGreaterThan(0)
-  expect(entry!.data.rules.map((rule) => rule.text)).toContain('Liquidity swept first')
-  expect(entry!.data.reader.applied.length).toBeGreaterThan(0)
-  expect(entry!.data.instrument).toBe('MES')
+  // What the words plainly say was read in.
+  await expect.poll(async () => (await storedLog(second.app))[0]!.data.reader.applied.length).toBeGreaterThan(0)
+  expect((await storedLog(second.app))[0]!.data.instrument).toBe('MES')
 
   // A box emptied again leaves no draft behind.
-  await boxInput(second.page).click()
   await second.page.keyboard.type('never mind')
   await expect.poll(async () => (await storedDraft(second.app))?.data.rawText).toBe('never mind')
   await second.page.keyboard.press('Control+a')
   await second.page.keyboard.press('Delete')
   await expect.poll(() => storedDraft(second.app)).toBeNull()
+  await second.page.keyboard.press('Escape')
+  await expect(second.page.getByTestId('trade-capture')).toHaveCount(0)
   await stop(second)
 
   const third = await start({ dataDir })
@@ -238,14 +257,17 @@ test('words typed in the box are kept as a draft through a restart, and Enter st
   // The row shows what was read from his words: the market and the R.
   await expect(logRows(third.page).first()).toContainText('MES')
   await expect(logRows(third.page).first()).toContainText('+2R')
-  await expect(boxInput(third.page)).toHaveValue('')
-  // The row opens the entry's page; Esc goes back to the Log.
+  // The row opens the trade's page; Esc goes back to the list.
   await logRows(third.page).first().click()
   await expect(third.page.getByTestId('entry-page')).toBeVisible()
   await expect(third.page.getByTestId('entry-words')).toHaveText('long mes off the 5m fvg after the sweep, tp hit\n+2r')
   await third.page.keyboard.press('Escape')
   await expect(third.page.getByTestId('entry-page')).toHaveCount(0)
   await expect(third.page.getByTestId('log')).toBeVisible()
+  // The day's box is empty: its words were placed, and placed words are not offered again.
+  await third.page.keyboard.press('Control+n')
+  await expect(dayBox(third.page)).toHaveValue('')
+  expect((await storedDays(third.app)).length).toBe(1)
 })
 
 test('an entry goes to Trash and comes back: by Undo, by Ctrl+Z, and through the Trash panel', async () => {
@@ -322,7 +344,7 @@ test('an entry goes to Trash and comes back: by Undo, by Ctrl+Z, and through the
   expect((await storedTrash(app)).map((item) => item.kind)).toEqual(['note'])
 })
 
-test('the lens and the view are remembered: $ | R hides dollars, a period narrows the Log, and both survive a restart', async () => {
+test('the lens and the view are remembered: $ | R hides dollars, a period narrows the list, and both survive a restart', async () => {
   const first = await start()
   await setNow(first.app, FRIDAY_MORNING)
   await seedJournal(first.app, [
@@ -333,12 +355,16 @@ test('the lens and the view are remembered: $ | R hides dollars, a period narrow
   const { page } = first
   await openTrades(page)
   await expect(logRows(page)).toHaveCount(3)
-  await expect(page.getByTestId('log-summary')).toHaveText('3 entries · 3 account results · 2W 1L · +2.5R · +$630')
+  // What the list holds: the money set large, then the count and the tally.
+  await expect(page.getByTestId('log-summary-money')).toHaveText('+$630')
+  await expect(page.getByTestId('log-summary-text')).toHaveText('3 trades · 2 W 1 L')
   await expect(logRows(page).filter({ hasText: 'friday loser' })).toContainText('−$150')
 
   // R: no dollar figure anywhere in the tab.
   await page.getByRole('radiogroup', { name: 'Results in dollars or R' }).getByRole('radio', { name: 'R' }).click()
-  await expect(page.getByTestId('log-summary')).toHaveText('3 entries · 3 account results · 2W 1L · +2.5R')
+  await expect(page.getByTestId('log-summary-r')).toHaveText('+2.5R')
+  await expect(page.getByTestId('log-summary-money')).toHaveCount(0)
+  await expect(page.getByTestId('log-summary-text')).toHaveText('3 trades · 2 W 1 L')
   await expect(logRows(page).filter({ hasText: 'friday loser' })).toContainText('−1R')
   expect(await page.locator('#trades-view').innerText()).not.toContain('$')
 
@@ -369,7 +395,8 @@ test('the lens and the view are remembered: $ | R hides dollars, a period narrow
   await expect(second.page.getByTestId('lens-period')).toHaveText('This week')
   await second.page.getByTestId('trades-tab-log').click()
   await expect(logRows(second.page)).toHaveCount(2)
-  await expect(second.page.getByTestId('log-summary')).toHaveText('2 entries · 2 account results · 1W 1L · +1R')
+  await expect(second.page.getByTestId('log-summary-r')).toHaveText('+1R')
+  await expect(second.page.getByTestId('log-summary-text')).toHaveText('2 trades · 1 W 1 L')
 
   // The ⋯ menu opens Journal setup; Esc closes it.
   await second.page.getByTestId('trades-more').click()
@@ -423,7 +450,7 @@ test('filters in force show as chips (in the Log under its view bar, elsewhere u
   await expect.poll(async () => (await storedConfig(app)).ui.lens.filters).toEqual([])
 })
 
-test('pictures: a pasted picture goes onto the entry page showing, else into the box’s draft; the app’s own snapshot follows the same rule', async () => {
+test('pictures: a pasted picture goes onto the trade page showing, or into the quick box’s draft; the app’s own snapshot follows the same rule', async () => {
   const { app, page } = await start()
   await setNow(app, FRIDAY_MORNING)
   const [openId, scoredId] = await seedJournal(app, [wordsEntry('still open, no result'), scoredTrade('closed for a win', 200, 20_000, { loggedAt: FRIDAY_MORNING + 60_000 })])
@@ -446,9 +473,10 @@ test('pictures: a pasted picture goes onto the entry page showing, else into the
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('entry-page')).toHaveCount(0)
 
-  // With no page showing: into the box's draft, which a picture alone is enough to make.
+  // In the quick box (the hotkey's panel, over the list): into its draft, which a picture alone is enough to make.
   expect(await storedDraft(app)).toBeNull()
-  await boxInput(page).click()
+  await press(app, 'logTrade')
+  await expect(boxInput(page, 'overlay')).toBeFocused()
   await copyImageToClipboard(app, makePng(300, 200, [90, 90, 200]))
   await page.keyboard.press('Control+v')
   await expect.poll(async () => (await storedDraft(app))?.data.shots.length).toBe(1)
@@ -456,7 +484,7 @@ test('pictures: a pasted picture goes onto the entry page showing, else into the
   // Each picture is one managed image file; the entries only refer to them.
   expect(await images()).toBe(3)
 
-  // The app's own chart snapshot goes to today's session log, and onto the draft too while the box is in use.
+  // The app's own chart snapshot goes to today's session log, and onto the draft too while the panel is open.
   const chart = makePng(800, 450, [40, 160, 150]).toString('base64')
   await app.evaluate((_electron, png) => {
     ;(globalThis as unknown as { __tnTest: Handle }).__tnTest.testHooks.desktopSources = [{ id: 'window:42:0', name: 'ES1! 6,123.25 ▲ +0.35% Unnamed - Google Chrome', png }]
@@ -468,6 +496,9 @@ test('pictures: a pasted picture goes onto the entry page showing, else into the
   expect(snapshot.caption).toContain('ES1! 6,123.25')
   await expect(page.locator('.toast').filter({ hasText: 'Chart snapshot added to today’s log and to this entry' })).toBeVisible()
   await expect.poll(async () => (await storedNotes(app)).length).toBe(1)
+  // Esc closes the panel; its pictures wait on the draft.
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('trade-capture')).toHaveCount(0)
 
   // Back on Notes the snapshot goes to the log only.
   await page.keyboard.press('Control+1')
@@ -476,14 +507,50 @@ test('pictures: a pasted picture goes onto the entry page showing, else into the
   await page.waitForTimeout(400)
   expect((await storedDraft(app))!.data.shots).toHaveLength(2)
 
-  // Enter with only pictures in the box still makes an entry: a picture alone is complete.
-  await page.keyboard.press('Control+2')
-  await boxInput(page).click()
+  // Enter in the panel makes an entry holding the pictures that waited.
+  await press(app, 'logTrade')
+  await expect(boxInput(page, 'overlay')).toBeFocused()
+  await expect(page.getByTestId('trade-capture').getByTestId('box-shots').getByRole('listitem')).toHaveCount(2)
   await page.keyboard.type('two charts')
   await page.keyboard.press('Enter')
-  await expect(logRows(page)).toHaveCount(3)
   await expect.poll(async () => (await storedLog(app)).find((entry) => entry.data.rawText === 'two charts')?.data.shots.length).toBe(2)
   expect(await storedDraft(app)).toBeNull()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Control+2')
+  await expect(logRows(page)).toHaveCount(3)
+})
+
+test('a picture pasted on the day page lands on that day (before the open while it has no trades, else the day’s chart); with no day or trade showing it is not hidden anywhere', async () => {
+  const { app, page } = await start()
+  await setNow(app, FRIDAY_MORNING)
+  await seedJournal(app, [scoredTrade('a winner the day before', 200, 20_000, { day: '2026-11-26', loggedAt: FRIDAY_MORNING - 86_400_000 })])
+  await openTrades(page)
+  // Today, nothing yet: the keyboard is in the box; a pasted chart is a morning chart.
+  await page.keyboard.press('Control+n')
+  await expect(dayBox(page)).toBeFocused()
+  await copyImageToClipboard(app, makePng(320, 200, [40, 160, 150]))
+  await page.keyboard.press('Control+v')
+  await expect.poll(async () => (await storedDays(app)).flatMap((record) => record.data.shots.map((shot) => shot.role))).toEqual(['morning'])
+  await expect(page.getByTestId('day-morning-shot')).toHaveCount(1)
+  expect(await storedDraft(app)).toBeNull()
+
+  // The day before, which has a trade: the day's chart.
+  await page.getByTestId('day-previous').click()
+  await expect(page.getByTestId('day-card')).toHaveCount(1)
+  await dayBox(page).focus()
+  await page.keyboard.press('Control+v')
+  await expect.poll(async () => (await storedDays(app)).flatMap((record) => record.data.shots.map((shot) => shot.role))).toEqual(['morning', 'chart'])
+  expect(await storedDraft(app)).toBeNull()
+  await page.keyboard.press('Escape')
+
+  // The list: no day and no trade in view. Nothing is put out of sight; one line says where pictures go.
+  await expect(logRows(page)).toHaveCount(1)
+  await viewTab(page, 'log').focus()
+  await page.keyboard.press('Control+v')
+  await expect(page.locator('.toast').filter({ hasText: 'Pictures go on a day or a trade' })).toBeVisible()
+  await page.waitForTimeout(300)
+  expect(await storedDraft(app)).toBeNull()
+  expect((await storedLog(app))[0]!.data.shots).toEqual([])
 })
 
 // ---------------------------------------------------------------- budgets
@@ -562,7 +629,7 @@ async function mainTimers(app: ElectronApplication, ms = 5000): Promise<Record<s
   }, ms)
 }
 
-test('idle with the Trades tab open: no polling, no endless animation, negligible CPU (the Log, a page, and back on Notes)', async () => {
+test('idle with the Trades tab open: no polling, no endless animation, negligible CPU (the day page, the list, a trade page, and back on Notes)', async () => {
   test.setTimeout(180_000)
   const { app, page } = await start()
   await setNow(app, FRIDAY_MORNING)
@@ -591,11 +658,19 @@ test('idle with the Trades tab open: no polling, no endless animation, negligibl
     expect(main.setTimeout, `${label}: main-process setTimeout`).toBeLessThanOrEqual(3)
   }
 
-  // Words in the box, written; then nothing more happens.
-  await boxInput(page).click()
+  // Words half typed in the day's box, kept; then nothing more happens on the day page.
+  await page.keyboard.press('Control+n')
+  await expect(dayBox(page)).toBeFocused()
   await page.keyboard.type('still thinking about this one')
-  await expect.poll(async () => (await storedDraft(app))?.data.rawText).toBe('still thinking about this one')
-  await page.waitForTimeout(4000) // start-up work, the idle-time fetch of the box's code and the draft's write have finished
+  await expect(page.getByTestId('day-card')).toHaveCount(40)
+  await page.waitForTimeout(4000) // start-up work, the idle-time fetch of the word list and the page's opening have finished
+  await check('dayPage')
+
+  // The list, with the words left in the day's box.
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('day-page')).toHaveCount(0)
+  await expect(logRows(page)).toHaveCount(40)
+  await page.waitForTimeout(1500)
   await check('log')
 
   await logRows(page).first().click()
@@ -611,7 +686,7 @@ test('idle with the Trades tab open: no polling, no endless animation, negligibl
   await check('notesOverTrades')
 })
 
-test('one cursor family in Trades: no system cursor anywhere, in the Log, on a page and with a menu open', async () => {
+test('one cursor family in Trades: no system cursor anywhere, in the list, on the day page, on a trade page and with a menu open', async () => {
   const { app, page } = await start()
   await setNow(app, FRIDAY_MORNING)
   await seedJournal(app, [scoredTrade('a winner', 200, 20_000), wordsEntry('words only', { loggedAt: FRIDAY_MORNING + 60_000 })], {
@@ -648,8 +723,15 @@ test('one cursor family in Trades: no system cursor anywhere, in the Log, on a p
   expect(await cursorOf('trades-tab-calendar')).toBe(pointer)
   expect(await cursorOf('lens-accounts')).toBe(pointer)
   expect(await cursorOf('log-row')).toBe(pointer)
-  expect(await boxInput(page).evaluate((element) => getComputedStyle(element).cursor)).toBe(text)
   expect(await cursorOf('trades-strip')).toBe(arrow)
+  // The day page: the I-beam in its box, the hand on its cards.
+  await page.keyboard.press('Control+n')
+  await expect(page.getByTestId('day-page')).toBeVisible()
+  expect(await strays()).toEqual([])
+  expect(await cursorOf('day-box')).toBe(text)
+  expect(await cursorOf('day-card-open')).toBe(pointer)
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('day-page')).toHaveCount(0)
 
   // With the Accounts menu, the account picker and the custom range open.
   await page.getByTestId('lens-accounts').click()
@@ -773,12 +855,13 @@ test('at the narrowest window (420 px) nothing in Trades scrolls sideways and th
   await expect.poll(() => noSidewaysScroll(page)).toEqual([])
 })
 
-test('the three themes: gain and loss colour the mark, figures stay in ink, and Trades sits on the ground colour', async () => {
+test('the three themes: gain and loss colour the money and the W / L mark, and Trades sits on the ground colour', async () => {
   const { app, page } = await start()
   await setNow(app, FRIDAY_MORNING)
-  await seedJournal(app, [scoredTrade('a winner', 200, 20_000), scoredTrade('a loser', -100, -10_000, { loggedAt: FRIDAY_MORNING + 60_000 }), wordsEntry('no result', { loggedAt: FRIDAY_MORNING + 120_000 })])
+  const [winId, lossId, noneId] = await seedJournal(app, [scoredTrade('a winner', 200, 20_000), scoredTrade('a loser', -100, -10_000, { loggedAt: FRIDAY_MORNING + 60_000 }), wordsEntry('no result', { loggedAt: FRIDAY_MORNING + 120_000 })])
   await openTrades(page)
   await expect(logRows(page)).toHaveCount(3)
+  const rowOf = (id: string) => page.locator(`[data-testid="log-row"][data-id="${id}"]`)
 
   const setTheme = async (label: 'Charcoal' | 'Midnight' | 'Paper'): Promise<void> => {
     await page.keyboard.press('Control+,')
@@ -788,15 +871,16 @@ test('the three themes: gain and loss colour the mark, figures stay in ink, and 
     await expect(page.locator('html')).toHaveAttribute('data-theme', label.toLowerCase())
   }
   const rgb = (hex: string): string => `rgb(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)})`
+  // DAY.md 2.4: money and the mark are coloured (the text colours that pass AA on the ground); the rest stays in ink.
   const expected = {
-    Charcoal: { gain: '#6ec4bc', loss: '#f0897a', ground: '#1b1c1e', ink: '#ebe5d9', flat: '#969188' },
-    Midnight: { gain: '#6ec4bc', loss: '#f0897a', ground: '#111213', ink: '#ebe5d9', flat: '#969188' },
-    Paper: { gain: '#1f7a73', loss: '#b93a2a', ground: '#e6e3db', ink: '#25272b', flat: '#77746c' }
+    Charcoal: { gain: '#8fd9d0', loss: '#f9b3a7', ground: '#1b1c1e', ink: '#ebe5d9', flat: '#969188' },
+    Midnight: { gain: '#8fd9d0', loss: '#f9b3a7', ground: '#111213', ink: '#ebe5d9', flat: '#969188' },
+    Paper: { gain: '#125850', loss: '#8a2416', ground: '#e6e3db', ink: '#25272b', flat: '#77746c' }
   } as const
 
   for (const theme of ['Charcoal', 'Midnight', 'Paper'] as const) {
     await setTheme(theme)
-    const seen = await page.evaluate(() => {
+    const seen = await page.evaluate(([win, loss]) => {
       const style = (selector: string): CSSStyleDeclaration => getComputedStyle(document.querySelector(selector)!)
       const probe = document.createElement('div')
       document.body.append(probe)
@@ -804,13 +888,13 @@ test('the three themes: gain and loss colour the mark, figures stay in ink, and 
         probe.style.background = `var(${name})`
         return getComputedStyle(probe).backgroundColor
       }
+      const inRow = (id: string, selector: string): CSSStyleDeclaration => getComputedStyle(document.querySelector(`[data-testid="log-row"][data-id="${id}"] ${selector}`)!)
       const out = {
-        up: style('.mark.is-up').color,
-        down: style('.mark.is-down').color,
-        none: style('.mark.is-none').color,
-        figure: style('[data-testid="log-row"] .num').color,
-        figureWeight: style('[data-testid="log-row"] .num').fontWeight,
-        figureNumeric: style('[data-testid="log-row"] .num').fontVariantNumeric,
+        winMark: inRow(win!, '.result-mark').color,
+        lossMark: inRow(loss!, '.result-mark').color,
+        winMoney: inRow(win!, '.money-figure').color,
+        lossMoney: inRow(loss!, '.money-figure').color,
+        moneyNumeric: inRow(win!, '.money').fontVariantNumeric,
         ground: style('[data-testid="trades"]').backgroundColor,
         selectedTab: style('[data-testid="tab-trades"]').color,
         washes: ['--gain-wash-1', '--gain-wash-2', '--gain-wash-3', '--loss-wash-1', '--loss-wash-2', '--loss-wash-3', '--flat-wash-1', '--flat-wash-2', '--flat-wash-3'].map(wash),
@@ -821,27 +905,27 @@ test('the three themes: gain and loss colour the mark, figures stay in ink, and 
       }
       probe.remove()
       return out
-    })
+    }, [winId, lossId])
     const want = expected[theme]
-    expect(seen.up, `${theme} gain`).toBe(rgb(want.gain))
-    expect(seen.down, `${theme} loss`).toBe(rgb(want.loss))
+    expect(seen.winMark, `${theme} win mark`).toBe(rgb(want.gain))
+    expect(seen.lossMark, `${theme} loss mark`).toBe(rgb(want.loss))
+    expect(seen.winMoney, `${theme} win money`).toBe(rgb(want.gain))
+    expect(seen.lossMoney, `${theme} loss money`).toBe(rgb(want.loss))
     expect(seen.flat, `${theme} flat`).toBe(rgb(want.flat))
-    // Figures are never coloured: the same ink for the winner's and the loser's result, at weight 600, in tabular numerals.
-    expect(seen.figure, `${theme} figure`).toBe(rgb(want.ink))
-    expect(seen.figureWeight).toBe('600')
-    expect(seen.figureNumeric).toContain('tabular-nums')
+    expect(seen.moneyNumeric).toContain('tabular-nums')
     expect(seen.ground, `${theme} ground`).toBe(rgb(want.ground))
     expect(seen.selectedTab, `${theme} selected tab`).toBe(rgb(want.ink))
     // Nine washes, each a see-through tint, each different from the next step.
     expect(new Set(seen.washes).size, `${theme} washes ${seen.washes.join(' ')}`).toBe(9)
     for (const value of seen.washes) expect(value).toMatch(/^(rgba\(|color\(srgb )/)
-    // The mark says the same without colour: a different drawing for a win, a loss and no result.
-    const shapes = await page.evaluate(() => Array.from(document.querySelectorAll('[data-testid="log-row"] .mark')).map((mark) => mark.innerHTML))
-    expect(new Set(shapes).size).toBe(3)
+    // The mark says the same without colour: W and L, and nothing on a trade with no result.
+    await expect(rowOf(winId!).locator('.result-mark')).toHaveText('W')
+    await expect(rowOf(lossId!).locator('.result-mark')).toHaveText('L')
+    await expect(rowOf(noneId!).locator('.result-mark')).toHaveCount(0)
   }
 })
 
-test('the log-trade hotkey opens the box over whatever is showing; with Trades in front it puts the caret in the Log’s box', async () => {
+test('the log-trade hotkey opens the quick box over whatever is showing, the list and a trade page included, and gives the keyboard back', async () => {
   const { app, page } = await start()
   await setNow(app, FRIDAY_MORNING)
   const record = (): Promise<string | null> => app.evaluate(() => (globalThis as unknown as { __tnTest: Handle }).__tnTest.hotkeys.record.lastHandBack)
@@ -856,10 +940,11 @@ test('the log-trade hotkey opens the box over whatever is showing; with Trades i
   // Notes stays the tab in front: the box is a panel over it.
   expect(await tab(page)).toBe('notes')
   await page.keyboard.type('short nq from the 15m ob, stopped')
-  // The first Enter saves and shows the receipt in the panel; Enter again, on the same words, is Done.
+  // The first Enter saves, empties the box and answers in one line; Enter again, on the empty box, is Done.
   await page.keyboard.press('Enter')
-  await expect(page.getByTestId('trade-capture').getByTestId('receipt')).toBeVisible()
+  await expect(page.getByTestId('trade-capture').getByTestId('box-status')).toHaveText('Saved to today')
   await expect(boxInput(page, 'overlay')).toBeFocused()
+  await expect(boxInput(page, 'overlay')).toHaveValue('')
   await page.keyboard.press('Enter')
   await expect(page.getByTestId('trade-capture')).toHaveCount(0)
   await expect.poll(() => shown(app)).toBe(false)
@@ -881,24 +966,27 @@ test('the log-trade hotkey opens the box over whatever is showing; with Trades i
   await page.keyboard.press('Escape')
   await expect.poll(() => shown(app)).toBe(false)
 
-  // With Trades in front and nothing on top: no panel; the caret goes into the Log's own box, which holds the same draft.
+  // With Trades in front and nothing on top: the same panel over the list (the list holds no box), with the same draft.
   await app.evaluate(() => (globalThis as unknown as { __tnTest: Handle }).__tnTest.windows.show(true))
   await openTrades(page)
-  await expect(boxInput(page)).toHaveValue('half a thought')
   await expect(logRows(page)).toHaveCount(1)
+  await viewTab(page, 'log').focus()
   await press(app, 'logTrade')
-  await expect(boxInput(page)).toBeFocused()
-  await expect(page.getByTestId('trade-capture')).toHaveCount(0)
+  await expect(page.getByTestId('trade-capture')).toBeVisible()
+  await expect(boxInput(page, 'overlay')).toBeFocused()
+  await expect(boxInput(page, 'overlay')).toHaveValue('half a thought')
+  expect(await tab(page)).toBe('trades')
   await page.keyboard.press('Control+End')
   await page.keyboard.type(', finished')
   await page.keyboard.press('Enter')
   await expect(logRows(page)).toHaveCount(2)
   await expect.poll(async () => (await storedLog(app)).map((entry) => entry.data.rawText).sort()).toEqual(['half a thought, finished', 'short nq from the 15m ob, stopped'])
-  // Enter on the empty box is "done": the notes had the keyboard before the press, so they keep it.
+  // Enter on the empty box is "done": the window had the keyboard before the press, so it keeps it, on the list as it was.
   await page.keyboard.press('Enter')
-  await expect(boxInput(page)).not.toBeFocused()
+  await expect(page.getByTestId('trade-capture')).toHaveCount(0)
   expect(await record()).toBe('none')
   expect(await shown(app)).toBe(true)
+  await expect(viewTab(page, 'log')).toBeFocused()
 
   // With a page on top the panel opens over it, and the page is still there afterwards.
   await logRows(page).first().click()
@@ -929,12 +1017,17 @@ test('a Trades page, Journal setup or the box left open behind Notes holds nothi
     await page.keyboard.press('Escape')
     await page.keyboard.press('Control+2')
   }
-  // The caret in the box.
-  await boxInput(page).click()
+  // The caret in the day page's box.
+  await page.keyboard.press('Control+n')
+  await expect(dayBox(page)).toBeFocused()
   await page.keyboard.insertText('half a thought')
   await newNoteAndBack()
-  await expect(boxInput(page)).toHaveValue('half a thought')
-  // An entry page.
+  await expect(page.getByTestId('day-page')).toBeVisible()
+  await expect(dayBox(page)).toHaveValue('half a thought')
+  expect(await storedDays(app)).toEqual([])
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('day-page')).toHaveCount(0)
+  // A trade page.
   await logRows(page).first().click()
   await expect(page.getByTestId('entry-page')).toBeVisible()
   await newNoteAndBack()
@@ -953,15 +1046,19 @@ test('a draft write that fails keeps the newest words: the next flush (quitting)
   const first = await start()
   await setNow(first.app, FRIDAY_MORNING)
   await openTrades(first.page)
-  await boxInput(first.page).click()
+  // The quick box's draft is a stored entry: its writes can fail.
+  await press(first.app, 'logTrade')
+  await expect(boxInput(first.page, 'overlay')).toBeFocused()
   await first.page.keyboard.type('long mes at 6104')
   await expect.poll(async () => (await storedDraft(first.app))?.data.rawText).toBe('long mes at 6104')
   await setFailSaves(first.app, true)
   await first.page.keyboard.type(' stop 96')
   await expect(first.page.locator('.toast').filter({ hasText: 'What you typed could not be saved yet' })).toBeVisible()
-  // He clicks away: the box still shows what he typed, not the older stored words.
-  await first.page.getByTestId('trades-tab-log').focus()
-  await expect(boxInput(first.page)).toHaveValue('long mes at 6104 stop 96')
+  // He closes the panel and opens it again: it shows what he typed, not the older stored words.
+  await first.page.keyboard.press('Escape')
+  await expect(first.page.getByTestId('trade-capture')).toHaveCount(0)
+  await press(first.app, 'logTrade')
+  await expect(boxInput(first.page, 'overlay')).toHaveValue('long mes at 6104 stop 96')
   // The disk is back; he quits at once.
   await setFailSaves(first.app, false)
   const dataDir = first.dataDir
@@ -970,38 +1067,56 @@ test('a draft write that fails keeps the newest words: the next flush (quitting)
   expect((await storedDraft(second.app))?.data.rawText).toBe('long mes at 6104 stop 96')
 })
 
-test('the hotkey and a half-typed Log box: the caret stays in it; the panel over a page saves the same words once and the Log’s box lets them go', async () => {
+test('the hotkey over a half-typed day box: the quick box is its own, the day’s words stay where they were; the panel over a page saves its words once', async () => {
   const { app, page } = await start()
   await setNow(app, FRIDAY_MORNING)
   await seedJournal(app, [wordsEntry('short nq, stopped')])
   await openTrades(page)
-  // The caret is in the Log's box (he clicked it, then went to the chart): the hotkey keeps it there, no panel over it.
-  await boxInput(page).click()
-  await page.keyboard.type('long mes at 6104')
+  // The caret is in the day's box (he was writing the day, then went to the chart): the panel opens
+  // over the page with its own words, and never takes the day's.
+  await page.keyboard.press('Control+n')
+  await expect(dayBox(page)).toBeFocused()
+  await page.keyboard.type('bias long, waiting')
   await press(app, 'logTrade')
-  await expect(boxInput(page)).toBeFocused()
+  await expect(boxInput(page, 'overlay')).toBeFocused()
+  await expect(boxInput(page, 'overlay')).toHaveValue('')
+  await page.keyboard.type('long mes at 6104')
+  await page.keyboard.press('Escape')
   await expect(page.getByTestId('trade-capture')).toHaveCount(0)
-  // With a page on top the panel opens, holding the same words; saved there at once, they are one entry.
+  // The keyboard is back where it was, in the day's box, with the day's words untouched.
+  await expect(dayBox(page)).toBeFocused()
+  await expect(dayBox(page)).toHaveValue('bias long, waiting')
+  await expect.poll(async () => (await storedDraft(app))?.data.rawText).toBe('long mes at 6104')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('day-page')).toHaveCount(0)
+
+  // With a trade page on top the panel opens, holding the same words; saved there at once, they are one entry.
   await logRows(page).first().click()
   await expect(page.getByTestId('entry-page')).toBeVisible()
   await press(app, 'logTrade')
   await expect(boxInput(page, 'overlay')).toHaveValue('long mes at 6104')
   await page.keyboard.type(' stop 96')
   await page.keyboard.press('Enter')
-  await expect(page.getByTestId('trade-capture').getByTestId('receipt')).toBeVisible()
+  await expect(page.getByTestId('trade-capture').getByTestId('box-status')).toHaveText('Saved to today')
   await page.keyboard.press('Enter')
   await expect(page.getByTestId('trade-capture')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('entry-page')).toHaveCount(0)
-  // The Log's box no longer holds words that are an entry now: typing there starts a new one.
-  await expect(boxInput(page)).toHaveValue('')
+  // The panel no longer holds words that are an entry now: typing there starts a new one.
+  await press(app, 'logTrade')
+  await expect(boxInput(page, 'overlay')).toHaveValue('')
+  await page.keyboard.press('Escape')
   await expect.poll(async () => (await storedEntries(app)).map((entry) => [entry.data.draft, entry.data.rawText])).toEqual([
     [false, 'short nq, stopped'],
     [false, 'long mes at 6104 stop 96']
   ])
+  // The day's words are still the day's, unplaced.
+  await page.keyboard.press('Control+n')
+  await expect(dayBox(page)).toHaveValue('bias long, waiting')
+  expect(await storedDays(app)).toEqual([])
 })
 
-test('Ctrl+Z and Ctrl+N work on every page: one step per press, and Ctrl+N goes back to the Log’s box', async () => {
+test('Ctrl+Z and Ctrl+N work on every page: one step per press, and Ctrl+N goes to today’s box', async () => {
   const { app, page } = await start()
   await setNow(app, FRIDAY_MORNING)
   await seedJournal(app, [wordsEntry('first trade'), wordsEntry('second trade'), wordsEntry('third trade')])
@@ -1021,43 +1136,63 @@ test('Ctrl+Z and Ctrl+N work on every page: one step per press, and Ctrl+N goes 
   await expect.poll(async () => (await storedLog(app)).length).toBe(2)
   await page.waitForTimeout(300)
   expect((await storedLog(app)).length).toBe(2)
-  // Ctrl+N: the page goes and the caret is in the Log's box.
+  // Ctrl+N: the trade page goes and today's day page opens with the caret in its box, even on a day whose trades have words.
   await page.keyboard.press('Control+n')
   await expect(page.getByTestId('entry-page')).toHaveCount(0)
-  await expect(boxInput(page)).toBeFocused()
-  await boxInput(page).blur()
-  // On the day page too.
-  await page.getByTestId('log-day-page').first().click()
   await expect(page.getByTestId('day-page')).toBeVisible()
+  await expect(dayBox(page)).toBeFocused()
+  // On the day page, with the keyboard elsewhere: one press, one step back; the page stays.
+  await dayBox(page).blur()
   await page.keyboard.press('Control+z')
   await expect.poll(async () => (await storedLog(app)).length).toBe(3)
   await expect(page.getByTestId('day-page')).toBeVisible()
+  // Ctrl+N on today's page, with the keyboard elsewhere: the caret goes back into its box.
+  await page.getByTestId('day-card-open').first().focus()
+  await page.keyboard.press('Control+n')
+  await expect(dayBox(page)).toBeFocused()
+  // From the list's day heading to the day page, and Ctrl+Z there.
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('day-page')).toHaveCount(0)
+  await logRows(page).first().click()
+  await page.getByTestId('entry-trash').click()
+  await expect.poll(async () => (await storedLog(app)).length).toBe(2)
+  await page.getByTestId('log-day-page').first().click()
+  await expect(page.getByTestId('day-page')).toBeVisible()
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await storedLog(app)).length).toBe(3)
+  await page.waitForTimeout(300)
+  expect((await storedLog(app)).length).toBe(3)
+  await expect(page.getByTestId('day-page')).toBeVisible()
 })
 
-test('a chart snapshot taken while a box shows its receipt goes onto that entry, not into a new draft', async () => {
+test('a chart snapshot taken while the quick box answers for what it saved goes onto that entry, not into a new draft', async () => {
   const { app, page } = await start()
   await setNow(app, FRIDAY_MORNING)
   await openTrades(page)
   await app.evaluate((_electron, png) => {
     ;(globalThis as unknown as { __tnTest: Handle }).__tnTest.testHooks.desktopSources = [{ id: 'window:42:0', name: 'ES1! 6,123.25 ▲ +0.35% Unnamed - Google Chrome', png }]
   }, makePng(800, 450, [40, 160, 150]).toString('base64'))
-  // The Log's box, after Enter.
-  await boxInput(page).click()
+  const saved = page.getByTestId('trade-capture').getByTestId('box-open-day')
+  // The panel over the list, after Enter: its line answers for the entry just saved.
+  await press(app, 'logTrade')
+  await expect(boxInput(page, 'overlay')).toBeFocused()
   await page.keyboard.type('long mes at 6104 stop 96')
   await page.keyboard.press('Enter')
-  await expect(page.getByTestId('receipt')).toBeVisible()
+  await expect(saved).toBeVisible()
   await press(app, 'snapshot')
   await expect.poll(async () => (await storedLog(app))[0]?.data.shots.length).toBe(1)
   expect(await storedDraft(app)).toBeNull()
+  // Enter on the empty box closes the panel.
   await page.keyboard.press('Enter')
-  await expect(page.getByTestId('receipt')).toHaveCount(0)
-  // The hotkey's panel, after Enter.
+  await expect(page.getByTestId('trade-capture')).toHaveCount(0)
+  // The panel over Notes, after Enter.
   await page.keyboard.press('Control+1')
   await press(app, 'logTrade')
   await expect(boxInput(page, 'overlay')).toBeFocused()
   await page.keyboard.type('short nq from the 15m ob')
   await page.keyboard.press('Enter')
-  await expect(page.getByTestId('trade-capture').getByTestId('receipt')).toBeVisible()
+  await expect(saved).toBeVisible()
   await press(app, 'snapshot')
   await expect.poll(async () => (await storedLog(app)).find((entry) => entry.data.rawText.startsWith('short nq'))?.data.shots.length).toBe(1)
   await page.waitForTimeout(300)
@@ -1089,7 +1224,7 @@ async function holdNextEntry(app: ElectronApplication): Promise<() => Promise<vo
   }
 }
 
-test('a snapshot or the log-trade hotkey while the first Enter is still being saved: the picture goes onto that entry, and the receipt folds for a new one once it is read', async () => {
+test('a snapshot or the log-trade hotkey while an Enter in the quick box is still being saved: the picture goes onto that entry, and the line folds for a new one', async () => {
   const { app, page } = await start()
   await setNow(app, FRIDAY_MORNING)
   await openTrades(page)
@@ -1097,39 +1232,39 @@ test('a snapshot or the log-trade hotkey while the first Enter is still being sa
     ;(globalThis as unknown as { __tnTest: Handle }).__tnTest.testHooks.desktopSources = [{ id: 'window:42:0', name: 'ES1! 6,123.25 ▲ +0.35% Unnamed - Google Chrome', png }]
   }, makePng(800, 450, [40, 160, 150]).toString('base64'))
 
+  const panel = page.getByTestId('trade-capture')
   // The snapshot comes while the words are still being saved: it waits, and goes onto the entry they became.
   let release = await holdNextEntry(app)
-  await boxInput(page).click()
+  await press(app, 'logTrade')
+  await expect(boxInput(page, 'overlay')).toBeFocused()
   await page.keyboard.type('long mes at 6104 stop 96')
   await page.keyboard.press('Enter')
-  await expect(page.getByTestId('box-status')).toHaveText('Saving…')
+  await expect(panel.getByTestId('box-status')).toHaveText('Saving…')
   await press(app, 'snapshot')
   await page.waitForTimeout(300)
   await release()
-  await expect(page.getByTestId('receipt')).toBeVisible()
+  await expect(panel.getByTestId('box-open-day')).toBeVisible()
   await expect.poll(async () => (await storedLog(app)).find((entry) => entry.data.rawText.startsWith('long mes'))?.data.shots.length).toBe(1)
   await page.waitForTimeout(300)
   expect(await storedDraft(app)).toBeNull()
-  await page.keyboard.press('Enter')
-  await expect(page.getByTestId('receipt')).toHaveCount(0)
 
-  // The hotkey comes while the words are still being saved: once they are read, the receipt folds
-  // and the next words are a new entry, never more words for the first one.
+  // The hotkey comes while the next words are still being saved: once they are, the line folds
+  // and the next words are a new entry, never more words for the one before.
   release = await holdNextEntry(app)
-  await boxInput(page).click()
   await page.keyboard.type('short nq from the 15m ob')
   await page.keyboard.press('Enter')
-  await expect(page.getByTestId('box-status')).toHaveText('Saving…')
+  await expect(panel.getByTestId('box-status')).toHaveText('Saving…')
   await press(app, 'logTrade')
   await page.waitForTimeout(200)
   await release()
   await expect.poll(async () => (await storedLog(app)).some((entry) => entry.data.rawText === 'short nq from the 15m ob')).toBe(true)
-  await expect(page.getByTestId('receipt')).toHaveCount(0)
-  await expect(boxInput(page)).toBeFocused()
-  await expect(boxInput(page)).toHaveValue('')
+  await expect(panel.getByTestId('box-open-day')).toHaveCount(0)
+  await expect(boxInput(page, 'overlay')).toBeFocused()
+  await expect(boxInput(page, 'overlay')).toHaveValue('')
   await page.keyboard.type('a second trade')
   await page.keyboard.press('Enter')
   await expect.poll(async () => (await storedLog(app)).map((entry) => entry.data.rawText).sort()).toEqual(['a second trade', 'long mes at 6104 stop 96', 'short nq from the 15m ob'])
+  expect(await storedDraft(app)).toBeNull()
 })
 
 // ================================================================ the day rebuild (0.3.0): the shell's part
@@ -1240,9 +1375,13 @@ test('a day’s own record goes through every door an entry does (made on first 
   await setNow(first.app, FRIDAY_MORNING)
   const [winner] = await seedJournal(first.app, [scoredTrade('friday winner', 200, 48_000), scoredTrade('friday loser', -100, -15_000, { loggedAt: FRIDAY_MORNING + 60_000 })])
   const { app, page } = first
-  const SUMMARY = '2 entries · 2 account results · 1W 1L · +1R · +$330'
+  /** What the list says it holds: the record is never counted as a trade. */
+  const summary = async (p: Page): Promise<void> => {
+    await expect(p.getByTestId('log-summary-money')).toHaveText('+$330')
+    await expect(p.getByTestId('log-summary-text')).toHaveText('2 trades · 1 W 1 L')
+  }
   await openTrades(page)
-  await expect(page.getByTestId('log-summary')).toHaveText(SUMMARY)
+  await summary(page)
   await openPieces(page)
 
   // Nothing is made for nothing: a change that leaves the day empty stores no record.
@@ -1330,7 +1469,7 @@ test('a day’s own record goes through every door an entry does (made on first 
   expect(await page.evaluate((id) => (window as unknown as JournalWindow).__tnJournal.tradeNumberOf(id), recordId)).toBeNull()
   await closePieces(page)
   await expect(logRows(page)).toHaveCount(2)
-  await expect(page.getByTestId('log-summary')).toHaveText(SUMMARY)
+  await summary(page)
 
   // A restart: the record comes back, apart from the entries.
   const dataDir = first.dataDir
@@ -1339,7 +1478,7 @@ test('a day’s own record goes through every door an entry does (made on first 
   const second = await start({ dataDir })
   await setNow(second.app, FRIDAY_MORNING)
   await openTrades(second.page)
-  await expect(second.page.getByTestId('log-summary')).toHaveText(SUMMARY)
+  await summary(second.page)
   await openPieces(second.page)
   expect(await second.page.evaluate(() => (window as unknown as JournalWindow).__tnJournal.dayRecordOf('2026-11-27')?.data)).toEqual(before)
   expect(await second.page.evaluate(() => Object.values((window as unknown as JournalWindow).__tnJournal.getTrades().entries).some((entry) => entry.data.kind === 'day'))).toBe(false)
@@ -1370,7 +1509,7 @@ test('a day’s own record goes through every door an entry does (made on first 
   expect((await storedDays(third.app)).map((record) => record.data)).toEqual([before])
   await third.page.keyboard.press('Escape')
   await openTrades(third.page)
-  await expect(third.page.getByTestId('log-summary')).toHaveText(SUMMARY)
+  await summary(third.page)
 })
 
 test('two records for one day (a backup brought a second): the oldest is the day’s, and its next change takes in the other’s words, which then goes to Trash', async () => {

@@ -1627,7 +1627,14 @@ class Read {
 
   /** LX.CONFLUENCE_EXPECTED: "expected a sweep but it kept going". */
   expectedOnly(hit: Hit): boolean {
-    const after = this.toks[hit.end + 1]
+    // "a sweep of the lows but": what was to be swept may stand between (up to three words after "of").
+    let next = hit.end + 1
+    if (this.toks[next]?.norm === 'of') {
+      const last = next + 3
+      next++
+      while (next <= last && this.toks[next] && this.toks[next]!.sentence === this.toks[hit.end]!.sentence && !CONF_EXPECTED.next.has(this.toks[next]!.norm) && !['and', 'then', 'so'].includes(this.toks[next]!.norm)) next++
+    }
+    const after = this.toks[next]
     if (!after || after.sentence !== this.toks[hit.end]!.sentence || !CONF_EXPECTED.next.has(after.norm)) return false
     let at = hit.start - 1
     while (this.toks[at] && hit.start - at <= 3 && CONF_EXPECTED.between.has(this.toks[at]!.norm)) at--
@@ -3660,6 +3667,8 @@ class Read {
           return !!tok
         })
         if (!ok) continue
+        // "anticipated a sweep of the lows but we just ran": looked for, not seen (LX.CONFLUENCE_EXPECTED, as for the confluence).
+        if (matched.some((tok) => this.hits.some((hit) => hit.type === 'conf' && hit.start <= tok.i && tok.i <= hit.end && this.expectedOnly(hit)))) continue
         const stopAt = matched.find((tok) => concept(tok.norm) === 'stop')
         // "moved my stop to be", "sl moved to be": managing the trade, not moving the stop away.
         const toBeAt = stopAt && S.stopMoveVerbs.has(this.toks[stopAt.i + 1]?.norm ?? '') ? stopAt.i + 2 : (stopAt?.i ?? 0) + 1

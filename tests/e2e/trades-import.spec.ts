@@ -24,7 +24,7 @@ import type { Account, Entry, EntryData, JournalConfig } from '@shared/trades/ty
 import { clock, money, price } from '../../src/renderer/src/trades/format'
 import { expect, test } from './fixtures'
 import { launch, removeDataDir, setWindowSize, type Launched } from './launch'
-import { accountOf, blankEntry, noSidewaysScroll, openCalendar, seedJournal, storedConfig, storedLog, storedTrash, tabNotes, tabTrades, trades, type JournalHandle } from './trades-helpers'
+import { accountOf, blankEntry, noSidewaysScroll, openCalendar, seedJournal, storedConfig, storedDays, storedLog, storedTrash, tabNotes, tabTrades, trades, type JournalHandle } from './trades-helpers'
 
 interface Handle extends JournalHandle {
   setNow: (ms: number) => void
@@ -342,6 +342,28 @@ test('a dropped four-account file: the review equals the engine’s plan; Import
   await page.locator('.trades-page').last().focus()
   await page.keyboard.press('Control+z')
   await expect.poll(async () => (await storedLog(app)).length).toBe(0)
+})
+
+test('the import’s Undo after his words were placed on its trades: the placing is taken back first, so his words wait in the box, not in the Trash', async () => {
+  const { app, page } = await start()
+  await dropFixture(page, 'day-four-accounts.csv')
+  await page.keyboard.press('Enter')
+  await expect(sheet(page)).toHaveCount(0)
+  await expect(dayPage(page)).toBeVisible()
+  const box = page.getByTestId('day-box')
+  await expect(box).toBeFocused()
+  const words = 'slept bad. long 6902 off the fvg took the target at 6912. shorted 6915.50 covered 6913.'
+  await page.keyboard.type(words)
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('day-answer')).toBeVisible()
+  await expect.poll(async () => (await storedLog(app)).filter((entry) => entry.data.rawText !== '').length).toBe(2)
+  // The import's own Undo, still on its toast.
+  await toast(page).filter({ hasText: 'trades imported' }).getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(async () => (await storedLog(app)).length).toBe(0)
+  // Nothing of his went with the trades: the write-up is off the day and back in the box.
+  await expect(box).toHaveValue(words)
+  await expect.poll(async () => (await storedDays(app)).flatMap((record) => record.data.dayNotes?.writeUps ?? [])).toEqual([])
+  expect((await storedTrash(app)).every((item) => !item.label.includes('6902'))).toBe(true)
 })
 
 // ---------------------------------------------------------------- pages

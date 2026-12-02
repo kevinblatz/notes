@@ -12,7 +12,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { DayKey, Entry } from '@shared/trades/types'
 import { announce } from '../../state/actions'
-import { undoJournal } from '../actions'
+import { takeBoxWanted, undoJournal } from '../actions'
 import { answerLine, wordsOnDay, type Answer } from './model'
 import { draftOf, keepDraft, onWordsReturned, placeWriteUp, undoPlacing } from './writeUp'
 
@@ -32,9 +32,11 @@ export function DayBox({ day, trades, record, startHere }: DayBoxProps) {
   const hintId = useId()
   const [answer, setAnswer] = useState<Answer | null>(null)
   const [busy, setBusy] = useState(false)
+  // Ctrl+N asked for the box: it takes the keyboard even on a day that is told already.
+  const [wanted] = useState(takeBoxWanted)
   // After the page's own frame took the keyboard (the shell does that as the page opens).
   useEffect(() => {
-    if (!startHere) return
+    if (!startHere && !wanted) return
     let showing = true
     queueMicrotask(() => {
       if (showing) field.current?.focus({ preventScroll: true })

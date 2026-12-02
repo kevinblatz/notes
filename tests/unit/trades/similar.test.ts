@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { LOOK_ALIKE_CONFLUENCES, LOOK_ALIKE_SCORE, LOOK_ALIKE_SHARED_WEIGHT, featuresOf, findLookAlikes, isLookAlike, lookAlikeLine, moneyText, rText, similarity, type LookAlike } from '@shared/trades/similar'
-import type { Entry, EntryData } from '@shared/trades/types'
+import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import { leg } from './harness'
 import { entry, journal, money, rules } from './fixtures'
 
@@ -167,20 +167,22 @@ describe('the line', () => {
     return { ...similarity(source, other, config), entry: other }
   }
   const answered = rules('followed', 'followed', 'followed', 'followed', 'followed', 'broken', 'na', null)
+  /** The plan is said only when he tracks his rules (Profile.trackRules). */
+  const tracking = (base: JournalConfig): JournalConfig => ({ ...base, profile: { ...base.profile, trackRules: true } })
 
   it('names what is shared and how that one went', () => {
-    expect(lookAlikeLine(current, match({ legs: [money(48000)], rules: answered }), named, 'money')).toBe('Kev, this looks like your trade from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: +$480, plan followed 5 of 6.')
+    expect(lookAlikeLine(current, match({ legs: [money(48000)], rules: answered }), tracking(named), 'money')).toBe('Kev, this looks like your trade from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: +$480, plan followed 5 of 6.')
   })
 
   it('starts "This looks like" without a name', () => {
-    expect(lookAlikeLine(current, match({ legs: [money(48000)], rules: answered }), config, 'money')).toBe('This looks like your trade from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: +$480, plan followed 5 of 6.')
+    expect(lookAlikeLine(current, match({ legs: [money(48000)], rules: answered }), tracking(config), 'money')).toBe('This looks like your trade from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: +$480, plan followed 5 of 6.')
     expect(lookAlikeLine(current, match({ legs: [money(48000)] }), { ...config, profile: { ...config.profile, name: '  ' } }, 'money')).toMatch(/^This looks like/)
   })
 
   it('gives the result in R in R mode, never in dollars', () => {
     const both = match({ r: 230, legs: [money(48000)], rules: answered })
-    expect(lookAlikeLine(current, both, named, 'r')).toBe('Kev, this looks like your trade from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: +2.3R, plan followed 5 of 6.')
-    expect(lookAlikeLine(current, both, named, 'money')).toContain('That one: +$480,')
+    expect(lookAlikeLine(current, both, tracking(named), 'r')).toBe('Kev, this looks like your trade from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: +2.3R, plan followed 5 of 6.')
+    expect(lookAlikeLine(current, both, tracking(named), 'money')).toContain('That one: +$480,')
     // Money only: R mode says which way it went, in a word.
     expect(lookAlikeLine(current, match({ legs: [money(-12050)] }), named, 'r')).toMatch(/That one: a loss\.$/)
     expect(lookAlikeLine(current, match({ legs: [money(-12050)] }), named, 'money')).toMatch(/That one: −\$120\.50\.$/)
@@ -188,12 +190,17 @@ describe('the line', () => {
     expect(lookAlikeLine(current, match({ r: -100 }), named, 'money')).toMatch(/That one: −1R\.$/)
   })
 
+  it('never says the plan when he does not track his rules', () => {
+    expect(lookAlikeLine(current, match({ legs: [money(48000)], rules: answered }), named, 'money')).toBe('Kev, this looks like your trade from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: +$480.')
+    expect(lookAlikeLine(current, match({ outcome: 'win', rules: rules('broken') }), { ...named, profile: { ...named.profile, trackRules: false } }, 'money')).toMatch(/That one: a win\.$/)
+  })
+
   it('says "no result logged" with no result, and the plan only when a rule was answered', () => {
     expect(lookAlikeLine(current, match({}), named, 'money')).toBe('Kev, this looks like your trade from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: no result logged.')
     expect(lookAlikeLine(current, match({}), named, 'r')).toMatch(/That one: no result logged\.$/)
     expect(lookAlikeLine(current, match({ rules: rules(null, 'na') }), named, 'money')).toMatch(/That one: no result logged\.$/)
-    expect(lookAlikeLine(current, match({ rules: rules('followed', 'followed') }), named, 'money')).toMatch(/That one: no result logged, plan followed 2 of 2\.$/)
-    expect(lookAlikeLine(current, match({ outcome: 'win', rules: rules('broken') }), named, 'money')).toMatch(/That one: a win, plan followed 0 of 1\.$/)
+    expect(lookAlikeLine(current, match({ rules: rules('followed', 'followed') }), tracking(named), 'money')).toMatch(/That one: no result logged, plan followed 2 of 2\.$/)
+    expect(lookAlikeLine(current, match({ outcome: 'win', rules: rules('broken') }), tracking(named), 'money')).toMatch(/That one: a win, plan followed 0 of 1\.$/)
   })
 
   it('works the money out from the prices when none was typed, over every account', () => {

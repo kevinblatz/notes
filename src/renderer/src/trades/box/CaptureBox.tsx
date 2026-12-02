@@ -70,6 +70,8 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   const enterAgain = useRef(false)
   /** Undo came while the words were still being read: it runs once they are, so it takes the reading back too. */
   const undoAfter = useRef(false)
+  /** The hotkey came again while the words were being saved: the next thought has begun, so the line of this one is not shown. */
+  const folded = useRef(false)
 
   const [text, setText] = useState(draftText)
   const [busy, setBusy] = useState(false)
@@ -118,6 +120,7 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
     () =>
       api.on('hotkey', (event) => {
         if (event.action !== 'logTrade') return
+        if (working.current) folded.current = true
         setSaved(null)
         setNote(null)
       }),
@@ -152,6 +155,7 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   const submit = async (typed: string): Promise<void> => {
     setNote(null)
     setSaved(null)
+    folded.current = false
     // The word list is fetched while the words are being saved; neither waits for the other.
     void loadSpelling({ urgent: true }).catch(() => null)
     const made = await submitDraft({ text: typed })
@@ -162,8 +166,10 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
     // Saved: the box is free for the next thought. (Words typed meanwhile are a new draft already.)
     if ((field.current?.value ?? '') === typed) setText('')
     const answer: Saved = { id: made.id, day: made.data.day, fill: null, before: made.data }
-    setSaved(answer)
-    savedRef.current = answer
+    if (!folded.current) {
+      setSaved(answer)
+      savedRef.current = answer
+    }
     const fill = await read(made.id)
     if (fill !== null) setSaved((now) => (now?.id === made.id ? { ...now, fill } : now))
   }

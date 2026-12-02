@@ -116,6 +116,11 @@ function entryFromWords(made: WordTrade, piece: DayPiece, input: DayPlanInput, o
   if (made.exit !== null) data = setByHand(data, 'exitPrice', made.exit, config, apply)
   if (made.entryMin !== null) data = setByHand(data, 'entryMin', made.entryMin, config, apply)
   if (made.exitMin !== null) data = setByHand(data, 'exitMin', made.exitMin, config, apply)
-  if (made.outcome !== null) data = setByHand(data, 'outcome', made.outcome, config, apply)
+  // A result said in words ("for a loss") is read, not set by hand: the trade's own numbers, or
+  // the file's when it fills this trade later, tell the result over it (math.ts outcomeOf).
+  if (made.outcome !== null) {
+    data = setByHand(data, 'outcome', made.outcome, config, apply)
+    data = { ...data, origins: { ...data.origins, outcome: { from: 'words', key: `outcome:${made.outcome}` } } }
+  }
   return data
 }

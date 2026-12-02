@@ -76,14 +76,17 @@ import { endInlineTyping } from '../state/hotkeys'
 import { cleanMessage, DEBOUNCE_MS, MAX_WAIT_MS } from '../state/saver'
 import { appNow, getState, setState } from '../state/store'
 import { zoneName } from './format'
-import { lastEntryWithLegs } from './select'
+import { dayTradesOf, lastEntryWithLegs } from './select'
 import { clearTrades, entryById, getTrades, MAX_JOURNAL_UNDO, mergeDayData, setTrades, splitDayRecords, topPage, type ImportFile, type JournalUndo, type SetupList, type SetupSection, type TradesPage, type TradesState } from './store'
 
 /** Counts resets: an answer that arrives for the journal as it was before an import is dropped. */
 let epoch = 0
 
 function errorToast(prefix: string, error: unknown): void {
-  toast(`${prefix} ${cleanMessage(error)}`, { kind: 'error', duration: 9000 })
+  const message = `${prefix} ${cleanMessage(error)}`
+  // A batch whose writes fail together says so once, not once per entry.
+  if (getState().toasts.some((shown) => shown.message === message)) return
+  toast(message, { kind: 'error', duration: 9000 })
 }
 
 // ---------------------------------------------------------------- loading
@@ -672,7 +675,7 @@ export async function applyBatch(
       return { ok: false, made: [] }
     }
   }
-  const changed: Array<{ id: string; before: EntryData }> = []
+  const changed: Array<{ id: string; before: EntryData; after?: EntryData }> = []
   const waits: Array<Promise<boolean>> = []
   const change = (id: string, recipe: (data: EntryData) => EntryData): void => {
     const found = entryById(id)
@@ -680,8 +683,16 @@ export async function applyBatch(
     const entry = found.data.kind === 'day' ? absorbDayExtras(found) : found
     const next = sameKind(entry.data, recipe(entry.data))
     if (next === entry.data) return
-    changed.push({ id, before: entry.data })
-    waits.push(updateEntry(id, () => next))
+    const record: { id: string; before: EntryData; after?: EntryData } = { id, before: entry.data, after: next }
+    changed.push(record)
+    // What the step left is the entry as stored (the store takes the stored copy once written).
+    waits.push(
+      updateEntry(id, () => next).then((ok) => {
+        const now = entryById(id)?.data
+        if (ok && now) record.after = now
+        return ok
+      })
+    )
   }
   for (const item of batch.update ?? []) change(item.id, item.recipe)
   for (const item of batch.days ?? []) {
@@ -726,6 +737,30 @@ async function untrash(ids: readonly string[]): Promise<void> {
 }
 
 /** Take a batch back: what it changed returns to what it was, what it made goes to Trash, what it trashed returns (quietly: one step, one word). */
+/** A value as text with its keys in order, to tell whether a part of an entry changed. */
+function stable(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) => (item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : item))
+}
+
+/**
+ * An entry as it was before a step, keeping every part he changed since (a step taken back out
+ * of order, by its own Undo: the star, the name or the words he gave a trade after his write-up
+ * was placed stay his). Without `after` (an older step) it is simply `before`.
+ */
+function takenBack(now: EntryData, before: EntryData, after: EntryData | undefined): EntryData {
+  if (!after) return before
+  const out: Record<string, unknown> = { ...now }
+  const was = before as unknown as Record<string, unknown>
+  const left = after as unknown as Record<string, unknown>
+  const current = now as unknown as Record<string, unknown>
+  for (const key of new Set([...Object.keys(was), ...Object.keys(left), ...Object.keys(current)])) {
+    if (stable(current[key]) !== stable(left[key])) continue
+    if (key in was) out[key] = was[key]
+    else delete out[key]
+  }
+  return out as unknown as EntryData
+}
+
 async function undoBatch(step: Extract<JournalUndo, { kind: 'batch' }>): Promise<void> {
   const clock = step.clock
   // The clock first, so the entries below are read on the clock they were written on.
@@ -739,7 +774,7 @@ async function undoBatch(step: Extract<JournalUndo, { kind: 'batch' }>): Promise
       }
     })
   }
-  for (const change of step.changed) if (entryById(change.id)) await updateEntry(change.id, () => change.before)
+  for (const change of step.changed) if (entryById(change.id)) await updateEntry(change.id, (now) => takenBack(now, change.before, change.after))
   let trashCount: number | null = null
   for (const id of step.made) {
     if (!entryById(id)) continue
@@ -769,7 +804,13 @@ export async function undoBatchStep(label: string): Promise<boolean> {
   for (let index = undo.length - 1; index >= 0 && at < 0; index--) if (undo[index]!.kind === 'batch' && undo[index]!.label === label) at = index
   const step = undo[at]
   if (!step || step.kind !== 'batch') return false
-  setTrades({ undo: undo.filter((_, index) => index !== at) })
+  // Later steps that changed what this one made (his write-up placed on the trades an import
+  // brought) are taken back first, newest first: his words go back to the box, never into the
+  // Trash with the trades.
+  const made = new Set(step.made)
+  const later = undo.filter((other, index) => index > at && other.kind === 'batch' && other.changed.some((change) => made.has(change.id))) as Array<Extract<JournalUndo, { kind: 'batch' }>>
+  setTrades({ undo: undo.filter((other, index) => index !== at && !later.includes(other as Extract<JournalUndo, { kind: 'batch' }>)) })
+  for (const other of later.reverse()) await undoBatch(other)
   await undoBatch(step)
   return true
 }
@@ -1091,6 +1132,9 @@ function attach(metas: readonly ShotMeta[], target: ShotTarget): number {
   if (metas.length === 0) return 0
   if (target === 'auto' && sinkTakes(metas)) return metas.length
   const top = topPage()
+  // On a day's page, outside its picture areas: onto that day, where he sees it. Before the day has
+  // trades it is a morning chart; once it has some, the day's chart.
+  if (target === 'auto' && top?.kind === 'day') return addDayShots(top.day, metas, dayTradesOf(top.day).length > 0 ? 'chart' : 'morning')
   const entryId = target === 'auto' ? (top?.kind === 'entry' ? top.entryId : null) : target === 'draft' ? null : target.entryId
   let before = 0
   let after = 0
@@ -1114,6 +1158,13 @@ function attach(metas: readonly ShotMeta[], target: ShotTarget): number {
 export async function addShots(files: readonly File[], target: ShotTarget = 'auto'): Promise<number> {
   const pictures = files.filter((file) => file.type.startsWith('image/'))
   if (pictures.length === 0 || !(await ensureJournalLoaded())) return 0
+  // Pasted or dropped with no trade and no day showing: there is nothing in view to put it on, and
+  // the quick box's hidden draft is not a place he would look for it.
+  const top = topPage()
+  if (target === 'auto' && pictureSinks.length === 0 && top?.kind !== 'entry' && top?.kind !== 'day') {
+    toast('Pictures go on a day or a trade: open one, then paste or drop the picture there.', { duration: 6000 })
+    return 0
+  }
   return attach(await importPictures(pictures), target)
 }
 
@@ -1264,10 +1315,24 @@ export function baseDepth(): number {
 export function caretToBox(): boolean {
   const today = tradingDayAt(appNow(), getTrades().config.profile.timeZone)
   const top = topPage()
-  if (top?.kind === 'day' && top.day === today) return true
+  if (top?.kind === 'day' && top.day === today) {
+    document.querySelector<HTMLElement>('[data-testid="day-box"]')?.focus({ preventScroll: true })
+    return true
+  }
   closePages()
+  boxWanted = true
   openDay(today)
   return true
+}
+
+/** Ctrl+N opened the day page: its box takes the keyboard, whether or not the day has words already. */
+let boxWanted = false
+
+/** Read once by the day page's box as it opens (and forgotten): true when Ctrl+N asked for it. */
+export function takeBoxWanted(): boolean {
+  const wanted = boxWanted
+  boxWanted = false
+  return wanted
 }
 
 /** A box inside the window is done (Enter on unchanged text, Esc): when the global hotkey led there, the keyboard goes back to the chart. */
