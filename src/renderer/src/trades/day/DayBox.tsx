@@ -12,7 +12,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboard
 import type { DayKey, Entry } from '@shared/trades/types'
 import { announce } from '../../state/actions'
 import { undoJournal } from '../actions'
-import { answerLine, type Answer } from './model'
+import { answerLine, wordsOnDay, type Answer } from './model'
 import { draftOf, keepDraft, placeWriteUp, undoPlacing } from './writeUp'
 
 export interface DayBoxProps {
@@ -23,9 +23,10 @@ export interface DayBoxProps {
   startHere: boolean
 }
 
+const MORE = 'More about the day, or about a trade'
 const PROMPT = 'Tell me about the day. Go trade by trade or put it all down at once: I put each part on its trade.'
 
-export function DayBox({ day, record, startHere }: DayBoxProps) {
+export function DayBox({ day, trades, record, startHere }: DayBoxProps) {
   const field = useRef<HTMLTextAreaElement>(null)
   const hintId = useId()
   const [answer, setAnswer] = useState<Answer | null>(null)
@@ -59,6 +60,9 @@ export function DayBox({ day, record, startHere }: DayBoxProps) {
     }
     setAnswer(answerLine({ kind: 'undone' }))
   }, [record, day])
+
+  // The day is told already (words on a trade, or a write-up kept): the box asks for more, in one line.
+  const more = wordsOnDay(trades) || (record?.data.dayNotes?.writeUps.length ?? 0) > 0
 
   const place = async (): Promise<void> => {
     const box = field.current
@@ -98,12 +102,12 @@ export function DayBox({ day, record, startHere }: DayBoxProps) {
 
   return (
     <section className="dp-box-wrap" aria-label="About the day">
-      <div className={`dp-box${busy ? ' is-busy' : ''}`}>
+      <div className={`dp-box${busy ? ' is-busy' : ''}${more ? ' is-more' : ''}`}>
         <textarea
           ref={field}
           className="dp-box-input"
           defaultValue={draftOf(day)}
-          placeholder={PROMPT}
+          placeholder={more ? MORE : PROMPT}
           aria-label="Tell me about the day"
           aria-describedby={hintId}
           rows={2}

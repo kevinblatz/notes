@@ -17,6 +17,13 @@ import { useQueryContext, useUnit } from '../select'
 import { Money } from '../ui/Money'
 import { accountFigures, accountsOfDay } from './model'
 
+/** The dot between the parts of the counts line (not read out). */
+const Dot = () => (
+  <span className="dp-dot" aria-hidden="true">
+    ·
+  </span>
+)
+
 export function DayLine({ day, trades }: { day: DayKey; trades: readonly Entry[] }) {
   const ctx = useQueryContext()
   const unit = useUnit()
@@ -42,6 +49,7 @@ export function DayLine({ day, trades }: { day: DayKey; trades: readonly Entry[]
               <span className="dp-num" data-testid="day-counts">
                 {dayLine(tallyOf(summary))}
               </span>
+              {accounts > 0 ? <Dot /> : null}
               {accounts > 0 ? (
                 unit === 'money' ? (
                   <button type="button" className="dp-accounts" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)} data-testid="day-accounts">
@@ -52,6 +60,7 @@ export function DayLine({ day, trades }: { day: DayKey; trades: readonly Entry[]
                   <span data-testid="day-accounts">on {count(accounts, 'account', 'accounts')}</span>
                 )
               ) : null}
+              {scoped ? <Dot /> : null}
               {scoped ? <span className="dp-scope">showing {scopeLabel(ctx.scope, ctx.config)}</span> : null}
             </p>
           </>
@@ -65,7 +74,7 @@ export function DayLine({ day, trades }: { day: DayKey; trades: readonly Entry[]
           {figures.map((figure) => (
             <li key={figure.key} data-account={figure.key}>
               <span className="dp-account-name">{figure.name}</span>
-              {figure.cents === null ? <span className="dp-account-none">no result yet</span> : <Money cents={figure.cents} size="sm" beforeFees={figure.beforeFees} />}
+              {figure.cents === null ? <span className="dp-account-none">no result yet</span> : <Money cents={figure.cents} size="sm" />}
             </li>
           ))}
         </ul>

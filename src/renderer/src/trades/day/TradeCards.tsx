@@ -88,7 +88,7 @@ function Card({ entry, card, canSplit, onSplit }: { entry: Entry; card: TradeCar
           ) : null}
         </span>
         <span className="tcard-result">
-          {card.missed ? null : <Figure cents={card.cents} r={card.r} unit={unit} beforeFees={card.beforeFees} testId="day-card-figure" />}
+          {card.missed ? null : <Figure cents={card.cents} r={card.r} unit={unit} testId="day-card-figure" />}
           <ResultMark outcome={card.outcome} missed={card.missed} testId="day-card-mark" />
         </span>
       </button>
