@@ -18,16 +18,26 @@
 .tc-zone {
   stroke: none;
 }
+/* a hairline round each zone keeps the box apart from his own drawings on the chart */
 .tc-zone.is-gain {
   fill: var(--gain);
   fill-opacity: 0.17;
+  stroke: var(--gain);
+  stroke-opacity: 0.45;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
 }
 .tc-zone.is-loss {
   fill: var(--loss);
   fill-opacity: 0.17;
+  stroke: var(--loss);
+  stroke-opacity: 0.45;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
 }
 .tc-zone.is-held {
   fill-opacity: 0.16;
+  stroke: none;
 }
 .tc-zone.is-made {
   fill-opacity: 0.22;
@@ -374,17 +384,23 @@
 
 /* ------------------------------------------------------------------ the drawn trade elsewhere */
 
-.study-drawn,
+.study-drawn {
+  margin: 0;
+}
+/* as large as the column allows, never taller than most of the window, at the crop's own shape */
+.study-drawn .tc {
+  width: min(100%, calc(62vh * var(--tc-ratio, 1.6)));
+  height: auto;
+  margin: 0 auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
 .compare-drawn {
   margin: 0;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--sheet);
-}
-.study-drawn .tc {
-  height: auto;
-  max-height: 62vh;
 }
 .compare-drawn.tc {
   height: auto;

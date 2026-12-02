@@ -369,7 +369,7 @@ test('Adjust starts from the fit and stores a hand fit; Remove takes the chart o
   await expect.poll(async () => (await chartShots(app))[0]?.chart).toEqual(adjusted)
 })
 
-test('the trade page draws the trade on the day’s chart, cropped around it, zooms, and a typed stop moves the box; the Log tile and compare show it too', async () => {
+test('the trade page draws the trade on the day’s chart, cropped around it, zooms, and a typed stop moves the box; the Log's picture tile shows it too', async () => {
   const picture = fixture('page-liberation-1080.png')
   const reads = picture.cases.find((each) => each.refusal === null)!
   const { app, page } = await dayWith(reads.hints.fills)
