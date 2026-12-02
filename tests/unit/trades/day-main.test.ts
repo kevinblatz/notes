@@ -14,7 +14,16 @@ import { BackupReader, exportBackup, importBackup, summarize } from '../../../sr
 import { Library, entryTrashLabel } from '../../../src/main/store/library'
 import { cleanupTempDirs, tempDir } from '../helpers'
 
-afterEach(cleanupTempDirs)
+// Everything opened is closed before its folder goes: Windows will not unlink an open database.
+const opened: Array<{ close: () => void }> = []
+function open<T extends { close: () => void }>(thing: T): T {
+  opened.push(thing)
+  return thing
+}
+afterEach(() => {
+  for (const thing of opened.splice(0)) thing.close()
+  cleanupTempDirs()
+})
 
 const NOW = Date.UTC(2026, 11, 1, 16, 0)
 const APP = { appVersion: '0.0.0-test' }
@@ -24,7 +33,7 @@ const dayRecord = (day: string, over: Record<string, unknown> = {}): EntryData =
 
 describe('opening the journal', () => {
   it('a new journal starts on the clock it is given, sessions at their New York hours, and is stored at once', () => {
-    const lib = new Library(tempDir())
+    const lib = open(new Library(tempDir()))
     const snapshot = lib.openJournal('America/Chicago')
     expect(snapshot.config.profile.timeZone).toBe('America/Chicago')
     expect(snapshot.config.profile.clockChecked).toBe(true)
@@ -37,33 +46,33 @@ describe('opening the journal', () => {
 
   it('without a usable zone from the window it falls back to this process’s own clock', () => {
     for (const bad of [undefined, 42, 'Mars/Olympus', '']) {
-      const lib = new Library(tempDir())
+      const lib = open(new Library(tempDir()))
       expect(lib.openJournal(bad).config.profile.timeZone).toBe(computerZone() ?? DEFAULT_TIME_ZONE)
     }
   })
 
   it('reading the journal starts nothing: only opening does', () => {
-    const lib = new Library(tempDir())
+    const lib = open(new Library(tempDir()))
     expect(lib.loadJournal().config.profile.timeZone).toBe(DEFAULT_TIME_ZONE)
     expect(lib.openJournal('America/Chicago').config.profile.timeZone).toBe('America/Chicago')
   })
 
   it('a journal that holds entries and never stored a config keeps the New York clock it was written on', () => {
-    const lib = new Library(tempDir())
+    const lib = open(new Library(tempDir()))
     lib.createEntry({ id: entryId(1), data: trade({ rawText: 'a trade of before' }) })
     const snapshot = lib.openJournal('America/Chicago')
     expect(snapshot.config.profile.timeZone).toBe(DEFAULT_TIME_ZONE)
     expect('clockChecked' in snapshot.config.profile).toBe(false)
     expect(snapshot.config.windows).toEqual(DEFAULT_WINDOWS)
     // Even when its only entry is in Trash.
-    const trashed = new Library(tempDir())
+    const trashed = open(new Library(tempDir()))
     trashed.createEntry({ id: entryId(1), data: trade({ rawText: 'gone' }) })
     trashed.trashEntry(entryId(1))
     expect(trashed.openJournal('America/Chicago').config.profile.timeZone).toBe(DEFAULT_TIME_ZONE)
   })
 
   it('a stored journal keeps its clock and everything else; last left on the list, it opens on the calendar once', () => {
-    const lib = new Library(tempDir())
+    const lib = open(new Library(tempDir()))
     const before = { ...defaultJournalConfig(), ui: { ...defaultJournalConfig().ui, view: 'log' as const } }
     lib.saveJournalConfig(before)
     const first = lib.openJournal('America/Chicago')
@@ -74,7 +83,7 @@ describe('opening the journal', () => {
   })
 
   it('a view he chose other than the list is left alone the first time too', () => {
-    const lib = new Library(tempDir())
+    const lib = open(new Library(tempDir()))
     lib.saveJournalConfig({ ...defaultJournalConfig(), ui: { ...defaultJournalConfig().ui, view: 'stats' } })
     expect(lib.openJournal('America/Chicago').config.ui.view).toBe('stats')
   })
@@ -82,7 +91,7 @@ describe('opening the journal', () => {
 
 describe('a day’s own record in the main process', () => {
   it('is stored as sent and nothing more, comes back on load, and goes to Trash and back', () => {
-    const lib = new Library(tempDir())
+    const lib = open(new Library(tempDir()))
     const sent = { ...dayRecord('2026-12-01', { rawText: 'slept badly', dayNotes: { morning: 'bias short', writeUps: [{ id: 'wu-1', at: NOW, text: 'first i sold 8' }] } }), instrument: 'MES', r: 300, starredAt: NOW }
     const stored = lib.createEntry({ id: entryId(1), data: sent as EntryData }).entry
     expect(stored.data).toEqual(dayRecord('2026-12-01', { rawText: 'slept badly', dayNotes: { morning: 'bias short', writeUps: [{ id: 'wu-1', at: NOW, text: 'first i sold 8' }] } }))
@@ -101,16 +110,16 @@ describe('a day’s own record in the main process', () => {
   })
 
   it('travels in a backup and is counted nowhere', async () => {
-    const source = new Library(tempDir())
+    const source = open(new Library(tempDir()))
     source.openJournal('America/Chicago')
     source.createEntry({ id: entryId(1), data: trade({ rawText: 'the one trade' }) })
     source.createEntry({ id: entryId(2), data: dayRecord('2026-12-01', { rawText: 'about the day', dayNotes: { morning: 'the plan', writeUps: [{ id: 'wu-1', at: NOW, text: 'as typed ' }] } }) })
     const file = join(tempDir(), 'days.tnbackup')
     expect((await exportBackup(source, file, APP.appVersion)).entryCount).toBe(1)
 
-    const reader = await BackupReader.open(file)
+    const reader = open(await BackupReader.open(file))
     expect(reader.manifest.counts.entries).toBe(1)
-    const target = new Library(tempDir())
+    const target = open(new Library(tempDir()))
     expect(summarize(target, reader)).toMatchObject({ entryCount: 1, trashedEntryCount: 0, currentEntryCount: 0 })
     await importBackup(target, reader, 'replace', APP)
     const back = target.loadJournal()
@@ -120,14 +129,14 @@ describe('a day’s own record in the main process', () => {
   })
 
   it('merged into a journal that has a record for the same day, both are kept: the window adds the newer to the older', async () => {
-    const source = new Library(tempDir())
+    const source = open(new Library(tempDir()))
     source.createEntry({ id: entryId(7), data: dayRecord('2026-12-01', { rawText: 'from the other computer' }) })
     const file = join(tempDir(), 'second.tnbackup')
     await exportBackup(source, file, APP.appVersion)
-    const target = new Library(tempDir())
+    const target = open(new Library(tempDir()))
     target.createEntry({ id: entryId(3), data: dayRecord('2026-12-01', { rawText: 'written here' }) })
-    await importBackup(target, await BackupReader.open(file), 'merge', APP)
+    await importBackup(target, open(await BackupReader.open(file)), 'merge', APP)
     expect(target.loadJournal().entries.filter((entry) => entry.data.kind === 'day').map((entry) => entry.data.rawText).sort()).toEqual(['from the other computer', 'written here'])
-    expect(summarize(target, await BackupReader.open(file)).currentEntryCount).toBe(0)
+    expect(summarize(target, open(await BackupReader.open(file))).currentEntryCount).toBe(0)
   })
 })
