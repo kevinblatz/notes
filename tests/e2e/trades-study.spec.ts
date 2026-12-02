@@ -13,11 +13,11 @@ import type { ElectronApplication, Page } from '@playwright/test'
 import { compareWhen } from '@shared/trades/query'
 import { findLookAlikes, lookAlikeLine } from '@shared/trades/similar'
 import type { Entry, EntryData, JournalConfig, Shot } from '@shared/trades/types'
-import { compareFacts, howItWent } from '../../src/renderer/src/trades/study/model'
+import { compareFacts, howItWent, starredOf } from '../../src/renderer/src/trades/study/model'
 import { expect, test } from './fixtures'
 import { makePng, storedNotes } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched } from './launch'
-import { blankEntry, FRIDAY, FRIDAY_MORNING, legOf, logRows, noSidewaysScroll, openTrades, seedJournal, storedConfig, storedLog, type JournalHandle } from './trades-helpers'
+import { blankEntry, dayRecord, FRIDAY, FRIDAY_MORNING, legOf, logRows, noSidewaysScroll, openTrades, seedJournal, storedConfig, storedLog, type JournalHandle } from './trades-helpers'
 import { sampleConfig, sampleEntries } from './trades-seed'
 
 interface Handle extends JournalHandle {
@@ -675,4 +675,246 @@ test('keyboard only: a door by Tab and Enter, the answers by keys, Space, → on
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('study')).toBeVisible()
   await expect(page.getByTestId('study-door-unseen')).toBeFocused()
+})
+
+// ---------------------------------------------------------------- the Starred shelf (DAY.md 5.7)
+
+/** A journal with three starred trades (a win with a picture, a loss without one, one with no result yet), an unstarred one, a starred one in Trash and a day record. */
+async function withStars(size = { width: 1400, height: 900 }): Promise<Launched & { ids: { win: string; loss: string; open: string; plain: string } }> {
+  const ctx = await launch({ size })
+  live.push(ctx)
+  dirs.add(ctx.dataDir)
+  const { app, page } = ctx
+  await setNow(app, FRIDAY_MORNING)
+  const picture = await app.evaluate((_electron, b64) => (globalThis as unknown as { __tnTest: Handle }).__tnTest.library.importImage({ bytes: new Uint8Array(Buffer.from(b64, 'base64')), name: 'chart.png', width: 640, height: 400, preview: null }).id, makePng(640, 400, [40, 90, 120]).toString('base64'))
+  const shot: Shot = { id: 'shot-star', attachmentId: picture, role: 'entry', caption: '', width: 640, height: 400 }
+  const trade = (patch: Partial<EntryData>): EntryData => blankEntry({ instrument: 'MES', contracts: 5, ...patch })
+  const [win, loss, open, plain, gone] = await seedJournal(
+    app,
+    [
+      trade({ day: '2026-11-24', entryMin: 8 * 60 + 36, direction: 'short', entryPrice: 681_225, exitPrice: 680_450, r: 155, outcome: 'win', legs: [legOf('acct-apex-e1', 15_500)], label: 'the clean sweep of the 8:30 high', starredAt: FRIDAY_MORNING - 60_000, shots: [shot], rawText: 'sold 5 after the 830 high got swept' }),
+      trade({ day: FRIDAY, entryMin: 9 * 60 + 47, direction: 'short', entryPrice: 681_650, exitPrice: 682_225, r: -115, outcome: 'loss', legs: [legOf('acct-apex-e1', -11_500)], starredAt: FRIDAY_MORNING - 30_000, rawText: 'yet another short against the trend' }),
+      trade({ day: '2026-11-25', entryMin: 10 * 60 + 5, direction: 'long', label: 'still open in my head', starredAt: FRIDAY_MORNING - 10_000, rawText: 'long off the 5m fvg, waiting on it' }),
+      trade({ day: FRIDAY, entryMin: 10 * 60 + 30, direction: 'long', r: 100, outcome: 'win', legs: [legOf('acct-apex-e1', 10_000)], rawText: 'a plain winner' }),
+      trade({ day: FRIDAY, entryMin: 11 * 60, direction: 'long', r: 100, starredAt: FRIDAY_MORNING - 5_000, rawText: 'starred, then thrown away' }),
+      dayRecord(FRIDAY, { rawText: 'the day as a whole' })
+    ],
+    sampleConfig()
+  )
+  await app.evaluate((_electron, id) => (globalThis as unknown as { __tnTest: Handle }).__tnTest.library.trashEntry(id), gone!)
+  await openTrades(page)
+  await expect(logRows(page).first()).toBeVisible()
+  return { ...ctx, ids: { win: win!, loss: loss!, open: open!, plain: plain! } }
+}
+
+const tiles = (page: Page) => page.getByTestId('shelf-tile')
+const tile = (page: Page, id: string) => page.locator(`[data-testid="shelf-tile"][data-id="${id}"]`)
+const shelfOrder = (page: Page): Promise<string[]> => tiles(page).evaluateAll((list) => list.map((each) => (each as HTMLElement).dataset.id ?? ''))
+
+test('the Starred shelf: nothing starred says one calm line above the doors, and the doors are as they were', async () => {
+  const { page } = await withSample()
+  await view(page, 'study')
+  await expect(page.getByTestId('shelf')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Starred' })).toBeVisible()
+  await expect(page.getByTestId('shelf-empty')).toHaveText('Star a trade you want to come back to. It waits here.')
+  await expect(tiles(page)).toHaveCount(0)
+  // The shelf is on top; the three doors stand under it.
+  const [shelf, door] = await Promise.all([page.getByTestId('shelf').boundingBox(), page.getByTestId('study-door-replay').boundingBox()])
+  expect(shelf!.y + shelf!.height).toBeLessThanOrEqual(door!.y)
+  for (const key of ['replay', 'unseen', 'model']) await expect(page.getByTestId(`study-door-${key}`)).toBeVisible()
+})
+
+test('the Starred shelf: a tile per starred trade, newest star first, with its picture or its numbers, name, day, mark and money; a click opens the trade', async () => {
+  const { app, page, ids } = await withStars()
+  const stored = await storedLog(app)
+  const config = await journalConfig(app)
+  await view(page, 'study')
+
+  // Every starred trade, newest star first: never the unstarred one, the one in Trash or the day record.
+  const expected = starredOf(stored, config.profile.timeZone).map((entry) => entry.id)
+  expect(expected).toEqual([ids.open, ids.loss, ids.win])
+  expect(await shelfOrder(page)).toEqual(expected)
+  await expect(page.getByTestId('shelf-empty')).toHaveCount(0)
+
+  // With a picture: the picture leads; under it his name for the trade, the day, the mark and the money.
+  const win = tile(page, ids.win)
+  await expect(win.locator('img')).toHaveAttribute('src', /.+/)
+  await expect.poll(() => win.locator('img').evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBe(640)
+  await expect(win.locator('.shelf-title')).toHaveText('the clean sweep of the 8:30 high')
+  await expect(win.locator('.shelf-date')).toHaveText('Tue Nov 24')
+  await expect(win.locator('.result-mark')).toHaveText('W')
+  await expect(win.locator('.shelf-money')).toHaveText('+$155')
+  await expect(win.getByTestId('shelf-numbers')).toHaveCount(0)
+
+  // Without a picture: its numbers set large (what it made, in to out), and the one-line trade name.
+  const loss = tile(page, ids.loss)
+  await expect(loss.locator('img')).toHaveCount(0)
+  await expect(loss.getByTestId('shelf-numbers').locator('.money')).toHaveText('−$115')
+  await expect(loss.getByTestId('shelf-numbers')).toContainText('6816.5')
+  await expect(loss.getByTestId('shelf-numbers')).toContainText('6822.25')
+  await expect(loss.getByTestId('shelf-numbers')).toContainText('−5.75 pts')
+  await expect(loss.locator('.shelf-title')).toHaveText('MES short at 9:47')
+  await expect(loss.locator('.shelf-date')).toHaveText('Fri Nov 27')
+  await expect(loss.locator('.result-mark')).toHaveText('L')
+  // The money is said once on such a tile, and it is its largest thing.
+  await expect(loss.locator('.money')).toHaveCount(1)
+  const sizes = await loss.evaluate((element) => ({ money: parseFloat(getComputedStyle(element.querySelector('.money-figure')!).fontSize), title: parseFloat(getComputedStyle(element.querySelector('.shelf-title')!).fontSize) }))
+  expect(sizes.money).toBeGreaterThan(sizes.title)
+  // Money and the mark wear the gain and loss colours.
+  const colours = await page.evaluate(() => {
+    const token = (name: string): string => {
+      const probe = document.createElement('div')
+      probe.style.color = `var(${name})`
+      document.body.append(probe)
+      const value = getComputedStyle(probe).color
+      probe.remove()
+      return value
+    }
+    const colour = (selector: string): string => getComputedStyle(document.querySelector(selector)!).color
+    return { gain: token('--gain-ink'), loss: token('--loss-ink'), won: colour('.shelf-money .money-figure'), lost: colour('[data-testid="shelf-numbers"] .money-figure') }
+  })
+  expect(colours.won).toBe(colours.gain)
+  expect(colours.lost).toBe(colours.loss)
+
+  // No result yet: it says so, and draws no mark and no figure (never a zero).
+  const open = tile(page, ids.open)
+  await expect(open.getByTestId('shelf-numbers')).toHaveText('No result yet')
+  await expect(open.locator('.result-mark')).toHaveCount(0)
+  await expect(open.locator('.money')).toHaveCount(0)
+  await expect(open.locator('.shelf-title')).toHaveText('still open in my head')
+
+  // A click opens the trade's page; Esc comes back to the shelf.
+  await win.getByTestId('shelf-open').click()
+  await expect(page.getByTestId('entry-page')).toBeVisible()
+  await expect(page.getByTestId('entry-words')).toHaveText('sold 5 after the 830 high got swept')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('entry-page')).toHaveCount(0)
+  await expect(tiles(page)).toHaveCount(3)
+
+  // The shelf is his own selection: a filter on the list narrows the doors, never the shelf.
+  await view(page, 'log')
+  await page.getByTestId('log-filter').click()
+  await page.getByTestId('log-filter-input').fill('result loss')
+  await page.keyboard.press('Enter')
+  await expect(logRows(page)).toHaveCount(1)
+  await view(page, 'study')
+  await expect(tiles(page)).toHaveCount(3)
+  await expect(page.getByTestId('study-door-replay')).toHaveAttribute('data-count', '1')
+
+  // With dollars hidden a tile shows R and no dollar figure.
+  await page.getByRole('radiogroup', { name: 'Results in dollars or R' }).getByRole('radio', { name: 'R' }).click()
+  await expect(win.locator('.shelf-money')).toHaveText('+1.55R')
+  await expect(loss.getByTestId('shelf-numbers')).toContainText('−1.15R')
+  expect(await page.getByTestId('shelf').innerText()).not.toContain('$')
+})
+
+test('the Starred shelf by keyboard: Tab reaches a tile, Enter opens it; the star takes a trade off (stored), the keyboard stays on the shelf, and Ctrl+Z brings it back', async () => {
+  const { app, page, ids } = await withStars({ width: 960, height: 900 })
+  const starredAt = async (id: string): Promise<number | null> => (await storedLog(app)).find((entry) => entry.id === id)?.data.starredAt ?? null
+  await view(page, 'study')
+  await expect(tiles(page)).toHaveCount(3)
+
+  // The first tile is the first thing Tab reaches in the view; its name says what it is.
+  await page.getByTestId('trades-tab-study').focus()
+  for (let step = 0; step < 12 && !(await tile(page, ids.open).getByTestId('shelf-open').evaluate((button) => button === document.activeElement)); step++) await page.keyboard.press('Tab')
+  await expect(tile(page, ids.open).getByTestId('shelf-open')).toBeFocused()
+  await expect(tile(page, ids.open).getByTestId('shelf-open')).toHaveAccessibleName('Open still open in my head, Wed Nov 25')
+  await expect(tile(page, ids.win).getByTestId('shelf-open')).toHaveAccessibleName('Open the clean sweep of the 8:30 high, Tue Nov 24, Win')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('entry-page')).toBeVisible()
+  await expect(page.getByTestId('entry-words')).toHaveText('long off the 5m fvg, waiting on it')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('entry-page')).toHaveCount(0)
+
+  // Tab again: the tile's star. It is on, and pressing it takes the trade off the shelf.
+  await tile(page, ids.open).getByTestId('shelf-open').focus()
+  await page.keyboard.press('Tab')
+  const star = tile(page, ids.open).getByTestId('shelf-star')
+  await expect(star).toBeFocused()
+  await expect(star).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Enter')
+  await expect(tiles(page)).toHaveCount(2)
+  expect(await shelfOrder(page)).toEqual([ids.loss, ids.win])
+  await expect.poll(() => starredAt(ids.open)).toBeNull()
+  // The trade itself is untouched, and the keyboard is on the tile that took its place.
+  expect((await storedLog(app)).find((entry) => entry.id === ids.open)!.data.rawText).toBe('long off the 5m fvg, waiting on it')
+  await expect(tile(page, ids.loss).getByTestId('shelf-open')).toBeFocused()
+
+  // One Undo brings it back, in its place.
+  await page.keyboard.press('Control+z')
+  await expect(tiles(page)).toHaveCount(3)
+  expect(await shelfOrder(page)).toEqual([ids.open, ids.loss, ids.win])
+  await expect.poll(() => starredAt(ids.open).then((at) => typeof at)).toBe('number')
+
+  // The last tile taken off: the keyboard goes to the one before it; with none left, the calm line is back.
+  await tile(page, ids.win).getByTestId('shelf-star').click()
+  await expect(tile(page, ids.loss).getByTestId('shelf-open')).toBeFocused()
+  await tile(page, ids.loss).getByTestId('shelf-star').click()
+  await tile(page, ids.open).getByTestId('shelf-star').click()
+  await expect(tiles(page)).toHaveCount(0)
+  await expect(page.getByTestId('shelf-empty')).toHaveText('Star a trade you want to come back to. It waits here.')
+  await expect.poll(async () => (await storedLog(app)).filter((entry) => entry.data.starredAt != null).length).toBe(0)
+  // A trade starred in the list comes onto the shelf.
+  await view(page, 'log')
+  const row = page.locator(`[data-testid="log-row"][data-id="${ids.plain}"]`)
+  await row.hover()
+  await row.getByTestId('log-star').click()
+  await view(page, 'study')
+  expect(await shelfOrder(page)).toEqual([ids.plain])
+})
+
+test('the Starred shelf at 1400, 680 and 420 px, in the three themes, and with nothing left running', async () => {
+  const { app, page } = await withStars()
+  await view(page, 'study')
+  const across = async (): Promise<number> => {
+    const tops = await tiles(page).evaluateAll((list) => list.map((each) => Math.round(each.getBoundingClientRect().top)))
+    return tops.filter((top) => top === tops[0]).length
+  }
+  for (const [width, columns] of [[1400, 3], [680, 2], [420, 1]] as const) {
+    await setWindowSize(app, page, width, 900)
+    await expect.poll(across, { message: `tiles across at ${width}` }).toBe(columns)
+    expect(await noSidewaysScroll(page), `shelf at ${width}`).toEqual([])
+    // A long name is cut inside its tile, never wider than it.
+    expect(await tiles(page).evaluateAll((list) => list.every((each) => Array.from(each.querySelectorAll<HTMLElement>('*')).every((part) => part.getBoundingClientRect().right <= each.getBoundingClientRect().right + 1))), `inside the tile at ${width}`).toBe(true)
+  }
+  await setWindowSize(app, page, 960, 800)
+  await page.waitForTimeout(700)
+  expect(await idleFor(page)).toEqual(IDLE)
+
+  for (const theme of ['Charcoal', 'Midnight', 'Paper'] as const) {
+    await page.keyboard.press('Control+,')
+    await page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: theme }).click()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme.toLowerCase())
+    const seen = await page.evaluate(() => {
+      const token = (name: string, property: 'color' | 'backgroundColor' = 'color'): string => {
+        const probe = document.createElement('div')
+        probe.style[property] = `var(${name})`
+        document.body.append(probe)
+        const value = getComputedStyle(probe)[property]
+        probe.remove()
+        return value
+      }
+      const style = (selector: string): CSSStyleDeclaration => getComputedStyle(document.querySelector(selector)!)
+      return {
+        ink: token('--ink'),
+        sheet: token('--sheet', 'backgroundColor'),
+        star: token('--star'),
+        gain: token('--gain-ink'),
+        loss: token('--loss-ink'),
+        tile: style('.shelf-open').backgroundColor,
+        title: style('.shelf-title').color,
+        heading: style('.shelf-heading').color,
+        starOn: style('[data-testid="shelf-star"]').color,
+        won: style('.shelf-money .money-figure').color,
+        lost: style('[data-testid="shelf-numbers"] .money-figure').color
+      }
+    })
+    expect(seen.tile, `${theme} tile`).toBe(seen.sheet)
+    expect(seen.title, `${theme} title`).toBe(seen.ink)
+    expect(seen.heading, `${theme} heading`).toBe(seen.ink)
+    expect(seen.starOn, `${theme} star`).toBe(seen.star)
+    expect(seen.won, `${theme} gain`).toBe(seen.gain)
+    expect(seen.lost, `${theme} loss`).toBe(seen.loss)
+  }
 })
