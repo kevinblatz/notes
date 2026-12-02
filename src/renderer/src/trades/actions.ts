@@ -984,8 +984,26 @@ export function openWalk(ids: string[], index = 0): void {
 }
 
 /** Back one level (the Back bar, Esc). */
+/** The entry whose page Back just closed, until the page under it has used it (`cameBackFrom`, `usedCameBackFrom`). */
+let lastClosed: string | null = null
+
 export function backPage(): void {
+  const top = topPage()
+  lastClosed = top?.kind === 'entry' ? top.entryId : top?.kind === 'walk' ? (top.ids[top.index] ?? null) : null
   setTrades((s) => (s.pages.length === 0 ? s : { pages: s.pages.slice(0, -1) }))
+}
+
+/**
+ * The entry he was just looking at, when Back brought him to this page: read by the page as it
+ * opens, so it can put the eye and the keyboard back on that entry (a day page: its card) instead
+ * of starting at the top again. The page says when it has used it.
+ */
+export function cameBackFrom(): string | null {
+  return lastClosed
+}
+
+export function usedCameBackFrom(): void {
+  lastClosed = null
 }
 
 export function closePages(): void {

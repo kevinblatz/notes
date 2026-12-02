@@ -839,6 +839,28 @@ test('"Go through them" opens the trades without words, the first of them first,
 
 // ---------------------------------------------------------------- keyboard, widths, themes, idle
 
+test('back from a trade’s page the day returns to that trade’s card: in view and with the keyboard, not at the top with the box', async () => {
+  // A short window: the last cards are below the fold.
+  const ctx = await withFileDay({ width: 960, height: 620 })
+  const { page } = ctx
+  await cell(page, WEDNESDAY).click()
+  const day = page.getByTestId('day-page')
+  await expect(day).toBeVisible()
+  // No trade has words, so the page opens with the keyboard in the box.
+  await expect(box(page)).toBeFocused()
+  const seventh = day.locator('[data-testid="day-card"][data-number="7"]')
+  await seventh.getByTestId('day-card-open').click()
+  await expect(day).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(day).toBeVisible()
+  await expect(seventh.getByTestId('day-card-open')).toBeFocused()
+  await expect(seventh).toBeInViewport({ ratio: 1 })
+  // Only once: leaving for the calendar and coming again starts at the top as before.
+  await page.keyboard.press('Escape')
+  await cell(page, WEDNESDAY).click()
+  await expect(box(page)).toBeFocused()
+})
+
 test('keyboard only: the grid by arrows and PageUp / PageDown, a day by Enter, a write-up placed and taken back, a card opened, and back to the cell', async () => {
   const { app, page } = await withFileDay()
   await viewTab(page, 'calendar').focus()

@@ -23,7 +23,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FocusEvent as ReactFocusEvent } from 'react'
 import type { DayKey } from '@shared/trades/types'
 import { IconButton } from '../../components/ui'
-import { addDayShots, dismissClockQuestion, openDay, registerPictureSink, switchClock } from '../actions'
+import { addDayShots, cameBackFrom, dismissClockQuestion, openDay, registerPictureSink, switchClock, usedCameBackFrom } from '../actions'
 import { mayBeExport, takeExportDrop } from '../calendar/dropFile'
 import { DayChart } from '../chart/DayChart'
 import { day as dayShort, dayLong, zoneName } from '../format'
@@ -105,6 +105,25 @@ export function DayPage({ day }: DayPageProps) {
   const chartArea = usePictureArea(day, 'chart')
   const [dropping, setDropping] = useState(false)
 
+  // Back from a trade's page: the eye and the keyboard return to that trade's card, not to the top of the day.
+  const returnedFrom = useRef(cameBackFrom()).current
+  useEffect(() => {
+    usedCameBackFrom()
+    if (returnedFrom === null) return
+    let showing = true
+    // After the page's own frame took the keyboard (the shell does that as the page opens).
+    queueMicrotask(() => {
+      if (!showing) return
+      const card = document.querySelector(`[data-testid="day-card"][data-entry-id="${CSS.escape(returnedFrom)}"]`)
+      if (!(card instanceof HTMLElement)) return
+      card.scrollIntoView({ block: 'center' })
+      card.querySelector<HTMLElement>('[data-testid="day-card-open"]')?.focus({ preventScroll: true })
+    })
+    return () => {
+      showing = false
+    }
+  }, [])
+
   // Alt+← / Alt+→: the day before and after, as on a trade's page.
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -154,7 +173,7 @@ export function DayPage({ day }: DayPageProps) {
           <DayLine day={day} trades={trades} />
         </header>
 
-        <DayBox day={day} trades={trades} record={record} startHere={!wordsOnDay(trades)} />
+        <DayBox day={day} trades={trades} record={record} startHere={!wordsOnDay(trades) && returnedFrom === null} />
 
         <div className="dp-area" {...morningArea}>
           <Morning day={day} record={record} />
