@@ -83,7 +83,10 @@ import { clearTrades, entryById, getTrades, MAX_JOURNAL_UNDO, mergeDayData, setT
 let epoch = 0
 
 function errorToast(prefix: string, error: unknown): void {
-  toast(`${prefix} ${cleanMessage(error)}`, { kind: 'error', duration: 9000 })
+  const message = `${prefix} ${cleanMessage(error)}`
+  // A batch whose writes fail together says so once, not once per entry.
+  if (getState().toasts.some((shown) => shown.message === message)) return
+  toast(message, { kind: 'error', duration: 9000 })
 }
 
 // ---------------------------------------------------------------- loading

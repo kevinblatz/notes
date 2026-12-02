@@ -272,7 +272,8 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
   // the other's only match; a market he named must be the trade's.
   const heldFor = (cluster: readonly FileTrade[]): Entry[] => {
     const lead = leadOf(cluster)
-    if (lead.tOut === null) return []
+    const tOut = lead.tOut
+    if (tOut === null) return []
     const day = dayOf(cluster)
     const family = familyOf(lead.instrument)
     return entries.filter((entry) => {
@@ -280,7 +281,7 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
       if (typedUsed.has(entry.id) || data.imported || data.kind !== 'trade' || data.missed || data.day !== day) return false
       if (realStartMin(data) !== null || data.entryPrice !== null || (data.direction !== null && data.direction !== lead.direction)) return false
       if (data.instrument !== null && familyOf(data.instrument) !== family) return false
-      return data.loggedAt >= lead.tIn && data.loggedAt <= lead.tOut + HELD_GRACE_MS
+      return data.loggedAt >= lead.tIn && data.loggedAt <= tOut + HELD_GRACE_MS
     })
   }
   const heldClaims = new Map<string, FileTrade[][]>()
