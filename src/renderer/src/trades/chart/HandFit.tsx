@@ -19,7 +19,7 @@ import { Stage } from '../ui/Stage'
 import { setFit } from './actions'
 import { chartTime } from './words'
 import { Drawing } from './Drawing'
-import { handFitOf, readPrice } from './handfit'
+import { handFitOf, readPrice } from './handScales'
 import { usePictureSize } from './TradeChart'
 import { drawnOn, useDayMarks } from './useDayMarks'
 
