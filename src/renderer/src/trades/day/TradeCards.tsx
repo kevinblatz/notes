@@ -51,6 +51,13 @@ function Card({ entry, card, canSplit, onSplit }: { entry: Entry; card: TradeCar
             <Side direction={card.direction} />
             {card.kind === 'run' ? <span className="tcard-kind">Several trades</span> : null}
             {size !== '' ? <span data-testid="day-card-size">{size}</span> : null}
+            {/* The size is one account's; the money beside it is all of them: say how many, so the sum reads. */}
+            {card.accounts > 1 ? (
+              <span className="tcard-accounts" data-testid="day-card-accounts" title={`on ${card.accounts} accounts`}>
+                <span aria-hidden="true">× {card.accounts}</span>
+                <span className="sr-only">on {card.accounts} accounts</span>
+              </span>
+            ) : null}
             {card.entryPrice !== null ? (
               <span className="tcard-prices" data-testid="day-card-prices">
                 {price(card.entryPrice)}

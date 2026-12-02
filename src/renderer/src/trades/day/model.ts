@@ -37,6 +37,8 @@ export interface TradeCard {
   points: Hundredths | null
   /** Money under the lens's accounts; null when nothing is known (or he did not take it). */
   cents: Cents | null
+  /** How many accounts that money is over (the size beside it is one account's). */
+  accounts: number
   beforeFees: boolean
   r: R100 | null
   outcome: Outcome | null
@@ -104,6 +106,7 @@ export function cardOf(entry: Entry, number: number, ctx: QueryContext, dayRecor
     exitPrice: kind === 'run' ? null : data.exitPrice,
     points: kind === 'run' ? null : pointsOf(data),
     cents,
+    accounts: cents !== null ? net.accountResults : 0,
     beforeFees: cents !== null && net.beforeFees,
     r: tradeR(entry),
     outcome,

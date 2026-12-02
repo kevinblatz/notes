@@ -714,6 +714,12 @@
 .tcard-kind {
   color: var(--ink-soft);
 }
+/* "× 4": the accounts the card's money is over, close to the size it multiplies. */
+.tcard-accounts {
+  margin-left: -6px;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
 .tcard-result {
   grid-column: 3;
   grid-row: 1;
