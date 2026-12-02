@@ -52,7 +52,7 @@ export function Numbers({ entry }: { entry: Entry }) {
   const data = entry.data
   const run = data.kind === 'run'
   const net = entryNet(data, { type: 'all' }, config)
-  const outcome = data.missed ? null : (data.outcome ?? outcomeOf(data, config.profile.breakevenBandR100))
+  const outcome = data.missed ? null : outcomeOf(data, config.profile.breakevenBandR100)
   const rValue = data.missed || run ? null : realizedR(data)
   const points = data.missed || run ? null : pointsOf(data)
   const inMoney = unit === 'money'

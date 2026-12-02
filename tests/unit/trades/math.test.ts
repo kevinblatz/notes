@@ -78,6 +78,24 @@ describe('outcome and mark', () => {
     expect(outcomeOf({ ...longTrade, outcome: 'loss' }, 10)).toBe('loss')
   })
 
+  it('an outcome read from his words never goes against the trade\'s own numbers', () => {
+    const words = { from: 'words', key: 'outcome:win' } as const
+    // "the short worked", with typed money that says it lost: the money wins.
+    const lost = blankData({ outcome: 'win', origins: { outcome: words }, legs: [leg('leg-00001', 'acct-eval-1', { netCents: -40000, netFrom: 'typed' })] })
+    expect(outcomeOf(lost, 10)).toBe('loss')
+    expect(markOf(lost, 10)).toBe('down')
+    // Points against the word.
+    expect(outcomeOf(blankData({ outcome: 'loss', origins: { outcome: words }, direction: 'long', entryPrice: 610000, exitPrice: 610400 }), 10)).toBe('win')
+    // Nothing else known: the word is all there is.
+    expect(outcomeOf(blankData({ outcome: 'loss', origins: { outcome: words } }), 10)).toBe('loss')
+    // Breakeven said stays for a scratch with no R, and inside the band; R far outside the band wins.
+    expect(outcomeOf(blankData({ outcome: 'breakeven', origins: { outcome: words }, direction: 'long', entryPrice: 610000, exitPrice: 610025 }), 10)).toBe('breakeven')
+    expect(outcomeOf(blankData({ outcome: 'breakeven', origins: { outcome: words }, r: 5 }), 10)).toBe('breakeven')
+    expect(outcomeOf(blankData({ outcome: 'breakeven', origins: { outcome: words }, r: -100 }), 10)).toBe('loss')
+    // Set by hand (no origin): his choice stands even against the numbers.
+    expect(outcomeOf(blankData({ outcome: 'win', legs: [leg('leg-00001', 'acct-eval-1', { netCents: -40000, netFrom: 'typed' })] }), 10)).toBe('win')
+  })
+
   it('reads R through the breakeven band, edges included', () => {
     const at = (r: number, band = 10): string | null => outcomeOf(blankData({ r }), band)
     expect(at(11)).toBe('win')

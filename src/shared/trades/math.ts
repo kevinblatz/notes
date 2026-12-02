@@ -65,19 +65,27 @@ function typedMoney(data: Pick<EntryData, 'legs'>): Cents | null {
 const signOutcome = (value: number): Outcome => (value > 0 ? 'win' : value < 0 ? 'loss' : 'breakeven')
 
 /**
- * How one trade went: as typed or read; otherwise from R, where anything inside the breakeven
- * band (its edge included) is breakeven; otherwise the sign of its points; otherwise the sign of
- * its money. A run has no single outcome (its winners and losers are counted), so it gives null.
+ * How one trade went. An outcome he set by hand stands. Otherwise the trade's own numbers tell it:
+ * R, where anything inside the breakeven band (its edge included) is breakeven; else the sign of
+ * its points; else the sign of its money. An outcome only READ from his words ("the short
+ * worked", "got stopped out") is used when the numbers say nothing, and never against them: a
+ * word cannot make a losing trade a win. "Breakeven" said stays unless R is known and outside the
+ * band (a scratch of a tick or two is breakeven to him, whatever its sign). A run has no single
+ * outcome (its winners and losers are counted), so it gives null.
  */
 export function outcomeOf(data: EntryData, band: R100 = DEFAULT_BREAKEVEN_BAND_R100): Outcome | null {
   if (data.kind === 'run') return null
-  if (data.outcome !== null) return data.outcome
+  const read = data.outcome !== null && data.origins.outcome?.from === 'words'
+  if (data.outcome !== null && !read) return data.outcome
   const r = realizedR(data)
-  if (r !== null) return Math.abs(r) <= Math.max(0, band) ? 'breakeven' : signOutcome(r)
+  const fromR = r === null ? null : Math.abs(r) <= Math.max(0, band) ? 'breakeven' : signOutcome(r)
+  if (read && data.outcome === 'breakeven') return fromR ?? 'breakeven'
+  if (fromR !== null) return fromR
   const points = pointsOf(data)
   if (points !== null) return signOutcome(points)
   const money = typedMoney(data)
-  return money === null ? null : signOutcome(money)
+  if (money !== null) return signOutcome(money)
+  return data.outcome
 }
 
 export type Mark = 'up' | 'down' | 'flat' | 'none'
