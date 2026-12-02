@@ -272,7 +272,8 @@ describe('with notes, or needing them', () => {
     expect(labelOf('noted', 'no', ctx)).toBe('Needs notes')
     expect(dimensionName('noted')).toBe('Notes')
     expect(FILTER_ORDER).toContain('noted')
-    expect([...FILTER_ORDER].sort()).toEqual([...ALL_DIMENSIONS].filter((dim) => dim !== 'mark').sort())
+    // 'starred' is offered as a filter (DAY.md 5.7) whether or not query.ts lists it among its dimensions yet.
+    expect([...FILTER_ORDER].sort()).toEqual([...new Set([...ALL_DIMENSIONS, 'starred'])].filter((dim) => dim !== 'mark').sort())
 
     const noted = entry('noted', { rawText: 'calm, waited for the sweep', day: TODAY })
     const list = [bare, noted]

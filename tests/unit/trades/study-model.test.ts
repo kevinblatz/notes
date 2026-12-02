@@ -8,7 +8,7 @@ import { readerContext } from '@shared/trades/reader/context'
 import { readEntry } from '@shared/trades/reader/read'
 import { similarity } from '@shared/trades/similar'
 import type { EntryData, Shot, ShotRole } from '@shared/trades/types'
-import { captionsBeforeReveal, compareFacts, contextOf, doorsOf, howItWent, pairedPictures, picturesOf, sentencesIn, titleOf, unansweredRules, wordsOf } from '../../../src/renderer/src/trades/study/model'
+import { captionsBeforeReveal, compareFacts, contextOf, doorsOf, howItWent, pairedPictures, picturesOf, sentencesIn, shelfCover, starredOf, titleOf, unansweredRules, wordsOf } from '../../../src/renderer/src/trades/study/model'
 import { entry, journal, LOGGED, money, NY, rules, TODAY } from './fixtures'
 
 const shot = (id: string, role: ShotRole): Shot => ({ id, attachmentId: `att-${id}`, role, caption: '', width: null, height: null })
@@ -27,6 +27,33 @@ describe('the doors', () => {
 
   it('are empty over no rows', () => {
     expect(doorsOf([], NY)).toEqual({ replay: [], unseen: [], model: [] })
+  })
+})
+
+describe('the starred shelf', () => {
+  it('holds every starred trade, newest star first; never a draft, a day record or one from Trash', () => {
+    const old = entry('old', { day: '2026-11-18', starredAt: 1_000 })
+    const fresh = entry('fresh', { day: '2026-11-10', starredAt: 3_000 })
+    const middle = entry('middle', { day: '2026-11-25', starredAt: 2_000 })
+    const plain = entry('plain', { day: '2026-11-26' })
+    const unstarred = entry('unstarred', { starredAt: null })
+    const draft = entry('draft', { draft: true, starredAt: 9_000 })
+    const record = entry('record', { kind: 'day', starredAt: 9_000 })
+    const gone = entry('gone', { starredAt: 9_000 }, { deletedAt: 5 })
+    expect(starredOf([old, plain, fresh, unstarred, draft, record, gone, middle], NY).map((each) => each.id)).toEqual(['fresh', 'middle', 'old'])
+    expect(starredOf([plain], NY)).toEqual([])
+  })
+
+  it('two starred in the same instant: the later trade first', () => {
+    const early = entry('early', { day: '2026-11-20', entryMin: 9 * 60 + 35, starredAt: 5_000 })
+    const late = entry('late', { day: '2026-11-20', entryMin: 10 * 60 + 5, starredAt: 5_000 })
+    expect(starredOf([early, late], NY).map((each) => each.id)).toEqual(['late', 'early'])
+  })
+
+  it('a tile leads with the entry picture, else the first; a trade without pictures has none', () => {
+    expect(shelfCover({ shots: [shot('h', 'htf'), shot('e', 'entry'), shot('a', 'after')] })?.id).toBe('e')
+    expect(shelfCover({ shots: [shot('b', 'before'), shot('a', 'after')] })?.id).toBe('b')
+    expect(shelfCover({ shots: [] })).toBeNull()
   })
 })
 

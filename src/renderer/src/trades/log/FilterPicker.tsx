@@ -10,6 +10,7 @@
 import { Check } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { facetCounts, filterEntries, type Facet } from '@shared/trades/query'
+import type { Dimension } from '@shared/trades/types'
 import { Popover, Segmented } from '../../components/ui'
 import { announce } from '../../state/actions'
 import { setLens } from '../actions'
@@ -39,15 +40,20 @@ function useChoosableFacets(): Facet[] {
   const ctx = useQueryContext()
   return useMemo(() => {
     const filtered = [...new Set(lens.filters.map((filter) => filter.dim))]
-    if (filtered.length === 0) return showing
     const facets = showing.filter((facet) => !filtered.includes(facet.dim))
+    // "Starred" is a dimension query.ts answers for but does not count by itself: counted here, once.
+    for (const dim of EXTRA_DIMENSIONS) if (!filtered.includes(dim) && !facets.some((facet) => facet.dim === dim)) facets.push(...offered(facetCounts(filterEntries(all, lens, ctx), ctx, [dim])))
     for (const dim of filtered) {
       const without = { ...lens, filters: lens.filters.filter((filter) => filter.dim !== dim) }
-      facets.push(...facetCounts(filterEntries(all, without, ctx), ctx, [dim]))
+      facets.push(...offered(facetCounts(filterEntries(all, without, ctx), ctx, [dim])))
     }
     return facets
   }, [showing, all, lens, ctx])
 }
+
+const EXTRA_DIMENSIONS: readonly Dimension[] = ['starred']
+/** "Not starred" is what "Is not" says: only the star itself is offered. */
+const offered = (facets: Facet[]): Facet[] => facets.filter((facet) => !(facet.dim === 'starred' && facet.key === 'no'))
 
 export function FilterPicker({ anchor, onClose }: { anchor: HTMLElement | null; onClose: () => void }) {
   const facets = useChoosableFacets()
