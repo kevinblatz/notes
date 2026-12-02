@@ -81,7 +81,12 @@ export function Stage({ label, size, aspect, pictureKey, fullWindow = true, onEm
       setViewport((was) => (was.width === next.width && was.height === next.height ? was : next))
     }
     measure()
-    const observer = new ResizeObserver(measure)
+    // The observer reports the exact size (a column's width is rarely a whole pixel), whatever is scaling the page around it.
+    const observer = new ResizeObserver((entries) => {
+      const box = entries[0]?.contentRect
+      if (!box) return
+      setViewport((was) => (was.width === box.width && was.height === box.height ? was : { width: box.width, height: box.height }))
+    })
     observer.observe(element)
     return () => observer.disconnect()
   }, [])

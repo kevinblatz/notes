@@ -36,7 +36,7 @@ export interface TradeBarProps {
 
 export function TradeBar({ backLabel, onBack = backPage, noun, position, stepName = 'trade', end }: TradeBarProps) {
   return (
-    <header className="focus-bar page-bar trade-bar">
+    <header className={`focus-bar page-bar trade-bar${noun.length > 8 ? ' is-long' : ''}`}>
       <button type="button" className="ghost-button" onClick={onBack} title={`Back to ${backLabel} (Esc)`} data-testid="page-back">
         <ArrowLeft size={16} />
         {backLabel}
@@ -47,7 +47,8 @@ export function TradeBar({ backLabel, onBack = backPage, noun, position, stepNam
             <ChevronLeft size={16} />
           </IconButton>
           <span className="trade-position" aria-live="polite" data-testid="trade-position">
-            {noun} <span className="num">{position.index + 1} of {position.total}</span>
+            <span className="trade-position-noun">{noun} </span>
+            <span className="num">{position.index + 1} of {position.total}</span>
           </span>
           <IconButton label={`Next ${stepName}`} hint="Alt+→" disabled={!position.onNext} data-testid="trade-next" onClick={() => position.onNext?.()}>
             <ChevronRight size={16} />

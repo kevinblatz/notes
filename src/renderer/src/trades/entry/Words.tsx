@@ -146,7 +146,22 @@ export function Words({ entryId, walk }: { entryId: string; walk?: WalkWords }) 
       return
     }
     finish()
-    requestAnimationFrame(() => editButton.current?.focus({ preventScroll: true }))
+    backToButton.current = true
+  })
+  // Out of the box by Esc, the keyboard goes to the button that opens it again: "Edit", or the
+  // quiet line of a trade with no words (and on to "Edit" once the words just saved are shown).
+  const backToButton = useRef(false)
+  const emptyButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!backToButton.current || editing) return
+    const active = document.activeElement
+    if (active && active !== document.body && active !== emptyButton.current && !active.classList.contains('trades-page')) {
+      backToButton.current = false
+      return
+    }
+    const target = editButton.current ?? emptyButton.current
+    target?.focus({ preventScroll: true })
+    if (editButton.current) backToButton.current = false
   })
 
   if (!data) return null
@@ -199,7 +214,7 @@ export function Words({ entryId, walk }: { entryId: string; walk?: WalkWords }) 
   if (data.rawText.trim() === '' && !editing) {
     return (
       <section className="entry-words-section is-empty" aria-label="What I wrote">
-        <button type="button" className="entry-words-empty" data-testid="entry-add-words" onClick={() => edit(0)}>
+        <button ref={emptyButton} type="button" className="entry-words-empty" data-testid="entry-add-words" onClick={() => edit(0)}>
           Write about this trade
         </button>
       </section>

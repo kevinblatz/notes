@@ -64,6 +64,8 @@ export function Tags({ entry }: { entry: Entry }) {
 /** The trade's own name: one line, at most 80 characters, stored by `setLabel`. */
 function NameLine({ entryId, label }: { entryId: string; label: string }) {
   const field = useRef<HTMLInputElement>(null)
+  /** Typed and not yet saved; null once it has been. */
+  const typed = useRef<string | null>(null)
   // A name changed elsewhere (undo) shows, unless he is typing in it.
   useEffect(() => {
     const input = field.current
@@ -71,11 +73,19 @@ function NameLine({ entryId, label }: { entryId: string; label: string }) {
   }, [label])
   const save = (): void => {
     const input = field.current
+    typed.current = null
     if (!input) return
     const clean = cleanLabel(input.value)
     if (clean !== input.value) input.value = clean
     if (clean !== label) void setLabel(entryId, clean)
   }
+  // The page replaced under the box (Alt+→ to the next trade): what was typed is still saved.
+  useEffect(
+    () => () => {
+      if (typed.current !== null) void setLabel(entryId, typed.current)
+    },
+    [entryId]
+  )
   return (
     <input
       ref={field}
@@ -88,6 +98,9 @@ function NameLine({ entryId, label }: { entryId: string; label: string }) {
       spellCheck={false}
       autoComplete="off"
       data-testid="trade-name"
+      onChange={(event) => {
+        typed.current = event.target.value
+      }}
       onBlur={save}
       onKeyDown={(event) => {
         if (event.key === 'Enter' && !event.nativeEvent.isComposing) {

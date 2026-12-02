@@ -139,6 +139,10 @@
   .trade-bar .entry-saved.is-saved {
     display: none;
   }
+  /* "Going through the day" does not fit beside the day: the day and "1 of 3" say enough here. */
+  .trade-bar.is-long .trade-position-noun {
+    display: none;
+  }
 }
 
 /* ------------------------------------------------------------------ the page */
