@@ -1,0 +1,493 @@
+/**
+ * The import's review sheet (IMPORT.md 5.1 as changed by DAY.md 5.10): what the files he gave
+ * would do, before anything is saved. The shell shows it while the store's `importing` is set
+ * (`openImport(files)`, `closeImport()`); with no files it asks for them.
+ *
+ * Read at a glance: what the file made, how many trades, and the button. Under that, only what
+ * applies: a warning in his words, the one question about the clock, the accounts the file names
+ * that are new (a short name each), "Also on" for a file of one account, the trades with what
+ * happens to each, each account's total. Enter imports, Esc cancels; one Undo takes it back.
+ *
+ * Nothing is kept here but what he chose on the sheet; the review itself is worked out by
+ * flow.ts from the files and the journal each time either changes.
+ */
+import { FileUp } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import '../../styles/trades-import.css'
+import { newId } from '../../lib/ids'
+import { dismissToast, toast } from '../../state/actions'
+import { appNow } from '../../state/store'
+import { applyBatch, closeImport, dismissClockQuestion, openDay, saveConfig, switchClock, undoBatchStep } from '../actions'
+import { clock, count, dayLine, price, zoneName } from '../format'
+import { useAllEntries, useClockQuestion, useConfig, useToday, useUnit } from '../select'
+import { KindSelect } from '../setup/parts'
+import type { ImportFile } from '../store'
+import { Money } from '../ui/Money'
+import { Side } from '../ui/Side'
+import { WideSheet } from '../ui/WideSheet'
+import { keysOf } from './downloads'
+import { applyImport, idBook, readFiles, reviewOf, startingChoices, stepsOf, withDismissed, type Choices, type FileProblem, type NewAccount, type Review, type ReviewLine } from './flow'
+import { giveFiles, isOversize } from './given'
+import { platformName } from '@shared/trades/import'
+
+/** The words for a count of accounts in a sentence: "Both", "All 4". */
+const allOf = (n: number): string => (n === 2 ? 'Both are' : `All ${n} are`)
+
+// ---------------------------------------------------------------- choosing a file
+
+/** A hidden file box and the button that opens it: `.csv`, several at once. */
+function ChooseFiles({ label, className, autoFocus, testId }: { label: string; className: string; autoFocus?: boolean; testId: string }) {
+  const input = useRef<HTMLInputElement>(null)
+  return (
+    <>
+      <button type="button" className={className} onClick={() => input.current?.click()} data-autofocus={autoFocus ? '' : undefined} data-testid={testId}>
+        {label}
+      </button>
+      <input
+        ref={input}
+        type="file"
+        accept=".csv,text/csv"
+        multiple
+        hidden
+        aria-hidden="true"
+        tabIndex={-1}
+        data-testid={`${testId}-input`}
+        onChange={(event) => {
+          const files = Array.from(event.currentTarget.files ?? [])
+          // The same file can be chosen again later.
+          event.currentTarget.value = ''
+          void giveFiles(files)
+        }}
+      />
+    </>
+  )
+}
+
+/** No file yet, or none that could be read: where to get one. */
+function AskForFile({ problems }: { problems: FileProblem[] }) {
+  return (
+    <div className="import-ask" data-testid="import-ask">
+      <FileUp size={22} aria-hidden="true" className="import-ask-icon" />
+      <p className="import-ask-lead">{problems.length > 0 ? 'Drop the copier’s file here instead.' : 'Drop the copier’s file here.'}</p>
+      <p className="import-ask-help">In Tradesyncer, export “Orders history”. It lands in Downloads as orders_history_1.csv, with every account in it.</p>
+    </div>
+  )
+}
+
+/** Files that could not be read, each in plain words. `alone`: no other file was read, so nothing at all changes. */
+function Problems({ problems, alone }: { problems: FileProblem[]; alone: boolean }) {
+  if (problems.length === 0) return null
+  return (
+    <ul className="import-problems" data-testid="import-problems">
+      {problems.map((problem, index) => (
+        <li key={index} className="import-note is-main" role="alert" data-testid="import-problem">
+          <span className="import-problem-name">{problem.name}</span>
+          {problem.message}
+          {alone && index === problems.length - 1 ? ' Nothing was changed.' : ''}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+// ---------------------------------------------------------------- the parts of a review
+
+function Hero({ review, showMoney, allHere }: { review: Review; showMoney: boolean; allHere: boolean }) {
+  const trades = count(review.tally.trades, 'trade', 'trades')
+  return (
+    <header className="import-hero" data-testid="import-hero">
+      <p className="import-source" data-testid="import-source">
+        {review.source}
+      </p>
+      {review.tally.trades === 0 ? (
+        <p className="import-figure is-words">No finished trades in this file</p>
+      ) : showMoney && review.sum !== null ? (
+        <p className="import-figure">
+          <Money cents={review.sum} size="xl" beforeFees={review.fees === 'before'} testId="import-sum" />
+        </p>
+      ) : (
+        <p className="import-figure is-words">{trades}</p>
+      )}
+      {review.tally.trades > 0 ? (
+        <p className="import-tally" data-testid="import-tally">
+          {/* The count in ink: with the money above and the button below, it is what he checks. */}
+          <strong>{trades}</strong>
+          {dayLine(review.tally).slice(trades.length)}
+          {showMoney && review.fees === 'after' ? ' · after fees' : ''}
+          {allHere ? ' · all already here' : ''}
+        </p>
+      ) : null}
+    </header>
+  )
+}
+
+function Warnings({ warnings }: { warnings: string[] }) {
+  if (warnings.length === 0) return null
+  return (
+    <ul className="import-warnings" data-testid="import-warnings">
+      {warnings.map((warning, index) => (
+        <li key={index} className={`import-note${index === 0 ? ' is-main' : ''}`} data-testid="import-warning">
+          {warning}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** DAY.md 5.11, asked once: the journal's clock is not this computer's. */
+function ClockLine() {
+  const question = useClockQuestion()
+  if (!question) return null
+  return (
+    <div className="import-clock" role="group" aria-label="The journal’s clock" data-testid="import-clock">
+      <p>
+        This journal runs on {zoneName(question.journal)} time. Your computer is on {zoneName(question.computer)} time.
+      </p>
+      <span className="import-clock-actions">
+        <button type="button" className="small-button" onClick={() => void switchClock(question.computer)} data-testid="import-clock-use">
+          Use {zoneName(question.computer)} time
+        </button>
+        <button type="button" className="ghost-button" onClick={() => void dismissClockQuestion()} data-testid="import-clock-keep">
+          Keep {zoneName(question.journal)} time
+        </button>
+      </span>
+    </div>
+  )
+}
+
+/**
+ * A new account's name. The box is the browser's own (typing never redraws it); until he types a
+ * name of his own it follows the kind and the firm, and emptied it goes back to doing so.
+ */
+function NameBox({ account, typed, onName }: { account: NewAccount; typed: boolean; onName: (text: string) => void }) {
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const element = input.current
+    if (element && !typed && document.activeElement !== element && element.value !== account.prefilled) element.value = account.prefilled
+  }, [account.prefilled, typed])
+  return (
+    <input
+      ref={input}
+      type="text"
+      className="setup-input import-account-name"
+      defaultValue={account.name}
+      placeholder={account.prefilled}
+      maxLength={80}
+      autoComplete="off"
+      spellCheck={false}
+      aria-label={`Name for ${account.platform}`}
+      data-testid="import-account-name"
+      onInput={(event) => onName(event.currentTarget.value === account.prefilled ? '' : event.currentTarget.value)}
+      onBlur={(event) => {
+        if (event.currentTarget.value.trim() === '') event.currentTarget.value = account.prefilled
+      }}
+    />
+  )
+}
+
+function NewAccounts({ accounts, choices, change }: { accounts: NewAccount[]; choices: Choices; change: (patch: Partial<Choices>) => void }) {
+  if (accounts.length === 0) return null
+  const n = accounts.length
+  const setName = (platform: string, text: string): void => {
+    const key = platformName(platform)
+    const names = { ...choices.names }
+    if (text.trim() === '') delete names[key]
+    else names[key] = text
+    change({ names })
+  }
+  return (
+    <section className="import-section" aria-labelledby="import-accounts-title" data-testid="import-accounts">
+      <h2 id="import-accounts-title">{n === 1 ? 'The account in this file is new' : `${n} accounts in this file are new`}</h2>
+      <ul className="import-accounts">
+        {accounts.map((account) => {
+          return (
+            <li key={account.id} className="import-account" data-testid="import-account">
+              <NameBox account={account} typed={choices.names[platformName(account.platform)] !== undefined} onName={(text) => setName(account.platform, text)} />
+              <span className="import-account-platform" title={account.platform}>
+                {account.platform}
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+      <p className="import-accounts-all">
+        <span>{n === 1 ? 'It is' : allOf(n)}</span>
+        <KindSelect value={choices.kind} label={n === 1 ? 'Kind of the new account' : 'Kind of the new accounts'} testId="import-accounts-kind" onChange={(kind) => change({ kind })} />
+        <span>at</span>
+        <input
+          type="text"
+          className="setup-input import-accounts-firm"
+          defaultValue={choices.firm}
+          placeholder="Firm, if you like"
+          maxLength={60}
+          autoComplete="off"
+          spellCheck={false}
+          aria-label={n === 1 ? 'Firm of the new account' : 'Firm of the new accounts'}
+          data-testid="import-accounts-firm"
+          onInput={(event) => change({ firm: event.currentTarget.value })}
+        />
+      </p>
+    </section>
+  )
+}
+
+function AlsoOnBoxes({ review, change }: { review: Review; change: (patch: Partial<Choices>) => void }) {
+  const alsoOn = review.alsoOn
+  if (!alsoOn) return null
+  const ticked = alsoOn.options.filter((option) => option.ticked).map((option) => option.id)
+  return (
+    <section className="import-section" aria-labelledby="import-also-title" data-testid="import-also">
+      <h2 id="import-also-title">Also on</h2>
+      <div className="import-also-boxes" role="group" aria-label={`Accounts that copy ${alsoOn.lead}`}>
+        {alsoOn.options.map((option) => (
+          <label key={option.id} className="import-box">
+            <input
+              type="checkbox"
+              className="import-check"
+              checked={option.ticked}
+              data-testid="import-also-box"
+              data-id={option.id}
+              onChange={(event) => change({ alsoOn: event.currentTarget.checked ? [...ticked, option.id] : ticked.filter((id) => id !== option.id) })}
+            />
+            <span>{option.name}</span>
+          </label>
+        ))}
+      </div>
+      <p className="import-help" data-testid="import-also-line">
+        {alsoOn.line}
+      </p>
+    </section>
+  )
+}
+
+function Line({ line, showMoney, allNew, onToggle }: { line: ReviewLine; showMoney: boolean; allNew: boolean; onToggle: (included: boolean) => void }) {
+  const what = `${clock(line.minutes)} ${line.market} ${line.direction}`
+  const here = line.action === 'same'
+  // "New" and "Already here" fit beside the money; a sentence gets its own line.
+  const short = line.action === 'new' || here
+  return (
+    <li className={`import-line${line.included ? '' : ' is-out'}${short ? '' : ' has-sentence'}`} data-testid="import-line" data-action={line.action} data-key={line.key}>
+      {here ? (
+        <span className="import-check-gap" aria-hidden="true" />
+      ) : (
+        <input type="checkbox" className="import-check" checked={line.included} aria-label={`Import the ${what}`} data-testid="import-line-box" onChange={(event) => onToggle(event.currentTarget.checked)} />
+      )}
+      <span className="import-line-time">{clock(line.minutes)}</span>
+      <span className="import-line-what">
+        <Side direction={line.direction} />
+        <span className="import-line-size">
+          {line.qty} {line.market}
+        </span>
+      </span>
+      <span className="import-line-prices">
+        {price(line.entry)}
+        <span className="import-arrow" aria-hidden="true">
+          {' → '}
+        </span>
+        <span className="sr-only"> to </span>
+        {line.exit === null ? 'open' : price(line.exit)}
+      </span>
+      <span className="import-line-money">{showMoney ? <Money cents={line.cents} size="sm" /> : null}</span>
+      {/* Every trade new: the heading says it once. */}
+      {allNew ? null : (
+        <span className="import-line-note" data-testid="import-line-note">
+          {line.note}
+        </span>
+      )}
+    </li>
+  )
+}
+
+function Lines({ review, showMoney, choices, change }: { review: Review; showMoney: boolean; choices: Choices; change: (patch: Partial<Choices>) => void }) {
+  if (review.tally.trades === 0) return null
+  const toggle = (key: string, included: boolean): void => {
+    const leftOut = new Set(choices.leftOut)
+    if (included) leftOut.delete(key)
+    else leftOut.add(key)
+    change({ leftOut })
+  }
+  const allNew = review.days.every((day) => day.lines.every((line) => line.action === 'new'))
+  return (
+    <section className={`import-section${allNew ? ' is-all-new' : ''}`} aria-labelledby="import-lines-title" data-testid="import-lines">
+      <h2 id="import-lines-title">
+        {review.days.length > 1 ? 'The trades, day by day' : 'The trades'}
+        {allNew ? ' · all new' : ''}
+      </h2>
+      {review.days.map((day) => (
+        <div key={day.day} className="import-day" data-testid="import-day" data-day={day.day}>
+          {review.days.length > 1 ? (
+            <h3 className="import-day-name">
+              {day.label}
+              <span className="import-day-count">{count(day.lines.length, 'trade', 'trades')}</span>
+            </h3>
+          ) : null}
+          <ul className="import-line-list">
+            {day.lines.map((line) => (
+              <Line key={line.key} line={line} showMoney={showMoney} allNew={allNew} onToggle={(included) => toggle(line.key, included)} />
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  )
+}
+
+/** Each account's total as the file has it, and the sum. One account: the figure on top already says it. */
+function Totals({ review, showMoney }: { review: Review; showMoney: boolean }) {
+  // With results in R no dollar figure is drawn anywhere in the tab, and these rows are nothing else.
+  if (review.totals.length < 2 || !showMoney) return null
+  return (
+    <section className="import-section" aria-labelledby="import-totals-title" data-testid="import-totals">
+      <h2 id="import-totals-title">Each account, as the file has it</h2>
+      <ul className="import-totals">
+        {review.totals.map((total) => (
+          <li key={total.platform} className="import-total" data-testid="import-total">
+            <span className="import-total-name">{total.name}</span>
+            <span className="import-total-platform">{total.name === total.platform ? '' : total.platform}</span>
+            <span className="import-total-count">{count(total.trades, 'trade', 'trades')}</span>
+            <span className="import-total-money">
+              <Money cents={total.cents} size="sm" />
+            </span>
+          </li>
+        ))}
+        <li className="import-total is-sum" data-testid="import-total-sum">
+          <span className="import-total-name">All {review.totals.length} accounts</span>
+          <span className="import-total-platform" />
+          <span className="import-total-count" />
+          <span className="import-total-money">
+            <Money cents={review.sum} size="md" />
+          </span>
+        </li>
+      </ul>
+    </section>
+  )
+}
+
+// ---------------------------------------------------------------- the sheet
+
+/**
+ * The toast of the import before this one, while it may still be showing. It sits at the bottom
+ * of the window, where this sheet's button is: a new review takes it away (Ctrl+Z still takes
+ * that import back).
+ */
+let lastToast: number | null = null
+
+export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
+  const config = useConfig()
+  const entries = useAllEntries()
+  const today = useToday()
+  const showMoney = useUnit() === 'money'
+  const zone = config.profile.timeZone
+  const [choices, setChoices] = useState<Choices>(startingChoices)
+  const [busy, setBusy] = useState(false)
+  const [trouble, setTrouble] = useState<string | null>(null)
+  const book = useRef(idBook(newId)).current
+  const change = (patch: Partial<Choices>): void => setChoices((now) => ({ ...now, ...patch }))
+
+  const read = useMemo(() => readFiles(files.map((file) => ({ name: file.name, text: file.text, oversize: isOversize(file) })), zone), [files, zone])
+  const review = useMemo(
+    () => (read.files.length === 0 ? null : reviewOf(read.files, { entries, config }, choices, { now: appNow(), newId, ids: book, today })),
+    [read, entries, config, choices, today]
+  )
+  const allHere = review !== null && review.tally.trades > 0 && review.days.every((day) => day.lines.every((line) => line.action === 'same'))
+
+  useEffect(() => {
+    if (lastToast !== null) dismissToast(lastToast)
+    lastToast = null
+  }, [])
+
+  // The keyboard starts on the default action (the sheet's own focus goes to Close first; a
+  // parent's effect runs after it), and again when the first file arrives: Enter is Import.
+  const stage = review === null ? 'ask' : allHere ? 'here' : 'review'
+  useEffect(() => {
+    document.querySelector<HTMLElement>('[data-testid="import-sheet"] [data-autofocus]')?.focus({ preventScroll: true })
+  }, [stage])
+
+  /** Closing with nothing left to import: the Downloads files it came from are done with. */
+  const done = (): void => {
+    const keys = keysOf(files)
+    if (allHere && keys.length > 0) void saveConfig((now) => withDismissed(now, keys))
+    closeImport()
+  }
+
+  const run = async (): Promise<void> => {
+    if (busy || !review) return
+    if (review.count === 0) return
+    setBusy(true)
+    setTrouble(null)
+    const outcome = await applyImport(stepsOf(review, keysOf(files), today), {
+      saveConfig,
+      applyBatch,
+      undoBatchStep,
+      toast: (message, options) => {
+        lastToast = toast(message, options)
+      },
+      // The sheet goes first, so the keyboard lands on the day's page.
+      openDay: (day) => {
+        closeImport()
+        openDay(day)
+      }
+    })
+    if (outcome === 'done') return
+    setBusy(false)
+    if (outcome === 'config') setTrouble('The accounts could not be saved, so nothing was imported. Nothing is lost: try Import again.')
+    else if (outcome === 'partly') setTrouble('Not every trade could be saved. The ones that were are marked “Already here”: Import again brings the rest.')
+  }
+
+  const onSubmit = (event: FormEvent): void => {
+    event.preventDefault()
+    void run()
+  }
+
+  return (
+    <WideSheet title="Import trades" onClose={closeImport} testId="import-sheet">
+      <form className="import" onSubmit={onSubmit} data-count={review?.count ?? 0} data-busy={busy}>
+        <div className="import-body">
+          <Problems problems={read.problems} alone={review === null} />
+          {review ? (
+            <>
+              <Hero review={review} showMoney={showMoney} allHere={allHere} />
+              <Warnings warnings={review.warnings} />
+              <ClockLine />
+              <NewAccounts accounts={review.newAccounts} choices={choices} change={change} />
+              <AlsoOnBoxes review={review} change={change} />
+              <Lines review={review} showMoney={showMoney} choices={choices} change={change} />
+              <Totals review={review} showMoney={showMoney} />
+            </>
+          ) : (
+            <AskForFile problems={read.problems} />
+          )}
+        </div>
+        <footer className="import-foot">
+          {trouble ? (
+            <p className="import-note is-main import-trouble" role="alert" data-testid="import-trouble">
+              {trouble}
+            </p>
+          ) : null}
+          <div className="import-actions">
+            {review === null ? (
+              <ChooseFiles label="Choose a file…" className="primary-button" autoFocus testId="import-choose" />
+            ) : allHere || review.tally.trades === 0 ? (
+              // Nothing to import: the default action closes the sheet.
+              <button type="button" className="primary-button" data-autofocus data-testid="import-done" onClick={done}>
+                Done
+              </button>
+            ) : (
+              <button type="submit" className="primary-button" disabled={busy || review.count === 0} data-autofocus data-testid="import-run">
+                {busy ? 'Importing…' : review.count === 0 ? 'Nothing ticked' : `Import ${count(review.count, 'trade', 'trades')}`}
+                {busy || review.count === 0 ? null : <kbd>Enter</kbd>}
+              </button>
+            )}
+            {review !== null && (allHere || review.tally.trades === 0) ? null : (
+              // With nothing to import, Done is the only way out worth a button (Esc and the cross still close).
+              <button type="button" className="ghost-button" onClick={closeImport} data-testid="import-cancel">
+                Cancel
+              </button>
+            )}
+            {review !== null ? <ChooseFiles label="Add a file…" className="ghost-button import-add" testId="import-add" /> : null}
+          </div>
+        </footer>
+      </form>
+    </WideSheet>
+  )
+}

@@ -32,6 +32,7 @@ import type {
 } from '@shared/types'
 import { autostartSupported } from './autostart'
 import type { HotkeyController } from './hotkeys'
+import { ImportFiles } from './importFiles'
 import type { ShortcutManager } from './shortcut'
 import { MAX_IMAGE_BYTES, MAX_PREVIEW_BYTES } from './store/attachments'
 import { BACKUP_EXTENSION, BackupReader, exportBackup, importBackup, summarize, timestampForFile } from './store/backup'
@@ -415,6 +416,22 @@ export function registerIpc(context: IpcContext): void {
 
   // The window builds the CSV from the entries it is showing; here it is only written to the
   // place the user picks. The window suggests a name, never a path.
+  // The copier's exports in Downloads. In a test run the folder is the one the test names, and
+  // without one nothing is looked at: a test never reads the machine's own Downloads.
+  const importFiles = new ImportFiles(
+    () => {
+      if (process.env.TRADING_NOTES_TEST === '1') return process.env.TRADING_NOTES_DOWNLOADS_DIR || null
+      try {
+        return app.getPath('downloads')
+      } catch {
+        return null
+      }
+    },
+    () => Date.now() + context.testHooks.clockOffsetMs
+  )
+  handle(IPC.listImportFiles, () => importFiles.list())
+  handle(IPC.readImportFile, (payload) => importFiles.read(zId.parse(payload)))
+
   handle(IPC.exportJournalCsv, async (payload): Promise<CsvExportResult> => {
     const { text, suggestedName } = zCsvExport.parse(payload)
     const win = windows.window

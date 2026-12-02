@@ -33,6 +33,16 @@ export function change(recipe: (config: JournalConfig) => JournalConfig): Promis
   })
 }
 
+/** A change that goes through a door of its own (the clock): the sheet's line follows it the same way. */
+export function track(written: Promise<boolean>): Promise<boolean> {
+  const mine = ++counter
+  useSetupSave.setState({ status: 'saving' })
+  return written.then((ok) => {
+    if (mine === counter) useSetupSave.setState({ status: ok ? 'saved' : 'failed' })
+    return ok
+  })
+}
+
 export function resetSaveStatus(): void {
   counter++
   useSetupSave.setState({ status: 'idle' })

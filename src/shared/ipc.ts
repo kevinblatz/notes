@@ -33,6 +33,10 @@ export const IPC = {
   trashEntry: 'tn:entry:trash',
   restoreEntry: 'tn:entry:restore',
   discardEntry: 'tn:entry:discard',
+  /** The copier's exports waiting in the Downloads folder (ids, names, sizes, times: never a path). */
+  listImportFiles: 'tn:import:list',
+  /** The text of one of them, by the id the listing gave. */
+  readImportFile: 'tn:import:read',
   openExternal: 'tn:open-external',
   openDataFolder: 'tn:open-data-folder',
   showInFolder: 'tn:show-in-folder',
@@ -48,3 +52,13 @@ export const IPC = {
 } as const
 
 export type WindowAction = 'hide' | 'minimize' | 'toggle-maximize' | 'quit' | 'dock-left' | 'dock-right'
+
+/** A platform's export found in the Downloads folder, as the window sees it: no path, only an id to read it by. */
+export interface ImportFileInfo {
+  id: string
+  name: string
+  /** Bytes. */
+  size: number
+  /** When it was last changed (ms). */
+  modifiedAt: number
+}
