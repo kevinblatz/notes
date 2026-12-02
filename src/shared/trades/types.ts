@@ -131,6 +131,8 @@ export type Dimension =
   | 'noted'
   /** 'yes' | 'no': he starred it. */
   | 'starred'
+  /** His own name for the trade, folded (query.ts `nameKey`), so trades he named alike stand together. */
+  | 'name'
 
 export interface Filter {
   dim: Dimension

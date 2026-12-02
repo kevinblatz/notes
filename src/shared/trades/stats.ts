@@ -12,8 +12,8 @@
  * hundredths (1.85 is 185). Averages are rounded to the whole cent and the whole hundredth.
  */
 import { legAccounts, legNet, inScope, markOf, planOf } from './math'
-import { TELLS, compareWhen, groupContext, groupEntries, groupKeysOf, isCounted, isLive, labelOf, netOf, tallyOf, tradeR, type QueryContext, type Tell } from './query'
-import type { AccountKind, Cents, DayKey, Dimension, Entry, R100 } from './types'
+import { TELLS, compareWhen, groupContext, groupEntries, groupKeysOf, isCounted, isLive, labelOf, netOf, tallyOf, togetherIds, togetherKeysOf, togetherLabel, tradeR, type QueryContext, type Tell } from './query'
+import type { AccountKind, Cents, DayKey, Dimension, Entry, Filter, R100 } from './types'
 
 // ---------------------------------------------------------------- tiers and ranges
 
@@ -245,6 +245,7 @@ function gather(entries: readonly Entry[], ctx: QueryContext): Gathered {
 const netFigure = (g: Gathered): Figure => totalFigure(g.money.reduce((sum, item) => sum + item.cents, 0), g.money.length, reasons(['no-money', g.noMoney]))
 const winRateFigure = (g: Gathered): Figure => rateFigure(g.wins, g.wins + g.losses, reasons(['run-without-counts', g.runsWithoutCounts], ['no-outcome', g.noOutcome]))
 const averageRFigure = (g: Gathered): Figure => meanFigure(g.rs.map((item) => item.r), reasons(['no-r', g.noR], ['run', g.runs]))
+const averageMoneyFigure = (g: Gathered): Figure => meanFigure(g.money.map((item) => item.cents), reasons(['no-money', g.noMoney]))
 
 // ---------------------------------------------------------------- overview
 
@@ -480,6 +481,8 @@ export interface BreakdownRow {
   winRate: Figure
   averageR: Figure
   net: Figure
+  /** The mean money of the entries with a money result, in cents, with its t range. n: those entries. */
+  average: Figure
 }
 
 export interface Breakdown {
@@ -496,7 +499,7 @@ export const LUCK_LINE = 'With this many rows, some look good or bad by luck.'
 
 function rowOf(key: string, label: string, entries: readonly Entry[], ctx: QueryContext): BreakdownRow {
   const g = gather(entries, ctx)
-  return { key, label, entries: g.counted.length, ids: g.counted.map((entry) => entry.id), wins: g.wins, losses: g.losses, breakevens: g.breakevens, winRate: winRateFigure(g), averageR: averageRFigure(g), net: netFigure(g) }
+  return { key, label, entries: g.counted.length, ids: g.counted.map((entry) => entry.id), wins: g.wins, losses: g.losses, breakevens: g.breakevens, winRate: winRateFigure(g), averageR: averageRFigure(g), net: netFigure(g), average: averageMoneyFigure(g) }
 }
 
 /** The entries broken down by a dimension. A heading holding only things he did not take has no row. */
@@ -506,6 +509,113 @@ export function breakdown(entries: readonly Entry[], dim: Dimension, ctx: QueryC
   // Stable: equal counts keep the grouping's own order.
   rows.sort((a, b) => b.entries - a.entries)
   return { dim, rows, multi: grouping.multi, overlapping: grouping.overlapping }
+}
+
+// ---------------------------------------------------------------- edge: the cuts (DAY.md 5.8)
+
+/**
+ * What the Edge page can break his results down by: any dimension, or 'together', the
+ * confluences that sit on the same trade ("FVG + Liquidity sweep"). 'together' is not a
+ * dimension of its own: its rows are the trades holding every confluence of a combination, which
+ * is one confluence filter per confluence (`cutFilters`).
+ */
+export type Cut = Dimension | 'together'
+
+/** A row is shown only from this many trades: a combination from 3, a name from 2 (one trade is not a pattern). */
+export const CUT_AT_LEAST: Partial<Record<Cut, number>> = { together: 3, name: 2 }
+
+/** The cuts whose values he gives (by his words or by hand): with none given yet there is nothing to cut by. */
+const HIS_TAGS: ReadonlySet<Cut> = new Set<Cut>(['setup', 'confluence', 'together', 'timeframe', 'bias', 'state', 'mistake', 'starred', 'name', 'plan', 'rule'])
+
+/** The key a trade stands under when he gave it nothing for the cut. */
+const untaggedKey = (cut: Cut): string => (cut === 'starred' ? 'no' : cut === 'plan' ? 'unanswered' : 'none')
+
+/**
+ * Why there are no rows to show:
+ *   no-trades   nothing he took is in the lens
+ *   no-tags     the cut is by something he gives, and no trade here has it yet
+ *   too-few     trades have it, but nothing is shared by enough of them (`CUT_AT_LEAST`)
+ */
+export type CutEmpty = 'no-trades' | 'no-tags' | 'too-few'
+
+export interface CutBreakdown {
+  cut: Cut
+  /** By how many trades each row holds, never by how it performed. */
+  rows: BreakdownRow[]
+  /** Rows overlap: a trade is under more than one of them, so they do not add up to the total. */
+  overlapping: boolean
+  /** A row needs this many trades to be shown (1: every row is). */
+  atLeast: number
+  /** Set when there is nothing to show; `rows` is then empty. */
+  empty: CutEmpty | null
+}
+
+/** The filters that give a row's trades in the list: one per confluence for a combination, else the row's own. */
+export function cutFilters(cut: Cut, key: string): Filter[] {
+  if (cut === 'together') return togetherIds(key).map((id): Filter => ({ dim: 'confluence', values: [id], not: false }))
+  return [{ dim: cut, values: [key], not: false }]
+}
+
+/** A name as he wrote it most often among these trades (the first of them on a tie). */
+function nameAsWritten(entries: readonly Entry[], fallback: string): string {
+  const seen = new Map<string, number>()
+  for (const entry of entries) {
+    const label = (entry.data.label ?? '').replace(/\s+/g, ' ').trim()
+    if (label) seen.set(label, (seen.get(label) ?? 0) + 1)
+  }
+  let best = fallback
+  let most = 0
+  for (const [label, times] of seen) {
+    if (times > most) {
+      best = label
+      most = times
+    }
+  }
+  return best
+}
+
+/** The rows of "confluences together": every pair and triple, each with the trades holding all of it. */
+function togetherRows(entries: readonly Entry[], ctx: QueryContext): BreakdownRow[] {
+  const byKey = new Map<string, Entry[]>()
+  for (const entry of entries) {
+    if (!isCounted(entry)) continue
+    for (const key of togetherKeysOf(entry.data)) {
+      const list = byKey.get(key)
+      if (list) list.push(entry)
+      else byKey.set(key, [entry])
+    }
+  }
+  const rows = [...byKey].map(([key, list]) => rowOf(key, togetherLabel(key, ctx), list, ctx))
+  // Most trades first; on a tie the pair before the triple that holds it, then by name.
+  return rows.sort((a, b) => b.entries - a.entries || togetherIds(a.key).length - togetherIds(b.key).length || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0))
+}
+
+/**
+ * His results broken down by a cut, for the Edge page. A dimension gives the rows of `breakdown`
+ * (same figures, same order); 'together' gives the combinations. Where a row needs several trades
+ * (`CUT_AT_LEAST`) the rows under that are left out, and so is the row of the trades with nothing
+ * to share (no name, fewer than two confluences). When nothing is left, `empty` says why.
+ */
+export function cutBreakdown(entries: readonly Entry[], cut: Cut, ctx: QueryContext): CutBreakdown {
+  const atLeast = CUT_AT_LEAST[cut] ?? 1
+  const none = untaggedKey(cut)
+  let all: BreakdownRow[]
+  if (cut === 'together') all = togetherRows(entries, ctx)
+  else {
+    all = breakdown(entries, cut, ctx).rows
+    if (cut === 'name') {
+      const byId = new Map(entries.map((entry) => [entry.id, entry]))
+      all = all.map((row) => (row.key === none ? row : { ...row, label: nameAsWritten(row.ids.map((id) => byId.get(id)!).filter(Boolean), row.label) }))
+    }
+  }
+  const tagged = all.filter((row) => row.key !== none)
+  const rows = atLeast > 1 ? tagged.filter((row) => row.entries >= atLeast) : all
+  const held = new Map<string, number>()
+  for (const row of rows) for (const id of row.ids) held.set(id, (held.get(id) ?? 0) + 1)
+  const overlapping = [...held.values()].some((times) => times > 1)
+  const took = entries.some(isCounted)
+  const empty: CutEmpty | null = !took ? 'no-trades' : HIS_TAGS.has(cut) && tagged.length === 0 ? 'no-tags' : rows.length === 0 ? 'too-few' : null
+  return { cut, rows: empty ? [] : rows, overlapping: empty ? false : overlapping, atLeast, empty }
 }
 
 // ---------------------------------------------------------------- process
