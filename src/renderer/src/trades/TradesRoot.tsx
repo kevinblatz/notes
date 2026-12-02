@@ -13,7 +13,7 @@
  * The views are the stage-B components; until they exist their stubs stand in.
  */
 import { ChevronDown, FileUp, MoreHorizontal, Settings2, Table2 } from 'lucide-react'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { sortEntries } from '@shared/trades/query'
 import { isDayKey } from '@shared/trades/time'
 import { ACCOUNT_KINDS, type Period, type Scope, type TradesViewKey } from '@shared/trades/types'
@@ -36,10 +36,11 @@ import { CalendarView } from './calendar/CalendarView'
 import { DayPage } from './day/DayPage'
 import { EntryPage } from './entry/EntryPage'
 import { periodLabel, scopeLabel } from './format'
+import { endImportToast } from './import/afterImport'
 import { DownloadsLine } from './import/DownloadsLine'
 import { lookInDownloads } from './import/downloads'
 import { giveFiles, isImportFile } from './import/given'
-import { ImportSheet } from './import/ImportSheet'
+import { ImportSheet, pictureOnSheet } from './import/ImportSheet'
 import { WalkPage } from './import/WalkPage'
 import { FilterRow } from './log/FilterRow'
 import { LogView } from './log/LogView'
@@ -58,6 +59,23 @@ const VIEWS: ReadonlyArray<{ key: TradesViewKey; label: string }> = [
   { key: 'stats', label: 'Stats' },
   { key: 'study', label: 'Study' }
 ]
+
+/** A picture's name, for a file the system dropped with no type at all. */
+const PICTURE_NAME = /\.(png|jpe?g|gif|webp|bmp|avif)$/i
+
+const untypedPicture = (file: File): boolean => file.type === '' && PICTURE_NAME.test(file.name)
+
+/** The pictures dropped; one with no type is typed by its name, so it is taken (or answered) as a picture, never as an export. */
+function picturesIn(transfer: DataTransfer): File[] {
+  const untyped = Array.from(transfer.files ?? []).filter(untypedPicture)
+  return [
+    ...imageFilesFrom(transfer),
+    ...untyped.map((file) => {
+      const ext = file.name.slice(file.name.lastIndexOf('.') + 1).toLowerCase()
+      return new File([file], file.name, { type: `image/${ext === 'jpg' ? 'jpeg' : ext}`, lastModified: file.lastModified })
+    })
+  ]
+}
 
 const KIND_LABELS = { evaluation: 'Evals', funded: 'Funded', personal: 'Personal', sim: 'Sim' } as const
 
@@ -410,6 +428,10 @@ export default function TradesRoot({ hidden }: { hidden: boolean }) {
     if (!(active instanceof HTMLElement) || active === document.body || active.offsetParent === null) root.current?.focus({ preventScroll: true })
   }, [hidden])
 
+  // The import's toast lasts until the page changes: the day's page it opens says what came in,
+  // and its Undo must not stay over other pages beside theirs. Before paint, so it never flickers.
+  useLayoutEffect(() => endImportToast(), [page, view, hidden])
+
   // What is new in Downloads (IMPORT.md 5.1) is asked once each time the tab comes to the front,
   // and each time the window gets the focus while it is in front: events, never a timer.
   useEffect(() => {
@@ -436,11 +458,12 @@ export default function TradesRoot({ hidden }: { hidden: boolean }) {
   const onDrop = (event: ReactDragEvent): void => {
     setDropping(false)
     // Pictures go where they went before; any other file is one for the import (the copier's .csv).
-    const pictures = imageFilesFrom(event.dataTransfer)
-    const others = Array.from(event.dataTransfer.files ?? []).filter(isImportFile)
+    const pictures = picturesIn(event.dataTransfer)
+    const others = Array.from(event.dataTransfer.files ?? []).filter((file) => isImportFile(file) && !untypedPicture(file))
     if (pictures.length === 0 && others.length === 0) return
     event.preventDefault()
-    if (pictures.length > 0) void addShots(pictures, 'auto')
+    // On the open import sheet a picture is not what it takes: the sheet says so.
+    if (pictures.length > 0 && !(getTrades().importing && pictureOnSheet())) void addShots(pictures, 'auto')
     if (others.length > 0 && loaded) void giveFiles(others)
   }
 

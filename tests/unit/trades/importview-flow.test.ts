@@ -72,7 +72,7 @@ describe('reading the files he gave', () => {
     const read = readFiles([given('day-four-accounts.csv'), given('not-a-csv.csv'), given('missing-columns.csv'), { name: 'empty.csv', text: '' }], ZONE)
     expect(read.files).toHaveLength(1)
     expect(read.problems.map((problem) => problem.name)).toEqual(['not-a-csv.csv', 'missing-columns.csv', 'empty.csv'])
-    expect(read.problems[0]!.message).toBe('This is not an export I know. Its first line is: “<!doctype html>”')
+    expect(read.problems[0]!.message).toBe('This is not an export I know. Its first line is: “<!doctype html>”.')
     expect(read.problems[1]!.message).toBe('This looks like Tradesyncer’s orders history without the columns accountName and fillPrice. Export it again with every column.')
     expect(read.problems[2]!.message).toBe('This file is empty.')
   })
@@ -81,7 +81,7 @@ describe('reading the files he gave', () => {
     expect(readFiles([given('leader-alone.csv'), given('leader-alone.csv')], ZONE).files).toHaveLength(1)
     const text = failureText({ error: 'not-csv', header: 'x'.repeat(400) })
     expect(text.length).toBeLessThan(180)
-    expect(text.endsWith('…”')).toBe(true)
+    expect(text.endsWith('…”.')).toBe(true)
     expect(failureText({ error: 'too-large', header: '' })).toBe('This file is too large to be an export of orders.')
   })
 })
@@ -271,7 +271,9 @@ describe('a file of one account', () => {
   it('offers his other accounts as boxes; ticked ones get the same trades worked out by size, kept as a copy group', async () => {
     const { review } = harness(mine)
     const plain = review([given('leader-alone.csv')])
-    expect(plain.source).toBe('Tradesyncer orders · APEX-000000-01 · Wed Nov 18')
+    // Named by his name for the account; the platform's name sits beside it on the sheet.
+    expect(plain.source).toBe('Tradesyncer orders · Lead · Wed Nov 18')
+    expect(plain.sourceParts.account).toEqual({ name: 'Lead', platform: 'APEX-000000-01' })
     expect(plain.alsoOn).toEqual({ lead: 'Lead', options: [{ id: 'acct-copy0002', name: 'Copy A', ticked: false }, { id: 'acct-copy0003', name: 'Copy B', ticked: false }], line: 'Only this account' })
     expect(plain.config).toBe(mine)
     expect(plain.days[0]!.lines[0]!.planned.data.legs).toHaveLength(1)

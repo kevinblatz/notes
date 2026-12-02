@@ -506,3 +506,38 @@
   height: auto;
   min-height: 0;
 }
+
+/* A picture dropped on the sheet: one line where the problems are said. */
+.import-picture {
+  margin: 4px 0 16px;
+}
+
+/* The platform's name of a one-account file, dim beside his name for it. */
+.import-source-name {
+  color: var(--ink);
+}
+.import-source-platform {
+  color: var(--ink-faint);
+}
+
+/* His own accounts to choose from: the choice, the name box of a new one, the platform's name. */
+.import-accounts.has-ties {
+  grid-template-columns: minmax(0, 1fr);
+}
+.import-accounts.has-ties .import-account {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  align-items: center;
+}
+.import-accounts.has-ties .import-account-tie {
+  flex: 0 1 13em;
+  min-width: 0;
+}
+.import-accounts.has-ties .import-account-name {
+  flex: 0 1 13em;
+  min-width: 0;
+}
+.import-accounts.has-ties .import-account-platform {
+  flex: 1 1 8em;
+}

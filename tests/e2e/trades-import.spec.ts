@@ -98,6 +98,17 @@ const lines = (page: Page): Locator => sheet(page).getByTestId('import-line')
 const runButton = (page: Page): Locator => sheet(page).getByTestId('import-run')
 const dayPage = (page: Page): Locator => page.getByTestId('day-page')
 const toast = (page: Page): Locator => page.locator('.toast')
+const announcer = (page: Page): Locator => page.locator('.app > .sr-only[aria-live="polite"]')
+
+/**
+ * After Import: the day's page shows what came in. The import's toast ended when that page was
+ * shown (its Undo never sits beside the day's own, nor over other pages), its words said aloud.
+ */
+async function importedTo(page: Page, words: string): Promise<void> {
+  await expect(dayPage(page)).toBeVisible()
+  await expect(toast(page)).toHaveCount(0)
+  await expect(announcer(page)).toHaveText(words)
+}
 
 /** The sheet is in and has finished sliding in (a box measured mid-slide pokes past the edge). */
 async function settled(page: Page): Promise<void> {
@@ -269,9 +280,7 @@ test('a dropped four-account file: the review equals the engine’s plan; Import
   // Enter in a box is Import.
   await page.keyboard.press('Enter')
   await expect(sheet(page)).toHaveCount(0)
-  await expect(toast(page)).toContainText('8 trades imported for Wed Nov 18')
-  await expect(toast(page).getByRole('button', { name: 'Undo' })).toBeVisible()
-  await expect(dayPage(page)).toBeVisible()
+  await importedTo(page, '8 trades imported for Wed Nov 18')
 
   // Stored: the four accounts with their platform names…
   await expect.poll(async () => (await storedLog(app)).length).toBe(8)
@@ -299,8 +308,14 @@ test('a dropped four-account file: the review equals the engine’s plan; Import
   expect(stored[1]!.data.legs.map((leg) => leg.netCents).sort()).toEqual([5625, 5625, 5625, 6250])
   expect(stored[0]!.data.stopPrice).toBe(689800)
 
-  // Undo on the toast: the trades are gone from everywhere he looks; the accounts stay.
-  await toast(page).getByRole('button', { name: 'Undo' }).click()
+  // A trade opened from the day and back: no toast followed. Ctrl+Z on the day's page: the trades are gone from everywhere he looks; the accounts stay.
+  await dayPage(page).getByTestId('day-card-open').first().click()
+  await expect(page.locator('.trades-page[data-page="entry"]')).toBeVisible()
+  await expect(toast(page)).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(dayPage(page)).toBeVisible()
+  await page.locator('.trades-page').last().focus()
+  await page.keyboard.press('Control+z')
   await expect.poll(async () => (await storedLog(app)).length).toBe(0)
   expect((await storedConfig(app)).accounts).toHaveLength(4)
   expect((await storedTrash(app)).length).toBe(8)
@@ -344,7 +359,7 @@ test('a dropped four-account file: the review equals the engine’s plan; Import
   await expect.poll(async () => (await storedLog(app)).length).toBe(0)
 })
 
-test('the import’s Undo after his words were placed on its trades: the placing is taken back first, so his words wait in the box, not in the Trash', async () => {
+test('the import taken back after his words were placed on its trades: the placing is taken back first, so his words wait in the box, not in the Trash', async () => {
   const { app, page } = await start()
   await dropFixture(page, 'day-four-accounts.csv')
   await page.keyboard.press('Enter')
@@ -357,8 +372,13 @@ test('the import’s Undo after his words were placed on its trades: the placing
   await page.keyboard.press('Enter')
   await expect(page.getByTestId('day-answer')).toBeVisible()
   await expect.poll(async () => (await storedLog(app)).filter((entry) => entry.data.rawText !== '').length).toBe(2)
-  // The import's own Undo, still on its toast.
-  await toast(page).filter({ hasText: 'trades imported' }).getByRole('button', { name: 'Undo' }).click()
+  // No toast of the import beside the day's own Undo line: Ctrl+Z takes back the placing, then the import.
+  await expect(toast(page).filter({ hasText: 'trades imported' })).toHaveCount(0)
+  await page.locator('.trades-page').last().focus()
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await storedLog(app)).filter((entry) => entry.data.rawText !== '').length).toBe(0)
+  await page.locator('.trades-page').last().focus()
+  await page.keyboard.press('Control+z')
   await expect.poll(async () => (await storedLog(app)).length).toBe(0)
   // Nothing of his went with the trades: the write-up is off the day and back in the box.
   await expect(box).toHaveValue(words)
@@ -383,7 +403,7 @@ test('a page of 100 rows that starts inside a trade: the warning in his words, i
   await expect(lines(page).first().locator('.import-line-time')).toHaveText('8:35')
   await expect(sheet(page).getByTestId('import-sum')).toHaveText('+$1,017.50 before fees')
   await page.keyboard.press('Enter')
-  await expect(toast(page)).toContainText('8 trades imported for Thu Nov 19')
+  await importedTo(page, '8 trades imported for Thu Nov 19')
   await expect.poll(async () => (await storedLog(app)).length).toBe(8)
   let stored = byTime(await storedLog(app))
   let config = await storedConfig(app)
@@ -408,7 +428,7 @@ test('a page of 100 rows that starts inside a trade: the warning in his words, i
   await expect(sheet(page).getByTestId('import-total-sum')).toHaveText('All 4 accounts+$1,042.50')
   await expect(runButton(page)).toHaveText('Import 2 tradesEnter')
   await page.keyboard.press('Enter')
-  await expect(toast(page).last()).toContainText('2 trades imported for Thu Nov 19')
+  await importedTo(page, '2 trades imported for Thu Nov 19')
   await expect.poll(async () => (await storedLog(app)).length).toBe(10)
   stored = byTime(await storedLog(app))
   config = await storedConfig(app)
@@ -445,7 +465,8 @@ const OTHERS = [accountOf('acct-copy0002', { name: 'Eval 2', color: 'violet' }),
 test('the leader’s own file: "Also on" as boxes of his other accounts; ticked ones get worked-out legs, and the boxes are remembered', async () => {
   const { app, page } = await start({ config: { accounts: [LEAD, ...OTHERS] } })
   await dropFixture(page, 'leader-alone.csv')
-  await expect(sheet(page).getByTestId('import-source')).toHaveText('Tradesyncer orders · APEX-000000-01 · Wed Nov 18')
+  // Named by his name for the account, the platform's name dim beside it.
+  await expect(sheet(page).getByTestId('import-source')).toHaveText('Tradesyncer orders · Eval 1 APEX-000000-01 · Wed Nov 18')
   await expect(sheet(page).getByTestId('import-sum')).toHaveText('+$256.25 before fees')
   await expect(sheet(page).getByTestId('import-accounts')).toHaveCount(0)
   // One account: the figure on top is its total, so there is no table of totals.
@@ -464,7 +485,7 @@ test('the leader’s own file: "Also on" as boxes of his other accounts; ticked 
   expect((await storedConfig(app)).groups).toEqual([])
 
   await runButton(page).click()
-  await expect(toast(page)).toContainText('8 trades imported for Wed Nov 18')
+  await importedTo(page, '8 trades imported for Wed Nov 18')
   await expect.poll(async () => (await storedLog(app)).length).toBe(8)
   const config = await storedConfig(app)
   expect(config.groups).toHaveLength(1)
@@ -527,7 +548,7 @@ test('an entry he typed first gets the file’s numbers and keeps his words', as
   await expect(lines(page).nth(1).getByTestId('import-line-note')).toHaveText('New')
   await expect(runButton(page)).toHaveText('Import 8 tradesEnter')
   await page.keyboard.press('Enter')
-  await expect(toast(page)).toContainText('8 trades imported for Wed Nov 18')
+  await importedTo(page, '8 trades imported for Wed Nov 18')
   // Seven new entries and his own: eight, not nine.
   await expect.poll(async () => (await storedLog(app)).length).toBe(8)
   const stored = (await storedLog(app)).find((entry) => entry.id === mine!.id)!
@@ -538,8 +559,9 @@ test('an entry he typed first gets the file’s numbers and keeps his words', as
   expect(stored.data.imported?.source).toBe('tradesyncer')
   expect(stored.revision).toBeGreaterThan(mine!.revision)
 
-  // Undo: the seven go, and his entry is as he typed it.
-  await toast(page).getByRole('button', { name: 'Undo' }).click()
+  // Ctrl+Z: the seven go, and his entry is as he typed it.
+  await page.locator('.trades-page').last().focus()
+  await page.keyboard.press('Control+z')
   await expect.poll(async () => (await storedLog(app)).length).toBe(1)
   const back = (await storedLog(app))[0]!
   expect(back.id).toBe(mine!.id)
@@ -552,7 +574,8 @@ test('a file that is not an export says so in the sheet and changes nothing; the
   const { app, page } = await start()
   await drop(page, [{ name: 'notes.csv', text: fixture('not-a-csv.csv') }])
   await settled(page)
-  await expect(sheet(page).getByTestId('import-problem')).toHaveText('notes.csvThis is not an export I know. Its first line is: “<!doctype html>” Nothing was changed.')
+  // The quote ends with a full stop: two sentences, not one run together.
+  await expect(sheet(page).getByTestId('import-problem')).toHaveText('notes.csvThis is not an export I know. Its first line is: “<!doctype html>”. Nothing was changed.')
   await expect(sheet(page).getByTestId('import-ask')).toBeVisible()
   await expect(runButton(page)).toHaveCount(0)
   await expect(sheet(page).getByTestId('import-choose')).toBeFocused()
@@ -569,7 +592,7 @@ test('a file that is not an export says so in the sheet and changes nothing; the
   ])
   await settled(page)
   await expect(sheet(page).getByTestId('import-problem').nth(0)).toContainText('This looks like Tradesyncer’s orders history without the columns accountName and fillPrice. Export it again with every column.')
-  await expect(sheet(page).getByTestId('import-problem').nth(1)).toContainText('This is not an export I know. Its first line is: “hello” Nothing was changed.')
+  await expect(sheet(page).getByTestId('import-problem').nth(1)).toContainText('This is not an export I know. Its first line is: “hello”. Nothing was changed.')
 
   // "Choose a file…" on the sheet: the real file joins, the problems stay said, and the review is there.
   await sheet(page).getByTestId('import-choose-input').setInputFiles({ name: 'orders_history_1.csv', mimeType: 'text/csv', buffer: Buffer.from(fixture('leader-alone.csv')) })
@@ -844,8 +867,7 @@ test('680 and 420 px with no sideways scroll, the three themes, the keyboard alo
   // Enter on a tick box is Import, as in any form.
   await page.keyboard.press('Enter')
   await expect(sheet(page)).toHaveCount(0)
-  await expect(toast(page)).toContainText('7 trades imported for Wed Nov 18')
-  await expect(dayPage(page)).toBeVisible()
+  await importedTo(page, '7 trades imported for Wed Nov 18')
   await expect.poll(async () => (await storedLog(app)).length).toBe(7)
   const config = await storedConfig(app)
   expect(config.accounts.map((account) => [account.name, account.kind])).toEqual([['Lead', 'funded'], ['Funded 2', 'funded'], ['Funded 3', 'funded'], ['Funded 4', 'funded']])
@@ -870,4 +892,121 @@ test('with results in R no dollar figure is drawn on the sheet', async () => {
   await expect(sheet(page).locator('.money')).toHaveCount(0)
   expect(await sheet(page).innerText()).not.toContain('$')
   await expect(lines(page)).toHaveCount(8)
+})
+
+// ---------------------------------------------------------------- his own accounts, pictures, a file already in
+
+/** His four accounts as Journal setup leaves them: names, no platform names yet. */
+const MINE = [1, 2, 3, 4].map((n) => accountOf(`acct-mine000${n}`, { name: `Eval ${n}` }))
+
+/** Choose "This is my …" (or "A new account") for one of the file's accounts. */
+async function tie(page: Page, row: number, label: string): Promise<void> {
+  await sheet(page).getByTestId('import-account').nth(row).getByTestId('import-account-tie').click()
+  await page.getByRole('menuitemcheckbox', { name: label }).click()
+}
+
+test('his four accounts named in setup: each of the file’s is "This is my Eval N", the legs go on his accounts and no account is made; Ctrl+Z takes the trades back, the ties stay', async () => {
+  const { app, page } = await start({ config: { accounts: MINE } })
+  await dropFixture(page, 'day-four-accounts.csv')
+  await expect(sheet(page).getByRole('heading', { name: 'Which accounts are these?' })).toBeVisible()
+  const rows = sheet(page).getByTestId('import-account')
+  await expect(rows).toHaveCount(4)
+  // None is chosen for him: four accounts and four of his could pair any way.
+  for (const index of [0, 1, 2, 3]) {
+    await expect(rows.nth(index).getByTestId('import-account-tie')).toHaveText('A new account')
+    await expect(rows.nth(index).getByTestId('import-account-name')).toHaveValue(`Eval ${index + 5}`)
+  }
+
+  await tie(page, 0, 'This is my Eval 1')
+  await expect(rows.nth(0).getByTestId('import-account-tie')).toHaveText('This is my Eval 1')
+  await expect(rows.nth(0).getByTestId('import-account-name')).toHaveCount(0)
+  // Eval 1 is taken: the next account is not offered it.
+  await rows.nth(1).getByTestId('import-account-tie').click()
+  await expect(page.getByRole('menuitemcheckbox', { name: 'This is my Eval 1' })).toHaveCount(0)
+  await expect(page.getByRole('menuitemcheckbox')).toHaveCount(4)
+  await page.keyboard.press('Escape')
+  await expect(sheet(page)).toBeVisible()
+  await tie(page, 1, 'This is my Eval 2')
+  await tie(page, 2, 'This is my Eval 3')
+  await expect(sheet(page).getByTestId('import-accounts')).toContainText('The new one is')
+  await tie(page, 3, 'This is my Eval 4')
+  await expect(sheet(page).getByTestId('import-account-name')).toHaveCount(0)
+  await expect(sheet(page).getByTestId('import-accounts-kind')).toHaveCount(0)
+  const totals = sheet(page).getByTestId('import-total')
+  for (const index of [0, 1, 2, 3]) await expect(totals.nth(index)).toContainText(`Eval ${index + 1}APEX-000000-0${index + 1}`)
+  expect((await storedConfig(app)).accounts.every((account) => account.platformIds === undefined || account.platformIds.length === 0)).toBe(true)
+
+  await runButton(page).click()
+  await importedTo(page, '8 trades imported for Wed Nov 18')
+  await expect(dayPage(page).getByTestId('day-accounts')).toHaveText('on 4 accounts')
+  await expect.poll(async () => (await storedLog(app)).length).toBe(8)
+  const config = await storedConfig(app)
+  expect(config.accounts.map((account) => [account.id, account.name, account.platformIds])).toEqual([1, 2, 3, 4].map((n) => [`acct-mine000${n}`, `Eval ${n}`, [`APEX-000000-0${n}`]]))
+  for (const entry of await storedLog(app)) expect(entry.data.legs.map((leg) => leg.accountId).sort()).toEqual(MINE.map((account) => account.id))
+
+  // One Undo takes the trades back; the ties stay, as new accounts do.
+  await page.locator('.trades-page').last().focus()
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await storedLog(app)).length).toBe(0)
+  expect((await storedConfig(app)).accounts.map((account) => account.platformIds)).toEqual([1, 2, 3, 4].map((n) => [`APEX-000000-0${n}`]))
+  // The same file again: nothing to ask.
+  await dropFixture(page, 'day-four-accounts.csv')
+  await expect(sheet(page).getByTestId('import-accounts')).toHaveCount(0)
+})
+
+test('a one-account file and his one account with no platform name: chosen already and named by his name, the platform’s dim beside; every trade here already: no "Also on"', async () => {
+  const { app, page } = await start({ config: { accounts: [MINE[0]!] } })
+  await dropFixture(page, 'leader-alone.csv')
+  await expect(sheet(page).getByTestId('import-source')).toHaveText('Tradesyncer orders · Eval 1 APEX-000000-01 · Wed Nov 18')
+  await expect(sheet(page).getByTestId('import-source').locator('.import-source-platform')).toHaveText(' APEX-000000-01')
+  await expect(sheet(page).getByRole('heading', { name: 'Which account is this?' })).toBeVisible()
+  await expect(sheet(page).getByTestId('import-account-tie')).toHaveText('This is my Eval 1')
+  await expect(sheet(page).getByTestId('import-account-name')).toHaveCount(0)
+  await page.keyboard.press('Enter')
+  await importedTo(page, '8 trades imported for Wed Nov 18')
+  await expect.poll(async () => (await storedLog(app)).length).toBe(8)
+  expect((await storedConfig(app)).accounts.map((account) => [account.id, account.platformIds])).toEqual([['acct-mine0001', ['APEX-000000-01']]])
+})
+
+test('the leader’s file again with every trade already here: "Also on" is not shown beside lines that are on all four', async () => {
+  const { app, page } = await start({ config: { accounts: [LEAD, ...OTHERS] } })
+  await dropFixture(page, 'leader-alone.csv')
+  await sheet(page).getByRole('checkbox', { name: 'Eval 2' }).check()
+  await sheet(page).getByRole('checkbox', { name: 'Eval 3' }).check()
+  await sheet(page).getByRole('checkbox', { name: 'Eval 4' }).check()
+  await runButton(page).click()
+  await expect.poll(async () => (await storedLog(app)).length).toBe(8)
+  await dropFixture(page, 'leader-alone.csv')
+  await expect(sheet(page).getByTestId('import-tally')).toContainText('all already here')
+  await expect(sheet(page).getByTestId('import-also')).toHaveCount(0)
+  await expect(sheet(page).getByTestId('import-source')).toHaveText('Tradesyncer orders · Eval 1 APEX-000000-01 · Wed Nov 18')
+})
+
+test('a picture dropped on the open sheet, the calendar or the list is answered in one calm line, one with no type as well', async () => {
+  const { app, page } = await start()
+  const picture = { name: 'chart.png', text: 'not really a picture', type: 'image/png' }
+  // On the sheet: the sheet says what it takes, and nothing else is said.
+  await dropFixture(page, 'leader-alone.csv')
+  await drop(page, [picture], '[data-testid="import-sheet"]')
+  await expect(sheet(page).getByTestId('import-picture')).toHaveText('This is a picture: the import takes the copier’s .csv file.')
+  await expect(toast(page)).toHaveCount(0)
+  await expect(lines(page)).toHaveCount(8)
+  // A picture the system gave no type: the same line, and it is not read as an export.
+  await page.getByTestId('import-add-input').setInputFiles({ name: 'orders_history_1.csv', mimeType: 'text/csv', buffer: Buffer.from(fixture('unknown-status.csv')) })
+  await expect(sheet(page).getByTestId('import-picture')).toHaveCount(0)
+  await drop(page, [{ name: 'Screenshot 1.PNG', text: 'not really a picture', type: '' }], '[data-testid="import-sheet"]')
+  await expect(sheet(page).getByTestId('import-picture')).toBeVisible()
+  await expect(sheet(page).getByTestId('import-problem')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(sheet(page)).toHaveCount(0)
+  // On the calendar, with no day or trade open: where pictures go.
+  await drop(page, [{ name: 'Screenshot 2.png', text: 'not really a picture', type: '' }], '[data-testid="calendar"]')
+  await expect(toast(page)).toHaveText('Pictures go on a day or a trade: open one, then paste or drop the picture there.')
+  await expect(sheet(page)).toHaveCount(0)
+  // On the list: the same.
+  await page.getByTestId('trades-tab-log').click()
+  await drop(page, [picture], '#trades-view')
+  await expect(toast(page)).toHaveCount(2)
+  await expect(toast(page).nth(1)).toHaveText('Pictures go on a day or a trade: open one, then paste or drop the picture there.')
+  expect(await storedLog(app)).toEqual([])
 })
