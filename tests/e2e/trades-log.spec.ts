@@ -1,7 +1,8 @@
 /**
- * The Log (spec 6.4) on the sample journal: the default view, sorting by a heading, grouping,
- * "+ Filter", saved views, search, the pictures layout, rows by keyboard, Export CSV, $ | R,
- * Columns…, the empty states, 2,000 entries, narrow windows and the three themes.
+ * Trades, the list (DAY.md 5.5) on the sample journal: the default view under day headings, the
+ * list's one line and his tags, the star in a row, sorting by a heading, grouping, Filter, saved
+ * views, search, the pictures layout, rows by keyboard, Export CSV, $ | R, Columns…, the empty
+ * states, 2,000 entries, narrow windows and the three themes. The list holds no box.
  *
  * What is shown is checked against the pure modules (query.ts) run here on what is STORED, so a
  * figure on screen can only be right for the right reason. Every entry is made up (trades-seed.ts).
@@ -11,12 +12,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { filterEntries, groupContext, groupEntries, netOf, queryContext, searchEntries, sortEntries, summarize, type QueryContext } from '@shared/trades/query'
-import type { Entry, EntryData, JournalConfig, SortKey } from '@shared/trades/types'
-import { money, summaryLine } from '../../src/renderer/src/trades/format'
+import type { ColumnKey, Entry, EntryData, JournalConfig, SortKey } from '@shared/trades/types'
+import { money } from '../../src/renderer/src/trades/format'
+import { fitColumns, ROW_HEIGHT } from '../../src/renderer/src/trades/log/arrange'
+import { holdsSaid } from '../../src/renderer/src/trades/log/facts'
+import { tagsOf } from '../../src/renderer/src/trades/log/tags'
 import { expect, test } from './fixtures'
 import { makePng } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched, type LaunchOptions } from './launch'
-import { blankEntry, FRIDAY, FRIDAY_MORNING, logRows, noSidewaysScroll, openTrades, seedJournal, storedConfig, storedLog, storedTrash, wordsEntry, type JournalHandle } from './trades-helpers'
+import { blankEntry, dayRecord, FRIDAY, FRIDAY_MORNING, logRows, noSidewaysScroll, openTrades, seedJournal, storedConfig, storedDays, storedLog, storedTrash, viewTab, wordsEntry, type JournalHandle } from './trades-helpers'
 import { sampleConfig, sampleEntries } from './trades-seed'
 
 const SIZE = { width: 960, height: 900 }
@@ -67,13 +71,42 @@ async function seedPictures(app: ElectronApplication, count: number): Promise<st
 
 const WHEN_DESC: SortKey[] = [{ by: 'when', dir: 'desc' }]
 const rowIds = (page: Page): Promise<string[]> => logRows(page).evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.id ?? ''))
+/** A heading as the pure function says it: its label, and "8 trades · 4 W 3 L · +$720" (the money stands apart on screen). */
 const heads = (page: Page): Promise<Array<{ label: string; summary: string }>> =>
-  page.getByTestId('log-group-head').evaluateAll((rows) => rows.map((row) => ({ label: row.querySelector('.log-group-label')?.textContent ?? '', summary: row.querySelector('.log-group-summary')?.textContent ?? '' })))
+  page.getByTestId('log-group-head').evaluateAll((rows) =>
+    rows.map((row) => ({
+      label: row.querySelector('.log-group-label')?.textContent ?? '',
+      summary: [row.querySelector('.log-group-summary')?.getAttribute('title') ?? '', (row.querySelector('[data-testid="log-group-figure"]')?.textContent ?? '').trim()].filter(Boolean).join(' · ')
+    }))
+  )
+/** The list's one line as the pure function says it: "38 trades · 23 W 13 L · +$4,210". */
+const lineOf = (page: Page): Promise<string> =>
+  page.getByTestId('log-summary').evaluate((line) => {
+    const text = line.querySelector('[data-testid="log-summary-text"]')?.textContent ?? ''
+    const figure = line.querySelector('[data-testid="log-summary-money"] .money-figure')?.textContent ?? line.querySelector('[data-testid="log-summary-r"]')?.textContent ?? ''
+    return [text.trim(), figure.trim()].filter(Boolean).join(' · ')
+  })
 const headings = (page: Page): Promise<string[]> => page.getByTestId('log-head').getByRole('columnheader').evaluateAll((cells) => cells.map((cell) => (cell as HTMLElement).dataset.column ?? '').filter(Boolean))
+/** The width the list fits its columns to. */
+const listWidth = (page: Page): Promise<number> => page.getByTestId('log').evaluate((log) => log.clientWidth)
+/** An item of the list's "⋯" menu: 'Saved views…', 'Group by…', 'Columns…', 'Export CSV'. */
+const more = async (page: Page, item: string): Promise<void> => {
+  await page.getByTestId('log-more').click()
+  await page.getByRole('menu', { name: 'List options' }).getByRole('menuitem', { name: new RegExp(`^${item}`) }).click()
+}
 const groupBy = async (page: Page, name: string): Promise<void> => {
-  await page.getByTestId('log-group').click()
+  await more(page, 'Group by…')
   await page.getByRole('menu', { name: 'Group by' }).first().getByRole('menuitemcheckbox', { name, exact: true }).click()
 }
+/** The saved view showing, as the "⋯" menu names it; '' when what shows is no saved view. */
+const viewName = async (page: Page): Promise<string> => {
+  await page.getByTestId('log-more').click()
+  const hint = await page.getByRole('menu', { name: 'List options' }).getByRole('menuitem', { name: /^Saved views…/ }).locator('.menu-hint').allTextContents()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu', { name: 'List options' })).toHaveCount(0)
+  return hint.join('')
+}
+const tag = (page: Page, key: string) => page.locator(`[data-testid="log-tag"][data-key="${key}"]`)
 const sortButton = (page: Page, column: string) => page.locator(`[data-testid="log-head"] [data-column="${column}"] button`)
 const selectedId = (page: Page): Promise<string | null> => page.locator('[data-stop][aria-selected="true"]').first().getAttribute('data-id')
 const setTheme = async (page: Page, label: 'Charcoal' | 'Midnight' | 'Paper'): Promise<void> => {
@@ -86,46 +119,64 @@ const setTheme = async (page: Page, label: 'Charcoal' | 'Midnight' | 'Paper'): P
 
 // ---------------------------------------------------------------- the default view
 
-test('the default view: grouped by day with today first, each heading with its own summary, and a summary line equal to query.ts on the same entries', async () => {
+test('the default view: grouped by day with today first, each day with what it made, and one line equal to query.ts on the same trades', async () => {
   const { app, page } = await withSample()
   const { entries, ctx } = await stored(app)
 
-  // The summary line is the sum over the stored entries, by the same function Stats uses.
-  await expect(page.getByTestId('log-summary')).toHaveText(summaryLine(summarize(entries, ctx), 'money'))
+  // What the list holds is said once, with what it made: the sum over the stored entries, by the same function Stats uses.
+  expect(await lineOf(page)).toBe(holdsSaid(summarize(entries, ctx), 'money'))
+  await expect(page.getByTestId('log-summary-text')).toHaveText(/^\d+ trades · \d+ W \d+ L$/)
+  // The money is the largest thing on the list.
+  const sizes = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('[data-testid="log"] *')).filter((element) => element.children.length === 0 && (element.textContent ?? '').trim() !== '').map((element) => parseFloat(getComputedStyle(element).fontSize)))
+  expect(parseFloat(await page.locator('[data-testid="log-summary-money"] .money-figure').evaluate((figure) => getComputedStyle(figure).fontSize))).toBe(Math.max(...sizes))
 
-  // One heading per trading day, newest first, each with the summary of its own entries.
+  // One heading per trading day, newest first, each with its own trades and its own money.
   const grouping = groupEntries(sortEntries(entries, WHEN_DESC, ctx), 'day', ctx)
   const shown = await heads(page)
   expect(shown.map((head) => head.label)).toEqual(grouping.groups.map((group, index) => (index === 0 ? `Today · ${group.label}` : group.label)))
   expect(shown[0]!.label).toBe('Today · Fri Nov 27')
-  expect(shown.map((head) => head.summary)).toEqual(grouping.groups.map((group) => summaryLine(group.summary, 'money')))
-  // Every entry is a row, in the order the shared selector gives (the entry page walks the same order).
+  expect(shown.map((head) => head.summary)).toEqual(grouping.groups.map((group) => holdsSaid(group.summary, 'money')))
+  // Every entry is a row, in the order the shared selector gives (the trade page walks the same order).
   expect(await rowIds(page)).toEqual(grouping.groups.flatMap((group) => group.entries.map((entry) => entry.id)))
-  expect(await page.getByTestId('log-view').textContent()).toBe('All trades')
+  expect(await viewName(page)).toBe('All trades')
+  // The default columns (DAY.md 5.5), as many as fit this width: the day is said by the heading.
+  expect(await headings(page)).toEqual(fitColumns(await listWidth(page), null, 'money', true).columns)
+  expect(await headings(page)).toEqual(['star', 'time', 'side', 'size', 'in', 'out', 'confluences', 'name', 'r', 'net'])
+  // A day's money stands right above the money of its trades.
+  const edges = await page.evaluate(() => {
+    const right = (selector: string): number => Math.round(document.querySelector(selector)!.getBoundingClientRect().right)
+    return [right('[data-testid="log-group-head"] .money'), right('[data-testid="log-row"] .is-net .money')]
+  })
+  expect(edges[0]).toBe(edges[1])
 
-  // A row: the mark, the facts, R and net in tabular figures, the account dots.
+  // A row: when, which way, how big, R and money in tabular figures, the W / L mark, the colour of its edge.
   const first = logRows(page).first()
   await expect(first).toContainText('10:40')
-  await expect(first).toContainText('NQ')
-  await expect(first).toContainText('Silver Bullet')
-  await expect(first).toContainText('4/5')
+  await expect(first.locator('.is-side')).toHaveText('Long')
+  await expect(first.locator('.is-size')).toHaveText('2 NQ')
   await expect(first).toContainText('−1R')
-  await expect(first).toContainText('−$250')
-  await expect(first.locator('.mark')).toHaveAttribute('data-mark', 'down')
-  await expect(first.locator('.account-dot')).toHaveCount(3)
-  expect(await first.locator('.log-cell.is-net .num').evaluate((cell) => [getComputedStyle(cell).fontVariantNumeric, getComputedStyle(cell).fontWeight])).toEqual(['tabular-nums', '600'])
-  // A run reads its count; something not taken says so; an entry with only words shows its first words.
+  await expect(first.locator('.is-net')).toHaveText('−$250')
+  await expect(first.locator('.result-mark')).toHaveAttribute('data-result', 'loss')
+  await expect(first).toHaveAttribute('data-tone', 'loss')
+  expect(await first.locator('.log-cell.is-net .money-figure').evaluate((cell) => getComputedStyle(cell).fontVariantNumeric)).toContain('tabular-nums')
+  // The prices in and out, as stored.
+  const priced = entries.find((entry) => entry.data.entryPrice !== null && entry.data.exitPrice !== null)!
+  const pricedRow = page.locator(`[data-testid="log-row"][data-id="${priced.id}"]`)
+  await expect(pricedRow.locator('.is-in')).toHaveText(String(priced.data.entryPrice! / 100))
+  await expect(pricedRow.locator('.is-out')).toHaveText(String(priced.data.exitPrice! / 100))
+  // A run reads its count; something not taken says so and carries no mark; an entry with only words shows its first words.
   await expect(logRows(page).filter({ hasText: '×4' }).first()).toContainText('MNQ')
   await expect(logRows(page).filter({ hasText: 'Not taken' })).toHaveCount(2)
+  await expect(logRows(page).filter({ hasText: 'Not taken' }).first().locator('.result-mark')).toHaveCount(0)
   await expect(logRows(page).filter({ hasText: 'slept like 4 hours last night' })).toHaveCount(1)
 
-  // A day heading leads to that day's page.
+  // A day's heading leads to that day's page.
   await page.getByTestId('log-day-page').first().click()
-  await expect(page.getByTestId('day-page')).toContainText('Friday, November 27')
+  await expect(page.getByTestId('day-page')).toContainText(/Nov(ember)? 27/)
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('day-page')).toHaveCount(0)
 
-  // A click on a row selects it and opens its page; back in the Log the row is still selected.
+  // A click on a row selects it and opens its page; back in the list the row is still selected.
   const third = logRows(page).nth(2)
   const thirdId = await third.getAttribute('data-id')
   await third.click()
@@ -136,14 +187,38 @@ test('the default view: grouped by day with today first, each heading with its o
   expect(await selectedId(page)).toBe(thirdId)
 })
 
-test('an entry with only a picture reads "Picture only"; an empty journal says so calmly, with his name only when it is set', async () => {
+test('the list holds no box and no day record: nothing to type into, and a day’s own record is never a row, a count or a tag', async () => {
+  const { app, page } = await withSample([dayRecord(FRIDAY, { rawText: 'the day as a whole, slept badly', dayNotes: { morning: 'bias is short under the weekly open', writeUps: [{ id: 'w1', at: FRIDAY_MORNING, text: 'all of it in one go' }] } })])
+  expect(await storedDays(app)).toHaveLength(1)
+  const { entries, ctx } = await stored(app)
+  // No box anywhere in the tab, and nothing that asks him to type but the search.
+  await expect(page.getByTestId('capture-box')).toHaveCount(0)
+  await expect(page.locator('[data-capture-input]')).toHaveCount(0)
+  await expect(page.locator('#trades-view textarea')).toHaveCount(0)
+  await expect(page.locator('#trades-view input[type="text"]')).toHaveCount(1)
+  // The day record is in no row, no count and no figure.
+  await expect(logRows(page)).toHaveCount(entries.length)
+  await expect(page.locator('#trades-view')).not.toContainText('the day as a whole')
+  expect(await lineOf(page)).toBe(holdsSaid(summarize(entries, ctx), 'money'))
+  await page.getByTestId('log-search').fill('slept badly')
+  await expect(logRows(page)).toHaveCount(0)
+  await page.getByTestId('log-search').fill('')
+  await page.getByTestId('log-layout-pictures').click()
+  await expect(page.getByTestId('log-tile')).toHaveCount(entries.length)
+})
+
+test('an entry with only a picture reads "Picture only"; an empty journal says so calmly, with his name only when it is set, and leads to today', async () => {
   const { app, page } = await start()
   await setNow(app, FRIDAY_MORNING)
   await openTrades(page)
-  // Nothing logged: the box, one line, and nothing to configure.
-  await expect(page.getByTestId('log-empty')).toHaveText('Nothing logged yet. Type what happened and press Enter.')
+  // Nothing logged: one line, the way to the day that takes his trades, and nothing to configure.
+  await expect(page.getByTestId('log-empty').locator('p')).toHaveText('No trades yet. They come here from the day you log.')
   await expect(page.getByTestId('log-bar')).toHaveCount(0)
   await expect(page.getByTestId('log-summary')).toHaveCount(0)
+  await expect(page.getByTestId('capture-box')).toHaveCount(0)
+  await page.getByTestId('log-open-today').click()
+  await expect(page.getByTestId('day-page')).toContainText(/Nov(ember)? 27/)
+  await page.keyboard.press('Escape')
   await page.keyboard.press('Control+1')
 
   const second = await start()
@@ -151,7 +226,7 @@ test('an entry with only a picture reads "Picture only"; an empty journal says s
   const config = await storedConfig(second.app)
   await second.app.evaluate((_electron, next) => (globalThis as unknown as { __tnTest: JournalHandle }).__tnTest.library.saveJournalConfig(next), { ...config, profile: { ...config.profile, name: 'Kev' } })
   await openTrades(second.page)
-  await expect(second.page.getByTestId('log-empty')).toHaveText('Nothing logged yet, Kev. Type what happened and press Enter.')
+  await expect(second.page.getByTestId('log-empty').locator('p')).toHaveText('No trades yet, Kev. They come here from the day you log.')
 
   const third = await start()
   await setNow(third.app, FRIDAY_MORNING)
@@ -161,7 +236,164 @@ test('an entry with only a picture reads "Picture only"; an empty journal says s
   await expect(logRows(third.page)).toHaveCount(2)
   await expect(logRows(third.page).nth(0)).toContainText('words and nothing else')
   await expect(logRows(third.page).nth(1)).toHaveText('Picture only')
-  await expect(third.page.getByTestId('log-summary')).toHaveText('2 entries')
+  // No result anywhere: the line says how many and draws no figure (never a zero).
+  expect(await lineOf(third.page)).toBe('2 trades')
+  await expect(third.page.getByTestId('log-summary-money')).toHaveCount(0)
+  // No tags on any trade: no row of chips.
+  await expect(third.page.getByTestId('log-tags')).toHaveCount(0)
+})
+
+// ---------------------------------------------------------------- his tags
+
+test('his tags: a row of chips, most used first, each with the pure figures of its trades; several picked keep the trades that have all of them', async () => {
+  const { app, page } = await withSample()
+  const { entries, config, ctx } = await stored(app)
+  const filters = async () => (await storedConfig(app)).ui.lens.filters
+  const chips = page.getByTestId('log-tag')
+  const shownChips = (): Promise<Array<{ dim: string; key: string; label: string; figures: string; on: string | null }>> =>
+    chips.evaluateAll((list) => list.map((chip) => ({ dim: (chip as HTMLElement).dataset.dim ?? '', key: (chip as HTMLElement).dataset.key ?? '', label: chip.textContent ?? '', figures: (chip as HTMLElement).dataset.figures ?? '', on: chip.getAttribute('aria-pressed') })))
+
+  // The confluences and setups on at least one trade, most used first; "More" holds the rest.
+  const tags = tagsOf(entries, config.ui.lens, ctx)
+  expect(tags.length).toBeGreaterThan(8)
+  const leading = await shownChips()
+  expect(leading.length).toBeLessThan(tags.length)
+  expect(leading.map((chip) => chip.key)).toEqual(tags.slice(0, leading.length).map((each) => each.key))
+  await page.getByTestId('log-tags-more').click()
+  await expect(page.getByTestId('log-tags-more')).toHaveAttribute('aria-expanded', 'true')
+  const all = await shownChips()
+  expect(all.map((chip) => [chip.dim, chip.key, chip.label])).toEqual(tags.map((each) => [each.dim, each.key, each.label]))
+  // Each chip's figures are query.ts's own over the trades that carry it; it says them when pointed at.
+  for (const each of tags) {
+    const carrying = entries.filter((entry) => (each.dim === 'setup' ? entry.data.setup === each.key : entry.data.confluences.some((item) => item.id === each.key)))
+    expect(all.find((chip) => chip.dim === each.dim && chip.key === each.key)!.figures, each.label).toBe(holdsSaid(summarize(carrying, ctx), 'money'))
+  }
+  await expect(tag(page, 'fvg')).toHaveAttribute('title', `FVG · ${all.find((chip) => chip.key === 'fvg')!.figures}`)
+  // No count is written on a chip: its name is all it shows.
+  expect(all.every((chip) => !/\d+ trades/.test(chip.label))).toBe(true)
+  await page.getByTestId('log-tags-more').click()
+  await expect(chips).toHaveCount(leading.length)
+
+  // One picked: clearly on, stored as a filter of its own, and the list's line says what those trades made.
+  await tag(page, 'fvg').click()
+  await expect(tag(page, 'fvg')).toHaveAttribute('aria-pressed', 'true')
+  const withFvg = entries.filter((entry) => entry.data.confluences.some((item) => item.id === 'fvg'))
+  await expect(logRows(page)).toHaveCount(withFvg.length)
+  expect(await lineOf(page)).toBe(holdsSaid(summarize(withFvg, ctx), 'money'))
+  await expect.poll(filters).toEqual([{ dim: 'confluence', values: ['fvg'], not: false }])
+  // It is not said a second time as a filter chip.
+  await expect(page.getByTestId('filter-row')).toHaveCount(0)
+
+  // A second and a third: the trades that have ALL of them.
+  await tag(page, 'sweep').click()
+  const both = withFvg.filter((entry) => entry.data.confluences.some((item) => item.id === 'sweep'))
+  expect(both.length).toBeGreaterThan(0)
+  expect(both.length).toBeLessThan(withFvg.length)
+  await expect(logRows(page)).toHaveCount(both.length)
+  expect(new Set(await rowIds(page))).toEqual(new Set(both.map((entry) => entry.id)))
+  expect(await lineOf(page)).toBe(holdsSaid(summarize(both, ctx), 'money'))
+  await tag(page, 'silver-bullet').click()
+  const three = both.filter((entry) => entry.data.setup === 'silver-bullet')
+  expect(three.length).toBeGreaterThan(0)
+  await expect(logRows(page)).toHaveCount(three.length)
+  expect(await lineOf(page)).toBe(holdsSaid(summarize(three, ctx), 'money'))
+  await expect.poll(filters).toEqual([
+    { dim: 'confluence', values: ['fvg'], not: false },
+    { dim: 'confluence', values: ['sweep'], not: false },
+    { dim: 'setup', values: ['silver-bullet'], not: false }
+  ])
+  // The same rows and the same line as the pure lens gives.
+  const lens = (await storedConfig(app)).ui.lens
+  expect(new Set(await rowIds(page))).toEqual(new Set(filterEntries(entries, lens, ctx).map((entry) => entry.id)))
+  // The chips keep their places and their figures; a tag that never stands with these is dimmed, not gone.
+  const now = await shownChips()
+  expect(now.filter((chip) => chip.on === 'true').map((chip) => chip.key)).toEqual(['fvg', 'sweep', 'silver-bullet'])
+  expect(now.find((chip) => chip.key === 'fvg')!.figures).toBe(all.find((chip) => chip.key === 'fvg')!.figures)
+  const dimmed = tagsOf(entries, lens, ctx).filter((each) => each.none).map((each) => each.key)
+  expect(dimmed).toContain('judas')
+  await page.getByTestId('log-tags-more').click()
+  expect(await page.locator('[data-testid="log-tag"].is-none').evaluateAll((list) => list.map((chip) => (chip as HTMLElement).dataset.key))).toEqual(dimmed)
+  await page.getByTestId('log-tags-more').click()
+
+  // One click takes a picked chip off.
+  await tag(page, 'sweep').click()
+  await expect(tag(page, 'sweep')).toHaveAttribute('aria-pressed', 'false')
+  const two = withFvg.filter((entry) => entry.data.setup === 'silver-bullet')
+  await expect(logRows(page)).toHaveCount(two.length)
+  await expect.poll(filters).toEqual([{ dim: 'confluence', values: ['fvg'], not: false }, { dim: 'setup', values: ['silver-bullet'], not: false }])
+
+  // By keyboard: the row is one Tab stop (the first picked chip), ← → move along it, Enter and Space pick.
+  await page.getByTestId('log-more').focus()
+  await page.keyboard.press('Tab')
+  await expect(tag(page, 'fvg')).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect(chips.nth(1)).toBeFocused()
+  await page.keyboard.press('End')
+  await expect(page.getByTestId('log-tags-more')).toBeFocused()
+  await page.keyboard.press('Home')
+  await expect(tag(page, 'fvg')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(tag(page, 'fvg')).toHaveAttribute('aria-pressed', 'false')
+  await expect(tag(page, 'fvg')).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(tag(page, 'fvg')).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Space')
+  await tag(page, 'silver-bullet').click()
+  await expect.poll(filters).toEqual([])
+  await expect(logRows(page)).toHaveCount(entries.length)
+  expect(await lineOf(page)).toBe(holdsSaid(summarize(entries, ctx), 'money'))
+})
+
+test('the star in a row: stored, shown, on the Starred shelf in Study, and a filter of the list', async () => {
+  const { app, page, ids } = await withSample()
+  const { entries } = await stored(app)
+  const starredAt = async (id: string): Promise<number | null> => (await storedLog(app)).find((entry) => entry.id === id)?.data.starredAt ?? null
+  const rowOf = (id: string) => page.locator(`[data-testid="log-row"][data-id="${id}"]`)
+  const shown = await rowIds(page)
+  const [first, second] = [shown[0]!, shown[3]!]
+  expect(ids).toContain(first)
+
+  // Off, a star waits out of sight; pointed at, it shows, and a click stars the trade without opening it.
+  const star = rowOf(first).getByTestId('log-star')
+  expect(await star.evaluate((button) => getComputedStyle(button).opacity)).toBe('0')
+  await rowOf(first).hover()
+  expect(await star.evaluate((button) => getComputedStyle(button).opacity)).toBe('1')
+  await star.click()
+  await expect(star).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('entry-page')).toHaveCount(0)
+  await expect.poll(() => starredAt(first).then((at) => typeof at)).toBe('number')
+  // On, it stays in sight wherever the pointer is.
+  await page.getByTestId('log-search').hover()
+  expect(await star.evaluate((button) => getComputedStyle(button).opacity)).toBe('1')
+  // Never a Tab stop of its own: the list is one stop.
+  expect(await star.getAttribute('tabindex')).toBe('-1')
+  await rowOf(second).hover()
+  await rowOf(second).getByTestId('log-star').click()
+  await expect.poll(() => starredAt(second).then((at) => typeof at)).toBe('number')
+
+  // Starred is a filter of the list.
+  await page.getByTestId('log-filter').click()
+  await page.getByTestId('log-filter-input').fill('starred')
+  await expect(page.getByTestId('log-filter-option')).toHaveText([/^Starred trades2$/])
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('filter-chip')).toHaveText(['Starred'])
+  expect(await rowIds(page)).toEqual([first, second])
+  await expect.poll(async () => (await storedConfig(app)).ui.lens.filters).toEqual([{ dim: 'starred', values: ['yes'], not: false }])
+  await page.getByTestId('filter-clear').click()
+  await expect(logRows(page)).toHaveCount(entries.length)
+
+  // Both are on the shelf in Study, the newest star first.
+  await viewTab(page, 'study').click()
+  await expect(page.getByTestId('shelf-tile')).toHaveCount(2)
+  expect(await page.getByTestId('shelf-tile').evaluateAll((tiles) => tiles.map((tile) => (tile as HTMLElement).dataset.id))).toEqual([second, first])
+
+  // Ctrl+Z takes the last star back: stored, off the shelf, and off in the list.
+  await page.keyboard.press('Control+z')
+  await expect(page.getByTestId('shelf-tile')).toHaveCount(1)
+  await expect.poll(() => starredAt(second)).toBeNull()
+  await viewTab(page, 'log').click()
+  await expect(rowOf(second).getByTestId('log-star')).toHaveAttribute('aria-pressed', 'false')
+  await expect(rowOf(first).getByTestId('log-star')).toHaveAttribute('aria-pressed', 'true')
 })
 
 // ---------------------------------------------------------------- sorting
@@ -179,7 +411,8 @@ test('a heading click sorts down, up, off; Shift-click adds a second key; the so
   expect(await ariaSort('time')).toBe('descending')
   expect(await ariaSort('net')).toBe('none')
   // Columns that cannot sort have no aria-sort and no button.
-  expect(await ariaSort('confluences')).toBeNull()
+  expect(await ariaSort('side')).toBeNull()
+  await expect(page.locator('[data-testid="log-head"] [data-column="side"] button')).toHaveCount(0)
 
   // Down.
   await sortButton(page, 'net').click()
@@ -213,8 +446,8 @@ test('a heading click sorts down, up, off; Shift-click adds a second key; the so
   // Off is never "no particular order": newest first.
   expect(await rowIds(page)).toEqual(order([]))
   await expect.poll(sortOf).toEqual([])
-  // Sorting never changes what the summary line adds up.
-  await expect(page.getByTestId('log-summary')).toHaveText(summaryLine(summarize(entries, ctx), 'money'))
+  // Sorting never changes what the list's line adds up.
+  expect(await lineOf(page)).toBe(holdsSaid(summarize(entries, ctx), 'money'))
 })
 
 // ---------------------------------------------------------------- grouping
@@ -227,21 +460,24 @@ test('grouping by setup, by confluence (rows repeat, no grand total) and by acco
     const grouping = groupEntries(sorted, dim, ctx)
     const shown = await heads(page)
     expect(shown.map((head) => head.label)).toEqual(grouping.groups.map((group) => group.label))
-    expect(shown.map((head) => head.summary)).toEqual(grouping.groups.map((group) => summaryLine(group.summary, 'money')))
+    expect(shown.map((head) => head.summary)).toEqual(grouping.groups.map((group) => holdsSaid(group.summary, 'money')))
     expect(await rowIds(page)).toEqual(grouping.groups.flatMap((group) => group.entries.map((entry) => entry.id)))
     return grouping
   }
 
   await groupBy(page, 'Setup')
-  await expect(page.getByTestId('log-group')).toHaveText('Group:Setup')
   const bySetup = await expectGroups('setup')
   expect(bySetup.overlapping).toBe(false)
   // No day headings now, so every row carries its date.
   expect(await headings(page)).toContain('date')
   await expect(page.getByTestId('log-day-page')).toHaveCount(0)
   await expect(page.getByTestId('log-repeat')).toHaveCount(0)
-  await expect(page.getByTestId('log-summary')).toHaveText(summaryLine(summarize(entries, ctx), 'money'))
+  expect(await lineOf(page)).toBe(holdsSaid(summarize(entries, ctx), 'money'))
   await expect.poll(async () => (await storedConfig(app)).ui.arrangement.group).toBe('setup')
+  // The menu says which grouping is on.
+  await page.getByTestId('log-more').click()
+  await expect(page.getByRole('menuitem', { name: /^Group by…/ }).locator('.menu-hint')).toHaveText('Setup')
+  await page.keyboard.press('Escape')
 
   // November only from here on, so that every row of the groupings below is in the page at once.
   await page.getByTestId('lens-period').click()
@@ -255,7 +491,7 @@ test('grouping by setup, by confluence (rows repeat, no grand total) and by acco
     const grouping = groupEntries(sortedMonth, dim, ctx)
     const shown = await heads(page)
     expect(shown.map((head) => head.label)).toEqual(grouping.groups.map((group) => group.label))
-    expect(shown.map((head) => head.summary)).toEqual(grouping.groups.map((group) => summaryLine(group.summary, 'money')))
+    expect(shown.map((head) => head.summary)).toEqual(grouping.groups.map((group) => holdsSaid(group.summary, 'money')))
     expect(await rowIds(page)).toEqual(grouping.groups.flatMap((group) => group.entries.map((entry) => entry.id)))
     return grouping
   }
@@ -266,14 +502,15 @@ test('grouping by setup, by confluence (rows repeat, no grand total) and by acco
   expect(byConfluence.overlapping).toBe(true)
   expect((await rowIds(page)).length).toBeGreaterThan(month.length)
   await expect(page.getByTestId('log-repeat')).toHaveText('rows repeat')
-  await expect(page.getByTestId('log-summary')).toHaveText(`${month.length} entries`)
+  expect(await lineOf(page)).toBe(`${month.length} trades`)
 
   // By account: a heading's money, and each row's under it, is that account's alone.
   await groupBy(page, 'Account')
   const byAccount = await expectMonthGroups('account')
   const pa = byAccount.groups.find((group) => group.label === 'Apex PA')!
   const paHead = page.locator('[data-testid="log-group-head"][data-group="acct-apex-pa"]')
-  await expect(paHead).toContainText(summaryLine(pa.summary, 'money'))
+  await expect(paHead.locator('.log-group-summary')).toHaveText(holdsSaid(pa.summary, 'money').split(' · ').slice(0, -1).join(' · '))
+  await expect(paHead.getByTestId('log-group-figure')).toHaveText(money(pa.summary.net, 'money')!)
   const paRows = page.locator('[data-testid="log-row"][data-group="acct-apex-pa"]')
   await expect(paRows).toHaveCount(pa.entries.length)
   const inside = groupContext(pa, ctx)
@@ -282,14 +519,13 @@ test('grouping by setup, by confluence (rows repeat, no grand total) and by acco
     await expect(paRows.nth(index).locator('.log-cell.is-net')).toHaveText(money(netOf(entry, inside).cents, 'money')!)
     // The whole entry made more than this one account did.
     expect(netOf(entry, ctx).cents).not.toBe(netOf(entry, inside).cents)
-    await expect(paRows.nth(index).locator('.account-dot')).toHaveCount(1)
   }
   await expect(page.getByTestId('log-repeat')).toBeVisible()
 })
 
 // ---------------------------------------------------------------- + Filter
 
-test('"+ Filter": one type-ahead with counts adds a filter; "Is not" adds a "not this"; the chips show under the view bar; Clear filters empties them', async () => {
+test('Filter: one type-ahead with counts adds a filter; "Is not" adds a "not this"; the chips show under the tools; a single tag picked there lights its chip; Clear filters empties them', async () => {
   const { app, page } = await withSample()
   const { entries, ctx } = await stored(app)
   const filters = async () => (await storedConfig(app)).ui.lens.filters
@@ -308,21 +544,14 @@ test('"+ Filter": one type-ahead with counts adds a filter; "Is not" adds a "not
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog', { name: 'Add a filter' })).toHaveCount(0)
   await expect(page.getByTestId('log-filter')).toBeFocused()
-  await expect(page.getByTestId('filter-chip')).toHaveText(['Setup: Silver Bullet'])
-  // The chips stand under the view bar that made them, above the summary line (not over the box).
-  await expect(page.getByTestId('filter-row')).toHaveCount(1)
-  const below = async (upper: string, lower: string): Promise<boolean> => {
-    const [a, b] = await Promise.all([page.getByTestId(upper).boundingBox(), page.getByTestId(lower).boundingBox()])
-    return a !== null && b !== null && a.y + a.height <= b.y + 1
-  }
-  expect(await below('capture-box', 'filter-row')).toBe(true)
-  expect(await below('log-filter', 'filter-row')).toBe(true)
-  expect(await below('filter-row', 'log-summary')).toBe(true)
+  // One setup kept is one of his tags: its chip is on in the row of tags, and nothing says it twice.
+  await expect(tag(page, 'silver-bullet')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('filter-row')).toHaveCount(0)
   await expect(logRows(page)).toHaveCount(silver.length)
   await expect.poll(filters).toEqual([{ dim: 'setup', values: ['silver-bullet'], not: false }])
-  // The summary line follows the rows.
+  // The list's line follows the rows.
   const silverCtx = (await stored(app)).ctx
-  await expect(page.getByTestId('log-summary')).toHaveText(summaryLine(summarize(silver, silverCtx), 'money'))
+  expect(await lineOf(page)).toBe(holdsSaid(summarize(silver, silverCtx), 'money'))
 
   // "Not this", with the switch: silver bullets that were not losses.
   await page.getByTestId('log-filter').click()
@@ -330,16 +559,27 @@ test('"+ Filter": one type-ahead with counts adds a filter; "Is not" adds a "not
   await page.getByTestId('log-filter-input').fill('result loss')
   await expect(page.getByTestId('log-filter-option')).toHaveCount(1)
   await page.getByTestId('log-filter-option').click()
-  await expect(page.getByTestId('filter-chip')).toHaveText(['Setup: Silver Bullet', 'Result: not Loss'])
+  await expect(page.getByTestId('filter-chip')).toHaveText(['Result: not Loss'])
+  // The chips stand under the tools that made them, above the list's line.
+  await expect(page.getByTestId('filter-row')).toHaveCount(1)
+  const below = async (upper: string, lower: string): Promise<boolean> => {
+    const [a, b] = await Promise.all([page.getByTestId(upper).boundingBox(), page.getByTestId(lower).boundingBox()])
+    return a !== null && b !== null && a.y + a.height <= b.y + 1
+  }
+  expect(await below('log-filter', 'filter-row')).toBe(true)
+  expect(await below('filter-row', 'log-summary')).toBe(true)
+  expect(await below('log-summary', 'log-tags')).toBe(true)
   const notLost = silver.filter((entry) => entry.data.missed || entry.data.outcome !== 'loss')
   await expect(logRows(page)).toHaveCount(notLost.length)
   await expect.poll(filters).toEqual([{ dim: 'setup', values: ['silver-bullet'], not: false }, { dim: 'outcome', values: ['loss'], not: true }])
 
-  // A second value of the same dimension joins the first; Shift+Enter is "not this" without the switch.
+  // A second value of the same dimension joins the first ("this or that"): no longer one tag, so it is a chip of the filter row.
   await page.getByTestId('log-filter').click()
   await page.getByTestId('log-filter-input').fill('judas')
   await page.keyboard.press('Enter')
   await expect(page.getByTestId('filter-chip').first()).toHaveText('Setup: Silver Bullet or Judas Swing')
+  await expect(tag(page, 'silver-bullet')).toHaveAttribute('aria-pressed', 'false')
+  // Shift+Enter is "not this" without the switch.
   await page.getByTestId('log-filter').click()
   await page.getByTestId('log-filter-input').fill('kind didn')
   await expect(page.getByTestId('log-filter-option')).toHaveText([/^Didn’t take it/])
@@ -365,7 +605,7 @@ test('"+ Filter": one type-ahead with counts adds a filter; "Is not" adds a "not
   await expect(logRows(page)).toHaveCount(0)
   const empty = page.getByTestId('log-empty')
   await expect(empty).toContainText('Nothing matches.')
-  await expect(page.getByTestId('log-summary')).toHaveText('0 entries')
+  expect(await lineOf(page)).toBe('0 trades')
   await empty.getByRole('button', { name: 'Clear filters' }).click()
   await expect(page.getByTestId('filter-row')).toHaveCount(0)
   await expect(logRows(page)).toHaveCount(entries.length)
@@ -378,9 +618,10 @@ test('"+ Filter": one type-ahead with counts adds a filter; "Is not" adds a "not
 test('a saved view: made from what is showing, applied after changing things, renamed and removed, and stored each time', async () => {
   const { app, page } = await withSample()
   const views = async () => (await storedConfig(app)).views.filter((view) => !view.builtIn)
-  const viewButton = page.getByTestId('log-view')
+  // The saved views live in the list's "⋯" menu; the view showing is named there.
+  const moreButton = page.getByTestId('log-more')
   const openMenu = async () => {
-    await viewButton.click()
+    await more(page, 'Saved views…')
     return page.getByRole('menu', { name: 'Saved views' }).first()
   }
 
@@ -389,7 +630,7 @@ test('a saved view: made from what is showing, applied after changing things, re
   await expect(menu.getByRole('menuitemcheckbox')).toHaveText(['All trades', 'This week', 'By setup', 'Not looked at yet', 'Needs your notes', 'Mistakes', 'Got away with it', 'Missed'])
   await expect(menu.getByRole('menuitemcheckbox', { name: 'All trades' })).toHaveAttribute('aria-checked', 'true')
   await menu.getByRole('menuitemcheckbox', { name: 'Got away with it' }).click()
-  await expect(viewButton).toHaveText('Got away with it')
+  expect(await viewName(page)).toBe('Got away with it')
   await expect(page.getByTestId('filter-chip')).toHaveText(['Plan: Broke a rule', 'Result: Win'])
   await expect.poll(async () => (await storedConfig(app)).ui.activeViewId).toBe('got-away')
 
@@ -401,7 +642,7 @@ test('a saved view: made from what is showing, applied after changing things, re
   await page.keyboard.press('Enter')
   await groupBy(page, 'Session')
   await sortButton(page, 'net').click()
-  await expect(viewButton).toHaveText('Custom view')
+  expect(await viewName(page)).toBe('')
   const rowsThen = await rowIds(page)
 
   menu = await openMenu()
@@ -415,8 +656,8 @@ test('a saved view: made from what is showing, applied after changing things, re
   await name.fill('Silver by session')
   await page.keyboard.press('Enter')
   await expect(name).toHaveCount(0)
-  await expect(viewButton).toHaveText('Silver by session')
-  await expect(viewButton).toBeFocused()
+  await expect(moreButton).toBeFocused()
+  expect(await viewName(page)).toBe('Silver by session')
   await expect.poll(views).toMatchObject([
     {
       name: 'Silver by session',
@@ -426,19 +667,20 @@ test('a saved view: made from what is showing, applied after changing things, re
     }
   ])
   const saved = (await views())[0]!
-  expect((await storedConfig(app)).ui.activeViewId).toBe(saved.id)
+  await expect.poll(async () => (await storedConfig(app)).ui.activeViewId).toBe(saved.id)
 
   // Change things: the view is no longer the one showing. Applying it brings all of it back.
   await groupBy(page, 'No grouping')
-  await page.getByTestId('filter-clear').click()
-  await expect(viewButton).toHaveText('Custom view')
+  await tag(page, 'silver-bullet').click()
+  await expect(tag(page, 'silver-bullet')).toHaveAttribute('aria-pressed', 'false')
+  expect(await viewName(page)).toBe('')
   await expect(logRows(page)).not.toHaveCount(rowsThen.length)
   menu = await openMenu()
   await expect(menu.getByRole('menuitemcheckbox').last()).toHaveText('Silver by session')
   await menu.getByRole('menuitemcheckbox', { name: 'Silver by session' }).click()
-  await expect(viewButton).toHaveText('Silver by session')
-  await expect(page.getByTestId('filter-chip')).toHaveText(['Setup: Silver Bullet'])
-  await expect(page.getByTestId('log-group')).toHaveText('Group:Session')
+  await expect.poll(() => viewName(page)).toBe('Silver by session')
+  await expect(tag(page, 'silver-bullet')).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(async () => (await storedConfig(app)).ui.arrangement.group).toBe('session')
   expect(await rowIds(page)).toEqual(rowsThen)
 
   // Rename: the same view under a new name.
@@ -447,13 +689,13 @@ test('a saved view: made from what is showing, applied after changing things, re
   await expect(page.getByTestId('log-view-name')).toHaveValue('Silver by session')
   await page.getByTestId('log-view-name').fill('SB sessions')
   await page.getByTestId('log-view-save').click()
-  await expect(viewButton).toHaveText('SB sessions')
+  expect(await viewName(page)).toBe('SB sessions')
   await expect.poll(async () => (await views()).map((view) => [view.id, view.name])).toEqual([[saved.id, 'SB sessions']])
 
   // Remove: what is showing stays, the name goes; the toast's Undo brings the view back.
   menu = await openMenu()
   await menu.getByRole('menuitem', { name: 'Remove “SB sessions”' }).click()
-  await expect(viewButton).toHaveText('Custom view')
+  expect(await viewName(page)).toBe('')
   expect(await rowIds(page)).toEqual(rowsThen)
   await expect.poll(views).toEqual([])
   await page.locator('.toast').filter({ hasText: 'Removed the view “SB sessions”' }).getByRole('button', { name: 'Undo' }).click()
@@ -472,7 +714,7 @@ test('a saved view: made from what is showing, applied after changing things, re
 
 // ---------------------------------------------------------------- search
 
-test('search narrows the rows and the summary line; Esc clears the text first; nothing found offers "Clear search"', async () => {
+test('search narrows the rows and the list’s line; Esc clears the text first; nothing found offers "Clear search"', async () => {
   const { app, page } = await withSample()
   const { entries, ctx } = await stored(app)
   const search = page.getByTestId('log-search')
@@ -486,7 +728,7 @@ test('search narrows the rows and the summary line; Esc clears the text first; n
   expect(unicorn.length).toBeGreaterThan(0)
   await expect(logRows(page)).toHaveCount(unicorn.length)
   expect(new Set(await rowIds(page))).toEqual(new Set(unicorn.map((entry) => entry.id)))
-  await expect(page.getByTestId('log-summary')).toHaveText(summaryLine(summarize(unicorn, ctx), 'money'))
+  expect(await lineOf(page)).toBe(holdsSaid(summarize(unicorn, ctx), 'money'))
   // The search is never stored.
   expect(JSON.stringify((await storedConfig(app)).ui)).not.toContain('unicorn')
 
@@ -613,8 +855,10 @@ test('rows by keyboard only: Tab reaches the list, arrows move the selection, En
   const table = page.getByTestId('log-table')
   const ids = await rowIds(page)
 
-  // Tab from the bar's last control lands on the list, which selects its first row.
+  // Tab from the tools' last control goes to his tags (one stop for the row), then lands on the list, which selects its first row.
   await page.getByTestId('log-more').focus()
+  await page.keyboard.press('Tab')
+  await expect(page.getByTestId('log-tag').first()).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(table).toBeFocused()
   expect(await selectedId(page)).toBe(ids[0])
@@ -656,8 +900,19 @@ test('rows by keyboard only: Tab reaches the list, arrows move the selection, En
     const row = getComputedStyle(document.querySelector('[data-stop][aria-selected="true"]')!)
     return { accent, ink, shadow: row.boxShadow, background: row.backgroundColor }
   })
-  expect(colours.shadow).toContain(colours.ink)
+  // A wash of ink over the row; its edge keeps the colour of how the trade went.
+  expect(colours.background).not.toBe('rgba(0, 0, 0, 0)')
   expect(colours.shadow).not.toContain(colours.accent)
+  expect(colours.background).not.toContain(colours.accent)
+
+  // S stars the selected row and S again takes the star off: stored each time, one Undo step each.
+  await page.keyboard.press('s')
+  await expect(logRows(page).first().getByTestId('log-star')).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(async () => typeof (await storedLog(app)).find((entry) => entry.id === ids[0])?.data.starredAt).toBe('number')
+  await page.keyboard.press('s')
+  await expect(logRows(page).first().getByTestId('log-star')).toHaveAttribute('aria-pressed', 'false')
+  await expect.poll(async () => (await storedLog(app)).find((entry) => entry.id === ids[0])?.data.starredAt ?? null).toBeNull()
+  await expect(table).toBeFocused()
 
   // Enter opens that entry's page; Esc comes back to the same row with the keyboard still on the list.
   await page.keyboard.press('ArrowDown')
@@ -698,7 +953,7 @@ test('rows by keyboard only: Tab reaches the list, arrows move the selection, En
   expect(await storedTrash(app)).toEqual([])
   expect(await rowIds(page)).toEqual(ids)
 
-  // Day page by keyboard: the heading of the selected row's day is the next Tab stop.
+  // The day by keyboard: the heading of the selected row's day is the next Tab stop.
   await table.focus()
   await page.keyboard.press('Home')
   await page.keyboard.press('Tab')
@@ -773,14 +1028,15 @@ test('Export CSV writes the entries showing, in the order showing', async () => 
 
 // ---------------------------------------------------------------- $ | R and Columns
 
-test('$ | R hides every dollar figure in the Log: the Net column goes and R becomes the result, in the table and in the pictures', async () => {
+test('$ | R hides every dollar figure in the list: the money column goes and R becomes the result, in the line, the headings, the table and the pictures', async () => {
   const { app, page } = await withSample()
   const { entries, ctx } = await stored(app)
   expect(await headings(page)).toContain('net')
   expect(await page.locator('#trades-view').innerText()).toContain('$')
 
   await page.getByRole('radiogroup', { name: 'Results in dollars or R' }).getByRole('radio', { name: 'R' }).click()
-  await expect(page.getByTestId('log-summary')).toHaveText(summaryLine(summarize(entries, ctx), 'r'))
+  expect(await lineOf(page)).toBe(holdsSaid(summarize(entries, ctx), 'r'))
+  await expect(page.getByTestId('log-summary-money')).toHaveCount(0)
   expect(await headings(page)).not.toContain('net')
   expect(await headings(page)).toContain('r')
   expect(await page.locator('#trades-view').innerText()).not.toContain('$')
@@ -789,6 +1045,9 @@ test('$ | R hides every dollar figure in the Log: the Net column goes and R beco
   await expect(first.locator('.log-cell.is-r .num')).toHaveText('−1R')
   expect(await first.locator('.log-cell.is-r .num').evaluate((cell) => getComputedStyle(cell).fontWeight)).toBe('600')
   await expect(logRows(page).filter({ hasText: 'Not taken' })).toHaveCount(2)
+  // A day's heading carries its R where its money stood.
+  const dayOne = groupEntries(sortEntries(entries, WHEN_DESC, ctx), 'day', ctx).groups[0]!
+  expect((await heads(page))[0]!.summary).toBe(holdsSaid(dayOne.summary, 'r'))
 
   await groupBy(page, 'Account')
   expect(await page.locator('#trades-view').innerText()).not.toContain('$')
@@ -801,53 +1060,106 @@ test('$ | R hides every dollar figure in the Log: the Net column goes and R beco
   await expect(page.getByTestId('log-tile').first()).toContainText('$')
 })
 
-test('Columns…: a column can be hidden and moved up the priority order; the choice is stored with the arrangement and can be put back', async () => {
+test('Columns…: a column can be added, hidden and moved up the priority order; the choice is stored with the arrangement and can be put back', async () => {
   const { app, page } = await withSample()
   const columns = async () => (await storedConfig(app)).ui.arrangement.columns
-  // At 680 px seven columns fit: the first seven of the priority order.
-  await setWindowSize(app, page, 680, 900)
-  await expect.poll(() => headings(page)).toEqual(['time', 'market', 'setup', 'accounts', 'plan', 'r', 'net'])
+  const fitted = async (chosen: ColumnKey[] | null): Promise<string[]> => fitColumns(await listWidth(page), chosen, 'money', true).columns
+  await setWindowSize(app, page, 1400, 900)
+  await expect.poll(() => headings(page)).toEqual(['star', 'time', 'side', 'size', 'in', 'out', 'confluences', 'name', 'r', 'net'])
   expect(await columns()).toBeNull()
 
-  await page.getByTestId('log-more').click()
-  await page.getByRole('menuitem', { name: 'Columns…' }).click()
+  await more(page, 'Columns…')
   const panel = page.getByRole('dialog', { name: 'Columns' })
-  await expect(panel.getByTestId('log-column')).toHaveCount(11)
+  // The ones he can switch: five on, four to add. The plan is not offered while he does not track his rules.
+  await expect(panel.getByTestId('log-column')).toHaveCount(9)
+  expect(await panel.getByTestId('log-column').evaluateAll((rows) => rows.map((row) => [(row as HTMLElement).dataset.column, row.querySelector('input')!.checked]))).toEqual([
+    ['net', true], ['time', true], ['r', true], ['confluences', true], ['date', true], ['setup', false], ['accounts', false], ['mind', false], ['mistakes', false]
+  ])
   await expect(panel.getByRole('checkbox').first()).toBeFocused()
 
-  // Confluences up the order by keyboard until it outranks Setup: it takes the room of Plan and R.
-  const up = panel.getByRole('button', { name: 'Move Confluences up' })
+  // Accounts added: a column of its own after the name, with a dot per account.
+  await panel.getByRole('checkbox', { name: 'Accounts' }).check()
+  await expect.poll(columns).toEqual(['net', 'time', 'r', 'confluences', 'date', 'accounts'])
+  await expect.poll(() => headings(page)).toEqual(['star', 'time', 'side', 'size', 'in', 'out', 'confluences', 'name', 'accounts', 'r', 'net'])
+  await expect(logRows(page).first().locator('.account-dot')).toHaveCount(3)
+
+  // Accounts up the order by keyboard until it leads: in a narrow window it now outlasts the prices.
+  const up = panel.getByRole('button', { name: 'Move Accounts up' })
   await up.focus()
-  for (let press = 0; press < 6; press++) await page.keyboard.press('Enter')
+  for (let press = 0; press < 5; press++) await page.keyboard.press('Enter')
   await expect(up).toBeFocused()
-  await expect.poll(columns).toEqual(['time', 'market', 'confluences', 'setup', 'accounts', 'plan', 'r', 'net', 'date', 'mind', 'mistakes'])
-  // Wherever it ranks, a column keeps its place on screen, and the result still ends the row.
-  expect(await headings(page)).toEqual(['time', 'market', 'setup', 'confluences', 'accounts', 'net'])
-  expect(await noSidewaysScroll(page)).toEqual([])
-
-  // Hide Setup: gone from the table at once, and its room goes to the next in line.
-  await panel.getByRole('checkbox', { name: 'Setup' }).uncheck()
-  expect(await headings(page)).toEqual(['time', 'market', 'confluences', 'accounts', 'plan', 'r', 'net'])
-  await expect.poll(columns).toEqual(['time', 'market', 'confluences', 'accounts', 'plan', 'r', 'net', 'date', 'mind', 'mistakes'])
-  // Hidden columns wait at the end of the list, without move buttons.
-  await expect(panel.getByTestId('log-column').last()).toHaveAttribute('data-column', 'setup')
-  await expect(panel.getByTestId('log-column').last().getByRole('button')).toHaveCount(0)
+  const moved: ColumnKey[] = ['accounts', 'net', 'time', 'r', 'confluences', 'date']
+  await expect.poll(columns).toEqual(moved)
   // The first column cannot go further up: pressing its button changes nothing and keeps the keyboard there.
-  const top = panel.getByRole('button', { name: 'Move Time up' })
-  await top.focus()
   await page.keyboard.press('Enter')
-  await expect(top).toBeFocused()
-  expect((await storedConfig(app)).ui.arrangement.columns?.[0]).toBe('time')
-
-  // Showing Setup again puts it last in the order; then back to the usual order.
-  await panel.getByRole('checkbox', { name: 'Setup' }).check()
-  await expect.poll(async () => (await columns())?.at(-1)).toBe('setup')
-  await panel.getByRole('button', { name: 'Back to the usual order' }).click()
-  await expect.poll(columns).toBeNull()
-  expect(await headings(page)).toEqual(['time', 'market', 'setup', 'accounts', 'plan', 'r', 'net'])
+  await expect(up).toBeFocused()
+  expect(await columns()).toEqual(moved)
   await page.keyboard.press('Escape')
   await expect(panel).toHaveCount(0)
   await expect(page.getByTestId('log-more')).toBeFocused()
+  await setWindowSize(app, page, 680, 900)
+  await expect.poll(async () => (await headings(page)).join()).toBe((await fitted(moved)).join())
+  expect(await headings(page)).toContain('accounts')
+  expect(await headings(page)).not.toContain('in')
+  // Wherever it ranks, a column keeps its place on screen, and the result still ends the row.
+  expect((await headings(page)).at(-1)).toBe('net')
+  expect(await noSidewaysScroll(page)).toEqual([])
+
+  // Hide Time: gone from the table at once, and its room goes to the next in line.
+  await more(page, 'Columns…')
+  await panel.getByRole('checkbox', { name: 'Time' }).uncheck()
+  const hidden: ColumnKey[] = ['accounts', 'net', 'r', 'confluences', 'date']
+  await expect.poll(columns).toEqual(hidden)
+  expect(await headings(page)).not.toContain('time')
+  expect(await headings(page)).toEqual(await fitted(hidden))
+  // Hidden columns wait at the end of the list, without move buttons.
+  await expect(panel.getByTestId('log-column').last()).toHaveAttribute('data-column', 'mistakes')
+  await expect(panel.locator('[data-column="time"]').getByRole('button')).toHaveCount(0)
+
+  // Showing Time again puts it last in the order; then back to the usual columns.
+  await panel.getByRole('checkbox', { name: 'Time' }).check()
+  await expect.poll(async () => (await columns())?.at(-1)).toBe('time')
+  await panel.getByRole('button', { name: 'Back to the usual columns' }).click()
+  await expect.poll(columns).toBeNull()
+  expect(await headings(page)).toEqual(await fitted(null))
+  await page.keyboard.press('Escape')
+  await expect(panel).toHaveCount(0)
+  await expect(page.getByTestId('log-more')).toBeFocused()
+})
+
+test('a stored arrangement of his keeps what he chose, through a restart and from a 0.2.0 journal; the plan is a column only while he tracks his rules', async () => {
+  // As 0.2.0 stored it: its own keys, 'market' and 'plan' among them.
+  const old: ColumnKey[] = ['time', 'market', 'setup', 'accounts', 'plan', 'r', 'net']
+  const first = await start({ size: { width: 1400, height: 900 } })
+  await setNow(first.app, FRIDAY_MORNING)
+  const config = await storedConfig(first.app)
+  await seedJournal(first.app, sampleEntries(), { ...sampleConfig(), ui: { ...config.ui, view: 'log', arrangement: { ...config.ui.arrangement, columns: old } } })
+  await openTrades(first.page)
+  await expect(logRows(first.page).first()).toBeVisible()
+  // His setup and accounts are there, the confluences he never chose are not; side and size say the market.
+  expect(await headings(first.page)).toEqual(['star', 'time', 'side', 'size', 'in', 'out', 'setup', 'name', 'accounts', 'r', 'net'])
+  await expect(logRows(first.page).first().locator('.is-setup')).toHaveText('Silver Bullet')
+  // Nothing was rewritten by looking at it.
+  expect((await storedConfig(first.app)).ui.arrangement.columns).toEqual(old)
+  // The plan he had chosen shows once he tracks his rules, and is offered in Columns… then.
+  await more(first.page, 'Columns…')
+  await expect(first.page.getByRole('dialog', { name: 'Columns' }).getByRole('checkbox', { name: 'Plan' })).toHaveCount(0)
+  await first.page.keyboard.press('Escape')
+  const dataDir = first.dataDir
+  await first.quit()
+  live.splice(live.indexOf(first), 1)
+
+  const second = await start({ dataDir, size: { width: 1400, height: 900 } })
+  await setNow(second.app, FRIDAY_MORNING)
+  const stored2 = await storedConfig(second.app)
+  expect(stored2.ui.arrangement.columns).toEqual(old)
+  await second.app.evaluate((_electron, next) => (globalThis as unknown as { __tnTest: JournalHandle }).__tnTest.library.saveJournalConfig(next), { ...stored2, profile: { ...stored2.profile, trackRules: true } })
+  await openTrades(second.page)
+  await expect(logRows(second.page).first()).toBeVisible()
+  expect(await headings(second.page)).toEqual(['star', 'time', 'side', 'size', 'in', 'out', 'setup', 'name', 'accounts', 'plan', 'r', 'net'])
+  await expect(logRows(second.page).first().locator('.is-plan')).toContainText('4/5')
+  await more(second.page, 'Columns…')
+  await expect(second.page.getByRole('dialog', { name: 'Columns' }).getByRole('checkbox', { name: 'Plan' })).toBeChecked()
 })
 
 // ---------------------------------------------------------------- years of entries
@@ -865,7 +1177,7 @@ function manyEntries(count: number): EntryData[] {
   return out
 }
 
-test('2,000 entries: the Log opens, sorts, filters and scrolls within budget, and only the rows near the viewport are in the page', async () => {
+test('2,000 entries: the list opens, sorts, filters and scrolls within budget, and only the rows near the viewport are in the page', async () => {
   test.setTimeout(240_000)
   const { app, page } = await start()
   await setNow(app, FRIDAY_MORNING)
@@ -878,7 +1190,7 @@ test('2,000 entries: the Log opens, sorts, filters and scrolls within budget, an
   await openTrades(page)
   await expect(logRows(page).first()).toBeVisible()
   const firstRows = Date.now() - opened
-  await expect(page.getByTestId('log-summary')).toContainText(`${entries.length.toLocaleString('en-US')} entries`)
+  await expect(page.getByTestId('log-summary-text')).toContainText(`${entries.length.toLocaleString('en-US')} trades`)
   const inPage = (): Promise<number> => page.locator('[data-testid="log-row"], [data-testid="log-group-head"], [data-testid="log-tile"]').count()
   const bound = 220
   expect(await inPage()).toBeLessThan(bound)
@@ -918,8 +1230,10 @@ test('2,000 entries: the Log opens, sorts, filters and scrolls within budget, an
       last = now
       const rows = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="log-row"]'))
       most = Math.max(most, rows.length)
+      // The middle of the window is on a row or on a day's heading: never on nothing.
       const middle = window.innerHeight / 2
-      if (!rows.some((row) => row.getBoundingClientRect().top <= middle && row.getBoundingClientRect().bottom >= middle - 40)) blank++
+      const drawn = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="log-row"], [data-testid="log-group-head"]'))
+      if (rows.length === 0 || !drawn.some((item) => item.getBoundingClientRect().top <= middle && item.getBoundingClientRect().bottom >= middle - 1)) blank++
     }
     return { average: frames.reduce((sum, ms) => sum + ms, 0) / frames.length, worst: Math.max(...frames), most, blank, scrolled: scroller.scrollTop }
   })
@@ -938,16 +1252,20 @@ test('2,000 entries: the Log opens, sorts, filters and scrolls within budget, an
   await page.getByTestId('log-filter').click()
   await page.getByTestId('log-filter-input').fill('unicorn')
   await page.keyboard.press('Enter')
-  await expect(page.getByTestId('filter-chip')).toHaveText(['Setup: Unicorn'])
+  await expect(tag(page, 'unicorn')).toHaveAttribute('aria-pressed', 'true')
   const expected = entries.filter((entry) => entry.setup === 'unicorn').length
-  await expect(page.getByTestId('log-summary')).toHaveText(new RegExp(`^${expected} entries`))
+  await expect(page.getByTestId('log-summary-text')).toHaveText(new RegExp(`^${expected} trades`))
   const filterMs = Date.now() - filterStarted
 
   // Grouping by something that repeats rows, and the pictures, stay bounded too.
-  await page.getByTestId('filter-clear').click()
+  // (A picked tag always shows; off again, this one goes back behind "More".)
+  await tag(page, 'unicorn').click()
+  await expect(page.locator('[data-testid="log-tag"][aria-pressed="true"]')).toHaveCount(0)
   const groupMs = await page.evaluate(async () => {
     const started = performance.now()
-    document.querySelector<HTMLElement>('[data-testid="log-group"]')!.click()
+    document.querySelector<HTMLElement>('[data-testid="log-more"]')!.click()
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((item) => (item.textContent ?? '').startsWith('Group by…'))!.click()
     await new Promise((resolve) => requestAnimationFrame(resolve))
     Array.from(document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')).find((item) => item.textContent === 'Confluence')!.click()
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
@@ -971,25 +1289,48 @@ test('2,000 entries: the Log opens, sorts, filters and scrolls within budget, an
 
 // ---------------------------------------------------------------- narrow windows and themes
 
-test('680 and 420 px: the table shows the columns that fit and nothing scrolls sideways, menus and panels included', async () => {
+test('1400, 680 and 420 px: the table shows the columns that fit and nothing scrolls sideways, menus and panels included', async () => {
   const { app, page } = await withSample([
     wordsEntry('unbrokenwordunbrokenwordunbrokenwordunbrokenwordunbrokenwordunbrokenwordunbrokenwordunbrokenwordunbrokenword'.repeat(4), { loggedAt: FRIDAY_MORNING + 3_600_000 }),
-    blankEntry({ loggedAt: FRIDAY_MORNING + 3_700_000, rawText: 'x '.repeat(10_000), confluences: Array.from({ length: 40 }, () => ({ id: 'fvg', tf: '5m' as const })), instrument: 'MNQ', direction: 'long' })
+    blankEntry({ loggedAt: FRIDAY_MORNING + 3_700_000, rawText: 'x '.repeat(10_000), confluences: Array.from({ length: 40 }, () => ({ id: 'fvg', tf: '5m' as const })), instrument: 'MNQ', direction: 'long', label: 'a name as long as a name is let to be, to the last of its eighty characters, yes' })
   ])
+  const fitted = async (unit: 'money' | 'r' = 'money', byDay = true): Promise<string[]> => fitColumns(await listWidth(page), null, unit, byDay).columns
+
+  await setWindowSize(app, page, 1400, 900)
+  await expect.poll(() => headings(page)).toEqual(['star', 'time', 'side', 'size', 'in', 'out', 'confluences', 'name', 'r', 'net'])
+  expect(await noSidewaysScroll(page)).toEqual([])
+  // His name for a trade is in its row, cut to the room there is.
+  await expect(page.getByTestId('log-name').first()).toContainText('a name as long as a name')
 
   await setWindowSize(app, page, 680, 900)
-  await expect.poll(() => headings(page)).toEqual(['time', 'market', 'setup', 'accounts', 'plan', 'r', 'net'])
+  await expect.poll(() => headings(page)).toEqual(['star', 'time', 'side', 'size', 'in', 'out', 'r', 'net'])
+  expect(await headings(page)).toEqual(await fitted())
   expect(await noSidewaysScroll(page)).toEqual([])
 
   await setWindowSize(app, page, 420, 760)
-  // The mark, time, market and direction, and the result.
-  await expect.poll(() => headings(page)).toEqual(['time', 'market', 'net'])
-  await expect(logRows(page).filter({ hasText: '9:52' }).first()).toContainText('+$600')
+  // When, which way, how big, and the result with its mark.
+  await expect.poll(() => headings(page)).toEqual(['star', 'time', 'side', 'size', 'net'])
+  expect(await headings(page)).toEqual(await fitted())
+  const row = logRows(page).filter({ hasText: '9:52' }).first()
+  await expect(row).toContainText('+$600')
+  await expect(row.locator('.result-mark')).toHaveText('W')
   expect(await noSidewaysScroll(page)).toEqual([])
-  // Every row is one line of 30 px, whatever it holds.
-  expect(new Set(await logRows(page).evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height)))).toEqual(new Set([30]))
+  // Every row is one line of the same height, whatever it holds; a narrow heading says only how many.
+  expect(new Set(await logRows(page).evaluateAll((rows) => rows.map((each) => each.getBoundingClientRect().height)))).toEqual(new Set([ROW_HEIGHT]))
+  await expect(page.getByTestId('log-group-head').first().locator('.log-group-summary')).toHaveText(/^\d+ trades$/)
+  // Nothing is cut in half: the day and its money are whole.
+  const whole = await page.getByTestId('log-group-head').first().evaluate((head) => {
+    const label = head.querySelector<HTMLElement>('.log-group-label')!
+    const figure = head.querySelector<HTMLElement>('.money')!
+    return label.scrollWidth <= label.clientWidth + 1 && figure.getBoundingClientRect().right <= head.getBoundingClientRect().right
+  })
+  expect(whole).toBe(true)
+  // The tags wrap inside the window, "More" opens the rest and they still fit.
+  await page.getByTestId('log-tags-more').click()
+  expect(await noSidewaysScroll(page)).toEqual([])
+  await page.getByTestId('log-tags-more').click()
 
-  // Each menu and panel of the bar stays inside the window.
+  // Each menu and panel of the tools stays inside the window.
   const inside = async (name: string, role: 'menu' | 'dialog'): Promise<void> => {
     const panel = page.getByRole(role, { name }).first()
     await expect(panel).toBeVisible()
@@ -999,16 +1340,17 @@ test('680 and 420 px: the table shows the columns that fit and nothing scrolls s
     expect(await noSidewaysScroll(page), name).toEqual([])
     await page.keyboard.press('Escape')
   }
-  await page.getByTestId('log-view').click()
+  await page.getByTestId('log-more').click()
+  await inside('List options', 'menu')
+  await more(page, 'Saved views…')
   await inside('Saved views', 'menu')
-  await page.getByTestId('log-group').click()
+  await more(page, 'Group by…')
   await inside('Group by', 'menu')
   await page.getByTestId('log-filter').click()
   await inside('Add a filter', 'dialog')
-  await page.getByTestId('log-more').click()
-  await page.getByRole('menuitem', { name: 'Columns…' }).click()
+  await more(page, 'Columns…')
   await inside('Columns', 'dialog')
-  await page.getByTestId('log-view').click()
+  await more(page, 'Saved views…')
   await page.getByRole('menuitem', { name: 'Save this view…' }).click()
   await inside('Save this view', 'dialog')
 
@@ -1016,27 +1358,29 @@ test('680 and 420 px: the table shows the columns that fit and nothing scrolls s
   await groupBy(page, 'Confluence')
   expect(await noSidewaysScroll(page)).toEqual([])
   await groupBy(page, 'No grouping')
-  await expect.poll(() => headings(page)).toEqual(['date', 'time', 'market', 'net'])
+  await expect.poll(async () => (await headings(page)).join()).toBe((await fitted('money', false)).join())
+  expect((await headings(page))[0]).toBe('date')
   expect(await noSidewaysScroll(page)).toEqual([])
   await page.getByRole('radiogroup', { name: 'Results in dollars or R' }).getByRole('radio', { name: 'R' }).click()
-  await expect.poll(() => headings(page)).toEqual(['date', 'time', 'market', 'r'])
+  await expect.poll(async () => (await headings(page)).join()).toBe((await fitted('r', false)).join())
+  expect((await headings(page)).at(-1)).toBe('r')
   expect(await noSidewaysScroll(page)).toEqual([])
 
-  // And wide: every column, with the first words of each paragraph beside them.
+  // And wide: every default column, the day among them.
   await setWindowSize(app, page, 1900, 1000)
   await page.getByRole('radiogroup', { name: 'Results in dollars or R' }).getByRole('radio', { name: '$' }).click()
-  await expect.poll(() => headings(page)).toEqual(['date', 'time', 'market', 'setup', 'confluences', 'accounts', 'plan', 'mind', 'mistakes', 'r', 'net'])
-  await expect(page.getByTestId('log-head')).toContainText('In your words')
+  await expect.poll(() => headings(page)).toEqual(['star', 'date', 'time', 'side', 'size', 'in', 'out', 'confluences', 'name', 'r', 'net'])
+  await expect(page.locator('[data-testid="log-head"] [data-column="name"]')).toHaveText('Name')
   expect(await noSidewaysScroll(page)).toEqual([])
 })
 
-test('the three themes: rows on the ground colour, figures in ink, the selection in ink, in the table and the pictures', async () => {
+test('the three themes: rows on the ground colour, money and the W / L mark in the gain and loss colours, the rest in ink, in the table and the pictures', async () => {
   const { page } = await withSample()
   const rgb = (hex: string): string => `rgb(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)})`
   const expected = {
-    Charcoal: { ground: '#1b1c1e', ink: '#ebe5d9', gain: '#6ec4bc', loss: '#f0897a' },
-    Midnight: { ground: '#111213', ink: '#ebe5d9', gain: '#6ec4bc', loss: '#f0897a' },
-    Paper: { ground: '#e6e3db', ink: '#25272b', gain: '#1f7a73', loss: '#b93a2a' }
+    Charcoal: { ground: '#1b1c1e', ink: '#ebe5d9', soft: '#b9b3a8', gain: '#6ec4bc', loss: '#f0897a', gainInk: '#8fd9d0', lossInk: '#f9b3a7' },
+    Midnight: { ground: '#111213', ink: '#ebe5d9', soft: '#b9b3a8', gain: '#6ec4bc', loss: '#f0897a', gainInk: '#8fd9d0', lossInk: '#f9b3a7' },
+    Paper: { ground: '#e6e3db', ink: '#25272b', soft: '#55534d', gain: '#1f7a73', loss: '#b93a2a', gainInk: '#125850', lossInk: '#8a2416' }
   } as const
   await page.getByTestId('log-table').focus()
   await page.keyboard.press('ArrowDown')
@@ -1049,31 +1393,49 @@ test('the three themes: rows on the ground colour, figures in ink, the selection
       return {
         sticky: style('.log-top').backgroundColor,
         head: style('.log-head').backgroundColor,
-        net: style('[data-testid="log-row"] .is-net .num').color,
+        total: style('[data-testid="log-summary-money"] .money-figure').color,
+        won: style('[data-testid="log-row"][data-tone="gain"] .is-net .money-figure').color,
+        lost: style('[data-testid="log-row"][data-tone="loss"] .is-net .money-figure').color,
         r: style('[data-testid="log-row"] .is-r').color,
-        up: style('[data-testid="log-row"] .mark.is-up').color,
-        down: style('[data-testid="log-row"] .mark.is-down').color,
-        selected: style('[data-testid="log-row"].is-selected').boxShadow,
+        time: style('[data-testid="log-row"] .is-time').color,
+        size: style('[data-testid="log-row"] .is-size').color,
+        w: style('[data-testid="log-row"] .result-mark.is-win').color,
+        l: style('[data-testid="log-row"] .result-mark.is-loss').color,
+        edgeWon: style('[data-testid="log-row"][data-tone="gain"]:not(.is-selected)').boxShadow,
+        edgeLost: style('[data-testid="log-row"][data-tone="loss"]:not(.is-selected)').boxShadow,
+        tagOn: [style('[data-testid="log-tag"]').color, style('[data-testid="log-tag"]').backgroundColor],
         groupLabel: style('.log-group-label').color
       }
     })
     expect(seen.sticky, theme).toBe(rgb(want.ground))
     expect(seen.head, theme).toBe(rgb(want.ground))
-    // Figures are never coloured; gain and loss sit on the mark.
-    expect(seen.net, theme).toBe(rgb(want.ink))
-    expect(seen.r, theme).toBe(rgb(want.ink))
-    expect(seen.up, theme).toBe(rgb(want.gain))
-    expect(seen.down, theme).toBe(rgb(want.loss))
-    expect(seen.selected, theme).toContain(rgb(want.ink))
+    // Money wears the gain and loss colours (the list's own, a win's, a loss's); so do the mark and the row's edge.
+    expect(seen.total, theme).toBe(rgb(want.gainInk))
+    expect(seen.won, theme).toBe(rgb(want.gainInk))
+    expect(seen.lost, theme).toBe(rgb(want.lossInk))
+    expect(seen.w, theme).toBe(rgb(want.gainInk))
+    expect(seen.l, theme).toBe(rgb(want.lossInk))
+    expect(seen.edgeWon, theme).toContain(rgb(want.gain))
+    expect(seen.edgeLost, theme).toContain(rgb(want.loss))
+    // Everything that is not a result stays in ink.
+    expect(seen.r, theme).toBe(rgb(want.soft))
+    expect(seen.time, theme).toBe(rgb(want.soft))
+    expect(seen.size, theme).toBe(rgb(want.ink))
     expect(seen.groupLabel, theme).toBe(rgb(want.ink))
+    expect(seen.tagOn, theme).toEqual([rgb(want.soft), 'rgba(0, 0, 0, 0)'])
+
+    // A picked tag is filled in ink: clearly on.
+    await page.getByTestId('log-tag').first().click()
+    expect(await page.getByTestId('log-tag').first().evaluate((chip) => [getComputedStyle(chip).color, getComputedStyle(chip).backgroundColor]), theme).toEqual([rgb(want.ground), rgb(want.ink)])
+    await page.getByTestId('log-tag').first().click()
 
     await page.getByTestId('log-layout-pictures').click()
     await expect(page.getByTestId('log-tile').first()).toBeVisible()
     const tile = await page.evaluate(() => {
       const style = (selector: string): CSSStyleDeclaration => getComputedStyle(document.querySelector(selector)!)
-      return { figure: style('[data-testid="log-tile"] .num').color, selected: style('[data-testid="log-tile"].is-selected').borderTopColor }
+      return { figure: style('[data-testid="log-tile"] .money.is-loss .money-figure').color, selected: style('[data-testid="log-tile"].is-selected').borderTopColor }
     })
-    expect(tile.figure, theme).toBe(rgb(want.ink))
+    expect(tile.figure, theme).toBe(rgb(want.lossInk))
     expect(tile.selected, theme).toBe(rgb(want.ink))
     await page.getByTestId('log-layout-table').click()
     await expect(logRows(page).first()).toBeVisible()

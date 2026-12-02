@@ -1,56 +1,35 @@
 /*
- * B1 Capture: the box, the receipt and the fact sheet. Shared pieces and tokens are in
- * trades.css; this file adds only what this package draws.
+ * The quick box (trades/box/, DAY.md 5.6) and the fact sheet (trades/facts/). Shared pieces and
+ * tokens are in trades.css; this file adds only what these draw.
  *
- * The box is one sheet: the words on top in the note font (the same writing surface as a note),
- * one quiet line under them, and, after Enter, the receipt below a dashed rule. Nothing here
- * loops; the one glow when words become facts is spelling.css's .organize-flash. Cursors come
- * from the app's family (feel.css): no cursor keyword is written here.
+ * The box is the hotkey's panel and nothing else: the words in the note font, as on a note, and
+ * under them at most ONE line, which is empty until there is something to say. Nothing here
+ * loops. Cursors come from the app's family (feel.css): no cursor keyword is written here.
  */
 
 /* ------------------------------------------------------------------ the box */
 
 .capture-box {
-  padding: 10px 12px 4px;
   min-width: 0;
 }
-.trade-capture .capture-box {
-  padding: 0;
+.trade-capture:has(.capture-box) {
+  padding: 14px 18px 12px;
 }
-/* The hotkey's panel grows with the receipt and scrolls inside when the window is short. */
+/* The panel is as wide as a thought, not as the window; it scrolls inside when the window is short. */
 .capture-card:has(.capture-box) {
   flex: 0 1 auto;
-  width: min(760px, 100%);
+  width: min(640px, 100%);
   min-height: 0;
   overflow-y: auto;
-}
-.box-frame {
-  min-width: 0;
-  background: var(--sheet);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-}
-.box-frame:focus-within {
-  border-color: var(--ink-faint);
-}
-/* In the panel the card around it is the frame already. */
-.capture-box.is-overlay .box-frame {
-  background: none;
-  border: 0;
-}
-.box-text {
-  position: relative;
-  min-width: 0;
 }
 .box-input {
   display: block;
   width: 100%;
-  min-height: 62px;
+  min-height: 84px;
   max-height: min(44vh, 360px);
-  padding: 10px 12px 6px;
+  padding: 2px 0 6px;
   background: none;
   border: 0;
-  border-radius: var(--radius);
   outline: 0;
   resize: none;
   field-sizing: content;
@@ -63,106 +42,31 @@
   line-height: 1.5;
   user-select: text;
 }
-.capture-box.is-overlay .box-input {
-  min-height: 98px;
-  padding: 4px 4px 6px;
-}
-/* Over a receipt the paragraph is read: the box is as tall as his words, no taller. */
-.capture-box.has-receipt .box-input,
-.capture-box.is-overlay.has-receipt .box-input {
-  min-height: 0;
-}
 .box-input::placeholder {
   color: var(--ink-faint);
 }
-
-/* The words behind the values: a copy of the text over the field, drawn only where it is lit. */
-.words-light {
-  position: absolute;
-  box-sizing: border-box;
-  overflow: hidden;
-  border-style: solid;
-  border-color: transparent;
-  color: transparent;
-  pointer-events: none;
-  user-select: none;
-}
-.words-light-text {
-  white-space: inherit;
-}
-.words-piece.is-lit {
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--accent) 20%, transparent);
-  box-shadow: inset 0 -2px 0 var(--accent);
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
+/* Saved and empty again: the line is the news, the field waits small. */
+.capture-box.has-saved .box-input {
+  min-height: 44px;
 }
 
-/* ------------------------------------------------------------------ the quiet line */
+/* ------------------------------------------------------------------ pictures waiting */
 
-.box-line {
+.box-shots {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 5px 8px;
-  min-width: 0;
-  padding: 4px 8px 7px;
-  color: var(--ink-soft);
-  font-size: 12.5px;
-}
-.capture-box.is-overlay .box-line {
-  padding: 4px 0 2px;
-}
-.box-quiet {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 24px;
-  padding: 1px 7px;
-  border-radius: 6px;
-  color: var(--ink-soft);
-  font-size: 12.5px;
-  white-space: nowrap;
-}
-.box-quiet:hover {
-  color: var(--ink);
-  background: var(--line);
-}
-.box-line .segmented button {
-  padding: 2px 9px;
-  font-size: 12.5px;
-}
-.box-status {
-  flex: 1 0 auto;
-  min-width: 0;
-  padding: 0 4px;
-  color: var(--ink-faint);
-  font-size: 12px;
-  text-align: right;
-  /* The hint is one unbroken line: with no room beside the controls it moves under them whole,
-     never "Enter saves it ·" over "Shift+Enter for a new line". (Hidden under 560 px.) */
-  white-space: nowrap;
-}
-.box-status.is-note {
-  flex: 1 1 100%;
-  color: var(--ink);
-  text-align: left;
-  white-space: normal;
-}
-.box-shots {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 5px;
+  gap: 7px;
+  padding: 2px 0 8px;
 }
 .box-shot {
   position: relative;
   display: block;
 }
 .box-shot .shot-image {
-  width: 46px;
-  height: 32px;
+  width: 58px;
+  height: 40px;
   border: 1px solid var(--line-strong);
-  border-radius: 5px;
+  border-radius: 6px;
 }
 .box-shot .shot-image img {
   width: 100%;
@@ -190,92 +94,63 @@
   color: var(--ink);
 }
 
-/* ------------------------------------------------------------------ the receipt */
+/* ------------------------------------------------------------------ the one line */
 
-.receipt {
-  min-width: 0;
-  padding: 6px 12px 10px;
-  border-top: 1px dashed var(--line-strong);
-}
-.capture-box.is-overlay .receipt {
-  margin-top: 6px;
-  padding: 6px 0 2px;
-}
-.receipt-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  min-height: 30px;
-}
-.receipt-line {
-  min-width: 0;
-  color: var(--ink);
-  font-weight: 600;
-}
-.receipt-unsure {
-  align-items: center;
-}
-.receipt-keys {
-  color: var(--ink-faint);
-  font-size: 12px;
-  white-space: nowrap;
-}
-.receipt-offer {
-  padding-left: 0;
-}
-.receipt-choice {
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-}
-.receipt-offer .receipt-choice .chip-main {
-  padding: 1px 8px;
-}
-.receipt-or {
-  color: var(--ink-faint);
-  font-size: 12px;
-}
-.receipt-lead {
-  min-width: 0;
-  padding-left: 9px;
-  overflow: hidden;
-  color: var(--ink-soft);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.receipt-choice + .receipt-or {
-  margin: 0 5px 0 -5px;
-}
-.receipt-foot {
+.box-answer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px 12px;
-  margin-top: 4px;
+  gap: 4px 14px;
+  min-width: 0;
+  min-height: 30px;
   padding-top: 8px;
   border-top: 1px solid var(--line);
 }
-.receipt-promise {
-  flex: 1 1 240px;
-  min-width: 0;
-  color: var(--ink-faint);
-  font-size: 12.5px;
+/* Nothing to say: no rule, no room. */
+.box-answer.is-empty {
+  min-height: 0;
+  padding: 0;
+  border: 0;
 }
-.receipt-actions {
+.box-status {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
+  min-width: 0;
+  color: var(--ink-soft);
 }
-.receipt-key {
-  padding: 0 5px;
-  border: 1px solid var(--line-strong);
+.box-status.is-saved {
+  color: var(--ink);
+  font-weight: 600;
+}
+.box-status.is-saved svg {
+  flex: none;
+  color: var(--gain-ink);
+}
+.box-status.is-note {
+  color: var(--ink);
+}
+.box-link {
+  padding: 3px 0;
   border-radius: 4px;
-  color: var(--ink-faint);
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 500;
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.box-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.box-quiet {
+  margin-left: auto;
+  padding: 3px 9px;
+  border-radius: 6px;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.box-quiet:hover {
+  color: var(--ink);
+  background: var(--line);
 }
 
 /* ------------------------------------------------------------------ the fact sheet */
@@ -507,28 +382,19 @@
 /* ------------------------------------------------------------------ narrow windows */
 
 @media (max-width: 560px) {
-  .capture-box {
-    padding: 8px 8px 4px;
+  .trade-capture:has(.capture-box) {
+    padding: 12px 14px 10px;
   }
-  .receipt {
-    padding: 6px 10px 10px;
-  }
-  .receipt-keys {
-    display: none;
-  }
-  .fact-sheet .section-row,
-  .receipt-unsure {
+  .fact-sheet .section-row {
     flex-wrap: wrap;
     gap: 2px 8px;
   }
-  .fact-sheet .section-label,
-  .receipt-unsure .section-label {
+  .fact-sheet .section-label {
     width: 100%;
     padding-top: 0;
     font-size: 12px;
   }
-  .fact-sheet .section-values,
-  .receipt-unsure .section-values {
+  .fact-sheet .section-values {
     flex: 1 1 0;
   }
   .fact-detail {
@@ -539,8 +405,5 @@
   }
   .plan-rule {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .box-status:not(.is-note) {
-    display: none;
   }
 }

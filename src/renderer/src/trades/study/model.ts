@@ -42,6 +42,24 @@ export const DOOR_TITLES: Record<Door, string> = {
   model: 'Model trades'
 }
 
+// ---------------------------------------------------------------- the starred shelf
+
+/**
+ * The trades he starred to come back to (DAY.md 5.7), newest star first; two starred in the same
+ * instant keep the later trade first. Every one of them, whatever the lens is set to: the shelf
+ * is his own selection, not a view of the list. Drafts, Trash and day records are never on it.
+ */
+export function starredOf(entries: readonly Entry[], zone: string): Entry[] {
+  return entries
+    .filter((entry) => entry.deletedAt === null && !entry.data.draft && entry.data.kind !== 'day' && entry.data.starredAt != null)
+    .sort((a, b) => b.data.starredAt! - a.data.starredAt! || compareWhen(b, a, zone))
+}
+
+/** The picture a shelf tile leads with: the entry picture when there is one, else the first; null when it has none. */
+export function shelfCover(data: Pick<EntryData, 'shots'>): Shot | null {
+  return data.shots.find((shot) => shot.role === 'entry') ?? data.shots[0] ?? null
+}
+
 // ---------------------------------------------------------------- what the player shows first
 
 /** Pictures that come before the result is known: the higher timeframe, before, and the entry. */

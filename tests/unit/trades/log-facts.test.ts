@@ -15,6 +15,26 @@ import { contextFor, entry, journal, money, rules, trade } from './fixtures'
 describe('row facts', () => {
   const config = journal()
 
+  it('the day rebuild: the star, his name for the trade, the size, In and Out, and the colour of how it went', () => {
+    const one = entry('rebuilt', { instrument: 'MES', direction: 'short', contracts: 2, entryPrice: 681_225, exitPrice: 680_400, r: 150, starredAt: 1_700_000_000_000, label: 'the clean sweep', legs: [money(8_250)] })
+    expect(rowFacts(one, contextFor([one], config))).toMatchObject({ starred: true, name: 'the clean sweep', size: '2 MES', priceIn: '6812.25', priceOut: '6804', outcome: 'win', tone: 'gain', hasFacts: true })
+    const bare = entry('bare', { rawText: 'felt rushed all morning' })
+    expect(rowFacts(bare, contextFor([bare], config))).toMatchObject({ starred: false, name: '', size: '', priceIn: '', priceOut: '', outcome: null, tone: null, hasFacts: false })
+    // A size without a market, a market without a size, and a run's count of trades.
+    expect(rowFacts(entry('s', { contracts: 3 }), contextFor([], config)).size).toBe('3')
+    expect(rowFacts(entry('m', { instrument: 'NQ' }), contextFor([], config)).size).toBe('NQ')
+    expect(rowFacts(entry('run', { kind: 'run', instrument: 'MNQ', tradeCountMin: 4, tradeCountMax: 5, contracts: 1 }), contextFor([], config)).size).toBe('×4–5 MNQ')
+    // A loss, a flat one, a trade he did not take (no colour, no mark), and a run told by its money.
+    const loss = entry('loss', { r: -100, legs: [money(-5_000)] })
+    expect(rowFacts(loss, contextFor([loss], config))).toMatchObject({ outcome: 'loss', tone: 'loss' })
+    const missed = entry('missed', { r: 200, missed: true })
+    expect(rowFacts(missed, contextFor([missed], config))).toMatchObject({ outcome: null, tone: null })
+    const run = entry('run2', { kind: 'run', legs: [money(-12_000)] })
+    expect(rowFacts(run, contextFor([run], config))).toMatchObject({ outcome: null, tone: 'loss' })
+    // Prices alone make it a trade with facts: its words no longer lie over the row.
+    expect(rowFacts(entry('p', { entryPrice: 600_000 }), contextFor([], config)).hasFacts).toBe(true)
+  })
+
   it('a trade: market, direction, setup, confluences with their timeframe, plan, R and money', () => {
     const one = entry('one', {
       instrument: 'MES',

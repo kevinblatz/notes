@@ -1,35 +1,39 @@
 /**
- * The Log (spec 6.4): the journal's main list, where he arranges his trades any way he wants.
+ * Trades (DAY.md 5.5): the list of his trades, any way he wants to arrange them.
  *
- *   the box            <CaptureBox variant="inline">: another package's; it only gets room here
- *   the view bar       saved view, + Filter, Group, layout, search, ⋯          (ViewBar.tsx)
- *   the summary line   the same rows as the list, in the lens's unit ($ | R)
- *   the list           a table (LogTable.tsx) or pictures (LogTiles.tsx)
+ *   the tools          search, Filter, table or pictures, ⋯                     (ViewBar.tsx)
+ *   what it holds      said once, with what it made: "+$4,210 · 38 trades · 23 W 13 L"
+ *   his tags           a row of chips; several picked keep the trades with all   (TagRow.tsx)
+ *   the list           a table (LogTable.tsx) or pictures (LogTiles.tsx), under day headings
  *
- * ONE source of rows and order: select.ts `useLogRows` (the entry page's "3 of 23" and Study
+ * Nothing is typed here: a day is logged on its own page and a thought goes into the hotkey's box.
+ *
+ * ONE source of rows and order: select.ts `useLogRows` (the trade page's "3 of 23" and Study
  * walk the same list). The list is WINDOWED: rows and headings have fixed heights (arrange.ts),
- * so only those near the viewport are in the page, and years of entries open, sort and scroll
+ * so only those near the viewport are in the page, and years of trades open, sort and scroll
  * like a week of them.
  *
  * Rows by keyboard: the list is one Tab stop. ↑ ↓ move the selection (drawn in ink), Home and
- * End jump, Enter opens the entry's page, Delete moves it to Trash (the toast offers Undo).
- * By mouse a click selects the row and opens its page, as a click opens a note on the board;
- * coming back, the row is still selected and the keyboard carries on from it.
+ * End jump, Enter opens the trade's page, S stars it, Delete moves it to Trash (the toast offers
+ * Undo). By mouse a click selects the row and opens its page; coming back, the row is still
+ * selected and the keyboard carries on from it.
  */
 import '../../styles/trades-log.css'
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { groupContext, summarize, type QueryContext } from '@shared/trades/query'
 import { announce } from '../../state/actions'
-import { CaptureBox } from '../box/CaptureBox'
-import { clearFilters, inlineBoxDone, openEntry, setPeriod, setSearch, trashEntry } from '../actions'
-import { count, summaryLine } from '../format'
-import { useAllEntries, useArrangement, useLens, useLogRows, useQueryContext } from '../select'
+import { clearFilters, openDay, openEntry, setPeriod, setSearch, toggleStar, trashEntry } from '../actions'
+import { useAllEntries, useArrangement, useLens, useLogRows, useQueryContext, useShowRules, useToday } from '../select'
 import { useTrades } from '../store'
-import { fitColumns, findStop, layoutTable, layoutTiles, ROW_HEIGHT, tileColumns, tileHeight, TILE_GAP, windowOf, WINDOW_FROM, type Layout, type LogItem } from './arrange'
+import { Money } from '../ui/Money'
+import { Num } from '../ui/Num'
+import { COMPACT_BELOW, fitColumns, findStop, layoutTable, layoutTiles, ROW_HEIGHT, tileColumns, tileHeight, TILE_GAP, windowOf, WINDOW_FROM, type Layout, type LogItem } from './arrange'
+import { holds } from './facts'
 import { FilterRow } from './FilterRow'
 import { GroupRow, stopId, TableHead, TableRow } from './LogTable'
 import { Tile } from './LogTiles'
 import { selectRow, useLogSelection } from './selection'
+import { TagRow } from './TagRow'
 import { ViewBar } from './ViewBar'
 import { useListViewport } from './viewport'
 
@@ -84,18 +88,19 @@ function useGroupContexts(layout: Layout, ctx: QueryContext): Map<string, QueryC
   }, [layout, ctx])
 }
 
-/** A line of " · " parts that wraps only between parts, so "+$5,470" never stands alone half-split. */
-function Unbroken({ text }: { text: string }) {
-  const parts = text.split(' · ')
+/** No trade in the journal yet: one calm line, and the way to the day that takes them. */
+function NothingYet() {
+  const name = useTrades((s) => s.config.profile.name)
+  const today = useToday()
   return (
-    <>
-      {parts.map((part, index) => (
-        <Fragment key={index}>
-          {index > 0 ? ' · ' : null}
-          <span className="log-part">{part}</span>
-        </Fragment>
-      ))}
-    </>
+    <div className="trades-empty log-empty" data-testid="log-empty">
+      <p>No trades yet{name ? `, ${name}` : ''}. They come here from the day you log.</p>
+      <div className="log-empty-actions">
+        <button type="button" className="link-button" onClick={() => openDay(today)} data-testid="log-open-today">
+          Open today
+        </button>
+      </div>
+    </div>
   )
 }
 
@@ -105,7 +110,7 @@ export function LogView() {
   const lens = useLens()
   const arrangement = useArrangement()
   const logged = useAllEntries().length
-  const name = useTrades((s) => s.config.profile.name)
+  const showRules = useShowRules()
   const selected = useLogSelection((s) => s.selected)
 
   const root = useRef<HTMLDivElement>(null)
@@ -117,7 +122,10 @@ export function LogView() {
   const pictures = arrangement.layout === 'pictures'
   const grouping = rows.grouping
   const summary = useMemo(() => summarize(rows.entries, ctx), [rows.entries, ctx])
-  const fit = useMemo(() => fitColumns(view.width, arrangement.columns, unit, arrangement.group === 'day'), [view.width, arrangement.columns, unit, arrangement.group])
+  const held = useMemo(() => holds(summary, unit), [summary, unit])
+  const fit = useMemo(() => fitColumns(view.width, arrangement.columns, unit, arrangement.group === 'day', showRules), [view.width, arrangement.columns, unit, arrangement.group, showRules])
+  // Where a heading's own money goes: right above the result of its rows.
+  const figureLine = fit.line.r ?? fit.line.net ?? null
   const across = tileColumns(view.width)
   const tile = tileHeight(view.width, across)
   // Pictures stand under the same headings as the rows, each heading with its summary.
@@ -155,7 +163,7 @@ export function LogView() {
   )
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
-    // Keys pressed on a heading's button or "Day page" are theirs.
+    // Keys pressed on a day's heading or a column's heading are theirs.
     if (event.target !== event.currentTarget || event.ctrlKey || event.altKey || event.metaKey) return
     const down = pictures ? across : 1
     const steps: Record<string, number | undefined> = {
@@ -176,6 +184,9 @@ export function LogView() {
     } else if (event.key === 'Enter' && stop) {
       event.preventDefault()
       openEntry(stop.id)
+    } else if (event.key.toLowerCase() === 's' && !event.shiftKey && stop) {
+      event.preventDefault()
+      void toggleStar(stop.id)
     } else if (event.key === 'Delete' && stop) {
       event.preventDefault()
       // The selection moves to the row that takes its place (the one above when it was the last).
@@ -206,7 +217,7 @@ export function LogView() {
     const groupKey = item.group?.key ?? null
     const own = groupKey === null ? ctx : (contexts.get(groupKey) ?? ctx)
     if (item.kind === 'group') {
-      return <GroupRow key={item.key} group={item.group} dim={dim ?? 'day'} unit={unit} today={ctx.today} rowIndex={pictures ? undefined : first + index + 2} tabbable={stop ? stop.group === item.group.key : first + index === 0} plain={pictures} />
+      return <GroupRow key={item.key} group={item.group} dim={dim ?? 'day'} unit={unit} today={ctx.today} figureLine={pictures ? null : figureLine} rowIndex={pictures ? undefined : first + index + 2} tabbable={stop ? stop.group === item.group.key : first + index === 0} plain={pictures} compact={view.width < COMPACT_BELOW} />
     }
     if (item.kind === 'row') {
       return <TableRow key={item.key} entry={item.entry} group={groupKey} ctx={own} fit={fit} unit={unit} selected={stop?.id === item.entry.id && stop.group === groupKey} rowIndex={first + index + 2} />
@@ -222,33 +233,39 @@ export function LogView() {
 
   return (
     <div ref={root} className="log" data-testid="log" data-layout={arrangement.layout}>
-      <CaptureBox variant="inline" onDone={inlineBoxDone} />
       {logged === 0 ? (
-        <div className="trades-empty log-empty" data-testid="log-empty">
-          <p>Nothing logged yet{name ? `, ${name}` : ''}. Type what happened and press Enter.</p>
-        </div>
+        <NothingYet />
       ) : (
         <>
           <div ref={top} className="log-top" data-log-sticky>
             <ViewBar />
-            {/* The filters in force, under "+ Filter" that made them. */}
-            <FilterRow />
-            <div className="log-summary-line">
-              {/* A grouping that repeats rows has no grand total: its headings would not add up to it. */}
+            {/* The filters in force that are not one of his tags below. */}
+            <FilterRow tagsApart />
+            <div className="log-holds">
+              {/* What the list holds, said once. A grouping that repeats rows has no total: its headings would not add up to it. */}
               <p className="log-summary" data-testid="log-summary">
-                <Unbroken text={grouping?.overlapping ? count(summary.entries, 'entry', 'entries') : summaryLine(summary, unit)} />
+                {!grouping?.overlapping && held.cents !== null ? <Money cents={held.cents} size="lg" beforeFees={summary.beforeFees} testId="log-summary-money" /> : null}
+                {!grouping?.overlapping && held.r !== null ? (
+                  <span className="log-summary-r" data-testid="log-summary-r">
+                    <Num strong>{held.r}</Num>
+                  </span>
+                ) : null}
+                <span className="log-summary-text" data-testid="log-summary-text">
+                  {grouping?.overlapping ? held.text.split(' · ')[0] : held.text}
+                </span>
               </p>
               {grouping?.overlapping ? (
-                <span className="log-repeat" data-testid="log-repeat" title="An entry stands under each heading it belongs to, so the headings do not add up to one total.">
+                <span className="log-repeat" data-testid="log-repeat" title="A trade stands under each heading it belongs to, so the headings do not add up to one total.">
                   rows repeat
                 </span>
               ) : null}
             </div>
+            <TagRow width={view.width} />
           </div>
           {!any ? (
             <NothingMatches />
           ) : view.width === 0 ? null : pictures ? (
-            <div className="log-tiles" role="listbox" aria-label="Entries, as pictures" aria-activedescendant={active} tabIndex={0} onKeyDown={onKeyDown} onFocus={onFocus} onClick={onClick} data-testid="log-tiles">
+            <div className="log-tiles" role="listbox" aria-label="Trades, as pictures" aria-activedescendant={active} tabIndex={0} onKeyDown={onKeyDown} onFocus={onFocus} onClick={onClick} data-testid="log-tiles">
               <div ref={body} className="log-list" role="presentation" style={listStyle}>
                 {shown.map(draw)}
               </div>
@@ -257,7 +274,7 @@ export function LogView() {
             <div
               className="log-table"
               role="grid"
-              aria-label="Entries"
+              aria-label="Trades"
               aria-rowcount={layout.items.length + 1}
               aria-activedescendant={active}
               tabIndex={0}

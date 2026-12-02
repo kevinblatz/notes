@@ -1,23 +1,28 @@
 /**
- * The pieces of the Log's table: the heading row (a click sorts), a group heading (the group's
- * own summary, and "Day page" for a day), and a row. All three lie on the same grid columns
- * (`--log-columns`, set by LogView from the width), so figures line up down the whole list.
+ * The pieces of the list's table (DAY.md 5.5): the heading row (a click sorts), a group heading
+ * (a day with what it made, and a click through to its page), and a row. All three lie on the
+ * same grid columns (`--log-columns`, set by LogView from the width), so the money of a day
+ * stands right above the money of its trades and every figure lines up down the list.
  *
- * A row draws only what the entry has: an empty cell is not there. An entry with no market,
- * direction or setup shows its first words where those would be; one with only a picture says so.
+ * A row reads left to right as the trade went: its star, when, which way, how big, in and out,
+ * his tags and name, and at the end what it made with its W / L mark. Its left edge wears the
+ * colour of the result. A row draws only what the entry has: an empty cell is not there, and an
+ * entry that says nothing about a trade shows its first words instead.
  */
-import { ArrowDown, ArrowDownRight, ArrowUp, ArrowUpRight } from 'lucide-react'
-import { memo, useMemo, type ReactNode } from 'react'
+import { ArrowDown, ArrowUp, ChevronRight, Star as StarIcon } from 'lucide-react'
+import { memo, useMemo, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import type { Group, QueryContext } from '@shared/trades/query'
-import type { ColumnKey, Dimension, Entry, SortKey } from '@shared/trades/types'
+import type { Dimension, Entry, SortKey } from '@shared/trades/types'
 import { announce } from '../../state/actions'
-import { openDay, setArrangement } from '../actions'
-import { money, r as rText, result, summaryLine, type Unit } from '../format'
+import { openDay, setArrangement, toggleStar } from '../actions'
+import { r as rText, type Unit } from '../format'
 import { AccountDots } from '../ui/AccountDots'
-import { Mark, markName } from '../ui/Mark'
+import { Money } from '../ui/Money'
 import { Num } from '../ui/Num'
-import { COLUMNS, nextSort, sortState, stopKey, type Fit } from './arrange'
-import { rowFacts, type RowFacts } from './facts'
+import { ResultMark } from '../ui/ResultMark'
+import { Side } from '../ui/Side'
+import { COLUMNS, nextSort, sortState, stopKey, type Fit, type LogColumn } from './arrange'
+import { holds, rowFacts, type RowFacts } from './facts'
 
 /** The DOM id of a row or a tile: what `aria-activedescendant` points at. */
 export const stopId = (id: string, group: string | null): string => `log-stop-${stopKey(id, group)}`
@@ -26,7 +31,7 @@ export const stopId = (id: string, group: string | null): string => `log-stop-${
 
 const SORT_SAID: Record<SortKey['dir'], string> = { desc: 'descending', asc: 'ascending' }
 
-function sortBy(sort: readonly SortKey[], key: ColumnKey, additive: boolean): void {
+function sortBy(sort: readonly SortKey[], key: LogColumn, additive: boolean): void {
   const by = COLUMNS[key].sort
   if (by === null) return
   const next = nextSort(sort, by, additive)
@@ -38,9 +43,6 @@ function sortBy(sort: readonly SortKey[], key: ColumnKey, additive: boolean): vo
 export function TableHead({ fit, sort }: { fit: Fit; sort: readonly SortKey[] }) {
   return (
     <div className="log-head" role="row" aria-rowindex={1} data-log-sticky data-testid="log-head">
-      <span role="columnheader" className="log-th is-mark" style={{ gridColumn: 1 }}>
-        <span className="sr-only">How it went</span>
-      </span>
       {fit.columns.map((key) => {
         const spec = COLUMNS[key]
         const state = sortState(sort, spec.sort)
@@ -50,18 +52,15 @@ export function TableHead({ fit, sort }: { fit: Fit; sort: readonly SortKey[] })
             role="columnheader"
             className={`log-th is-${key}${spec.align === 'right' ? ' is-right' : ''}`}
             style={{ gridColumn: fit.line[key] }}
-            aria-sort={spec.sort === null ? undefined : state ? SORT_SAID[state.dir] as 'ascending' | 'descending' : 'none'}
+            aria-sort={spec.sort === null ? undefined : state ? (SORT_SAID[state.dir] as 'ascending' | 'descending') : 'none'}
             data-column={key}
           >
-            {spec.sort === null ? (
-              <span title={spec.name}>{spec.label}</span>
+            {spec.label === '' ? (
+              <span className="sr-only">{spec.name}</span>
+            ) : spec.sort === null ? (
+              <span>{spec.label}</span>
             ) : (
-              <button
-                type="button"
-                className={`log-sort${state ? ' is-sorted' : ''}`}
-                title={`Sort by ${spec.name.toLowerCase()} (Shift adds a second key)`}
-                onClick={(event) => sortBy(sort, key, event.shiftKey)}
-              >
+              <button type="button" className={`log-sort${state ? ' is-sorted' : ''}`} title={`Sort by ${spec.name.toLowerCase()} (Shift adds a second key)`} onClick={(event) => sortBy(sort, key, event.shiftKey)}>
                 <span>{spec.label}</span>
                 {state ? state.dir === 'desc' ? <ArrowDown size={12} aria-hidden="true" /> : <ArrowUp size={12} aria-hidden="true" /> : null}
                 {state?.place ? (
@@ -74,11 +73,9 @@ export function TableHead({ fit, sort }: { fit: Fit; sort: readonly SortKey[] })
           </span>
         )
       })}
-      {fit.words ? (
-        <span role="columnheader" className="log-th is-words" style={{ gridColumn: fit.spacer }}>
-          In your words
-        </span>
-      ) : null}
+      <span role="columnheader" className="log-th is-mark" style={{ gridColumn: fit.mark }}>
+        <span className="sr-only">How it went</span>
+      </span>
     </div>
   )
 }
@@ -90,48 +87,48 @@ export interface GroupRowProps {
   dim: Dimension
   unit: Unit
   today: string
-  rowIndex?: number
-  /** The selection is in this group: its "Day page" is the one Tab reaches. */
-  tabbable: boolean
-  /** In the pictures layout the heading is not part of a grid. */
+  /** Where the result column starts on the table's grid; null when there is none (the pictures layout, or both figures hidden). */
+  figureLine: number | null
+  /** In the pictures layout the heading is not a row of a grid. */
   plain?: boolean
+  /** A narrow window: only how many trades, so nothing is cut in half. */
+  compact?: boolean
+  rowIndex?: number
+  /** The selection is in this group: its heading is the one Tab reaches. */
+  tabbable: boolean
 }
 
 /**
- * A heading's summary in whole parts: where the line is short, the parts on its left give way
- * first ("2 entries", "6 account results"), so the result is the last to go and no figure is
- * ever cut in half ("+$1,2…"). The text is the summary line itself, separators included.
+ * A heading: what the group is, how many trades and how they went, and what they made, set
+ * right above the money of its rows. A day's heading is the way to that day's page.
  */
-function GroupSummary({ text }: { text: string }) {
-  const parts = text.split(' · ')
-  return (
-    // At narrow widths the leftmost parts give way; the whole line is still there on hover.
-    <span className="log-group-summary" title={text}>
-      {parts.map((part, index) => (
-        <span key={index} className="log-group-part" style={{ order: parts.length - index }}>
-          {index > 0 ? <span className="log-group-sep"> · </span> : null}
-          {part}
-        </span>
-      ))}
-    </span>
-  )
-}
-
-export const GroupRow = memo(function GroupRow({ group, dim, unit, today, rowIndex, tabbable, plain }: GroupRowProps) {
+export const GroupRow = memo(function GroupRow({ group, dim, unit, today, figureLine, rowIndex, tabbable, plain = false, compact = false }: GroupRowProps) {
   const label = dim === 'day' && group.key === today ? `Today · ${group.label}` : group.label
-  return (
-    <div className="log-group" role={plain ? 'presentation' : 'row'} aria-rowindex={rowIndex} data-testid="log-group-head" data-group={group.key}>
-      <span role={plain ? undefined : 'gridcell'} className="log-group-text">
-        <span className="log-group-label">{label}</span>
-        <GroupSummary text={summaryLine(group.summary, unit)} />
+  const held = holds(group.summary, unit)
+  const onGrid = figureLine !== null
+  const text = (
+    <>
+      <span className="log-group-label">{label}</span>
+      <span className="log-group-summary" title={held.text}>
+        {compact ? held.text.split(' · ')[0] : held.text}
       </span>
-      {dim === 'day' ? (
-        <span role={plain ? undefined : 'gridcell'} className="log-group-end">
-          <button type="button" className="log-day-link" tabIndex={tabbable ? 0 : -1} aria-label={`Day page, ${group.label}`} onClick={() => openDay(group.key)} data-testid="log-day-page">
-            Day page
+    </>
+  )
+  return (
+    <div className={`log-group${onGrid ? '' : ' is-plain'}`} role={plain ? 'presentation' : 'row'} aria-rowindex={rowIndex} data-testid="log-group-head" data-group={group.key}>
+      <span role={plain ? undefined : 'gridcell'} className="log-group-text" style={onGrid ? { gridColumn: `1 / ${figureLine}` } : undefined}>
+        {dim === 'day' ? (
+          <button type="button" className="log-day-link" tabIndex={tabbable ? 0 : -1} aria-label={`Open the day, ${group.label}`} title="Open the day" onClick={() => openDay(group.key)} data-testid="log-day-page">
+            {text}
+            <ChevronRight className="log-day-go" size={14} aria-hidden="true" />
           </button>
-        </span>
-      ) : null}
+        ) : (
+          text
+        )}
+      </span>
+      <span role={plain ? undefined : 'gridcell'} className="log-group-figure" style={onGrid ? { gridColumn: `${figureLine} / -2` } : undefined} data-testid="log-group-figure">
+        {held.cents !== null ? <Money cents={held.cents} size="md" /> : held.r !== null ? <Num strong>{held.r}</Num> : null}
+      </span>
     </div>
   )
 })
@@ -140,7 +137,7 @@ export const GroupRow = memo(function GroupRow({ group, dim, unit, today, rowInd
 
 export interface RowProps {
   entry: Entry
-  /** The key of the heading it stands under; null when the Log is not grouped. */
+  /** The key of the heading it stands under; null when the list is not grouped. */
   group: string | null
   /** The context of that heading (inside an account's group the money is that account's). */
   ctx: QueryContext
@@ -150,48 +147,79 @@ export interface RowProps {
   rowIndex: number
 }
 
-function cell(key: ColumnKey, facts: RowFacts, fit: Fit, unit: Unit): ReactNode {
+/**
+ * The star of a row. The shell's star in look (its classes), but never a Tab stop: the list is
+ * one stop, and S stars the selected row. While off it shows only when the row is pointed at or
+ * selected, so a list of trades is not a column of grey outlines.
+ */
+function RowStar({ id, on }: { id: string; on: boolean }) {
+  const press = (event: ReactMouseEvent): void => {
+    // The row opens on a click: this press is the star's alone.
+    event.stopPropagation()
+    void toggleStar(id)
+  }
+  return (
+    <button type="button" className={`star log-star${on ? ' is-on' : ''}`} tabIndex={-1} aria-pressed={on} aria-label={on ? 'Starred' : 'Star this trade'} title={on ? 'Starred. Press to remove the star (S)' : 'Star this trade (S)'} onClick={press} data-testid="log-star">
+      <StarIcon size={14} strokeWidth={1.8} aria-hidden="true" />
+    </button>
+  )
+}
+
+function text(key: LogColumn, value: string, at: { gridColumn: number | undefined }, title = false): ReactNode {
+  return value ? (
+    <span key={key} role="gridcell" className={`log-cell is-${key}`} style={at} title={title ? value : undefined}>
+      {value}
+    </span>
+  ) : null
+}
+
+function notTaken(key: LogColumn, at: { gridColumn: number | undefined }): ReactNode {
+  return (
+    <span key={key} role="gridcell" className={`log-cell is-${key} is-not-taken`} style={at}>
+      Not taken
+    </span>
+  )
+}
+
+function cell(key: LogColumn, id: string, facts: RowFacts, fit: Fit, unit: Unit): ReactNode {
   const at = { gridColumn: fit.line[key] }
   const base = `log-cell is-${key}`
   switch (key) {
-    case 'date':
+    case 'star':
       return (
         <span key={key} role="gridcell" className={base} style={at}>
-          {facts.date}
+          <RowStar id={id} on={facts.starred} />
         </span>
       )
+    case 'date':
+      return text(key, facts.date, at)
     case 'time':
-      return facts.time ? (
+      return text(key, facts.time, at)
+    case 'side':
+      return facts.direction ? (
         <span key={key} role="gridcell" className={base} style={at}>
-          {facts.time}
+          <Side direction={facts.direction} />
         </span>
       ) : null
-    case 'market':
-      return facts.instrument || facts.direction || facts.trades ? (
-        <span key={key} role="gridcell" className={base} style={at}>
-          {facts.instrument ? <span className="log-instrument">{facts.instrument}</span> : null}
-          {facts.trades ? (
-            <span className="log-trades" title="Trades in this run">
-              {facts.trades}
-            </span>
-          ) : facts.direction ? (
-            <span className="log-direction">
-              {facts.direction === 'long' ? <ArrowUpRight size={14} aria-hidden="true" /> : <ArrowDownRight size={14} aria-hidden="true" />}
-              <span className="sr-only">{facts.direction}</span>
-            </span>
-          ) : null}
-        </span>
-      ) : null
+    case 'size':
+      return text(key, facts.size, at)
+    case 'in':
+      return text(key, facts.priceIn, at)
+    case 'out':
+      return text(key, facts.priceOut, at)
     case 'setup':
-      return facts.setup ? (
-        <span key={key} role="gridcell" className={base} style={at} title={facts.setup}>
-          {facts.setup}
-        </span>
-      ) : null
+      return text(key, facts.setup, at, true)
     case 'confluences':
-      return facts.confluences ? (
-        <span key={key} role="gridcell" className={base} style={at} title={facts.confluences}>
-          {facts.confluences}
+      return text(key, facts.confluences, at, true)
+    case 'name':
+      // His own name for the trade; without one, the first of what he wrote about it, quietly.
+      return facts.name ? (
+        <span key={key} role="gridcell" className={base} style={at} title={facts.name} data-testid="log-name">
+          {facts.name}
+        </span>
+      ) : facts.words ? (
+        <span key={key} role="gridcell" className={`${base} is-words`} style={at}>
+          {facts.words}
         </span>
       ) : null
     case 'accounts':
@@ -212,21 +240,13 @@ function cell(key: ColumnKey, facts: RowFacts, fit: Fit, unit: Unit): ReactNode 
         </span>
       ) : null
     case 'mind':
-      return facts.mind ? (
-        <span key={key} role="gridcell" className={base} style={at} title={facts.mind}>
-          {facts.mind}
-        </span>
-      ) : null
+      return text(key, facts.mind, at, true)
     case 'mistakes':
-      return facts.mistakes ? (
-        <span key={key} role="gridcell" className={base} style={at} title={facts.mistakes}>
-          {facts.mistakes}
-        </span>
-      ) : null
+      return text(key, facts.mistakes, at, true)
     case 'r': {
       // With dollars hidden R is the result: the strong figure, and where "Not taken" goes.
       const leads = fit.result === 'r'
-      if (facts.missed) return leads ? notTaken(key, base, at) : null
+      if (facts.missed) return leads ? notTaken(key, at) : null
       if (facts.r === null) return null
       return (
         <span key={key} role="gridcell" className={`${base}${leads ? '' : ' log-figure'}`} style={at}>
@@ -235,75 +255,66 @@ function cell(key: ColumnKey, facts: RowFacts, fit: Fit, unit: Unit): ReactNode 
       )
     }
     case 'net': {
-      if (facts.missed) return notTaken(key, base, at)
-      // Without an R column of its own, an entry that only has an R shows it here.
-      const text = fit.line.r === undefined ? result(facts.net, facts.r, unit) : facts.net.known ? money(facts.net.cents, unit) : null
-      if (text === null) return null
+      if (facts.missed) return notTaken(key, at)
       const note = facts.net.known ? (facts.net.partial ? 'Not every account has a result yet' : facts.net.beforeFees ? 'Before fees' : undefined) : undefined
-      return (
-        <span key={key} role="gridcell" className={base} style={at} title={note}>
-          <Num strong>{text}</Num>
+      if (facts.net.known && unit === 'money') {
+        return (
+          <span key={key} role="gridcell" className={base} style={at} title={note}>
+            <Money cents={facts.net.cents} size="sm" />
+          </span>
+        )
+      }
+      // Without an R column of its own, a trade that only has an R shows it here.
+      return fit.line.r === undefined && facts.r !== null ? (
+        <span key={key} role="gridcell" className={base} style={at}>
+          <Num strong>{rText(facts.r)}</Num>
         </span>
-      )
+      ) : null
     }
   }
 }
 
-function notTaken(key: ColumnKey, base: string, at: { gridColumn: number | undefined }): ReactNode {
-  return (
-    <span key={key} role="gridcell" className={`${base} is-not-taken`} style={at}>
-      Not taken
-    </span>
-  )
-}
-
-const IDEA: ReadonlySet<ColumnKey> = new Set<ColumnKey>(['market', 'setup', 'confluences'])
-const AFTER_IDEA: readonly ColumnKey[] = ['accounts', 'plan', 'mind', 'mistakes']
+/** The columns a row's first words lie over when it has no trade to tell. */
+const WORDLESS: ReadonlySet<LogColumn> = new Set<LogColumn>(['side', 'size', 'in', 'out', 'setup', 'confluences', 'name'])
 
 export const TableRow = memo(function TableRow({ entry, group, ctx, fit, unit, selected, rowIndex }: RowProps) {
   const facts = useMemo(() => rowFacts(entry, ctx), [entry, ctx])
   const cells: ReactNode[] = []
   for (const key of fit.columns) {
-    if (!facts.hasFacts && IDEA.has(key)) continue
-    const drawn = cell(key, facts, fit, unit)
+    if (!facts.hasFacts && WORDLESS.has(key)) continue
+    const drawn = cell(key, entry.id, facts, fit, unit)
     if (drawn) cells.push(drawn)
   }
   let words: ReactNode = null
   if (!facts.hasFacts) {
-    // Nothing between the words and the figures: they take the whole stretch.
-    const tailEmpty = !AFTER_IDEA.some((key) => fit.line[key] !== undefined && (key === 'accounts' ? facts.accounts > 0 : key === 'plan' ? facts.plan !== '' : key === 'mind' ? facts.mind !== '' : facts.mistakes !== ''))
-    const text = facts.pictureOnly ? 'Picture only' : facts.words
-    if (text) {
+    // Nothing about a trade: his name for it, else his first words, take the whole stretch.
+    const lead = facts.name || (facts.pictureOnly ? 'Picture only' : facts.words)
+    if (lead) {
       words = (
-        <span role="gridcell" className={`log-cell is-words is-lead${facts.pictureOnly ? ' is-picture-only' : ''}`} style={{ gridColumn: `${fit.wordsFrom} / ${tailEmpty ? fit.spacer + 1 : fit.wordsTo}` }}>
-          {text}
+        <span role="gridcell" className={`log-cell is-lead${facts.name ? '' : ' is-words'}${facts.pictureOnly && !facts.name ? ' is-picture-only' : ''}`} style={{ gridColumn: `${fit.wordsFrom} / ${fit.spacer + 1}` }}>
+          {lead}
         </span>
       )
     }
-  } else if (fit.words && facts.words) {
-    words = (
-      <span role="gridcell" className="log-cell is-words" style={{ gridColumn: fit.spacer }}>
-        {facts.words}
-      </span>
-    )
   }
   return (
     <div
       role="row"
       id={stopId(entry.id, group)}
-      className={`log-row${selected ? ' is-selected' : ''}${facts.missed ? ' is-missed' : ''}`}
+      className={`log-row result-edge${selected ? ' is-selected' : ''}${facts.missed ? ' is-missed' : ''}${facts.starred ? ' is-starred' : ''}`}
       aria-selected={selected}
       aria-rowindex={rowIndex}
+      data-tone={facts.tone ?? undefined}
       data-testid="log-row"
       data-stop
       data-id={entry.id}
       data-group={group ?? ''}
     >
-      <span role="gridcell" className="log-cell is-mark" style={{ gridColumn: 1 }}>
-        <Mark mark={facts.mark} run={facts.run} label={facts.missed ? 'Not taken' : markName(facts.mark)} />
-      </span>
       {cells}
       {words}
+      <span role="gridcell" className="log-cell is-mark" style={{ gridColumn: fit.mark }}>
+        <ResultMark outcome={facts.outcome} size="sm" />
+      </span>
     </div>
   )
 })

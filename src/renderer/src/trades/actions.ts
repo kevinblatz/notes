@@ -38,11 +38,12 @@
  *   addShots(files, target)          pictures onto an entry or the draft; role on arrival by spec 5.
  *   registerPictureSink(sink)        a view that takes pasted, dropped and snapshot pictures itself while it
  *                                    shows (the day's chart): the newest sink is asked first.
- *   attachSnapshot(meta)             the app's own chart snapshot, when the box or an entry page is open.
+ *   attachSnapshot(meta)             the app's own chart snapshot, when the hotkey's box or an entry page is open.
  *   exportCsv(ids)                   the entries given, in that order, through the save dialog.
- *   focusBox()                       caret into the inline box (it must carry data-capture-input="inline").
- *   inlineBoxDone()                  pass as the inline CaptureBox's onDone: gives the keyboard back to the
- *                                    chart when the box was reached by the global hotkey.
+ *   caretToBox()                     Ctrl+N in Trades: today's page, which is where a day is written (DAY.md 2.5).
+ *   focusBox()                       always false: the list holds no box any more, so the global hotkey opens its own.
+ *   inlineBoxDone()                  gives the keyboard back to the chart when a box inside the window was
+ *                                    reached by the global hotkey.
  */
 import { markOf } from '@shared/trades/math'
 import { entriesToCsv } from '@shared/trades/csv'
@@ -1160,7 +1161,11 @@ export async function addDayPictures(day: DayKey, files: readonly File[], role: 
   return addDayShots(day, await importPictures(pictures), role)
 }
 
-/** The entry each box's receipt is showing, or null (set by CaptureBox while it shows one). */
+/**
+ * The entry the hotkey's box has just saved and still answers for ("Saved to today"), or null (set
+ * by CaptureBox). The only box left is the hotkey's overlay: the `variant` is kept in these doors
+ * so their callers read as before, and 'inline' holds nothing.
+ */
 const boxReceipts: Record<'inline' | 'overlay', string | null> = { inline: null, overlay: null }
 
 export function setBoxReceipt(variant: 'inline' | 'overlay', entryId: string | null): void {
@@ -1173,7 +1178,7 @@ const heldSnapshots: Record<'inline' | 'overlay', ShotMeta[]> = { inline: [], ov
 
 /**
  * Set by CaptureBox around an Enter. When it is done, the snapshots held meanwhile go where they
- * would have gone had they come a moment later: onto the entry its receipt now shows (`entryId`),
+ * would have gone had they come a moment later: onto the entry it has just saved (`entryId`),
  * or into the draft when nothing was saved.
  */
 export function setBoxBusy(variant: 'inline' | 'overlay', busy: boolean, entryId: string | null = null): void {
@@ -1185,9 +1190,10 @@ export function setBoxBusy(variant: 'inline' | 'overlay', busy: boolean, entryId
 
 /**
  * The app's own chart snapshot (Ctrl+Alt+S) has gone into today's session log; it also goes onto
- * the entry he is working on, when there is one: the entry page showing, or the box when it is
- * open (the hotkey's overlay; or the Log's box while it holds a draft, a receipt or the caret).
- * A box showing its receipt is about that entry: the picture goes onto it, not into a new draft.
+ * the entry he is working on, when there is one: a view collecting pictures (the day's chart),
+ * the entry page showing, or the hotkey's box while it is open. A box that has just saved an
+ * entry is about that entry: the picture goes onto it, not into a new draft. (The list holds no
+ * box any more, so with the list showing a snapshot only goes into the session log.)
  */
 export function attachSnapshot(meta: ShotMeta): boolean {
   if (!getTrades().loaded) return false
@@ -1201,16 +1207,13 @@ export function attachSnapshot(meta: ShotMeta): boolean {
     void attach([meta], { entryId: top.entryId })
     return true
   }
-  const inlineShown = inFront && top === null && getTrades().config.ui.view === 'log'
-  const inlineOpen = inlineShown && (getTrades().draft !== null || pendingText !== null || boxReceipts.inline !== null || document.activeElement?.matches('[data-capture-input]') === true)
-  if (!overlay && !inlineOpen) return false
-  const box = overlay ? 'overlay' : 'inline'
+  if (!overlay) return false
   // The words are being saved and read: the entry they become is not known yet. Held, not lost.
-  if (boxBusy[box]) {
-    heldSnapshots[box].push(meta)
+  if (boxBusy.overlay) {
+    heldSnapshots.overlay.push(meta)
     return true
   }
-  const receipt = overlay ? boxReceipts.overlay : boxReceipts.inline
+  const receipt = boxReceipts.overlay
   void attach([meta], receipt !== null && entryById(receipt) ? { entryId: receipt } : 'draft')
   return true
 }
@@ -1238,12 +1241,12 @@ export async function exportCsv(ids: readonly string[]): Promise<void> {
 
 // ---------------------------------------------------------------- the box and the keyboard
 
-/** Caret into the Log's box (Ctrl+N in Trades, the global hotkey with Trades in front). False when it is not on screen. */
+/**
+ * The global hotkey asks this before it opens its own box. The list holds no box any more
+ * (DAY.md 5.5), so the answer is always no and the hotkey's overlay opens, as it does from Notes.
+ */
 export function focusBox(): boolean {
-  const box = document.querySelector<HTMLElement>('[data-capture-input="inline"]')
-  if (!box || box.offsetParent === null) return false
-  box.focus({ preventScroll: false })
-  return true
+  return false
 }
 
 /**
@@ -1254,17 +1257,20 @@ export function baseDepth(): number {
   return getTrades().pages.length > 0 ? 1 : 0
 }
 
-/** Ctrl+N in Trades: the caret into the Log's box; a page showing over the Log closes first. */
+/**
+ * Ctrl+N in Trades: today's page, the one place a day is written (its own box takes the caret).
+ * Any other page showing closes first, so Back from the day leads to the view underneath.
+ */
 export function caretToBox(): boolean {
-  const state = getTrades()
-  if (state.pages.length === 0 || state.config.ui.view !== 'log') return focusBox()
+  const today = tradingDayAt(appNow(), getTrades().config.profile.timeZone)
+  const top = topPage()
+  if (top?.kind === 'day' && top.day === today) return true
   closePages()
-  // The page layer gives the keyboard back as it goes; the caret follows once it has.
-  requestAnimationFrame(() => void focusBox())
+  openDay(today)
   return true
 }
 
-/** The inline box is done (Enter on unchanged text, Esc): when the global hotkey led here, the keyboard goes back to the chart. */
+/** A box inside the window is done (Enter on unchanged text, Esc): when the global hotkey led there, the keyboard goes back to the chart. */
 export function inlineBoxDone(): void {
   endInlineTyping()
 }
