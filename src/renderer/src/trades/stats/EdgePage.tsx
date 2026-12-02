@@ -50,11 +50,16 @@ function AverageBar({ figure, scale }: { figure: Figure; scale: number }) {
   )
 }
 
-function Cell({ figure, write, title }: { figure: Figure; write: (value: number) => string | null; title?: string | null }) {
+/**
+ * A figure in a cell. Under 10 it is not shown: the win rate says "too few", and the averages
+ * beside it (`quiet`) a dash with the same words on hover, so a row does not say it three times.
+ */
+function Cell({ figure, write, title, quiet = false }: { figure: Figure; write: (value: number) => string | null; title?: string | null; quiet?: boolean }) {
   const { text, tier } = cellText(figure, write)
+  const few = text === 'too few'
   return (
-    <span className={`num${tier === 'early' ? ' is-muted' : ''}${text === 'too few' || text === '—' ? ' is-few' : ''}`} title={title ?? undefined}>
-      {text}
+    <span className={`num${tier === 'early' ? ' is-muted' : ''}${few || text === '—' ? ' is-few' : ''}`} title={few && quiet ? 'Too few trades to say' : title ?? undefined}>
+      {few && quiet ? '—' : text}
     </span>
   )
 }
@@ -91,11 +96,11 @@ function Row({ row, cut, unit, scale, withR }: { row: BreakdownRow; cut: Cut; un
       ) : null}
       <td className="edge-figure edge-average" data-testid="edge-average">
         <AverageBar figure={unit === 'money' ? row.average : row.averageR} scale={scale} />
-        {unit === 'money' ? <Cell figure={row.average} write={(cents) => money(wholeDollars(cents))} /> : <Cell figure={row.averageR} write={r} />}
+        {unit === 'money' ? <Cell figure={row.average} write={(cents) => money(wholeDollars(cents))} quiet /> : <Cell figure={row.averageR} write={r} quiet />}
       </td>
       {withR ? (
         <td className="edge-figure edge-r" data-testid="edge-average-r">
-          <Cell figure={row.averageR} write={r} />
+          <Cell figure={row.averageR} write={r} quiet />
         </td>
       ) : null}
     </tr>
@@ -162,7 +167,7 @@ export function EdgePage({ width }: { width: number }) {
       ) : (
         <>
           <table className="stats-table edge-table" data-testid="edge-table">
-            <caption className="sr-only">{`My results by ${name.toLowerCase()}: ${count(table.rows.length, 'row', 'rows')}, most trades first`}</caption>
+            <caption className="sr-only">{`My results by ${name.toLowerCase()}: ${count(table.rows.length, 'row', 'rows')}${table.order === 'count' ? ', most trades first' : ''}`}</caption>
             <thead>
               <tr>
                 <th scope="col">{name}</th>
@@ -198,7 +203,7 @@ export function EdgePage({ width }: { width: number }) {
           </table>
           <div className="stats-notes">
             {least !== null ? <p data-testid="edge-at-least">{least}</p> : null}
-            <p>Most trades first. Win rate and averages show from 10 trades; from 10 to 29 they are early. A click on a row opens its trades.</p>
+            <p>{`${table.order === 'clock' ? (cut === 'hour' ? 'In the order of the clock.' : 'In the order of the week.') : 'Most trades first.'} Win rate and averages show from 10 trades; from 10 to 29 they are early. A click on a row opens its trades.`}</p>
             {table.overlapping ? <p data-testid="edge-overlap">Rows overlap: one trade can sit in several, so they do not add up to the total.</p> : null}
             <p data-testid="edge-luck">{LUCK_LINE}</p>
           </div>

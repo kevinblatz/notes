@@ -149,7 +149,7 @@ describe('direction, hour of the day and starred', () => {
   })
 
   it('cuts by the star; with no starred trade there is nothing to cut by', () => {
-    expect(cut(list, 'starred').rows.map((row) => [row.key, row.entries, row.net.value])).toEqual([['no', 3, 1900], ['yes', 1, 4000]])
+    expect(cut(list, 'starred').rows.map((row) => [row.key, row.label, row.entries, row.net.value])).toEqual([['no', 'Not starred', 3, 1900], ['yes', 'Starred', 1, 4000]])
     expect(cut(list.slice(1), 'starred')).toMatchObject({ rows: [], empty: 'no-tags' })
   })
 })
@@ -158,9 +158,25 @@ describe('every cut', () => {
   it('has the rows of the breakdown for a dimension, unchanged', () => {
     const list = generated(300, config)
     const ctx = contextFor(list, config)
-    for (const dim of ['session', 'killzone', 'hour', 'weekday', 'setup', 'confluence', 'direction', 'market', 'state', 'mistake', 'account', 'plan', 'rule'] as const) {
-      expect(cutBreakdown(list, dim, ctx).rows, dim).toEqual(breakdown(list, dim, ctx).rows)
+    for (const dim of ['session', 'killzone', 'setup', 'confluence', 'direction', 'market', 'state', 'mistake', 'account', 'plan', 'rule'] as const) {
+      expect(cutBreakdown(list, dim, ctx), dim).toMatchObject({ rows: breakdown(list, dim, ctx).rows, order: 'count' })
     }
+  })
+
+  it('reads the hours as the clock goes and the weekdays from Monday, whatever each holds; no time comes last', () => {
+    const list = generated(300, config)
+    const ctx = contextFor(list, config)
+    for (const dim of ['hour', 'weekday'] as const) {
+      const table = cutBreakdown(list, dim, ctx)
+      const plain = breakdown(list, dim, ctx).rows
+      expect(table.order).toBe('clock')
+      expect([...table.rows].sort((a, b) => (a.key < b.key ? -1 : 1)), dim).toEqual([...plain].sort((a, b) => (a.key < b.key ? -1 : 1)))
+    }
+    expect(cutBreakdown(list, 'hour', ctx).rows.map((row) => row.key)).toEqual(['09', '10', '11', 'none'])
+    expect(cutBreakdown(list, 'weekday', ctx).rows.map((row) => row.key)).toEqual(['mon', 'tue', 'wed', 'thu', 'fri'])
+    // Not by count: the busiest hour is not the first row here.
+    const late = [trade('a', 100, 100, { entryMin: 14 * 60 }), trade('b', 100, 100, { entryMin: 14 * 60 + 5 }), trade('c', 100, 100, { entryMin: 9 * 60 + 30 }), trade('d', 100, 100)]
+    expect(cut(late, 'hour').rows.map((row) => [row.key, row.entries])).toEqual([['09', 1], ['14', 2], ['none', 1]])
   })
 
   it('shows a tag cut with no tag on any trade as nothing to cut by, and the others with their rows', () => {

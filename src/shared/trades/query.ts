@@ -435,6 +435,7 @@ const FIXED_LABELS: Partial<Record<Dimension, Record<string, string>>> = {
   reviewed: { yes: 'Looked at', no: 'Not looked at yet' },
   pictures: { yes: 'With pictures', no: 'No pictures' },
   noted: { yes: 'With notes', no: 'Needs notes' },
+  starred: { yes: 'Starred', no: 'Not starred' },
   killzone: { outside: 'Outside the killzones' },
   account: { unnamed: 'Not named yet' },
   tell: {

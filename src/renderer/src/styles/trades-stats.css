@@ -948,6 +948,10 @@
 .edge-bar.is-flat {
   fill: var(--flat);
 }
+/* Wide windows: the columns stay near enough for the eye to follow a row. */
+.edge-table {
+  max-width: 1040px;
+}
 .edge-flat {
   color: var(--ink-soft);
 }

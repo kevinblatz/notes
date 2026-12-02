@@ -527,6 +527,14 @@ export const CUT_AT_LEAST: Partial<Record<Cut, number>> = { together: 3, name: 2
 /** The cuts whose values he gives (by his words or by hand): with none given yet there is nothing to cut by. */
 const HIS_TAGS: ReadonlySet<Cut> = new Set<Cut>(['setup', 'confluence', 'together', 'timeframe', 'bias', 'state', 'mistake', 'starred', 'name', 'plan', 'rule'])
 
+const WEEK = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
+
+/** Cuts read in their own order rather than by count: the hours as the clock goes, the weekdays from Monday. */
+const BY_THE_CLOCK: Partial<Record<Cut, (key: string) => number>> = {
+  hour: (key) => Number(key),
+  weekday: (key) => WEEK.indexOf(key)
+}
+
 /** The key a trade stands under when he gave it nothing for the cut. */
 const untaggedKey = (cut: Cut): string => (cut === 'starred' ? 'no' : cut === 'plan' ? 'unanswered' : 'none')
 
@@ -540,12 +548,14 @@ export type CutEmpty = 'no-trades' | 'no-tags' | 'too-few'
 
 export interface CutBreakdown {
   cut: Cut
-  /** By how many trades each row holds, never by how it performed. */
+  /** By how many trades each row holds (hours and weekdays: in their own order), never by how it performed. */
   rows: BreakdownRow[]
   /** Rows overlap: a trade is under more than one of them, so they do not add up to the total. */
   overlapping: boolean
   /** A row needs this many trades to be shown (1: every row is). */
   atLeast: number
+  /** How the rows are ordered: most trades first, or as the clock and the week go (hours, weekdays). */
+  order: 'count' | 'clock'
   /** Set when there is nothing to show; `rows` is then empty. */
   empty: CutEmpty | null
 }
@@ -592,7 +602,8 @@ function togetherRows(entries: readonly Entry[], ctx: QueryContext): BreakdownRo
 
 /**
  * His results broken down by a cut, for the Edge page. A dimension gives the rows of `breakdown`
- * (same figures, same order); 'together' gives the combinations. Where a row needs several trades
+ * (same figures; same order, but for the hours and the weekdays, which go as the clock and the
+ * week do); 'together' gives the combinations. Where a row needs several trades
  * (`CUT_AT_LEAST`) the rows under that are left out, and so is the row of the trades with nothing
  * to share (no name, fewer than two confluences). When nothing is left, `empty` says why.
  */
@@ -608,6 +619,12 @@ export function cutBreakdown(entries: readonly Entry[], cut: Cut, ctx: QueryCont
       all = all.map((row) => (row.key === none ? row : { ...row, label: nameAsWritten(row.ids.map((id) => byId.get(id)!).filter(Boolean), row.label) }))
     }
   }
+  const order: CutBreakdown['order'] = BY_THE_CLOCK[cut] ? 'clock' : 'count'
+  if (order === 'clock') {
+    const place = BY_THE_CLOCK[cut]!
+    // 'none' (no time given) stays last.
+    all = [...all].sort((a, b) => Number(a.key === none) - Number(b.key === none) || place(a.key) - place(b.key))
+  }
   const tagged = all.filter((row) => row.key !== none)
   const rows = atLeast > 1 ? tagged.filter((row) => row.entries >= atLeast) : all
   const held = new Map<string, number>()
@@ -615,7 +632,7 @@ export function cutBreakdown(entries: readonly Entry[], cut: Cut, ctx: QueryCont
   const overlapping = [...held.values()].some((times) => times > 1)
   const took = entries.some(isCounted)
   const empty: CutEmpty | null = !took ? 'no-trades' : HIS_TAGS.has(cut) && tagged.length === 0 ? 'no-tags' : rows.length === 0 ? 'too-few' : null
-  return { cut, rows: empty ? [] : rows, overlapping: empty ? false : overlapping, atLeast, empty }
+  return { cut, rows: empty ? [] : rows, overlapping: empty ? false : overlapping, atLeast, order, empty }
 }
 
 // ---------------------------------------------------------------- process
