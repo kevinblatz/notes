@@ -216,23 +216,19 @@ export function findPriceScales(words: readonly Word[], labelOf: (word: Word) =>
       // A word's rows are rough (a comma that touches its digit hangs below them): a third of the height of slack.
       const h = words[0]!.bandBottom - words[0]!.bandTop + 1
       const rough = findLattice(words.map(w => (w.bandTop + w.bandBottom + 1) / 2), 1.3 * h, Math.max(2, 0.35 * h), 4)
-      if ((globalThis as { __chartDebug?: boolean }).__chartDebug) console.log('group', words.length, words.map(w => `${w.x0}-${w.x1}@${w.bandTop}-${w.bandBottom}`).join(' '), rough && rough.members.length) // DEBUG
       if (rough === null) break
       const onLattice = rough.members.map(m => words[m]!)
       words = words.filter(w => !onLattice.includes(w))
       const plain = plainLabels(onLattice.map(labelOf).filter((l): l is Label => l !== null)).sort((a, b) => a.cy - b.cy)
-      if ((globalThis as { __chartDebug?: boolean }).__chartDebug) console.log('read', onLattice.map(labelOf).map(l => l && `${l.text}/${l.bg}/${l.sign}/${l.height}/${l.spans.length}/${l.cells.map(c => c.x1 - c.x0 + 1).join(',')}`).join(' '), plain.length) // DEBUG
       if (plain.length < 4) continue
       const height = median(plain.map(l => l.height))
       const lattice = findLattice(plain.map(l => l.cy), 1.3 * height, 1.5, 4)
-      if ((globalThis as { __chartDebug?: boolean }).__chartDebug) console.log('lattice', plain.map(l => l.cy), lattice) // DEBUG
       if (lattice === null) continue
       const members = lattice.members.map(m => plain[m]!)
       const key = members.map(l => `${l.word.x0},${l.word.y0}`).join(';')
       if (done.has(key)) continue
       done.add(key)
       const read = decode(members, lattice.steps, fillPrices)
-      if ((globalThis as { __chartDebug?: boolean }).__chartDebug) console.log('decode', lattice.steps, read) // DEBUG
       if (read === null || read.agree < 4) continue
       const labels = members.filter((_, i) => read.agrees[i])
       const steps = lattice.steps.filter((_, i) => read.agrees[i])

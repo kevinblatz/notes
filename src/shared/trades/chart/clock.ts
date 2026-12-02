@@ -78,7 +78,6 @@ export function findTimeScale(words: readonly Word[], labelOf: (word: Word) => L
     // few pixels off "09:00" (a quarter of the text's height on a big screen).
     const h = sorted[0]!.bandBottom - sorted[0]!.bandTop + 1
     const rough = findLattice(sorted.map(w => (w.x0 + w.x1 + 1) / 2), 3 * h, Math.max(4, 0.3 * h), 3)
-    if ((globalThis as { __chartDebug?: boolean }).__chartDebug) console.log('time words', sorted.map(w => `${w.x0}-${w.x1}@${w.bandTop}-${w.bandBottom}`).join(' '), rough?.members) // DEBUG
     if (rough === null) continue
     const all = plainLabels(rough.members.map(m => labelOf(sorted[m]!)).filter((l): l is Label => l !== null)).sort((a, b) => a.cx - b.cx)
     if (all.length < 3) continue
@@ -97,7 +96,6 @@ export function findTimeScale(words: readonly Word[], labelOf: (word: Word) => L
     // Steps worth trying: those that at least one pair of labels, read alone, points to (each label
     // offers its likeliest few readings).
     const reads = members.map(l => l.texts.map(parseTime).filter((r): r is NonNullable<typeof r> => r !== null))
-    if ((globalThis as { __chartDebug?: boolean }).__chartDebug) console.log('time row', members.map(l => l.word.x0 + ',' + l.word.y0 + ':' + l.texts.join('|')).join('  ')) // DEBUG
     const usual = new Set<number>()
     for (let i = 0; i < members.length; i++) {
       for (let j = i + 1; j < members.length; j++) {
@@ -135,7 +133,6 @@ export function findTimeScale(words: readonly Word[], labelOf: (word: Word) => L
         }),
       () => 0
     )
-    if ((globalThis as { __chartDebug?: boolean }).__chartDebug) console.log('time ranked', list.length, ranked && ranked.best, ranked && ranked.verdict) // DEBUG
     if (ranked === null || ranked.verdict.agree < 3) continue
     const labels = members.filter((_, i) => ranked.verdict.agrees[i])
     const kept = steps.filter((_, i) => ranked.verdict.agrees[i])

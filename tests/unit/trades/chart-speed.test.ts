@@ -1,13 +1,13 @@
 /**
  * The reader must keep up with a paste: under 150 ms for a 1920 x 1080 picture, under 400 ms for
  * 3840 x 2160 (the same page doubled, as a 4K screen at 200 % takes it). Timed warm, best of three,
- * with room for a slow test machine.
+ * with room for a slow test machine (CHART_SPEED_SLACK, 1.5 by default).
  */
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readChart, yOf, type ChartImage } from '@shared/trades/chart'
 import { readPng } from './chart-png'
-import { DIR, errors, lineX, picturesIn } from './chart-truth'
+import { DIR, lineX, picturesIn } from './chart-truth'
 
 const SLACK = Number(process.env.CHART_SPEED_SLACK ?? 1.5)
 
@@ -24,12 +24,19 @@ function doubled(image: ChartImage): ChartImage {
   return { width, height, data }
 }
 
+/**
+ * The fastest of three warm runs, in ms of this process's own CPU time (the suite runs files side by
+ * side; their load must not count against the reader). Each test file runs in a process of its own.
+ */
 function best(run: () => void): number {
+  // Once to warm up (the first run compiles the code), then the fastest of three.
+  run()
   let fastest = Infinity
   for (let i = 0; i < 3; i++) {
-    const started = performance.now()
+    const started = process.cpuUsage()
     run()
-    fastest = Math.min(fastest, performance.now() - started)
+    const used = process.cpuUsage(started)
+    fastest = Math.min(fastest, (used.user + used.system) / 1000)
   }
   return fastest
 }
@@ -58,6 +65,5 @@ describe('reading speed', () => {
     // Every coordinate of the truth doubles.
     expect(Math.abs(yOf(fit, truth.price.p0) - 2 * truth.price.y0)).toBeLessThanOrEqual(2)
     expect(Math.abs(lineX(fit, truth.time.t1) - 2 * truth.time.x1)).toBeLessThanOrEqual(2)
-    void errors
   })
 })

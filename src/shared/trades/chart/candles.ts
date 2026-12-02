@@ -156,7 +156,6 @@ export function barMinutes(profile: Float32Array, pxPerMinute: number, allowed: 
     }
     scores.push({ minutes, score: (on - between) / teeth })
   }
-  if ((globalThis as { __chartDebug?: boolean }).__chartDebug) console.log('bar scores', pxPerMinute, n, maxLag, scores) // DEBUG
   if (scores.length === 0) return null
   // An odd multiple of the true length (three or five candles) repeats nowhere half-way either and
   // scores about as well: of the lengths near the best score, the shortest is the candle. But a
@@ -246,7 +245,6 @@ export function candleLattice(profile: Float32Array, start: number, places: read
       bestAt = c2
     }
   }
-  if ((globalThis as { __chartDebug?: boolean }).__chartDebug) console.log('lattice', { rough, spacing, origin, bestAt, mirror: best / power }) // DEBUG
   if (best < 0.5 * power) return null
   return { origin: origin + ((bestAt / 2) * spacing) / bins, spacing }
 }
