@@ -522,6 +522,25 @@ describe('a trade he typed himself', () => {
     expect(planImport([file(day())], { entries: [...earlier, untimed({ direction: 'short' })], config: made }, options()).entries.map((e) => e.action)).toEqual(['new', 'new', 'new'])
   })
 
+  it('with no time typed but his prices (a trade made from his words), is filled by the In price, and the Out when he gave one', () => {
+    const untimed = (patch: Partial<EntryData> = {}): Entry => typed({ entryMin: null, ...patch })
+    // Two longs in the file; his says it went in at 7400: the second one, not a new entry beside it.
+    const byIn = planImport([file(day())], { entries: [untimed({ entryPrice: 740000, exitPrice: 740250, rawText: 'long 7400 out 7402.5' })], config: made }, options())
+    expect(byIn.entries.map((e) => [e.action, e.data.rawText])).toEqual([['new', ''], ['new', ''], ['fills', 'long 7400 out 7402.5']])
+    expect(byIn.entries[2]!.data).toMatchObject({ entryPrice: 740000, exitPrice: 740250, entryMin: 9 * 60 + 30 + 70 })
+    // An Out that is not the file's: not this trade.
+    expect(planImport([file(day())], { entries: [untimed({ entryPrice: 740000, exitPrice: 741000 })], config: made }, options()).entries.map((e) => e.action)).toEqual(['new', 'new', 'new'])
+    // Two of his at the same In: neither is guessed.
+    expect(planImport([file(day())], { entries: [untimed({ entryPrice: 740000 }), untimed({ entryPrice: 740000 })], config: made }, options()).entries.map((e) => e.action)).toEqual(['new', 'new', 'new'])
+    // Imported again: already here, nothing doubled.
+    const his = untimed({ entryPrice: 740000 })
+    const first = planImport([file(day())], { entries: [his], config: made }, options())
+    expect(first.entries.map((e) => [e.action, e.entryId])).toEqual([['new', null], ['new', null], ['fills', his.id]])
+    const once = applied([his], first)
+    expect(planImport([file(day())], { entries: once, config: made }, options()).counts).toEqual({ new: 0, fills: 0, joins: 0, refresh: 0, same: 3 })
+    expect(planImport([file(day())], { entries: once, config: made }, options()).counts).toEqual({ new: 0, fills: 0, joins: 0, refresh: 0, same: 3 })
+  })
+
   it('keeps an account he said the copier missed, drops last time’s accounts, and clears a total shared out of his words', () => {
     const legs: Leg[] = [
       leg('l1', 'acct-eval-1', { netCents: 30000, netFrom: 'split', origin: { from: 'default' } }),

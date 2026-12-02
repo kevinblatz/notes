@@ -242,6 +242,29 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
       typedUsed.add(entry.id)
     } else warn(`Your ${label(entry)} could be more than one trade in the file (${claimants.map((other) => tradeLabel(leadOf(other))).join(', ')}): it is left as it is.`)
   }
+  // No time typed, but his In price (a trade made from his words, "short 6897 stopped at 6900"):
+  // the price he gave is the file's In (and his Out, when he gave one, its Out). Each must be the
+  // other's only match, as with a time.
+  const hundredthsOf = (price: number | null): number | null => (price === null ? null : toHundredths(price))
+  const pricedFor = (cluster: readonly FileTrade[]): Entry[] =>
+    untimed.get(cluster as FileTrade[])!.filter((entry) => {
+      if (typedUsed.has(entry.id) || entry.data.entryPrice === null) return false
+      return cluster.some((trade) => hundredthsOf(trade.entry) === entry.data.entryPrice && (entry.data.exitPrice === null || trade.exit === null || hundredthsOf(trade.exit) === entry.data.exitPrice))
+    })
+  const priceClaims = new Map<string, FileTrade[][]>()
+  for (const cluster of pending) {
+    if (settledClusters.has(cluster) || timed.get(cluster)!.length > 0) continue
+    const matches = pricedFor(cluster)
+    if (matches.length === 1) priceClaims.set(matches[0]!.id, [...(priceClaims.get(matches[0]!.id) ?? []), cluster])
+  }
+  for (const cluster of pending) {
+    if (settledClusters.has(cluster) || timed.get(cluster)!.length > 0) continue
+    const matches = pricedFor(cluster)
+    if (matches.length !== 1 || priceClaims.get(matches[0]!.id)!.length !== 1) continue
+    resolved.push({ action: 'fills', entry: matches[0]!, trades: cluster, joining: [] })
+    settledClusters.add(cluster)
+    typedUsed.add(matches[0]!.id)
+  }
   // No time typed: only when it is the only candidate either way. Every other trade of that day,
   // family and direction counts as one it could have been, whether in these files or imported before.
   const couldBe = (entry: Entry): number => {
