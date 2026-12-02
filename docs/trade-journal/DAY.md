@@ -326,6 +326,12 @@ exactly as written. Settings has "Compact cards" (on).
 - Warnings in his words: "This file starts at 9:36. Tradesyncer exports 100 orders at a time and
   the day had more: export the next page too and drop it here."
 - After Import the day page opens with the box in focus.
+- Each new account in the file can instead be tied to one of his ("This is my Eval 1"): the platform
+  name is stored on that account and no new account is made.
+- The import's toast ends when the day page it opens is shown (the day page says what happened;
+  Ctrl+Z still undoes the import).
+- His trades on the day that the file does not hold (made from his words before the file came)
+  take the file's accounts, so the day ends on the file's accounts whatever order he did things in.
 
 ### 5.11 Setup
 
