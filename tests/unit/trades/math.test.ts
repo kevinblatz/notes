@@ -64,6 +64,19 @@ describe('points and R', () => {
     expect(realizedR(blankData({ resultPoints: -200, stopDistance: 300 }))).toBe(-67)
   })
 
+  it('lets an R read from his words yield to the R his In, Out and stop work out, and keeps one he set by hand', () => {
+    const said = { ...longTrade, r: 200, origins: { r: { from: 'words' as const, key: 'r:200' } } }
+    // "+2r" read from his words; the file's Out says otherwise: the numbers tell.
+    expect(realizedR({ ...said, exitPrice: 609625 })).toBe(-100)
+    expect(realizedR({ ...said, exitPrice: 611625 })).toBe(150)
+    // Nothing else tells the R: his words do.
+    expect(realizedR({ ...said, stopPrice: null })).toBe(200)
+    expect(realizedR({ ...said, exitPrice: null })).toBe(200)
+    // Set by hand: it stands over the numbers.
+    expect(realizedR({ ...longTrade, r: 180, origins: {} })).toBe(180)
+    expect(outcomeOf({ ...said, exitPrice: 609625 })).toBe('loss')
+  })
+
   it('has no R without a stop, without an Out, or for a run that did not state one', () => {
     expect(realizedR({ ...longTrade, stopPrice: null })).toBeNull()
     expect(realizedR({ ...longTrade, exitPrice: null })).toBeNull()
