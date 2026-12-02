@@ -23,7 +23,7 @@ import {
   sanitizeTitle
 } from '@shared/content'
 import { insertNote, normalizeLayout, removeNote, restoreAt, trashOriginOf } from '@shared/layout'
-import { defaultJournalConfig } from '@shared/trades/defaults'
+import { defaultJournalConfig, withNewWords, WORD_LISTS_VERSION } from '@shared/trades/defaults'
 import { entryAttachmentIds, isEmptyEntry, isRowId, MAX_ACCOUNTS, sanitizeEntryData, sanitizeJournalConfig } from '@shared/trades/sanitize'
 import type { Account, AccountGroup, CreateEntryInput, Entry, EntryData, JournalConfig, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
 import type {
@@ -190,6 +190,8 @@ interface TradeRow {
 const JOURNAL_SETTING = 'journal'
 /** Set once the journal has been opened by 0.3.0 or later: its home (the calendar) was put in place then. */
 const JOURNAL_HOME_SETTING = 'journalHome'
+/** The version of the built-in word lists this journal has taken in (defaults.ts WORD_LISTS_VERSION). */
+const JOURNAL_WORDS_SETTING = 'journalWords'
 
 export interface DbOptions {
   now?: () => number
@@ -637,7 +639,7 @@ export class NotesDb {
   }
 
   /**
-   * The Trades tab is being opened. Two things happen here, each once in a journal's life:
+   * The Trades tab is being opened. Three things happen here, each once in a journal's life:
    *
    *   A NEW journal (no stored config and no entry, live or trashed) starts on this computer's
    *   clock, with the sessions and killzones at their New York hours (DAY.md 3), and is stored at
@@ -646,6 +648,10 @@ export class NotesDb {
    *
    *   A journal of before 0.3.0 that was last left on the list opens on the calendar this one
    *   time (DAY.md 5.1); from then on the view he chooses is remembered as before.
+   *
+   *   A stored journal takes in what the built-in word lists have gained since it last did (a new
+   *   state, new spellings of an item still his as built): once per version of the lists, so an
+   *   item or a spelling he removes afterwards stays removed (defaults.ts `withNewWords`).
    */
   startJournal(zone: string): void {
     this.transaction(() => {
@@ -658,6 +664,16 @@ export class NotesDb {
         if (config.ui.view === 'log') this.setSetting(JOURNAL_SETTING, { ...config, ui: { ...config.ui, view: 'calendar' } })
       }
       if (firstOpen) this.setSetting(JOURNAL_HOME_SETTING, true)
+      const taken = this.getSetting<unknown>(JOURNAL_WORDS_SETTING)
+      const from = typeof taken === 'number' && Number.isInteger(taken) && taken >= 0 ? taken : 0
+      if (from >= WORD_LISTS_VERSION) return
+      const now = this.getSetting<unknown>(JOURNAL_SETTING)
+      if (now !== undefined) {
+        const config = sanitizeJournalConfig(now)
+        const next = withNewWords(config, from)
+        if (next !== config) this.setSetting(JOURNAL_SETTING, next)
+      }
+      this.setSetting(JOURNAL_WORDS_SETTING, WORD_LISTS_VERSION)
     })
   }
 
