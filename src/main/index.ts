@@ -159,8 +159,11 @@ async function main(): Promise<void> {
     app.quit()
     // Everything is written and the database is closed. If a window or a helper process still
     // keeps the app from ending (seen now and then on a slow Windows machine), end it anyway: a
-    // quit must never leave a process behind that holds the single-instance lock.
-    setTimeout(() => app.exit(0), 5000).unref()
+    // quit must never leave a process behind that holds the single-instance lock. The timer is
+    // kept referenced: in Electron's main process an unreferenced timer may never be woken for
+    // (libuv then has nothing it waits on), which is how a quit was still seen hanging after 45 s.
+    // Electron ends the process on quit whatever timers are pending, so this one never delays it.
+    setTimeout(() => app.exit(0), 5000)
   }
 
   const blocked = isTest ? new Set((process.env.TRADING_NOTES_TEST_BLOCKED_SHORTCUTS ?? '').split(',').filter(Boolean)) : new Set<string>()
