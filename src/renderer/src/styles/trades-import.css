@@ -281,9 +281,10 @@
   font-weight: 600;
   text-align: right;
 }
+/* Centred, not on the baseline: the side piece's own baseline is its arrow's, which would lift its word above the size. */
 .import-line-what {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 7px;
   min-width: 0;
   white-space: nowrap;

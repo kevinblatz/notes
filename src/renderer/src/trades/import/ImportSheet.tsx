@@ -478,9 +478,12 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
                 {busy || review.count === 0 ? null : <kbd>Enter</kbd>}
               </button>
             )}
-            <button type="button" className="ghost-button" onClick={closeImport} data-testid="import-cancel">
-              Cancel
-            </button>
+            {review !== null && (allHere || review.tally.trades === 0) ? null : (
+              // With nothing to import, Done is the only way out worth a button (Esc and the cross still close).
+              <button type="button" className="ghost-button" onClick={closeImport} data-testid="import-cancel">
+                Cancel
+              </button>
+            )}
             {review !== null ? <ChooseFiles label="Add a file…" className="ghost-button import-add" testId="import-add" /> : null}
           </div>
         </footer>

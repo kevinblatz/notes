@@ -333,6 +333,8 @@ test('a dropped four-account file: the review equals the engine’s plan; Import
   await expect(sheet(page).getByTestId('import-tally')).toContainText('all already here')
   await expect(runButton(page)).toHaveCount(0)
   await expect(sheet(page).getByTestId('import-done')).toBeFocused()
+  // With nothing to import, Done is the one button: no Cancel beside it.
+  await expect(sheet(page).getByTestId('import-cancel')).toHaveCount(0)
   await page.keyboard.press('Enter')
   await expect(sheet(page)).toHaveCount(0)
   expect(JSON.stringify(await storedLog(app))).toBe(before)
