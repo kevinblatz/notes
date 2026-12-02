@@ -20,7 +20,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DayKey, Shot } from '@shared/trades/types'
 import { addDayPictures, addDayShots, openEntry, registerPictureSink } from '../actions'
 import { useDayRecord, useDayTrades } from '../select'
-import { getTrades, useTrades } from '../store'
+import { useTrades } from '../store'
 import { readDayChart, removeChart, refusalWords, knownRefusal, fillsOf, useChartState } from './actions'
 import { Drawing } from './Drawing'
 import { HandFit } from './HandFit'
@@ -153,12 +153,14 @@ function ChartPicture({ day, shot, onAdjust }: { day: DayKey; shot: Shot; onAdju
   const reading = useChartState((s) => s.readings[shot.id] ?? null)
   const size = usePictureSize(shot)
   const fills = useMemo(() => fillsOf(trades, zone), [trades, zone])
-  const refused = shot.chart ? null : status?.kind === 'refused' ? status.refusal : knownRefusal(shot, { fills, date: day })
+  // A refusal holds for the fills it was read with: trades added to the day read the picture again, once.
+  const refused = shot.chart ? null : knownRefusal(shot, { fills, date: day })
+  const busy = status?.kind === 'reading' || status?.kind === 'failed'
 
   // Read once: a picture with no fit and nothing remembered about it.
   useEffect(() => {
-    if (!shot.chart && refused === null && status === null) void readDayChart(day, shot.id)
-  }, [day, shot.id, shot.chart, refused, status])
+    if (!shot.chart && refused === null && !busy) void readDayChart(day, shot.id)
+  }, [day, shot.id, shot.chart, refused, busy])
 
   if (shot.chart && size) return <DrawnChart day={day} shot={shot as ChartShot} size={size} onAdjust={onAdjust} />
 
@@ -283,6 +285,3 @@ function DrawnChart({ day, shot, size, onAdjust }: { day: DayKey; shot: ChartSho
     </figure>
   )
 }
-
-/** For the tests' and the window's own use: the chart pictures of a day as stored now. */
-export const dayChartsOf = (day: DayKey): Shot[] => (getTrades().days[day]?.data.shots ?? []).filter((shot) => shot.role === 'chart')
