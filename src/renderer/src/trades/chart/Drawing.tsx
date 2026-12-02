@@ -18,7 +18,7 @@
  *   'before'  one trade cut at its entry candle: the entry marker and its "In" tag, nothing else.
  *             Nothing of the result is in the DOM: no exit, no money, no R, no right edge.
  */
-import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { barWidthOf, xOf, type TradeBox, type TradeMark } from '@shared/trades/chart'
 import { attachmentUrl } from '@shared/types'
 import { placeTags, type PlacedTag, type Rect, type TagSpec } from './layout'
@@ -113,8 +113,9 @@ export function Drawing({ shot, size, crop, view, trades, active = null, onActiv
   }
   const bar = barWidthOf(fit)
 
-  // The one pointed at is drawn last (on top).
-  const ordered = useMemo(() => (active ? [...trades.filter((t) => t.mark.id !== active), ...trades.filter((t) => t.mark.id === active)] : trades), [trades, active])
+  // The one pointed at is drawn again on top, as a copy that takes no pointer: moving the
+  // original in the DOM under a press would lose the click.
+  const liftedCopy = view === 'day' && active !== null ? trades.find((t) => t.mark.id === active) ?? null : null
 
   const tagsFor = (trade: DrawnTrade, x0: number, x1: number): Array<Tag & PlacedTag> => {
     const { box, texts } = trade
@@ -136,7 +137,7 @@ export function Drawing({ shot, size, crop, view, trades, active = null, onActiv
     return specs.map((spec, index) => ({ ...spec, ...placed[index]! }))
   }
 
-  const drawTrade = (trade: DrawnTrade): ReactNode => {
+  const drawTrade = (trade: DrawnTrade, copy = false): ReactNode => {
     const { mark, box, texts } = trade
     const id = mark.id
     const xIn = xOf(fit, mark.tIn)
@@ -174,14 +175,12 @@ export function Drawing({ shot, size, crop, view, trades, active = null, onActiv
         : `M ${xIn} ${tip} L ${xIn + s(5)} ${baseY} L ${xIn - s(5)} ${baseY} Z`
     const entryLine = before ? null : (
       <g className="tc-entry">
-        <line className="tc-halo" x1={x0} x2={x1} y1={box.yEntry} y2={box.yEntry} />
         <line className="tc-line" x1={x0} x2={x1} y1={box.yEntry} y2={box.yEntry} />
       </g>
     )
     const exit =
       before || xOut === null || box.yExit === null ? null : (
         <g className={`tc-exit is-${tone}`}>
-          <line className="tc-halo" x1={xIn} y1={box.yEntry} x2={xOut} y2={box.yExit} />
           <line className="tc-path" x1={xIn} y1={box.yEntry} x2={xOut} y2={box.yExit} />
           <circle className="tc-ring" cx={xOut} cy={box.yExit} r={s(3.5)} />
         </g>
@@ -196,8 +195,10 @@ export function Drawing({ shot, size, crop, view, trades, active = null, onActiv
         </g>
       ) : null
     const name = before ? texts.nameBefore : texts.name
-    const interactive = view === 'day' && onOpen !== undefined
-    const data = {
+    const interactive = view === 'day' && onOpen !== undefined && !copy
+    const data = copy
+      ? {}
+      : {
       'data-testid': 'chart-trade',
       'data-entry-id': id,
       'data-number': texts.number ?? undefined,
@@ -206,11 +207,11 @@ export function Drawing({ shot, size, crop, view, trades, active = null, onActiv
       ...(before
         ? {}
         : { 'data-x0': round(box.x0), 'data-x1': round(box.x1), 'data-y-exit': round(box.yExit), 'data-y-stop': round(box.yStop), 'data-y-target': round(box.yTarget) })
-    }
+        }
     return (
       <g
-        key={id}
-        className={`tc-trade is-${mark.direction ?? 'none'}${lifted ? ' is-lifted' : ''}${dimmed ? ' is-dimmed' : ''}${interactive ? ' is-link' : ''}`}
+        key={copy ? `lift-${id}` : id}
+        className={`tc-trade${copy ? ' is-copy' : ''} is-${mark.direction ?? 'none'}${lifted ? ' is-lifted' : ''}${dimmed ? ' is-dimmed' : ''}${interactive ? ' is-link' : ''}`}
         {...data}
         {...(interactive
           ? {
@@ -266,7 +267,12 @@ export function Drawing({ shot, size, crop, view, trades, active = null, onActiv
         </clipPath>
       </defs>
       <image className="tc-picture" href={attachmentUrl(shot.attachmentId, 'full')} x={0} y={0} width={size.width} height={size.height} preserveAspectRatio="none" />
-      <g className="tc-trades">{ordered.map(drawTrade)}</g>
+      <g className="tc-trades">{trades.map((trade) => drawTrade(trade))}</g>
+      {liftedCopy ? (
+        <g className="tc-lift" aria-hidden="true">
+          {drawTrade(liftedCopy, true)}
+        </g>
+      ) : null}
       {tags.length > 0 ? (
         <g className="tc-tags" aria-hidden="true" data-testid="chart-tags">
           {tags.map((tag) => (
