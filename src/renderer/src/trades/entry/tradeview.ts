@@ -132,9 +132,14 @@ export function placeOf(data: EntryData, config: Pick<JournalConfig, 'windows'>)
   return { session, sessionSaid: data.session !== null, killzones: windowsAt(start, config.windows, 'killzone').map((window) => window.name) }
 }
 
-/** "NY AM · NY AM killzone", '' when no time places the trade. */
+/**
+ * "NY AM killzone", "London · Silver bullet"; '' when no time places the trade. A session whose
+ * name a killzone's name already begins with is not said twice ("NY AM · NY AM killzone").
+ */
 export function placeLine(place: Place): string {
-  return [place.session, ...place.killzones].filter((part): part is string => !!part).join(' · ')
+  const session = place.session?.trim().toLowerCase() ?? ''
+  const said = session !== '' && place.killzones.some((name) => name.trim().toLowerCase().startsWith(session))
+  return [said ? null : place.session, ...place.killzones].filter((part): part is string => !!part).join(' · ')
 }
 
 // ---------------------------------------------------------------- micro or mini

@@ -91,7 +91,9 @@ describe('the place', () => {
   it('the session and killzone the time falls in; nothing without a time', () => {
     const place = placeOf(data({ entryMin: 9 * 60 + 52 }), config)
     expect(place).toEqual({ session: 'NY AM', sessionSaid: false, killzones: ['NY AM killzone'] })
-    expect(placeLine(place)).toBe('NY AM · NY AM killzone')
+    // The session is not said twice when the killzone's name begins with it.
+    expect(placeLine(place)).toBe('NY AM killzone')
+    expect(placeLine({ ...place, session: 'London' })).toBe('London · NY AM killzone')
     expect(placeLine(placeOf(data(), config))).toBe('')
   })
 
