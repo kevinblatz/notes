@@ -7,7 +7,7 @@
  * on and what it left out, and says "Too few trades to say" under 10. Nothing is ranked best or
  * worst; rows sort by how many entries they hold.
  *
- * The header says what the page rests on ("44 entries · 112 account results"). The view measures
+ * The header says what the page rests on ("14 trades on 4 accounts"). The view measures
  * its width once (one ResizeObserver for every chart on every page) and hands it down.
  */
 import '../../styles/trades-stats.css'
@@ -15,6 +15,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as React
 import { summarize } from '@shared/trades/query'
 import type { StatsPage } from '@shared/trades/types'
 import { clearFilters, setPeriod, setStatsPage } from '../actions'
+import { accountsOfDay } from '../day/model'
 import { count } from '../format'
 import { useConfig, useLens, useLensEntries, useQueryContext } from '../select'
 import { EmptyState } from '../ui/EmptyState'
@@ -88,8 +89,8 @@ export function StatsView() {
   const summary = useMemo(() => summarize(entries, ctx), [entries, ctx])
   const [measure, width] = useWidth()
 
-  const restsOn = [count(summary.entries, 'entry', 'entries')]
-  if (summary.accountResults > 0) restsOn.push(count(summary.accountResults, 'account result', 'account results'))
+  const accounts = useMemo(() => accountsOfDay(entries, ctx), [entries, ctx])
+  const restsOn = [`${count(summary.entries, 'trade', 'trades')}${accounts > 0 ? ` on ${count(accounts, 'account', 'accounts')}` : ''}`]
   if (summary.missed > 0) restsOn.push(`${summary.missed} not taken, in no figure`)
 
   return (

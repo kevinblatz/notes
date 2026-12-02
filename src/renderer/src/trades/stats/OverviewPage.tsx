@@ -49,8 +49,8 @@ export function OverviewPage({ width }: { width: number }) {
         testId="tile-net"
         title="Net"
         value={net.n > 0 && net.value !== null ? money(net.value) : null}
-        basis={[count(overview.accountResults, 'account result', 'account results'), count(net.n, 'entry', 'entries')].join(' · ')}
-        leftOut={[...leftOutLines(net.leftOut), ...flags]}
+        basis={`from ${count(net.n, 'trade', 'trades')}`}
+        leftOut={leftOutLines(net.leftOut, flags)}
       />
     )
   } else {
@@ -83,9 +83,9 @@ export function OverviewPage({ width }: { width: number }) {
       key="pf"
       testId="tile-profit-factor"
       title="Profit factor"
-      value={noLosses && profitFactor.tier !== 'few' ? <span className="tile-few">No losing entries yet</span> : shown(profitFactor, ratio)}
+      value={noLosses && profitFactor.tier !== 'few' ? <span className="tile-few">No losing trades yet</span> : shown(profitFactor, ratio)}
       tier={profitFactor.tier}
-      basis={`from ${count(profitFactor.n, 'entry with money', 'entries with money')}`}
+      basis={`from ${count(profitFactor.n, 'trade', 'trades')}`}
       leftOut={leftOutLines(profitFactor.leftOut.filter((item) => item.reason !== 'no-losing-entries'))}
     />
   )
@@ -109,7 +109,8 @@ export function OverviewPage({ width }: { width: number }) {
           </span>
         }
         range={winRangeText ? `win ${winRangeText}` : null}
-        basis={`${count(averageWin.n, 'winning entry', 'winning entries')} · ${count(averageLoss.n, 'losing entry', 'losing entries')}`}
+        // Too few on both sides: each half already says its count.
+        basis={averageWin.tier === 'few' && averageLoss.tier === 'few' ? null : `from ${count(averageWin.n, 'win', 'wins')} and ${count(averageLoss.n, 'loss', 'losses')}`}
       />,
       <Tile
         key="dd"
@@ -133,7 +134,7 @@ export function OverviewPage({ width }: { width: number }) {
         value={shown(plan, percent)}
         tier={plan.tier}
         range={rateRange(plan)}
-        basis={plan.n > 0 ? `${plan.followed} of ${count(plan.n, 'entry', 'entries')} followed every answered rule` : null}
+        basis={plan.n > 0 ? `${plan.followed} of ${count(plan.n, 'trade', 'trades')} followed every answered rule` : null}
         leftOut={leftOutLines(plan.leftOut)}
       />,
       <Tile key="days" testId="tile-days" title="Days" value={count(withR.length, 'day', 'days')} basis={withR.length > 0 ? `${up} up, ${down} down${withR.length - up - down > 0 ? `, ${withR.length - up - down} flat` : ''}` : null} />

@@ -12,7 +12,7 @@
 import { MULTI_VALUED } from '@shared/trades/query'
 import { leftOutText, type Figure, type LeftOut } from '@shared/trades/stats'
 import type { Filter } from '@shared/trades/types'
-import { MINUS, money, r, type Unit } from '../format'
+import { count, MINUS, money, r, type Unit } from '../format'
 
 /** A rate from 0 to 1 as a whole percent: "65%". */
 export function percent(rate: number): string {
@@ -54,9 +54,33 @@ export function wholeDollars(cents: number): number {
   return Math.round(cents / 100) * 100
 }
 
-/** What the tile says it left out, each reason once, worded by stats.ts. */
-export function leftOutLines(items: readonly LeftOut[]): string[] {
-  return items.map(leftOutText)
+/** A count a figure could not use, in his words: trades, not entries; a run is trades logged as one. */
+export function leftOutWords(item: LeftOut): string {
+  const n = item.count
+  switch (item.reason) {
+    case 'no-money':
+      return `${count(n, 'trade', 'trades')} without money`
+    case 'no-outcome':
+    case 'no-result':
+      return `${count(n, 'trade', 'trades')} without a result`
+    case 'run':
+    case 'run-without-counts':
+      return `${count(n, 'group', 'groups')} of trades logged as one`
+    case 'no-r':
+      return `${count(n, 'trade', 'trades')} without a stop`
+    case 'no-losing-entries':
+      return 'no losing trades yet'
+    case 'unanswered':
+      return `${count(n, 'trade', 'trades')} with no rule answered`
+    default:
+      return leftOutText(item)
+  }
+}
+
+/** What a tile left out, with any notes of its own, in one short line (none when nothing was). */
+export function leftOutLines(items: readonly LeftOut[], notes: readonly string[] = []): string[] {
+  const words = [...new Set([...items.map(leftOutWords), ...notes])]
+  return words.length === 0 ? [] : [words.join(' · ')]
 }
 
 /** A short cell for a table: the value, "early" folded into a muted look by the caller, or "too few" under 10. */
