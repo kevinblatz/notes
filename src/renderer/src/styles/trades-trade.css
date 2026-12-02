@@ -1,0 +1,760 @@
+/*
+ * The trade page (DAY.md 5.4) and the picture viewer every picture opens in (ui/Stage.tsx).
+ *
+ * The page is two things side by side: the chart of this one trade on a quiet well, and the
+ * trade's own figures, the money first. Under them: its name, what he ticked, what he wrote.
+ * Nothing is boxed twice: the well is the only frame on the page, the figures stand on the ground.
+ * Nothing here loops; cursors come from the app's family (feel.css).
+ */
+
+/* ------------------------------------------------------------------ the viewer */
+
+.viewer {
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius);
+  /* A well a little deeper than the ground, in every theme: the picture is what is lit. */
+  background: color-mix(in srgb, var(--ground) 93%, black);
+}
+.viewer-frame {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  outline: 0;
+  touch-action: none;
+  user-select: none;
+  cursor: var(--cursor-zoom-in);
+}
+.viewer-frame.is-zoomed {
+  cursor: var(--cursor-grab);
+}
+.viewer-frame.is-zoomed:active {
+  cursor: var(--cursor-grabbing);
+}
+.viewer-frame:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+/* The picture at its own size, placed and scaled by one transform (set inline). */
+.viewer-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+/* Only a move made by a button, a key or a double click is eased; the wheel and the drag follow the hand. */
+.viewer-layer.is-easing {
+  transition: transform 150ms var(--ease);
+}
+.viewer-picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+  -webkit-user-drag: none;
+}
+
+.viewer-tools {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--sheet) 90%, transparent);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.viewer-tools .icon-button {
+  width: 26px;
+  height: 26px;
+}
+.viewer-zoom {
+  min-width: 42px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  text-align: center;
+}
+.viewer-tool {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 600;
+  font-family: var(--font-figure);
+  font-variant-numeric: tabular-nums;
+}
+.viewer-tool:hover:not(:disabled) {
+  background: var(--line);
+  color: var(--ink);
+}
+.viewer-tool:disabled {
+  color: var(--ink-faint);
+}
+
+/* Full window: the same stage over everything, until Esc. */
+.viewer.is-full {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--ground) 94%, black);
+}
+.viewer.is-full .viewer-tools {
+  right: 12px;
+  bottom: 12px;
+}
+
+/* The Notes zoom (components/ImagePreview.tsx): the stage fills the layer under its bar. */
+.preview-layer .viewer {
+  border-radius: 0;
+  background: transparent;
+}
+.preview-layer .viewer-frame {
+  margin: 6px 14px 16px;
+}
+
+/* ------------------------------------------------------------------ the bar */
+
+.trade-position {
+  padding: 0 4px;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.trade-position .num {
+  color: var(--ink);
+}
+.trade-bar .star {
+  margin-right: 2px;
+}
+@media (max-width: 520px) {
+  .trade-bar {
+    gap: 4px;
+  }
+  /* Saved is the usual case and says nothing new: only a write in flight or a failure is said here. */
+  .trade-bar .entry-saved.is-saved {
+    display: none;
+  }
+  /* "Going through the day" does not fit beside the day: the day and "1 of 3" say enough here. */
+  .trade-bar.is-long .trade-position-noun {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------------ the page */
+
+.entry.trade {
+  max-width: 1480px;
+  margin: 0 auto;
+  padding-top: 6px;
+}
+.trade-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
+}
+@media (min-width: 900px) {
+  .trade-hero {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 30px;
+  }
+}
+
+/* ------------------------------------------------------------------ the stage and its strip */
+
+.trade-stage {
+  min-width: 0;
+}
+.trade-stage-view .viewer,
+.trade-stage-empty,
+.trade-stage-missing {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  min-height: 200px;
+  max-height: calc(100vh - 200px);
+}
+.trade-stage-view .viewer.is-full {
+  aspect-ratio: auto;
+  max-height: none;
+}
+.trade-stage-drawn {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.trade-stage-empty,
+.trade-stage-missing {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  max-height: 340px;
+  padding: 20px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--ground) 93%, black);
+  color: var(--ink-soft);
+  text-align: center;
+}
+.trade-stage-empty svg {
+  margin-bottom: 6px;
+  color: var(--ink-faint);
+}
+.trade-stage-invite {
+  margin: 0;
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.trade-stage-how {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.trade-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px 8px;
+  min-width: 0;
+  margin-top: 8px;
+}
+.trade-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.trade-thumb {
+  display: block;
+  width: 58px;
+  height: 38px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ground) 93%, black);
+  box-shadow: 0 0 0 1px var(--line);
+  opacity: 0.72;
+}
+.trade-thumb:hover,
+.trade-thumb.is-showing {
+  opacity: 1;
+}
+.trade-thumb.is-showing {
+  box-shadow: 0 0 0 2px var(--ink-soft);
+}
+.trade-thumb .shot-image,
+.trade-thumb .shot-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  object-fit: cover;
+}
+.trade-shot-line {
+  display: flex;
+  flex: 1 1 260px;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+.trade-strip-note {
+  flex: 1 1 auto;
+  min-height: 26px;
+  padding: 4px 2px;
+  color: var(--ink-faint);
+}
+
+/* ------------------------------------------------------------------ the numbers */
+
+.trade-numbers {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+}
+.trade-kicker {
+  margin: 0 0 12px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.trade-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+  min-height: 40px;
+}
+.trade-money,
+.trade-mark {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 8px;
+}
+.trade-money {
+  margin: -3px -7px;
+  padding: 3px 7px;
+}
+.trade-mark {
+  margin: -4px;
+  padding: 4px;
+}
+.trade-money:hover,
+.trade-mark:hover,
+.trade-mark[aria-expanded='true'] {
+  background: var(--line);
+}
+.trade-result .entry-no-result {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-muted);
+  font-size: 15px;
+}
+.trade-result-note {
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+.trade-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 16px;
+  margin: 8px 0 0;
+  color: var(--ink);
+  font-size: 15px;
+  font-family: var(--font-figure);
+  font-variant-numeric: tabular-nums;
+}
+
+/* One value: a figure that opens its editor. In ink; dim when it is not his own; a dash when not set. */
+.trade-value {
+  margin: 0 -6px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  color: var(--ink);
+  font-family: var(--font-figure);
+  font-variant-numeric: tabular-nums lining-nums;
+  text-align: left;
+  white-space: nowrap;
+}
+.trade-value:hover,
+.trade-value[aria-expanded='true'] {
+  background: var(--line);
+}
+.trade-value.is-empty {
+  color: var(--ink-faint);
+}
+.trade-value.is-dim,
+.trade-value.is-worked {
+  color: var(--ink-muted);
+}
+.trade-value.is-dim {
+  font-style: italic;
+}
+
+.trade-what {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+  margin-top: 20px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.trade-what .side {
+  font-weight: 600;
+}
+.trade-question {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  margin: 6px 0 0;
+  color: var(--ink-soft);
+}
+
+.trade-rows {
+  display: grid;
+  gap: 1px;
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.trade-row {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr);
+  align-items: baseline;
+}
+.trade-row dt {
+  color: var(--ink-soft);
+}
+.trade-row dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 18px;
+  min-width: 0;
+  margin: 0;
+}
+/* Prices in one column, times in the next. */
+.trade-row[data-row='in'] .trade-value:first-child,
+.trade-row[data-row='out'] .trade-value:first-child {
+  min-width: calc(9ch + 12px);
+}
+.trade-row-note {
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.trade-add-numbers,
+.trade-add-accounts {
+  justify-self: start;
+  margin: 10px 0 0 -8px;
+}
+.trade-place {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  margin: 12px 0 0;
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+.trade-place .trade-value {
+  color: inherit;
+}
+/* A session he set by hand reads like one worked out from the time: "NY AM · NY AM killzone". */
+.trade-place > .trade-value + span,
+.trade-place > span + span {
+  margin-left: -8px;
+}
+.trade-place > .trade-value + span::before,
+.trade-place > span + span::before {
+  content: '· ';
+}
+
+.trade-accounts,
+.trade-plan {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.trade-accounts-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 0;
+  color: var(--ink);
+  text-align: left;
+}
+.trade-accounts-line:hover .trade-accounts-text {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+.trade-accounts-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.trade-accounts-line > svg {
+  flex: none;
+  color: var(--ink-faint);
+  transition: transform 0.12s var(--ease);
+}
+.trade-accounts-line.is-open > svg {
+  transform: rotate(90deg);
+}
+.trade-detail {
+  min-width: 0;
+}
+.trade-sum {
+  display: grid;
+  gap: 2px;
+  margin: 0 0 4px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-family: var(--font-figure);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------ under the hero: name, chips, words */
+
+.trade-body {
+  display: grid;
+  gap: 24px;
+  max-width: 860px;
+  min-width: 0;
+  margin-top: 26px;
+}
+.trade-tags {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.trade-name {
+  box-sizing: border-box;
+  width: calc(100% + 16px);
+  min-width: 0;
+  margin: 0 -8px 2px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 20px;
+  font-weight: 620;
+  letter-spacing: -0.012em;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+}
+.trade-name::placeholder {
+  color: var(--ink-faint);
+  font-weight: 500;
+}
+.trade-name:hover {
+  background: var(--sheet);
+}
+.trade-name:focus {
+  background: var(--sheet);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  outline: 0;
+}
+
+.trade-chip-row {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  align-items: start;
+  gap: 4px 10px;
+  min-width: 0;
+}
+@media (max-width: 599px) {
+  .trade-chip-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.trade-chip-title {
+  margin: 0;
+  padding-top: 5px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 500;
+}
+.trade-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.trade-chips-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+/* A chip to tick. Off: quiet, an outline in hairline. On: it takes the look of its mark in his words. */
+.tick {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 26px;
+  padding: 2px 10px;
+  overflow: hidden;
+  border-radius: 13px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink-soft);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tick:hover {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink);
+}
+.tick.is-on {
+  box-shadow: none;
+  background: var(--line);
+  color: var(--ink);
+  font-weight: 550;
+}
+.tick.is-on svg {
+  flex: none;
+  color: var(--ink-soft);
+}
+[data-list='confluences'] .tick.is-on {
+  background: var(--mark-confluence);
+}
+[data-list='setups'] .tick.is-on {
+  box-shadow: inset 0 0 0 1px var(--mark-setup);
+  background: none;
+  font-weight: 620;
+}
+[data-list='mistakes'] .tick.is-on {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mark-mistake) 55%, transparent);
+  background: none;
+}
+/* Ticked by the reader, from his words. */
+.tick-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.tick-add {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 13px;
+  color: var(--ink-soft);
+}
+.tick-add:hover,
+.tick-add[aria-expanded='true'] {
+  background: var(--line);
+  color: var(--ink);
+}
+.tick.is-model {
+  margin-left: 8px;
+}
+.tick.is-model.is-on {
+  box-shadow: none;
+  background: none;
+  color: var(--star);
+}
+.tick.is-model.is-on svg {
+  color: var(--star);
+}
+.trade-more {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 4px;
+  min-height: 26px;
+  margin-left: -6px;
+  padding: 2px 8px 2px 4px;
+  border-radius: 6px;
+  color: var(--ink-soft);
+}
+.trade-more:hover {
+  background: var(--line);
+  color: var(--ink);
+}
+.trade-more svg {
+  transition: transform 0.12s var(--ease);
+}
+.trade-more.is-open svg {
+  transform: rotate(90deg);
+}
+
+/* His words: a quiet line to click while there are none. */
+.entry-words-empty {
+  display: block;
+  width: calc(100% + 20px);
+  margin-inline: -10px;
+  padding: 10px;
+  border-radius: 8px;
+  color: var(--ink-faint);
+  font-family: var(--note-font);
+  font-size: var(--note-size);
+  text-align: left;
+  cursor: var(--cursor-text);
+}
+.entry-words-empty:hover {
+  background: var(--sheet);
+  color: var(--ink-soft);
+}
+.entry-words-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+
+/* A marked word's popover: the tag and what its trades made. */
+.mark-pop {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  min-width: 190px;
+  max-width: 280px;
+  padding: 12px 14px;
+}
+.mark-pop-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 620;
+  overflow-wrap: anywhere;
+}
+.mark-pop-kind {
+  color: var(--ink-faint);
+  font-size: 12px;
+  font-weight: 400;
+}
+.mark-pop-line {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  color: var(--ink-soft);
+}
+.mark-pop-show {
+  margin-top: 4px;
+}
+
+/* ------------------------------------------------------------------ going through the day */
+
+.entry.trade.is-walk .entry-words-section.is-walk {
+  max-width: 860px;
+  margin-bottom: 22px;
+}
+.entry-words-input.is-walk {
+  min-height: 120px;
+}
+/* Wide: his numbers stand beside the box from the top, not under it with nothing above them. */
+@media (min-width: 900px) {
+  .entry.trade.is-walk {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto;
+    column-gap: 30px;
+    align-items: start;
+  }
+  .entry.trade.is-walk > .trade-hero {
+    display: contents;
+  }
+  .entry.trade.is-walk > .entry-words-section.is-walk {
+    grid-area: 1 / 1;
+    max-width: none;
+  }
+  .entry.trade.is-walk .trade-stage {
+    grid-area: 2 / 1;
+  }
+  .entry.trade.is-walk .trade-numbers {
+    grid-area: 1 / 2 / span 2;
+  }
+  .entry.trade.is-walk > .trade-body {
+    grid-area: 3 / 1 / auto / -1;
+  }
+}
+.walk-keys {
+  margin: 6px 0 0;
+  color: var(--ink-faint);
+  font-size: 12px;
+}

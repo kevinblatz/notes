@@ -1,0 +1,159 @@
+/**
+ * The journal as a spreadsheet: one row per leg (an entry without legs: one row), so money can
+ * be added per account. The facts of the entry repeat on each of its rows.
+ *
+ * Written for Excel and for any other reader: UTF-8 with a byte-order mark, CRLF line ends,
+ * RFC 4180 quoting. Numbers are left as plain numbers (a point for decimals, no thousands mark,
+ * no currency sign). A text cell that would be taken for a formula (it starts with = + - @) gets
+ * a leading apostrophe: his paragraphs are free text and must never run as one.
+ */
+import { legAccounts, legContracts, legNet, outcomeOf, planOf, pointsOf, realizedR } from './math'
+import { isLive, labelOf, sessionKey } from './query'
+import { clockText, journalClock, weekdayOf } from './time'
+import type { ClockMinutes, Entry, EntryData, JournalConfig, Leg, Phase } from './types'
+
+type Cell = { text: string; number: boolean }
+
+const BOM = '﻿'
+const CRLF = '\r\n'
+const NO_CELL: Cell = { text: '', number: false }
+
+const text = (value: string | null | undefined): Cell => (value ? { text: value, number: false } : NO_CELL)
+const count = (value: number | null): Cell => (value === null ? NO_CELL : { text: String(Math.trunc(value)), number: true })
+const yesNo = (value: boolean): Cell => text(value ? 'yes' : 'no')
+
+/** Hundredths as a plain decimal: 610425 is 6104.25, 1600 is 16, −450 is -4.5. */
+function decimal(value: number | null): Cell {
+  if (value === null) return NO_CELL
+  const whole = Math.trunc(Math.abs(value) / 100)
+  const rest = Math.abs(value) % 100
+  const fraction = rest === 0 ? '' : `.${String(rest).padStart(2, '0').replace(/0$/, '')}`
+  return { text: `${value < 0 ? '-' : ''}${whole}${fraction}`, number: true }
+}
+
+/** Cents as dollars, always to the cent: 48000 is 480.00. */
+function dollars(cents: number | null): Cell {
+  if (cents === null) return NO_CELL
+  return { text: `${cents < 0 ? '-' : ''}${Math.trunc(Math.abs(cents) / 100)}.${String(Math.abs(cents) % 100).padStart(2, '0')}`, number: true }
+}
+
+const time = (min: ClockMinutes | null): Cell => (min === null ? NO_CELL : text(clockText(min)))
+
+/** A text cell made safe for a spreadsheet: it can never start a formula. */
+export function neutralise(value: string): string {
+  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
+}
+
+function write(cell: Cell): string {
+  if (cell.number) return cell.text
+  const safe = neutralise(cell.text)
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
+const TAKE_AGAIN = { yes: 'yes', change: 'with a change', no: 'no' } as const
+
+type Row = { entry: Entry; data: EntryData; leg: Leg | null; config: JournalConfig }
+
+const names = (ids: readonly string[], list: ReadonlyArray<{ id: string; name: string }>): Cell => text([...new Set(ids)].map((id) => list.find((item) => item.id === id)?.name ?? id).join('; '))
+const statesOf = (row: Row, phase: Phase | null): Cell => names(row.data.states.filter((state) => state.phase === phase).map((state) => state.id), row.config.states)
+const accountOf = (row: Row) => (row.leg?.accountId ? row.config.accounts.find((account) => account.id === row.leg!.accountId) ?? null : null)
+
+/** A moment on the journal's clock: "2026-11-19 16:02". */
+function moment(ms: number | null, zone: string): Cell {
+  if (ms === null) return NO_CELL
+  const clock = journalClock(ms, zone)
+  return text(`${clock.date} ${clockText(clock.minutes)}`)
+}
+
+/** A leg's money, as the journal counts it: something he watched and did not take has none. */
+const netOfRow = (leg: Leg, data: EntryData): number | null => (data.missed ? null : legNet(leg, data)?.cents ?? null)
+
+/** How a leg's net is known, or why it has none. */
+function netBasis(leg: Leg, data: EntryData): string {
+  if (data.missed) return 'not taken'
+  if (leg.status === 'skipped') return 'skipped'
+  if (leg.status === 'copier-missed') return 'copier missed'
+  const net = legNet(leg, data)
+  if (!net) return ''
+  if (net.basis === 'typed') return leg.netFrom === 'split' ? 'split by size' : leg.netFrom === 'file' ? (net.beforeFees ? 'from file, before fees' : 'from file') : 'typed'
+  return net.beforeFees ? 'worked out, before fees' : 'worked out'
+}
+
+/** A run's "4 to 5 trades": a number when it is one, words when it is a range (a spreadsheet reads "4-5" as a date). */
+function tradesInRun(data: EntryData): Cell {
+  if (data.kind !== 'run') return NO_CELL
+  const low = data.tradeCountMin ?? data.tradeCountMax
+  const high = data.tradeCountMax ?? data.tradeCountMin
+  if (low === null || high === null) return NO_CELL
+  return low === high ? count(low) : text(`${low} to ${high}`)
+}
+
+const COLUMNS: ReadonlyArray<readonly [string, (row: Row) => Cell]> = [
+  ['entry id', ({ entry }) => text(entry.id)],
+  ['day', ({ data }) => text(data.day)],
+  ['weekday', ({ data }) => text(WEEKDAYS[weekdayOf(data.day)])],
+  ['kind', ({ data }) => text(data.kind)],
+  ['missed', ({ data }) => yesNo(data.missed)],
+  ['time in', ({ data }) => time(data.kind === 'run' ? data.windowStartMin ?? data.entryMin : data.entryMin)],
+  ['time out', ({ data }) => time(data.kind === 'run' ? data.windowEndMin ?? data.exitMin : data.exitMin)],
+  ['session', ({ data, config }) => {
+    const session = sessionKey(data, config)
+    return session === null ? NO_CELL : text(labelOf('session', session, { config, today: data.day }))
+  }],
+  ['instrument', ({ data, leg }) => text(leg?.instrument ?? data.instrument)],
+  ['direction', ({ data }) => text(data.direction)],
+  ['bias', ({ data }) => text(data.bias)],
+  ['setup', ({ data, config }) => (data.setup === null ? NO_CELL : names([data.setup], config.setups))],
+  ['confluences', ({ data, config }) => text(data.confluences.map((item) => `${item.tf ? `${item.tf} ` : ''}${config.confluences.find((listed) => listed.id === item.id)?.name ?? item.id}`).join('; '))],
+  ['timeframes', ({ data }) => text(data.timeframes.map((item) => item.id).join('; '))],
+  ['in', ({ data }) => decimal(data.entryPrice)],
+  ['stop', ({ data }) => decimal(data.stopPrice)],
+  ['target', ({ data }) => decimal(data.targetPrice)],
+  ['out', ({ data }) => decimal(data.exitPrice)],
+  ['points', ({ data }) => decimal(pointsOf(data))],
+  // Something he watched and did not take has no result of his own, as everywhere in the journal.
+  ['R', ({ data }) => decimal(data.missed ? null : realizedR(data))],
+  ['outcome', ({ data, config }) => text(data.missed ? null : outcomeOf(data, config.profile.breakevenBandR100))],
+  ['trades in run', ({ data }) => tradesInRun(data)],
+  ['winners', ({ data }) => count(data.kind === 'run' ? data.winners : null)],
+  ['losers', ({ data }) => count(data.kind === 'run' ? data.losers : null)],
+  ['account', (row) => (row.leg === null ? NO_CELL : text(row.leg.accountId === null ? 'not named' : accountOf(row)?.name ?? row.leg.accountId))],
+  ['account kind', (row) => text(row.leg === null ? null : row.leg.accountId === null ? row.leg.unnamed?.kind : accountOf(row)?.kind)],
+  ['firm', (row) => text(row.leg === null ? null : row.leg.accountId === null ? row.leg.unnamed?.firm : accountOf(row)?.firm)],
+  ['accounts in row', ({ leg }) => (leg === null ? NO_CELL : count(legAccounts(leg)))],
+  ['contracts', ({ data, leg }) => count(leg === null ? data.contracts : legContracts(leg, data))],
+  ['net', ({ data, leg }) => dollars(leg === null ? null : netOfRow(leg, data))],
+  ['net basis', ({ data, leg }) => (leg === null ? NO_CELL : text(netBasis(leg, data)))],
+  ['fees', ({ leg }) => dollars(leg?.feesCents ?? null)],
+  ['plan followed', ({ data }) => (planOf(data).answered === 0 ? NO_CELL : count(planOf(data).followed))],
+  ['plan answered', ({ data }) => (planOf(data).answered === 0 ? NO_CELL : count(planOf(data).answered))],
+  ['rules broken', ({ data }) => text(data.rules.filter((rule) => rule.answer === 'broken').map((rule) => rule.text).join('; '))],
+  ['mistakes', ({ data, config }) => names(data.mistakes.map((item) => item.id), config.mistakes)],
+  ['states', (row) => statesOf(row, null)],
+  ['states before', (row) => statesOf(row, 'before')],
+  ['states during', (row) => statesOf(row, 'during')],
+  ['states after', (row) => statesOf(row, 'after')],
+  ['take again', ({ data }) => text(data.review.takeAgain === null ? null : TAKE_AGAIN[data.review.takeAgain])],
+  ['model', ({ data }) => yesNo(data.review.model)],
+  ['looked at', ({ data, config }) => moment(data.review.lookedAt, config.profile.timeZone)],
+  ['logged at', ({ data, config }) => moment(data.loggedAt, config.profile.timeZone)],
+  ['pictures', ({ data }) => count(data.shots.length)],
+  ['paragraph', ({ data }) => text(data.rawText)]
+]
+
+export const CSV_COLUMNS: readonly string[] = COLUMNS.map(([name]) => name)
+
+/** The entries given (the ones showing), in their order. Drafts and trashed entries are never written. */
+export function entriesToCsv(entries: readonly Entry[], config: JournalConfig): string {
+  const lines = [CSV_COLUMNS.join(',')]
+  for (const entry of entries) {
+    if (!isLive(entry)) continue
+    const legs: Array<Leg | null> = entry.data.legs.length > 0 ? entry.data.legs : [null]
+    for (const leg of legs) {
+      const row: Row = { entry, data: entry.data, leg, config }
+      lines.push(COLUMNS.map(([, cell]) => write(cell(row))).join(','))
+    }
+  }
+  return BOM + lines.join(CRLF) + CRLF
+}

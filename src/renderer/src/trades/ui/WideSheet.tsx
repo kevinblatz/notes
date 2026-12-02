@@ -1,0 +1,40 @@
+/**
+ * A wide side sheet inside the window (560 px, the full width under 600): the frame of Journal
+ * setup. Like the Settings sheet it traps Tab, closes on Esc or a click beside it, and gives the
+ * keyboard back to where it was. The caller says how it closes; nothing is stored here.
+ */
+import { X } from 'lucide-react'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { IconButton, useFocusTrap } from '../../components/ui'
+import { useEscape } from '../../lib/escape'
+import { useStore } from '../../state/store'
+
+export function WideSheet({ title, onClose, testId, children }: { title: string; onClose: () => void; testId?: string; children: ReactNode }) {
+  const panel = useRef<HTMLDivElement>(null)
+  // Left open behind the Notes tab it holds neither Esc nor Tab: those are the board's then.
+  const shown = useStore((s) => s.tab === 'trades')
+  useEscape(shown, onClose)
+  useFocusTrap(panel, shown)
+  useEffect(() => {
+    panel.current?.querySelector<HTMLElement>('[data-autofocus], button')?.focus({ preventScroll: true })
+  }, [])
+  return (
+    <div
+      className="sheet-layer"
+      data-overlay
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <div ref={panel} className="sheet is-wide" role="dialog" aria-modal="true" aria-label={title} data-testid={testId}>
+        <header className="sheet-head">
+          <h1>{title}</h1>
+          <IconButton label="Close" hint="Esc" onClick={onClose}>
+            <X size={16} />
+          </IconButton>
+        </header>
+        <div className="sheet-body">{children}</div>
+      </div>
+    </div>
+  )
+}

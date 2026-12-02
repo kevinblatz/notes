@@ -1,0 +1,414 @@
+/* Trades drawn on a chart picture (trades/chart/). One SVG over the picture in its own pixels.
+   Washes stay light so the candles read through; strokes keep their width at any zoom. */
+
+.tc {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: var(--font-figure);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+.tc-picture {
+  image-rendering: auto;
+}
+
+/* the zones: the position tool's washes */
+.tc-zone {
+  stroke: none;
+}
+/* a hairline round each zone keeps the box apart from his own drawings on the chart */
+.tc-zone.is-gain {
+  fill: var(--gain);
+  fill-opacity: 0.17;
+  stroke: var(--gain);
+  stroke-opacity: 0.45;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.tc-zone.is-loss {
+  fill: var(--loss);
+  fill-opacity: 0.17;
+  stroke: var(--loss);
+  stroke-opacity: 0.45;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.tc-zone.is-held {
+  fill-opacity: 0.16;
+  stroke: none;
+}
+.tc-zone.is-made {
+  fill-opacity: 0.22;
+}
+.tc-zone.is-held.is-gain,
+.tc-zone.is-made.is-gain {
+  fill: var(--gain);
+}
+.tc-zone.is-held.is-loss,
+.tc-zone.is-made.is-loss {
+  fill: var(--loss);
+}
+.tc-zone.is-held.is-flat,
+.tc-zone.is-made.is-flat {
+  fill: var(--flat);
+}
+.tc-edge {
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  stroke-opacity: 0.75;
+}
+.tc-edge.is-gain {
+  stroke: var(--gain);
+}
+.tc-edge.is-loss {
+  stroke: var(--loss);
+}
+
+/* the lines and the marks, each over a hairline halo in the sheet's colour */
+.tc-halo {
+  fill: none;
+  stroke: var(--sheet);
+  stroke-opacity: 0.7;
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.tc-entry .tc-line {
+  stroke: var(--ink-muted);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.tc-path {
+  fill: none;
+  stroke-width: 1.2;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}
+.tc-exit.is-gain .tc-path,
+.tc-exit.is-gain .tc-ring {
+  stroke: var(--gain);
+}
+.tc-exit.is-loss .tc-path,
+.tc-exit.is-loss .tc-ring {
+  stroke: var(--loss);
+}
+.tc-exit.is-flat .tc-path,
+.tc-exit.is-flat .tc-ring {
+  stroke: var(--flat);
+}
+.tc-ring {
+  fill: var(--sheet);
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+}
+.tc-marker {
+  fill: var(--sheet);
+  stroke: var(--ink);
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  vector-effect: non-scaling-stroke;
+}
+
+/* the number at the entry, as on the day's cards */
+.tc-badge circle {
+  fill: var(--sheet);
+  stroke: var(--ink-soft);
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+}
+.tc-badge text {
+  fill: var(--ink);
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+/* the day view: one trade lifted, the others stay back */
+.tc-trade {
+  transition: opacity 120ms var(--ease);
+}
+.tc-lift {
+  pointer-events: none;
+}
+.tc-trade.is-dimmed {
+  opacity: 0.42;
+}
+.tc-trade.is-link {
+  cursor: var(--cursor-pointer);
+  outline: none;
+}
+.tc-hit {
+  fill: transparent;
+  stroke: none;
+}
+.tc-trade.is-link:focus-visible .tc-hit {
+  stroke: var(--accent);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+/* the tags: filled like the position tool's labels, in tabular figures */
+.tc-tags {
+  pointer-events: none;
+}
+.tc-tag-halo {
+  fill: var(--sheet);
+  fill-opacity: 0.55;
+}
+.tc-tag-back {
+  fill: var(--sheet);
+}
+.tc-tag.is-ink .tc-tag-back {
+  stroke: var(--ink-soft);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.tc-tag text {
+  fill: var(--ink);
+  font-weight: 600;
+  font-feature-settings: 'tnum' 1;
+}
+.tc-tag.is-gain text,
+.tc-tag.is-loss text,
+.tc-tag.is-flat text {
+  fill: var(--sheet);
+}
+.tc-tag.is-gain .tc-tag-back {
+  fill: var(--gain);
+}
+.tc-tag.is-loss .tc-tag-back {
+  fill: var(--loss);
+}
+.tc-tag.is-flat .tc-tag-back {
+  fill: var(--flat);
+}
+
+/* a drawing that opens large */
+.tc-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--sheet);
+  cursor: var(--cursor-zoom-in);
+}
+.tc-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tc-trade {
+    transition: none;
+  }
+}
+
+/* ------------------------------------------------------------------ Set the scales by hand */
+
+.hf-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  background: var(--ground);
+}
+.hf-stage {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  padding: 14px;
+}
+.hf-stage > .viewer {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.hf-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 22px 20px;
+  overflow-y: auto;
+  border-left: 1px solid var(--line);
+  background: var(--sheet);
+}
+.hf-title {
+  margin: 0;
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 650;
+}
+.hf-how {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.hf-group {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.hf-group legend {
+  margin-bottom: 6px;
+  padding: 0;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.hf-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.hf-badge {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+.hf-input,
+.hf-select {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--ground);
+  color: var(--ink);
+  font: inherit;
+  font-family: var(--font-figure);
+  font-variant-numeric: tabular-nums;
+}
+.hf-input:focus-visible,
+.hf-select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+  border-color: transparent;
+}
+.hf-input[aria-invalid='true'] {
+  border-color: var(--loss);
+}
+.hf-clock {
+  display: grid;
+  gap: 6px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.hf-status {
+  margin: 0;
+  color: var(--ink-faint);
+  font-size: 13px;
+}
+.hf-status.is-set {
+  color: var(--ink-soft);
+}
+.hf-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: auto;
+}
+
+/* the lines he moves */
+.hf-line {
+  cursor: var(--cursor-grab);
+  outline: none;
+}
+.hf-line.is-time {
+  cursor: var(--cursor-grab);
+}
+.hf-line:active {
+  cursor: var(--cursor-grabbing);
+}
+.hf-hit {
+  fill: transparent;
+}
+.hf-rule {
+  stroke: var(--accent);
+  stroke-width: 1.4;
+  vector-effect: non-scaling-stroke;
+}
+.hf-line:focus-visible .hf-rule {
+  stroke-width: 2.4;
+}
+.hf-line:focus-visible .hf-hit {
+  fill: var(--accent-wash);
+}
+.hf-grip circle {
+  fill: var(--accent);
+  stroke: var(--sheet);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.hf-grip text {
+  fill: var(--accent-ink);
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+@media (max-width: 760px) {
+  .hf-layer {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(220px, 1fr) auto;
+  }
+  .hf-panel {
+    max-height: 52vh;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .hf-how {
+    display: none;
+  }
+}
+
+/* the lifted copy adds a touch of wash, never a second full one */
+.tc-lift .tc-zone {
+  fill-opacity: 0.07;
+}
+
+/* ------------------------------------------------------------------ the drawn trade elsewhere */
+
+.study-drawn {
+  margin: 0;
+}
+/* as large as the column allows, never taller than most of the window, at the crop's own shape */
+.study-drawn .tc {
+  width: min(100%, calc(62vh * var(--tc-ratio, 1.6)));
+  height: auto;
+  margin: 0 auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.compare-drawn {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--sheet);
+}
+.compare-drawn.tc {
+  height: auto;
+}
+.log-tile-drawn.tc {
+  height: 100%;
+}
+.trade-thumb .tc {
+  pointer-events: none;
+}

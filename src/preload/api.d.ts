@@ -1,0 +1,113 @@
+import type { HotkeyId } from '@shared/hotkeys'
+import type { ImportFileInfo, WindowAction } from '@shared/ipc'
+import type { CreateEntryInput, Entry, JournalConfig, JournalSnapshot, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
+import type {
+  AttachmentMeta,
+  BoardLayout,
+  CreateNoteInput,
+  CreateNoteResult,
+  CsvExportResult,
+  EditCommand,
+  EntryRestoreResult,
+  EntryTrashResult,
+  ExportResult,
+  HotkeyStatus,
+  HotkeyStatuses,
+  ImportImageInput,
+  ImportMode,
+  ImportPreview,
+  ImportResult,
+  LayoutResult,
+  MainEvents,
+  Preferences,
+  RestoreResult,
+  SaveNoteInput,
+  SaveNoteResult,
+  SessionLogResult,
+  ShortcutStatus,
+  Snapshot,
+  TrashEntry,
+  WindowStatus
+} from '@shared/types'
+
+/** The complete surface the window can use. Everything else stays in the main process. */
+export interface TnApi {
+  loadSnapshot(): Promise<Snapshot>
+  createNote(input: CreateNoteInput): Promise<CreateNoteResult>
+  saveNote(input: SaveNoteInput): Promise<SaveNoteResult>
+  discardNote(id: string): Promise<LayoutResult & { discarded: boolean }>
+  trashNote(id: string): Promise<LayoutResult>
+  restoreNote(id: string): Promise<RestoreResult | null>
+  /** Everything in Trash, notes and journal entries together, newest first. */
+  listTrash(): Promise<TrashEntry[]>
+  /** Delete from Trash for good. The ids may name notes, journal entries or both. */
+  purge(ids: string[] | 'all'): Promise<LayoutResult>
+  saveLayout(layout: BoardLayout): Promise<BoardLayout>
+  setPins(ids: string[]): Promise<string[]>
+  importImage(input: ImportImageInput): Promise<AttachmentMeta>
+  setPreferences(patch: Partial<Preferences>): Promise<Preferences>
+  setShortcut(accelerator: string): Promise<{ status: ShortcutStatus; accepted: boolean }>
+  /** Release every global hotkey while a new combination is recorded (false: take them back). */
+  suspendShortcut(flag: boolean): Promise<ShortcutStatus>
+  /** Give a hotkey a new combination. One another hotkey of this app had is taken from it (`takenFrom`). */
+  setHotkey(id: HotkeyId, accelerator: string): Promise<{ status: HotkeyStatus; accepted: boolean; takenFrom: HotkeyId[]; statuses: HotkeyStatuses }>
+  setHotkeyEnabled(id: HotkeyId, enabled: boolean): Promise<{ status: HotkeyStatus; accepted: boolean; statuses: HotkeyStatuses }>
+  /** Quick note or the risk calculator is closed: the main process gives the keyboard back to where it was. */
+  endTyping(token: number): void
+  /** Today's session log for the local day of `at`, created at the top of the board if there is none. */
+  ensureSessionLog(at: number): Promise<SessionLogResult>
+  /** Put a contract count from the risk calculator on the clipboard, as plain text. */
+  copyContracts(count: number): Promise<void>
+  windowAction(action: WindowAction): Promise<WindowStatus>
+  setSession(openNoteId: string | null): Promise<void>
+  exportBackup(): Promise<ExportResult>
+  inspectBackup(): Promise<ImportPreview | { error: string } | null>
+  runImport(token: string, mode: ImportMode): Promise<ImportResult>
+  /**
+   * Every live journal entry (drafts and day records included) and the journal's config. Asked for on
+   * first use of the Trades tab. `zone` is this computer's clock: a new journal starts on it.
+   */
+  loadJournal(zone?: string): Promise<JournalSnapshot>
+  /** Store the config. An account an entry still has a leg on is kept and named in `keptAccountIds`. */
+  saveJournalConfig(config: JournalConfig): Promise<SaveConfigResult>
+  /** Store a new entry under an id made here (crypto.randomUUID()). The data comes back as stored. */
+  createEntry(input: CreateEntryInput): Promise<{ entry: Entry }>
+  /** Save an entry on the revision the edit was based on: `stale` brings the stored entry, `missing` means gone or in Trash. */
+  saveEntry(input: SaveEntryInput): Promise<SaveEntryResult>
+  trashEntry(id: string): Promise<EntryTrashResult>
+  /** Null when there is no such entry in Trash. */
+  restoreEntry(id: string): Promise<EntryRestoreResult | null>
+  /** Delete the box's unsent draft for good, only when it is a draft with no words and no picture. */
+  discardEntry(id: string): Promise<{ discarded: boolean }>
+  /**
+   * The copier's exports in the Downloads folder: `.csv` files of the last two days whose first line is a
+   * known export's header, newest first. Looked up when asked, never watched. No path crosses over.
+   */
+  listImportFiles(): Promise<ImportFileInfo[]>
+  /** The text of one of those files, by the id the listing gave; null when it is not one of them or is gone. */
+  readImportFile(id: string): Promise<{ name: string; text: string } | null>
+  /** Write CSV text to a file the user picks in a save dialog. Rejects when the file cannot be written. */
+  exportJournalCsv(text: string, suggestedName: string): Promise<CsvExportResult>
+  openExternal(url: string): Promise<boolean>
+  openDataFolder(): Promise<boolean>
+  showInFolder(path: string): Promise<void>
+  edit(command: EditCommand): Promise<void>
+  /** Answer a flush request: `saved` is false when the pending edit could not be written. */
+  flushDone(token: string, saved: boolean): void
+  /** Tell the main process whether the open note holds writing that is not stored yet. */
+  reportUnsaved(unsaved: boolean): void
+  /** Tell the main process the pointer came onto the page or left it ("solid while I use it"). */
+  reportPointer(inside: boolean): void
+  /**
+   * Show this window opacity right away, without storing it, because the user is adjusting it
+   * (it wins over "solid while I use it" so they can see what they pick). Null ends the preview.
+   */
+  previewOpacity(value: number | null): void
+  on<K extends keyof MainEvents>(name: K, listener: (payload: MainEvents[K]) => void): () => void
+}
+
+declare global {
+  interface Window {
+    tn: TnApi
+  }
+}
