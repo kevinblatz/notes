@@ -176,6 +176,12 @@ export interface PlannedEntry {
 export interface ImportPlan {
   /** In time order. */
   entries: PlannedEntry[]
+  /**
+   * His trades of those days that the files do not hold, on accounts they had only by default (or
+   * none): they take the accounts the file's trades that day were on. Written with the entries,
+   * in the same step, for each day Import writes.
+   */
+  alongside: Array<{ entryId: string; day: DayKey; before: EntryData; data: EntryData }>
   /** The platform accounts in the files, and the journal account each belongs to (through Account.platformIds); null: not known yet. */
   accounts: Array<{ name: string; accountId: string | null; trades: number }>
   days: DayKey[]

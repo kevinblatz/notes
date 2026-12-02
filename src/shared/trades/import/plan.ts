@@ -384,6 +384,33 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
   }
   planned.sort((a, b) => leadOf(a.trades).tIn - leadOf(b.trades).tIn || (leadOf(a.trades).account < leadOf(b.trades).account ? -1 : 1))
 
+  // ---- his trades of those days the file does not hold
+
+  // A trade of his on a day the file brings, on accounts it had only by default (a trade made from
+  // his words gets the run's, or the day's other trades', DAY.md 4.2) or on none: the day's
+  // accounts are the ones the file's trades were on, so it takes them, by default still, no size
+  // and no money (the trade's own size and prices work it out). Whichever order he imports and
+  // splits in, the day ends the same.
+  const alongside: ImportPlan['alongside'] = []
+  const inPlan = new Set(planned.map((item) => item.entryId).filter((id): id is string => id !== null))
+  for (const day of new Set(planned.map((item) => item.day))) {
+    const accounts: string[] = []
+    for (const item of planned) {
+      if (item.day !== day) continue
+      for (const leg of item.data.legs) if (leg.status === 'taken' && leg.accountId !== null && !accounts.includes(leg.accountId)) accounts.push(leg.accountId)
+    }
+    if (accounts.length === 0) continue
+    for (const entry of entries) {
+      const data = entry.data
+      if (inPlan.has(entry.id) || data.imported || data.kind !== 'trade' || data.missed || data.day !== day || data.entryPrice === null) continue
+      if (!data.legs.every((leg) => leg.origin?.from === 'default' && leg.status === 'taken' && leg.netCents === null)) continue
+      const now = data.legs.map((leg) => (leg.contracts === null && leg.instrument === null ? leg.accountId : null))
+      if (now.length === accounts.length && now.every((id, index) => id === accounts[index])) continue
+      const legs = accounts.map((accountId) => ({ id: options.newId(), accountId, unnamed: null, contracts: null, instrument: null, status: 'taken' as const, netCents: null, netFrom: null, feesCents: null, origin: { from: 'default' as const } }))
+      alongside.push({ entryId: entry.id, day, before: data, data: { ...data, legs } })
+    }
+  }
+
   // ---- the sheet's own lines
 
   const counts: Record<ImportAction, number> = { new: 0, fills: 0, joins: 0, refresh: 0, same: 0 }
@@ -427,5 +454,5 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
   }
 
   const starts = files.map((file) => file.completeFrom).filter((moment): moment is number => moment !== null)
-  return { entries: planned, accounts, days: [...new Set(planned.map((item) => item.day))].sort(), counts, totals, warnings, completeFrom: starts.length === 0 ? null : Math.max(...starts) }
+  return { entries: planned, alongside, accounts, days: [...new Set(planned.map((item) => item.day))].sort(), counts, totals, warnings, completeFrom: starts.length === 0 ? null : Math.max(...starts) }
 }

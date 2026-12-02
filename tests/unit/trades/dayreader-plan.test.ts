@@ -67,8 +67,8 @@ describe('planDay', () => {
       expect([made.draft, made.day, made.instrument, made.missed]).toEqual([false, cut.day, 'MES', false])
       // His own: no origin on any number the words gave, so no later reading overwrites it.
       for (const field of ['direction', 'contracts', 'entryPrice', 'exitPrice', 'entryMin', 'exitMin', 'instrument', 'day'] as const) expect(made.origins[field], field).toBeUndefined()
-      // The accounts of the day's other trades, no money typed: the money is worked out.
-      expect(made.legs.map((one) => [one.accountId, one.contracts, one.status, one.netCents, one.netFrom, one.origin])).toEqual([['acct-eval-1', null, 'taken', null, null, undefined], ['acct-pa-1', null, 'taken', null, null, undefined]])
+      // The accounts of the day's other trades, by default, no money typed: the money is worked out.
+      expect(made.legs.map((one) => [one.accountId, one.contracts, one.status, one.netCents, one.netFrom, one.origin])).toEqual([['acct-eval-1', null, 'taken', null, null, { from: 'default' }], ['acct-pa-1', null, 'taken', null, null, { from: 'default' }]])
       expect(made.imported ?? null).toBeNull()
     }
     // Short 5 MES from 6712.25 to 6716.00: 3.75 points against him at $5 a point.

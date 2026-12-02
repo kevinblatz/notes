@@ -643,6 +643,27 @@ describe('a trade he typed himself', () => {
     expect(planImport([file(day())], { entries: [fromRun([leg('l1', 'acct-eval-1', { contracts: 8, netCents: 54000, netFrom: 'typed' })])], config: solo }, options()).entries[0]!.data.legs.map((l) => [l.accountId, l.contracts, l.netCents])).toEqual([['acct-eval-1', 1, 14000]])
   })
 
+  it('gives a trade of that day the file does not hold, on accounts it had only by default, the accounts the file brings', () => {
+    const solo = config()
+    // Made from his words when an old run was split: In and Out his, the run's account by default, no size on it.
+    const earlier = typed({ entryMin: 9 * 60 + 20, entryPrice: 736575, exitPrice: 737450, direction: 'short', contracts: 8, legs: [leg('l1', 'acct-own', { origin: { from: 'default' } })] })
+    const bare = typed({ entryMin: 9 * 60 + 22, entryPrice: 736500, exitPrice: 736600, direction: 'short', contracts: 8, legs: [] })
+    const his = typed({ entryMin: 9 * 60 + 24, entryPrice: 736000, exitPrice: 736100, direction: 'short', contracts: 8, legs: [leg('l2', 'acct-ts-1', { netCents: 5000, netFrom: 'typed' })] })
+    const two = [...day(A1), ...day(A2)]
+    const plan = planImport([file(two)], { entries: [earlier, bare, his], config: solo }, options())
+    expect(plan.counts.new).toBe(3)
+    expect(plan.alongside.map((item) => [item.entryId, item.day, item.before === earlier.data || item.before === bare.data])).toEqual([[earlier.id, DAY, true], [bare.id, DAY, true]])
+    for (const item of plan.alongside) {
+      expect(item.data.legs.map((l) => [l.accountId, l.contracts, l.netCents, l.status, l.origin])).toEqual([['acct-eval-1', null, null, 'taken', { from: 'default' }], ['acct-eval-2', null, null, 'taken', { from: 'default' }]])
+      // Nothing else of the trade changes.
+      expect({ ...item.data, legs: [] }).toEqual({ ...item.before, legs: [] })
+    }
+    // Then the same file again changes nothing.
+    const entries = applied([earlier, bare, his], plan).map((e) => ({ ...e, data: plan.alongside.find((item) => item.entryId === e.id)?.data ?? e.data }))
+    const again = planImport([file(two)], { entries, config: solo }, options())
+    expect([again.counts.same, again.alongside]).toEqual([3, []])
+  })
+
   it('keeps a stop he gave when the file has none, and takes the file’s when it has one', () => {
     const usual = config((c) => (c.profile.usualStop = { sp: 1000, nq: null }))
     const said = typed({ stopDistance: 800, origins: { stopDistance: { from: 'words', key: 'stopDistance:8' } }, r: null })

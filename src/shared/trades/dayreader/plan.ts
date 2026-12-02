@@ -50,7 +50,7 @@ export function planDay(reading: DayReading, text: string, input: DayPlanInput, 
         forDay.push(piece.text)
         continue
       }
-      plan.create.push(numbersTell(oneTrade(read(entryFromWords(made, piece, input, options)), config, apply), config, apply))
+      plan.create.push(withDayAccounts(numbersTell(oneTrade(read(entryFromWords(made, piece, input, options)), config, apply), config, apply), input, options))
       counts.made++
     }
   }
@@ -102,15 +102,16 @@ function oneTrade(data: EntryData, config: JournalConfig, apply: { newId: () => 
   return next.kind === 'trade' ? next : setByHand(next, 'kind', 'trade', config, apply)
 }
 
-/** A trade the journal does not have, from his words: the numbers are his own (no origin), nothing is carried over. */
-function entryFromWords(made: WordTrade, piece: DayPiece, input: DayPlanInput, options: DayPlanOptions): EntryData {
+/**
+ * The accounts of the day's other trades (else of the run these words are split from) on a trade
+ * made from words that names none of its own: who took it, by default, no money typed and no
+ * size. The trade's own size decides each leg's; with no size said, no money is worked out rather
+ * than money at a size nobody said. By default, not his: a file that holds the trade puts its own
+ * accounts in their place, and one that brings the day's accounts gives them to it (import/plan.ts).
+ */
+function withDayAccounts(data: EntryData, input: DayPlanInput, options: DayPlanOptions): EntryData {
   const { config, context } = input
-  const apply = { newId: options.newId }
-  let data = newEntryData(options.now, config, null, apply)
-  data = { ...data, draft: false, kind: 'trade', day: context.day, legs: [], contracts: null, origins: {}, rawText: piece.text }
-  // The accounts of the day's other trades (else of the run these words are split from): who took
-  // it, no money typed and no size. The trade's own size decides each leg's; with no size said, no
-  // money is worked out rather than money at a size nobody said.
+  if (data.legs.some((leg) => leg.origin?.from !== 'default')) return data
   const source = input.entries
     .filter((entry) => entry.deletedAt === null && !entry.data.draft && entry.data.kind === 'trade' && !entry.data.missed && entry.data.day === context.day && entry.data.legs.some((leg) => leg.status === 'taken'))
     .sort((a, b) => (a.data.entryMin ?? 1440) - (b.data.entryMin ?? 1440) || a.createdAt - b.createdAt)[0] ?? input.accountsFrom ?? null
@@ -119,9 +120,17 @@ function entryFromWords(made: WordTrade, piece: DayPiece, input: DayPlanInput, o
     if (leg.status !== 'taken') continue
     if (leg.accountId !== null && !config.accounts.some((account) => account.id === leg.accountId && !account.archived)) continue
     if (leg.accountId === null && (!leg.unnamed || leg.unnamed.count < 1)) continue
-    legs.push({ id: options.newId(), accountId: leg.accountId, unnamed: leg.unnamed ? { ...leg.unnamed } : null, contracts: null, instrument: leg.instrument, status: 'taken', netCents: null, netFrom: null, feesCents: null })
+    legs.push({ id: options.newId(), accountId: leg.accountId, unnamed: leg.unnamed ? { ...leg.unnamed } : null, contracts: null, instrument: leg.instrument, status: 'taken', netCents: null, netFrom: null, feesCents: null, origin: { from: 'default' } })
   }
-  if (legs.length > 0) data = setByHand(data, 'legs', legs, config, apply)
+  return legs.length === 0 ? data : { ...data, legs }
+}
+
+/** A trade the journal does not have, from his words: the numbers are his own (no origin), nothing is carried over. */
+function entryFromWords(made: WordTrade, piece: DayPiece, input: DayPlanInput, options: DayPlanOptions): EntryData {
+  const { config, context } = input
+  const apply = { newId: options.newId }
+  let data = newEntryData(options.now, config, null, apply)
+  data = { ...data, draft: false, kind: 'trade', day: context.day, legs: [], contracts: null, origins: {}, rawText: piece.text }
   if (context.instrument !== null) data = setByHand(data, 'instrument', context.instrument, config, apply)
   if (made.direction !== null) data = setByHand(data, 'direction', made.direction, config, apply)
   if (made.contracts !== null) data = setByHand(data, 'contracts', made.contracts, config, apply)
