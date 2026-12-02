@@ -1,21 +1,19 @@
 /**
- * The Calendar, the day page and Stats (spec 6.5, 6.6, 4.1), on the sample journal (trades-seed.ts,
- * made up, ending Friday 27 November 2026) and on small made-up journals for the tiers.
+ * Stats (spec 6.6, 4.1), on the sample journal (trades-seed.ts, made up, ending Friday 27
+ * November 2026) and on small made-up journals for the tiers. (The calendar and the day page
+ * have their own file since the day rebuild: trades-day.spec.ts.)
  *
  * Every figure shown is checked against the pure modules on the same entries as stored
- * (query.ts summarize, stats.ts computeOverview / breakdown / processMatrix); what the views
- * write (the tint, the review in the session log) is checked as stored.
+ * (query.ts summarize, stats.ts computeOverview / breakdown / processMatrix).
  */
 import type { ElectronApplication, Page } from '@playwright/test'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { filterEntries, queryContext, summarize, type QueryContext } from '@shared/trades/query'
 import { breakdown, computeOverview, processMatrix } from '@shared/trades/stats'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
-import { entriesByCell, monthOf } from '../../src/renderer/src/trades/calendar/month'
 import { money, r as rText } from '../../src/renderer/src/trades/format'
 import { percent, ratio, wholeDollars } from '../../src/renderer/src/trades/stats/figures'
 import { expect, test } from './fixtures'
-import { storedNotes } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched } from './launch'
 import { FRIDAY, FRIDAY_MORNING, blankEntry, legOf, logRows, noSidewaysScroll, openTrades, scoredTrade, seedJournal, storedConfig, storedLog, type JournalHandle } from './trades-helpers'
 import { sampleConfig, sampleEntries } from './trades-seed'
@@ -59,17 +57,6 @@ const cell = (page: Page, day: string) => page.locator(`[data-testid="calendar-d
 const tile = (page: Page, id: string) => page.getByTestId(`tile-${id}`)
 const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-/** What a cell shows: its marks in order and its net. */
-const cellFacts = (page: Page) =>
-  page.getByTestId('calendar-day').evaluateAll((cells) =>
-    cells.map((element) => ({
-      day: (element as HTMLElement).dataset.day ?? '',
-      marks: Array.from(element.querySelectorAll('.tape .mark')).map((mark) => mark.getAttribute('data-mark')),
-      net: element.querySelector('.cal-net')?.textContent ?? '',
-      log: element.querySelector('.cal-log') !== null
-    }))
-  )
-
 /** Timers, frames and animations the page asks for while nothing happens. */
 async function idleFor(page: Page, ms = 1500): Promise<{ setInterval: number; setTimeout: number; requestAnimationFrame: number; animations: number }> {
   await page.evaluate(() => {
@@ -98,160 +85,6 @@ async function idleFor(page: Page, ms = 1500): Promise<{ setInterval: number; se
     }
   })
 }
-
-// ---------------------------------------------------------------- the calendar
-
-test('the November grid: every cell and week equal to query.ts on the same entries; Thanksgiving empty; Sunday evening on Monday', async () => {
-  // A trade dated Sunday 22 November at 19:10 on the journal's clock belongs to Monday the 23rd.
-  const sunday = scoredTrade('sunday evening globex long', 100, 5_000, { day: '2026-11-22', entryMin: 19 * 60 + 10, loggedAt: Date.UTC(2026, 10, 23, 0, 30) })
-  const { app, page } = await withSample([sunday])
-  await view(page, 'calendar')
-  await expect(page.getByTestId('calendar-month')).toHaveText('November 2026')
-
-  const { entries, ctx, config } = await stored(app)
-  const scope = filterEntries(entries, { ...config.ui.lens, period: { type: 'all' } }, ctx)
-  const month = monthOf('2026-11', entriesByCell(scope), ctx)
-  const shown = await cellFacts(page)
-  const expected = month.weeks.flatMap((week) => week.days).map((day) => ({
-    day: day.day,
-    marks: day.marks.map((mark) => mark.mark),
-    net: day.summary.netEntries > 0 ? money(day.summary.net)! : '',
-    log: false
-  }))
-  expect(shown).toEqual(expected)
-  // The same nets straight from summarize, by the entries' own days.
-  const wed = entries.filter((entry) => entry.data.day === '2026-11-25')
-  expect(shown.find((item) => item.day === '2026-11-25')!.net).toBe(money(summarize(wed, ctx).net))
-
-  // Thanksgiving: nothing logged, nothing drawn.
-  await expect(cell(page, '2026-11-26').locator('.mark')).toHaveCount(0)
-  await expect(cell(page, '2026-11-26').locator('.cal-net')).toHaveCount(0)
-  // Sunday evening is on Monday the 23rd: three marks there, the Sunday one first in time.
-  const monday = shown.find((item) => item.day === '2026-11-23')!
-  expect(monday.marks).toHaveLength(3)
-  expect(monday.net).toBe(money(summarize(entries.filter((entry) => entry.data.day === '2026-11-23' || entry.data.day === '2026-11-22'), ctx).net))
-
-  // The week column: net, entries, W L BE.
-  const weeks = page.getByTestId('calendar-week')
-  await expect(weeks).toHaveCount(month.weeks.length)
-  for (const [index, week] of month.weeks.entries()) {
-    const text = (await weeks.nth(index).textContent()) ?? ''
-    if (week.summary.entries === 0) {
-      expect(text).toBe('')
-      continue
-    }
-    expect(text).toContain(money(week.summary.net)!)
-    expect(text).toContain(`${week.summary.entries} ${week.summary.entries === 1 ? 'entry' : 'entries'}`)
-    expect(text).toContain(`${week.summary.wins}W ${week.summary.losses}L`)
-  }
-})
-
-test('paging by month with ‹ › and Today; a month with nothing says so; the tint is stored and washes stay off the text', async () => {
-  const { app, page } = await withSample()
-  await view(page, 'calendar')
-  await page.getByTestId('calendar-previous').click()
-  await expect(page.getByTestId('calendar-month')).toHaveText('October 2026')
-  await expect(cell(page, '2026-10-19').locator('.mark')).toHaveCount(2)
-  await expect(page.getByTestId('calendar-empty')).toHaveCount(0)
-  await page.getByTestId('calendar-next').click()
-  await page.getByTestId('calendar-next').click()
-  await expect(page.getByTestId('calendar-month')).toHaveText('December 2026')
-  await expect(page.getByTestId('calendar-empty')).toHaveText('Nothing logged in December.')
-  await page.getByTestId('calendar-today').click()
-  await expect(page.getByTestId('calendar-month')).toHaveText('November 2026')
-  await expect(cell(page, FRIDAY)).toHaveAttribute('tabindex', '0')
-
-  // Money tint: the losing Monday 2 November at its deepest, the text in ink.
-  await expect(cell(page, '2026-11-02')).toHaveAttribute('data-tint', 'loss-3')
-  await expect(cell(page, '2026-11-26')).not.toHaveAttribute('data-tint', /.+/)
-  const ink = await page.evaluate(() => getComputedStyle(document.querySelector('.trades')!).getPropertyValue('--ink').trim())
-  const netColour = await cell(page, '2026-11-02').locator('.cal-net').evaluate((element) => getComputedStyle(element).color)
-  const probe = await page.evaluate((value) => {
-    const span = document.createElement('span')
-    span.style.color = value
-    document.body.append(span)
-    const colour = getComputedStyle(span).color
-    span.remove()
-    return colour
-  }, ink)
-  expect(netColour).toBe(probe)
-
-  await page.getByRole('radiogroup', { name: 'Tint' }).getByRole('radio', { name: 'Plan' }).click()
-  await expect(cell(page, '2026-11-02')).not.toHaveAttribute('data-tint', /.+/)
-  await expect(cell(page, '2026-11-09')).toHaveAttribute('data-tint', 'plan-3')
-  await expect.poll(async () => (await storedConfig(app)).ui.calendarTint).toBe('plan')
-})
-
-test('a day: the pane beside the grid from 1180 px, the day page below; its entries open; the session log and Review this day, saved once', async () => {
-  const { app, page } = await withSample([], { width: 1280, height: 900 })
-  await view(page, 'calendar')
-  await cell(page, '2026-11-25').click()
-  const pane = page.getByTestId('calendar-day-pane')
-  await expect(pane).toHaveAttribute('data-day', '2026-11-25')
-  await expect(pane.getByTestId('day-entry')).toHaveCount(2)
-  await expect(page.getByTestId('day-page')).toHaveCount(0)
-  await pane.getByTestId('calendar-open-day').click()
-  await expect(page.getByTestId('day-page')).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(page.getByTestId('day-page')).toHaveCount(0)
-
-  await setWindowSize(app, page, 680, 900)
-  await expect(pane).toHaveCount(0)
-  await cell(page, FRIDAY).click()
-  const day = page.getByTestId('day-page')
-  await expect(day).toBeVisible()
-  // His name, once, on the day page's heading.
-  await expect(day.locator('.day-heading')).toHaveText('Kev’s dayFriday, November 27')
-  const { entries, ctx } = await stored(app)
-  const friday = entries.filter((entry) => entry.data.day === FRIDAY)
-  await expect(day.getByTestId('day-counts')).toHaveText(`${friday.length} entries · 1W 1L`)
-  await expect(day.getByTestId('day-facts')).toContainText(money(summarize(friday, ctx).net)!)
-  await expect(day.getByTestId('day-session-log')).toContainText('No session log this day.')
-
-  // Its entries open their page; Back returns to the day.
-  await day.getByTestId('day-entry').first().click()
-  await expect(page.getByTestId('entry-page')).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(day).toBeVisible()
-
-  // Review this day: waits behind its button; saving writes the answers under "Review" in that day's session log.
-  await expect(day.getByTestId('day-review-form')).toHaveCount(0)
-  await day.getByTestId('day-review-open').click()
-  await expect(day.getByTestId('day-review-1')).toBeFocused()
-  await day.getByTestId('day-review-1').fill('Waited for the retrace on the first one.')
-  await day.getByTestId('day-review-3').fill('Done after the first winner.')
-  await day.getByTestId('day-review-save').click()
-  await expect(day.getByTestId('day-review-answers')).toContainText('Waited for the retrace on the first one.')
-  await expect(day.getByTestId('day-review-open')).toBeFocused()
-
-  const logOf = async () => {
-    const notes = await storedNotes(app)
-    return notes.filter((note) => /^Session log/.test(note.title ?? ''))
-  }
-  await expect.poll(async () => (await logOf()).length).toBe(1)
-  const reviewCount = (content: unknown): number => JSON.stringify(content).split('"text":"Review"').length - 1
-  let [log] = await logOf()
-  expect(reviewCount(log!.content)).toBe(1)
-  expect(log!.plainText).toContain('What did I do well?')
-  expect(log!.plainText).toContain('Waited for the retrace on the first one.')
-  expect(log!.plainText).not.toContain('What would I do differently?')
-  expect(log!.plainText).toContain('Done after the first winner.')
-
-  // Saving again replaces it: still one Review, the new words in it.
-  await day.getByTestId('day-review-open').click()
-  await expect(day.getByTestId('day-review-1')).toHaveValue('Waited for the retrace on the first one.')
-  await day.getByTestId('day-review-2').fill('Respect the bias.')
-  await day.getByTestId('day-review-save').click()
-  await expect(day.getByTestId('day-review-answers')).toContainText('Respect the bias.')
-  await expect.poll(async () => (await logOf())[0]?.plainText ?? '').toContain('Respect the bias.')
-  ;[log] = await logOf()
-  expect(await logOf()).toHaveLength(1)
-  expect(reviewCount(log!.content)).toBe(1)
-
-  // Back on the grid the day has its session-log sign.
-  await page.keyboard.press('Escape')
-  await expect(cell(page, FRIDAY).getByTestId('calendar-log-sign')).toHaveCount(1)
-})
 
 // ---------------------------------------------------------------- stats: tiers and figures
 
@@ -439,31 +272,10 @@ test('nothing left running on any page: no interval, no frame loop, no animation
   }
 })
 
-test('1280, 680 and 420 px: no sideways scroll on the calendar, the day page or any Stats page; three themes', async () => {
+test('1280, 680 and 420 px: no sideways scroll on any Stats page; three themes', async () => {
   const { app, page } = await withSample([], { width: 1280, height: 900 })
   for (const width of [1280, 680, 420]) {
     await setWindowSize(app, page, width, 900)
-    await view(page, 'calendar')
-    await expect(page.getByTestId('calendar')).toBeVisible()
-    expect(await noSidewaysScroll(page), `calendar at ${width}`).toEqual([])
-    if (width >= 1180) {
-      await cell(page, '2026-11-25').click()
-      await expect(page.getByTestId('calendar-day-pane')).toBeVisible()
-      expect(await noSidewaysScroll(page), `pane at ${width}`).toEqual([])
-      await page.getByTestId('calendar-open-day').click()
-    } else {
-      await cell(page, '2026-11-25').click()
-    }
-    await expect(page.getByTestId('day-page')).toBeVisible()
-    expect(await noSidewaysScroll(page), `day page at ${width}`).toEqual([])
-    // "Review this day" starts at the column's left edge, like the words above it.
-    const [textLeft, columnLeft] = await page.getByTestId('day-page').getByTestId('day-review-open').evaluate((element) => {
-      const range = document.createRange()
-      range.selectNodeContents(element)
-      return [Math.round(range.getBoundingClientRect().left), Math.round(element.parentElement!.getBoundingClientRect().left)]
-    })
-    expect(Math.abs(textLeft - columnLeft), `review button at ${width}`).toBeLessThanOrEqual(1)
-    await page.keyboard.press('Escape')
     await view(page, 'stats')
     const rights: number[] = []
     for (const key of ['overview', 'edge', 'process', 'accounts'] as const) {
@@ -501,26 +313,6 @@ test('1280, 680 and 420 px: no sideways scroll on the calendar, the day page or 
     await page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: theme }).click()
     await page.keyboard.press('Escape')
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme.toLowerCase())
-    await view(page, 'calendar')
-    await expect(cell(page, '2026-11-02')).toHaveAttribute('data-tint', 'loss-3')
-    // The wash is a token, and the text on it stays in ink.
-    const [background, ink, net] = await cell(page, '2026-11-02').evaluate((element) => [getComputedStyle(element).backgroundImage, getComputedStyle(element).getPropertyValue('--ink'), getComputedStyle(element.querySelector('.cal-net')!).color])
-    expect(background).toContain('gradient')
-    expect(ink.trim()).not.toBe('')
-    expect(net).not.toBe('')
-    // A day with nothing logged (Thanksgiving) is the quietest cell: never brighter than the sheet, in Paper recessed below it.
-    await expect(cell(page, '2026-11-26')).toHaveClass(/is-empty/)
-    const [empty, sheet] = await cell(page, '2026-11-26').evaluate((element) => {
-      const probe = document.createElement('span')
-      probe.style.color = 'var(--sheet)'
-      element.append(probe)
-      const sheetColor = getComputedStyle(probe).color
-      probe.remove()
-      const light = (color: string): number => (color.match(/[\d.]+/g) ?? []).slice(0, 3).reduce((sum, value) => sum + Number(value), 0)
-      return [light(getComputedStyle(element).backgroundColor), light(sheetColor)]
-    })
-    if (theme === 'Paper') expect(empty).toBeLessThan(sheet)
-    else expect(empty).toBe(sheet)
     await view(page, 'stats')
     await page.getByTestId('stats-tab-overview').click()
     await expect(page.getByTestId('chart-equity').locator('.chart-line')).toHaveCount(1)
@@ -529,50 +321,8 @@ test('1280, 680 and 420 px: no sideways scroll on the calendar, the day page or 
   }
 })
 
-test('keyboard only: the grid by arrows and PageUp / PageDown, a day by Enter, a review by keys, Stats pages by arrows', async () => {
+test('keyboard only: Stats pages by arrows, a row and a day column by Enter', async () => {
   const { app, page } = await withSample()
-  await page.getByTestId('trades-tab-calendar').focus()
-  await page.keyboard.press('Enter')
-  await expect(page.getByTestId('calendar')).toBeVisible()
-  // The grid is one Tab stop and starts on today.
-  await cell(page, FRIDAY).focus()
-  await expect(cell(page, FRIDAY)).toBeFocused()
-  await page.keyboard.press('ArrowLeft')
-  await expect(cell(page, '2026-11-26')).toBeFocused()
-  await page.keyboard.press('ArrowUp')
-  await expect(cell(page, '2026-11-19')).toBeFocused()
-  await page.keyboard.press('PageUp')
-  await expect(page.getByTestId('calendar-month')).toHaveText('October 2026')
-  await page.keyboard.press('PageDown')
-  await expect(page.getByTestId('calendar-month')).toHaveText('November 2026')
-  await cell(page, '2026-11-25').focus()
-  await page.keyboard.press('ArrowRight')
-  await page.keyboard.press('ArrowLeft')
-  await expect(cell(page, '2026-11-25')).toBeFocused()
-  await expect(cell(page, '2026-11-25')).toHaveAttribute('tabindex', '0')
-  expect(await page.getByTestId('calendar-day').evaluateAll((cells) => cells.filter((element) => element.getAttribute('tabindex') === '0').length)).toBe(1)
-
-  await page.keyboard.press('Enter')
-  const day = page.getByTestId('day-page')
-  await expect(day).toBeVisible()
-  await day.getByTestId('day-review-open').focus()
-  await page.keyboard.press('Enter')
-  await expect(day.getByTestId('day-review-1')).toBeFocused()
-  await page.keyboard.type('Took the unicorn without hesitating.')
-  await page.keyboard.press('Control+Enter')
-  await expect(day.getByTestId('day-review-answers')).toContainText('Took the unicorn without hesitating.')
-  await expect.poll(async () => (await storedNotes(app)).some((note) => note.plainText.includes('Took the unicorn without hesitating.'))).toBe(true)
-  // Esc in an open review closes it and keeps the page; Esc again goes back with the keyboard on the day.
-  await expect(day.getByTestId('day-review-open')).toBeFocused()
-  await page.keyboard.press('Enter')
-  await expect(day.getByTestId('day-review-form')).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(day.getByTestId('day-review-form')).toHaveCount(0)
-  await expect(day).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(day).toHaveCount(0)
-  await expect(cell(page, '2026-11-25')).toBeFocused()
-
   await page.getByTestId('trades-tab-stats').focus()
   await page.keyboard.press('Enter')
   await page.getByTestId('stats-tab-overview').focus()

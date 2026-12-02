@@ -1,0 +1,849 @@
+/*
+ * The calendar (home) and the day page of the day rebuild (DAY.md 5.2, 5.3). Shared pieces and
+ * tokens are in trades.css (Money, the W / L mark, the side, the star, the marks on his words,
+ * a card's edge); only what these two views draw is here.
+ *
+ * Money is the largest thing on a month, a day and a card, in tabular figures, coloured by the
+ * shell's gain and loss inks. Surfaces are --sheet on --ground with no outline of their own:
+ * nothing is boxed twice. Nothing here loops; the two transitions answer a press.
+ * Cursors come from the app's family: only var(--cursor-…) is written here.
+ */
+
+/* ================================================================== the calendar */
+
+.month {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 18px var(--pad-x) 40px;
+}
+.month.is-dropping,
+.dp.is-dropping {
+  outline: 2px dashed var(--line-strong);
+  outline-offset: -6px;
+}
+
+.month-head {
+  margin-bottom: 20px;
+}
+.month-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+}
+.month-name {
+  margin: 0 6px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.month-paging {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.month-today {
+  margin-left: 4px;
+}
+.month-tint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.month-tint-label {
+  color: var(--ink-soft);
+}
+.month-tint .segmented button.is-selected {
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+
+/* What the month made: the figure, then the quiet facts on its baseline. */
+.month-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  min-height: 40px;
+  margin: 8px 0 0;
+}
+.month-facts {
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.month-line.is-empty {
+  align-items: center;
+  color: var(--ink-soft);
+  font-size: 13.5px;
+}
+
+.month-grid {
+  display: grid;
+  gap: 6px;
+  outline: 0;
+}
+.month-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(78px, 0.6fr);
+  gap: 6px;
+}
+.month-dayname {
+  padding: 0 11px 2px;
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+.month-dayname.is-week {
+  text-align: right;
+  padding-right: 2px;
+}
+
+/* A day. (`.cal-cell` on the same element is an older test's hook; these rules win over its old drawing.) */
+.month .mday {
+  container-type: inline-size;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+  min-height: 104px;
+  padding: 9px 11px 11px;
+  overflow: hidden;
+  background-color: var(--sheet);
+  border: 0;
+  border-radius: 10px;
+  cursor: var(--cursor-pointer);
+}
+.month .mday:hover {
+  background-color: var(--sheet-hover);
+}
+.month .mday:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* A day with nothing logged steps back toward the ground, in every theme; a day outside the month has no surface. */
+.month .mday.is-quiet {
+  background-color: color-mix(in srgb, var(--sheet) 46%, var(--ground));
+}
+.month .mday.is-quiet:hover {
+  background-color: color-mix(in srgb, var(--sheet) 76%, var(--ground));
+}
+.month .mday.is-out {
+  background-color: transparent;
+}
+.month .mday.is-out:hover {
+  background-color: var(--line);
+}
+/* The wash follows the amount: three steps each way, over the sheet. */
+.mday[data-wash='gain-1'] { background-image: linear-gradient(var(--gain-wash-1), var(--gain-wash-1)); }
+.mday[data-wash='gain-2'] { background-image: linear-gradient(var(--gain-wash-2), var(--gain-wash-2)); }
+.mday[data-wash='gain-3'] { background-image: linear-gradient(var(--gain-wash-3), var(--gain-wash-3)); }
+.mday[data-wash='loss-1'] { background-image: linear-gradient(var(--loss-wash-1), var(--loss-wash-1)); }
+.mday[data-wash='loss-2'] { background-image: linear-gradient(var(--loss-wash-2), var(--loss-wash-2)); }
+.mday[data-wash='loss-3'] { background-image: linear-gradient(var(--loss-wash-3), var(--loss-wash-3)); }
+.mday[data-wash='plan-1'] { background-image: linear-gradient(var(--flat-wash-1), var(--flat-wash-1)); }
+.mday[data-wash='plan-2'] { background-image: linear-gradient(var(--flat-wash-2), var(--flat-wash-2)); }
+.mday[data-wash='plan-3'] { background-image: linear-gradient(var(--flat-wash-3), var(--flat-wash-3)); }
+
+.mday-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 20px;
+}
+.mday-date {
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.mday.is-out .mday-date {
+  color: var(--ink-faint);
+}
+/* Today: the date in ink, on a quiet disc. */
+.mday.is-today .mday-date {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  margin-left: -4px;
+  padding: 0 5px;
+  border-radius: 10px;
+  background: var(--line-strong);
+  color: var(--ink);
+  font-weight: 650;
+}
+.mday-body {
+  display: grid;
+  align-content: end;
+  gap: 3px;
+  min-width: 0;
+}
+.mday-figure .money-figure {
+  font-size: clamp(11.5px, 15.5cqi, 20px);
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+.mday-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.45em;
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.mday-tally::before {
+  content: '· ';
+  color: var(--ink-faint);
+}
+.mday-log {
+  align-self: end;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+/* A narrow cell: the cents step out (the whole figure is still read out), the counts stack. */
+@container (max-width: 128px) {
+  .mday-figure .money-cents {
+    display: none;
+  }
+  .mday-tally::before {
+    content: none;
+  }
+  .mday-counts {
+    flex-direction: column;
+    font-size: 10.5px;
+  }
+}
+
+.mweek {
+  display: grid;
+  align-content: end;
+  justify-items: end;
+  gap: 2px;
+  min-width: 0;
+  padding: 9px 2px 11px 6px;
+  overflow: hidden;
+}
+.mweek-figure .money-figure {
+  font-size: 13.5px;
+  font-weight: 620;
+}
+.mweek-count {
+  color: var(--ink-faint);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 599px) {
+  .month {
+    padding: 12px 10px 32px;
+  }
+  .month-grid,
+  .month-row {
+    gap: 3px;
+  }
+  .month-row {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(50px, 0.78fr);
+  }
+  .month .mday {
+    min-height: 82px;
+    padding: 6px 5px 7px;
+    border-radius: 8px;
+  }
+  .month-dayname {
+    padding: 0 5px 2px;
+  }
+  .mweek {
+    padding: 6px 0 7px 2px;
+  }
+  .mweek-figure .money-figure {
+    font-size: 11.5px;
+  }
+  .mweek-figure .money-cents,
+  .mweek-count {
+    display: none;
+  }
+}
+
+/* ================================================================== the day page */
+
+.dp {
+  display: flex;
+  flex-direction: column;
+  gap: 30px;
+  max-width: 880px;
+  margin: 0 auto;
+  padding-top: 18px;
+}
+.dp-area {
+  min-width: 0;
+}
+/* A section's name: small and quiet, never in capitals. */
+.dp-h {
+  margin: 0 0 10px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.dp-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-bottom: 10px;
+}
+.dp-section-head .dp-h {
+  margin: 0;
+}
+.dp .dp-quiet-link {
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+.dp .dp-quiet-link:hover {
+  color: var(--ink);
+}
+.dp-steps {
+  display: inline-flex;
+  gap: 2px;
+}
+
+/* ------------------------------------------------------------------ the clock, asked once */
+
+.dp-clock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  margin: 0 0 -12px;
+  color: var(--ink-soft);
+}
+.dp-clock-actions {
+  display: inline-flex;
+  gap: 14px;
+}
+
+/* ------------------------------------------------------------------ the day's line */
+
+.dp-head {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.dp .dp-kicker {
+  margin: 0 0 1px;
+  color: var(--ink-soft);
+}
+.dp-date {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.dp-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0 16px;
+}
+.dp-line-main {
+  min-width: 0;
+}
+.dp-line-none {
+  margin: 4px 0;
+  color: var(--ink-soft);
+  font-size: 15px;
+}
+.dp-counts {
+  margin: 6px -3px -3px;
+  padding: 3px;
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+/*
+ * The parts sit a dot apart. Each carries its dot in the gap before it; the row is pulled left by
+ * that gap, so a dot that would start a line (the first part's, or a wrapped part's) is cut off.
+ */
+.dp-counts-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  row-gap: 2px;
+  margin-left: -1.1em;
+}
+.dp-counts-in > * {
+  position: relative;
+  margin-left: 1.1em;
+}
+.dp-counts-in > *::before {
+  content: '·';
+  position: absolute;
+  left: -0.72em;
+  color: var(--ink-faint);
+}
+.dp-num {
+  font-variant-numeric: tabular-nums;
+}
+.dp-accounts {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ink-soft);
+}
+.dp-accounts:hover,
+.dp-accounts[aria-expanded='true'] {
+  color: var(--ink);
+}
+.dp-accounts svg {
+  transition: transform 0.14s var(--ease);
+}
+.dp-accounts[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.dp-import {
+  align-self: center;
+}
+.dp-account-list {
+  grid-column: 1 / -1;
+  display: grid;
+  max-width: 400px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.dp-account-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 0;
+}
+.dp-account-list li + li {
+  border-top: 1px solid var(--line);
+}
+.dp-account-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dp-account-none {
+  color: var(--ink-faint);
+}
+
+/* ------------------------------------------------------------------ the box */
+
+.dp-box {
+  background: var(--sheet);
+  border-radius: 12px;
+  transition: box-shadow 0.14s var(--ease);
+}
+.dp-box:focus-within {
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+.dp-box.is-busy {
+  opacity: 0.7;
+}
+.dp-box-input {
+  display: block;
+  width: 100%;
+  min-height: 92px;
+  max-height: 56vh;
+  padding: 15px 18px 6px;
+  background: none;
+  border: 0;
+  outline: 0;
+  resize: none;
+  field-sizing: content;
+  overflow-x: hidden;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-family: var(--note-font);
+  font-size: var(--note-size);
+  line-height: 1.55;
+  cursor: var(--cursor-text);
+  user-select: text;
+}
+.dp-box-input::placeholder,
+.dp-words-input::placeholder {
+  color: var(--ink-faint);
+  opacity: 1;
+}
+/* Once the day has words the empty box waits as one line; it grows as he types. */
+.dp-box.is-more .dp-box-input {
+  min-height: 0;
+}
+/* How to place it: said while he is in the box, and it keeps its room so nothing shifts. */
+.dp-box-hint {
+  margin: 0;
+  padding: 0 18px 10px;
+  color: var(--ink-faint);
+  font-size: 11.5px;
+  text-align: right;
+  opacity: 0;
+  transition: opacity 0.14s var(--ease);
+}
+.dp-box:focus-within .dp-box-hint {
+  opacity: 1;
+}
+.dp-answer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  margin: 10px 2px 0;
+  color: var(--ink);
+}
+.dp-answer.is-quiet {
+  color: var(--ink-soft);
+}
+.dp-answer.is-failed {
+  color: var(--danger);
+}
+.dp-trades .dp-answer {
+  margin: 0 2px 10px;
+}
+
+/* ------------------------------------------------------------------ fields that are his words */
+
+.dp-words-input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 1px 0 1px 12px;
+  background: none;
+  border: 0;
+  border-left: 2px solid var(--line);
+  outline: 0;
+  resize: none;
+  field-sizing: content;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-family: var(--note-font);
+  font-size: 15px;
+  line-height: 1.55;
+  cursor: var(--cursor-text);
+  user-select: text;
+}
+.dp-words-input:focus {
+  border-left-color: var(--ink-soft);
+}
+
+/* ------------------------------------------------------------------ before the open */
+
+.dp-morning-shots {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.dp-shot {
+  position: relative;
+  margin: 0;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--sheet);
+}
+.dp-shot-image {
+  display: block;
+  width: 100%;
+  cursor: var(--cursor-zoom-in);
+}
+.dp-shot-image img,
+.day-chart-picture img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.dp-shot-image.is-missing {
+  padding: 22px 16px;
+  color: var(--ink-faint);
+  cursor: var(--cursor-arrow);
+}
+.dp-shot .dp-shot-remove {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: var(--raised);
+  box-shadow: var(--shadow);
+  opacity: 0;
+}
+.dp-shot:hover .dp-shot-remove,
+.dp-shot .dp-shot-remove:focus-visible {
+  opacity: 1;
+}
+.dp-morning-line {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  min-width: 0;
+}
+.dp-morning-line .dp-plan {
+  flex: 1;
+}
+.dp-morning-add {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ the day's chart (the chart package draws it; these keep its first form calm) */
+
+.day-chart {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.day-chart-picture {
+  display: block;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--sheet);
+}
+.day-chart-add {
+  margin: 0;
+  padding-left: 14px;
+  color: var(--ink-faint);
+  font-size: 15px;
+  line-height: 1.55;
+}
+.day-chart-choose {
+  color: var(--ink-soft);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+.day-chart-choose:hover {
+  color: var(--ink);
+}
+.day-chart-hint {
+  color: var(--ink-faint);
+}
+
+/* ------------------------------------------------------------------ the trades */
+
+.dp-nudge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: 0;
+  color: var(--ink-soft);
+}
+.dp-cards {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tcard {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  min-width: 0;
+  background-color: var(--sheet);
+  border-radius: 10px;
+}
+.tcard:hover {
+  background-color: var(--sheet-hover);
+}
+.tcard:has(.tcard-open:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* The whole card is the button: its press area is the card, the star sits above it. */
+.tcard-open {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 7px 14px;
+  min-width: 0;
+  padding: 14px 4px 14px 16px;
+  outline: 0;
+  text-align: left;
+  cursor: var(--cursor-pointer);
+}
+.tcard-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+}
+.tcard-n {
+  grid-column: 1;
+  grid-row: 1;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.tcard-main {
+  display: contents;
+}
+.tcard-facts {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 16px;
+  min-width: 0;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+.tcard-facts > * {
+  white-space: nowrap;
+}
+.tcard-time {
+  font-weight: 650;
+}
+.tcard-arrow,
+.tcard-points,
+.tcard-kind {
+  color: var(--ink-soft);
+}
+.tcard-result {
+  grid-column: 3;
+  grid-row: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  gap: 10px;
+  white-space: nowrap;
+}
+/* The marks share one width, so the money lines up down the list. */
+.tcard-result .result-mark {
+  min-width: 36px;
+}
+.tcard-words {
+  grid-column: 2 / -1;
+  display: -webkit-box;
+  max-width: 70ch;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.tcard-tags {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 6px;
+  min-width: 0;
+}
+.tcard-tags .tcard-chip {
+  min-height: 20px;
+  border-color: var(--line-strong);
+  color: var(--ink-soft);
+  font-size: 11.5px;
+}
+.tcard-tags .tcard-chip .chip-main {
+  padding: 0 8px;
+}
+.tcard-from {
+  color: var(--ink-faint);
+  font-size: 11.5px;
+}
+.tcard-chip + .tcard-from {
+  margin-left: 6px;
+}
+.tcard-star {
+  position: relative;
+  z-index: 1;
+  margin: 9px 9px 0 0;
+}
+.tcard-split {
+  position: relative;
+  z-index: 1;
+  grid-column: 1 / -1;
+  margin: -4px 0 0;
+  padding: 0 16px 13px 52px;
+}
+
+@media (max-width: 559px) {
+  .tcard-open {
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    gap: 6px 9px;
+    padding: 12px 0 12px 12px;
+  }
+  .tcard-facts {
+    gap: 1px 10px;
+  }
+  .tcard-result {
+    gap: 6px;
+  }
+  .tcard-star {
+    margin: 7px 4px 0 0;
+  }
+  .tcard-split {
+    padding-left: 37px;
+  }
+  .dp {
+    gap: 26px;
+  }
+}
+
+/* ------------------------------------------------------------------ about the day, and the session log */
+
+.dp-h3 {
+  margin: 18px 0 4px;
+  color: var(--ink-faint);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.dp-typed-item summary {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+  padding: 4px 0;
+  color: var(--ink-soft);
+  list-style: none;
+  cursor: var(--cursor-pointer);
+}
+.dp-typed-item summary::-webkit-details-marker {
+  display: none;
+}
+.dp-typed-item summary:hover {
+  color: var(--ink);
+}
+.dp-typed-start {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dp-typed-item[open] .dp-typed-start {
+  display: none;
+}
+.dp-typed-text {
+  max-width: 72ch;
+  margin: 4px 0 12px;
+  color: var(--ink-soft);
+  font-family: var(--note-font);
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.dp-log-body {
+  color: var(--ink-soft);
+  font-size: 14px;
+}

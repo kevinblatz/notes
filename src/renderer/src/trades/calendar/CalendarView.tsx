@@ -1,163 +1,158 @@
 /**
- * The Calendar (spec 6.5): Monday to Friday and a week column, one month at a time, over
- * `useScopeEntries()` (the lens without its period: it follows the accounts and filters and pages
- * by month itself). The root carries data-testid="calendar". It is unmounted whenever it is not showing.
+ * The Calendar, where the Trades tab opens (DAY.md 5.2): a month of days, each with what it
+ * made. Monday to Friday and a week column, one month at a time, over `useScopeEntries()` (the
+ * lens without its period: it follows the accounts and filters and pages by month itself). The
+ * root carries data-testid="calendar". It is unmounted whenever it is not showing.
  *
- *   a cell       the date, the day's tape of marks, the net in scope ($ | R), the plan dots,
- *                and ▫ when the day has a session log. All its text stays in ink.
- *   the week     that week's net, entries and W L BE
- *   the tint     Money (three steps each way, capped at his 90th-percentile day) or Plan (neutral
- *                steps): washes from the tokens, remembered in config.ui.calendarTint
- *   selecting    from 1180 px the day shows in a pane beside the grid; narrower, its page opens
+ *   the month's line   its name, ‹ ›, Today, and what the month made: the money, large and
+ *                      coloured, then "38 trades · 61% won"
+ *   a cell             the date; the day's money, large and coloured; "11 trades · 6 W 4 L"; a
+ *                      star when a trade of the day is starred. The wash behind follows the amount.
+ *                      Today with nothing yet says "Log today".
+ *   the week           that week's money and trades
+ *   a click, Enter     opens the day's page (day/DayPage.tsx)
+ *   a .csv dropped     starts the import
+ *
+ * Every figure is query.ts `summarize` over the cell's entries (calendar/month.ts): nothing is
+ * added up here. With the lens on R the same places show R and no dollar figure. The plan (the
+ * tint switch, the plan wash) is shown only when he switched "Track my rules" on.
  *
  * Keyboard: the grid is one Tab stop. ← → move a weekday, ↑ ↓ a week, PageUp / PageDown a month,
  * Home / End the week's ends, Enter or Space opens the day. ‹ › and Today page by month.
  */
-import '../../styles/trades-stats.css'
+import '../../styles/trades-day.css'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import type { QueryContext, Summary } from '@shared/trades/query'
 import { addDays, monthKey, weekdayOf } from '@shared/trades/time'
-import type { DayKey } from '@shared/trades/types'
+import type { DayKey, Entry } from '@shared/trades/types'
 import { IconButton, Segmented } from '../../components/ui'
 import { openDay, setCalendarTint } from '../actions'
-import { count, day as dayLabel, month as monthLabel, result, type Unit } from '../format'
-import { useConfig, useQueryContext, useScopeEntries, useToday, useUnit } from '../select'
-import { Num } from '../ui/Num'
-import { Tape } from '../ui/Tape'
-import { dayCounts, dayFigure, DayContent, useDay } from '../day/DayContent'
-import { useSessionLogDays } from '../sessionLogs'
-import { addMonths, dayOf, dayValue, entriesByCell, monthOf, moneyStep, moveDay, planStep, startDayOf, tintCap, type CalendarDay, type CalendarWeek, type PlanDot } from './month'
+import { count, day as dayLabel, dayLine, money, month as monthLabel, shortTally, tallyOf, type Unit } from '../format'
+import { useConfig, useQueryContext, useScopeEntries, useShowRules, useToday, useUnit } from '../select'
+import { percent } from '../stats/figures'
+import { Star } from '../ui/Star'
+import { mayBeExport, takeExportDrop } from './dropFile'
+import { Figure, figureText } from './Figure'
+import { addMonths, dayOf, dayToOpen, dayValue, entriesByCell, hasStar, monthOf, monthSummary, moneyStep, moveDay, planStep, startDayOf, tintCap, winShare, type CalendarDay, type CalendarWeek } from './month'
 
-const WIDE = '(min-width: 1180px)'
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] as const
 
-/** True from 1180 px: a change listener, nothing that polls. */
-function useWide(): boolean {
-  const [wide, setWide] = useState(() => window.matchMedia(WIDE).matches)
-  useEffect(() => {
-    const query = window.matchMedia(WIDE)
-    const onChange = (): void => setWide(query.matches)
-    query.addEventListener('change', onChange)
-    return () => query.removeEventListener('change', onChange)
-  }, [])
-  return wide
-}
-
-function PlanDots({ plan, max = 6 }: { plan: readonly PlanDot[]; max?: number }) {
-  if (plan.length === 0) return null
-  const more = plan.length - max
-  return (
-    <span className="plan-dots" aria-hidden="true">
-      {plan.slice(0, max).map((dot, index) => (
-        <span key={index} className={`plan-dot is-${dot}`} />
-      ))}
-      {more > 0 ? <span className="plan-more">+{more}</span> : null}
-    </span>
-  )
-}
+/** The money and the R a summary shows, each null when it has none. */
+const centsOf = (summary: Summary): number | null => (summary.netEntries > 0 ? summary.net : null)
+const rOf = (summary: Summary): number | null => (summary.rTrades > 0 ? summary.r : null)
 
 /** What a cell is read out as: the same facts it shows, in one sentence. */
-function cellName(cell: CalendarDay, unit: Unit, hasLog: boolean, today: DayKey): string {
+function cellName(cell: CalendarDay, unit: Unit, starred: boolean, today: DayKey): string {
   const parts = [dayLabel(cell.day, today)]
-  if (cell.entries.length === 0) parts.push('nothing logged')
+  if (cell.entries.length === 0) parts.push(cell.day === today ? 'nothing yet, log today' : 'nothing logged')
   else {
-    parts.push(dayCounts(cell).replace(' · ', ', '))
-    const figure = dayFigure(cell, unit)
+    parts.push(dayLine(tallyOf(cell.summary)).replace(/ · /g, ', '))
+    const figure = figureText(centsOf(cell.summary), rOf(cell.summary), unit, (cents) => money(cents))
     if (figure) parts.push(figure)
-    const answered = cell.plan.filter((dot) => dot !== 'none').length
-    if (answered > 0) parts.push(`${cell.plan.filter((dot) => dot === 'followed').length} of ${answered} on plan`)
   }
-  if (hasLog) parts.push('has a session log')
+  if (starred) parts.push('has a starred trade')
   return parts.join(', ')
 }
 
 interface CellProps {
   cell: CalendarDay
   unit: Unit
-  tint: number
-  tintKind: 'money' | 'plan'
-  hasLog: boolean
+  wash: string | undefined
   today: DayKey
   focused: boolean
-  selected: boolean
-  onPick: (day: DayKey) => void
+  onPick: (cell: CalendarDay) => void
   onFocusDay: (day: DayKey) => void
 }
 
-function DayCell({ cell, unit, tint, tintKind, hasLog, today, focused, selected, onPick, onFocusDay }: CellProps) {
-  const figure = dayFigure(cell, unit)
+function DayCell({ cell, unit, wash, today, focused, onPick, onFocusDay }: CellProps) {
+  const starred = hasStar(cell.entries)
+  const isToday = cell.day === today
+  const empty = cell.entries.length === 0
+  const tally = shortTally(tallyOf(cell.summary))
+  // `cal-cell` is only a hook for an older test; everything drawn is `.mday` (styles/trades-day.css).
+  const state = `${cell.inMonth ? (empty ? ' is-quiet' : '') : ' is-out'}${isToday ? ' is-today' : ''}`
   return (
     <div
       role="gridcell"
       tabIndex={focused ? 0 : -1}
-      aria-selected={selected}
-      aria-label={cellName(cell, unit, hasLog, today)}
-      className={`cal-cell${cell.inMonth ? (cell.entries.length === 0 ? ' is-empty' : '') : ' is-other'}${cell.day === today ? ' is-today' : ''}${selected ? ' is-selected' : ''}`}
-      data-tint={tint === 0 ? undefined : `${tintKind === 'plan' ? 'plan' : tint > 0 ? 'gain' : 'loss'}-${Math.abs(tint)}`}
+      aria-label={cellName(cell, unit, starred, today)}
+      className={`cal-cell mday${state}`}
+      data-wash={wash}
       data-day={cell.day}
       data-testid="calendar-day"
-      onClick={() => onPick(cell.day)}
+      onClick={() => onPick(cell)}
       onFocus={() => {
         if (!focused) onFocusDay(cell.day)
       }}
     >
-      <span className="cal-cell-top" aria-hidden="true">
-        <span className="cal-date num">{Number(cell.day.slice(8, 10))}</span>
-        {hasLog ? <span className="cal-log" title="This day has a session log" data-testid="calendar-log-sign" /> : null}
+      <span className="mday-top" aria-hidden="true">
+        <span className="mday-date">{Number(cell.day.slice(8, 10))}</span>
+        <Star on={starred} size={12} className="mday-star" testId="calendar-star" />
       </span>
-      <span className="cal-cell-body" aria-hidden="true">
-        <Tape marks={cell.marks} max={6} />
-        <Num strong className="cal-net">
-          {figure}
-        </Num>
-        <PlanDots plan={cell.plan} />
-      </span>
+      {empty ? (
+        isToday ? (
+          <span className="mday-log" aria-hidden="true" data-testid="calendar-log-today">
+            Log today
+          </span>
+        ) : null
+      ) : (
+        <span className="mday-body" aria-hidden="true">
+          <Figure cents={centsOf(cell.summary)} r={rOf(cell.summary)} unit={unit} className="mday-figure" testId="calendar-day-figure" />
+          <span className="mday-counts" data-testid="calendar-day-counts">
+            <span>{count(cell.summary.entries, 'trade', 'trades')}</span>
+            {tally !== '' ? <span className="mday-tally">{tally}</span> : null}
+          </span>
+        </span>
+      )}
     </div>
   )
 }
 
 function WeekCell({ week, unit }: { week: CalendarWeek; unit: Unit }) {
   const { summary } = week
-  const value = dayValue(summary, unit)
-  const figure = value === null ? null : result(unit === 'money' ? { cents: value, known: true } : null, unit === 'r' ? value : null, unit)
-  const tally = summary.wins + summary.losses + summary.breakevens > 0 ? `${summary.wins}W ${summary.losses}L${summary.breakevens > 0 ? ` ${summary.breakevens}BE` : ''}` : null
-  const taken = summary.entries
   return (
-    <div role="gridcell" className="cal-week" data-testid="calendar-week" data-week={week.week}>
-      {taken > 0 ? (
+    <div role="gridcell" className="mweek" data-testid="calendar-week" data-week={week.week}>
+      {summary.entries > 0 ? (
         <>
-          <Num strong className="cal-net">
-            {figure}
-          </Num>
-          <span className="cal-week-line">{count(taken, 'entry', 'entries')}</span>
-          {tally ? <span className="cal-week-line num">{tally}</span> : null}
+          <Figure cents={centsOf(summary)} r={rOf(summary)} unit={unit} size="sm" className="mweek-figure" />
+          <span className="mweek-count">{count(summary.entries, 'trade', 'trades')}</span>
         </>
       ) : null}
     </div>
   )
 }
 
-/** The day pane, from 1180 px: the day page in small, beside the grid. */
-function DayPane({ day }: { day: DayKey }) {
-  const today = useToday()
-  const unit = useUnit()
-  const cell = useDay(day)
-  const figure = dayFigure(cell, unit)
+/** What the month made: the money, then "38 trades · 61% won". A month with nothing says so. */
+function MonthLine({ summary, unit, month }: { summary: Summary; unit: Unit; month: string }) {
+  if (summary.entries === 0) {
+    return (
+      <p className="month-line is-empty" data-testid="calendar-empty">
+        Nothing logged in {monthLabel(month).replace(/ \d+$/, '')}.
+      </p>
+    )
+  }
+  const share = winShare(summary)
   return (
-    <aside className="cal-pane" aria-label={`${dayLabel(day, today)}`} data-testid="calendar-day-pane" data-day={day}>
-      <header className="cal-pane-head">
-        <h2>
-          {dayLabel(day, today)}
-          {cell.entries.length > 0 ? <span className="cal-pane-sub"> · {count(cell.entries.length, 'entry', 'entries')}</span> : null}
-          {figure ? <span className="cal-pane-sub num"> · {figure}</span> : null}
-        </h2>
-        <button type="button" className="link-button" onClick={() => openDay(day)} data-testid="calendar-open-day">
-          Open day page
-        </button>
-      </header>
-      <DayContent day={day} />
-    </aside>
+    <p className="month-line" data-testid="calendar-month-line">
+      <Figure cents={centsOf(summary)} r={rOf(summary)} unit={unit} size="xl" testId="calendar-month-figure" />
+      <span className="month-facts" data-testid="calendar-month-facts">
+        {count(summary.entries, 'trade', 'trades')}
+        {share !== null ? ` · ${percent(share)} won` : ''}
+      </span>
+    </p>
   )
+}
+
+function washOf(cell: CalendarDay, kind: 'money' | 'plan', unit: Unit, cap: number): string | undefined {
+  const step = kind === 'plan' ? planStep(cell.plan) : moneyStep(dayValue(cell.summary, unit), cap)
+  if (step === 0) return undefined
+  return `${kind === 'plan' ? 'plan' : step > 0 ? 'gain' : 'loss'}-${Math.abs(step)}`
+}
+
+/** His 90th-percentile day over every day in scope, not only this month's: the same day is the same wash in every month. */
+function capOf(byCell: ReadonlyMap<DayKey, readonly Entry[]>, ctx: QueryContext, unit: Unit): number {
+  return tintCap([...byCell].map(([day, list]) => dayValue(dayOf(day, list, ctx).summary, unit) ?? 0))
 }
 
 export function CalendarView() {
@@ -165,20 +160,21 @@ export function CalendarView() {
   const entries = useScopeEntries()
   const ctx = useQueryContext()
   const unit = useUnit()
-  const tintKind = useConfig().ui.calendarTint
-  const logDays = useSessionLogDays()
-  const wide = useWide()
+  const showRules = useShowRules()
+  const storedTint = useConfig().ui.calendarTint
+  // The plan wash is part of the plan: without "Track my rules" the wash is always the amount.
+  const tintKind = showRules ? storedTint : 'money'
 
   const [focusDay, setFocusDay] = useState<DayKey>(() => startDayOf(monthKey(today), today))
   const [month, setMonth] = useState<string>(() => monthKey(focusDay))
-  const [selected, setSelected] = useState<DayKey>(focusDay)
+  const [dropping, setDropping] = useState(false)
   const grid = useRef<HTMLDivElement>(null)
   const moveFocus = useRef(false)
 
   const byCell = useMemo(() => entriesByCell(entries), [entries])
   const page = useMemo(() => monthOf(month, byCell, ctx), [month, byCell, ctx])
-  // His 90th-percentile day over every day in scope, not only this month's: the same day is the same wash in every month.
-  const cap = useMemo(() => tintCap([...byCell].map(([day, list]) => dayValue(dayOf(day, list, ctx).summary, unit) ?? 0)), [byCell, ctx, unit])
+  const made = useMemo(() => monthSummary(page, ctx), [page, ctx])
+  const cap = useMemo(() => capOf(byCell, ctx, unit), [byCell, ctx, unit])
 
   // After a key moved the day, the keyboard follows it (into the next month too).
   useLayoutEffect(() => {
@@ -191,11 +187,10 @@ export function CalendarView() {
     setMonth(next)
     setFocusDay(day ?? startDayOf(next, today))
   }
-  const pick = (day: DayKey): void => {
-    setFocusDay(day)
-    if (monthKey(day) !== month) setMonth(monthKey(day))
-    if (wide) setSelected(day)
-    else openDay(day)
+  const pick = (cell: CalendarDay): void => {
+    setFocusDay(cell.day)
+    if (monthKey(cell.day) !== month) setMonth(monthKey(cell.day))
+    openDay(dayToOpen(cell))
   }
 
   const onKeyDown = (event: ReactKeyboardEvent): void => {
@@ -211,7 +206,8 @@ export function CalendarView() {
       return
     } else if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
-      pick(focusDay)
+      const cell = page.weeks.flatMap((week) => week.days).find((item) => item.day === focusDay)
+      if (cell) pick(cell)
       return
     }
     if (next === null) return
@@ -221,106 +217,86 @@ export function CalendarView() {
     if (monthKey(next) !== month) setMonth(monthKey(next))
   }
 
-  const tintOf = (cell: CalendarDay): number => (tintKind === 'plan' ? planStep(cell.plan) : moneyStep(dayValue(cell.summary, unit), cap))
-  const showPane = wide
-
   return (
-    <div className={`calendar${showPane ? ' has-pane' : ''}`} data-testid="calendar" data-month={month}>
-      <div className="cal-main">
-        <div className="cal-bar">
-          <div className="cal-paging">
+    <div
+      className={`month${dropping ? ' is-dropping' : ''}`}
+      data-testid="calendar"
+      data-month={month}
+      onDragOver={(event) => {
+        if (mayBeExport(event) && !dropping) setDropping(true)
+      }}
+      onDragLeave={(event) => {
+        if (event.target === event.currentTarget) setDropping(false)
+      }}
+      onDrop={(event) => {
+        setDropping(false)
+        takeExportDrop(event)
+      }}
+    >
+      <header className="month-head">
+        <div className="month-bar">
+          <h2 className="month-name" aria-live="polite" data-testid="calendar-month">
+            {monthLabel(month)}
+          </h2>
+          <div className="month-paging">
             <IconButton label="Previous month" hint="PageUp" onClick={() => goMonth(addMonths(month, -1))} data-testid="calendar-previous">
               <ChevronLeft size={16} />
             </IconButton>
-            <h2 className="cal-month" aria-live="polite" data-testid="calendar-month">
-              {monthLabel(month)}
-            </h2>
             <IconButton label="Next month" hint="PageDown" onClick={() => goMonth(addMonths(month, 1))} data-testid="calendar-next">
               <ChevronRight size={16} />
             </IconButton>
             <button
               type="button"
-              className="ghost-button cal-today"
+              className="ghost-button month-today"
               onClick={() => {
                 const day = startDayOf(monthKey(today), today)
                 goMonth(monthKey(day), day)
-                setSelected(day)
               }}
               data-testid="calendar-today"
             >
               Today
             </button>
           </div>
-          <div className="cal-tint">
-            <span className="cal-tint-label" aria-hidden="true">
-              Tint
-            </span>
-            <Segmented
-              value={tintKind}
-              label="Tint"
-              options={[
-                { value: 'money', label: unit === 'r' ? 'R' : 'Money' },
-                { value: 'plan', label: 'Plan' }
-              ]}
-              onChange={setCalendarTint}
-            />
-          </div>
-        </div>
-
-        <div ref={grid} className="cal-grid" role="grid" aria-label={monthLabel(month)} aria-describedby="cal-legend" onKeyDown={onKeyDown}>
-          <div className="cal-row cal-head" role="row">
-            {WEEKDAYS.map((name) => (
-              <span key={name} role="columnheader" className="cal-head-cell">
-                {name}
+          {showRules ? (
+            <div className="month-tint">
+              <span className="month-tint-label" aria-hidden="true">
+                Tint
               </span>
-            ))}
-            <span role="columnheader" className="cal-head-cell is-week">
-              Week
-            </span>
-          </div>
-          {page.weeks.map((week) => (
-            <div key={week.week} className="cal-row" role="row">
-              {week.days.map((cell) => (
-                <DayCell
-                  key={cell.day}
-                  cell={cell}
-                  unit={unit}
-                  tint={tintOf(cell)}
-                  tintKind={tintKind}
-                  hasLog={logDays.has(cell.day)}
-                  today={today}
-                  focused={cell.day === focusDay}
-                  selected={showPane && cell.day === selected}
-                  onPick={pick}
-                  onFocusDay={setFocusDay}
-                />
-              ))}
-              <WeekCell week={week} unit={unit} />
+              <Segmented
+                value={tintKind}
+                label="Tint"
+                options={[
+                  { value: 'money', label: unit === 'r' ? 'R' : 'Money' },
+                  { value: 'plan', label: 'Plan' }
+                ]}
+                onChange={setCalendarTint}
+              />
             </div>
-          ))}
+          ) : null}
         </div>
+        <MonthLine summary={made} unit={unit} month={month} />
+      </header>
 
-        {page.entries === 0 ? (
-          <p className="cal-empty" data-testid="calendar-empty">
-            Nothing logged in {monthLabel(month).replace(/ \d+$/, '')}.
-          </p>
-        ) : null}
-        <p className="cal-legend" id="cal-legend">
-          <span>
-            <span className="plan-dot is-followed" aria-hidden="true" /> answered rules all followed
+      <div ref={grid} className="month-grid" role="grid" aria-label={monthLabel(month)} onKeyDown={onKeyDown}>
+        <div className="month-row month-days" role="row">
+          {WEEKDAYS.map((name) => (
+            <span key={name} role="columnheader" className="month-dayname">
+              {name}
+            </span>
+          ))}
+          <span role="columnheader" className="month-dayname is-week">
+            Week
           </span>
-          <span>
-            <span className="plan-dot is-broke" aria-hidden="true" /> a rule broken
-          </span>
-          <span>
-            <span className="plan-dot is-none" aria-hidden="true" /> none answered
-          </span>
-          <span>
-            <span className="cal-log" aria-hidden="true" /> a session log
-          </span>
-        </p>
+        </div>
+        {page.weeks.map((week) => (
+          <div key={week.week} className="month-row" role="row">
+            {week.days.map((cell) => (
+              <DayCell key={cell.day} cell={cell} unit={unit} wash={washOf(cell, tintKind, unit, cap)} today={today} focused={cell.day === focusDay} onPick={pick} onFocusDay={setFocusDay} />
+            ))}
+            <WeekCell week={week} unit={unit} />
+          </div>
+        ))}
       </div>
-      {showPane ? <DayPane key={selected} day={selected} /> : null}
     </div>
   )
 }

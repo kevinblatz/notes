@@ -12,6 +12,10 @@
  *
  * Every figure is query.ts `summarize` over the cell's entries: the Calendar never adds money up
  * itself, so a cell and the Log's day heading always agree.
+ *
+ * For the day rebuild (DAY.md 5.2): `monthSummary` (what the month made, over its own days),
+ * `winShare` (the "61 %" of the month's line), `hasStar` (a cell's star) and `dayToOpen` (the day
+ * page a cell leads to).
  */
 import { markOf, planOf, type Mark } from '@shared/trades/math'
 import { compareWhen, summarize, type QueryContext, type Summary } from '@shared/trades/query'
@@ -111,6 +115,32 @@ export function monthOf(month: string, byCell: ReadonlyMap<DayKey, readonly Entr
     return { week: week.week, days, summary: summarize(days.flatMap((cell) => cell.entries), ctx) }
   })
   return { month, weeks, entries: inMonth }
+}
+
+/** What the month made: `summarize` over the entries on the month's own days (never the grey days at its edges). */
+export function monthSummary(page: CalendarMonth, ctx: QueryContext): Summary {
+  return summarize(page.weeks.flatMap((week) => week.days.filter((cell) => cell.inMonth).flatMap((cell) => cell.entries)), ctx)
+}
+
+/** Wins out of the trades that were won or lost, from 0 to 1 (as Stats counts its win rate); null when there are none. */
+export function winShare(summary: Pick<Summary, 'wins' | 'losses'>): number | null {
+  const decided = summary.wins + summary.losses
+  return decided === 0 ? null : summary.wins / decided
+}
+
+/** True when a trade among these is starred. */
+export function hasStar(entries: readonly Entry[]): boolean {
+  return entries.some((entry) => entry.data.starredAt != null)
+}
+
+/**
+ * The day page a cell opens. Its own date, except when everything in it was dated on one weekend
+ * day by hand (the grid draws those on the Friday or the Monday): then that day, where they are.
+ */
+export function dayToOpen(cell: Pick<CalendarDay, 'day' | 'entries'>): DayKey {
+  const days = new Set(cell.entries.map((entry) => entry.data.day))
+  if (days.size !== 1 || days.has(cell.day)) return cell.day
+  return [...days][0]!
 }
 
 /** The figure a cell shows and is tinted by: money in scope, or R with dollars hidden. Null when it has none. */
