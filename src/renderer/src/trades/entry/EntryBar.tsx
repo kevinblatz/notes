@@ -1,18 +1,65 @@
 /**
- * The right end of the entry page's Back bar (spec 6.3): whether it is saved, ★ model example,
- * Move to Trash, and "⋯" (One trade | Several, Didn't take it, Log time…, Move to Trash).
- * Every change goes through `updateEntry` with the reader's `setByHand`, as one undo step.
+ * The bar of the trade page (DAY.md 5.4), in the note editor's Back-bar pattern:
+ *
+ *   ← back            to where he came from (the day, the list)
+ *   Trade 3 of 11     its place in its day, with ‹ › (Alt+← and Alt+→ do the same)
+ *   Saved             said once, quietly; "Not saved · Try again" when a write failed
+ *   ☆                 the star of a trade to come back to (S)
+ *   Trash, ⋯          One trade | Several, Didn't take it, Log time…, Go through the day, Move to Trash
+ *
+ * Going through the day (import/WalkPage.tsx) uses the same bar with its own middle:
+ * "Going through the day · 3 of 5". Every change goes through `updateEntry` as one undo step.
  */
-import { MoreHorizontal, Star, Trash2 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { ArrowLeft, ChevronLeft, ChevronRight, MoreHorizontal, Trash2 } from 'lucide-react'
+import { useRef, useState, type ReactNode } from 'react'
 import { setByHand, type HandValues } from '@shared/trades/reader/apply'
 import type { Entry, EntryData } from '@shared/trades/types'
-import { IconButton, MenuList, Popover } from '../../components/ui'
-import { trashEntry, updateEntry } from '../actions'
+import { IconButton, MenuList, Popover, type MenuEntry } from '../../components/ui'
+import { backPage, openWalk, toggleStar, trashEntry, updateEntry } from '../actions'
 import { setKindByHand } from '../box/reading'
+import { dayTradesOf } from '../select'
 import { getTrades, useTrades } from '../store'
 import { ClockField } from '../ui/fields'
+import { Star } from '../ui/Star'
 import { tryAgain } from './attempts'
+
+export interface TradeBarProps {
+  backLabel: string
+  onBack?: () => void
+  /** "Trade" or "Going through the day ·": said before "3 of 11". */
+  noun: string
+  position: { index: number; total: number; onPrevious: (() => void) | null; onNext: (() => void) | null } | null
+  /** What ‹ › step through, for their names: "trade". */
+  stepName?: string
+  end?: ReactNode
+}
+
+export function TradeBar({ backLabel, onBack = backPage, noun, position, stepName = 'trade', end }: TradeBarProps) {
+  return (
+    <header className={`focus-bar page-bar trade-bar${noun.length > 8 ? ' is-long' : ''}`}>
+      <button type="button" className="ghost-button" onClick={onBack} title={`Back to ${backLabel} (Esc)`} data-testid="page-back">
+        <ArrowLeft size={16} />
+        {backLabel}
+      </button>
+      {position ? (
+        <span className="page-position">
+          <IconButton label={`Previous ${stepName}`} hint="Alt+←" disabled={!position.onPrevious} data-testid="trade-previous" onClick={() => position.onPrevious?.()}>
+            <ChevronLeft size={16} />
+          </IconButton>
+          <span className="trade-position" aria-live="polite" data-testid="trade-position">
+            <span className="trade-position-noun">{noun} </span>
+            <span className="num">{position.index + 1} of {position.total}</span>
+          </span>
+          <IconButton label={`Next ${stepName}`} hint="Alt+→" disabled={!position.onNext} data-testid="trade-next" onClick={() => position.onNext?.()}>
+            <ChevronRight size={16} />
+          </IconButton>
+        </span>
+      ) : null}
+      <span className="page-bar-middle" />
+      {end ? <span className="page-bar-end">{end}</span> : null}
+    </header>
+  )
+}
 
 /** Saved, Saving…, or Not saved with Try again: said once, quietly, never in red. */
 export function SavedState({ entryId }: { entryId: string }) {
@@ -41,44 +88,45 @@ const change = (entryId: string, recipe: (data: EntryData) => EntryData, label: 
   void updateEntry(entryId, recipe, { undoLabel: label })
 }
 
-export function EntryBarEnd({ entry }: { entry: Entry }) {
+/** The day's trades that have no words yet, in time order, starting from this one when it is one of them. */
+function withoutWords(entry: Entry): string[] {
+  const ids = dayTradesOf(entry.data.day)
+    .filter((other) => other.data.rawText.trim() === '')
+    .map((other) => other.id)
+  const at = ids.indexOf(entry.id)
+  return at > 0 ? [...ids.slice(at), ...ids.slice(0, at)] : ids
+}
+
+export function EntryBarEnd({ entry, walking = false }: { entry: Entry; walking?: boolean }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [timeOpen, setTimeOpen] = useState(false)
   const more = useRef<HTMLButtonElement>(null)
   const data = entry.data
-  const model = data.review.model
+  // Read when the menu opens: the day's other trades are no business of the bar until then.
+  const toWalk = menuOpen && !walking ? withoutWords(entry) : []
+  const entries: MenuEntry[] = [
+    { label: 'One trade', checked: data.kind === 'trade', onSelect: () => change(entry.id, (current) => setKindByHand(current, 'trade', getTrades().config), 'Log as one trade') },
+    { label: 'Several', checked: data.kind === 'run', onSelect: () => change(entry.id, (current) => setKindByHand(current, 'run', getTrades().config), 'Log as several') },
+    { kind: 'separator' },
+    { label: 'Didn’t take it', checked: data.missed, onSelect: () => change(entry.id, (current) => setByHand(current, 'missed', !current.missed, getTrades().config), current(data.missed)) },
+    { label: 'Log time…', onSelect: () => setTimeOpen(true) },
+    ...(toWalk.length > 0 ? [{ label: toWalk.length === 1 ? 'Write on the trade without notes' : `Go through the ${toWalk.length} trades without notes`, onSelect: () => openWalk(toWalk, 0) } as MenuEntry] : []),
+    { kind: 'separator' },
+    { label: 'Move to Trash', danger: true, icon: <Trash2 size={14} />, onSelect: () => void trashEntry(entry.id) }
+  ]
 
   return (
     <>
       <SavedState entryId={entry.id} />
-      <IconButton
-        label={model ? 'Model example of its setup' : 'Mark as a model example'}
-        active={model}
-        className={`entry-model${model ? ' is-on' : ''}`}
-        data-testid="entry-model"
-        onClick={() => change(entry.id, (current) => ({ ...current, review: { ...current.review, model: !current.review.model } }), model ? 'Not a model example' : 'Model example')}
-      >
-        <Star size={15} fill={model ? 'currentColor' : 'none'} />
-      </IconButton>
+      <Star on={data.starredAt != null} onToggle={() => void toggleStar(entry.id)} testId="entry-star" />
       <IconButton label="Move to Trash" data-testid="entry-trash" onClick={() => void trashEntry(entry.id)}>
         <Trash2 size={15} />
       </IconButton>
       <IconButton ref={more} label="More" aria-haspopup="menu" aria-expanded={menuOpen} data-testid="entry-menu" onClick={() => setMenuOpen((open) => !open)}>
         <MoreHorizontal size={16} />
       </IconButton>
-      <Popover anchor={more.current} open={menuOpen} onClose={() => setMenuOpen(false)} role="menu" label="Entry" align="end">
-        <MenuList
-          onDone={() => setMenuOpen(false)}
-          entries={[
-            { label: 'One trade', checked: data.kind === 'trade', onSelect: () => change(entry.id, (current) => setKindByHand(current, 'trade', getTrades().config), 'Log as one trade') },
-            { label: 'Several', checked: data.kind === 'run', onSelect: () => change(entry.id, (current) => setKindByHand(current, 'run', getTrades().config), 'Log as several') },
-            { kind: 'separator' },
-            { label: 'Didn’t take it', checked: data.missed, onSelect: () => change(entry.id, (current) => setByHand(current, 'missed', !current.missed, getTrades().config), current(data.missed)) },
-            { label: 'Log time…', onSelect: () => setTimeOpen(true) },
-            { kind: 'separator' },
-            { label: 'Move to Trash', danger: true, icon: <Trash2 size={14} />, onSelect: () => void trashEntry(entry.id) }
-          ]}
-        />
+      <Popover anchor={more.current} open={menuOpen} onClose={() => setMenuOpen(false)} role="menu" label="Trade" align="end">
+        <MenuList onDone={() => setMenuOpen(false)} entries={entries} />
       </Popover>
       <Popover anchor={more.current} open={timeOpen} onClose={() => setTimeOpen(false)} label="When it happened" align="end" className="entry-time-pop">
         <LogTime entry={entry} onDone={() => {

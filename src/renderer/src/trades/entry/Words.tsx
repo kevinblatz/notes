@@ -1,52 +1,45 @@
 /**
- * "In your words" on the entry page (spec 6.3), with Organized | As typed.
+ * "What I wrote" on the trade page (DAY.md 5.4): his words on this trade exactly as typed, with
+ * the key ideas marked (ui/Marked with the day reader's `marksOf`).
  *
- *   As typed    his paragraph exactly as typed, in the note font. A click on it (or Edit) makes
- *               it a box; leaving the box after a change saves the words and reads them again
- *               with the box's own reading step, as ONE undo step: what he set by hand stays,
- *               what he turned down stays turned down, values whose words are gone go.
- *   Organized   the write-up (entry.data.writeUp): the same sentences under headings. Offered
- *               only when there is one; it is rebuilt from the paragraph, never edited itself.
+ *   a click, or Edit    makes the words a box, the caret where he clicked. Leaving the box after a
+ *                       change saves the words and reads them again as ONE undo step: what he set
+ *                       by hand stays, what he turned down stays turned down, values whose words
+ *                       are gone go. One line then says what the reading did, with Undo.
+ *   a marked word       opens a small popover: the tag, how many trades have it, wins and losses,
+ *                       what they made under the lens, and "Show them" (the list, filtered).
  *
- * As typed comes first: it is what he wrote. The choice is remembered on this computer.
- * An entry with no words shows "+ Add words".
+ * Going through the day (`walk`): the box is open and has the keyboard. Enter saves and goes to
+ * the next trade, an empty Enter skips, Shift+Enter is a new line, Esc saves and goes back.
+ *
+ * A trade with no words shows one quiet line to click. No offers, no "Not sure" row.
  */
-import { Plus } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { HEADINGS } from '@shared/trades/reader/writeUp'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { marksOf } from '@shared/trades/dayreader'
 import { MAX_PARAGRAPH } from '@shared/trades/sanitize'
-import type { EntryData } from '@shared/trades/types'
 import { SpellTextArea } from '../../components/SpellInput'
-import { Segmented } from '../../components/ui'
+import { Popover } from '../../components/ui'
 import { useEscape } from '../../lib/escape'
 import { loadSpelling } from '../../lib/spelling'
 import { announce } from '../../state/actions'
-import { updateEntry } from '../actions'
+import { showInLog, undoEntryStep, updateEntry } from '../actions'
 import { planReading, receiptLine } from '../box/reading'
-import { useEntry } from '../select'
+import { count, r as rText, shortTally } from '../format'
+import { allEntries, queryContextOf, useConfig, useEntry, useUnit } from '../select'
 import { getTrades } from '../store'
+import { Marked, markKindName, type TextMark } from '../ui/Marked'
+import { Money } from '../ui/Money'
+import { markStats, type MarkStats } from './tradeview'
 
-type WordsMode = 'organized' | 'typed'
-const MODE_KEY = 'tn.trades.entryWords'
+const EDIT_LABEL = 'Edit your words'
 
-function rememberedMode(): WordsMode {
-  try {
-    return window.localStorage.getItem(MODE_KEY) === 'organized' ? 'organized' : 'typed'
-  } catch {
-    return 'typed'
-  }
+/** While going through the day: what Enter and Esc do beyond saving. */
+export interface WalkWords {
+  /** Enter: on to the next trade. `wrote` is false when nothing was typed (a skip). */
+  onNext: (wrote: boolean) => void
+  /** Esc: back to the day. */
+  onLeave: (wrote: boolean) => void
 }
-
-function rememberMode(mode: WordsMode): void {
-  try {
-    window.localStorage.setItem(MODE_KEY, mode)
-  } catch {
-    // Not remembered this time; nothing else depends on it.
-  }
-}
-
-/** True when the write-up has sentences to show. */
-const hasWriteUp = (data: EntryData): boolean => !!data.writeUp && data.writeUp.sections.some((section) => section.sentences.length > 0)
 
 /**
  * Save edited words and read them again, as one undo step. Resolves the line that says what the
@@ -68,64 +61,161 @@ export async function saveWords(entryId: string, typed: string): Promise<string 
       changed = true
       return plan.data
     },
-    { undoLabel: 'Edit your words' }
+    { undoLabel: EDIT_LABEL }
   )
   return ok && changed ? receiptLine(filled, withdrawn, true) : null
 }
 
-export function Words({ entryId }: { entryId: string }) {
+/** How far into the container's text a point of the selection is (the marks split the words into several nodes). */
+function offsetIn(container: HTMLElement, node: Node, offset: number): number | null {
+  if (!container.contains(node)) return null
+  const range = document.createRange()
+  range.selectNodeContents(container)
+  range.setEnd(node, offset)
+  return range.toString().length
+}
+
+export function Words({ entryId, walk }: { entryId: string; walk?: WalkWords }) {
   const entry = useEntry(entryId)
-  const [mode, setMode] = useState<WordsMode>(rememberedMode)
-  const [editing, setEditing] = useState(false)
-  const [text, setText] = useState('')
+  const config = useConfig()
+  const [editing, setEditing] = useState(walk !== undefined)
+  const [text, setText] = useState(() => entry?.data.rawText ?? '')
   const [line, setLine] = useState<string | null>(null)
+  const [pop, setPop] = useState<{ mark: TextMark; anchor: HTMLElement } | null>(null)
   const field = useRef<HTMLTextAreaElement>(null)
   const caret = useRef<number | null>(null)
   const editButton = useRef<HTMLButtonElement>(null)
 
   const data = entry?.data ?? null
-  const organized = data !== null && hasWriteUp(data)
-  const shown: WordsMode = organized ? mode : 'typed'
+  const rawText = data?.rawText ?? ''
+  const marks = useMemo(() => marksOf(rawText, config), [rawText, config])
 
   useEffect(() => {
     if (!editing) return
-    const element = field.current
-    if (!element) return
-    element.focus({ preventScroll: true })
-    const at = caret.current ?? element.value.length
-    element.setSelectionRange(at, at)
+    const focus = (): void => {
+      const element = field.current
+      if (!element || document.activeElement === element) return
+      element.focus({ preventScroll: walk === undefined })
+      const at = caret.current ?? element.value.length
+      element.setSelectionRange(at, at)
+    }
+    focus()
+    if (!walk) return
+    // The page that has just opened takes the keyboard for itself once: ask for it back after that.
+    const frame = requestAnimationFrame(focus)
+    return () => cancelAnimationFrame(frame)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing])
 
-  const finish = async (): Promise<void> => {
-    setEditing(false)
-    if (!data || text === data.rawText) return
-    const said = await saveWords(entryId, text)
-    if (said) {
+  /** Typed and not yet handed to the store; null once it has been (or nothing was typed). */
+  const dirty = useRef<string | null>(null)
+  /** Words were written on this trade while this box was open (the walk counts it). */
+  const wrote = useRef(false)
+  /** Write what the box holds. Resolves once it is stored and read. */
+  const save = async (say: boolean): Promise<void> => {
+    const typed = dirty.current
+    dirty.current = null
+    if (typed === null || !data || typed === data.rawText) return
+    if (typed.trim() !== '') wrote.current = true
+    const said = await saveWords(entryId, typed)
+    if (said && say) {
       setLine(said)
       announce(said)
     }
   }
+  // The page replaced under the box (Alt+→, the next trade): what was typed is still saved.
+  useEffect(
+    () => () => {
+      if (dirty.current !== null) void saveWords(entryId, dirty.current)
+    },
+    [entryId]
+  )
+  const finish = (): void => {
+    if (!walk) setEditing(false)
+    void save(!walk)
+  }
   // Esc while the words are a box leaves the box (saving them); the next Esc goes back.
-  useEscape(editing, () => {
-    void finish()
-    requestAnimationFrame(() => editButton.current?.focus({ preventScroll: true }))
+  // Going through the day there is no box to leave: Esc saves and goes back to the day.
+  // (Armed one step after the page opens, so this Esc sits above the page's own "back".)
+  const [armed, setArmed] = useState(false)
+  useEffect(() => setArmed(true), [])
+  useEscape(editing && armed, () => {
+    if (walk) {
+      void save(false)
+      walk.onLeave(wrote.current)
+      return
+    }
+    finish()
+    backToButton.current = true
+  })
+  // Out of the box by Esc, the keyboard goes to the button that opens it again: "Edit", or the
+  // quiet line of a trade with no words (and on to "Edit" once the words just saved are shown).
+  const backToButton = useRef(false)
+  const emptyButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!backToButton.current || editing) return
+    const active = document.activeElement
+    if (active && active !== document.body && active !== emptyButton.current && !active.classList.contains('trades-page')) {
+      backToButton.current = false
+      return
+    }
+    const target = editButton.current ?? emptyButton.current
+    target?.focus({ preventScroll: true })
+    if (editButton.current) backToButton.current = false
   })
 
   if (!data) return null
 
   const edit = (at: number | null): void => {
     caret.current = at
+    dirty.current = null
     setText(data.rawText)
     setLine(null)
     setEditing(true)
   }
 
+  const box = (
+    <SpellTextArea
+      ref={field}
+      multiline
+      value={text}
+      className={`entry-words-input${walk ? ' is-walk' : ''}`}
+      maxLength={MAX_PARAGRAPH}
+      placeholder={walk ? 'What happened on this trade? Enter saves and goes to the next one.' : 'Write about this trade'}
+      aria-label="Your words on this trade"
+      data-testid="entry-words-input"
+      onChange={(event) => {
+        dirty.current = event.target.value
+        setText(event.target.value)
+      }}
+      onBlur={finish}
+      onKeyDown={
+        walk
+          ? (event) => {
+              if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing) return
+              event.preventDefault()
+              void save(false)
+              walk.onNext(wrote.current)
+            }
+          : undefined
+      }
+    />
+  )
+
+  if (walk) {
+    return (
+      <section className="entry-words-section is-walk" aria-label="What I wrote" data-testid="walk-words">
+        {box}
+        <p className="walk-keys">Enter saves and goes on · an empty Enter skips · Shift+Enter for a new line · Esc goes back</p>
+      </section>
+    )
+  }
+
   if (data.rawText.trim() === '' && !editing) {
     return (
-      <section className="entry-words-section is-empty" aria-label="In your words">
-        <button type="button" className="entry-quiet" data-testid="entry-add-words" onClick={() => edit(0)}>
-          <Plus size={14} aria-hidden="true" />
-          Add words
+      <section className="entry-words-section is-empty" aria-label="What I wrote">
+        <button ref={emptyButton} type="button" className="entry-words-empty" data-testid="entry-add-words" onClick={() => edit(0)}>
+          Write about this trade
         </button>
       </section>
     )
@@ -135,23 +225,9 @@ export function Words({ entryId }: { entryId: string }) {
     <section className="entry-words-section" aria-labelledby={`entry-words-title-${entryId}`}>
       <div className="entry-section-head">
         <h2 className="entry-section-title" id={`entry-words-title-${entryId}`}>
-          In your words
+          What I wrote
         </h2>
-        {organized && !editing ? (
-          <Segmented
-            label="Show your words"
-            value={shown}
-            options={[
-              { value: 'organized', label: 'Organized' },
-              { value: 'typed', label: 'As typed' }
-            ]}
-            onChange={(next) => {
-              setMode(next)
-              rememberMode(next)
-            }}
-          />
-        ) : null}
-        {!editing && shown === 'typed' ? (
+        {!editing ? (
           <button ref={editButton} type="button" className="entry-quiet" data-testid="entry-edit-words" onClick={() => edit(null)}>
             Edit
           </button>
@@ -159,47 +235,80 @@ export function Words({ entryId }: { entryId: string }) {
       </div>
 
       {editing ? (
-        <SpellTextArea
-          ref={field}
-          multiline
-          value={text}
-          className="entry-words-input"
-          maxLength={MAX_PARAGRAPH}
-          aria-label="Your words"
-          data-testid="entry-words-input"
-          onChange={(event) => setText(event.target.value)}
-          onBlur={() => void finish()}
-        />
-      ) : shown === 'organized' && data.writeUp ? (
-        <div className="entry-writeup" data-testid="entry-writeup">
-          {data.writeUp.sections
-            .filter((section) => section.sentences.length > 0)
-            .map((section, index) => (
-              <div key={index} className={`entry-writeup-part${section.heading ? '' : ' is-plain'}`}>
-                {section.heading ? <h3 className="entry-writeup-heading">{HEADINGS[section.heading]}</h3> : null}
-                <p className="entry-writeup-text">{section.sentences.join(' ')}</p>
-              </div>
-            ))}
-        </div>
+        box
       ) : (
         <p
           className="entry-words"
-          data-testid="entry-words"
-          onClick={() => {
-            // The caret goes where he clicked, unless he was choosing words to copy.
+          onClick={(event) => {
+            // A marked word opens its own popover; choosing words to copy is not a click either.
+            if (event.target instanceof Element && event.target.closest('button')) return
             const selection = window.getSelection()
             if (selection && !selection.isCollapsed) return
-            edit(selection?.anchorNode?.nodeType === Node.TEXT_NODE ? selection.anchorOffset : null)
+            edit(selection?.anchorNode ? offsetIn(event.currentTarget, selection.anchorNode, selection.anchorOffset) : null)
           }}
         >
-          {data.rawText}
+          <Marked text={data.rawText} marks={marks} onMark={(mark, anchor) => setPop({ mark, anchor })} testId="entry-words" />
         </p>
       )}
       {line && !editing ? (
         <p className="entry-words-line" data-testid="entry-words-line" role="status">
           {line}
+          <button
+            type="button"
+            className="link-button"
+            data-testid="entry-words-undo"
+            onClick={() => {
+              setLine(null)
+              void undoEntryStep(entryId, EDIT_LABEL)
+            }}
+          >
+            Undo
+          </button>
         </p>
       ) : null}
+      <Popover anchor={pop?.anchor ?? null} open={pop !== null} onClose={() => setPop(null)} label={pop ? markKindName(pop.mark.kind) : undefined} className="mark-pop-layer">
+        {pop ? <MarkPop mark={pop.mark} /> : null}
+      </Popover>
     </section>
+  )
+}
+
+/** "FVG · 14 trades · 9 W 5 L · +$1,240 · Show them": what the trades with this tag made, under the lens. */
+function MarkPop({ mark }: { mark: TextMark }) {
+  const unit = useUnit()
+  // Worked out once, when the popover opens.
+  const stats: MarkStats | null = useMemo(() => {
+    const state = getTrades()
+    return markStats(mark, allEntries(state), state.config.ui.lens, queryContextOf(state))
+  }, [mark])
+  if (!stats) return null
+  const tally = shortTally(stats)
+  return (
+    <div className="mark-pop" data-testid="mark-pop" data-dim={stats.filter.dim} data-id={mark.id ?? undefined}>
+      <p className="mark-pop-name">
+        <span data-testid="mark-pop-name">{stats.name}</span>
+        <span className="mark-pop-kind">{markKindName(mark.kind)}</span>
+      </p>
+      <p className="mark-pop-line">
+        <span className="num" data-testid="mark-pop-count">
+          {count(stats.trades, 'trade', 'trades')}
+        </span>
+        {tally ? (
+          <span className="num" data-testid="mark-pop-tally">
+            {tally}
+          </span>
+        ) : null}
+      </p>
+      {unit === 'money' ? (
+        <Money cents={stats.netCents} size="md" beforeFees={stats.beforeFees} testId="mark-pop-net" />
+      ) : stats.summary.rTrades > 0 ? (
+        <span className="num is-strong" data-testid="mark-pop-r">
+          {rText(stats.summary.r)} over {count(stats.summary.rTrades, 'trade', 'trades')}
+        </span>
+      ) : null}
+      <button type="button" className="link-button mark-pop-show" data-autofocus data-testid="mark-pop-show" onClick={() => showInLog([stats.filter])}>
+        Show them
+      </button>
+    </div>
   )
 }

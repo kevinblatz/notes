@@ -1,11 +1,11 @@
 /*
- * The entry page and the legs editor (spec 6.3): one calm page. The headline, then the pictures
- * (which lead), his words in the note font, and the fact sheet; from 1180 px wide the fact sheet
- * sits in a right column that stays in view while the left scrolls.
+ * The pieces of the trade page that are edited in place (DAY.md 5.4): the bar's Saved state and
+ * "Log time…", a picture's caption and role, his words, and the legs editor (the accounts of one
+ * trade, opened from the accounts line). The page itself, its stage and its numbers are drawn in
+ * trades-trade.css.
  *
- * Chrome is the sans face at 13 px on --ground with hairlines; the pictures and the words are
- * the only large surfaces. Figures stay in ink; gain and loss colour only the mark. Nothing
- * loops; cursors come from the app's family; every colour is a token.
+ * Chrome is the sans face at 13 px on --ground with hairlines. Nothing loops; cursors come from
+ * the app's family; every colour is a token.
  */
 
 /* ------------------------------------------------------------------ the bar */
@@ -67,104 +67,7 @@
   padding-top: 2px;
 }
 
-/* ------------------------------------------------------------------ the page */
-
-.entry {
-  max-width: 1480px;
-  margin: 0 auto;
-  padding-top: 6px;
-}
-.entry-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 18px;
-  padding: 2px 0 14px;
-}
-.entry-title {
-  flex: 1 1 260px;
-  min-width: 0;
-  margin: 0;
-  color: var(--ink);
-  font-size: 17px;
-  font-weight: 600;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-.entry-figures {
-  display: inline-flex;
-  flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  max-width: 100%;
-  font-size: 15px;
-}
-.entry-figures .mark {
-  vertical-align: middle;
-}
-.entry-no-result {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ink-muted);
-}
-.entry-net-note,
-.entry-accounts-text {
-  color: var(--ink-soft);
-  font-size: 13px;
-}
-.entry-r {
-  text-align: left;
-}
-.entry-accounts {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.entry-missed {
-  color: var(--ink-soft);
-  font-size: 13px;
-}
-
-.entry-columns {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 22px;
-}
-.entry-main,
-.entry-side {
-  display: grid;
-  align-content: start;
-  gap: 22px;
-  min-width: 0;
-}
-.entry-side {
-  gap: 10px;
-}
-@media (min-width: 1180px) {
-  .entry-columns {
-    grid-template-columns: minmax(0, 1fr) minmax(380px, 440px);
-    gap: 32px;
-  }
-  /* The facts stay in view while the pictures and the words scroll. */
-  .entry-side {
-    position: sticky;
-    top: 0;
-    max-height: calc(100vh - 120px);
-    overflow-x: hidden;
-    overflow-y: auto;
-    padding-right: 2px;
-    scrollbar-gutter: stable;
-  }
-  .entry-side .fact-sheet .section-label {
-    width: 76px;
-  }
-  .entry-side .fact-detail {
-    margin-left: 0;
-  }
-}
+/* ------------------------------------------------------------------ quiet buttons and section heads */
 
 .entry-quiet {
   display: inline-flex;
@@ -197,103 +100,8 @@
   font-weight: 500;
 }
 
-/* ------------------------------------------------------------------ pictures */
+/* ------------------------------------------------------------------ a picture's caption and role */
 
-.entry-shots {
-  min-width: 0;
-}
-.entry-shots.is-empty {
-  margin: -4px 0 -8px -8px;
-}
-.entry-shot-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 6px;
-  margin-bottom: 8px;
-}
-.entry-role-tabs {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  min-width: 0;
-}
-.entry-role-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 3px 10px;
-  border-radius: 7px;
-  color: var(--ink-faint);
-  font-size: 13px;
-  white-space: nowrap;
-}
-.entry-role-tab.has-shots {
-  color: var(--ink-soft);
-}
-.entry-role-tab:hover {
-  color: var(--ink);
-  background: var(--line);
-}
-.entry-role-tab[aria-selected='true'] {
-  color: var(--ink);
-  background: var(--sheet);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-}
-.entry-role-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-}
-.entry-role-count {
-  color: var(--ink-soft);
-  font-size: 12px;
-}
-.entry-shot-count {
-  margin-left: auto;
-  color: var(--ink-faint);
-  font-size: 12.5px;
-}
-.entry-shot-frame {
-  display: grid;
-  place-items: center;
-  min-width: 0;
-  overflow: hidden;
-  border-radius: var(--radius);
-  background: var(--sheet);
-}
-.entry-shot-frame .shot-image {
-  max-width: 100%;
-  background: none;
-}
-.entry-shot-frame .shot-image img {
-  width: auto;
-  max-width: 100%;
-  max-height: min(68vh, 720px);
-  margin: 0 auto;
-  object-fit: contain;
-}
-.entry-shot-frame .shot-image:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-.entry-shot-none {
-  margin: 0;
-  padding: 14px 12px;
-  border-radius: var(--radius);
-  background: var(--sheet);
-  color: var(--ink-faint);
-  text-align: center;
-}
-.entry-shot-line {
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
-  min-width: 0;
-  margin-top: 6px;
-}
 .entry-caption-field {
   flex: 1 1 auto;
   min-width: 0;
@@ -331,12 +139,8 @@
 
 /* ------------------------------------------------------------------ his words */
 
-.entry-words-section.is-empty {
-  margin: -8px 0 -8px -8px;
-}
 .entry-words,
-.entry-words-input,
-.entry-writeup-text {
+.entry-words-input {
   font-family: var(--note-font);
   font-size: var(--note-size);
   line-height: 1.55;
@@ -372,33 +176,6 @@
 }
 .entry-words-input:focus {
   border-color: var(--accent);
-}
-.entry-writeup {
-  display: grid;
-  gap: 10px;
-}
-.entry-writeup-part {
-  display: grid;
-  grid-template-columns: 124px minmax(0, 1fr);
-  gap: 2px 16px;
-  align-items: baseline;
-}
-.entry-writeup-part.is-plain .entry-writeup-text {
-  grid-column: 1 / -1;
-}
-.entry-writeup-heading {
-  margin: 0;
-  color: var(--ink-soft);
-  font-size: 13px;
-  font-weight: 500;
-}
-.entry-writeup-text {
-  margin: 0;
-}
-@media (max-width: 599px) {
-  .entry-writeup-part {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 .entry-words-line {
   margin: 6px 0 0;
