@@ -177,6 +177,13 @@ export function SettingsPanel() {
         </div>
         <div className="setting-row">
           <div>
+            <div className="setting-label">Compact cards</div>
+            <div className="setting-help">On the board, a note is shown without its empty lines and a long one is cut short. Click a note to see all of it, as written.</div>
+          </div>
+          <Switch label="Compact cards" checked={prefs.compactCards} onChange={(next) => void updatePreferences({ compactCards: next })} />
+        </div>
+        <div className="setting-row">
+          <div>
             <div className="setting-label">Motion</div>
             <div className="setting-help">Reduced motion turns off the short transitions.</div>
           </div>

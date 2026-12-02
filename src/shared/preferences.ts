@@ -201,6 +201,7 @@ export function mergePreferences(base: Preferences, patch: unknown): Preferences
   if (p.riskUnit === 'points' || p.riskUnit === 'ticks') next.riskUnit = p.riskUnit
   if (typeof p.spellcheck === 'boolean') next.spellcheck = p.spellcheck
   if (p.spellingWords !== undefined) next.spellingWords = sanitizeUserWords(p.spellingWords)
+  if (typeof p.compactCards === 'boolean') next.compactCards = p.compactCards
   return next
 }
 

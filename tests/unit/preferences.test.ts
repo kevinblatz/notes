@@ -303,3 +303,21 @@ describe('spelling preferences', () => {
     expect(mergePreferences(DEFAULT_PREFERENCES, { spellingWords: many }).spellingWords).toHaveLength(MAX_USER_WORDS)
   })
 })
+
+describe('compact cards', () => {
+  it('are on, also for a journal that never chose', () => {
+    expect(DEFAULT_PREFERENCES.compactCards).toBe(true)
+    expect(loadPreferences(undefined).compactCards).toBe(true)
+    // A stored settings row from before this version.
+    expect(loadPreferences({ theme: 'paper', spellcheck: false }).compactCards).toBe(true)
+  })
+
+  it('keep the choice, and a bad value leaves what was stored', () => {
+    const off = mergePreferences(DEFAULT_PREFERENCES, { compactCards: false })
+    expect(off.compactCards).toBe(false)
+    expect(loadPreferences({ compactCards: false }).compactCards).toBe(false)
+    for (const bad of ['no', 0, null, undefined, {}]) expect(mergePreferences(off, { compactCards: bad }).compactCards).toBe(false)
+    expect(mergePreferences(off, { theme: 'midnight' }).compactCards).toBe(false)
+    expect(mergePreferences(off, { compactCards: true }).compactCards).toBe(true)
+  })
+})

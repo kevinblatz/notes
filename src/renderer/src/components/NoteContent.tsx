@@ -2,8 +2,13 @@
  * Read-only rendering of a note's structured content for the board. This is plain React
  * output (no editor instance per note), which is what keeps a board of several hundred
  * notes light. Checklists stay tickable, links stay clickable, images open the preview.
+ *
+ * A note's air (empty lines, the extra line breaks of a run) is drawn like everything else and
+ * marked `is-gap`: a compact card on the board hides what is marked, in the style sheet alone.
+ * So the blocks here are always the note's own blocks, in the note's own order.
  */
 import { memo, type CSSProperties, type ReactNode } from 'react'
+import { gapInlines, isGapBlock } from '@shared/compactCard'
 import { IMAGE_NODE } from '@shared/content'
 import { attachmentUrl, type RichDoc, type RichMark, type RichNode } from '@shared/types'
 
@@ -17,9 +22,12 @@ interface Context extends NoteContentHandlers {
   taskCounter: { value: number }
 }
 
-function applyMarks(text: ReactNode, marks: RichMark[] | undefined, key: number, context: Context): ReactNode {
+const GAP = 'is-gap'
+
+function applyMarks(text: ReactNode, marks: RichMark[] | undefined, key: number, context: Context, gap: boolean): ReactNode {
   let node = text
-  if (!marks) return <span key={key}>{node}</span>
+  const className = gap ? GAP : undefined
+  if (!marks) return <span key={key} className={className}>{node}</span>
   for (const mark of marks) {
     switch (mark.type) {
       case 'bold':
@@ -68,14 +76,15 @@ function applyMarks(text: ReactNode, marks: RichMark[] | undefined, key: number,
       }
     }
   }
-  return <span key={key}>{node}</span>
+  return <span key={key} className={className}>{node}</span>
 }
 
 function renderInline(nodes: RichNode[] | undefined, context: Context): ReactNode {
   if (!nodes || nodes.length === 0) return <br />
+  const gaps = gapInlines(nodes)
   return nodes.map((node, index) => {
-    if (node.type === 'text') return applyMarks(node.text ?? '', node.marks, index, context)
-    if (node.type === 'hardBreak') return <br key={index} />
+    if (node.type === 'text') return applyMarks(node.text ?? '', node.marks, index, context, gaps[index]!)
+    if (node.type === 'hardBreak') return <br key={index} className={gaps[index] ? GAP : undefined} />
     return null
   })
 }
@@ -85,27 +94,29 @@ function renderBlocks(nodes: RichNode[] | undefined, context: Context): ReactNod
 }
 
 function renderBlock(node: RichNode, key: number, context: Context): ReactNode {
+  // Nothing to read in it: a compact card leaves it out (see the note at the top).
+  const gap = isGapBlock(node) ? GAP : undefined
   switch (node.type) {
     case 'paragraph':
-      return <p key={key}>{renderInline(node.content, context)}</p>
+      return <p key={key} className={gap}>{renderInline(node.content, context)}</p>
     case 'heading': {
       const level = Number(node.attrs?.level ?? 2)
       const Tag = level === 1 ? 'h1' : level === 2 ? 'h2' : 'h3'
-      return <Tag key={key}>{renderInline(node.content, context)}</Tag>
+      return <Tag key={key} className={gap}>{renderInline(node.content, context)}</Tag>
     }
     case 'bulletList':
-      return <ul key={key}>{renderBlocks(node.content, context)}</ul>
+      return <ul key={key} className={gap}>{renderBlocks(node.content, context)}</ul>
     case 'orderedList':
       return (
-        <ol key={key} start={Number(node.attrs?.start ?? 1)}>
+        <ol key={key} className={gap} start={Number(node.attrs?.start ?? 1)}>
           {renderBlocks(node.content, context)}
         </ol>
       )
     case 'listItem':
-      return <li key={key}>{renderBlocks(node.content, context)}</li>
+      return <li key={key} className={gap}>{renderBlocks(node.content, context)}</li>
     case 'taskList':
       return (
-        <ul key={key} data-type="taskList">
+        <ul key={key} className={gap} data-type="taskList">
           {renderBlocks(node.content, context)}
         </ul>
       )
@@ -113,7 +124,7 @@ function renderBlock(node: RichNode, key: number, context: Context): ReactNode {
       const taskIndex = context.taskCounter.value++
       const checked = node.attrs?.checked === true
       return (
-        <li key={key} data-type="taskItem" data-checked={checked}>
+        <li key={key} className={gap} data-type="taskItem" data-checked={checked}>
           <label data-interactive contentEditable={false}>
             <input type="checkbox" checked={checked} onChange={(event) => context.onToggleTask(taskIndex, event.target.checked)} aria-label="Done" />
           </label>
@@ -122,10 +133,10 @@ function renderBlock(node: RichNode, key: number, context: Context): ReactNode {
       )
     }
     case 'blockquote':
-      return <blockquote key={key}>{renderBlocks(node.content, context)}</blockquote>
+      return <blockquote key={key} className={gap}>{renderBlocks(node.content, context)}</blockquote>
     case 'codeBlock':
       return (
-        <pre key={key}>
+        <pre key={key} className={gap}>
           <code>{node.content?.map((child) => child.text ?? '').join('')}</code>
         </pre>
       )
@@ -138,7 +149,9 @@ function renderBlock(node: RichNode, key: number, context: Context): ReactNode {
       const naturalWidth = Number(node.attrs?.naturalWidth) || undefined
       const naturalHeight = Number(node.attrs?.naturalHeight) || undefined
       return (
-        <figure key={key} className="note-image" style={{ width: `${width}%` }}>
+        // The width is also given as a value of its own: a compact card sizes a picture by its
+        // height and keeps the note's width only as the most it may take (style sheet).
+        <figure key={key} className="note-image" style={{ width: `${width}%`, '--picture-width': `${width}%` } as CSSProperties}>
           <button type="button" className="note-image-button" data-interactive onClick={() => context.onOpenImage(id, caption)} aria-label={caption ? `Open image: ${caption}` : 'Open image'}>
             <img
               src={attachmentUrl(id, 'preview')}

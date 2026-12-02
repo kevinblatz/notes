@@ -441,7 +441,7 @@ test('R1e: an open row is still open after another window took the keyboard and 
 
 const palette = (page: Page): Locator => page.getByTestId('palette')
 
-/** A note tall enough that four of them do not fit in the window. */
+/** A note tall enough that four of them do not fit in the window (R2's window: a compact card cuts each at about nine lines). */
 async function writeTallNote(page: Page, name: string): Promise<void> {
   await writeNote(page, [`${name} note`, ...Array.from({ length: 11 }, (_, index) => `${name} rule ${index + 1}`)])
 }
@@ -465,7 +465,8 @@ const focusedElement = (page: Page): Promise<string> =>
   })
 
 test('R2: the pinned index opens with the keyboard on its first entry, and Enter shows that note; with nothing pinned it is on the Pinned tab', async () => {
-  const { page } = await start()
+  // A window in which the fourth card is well below the fold, with cards as compact as they are by default.
+  const { page } = await start({ size: { width: SIZE.width, height: 700 } })
   for (const name of ['Alpha', 'Bravo', 'Charlie', 'Delta']) await writeTallNote(page, name)
   const order = await boardLabels(page)
   expect(order).toEqual(['Alpha note', 'Bravo note', 'Charlie note', 'Delta note'])
@@ -580,8 +581,9 @@ test('R3: the right-click menu in a note closes when the note is scrolled with t
 
 test('R3: the gear menu stays open while the board scrolls underneath it', async () => {
   const { page } = await start()
-  await writeNote(page, LONG_NOTE)
-  await expect(notes(page)).toHaveCount(1)
+  // Four long notes: one alone is cut short on its card and no longer makes the board scroll.
+  for (let i = 0; i < 4; i++) await writeNote(page, LONG_NOTE)
+  await expect(notes(page)).toHaveCount(4)
   const scroller = page.getByTestId('board-scroll')
   const extent = await scroller.evaluate((element) => ({ scrollHeight: element.scrollHeight, clientHeight: element.clientHeight }))
   expect(extent.scrollHeight, 'the board is taller than the window').toBeGreaterThan(extent.clientHeight + 300)
@@ -606,7 +608,7 @@ test('R3: the gear menu stays open while the board scrolls underneath it', async
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('settings')).toBeHidden()
   await expect(focusView(page)).toBeHidden()
-  await expect(notes(page)).toHaveCount(1)
+  await expect(notes(page)).toHaveCount(4)
 })
 
 // ------------------------------------------------------------------ R4: backup while the note cannot be saved
