@@ -8,7 +8,7 @@
  * (facts/FactEditor), so each change is `setByHand` and one undo step. Nothing asks to be
  * filled: a number the trade does not have is a quiet dash that can be clicked. A value that is
  * not his own (his usual stop, the time it was logged) is dim. With the lens on R, the R leads
- * and the money is not drawn.
+ * and no dollar figure is drawn.
  *
  * A run (several trades logged as one) shows its window and counts in place of In and Out.
  * The plan (his rules) is drawn only when he tracks rules (useShowRules).
@@ -131,7 +131,7 @@ export function Numbers({ entry }: { entry: Entry }) {
         {inMoney && notes ? <span className="trade-result-note">{notes}</span> : null}
       </div>
 
-      {points !== null || rValue !== null || (!inMoney && net.known) ? (
+      {points !== null || (inMoney && rValue !== null) ? (
         <p className="trade-sub">
           {points !== null ? (
             data.entryPrice === null || data.exitPrice === null ? (
@@ -147,7 +147,6 @@ export function Numbers({ entry }: { entry: Entry }) {
               {rText(rValue)}
             </button>
           ) : null}
-          {!inMoney && net.known ? <Money cents={net.cents} size="sm" testId="entry-net" /> : null}
         </p>
       ) : null}
 

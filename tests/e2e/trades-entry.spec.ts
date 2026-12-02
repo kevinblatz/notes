@@ -1,19 +1,22 @@
 /**
- * The entry page and the legs editor (spec 6.3, 3.4, 5) on the sample journal: opened from the
- * Log; ‹ › and ← → in the Log's order after a sort and a search; the headline's figures against
- * math.ts; $ | R; ★ and every "⋯" item, stored, with the Log following; Move to Trash and back;
- * pictures by file and by paste, role on arrival and by hand, captions, Remove and Undo, the zoom
- * stepping with ← →; Organized | As typed and reading edited words again; the legs editor
- * (statuses, steppers, the All row, a total shared to the cent, fees, groups, Same as last time,
- * Name them with one Ctrl+Z); a failed write and Try again; entries with only a picture or only
- * words; narrow windows, the three themes, and the keyboard alone.
+ * Editing on the trade page and the legs editor (DAY.md 5.4; SPEC 6.3, 3.4) on the sample
+ * journal: opened from the list, its title and figures against the pure modules, $ | R; the star
+ * of a model example and every "⋯" item, stored, with the list following; Move to Trash and
+ * back; pictures by file and by paste, role on arrival and by hand, captions, Remove and Undo;
+ * his words read again when edited; the legs editor (statuses, steppers, the All row, a total
+ * shared to the cent, fees, groups, Same as last time, Name them with one Ctrl+Z); a failed write
+ * and Try again; entries with only a picture or only words; narrow windows, the three themes,
+ * and the keyboard alone.
+ *
+ * The page's own new parts (its place in the day, the star, the name, the chips, the marks,
+ * going through the day, the viewer) are in trades-trade.spec.ts.
  *
  * What is shown is checked against what is STORED and against the pure modules run here on it.
  * Every entry is made up (trades-seed.ts).
  */
 import type { ElectronApplication, Page } from '@playwright/test'
 import { entryNet, realizedR } from '@shared/trades/math'
-import { headlineOf, queryContext } from '@shared/trades/query'
+import { compareWhen, headlineOf, queryContext } from '@shared/trades/query'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import { money, r as rText } from '../../src/renderer/src/trades/format'
 import { expect, test } from './fixtures'
@@ -70,7 +73,7 @@ const entryPage = (page: Page) => page.getByTestId('entry-page')
 const shownId = (page: Page): Promise<string | null> => entryPage(page).locator('.entry').getAttribute('data-entry')
 const rowIds = (page: Page): Promise<string[]> => logRows(page).evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.id ?? ''))
 const storedEntry = async (app: ElectronApplication, id: string): Promise<Entry> => (await storedLog(app)).find((entry) => entry.id === id)!
-const position = (page: Page) => entryPage(page).locator('.page-position .num')
+const position = (page: Page) => entryPage(page).getByTestId('trade-position')
 
 async function openById(page: Page, id: string): Promise<void> {
   await page.locator(`[data-testid="log-row"][data-id="${id}"]`).click()
@@ -81,7 +84,7 @@ async function openById(page: Page, id: string): Promise<void> {
 /** The page's menu, then one of its items. */
 async function menu(page: Page, name: string): Promise<void> {
   await page.getByTestId('entry-menu').click()
-  await page.getByRole('menu', { name: 'Entry' }).getByRole(/…|Trash/.test(name) ? 'menuitem' : 'menuitemcheckbox', { name }).click()
+  await page.getByRole('menu', { name: 'Trade' }).getByRole(/…|Trash/.test(name) ? 'menuitem' : 'menuitemcheckbox', { name }).click()
 }
 
 const legRow = (page: Page, accountId: string) => page.locator(`[data-testid="leg-row"][data-account="${accountId}"]`)
@@ -92,9 +95,9 @@ async function openLegs(page: Page): Promise<void> {
 
 const theLast = (entries: Entry[]): Entry => entries.find((entry) => entry.data.rawText.startsWith('tried the long side'))!
 
-// ---------------------------------------------------------------- the bar and the headline
+// ---------------------------------------------------------------- the bar and the figures
 
-test('opened from the Log: the headline equals math.ts, $ | R follows the lens, and ‹ › and ← → walk the Log’s order after a sort and a search', async () => {
+test('opened from the list: the title and the figures equal the pure modules, the money leads, and $ | R follows the lens', async () => {
   const { app, page } = await withSample()
   const entries = await storedLog(app)
   const config = await storedConfig(app)
@@ -104,48 +107,32 @@ test('opened from the Log: the headline equals math.ts, $ | R follows the lens, 
   await openById(page, order[0]!)
   const first = entries.find((entry) => entry.id === order[0])!
   await expect(page.getByTestId('page-back')).toHaveText('Trades')
-  await expect(position(page)).toHaveText(`1 of ${order.length}`)
   await expect(page.getByTestId('entry-title')).toHaveText(headlineOf(first, ctx))
   await expect(page.getByTestId('entry-net')).toHaveText(money(entryNet(first.data, { type: 'all' }, config).cents)!)
   await expect(page.getByTestId('entry-r')).toHaveText(rText(realizedR(first.data)!))
-  await expect(page.getByTestId('entry-accounts').locator('.account-dot')).toHaveCount(first.data.legs.filter((leg) => leg.status === 'taken').length)
-  await expect(page.getByTestId('entry-figures').locator('.mark')).toHaveAttribute('data-mark', 'down')
-  // The figures are in ink, with tabular numerals; the net at weight 600.
-  const looks = await page.getByTestId('entry-net').evaluate((element) => [getComputedStyle(element).fontVariantNumeric, getComputedStyle(element).fontWeight])
-  expect(looks).toEqual(['tabular-nums', '600'])
+  await expect(page.getByTestId('fact-legs-toggle').locator('.account-dot')).toHaveCount(first.data.legs.filter((leg) => leg.status === 'taken').length)
+  await expect(page.getByTestId('entry-mark')).toHaveAttribute('aria-label', 'Loss')
+  // Its place is in its day (DAY.md 5.4), not in the list.
+  const day = entries.filter((entry) => entry.data.day === first.data.day).sort((a, b) => compareWhen(a, b, config.profile.timeZone))
+  await expect(position(page)).toHaveText(`Trade ${day.findIndex((entry) => entry.id === first.id) + 1} of ${day.length}`)
+  // Money is the largest thing on the page, in tabular numerals, coloured as what it was (DAY.md 2.4: this replaces "figures stay in ink").
+  const looks = await page.evaluate(() => {
+    const size = (selector: string): number => Number.parseFloat(getComputedStyle(document.querySelector(selector)!).fontSize)
+    const figure = document.querySelector('[data-testid="entry-net"] .money-figure')!
+    return { numerals: getComputedStyle(figure).fontVariantNumeric, net: size('[data-testid="entry-net"] .money-figure'), others: [...document.querySelectorAll('[data-testid="entry-page"] .page-scroll *')].filter((element) => !element.closest('[data-testid="entry-net"]') && element.textContent?.trim()).map((element) => Number.parseFloat(getComputedStyle(element).fontSize)) }
+  })
+  expect(looks.numerals).toContain('tabular-nums')
+  expect(looks.net).toBeGreaterThan(Math.max(...looks.others))
+  await expect(page.getByTestId('entry-net')).toHaveAttribute('data-tone', 'loss')
 
-  // → and ← walk the Log's order; the button and the keys agree.
+  // Plain ← → are no longer the trades' (they are the pictures', on the stage): the page stays.
   await page.keyboard.press('ArrowRight')
-  await expect.poll(() => shownId(page)).toBe(order[1])
-  await expect(position(page)).toHaveText(`2 of ${order.length}`)
-  await entryPage(page).getByRole('button', { name: 'Next' }).click()
-  await expect.poll(() => shownId(page)).toBe(order[2])
   await page.keyboard.press('ArrowLeft')
-  await expect.poll(() => shownId(page)).toBe(order[1])
-  // Never while a text box has the caret.
-  await page.getByTestId('entry-edit-words').click()
-  await page.keyboard.press('ArrowRight')
-  await expect.poll(() => shownId(page)).toBe(order[1])
-  await page.keyboard.press('Escape')
+  expect(await shownId(page)).toBe(order[0])
   await page.keyboard.press('Escape')
   await expect(entryPage(page)).toHaveCount(0)
 
-  // Sorted by net, then narrowed by a search: the page walks what the Log shows.
-  await page.locator('[data-testid="log-head"] [data-column="net"] button').click()
-  await page.getByTestId('log-search').fill('silver')
-  await expect.poll(async () => (await rowIds(page)).length).toBeLessThan(order.length)
-  const narrowed = await rowIds(page)
-  expect(narrowed).not.toEqual(order.slice(0, narrowed.length))
-  await openById(page, narrowed[0]!)
-  await expect(position(page)).toHaveText(`1 of ${narrowed.length}`)
-  for (const id of narrowed.slice(1, 4)) {
-    await page.keyboard.press('ArrowRight')
-    await expect.poll(() => shownId(page)).toBe(id)
-  }
-  await page.keyboard.press('Escape')
-  await page.getByTestId('log-search').fill('')
-
-  // $ | R: with R the dollar figure goes; R stays.
+  // $ | R: with R the dollar figure goes and R leads.
   await page.getByRole('radiogroup', { name: 'Results in dollars or R' }).getByRole('radio', { name: 'R' }).click()
   await openById(page, first.id)
   await expect(page.getByTestId('entry-net')).toHaveCount(0)
@@ -153,7 +140,7 @@ test('opened from the Log: the headline equals math.ts, $ | R follows the lens, 
   await expect(entryPage(page)).not.toContainText('$')
 })
 
-test('★ and every "⋯" item are stored and the Log follows; Move to Trash closes the page, and Undo and Ctrl+Z bring the entry back', async () => {
+test('the model example and every "⋯" item are stored and the list follows; Move to Trash closes the page, and Undo and Ctrl+Z bring the entry back', async () => {
   const { app, page } = await withSample()
   const id = theLast(await storedLog(app)).id
   await openById(page, id)
@@ -170,7 +157,7 @@ test('★ and every "⋯" item are stored and the Log follows; Move to Trash clo
 
   await menu(page, 'Didn’t take it')
   await expect.poll(async () => (await storedEntry(app, id)).data.missed).toBe(true)
-  await expect(page.getByTestId('entry-figures')).toContainText('Not taken')
+  await expect(page.getByTestId('entry-mark')).toHaveAttribute('aria-label', 'Missed')
   await expect(page.getByTestId('entry-net')).toHaveCount(0)
 
   // Log time…: the day and the time it happened.
@@ -209,62 +196,59 @@ test('★ and every "⋯" item are stored and the Log follows; Move to Trash clo
 
 // ---------------------------------------------------------------- pictures
 
-test('pictures: by file and by paste with the role on arrival, a role by hand, a caption stored, Remove and Undo, ← → on the picture and in the zoom', async () => {
+test('pictures: by file and by paste with the role on arrival, a role by hand, a caption stored, Remove and Undo, ← → on the stage, Full window', async () => {
   const { app, page } = await withSample()
   const id = (await storedLog(app)).find((entry) => entry.data.rawText.startsWith('slept like 4 hours'))!.id
   await openById(page, id)
   const shots = async () => (await storedEntry(app, id)).data.shots
+  const shown = page.getByTestId('entry-shot')
 
-  // No pictures: one quiet "+ Picture", no empty frame.
+  // No pictures: an empty stage that asks for one, with one button (the file picker).
   await expect(page.getByTestId('entry-shots')).toHaveAttribute('data-count', '0')
-  await expect(page.getByTestId('entry-shot')).toHaveCount(0)
+  await expect(shown).toHaveCount(0)
+  await expect(page.getByTestId('entry-stage-empty')).toContainText('Paste a chart')
   await expect(page.getByTestId('entry-shots').getByRole('button')).toHaveCount(1)
 
   // By the file picker: no result yet, so the role is Entry.
   await page.getByTestId('entry-file').setInputFiles({ name: 'chart.png', mimeType: 'image/png', buffer: makePng(320, 200, [40, 160, 150]) })
   await expect.poll(async () => (await shots()).map((shot) => [shot.role, shot.width])).toEqual([['entry', 320]])
-  await expect(page.getByTestId('entry-shot')).toBeVisible()
+  await expect(shown).toBeVisible()
   // By paste.
   await copyImageToClipboard(app, makePng(640, 360, [200, 60, 60]))
   await page.keyboard.press('Control+v')
   await expect.poll(async () => (await shots()).map((shot) => shot.role)).toEqual(['entry', 'entry'])
   const [firstShot, secondShot] = (await shots()).map((shot) => shot.id)
-  // The one that arrived is the one shown.
-  await expect(page.getByTestId('entry-shot')).toHaveAttribute('data-shot', secondShot!)
-  await expect(page.getByTestId('entry-shot-count')).toHaveText('2 of 2')
+  // The one that arrived is the one on the stage; the strip holds both.
+  await expect(shown).toHaveAttribute('data-shot', secondShot!)
+  await expect(page.getByTestId('entry-thumb')).toHaveCount(2)
 
-  // A role by hand: the tab follows.
+  // A role by hand: the strip follows (HTF comes first).
   await page.getByTestId('shot-role').click()
   await page.getByRole('menu', { name: 'Role' }).getByRole('menuitemcheckbox', { name: 'HTF' }).click()
   await expect.poll(async () => (await shots()).find((shot) => shot.id === secondShot)?.role).toBe('htf')
-  await expect(page.getByRole('tab', { name: /^HTF/ })).toHaveAttribute('aria-selected', 'true')
-  await expect(page.getByRole('tab', { name: /^Exit/ })).toHaveAttribute('data-count', '0')
+  await expect(shown).toHaveAttribute('data-role', 'htf')
+  await expect(page.getByTestId('entry-thumb').first()).toHaveAttribute('data-shot', secondShot!)
+  await expect(page.getByTestId('entry-thumb').first()).toHaveAttribute('aria-pressed', 'true')
 
   // A caption, saved as he types.
   await page.getByTestId('shot-caption').click()
   await page.keyboard.type('daily bias, sell side below')
   await expect.poll(async () => (await shots()).find((shot) => shot.id === secondShot)?.caption).toBe('daily bias, sell side below')
 
-  // ← → on the picture step through the pictures (HTF first), not the entries.
-  await page.getByTestId('entry-shot').locator('button').focus()
+  // ← → on the stage step through the pictures (HTF first), not the trades.
+  await page.getByTestId('stage-frame').focus()
   await page.keyboard.press('ArrowRight')
-  await expect(page.getByTestId('entry-shot')).toHaveAttribute('data-shot', firstShot!)
+  await expect(shown).toHaveAttribute('data-shot', firstShot!)
   await page.keyboard.press('ArrowLeft')
-  await expect(page.getByTestId('entry-shot')).toHaveAttribute('data-shot', secondShot!)
+  await expect(shown).toHaveAttribute('data-shot', secondShot!)
   expect(await shownId(page)).toBe(id)
 
-  // The zoom: a list stepped with ← →, the caption shown; Esc closes it and the page stays.
-  await page.getByTestId('entry-shot').locator('button').click()
-  const preview = page.getByTestId('image-preview')
-  await expect(preview).toBeVisible()
-  await expect(preview.getByTestId('preview-count')).toHaveText('1 of 2')
-  await expect(preview.getByTestId('preview-caption')).toHaveText('daily bias, sell side below')
-  await page.keyboard.press('ArrowRight')
-  await expect(preview.getByTestId('preview-count')).toHaveText('2 of 2')
-  await page.keyboard.press('ArrowLeft')
-  await expect(preview.getByTestId('preview-count')).toHaveText('1 of 2')
+  // Full window (this replaces the 0.2.0 zoom): the caption names it; Esc leaves it and the page stays.
+  await page.getByTestId('stage-full').click()
+  await expect(page.getByTestId('entry-stage')).toHaveAttribute('data-full', 'true')
+  await expect(page.getByRole('dialog', { name: 'HTF picture: daily bias, sell side below' })).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(preview).toHaveCount(0)
+  await expect(page.getByTestId('entry-stage')).not.toHaveAttribute('data-full', 'true')
   await expect(entryPage(page)).toBeVisible()
   expect(await shownId(page)).toBe(id)
 
@@ -273,9 +257,10 @@ test('pictures: by file and by paste with the role on arrival, a role by hand, a
   await expect.poll(async () => (await shots()).length).toBe(1)
   await page.locator('.toast').filter({ hasText: 'Picture removed' }).getByRole('button', { name: 'Undo' }).click()
   await expect.poll(async () => (await shots()).map((shot) => shot.id)).toEqual([firstShot, secondShot])
+  await page.locator(`[data-testid="entry-thumb"][data-shot="${secondShot}"]`).click()
   await page.getByTestId('shot-remove').click()
   await expect.poll(async () => (await shots()).length).toBe(1)
-  await page.getByRole('tab', { name: /^Entry/ }).focus()
+  await page.getByTestId('shot-role').focus()
   await page.keyboard.press('Control+z')
   await expect.poll(async () => (await shots()).length).toBe(2)
 
@@ -289,7 +274,7 @@ test('pictures: by file and by paste with the role on arrival, a role by hand, a
 
 // ---------------------------------------------------------------- his words
 
-test('Organized | As typed; editing As typed reads the words again as one undo step, keeping what was set by hand', async () => {
+test('his words as typed (no Organized switch); editing them reads the words again as one undo step, keeping what was set by hand', async () => {
   const organized: EntryData = wordsEntry('ssl got swept, 5 min fvg + mss. felt calm', {
     day: FRIDAY,
     loggedAt: FRIDAY_MORNING + 60_000,
@@ -301,15 +286,11 @@ test('Organized | As typed; editing As typed reads the words again as one undo s
   const withWriteUp = entries.find((entry) => entry.data.rawText.startsWith('ssl got swept'))!.id
   const edited = entries.find((entry) => entry.data.rawText === 'long at 6104 off the fvg')!.id
 
-  // As typed first: his words exactly. Organized shows the write-up under its headings.
+  // His words exactly as typed, also on an entry that has a write-up: the Organized view is gone (DAY.md 1.5).
   await openById(page, withWriteUp)
   await expect(page.getByTestId('entry-words')).toHaveText('ssl got swept, 5 min fvg + mss. felt calm')
-  await page.getByRole('radiogroup', { name: 'Show your words' }).getByRole('radio', { name: 'Organized' }).click()
-  await expect(page.getByTestId('entry-writeup')).toContainText('What I saw')
-  await expect(page.getByTestId('entry-writeup')).toContainText('SSL got swept, 5 min FVG + MSS.')
-  await expect(page.getByTestId('entry-writeup')).toContainText('How I felt')
-  await page.getByRole('radiogroup', { name: 'Show your words' }).getByRole('radio', { name: 'As typed' }).click()
-  await expect(page.getByTestId('entry-words')).toBeVisible()
+  await expect(page.getByRole('radiogroup', { name: 'Show your words' })).toHaveCount(0)
+  await expect(page.getByTestId('entry-writeup')).toHaveCount(0)
   await page.keyboard.press('Escape')
 
   // Editing: new facts appear, the instrument he set by hand stays.
@@ -332,7 +313,7 @@ test('Organized | As typed; editing As typed reads the words again as one undo s
   for (const key of after.reader.applied) expect(after.reader.spans[key]?.length ?? 0).toBeGreaterThan(0)
   expect(after.reader.applied.some((key) => key.startsWith('instrument'))).toBe(false)
   await expect(page.getByTestId('entry-words-line')).toContainText('from your words')
-  await expect(page.getByTestId('fact-stopPrice')).toBeVisible()
+  await expect(page.getByTestId('trade-stopPrice')).toHaveText('6096')
 
   // One Ctrl+Z takes the words and the reading back together.
   await page.getByTestId('entry-edit-words').focus()
@@ -463,8 +444,10 @@ test('legs: Skipped leaves the net, a stepper, the All row, a total shared by si
   const entries = await storedLog(app)
   const words = entries.find((entry) => entry.data.rawText.startsWith('slept like 4 hours'))!
   await openById(page, words.id)
-  await page.getByTestId('fact-add-accounts').click()
-  await page.getByRole('menu', { name: 'Add a detail' }).getByRole('menuitem', { name: 'Accounts' }).click()
+  // Words alone show no rows of numbers until asked ("Add a detail" is gone: DAY.md 5.4); then Accounts opens the editor.
+  await expect(page.getByTestId('fact-legs-toggle')).toHaveCount(0)
+  await page.getByTestId('trade-add-numbers').click()
+  await page.getByTestId('fact-legs-toggle').click()
   await expect(page.getByTestId('legs-editor')).toBeVisible()
   await page.getByTestId('legs-same').click()
   const earlier = entries.filter((entry) => entry.id !== words.id && entry.data.legs.length > 0 && entry.data.loggedAt <= words.data.loggedAt).sort((a, b) => b.data.loggedAt - a.data.loggedAt)[0]!
@@ -555,7 +538,7 @@ test('a write that fails says Not saved, calmly; Try again saves what he had don
 
 // ---------------------------------------------------------------- widths, themes, keyboard
 
-test('1280, 680 and 420 px: nothing scrolls sideways, with 200 legs, a 20,000 character paragraph and a long caption; from 1180 px the facts sit in a right column', async () => {
+test('1280, 680 and 420 px: nothing scrolls sideways, with 200 legs, a 20,000 character paragraph and a long caption; from 900 px the numbers sit beside the stage', async () => {
   const long = blankEntry({
     day: FRIDAY,
     loggedAt: FRIDAY_MORNING + 60_000,
@@ -569,15 +552,14 @@ test('1280, 680 and 420 px: nothing scrolls sideways, with 200 legs, a 20,000 ch
   await expect(page.getByTestId('leg-row')).toHaveCount(205)
 
   await setWindowSize(app, page, 1280, 900)
-  const side = await page.locator('.entry-side').boundingBox()
-  const main = await page.locator('.entry-main').boundingBox()
+  const side = await page.getByTestId('trade-numbers').boundingBox()
+  const main = await page.getByTestId('entry-shot').boundingBox()
   expect(side!.x).toBeGreaterThan(main!.x + main!.width - 1)
-  expect(await page.locator('.entry-side').evaluate((element) => getComputedStyle(element).position)).toBe('sticky')
   expect(await noSidewaysScroll(page)).toEqual([])
   for (const width of [680, 420]) {
     await setWindowSize(app, page, width, 900)
-    const below = await page.locator('.entry-side').boundingBox()
-    const above = await page.locator('.entry-main').boundingBox()
+    const below = await page.getByTestId('trade-numbers').boundingBox()
+    const above = await page.getByTestId('entry-shot').boundingBox()
     expect(below!.y, `${width}: one column`).toBeGreaterThan(above!.y + above!.height - 1)
     expect(await noSidewaysScroll(page), `${width} px`).toEqual([])
   }
@@ -588,7 +570,7 @@ test('1280, 680 and 420 px: nothing scrolls sideways, with 200 legs, a 20,000 ch
   expect(await noSidewaysScroll(page)).toEqual([])
 })
 
-test('the three themes: the page is drawn from the theme’s tokens, figures in ink', async () => {
+test('the three themes: the page is drawn from the theme’s tokens: the money in the loss ink, every other figure in ink', async () => {
   const { app, page } = await withSample()
   await openById(page, theLast(await storedLog(app)).id)
   await openLegs(page)
@@ -608,19 +590,21 @@ test('the three themes: the page is drawn from the theme’s tokens, figures in 
         return value
       }
       const color = (selector: string): string => getComputedStyle(document.querySelector(selector)!).color
-      return { ink: token('--ink'), title: color('[data-testid="entry-title"]'), net: color('[data-testid="entry-net"]'), r: color('[data-testid="entry-r"]'), total: color('[data-testid="legs-total"]'), ground: token('--ground'), page: getComputedStyle(document.querySelector('.trades-page')!).backgroundColor }
+      return { ink: token('--ink'), soft: token('--ink-soft'), loss: token('--loss-ink'), title: color('[data-testid="entry-title"]'), net: color('[data-testid="entry-net"] .money-figure'), r: color('[data-testid="entry-r"]'), price: color('[data-testid="trade-entryMin"]'), total: color('[data-testid="legs-total"]') }
     })
-    expect(seen.title, theme).toBe(seen.ink)
-    expect(seen.net, theme).toBe(seen.ink)
+    expect(seen.title, theme).toBe(seen.soft)
+    // DAY.md 2.4: a result in money is coloured (this replaces "figures stay in ink").
+    expect(seen.net, theme).toBe(seen.loss)
     expect(seen.r, theme).toBe(seen.ink)
+    expect(seen.price, theme).toBe(seen.ink)
     expect(seen.total, theme).toBe(seen.ink)
   }
 })
 
-test('the keyboard alone: open from the Log, ★, the legs editor, a stepper, ← →, and back', async () => {
+test('the keyboard alone: open from the list, the model example, the legs editor, a stepper, the menu, Alt+→, and back', async () => {
   const { app, page } = await withSample()
   const order = await rowIds(page)
-  // Into the Log's list, then Enter.
+  // Into the list, then Enter.
   await logRows(page).first().click()
   await page.keyboard.press('Escape')
   await expect(entryPage(page)).toHaveCount(0)
@@ -630,7 +614,7 @@ test('the keyboard alone: open from the Log, ★, the legs editor, a stepper, �
   const id = (await shownId(page))!
   expect(id).toBe(order[1])
 
-  const tabTo = async (matches: (element: { testId: string | null; label: string | null }) => boolean, most = 60): Promise<void> => {
+  const tabTo = async (matches: (element: { testId: string | null; label: string | null }) => boolean, most = 90): Promise<void> => {
     for (let n = 0; n < most; n++) {
       await page.keyboard.press('Tab')
       const at = await page.evaluate(() => ({ testId: document.activeElement?.getAttribute('data-testid') ?? null, label: document.activeElement?.getAttribute('aria-label') ?? null }))
@@ -638,24 +622,24 @@ test('the keyboard alone: open from the Log, ★, the legs editor, a stepper, �
     }
     throw new Error('not reached by Tab')
   }
-  await tabTo((at) => at.testId === 'entry-model')
-  await page.keyboard.press('Space')
-  await expect.poll(async () => (await storedEntry(app, id)).data.review.model).toBe(true)
   await tabTo((at) => at.testId === 'fact-legs-toggle')
   await page.keyboard.press('Enter')
   await expect(page.getByTestId('legs-editor')).toBeVisible()
   await tabTo((at) => at.label === 'More contracts on Personal')
   await page.keyboard.press('Enter')
   await expect.poll(async () => (await storedEntry(app, id)).data.legs.some((leg) => leg.accountId === 'acct-own')).toBe(true)
-  // The menu by keyboard: Log time… opens with the caret in the day; Esc closes it and gives the keyboard back.
+  await tabTo((at) => at.testId === 'entry-model')
+  await page.keyboard.press('Space')
+  await expect.poll(async () => (await storedEntry(app, id)).data.review.model).toBe(true)
+  // The menu by keyboard: Esc closes it and gives the keyboard back.
   await page.getByTestId('entry-menu').focus()
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('menu', { name: 'Entry' })).toBeVisible()
+  await expect(page.getByRole('menu', { name: 'Trade' })).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('menu', { name: 'Entry' })).toHaveCount(0)
+  await expect(page.getByRole('menu', { name: 'Trade' })).toHaveCount(0)
   await expect(page.getByTestId('entry-menu')).toBeFocused()
-  // ← from a button (not a text box) walks to the entry before.
-  await page.keyboard.press('ArrowLeft')
+  // Alt+→ from a button walks to the next trade of the day (the row above in the list, which is newest first).
+  await page.keyboard.press('Alt+ArrowRight')
   await expect.poll(() => shownId(page)).toBe(order[0])
   await page.keyboard.press('Escape')
   await expect(entryPage(page)).toHaveCount(0)
@@ -669,17 +653,17 @@ test('a caption typed after another change is never taken back under that change
   )
   const id = (await storedLog(app)).find((entry) => entry.data.rawText === 'one chart')!.id
   await openById(page, id)
-  await page.getByTestId('entry-model').click()
-  await expect.poll(async () => (await storedEntry(app, id)).data.review.model).toBe(true)
+  await page.getByTestId('entry-star').click()
+  await expect.poll(async () => typeof (await storedEntry(app, id)).data.starredAt).toBe('number')
   await page.getByTestId('shot-caption').click()
   await page.keyboard.type('entry on the 5m fvg retest')
   await expect.poll(async () => (await storedEntry(app, id)).data.shots[0]!.caption).toBe('entry on the 5m fvg retest')
   await entryPage(page).locator('.page-scroll').click({ position: { x: 5, y: 5 } })
   await page.keyboard.press('Control+z')
   await expect.poll(async () => (await storedEntry(app, id)).data.shots[0]!.caption).toBe('')
-  expect((await storedEntry(app, id)).data.review.model).toBe(true)
+  expect(typeof (await storedEntry(app, id)).data.starredAt).toBe('number')
   await page.keyboard.press('Control+z')
-  await expect.poll(async () => (await storedEntry(app, id)).data.review.model).toBe(false)
+  await expect.poll(async () => (await storedEntry(app, id)).data.starredAt ?? null).toBeNull()
 })
 
 test('Esc in the Name them form closes the form only; the page stays and nothing is made', async () => {
