@@ -343,6 +343,26 @@ export const CORPUS: CorpusDay[] = [
     day_: [], silent: []
   },
   {
+    name: 'how he slept and his bias first, a level said as a bias, then the trades, no file',
+    text: 'slept ok, bias was long above 6650. woke up late, first trade 9:20 short 8 at 6640.75 stopped 6645.50 at 9:24 rushed it. then 9:31 long 8 6644 sold 6649.25 9:36 nice',
+    day: D6, zone: CHICAGO, offsets: [-360, -300, 0], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', 8, 664075, 664550, '9:20', '9:24'], ['long', 8, 664400, 664925, '9:31', '9:36']],
+    madePhrases: [['first trade 9:20 short 8 at 6640.75', 'rushed it.'], ['then 9:31 long 8 6644', '9:36 nice']],
+    day_: ['slept ok, bias was long above 6650.'], silent: []
+  },
+  {
+    name: 'his bias below the open before the trades, the file holds them',
+    text: 'tired today. bias short below the open 6702.50 and under the asia high. 9:40 shorted 6 at 6698.25 bought back 6690 9:47 clean, then 9:55 short again 6 at 6693.75 stopped out 6697.00 at 9:58',
+    day: D6, zone: CHICAGO, offsets: [-360, -300, 0], instrument: 'MES',
+    trades: [
+      known('b1', D6, -360, '9:40:12', '9:47:30', 'short', 6, 6698.25, 6690),
+      known('b2', D6, -360, '9:55:02', '9:58:40', 'short', 6, 6693.75, 6697)
+    ],
+    clock: -360,
+    pieces: { b1: ['9:40 shorted 6 at 6698.25', 'bought back 6690 9:47 clean,'], b2: ['then 9:55 short again 6', 'stopped out 6697.00 at 9:58'] },
+    made: [], day_: ['tired today.', 'bias short below the open 6702.50 and under the asia high.'], silent: []
+  },
+  {
     name: 'times written without their colon',
     text: 'at 930 took a short 6701.75, out at 935 6698. around 10:15ish long 6695.50 stopped 6693.25 by 1020',
     day: D6, zone: CHICAGO, offsets: [-360, -300, 0], instrument: 'MES', trades: [], clock: null, pieces: {},
