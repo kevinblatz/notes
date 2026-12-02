@@ -16,6 +16,55 @@ export interface Rect {
 /** Candle lengths a chart is usually on, in minutes. */
 export const BAR_MINUTES: readonly number[] = [1, 2, 3, 5, 10, 15, 30, 45, 60, 120, 180, 240]
 
+/**
+ * For every column of the plot: how many of its pixels differ from the plot's ground (its
+ * commonest brightness). Between two candles there is ground; at a third of their spacing there
+ * is not: that tells the true spacing from a shorter one the candles' own edges also repeat at.
+ */
+export function inkProfile(grey: Grey, plot: Rect): Float32Array {
+  const { width, data } = grey
+  const x0 = profileStart(plot)
+  const x1 = Math.min(width, Math.ceil(plot.x1) - 2)
+  const n = Math.max(0, x1 - x0)
+  const y0 = Math.max(0, Math.floor(plot.y0))
+  const y1 = Math.min(grey.height, Math.ceil(plot.y1))
+  const step = y1 - y0 > 600 ? 2 : 1
+  const hist = new Int32Array(256)
+  for (let y = y0; y < y1; y += 4) for (let x = x0; x < x1; x += 4) hist[data[y * width + x]!]!++
+  let ground = 0
+  for (let v = 1; v < 256; v++) if (hist[v]! > hist[ground]!) ground = v
+  const counts = new Float32Array(n)
+  const jump = JUMP
+  for (let y = y0; y < y1; y += step) {
+    let p = y * width + x0
+    for (let i = 0; i < n; i++, p++) {
+      const d = data[p]! - ground
+      if (d >= jump || d <= -jump) counts[i]!++
+    }
+  }
+  return counts
+}
+
+/** Whether the ink, folded over one spacing, leaves a phase nearly empty: the gap between two candles. */
+function hasGap(ink: Float32Array, spacing: number): boolean {
+  const bins = Math.max(3, Math.round(spacing))
+  const sum = new Float64Array(bins)
+  const count = new Int32Array(bins)
+  for (let i = 0; i < ink.length; i++) {
+    const b = Math.floor(((i % spacing) / spacing) * bins) % bins
+    sum[b] = sum[b]! + ink[i]!
+    count[b]!++
+  }
+  let low = Infinity
+  let high = 0
+  for (let b = 0; b < bins; b++) {
+    const mean = count[b]! > 0 ? sum[b]! / count[b]! : 0
+    low = Math.min(low, mean)
+    high = Math.max(high, mean)
+  }
+  return high > 0 && low <= 0.5 * high
+}
+
 /** For every column of the plot: on how many rows the brightness jumps there (candle edges and wicks make columns of jumps). */
 export function columnProfile(grey: Grey, plot: Rect): Float32Array {
   const { width, data } = grey
@@ -60,7 +109,7 @@ export function profileStart(plot: Rect): number {
  * half-way. `allowed` says which lengths may be (a label always stands
  * under a candle, so the labels' step is a whole number of candles).
  */
-export function barMinutes(profile: Float32Array, pxPerMinute: number, allowed: (minutes: number) => boolean = () => true): { minutes: number; score: number } | null {
+export function barMinutes(profile: Float32Array, pxPerMinute: number, allowed: (minutes: number) => boolean = () => true, ink: Float32Array | null = null): { minutes: number; score: number } | null {
   const n = profile.length
   const maxLag = Math.min(Math.floor(n / 3), 640)
   if (maxLag < 6) return null
@@ -110,10 +159,14 @@ export function barMinutes(profile: Float32Array, pxPerMinute: number, allowed: 
   if ((globalThis as { __chartDebug?: boolean }).__chartDebug) console.log('bar scores', pxPerMinute, n, maxLag, scores) // DEBUG
   if (scores.length === 0) return null
   // An odd multiple of the true length (three or five candles) repeats nowhere half-way either and
-  // scores about as well: of the lengths near the best score, the shortest is the candle.
+  // scores about as well: of the lengths near the best score, the shortest is the candle. But a
+  // candle's edges and wick can stand a third of its spacing apart and repeat at that too: the
+  // shortest is taken only when there is ground between its candles; failing that, the best.
   const best = Math.max(...scores.map(s => s.score))
   if (best < 0.12) return null
-  return scores.find(s => s.score >= 0.75 * best) ?? null
+  const near = scores.filter(s => s.score >= 0.75 * best)
+  if (ink === null) return near[0] ?? null
+  return near.find(s => hasGap(ink, s.minutes * pxPerMinute)) ?? scores.find(s => s.score === best) ?? null
 }
 
 /** The jumps of the profile folded over one spacing, in quarter-pixel bins each centred on its place past `origin`. */

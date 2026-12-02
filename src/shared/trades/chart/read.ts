@@ -4,7 +4,7 @@
  * step that leaves doubt ends in a refusal with its reason, never in a guess.
  */
 import type { Hundredths } from '../types'
-import { BAR_MINUTES, barMinutes, candleLattice, candleTest, columnProfile, profileStart } from './candles'
+import { BAR_MINUTES, barMinutes, candleLattice, candleTest, columnProfile, inkProfile, profileStart } from './candles'
 import { findTimeScale, type TimeScale } from './clock'
 import { readLabel, type Label } from './labels'
 import { refit } from './lattice'
@@ -128,7 +128,7 @@ export function readChart(image: ChartImage, hints: ChartHints): ChartReading {
   const profile = columnProfile(grey, plot)
   dbg('t profile', now() - T0) // DEBUG
   // A label always stands under a candle, so the labels' step is a whole number of candles.
-  const bar = barMinutes(profile, pxPerMinute, minutes => time.stepMin % minutes === 0)
+  const bar = barMinutes(profile, pxPerMinute, minutes => time.stepMin % minutes === 0, inkProfile(grey, plot))
   dbg('t bar', now() - T0) // DEBUG
   const barMin = bar !== null && BAR_MINUTES.includes(bar.minutes) && time.stepMin % bar.minutes === 0 ? bar.minutes : null
   let spacing = barMin === null ? null : barMin * pxPerMinute
