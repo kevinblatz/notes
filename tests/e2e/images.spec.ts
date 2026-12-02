@@ -86,8 +86,15 @@ test('paste a screenshot, add text, import another image; everything survives a 
   await notes(page).first().locator('.note-image-button').nth(1).click()
   await expect(page.getByTestId('image-preview')).toBeVisible()
   await expect.poll(async () => (await loaded('[data-testid="image-preview"] img')(page))[0]).toBe(2400)
+  // Real zoom (the viewer the trade page uses): the readout is against the picture's own pixels, and one press goes 1.4 times closer.
+  const scale = (): Promise<number> => page.getByTestId('image-preview').getByTestId('stage-layer').evaluate((layer) => Number((layer as HTMLElement).dataset.scale ?? 0))
+  await expect.poll(scale).toBeGreaterThan(0)
+  const fitted = await scale()
+  expect(fitted).toBeLessThan(1)
+  await expect(page.getByTestId('stage-zoom')).toHaveText(`${Math.round(fitted * 100)}%`)
   await page.getByRole('button', { name: 'Zoom in' }).click()
-  await expect(page.locator('.preview-zoom')).toHaveText('140%')
+  await expect.poll(scale).toBeCloseTo(fitted * 1.4, 4)
+  await expect(page.getByTestId('stage-zoom')).toHaveText(`${Math.round(fitted * 1.4 * 100)}%`)
   // Esc closes the preview only; the board stays as it was.
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('image-preview')).toBeHidden()

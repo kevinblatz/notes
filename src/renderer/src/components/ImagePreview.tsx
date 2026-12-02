@@ -1,21 +1,21 @@
 /**
- * Larger image view with zoom and pan. An overlay inside the notes window, closed with Esc.
+ * Larger image view with real zoom and pan (the viewer of trades/ui/Stage.tsx: the wheel zooms
+ * at the pointer, drag moves, double click goes close, + − 0 1 and the arrow keys). An overlay
+ * inside the notes window, closed with Esc.
  *
  * A note opens one picture (`openImagePreview`). A trade's page opens a list of them
- * (`openImageList`): then ← and → step through the list, the bar says "2 of 5", and closing
- * gives the keyboard back to where it was. The list lives only while one of its pictures shows.
+ * (`openImageList`): then ← and → step through the list while the picture fits (zoomed in, the
+ * arrows move it), the bar says "2 of 5", and closing gives the keyboard back to where it was.
+ * The list lives only while one of its pictures shows.
  */
-import { ChevronLeft, ChevronRight, Minus, Plus, RotateCcw, X } from 'lucide-react'
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent } from 'react'
+import { ChevronLeft, ChevronRight, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
-import { attachmentUrl } from '@shared/types'
 import { useEscape } from '../lib/escape'
 import { closeImagePreview, openImagePreview } from '../state/actions'
 import { useStore, type ImagePreviewState } from '../state/store'
+import { Stage, StagePicture } from '../trades/ui/Stage'
 import { IconButton, useFocusTrap } from './ui'
-
-const MIN_ZOOM = 1
-const MAX_ZOOM = 8
 
 interface PreviewList {
   items: ImagePreviewState[]
@@ -53,22 +53,16 @@ function stepList(delta: -1 | 1): void {
 export function ImagePreview() {
   const preview = useStore((s) => s.preview)
   const list = listOf(usePreviewList((s) => s.list), preview)
-  const [zoom, setZoom] = useState(1)
-  const [offset, setOffset] = useState({ x: 0, y: 0 })
+  /** The picture's own size, read from the file once it has loaded. */
+  const [sized, setSized] = useState<{ id: string; width: number; height: number } | null>(null)
   const panel = useRef<HTMLDivElement>(null)
-  const stage = useRef<HTMLDivElement>(null)
-  const dragging = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null)
   const stepping = list !== null
 
   useEscape(preview !== null, closeImagePreview)
   useFocusTrap(panel, preview !== null)
+  // The keyboard goes onto the picture: + − 0 zoom at once, and ← → step through a list.
   useEffect(() => {
-    setZoom(1)
-    setOffset({ x: 0, y: 0 })
-    if (!preview) return
-    // Stepping through a list keeps the keyboard on the picture, so ← → go on working.
-    if (usePreviewList.getState().list && listOf(usePreviewList.getState().list, preview)) stage.current?.focus()
-    else panel.current?.querySelector<HTMLElement>('button')?.focus()
+    if (preview) panel.current?.querySelector<HTMLElement>('.viewer-frame')?.focus()
   }, [preview])
   // Closed: a list is done with, and the keyboard goes back to the picture it was opened from.
   useEffect(() => {
@@ -81,24 +75,7 @@ export function ImagePreview() {
 
   if (!preview) return null
 
-  const applyZoom = (next: number): void => {
-    const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next))
-    setZoom(clamped)
-    if (clamped === 1) setOffset({ x: 0, y: 0 })
-  }
-  const onWheel = (event: WheelEvent): void => applyZoom(zoom * (event.deltaY < 0 ? 1.15 : 1 / 1.15))
-  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    if (zoom === 1 || event.button !== 0) return
-    event.currentTarget.setPointerCapture(event.pointerId)
-    dragging.current = { x: event.clientX, y: event.clientY, ox: offset.x, oy: offset.y }
-  }
-  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    const start = dragging.current
-    if (start) setOffset({ x: start.ox + event.clientX - start.x, y: start.oy + event.clientY - start.y })
-  }
-  const endDrag = (): void => {
-    dragging.current = null
-  }
+  const size = sized && sized.id === preview.attachmentId ? { width: sized.width, height: sized.height } : null
 
   return (
     <div
@@ -132,40 +109,17 @@ export function ImagePreview() {
         <span className="preview-caption" title={preview.caption || undefined} data-testid="preview-caption">
           {preview.caption}
         </span>
-        <IconButton label="Zoom out" hint="-" disabled={zoom <= MIN_ZOOM} onClick={() => applyZoom(zoom / 1.4)}><Minus size={16} /></IconButton>
-        <span className="preview-zoom" aria-live="polite">{Math.round(zoom * 100)}%</span>
-        <IconButton label="Zoom in" hint="+" disabled={zoom >= MAX_ZOOM} onClick={() => applyZoom(zoom * 1.4)}><Plus size={16} /></IconButton>
-        <IconButton label="Fit to window" disabled={zoom === 1} onClick={() => applyZoom(1)}><RotateCcw size={15} /></IconButton>
         <IconButton label="Close preview" hint="Esc" onClick={closeImagePreview}><X size={16} /></IconButton>
       </div>
-      <div
-        ref={stage}
-        className={`preview-stage${zoom > 1 ? ' is-zoomed' : ''}`}
-        role={stepping ? 'group' : undefined}
-        aria-label={stepping ? 'Picture: ← and → step through the pictures' : undefined}
-        onWheel={onWheel}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
-        onClick={(event) => {
-          if (event.target === event.currentTarget && zoom === 1) closeImagePreview()
-        }}
-        onKeyDown={(event) => {
-          if (event.key === '+' || event.key === '=') applyZoom(zoom * 1.4)
-          else if (event.key === '-') applyZoom(zoom / 1.4)
-          else if (event.key === '0') applyZoom(1)
-        }}
-        tabIndex={0}
+      <Stage
+        label={stepping ? `Picture ${list.index + 1} of ${list.items.length}${preview.caption ? `: ${preview.caption}` : ''}. Left and right arrows step through the pictures.` : preview.caption ? `Picture: ${preview.caption}` : 'Picture'}
+        size={size}
+        pictureKey={preview.attachmentId}
+        fullWindow={false}
+        onEmptyClick={closeImagePreview}
       >
-        <img
-          src={attachmentUrl(preview.attachmentId, 'full')}
-          alt={preview.caption}
-          draggable={false}
-          style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})` }}
-          onDoubleClick={() => applyZoom(zoom === 1 ? 2.5 : 1)}
-        />
-      </div>
+        <StagePicture key={preview.attachmentId} attachmentId={preview.attachmentId} alt={preview.caption} onSize={(next) => setSized({ id: preview.attachmentId, ...next })} />
+      </Stage>
     </div>
   )
 }

@@ -1,0 +1,119 @@
+/*
+ * The trade page (DAY.md 5.4) and the picture viewer every picture opens in (ui/Stage.tsx).
+ *
+ * The page is two things side by side: the chart of this one trade on a quiet well, and the
+ * trade's own figures, the money first. Under them: its name, what he ticked, what he wrote.
+ * Nothing is boxed twice: the well is the only frame on the page, the figures stand on the ground.
+ * Nothing here loops; cursors come from the app's family (feel.css).
+ */
+
+/* ------------------------------------------------------------------ the viewer */
+
+.viewer {
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius);
+  /* A well a little deeper than the ground, in every theme: the picture is what is lit. */
+  background: color-mix(in srgb, var(--ground) 93%, black);
+}
+.viewer-frame {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  outline: 0;
+  touch-action: none;
+  user-select: none;
+  cursor: var(--cursor-zoom-in);
+}
+.viewer-frame.is-zoomed {
+  cursor: var(--cursor-grab);
+}
+.viewer-frame.is-zoomed:active {
+  cursor: var(--cursor-grabbing);
+}
+.viewer-frame:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+/* The picture at its own size, placed and scaled by one transform (set inline). */
+.viewer-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+/* Only a move made by a button, a key or a double click is eased; the wheel and the drag follow the hand. */
+.viewer-layer.is-easing {
+  transition: transform 150ms var(--ease);
+}
+.viewer-picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+  -webkit-user-drag: none;
+}
+
+.viewer-tools {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--sheet) 90%, transparent);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.viewer-tools .icon-button {
+  width: 26px;
+  height: 26px;
+}
+.viewer-zoom {
+  min-width: 42px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  text-align: center;
+}
+.viewer-tool {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.viewer-tool:hover:not(:disabled) {
+  background: var(--line);
+  color: var(--ink);
+}
+.viewer-tool:disabled {
+  color: var(--ink-faint);
+}
+
+/* Full window: the same stage over everything, until Esc. */
+.viewer.is-full {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--ground) 94%, black);
+}
+.viewer.is-full .viewer-tools {
+  right: 12px;
+  bottom: 12px;
+}
+
+/* The Notes zoom (components/ImagePreview.tsx): the stage fills the layer under its bar. */
+.preview-layer .viewer {
+  border-radius: 0;
+  background: transparent;
+}
+.preview-layer .viewer-frame {
+  margin: 6px 14px 16px;
+}
