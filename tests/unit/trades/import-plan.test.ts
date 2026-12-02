@@ -583,21 +583,36 @@ describe('a trade he typed himself', () => {
     expect(data.reader.applied).toEqual(['confluence:fvg', 'mindset:calm', 'accounts:acct-eval-2', 'leg:copier-missed:acct-pa-1', 'leg:acct-ts-1:-20000'])
   })
 
-  it('takes the accounts now named out of the ones he only counted', () => {
+  it('drops the accounts he only counted: the file names who took it', () => {
     const counted = (count: number): Leg => leg('l1', null, { unnamed: { count, kind: 'evaluation', firm: 'Apex' }, netCents: 45000 * count, netFrom: 'typed', origin: { from: 'words', key: 'accounts:3' } })
     const his = (count: number): Entry => {
       const made = typed({ legs: [counted(count)] })
       made.data.reader.applied.push('accounts:3', 'pnl:45000/account')
       return made
     }
-    // "On 3 accounts", the file's and the copy group's other one: one is left that is only counted, its money to be worked out.
+    // "On 3 accounts": the file's and the copy group's other one are named; a leg with no account goes.
     expect(planImport([file(day())], { entries: [his(3)], config: made }, options()).entries[0]!.data.legs.map((l) => [l.accountId, l.unnamed?.count ?? null, l.netCents])).toEqual([
       ['acct-eval-1', null, 14000],
-      ['acct-pa-1', null, null],
-      [null, 1, null]
+      ['acct-pa-1', null, null]
     ])
-    // "On 2 accounts": both are named now.
     expect(planImport([file(day())], { entries: [his(2)], config: made }, options()).entries[0]!.data.legs.map((l) => l.accountId)).toEqual(['acct-eval-1', 'acct-pa-1'])
+  })
+
+  it('on a fill, the file’s accounts replace the ones the trade only had by default (an old run split into trades)', () => {
+    const solo = config()
+    // A trade made from his words when an old run was split: the run's account, no size, no money (no origin: set as his).
+    const fromRun = (legs: Leg[]): Entry => typed({ entryPrice: 738000, exitPrice: 740800, contracts: 8, legs })
+    const plain = [leg('l1', 'acct-own'), leg('l2', null, { unnamed: { count: 1, kind: null, firm: null } })]
+    const filled = planImport([file(day())], { entries: [fromRun(plain)], config: solo }, options()).entries[0]!
+    expect(filled.action).toBe('fills')
+    expect(filled.data.legs.map((l) => [l.accountId, l.contracts, l.netCents, l.netFrom])).toEqual([['acct-eval-1', 1, 14000, 'file']])
+    // Something of his own on an account the file does not name stays: money he typed, a status.
+    const own = [leg('l1', 'acct-own', { netCents: 9000, netFrom: 'typed' }), leg('l2', 'acct-ts-1', { status: 'skipped' }), leg('l3', 'acct-pa-1', { status: 'copier-missed' }), leg('l4', null, { unnamed: { count: 2, kind: null, firm: null }, netCents: 500, netFrom: 'typed' })]
+    expect(planImport([file(day())], { entries: [fromRun(own)], config: solo }, options()).entries[0]!.data.legs.map((l) => [l.accountId, l.status, l.netCents])).toEqual([
+      ['acct-eval-1', 'taken', 14000], ['acct-own', 'taken', 9000], ['acct-ts-1', 'skipped', null], ['acct-pa-1', 'copier-missed', null]
+    ])
+    // On an account the file names, the file's leg is the only one.
+    expect(planImport([file(day())], { entries: [fromRun([leg('l1', 'acct-eval-1', { contracts: 8, netCents: 54000, netFrom: 'typed' })])], config: solo }, options()).entries[0]!.data.legs.map((l) => [l.accountId, l.contracts, l.netCents])).toEqual([['acct-eval-1', 1, 14000]])
   })
 
   it('keeps a stop he gave when the file has none, and takes the file’s when it has one', () => {

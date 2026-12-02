@@ -212,10 +212,11 @@ const isMoneyKey = (key: string): boolean => key.startsWith('pnl:')
  * timeframes, feelings, mistakes, rule answers, pictures, review and typed R stay exactly as
  * they are; times, prices, size and legs become the file's.
  *
- * Of his legs, what the file does not contradict stays: an account said to be skipped or missed
- * by the copier, and another named account he said took it (its money, when it was only a share
- * of a total read from his words, is left to be worked out). Last time's accounts (defaults) go.
- * Accounts he only counted ("across 3 accounts") shrink by the accounts now named.
+ * The legs become the file's. Of his, only what carries something of his own on an account the
+ * file does not name stays: a status (skipped, missed by the copier), money he typed for that
+ * account, and an account he named in his words (its money, when it was only a share of a total,
+ * left to be worked out). A leg with no account, last time's accounts (defaults) and accounts a
+ * trade only had by default (an old run's, split into its trades) go.
  */
 function fillTyped(before: EntryData, trades: readonly FileTrade[], config: JournalConfig, options: PlanOptions): EntryData {
   const lead = leadOf(trades)
@@ -235,29 +236,26 @@ function fillTyped(before: EntryData, trades: readonly FileTrade[], config: Jour
   const named = new Set(fromFile.map((leg) => leg.accountId).filter((id): id is string => id !== null))
   const his: Leg[] = []
   for (const leg of draft.legs) {
+    // The file says who took it: a leg with no account, or on an account the file names, goes.
+    if (leg.accountId === null || named.has(leg.accountId)) continue
     if (leg.origin?.from === 'default') continue
     if (leg.origin?.from === 'words' && isMoneyKey(leg.origin.key)) continue
-    if (leg.accountId !== null && named.has(leg.accountId)) continue
-    // While a total from his words was shared out, every net that is not a leg's own reading was a share of it.
+    // Something of his own on another account stays: a status (skipped, missed by the copier) ...
+    if (leg.status !== 'taken') {
+      his.push(leg)
+      continue
+    }
+    // ... money he typed or read for that account alone (a share of a total read from his words is not) ...
     const ownReading = leg.origin?.from === 'words' && /^leg:.*:-?\d+$/.test(leg.origin.key)
-    if (shared && leg.status === 'taken' && !ownReading) his.push({ ...leg, netCents: null, netFrom: null })
-    else his.push(leg)
+    const ownMoney = leg.netCents !== null && leg.netFrom === 'typed' && (!shared || ownReading)
+    if (ownMoney) his.push(leg)
+    // ... an account he named in his words, its money to be worked out. A leg he only had by
+    // default (a run's accounts, split into its trades) goes, its size with it.
+    else if (leg.origin?.from === 'words') his.push({ ...leg, netCents: null, netFrom: null })
   }
   const hisAccounts = new Set(his.map((leg) => leg.accountId).filter((id): id is string => id !== null))
   const copies = copyLegs(ordered, new Set([...named, ...hisAccounts]), config, options.newId)
-  // The accounts now named were among the ones he only counted.
-  let namedNow = fromFile.length + copies.length
-  const kept: Leg[] = []
-  for (const leg of his) {
-    if (leg.accountId === null && leg.unnamed && leg.status === 'taken' && namedNow > 0) {
-      const taken = Math.min(leg.unnamed.count, namedNow)
-      namedNow -= taken
-      if (leg.unnamed.count > taken) kept.push({ ...leg, unnamed: { ...leg.unnamed, count: leg.unnamed.count - taken } })
-      continue
-    }
-    kept.push(leg)
-  }
-  draft.legs = [...fromFile, ...copies, ...kept]
+  draft.legs = [...fromFile, ...copies, ...his]
   draft.imported = { source: lead.source ?? 'tradovate', at: options.now, contract: lead.contract, trades: ordered.map(markOf), tIn: lead.tIn, tOut: lead.tOut }
   return settled(draft, config, options)
 }
