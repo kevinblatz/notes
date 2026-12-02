@@ -1,14 +1,18 @@
 /**
- * A tile of the pictures layout: his chart book. The entry's cover picture (the entry picture
- * when there is one, else the first), one line of facts, and the result. An entry without a
- * picture gets a quiet tile holding its first words, so the page keeps its rhythm.
+ * A tile of the pictures layout: his chart book. The trade's cover picture (the entry picture
+ * when there is one, else the first) with its star on the corner, his name for it or one line
+ * of facts, and what it made with its W / L mark. A trade without a picture gets a quiet tile
+ * holding its first words, so the page keeps its rhythm.
  */
 import { memo, useMemo } from 'react'
 import type { QueryContext } from '@shared/trades/query'
 import type { Entry } from '@shared/trades/types'
 import { r as rText, result, type Unit } from '../format'
-import { Mark, markName } from '../ui/Mark'
+import { markName } from '../ui/Mark'
+import { Money } from '../ui/Money'
 import { Num } from '../ui/Num'
+import { ResultMark } from '../ui/ResultMark'
+import { Star } from '../ui/Star'
 import { ShotImage } from '../ui/ShotImage'
 import { coverShot, rowFacts, rowSaid, tileLine } from './facts'
 import { stopId } from './LogTable'
@@ -31,7 +35,7 @@ export const Tile = memo(function Tile({ entry, group, ctx, unit, selected, show
   // The R beside the money, when both are known and both may show.
   const alsoR = unit === 'money' && facts.net.known && facts.r !== null && !facts.missed ? rText(facts.r) : null
   // The idea leads; with a picture and no facts, the first words stand in for them.
-  const line = tileLine(facts, false) || (cover ? facts.words || 'Picture only' : '')
+  const line = facts.name || tileLine(facts, false) || (cover ? facts.words || 'Picture only' : '')
   return (
     <div
       role="option"
@@ -46,6 +50,7 @@ export const Tile = memo(function Tile({ entry, group, ctx, unit, selected, show
     >
       <div className="log-tile-cover">
         {cover ? <ShotImage shot={cover} /> : <p className="log-tile-words">{facts.words}</p>}
+        <Star on={facts.starred} size={15} className="log-tile-star" />
         {shots > 1 ? <span className="log-tile-more">{shots} pictures</span> : null}
       </div>
       <div className="log-tile-text">
@@ -53,8 +58,8 @@ export const Tile = memo(function Tile({ entry, group, ctx, unit, selected, show
           {line}
         </span>
         <span className="log-tile-result">
-          <Mark mark={facts.mark} run={facts.run} />
-          {facts.missed ? <span className="log-tile-quiet">Not taken</span> : <Num strong>{figure}</Num>}
+          {facts.missed ? <span className="log-tile-quiet">Not taken</span> : unit === 'money' && facts.net.known ? <Money cents={facts.net.cents} size="sm" /> : <Num strong>{figure}</Num>}
+          <ResultMark outcome={facts.outcome} size="sm" />
           {alsoR ? <span className="log-tile-quiet log-figure">{alsoR}</span> : null}
           {/* Under a day heading the heading says the day; otherwise each tile says its own. */}
           {showDay ? <span className="log-tile-quiet log-tile-day">{facts.date}</span> : null}

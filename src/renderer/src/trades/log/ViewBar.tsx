@@ -1,11 +1,11 @@
 /**
- * The Log's view bar: how he arranges his trades. Left to right: the saved view, "+ Filter",
- * "Group: Day", then the layout (table or pictures), search, and "⋯" (Export CSV, Columns…).
+ * The list's one line of tools (DAY.md 5.5): search, Filter, table or pictures, and "⋯", which
+ * holds what he reaches for now and then: his saved views, the grouping, the columns, the export.
  *
  * Every control changes the lens or the arrangement through actions.ts; nothing is kept here
  * but which menu is open. The search box is uncontrolled: typing redraws the list, not the box.
  */
-import { ChevronDown, Columns3, Images, MoreHorizontal, Plus, Rows3, Search, Table2, X } from 'lucide-react'
+import { Bookmark, Columns3, Images, ListFilter, MoreHorizontal, Rows3, Rows4, Search, Table2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Dimension, LogLayout } from '@shared/trades/types'
 import { IconButton, MenuList, Popover, type MenuEntry } from '../../components/ui'
@@ -26,15 +26,14 @@ const GROUPINGS: ReadonlyArray<Dimension | null> = [
   'account', 'outcome', 'plan', 'state', 'mistake'
 ]
 
-function GroupMenu() {
+/** "Group by…": what the headings of the list are. A day is the usual one. */
+function GroupPanel({ anchor, onClose }: { anchor: HTMLElement | null; onClose: () => void }) {
   const group = useArrangement().group
-  const button = useRef<HTMLButtonElement>(null)
-  const [open, setOpen] = useState(false)
   const set = (next: Dimension | null): void => {
     setArrangement({ group: next })
     announce(next === null ? 'No grouping.' : `Grouped by ${dimensionName(next).toLowerCase()}.`)
     // The keyboard goes back to where the menu was opened from.
-    button.current?.focus()
+    anchor?.focus()
   }
   const entries: MenuEntry[] = [
     { label: 'No grouping', checked: group === null, onSelect: () => set(null) },
@@ -42,16 +41,9 @@ function GroupMenu() {
     ...GROUPINGS.map((dim): MenuEntry => (dim === null ? { kind: 'separator' } : { label: dimensionName(dim), checked: group === dim, onSelect: () => set(dim) }))
   ]
   return (
-    <>
-      <button ref={button} type="button" className="log-bar-button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="log-group">
-        <span className="log-bar-quiet">Group:</span>
-        <span className="log-bar-text">{group === null ? 'None' : dimensionName(group)}</span>
-        <ChevronDown size={13} aria-hidden="true" />
-      </button>
-      <Popover anchor={button.current} open={open} onClose={() => setOpen(false)} role="menu" label="Group by" className="log-menu">
-        <MenuList entries={entries} onDone={() => setOpen(false)} />
-      </Popover>
-    </>
+    <Popover anchor={anchor} open onClose={onClose} align="end" role="menu" label="Group by" className="log-menu">
+      <MenuList entries={entries} onDone={onClose} />
+    </Popover>
   )
 }
 
@@ -61,7 +53,7 @@ function FilterButton() {
   return (
     <>
       <button ref={button} type="button" className="log-bar-button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="log-filter">
-        <Plus size={13} aria-hidden="true" />
+        <ListFilter size={14} aria-hidden="true" />
         <span className="log-bar-text">Filter</span>
       </button>
       {open ? <FilterPicker anchor={button.current} onClose={() => setOpen(false)} /> : null}
@@ -162,8 +154,8 @@ function SearchBox() {
         ref={input}
         type="text"
         defaultValue={getTrades().search}
-        placeholder="Search"
-        aria-label="Search your entries"
+        placeholder="Search your trades"
+        aria-label="Search your trades"
         autoComplete="off"
         spellCheck={false}
         maxLength={200}
@@ -187,11 +179,18 @@ function SearchBox() {
   )
 }
 
-/** Export CSV of the entries showing, in the order showing; and which columns the table has. */
+type MoreOpen = 'menu' | 'views' | 'group' | 'columns' | null
+
+/** What he reaches for now and then: saved views, the grouping, the columns, and the export of the trades showing, in the order showing. */
 function MoreMenu() {
   const button = useRef<HTMLButtonElement>(null)
-  const [open, setOpen] = useState<'menu' | 'columns' | null>(null)
+  const [open, setOpen] = useState<MoreOpen>(null)
+  const group = useArrangement().group
   const entries: MenuEntry[] = [
+    { label: 'Saved views…', icon: <Bookmark size={15} />, onSelect: () => setOpen('views') },
+    { label: 'Group by…', icon: <Rows4 size={15} />, hint: group === null ? 'None' : dimensionName(group), onSelect: () => setOpen('group') },
+    { label: 'Columns…', icon: <Columns3 size={15} />, onSelect: () => setOpen('columns') },
+    { kind: 'separator' },
     {
       label: 'Export CSV',
       icon: <Table2 size={15} />,
@@ -199,36 +198,32 @@ function MoreMenu() {
         button.current?.focus()
         void exportCsv(logRows(getTrades()).order)
       }
-    },
-    { label: 'Columns…', icon: <Columns3 size={15} />, onSelect: () => setOpen('columns') }
+    }
   ]
+  const close = (): void => setOpen(null)
   return (
     <>
       <IconButton ref={button} label="List options" aria-haspopup="menu" aria-expanded={open !== null} onClick={() => setOpen(open ? null : 'menu')} data-testid="log-more">
         <MoreHorizontal size={16} />
       </IconButton>
-      <Popover anchor={button.current} open={open === 'menu'} onClose={() => setOpen(null)} align="end" role="menu" label="List options">
-        {/* "Columns…" swaps the menu for the panel instead of closing. */}
+      <Popover anchor={button.current} open={open === 'menu'} onClose={close} align="end" role="menu" label="List options">
+        {/* An item ending in "…" swaps the menu for its panel instead of closing. */}
         <MenuList entries={entries} onDone={() => setOpen((now) => (now === 'menu' ? null : now))} />
       </Popover>
-      {open === 'columns' ? <ColumnsPanel anchor={button.current} onClose={() => setOpen(null)} /> : null}
+      {open === 'views' ? <SavedViewMenu anchor={button.current} onClose={close} /> : null}
+      {open === 'group' ? <GroupPanel anchor={button.current} onClose={close} /> : null}
+      {open === 'columns' ? <ColumnsPanel anchor={button.current} onClose={close} /> : null}
     </>
   )
 }
 
 export function ViewBar() {
   return (
-    <div className="log-bar" role="group" aria-label="Arrange the list" data-testid="log-bar">
-      <div className="log-bar-start">
-        <SavedViewMenu />
-        <FilterButton />
-        <GroupMenu />
-      </div>
-      <div className="log-bar-end">
-        <LayoutSwitch />
-        <SearchBox />
-        <MoreMenu />
-      </div>
+    <div className="log-bar" role="group" aria-label="Find and arrange your trades" data-testid="log-bar">
+      <SearchBox />
+      <FilterButton />
+      <LayoutSwitch />
+      <MoreMenu />
     </div>
   )
 }

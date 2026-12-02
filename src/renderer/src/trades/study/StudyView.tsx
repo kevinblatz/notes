@@ -1,5 +1,6 @@
 /**
- * Study (spec 6.7): three doors over the entries the Log shows (the lens and its search).
+ * Study (spec 6.7, DAY.md 5.7): the Starred shelf on top (Shelf.tsx: every trade he starred, on
+ * its own), and under it three doors over the trades the list shows (the lens and its search).
  *
  *   Replay these N        every one of them, oldest first
  *   Not looked at yet     those Study has not been through: the review queue
@@ -16,6 +17,7 @@ import { useConfig, useLogRows } from '../select'
 import { useTrades } from '../store'
 import { EmptyState } from '../ui/EmptyState'
 import { DOOR_TITLES, doorsOf, type Door } from './model'
+import { Shelf } from './Shelf'
 import { studyFrom } from './session'
 
 const DOOR_ORDER: readonly Door[] = ['replay', 'unseen', 'model']
@@ -49,6 +51,7 @@ export function StudyView() {
 
   return (
     <div className="study" data-testid="study">
+      <Shelf />
       <p className="study-intro">One trade at a time: your pictures and words first, the result after you have judged it.</p>
       <ul className="study-doors" aria-label="Study">
         {DOOR_ORDER.map((door) => {

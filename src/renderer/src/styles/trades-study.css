@@ -102,11 +102,12 @@
 /* ------------------------------------------------------------------ Study: the doors */
 
 .study {
-  max-width: 620px;
+  max-width: 1040px;
   margin: 0 auto;
   padding: 26px var(--pad-x) 40px;
 }
 .study-intro {
+  max-width: 620px;
   margin: 0 0 18px;
   color: var(--ink-soft);
   line-height: 1.5;
@@ -114,9 +115,156 @@
 .study-doors {
   display: grid;
   gap: 10px;
+  max-width: 620px;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* ------------------------------------------------------------------ Study: the Starred shelf
+ *
+ * His own selection, above everything else in Study. A tile is one sheet: the trade's picture
+ * (or, without one, its numbers set large) over its name, day, mark and money. The star rides on
+ * the corner. Money and the mark wear the gain and loss colours; a tile of numbers also carries
+ * the result on its top edge.
+ */
+
+.shelf {
+  margin: 0 0 34px;
+}
+.shelf-heading {
+  margin: 0 0 14px;
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.005em;
+}
+.shelf-empty {
+  max-width: 620px;
+  margin: 0;
+  padding: 18px 0 20px;
+  border-top: 1px solid var(--line-strong);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+.shelf-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.shelf-tile {
+  position: relative;
+  min-width: 0;
+}
+.shelf-open {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--sheet);
+  color: var(--ink);
+  text-align: left;
+}
+.shelf-open:hover {
+  background: var(--sheet-hover);
+  border-color: var(--line-strong);
+}
+.shelf-cover {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line);
+}
+.shelf-cover .shot-image {
+  height: 100%;
+  border-radius: 0;
+}
+.shelf-cover .shot-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* No picture: the numbers are the picture. */
+.shelf-cover.is-numbers {
+  display: flex;
+  align-items: center;
+  background: var(--line);
+}
+.shelf-numbers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 44px 0 16px;
+}
+.shelf-figure {
+  font-size: var(--figure-lg);
+  line-height: 1.1;
+}
+.shelf-prices {
+  color: var(--ink);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.shelf-quiet {
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 400;
+}
+.shelf-text {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 11px 14px 12px;
+}
+.shelf-title {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shelf-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 20px;
+}
+.shelf-date {
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.shelf-money {
+  margin-left: auto;
+}
+.shelf-money .money-figure {
+  font-size: 14.5px;
+}
+/* The star on the corner: on the picture it needs a ground of its own to be seen. */
+.shelf-star {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ground) 78%, transparent);
+}
+button.shelf-star.is-on:hover {
+  background: var(--ground);
 }
 .study-door {
   display: grid;
@@ -188,6 +336,7 @@
   visibility: hidden;
 }
 .study-hint {
+  max-width: 620px;
   margin: 18px 0 0;
   color: var(--ink-faint);
   font-size: 12.5px;

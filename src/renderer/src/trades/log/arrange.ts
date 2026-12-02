@@ -3,7 +3,7 @@
  * columns fit a width, what a header click does to the sort, where every row sits in the list,
  * and which rows are near enough to the viewport to be drawn.
  *
- * Everything here is pure. Heights are fixed (a row is 30 px, a group heading 36 px), which is
+ * Everything here is pure. Heights are fixed (a row is 34 px, a group heading 50 px), which is
  * what lets the list hold years of entries: where a row sits is a sum, never a measurement.
  */
 import type { Group, Grouping } from '@shared/trades/query'
@@ -11,11 +11,24 @@ import type { ColumnKey, Entry, Lens, SortField, SortKey } from '@shared/trades/
 
 // ---------------------------------------------------------------- columns
 
-/** The priority order when he has not chosen one (spec 6.4). */
-export const DEFAULT_COLUMNS: readonly ColumnKey[] = ['time', 'market', 'setup', 'accounts', 'plan', 'r', 'net', 'date', 'confluences', 'mind', 'mistakes']
+/**
+ * A column of the table. The stored arrangement (types.ts `ColumnKey`) names only the columns he
+ * can switch on and off; the star, the side, the size, In, Out and the name have no stored key
+ * yet, so they are always part of the table and only the width decides whether they show.
+ */
+export type LogColumn = 'star' | 'date' | 'time' | 'side' | 'size' | 'in' | 'out' | 'setup' | 'confluences' | 'name' | 'accounts' | 'plan' | 'mind' | 'mistakes' | 'r' | 'net'
 
-/** Left to right on screen. Priority decides WHICH columns show; this decides where: figures always end the row. */
-export const VISUAL_ORDER: readonly ColumnKey[] = ['date', 'time', 'market', 'setup', 'confluences', 'accounts', 'plan', 'mind', 'mistakes', 'r', 'net']
+/** The columns he can switch on and off, as "Columns…" lists them. ('market' is said by the side and the size.) */
+export const CHOOSABLE: readonly ColumnKey[] = ['date', 'time', 'r', 'net', 'confluences', 'setup', 'accounts', 'plan', 'mind', 'mistakes']
+
+/** What `columns: null` stands for: the ones on when he has chosen nothing, in priority order (DAY.md 5.5). */
+export const DEFAULT_COLUMNS: readonly ColumnKey[] = ['net', 'time', 'r', 'confluences', 'date']
+
+/** Which columns give way last when the window is narrow, while he has chosen nothing. The result is always kept. */
+const DEFAULT_PRIORITY: readonly LogColumn[] = ['net', 'time', 'side', 'size', 'star', 'r', 'in', 'out', 'name', 'confluences', 'date']
+
+/** Left to right on screen: what and when, the prices, his tags and name, then the figures that end the row. */
+export const VISUAL_ORDER: readonly LogColumn[] = ['star', 'date', 'time', 'side', 'size', 'in', 'out', 'setup', 'confluences', 'name', 'accounts', 'plan', 'mind', 'mistakes', 'r', 'net']
 
 export interface ColumnSpec {
   label: string
@@ -29,78 +42,99 @@ export interface ColumnSpec {
   sort: SortField | null
 }
 
-export const COLUMNS: Record<ColumnKey, ColumnSpec> = {
-  date: { label: 'Date', name: 'Date', min: 80, max: 92, align: 'left', sort: 'when' },
-  time: { label: 'Time', name: 'Time', min: 44, max: 48, align: 'right', sort: 'when' },
-  market: { label: 'Market', name: 'Market and direction', min: 92, max: 104, align: 'left', sort: 'market' },
+export const COLUMNS: Record<LogColumn, ColumnSpec> = {
+  star: { label: '', name: 'Starred', min: 22, max: 22, align: 'left', sort: null },
+  date: { label: 'Day', name: 'Day', min: 80, max: 92, align: 'left', sort: 'when' },
+  time: { label: 'Time', name: 'Time', min: 42, max: 46, align: 'right', sort: 'when' },
+  side: { label: 'Side', name: 'Side', min: 58, max: 62, align: 'left', sort: null },
+  size: { label: 'Size', name: 'Size', min: 54, max: 64, align: 'left', sort: 'market' },
+  in: { label: 'In', name: 'In', min: 68, max: 76, align: 'right', sort: null },
+  out: { label: 'Out', name: 'Out', min: 68, max: 76, align: 'right', sort: null },
   setup: { label: 'Setup', name: 'Setup', min: 108, max: 180, align: 'left', sort: 'setup' },
-  confluences: { label: 'Confluences', name: 'Confluences', min: 140, max: 250, align: 'left', sort: null },
+  confluences: { label: 'Confluences', name: 'Confluences', min: 130, max: 260, align: 'left', sort: null },
+  // The name takes the stretch between the facts and the figures; this is the least worth showing.
+  name: { label: 'Name', name: 'Name', min: 110, max: 110, align: 'left', sort: null },
   accounts: { label: 'Accts', name: 'Accounts', min: 72, max: 80, align: 'left', sort: 'accounts' },
   plan: { label: 'Plan', name: 'Plan', min: 40, max: 48, align: 'left', sort: 'plan' },
   mind: { label: 'Mind', name: 'Mind', min: 90, max: 160, align: 'left', sort: null },
   mistakes: { label: 'Mistakes', name: 'Mistakes', min: 100, max: 180, align: 'left', sort: null },
-  r: { label: 'R', name: 'R', min: 58, max: 58, align: 'right', sort: 'r' },
-  net: { label: 'Net', name: 'Net', min: 92, max: 92, align: 'right', sort: 'net' }
+  r: { label: 'R', name: 'R', min: 50, max: 50, align: 'right', sort: 'r' },
+  net: { label: 'Money', name: 'Money', min: 88, max: 88, align: 'right', sort: 'net' }
 }
 
-export const MARK_WIDTH = 22
+/** The W / L mark ends every row, after the result. */
+export const MARK_WIDTH = 32
 export const COLUMN_GAP = 10
 export const SIDE_PAD = 12
-/** The first words of the paragraph get a column of their own once this much is left over. */
-export const WORDS_MIN = 170
 
-const FIGURES: ReadonlySet<ColumnKey> = new Set<ColumnKey>(['r', 'net'])
-/** The columns an entry's first words lie over when it has no market, direction or setup. They are neighbours on screen. */
-const WORDS_OVER: readonly ColumnKey[] = ['market', 'setup', 'confluences']
+const FIGURES: ReadonlySet<LogColumn> = new Set<LogColumn>(['r', 'net'])
+/** Right of the name: what he added to the table himself. */
+const AFTER_NAME: ReadonlySet<LogColumn> = new Set<LogColumn>(['accounts', 'plan', 'mind', 'mistakes'])
+/** The columns an entry's first words lie over when it says nothing about a trade. They are neighbours on screen. */
+const WORDS_OVER: readonly LogColumn[] = ['side', 'size', 'in', 'out', 'setup', 'confluences']
 
 export interface Fit {
-  /** The columns showing, left to right. */
-  columns: ColumnKey[]
-  /** Room is left for the first words of every paragraph. */
-  words: boolean
+  /** The columns showing, left to right (the name among them when there is room for it). */
+  columns: LogColumn[]
+  /** The stretch between the facts and the figures is wide enough to hold the trade's name. */
+  name: boolean
   /** The result column that shows at every width, when he has not hidden both. */
   result: 'net' | 'r' | null
   /** `grid-template-columns` for the heading row and every row alike. */
   template: string
-  /** The grid line each showing column starts at (the mark is at line 1). */
-  line: Partial<Record<ColumnKey, number>>
+  /** The grid line each showing column starts at. */
+  line: Partial<Record<LogColumn, number>>
   /** The line the flexible track starts at: between the facts and the figures. */
   spacer: number
-  /** Where the first words of an entry without market or setup go: from the first of those columns to after the last. */
+  /** Where the first words of an entry with no trade facts go: from here to the end of the flexible track. */
   wordsFrom: number
-  wordsTo: number
+  /** The line of the W / L mark, and of the last line of the grid. */
+  mark: number
 }
 
-/** His priority order, as far as it applies: no Net when dollars are hidden, no Date under day headings. */
-export function columnOrder(chosen: readonly ColumnKey[] | null, unit: Lens['unit'], groupedByDay: boolean): ColumnKey[] {
-  const seen = new Set<ColumnKey>()
-  const order: ColumnKey[] = []
+/** The columns that have a stored key. */
+const STORED: Partial<Record<LogColumn, true>> = { date: true, time: true, setup: true, confluences: true, accounts: true, plan: true, mind: true, mistakes: true, r: true, net: true }
+
+/** The columns he switched on, as far as they apply: no money when dollars are hidden, no plan while rules are not tracked. */
+function chosenColumns(chosen: readonly ColumnKey[] | null, unit: Lens['unit'], showRules: boolean): LogColumn[] {
+  const seen = new Set<LogColumn>()
   for (const key of chosen ?? DEFAULT_COLUMNS) {
-    if (!(key in COLUMNS) || seen.has(key)) continue
-    seen.add(key)
+    // 'market' is what the side and the size say now; an unknown key is skipped.
+    if (key === 'market' || !(key in COLUMNS)) continue
     if (key === 'net' && unit === 'r') continue
-    if (key === 'date' && groupedByDay) continue
-    order.push(key)
+    if (key === 'plan' && !showRules) continue
+    seen.add(key)
   }
-  // Without day headings a row cannot be placed without its date: it is fitted first.
-  if (!groupedByDay && seen.has('date')) return ['date', ...order.filter((key) => key !== 'date')]
-  return order
+  return [...seen]
+}
+
+/**
+ * The order in which columns are given room. Nothing chosen: DAY.md's columns. A stored
+ * arrangement of his: what he chose, in his order, with the parts every row has (side, size,
+ * star) before it and In, Out and the name after.
+ */
+export function columnOrder(chosen: readonly ColumnKey[] | null, unit: Lens['unit'], groupedByDay: boolean, showRules = false): LogColumn[] {
+  const on = chosenColumns(chosen, unit, showRules)
+  const order = chosen === null ? DEFAULT_PRIORITY.filter((key) => !(key in STORED) || on.includes(key)) : (['side', 'size', 'star', ...on, 'in', 'out', 'name'] as LogColumn[])
+  const kept = order.filter((key) => !(key === 'date' && groupedByDay))
+  // Without day headings a row cannot be placed without its day: it is fitted first.
+  return !groupedByDay && kept.includes('date') ? ['date', ...kept.filter((key) => key !== 'date')] : kept
 }
 
 /**
  * The columns that fit `width`, taken in priority order and stopped at the first that does not
- * fit (a lower priority never jumps a higher one). The mark and the result always show, so the
- * narrowest window still says how each entry went.
+ * fit (a lower priority never jumps a higher one). The result and the W / L mark always show,
+ * so the narrowest window still says how each trade went.
  */
-export function fitColumns(width: number, chosen: readonly ColumnKey[] | null, unit: Lens['unit'], groupedByDay: boolean): Fit {
-  const order = columnOrder(chosen, unit, groupedByDay)
+export function fitColumns(width: number, chosen: readonly ColumnKey[] | null, unit: Lens['unit'], groupedByDay: boolean, showRules = false): Fit {
+  const order = columnOrder(chosen, unit, groupedByDay, showRules)
   const result: Fit['result'] = unit === 'money' && order.includes('net') ? 'net' : order.includes('r') ? 'r' : null
   // With dollars hidden R is the result, and gets the result's width ("Not taken" has to fit).
-  const least = (key: ColumnKey): number => (key === 'r' && result === 'r' ? COLUMNS.net.min : COLUMNS[key].min)
-  const most = (key: ColumnKey): number => (key === 'r' && result === 'r' ? COLUMNS.net.max : COLUMNS[key].max)
-  // The mark, and the flexible track between the facts and the figures, with its gap.
+  const least = (key: LogColumn): number => (key === 'r' && result === 'r' ? COLUMNS.net.min : COLUMNS[key].min)
+  const most = (key: LogColumn): number => (key === 'r' && result === 'r' ? COLUMNS.net.max : COLUMNS[key].max)
+  // The mark, and the flexible track between the facts and the figures, each with its gap.
   const room = width - 2 * SIDE_PAD - MARK_WIDTH - COLUMN_GAP
-  const shown = new Set<ColumnKey>()
+  const shown = new Set<LogColumn>()
   let used = 0
   if (result) {
     shown.add(result)
@@ -108,34 +142,37 @@ export function fitColumns(width: number, chosen: readonly ColumnKey[] | null, u
   }
   for (const key of order) {
     if (shown.has(key)) continue
-    const need = least(key) + COLUMN_GAP
+    // The name lies in the flexible track, whose gap is already counted.
+    const need = key === 'name' ? least(key) : least(key) + COLUMN_GAP
     if (used + need > room) break
     shown.add(key)
     used += need
   }
   const columns = VISUAL_ORDER.filter((key) => shown.has(key))
-  const widest = columns.reduce((sum, key) => sum + most(key) + COLUMN_GAP, 0)
-  const track = (key: ColumnKey): string => (least(key) === most(key) ? `${least(key)}px` : `minmax(${least(key)}px, ${most(key)}px)`)
-  const facts = columns.filter((key) => !FIGURES.has(key))
+  const track = (key: LogColumn): string => (least(key) === most(key) ? `${least(key)}px` : `minmax(${least(key)}px, ${most(key)}px)`)
+  const before = columns.filter((key) => key !== 'name' && !FIGURES.has(key) && !AFTER_NAME.has(key))
+  const after = columns.filter((key) => AFTER_NAME.has(key))
   const figures = columns.filter((key) => FIGURES.has(key))
   const line: Fit['line'] = {}
-  facts.forEach((key, index) => (line[key] = index + 2))
-  const spacer = facts.length + 2
-  figures.forEach((key, index) => (line[key] = spacer + 1 + index))
-  const idea = WORDS_OVER.filter((key) => line[key] !== undefined)
+  before.forEach((key, index) => (line[key] = index + 1))
+  const spacer = before.length + 1
+  if (shown.has('name')) line.name = spacer
+  after.forEach((key, index) => (line[key] = spacer + 1 + index))
+  figures.forEach((key, index) => (line[key] = spacer + 1 + after.length + index))
+  const over = WORDS_OVER.filter((key) => line[key] !== undefined)
   return {
     columns,
-    words: room - widest >= WORDS_MIN,
+    name: shown.has('name'),
     result,
-    template: [`${MARK_WIDTH}px`, ...facts.map(track), 'minmax(0, 1fr)', ...figures.map(track)].join(' '),
+    template: [...before.map(track), 'minmax(0, 1fr)', ...after.map(track), ...figures.map(track), `${MARK_WIDTH}px`].join(' '),
     line,
     spacer,
-    wordsFrom: idea.length > 0 ? line[idea[0]!]! : spacer,
-    wordsTo: idea.length > 0 ? line[idea[idea.length - 1]!]! + 1 : spacer + 1
+    wordsFrom: over.length > 0 ? line[over[0]!]! : spacer,
+    mark: spacer + 1 + after.length + figures.length
   }
 }
 
-/** Is this the default order, so nothing needs storing? */
+/** Is this what `null` stands for, so nothing needs storing? */
 export function isDefaultColumns(columns: readonly ColumnKey[]): boolean {
   return columns.length === DEFAULT_COLUMNS.length && columns.every((key, index) => key === DEFAULT_COLUMNS[index])
 }
@@ -175,8 +212,8 @@ export function sortState(sort: readonly SortKey[], by: SortField | null): { dir
 
 // ---------------------------------------------------------------- the list
 
-export const ROW_HEIGHT = 30
-export const GROUP_HEIGHT = 36
+export const ROW_HEIGHT = 34
+export const GROUP_HEIGHT = 50
 
 /** One thing in the list, with where it sits (px from the top of the list). */
 export type LogItem =
