@@ -20,7 +20,7 @@ import { sameClock } from '@shared/trades/time'
 import type { Entry, EntryData, JournalConfig, Scope } from '@shared/trades/types'
 import { dayOf, entriesByCell, hasStar, monthOf, monthSummary, moneyStep, tintCap, winShare, dayValue } from '../../src/renderer/src/trades/calendar/month'
 import { accountFigures, accountsOfDay, cardOf } from '../../src/renderer/src/trades/day/model'
-import { clock, clockRange, count, dayLine, money, price, pts, r as rText, shortTally, tallyOf, zoneName } from '../../src/renderer/src/trades/format'
+import { clock, clockRange, count, dayLine, money, price, pts, r as rText, shortTally, tallyOf, wholeMoney, zoneName } from '../../src/renderer/src/trades/format'
 import { percent } from '../../src/renderer/src/trades/stats/figures'
 import { expect, test } from './fixtures'
 import { copyImageToClipboard, makePng } from './helpers'
@@ -977,6 +977,40 @@ test('1400, 680 and 420 px: nothing scrolls sideways on the calendar or the day 
       return figure.left >= box.left && figure.right <= box.right + 0.5
     })
     expect(fits, `the cell's figure at ${width}`).toBe(true)
+    // The week's money is never cut either, and its column has room for "+$9,999".
+    const week = await page.getByTestId('calendar-week').evaluateAll((weeks) =>
+      weeks
+        .filter((element) => element.querySelector('.money-figure'))
+        .map((element) => {
+          const box = element.getBoundingClientRect()
+          const figure = element.querySelector('.money-figure')!
+          const shown = figure.getBoundingClientRect()
+          const probe = figure.cloneNode(false) as HTMLElement
+          probe.removeAttribute('data-whole')
+          probe.textContent = '+$9,999'
+          probe.style.position = 'absolute'
+          figure.parentElement!.append(probe)
+          const room = probe.getBoundingClientRect().width
+          probe.remove()
+          const style = getComputedStyle(element)
+          return { inside: shown.left >= box.left - 0.5 && shown.right <= box.right + 0.5, roomy: room <= box.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) + 0.5 }
+        })
+    )
+    expect(week.length, `weeks with money at ${width}`).toBeGreaterThan(0)
+    expect(week, `the week's money at ${width}`).toEqual(week.map(() => ({ inside: true, roomy: true })))
+    // A narrow cell shows whole dollars, rounded, never cut; the exact figure stays in its name and title.
+    const exact = (await cell(page, WEDNESDAY).getByTestId('calendar-day-figure').textContent()) ?? ''
+    expect(exact).toMatch(/\.\d\d$/)
+    const shownFigure = await cell(page, WEDNESDAY).evaluate((element) => {
+      const figure = element.querySelector('.money-figure')!
+      const exactPart = figure.querySelector('.money-exact')
+      const narrow = exactPart !== null && getComputedStyle(exactPart).display === 'none'
+      return { narrow, text: narrow ? getComputedStyle(figure, '::after').content.replace(/^"|"$/g, '') : (figure as HTMLElement).innerText }
+    })
+    const whole = wholeMoney(Math.round(Number(exact.replace(/[^\d.]/g, '')) * 100) * (exact.startsWith('−') ? -1 : 1))
+    expect(shownFigure, `the cell's figure at ${width}`).toEqual({ narrow: width < 1400, text: width < 1400 ? whole : exact })
+    await expect(cell(page, WEDNESDAY)).toHaveAttribute('aria-label', new RegExp(exact.replace(/[$+.]/g, '\\$&')))
+    await expect(cell(page, WEDNESDAY)).toHaveAttribute('title', new RegExp(exact.replace(/[$+.]/g, '\\$&')))
     await cell(page, WEDNESDAY).click()
     await expect(day).toBeVisible()
     await day.getByTestId('day-accounts').click()

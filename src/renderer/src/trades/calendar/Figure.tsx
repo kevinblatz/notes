@@ -7,7 +7,7 @@
  *   r       the R (null: none)
  *   unit    the lens's unit
  */
-import { r as rText, toneOf, type Unit } from '../format'
+import { moneyParts, r as rText, toneOf, wholeMoney, type Unit } from '../format'
 import { Money, type MoneySize } from '../ui/Money'
 
 export interface FigureProps {
@@ -18,15 +18,38 @@ export interface FigureProps {
   beforeFees?: boolean
   className?: string
   testId?: string
+  /** A narrow cell may show whole dollars instead (CSS decides, from the cell's width): see `wholeMoney`. */
+  narrow?: boolean
 }
 
-export function Figure({ cents, r, unit, size = 'md', beforeFees, className, testId }: FigureProps) {
+export function Figure({ cents, r, unit, size = 'md', beforeFees, className, testId, narrow = false }: FigureProps) {
+  if (unit === 'money' && narrow && cents !== null && cents % 100 !== 0 && !beforeFees) return <NarrowMoney cents={cents} size={size} className={className} testId={testId} />
   if (unit === 'money') return <Money cents={cents} size={size} beforeFees={beforeFees} className={className} testId={testId} />
   if (r === null) return null
   const tone = toneOf(r)
   return (
     <span className={`money is-${size} is-${tone}${className ? ` ${className}` : ''}`} data-tone={tone} data-testid={testId}>
       <span className="money-figure">{rText(r)}</span>
+    </span>
+  )
+}
+
+/**
+ * <Money>'s drawing with the whole dollars beside it: the exact figure is the text (what is read
+ * and copied); a narrow cell's CSS hides it and shows `data-whole` instead (trades-day.css).
+ */
+function NarrowMoney({ cents, size, className, testId }: { cents: number; size: MoneySize; className?: string; testId?: string }) {
+  const { sign, whole, fraction } = moneyParts(cents)
+  const tone = toneOf(cents)
+  return (
+    <span className={`money is-${size} is-${tone}${className ? ` ${className}` : ''}`} data-tone={tone} data-testid={testId}>
+      <span className="money-figure" data-whole={wholeMoney(cents)}>
+        <span className="money-exact">
+          {sign}
+          {whole}
+          <span className="money-cents">{fraction}</span>
+        </span>
+      </span>
     </span>
   )
 }

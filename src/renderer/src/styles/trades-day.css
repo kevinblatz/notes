@@ -211,10 +211,21 @@
   text-decoration-color: var(--line-strong);
   text-underline-offset: 3px;
 }
-/* A narrow cell: the cents step out (the whole figure is still read out), the counts stack. */
+/*
+ * A figure with cents carries its whole dollars too (calendar/Figure.tsx, rounded, never cut): a
+ * narrow cell shows those instead. The exact figure stays the text, the cell's name and its title.
+ */
+.money-figure[data-whole]::after {
+  content: attr(data-whole);
+  display: none;
+}
+/* A narrow cell: whole dollars, the counts stack. */
 @container (max-width: 128px) {
-  .mday-figure .money-cents {
+  .mday-figure .money-figure[data-whole] .money-exact {
     display: none;
+  }
+  .mday-figure .money-figure[data-whole]::after {
+    display: inline;
   }
   .mday-tally::before {
     content: none;
@@ -226,6 +237,7 @@
 }
 
 .mweek {
+  container-type: inline-size;
   display: grid;
   align-content: end;
   justify-items: end;
@@ -245,6 +257,15 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* The week's column: whole dollars once "+$9,999.50" would not fit. */
+@container (max-width: 84px) {
+  .mweek-figure .money-figure[data-whole] .money-exact {
+    display: none;
+  }
+  .mweek-figure .money-figure[data-whole]::after {
+    display: inline;
+  }
+}
 
 @media (max-width: 599px) {
   .month {
@@ -255,7 +276,7 @@
     gap: 3px;
   }
   .month-row {
-    grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(50px, 0.78fr);
+    grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(60px, 0.78fr);
   }
   .month .mday {
     min-height: 82px;
@@ -271,7 +292,6 @@
   .mweek-figure .money-figure {
     font-size: 11.5px;
   }
-  .mweek-figure .money-cents,
   .mweek-count {
     display: none;
   }
