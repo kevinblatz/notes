@@ -59,10 +59,14 @@ describe('planDay', () => {
     const [first, second, dayRecord] = plan.create as [Entry['data'], Entry['data'], Entry['data']]
     expect([first.direction, first.contracts, first.entryPrice, first.exitPrice, first.entryMin, first.exitMin, first.outcome]).toEqual(['short', 5, 671225, 671600, 8 * 60 + 33, null, 'loss'])
     expect([second.direction, second.contracts, second.entryPrice, second.exitPrice, second.entryMin, second.exitMin, second.outcome]).toEqual(['long', 5, 671650, 672175, 8 * 60 + 36, 8 * 60 + 41, null])
+    // A result said in words is read from them, not set by hand: the numbers tell over it.
+    expect(first.origins.outcome).toEqual({ from: 'words', key: 'outcome:loss' })
+    // Its numbers later say otherwise (the file filled it, or he corrected the Out): the numbers tell.
+    expect(outcomeOf({ ...first, exitPrice: first.entryPrice! - 100 })).toBe('win')
     for (const made of [first, second]) {
       expect([made.draft, made.day, made.instrument, made.missed]).toEqual([false, cut.day, 'MES', false])
-      // His own: no origin on anything the words gave, so no later reading overwrites it.
-      for (const field of ['direction', 'contracts', 'entryPrice', 'exitPrice', 'entryMin', 'exitMin', 'instrument', 'day', 'outcome'] as const) expect(made.origins[field], field).toBeUndefined()
+      // His own: no origin on any number the words gave, so no later reading overwrites it.
+      for (const field of ['direction', 'contracts', 'entryPrice', 'exitPrice', 'entryMin', 'exitMin', 'instrument', 'day'] as const) expect(made.origins[field], field).toBeUndefined()
       // The accounts of the day's other trades, no money typed: the money is worked out.
       expect(made.legs.map((one) => [one.accountId, one.contracts, one.status, one.netCents, one.netFrom, one.origin])).toEqual([['acct-eval-1', null, 'taken', null, null, undefined], ['acct-pa-1', null, 'taken', null, null, undefined]])
       expect(made.imported ?? null).toBeNull()
