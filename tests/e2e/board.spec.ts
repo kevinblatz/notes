@@ -485,6 +485,48 @@ test('a 40-line note is cut on its card with a fade and whole when opened; a not
   expect((await storedNote(app, 'Long review line 01')).json).toBe(before.json)
 })
 
+test('Tab onto a checkbox under the cut shows the whole note while the focus is in it, and the cut returns after', async () => {
+  const { page } = ctx
+  await clickEmptySpace(page)
+  await expect(focusView(page)).toBeVisible()
+  for (let i = 1; i <= 12; i++) {
+    await page.keyboard.type(`Plan line ${String(i).padStart(2, '0')}`)
+    await page.keyboard.press('Enter')
+  }
+  await page.getByRole('toolbar', { name: 'Formatting', exact: true }).getByRole('button', { name: 'Checklist' }).click()
+  await page.keyboard.type('Tick me when done')
+  await page.keyboard.press('Control+Enter')
+  await expect(focusView(page)).toBeHidden()
+  const line = await lineHeight(page)
+  const card = noteByText(page, 'Plan line 01')
+  const tick = card.locator('li[data-type="taskItem"] input')
+
+  // Cut: the checkbox is under it.
+  const cut = await cardFacts(page, 'Plan line 01')
+  expect(cut.body).toBeLessThan(line * 11)
+  expect(cut.fade).toBeGreaterThan(line * 2)
+  expect(cut.seen).not.toContain('Tick me when done')
+
+  // Tab from the card to the checkbox: the note is whole, the checkbox seen and ringed.
+  await card.focus()
+  for (let i = 0; i < 6 && !(await tick.evaluate((input) => input === document.activeElement)); i++) await page.keyboard.press('Tab')
+  expect(await tick.evaluate((input) => input === document.activeElement && input.matches(':focus-visible'))).toBe(true)
+  const whole = await cardFacts(page, 'Plan line 01')
+  expect(whole.fade).toBe(0)
+  expect(whole.body).toBeCloseTo(whole.prose, 0)
+  expect(whole.seen).toContain('Tick me when done')
+  await expect(tick).toBeInViewport()
+  await page.keyboard.press('Space')
+  await expect(tick).toBeChecked()
+
+  // Back on the card itself: cut again, exactly as before.
+  for (let i = 0; i < 6 && !(await card.evaluate((element) => element === document.activeElement)); i++) await page.keyboard.press('Shift+Tab')
+  expect(await card.evaluate((element) => element === document.activeElement)).toBe(true)
+  const again = await cardFacts(page, 'Plan line 01')
+  expect(again.body).toBeCloseTo(cut.body, 0)
+  expect(again.fade).toBeCloseTo(cut.fade, 0)
+})
+
 test('a card with a picture and text shows both: a tall picture is kept low and whole, as wide as the note made it at most', async () => {
   const { page, app } = ctx
   await clickEmptySpace(page)
@@ -532,12 +574,67 @@ test('a card with a picture and text shows both: a tall picture is kept low and 
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toBeHidden()
 
-  // Compact cards off: the picture is as wide as the note made it, however tall that makes it.
+  // Two charts one after the other and a line under them: on the card they sit in a row, and
+  // the line shows. In the narrowest window too (each chart smaller); nothing reaches sideways.
+  await clickEmptySpace(page)
+  await page.keyboard.type('Two charts')
+  await page.keyboard.press('Enter')
+  for (const [count, colour] of [[1, [200, 80, 60]], [2, [60, 160, 90]]] as const) {
+    await copyImageToClipboard(app, makePng(800, 450, [...colour]))
+    await page.keyboard.press('Control+v')
+    await expect(page.locator('.image-node img')).toHaveCount(count)
+    await page.keyboard.press('Control+End')
+  }
+  await page.keyboard.type('Both took the Asia high first')
+  await page.keyboard.press('Control+Enter')
+  await expect(focusView(page)).toBeHidden()
+  const charts = noteByText(page, 'Two charts')
+  await expect.poll(() => charts.locator('.note-image img').evaluateAll((images) => images.every((image) => (image as HTMLImageElement).naturalWidth > 0))).toBe(true)
+  const row = async () => {
+    await settled(page)
+    return charts.evaluate((card) => {
+      const body = card.querySelector<HTMLElement>('.note-body')!.getBoundingClientRect()
+      const images = Array.from(card.querySelectorAll<HTMLImageElement>('.note-image img')).map((image) => image.getBoundingClientRect()).map((box) => ({ left: box.left, right: box.right, top: box.top, bottom: box.bottom, height: box.height, width: box.width }))
+      const words = Array.from(card.querySelectorAll<HTMLElement>('.prose > p:not(.is-gap)')).map((block) => block.getBoundingClientRect()).map((box) => ({ top: box.top, bottom: box.bottom }))
+      return { body: { bottom: body.bottom, right: body.right }, images, words }
+    })
+  }
+  const wide = await row()
+  expect(wide.images).toHaveLength(2)
+  expect(wide.images[1]!.top).toBeCloseTo(wide.images[0]!.top, 0)
+  expect(wide.images[1]!.left).toBeGreaterThan(wide.images[0]!.right)
+  for (const image of wide.images) {
+    // Several pictures are each a little lower than one alone.
+    expect(image.height).toBeGreaterThan(line * 3.5)
+    expect(image.height).toBeLessThanOrEqual(line * 4.5 + 0.5)
+    expect(image.width / image.height).toBeCloseTo(800 / 450, 1)
+  }
+  expect(wide.words[1]!.top).toBeGreaterThan(wide.images[0]!.bottom)
+  expect(wide.words[1]!.bottom).toBeLessThanOrEqual(wide.body.bottom + 0.5)
+  expect((await cardFacts(page, 'Two charts')).fade).toBe(0)
+  await setWindowSize(app, page, 420, 900)
+  const narrow = await row()
+  expect(narrow.images[1]!.top).toBeCloseTo(narrow.images[0]!.top, 0)
+  expect(narrow.images[1]!.left).toBeGreaterThan(narrow.images[0]!.right)
+  for (const image of narrow.images) {
+    expect(image.right).toBeLessThanOrEqual(narrow.body.right + 0.5)
+    expect(image.width).toBeLessThanOrEqual(wide.images[0]!.width)
+    expect(image.width / image.height).toBeCloseTo(800 / 450, 1)
+  }
+  expect(narrow.words[1]!.bottom).toBeLessThanOrEqual(narrow.body.bottom + 0.5)
+  expect(await noSidewaysScroll(page)).toBe(true)
+  await setWindowSize(app, page, 960, 1000)
+
+  // Compact cards off: the picture is as wide as the note made it, however tall that makes it,
+  // and the two charts are one under the other again.
   await setCompact(page, false)
   const roomy = await measure()
   expect(roomy.image.width).toBeCloseTo(roomy.body.width, 0)
   expect(roomy.image.height).toBeGreaterThan(compact.image.height * 4)
   expect(roomy.card).toBeGreaterThan(compact.card * 3)
+  const stacked = await row()
+  expect(stacked.images[1]!.top).toBeGreaterThanOrEqual(stacked.images[0]!.bottom)
+  expect(stacked.images[0]!.width).toBeGreaterThan(wide.images[0]!.width * 2)
 })
 
 test('Compact cards off (Settings) gives the roomy cards back, gaps and all, and the choice is kept', async () => {

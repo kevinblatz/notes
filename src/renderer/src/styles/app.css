@@ -827,6 +827,17 @@ kbd {
   background: linear-gradient(to bottom, transparent, var(--note-sheet) 74%);
   pointer-events: none;
 }
+/*
+ * Reached with the keyboard (Tab onto a checkbox, a link or a picture, which may be under the
+ * cut), the card shows the whole note for as long as the focus is in its text: what has the
+ * focus is always seen. A click never does this.
+ */
+.board.is-compact .note-body:has(:focus-visible) {
+  max-height: none;
+}
+.board.is-compact .note-body:has(:focus-visible) > .prose::after {
+  content: none;
+}
 
 .board.is-compact .prose .is-gap {
   display: none;
@@ -857,9 +868,18 @@ kbd {
 .board.is-compact .prose li:not(.is-gap) ~ li:not(.is-gap) {
   margin-top: 0.08em;
 }
-/* A picture is shown whole and kept low: never wider than the note made it, never tall. */
+/*
+ * A picture is shown whole and kept low: never wider than the note made it, never tall. Pictures
+ * that follow one another sit in a row (and wrap when there are more than fit), so two or three
+ * charts take the room of one and the words under them still show.
+ */
 .board.is-compact .prose > .note-image {
-  margin-bottom: 0.45em;
+  display: inline-block;
+  vertical-align: top;
+  /* Its own width is the picture's; the width the note gave it (set on the element) is the most. */
+  width: auto !important;
+  max-width: calc(var(--picture-width, 100%) - var(--card-gap));
+  margin: var(--card-gap) var(--card-gap) 0.15em 0;
 }
 .board.is-compact .note-image-button {
   width: fit-content;
@@ -869,6 +889,18 @@ kbd {
   width: auto;
   max-width: 100%;
   max-height: calc(var(--note-size) * 1.55 * 6.5);
+}
+/*
+ * Several pictures: each a little lower and at most half the card wide, so two sit side by side
+ * in the narrowest window and three in most.
+ */
+.board.is-compact .prose > .note-image:has(~ .note-image),
+.board.is-compact .prose > .note-image ~ .note-image {
+  max-width: calc(min(var(--picture-width, 100%), 50%) - var(--card-gap));
+}
+.board.is-compact .prose > .note-image:has(~ .note-image) img,
+.board.is-compact .prose > .note-image ~ .note-image img {
+  max-height: calc(var(--note-size) * 1.55 * 4.5);
 }
 
 /* ------------------------------------------------------------------ focused note */
