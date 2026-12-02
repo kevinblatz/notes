@@ -338,8 +338,6 @@ test('paging with ‹ › and Today; a month with nothing says so; today with no
   await expect(dayPage(page).getByTestId('day-import')).toHaveClass(/primary-button/)
   // With no words on the day the keyboard starts in the box.
   await expect(box(page)).toBeFocused()
-  await dayPage(page).getByTestId('day-import').click()
-  expect((await windowState(page)).importing).toEqual({ files: [] })
   await page.keyboard.press('Escape')
 
   // A day with trades keeps Import trades as a quiet button.
@@ -347,6 +345,14 @@ test('paging with ‹ › and Today; a month with nothing says so; today with no
   await expect(dayPage(page).getByTestId('day-import')).toHaveClass(/ghost-button/)
   await page.keyboard.press('Escape')
   await expect(dayPage(page)).toHaveCount(0)
+
+  // A platform's file dropped on the calendar starts the import with that file (the import sheet is the import package's).
+  await page.getByTestId('calendar').evaluate((element) => {
+    const transfer = new DataTransfer()
+    transfer.items.add(new File(['id,account\n1,APEX'], 'orders_history_1.csv', { type: 'text/csv' }))
+    element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }))
+  })
+  await expect.poll(async () => (await windowState(page)).importing).toEqual({ files: [{ name: 'orders_history_1.csv', text: 'id,account\n1,APEX' }] })
   await quitNow(app)
 
   // With "Track my rules": the tint switch, stored, and the plan's neutral wash.
@@ -356,6 +362,11 @@ test('paging with ‹ › and Today; a month with nothing says so; today with no
   await expect(cell(tracked.page, '2026-11-02')).not.toHaveAttribute('data-wash', /.+/)
   await expect(cell(tracked.page, '2026-11-09')).toHaveAttribute('data-wash', 'plan-3')
   await expect.poll(async () => (await storedConfig(tracked.app)).ui.calendarTint).toBe('plan')
+
+  // Import trades on a day page opens the import, with no file yet.
+  await cell(tracked.page, '2026-11-25').click()
+  await dayPage(tracked.page).getByTestId('day-import').click()
+  expect((await windowState(tracked.page)).importing).toEqual({ files: [] })
 })
 
 /** Quit a launched app before the test ends (a test that starts a second one). */
@@ -578,6 +589,17 @@ test('a write-up typed into the box over the file’s day: words stored on the r
   await page.keyboard.press('Escape')
   await expect(cell(page, WEDNESDAY).getByTestId('calendar-day-counts')).toContainText('9 trades')
   await expect(cell(page, WEDNESDAY).getByTestId('calendar-day-figure')).toHaveText('+$667.50')
+
+  // Taken back from the calendar, with the day's page closed (Ctrl+Z twice: the edit of the day's words, then the placing):
+  // his words are not lost to the Undo, they wait in the day's box.
+  await expect(cell(page, WEDNESDAY)).toBeFocused()
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await storedDays(app))[0]!.data.rawText).toBe('slept bad and came in tired.')
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await storedLog(app)).length).toBe(8)
+  await expect(cell(page, WEDNESDAY).getByTestId('calendar-day-figure')).toHaveText('+$1,017.50')
+  await page.keyboard.press('Enter')
+  await expect(box(page)).toHaveValue(WRITE_UP)
 })
 
 test('a write that fails leaves the words in the box and says so, with nothing half placed; a draft survives leaving the page', async () => {

@@ -5,15 +5,16 @@
  *
  * The field is uncontrolled and in the note font. What he typed and has not placed is kept for
  * the day (day/writeUp.ts `keepDraft`) on every keystroke, so leaving the page, or the app, never
- * loses a word. A write that fails leaves the words in the box and says so. When a placement is
- * taken back (the line's Undo, or Ctrl+Z from anywhere) the words return to the box.
+ * loses a word. A write that fails leaves the words in the box and says so. When a placing is
+ * taken back (the line's Undo, or Ctrl+Z from anywhere) the words return to the day's draft, and
+ * so to the box.
  */
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { DayKey, Entry } from '@shared/trades/types'
 import { announce } from '../../state/actions'
 import { undoJournal } from '../actions'
 import { answerLine, wordsOnDay, type Answer } from './model'
-import { draftOf, keepDraft, placeWriteUp, undoPlacing } from './writeUp'
+import { draftOf, keepDraft, onWordsReturned, placeWriteUp, undoPlacing } from './writeUp'
 
 export interface DayBoxProps {
   day: DayKey
@@ -31,9 +32,6 @@ export function DayBox({ day, trades, record, startHere }: DayBoxProps) {
   const hintId = useId()
   const [answer, setAnswer] = useState<Answer | null>(null)
   const [busy, setBusy] = useState(false)
-  /** The write-up whose placing stands and can still be taken back from here. */
-  const placed = useRef<string | null>(null)
-
   // After the page's own frame took the keyboard (the shell does that as the page opens).
   useEffect(() => {
     if (!startHere) return
@@ -47,19 +45,16 @@ export function DayBox({ day, trades, record, startHere }: DayBoxProps) {
     // Where the keyboard starts is decided once, as the page opens.
   }, [])
 
-  // The placing was taken back, here or by Ctrl+Z elsewhere: his words are his again, in the box.
-  useEffect(() => {
-    const text = placed.current
-    if (text === null) return
-    if ((record?.data.dayNotes?.writeUps ?? []).some((writeUp) => writeUp.text === text)) return
-    placed.current = null
-    const box = field.current
-    if (box && box.value.trim() === '') {
-      box.value = text
-      keepDraft(day, text)
-    }
-    setAnswer(answerLine({ kind: 'undone' }))
-  }, [record, day])
+  // A placing was taken back, here or by Ctrl+Z elsewhere: his words are in the day's draft again, and so in the box.
+  useEffect(
+    () =>
+      onWordsReturned((of) => {
+        if (of !== day) return
+        if (field.current) field.current.value = draftOf(day)
+        setAnswer(answerLine({ kind: 'undone' }))
+      }),
+    [day]
+  )
 
   // The day is told already (words on a trade, or a write-up kept): the box asks for more, in one line.
   const more = wordsOnDay(trades) || (record?.data.dayNotes?.writeUps.length ?? 0) > 0
@@ -73,7 +68,6 @@ export function DayBox({ day, trades, record, startHere }: DayBoxProps) {
     setBusy(false)
     if (result.kind === 'nothing') return
     if (result.kind === 'placed') {
-      placed.current = text
       // Only what was placed leaves the box: anything typed meanwhile stays.
       if (box.value === text) box.value = ''
       keepDraft(day, box.value)
@@ -125,7 +119,7 @@ export function DayBox({ day, trades, record, startHere }: DayBoxProps) {
       {answer ? (
         <p className={`dp-answer is-${answer.tone}`} role="status" data-testid="day-answer">
           <span>{answer.text}</span>
-          {answer.undo && placed.current !== null ? (
+          {answer.undo ? (
             <button type="button" className="link-button" onClick={() => void undoPlacing().then(() => field.current?.focus())} data-testid="day-answer-undo">
               Undo
             </button>

@@ -85,6 +85,8 @@ function usePictureArea(day: DayKey, role: 'morning' | 'chart'): { onFocus: () =
     },
     onBlur: (event) => {
       if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return
+      // The window went behind another (he is on his chart, pressing the snapshot key): the area is still the one he was in.
+      if (!document.hasFocus()) return
       release.current?.()
       release.current = null
     }

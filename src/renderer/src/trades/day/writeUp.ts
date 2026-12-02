@@ -79,11 +79,46 @@ export async function placeWriteUp(day: DayKey, text: string): Promise<PlaceResu
     await undoBatchStep(PLACE_LABEL)
     return { kind: 'failed' }
   }
+  stands(day, text)
   return { kind: 'placed', counts: plan.counts, hadFile, text }
 }
 
 export function undoPlacing(): Promise<boolean> {
   return undoBatchStep(PLACE_LABEL)
+}
+
+// A placing taken back (the line's Undo, Ctrl+Z, from this page or any other) takes the write-up
+// off the day's record. His words are then his again: they go back into the day's draft, so the
+// box shows them, now or when the day is next opened. Nothing typed is lost to an Undo.
+
+/** The write-ups placed since the app started, by day: the ones an Undo can still take back. */
+const standing = new Map<DayKey, string[]>()
+const returned = new Set<(day: DayKey) => void>()
+let watching = false
+
+function stands(day: DayKey, text: string): void {
+  standing.set(day, [...(standing.get(day) ?? []), text])
+  if (watching) return
+  watching = true
+  useTrades.subscribe((state) => {
+    for (const [held, texts] of standing) {
+      const kept = state.days[held]?.data.dayNotes?.writeUps ?? []
+      const gone = texts.filter((text) => !kept.some((writeUp) => writeUp.text === text))
+      if (gone.length === 0) continue
+      standing.set(held, texts.filter((text) => !gone.includes(text)))
+      const draft = draftOf(held)
+      keepDraft(held, [...(draft.trim() === '' ? [] : [draft]), ...gone].join('\n\n'))
+      for (const tell of returned) tell(held)
+    }
+  })
+}
+
+/** Told when a day's write-up was taken back and its words are in the day's draft again. Returns how to stop listening. */
+export function onWordsReturned(listener: (day: DayKey) => void): () => void {
+  returned.add(listener)
+  return () => {
+    returned.delete(listener)
+  }
 }
 
 // ---------------------------------------------------------------- an old run, split into its trades
