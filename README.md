@@ -300,74 +300,93 @@ Nothing keeps moving afterwards: each effect stops by itself within about half a
 
 ## The trade journal (the Trades tab)
 
-The title bar has two tabs, **Notes** and **Trades** (**Ctrl + 1** and **Ctrl + 2**). Trades is a
-journal of your trades that you fill by typing, the way you would tell a friend what happened.
-It works before you set anything up; everything in it stays on this computer.
+The title bar has two tabs, **Notes** and **Trades** (**Ctrl + 1** and **Ctrl + 2**). Trades is
+your journal, built around the trading day: a month of days with what each one made, a day with
+its trades in order, and a page for each trade. Everything in it stays on this computer.
 
-**Logging a trade**
+**Logging a day (about a minute)**
 
-1. Press **Ctrl + Alt + J** from the chart (or click the box at the top of the Log).
-2. Type one paragraph, as fast and messy as you like: what you saw, why you took it, the prices,
-   how many contracts on which accounts, how it went, how you felt.
-3. Press **Enter**. Your words are saved first, always. Then the journal fills in what you
-   *plainly* said: "Filled 10 from your words". A dot on a fact means it came from your words;
-   point at it to see which words.
-4. What it is less sure of waits in a **Not sure** row ("MES or MNQ?", "Silver Bullet?"): **Y**
-   takes one, **N** drops it, **1** or **2** picks between two. A setup you hedge ("think it was a
-   silver bullet idk"), a price said roughly ("around 6100") or a figure you corrected ("21412
-   actually no 21414") is asked, never filled.
-5. **Undo** (or **Ctrl + Z**) takes back every fill at once and keeps your words. **✕** on a
-   fact takes back just that one. Add words and press **Enter** again to read the whole paragraph
-   again: what you dropped stays dropped, and what you set by hand is never changed.
-6. **Enter** on the same words is Done; from the hotkey, the keyboard goes back to the chart.
-   **Esc** closes it without losing anything.
+1. In Tradesyncer, open **Orders history** and export it. The file (`orders_history_1.csv`) holds
+   every account the copier trades and lands in your Downloads folder.
+2. Open **Trades**. The journal notices the new file in Downloads and offers it ("New in
+   Downloads: orders_history_1.csv · Import · Not now"). You can also drop the file anywhere on
+   the Trades tab, or use **⋯ → Import trades…**.
+3. Look over the review: the day's money, each account's own total, every trade. The first time,
+   the file's accounts are new: give them short names ("Eval 1") and press **Import** (**Enter**).
+4. The day's page opens with the keyboard in the box. Tell it about the day, trade by trade or all
+   at once, as fast and messy as you like, and press **Enter** (**Shift + Enter** for a new line).
+   Each part of what you wrote goes onto the trade it is about. A trade the file did not have is
+   made from your words. One line says what happened, with **Undo**.
+5. Paste your morning charts and plan under **Before the open**, and the day's chart under it.
 
-It understands ICT words (FVG, IFVG, order block, breaker, MSS, SMT, sweeps of SSL / BSL, PDH,
-NWOG, killzones, Silver Bullet, Judas, the 2022 model and more), the four markets (ES, MES, NQ,
-MNQ), shorthand prices ("in 6104, stop 96, tp 20"), times ("got in at 942"), R, points, money
-("+450 each", "up 1400 across 3 accounts"), contracts, your accounts by name, kind, firm or size
-("both PAs", "eval 1", "the 150k"), accounts the copier missed or that you skipped, runs of
-several trades ("took 4-5 trades in the first hour"), your feelings, your mistakes and your rules.
-It never guesses: what you did not say stays empty, and anything can be set or changed by hand.
+Good to know:
 
-**The Log** lists your trades as a table or as pictures. Click a column heading to sort (Shift
-for a second column), choose **Group** (day, setup, confluence, timeframe, session, account and
-more), **+ Filter** by anything you have logged (type to find it; "is not" too), search your
-words, and save the arrangement as a view of your own. **↑ ↓** move, **Enter** opens, **Delete**
-moves to Trash (with Undo). **⋯** exports the trades showing as a CSV file.
+- Tradesyncer exports **100 orders at a time**, newest first. With four accounts that is about
+  eight trades. On a busier day the review tells you from what time the file is complete: export
+  the next page too and drop both files together. Or filter Tradesyncer to your lead account
+  before exporting: about 33 trades fit, and you tick the copy accounts in the review.
+- The file has no commissions. **Journal setup → You → Fees per contract, per side** makes the
+  imported money after fees; until then it says "before fees".
+- The same file twice changes nothing. One **Undo** takes back a whole import, and one **Undo**
+  takes back a write-up that was placed.
+- Your words never change a number that came from the file, and a word like "worked" never turns
+  a trade whose numbers lost into a win.
+- The journal runs on your computer's clock (the time on your chart). Sessions and killzones keep
+  their New York hours. A journal started on New York time asks once whether to switch.
+- Looking in Downloads means reading the first line of `.csv` files from the last two days on
+  this computer, to see whether one is an export. Nothing leaves the computer.
 
-Above every page: **Accounts** (all of them, one kind, one firm, a group, or the ones you
-choose), **Period**, and **$ | R** to see results in R only.
+**The Calendar** opens first: each day's money, large and coloured, its trades and wins and
+losses, and a star when a trade that day is starred. Each week's total sits on the right, and the
+month's total at the top. Click a day (or **Enter**) to open it.
 
-**A trade's page** leads with its pictures (HTF, Before, Entry, Exit, After: paste, drop or
-**+**; **← →** step through them; click to zoom), then your words (As typed, or Organized under
-headings), then the facts, each editable. **Accounts** opens the accounts editor: contracts per
-account, a group in one click, an account skipped or missed by the copier, the net and fees of
-each (a total you typed is shared by size to the cent), and **Name them** for accounts you have
-not named yet. **★** marks a model example. **‹ ›** walk through the Log as it is arranged.
+**A day's page**: the day's money and its accounts (click "on 4 accounts" for each one), the box,
+before the open, the day's chart, then every trade as a numbered card: time, long or short, size
+and accounts ("8 MES × 4"), in and out, points, money, a **W** / **L** / flat mark, a star, and the
+start of what you wrote with its key words marked. "Go through them" walks the trades that have no
+notes yet: type a line, **Enter** saves it and opens the next. **‹ ›** (or **Alt + ← / →**) go to
+the days before and after. An old "several trades" entry offers **Split this into its trades**.
 
-**The Calendar** shows a month: each day's result, its trades as small candles, whether you kept
-your plan, and a sign when that day has a session log. A day opens its page: its trades, pictures,
-session log, and **Review this day** (three short questions, saved into that day's session log).
+**A trade's page**: its chart, large, with real zoom: the wheel zooms where you point, drag to
+move, double-click to go close or back, **+ − 0**, **Fit**, **1:1** and **Full window**. Beside it
+the money with its mark, points and R, side and size, in and out with their times and how long it
+was held, stop and target, session and killzone, and the accounts (click for each account's
+numbers). Click any number to change it. Under it: **Name this trade** (a few words), your
+**Confluences** and **Setup** as chips you tick on and off (**+** adds a new one to your list),
+**More** for state of mind and mistakes, and **What I wrote** with the key words marked: click a
+marked word to see how the trades with it did, and **Show them**. **S** stars the trade; **‹ ›**
+(**Alt + ← / →**) step through the day.
 
-**Stats** has four pages: Overview, Edge, Process and Accounts. Every figure comes from your
-own logged trades and says how many it rests on. Under 10 trades it says "Too few trades to say"
-rather than show a number that means nothing; from 10 it shows a range. Any row, box or bar opens
-those trades in the Log.
+**Trades** lists every trade by day, each day with its money. Your tags sit above the list as
+chips: pick several (say "London sweep", "IFVG" and "CISD") to see only the trades that have all of
+them, and what they made. Search, **Filter**, table or pictures, and **⋯** for saved views, columns
+and CSV export.
 
-**Study** replays trades one at a time, oldest first: the pictures before the entry and what you
-saw, then **Would I take this again?** (**1 2 3**) and any rule you did not answer, and only then,
-with **Space**, the result. Add one lesson line, star a model example, and move on. A trade that
-looks like an earlier one says so ("This looks like your trade from Thu Nov 19: …", with your name in front if you give one) with
-**Side by side** to compare the two.
+**The quick box** (**Ctrl + Alt + J** from the chart) is for a thought while trading: type it and
+press **Enter**. It is saved to today ("Saved to today · Open the day"); when the day's file comes
+in, the trade it belongs to gets its numbers and keeps your words.
 
-**Notes and trades:** a note's menu has **Log as a trade**; a trade's page links that day's
-session log and any notes you link. **Find** (**Ctrl + K**) has a Trades tab.
+**Study** shows your **Starred** trades on top, each on its own, so the ones you want to see again
+are one click away. Below, Study replays trades one at a time: the chart before the entry and what
+you saw, then whether you would take it again, and only then the result.
 
-**Journal setup** (the gear menu, or **⋯** in Trades): your accounts (add several at once),
-groups for the copier, your rules, your lists of setups, confluences, feelings and mistakes
-("also written as" teaches the journal your own words for them), your time zone and sessions,
-and what to call you. Trash, Undo and Backup cover your trades as well as your notes.
+**Stats** has four pages: Overview, Edge, Process and Accounts. Every figure comes from your own
+trades and says how many it rests on; under 10 trades it says "Too few trades to say". On **Edge**,
+**Break my results down by** splits your results by one thing (session, killzone, hour, setup,
+confluence, **confluences together**, long or short, starred, your names for trades, state of mind,
+mistake, account): each row is the trades that share it and what they made. Any row opens those
+trades.
+
+**Journal setup** (the gear menu, or **⋯** in Trades): your accounts (with the names the copier
+uses), groups for the copier, your lists of setups, confluences, states of mind and mistakes
+("also written as" teaches the journal your own spellings), **You** (what to call you, **My
+clock**, fees per contract per side, my usual stop), your sessions and killzones, and **Track my
+rules** (off: the plan and its rules are shown nowhere). Trash, Undo and Backup cover your trades
+and days as well as your notes.
+
+**Notes and trades:** a note's menu has **Log as a trade**; **Find** (**Ctrl + K**) has a Trades
+tab. On the Notes board, **Compact cards** (Settings, on by default) shows each note without its
+empty lines and cuts a long one with a fade until you open it.
 
 ## Backup and import
 
@@ -449,9 +468,18 @@ Not verified by automation, so worth a look on your own machine:
   press Ctrl + Alt + S and look at the picture's top edge for a line of Chrome's toolbar.
 - **Windows shutting down while you type.** Handled in code (pending text is written, and the
   next start is honest about anything that was not), not exercised by a real shutdown.
+- **Your own Tradesyncer exports.** The import was built and checked against one real "Orders
+  history" export of four accounts (every price, time and dollar matched by hand) and against
+  made-up files in the same layout. If an export ever looks different, the review says which
+  columns it could not find and imports nothing. To check: export a day you know well and compare
+  each account's total in the review with Tradesyncer's.
+- **Money figures on Windows.** They are set in Windows' own font for plain zeros; the tests run
+  on Linux, where the app's own font stands in.
 
 Known limitations: the app is not code-signed (SmartScreen asks once); search does not read
-text inside screenshots; there is no sync between computers (use Backup and import). The
+text inside screenshots; the journal reads Tradesyncer's "Orders history" export (other
+platforms' files are not read yet), and it does not draw your trades on a pasted chart yet (that
+comes next); there is no sync between computers (use Backup and import). The
 spelling checker knows US English (and accepts the common British spellings), and Organize tells
 what a sentence is about from the words in it, so now and then it may leave a stray where it was
 or move one you would have kept (one Ctrl + Z undoes it all).
