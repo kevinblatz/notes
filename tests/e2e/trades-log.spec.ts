@@ -667,7 +667,7 @@ test('a saved view: made from what is showing, applied after changing things, re
     }
   ])
   const saved = (await views())[0]!
-  expect((await storedConfig(app)).ui.activeViewId).toBe(saved.id)
+  await expect.poll(async () => (await storedConfig(app)).ui.activeViewId).toBe(saved.id)
 
   // Change things: the view is no longer the one showing. Applying it brings all of it back.
   await groupBy(page, 'No grouping')
@@ -678,9 +678,9 @@ test('a saved view: made from what is showing, applied after changing things, re
   menu = await openMenu()
   await expect(menu.getByRole('menuitemcheckbox').last()).toHaveText('Silver by session')
   await menu.getByRole('menuitemcheckbox', { name: 'Silver by session' }).click()
-  expect(await viewName(page)).toBe('Silver by session')
+  await expect.poll(() => viewName(page)).toBe('Silver by session')
   await expect(tag(page, 'silver-bullet')).toHaveAttribute('aria-pressed', 'true')
-  expect((await storedConfig(app)).ui.arrangement.group).toBe('session')
+  await expect.poll(async () => (await storedConfig(app)).ui.arrangement.group).toBe('session')
   expect(await rowIds(page)).toEqual(rowsThen)
 
   // Rename: the same view under a new name.
