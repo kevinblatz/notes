@@ -672,7 +672,7 @@ export async function applyBatch(
       return { ok: false, made: [] }
     }
   }
-  const changed: Array<{ id: string; before: EntryData }> = []
+  const changed: Array<{ id: string; before: EntryData; after?: EntryData }> = []
   const waits: Array<Promise<boolean>> = []
   const change = (id: string, recipe: (data: EntryData) => EntryData): void => {
     const found = entryById(id)
@@ -680,8 +680,16 @@ export async function applyBatch(
     const entry = found.data.kind === 'day' ? absorbDayExtras(found) : found
     const next = sameKind(entry.data, recipe(entry.data))
     if (next === entry.data) return
-    changed.push({ id, before: entry.data })
-    waits.push(updateEntry(id, () => next))
+    const record: { id: string; before: EntryData; after?: EntryData } = { id, before: entry.data, after: next }
+    changed.push(record)
+    // What the step left is the entry as stored (the store takes the stored copy once written).
+    waits.push(
+      updateEntry(id, () => next).then((ok) => {
+        const now = entryById(id)?.data
+        if (ok && now) record.after = now
+        return ok
+      })
+    )
   }
   for (const item of batch.update ?? []) change(item.id, item.recipe)
   for (const item of batch.days ?? []) {
@@ -726,6 +734,30 @@ async function untrash(ids: readonly string[]): Promise<void> {
 }
 
 /** Take a batch back: what it changed returns to what it was, what it made goes to Trash, what it trashed returns (quietly: one step, one word). */
+/** A value as text with its keys in order, to tell whether a part of an entry changed. */
+function stable(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) => (item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : item))
+}
+
+/**
+ * An entry as it was before a step, keeping every part he changed since (a step taken back out
+ * of order, by its own Undo: the star, the name or the words he gave a trade after his write-up
+ * was placed stay his). Without `after` (an older step) it is simply `before`.
+ */
+function takenBack(now: EntryData, before: EntryData, after: EntryData | undefined): EntryData {
+  if (!after) return before
+  const out: Record<string, unknown> = { ...now }
+  const was = before as unknown as Record<string, unknown>
+  const left = after as unknown as Record<string, unknown>
+  const current = now as unknown as Record<string, unknown>
+  for (const key of new Set([...Object.keys(was), ...Object.keys(left), ...Object.keys(current)])) {
+    if (stable(current[key]) !== stable(left[key])) continue
+    if (key in was) out[key] = was[key]
+    else delete out[key]
+  }
+  return out as unknown as EntryData
+}
+
 async function undoBatch(step: Extract<JournalUndo, { kind: 'batch' }>): Promise<void> {
   const clock = step.clock
   // The clock first, so the entries below are read on the clock they were written on.
@@ -739,7 +771,7 @@ async function undoBatch(step: Extract<JournalUndo, { kind: 'batch' }>): Promise
       }
     })
   }
-  for (const change of step.changed) if (entryById(change.id)) await updateEntry(change.id, () => change.before)
+  for (const change of step.changed) if (entryById(change.id)) await updateEntry(change.id, (now) => takenBack(now, change.before, change.after))
   let trashCount: number | null = null
   for (const id of step.made) {
     if (!entryById(id)) continue
@@ -769,7 +801,13 @@ export async function undoBatchStep(label: string): Promise<boolean> {
   for (let index = undo.length - 1; index >= 0 && at < 0; index--) if (undo[index]!.kind === 'batch' && undo[index]!.label === label) at = index
   const step = undo[at]
   if (!step || step.kind !== 'batch') return false
-  setTrades({ undo: undo.filter((_, index) => index !== at) })
+  // Later steps that changed what this one made (his write-up placed on the trades an import
+  // brought) are taken back first, newest first: his words go back to the box, never into the
+  // Trash with the trades.
+  const made = new Set(step.made)
+  const later = undo.filter((other, index) => index > at && other.kind === 'batch' && other.changed.some((change) => made.has(change.id))) as Array<Extract<JournalUndo, { kind: 'batch' }>>
+  setTrades({ undo: undo.filter((other, index) => index !== at && !later.includes(other as Extract<JournalUndo, { kind: 'batch' }>)) })
+  for (const other of later.reverse()) await undoBatch(other)
   await undoBatch(step)
   return true
 }

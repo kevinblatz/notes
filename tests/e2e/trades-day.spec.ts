@@ -602,6 +602,29 @@ test('a write-up typed into the box over the file’s day: words stored on the r
   await expect(box(page)).toHaveValue(WRITE_UP)
 })
 
+test('the placing’s Undo after a card was starred: the placed words go, the star stays, and the words wait in the box', async () => {
+  const { app, page } = await withFileDay()
+  await cell(page, WEDNESDAY).click()
+  const day = dayPage(page)
+  await box(page).fill(WRITE_UP)
+  await box(page).press('Enter')
+  await expect.poll(async () => (await storedLog(app)).length).toBe(9)
+  // The 8:35 long (from the file, now with his words) starred on its card, the line still showing.
+  const longId = (await storedLog(app)).find((entry) => entry.data.entryPrice === 690_200)!.id
+  await day.locator(`[data-testid="day-card"][data-entry-id="${longId}"]`).getByTestId('day-card-star').click()
+  await expect.poll(async () => (await storedLog(app)).find((entry) => entry.id === longId)!.data.starredAt).toEqual(expect.any(Number))
+  // The line's Undo takes the placed words and the made trade back, not what he did since.
+  await day.getByTestId('day-answer-undo').click()
+  await expect.poll(async () => (await storedLog(app)).length).toBe(8)
+  await expect.poll(async () => (await storedLog(app)).find((entry) => entry.id === longId)!.data.rawText).toBe('')
+  expect((await storedLog(app)).find((entry) => entry.id === longId)!.data.starredAt).toEqual(expect.any(Number))
+  await expect(box(page)).toHaveValue(WRITE_UP)
+  // Ctrl+Z (the keyboard off the box) then takes the star back: one step per press.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await storedLog(app)).find((entry) => entry.id === longId)!.data.starredAt ?? null).toBeNull()
+})
+
 test('a write that fails leaves the words in the box and says so, with nothing half placed; a draft survives leaving the page', async () => {
   const { app, page } = await withFileDay()
   await cell(page, WEDNESDAY).click()
