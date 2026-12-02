@@ -86,6 +86,8 @@ export interface DayPlanInput {
   config: JournalConfig
   /** The context the reading was made with: the day, the clock and the market of a trade made from words. */
   context: DayContext
+  /** The entry these words are split from (an old run): its accounts go onto the trades made, when the day has no other trade's. */
+  accountsFrom?: Entry | null
 }
 
 export interface DayPlanOptions {

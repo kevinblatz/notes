@@ -44,13 +44,17 @@ export function plannedRR(data: Pick<EntryData, 'entryPrice' | 'stopPrice' | 'st
   return Math.round((Math.abs(data.targetPrice - data.entryPrice) * 100) / stop)
 }
 
-/** R as typed or read; otherwise, for one trade, points over the stop distance. Null without a stop. */
-export function realizedR(data: Pick<EntryData, 'kind' | 'r' | 'direction' | 'entryPrice' | 'exitPrice' | 'resultPoints' | 'stopPrice' | 'stopDistance'>): R100 | null {
-  if (data.r !== null) return data.r
-  if (data.kind !== 'trade') return null
+/** R as set by hand; for one trade, points over the stop distance (over an R only read from his words); else an R read. Null without either. */
+export function realizedR(data: Pick<EntryData, 'kind' | 'r' | 'direction' | 'entryPrice' | 'exitPrice' | 'resultPoints' | 'stopPrice' | 'stopDistance'> & { origins?: EntryData['origins'] }): R100 | null {
+  // An R he set by hand stands. One only read from his words ("+2r") yields to the R his In, Out
+  // and stop work out (as an outcome read from words does in outcomeOf), and tells it otherwise.
+  const read = data.r !== null && data.origins?.r?.from === 'words'
+  if (data.r !== null && !read) return data.r
+  if (data.kind !== 'trade') return data.r
+  if (read && (data.direction === null || data.entryPrice === null || data.exitPrice === null)) return data.r
   const points = pointsOf(data)
   const stop = stopDistanceOf(data)
-  if (points === null || stop === null) return null
+  if (points === null || stop === null) return data.r
   const r = Math.round((points * 100) / stop)
   return r === 0 ? 0 : r
 }

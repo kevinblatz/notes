@@ -212,61 +212,82 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
   }
   const tradeLabel = (trade: FileTrade): string => `${clock(journalClock(trade.tIn, zone).minutes)} ${trade.instrument ?? trade.root} ${trade.direction}`
 
-  const timed = new Map<FileTrade[], Entry[]>()
-  const untimed = new Map<FileTrade[], Entry[]>()
-  for (const cluster of pending) {
-    const lead = leadOf(cluster)
-    const minute = Math.floor(lead.tIn / 60_000) * 60_000
-    const candidates = typedFor(cluster)
-    timed.set(cluster, candidates.filter((entry) => {
-      const start = realStartMin(entry.data)
-      return start !== null && Math.abs(momentOf(entry.data.day, start, zone) - minute) <= TYPED_WINDOW_MS
-    }))
-    untimed.set(cluster, candidates.filter((entry) => realStartMin(entry.data) === null))
-  }
-  // A typed time: the entry and the trade must each be the other's only match.
-  const claims = new Map<string, FileTrade[][]>()
-  for (const cluster of pending) {
-    const matches = timed.get(cluster)!
-    if (matches.length === 1) claims.set(matches[0]!.id, [...(claims.get(matches[0]!.id) ?? []), cluster])
-    else if (matches.length > 1) warn(`${tradeLabel(leadOf(cluster))} could be more than one of your entries (${matches.map(label).join(', ')}): it comes in as a new entry.`)
-  }
   const settledClusters = new Set<FileTrade[]>()
   const typedUsed = new Set<string>()
-  for (const cluster of pending) {
-    const matches = timed.get(cluster)!
-    if (matches.length !== 1) continue
-    const entry = matches[0]!
-    const claimants = claims.get(entry.id)!
-    if (claimants.length === 1) {
-      resolved.push({ action: 'fills', entry, trades: cluster, joining: [] })
-      settledClusters.add(cluster)
-      typedUsed.add(entry.id)
-    } else warn(`Your ${label(entry)} could be more than one trade in the file (${claimants.map((other) => tradeLabel(leadOf(other))).join(', ')}): it is left as it is.`)
+  const fillWith = (cluster: FileTrade[], entry: Entry): void => {
+    resolved.push({ action: 'fills', entry, trades: cluster, joining: [] })
+    settledClusters.add(cluster)
+    typedUsed.add(entry.id)
   }
-  // No time typed, but his In price (a trade made from his words, "short 6897 stopped at 6900"):
-  // the price he gave is the file's In (and his Out, when he gave one, its Out). Each must be the
-  // other's only match, as with a time.
+  const open = (): FileTrade[][] => pending.filter((cluster) => !settledClusters.has(cluster))
+
+  // His prices first: a trade of his (typed, or made from his words) whose In, and Out when he
+  // gave one, are the file's to the tick is that trade, whatever its time says. Each must be the
+  // other's only match.
   const hundredthsOf = (price: number | null): number | null => (price === null ? null : toHundredths(price))
   const pricedFor = (cluster: readonly FileTrade[]): Entry[] =>
-    untimed.get(cluster as FileTrade[])!.filter((entry) => {
+    typedFor(cluster).filter((entry) => {
       if (typedUsed.has(entry.id) || entry.data.entryPrice === null) return false
-      return cluster.some((trade) => hundredthsOf(trade.entry) === entry.data.entryPrice && (entry.data.exitPrice === null || trade.exit === null || hundredthsOf(trade.exit) === entry.data.exitPrice))
+      return cluster.some((trade) => pricesFit(trade) && hundredthsOf(trade.entry) === entry.data.entryPrice && (entry.data.exitPrice === null || trade.exit === null || hundredthsOf(trade.exit) === entry.data.exitPrice))
     })
-  const priceClaims = new Map<string, FileTrade[][]>()
-  for (const cluster of pending) {
-    if (settledClusters.has(cluster) || timed.get(cluster)!.length > 0) continue
-    const matches = pricedFor(cluster)
-    if (matches.length === 1) priceClaims.set(matches[0]!.id, [...(priceClaims.get(matches[0]!.id) ?? []), cluster])
+  const priced = new Map(open().map((cluster) => [cluster, pricedFor(cluster)]))
+  for (const [cluster, matches] of priced) {
+    if (matches.length !== 1) continue
+    const entry = matches[0]!
+    if ([...priced.values()].filter((others) => others.includes(entry)).length === 1) fillWith(cluster, entry)
   }
-  for (const cluster of pending) {
-    if (settledClusters.has(cluster) || timed.get(cluster)!.length > 0) continue
-    const matches = pricedFor(cluster)
-    if (matches.length !== 1 || priceClaims.get(matches[0]!.id)!.length !== 1) continue
-    resolved.push({ action: 'fills', entry: matches[0]!, trades: cluster, joining: [] })
-    settledClusters.add(cluster)
-    typedUsed.add(matches[0]!.id)
+
+  // Then a time he typed: within five minutes, paired by the nearest minute, one to one. Only a
+  // trade with two of his as near, or one of his with two trades as near, is not guessed.
+  const minuteOf = (cluster: readonly FileTrade[]): number => Math.floor(leadOf(cluster).tIn / 60_000) * 60_000
+  const typedAt = (entry: Entry): number | null => {
+    const start = realStartMin(entry.data)
+    return start === null ? null : momentOf(entry.data.day, start, zone)
   }
+  const timedFor = (cluster: readonly FileTrade[]): Entry[] =>
+    typedFor(cluster).filter((entry) => {
+      const moment = typedAt(entry)
+      return !typedUsed.has(entry.id) && moment !== null && Math.abs(moment - minuteOf(cluster)) <= TYPED_WINDOW_MS
+    })
+  const distance = (cluster: readonly FileTrade[], entry: Entry): number => Math.abs(typedAt(entry)! - minuteOf(cluster))
+  const nearest = <T>(items: readonly T[], far: (item: T) => number): T[] => {
+    const best = Math.min(...items.map(far))
+    return items.filter((item) => far(item) === best)
+  }
+  for (let paired = true; paired; ) {
+    paired = false
+    const left = open()
+    for (const cluster of left) {
+      if (settledClusters.has(cluster)) continue
+      const near = nearest(timedFor(cluster), (entry) => distance(cluster, entry))
+      if (near.length !== 1) continue
+      const entry = near[0]!
+      const claimants = nearest(open().filter((other) => timedFor(other).includes(entry)), (other) => distance(other, entry))
+      if (claimants.length !== 1 || claimants[0] !== cluster) continue
+      fillWith(cluster, entry)
+      paired = true
+    }
+  }
+  /** A trade whose time still fits a typed time of his: it waits for no other rule. */
+  const timed = new Map(open().map((cluster) => [cluster, timedFor(cluster)]))
+  const timedLeft = (cluster: FileTrade[]): number => timed.get(cluster)?.length ?? 0
+  for (const [cluster, matches] of timed) {
+    const near = matches.length === 0 ? [] : nearest(matches, (entry) => distance(cluster, entry))
+    if (near.length > 1) warn(`${tradeLabel(leadOf(cluster))} could be more than one of your entries (${near.map(label).join(', ')}): it comes in as a new entry.`)
+  }
+  const warnedEntries = new Set<string>()
+  for (const [, matches] of timed) {
+    for (const entry of matches) {
+      if (warnedEntries.has(entry.id)) continue
+      const claimants = [...timed.keys()].filter((cluster) => timed.get(cluster)!.includes(entry))
+      const near = nearest(claimants, (cluster) => distance(cluster, entry))
+      if (near.length > 1) {
+        warnedEntries.add(entry.id)
+        warn(`Your ${label(entry)} could be more than one trade in the file (${near.map((other) => tradeLabel(leadOf(other))).join(', ')}): it is left as it is.`)
+      }
+    }
+  }
+  const untimed = new Map(pending.map((cluster) => [cluster, typedFor(cluster).filter((entry) => realStartMin(entry.data) === null)]))
   // A thought from the quick box (DAY.md 5.6): no time or price typed, saved while a trade of the
   // file was open. That trade is the one he was in: its numbers come to his words. Each must be
   // the other's only match; a market he named must be the trade's.
@@ -286,12 +307,12 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
   }
   const heldClaims = new Map<string, FileTrade[][]>()
   for (const cluster of pending) {
-    if (settledClusters.has(cluster) || timed.get(cluster)!.length > 0) continue
+    if (settledClusters.has(cluster) || timedLeft(cluster) > 0) continue
     const matches = heldFor(cluster)
     if (matches.length === 1) heldClaims.set(matches[0]!.id, [...(heldClaims.get(matches[0]!.id) ?? []), cluster])
   }
   for (const cluster of pending) {
-    if (settledClusters.has(cluster) || timed.get(cluster)!.length > 0) continue
+    if (settledClusters.has(cluster) || timedLeft(cluster) > 0) continue
     const matches = heldFor(cluster)
     if (matches.length !== 1 || heldClaims.get(matches[0]!.id)!.length !== 1) continue
     resolved.push({ action: 'fills', entry: matches[0]!, trades: cluster, joining: [] })
@@ -312,7 +333,7 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
   }
   for (const cluster of pending) {
     if (settledClusters.has(cluster)) continue
-    const matches = timed.get(cluster)!.length === 0 ? untimed.get(cluster)!.filter((entry) => !typedUsed.has(entry.id)) : []
+    const matches = timedLeft(cluster) === 0 ? untimed.get(cluster)!.filter((entry) => !typedUsed.has(entry.id)) : []
     if (matches.length === 1 && couldBe(matches[0]!) === 1) {
       resolved.push({ action: 'fills', entry: matches[0]!, trades: cluster, joining: [] })
       typedUsed.add(matches[0]!.id)
@@ -363,6 +384,33 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
   }
   planned.sort((a, b) => leadOf(a.trades).tIn - leadOf(b.trades).tIn || (leadOf(a.trades).account < leadOf(b.trades).account ? -1 : 1))
 
+  // ---- his trades of those days the file does not hold
+
+  // A trade of his on a day the file brings, on accounts it had only by default (a trade made from
+  // his words gets the run's, or the day's other trades', DAY.md 4.2) or on none: the day's
+  // accounts are the ones the file's trades were on, so it takes them, by default still, no size
+  // and no money (the trade's own size and prices work it out). Whichever order he imports and
+  // splits in, the day ends the same.
+  const alongside: ImportPlan['alongside'] = []
+  const inPlan = new Set(planned.map((item) => item.entryId).filter((id): id is string => id !== null))
+  for (const day of new Set(planned.map((item) => item.day))) {
+    const accounts: string[] = []
+    for (const item of planned) {
+      if (item.day !== day) continue
+      for (const leg of item.data.legs) if (leg.status === 'taken' && leg.accountId !== null && !accounts.includes(leg.accountId)) accounts.push(leg.accountId)
+    }
+    if (accounts.length === 0) continue
+    for (const entry of entries) {
+      const data = entry.data
+      if (inPlan.has(entry.id) || data.imported || data.kind !== 'trade' || data.missed || data.day !== day || data.entryPrice === null) continue
+      if (!data.legs.every((leg) => leg.origin?.from === 'default' && leg.status === 'taken' && leg.netCents === null)) continue
+      const now = data.legs.map((leg) => (leg.contracts === null && leg.instrument === null ? leg.accountId : null))
+      if (now.length === accounts.length && now.every((id, index) => id === accounts[index])) continue
+      const legs = accounts.map((accountId) => ({ id: options.newId(), accountId, unnamed: null, contracts: null, instrument: null, status: 'taken' as const, netCents: null, netFrom: null, feesCents: null, origin: { from: 'default' as const } }))
+      alongside.push({ entryId: entry.id, day, before: data, data: { ...data, legs } })
+    }
+  }
+
   // ---- the sheet's own lines
 
   const counts: Record<ImportAction, number> = { new: 0, fills: 0, joins: 0, refresh: 0, same: 0 }
@@ -406,5 +454,5 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
   }
 
   const starts = files.map((file) => file.completeFrom).filter((moment): moment is number => moment !== null)
-  return { entries: planned, accounts, days: [...new Set(planned.map((item) => item.day))].sort(), counts, totals, warnings, completeFrom: starts.length === 0 ? null : Math.max(...starts) }
+  return { entries: planned, alongside, accounts, days: [...new Set(planned.map((item) => item.day))].sort(), counts, totals, warnings, completeFrom: starts.length === 0 ? null : Math.max(...starts) }
 }

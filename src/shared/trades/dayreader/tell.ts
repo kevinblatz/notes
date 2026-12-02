@@ -177,8 +177,32 @@ function scoreFor(clause: Clause, known: Known, ordinalOf: number | null, hasClo
 
 // ---------------------------------------------------------------- the telling
 
-export function tell(clauses: Clause[], known: readonly Known[], hasClock: boolean): Told {
+/**
+ * Before the first sentence that tells a trade (a price that is a fill, an ordinal, a time with
+ * a trade's words or a known trade's minute), a sentence with none of that and no verb of trading
+ * is about the day: how he slept, his bias ("long above 6900", "short below the open"). Its side
+ * and size are no trade's. The indexes of such clauses.
+ */
+function beforeTheTrades(clauses: readonly Clause[], known: readonly Known[], hasClock: boolean): Set<number> {
+  const minutes = known.flatMap((trade) => [trade.inMin, trade.outMin]).filter((value): value is number => value !== null)
+  const tells = (clause: Clause): boolean =>
+    clause.prices.some((price) => !price.level) ||
+    clause.ordinal !== null ||
+    clause.times.some((time) => clause.entryWord || clause.took || (hasClock && minutes.some((minute) => minuteGap(time, minute) <= 1)))
+  const first = clauses.find(tells)
+  const quiet = new Set<number>()
+  if (!first) return quiet
+  for (const clause of clauses) {
+    if (clause.sentence >= first.sentence) break
+    if (!tells(clause) && !clause.took && (clause.side !== null || clause.size !== null || clause.verb !== null || clause.times.length > 0 || clause.prices.length > 0)) quiet.add(clause.i)
+  }
+  return quiet
+}
+
+export function tell(given: Clause[], known: readonly Known[], hasClock: boolean): Told {
   const m = known.length
+  const quiet = beforeTheTrades(given, known, hasClock)
+  const clauses = quiet.size === 0 ? given : given.map((clause) => (quiet.has(clause.i) ? { ...clause, side: null, verb: null, fillVerb: null, size: null, prices: [], times: [], entryWord: false } : clause))
   const stories = storiesOf(clauses)
   const evidence = clauses.filter((clause) => stories.story[clause.i]! >= 0)
   const anyPrice = new Set<number>()
@@ -321,7 +345,7 @@ export function tell(clauses: Clause[], known: readonly Known[], hasClock: boole
   }
 
   for (const clause of clauses) if (targets[clause.i] !== null && clause.cue !== null) why[clause.i]!.add('cue')
-  carry(clauses, targets, why)
+  carry(clauses, targets, why, quiet)
 
   // Two known trades fit the same words equally: order decided.
   const unsure = new Set<number>()
@@ -340,7 +364,7 @@ const sameTarget = (a: Target | null, b: Target | null): boolean =>
   !!a && !!b && a.type === b.type && (a.type === 'day' || (a.type === 'trade' && b.type === 'trade' && a.j === b.j) || (a.type === 'new' && b.type === 'new' && a.n === b.n))
 
 /** The clauses without evidence of their own: with the trade being told, with the next one after a new start, or with the day. */
-function carry(clauses: Clause[], targets: Array<Target | null>, why: Array<Set<PieceWhy>>): void {
+function carry(clauses: Clause[], targets: Array<Target | null>, why: Array<Set<PieceWhy>>, quiet: ReadonlySet<number>): void {
   const anchors = clauses.filter((clause) => targets[clause.i] !== null).map((clause) => clause.i)
   const day: Target = { type: 'day' }
   if (anchors.length === 0) {
@@ -357,7 +381,7 @@ function carry(clauses: Clause[], targets: Array<Target | null>, why: Array<Set<
   while (lead > 0) {
     const before = clauses[lead - 1]!
     const sameSentence = before.sentence === clauses[first]!.sentence
-    if (before.dayCue || !(sameSentence || before.cue !== null || (before.market && before.sentence >= clauses[first]!.sentence - 2))) break
+    if (before.dayCue || quiet.has(before.i) || !(sameSentence || before.cue !== null || (before.market && before.sentence >= clauses[first]!.sentence - 2))) break
     lead--
     if (before.cue !== null) break
   }

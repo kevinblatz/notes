@@ -488,20 +488,48 @@ describe('a trade he typed himself', () => {
     expect(planImport([file(day())], { entries: [typed({ direction: 'short', entryMin: 578, origins: { entryMin: { from: 'default' } } })], config: made }, options()).entries.map((e) => e.action)).toEqual(['new', 'fills', 'new'])
   })
 
-  it('is never guessed between two of his entries: the trade comes in new, and the plan says why', () => {
+  it('pairs by the nearest minute, one to one, and is never guessed between two of his entries as near: the trade comes in new, and the plan says why', () => {
+    // 9:37 is nearer the 9:38 trade than 9:40: that one is filled, the other left as it is.
+    const near = planImport([file(day())], { entries: [typed({ entryMin: 577 }), typed({ entryMin: 580, rawText: 'second try' })], config: made }, options())
+    expect(near.entries.map((e) => [e.action, e.data.rawText === 'second try'])).toEqual([['fills', false], ['new', false], ['new', false]])
+    expect(near.warnings).toEqual([])
     const one = typed({ entryMin: 577 })
-    const two = typed({ entryMin: 580, rawText: 'second try' })
+    const two = typed({ entryMin: 579, rawText: 'second try' })
     const plan = planImport([file(day())], { entries: [one, two], config: made }, options())
     expect(plan.entries.map((e) => e.action)).toEqual(['new', 'new', 'new'])
-    expect(plan.warnings).toEqual(['9:38 MES long could be more than one of your entries (9:37 MES long, 9:40 MES long): it comes in as a new entry.'])
+    expect(plan.warnings).toEqual(['9:38 MES long could be more than one of your entries (9:37 MES long, 9:39 MES long): it comes in as a new entry.'])
   })
 
-  it('is never guessed between two trades either: his entry is left as it is', () => {
-    const fills = [fill(at(8, 7), 'buy', 1, 7380), fill(at(9), 'sell', 1, 7381), fill(at(11), 'buy', 1, 7382), fill(at(12), 'sell', 1, 7383)]
+  it('is never guessed between two trades as near either: his entry is left as it is', () => {
+    const fills = [fill(at(8, 7), 'buy', 1, 7380), fill(at(9), 'sell', 1, 7381), fill(at(10), 'buy', 1, 7382), fill(at(12), 'sell', 1, 7383)]
     const his = typed({ entryMin: 579 })
     const plan = planImport([file(fills)], { entries: [his], config: made }, options())
     expect(plan.entries.map((e) => e.action)).toEqual(['new', 'new'])
-    expect(plan.warnings).toEqual(['Your 9:39 MES long could be more than one trade in the file (9:38 MES long, 9:41 MES long): it is left as it is.'])
+    expect(plan.warnings).toEqual(['Your 9:39 MES long could be more than one trade in the file (9:38 MES long, 9:40 MES long): it is left as it is.'])
+    // At 9:41 the 9:40 trade is the nearer.
+    expect(planImport([file(fills)], { entries: [typed({ entryMin: 581 })], config: made }, options()).entries.map((e) => e.action)).toEqual(['new', 'fills'])
+  })
+
+  it('takes a trade whose In (and Out, when he gave one) is the file’s to the tick for that trade, before any time rule', () => {
+    // Three shorts within five minutes, as he trades them; his were made from his words, one with no time.
+    const shorts = [
+      fill(at(18, 9), 'sell', 8, 7406.25), fill(at(18, 58), 'buy', 8, 7404.5),
+      fill(at(19, 33), 'sell', 8, 7403.25), fill(at(20, 2), 'buy', 8, 7407.25),
+      fill(at(21, 3), 'sell', 8, 7402), fill(at(23, 12), 'buy', 8, 7405)
+    ]
+    const words = (patch: Partial<EntryData>): Entry => typed({ direction: 'short', contracts: 8, ...patch })
+    const scalp = words({ entryMin: null, entryPrice: 740625, exitPrice: 740450, rawText: 'the scalp' })
+    const second = words({ entryMin: 9 * 60 + 49, exitMin: 9 * 60 + 50, entryPrice: 740325, exitPrice: 740725, rawText: 'the second' })
+    const third = words({ entryMin: 9 * 60 + 51, exitMin: 9 * 60 + 53, entryPrice: 740200, exitPrice: 740500, rawText: 'the third' })
+    const plan = planImport([file(shorts)], { entries: [third, scalp, second], config: made }, options())
+    expect(plan.entries.map((e) => [e.action, e.data.rawText])).toEqual([['fills', 'the scalp'], ['fills', 'the second'], ['fills', 'the third']])
+    expect(plan.warnings).toEqual([])
+    // His time a minute off, the price his: still that trade.
+    const off = planImport([file(shorts)], { entries: [words({ entryMin: 9 * 60 + 50, entryPrice: 740325, rawText: 'off' })], config: made }, options())
+    expect(off.entries.map((e) => [e.action, e.data.rawText])).toEqual([['new', ''], ['fills', 'off'], ['new', '']])
+    // An Out that is not the file's: no price match; then the nearest minute (9:51 to 9:51).
+    const out = planImport([file(shorts)], { entries: [words({ entryMin: 9 * 60 + 51, entryPrice: 740200, exitPrice: 739900, rawText: 'out' })], config: made }, options())
+    expect(out.entries.map((e) => e.action)).toEqual(['new', 'new', 'fills'])
   })
 
   it('with no time typed, is filled only when it is the only candidate either way', () => {
@@ -583,21 +611,57 @@ describe('a trade he typed himself', () => {
     expect(data.reader.applied).toEqual(['confluence:fvg', 'mindset:calm', 'accounts:acct-eval-2', 'leg:copier-missed:acct-pa-1', 'leg:acct-ts-1:-20000'])
   })
 
-  it('takes the accounts now named out of the ones he only counted', () => {
+  it('drops the accounts he only counted: the file names who took it', () => {
     const counted = (count: number): Leg => leg('l1', null, { unnamed: { count, kind: 'evaluation', firm: 'Apex' }, netCents: 45000 * count, netFrom: 'typed', origin: { from: 'words', key: 'accounts:3' } })
     const his = (count: number): Entry => {
       const made = typed({ legs: [counted(count)] })
       made.data.reader.applied.push('accounts:3', 'pnl:45000/account')
       return made
     }
-    // "On 3 accounts", the file's and the copy group's other one: one is left that is only counted, its money to be worked out.
+    // "On 3 accounts": the file's and the copy group's other one are named; a leg with no account goes.
     expect(planImport([file(day())], { entries: [his(3)], config: made }, options()).entries[0]!.data.legs.map((l) => [l.accountId, l.unnamed?.count ?? null, l.netCents])).toEqual([
       ['acct-eval-1', null, 14000],
-      ['acct-pa-1', null, null],
-      [null, 1, null]
+      ['acct-pa-1', null, null]
     ])
-    // "On 2 accounts": both are named now.
     expect(planImport([file(day())], { entries: [his(2)], config: made }, options()).entries[0]!.data.legs.map((l) => l.accountId)).toEqual(['acct-eval-1', 'acct-pa-1'])
+  })
+
+  it('on a fill, the file’s accounts replace the ones the trade only had by default (an old run split into trades)', () => {
+    const solo = config()
+    // A trade made from his words when an old run was split: the run's account, no size, no money (no origin: set as his).
+    const fromRun = (legs: Leg[]): Entry => typed({ entryPrice: 738000, exitPrice: 740800, contracts: 8, legs })
+    const plain = [leg('l1', 'acct-own'), leg('l2', null, { unnamed: { count: 1, kind: null, firm: null } })]
+    const filled = planImport([file(day())], { entries: [fromRun(plain)], config: solo }, options()).entries[0]!
+    expect(filled.action).toBe('fills')
+    expect(filled.data.legs.map((l) => [l.accountId, l.contracts, l.netCents, l.netFrom])).toEqual([['acct-eval-1', 1, 14000, 'file']])
+    // Something of his own on an account the file does not name stays: money he typed, a status.
+    const own = [leg('l1', 'acct-own', { netCents: 9000, netFrom: 'typed' }), leg('l2', 'acct-ts-1', { status: 'skipped' }), leg('l3', 'acct-pa-1', { status: 'copier-missed' }), leg('l4', null, { unnamed: { count: 2, kind: null, firm: null }, netCents: 500, netFrom: 'typed' })]
+    expect(planImport([file(day())], { entries: [fromRun(own)], config: solo }, options()).entries[0]!.data.legs.map((l) => [l.accountId, l.status, l.netCents])).toEqual([
+      ['acct-eval-1', 'taken', 14000], ['acct-own', 'taken', 9000], ['acct-ts-1', 'skipped', null], ['acct-pa-1', 'copier-missed', null]
+    ])
+    // On an account the file names, the file's leg is the only one.
+    expect(planImport([file(day())], { entries: [fromRun([leg('l1', 'acct-eval-1', { contracts: 8, netCents: 54000, netFrom: 'typed' })])], config: solo }, options()).entries[0]!.data.legs.map((l) => [l.accountId, l.contracts, l.netCents])).toEqual([['acct-eval-1', 1, 14000]])
+  })
+
+  it('gives a trade of that day the file does not hold, on accounts it had only by default, the accounts the file brings', () => {
+    const solo = config()
+    // Made from his words when an old run was split: In and Out his, the run's account by default, no size on it.
+    const earlier = typed({ entryMin: 9 * 60 + 20, entryPrice: 736575, exitPrice: 737450, direction: 'short', contracts: 8, legs: [leg('l1', 'acct-own', { origin: { from: 'default' } })] })
+    const bare = typed({ entryMin: 9 * 60 + 22, entryPrice: 736500, exitPrice: 736600, direction: 'short', contracts: 8, legs: [] })
+    const his = typed({ entryMin: 9 * 60 + 24, entryPrice: 736000, exitPrice: 736100, direction: 'short', contracts: 8, legs: [leg('l2', 'acct-ts-1', { netCents: 5000, netFrom: 'typed' })] })
+    const two = [...day(A1), ...day(A2)]
+    const plan = planImport([file(two)], { entries: [earlier, bare, his], config: solo }, options())
+    expect(plan.counts.new).toBe(3)
+    expect(plan.alongside.map((item) => [item.entryId, item.day, item.before === earlier.data || item.before === bare.data])).toEqual([[earlier.id, DAY, true], [bare.id, DAY, true]])
+    for (const item of plan.alongside) {
+      expect(item.data.legs.map((l) => [l.accountId, l.contracts, l.netCents, l.status, l.origin])).toEqual([['acct-eval-1', null, null, 'taken', { from: 'default' }], ['acct-eval-2', null, null, 'taken', { from: 'default' }]])
+      // Nothing else of the trade changes.
+      expect({ ...item.data, legs: [] }).toEqual({ ...item.before, legs: [] })
+    }
+    // Then the same file again changes nothing.
+    const entries = applied([earlier, bare, his], plan).map((e) => ({ ...e, data: plan.alongside.find((item) => item.entryId === e.id)?.data ?? e.data }))
+    const again = planImport([file(two)], { entries, config: solo }, options())
+    expect([again.counts.same, again.alongside]).toEqual([3, []])
   })
 
   it('keeps a stop he gave when the file has none, and takes the file’s when it has one', () => {
