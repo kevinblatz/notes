@@ -6,7 +6,8 @@
  * The limits are sanitize.ts's (main applies them again on every write); they are applied here
  * too so that what the sheet shows is what will be stored.
  */
-import { MAX_ACCOUNTS, MAX_ALIASES, MAX_CONFIG_LIST, MAX_MONEY_CENTS, MAX_NAME, MAX_RULE_TEXT } from '@shared/trades/sanitize'
+import type { InstrumentKey } from '@shared/risk'
+import { MAX_ACCOUNTS, MAX_ALIASES, MAX_CONFIG_LIST, MAX_FEE_PER_SIDE, MAX_MONEY_CENTS, MAX_NAME, MAX_POINTS, MAX_RULE_TEXT } from '@shared/trades/sanitize'
 import {
   ACCOUNT_COLORS,
   type Account,
@@ -222,6 +223,21 @@ export function withAccountAliases(config: JournalConfig, id: string, text: stri
   const aliases = splitAliases(text, rest.name)
   const accounts = [...config.accounts]
   accounts[at] = aliases.length > 0 ? { ...rest, aliases } : rest
+  return { ...config, accounts }
+}
+
+/**
+ * An account without one of the names it has in imported files (Account.platformIds). The field
+ * goes with its last name, as the sanitiser stores it; the next file with that account asks again.
+ */
+export function withoutPlatformId(config: JournalConfig, id: string, platformId: string): JournalConfig {
+  const at = config.accounts.findIndex((account) => account.id === id)
+  if (at === -1) return config
+  const { platformIds: before, ...rest } = config.accounts[at]!
+  if (!before?.includes(platformId)) return config
+  const platformIds = before.filter((each) => each !== platformId)
+  const accounts = [...config.accounts]
+  accounts[at] = platformIds.length > 0 ? { ...rest, platformIds } : rest
   return { ...config, accounts }
 }
 
@@ -460,6 +476,24 @@ export function bandChoices(current: number): number[] {
 /** "0.10R" for 10. */
 export function bandText(r100: number): string {
   return `${(r100 / 100).toFixed(2)}R`
+}
+
+// ---------------------------------------------------------------- fees and the usual stop
+
+/** The profile with one market's fee per side set; emptied, the market leaves the setting (and the setting goes when none is left). */
+export function withFee(config: JournalConfig, market: InstrumentKey, cents: number | null): JournalConfig {
+  const { feePerSide: before, ...profile } = config.profile
+  const fees = { ...(before ?? {}) }
+  if (cents === null) delete fees[market]
+  else fees[market] = Math.min(MAX_FEE_PER_SIDE, Math.abs(Math.round(cents)))
+  return { ...config, profile: Object.keys(fees).length > 0 ? { ...profile, feePerSide: fees } : profile }
+}
+
+/** The profile with "my usual stop" for one family, in hundredths of a point; both emptied, the setting goes. */
+export function withUsualStop(config: JournalConfig, family: 'sp' | 'nq', points: number | null): JournalConfig {
+  const { usualStop: before, ...profile } = config.profile
+  const next = { sp: before?.sp ?? null, nq: before?.nq ?? null, [family]: points === null || points < 1 ? null : Math.min(MAX_POINTS, Math.round(points)) }
+  return { ...config, profile: next.sp === null && next.nq === null ? profile : { ...profile, usualStop: next } }
 }
 
 // ---------------------------------------------------------------- an account's size

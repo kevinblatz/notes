@@ -5,8 +5,9 @@
  * kept with Archive offered; a group made and put on an entry by the legs editor; rules added,
  * switched off, reordered, the time-window rule waiting for hours, new entries carrying the rules
  * now on while old ones keep theirs; list items renamed, given another word (read on the next
- * Enter), archived and reset; the time zone and a killzone's hours; his name in its places only;
- * the breakeven band; Find over trades with the notes' Find unchanged; narrow windows, the three
+ * Enter), archived and reset; a killzone's hours; his clock under You (the windows keep their
+ * New York hours), fees per side, his usual stop, Track my rules; an account's names in imported
+ * files; his name in its places only; the breakeven band; Find over trades with the notes' Find unchanged; narrow windows, the three
  * themes and the keyboard alone.
  *
  * Every check of a change reads what is STORED as well as what is shown. Every entry is made up.
@@ -401,23 +402,64 @@ test('lists: a renamed item follows on old entries, a new word is read on the ne
 
 // ---------------------------------------------------------------- times
 
-test('times: a new zone moves the clock typed times are read on and the Calendar’s today; a killzone’s new hours move the worked-out killzone', async () => {
+// Rewritten for DAY.md 5.11: the clock moved from Times to You ("My clock") and changes through
+// the journal's `switchClock`, so the sessions and killzones keep their New York hours on the new
+// clock (before, a new zone left their hours as they were). The killzone's own hours are checked
+// first, on the clock the entry was typed on.
+test('times: a killzone’s new hours move the worked-out killzone; a new clock under You moves the windows to keep their New York hours, the clock typed times are read on and the Calendar’s today', async () => {
   const nine = blankEntry({ rawText: 'long es at 9 off the fvg', entryMin: 9 * 60, direction: 'long', instrument: 'ES', loggedAt: THURSDAY_MORNING - 3_600_000, day: '2026-11-26' })
   const { app, page, ids } = await withSample([nine], { now: THURSDAY_MORNING })
   await page.getByRole('tab', { name: 'Calendar' }).click()
   await expect(page.locator('.cal-cell.is-today')).toHaveAttribute('data-day', '2026-11-26')
+  await page.getByTestId('trades-tab-log').click()
 
+  // The 9:00 entry is in the NY AM killzone (8:30 to 11:00) until its hours move to 9:15.
+  await openEntryById(page, ids.at(-1)!)
+  await expect(entryPage(page).getByTestId('fact-row-worked')).toContainText('NY AM killzone')
+  await page.keyboard.press('Escape')
   await openFromGear(page)
   await goTo(page, 'times')
+  await expect(page.getByTestId('setup-times-clock')).toContainText('These hours are on your clock, New York time.')
+  const killzone = page.locator('[data-testid="setup-window"][data-id="kz-ny-am"]')
+  await killzone.getByTestId('setup-window-from').fill('915')
+  await killzone.getByTestId('setup-window-from').press('Enter')
+  await expect.poll(async () => (await stored(app)).windows.find((w) => w.id === 'kz-ny-am')).toMatchObject({ startMin: 555, endMin: 660 })
+  await expect(killzone).toContainText('1 h 45 min')
+  await closeSheet(page)
+  await openEntryById(page, ids.at(-1)!)
+  await expect(entryPage(page).getByTestId('fact-row-worked')).not.toContainText('NY AM killzone')
+  await page.keyboard.press('Escape')
+
+  // Reset puts the hours back.
+  await openFromGear(page)
+  await goTo(page, 'times')
+  await page.getByRole('button', { name: 'Reset to the starting times' }).click()
+  await page.getByRole('button', { name: 'Put it back' }).click()
+  await expect.poll(async () => (await stored(app)).windows.find((w) => w.id === 'kz-ny-am')).toMatchObject({ startMin: 510, endMin: 660 })
+
+  // "Change my clock" leads to You. Tokyo is 14 hours ahead of New York in November: every window moves by that.
+  await page.getByRole('button', { name: 'Change my clock' }).click()
+  await expect(section(page)).toHaveAttribute('data-section', 'you')
   await expect(page.getByTestId('setup-zone-help')).toContainText('It is 10:30 there now.')
   await page.getByTestId('setup-zone-button').click()
   await page.keyboard.type('tokyo')
   await page.keyboard.press('Enter')
   await expect.poll(async () => (await stored(app)).profile.timeZone).toBe('Asia/Tokyo')
+  expect((await stored(app)).profile.clockChecked).toBe(true)
   await expect(page.getByTestId('setup-zone-button')).toContainText('Tokyo')
   await expect(page.getByTestId('setup-zone-help')).toContainText('It is 0:30 there now.')
+  await expect(page.getByTestId('setup-saved')).toHaveAttribute('data-status', 'saved')
+  // 8:30 to 11:00 in New York is 22:30 to 1:00 in Tokyo.
+  expect((await stored(app)).windows.find((w) => w.id === 'kz-ny-am')).toMatchObject({ startMin: 22 * 60 + 30, endMin: 60 })
+  await goTo(page, 'times')
+  await expect(page.getByTestId('setup-times-clock')).toContainText('These hours are on your clock, Tokyo time.')
+  await expect(killzone.getByTestId('setup-window-from')).toHaveValue('22:30')
+  await expect(killzone).toContainText('2 h 30 min, past midnight')
+  // The starting times are New York's hours as Tokyo's clock reads them: there is nothing to reset.
+  await expect(page.getByRole('button', { name: 'Reset to the starting times' })).toBeDisabled()
   await closeSheet(page)
   // 00:30 on Friday in Tokyo: Friday is today now.
+  await page.getByRole('tab', { name: 'Calendar' }).click()
   await expect(page.locator('.cal-cell.is-today')).toHaveAttribute('data-day', '2026-11-27')
 
   // A paragraph with no time: its day is Tokyo's, and the time offered is the log time there.
@@ -427,30 +469,6 @@ test('times: a new zone moves the clock typed times are read on and the Calendar
   await page.keyboard.press('Enter')
   await expect(page.getByTestId('offer').filter({ hasText: 'Around 0:30, when you logged it' })).toBeVisible()
   await expect.poll(async () => (await storedLog(app)).find((entry) => entry.data.rawText === 'short nq off the 1m fvg')?.data.day).toBe('2026-11-27')
-  await page.keyboard.press('Escape')
-
-  // The 9:00 entry is in the NY AM killzone (8:30 to 11:00) until its hours move to 9:15.
-  await openEntryById(page, ids.at(-1)!)
-  await expect(entryPage(page).getByTestId('fact-row-worked')).toContainText('NY AM killzone')
-  await page.keyboard.press('Escape')
-  await openFromGear(page)
-  await goTo(page, 'times')
-  const killzone = page.locator('[data-testid="setup-window"][data-id="kz-ny-am"]')
-  await killzone.getByTestId('setup-window-from').fill('915')
-  await killzone.getByTestId('setup-window-from').press('Enter')
-  await expect.poll(async () => (await stored(app)).windows.find((w) => w.id === 'kz-ny-am')).toMatchObject({ startMin: 555, endMin: 660 })
-  await expect(killzone).toContainText('1 h 45 min')
-  await closeSheet(page)
-  await openEntryById(page, ids.at(-1)!)
-  await expect(entryPage(page).getByTestId('fact-row-worked')).not.toContainText('NY AM killzone')
-
-  // Reset puts the hours back.
-  await openFromGear(page)
-  await goTo(page, 'times')
-  await page.getByRole('button', { name: 'Reset to the starting times' }).click()
-  await page.getByRole('button', { name: 'Put it back' }).click()
-  await expect.poll(async () => (await stored(app)).windows.find((w) => w.id === 'kz-ny-am')).toMatchObject({ startMin: 510, endMin: 660 })
-  expect((await stored(app)).profile.timeZone).toBe('Asia/Tokyo')
 })
 
 // ---------------------------------------------------------------- you
@@ -570,6 +588,104 @@ test('Find’s Trades tab finds an entry by a word of its paragraph and by its s
   await expect(page.getByRole('combobox', { name: 'Find notes' })).toBeFocused()
   await palette.getByRole('tab', { name: 'Pinned', exact: true }).click()
   await expect(palette).toHaveAttribute('aria-label', 'Pinned notes')
+})
+
+// ---------------------------------------------------------------- what the import takes from him (DAY.md 5.11)
+
+test('you: "Use this computer’s clock" keeps the sessions at their New York hours with one Undo; fees per side, my usual stop and Track my rules are stored, and go when emptied', async () => {
+  // This computer is in Chicago; the journal runs on New York time.
+  const ctx = await launch({ size: SIZE, env: { TZ: 'America/Chicago' } })
+  live.push(ctx)
+  dirs.add(ctx.dataDir)
+  const { app, page } = ctx
+  await setNow(app, FRIDAY_MORNING)
+  await seedJournal(app, sampleEntries(), sampleConfig())
+  await openTrades(page)
+  await openFromGear(page)
+  await goTo(page, 'you')
+
+  await expect(page.getByTestId('setup-zone-button')).toContainText('New York')
+  await page.getByRole('button', { name: 'Use this computer’s clock (Chicago)' }).click()
+  await expect.poll(async () => (await stored(app)).profile.timeZone).toBe('America/Chicago')
+  await expect(page.getByTestId('setup-zone-button')).toContainText('Chicago')
+  await expect(page.getByTestId('setup-zone-help')).toContainText('It is 9:30 there now.')
+  // Offered only while the two clocks differ.
+  await expect(page.getByTestId('setup-zone-computer')).toHaveCount(0)
+  // NY AM, 8:30 to 11:00 in New York, is 7:30 to 10:00 on Chicago's clock.
+  expect((await stored(app)).windows.find((w) => w.id === 'kz-ny-am')).toMatchObject({ startMin: 450, endMin: 600 })
+
+  // Fees: typed in dollars, stored in cents per market; emptied, the market goes.
+  await retype(page.getByTestId('setup-fee-MES'), '0.62')
+  await retype(page.getByTestId('setup-fee-NQ'), '2.14')
+  await expect.poll(async () => (await stored(app)).profile.feePerSide).toEqual({ MES: 62, NQ: 214 })
+  await expect(page.getByTestId('setup-fees')).toContainText('The copier’s file has no fees. With this, imported money is after fees.')
+  await retype(page.getByTestId('setup-fee-NQ'), '')
+  await expect.poll(async () => (await stored(app)).profile.feePerSide).toEqual({ MES: 62 })
+  // Words are not an amount: the box says so and nothing is stored.
+  await retype(page.getByTestId('setup-fee-ES'), 'a lot')
+  await expect(page.getByTestId('setup-fees').getByRole('status')).toContainText('An amount')
+  expect((await stored(app)).profile.feePerSide).toEqual({ MES: 62 })
+  await retype(page.getByTestId('setup-fee-ES'), '')
+
+  // My usual stop, in points.
+  await retype(page.getByTestId('setup-stop-sp'), '4')
+  await retype(page.getByTestId('setup-stop-nq'), '15.5')
+  await expect.poll(async () => (await stored(app)).profile.usualStop).toEqual({ sp: 400, nq: 1550 })
+  await retype(page.getByTestId('setup-stop-nq'), '')
+  await expect.poll(async () => (await stored(app)).profile.usualStop).toEqual({ sp: 400, nq: null })
+
+  // Track my rules: off until he switches it on.
+  const rules = page.getByRole('switch', { name: 'Track my rules' })
+  await expect(rules).toHaveAttribute('aria-checked', 'false')
+  await expect(page.getByTestId('setup-track-rules')).toContainText('Off: your rules and the plan are shown nowhere.')
+  await rules.focus()
+  await page.keyboard.press('Space')
+  await expect(rules).toHaveAttribute('aria-checked', 'true')
+  await expect.poll(async () => (await stored(app)).profile.trackRules).toBe(true)
+  await page.keyboard.press('Space')
+  await expect.poll(async () => (await stored(app)).profile.trackRules).toBe(false)
+  await expect(page.getByTestId('setup-saved')).toHaveAttribute('data-status', 'saved')
+
+  // One Undo takes the clock back, windows and all.
+  await closeSheet(page)
+  await trades(page).focus()
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await stored(app)).profile.timeZone).toBe('America/New_York')
+  expect((await stored(app)).windows.find((w) => w.id === 'kz-ny-am')).toMatchObject({ startMin: 510, endMin: 660 })
+  // The fees and the stop were not part of that step.
+  expect((await stored(app)).profile.feePerSide).toEqual({ MES: 62 })
+})
+
+test('accounts: the names an account has in imported files are small chips, each removable', async () => {
+  const ctx = await launch({ size: SIZE })
+  live.push(ctx)
+  dirs.add(ctx.dataDir)
+  const { app, page } = ctx
+  await setNow(app, FRIDAY_MORNING)
+  const accounts = sampleConfig().accounts!.map((account, index) => (index === 0 ? { ...account, platformIds: ['APEX-000000-01', 'APEX-OLD-07'] } : index === 1 ? { ...account, platformIds: ['APEX-000000-02'] } : account))
+  await seedJournal(app, [], { ...sampleConfig(), accounts })
+  await openTrades(page)
+  await openFromGear(page)
+
+  const first = accountRow(page, 'Apex Eval 1')
+  await expect(first.getByTestId('setup-account-platform')).toHaveText(['APEX-000000-01', 'APEX-OLD-07'])
+  await expect(first.getByRole('group', { name: 'Names of Apex Eval 1 in imported files' })).toBeVisible()
+  // An account no file has named shows nothing about files.
+  await expect(accountRow(page, 'Apex PA').getByTestId('setup-account-platforms')).toHaveCount(0)
+
+  // By keyboard: the chip's own button.
+  await first.getByRole('button', { name: 'Remove APEX-OLD-07 from Apex Eval 1' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(first.getByTestId('setup-account-platform')).toHaveText(['APEX-000000-01'])
+  await expect.poll(async () => (await stored(app)).accounts[0]!.platformIds).toEqual(['APEX-000000-01'])
+  await first.getByRole('button', { name: 'Remove APEX-000000-01 from Apex Eval 1' }).click()
+  await expect(first.getByTestId('setup-account-platforms')).toHaveCount(0)
+  await expect.poll(async () => 'platformIds' in (await stored(app)).accounts[0]!).toBe(false)
+  expect((await stored(app)).accounts[1]!.platformIds).toEqual(['APEX-000000-02'])
+  for (const width of [680, 420]) {
+    await setWindowSize(app, page, width, 800)
+    expect(await noSidewaysScroll(page), `accounts at ${width}`).toEqual([])
+  }
 })
 
 // ---------------------------------------------------------------- widths, themes, keyboard

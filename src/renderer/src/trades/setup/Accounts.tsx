@@ -1,6 +1,7 @@
 /**
- * Accounts: a row per account (colour, name, firm, kind, size, and the other names he writes it
- * by, "e1" for "Apex Eval 1", which the paragraph reader reads as it), Archive and Bring back, "Add
+ * Accounts: a row per account (colour, name, firm, kind, size, the other names he writes it
+ * by, "e1" for "Apex Eval 1", which the paragraph reader reads as it, and the names it has in
+ * imported files, as small chips he can take off), Archive and Bring back, "Add
  * account" and "Add several…". An account no entry uses can be removed; one in use stays (the
  * main process refuses to drop it anyway) and the row says so calmly, offering Archive instead.
  * Archived accounts sit folded at the bottom: they stay on old entries and leave the pickers.
@@ -15,7 +16,7 @@ import { count as countText } from '../format'
 import { useAllEntries, useConfig } from '../select'
 import { getTrades } from '../store'
 import { WholeField } from '../ui/fields'
-import { accountUse, KIND_NAMES, namesFor, oneLine, sizeText, withAccount, withAccountAliases, withNewAccount, withoutAccount, withSeveralAccounts } from './model'
+import { accountUse, KIND_NAMES, namesFor, oneLine, sizeText, withAccount, withAccountAliases, withNewAccount, withoutAccount, withoutPlatformId, withSeveralAccounts } from './model'
 import { SizeField } from './SizeField'
 import { change } from './save'
 import { AliasField, ColorButton, Fold, KindSelect, SectionHead, SetupText } from './parts'
@@ -63,6 +64,26 @@ function AccountRow({ account, used, focusName, onArchive }: { account: Account;
           onCommit={(aliases) => void change((config) => withAccountAliases(config, account.id, aliases.join(',')))}
         />
       </span>
+      {(account.platformIds ?? []).length > 0 ? (
+        // The names an import knows this account by (the copier's file names it so). Taken off, the next file asks again.
+        <span className="setup-account-platforms" role="group" aria-label={`Names of ${name} in imported files`} data-testid="setup-account-platforms">
+          <span className="setup-platforms-lead">In files as</span>
+          {(account.platformIds ?? []).map((platform) => (
+            <span key={platform} className="setup-platform" data-testid="setup-account-platform">
+              <span className="setup-platform-name">{platform}</span>
+              <button
+                type="button"
+                className="setup-platform-remove"
+                aria-label={`Remove ${platform} from ${name}`}
+                title="Remove: the next file with this account asks again"
+                onClick={() => void change((config) => withoutPlatformId(config, account.id, platform))}
+              >
+                <X size={11} aria-hidden="true" />
+              </button>
+            </span>
+          ))}
+        </span>
+      ) : null}
       <span className="setup-row-end">
         {used > 0 ? <span className="setup-meta num" title={`${name} is on ${countText(used, 'entry', 'entries')}`}>{countText(used, 'entry', 'entries')}</span> : null}
         <IconButton label={`Archive ${name}`} onClick={onArchive} data-testid="setup-account-archive">
