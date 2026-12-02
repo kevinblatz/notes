@@ -47,6 +47,7 @@ export const Tile = memo(function Tile({ entry, group, ctx, unit, selected, show
       data-stop
       data-id={entry.id}
       data-group={group ?? ''}
+      data-tone={facts.tone ?? undefined}
     >
       <div className="log-tile-cover">
         {cover ? <ShotImage shot={cover} /> : <p className="log-tile-words">{facts.words}</p>}

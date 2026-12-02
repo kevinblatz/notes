@@ -53,7 +53,7 @@ export const COLUMNS: Record<LogColumn, ColumnSpec> = {
   setup: { label: 'Setup', name: 'Setup', min: 108, max: 180, align: 'left', sort: 'setup' },
   confluences: { label: 'Confluences', name: 'Confluences', min: 130, max: 260, align: 'left', sort: null },
   // The name takes the stretch between the facts and the figures; this is the least worth showing.
-  name: { label: 'Name', name: 'Name', min: 110, max: 110, align: 'left', sort: null },
+  name: { label: 'Name', name: 'Name', min: 150, max: 150, align: 'left', sort: null },
   accounts: { label: 'Accts', name: 'Accounts', min: 72, max: 80, align: 'left', sort: 'accounts' },
   plan: { label: 'Plan', name: 'Plan', min: 40, max: 48, align: 'left', sort: 'plan' },
   mind: { label: 'Mind', name: 'Mind', min: 90, max: 160, align: 'left', sort: null },

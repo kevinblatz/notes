@@ -125,8 +125,7 @@
  *
  * His own selection, above everything else in Study. A tile is one sheet: the trade's picture
  * (or, without one, its numbers set large) over its name, day, mark and money. The star rides on
- * the corner. Money and the mark wear the gain and loss colours; a tile of numbers also carries
- * the result on its top edge.
+ * the corner. Money, the mark and the tile's left edge wear the gain and loss colours.
  */
 
 .shelf {
@@ -160,6 +159,7 @@
   min-width: 0;
 }
 .shelf-open {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -170,6 +170,21 @@
   background: var(--sheet);
   color: var(--ink);
   text-align: left;
+}
+/* The edge is drawn over the picture too, so a tile says how it went before anything is read. */
+.shelf-open[data-tone]::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 1;
+  width: 3px;
+  background: var(--flat);
+}
+.shelf-open[data-tone='gain']::before {
+  background: var(--gain);
+}
+.shelf-open[data-tone='loss']::before {
+  background: var(--loss);
 }
 .shelf-open:hover {
   background: var(--sheet-hover);
@@ -227,12 +242,15 @@
   padding: 11px 14px 12px;
 }
 .shelf-title {
+  display: -webkit-box;
   min-width: 0;
   overflow: hidden;
   font-size: 14.5px;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
 }
 .shelf-line {
   display: flex;
@@ -251,7 +269,7 @@
   margin-left: auto;
 }
 .shelf-money .money-figure {
-  font-size: 14.5px;
+  font-size: 16px;
 }
 /* The star on the corner: on the picture it needs a ground of its own to be seen. */
 .shelf-star {

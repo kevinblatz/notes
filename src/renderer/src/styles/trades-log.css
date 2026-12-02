@@ -510,6 +510,7 @@
   padding: 0 12px;
 }
 .log-tile {
+  position: relative;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
@@ -520,6 +521,21 @@
   border: 1px solid var(--line);
   border-radius: var(--radius);
   cursor: var(--cursor-pointer);
+}
+/* The left edge wears how it went, as a row's does, over the picture too. */
+.log-tile[data-tone]::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 1;
+  width: 3px;
+  background: var(--flat);
+}
+.log-tile[data-tone='gain']::before {
+  background: var(--gain);
+}
+.log-tile[data-tone='loss']::before {
+  background: var(--loss);
 }
 .log-tile:hover {
   background: var(--sheet-hover);

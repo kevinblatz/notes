@@ -4,7 +4,7 @@
  *
  *   Replay these N        every one of them, oldest first
  *   Not looked at yet     those Study has not been through: the review queue
- *   Model trades ★        those he starred as examples
+ *   Model trades          those he marked as model examples
  *
  * Each door says how many it holds; a door that holds none is disabled and says why, quietly.
  * A door opens the player with `openStudy(ids, 0)`. An empty journal gets one calm line.
@@ -25,14 +25,14 @@ const DOOR_ORDER: readonly Door[] = ['replay', 'unseen', 'model']
 const WHAT: Record<Door, string> = {
   replay: 'Everything showing, oldest first.',
   unseen: 'The ones Study has not been through yet.',
-  model: 'The ones you starred as examples.'
+  model: 'The ones you marked as model examples.'
 }
 
 /** Why a door holds nothing, said without a judgement. */
 const WHY_EMPTY: Record<Door, string> = {
   replay: 'Nothing matches the filters right now.',
   unseen: 'You have been through every one of these.',
-  model: 'Star a trade while studying it to keep it here.'
+  model: 'Mark a trade as a model example while studying it.'
 }
 
 export function StudyView() {

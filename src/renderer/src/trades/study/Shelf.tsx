@@ -41,10 +41,12 @@ function ShelfTile({ entry, index, ctx, unit }: { entry: Entry; index: number; c
   const points = pointsOf(data)
   // With dollars hidden the figure is R; an unknown result draws nothing (never a zero).
   const figure = (size: 'lg' | 'sm') => (unit === 'money' && net.known ? <Money cents={net.cents} size={size} /> : r !== null ? <Num strong>{rText(r)}</Num> : null)
+  // The tile's edge wears how it went, like a row's; a trade with no result yet has none.
+  const tone = outcome === 'win' ? 'gain' : outcome === 'loss' ? 'loss' : outcome === 'breakeven' ? 'flat' : undefined
   const said = [title, date, resultName(outcome, data.missed), unit === 'money' && net.known ? null : r !== null ? rText(r) : null].filter(Boolean).join(', ')
   return (
     <li className="shelf-tile" data-testid="shelf-tile" data-id={entry.id}>
-      <button type="button" className="shelf-open" data-shelf-open aria-label={`Open ${said}`} onClick={() => openEntry(entry.id)} data-testid="shelf-open">
+      <button type="button" className="shelf-open" data-shelf-open data-tone={tone} aria-label={`Open ${said}`} onClick={() => openEntry(entry.id)} data-testid="shelf-open">
         <span className={`shelf-cover${cover ? '' : ' is-numbers'}`}>
           {cover ? (
             <ShotImage shot={cover} />
