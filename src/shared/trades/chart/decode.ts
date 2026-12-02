@@ -3,7 +3,7 @@
  * the scale should read (a first value and a step), and is scored by how well each label's glyphs
  * match the text it predicts. One misread digit cannot win against a dozen labels that agree.
  */
-import { CHARS, MAX_CUT, type Cell, type Label } from './labels'
+import { BASE, CHARS, EXTRA_COST, MAX_CUT, type Cell, type Label } from './labels'
 
 // Local copies of what the inner loops read (an imported name is looked up afresh at every use).
 const ALPHABET = CHARS
@@ -21,9 +21,6 @@ export interface Verdict {
 /** A glyph agrees with a character when it scores at least this, and no more than SLACK under the glyph's best reading. */
 const FLOOR = 0.35
 const SLACK = 0.2
-
-/** What a cutting of a span other than at its weakest columns costs (about one doubtful glyph). */
-const EXTRA_COST = 0.6
 
 const cellFits = (cell: Cell, at: number): boolean => at >= 0 && cell.scores[at]! >= FLOOR && cell.scores[at]! >= cell.scores[cell.best]! - SLACK
 
@@ -59,7 +56,7 @@ export function matchText(label: Label, text: string): { sum: number; ok: boolea
         let fits = ok[j]!
         for (let c = 0; c < k; c++) {
           const ch = at[j + c]!
-          total += Math.max(ch < 0 ? -1 : cells[c]!.scores[ch]!, -0.5)
+          total += Math.max(ch < 0 ? -1 : cells[c]!.scores[ch]!, -0.5) - BASE
           if (!cellFits(cells[c]!, ch)) fits = 0
         }
         if (Number.isNaN(nextSum[j + k]!) || total > nextSum[j + k]!) {

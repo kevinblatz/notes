@@ -54,6 +54,8 @@ export interface Label {
   /** The glyphs of its likeliest cutting, and the best character of each, in order. */
   cells: Cell[]
   text: string
+  /** The likeliest few readings, best first (text is the first): the scales are decoded from all of them. */
+  texts: string[]
   /** The rows of its digits (inclusive) and their centre, continuous. */
   top: number
   bottom: number
@@ -170,6 +172,41 @@ function matchMark(w: number, h: number, relTop: number, relBottom: number, scor
   } else if (middle > 0.3 && middle < 0.8 && w >= 1.5 * h) {
     scores[DASH] = 1
   }
+}
+
+/** What a glyph must score to add to a reading, and what a cutting other than at the weakest columns costs (decode.ts weighs alike). */
+export const BASE = 0.5
+export const EXTRA_COST = 0.6
+const BEAM = 4
+
+/**
+ * The likeliest few texts of a label: every cutting of every span, each glyph read as its best
+ * character, kept to the best few at each span. A glyph adds its score less BASE, so a text is not
+ * favoured for having more glyphs.
+ */
+function readings(spans: readonly Span[]): string[] {
+  let beam: Array<{ text: string; score: number }> = [{ text: '', score: 0 }]
+  for (const span of spans) {
+    const options: Array<{ cells: Cell[]; cost: number }> = []
+    for (const cells of span.cuts) if (cells !== null) options.push({ cells, cost: 0 })
+    for (const cells of span.extra) options.push({ cells, cost: EXTRA_COST })
+    const next: Array<{ text: string; score: number }> = []
+    for (const partial of beam) {
+      for (const { cells, cost } of options) {
+        let text = partial.text
+        let score = partial.score - cost
+        for (const c of cells) {
+          text += c.scores[c.best]! > 0 ? CHARS[c.best] : '?'
+          score += c.scores[c.best]! - BASE
+        }
+        next.push({ text, score })
+      }
+    }
+    next.sort((p, q) => q.score - p.score)
+    beam = []
+    for (const r of next) if (beam.length < BEAM && !beam.some(b => b.text === r.text)) beam.push(r)
+  }
+  return beam.map(b => b.text)
 }
 
 /**
@@ -293,9 +330,11 @@ export function readLabel(grey: Grey, word: Word): Label | null {
       pieces.push({ a, b, mark: false })
       continue
     }
-    // The comma: from its tail rightwards while its head is there (low ink, nothing above it but a bar).
+    // The comma: from its tail rightwards while its head is there (low ink, and nothing at mid-height:
+    // a 7's bar may reach over it, a digit's body may not).
+    const mid = top + Math.ceil(0.3 * digitH)
     let ce = ca
-    while (ce + 1 <= b && inkIn(ce + 1, low, foot)) ce++
+    while (ce + 1 <= b && inkIn(ce + 1, low, foot) && !inkIn(ce + 1, mid, low - 1)) ce++
     if (ca - a >= 0.3 * digitH) pieces.push({ a, b: ca - 1, mark: false })
     pieces.push({ a: ca, b: ce, mark: true })
     if (b - ce >= 0.3 * digitH) pieces.push({ a: ce + 1, b, mark: false })
@@ -373,22 +412,24 @@ export function readLabel(grey: Grey, word: Word): Label | null {
     while (right >= a && lowOnly(right)) right--
     const narrow = 0.45 * digitH
     const rest = 0.3 * digitH
-    if (left > a && left - a <= narrow && b - left + 1 >= rest) {
-      const mark = cellOf(a, left - 1)
-      const glyph = trimmed(left, b)
+    // Where the mark ends is not sure at small sizes (the low bowl of an 8 is low ink too): every width is tried.
+    for (let end = a; end < left && end - a + 1 <= narrow && b - end >= rest; end++) {
+      const mark = cellOf(a, end)
+      const glyph = trimmed(end + 1, b)
       if (mark !== null && glyph !== null) extra.push([mark, glyph])
     }
-    if (right < b && b - right <= narrow && right - a + 1 >= rest) {
-      const glyph = trimmed(a, right)
-      const mark = cellOf(right + 1, b)
+    for (let start = b; start > right && b - start + 1 <= narrow && start - a >= rest; start--) {
+      const glyph = trimmed(a, start - 1)
+      const mark = cellOf(start, b)
       if (mark !== null && glyph !== null) extra.push([glyph, mark])
     }
     if (likeliest === null) continue
     spans.push({ cuts, extra })
     cells.push(...likeliest)
   }
-  const text = cells.map(c => (c.scores[c.best]! > 0 ? CHARS[c.best] : '?')).join('')
   if (cells.length === 0) return null
+  const texts = readings(spans)
+  const text = texts[0] ?? cells.map(c => (c.scores[c.best]! > 0 ? CHARS[c.best] : '?')).join('')
   // The digits' centre to a fraction of a pixel: text drawn between two rows covers its first and
   // last row only in part, and how dark those rows are says by how much.
   const cover = (y: number): number => {
@@ -412,6 +453,7 @@ export function readLabel(grey: Grey, word: Word): Label | null {
     spans,
     cells,
     text,
+    texts,
     top: y0 + top,
     bottom: y0 + bottom,
     cy: y0 + centreRow,
