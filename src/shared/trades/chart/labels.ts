@@ -227,10 +227,10 @@ export function readLabel(grey: Grey, word: Word): Label | null {
   }
   if (bounds.length === 0) return null
 
-  const rowsOf = (a: number, b: number): [number, number] => {
+  const rowsOf = (a: number, b: number, from = 0): [number, number] => {
     let top = -1
     let bottom = -1
-    for (let y = 0; y < h; y++) {
+    for (let y = from; y < h; y++) {
       let on = false
       for (let x = a; x <= b && !on; x++) on = ink[y * w + x]! >= INK
       if (!on) continue
@@ -253,8 +253,8 @@ export function readLabel(grey: Grey, word: Word): Label | null {
   const digitH = bottom - top + 1
   if (digitH < 5) return null
 
-  const cellOf = (a: number, b: number): Cell | null => {
-    const [t, bt] = rowsOf(a, b)
+  const cellOf = (a: number, b: number, from = 0): Cell | null => {
+    const [t, bt] = rowsOf(a, b, from)
     if (t < 0) return null
     const cw = b - a + 1
     const ch = bt - t + 1
@@ -275,12 +275,45 @@ export function readLabel(grey: Grey, word: Word): Label | null {
     return cellOf(a, b)
   }
 
+  // A thousands separator may touch the digit before it (a 7's bar reaches over it): digits never
+  // hang below their foot, so columns with ink down there are a comma's, and are cut off as one.
+  const pieces: Array<{ a: number; b: number; mark: boolean }> = []
+  const foot = bottom + Math.max(1, Math.round(0.08 * digitH))
+  const low = Math.ceil(bottom - 0.35 * digitH)
+  const inkIn = (x: number, from: number, to: number): boolean => {
+    for (let y = Math.max(0, from); y <= Math.min(h - 1, to); y++) if (ink[y * w + x]! >= INK) return true
+    return false
+  }
+  for (const [a, b] of bounds) {
+    let ca = -1
+    for (let x = a; x <= b && ca < 0; x++) if (inkIn(x, foot + 1, h - 1)) ca = x
+    if (ca < 0) {
+      pieces.push({ a, b, mark: false })
+      continue
+    }
+    // The comma: from its tail rightwards while its head is there (low ink, nothing above it but a bar).
+    let ce = ca
+    while (ce + 1 <= b && inkIn(ce + 1, low, foot)) ce++
+    if (ca - a >= 0.3 * digitH) pieces.push({ a, b: ca - 1, mark: false })
+    pieces.push({ a: ca, b: ce, mark: true })
+    if (b - ce >= 0.3 * digitH) pieces.push({ a: ce + 1, b, mark: false })
+  }
+
   // Glyphs that touch make one wide span. How many it holds is not decided here: it is cut every
   // way its width allows (a digit is 0.4 to 0.85 of its height wide, an M up to 1.3), each time at
   // its weakest columns, and whoever reads the label says which cutting fits the text.
   const spans: Span[] = []
   const cells: Cell[] = []
-  for (const [a, b] of bounds) {
+  for (const { a, b, mark } of pieces) {
+    if (mark) {
+      // Read by its lower half only: a bar of the digit before may reach over it.
+      const cell = cellOf(a, b, low)
+      if (cell !== null) {
+        spans.push({ cuts: [[cell], null, null, null] })
+        cells.push(cell)
+      }
+      continue
+    }
     const span = b - a + 1
     const cuts: Array<Cell[] | null> = []
     let likeliest: Cell[] | null = null
