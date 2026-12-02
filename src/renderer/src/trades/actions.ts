@@ -1264,10 +1264,24 @@ export function baseDepth(): number {
 export function caretToBox(): boolean {
   const today = tradingDayAt(appNow(), getTrades().config.profile.timeZone)
   const top = topPage()
-  if (top?.kind === 'day' && top.day === today) return true
+  if (top?.kind === 'day' && top.day === today) {
+    document.querySelector<HTMLElement>('[data-testid="day-box"]')?.focus({ preventScroll: true })
+    return true
+  }
   closePages()
+  boxWanted = true
   openDay(today)
   return true
+}
+
+/** Ctrl+N opened the day page: its box takes the keyboard, whether or not the day has words already. */
+let boxWanted = false
+
+/** Read once by the day page's box as it opens (and forgotten): true when Ctrl+N asked for it. */
+export function takeBoxWanted(): boolean {
+  const wanted = boxWanted
+  boxWanted = false
+  return wanted
 }
 
 /** A box inside the window is done (Enter on unchanged text, Esc): when the global hotkey led there, the keyboard goes back to the chart. */
