@@ -470,6 +470,8 @@ def build_random(out, k, seed):
                  ma=rnd.random() < 0.5, last_box=rnd.random() < 0.5, line_labels=[rnd.random()] if rnd.random() < 0.4 else [],
                  pane2=rnd.random() < 0.25, start=rnd.choice([9 * 60, 10 * 60 + 30, 12 * 60, 15 * 60]),
                  offset=rnd.choice([-360, -300, 0, 60]), offsets=[])
+        if o['style'] == 'int' and o['price_step'] % 100:
+            o['style'] = 'comma2'  # a scale whose step has cents writes them
         o['offsets'] = sorted({o['offset'], -360, -300, 0}, key=lambda v: rnd.random())
         img, chart, o = make(o, rnd)
         save(img, o['name'], out)

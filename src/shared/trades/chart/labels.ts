@@ -70,6 +70,9 @@ interface Templates {
   /** fonts x chars x CELL, each zero-mean and of length 1. */
   shapes: Float32Array
   fonts: number
+  aspects: Float32Array
+  heights: Float32Array
+  tops: Float32Array
 }
 
 let baked: Templates | null = null
@@ -86,7 +89,19 @@ function templates(): Templates {
       unit(shapes, at)
     }
   }
-  baked = { shapes, fonts }
+  // Each shape's proportions as baked: log of width over height, height and top as shares of the digits.
+  const aspects = new Float32Array(fonts * N_CHARS)
+  const heights = new Float32Array(fonts * N_CHARS)
+  const tops = new Float32Array(fonts * N_CHARS)
+  for (let f = 0; f < fonts; f++) {
+    for (let c = 0; c < N_CHARS; c++) {
+      const box = BOXES[f]![c]!
+      aspects[f * N_CHARS + c] = Math.log(box[0]! / 100)
+      heights[f * N_CHARS + c] = box[1]! / 100
+      tops[f * N_CHARS + c] = box[2]! / 100
+    }
+  }
+  baked = { shapes, fonts, aspects, heights, tops }
   return baked
 }
 
@@ -141,25 +156,47 @@ const scratch = new Float32Array(CELL)
 
 /** Scores of a full-height glyph against every shaped character: correlation, less what its proportions are off by. */
 function matchShape(ink: Float32Array, stride: number, x0: number, y0: number, w: number, h: number, relH: number, relTop: number, scores: Float32Array): void {
-  const { shapes, fonts } = templates()
+  const { shapes, fonts, aspects, heights, tops } = templates()
   normalise(ink, stride, x0, y0, w, h, scratch)
-  unit(scratch, 0)
+  // The shapes are zero-mean, so the correlation needs only the glyph's inked pixels: the dot
+  // product with the raw cell, divided by the cell's spread about its mean.
+  let mean = 0
+  for (let i = 0; i < CELL; i++) mean += scratch[i]!
+  mean /= CELL
+  let spread = 0
+  let n = 0
+  for (let i = 0; i < CELL; i++) {
+    const v = scratch[i]!
+    spread += (v - mean) * (v - mean)
+    if (v > 0) {
+      sparseAt[n] = i
+      sparseV[n++] = v
+    }
+  }
+  if (spread === 0) {
+    scores.fill(-1)
+    return
+  }
+  const inv = 1 / Math.sqrt(spread)
   const aspect = Math.log(w / h)
   for (let c = 0; c < N_CHARS; c++) {
     if (c === COMMA || c === POINT || c === DASH) continue
     let best = -1
     for (let f = 0; f < fonts; f++) {
-      const at = (f * N_CHARS + c) * CELL
+      const t = f * N_CHARS + c
+      const at = t * CELL
       let dot = 0
-      for (let i = 0; i < CELL; i++) dot += scratch[i]! * shapes[at + i]!
-      const box = BOXES[f]![c]!
+      for (let k = 0; k < n; k++) dot += sparseV[k]! * shapes[at + sparseAt[k]!]!
       // A wrong width, a wrong height or a wrong place on the line each cost: a colon is not a short 1.
-      const s = dot - 0.25 * Math.abs(aspect - Math.log(box[0]! / 100)) - 0.8 * Math.abs(relH - box[1]! / 100) - 0.8 * Math.abs(relTop - box[2]! / 100)
+      const s = dot * inv - 0.25 * Math.abs(aspect - aspects[t]!) - 0.8 * Math.abs(relH - heights[t]!) - 0.8 * Math.abs(relTop - tops[t]!)
       if (s > best) best = s
     }
     scores[c] = best
   }
 }
+
+const sparseAt = new Int32Array(CELL)
+const sparseV = new Float32Array(CELL)
 
 /** Scores of a mark by where it sits: a point stands on the foot of the digits, a comma hangs below it, a dash floats mid-height. */
 function matchMark(w: number, h: number, relTop: number, relBottom: number, scores: Float32Array): void {
@@ -292,7 +329,18 @@ export function readLabel(grey: Grey, word: Word): Label | null {
   const digitH = bottom - top + 1
   if (digitH < 5) return null
 
+  // Cuttings share their pieces (every dip tried, every mark width): each piece is matched once.
+  const known = new Map<number, Cell | null>()
   const cellOf = (a: number, b: number, from = 0): Cell | null => {
+    const id = (from * 4096 + a) * 4096 + b
+    let cell = known.get(id)
+    if (cell === undefined) {
+      cell = shapeOf(a, b, from)
+      known.set(id, cell)
+    }
+    return cell
+  }
+  const shapeOf = (a: number, b: number, from: number): Cell | null => {
     const [t, bt] = rowsOf(a, b, from)
     if (t < 0) return null
     const cw = b - a + 1
