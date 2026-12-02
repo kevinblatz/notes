@@ -181,7 +181,7 @@
   min-width: 0;
 }
 .mday-figure .money-figure {
-  font-size: clamp(12px, 13.5cqi, 20px);
+  font-size: clamp(11.5px, 15.5cqi, 20px);
   font-weight: 650;
   letter-spacing: -0.015em;
 }
@@ -217,6 +217,7 @@
     content: none;
   }
   .mday-counts {
+    flex-direction: column;
     font-size: 10.5px;
   }
 }
@@ -362,16 +363,31 @@
   font-size: 15px;
 }
 .dp-counts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 0;
-  margin: 9px 0 0;
+  margin: 6px -3px -3px;
+  padding: 3px;
+  overflow: hidden;
   color: var(--ink-soft);
   font-variant-numeric: tabular-nums;
 }
-.dp-dot {
-  margin: 0 0.5em;
+/*
+ * The parts sit a dot apart. Each carries its dot in the gap before it; the row is pulled left by
+ * that gap, so a dot that would start a line (the first part's, or a wrapped part's) is cut off.
+ */
+.dp-counts-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  row-gap: 2px;
+  margin-left: -1.1em;
+}
+.dp-counts-in > * {
+  position: relative;
+  margin-left: 1.1em;
+}
+.dp-counts-in > *::before {
+  content: '·';
+  position: absolute;
+  left: -0.72em;
   color: var(--ink-faint);
 }
 .dp-num {
@@ -706,6 +722,10 @@
   justify-self: end;
   gap: 10px;
   white-space: nowrap;
+}
+/* The marks share one width, so the money lines up down the list. */
+.tcard-result .result-mark {
+  min-width: 36px;
 }
 .tcard-words {
   grid-column: 2 / -1;

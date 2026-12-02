@@ -17,13 +17,6 @@ import { useQueryContext, useUnit } from '../select'
 import { Money } from '../ui/Money'
 import { accountFigures, accountsOfDay } from './model'
 
-/** The dot between the parts of the counts line (not read out). */
-const Dot = () => (
-  <span className="dp-dot" aria-hidden="true">
-    ·
-  </span>
-)
-
 export function DayLine({ day, trades }: { day: DayKey; trades: readonly Entry[] }) {
   const ctx = useQueryContext()
   const unit = useUnit()
@@ -45,23 +38,24 @@ export function DayLine({ day, trades }: { day: DayKey; trades: readonly Entry[]
         ) : (
           <>
             <Figure cents={summary.netEntries > 0 ? summary.net : null} r={summary.rTrades > 0 ? summary.r : null} unit={unit} size="xl" beforeFees={summary.beforeFees} testId="day-figure" />
+            {/* The dots between the parts are drawn by the sheet, which drops one that would start a line. */}
             <p className="dp-counts">
-              <span className="dp-num" data-testid="day-counts">
-                {dayLine(tallyOf(summary))}
+              <span className="dp-counts-in">
+                <span className="dp-num" data-testid="day-counts">
+                  {dayLine(tallyOf(summary))}
+                </span>
+                {accounts > 0 ? (
+                  unit === 'money' ? (
+                    <button type="button" className="dp-accounts" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)} data-testid="day-accounts">
+                      on {count(accounts, 'account', 'accounts')}
+                      <ChevronDown size={13} aria-hidden="true" />
+                    </button>
+                  ) : (
+                    <span data-testid="day-accounts">on {count(accounts, 'account', 'accounts')}</span>
+                  )
+                ) : null}
+                {scoped ? <span className="dp-scope">showing {scopeLabel(ctx.scope, ctx.config)}</span> : null}
               </span>
-              {accounts > 0 ? <Dot /> : null}
-              {accounts > 0 ? (
-                unit === 'money' ? (
-                  <button type="button" className="dp-accounts" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)} data-testid="day-accounts">
-                    on {count(accounts, 'account', 'accounts')}
-                    <ChevronDown size={13} aria-hidden="true" />
-                  </button>
-                ) : (
-                  <span data-testid="day-accounts">on {count(accounts, 'account', 'accounts')}</span>
-                )
-              ) : null}
-              {scoped ? <Dot /> : null}
-              {scoped ? <span className="dp-scope">showing {scopeLabel(ctx.scope, ctx.config)}</span> : null}
             </p>
           </>
         )}
