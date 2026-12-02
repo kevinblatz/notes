@@ -74,13 +74,16 @@ export function findTimeScale(words: readonly Word[], labelOf: (word: Word) => L
   for (const row of rows) {
     // First the cheap test on the words: equal spacing along the row. Only those are read.
     const sorted = [...row].sort((a, b) => a.x0 - b.x0)
-    const rough = findLattice(sorted.map(w => (w.x0 + w.x1 + 1) / 2), 3 * (sorted[0]!.bandBottom - sorted[0]!.bandTop + 1), 4, 3)
+    // A label is centred by its glyphs' advance, its ink is not: a 1 is narrow, so "10:00" sits a
+    // few pixels off "09:00" (a quarter of the text's height on a big screen).
+    const h = sorted[0]!.bandBottom - sorted[0]!.bandTop + 1
+    const rough = findLattice(sorted.map(w => (w.x0 + w.x1 + 1) / 2), 3 * h, Math.max(4, 0.3 * h), 3)
     if (rough === null) continue
     const all = plainLabels(rough.members.map(m => labelOf(sorted[m]!)).filter((l): l is Label => l !== null)).sort((a, b) => a.cx - b.cx)
     if (all.length < 3) continue
     const height = median(all.map(l => l.height))
     // A label's centre is known less exactly than a price label's row: glyphs have uneven sides.
-    const lattice = findLattice(all.map(l => l.cx), 3 * height, 2.5, 3)
+    const lattice = findLattice(all.map(l => l.cx), 3 * height, Math.max(2.5, 0.25 * height), 3)
     if (lattice === null) continue
     const members = lattice.members.map(m => all[m]!)
     const { steps } = lattice
@@ -90,30 +93,32 @@ export function findTimeScale(words: readonly Word[], labelOf: (word: Word) => L
       stepMin: number
       format: Format
     }
-    // Steps worth trying: those that at least one pair of labels, read alone, points to.
-    const reads = members.map(l => parseTime(l.text))
+    // Steps worth trying: those that at least one pair of labels, read alone, points to (each label
+    // offers its likeliest few readings).
+    const reads = members.map(l => l.texts.map(parseTime).filter((r): r is NonNullable<typeof r> => r !== null))
     const usual = new Set<number>()
     for (let i = 0; i < members.length; i++) {
       for (let j = i + 1; j < members.length; j++) {
-        const a = reads[i]
-        const b = reads[j]
-        if (a === null || b === null || a === undefined || b === undefined) continue
-        const gap = (((b.minutes - a.minutes) % DAY) + DAY) % DAY
-        for (const stepMin of TIME_STEPS) if ((stepMin * (steps[j]! - steps[i]!)) % DAY === gap) usual.add(stepMin)
+        for (const a of reads[i]!) {
+          for (const b of reads[j]!) {
+            const gap = (((b.minutes - a.minutes) % DAY) + DAY) % DAY
+            for (const stepMin of TIME_STEPS) if ((stepMin * (steps[j]! - steps[i]!)) % DAY === gap) usual.add(stepMin)
+          }
+        }
       }
     }
     const seen = new Set<string>()
     const list: Candidate[] = []
     for (let i = 0; i < members.length; i++) {
-      const read = reads[i]
-      if (read === null || read === undefined) continue
-      for (const stepMin of usual) {
-        const first = (((read.minutes - steps[i]! * stepMin) % DAY) + DAY) % DAY
-        for (const padded of read.padded === null ? [true, false] : [read.padded]) {
-          const key = `${first}/${stepMin}/${padded ? 1 : 0}/${read.twelve ? 1 : 0}`
-          if (seen.has(key)) continue
-          seen.add(key)
-          list.push({ first, stepMin, format: { padded, twelve: read.twelve } })
+      for (const read of reads[i]!) {
+        for (const stepMin of usual) {
+          const first = (((read.minutes - steps[i]! * stepMin) % DAY) + DAY) % DAY
+          for (const padded of read.padded === null ? [true, false] : [read.padded]) {
+            const key = `${first}/${stepMin}/${padded ? 1 : 0}/${read.twelve ? 1 : 0}`
+            if (seen.has(key)) continue
+            seen.add(key)
+            list.push({ first, stepMin, format: { padded, twelve: read.twelve } })
+          }
         }
       }
     }

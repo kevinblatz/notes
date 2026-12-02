@@ -135,32 +135,52 @@ function decode(labels: Label[], steps: number[], fillPrices: readonly Hundredth
     format: Format
   }
   // Steps worth trying: the usual ones that at least one pair of labels, read alone, points to.
-  // (Every usual step for every label would only add readings no two labels support.)
-  const reads = labels.map(l => parsePrice(l.text))
+  // (Every usual step for every label would only add readings no two labels support.) Each label
+  // gives its likeliest few readings: a comma read as a 1 is often the second.
+  const reads = labels.map(l => l.texts.map(parsePrice).filter((r): r is NonNullable<typeof r> => r !== null))
   const usual = new Set<Hundredths>()
   for (let i = 0; i < labels.length; i++) {
     for (let j = i + 1; j < labels.length; j++) {
-      const a = reads[i]
-      const b = reads[j]
-      if (a === null || b === null || a === undefined || b === undefined) continue
-      const step = (a.value - b.value) / (steps[j]! - steps[i]!)
-      if (PRICE_STEPS.includes(step)) usual.add(step)
-    }
-  }
-  const seen = new Set<string>()
-  const candidates: Candidate[] = []
-  for (let i = 0; i < labels.length; i++) {
-    const read = reads[i]
-    if (read === null || read === undefined) continue
-    for (const step of usual) {
-      const top = read.value + steps[i]! * step
-      const key = `${top}/${step}/${read.format.decimals}/${read.format.comma ? 1 : 0}`
-      if (seen.has(key)) continue
-      seen.add(key)
-      candidates.push({ top, step, format: read.format })
+      for (const a of reads[i]!) {
+        for (const b of reads[j]!) {
+          const step = (a.value - b.value) / (steps[j]! - steps[i]!)
+          if (PRICE_STEPS.includes(step)) usual.add(step)
+        }
+      }
     }
   }
   const lastStep = steps[steps.length - 1]!
+  const seen = new Set<string>()
+  const candidates: Candidate[] = []
+  const add = (top: Hundredths, step: Hundredths, format: Format): void => {
+    const key = `${top}/${step}/${format.decimals}/${format.comma ? 1 : 0}`
+    if (seen.has(key)) return
+    seen.add(key)
+    candidates.push({ top, step, format })
+  }
+  const formats: Format[] = []
+  for (let i = 0; i < labels.length; i++) {
+    for (const read of reads[i]!) {
+      // A thousands separator may touch its digit and go unseen (or a speck pass for one): both builds are tried.
+      const builds = read.value >= 100_000 ? [read.format, { ...read.format, comma: !read.format.comma }] : [read.format]
+      for (const format of builds) {
+        if (!formats.some(f => f.decimals === format.decimals && f.comma === format.comma)) formats.push(format)
+        for (const step of usual) add(read.value + steps[i]! * step, step, format)
+      }
+    }
+  }
+  // And every reading whose range holds the fills: when a digit is misread on every label alike
+  // (the same glyphs repeat down a scale), no label offers the right value, but the fills do.
+  if (fillPrices.length > 0) {
+    const highest = Math.max(...fillPrices)
+    const lowest = Math.min(...fillPrices)
+    for (const step of usual) {
+      const from = Math.ceil((highest - step) / step) * step
+      const to = lowest + (lastStep + 1) * step
+      if ((to - from) / step > 64) continue
+      for (let top = from; top <= to; top += step) for (const format of formats) add(top, step, format)
+    }
+  }
   const ranked = rank(
     labels,
     candidates,

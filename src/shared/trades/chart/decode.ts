@@ -3,7 +3,7 @@
  * the scale should read (a first value and a step), and is scored by how well each label's glyphs
  * match the text it predicts. One misread digit cannot win against a dozen labels that agree.
  */
-import { CHARS, MAX_CUT, type Cell, type Label } from './labels'
+import { BASE, CHARS, EXTRA_COST, MAX_CUT, type Cell, type Label } from './labels'
 
 // Local copies of what the inner loops read (an imported name is looked up afresh at every use).
 const ALPHABET = CHARS
@@ -46,14 +46,17 @@ export function matchText(label: Label, text: string): { sum: number; ok: boolea
     nextSum.fill(NaN)
     for (let j = 0; j < n; j++) {
       if (Number.isNaN(sum[j]!)) continue
-      for (let k = 1; k <= CUTS && j + k <= n; k++) {
-        const cells = span.cuts[k - 1]
+      for (let option = 0; option < CUTS + span.extra.length; option++) {
+        const cells = option < CUTS ? span.cuts[option] : span.extra[option - CUTS]
         if (cells === null || cells === undefined) continue
-        let total = sum[j]!
+        const k = cells.length
+        if (j + k > n) continue
+        // Another cutting costs a little: it adds a glyph, and every glyph adds to the sum.
+        let total = sum[j]! - (option < CUTS ? 0 : EXTRA_COST)
         let fits = ok[j]!
         for (let c = 0; c < k; c++) {
           const ch = at[j + c]!
-          total += Math.max(ch < 0 ? -1 : cells[c]!.scores[ch]!, -0.5)
+          total += Math.max(ch < 0 ? -1 : cells[c]!.scores[ch]!, -0.5) - BASE
           if (!cellFits(cells[c]!, ch)) fits = 0
         }
         if (Number.isNaN(nextSum[j + k]!) || total > nextSum[j + k]!) {

@@ -16,6 +16,55 @@ export interface Rect {
 /** Candle lengths a chart is usually on, in minutes. */
 export const BAR_MINUTES: readonly number[] = [1, 2, 3, 5, 10, 15, 30, 45, 60, 120, 180, 240]
 
+/**
+ * For every column of the plot: how many of its pixels differ from the plot's ground (its
+ * commonest brightness). Between two candles there is ground; at a third of their spacing there
+ * is not: that tells the true spacing from a shorter one the candles' own edges also repeat at.
+ */
+export function inkProfile(grey: Grey, plot: Rect): Float32Array {
+  const { width, data } = grey
+  const x0 = profileStart(plot)
+  const x1 = Math.min(width, Math.ceil(plot.x1) - 2)
+  const n = Math.max(0, x1 - x0)
+  const y0 = Math.max(0, Math.floor(plot.y0))
+  const y1 = Math.min(grey.height, Math.ceil(plot.y1))
+  const step = y1 - y0 > 600 ? 2 : 1
+  const hist = new Int32Array(256)
+  for (let y = y0; y < y1; y += 4) for (let x = x0; x < x1; x += 4) hist[data[y * width + x]!]!++
+  let ground = 0
+  for (let v = 1; v < 256; v++) if (hist[v]! > hist[ground]!) ground = v
+  const counts = new Float32Array(n)
+  const jump = JUMP
+  for (let y = y0; y < y1; y += step) {
+    let p = y * width + x0
+    for (let i = 0; i < n; i++, p++) {
+      const d = data[p]! - ground
+      if (d >= jump || d <= -jump) counts[i]!++
+    }
+  }
+  return counts
+}
+
+/** Whether the ink, folded over one spacing, leaves a phase nearly empty: the gap between two candles. */
+function hasGap(ink: Float32Array, spacing: number): boolean {
+  const bins = Math.max(3, Math.round(spacing))
+  const sum = new Float64Array(bins)
+  const count = new Int32Array(bins)
+  for (let i = 0; i < ink.length; i++) {
+    const b = Math.floor(((i % spacing) / spacing) * bins) % bins
+    sum[b] = sum[b]! + ink[i]!
+    count[b]!++
+  }
+  let low = Infinity
+  let high = 0
+  for (let b = 0; b < bins; b++) {
+    const mean = count[b]! > 0 ? sum[b]! / count[b]! : 0
+    low = Math.min(low, mean)
+    high = Math.max(high, mean)
+  }
+  return high > 0 && low <= 0.5 * high
+}
+
 /** For every column of the plot: on how many rows the brightness jumps there (candle edges and wicks make columns of jumps). */
 export function columnProfile(grey: Grey, plot: Rect): Float32Array {
   const { width, data } = grey
@@ -53,11 +102,14 @@ export function profileStart(plot: Rect): number {
 
 /**
  * The length of one candle in minutes, or null. The time scale says how many pixels a minute is,
- * so each usual length names one spacing; a spacing is right when the columns' pattern repeats at
- * it AND at its multiples (a comb). Half the true spacing fails at the odd multiples; double the
- * true spacing passes, so the shortest length that passes is taken.
+ * so each usual length names one spacing. The right spacing is where the columns' pattern repeats
+ * (at every multiple of it) AND does not repeat half-way between (a candle's own edges and wick
+ * lend a shorter, wrong spacing some repeats, and double the true spacing repeats as well, but
+ * both repeat half-way too). So each length is scored by the repeats at its multiples less those
+ * half-way. `allowed` says which lengths may be (a label always stands
+ * under a candle, so the labels' step is a whole number of candles).
  */
-export function barMinutes(profile: Float32Array, pxPerMinute: number): { minutes: number; score: number } | null {
+export function barMinutes(profile: Float32Array, pxPerMinute: number, allowed: (minutes: number) => boolean = () => true, ink: Float32Array | null = null): { minutes: number; score: number } | null {
   const n = profile.length
   const maxLag = Math.min(Math.floor(n / 3), 640)
   if (maxLag < 6) return null
@@ -72,7 +124,7 @@ export function barMinutes(profile: Float32Array, pxPerMinute: number): { minute
   }
   if (power === 0) return null
   const memo = new Map<number, number>()
-  const repeat = (lag: number): number => {
+  const raw = (lag: number): number => {
     const had = memo.get(lag)
     if (had !== undefined) return had
     let sum = 0
@@ -82,26 +134,38 @@ export function barMinutes(profile: Float32Array, pxPerMinute: number): { minute
     memo.set(lag, value)
     return value
   }
+  // Candles stand on whole pixels, so two of them k apart lie a pixel either side of k times the
+  // spacing: the repeat is smoothed over neighbouring lags and read between them.
+  const smooth = (lag: number): number => (raw(lag - 1) + 2 * raw(lag) + raw(lag + 1)) / 4
+  const at = (lag: number): number => {
+    const low = Math.floor(lag)
+    const share = lag - low
+    return smooth(low) * (1 - share) + smooth(low + 1) * share
+  }
   const scores: Array<{ minutes: number; score: number }> = []
   for (const minutes of BAR_MINUTES) {
+    if (!allowed(minutes)) continue
     const spacing = pxPerMinute * minutes
-    const teeth = Math.min(8, Math.floor(maxLag / spacing))
-    if (spacing < 2.5 || teeth < 3) continue
-    // The weakest tooth counts: a candle's own edges and wick repeat at about a third of the
-    // spacing and lend a wrong, shorter length some strong teeth, but never all of them.
-    let weakest = Infinity
+    const teeth = Math.min(8, Math.floor((maxLag - 2) / spacing))
+    if (spacing < 3 || teeth < 3) continue
+    let on = 0
+    let between = 0
     for (let k = 1; k <= teeth; k++) {
-      // Candles stand on whole pixels, so a tooth may be a pixel off.
-      const at = Math.round(k * spacing)
-      weakest = Math.min(weakest, Math.max(repeat(at - 1), repeat(at), repeat(at + 1)))
+      on += at(k * spacing)
+      between += at((k - 0.5) * spacing)
     }
-    scores.push({ minutes, score: weakest })
+    scores.push({ minutes, score: (on - between) / teeth })
   }
-  if ((globalThis as { __chartDebug?: boolean }).__chartDebug) console.log('bar scores', pxPerMinute, n, maxLag, scores) // DEBUG
   if (scores.length === 0) return null
+  // An odd multiple of the true length (three or five candles) repeats nowhere half-way either and
+  // scores about as well: of the lengths near the best score, the shortest is the candle. But a
+  // candle's edges and wick can stand a third of its spacing apart and repeat at that too: the
+  // shortest is taken only when there is ground between its candles; failing that, the best.
   const best = Math.max(...scores.map(s => s.score))
-  if (best < 0.15) return null
-  return scores.find(s => s.score >= 0.6 * best) ?? null
+  if (best < 0.12) return null
+  const near = scores.filter(s => s.score >= 0.75 * best)
+  if (ink === null) return near[0] ?? null
+  return near.find(s => hasGap(ink, s.minutes * pxPerMinute)) ?? scores.find(s => s.score === best) ?? null
 }
 
 /** The jumps of the profile folded over one spacing, in quarter-pixel bins each centred on its place past `origin`. */
@@ -154,7 +218,9 @@ export function candleLattice(profile: Float32Array, start: number, places: read
   let origin = 0
   for (let i = 0; i < places.length; i++) origin += places[i]! - steps[i]! * perStep * spacing
   origin /= places.length
-  for (let i = 0; i < places.length; i++) if (Math.abs(places[i]! - (origin + steps[i]! * perStep * spacing)) > 2.5) return null
+  // The labels' ink is a few pixels off their candles on a big screen: allow a quarter spacing, at least 2.5 px.
+  const slackPx = Math.max(2.5, Math.min(0.25 * spacing, 6))
+  for (let i = 0; i < places.length; i++) if (Math.abs(places[i]! - (origin + steps[i]! * perStep * spacing)) > slackPx) return null
 
   const folded = fold(profile, start, origin, spacing, bins)
   let total = 0
@@ -179,7 +245,6 @@ export function candleLattice(profile: Float32Array, start: number, places: read
       bestAt = c2
     }
   }
-  if ((globalThis as { __chartDebug?: boolean }).__chartDebug) console.log('lattice', { rough, spacing, origin, bestAt, mirror: best / power }) // DEBUG
   if (best < 0.5 * power) return null
   return { origin: origin + ((bestAt / 2) * spacing) / bins, spacing }
 }
@@ -228,13 +293,44 @@ export function candleTest(image: ChartImage, plot: Rect, spacing: number | null
     for (let c = Math.max(px0, x - wide); c <= Math.min(px1, x + wide); c++) if (key(c, y) !== k) return false
     return true
   }
-  /** Ink at (c, r) that runs at least three pixels up and down, on a row that is not one colour. */
+  // A column inked over most of the plot in one colour is a line (a vertical grid line, a session
+  // break), not a candle; a candle that stands on it shows in its own colour. -1: no line.
+  const lineCols = new Map<number, number>()
+  const lineKey = (c: number): number => {
+    let line = lineCols.get(c)
+    if (line === undefined) {
+      const seen = new Map<number, number>()
+      let rows = 0
+      for (let y = py0; y <= py1; y += 4, rows++) {
+        if (!ink(c, y)) continue
+        const k = key(c, y)
+        seen.set(k, (seen.get(k) ?? 0) + 1)
+      }
+      line = -1
+      for (const [k, n] of seen) if (n > 0.6 * rows) line = k
+      lineCols.set(c, line)
+    }
+    return line
+  }
+  /** How many pixels of ink run along row r through c, up to `limit`. */
+  const across = (c: number, r: number, limit: number): number => {
+    let run = 1
+    for (let x = c - 1; run <= limit && ink(x, r); x--) run++
+    for (let x = c + 1; run <= limit && ink(x, r); x++) run++
+    return run
+  }
+  /**
+   * Ink at (c, r) that belongs to a candle: it runs at least three pixels up and down, or it is a
+   * short body (a candle of one tick is a pixel or two high) no wider than a candle; and its row
+   * is not one colour (a horizontal line, a zone's fill and a grid line are) and it is not part of a vertical line.
+   */
   const upright = (c: number, r: number): boolean => {
     if (!ink(c, r)) return false
     let run = 1
     for (let y = r - 1; run < 3 && ink(c, y); y--) run++
     for (let y = r + 1; run < 3 && ink(c, y); y++) run++
-    return run >= 3 && !flat(c, r)
+    if (run < 3 && across(c, r, wide) > Math.max(3, 1.2 * (spacing ?? 6))) return false
+    return !flat(c, r) && key(c, r) !== lineKey(c)
   }
   const on = (x: number, y: number): boolean => {
     const row = Math.floor(y)

@@ -4,7 +4,7 @@
  * step that leaves doubt ends in a refusal with its reason, never in a guess.
  */
 import type { Hundredths } from '../types'
-import { BAR_MINUTES, barMinutes, candleLattice, candleTest, columnProfile, profileStart } from './candles'
+import { BAR_MINUTES, barMinutes, candleLattice, candleTest, columnProfile, inkProfile, profileStart } from './candles'
 import { findTimeScale, type TimeScale } from './clock'
 import { readLabel, type Label } from './labels'
 import { refit } from './lattice'
@@ -13,10 +13,6 @@ import { findPriceScales, type PriceScale } from './price'
 import { findWords, toGrey, type Word } from './scan'
 import { MIN_CONFIDENCE, type ChartFit, type ChartHints, type ChartImage, type ChartReading, type ChartRefusal, type FillPoint } from './types'
 
-// DEBUG-BEGIN
-const dbg = (...a: unknown[]): void => { if ((globalThis as { __chartDebug?: boolean }).__chartDebug) console.log(...a) }
-const now = (): number => performance.now()
-// DEBUG-END
 const MINUTE = 60_000
 const DAY = 1440
 
@@ -47,11 +43,8 @@ function refused(refusal: ChartRefusal, seen: Partial<ChartReading> = {}): Chart
 export function readChart(image: ChartImage, hints: ChartHints): ChartReading {
   const { width, height } = image
   if (!(width >= 160 && height >= 120) || image.data.length < width * height * 4) return refused('no-price-scale')
-  const T0 = now() // DEBUG
   const grey = toGrey(image)
-  const T1 = now() // DEBUG
   const words = findWords(grey)
-  dbg('grey', T1 - T0, 'words', now() - T1, words?.length) // DEBUG
   if (words === null) return refused('no-price-scale')
   const read = new Map<Word, Label | null>()
   const labelOf = (word: Word): Label | null => {
@@ -66,7 +59,6 @@ export function readChart(image: ChartImage, hints: ChartHints): ChartReading {
 
   // ---- the price scale: of all columns that decode, the one whose pane holds the most fills.
   const scales = findPriceScales(words, labelOf, fills.map(f => f.price))
-  dbg('price scales', now() - T0, scales.map(s => ({ n: s.total, agree: s.agree, margin: s.margin, top: s.top, step: s.step, worst: s.worst, x0: s.x0, origin: s.origin, pitch: s.pitch }))) // DEBUG
   let chosen: { scale: PriceScale; rows: ReturnType<typeof paneRows>; held: number } | null = null
   for (const scale of scales) {
     const rows = paneRows(grey, scale)
@@ -86,7 +78,6 @@ export function readChart(image: ChartImage, hints: ChartHints): ChartReading {
 
   // ---- the time scale: the first row under the price labels that reads as times of day.
   const time: TimeScale | null = findTimeScale(words, labelOf, lastLabel.bottom, scale.x0)
-  dbg('time', now() - T0, time && { n: time.total, agree: time.agree, margin: time.margin, first: time.first, step: time.stepMin, worst: time.worst, origin: time.origin, pitch: time.pitch }) // DEBUG
   if (time === null) return refused('no-time-scale', { price })
   const firstMin = (time.first + time.steps[0]! * time.stepMin) % DAY
   const lastMin = (time.first + time.steps[time.steps.length - 1]! * time.stepMin) % DAY
@@ -102,7 +93,6 @@ export function readChart(image: ChartImage, hints: ChartHints): ChartReading {
   plot.x1 = plotRight(grey, scale, plot.y0, plot.y1)
   if (plot.x1 - plot.x0 < 80 || plot.y1 - plot.y0 < 60 || firstLabel.cy < plot.y0 || lastLabel.cy > plot.y1) return refused('not-sure', seen)
 
-  dbg('t plot', now() - T0) // DEBUG
   // ---- the grid, when shown, says the labels' places to the pixel.
   const band = Math.min(80, Math.floor((plot.x1 - plot.x0) / 4))
   const rowsOfLabels = scale.steps.map(k => scale.origin + k * scale.pitch)
@@ -122,14 +112,11 @@ export function readChart(image: ChartImage, hints: ChartHints): ChartReading {
     ;({ origin, pitch } = refit(at.map(a => a.line), at.map(a => a.step)))
   }
 
-  dbg('t grid', now() - T0) // DEBUG
   // ---- the candles: how long one is, and where exactly their centres stand.
   const pxPerMinute = pitch / time.stepMin
   const profile = columnProfile(grey, plot)
-  dbg('t profile', now() - T0) // DEBUG
-  const bar = barMinutes(profile, pxPerMinute)
-  dbg('t bar', now() - T0) // DEBUG
   // A label always stands under a candle, so the labels' step is a whole number of candles.
+  const bar = barMinutes(profile, pxPerMinute, minutes => time.stepMin % minutes === 0, inkProfile(grey, plot))
   const barMin = bar !== null && BAR_MINUTES.includes(bar.minutes) && time.stepMin % bar.minutes === 0 ? bar.minutes : null
   let spacing = barMin === null ? null : barMin * pxPerMinute
   if (barMin !== null) {
@@ -142,7 +129,6 @@ export function readChart(image: ChartImage, hints: ChartHints): ChartReading {
     }
   }
   const pxPerMin = pitch / time.stepMin
-  dbg('plot', plot, 'hGrid', hGrid, 'vGrid', vGrid, 'bar', bar, 'spacing', spacing, 'origin', time.origin, '->', origin, now() - T0) // DEBUG
   // ---- the clock: on the right one the fills sit on candles.
   const day = dayStart(hints.date)
   if (day === null || hints.offsets.length === 0) return refused('not-sure', seen)
@@ -184,7 +170,6 @@ export function readChart(image: ChartImage, hints: ChartHints): ChartReading {
     if (!Number.isFinite(offset)) continue
     for (const dayShift of shifts) {
       const tried = tryClock(offset, dayShift)
-      dbg('clock', offset, dayShift, tried, 'lastCandle', lastCandle) // DEBUG
       if (clock === null || tried.on > clock.on || (tried.on === clock.on && clock.on === 0 && tried.covered > clock.covered)) clock = tried
     }
     if (fills.length === 0) break
@@ -200,7 +185,6 @@ export function readChart(image: ChartImage, hints: ChartHints): ChartReading {
   const enoughLabels = scale.agree >= (strict ? 5 : 4) && time.agree >= (strict ? 4 : 3)
   const fillGrade = strict ? 1 : clock.on === 0 ? 0 : grade(clock.on / Math.max(1, clock.expected), 0, 0.8, 1)
   const confidence = Math.max(0, Math.min(scaleGrade(scale, 1), scaleGrade(time, 2), fillGrade, enoughLabels ? 1 : 0.5))
-  dbg('grades', scaleGrade(scale, 1), scaleGrade(time, 2), fillGrade, now() - T0) // DEBUG
   if (confidence < MIN_CONFIDENCE) return refused('not-sure', { ...seen, ...counts, confidence })
 
   const k0 = scale.steps[0]!

@@ -40,6 +40,8 @@ export interface Cell {
 export interface Span {
   /** Its glyphs when it is taken as 1, 2, 3 or 4 of them (cut at its weakest columns); null where its width rules that out. */
   cuts: Array<Cell[] | null>
+  /** Other cuttings worth trying: a point or comma that touches a digit, cut off where its low ink ends. */
+  extra: Cell[][]
 }
 
 export interface Label {
@@ -52,6 +54,8 @@ export interface Label {
   /** The glyphs of its likeliest cutting, and the best character of each, in order. */
   cells: Cell[]
   text: string
+  /** The likeliest few readings, best first (text is the first): the scales are decoded from all of them. */
+  texts: string[]
   /** The rows of its digits (inclusive) and their centre, continuous. */
   top: number
   bottom: number
@@ -66,6 +70,9 @@ interface Templates {
   /** fonts x chars x CELL, each zero-mean and of length 1. */
   shapes: Float32Array
   fonts: number
+  aspects: Float32Array
+  heights: Float32Array
+  tops: Float32Array
 }
 
 let baked: Templates | null = null
@@ -82,7 +89,19 @@ function templates(): Templates {
       unit(shapes, at)
     }
   }
-  baked = { shapes, fonts }
+  // Each shape's proportions as baked: log of width over height, height and top as shares of the digits.
+  const aspects = new Float32Array(fonts * N_CHARS)
+  const heights = new Float32Array(fonts * N_CHARS)
+  const tops = new Float32Array(fonts * N_CHARS)
+  for (let f = 0; f < fonts; f++) {
+    for (let c = 0; c < N_CHARS; c++) {
+      const box = BOXES[f]![c]!
+      aspects[f * N_CHARS + c] = Math.log(box[0]! / 100)
+      heights[f * N_CHARS + c] = box[1]! / 100
+      tops[f * N_CHARS + c] = box[2]! / 100
+    }
+  }
+  baked = { shapes, fonts, aspects, heights, tops }
   return baked
 }
 
@@ -137,25 +156,47 @@ const scratch = new Float32Array(CELL)
 
 /** Scores of a full-height glyph against every shaped character: correlation, less what its proportions are off by. */
 function matchShape(ink: Float32Array, stride: number, x0: number, y0: number, w: number, h: number, relH: number, relTop: number, scores: Float32Array): void {
-  const { shapes, fonts } = templates()
+  const { shapes, fonts, aspects, heights, tops } = templates()
   normalise(ink, stride, x0, y0, w, h, scratch)
-  unit(scratch, 0)
+  // The shapes are zero-mean, so the correlation needs only the glyph's inked pixels: the dot
+  // product with the raw cell, divided by the cell's spread about its mean.
+  let mean = 0
+  for (let i = 0; i < CELL; i++) mean += scratch[i]!
+  mean /= CELL
+  let spread = 0
+  let n = 0
+  for (let i = 0; i < CELL; i++) {
+    const v = scratch[i]!
+    spread += (v - mean) * (v - mean)
+    if (v > 0) {
+      sparseAt[n] = i
+      sparseV[n++] = v
+    }
+  }
+  if (spread === 0) {
+    scores.fill(-1)
+    return
+  }
+  const inv = 1 / Math.sqrt(spread)
   const aspect = Math.log(w / h)
   for (let c = 0; c < N_CHARS; c++) {
     if (c === COMMA || c === POINT || c === DASH) continue
     let best = -1
     for (let f = 0; f < fonts; f++) {
-      const at = (f * N_CHARS + c) * CELL
+      const t = f * N_CHARS + c
+      const at = t * CELL
       let dot = 0
-      for (let i = 0; i < CELL; i++) dot += scratch[i]! * shapes[at + i]!
-      const box = BOXES[f]![c]!
+      for (let k = 0; k < n; k++) dot += sparseV[k]! * shapes[at + sparseAt[k]!]!
       // A wrong width, a wrong height or a wrong place on the line each cost: a colon is not a short 1.
-      const s = dot - 0.25 * Math.abs(aspect - Math.log(box[0]! / 100)) - 0.8 * Math.abs(relH - box[1]! / 100) - 0.8 * Math.abs(relTop - box[2]! / 100)
+      const s = dot * inv - 0.25 * Math.abs(aspect - aspects[t]!) - 0.8 * Math.abs(relH - heights[t]!) - 0.8 * Math.abs(relTop - tops[t]!)
       if (s > best) best = s
     }
     scores[c] = best
   }
 }
+
+const sparseAt = new Int32Array(CELL)
+const sparseV = new Float32Array(CELL)
 
 /** Scores of a mark by where it sits: a point stands on the foot of the digits, a comma hangs below it, a dash floats mid-height. */
 function matchMark(w: number, h: number, relTop: number, relBottom: number, scores: Float32Array): void {
@@ -170,17 +211,50 @@ function matchMark(w: number, h: number, relTop: number, relBottom: number, scor
   }
 }
 
+/** What a glyph must score to add to a reading, and what a cutting other than at the weakest columns costs (decode.ts weighs alike). */
+export const BASE = 0.5
+export const EXTRA_COST = 0.6
+const BEAM = 4
+
+/**
+ * The likeliest few texts of a label: every cutting of every span, each glyph read as its best
+ * character, kept to the best few at each span. A glyph adds its score less BASE, so a text is not
+ * favoured for having more glyphs.
+ */
+function readings(spans: readonly Span[]): string[] {
+  let beam: Array<{ text: string; score: number }> = [{ text: '', score: 0 }]
+  for (const span of spans) {
+    const options: Array<{ cells: Cell[]; cost: number }> = []
+    for (const cells of span.cuts) if (cells !== null) options.push({ cells, cost: 0 })
+    for (const cells of span.extra) options.push({ cells, cost: EXTRA_COST })
+    const next: Array<{ text: string; score: number }> = []
+    for (const partial of beam) {
+      for (const { cells, cost } of options) {
+        let text = partial.text
+        let score = partial.score - cost
+        for (const c of cells) {
+          text += c.scores[c.best]! > 0 ? CHARS[c.best] : '?'
+          score += c.scores[c.best]! - BASE
+        }
+        next.push({ text, score })
+      }
+    }
+    next.sort((p, q) => q.score - p.score)
+    beam = []
+    for (const r of next) if (beam.length < BEAM && !beam.some(b => b.text === r.text)) beam.push(r)
+  }
+  return beam.map(b => b.text)
+}
+
 /**
  * Reads a word as a label. Null when it has no clear ink (too faint, or nothing but background).
  */
 export function readLabel(grey: Grey, word: Word): Label | null {
   const { width, height, data } = grey
-  const x0 = Math.max(0, word.x0 - 3)
-  const x1 = Math.min(width - 1, word.x1 + 3)
+  let x0 = Math.max(0, word.x0 - 3)
+  let x1 = Math.min(width - 1, word.x1 + 3)
   const y0 = Math.max(0, word.y0 - 2)
   const y1 = Math.min(height - 1, word.y1 + 2)
-  const w = x1 - x0 + 1
-  const h = y1 - y0 + 1
 
   // The background is the most common brightness in the box (text never covers half of it).
   const hist = new Int32Array(256)
@@ -197,6 +271,18 @@ export function readLabel(grey: Grey, word: Word): Label | null {
   let contrast = 0
   for (let v = 0; v < 256; v++) if (hist[v]! > 0 && (v - bg) * sign > contrast) contrast = (v - bg) * sign
   if (contrast < 20) return null
+
+  // The scan joins glyphs by their edges; a thick stroke's far edge can be left out of the word
+  // (the flag of a bold 1). The box grows while its side column still holds ink.
+  const inkAt = (x: number): boolean => {
+    for (let y = y0; y <= y1; y++) if ((data[y * width + x]! - bg) * sign >= INK * contrast) return true
+    return false
+  }
+  const reach = word.bandBottom - word.bandTop + 1
+  while (x0 > 0 && word.x0 - x0 < reach && inkAt(x0)) x0--
+  while (x1 < width - 1 && x1 - word.x1 < reach && inkAt(x1)) x1++
+  const w = x1 - x0 + 1
+  const h = y1 - y0 + 1
 
   const ink = new Float32Array(w * h)
   for (let y = 0; y < h; y++) {
@@ -227,10 +313,10 @@ export function readLabel(grey: Grey, word: Word): Label | null {
   }
   if (bounds.length === 0) return null
 
-  const rowsOf = (a: number, b: number): [number, number] => {
+  const rowsOf = (a: number, b: number, from = 0): [number, number] => {
     let top = -1
     let bottom = -1
-    for (let y = 0; y < h; y++) {
+    for (let y = from; y < h; y++) {
       let on = false
       for (let x = a; x <= b && !on; x++) on = ink[y * w + x]! >= INK
       if (!on) continue
@@ -253,8 +339,19 @@ export function readLabel(grey: Grey, word: Word): Label | null {
   const digitH = bottom - top + 1
   if (digitH < 5) return null
 
-  const cellOf = (a: number, b: number): Cell | null => {
-    const [t, bt] = rowsOf(a, b)
+  // Cuttings share their pieces (every dip tried, every mark width): each piece is matched once.
+  const known = new Map<number, Cell | null>()
+  const cellOf = (a: number, b: number, from = 0): Cell | null => {
+    const id = (from * 4096 + a) * 4096 + b
+    let cell = known.get(id)
+    if (cell === undefined) {
+      cell = shapeOf(a, b, from)
+      known.set(id, cell)
+    }
+    return cell
+  }
+  const shapeOf = (a: number, b: number, from: number): Cell | null => {
+    const [t, bt] = rowsOf(a, b, from)
     if (t < 0) return null
     const cw = b - a + 1
     const ch = bt - t + 1
@@ -275,12 +372,47 @@ export function readLabel(grey: Grey, word: Word): Label | null {
     return cellOf(a, b)
   }
 
+  // A thousands separator may touch the digit before it (a 7's bar reaches over it): digits never
+  // hang below their foot, so columns with ink down there are a comma's, and are cut off as one.
+  const pieces: Array<{ a: number; b: number; mark: boolean }> = []
+  const foot = bottom + Math.max(1, Math.round(0.08 * digitH))
+  const low = Math.ceil(bottom - 0.35 * digitH)
+  const inkIn = (x: number, from: number, to: number): boolean => {
+    for (let y = Math.max(0, from); y <= Math.min(h - 1, to); y++) if (ink[y * w + x]! >= INK) return true
+    return false
+  }
+  for (const [a, b] of bounds) {
+    let ca = -1
+    for (let x = a; x <= b && ca < 0; x++) if (inkIn(x, foot + 1, h - 1)) ca = x
+    if (ca < 0) {
+      pieces.push({ a, b, mark: false })
+      continue
+    }
+    // The comma: from its tail rightwards while its head is there (low ink, and nothing at mid-height:
+    // a 7's bar may reach over it, a digit's body may not).
+    const mid = top + Math.ceil(0.3 * digitH)
+    let ce = ca
+    while (ce + 1 <= b && inkIn(ce + 1, low, foot) && !inkIn(ce + 1, mid, low - 1)) ce++
+    if (ca - a >= 0.3 * digitH) pieces.push({ a, b: ca - 1, mark: false })
+    pieces.push({ a: ca, b: ce, mark: true })
+    if (b - ce >= 0.3 * digitH) pieces.push({ a: ce + 1, b, mark: false })
+  }
+
   // Glyphs that touch make one wide span. How many it holds is not decided here: it is cut every
   // way its width allows (a digit is 0.4 to 0.85 of its height wide, an M up to 1.3), each time at
   // its weakest columns, and whoever reads the label says which cutting fits the text.
   const spans: Span[] = []
   const cells: Cell[] = []
-  for (const [a, b] of bounds) {
+  for (const { a, b, mark } of pieces) {
+    if (mark) {
+      // Read by its lower half only: a bar of the digit before may reach over it.
+      const cell = cellOf(a, b, low)
+      if (cell !== null) {
+        spans.push({ cuts: [[cell], null, null, null], extra: [] })
+        cells.push(cell)
+      }
+      continue
+    }
     const span = b - a + 1
     const cuts: Array<Cell[] | null> = []
     let likeliest: Cell[] | null = null
@@ -329,12 +461,33 @@ export function readLabel(grey: Grey, word: Word): Label | null {
         likeliest = pieces
       }
     }
+    // A mark touching a digit: columns at either side whose ink is all low (a point, a comma's head).
+    const extra: Cell[][] = []
+    const lowOnly = (x: number): boolean => inkIn(x, low, h - 1) && !inkIn(x, 0, low - 1)
+    let left = a
+    while (left <= b && lowOnly(left)) left++
+    let right = b
+    while (right >= a && lowOnly(right)) right--
+    const narrow = 0.45 * digitH
+    const rest = 0.3 * digitH
+    // Where the mark ends is not sure at small sizes (the low bowl of an 8 is low ink too): every width is tried.
+    for (let end = a; end < left && end - a + 1 <= narrow && b - end >= rest; end++) {
+      const mark = cellOf(a, end)
+      const glyph = trimmed(end + 1, b)
+      if (mark !== null && glyph !== null) extra.push([mark, glyph])
+    }
+    for (let start = b; start > right && b - start + 1 <= narrow && start - a >= rest; start--) {
+      const glyph = trimmed(a, start - 1)
+      const mark = cellOf(start, b)
+      if (mark !== null && glyph !== null) extra.push([glyph, mark])
+    }
     if (likeliest === null) continue
-    spans.push({ cuts })
+    spans.push({ cuts, extra })
     cells.push(...likeliest)
   }
-  const text = cells.map(c => (c.scores[c.best]! > 0 ? CHARS[c.best] : '?')).join('')
   if (cells.length === 0) return null
+  const texts = readings(spans)
+  const text = texts[0] ?? cells.map(c => (c.scores[c.best]! > 0 ? CHARS[c.best] : '?')).join('')
   // The digits' centre to a fraction of a pixel: text drawn between two rows covers its first and
   // last row only in part, and how dark those rows are says by how much.
   const cover = (y: number): number => {
@@ -358,6 +511,7 @@ export function readLabel(grey: Grey, word: Word): Label | null {
     spans,
     cells,
     text,
+    texts,
     top: y0 + top,
     bottom: y0 + bottom,
     cy: y0 + centreRow,
