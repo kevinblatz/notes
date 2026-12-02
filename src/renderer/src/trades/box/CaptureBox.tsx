@@ -10,8 +10,9 @@
  *   Enter    the words are saved first, always: the draft becomes today's trade "from your words".
  *            Then they are read once by the one-trade reader, exactly as before (box/reading.ts),
  *            and what they plainly say goes in as one undo step. Nothing of that is shown here:
- *            the box empties and answers with ONE line, "Saved to today · Open the day · Undo".
- *            The trade and its facts are on the day page.
+ *            the box empties and answers with ONE line, "Saved to today · Open the day · Undo"
+ *            (when his words name another day, that day: "Saved to Wed Nov 25"). The trade and
+ *            its facts are on the day page.
  *   Undo     (the button, or Ctrl+Z while the box is still empty) takes the whole step back: the
  *            entry leaves the journal and his words are in the box again, as the draft they were.
  *   a picture pasted or snapshot while the line shows goes onto the entry it has just saved.
@@ -34,7 +35,8 @@ import { imageFilesFrom } from '../../lib/images'
 import { loadSpelling } from '../../lib/spelling'
 import { announce, switchTab } from '../../state/actions'
 import { addShots, draftText, openDay, setBoxBusy, setBoxReceipt, setDraftText, submitDraft, undoEntryStep, updateDraft, updateEntry } from '../actions'
-import { useEntry } from '../select'
+import { day as dayText } from '../format'
+import { useEntry, useToday } from '../select'
 import { entryById, getTrades, useTrades } from '../store'
 import { ShotImage } from '../ui/ShotImage'
 import { filledLabel, planReading } from './reading'
@@ -58,6 +60,7 @@ interface Saved {
 
 const NOT_SAVED = 'That could not be saved yet. Your words are still here.'
 const TAKEN_BACK = 'Taken back. Your words are here again.'
+const NOT_UNDONE = 'That could not be taken back yet. It is still saved.'
 
 export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   const field = useRef<HTMLTextAreaElement>(null)
@@ -65,6 +68,8 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   const working = useRef(false)
   /** Enter came again while the first was being handled: it runs once that one is finished. */
   const enterAgain = useRef(false)
+  /** Undo came while the words were still being read: it runs once they are, so it takes the reading back too. */
+  const undoAfter = useRef(false)
 
   const [text, setText] = useState(draftText)
   const [busy, setBusy] = useState(false)
@@ -75,16 +80,20 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   const draft = useTrades((s) => s.draft)
   const entries = useTrades((s) => s.entries)
   const entry = useEntry(saved?.id ?? null)
+  const today = useToday()
   const savedRef = useRef(saved)
   savedRef.current = saved
 
   const storedDraft = draft?.data.rawText ?? ''
   // The draft changed elsewhere (it arrived with the journal, or was saved as an entry from
-  // another place): show it, unless he is typing here or an Enter is being handled.
+  // another place): show it, unless he is typing here or an Enter is being handled. A box opened
+  // before the journal was there is focused already: while it is still empty, the words he left
+  // unsent last time come into it, so the next key adds to them and never writes over them.
   useEffect(() => {
     if (working.current) return
     const element = field.current
-    if (element && document.activeElement !== element && element.value !== draftText()) setText(draftText())
+    if (!element || element.value === draftText()) return
+    if (document.activeElement !== element || element.value === '') setText(draftText())
   }, [loaded, storedDraft, entries])
 
   // The entry the line answers for left the journal (moved to Trash elsewhere): nothing to answer for.
@@ -115,7 +124,11 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
     []
   )
 
-  const finish = useCallback((): void => onDone(), [onDone])
+  /** He is finished: Enter on an empty box, Esc. Spaces alone are nothing to keep. */
+  const finish = useCallback((): void => {
+    if ((field.current?.value ?? '').trim() === '') setDraftText('')
+    onDone()
+  }, [onDone])
   useEscape(true, finish)
 
   /** Read his words into the entry they were saved as: the one-trade reader, unchanged. Resolves the fill's undo label. */
@@ -167,6 +180,13 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
         setBusy(false)
         // A snapshot that came meanwhile goes onto the entry just saved.
         setBoxBusy(variant, false, savedRef.current?.id ?? null)
+        if (undoAfter.current) {
+          // An Enter pressed after that Undo was for the words now back in the box: it is his to press again.
+          undoAfter.current = false
+          enterAgain.current = false
+          void undoRef.current()
+          return
+        }
         if (!enterAgain.current) return
         enterAgain.current = false
         onEnterRef.current()
@@ -191,7 +211,12 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   /** The whole step back: the entry is the draft again, with his words in the box. */
   const undo = async (): Promise<void> => {
     const answer = savedRef.current
-    if (!answer || working.current || !entryById(answer.id)) return
+    if (!answer) return
+    if (working.current) {
+      undoAfter.current = true
+      return
+    }
+    if (!entryById(answer.id)) return
     // New words are in the box already: they are the draft now, and the saved entry stays saved.
     if (getTrades().draft || draftText() !== '') return
     setSaved(null)
@@ -199,7 +224,9 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
     if (answer.fill) await undoEntryStep(answer.id, answer.fill)
     const ok = await updateEntry(answer.id, () => ({ ...answer.before, draft: true }))
     if (!ok) {
-      setNote(NOT_SAVED)
+      // Nothing changed: the trade is still saved, and the line still answers for it.
+      setSaved(answer)
+      setNote(NOT_UNDONE)
       return
     }
     setText(draftText())
@@ -208,11 +235,16 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
     field.current?.focus({ preventScroll: true })
   }
 
+  const undoRef = useRef(undo)
+  undoRef.current = undo
+
   const openTheDay = async (): Promise<void> => {
     const answer = savedRef.current
     if (!answer) return
+    // The day the trade is on now: his words may have named another one than today.
+    const day = entryById(answer.id)?.data.day ?? answer.day
     finish()
-    if (await switchTab('trades')) openDay(answer.day)
+    if (await switchTab('trades')) openDay(day)
   }
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>): void => {
@@ -247,7 +279,8 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
     field.current?.focus({ preventScroll: true })
   }
 
-  const status = note ?? (busy && !saved ? 'Saving…' : saved ? 'Saved to today' : '')
+  const savedDay = entry?.data.day ?? saved?.day ?? today
+  const status = note ?? (busy && !saved ? 'Saving…' : saved ? `Saved to ${savedDay === today ? 'today' : dayText(savedDay, today)}` : '')
   return (
     <div className={`capture-box is-${variant}${saved ? ' has-saved' : ''}`} data-testid="capture-box" data-variant={variant} data-saved={saved?.id} onPaste={onPaste}>
       <SpellTextArea
@@ -284,7 +317,7 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
       ) : null}
       {/* The one line. Always in the page, so what it comes to say is read out. */}
       <div className={`box-answer${status === '' ? ' is-empty' : ''}`} data-testid="box-answer">
-        <span id="box-status" className={`box-status${note === NOT_SAVED ? ' is-note' : ''}${saved && !note ? ' is-saved' : ''}`} role="status" data-testid="box-status">
+        <span id="box-status" className={`box-status${note === NOT_SAVED || note === NOT_UNDONE ? ' is-note' : ''}${saved && !note ? ' is-saved' : ''}`} role="status" data-testid="box-status">
           {saved && !note ? <Check size={14} strokeWidth={2.4} aria-hidden="true" /> : null}
           {status}
         </span>

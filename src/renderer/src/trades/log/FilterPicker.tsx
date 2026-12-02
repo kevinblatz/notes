@@ -52,8 +52,8 @@ function useChoosableFacets(): Facet[] {
 }
 
 const EXTRA_DIMENSIONS: readonly Dimension[] = ['starred']
-/** "Not starred" is what "Is not" says: only the star itself is offered. */
-const offered = (facets: Facet[]): Facet[] => facets.filter((facet) => !(facet.dim === 'starred' && facet.key === 'no'))
+/** "Not starred" is what "Is not" says: only the star itself is offered, in words (query.ts labels it "yes"). */
+const offered = (facets: Facet[]): Facet[] => facets.filter((facet) => !(facet.dim === 'starred' && facet.key === 'no')).map((facet) => (facet.dim === 'starred' ? { ...facet, label: 'Starred trades' } : facet))
 
 export function FilterPicker({ anchor, onClose }: { anchor: HTMLElement | null; onClose: () => void }) {
   const facets = useChoosableFacets()

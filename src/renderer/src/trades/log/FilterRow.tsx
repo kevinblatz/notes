@@ -20,6 +20,8 @@ export function FilterRow({ tagsApart = false }: { tagsApart?: boolean }) {
   const shown = filters.map((filter, index) => ({ filter, index })).filter(({ filter }) => !(tagsApart && isTagFilter(filter)))
   if (shown.length === 0) return null
   const text = (filter: Filter): string => {
+    // The star says itself: "Starred", "Not starred" (not "Starred: yes").
+    if (filter.dim === 'starred' && filter.values.length === 1) return (filter.values[0] === 'yes') !== filter.not ? 'Starred' : 'Not starred'
     const values = filter.values.map((key) => labelOf(filter.dim, key, ctx)).join(' or ')
     return `${dimensionName(filter.dim)}: ${filter.not ? 'not ' : ''}${values}`
   }

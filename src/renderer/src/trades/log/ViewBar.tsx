@@ -186,8 +186,10 @@ function MoreMenu() {
   const button = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState<MoreOpen>(null)
   const group = useArrangement().group
+  // The saved view showing is named here, quietly: the list itself never wears a title.
+  const viewName = useTrades((s) => s.config.views.find((view) => view.id === s.config.ui.activeViewId)?.name)
   const entries: MenuEntry[] = [
-    { label: 'Saved views…', icon: <Bookmark size={15} />, onSelect: () => setOpen('views') },
+    { label: 'Saved views…', icon: <Bookmark size={15} />, hint: viewName, onSelect: () => setOpen('views') },
     { label: 'Group by…', icon: <Rows4 size={15} />, hint: group === null ? 'None' : dimensionName(group), onSelect: () => setOpen('group') },
     { label: 'Columns…', icon: <Columns3 size={15} />, onSelect: () => setOpen('columns') },
     { kind: 'separator' },

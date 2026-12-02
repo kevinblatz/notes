@@ -164,7 +164,8 @@ export function fitColumns(width: number, chosen: readonly ColumnKey[] | null, u
     columns,
     name: shown.has('name'),
     result,
-    template: [...before.map(track), 'minmax(0, 1fr)', ...after.map(track), ...figures.map(track), `${MARK_WIDTH}px`].join(' '),
+    // The name keeps the room it was fitted with: a long list of confluences gives way to it, not the other way round.
+    template: [...before.map(track), shown.has('name') ? `minmax(${COLUMNS.name.min}px, 1fr)` : 'minmax(0, 1fr)', ...after.map(track), ...figures.map(track), `${MARK_WIDTH}px`].join(' '),
     line,
     spacer,
     wordsFrom: over.length > 0 ? line[over[0]!]! : spacer,
@@ -339,6 +340,9 @@ export function windowOf(items: readonly LogItem[], from: number, to: number): [
   }
   return [first, low]
 }
+
+/** Under this width a heading says only how many trades it holds: the tally would be cut in half. */
+export const COMPACT_BELOW = 520
 
 /** Lists this short are drawn whole: nothing is gained by leaving rows out. */
 export const WINDOW_FROM = 120

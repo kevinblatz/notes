@@ -61,6 +61,8 @@ describe('columns', () => {
     const mid = fitColumns(950, null, 'money', true)
     expect(mid.columns).toEqual(['star', 'time', 'side', 'size', 'in', 'out', 'confluences', 'name', 'r', 'net'])
     expect(mid.name).toBe(true)
+    // The name keeps the room it was fitted with.
+    expect(mid.template).toContain('minmax(110px, 1fr)')
     expect(fitColumns(1400, null, 'money', true).columns).toEqual(['star', 'time', 'side', 'size', 'in', 'out', 'confluences', 'name', 'r', 'net'])
   })
 

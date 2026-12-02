@@ -27,7 +27,7 @@ import { useAllEntries, useArrangement, useLens, useLogRows, useQueryContext, us
 import { useTrades } from '../store'
 import { Money } from '../ui/Money'
 import { Num } from '../ui/Num'
-import { fitColumns, findStop, layoutTable, layoutTiles, ROW_HEIGHT, tileColumns, tileHeight, TILE_GAP, windowOf, WINDOW_FROM, type Layout, type LogItem } from './arrange'
+import { COMPACT_BELOW, fitColumns, findStop, layoutTable, layoutTiles, ROW_HEIGHT, tileColumns, tileHeight, TILE_GAP, windowOf, WINDOW_FROM, type Layout, type LogItem } from './arrange'
 import { holds } from './facts'
 import { FilterRow } from './FilterRow'
 import { GroupRow, stopId, TableHead, TableRow } from './LogTable'
@@ -217,7 +217,7 @@ export function LogView() {
     const groupKey = item.group?.key ?? null
     const own = groupKey === null ? ctx : (contexts.get(groupKey) ?? ctx)
     if (item.kind === 'group') {
-      return <GroupRow key={item.key} group={item.group} dim={dim ?? 'day'} unit={unit} today={ctx.today} figureLine={pictures ? null : figureLine} rowIndex={pictures ? undefined : first + index + 2} tabbable={stop ? stop.group === item.group.key : first + index === 0} plain={pictures} />
+      return <GroupRow key={item.key} group={item.group} dim={dim ?? 'day'} unit={unit} today={ctx.today} figureLine={pictures ? null : figureLine} rowIndex={pictures ? undefined : first + index + 2} tabbable={stop ? stop.group === item.group.key : first + index === 0} plain={pictures} compact={view.width < COMPACT_BELOW} />
     }
     if (item.kind === 'row') {
       return <TableRow key={item.key} entry={item.entry} group={groupKey} ctx={own} fit={fit} unit={unit} selected={stop?.id === item.entry.id && stop.group === groupKey} rowIndex={first + index + 2} />
@@ -251,7 +251,7 @@ export function LogView() {
                   </span>
                 ) : null}
                 <span className="log-summary-text" data-testid="log-summary-text">
-                  {held.text}
+                  {grouping?.overlapping ? held.text.split(' · ')[0] : held.text}
                 </span>
               </p>
               {grouping?.overlapping ? (

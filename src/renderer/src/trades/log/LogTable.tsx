@@ -91,6 +91,8 @@ export interface GroupRowProps {
   figureLine: number | null
   /** In the pictures layout the heading is not a row of a grid. */
   plain?: boolean
+  /** A narrow window: only how many trades, so nothing is cut in half. */
+  compact?: boolean
   rowIndex?: number
   /** The selection is in this group: its heading is the one Tab reaches. */
   tabbable: boolean
@@ -100,14 +102,16 @@ export interface GroupRowProps {
  * A heading: what the group is, how many trades and how they went, and what they made, set
  * right above the money of its rows. A day's heading is the way to that day's page.
  */
-export const GroupRow = memo(function GroupRow({ group, dim, unit, today, figureLine, rowIndex, tabbable, plain = false }: GroupRowProps) {
+export const GroupRow = memo(function GroupRow({ group, dim, unit, today, figureLine, rowIndex, tabbable, plain = false, compact = false }: GroupRowProps) {
   const label = dim === 'day' && group.key === today ? `Today · ${group.label}` : group.label
   const held = holds(group.summary, unit)
   const onGrid = figureLine !== null
   const text = (
     <>
       <span className="log-group-label">{label}</span>
-      <span className="log-group-summary">{held.text}</span>
+      <span className="log-group-summary" title={held.text}>
+        {compact ? held.text.split(' · ')[0] : held.text}
+      </span>
     </>
   )
   return (

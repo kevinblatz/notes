@@ -4,7 +4,7 @@
  * stays his). "Save this view…" names what is showing. One of his own, while it is the view
  * showing, can be renamed or removed here; removing offers Undo and changes nothing on screen.
  */
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { SavedView } from '@shared/trades/types'
 import { MenuList, Popover, type MenuEntry } from '../../components/ui'
 import { newId } from '../../lib/ids'
@@ -27,17 +27,12 @@ export function SavedViewMenu({ anchor, onClose }: { anchor: HTMLElement | null;
   const button = useRef(anchor)
   button.current = anchor
   const name = useRef<HTMLInputElement>(null)
-  type Open = 'menu' | 'save' | 'rename' | null
-  const [open, setOpenState] = useState<Open>('menu')
-  // The value as it is this instant: a menu item sets it and the menu's own closing reads it straight after.
-  const openNow = useRef<Open>('menu')
+  const [open, setOpen] = useState<'menu' | 'save' | 'rename' | null>('menu')
   // Closed for good (a view chosen, Esc, a click outside): the list's menu takes this panel away.
-  const setOpen = (next: Open | ((now: Open) => Open)): void => {
-    const value = typeof next === 'function' ? next(openNow.current) : next
-    openNow.current = value
-    setOpenState(value)
-    if (value === null) onClose()
-  }
+  // (An item that swaps the menu for the name box closes the menu and opens the box in one step, so `open` never rests on null then.)
+  useEffect(() => {
+    if (open === null) onClose()
+  }, [open, onClose])
   const active = views.find((view) => view.id === activeId) ?? null
   const own = views.filter((view) => !view.builtIn)
 
