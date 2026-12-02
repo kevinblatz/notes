@@ -22,6 +22,9 @@ export interface Verdict {
 const FLOOR = 0.35
 const SLACK = 0.2
 
+/** What a cutting of a span other than at its weakest columns costs (about one doubtful glyph). */
+const EXTRA_COST = 0.6
+
 const cellFits = (cell: Cell, at: number): boolean => at >= 0 && cell.scores[at]! >= FLOOR && cell.scores[at]! >= cell.scores[cell.best]! - SLACK
 
 /**
@@ -46,10 +49,13 @@ export function matchText(label: Label, text: string): { sum: number; ok: boolea
     nextSum.fill(NaN)
     for (let j = 0; j < n; j++) {
       if (Number.isNaN(sum[j]!)) continue
-      for (let k = 1; k <= CUTS && j + k <= n; k++) {
-        const cells = span.cuts[k - 1]
+      for (let option = 0; option < CUTS + span.extra.length; option++) {
+        const cells = option < CUTS ? span.cuts[option] : span.extra[option - CUTS]
         if (cells === null || cells === undefined) continue
-        let total = sum[j]!
+        const k = cells.length
+        if (j + k > n) continue
+        // Another cutting costs a little: it adds a glyph, and every glyph adds to the sum.
+        let total = sum[j]! - (option < CUTS ? 0 : EXTRA_COST)
         let fits = ok[j]!
         for (let c = 0; c < k; c++) {
           const ch = at[j + c]!

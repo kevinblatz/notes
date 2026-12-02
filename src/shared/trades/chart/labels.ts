@@ -40,6 +40,8 @@ export interface Cell {
 export interface Span {
   /** Its glyphs when it is taken as 1, 2, 3 or 4 of them (cut at its weakest columns); null where its width rules that out. */
   cuts: Array<Cell[] | null>
+  /** Other cuttings worth trying: a point or comma that touches a digit, cut off where its low ink ends. */
+  extra: Cell[][]
 }
 
 export interface Label {
@@ -309,7 +311,7 @@ export function readLabel(grey: Grey, word: Word): Label | null {
       // Read by its lower half only: a bar of the digit before may reach over it.
       const cell = cellOf(a, b, low)
       if (cell !== null) {
-        spans.push({ cuts: [[cell], null, null, null] })
+        spans.push({ cuts: [[cell], null, null, null], extra: [] })
         cells.push(cell)
       }
       continue
@@ -362,8 +364,27 @@ export function readLabel(grey: Grey, word: Word): Label | null {
         likeliest = pieces
       }
     }
+    // A mark touching a digit: columns at either side whose ink is all low (a point, a comma's head).
+    const extra: Cell[][] = []
+    const lowOnly = (x: number): boolean => inkIn(x, low, h - 1) && !inkIn(x, 0, low - 1)
+    let left = a
+    while (left <= b && lowOnly(left)) left++
+    let right = b
+    while (right >= a && lowOnly(right)) right--
+    const narrow = 0.45 * digitH
+    const rest = 0.3 * digitH
+    if (left > a && left - a <= narrow && b - left + 1 >= rest) {
+      const mark = cellOf(a, left - 1)
+      const glyph = trimmed(left, b)
+      if (mark !== null && glyph !== null) extra.push([mark, glyph])
+    }
+    if (right < b && b - right <= narrow && right - a + 1 >= rest) {
+      const glyph = trimmed(a, right)
+      const mark = cellOf(right + 1, b)
+      if (mark !== null && glyph !== null) extra.push([glyph, mark])
+    }
     if (likeliest === null) continue
-    spans.push({ cuts })
+    spans.push({ cuts, extra })
     cells.push(...likeliest)
   }
   const text = cells.map(c => (c.scores[c.best]! > 0 ? CHARS[c.best] : '?')).join('')
