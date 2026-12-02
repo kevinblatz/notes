@@ -251,7 +251,15 @@ function MoreMenu() {
   const [open, setOpen] = useState(false)
   const entries: MenuEntry[] = [
     // Straight to the file picker: the review sheet opens once there is a file to review.
-    { label: 'Import trades…', icon: <FileUp size={15} />, onSelect: () => picker.current?.click() },
+    {
+      label: 'Import trades…',
+      icon: <FileUp size={15} />,
+      onSelect: () => {
+        // The keyboard goes back to "⋯" first: that is where it returns when the sheet closes.
+        button.current?.focus({ preventScroll: true })
+        picker.current?.click()
+      }
+    },
     { label: 'Journal setup', icon: <Settings2 size={15} />, onSelect: () => openSetup('accounts') },
     {
       label: 'Export CSV',
@@ -468,7 +476,8 @@ export default function TradesRoot({ hidden }: { hidden: boolean }) {
           {/* The Log draws its chips under its own view bar, by "+ Filter". */}
           {view === 'log' ? null : <FilterRow />}
           <div className="trades-view" id="trades-view" role="tabpanel" aria-labelledby={`trades-tab-${view}`}>
-            {view === 'calendar' && !hidden ? <DownloadsLine /> : null}
+            {/* On the calendar; with the day's page open the line is on that page instead (PageLayer). */}
+            {view === 'calendar' && !hidden && !page ? <DownloadsLine /> : null}
             {view === 'log' ? <LogView /> : view === 'study' ? <StudyView /> : hidden ? null : view === 'calendar' ? <CalendarView /> : <StatsView />}
           </div>
           {page ? <PageLayer key={depth} page={page} hidden={hidden} /> : null}

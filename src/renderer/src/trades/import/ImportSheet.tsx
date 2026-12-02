@@ -153,6 +153,36 @@ function ClockLine() {
   )
 }
 
+/**
+ * A new account's name. The box is the browser's own (typing never redraws it); until he types a
+ * name of his own it follows the kind and the firm, and emptied it goes back to doing so.
+ */
+function NameBox({ account, typed, onName }: { account: NewAccount; typed: boolean; onName: (text: string) => void }) {
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const element = input.current
+    if (element && !typed && document.activeElement !== element && element.value !== account.prefilled) element.value = account.prefilled
+  }, [account.prefilled, typed])
+  return (
+    <input
+      ref={input}
+      type="text"
+      className="setup-input import-account-name"
+      defaultValue={account.name}
+      placeholder={account.prefilled}
+      maxLength={80}
+      autoComplete="off"
+      spellCheck={false}
+      aria-label={`Name for ${account.platform}`}
+      data-testid="import-account-name"
+      onInput={(event) => onName(event.currentTarget.value === account.prefilled ? '' : event.currentTarget.value)}
+      onBlur={(event) => {
+        if (event.currentTarget.value.trim() === '') event.currentTarget.value = account.prefilled
+      }}
+    />
+  )
+}
+
 function NewAccounts({ accounts, choices, change }: { accounts: NewAccount[]; choices: Choices; change: (patch: Partial<Choices>) => void }) {
   if (accounts.length === 0) return null
   const n = accounts.length
@@ -168,23 +198,9 @@ function NewAccounts({ accounts, choices, change }: { accounts: NewAccount[]; ch
       <h2 id="import-accounts-title">{n === 1 ? 'The account in this file is new' : `${n} accounts in this file are new`}</h2>
       <ul className="import-accounts">
         {accounts.map((account) => {
-          const typed = choices.names[platformName(account.platform)] !== undefined
           return (
             <li key={account.id} className="import-account" data-testid="import-account">
-              <input
-                // Until he types a name of his own the box follows the kind and the firm.
-                key={typed ? 'typed' : account.prefilled}
-                type="text"
-                className="setup-input import-account-name"
-                defaultValue={account.name}
-                placeholder={account.prefilled}
-                maxLength={80}
-                autoComplete="off"
-                spellCheck={false}
-                aria-label={`Name for ${account.platform}`}
-                data-testid="import-account-name"
-                onInput={(event) => setName(account.platform, event.currentTarget.value === account.prefilled ? '' : event.currentTarget.value)}
-              />
+              <NameBox account={account} typed={choices.names[platformName(account.platform)] !== undefined} onName={(text) => setName(account.platform, text)} />
               <span className="import-account-platform" title={account.platform}>
                 {account.platform}
               </span>
@@ -315,8 +331,9 @@ function Lines({ review, showMoney, choices, change }: { review: Review; showMon
 }
 
 /** Each account's total as the file has it, and the sum. One account: the figure on top already says it. */
-function Totals({ review }: { review: Review }) {
-  if (review.totals.length < 2) return null
+function Totals({ review, showMoney }: { review: Review; showMoney: boolean }) {
+  // With results in R no dollar figure is drawn anywhere in the tab, and these rows are nothing else.
+  if (review.totals.length < 2 || !showMoney) return null
   return (
     <section className="import-section" aria-labelledby="import-totals-title" data-testid="import-totals">
       <h2 id="import-totals-title">Each account, as the file has it</h2>
@@ -419,7 +436,7 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
               <NewAccounts accounts={review.newAccounts} choices={choices} change={change} />
               <AlsoOnBoxes review={review} change={change} />
               <Lines review={review} showMoney={showMoney} choices={choices} change={change} />
-              <Totals review={review} />
+              <Totals review={review} showMoney={showMoney} />
             </>
           ) : (
             <AskForFile problems={read.problems} />
