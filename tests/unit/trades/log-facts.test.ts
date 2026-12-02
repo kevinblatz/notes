@@ -17,7 +17,7 @@ describe('row facts', () => {
 
   it('the day rebuild: the star, his name for the trade, the size, In and Out, and the colour of how it went', () => {
     const one = entry('rebuilt', { instrument: 'MES', direction: 'short', contracts: 2, entryPrice: 681_225, exitPrice: 680_400, r: 150, starredAt: 1_700_000_000_000, label: 'the clean sweep', legs: [money(8_250)] })
-    expect(rowFacts(one, contextFor([one], config))).toMatchObject({ starred: true, name: 'the clean sweep', size: '2 MES', priceIn: '6812.25', priceOut: '6804', outcome: 'win', tone: 'gain', hasFacts: true })
+    expect(rowFacts(one, contextFor([one], config))).toMatchObject({ starred: true, name: 'the clean sweep', size: '2 MES', priceIn: '6812.25', priceOut: '6804.00', outcome: 'win', tone: 'gain', hasFacts: true })
     const bare = entry('bare', { rawText: 'felt rushed all morning' })
     expect(rowFacts(bare, contextFor([bare], config))).toMatchObject({ starred: false, name: '', size: '', priceIn: '', priceOut: '', outcome: null, tone: null, hasFacts: false })
     // A size without a market, a market without a size, and a run's count of trades.

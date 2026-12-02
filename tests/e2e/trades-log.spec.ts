@@ -162,8 +162,8 @@ test('the default view: grouped by day with today first, each day with what it m
   // The prices in and out, as stored.
   const priced = entries.find((entry) => entry.data.entryPrice !== null && entry.data.exitPrice !== null)!
   const pricedRow = page.locator(`[data-testid="log-row"][data-id="${priced.id}"]`)
-  await expect(pricedRow.locator('.is-in')).toHaveText(String(priced.data.entryPrice! / 100))
-  await expect(pricedRow.locator('.is-out')).toHaveText(String(priced.data.exitPrice! / 100))
+  await expect(pricedRow.locator('.is-in')).toHaveText((priced.data.entryPrice! / 100).toFixed(2))
+  await expect(pricedRow.locator('.is-out')).toHaveText((priced.data.exitPrice! / 100).toFixed(2))
   // A run reads its count; something not taken says so and carries no mark; an entry with only words shows its first words.
   await expect(logRows(page).filter({ hasText: '×4' }).first()).toContainText('MNQ')
   await expect(logRows(page).filter({ hasText: 'Not taken' })).toHaveCount(2)
