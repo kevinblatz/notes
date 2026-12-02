@@ -136,6 +136,45 @@ describe('planDay', () => {
     expect([win!.entryPrice, win!.exitPrice, outcomeOf(win!)]).toEqual([665100, 665550, 'win'])
   })
 
+  it('never puts a size on a made trade’s legs: the trade’s own size decides, and with none no money is worked out', () => {
+    const { input, context } = journalOf(cut)
+    // The day's other trade: 8 on one account, 4 on the copy.
+    const other = entry('k1', { day: cut.day, instrument: 'MES', direction: 'long', contracts: 8, entryPrice: 671000, exitPrice: 671200, entryMin: 8 * 60 + 50, legs: [leg('k1-a', 'acct-eval-1', { contracts: 8 }), leg('k1-b', 'acct-pa-1', { contracts: 4 })] })
+    const text = 'short 10 at 6712.25 at 8:33 and bought back at 6711.50. then long at 6716.50 sold 6721.75'
+    const plan = planDay(readDay(text, [], context), text, { ...input, entries: [other] }, { now: NOW, newId: ids(), speller })
+    const [ten, unsaid] = plan.create
+    expect([ten!.contracts, unsaid!.contracts]).toEqual([10, null])
+    for (const made of [ten!, unsaid!]) expect(made.legs.map((one) => [one.accountId, one.contracts])).toEqual([['acct-eval-1', null], ['acct-pa-1', null]])
+    // 0.75 points on 10 MES; no size said: no money.
+    expect(legNet(ten!.legs[0]!, ten!)?.cents).toBe(3750)
+    expect(legNet(unsaid!.legs[0]!, unsaid!)).toBeNull()
+  })
+
+  it('gives the trades split out of an old run the run’s accounts, without its size', () => {
+    const { input, context } = journalOf(cut)
+    const run = entry('run1', { kind: 'run', day: cut.day, instrument: 'MES', contracts: 8, legs: [leg('run1-a', 'acct-eval-1', { contracts: 8, netCents: 54_000, netFrom: 'typed' })] })
+    const text = 'short 10 at 6712.25 at 8:33 and bought back at 6711.50. then long at 6716.50 sold 6721.75'
+    const plan = planDay(readDay(text, [], context), text, { ...input, entries: [], accountsFrom: run }, { now: NOW, newId: ids(), speller })
+    const [ten, unsaid] = plan.create
+    for (const made of [ten!, unsaid!]) expect(made.legs.map((one) => [one.accountId, one.contracts, one.netCents, one.netFrom, one.status])).toEqual([['acct-eval-1', null, null, null, 'taken']])
+    expect(legNet(ten!.legs[0]!, ten!)?.cents).toBe(3750)
+    expect(legNet(unsaid!.legs[0]!, unsaid!)).toBeNull()
+  })
+
+  it('makes one trade of a piece with one In and one Out, whatever "some scalps" says', () => {
+    const { input, context } = journalOf(cut)
+    const text = 'long 8 at 6700 at 8:40 sold at 6706.25 nice. then followed by some scalps after the sweep, bought shorts 8 at 6712.25. Bought at 6710.50. then 8:52 short 8 at 6711 stopped out 6714'
+    const plan = planDay(readDay(text, [], context), text, { ...input, entries: [] }, { now: NOW, newId: ids(), speller })
+    const trades = plan.create.filter((data) => data.kind !== 'day')
+    expect(trades.map((data) => [data.kind, data.direction, data.contracts, data.entryPrice, data.exitPrice])).toEqual([
+      ['trade', 'long', 8, 670000, 670625],
+      ['trade', 'short', 8, 671225, 671050],
+      ['trade', 'short', 8, 671100, 671400]
+    ])
+    expect(trades[1]!.origins.kind).toBeUndefined()
+    expect(legNet({ ...leg('x', null, { unnamed: { count: 1, kind: null, firm: null } }) }, trades[1]!)?.cents).toBe(7000)
+  })
+
   it('makes every trade from the words when the journal has none that day, on the journal\'s clock', () => {
     const other = CORPUS.find((day) => day.name.startsWith('he writes Chicago times'))!
     const { input, context } = journalOf(other)

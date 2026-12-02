@@ -17,9 +17,8 @@
  * (still in the box) can be placed again.
  */
 import { dayContextFor, dayTradesFor, planDay, readDay, type DayContext, type DayPlan, type WordTrade } from '@shared/trades/dayreader'
-import { setByHand } from '@shared/trades/reader/apply'
 import { computerZone } from '@shared/trades/time'
-import type { DayKey, Entry, EntryData, Leg } from '@shared/trades/types'
+import type { DayKey, Entry } from '@shared/trades/types'
 import { newId } from '../../lib/ids'
 import { loadSpelling } from '../../lib/spelling'
 import { appNow } from '../../state/store'
@@ -62,7 +61,7 @@ async function read(day: DayKey, text: string, state: TradesState, from: Entry |
   const market = from?.data.instrument ?? null
   const context: DayContext = market !== null && MARKETS.includes(market) ? { ...base, instrument: market as DayContext['instrument'] } : base
   const reading = readDay(text, dayTradesFor(entries, day, config), context)
-  const plan = planDay(reading, text, { entries, dayRecord: state.days[day] ?? null, config, context }, { now: appNow(), newId, speller })
+  const plan = planDay(reading, text, { entries, dayRecord: state.days[day] ?? null, config, context, accountsFrom: from }, { now: appNow(), newId, speller })
   const hadFile = entries.some((entry) => entry.data.day === day && entry.data.kind === 'trade' && !!entry.data.imported)
   return { plan, made: reading.made, hadFile }
 }
@@ -129,15 +128,6 @@ export type SplitResult =
   | { kind: 'no-trades' }
   | { kind: 'failed' }
 
-/** The run's accounts for a trade made from its words that has none: who took it and how big, no money typed. */
-function withRunAccounts(data: EntryData, run: Entry, state: TradesState): EntryData {
-  if (data.kind !== 'trade' || data.legs.length > 0) return data
-  const legs: Leg[] = run.data.legs
-    .filter((leg) => leg.status === 'taken')
-    .map((leg) => ({ id: newId(), accountId: leg.accountId, unnamed: leg.unnamed ? { ...leg.unnamed } : null, contracts: leg.contracts, instrument: leg.instrument, status: 'taken', netCents: null, netFrom: null, feesCents: null }))
-  return legs.length === 0 ? data : setByHand(data, 'legs', legs, state.config, { newId })
-}
-
 export async function splitRun(day: DayKey, runId: string): Promise<SplitResult> {
   const state = getTrades()
   const run = state.entries[runId]
@@ -148,7 +138,8 @@ export async function splitRun(day: DayKey, runId: string): Promise<SplitResult>
   if (made.some((trade) => trade.entry === null)) return { kind: 'no-trades' }
   // One step: the run goes to the Trash as its trades are made, and one Undo brings it back as they go.
   const batch = batchOf(plan)
-  const result = await applyBatch({ ...batch, create: plan.create.map((data) => withRunAccounts(data, run, state)), trash: [runId] }, SPLIT_LABEL)
+  // The trades made carry the run's accounts (planDay: accountsFrom), never its size.
+  const result = await applyBatch({ ...batch, trash: [runId] }, SPLIT_LABEL)
   if (!result.ok) {
     await undoBatchStep(SPLIT_LABEL)
     return { kind: 'failed' }

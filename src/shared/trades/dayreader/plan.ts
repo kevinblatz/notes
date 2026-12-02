@@ -3,7 +3,7 @@
  * the trades the journal does not have made from his words, and the day's own words and the
  * whole write-up onto the day record. Pure: the window hands the result to one batch (one Undo).
  */
-import { newEntryData, readInto, setByHand } from '../reader/apply'
+import { newEntryData, readInto, setByHand, takeBack } from '../reader/apply'
 import { readerContext } from '../reader/context'
 import type { Entry, EntryData, JournalConfig, Leg } from '../types'
 import type { DayPiece, DayPlan, DayPlanInput, DayPlanOptions, DayReading, WordTrade } from './types'
@@ -50,7 +50,7 @@ export function planDay(reading: DayReading, text: string, input: DayPlanInput, 
         forDay.push(piece.text)
         continue
       }
-      plan.create.push(numbersTell(read(entryFromWords(made, piece, input, options)), config, apply))
+      plan.create.push(numbersTell(oneTrade(read(entryFromWords(made, piece, input, options)), config, apply), config, apply))
       counts.made++
     }
   }
@@ -85,28 +85,41 @@ function numbersTell(data: EntryData, config: JournalConfig, apply: { newId: () 
   return told === data.outcome ? data : setByHand(data, 'outcome', null, config, apply)
 }
 
+/**
+ * A trade the day reader made is one trade: its piece has one In and one Out, whatever words such
+ * as "some scalps" make the one-trade reader take it for (a run of trades). That reading is taken
+ * back, the run's counts with it.
+ */
+function oneTrade(data: EntryData, config: JournalConfig, apply: { newId: () => string }): EntryData {
+  if (data.kind === 'trade') return data
+  const keys = new Set<string>()
+  for (const field of ['kind', 'tradeCount', 'winners', 'losers', 'breakevens'] as const) {
+    const origin = data.origins[field]
+    if (origin?.from === 'words') keys.add(origin.key)
+  }
+  let next = data
+  for (const key of keys) next = takeBack(next, key, config, apply)
+  return next.kind === 'trade' ? next : setByHand(next, 'kind', 'trade', config, apply)
+}
+
 /** A trade the journal does not have, from his words: the numbers are his own (no origin), nothing is carried over. */
 function entryFromWords(made: WordTrade, piece: DayPiece, input: DayPlanInput, options: DayPlanOptions): EntryData {
   const { config, context } = input
   const apply = { newId: options.newId }
   let data = newEntryData(options.now, config, null, apply)
   data = { ...data, draft: false, kind: 'trade', day: context.day, legs: [], contracts: null, origins: {}, rawText: piece.text }
-  // The accounts of the day's other trades, in shape: who took it and in what proportion, no money typed.
+  // The accounts of the day's other trades (else of the run these words are split from): who took
+  // it, no money typed and no size. The trade's own size decides each leg's; with no size said, no
+  // money is worked out rather than money at a size nobody said.
   const source = input.entries
     .filter((entry) => entry.deletedAt === null && !entry.data.draft && entry.data.kind === 'trade' && !entry.data.missed && entry.data.day === context.day && entry.data.legs.some((leg) => leg.status === 'taken'))
-    .sort((a, b) => (a.data.entryMin ?? 1440) - (b.data.entryMin ?? 1440) || a.createdAt - b.createdAt)[0]
+    .sort((a, b) => (a.data.entryMin ?? 1440) - (b.data.entryMin ?? 1440) || a.createdAt - b.createdAt)[0] ?? input.accountsFrom ?? null
   const legs: Leg[] = []
   for (const leg of source?.data.legs ?? []) {
     if (leg.status !== 'taken') continue
     if (leg.accountId !== null && !config.accounts.some((account) => account.id === leg.accountId && !account.archived)) continue
     if (leg.accountId === null && (!leg.unnamed || leg.unnamed.count < 1)) continue
-    let contracts: number | null = null
-    const usual = source!.data.contracts
-    if (made.contracts !== null && leg.contracts !== null && usual !== null && leg.contracts !== usual) {
-      const scaled = (leg.contracts * made.contracts) / usual
-      contracts = Number.isInteger(scaled) && scaled >= 1 ? scaled : leg.contracts
-    }
-    legs.push({ id: options.newId(), accountId: leg.accountId, unnamed: leg.unnamed ? { ...leg.unnamed } : null, contracts, instrument: leg.instrument, status: 'taken', netCents: null, netFrom: null, feesCents: null })
+    legs.push({ id: options.newId(), accountId: leg.accountId, unnamed: leg.unnamed ? { ...leg.unnamed } : null, contracts: null, instrument: leg.instrument, status: 'taken', netCents: null, netFrom: null, feesCents: null })
   }
   if (legs.length > 0) data = setByHand(data, 'legs', legs, config, apply)
   if (context.instrument !== null) data = setByHand(data, 'instrument', context.instrument, config, apply)
