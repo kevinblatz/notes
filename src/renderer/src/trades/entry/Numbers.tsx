@@ -266,7 +266,19 @@ function SizeQuestion({ entryId, choices }: { entryId: string; choices: Instrume
     <p className="trade-question" data-testid="trade-size-question">
       <span>{choices.length === 2 ? 'Micro or mini?' : 'Which market?'}</span>
       {choices.map((key) => (
-        <button key={key} type="button" className="link-button" title={contractHint(key)} data-testid={`trade-size-${key}`} onClick={() => changeByHand(entryId, 'instrument', key, 'market')}>
+        <button
+          key={key}
+          type="button"
+          className="link-button"
+          title={contractHint(key)}
+          data-testid={`trade-size-${key}`}
+          onClick={(event) => {
+            const numbers = event.currentTarget.closest('.trade-numbers')
+            changeByHand(entryId, 'instrument', key, 'market')
+            // The question goes with its answer: the keyboard moves to the market it set.
+            requestAnimationFrame(() => numbers?.querySelector<HTMLElement>('[data-testid="trade-instrument"]')?.focus({ preventScroll: true }))
+          }}
+        >
           {key}
         </button>
       ))}

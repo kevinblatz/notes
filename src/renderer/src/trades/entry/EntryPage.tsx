@@ -59,8 +59,10 @@ export function usePageKeys(root: React.RefObject<HTMLElement | null>, keys: { o
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.isComposing) return
-      const layer = root.current?.closest('.trades-page')
-      if (!layer || !(event.target instanceof Node) || !layer.contains(event.target) || overlayOpen()) return
+      const layer = root.current?.closest<HTMLElement>('.trades-page')
+      if (!layer || !(event.target instanceof Node) || overlayOpen()) return
+      // Inside the page; or nowhere at all (what had the keyboard was just removed) while the page shows.
+      if (!layer.contains(event.target) && !(event.target === document.body && layer.offsetParent !== null)) return
       const now = latest.current
       if (event.altKey && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
         const go = event.key === 'ArrowLeft' ? now.onPrevious : now.onNext

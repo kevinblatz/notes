@@ -61,10 +61,13 @@ interface Day extends Launched {
   flat: string
   /** A sample trade of another day with no pictures. */
   bare: string
+  /** Thursday: two trades made from words alone, one with no market, one whose market is only assumed. */
+  fromWords: string
+  assumed: string
 }
 
 /** The sample journal and one made-up Friday on four accounts, the Trades tab open on the list. */
-async function withDay(options: { size?: { width: number; height: number }; dayChart?: boolean } = {}): Promise<Day> {
+async function withDay(options: { size?: { width: number; height: number }; dayChart?: boolean; trackRules?: boolean } = {}): Promise<Day> {
   const ctx = await launch({ size: options.size ?? SIZE })
   live.push(ctx)
   dirs.add(ctx.dataDir)
@@ -78,16 +81,18 @@ async function withDay(options: { size?: { width: number; height: number }; dayC
     blankEntry({ ...friday, entryMin: 10 * 60 + 2, exitMin: 10 * 60 + 5, direction: 'long', entryPrice: 738400, exitPrice: 738150, stopDistance: 400, origins: { stopDistance: { from: 'default' } }, legs: on(-10000) }),
     blankEntry({ ...friday, entryMin: 10 * 60 + 20, exitMin: 10 * 60 + 31, direction: 'short', entryPrice: 738600, exitPrice: 738100, legs: on(20000, FOUR.slice(0, 2)) }),
     blankEntry({ ...friday, entryMin: 10 * 60 + 50, exitMin: 10 * 60 + 52, direction: 'short', entryPrice: 738000, exitPrice: 738000, legs: on(0, FOUR.slice(0, 1)) }),
+    blankEntry({ day: '2026-11-26', loggedAt: FRIDAY_MORNING - 86_400_000, direction: 'short', entryPrice: 738000, exitPrice: 737500, rawText: 'sold at 7380 and covered at 7375' }),
+    blankEntry({ day: '2026-11-26', loggedAt: FRIDAY_MORNING - 86_000_000, direction: 'long', entryPrice: 737600, exitPrice: 737900, instrument: 'MES', origins: { instrument: { from: 'default' } }, rawText: 'bought 7376 out at 7379' }),
     ...(options.dayChart ? [dayRecord(FRIDAY, { shots: [{ id: 'day-chart', attachmentId: pictures[0]!, role: 'chart', caption: '', width: 1920, height: 1080 }] })] : [])
   ]
   const config = await storedConfig(ctx.app)
   const sample = sampleEntries()
-  const ids = await seedJournal(ctx.app, [...sample, ...extra], { ...sampleConfig(), profile: { ...config.profile, name: 'Kev' } })
+  const ids = await seedJournal(ctx.app, [...sample, ...extra], { ...sampleConfig(), profile: { ...config.profile, name: 'Kev', ...(options.trackRules ? { trackRules: true } : {}) } })
   await openTrades(ctx.page)
   await expect(logRows(ctx.page).first()).toBeVisible()
-  const [main, loss, third, flat] = ids.slice(sample.length)
+  const [main, loss, third, flat, fromWords, assumed] = ids.slice(sample.length)
   const bare = ids[sample.findIndex((data) => data.day === '2026-11-25')]!
-  return { ...ctx, main: main!, loss: loss!, third: third!, flat: flat!, bare }
+  return { ...ctx, main: main!, loss: loss!, third: third!, flat: flat!, bare, fromWords: fromWords!, assumed: assumed! }
 }
 
 const entryPage = (page: Page): Locator => page.getByTestId('entry-page')
@@ -321,6 +326,68 @@ test('the star, by click and by S; the name, stored, and one Ctrl+Z takes it bac
   expect(typeof (await storedEntry(app, main)).data.starredAt).toBe('number')
 })
 
+test('a run opens in the same page without In and Out; the plan shows only when he tracks rules; one quiet question for a trade from words that names no contract', async () => {
+  const { app, page, bare, fromWords, assumed } = await withDay({ trackRules: true })
+  const config = await storedConfig(app)
+  const entries = await storedLog(app)
+
+  // A run: its window and counts, its money; no In, Out, stop or target.
+  const run = entries.find((entry) => entry.data.kind === 'run' && entry.data.day === '2026-10-29')!
+  await openById(page, run.id)
+  await expect(page.locator('.trades-page .entry')).toHaveAttribute('data-kind', 'run')
+  await expect(page.getByTestId('trade-window')).toHaveText('9:30–10:15')
+  await expect(page.getByTestId('trade-tradeCount')).toHaveText('4 trades')
+  await expect(page.getByTestId('trade-winners')).toHaveText('3 winners')
+  await expect(page.getByTestId('trade-losers')).toHaveText('1 loser')
+  await expect(page.getByTestId('entry-net')).toHaveText(money(entryNet(run.data, { type: 'all' }, config).cents)!)
+  for (const id of ['trade-entryPrice', 'trade-exitPrice', 'trade-stopPrice', 'trade-targetPrice', 'trade-direction', 'entry-points']) await expect(page.getByTestId(id)).toHaveCount(0)
+  await expect(page.getByTestId('entry-words')).toHaveText(run.data.rawText)
+  // A count is changed in place like any number.
+  await page.getByTestId('trade-losers').click()
+  await page.getByTestId('fact-field').fill('2')
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => (await storedEntry(app, run.id)).data.losers).toBe(2)
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await storedEntry(app, run.id)).data.losers).toBe(1)
+  await page.keyboard.press('Escape')
+
+  // The plan: there because he tracks rules; each rule answered in place.
+  await openById(page, bare)
+  await expect(page.getByTestId('trade-plan')).toHaveText('Plan · 5 of 5 followed')
+  await page.getByTestId('fact-plan-toggle').click()
+  await expect(page.getByTestId('plan-rule')).toHaveCount(5)
+  await page.getByTestId('plan-rule').first().getByRole('radio', { name: 'Not this time' }).click()
+  await expect.poll(async () => (await storedEntry(app, bare)).data.rules[0]!.answer).toBe('broken')
+  await expect(page.getByTestId('trade-plan')).toHaveText('Plan · 4 of 5 followed')
+  await page.keyboard.press('Escape')
+
+  // Made from words, no contract said: one quiet question, answered with one click (and one undo).
+  await openById(page, fromWords)
+  const question = page.getByTestId('trade-size-question')
+  await expect(question).toContainText('Which market?')
+  await expect(question.getByRole('button')).toHaveText(['MES', 'ES', 'MNQ', 'NQ'])
+  await expect(page.getByTestId('entry-net')).toHaveCount(0)
+  await expect(page.getByTestId('entry-points')).toHaveText('+5 pts')
+  await question.getByRole('button', { name: 'MES', exact: true }).click()
+  await expect.poll(async () => (await storedEntry(app, fromWords)).data.instrument).toBe('MES')
+  await expect(question).toHaveCount(0)
+  await expect(page.getByTestId('trade-instrument')).toHaveText('MES')
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await storedEntry(app, fromWords)).data.instrument).toBeNull()
+  await expect(question).toBeVisible()
+  // A market that was only assumed: micro or mini, the assumed one shown dim until he says.
+  await page.keyboard.press('Alt+ArrowRight')
+  await expect.poll(() => shownId(page)).toBe(assumed)
+  await expect(question).toContainText('Micro or mini?')
+  await expect(question.getByRole('button')).toHaveText(['MES', 'ES'])
+  await expect(page.getByTestId('trade-instrument')).toHaveAttribute('data-dim', 'true')
+  await question.getByRole('button', { name: 'ES', exact: true }).click()
+  await expect.poll(async () => (await storedEntry(app, assumed)).data).toMatchObject({ instrument: 'ES' })
+  expect((await storedEntry(app, assumed)).data.origins.instrument).toBeUndefined()
+  await expect(question).toHaveCount(0)
+  await expect(page.getByTestId('trade-instrument')).not.toHaveAttribute('data-dim', 'true')
+})
+
 // ---------------------------------------------------------------- chips
 
 test('chips: ticked and unticked with one click and one undo each; a setup is one of; More; a new confluence joins his list', async () => {
@@ -526,6 +593,12 @@ test('going through the day by the keyboard alone: Enter saves and goes on, an e
   await expect(box).toHaveValue('')
   await expect.poll(() => text(loss)).toBe('chased the long, no reason')
 
+  // A picture pasted meanwhile lands on the trade showing, and the box keeps the keyboard.
+  await copyImageToClipboard(app, makePng(640, 400, [90, 90, 160]))
+  await page.keyboard.press('Control+v')
+  await expect.poll(async () => (await storedEntry(app, third)).data.shots.length).toBe(1)
+  await expect(walk.getByTestId('entry-shot')).toHaveAttribute('data-own', 'true')
+  await expect(box).toBeFocused()
   // An empty Enter skips.
   await page.keyboard.press('Enter')
   await expect(page.getByTestId('trade-position')).toHaveText('Going through the day · 3 of 3')
