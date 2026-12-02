@@ -463,6 +463,10 @@ export function stepsOf(review: Review, dismiss: readonly string[] = [], today?:
   const taken = review.days.flatMap((day) => day.lines).filter((line) => line.included)
   const create = taken.filter((line) => line.planned.entryId === null).map((line) => line.planned.data)
   const update = taken.filter((line) => line.planned.entryId !== null).map((line) => ({ id: line.planned.entryId!, data: line.planned.data }))
+  // His trades on those days that the file does not hold, made from his words before the file came
+  // (an old entry split first): they take the accounts the file's trades were on, so the day ends on
+  // the file's accounts whatever order he did things in. Same file again: none.
+  for (const item of review.plan.alongside) if (taken.some((line) => line.day === item.day)) update.push({ id: item.entryId, data: item.data })
   const perDay = new Map<DayKey, number>()
   for (const line of taken) perDay.set(line.day, (perDay.get(line.day) ?? 0) + 1)
   const dayKeys = [...perDay.keys()].sort()
