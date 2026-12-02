@@ -1185,11 +1185,28 @@ test('2,000 entries: the list opens, sorts, filters and scrolls within budget, a
   await seedJournal(app, entries, sampleConfig())
   expect((await storedLog(app)).length).toBe(entries.length)
 
-  // Time to first rows, from the click on the tab (the journal is fetched on first use).
-  const opened = Date.now()
-  await openTrades(page)
+  // Times measured inside the page, from the click to the frame that shows the result, so the
+  // harness's own polling is not counted. The tab opens on the calendar (its home since 0.3.0,
+  // the journal fetched on first use); then the list.
+  const shown = (click: string, selector: string): Promise<number> =>
+    page.evaluate(
+      ({ click, selector }) =>
+        new Promise<number>((resolve) => {
+          const started = performance.now()
+          document.querySelector<HTMLElement>(click)!.click()
+          const check = (): void => {
+            if (document.querySelector(selector)) requestAnimationFrame(() => resolve(Math.round(performance.now() - started)))
+            else requestAnimationFrame(check)
+          }
+          requestAnimationFrame(check)
+        }),
+      { click, selector }
+    )
+  // The clock a new journal starts on, as openTrades sets it (the seeded journal has its own).
+  await page.evaluate(() => (window as unknown as { tn: { loadJournal: (zone?: string) => Promise<unknown> } }).tn.loadJournal('America/New_York'))
+  const firstCalendar = await shown('[data-testid="tab-trades"]', '[data-testid="calendar-day-figure"]')
+  const firstRows = await shown('[data-testid="trades-tab-log"]', '[data-testid="log-row"]')
   await expect(logRows(page).first()).toBeVisible()
-  const firstRows = Date.now() - opened
   await expect(page.getByTestId('log-summary-text')).toContainText(`${entries.length.toLocaleString('en-US')} trades`)
   const inPage = (): Promise<number> => page.locator('[data-testid="log-row"], [data-testid="log-group-head"], [data-testid="log-tile"]').count()
   const bound = 220
@@ -1277,11 +1294,12 @@ test('2,000 entries: the list opens, sorts, filters and scrolls within budget, a
   await expect(page.getByTestId('log-tile').first()).toBeVisible()
   expect(await inPage()).toBeLessThan(bound)
 
-  console.log(`[perf] log.2000: ${JSON.stringify({ entries: entries.length, firstRows, sortMs: Math.round(sortMs), filterMs, groupMs: Math.round(groupMs), scrollAverage: Math.round(scroll.average * 10) / 10, scrollWorst: Math.round(scroll.worst), mostRows: scroll.most })}`)
+  console.log(`[perf] log.2000: ${JSON.stringify({ entries: entries.length, firstCalendar, firstRows, sortMs: Math.round(sortMs), filterMs, groupMs: Math.round(groupMs), scrollAverage: Math.round(scroll.average * 10) / 10, scrollWorst: Math.round(scroll.worst), mostRows: scroll.most })}`)
   // The spec's budget: under 50 ms a frame on average while scrolling. The rest are generous
   // ceilings for a shared test machine; the numbers themselves are in the line above.
   expect(scroll.average).toBeLessThan(50)
-  expect(firstRows).toBeLessThan(4000)
+  expect(firstCalendar).toBeLessThan(3000)
+  expect(firstRows).toBeLessThan(1500)
   expect(sortMs).toBeLessThan(1000)
   expect(groupMs).toBeLessThan(1500)
   expect(filterMs).toBeLessThan(4000)
