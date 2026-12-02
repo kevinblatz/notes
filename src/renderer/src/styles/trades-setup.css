@@ -391,6 +391,7 @@
   border-radius: 6px;
   color: var(--ink-soft);
   font-size: 12px;
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 .setup-platform-name {
@@ -971,6 +972,7 @@
   border-radius: 6px;
   outline: 0;
   color: var(--ink);
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }

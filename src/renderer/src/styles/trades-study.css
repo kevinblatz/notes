@@ -226,6 +226,7 @@
 .shelf-prices {
   color: var(--ink);
   font-size: 13px;
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -262,6 +263,7 @@
 .shelf-date {
   color: var(--ink-soft);
   font-size: 12.5px;
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

@@ -158,6 +158,7 @@
 }
 .log-summary-text {
   color: var(--ink-soft);
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -285,6 +286,7 @@
   color: var(--ink-soft);
   font-size: 10.5px;
   font-weight: 500;
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 
@@ -344,18 +346,21 @@
 .log-cell.is-date,
 .log-cell.is-time {
   color: var(--ink-soft);
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 .log-cell.is-time,
 .log-cell.is-in,
 .log-cell.is-out {
   text-align: right;
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 .log-cell.is-out {
   color: var(--ink-soft);
 }
 .log-cell.is-size {
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 .log-cell.is-side .side {
@@ -394,6 +399,7 @@
 }
 .log-accounts-count {
   color: var(--ink-soft);
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 .log-cell.is-plan {
@@ -416,6 +422,7 @@
 }
 .log-figure {
   color: var(--ink-soft);
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 .log-cell.is-not-taken {
@@ -458,6 +465,7 @@
   text-overflow: ellipsis;
   color: var(--ink-soft);
   font-size: 12.5px;
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 .log-group-figure {
@@ -627,6 +635,7 @@
 }
 .log-tile-day {
   margin-left: auto;
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 /* A tile of words with no facts at all has only its result line. */
@@ -719,6 +728,7 @@
   flex: none;
   color: var(--ink-soft);
   font-size: 12px;
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 .log-filter-more {

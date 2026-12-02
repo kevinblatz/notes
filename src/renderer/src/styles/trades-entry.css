@@ -368,6 +368,7 @@
   padding: 7px 0 0;
   border-top: 1px solid var(--line-strong);
   color: var(--ink);
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -488,6 +489,7 @@
 .preview-count {
   min-width: 48px;
   color: var(--ink-soft);
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
   text-align: center;
   white-space: nowrap;
