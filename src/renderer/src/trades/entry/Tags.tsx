@@ -3,8 +3,8 @@
  *
  *   Name           one line of his own, "Name this trade" (saved when he leaves it or presses Enter)
  *   Confluences    his list as chips he ticks on and off: the ones on first, then the rest of
- *                  his list, quieter, most used first; "+" finds any item by typing and adds a
- *                  new one to his list
+ *                  his list, quieter, most used first (laid out when the page opens: a tick never
+ *                  moves a chip); "+" finds any item by typing and adds a new one to his list
  *   Setup          the same way, one of; with "Model example" for the trade that shows the setup best
  *   More           state of mind and mistakes, the same way; open by itself when any is set
  *
@@ -112,6 +112,36 @@ function NameLine({ entryId, label }: { entryId: string; label: string }) {
   )
 }
 
+/** Where each chip stood when the page opened, and which were in sight: the ones on, then the first quiet ones. */
+interface Layout {
+  byKey: ReadonlyMap<string, number>
+  byId: ReadonlyMap<string, number>
+  inSight: ReadonlySet<string>
+}
+
+function layoutOf(chips: readonly TickChip[]): Layout {
+  const byKey = new Map<string, number>()
+  const byId = new Map<string, number>()
+  const on = chips.filter((chip) => chip.on)
+  const first = [...on, ...chips.filter((chip) => !chip.on)]
+  first.forEach((chip, index) => {
+    byKey.set(chip.key, index)
+    if (!byId.has(chip.id)) byId.set(chip.id, index)
+  })
+  const inSight = new Set([...on, ...first.slice(on.length, on.length + QUIET_CHIPS)].map((chip) => chip.id))
+  return { byKey, byId, inSight }
+}
+
+/** The chips in sight now, each where it stood when the page opened (a chip new since then at the end). */
+function placed(chips: readonly TickChip[], layout: Layout): TickChip[] {
+  const rank = (chip: TickChip): number => layout.byKey.get(chip.key) ?? layout.byId.get(chip.id) ?? Number.MAX_SAFE_INTEGER
+  return chips
+    .map((chip, index) => ({ chip, index }))
+    .filter(({ chip }) => chip.on || layout.inSight.has(chip.id))
+    .sort((a, b) => rank(a.chip) - rank(b.chip) || a.index - b.index)
+    .map(({ chip }) => chip)
+}
+
 function ChipRow({ entry, list }: { entry: Entry; list: ChipList }) {
   const config = useConfig()
   const row = ROWS[list]
@@ -120,10 +150,11 @@ function ChipRow({ entry, list }: { entry: Entry; list: ChipList }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const counts = useMemo(() => usageOf(allEntries(), list), [list, entry.id])
   const chips = tickChips(entry.data, config, list, counts)
-  const on = chips.filter((chip) => chip.on)
-  const off = chips.filter((chip) => !chip.on)
-  const shown = [...on, ...off.slice(0, QUIET_CHIPS)]
-  const hidden = off.length - Math.min(off.length, QUIET_CHIPS)
+  // Laid out once when the page opens (or the trade changes): ticking never moves a chip.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const layout = useMemo(() => layoutOf(chips), [list, entry.id])
+  const shown = placed(chips, layout)
+  const hidden = chips.length - shown.length
   const model = entry.data.review.model
 
   const tick = (chip: TickChip): void => {

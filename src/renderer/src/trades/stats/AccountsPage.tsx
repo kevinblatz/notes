@@ -19,7 +19,7 @@ function Card({ card, color, unit, lineWidth }: { card: AccountCard; color: Acco
   const net = unit === 'money' && card.net.n > 0 && card.net.value !== null ? money(card.net.value) : null
   const about = [card.firm, card.kind ? kindWord(card.kind) : null].filter(Boolean).join(' · ')
   return (
-    <button type="button" className="account-card" onClick={() => openKey('account', card.key)} aria-label={`${card.label}${about ? `, ${about}` : ''}: ${count(card.entries, 'entry', 'entries')}${net ? `, ${net}` : ''}`} data-testid="account-card" data-key={card.key}>
+    <button type="button" className="account-card" onClick={() => openKey('account', card.key)} aria-label={`${card.label}${about ? `, ${about}` : ''}: ${count(card.entries, 'trade', 'trades')}${net ? `, ${net}` : ''}`} data-testid="account-card" data-key={card.key}>
       <span className="account-card-head">
         <AccountDots dots={[{ id: card.key, color }]} />
         <span className="account-card-name">{card.label}</span>
@@ -27,7 +27,7 @@ function Card({ card, color, unit, lineWidth }: { card: AccountCard; color: Acco
       {about ? <span className="account-card-about">{about}</span> : null}
       <span className="account-card-figures">
         {net ? <span className="num is-strong account-card-net">{net}</span> : null}
-        <span className="account-card-count">{count(card.entries, 'entry', 'entries')}</span>
+        <span className="account-card-count">{count(card.entries, 'trade', 'trades')}</span>
       </span>
       {unit === 'money' ? <AccountLine values={card.line.map((point) => point.value)} width={lineWidth} /> : null}
     </button>
@@ -50,7 +50,7 @@ export function AccountsPage({ width }: { width: number }) {
           Each account
         </h2>
         {cards.accounts.length === 0 ? (
-          <p className="stats-quiet">No entries on a named account here yet.</p>
+          <p className="stats-quiet">No trades on a named account here yet.</p>
         ) : (
           <div className="account-cards" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
             {cards.accounts.map((card) => (
@@ -69,10 +69,7 @@ export function AccountsPage({ width }: { width: number }) {
               <tr>
                 <th scope="col">Kind</th>
                 <th scope="col" className="num">
-                  Entries
-                </th>
-                <th scope="col" className="num">
-                  Account results
+                  Trades
                 </th>
                 {unit === 'money' ? (
                   <th scope="col" className="num">
@@ -88,13 +85,12 @@ export function AccountsPage({ width }: { width: number }) {
                     {KIND_NAMES[kind.kind]}
                   </th>
                   <td className="num">{kind.entries}</td>
-                  <td className="num">{kind.accountResults}</td>
                   {unit === 'money' ? <td className="num is-strong">{kind.accountResults > 0 ? money(kind.net) : ''}</td> : null}
                 </tr>
               ))}
             </tbody>
           </table>
-          <p className="stats-notes-line">One entry on an eval and a funded account is in both rows.</p>
+          <p className="stats-notes-line">A trade on an eval and a funded account is in both rows.</p>
         </section>
       ) : null}
     </div>

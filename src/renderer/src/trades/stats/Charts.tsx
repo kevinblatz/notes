@@ -76,7 +76,7 @@ const STRIP_HEIGHT = 34
 export function EquityChart({ series, width }: { series: EquitySeries; width: number }) {
   const unit: Unit = series.unit
   const values = series.points.map((point) => point.value)
-  const what = unit === 'r' ? 'trades with R' : 'entries with money'
+  const what = unit === 'r' ? 'trades with R' : 'trades with money'
   if (values.length < 2) {
     return (
       <ChartFrame title="Equity" testId="chart-equity">
@@ -93,9 +93,9 @@ export function EquityChart({ series, width }: { series: EquitySeries; width: nu
   const deepest = Math.min(0, ...unders)
   const yUnder = linear(deepest === 0 ? -1 : deepest, 0, STRIP_HEIGHT - 2, 2)
   const last = values[values.length - 1]!
-  const label = `Equity, stepped by entry over ${count(values.length, unit === 'r' ? 'trade' : 'entry', unit === 'r' ? 'trades' : 'entries')}: from 0 to ${valueText(last, unit)}, highest ${valueText(Math.max(0, ...values), unit)}, deepest fall from a high by day ${valueText(deepest, unit)}.`
+  const label = `Equity, stepped by trade over ${count(values.length, 'trade', 'trades')}: from 0 to ${valueText(last, unit)}, highest ${valueText(Math.max(0, ...values), unit)}, deepest fall from a high by day ${valueText(deepest, unit)}.`
   return (
-    <ChartFrame title="Equity" note={`${count(values.length, unit === 'r' ? 'trade with R' : 'entry with money', unit === 'r' ? 'trades with R' : 'entries with money')} · ${valueText(last, unit)}`} testId="chart-equity">
+    <ChartFrame title="Equity" note={`${count(values.length, unit === 'r' ? 'trade with R' : 'trade', unit === 'r' ? 'trades with R' : 'trades')} · ${valueText(last, unit)}`} testId="chart-equity">
       <svg className="chart-svg" width={width} height={LINE_HEIGHT} viewBox={`0 0 ${width} ${LINE_HEIGHT}`} role="img" aria-label={label}>
         {axis.ticks.map((tick) => (
           <g key={tick}>
@@ -149,7 +149,7 @@ export function DaysChart({ days, unit, width, onOpen }: { days: readonly DayPoi
   const reading = `${up} up, ${down} down${flat > 0 ? `, ${flat} flat` : ''}`
   return (
     <ChartFrame title="Days" note={`${count(values.length, 'day', 'days')} · ${reading}`} testId="chart-days">
-      <svg className="chart-svg" width={width} height={DAYS_HEIGHT} viewBox={`0 0 ${width} ${DAYS_HEIGHT}`} role="group" aria-label={`Net by trading day: ${reading}. Each day opens its entries in Trades.`} onKeyDown={onMarksKey}>
+      <svg className="chart-svg" width={width} height={DAYS_HEIGHT} viewBox={`0 0 ${width} ${DAYS_HEIGHT}`} role="group" aria-label={`Net by trading day: ${reading}. Each day opens its trades.`} onKeyDown={onMarksKey}>
         {axis.ticks.map((tick) => (
           <g key={tick}>
             <line className={tick === 0 ? 'chart-zero' : 'chart-grid'} x1={GUTTER} x2={GUTTER + plot} y1={y(tick)} y2={y(tick)} />
@@ -160,7 +160,7 @@ export function DaysChart({ days, unit, width, onOpen }: { days: readonly DayPoi
         ))}
         {columns.map((column) => {
           const point = shown[column.index]!
-          const name = `${dayLabel(point.day)}: ${valueText(values[column.index]!, unit)}, ${count(point.entries, 'entry', 'entries')}`
+          const name = `${dayLabel(point.day)}: ${valueText(values[column.index]!, unit)}, ${count(point.entries, 'trade', 'trades')}`
           return (
             <g
               key={point.day}
@@ -220,7 +220,7 @@ export function RChart({ dist, width, nameOf, onOpen }: { dist: RDistribution; w
   const below = dots.filter((dot) => dot.r < 0).length
   return (
     <ChartFrame title="R distribution" note={`${count(dots.length, 'trade', 'trades')} · ${meanLine}`} testId="chart-r">
-      <svg className="chart-svg" width={width} height={R_HEIGHT} viewBox={`0 0 ${width} ${R_HEIGHT}`} role="group" aria-label={`R of each trade in half-R bins: ${above} above zero, ${below} below; ${meanLine}. Each dot opens its entry.`} onKeyDown={onMarksKey}>
+      <svg className="chart-svg" width={width} height={R_HEIGHT} viewBox={`0 0 ${width} ${R_HEIGHT}`} role="group" aria-label={`R of each trade in half-R bins: ${above} above zero, ${below} below; ${meanLine}. Each dot opens its trade.`} onKeyDown={onMarksKey}>
         <line className="chart-zero" x1={edgeX(0)} x2={edgeX(0)} y1={4} y2={pileHeight + 2} />
         <line className="chart-axis" x1={left} x2={left + plot} y1={pileHeight + 2} y2={pileHeight + 2} />
         {wholeRs

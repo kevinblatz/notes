@@ -10,7 +10,7 @@
  * The whole card is one button to the trade; the star is its own button beside it. Above the
  * list, when some trades have no words: "5 trades have no notes yet · Go through them".
  */
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { marksOf } from '@shared/trades/dayreader'
 import type { DayKey, Entry } from '@shared/trades/types'
 import { announce } from '../../state/actions'
@@ -58,22 +58,15 @@ function Card({ entry, card, canSplit, onSplit }: { entry: Entry; card: TradeCar
                 <span className="sr-only">on {card.accounts} accounts</span>
               </span>
             ) : null}
-            {card.entryPrice !== null ? (
-              <span className="tcard-prices" data-testid="day-card-prices">
-                {price(card.entryPrice)}
-                {card.exitPrice !== null ? (
-                  <>
-                    <span className="tcard-arrow" aria-label="to">
-                      {' → '}
-                    </span>
-                    {price(card.exitPrice)}
-                  </>
+            {/* Prices and points go together: on a narrow list, every card puts them on a second line. */}
+            {card.entryPrice !== null || (card.points !== null && !card.missed) ? (
+              <span className="tcard-move">
+                {movePrices(card)}
+                {card.points !== null && !card.missed ? (
+                  <span className="tcard-points" data-testid="day-card-points">
+                    {pts(card.points)}
+                  </span>
                 ) : null}
-              </span>
-            ) : null}
-            {card.points !== null && !card.missed ? (
-              <span className="tcard-points" data-testid="day-card-points">
-                {pts(card.points)}
               </span>
             ) : null}
             {run ? <span data-testid="day-card-run">{run}</span> : null}
@@ -108,6 +101,24 @@ function Card({ entry, card, canSplit, onSplit }: { entry: Entry; card: TradeCar
         </p>
       ) : null}
     </li>
+  )
+}
+
+/** In → Out, or nothing without an entry price. */
+function movePrices(card: TradeCard): ReactNode {
+  if (card.entryPrice === null) return null
+  return (
+    <span className="tcard-prices" data-testid="day-card-prices">
+      {price(card.entryPrice)}
+      {card.exitPrice !== null ? (
+        <>
+          <span className="tcard-arrow" aria-label="to">
+            {' → '}
+          </span>
+          {price(card.exitPrice)}
+        </>
+      ) : null}
+    </span>
   )
 }
 

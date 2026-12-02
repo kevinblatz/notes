@@ -55,6 +55,12 @@ function cellName(cell: CalendarDay, unit: Unit, starred: boolean, today: DayKey
   return parts.join(', ')
 }
 
+/** The exact money as a tooltip, where a narrow cell may round it to whole dollars. */
+function exactTitle(summary: Summary, unit: Unit): string | undefined {
+  const cents = centsOf(summary)
+  return unit === 'money' && summary.entries > 0 && cents !== null && cents % 100 !== 0 ? (money(cents) ?? undefined) : undefined
+}
+
 interface CellProps {
   cell: CalendarDay
   unit: Unit
@@ -77,6 +83,7 @@ function DayCell({ cell, unit, wash, today, focused, onPick, onFocusDay }: CellP
       role="gridcell"
       tabIndex={focused ? 0 : -1}
       aria-label={cellName(cell, unit, starred, today)}
+      title={exactTitle(cell.summary, unit)}
       className={`cal-cell mday${state}`}
       data-wash={wash}
       data-day={cell.day}
@@ -98,7 +105,7 @@ function DayCell({ cell, unit, wash, today, focused, onPick, onFocusDay }: CellP
         ) : null
       ) : (
         <span className="mday-body" aria-hidden="true">
-          <Figure cents={centsOf(cell.summary)} r={rOf(cell.summary)} unit={unit} className="mday-figure" testId="calendar-day-figure" />
+          <Figure cents={centsOf(cell.summary)} r={rOf(cell.summary)} unit={unit} className="mday-figure" testId="calendar-day-figure" narrow />
           <span className="mday-counts" data-testid="calendar-day-counts">
             <span>{count(cell.summary.entries, 'trade', 'trades')}</span>
             {tally !== '' ? <span className="mday-tally">{tally}</span> : null}
@@ -112,10 +119,17 @@ function DayCell({ cell, unit, wash, today, focused, onPick, onFocusDay }: CellP
 function WeekCell({ week, unit }: { week: CalendarWeek; unit: Unit }) {
   const { summary } = week
   return (
-    <div role="gridcell" className="mweek" data-testid="calendar-week" data-week={week.week}>
+    <div
+      role="gridcell"
+      className="mweek"
+      data-testid="calendar-week"
+      data-week={week.week}
+      aria-label={summary.entries > 0 ? [figureText(centsOf(summary), rOf(summary), unit, (cents) => money(cents)), count(summary.entries, 'trade', 'trades')].filter(Boolean).join(', ') : undefined}
+      title={exactTitle(summary, unit)}
+    >
       {summary.entries > 0 ? (
         <>
-          <Figure cents={centsOf(summary)} r={rOf(summary)} unit={unit} size="sm" className="mweek-figure" />
+          <Figure cents={centsOf(summary)} r={rOf(summary)} unit={unit} size="sm" className="mweek-figure" narrow />
           <span className="mweek-count">{count(summary.entries, 'trade', 'trades')}</span>
         </>
       ) : null}

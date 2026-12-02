@@ -229,6 +229,7 @@
 .plan-more {
   color: var(--ink-faint);
   font-size: 11px;
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 
@@ -558,6 +559,7 @@
 .stats-rests {
   margin: 0;
   color: var(--ink-soft);
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 .stats-page {
@@ -635,6 +637,7 @@
 .chart-note {
   color: var(--ink-soft);
   font-size: 12.5px;
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 .chart-svg {
@@ -648,6 +651,7 @@
 .chart-label {
   fill: var(--ink-soft);
   font-size: 11px;
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 .chart-grid {
@@ -977,6 +981,7 @@
   padding: 0 6px;
   margin-right: -6px;
   border-radius: 6px;
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

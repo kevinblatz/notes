@@ -71,6 +71,7 @@
 .month-facts {
   color: var(--ink-soft);
   font-size: 13.5px;
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -156,6 +157,7 @@
 .mday-date {
   color: var(--ink-soft);
   font-size: 12.5px;
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 .mday.is-out .mday-date {
@@ -191,6 +193,7 @@
   gap: 0 0.45em;
   color: var(--ink-soft);
   font-size: 11.5px;
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
   line-height: 1.35;
   white-space: nowrap;
@@ -208,10 +211,21 @@
   text-decoration-color: var(--line-strong);
   text-underline-offset: 3px;
 }
-/* A narrow cell: the cents step out (the whole figure is still read out), the counts stack. */
+/*
+ * A figure with cents carries its whole dollars too (calendar/Figure.tsx, rounded, never cut): a
+ * narrow cell shows those instead. The exact figure stays the text, the cell's name and its title.
+ */
+.money-figure[data-whole]::after {
+  content: attr(data-whole);
+  display: none;
+}
+/* A narrow cell: whole dollars, the counts stack. */
 @container (max-width: 128px) {
-  .mday-figure .money-cents {
+  .mday-figure .money-figure[data-whole] .money-exact {
     display: none;
+  }
+  .mday-figure .money-figure[data-whole]::after {
+    display: inline;
   }
   .mday-tally::before {
     content: none;
@@ -223,6 +237,7 @@
 }
 
 .mweek {
+  container-type: inline-size;
   display: grid;
   align-content: end;
   justify-items: end;
@@ -238,8 +253,18 @@
 .mweek-count {
   color: var(--ink-faint);
   font-size: 11.5px;
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+/* The week's column: whole dollars once "+$9,999.50" would not fit. */
+@container (max-width: 84px) {
+  .mweek-figure .money-figure[data-whole] .money-exact {
+    display: none;
+  }
+  .mweek-figure .money-figure[data-whole]::after {
+    display: inline;
+  }
 }
 
 @media (max-width: 599px) {
@@ -251,7 +276,7 @@
     gap: 3px;
   }
   .month-row {
-    grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(50px, 0.78fr);
+    grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(60px, 0.78fr);
   }
   .month .mday {
     min-height: 82px;
@@ -267,7 +292,6 @@
   .mweek-figure .money-figure {
     font-size: 11.5px;
   }
-  .mweek-figure .money-cents,
   .mweek-count {
     display: none;
   }
@@ -367,6 +391,7 @@
   padding: 3px;
   overflow: hidden;
   color: var(--ink-soft);
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 /*
@@ -391,6 +416,7 @@
   color: var(--ink-faint);
 }
 .dp-num {
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 .dp-accounts {
@@ -706,6 +732,7 @@
   color: var(--ink-faint);
   font-size: 13px;
   line-height: 1.5;
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 .day-chart-facts,
@@ -750,6 +777,7 @@
   color: var(--ink-soft);
 }
 .dp-cards {
+  container-type: inline-size;
   display: grid;
   gap: 8px;
   margin: 0;
@@ -794,6 +822,7 @@
   grid-column: 1;
   grid-row: 1;
   color: var(--ink-faint);
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
@@ -809,6 +838,7 @@
   gap: 2px 16px;
   min-width: 0;
   font-size: 13.5px;
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
   line-height: 1.45;
 }
@@ -823,10 +853,24 @@
 .tcard-kind {
   color: var(--ink-soft);
 }
+/* In → Out and the points, one group: it wraps whole, never between them. */
+.tcard-move {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0 16px;
+}
+/* Below the width where a full first line fits, every card puts the group on its second line, so the column reads even. */
+@container (max-width: 840px) {
+  .tcard-move {
+    flex-basis: 100%;
+  }
+}
 /* "× 4": the accounts the card's money is over, close to the size it multiplies. */
 .tcard-accounts {
   margin-left: -6px;
   color: var(--ink-soft);
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 .tcard-result {
@@ -898,6 +942,9 @@
   }
   .tcard-facts {
     gap: 1px 10px;
+  }
+  .tcard-move {
+    gap: 0 10px;
   }
   .tcard-result {
     gap: 6px;

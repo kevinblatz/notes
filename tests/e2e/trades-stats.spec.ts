@@ -11,6 +11,7 @@ import { defaultJournalConfig } from '@shared/trades/defaults'
 import { filterEntries, queryContext, summarize, type QueryContext } from '@shared/trades/query'
 import { breakdown, computeOverview, cutBreakdown, cutFilters, processMatrix, type BreakdownRow, type Cut, type Figure } from '@shared/trades/stats'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
+import { accountsOfDay } from '../../src/renderer/src/trades/day/model'
 import { money, r as rText, shortTally } from '../../src/renderer/src/trades/format'
 import { CUT_LEAD, CUT_LINE, atLeastText, cutName, emptyText } from '../../src/renderer/src/trades/stats/cuts'
 import { cellText, percent, ratio, wholeDollars } from '../../src/renderer/src/trades/stats/figures'
@@ -131,9 +132,10 @@ test('every Overview figure equals stats.ts on the same entries; the header says
   const { entries, ctx } = await stored(app)
   const overview = computeOverview(entries, ctx)
   const summary = summarize(entries, ctx)
-  await expect(page.getByTestId('stats-rests-on')).toHaveText(`${summary.entries} entries · ${summary.accountResults} account results · ${summary.missed} not taken, in no figure`)
+  // In trades and accounts, as he counts them (0.2.0 said entries and account results).
+  await expect(page.getByTestId('stats-rests-on')).toHaveText(`${summary.entries} trades on ${accountsOfDay(entries, ctx)} accounts · ${summary.missed} not taken, in no figure`)
   await expect(tile(page, 'net')).toContainText(money(overview.net.value!)!)
-  await expect(tile(page, 'net')).toContainText(`${overview.net.n} entries`)
+  await expect(tile(page, 'net')).toContainText(`from ${overview.net.n} trades`)
   await expect(tile(page, 'win-rate')).toContainText(percent(overview.winRate.value!))
   await expect(tile(page, 'win-rate')).toContainText(`${overview.wins}W ${overview.losses}L ${overview.breakevens}BE`)
   await expect(tile(page, 'average-r')).toContainText(rText(overview.averageR.value!))
@@ -147,8 +149,16 @@ test('every Overview figure equals stats.ts on the same entries; the header says
   // The underwater strip is drawn by day like the tile: one deepest figure on the page.
   await expect(page.getByTestId('chart-under-deepest')).toHaveText(money(overview.drawdown.value!)!)
   // What each tile left out.
-  await expect(tile(page, 'average-r')).toContainText('2 runs')
-  await expect(tile(page, 'net')).toContainText('with no money result')
+  await expect(tile(page, 'average-r')).toContainText('2 groups of trades logged as one')
+  await expect(tile(page, 'net')).toContainText('without money')
+  // Each tile says what it left out in one line, and no tile speaks of entries, runs or account results.
+  for (const item of await page.getByTestId('stats-tiles').locator('.tile').all()) expect(await item.locator('.tile-line.is-left-out').count()).toBeLessThanOrEqual(1)
+  for (const tab of ['process', 'accounts', 'overview']) {
+    await page.getByTestId(`stats-tab-${tab}`).click()
+    await expect(page.getByTestId('stats')).toHaveAttribute('data-page', tab)
+    // ("FOMO entry" is one of his mistakes, by name.)
+    expect((await page.getByTestId('stats').innerText()).replace(/FOMO entry/g, ''), tab).not.toMatch(/\bentr(y|ies)\b|account results?\b|\bruns?\b/i)
+  }
   // The charts say what they read.
   await expect(page.getByTestId('chart-equity').locator('svg[role="img"]').first()).toHaveAttribute('aria-label', new RegExp(`to ${escape(money(overview.net.value!)!)}`))
   await expect(page.getByTestId('chart-day')).toHaveCount(new Set(entries.filter((entry) => !entry.data.missed && entry.data.legs.length > 0).map((entry) => entry.data.day)).size)

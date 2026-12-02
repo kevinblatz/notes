@@ -50,7 +50,7 @@ function Matrix() {
   const cell = (key: ProcessBox['key']) => {
     const item = box(key)
     return (
-      <button type="button" className={`process-box is-${key}`} onClick={() => open(key)} aria-label={`${item.label}: ${count(item.count, 'entry', 'entries')}${item.share !== null ? `, ${percent(item.share)}` : ''}`} data-testid="process-box" data-key={key} data-count={item.count}>
+      <button type="button" className={`process-box is-${key}`} onClick={() => open(key)} aria-label={`${item.label}: ${count(item.count, 'trade', 'trades')}${item.share !== null ? `, ${percent(item.share)}` : ''}`} data-testid="process-box" data-key={key} data-count={item.count}>
         <span className="process-count num">{item.count}</span>
         <span className="process-name">{item.label}</span>
         {item.share !== null ? <span className="process-share num">{percent(item.share)}</span> : null}
@@ -185,7 +185,7 @@ function Tells({ unit }: { unit: Unit }) {
           <tr>
             <th scope="col">Tell</th>
             <th scope="col" className="num">
-              Entries
+              Trades
             </th>
             <th scope="col" className="num">
               {unit === 'money' ? 'Net' : 'Average R'}
@@ -206,7 +206,7 @@ function Tells({ unit }: { unit: Unit }) {
           ))}
         </tbody>
       </table>
-      <p className="stats-notes-line">Rows overlap: one entry can be second of the day and right after a loss.</p>
+      <p className="stats-notes-line">Rows overlap: one trade can be second of the day and right after a loss.</p>
     </section>
   )
 }
@@ -227,7 +227,7 @@ export function ProcessPage() {
           <WentWith dim="mistake" title="Mistake" />
           <WentWith dim="state" title="Mind" />
         </div>
-        <p className="stats-notes-line">Rows overlap: one entry can sit in several. “With” is the average R of the trades it went with, from 10 trades.</p>
+        <p className="stats-notes-line">Rows overlap: one trade can sit in several. “With” is the average R of the trades it went with, from 10 trades.</p>
       </section>
       <Tells unit={unit} />
     </div>

@@ -31,6 +31,18 @@ function plain(value: number): string {
 
 const signOf = (value: number): string => (value > 0 ? '+' : value < 0 ? MINUS : '')
 
+/**
+ * A result in whole dollars, for a cell too narrow for cents: rounded half away from zero, so
+ * "+$1,017.50" reads "+$1,018" and "−$0.50" reads "−$1". Only zero reads "$0": a result under
+ * 50¢ still reads "+$1" / "−$1", never a zero that is not one. The exact `money` figure stays
+ * in the cell's name and title.
+ */
+export function wholeMoney(cents: Cents): string {
+  if (cents === 0) return '$0'
+  const dollars = Math.max(1, Math.round(Math.abs(cents) / 100))
+  return `${signOf(cents)}$${grouped(String(dollars))}`
+}
+
 /** A result in dollars: "+$480", "−$1,250.50", "$0". Null when the lens hides dollars. */
 export function money(cents: Cents, unit: Unit = 'money'): string | null {
   return unit === 'r' ? null : moneyText(cents)

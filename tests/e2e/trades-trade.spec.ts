@@ -400,17 +400,35 @@ test('chips: ticked and unticked with one click and one undo each; a setup is on
   // The ones on come first.
   expect(await row('confluences').getByTestId('tick').evaluateAll((chips) => chips.slice(0, 3).map((element) => `${element.getAttribute('data-id')}:${element.getAttribute('aria-pressed')}`))).toEqual(['fvg:true', 'sweep:true', expect.stringMatching(/:false$/)])
   await expect(chip('confluences', 'fvg')).toHaveText('FVG 5m')
+  // While he ticks, no chip moves: the next click lands where he aimed.
+  const order = (): Promise<string[]> => row('confluences').getByTestId('tick').evaluateAll((chips) => chips.map((element) => element.getAttribute('data-id') ?? ''))
+  const opened = await order()
 
   await chip('confluences', 'mss').click()
   await expect.poll(confluences).toEqual(['fvg@5m', 'sweep@', 'mss@'])
   await expect(chip('confluences', 'mss')).toHaveAttribute('aria-pressed', 'true')
+  expect(await order()).toEqual(opened)
   await chip('confluences', 'fvg').click()
   await expect.poll(confluences).toEqual(['sweep@', 'mss@'])
   await expect(chip('confluences', 'fvg')).toHaveAttribute('aria-pressed', 'false')
+  expect(await order()).toEqual(opened)
   // Each was its own step.
   await page.keyboard.press('Control+z')
   await expect.poll(confluences).toEqual(['fvg@5m', 'sweep@', 'mss@'])
   await page.keyboard.press('Control+z')
+  await expect.poll(confluences).toEqual(['fvg@5m', 'sweep@'])
+  expect(await order()).toEqual(opened)
+  // Opened again, the ones on come first.
+  const last = opened[opened.length - 1]!
+  await chip('confluences', last).click()
+  await expect.poll(confluences).toEqual(['fvg@5m', 'sweep@', `${last}@`])
+  expect(await order()).toEqual(opened)
+  await page.keyboard.press('Alt+ArrowRight')
+  await expect.poll(() => shownId(page)).not.toBe(main)
+  await page.keyboard.press('Alt+ArrowLeft')
+  await expect.poll(() => shownId(page)).toBe(main)
+  expect((await order()).slice(0, 3)).toEqual(['fvg', 'sweep', last])
+  await chip('confluences', last).click()
   await expect.poll(confluences).toEqual(['fvg@5m', 'sweep@'])
 
   // A setup is one of.

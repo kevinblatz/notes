@@ -34,6 +34,7 @@
 }
 .import-figure {
   margin: 0;
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 .import-figure.is-words {
@@ -46,6 +47,7 @@
 .import-tally {
   margin: 7px 0 0;
   color: var(--ink-soft);
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 .import-tally strong {
@@ -154,6 +156,7 @@
   overflow: hidden;
   color: var(--ink-faint);
   font-size: 12px;
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -249,6 +252,7 @@
 .import-day-count {
   color: var(--ink-faint);
   font-weight: 400;
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 /* One grid for the whole list, so times, prices and money line up from row to row. */
@@ -275,6 +279,11 @@
 }
 .import-line:first-child {
   border-top: 0;
+}
+.import-line-time,
+.import-line-size,
+.import-line-prices {
+  font-family: var(--font-figure);
 }
 .import-line-time {
   color: var(--ink);
@@ -346,6 +355,7 @@
   align-items: baseline;
   min-height: 28px;
   padding: 4px 0;
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 .import-total-name {
