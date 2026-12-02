@@ -541,6 +541,21 @@ describe('a trade he typed himself', () => {
     expect(planImport([file(day())], { entries: once, config: made }, options()).counts).toEqual({ new: 0, fills: 0, joins: 0, refresh: 0, same: 3 })
   })
 
+  it('a thought from the quick box, saved while a trade of the file was open, gets that trade’s numbers and keeps its words', () => {
+    const thought = (loggedAt: number, patch: Partial<EntryData> = {}): Entry => entry({ instrument: null, direction: null, entryMin: null, rawText: 'holding it, stop under the fvg, feels good', loggedAt, ...patch })
+    // Typed at 10:12, while the short (10:10 to 10:14) was open.
+    const during = thought(at(42))
+    const plan = planImport([file(day())], { entries: [during], config: made }, options())
+    expect(plan.entries.map((e) => [e.action, e.entryId])).toEqual([['new', null], ['fills', during.id], ['new', null]])
+    expect(plan.entries[1]!.data).toMatchObject({ rawText: 'holding it, stop under the fvg, feels good', instrument: 'MES', direction: 'short', entryPrice: 741200, exitPrice: 742125, entryMin: 10 * 60 + 10 })
+    // A minute after it closed: still that one. Between two trades, or of another market: none.
+    expect(planImport([file(day())], { entries: [thought(at(44, 50))], config: made }, options()).counts.fills).toBe(1)
+    expect(planImport([file(day())], { entries: [thought(at(33))], config: made }, options()).counts.fills).toBe(0)
+    expect(planImport([file(day())], { entries: [thought(at(42), { instrument: 'NQ' })], config: made }, options()).counts.fills).toBe(0)
+    // Two thoughts in the same trade: neither is guessed.
+    expect(planImport([file(day())], { entries: [thought(at(41)), thought(at(43))], config: made }, options()).counts.fills).toBe(0)
+  })
+
   it('keeps an account he said the copier missed, drops last time’s accounts, and clears a total shared out of his words', () => {
     const legs: Leg[] = [
       leg('l1', 'acct-eval-1', { netCents: 30000, netFrom: 'split', origin: { from: 'default' } }),

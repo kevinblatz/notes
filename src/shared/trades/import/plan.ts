@@ -28,6 +28,8 @@ const COPY_WINDOW_MS = 90_000
 const COPY_LAG_MS = 5_000
 /** A time he typed is his trade's when it is within this of the file's. */
 const TYPED_WINDOW_MS = 5 * 60_000
+/** A thought saved this soon after a trade closed is still about it. */
+const HELD_GRACE_MS = 60_000
 
 interface Span {
   tIn: number
@@ -261,6 +263,36 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
     if (settledClusters.has(cluster) || timed.get(cluster)!.length > 0) continue
     const matches = pricedFor(cluster)
     if (matches.length !== 1 || priceClaims.get(matches[0]!.id)!.length !== 1) continue
+    resolved.push({ action: 'fills', entry: matches[0]!, trades: cluster, joining: [] })
+    settledClusters.add(cluster)
+    typedUsed.add(matches[0]!.id)
+  }
+  // A thought from the quick box (DAY.md 5.6): no time or price typed, saved while a trade of the
+  // file was open. That trade is the one he was in: its numbers come to his words. Each must be
+  // the other's only match; a market he named must be the trade's.
+  const heldFor = (cluster: readonly FileTrade[]): Entry[] => {
+    const lead = leadOf(cluster)
+    if (lead.tOut === null) return []
+    const day = dayOf(cluster)
+    const family = familyOf(lead.instrument)
+    return entries.filter((entry) => {
+      const data = entry.data
+      if (typedUsed.has(entry.id) || data.imported || data.kind !== 'trade' || data.missed || data.day !== day) return false
+      if (realStartMin(data) !== null || data.entryPrice !== null || (data.direction !== null && data.direction !== lead.direction)) return false
+      if (data.instrument !== null && familyOf(data.instrument) !== family) return false
+      return data.loggedAt >= lead.tIn && data.loggedAt <= lead.tOut + HELD_GRACE_MS
+    })
+  }
+  const heldClaims = new Map<string, FileTrade[][]>()
+  for (const cluster of pending) {
+    if (settledClusters.has(cluster) || timed.get(cluster)!.length > 0) continue
+    const matches = heldFor(cluster)
+    if (matches.length === 1) heldClaims.set(matches[0]!.id, [...(heldClaims.get(matches[0]!.id) ?? []), cluster])
+  }
+  for (const cluster of pending) {
+    if (settledClusters.has(cluster) || timed.get(cluster)!.length > 0) continue
+    const matches = heldFor(cluster)
+    if (matches.length !== 1 || heldClaims.get(matches[0]!.id)!.length !== 1) continue
     resolved.push({ action: 'fills', entry: matches[0]!, trades: cluster, joining: [] })
     settledClusters.add(cluster)
     typedUsed.add(matches[0]!.id)
