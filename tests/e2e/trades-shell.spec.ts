@@ -520,6 +520,39 @@ test('pictures: a pasted picture goes onto the trade page showing, or into the q
   await expect(logRows(page)).toHaveCount(3)
 })
 
+test('a picture pasted on the day page lands on that day (before the open while it has no trades, else the day’s chart); with no day or trade showing it is not hidden anywhere', async () => {
+  const { app, page } = await start()
+  await setNow(app, FRIDAY_MORNING)
+  await seedJournal(app, [scoredTrade('a winner the day before', 200, 20_000, { day: '2026-11-26', loggedAt: FRIDAY_MORNING - 86_400_000 })])
+  await openTrades(page)
+  // Today, nothing yet: the keyboard is in the box; a pasted chart is a morning chart.
+  await page.keyboard.press('Control+n')
+  await expect(dayBox(page)).toBeFocused()
+  await copyImageToClipboard(app, makePng(320, 200, [40, 160, 150]))
+  await page.keyboard.press('Control+v')
+  await expect.poll(async () => (await storedDays(app)).flatMap((record) => record.data.shots.map((shot) => shot.role))).toEqual(['morning'])
+  await expect(page.getByTestId('day-morning-shot')).toHaveCount(1)
+  expect(await storedDraft(app)).toBeNull()
+
+  // The day before, which has a trade: the day's chart.
+  await page.getByTestId('day-previous').click()
+  await expect(page.getByTestId('day-card')).toHaveCount(1)
+  await dayBox(page).focus()
+  await page.keyboard.press('Control+v')
+  await expect.poll(async () => (await storedDays(app)).flatMap((record) => record.data.shots.map((shot) => shot.role))).toEqual(['morning', 'chart'])
+  expect(await storedDraft(app)).toBeNull()
+  await page.keyboard.press('Escape')
+
+  // The list: no day and no trade in view. Nothing is put out of sight; one line says where pictures go.
+  await expect(logRows(page)).toHaveCount(1)
+  await viewTab(page, 'log').focus()
+  await page.keyboard.press('Control+v')
+  await expect(page.locator('.toast').filter({ hasText: 'Pictures go on a day or a trade' })).toBeVisible()
+  await page.waitForTimeout(300)
+  expect(await storedDraft(app)).toBeNull()
+  expect((await storedLog(app))[0]!.data.shots).toEqual([])
+})
+
 // ---------------------------------------------------------------- budgets
 
 const round = (n: number, digits = 1): number => Number(n.toFixed(digits))

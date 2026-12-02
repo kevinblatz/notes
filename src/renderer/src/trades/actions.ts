@@ -76,7 +76,7 @@ import { endInlineTyping } from '../state/hotkeys'
 import { cleanMessage, DEBOUNCE_MS, MAX_WAIT_MS } from '../state/saver'
 import { appNow, getState, setState } from '../state/store'
 import { zoneName } from './format'
-import { lastEntryWithLegs } from './select'
+import { dayTradesOf, lastEntryWithLegs } from './select'
 import { clearTrades, entryById, getTrades, MAX_JOURNAL_UNDO, mergeDayData, setTrades, splitDayRecords, topPage, type ImportFile, type JournalUndo, type SetupList, type SetupSection, type TradesPage, type TradesState } from './store'
 
 /** Counts resets: an answer that arrives for the journal as it was before an import is dropped. */
@@ -1129,6 +1129,9 @@ function attach(metas: readonly ShotMeta[], target: ShotTarget): number {
   if (metas.length === 0) return 0
   if (target === 'auto' && sinkTakes(metas)) return metas.length
   const top = topPage()
+  // On a day's page, outside its picture areas: onto that day, where he sees it. Before the day has
+  // trades it is a morning chart; once it has some, the day's chart.
+  if (target === 'auto' && top?.kind === 'day') return addDayShots(top.day, metas, dayTradesOf(top.day).length > 0 ? 'chart' : 'morning')
   const entryId = target === 'auto' ? (top?.kind === 'entry' ? top.entryId : null) : target === 'draft' ? null : target.entryId
   let before = 0
   let after = 0
@@ -1152,6 +1155,13 @@ function attach(metas: readonly ShotMeta[], target: ShotTarget): number {
 export async function addShots(files: readonly File[], target: ShotTarget = 'auto'): Promise<number> {
   const pictures = files.filter((file) => file.type.startsWith('image/'))
   if (pictures.length === 0 || !(await ensureJournalLoaded())) return 0
+  // Pasted or dropped with no trade and no day showing: there is nothing in view to put it on, and
+  // the quick box's hidden draft is not a place he would look for it.
+  const top = topPage()
+  if (target === 'auto' && pictureSinks.length === 0 && top?.kind !== 'entry' && top?.kind !== 'day') {
+    toast('Pictures go on a day or a trade: open one, then paste or drop the picture there.', { duration: 6000 })
+    return 0
+  }
   return attach(await importPictures(pictures), target)
 }
 
