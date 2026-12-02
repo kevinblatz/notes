@@ -11,6 +11,7 @@ import '../../styles/trades-study.css'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Entry } from '@shared/trades/types'
 import { backPage, openEntry } from '../actions'
+import { EntryChart, useHasEntryChart } from '../chart/TradeChart'
 import { FactSheet } from '../facts/FactSheet'
 import { useConfig, useEntry, useToday } from '../select'
 import { useTrades } from '../store'
@@ -46,7 +47,9 @@ export function ComparePage({ pinnedId, otherIds }: ComparePageProps) {
   const pictures = useMemo(() => (pinned && other ? pairedPictures(pinned.data, other.data) : null), [pinned, other])
 
   // With no picture on either side no frame is drawn; with one, the other side keeps its place.
-  const hasPictures = pictures !== null && (pictures.left !== null || pictures.right !== null)
+  const leftDrawn = useHasEntryChart(pinned?.id ?? '')
+  const rightDrawn = useHasEntryChart(other?.id ?? '')
+  const hasPictures = pictures !== null && (pictures.left !== null || pictures.right !== null || leftDrawn || rightDrawn)
 
   const previous = index > 0 ? () => setAt(index - 1) : null
   const next = index < others.length - 1 ? () => setAt(index + 1) : null
@@ -99,6 +102,8 @@ function CompareSide({ entry, pinned, only, picture, pictures, testId }: Compare
   const config = useConfig()
   const today = useToday()
   const title = titleOf(entry.data, config, today)
+  // The trade drawn on its day's chart comes first: both sides then show the same kind of view.
+  const drawn = useHasEntryChart(entry.id)
   return (
     <section className={`compare-side${pinned ? ' is-pinned' : ''}`} data-testid={testId} data-entry={entry.id} aria-label={pinned ? `${title}, pinned` : title}>
       <header className="compare-side-head">
@@ -107,7 +112,13 @@ function CompareSide({ entry, pinned, only, picture, pictures, testId }: Compare
         </button>
         {pinned ? <span className="compare-pinned">pinned</span> : null}
       </header>
-      {picture ? <ShotImage shot={picture} className="compare-shot" /> : pictures ? <p className="compare-no-shot">No picture on this one</p> : null}
+      {drawn ? (
+        <EntryChart entryId={entry.id} view="trade" className="compare-shot compare-drawn" testId={`${testId}-chart`} />
+      ) : picture ? (
+        <ShotImage shot={picture} className="compare-shot" />
+      ) : pictures ? (
+        <p className="compare-no-shot">No picture on this one</p>
+      ) : null}
       <ResultLine entry={entry} testId={`${testId}-result`} />
       <p className="compare-only" data-testid={`${testId}-only`}>
         <span className="compare-label">Only here</span>

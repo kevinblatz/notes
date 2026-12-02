@@ -14,6 +14,7 @@ import { Num } from '../ui/Num'
 import { ResultMark } from '../ui/ResultMark'
 import { Star } from '../ui/Star'
 import { ShotImage } from '../ui/ShotImage'
+import { EntryChart, useHasEntryChart } from '../chart/TradeChart'
 import { coverShot, rowFacts, rowSaid, tileLine } from './facts'
 import { stopId } from './LogTable'
 
@@ -50,7 +51,7 @@ export const Tile = memo(function Tile({ entry, group, ctx, unit, selected, show
       data-tone={facts.tone ?? undefined}
     >
       <div className="log-tile-cover">
-        {cover ? <ShotImage shot={cover} /> : <p className="log-tile-words">{facts.words}</p>}
+        {cover ? <ShotImage shot={cover} /> : <DrawnCover entryId={entry.id} words={facts.words} />}
         <Star on={facts.starred} size={15} className="log-tile-star" />
         {shots > 1 ? <span className="log-tile-more">{shots} pictures</span> : null}
       </div>
@@ -69,3 +70,9 @@ export const Tile = memo(function Tile({ entry, group, ctx, unit, selected, show
     </div>
   )
 })
+
+/** A trade with no picture of its own: drawn on its day's chart when there is one, else its first words. */
+function DrawnCover({ entryId, words }: { entryId: string; words: string }) {
+  const drawn = useHasEntryChart(entryId)
+  return drawn ? <EntryChart entryId={entryId} view="trade" className="log-tile-drawn" testId="log-tile-chart" /> : <p className="log-tile-words">{words}</p>
+}
