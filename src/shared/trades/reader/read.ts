@@ -119,6 +119,7 @@ export function defaultContext(now: number, speller: Speller | null): ReaderCont
 // ---------------------------------------------------------------- small helpers
 
 const set = (list: string): Set<string> => new Set(list.split('|'))
+const wordLists0 = (list: string): string[][] => list.split('|').map((phrase) => phrase.split(' '))
 const pad = (n: number): string => String(n).padStart(2, '0')
 const straight = (s: string): string => s.replace(/’/g, "'")
 
@@ -139,6 +140,11 @@ const S = {
   sweepBetween: set(LX.SWEEP_BETWEEN),
   experiencer: set(LX.EXPERIENCER),
   marketSubjects: set(LX.MARKET_SUBJECTS),
+  otherFeelers: set(LX.OTHER_FEELERS),
+  marketNext: wordLists0(LX.MARKET_NEXT),
+  lackBetween: set(LX.LACK_BETWEEN),
+  feelingSlotPrev: set(LX.FEELING_SLOT_PREV),
+  feelingFrameBetween: set(LX.FEELING_FRAME_BETWEEN),
   notOutcomeNext: set(LX.NOT_OUTCOME_NEXT),
   notOutcomePrev: set(LX.NOT_OUTCOME_PREV),
   tradeNouns: set(LX.TRADE_NOUNS),
@@ -241,6 +247,14 @@ const PLANNED_RR_GOT = wordLists(LX.PLANNED_RR.got)
 const PLANNED_RR_BETWEEN = new Set(LX.PLANNED_RR.between.split('|'))
 const FIGURATIVE_RESULT = LX.FIGURATIVE_RESULT_PREV.split('|').map((phrase) => phrase.split(' '))
 
+const FEELING_FRAMES = wordLists(LX.FEELING_FRAME_PREV)
+const MARKET_PHRASES = wordLists(LX.MARKET_PHRASES)
+const CONF_EXPECTED = { prev: new Set(LX.CONFLUENCE_EXPECTED.prev.split('|')), between: new Set(LX.CONFLUENCE_EXPECTED.between.split('|')), next: new Set(LX.CONFLUENCE_EXPECTED.next.split('|')) }
+const MARKET_SENSE_WORDS = new Set(LX.MARKET_SENSE.words.split('|'))
+const MARKET_SENSE_PREV = new Set(LX.MARKET_SENSE.prev.split('|'))
+/** A number glued to a chart unit: "30s", "45sec", "90m", "2h". */
+const OTHER_CHART = /^\d{1,3}(?:s|sec|secs|m|min|mins|h|hr)$/i
+const HOUR_LEVEL_NOUNS = new Set(LX.HOUR_LEVEL.nouns.split('|'))
 const SLIPS = Object.entries(LX.REAL_WORD_SLIPS).map(([typed, meant]) => ({ typed: typed.split(' '), meant: meant.split(' ') }))
 /** REAL_WORD_SLIPS: a real word typed for another inside a phrase the reader knows. */
 function fixSlips(toks: Tok[]): Tok[] {
@@ -494,6 +508,57 @@ function vocabulary(ctx: ReaderContext, table: PhraseTable): Set<string> {
   return words
 }
 
+/**
+ * A word that is no word, one letter off a state word of his list (two for a word of eight letters
+ * or more), is that state word when no real word is closer. Where a real word is as close ("scard":
+ * scared, scar, card), only where a feeling is named (LX.FEELING_SLOT_PREV, or "and" with a state
+ * word on its other side). A real word is never turned into a state.
+ */
+function nearStateWords(toks: Tok[], unknown: Array<{ tok: Tok; typed: string }>, ctx: ReaderContext, vocab: Set<string>, speller: Speller, table: PhraseTable): void {
+  const stateOf = new Map<string, string>()
+  for (const item of ctx.mindset) for (const alias of [item.name.toLowerCase(), ...(item.aliases ?? '').split('|')]) if (/^[a-z]{4,}$/.test(alias) && !stateOf.has(alias)) stateOf.set(alias, item.id)
+  const INTENSIFIERS = new Set(['very', 'so', 'really', 'pretty', 'too', 'kinda', 'super', 'pure', 'just', 'a', 'bit', 'my'])
+  const phrases = [...table.values()].flat().filter((entry) => entry.type === 'mind' && entry.tokens.length > 1)
+  for (const { tok, typed } of unknown) {
+    // The corrector's own answer stands when the reader knows it; a loose match (lex) may be made sure here.
+    if (vocab.has(tok.norm) && !tok.fuzzy) continue
+    // "adrenaline rsh": the next word of a state's own phrase, one letter off, right after the words before it.
+    const at = toks.indexOf(tok)
+    const next = phrases.flatMap((entry) => entry.tokens.map((word, k) => ({ entry, word, k }))).find(({ entry, word, k }) => k > 0 && word.length >= 4 && Math.abs(word.length - typed.length) <= 1 && editDistance(typed, word) === 1 && entry.tokens.slice(0, k).every((part, j) => toks[at - k + j]?.norm === part && toks[at - k + j]!.sentence === tok.sentence))
+    if (next) {
+      tok.norm = next.word
+      tok.fuzzy = false
+      continue
+    }
+    if (typed.length < 4) continue
+    const limit = typed.length >= 8 ? 2 : 1
+    let best: string[] = []
+    let bestDistance = limit + 1
+    for (const word of stateOf.keys()) {
+      if (Math.abs(word.length - typed.length) > limit) continue
+      const distance = editDistance(typed, word)
+      if (distance < bestDistance) {
+        best = [word]
+        bestDistance = distance
+      } else if (distance === bestDistance) best.push(word)
+    }
+    if (best.length === 0 || bestDistance > limit || best.some((word) => stateOf.get(word) !== stateOf.get(best[0]!))) continue
+    const real = speller.dictionary!.near(typed, bestDistance).map((near) => ({ word: near.word.toLowerCase(), distance: near.distance }))
+    if (real.some((near) => near.distance < bestDistance)) continue
+    if (real.some((near) => !stateOf.has(near.word))) {
+      const same = (other: Tok | undefined): other is Tok => !!other && other.sentence === tok.sentence
+      let before = toks[at - 1]
+      if (same(before) && INTENSIFIERS.has(before.norm)) before = toks[at - 2]
+      const after = toks[at + 1]
+      const named = same(before) && S.feelingSlotPrev.has(before.norm)
+      const joined = (same(before) && before.norm === 'and' && same(toks[toks.indexOf(before) - 1]) && stateOf.has(toks[toks.indexOf(before) - 1]!.norm)) || (same(after) && after.norm === 'and' && same(toks[at + 2]) && stateOf.has(toks[at + 2]!.norm))
+      if (!named && !joined) continue
+    }
+    tok.norm = best[0]!
+    tok.fuzzy = false
+  }
+}
+
 function lex(text: string, ctx: ReaderContext, table: PhraseTable): Tok[] {
   const speller = ctx.speller && ctx.speller.ready ? ctx.speller : null
   const base = speller ? wordsWithContext(text, speller) : { tokens: tokenize(text), words: [] }
@@ -502,6 +567,7 @@ function lex(text: string, ctx: ReaderContext, table: PhraseTable): Tok[] {
   const fuzzyWords = [...vocab].filter((word) => word.length >= 5 && /^[a-z]+$/.test(word))
   const instrumentKeys = ctx.instruments.map((instrument) => instrument.key.toLowerCase())
   const toks: Tok[] = []
+  const unknown: Array<{ tok: Tok; typed: string }> = []
   let previousEnd = 0
   for (const token of base.tokens) {
     const gap = text.slice(previousEnd, token.from)
@@ -524,6 +590,7 @@ function lex(text: string, ctx: ReaderContext, table: PhraseTable): Tok[] {
     } else if (!vocab.has(lower)) {
       // The corrector's answer, unless the reader knows the word as typed ("shoulda", "fomod", "tpd").
       const fixed = speller ? speller.fix(raw, context) : null
+      if (speller && /^[a-z]{3,}$/.test(lower) && !speller.check(raw, context)) unknown.push({ tok, typed: lower })
       if (fixed) tok.norm = straight(fixed).toLowerCase()
       else if (speller && lower.length >= 5 && !speller.check(raw, context)) {
         // Unknown and uncorrected ("sweeped", "swep"): the nearest word the reader itself uses.
@@ -547,6 +614,7 @@ function lex(text: string, ctx: ReaderContext, table: PhraseTable): Tok[] {
     }
     toks.push(tok)
   }
+  if (speller && speller.dictionary) nearStateWords(toks, unknown, ctx, vocab, speller, table)
   // "b/e" is two word tokens for the tokenizer: one word for the reader.
   for (let i = 0; i + 1 < toks.length; i++) {
     const a = toks[i]!
@@ -613,6 +681,8 @@ interface PhraseEntry {
   weak: boolean
   /** The alias has a negation word of its own ("no stop", "didn't sleep"): it is not negated by it. */
   selfNeg: boolean
+  /** Made from LX.MINDSET_LACK ("wasn't" + "confident"): one word of LX.LACK_BETWEEN may stand inside. */
+  lack?: boolean
 }
 
 interface Hit {
@@ -665,6 +735,27 @@ function phraseTable(ctx: ReaderContext): PhraseTable {
   list('setup', ctx.setups)
   list('conf', ctx.confluences)
   list('mind', ctx.mindset)
+  // "wasnt confident", "no confidence": the lack of one state, read as another (LX.MINDSET_LACK).
+  for (const [lacked, readAs] of Object.entries(LX.MINDSET_LACK)) {
+    const from = ctx.mindset.find((item) => item.id === lacked)
+    if (!from || !ctx.mindset.some((item) => item.id === readAs)) continue
+    const spellings = [from.name.toLowerCase(), ...(from.aliases ?? '').split('|')].filter((alias) => /^[a-z]+$/.test(alias))
+    for (const lead of LX.LACK_LEADS.split('|')) {
+      for (const spelling of new Set(spellings)) {
+        const tokens = [...lead.split(' '), spelling]
+        const entries = table.get(tokens[0]!) ?? []
+        entries.push({ type: 'mind', id: readAs, tokens, strong: true, weak: false, selfNeg: true, lack: true })
+        table.set(tokens[0]!, entries)
+      }
+    }
+    for (const tail of LX.LACK_TAILS.split('|')) {
+      for (const spelling of new Set(spellings)) {
+        const entries = table.get(spelling) ?? []
+        entries.push({ type: 'mind', id: readAs, tokens: [spelling, ...tail.split(' ')], strong: true, weak: false, selfNeg: true })
+        table.set(spelling, entries)
+      }
+    }
+  }
   for (const [id, aliases] of Object.entries(LX.MINDSET_MAYBE)) if (ctx.mindset.some((item) => item.id === id)) add('mind', id, aliases, { strong: aliases, weak: true })
   list('mistake', ctx.mistakes)
   for (const [id, aliases] of Object.entries(LX.MISTAKE_MAYBE)) if (ctx.mistakes.some((item) => item.id === id)) add('mistake', id, aliases, { weak: true })
@@ -734,7 +825,7 @@ function matchPhrases(text: string, toks: Tok[], table: PhraseTable): Hit[] {
         for (let j = 1; j < entry.tokens.length && ok; j++) {
           let tok = toks[++at]
           // One word of emphasis inside a phrase is looked through: "took profit way too early".
-          if (tok && !skipped && EMPHASIS.has(tok.norm) && tok.norm !== entry.tokens[j] && ['mistake', 'mind', 'outcome'].includes(entry.type)) {
+          if (tok && !skipped && tok.norm !== entry.tokens[j] && ((EMPHASIS.has(tok.norm) && ['mistake', 'mind', 'outcome'].includes(entry.type)) || (entry.lack === true && j === entry.tokens.length - 1 && S.lackBetween.has(tok.norm)))) {
             skipped = true
             tok = toks[++at]
           }
@@ -773,6 +864,17 @@ function matchPhrases(text: string, toks: Tok[], table: PhraseTable): Hit[] {
         found.push({ type: 'conf', id: 'sweep', start: i, end: after.i, strong: false, weak: false, selfNeg: false })
       }
     }
+  }
+  // "10am highs", "the 8:30 low": the high or low of a clock hour, a level like a session's (LX.HOUR_LEVEL).
+  if ([...table.values()].some((entries) => entries.some((entry) => entry.type === 'conf' && entry.id === LX.HOUR_LEVEL.conf))) {
+    toks.forEach((tok, i) => {
+      // An hour is named by its start: 9am, 9:00, 8:30. "9:42" is a moment of the trade.
+      if (tok.kind !== 'num' || tok.num!.kind !== 'time' || !tok.num!.ta || tok.num!.ta.m % 30 !== 0) return
+      let noun = toks[i + 1]
+      if (noun && ['am', 'pm', "o'clock", 'oclock'].includes(noun.norm)) noun = toks[i + 2]
+      if (!noun || noun.sentence !== tok.sentence || noun.gap.trim() !== '' || !HOUR_LEVEL_NOUNS.has(noun.norm)) return
+      found.push({ type: 'conf', id: LX.HOUR_LEVEL.conf, start: i, end: noun.i, strong: false, weak: false, selfNeg: false })
+    })
   }
   // "be on the first one": breakeven, said as the first word of its clause and of one trade among several.
   toks.forEach((tok, i) => {
@@ -1523,6 +1625,16 @@ class Read {
     return this.toks.some((tok) => tok.clause === before.clause && tok.i < before.i && S.notYetEntry.has(tok.norm) && this.real(tok.i))
   }
 
+  /** LX.CONFLUENCE_EXPECTED: "expected a sweep but it kept going". */
+  expectedOnly(hit: Hit): boolean {
+    const after = this.toks[hit.end + 1]
+    if (!after || after.sentence !== this.toks[hit.end]!.sentence || !CONF_EXPECTED.next.has(after.norm)) return false
+    let at = hit.start - 1
+    while (this.toks[at] && hit.start - at <= 3 && CONF_EXPECTED.between.has(this.toks[at]!.norm)) at--
+    const before = this.toks[at]
+    return !!before && before.sentence === this.toks[hit.start]!.sentence && CONF_EXPECTED.prev.has(before.norm)
+  }
+
   resolveConfluences(timeframes: Map<number, string>): void {
     const found = new Map<string, { confidence: Confidence; spans: Span[]; tf: string | null }>()
     for (const hit of this.hits.filter((candidate) => candidate.type === 'conf')) {
@@ -1531,7 +1643,7 @@ class Read {
       const first = this.toks[hit.start]!
       if (hit.start === hit.end && S.ambiguousCodes.has(first.norm) && !first.market && !first.caps) continue
       if (hit.id === 'sweep' && this.exitLevel(hit)) continue
-      if (this.notYet(hit)) continue
+      if (this.notYet(hit) || this.expectedOnly(hit)) continue
       const entry = found.get(hit.id) ?? { confidence: 'medium' as Confidence, spans: [], tf: null }
       if (this.hitConfidence(hit, 'high') === 'high') entry.confidence = 'high'
       // "5 min fvg", "fvg on the 5m"
@@ -1547,6 +1659,9 @@ class Read {
       if (timeframes.has(lead)) {
         start = lead + 1
         while (start > 0 && timeframes.has(start - 1)) start--
+      } else if (lead === hit.start - 1 && lead >= 0 && this.toks[lead]!.sentence === first.sentence && first.gap.trim() === '' && OTHER_CHART.test(this.toks[lead]!.raw)) {
+        // "30s fvg", "90m fvg": a chart that is not one of the journal's timeframes still belongs to the words.
+        start = lead
       }
       entry.spans.push(this.span(start, hit.end))
       entry.tf ??= tf
@@ -3303,6 +3418,15 @@ class Read {
     }
   }
 
+  /** "took it out of anger", "from pure impulse": the feeling he acted out of (LX.FEELING_FRAME_PREV). */
+  actedOutOf(hit: Hit): boolean {
+    let at = hit.start - 1
+    // "out of anger and frustration": the frame holds for each feeling joined to the first.
+    while (this.toks[at]?.norm === 'and' && this.hitAt(at - 1, 'mind') && this.toks[at]!.sentence === this.toks[hit.start]!.sentence) at = this.hitAt(at - 1, 'mind')!.start - 1
+    if (this.toks[at] && S.feelingFrameBetween.has(this.toks[at]!.norm)) at--
+    return FEELING_FRAMES.some((frame) => frame.every((part, offset) => this.toks[at - frame.length + 1 + offset]?.norm === part && this.toks[at - frame.length + 1 + offset]!.sentence === this.toks[hit.start]!.sentence))
+  }
+
   readMindset(): void {
     const phaseAt = (hit: Hit): 'before' | 'during' | 'after' | null => {
       const clause = this.clauseToks(hit.start)
@@ -3315,6 +3439,8 @@ class Read {
             if (parts.every((part, offset) => this.toks[tok.i + offset]?.norm === part && this.toks[tok.i + offset]!.clause === tok.clause)) {
               // "nervous after yesterday": another day, not a moment of this trade.
               if (S.phaseNotNext.has(this.toks[tok.i + parts.length]?.norm ?? '')) continue
+              // "at the desk by 9:40 after waking up late": the state came first, the cue points at the trade.
+              if ((cue === 'after' || cue === 'before') && tok.i === hit.start - 1) continue
               const distance = Math.min(Math.abs(tok.i - hit.start), Math.abs(tok.i - hit.end))
               if (distance <= 7 && (!best || distance < best.distance)) best = { phase, distance }
             }
@@ -3331,9 +3457,15 @@ class Read {
       if (this.hitAt(hit.start, 'mistake') && this.hitAt(hit.start, 'mistake')!.end > hit.end) continue
       const clause = this.clauseToks(hit.start)
       const before = clause.filter((tok) => tok.i < hit.start)
-      const marketSubject = before.length > 0 && S.marketSubjects.has(before[0]!.norm) && !before.some((tok) => ['i', "i'm", 'im', 'my', 'me'].includes(tok.norm))
-      if (marketSubject) continue
-      if (!hit.strong) {
+      // "the market was scared", "sellers got greedy": someone else's feeling.
+      const subject = before.find((tok) => !['the', 'a', 'and', 'but', 'then', 'so', 'when', 'as', 'while', 'because', 'all', 'these', 'those'].includes(tok.norm))
+      const marketSubject = !!subject && (S.marketSubjects.has(subject.norm) || S.otherFeelers.has(subject.norm)) && !before.some((tok) => ['i', "i'm", 'im', 'my', 'me'].includes(tok.norm))
+      // ... unless it is what he acted out of, or the clause has long moved on ("bc the level broke and we kept going, sized up this time out of anger").
+      if (marketSubject && !this.actedOutOf(hit) && hit.start - subject.i <= 6) continue
+      // "impulsive move up", "panic selling", "price rushed through": said of the market.
+      if (wordsFollow(this.toks, hit.end, S.marketNext) > 0 && this.toks[hit.end + 1]!.clause === this.toks[hit.end]!.clause && !/[,;:()]/.test(this.toks[hit.end + 1]!.gap)) continue
+      if (hit.start > 0 ? wordsFollow(this.toks, hit.start - 1, MARKET_PHRASES) > 0 : MARKET_PHRASES.some((phrase) => phrase.every((part, offset) => this.toks[offset]?.norm === part))) continue
+      if (!hit.strong && !this.actedOutOf(hit)) {
         const near = clause.some((tok) => S.experiencer.has(tok.norm) && Math.abs(tok.i - hit.start) <= 5 && (tok.i < hit.start || ['mentally', 'emotionally', 'mindset'].includes(tok.norm)))
         const starter = before.length === 1 && ['but', 'and', 'then', 'so', 'also'].includes(before[0]!.norm)
         const earlier = starter ? this.toks.filter((tok) => tok.sentence === this.toks[hit.start]!.sentence && tok.clause === this.toks[hit.start]!.clause - 1) : []
@@ -3344,8 +3476,11 @@ class Read {
         const opens = before.length === 0 && this.toks[hit.start]!.sentenceStart && (clause.length <= 3 || clause.filter((tok) => tok.i > hit.end).every((tok) => FILL.has(tok.norm)))
         const alone = carried || onlyFeelings || clause.length === hit.end - hit.start + 1 || opens
         // "patient entry for once": said of what he did.
-        const act = this.next(hit.end)
+        // ... also with "the", "my", "that first" in between: "rushed the first entry".
+        let act = this.next(hit.end)
+        for (let step = 2; act && step <= 3 && ['the', 'my', 'this', 'that', 'a', 'first', 'second', 'last', 'next'].includes(act.norm); step++) act = this.next(hit.end, step)
         const ownAct = !!act && S.ownActNext.has(act.norm)
+        if (!ownAct && hit.start === hit.end && MARKET_SENSE_WORDS.has(this.toks[hit.start]!.norm) && MARKET_SENSE_PREV.has(this.prev(hit.start)?.norm ?? '')) continue
         if (!near && !alone && !ownAct) continue
         // "was calm" needs someone it is said of: "i was calm", not "the open was calm".
         const was = before.filter((tok) => ['was', 'got', 'stayed', 'kept', 'been', 'being', 'remained', 'am'].includes(tok.norm))
@@ -3383,12 +3518,29 @@ class Read {
     for (const [key, entry] of found) {
       // "felt calm ... calm after it hit": the one with its moment says it all.
       if (entry.phase === null && [...found.values()].some((other) => other.id === entry.id && other.phase !== null)) continue
+      // ... and every place the state is said stays with it (marks.ts shows them all).
+      if (entry.phase !== null) {
+        const bare = found.get(entry.id)
+        const firstPhased = [...found.values()].find((other) => other.id === entry.id && other.phase !== null)
+        if (bare && firstPhased === entry) entry.spans = mergeSpans([...entry.spans, ...bare.spans])
+      }
       const name = this.ctx.mindset.find((item) => item.id === entry.id)?.name ?? entry.id
       this.add('mindset', key, { id: entry.id, phase: entry.phase }, entry.phase ? `${name} (${entry.phase})` : name, entry.confidence, entry.spans, entry.phase ? `phase:${entry.phase}` : 'felt')
     }
   }
 
   mistakesFound = new Set<string>()
+
+  /** A level stands right after token `i`: "(the|those|10am|london) highs". */
+  levelAfter(i: number): boolean {
+    for (let step = 1; step <= 4; step++) {
+      const tok = this.next(i, step)
+      if (!tok) return false
+      if (S.sweepObjects.has(tok.norm) || this.hitAt(tok.i, 'conf')) return true
+      if (!(tok.kind === 'num' && tok.num!.kind === 'time') && !S.sweepBetween.has(tok.norm) && !this.hitAt(tok.i, 'session')) return false
+    }
+    return false
+  }
 
   resolveMistakes(): void {
     const stopToBe = LX.STOP_TO_BE.split('|').map((phrase) => phrase.split(' '))
@@ -3400,7 +3552,9 @@ class Read {
       if ((hit.id === 'early-entry' || hit.id === 'late-entry') && after && ['to', 'for'].includes(after.norm)) continue
       const bare = this.toks.slice(hit.start, hit.end + 1).map((tok) => tok.norm).join(' ')
       if ((bare === 'too early' || bare === 'too late') && !this.clauseToks(hit.start).some((tok) => ['entered', 'enter', 'entry', 'in', 'got', 'jumped', 'hopped', 'took', 're', 'reentered', 're-entered', 'long', 'short', 'longed', 'shorted', 'bought', 'sold', 'chased', 'was', 'trade'].includes(tok.norm))) continue
-      if (hit.id === 'revenge' && hit.start === hit.end && after && !['traded', 'trade', 'trading', 'trades', 'entry', 'long', 'short', 'after', 'again', 'scalp', 'scalped', 'entered', 'took', 'then', 'for'].includes(after.norm) && !this.prevIn(hit.start, new Set(['a', 'pure', 'total', 'was', 'straight']), 2)) continue
+      if (hit.id === 'revenge' && hit.start === hit.end && after && !['traded', 'trade', 'trading', 'trades', 'entry', 'long', 'short', 'after', 'again', 'scalp', 'scalped', 'entered', 'took', 'then', 'for'].includes(after.norm) && !this.prevIn(hit.start, new Set(['a', 'pure', 'total', 'was', 'straight', 'of', 'for']), 2)) continue
+      // "price was chasing the 10am highs", "chasing the lows": the market going for a level, not his entry.
+      if (hit.id === 'chased' && this.levelAfter(hit.end)) continue
       const subject = this.prev(hit.start)
       if (subject && S.marketSubjects.has(subject.norm)) continue
       const name = this.ctx.mistakes.find((item) => item.id === hit.id)?.name ?? hit.id

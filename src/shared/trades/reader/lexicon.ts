@@ -154,13 +154,13 @@ export const DEFAULT_CONFLUENCES: ListItem[] = [
   {
     id: 'sweep',
     name: 'Liquidity sweep',
-    aliases: 'sweep|sweeps|swept|sweeped|sweeping|liquidity sweep|liq sweep|raid|raided|raids|purge|purged|stop hunt|stop run|liquidity grab|liq grab|grabbed liquidity|took liquidity'
+    aliases: 'sweep|sweeps|swept|sweeped|sweeping|liquidity sweep|liq sweep|liquidity sweeps|sweep of liquidity|raid|raided|raids|purge|purged|stop hunt|stop run|liquidity grab|liq grab|grabbed liquidity|took liquidity'
   },
   { id: 'mss', name: 'MSS', aliases: 'mss|market structure shift|structure shift|shift in structure|shift in market structure' },
   { id: 'choch', name: 'CHoCH', aliases: 'choch|change of character' },
   { id: 'cisd', name: 'CISD', aliases: 'cisd|change in state of delivery|change in the state of delivery' },
   { id: 'bos', name: 'BOS', aliases: 'bos|break of structure|broke structure|structure break' },
-  { id: 'displacement', name: 'Displacement', aliases: 'displacement|displaced|displacing|displace' },
+  { id: 'displacement', name: 'Displacement', aliases: 'displacement|displaced|displacing|displace|displaces|displacements' },
   { id: 'smt', name: 'SMT', aliases: 'smt|smt divergence' },
   { id: 'ote', name: 'OTE', aliases: 'ote|optimal trade entry' },
   { id: 'nwog', name: 'NWOG', aliases: 'nwog|new week opening gap|new weekly opening gap' },
@@ -173,18 +173,20 @@ export const DEFAULT_CONFLUENCES: ListItem[] = [
   { id: 'onl', name: 'ONL', aliases: 'onl|overnight low' },
   { id: 'hod', name: 'HOD', aliases: 'hod|high of day|high of the day' },
   { id: 'lod', name: 'LOD', aliases: 'lod|low of day|low of the day' },
-  { id: 'eqh', name: 'Equal highs', aliases: 'eqh|equal highs|eq highs' },
-  { id: 'eql', name: 'Equal lows', aliases: 'eql|equal lows|eq lows' },
+  { id: 'eqh', name: 'Equal highs', aliases: 'eqh|eqhs|equal highs|equal high|eq highs|eq high|relative equal highs' },
+  { id: 'eql', name: 'Equal lows', aliases: 'eql|eqls|equal lows|equal low|eq lows|eq low|relative equal lows' },
   { id: 'ssl', name: 'Sell-side liquidity', aliases: 'ssl|sell side liquidity|sellside liquidity|sellside|sell side' },
   { id: 'bsl', name: 'Buy-side liquidity', aliases: 'bsl|buy side liquidity|buyside liquidity|buyside|buy side' },
   { id: 'dol', name: 'Draw on liquidity', aliases: 'dol|draw on liquidity' },
-  { id: 'session-hl', name: 'Session high / low', aliases: 'asia high|asia low|asian high|asian low|asia highs|asia lows|london high|london low|london highs|london lows|ny high|ny low|session high|session low' },
+  { id: 'session-hl', name: 'Session high / low', aliases: 'asia high|asia low|asian high|asian low|asia highs|asia lows|london high|london low|london highs|london lows|ny high|ny low|ny highs|ny lows|session high|session low|session highs|session lows' },
   { id: 'premium-discount', name: 'Premium / discount', aliases: 'premium|discount|pd array|pd arrays|equilibrium' },
   { id: 'killzone', name: 'Killzone', aliases: 'killzone|killzones|kz' },
   { id: 'macro', name: 'Macro', aliases: 'macro|macros' },
   { id: 'vwap', name: 'VWAP', aliases: 'vwap' },
   { id: 'htf-aligned', name: 'HTF aligned', aliases: 'htf aligned|aligned with htf|with the htf|in line with htf|with htf bias|htf alignment|with the daily bias|in line with the daily' }
 ]
+/** "10am highs", "the 8:30 low": the high or low of a clock hour is the confluence with this id, when his list holds it. */
+export const HOUR_LEVEL = { conf: 'session-hl', nouns: 'high|highs|low|lows' }
 /** Short codes that are also English: a confluence only in a market sentence or in capitals. */
 export const AMBIGUOUS_CODES = 'ob|obs|bb|ce|macro|macros|premium|discount|raid|purge|imbalance|inversion|equilibrium'
 /** "took out the asia low", "ran the highs", "ssl taken": a sweep however it is said. */
@@ -199,18 +201,35 @@ export const DEFAULT_MINDSET: ListItem[] = [
   { id: 'focused', name: 'Focused', aliases: 'focused|locked in|dialed in|in the zone' },
   { id: 'disciplined', name: 'Disciplined', aliases: 'disciplined|discipline' },
   { id: 'anxious', name: 'Anxious', aliases: 'anxious|anxiety|nervous|nerves|jittery|shaky|on edge|uneasy|worried', strong: 'anxious|anxiety|nervous|jittery|on edge' },
-  { id: 'fearful', name: 'Fearful', aliases: 'scared|afraid|fear|fearful|spooked|terrified|panicked|panicking|panic', strong: 'scared|afraid|fearful|spooked|terrified|panicked|panicking' },
+  {
+    id: 'fearful',
+    name: 'Fearful',
+    aliases: 'scared|afraid|fear|fearful|spooked|terrified|panicked|panicking|panic|scared out|scared out of it|scared me out|shook out|shook me out|shaken out|got shook|spooked out',
+    strong: 'scared|afraid|fearful|spooked|terrified|panicked|panicking|scared out|scared out of it|scared me out|shook me out|shaken out|got shook|spooked out'
+  },
   {
     id: 'hesitant',
     name: 'Hesitant',
-    aliases: 'hesitant|hesitated|hesitation|hesitating|hesitate|froze|second guessed|second guessing|doubted|doubting',
-    strong: 'hesitant|hesitated|hesitation|hesitating|second guessed|second guessing'
+    aliases: 'hesitant|hesitated|hesitation|hesitating|hesitate|froze|second guessed|second guessing|second guess|doubted|doubting|self doubt|selfdoubt|self doubting|doubting myself|doubted myself|doubt myself|doubt in myself|unsure|unsure of myself|not sure of myself|unconfident',
+    strong: 'hesitant|hesitated|hesitation|hesitating|second guessed|second guessing|second guess|self doubt|selfdoubt|self doubting|doubting myself|doubted myself|doubt myself|doubt in myself|unsure of myself|not sure of myself|unconfident'
   },
   { id: 'fomo', name: 'FOMO', aliases: "fomo|fomoed|fomo'd|fomod|fear of missing out", strong: "fomo|fomoed|fomo'd|fomod|fear of missing out" },
   { id: 'greedy', name: 'Greedy', aliases: 'greedy|greed|got greedy', strong: 'greedy|got greedy' },
-  { id: 'impatient', name: 'Impatient', aliases: "impatient|impatience|antsy|couldn't wait|rushed|rushing|in a rush", strong: 'impatient|impatience|antsy' },
-  { id: 'frustrated', name: 'Frustrated', aliases: 'frustrated|frustrating|frustration|annoyed|irritated|pissed|pissed off', strong: 'frustrated|frustration|annoyed|irritated|pissed|pissed off' },
-  { id: 'angry', name: 'Angry / tilted', aliases: 'angry|mad|furious|raging|tilted|tilt|on tilt|tilting', strong: 'angry|furious|tilted|on tilt|tilting' },
+  {
+    id: 'impatient',
+    name: 'Impatient',
+    // Late or rushed for reasons outside the chart lives here too: "rushed" always did, and one idea keeps one home.
+    aliases: "impatient|impatience|antsy|couldn't wait|rushed|rushing|in a rush|in a hurry|woke up late|waking up late|woken up late|got up late|overslept|late to the desk|late to my desk|running late",
+    strong: 'impatient|impatience|antsy|in a hurry|woke up late|waking up late|woken up late|got up late|overslept|late to the desk|late to my desk|running late'
+  },
+  {
+    id: 'impulsive',
+    name: 'Impulsive',
+    aliases: 'impulsive|impulsively|impulse|on impulse|impulsion|adrenaline|adrenaline rush|itchy|itchy finger|itchy fingers|trigger happy',
+    strong: 'on impulse|impulsively|adrenaline|adrenaline rush|itchy|itchy finger|itchy fingers|trigger happy'
+  },
+  { id: 'frustrated', name: 'Frustrated', aliases: 'frustrated|frustrating|frustration|annoyed|irritated', strong: 'frustrated|frustration|annoyed|irritated' },
+  { id: 'angry', name: 'Angry / tilted', aliases: 'angry|anger|mad|furious|rage|raging|pissed|pissed off|livid|tilted|tilt|on tilt|tilting', strong: 'angry|anger|furious|pissed|pissed off|livid|tilted|on tilt|tilting' },
   { id: 'bored', name: 'Bored', aliases: 'bored|boredom', strong: 'bored|boredom' },
   { id: 'tired', name: 'Tired', aliases: "tired|exhausted|sleepy|drained|no sleep|didn't sleep|barely slept|no energy|burnt out|burned out", strong: "exhausted|no sleep|didn't sleep|barely slept" },
   { id: 'distracted', name: 'Distracted', aliases: "distracted|distraction|couldn't focus|can't focus|unfocused", strong: "distracted|couldn't focus|can't focus|unfocused" },
@@ -232,12 +251,44 @@ export const MINDSET_MAYBE: Record<string, string> = {
   euphoric: 'feels unreal|felt unreal|feeling unreal|feels amazing|felt amazing|on top of the world',
   frustrated: 'annoying|so annoying|was annoying|super annoying'
 }
+/**
+ * The lack of a state is another state: "wasnt confident", "no confidence", "lost my confidence" are
+ * Hesitant. Read for every one-word spelling of the state lacked, after one of LACK_LEADS, with at
+ * most one of LACK_BETWEEN in between ("wasnt that confident"), or before one of LACK_TAILS. Only
+ * when his lists hold both states.
+ */
+export const MINDSET_LACK: Record<string, string> = { confident: 'hesitant' }
+export const LACK_LEADS = "not|wasn't|weren't|isn't|ain't|never|no|zero|little|low|lost|lacked|lacking|lack of|without|didn't feel|don't feel|not feeling|wasn't feeling"
+export const LACK_BETWEEN = 'very|that|too|so|super|all|any|much|as|fully|really|my|the|real|feeling'
+/** ... and the same said after it: "my confidence was low", "confidence took a hit". */
+export const LACK_TAILS = "was low|was gone|was shot|was shaky|was lacking|was not there|wasn't there|took a hit|dropped|left me"
+
+/**
+ * A feeling he acted out of needs no "i felt": "took it out of anger", "from pure impulse", "on tilt".
+ * Before the state word, with at most one of FEELING_FRAME_BETWEEN in between.
+ */
+export const FEELING_FRAME_PREV = 'out of|from|because of|due to|driven by'
+export const FEELING_FRAME_BETWEEN = 'pure|sheer|my|some|the|just|i|straight|total|all|that'
+/**
+ * A word that is no word, one or two letters off a state word and as close to other real words
+ * ("scard": scared, scar, card), is the state word only where a feeling is named: after one of
+ * these, or joined by "and" to a state word.
+ */
+export const FEELING_SLOT_PREV = 'of|from|felt|feel|feeling|got|getting|pure'
+/** Straight after a state word these say it is the market's, not his: "impulsive move", "calm tape", "panic selling". */
+export const MARKET_NEXT = 'move|moves|leg|legs|candle|candles|wave|waves|push|rally|selloff|drop|pump|dump|price|price action|pa|tape|sellers|buyers'
+/** These state words also name a move on the chart: after one of `prev` they do ("i saw the impulse", "a bullish impulsive leg"), unless his own doing follows ("an impulse entry"). */
+export const MARKET_SENSE = { words: 'impulse|impulsive|impulsion|rush|panic', prev: 'the|an|a|that|this|another|big|strong|huge|nice|clean|bullish|bearish|first|second|initial|same|one|each|every' }
+/** Whole phrases in which a state word is the market's: read from the state word on. */
+export const MARKET_PHRASES = 'panic selling|panic buying|panic sell|panic sold|panic bought|fear and greed|greed index'
 /** Straight after a feeling word these are his own doing, so the feeling is his: "patient entry for once", "impatient exit". */
 export const OWN_ACT_NEXT = 'entry|entries|execution|exit|exits|trade|trading|management'
 /** Words that say the feeling is the trader's own: "i was calm", "felt patient", "my patience". */
 export const EXPERIENCER = "i|i'm|im|i've|ive|felt|feel|feeling|feelings|mentally|emotionally|mindset|myself|me|my|head|mind|mood|stayed|kept|got|was|am|been|being|remained|waited|sat|woke"
 /** A clause about these is about the market, not the trader: "price was calm". */
 export const MARKET_SUBJECTS = 'price|market|markets|nq|es|mnq|mes|candle|candles|algo|algos|volume|volatility|chart|tape|session|london|asia|ny'
+/** A feeling said of these is theirs, not his: "sellers got scared", "everyone was greedy". */
+export const OTHER_FEELERS = 'sellers|buyers|bulls|bears|longs|shorts|retail|everyone|everybody|they|traders|people|guys|chat|twitter|discord'
 /** "nervous after yesterday", "tilted since monday": the cue points at another day, not at a moment of this trade. */
 export const PHASE_NOT_NEXT = "yesterday|yesterday's|last|monday|tuesday|wednesday|thursday|friday|saturday|sunday"
 export const PHASE_CUES = {
@@ -251,7 +302,7 @@ export const DEFAULT_MISTAKES: ListItem[] = [
   { id: 'early-entry', name: 'Entered early', aliases: "too early|early entry|entered early|got in early|jumped in|jumped the gun|front ran|front run|didn't wait for confirmation" },
   { id: 'late-entry', name: 'Entered late', aliases: 'too late|late entry|entered late|got in late' },
   { id: 'fomo-entry', name: 'FOMO entry', aliases: "fomo entry|fomoed in|fomo'd in|fomod in|fomoed into|fomo'd into|fomo trade|fomo long|fomo short" },
-  { id: 'revenge', name: 'Revenge trade', aliases: 'revenge|revenge trade|revenge traded|revenge trading|revenge trades|win it back|make it back|get it back' },
+  { id: 'revenge', name: 'Revenge trade', aliases: 'revenge|revenge trade|revenge traded|revenge trading|revenge trades|revenge entry|win it back|make it back|get it back|make it all back|get it all back|making it back|getting it back|get my money back' },
   { id: 'overtraded', name: 'Overtraded', aliases: "overtraded|overtrading|overtrade|too many trades|kept trading|couldn't stop trading" },
   { id: 'oversized', name: 'Oversized', aliases: 'oversized|oversize|oversizing|too big|too much size|too many contracts|size was too big|too heavy|doubled size|doubled my size' },
   {
@@ -268,7 +319,7 @@ export const DEFAULT_MISTAKES: ListItem[] = [
   { id: 'held-loser', name: 'Held a loser', aliases: "held too long|held on too long|held and hoped|didn't cut|didn't cut it|let it run against me" },
   { id: 'against-bias', name: 'Against bias', aliases: 'against my bias|against bias|against the bias|counter trend|countertrend|against the trend|against htf|against the htf|ignored the htf|ignored htf|ignored my bias|ignored the bias|ignored the daily' },
   { id: 'traded-news', name: 'Traded news', aliases: 'traded news|traded the news|traded through news|into news|during news|during cpi|during fomc|during nfp|traded cpi|traded fomc|traded nfp' },
-  { id: 'no-plan', name: 'No plan', aliases: 'no plan|impulse|impulsive|impulsively|random trade|gambled|gambling|yolo|yoloed|for no reason|forced it|forced a trade|forcing trades|forcing it' },
+  { id: 'no-plan', name: 'No plan', aliases: 'no plan|random trade|gambled|gambling|yolo|yoloed|for no reason|forced it|forced a trade|forcing trades|forcing it' },
   { id: 'missed-entry', name: 'Missed entry', aliases: "missed my entry|missed the entry|missed entry|didn't pull the trigger|couldn't pull the trigger" },
   { id: 'broke-limit', name: 'Broke loss limit', aliases: 'hit my daily loss|hit daily loss|hit max loss|blew the account|blew my account|blew an account|blown account|blew up|blown up|blew it up' }
 ]
@@ -392,6 +443,8 @@ export const REENTRY_WORDS = 'reentered|re-entered|reentry|re-entry|re|rentered'
  * reason for the entry when one of `next` follows it, or one of `entry` stands earlier in the clause.
  * "swept the low before the mss" keeps both.
  */
+/** "expected a sweep but it kept going": looked for, and the "but" says it did not come. Not a confluence of the trade. */
+export const CONFLUENCE_EXPECTED = { prev: 'anticipated|anticipating|expected|expecting|hoped|hoping|wanted|waiting|waited', between: 'the|a|an|another|for|some|that|more|to|see', next: 'but|though|however|instead|yet' }
 export const CONFLUENCE_NOT_YET = {
   prev: 'before',
   next: 'even|printed|formed|confirmed|closed|showed|happened|came|shifted|appeared|printing|forming|confirming|was|had|did|could',
