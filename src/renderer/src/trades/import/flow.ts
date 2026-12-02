@@ -28,6 +28,8 @@ import { namesFor, oneLine } from '../setup/model'
 export interface GivenFile {
   name: string
   text: string
+  /** Too large to be an export: it was not read (its text is empty). */
+  oversize?: boolean
 }
 
 /** A file the engine could not read, in his words. */
@@ -69,7 +71,7 @@ export function readFiles(given: readonly GivenFile[], zone: string): ReadResult
     const mark = `${file.name}\u0000${file.text}`
     if (seen.has(mark)) continue
     seen.add(mark)
-    if (file.text.length > MAX_FILE_BYTES) {
+    if (file.oversize === true || file.text.length > MAX_FILE_BYTES) {
       problems.push({ name: file.name, message: failureText({ error: 'too-large', header: '' }) })
       continue
     }

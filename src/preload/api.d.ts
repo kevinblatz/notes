@@ -1,5 +1,5 @@
 import type { HotkeyId } from '@shared/hotkeys'
-import type { WindowAction } from '@shared/ipc'
+import type { ImportFileInfo, WindowAction } from '@shared/ipc'
 import type { CreateEntryInput, Entry, JournalConfig, JournalSnapshot, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
 import type {
   AttachmentMeta,
@@ -79,6 +79,13 @@ export interface TnApi {
   restoreEntry(id: string): Promise<EntryRestoreResult | null>
   /** Delete the box's unsent draft for good, only when it is a draft with no words and no picture. */
   discardEntry(id: string): Promise<{ discarded: boolean }>
+  /**
+   * The copier's exports in the Downloads folder: `.csv` files of the last two days whose first line is a
+   * known export's header, newest first. Looked up when asked, never watched. No path crosses over.
+   */
+  listImportFiles(): Promise<ImportFileInfo[]>
+  /** The text of one of those files, by the id the listing gave; null when it is not one of them or is gone. */
+  readImportFile(id: string): Promise<{ name: string; text: string } | null>
   /** Write CSV text to a file the user picks in a save dialog. Rejects when the file cannot be written. */
   exportJournalCsv(text: string, suggestedName: string): Promise<CsvExportResult>
   openExternal(url: string): Promise<boolean>
