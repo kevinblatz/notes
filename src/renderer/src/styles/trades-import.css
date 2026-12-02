@@ -48,6 +48,10 @@
   color: var(--ink-soft);
   font-variant-numeric: tabular-nums;
 }
+.import-tally strong {
+  color: var(--ink);
+  font-weight: 650;
+}
 
 /* ------------------------------------------------------------------ warnings, problems, the clock */
 

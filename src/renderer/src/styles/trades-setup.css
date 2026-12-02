@@ -918,19 +918,35 @@
 
 /* ------------------------------------------------------------------ you: the clock, fees, the usual stop, the rules switch */
 
-.setup-zone-line .ghost-button {
-  white-space: normal;
+.setup-zone-line {
+  gap: 9px 16px;
+}
+.setup-zone-line .link-button {
+  color: var(--ink-soft);
+  font-weight: 500;
   text-align: left;
+}
+.setup-zone-line .link-button:hover {
+  color: var(--ink);
 }
 .setup-clock-note {
   margin: 0 0 6px;
 }
-/* A few short number boxes in a row, each with its market before it. */
+/* A few short number boxes, each with its market before it: two by two for the fees, one under the other for the stop. */
 .setup-pairs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 18px;
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: 8px 30px;
   min-width: 0;
+}
+.setup-pairs.is-stacked {
+  grid-template-columns: max-content;
+}
+.setup-pairs > .setup-pair > span:first-child {
+  min-width: 2.9em;
+}
+.setup-pairs.is-stacked > .setup-pair > span:first-child {
+  min-width: 6.6em;
 }
 .setup-pair {
   display: inline-flex;

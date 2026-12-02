@@ -15,7 +15,7 @@ import { FileUp } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import '../../styles/trades-import.css'
 import { newId } from '../../lib/ids'
-import { toast } from '../../state/actions'
+import { dismissToast, toast } from '../../state/actions'
 import { appNow } from '../../state/store'
 import { applyBatch, closeImport, dismissClockQuestion, openDay, saveConfig, switchClock, undoBatchStep } from '../actions'
 import { clock, count, dayLine, price, zoneName } from '../format'
@@ -110,7 +110,9 @@ function Hero({ review, showMoney, allHere }: { review: Review; showMoney: boole
       )}
       {review.tally.trades > 0 ? (
         <p className="import-tally" data-testid="import-tally">
-          {dayLine(review.tally)}
+          {/* The count in ink: with the money above and the button below, it is what he checks. */}
+          <strong>{trades}</strong>
+          {dayLine(review.tally).slice(trades.length)}
           {showMoney && review.fees === 'after' ? ' · after fees' : ''}
           {allHere ? ' · all already here' : ''}
         </p>
@@ -363,6 +365,13 @@ function Totals({ review, showMoney }: { review: Review; showMoney: boolean }) {
 
 // ---------------------------------------------------------------- the sheet
 
+/**
+ * The toast of the import before this one, while it may still be showing. It sits at the bottom
+ * of the window, where this sheet's button is: a new review takes it away (Ctrl+Z still takes
+ * that import back).
+ */
+let lastToast: number | null = null
+
 export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
   const config = useConfig()
   const entries = useAllEntries()
@@ -381,6 +390,11 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
     [read, entries, config, choices, today]
   )
   const allHere = review !== null && review.tally.trades > 0 && review.days.every((day) => day.lines.every((line) => line.action === 'same'))
+
+  useEffect(() => {
+    if (lastToast !== null) dismissToast(lastToast)
+    lastToast = null
+  }, [])
 
   // The keyboard starts on the default action (the sheet's own focus goes to Close first; a
   // parent's effect runs after it), and again when the first file arrives: Enter is Import.
@@ -405,7 +419,9 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
       saveConfig,
       applyBatch,
       undoBatchStep,
-      toast,
+      toast: (message, options) => {
+        lastToast = toast(message, options)
+      },
       // The sheet goes first, so the keyboard lands on the day's page.
       openDay: (day) => {
         closeImport()

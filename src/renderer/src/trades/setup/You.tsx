@@ -53,7 +53,7 @@ function UsualStop() {
       <span className="setup-label" id="setup-stop-label">
         My usual stop
       </span>
-      <div className="setup-pairs">
+      <div className="setup-pairs is-stacked">
         {families.map((family) => (
           <label key={family.key} className="setup-pair">
             <span>{family.name}</span>

@@ -463,6 +463,8 @@ test('the leader’s own file: "Also on" as boxes of his other accounts; ticked 
   // The next file of that account: the boxes come as he left them; "Only this account" is one click each.
   await drop(page, [{ name: 'orders_history_1.csv', text: fixture('unknown-status.csv') }])
   await settled(page)
+  // The toast of the import before would sit over this sheet's button: the new review takes it away.
+  await expect(toast(page)).toHaveCount(0)
   await expect(boxes.nth(0)).toBeChecked()
   await expect(boxes.nth(1)).not.toBeChecked()
   await expect(boxes.nth(2)).toBeChecked()

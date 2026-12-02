@@ -200,6 +200,22 @@ describe('importing', () => {
     expect(state.calls).toEqual([])
   })
 
+  it('files of two days are one import: both days are named, and the day with the most trades opens', async () => {
+    const { review, config } = harness()
+    const got = review([given('day-four-accounts.csv'), given('page-2-of-2.csv')])
+    expect(got.days.map((day) => [day.label, day.lines.length])).toEqual([['Wed Nov 18', 8], ['Thu Nov 19', 2]])
+    expect(got.source).toBe('Tradesyncer orders · 4 accounts · Wed Nov 18 to Thu Nov 19')
+    const steps = stepsOf(got, [], TODAY)
+    expect(steps.toast).toBe('10 trades imported for Wed Nov 18 and Thu Nov 19')
+    expect(steps.day).toBe('2026-11-18')
+    const { state, doors } = journal(config)
+    expect(await applyImport(steps, doors)).toBe('done')
+    expect(state.opened).toEqual(['2026-11-18'])
+    // One trade alone is said in the singular.
+    const one = review([given('unknown-status.csv')])
+    expect(stepsOf(one, [], TODAY).toast).toBe('1 trade imported for Fri Nov 20')
+  })
+
   it('imports nothing when the accounts cannot be stored, and says "partly" when a trade cannot', async () => {
     const { review, config } = harness()
     const steps = stepsOf(review([given('day-four-accounts.csv')]), [], TODAY)

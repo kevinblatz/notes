@@ -37,9 +37,10 @@ export async function lookInDownloads(): Promise<void> {
   try {
     const found = await api.listImportFiles()
     const before = useDownloads.getState().found
-    // The same files as before: nothing is redrawn.
-    if (found.length === before.length && found.every((file, index) => file.id === before[index]!.id)) return
-    useDownloads.setState({ found, at: appNow() })
+    const same = found.length === before.length && found.every((file, index) => file.id === before[index]!.id)
+    // Nothing there, as before: nothing is redrawn. The same files: only "2 min ago" is told again, as of this look.
+    if (same && found.length === 0) return
+    useDownloads.setState({ found: same ? before : found, at: appNow() })
   } catch {
     // The folder could not be read: nothing is offered, and nothing is said about it.
   } finally {

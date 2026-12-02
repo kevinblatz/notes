@@ -59,7 +59,7 @@ export function MyClock() {
           <ChevronDown size={13} aria-hidden="true" />
         </button>
         {differs ? (
-          <button type="button" className="ghost-button setup-quiet-button" onClick={() => change(computer)} data-testid="setup-zone-computer">
+          <button type="button" className="link-button" onClick={() => change(computer)} data-testid="setup-zone-computer">
             Use this computer’s clock ({zoneName(computer)})
           </button>
         ) : null}
