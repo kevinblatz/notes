@@ -22,6 +22,7 @@ import { sampleConfig, sampleEntries } from './trades-seed'
 
 interface Handle extends JournalHandle {
   setNow: (ms: number) => void
+  shortcuts: { trigger: (id: string) => boolean }
 }
 
 const SIZE = { width: 960, height: 900 }
@@ -87,14 +88,22 @@ async function openEntryById(page: Page, id: string): Promise<void> {
   await expect(entryPage(page)).toBeVisible()
 }
 
-/** Type a paragraph into the box and press Enter; resolves to the entry it became. */
+/** Open the quick box (the log-trade hotkey's panel: the list holds no box since 0.3.0). */
+async function quickBox(app: ElectronApplication, page: Page): Promise<void> {
+  expect(await app.evaluate(() => (globalThis as unknown as { __tnTest: Handle }).__tnTest.shortcuts.trigger('logTrade'))).toBe(true)
+  await expect(boxInput(page, 'overlay')).toBeFocused()
+}
+
+/** Type a paragraph into the quick box and press Enter; resolves to the entry it became, once it is saved and read. */
 async function logWords(app: ElectronApplication, page: Page, text: string): Promise<EntryData> {
   const before = (await storedLog(app)).length
-  await boxInput(page).click()
+  await quickBox(app, page)
   await page.keyboard.insertText(text)
   await page.keyboard.press('Enter')
   await expect.poll(async () => (await storedLog(app)).length).toBe(before + 1)
-  await expect(page.getByTestId('receipt')).toBeVisible()
+  await expect(page.getByTestId('trade-capture').getByTestId('box-status')).toHaveText('Saved to today')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('trade-capture')).toHaveCount(0)
   const entries = await storedLog(app)
   return entries.find((entry) => entry.data.rawText === text)!.data
 }
@@ -464,13 +473,14 @@ test('times: a killzone’s new hours move the worked-out killzone; a new clock 
   await page.getByRole('tab', { name: 'Calendar' }).click()
   await expect(page.locator('.cal-cell.is-today')).toHaveAttribute('data-day', '2026-11-27')
 
-  // A paragraph with no time: its day is Tokyo's, and the time offered is the log time there.
+  // A paragraph with no time, in the quick box: its day is Tokyo's, and no time is filled in for him.
   await page.getByTestId('trades-tab-log').click()
-  await boxInput(page).click()
+  await quickBox(app, page)
   await page.keyboard.insertText('short nq off the 1m fvg')
   await page.keyboard.press('Enter')
-  await expect(page.getByTestId('offer').filter({ hasText: 'Around 0:30, when you logged it' })).toBeVisible()
+  await expect(page.getByTestId('trade-capture').getByTestId('box-status')).toHaveText('Saved to today')
   await expect.poll(async () => (await storedLog(app)).find((entry) => entry.data.rawText === 'short nq off the 1m fvg')?.data.day).toBe('2026-11-27')
+  expect((await storedLog(app)).find((entry) => entry.data.rawText === 'short nq off the 1m fvg')!.data.entryMin).toBeNull()
 })
 
 // ---------------------------------------------------------------- you
@@ -497,8 +507,8 @@ test('his name shows in its places and nowhere else; the breakeven band changes 
   await page.keyboard.press('Escape')
 
   // The band: 0.08R is breakeven at ±0.10R, a win with no band.
-  const mark = page.locator(`[data-testid="log-row"][data-id="${ids.at(-1)}"] .mark`).first()
-  await expect(mark).toHaveClass(/is-flat/)
+  const mark = page.locator(`[data-testid="log-row"][data-id="${ids.at(-1)}"] .result-mark`).first()
+  await expect(mark).toHaveClass(/is-breakeven/)
   await openFromGear(page)
   await goTo(page, 'you')
   await expect(page.getByTestId('setup-band')).toHaveAccessibleName('Breakeven band: ±0.10R')
@@ -510,25 +520,25 @@ test('his name shows in its places and nowhere else; the breakeven band changes 
   await expect.poll(async () => (await stored(app)).profile.breakevenBandR100).toBe(0)
   await expect(page.getByTestId('setup-band-help')).toHaveText('Only a result of exactly 0R is breakeven. Anything above is a win (W), anything below a loss (L).')
   await closeSheet(page)
-  await expect(mark).toHaveClass(/is-up/)
+  await expect(mark).toHaveClass(/is-win/)
 })
 
-test('his name on the empty Log', async () => {
+test('his name on the empty list', async () => {
   const { app, page } = await withSample([], { entries: false })
-  await expect(page.getByTestId('log-empty')).toContainText('Nothing logged yet. Type what happened')
+  await expect(page.getByTestId('log-empty')).toContainText('No trades yet. They come here from the day you log.')
   await openFromGear(page)
   await goTo(page, 'you')
   await retype(page.getByTestId('setup-name'), 'Kev')
   await expect.poll(async () => (await stored(app)).profile.name).toBe('Kev')
   await closeSheet(page)
-  await expect(page.getByTestId('log-empty')).toContainText('Nothing logged yet, Kev. Type what happened')
+  await expect(page.getByTestId('log-empty')).toContainText('No trades yet, Kev. They come here from the day you log.')
   // Emptied again, no name is used.
   await openFromGear(page)
   await goTo(page, 'you')
   await retype(page.getByTestId('setup-name'), '')
   await expect.poll(async () => (await stored(app)).profile.name).toBe('')
   await closeSheet(page)
-  await expect(page.getByTestId('log-empty')).toContainText('Nothing logged yet. Type what happened')
+  await expect(page.getByTestId('log-empty')).toContainText('No trades yet. They come here from the day you log.')
 })
 
 // ---------------------------------------------------------------- Find
