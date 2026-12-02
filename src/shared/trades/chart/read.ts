@@ -174,6 +174,7 @@ export function readChart(image: ChartImage, hints: ChartHints): ChartReading {
       // Right of the last candle the chart is empty: a fill there cannot be checked, and is not held against the reading.
       if (x <= lastCandle) clock.expected++
       if (test.on(x, yOfPrice(fill.price))) clock.on++
+      else dbg('  off candle', offset, x, yOfPrice(fill.price)) // DEBUG
     }
     return clock
   }

@@ -240,13 +240,44 @@ export function candleTest(image: ChartImage, plot: Rect, spacing: number | null
     for (let c = Math.max(px0, x - wide); c <= Math.min(px1, x + wide); c++) if (key(c, y) !== k) return false
     return true
   }
-  /** Ink at (c, r) that runs at least three pixels up and down, on a row that is not one colour. */
+  // A column inked over most of the plot in one colour is a line (a vertical grid line, a session
+  // break), not a candle; a candle that stands on it shows in its own colour. -1: no line.
+  const lineCols = new Map<number, number>()
+  const lineKey = (c: number): number => {
+    let line = lineCols.get(c)
+    if (line === undefined) {
+      const seen = new Map<number, number>()
+      let rows = 0
+      for (let y = py0; y <= py1; y += 4, rows++) {
+        if (!ink(c, y)) continue
+        const k = key(c, y)
+        seen.set(k, (seen.get(k) ?? 0) + 1)
+      }
+      line = -1
+      for (const [k, n] of seen) if (n > 0.6 * rows) line = k
+      lineCols.set(c, line)
+    }
+    return line
+  }
+  /** How many pixels of ink run along row r through c, up to `limit`. */
+  const across = (c: number, r: number, limit: number): number => {
+    let run = 1
+    for (let x = c - 1; run <= limit && ink(x, r); x--) run++
+    for (let x = c + 1; run <= limit && ink(x, r); x++) run++
+    return run
+  }
+  /**
+   * Ink at (c, r) that belongs to a candle: it runs at least three pixels up and down, or it is a
+   * short body (a candle of one tick is a pixel or two high) no wider than a candle; and its row
+   * is not one colour (a horizontal line, a zone's fill and a grid line are) and it is not part of a vertical line.
+   */
   const upright = (c: number, r: number): boolean => {
     if (!ink(c, r)) return false
     let run = 1
     for (let y = r - 1; run < 3 && ink(c, y); y--) run++
     for (let y = r + 1; run < 3 && ink(c, y); y++) run++
-    return run >= 3 && !flat(c, r)
+    if (run < 3 && across(c, r, wide) > Math.max(3, 1.2 * (spacing ?? 6))) return false
+    return !flat(c, r) && key(c, r) !== lineKey(c)
   }
   const on = (x: number, y: number): boolean => {
     const row = Math.floor(y)
