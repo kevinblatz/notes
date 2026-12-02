@@ -152,6 +152,15 @@ describe('what the market did, in his words', () => {
     expect(confluences('got out at the highs, expected a sweep but it kept going')).toEqual([])
     expect(confluences('was expecting a sweep of the lows but we just ran')).toEqual([])
     expect(confluences('anticipated the sweep and it came, long off the fvg')).toEqual(['sweep «sweep»', 'fvg «fvg»'])
+    expect(confluences('anticipated a sweep of the lows but we just ran, longed anyway')).toEqual([])
+  })
+
+  it('a sweep only looked for answers no rule either: "Liquidity swept first" is not followed by "expected a sweep but"', () => {
+    const rules = (text: string): string[] => of('rule', text)
+    expect(rules('got out at the highs, expected a sweep but it kept going').filter((row) => row.includes('followed'))).toEqual([])
+    expect(rules('anticipated a sweep of the lows but we just ran, longed anyway').filter((row) => row.includes('followed'))).toEqual([])
+    // Swept, and said so: followed.
+    expect(rules('anticipated the sweep and it came, long off the fvg').some((row) => row.includes('followed'))).toBe(true)
   })
 })
 
