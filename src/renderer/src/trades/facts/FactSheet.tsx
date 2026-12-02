@@ -327,7 +327,7 @@ function NetSum({ lines }: { lines: string[] }) {
 }
 
 /** Every rule of the entry with its three answers and, when words answered it, those words. */
-function PlanList({ entryId, data, readOnly }: { entryId: string; data: EntryData; readOnly: boolean }) {
+export function PlanList({ entryId, data, readOnly }: { entryId: string; data: EntryData; readOnly: boolean }) {
   const answer = (rule: EntryRule, next: RuleAnswer): void =>
     changeByHand(entryId, 'rules', data.rules.map((item) => (item.ruleId === rule.ruleId ? { ...item, answer: item.answer === next ? null : next } : item)), 'the plan')
   if (data.rules.length === 0) return <p className="fact-detail fact-none">No rules on this entry.</p>
