@@ -310,9 +310,60 @@ export function groupKeysOf(entry: Entry, dim: Dimension, ctx: QueryContext): st
       return [isNoted(data) ? 'yes' : 'no']
     case 'starred':
       return [data.starredAt != null ? 'yes' : 'no']
+    case 'name':
+      return [nameKey(data) ?? 'none']
     case 'tell':
       return unique([...(ctx.tells.get(entry.id) ?? [])])
   }
+}
+
+/**
+ * The key his own name for a trade is grouped under: the name without regard to case, accents or
+ * spacing, so "London sweep" and "london  sweep" stand together. Null for a trade he has not named.
+ */
+export function nameKey(data: Pick<EntryData, 'label'>): string | null {
+  const key = fold(data.label ?? '').replace(/\s+/g, ' ').trim()
+  return key === '' || key === 'none' ? null : key
+}
+
+/** What joins the confluences of a combination in its key. No list id can hold it (sanitize.ts LIST_ID). */
+const TOGETHER_JOIN = '+'
+
+/**
+ * "Confluences together": every pair and every triple of the confluences an entry holds, each as
+ * one key (the ids in order, joined by '+'). An entry with two confluences gives one key, with
+ * three it gives four (three pairs and the triple), and with fewer than two it gives none. A
+ * confluence written twice on an entry counts once, so an entry is under a combination once.
+ */
+export function togetherKeysOf(data: Pick<EntryData, 'confluences'>): string[] {
+  const ids = [...new Set(data.confluences.map((item) => item.id))].sort()
+  const keys: string[] = []
+  for (let a = 0; a < ids.length; a++) {
+    for (let b = a + 1; b < ids.length; b++) {
+      keys.push(`${ids[a]}${TOGETHER_JOIN}${ids[b]}`)
+    }
+  }
+  for (let a = 0; a < ids.length; a++) {
+    for (let b = a + 1; b < ids.length; b++) {
+      for (let c = b + 1; c < ids.length; c++) keys.push(`${ids[a]}${TOGETHER_JOIN}${ids[b]}${TOGETHER_JOIN}${ids[c]}`)
+    }
+  }
+  return keys
+}
+
+/** The confluences of a combination's key, in the key's order. */
+export function togetherIds(key: string): string[] {
+  return key.split(TOGETHER_JOIN).filter(Boolean)
+}
+
+/** "FVG + Liquidity sweep": a combination by its confluences' names, in the order of his list. */
+export function togetherLabel(key: string, ctx: Pick<QueryContext, 'config' | 'today'>): string {
+  const place = new Map(ctx.config.confluences.map((item, index) => [item.id, index]))
+  const at = (id: string): number => place.get(id) ?? ctx.config.confluences.length
+  return togetherIds(key)
+    .sort((a, b) => at(a) - at(b) || (a < b ? -1 : a > b ? 1 : 0))
+    .map((id) => labelOf('confluence', id, ctx))
+    .join(' + ')
 }
 
 /**
@@ -369,7 +420,8 @@ const EMPTY_LABEL: Partial<Record<Dimension, string>> = {
   rule: 'No rule answered',
   state: 'No state',
   mistake: 'No mistake',
-  tell: 'No tell'
+  tell: 'No tell',
+  name: 'No name'
 }
 
 const FIXED_LABELS: Partial<Record<Dimension, Record<string, string>>> = {
@@ -383,6 +435,7 @@ const FIXED_LABELS: Partial<Record<Dimension, Record<string, string>>> = {
   reviewed: { yes: 'Looked at', no: 'Not looked at yet' },
   pictures: { yes: 'With pictures', no: 'No pictures' },
   noted: { yes: 'With notes', no: 'Needs notes' },
+  starred: { yes: 'Starred', no: 'Not starred' },
   killzone: { outside: 'Outside the killzones' },
   account: { unnamed: 'Not named yet' },
   tell: {

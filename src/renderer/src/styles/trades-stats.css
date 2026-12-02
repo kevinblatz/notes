@@ -752,9 +752,74 @@
   color: var(--ink-soft);
   font-weight: 400;
 }
+/* The breakdown's question: "Break my results down by" [the cut], and one line saying what the rows are. */
+.edge-head {
+  margin-bottom: 12px;
+}
+.edge-ask {
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin-bottom: 4px;
+}
+.edge-ask .stats-heading {
+  font-size: 15px;
+}
 .edge-pick {
+  max-width: 100%;
+  height: 28px;
+  padding: 0 8px 0 11px;
   color: var(--ink);
   background: var(--line);
+  font-size: 15px;
+  font-weight: 600;
+}
+.edge-pick:hover,
+.edge-pick[aria-expanded='true'] {
+  background: var(--line-strong);
+}
+.edge-pick svg {
+  color: var(--ink-soft);
+}
+.edge-line {
+  margin: 0;
+  color: var(--ink-soft);
+}
+/* Nothing to cut by yet: what is missing and what to do, where the table would be. */
+.edge-empty {
+  max-width: 60ch;
+  margin: 18px 0 6px;
+  padding: 14px 16px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+.cut-picker {
+  width: 232px;
+}
+.cut-picker .cut-list {
+  max-height: min(80vh, 600px);
+  margin-top: 0;
+  outline: none;
+}
+.cut-group {
+  flex: none;
+}
+.cut-picker .picker-row {
+  min-height: 28px;
+}
+.cut-group + .cut-group {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.cut-group-name {
+  padding: 5px 10px 2px;
+  color: var(--ink-faint);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 .stats-quiet {
   margin: 6px 0;
@@ -883,11 +948,24 @@
 .edge-bar.is-flat {
   fill: var(--flat);
 }
+/* Wide windows: the columns stay near enough for the eye to follow a row. */
+.edge-table {
+  max-width: 1040px;
+}
+.edge-flat {
+  color: var(--ink-soft);
+}
+.stats-table .edge-made .money {
+  justify-content: flex-end;
+}
 /* Narrow: the tally and the small marks go; the figures stay. */
 @media (max-width: 599px) {
   .edge-tally,
   .edge-mark {
     display: none;
+  }
+  .edge-figure .num {
+    min-width: 0;
   }
   .stats-table th,
   .stats-table td {

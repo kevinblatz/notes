@@ -746,6 +746,7 @@ function timeWindow(value: unknown): TimeWindow | null {
 /** Every dimension, so a new one in types.ts cannot be forgotten here. */
 const DIMENSIONS: Record<Dimension, true> = {
   starred: true,
+  name: true,
   day: true, week: true, month: true, weekday: true, hour: true,
   setup: true, confluence: true, timeframe: true, session: true, killzone: true,
   account: true, market: true, instrument: true, direction: true, bias: true,
