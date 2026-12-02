@@ -9,6 +9,7 @@ import { useRef } from 'react'
 import { emptyDayNotes } from '@shared/trades/sanitize'
 import type { DayKey, Entry } from '@shared/trades/types'
 import { IconButton } from '../../components/ui'
+import { imageFilesFrom } from '../../lib/images'
 import { announce, openImagePreview } from '../../state/actions'
 import { addDayPictures, updateDay } from '../actions'
 import { ShotImage } from '../ui/ShotImage'
@@ -37,15 +38,16 @@ export function Morning({ day, record }: { day: DayKey; record: Entry | null }) 
         if ([...event.dataTransfer.items].some((item) => item.kind === 'file' && item.type.startsWith('image/'))) event.preventDefault()
       }}
       onDrop={(event) => {
-        const files = pictures(event.dataTransfer.files)
+        const files = imageFilesFrom(event.dataTransfer)
         if (files.length === 0) return
         event.preventDefault()
         event.stopPropagation()
         void addDayPictures(day, files, 'morning')
       }}
       onPaste={(event) => {
-        const files = pictures(event.clipboardData.files)
-        if (files.length === 0) return
+        // A picture and no words on the clipboard: a morning chart. Words are pasted into the plan as usual.
+        const files = imageFilesFrom(event.clipboardData)
+        if (files.length === 0 || event.clipboardData.getData('text/plain') !== '') return
         event.preventDefault()
         event.stopPropagation()
         void addDayPictures(day, files, 'morning')

@@ -132,7 +132,7 @@ export function TradeCards({ day, trades, record }: { day: DayKey; trades: reado
       result.kind === 'split'
         ? { text: splitLine(result.counts), undo: true }
         : result.kind === 'no-trades'
-          ? { text: 'Nothing in its words named a trade, so it stays as it is.', undo: false }
+          ? { text: 'Its words do not tell each trade with its prices, so it stays as it is.', undo: false }
           : { text: 'That could not be saved. Nothing was changed.', undo: false }
     setAnswer(next)
     announce(next.text)

@@ -16,7 +16,7 @@
  * same text placed twice changes nothing; a write that fails is taken back whole, so the words
  * (still in the box) can be placed again.
  */
-import { dayContextFor, dayTradesFor, planDay, readDay, type DayPlan } from '@shared/trades/dayreader'
+import { dayContextFor, dayTradesFor, planDay, readDay, type DayContext, type DayPlan, type WordTrade } from '@shared/trades/dayreader'
 import { setByHand } from '@shared/trades/reader/apply'
 import { computerZone } from '@shared/trades/time'
 import type { DayKey, Entry, EntryData, Leg } from '@shared/trades/types'
@@ -42,19 +42,29 @@ export type PlaceResult =
 
 interface Read {
   plan: DayPlan
+  /** The trades the words tell that the journal does not have, with the numbers read for each. */
+  made: readonly WordTrade[]
   hadFile: boolean
 }
 
-/** The day reader over `text`, against the day's trades as the journal has them now (`without`: an entry to leave out). */
-async function read(day: DayKey, text: string, state: TradesState, without: string | null = null): Promise<Read> {
+const MARKETS: readonly string[] = ['ES', 'MES', 'NQ', 'MNQ']
+
+/**
+ * The day reader over `text`, against the day's trades as the journal has them now. `from`: the
+ * entry whose words these are (a run being split): it is left out of the day's trades, and its
+ * own market is the one the words are read in.
+ */
+async function read(day: DayKey, text: string, state: TradesState, from: Entry | null = null): Promise<Read> {
   const speller = await loadSpelling({ urgent: true }).catch(() => null)
-  const entries = Object.values(state.entries).filter((entry) => entry.id !== without)
+  const entries = Object.values(state.entries).filter((entry) => entry.id !== from?.id)
   const config = state.config
-  const context = dayContextFor(day, entries, config, { computerZone: computerZone(), speller })
+  const base = dayContextFor(day, entries, config, { computerZone: computerZone(), speller })
+  const market = from?.data.instrument ?? null
+  const context: DayContext = market !== null && MARKETS.includes(market) ? { ...base, instrument: market as DayContext['instrument'] } : base
   const reading = readDay(text, dayTradesFor(entries, day, config), context)
   const plan = planDay(reading, text, { entries, dayRecord: state.days[day] ?? null, config, context }, { now: appNow(), newId, speller })
   const hadFile = entries.some((entry) => entry.data.day === day && entry.data.kind === 'trade' && !!entry.data.imported)
-  return { plan, hadFile }
+  return { plan, made: reading.made, hadFile }
 }
 
 const batchOf = (plan: DayPlan): Parameters<typeof applyBatch>[0] => ({ create: plan.create, update: plan.update.map(({ id, recipe }) => ({ id, recipe })) })
@@ -80,7 +90,7 @@ export function undoPlacing(): Promise<boolean> {
 
 export type SplitResult =
   | { kind: 'split'; counts: DayPlan['counts'] }
-  /** Its words name no trade: the entry stays as it is. */
+  /** Its words do not tell its trades with their prices: the entry stays as it is (its money is not traded for a guess). */
   | { kind: 'no-trades' }
   | { kind: 'failed' }
 
@@ -129,8 +139,10 @@ export async function splitRun(day: DayKey, runId: string): Promise<SplitResult>
   const state = getTrades()
   const run = state.entries[runId]
   if (!run || run.data.kind !== 'run' || run.data.rawText.trim() === '') return { kind: 'no-trades' }
-  const { plan } = await read(day, run.data.rawText, state, runId)
+  const { plan, made } = await read(day, run.data.rawText, state, run)
   if (plan.already || plan.counts.made + plan.counts.onTrades === 0) return { kind: 'no-trades' }
+  // A trade made without its In price would stand in for the run's money with nothing: then it is not split.
+  if (made.some((trade) => trade.entry === null)) return { kind: 'no-trades' }
   if (!(await trashEntry(runId))) return { kind: 'failed' }
   const batch = batchOf(plan)
   const result = await applyBatch({ ...batch, create: plan.create.map((data) => withRunAccounts(data, run, state)) }, SPLIT_LABEL)
