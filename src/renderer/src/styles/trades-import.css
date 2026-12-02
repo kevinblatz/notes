@@ -541,3 +541,16 @@
 .import-accounts.has-ties .import-account-platform {
   flex: 1 1 8em;
 }
+/* Narrow: the platform's name heads its row, so a wrapped row never reads as the next one's. */
+@media (max-width: 520px) {
+  .import-accounts.has-ties {
+    row-gap: 10px;
+  }
+  .import-accounts.has-ties .import-account {
+    row-gap: 2px;
+  }
+  .import-accounts.has-ties .import-account-platform {
+    order: -1;
+    flex-basis: 100%;
+  }
+}

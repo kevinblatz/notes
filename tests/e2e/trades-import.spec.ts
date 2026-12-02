@@ -920,6 +920,13 @@ test('his four accounts named in setup: each of the file’s is "This is my Eval
   await tie(page, 0, 'This is my Eval 1')
   await expect(rows.nth(0).getByTestId('import-account-tie')).toHaveText('This is my Eval 1')
   await expect(rows.nth(0).getByTestId('import-account-name')).toHaveCount(0)
+  // His accounts and new ones side by side, at every width: nothing sideways.
+  for (const width of [680, 420]) {
+    await setWindowSize(app, page, width, 800)
+    expect(await noSidewaysScroll(page), `ties at ${width}`).toEqual([])
+    if (process.env.ZZ_SHOTS) await page.screenshot({ path: `${process.env.ZZ_SHOTS}/ties-${width}.png` })
+  }
+  await setWindowSize(app, page, 960, 900)
   // Eval 1 is taken: the next account is not offered it.
   await rows.nth(1).getByTestId('import-account-tie').click()
   await expect(page.getByRole('menuitemcheckbox', { name: 'This is my Eval 1' })).toHaveCount(0)
