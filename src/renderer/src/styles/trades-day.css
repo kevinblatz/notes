@@ -777,6 +777,7 @@
   color: var(--ink-soft);
 }
 .dp-cards {
+  container-type: inline-size;
   display: grid;
   gap: 8px;
   margin: 0;
@@ -851,6 +852,19 @@
 .tcard-points,
 .tcard-kind {
   color: var(--ink-soft);
+}
+/* In → Out and the points, one group: it wraps whole, never between them. */
+.tcard-move {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0 16px;
+}
+/* Below the width where a full first line fits, every card puts the group on its second line, so the column reads even. */
+@container (max-width: 840px) {
+  .tcard-move {
+    flex-basis: 100%;
+  }
 }
 /* "× 4": the accounts the card's money is over, close to the size it multiplies. */
 .tcard-accounts {
@@ -928,6 +942,9 @@
   }
   .tcard-facts {
     gap: 1px 10px;
+  }
+  .tcard-move {
+    gap: 0 10px;
   }
   .tcard-result {
     gap: 6px;

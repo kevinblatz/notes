@@ -1025,6 +1025,17 @@ test('1400, 680 and 420 px: nothing scrolls sideways on the calendar or the day 
       })
     )
     expect(inside, `cards at ${width}`).toBe(true)
+    // The column reads even: wide, a card's facts are one line; narrower, every card puts its prices and points on a second line together.
+    const lines = await day.getByTestId('day-card').evaluateAll((cards) =>
+      cards
+        .filter((card) => card.querySelector('[data-testid="day-card-prices"]') && card.querySelector('[data-testid="day-card-points"]'))
+        .map((card) => {
+          const top = (id: string): number => Math.round(card.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect().top)
+          return { second: top('day-card-prices') > top('day-card-time'), together: top('day-card-points') === top('day-card-prices') }
+        })
+    )
+    expect(lines.length, `cards with prices at ${width}`).toBeGreaterThan(1)
+    expect(lines, `card lines at ${width}`).toEqual(lines.map(() => ({ second: width < 1400, together: true })))
     await page.keyboard.press('Escape')
     await expect(day).toHaveCount(0)
   }
