@@ -53,11 +53,14 @@ export function profileStart(plot: Rect): number {
 
 /**
  * The length of one candle in minutes, or null. The time scale says how many pixels a minute is,
- * so each usual length names one spacing; a spacing is right when the columns' pattern repeats at
- * it AND at its multiples (a comb). Half the true spacing fails at the odd multiples; double the
- * true spacing passes, so the shortest length that passes is taken.
+ * so each usual length names one spacing. The right spacing is where the columns' pattern repeats
+ * (at every multiple of it) AND does not repeat half-way between (a candle's own edges and wick
+ * lend a shorter, wrong spacing some repeats, and double the true spacing repeats as well, but
+ * both repeat half-way too). So each length is scored by the repeats at its multiples less those
+ * half-way. `allowed` says which lengths may be (a label always stands
+ * under a candle, so the labels' step is a whole number of candles).
  */
-export function barMinutes(profile: Float32Array, pxPerMinute: number): { minutes: number; score: number } | null {
+export function barMinutes(profile: Float32Array, pxPerMinute: number, allowed: (minutes: number) => boolean = () => true): { minutes: number; score: number } | null {
   const n = profile.length
   const maxLag = Math.min(Math.floor(n / 3), 640)
   if (maxLag < 6) return null
@@ -72,7 +75,7 @@ export function barMinutes(profile: Float32Array, pxPerMinute: number): { minute
   }
   if (power === 0) return null
   const memo = new Map<number, number>()
-  const repeat = (lag: number): number => {
+  const raw = (lag: number): number => {
     const had = memo.get(lag)
     if (had !== undefined) return had
     let sum = 0
@@ -82,26 +85,35 @@ export function barMinutes(profile: Float32Array, pxPerMinute: number): { minute
     memo.set(lag, value)
     return value
   }
+  // Candles stand on whole pixels, so two of them k apart lie a pixel either side of k times the
+  // spacing: the repeat is smoothed over neighbouring lags and read between them.
+  const smooth = (lag: number): number => (raw(lag - 1) + 2 * raw(lag) + raw(lag + 1)) / 4
+  const at = (lag: number): number => {
+    const low = Math.floor(lag)
+    const share = lag - low
+    return smooth(low) * (1 - share) + smooth(low + 1) * share
+  }
   const scores: Array<{ minutes: number; score: number }> = []
   for (const minutes of BAR_MINUTES) {
+    if (!allowed(minutes)) continue
     const spacing = pxPerMinute * minutes
-    const teeth = Math.min(8, Math.floor(maxLag / spacing))
-    if (spacing < 2.5 || teeth < 3) continue
-    // The weakest tooth counts: a candle's own edges and wick repeat at about a third of the
-    // spacing and lend a wrong, shorter length some strong teeth, but never all of them.
-    let weakest = Infinity
+    const teeth = Math.min(8, Math.floor((maxLag - 2) / spacing))
+    if (spacing < 3 || teeth < 3) continue
+    let on = 0
+    let between = 0
     for (let k = 1; k <= teeth; k++) {
-      // Candles stand on whole pixels, so a tooth may be a pixel off.
-      const at = Math.round(k * spacing)
-      weakest = Math.min(weakest, Math.max(repeat(at - 1), repeat(at), repeat(at + 1)))
+      on += at(k * spacing)
+      between += at((k - 0.5) * spacing)
     }
-    scores.push({ minutes, score: weakest })
+    scores.push({ minutes, score: (on - between) / teeth })
   }
   if ((globalThis as { __chartDebug?: boolean }).__chartDebug) console.log('bar scores', pxPerMinute, n, maxLag, scores) // DEBUG
   if (scores.length === 0) return null
+  // An odd multiple of the true length (three or five candles) repeats nowhere half-way either and
+  // scores about as well: of the lengths near the best score, the shortest is the candle.
   const best = Math.max(...scores.map(s => s.score))
-  if (best < 0.15) return null
-  return scores.find(s => s.score >= 0.6 * best) ?? null
+  if (best < 0.12) return null
+  return scores.find(s => s.score >= 0.75 * best) ?? null
 }
 
 /** The jumps of the profile folded over one spacing, in quarter-pixel bins each centred on its place past `origin`. */

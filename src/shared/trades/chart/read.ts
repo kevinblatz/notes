@@ -127,9 +127,9 @@ export function readChart(image: ChartImage, hints: ChartHints): ChartReading {
   const pxPerMinute = pitch / time.stepMin
   const profile = columnProfile(grey, plot)
   dbg('t profile', now() - T0) // DEBUG
-  const bar = barMinutes(profile, pxPerMinute)
-  dbg('t bar', now() - T0) // DEBUG
   // A label always stands under a candle, so the labels' step is a whole number of candles.
+  const bar = barMinutes(profile, pxPerMinute, minutes => time.stepMin % minutes === 0)
+  dbg('t bar', now() - T0) // DEBUG
   const barMin = bar !== null && BAR_MINUTES.includes(bar.minutes) && time.stepMin % bar.minutes === 0 ? bar.minutes : null
   let spacing = barMin === null ? null : barMin * pxPerMinute
   if (barMin !== null) {
