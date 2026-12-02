@@ -189,6 +189,8 @@ export function Stage({ label, size, aspect, pictureKey, fullWindow = true, onEm
 
   return (
     <div ref={root} className={`viewer${full ? ' is-full' : ''}${className ? ` ${className}` : ''}`} data-testid={testId} data-full={full || undefined}
+      // On the whole viewer: the keys work from its buttons too (after Full window the keyboard is on one).
+      onKeyDown={onKeyDown}
       onClick={(event) => {
         // Beside the picture, not on it and not on a button.
         if (onEmptyClick && fitted && (event.target === root.current || event.target === frame.current)) onEmptyClick()
@@ -211,7 +213,6 @@ export function Stage({ label, size, aspect, pictureKey, fullWindow = true, onEm
         onDoubleClick={(event) => {
           if (shown && content) apply(toggleClose(shown, pointIn(event.clientX, event.clientY), content, viewport, real), true)
         }}
-        onKeyDown={onKeyDown}
       >
         <div
           className={`viewer-layer${easing ? ' is-easing' : ''}`}

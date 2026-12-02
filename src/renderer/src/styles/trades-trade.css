@@ -429,6 +429,15 @@
 .trade-place .trade-value {
   color: inherit;
 }
+/* A session he set by hand reads like one worked out from the time: "NY AM · NY AM killzone". */
+.trade-place > .trade-value + span,
+.trade-place > span + span {
+  margin-left: -8px;
+}
+.trade-place > .trade-value + span::before,
+.trade-place > span + span::before {
+  content: '· ';
+}
 
 .trade-accounts,
 .trade-plan {
@@ -713,6 +722,32 @@
 }
 .entry-words-input.is-walk {
   min-height: 120px;
+}
+/* Wide: his numbers stand beside the box from the top, not under it with nothing above them. */
+@media (min-width: 900px) {
+  .entry.trade.is-walk {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto;
+    column-gap: 30px;
+    align-items: start;
+  }
+  .entry.trade.is-walk > .trade-hero {
+    display: contents;
+  }
+  .entry.trade.is-walk > .entry-words-section.is-walk {
+    grid-area: 1 / 1;
+    max-width: none;
+  }
+  .entry.trade.is-walk .trade-stage {
+    grid-area: 2 / 1;
+  }
+  .entry.trade.is-walk .trade-numbers {
+    grid-area: 1 / 2 / span 2;
+  }
+  .entry.trade.is-walk > .trade-body {
+    grid-area: 3 / 1 / auto / -1;
+  }
 }
 .walk-keys {
   margin: 6px 0 0;

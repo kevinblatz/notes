@@ -848,6 +848,12 @@ test('the viewer: the wheel zooms at the pointer, drag pans within bounds, doubl
   await expect(entryPage(page)).toBeVisible()
   await expect(stage(page).getByTestId('stage-full')).toBeFocused()
   await expect.poll(() => scaleOf(page)).toBeCloseTo(fit.scale, 4)
+  // The keys are the viewer's from its buttons too: no need to go back onto the picture first.
+  await page.keyboard.press('+')
+  await expect.poll(() => scaleOf(page)).toBeCloseTo(fit.scale * 1.4, 4)
+  await page.keyboard.press('0')
+  await expect.poll(() => scaleOf(page)).toBeCloseTo(fit.scale, 4)
+  await expect(stage(page).getByTestId('stage-full')).toBeFocused()
 })
 
 test('zoomed past the preview, the full file is loaded: a pasted 2400 px picture is sharp at 1:1', async () => {
@@ -966,6 +972,22 @@ test('1400, 900, 680 and 420 px: the stage beside the numbers from 900 px and ab
   await page.getByRole('menuitem', { name: /^Go through the 3 trades/ }).click()
   await expect(page.getByTestId('walk-page')).toBeVisible()
   expect(await noSidewaysScroll(page), 'the walk at 420 px').toEqual([])
+  // Narrow: the box, then the stage, then the numbers. Wide: the numbers stand beside the box from its top.
+  const walkBoxes = async (): Promise<Record<'words' | 'stage' | 'numbers', { x: number; y: number; width: number; height: number }>> => ({
+    words: (await page.getByTestId('walk-words').boundingBox())!,
+    stage: (await page.getByTestId('walk-page').getByTestId('entry-shots').boundingBox())!,
+    numbers: (await page.getByTestId('walk-page').getByTestId('trade-numbers').boundingBox())!
+  })
+  const narrow = await walkBoxes()
+  expect(narrow.stage.y).toBeGreaterThan(narrow.words.y + narrow.words.height - 1)
+  expect(narrow.numbers.y).toBeGreaterThan(narrow.stage.y + narrow.stage.height - 1)
+  await setWindowSize(app, page, 1400, 900)
+  const wide = await walkBoxes()
+  expect(Math.abs(wide.numbers.y - wide.words.y)).toBeLessThanOrEqual(8)
+  expect(wide.numbers.x).toBeGreaterThan(wide.words.x + wide.words.width)
+  expect(wide.stage.y).toBeGreaterThan(wide.words.y + wide.words.height - 1)
+  expect(Math.abs(wide.stage.x - wide.words.x)).toBeLessThanOrEqual(12)
+  expect(await noSidewaysScroll(page), 'the walk at 1400 px').toEqual([])
 })
 
 test('the three themes: money and the mark in the gain and loss inks, the rest in ink, the stage on its well', async () => {
