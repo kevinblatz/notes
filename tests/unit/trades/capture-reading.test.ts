@@ -166,7 +166,7 @@ describe('reading one trade', () => {
     expect(again.data.origins.stopPrice).toBeUndefined()
     // An Out at the target's price is offered, not filled; taking it fills it from his words.
     expect(again.filled).toEqual([])
-    expect(again.offers.map((offer) => offer.text)).toEqual(['Out 6120?'])
+    expect(again.offers.map((offer) => offer.text)).toEqual(['Out 6120.00?'])
     expect(receiptLine(again.filled.length, again.withdrawn.length, true)).toBe('Read again. Nothing new to fill in.')
     const taken = takeOffer(again.data, again.offers[0]!, null, config)
     expect(taken.exitPrice).toBe(612000)

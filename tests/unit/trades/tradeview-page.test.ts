@@ -35,7 +35,7 @@ describe('the rows of numbers', () => {
   it('a trade: In and Out with their times, stop and target, and how long it was held', () => {
     const rows = numberRows(data({ entryPrice: 739125, exitPrice: 738350, entryMin: 578, exitMin: 589, stopPrice: 739525, targetPrice: 738300 }))
     expect(rows.map((row) => row.label)).toEqual(['In', 'Out', 'Stop', 'Target'])
-    expect(texts(rows)).toEqual({ in: ['7391.25', '9:38'], out: ['7383.5', '9:49'], stop: ['7395.25'], target: ['7383'] })
+    expect(texts(rows)).toEqual({ in: ['7391.25', '9:38'], out: ['7383.50', '9:49'], stop: ['7395.25'], target: ['7383.00'] })
     expect(rows.find((row) => row.id === 'out')!.note).toBe('11 min')
     expect(rows.every((row) => row.cells.every((cell) => !cell.dim && cell.key === null))).toBe(true)
   })

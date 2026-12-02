@@ -223,12 +223,12 @@ test('the page of a trade: every number equals the stored entry and the worked-o
   await field.fill('7380.5')
   await page.keyboard.press('Enter')
   await expect.poll(async () => (await storedEntry(app, main)).data.targetPrice).toBe(738050)
-  await expect(page.getByTestId('trade-targetPrice')).toHaveText('7380.5')
+  await expect(page.getByTestId('trade-targetPrice')).toHaveText('7380.50')
   await expect(page.getByTestId('fact-field')).toHaveCount(0)
   await expect(page.getByTestId('trade-targetPrice')).toBeFocused()
   await page.keyboard.press('Control+z')
   await expect.poll(async () => (await storedEntry(app, main)).data.targetPrice).toBe(738300)
-  await expect(page.getByTestId('trade-targetPrice')).toHaveText('7383')
+  await expect(page.getByTestId('trade-targetPrice')).toHaveText('7383.00')
 
   // The money opens to each account; a net typed on one account changes the total, stored.
   await page.getByTestId('fact-legs-toggle').click()

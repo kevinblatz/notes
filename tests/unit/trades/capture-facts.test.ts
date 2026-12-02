@@ -49,7 +49,7 @@ describe('the rows of one trade', () => {
     expect(rows.map((row) => row.id)).toEqual(['trade', 'prices', 'result', 'accounts', 'plan', 'mind', 'worked'])
     // The setup he was not sure of ("think it was a silver bullet idk") is asked in the Not sure row, not drawn here.
     expect(texts(data, 'trade')).toEqual(['MES', 'Long', '5m', 'Liquidity sweep', 'FVG 5m', 'MSS'])
-    expect(texts(data, 'prices')).toEqual(['In 6104', '9:42', 'Stop 6096', 'Target 6120', 'Out 6120'])
+    expect(texts(data, 'prices')).toEqual(['In 6104.00', '9:42', 'Stop 6096.00', 'Target 6120.00', 'Out 6120.00'])
     expect(texts(data, 'mind')).toEqual(['Calm'])
     const market = rows[0]!.facts[0]!
     expect(market).toMatchObject({ id: 'instrument', field: 'instrument', state: 'words', key: 'instrument:MES' })
@@ -60,7 +60,7 @@ describe('the rows of one trade', () => {
   it('a value set by hand is plain and has no key; a rule his words answered is a chip only on the receipt', () => {
     const hand = setByHand(data, 'stopPrice', 609500, config)
     const stop = factRows(hand, config, extras).find((row) => row.id === 'prices')!.facts.find((fact) => fact.id === 'stopPrice')!
-    expect(stop).toMatchObject({ text: 'Stop 6095', state: 'plain', key: null })
+    expect(stop).toMatchObject({ text: 'Stop 6095.00', state: 'plain', key: null })
     expect(texts(data, 'plan')).toEqual([])
     expect(texts(data, 'plan', { ruleChips: true })).toEqual(['Liquidity swept first: followed', 'Did not move the stop: followed'])
     expect(planLine(data)).toBe('2 of 2 followed · 3 open')

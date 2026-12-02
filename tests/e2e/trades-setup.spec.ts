@@ -118,9 +118,9 @@ test('opened from the gear menu, the Accounts lens and Edit list… on the right
   await expect(section(page)).toHaveAttribute('data-section', 'accounts')
   await closeSheet(page)
 
-  // A picker's "Edit list…" opens Lists.
+  // A picker's "Edit list…" opens Lists (the trade page's setup chips: "+" opens the picker).
   await openEntryById(page, ids[0]!)
-  await entryPage(page).getByTestId('fact-setup').locator('button.chip-main').click()
+  await entryPage(page).getByTestId('trade-chips-add-setups').click()
   await page.getByRole('button', { name: 'Edit list…' }).click()
   await expect(section(page)).toHaveAttribute('data-section', 'lists')
 })
@@ -368,15 +368,17 @@ test('lists: a renamed item follows on old entries, a new word is read on the ne
   await closeSheet(page)
 
   // The old silver bullet entry shows the new name; the unicorn one keeps Unicorn.
+  const setupOn = (): Locator => entryPage(page).getByTestId('trade-chips-setups').locator('[data-testid="tick"][data-on]')
   await openEntryById(page, silver.id)
-  await expect(entryPage(page).getByTestId('fact-setup')).toHaveText('SB 10am')
+  await expect(setupOn()).toHaveText('SB 10am')
   await page.keyboard.press('Escape')
   await openEntryById(page, ids.at(-1)!)
-  await expect(entryPage(page).getByTestId('fact-setup')).toHaveText('Unicorn')
+  await expect(setupOn()).toHaveText('Unicorn')
   await page.keyboard.press('Escape')
-  // …and Unicorn is gone from the picker of any other entry.
+  // …and Unicorn is gone from the chips and the picker of any other entry.
   await openEntryById(page, silver.id)
-  await entryPage(page).getByTestId('fact-setup').locator('button.chip-main').click()
+  await expect(entryPage(page).getByTestId('trade-chips-setups').getByTestId('tick').filter({ hasText: 'Unicorn' })).toHaveCount(0)
+  await entryPage(page).getByTestId('trade-chips-add-setups').click()
   const picker = page.getByRole('listbox', { name: 'Setup' })
   await expect(picker.getByRole('option', { name: 'SB 10am' })).toBeVisible()
   await expect(picker.getByRole('option', { name: 'Unicorn' })).toHaveCount(0)

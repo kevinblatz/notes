@@ -522,7 +522,7 @@ test('a write-up typed into the box over the file’s day: words stored on the r
     expect(await cardFacts(page)).toEqual(expectedCards(now.entries, WEDNESDAY, now.config, now.ctx, records[0]!))
     const cards = await cardFacts(page)
     expect(cards.map((card) => card.fromWords)).toEqual([true, false, false, false, false, false, false, false, false])
-    expect(cards[0]).toMatchObject({ time: '8:20', side: 'short', size: '5 MES', prices: '6890 → 6893.5', points: '−3.5 pts', figure: '−$350', mark: 'loss' })
+    expect(cards[0]).toMatchObject({ time: '8:20', side: 'short', size: '5 MES', prices: '6890.00 → 6893.50', points: '−3.5 pts', figure: '−$350', mark: 'loss' })
     await expect(day.getByTestId('day-figure')).toHaveText('+$667.50 before fees')
     await expect(day.getByTestId('day-counts')).toHaveText('9 trades · 4 wins · 4 losses · 1 flat')
     await expect(day.getByTestId('day-nudge')).toHaveCount(0)

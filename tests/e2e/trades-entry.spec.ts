@@ -313,7 +313,7 @@ test('his words as typed (no Organized switch); editing them reads the words aga
   for (const key of after.reader.applied) expect(after.reader.spans[key]?.length ?? 0).toBeGreaterThan(0)
   expect(after.reader.applied.some((key) => key.startsWith('instrument'))).toBe(false)
   await expect(page.getByTestId('entry-words-line')).toContainText('from your words')
-  await expect(page.getByTestId('trade-stopPrice')).toHaveText('6096')
+  await expect(page.getByTestId('trade-stopPrice')).toHaveText('6096.00')
 
   // One Ctrl+Z takes the words and the reading back together.
   await page.getByTestId('entry-edit-words').focus()
