@@ -23,7 +23,7 @@ import type { DayKey, Entry, EntryData, Leg } from '@shared/trades/types'
 import { newId } from '../../lib/ids'
 import { loadSpelling } from '../../lib/spelling'
 import { appNow } from '../../state/store'
-import { applyBatch, restoreEntry, trashEntry, undoBatchStep } from '../actions'
+import { applyBatch, undoBatchStep } from '../actions'
 import { getTrades, useTrades, type JournalUndo, type TradesState } from '../store'
 
 /** The undo step of a placed write-up, as Ctrl+Z says it ("Place the day’s words undone."). */
@@ -138,38 +138,6 @@ function withRunAccounts(data: EntryData, run: Entry, state: TradesState): Entry
   return legs.length === 0 ? data : setByHand(data, 'legs', legs, state.config, { newId })
 }
 
-/**
- * The run and the batch are two steps of the journal's undo (the batch cannot move an entry to
- * the Trash). They are tied here so that either one taken back takes the other with it: Ctrl+Z,
- * the line's Undo and the Trash's own Undo all leave the day as it was, never with the run and
- * its trades side by side.
- */
-function tie(runId: string, step: JournalUndo | undefined, made: readonly string[]): void {
-  if (!step) return
-  let takenBack = false
-  const stop = useTrades.subscribe((state, before) => {
-    const stands = state.undo.includes(step)
-    const back = runId in state.entries
-    if (back) {
-      // The run was restored on its own (the Trash's Undo): its trades go.
-      stop()
-      if (stands) void undoBatchStep(SPLIT_LABEL)
-      return
-    }
-    if (stands) return
-    // Gone from the stack: taken back (the stack got shorter), or only pushed off its far end by newer steps.
-    if (!takenBack && before.undo.includes(step)) {
-      if (state.undo.length >= before.undo.length) return stop()
-      takenBack = true
-    }
-    // Its trades leave one by one: the run returns once the last has gone.
-    if (takenBack && made.every((id) => !(id in state.entries))) {
-      stop()
-      void restoreEntry(runId)
-    }
-  })
-}
-
 export async function splitRun(day: DayKey, runId: string): Promise<SplitResult> {
   const state = getTrades()
   const run = state.entries[runId]
@@ -178,20 +146,17 @@ export async function splitRun(day: DayKey, runId: string): Promise<SplitResult>
   if (plan.already || plan.counts.made + plan.counts.onTrades === 0) return { kind: 'no-trades' }
   // A trade made without its In price would stand in for the run's money with nothing: then it is not split.
   if (made.some((trade) => trade.entry === null)) return { kind: 'no-trades' }
-  if (!(await trashEntry(runId))) return { kind: 'failed' }
+  // One step: the run goes to the Trash as its trades are made, and one Undo brings it back as they go.
   const batch = batchOf(plan)
-  const result = await applyBatch({ ...batch, create: plan.create.map((data) => withRunAccounts(data, run, state)) }, SPLIT_LABEL)
+  const result = await applyBatch({ ...batch, create: plan.create.map((data) => withRunAccounts(data, run, state)), trash: [runId] }, SPLIT_LABEL)
   if (!result.ok) {
     await undoBatchStep(SPLIT_LABEL)
-    await restoreEntry(runId)
     return { kind: 'failed' }
   }
-  const undo = getTrades().undo
-  tie(runId, undo.findLast((step) => step.kind === 'batch' && step.label === SPLIT_LABEL), result.made)
   return { kind: 'split', counts: plan.counts }
 }
 
-/** Take a split back: the trades it made go, the day's record is as it was, the run returns (the tie above brings it back). */
+/** Take a split back: the trades it made go, the day's record is as it was, the run returns. */
 export function undoSplit(): Promise<boolean> {
   return undoBatchStep(SPLIT_LABEL)
 }

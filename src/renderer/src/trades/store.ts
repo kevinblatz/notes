@@ -57,7 +57,7 @@ export type JournalUndo =
    * undo takes all of it back. `clock` is set when the same step changed the journal's clock
    * (actions.ts `switchClock`): undo puts the clock and the windows back as well.
    */
-  | { kind: 'batch'; label: string; made: string[]; changed: Array<{ id: string; before: EntryData }>; clock?: ClockChange }
+  | { kind: 'batch'; label: string; made: string[]; changed: Array<{ id: string; before: EntryData }>; clock?: ClockChange; /** Entries the step moved to the Trash (a run split into its trades): undo brings them back. */ trashed?: string[] }
 
 /** A change of the journal's clock, as its undo needs it. */
 export interface ClockChange {

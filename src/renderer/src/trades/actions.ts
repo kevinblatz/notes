@@ -605,7 +605,12 @@ export async function restoreEntry(id: string): Promise<boolean> {
 
 /** Entries were deleted from Trash for good: Undo can no longer bring them back. */
 export function entriesPurged(ids: string[] | 'all'): void {
-  setTrades((s) => ({ undo: s.undo.filter((step) => step.kind !== 'trash' || (ids !== 'all' && !ids.includes(step.id))) }))
+  setTrades((s) => ({
+    undo: s.undo
+      .filter((step) => step.kind !== 'trash' || (ids !== 'all' && !ids.includes(step.id)))
+      // A batch can no longer bring back what is gone for good.
+      .map((step) => (step.kind === 'batch' && step.trashed ? { ...step, trashed: ids === 'all' ? [] : step.trashed.filter((id) => !ids.includes(id)) } : step))
+  }))
 }
 
 /** Ctrl+Z in Trades: take back the last journal action. */
@@ -627,7 +632,8 @@ export async function undoJournal(): Promise<void> {
 }
 
 /**
- * Several entries in one step of the journal's undo: `create` are made new, `update` are changed.
+ * Several entries in one step of the journal's undo: `create` are made new, `update` are changed,
+ * `trash` are moved to the Trash quietly (no toast of their own: the step's Undo brings them back).
  * Shown at once and written in the background like any single change. Resolves the new entries'
  * ids (in the order given) and whether every write went through; a write that failed is rolled
  * back and said by its own toast, as for a single entry.
@@ -638,9 +644,33 @@ export async function applyBatch(
     update?: ReadonlyArray<{ id: string; recipe: (data: EntryData) => EntryData }>
     /** Changes to days' own records, each made when its day has none yet (as `updateDay`). */
     days?: ReadonlyArray<{ day: DayKey; recipe: (data: EntryData) => EntryData }>
+    /** Entries this step replaces (a run split into its trades). Never a day's record. */
+    trash?: readonly string[]
   },
   undoLabel: string
 ): Promise<{ ok: boolean; made: string[] }> {
+  // What the step replaces goes first: if one cannot be moved, nothing else is done and the others return.
+  const trashed: string[] = []
+  for (const id of batch.trash ?? []) {
+    const found = entryById(id)
+    if (!found || found.data.kind === 'day') continue
+    await whenSaved(id)
+    const lane = lanes.get(id)
+    // Never stored (its first write failed): there is nothing to move.
+    if (lane && !lane.stored) continue
+    try {
+      const result = await api.trashEntry(id)
+      removeEntry(id)
+      lanes.delete(id)
+      setTrades((s) => ({ pages: s.pages.filter((page) => !(page.kind === 'entry' && page.entryId === id) && !(page.kind === 'compare' && page.pinnedId === id)) }))
+      setState({ trashCount: result.trashCount })
+      trashed.push(id)
+    } catch (error) {
+      errorToast('The entry could not be moved to Trash.', error)
+      await untrash(trashed)
+      return { ok: false, made: [] }
+    }
+  }
   const changed: Array<{ id: string; before: EntryData }> = []
   const waits: Array<Promise<boolean>> = []
   const change = (id: string, recipe: (data: EntryData) => EntryData): void => {
@@ -675,12 +705,26 @@ export async function applyBatch(
     else made.push(createEntry(data).id)
   }
   for (const id of made) waits.push(whenSaved(id))
-  if (made.length > 0 || changed.length > 0) pushUndo({ kind: 'batch', label: undoLabel, made, changed })
+  if (made.length > 0 || changed.length > 0 || trashed.length > 0) pushUndo({ kind: 'batch', label: undoLabel, made, changed, ...(trashed.length > 0 ? { trashed } : {}) })
   const results = await Promise.all(waits)
   return { ok: !results.includes(false), made }
 }
 
-/** Take a batch back: what it changed returns to what it was, what it made goes to Trash (quietly: one step, one word). */
+/** Bring entries back from the Trash without a word (part of a larger step that says its own). */
+async function untrash(ids: readonly string[]): Promise<void> {
+  for (const id of ids) {
+    try {
+      const result = await api.restoreEntry(id)
+      if (!result) continue
+      setState({ trashCount: result.trashCount })
+      if (getTrades().loaded) putEntry(result.entry)
+    } catch (error) {
+      errorToast('An entry could not be brought back from Trash.', error)
+    }
+  }
+}
+
+/** Take a batch back: what it changed returns to what it was, what it made goes to Trash, what it trashed returns (quietly: one step, one word). */
 async function undoBatch(step: Extract<JournalUndo, { kind: 'batch' }>): Promise<void> {
   const clock = step.clock
   // The clock first, so the entries below are read on the clock they were written on.
@@ -712,6 +756,8 @@ async function undoBatch(step: Extract<JournalUndo, { kind: 'batch' }>): Promise
   const gone = new Set(step.made)
   setTrades((s) => ({ pages: s.pages.filter((page) => !(page.kind === 'entry' && gone.has(page.entryId)) && !(page.kind === 'compare' && gone.has(page.pinnedId)) && page.kind !== 'walk') }))
   if (trashCount !== null) setState({ trashCount })
+  // What the step had moved to the Trash returns, after what it made has gone.
+  await untrash(step.trashed ?? [])
   announce(`${step.label} undone.`)
 }
 
