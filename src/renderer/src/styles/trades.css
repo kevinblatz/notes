@@ -765,7 +765,13 @@ button.shot-image {
   color: var(--ink);
   font-variant-numeric: tabular-nums lining-nums;
 }
+/*
+ * Money is set in Windows' own face where it has one: the app's text face draws its zero with a
+ * slash (to tell it from O), which makes a large "+$2,160" read like code. Segoe UI's figures are
+ * plain and tabular. Elsewhere the text face stays.
+ */
 .money-figure {
+  font-family: 'Segoe UI Variable Display', 'Segoe UI', var(--font-sans);
   font-size: var(--figure-md);
   font-weight: 620;
   line-height: 1.15;
