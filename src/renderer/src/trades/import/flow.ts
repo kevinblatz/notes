@@ -59,7 +59,8 @@ export function failureText(failure: ParseFailure): string {
   if (failure.error === 'unknown-columns' && missing.length > 0 && missing.length <= 4) {
     return `This looks like Tradesyncer’s orders history without the ${missing.length === 1 ? 'column' : 'columns'} ${listed(missing)}. Export it again with every column.`
   }
-  return `This is not an export I know. Its first line is: ${quoted(failure.header)}`
+  // The quote ends with a full stop: "Nothing was changed." may follow it on the sheet.
+  return `This is not an export I know. Its first line is: ${quoted(failure.header)}.`
 }
 
 /** Every file read on the journal's clock. The same file given twice is read once. */
@@ -87,6 +88,11 @@ export function readFiles(given: readonly GivenFile[], zone: string): ReadResult
 export interface Choices {
   /** The names he typed for new accounts, by the platform's name (as `platformName` compares it). None: the prefilled one. */
   names: Readonly<Record<string, string>>
+  /**
+   * Which of his own accounts a file's account is ("This is my Eval 1"), by the platform's name:
+   * an account's id, or NEW_ACCOUNT for a new one. None: as the names make obvious (`tieOffers`).
+   */
+  ties: Readonly<Record<string, string>>
   /** The kind and the firm of every new account. */
   kind: AccountKind
   firm: string
@@ -96,7 +102,10 @@ export interface Choices {
   leftOut: ReadonlySet<string>
 }
 
-export const startingChoices = (): Choices => ({ names: {}, kind: 'evaluation', firm: '', alsoOn: null, leftOut: new Set() })
+export const startingChoices = (): Choices => ({ names: {}, ties: {}, kind: 'evaluation', firm: '', alsoOn: null, leftOut: new Set() })
+
+/** In `Choices.ties`: the file's account is a new one. */
+export const NEW_ACCOUNT = ''
 
 /** Ids that stay the same while the sheet is open: the same account keeps its id from one review to the next. */
 export interface IdBook {
@@ -141,9 +150,14 @@ export interface ReviewLine {
 export interface NewAccount {
   /** As the file names it. */
   platform: string
+  /** The journal account it goes on: a new one's id, or his own when tied. */
   id: string
-  /** The name it will have. */
+  /** The name it will have (his own account's name when tied). */
   name: string
+  /** His own account this one is ("This is my …"); null: a new account. */
+  tie: string | null
+  /** His accounts it can be: the ones with no platform name yet that no other of the file's accounts is. */
+  offers: Array<{ id: string; name: string }>
   /** The name it gets when he types none. */
   prefilled: string
   trades: number
@@ -171,8 +185,10 @@ export interface Review {
   plan: ImportPlan
   /** The journal's config as Import will leave it: new accounts, the copy group, what importing remembers. */
   config: JournalConfig
-  /** "Tradesyncer orders · 4 accounts · Wed Nov 18" */
+  /** "Tradesyncer orders · 4 accounts · Wed Nov 18"; one account by his name for it: "Tradesyncer orders · Eval 1 · Wed Nov 18" */
   source: string
+  /** The same in parts, so the platform's name of a one-account file can sit dim beside his. */
+  sourceParts: { files: string; account: { name: string; platform: string | null } | null; accounts: string | null; when: string | null }
   newAccounts: NewAccount[]
   alsoOn: AlsoOn | null
   /** The trades in time order, by trading day. */
@@ -255,24 +271,72 @@ function cutOffWarning(files: readonly ParsedFile[], completeFrom: number, zone:
   return `${starts} The orders before that are missing, so the trade it starts inside is left out. Export the earlier orders too and drop them here.`
 }
 
+/**
+ * Which of his accounts each of the file's unknown accounts is, as chosen or as the names make
+ * obvious. His accounts that can be one: not archived and with no platform name yet; each is
+ * one file account's at most. Obvious: an account he named as the platform does, or his single
+ * such account for a file of one account. Otherwise none: a new account.
+ */
+export function tieOffers(unknown: readonly string[], fileAccounts: number, accounts: readonly Account[], ties: Choices['ties']): Array<{ platform: string; tie: string | null; offers: Array<{ id: string; name: string }> }> {
+  const free = accounts.filter((account) => !account.archived && (account.platformIds ?? []).every((id) => platformName(id) === ''))
+  const chosen = new Map<string, string | null>()
+  const taken = new Set<string>()
+  // What he chose first, in the file's order; then what the names make obvious, for the rest.
+  for (const platform of unknown) {
+    const choice = ties[platformName(platform)]
+    if (choice === undefined) continue
+    const id = choice !== NEW_ACCOUNT && free.some((account) => account.id === choice) && !taken.has(choice) ? choice : null
+    chosen.set(platform, id)
+    if (id !== null) taken.add(id)
+  }
+  for (const platform of unknown) {
+    if (chosen.has(platform)) continue
+    const named = free.find((account) => !taken.has(account.id) && platformName(account.name) === platformName(platform))
+    const only = fileAccounts === 1 && unknown.length === 1 && free.length === 1 && !taken.has(free[0]!.id) ? free[0]! : null
+    const id = (named ?? only)?.id ?? null
+    chosen.set(platform, id)
+    if (id !== null) taken.add(id)
+  }
+  return unknown.map((platform) => {
+    const tie = chosen.get(platform) ?? null
+    return { platform, tie, offers: free.filter((account) => account.id === tie || !taken.has(account.id)).map((account) => ({ id: account.id, name: account.name })) }
+  })
+}
+
 /** What Import would do with these files, with what he chose on the sheet. Changes nothing. */
 export function reviewOf(files: readonly ParsedFile[], journal: { entries: readonly Entry[]; config: JournalConfig }, choices: Choices, options: ReviewOptions): Review {
   const first = planImport(files, journal, { now: options.now, newId: options.newId })
 
-  // The accounts the files name and the journal does not know: added, one by one so each keeps its id and its colour.
+  // The accounts the files name and the journal does not know: his own when he says so (the
+  // platform's name stored on it), else added, one by one so each keeps its id and its colour.
   const unknown = first.accounts.filter((account) => account.accountId === null && platformName(account.name) !== '').sort((a, b) => byPlatformName(a.name, b.name))
-  const prefilled = namesFor(choices.firm, choices.kind, unknown.length, journal.config.accounts)
+  const tied = tieOffers(
+    unknown.map((account) => account.name),
+    first.accounts.length,
+    journal.config.accounts,
+    choices.ties
+  )
+  const prefilled = namesFor(choices.firm, choices.kind, tied.filter((item) => item.tie === null).length, journal.config.accounts)
   const made: Account[] = []
   const newAccounts: NewAccount[] = []
+  let own = journal.config.accounts
   unknown.forEach((account, index) => {
+    const { tie, offers } = tied[index]!
+    const mine = tie === null ? null : own.find((item) => item.id === tie)
+    if (mine) {
+      own = own.map((item) => (item.id === mine.id ? { ...item, platformIds: [...(item.platformIds ?? []).filter((id) => platformName(id) !== ''), account.name] } : item))
+      newAccounts.push({ platform: account.name, id: mine.id, name: mine.name, tie: mine.id, offers, prefilled: mine.name, trades: account.trades })
+      return
+    }
     const [fresh] = newAccountsFor([account.name], { accounts: [...journal.config.accounts, ...made] }, { newId: () => options.ids.of(`account:${platformName(account.name)}`), kind: choices.kind, firm: oneLine(choices.firm) })
     if (!fresh) return
+    const at = made.length
     const typed = oneLine(choices.names[platformName(account.name)] ?? '')
-    const name = typed !== '' ? typed : prefilled[index] ?? fresh.name
+    const name = typed !== '' ? typed : prefilled[at] ?? fresh.name
     made.push({ ...fresh, name })
-    newAccounts.push({ platform: account.name, id: fresh.id, name, prefilled: prefilled[index] ?? fresh.name, trades: account.trades })
+    newAccounts.push({ platform: account.name, id: fresh.id, name, tie: null, offers, prefilled: prefilled[at] ?? fresh.name, trades: account.trades })
   })
-  let config: JournalConfig = made.length === 0 ? journal.config : { ...journal.config, accounts: [...journal.config.accounts, ...made] }
+  let config: JournalConfig = made.length === 0 && own === journal.config.accounts ? journal.config : { ...journal.config, accounts: [...own, ...made] }
 
   // A file of one account: his other accounts as boxes.
   let alsoOn: AlsoOn | null = null
@@ -343,12 +407,18 @@ export function reviewOf(files: readonly ParsedFile[], journal: { entries: reado
   const warnings = plan.completeFrom === null ? rest : [cutOffWarning(files, plan.completeFrom, zone), ...rest]
 
   const accountCount = plan.accounts.length
-  const where = accountCount === 1 ? plan.accounts[0]!.name || 'one account' : count(accountCount, 'account', 'accounts')
+  // One account: by his name for it, the platform's beside it when that is another.
+  const single = accountCount === 1 ? plan.accounts[0]! : null
+  const singleName = single ? config.accounts.find((account) => account.id === accountIdOf(single.name, config))?.name ?? (single.name || 'one account') : null
+  const account = single && singleName !== null ? { name: singleName, platform: single.name !== '' && single.name !== singleName ? single.name : null } : null
+  const accounts = single ? null : count(accountCount, 'account', 'accounts')
   const when = days.length === 0 ? null : days.length === 1 ? days[0]!.label : `${days[0]!.label} to ${days[days.length - 1]!.label}`
+  const sourceParts = { files: sourceName(files), account, accounts, when }
   return {
     plan,
     config,
-    source: [sourceName(files), where, when].filter(Boolean).join(' · '),
+    source: [sourceParts.files, account?.name ?? accounts, when].filter(Boolean).join(' · '),
+    sourceParts,
     newAccounts,
     alsoOn,
     days,
@@ -405,15 +475,24 @@ export function stepsOf(review: Review, dismiss: readonly string[] = [], today?:
     count: taken.length,
     config: (config) => {
       const fresh = added.accounts.filter((account) => !config.accounts.some((own) => own.id === account.id))
+      // His own accounts he said the file's are ("This is my Eval 1"): the platform's name stored on each.
+      let tied = false
+      const accounts = config.accounts.map((own) => {
+        const wanted = added.accounts.find((account) => account.id === own.id)?.platformIds ?? []
+        const more = wanted.filter((id) => platformName(id) !== '' && accountIdOf(id, config) === null)
+        if (more.length === 0) return own
+        tied = true
+        return { ...own, platformIds: [...(own.platformIds ?? []), ...more] }
+      })
       const next: JournalConfig = {
         ...config,
-        ...(fresh.length > 0 ? { accounts: [...config.accounts, ...fresh] } : {}),
+        ...(fresh.length > 0 || tied ? { accounts: [...accounts, ...fresh] } : {}),
         ...(added.groups !== config.groups ? { groups: added.groups } : {}),
         ...(added.importing && added.importing.copyTo !== (config.importing?.copyTo ?? null) ? { importing: { ...(config.importing ?? added.importing), copyTo: added.importing.copyTo } } : {})
       }
       const kept = withDismissed(next, dismiss)
       // Nothing to add: the same object, so nothing is written.
-      return fresh.length === 0 && added.groups === config.groups && kept.importing === config.importing ? config : kept
+      return fresh.length === 0 && !tied && added.groups === config.groups && kept.importing === config.importing ? config : kept
     },
     create,
     update,

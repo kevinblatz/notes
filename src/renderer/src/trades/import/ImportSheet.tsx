@@ -15,18 +15,19 @@ import { FileUp } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import '../../styles/trades-import.css'
 import { newId } from '../../lib/ids'
-import { dismissToast, toast } from '../../state/actions'
+import { announce, toast } from '../../state/actions'
 import { appNow } from '../../state/store'
 import { applyBatch, closeImport, dismissClockQuestion, openDay, saveConfig, switchClock, undoBatchStep } from '../actions'
 import { clock, count, dayLine, price, zoneName } from '../format'
 import { useAllEntries, useClockQuestion, useConfig, useToday, useUnit } from '../select'
-import { KindSelect } from '../setup/parts'
+import { KindSelect, MenuSelect } from '../setup/parts'
 import type { ImportFile } from '../store'
 import { Money } from '../ui/Money'
 import { Side } from '../ui/Side'
 import { WideSheet } from '../ui/WideSheet'
+import { endImportToast, holdImportToast } from './afterImport'
 import { keysOf } from './downloads'
-import { applyImport, idBook, readFiles, reviewOf, startingChoices, stepsOf, withDismissed, type Choices, type FileProblem, type NewAccount, type Review, type ReviewLine } from './flow'
+import { applyImport, idBook, NEW_ACCOUNT, readFiles, reviewOf, startingChoices, stepsOf, withDismissed, type Choices, type FileProblem, type NewAccount, type Review, type ReviewLine } from './flow'
 import { giveFiles, isOversize } from './given'
 import { platformName } from '@shared/trades/import'
 
@@ -97,7 +98,17 @@ function Hero({ review, showMoney, allHere }: { review: Review; showMoney: boole
   return (
     <header className="import-hero" data-testid="import-hero">
       <p className="import-source" data-testid="import-source">
-        {review.source}
+        {review.sourceParts.account ? (
+          <>
+            {review.sourceParts.files}
+            {' · '}
+            <span className="import-source-name">{review.sourceParts.account.name}</span>
+            {review.sourceParts.account.platform ? <span className="import-source-platform"> {review.sourceParts.account.platform}</span> : null}
+            {review.sourceParts.when ? ` · ${review.sourceParts.when}` : ''}
+          </>
+        ) : (
+          review.source
+        )}
       </p>
       {review.tally.trades === 0 ? (
         <p className="import-figure is-words">No finished trades in this file</p>
@@ -185,9 +196,18 @@ function NameBox({ account, typed, onName }: { account: NewAccount; typed: boole
   )
 }
 
+/** "This is my Eval 1" or "A new account": which account a file's account is, when he has accounts it could be. */
+function TieMenu({ account, onTie }: { account: NewAccount; onTie: (id: string) => void }) {
+  const options = [...account.offers.map((offer) => ({ value: offer.id, label: `This is my ${offer.name}` })), { value: NEW_ACCOUNT, label: 'A new account' }]
+  return <MenuSelect value={account.tie ?? NEW_ACCOUNT} options={options} onChange={onTie} label={`Account for ${account.platform}`} testId="import-account-tie" className="import-account-tie" />
+}
+
 function NewAccounts({ accounts, choices, change }: { accounts: NewAccount[]; choices: Choices; change: (patch: Partial<Choices>) => void }) {
   if (accounts.length === 0) return null
   const n = accounts.length
+  // His accounts with no platform name yet: each of the file's can be one of them.
+  const asks = accounts.some((account) => account.offers.length > 0)
+  const fresh = accounts.filter((account) => account.tie === null).length
   const setName = (platform: string, text: string): void => {
     const key = platformName(platform)
     const names = { ...choices.names }
@@ -195,14 +215,17 @@ function NewAccounts({ accounts, choices, change }: { accounts: NewAccount[]; ch
     else names[key] = text
     change({ names })
   }
+  const setTie = (platform: string, id: string): void => change({ ties: { ...choices.ties, [platformName(platform)]: id } })
+  const title = asks ? (n === 1 ? 'Which account is this?' : 'Which accounts are these?') : n === 1 ? 'The account in this file is new' : `${n} accounts in this file are new`
   return (
     <section className="import-section" aria-labelledby="import-accounts-title" data-testid="import-accounts">
-      <h2 id="import-accounts-title">{n === 1 ? 'The account in this file is new' : `${n} accounts in this file are new`}</h2>
-      <ul className="import-accounts">
+      <h2 id="import-accounts-title">{title}</h2>
+      <ul className={`import-accounts${asks ? ' has-ties' : ''}`}>
         {accounts.map((account) => {
           return (
-            <li key={account.id} className="import-account" data-testid="import-account">
-              <NameBox account={account} typed={choices.names[platformName(account.platform)] !== undefined} onName={(text) => setName(account.platform, text)} />
+            <li key={account.platform} className="import-account" data-testid="import-account" data-tie={account.tie ?? ''}>
+              {asks ? <TieMenu account={account} onTie={(id) => setTie(account.platform, id)} /> : null}
+              {account.tie === null ? <NameBox account={account} typed={choices.names[platformName(account.platform)] !== undefined} onName={(text) => setName(account.platform, text)} /> : null}
               <span className="import-account-platform" title={account.platform}>
                 {account.platform}
               </span>
@@ -210,8 +233,18 @@ function NewAccounts({ accounts, choices, change }: { accounts: NewAccount[]; ch
           )
         })}
       </ul>
+      {fresh === 0 ? null : <NewKind n={fresh} some={asks} choices={choices} change={change} />}
+    </section>
+  )
+}
+
+/** One kind and one firm for every new account. */
+function NewKind({ n, some, choices, change }: { n: number; some: boolean; choices: Choices; change: (patch: Partial<Choices>) => void }) {
+  return (
+    <>
       <p className="import-accounts-all">
-        <span>{n === 1 ? 'It is' : allOf(n)}</span>
+        {/* Beside his own accounts, which ones are meant: the new ones. */}
+        <span>{some ? (n === 1 ? 'The new one is' : `The ${n} new ones are`) : n === 1 ? 'It is' : allOf(n)}</span>
         <KindSelect value={choices.kind} label={n === 1 ? 'Kind of the new account' : 'Kind of the new accounts'} testId="import-accounts-kind" onChange={(kind) => change({ kind })} />
         <span>at</span>
         <input
@@ -227,7 +260,7 @@ function NewAccounts({ accounts, choices, change }: { accounts: NewAccount[]; ch
           onInput={(event) => change({ firm: event.currentTarget.value })}
         />
       </p>
-    </section>
+    </>
   )
 }
 
@@ -365,12 +398,15 @@ function Totals({ review, showMoney }: { review: Review; showMoney: boolean }) {
 
 // ---------------------------------------------------------------- the sheet
 
-/**
- * The toast of the import before this one, while it may still be showing. It sits at the bottom
- * of the window, where this sheet's button is: a new review takes it away (Ctrl+Z still takes
- * that import back).
- */
-let lastToast: number | null = null
+/** Told by the shell when a picture is dropped on the open sheet: the sheet says what it takes. */
+let onPicture: (() => void) | null = null
+
+/** A picture was dropped while the sheet is open. False: no sheet to say so. */
+export function pictureOnSheet(): boolean {
+  if (!onPicture) return false
+  onPicture()
+  return true
+}
 
 export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
   const config = useConfig()
@@ -391,10 +427,19 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
   )
   const allHere = review !== null && review.tally.trades > 0 && review.days.every((day) => day.lines.every((line) => line.action === 'same'))
 
+  // The toast of the import before this one sits at the bottom of the window, where this sheet's
+  // button is: a new review takes it away (Ctrl+Z still takes that import back).
+  useEffect(() => endImportToast(), [])
+
+  // A picture dropped here: one calm line, until the files change.
+  const [picture, setPicture] = useState(false)
   useEffect(() => {
-    if (lastToast !== null) dismissToast(lastToast)
-    lastToast = null
+    onPicture = () => setPicture(true)
+    return () => {
+      onPicture = null
+    }
   }, [])
+  useEffect(() => setPicture(false), [files])
 
   // The keyboard starts on the default action (the sheet's own focus goes to Close first; a
   // parent's effect runs after it), and again when the first file arrives: Enter is Import.
@@ -419,8 +464,10 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
       saveConfig,
       applyBatch,
       undoBatchStep,
+      // It ends when the day's page it opens is shown (TradesRoot): said aloud as well, as it may not stay to be read.
       toast: (message, options) => {
-        lastToast = toast(message, options)
+        holdImportToast(toast(message, options))
+        announce(message)
       },
       // The sheet goes first, so the keyboard lands on the day's page.
       openDay: (day) => {
@@ -443,6 +490,11 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
     <WideSheet title="Import trades" onClose={closeImport} testId="import-sheet">
       <form className="import" onSubmit={onSubmit} data-count={review?.count ?? 0} data-busy={busy}>
         <div className="import-body">
+          {picture ? (
+            <p className="import-note is-main import-picture" role="status" data-testid="import-picture">
+              This is a picture: the import takes the copier’s .csv file.
+            </p>
+          ) : null}
           <Problems problems={read.problems} alone={review === null} />
           {review ? (
             <>
@@ -450,7 +502,8 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
               <Warnings warnings={review.warnings} />
               <ClockLine />
               <NewAccounts accounts={review.newAccounts} choices={choices} change={change} />
-              <AlsoOnBoxes review={review} change={change} />
+              {/* Every trade here already: nothing to copy to, and "Only this account" would be wrong beside them. */}
+              {allHere ? null : <AlsoOnBoxes review={review} change={change} />}
               <Lines review={review} showMoney={showMoney} choices={choices} change={change} />
               <Totals review={review} showMoney={showMoney} />
             </>
