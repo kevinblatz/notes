@@ -1,11 +1,8 @@
 /**
- * The session map: the pop-up behind the Map button. What he wants from it is the lines on his
- * own TradingView chart, and no app can draw there, so the sheet leads with the way that does
- * reach it: the same map as a TradingView indicator, copied in one click and added once, after
- * which his chart is marked every day and follows whatever symbol it shows. The steps stay open
- * until he has copied the code once. Under that, he picks MES or MNQ and sees that contract's
- * previous-day, Asia and London highs and lows on a chart and as a list, with which of them
- * price has already taken.
+ * The session map: the pop-up behind the Map button. He picks MES or MNQ and sees that contract's
+ * previous-day, Asia and London highs and lows on a chart and as a list, with which of them price
+ * has already taken. One quiet button copies the same map as a TradingView indicator (no app can
+ * draw on his chart; the indicator, added once, marks it every day). There are no steps on show.
  *
  * The prices here are delayed. The chart in TradingView is the real one.
  */
@@ -14,9 +11,9 @@ import { useEffect, useState } from 'react'
 import { ctClockLabel } from '@shared/bias/clock'
 import { priceText, signed } from '@shared/bias/lean'
 import { MAP_SYMBOLS, type BiasSnapshot, type Level, type MapSymbol } from '@shared/bias/types'
-import { Segmented } from '../../components/ui'
-import { announce } from '../../state/actions'
-import { WideSheet } from '../ui/WideSheet'
+import { Segmented } from '../components/ui'
+import { announce } from '../state/actions'
+import { WideSheet } from '../trades/ui/WideSheet'
 import { asOf, MapChart } from './MapChart'
 
 export function levelStatus(level: Level): string {
@@ -68,20 +65,8 @@ export function LevelLadder({ snapshot, digits }: { snapshot: BiasSnapshot; digi
   )
 }
 
-const COPIED_KEY = 'tn.bias.indicatorCopied'
-
-/** Whether he has copied the indicator's code before: the steps then start folded away. */
-function copiedBefore(): boolean {
-  try {
-    return localStorage.getItem(COPIED_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
 export function MapSheet({ snapshot, symbol, onSymbol, onClose, now }: { snapshot: BiasSnapshot | null; symbol: MapSymbol; onSymbol: (next: MapSymbol) => void; onClose: () => void; now: number }) {
   const [copied, setCopied] = useState(false)
-  const [stepsOpen] = useState(() => !copiedBefore())
   useEffect(() => {
     if (!copied) return
     const timer = window.setTimeout(() => setCopied(false), 2400)
@@ -96,53 +81,37 @@ export function MapSheet({ snapshot, symbol, onSymbol, onClose, now }: { snapsho
     void window.tn.copyIndicator().then(
       () => {
         setCopied(true)
-        announce('Indicator code copied.')
-        try {
-          localStorage.setItem(COPIED_KEY, '1')
-        } catch {
-          // The steps simply stay open next time.
-        }
+        announce('Indicator code copied. Paste it into Pine Editor in TradingView.')
       },
       () => announce('The code could not be copied.')
     )
   }
 
   return (
-    <WideSheet title="Session map" onClose={onClose} testId="map-sheet">
+    <WideSheet title="Session map" onClose={onClose} testId="map-sheet" tab="news">
       <div className="map-sheet">
-        <section className="map-indicator" aria-label="TradingView indicator" data-testid="map-indicator">
-          <div className="map-indicator-lead">
-            <div>
-              <h2>Put these lines on your TradingView chart</h2>
-              <p>Add the indicator once and your chart is marked every day. It follows the chart: switch MES to MNQ and it redraws.</p>
-            </div>
-            <button type="button" className="primary-button" onClick={copy} data-testid="copy-indicator">
-              {copied ? <Check size={15} /> : <Copy size={15} />}
-              {copied ? 'Copied' : 'Copy indicator code'}
-            </button>
-          </div>
-          <details open={stepsOpen} data-testid="indicator-steps">
-            <summary>How to add it (one time, about a minute)</summary>
-            <ol>
-              <li>Copy the code.</li>
-              <li>In TradingView open Pine Editor, replace what is there with the code, and choose Add to chart.</li>
-              <li>Save it as Session Map. The chart has to show the overnight session (ETH), or Asia and London have no bars.</li>
-            </ol>
-            <p>To hide or show the lines, click the eye beside Session Map on the chart. TradingView lets no other app draw on a chart, so the lines come from this indicator and not from a button here.</p>
-          </details>
-        </section>
         <div className="map-bar">
           <Segmented label="Contract" value={symbol} options={MAP_SYMBOLS.map((value) => ({ value, label: value }))} onChange={onSymbol} />
           <span className="map-asof" data-testid="map-asof">
             {set ? `${quote?.standIn ? `From ${quote.standIn}, ` : ''}${asOf(set.lastAt, now)}` : 'Waiting for prices'}
           </span>
+          <button
+            type="button"
+            className="small-button map-copy"
+            onClick={copy}
+            title="The same lines as a TradingView indicator. Paste it into Pine Editor once and your chart is marked every day."
+            data-testid="copy-indicator"
+          >
+            {copied ? <Check size={14} /> : <Copy size={14} />}
+            {copied ? 'Copied' : 'Copy TradingView indicator'}
+          </button>
         </div>
         <div className="map-frame">
           <MapChart candles={snapshot?.candles ?? []} levels={set} digits={digits} label={names === '' ? `Session map for ${symbol}: no prices yet` : `Session map for ${symbol}: ${names}`} />
         </div>
         {snapshot ? <LevelLadder snapshot={snapshot} digits={digits} /> : null}
         <p className="map-note">
-          Chicago time. Previous day is the day session (8:30 AM to 4:00 PM), Asia is 7:00 to 11:00 PM, London is 1:00 to 4:00 AM. Prices here are delayed: your TradingView chart is the real one.
+          Chicago time. Previous day 8:30 AM to 4:00 PM, Asia 7:00 to 11:00 PM, London 1:00 to 4:00 AM. Prices here are delayed: your TradingView chart is the real one.
         </p>
       </div>
     </WideSheet>

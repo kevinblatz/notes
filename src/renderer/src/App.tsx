@@ -1,7 +1,8 @@
 /**
- * The window has two tabs. Notes has two states: the Board (all notes) and Focused Note (one
- * note, full window). Trades is the trade journal; its code is fetched the first time it is
- * needed and the board stays mounted (hidden) underneath it. Panels (find, pins, settings,
+ * The window has three tabs. Notes has two states: the Board (all notes) and Focused Note (one
+ * note, full window). Trades is the trade journal and News is the market dashboard (headlines,
+ * prices, the lean, the calendar); the code of each is fetched the first time it is needed and
+ * the board stays mounted (hidden) underneath. Panels (find, pins, settings,
  * backup, trash) and the image preview are overlays inside this same window.
  */
 import { X } from 'lucide-react'
@@ -37,6 +38,8 @@ import { setState, useStore } from './state/store'
 
 /** The Trades tab is not part of start-up: its code arrives when the tab is first shown. */
 const TradesRoot = lazy(() => import('./trades/TradesRoot'))
+/** Nor is the News tab. */
+const NewsRoot = lazy(() => import('./news/NewsRoot'))
 
 function isTypingTarget(target: EventTarget | null): boolean {
   const element = target as HTMLElement | null
@@ -59,6 +62,8 @@ export function App() {
   // Once shown, Trades stays mounted (hidden) so it keeps its place when he comes back to it.
   const [tradesOpened, setTradesOpened] = useState(false)
   if (tab === 'trades' && !tradesOpened) setTradesOpened(true)
+  const [newsOpened, setNewsOpened] = useState(false)
+  if (tab === 'news' && !newsOpened) setNewsOpened(true)
 
   // Once the window has settled: fetch the trade box's code, so the "log a trade" hotkey opens
   // it in the frame it is pressed. One request when idle; nothing is loaded from the journal itself.
@@ -131,9 +136,9 @@ export function App() {
       if (useStore.getState().capture) return
       const key = event.key.toLowerCase()
       const inFront = useStore.getState().tab
-      if ((key === '1' || key === '2') && !event.shiftKey) {
+      if ((key === '1' || key === '2' || key === '3') && !event.shiftKey) {
         event.preventDefault()
-        void switchTab(key === '1' ? 'notes' : 'trades')
+        void switchTab(key === '1' ? 'notes' : key === '2' ? 'trades' : 'news')
       } else if (key === 'k' && !event.shiftKey) {
         event.preventDefault()
         openPanel('find')
@@ -152,7 +157,7 @@ export function App() {
           event.preventDefault()
           void journalActions?.undoJournal()
         }
-      } else if (useStore.getState().view.mode === 'board' && overlayDepth() === 0 && !isTypingTarget(event.target)) {
+      } else if (inFront === 'notes' && useStore.getState().view.mode === 'board' && overlayDepth() === 0 && !isTypingTarget(event.target)) {
         if (key === 'n' && !event.shiftKey) {
           event.preventDefault()
           startDraft({ kind: 'row', index: Number.MAX_SAFE_INTEGER })
@@ -207,6 +212,11 @@ export function App() {
             {tradesOpened ? (
               <Suspense fallback={null}>
                 <TradesRoot hidden={tab !== 'trades'} />
+              </Suspense>
+            ) : null}
+            {newsOpened ? (
+              <Suspense fallback={null}>
+                <NewsRoot hidden={tab !== 'news'} />
               </Suspense>
             ) : null}
           </>

@@ -274,26 +274,28 @@ function OpacityControl() {
 
 const TABS: ReadonlyArray<{ tab: Tab; label: string; keys: string }> = [
   { tab: 'notes', label: 'Notes', keys: 'Ctrl+1' },
-  { tab: 'trades', label: 'Trades', keys: 'Ctrl+2' }
+  { tab: 'trades', label: 'Trades', keys: 'Ctrl+2' },
+  { tab: 'news', label: 'News', keys: 'Ctrl+3' }
 ]
 
 /**
- * Notes | Trades, at the left of the title bar, in a box the window cannot be dragged by (the
- * drag strip starts after it). ← → move between the two, as in any tablist.
+ * Notes | Trades | News, at the left of the title bar, in a box the window cannot be dragged by
+ * (the drag strip starts after it). ← → move between them, as in any tablist.
  */
 function TitleTabs() {
   const tab = useStore((s) => s.tab)
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     if ((event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') || event.ctrlKey || event.altKey || event.metaKey) return
     event.preventDefault()
-    const next: Tab = tab === 'notes' ? 'trades' : 'notes'
+    const at = TABS.findIndex((item) => item.tab === tab)
+    const to = (at + (event.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length
     const buttons = event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')
-    void switchTab(next).then((switched) => {
-      if (switched) buttons[next === 'notes' ? 0 : 1]?.focus()
+    void switchTab(TABS[to]!.tab).then((switched) => {
+      if (switched) buttons[to]?.focus()
     })
   }
   return (
-    <div className="titlebar-tabs" role="tablist" aria-label="Notes or Trades" onKeyDown={onKeyDown} data-testid="title-tabs">
+    <div className="titlebar-tabs" role="tablist" aria-label="Notes, Trades or News" onKeyDown={onKeyDown} data-testid="title-tabs">
       {TABS.map((item) => (
         <button
           key={item.tab}

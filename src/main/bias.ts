@@ -38,8 +38,7 @@ const SAVE_EVERY_MS = 30_000
 const BACKGROUND_EVERY_MS = 5 * MINUTE_MS
 /** How long after the window last asked the quick pace for prices is kept. */
 const WATCHED_FOR_MS = 90_000
-/** Around a red-folder US release (two minutes before it to twenty after) the headlines are asked this often. */
-const RELEASE_FEED_EVERY_MS = 30_000
+/** Around a red-folder US release (two minutes before it to twenty after) each feed goes at its quick pace. */
 const RELEASE_LEAD_MS = 2 * MINUTE_MS
 const RELEASE_TAIL_MS = 20 * MINUTE_MS
 /** How old a statement may be for its decision still to be read, and how often a page that would not read is tried. */
@@ -190,7 +189,7 @@ export class BiasService {
     const quick = release || now - this.watchedAt < WATCHED_FOR_MS
     const mapEvery = quick ? MAP_EVERY_MS : BACKGROUND_EVERY_MS
     const tileEvery = quick ? TILE_EVERY_MS : BACKGROUND_EVERY_MS
-    for (const feed of FEEDS) if (this.due(`feed:${feed.key}`, release ? Math.min(feed.everyMs, RELEASE_FEED_EVERY_MS) : feed.everyMs)) jobs.push(this.loadFeed(feed))
+    for (const feed of FEEDS) if (this.due(`feed:${feed.key}`, release ? feed.hotMs : feed.everyMs)) jobs.push(this.loadFeed(feed))
     if (now >= this.pricesFrom) {
       if (this.due(`minute:${symbol}`, mapEvery)) jobs.push(this.loadBars(`minute:${symbol}`, tileDef(symbol), '1m'))
       const tried = (def: PriceDef): number => this.attempts.get(`tile:${def.key}`)?.tried ?? 0

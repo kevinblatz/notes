@@ -5,8 +5,8 @@
  *
  * - Calendar: Forex Factory's weekly export. Its file changes about hourly and its server allows
  *   only a couple of requests in five minutes, so it is asked once an hour.
- * - Headlines: public news feeds. The first one is the one that counts; the others are extras
- *   and are left out quietly when they do not answer.
+ * - Headlines: public news feeds and a few Google News searches, all asked every five minutes.
+ *   The first one is the one that counts; the others are left out quietly when they do not answer.
  * - Prices: Yahoo Finance's chart data. It is free, unofficial and delayed (10 to 30 minutes by
  *   exchange), and it can stop answering. The TradingView chart is the real price.
  */
@@ -19,36 +19,99 @@ export const CALENDAR_EVERY_MS = 60 * MINUTE_MS
 
 export interface FeedDef {
   key: string
+  /** Whose headlines these are. For a search of many outlets each headline names its own. */
   label: string
   url: string
   everyMs: number
+  /** The pace around a red-folder US release. */
+  hotMs: number
   /** An extra: said nothing about when it fails. */
   optional: boolean
+  /**
+   * 'outlets': a search across many outlets (Google News). Each entry names its outlet; only the
+   * outlets in OUTLETS are kept, and the outlet's name is taken off the end of the title.
+   */
+  kind?: 'outlets'
+  /** The feed lists its entries by importance (a front page): the first ones count for more. */
+  ranked?: boolean
+  /** Words the feed puts in front of every title. */
+  prefix?: string
 }
 
+const FIVE = 5 * MINUTE_MS
+const google = (path: string): string => `https://news.google.com/rss${path}${path.includes('?') ? '&' : '?'}hl=en-US&gl=US&ceid=US:en`
+const search = (words: string): string => google(`/search?q=${encodeURIComponent(`${words} when:1d`)}`)
+
+/**
+ * The headlines: two fast market wires, the big financial papers' own feeds, the Fed, an oil
+ * desk, and what a few plain Google News searches turn up. All of it becomes one list, a story
+ * carried by several of them shown once.
+ */
 export const FEEDS: readonly FeedDef[] = [
-  {
-    key: 'investinglive',
-    label: 'investingLive',
-    url: 'https://investinglive.com/feed/news',
-    everyMs: 5 * MINUTE_MS,
-    optional: false
-  },
-  {
-    key: 'marketwatch',
-    label: 'MarketWatch',
-    url: 'https://feeds.content.dowjones.io/public/rss/mw_topstories',
-    everyMs: 10 * MINUTE_MS,
-    optional: true
-  },
-  {
-    key: 'fed',
-    label: 'Federal Reserve',
-    url: 'https://www.federalreserve.gov/feeds/press_monetary.xml',
-    everyMs: 15 * MINUTE_MS,
-    optional: true
-  }
+  { key: 'investinglive', label: 'investingLive', url: 'https://investinglive.com/feed', everyMs: FIVE, hotMs: 30_000, optional: false },
+  { key: 'financialjuice', label: 'FinancialJuice', url: 'https://www.financialjuice.com/feed.ashx?xy=rss', everyMs: FIVE, hotMs: 30_000, optional: true, prefix: 'FinancialJuice:' },
+  { key: 'fed', label: 'Federal Reserve', url: 'https://www.federalreserve.gov/feeds/press_monetary.xml', everyMs: FIVE, hotMs: 30_000, optional: true },
+  { key: 'bloomberg-markets', label: 'Bloomberg', url: 'https://feeds.bloomberg.com/markets/news.rss', everyMs: FIVE, hotMs: MINUTE_MS, optional: true },
+  { key: 'bloomberg-economics', label: 'Bloomberg', url: 'https://feeds.bloomberg.com/economics/news.rss', everyMs: FIVE, hotMs: MINUTE_MS, optional: true },
+  { key: 'wsj-markets', label: 'WSJ', url: 'https://feeds.content.dowjones.io/public/rss/RSSMarketsMain', everyMs: FIVE, hotMs: MINUTE_MS, optional: true },
+  { key: 'marketwatch', label: 'MarketWatch', url: 'https://feeds.content.dowjones.io/public/rss/mw_topstories', everyMs: FIVE, hotMs: MINUTE_MS, optional: true },
+  { key: 'oilprice', label: 'OilPrice.com', url: 'https://oilprice.com/rss/main', everyMs: 2 * FIVE, hotMs: 2 * FIVE, optional: true },
+  { key: 'google-business', label: 'Google News', url: google('/headlines/section/topic/BUSINESS'), everyMs: FIVE, hotMs: 2 * MINUTE_MS, optional: true, kind: 'outlets', ranked: true },
+  { key: 'google-top', label: 'Google News', url: google(''), everyMs: FIVE, hotMs: 2 * MINUTE_MS, optional: true, kind: 'outlets', ranked: true },
+  { key: 'google-markets', label: 'Google News', url: search('stock market today'), everyMs: FIVE, hotMs: 2 * MINUTE_MS, optional: true, kind: 'outlets' },
+  { key: 'google-fed', label: 'Google News', url: search('federal reserve'), everyMs: FIVE, hotMs: 2 * MINUTE_MS, optional: true, kind: 'outlets' },
+  { key: 'google-oil', label: 'Google News', url: search('oil prices'), everyMs: FIVE, hotMs: 2 * MINUTE_MS, optional: true, kind: 'outlets' }
 ]
+
+/**
+ * The outlets a Google News search is trusted for, by the start of the name Google gives them,
+ * and what each is called here. A search also turns up local papers reprinting the same wire
+ * story and stock-tip sites: those are left out.
+ */
+export const OUTLETS: ReadonlyArray<readonly [starts: string, name: string]> = [
+  ['reuters', 'Reuters'],
+  ['cnbc', 'CNBC'],
+  ['bloomberg', 'Bloomberg'],
+  ['wsj', 'WSJ'],
+  ['the wall street journal', 'WSJ'],
+  ['ap news', 'AP'],
+  ['associated press', 'AP'],
+  ['financial times', 'Financial Times'],
+  ['marketwatch', 'MarketWatch'],
+  ["barron's", "Barron's"],
+  ['yahoo finance', 'Yahoo Finance'],
+  ['the new york times', 'New York Times'],
+  ['the washington post', 'Washington Post'],
+  ['axios', 'Axios'],
+  ['politico', 'Politico'],
+  ['bbc', 'BBC'],
+  ['the guardian', 'The Guardian'],
+  ['cnn', 'CNN'],
+  ['fox business', 'Fox Business'],
+  ['nbc news', 'NBC News'],
+  ['cbs news', 'CBS News'],
+  ['abc news', 'ABC News'],
+  ['npr', 'NPR'],
+  ['the economist', 'The Economist'],
+  ['fortune', 'Fortune'],
+  ['forbes', 'Forbes'],
+  ["investor's business daily", "Investor's Business Daily"],
+  ['investing.com', 'Investing.com'],
+  ['oilprice.com', 'OilPrice.com'],
+  ['oil & gas journal', 'Oil & Gas Journal'],
+  ['kitco', 'Kitco'],
+  ['federal reserve', 'Federal Reserve'],
+  ['the hill', 'The Hill'],
+  ['semafor', 'Semafor']
+]
+
+/** The name an outlet goes by here; null when it is not one of the outlets kept. */
+export function outletName(given: string): string | null {
+  const name = given.trim().toLowerCase()
+  if (name === '') return null
+  for (const [starts, shown] of OUTLETS) if (name === starts || name.startsWith(`${starts} `) || name.startsWith(`${starts}.`) || name.startsWith(`${starts},`)) return shown
+  return null
+}
 
 export interface PriceDef extends TileDef {
   /** The feed's names for it, the first that answers is used. */
@@ -129,7 +192,18 @@ export const MAP_EVERY_MS = MINUTE_MS
 export const TILE_EVERY_MS = 3 * MINUTE_MS
 
 /** Every host the app may ask. A request to any other is refused before it is made. */
-export const ALLOWED_HOSTS: readonly string[] = ['nfs.faireconomy.media', 'investinglive.com', 'feeds.content.dowjones.io', 'www.federalreserve.gov', 'query1.finance.yahoo.com', 'query2.finance.yahoo.com']
+export const ALLOWED_HOSTS: readonly string[] = [
+  'nfs.faireconomy.media',
+  'investinglive.com',
+  'www.financialjuice.com',
+  'feeds.bloomberg.com',
+  'feeds.content.dowjones.io',
+  'oilprice.com',
+  'news.google.com',
+  'www.federalreserve.gov',
+  'query1.finance.yahoo.com',
+  'query2.finance.yahoo.com'
+]
 
 export function isAllowedUrl(value: string): boolean {
   try {

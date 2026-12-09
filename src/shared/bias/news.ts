@@ -1,12 +1,15 @@
 /**
- * Headlines: news feeds in (RSS or Atom text), a short ranked list out.
+ * Headlines: news feeds in (RSS or Atom text), one list out.
  *
- * The ranking is by rule, and the rules are here to be read: a headline scores for what it is
- * about (the Fed, inflation, jobs, oil, a war, tariffs: the things that move index futures), less
- * when it is about another country's economy, and less the older it is. Nothing here judges
- * whether a headline is good or bad for the market.
+ * Every feed is read into the same plain items. A story several sources carry is shown once, and
+ * counts for more. The ranking is by rule, and the rules are here to be read: a headline scores
+ * for what it is about (the Fed, inflation, jobs, oil, a war, tariffs: the things that move index
+ * futures), for how many sources carry it, for where a front page puts it, less when it is about
+ * another country's economy, and less the older it is. Nothing here judges whether a headline is
+ * good or bad for the market.
  */
 import { HOUR_MS } from './clock'
+import { outletName } from './sources'
 import type { Headline } from './types'
 
 export interface FeedItem {
@@ -15,6 +18,8 @@ export interface FeedItem {
   at: number
   summary: string
   category: string
+  /** The outlet the entry names as its own (a Google News entry: "CNBC"). */
+  outlet?: string
   /** Added to its score: set on the one entry that is the news itself (a rate decision read from the statement). */
   weight?: number
 }
@@ -63,6 +68,7 @@ const HREF = /<link\b[^>]*\bhref\s*=\s*["']([^"']+)["']/i
 const SUMMARY = [field('description'), field('summary')]
 const DATES = [field('pubDate'), field('published'), field('updated'), field('dc:date')]
 const CATEGORY = field('category')
+const OUTLET = field('source')
 
 function webLink(value: string): string {
   try {
@@ -92,13 +98,15 @@ export function parseFeed(xml: string): FeedItem[] {
       summary = clean(pattern.exec(block)?.[1] ?? '', 320)
       if (summary !== '') break
     }
+    const outlet = clean(OUTLET.exec(block)?.[1] ?? '', 80)
     const link = webLink(clean(LINK.exec(block)?.[1] ?? '', 2000)) || webLink(decode(HREF.exec(block)?.[1] ?? ''))
     items.push({
       title,
       link,
       at,
       summary: summary === title ? '' : summary,
-      category: clean(CATEGORY.exec(block)?.[1] ?? '', 80)
+      category: clean(CATEGORY.exec(block)?.[1] ?? '', 80),
+      ...(outlet !== '' ? { outlet } : {})
     })
   }
   return items
@@ -108,6 +116,8 @@ interface Topic {
   tag: string | null
   weight: number
   test: RegExp
+  /** Counts on its own for little: politics, a company's name. A front page's place adds nothing to a story that is only this. */
+  soft?: boolean
 }
 
 /** What a headline can be about, and how much each counts. */
@@ -115,7 +125,7 @@ const TOPICS: readonly Topic[] = [
   {
     tag: 'Fed',
     weight: 5,
-    test: /\b(fed|fomc|powell|federal reserve|rate (cut|hike|decision)s?|dot plot|fed funds)\b/i
+    test: /\b(fed|fomc|powell|warsh|federal reserve|rate (cut|hike|decision|move)s?|(cuts?|hikes?|raises?|holds?|lowers?) (interest )?rates|interest rates?|dot plot|fed funds|hawkish|dovish)\b/i
   },
   {
     tag: 'Inflation',
@@ -125,12 +135,12 @@ const TOPICS: readonly Topic[] = [
   {
     tag: 'Jobs',
     weight: 4,
-    test: /\b(payrolls?|nfp|jobless|unemployment|jobs report|jolts|adp)\b/i
+    test: /\b(payrolls?|nfp|jobless|unemployment|jobs report|jolts|adp|job openings|layoffs)\b/i
   },
   {
     tag: 'Geopolitics',
     weight: 4,
-    test: /\b(war|attacks?|missiles?|invasion|invades?|ceasefire|sanctions|strait of hormuz|nuclear|troops)\b/i
+    test: /\b(war|attacks?|missiles?|drones?|air ?strikes?|invasion|invades?|ceasefire|sanctions|strait of hormuz|nuclear|troops|houthis?|hezbollah|hamas)\b/i
   },
   {
     tag: 'Trade',
@@ -140,7 +150,7 @@ const TOPICS: readonly Topic[] = [
   {
     tag: 'Growth',
     weight: 3,
-    test: /\b(gdp|ism|pmi|retail sales|recession|consumer (confidence|sentiment)|durable goods)\b/i
+    test: /\b(gdp|gdpnow|ism|pmi|retail sales|recession|consumer (confidence|sentiment|spending)|durable goods|homes? sales|housing starts|factory orders|industrial production)\b/i
   },
   {
     tag: 'Rates',
@@ -150,32 +160,41 @@ const TOPICS: readonly Topic[] = [
   {
     tag: 'Oil',
     weight: 3,
-    test: /\b(oil|crude|opec\+?|brent|wti|gasoline|eia)\b/i
+    test: /\b(oil|crude|opec\+?|brent|wti|gasoline|eia|tankers?|refiner(y|ies)|barrels?)\b/i
   },
   {
     tag: 'Washington',
     weight: 3,
-    test: /\b(white house|president|congress|senate|shutdown|debt ceiling|executive order|supreme court)\b/i
+    soft: true,
+    test: /\b(white house|president|trump|congress|senate|shutdown|debt ceiling|executive order|supreme court|treasury secretary)\b/i
   },
   {
     tag: 'Stocks',
     weight: 2,
-    test: /\b(s&p|nasdaq|dow|stocks|wall street|equities|index futures|sell-?off|rally|record high|vix)\b/i
+    test: /\b(s&p|nasdaq|dow|stocks|stock (market|futures)|wall street|equities|index futures|sell-?off|rall(y|ies)|record highs?|vix)\b/i
   },
   {
     tag: 'Big tech',
     weight: 2,
+    soft: true,
     test: /\b(nvidia|apple|microsoft|amazon|alphabet|google|meta|tesla|broadcom)\b/i
   },
   {
     tag: 'Earnings',
     weight: 1,
+    soft: true,
     test: /\b(earnings|guidance|quarterly results)\b/i
+  },
+  {
+    // A figure against what was expected: "3.49m vs 3.65m expected".
+    tag: 'Data',
+    weight: 2,
+    test: /\bvs\.? ?[+\-−]?[$€£]?\d|\b(than|as) (expected|forecast|estimated)\b|\b(expected|estimate|forecast|consensus|prior) [+\-−]?[$€£]?\d/i
   },
   {
     tag: null,
     weight: 3,
-    test: /\b(breaking|just in|surges?|plunges?|soars?|tumbles?|jumps?|slumps?|spikes?|sinks?|crash(es)?|emergency|unexpected(ly)?|surprise|shock|halts?|halted)\b/i
+    test: /\b(breaking|just in|surg(es?|ed|ing)|plung(es?|ed|ing)|soar(s|ed|ing)?|tumbl(es?|ed|ing)|jump(s|ed|ing)?|slump(s|ed|ing)?|spik(es?|ed|ing)|s[iau]nks?|crash(es|ed|ing)?|emergency|unexpected(ly)?|surprise|shock|halts?|halted)\b/i
   }
 ]
 
@@ -188,22 +207,33 @@ const HOME_CAPS = /\bUS\b|U\.S\./
 
 const namesHome = (title: string): boolean => HOME_CAPS.test(title) || HOME_WORDS.test(title)
 
-/** What a headline scores before its age is counted, and what it is about (from its title). */
-export function scoreHeadline(title: string, summary: string): { score: number; tags: string[] } {
+/** Not news for the tape: one stock's move explained after the fact, a broker's own promotion. */
+const NOISE = /^why\b.*\b(stock|shares)\b|\b(stock|shares) (was|is|are|were) \w+ing today\b|\bprop trading\b|\bsponsored\b/i
+
+/**
+ * What a headline scores before its age is counted, and what it is about (from its title).
+ * `solid` is false when all it touches is a soft subject (politics, a company).
+ */
+export function scoreHeadline(title: string, summary: string): { score: number; tags: string[]; solid: boolean } {
+  if (NOISE.test(title)) return { score: 0, tags: [], solid: false }
   let score = 0
+  let solid = false
   const tags: string[] = []
   for (const topic of TOPICS) {
     const inTitle = topic.test.test(title)
     if (!inTitle && !topic.test.test(summary)) continue
     score += inTitle ? topic.weight : topic.weight / 2
+    if (!topic.soft) solid = true
     if (topic.tag && inTitle && tags.length < 3) tags.push(topic.tag)
   }
   if (ELSEWHERE.test(title) && !namesHome(title)) score /= 2
-  return { score, tags }
+  return { score, tags, solid }
 }
 
 /** How much of its score a headline keeps at an age. */
 function freshness(ageMs: number): number {
+  // What has only just come out leads for its first twenty minutes.
+  if (ageMs < HOUR_MS / 3) return 1.15
   if (ageMs < HOUR_MS) return 1
   if (ageMs < 3 * HOUR_MS) return 0.85
   if (ageMs < 8 * HOUR_MS) return 0.6
@@ -232,38 +262,137 @@ function sameStory(a: Set<string>, b: Set<string>): boolean {
   return shared / small.size >= 0.75
 }
 
-/**
- * The headlines to show, the ones most likely to matter first. A story two feeds both carry is
- * shown once; anything older than a day and a half is left out.
- */
-export function rankHeadlines(feeds: ReadonlyArray<{ source: string; items: readonly FeedItem[] }>, now: number, limit = 14): Headline[] {
-  const scored: Array<Headline & { words: Set<string> }> = []
+export interface FeedInput {
+  /** The source's name. An entry of an 'outlets' feed goes by its own outlet's name instead. */
+  source: string
+  items: readonly FeedItem[]
+  kind?: 'outlets'
+  ranked?: boolean
+  prefix?: string
+}
+
+export interface Headlines {
+  /** The few that matter most right now, the biggest first. */
+  top: Headline[]
+  /** Everything worth a look, the newest first. */
+  latest: Headline[]
+}
+
+interface Story {
+  title: string
+  link: string
+  at: number
+  source: string
+  summary: string
+  tags: string[]
+  /** What it scores before its age: topic, front-page place, the entry's own weight. */
+  worth: number
+  words: Set<string>
+  /** Every source that carries it. */
+  sources: Set<string>
+}
+
+/** What the first place on a front page adds, and how much less each place after it. */
+const FRONT_PAGE = 5
+const FRONT_PAGE_STEP = 0.5
+/** What each further source carrying a story adds, up to three of them. */
+const CARRIED = 1.5
+/** A top headline about the same thing as one already picked counts this much of its score. */
+const SAME_TOPIC = 0.7
+/** Below this a headline is not one of the top ones, whatever else there is. */
+const TOP_FLOOR = 2
+/** Below this (before age) a headline is not shown at all. */
+const STREAM_FLOOR = 1.5
+
+function storiesOf(feeds: readonly FeedInput[], now: number): Story[] {
+  const found: Story[] = []
   for (const feed of feeds) {
-    for (const item of feed.items) {
+    feed.items.forEach((item, place) => {
       const at = Math.min(item.at, now)
-      if (now - at > MAX_AGE_MS) continue
-      const { score: base, tags } = scoreHeadline(item.title, item.summary)
-      const score = Math.round((base + (item.weight ?? 0)) * freshness(now - at) * 100) / 100
-      scored.push({
-        id: `${feed.source}:${item.at}:${item.title.slice(0, 48)}`,
-        title: item.title,
-        link: item.link,
-        at,
-        source: feed.source,
-        summary: item.summary,
-        tags,
-        score,
-        tier: score >= 5 ? 'high' : score >= 2.5 ? 'medium' : 'low',
-        words: wordsOf(item.title)
-      })
-    }
+      if (now - at > MAX_AGE_MS) return
+      let title = item.title
+      let source = feed.source
+      let summary = item.summary
+      if (feed.prefix && title.toLowerCase().startsWith(feed.prefix.toLowerCase())) title = title.slice(feed.prefix.length).trim()
+      if (feed.kind === 'outlets') {
+        const given = item.outlet ?? ''
+        const outlet = outletName(given)
+        if (outlet === null) return
+        if (title.endsWith(` - ${given}`)) title = title.slice(0, -given.length - 3).trim()
+        source = outlet
+        // The entry's summary is its title again with the outlet's name.
+        summary = ''
+      }
+      if (title === '') return
+      const { score, tags, solid } = scoreHeadline(title, summary)
+      const worth = score + (item.weight ?? 0)
+      // What is about nothing that moves the tape is left out: a front page and a wire carry plenty of it.
+      if (worth < STREAM_FLOOR) return
+      const front = feed.ranked && solid ? Math.max(0, FRONT_PAGE - place * FRONT_PAGE_STEP) : 0
+      found.push({ title, link: item.link, at, source, summary, tags, worth: worth + front, words: wordsOf(title), sources: new Set([source]) })
+    })
   }
-  scored.sort((a, b) => b.score - a.score || b.at - a.at)
-  const kept: Array<Headline & { words: Set<string> }> = []
-  for (const item of scored) {
-    if (kept.length >= limit) break
-    if (kept.some((other) => sameStory(other.words, item.words))) continue
-    kept.push(item)
+  // The strongest telling of a story stands for it; the others only add their names.
+  found.sort((a, b) => b.worth - a.worth || b.at - a.at)
+  const stories: Story[] = []
+  for (const item of found) {
+    const same = stories.find((other) => sameStory(other.words, item.words))
+    if (same) same.sources.add(item.source)
+    else stories.push(item)
   }
-  return kept.map(({ words: _words, ...headline }) => headline)
+  return stories
+}
+
+function headlineOf(story: Story, now: number): Headline {
+  const carried = Math.min(3, story.sources.size - 1) * CARRIED
+  const score = Math.round((story.worth + carried) * freshness(now - story.at) * 100) / 100
+  return {
+    id: `${story.source}:${story.at}:${story.title.slice(0, 48)}`,
+    title: story.title,
+    link: story.link,
+    at: story.at,
+    source: story.source,
+    also: [...story.sources].filter((name) => name !== story.source).slice(0, 6),
+    summary: story.summary,
+    tags: story.tags,
+    score,
+    tier: score >= 5 ? 'high' : score >= 2.5 ? 'medium' : 'low'
+  }
+}
+
+/**
+ * All the feeds as one list. `top`: the few that matter most now, no two of them the same story
+ * and a second one on the same subject counted for less, so the five are not five tellings of one
+ * thing. `latest`: every market story, the newest first. Anything older than a day and a half is
+ * left out.
+ */
+export function readHeadlines(feeds: readonly FeedInput[], now: number, limits: { top: number; latest: number } = { top: 5, latest: 60 }): Headlines {
+  const stories = storiesOf(feeds, now)
+  const scored = stories.map((story) => ({ story, headline: headlineOf(story, now) }))
+
+  const top: Headline[] = []
+  const picked = new Map<string, number>()
+  const left = scored.filter(({ headline }) => headline.score >= TOP_FLOOR)
+  while (top.length < limits.top && left.length > 0) {
+    let best = 0
+    let bestScore = -1
+    left.forEach(({ headline }, index) => {
+      const subject = headline.tags[0] ?? ''
+      const counted = headline.score * SAME_TOPIC ** (picked.get(subject) ?? 0)
+      if (counted > bestScore || (counted === bestScore && headline.at > left[best]!.headline.at)) {
+        best = index
+        bestScore = counted
+      }
+    })
+    const headline = left.splice(best, 1)[0]!.headline
+    top.push(headline)
+    const subject = headline.tags[0] ?? ''
+    picked.set(subject, (picked.get(subject) ?? 0) + 1)
+  }
+
+  const latest = scored
+    .map(({ headline }) => headline)
+    .sort((a, b) => b.at - a.at || b.score - a.score)
+    .slice(0, limits.latest)
+  return { top, latest }
 }

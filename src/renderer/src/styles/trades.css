@@ -31,14 +31,15 @@
   flex: none;
   align-items: center;
   gap: 2px;
-  width: 130px;
+  /* As wide as its three tabs, whatever the font: a tab that ran past a fixed width would lie
+     under the drag region beside it, where Windows takes the click for a window drag. */
   padding: 0 0 0 6px;
   -webkit-app-region: no-drag;
 }
 .titlebar-tabs button {
-  flex: 1;
+  flex: none;
   height: 24px;
-  padding: 0 8px;
+  padding: 0 9px;
   border-radius: 6px;
   color: var(--ink-faint);
   font-size: 12.5px;

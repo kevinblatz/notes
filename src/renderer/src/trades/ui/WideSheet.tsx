@@ -7,12 +7,12 @@ import { X } from 'lucide-react'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { IconButton, useFocusTrap } from '../../components/ui'
 import { useEscape } from '../../lib/escape'
-import { useStore } from '../../state/store'
+import { useStore, type Tab } from '../../state/store'
 
-export function WideSheet({ title, onClose, testId, children }: { title: string; onClose: () => void; testId?: string; children: ReactNode }) {
+export function WideSheet({ title, onClose, testId, tab = 'trades', children }: { title: string; onClose: () => void; testId?: string; tab?: Tab; children: ReactNode }) {
   const panel = useRef<HTMLDivElement>(null)
-  // Left open behind the Notes tab it holds neither Esc nor Tab: those are the board's then.
-  const shown = useStore((s) => s.tab === 'trades')
+  // Left open behind another tab it holds neither Esc nor Tab: those are that tab's then.
+  const shown = useStore((s) => s.tab === tab)
   useEscape(shown, onClose)
   useFocusTrap(panel, shown)
   useEffect(() => {

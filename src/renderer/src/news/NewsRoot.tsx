@@ -1,26 +1,27 @@
 /**
- * The Bias view: everything he checks before and during the session on one page that keeps
- * itself up to date. The economic calendar for today (Forex Factory), the index futures with oil,
- * VIX, the 10-year yield, the dollar and gold, the headlines most likely to matter, the session
- * levels of the contract he picks (MES or MNQ), and a lean worked out from those numbers by rules
- * shown beside it. The Map button opens the session map.
+ * The News tab: the market on one page that keeps itself up to date. Prices up top with crude oil
+ * first, then the index futures, VIX, the 10-year yield, the dollar and gold; the five headlines
+ * that matter most right now, large; a red-folder release the moment it is out, with the headline
+ * that carries its result; then the lean for the contract he picks (MES or MNQ) with its reasons,
+ * the session levels, today's calendar (Forex Factory), and every headline from every source,
+ * newest first. The Map button opens the session map.
  *
- * This is the one view that goes online, and only while it is showing: the sources are asked by
- * the main process (src/main/bias.ts), never by this page. With Live off nothing is fetched and
- * what was last fetched stays on screen. Prices are delayed and say how old they are.
+ * Nothing here is asked for by this page: the main process keeps the sources fresh for as long
+ * as the app runs (src/main/bias.ts), so the page is already filled when it is opened. Prices are
+ * delayed and say how old they are.
  */
 import { ArrowDown, ArrowUp, Map as MapIcon, Minus, TriangleAlert } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { eventsOn, justOut, nextRed, redAhead } from '@shared/bias/calendar'
+import { eventsOn, nextRed, redAhead } from '@shared/bias/calendar'
 import { ctClockLabel, ctClockSeconds, ctMoment, ctParts, dayLabel, MINUTE_MS, spanLabel, weekdayLabel } from '@shared/bias/clock'
 import { LUCID_FLAT_MIN, sessionPhase } from '@shared/bias/dates'
 import { priceText, signed } from '@shared/bias/lean'
-import { MAP_SYMBOLS, type BiasSnapshot, type EconEvent, type Headline, type Lean, type MapSymbol, type Quote, type SourceStatus } from '@shared/bias/types'
-import { Segmented, Switch } from '../../components/ui'
-import { announce } from '../../state/actions'
+import { MAP_SYMBOLS, type BiasSnapshot, type EconEvent, type Headline, type Lean, type MapSymbol, type Quote, type SourceStatus, type TileKey } from '@shared/bias/types'
+import { Segmented } from '../components/ui'
+import { announce } from '../state/actions'
 import { LevelLadder, MapSheet } from './MapSheet'
-import { storeChoice, storedLive, storedSymbol, useBias, useNow } from './useBias'
-import '../../styles/trades-bias.css'
+import { storeChoice, storedSymbol, useBias, useNow } from './useBias'
+import '../styles/news.css'
 
 // ---------------------------------------------------------------- the header
 
@@ -38,35 +39,174 @@ function Clock() {
   )
 }
 
-/** "in 12 min" / "45s", counted down each second near the time and each half minute far from it. */
+/** "in 12 min" / "45s", counted down each second. */
 function Countdown({ to }: { to: number }) {
   const now = useNow(1000)
   const left = to - now
   return <span className="num">{left > 0 ? `in ${spanLabel(left)}` : `${spanLabel(-left)} ago`}</span>
 }
 
-/** The next high-impact US release, or the one that just came out. */
+/** When anything last came in. */
+function Updated({ sources }: { sources: readonly SourceStatus[] }) {
+  let at: number | null = null
+  for (const source of sources) if (source.at !== null && (at === null || source.at > at)) at = source.at
+  return (
+    <span className="news-updated" data-testid="news-updated">
+      {at === null ? 'Loading' : `Updated ${ctClockLabel(at)}`}
+    </span>
+  )
+}
+
+/** The next high-impact US release. */
 function NextUp({ events, now }: { events: readonly EconEvent[]; now: number }) {
-  const out = justOut(events, now, 10 * MINUTE_MS)
-  const next = nextRed(events, now)
-  if (!out && !next) return null
-  const event = out ?? next!
+  const event = nextRed(events, now)
+  if (!event) return null
   const today = ctParts(now).day
   const day = ctParts(event.at).day
-  const soon = !out && event.at - now <= 30 * MINUTE_MS
+  const soon = event.at - now <= 30 * MINUTE_MS
   return (
-    <div className={`bias-next${out ? ' is-out' : soon ? ' is-soon' : ''}`} role="status" data-testid="bias-next">
+    <div className={`bias-next${soon ? ' is-soon' : ''}`} role="status" data-testid="bias-next">
       <span className="impact-dot is-high" aria-hidden="true" />
       <span className="bias-next-what">
         <strong>{event.title}</strong>
         <span>
-          {out ? 'came out' : day === today ? 'today' : weekdayLabel(day)} {out ? '' : `at ${ctClockLabel(event.at)}`}
+          {day === today ? 'today' : weekdayLabel(day)} at {ctClockLabel(event.at)}
         </span>
       </span>
       <span className="bias-next-when">
         <Countdown to={event.at} />
       </span>
     </div>
+  )
+}
+
+// ---------------------------------------------------------------- headlines, shared pieces
+
+function ago(at: number, now: number): string {
+  const minutes = Math.max(0, Math.round((now - at) / MINUTE_MS))
+  if (minutes < 1) return 'now'
+  if (minutes < 60) return `${minutes}m`
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)}h`
+  return `${Math.floor(minutes / 1440)}d`
+}
+
+/** A headline's own words; a click opens the story in his browser. */
+function StoryLink({ headline, className }: { headline: Headline; className?: string }) {
+  if (headline.link === '') {
+    return (
+      <span className={className} title={headline.summary}>
+        {headline.title}
+      </span>
+    )
+  }
+  return (
+    <a
+      className={className}
+      href={headline.link}
+      title={headline.summary}
+      onClick={(event) => {
+        event.preventDefault()
+        void window.tn.openExternal(headline.link)
+      }}
+    >
+      {headline.title}
+    </a>
+  )
+}
+
+/** How old, whose, and what about. */
+function Meta({ headline, now }: { headline: Headline; now: number }) {
+  return (
+    <span className="headline-meta">
+      <span className="num">{ago(headline.at, now)}</span>
+      <span title={headline.also.length > 0 ? `Also: ${headline.also.join(', ')}` : undefined}>
+        {headline.source}
+        {headline.also.length > 0 ? ` +${headline.also.length}` : ''}
+      </span>
+      {headline.tags.map((tag) => (
+        <span key={tag} className="headline-tag">
+          {tag}
+        </span>
+      ))}
+    </span>
+  )
+}
+
+/** The red-folder release that just came out, with the headline that carries its result. */
+function Released({ out, now }: { out: NonNullable<BiasSnapshot['out']>; now: number }) {
+  const { event, headline } = out
+  return (
+    <section className="news-out" role="status" aria-label={`Just out: ${event.title}`} data-testid="news-out">
+      <p className="news-out-what">
+        <span className="impact-dot is-high" aria-hidden="true" />
+        <strong>Just out</strong>
+        <span>
+          {event.title} · {ctClockLabel(event.at)}
+        </span>
+        <span className="news-out-ago num">{spanLabel(now - event.at)} ago</span>
+      </p>
+      {headline ? (
+        <>
+          <StoryLink headline={headline} className="news-out-title" />
+          {headline.summary !== '' ? <p className="news-out-more">{headline.summary}</p> : null}
+          <Meta headline={headline} now={now} />
+        </>
+      ) : (
+        <p className="news-out-wait">The result shows here the moment a source carries it.</p>
+      )}
+    </section>
+  )
+}
+
+/** The five that matter most right now, large. */
+function TopStories({ headlines, now }: { headlines: readonly Headline[]; now: number }) {
+  return (
+    <section className="news-top" aria-label="Top headlines" data-testid="news-top">
+      {headlines.length > 0 ? (
+        <ol className="top-stories">
+          {headlines.map((item, index) => (
+            <li key={item.id} className="top-story" data-testid="top-story" data-tier={item.tier}>
+              <span className="top-story-rank num" aria-hidden="true">
+                {index + 1}
+              </span>
+              <div className="top-story-body">
+                <StoryLink headline={item} className="top-story-title" />
+                <Meta headline={item} now={now} />
+              </div>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="bias-empty">No headlines yet.</p>
+      )}
+    </section>
+  )
+}
+
+/** Every headline from every source, newest first. */
+function Stream({ headlines, now }: { headlines: readonly Headline[]; now: number }) {
+  return (
+    <section className="bias-card" aria-label="All news" data-testid="bias-headlines">
+      <header className="bias-card-head">
+        <h2>All news</h2>
+        <span className="bias-fine">Newest first</span>
+      </header>
+      {headlines.length > 0 ? (
+        <ul className="headlines">
+          {headlines.map((item) => (
+            <li key={item.id} className={`headline is-${item.tier}`} data-testid="bias-headline" data-tier={item.tier}>
+              <span className="headline-mark" aria-hidden="true" />
+              <span className="headline-body">
+                <StoryLink headline={item} />
+                <Meta headline={item} now={now} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="bias-empty">No headlines yet.</p>
+      )}
+    </section>
   )
 }
 
@@ -234,7 +374,7 @@ function TodayCard({ snapshot, now }: { snapshot: BiasSnapshot; now: number }) {
   )
 }
 
-// ---------------------------------------------------------------- the tiles
+// ---------------------------------------------------------------- the prices
 
 function quoteText(quote: Quote): { last: string; change: string } {
   const last = quote.key === 'us10y' ? `${priceText(quote.last, quote.digits)}%` : quote.key === 'oil' || quote.key === 'gold' ? `$${priceText(quote.last, quote.digits)}` : priceText(quote.last, quote.digits)
@@ -265,12 +405,39 @@ function Spark({ quote }: { quote: Quote }) {
   )
 }
 
+const wayOf = (quote: Quote): 'up' | 'down' | 'flat' => (quote.change === null || quote.change === 0 ? 'flat' : quote.change > 0 ? 'up' : 'down')
+
+/** How old a price is: the feed is delayed, and a closed market's last price is older still. */
+function ageText(quote: Quote, now: number): string {
+  const age = Math.max(0, Math.round((now - quote.at) / MINUTE_MS))
+  return age < 2 ? 'just now' : age < 120 ? `${age} min ago` : ctClockLabel(quote.at)
+}
+
+/** Crude oil, the one he wants in front of him. */
+function OilTile({ quote, now }: { quote: Quote; now: number }) {
+  const text = quoteText(quote)
+  return (
+    <div className={`price-hero is-${wayOf(quote)}`} data-testid="tile-oil" title={quote.name}>
+      <span className="price-hero-name">
+        Crude oil <span>WTI futures</span>
+      </span>
+      <span className="price-hero-last num">{text.last}</span>
+      <span className="tile-change num">
+        <span className="tile-mark" aria-hidden="true" />
+        {text.change === '' ? 'no close to compare' : text.change}
+      </span>
+      <Spark quote={quote} />
+      <span className="price-hero-age">
+        Price from {ctClockLabel(quote.at)} · {ageText(quote, now)}
+      </span>
+    </div>
+  )
+}
+
 function Tile({ quote, picked, now }: { quote: Quote; picked: boolean; now: number }) {
   const text = quoteText(quote)
-  const way = quote.change === null || quote.change === 0 ? 'flat' : quote.change > 0 ? 'up' : 'down'
-  const age = Math.max(0, Math.round((now - quote.at) / MINUTE_MS))
   return (
-    <li className={`tile is-${way}${picked ? ' is-picked' : ''}`} data-testid={`tile-${quote.key}`} title={`${quote.name}${quote.standIn ? ` (from ${quote.standIn})` : ''}`}>
+    <li className={`tile is-${wayOf(quote)}${picked ? ' is-picked' : ''}`} data-testid={`tile-${quote.key}`} title={`${quote.name}${quote.standIn ? ` (from ${quote.standIn})` : ''}`}>
       <span className="tile-name">{quote.label}</span>
       <span className="tile-last num">{text.last}</span>
       <span className="tile-change num">
@@ -278,162 +445,106 @@ function Tile({ quote, picked, now }: { quote: Quote; picked: boolean; now: numb
         {text.change === '' ? 'no close to compare' : text.change}
       </span>
       <Spark quote={quote} />
-      <span className="tile-age">{age < 2 ? 'just now' : age < 120 ? `${age} min ago` : ctClockLabel(quote.at)}</span>
+      <span className="tile-age">{ageText(quote, now)}</span>
     </li>
   )
 }
 
-function Tiles({ snapshot, now }: { snapshot: BiasSnapshot; now: number }) {
-  return (
-    <section className="bias-card" aria-label="Markets" data-testid="bias-tiles">
-      <header className="bias-card-head">
-        <h2>Markets</h2>
-        <span className="bias-fine">Since yesterday's close · delayed</span>
-      </header>
-      {snapshot.quotes.length > 0 ? (
-        <ul className="tiles">
-          {snapshot.quotes.map((quote) => (
-            <Tile key={quote.key} quote={quote} picked={quote.key === snapshot.symbol} now={now} />
-          ))}
-        </ul>
-      ) : (
+/** Beside the oil: the two index contracts, then what leans on them. */
+const TILE_ORDER: readonly TileKey[] = ['MES', 'MNQ', 'vix', 'us10y', 'dollar', 'gold']
+
+function Prices({ snapshot, now }: { snapshot: BiasSnapshot; now: number }) {
+  const find = (key: TileKey): Quote | undefined => snapshot.quotes.find((quote) => quote.key === key)
+  const oil = find('oil')
+  const rest = TILE_ORDER.map(find).filter((quote): quote is Quote => quote !== undefined)
+  if (!oil && rest.length === 0) {
+    return (
+      <section className="news-prices is-empty" aria-label="Prices" data-testid="bias-tiles">
         <p className="bias-empty">Waiting for prices.</p>
-      )}
-    </section>
-  )
-}
-
-// ---------------------------------------------------------------- the headlines
-
-function ago(at: number, now: number): string {
-  const minutes = Math.max(0, Math.round((now - at) / MINUTE_MS))
-  if (minutes < 1) return 'now'
-  if (minutes < 60) return `${minutes}m`
-  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)}h`
-  return `${Math.floor(minutes / 1440)}d`
-}
-
-function Headlines({ headlines, now }: { headlines: readonly Headline[]; now: number }) {
+      </section>
+    )
+  }
   return (
-    <section className="bias-card" aria-label="Headlines" data-testid="bias-headlines">
-      <header className="bias-card-head">
-        <h2>Headlines</h2>
-        <span className="bias-fine">Most likely to matter first</span>
-      </header>
-      {headlines.length > 0 ? (
-        <ul className="headlines">
-          {headlines.map((item) => (
-            <li key={item.id} className={`headline is-${item.tier}`} data-testid="bias-headline" data-tier={item.tier}>
-              <span className="headline-mark" aria-hidden="true" />
-              <span className="headline-body">
-                {item.link !== '' ? (
-                  <a
-                    href={item.link}
-                    title={item.summary}
-                    onClick={(event) => {
-                      event.preventDefault()
-                      void window.tn.openExternal(item.link)
-                    }}
-                  >
-                    {item.title}
-                  </a>
-                ) : (
-                  <span title={item.summary}>{item.title}</span>
-                )}
-                <span className="headline-meta">
-                  <span className="num">{ago(item.at, now)}</span>
-                  <span>{item.source}</span>
-                  {item.tags.map((tag) => (
-                    <span key={tag} className="headline-tag">
-                      {tag}
-                    </span>
-                  ))}
-                </span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="bias-empty">No headlines yet.</p>
-      )}
+    <section className={`news-prices${oil ? '' : ' no-hero'}`} aria-label="Prices" data-testid="bias-tiles">
+      {oil ? <OilTile quote={oil} now={now} /> : null}
+      <ul className="tiles">
+        {rest.map((quote) => (
+          <Tile key={quote.key} quote={quote} picked={quote.key === snapshot.symbol} now={now} />
+        ))}
+      </ul>
     </section>
   )
 }
 
 // ---------------------------------------------------------------- the sources
 
-function Sources({ sources, live }: { sources: readonly SourceStatus[]; live: boolean }) {
+function Sources({ sources }: { sources: readonly SourceStatus[] }) {
   return (
     <footer className="bias-sources" data-testid="bias-sources">
       {sources.map((source) => (
         <span key={source.key} className={source.error ? 'is-failing' : ''} data-source={source.key} data-ok={source.error === null && source.at !== null}>
           <strong>{source.label}</strong>{' '}
-          {source.error ? `${source.error}${source.at !== null ? ` (last answer ${ctClockLabel(source.at)})` : ''}` : source.at !== null ? ctClockLabel(source.at) : live ? 'loading' : 'not fetched'}
+          {source.error ? `${source.error}${source.at !== null ? ` (last answer ${ctClockLabel(source.at)})` : ''}` : source.at !== null ? ctClockLabel(source.at) : 'loading'}
         </span>
       ))}
-      <span>Prices are delayed 10 to 30 minutes. Your TradingView chart is the real price.</span>
+      <span>Prices are delayed 10 to 15 minutes. Your TradingView chart is the real price.</span>
     </footer>
   )
 }
 
-// ---------------------------------------------------------------- the view
+// ---------------------------------------------------------------- the tab
 
-export default function BiasView() {
+export default function NewsRoot({ hidden }: { hidden: boolean }) {
   const [symbol, setSymbol] = useState<MapSymbol>(storedSymbol)
-  const [live, setLive] = useState(storedLive)
   const [map, setMap] = useState(false)
-  const { snapshot, waiting } = useBias(symbol, live)
-  // Ages and "in 12 min" are worked out again every quarter minute; the clock and the countdowns tick on their own.
-  const now = useNow(15_000)
-  useEffect(() => storeChoice(symbol, live), [symbol, live])
+  // What was last shown stays held behind another tab; the page itself (its clocks) is taken down.
+  const { snapshot, waiting } = useBias(symbol, !hidden)
+  useEffect(() => storeChoice(symbol), [symbol])
 
   const pick = (next: MapSymbol): void => {
     if (next === symbol) return
     setSymbol(next)
     announce(`${next}.`)
   }
-  const digits = snapshot?.quotes.find((quote) => quote.key === symbol)?.digits ?? 2
 
   return (
-    <div className="bias" data-testid="bias" data-symbol={symbol} data-live={live} data-ready={snapshot !== null && !waiting}>
+    <section className="news" hidden={hidden} aria-label="News" data-testid="news">
+      {hidden ? null : <Page snapshot={snapshot} waiting={waiting} symbol={symbol} onSymbol={pick} map={map} onMap={setMap} />}
+    </section>
+  )
+}
+
+function Page({ snapshot, waiting, symbol, onSymbol, map, onMap }: { snapshot: BiasSnapshot | null; waiting: boolean; symbol: MapSymbol; onSymbol: (next: MapSymbol) => void; map: boolean; onMap: (open: boolean) => void }) {
+  // Ages and "in 12 min" are worked out again every quarter minute; the clock and the countdowns tick on their own.
+  const now = useNow(15_000)
+  const digits = snapshot?.quotes.find((quote) => quote.key === symbol)?.digits ?? 2
+  return (
+    <div className="bias" data-testid="bias" data-symbol={symbol} data-ready={snapshot !== null && !waiting}>
       <header className="bias-head">
         <Clock />
         <div className="bias-tools">
-          <Segmented label="Contract" value={symbol} options={MAP_SYMBOLS.map((value) => ({ value, label: value }))} onChange={pick} />
-          <button type="button" className="small-button bias-map-button" onClick={() => setMap(true)} data-testid="bias-map">
+          {snapshot ? <Updated sources={snapshot.sources} /> : null}
+          <Segmented label="Contract" value={symbol} options={MAP_SYMBOLS.map((value) => ({ value, label: value }))} onChange={onSymbol} />
+          <button type="button" className="small-button bias-map-button" onClick={() => onMap(true)} data-testid="bias-map">
             <MapIcon size={15} />
             Map
           </button>
-          <label className="bias-live">
-            <span>Live</span>
-            <Switch
-              checked={live}
-              label="Live updates"
-              onChange={(next) => {
-                setLive(next)
-                announce(next ? 'Live updates on.' : 'Live updates off. Nothing is fetched.')
-              }}
-            />
-          </label>
         </div>
       </header>
 
-      {!live ? (
-        <p className="bias-off" data-testid="bias-off">
-          Live is off: nothing is fetched. This is what was last fetched.
-        </p>
-      ) : null}
-
       {snapshot ? (
         <>
+          {snapshot.out ? <Released out={snapshot.out} now={now} /> : null}
           <NextUp events={snapshot.events} now={now} />
+          <Prices snapshot={snapshot} now={now} />
+          <TopStories headlines={snapshot.headlines} now={now} />
           <div className="bias-grid">
             <div className="bias-col">
               <LeanCard lean={snapshot.lean} symbol={symbol} />
               <section className="bias-card" aria-label={`Session levels for ${symbol}`} data-testid="bias-levels">
                 <header className="bias-card-head">
                   <h2>Session levels · {symbol}</h2>
-                  <button type="button" className="bias-link" onClick={() => setMap(true)}>
+                  <button type="button" className="bias-link" onClick={() => onMap(true)}>
                     Open the map
                   </button>
                 </header>
@@ -442,19 +553,18 @@ export default function BiasView() {
               <TodayCard snapshot={snapshot} now={now} />
             </div>
             <div className="bias-col">
-              <Tiles snapshot={snapshot} now={now} />
-              <Headlines headlines={snapshot.headlines} now={now} />
+              <Stream headlines={snapshot.latest} now={now} />
             </div>
           </div>
-          <Sources sources={snapshot.sources} live={live} />
+          <Sources sources={snapshot.sources} />
         </>
       ) : (
         <p className="bias-empty bias-loading" data-testid="bias-loading">
-          Loading the calendar, headlines and prices…
+          Loading…
         </p>
       )}
 
-      {map ? <MapSheet snapshot={snapshot} symbol={symbol} onSymbol={pick} onClose={() => setMap(false)} now={now} /> : null}
+      {map ? <MapSheet snapshot={snapshot} symbol={symbol} onSymbol={onSymbol} onClose={() => onMap(false)} now={now} /> : null}
     </div>
   )
 }

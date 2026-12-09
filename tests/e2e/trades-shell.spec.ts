@@ -811,12 +811,15 @@ test('at the narrowest window (420 px) nothing in Trades scrolls sideways and th
       dragRegion: getComputedStyle(drag).getPropertyValue('-webkit-app-region') || (getComputedStyle(drag) as unknown as Record<string, string>).webkitAppRegion,
       tabsRegion: (getComputedStyle(document.querySelector('.titlebar-tabs')!) as unknown as Record<string, string>).webkitAppRegion,
       dragChildren: drag.childElementCount,
+      lastTabRight: Math.round(document.querySelector('.titlebar-tabs button:last-child')!.getBoundingClientRect().right),
       width: window.innerWidth
     }
   })
   expect(bar.tabs.left).toBeGreaterThanOrEqual(0)
-  expect(bar.tabs.right - bar.tabs.left).toBeGreaterThanOrEqual(120)
-  expect(bar.tabs.right - bar.tabs.left).toBeLessThanOrEqual(140)
+  // Three tabs (Notes, Trades, News), each wholly inside the strip: none lies under the drag region.
+  expect(bar.tabs.right - bar.tabs.left).toBeGreaterThanOrEqual(150)
+  expect(bar.tabs.right - bar.tabs.left).toBeLessThanOrEqual(200)
+  expect(bar.lastTabRight).toBeLessThanOrEqual(bar.tabs.right)
   expect(bar.drag.left).toBeGreaterThanOrEqual(bar.tabs.right)
   expect(bar.controls.left).toBeGreaterThanOrEqual(bar.drag.right)
   expect(bar.controls.right).toBeLessThanOrEqual(bar.width)
@@ -1288,14 +1291,14 @@ const windowOf = (config: JournalConfig, id: string): [number, number] => {
 }
 const wrap = (minutes: number): number => ((minutes % 1440) + 1440) % 1440
 
-test('the Trades tab opens on the calendar: Calendar | Trades | Stats | Study | Bias, and a new journal runs on this computer’s clock with its sessions at their New York hours', async () => {
+test('the Trades tab opens on the calendar: Calendar | Trades | Stats | Study, and a new journal runs on this computer’s clock with its sessions at their New York hours', async () => {
   const first = await start()
   await setNow(first.app, FRIDAY_MORNING)
   const { page } = first
   // As he gets it: nothing seeded, nothing chosen, the app left to start the journal itself.
   await tabTrades(page).click()
   await expect(trades(page)).toHaveAttribute('data-loaded', 'true')
-  await expect(page.getByTestId('trades-strip').getByRole('tab')).toHaveText(['Calendar', 'Trades', 'Stats', 'Study', 'Bias'])
+  await expect(page.getByTestId('trades-strip').getByRole('tab')).toHaveText(['Calendar', 'Trades', 'Stats', 'Study'])
   await expect(viewTab(page, 'calendar')).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByTestId('calendar')).toBeVisible()
   await expect(page.getByTestId('log')).toHaveCount(0)

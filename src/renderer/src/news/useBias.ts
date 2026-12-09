@@ -1,17 +1,15 @@
 /**
- * The Bias view's data and its clock. Both run only while the view is on screen: the view is
- * unmounted behind the Notes tab and on every other view of the strip, and a hidden or minimized
- * window is not refreshed.
+ * The News tab's data and its clock. The page asks only while it is on screen (behind another tab
+ * or in a hidden window it does not); the main process keeps the sources fresh on its own.
  */
 import { useEffect, useRef, useState } from 'react'
 import { isMapSymbol, type BiasSnapshot, type MapSymbol } from '@shared/bias/types'
-import { appNow } from '../../state/store'
+import { appNow } from '../state/store'
 
 /** How often the main process is asked. It decides what is due: most asks fetch nothing. */
 const ASK_EVERY_MS = 20_000
 
 const SYMBOL_KEY = 'tn.bias.symbol'
-const LIVE_KEY = 'tn.bias.live'
 
 export function storedSymbol(): MapSymbol {
   try {
@@ -22,18 +20,9 @@ export function storedSymbol(): MapSymbol {
   }
 }
 
-export function storedLive(): boolean {
-  try {
-    return localStorage.getItem(LIVE_KEY) !== '0'
-  } catch {
-    return true
-  }
-}
-
-export function storeChoice(symbol: MapSymbol, live: boolean): void {
+export function storeChoice(symbol: MapSymbol): void {
   try {
     localStorage.setItem(SYMBOL_KEY, symbol)
-    localStorage.setItem(LIVE_KEY, live ? '1' : '0')
   } catch {
     // Not remembered this time; nothing else changes.
   }
@@ -46,15 +35,16 @@ export interface BiasFeed {
 }
 
 /**
- * The snapshot for a contract. What is held is shown at once; with `live` on, the sources are
- * then refreshed now and every twenty seconds while the window can be seen.
+ * The snapshot for a contract. What is held is shown at once; while `active` (the tab is in
+ * front), it is asked for again now and every twenty seconds while the window can be seen.
  */
-export function useBias(symbol: MapSymbol, live: boolean): BiasFeed {
+export function useBias(symbol: MapSymbol, active: boolean): BiasFeed {
   const [snapshot, setSnapshot] = useState<BiasSnapshot | null>(null)
   const [waiting, setWaiting] = useState(true)
   const busy = useRef(false)
 
   useEffect(() => {
+    if (!active) return
     let stopped = false
     let timer: number | undefined
     setWaiting(true)
@@ -78,12 +68,10 @@ export function useBias(symbol: MapSymbol, live: boolean): BiasFeed {
       if (!stopped) timer = window.setTimeout(() => void turn(), ASK_EVERY_MS)
     }
     void ask('cached').then(() => {
-      if (stopped) return
-      if (live) void turn()
-      else setWaiting(false)
+      if (!stopped) void turn()
     })
     const onVisible = (): void => {
-      if (live && document.visibilityState === 'visible') void turn()
+      if (document.visibilityState === 'visible') void turn()
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => {
@@ -91,7 +79,7 @@ export function useBias(symbol: MapSymbol, live: boolean): BiasFeed {
       window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [symbol, live])
+  }, [symbol, active])
 
   // A snapshot for the other contract is not shown under this one's name.
   return {

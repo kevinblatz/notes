@@ -77,6 +77,8 @@ export interface Headline {
   at: number
   /** Whose headline it is: investingLive, MarketWatch. */
   source: string
+  /** The other sources that carry the same story. */
+  also: string[]
   summary: string
   /** What it is about: Fed, Oil, Jobs. */
   tags: string[]
@@ -163,7 +165,12 @@ export interface BiasSnapshot {
   candles: Bar[]
   /** This week's releases. */
   events: EconEvent[]
+  /** The few headlines that matter most right now, the biggest first. */
   headlines: Headline[]
+  /** Every market headline from every source, the newest first. */
+  latest: Headline[]
+  /** The red-folder US release that came out in the last while, with the headline that carries its result; null when none did. */
+  out: { event: EconEvent; headline: Headline | null } | null
   quotes: Quote[]
   lean: Lean | null
   dates: DateNotes

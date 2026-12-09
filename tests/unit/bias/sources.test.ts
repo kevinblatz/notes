@@ -8,10 +8,10 @@ import { ctClockLabel, MINUTE_MS } from '@shared/bias/clock'
 import { dateNotes, futuresOpen, holidaysOf, nextHoliday, rollNote, sessionPhase, thirdFriday } from '@shared/bias/dates'
 import { leanOf, signed } from '@shared/bias/lean'
 import { sessionLevels } from '@shared/bias/levels'
-import { parseFeed, rankHeadlines, scoreHeadline } from '@shared/bias/news'
+import { parseFeed, readHeadlines, scoreHeadline } from '@shared/bias/news'
 import { parseChart, quoteOf } from '@shared/bias/quotes'
 import { buildSnapshot, emptyState, type BiasState } from '@shared/bias/snapshot'
-import { chartUrl, isAllowedUrl, tileDef, TILES } from '@shared/bias/sources'
+import { chartUrl, FEEDS, isAllowedUrl, tileDef, TILES } from '@shared/bias/sources'
 import type { Bar, MapSymbol } from '@shared/bias/types'
 import { CALENDAR_ROWS, chartJson, feedXml, MES_BARS, MNQ_BARS, NOW, OTHER_BARS } from '../../e2e/bias-data'
 
@@ -73,10 +73,12 @@ describe('headlines', () => {
   })
 
   it('scores a headline by what it is about', () => {
-    expect(scoreHeadline('Fed seen holding rates steady as inflation cools', '')).toEqual({ score: 9, tags: ['Fed', 'Inflation'] })
+    expect(scoreHeadline('Fed seen holding rates steady as inflation cools', '')).toEqual({ score: 9, tags: ['Fed', 'Inflation'], solid: true })
     expect(scoreHeadline('Example Corp names a new chief executive', '').score).toBe(0)
     // The summary counts half, and gives no tag.
-    expect(scoreHeadline('A quiet morning', 'Tariffs were mentioned.')).toEqual({ score: 2, tags: [] })
+    expect(scoreHeadline('A quiet morning', 'Tariffs were mentioned.')).toEqual({ score: 2, tags: [], solid: true })
+    // Politics or a company on its own is a soft subject.
+    expect(scoreHeadline('The president signs an executive order', '')).toEqual({ score: 3, tags: ['Washington'], solid: false })
     // Another country's economy counts half, unless the headline is also about the US.
     expect(scoreHeadline('China inflation slows again', '').score).toBe(2)
     expect(scoreHeadline('China inflation slows as US tariffs bite', '').score).toBe(8)
@@ -85,28 +87,13 @@ describe('headlines', () => {
   })
 
   it('ranks by topic and age, shows a story once, and drops what is old', () => {
-    const ranked = rankHeadlines([{ source: 'Made-up', items: parseFeed(feedXml()) }], NOW)
-    expect(ranked.map((item) => item.title)).toEqual([
-      'Fed seen holding rates steady as inflation cools',
-      'Oil jumps after a surprise inventory draw',
-      'Stocks edge higher before the rate decision',
-      // Neither of these is about anything on the list: the newer one first.
-      'Example Corp names a new chief executive',
-      'China factory prices rise for a third month'
-    ])
-    expect(ranked.map((item) => item.tier)).toEqual(['high', 'high', 'high', 'low', 'low'])
-    expect(ranked[0]).toMatchObject({ source: 'Made-up', tags: ['Fed', 'Inflation'], score: 9 })
-    // The one from two days ago is gone.
-    expect(ranked.some((item) => item.title.includes('two days ago'))).toBe(false)
-    const twice = rankHeadlines(
-      [
-        { source: 'One', items: [{ title: 'Fed holds rates steady, signals patience', link: '', at: NOW - 60_000, summary: '', category: '' }] },
-        { source: 'Two', items: [{ title: 'Fed holds rates steady and signals patience on cuts', link: '', at: NOW - 120_000, summary: '', category: '' }] }
-      ],
-      NOW
-    )
-    expect(twice).toHaveLength(1)
-    expect(twice[0]!.source).toBe('One')
+    const { top, latest } = readHeadlines([{ source: 'Made-up', items: parseFeed(feedXml()) }], NOW)
+    expect(top.map((item) => item.title)).toEqual(['Fed seen holding rates steady as inflation cools', 'Oil jumps after a surprise inventory draw', 'Stocks edge higher before the rate decision'])
+    expect(top.map((item) => item.tier)).toEqual(['high', 'high', 'high'])
+    expect(top[0]).toMatchObject({ source: 'Made-up', also: [], tags: ['Fed', 'Inflation'], score: 10.35 })
+    // The stream is the same stories by time; what is about nothing on the list, or two days old, is in neither.
+    expect(latest.map((item) => item.title)).toEqual(['Fed seen holding rates steady as inflation cools', 'Oil jumps after a surprise inventory draw', 'Stocks edge higher before the rate decision'])
+    for (const list of [top, latest]) expect(list.some((item) => /two days ago|Example Corp|China factory/.test(item.title))).toBe(false)
   })
 })
 
@@ -143,7 +130,7 @@ describe('prices', () => {
     for (const def of TILES) for (const symbol of def.symbols) expect(isAllowedUrl(chartUrl(symbol, '5m'))).toBe(true)
     expect(isAllowedUrl('http://query1.finance.yahoo.com/v8/finance/chart/ES')).toBe(false)
     expect(isAllowedUrl('https://query1.finance.yahoo.com.example.com/')).toBe(false)
-    expect(isAllowedUrl('https://user:pw@investinglive.com/feed/news')).toBe(false)
+    expect(isAllowedUrl('https://user:pw@investinglive.com/feed')).toBe(false)
     expect(isAllowedUrl('file:///etc/passwd')).toBe(false)
     expect(isAllowedUrl('not an address')).toBe(false)
   })
@@ -282,7 +269,7 @@ describe('the lean and the snapshot', () => {
     expect(made.dates.roll.day).toBe('2026-12-14')
     expect(made.sources.map((source) => [source.key, source.label, source.error])).toEqual([
       ['calendar', 'Forex Factory', null],
-      ['news', 'investingLive', null],
+      ['news', `News (1 of ${FEEDS.length} sources)`, null],
       ['prices', 'Yahoo Finance', null]
     ])
   })

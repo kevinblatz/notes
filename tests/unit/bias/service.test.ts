@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { MINUTE_MS } from '@shared/bias/clock'
+import { CALENDAR_URL, FEEDS, isAllowedUrl } from '@shared/bias/sources'
 import { BiasService, type Fetched } from '../../../src/main/bias'
 import { chartJson, MES_BARS, NOW, standIns } from '../../e2e/bias-data'
 
@@ -56,12 +57,9 @@ describe('the Bias view\'s fetching', () => {
   it('asks every source the first time, and only its own addresses', async () => {
     const { service, asked } = world()
     const snapshot = await service.snapshot({ symbol: 'MES', mode: 'fresh' })
-    expect(asked.filter((url) => !url.includes('finance.yahoo.com')).sort()).toEqual([
-      'https://feeds.content.dowjones.io/public/rss/mw_topstories',
-      'https://investinglive.com/feed/news',
-      'https://nfs.faireconomy.media/ff_calendar_thisweek.json',
-      'https://www.federalreserve.gov/feeds/press_monetary.xml'
-    ])
+    // The calendar and every feed on the list, each once.
+    expect(asked.filter((url) => !url.includes('finance.yahoo.com')).sort()).toEqual([CALENDAR_URL, ...FEEDS.map((feed) => feed.url)].sort())
+    expect(asked.every((url) => isAllowedUrl(url))).toBe(true)
     // One-minute bars for the contract on the map, five-minute bars for each other tile.
     expect(prices(asked).filter((item) => item.includes('interval=1m'))).toEqual(['MES=F?interval=1m'])
     expect(prices(asked).filter((item) => item.includes('interval=5m')).sort()).toEqual(['CL=F?interval=5m', 'DX-Y.NYB?interval=5m', 'GC=F?interval=5m', 'MNQ=F?interval=5m', '^TNX?interval=5m', '^VIX?interval=5m'])
@@ -69,11 +67,12 @@ describe('the Bias view\'s fetching', () => {
     expect(snapshot.levels?.levels).toHaveLength(6)
     expect(snapshot.lean?.side).toBe('mixed')
     expect(snapshot.events).toHaveLength(9)
-    expect(snapshot.headlines.length).toBeGreaterThan(3)
-    // The two extra feeds did not answer: nothing is said about them.
+    expect(snapshot.headlines.length).toBe(3)
+    expect(snapshot.latest.length).toBe(3)
+    // The extra feeds did not answer: nothing is said about them but the count.
     expect(snapshot.sources).toEqual([
       { key: 'calendar', label: 'Forex Factory', at: NOW, error: null },
-      { key: 'news', label: 'investingLive', at: NOW, error: null },
+      { key: 'news', label: `News (1 of ${FEEDS.length} sources)`, at: NOW, error: null },
       { key: 'prices', label: 'Yahoo Finance', at: NOW, error: null }
     ])
   })
@@ -201,7 +200,7 @@ describe('the Bias view\'s fetching', () => {
     const { service, answers, clock } = world()
     await service.snapshot({ symbol: 'MES', mode: 'fresh' })
     answers.ff_calendar_thisweek = { status: 200, body: '<html>Request denied</html>' }
-    answers['investinglive.com/feed/news'] = { status: 503, body: '' }
+    answers['investinglive.com/feed'] = { status: 503, body: '' }
     const slow = new Error('aborted')
     slow.name = 'TimeoutError'
     answers[`chart/${encodeURIComponent('MES=F')}`] = slow
@@ -209,7 +208,7 @@ describe('the Bias view\'s fetching', () => {
     const snapshot = await service.snapshot({ symbol: 'MES', mode: 'fresh' })
     expect(snapshot.events).toHaveLength(9)
     // The headlines last fetched stay on show.
-    expect(snapshot.headlines.length).toBeGreaterThan(3)
+    expect(snapshot.headlines.length).toBe(3)
     expect(snapshot.levels?.last).toBe(7009)
     expect(source(snapshot, 'calendar')).toEqual({ key: 'calendar', label: 'Forex Factory', at: NOW, error: 'sent something that could not be read' })
     expect(source(snapshot, 'news')).toMatchObject({ at: NOW, error: 'answered with an error (503)' })
@@ -234,7 +233,7 @@ describe('the Bias view\'s fetching', () => {
     const snapshot = await second.service.snapshot({ symbol: 'MES', mode: 'cached' })
     expect(second.asked).toEqual([])
     expect(snapshot.events).toHaveLength(9)
-    expect(snapshot.headlines.length).toBeGreaterThan(3)
+    expect(snapshot.headlines.length).toBe(3)
     expect(snapshot.quotes.map((quote) => quote.key)).toEqual(['MNQ', 'oil', 'vix', 'us10y', 'dollar', 'gold'])
     expect(snapshot.levels).toBeNull()
     expect(source(snapshot, 'calendar')).toMatchObject({ at: NOW, error: null })

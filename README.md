@@ -2,8 +2,8 @@
 
 A quiet, spacious notepad for Windows that stays visible beside your chart. Click anywhere to
 write, paste a screenshot, and go back to an organised board of notes. Everything is stored on
-your computer: no account, no subscription, no AI service. One page goes online, and only while
-you look at it: the journal's **Bias** view reads public market pages (see below). Nothing of
+your computer: no account, no subscription, no AI service. One tab goes online: **News** reads
+public market pages while the app is running (see below). Nothing of
 yours is sent anywhere.
 
 ## Install
@@ -402,14 +402,29 @@ and days as well as your notes.
 tab. On the Notes board, **Compact cards** (Settings, on by default) shows each note without its
 empty lines and cuts a long one with a fade until you open it.
 
-## The Bias view and the session map
+## The News tab and the session map
 
-**Trades → Bias** is one page for the morning: what is due, what moved, where the session levels
-are and which way things lean. It keeps itself up to date while you look at it.
+**News** (the third tab, Ctrl+3) is one page for the market: what just came out, what is due, the
+prices, the five headlines that matter most, which way things lean and where the session levels
+are. It keeps itself up to date in the background, so it is already filled in when you open it.
 
 - **The clock.** The date, Chicago time to the second, and where the day is (Asia session, London
   session, New York morning, the daily break…).
+- **Just out.** For 45 minutes after a high-impact US release, the release sits at the top with
+  the headline that carries its result. A Federal Reserve rate decision is read from the Fed's
+  own statement and written in plain words ("Fed holds rates at 3.75%–4.00%"), with the
+  statement's sentence under it.
 - **Next release.** The next high-impact US number, with a countdown.
+- **Prices.** Crude oil, large, then MES, MNQ, VIX, the 10-year yield, the dollar and gold: the
+  last price, the change since yesterday's close, a small line of the day and the price's age.
+- **Top headlines.** The five that matter most right now, large. Headlines come from thirteen
+  public feeds: investingLive, FinancialJuice, the Federal Reserve, Bloomberg, the Wall Street
+  Journal, MarketWatch, OilPrice.com and five Google News pages (the business front page, the top
+  stories, and searches for the stock market, the Fed and oil), from which only well-known
+  outlets are kept. A story that several sources carry is listed once and counts for more. The
+  ranking weighs what usually moves index futures (the Fed, inflation, jobs, geopolitics, trade,
+  oil…), a place on a front page, and how fresh the story is; no two of the five are about the
+  same thing unless the day is.
 - **The lean.** Bullish, Bearish or Mixed for the contract you picked (**MES** or **MNQ**), with
   every reason written out: the index against yesterday's close; price against yesterday's range
   and the London and Asia ranges (above, below, inside, or took one side and came back); VIX; the
@@ -423,19 +438,15 @@ are and which way things lean. It keeps itself up to date while you look at it.
   high-impact ones), the high-impact releases left this week, and dates worth knowing: the
   contract roll, market holidays and early closes, and "flat by 3:45 PM" for the Lucid accounts
   in the last hour and a half.
-- **Markets.** MES, MNQ, oil, VIX, the 10-year yield, the dollar and gold: the last price, the
-  change since yesterday's close and a small line of the day.
-- **Headlines.** Ranked by how much they usually matter to index futures (the Fed, inflation,
-  jobs, geopolitics, trade, oil…) and by how fresh they are. A click opens the story in your
+- **All news.** Every headline that was kept, newest first. A click opens the story in your
   browser.
 
-**Map** (top of the Bias view) opens the session map. It leads with the way onto your own chart
-(below), then shows candles from yesterday's day session until now with the six levels drawn
-across, a ring where a level was taken, and the levels as a list in price order with the last
-price in its place. **MES / MNQ** switches the contract.
+**Map** (top of the News tab) opens the session map: candles from yesterday's day session until
+now with the six levels drawn across, a ring where a level was taken, and the levels as a list in
+price order with the last price in its place. **MES / MNQ** switches the contract.
 
 **The same six lines on your TradingView chart.** No app can draw on a TradingView chart, so the
-lines get there as an indicator that you add once. The map has **Copy indicator code**:
+lines get there as an indicator that you add once. The map has **Copy TradingView indicator**:
 
 1. Copy the code.
 2. In TradingView open **Pine Editor**, replace what is there with the code, and choose **Add to
@@ -457,12 +468,14 @@ to 4:00 PM; the market is shut from 4:00 to 5:00, so "8:30 to 5:00" is the same 
 through it. Levels are measured on 1-minute bars, in the app and in the indicator, so they are
 the same on any chart timeframe.
 
-**What goes online.** Only this view, only while it is on screen with **Live updates** on (the
-switch at its top; off means nothing is fetched). The app asks three kinds of public pages and
-nothing else: Forex Factory's weekly calendar (hourly), news feeds (investingLive, MarketWatch
-and the Federal Reserve's press releases, every 5 to 15 minutes) and Yahoo Finance's chart data for
-the seven markets (every one to three minutes). Nothing about you, your notes or your trades is
-sent; the requests carry no account and no cookies. If a source does not answer, the last numbers
+**What goes online.** Only this tab's sources, while the app is running (in front or not, so the
+page is current when you open it). The app asks three kinds of public pages and nothing else:
+Forex Factory's weekly calendar (hourly), the news feeds named above (every 5 to 15 minutes; from
+2 minutes before a high-impact US release until 20 minutes after it, every 30 seconds to 2
+minutes, and the Fed's statement page once when a rate decision is out) and Yahoo Finance's chart
+data for the seven markets (every 5 minutes in the background, every one to three minutes while
+the tab is open). Nothing about you, your notes or your trades is sent; the requests carry no
+account and no cookies, and nothing they return is kept on disk beyond the last answers. If a source does not answer, the last numbers
 stay with their age beside them, and the foot of the page says which source is quiet and why.
 
 **Prices are delayed and unofficial.** They come from a free feed that can lag by ten minutes or
@@ -559,13 +572,15 @@ Not verified by automation, so worth a look on your own machine:
   It only draws when it is sure; otherwise it says why and you set the scales by hand.
 - **Money figures on Windows.** They are set in Windows' own font for plain zeros; the tests run
   on Linux, where the app's own font stands in.
-- **The Bias view on a real connection.** Its rules are unit-tested on made-up data (Chicago time
+- **The News tab on a real connection.** Its rules are unit-tested on made-up data (Chicago time
   through both clock changes, the 5:00 PM roll, each level against the bars in its window, no
   level using a bar from the future, the calendar, the headline ranking, the lean, pacing and
-  backing off when a source says no), and the desktop tests drive the view with stand-in sources.
-  The session rules were also checked against real 1-minute ES bars. What was not possible: the
-  price feed refuses the machine this was built on, so its answers for these exact contract names
-  have not been seen live. If a tile stays empty on your computer, the foot of the page says why.
+  backing off when a source says no, the background refresh and its faster pace around a release,
+  reading a rate decision from a statement), and the desktop tests drive the tab with stand-in
+  sources through the same request code the app uses. The session rules were also checked against
+  real 1-minute ES bars, the decision reader against five real Fed statements, and the whole page
+  was run against the live sources. If a tile stays empty on your computer, the foot of the page
+  says why.
 - **The TradingView indicator.** It runs on your own MES chart, where the previous-day low and
   the Asia high and low sat on the right candles. The previous-day high and London's two lines
   were not on screen that evening, so compare those with the lines you draw by hand on a day you
@@ -581,7 +596,7 @@ Not verified by automation, so worth a look on your own machine:
 Known limitations: the app is not code-signed (SmartScreen asks once); search does not read
 text inside screenshots; the journal reads Tradesyncer's "Orders history" export (other
 platforms' files are not read yet); a chart is read from its price and time labels, so a
-screenshot without them (cut off, or a chart of days rather than hours) is set by hand; there is no sync between computers (use Backup and import); the Bias view's prices are delayed and come from a free, unofficial feed, and its calendar shows what is expected and what came before, not the number as it comes out. The
+screenshot without them (cut off, or a chart of days rather than hours) is set by hand; there is no sync between computers (use Backup and import); the News tab's prices are delayed and come from a free, unofficial feed, and its calendar shows what is expected and what came before, not the number as it comes out. The
 spelling checker knows US English (and accepts the common British spellings), and Organize tells
 what a sentence is about from the words in it, so now and then it may leave a stray where it was
 or move one you would have kept (one Ctrl + Z undoes it all).

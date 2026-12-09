@@ -756,7 +756,8 @@ const SORT_FIELDS: Record<SortField, true> = { when: true, net: true, r: true, s
 const COLUMNS: Record<ColumnKey, true> = {
   date: true, time: true, market: true, setup: true, confluences: true, accounts: true, plan: true, mind: true, mistakes: true, r: true, net: true
 }
-const VIEW_KEYS: readonly TradesViewKey[] = ['log', 'calendar', 'stats', 'study', 'bias']
+// 'bias' was a view here until 0.4.2 (it is the News tab now): a journal that was left on it opens on the default.
+const VIEW_KEYS: readonly TradesViewKey[] = ['log', 'calendar', 'stats', 'study']
 const STATS_PAGES: readonly StatsPage[] = ['overview', 'edge', 'process', 'accounts']
 
 function member<T extends string>(value: unknown, table: Record<T, true>): T | null {

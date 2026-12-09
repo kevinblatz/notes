@@ -447,6 +447,8 @@ async function main(): Promise<void> {
       tray,
       testHooks,
       quit,
+      /** One turn of the News tab's background refresh (its timer does not run under test). */
+      newsTick: () => bias.tick(),
       /** Move the app's clock to `ms` (the hotkeys, the session log and the candle timer follow). */
       setNow: (ms: number) => {
         testHooks.clockOffsetMs = ms - Date.now()

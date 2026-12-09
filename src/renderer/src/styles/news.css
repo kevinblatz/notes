@@ -1,11 +1,21 @@
 /*
- * The Bias view and the session map. Shared pieces and tokens are in trades.css and app.css;
- * only what this view draws is here.
+ * The News tab and the session map. Shared pieces and tokens are in trades.css and app.css;
+ * only what this tab draws is here.
  *
- * Figures stay in ink, as everywhere in the journal. Up and down sit on small marks (an arrow,
- * a dot, a bar), and impact on the calendar's dots: red, orange, yellow, as on Forex Factory.
- * Nothing here moves: the numbers change in place.
+ * Prices stay in ink; which way they went is said by a small mark and by the colour of the
+ * change beside it. Impact on the calendar sits on dots: red, orange, yellow, as on Forex
+ * Factory. Nothing here moves: the numbers change in place.
  */
+
+.news {
+  position: absolute;
+  inset: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  background: var(--ground);
+  font-size: 13px;
+}
 
 .bias {
   --impact-high: var(--ink-red);
@@ -64,20 +74,66 @@
   padding: 0 11px 0 9px;
   background: var(--raised);
 }
-.bias-live {
-  display: inline-flex;
-  align-items: center;
+.news-updated {
+  color: var(--ink-faint);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* A red-folder release that has just come out, with the headline that carries its result. */
+.news-out {
+  display: grid;
   gap: 7px;
+  min-width: 0;
+  padding: 12px 16px 13px;
+  border: 1px solid color-mix(in srgb, var(--impact-high) 55%, transparent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--impact-high) 10%, var(--sheet));
+}
+.news-out-what {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 9px;
+  margin: 0;
   color: var(--ink-soft);
   font-size: 12.5px;
 }
-.bias-off {
-  margin: 0;
-  padding: 7px 11px;
-  border-radius: 8px;
-  background: var(--line);
+.news-out-what strong {
+  color: var(--impact-high);
+  font-size: 11.5px;
+  font-weight: 750;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.news-out-ago {
+  margin-left: auto;
   color: var(--ink-soft);
-  font-size: 12.5px;
+}
+.news-out-title {
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: clamp(22px, 3.1vw, 30px);
+  font-weight: 700;
+  line-height: 1.16;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+a.news-out-title:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.news-out-more {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.news-out-wait {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 14px;
 }
 
 /* The next high-impact release. */
@@ -148,8 +204,7 @@
   gap: 10px;
   margin-bottom: 9px;
 }
-.bias-card-head h2,
-.map-indicator h2 {
+.bias-card-head h2 {
   margin: 0;
   color: var(--ink-soft);
   font-size: 12px;
@@ -451,22 +506,95 @@
   color: inherit;
 }
 
-/* ------------------------------------------------------------------ the tiles */
+/* ------------------------------------------------------------------ the prices */
 
-.tiles {
+/* Crude oil large on the left, the six others beside it. */
+.news-prices {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  grid-template-columns: minmax(230px, 0.85fr) minmax(0, 2fr);
   gap: 8px;
+  align-items: stretch;
+  min-width: 0;
+}
+.news-prices.no-hero,
+.news-prices.is-empty {
+  grid-template-columns: minmax(0, 1fr);
+}
+.news-prices.is-empty {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--sheet);
+}
+@media (max-width: 719px) {
+  .news-prices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.price-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 2px;
+  min-width: 0;
+  padding: 13px 16px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--sheet);
+}
+.price-hero-name {
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.price-hero-name span {
+  margin-left: 6px;
+  color: var(--ink-faint);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.price-hero-last {
+  font-size: clamp(38px, 5.2vw, 52px);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  text-align: left;
+}
+.price-hero .tile-change {
+  font-size: 15px;
+  font-weight: 600;
+}
+.price-hero .spark {
+  height: 46px;
+  margin-top: 8px;
+}
+.price-hero-age {
+  margin-top: 5px;
+  color: var(--ink-faint);
+  font-size: 11.5px;
+}
+
+.news-prices .tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 519px) {
+  .news-prices .tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .tile {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
   gap: 1px 6px;
   min-width: 0;
-  padding: 8px 10px 7px;
+  padding: 9px 12px 8px;
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--raised);
+  border-radius: var(--radius);
+  background: var(--sheet);
 }
 .tile.is-picked {
   border-color: var(--line-strong);
@@ -486,8 +614,10 @@
 }
 .tile-last {
   grid-column: 1 / -1;
-  font-size: 17px;
-  font-weight: 650;
+  font-size: 23px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
   text-align: left;
 }
 .tile-change {
@@ -496,8 +626,15 @@
   align-items: center;
   gap: 5px;
   color: var(--ink-soft);
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 600;
   text-align: left;
+}
+.is-up > .tile-change {
+  color: var(--gain);
+}
+.is-down > .tile-change {
+  color: var(--loss);
 }
 .tile-mark {
   width: 0;
@@ -505,13 +642,13 @@
   border-left: 4px solid transparent;
   border-right: 4px solid transparent;
 }
-.tile.is-up .tile-mark {
+.is-up > .tile-change .tile-mark {
   border-bottom: 6px solid var(--gain);
 }
-.tile.is-down .tile-mark {
+.is-down > .tile-change .tile-mark {
   border-top: 6px solid var(--loss);
 }
-.tile.is-flat .tile-mark {
+.is-flat > .tile-change .tile-mark {
   width: 7px;
   height: 2px;
   border: 0;
@@ -531,10 +668,10 @@
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
 }
-.tile.is-up .spark-line {
+.is-up > .spark .spark-line {
   stroke: var(--gain);
 }
-.tile.is-down .spark-line {
+.is-down > .spark .spark-line {
   stroke: var(--loss);
 }
 .spark-base {
@@ -544,7 +681,73 @@
   vector-effect: non-scaling-stroke;
 }
 
-/* ------------------------------------------------------------------ the headlines */
+/* ------------------------------------------------------------------ the top headlines */
+
+.news-top {
+  min-width: 0;
+  padding: 6px 16px 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--sheet);
+}
+.top-stories {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.top-story {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0 8px;
+  padding: 12px 0 11px;
+  border-top: 1px solid var(--line);
+}
+.top-story:first-child {
+  border-top: 0;
+}
+.top-story-rank {
+  color: var(--ink-faint);
+  font-size: 17px;
+  font-weight: 700;
+  text-align: left;
+}
+.top-story-body {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.top-story-title {
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: clamp(19px, 2.35vw, 23px);
+  font-weight: 650;
+  line-height: 1.22;
+  letter-spacing: -0.008em;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  /* A live-blog title can run to a paragraph: three lines, then an ellipsis (All news has it whole). */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  padding-bottom: 0.08em;
+}
+.top-story:first-child .top-story-title {
+  font-size: clamp(23px, 3vw, 29px);
+  font-weight: 700;
+  line-height: 1.16;
+}
+a.top-story-title:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.news-top .headline-meta {
+  font-size: 12px;
+}
+
+/* ------------------------------------------------------------------ all news */
 
 .headline {
   display: grid;
@@ -647,6 +850,12 @@
   color: var(--ink-faint);
   font-size: 12px;
 }
+.map-copy {
+  height: 28px;
+  margin-left: auto;
+  padding: 0 11px 0 9px;
+  background: var(--raised);
+}
 .map-frame {
   border: 1px solid var(--line-strong);
   border-radius: 8px;
@@ -664,58 +873,4 @@
   color: var(--ink-faint);
   font-size: 12px;
   line-height: 1.45;
-}
-.map-indicator {
-  display: grid;
-  gap: 8px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--line);
-  font-size: 13px;
-}
-.map-indicator-lead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 16px;
-}
-.map-indicator-lead h2 {
-  color: var(--ink);
-  font-size: 14px;
-  letter-spacing: 0;
-}
-.map-indicator-lead > div {
-  display: grid;
-  gap: 3px;
-  flex: 1 1 260px;
-  min-width: 0;
-}
-.map-indicator details {
-  display: grid;
-  gap: 6px;
-}
-.map-indicator summary {
-  width: fit-content;
-  color: var(--ink-soft);
-  font-size: 12px;
-  cursor: pointer;
-}
-.map-indicator details[open] summary {
-  margin-bottom: 6px;
-}
-.map-indicator details p {
-  margin-top: 6px;
-  color: var(--ink-faint);
-  font-size: 12px;
-}
-.map-indicator p,
-.map-indicator ol {
-  margin: 0;
-  color: var(--ink-soft);
-  line-height: 1.45;
-}
-.map-indicator ol {
-  display: grid;
-  gap: 3px;
-  padding-left: 18px;
 }

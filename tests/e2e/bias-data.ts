@@ -1,7 +1,8 @@
 /**
- * Made-up sources for the Bias view's tests, in the shapes the real ones answer with: a week of
- * calendar rows, a news feed, and chart data for each price. Every price, figure and headline
- * here is invented: nothing is a real market's or a real publisher's.
+ * Made-up sources for the News tab's tests, in the shapes the real ones answer with: a week of
+ * calendar rows, news feeds, a rate statement, and chart data for each price. Every price, figure,
+ * headline and statement here is invented: nothing is a real market's or a real publisher's (the
+ * outlet names on the search feed are there only because the reader keeps known outlets).
  *
  * "Now" is Wednesday 9 December 2026, 9:42 AM in Chicago. The prices are drawn through hand-set
  * points, so each level lands on a known price at a known minute:
@@ -156,15 +157,51 @@ export interface StandIn {
   body: string
 }
 
-/** Every source answering, keyed by a piece of its address (see `testHooks.biasResponses`). */
+const ok = (body: string): StandIn => ({ status: 200, body })
+
+/**
+ * A front page in the shape of a news search: each item ends with its outlet's name and carries
+ * it in `<source>`. One story is the wire's own lead under another outlet's name, one comes from
+ * an outlet the reader does not know, and the rest are a front page's usual mix.
+ */
+const FRONT_PAGE: Array<[minutesAgo: number, title: string, outlet: string]> = [
+  [16, 'Fed seen holding rates steady as inflation cools', 'Reuters'],
+  [33, 'Treasury yields slip before the Fed decision', 'CNBC'],
+  [70, 'Gold steadies as the dollar eases', 'Bloomberg'],
+  [12, 'Ten gadgets we loved this year', 'A Made-up Gadget Blog'],
+  [150, 'Jobless claims fall to 205K vs 220K expected', 'MarketWatch']
+]
+
+export function frontPageXml(now: number = NOW): string {
+  const items = FRONT_PAGE.map(
+    ([minutesAgo, title, outlet], index) =>
+      `<item><title>${title} - ${outlet}</title><link>https://news.google.com/rss/articles/made-up-${index}</link><pubDate>${rssDate(now - minutesAgo * MINUTE)}</pubDate><description>&lt;a href="https://news.google.com/rss/articles/made-up-${index}"&gt;${title}&lt;/a&gt;</description><source url="https://example.com">${outlet}</source></item>`
+  ).join('\n')
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel><title>Made-up front page</title>\n${items}\n</channel></rss>`
+}
+
+/** The calendar, the wire and every price answering, keyed by a piece of the address (see `testHooks.biasResponses`). */
 export function standIns(): Record<string, StandIn> {
-  const ok = (body: string): StandIn => ({ status: 200, body })
   const out: Record<string, StandIn> = {
     ff_calendar_thisweek: ok(JSON.stringify(CALENDAR_ROWS)),
-    'investinglive.com/feed/news': ok(feedXml()),
+    'investinglive.com/feed': ok(feedXml()),
     [`chart/${encodeURIComponent('MES=F')}`]: ok(chartJson(MES_BARS)),
     [`chart/${encodeURIComponent('MNQ=F')}`]: ok(chartJson(MNQ_BARS))
   }
   for (const [symbol, bars] of Object.entries(OTHER_BARS)) out[`chart/${encodeURIComponent(symbol)}`] = ok(chartJson(bars))
   return out
+}
+
+/** The front page as well: a second source, so one story is carried twice. */
+export const frontPageStandIn = (now: number = NOW): Record<string, StandIn> => ({ 'section/topic/BUSINESS': ok(frontPageXml(now)) })
+
+/** The made-up rate decision: out at 1:00 PM in Chicago, on the central bank's own feed and page. */
+export const DECISION_AT = ct(9, 13, 0)
+export const STATEMENT_LINK = 'https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm'
+
+export function decisionStandIns(): Record<string, StandIn> {
+  const feed = `<?xml version="1.0"?><rss version="2.0"><channel><title>Made-up press releases</title><item><title>Federal Reserve issues FOMC statement</title><link>${STATEMENT_LINK}</link><pubDate>${rssDate(DECISION_AT)}</pubDate><description>Federal Reserve issues FOMC statement</description></item></channel></rss>`
+  const statement =
+    '<html><body><p>A made-up statement. In support of its goals, the Committee decided to lower the target range for the federal funds rate by 1/4 percentage point to 3-1/2 to 3-3/4 percent. More follows.</p></body></html>'
+  return { 'feeds/press_monetary.xml': ok(feed), 'monetary20261209a.htm': ok(statement) }
 }

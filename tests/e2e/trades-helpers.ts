@@ -36,7 +36,7 @@ export const tabTrades = (page: Page): Locator => page.getByTestId('tab-trades')
 export const boxInput = (page: Page, variant: 'inline' | 'overlay' = 'inline'): Locator => page.locator(`[data-capture-input="${variant}"]`)
 export const logRows = (page: Page): Locator => page.getByTestId('log-row')
 /** A tab of the strip: 'calendar', 'log' (shown as "Trades"), 'stats', 'study'. */
-export const viewTab = (page: Page, view: 'calendar' | 'log' | 'stats' | 'study' | 'bias'): Locator => page.getByTestId(`trades-tab-${view}`)
+export const viewTab = (page: Page, view: 'calendar' | 'log' | 'stats' | 'study'): Locator => page.getByTestId(`trades-tab-${view}`)
 
 /** Friday 27 November 2026, 10:30 in New York: a moment in the middle of a trading day. */
 export const FRIDAY_MORNING = Date.UTC(2026, 10, 27, 15, 30)

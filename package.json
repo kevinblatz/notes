@@ -1,7 +1,7 @@
 {
   "name": "trading-notes",
   "productName": "Trading Notes",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "A spacious always-on-top notepad that sits beside your trading chart.",
   "private": true,
   "license": "UNLICENSED",

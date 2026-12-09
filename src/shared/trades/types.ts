@@ -177,7 +177,7 @@ export interface SavedView {
   builtIn: boolean
 }
 
-export type TradesViewKey = 'log' | 'calendar' | 'stats' | 'study' | 'bias'
+export type TradesViewKey = 'log' | 'calendar' | 'stats' | 'study'
 export type StatsPage = 'overview' | 'edge' | 'process' | 'accounts'
 
 export interface Profile {
