@@ -1288,14 +1288,14 @@ const windowOf = (config: JournalConfig, id: string): [number, number] => {
 }
 const wrap = (minutes: number): number => ((minutes % 1440) + 1440) % 1440
 
-test('the Trades tab opens on the calendar: Calendar | Trades | Stats | Study, and a new journal runs on this computer’s clock with its sessions at their New York hours', async () => {
+test('the Trades tab opens on the calendar: Calendar | Trades | Stats | Study | Bias, and a new journal runs on this computer’s clock with its sessions at their New York hours', async () => {
   const first = await start()
   await setNow(first.app, FRIDAY_MORNING)
   const { page } = first
   // As he gets it: nothing seeded, nothing chosen, the app left to start the journal itself.
   await tabTrades(page).click()
   await expect(trades(page)).toHaveAttribute('data-loaded', 'true')
-  await expect(page.getByTestId('trades-strip').getByRole('tab')).toHaveText(['Calendar', 'Trades', 'Stats', 'Study'])
+  await expect(page.getByTestId('trades-strip').getByRole('tab')).toHaveText(['Calendar', 'Trades', 'Stats', 'Study', 'Bias'])
   await expect(viewTab(page, 'calendar')).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByTestId('calendar')).toBeVisible()
   await expect(page.getByTestId('log')).toHaveCount(0)

@@ -126,10 +126,18 @@ test('the Bias view shows the day on one page: the next release, the lean with i
   await viewTab(page, 'bias').click()
   await expect(bias(page)).toHaveAttribute('data-ready', 'true')
 
-  // At the narrowest window nothing runs off the side.
-  await setWindowSize(app, page, 680, 900)
-  await expect(page.getByTestId('lean-side')).toBeVisible()
-  expect(await noSidewaysScroll(page)).toEqual([])
+  // Beside a chart and at the narrowest window nothing runs off the side, in the view or in the map.
+  for (const width of [680, 420]) {
+    await setWindowSize(app, page, width, 900)
+    await expect(page.getByTestId('lean-side')).toBeVisible()
+    expect(await noSidewaysScroll(page), `the view at ${width}`).toEqual([])
+  }
+  await page.getByTestId('bias-map').click()
+  await expect(page.getByTestId('map-chart')).toHaveAttribute('data-bars', /[1-9]/)
+  // (The sheet slides in for a moment, as every sheet of the app does: the check waits for it to rest.)
+  await expect.poll(() => noSidewaysScroll(page), { message: 'the map at 420' }).toEqual([])
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('map-chart')).toHaveCount(0)
   expect(errors).toEqual([])
 })
 

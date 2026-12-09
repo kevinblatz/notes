@@ -1,5 +1,5 @@
 /**
- * The Trades tab: the strip (Calendar, Trades, Stats, Study: DAY.md 5.1), the lens (which
+ * The Trades tab: the strip (Calendar, Trades, Stats, Study, Bias: DAY.md 5.1), the lens (which
  * accounts, which period, dollars or R), the chips of the filters in force, and under them the
  * view. The tab opens on the calendar. The list of trades is called "Trades" wherever he reads
  * it; in the code, in the stored view key and in the test ids it is still the log. Pages

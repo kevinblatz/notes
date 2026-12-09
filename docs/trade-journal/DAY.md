@@ -221,6 +221,11 @@ twice. Three themes; nothing scrolls sideways from 420 px; keyboard throughout.
 ### 5.1 The strip
 
 `Calendar | Trades | Stats | Study` — Calendar is first and is where the Trades tab opens.
+Since 0.4.0 a fifth tab, `Bias`, follows Study: one live page for the morning (the calendar,
+headlines, markets, the session levels and a rule-based lean) with the session map behind its
+Map button. It is about the market, not about his trades, so the accounts scope, the period and
+`$ | R` are not shown there, and it is the one view that goes online (README, "The Bias view and
+the session map").
 "Log" is renamed "Trades" and no longer holds a box. The accounts scope, the period and `$ | R`
 stay on the right. `⋯`: Import trades…, Journal setup, Export.
 
