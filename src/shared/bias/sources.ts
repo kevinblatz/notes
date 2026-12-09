@@ -51,8 +51,8 @@ export const FEEDS: readonly FeedDef[] = [
   { key: 'investinglive', label: 'investingLive', url: 'https://investinglive.com/feed', everyMs: FIVE, hotMs: 30_000, optional: false },
   { key: 'financialjuice', label: 'FinancialJuice', url: 'https://www.financialjuice.com/feed.ashx?xy=rss', everyMs: FIVE, hotMs: 30_000, optional: true, prefix: 'FinancialJuice:' },
   { key: 'fed', label: 'Federal Reserve', url: 'https://www.federalreserve.gov/feeds/press_monetary.xml', everyMs: FIVE, hotMs: 30_000, optional: true },
-  { key: 'bloomberg-markets', label: 'Bloomberg', url: 'https://feeds.bloomberg.com/markets/news.rss', everyMs: FIVE, hotMs: MINUTE_MS, optional: true },
-  { key: 'bloomberg-economics', label: 'Bloomberg', url: 'https://feeds.bloomberg.com/economics/news.rss', everyMs: FIVE, hotMs: MINUTE_MS, optional: true },
+  { key: 'bloomberg-markets', label: 'Bloomberg', url: 'https://www.bloomberg.com/feeds/markets/news.rss', everyMs: FIVE, hotMs: MINUTE_MS, optional: true },
+  { key: 'bloomberg-economics', label: 'Bloomberg', url: 'https://www.bloomberg.com/feeds/economics/news.rss', everyMs: FIVE, hotMs: MINUTE_MS, optional: true },
   { key: 'wsj-markets', label: 'WSJ', url: 'https://feeds.content.dowjones.io/public/rss/RSSMarketsMain', everyMs: FIVE, hotMs: MINUTE_MS, optional: true },
   { key: 'marketwatch', label: 'MarketWatch', url: 'https://feeds.content.dowjones.io/public/rss/mw_topstories', everyMs: FIVE, hotMs: MINUTE_MS, optional: true },
   { key: 'oilprice', label: 'OilPrice.com', url: 'https://oilprice.com/rss/main', everyMs: 2 * FIVE, hotMs: 2 * FIVE, optional: true },
@@ -196,6 +196,9 @@ export const ALLOWED_HOSTS: readonly string[] = [
   'nfs.faireconomy.media',
   'investinglive.com',
   'www.financialjuice.com',
+  // Bloomberg's feeds moved from feeds.bloomberg.com to www.bloomberg.com/feeds; the old address
+  // redirects there, and a redirect is followed only to a host on this list.
+  'www.bloomberg.com',
   'feeds.bloomberg.com',
   'feeds.content.dowjones.io',
   'oilprice.com',
