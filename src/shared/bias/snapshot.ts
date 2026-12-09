@@ -8,7 +8,7 @@ import { ctParts, MINUTE_MS } from './clock'
 import { dateNotes } from './dates'
 import { leanOf } from './lean'
 import { sessionLevels, widen } from './levels'
-import { readHeadlines, type FeedItem } from './news'
+import { parseFigure, readHeadlines, releaseFigures, type FeedItem } from './news'
 import { quoteOf } from './quotes'
 import { FEEDS, TILES } from './sources'
 import type { Bar, BiasSnapshot, EconEvent, Headline, MapSymbol, Quote, SourceStatus, TileKey } from './types'
@@ -55,6 +55,10 @@ const newest = (values: Array<number | null | undefined>): number | null => {
 
 /** How long a red-folder release counts as just out. */
 export const OUT_FOR_MS = 45 * MINUTE_MS
+/** A wire carries a release's figures within seconds; a few minutes covers a slow one and a clock that is off. */
+const FIGURES_FOR_MS = 5 * MINUTE_MS
+const TOP_COUNT = 5
+const LATEST_COUNT = 60
 
 /** By the words of a release's title on the calendar: what the headline carrying its result talks about. */
 const RESULT_WORDS: ReadonlyArray<readonly [release: RegExp, headline: RegExp]> = [
@@ -73,17 +77,21 @@ const RESULT_WORDS: ReadonlyArray<readonly [release: RegExp, headline: RegExp]> 
   [/crude oil inventories/i, /\b(crude|eia|inventor(y|ies))\b/i]
 ]
 
+/** The words a headline about this release would use; null for a release this list does not know. */
+const aboutOf = (event: EconEvent): RegExp | null => RESULT_WORDS.find(([release]) => release.test(event.title))?.[1] ?? null
+
 /**
  * The headline that carries a release's result: about the same thing as the release, and not
  * older than the release itself (a minute's grace for clocks). The strongest one; null when none
  * has come in yet.
  */
 export function resultOf(event: EconEvent, headlines: readonly Headline[]): Headline | null {
-  const about = RESULT_WORDS.find(([release]) => release.test(event.title))?.[1]
+  const about = aboutOf(event)
   if (!about) return null
   let best: Headline | null = null
   for (const headline of headlines) {
-    if (headline.at < event.at - MINUTE_MS || !about.test(headline.title)) continue
+    // A wire's line of bare figures is shown as figures (see `releaseFigures`), not as the headline.
+    if (headline.at < event.at - MINUTE_MS || !about.test(headline.title) || parseFigure(headline.title)) continue
     if (!best || headline.score > best.score) best = headline
   }
   return best
@@ -119,18 +127,24 @@ export function buildSnapshot(state: BiasState, symbol: MapSymbol, now: number):
 
   const feeds = FEEDS.map((feed) => ({ feed, held: state.feeds[feed.key] }))
   const answered = feeds.filter(({ held }) => held?.value)
-  const { top: headlines, latest } = readHeadlines(
-    answered.map(({ feed, held }) => ({
-      source: feed.label,
-      items: held!.value!,
-      ...(feed.kind ? { kind: feed.kind } : {}),
-      ...(feed.ranked ? { ranked: true } : {}),
-      ...(feed.prefix ? { prefix: feed.prefix } : {})
-    })),
-    now
-  )
+  const inputs = answered.map(({ feed, held }) => ({
+    source: feed.label,
+    items: held!.value!,
+    ...(feed.kind ? { kind: feed.kind } : {}),
+    ...(feed.ranked ? { ranked: true } : {}),
+    ...(feed.prefix ? { prefix: feed.prefix } : {})
+  }))
+  // One more than is shown: the headline that leads the page as just out is not said again among the five.
+  const { top, latest } = readHeadlines(inputs, now, { top: TOP_COUNT + 1, latest: LATEST_COUNT })
   const released = justOut(events, now, OUT_FOR_MS)
-  const out = released ? { event: released, headline: resultOf(released, [...headlines, ...latest]) } : null
+  const out = released
+    ? {
+        event: released,
+        headline: resultOf(released, [...top, ...latest]),
+        figures: releaseFigures(inputs, released.at - MINUTE_MS, released.at + FIGURES_FOR_MS, aboutOf(released))
+      }
+    : null
+  const headlines = top.filter((headline) => headline.id !== out?.headline?.id).slice(0, TOP_COUNT)
   const main = feeds.find(({ feed }) => !feed.optional)
   /** The feeds whose last try answered. */
   const working = feeds.filter(({ held }) => held?.value && held.error === null).length

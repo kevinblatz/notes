@@ -135,6 +135,54 @@ a.news-out-title:hover {
   color: var(--ink-soft);
   font-size: 14px;
 }
+/* The release's figures as the wire gave them: names on the left, three columns of numbers. */
+.news-figures {
+  width: 100%;
+  margin-top: 3px;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  line-height: 1.3;
+}
+.news-figures th,
+.news-figures td {
+  padding: 6px 0 6px 14px;
+  border-top: 1px solid color-mix(in srgb, var(--impact-high) 22%, var(--line));
+  text-align: right;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+.news-figures th:first-child {
+  width: 100%;
+  padding-left: 0;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.news-figures thead th {
+  padding-block: 0 5px;
+  border-top: 0;
+  color: var(--ink-faint);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.news-figures tbody th {
+  color: var(--ink);
+  font-weight: 500;
+}
+.news-figures td {
+  color: var(--ink-soft);
+}
+.news-figures td.is-actual {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+.news-figures-revised {
+  color: var(--ink-faint);
+  font-size: 12px;
+}
 
 /* The next high-impact release. */
 .bias-next {

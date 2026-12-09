@@ -10,7 +10,7 @@
  */
 import { HOUR_MS } from './clock'
 import { outletName } from './sources'
-import type { Headline } from './types'
+import type { Headline, ReleaseFigure } from './types'
 
 export interface FeedItem {
   title: string
@@ -223,7 +223,8 @@ export function scoreHeadline(title: string, summary: string): { score: number; 
     const inTitle = topic.test.test(title)
     if (!inTitle && !topic.test.test(summary)) continue
     score += inTitle ? topic.weight : topic.weight / 2
-    if (!topic.soft) solid = true
+    // A strong verb alone ("halts", "jumps") says a thing moved, not that it is a market's business.
+    if (!topic.soft && topic.tag) solid = true
     if (topic.tag && inTitle && tags.length < 3) tags.push(topic.tag)
   }
   if (ELSEWHERE.test(title) && !namesHome(title)) score /= 2
@@ -360,6 +361,47 @@ function headlineOf(story: Story, now: number): Headline {
   }
 }
 
+// ---------------------------------------------------------------- a release's figures
+
+/** "US CPI MoM Actual 0.3% (Forecast 0.3%, Previous 0.2%)", with ", Revised 0.1%" at times. */
+const FIGURE = /^(.{2,90}?)\s+Actual\s+(\S{1,18})\s+\(Forecast\s+(\S{1,18}?),\s+Previous\s+(\S{1,18}?)(?:,\s+Revised\s+(\S{1,18}?))?\)$/
+/** On the wire a US release goes by the country's name or by the body that publishes it. */
+const US_FIGURE = /^(US|U\.S\.|Fed|FOMC|EIA|API)\b/
+
+/** A value as the wire wrote it: a true minus sign, and nothing where it wrote a dash for "none". */
+const figureText = (value: string | undefined): string => (value === undefined || /^[-–—]$/.test(value) ? '' : value.replace(/^-/, '−'))
+
+/** The figures in a wire line of that shape; null for any other headline. */
+export function parseFigure(title: string): Pick<ReleaseFigure, 'name' | 'actual' | 'forecast' | 'previous' | 'revised'> | null {
+  const found = FIGURE.exec(title.replace(/\s+/g, ' ').trim())
+  if (!found) return null
+  return { name: found[1]!.trim(), actual: figureText(found[2]), forecast: figureText(found[3]), previous: figureText(found[4]), revised: figureText(found[5]) }
+}
+
+/**
+ * The US figures the wires carried between `from` and `to`, each once: those whose name `first`
+ * matches (the release's own) before the rest, and in the order they came out.
+ */
+export function releaseFigures(feeds: readonly FeedInput[], from: number, to: number, first: RegExp | null, limit = 6): ReleaseFigure[] {
+  const found: ReleaseFigure[] = []
+  const seen = new Set<string>()
+  for (const feed of feeds) {
+    if (feed.kind === 'outlets') continue
+    // A feed lists its newest entry first: read from the oldest, so entries of one second keep their order.
+    for (let index = feed.items.length - 1; index >= 0; index--) {
+      const item = feed.items[index]!
+      if (item.at < from || item.at > to) continue
+      const title = feed.prefix && item.title.toLowerCase().startsWith(feed.prefix.toLowerCase()) ? item.title.slice(feed.prefix.length) : item.title
+      const figure = parseFigure(title)
+      if (!figure || figure.actual === '' || !US_FIGURE.test(figure.name) || seen.has(figure.name.toLowerCase())) continue
+      seen.add(figure.name.toLowerCase())
+      found.push({ ...figure, at: item.at, source: feed.source })
+    }
+  }
+  const own = (figure: ReleaseFigure): number => (first?.test(figure.name) ? 0 : 1)
+  return found.sort((a, b) => own(a) - own(b) || a.at - b.at).slice(0, limit)
+}
+
 /**
  * All the feeds as one list. `top`: the few that matter most now, no two of them the same story
  * and a second one on the same subject counted for less, so the five are not five tellings of one
@@ -372,7 +414,8 @@ export function readHeadlines(feeds: readonly FeedInput[], now: number, limits: 
 
   const top: Headline[] = []
   const picked = new Map<string, number>()
-  const left = scored.filter(({ headline }) => headline.score >= TOP_FLOOR)
+  // One of the five is about something: a story whose title names no market subject stays in the list below.
+  const left = scored.filter(({ headline }) => headline.score >= TOP_FLOOR && headline.tags.length > 0)
   while (top.length < limits.top && left.length > 0) {
     let best = 0
     let bestScore = -1

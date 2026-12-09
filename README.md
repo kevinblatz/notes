@@ -413,7 +413,9 @@ are. It keeps itself up to date in the background, so it is already filled in wh
 - **Just out.** For 45 minutes after a high-impact US release, the release sits at the top with
   the headline that carries its result. A Federal Reserve rate decision is read from the Fed's
   own statement and written in plain words ("Fed holds rates at 3.75%–4.00%"), with the
-  statement's sentence under it.
+  statement's sentence under it. Under the headline are the numbers as the wire gave them in
+  the minutes around the release: each US figure's actual, forecast and previous value (up to
+  six, the release's own first). The headline that leads here is not repeated among the five.
 - **Next release.** The next high-impact US number, with a countdown.
 - **Prices.** Crude oil, large, then MES, MNQ, VIX, the 10-year yield, the dollar and gold: the
   last price, the change since yesterday's close, a small line of the day and the price's age.
@@ -423,8 +425,8 @@ are. It keeps itself up to date in the background, so it is already filled in wh
   stories, and searches for the stock market, the Fed and oil), from which only well-known
   outlets are kept. A story that several sources carry is listed once and counts for more. The
   ranking weighs what usually moves index futures (the Fed, inflation, jobs, geopolitics, trade,
-  oil…), a place on a front page, and how fresh the story is; no two of the five are about the
-  same thing unless the day is.
+  oil…), a place on a front page, and how fresh the story is; a second story on one subject
+  counts for less, and a story whose title names no market subject is not one of the five.
 - **The lean.** Bullish, Bearish or Mixed for the contract you picked (**MES** or **MNQ**), with
   every reason written out: the index against yesterday's close; price against yesterday's range
   and the London and Asia ranges (above, below, inside, or took one side and came back); VIX; the

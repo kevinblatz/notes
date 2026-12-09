@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { MINUTE_MS } from '@shared/bias/clock'
 import { CALENDAR_URL, FEEDS, isAllowedUrl } from '@shared/bias/sources'
 import { BiasService, type Fetched } from '../../../src/main/bias'
-import { chartJson, MES_BARS, NOW, standIns } from '../../e2e/bias-data'
+import { chartJson, DECISION_AT, decisionStandIns, MES_BARS, NOW, standIns, wireStandIn } from '../../e2e/bias-data'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -360,6 +360,26 @@ describe('keeping the sources fresh with nobody looking', () => {
     const later = await service.snapshot({ symbol: 'MES', mode: 'fresh' })
     expect(asked.filter((url) => url === link).length).toBe(1)
     expect(later.headlines.some((headline) => headline.title === 'Fed cuts rates 25 bps to 3.50%–3.75%')).toBe(true)
+  })
+
+  it("a minute after the release: the decision leads as just out with the wire's figures under it, and the five do not say it again", async () => {
+    const { service, clock } = world({ answers: { ...standIns(), ...decisionStandIns(), ...wireStandIn() } })
+    clock.now = DECISION_AT + MINUTE_MS
+    const snapshot = await service.snapshot({ symbol: 'MES', mode: 'fresh' })
+    expect(snapshot.out?.event.title).toBe('Federal Funds Rate')
+    expect(snapshot.out?.headline?.title).toBe('Fed cuts rates 25 bps to 3.50%–3.75%')
+    // The US figures of that minute, the release's own, in the order they came; the one from abroad is not among them.
+    expect(snapshot.out?.figures.map((figure) => [figure.name, figure.actual, figure.forecast, figure.previous, figure.source])).toEqual([
+      ['US Interest Rate Decision', '3.75%', '3.75%', '4%', 'FinancialJuice'],
+      ['Fed Median Rate Forecast (Next Yr)', '3.375%', '3.375%', '3.625%', 'FinancialJuice']
+    ])
+    expect(snapshot.headlines.map((headline) => headline.title)).not.toContain('Fed cuts rates 25 bps to 3.50%–3.75%')
+    expect(snapshot.latest.map((headline) => headline.title)).toContain('Fed cuts rates 25 bps to 3.50%–3.75%')
+    // Forty-six minutes on nothing is "just out" any more, and the decision is back among the five.
+    clock.now = DECISION_AT + 76 * MINUTE_MS
+    const later = await service.snapshot({ symbol: 'MES', mode: 'fresh' })
+    expect(later.out).toBeNull()
+    expect(later.headlines[0]?.title).toBe('Fed cuts rates 25 bps to 3.50%–3.75%')
   })
 
   it('a statement whose page cannot be read keeps the feed\'s own words, and is tried a few times, not for ever', async () => {

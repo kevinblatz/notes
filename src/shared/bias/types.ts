@@ -70,6 +70,20 @@ export interface EconEvent {
   key: boolean
 }
 
+/**
+ * One figure of a release, as a wire line carried it ("US CPI MoM Actual 0.3% (Forecast 0.3%,
+ * Previous 0.2%)"). Each value is the wire's own text; empty where it gave none.
+ */
+export interface ReleaseFigure {
+  name: string
+  actual: string
+  forecast: string
+  previous: string
+  revised: string
+  at: number
+  source: string
+}
+
 export interface Headline {
   id: string
   title: string
@@ -169,8 +183,12 @@ export interface BiasSnapshot {
   headlines: Headline[]
   /** Every market headline from every source, the newest first. */
   latest: Headline[]
-  /** The red-folder US release that came out in the last while, with the headline that carries its result; null when none did. */
-  out: { event: EconEvent; headline: Headline | null } | null
+  /**
+   * The red-folder US release that came out in the last while: the headline that carries its
+   * result (it is then not repeated among `headlines`) and the figures the wire gave for it.
+   * Null when none did.
+   */
+  out: { event: EconEvent; headline: Headline | null; figures: ReleaseFigure[] } | null
   quotes: Quote[]
   lean: Lean | null
   dates: DateNotes

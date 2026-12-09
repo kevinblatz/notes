@@ -11,7 +11,7 @@
 import type { ElectronApplication, Page } from '@playwright/test'
 import { CALENDAR_URL, FEEDS } from '@shared/bias/sources'
 import { expect, test } from './fixtures'
-import { chartJson, DECISION_AT, decisionStandIns, frontPageStandIn, MES_BARS, NOW, standIns, STATEMENT_LINK, type StandIn } from './bias-data'
+import { chartJson, DECISION_AT, decisionStandIns, frontPageStandIn, MES_BARS, NOW, standIns, STATEMENT_LINK, wireStandIn, type StandIn } from './bias-data'
 import { collectConsoleErrors } from './helpers'
 import { launch, setWindowSize } from './launch'
 import { noSidewaysScroll, openTrades, tabNotes, tabTrades } from './trades-helpers'
@@ -193,7 +193,7 @@ test('a release is already there when he opens the tab: the background turn read
   const errors = await collectConsoleErrors(page)
   // 1:01 PM: the rate decision came out a minute ago. The window is on Notes.
   const at = DECISION_AT + 60_000
-  await setSources(app, { ...standIns(), ...frontPageStandIn(at), ...decisionStandIns() }, at)
+  await setSources(app, { ...standIns(), ...frontPageStandIn(at), ...decisionStandIns(), ...wireStandIn() }, at)
   expect(await asked(app)).toEqual([])
 
   // The background refresh takes its turn with nobody looking: every source, and the statement itself, once.
@@ -213,7 +213,17 @@ test('a release is already there when he opens the tab: the background turn read
   await expect(out).toContainText('the Committee decided to lower the target range for the federal funds rate by 1/4 percentage point to 3-1/2 to 3-3/4 percent.')
   await expect(out).toContainText('Federal Reserve')
   await expect(news(page)).toHaveAttribute('data-ready', 'true')
-  await expect(page.getByTestId('top-story').first()).toContainText('Fed cuts rates 25 bps to 3.50%–3.75%')
+  // Under it, the numbers as the wire gave them: the US figures of that minute, the release's own, in order.
+  const figures = out.getByTestId('news-figure')
+  await expect(figures).toHaveCount(2)
+  await expect(out.getByTestId('news-figures').locator('thead th')).toHaveText(['From FinancialJuice', 'Actual', 'Forecast', 'Previous'])
+  await expect(figures.nth(0).locator('th, td')).toHaveText(['US Interest Rate Decision', '3.75%', '3.75%', '4%'])
+  await expect(figures.nth(1).locator('th, td')).toHaveText(['Fed Median Rate Forecast (Next Yr)', '3.375%', '3.375%', '3.625%'])
+  await expect(out).not.toContainText('German')
+  // What leads as just out is not said again among the five; the list of everything still has it.
+  await expect(page.getByTestId('top-story').first()).toBeVisible()
+  await expect(page.getByTestId('news-top')).not.toContainText('Fed cuts rates')
+  await expect(page.getByTestId('bias-headlines')).toContainText('Fed cuts rates 25 bps to 3.50%–3.75%')
   // It is above everything but the clock; the strip under it has moved on to the next release.
   expect((await out.boundingBox())!.y).toBeLessThan((await page.getByTestId('bias-next').boundingBox())!.y)
   await expect(page.getByTestId('bias-next')).toContainText('FOMC Press Conference')
@@ -222,6 +232,11 @@ test('a release is already there when he opens the tab: the background turn read
 
   // All of it came from the background turn: opening the tab asked the sources for nothing more.
   expect(await asked(app)).toHaveLength(fetched.length)
+
+  // At the narrowest window the figures stay inside the page.
+  await setWindowSize(app, page, 420, 900)
+  await expect(figures.nth(1)).toBeVisible()
+  expect(await noSidewaysScroll(page)).toEqual([])
   expect(errors).toEqual([])
 })
 

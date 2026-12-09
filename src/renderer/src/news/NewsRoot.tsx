@@ -16,7 +16,7 @@ import { eventsOn, nextRed, redAhead } from '@shared/bias/calendar'
 import { ctClockLabel, ctClockSeconds, ctMoment, ctParts, dayLabel, MINUTE_MS, spanLabel, weekdayLabel } from '@shared/bias/clock'
 import { LUCID_FLAT_MIN, sessionPhase } from '@shared/bias/dates'
 import { priceText, signed } from '@shared/bias/lean'
-import { MAP_SYMBOLS, type BiasSnapshot, type EconEvent, type Headline, type Lean, type MapSymbol, type Quote, type SourceStatus, type TileKey } from '@shared/bias/types'
+import { MAP_SYMBOLS, type BiasSnapshot, type EconEvent, type Headline, type Lean, type MapSymbol, type Quote, type ReleaseFigure, type SourceStatus, type TileKey } from '@shared/bias/types'
 import { Segmented } from '../components/ui'
 import { announce } from '../state/actions'
 import { LevelLadder, MapSheet } from './MapSheet'
@@ -134,7 +134,7 @@ function Meta({ headline, now }: { headline: Headline; now: number }) {
 
 /** The red-folder release that just came out, with the headline that carries its result. */
 function Released({ out, now }: { out: NonNullable<BiasSnapshot['out']>; now: number }) {
-  const { event, headline } = out
+  const { event, headline, figures } = out
   return (
     <section className="news-out" role="status" aria-label={`Just out: ${event.title}`} data-testid="news-out">
       <p className="news-out-what">
@@ -151,10 +151,40 @@ function Released({ out, now }: { out: NonNullable<BiasSnapshot['out']>; now: nu
           {headline.summary !== '' ? <p className="news-out-more">{headline.summary}</p> : null}
           <Meta headline={headline} now={now} />
         </>
-      ) : (
+      ) : figures.length === 0 ? (
         <p className="news-out-wait">The result shows here the moment a source carries it.</p>
-      )}
+      ) : null}
+      {figures.length > 0 ? <Figures figures={figures} /> : null}
     </section>
+  )
+}
+
+/** The release's numbers as the wire gave them: what came out, what was expected, what came before. */
+function Figures({ figures }: { figures: readonly ReleaseFigure[] }) {
+  return (
+    <table className="news-figures" data-testid="news-figures">
+      <thead>
+        <tr>
+          <th scope="col">From {figures[0]!.source}</th>
+          <th scope="col">Actual</th>
+          <th scope="col">Forecast</th>
+          <th scope="col">Previous</th>
+        </tr>
+      </thead>
+      <tbody>
+        {figures.map((figure) => (
+          <tr key={figure.name} data-testid="news-figure">
+            <th scope="row">{figure.name}</th>
+            <td className="num is-actual">{figure.actual}</td>
+            <td className="num">{figure.forecast === '' ? '–' : figure.forecast}</td>
+            <td className="num">
+              {figure.previous === '' ? '–' : figure.previous}
+              {figure.revised !== '' ? <span className="news-figures-revised"> rev. {figure.revised}</span> : null}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   )
 }
 

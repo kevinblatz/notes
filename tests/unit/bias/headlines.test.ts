@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { MINUTE_MS } from '@shared/bias/clock'
-import { parseFeed, readHeadlines, scoreHeadline, type FeedInput, type FeedItem } from '@shared/bias/news'
+import { parseFeed, parseFigure, readHeadlines, releaseFigures, scoreHeadline, type FeedInput, type FeedItem } from '@shared/bias/news'
 import { resultOf } from '@shared/bias/snapshot'
 import { ALLOWED_HOSTS, FEEDS, isAllowedUrl, outletName } from '@shared/bias/sources'
 import type { EconEvent, Headline } from '@shared/bias/types'
@@ -129,6 +129,68 @@ describe('many feeds, one list', () => {
   })
 })
 
+describe('what the five are made of', () => {
+  it('a story whose title names no market subject is not one of the five, front page or not, and a strong verb alone earns no front-page place', () => {
+    const feeds: FeedInput[] = [
+      {
+        source: 'Front page',
+        kind: 'outlets',
+        ranked: true,
+        items: [item('Example Corp halts its supply chain changes - Reuters', 40, { outlet: 'Reuters' }), item('Treasury yields slip before the auction - Reuters', 45, { outlet: 'Reuters' })]
+      },
+      { source: 'Wire', items: [item('Gold steadies as the dollar eases', 50)] }
+    ]
+    const { top, latest } = readHeadlines(feeds, NOW)
+    expect(titles(top)).toEqual(['Treasury yields slip before the auction'])
+    // It is still in the list of everything, at what its verb alone is worth: the front page added nothing.
+    const plain = latest.find((headline) => headline.title.startsWith('Example Corp'))!
+    expect(plain.tags).toEqual([])
+    expect(plain.score).toBe(scoreHeadline(plain.title, '').score)
+    expect(scoreHeadline(plain.title, '').solid).toBe(false)
+    expect(scoreHeadline('Stocks halt their slide', '').solid).toBe(true)
+  })
+})
+
+describe("a release's figures", () => {
+  it('reads a wire line of figures, with a revision and with no forecast, and nothing else', () => {
+    expect(parseFigure('US Made-up Index MoM Actual 0.3% (Forecast 0.2%, Previous 0.1%)')).toEqual({ name: 'US Made-up Index MoM', actual: '0.3%', forecast: '0.2%', previous: '0.1%', revised: '' })
+    expect(parseFigure('US Made-up Sales Actual 3.49M (Forecast 3.65M, Previous 3.75M, Revised 3.72M)')).toMatchObject({ actual: '3.49M', previous: '3.75M', revised: '3.72M' })
+    // Two spaces before "Actual", a dash for no forecast, and a true minus sign on what is shown.
+    expect(parseFigure('EIA Made-up Inventories  Actual -0.530M (Forecast -, Previous -0.590M)')).toEqual({ name: 'EIA Made-up Inventories', actual: '−0.530M', forecast: '', previous: '−0.590M', revised: '' })
+    expect(parseFigure('Fed Made-up Rate Forecast (Next 2 Yrs) Actual 4.125% (Forecast 3.93%, Previous 3.875%)')).toMatchObject({ name: 'Fed Made-up Rate Forecast (Next 2 Yrs)', actual: '4.125%' })
+    for (const title of ['Fed holds rates steady', 'Actual results beat the forecast', 'US index rose 0.3% (forecast 0.2%)']) expect(parseFigure(title), title).toBeNull()
+  })
+
+  it("keeps the US figures of the minutes around the release, the release's own first, each once, in the order they came", () => {
+    const at = NOW - 10 * MINUTE_MS
+    const line = (title: string, secondsAfter: number): FeedItem => ({ ...item(title, 0), at: at + secondsAfter * 1000 })
+    const feeds: FeedInput[] = [
+      {
+        source: 'Wire',
+        prefix: 'Wire:',
+        // Newest first, as a feed lists them; the two of one second are in the order they came out when read from the end.
+        items: [
+          line('Wire: US Made-up Orders Actual 1.1% (Forecast 0.8%, Previous 2.8%)', 400),
+          line('Wire: German Made-up Exports Actual -2.1% (Forecast 0.3%, Previous 2.0%)', 9),
+          line('Wire: Fed Median Rate Forecast (Long Run) Actual 3.4% (Forecast 3.4%, Previous 3.3%)', 8),
+          line('Wire: US Made-up Inventories Actual 1% (Forecast 0.9%, Previous 0.9%)', 6),
+          line('Wire: Fed Median Rate Forecast (Next Yr) Actual 4.6% (Forecast 4.4%, Previous 4.1%)', 5),
+          line('Wire: US Interest Rate Decision Actual 4.25% (Forecast 4.25%, Previous 4%)', 5),
+          line('Wire: Fed speaker says nothing new', 4),
+          line('Wire: US Made-up Claims Actual 205K (Forecast 220K, Previous 215K)', -200)
+        ]
+      },
+      { source: 'Other wire', items: [line('US Interest Rate Decision Actual 4.25% (Forecast 4.25%, Previous 4%)', 7)] },
+      { source: 'Search', kind: 'outlets', items: [line('US Made-up Gauge Actual 1 (Forecast 2, Previous 3) - Reuters', 3)] }
+    ]
+    const figures = releaseFigures(feeds, at - MINUTE_MS, at + 5 * MINUTE_MS, /\b(fed|rates?)\b/i)
+    expect(figures.map((figure) => figure.name)).toEqual(['US Interest Rate Decision', 'Fed Median Rate Forecast (Next Yr)', 'Fed Median Rate Forecast (Long Run)', 'US Made-up Inventories'])
+    expect(figures[0]).toMatchObject({ actual: '4.25%', forecast: '4.25%', previous: '4%', source: 'Wire', at: at + 5000 })
+    expect(releaseFigures(feeds, at - MINUTE_MS, at + 5 * MINUTE_MS, null, 2).map((figure) => figure.name)).toEqual(['US Interest Rate Decision', 'Fed Median Rate Forecast (Next Yr)'])
+    expect(releaseFigures(feeds, at + 10 * MINUTE_MS, at + 20 * MINUTE_MS, null)).toEqual([])
+  })
+})
+
 describe('the result of a release', () => {
   const event = (title: string): EconEvent => ({ id: title, title, country: 'USD', at: NOW - 3 * MINUTE_MS, impact: 'high', forecast: '', previous: '', key: true })
   const headline = (title: string, minutesAgo: number, score: number): Headline => ({ id: title, title, link: '', at: NOW - minutesAgo * MINUTE_MS, source: 'Wire', also: [], summary: '', tags: [], score, tier: 'high' })
@@ -145,6 +207,13 @@ describe('the result of a release', () => {
     expect(resultOf(event('Unemployment Claims'), list)?.title).toContain('jobless claims')
     expect(resultOf(event('Non-Farm Employment Change'), list)?.title).toContain('payrolls')
     expect(resultOf(event('Prelim GDP q/q'), list)?.title).toContain('GDP')
+  })
+
+  it('is never a bare line of figures: those are shown as figures', () => {
+    const figures = headline('US Interest Rate Decision Actual 4.25% (Forecast 4.25%, Previous 4%)', 1, 30)
+    const words = headline('Fed raises rates by a quarter point', 1, 6)
+    expect(resultOf(event('Federal Funds Rate'), [figures, words])).toBe(words)
+    expect(resultOf(event('Federal Funds Rate'), [figures])).toBeNull()
   })
 
   it('is nothing while no such headline has come, and for a release it has no words for', () => {

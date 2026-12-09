@@ -199,6 +199,26 @@ export const frontPageStandIn = (now: number = NOW): Record<string, StandIn> => 
 export const DECISION_AT = ct(9, 13, 0)
 export const STATEMENT_LINK = 'https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm'
 
+/**
+ * A wire in the minute after that decision, newest first as a feed lists them: the figures in the
+ * shape wires give them, one line from abroad, and a sentence of its own.
+ */
+const WIRE_LINES: Array<[secondsAfter: number, title: string]> = [
+  [40, 'Made-up Wire: Central bank chair to speak at the half hour'],
+  [9, 'Made-up Wire: German Exports MoM Actual -2.1% (Forecast 0.3%, Previous 2.0%)'],
+  [6, 'Made-up Wire: Fed Median Rate Forecast (Next Yr) Actual 3.375% (Forecast 3.375%, Previous 3.625%)'],
+  [5, 'Made-up Wire: US Interest Rate Decision Actual 3.75% (Forecast 3.75%, Previous 4%)']
+]
+
+/** The wire as the second required source would answer (the app takes "FinancialJuice:" off its titles; here the made-up name stays on). */
+export function wireStandIn(): Record<string, StandIn> {
+  const items = WIRE_LINES.map(
+    ([secondsAfter, title], index) =>
+      `<item><title>${title.replace('Made-up Wire:', 'FinancialJuice:')}</title><link>https://www.financialjuice.com/News/made-up-${index}</link><pubDate>${rssDate(DECISION_AT + secondsAfter * 1000)}</pubDate><description>${title}</description></item>`
+  ).join('')
+  return { 'financialjuice.com/feed': ok(`<?xml version="1.0"?><rss version="2.0"><channel><title>Made-up wire</title>${items}</channel></rss>`) }
+}
+
 export function decisionStandIns(): Record<string, StandIn> {
   const feed = `<?xml version="1.0"?><rss version="2.0"><channel><title>Made-up press releases</title><item><title>Federal Reserve issues FOMC statement</title><link>${STATEMENT_LINK}</link><pubDate>${rssDate(DECISION_AT)}</pubDate><description>Federal Reserve issues FOMC statement</description></item></channel></rss>`
   const statement =
