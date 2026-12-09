@@ -429,21 +429,24 @@ are and which way things lean. It keeps itself up to date while you look at it.
   jobs, geopolitics, trade, oil…) and by how fresh they are. A click opens the story in your
   browser.
 
-**Map** (top of the Bias view) opens the session map: candles from yesterday's day session until
-now with the six levels drawn across, a ring where a level was taken, and the levels as a list in
-price order with the last price in its place. **MES / MNQ** switches the contract.
+**Map** (top of the Bias view) opens the session map. It leads with the way onto your own chart
+(below), then shows candles from yesterday's day session until now with the six levels drawn
+across, a ring where a level was taken, and the levels as a list in price order with the last
+price in its place. **MES / MNQ** switches the contract.
 
-**The same six lines on your TradingView chart.** The map has **Copy indicator code**:
+**The same six lines on your TradingView chart.** No app can draw on a TradingView chart, so the
+lines get there as an indicator that you add once. The map has **Copy indicator code**:
 
 1. Copy the code.
-2. In TradingView open **Pine Editor** under the chart, replace what is there with the code, and
-   choose **Add to chart**.
-3. Save it. The chart has to show the overnight session (ETH), or Asia and London have no bars.
+2. In TradingView open **Pine Editor**, replace what is there with the code, and choose **Add to
+   chart**.
+3. Save it as Session Map. The chart has to show the overnight session (ETH), or Asia and London
+   have no bars.
 
-The indicator reads whatever symbol the chart shows, so switching the chart from MES to MNQ
-redraws it. Its settings hold the three time windows, the look of the lines, the labels and the
-price tags on the scale. (TradingView has no way for another app to draw on your chart, so an
-indicator is how the lines get there.)
+From then on your chart is marked every day without a click. The indicator reads whatever symbol
+the chart shows, so switching the chart from MES to MNQ redraws it. To hide or show the lines,
+click the eye beside **Session Map** on the chart. Its settings hold the three time windows, the
+look of the lines, the labels and the price tags on the scale.
 
 **How the levels are measured.** Every time is Chicago time and follows daylight saving. The
 trading day starts at 5:00 PM, when CME reopens. Previous day is yesterday's day session (8:30 AM

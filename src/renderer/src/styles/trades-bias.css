@@ -668,11 +668,45 @@
 .map-indicator {
   display: grid;
   gap: 8px;
-  justify-items: start;
-  margin-top: 4px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
   font-size: 13px;
+}
+.map-indicator-lead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.map-indicator-lead h2 {
+  color: var(--ink);
+  font-size: 14px;
+  letter-spacing: 0;
+}
+.map-indicator-lead > div {
+  display: grid;
+  gap: 3px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.map-indicator details {
+  display: grid;
+  gap: 6px;
+}
+.map-indicator summary {
+  width: fit-content;
+  color: var(--ink-soft);
+  font-size: 12px;
+  cursor: pointer;
+}
+.map-indicator details[open] summary {
+  margin-bottom: 6px;
+}
+.map-indicator details p {
+  margin-top: 6px;
+  color: var(--ink-faint);
+  font-size: 12px;
 }
 .map-indicator p,
 .map-indicator ol {

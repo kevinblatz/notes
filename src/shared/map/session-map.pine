@@ -113,26 +113,29 @@ type DayMap
 
 // Takes one minute of trading: its opening time, high and low, and the chart bar it belongs to.
 method feed(DayMap s, int t, float h, float l, int atBar) =>
+    Span daySpan  = s.day
+    Span asiaSpan = s.asia
+    Span lonSpan  = s.london
     int m = hour(t, TZ) * 60 + minute(t, TZ)
     int d = dayofmonth(t + DAY_SHIFT, TZ)
     if d != s.lastDay
         if s.lastDay != 0
             // A new trading day. The day that just ended becomes "previous day".
             // If it had no bars in the day session (a holiday), the older levels stay.
-            if not na(s.day.hi)
-                s.pdHi := s.day.hi
-                s.pdLo := s.day.lo
-                s.pdFrom := s.day.startBar
-            s.day.reset()
-            s.asia.reset()
-            s.london.reset()
+            if not na(daySpan.hi)
+                s.pdHi := daySpan.hi
+                s.pdLo := daySpan.lo
+                s.pdFrom := daySpan.startBar
+            daySpan.reset()
+            asiaSpan.reset()
+            lonSpan.reset()
         s.lastDay := d
     if pdFullDay or inWindow(m, dayA, dayB)
-        s.day.take(h, l, atBar)
+        daySpan.take(h, l, atBar)
     if inWindow(m, asiaA, asiaB)
-        s.asia.take(h, l, atBar)
+        asiaSpan.take(h, l, atBar)
     if inWindow(m, lonA, lonB)
-        s.london.take(h, l, atBar)
+        lonSpan.take(h, l, atBar)
     true
 
 var DayMap S = DayMap.new(Span.new(), Span.new(), Span.new())

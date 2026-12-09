@@ -182,6 +182,15 @@ test('MES or MNQ: the view and the map follow the contract he picks, and the ind
   await expect(bias(page)).toHaveAttribute('data-symbol', 'MES')
   await expect(sheet).toContainText('Chicago time. Previous day is the day session (8:30 AM to 4:00 PM), Asia is 7:00 to 11:00 PM, London is 1:00 to 4:00 AM.')
 
+  // What he came for is first in the sheet: the way onto his own TradingView chart, above the
+  // app's map, with the steps open until he has copied the code once.
+  const indicator = sheet.getByTestId('map-indicator')
+  await expect(indicator).toContainText('Put these lines on your TradingView chart')
+  await expect(sheet.getByTestId('indicator-steps')).toHaveAttribute('open', '')
+  await expect(indicator).toContainText('In TradingView open Pine Editor, replace what is there with the code, and choose Add to chart.')
+  await expect(indicator).toContainText('TradingView lets no other app draw on a chart')
+  expect((await indicator.boundingBox())!.y).toBeLessThan((await chart.boundingBox())!.y)
+
   // The indicator's code goes on the clipboard: the app's own file, whole.
   await app.evaluate(({ clipboard }) => clipboard.writeText('something else'))
   await sheet.getByTestId('copy-indicator').click()
@@ -196,6 +205,15 @@ test('MES or MNQ: the view and the map follow the contract he picks, and the ind
   await page.keyboard.press('Escape')
   await expect(sheet).toHaveCount(0)
   await expect(page.getByTestId('bias-map')).toBeFocused()
+
+  // Once the code has been copied the steps are folded away next time, one click from open.
+  await page.keyboard.press('Enter')
+  await expect(sheet.getByTestId('copy-indicator')).toHaveText('Copy indicator code')
+  await expect(sheet.getByTestId('indicator-steps')).not.toHaveAttribute('open', '')
+  await sheet.getByText('How to add it (one time, about a minute)').click()
+  await expect(sheet.getByTestId('indicator-steps')).toHaveAttribute('open', '')
+  await page.keyboard.press('Escape')
+  await expect(sheet).toHaveCount(0)
 
   // The contract he picked is the one the view opens on next time.
   await tabNotes(page).click()
