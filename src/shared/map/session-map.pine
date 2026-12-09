@@ -95,9 +95,9 @@ method reset(Span r) =>
     r.startBar := na
     true
 
-method take(Span r, float h, float l, int bar) =>
+method take(Span r, float h, float l, int atBar) =>
     if na(r.startBar)
-        r.startBar := bar
+        r.startBar := atBar
     r.hi := na(r.hi) ? h : math.max(r.hi, h)
     r.lo := na(r.lo) ? l : math.min(r.lo, l)
     true
@@ -112,7 +112,7 @@ type DayMap
     int   lastDay = 0
 
 // Takes one minute of trading: its opening time, high and low, and the chart bar it belongs to.
-method feed(DayMap s, int t, float h, float l, int bar) =>
+method feed(DayMap s, int t, float h, float l, int atBar) =>
     int m = hour(t, TZ) * 60 + minute(t, TZ)
     int d = dayofmonth(t + DAY_SHIFT, TZ)
     if d != s.lastDay
@@ -128,11 +128,11 @@ method feed(DayMap s, int t, float h, float l, int bar) =>
             s.london.reset()
         s.lastDay := d
     if pdFullDay or inWindow(m, dayA, dayB)
-        s.day.take(h, l, bar)
+        s.day.take(h, l, atBar)
     if inWindow(m, asiaA, asiaB)
-        s.asia.take(h, l, bar)
+        s.asia.take(h, l, atBar)
     if inWindow(m, lonA, lonB)
-        s.london.take(h, l, bar)
+        s.london.take(h, l, atBar)
     true
 
 var DayMap S = DayMap.new(Span.new(), Span.new(), Span.new())
@@ -157,15 +157,15 @@ if supported and recent
 // ----------------------------------------------------------------------------- Drawing
 
 type Mark
-    line  ln = na
-    label lb = na
+    line  ln
+    label lb
 
-method draw(Mark k, bool on, float y, int fromBar, string name, color col) =>
+method draw(Mark k, bool shown, float y, int fromBar, string name, color col) =>
     line.delete(k.ln)
     label.delete(k.lb)
     k.ln := na
     k.lb := na
-    if on and not na(y)
+    if shown and not na(y)
         int x1 = fullWidth or na(fromBar) ? bar_index - 1 : math.min(fromBar, bar_index - 1)
         k.ln := line.new(math.max(x1, bar_index - 9000, 0), y, bar_index, y, xloc = xloc.bar_index, extend = fullWidth ? extend.both : extend.right, color = col, style = lineStyleOf(lineStyleS), width = lineWidth)
         if showLabels
@@ -207,9 +207,9 @@ if barstate.islast
 
 // Price tags on the price scale, like the tag a hand-drawn horizontal line gets.
 // Nothing is drawn in the chart area by these.
-plot(showTags and showPd ? S.pdHi : na, "PDH", color = color.new(pdColor, 0), display = display.price_scale + display.data_window, editable = false)
-plot(showTags and showPd ? S.pdLo : na, "PDL", color = color.new(pdColor, 0), display = display.price_scale + display.data_window, editable = false)
-plot(showTags and showAsia ? S.asia.hi : na, "Asia High", color = color.new(asColor, 0), display = display.price_scale + display.data_window, editable = false)
-plot(showTags and showAsia ? S.asia.lo : na, "Asia Low", color = color.new(asColor, 0), display = display.price_scale + display.data_window, editable = false)
-plot(showTags and showLon ? S.london.hi : na, "London High", color = color.new(loColor, 0), display = display.price_scale + display.data_window, editable = false)
-plot(showTags and showLon ? S.london.lo : na, "London Low", color = color.new(loColor, 0), display = display.price_scale + display.data_window, editable = false)
+plot(showTags and showPd ? S.pdHi : na, "PDH", color = color.new(pdColor, 0), display = display.all - display.pane - display.status_line, editable = false)
+plot(showTags and showPd ? S.pdLo : na, "PDL", color = color.new(pdColor, 0), display = display.all - display.pane - display.status_line, editable = false)
+plot(showTags and showAsia ? S.asia.hi : na, "Asia High", color = color.new(asColor, 0), display = display.all - display.pane - display.status_line, editable = false)
+plot(showTags and showAsia ? S.asia.lo : na, "Asia Low", color = color.new(asColor, 0), display = display.all - display.pane - display.status_line, editable = false)
+plot(showTags and showLon ? S.london.hi : na, "London High", color = color.new(loColor, 0), display = display.all - display.pane - display.status_line, editable = false)
+plot(showTags and showLon ? S.london.lo : na, "London Low", color = color.new(loColor, 0), display = display.all - display.pane - display.status_line, editable = false)

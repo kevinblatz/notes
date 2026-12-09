@@ -2,7 +2,9 @@
 
 A quiet, spacious notepad for Windows that stays visible beside your chart. Click anywhere to
 write, paste a screenshot, and go back to an organised board of notes. Everything is stored on
-your computer: no account, no subscription, no network, no AI service.
+your computer: no account, no subscription, no AI service. One page goes online, and only while
+you look at it: the journal's **Bias** view reads public market pages (see below). Nothing of
+yours is sent anywhere.
 
 ## Install
 
@@ -400,6 +402,68 @@ and days as well as your notes.
 tab. On the Notes board, **Compact cards** (Settings, on by default) shows each note without its
 empty lines and cuts a long one with a fade until you open it.
 
+## The Bias view and the session map
+
+**Trades → Bias** is one page for the morning: what is due, what moved, where the session levels
+are and which way things lean. It keeps itself up to date while you look at it.
+
+- **The clock.** The date, Chicago time to the second, and where the day is (Asia session, London
+  session, New York morning, the daily break…).
+- **Next release.** The next high-impact US number, with a countdown.
+- **The lean.** Bullish, Bearish or Mixed for the contract you picked (**MES** or **MNQ**), with
+  every reason written out: the index against yesterday's close; price against yesterday's range
+  and the London and Asia ranges (above, below, inside, or took one side and came back); VIX; the
+  10-year yield; the dollar. Things to be careful about sit on their own lines: a high-impact
+  release within 90 minutes or just out, MES and MNQ disagreeing, VIX at 25 or more, old prices,
+  a closed market. It is a short list of fixed rules that you can read. It is not a prediction,
+  there are no percentages, and no AI is involved.
+- **Levels.** PDH and PDL, Asia High and Low, London High and Low: the price, when it was made,
+  and whether it has been taken since.
+- **Today.** The Forex Factory calendar for the day (every US release, and other countries'
+  high-impact ones), the high-impact releases left this week, and dates worth knowing: the
+  contract roll, market holidays and early closes, and "flat by 3:45 PM" for the Lucid accounts
+  in the last hour and a half.
+- **Markets.** MES, MNQ, oil, VIX, the 10-year yield, the dollar and gold: the last price, the
+  change since yesterday's close and a small line of the day.
+- **Headlines.** Ranked by how much they usually matter to index futures (the Fed, inflation,
+  jobs, geopolitics, trade, oil…) and by how fresh they are. A click opens the story in your
+  browser.
+
+**Map** (top of the Bias view) opens the session map: candles from yesterday's day session until
+now with the six levels drawn across, a ring where a level was taken, and the levels as a list in
+price order with the last price in its place. **MES / MNQ** switches the contract.
+
+**The same six lines on your TradingView chart.** The map has **Copy indicator code**:
+
+1. Copy the code.
+2. In TradingView open **Pine Editor** under the chart, replace what is there with the code, and
+   choose **Add to chart**.
+3. Save it. The chart has to show the overnight session (ETH), or Asia and London have no bars.
+
+The indicator reads whatever symbol the chart shows, so switching the chart from MES to MNQ
+redraws it. Its settings hold the three time windows, the look of the lines, the labels and the
+price tags on the scale. (TradingView has no way for another app to draw on your chart, so an
+indicator is how the lines get there.)
+
+**How the levels are measured.** Every time is Chicago time and follows daylight saving. The
+trading day starts at 5:00 PM, when CME reopens. Previous day is yesterday's day session (8:30 AM
+to 4:00 PM; the market is shut from 4:00 to 5:00, so "8:30 to 5:00" is the same thing), Asia is
+7:00 to 11:00 PM, London is 1:00 to 4:00 AM. A level counts as taken when a later bar trades
+through it. Levels are measured on 1-minute bars, in the app and in the indicator, so they are
+the same on any chart timeframe.
+
+**What goes online.** Only this view, only while it is on screen with **Live updates** on (the
+switch at its top; off means nothing is fetched). The app asks three kinds of public pages and
+nothing else: Forex Factory's weekly calendar (hourly), news feeds (investingLive, MarketWatch
+and the Federal Reserve's press releases, every 5 to 15 minutes) and Yahoo Finance's chart data for
+the seven markets (every one to three minutes). Nothing about you, your notes or your trades is
+sent; the requests carry no account and no cookies. If a source does not answer, the last numbers
+stay with their age beside them, and the foot of the page says which source is quiet and why.
+
+**Prices are delayed and unofficial.** They come from a free feed that can lag by ten minutes or
+more and can change or stop without notice. They are there for context and for the lean. Your
+TradingView chart is the real one: take entries, stops and exact levels from it.
+
 ## Backup and import
 
 Gear, then **Backup and import**.
@@ -490,11 +554,27 @@ Not verified by automation, so worth a look on your own machine:
   It only draws when it is sure; otherwise it says why and you set the scales by hand.
 - **Money figures on Windows.** They are set in Windows' own font for plain zeros; the tests run
   on Linux, where the app's own font stands in.
+- **The Bias view on a real connection.** Its rules are unit-tested on made-up data (Chicago time
+  through both clock changes, the 5:00 PM roll, each level against the bars in its window, no
+  level using a bar from the future, the calendar, the headline ranking, the lean, pacing and
+  backing off when a source says no), and the desktop tests drive the view with stand-in sources.
+  The session rules were also checked against real 1-minute ES bars. What was not possible: the
+  price feed refuses the machine this was built on, so its answers for these exact contract names
+  have not been seen live. If a tile stays empty on your computer, the foot of the page says why.
+- **The TradingView indicator.** It was proofread against TradingView's manual but has not been
+  run in TradingView. If Pine Editor shows an error when you add it, the red line of text is all
+  that is needed to fix it. Once it is on the chart, compare its six prices with the lines you
+  draw by hand on a day you know.
+- **Your own session times.** Asia (7:00 to 11:00 PM) and the previous day (the day session
+  rather than the whole day) are defaults; London (1:00 to 4:00 AM) matched your own chart. The
+  indicator's settings change all three; the app follows the defaults.
+- **The Lucid flat-by time.** 3:45 PM Chicago is what the page reminds you of. Check it against
+  your own plan's rules.
 
 Known limitations: the app is not code-signed (SmartScreen asks once); search does not read
 text inside screenshots; the journal reads Tradesyncer's "Orders history" export (other
 platforms' files are not read yet); a chart is read from its price and time labels, so a
-screenshot without them (cut off, or a chart of days rather than hours) is set by hand; there is no sync between computers (use Backup and import). The
+screenshot without them (cut off, or a chart of days rather than hours) is set by hand; there is no sync between computers (use Backup and import); the Bias view's prices are delayed and come from a free, unofficial feed, and its calendar shows what is expected and what came before, not the number as it comes out. The
 spelling checker knows US English (and accepts the common British spellings), and Organize tells
 what a sentence is about from the words in it, so now and then it may leave a stray where it was
 or move one you would have kept (one Ctrl + Z undoes it all).
