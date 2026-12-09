@@ -10,6 +10,7 @@
  * made up for the tests, except the owner's real note (tests/unit/trades/corpus.ts), typed as he wrote it.
  */
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
+import type { Entry } from '@shared/trades/types'
 import { REAL_NOTE } from '../unit/trades/corpus'
 import { expect, test } from './fixtures'
 import { collectConsoleErrors, copyImageToClipboard, makePng } from './helpers'
@@ -398,15 +399,27 @@ test('Enter with an empty box does nothing but leave it; words alone are saved a
   expect((await storedLog(app)).length).toBe(before)
 
   await hotkey(app, page)
-  await log(page, 'not much today, sat on my hands')
+  const words = 'not much today, sat on my hands'
+  await box(page).click()
+  await page.keyboard.insertText(words)
+  // Last time's accounts come along as a default only: no result on them, so they are in no figure.
+  // Looked at on the unsent words, which nothing reads: once Enter is pressed the reader is on its way.
+  await expect.poll(async () => (await storedDraft(app))?.data.legs.length ?? 0).toBeGreaterThan(0)
+  const unsent = (await storedDraft(app))!
+  expect(unsent.data.rawText).toBe(words)
+  expect(unsent.data.legs.every((leg) => leg.origin?.from === 'default' && leg.netCents === null)).toBe(true)
+  await page.keyboard.press('Enter')
+  await expect(status(page)).toHaveText('Saved to today')
+  await expect(box(page)).toHaveValue('')
   await expect(undoButton(page)).toBeVisible()
   await expect.poll(async () => (await storedLog(app)).length).toBe(before + 1)
-  const entry = (await storedLog(app)).find((item) => item.data.rawText === 'not much today, sat on my hands')!
+  const sent = async (): Promise<Entry | undefined> => (await storedLog(app)).find((item) => item.data.rawText === words)
+  // Read a moment after it is saved: words with no trade in them are on no account (spec 3.3), so
+  // the accounts that came along go again. Waited for, since the save and the reading are two steps.
+  await expect.poll(async () => (await sent())?.data.legs.length).toBe(0)
+  const entry = (await sent())!
   expect(entry.data.reader.applied).toEqual([])
-  expect(entry.data).toMatchObject({ kind: 'trade', day: FRIDAY, instrument: null, direction: null, r: null, outcome: null })
-  // Last time's accounts come along as a default only: no result on them, so they are in no figure.
-  expect(entry.data.legs.length).toBeGreaterThan(0)
-  expect(entry.data.legs.every((leg) => leg.origin?.from === 'default' && leg.netCents === null)).toBe(true)
+  expect(entry.data).toMatchObject({ kind: 'trade', day: FRIDAY, instrument: null, direction: null, r: null, outcome: null, contracts: null })
 })
 
 test('words with no trade in them, and a trade with no result yet: in the list they carry no mark, no money and never a 0', async () => {

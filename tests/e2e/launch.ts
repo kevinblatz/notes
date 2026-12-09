@@ -120,6 +120,13 @@ export async function launch(options: LaunchOptions = {}): Promise<Launched> {
   })
   running.add(app)
   app.on('close', () => running.delete(app))
+  // With a debugger attached, as these tests are, the app's main process prints this line while
+  // it ends and then waits until the debugger lets go of it. When it was printed tells a quit
+  // that hangs inside the app from one that hangs on its way out.
+  let debuggerLineAt: number | null = null
+  app.process().stderr?.on('data', (chunk: Buffer) => {
+    if (debuggerLineAt === null && chunk.includes('Waiting for the debugger to disconnect')) debuggerLineAt = Date.now()
+  })
   mainPids.set(app, await app.evaluate(() => process.pid))
   const page = await app.firstWindow()
   await page.waitForSelector('.app[data-ready="true"]')
@@ -146,7 +153,15 @@ export async function launch(options: LaunchOptions = {}): Promise<Launched> {
       await waitForExit(app, 45_000)
       mark('main process gone')
     } catch (error) {
-      // A real failure: Quit did not end the app. Clear it away so the next test starts clean.
+      // A real failure: Quit did not end the app. Say how far it got, then clear it away so the
+      // next test starts clean.
+      marks.push(debuggerLineAt === null ? 'never reached the end of its shutdown (no debugger line)' : `reached the end of its shutdown +${debuggerLineAt - started} ms (debugger line)`)
+      marks.push(page.isClosed() ? 'window closed' : 'window still open')
+      const answer = await Promise.race([
+        app.evaluate(() => 'main process still answers').catch(() => 'main process no longer answers'),
+        new Promise<string>((resolve) => setTimeout(() => resolve('main process silent for 3 s'), 3000))
+      ])
+      marks.push(answer)
       killTree(app)
       throw new Error(`${(error as Error).message} (${marks.join(', ')})`)
     }
