@@ -465,8 +465,9 @@ export function registerIpc(context: IpcContext): void {
   // The window names a contract and nothing else: no address ever crosses over.
   handle(IPC.bias, (payload) => context.bias.snapshot(zBias.parse(payload)))
   // The indicator's code is the app's own file: nothing the window sends reaches the clipboard.
+  // (A Windows checkout may hold the file with CRLF line ends; the clipboard always gets plain ones.)
   handle(IPC.copyIndicator, () => {
-    clipboard.writeText(sessionMapPine)
+    clipboard.writeText(sessionMapPine.replace(/\r\n/g, '\n'))
   })
 
   handle(IPC.openDataFolder, async () => (await shell.openPath(library.dataDir)) === '')
