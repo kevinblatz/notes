@@ -188,6 +188,9 @@ describe('a preview of a release that is out', () => {
     // Written after the release: whatever its words, it knows the result.
     expect(isPreview(story('Fed raises rates; markets await Powell', 10), out)).toBe(false)
     expect(isPreview({ title: 'Investors await the Fed decision', at: out[0]!.at }, out)).toBe(false)
+    // A wire's clock can run a little ahead: a line from the release's last minute is on the result's side, one from before it is not.
+    expect(isPreview({ title: 'Fed raises rates; Powell due at the half hour', at: out[0]!.at - 20_000 }, out)).toBe(false)
+    expect(isPreview({ title: 'Fed decision due in two minutes', at: out[0]!.at - 2 * MINUTE_MS }, out)).toBe(true)
     // Written before it, in words of waiting, about something else.
     expect(isPreview(story('Oil climbs ahead of the producers meeting', 70), out)).toBe(false)
     // Written before it and about rates, with nothing waited for; the words of a result are not words of waiting.

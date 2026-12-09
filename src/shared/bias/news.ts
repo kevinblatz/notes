@@ -446,13 +446,17 @@ export interface PassedRelease {
 const WAITING =
   /\b(awaits?|awaiting|awaited|ahead of|before|braces?|bracing|looms?|looming|nears?|nearing|approach(es|ing)?|on deck|on tap|countdown|preview|what to (expect|watch|know)|things to (watch|know)|to watch|eyes?|eyeing|in focus|seen|expects?|expecting|expected to|set to|poised|about to|likely|will|could|might|due|wait(s|ing)? for|(week|day) ahead|decision day)\b/i
 
+/** A wire's clock can run a little ahead of the calendar's: a line stamped inside the release's last minute may be the result. */
+const CLOCK_GRACE_MS = 60_000
+
 /**
  * Written before a release that is now out, about that release, in words of waiting ("investors
- * await the Fed"): old news the moment the release is out.
+ * await the Fed"): old news the moment the release is out. Anything from the release's last
+ * minute on is taken for the result's side of the line, the same minute `resultOf` allows.
  */
 export function isPreview(headline: Pick<Headline, 'title' | 'at'>, passed: readonly PassedRelease[]): boolean {
   if (passed.length === 0 || !WAITING.test(headline.title)) return false
-  return passed.some((release) => headline.at < release.at && release.about.test(headline.title))
+  return passed.some((release) => headline.at < release.at - CLOCK_GRACE_MS && release.about.test(headline.title))
 }
 
 /** How far back a story can be from: what `passed` needs to cover. */
