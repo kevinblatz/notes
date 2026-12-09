@@ -26,6 +26,8 @@ import { lookUpWindowGeometry, windowGeometryStatus } from './windowGeometry'
 import { WindowManager, type ShowMode } from './windowManager'
 
 const isTest = process.env.TRADING_NOTES_TEST === '1'
+/** Starts the line an error during Quit is written down with (the desktop tests look for it). */
+const QUIT_ERROR_MARK = '[trading-notes] error while quitting:'
 
 // Notes live under the per-user app data folder. A development run uses its own folder so it
 // can never touch real notes; tests point at a throwaway directory.
@@ -51,6 +53,16 @@ async function main(): Promise<void> {
   let quitConfirmed = false
   let quitInProgress = false
 
+  // An error nothing caught gets an error box that waits for a click (Electron's own, word for
+  // word, were this listener not here). Once Quit has begun nobody can see or answer that box,
+  // and the app would wait on it for good, still holding the single-instance lock. So from then
+  // on such an error is only written down, and the quit goes on.
+  process.on('uncaughtException', (error) => {
+    const stack = error instanceof Error ? (error.stack ?? `${error.name}: ${error.message}`) : String(error)
+    if (quitInProgress) console.error(`${QUIT_ERROR_MARK} ${stack}`)
+    else dialog.showErrorBox('A JavaScript error occurred in the main process', `Uncaught Exception:\n${stack}`)
+  })
+
   app.on('second-instance', () => windows?.show(true))
   // Staying in the tray with no visible window is the normal resting state.
   app.on('window-all-closed', () => undefined)
@@ -68,6 +80,12 @@ async function main(): Promise<void> {
     return
   }
   const lib = library
+  // The database closes last of all: "quit" comes once every window is gone (after app.exit
+  // too). It used to close before the window did, and a closing window still has things to say
+  // (the pointer left it, it lost the keyboard), each of which looks up a setting. On a slow
+  // machine one of them came after the database had closed: an error nothing caught, whose
+  // error box nobody saw, and the app never ended.
+  app.on('quit', () => lib.close())
 
   // Work out whether the last run ended cleanly, then mark this run as in progress.
   const stored = lib.getSession()
@@ -128,7 +146,7 @@ async function main(): Promise<void> {
   const quit = async (): Promise<void> => {
     if (quitInProgress) return
     quitInProgress = true
-    // Give the window a moment to write the edit in progress before the database closes.
+    // Give the window a moment to write the edit in progress.
     const outcome = (await windows?.requestFlush(2500)) ?? 'unavailable'
     if (outcome === 'failed') {
       // The note could not be written. Never drop it silently: bring the notes forward and ask.
@@ -164,12 +182,11 @@ async function main(): Promise<void> {
     shortcuts.dispose()
     candles.dispose()
     tray?.destroy()
-    lib.close()
     quitConfirmed = true
     app.quit()
-    // Everything is written and the database is closed. If a window or a helper process still
-    // keeps the app from ending (seen now and then on a slow Windows machine), end it anyway: a
-    // quit must never leave a process behind that holds the single-instance lock. The timer is
+    // Everything is written (the database closes when "quit" comes). If a window or a helper
+    // process still keeps the app from ending (seen now and then on a slow Windows machine), end
+    // it anyway: a quit must never leave a process behind that holds the single-instance lock. The timer is
     // kept referenced: in Electron's main process an unreferenced timer may never be woken for
     // (libuv then has nothing it waits on), which is how a quit was still seen hanging after 45 s.
     // Electron ends the process on quit whatever timers are pending, so this one never delays it.

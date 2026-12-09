@@ -346,6 +346,72 @@ test('quitting while typing keeps the text', async () => {
   await expect(ctx.page.locator('.notice')).toHaveCount(0)
 })
 
+test('the pointer leaving the page while Quit closes the window does not keep the app from ending', async () => {
+  let ctx = await start({ size: { width: 960, height: 1000 } })
+  const { app, page } = ctx
+  await openDraft(page, 'Typed before a slow quit')
+  // Quit asks the window to close, and the window goes a moment later. On a slow machine that
+  // moment is long enough for the page to say the pointer has left it. Here the moment is made
+  // to last: the window's first close is refused, and the page's reports are counted as they come.
+  interface Counting {
+    windows: { reportPointer: (source: string, inside: boolean) => void }
+    library: { getPreferences: () => unknown }
+    pointerReports: number
+  }
+  await app.evaluate(({ app: electronApp, BrowserWindow }) => {
+    const handle = (globalThis as unknown as { __tnTest: Counting }).__tnTest
+    const report = handle.windows.reportPointer.bind(handle.windows)
+    handle.pointerReports = 0
+    handle.windows.reportPointer = (source, inside) => {
+      handle.pointerReports += 1
+      report(source, inside)
+    }
+    BrowserWindow.getAllWindows()[0]!.once('close', (event) => event.preventDefault())
+    // The last thing the app does (after its own part of it): say whether the database still answers.
+    electronApp.on('quit', () => {
+      let database = 'still open'
+      try {
+        handle.library.getPreferences()
+      } catch {
+        database = 'closed'
+      }
+      console.error(`[test] at the end the database is ${database}`)
+    })
+  })
+  let said = ''
+  app.process().stderr?.on('data', (chunk: Buffer) => {
+    said += chunk.toString()
+  })
+  await app.evaluate(() => (globalThis as unknown as { __tnTest: TestHandle }).__tnTest.quit())
+  // The app has done all of its quitting but for the window, and the page reports the pointer
+  // coming and going, as it does by itself.
+  const answer = await Promise.race([
+    (async () => {
+      await page.evaluate(() => {
+        const { tn } = window as unknown as { tn: { reportPointer: (inside: boolean) => void } }
+        tn.reportPointer(true)
+        tn.reportPointer(false)
+      })
+      while ((await app.evaluate(() => (globalThis as unknown as { __tnTest: Counting }).__tnTest.pointerReports)) < 2) {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      return 'both reports taken'
+    })(),
+    new Promise<string>((resolve) => setTimeout(() => resolve('the main process stopped answering'), 10_000))
+  ])
+  // Before, the database was closed by now, each report was an error nothing caught, and the
+  // error box for it (which nobody could see) held the main process for good.
+  expect(answer).toBe('both reports taken')
+  // Now the window may go, and the app ends (with nothing written down as an error on the way).
+  void app.evaluate(({ app: electronApp }) => electronApp.quit()).catch(() => undefined)
+  await stop(ctx)
+  // The database stayed open for as long as the window was there, and was closed by the app at the very end.
+  expect(said).toContain('[test] at the end the database is closed')
+  ctx = await start({ dataDir: ctx.dataDir })
+  expect((await storedNotes(ctx.app)).map((n) => n.plainText)).toEqual(['Typed before a slow quit'])
+  await expect(ctx.page.locator('.notice')).toHaveCount(0)
+})
+
 test('after an unclean exit the app reopens the note that was open, with a recovery notice', async () => {
   const first = await start({ size: { width: 960, height: 1000 } })
   await openDraft(first.page, 'Saved before the crash')

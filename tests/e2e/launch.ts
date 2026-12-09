@@ -29,6 +29,9 @@ export function removeDataDir(dir: string): void {
 
 const mainPids = new WeakMap<ElectronApplication, number>()
 
+/** What the app starts the line with when it writes down an error that came up during Quit. */
+const QUIT_ERROR_MARK = '[trading-notes] error while quitting:'
+
 /**
  * End the app the hard way, as a crash or a power cut would. On Windows the process handle
  * Playwright holds is a shell wrapper, so the app's own main process is killed by its PID.
@@ -124,8 +127,12 @@ export async function launch(options: LaunchOptions = {}): Promise<Launched> {
   // it ends and then waits until the debugger lets go of it. When it was printed tells a quit
   // that hangs inside the app from one that hangs on its way out.
   let debuggerLineAt: number | null = null
+  // Everything the main process says on its error output. An error that nothing catches while
+  // the app quits is written there, after QUIT_ERROR_MARK (see src/main/index.ts).
+  let said = ''
   app.process().stderr?.on('data', (chunk: Buffer) => {
-    if (debuggerLineAt === null && chunk.includes('Waiting for the debugger to disconnect')) debuggerLineAt = Date.now()
+    said += chunk.toString()
+    if (debuggerLineAt === null && said.includes('Waiting for the debugger to disconnect')) debuggerLineAt = Date.now()
   })
   mainPids.set(app, await app.evaluate(() => process.pid))
   const page = await app.firstWindow()
@@ -175,6 +182,10 @@ export async function launch(options: LaunchOptions = {}): Promise<Launched> {
     } else if (Date.now() - started > 15_000) {
       console.warn(`[launch] a slow quit: ${marks.join(', ')}`)
     }
+    // The app has ended; whether it ended cleanly is another matter. An error on the way is a
+    // fault of its own, even though it no longer keeps the app from ending.
+    const fault = said.indexOf(QUIT_ERROR_MARK)
+    if (fault >= 0) throw new Error(`The app quit, but with an error on the way: ${said.slice(fault + QUIT_ERROR_MARK.length, fault + 1200).trim()}`)
   }
   return { app, page, dataDir, quit }
 }
