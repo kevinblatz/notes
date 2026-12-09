@@ -638,11 +638,9 @@ test('1280, 680 and 420 px: no sideways scroll on the doors, the player or compa
 
 test('keyboard only: a door by Tab and Enter, the answers by keys, Space, → on to the next, Esc back', async () => {
   const { app, page, extraId } = await withSample({ width: 960, height: 900 })
-  // End goes to the strip's last tab, which is Bias since 0.4.0; Study is one to its left.
+  // End goes to the strip's last tab: Study, now that the market page is a tab of its own (News).
   await page.getByTestId('trades-tab-log').focus()
   await page.keyboard.press('End')
-  await expect(page.getByTestId('trades-tab-bias')).toBeFocused()
-  await page.keyboard.press('ArrowLeft')
   await expect(page.getByTestId('trades-tab-study')).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.getByTestId('study')).toBeVisible()

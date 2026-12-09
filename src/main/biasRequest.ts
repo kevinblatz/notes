@@ -16,8 +16,20 @@ const PARTITION = 'bias-sources'
 const MAX_BYTES = 6_000_000
 const ACCEPT = 'application/json, application/rss+xml, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.5'
 
+let prepared: Session | null = null
+
+/**
+ * The session every request here is made in. A new session starts with Chromium's own spelling
+ * checker on, and on Linux and macOS that checker fetches a dictionary: it is switched off here
+ * as it is for the window's session, so this session makes the requests below and no others.
+ */
 export function biasSession(): Session {
-  return session.fromPartition(PARTITION)
+  if (!prepared) {
+    prepared = session.fromPartition(PARTITION)
+    prepared.setSpellCheckerEnabled(false)
+    if (process.platform !== 'darwin') prepared.setSpellCheckerLanguages([])
+  }
+  return prepared
 }
 
 function named(name: string, message: string): Error {

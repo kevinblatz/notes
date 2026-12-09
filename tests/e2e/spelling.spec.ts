@@ -895,6 +895,13 @@ test('the app makes no network requests: Chromium’s own spelling checker downl
     enabled: false,
     languages: []
   })
+  // The News tab's requests are made in a session of their own, and that one is no different.
+  expect(
+    await app.evaluate(({ session }) => {
+      const news = session.fromPartition('bias-sources')
+      return { enabled: news.isSpellCheckerEnabled(), languages: news.getSpellCheckerLanguages() }
+    })
+  ).toEqual({ enabled: false, languages: [] })
   await newNote(page)
   await page.keyboard.type('teh displacment was clean')
   await page.keyboard.press('Control+Shift+O')
