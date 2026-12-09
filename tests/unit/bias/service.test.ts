@@ -156,6 +156,23 @@ describe('the Bias view\'s fetching', () => {
     expect(source(back, 'prices').at).toBe(clock.now)
   })
 
+  it('counts prices refused in the same turn once: a first open that is refused waits two minutes, not half an hour', async () => {
+    const answers: Record<string, Fetched | Error> = standIns()
+    for (const key of Object.keys(answers)) if (key.startsWith('chart/')) answers[key] = { status: 429, body: '' }
+    const { service, asked, clock } = world({ answers })
+    const refused = await service.snapshot({ symbol: 'MES', mode: 'fresh' })
+    // The contract on the map and the six other tiles were all asked, and all refused.
+    expect(prices(asked)).toHaveLength(7)
+    expect(source(refused, 'prices').error).toBe('is limiting requests; trying again in a few minutes')
+    const before = asked.length
+    clock.now += 2 * MINUTE_MS - 1000
+    await service.snapshot({ symbol: 'MES', mode: 'fresh' })
+    expect(prices(asked.slice(before))).toEqual([])
+    clock.now += 2000
+    await service.snapshot({ symbol: 'MES', mode: 'fresh' })
+    expect(prices(asked.slice(before))).toContain('MES=F?interval=1m')
+  })
+
   it('falls back to the full-size contract when the micro has no data, and says so', async () => {
     const answers: Record<string, Fetched | Error> = standIns()
     answers[`chart/${encodeURIComponent('MES=F')}`] = { status: 404, body: '' }

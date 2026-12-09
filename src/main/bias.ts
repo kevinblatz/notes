@@ -233,11 +233,13 @@ export class BiasService {
         }
   }
 
-  /** The price feed said "too many requests": every price waits. */
+  /** The price feed said "too many requests": every price waits. Several prices refused in the same turn count once. */
   private coolDown(): void {
+    const now = this.options.now()
+    if (now < this.pricesFrom) return
     const minutes = COOLDOWN_STEPS_MIN[Math.min(this.cooldowns, COOLDOWN_STEPS_MIN.length - 1)]!
     this.cooldowns++
-    this.pricesFrom = this.options.now() + minutes * MINUTE_MS
+    this.pricesFrom = now + minutes * MINUTE_MS
   }
 
   private async loadBars(name: string, def: PriceDef, interval: '1m' | '5m'): Promise<void> {
