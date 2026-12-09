@@ -43,7 +43,7 @@ int    lineWidth  = input.int(1, "Line width", minval = 1, maxval = 4, group = G
 string lineStyleS = input.string("Solid", "Line style", options = ["Solid", "Dashed", "Dotted"], group = G_STY)
 bool   showLabels = input.bool(true, "Labels", group = G_STY, inline = "lb")
 string labelSizeS = input.string("Small", "", options = ["Tiny", "Small", "Normal"], group = G_STY, inline = "lb")
-int    labelBack  = input.int(40, "Label position (bars left of the latest bar)", minval = -200, maxval = 2000, group = G_STY, tooltip = "A negative number puts the labels to the right of the latest bar.")
+int    labelBack  = input.int(-3, "Label position (negative = right of the newest candle, positive = left of it)", minval = -200, maxval = 2000, group = G_STY, tooltip = "-3 puts the labels in the empty space three bars to the right of the newest candle: they move along with it and never cover a candle. A positive number puts them that many bars to the left of it, over the chart.")
 bool   labelPrice = input.bool(false, "Show the price in each label", group = G_STY)
 bool   showTags   = input.bool(true, "Price tags on the price scale", group = G_STY)
 
@@ -72,6 +72,36 @@ labelSizeOf(string s) =>
         "Tiny" => size.tiny
         "Normal" => size.normal
         => size.small
+
+// Where the words sit beside their line. Right of the newest candle they start at the anchor and
+// run on to the right; left of it they are centred on the anchor.
+labelStyleOf(bool rightSide, bool above) =>
+    rightSide ? (above ? label.style_label_lower_left : label.style_label_upper_left) : (above ? label.style_label_down : label.style_label_up)
+
+// The distance from the highest of the levels to the lowest (0 when there are none).
+spanOf(array<float> levels) =>
+    float hiV = na
+    float loV = na
+    for v in levels
+        if not na(v)
+            hiV := na(hiV) ? v : math.max(hiV, v)
+            loV := na(loV) ? v : math.min(loV, v)
+    na(hiV) ? 0.0 : hiV - loV
+
+// True when the words of level `i` should sit above its line instead of under it: another line is
+// close underneath, and none is as close above. Two lines at one price take a side each.
+wordsAbove(int i, array<float> levels, float near) =>
+    float y = array.get(levels, i)
+    float under = na
+    float over = na
+    if not na(y)
+        for [j, v] in levels
+            if j != i and not na(v)
+                if v < y or (v == y and j > i)
+                    under := na(under) ? y - v : math.min(under, y - v)
+                else
+                    over := na(over) ? v - y : math.min(over, v - y)
+    not na(under) and under <= near and (na(over) or over > under)
 
 var int dayA  = sessStart(daySess)
 var int dayB  = sessEnd(daySess)
@@ -163,7 +193,7 @@ type Mark
     line  ln
     label lb
 
-method draw(Mark k, bool shown, float y, int fromBar, string name, color col) =>
+method draw(Mark k, bool shown, float y, int fromBar, string name, color col, bool above) =>
     line.delete(k.ln)
     label.delete(k.lb)
     k.ln := na
@@ -173,7 +203,7 @@ method draw(Mark k, bool shown, float y, int fromBar, string name, color col) =>
         k.ln := line.new(math.max(x1, bar_index - 9000, 0), y, bar_index, y, xloc = xloc.bar_index, extend = fullWidth ? extend.both : extend.right, color = col, style = lineStyleOf(lineStyleS), width = lineWidth)
         if showLabels
             string txt = labelPrice ? name + "  " + str.tostring(y, format.mintick) : name
-            k.lb := label.new(math.max(bar_index - labelBack, 0), y, txt, xloc = xloc.bar_index, yloc = yloc.price, color = color.new(col, 100), style = label.style_label_up, textcolor = col, size = labelSizeOf(labelSizeS))
+            k.lb := label.new(math.max(bar_index - labelBack, 0), y, txt, xloc = xloc.bar_index, yloc = yloc.price, color = color.new(col, 100), style = labelStyleOf(labelBack < 0, above), textcolor = col, size = labelSizeOf(labelSizeS))
     true
 
 var Mark mPdh = Mark.new()
@@ -185,12 +215,16 @@ var Mark mLoL = Mark.new()
 var table note = na
 
 if barstate.islast
-    mPdh.draw(showPd, S.pdHi, S.pdFrom, "PDH", pdColor)
-    mPdl.draw(showPd, S.pdLo, S.pdFrom, "PDL", pdColor)
-    mAsH.draw(showAsia, S.asia.hi, S.asia.startBar, "Asia High", asColor)
-    mAsL.draw(showAsia, S.asia.lo, S.asia.startBar, "Asia Low", asColor)
-    mLoH.draw(showLon, S.london.hi, S.london.startBar, "London High", loColor)
-    mLoL.draw(showLon, S.london.lo, S.london.startBar, "London Low", loColor)
+    // Two lines that are close together put their words on opposite sides, so neither line runs
+    // through the other's words. "Close" is 6% of the distance from the highest level to the lowest.
+    array<float> levels = array.from(showPd ? S.pdHi : na, showPd ? S.pdLo : na, showAsia ? S.asia.hi : na, showAsia ? S.asia.lo : na, showLon ? S.london.hi : na, showLon ? S.london.lo : na)
+    float near = math.max(spanOf(levels) * 0.06, syminfo.mintick * 8)
+    mPdh.draw(showPd, S.pdHi, S.pdFrom, "PDH", pdColor, wordsAbove(0, levels, near))
+    mPdl.draw(showPd, S.pdLo, S.pdFrom, "PDL", pdColor, wordsAbove(1, levels, near))
+    mAsH.draw(showAsia, S.asia.hi, S.asia.startBar, "Asia High", asColor, wordsAbove(2, levels, near))
+    mAsL.draw(showAsia, S.asia.lo, S.asia.startBar, "Asia Low", asColor, wordsAbove(3, levels, near))
+    mLoH.draw(showLon, S.london.hi, S.london.startBar, "London High", loColor, wordsAbove(4, levels, near))
+    mLoL.draw(showLon, S.london.lo, S.london.startBar, "London Low", loColor, wordsAbove(5, levels, near))
 
     // A short note when the chart cannot give these levels.
     int nowM = hour(time, TZ) * 60 + minute(time, TZ)

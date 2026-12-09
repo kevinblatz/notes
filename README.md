@@ -445,8 +445,10 @@ lines get there as an indicator that you add once. The map has **Copy indicator 
 
 From then on your chart is marked every day without a click. The indicator reads whatever symbol
 the chart shows, so switching the chart from MES to MNQ redraws it. To hide or show the lines,
-click the eye beside **Session Map** on the chart. Its settings hold the three time windows, the
-look of the lines, the labels and the price tags on the scale.
+click the eye beside **Session Map** on the chart. The name of each line sits in the empty space
+to the right of the newest candle and moves along with it, so it never covers a candle; two lines
+that are close together put their names on opposite sides. Its settings hold the three time
+windows, the look of the lines, where the names sit and the price tags on the scale.
 
 **How the levels are measured.** Every time is Chicago time and follows daylight saving. The
 trading day starts at 5:00 PM, when CME reopens. Previous day is yesterday's day session (8:30 AM
@@ -564,10 +566,12 @@ Not verified by automation, so worth a look on your own machine:
   The session rules were also checked against real 1-minute ES bars. What was not possible: the
   price feed refuses the machine this was built on, so its answers for these exact contract names
   have not been seen live. If a tile stays empty on your computer, the foot of the page says why.
-- **The TradingView indicator.** It was proofread against TradingView's manual but has not been
-  run in TradingView. If Pine Editor shows an error when you add it, the red line of text is all
-  that is needed to fix it. Once it is on the chart, compare its six prices with the lines you
-  draw by hand on a day you know.
+- **The TradingView indicator.** It runs on your own MES chart, where the previous-day low and
+  the Asia high and low sat on the right candles. The previous-day high and London's two lines
+  were not on screen that evening, so compare those with the lines you draw by hand on a day you
+  know. The newest change (the names to the right of the newest candle, and on opposite sides
+  for close lines) was proofread against TradingView's manual but has not been run there. If Pine
+  Editor shows an error when you paste it, the red line of text is all that is needed to fix it.
 - **Your own session times.** Asia (7:00 to 11:00 PM) and the previous day (the day session
   rather than the whole day) are defaults; London (1:00 to 4:00 AM) matched your own chart. The
   indicator's settings change all three; the app follows the defaults.

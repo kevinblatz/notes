@@ -48,6 +48,14 @@ describe('the TradingView indicator', () => {
     expect(DEFAULT_RULES.fullDay).toBe(false)
   })
 
+  it('puts the words right of the newest candle unless he asks otherwise, and close lines on opposite sides', () => {
+    // A negative label position is to the right, in the empty space where no candle prints.
+    const found = /int\s+labelBack\s*= input\.int\((-?\d+),/.exec(code)
+    expect(Number(found?.[1])).toBeLessThan(0)
+    expect(code).toContain('style = labelStyleOf(labelBack < 0, above)')
+    for (const index of [0, 1, 2, 3, 4, 5]) expect(code).toContain(`wordsAbove(${index}, levels, near))`)
+  })
+
   it('has no tabs and no line that needs wrapping: Pine reads indentation in fours', () => {
     expect(code).not.toContain('\t')
     for (const line of code.split('\n')) expect((line.length - line.trimStart().length) % 4, line).toBe(0)
