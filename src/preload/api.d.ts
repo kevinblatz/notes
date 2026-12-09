@@ -1,3 +1,4 @@
+import type { BiasRequest, BiasSnapshot } from '@shared/bias/types'
 import type { HotkeyId } from '@shared/hotkeys'
 import type { ImportFileInfo, WindowAction } from '@shared/ipc'
 import type { CreateEntryInput, Entry, JournalConfig, JournalSnapshot, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
@@ -89,6 +90,13 @@ export interface TnApi {
   /** Write CSV text to a file the user picks in a save dialog. Rejects when the file cannot be written. */
   exportJournalCsv(text: string, suggestedName: string): Promise<CsvExportResult>
   openExternal(url: string): Promise<boolean>
+  /**
+   * The Bias view's snapshot for a contract. 'fresh' fetches whatever is due first (the only
+   * request that goes online); 'cached' answers at once from what was last fetched.
+   */
+  bias(request: BiasRequest): Promise<BiasSnapshot>
+  /** Put the Session Map indicator's code (for TradingView's Pine Editor) on the clipboard. */
+  copyIndicator(): Promise<void>
   openDataFolder(): Promise<boolean>
   showInFolder(path: string): Promise<void>
   edit(command: EditCommand): Promise<void>

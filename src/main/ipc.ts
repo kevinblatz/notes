@@ -10,6 +10,7 @@ import { isValidAccelerator } from '@shared/accelerator'
 import { isOpenableExternalUrl } from '@shared/content'
 import { bindingsFromPreferences, HOTKEY_IDS, preferencesFromBindings } from '@shared/hotkeys'
 import { IPC } from '@shared/ipc'
+import sessionMapPine from '@shared/map/session-map.pine?raw'
 import { MAX_USER_WORD_LENGTH, MAX_USER_WORDS } from '@shared/preferences'
 import { MAX_CONTRACTS } from '@shared/risk'
 import type { CreateEntryInput, EntryData, JournalSnapshot, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
@@ -31,6 +32,7 @@ import type {
   Snapshot
 } from '@shared/types'
 import { autostartSupported } from './autostart'
+import type { BiasService } from './bias'
 import type { HotkeyController } from './hotkeys'
 import { ImportFiles } from './importFiles'
 import type { ShortcutManager } from './shortcut'
@@ -68,6 +70,7 @@ const zImage = z.object({
 })
 const zWindowAction = z.enum(['hide', 'minimize', 'toggle-maximize', 'quit', 'dock-left', 'dock-right'])
 const zEdit = z.enum(['cut', 'copy', 'paste', 'pastePlain', 'selectAll', 'undo', 'redo'])
+const zBias = z.object({ symbol: z.enum(['MES', 'MNQ']), mode: z.enum(['cached', 'fresh']) }).strict()
 const zImport = z.object({ token: z.string().max(100), mode: z.enum(['merge', 'replace']) })
 const zPointer = z.boolean()
 // Any finite number is accepted and then held to the allowed range by the window manager.
@@ -119,6 +122,8 @@ export interface IpcContext {
   quit: () => void
   /** The window reports whether the open note holds writing that is not stored yet. */
   setUnsaved: (unsaved: boolean) => void
+  /** The Bias view's sources: the only part of the app that goes online. */
+  bias: BiasService
   /** Test-only switches; all false in normal use. */
   testHooks: { failSaves: boolean; quitChoice: 'ask' | 'keep' | 'quit'; clockOffsetMs: number }
 }
@@ -455,6 +460,13 @@ export function registerIpc(context: IpcContext): void {
     if (!isOpenableExternalUrl(payload)) return false
     await shell.openExternal(payload)
     return true
+  })
+
+  // The window names a contract and nothing else: no address ever crosses over.
+  handle(IPC.bias, (payload) => context.bias.snapshot(zBias.parse(payload)))
+  // The indicator's code is the app's own file: nothing the window sends reaches the clipboard.
+  handle(IPC.copyIndicator, () => {
+    clipboard.writeText(sessionMapPine)
   })
 
   handle(IPC.openDataFolder, async () => (await shell.openPath(library.dataDir)) === '')

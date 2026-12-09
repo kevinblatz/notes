@@ -38,6 +38,10 @@ export const IPC = {
   /** The text of one of them, by the id the listing gave. */
   readImportFile: 'tn:import:read',
   openExternal: 'tn:open-external',
+  /** The Bias view's snapshot: the one request that makes the app go online. */
+  bias: 'tn:bias',
+  /** Put the TradingView indicator's code on the clipboard. Takes nothing: the code is the app's own. */
+  copyIndicator: 'tn:bias:copy-indicator',
   openDataFolder: 'tn:open-data-folder',
   showInFolder: 'tn:show-in-folder',
   edit: 'tn:edit',

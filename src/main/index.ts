@@ -4,7 +4,7 @@
  */
 import { appendFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, desktopCapturer, dialog, nativeImage, powerMonitor, screen, session } from 'electron'
+import { app, desktopCapturer, dialog, nativeImage, net, powerMonitor, screen, session } from 'electron'
 import { bindingsFromPreferences, HOTKEY_IDS, type HotkeyId } from '@shared/hotkeys'
 import type { WindowGeometry } from '@shared/pageCrop'
 import type { Preferences, SessionInfo } from '@shared/types'
@@ -12,6 +12,7 @@ import appIcon from '../../resources/icon.png?asset'
 import trayIco from '../../resources/tray.ico?asset'
 import trayPng from '../../resources/tray.png?asset'
 import { applyAutostart, AUTOSTART_ARG, readAutostart } from './autostart'
+import { BiasService, type FetchText } from './bias'
 import { CandleClock } from './candleClock'
 import { HotkeyController } from './hotkeys'
 import { foregroundStatus } from './foreground'
@@ -87,7 +88,8 @@ async function main(): Promise<void> {
   session.defaultSession.setPermissionCheckHandler(() => false)
   // The app has its own spelling checker (src/shared/spelling.ts). Chromium's is switched off
   // for the whole session, not only in the page (webPreferences.spellcheck), and given no
-  // languages, so it never downloads a dictionary: the app makes no network requests.
+  // languages, so it never downloads a dictionary. The only requests the app makes are the Bias
+  // view's (src/main/bias.ts), to a fixed list of public addresses, while that view is showing.
   session.defaultSession.setSpellCheckerEnabled(false)
   if (process.platform !== 'darwin') session.defaultSession.setSpellCheckerLanguages([])
   handleAttachmentRequests(lib)
@@ -112,7 +114,15 @@ async function main(): Promise<void> {
     windowGeometry: Record<string, WindowGeometry> | null
     /** The size the last window pictures were asked for at (set by the stand-in sources). */
     lastWindowThumbnailSize: { width: number; height: number } | null
-  } = { failSaves: false, quitChoice: 'ask', clockOffsetMs: 0, desktopSources: null, captureError: null, windowGeometry: null, lastWindowThumbnailSize: null }
+    /**
+     * Stand-ins for the Bias view's sources, by a piece of the address (the first that the address
+     * contains answers). Under test nothing is ever fetched: an address with no stand-in fails as
+     * if there were no connection.
+     */
+    biasResponses: Record<string, { status: number; body: string }> | null
+    /** The addresses the Bias view asked for, in order. */
+    biasAsked: string[]
+  } = { failSaves: false, quitChoice: 'ask', clockOffsetMs: 0, desktopSources: null, captureError: null, windowGeometry: null, lastWindowThumbnailSize: null, biasResponses: null, biasAsked: [] }
   const now = (): number => Date.now() + testHooks.clockOffsetMs
 
   const quit = async (): Promise<void> => {
@@ -276,6 +286,26 @@ async function main(): Promise<void> {
   })
   Object.assign(hotkeyHandlers, hotkeys.handlers(() => manager.toggle()))
 
+  // The Bias view's sources. Requests go out through Chromium's own network stack (the system's
+  // proxy and certificates), carry no cookies, and are never made under test.
+  const fetchText: FetchText = async (url, timeoutMs) => {
+    if (isTest) {
+      testHooks.biasAsked.push(url)
+      const key = Object.keys(testHooks.biasResponses ?? {}).find((part) => url.includes(part))
+      if (key === undefined) throw new Error('No connection (test).')
+      return testHooks.biasResponses![key]!
+    }
+    const response = await net.fetch(url, {
+      signal: AbortSignal.timeout(timeoutMs),
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: { Accept: 'application/json, application/rss+xml, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.5' }
+    })
+    if (response.status !== 200 || !response.url.startsWith('https://')) return { status: response.status === 200 ? 0 : response.status, body: '' }
+    return { status: 200, body: await response.text() }
+  }
+  const bias = new BiasService({ fetchText, now, cacheFile: join(lib.dataDir, 'bias-cache.json') })
+
   // Kept up to date by the window, so that it can be read at a moment when there is no time to ask.
   let unsavedInWindow = false
   registerIpc({
@@ -289,6 +319,7 @@ async function main(): Promise<void> {
     setUnsaved: (unsaved) => {
       unsavedInWindow = unsaved
     },
+    bias,
     testHooks
   })
 

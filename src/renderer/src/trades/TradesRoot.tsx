@@ -8,7 +8,8 @@
  *
  * Loaded lazily by App the first time the tab is shown, and kept mounted (hidden) afterwards so
  * the Log keeps its place. Calendar and Stats are unmounted whenever they are not showing.
- * Nothing here runs at rest: no timers, no polling.
+ * Nothing here runs at rest: no timers, no polling. The one exception is the Bias view, which
+ * keeps itself up to date while it is the view showing, and is unmounted otherwise.
  *
  * The views are the stage-B components; until they exist their stubs stand in.
  */
@@ -57,7 +58,8 @@ const VIEWS: ReadonlyArray<{ key: TradesViewKey; label: string }> = [
   { key: 'calendar', label: 'Calendar' },
   { key: 'log', label: 'Trades' },
   { key: 'stats', label: 'Stats' },
-  { key: 'study', label: 'Study' }
+  { key: 'study', label: 'Study' },
+  { key: 'bias', label: 'Bias' }
 ]
 
 /** A picture's name, for a file the system dropped with no type at all. */
@@ -81,7 +83,7 @@ const KIND_LABELS = { evaluation: 'Evals', funded: 'Funded', personal: 'Personal
 
 // ---------------------------------------------------------------- the strip
 
-/** Calendar, Trades, Stats, Study: a tablist in the Find palette's tab style. ← → move between them. */
+/** Calendar, Trades, Stats, Study, Bias: a tablist in the Find palette's tab style. ← → move between them. */
 function ViewTabs({ view }: { view: TradesViewKey }) {
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home' && event.key !== 'End') return
@@ -321,6 +323,17 @@ function MoreMenu() {
 function Strip() {
   const view = useTrades((s) => s.config.ui.view)
   const unit = useLens().unit
+  // The Bias view is about the market, not his trades: the lens has nothing to cover there.
+  if (view === 'bias') {
+    return (
+      <div className="trades-strip" data-testid="trades-strip">
+        <ViewTabs view={view} />
+        <div className="trades-lens" role="group" aria-label="More">
+          <MoreMenu />
+        </div>
+      </div>
+    )
+  }
   return (
     <div className="trades-strip" data-testid="trades-strip">
       <ViewTabs view={view} />
@@ -386,6 +399,8 @@ function PageLayer({ page, hidden }: { page: TradesPage; hidden: boolean }) {
 
 /** The shared pieces on one sheet (ui/Pieces.tsx): fetched only when asked for. */
 const Pieces = lazy(() => import('./ui/Pieces'))
+/** Loaded the first time the Bias view is shown: the only view that goes online. */
+const BiasView = lazy(() => import('./bias/BiasView'))
 
 /**
  * True while the window's address ends in "#pieces". Only the desktop tests set that, to look at
@@ -497,11 +512,16 @@ export default function TradesRoot({ hidden }: { hidden: boolean }) {
         <>
           <Strip />
           {/* The Log draws its chips under its own view bar, by "+ Filter". */}
-          {view === 'log' ? null : <FilterRow />}
+          {view === 'log' || view === 'bias' ? null : <FilterRow />}
           <div className="trades-view" id="trades-view" role="tabpanel" aria-labelledby={`trades-tab-${view}`}>
             {/* On the calendar; with the day's page open the line is on that page instead (PageLayer). */}
             {view === 'calendar' && !hidden && !page ? <DownloadsLine /> : null}
-            {view === 'log' ? <LogView /> : view === 'study' ? <StudyView /> : hidden ? null : view === 'calendar' ? <CalendarView /> : <StatsView />}
+            {view === 'log' ? <LogView /> : view === 'study' ? <StudyView /> : hidden ? null : view === 'calendar' ? <CalendarView /> : view === 'stats' ? <StatsView /> : null}
+            {view === 'bias' && !hidden ? (
+              <Suspense fallback={null}>
+                <BiasView />
+              </Suspense>
+            ) : null}
           </div>
           {page ? <PageLayer key={depth} page={page} hidden={hidden} /> : null}
           {setup ? <JournalSetup section={setup} /> : null}

@@ -1,0 +1,215 @@
+//@version=6
+indicator("Session Map", shorttitle = "Session Map", overlay = true, max_lines_count = 20, max_labels_count = 20)
+
+// Session Map
+// Marks the previous day's high and low, the Asia high and low and the London high and low.
+// Built for index futures (MES, MNQ, ES, NQ) but it reads whatever symbol the chart shows,
+// so switching the chart from MES to MNQ redraws everything for MNQ.
+//
+// How the times work
+// - Every time is Chicago time and follows daylight saving by itself.
+// - A trading day starts at 5:00 PM Chicago, when CME reopens. At that moment the day that just
+//   ended becomes "previous day" and the Asia and London levels start again.
+// - Levels are measured from 1-minute data, so they are the same on a 1-minute, 5-minute or
+//   1-hour chart.
+//
+// The chart must show the overnight (electronic) session, or there are no Asia and London bars.
+
+const string TZ          = "America/Chicago"
+const int    GLOBEX_OPEN = 1020         // 5:00 PM Chicago, in minutes after midnight
+const int    DAY_SHIFT   = 25200000     // 7 hours in milliseconds: moves 5:00 PM onto midnight
+const int    LOOKBACK    = 691200000    // 8 days in milliseconds: older bars are skipped
+
+// ----------------------------------------------------------------------------- Settings
+
+const string G_LVL = "Levels (Chicago time)"
+const string G_STY = "Look"
+
+bool   showPd   = input.bool(true, "Previous day", group = G_LVL, inline = "pd")
+color  pdColor  = input.color(color.new(#2f2d28, 45), "", group = G_LVL, inline = "pd")
+string pdSource = input.string("Day session", "from", options = ["Day session", "Full day"], group = G_LVL, inline = "pd", tooltip = "Day session: the high and low of the day session set below. Full day: the whole trading day, 5:00 PM to 4:00 PM.")
+string daySess  = input.session("0830-1600", "Day session", group = G_LVL, tooltip = "8:30 AM to 4:00 PM Chicago. The market is shut from 4:00 to 5:00 PM, so this is the same as 8:30 AM to 5:00 PM.")
+
+bool   showAsia = input.bool(true, "Asia", group = G_LVL, inline = "as")
+color  asColor  = input.color(color.new(#2f2d28, 45), "", group = G_LVL, inline = "as")
+string asiaSess = input.session("1900-2300", "", group = G_LVL, inline = "as", tooltip = "7:00 PM to 11:00 PM Chicago, which is 8:00 PM to midnight New York.")
+
+bool   showLon  = input.bool(true, "London", group = G_LVL, inline = "lo")
+color  loColor  = input.color(color.new(#2f2d28, 45), "", group = G_LVL, inline = "lo")
+string lonSess  = input.session("0100-0400", "", group = G_LVL, inline = "lo", tooltip = "1:00 AM to 4:00 AM Chicago, which is 2:00 AM to 5:00 AM New York.")
+
+bool   fullWidth  = input.bool(true, "Lines run across the whole chart", group = G_STY, tooltip = "Off: each line starts where its session started.")
+int    lineWidth  = input.int(1, "Line width", minval = 1, maxval = 4, group = G_STY)
+string lineStyleS = input.string("Solid", "Line style", options = ["Solid", "Dashed", "Dotted"], group = G_STY)
+bool   showLabels = input.bool(true, "Labels", group = G_STY, inline = "lb")
+string labelSizeS = input.string("Small", "", options = ["Tiny", "Small", "Normal"], group = G_STY, inline = "lb")
+int    labelBack  = input.int(40, "Label position (bars left of the latest bar)", minval = -200, maxval = 2000, group = G_STY, tooltip = "A negative number puts the labels to the right of the latest bar.")
+bool   labelPrice = input.bool(false, "Show the price in each label", group = G_STY)
+bool   showTags   = input.bool(true, "Price tags on the price scale", group = G_STY)
+
+// ----------------------------------------------------------------------------- Helpers
+
+// "0830-1600" -> minutes after midnight for the start and the end.
+sessStart(string s) =>
+    int(str.tonumber(str.substring(s, 0, 2))) * 60 + int(str.tonumber(str.substring(s, 2, 4)))
+
+sessEnd(string s) =>
+    int(str.tonumber(str.substring(s, 5, 7))) * 60 + int(str.tonumber(str.substring(s, 7, 9)))
+
+// True when minute `m` is inside the window that starts at `a` and ends just before `b`.
+// A window whose end is earlier than its start runs through midnight.
+inWindow(int m, int a, int b) =>
+    a < b ? (m >= a and m < b) : (m >= a or m < b)
+
+lineStyleOf(string s) =>
+    switch s
+        "Dashed" => line.style_dashed
+        "Dotted" => line.style_dotted
+        => line.style_solid
+
+labelSizeOf(string s) =>
+    switch s
+        "Tiny" => size.tiny
+        "Normal" => size.normal
+        => size.small
+
+var int dayA  = sessStart(daySess)
+var int dayB  = sessEnd(daySess)
+var int asiaA = sessStart(asiaSess)
+var int asiaB = sessEnd(asiaSess)
+var int lonA  = sessStart(lonSess)
+var int lonB  = sessEnd(lonSess)
+var bool pdFullDay = pdSource == "Full day"
+
+// ----------------------------------------------------------------------------- The map
+
+// One high and low being measured, and the chart bar where it started.
+type Span
+    float hi = na
+    float lo = na
+    int   startBar = na
+
+method reset(Span r) =>
+    r.hi := na
+    r.lo := na
+    r.startBar := na
+    true
+
+method take(Span r, float h, float l, int bar) =>
+    if na(r.startBar)
+        r.startBar := bar
+    r.hi := na(r.hi) ? h : math.max(r.hi, h)
+    r.lo := na(r.lo) ? l : math.min(r.lo, l)
+    true
+
+type DayMap
+    Span asia
+    Span london
+    Span day
+    float pdHi = na
+    float pdLo = na
+    int   pdFrom = na
+    int   lastDay = 0
+
+// Takes one minute of trading: its opening time, high and low, and the chart bar it belongs to.
+method feed(DayMap s, int t, float h, float l, int bar) =>
+    int m = hour(t, TZ) * 60 + minute(t, TZ)
+    int d = dayofmonth(t + DAY_SHIFT, TZ)
+    if d != s.lastDay
+        if s.lastDay != 0
+            // A new trading day. The day that just ended becomes "previous day".
+            // If it had no bars in the day session (a holiday), the older levels stay.
+            if not na(s.day.hi)
+                s.pdHi := s.day.hi
+                s.pdLo := s.day.lo
+                s.pdFrom := s.day.startBar
+            s.day.reset()
+            s.asia.reset()
+            s.london.reset()
+        s.lastDay := d
+    if pdFullDay or inWindow(m, dayA, dayB)
+        s.day.take(h, l, bar)
+    if inWindow(m, asiaA, asiaB)
+        s.asia.take(h, l, bar)
+    if inWindow(m, lonA, lonB)
+        s.london.take(h, l, bar)
+    true
+
+var DayMap S = DayMap.new(Span.new(), Span.new(), Span.new())
+
+// 1-minute bars inside each chart bar. On a 1-minute chart, or anything faster, the chart's own
+// bars are used instead.
+[ltTime, ltHigh, ltLow] = request.security_lower_tf(syminfo.tickerid, "1", [time, high, low], ignore_invalid_timeframe = true, calc_bars_count = 15000)
+
+bool supported = timeframe.isminutes or timeframe.isseconds
+bool recent    = time >= last_bar_time - LOOKBACK
+bool useMinutes = timeframe.in_seconds() > 60
+
+if supported and recent
+    bool fed = false
+    if useMinutes
+        for [i, t] in ltTime
+            S.feed(t, array.get(ltHigh, i), array.get(ltLow, i), bar_index)
+            fed := true
+    if not fed
+        S.feed(time, high, low, bar_index)
+
+// ----------------------------------------------------------------------------- Drawing
+
+type Mark
+    line  ln = na
+    label lb = na
+
+method draw(Mark k, bool on, float y, int fromBar, string name, color col) =>
+    line.delete(k.ln)
+    label.delete(k.lb)
+    k.ln := na
+    k.lb := na
+    if on and not na(y)
+        int x1 = fullWidth or na(fromBar) ? bar_index - 1 : math.min(fromBar, bar_index - 1)
+        k.ln := line.new(math.max(x1, bar_index - 9000, 0), y, bar_index, y, xloc = xloc.bar_index, extend = fullWidth ? extend.both : extend.right, color = col, style = lineStyleOf(lineStyleS), width = lineWidth)
+        if showLabels
+            string txt = labelPrice ? name + "  " + str.tostring(y, format.mintick) : name
+            k.lb := label.new(math.max(bar_index - labelBack, 0), y, txt, xloc = xloc.bar_index, yloc = yloc.price, color = color.new(col, 100), style = label.style_label_up, textcolor = col, size = labelSizeOf(labelSizeS))
+    true
+
+var Mark mPdh = Mark.new()
+var Mark mPdl = Mark.new()
+var Mark mAsH = Mark.new()
+var Mark mAsL = Mark.new()
+var Mark mLoH = Mark.new()
+var Mark mLoL = Mark.new()
+var table note = na
+
+if barstate.islast
+    mPdh.draw(showPd, S.pdHi, S.pdFrom, "PDH", pdColor)
+    mPdl.draw(showPd, S.pdLo, S.pdFrom, "PDL", pdColor)
+    mAsH.draw(showAsia, S.asia.hi, S.asia.startBar, "Asia High", asColor)
+    mAsL.draw(showAsia, S.asia.lo, S.asia.startBar, "Asia Low", asColor)
+    mLoH.draw(showLon, S.london.hi, S.london.startBar, "London High", loColor)
+    mLoL.draw(showLon, S.london.lo, S.london.startBar, "London Low", loColor)
+
+    // A short note when the chart cannot give these levels.
+    int nowM = hour(time, TZ) * 60 + minute(time, TZ)
+    bool lonOver = showLon and nowM >= lonB and nowM < GLOBEX_OPEN
+    string msg = ""
+    if not supported
+        msg := "Session Map needs a chart in minutes or hours"
+    else if lonOver and na(S.london.hi)
+        msg := "No overnight bars here: switch the chart to the electronic (ETH) session"
+    if msg != ""
+        if na(note)
+            note := table.new(position.top_right, 1, 1)
+        table.cell(note, 0, 0, msg, text_color = color.new(#2f2d28, 20), text_size = size.small)
+    else if not na(note)
+        table.delete(note)
+        note := na
+
+// Price tags on the price scale, like the tag a hand-drawn horizontal line gets.
+// Nothing is drawn in the chart area by these.
+plot(showTags and showPd ? S.pdHi : na, "PDH", color = color.new(pdColor, 0), display = display.price_scale + display.data_window, editable = false)
+plot(showTags and showPd ? S.pdLo : na, "PDL", color = color.new(pdColor, 0), display = display.price_scale + display.data_window, editable = false)
+plot(showTags and showAsia ? S.asia.hi : na, "Asia High", color = color.new(asColor, 0), display = display.price_scale + display.data_window, editable = false)
+plot(showTags and showAsia ? S.asia.lo : na, "Asia Low", color = color.new(asColor, 0), display = display.price_scale + display.data_window, editable = false)
+plot(showTags and showLon ? S.london.hi : na, "London High", color = color.new(loColor, 0), display = display.price_scale + display.data_window, editable = false)
+plot(showTags and showLon ? S.london.lo : na, "London Low", color = color.new(loColor, 0), display = display.price_scale + display.data_window, editable = false)

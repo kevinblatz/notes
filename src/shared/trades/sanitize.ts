@@ -756,7 +756,7 @@ const SORT_FIELDS: Record<SortField, true> = { when: true, net: true, r: true, s
 const COLUMNS: Record<ColumnKey, true> = {
   date: true, time: true, market: true, setup: true, confluences: true, accounts: true, plan: true, mind: true, mistakes: true, r: true, net: true
 }
-const VIEW_KEYS: readonly TradesViewKey[] = ['log', 'calendar', 'stats', 'study']
+const VIEW_KEYS: readonly TradesViewKey[] = ['log', 'calendar', 'stats', 'study', 'bias']
 const STATS_PAGES: readonly StatsPage[] = ['overview', 'edge', 'process', 'accounts']
 
 function member<T extends string>(value: unknown, table: Record<T, true>): T | null {
