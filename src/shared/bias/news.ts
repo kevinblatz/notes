@@ -378,9 +378,20 @@ export function parseFigure(title: string): Pick<ReleaseFigure, 'name' | 'actual
   return { name: found[1]!.trim(), actual: figureText(found[2]), forecast: figureText(found[3]), previous: figureText(found[4]), revised: figureText(found[5]) }
 }
 
+/** The horizons a projection is given for, as wires name them, in the order of the years. */
+const HORIZONS = ['current', 'next yr', 'next 2 yrs', 'next 3 yrs', 'long run']
+
+/** "Fed Median Rate Forecast (Next Yr)": which projection, and which of its horizons; null for any other name. */
+function horizonOf(name: string): { series: string; rank: number } | null {
+  const found = /^(.+?)\s*\(([^()]+)\)$/.exec(name)
+  const rank = found ? HORIZONS.indexOf(found[2]!.trim().toLowerCase()) : -1
+  return found && rank >= 0 ? { series: found[1]!.toLowerCase(), rank } : null
+}
+
 /**
  * The US figures the wires carried between `from` and `to`, each once: those whose name `first`
- * matches (the release's own) before the rest, and in the order they came out.
+ * matches (the release's own) before the rest, and in the order they came out; a projection given
+ * for several horizons (this year, next year … the long run) is listed in that order.
  */
 export function releaseFigures(feeds: readonly FeedInput[], from: number, to: number, first: RegExp | null, limit = 6): ReleaseFigure[] {
   const found: ReleaseFigure[] = []
@@ -399,23 +410,75 @@ export function releaseFigures(feeds: readonly FeedInput[], from: number, to: nu
     }
   }
   const own = (figure: ReleaseFigure): number => (first?.test(figure.name) ? 0 : 1)
-  return found.sort((a, b) => own(a) - own(b) || a.at - b.at).slice(0, limit)
+  // One projection given for several horizons is one run of rows, in the order of the years. The run
+  // stands where its first row came out, after a single figure of the same second.
+  const runs = new Map<string, { at: number; index: number }>()
+  found.forEach((figure, index) => {
+    const series = horizonOf(figure.name)?.series
+    if (series === undefined) return
+    const run = runs.get(series)
+    if (run) run.at = Math.min(run.at, figure.at)
+    else runs.set(series, { at: figure.at, index })
+  })
+  const keyOf = (figure: ReleaseFigure, index: number): number[] => {
+    const horizon = horizonOf(figure.name)
+    const run = horizon ? runs.get(horizon.series)! : null
+    return horizon && run ? [own(figure), run.at, 1, run.index, horizon.rank, figure.at] : [own(figure), figure.at, 0, index, 0, figure.at]
+  }
+  return found
+    .map((figure, index) => ({ figure, key: keyOf(figure, index) }))
+    .sort((a, b) => a.key.reduce((order, part, at) => order || part - b.key[at]!, 0))
+    .map(({ figure }) => figure)
+    .slice(0, limit)
 }
+
+/** A release that is out: when it came out, and the words a headline about it uses. */
+export interface PassedRelease {
+  at: number
+  about: RegExp
+}
+
+/**
+ * How a story says that something is still to come ("await", "ahead of", "seen holding", "set to").
+ * Wide on purpose: it is only ever asked of a story written before a release and about it. The
+ * words of a result ("as expected", "than expected") are not among them.
+ */
+const WAITING =
+  /\b(awaits?|awaiting|awaited|ahead of|before|braces?|bracing|looms?|looming|nears?|nearing|approach(es|ing)?|on deck|on tap|countdown|preview|what to (expect|watch|know)|things to (watch|know)|to watch|eyes?|eyeing|in focus|seen|expects?|expecting|expected to|set to|poised|about to|likely|will|could|might|due|wait(s|ing)? for|(week|day) ahead|decision day)\b/i
+
+/**
+ * Written before a release that is now out, about that release, in words of waiting ("investors
+ * await the Fed"): old news the moment the release is out.
+ */
+export function isPreview(headline: Pick<Headline, 'title' | 'at'>, passed: readonly PassedRelease[]): boolean {
+  if (passed.length === 0 || !WAITING.test(headline.title)) return false
+  return passed.some((release) => headline.at < release.at && release.about.test(headline.title))
+}
+
+/** How far back a story can be from: what `passed` needs to cover. */
+export const STORY_REACH_MS = MAX_AGE_MS
 
 /**
  * All the feeds as one list. `top`: the few that matter most now, no two of them the same story
  * and a second one on the same subject counted for less, so the five are not five tellings of one
- * thing. `latest`: every market story, the newest first. Anything older than a day and a half is
- * left out.
+ * thing; a preview of one of the `passed` releases is not among them, and neither is a bare line
+ * of figures. `latest`: every market story, the newest first. Anything older than a day and a
+ * half is left out.
  */
-export function readHeadlines(feeds: readonly FeedInput[], now: number, limits: { top: number; latest: number } = { top: 5, latest: 60 }): Headlines {
+export function readHeadlines(
+  feeds: readonly FeedInput[],
+  now: number,
+  limits: { top: number; latest: number } = { top: 5, latest: 60 },
+  passed: readonly PassedRelease[] = []
+): Headlines {
   const stories = storiesOf(feeds, now)
   const scored = stories.map((story) => ({ story, headline: headlineOf(story, now) }))
 
   const top: Headline[] = []
   const picked = new Map<string, number>()
   // One of the five is about something: a story whose title names no market subject stays in the list below.
-  const left = scored.filter(({ headline }) => headline.score >= TOP_FLOOR && headline.tags.length > 0)
+  // Nor is a wire's bare line of figures (those are shown as figures), nor a story that waited for a release now out.
+  const left = scored.filter(({ headline }) => headline.score >= TOP_FLOOR && headline.tags.length > 0 && !parseFigure(headline.title) && !isPreview(headline, passed))
   while (top.length < limits.top && left.length > 0) {
     let best = 0
     let bestScore = -1

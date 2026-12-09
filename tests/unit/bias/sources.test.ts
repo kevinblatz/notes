@@ -3,7 +3,7 @@
  * (tests/e2e/bias-data.ts). No figure or headline here is a real one.
  */
 import { describe, expect, it } from 'vitest'
-import { eventsOn, justOut, nextRed, parseCalendar, redAhead } from '@shared/bias/calendar'
+import { eventsOn, justOut, nextRed, parseCalendar, redAhead, redOut } from '@shared/bias/calendar'
 import { ctClockLabel, MINUTE_MS } from '@shared/bias/clock'
 import { dateNotes, futuresOpen, holidaysOf, nextHoliday, rollNote, sessionPhase, thirdFriday } from '@shared/bias/dates'
 import { leanOf, signed } from '@shared/bias/lean'
@@ -48,6 +48,10 @@ describe('calendar', () => {
     const claims = events.find((event) => event.title === 'Unemployment Claims')!
     expect(justOut(events, claims.at + 6 * MINUTE_MS, 10 * MINUTE_MS)?.title).toBe('Unemployment Claims')
     expect(justOut(events, NOW, 10 * MINUTE_MS)).toBeNull()
+    // Every one already out, however long ago inside the reach asked for: at 9:42 claims, by 1:31 PM the decision and the press conference too.
+    expect(redOut(events, NOW, 36 * 60 * MINUTE_MS).map((event) => event.title)).toEqual(['Unemployment Claims'])
+    expect(redOut(events, NOW, 60 * MINUTE_MS)).toEqual([])
+    expect(redOut(events, NOW + 229 * MINUTE_MS, 36 * 60 * MINUTE_MS).map((event) => event.title)).toEqual(['Unemployment Claims', 'Federal Funds Rate', 'FOMC Press Conference'])
     expect(redAhead(events, '2026-12-09').map((event) => event.title)).toEqual(['CPI m/m'])
   })
 })

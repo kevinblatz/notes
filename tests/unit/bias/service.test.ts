@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { MINUTE_MS } from '@shared/bias/clock'
 import { CALENDAR_URL, FEEDS, isAllowedUrl } from '@shared/bias/sources'
 import { BiasService, type Fetched } from '../../../src/main/bias'
-import { chartJson, DECISION_AT, decisionStandIns, MES_BARS, NOW, standIns, wireStandIn } from '../../e2e/bias-data'
+import { chartJson, DECISION_AT, decisionStandIns, frontPageStandIn, MES_BARS, NOW, standIns, wireStandIn } from '../../e2e/bias-data'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -380,6 +380,45 @@ describe('keeping the sources fresh with nobody looking', () => {
     const later = await service.snapshot({ symbol: 'MES', mode: 'fresh' })
     expect(later.out).toBeNull()
     expect(later.headlines[0]?.title).toBe('Fed cuts rates 25 bps to 3.50%–3.75%')
+  })
+
+  it('once the decision is out, the stories that waited for it and the bare lines of figures are not among the five', async () => {
+    const waiting = ['Fed seen holding rates steady as inflation cools', 'Treasury yields slip before the Fed decision']
+    // The morning of: both are among the five, and rightly.
+    const morning = world({ answers: { ...standIns(), ...frontPageStandIn() } })
+    const early = await morning.service.snapshot({ symbol: 'MES', mode: 'fresh' })
+    for (const title of waiting) expect(early.headlines.map((headline) => headline.title), title).toContain(title)
+
+    const { service, clock } = world({ answers: { ...standIns(), ...frontPageStandIn(), ...decisionStandIns(), ...wireStandIn() } })
+    clock.now = DECISION_AT + MINUTE_MS
+    const snapshot = await service.snapshot({ symbol: 'MES', mode: 'fresh' })
+    const five = snapshot.headlines.map((headline) => headline.title)
+    const all = snapshot.latest.map((headline) => headline.title)
+    for (const title of waiting) {
+      expect(five, title).not.toContain(title)
+      expect(all, title).toContain(title)
+    }
+    // The wire's figures are under the decision as figures; as headlines they stay in the list of everything.
+    expect(five.filter((title) => / Actual /.test(title))).toEqual([])
+    expect(all).toContain('US Interest Rate Decision Actual 3.75% (Forecast 3.75%, Previous 4%)')
+    // Claims came out in the morning with its result: not a story that waited for anything.
+    expect(five).toContain('Jobless claims fall to 205K vs 220K expected')
+  })
+
+  it('the press conference does not push the decision out: its figures stay up until its own time is over, then the press conference leads', async () => {
+    const { service, clock } = world({ answers: { ...standIns(), ...decisionStandIns(), ...wireStandIn() } })
+    // A minute into the press conference, half an hour after the decision.
+    clock.now = DECISION_AT + 31 * MINUTE_MS
+    const during = await service.snapshot({ symbol: 'MES', mode: 'fresh' })
+    expect(during.out?.event.title).toBe('Federal Funds Rate')
+    expect(during.out?.headline?.title).toBe('Fed cuts rates 25 bps to 3.50%–3.75%')
+    expect(during.out?.figures.map((figure) => figure.name)).toEqual(['US Interest Rate Decision', 'Fed Median Rate Forecast (Next Yr)'])
+    // Forty-six minutes after the decision its time is over: the press conference, sixteen minutes old, leads, and the decision is first of the five.
+    clock.now = DECISION_AT + 46 * MINUTE_MS
+    const after = await service.snapshot({ symbol: 'MES', mode: 'fresh' })
+    expect(after.out?.event.title).toBe('FOMC Press Conference')
+    expect(after.out?.figures).toEqual([])
+    expect(after.headlines[0]?.title).toBe('Fed cuts rates 25 bps to 3.50%–3.75%')
   })
 
   it('a statement whose page cannot be read keeps the feed\'s own words, and is tried a few times, not for ever', async () => {

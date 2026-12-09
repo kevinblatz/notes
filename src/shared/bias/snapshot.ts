@@ -3,12 +3,12 @@
  * the contract on the map, the tiles, the calendar, the ranked headlines, the lean and the notes.
  * Pure: the same things held at the same moment give the same snapshot.
  */
-import { justOut } from './calendar'
+import { redOut } from './calendar'
 import { ctParts, MINUTE_MS } from './clock'
 import { dateNotes } from './dates'
 import { leanOf } from './lean'
 import { sessionLevels, widen } from './levels'
-import { parseFigure, readHeadlines, releaseFigures, type FeedItem } from './news'
+import { parseFigure, readHeadlines, releaseFigures, STORY_REACH_MS, type FeedItem, type PassedRelease } from './news'
 import { quoteOf } from './quotes'
 import { FEEDS, TILES } from './sources'
 import type { Bar, BiasSnapshot, EconEvent, Headline, MapSymbol, Quote, SourceStatus, TileKey } from './types'
@@ -60,25 +60,64 @@ const FIGURES_FOR_MS = 5 * MINUTE_MS
 const TOP_COUNT = 5
 const LATEST_COUNT = 60
 
-/** By the words of a release's title on the calendar: what the headline carrying its result talks about. */
-const RESULT_WORDS: ReadonlyArray<readonly [release: RegExp, headline: RegExp]> = [
-  [/fomc|federal funds|fed chair|powell/i, /\b(fed|fomc|powell|rates?)\b/i],
-  [/cpi|consumer price/i, /\b(cpi|consumer prices?|inflation)\b/i],
+/**
+ * By the words of a release's title on the calendar: what the headline carrying its result talks
+ * about and, where that is wider than the release itself, what a story names when it is the
+ * release it waits for ("the jobs report", not any story with "jobs" in it).
+ */
+const RESULT_WORDS: ReadonlyArray<readonly [release: RegExp, headline: RegExp, named?: RegExp]> = [
+  [/fomc|federal funds|fed chair|powell/i, /\b(fed|fomc|powell|rates?)\b/i, /\b(fed|fomc|powell|rates? (decision|call|verdict))\b/i],
+  [/cpi|consumer price/i, /\b(cpi|consumer prices?|inflation)\b/i, /\b(cpi|consumer prices?|inflation (report|data|reading|print|numbers?|figures?|gauge|test))\b/i],
   [/ppi|producer price/i, /\b(ppi|producer prices?)\b/i],
   [/\bpce\b/i, /\bpce\b/i],
-  [/non-?farm|employment change|unemployment rate|average hourly/i, /\b(payrolls?|nfp|jobs|unemployment rate)\b/i],
-  [/unemployment claims|jobless/i, /\b(jobless|claims)\b/i],
+  // ADP's count comes two days before the jobs report and is its own release: a story waiting for Friday is not made old by it.
+  [/\badp\b/i, /\b(adp|private(-sector| sector)? (payrolls?|employment|employers|jobs|hiring))\b/i],
+  [
+    /non-?farm|employment change|unemployment rate|average hourly/i,
+    /\b(payrolls?|nfp|jobs|unemployment rate)\b/i,
+    /\b(payrolls?|nfp|jobs (report|data|numbers?|figures?|day)|employment report|unemployment rate)\b/i
+  ],
+  [/unemployment claims|jobless/i, /\b(jobless|claims)\b/i, /\b(jobless|(unemployment|initial|weekly) claims)\b/i],
   [/jolts/i, /\b(jolts|job openings)\b/i],
   [/\bgdp\b/i, /\bgdp\b/i],
   [/retail sales/i, /\bretail sales\b/i],
   [/\bism\b/i, /\bism\b/i],
   [/\bpmi\b/i, /\bpmi\b/i],
   [/consumer (confidence|sentiment)|uom/i, /\b(consumer (confidence|sentiment)|michigan|uom)\b/i],
-  [/crude oil inventories/i, /\b(crude|eia|inventor(y|ies))\b/i]
+  [/crude oil inventories/i, /\b(crude|eia|inventor(y|ies))\b/i, /\b(eia|inventor(y|ies)|stockpiles?)\b/i]
 ]
 
+const wordsOf = (event: EconEvent): (typeof RESULT_WORDS)[number] | undefined => RESULT_WORDS.find(([release]) => release.test(event.title))
+
 /** The words a headline about this release would use; null for a release this list does not know. */
-const aboutOf = (event: EconEvent): RegExp | null => RESULT_WORDS.find(([release]) => release.test(event.title))?.[1] ?? null
+const aboutOf = (event: EconEvent): RegExp | null => wordsOf(event)?.[1] ?? null
+
+/** The words of a story that names this release as the thing it waits for; null for a release this list does not know. */
+const namedOf = (event: EconEvent): RegExp | null => wordsOf(event)?.[2] ?? aboutOf(event)
+
+/** A speech or a press conference: nothing comes out at its minute, so nothing written before it is made old by it. */
+const SPOKEN = /\b(speaks?|speech|press conference|testif(y|ies)|testimony|remarks)\b/i
+
+/** The releases already out that a story still listed could have been a preview of. */
+export function passedOf(events: readonly EconEvent[], now: number): PassedRelease[] {
+  const passed: PassedRelease[] = []
+  for (const event of redOut(events, now, STORY_REACH_MS)) {
+    const about = SPOKEN.test(event.title) ? null : namedOf(event)
+    if (about) passed.push({ at: event.at, about })
+  }
+  return passed
+}
+
+/**
+ * The release that leads the page as just out: the latest one inside its three quarters of an
+ * hour. A press conference or a speech does not push out a release with a result that is still
+ * inside its own time, so the decision and its figures stay up while the chair starts to speak.
+ */
+export function leadingRelease(events: readonly EconEvent[], now: number): EconEvent | null {
+  const recent = redOut(events, now, OUT_FOR_MS)
+  const withResult = recent.filter((event) => !SPOKEN.test(event.title))
+  return withResult[withResult.length - 1] ?? recent[recent.length - 1] ?? null
+}
 
 /**
  * The headline that carries a release's result: about the same thing as the release, and not
@@ -135,8 +174,8 @@ export function buildSnapshot(state: BiasState, symbol: MapSymbol, now: number):
     ...(feed.prefix ? { prefix: feed.prefix } : {})
   }))
   // One more than is shown: the headline that leads the page as just out is not said again among the five.
-  const { top, latest } = readHeadlines(inputs, now, { top: TOP_COUNT + 1, latest: LATEST_COUNT })
-  const released = justOut(events, now, OUT_FOR_MS)
+  const { top, latest } = readHeadlines(inputs, now, { top: TOP_COUNT + 1, latest: LATEST_COUNT }, passedOf(events, now))
+  const released = leadingRelease(events, now)
   const out = released
     ? {
         event: released,

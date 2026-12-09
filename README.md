@@ -415,7 +415,11 @@ are. It keeps itself up to date in the background, so it is already filled in wh
   own statement and written in plain words ("Fed holds rates at 3.75%–4.00%"), with the
   statement's sentence under it. Under the headline are the numbers as the wire gave them in
   the minutes around the release: each US figure's actual, forecast and previous value (up to
-  six, the release's own first). The headline that leads here is not repeated among the five.
+  six, the release's own first, the Fed's projections in the order of the years). The headline
+  that leads here is not repeated among the five.
+  A press conference or a speech does not push a release out before its 45 minutes are over:
+  the decision and its numbers stay up while the chair starts to speak, then the press
+  conference leads with the strongest headline since it began.
 - **Next release.** The next high-impact US number, with a countdown.
 - **Prices.** Crude oil, large, then MES, MNQ, VIX, the 10-year yield, the dollar and gold: the
   last price, the change since yesterday's close, a small line of the day and the price's age.
@@ -427,6 +431,10 @@ are. It keeps itself up to date in the background, so it is already filled in wh
   ranking weighs what usually moves index futures (the Fed, inflation, jobs, geopolitics, trade,
   oil…), a place on a front page, and how fresh the story is; a second story on one subject
   counts for less, and a story whose title names no market subject is not one of the five.
+  Once a high-impact US release is out, a story written before it that was waiting for it
+  ("investors await the Fed decision", "Fed seen holding rates") is old news and leaves the
+  five, and so does a wire's bare line of figures (those are under Just out as numbers). Both
+  stay in the list of every headline further down.
 - **The lean.** Bullish, Bearish or Mixed for the contract you picked (**MES** or **MNQ**), with
   every reason written out: the index against yesterday's close; price against yesterday's range
   and the London and Asia ranges (above, below, inside, or took one side and came back); VIX; the

@@ -4,8 +4,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import { MINUTE_MS } from '@shared/bias/clock'
-import { parseFeed, parseFigure, readHeadlines, releaseFigures, scoreHeadline, type FeedInput, type FeedItem } from '@shared/bias/news'
-import { resultOf } from '@shared/bias/snapshot'
+import { isPreview, parseFeed, parseFigure, readHeadlines, releaseFigures, scoreHeadline, type FeedInput, type FeedItem, type PassedRelease } from '@shared/bias/news'
+import { passedOf, resultOf } from '@shared/bias/snapshot'
 import { ALLOWED_HOSTS, FEEDS, isAllowedUrl, outletName } from '@shared/bias/sources'
 import type { EconEvent, Headline } from '@shared/bias/types'
 
@@ -151,6 +151,121 @@ describe('what the five are made of', () => {
   })
 })
 
+describe('a bare line of figures', () => {
+  it('is not one of the five: it is shown as figures, and stays in the list of everything', () => {
+    const line = 'US Made-up Index MoM Actual 0.3% (Forecast 0.2%, Previous 0.1%)'
+    const feeds: FeedInput[] = [{ source: 'Wire', prefix: 'Made-up Wire:', items: [item(`Made-up Wire: ${line}`, 2), item('Made-up Wire: US inflation rises 0.3%, more than forecast', 1)] }]
+    // On its own words it would have been one of them.
+    expect(scoreHeadline(line, '').score).toBeGreaterThanOrEqual(2)
+    expect(scoreHeadline(line, '').tags.length).toBeGreaterThan(0)
+    const { top, latest } = readHeadlines(feeds, NOW)
+    expect(titles(top)).toEqual(['US inflation rises 0.3%, more than forecast'])
+    expect(titles(latest)).toContain(line)
+  })
+})
+
+describe('a preview of a release that is out', () => {
+  const FED = /\b(fed|fomc|powell|rates?)\b/i
+  // The decision came out a quarter of an hour ago.
+  const out: PassedRelease[] = [{ at: NOW - 15 * MINUTE_MS, about: FED }]
+  const story = (title: string, minutesAgo: number): { title: string; at: number } => ({ title, at: NOW - minutesAgo * MINUTE_MS })
+
+  it('is a story written before the release, about it, in words of waiting', () => {
+    for (const title of [
+      'Stocks drift as investors await the Fed decision',
+      'Fed Meeting Today: Investors Await Fed Decision — Live Updates',
+      'Dow slips ahead of the Fed',
+      'Fed seen holding rates steady as inflation cools',
+      'Wall Street braces for Powell',
+      'Fed set to raise rates, traders say',
+      'Five things to watch at the Fed meeting',
+      'Will the Fed raise rates today?'
+    ])
+      expect(isPreview(story(title, 70), out), title).toBe(true)
+  })
+
+  it('is not the result, not a story about something else, and not one that waits for nothing', () => {
+    // Written after the release: whatever its words, it knows the result.
+    expect(isPreview(story('Fed raises rates; markets await Powell', 10), out)).toBe(false)
+    expect(isPreview({ title: 'Investors await the Fed decision', at: out[0]!.at }, out)).toBe(false)
+    // Written before it, in words of waiting, about something else.
+    expect(isPreview(story('Oil climbs ahead of the producers meeting', 70), out)).toBe(false)
+    // Written before it and about rates, with nothing waited for; the words of a result are not words of waiting.
+    expect(isPreview(story('Mortgage rates fall to a two-year low', 70), out)).toBe(false)
+    expect(isPreview(story('Rates fell more than expected at the auction, as expected', 70), out)).toBe(false)
+    // No release out, no previews.
+    expect(isPreview(story('Investors await the Fed decision', 70), [])).toBe(false)
+  })
+
+  it('is not one of the five once the release is out, and stays in the list of everything', () => {
+    const feeds: FeedInput[] = [
+      {
+        source: 'Front page',
+        kind: 'outlets',
+        ranked: true,
+        items: [item('Stocks slide as investors await the Fed decision - Reuters', 70, { outlet: 'Reuters' }), item('Fed raises rates by a quarter point - Reuters', 10, { outlet: 'Reuters' })]
+      },
+      { source: 'Wire', items: [item('Oil jumps ahead of the producers meeting', 90), item('Treasury yields fall as mortgage rates ease', 120), item('Fed seen raising rates today', 200)] }
+    ]
+    const waiting = ['Stocks slide as investors await the Fed decision', 'Fed seen raising rates today']
+    // Before anything is out, both are among the five.
+    for (const title of waiting) expect(titles(readHeadlines(feeds, NOW).top), title).toContain(title)
+    const { top, latest } = readHeadlines(feeds, NOW, { top: 5, latest: 60 }, out)
+    expect([...titles(top)].sort()).toEqual(['Fed raises rates by a quarter point', 'Oil jumps ahead of the producers meeting', 'Treasury yields fall as mortgage rates ease'])
+    for (const title of waiting) expect(titles(latest), title).toContain(title)
+  })
+})
+
+describe('the releases a story could have been a preview of', () => {
+  const event = (title: string, minutesAgo: number, more: Partial<EconEvent> = {}): EconEvent => ({ id: title, title, country: 'USD', at: NOW - minutesAgo * MINUTE_MS, impact: 'high', forecast: '', previous: '', key: true, ...more })
+
+  it('are the red-folder US releases already out whose words are known: no speech or press conference, none still to come, none older than any story listed', () => {
+    const events = [
+      event('CPI m/m', 50 * 60),
+      event('Unemployment Claims', 300),
+      event('Made-up Survey', 200),
+      event('BOC Rate Statement', 180, { country: 'CAD' }),
+      event('Crude Oil Inventories', 150, { impact: 'medium' }),
+      event('Federal Funds Rate', 30),
+      event('FOMC Press Conference', 5),
+      event('Fed Chair Powell Speaks', 4),
+      event('Retail Sales m/m', -60)
+    ]
+    const passed = passedOf(events, NOW)
+    expect(passed.map((release) => (NOW - release.at) / MINUTE_MS)).toEqual([300, 30])
+    expect(passed[0]!.about.test('Jobless claims fall')).toBe(true)
+    expect(passed[1]!.about.test('Fed raises rates')).toBe(true)
+  })
+
+  it('knows a release by its name, not by any story on its subject', () => {
+    const named = (title: string): RegExp => passedOf([event(title, 20)], NOW)[0]!.about
+    const cases: Array<[release: string, waiting: string[], other: string[]]> = [
+      ['Federal Funds Rate', ['Fed seen holding rates', 'Stocks edge higher before the rate decision', 'All eyes on Powell'], ['Mortgage rates will fall further, lenders say']],
+      ['CPI m/m', ['Markets await the inflation report', 'CPI preview: what to expect'], ['Tariffs will lower inflation, the White House says']],
+      ['Non-Farm Employment Change', ['Stocks muted ahead of the jobs report', 'Payrolls seen rising by 150K'], ['Example Corp will cut 14,000 jobs']],
+      ['Unemployment Claims', ['Jobless claims due at 8:30'], ['Insurers brace for storm claims']],
+      ['Crude Oil Inventories', ['Oil steady ahead of the EIA inventories'], ['Crude could climb on the supply risk']]
+    ]
+    for (const [release, waiting, other] of cases) {
+      for (const title of waiting) expect(named(release).test(title), title).toBe(true)
+      for (const title of other) expect(named(release).test(title), title).toBe(false)
+    }
+    // Put together: a company cutting jobs is not a story that waited for the jobs report.
+    const out = passedOf([event('Non-Farm Employment Change', 20)], NOW)
+    expect(isPreview({ title: 'Example Corp will cut 14,000 jobs', at: NOW - 90 * MINUTE_MS }, out)).toBe(false)
+    expect(isPreview({ title: 'Stocks muted ahead of the jobs report', at: NOW - 90 * MINUTE_MS }, out)).toBe(true)
+  })
+
+  it("keeps ADP's count apart from the jobs report two days later", () => {
+    const [adp] = passedOf([event('ADP Non-Farm Employment Change', 20)], NOW)
+    expect(adp!.about.test('ADP private payrolls rise 150K')).toBe(true)
+    expect(adp!.about.test('Private-sector hiring slows')).toBe(true)
+    expect(adp!.about.test('What to expect from the jobs report on Friday')).toBe(false)
+    const [jobs] = passedOf([event('Non-Farm Employment Change', 20)], NOW)
+    expect(jobs!.about.test('What to expect from the jobs report on Friday')).toBe(true)
+  })
+})
+
 describe("a release's figures", () => {
   it('reads a wire line of figures, with a revision and with no forecast, and nothing else', () => {
     expect(parseFigure('US Made-up Index MoM Actual 0.3% (Forecast 0.2%, Previous 0.1%)')).toEqual({ name: 'US Made-up Index MoM', actual: '0.3%', forecast: '0.2%', previous: '0.1%', revised: '' })
@@ -188,6 +303,41 @@ describe("a release's figures", () => {
     expect(figures[0]).toMatchObject({ actual: '4.25%', forecast: '4.25%', previous: '4%', source: 'Wire', at: at + 5000 })
     expect(releaseFigures(feeds, at - MINUTE_MS, at + 5 * MINUTE_MS, null, 2).map((figure) => figure.name)).toEqual(['US Interest Rate Decision', 'Fed Median Rate Forecast (Next Yr)'])
     expect(releaseFigures(feeds, at + 10 * MINUTE_MS, at + 20 * MINUTE_MS, null)).toEqual([])
+  })
+
+  it('lists a projection given for several horizons in the order of the years, wherever the wire put them', () => {
+    const at = NOW - 10 * MINUTE_MS
+    const line = (title: string, secondsAfter: number): FeedItem => ({ ...item(title, 0), at: at + secondsAfter * 1000 })
+    const rate = (horizon: string): string => `Fed Made-up Rate Forecast (${horizon}) Actual 4% (Forecast 4%, Previous 4%)`
+    const growth = (horizon: string): string => `Fed Made-up Growth Forecast (${horizon}) Actual 2% (Forecast 2%, Previous 2%)`
+    const feeds: FeedInput[] = [
+      {
+        source: 'Wire',
+        // Newest first. The wire sent the horizons out of order, the decision in the same second as the first of them.
+        items: [
+          line(growth('Next Yr'), 9),
+          line(growth('Current'), 9),
+          line(rate('Next 2 Yrs'), 7),
+          line('US Made-up Inventories Actual 1% (Forecast 0.9%, Previous 0.9%)', 6),
+          line(rate('Next 3 Yrs'), 6),
+          line(rate('Long Run'), 6),
+          line(rate('Current'), 5),
+          line('US Made-up Rate Decision Actual 4.25% (Forecast 4.25%, Previous 4%)', 5),
+          line(rate('Next Yr'), 5)
+        ]
+      }
+    ]
+    const names = (limit: number): string[] => releaseFigures(feeds, at - MINUTE_MS, at + 5 * MINUTE_MS, /\b(fed|rates?)\b/i, limit).map((figure) => figure.name)
+    expect(names(6)).toEqual([
+      'US Made-up Rate Decision',
+      'Fed Made-up Rate Forecast (Current)',
+      'Fed Made-up Rate Forecast (Next Yr)',
+      'Fed Made-up Rate Forecast (Next 2 Yrs)',
+      'Fed Made-up Rate Forecast (Next 3 Yrs)',
+      'Fed Made-up Rate Forecast (Long Run)'
+    ])
+    // The second projection is its own run after the first; the figure that is not the release's own comes last.
+    expect(names(9).slice(6)).toEqual(['Fed Made-up Growth Forecast (Current)', 'Fed Made-up Growth Forecast (Next Yr)', 'US Made-up Inventories'])
   })
 })
 

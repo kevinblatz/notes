@@ -65,6 +65,11 @@ export function nextRed(events: readonly EconEvent[], now: number): EconEvent | 
   return events.find((event) => isRed(event) && event.at >= now) ?? null
 }
 
+/** Every high-impact US release that came out within `withinMs` before `now`, the oldest first. */
+export function redOut(events: readonly EconEvent[], now: number, withinMs: number): EconEvent[] {
+  return events.filter((event) => isRed(event) && event.at < now && now - event.at <= withinMs)
+}
+
 /** The latest high-impact US release that came out within `withinMs` before `now`. */
 export function justOut(events: readonly EconEvent[], now: number, withinMs: number): EconEvent | null {
   let found: EconEvent | null = null

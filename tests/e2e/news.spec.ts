@@ -224,6 +224,13 @@ test('a release is already there when he opens the tab: the background turn read
   await expect(page.getByTestId('top-story').first()).toBeVisible()
   await expect(page.getByTestId('news-top')).not.toContainText('Fed cuts rates')
   await expect(page.getByTestId('bias-headlines')).toContainText('Fed cuts rates 25 bps to 3.50%–3.75%')
+  // Nor are the stories that were waiting for the decision, or the wire's lines of figures: both stay in the list of everything.
+  const five = page.getByTestId('news-top')
+  await expect(five).not.toContainText('Fed seen holding rates')
+  await expect(five).not.toContainText('before the Fed decision')
+  await expect(five).not.toContainText('Actual')
+  await expect(page.getByTestId('bias-headlines')).toContainText('Fed seen holding rates steady as inflation cools')
+  await expect(page.getByTestId('bias-headlines')).toContainText('US Interest Rate Decision Actual 3.75%')
   // It is above everything but the clock; the strip under it has moved on to the next release.
   expect((await out.boundingBox())!.y).toBeLessThan((await page.getByTestId('bias-next').boundingBox())!.y)
   await expect(page.getByTestId('bias-next')).toContainText('FOMC Press Conference')
