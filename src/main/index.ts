@@ -4,7 +4,7 @@
  */
 import { appendFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, desktopCapturer, dialog, nativeImage, net, powerMonitor, screen, session } from 'electron'
+import { app, desktopCapturer, dialog, nativeImage, powerMonitor, screen, session } from 'electron'
 import { bindingsFromPreferences, HOTKEY_IDS, type HotkeyId } from '@shared/hotkeys'
 import type { WindowGeometry } from '@shared/pageCrop'
 import type { Preferences, SessionInfo } from '@shared/types'
@@ -13,6 +13,7 @@ import trayIco from '../../resources/tray.ico?asset'
 import trayPng from '../../resources/tray.png?asset'
 import { applyAutostart, AUTOSTART_ARG, readAutostart } from './autostart'
 import { BiasService, type FetchText } from './bias'
+import { answerFromStandIns, requestText } from './biasRequest'
 import { CandleClock } from './candleClock'
 import { HotkeyController } from './hotkeys'
 import { foregroundStatus } from './foreground'
@@ -28,6 +29,8 @@ import { WindowManager, type ShowMode } from './windowManager'
 const isTest = process.env.TRADING_NOTES_TEST === '1'
 /** Starts the line an error during Quit is written down with (the desktop tests look for it). */
 const QUIT_ERROR_MARK = '[trading-notes] error while quitting:'
+/** How often the Bias sources are looked over for anything due. */
+const BIAS_TICK_MS = 15_000
 
 // Notes live under the per-user app data folder. A development run uses its own folder so it
 // can never touch real notes; tests point at a throwaway directory.
@@ -303,25 +306,24 @@ async function main(): Promise<void> {
   })
   Object.assign(hotkeyHandlers, hotkeys.handlers(() => manager.toggle()))
 
-  // The Bias view's sources. Requests go out through Chromium's own network stack (the system's
-  // proxy and certificates), carry no cookies, and are never made under test.
-  const fetchText: FetchText = async (url, timeoutMs) => {
-    if (isTest) {
+  // The Bias view's sources: see biasRequest.ts. Under test the same requests are made, and
+  // answered from stand-ins instead of the network.
+  if (isTest) {
+    answerFromStandIns((url) => {
       testHooks.biasAsked.push(url)
       const key = Object.keys(testHooks.biasResponses ?? {}).find((part) => url.includes(part))
-      if (key === undefined) throw new Error('No connection (test).')
-      return testHooks.biasResponses![key]!
-    }
-    const response = await net.fetch(url, {
-      signal: AbortSignal.timeout(timeoutMs),
-      credentials: 'omit',
-      cache: 'no-store',
-      headers: { Accept: 'application/json, application/rss+xml, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.5' }
+      return key === undefined ? null : testHooks.biasResponses![key]!
     })
-    if (response.status !== 200 || !response.url.startsWith('https://')) return { status: response.status === 200 ? 0 : response.status, body: '' }
-    return { status: 200, body: await response.text() }
   }
+  const fetchText: FetchText = requestText
   const bias = new BiasService({ fetchText, now, cacheFile: join(lib.dataDir, 'bias-cache.json') })
+  // The sources are kept fresh for as long as the app runs, each at its own pace (see
+  // BiasService.tick), so the view is already filled when it is opened. Tests ask by hand.
+  if (!isTest) {
+    setTimeout(() => void bias.tick(), 4000)
+    const keepFresh = setInterval(() => void bias.tick(), BIAS_TICK_MS)
+    app.on('before-quit', () => clearInterval(keepFresh))
+  }
 
   // Kept up to date by the window, so that it can be read at a moment when there is no time to ask.
   let unsavedInWindow = false

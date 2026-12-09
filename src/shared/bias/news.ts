@@ -15,6 +15,8 @@ export interface FeedItem {
   at: number
   summary: string
   category: string
+  /** Added to its score: set on the one entry that is the news itself (a rate decision read from the statement). */
+  weight?: number
 }
 
 const MAX_FEED_CHARS = 3_000_000
@@ -46,7 +48,7 @@ function decode(text: string): string {
 }
 
 /** Plain words from a feed's field: its CDATA wrapper, markup and character codes taken away. */
-function clean(raw: string, max: number): string {
+export function clean(raw: string, max: number): string {
   const unwrapped = raw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
   // Decoded on both sides of the markup: feeds escape their markup, and some escape it twice.
   const words = decode(decode(unwrapped).replace(/<[^>]*>/g, ' '))
@@ -241,7 +243,7 @@ export function rankHeadlines(feeds: ReadonlyArray<{ source: string; items: read
       const at = Math.min(item.at, now)
       if (now - at > MAX_AGE_MS) continue
       const { score: base, tags } = scoreHeadline(item.title, item.summary)
-      const score = Math.round(base * freshness(now - at) * 100) / 100
+      const score = Math.round((base + (item.weight ?? 0)) * freshness(now - at) * 100) / 100
       scored.push({
         id: `${feed.source}:${item.at}:${item.title.slice(0, 48)}`,
         title: item.title,

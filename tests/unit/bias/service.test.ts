@@ -251,3 +251,128 @@ describe('the Bias view\'s fetching', () => {
     }
   })
 })
+
+describe('keeping the sources fresh with nobody looking', () => {
+  const news = (asked: readonly string[]): number => asked.filter((url) => url.includes('investinglive.com/feed')).length
+  /** The prices asked for, by name: 'MES=F'. */
+  const names = (asked: readonly string[]): string[] => prices(asked).map((name) => name.split('?')[0]!)
+
+  it('a tick fetches everything the first time, so the view is filled before it is ever opened', async () => {
+    const { service, asked } = world()
+    await service.tick()
+    expect(asked.some((url) => url.includes('ff_calendar_thisweek'))).toBe(true)
+    expect(news(asked)).toBe(1)
+    expect(names(asked).sort()).toEqual(['CL=F', 'DX-Y.NYB', 'GC=F', 'MES=F', 'MNQ=F', '^TNX', '^VIX'])
+    const snapshot = await service.snapshot({ symbol: 'MES', mode: 'cached' })
+    expect(snapshot.headlines.length).toBeGreaterThan(0)
+    expect(snapshot.quotes.map((quote) => quote.key).sort()).toEqual(['MES', 'MNQ', 'dollar', 'gold', 'oil', 'us10y', 'vix'])
+    expect(snapshot.levels).not.toBeNull()
+  })
+
+  it('ticks every 15 seconds fetch nothing until something is due: prices every five minutes, the news at its own pace', async () => {
+    const { service, asked, clock } = world()
+    await service.tick()
+    asked.length = 0
+    for (let passed = 15_000; passed < 5 * MINUTE_MS; passed += 15_000) {
+      clock.now = NOW + passed
+      await service.tick()
+    }
+    expect(asked).toEqual([])
+    clock.now = NOW + 5 * MINUTE_MS
+    await service.tick()
+    expect(news(asked)).toBe(1)
+    expect(names(asked)).toContain('MES=F')
+    // The other prices follow two a tick.
+    expect(names(asked).length).toBe(3)
+    for (const passed of [15_000, 30_000, 45_000]) {
+      clock.now = NOW + 5 * MINUTE_MS + passed
+      await service.tick()
+    }
+    expect(names(asked).sort()).toEqual(['CL=F', 'DX-Y.NYB', 'GC=F', 'MES=F', 'MNQ=F', '^TNX', '^VIX'])
+  })
+
+  it('keeps the contract he last looked at', async () => {
+    const { service, asked, clock } = world()
+    await service.snapshot({ symbol: 'MNQ', mode: 'cached' })
+    await service.tick()
+    expect(asked.some((url) => url.includes(encodeURIComponent('MNQ=F')) && url.includes('interval=1m'))).toBe(true)
+    asked.length = 0
+    clock.now = NOW + 6 * MINUTE_MS
+    await service.tick()
+    expect(asked.some((url) => url.includes(encodeURIComponent('MNQ=F')) && url.includes('interval=1m'))).toBe(true)
+    expect(asked.some((url) => url.includes(encodeURIComponent('MES=F')) && url.includes('interval=1m'))).toBe(false)
+  })
+
+  it('while the window keeps asking, prices keep their quick pace', async () => {
+    const { service, asked, clock } = world()
+    await service.snapshot({ symbol: 'MES', mode: 'fresh' })
+    asked.length = 0
+    clock.now = NOW + 61_000
+    await service.snapshot({ symbol: 'MES', mode: 'fresh' })
+    expect(names(asked)).toContain('MES=F')
+  })
+
+  it('around a red-folder US release the headlines are asked every 30 seconds, from two minutes before to twenty after', async () => {
+    // The made-up calendar has the rate decision at 1:00 PM Chicago.
+    const release = Date.UTC(2026, 11, 9, 19, 0)
+    const { service, asked, clock } = world()
+    clock.now = release - 10 * MINUTE_MS
+    await service.tick()
+    asked.length = 0
+    // Eight minutes before: the usual pace (five minutes), so one fetch in the next three minutes at most.
+    for (let at = release - 8 * MINUTE_MS; at < release - 2 * MINUTE_MS; at += 15_000) {
+      clock.now = at
+      await service.tick()
+    }
+    expect(news(asked)).toBe(1)
+    asked.length = 0
+    for (let at = release - 2 * MINUTE_MS; at <= release + 2 * MINUTE_MS; at += 15_000) {
+      clock.now = at
+      await service.tick()
+    }
+    // Four minutes at one every 30 seconds.
+    expect(news(asked)).toBeGreaterThanOrEqual(8)
+    expect(news(asked)).toBeLessThanOrEqual(9)
+    // The press conference at 1:30 keeps the quick pace going until 1:50; after that it is over.
+    asked.length = 0
+    for (let at = release + 51 * MINUTE_MS; at < release + 55 * MINUTE_MS; at += 15_000) {
+      clock.now = at
+      await service.tick()
+    }
+    expect(news(asked)).toBeLessThanOrEqual(1)
+  })
+
+  it('the Fed\'s "issues FOMC statement" entry becomes the decision itself, read from the statement once', async () => {
+    const link = 'https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm'
+    const item = (title: string, address: string, minutesAgo: number): string =>
+      `<item><title>${title}</title><link>${address}</link><pubDate>${new Date(NOW - minutesAgo * MINUTE_MS).toUTCString()}</pubDate><description>${title}</description></item>`
+    const fedFeed = `<?xml version="1.0"?><rss version="2.0"><channel><title>Made-up press releases</title>${item('Federal Reserve issues FOMC statement', link, 1)}${item('Minutes of the Federal Open Market Committee, a made-up meeting', 'https://www.federalreserve.gov/newsevents/pressreleases/monetary20261124a.htm', 600)}</channel></rss>`
+    const statement = '<html><body><p>In support of its goals, the Committee decided to lower the target range for the federal funds rate by 1/4 percentage point to 3-1/2 to 3-3/4 percent. More follows.</p></body></html>'
+    const answers = { ...standIns(), 'feeds/press_monetary.xml': { status: 200, body: fedFeed }, 'monetary20261209a.htm': { status: 200, body: statement } }
+    const { service, asked, clock } = world({ answers })
+    const snapshot = await service.snapshot({ symbol: 'MES', mode: 'fresh' })
+    const decision = snapshot.headlines.find((headline) => headline.source === 'Federal Reserve')
+    expect(decision?.title).toBe('Fed cuts rates 25 bps to 3.50%–3.75%')
+    expect(decision?.summary).toContain('the Committee decided to lower the target range')
+    expect(decision?.link).toBe(link)
+    expect(snapshot.headlines[0]?.title).toBe('Fed cuts rates 25 bps to 3.50%–3.75%')
+    // The statement's page is read once, however often the feed is.
+    clock.now = NOW + 16 * MINUTE_MS
+    const later = await service.snapshot({ symbol: 'MES', mode: 'fresh' })
+    expect(asked.filter((url) => url === link).length).toBe(1)
+    expect(later.headlines.some((headline) => headline.title === 'Fed cuts rates 25 bps to 3.50%–3.75%')).toBe(true)
+  })
+
+  it('a statement whose page cannot be read keeps the feed\'s own words, and is tried a few times, not for ever', async () => {
+    const link = 'https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm'
+    const fedFeed = `<?xml version="1.0"?><rss version="2.0"><channel><item><title>Federal Reserve issues FOMC statement</title><link>${link}</link><pubDate>${new Date(NOW - 60_000).toUTCString()}</pubDate><description>x</description></item></channel></rss>`
+    const answers = { ...standIns(), 'feeds/press_monetary.xml': { status: 200, body: fedFeed }, 'monetary20261209a.htm': { status: 200, body: '<html><body><p>Nothing of the kind.</p></body></html>' } }
+    const { service, asked, clock } = world({ answers })
+    for (let turn = 0; turn < 8; turn++) {
+      clock.now = NOW + turn * 16 * MINUTE_MS
+      const snapshot = await service.snapshot({ symbol: 'MES', mode: 'fresh' })
+      expect(snapshot.headlines.some((headline) => headline.title === 'Federal Reserve issues FOMC statement')).toBe(true)
+    }
+    expect(asked.filter((url) => url === link).length).toBe(4)
+  })
+})

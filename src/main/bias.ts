@@ -17,6 +17,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { parseCalendar } from '@shared/bias/calendar'
 import { MINUTE_MS } from '@shared/bias/clock'
+import { FOMC_STATEMENT_TITLE, readFomcDecision, type FomcDecision } from '@shared/bias/fed'
 import { parseFeed, type FeedItem } from '@shared/bias/news'
 import { parseChart } from '@shared/bias/quotes'
 import { buildSnapshot, emptyState, type BiasState, type Held, type HeldBars } from '@shared/bias/snapshot'
@@ -33,6 +34,19 @@ export type FetchText = (url: string, timeoutMs: number) => Promise<Fetched>
 export const FETCH_TIMEOUT_MS = 9000
 const MAX_BODY_CHARS = 6_000_000
 const SAVE_EVERY_MS = 30_000
+/** With nobody looking, prices are fetched at this pace. */
+const BACKGROUND_EVERY_MS = 5 * MINUTE_MS
+/** How long after the window last asked the quick pace for prices is kept. */
+const WATCHED_FOR_MS = 90_000
+/** Around a red-folder US release (two minutes before it to twenty after) the headlines are asked this often. */
+const RELEASE_FEED_EVERY_MS = 30_000
+const RELEASE_LEAD_MS = 2 * MINUTE_MS
+const RELEASE_TAIL_MS = 20 * MINUTE_MS
+/** How old a statement may be for its decision still to be read, and how often a page that would not read is tried. */
+const STATEMENT_MAX_AGE_MS = 48 * 60 * MINUTE_MS
+const STATEMENT_TRIES = 4
+/** What a rate decision counts for among the headlines: more than any topic, so it leads while it is fresh. */
+const DECISION_WEIGHT = 20
 const CACHE_VERSION = 1
 /** How long the price feed is left alone after it says "too many requests": doubled each time, up to half an hour. */
 const COOLDOWN_STEPS_MIN = [2, 4, 8, 16, 30]
@@ -98,9 +112,9 @@ function readItems(value: unknown): FeedItem[] | null {
   const items: FeedItem[] = []
   for (const item of value) {
     if (!isRecord(item) || !finite(item.at)) return null
-    const { title, link, summary, category } = item
+    const { title, link, summary, category, weight } = item
     if (typeof title !== 'string' || typeof link !== 'string' || typeof summary !== 'string' || typeof category !== 'string') return null
-    items.push({ title, link, at: item.at, summary, category })
+    items.push({ title, link, at: item.at, summary, category, ...(finite(weight) && weight > 0 && weight <= DECISION_WEIGHT ? { weight } : {}) })
   }
   return items
 }
@@ -115,6 +129,12 @@ export class BiasService {
   private queue: Promise<void> = Promise.resolve()
   private savedAt = 0
   private dirty = false
+  /** The contract the window last asked about: the one kept fresh in the background. */
+  private symbol: MapSymbol = 'MES'
+  /** When the window last asked for fresh numbers. */
+  private watchedAt = Number.NEGATIVE_INFINITY
+  /** The rate decision read from each statement (by its address); null while its page has not given one. */
+  private readonly decisions = new Map<string, { decision: FomcDecision | null; tries: number }>()
 
   constructor(private readonly options: BiasOptions) {
     this.load()
@@ -122,12 +142,29 @@ export class BiasService {
 
   /** The snapshot for a contract. 'fresh' first fetches whatever is due; 'cached' answers from what is held. */
   async snapshot(request: BiasRequest): Promise<BiasSnapshot> {
+    this.symbol = request.symbol
     if (request.mode === 'fresh') {
+      this.watchedAt = this.options.now()
       // One refresh at a time: a second request waits, then finds nothing left to fetch.
       this.queue = this.queue.then(() => this.refresh(request.symbol)).catch(() => undefined)
       await this.queue
     }
     return buildSnapshot(this.state, request.symbol, this.options.now())
+  }
+
+  /**
+   * Called on a timer for as long as the app runs, so the view is already filled when it is
+   * opened: fetches whatever is due for the contract last looked at. With nobody looking, prices
+   * go at the slow pace; around a red-folder US release the headlines go at the quick one.
+   */
+  tick(): Promise<void> {
+    this.queue = this.queue.then(() => this.refresh(this.symbol)).catch(() => undefined)
+    return this.queue
+  }
+
+  /** A red-folder US release is about to come out or just has. */
+  private releaseNear(now: number): boolean {
+    return (this.state.calendar.value ?? []).some((event) => event.impact === 'high' && event.country === 'USD' && now >= event.at - RELEASE_LEAD_MS && now <= event.at + RELEASE_TAIL_MS)
   }
 
   private due(name: string, everyMs: number): boolean {
@@ -149,16 +186,20 @@ export class BiasService {
     const now = this.options.now()
     const jobs: Promise<void>[] = []
     if (this.due('calendar', CALENDAR_EVERY_MS)) jobs.push(this.loadCalendar())
-    for (const feed of FEEDS) if (this.due(`feed:${feed.key}`, feed.everyMs)) jobs.push(this.loadFeed(feed))
+    const release = this.releaseNear(now)
+    const quick = release || now - this.watchedAt < WATCHED_FOR_MS
+    const mapEvery = quick ? MAP_EVERY_MS : BACKGROUND_EVERY_MS
+    const tileEvery = quick ? TILE_EVERY_MS : BACKGROUND_EVERY_MS
+    for (const feed of FEEDS) if (this.due(`feed:${feed.key}`, release ? Math.min(feed.everyMs, RELEASE_FEED_EVERY_MS) : feed.everyMs)) jobs.push(this.loadFeed(feed))
     if (now >= this.pricesFrom) {
-      if (this.due(`minute:${symbol}`, MAP_EVERY_MS)) jobs.push(this.loadBars(`minute:${symbol}`, tileDef(symbol), '1m'))
+      if (this.due(`minute:${symbol}`, mapEvery)) jobs.push(this.loadBars(`minute:${symbol}`, tileDef(symbol), '1m'))
       const tried = (def: PriceDef): number => this.attempts.get(`tile:${def.key}`)?.tried ?? 0
       // A contract that was on the map a moment ago has fresher bars than its tile would get: it waits its turn.
       const fresh = (def: PriceDef): boolean => {
         const at = def.key === 'MES' || def.key === 'MNQ' ? this.state.minute[def.key]?.at : null
-        return typeof at === 'number' && now - at < TILE_EVERY_MS
+        return typeof at === 'number' && now - at < tileEvery
       }
-      const waiting = TILES.filter((def) => def.key !== symbol && !fresh(def) && this.due(`tile:${def.key}`, TILE_EVERY_MS)).sort((a, b) => tried(a) - tried(b))
+      const waiting = TILES.filter((def) => def.key !== symbol && !fresh(def) && this.due(`tile:${def.key}`, tileEvery)).sort((a, b) => tried(a) - tried(b))
       // Tiles with nothing to show yet are all fetched; after that two a turn, the longest-waiting first.
       const empty = waiting.filter((def) => !this.state.tiles[def.key]?.value)
       for (const def of empty.length > 0 ? empty : waiting.slice(0, 2)) jobs.push(this.loadBars(`tile:${def.key}`, def, '5m'))
@@ -218,6 +259,7 @@ export class BiasService {
   private async loadFeed(feed: FeedDef): Promise<void> {
     const got = await this.get(feed.url)
     const items = got.ok ? parseFeed(got.body) : []
+    if (feed.key === 'fed') await this.readDecisions(items)
     const ok = items.length > 0
     this.mark(`feed:${feed.key}`, ok)
     const before = this.state.feeds[feed.key] ?? {
@@ -231,6 +273,28 @@ export class BiasService {
           ...before,
           error: got.ok ? 'sent something that could not be read' : got.error
         }
+  }
+
+  /**
+   * The Fed's feed only says that a statement is out. Its page is read once, and the entry then
+   * carries the decision itself ("Fed holds rates at …") with the statement's sentence under it.
+   */
+  private async readDecisions(items: FeedItem[]): Promise<void> {
+    const now = this.options.now()
+    for (const item of items) {
+      if (!FOMC_STATEMENT_TITLE.test(item.title) || now - item.at > STATEMENT_MAX_AGE_MS || !isAllowedUrl(item.link)) continue
+      let known = this.decisions.get(item.link)
+      if (!known || (known.decision === null && known.tries < STATEMENT_TRIES)) {
+        const got = await this.get(item.link)
+        known = { decision: got.ok ? readFomcDecision(got.body) : null, tries: (known?.tries ?? 0) + 1 }
+        this.decisions.set(item.link, known)
+      }
+      if (known.decision) {
+        item.title = known.decision.title
+        item.summary = known.decision.sentence
+        item.weight = DECISION_WEIGHT
+      }
+    }
   }
 
   /** The price feed said "too many requests": every price waits. Several prices refused in the same turn count once. */
