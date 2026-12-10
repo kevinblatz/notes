@@ -195,6 +195,44 @@ export function standIns(): Record<string, StandIn> {
 /** The front page as well: a second source, so one story is carried twice. */
 export const frontPageStandIn = (now: number = NOW): Record<string, StandIn> => ({ 'section/topic/BUSINESS': ok(frontPageXml(now)) })
 
+/**
+ * A technology desk, and a second one that carries its lead: made-up stories, the first with the
+ * story's own text as such a feed carries it, one with a line of summary, the rest a bare
+ * headline. Three are from hours ago, so the page has older news to fold away.
+ */
+const TECH: Array<[minutesAgo: number, title: string, summary: string, text: string[]]> = [
+  [
+    25,
+    'Example Labs shows an AI model that writes its own tests',
+    'Example Labs said its new model can test the code it produces.',
+    ['Example Labs said on Wednesday that its new model can write and run tests for the code it produces.', 'The company, which is made up, said the model would reach its customers early next year.']
+  ],
+  [64, 'A made-up chip maker opens a second plant', 'The plant is to open in 2028.', []],
+  [80, 'A made-up studio delays its next game', '', []],
+  [110, 'Made-up Phones ships a folding handset', '', []],
+  [185, 'Researchers describe a post-quantum signature scheme', 'A made-up summary about cryptography.', []],
+  [420, 'A made-up browser adds a reading mode', '', []],
+  [800, 'An old made-up console gets a last update', '', []]
+]
+
+const slug = (title: string): string => title.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+
+/** Both desks answering. `later` adds stories to the first one: minutes after `now`, and the title. */
+export function techStandIn(now: number = NOW, later: Array<[minutesAfter: number, title: string]> = []): Record<string, StandIn> {
+  const rows: Array<[number, string, string, string[]]> = [...later.map(([minutesAfter, title]): [number, string, string, string[]] => [-minutesAfter, title, '', []]), ...TECH]
+  const items = rows
+    .map(
+      ([minutesAgo, title, summary, text]) =>
+        `<item><title>${title}</title><link>https://techcrunch.com/2026/12/09/${slug(title)}/</link><pubDate>${rssDate(now - minutesAgo * MINUTE)}</pubDate><description><![CDATA[${summary === '' ? '' : `<p>${summary}</p>`}]]></description>${
+          text.length > 0 ? `<content:encoded><![CDATA[${text.map((paragraph) => `<p>${paragraph}</p>`).join('')}]]></content:encoded>` : ''
+        }</item>`
+    )
+    .join('\n')
+  const second = `<item><title>${TECH[0]![1]}</title><link>https://www.theverge.com/2026/12/9/${slug(TECH[0]![1])}</link><pubDate>${rssDate(now - 28 * MINUTE)}</pubDate><description></description></item>`
+  const feed = (title: string, body: string): StandIn => ok(`<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>${title}</title>\n${body}\n</channel></rss>`)
+  return { 'techcrunch.com/feed': feed('Made-up technology desk', items), 'theverge.com/rss': feed('A second made-up technology desk', second) }
+}
+
 /** The made-up rate decision: out at 1:00 PM in Chicago, on the central bank's own feed and page. */
 export const DECISION_AT = ct(9, 13, 0)
 export const STATEMENT_LINK = 'https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm'

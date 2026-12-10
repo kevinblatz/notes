@@ -244,6 +244,17 @@ describe("a story's other tellings", () => {
     const own = readHeadlines([{ ...feeds[0]!, items: [item('Fed holds rates steady', 5, { body: `${text} And more of its own.` })] }, feeds[1]!], NOW).latest[0]!
     expect(own.bodyFrom).toBe('')
     expect(own.body[1]).toBe('The made-up second paragraph says why it matters. And more of its own.')
+    // The other telling's one line is words too, when the story has none of its own.
+    const line = readHeadlines([feeds[0]!, { source: 'Paper', section: 'markets', items: [item('Fed holds rates steady, a made-up paper says', 6, { summary: 'A made-up line about the decision.' })] }], NOW).latest[0]!
+    expect(line.source).toBe('Wire')
+    expect(line.summary).toBe('')
+    expect(line.body).toEqual(['A made-up line about the decision.'])
+    expect(line.bodyFrom).toBe('Paper')
+    // Its own line stays its own, however short, when nobody says more.
+    const short = readHeadlines([{ ...feeds[0]!, items: [item('Fed holds rates steady', 5, { summary: 'Its own made-up line, which is the longer one.' })] }, { source: 'Paper', section: 'markets', items: [item('Fed holds rates steady, a made-up paper says', 6, { summary: 'A shorter line.' })] }], NOW).latest[0]!
+    expect(short.summary).toBe('Its own made-up line, which is the longer one.')
+    expect(short.body).toEqual([])
+    expect(short.bodyFrom).toBe('')
   })
 
   it('the same entry read two ways is read each way', () => {

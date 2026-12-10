@@ -669,10 +669,12 @@ function storiesOf(feeds: readonly FeedInput[], now: number): Story[] {
       same.tellings.push({ source: item.source, title: item.title, link: item.link, at: item.at })
     }
     same.sources.add(item.source)
-    // Told in its own words where it has them; otherwise in those of the telling that says the most.
+    // Told in its own words where it has them; otherwise in those of the telling that says the
+    // most, be that the story's text or the one line its source gives with the headline.
     const own = Math.max(same.bodyFrom === '' ? same.body.length : 0, same.summary.length)
-    if (own < OWN_WORDS && item.body.length > Math.max(same.body.length, same.summary.length)) {
-      same.body = item.body
+    const said = item.body !== '' ? item.body : item.summary
+    if (own < OWN_WORDS && said.length > Math.max(same.body.length, same.summary.length)) {
+      same.body = said
       same.bodyFrom = item.source === same.source ? '' : item.source
     }
   }

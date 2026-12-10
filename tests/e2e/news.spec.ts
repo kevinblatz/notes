@@ -1,8 +1,8 @@
 /**
  * The News tab and the session map, in the real app with made-up sources (bias-data.ts): what the
- * page shows for MES and MNQ, the map behind the Map button, the indicator's code on the
- * clipboard, a release that is already there when he opens the tab, and what the tab asks for and
- * when it stops asking.
+ * page shows for MES and MNQ, a story opened in place, the sections, the older news behind its
+ * folds, the map behind the Chart button, the indicator's code on the clipboard, a release that is
+ * already there when he opens the tab, and what the tab asks for and when it stops asking.
  *
  * Under test the app never goes online: each address is answered by a stand-in or fails as if
  * there were no connection, and the background refresh runs only when a test turns it by hand.
@@ -11,7 +11,7 @@
 import type { ElectronApplication, Page } from '@playwright/test'
 import { CALENDAR_URL, FEEDS } from '@shared/bias/sources'
 import { expect, test } from './fixtures'
-import { chartJson, DECISION_AT, decisionStandIns, frontPageStandIn, MES_BARS, NOW, standIns, STATEMENT_LINK, wireStandIn, type StandIn } from './bias-data'
+import { chartJson, DECISION_AT, decisionStandIns, frontPageStandIn, MES_BARS, NOW, standIns, STATEMENT_LINK, techStandIn, wireStandIn, type StandIn } from './bias-data'
 import { collectConsoleErrors } from './helpers'
 import { launch, setWindowSize } from './launch'
 import { noSidewaysScroll, openTrades, tabNotes, tabTrades } from './trades-helpers'
@@ -50,7 +50,29 @@ async function openNews(page: Page): Promise<void> {
   await expect(news(page)).toHaveAttribute('data-ready', 'true')
 }
 
-test('News is its own tab: the next release, oil in front, the prices, five top headlines, the lean, the levels, the calendar and every headline', async () => {
+/** What runs off the side of the window or scrolls sideways, on the News page and in its sheet. */
+async function runsOff(page: Page): Promise<string[]> {
+  const wide = await noSidewaysScroll(page)
+  return wide.concat(
+    await page.evaluate(() => {
+      const found: string[] = []
+      const limit = document.documentElement.clientWidth
+      for (const element of Array.from(document.querySelectorAll<HTMLElement>('[data-testid="bias"] *, [data-testid="map-sheet"], [data-testid="map-sheet"] *'))) {
+        if (element.offsetParent === null) continue
+        const box = element.getBoundingClientRect()
+        if (box.width === 0) continue
+        const overflow = getComputedStyle(element).overflowX
+        const scrolls = element.scrollWidth > element.clientWidth + 1 && (overflow === 'auto' || overflow === 'scroll')
+        if (box.right > limit + 1 || box.left < -1 || scrolls) found.push(`${element.tagName.toLowerCase()}.${String(element.className)} ${Math.round(box.left)}..${Math.round(box.right)} of ${limit}`)
+      }
+      return found
+    })
+  )
+}
+
+const box = async (page: Page, testId: string) => (await page.getByTestId(testId).boundingBox())!
+
+test('News is its own tab: the news first, five top stories, every headline, and beside them the calendar, the levels, the lean and the prices', async () => {
   const { app, page } = await launch({ size: { width: 1040, height: 1000 } })
   const errors = await collectConsoleErrors(page)
   await setSources(app, { ...standIns(), ...frontPageStandIn() })
@@ -77,7 +99,18 @@ test('News is its own tab: the next release, oil in front, the prices, five top 
   // Nothing has just come out at this hour.
   await expect(page.getByTestId('news-out')).toHaveCount(0)
 
-  // Crude oil first and large, then the six beside it, each measured from yesterday's close.
+  // The news comes first: the stories on the left, and beside them a rail with the calendar, the
+  // levels, the lean and, last, the prices. Nothing delayed sits at the top of the page.
+  const storiesBox = await box(page, 'stories')
+  const railBox = await box(page, 'news-rail')
+  expect(railBox.x).toBeGreaterThanOrEqual(storiesBox.x + storiesBox.width)
+  expect(Math.abs(railBox.y - storiesBox.y)).toBeLessThanOrEqual(2)
+  const railOrder = await page.getByTestId('news-rail').evaluate((rail) => Array.from(rail.children).map((child) => (child as HTMLElement).dataset.testid))
+  expect(railOrder).toEqual(['bias-today', 'bias-levels', 'bias-lean', 'bias-tiles'])
+  await expect(page.getByTestId('news-jump')).toBeHidden()
+  await expect(page.getByTestId('bias-tiles')).toContainText('Delayed 10 to 15 minutes')
+
+  // The prices: crude oil first and large, then the six under it, each measured from yesterday's close.
   const oil = page.getByTestId('tile-oil')
   await expect(oil).toContainText('Crude oil')
   await expect(oil).toContainText('$71.40')
@@ -94,7 +127,7 @@ test('News is its own tab: the next release, oil in front, the prices, five top 
   await expect(page.getByTestId('tile-us10y')).toContainText('+1.0 bp')
   const oilBox = (await oil.boundingBox())!
   const firstTile = (await tiles.first().boundingBox())!
-  expect(oilBox.x + oilBox.width).toBeLessThanOrEqual(firstTile.x)
+  expect(oilBox.y + oilBox.height).toBeLessThanOrEqual(firstTile.y)
   expect(parseFloat(await oil.locator('.price-hero-last').evaluate((element) => getComputedStyle(element).fontSize))).toBeGreaterThanOrEqual(38)
 
   // The five that matter most, large. The story two sources carry leads and is listed once, under
@@ -107,8 +140,9 @@ test('News is its own tab: the next release, oil in front, the prices, five top 
   await expect(page.getByTestId('news-top')).not.toContainText('gadgets')
   await expect(page.getByTestId('news-top')).not.toContainText(' - Reuters')
   expect(parseFloat(await top.first().locator('.top-story-title').evaluate((element) => getComputedStyle(element).fontSize))).toBeGreaterThanOrEqual(23)
-  const topBox = (await page.getByTestId('news-top').boundingBox())!
-  expect(topBox.y).toBeGreaterThan(oilBox.y)
+  const topBox = await box(page, 'news-top')
+  expect(topBox.y).toBeLessThan(oilBox.y)
+  expect(topBox.y).toBeLessThan((await box(page, 'bias-headlines')).y)
 
   // The lean, counted from numbers he can see beside it.
   await expect(page.getByTestId('lean-side')).toHaveText('Mixed')
@@ -149,7 +183,7 @@ test('News is its own tab: the next release, oil in front, the prices, five top 
 
   // Every headline kept, newest first, each once; the one from two days ago is left out.
   const stream = page.getByTestId('bias-headline')
-  const titles = await stream.locator('.headline-body > :first-child').allInnerTexts()
+  const titles = await stream.locator('.story-title').allInnerTexts()
   expect(titles[0]).toBe('Fed seen holding rates steady as inflation cools')
   expect(titles).toContain('Treasury yields slip before the Fed decision')
   expect(titles).toContain('Oil jumps after a surprise inventory draw')
@@ -172,19 +206,230 @@ test('News is its own tab: the next release, oil in front, the prices, five top 
   await expect(news(page)).toHaveCount(0)
   await openNews(page)
 
-  // Beside a chart and at the narrowest window nothing runs off the side, on the page or in the map.
+  // The rail never scrolls sideways, and the whole page keeps inside the window.
+  expect(await runsOff(page), 'the page at 1040').toEqual([])
+
+  // Beside a chart and at the narrowest window the rail goes under the news, with a row of links
+  // to its cards above; nothing runs off the side, on the page or in the map.
   for (const width of [680, 420]) {
     await setWindowSize(app, page, width, 900)
     await expect(page.getByTestId('tile-oil')).toBeVisible()
     await expect(page.getByTestId('lean-side')).toBeVisible()
-    expect(await noSidewaysScroll(page), `the page at ${width}`).toEqual([])
+    const stories = await box(page, 'stories')
+    expect((await box(page, 'news-rail')).y, `the rail under the news at ${width}`).toBeGreaterThanOrEqual(stories.y + stories.height)
+    await expect(page.getByTestId('news-jump')).toBeVisible()
+    expect(await runsOff(page), `the page at ${width}`).toEqual([])
   }
+  await expect(page.getByTestId('bias-tiles')).not.toBeInViewport()
+  await page.getByTestId('news-jump').getByRole('button', { name: 'Prices' }).click()
+  await expect(page.getByTestId('bias-tiles')).toBeInViewport()
   await page.getByTestId('bias-map').click()
   await expect(page.getByTestId('map-chart')).toHaveAttribute('data-bars', /[1-9]/)
   // (The sheet slides in for a moment, as every sheet of the app does: the check waits for it to rest.)
-  await expect.poll(() => noSidewaysScroll(page), { message: 'the map at 420' }).toEqual([])
+  await expect.poll(() => runsOff(page), { message: 'the map at 420' }).toEqual([])
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('map-chart')).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('a story opens in place with its text, what it touches and who else carries it; sections, finding, and the older news behind its folds', async () => {
+  const { app, page } = await launch({ size: { width: 1040, height: 1000 } })
+  const errors = await collectConsoleErrors(page)
+  // Stand in for the operating system's "open in browser".
+  await app.evaluate(({ shell }) => {
+    const opened: string[] = []
+    ;(globalThis as unknown as { __opened: string[] }).__opened = opened
+    shell.openExternal = async (url: string): Promise<void> => {
+      opened.push(url)
+    }
+  })
+  const opened = (): Promise<string[]> => app.evaluate(() => (globalThis as unknown as { __opened: string[] }).__opened)
+  await setSources(app, { ...standIns(), ...frontPageStandIn(), ...techStandIn() })
+  await openNews(page)
+  const stories = page.getByTestId('stories')
+  const top = page.getByTestId('top-story')
+  const rows = page.getByTestId('bias-headlines').getByTestId('bias-headline')
+  const row = (title: string) => rows.filter({ hasText: title })
+
+  // A headline is a button: a click opens the story right there, and the browser stays shut.
+  const lead = top.first()
+  await expect(lead.locator('.story-head')).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByTestId('story-detail')).toHaveCount(0)
+  await lead.locator('.story-head').click()
+  await expect(lead.locator('.story-head')).toHaveAttribute('aria-expanded', 'true')
+  const detail = lead.getByTestId('story-detail')
+  await expect(detail).toBeVisible()
+  expect(await opened()).toEqual([])
+  // The front page gives only the headline, so the story is told in the wire's line, and says whose
+  // words those are. Then what a story about that usually bears on, and the other source's telling.
+  await expect(detail.getByTestId('story-text').locator('p')).toHaveText(['Traders expect no change at this afternoon’s decision.', 'In the words of investingLive, which carries the same story.'])
+  await expect(detail.getByTestId('story-touches').locator('li .headline-tag')).toHaveText(['Fed', 'Inflation'])
+  await expect(detail.getByTestId('story-touches').locator('li').first()).toContainText('Rate expectations.')
+  await expect(detail.getByTestId('story-also').locator('li')).toHaveText(['investingLiveFed seen holding rates steady as inflation cools9:24 AM'])
+  await expect(detail.getByTestId('story-related')).toHaveCount(0)
+  // When and where from, to the second, and where it is filed.
+  await expect(detail.getByTestId('story-stamp')).toHaveText('Reuters · Wed, Dec 9, 9:26:00 AM Chicago · Markets')
+  // The article and the other telling each open in the browser, through the main process.
+  await detail.getByTestId('story-open').click()
+  await expect.poll(opened).toEqual(['https://news.google.com/rss/articles/made-up-0'])
+  await detail.getByTestId('story-also').getByRole('button').click()
+  await expect.poll(opened).toEqual(['https://news.google.com/rss/articles/made-up-0', 'https://investinglive.com/news/made-up-0/'])
+  // The same story in the list by time is its own row: opening one does not open the other. Enter folds it again.
+  await expect(page.getByTestId('story-detail')).toHaveCount(1)
+  await lead.locator('.story-head').press('Enter')
+  await expect(page.getByTestId('story-detail')).toHaveCount(0)
+  await expect(lead.locator('.story-head')).toHaveAttribute('aria-expanded', 'false')
+  await row('Fed seen holding rates steady').locator('.story-head').click()
+  await expect(row('Fed seen holding rates steady').getByTestId('story-detail')).toBeVisible()
+  await expect(lead.getByTestId('story-detail')).toHaveCount(0)
+  await row('Fed seen holding rates steady').locator('.story-head').click()
+  await expect(page.getByTestId('story-detail')).toHaveCount(0)
+
+  // A desk that sends the story's own text: its paragraphs. One that sends a line: that line. One that sends only the headline says so.
+  const model = row('Example Labs shows an AI model')
+  await expect(model).toContainText('TechCrunch +1')
+  await model.locator('.story-head').click()
+  await expect(model.getByTestId('story-text').locator('p')).toHaveText([
+    'Example Labs said on Wednesday that its new model can write and run tests for the code it produces.',
+    'The company, which is made up, said the model would reach its customers early next year.'
+  ])
+  await expect(model.getByTestId('story-touches')).toContainText('AI')
+  await expect(model.getByTestId('story-also').locator('li')).toHaveText(['The VergeExample Labs shows an AI model that writes its own tests9:14 AM'])
+  await expect(model.getByTestId('story-stamp')).toContainText('· Tech')
+  const plant = row('A made-up chip maker opens a second plant')
+  await plant.locator('.story-head').click()
+  await expect(plant.getByTestId('story-text')).toHaveText('The plant is to open in 2028.')
+  const phone = row('Made-up Phones ships a folding handset')
+  await phone.locator('.story-head').click()
+  await expect(phone.getByTestId('story-text')).toHaveText('TechCrunch sent only the headline. The article has the story.')
+  await expect(phone.getByTestId('story-also')).toHaveCount(0)
+  // Several stay open at once, each until he folds it.
+  await expect(page.getByTestId('story-detail')).toHaveCount(3)
+  for (const open of [model, plant, phone]) await open.locator('.story-head').click()
+  await expect(page.getByTestId('story-detail')).toHaveCount(0)
+
+  // The list by time: the last two hours, newest first. What is older waits behind a fold for each stretch.
+  await expect(rows.locator('.story-title')).toHaveText([
+    'Fed seen holding rates steady as inflation cools',
+    'Example Labs shows an AI model that writes its own tests',
+    'Treasury yields slip before the Fed decision',
+    'Oil jumps after a surprise inventory draw',
+    'A made-up chip maker opens a second plant',
+    'A made-up studio delays its next game',
+    'Example Corp names a new chief executive',
+    'Made-up Phones ships a folding handset'
+  ])
+  await expect(rows.first().locator('.story-time')).toHaveText('9:26 AM')
+  const folds = page.getByTestId('news-earlier')
+  await expect(folds).toHaveCount(3)
+  await expect(folds.nth(0)).toHaveAttribute('data-group', '2-6')
+  await expect(folds.nth(0).locator('.stream-group-head')).toHaveText(/^2 to 6 hours ago3:4\d AM to 7:4\d AM4 stories$/)
+  await expect(folds.nth(1).locator('.stream-group-head')).toHaveText(/^6 to 12 hours ago9:4\d PM to 3:4\d AM1 story$/)
+  await expect(folds.nth(2).locator('.stream-group-head')).toHaveText(/^12 to 24 hours ago9:4\d AM to 9:4\d PM1 story$/)
+  await expect(folds.getByTestId('bias-headline')).toHaveCount(0)
+  await folds.nth(0).locator('.stream-group-head').click()
+  await expect(folds.nth(0).locator('.stream-group-head')).toHaveAttribute('aria-expanded', 'true')
+  await expect(folds.nth(0).locator('.story-title')).toHaveText([
+    'Stocks edge higher before the rate decision',
+    'Jobless claims fall to 205K vs 220K expected',
+    'Researchers describe a post-quantum signature scheme',
+    'China factory prices rise for a third month'
+  ])
+  // A story from hours ago opens like any other.
+  await folds.nth(0).getByTestId('bias-headline').nth(2).locator('.story-head').click()
+  await expect(folds.nth(0).getByTestId('story-text')).toHaveText('A made-up summary about cryptography.')
+  await expect(folds.nth(0).getByTestId('story-touches')).toContainText('Quantum')
+  await folds.nth(2).locator('.stream-group-head').click()
+  await expect(folds.nth(2).locator('.story-title')).toHaveText(['An old made-up console gets a last update'])
+  await folds.nth(0).locator('.stream-group-head').click()
+  await expect(folds.nth(0).getByTestId('bias-headline')).toHaveCount(0)
+  await folds.nth(2).locator('.stream-group-head').click()
+
+  // Sections. Everything is on at first; technology shows its own leaders and only its own stories.
+  const section = (name: string) => page.getByTestId(`news-section-${name}`)
+  await expect(stories.getByRole('radiogroup', { name: 'Section' }).getByRole('radio')).toHaveText(['All', 'Markets', 'Stocks', 'World', 'Tech', 'Energy'])
+  await expect(section('all')).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByTestId('news-top').locator('h2')).toHaveText('Top stories')
+  await section('tech').click()
+  await expect(stories).toHaveAttribute('data-filter', 'tech')
+  await expect(section('tech')).toHaveAttribute('aria-checked', 'true')
+  await expect(section('all')).toHaveAttribute('aria-checked', 'false')
+  await expect(page.getByTestId('news-top').locator('h2')).toHaveText('Top in Tech')
+  await expect(top.first()).toContainText('Example Labs shows an AI model that writes its own tests')
+  await expect(page.getByTestId('news-top')).not.toContainText('Fed seen holding')
+  // Seven in all there: on a quiet list the newest eight count as recent, so nothing is folded away.
+  await expect(rows.locator('.story-title')).toHaveText([
+    'Example Labs shows an AI model that writes its own tests',
+    'A made-up chip maker opens a second plant',
+    'A made-up studio delays its next game',
+    'Made-up Phones ships a folding handset',
+    'Researchers describe a post-quantum signature scheme',
+    'A made-up browser adds a reading mode',
+    'An old made-up console gets a last update'
+  ])
+  await expect(folds).toHaveCount(0)
+  // Energy has the oil story, which leads it. The world has one small story: nothing leads there,
+  // so no leaders are shown over it. Nothing is filed under stocks yet, and the page says so.
+  await section('energy').click()
+  await expect(rows.locator('.story-title')).toHaveText(['Oil jumps after a surprise inventory draw'])
+  await expect(top.locator('.top-story-title')).toHaveText(['Oil jumps after a surprise inventory draw'])
+  await section('world').click()
+  await expect(rows.locator('.story-title')).toHaveText(['China factory prices rise for a third month'])
+  await expect(page.getByTestId('news-top')).toHaveCount(0)
+  await section('stocks').click()
+  await expect(rows).toHaveCount(0)
+  await expect(page.getByTestId('bias-headlines')).toContainText('Nothing in Stocks yet.')
+  await expect(page.getByTestId('news-top')).toHaveCount(0)
+  // The section is remembered through the other tabs.
+  await section('tech').click()
+  await tabNotes(page).click()
+  await openNews(page)
+  await expect(stories).toHaveAttribute('data-filter', 'tech')
+  await expect(rows).toHaveCount(7)
+  await section('all').click()
+  await expect(rows).toHaveCount(8)
+
+  // Finding: every word typed, in a title, a source or a subject. The leaders step aside for what is found.
+  const find = page.getByTestId('news-find')
+  await find.fill('oil')
+  await expect(page.getByTestId('bias-headlines').locator('h2')).toHaveText('Found 1')
+  await expect(rows.locator('.story-title')).toHaveText(['Oil jumps after a surprise inventory draw'])
+  await expect(page.getByTestId('news-top')).toHaveCount(0)
+  await find.fill('techcrunch plant')
+  await expect(rows.locator('.story-title')).toHaveText(['A made-up chip maker opens a second plant'])
+  // What is found may be hours old: it is in its fold.
+  await find.fill('console')
+  await expect(page.getByTestId('bias-headlines').locator('h2')).toHaveText('Found 1')
+  await expect(rows.locator('.story-title')).toHaveText(['An old made-up console gets a last update'])
+  await find.fill('nothing like this')
+  await expect(page.getByTestId('bias-headlines')).toContainText('Nothing in the news matches that.')
+  await stories.getByRole('button', { name: 'Clear' }).click()
+  await expect(find).toHaveValue('')
+  await expect(page.getByTestId('bias-headlines').locator('h2')).toHaveText('Latest')
+  await expect(top).toHaveCount(5)
+
+  // Big only: the small stories step out of the list.
+  await page.getByTestId('news-big').click()
+  await expect(page.getByTestId('news-big')).toHaveAttribute('aria-pressed', 'true')
+  await expect(rows.first()).toBeVisible()
+  expect(await rows.evaluateAll((list) => list.map((item) => (item as HTMLElement).dataset.tier))).not.toContain('low')
+  expect(await rows.count()).toBeLessThan(8)
+  await page.getByTestId('news-big').click()
+  await expect(rows).toHaveCount(8)
+
+  // What came in since he last looked is marked. He leaves for Notes at 9:42; a story lands at 9:46; he is back at 9:52.
+  await expect(page.locator('[data-new="true"]')).toHaveCount(0)
+  await expect(stories.locator('.chip-new')).toHaveCount(0)
+  await tabNotes(page).click()
+  await setSources(app, { ...standIns(), ...frontPageStandIn(), ...techStandIn(NOW, [[4, 'Example Labs opens its AI model to everyone']]) }, NOW + 10 * 60_000)
+  await openNews(page)
+  const fresh = row('Example Labs opens its AI model to everyone')
+  await expect(fresh).toHaveAttribute('data-new', 'true')
+  await expect(page.getByTestId('bias-headlines').locator('[data-new="true"]')).toHaveCount(1)
+  await expect(section('all').locator('.chip-new')).toHaveText('1')
+  await expect(section('tech').locator('.chip-new')).toHaveText('1')
+  await expect(section('markets').locator('.chip-new')).toHaveCount(0)
+  await expect(page.getByTestId('bias-headlines').locator('.bias-card-head')).toContainText('1 since you last looked at 9:42 AM')
   expect(errors).toEqual([])
 })
 

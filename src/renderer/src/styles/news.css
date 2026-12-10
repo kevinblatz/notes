@@ -15,6 +15,8 @@
   scrollbar-gutter: stable;
   background: var(--ground);
   font-size: 13px;
+  /* The side rail is as tall as this box at most: it measures against it. */
+  container: news / size;
 }
 
 .bias {
@@ -23,7 +25,7 @@
   --impact-low: var(--ink-amber);
   display: grid;
   gap: 12px;
-  max-width: 1180px;
+  max-width: 1320px;
   margin: 0 auto;
   padding: 12px var(--pad-x) 36px;
 }
@@ -222,21 +224,52 @@ a.news-out-title:hover {
 
 /* ------------------------------------------------------------------ cards */
 
-.bias-grid {
+/* The news, and beside it the calendar, the levels, the lean and the prices. */
+.bias-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 340px;
   gap: 12px;
   align-items: start;
 }
-@media (max-width: 859px) {
-  .bias-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.bias-main {
+  min-width: 0;
 }
-.bias-col {
+.bias-rail {
   display: grid;
   gap: 12px;
   min-width: 0;
+  /* It stays in view while the news scrolls, and scrolls by itself when it is taller than the window. */
+  position: sticky;
+  top: 12px;
+  max-height: calc(100cqh - 24px);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+/* Under the news on a narrow window, with a row of links to it above. */
+.bias-jump {
+  display: none;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+@media (max-width: 1039px) {
+  .bias-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bias-rail {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+  .bias-jump {
+    display: flex;
+  }
+  /* A card scrolled to sits a little under the top edge. */
+  .bias-rail > * {
+    scroll-margin-top: 10px;
+  }
 }
 .bias-card {
   min-width: 0;
@@ -556,7 +589,14 @@ a.news-out-title:hover {
 
 /* ------------------------------------------------------------------ the prices */
 
-/* Crude oil large on the left, the six others beside it. */
+.prices-card {
+  min-width: 0;
+}
+.prices-card > .bias-card-head {
+  margin-bottom: 7px;
+  padding: 0 2px;
+}
+/* Crude oil large, the six others beside it (under it in the side rail and on a narrow window). */
 .news-prices {
   display: grid;
   grid-template-columns: minmax(230px, 0.85fr) minmax(0, 2fr);
@@ -564,19 +604,20 @@ a.news-out-title:hover {
   align-items: stretch;
   min-width: 0;
 }
-.news-prices.no-hero,
-.news-prices.is-empty {
+.news-prices.no-hero {
   grid-template-columns: minmax(0, 1fr);
 }
-.news-prices.is-empty {
-  padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--sheet);
-}
-@media (max-width: 719px) {
+@media (max-width: 719px), (min-width: 1040px) {
   .news-prices {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (min-width: 1040px) {
+  .news-prices .tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .price-hero-last {
+    font-size: 40px;
   }
 }
 .price-hero {
@@ -729,53 +770,193 @@ a.news-out-title:hover {
   vector-effect: non-scaling-stroke;
 }
 
-/* ------------------------------------------------------------------ the top headlines */
+/* ------------------------------------------------------------------ the news */
 
+.stories {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* The bar that picks what is shown: a chip a section, a box to find a word, big stories only. */
+.stories-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.chips,
+.stories-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  transition:
+    background-color 0.12s,
+    color 0.12s,
+    border-color 0.12s;
+}
+.chip:hover {
+  background: var(--line);
+  color: var(--ink);
+}
+.chip.is-on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.chip-new {
+  min-width: 17px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent-wash);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+}
+.chip.is-on .chip-new {
+  background: color-mix(in srgb, var(--accent-ink) 16%, transparent);
+  color: var(--accent-ink);
+}
+.stories-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px 0 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  color: var(--ink-faint);
+}
+.stories-search:focus-within {
+  border-color: var(--accent);
+}
+.stories-search input {
+  width: 138px;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+}
+.stories-search input::placeholder {
+  color: var(--ink-faint);
+}
+.stories-search button {
+  display: inline-flex;
+  color: var(--ink-faint);
+}
+.stories-search button:hover {
+  color: var(--ink);
+}
+
+/* The few that lead. */
 .news-top {
   min-width: 0;
-  padding: 6px 16px 4px;
+  padding: 12px 8px 4px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--sheet);
 }
-.top-stories {
+.news-top > .bias-card-head,
+.news-top > .bias-empty {
+  margin-inline: 8px;
+}
+.news-top > .bias-card-head {
+  margin-bottom: 2px;
+}
+.news-top > .bias-empty {
+  margin-bottom: 10px;
+}
+.top-stories,
+.stories-list {
   display: grid;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.top-story {
-  display: grid;
-  grid-template-columns: 26px minmax(0, 1fr);
-  align-items: baseline;
-  gap: 0 8px;
-  padding: 12px 0 11px;
+.top-story,
+.story {
+  min-width: 0;
   border-top: 1px solid var(--line);
 }
-.top-story:first-child {
+.top-story:first-child,
+.story:first-child {
   border-top: 0;
+}
+
+/* A story's headline is a button: the whole row opens it. */
+.story-head {
+  display: grid;
+  align-items: baseline;
+  gap: 0 10px;
+  width: 100%;
+  border-radius: 8px;
+  color: inherit;
+  text-align: left;
+  transition: background-color 0.12s;
+}
+.story-head:hover {
+  background: var(--sheet-hover);
+}
+.top-story > .story-head {
+  grid-template-columns: 22px minmax(0, 1fr) 16px;
+  padding: 11px 8px 10px;
+}
+.story > .story-head {
+  grid-template-columns: 3px 58px minmax(0, 1fr) 16px;
+  padding: 7px 6px 7px 0;
+}
+.story-main {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.story-chevron {
+  align-self: center;
+  color: var(--ink-faint);
+  transition: transform 0.16s ease;
+}
+.story-head:hover .story-chevron {
+  color: var(--ink-soft);
+}
+.is-open > .story-head .story-chevron,
+.stream-group.is-open > .stream-group-head .story-chevron {
+  transform: rotate(180deg);
 }
 .top-story-rank {
   color: var(--ink-faint);
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 700;
   text-align: left;
-}
-.top-story-body {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
 }
 .top-story-title {
   color: var(--ink);
   font-family: var(--font-serif);
-  font-size: clamp(19px, 2.35vw, 23px);
+  font-size: clamp(17px, 2vw, 20px);
   font-weight: 650;
-  line-height: 1.22;
+  line-height: 1.24;
   letter-spacing: -0.008em;
-  text-decoration: none;
   overflow-wrap: anywhere;
-  /* A live-blog title can run to a paragraph: three lines, then an ellipsis (All news has it whole). */
+  /* A live-blog title can run to a paragraph: three lines, then an ellipsis (opened, it is whole). */
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
@@ -783,63 +964,72 @@ a.news-out-title:hover {
   padding-bottom: 0.08em;
 }
 .top-story:first-child .top-story-title {
-  font-size: clamp(23px, 3vw, 29px);
+  font-size: clamp(23px, 2.8vw, 28px);
   font-weight: 700;
   line-height: 1.16;
 }
-a.top-story-title:hover {
-  text-decoration: underline;
-  text-underline-offset: 4px;
+.top-story.is-open .top-story-title {
+  display: block;
 }
 .news-top .headline-meta {
   font-size: 12px;
 }
 
-/* ------------------------------------------------------------------ all news */
-
-.headline {
-  display: grid;
-  grid-template-columns: 3px minmax(0, 1fr);
-  gap: 10px;
-  padding: 7px 0;
-  border-top: 1px solid var(--line);
+/* The list by time: a mark for how big, the minute it came out, the headline. */
+.stream {
+  padding: 12px 8px 8px 14px;
 }
-.headline:first-child {
-  border-top: 0;
-  padding-top: 2px;
+.stream > .bias-card-head {
+  margin-right: 6px;
 }
-.headline-mark {
+.story-mark {
+  align-self: stretch;
   border-radius: 2px;
   background: transparent;
 }
-.headline.is-high .headline-mark {
+.story.is-high .story-mark {
   background: var(--impact-high);
 }
-.headline.is-medium .headline-mark {
+.story.is-medium .story-mark {
   background: var(--impact-medium);
 }
-.headline-body {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
+.story-time {
+  color: var(--ink-faint);
+  font-size: 11.5px;
+  text-align: left;
+  white-space: nowrap;
 }
-.headline a,
-.headline-body > span:first-child {
+.story-title {
   color: var(--ink);
   font-size: 13.5px;
   line-height: 1.35;
-  text-decoration: none;
   overflow-wrap: anywhere;
 }
-.headline.is-high a {
+.story.is-high .story-title {
   font-weight: 600;
 }
-.headline.is-low a {
+.story.is-low .story-title {
   color: var(--ink-soft);
 }
-.headline a:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.story.is-open .story-title {
+  color: var(--ink);
+  font-weight: 600;
+}
+/* Came in since he last looked: a small dot before the minute. */
+.story.is-new .story-time::before,
+.top-story.is-new .top-story-rank::after {
+  content: '';
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 2px;
+}
+.top-story.is-new .top-story-rank::after {
+  margin: 0 0 0 3px;
+  vertical-align: 7px;
 }
 .headline-meta {
   display: flex;
@@ -859,6 +1049,172 @@ a.top-story-title:hover {
   color: var(--ink-soft);
   font-size: 11px;
   line-height: 17px;
+  white-space: nowrap;
+}
+.stream-more {
+  margin: 8px 0 4px;
+}
+
+/* What an opened story shows. */
+.story-detail {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 2px 6px 12px 71px;
+  padding: 12px 14px 12px;
+  border-left: 2px solid var(--line-strong);
+  border-radius: 0 8px 8px 0;
+  background: var(--ground);
+  animation: story-open 0.16s ease-out;
+}
+.top-story > .story-detail {
+  margin-left: 40px;
+  margin-right: 8px;
+}
+@keyframes story-open {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+.story-text {
+  display: grid;
+  gap: 8px;
+  max-width: 72ch;
+}
+.story-text p,
+.story-none {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.story-none,
+.story-text .story-whose {
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+.story-block h4 {
+  margin: 0 0 5px;
+  color: var(--ink-faint);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.story-touches,
+.story-tellings {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.story-touches li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  max-width: 78ch;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.story-telling {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-align: left;
+}
+.story-telling strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.story-telling:hover span:not(.num) {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.story-telling-at {
+  color: var(--ink-faint);
+  font-size: 11.5px;
+}
+.story-named {
+  margin: 4px 0 0;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+.story-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.story-foot .small-button {
+  background: var(--raised);
+}
+.story-stamp {
+  color: var(--ink-faint);
+  font-size: 11.5px;
+}
+@media (max-width: 599px) {
+  .story-detail,
+  .top-story > .story-detail {
+    margin-left: 6px;
+  }
+  .story > .story-head {
+    grid-template-columns: 3px 52px minmax(0, 1fr) 16px;
+    gap: 0 7px;
+  }
+}
+
+/* A stretch of older stories behind its own fold. */
+.stream-group {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--sheet);
+}
+.stream-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  text-align: left;
+  transition: background-color 0.12s;
+}
+.stream-group-head:hover {
+  background: var(--sheet-hover);
+}
+.stream-group-head .story-chevron {
+  align-self: center;
+  transform: rotate(-90deg);
+}
+.stream-group-head strong {
+  color: var(--ink);
+  font-weight: 650;
+}
+.stream-group-head .num {
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+.stream-group-count {
+  margin-left: auto;
+}
+.stream-group > div {
+  padding: 0 8px 8px 14px;
+  border-top: 1px solid var(--line);
 }
 
 /* ------------------------------------------------------------------ the sources */
