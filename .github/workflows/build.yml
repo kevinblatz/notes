@@ -34,7 +34,8 @@ jobs:
   windows:
     name: Windows build, tests and native checks
     runs-on: windows-latest
-    timeout-minutes: 40
+    # About 30 minutes on a quiet machine; a busy one has taken 32.
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
 
@@ -54,6 +55,12 @@ jobs:
         run: npm ci
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+
+      # The desktop tests run this binary. Fetched here, it is unpacked long before they start;
+      # left to the first test, the unpacking came just before the tests that write the most
+      # (backup and restore), which is where a busy machine once ran out of their waiting time.
+      - name: Fetch the Electron binary for the desktop tests
+        run: node node_modules/electron/install.js
 
       - name: Type check
         run: npm run typecheck
