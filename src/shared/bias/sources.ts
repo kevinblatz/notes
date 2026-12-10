@@ -5,14 +5,15 @@
  *
  * - Calendar: Forex Factory's weekly export. Its file changes about hourly and its server allows
  *   only a couple of requests in five minutes, so it is asked once an hour.
- * - Headlines: public news feeds and a few Google News searches, all asked every five minutes.
- *   The first one is the one that counts; the others are left out quietly when they do not answer.
+ * - Headlines: public news feeds and a few Google News pages and searches. Each has three paces:
+ *   with nobody looking, with the News tab on screen, and around a red-folder US release. The
+ *   first one is the one that counts; the others are left out quietly when they do not answer.
  * - Prices: Yahoo Finance's chart data. It is free, unofficial and delayed (10 to 30 minutes by
  *   exchange), and it can stop answering. The TradingView chart is the real price.
  */
 import { MINUTE_MS } from './clock'
 import type { TileDef } from './quotes'
-import type { TileKey } from './types'
+import type { NewsSection, TileKey } from './types'
 
 export const CALENDAR_URL = 'https://nfs.faireconomy.media/ff_calendar_thisweek.json'
 export const CALENDAR_EVERY_MS = 60 * MINUTE_MS
@@ -22,7 +23,12 @@ export interface FeedDef {
   /** Whose headlines these are. For a search of many outlets each headline names its own. */
   label: string
   url: string
+  /** The part of the news its entries are filed under. */
+  section: NewsSection
+  /** The pace with nobody looking. */
   everyMs: number
+  /** The pace while the News tab is on screen. */
+  openMs: number
   /** The pace around a red-folder US release. */
   hotMs: number
   /** An extra: said nothing about when it fails. */
@@ -36,37 +42,89 @@ export interface FeedDef {
   ranked?: boolean
   /** Words the feed puts in front of every title. */
   prefix?: string
+  /**
+   * Every entry is kept: a wire, or a desk that writes on one subject. Without it an entry has to
+   * be about something that moves the market (a paper's feed carries plenty that is not).
+   */
+  all?: boolean
 }
 
-const FIVE = 5 * MINUTE_MS
+const SECOND = 1000
 const google = (path: string): string => `https://news.google.com/rss${path}${path.includes('?') ? '&' : '?'}hl=en-US&gl=US&ceid=US:en`
 const search = (words: string): string => google(`/search?q=${encodeURIComponent(`${words} when:1d`)}`)
 
+type Pace = Pick<FeedDef, 'everyMs' | 'openMs' | 'hotMs'>
+/** A wire: lines within seconds of the news. */
+const WIRE: Pace = { everyMs: 5 * MINUTE_MS, openMs: 60 * SECOND, hotMs: 30 * SECOND }
+/** A paper's own feed. */
+const PAPER: Pace = { everyMs: 5 * MINUTE_MS, openMs: 2 * MINUTE_MS, hotMs: MINUTE_MS }
+/** A Google News page or search. */
+const SEARCH: Pace = { everyMs: 5 * MINUTE_MS, openMs: 3 * MINUTE_MS, hotMs: 2 * MINUTE_MS }
+/** A desk whose news is not the minute's: the world, technology. A release changes nothing for it. */
+const DESK: Pace = { everyMs: 15 * MINUTE_MS, openMs: 5 * MINUTE_MS, hotMs: 5 * MINUTE_MS }
+/** A site that publishes a few pieces a day. */
+const SLOW: Pace = { everyMs: 30 * MINUTE_MS, openMs: 10 * MINUTE_MS, hotMs: 10 * MINUTE_MS }
+
+const dowJones = (name: string): string => `https://feeds.content.dowjones.io/public/rss/${name}`
+const bloomberg = (desk: string): string => `https://www.bloomberg.com/feeds/${desk}/news.rss`
+
 /**
- * The headlines: two fast market wires, the big financial papers' own feeds, the Fed, an oil
- * desk, and what a few plain Google News searches turn up. All of it becomes one list, a story
- * carried by several of them shown once.
+ * The headlines. Markets: two fast wires, the big financial papers' own feeds, the Fed, and what
+ * Google News puts on its front pages. Stocks: the short company lines (a stock running after
+ * hours, a deal, a halt). The world, technology and energy each have their own desks. All of it
+ * becomes one list, a story carried by several of them shown once.
  */
 export const FEEDS: readonly FeedDef[] = [
-  { key: 'investinglive', label: 'investingLive', url: 'https://investinglive.com/feed', everyMs: FIVE, hotMs: 30_000, optional: false },
-  { key: 'financialjuice', label: 'FinancialJuice', url: 'https://www.financialjuice.com/feed.ashx?xy=rss', everyMs: FIVE, hotMs: 30_000, optional: true, prefix: 'FinancialJuice:' },
-  { key: 'fed', label: 'Federal Reserve', url: 'https://www.federalreserve.gov/feeds/press_monetary.xml', everyMs: FIVE, hotMs: 30_000, optional: true },
-  { key: 'bloomberg-markets', label: 'Bloomberg', url: 'https://www.bloomberg.com/feeds/markets/news.rss', everyMs: FIVE, hotMs: MINUTE_MS, optional: true },
-  { key: 'bloomberg-economics', label: 'Bloomberg', url: 'https://www.bloomberg.com/feeds/economics/news.rss', everyMs: FIVE, hotMs: MINUTE_MS, optional: true },
-  { key: 'wsj-markets', label: 'WSJ', url: 'https://feeds.content.dowjones.io/public/rss/RSSMarketsMain', everyMs: FIVE, hotMs: MINUTE_MS, optional: true },
-  { key: 'marketwatch', label: 'MarketWatch', url: 'https://feeds.content.dowjones.io/public/rss/mw_topstories', everyMs: FIVE, hotMs: MINUTE_MS, optional: true },
-  { key: 'oilprice', label: 'OilPrice.com', url: 'https://oilprice.com/rss/main', everyMs: 2 * FIVE, hotMs: 2 * FIVE, optional: true },
-  { key: 'google-business', label: 'Google News', url: google('/headlines/section/topic/BUSINESS'), everyMs: FIVE, hotMs: 2 * MINUTE_MS, optional: true, kind: 'outlets', ranked: true },
-  { key: 'google-top', label: 'Google News', url: google(''), everyMs: FIVE, hotMs: 2 * MINUTE_MS, optional: true, kind: 'outlets', ranked: true },
-  { key: 'google-markets', label: 'Google News', url: search('stock market today'), everyMs: FIVE, hotMs: 2 * MINUTE_MS, optional: true, kind: 'outlets' },
-  { key: 'google-fed', label: 'Google News', url: search('federal reserve'), everyMs: FIVE, hotMs: 2 * MINUTE_MS, optional: true, kind: 'outlets' },
-  { key: 'google-oil', label: 'Google News', url: search('oil prices'), everyMs: FIVE, hotMs: 2 * MINUTE_MS, optional: true, kind: 'outlets' }
+  // Markets
+  { key: 'investinglive', label: 'investingLive', url: 'https://investinglive.com/feed', section: 'markets', ...WIRE, optional: false, all: true },
+  { key: 'financialjuice', label: 'FinancialJuice', url: 'https://www.financialjuice.com/feed.ashx?xy=rss', section: 'markets', ...WIRE, optional: true, prefix: 'FinancialJuice:', all: true },
+  { key: 'fed', label: 'Federal Reserve', url: 'https://www.federalreserve.gov/feeds/press_monetary.xml', section: 'markets', ...PAPER, hotMs: 30 * SECOND, optional: true },
+  { key: 'bloomberg-markets', label: 'Bloomberg', url: bloomberg('markets'), section: 'markets', ...PAPER, optional: true },
+  { key: 'bloomberg-economics', label: 'Bloomberg', url: bloomberg('economics'), section: 'markets', ...PAPER, optional: true },
+  { key: 'wsj-markets', label: 'WSJ', url: dowJones('RSSMarketsMain'), section: 'markets', ...PAPER, optional: true },
+  { key: 'marketwatch', label: 'MarketWatch', url: dowJones('mw_topstories'), section: 'markets', ...PAPER, optional: true },
+  { key: 'marketwatch-bulletins', label: 'MarketWatch', url: dowJones('mw_bulletins'), section: 'markets', ...PAPER, optional: true },
+  { key: 'bbc-business', label: 'BBC', url: 'https://feeds.bbci.co.uk/news/business/rss.xml', section: 'markets', ...DESK, optional: true },
+  { key: 'google-business', label: 'Google News', url: google('/headlines/section/topic/BUSINESS'), section: 'markets', ...SEARCH, optional: true, kind: 'outlets', ranked: true },
+  { key: 'google-top', label: 'Google News', url: google(''), section: 'markets', ...SEARCH, optional: true, kind: 'outlets', ranked: true },
+  { key: 'google-markets', label: 'Google News', url: search('stock market today'), section: 'markets', ...SEARCH, optional: true, kind: 'outlets' },
+  { key: 'google-fed', label: 'Google News', url: search('federal reserve'), section: 'markets', ...SEARCH, optional: true, kind: 'outlets' },
+  // Stocks
+  { key: 'seekingalpha', label: 'Seeking Alpha', url: 'https://seekingalpha.com/market_currents.xml', section: 'stocks', ...PAPER, hotMs: 2 * MINUTE_MS, optional: true, all: true },
+  { key: 'benzinga', label: 'Benzinga', url: 'https://www.benzinga.com/feed', section: 'stocks', ...SEARCH, optional: true, all: true },
+  { key: 'google-movers', label: 'Google News', url: search('stocks biggest moves premarket OR "after hours"'), section: 'stocks', ...DESK, optional: true, kind: 'outlets', all: true },
+  // The world
+  { key: 'google-world', label: 'Google News', url: google('/headlines/section/topic/WORLD'), section: 'world', ...DESK, optional: true, kind: 'outlets', ranked: true, all: true },
+  { key: 'bbc-world', label: 'BBC', url: 'https://feeds.bbci.co.uk/news/world/rss.xml', section: 'world', ...DESK, optional: true, all: true },
+  { key: 'aljazeera', label: 'Al Jazeera', url: 'https://www.aljazeera.com/xml/rss/all.xml', section: 'world', ...DESK, optional: true, all: true },
+  { key: 'dw', label: 'DW', url: 'https://rss.dw.com/rdf/rss-en-all', section: 'world', ...DESK, optional: true, all: true },
+  { key: 'france24', label: 'France 24', url: 'https://www.france24.com/en/rss', section: 'world', ...DESK, optional: true, all: true },
+  { key: 'wsj-world', label: 'WSJ', url: dowJones('RSSWorldNews'), section: 'world', ...DESK, optional: true, all: true },
+  { key: 'bloomberg-politics', label: 'Bloomberg', url: bloomberg('politics'), section: 'world', ...DESK, optional: true, all: true },
+  { key: 'google-overseas', label: 'Google News', url: search('asia markets OR europe markets'), section: 'world', ...DESK, optional: true, kind: 'outlets', all: true },
+  // Technology
+  { key: 'google-tech', label: 'Google News', url: google('/headlines/section/topic/TECHNOLOGY'), section: 'tech', ...DESK, optional: true, kind: 'outlets', ranked: true, all: true },
+  { key: 'bloomberg-tech', label: 'Bloomberg', url: bloomberg('technology'), section: 'tech', ...DESK, optional: true, all: true },
+  { key: 'wsj-tech', label: 'WSJ', url: dowJones('RSSWSJD'), section: 'tech', ...DESK, optional: true, all: true },
+  { key: 'techcrunch', label: 'TechCrunch', url: 'https://techcrunch.com/feed/', section: 'tech', ...DESK, optional: true, all: true },
+  { key: 'verge', label: 'The Verge', url: 'https://www.theverge.com/rss/index.xml', section: 'tech', ...DESK, optional: true, all: true },
+  { key: 'arstechnica', label: 'Ars Technica', url: 'https://feeds.arstechnica.com/arstechnica/index', section: 'tech', ...DESK, optional: true, all: true },
+  { key: 'wired', label: 'Wired', url: 'https://www.wired.com/feed/rss', section: 'tech', ...SLOW, optional: true, all: true },
+  { key: 'technologyreview', label: 'MIT Technology Review', url: 'https://www.technologyreview.com/feed/', section: 'tech', ...SLOW, optional: true, all: true },
+  { key: 'bleepingcomputer', label: 'BleepingComputer', url: 'https://www.bleepingcomputer.com/feed/', section: 'tech', ...SLOW, optional: true, all: true },
+  { key: 'schneier', label: 'Schneier on Security', url: 'https://www.schneier.com/feed/atom/', section: 'tech', ...SLOW, optional: true, all: true },
+  { key: 'quantuminsider', label: 'The Quantum Insider', url: 'https://thequantuminsider.com/feed/', section: 'tech', ...SLOW, optional: true, all: true },
+  { key: 'google-quantum', label: 'Google News', url: search('quantum computing OR "post-quantum"'), section: 'tech', ...DESK, optional: true, kind: 'outlets', all: true },
+  { key: 'google-chips', label: 'Google News', url: search('AI chips OR semiconductors'), section: 'tech', ...DESK, optional: true, kind: 'outlets', all: true },
+  // Energy
+  { key: 'oilprice', label: 'OilPrice.com', url: 'https://oilprice.com/rss/main', section: 'energy', everyMs: 10 * MINUTE_MS, openMs: 5 * MINUTE_MS, hotMs: 10 * MINUTE_MS, optional: true, all: true },
+  { key: 'google-oil', label: 'Google News', url: search('oil prices'), section: 'energy', ...SEARCH, optional: true, kind: 'outlets', all: true }
 ]
 
 /**
- * The outlets a Google News search is trusted for, by the start of the name Google gives them,
- * and what each is called here. A search also turns up local papers reprinting the same wire
- * story and stock-tip sites: those are left out.
+ * The outlets a Google News page or search is trusted for, by the start of the name Google gives
+ * them, and what each is called here. A search also turns up local papers reprinting the same
+ * wire story and stock-tip sites: those are left out.
  */
 export const OUTLETS: ReadonlyArray<readonly [starts: string, name: string]> = [
   ['reuters', 'Reuters'],
@@ -102,7 +160,63 @@ export const OUTLETS: ReadonlyArray<readonly [starts: string, name: string]> = [
   ['kitco', 'Kitco'],
   ['federal reserve', 'Federal Reserve'],
   ['the hill', 'The Hill'],
-  ['semafor', 'Semafor']
+  ['semafor', 'Semafor'],
+  // Company news
+  ['seeking alpha', 'Seeking Alpha'],
+  ['benzinga', 'Benzinga'],
+  ['business insider', 'Business Insider'],
+  ['thestreet', 'TheStreet'],
+  ['morningstar', 'Morningstar'],
+  ['investopedia', 'Investopedia'],
+  ['quartz', 'Quartz'],
+  ['coindesk', 'CoinDesk'],
+  // The world
+  ['al jazeera', 'Al Jazeera'],
+  ['dw', 'DW'],
+  ['france 24', 'France 24'],
+  ['euronews', 'Euronews'],
+  ['sky news', 'Sky News'],
+  ['the times of israel', 'Times of Israel'],
+  ['south china morning post', 'South China Morning Post'],
+  ['nikkei asia', 'Nikkei Asia'],
+  ['the japan times', 'Japan Times'],
+  ['the telegraph', 'The Telegraph'],
+  ['the independent', 'The Independent'],
+  ['foreign policy', 'Foreign Policy'],
+  ['time', 'Time'],
+  ['the atlantic', 'The Atlantic'],
+  ['usa today', 'USA Today'],
+  ['los angeles times', 'Los Angeles Times'],
+  // Technology
+  ['the verge', 'The Verge'],
+  ['techcrunch', 'TechCrunch'],
+  ['wired', 'Wired'],
+  ['ars technica', 'Ars Technica'],
+  ['engadget', 'Engadget'],
+  ['cnet', 'CNET'],
+  ['zdnet', 'ZDNET'],
+  ['the register', 'The Register'],
+  ['mit technology review', 'MIT Technology Review'],
+  ['bleepingcomputer', 'BleepingComputer'],
+  ['the information', 'The Information'],
+  ['venturebeat', 'VentureBeat'],
+  ["tom's hardware", "Tom's Hardware"],
+  ['9to5mac', '9to5Mac'],
+  ['9to5google', '9to5Google'],
+  ['macrumors', 'MacRumors'],
+  ['the hacker news', 'The Hacker News'],
+  ['securityweek', 'SecurityWeek'],
+  ['the quantum insider', 'The Quantum Insider'],
+  ['ieee spectrum', 'IEEE Spectrum'],
+  ['quanta magazine', 'Quanta Magazine'],
+  ['nature', 'Nature'],
+  ['new scientist', 'New Scientist'],
+  ['scientific american', 'Scientific American'],
+  ['spacenews', 'SpaceNews'],
+  ['space.com', 'Space.com'],
+  ['digitimes', 'DigiTimes'],
+  ['ee times', 'EE Times'],
+  ['data center dynamics', 'Data Center Dynamics']
 ]
 
 /** The name an outlet goes by here; null when it is not one of the outlets kept. */
@@ -204,6 +318,20 @@ export const ALLOWED_HOSTS: readonly string[] = [
   'oilprice.com',
   'news.google.com',
   'www.federalreserve.gov',
+  'feeds.bbci.co.uk',
+  'seekingalpha.com',
+  'www.benzinga.com',
+  'www.aljazeera.com',
+  'rss.dw.com',
+  'www.france24.com',
+  'techcrunch.com',
+  'www.theverge.com',
+  'feeds.arstechnica.com',
+  'www.wired.com',
+  'www.technologyreview.com',
+  'www.bleepingcomputer.com',
+  'www.schneier.com',
+  'thequantuminsider.com',
   'query1.finance.yahoo.com',
   'query2.finance.yahoo.com'
 ]

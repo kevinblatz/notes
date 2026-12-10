@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { MINUTE_MS } from '@shared/bias/clock'
 import { CALENDAR_URL, FEEDS, isAllowedUrl } from '@shared/bias/sources'
 import { BiasService, type Fetched } from '../../../src/main/bias'
-import { chartJson, DECISION_AT, decisionStandIns, frontPageStandIn, MES_BARS, NOW, standIns, wireStandIn } from '../../e2e/bias-data'
+import { chartJson, DECISION_AT, decisionStandIns, feedXml, frontPageStandIn, MES_BARS, NOW, standIns, wireStandIn } from '../../e2e/bias-data'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -68,7 +68,15 @@ describe('the Bias view\'s fetching', () => {
     expect(snapshot.lean?.side).toBe('mixed')
     expect(snapshot.events).toHaveLength(9)
     expect(snapshot.headlines.length).toBe(3)
-    expect(snapshot.latest.length).toBe(3)
+    // A wire's every line is in the list, also the two that are about nothing the index cares for; the one from two days ago is not.
+    expect(snapshot.latest.map((headline) => headline.title)).toEqual([
+      'Fed seen holding rates steady as inflation cools',
+      'Oil jumps after a surprise inventory draw',
+      'Example Corp names a new chief executive',
+      'Stocks edge higher before the rate decision',
+      'China factory prices rise for a third month'
+    ])
+    expect(snapshot.pending).toBe(0)
     // The extra feeds did not answer: nothing is said about them but the count.
     expect(snapshot.sources).toEqual([
       { key: 'calendar', label: 'Forex Factory', at: NOW, error: null },
@@ -85,10 +93,10 @@ describe('the Bias view\'s fetching', () => {
     clock.now += 20_000
     await service.snapshot({ symbol: 'MES', mode: 'fresh' })
     expect(asked).toHaveLength(first)
-    // A minute on, the contract on the map is asked again and nothing else.
+    // A minute on, with the window still asking: the wire again and the contract on the chart, nothing else.
     clock.now += 45_000
     await service.snapshot({ symbol: 'MES', mode: 'fresh' })
-    expect(asked.slice(first)).toEqual([expect.stringContaining('MES%3DF?interval=1m')])
+    expect(asked.slice(first)).toEqual([expect.stringContaining('investinglive.com/feed'), expect.stringContaining('MES%3DF?interval=1m')])
     // Three minutes on, the tiles are due: two a turn, never all at once.
     clock.now += 3 * MINUTE_MS
     const before = asked.length
@@ -99,6 +107,75 @@ describe('the Bias view\'s fetching', () => {
     clock.now += 61 * MINUTE_MS
     await service.snapshot({ symbol: 'MES', mode: 'fresh' })
     expect(asked.filter((url) => url.includes('ff_calendar'))).toHaveLength(2)
+  })
+
+  it('with the News tab on screen each feed goes at its own open pace: a wire every minute, a paper every two, a desk every five', async () => {
+    const answers: Record<string, Fetched | Error> = { ...standIns() }
+    for (const feed of FEEDS) answers[feed.url] = { status: 200, body: feedXml() }
+    const { service, asked, clock } = world({ answers })
+    const count = (key: string): number => asked.filter((url) => url === FEEDS.find((feed) => feed.key === key)!.url).length
+    // The window asks every twenty seconds for ten minutes.
+    for (let passed = 0; passed <= 10 * MINUTE_MS; passed += 20_000) {
+      clock.now = NOW + passed
+      await service.snapshot({ symbol: 'MES', mode: 'fresh' })
+    }
+    expect(count('investinglive')).toBe(11)
+    expect(count('financialjuice')).toBe(11)
+    expect(count('bloomberg-markets')).toBe(6)
+    expect(count('google-business')).toBe(4)
+    expect(count('bbc-world')).toBe(3)
+    expect(count('techcrunch')).toBe(3)
+    expect(count('wired')).toBe(2)
+  })
+
+  it('with nobody looking the feeds go at their slow pace: a wire every five minutes, a desk every quarter of an hour', async () => {
+    const answers: Record<string, Fetched | Error> = { ...standIns() }
+    for (const feed of FEEDS) answers[feed.url] = { status: 200, body: feedXml() }
+    const { service, asked, clock } = world({ answers })
+    const count = (key: string): number => asked.filter((url) => url === FEEDS.find((feed) => feed.key === key)!.url).length
+    for (let passed = 0; passed <= 30 * MINUTE_MS; passed += 15_000) {
+      clock.now = NOW + passed
+      await service.tick()
+    }
+    expect(count('investinglive')).toBe(7)
+    expect(count('bloomberg-markets')).toBe(7)
+    expect(count('bbc-world')).toBe(3)
+    expect(count('techcrunch')).toBe(3)
+    expect(count('wired')).toBe(2)
+  })
+
+  it('a source that is slow to answer does not hold the page up, and is not asked twice at once', async () => {
+    const gate: { open: (() => void) | null } = { open: null }
+    const slow = FEEDS.find((feed) => feed.key === 'bbc-world')!.url
+    const asked: string[] = []
+    const clock = { now: NOW }
+    const answers = standIns()
+    const service = new BiasService({
+      now: () => clock.now,
+      cacheFile: null,
+      waitMs: 40,
+      fetchText: async (url) => {
+        asked.push(url)
+        if (url === slow) await new Promise<void>((resolve) => (gate.open = resolve))
+        const key = Object.keys(answers).find((part) => url.includes(part))
+        if (key === undefined && url !== slow) throw new Error('no connection')
+        return url === slow ? { status: 200, body: feedXml() } : answers[key!]!
+      }
+    })
+    const first = await service.snapshot({ symbol: 'MES', mode: 'fresh' })
+    // The page has everything else, and knows one source is still out.
+    expect(first.headlines.length).toBe(3)
+    expect(first.pending).toBe(1)
+    // The next ask does not ask it again while it is still out.
+    clock.now += 20 * MINUTE_MS
+    await service.snapshot({ symbol: 'MES', mode: 'fresh' })
+    expect(asked.filter((url) => url === slow)).toHaveLength(1)
+    gate.open!()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const later = await service.snapshot({ symbol: 'MES', mode: 'cached' })
+    expect(later.pending).toBe(0)
+    // What it brought is on the page now: the world desk's telling of the wire's stories adds its name.
+    expect(later.latest.find((headline) => headline.title.startsWith('Fed seen'))?.also).toEqual(['BBC'])
   })
 
   it('answers "cached" from what is held, without asking anything', async () => {
@@ -226,7 +303,7 @@ describe('the Bias view\'s fetching', () => {
     const first = world({ cache: true })
     await first.service.snapshot({ symbol: 'MES', mode: 'fresh' })
     const saved = JSON.parse(readFileSync(first.cacheFile!, 'utf8')) as { v: number; tiles: Record<string, unknown> }
-    expect(saved.v).toBe(1)
+    expect(saved.v).toBe(2)
     expect(Object.keys(saved.tiles).sort()).toEqual(['MNQ', 'dollar', 'gold', 'oil', 'us10y', 'vix'])
 
     const second = world({ answers: {}, cacheFile: first.cacheFile! })
@@ -243,7 +320,7 @@ describe('the Bias view\'s fetching', () => {
     const dir = mkdtempSync(join(tmpdir(), 'tn-bias-'))
     dirs.push(dir)
     const file = join(dir, 'bias-cache.json')
-    for (const text of ['not json', '{"v":99}', JSON.stringify({ v: 1, calendar: { at: 1, value: [{ id: 7 }] }, feeds: { investinglive: { at: 'x' } }, tiles: { oil: { at: 2, value: [{ t: 1 }] } } })]) {
+    for (const text of ['not json', '{"v":99}', JSON.stringify({ v: 2, calendar: { at: 1, value: [{ id: 7 }] }, feeds: { investinglive: { at: 'x' } }, tiles: { oil: { at: 2, value: [{ t: 1 }] } } })]) {
       writeFileSync(file, text)
       const { service } = world({ answers: {}, cacheFile: file })
       expect(await service.snapshot({ symbol: 'MES', mode: 'cached' })).toMatchObject({ events: [], headlines: [], quotes: [] })

@@ -7,10 +7,22 @@
  * futures), for how many sources carry it, for where a front page puts it, less when it is about
  * another country's economy, and less the older it is. Nothing here judges whether a headline is
  * good or bad for the market.
+ *
+ * A story is also filed: under markets, stocks, the world, technology or energy, by the desk that
+ * carried it and by what its title is about. Inside a section it is ranked by `heat` (how many
+ * carry it, where that section's front page puts it, its age), which says how big a story it is
+ * there, not what it does to the index.
  */
 import { HOUR_MS } from './clock'
 import { outletName } from './sources'
-import type { Headline, ReleaseFigure } from './types'
+import type { Headline, NewsSection, ReleaseFigure, Telling } from './types'
+
+/** Other coverage an entry lists: a Google News page gives a few for each of its stories. */
+export interface RelatedLink {
+  title: string
+  link: string
+  outlet: string
+}
 
 export interface FeedItem {
   title: string
@@ -22,6 +34,10 @@ export interface FeedItem {
   outlet?: string
   /** Added to its score: set on the one entry that is the news itself (a rate decision read from the statement). */
   weight?: number
+  /** The entry's own fuller text where it has more than the summary, its paragraphs apart by a line break. */
+  body?: string
+  /** The other coverage the entry lists. */
+  related?: RelatedLink[]
 }
 
 const MAX_FEED_CHARS = 3_000_000
@@ -61,11 +77,79 @@ export function clean(raw: string, max: number): string {
   return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat
 }
 
+const CDATA = /<!\[CDATA\[([\s\S]*?)\]\]>/g
+/** Parts of a page that are not its words. */
+const NOT_TEXT = /<(script|style|figure|figcaption|table|iframe|noscript|svg|form|aside|picture|video|audio)\b[\s\S]*?<\/\1>/gi
+/** Markup that ends a line. */
+const LINE_END = /<\/?(p|div|br|li|ul|ol|h[1-6]|blockquote|tr|section|article|hr)\b[^>]*>/gi
+/** Lines a feed puts around the story itself. */
+const AROUND =
+  /^(the post\b.*\bappeared first on\b|read (more|the full|full)\b|continue reading\b|click here\b|subscribe\b|sign up\b|follow us\b|©|copyright\b|images?( credit)?:|photos?( credit)?:|credit:|source:|advertisement\b|related( stories| articles| reading)?:|see also\b|read next\b|latest ratings for\b|view more\b|comments?$|this (essay|article|story|post) (originally|first) appeared\b|insider brief$|market news and data brought to you by\b|benzinga does not provide\b|©\s?20\d\d)/i
+const MAX_BODY_CHARS = 900
+const MAX_PARAGRAPHS = 3
+/** A line this short that does not end like a sentence is a caption, a byline or a heading. */
+const SHORT_LINE = 60
+const SENTENCE_END = /[.!?…"”’)]$/
+
+/**
+ * The words of a feed's longer field as paragraphs: markup and the lines around the story taken
+ * away, at most three paragraphs and about nine hundred characters, ended at a sentence where
+ * there is one to end at.
+ */
+export function paragraphs(raw: string, max = MAX_BODY_CHARS): string[] {
+  let text = raw.replace(CDATA, '$1')
+  // Twice: feeds escape their markup, and some escape it twice.
+  for (let pass = 0; pass < 2; pass++) text = decode(text).replace(NOT_TEXT, ' ').replace(LINE_END, '\n').replace(/<[^>]*>/g, ' ')
+  const found: string[] = []
+  let used = 0
+  for (const line of text.split('\n')) {
+    // Where a link or a name in bold stood, its markup leaves a space before the comma or the full stop.
+    let flat = line.replace(/\s+/g, ' ').replace(/ ([,.;:!?)”’])/g, '$1').replace(/([(“‘]) /g, '$1').trim()
+    // "[...]" and "[…]" are a feed's way of saying there is more.
+    flat = flat.replace(/\s*\[(…|\.\.\.)\]$/, '…')
+    if (flat.length < 25 || (flat.length < SHORT_LINE && !SENTENCE_END.test(flat)) || AROUND.test(flat)) continue
+    const room = max - used
+    if (flat.length > room) {
+      const cut = flat.slice(0, room)
+      const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('? '), cut.lastIndexOf('! '))
+      // Ended at a sentence when that keeps a fair part of it; otherwise where the room ends.
+      if (end >= 120) found.push(cut.slice(0, end + 1))
+      else if (room >= 160) found.push(`${cut.slice(0, room - 1).trimEnd()}…`)
+      break
+    }
+    found.push(flat)
+    used += flat.length
+    if (found.length === MAX_PARAGRAPHS) break
+  }
+  // A last line that only announces what comes next ("He said they include:") is left off.
+  while (found.length > 1 && found[found.length - 1]!.endsWith(':')) found.pop()
+  return found
+}
+
+const RELATED = /<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>(?:\s|&nbsp;)*<font\b[^>]*>([\s\S]*?)<\/font>/gi
+const MAX_RELATED = 6
+
+/** The coverage a Google News entry lists under its story: each one's title, page and outlet. */
+function relatedOf(raw: string): RelatedLink[] {
+  const html = decode(raw.replace(CDATA, '$1'))
+  const found: RelatedLink[] = []
+  for (const match of html.matchAll(RELATED)) {
+    const link = webLink(decode(match[1] ?? ''))
+    const title = clean(match[2] ?? '', 240)
+    const outlet = clean(match[3] ?? '', 80)
+    if (link !== '' && title !== '' && outlet !== '') found.push({ title, link, outlet })
+    if (found.length === MAX_RELATED) break
+  }
+  return found
+}
+
 const field = (name: string): RegExp => new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, 'i')
 const TITLE = field('title')
 const LINK = field('link')
 const HREF = /<link\b[^>]*\bhref\s*=\s*["']([^"']+)["']/i
 const SUMMARY = [field('description'), field('summary')]
+/** Where a feed puts the story's longer text, when it gives any. */
+const CONTENT = [field('content:encoded'), field('content')]
 const DATES = [field('pubDate'), field('published'), field('updated'), field('dc:date')]
 const CATEGORY = field('category')
 const OUTLET = field('source')
@@ -100,13 +184,31 @@ export function parseFeed(xml: string): FeedItem[] {
     }
     const outlet = clean(OUTLET.exec(block)?.[1] ?? '', 80)
     const link = webLink(clean(LINK.exec(block)?.[1] ?? '', 2000)) || webLink(decode(HREF.exec(block)?.[1] ?? ''))
+    let body = ''
+    let related: RelatedLink[] = []
+    if (outlet !== '') {
+      // An entry that names its outlet (Google News) has no text of its own: it lists who else has the story.
+      const listed = SUMMARY[0]!.exec(block)?.[1] ?? ''
+      related = relatedOf(listed).filter((other) => other.link !== link)
+    } else {
+      // The longest of what the entry gives: its content where it carries one, else its description.
+      for (const pattern of [...CONTENT, ...SUMMARY]) {
+        const raw = pattern.exec(block)?.[1]
+        const text = raw ? paragraphs(raw).join('\n') : ''
+        if (text.length > body.length) body = text
+      }
+      // Kept only where it says more than the summary does.
+      if (body.length <= summary.replace(/…$/, '').length || body === title) body = ''
+    }
     items.push({
       title,
       link,
       at,
       summary: summary === title ? '' : summary,
       category: clean(CATEGORY.exec(block)?.[1] ?? '', 80),
-      ...(outlet !== '' ? { outlet } : {})
+      ...(outlet !== '' ? { outlet } : {}),
+      ...(body !== '' ? { body } : {}),
+      ...(related.length > 0 ? { related } : {})
     })
   }
   return items
@@ -116,79 +218,165 @@ interface Topic {
   tag: string | null
   weight: number
   test: RegExp
+  /** Words that count only as written: "AI", not "ai". */
+  exact?: RegExp
   /** Counts on its own for little: politics, a company's name. A front page's place adds nothing to a story that is only this. */
   soft?: boolean
+  /**
+   * A subject of its own section and little to the index (one company's stock, a security hole):
+   * it names what the story is about and files it, and a story about nothing else is never one of
+   * the few at the top.
+   */
+  minor?: boolean
+  /** Where a story about it is filed, whichever desk carried it. */
+  sections?: readonly NewsSection[]
 }
+
+const MARKETS: readonly NewsSection[] = ['markets']
+const TECH: readonly NewsSection[] = ['tech']
+const STOCKS: readonly NewsSection[] = ['stocks']
 
 /** What a headline can be about, and how much each counts. */
 const TOPICS: readonly Topic[] = [
   {
     tag: 'Fed',
     weight: 5,
+    sections: MARKETS,
     test: /\b(fed|fomc|powell|warsh|federal reserve|rate (cut|hike|decision|move)s?|(cuts?|hikes?|raises?|holds?|lowers?) (interest )?rates|interest rates?|dot plot|fed funds|hawkish|dovish)\b/i
   },
   {
     tag: 'Inflation',
     weight: 4,
+    sections: MARKETS,
     test: /\b(cpi|pce|ppi|inflation|consumer prices|producer prices)\b/i
   },
   {
     tag: 'Jobs',
     weight: 4,
+    sections: MARKETS,
     test: /\b(payrolls?|nfp|jobless|unemployment|jobs report|jolts|adp|job openings|layoffs)\b/i
   },
   {
     tag: 'Geopolitics',
     weight: 4,
+    sections: ['world'],
     test: /\b(war|attacks?|missiles?|drones?|air ?strikes?|invasion|invades?|ceasefire|sanctions|strait of hormuz|nuclear|troops|houthis?|hezbollah|hamas)\b/i
   },
   {
     tag: 'Trade',
     weight: 4,
+    sections: MARKETS,
     test: /\b(tariffs?|trade (war|deal|talks)|export (controls?|ban))\b/i
   },
   {
     tag: 'Growth',
     weight: 3,
+    sections: MARKETS,
     test: /\b(gdp|gdpnow|ism|pmi|retail sales|recession|consumer (confidence|sentiment|spending)|durable goods|homes? sales|housing starts|factory orders|industrial production)\b/i
   },
   {
     tag: 'Rates',
     weight: 3,
+    sections: MARKETS,
     test: /\b(treasur(y|ies)|yields?|bond (auction|market|selloff)|10-year|2-year|30-year)\b/i
   },
   {
     tag: 'Oil',
     weight: 3,
+    sections: ['energy'],
     test: /\b(oil|crude|opec\+?|brent|wti|gasoline|eia|tankers?|refiner(y|ies)|barrels?)\b/i
   },
   {
     tag: 'Washington',
     weight: 3,
     soft: true,
+    sections: MARKETS,
     test: /\b(white house|president|trump|congress|senate|shutdown|debt ceiling|executive order|supreme court|treasury secretary)\b/i
   },
   {
     tag: 'Stocks',
     weight: 2,
-    test: /\b(s&p|nasdaq|dow|stocks|stock (market|futures)|wall street|equities|index futures|sell-?off|rall(y|ies)|record highs?|vix)\b/i
+    sections: MARKETS,
+    test: /\b(s&p|nasdaq|dow|stocks|stock (market|futures)|wall street|equities|index futures|sell-?off|(market|relief|tech|chip|bond|santa|year-end) rall(y|ies)|rall(y|ies) (fades?|stalls?|extends?|resumes?|continues?|broadens?)|record highs?|vix)\b/i
   },
   {
     tag: 'Big tech',
     weight: 2,
     soft: true,
+    sections: STOCKS,
     test: /\b(nvidia|apple|microsoft|amazon|alphabet|google|meta|tesla|broadcom)\b/i
   },
   {
     tag: 'Earnings',
     weight: 1,
     soft: true,
+    sections: STOCKS,
     test: /\b(earnings|guidance|quarterly results)\b/i
+  },
+  {
+    tag: 'AI',
+    weight: 1,
+    soft: true,
+    minor: true,
+    sections: TECH,
+    test: /\b(artificial intelligence|openai|anthropic|chatgpt|deepmind|xai|llms?|chatbots?|generative|data cent(er|re)s?|superintelligence)\b/i,
+    exact: /\bAI\b|\bA\.I\.|\bAGI\b|\bGPT\b/
+  },
+  {
+    tag: 'Chips',
+    weight: 1.5,
+    soft: true,
+    minor: true,
+    sections: TECH,
+    // "Blue chips" are stocks, not silicon.
+    test: /\b(semiconductors?|chip ?makers?|(?<!blue[- ])chips?|tsmc|asml|amd|intel|micron|qualcomm|sk hynix|foundr(y|ies)|wafers?|gpus?)\b/i
+  },
+  {
+    tag: 'Quantum',
+    weight: 0.5,
+    soft: true,
+    minor: true,
+    sections: TECH,
+    test: /\b(quantum|qubits?|pqc)\b/i
+  },
+  {
+    tag: 'Cyber',
+    weight: 0.5,
+    soft: true,
+    minor: true,
+    sections: TECH,
+    test: /\b(hack(s|ed|ers?|ing)?|(data|security) breach(es)?|breached|ransomware|cyber ?(attacks?|security|crime)|malware|phishing|spyware|zero-day|vulnerabilit(y|ies)|encryption|cryptograph(y|ic))\b/i
+  },
+  {
+    tag: 'Crypto',
+    weight: 1,
+    soft: true,
+    minor: true,
+    sections: MARKETS,
+    test: /\b(bitcoin|btc|ethereum|ether|crypto|cryptocurrenc(y|ies)|stablecoins?|coinbase|binance|solana|xrp|dogecoin)\b/i
+  },
+  {
+    // One company's stock on the move: the short lines a stock desk sends through the day and overnight.
+    tag: 'Movers',
+    weight: 1,
+    soft: true,
+    minor: true,
+    sections: STOCKS,
+    test: /\b(shares?|stock) (surg(es?|ed|ing)|jump(s|ed|ing)?|soar(s|ed|ing)?|plung(es?|ed|ing)|tumbl(es?|ed|ing)|s[iau]nks?|slid(es?|ing)?|slump(s|ed|ing)?|rall(y|ies|ied)|climb(s|ed|ing)?|spik(es?|ed|ing)|skyrockets?|craters?|pops?|rockets?|doubles?|triples?|crash(es|ed)?|dives?|leaps?|slips?|drops?|falls?|fell|rises?|rose|gains?)\b|\b(pre-?market|after-?hours|extended trading|biggest (stock )?(movers|moves|gainers|losers)|stocks making the biggest moves|short squeeze|meme stocks?|trading halt(ed)?|price target|(up|down)graded? (to|from) (buy|sell|hold|neutral|overweight|underweight|outperform|underperform))\b/i
+  },
+  {
+    tag: 'Deals',
+    weight: 1,
+    soft: true,
+    minor: true,
+    sections: STOCKS,
+    test: /\b(merger|acquisitions?|acquires?|to acquire|takeover|buyout|ipo|goes public|going public|spin-?off|tender offer|stake in)\b/i
   },
   {
     // A figure against what was expected: "3.49m vs 3.65m expected".
     tag: 'Data',
     weight: 2,
+    sections: MARKETS,
     test: /\bvs\.? ?[+\-−]?[$€£]?\d|\b(than|as) (expected|forecast|estimated)\b|\b(expected|estimate|forecast|consensus|prior) [+\-−]?[$€£]?\d/i
   },
   {
@@ -209,25 +397,60 @@ const namesHome = (title: string): boolean => HOME_CAPS.test(title) || HOME_WORD
 
 /** Not news for the tape: one stock's move explained after the fact, a broker's own promotion. */
 const NOISE = /^why\b.*\b(stock|shares)\b|\b(stock|shares) (was|is|are|were) \w+ing today\b|\bprop trading\b|\bsponsored\b/i
+/** Not news at all: shopping, what to watch, puzzles. A technology desk carries plenty of it. */
+const FILLER =
+  /\b(gift guides?|black friday|cyber monday|prime day|promo codes?|coupons?|\d+% off|(best|top|early) .{0,40}\bdeals|deals? of the (day|week)|how to (watch|stream)|where to watch|hands-on|wordle|crossword|horoscopes?|what to (watch|stream|read|play) this)\b|\breview$|\breview:|^review\b|^quiz\b|\bpodcast\b|^watch:|^listen:|^video:|^in pictures\b|^photos?:/i
+
+interface Reading {
+  score: number
+  tags: string[]
+  solid: boolean
+  /** Its title names a subject that can lead the page (not only one of the `minor` ones). */
+  lead: boolean
+  /** Where its title files it. */
+  sections: NewsSection[]
+  /** Its title names a subject of the market's own (the Fed, jobs, oil): not only a soft one. */
+  named: boolean
+  /** Not a story: left out wherever it came from. */
+  noise: boolean
+}
+
+const matches = (topic: Topic, text: string): boolean => topic.test.test(text) || (topic.exact?.test(text) ?? false)
+
+function readTopics(title: string, summary: string): Reading {
+  if (NOISE.test(title) || FILLER.test(title)) return { score: 0, tags: [], solid: false, lead: false, sections: [], named: false, noise: true }
+  let score = 0
+  let solid = false
+  let lead = false
+  let named = false
+  const tags: string[] = []
+  const sections: NewsSection[] = []
+  for (const topic of TOPICS) {
+    const inTitle = matches(topic, title)
+    if (!inTitle && !matches(topic, summary)) continue
+    score += inTitle ? topic.weight : topic.weight / 2
+    // A strong verb alone ("halts", "jumps") says a thing moved, not that it is a market's business.
+    if (!topic.soft && topic.tag) solid = true
+    if (!topic.tag || !inTitle) continue
+    if (tags.length < 3) tags.push(topic.tag)
+    if (!topic.minor) lead = true
+    if (!topic.soft) named = true
+    for (const section of topic.sections ?? []) if (!sections.includes(section)) sections.push(section)
+  }
+  const elsewhere = ELSEWHERE.test(title) && !namesHome(title)
+  if (elsewhere) {
+    score /= 2
+    if (!sections.includes('world')) sections.push('world')
+  }
+  return { score, tags, solid, lead, sections, named, noise: false }
+}
 
 /**
  * What a headline scores before its age is counted, and what it is about (from its title).
  * `solid` is false when all it touches is a soft subject (politics, a company).
  */
 export function scoreHeadline(title: string, summary: string): { score: number; tags: string[]; solid: boolean } {
-  if (NOISE.test(title)) return { score: 0, tags: [], solid: false }
-  let score = 0
-  let solid = false
-  const tags: string[] = []
-  for (const topic of TOPICS) {
-    const inTitle = topic.test.test(title)
-    if (!inTitle && !topic.test.test(summary)) continue
-    score += inTitle ? topic.weight : topic.weight / 2
-    // A strong verb alone ("halts", "jumps") says a thing moved, not that it is a market's business.
-    if (!topic.soft && topic.tag) solid = true
-    if (topic.tag && inTitle && tags.length < 3) tags.push(topic.tag)
-  }
-  if (ELSEWHERE.test(title) && !namesHome(title)) score /= 2
+  const { score, tags, solid } = readTopics(title, summary)
   return { score, tags, solid }
 }
 
@@ -254,15 +477,6 @@ function wordsOf(title: string): Set<string> {
   )
 }
 
-/** True when two titles are the same story: most of the shorter one's words are in the other. */
-function sameStory(a: Set<string>, b: Set<string>): boolean {
-  const [small, large] = a.size <= b.size ? [a, b] : [b, a]
-  if (small.size === 0) return false
-  let shared = 0
-  for (const word of small) if (large.has(word)) shared++
-  return shared / small.size >= 0.75
-}
-
 export interface FeedInput {
   /** The source's name. An entry of an 'outlets' feed goes by its own outlet's name instead. */
   source: string
@@ -270,6 +484,10 @@ export interface FeedInput {
   kind?: 'outlets'
   ranked?: boolean
   prefix?: string
+  /** The part of the news its entries are filed under; markets when it is not said. */
+  section?: NewsSection
+  /** Every entry is kept, whatever it is about (a wire, a desk on one subject). */
+  all?: boolean
 }
 
 export interface Headlines {
@@ -285,12 +503,24 @@ interface Story {
   at: number
   source: string
   summary: string
+  /** Its fuller text and whose words they are. */
+  body: string
+  bodyFrom: string
   tags: string[]
-  /** What it scores before its age: topic, front-page place, the entry's own weight. */
+  lead: boolean
+  sections: Set<NewsSection>
+  /** What it scores for the index before its age: topic, a market front page's place, the entry's own weight. */
   worth: number
+  /** What it counts for in its own section before its age: topic and any front page's place. */
+  draw: number
   words: Set<string>
   /** Every source that carries it. */
   sources: Set<string>
+  /** Those of them that are market desks: only they make it count for more for the index. */
+  desks: Set<string>
+  /** The other tellings there is a page for. */
+  tellings: Telling[]
+  related: readonly RelatedLink[]
 }
 
 /** What the first place on a front page adds, and how much less each place after it. */
@@ -302,51 +532,171 @@ const CARRIED = 1.5
 const SAME_TOPIC = 0.7
 /** Below this a headline is not one of the top ones, whatever else there is. */
 const TOP_FLOOR = 2
-/** Below this (before age) a headline is not shown at all. */
+/** Below this (before age) a headline from a paper's general feed is not shown at all. */
 const STREAM_FLOOR = 1.5
+/** Below this a story does not lead its section: there the newest simply come first. */
+const LEAD_FLOOR = 1.5
+const MAX_TELLINGS = 5
+/** A telling with this much text of its own is told in its own words. */
+const OWN_WORDS = 140
+
+/** Two titles are the same story when this much of the shorter one's words are in the other. */
+const SAME_STORY = 0.75
+/** In its own section a story's subject counts for this much at most: there the front page and how many carry it say more. */
+const SUBJECT_CAP = 3
+
+/** A desk that writes for the market: the world and technology desks are read for their own sections. */
+const isDesk = (section: NewsSection): boolean => section === 'markets' || section === 'stocks' || section === 'energy'
+
+/** What one entry of a feed is, once: its title as shown, whose it is, what it is about, its words. */
+interface Entry {
+  title: string
+  source: string
+  summary: string
+  read: Reading
+  words: Set<string>
+}
+
+/**
+ * An entry is read once and remembered for as long as its feed holds it (the same feed is read
+ * again at every ask, and most of it has not changed): kept by the item itself and by how its
+ * feed is read, so nothing outlives the item and nothing is shared between two ways of reading.
+ */
+const entries = new WeakMap<FeedItem, Map<string, { title: string; summary: string; entry: Entry | null }>>()
+
+function entryOf(item: FeedItem, feed: FeedInput, desk: boolean): Entry | null {
+  const way = `${feed.source}\n${feed.kind ?? ''}\n${feed.prefix ?? ''}\n${desk ? 1 : 0}`
+  let known = entries.get(item)
+  if (!known) entries.set(item, (known = new Map()))
+  const held = known.get(way)
+  if (held && held.title === item.title && held.summary === item.summary) return held.entry
+  const entry = readEntry(item, feed, desk)
+  known.set(way, { title: item.title, summary: item.summary, entry })
+  return entry
+}
+
+function readEntry(item: FeedItem, feed: FeedInput, desk: boolean): Entry | null {
+  let title = item.title
+  let source = feed.source
+  let summary = item.summary
+  if (feed.prefix && title.toLowerCase().startsWith(feed.prefix.toLowerCase())) title = title.slice(feed.prefix.length).trim()
+  if (feed.kind === 'outlets') {
+    const given = item.outlet ?? ''
+    const outlet = outletName(given)
+    if (outlet === null) return null
+    if (title.endsWith(` - ${given}`)) title = title.slice(0, -given.length - 3).trim()
+    source = outlet
+    // The entry's summary is its title again with the outlet's name.
+    summary = ''
+  }
+  if (title === '') return null
+  // A market desk's first lines are about the market too. A world or technology desk's mention all sorts of things: there the title alone says what a story is about.
+  return { title, source, summary, read: readTopics(title, desk ? summary : ''), words: wordsOf(title) }
+}
 
 function storiesOf(feeds: readonly FeedInput[], now: number): Story[] {
   const found: Story[] = []
   for (const feed of feeds) {
+    const home = feed.section ?? 'markets'
+    const desk = isDesk(home)
     feed.items.forEach((item, place) => {
       const at = Math.min(item.at, now)
       if (now - at > MAX_AGE_MS) return
-      let title = item.title
-      let source = feed.source
-      let summary = item.summary
-      if (feed.prefix && title.toLowerCase().startsWith(feed.prefix.toLowerCase())) title = title.slice(feed.prefix.length).trim()
-      if (feed.kind === 'outlets') {
-        const given = item.outlet ?? ''
-        const outlet = outletName(given)
-        if (outlet === null) return
-        if (title.endsWith(` - ${given}`)) title = title.slice(0, -given.length - 3).trim()
-        source = outlet
-        // The entry's summary is its title again with the outlet's name.
-        summary = ''
-      }
-      if (title === '') return
-      const { score, tags, solid } = scoreHeadline(title, summary)
-      const worth = score + (item.weight ?? 0)
-      // What is about nothing that moves the tape is left out: a front page and a wire carry plenty of it.
-      if (worth < STREAM_FLOOR) return
-      const front = feed.ranked && solid ? Math.max(0, FRONT_PAGE - place * FRONT_PAGE_STEP) : 0
-      found.push({ title, link: item.link, at, source, summary, tags, worth: worth + front, words: wordsOf(title), sources: new Set([source]) })
+      const entry = entryOf(item, feed, desk)
+      if (!entry) return
+      const { read } = entry
+      if (read.noise && feed.all) return
+      const worth = read.score + (item.weight ?? 0)
+      // What is about nothing that moves the tape is left out of a paper's feed: a front page carries plenty of it.
+      if (!feed.all && worth < STREAM_FLOOR) return
+      const front = feed.ranked ? Math.max(0, FRONT_PAGE - place * FRONT_PAGE_STEP) : 0
+      // A technology desk also carries the day's market story: that one is filed by what it is about, not under technology.
+      const elsewhere = home === 'tech' && read.named && !read.sections.includes('tech')
+      found.push({
+        title: entry.title,
+        link: item.link,
+        at,
+        source: entry.source,
+        summary: entry.summary,
+        body: item.body ?? '',
+        bodyFrom: '',
+        tags: read.tags,
+        lead: read.lead,
+        sections: new Set<NewsSection>(elsewhere ? read.sections : [home, ...read.sections]),
+        // A market front page's place counts for a story a market cares about; any front page's place counts in its section.
+        worth: worth + (home === 'markets' && read.solid ? front : 0),
+        draw: Math.min(worth, SUBJECT_CAP) + front,
+        words: entry.words,
+        sources: new Set([entry.source]),
+        desks: new Set(desk ? [entry.source] : []),
+        tellings: [],
+        related: item.related ?? []
+      })
     })
   }
-  // The strongest telling of a story stands for it; the others only add their names.
-  found.sort((a, b) => b.worth - a.worth || b.at - a.at)
+  // The strongest telling of a story stands for it; the others add their names, their pages and where they file it.
+  found.sort((a, b) => b.worth - a.worth || b.draw - a.draw || b.at - a.at)
   const stories: Story[] = []
+  // Which stories have a word: a title is only held against the stories it shares a word with.
+  const having = new Map<string, number[]>()
+  const shared = new Uint16Array(found.length)
   for (const item of found) {
-    const same = stories.find((other) => sameStory(other.words, item.words))
-    if (same) same.sources.add(item.source)
-    else stories.push(item)
+    const touched: number[] = []
+    for (const word of item.words) {
+      for (const index of having.get(word) ?? []) if (shared[index]!++ === 0) touched.push(index)
+    }
+    // The same story: most of the shorter title's words are in the other. Of several, the strongest (the first found).
+    let match = -1
+    for (const index of touched) {
+      if (shared[index]! / Math.min(stories[index]!.words.size, item.words.size) >= SAME_STORY && (match === -1 || index < match)) match = index
+      shared[index] = 0
+    }
+    if (match === -1) {
+      for (const word of item.words) {
+        const list = having.get(word)
+        if (list) list.push(stories.length)
+        else having.set(word, [stories.length])
+      }
+      stories.push(item)
+      continue
+    }
+    const same = stories[match]!
+    for (const section of item.sections) same.sections.add(section)
+    for (const desk of item.desks) same.desks.add(desk)
+    same.draw = Math.max(same.draw, item.draw)
+    if (same.related.length === 0) same.related = item.related
+    if (item.source !== same.source && !same.sources.has(item.source) && item.link !== '' && same.tellings.length < MAX_TELLINGS) {
+      same.tellings.push({ source: item.source, title: item.title, link: item.link, at: item.at })
+    }
+    same.sources.add(item.source)
+    // Told in its own words where it has them; otherwise in those of the telling that says the most.
+    const own = Math.max(same.bodyFrom === '' ? same.body.length : 0, same.summary.length)
+    if (own < OWN_WORDS && item.body.length > Math.max(same.body.length, same.summary.length)) {
+      same.body = item.body
+      same.bodyFrom = item.source === same.source ? '' : item.source
+    }
   }
   return stories
 }
 
+const round = (value: number): number => Math.round(value * 100) / 100
+
 function headlineOf(story: Story, now: number): Headline {
-  const carried = Math.min(3, story.sources.size - 1) * CARRIED
-  const score = Math.round((story.worth + carried) * freshness(now - story.at) * 100) / 100
+  const fresh = freshness(now - story.at)
+  const score = round((story.worth + Math.max(0, Math.min(3, story.desks.size - 1)) * CARRIED) * fresh)
+  const heat = round((story.draw + Math.min(3, story.sources.size - 1) * CARRIED) * fresh)
+  const tellings = [...story.tellings]
+  // What a Google News entry lists under the story: the outlets known here, each once.
+  const told = new Set([story.source, ...tellings.map((telling) => telling.source)])
+  for (const other of story.related) {
+    const outlet = outletName(other.outlet)
+    if (tellings.length >= MAX_TELLINGS) break
+    if (outlet === null || told.has(outlet)) continue
+    told.add(outlet)
+    const given = other.outlet
+    tellings.push({ source: outlet, title: other.title.endsWith(` - ${given}`) ? other.title.slice(0, -given.length - 3).trim() : other.title, link: other.link, at: 0 })
+  }
+  const paragraphs = story.body === '' ? [] : story.body.split('\n')
   return {
     id: `${story.source}:${story.at}:${story.title.slice(0, 48)}`,
     title: story.title,
@@ -354,11 +704,56 @@ function headlineOf(story: Story, now: number): Headline {
     at: story.at,
     source: story.source,
     also: [...story.sources].filter((name) => name !== story.source).slice(0, 6),
+    tellings,
     summary: story.summary,
+    body: paragraphs,
+    bodyFrom: paragraphs.length > 0 ? story.bodyFrom : '',
     tags: story.tags,
+    sections: [...story.sections],
     score,
-    tier: score >= 5 ? 'high' : score >= 2.5 ? 'medium' : 'low'
+    tier: score >= 5 ? 'high' : score >= 2.5 ? 'medium' : 'low',
+    heat
   }
+}
+
+/**
+ * The few that lead a list, the biggest first by `value`: no two of them the same story, and a
+ * second one on the same subject counted for less, so the few are not five tellings of one thing.
+ * A story about no named subject is its own subject.
+ */
+function pick(from: readonly Headline[], count: number, value: (headline: Headline) => number): Headline[] {
+  const left = [...from]
+  const top: Headline[] = []
+  const picked = new Map<string, number>()
+  while (top.length < count && left.length > 0) {
+    let best = 0
+    let bestValue = -1
+    left.forEach((headline, index) => {
+      const counted = value(headline) * SAME_TOPIC ** (picked.get(headline.tags[0] ?? headline.id) ?? 0)
+      if (counted > bestValue || (counted === bestValue && headline.at > left[best]!.at)) {
+        best = index
+        bestValue = counted
+      }
+    })
+    const headline = left.splice(best, 1)[0]!
+    top.push(headline)
+    const subject = headline.tags[0] ?? headline.id
+    picked.set(subject, (picked.get(subject) ?? 0) + 1)
+  }
+  return top
+}
+
+/**
+ * The stories that lead a section right now, the biggest first: by `heat`, which counts how many
+ * carry a story, where the section's front page puts it and how new it is. A wire's bare line of
+ * figures does not lead, and neither does a story nothing marks out (those are in the list by time).
+ */
+export function leadersOf(headlines: readonly Headline[], section: NewsSection, count: number): Headline[] {
+  return pick(
+    headlines.filter((headline) => headline.heat >= LEAD_FLOOR && headline.sections.includes(section) && !parseFigure(headline.title)),
+    count,
+    (headline) => headline.heat
+  )
 }
 
 // ---------------------------------------------------------------- a release's figures
@@ -463,46 +858,38 @@ export function isPreview(headline: Pick<Headline, 'title' | 'at'>, passed: read
 export const STORY_REACH_MS = MAX_AGE_MS
 
 /**
- * All the feeds as one list. `top`: the few that matter most now, no two of them the same story
- * and a second one on the same subject counted for less, so the five are not five tellings of one
- * thing; a preview of one of the `passed` releases is not among them, and neither is a bare line
- * of figures. `latest`: every market story, the newest first. Anything older than a day and a
- * half is left out.
+ * All the feeds as one list. `top`: the few that matter most to the index now, no two of them the
+ * same story and a second one on the same subject counted for less, so the five are not five
+ * tellings of one thing; each is carried by a market desk and names a subject that can lead, a
+ * preview of one of the `passed` releases is not among them, and neither is a bare line of
+ * figures. `latest`: every story, the newest first: at most `latest` of them, and of any one
+ * section at most `each`. Anything older than a day and a half is left out.
  */
 export function readHeadlines(
   feeds: readonly FeedInput[],
   now: number,
-  limits: { top: number; latest: number } = { top: 5, latest: 60 },
+  limits: { top: number; latest: number; each?: number } = { top: 5, latest: 60 },
   passed: readonly PassedRelease[] = []
 ): Headlines {
   const stories = storiesOf(feeds, now)
   const scored = stories.map((story) => ({ story, headline: headlineOf(story, now) }))
 
-  const top: Headline[] = []
-  const picked = new Map<string, number>()
   // One of the five is about something: a story whose title names no market subject stays in the list below.
   // Nor is a wire's bare line of figures (those are shown as figures), nor a story that waited for a release now out.
-  const left = scored.filter(({ headline }) => headline.score >= TOP_FLOOR && headline.tags.length > 0 && !parseFigure(headline.title) && !isPreview(headline, passed))
-  while (top.length < limits.top && left.length > 0) {
-    let best = 0
-    let bestScore = -1
-    left.forEach(({ headline }, index) => {
-      const subject = headline.tags[0] ?? ''
-      const counted = headline.score * SAME_TOPIC ** (picked.get(subject) ?? 0)
-      if (counted > bestScore || (counted === bestScore && headline.at > left[best]!.headline.at)) {
-        best = index
-        bestScore = counted
-      }
-    })
-    const headline = left.splice(best, 1)[0]!.headline
-    top.push(headline)
-    const subject = headline.tags[0] ?? ''
-    picked.set(subject, (picked.get(subject) ?? 0) + 1)
-  }
-
-  const latest = scored
+  const candidates = scored
+    .filter(({ story, headline }) => headline.score >= TOP_FLOOR && story.lead && story.desks.size > 0 && !parseFigure(headline.title) && !isPreview(headline, passed))
     .map(({ headline }) => headline)
-    .sort((a, b) => b.at - a.at || b.score - a.score)
-    .slice(0, limits.latest)
+  const top = pick(candidates, limits.top, (headline) => headline.score)
+
+  const each = limits.each ?? limits.latest
+  const held = new Map<NewsSection, number>()
+  const latest: Headline[] = []
+  for (const headline of scored.map((item) => item.headline).sort((a, b) => b.at - a.at || b.score - a.score)) {
+    if (latest.length === limits.latest) break
+    // Kept while any section it is filed under still has room, so a busy section does not push a quiet one off the list.
+    if (!headline.sections.some((section) => (held.get(section) ?? 0) < each)) continue
+    for (const section of headline.sections) held.set(section, (held.get(section) ?? 0) + 1)
+    latest.push(headline)
+  }
   return { top, latest }
 }

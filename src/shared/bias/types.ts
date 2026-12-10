@@ -84,6 +84,19 @@ export interface ReleaseFigure {
   source: string
 }
 
+/** The parts the news is filed under. A story can be in several. */
+export type NewsSection = 'markets' | 'stocks' | 'world' | 'tech' | 'energy'
+export const NEWS_SECTIONS: readonly NewsSection[] = ['markets', 'stocks', 'world', 'tech', 'energy']
+
+/** Another source's telling of the same story: its own words and its own page. */
+export interface Telling {
+  source: string
+  title: string
+  link: string
+  /** When it came out; 0 when the source that listed it gave no time. */
+  at: number
+}
+
 export interface Headline {
   id: string
   title: string
@@ -93,12 +106,23 @@ export interface Headline {
   source: string
   /** The other sources that carry the same story. */
   also: string[]
+  /** The other tellings there is a page for, the strongest first. */
+  tellings: Telling[]
+  /** The source's own first words about it; empty when it gave only the headline. */
   summary: string
+  /** The source's own fuller text, a paragraph each; empty when it gave no more than the summary. */
+  body: string[]
+  /** Whose words `body` is, when another source's telling had more to say than this one's. */
+  bodyFrom: string
   /** What it is about: Fed, Oil, Jobs. */
   tags: string[]
+  /** Where it is filed: by the desk that carried it and by what it is about. */
+  sections: NewsSection[]
   /** How likely it is to matter to the index futures right now (topic and age); higher first. */
   score: number
   tier: 'high' | 'medium' | 'low'
+  /** How big a story it is in its own section right now: how many carry it, where a front page puts it, its age. */
+  heat: number
 }
 
 export type TileKey = 'MES' | 'MNQ' | 'oil' | 'gold' | 'vix' | 'us10y' | 'dollar'
@@ -181,7 +205,7 @@ export interface BiasSnapshot {
   events: EconEvent[]
   /** The few headlines that matter most right now, the biggest first. */
   headlines: Headline[]
-  /** Every market headline from every source, the newest first. */
+  /** Every story from every source, the newest first. */
   latest: Headline[]
   /**
    * The red-folder US release that came out in the last while: the headline that carries its
@@ -193,6 +217,8 @@ export interface BiasSnapshot {
   lean: Lean | null
   dates: DateNotes
   sources: SourceStatus[]
+  /** How many sources are still being asked: what they bring is on the page at the next ask. */
+  pending: number
 }
 
 export interface BiasRequest {

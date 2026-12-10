@@ -346,7 +346,7 @@ describe("a release's figures", () => {
 
 describe('the result of a release', () => {
   const event = (title: string): EconEvent => ({ id: title, title, country: 'USD', at: NOW - 3 * MINUTE_MS, impact: 'high', forecast: '', previous: '', key: true })
-  const headline = (title: string, minutesAgo: number, score: number): Headline => ({ id: title, title, link: '', at: NOW - minutesAgo * MINUTE_MS, source: 'Wire', also: [], summary: '', tags: [], score, tier: 'high' })
+  const headline = (title: string, minutesAgo: number, score: number): Headline => ({ id: title, title, link: '', at: NOW - minutesAgo * MINUTE_MS, source: 'Wire', also: [], tellings: [], summary: '', body: [], bodyFrom: '', tags: [], sections: ['markets'], score, tier: 'high', heat: score })
 
   it('is the strongest headline about the same thing that is not older than the release', () => {
     const list = [headline('Fed seen holding rates today', 40, 30), headline('Fed holds rates at 3.75%–4.00%', 2, 25), headline('Fed statement drops the word patient', 1, 9), headline('Oil jumps', 1, 50)]

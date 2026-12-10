@@ -58,7 +58,9 @@ export const OUT_FOR_MS = 45 * MINUTE_MS
 /** A wire carries a release's figures within seconds; a few minutes covers a slow one and a clock that is off. */
 const FIGURES_FOR_MS = 5 * MINUTE_MS
 const TOP_COUNT = 5
-const LATEST_COUNT = 60
+/** How many stories the list holds: of any one section at most `EACH_COUNT`, so a busy one does not push a quiet one off. */
+const LATEST_COUNT = 520
+const EACH_COUNT = 160
 
 /**
  * By the words of a release's title on the calendar: what the headline carrying its result talks
@@ -169,12 +171,14 @@ export function buildSnapshot(state: BiasState, symbol: MapSymbol, now: number):
   const inputs = answered.map(({ feed, held }) => ({
     source: feed.label,
     items: held!.value!,
+    section: feed.section,
     ...(feed.kind ? { kind: feed.kind } : {}),
     ...(feed.ranked ? { ranked: true } : {}),
-    ...(feed.prefix ? { prefix: feed.prefix } : {})
+    ...(feed.prefix ? { prefix: feed.prefix } : {}),
+    ...(feed.all ? { all: true } : {})
   }))
   // One more than is shown: the headline that leads the page as just out is not said again among the five.
-  const { top, latest } = readHeadlines(inputs, now, { top: TOP_COUNT + 1, latest: LATEST_COUNT }, passedOf(events, now))
+  const { top, latest } = readHeadlines(inputs, now, { top: TOP_COUNT + 1, latest: LATEST_COUNT, each: EACH_COUNT }, passedOf(events, now))
   const released = leadingRelease(events, now)
   const out = released
     ? {
@@ -234,6 +238,7 @@ export function buildSnapshot(state: BiasState, symbol: MapSymbol, now: number):
       now
     }),
     dates: dateNotes(ctParts(now).day),
-    sources
+    sources,
+    pending: 0
   }
 }

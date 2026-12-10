@@ -4,9 +4,12 @@
  *
  * - The window names a contract (MES or MNQ) and nothing else. Every address is built from
  *   `@shared/bias/sources`, and one that is not on its list is refused before any request.
- * - Each source has its own pace (the calendar hourly, headlines every few minutes, the contract
- *   on the map every minute, the other tiles in turn). A source that fails is asked less often,
- *   and what it last gave stays on show with the reason it failed.
+ * - Each source has its own pace (the calendar hourly, each feed by what it is: a wire every
+ *   minute while the News tab is on screen, a technology desk every few, all of them less often
+ *   with nobody looking; the contract on the chart every minute, the other tiles in turn). A source
+ *   that fails is asked less often, and what it last gave stays on show with the reason it failed.
+ * - An ask waits a couple of seconds for the sources that are due. One that takes longer finishes
+ *   behind it and is on the page at the next ask, so one slow site never holds the page up.
  * - Nothing is sent but the request itself: no cookies, no account, nothing about him.
  * - What was last fetched (calendar, headlines, tiles) is kept in a small file beside the notes,
  *   so the view has something to show the moment it opens.
@@ -18,7 +21,7 @@ import { dirname } from 'node:path'
 import { parseCalendar } from '@shared/bias/calendar'
 import { MINUTE_MS } from '@shared/bias/clock'
 import { FOMC_STATEMENT_TITLE, readFomcDecision, type FomcDecision } from '@shared/bias/fed'
-import { parseFeed, type FeedItem } from '@shared/bias/news'
+import { parseFeed, type FeedItem, type RelatedLink } from '@shared/bias/news'
 import { parseChart } from '@shared/bias/quotes'
 import { buildSnapshot, emptyState, type BiasState, type Held, type HeldBars } from '@shared/bias/snapshot'
 import { CALENDAR_EVERY_MS, CALENDAR_URL, chartUrl, FEEDS, isAllowedUrl, MAP_EVERY_MS, TILE_EVERY_MS, TILES, tileDef, type FeedDef, type PriceDef } from '@shared/bias/sources'
@@ -33,10 +36,13 @@ export type FetchText = (url: string, timeoutMs: number) => Promise<Fetched>
 
 export const FETCH_TIMEOUT_MS = 9000
 const MAX_BODY_CHARS = 6_000_000
-const SAVE_EVERY_MS = 30_000
+/** The copy on disk is for the next start: every few minutes is often enough, and it is not a small file. */
+const SAVE_EVERY_MS = 4 * MINUTE_MS
+/** How long an ask waits for the sources that are due. */
+const WAIT_FOR_MS = 2500
 /** With nobody looking, prices are fetched at this pace. */
 const BACKGROUND_EVERY_MS = 5 * MINUTE_MS
-/** How long after the window last asked the quick pace for prices is kept. */
+/** How long after the window last asked the quick pace (prices, and each feed's own open pace) is kept. */
 const WATCHED_FOR_MS = 90_000
 /** Around a red-folder US release (two minutes before it to twenty after) each feed goes at its quick pace. */
 const RELEASE_LEAD_MS = 2 * MINUTE_MS
@@ -46,7 +52,7 @@ const STATEMENT_MAX_AGE_MS = 48 * 60 * MINUTE_MS
 const STATEMENT_TRIES = 4
 /** What a rate decision counts for among the headlines: more than any topic, so it leads while it is fresh. */
 const DECISION_WEIGHT = 20
-const CACHE_VERSION = 1
+const CACHE_VERSION = 2
 /** How long the price feed is left alone after it says "too many requests": doubled each time, up to half an hour. */
 const COOLDOWN_STEPS_MIN = [2, 4, 8, 16, 30]
 
@@ -62,6 +68,8 @@ export interface BiasOptions {
   now: () => number
   /** Where what was last fetched is kept; null keeps nothing. */
   cacheFile: string | null
+  /** How long an ask waits for the sources that are due (a couple of seconds when it is not said). */
+  waitMs?: number
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -106,21 +114,63 @@ function readEvents(value: unknown): EconEvent[] | null {
   return events
 }
 
+/** A link as the feed reader would have kept it: a web address, or none. */
+function webAddress(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 2100) return null
+  return value === '' || /^https?:\/\//i.test(value) ? value : null
+}
+
+function readRelated(value: unknown): RelatedLink[] {
+  if (!Array.isArray(value)) return []
+  const related: RelatedLink[] = []
+  for (const item of value.slice(0, 6)) {
+    if (!isRecord(item)) continue
+    const link = webAddress(item.link)
+    if (typeof item.title === 'string' && typeof item.outlet === 'string' && link) related.push({ title: item.title.slice(0, 240), link, outlet: item.outlet.slice(0, 80) })
+  }
+  return related
+}
+
 function readItems(value: unknown): FeedItem[] | null {
   if (!Array.isArray(value) || value.length > 400) return null
   const items: FeedItem[] = []
   for (const item of value) {
     if (!isRecord(item) || !finite(item.at)) return null
-    const { title, link, summary, category, weight } = item
-    if (typeof title !== 'string' || typeof link !== 'string' || typeof summary !== 'string' || typeof category !== 'string') return null
-    items.push({ title, link, at: item.at, summary, category, ...(finite(weight) && weight > 0 && weight <= DECISION_WEIGHT ? { weight } : {}) })
+    const { title, summary, category, weight, outlet, body } = item
+    const link = webAddress(item.link)
+    if (typeof title !== 'string' || link === null || typeof summary !== 'string' || typeof category !== 'string') return null
+    const related = readRelated(item.related)
+    items.push({
+      title,
+      link,
+      at: item.at,
+      summary,
+      category,
+      ...(typeof outlet === 'string' && outlet !== '' ? { outlet: outlet.slice(0, 80) } : {}),
+      ...(finite(weight) && weight > 0 && weight <= DECISION_WEIGHT ? { weight } : {}),
+      ...(typeof body === 'string' && body !== '' ? { body: body.slice(0, 1200) } : {}),
+      ...(related.length > 0 ? { related } : {})
+    })
   }
   return items
+}
+
+/** Resolves when `work` is done or `ms` have passed, whichever is first. */
+function within(work: Promise<void>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms)
+    void work.finally(() => {
+      clearTimeout(timer)
+      resolve()
+    })
+  })
 }
 
 export class BiasService {
   private readonly state: BiasState = emptyState()
   private readonly attempts = new Map<string, Attempt>()
+  /** The sources being asked right now: none is asked twice at once. */
+  private readonly flying = new Set<string>()
   /** Which of a tile's names the feed answered to, so the others are not asked again. */
   private readonly answeredAs = new Map<string, number>()
   private pricesFrom = 0
@@ -148,7 +198,7 @@ export class BiasService {
       this.queue = this.queue.then(() => this.refresh(request.symbol)).catch(() => undefined)
       await this.queue
     }
-    return buildSnapshot(this.state, request.symbol, this.options.now())
+    return { ...buildSnapshot(this.state, request.symbol, this.options.now()), pending: this.flying.size }
   }
 
   /**
@@ -167,6 +217,7 @@ export class BiasService {
   }
 
   private due(name: string, everyMs: number): boolean {
+    if (this.flying.has(name)) return false
     const attempt = this.attempts.get(name)
     if (!attempt) return true
     // After a failure the wait doubles each time, up to eight times the usual pace.
@@ -181,17 +232,30 @@ export class BiasService {
     })
   }
 
+  /** Asks a source, and remembers that it is being asked until it has answered. */
+  private ask(name: string, job: () => Promise<void>): Promise<void> {
+    this.flying.add(name)
+    return job().finally(() => this.flying.delete(name))
+  }
+
   private async refresh(symbol: MapSymbol): Promise<void> {
     const now = this.options.now()
     const jobs: Promise<void>[] = []
-    if (this.due('calendar', CALENDAR_EVERY_MS)) jobs.push(this.loadCalendar())
+    if (this.due('calendar', CALENDAR_EVERY_MS)) jobs.push(this.ask('calendar', () => this.loadCalendar()))
     const release = this.releaseNear(now)
-    const quick = release || now - this.watchedAt < WATCHED_FOR_MS
+    const watched = now - this.watchedAt < WATCHED_FOR_MS
+    const quick = release || watched
     const mapEvery = quick ? MAP_EVERY_MS : BACKGROUND_EVERY_MS
     const tileEvery = quick ? TILE_EVERY_MS : BACKGROUND_EVERY_MS
-    for (const feed of FEEDS) if (this.due(`feed:${feed.key}`, release ? feed.hotMs : feed.everyMs)) jobs.push(this.loadFeed(feed))
+    for (const feed of FEEDS) {
+      // Its usual pace by whether anybody is looking; around a release its quick one where that is quicker.
+      const usual = watched ? feed.openMs : feed.everyMs
+      const name = `feed:${feed.key}`
+      if (this.due(name, release ? Math.min(feed.hotMs, usual) : usual)) jobs.push(this.ask(name, () => this.loadFeed(feed)))
+    }
     if (now >= this.pricesFrom) {
-      if (this.due(`minute:${symbol}`, mapEvery)) jobs.push(this.loadBars(`minute:${symbol}`, tileDef(symbol), '1m'))
+      const minute = `minute:${symbol}`
+      if (this.due(minute, mapEvery)) jobs.push(this.ask(minute, () => this.loadBars(minute, tileDef(symbol), '1m')))
       const tried = (def: PriceDef): number => this.attempts.get(`tile:${def.key}`)?.tried ?? 0
       // A contract that was on the map a moment ago has fresher bars than its tile would get: it waits its turn.
       const fresh = (def: PriceDef): boolean => {
@@ -201,12 +265,16 @@ export class BiasService {
       const waiting = TILES.filter((def) => def.key !== symbol && !fresh(def) && this.due(`tile:${def.key}`, tileEvery)).sort((a, b) => tried(a) - tried(b))
       // Tiles with nothing to show yet are all fetched; after that two a turn, the longest-waiting first.
       const empty = waiting.filter((def) => !this.state.tiles[def.key]?.value)
-      for (const def of empty.length > 0 ? empty : waiting.slice(0, 2)) jobs.push(this.loadBars(`tile:${def.key}`, def, '5m'))
+      for (const def of empty.length > 0 ? empty : waiting.slice(0, 2)) jobs.push(this.ask(`tile:${def.key}`, () => this.loadBars(`tile:${def.key}`, def, '5m')))
     }
     if (jobs.length === 0) return
-    await Promise.all(jobs)
-    this.dirty = true
-    this.save()
+    const done = Promise.all(jobs)
+      .then(() => {
+        this.dirty = true
+        this.save()
+      })
+      .catch(() => undefined)
+    await within(done, this.options.waitMs ?? WAIT_FOR_MS)
   }
 
   private async get(url: string): Promise<Got> {
