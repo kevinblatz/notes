@@ -456,7 +456,8 @@ now with the six levels drawn across, a ring where a level was taken, and the le
 price order with the last price in its place. **MES / MNQ** switches the contract.
 
 **The same six lines on your TradingView chart.** No app can draw on a TradingView chart, so the
-lines get there as an indicator that you add once. The map has **Copy TradingView indicator**:
+lines get there as an indicator that you add once. The chart's page has two buttons under
+**TradingView indicators**. **Today's levels** copies the first one, Session Map:
 
 1. Copy the code.
 2. In TradingView open **Pine Editor**, replace what is there with the code, and choose **Add to
@@ -470,6 +471,33 @@ click the eye beside **Session Map** on the chart. The name of each line sits in
 to the right of the newest candle and moves along with it, so it never covers a candle; two lines
 that are close together put their names on opposite sides. Its settings hold the three time
 windows, the look of the lines, where the names sit and the price tags on the scale.
+
+**The week's draws on your TradingView chart.** **Key levels** copies a second indicator, Key
+Levels. Add it the same way and save it under that name. It marks the highs and lows price has
+not traded through yet, the ones it is likely to be drawn to:
+
+- today's Asia and London highs and lows and PDH and PDL, in Session Map's colour;
+- earlier days' Asia, London and New York highs and lows, up to five trading days back, in a
+  second colour and each with its date ("Asia High 12/8"): the nearest three above price and the
+  nearest three below;
+- last week's high and low (PWH, PWL) and, when price is within one average day's range of them,
+  the high and low of the week before (2W High, 2W Low) and of last month (PMH, PML);
+- the opening gaps: the newest two of the week (NWOG, from Friday's 4:00 PM close to Sunday's
+  5:00 PM open) and today's (NDOG), each a faint box with its middle marked.
+
+A level leaves the chart the moment price trades through it, so what is left is what is still
+there to be taken. Two levels at one price share a line and say both names ("PWH + PDH 12/4").
+The corner names the nearest untaken high above price and the nearest untaken low below it, with
+the distance, also when that level is too far away to be drawn. The date beside a level is its
+trading day: Monday evening's Asia session belongs to Tuesday. From 4:00 PM, and through the
+weekend, PDH and PDL are those of the session that just ended. Last week's and last month's
+levels are only given once the whole week or month is in the chart's data.
+
+Its settings change how many days back it looks, how many earlier levels it keeps each side, what
+counts as near, how many gaps it shows, the form of the date, and whether today's levels stay on
+the chart after they are taken. With Session Map on the same chart, switch **Today** off in Key
+Levels, or those six lines are drawn twice. Key Levels measures on 30-minute bars whatever the
+chart shows; every session starts and ends on a half hour, so the prices are exact.
 
 **How the levels are measured.** Every time is Chicago time and follows daylight saving. The
 trading day starts at 5:00 PM, when CME reopens. Previous day is yesterday's day session (8:30 AM
@@ -597,6 +625,16 @@ Not verified by automation, so worth a look on your own machine:
   know. The newest change (the names to the right of the newest candle, and on opposite sides
   for close lines) was proofread against TradingView's manual but has not been run there. If Pine
   Editor shows an error when you paste it, the red line of text is all that is needed to fix it.
+- **The Key Levels indicator.** It has not been run in TradingView: nothing outside TradingView
+  compiles Pine. What it works out was checked here another way. Its own code, turned into
+  JavaScript statement for statement, was run on made-up half-hour bars and on real MES and MNQ
+  half-hour bars, and at every moment tried (552 on each contract, twelve trading days) what it
+  drew was the same as a separate search through the same bars for each session, week and month.
+  Last week's high, Monday's London high, Friday's New York high, the previous day's low and the
+  weekend gap also came out at the prices the app's own breakdown gave from other bars. That
+  checks the levels, the dates and which ones are taken; it cannot check that Pine Editor accepts
+  every line, or how the lines and boxes look on your chart. If Pine Editor shows an error when
+  you paste it, the red line of text is all that is needed to fix it.
 - **Your own session times.** Asia (7:00 to 11:00 PM) and the previous day (the day session
   rather than the whole day) are defaults; London (1:00 to 4:00 AM) matched your own chart. The
   indicator's settings change all three; the app follows the defaults.

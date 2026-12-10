@@ -538,11 +538,14 @@ test('MES or MNQ: the page and the map follow the contract he picks, and the ind
   expect(await sheet.innerText()).not.toMatch(/\bmap\b/i)
   expect(await news(page).innerText()).not.toMatch(/\bmap\b/i)
 
-  // The sheet has no steps and no instructions: one small button for the TradingView code, one for the breakdown.
+  // The sheet has no steps and no instructions: a small button for each of the two TradingView
+  // indicators (today's six lines, and the week's draws) and one for the breakdown.
   await expect(sheet.getByTestId('indicator-steps')).toHaveCount(0)
   await expect(sheet).not.toContainText('Pine Editor')
-  await expect(sheet.getByTestId('copy-indicator')).toHaveText('Copy TradingView indicator')
-  expect(await sheet.locator('.map-sheet button:not([role="radio"])').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('data-testid')))).toEqual(['copy-indicator', 'copy-read'])
+  await expect(sheet.getByRole('group', { name: 'TradingView indicators, copy the code' })).toHaveText('TradingView indicatorsToday’s levelsKey levels')
+  await expect(sheet.getByTestId('copy-indicator')).toHaveText('Today’s levels')
+  await expect(sheet.getByTestId('copy-key-levels')).toHaveText('Key levels')
+  expect(await sheet.locator('.map-sheet button:not([role="radio"])').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('data-testid')))).toEqual(['copy-indicator', 'copy-key-levels', 'copy-read'])
 
   // The breakdown under the chart: what the bars say, a part at a time, as of their last minute.
   const breakdown = sheet.getByTestId('chart-read')
@@ -578,6 +581,18 @@ test('MES or MNQ: the page and the map follow the contract he picks, and the ind
   expect(code).toContain('"America/Chicago"')
   expect(code).toContain('request.security_lower_tf(syminfo.tickerid, "1"')
   expect(code.trimEnd().split('\n').length).toBeGreaterThan(150)
+
+  // The second indicator has its own button: the week's draws, also the app's own file, whole.
+  await sheet.getByTestId('copy-key-levels').click()
+  await expect(sheet.getByTestId('copy-key-levels')).toHaveText('Copied')
+  const keyLevels = await app.evaluate(({ clipboard }) => clipboard.readText())
+  expect(keyLevels.startsWith('//@version=6\nindicator("Key Levels"')).toBe(true)
+  expect(keyLevels).toContain('request.security(syminfo.tickerid, "30", keyLevels())')
+  expect(keyLevels).not.toContain('\r')
+  expect(keyLevels.trimEnd().split('\n').length).toBeGreaterThan(500)
+  // Nothing but those two names is taken from the window.
+  expect(await page.evaluate(() => (window as unknown as { tn: { copyIndicator(which: string): Promise<void> } }).tn.copyIndicator('C:/Users/me/notes.txt').then(() => 'copied', () => 'refused'))).toBe('refused')
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(keyLevels)
 
   // Back, in words at the top left, closes the sheet and gives the keyboard back to the Chart button; so does Esc.
   await expect(sheet.getByTestId('sheet-back')).toHaveText('Back')

@@ -40,7 +40,7 @@ export const IPC = {
   openExternal: 'tn:open-external',
   /** The Bias view's snapshot: the one request that makes the app go online. */
   bias: 'tn:bias',
-  /** Put the TradingView indicator's code on the clipboard. Takes nothing: the code is the app's own. */
+  /** Put a TradingView indicator's code on the clipboard. The window names which of the two; the code is the app's own. */
   copyIndicator: 'tn:bias:copy-indicator',
   /** Put the chart's written read for a contract on the clipboard, as plain text. The window names the contract only. */
   copyRead: 'tn:bias:copy-read',

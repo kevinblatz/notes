@@ -3,7 +3,7 @@
  * of functions on `window.tn`; it never sees ipcRenderer, Node, or the file system.
  */
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { BiasRequest, MapSymbol } from '@shared/bias/types'
+import type { BiasRequest, IndicatorName, MapSymbol } from '@shared/bias/types'
 import type { HotkeyId } from '@shared/hotkeys'
 import { IPC, type WindowAction } from '@shared/ipc'
 import type { CreateEntryInput, JournalConfig, SaveEntryInput } from '@shared/trades/types'
@@ -63,7 +63,7 @@ const api: TnApi = {
   exportJournalCsv: (text: string, suggestedName: string) => ipcRenderer.invoke(IPC.exportJournalCsv, { text, suggestedName }),
   openExternal: (url: string) => ipcRenderer.invoke(IPC.openExternal, url),
   bias: (request: BiasRequest) => ipcRenderer.invoke(IPC.bias, request),
-  copyIndicator: () => ipcRenderer.invoke(IPC.copyIndicator),
+  copyIndicator: (which: IndicatorName) => ipcRenderer.invoke(IPC.copyIndicator, which),
   copyRead: (symbol: MapSymbol) => ipcRenderer.invoke(IPC.copyRead, symbol),
   openDataFolder: () => ipcRenderer.invoke(IPC.openDataFolder),
   showInFolder: (path: string) => ipcRenderer.invoke(IPC.showInFolder, path),

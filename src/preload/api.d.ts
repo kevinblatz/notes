@@ -1,4 +1,4 @@
-import type { BiasRequest, BiasSnapshot, MapSymbol } from '@shared/bias/types'
+import type { BiasRequest, BiasSnapshot, IndicatorName, MapSymbol } from '@shared/bias/types'
 import type { HotkeyId } from '@shared/hotkeys'
 import type { ImportFileInfo, WindowAction } from '@shared/ipc'
 import type { CreateEntryInput, Entry, JournalConfig, JournalSnapshot, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
@@ -95,8 +95,11 @@ export interface TnApi {
    * request that goes online); 'cached' answers at once from what was last fetched.
    */
   bias(request: BiasRequest): Promise<BiasSnapshot>
-  /** Put the Session Map indicator's code (for TradingView's Pine Editor) on the clipboard. */
-  copyIndicator(): Promise<void>
+  /**
+   * Put an indicator's code (for TradingView's Pine Editor) on the clipboard: Session Map (today's
+   * six lines) or Key Levels (the week's draws).
+   */
+  copyIndicator(which: IndicatorName): Promise<void>
   /**
    * Put the chart's written read for a contract on the clipboard as plain text, to paste into a
    * note. False when there is nothing to copy yet.

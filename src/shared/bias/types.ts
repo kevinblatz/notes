@@ -7,6 +7,9 @@
 export type MapSymbol = 'MES' | 'MNQ'
 export const MAP_SYMBOLS: readonly MapSymbol[] = ['MES', 'MNQ']
 
+/** The two TradingView indicators the app carries: today's six lines, and the week's draws. */
+export type IndicatorName = 'session-map' | 'key-levels'
+
 export function isMapSymbol(value: unknown): value is MapSymbol {
   return value === 'MES' || value === 'MNQ'
 }

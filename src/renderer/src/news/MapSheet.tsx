@@ -13,7 +13,7 @@ import { Check, Copy } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ctClockLabel } from '@shared/bias/clock'
 import { priceText, signed } from '@shared/bias/lean'
-import { MAP_SYMBOLS, type BiasSnapshot, type ChartRead, type Level, type MapSymbol } from '@shared/bias/types'
+import { MAP_SYMBOLS, type BiasSnapshot, type ChartRead, type IndicatorName, type Level, type MapSymbol } from '@shared/bias/types'
 import { Segmented } from '../components/ui'
 import { announce } from '../state/actions'
 import { WideSheet } from '../trades/ui/WideSheet'
@@ -115,16 +115,18 @@ function useBriefly(): [boolean, () => void] {
 
 export function MapSheet({ snapshot, symbol, onSymbol, onClose, now }: { snapshot: BiasSnapshot | null; symbol: MapSymbol; onSymbol: (next: MapSymbol) => void; onClose: () => void; now: number }) {
   const [copied, setCopied] = useBriefly()
+  const [keyCopied, setKeyCopied] = useBriefly()
   const [readCopied, setReadCopied] = useBriefly()
   const quote = snapshot?.quotes.find((item) => item.key === symbol) ?? null
   const digits = quote?.digits ?? 2
   const set = snapshot?.levels ?? null
   const names = set ? set.levels.map((level) => `${level.label} ${priceText(level.price, digits)}`).join(', ') : ''
 
-  const copy = (): void => {
-    void window.tn.copyIndicator().then(
+  const copy = (which: IndicatorName): void => {
+    void window.tn.copyIndicator(which).then(
       () => {
-        setCopied()
+        if (which === 'key-levels') setKeyCopied()
+        else setCopied()
         announce('Indicator code copied. Paste it into Pine Editor in TradingView.')
       },
       () => announce('The code could not be copied.')
@@ -150,16 +152,29 @@ export function MapSheet({ snapshot, symbol, onSymbol, onClose, now }: { snapsho
           <span className="map-asof" data-testid="map-asof">
             {set ? `${quote?.standIn ? `From ${quote.standIn}, ` : ''}${asOf(set.lastAt, now)}` : 'Waiting for prices'}
           </span>
-          <button
-            type="button"
-            className="small-button map-copy"
-            onClick={copy}
-            title="The same lines as a TradingView indicator. Paste it into Pine Editor once and your chart is marked every day."
-            data-testid="copy-indicator"
-          >
-            {copied ? <Check size={14} /> : <Copy size={14} />}
-            {copied ? 'Copied' : 'Copy TradingView indicator'}
-          </button>
+          <span className="map-copies" role="group" aria-label="TradingView indicators, copy the code">
+            <span className="map-copies-label">TradingView indicators</span>
+            <button
+              type="button"
+              className="small-button map-copy"
+              onClick={() => copy('session-map')}
+              title="Session Map: the same six lines as here, as a TradingView indicator. Paste it into Pine Editor once and your chart is marked every day."
+              data-testid="copy-indicator"
+            >
+              {copied ? <Check size={14} /> : <Copy size={14} />}
+              {copied ? 'Copied' : 'Today’s levels'}
+            </button>
+            <button
+              type="button"
+              className="small-button map-copy"
+              onClick={() => copy('key-levels')}
+              title="Key Levels: a second indicator for the week's draws. Earlier days' Asia, London and New York highs and lows that price has not taken, with their dates; last week's high and low; the two-week and monthly ones when near; the opening gaps of the week and the day."
+              data-testid="copy-key-levels"
+            >
+              {keyCopied ? <Check size={14} /> : <Copy size={14} />}
+              {keyCopied ? 'Copied' : 'Key levels'}
+            </button>
+          </span>
         </div>
         <div className="map-frame">
           <MapChart candles={snapshot?.candles ?? []} levels={set} digits={digits} label={names === '' ? `${symbol} chart: no prices yet` : `${symbol} chart with its session levels: ${names}`} />

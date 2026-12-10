@@ -11,6 +11,7 @@ import { readText } from '@shared/bias/read'
 import { isOpenableExternalUrl } from '@shared/content'
 import { bindingsFromPreferences, HOTKEY_IDS, preferencesFromBindings } from '@shared/hotkeys'
 import { IPC } from '@shared/ipc'
+import keyLevelsPine from '@shared/map/key-levels.pine?raw'
 import sessionMapPine from '@shared/map/session-map.pine?raw'
 import { MAX_USER_WORD_LENGTH, MAX_USER_WORDS } from '@shared/preferences'
 import { MAX_CONTRACTS } from '@shared/risk'
@@ -72,6 +73,7 @@ const zImage = z.object({
 const zWindowAction = z.enum(['hide', 'minimize', 'toggle-maximize', 'quit', 'dock-left', 'dock-right'])
 const zEdit = z.enum(['cut', 'copy', 'paste', 'pastePlain', 'selectAll', 'undo', 'redo'])
 const zBias = z.object({ symbol: z.enum(['MES', 'MNQ']), mode: z.enum(['cached', 'fresh']) }).strict()
+const zIndicator = z.enum(['session-map', 'key-levels'])
 const zImport = z.object({ token: z.string().max(100), mode: z.enum(['merge', 'replace']) })
 const zPointer = z.boolean()
 // Any finite number is accepted and then held to the allowed range by the window manager.
@@ -465,10 +467,12 @@ export function registerIpc(context: IpcContext): void {
 
   // The window names a contract and nothing else: no address ever crosses over.
   handle(IPC.bias, (payload) => context.bias.snapshot(zBias.parse(payload)))
-  // The indicator's code is the app's own file: nothing the window sends reaches the clipboard.
-  // (A Windows checkout may hold the file with CRLF line ends; the clipboard always gets plain ones.)
-  handle(IPC.copyIndicator, () => {
-    clipboard.writeText(sessionMapPine.replace(/\r\n/g, '\n'))
+  // An indicator's code is the app's own file: the window names which of the two, and nothing it
+  // sends reaches the clipboard. (A Windows checkout may hold the file with CRLF line ends; the
+  // clipboard always gets plain ones.)
+  handle(IPC.copyIndicator, (payload) => {
+    const code = zIndicator.parse(payload) === 'key-levels' ? keyLevelsPine : sessionMapPine
+    clipboard.writeText(code.replace(/\r\n/g, '\n'))
   })
   // The read is worked out here, from the bars held: the window names a contract and no text of its own reaches the clipboard.
   handle(IPC.copyRead, async (payload) => {
