@@ -195,10 +195,46 @@ export interface SourceStatus {
   error: string | null
 }
 
+/** How a line of the chart's read is marked: price beyond a level upward or downward, a level taken and given back, or nothing. */
+export type ReadTone = 'up' | 'down' | 'swept' | 'none'
+
+export interface ReadItem {
+  key: string
+  /** What it is about: "PDH", "Week so far". */
+  label: string
+  /** The number that goes with it (a price, a range, a share); empty when it has none. */
+  value: string
+  /** A word or two on where it stands: "Swept", "Holding"; empty when it has none. */
+  state: string
+  tone: ReadTone
+  /** The sentence. */
+  text: string
+}
+
+export type ReadGroupKey = 'now' | 'levels' | 'week' | 'opens' | 'range' | 'pair'
+
+export interface ReadGroup {
+  key: ReadGroupKey
+  title: string
+  items: ReadItem[]
+  /** What the numbers are measured over, or what is left out and why; empty when there is nothing to say. */
+  note: string
+}
+
+/** The written read under the chart: see `read.ts`. */
+export interface ChartRead {
+  symbol: MapSymbol
+  /** The minute everything is as of: the last one-minute bar's. */
+  asOf: number
+  groups: ReadGroup[]
+}
+
 export interface BiasSnapshot {
   now: number
   symbol: MapSymbol
   levels: LevelSet | null
+  /** What the bars say in sentences, for the chart's sheet; null when there are no bars. */
+  read: ChartRead | null
   /** Five-minute bars for the map: from the previous day session to now. */
   candles: Bar[]
   /** This week's releases. */

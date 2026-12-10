@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { app, clipboard, dialog, ipcMain, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
 import { isValidAccelerator } from '@shared/accelerator'
+import { readText } from '@shared/bias/read'
 import { isOpenableExternalUrl } from '@shared/content'
 import { bindingsFromPreferences, HOTKEY_IDS, preferencesFromBindings } from '@shared/hotkeys'
 import { IPC } from '@shared/ipc'
@@ -468,6 +469,13 @@ export function registerIpc(context: IpcContext): void {
   // (A Windows checkout may hold the file with CRLF line ends; the clipboard always gets plain ones.)
   handle(IPC.copyIndicator, () => {
     clipboard.writeText(sessionMapPine.replace(/\r\n/g, '\n'))
+  })
+  // The read is worked out here, from the bars held: the window names a contract and no text of its own reaches the clipboard.
+  handle(IPC.copyRead, async (payload) => {
+    const snapshot = await context.bias.snapshot({ symbol: zBias.shape.symbol.parse(payload), mode: 'cached' })
+    if (!snapshot.read) return false
+    clipboard.writeText(readText(snapshot.read))
+    return true
   })
 
   handle(IPC.openDataFolder, async () => (await shell.openPath(library.dataDir)) === '')

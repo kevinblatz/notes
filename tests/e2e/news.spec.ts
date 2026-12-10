@@ -512,7 +512,7 @@ test('MES or MNQ: the page and the map follow the contract he picks, and the ind
   const sheet = page.getByTestId('map-sheet')
   await expect(sheet).toBeVisible()
   const chart = sheet.getByTestId('map-chart')
-  await expect(chart).toHaveAttribute('aria-label', /^Session map for MNQ: PDH 25,210\.00, PDL 25,080\.00, Asia High /)
+  await expect(chart).toHaveAttribute('aria-label', /^MNQ chart with its session levels: PDH 25,210\.00, PDL 25,080\.00, Asia High /)
   expect(Number(await chart.getAttribute('data-bars'))).toBeGreaterThan(200)
   await expect(sheet.getByTestId('map-asof')).toContainText('as of 9:41 AM')
   await expect(sheet.getByTestId('level-pdl')).toContainText('25,080.00')
@@ -528,16 +528,46 @@ test('MES or MNQ: the page and the map follow the contract he picks, and the ind
 
   // MES from inside the sheet: the map and the page behind it both change.
   await sheet.getByRole('radio', { name: 'MES' }).click()
-  await expect(chart).toHaveAttribute('aria-label', /^Session map for MES: PDH 7,012\.50, PDL 6,978\.25, Asia High 7,008\.75, Asia Low 6,997\.50, London High 7,010\.50, London Low 6,994\.25$/)
+  await expect(chart).toHaveAttribute('aria-label', /^MES chart with its session levels: PDH 7,012\.50, PDL 6,978\.25, Asia High 7,008\.75, Asia Low 6,997\.50, London High 7,010\.50, London Low 6,994\.25$/)
   await expect(ladderNames(page, 'map-sheet')).toHaveText(['PDH', 'London High', 'Last', 'Asia High', 'Asia Low', 'London Low', 'PDL'])
   await expect(news(page)).toHaveAttribute('data-symbol', 'MES')
   await expect(sheet).toContainText('Chicago time. Previous day 8:30 AM to 4:00 PM, Asia 7:00 to 11:00 PM, London 1:00 to 4:00 AM.')
 
-  // The map is the sheet: no steps, no instructions, and one small button for the TradingView code.
+  // It is called Chart: the word "map" is nowhere on the sheet or on the page behind it.
+  await expect(sheet.getByRole('heading', { name: 'Chart', exact: true })).toBeVisible()
+  expect(await sheet.innerText()).not.toMatch(/\bmap\b/i)
+  expect(await news(page).innerText()).not.toMatch(/\bmap\b/i)
+
+  // The sheet has no steps and no instructions: one small button for the TradingView code, one for the breakdown.
   await expect(sheet.getByTestId('indicator-steps')).toHaveCount(0)
   await expect(sheet).not.toContainText('Pine Editor')
   await expect(sheet.getByTestId('copy-indicator')).toHaveText('Copy TradingView indicator')
-  await expect(sheet.locator('.map-sheet button:not([role="radio"])')).toHaveCount(1)
+  expect(await sheet.locator('.map-sheet button:not([role="radio"])').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('data-testid')))).toEqual(['copy-indicator', 'copy-read'])
+
+  // The breakdown under the chart: what the bars say, a part at a time, as of their last minute.
+  const breakdown = sheet.getByTestId('chart-read')
+  await expect(breakdown.getByRole('heading', { level: 3 })).toHaveText(['Where price is', 'Session highs and lows', 'The week', 'Opening prices', 'Range', 'MES and MNQ'])
+  await expect(breakdown.getByTestId('read-now-last')).toContainText('As of 9:41 AM Chicago. New York morning.')
+  await expect(breakdown.getByTestId('read-now-below')).toContainText('London Low 6,994.25 (14.75 below); PDL 6,978.25 (30.75 below).')
+  // Yesterday's high was taken and given back: swept, with how far it ran and since when it is back under.
+  await expect(breakdown.getByTestId('read-levels-pdh')).toHaveAttribute('data-tone', 'swept')
+  await expect(breakdown.getByTestId('read-levels-pdh')).toContainText('Taken 8:45 AM. Ran 2.25 through (7,014.75 at 8:49 AM), back under it since 9:09 AM.')
+  await expect(breakdown.getByTestId('read-levels-asiaHigh')).toHaveAttribute('data-tone', 'up')
+  await expect(breakdown.getByTestId('read-levels-londonLow')).toContainText('Not taken. 14.75 below the last price; made 2:08 AM.')
+  await expect(breakdown.getByTestId('read-week-range')).toContainText('6,978.25 to 7,014.75')
+  await expect(breakdown.getByTestId('read-opens-cash')).toContainText('7,005.00')
+  await expect(breakdown.getByTestId('read-range-day')).toContainText('High 7,014.75 at 8:49 AM (New York morning), low 6,994.25 at 2:08 AM (London session).')
+  await expect(breakdown.getByTestId('read-pair')).toContainText('MNQ has not taken its own')
+  // Nothing in it runs off the sheet.
+  expect(await runsOff(page)).toEqual([])
+
+  // The breakdown goes on the clipboard as plain text, worked out by the app itself.
+  await app.evaluate(({ clipboard }) => clipboard.writeText('something else'))
+  await sheet.getByTestId('copy-read').click()
+  await expect(sheet.getByTestId('copy-read')).toHaveText('Copied')
+  const copiedRead = await app.evaluate(({ clipboard }) => clipboard.readText())
+  expect(copiedRead.startsWith('MES, Wed, Dec 9, 9:41 AM Chicago (prices delayed 10 to 15 minutes)\n\nWHERE PRICE IS\nMES 7,009.00: As of 9:41 AM Chicago. New York morning.\n')).toBe(true)
+  expect(copiedRead).toContain('\nPDH 7,012.50 [Swept]: Taken 8:45 AM.')
 
   // The indicator's code goes on the clipboard: the app's own file, whole.
   await app.evaluate(({ clipboard }) => clipboard.writeText('something else'))
@@ -549,7 +579,17 @@ test('MES or MNQ: the page and the map follow the contract he picks, and the ind
   expect(code).toContain('request.security_lower_tf(syminfo.tickerid, "1"')
   expect(code.trimEnd().split('\n').length).toBeGreaterThan(150)
 
-  // Esc closes the map and gives the keyboard back to the Map button.
+  // Back, in words at the top left, closes the sheet and gives the keyboard back to the Chart button; so does Esc.
+  await expect(sheet.getByTestId('sheet-back')).toHaveText('Back')
+  const backBox = await box(page, 'sheet-back')
+  const sheetBox = await box(page, 'map-sheet')
+  expect(backBox.x - sheetBox.x).toBeLessThan(24)
+  expect(backBox.y - sheetBox.y).toBeLessThan(24)
+  await sheet.getByTestId('sheet-back').click()
+  await expect(sheet).toHaveCount(0)
+  await expect(page.getByTestId('bias-map')).toBeFocused()
+  await page.getByTestId('bias-map').click()
+  await expect(sheet).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(sheet).toHaveCount(0)
   await expect(page.getByTestId('bias-map')).toBeFocused()
@@ -579,7 +619,17 @@ test('the window asks only while News is in front; a source that fails keeps its
   const first = await asked(app)
   // Every source once: the calendar, each feed, and each price (the contract on the map by the minute).
   expect(first.filter((url) => !url.includes('finance.yahoo.com')).sort()).toEqual([CALENDAR_URL, ...FEEDS.map((feed) => feed.url)].map(sent).sort())
-  expect(prices(first).sort()).toEqual(['CL=F?interval=5m', 'DX-Y.NYB?interval=5m', 'GC=F?interval=5m', 'MES=F?interval=1m', 'MNQ=F?interval=5m', '^TNX?interval=5m', '^VIX?interval=5m'])
+  expect(prices(first).sort()).toEqual([
+    'CL=F?interval=5m',
+    'DX-Y.NYB?interval=5m',
+    'GC=F?interval=5m',
+    'MES=F?interval=1m',
+    'MES=F?interval=60m',
+    'MNQ=F?interval=5m',
+    'MNQ=F?interval=60m',
+    '^TNX?interval=5m',
+    '^VIX?interval=5m'
+  ])
   // One feed of thirteen answered here; the footer says how many, and that is not a failure.
   await expect(page.getByTestId('bias-sources').locator('[data-source="news"]')).toContainText(`News (1 of ${FEEDS.length} sources)`)
   await expect(page.getByTestId('bias-sources').locator('[data-source="news"]')).toHaveAttribute('data-ok', 'true')

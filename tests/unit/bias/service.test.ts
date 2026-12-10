@@ -63,6 +63,10 @@ describe('the Bias view\'s fetching', () => {
     // One-minute bars for the contract on the map, five-minute bars for each other tile.
     expect(prices(asked).filter((item) => item.includes('interval=1m'))).toEqual(['MES=F?interval=1m'])
     expect(prices(asked).filter((item) => item.includes('interval=5m')).sort()).toEqual(['CL=F?interval=5m', 'DX-Y.NYB?interval=5m', 'GC=F?interval=5m', 'MNQ=F?interval=5m', '^TNX?interval=5m', '^VIX?interval=5m'])
+    // And a month of hourly bars for the two indexes, for the chart's read.
+    expect(prices(asked).filter((item) => item.includes('interval=60m')).sort()).toEqual(['MES=F?interval=60m', 'MNQ=F?interval=60m'])
+    expect(asked.filter((url) => url.includes('interval=60m')).every((url) => url.includes('range=1mo'))).toBe(true)
+    expect(asked.filter((url) => url.includes('finance.yahoo.com') && !url.includes('interval=60m')).every((url) => url.includes('range=5d'))).toBe(true)
     expect(snapshot.quotes.map((quote) => quote.key)).toEqual(['MES', 'MNQ', 'oil', 'vix', 'us10y', 'dollar', 'gold'])
     expect(snapshot.levels?.levels).toHaveLength(6)
     expect(snapshot.lean?.side).toBe('mixed')
@@ -192,7 +196,44 @@ describe('the Bias view\'s fetching', () => {
     const { service, asked } = world()
     await Promise.all([service.snapshot({ symbol: 'MES', mode: 'fresh' }), service.snapshot({ symbol: 'MES', mode: 'fresh' })])
     expect(asked.filter((url) => url.includes('ff_calendar'))).toHaveLength(1)
-    expect(asked.filter((url) => url.includes('MES%3DF'))).toHaveLength(1)
+    expect(prices(asked).filter((item) => item.startsWith('MES=F')).sort()).toEqual(['MES=F?interval=1m', 'MES=F?interval=60m'])
+  })
+
+  it('asks the month of hourly bars every half hour with the page on screen and every two hours behind it, and reads the chart from what is held', async () => {
+    const { service, asked, clock } = world()
+    const hourly = (from = 0): string[] =>
+      prices(asked.slice(from))
+        .filter((item) => item.includes('interval=60m'))
+        .sort()
+    // On the timer, with nobody looking: once, and not again for two hours.
+    await service.tick()
+    expect(hourly()).toEqual(['MES=F?interval=60m', 'MNQ=F?interval=60m'])
+    const start = asked.length
+    clock.now += 119 * MINUTE_MS
+    await service.tick()
+    expect(hourly(start)).toEqual([])
+    clock.now += 2 * MINUTE_MS
+    await service.tick()
+    expect(hourly(start)).toEqual(['MES=F?interval=60m', 'MNQ=F?interval=60m'])
+    clock.now += 10 * MINUTE_MS
+    const snapshot = await service.snapshot({ symbol: 'MES', mode: 'fresh' })
+    expect(hourly(start)).toHaveLength(2)
+    // The read is of the contract on the chart, as of its last bar, with the other index beside it.
+    expect(snapshot.read).toMatchObject({ symbol: 'MES', asOf: snapshot.levels?.lastAt })
+    expect(snapshot.read?.groups.map((group) => group.key)).toEqual(['now', 'levels', 'week', 'opens', 'range', 'pair'])
+    expect(snapshot.read?.groups[0]?.items[0]).toMatchObject({ label: 'MES', value: '7,009.00' })
+    // The same bars give the very same read: it is not worked out again at every ask.
+    expect((await service.snapshot({ symbol: 'MES', mode: 'cached' })).read).toBe(snapshot.read)
+    // With the page on screen: half an hour after they were last asked (ten minutes ago), not before.
+    const before = asked.length
+    clock.now += 19 * MINUTE_MS
+    await service.snapshot({ symbol: 'MES', mode: 'fresh' })
+    expect(hourly(before)).toEqual([])
+    clock.now += 2 * MINUTE_MS
+    await service.snapshot({ symbol: 'MES', mode: 'fresh' })
+    expect(hourly(before)).toEqual(['MES=F?interval=60m', 'MNQ=F?interval=60m'])
+    // Nothing held, nothing read.
+    expect((await world().service.snapshot({ symbol: 'MES', mode: 'cached' })).read).toBeNull()
   })
 
   it('switching the contract fetches the other one and keeps both', async () => {
@@ -237,8 +278,8 @@ describe('the Bias view\'s fetching', () => {
     for (const key of Object.keys(answers)) if (key.startsWith('chart/')) answers[key] = { status: 429, body: '' }
     const { service, asked, clock } = world({ answers })
     const refused = await service.snapshot({ symbol: 'MES', mode: 'fresh' })
-    // The contract on the map and the six other tiles were all asked, and all refused.
-    expect(prices(asked)).toHaveLength(7)
+    // The contract on the map, the six other tiles and the two months of hourly bars were all asked, and all refused.
+    expect(prices(asked)).toHaveLength(9)
     expect(source(refused, 'prices').error).toBe('is limiting requests; trying again in a few minutes')
     const before = asked.length
     clock.now += 2 * MINUTE_MS - 1000
@@ -338,8 +379,10 @@ describe('keeping the sources fresh with nobody looking', () => {
     await service.tick()
     expect(asked.some((url) => url.includes('ff_calendar_thisweek'))).toBe(true)
     expect(news(asked)).toBe(1)
-    expect(names(asked).sort()).toEqual(['CL=F', 'DX-Y.NYB', 'GC=F', 'MES=F', 'MNQ=F', '^TNX', '^VIX'])
+    // Each price once, and the two indexes once more for their month of hourly bars.
+    expect(names(asked).sort()).toEqual(['CL=F', 'DX-Y.NYB', 'GC=F', 'MES=F', 'MES=F', 'MNQ=F', 'MNQ=F', '^TNX', '^VIX'])
     const snapshot = await service.snapshot({ symbol: 'MES', mode: 'cached' })
+    expect(snapshot.read?.symbol).toBe('MES')
     expect(snapshot.headlines.length).toBeGreaterThan(0)
     expect(snapshot.quotes.map((quote) => quote.key).sort()).toEqual(['MES', 'MNQ', 'dollar', 'gold', 'oil', 'us10y', 'vix'])
     expect(snapshot.levels).not.toBeNull()

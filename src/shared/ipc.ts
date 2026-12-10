@@ -42,6 +42,8 @@ export const IPC = {
   bias: 'tn:bias',
   /** Put the TradingView indicator's code on the clipboard. Takes nothing: the code is the app's own. */
   copyIndicator: 'tn:bias:copy-indicator',
+  /** Put the chart's written read for a contract on the clipboard, as plain text. The window names the contract only. */
+  copyRead: 'tn:bias:copy-read',
   openDataFolder: 'tn:open-data-folder',
   showInFolder: 'tn:show-in-folder',
   edit: 'tn:edit',

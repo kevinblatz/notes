@@ -10,8 +10,9 @@ import { leanOf } from './lean'
 import { sessionLevels, widen } from './levels'
 import { parseFigure, readHeadlines, releaseFigures, STORY_REACH_MS, type FeedItem, type PassedRelease } from './news'
 import { quoteOf } from './quotes'
-import { FEEDS, TILES } from './sources'
-import type { Bar, BiasSnapshot, EconEvent, Headline, MapSymbol, Quote, SourceStatus, TileKey } from './types'
+import { chartRead, type ReadSeries } from './read'
+import { FEEDS, TILES, tileDef } from './sources'
+import type { Bar, BiasSnapshot, ChartRead, EconEvent, Headline, MapSymbol, Quote, SourceStatus, TileKey } from './types'
 
 export interface Held<T> {
   value: T | null
@@ -32,6 +33,8 @@ export interface BiasState {
   minute: Partial<Record<MapSymbol, HeldBars>>
   /** Five-minute bars of each tile. */
   tiles: Partial<Record<TileKey, HeldBars>>
+  /** A month of hourly bars of each index contract, for the chart's read. */
+  hourly: Partial<Record<MapSymbol, HeldBars>>
 }
 
 export function emptyState(): BiasState {
@@ -39,8 +42,23 @@ export function emptyState(): BiasState {
     calendar: { value: null, at: null, error: null },
     feeds: {},
     minute: {},
-    tiles: {}
+    tiles: {},
+    hourly: {}
   }
+}
+
+/**
+ * The last read made and what it was made from. The snapshot is asked for every few seconds and
+ * the bars change once a minute: the same bars give the same read, so it is not worked out again.
+ */
+let readBefore: { from: readonly unknown[]; read: ChartRead | null } | null = null
+
+function readOnce(chart: ReadSeries, other: ReadSeries | null): ChartRead | null {
+  const from: readonly unknown[] = [chart.symbol, chart.bars, chart.hourly, chart.changePct, other?.bars, other?.hourly, other?.minutes, other?.changePct]
+  if (readBefore && readBefore.from.length === from.length && readBefore.from.every((value, index) => value === from[index])) return readBefore.read
+  const read = chartRead({ chart, other })
+  readBefore = { from, read }
+  return read
 }
 
 const MAX_CANDLES = 640
@@ -138,9 +156,11 @@ export function resultOf(event: EconEvent, headlines: readonly Headline[]): Head
   return best
 }
 
+const NO_BARS: readonly Bar[] = []
+
 export function buildSnapshot(state: BiasState, symbol: MapSymbol, now: number): BiasSnapshot {
   const minute = state.minute[symbol]
-  const minuteBars = minute?.value ?? []
+  const minuteBars = minute?.value ?? NO_BARS
   const levels = sessionLevels(minuteBars)
 
   let candles: Bar[] = []
@@ -165,6 +185,22 @@ export function buildSnapshot(state: BiasState, symbol: MapSymbol, now: number):
   }
   const quote = (key: TileKey): Quote | null => quotes.find((item) => item.key === key) ?? null
   const events = state.calendar.value ?? []
+
+  // The chart's read: this contract's one-minute bars, and the other index from the freshest bars held for it.
+  const otherKey: MapSymbol = symbol === 'MES' ? 'MNQ' : 'MES'
+  const otherMinute = state.minute[otherKey]
+  const otherTile = state.tiles[otherKey]
+  const otherFine = Boolean(otherMinute?.value && (otherMinute.at ?? 0) > (otherTile?.at ?? 0))
+  const otherBars = (otherFine ? otherMinute?.value : otherTile?.value) ?? NO_BARS
+  const series = (key: MapSymbol, bars: readonly Bar[], minutes: 1 | 5): ReadSeries => ({
+    symbol: key,
+    digits: tileDef(key).digits,
+    bars,
+    minutes,
+    hourly: state.hourly[key]?.value ?? NO_BARS,
+    changePct: quote(key)?.changePct ?? null
+  })
+  const read = readOnce(series(symbol, minuteBars, 1), otherBars.length > 0 ? series(otherKey, otherBars, otherFine ? 1 : 5) : null)
 
   const feeds = FEEDS.map((feed) => ({ feed, held: state.feeds[feed.key] }))
   const answered = feeds.filter(({ held }) => held?.value)
@@ -219,6 +255,7 @@ export function buildSnapshot(state: BiasState, symbol: MapSymbol, now: number):
     now,
     symbol,
     levels,
+    read,
     candles,
     events,
     headlines,

@@ -6,7 +6,8 @@
  *   `@shared/bias/sources`, and one that is not on its list is refused before any request.
  * - Each source has its own pace (the calendar hourly, each feed by what it is: a wire every
  *   minute while the News tab is on screen, a technology desk every few, all of them less often
- *   with nobody looking; the contract on the chart every minute, the other tiles in turn). A source
+ *   with nobody looking; the contract on the chart every minute, the other tiles in turn, and a
+ *   month of hourly bars for the two indexes every half hour, every two with nobody looking). A source
  *   that fails is asked less often, and what it last gave stays on show with the reason it failed.
  * - An ask waits a couple of seconds for the sources that are due. One that takes longer finishes
  *   behind it and is on the page at the next ask, so one slow site never holds the page up.
@@ -24,8 +25,8 @@ import { FOMC_STATEMENT_TITLE, readFomcDecision, type FomcDecision } from '@shar
 import { parseFeed, type FeedItem, type RelatedLink } from '@shared/bias/news'
 import { parseChart } from '@shared/bias/quotes'
 import { buildSnapshot, emptyState, type BiasState, type Held, type HeldBars } from '@shared/bias/snapshot'
-import { CALENDAR_EVERY_MS, CALENDAR_URL, chartUrl, FEEDS, isAllowedUrl, MAP_EVERY_MS, TILE_EVERY_MS, TILES, tileDef, type FeedDef, type PriceDef } from '@shared/bias/sources'
-import type { Bar, BiasRequest, BiasSnapshot, EconEvent, Impact, MapSymbol, TileKey } from '@shared/bias/types'
+import { CALENDAR_EVERY_MS, CALENDAR_URL, chartUrl, FEEDS, HOURLY_BACKGROUND_MS, HOURLY_EVERY_MS, isAllowedUrl, MAP_EVERY_MS, TILE_EVERY_MS, TILES, tileDef, type FeedDef, type PriceDef } from '@shared/bias/sources'
+import { MAP_SYMBOLS, type Bar, type BiasRequest, type BiasSnapshot, type EconEvent, type Impact, type MapSymbol, type TileKey } from '@shared/bias/types'
 
 export interface Fetched {
   status: number
@@ -266,6 +267,11 @@ export class BiasService {
       // Tiles with nothing to show yet are all fetched; after that two a turn, the longest-waiting first.
       const empty = waiting.filter((def) => !this.state.tiles[def.key]?.value)
       for (const def of empty.length > 0 ? empty : waiting.slice(0, 2)) jobs.push(this.ask(`tile:${def.key}`, () => this.loadBars(`tile:${def.key}`, def, '5m')))
+      // The month of hourly bars behind the chart's read, for both indexes.
+      for (const key of MAP_SYMBOLS) {
+        const name = `hour:${key}`
+        if (this.due(name, watched ? HOURLY_EVERY_MS : HOURLY_BACKGROUND_MS)) jobs.push(this.ask(name, () => this.loadBars(name, tileDef(key), '60m')))
+      }
     }
     if (jobs.length === 0) return
     const done = Promise.all(jobs)
@@ -373,8 +379,8 @@ export class BiasService {
     this.pricesFrom = now + minutes * MINUTE_MS
   }
 
-  private async loadBars(name: string, def: PriceDef, interval: '1m' | '5m'): Promise<void> {
-    const slots = interval === '1m' ? this.state.minute : this.state.tiles
+  private async loadBars(name: string, def: PriceDef, interval: '1m' | '5m' | '60m'): Promise<void> {
+    const slots = interval === '1m' ? this.state.minute : interval === '5m' ? this.state.tiles : this.state.hourly
     const before: HeldBars = (slots as Partial<Record<TileKey, HeldBars>>)[def.key] ?? { value: null, at: null, error: null, standIn: null }
     const put = (next: HeldBars): void => {
       ;(slots as Partial<Record<TileKey, HeldBars>>)[def.key] = next

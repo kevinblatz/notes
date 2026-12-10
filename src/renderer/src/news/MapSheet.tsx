@@ -1,8 +1,11 @@
 /**
- * The session map: the pop-up behind the Map button. He picks MES or MNQ and sees that contract's
+ * The chart: the page behind the Chart button. He picks MES or MNQ and sees that contract's
  * previous-day, Asia and London highs and lows on a chart and as a list, with which of them price
- * has already taken. One quiet button copies the same map as a TradingView indicator (no app can
- * draw on his chart; the indicator, added once, marks it every day). There are no steps on show.
+ * has already taken, and under them the breakdown: what the bars say in sentences (what was swept
+ * and how far, the nearest highs and lows nothing has traded through, the week, the opening
+ * prices, the day's range, the other index at the same levels; see `@shared/bias/read`). One
+ * quiet button copies the same lines as a TradingView indicator (no app can draw on his chart;
+ * the indicator, added once, marks it every day), another the breakdown as text for a note.
  *
  * The prices here are delayed. The chart in TradingView is the real one.
  */
@@ -10,7 +13,7 @@ import { Check, Copy } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ctClockLabel } from '@shared/bias/clock'
 import { priceText, signed } from '@shared/bias/lean'
-import { MAP_SYMBOLS, type BiasSnapshot, type Level, type MapSymbol } from '@shared/bias/types'
+import { MAP_SYMBOLS, type BiasSnapshot, type ChartRead, type Level, type MapSymbol } from '@shared/bias/types'
 import { Segmented } from '../components/ui'
 import { announce } from '../state/actions'
 import { WideSheet } from '../trades/ui/WideSheet'
@@ -65,13 +68,54 @@ export function LevelLadder({ snapshot, digits }: { snapshot: BiasSnapshot; digi
   )
 }
 
-export function MapSheet({ snapshot, symbol, onSymbol, onClose, now }: { snapshot: BiasSnapshot | null; symbol: MapSymbol; onSymbol: (next: MapSymbol) => void; onClose: () => void; now: number }) {
-  const [copied, setCopied] = useState(false)
+/** The breakdown: each part of the read as a short list, a label and its number on the left and the sentence beside it. */
+export function Breakdown({ read, onCopy, copied }: { read: ChartRead; onCopy: () => void; copied: boolean }) {
+  return (
+    <section className="read" data-testid="chart-read" aria-label={`Breakdown for ${read.symbol}`}>
+      <header className="read-head">
+        <h2>Breakdown</h2>
+        <span className="read-asof">Measured from the bars, as of {ctClockLabel(read.asOf)}. Not a forecast.</span>
+        <button type="button" className="small-button map-copy" onClick={onCopy} title="The breakdown as plain text, to paste into a note." data-testid="copy-read">
+          {copied ? <Check size={14} /> : <Copy size={14} />}
+          {copied ? 'Copied' : 'Copy as text'}
+        </button>
+      </header>
+      {read.groups.map((group) => (
+        <section key={group.key} className="read-group" data-testid={`read-${group.key}`}>
+          <h3>{group.title}</h3>
+          <dl>
+            {group.items.map((item) => (
+              <div key={item.key} className="read-item" data-tone={item.tone} data-testid={`read-${group.key}-${item.key}`}>
+                <dt>
+                  <span className="read-label">{item.label}</span>
+                  {item.value === '' ? null : <span className="read-value">{item.value}</span>}
+                  {item.state === '' ? null : <span className="read-state">{item.state}</span>}
+                </dt>
+                <dd>{item.text}</dd>
+              </div>
+            ))}
+          </dl>
+          {group.note === '' ? null : <p className="read-note">{group.note}</p>}
+        </section>
+      ))}
+    </section>
+  )
+}
+
+/** True for a moment after `flag` is raised, then false again: the "Copied" on a button. */
+function useBriefly(): [boolean, () => void] {
+  const [on, setOn] = useState(false)
   useEffect(() => {
-    if (!copied) return
-    const timer = window.setTimeout(() => setCopied(false), 2400)
+    if (!on) return
+    const timer = window.setTimeout(() => setOn(false), 2400)
     return () => window.clearTimeout(timer)
-  }, [copied])
+  }, [on])
+  return [on, () => setOn(true)]
+}
+
+export function MapSheet({ snapshot, symbol, onSymbol, onClose, now }: { snapshot: BiasSnapshot | null; symbol: MapSymbol; onSymbol: (next: MapSymbol) => void; onClose: () => void; now: number }) {
+  const [copied, setCopied] = useBriefly()
+  const [readCopied, setReadCopied] = useBriefly()
   const quote = snapshot?.quotes.find((item) => item.key === symbol) ?? null
   const digits = quote?.digits ?? 2
   const set = snapshot?.levels ?? null
@@ -80,15 +124,26 @@ export function MapSheet({ snapshot, symbol, onSymbol, onClose, now }: { snapsho
   const copy = (): void => {
     void window.tn.copyIndicator().then(
       () => {
-        setCopied(true)
+        setCopied()
         announce('Indicator code copied. Paste it into Pine Editor in TradingView.')
       },
       () => announce('The code could not be copied.')
     )
   }
+  const copyRead = (): void => {
+    void window.tn.copyRead(symbol).then(
+      (done) => {
+        if (done) setReadCopied()
+        announce(done ? 'Breakdown copied. Paste it into a note.' : 'There is nothing to copy yet.')
+      },
+      () => announce('The breakdown could not be copied.')
+    )
+  }
+  // The read is for the contract the snapshot was made for: after a switch the old one is not shown under the new name.
+  const read = snapshot && snapshot.symbol === symbol ? snapshot.read : null
 
   return (
-    <WideSheet title="Session map" onClose={onClose} testId="map-sheet" tab="news">
+    <WideSheet title="Chart" onClose={onClose} testId="map-sheet" tab="news" back>
       <div className="map-sheet">
         <div className="map-bar">
           <Segmented label="Contract" value={symbol} options={MAP_SYMBOLS.map((value) => ({ value, label: value }))} onChange={onSymbol} />
@@ -107,9 +162,10 @@ export function MapSheet({ snapshot, symbol, onSymbol, onClose, now }: { snapsho
           </button>
         </div>
         <div className="map-frame">
-          <MapChart candles={snapshot?.candles ?? []} levels={set} digits={digits} label={names === '' ? `Session map for ${symbol}: no prices yet` : `Session map for ${symbol}: ${names}`} />
+          <MapChart candles={snapshot?.candles ?? []} levels={set} digits={digits} label={names === '' ? `${symbol} chart: no prices yet` : `${symbol} chart with its session levels: ${names}`} />
         </div>
         {snapshot ? <LevelLadder snapshot={snapshot} digits={digits} /> : null}
+        {read ? <Breakdown read={read} onCopy={copyRead} copied={readCopied} /> : null}
         <p className="map-note">
           Chicago time. Previous day 8:30 AM to 4:00 PM, Asia 7:00 to 11:00 PM, London 1:00 to 4:00 AM. Prices here are delayed: your TradingView chart is the real one.
         </p>

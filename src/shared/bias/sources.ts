@@ -297,13 +297,20 @@ export const TILES: readonly PriceDef[] = [
 export const tileDef = (key: TileKey): PriceDef => TILES.find((tile) => tile.key === key)!
 
 /** One-minute bars for the contract on the map, five-minute bars for the tiles; five trading days of each. */
-export function chartUrl(symbol: string, interval: '1m' | '5m', host: 1 | 2 = 1): string {
-  return `https://query${host}.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${interval}&range=5d&includePrePost=true`
+export function chartUrl(symbol: string, interval: '1m' | '5m' | '60m', host: 1 | 2 = 1): string {
+  // One- and five-minute bars reach back five days; hourly ones a month.
+  return `https://query${host}.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${interval}&range=${interval === '60m' ? '1mo' : '5d'}&includePrePost=true`
 }
 
 /** How often the contract on the map is asked for, and each tile. */
 export const MAP_EVERY_MS = MINUTE_MS
 export const TILE_EVERY_MS = 3 * MINUTE_MS
+/**
+ * The month of hourly bars behind the chart's read (last week's high and low, the usual day's
+ * range). They change slowly: every half hour with the News tab on screen, every two hours behind it.
+ */
+export const HOURLY_EVERY_MS = 30 * MINUTE_MS
+export const HOURLY_BACKGROUND_MS = 120 * MINUTE_MS
 
 /** Every host the app may ask. A request to any other is refused before it is made. */
 export const ALLOWED_HOSTS: readonly string[] = [
