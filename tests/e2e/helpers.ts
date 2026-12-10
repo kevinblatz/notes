@@ -6,6 +6,15 @@ export const notes = (page: Page): Locator => page.locator('.board > .note')
 export const focusView = (page: Page): Locator => page.getByTestId('focus-view')
 export const editorBody = (page: Page): Locator => page.locator('.focus-editor .ProseMirror')
 
+/**
+ * How long a test waits for an import or a restore to report. Before the line that reports it
+ * is shown, the app has written every picture and committed the database to disk (every commit
+ * is flushed), so on a build machine whose disk is busy a restore that put everything back
+ * correctly has taken longer than the 8 s the other waits get. One that never finishes still
+ * fails the test.
+ */
+export const RESTORE_WAIT = 60_000
+
 /** A point in the open space below the last note (board coordinates). */
 export async function emptyPointBelow(page: Page): Promise<{ x: number; y: number }> {
   return page.evaluate(() => {

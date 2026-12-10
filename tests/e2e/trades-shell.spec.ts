@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
 import type { EntryData, JournalConfig } from '@shared/trades/types'
 import { expect, test } from './fixtures'
-import { board, collectConsoleErrors, copyImageToClipboard, editorBody, focusView, makePng, noteByText, notes, storedNotes, writeNote } from './helpers'
+import { board, collectConsoleErrors, copyImageToClipboard, editorBody, focusView, makePng, noteByText, notes, RESTORE_WAIT, storedNotes, writeNote } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched, type LaunchOptions } from './launch'
 import {
   boxInput,
@@ -1508,7 +1508,7 @@ test('a day’s own record goes through every door an entry does (made on first 
   await third.page.getByTestId('choose-backup').click()
   await expect(third.page.getByTestId('import-preview')).toBeVisible()
   await third.page.getByTestId('run-import').click()
-  await expect(third.page.getByTestId('import-result')).toBeVisible()
+  await expect(third.page.getByTestId('import-result')).toBeVisible({ timeout: RESTORE_WAIT })
   expect((await storedDays(third.app)).map((record) => record.data)).toEqual([before])
   await third.page.keyboard.press('Escape')
   await openTrades(third.page)

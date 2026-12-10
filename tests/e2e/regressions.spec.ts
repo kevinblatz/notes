@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { boardLabels, clickEmptySpace, collectConsoleErrors, editorBody, focusView, noteByText, notes, storedNotes, writeNote, type TestHandle } from './helpers'
+import { boardLabels, clickEmptySpace, collectConsoleErrors, editorBody, focusView, noteByText, notes, RESTORE_WAIT, storedNotes, writeNote, type TestHandle } from './helpers'
 import { launch, removeDataDir, type Launched, type LaunchOptions } from './launch'
 
 const SIZE = { width: 960, height: 1000 }
@@ -800,7 +800,7 @@ test('R4: Import refuses to run while the open note cannot be saved, imports not
   await page.getByTestId('choose-backup').click()
   await expect(importPreview(page)).toContainText('Contains 1 note, 0 images and 0 pins.')
   await page.getByTestId('run-import').click()
-  await expect(importResult(page)).toContainText('Added 1 note, with 0 new images.')
+  await expect(importResult(page)).toContainText('Added 1 note, with 0 new images.', { timeout: RESTORE_WAIT })
   await expect(backupError(page)).toHaveCount(0)
   await closePanel(page)
   await expect(focusView(page)).toBeHidden()

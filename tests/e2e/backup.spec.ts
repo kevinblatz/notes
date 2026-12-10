@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream/promises'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import yauzl from 'yauzl'
 import yazl from 'yazl'
-import { boardLabels, clickEmptySpace, collectConsoleErrors, copyImageToClipboard, dragNote, editorBody, focusView, makePng, noteByText, notes, writeNote } from './helpers'
+import { boardLabels, clickEmptySpace, collectConsoleErrors, copyImageToClipboard, dragNote, editorBody, focusView, makePng, noteByText, notes, RESTORE_WAIT, writeNote } from './helpers'
 import { freshDataDir, launch, removeDataDir, type Launched } from './launch'
 
 /**
@@ -804,7 +804,7 @@ test('restore into a brand-new profile: preview first, Add is the default, Repla
   await expect(runImport(page)).toBeEnabled()
   await runImport(page).click()
 
-  await expect(importResult(page)).toContainText('Restored 6 notes and 3 images from the backup.')
+  await expect(importResult(page)).toContainText('Restored 6 notes and 3 images from the backup.', { timeout: RESTORE_WAIT })
   await expect(importResult(page)).not.toContainText('could not be found')
   // There was nothing here to protect, so no safety backup is claimed.
   await expect(importResult(page)).not.toContainText('safety backup')
@@ -936,7 +936,7 @@ test('Replace on a profile with notes: nothing changes before the confirmation, 
   await expect(runImport(page)).toBeDisabled()
   await page.getByTestId('confirm-replace').check()
   await runImport(page).click()
-  await expect(importResult(page)).toContainText('Restored 6 notes and 3 images from the backup.')
+  await expect(importResult(page)).toContainText('Restored 6 notes and 3 images from the backup.', { timeout: RESTORE_WAIT })
   await expect(importResult(page)).toContainText('Your previous notes were saved to a safety backup.')
 
   // The safety backup exists, in the app's own backups folder, and holds what was replaced.
@@ -968,7 +968,7 @@ test('Replace on a profile with notes: nothing changes before the confirmation, 
   await replaceChoice(page).check()
   await page.getByTestId('confirm-replace').check()
   await runImport(page).click()
-  await expect(importResult(page)).toContainText('Restored 3 notes and 1 image from the backup.')
+  await expect(importResult(page)).toContainText('Restored 3 notes and 1 image from the backup.', { timeout: RESTORE_WAIT })
   await expect(importResult(page)).toContainText('Your previous notes were saved to a safety backup.')
   await closePanel(page)
   expect(await boardLabels(page)).toEqual(['Old rule one', 'Old rule two', 'Old chart'])
@@ -1019,7 +1019,7 @@ test('Add to my notes keeps what is here, appends the backup in its own order, a
   await expect(runImport(page)).toHaveText('Add to my notes')
   await runImport(page).click()
   // Six notes come in: five on the board and the one that was in the backup's Trash.
-  await expect(importResult(page)).toContainText('Added 6 notes, with 3 new images.')
+  await expect(importResult(page)).toContainText('Added 6 notes, with 3 new images.', { timeout: RESTORE_WAIT })
   await expect(importResult(page)).not.toContainText('safety backup')
   await expect(importResult(page)).not.toContainText('could not be found')
   expect(safetyBackups(dataDir)).toEqual([])
@@ -1057,7 +1057,7 @@ test('Add to my notes keeps what is here, appends the backup in its own order, a
   await expect(preview(page)).toContainText('6 notes in the backup already exist here')
   await expect(runImport(page)).toHaveText('Add to my notes')
   await runImport(page).click()
-  await expect(importResult(page)).toContainText('Added 0 notes, skipped 6 you already have, with 0 new images.')
+  await expect(importResult(page)).toContainText('Added 0 notes, skipped 6 you already have, with 0 new images.', { timeout: RESTORE_WAIT })
   await closePanel(page)
   expect(await expectMerged()).toEqual(after)
   expect(errors).toEqual([])
@@ -1082,7 +1082,7 @@ test('Add to my notes keeps what is here, appends the backup in its own order, a
   await chooseBackupFile(ctx, source.file)
   await expect(preview(page)).toContainText("where the wording differs the backup's version is added as a separate copy. Nothing is overwritten.")
   await runImport(page).click()
-  await expect(importResult(page)).toContainText('Added 1 note (1 as a separate copy because your version differs), skipped 5 you already have, with 0 new images.')
+  await expect(importResult(page)).toContainText('Added 1 note (1 as a separate copy because your version differs), skipped 5 you already have, with 0 new images.', { timeout: RESTORE_WAIT })
   await closePanel(page)
   expect(await boardLabels(page)).toEqual([...merged, 'Alpha setup'])
   const both = notes(page).filter({ hasText: 'Alpha setup' })
@@ -1217,7 +1217,7 @@ test('invalid backups are refused with a clear message and change nothing; a mis
   expect(await storedState(app)).toEqual(before)
   await expect(addChoice(page)).toBeChecked()
   await runImport(page).click()
-  await expect(importResult(page)).toContainText('Added 2 notes, with 1 new image.')
+  await expect(importResult(page)).toContainText('Added 2 notes, with 1 new image.', { timeout: RESTORE_WAIT })
   await expect(importResult(page)).toContainText('1 image could not be found in the backup; those notes show an empty placeholder.')
   await closePanel(page)
 
@@ -1300,7 +1300,7 @@ test('a note still open in the editor is included in an export, and safely set a
   await replaceChoice(page).check()
   await page.getByTestId('confirm-replace').check()
   await runImport(page).click()
-  await expect(importResult(page)).toContainText('Restored 2 notes and 0 images from the backup.')
+  await expect(importResult(page)).toContainText('Restored 2 notes and 0 images from the backup.', { timeout: RESTORE_WAIT })
   await expect(importResult(page)).toContainText('Your previous notes were saved to a safety backup.')
   // The window is back on the board, showing the backup's wording.
   await expect(focusView(page)).toBeHidden()
@@ -1343,7 +1343,7 @@ test('after an import the window shows the board, even when this run began with 
   await chooseBackupFile(ctx, file)
   await expect(addChoice(page)).toBeChecked()
   await runImport(page).click()
-  await expect(importResult(page)).toContainText('Added 1 note, with 0 new images.')
+  await expect(importResult(page)).toContainText('Added 1 note, with 0 new images.', { timeout: RESTORE_WAIT })
 
   // The import leaves the window on the board: no editor opens behind the panel.
   await expect(focusView(page)).toBeHidden()
@@ -1388,7 +1388,7 @@ test('a pinned note that was in Trash is still pinned when it is brought back fr
   await replaceChoice(page).check()
   await page.getByTestId('confirm-replace').check()
   await runImport(page).click()
-  await expect(importResult(page)).toContainText('Restored 2 notes and 0 images from the backup.')
+  await expect(importResult(page)).toContainText('Restored 2 notes and 0 images from the backup.', { timeout: RESTORE_WAIT })
   await closePanel(page)
   expect(await boardLabels(page)).toEqual(['Keeper note'])
   await restoreFromTrash(page, 'Pinned rule')
