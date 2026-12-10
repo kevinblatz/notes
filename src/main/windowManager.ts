@@ -799,6 +799,11 @@ export class WindowManager {
     this.leaveTimer = null
   }
 
+  /** The Motion setting, with "system" answered by Windows. */
+  reducedMotion(): boolean {
+    return this.prefersReducedMotion()
+  }
+
   private prefersReducedMotion(): boolean {
     const setting = this.options.getPreferences().reducedMotion
     if (setting !== 'system') return setting === 'on'

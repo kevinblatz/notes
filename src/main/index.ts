@@ -5,6 +5,7 @@
 import { appendFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, desktopCapturer, dialog, nativeImage, powerMonitor, screen, session } from 'electron'
+import { ctParts } from '@shared/bias/clock'
 import { bindingsFromPreferences, HOTKEY_IDS, type HotkeyId } from '@shared/hotkeys'
 import type { WindowGeometry } from '@shared/pageCrop'
 import type { Preferences, SessionInfo } from '@shared/types'
@@ -12,6 +13,8 @@ import appIcon from '../../resources/icon.png?asset'
 import trayIco from '../../resources/tray.ico?asset'
 import trayPng from '../../resources/tray.png?asset'
 import { applyAutostart, AUTOSTART_ARG, readAutostart } from './autostart'
+import { BannerClock } from './bannerClock'
+import { BannerWindow } from './bannerWindow'
 import { BiasService, type FetchText } from './bias'
 import { answerFromStandIns, requestText } from './biasRequest'
 import { CandleClock } from './candleClock'
@@ -52,6 +55,7 @@ if (!app.requestSingleInstanceLock()) {
 async function main(): Promise<void> {
   let windows: WindowManager | null = null
   let tray: TrayController | null = null
+  let banner: BannerWindow | null = null
   let library: Library | null = null
   let quitConfirmed = false
   let quitInProgress = false
@@ -184,6 +188,9 @@ async function main(): Promise<void> {
     windows?.prepareToQuit()
     shortcuts.dispose()
     candles.dispose()
+    // The banner goes with the app. Quitting is not its X: a start later the same day shows it again.
+    bannerClock.dispose()
+    banner?.dispose()
     tray?.destroy()
     quitConfirmed = true
     app.quit()
@@ -214,6 +221,8 @@ async function main(): Promise<void> {
     if (!windows) return
     windows.send('window-status', windows.status())
     tray?.refresh()
+    // The notes come to the front when they are shown or clicked; the banner stays above them.
+    banner?.raise()
   }
 
   // Optional start-up report and keyboard event log, used by scripts/windows-native-check.ps1
@@ -254,9 +263,33 @@ async function main(): Promise<void> {
   const keyboardReturn = foregroundStatus()
   const snapshotPage = windowGeometryStatus()
 
+  // The daily banner (src/shared/dailyBanner.ts): the window, and the timer that says when.
+  const bannerWindow = new BannerWindow({
+    rendererUrl: !app.isPackaged && process.env.ELECTRON_RENDERER_URL ? process.env.ELECTRON_RENDERER_URL : null,
+    rendererFile: join(__dirname, '../renderer/banner.html'),
+    iconPath: appIcon,
+    theme: () => lib.getPreferences().theme,
+    reducedMotion: () => manager.reducedMotion(),
+    allowDevTools: !app.isPackaged || isTest,
+    onClosed: (day) => {
+      lib.setBannerClosedDay(day)
+      bannerClock.check()
+    }
+  })
+  banner = bannerWindow
+  const bannerClock = new BannerClock({
+    now,
+    enabled: () => lib.getPreferences().dailyBanner,
+    closedDay: () => lib.getBannerClosedDay(),
+    show: (day) => bannerWindow.show(day),
+    hide: () => bannerWindow.hide()
+  })
+
   const applyPreferences = (previous: Preferences, next: Preferences): void => {
     if (previous.alwaysOnTop !== next.alwaysOnTop) manager.setAlwaysOnTop(next.alwaysOnTop)
     candles.update(next.candleTimer, next.candleMinutes)
+    if (previous.dailyBanner !== next.dailyBanner) bannerClock.check()
+    if (previous.theme !== next.theme || previous.reducedMotion !== next.reducedMotion) bannerWindow.refresh()
     if (previous.launchAtStartup !== next.launchAtStartup) applyAutostart(next.launchAtStartup)
     if (previous.dockSide !== next.dockSide) manager.dockTo(next.dockSide)
     if (previous.windowOpacity !== next.windowOpacity || previous.opacitySolidOnHover !== next.opacitySolidOnHover) manager.updateOpacity()
@@ -348,8 +381,13 @@ async function main(): Promise<void> {
 
   shortcuts.start(bindingsFromPreferences(prefs))
   candles.update(prefs.candleTimer, prefs.candleMinutes)
-  // After sleep the next close is worked out afresh (timers do not count time asleep reliably).
-  powerMonitor.on('resume', () => candles.reschedule())
+  // After sleep the next close is worked out afresh (timers do not count time asleep reliably),
+  // and the banner's clock looks at once: 8:30 AM may have passed while the computer slept.
+  powerMonitor.on('resume', () => {
+    candles.reschedule()
+    bannerClock.check()
+  })
+  powerMonitor.on('unlock-screen', () => bannerClock.check())
 
   const startMode: ShowMode = process.argv.includes('--hidden') ? 'hidden' : process.argv.includes(AUTOSTART_ARG) ? 'inactive' : 'focus'
   const win = manager.create(startMode)
@@ -407,6 +445,14 @@ async function main(): Promise<void> {
     tray = null
   }
 
+  // The daily banner. TRADING_NOTES_BANNER is for the checks on a real Windows machine
+  // (scripts/windows-native-check.ps1), which cannot wait for 8:30 AM: "now" puts today's banner
+  // up at start-up whatever the time, "off" keeps the timer from starting. The desktop tests
+  // start the timer themselves, after setting the clock.
+  const bannerSwitch = process.env.TRADING_NOTES_BANNER
+  if (bannerSwitch === 'now') bannerWindow.show(ctParts(now()).day)
+  if (!isTest && bannerSwitch !== 'off') bannerClock.start()
+
   if (diagnosticsFile) {
     try {
       writeFileSync(
@@ -444,6 +490,8 @@ async function main(): Promise<void> {
       shortcuts,
       hotkeys,
       candles,
+      banner: bannerWindow,
+      bannerClock,
       tray,
       testHooks,
       quit,
@@ -454,6 +502,7 @@ async function main(): Promise<void> {
         testHooks.clockOffsetMs = ms - Date.now()
         manager.send('clock', { offsetMs: testHooks.clockOffsetMs })
         candles.reschedule()
+        bannerClock.check()
       },
       now
     }

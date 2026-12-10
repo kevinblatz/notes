@@ -321,3 +321,20 @@ describe('compact cards', () => {
     expect(mergePreferences(off, { compactCards: true }).compactCards).toBe(true)
   })
 })
+
+describe('the daily banner', () => {
+  it('is on, also for a journal from before it existed', () => {
+    expect(DEFAULT_PREFERENCES.dailyBanner).toBe(true)
+    expect(loadPreferences(undefined).dailyBanner).toBe(true)
+    expect(loadPreferences({ theme: 'paper', compactCards: false }).dailyBanner).toBe(true)
+  })
+
+  it('keeps the choice, and a bad value leaves what was stored', () => {
+    const off = mergePreferences(DEFAULT_PREFERENCES, { dailyBanner: false })
+    expect(off.dailyBanner).toBe(false)
+    expect(loadPreferences({ dailyBanner: false }).dailyBanner).toBe(false)
+    for (const bad of ['off', 0, null, undefined, {}]) expect(mergePreferences(off, { dailyBanner: bad }).dailyBanner).toBe(false)
+    expect(mergePreferences(off, { theme: 'midnight' }).dailyBanner).toBe(false)
+    expect(mergePreferences(off, { dailyBanner: true }).dailyBanner).toBe(true)
+  })
+})

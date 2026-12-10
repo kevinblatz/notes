@@ -56,7 +56,14 @@ export default defineConfig({
       // sheet as a data: address is refused by the policy above (fonts come from the app's own
       // files only), and the window tries to load such a font the moment it reads the style
       // sheet: one error in its console at every start, and that font never there.
-      assetsInlineLimit: (file) => (/\.woff2?$/i.test(file) ? false : undefined)
+      assetsInlineLimit: (file) => (/\.woff2?$/i.test(file) ? false : undefined),
+      // Two pages: the app itself, and the daily banner's window (src/main/bannerWindow.ts).
+      rollupOptions: {
+        input: {
+          index: resolve(import.meta.dirname, 'src/renderer/index.html'),
+          banner: resolve(import.meta.dirname, 'src/renderer/banner.html')
+        }
+      }
     }
   }
 })

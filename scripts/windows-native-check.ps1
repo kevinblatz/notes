@@ -26,6 +26,10 @@
       icon depends on the Windows version)
     - launching the app a second time does not create a second window
     - Alt+F4 hides to the tray instead of quitting
+    - the daily banner (put up at start-up for this check, whatever the time is) runs across the
+      top of the work area above the notes, cannot be activated, leaves the keyboard where it
+      was when it appears and when it is clicked, stays above the notes when they come forward,
+      and goes away on a real click on its X and on nothing else
   It also prints the browser window's child windows (class, shown or hidden, rectangle) right
   after it opens and again before the snapshot, to show where the browser keeps the web page.
 
@@ -356,6 +360,8 @@ $chromeProfile = Join-Path ([System.IO.Path]::GetTempPath()) ("tn-chrome-" + [gu
 $env:TRADING_NOTES_DATA_DIR = $dataDir
 $diagnostics = Join-Path (Resolve-Path $OutDir).Path "app-diagnostics.json"
 $env:TRADING_NOTES_DIAGNOSTICS = $diagnostics
+# Today's banner at start-up, whatever the time is (it is otherwise due from 8:30 AM Chicago).
+$env:TRADING_NOTES_BANNER = "now"
 Remove-Item $diagnostics, "$diagnostics.keyboard.log", "$diagnostics.snapshot.log" -ErrorAction SilentlyContinue
 $work = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -418,6 +424,52 @@ try {
             ([math]::Abs($rect.Right - ($work.X + $work.Width)) -le $tolerance) -and ([math]::Abs($rect.Bottom - ($work.Y + $work.Height)) -le $tolerance)
   Check "Opens on the right half of the work area, clear of the taskbar" $docked ("window " + (RectText $rect))
   Check "Does not cover the taskbar" ($rect.Bottom -le ($work.Y + $work.Height + $tolerance)) ("bottom $($rect.Bottom), work area bottom $($work.Y + $work.Height)")
+
+  # ---------------------------------------------------------------- the daily banner
+  $bannerTitle = "^Trading Notes reminder$"
+  $banner = WaitFor { $w = FindWindows $bannerTitle $appName; if ($w.Count -gt 0) { $w[0] } } 15000
+  Check "Daily banner appears" ($null -ne $banner)
+  if ($null -ne $banner) {
+    Start-Sleep -Milliseconds 900
+    Shot "01b-banner"
+    $br = RectOf $banner
+    $bannerHeight = $br.Bottom - $br.Top
+    $bannerY = $br.Top + [math]::Floor($bannerHeight / 2)
+    $acrossTop = ([math]::Abs($br.Left - $work.X) -le 2) -and ([math]::Abs($br.Top - $work.Y) -le 2) -and ([math]::Abs($br.Right - ($work.X + $work.Width)) -le 2)
+    Check "Banner runs across the top of the work area, edge to edge" $acrossTop ("banner " + (RectText $br))
+    Check "Banner is big (80 to 320 pixels high)" (($bannerHeight -ge 80) -and ($bannerHeight -le 320)) ("height $bannerHeight")
+    Check "Banner is always-on-top (WS_EX_TOPMOST)" (IsTopmost $banner)
+    Check "Banner cannot be activated (WS_EX_NOACTIVATE)" (([Native]::GetWindowLongPtr($banner, -20).ToInt64() -band 0x08000000) -ne 0)
+    $fg = [Native]::GetForegroundWindow()
+    Check "Banner did not take the keyboard when it appeared" ($fg -ne $banner) ("foreground is '$(Title $fg)' [$(ProcessNameOf $fg)]")
+    # The notes are docked on the right half, always on top: this point is over both windows.
+    $overNotesX = $work.X + [math]::Floor($work.Width * 0.75)
+    Check "Banner is above the notes window where they overlap" ((RootAt $overNotesX $bannerY) -eq $banner) ("window there: '$(Title (RootAt $overNotesX $bannerY))'")
+    # The notes go away and come forward again with the keyboard: the banner stays above them.
+    Chord $Shortcut
+    [void](WaitFor { if (-not [Native]::IsWindowVisible($notes)) { $true } } 4000)
+    Chord $Shortcut
+    $notesBack = WaitFor { if ([Native]::IsWindowVisible($notes) -and [Native]::GetForegroundWindow() -eq $notes) { $true } } 4000
+    Start-Sleep -Milliseconds 500
+    Check "Notes come back with the keyboard while the banner is up" ([bool]$notesBack) ("foreground is '$(Title ([Native]::GetForegroundWindow()))'")
+    Check "Banner stays above the notes after they come forward" ((RootAt $overNotesX $bannerY) -eq $banner) ("window there: '$(Title (RootAt $overNotesX $bannerY))'")
+    # A real click on the banner's words: nothing closes, and the keyboard stays where it was.
+    $fgBefore = [Native]::GetForegroundWindow()
+    Click ($work.X + [math]::Floor($work.Width / 2)) $bannerY
+    Check "Clicking the banner's words does not close it" ([Native]::IsWindowVisible($banner))
+    $fg = [Native]::GetForegroundWindow()
+    Check "Clicking the banner does not take the keyboard" (($fg -eq $fgBefore) -and ($fg -ne $banner)) ("foreground is '$(Title $fg)' [$(ProcessNameOf $fg)]")
+    # A real click on its X: 48 points in from the right edge, at any screen width.
+    $dpiProbe = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero)
+    $scale = $dpiProbe.DpiX / 96.0
+    $dpiProbe.Dispose()
+    Click ($br.Right - [int][math]::Round(48 * $scale)) $bannerY
+    $bannerGone = WaitFor { if ((FindWindows $bannerTitle $appName).Count -eq 0) { $true } } 5000
+    Check "A click on the banner's X closes it" ([bool]$bannerGone) ("scale $scale")
+    $fg = [Native]::GetForegroundWindow()
+    Check "Closing the banner leaves the keyboard where it was" ($fg -eq $fgBefore) ("foreground is '$(Title $fg)' [$(ProcessNameOf $fg)]")
+    Shot "01c-banner-closed"
+  }
 
   # ---------------------------------------------------------------- a stand-in for the chart
   $chromeExe = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe", "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe",

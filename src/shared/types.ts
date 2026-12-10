@@ -138,6 +138,11 @@ export interface Preferences {
    * Only how the card is drawn: the note itself is never changed. Off shows every card whole.
    */
   compactCards: boolean
+  /**
+   * The daily banner: from 8:30 AM Chicago, a big banner across the top of the screen until its X
+   * is clicked (src/shared/dailyBanner.ts).
+   */
+  dailyBanner: boolean
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -163,7 +168,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   riskUnit: 'points',
   spellcheck: true,
   spellingWords: [],
-  compactCards: true
+  compactCards: true,
+  dailyBanner: true
 }
 
 export interface ShortcutStatus {

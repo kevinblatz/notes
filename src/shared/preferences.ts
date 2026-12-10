@@ -202,6 +202,7 @@ export function mergePreferences(base: Preferences, patch: unknown): Preferences
   if (typeof p.spellcheck === 'boolean') next.spellcheck = p.spellcheck
   if (p.spellingWords !== undefined) next.spellingWords = sanitizeUserWords(p.spellingWords)
   if (typeof p.compactCards === 'boolean') next.compactCards = p.compactCards
+  if (typeof p.dailyBanner === 'boolean') next.dailyBanner = p.dailyBanner
   return next
 }
 

@@ -1,0 +1,161 @@
+/*
+ * The daily banner: a bar across the top of the screen with a few big words and an X.
+ * A page of its own (banner.html), so it carries the few colours it needs itself. They are the
+ * app's own, theme by theme (app.css); tests/unit/dailyBanner.test.ts keeps the two in step.
+ */
+@import '@fontsource-variable/atkinson-hyperlegible-next/wght.css';
+
+:root,
+[data-theme='charcoal'] {
+  color-scheme: dark;
+  --sheet: #25262a;
+  --raised: #2f3136;
+  --ink: #ebe5d9;
+  --ink-soft: #b9b3a8;
+  --line-strong: rgba(235, 229, 217, 0.16);
+  --accent: #6fb3ae;
+}
+
+[data-theme='midnight'] {
+  --sheet: #1a1b1e;
+  --raised: #25272b;
+}
+
+[data-theme='paper'] {
+  color-scheme: light;
+  --sheet: #f5f3ed;
+  --raised: #fdfcf9;
+  --ink: #25272b;
+  --ink-soft: #55534d;
+  --line-strong: rgba(37, 39, 43, 0.2);
+  --accent: #2c7f79;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+}
+
+body {
+  background: var(--sheet);
+  color: var(--ink);
+  font-family: 'Atkinson Hyperlegible Next Variable', 'Segoe UI', system-ui, sans-serif;
+  overflow: hidden;
+  user-select: none;
+  cursor: default;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Sizes follow the width of the screen (the window is as wide as the screen), within limits. */
+.banner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* The same room on both sides, so the words sit in the middle of the screen, clear of the X. */
+  padding: clamp(22px, 1.8vw, 34px) clamp(96px, 7.5vw, 148px);
+  border-bottom: 4px solid var(--accent);
+  text-align: center;
+}
+
+.banner-title,
+.banner-text {
+  margin: 0;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+}
+
+.banner-title {
+  font-size: clamp(28px, 2.9vw, 56px);
+  line-height: 1.15;
+  font-weight: 720;
+  letter-spacing: -0.01em;
+}
+
+.banner-text {
+  margin-top: clamp(6px, 0.55vw, 12px);
+  font-size: clamp(18px, 1.6vw, 30px);
+  line-height: 1.25;
+  font-weight: 520;
+  color: var(--ink-soft);
+}
+
+.banner-close {
+  position: absolute;
+  top: 50%;
+  right: clamp(18px, 1.6vw, 30px);
+  translate: 0 -50%;
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  color: var(--ink-soft);
+  cursor: pointer;
+  -webkit-user-drag: none;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease;
+}
+
+.banner-close:hover {
+  background: var(--raised);
+  border-color: var(--ink-soft);
+  color: var(--ink);
+}
+
+.banner-close:active {
+  scale: 0.96;
+}
+
+.banner-close svg {
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+
+/* The bar is there at once; the words and the X come in over a fifth of a second. */
+.banner-words,
+.banner-close {
+  opacity: 0;
+}
+
+[data-shown='true'] .banner-words,
+[data-shown='true'] .banner-close {
+  opacity: 1;
+  animation: banner-in 200ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@keyframes banner-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+[data-motion='reduce'] .banner-words,
+[data-motion='reduce'] .banner-close {
+  animation: none;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .banner-words,
+  .banner-close {
+    animation: none;
+    transition: none;
+  }
+}

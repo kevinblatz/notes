@@ -1,5 +1,6 @@
 /** Settings: only the essentials. Window, hotkeys, trading tools, writing defaults, appearance, backup. */
 import { FONT_KEYS, FONT_LABELS, FONT_SIZES } from '@shared/content'
+import { BANNER_TEXT, BANNER_TITLE } from '@shared/dailyBanner'
 import { OPACITY_SHORTCUT_LABELS, opacityPercent, THEME_LABELS, THEMES } from '@shared/preferences'
 import type { DockSide, FontKey, ReducedMotion, ThemeKey } from '@shared/types'
 import { X } from 'lucide-react'
@@ -126,6 +127,15 @@ export function SettingsPanel() {
               })
             }
           />
+        </div>
+        <div className="setting-row">
+          <div>
+            <div className="setting-label">Daily banner</div>
+            <div className="setting-help" data-testid="daily-banner-help">
+              A big banner across the top of the screen at 8:30 AM Chicago, every day: “{BANNER_TITLE} {BANNER_TEXT}” It stays until you click its X, and it never takes the keyboard from your chart. Trading Notes has to be running: if the computer is off or asleep at 8:30, the banner comes up as soon as it is back that day.
+            </div>
+          </div>
+          <Switch label="Daily banner" checked={prefs.dailyBanner} onChange={(next) => void updatePreferences({ dailyBanner: next })} />
         </div>
       </section>
 

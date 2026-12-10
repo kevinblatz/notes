@@ -280,6 +280,17 @@ export class Library {
   setSession(patch: Partial<StoredSession>): void {
     this.db.setSetting('session', { ...this.getSession(), ...patch })
   }
+
+  /** The day (YYYY-MM-DD, Chicago) of the daily banner last closed with its X, or null. */
+  getBannerClosedDay(): string | null {
+    const value = this.db.getSetting<unknown>('dailyBanner')
+    const day = typeof value === 'object' && value !== null ? (value as { closedDay?: unknown }).closedDay : null
+    return typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null
+  }
+
+  setBannerClosedDay(day: string): void {
+    this.db.setSetting('dailyBanner', { closedDay: day })
+  }
 }
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
