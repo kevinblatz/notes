@@ -1,0 +1,1072 @@
+/*
+ * The Trades tab: the title bar's two tabs, the strip, the lens, pages, and the pieces every
+ * view shares (figures, the mark, chips, tiles, pickers, number fields). Each view's own
+ * drawing lives in its package's file (trades-box.css, trades-log.css, ...).
+ *
+ * One product with the notes: chrome is the sans face at 13 px on --ground with hairlines;
+ * only tiles, panes, popovers and the box sit on --sheet. Counts, prices and R stay in ink.
+ * Since the day rebuild (the last part of this file) a RESULT IN MONEY is coloured by its sign,
+ * and so are the W / L mark and a card's left edge; gain and loss are still never said by
+ * colour alone (the sign and the letter say the same).
+ * Nothing here loops; the global [data-motion='reduce'] rule switches the rest off.
+ * Cursors come from the app's family (feel.css): no cursor keyword is written here.
+ */
+
+/*
+ * Figures: one face for every number in the Trades tab (money, prices, times, points, R, day
+ * numbers, counts). The app's text face draws its zero with a slash (to tell it from O), which
+ * makes "6902.00" and "+$2,160" read like code; Segoe UI's figures are plain and tabular. Every
+ * rule that sets tabular figures takes this face (a unit test holds that); his own words and
+ * names stay in the text face. Where Segoe UI is missing (Linux, the tests) it falls back to
+ * the text face.
+ */
+:root {
+  --font-figure: 'Segoe UI Variable Display', 'Segoe UI', var(--font-sans);
+}
+
+/* ------------------------------------------------------------------ title bar tabs */
+
+.titlebar-tabs {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  /* As wide as its three tabs, whatever the font: a tab that ran past a fixed width would lie
+     under the drag region beside it, where Windows takes the click for a window drag. */
+  padding: 0 0 0 6px;
+  -webkit-app-region: no-drag;
+}
+.titlebar-tabs button {
+  flex: none;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px;
+  color: var(--ink-faint);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.titlebar-tabs button:hover {
+  color: var(--ink-soft);
+}
+.titlebar-tabs button.is-selected {
+  color: var(--ink);
+  background: var(--line);
+}
+
+/* ------------------------------------------------------------------ the stage */
+
+.trades {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  background: var(--ground);
+  font-size: 13px;
+  outline: 0;
+}
+/* Selection in Trades is drawn in ink: teal means gain here. */
+.trades ::selection,
+.trades-capture ::selection {
+  background: color-mix(in srgb, var(--ink) 24%, transparent);
+}
+.trades.is-drop-target::after {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  pointer-events: none;
+}
+
+.trades-strip {
+  grid-row: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-width: 0;
+  padding: 2px 8px 5px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.trades-tabs {
+  padding: 0;
+}
+.trades-tabs button {
+  height: 26px;
+  padding: 0 9px;
+}
+.trades-lens {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  margin-left: auto;
+}
+.lens-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 170px;
+  height: 26px;
+  padding: 0 7px 0 9px;
+  border-radius: 6px;
+  color: var(--ink-soft);
+}
+.lens-button:hover,
+.lens-button[aria-expanded='true'] {
+  color: var(--ink);
+  background: var(--line);
+}
+.lens-button-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lens-button svg {
+  flex: none;
+  color: var(--ink-faint);
+}
+.trades-lens .segmented {
+  margin: 0 3px;
+}
+.trades-lens .segmented button {
+  min-width: 26px;
+  padding: 2px 8px;
+}
+/* In ink, not accent: the selected side of $ | R is a state, not the primary action. */
+.trades-lens .segmented button.is-selected {
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+
+.lens-range form {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  min-width: 200px;
+}
+.lens-range label {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: center;
+  color: var(--ink-soft);
+}
+.lens-range input {
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  background: var(--sheet);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  color-scheme: inherit;
+}
+.lens-range .primary-button {
+  justify-self: end;
+}
+
+.filter-row {
+  grid-row: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.filter-clear {
+  margin-left: 4px;
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+.trades-view {
+  grid-row: 3;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  /* The scrollbar's room is kept when nothing scrolls: a filter that shortens the Log never shifts it sideways. */
+  scrollbar-gutter: stable;
+}
+.trades > .load-error {
+  grid-row: 3;
+}
+
+/* ------------------------------------------------------------------ pages */
+
+.trades-page {
+  display: block;
+  /* Above the Log's sticky view bar (z-index 3), which would otherwise show through a page. */
+  z-index: 4;
+  outline: 0;
+}
+.page {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  height: 100%;
+}
+.page-bar {
+  min-width: 0;
+  gap: 6px;
+}
+.page-position {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  color: var(--ink-soft);
+}
+.page-bar-middle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-soft);
+}
+.page-bar-end {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.page-scroll {
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 4px var(--pad-x) 40px;
+}
+
+/* Journal setup: one wide sheet, the full width under 600 px. */
+.sheet.is-wide {
+  width: min(560px, 100%);
+}
+@media (max-width: 599px) {
+  .sheet.is-wide {
+    width: 100%;
+    border-left: 0;
+  }
+}
+
+/* ------------------------------------------------------------------ figures */
+
+.num {
+  font-family: var(--font-figure);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.num.is-strong {
+  font-weight: 600;
+}
+.num.is-muted {
+  color: var(--ink-muted);
+}
+
+/* ------------------------------------------------------------------ the mark and the tape */
+
+.mark {
+  flex: none;
+  vertical-align: -3px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  color: var(--flat);
+}
+.mark.is-up {
+  color: var(--gain);
+}
+.mark.is-down {
+  color: var(--loss);
+}
+.mark .mark-body {
+  fill: currentColor;
+  stroke: none;
+}
+.mark .mark-dash {
+  stroke-width: 2;
+}
+.mark.is-none {
+  color: var(--ink-faint);
+}
+.tape {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.tape-more {
+  margin-left: 3px;
+  color: var(--ink-faint);
+  font-size: 11.5px;
+  font-family: var(--font-figure);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------ chips */
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 22px;
+  border: 1px solid var(--line-strong);
+  border-radius: 20px;
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+.chip-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 1px 9px;
+  border-radius: 20px;
+  text-align: left;
+}
+.chip.has-remove .chip-main {
+  padding-right: 3px;
+}
+button.chip-main:hover {
+  background: var(--line);
+}
+.chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* From his words: a small accent dot before the text. */
+.chip-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+/* A default or a worked-out value. */
+.chip.is-dim {
+  border-color: var(--line);
+  color: var(--ink-muted);
+  font-style: italic;
+}
+/* Not sure: offered, not filled. */
+.chip.is-unsure {
+  border-style: dashed;
+  color: var(--ink-soft);
+}
+.chip.is-lit {
+  background: var(--hl-gray);
+  border-color: var(--ink-faint);
+}
+.chip-remove {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-right: 3px;
+  border-radius: 50%;
+  color: var(--ink-faint);
+}
+.chip-remove:hover {
+  color: var(--ink);
+  background: var(--line);
+}
+
+/* ------------------------------------------------------------------ account dots */
+
+.account-dots {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.account-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink-muted);
+}
+.account-dot.is-blue {
+  background: var(--ink-blue);
+}
+.account-dot.is-violet {
+  background: var(--ink-violet);
+}
+.account-dot.is-pink {
+  background: var(--ink-pink);
+}
+.account-dot.is-amber {
+  background: var(--ink-amber);
+}
+.account-dot.is-orange {
+  background: var(--ink-orange);
+}
+.account-dot.is-gray {
+  background: var(--ink-muted);
+}
+.account-dot.is-unnamed {
+  background: none;
+  box-shadow: inset 0 0 0 1.25px var(--ink-muted);
+}
+.account-dots-more {
+  margin-left: 2px;
+  color: var(--ink-faint);
+  font-size: 11.5px;
+}
+
+/* ------------------------------------------------------------------ tiles */
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 12px 11px;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  text-align: left;
+}
+button.tile:hover {
+  background: var(--sheet-hover);
+}
+.tile-title {
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+.tile-value {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  font-size: 20px;
+  font-weight: 600;
+  text-align: left;
+  white-space: normal;
+}
+.tile-few {
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 500;
+}
+.tile-early {
+  color: var(--ink-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.tile-line {
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-family: var(--font-figure);
+  font-variant-numeric: tabular-nums;
+}
+.tile-line.is-left-out {
+  color: var(--ink-faint);
+}
+
+/* ------------------------------------------------------------------ picker */
+
+.picker {
+  display: flex;
+  flex-direction: column;
+  width: 240px;
+  padding: 5px;
+}
+.picker-search {
+  flex: none;
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  background: var(--sheet);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  outline: 0;
+  user-select: text;
+}
+.picker-search:focus {
+  border-color: var(--ink-faint);
+}
+.picker-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 264px;
+  margin-top: 4px;
+  overflow-y: auto;
+}
+.picker-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 9px 0 6px;
+  border-radius: 6px;
+  text-align: left;
+  font-size: 13px;
+}
+/* The row the keyboard is on: drawn in ink. */
+.picker-row.is-active {
+  background: var(--line);
+}
+.picker-row.is-action {
+  color: var(--ink-soft);
+}
+.picker-check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 14px;
+  color: var(--ink-soft);
+}
+.picker-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picker-hint {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+.picker-none {
+  padding: 8px 9px;
+  color: var(--ink-faint);
+}
+
+/* ------------------------------------------------------------------ number fields */
+
+.trade-field {
+  display: inline-flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.trade-field input {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  background: var(--sheet);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  outline: 0;
+  font-family: var(--font-figure);
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+.trade-field input:focus {
+  border-color: var(--accent);
+}
+/* Text that could not be read: a dashed frame and a plain hint. No red: nothing is wrong, it just was not understood. */
+.trade-field.is-unread input {
+  border-style: dashed;
+  border-color: var(--ink-soft);
+}
+.trade-field-hint {
+  margin-top: 3px;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+/* ------------------------------------------------------------------ pictures */
+
+.shot-image {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--sheet);
+}
+.shot-image img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+button.shot-image {
+  cursor: var(--cursor-zoom-in);
+}
+.shot-image.is-missing {
+  display: grid;
+  place-items: center;
+  min-height: 72px;
+  border: 1px dashed var(--line-strong);
+}
+.shot-missing {
+  padding: 8px 12px;
+  color: var(--ink-faint);
+  font-size: 12.5px;
+}
+
+/* ------------------------------------------------------------------ rows and empty states */
+
+.section-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  min-height: 30px;
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+}
+.section-label {
+  flex: none;
+  width: 84px;
+  color: var(--ink-soft);
+}
+.section-values {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 6px;
+  min-width: 0;
+}
+.section-end {
+  flex: none;
+}
+
+.trades-empty {
+  padding: 34px var(--pad-x);
+  color: var(--ink-soft);
+  text-align: center;
+}
+.trades-empty p {
+  margin: 0 0 8px;
+}
+
+/* ------------------------------------------------------------------ the hotkey's box */
+
+.trade-capture {
+  outline: 0;
+  padding: 10px 12px;
+  min-height: 60px;
+}
+
+/* ------------------------------------------------------------------ stand-ins
+ *
+ * What the shell's stubs draw until the views of stage B replace them. Their classes all start
+ * with "stub-", so nothing here can touch a real view.
+ */
+
+.stub-box {
+  padding: 10px 12px 4px;
+}
+.trade-capture .stub-box {
+  padding: 0;
+}
+.stub-input {
+  display: block;
+  width: 100%;
+  min-height: 62px;
+  padding: 9px 12px;
+  background: var(--sheet);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  outline: 0;
+  resize: none;
+  font-family: var(--note-font);
+  font-size: var(--note-size);
+  line-height: 1.5;
+  user-select: text;
+}
+.stub-input:focus {
+  border-color: var(--ink-faint);
+}
+.stub-line {
+  margin: 5px 2px 0;
+  color: var(--ink-faint);
+  font-size: 12.5px;
+}
+.stub-summary {
+  margin: 0;
+  padding: 8px 14px 6px;
+  color: var(--ink-soft);
+  font-family: var(--font-figure);
+  font-variant-numeric: tabular-nums;
+}
+.stub-rows {
+  padding: 0 6px 30px;
+}
+.stub-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px;
+  border-top: 1px solid var(--line);
+  text-align: left;
+}
+.stub-row:hover {
+  background: var(--line);
+}
+.stub-row-day {
+  flex: none;
+  color: var(--ink-soft);
+}
+.stub-row-words {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stub-words {
+  max-width: 720px;
+  margin: 8px 0;
+  font-family: var(--note-font);
+  font-size: var(--note-size);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  cursor: var(--cursor-text);
+}
+
+/* ================================================================== the day rebuild (DAY.md 5)
+ *
+ * Money is the largest thing on a day and on a trade, and it is coloured: gain and loss are
+ * clear at a glance on the figure, on the W / L mark and on a card's left edge. (This replaces
+ * "figures stay in ink" for results; every other figure is still in ink.)
+ *
+ * --gain-ink, --loss-ink   TEXT colours for money and marks. Lighter than --gain / --loss on the
+ *                          dark themes and darker on paper, so they pass AA (4.5 : 1) on the
+ *                          ground, on a sheet, and on the strongest wash over a sheet. Use
+ *                          --gain / --loss for bars, edges and washes, these for anything read.
+ * --figure-xl … -sm        the scale of the figures (ui/Money.tsx).
+ * --star                   a starred trade.
+ * --mark-…                 the marks on his words (ui/Marked.tsx). Never the gain or loss hue.
+ */
+
+:root,
+[data-theme='charcoal'],
+[data-theme='midnight'] {
+  --gain-ink: #8fd9d0;
+  --loss-ink: #f9b3a7;
+  --star: var(--ink-amber);
+  --mark-confluence: var(--hl-blue);
+  --mark-setup: color-mix(in srgb, var(--ink-violet) 62%, transparent);
+  --mark-state: var(--ink-soft);
+  --mark-mistake: var(--ink-amber);
+  --mark-why: var(--ink-faint);
+  --figure-xl: clamp(28px, 7vw, 38px);
+  --figure-lg: 26px;
+  --figure-md: 17px;
+  --figure-sm: 13px;
+}
+[data-theme='paper'] {
+  --gain-ink: #125850;
+  --loss-ink: #8a2416;
+}
+
+/* ------------------------------------------------------------------ money */
+
+.money {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.45em;
+  min-width: 0;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+/* Money in the figure face (top of this file). */
+.money-figure {
+  font-family: var(--font-figure);
+  font-size: var(--figure-md);
+  font-weight: 620;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.money.is-gain .money-figure {
+  color: var(--gain-ink);
+}
+.money.is-loss .money-figure {
+  color: var(--loss-ink);
+}
+.money.is-xl .money-figure {
+  font-size: var(--figure-xl);
+  font-weight: 680;
+  line-height: 1.02;
+  letter-spacing: -0.032em;
+}
+.money.is-lg .money-figure {
+  font-size: var(--figure-lg);
+  font-weight: 660;
+  line-height: 1.08;
+  letter-spacing: -0.024em;
+}
+.money.is-sm .money-figure {
+  font-size: var(--figure-sm);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0;
+}
+/* On the large sizes the cents step back, so the dollars are read first. */
+.money.is-xl .money-cents,
+.money.is-lg .money-cents {
+  font-size: 0.56em;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.money-note {
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ the W / L / flat mark */
+
+.result-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+.result-mark.is-sm {
+  min-width: 19px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  font-size: 10.5px;
+}
+.result-mark.is-lg {
+  min-width: 30px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 12px;
+  font-size: 13px;
+}
+.result-mark.is-win {
+  background: var(--gain-wash-3);
+  color: var(--gain-ink);
+}
+.result-mark.is-loss {
+  background: var(--loss-wash-3);
+  color: var(--loss-ink);
+}
+.result-mark.is-breakeven {
+  background: var(--flat-wash-2);
+  color: var(--ink-soft);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+/* Seen, not taken: it says so and carries no result. */
+.result-mark.is-missed {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink-soft);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+/* A card's left edge in the colour of how it went (data-tone: gain, loss, flat; nothing without one). */
+.result-edge[data-tone] {
+  box-shadow: inset 3px 0 0 var(--flat);
+}
+.result-edge[data-tone='gain'] {
+  box-shadow: inset 3px 0 0 var(--gain);
+}
+.result-edge[data-tone='loss'] {
+  box-shadow: inset 3px 0 0 var(--loss);
+}
+
+/* ------------------------------------------------------------------ the side and the star */
+
+.side {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.side-arrow {
+  flex: none;
+  color: var(--ink-soft);
+}
+
+.star {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  color: var(--ink-faint);
+}
+.star svg {
+  transition: transform 0.12s var(--ease);
+}
+button.star:hover {
+  background: var(--line);
+  color: var(--ink-soft);
+}
+button.star:active svg {
+  transform: scale(0.84);
+}
+.star.is-on,
+button.star.is-on:hover {
+  color: var(--star);
+}
+.star.is-on svg {
+  fill: currentColor;
+}
+.star.is-shown {
+  width: auto;
+  height: auto;
+}
+
+/* ------------------------------------------------------------------ his words with marks */
+
+.marked {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.marked-mark {
+  border-radius: 3px;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+/* Underlines first, the plainest one first, so the more telling one shows where two overlap. */
+.marked-mark.is-why {
+  text-decoration-line: underline;
+  text-decoration-style: solid;
+  text-decoration-color: var(--mark-why);
+}
+.marked-mark.is-state {
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-color: var(--mark-state);
+  text-decoration-thickness: 2px;
+}
+.marked-mark.is-mistake {
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-color: var(--mark-mistake);
+  text-decoration-thickness: 1px;
+}
+/* What he tags: a confluence is washed, a setup is ringed and set heavier (told apart by form, not by hue). */
+.marked-mark.is-confluence {
+  background: var(--mark-confluence);
+}
+.marked-mark.is-setup {
+  box-shadow: inset 0 0 0 1px var(--mark-setup);
+  font-weight: 600;
+}
+.marked-mark.is-confluence,
+.marked-mark.is-setup {
+  margin: 0 -2px;
+  padding: 1px 2px;
+}
+button.marked-mark {
+  display: inline;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  letter-spacing: inherit;
+}
+button.marked-mark.is-setup {
+  font-weight: 600;
+}
+button.marked-mark:hover {
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+button.marked-mark.is-setup:hover {
+  box-shadow: inset 0 0 0 1px var(--ink-violet);
+}
+
+/* ------------------------------------------------------------------ the pieces, on one sheet (a test page: #pieces) */
+
+.pieces {
+  height: 100%;
+  overflow: auto;
+  padding: 18px clamp(14px, 4vw, 32px) 40px;
+  background: var(--ground);
+}
+.pieces h2 {
+  margin: 26px 0 10px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.pieces h2:first-child {
+  margin-top: 0;
+}
+.pieces-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px 26px;
+  min-width: 0;
+}
+.pieces-row + .pieces-row {
+  margin-top: 12px;
+}
+.pieces-sheet {
+  display: grid;
+  gap: 8px;
+  max-width: 620px;
+  padding: 14px 16px 15px 18px;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.pieces-sheet + .pieces-sheet {
+  margin-top: 10px;
+}
+.pieces-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+}
+.pieces-head .money {
+  margin-left: auto;
+}
+.pieces-facts {
+  color: var(--ink-soft);
+  font-family: var(--font-figure);
+  font-variant-numeric: tabular-nums;
+}
+.pieces-words {
+  max-width: 62ch;
+  margin: 0;
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+.pieces-wash {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+}

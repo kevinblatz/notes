@@ -1,0 +1,70 @@
+/** IPC channel names shared by the main process and the preload bridge. */
+export const IPC = {
+  snapshot: 'tn:snapshot',
+  createNote: 'tn:note:create',
+  saveNote: 'tn:note:save',
+  discardNote: 'tn:note:discard',
+  trashNote: 'tn:note:trash',
+  restoreNote: 'tn:note:restore',
+  listTrash: 'tn:trash:list',
+  purge: 'tn:trash:purge',
+  saveLayout: 'tn:layout:save',
+  setPins: 'tn:pins:set',
+  importImage: 'tn:image:import',
+  setPreferences: 'tn:prefs:set',
+  setShortcut: 'tn:shortcut:set',
+  suspendShortcut: 'tn:shortcut:suspend',
+  setHotkey: 'tn:hotkey:set',
+  setHotkeyEnabled: 'tn:hotkey:enable',
+  /** window -> main, no reply: quick note or the risk calculator is done; give the keyboard back. */
+  endTyping: 'tn:hotkey:end-typing',
+  ensureSessionLog: 'tn:session-log:ensure',
+  copyContracts: 'tn:risk:copy',
+  windowAction: 'tn:window:action',
+  setSession: 'tn:session:set',
+  exportBackup: 'tn:backup:export',
+  inspectBackup: 'tn:backup:inspect',
+  runImport: 'tn:backup:import',
+  loadJournal: 'tn:journal:load',
+  saveJournalConfig: 'tn:journal:config',
+  exportJournalCsv: 'tn:journal:export-csv',
+  createEntry: 'tn:entry:create',
+  saveEntry: 'tn:entry:save',
+  trashEntry: 'tn:entry:trash',
+  restoreEntry: 'tn:entry:restore',
+  discardEntry: 'tn:entry:discard',
+  /** The copier's exports waiting in the Downloads folder (ids, names, sizes, times: never a path). */
+  listImportFiles: 'tn:import:list',
+  /** The text of one of them, by the id the listing gave. */
+  readImportFile: 'tn:import:read',
+  openExternal: 'tn:open-external',
+  /** The Bias view's snapshot: the one request that makes the app go online. */
+  bias: 'tn:bias',
+  /** Put a TradingView indicator's code on the clipboard. The window names which of the two; the code is the app's own. */
+  copyIndicator: 'tn:bias:copy-indicator',
+  /** Put the chart's written read for a contract on the clipboard, as plain text. The window names the contract only. */
+  copyRead: 'tn:bias:copy-read',
+  openDataFolder: 'tn:open-data-folder',
+  showInFolder: 'tn:show-in-folder',
+  edit: 'tn:edit',
+  flushDone: 'tn:flush-done',
+  unsaved: 'tn:unsaved',
+  /** window -> main, no reply: the pointer came onto the page (true) or left it (false). */
+  pointer: 'tn:window:pointer',
+  /** window -> main, no reply: show this opacity now because the user is adjusting it (null: done). */
+  opacityPreview: 'tn:window:opacity-preview',
+  /** main -> window */
+  event: 'tn:event'
+} as const
+
+export type WindowAction = 'hide' | 'minimize' | 'toggle-maximize' | 'quit' | 'dock-left' | 'dock-right'
+
+/** A platform's export found in the Downloads folder, as the window sees it: no path, only an id to read it by. */
+export interface ImportFileInfo {
+  id: string
+  name: string
+  /** Bytes. */
+  size: number
+  /** When it was last changed (ms). */
+  modifiedAt: number
+}

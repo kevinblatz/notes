@@ -1,0 +1,357 @@
+# The day rebuild (0.3.0)
+
+The contract for version 0.3.0, written after the owner logged his first real days in 0.2.0. It
+sits on top of SPEC.md (the journal) and IMPORT.md (the file import and the chart drawing); where
+this file and those disagree, this file wins. Section numbers are referred to by the build briefs.
+
+## 1. What changed, and why
+
+He typed a whole day as one paragraph (eleven trades with their times, prices, sizes and what he
+felt) and got one entry with no numbers and no money. What he wants, in his order of importance:
+
+1. **Days, then trades.** A month of days, each with what it made. A day opens to its trades in
+   time order, each marked win or loss, each with its numbers, its chart and what he wrote about it.
+2. **One minute to log a day.** The copier's file gives every trade exactly. He writes about the
+   day once, trade by trade or all in one go, and the journal puts each part on its trade.
+3. **A trade page with everything in front of him**: the chart of that one trade, large, with real
+   zoom; the numbers; his words with the key ideas marked; what he tagged.
+4. **Tags that make trades findable**: a few words naming the trade, confluences ticked on or off,
+   a star for the ones to come back to. Later: "show me every trade with these three together".
+5. **Nothing he does not use.** No rows of offers under the box, no counts that say nothing, no
+   plan and mood chips he did not ask for.
+
+## 2. Principles (added to SPEC.md 1 and IMPORT.md 1)
+
+1. His words are never lost and never reworded. A write-up is kept whole on the day; pieces of it
+   are copied onto trades exactly as typed.
+2. The file is a fact: words never change a number that came from a file.
+3. Nothing is placed silently: what the journal put somewhere it shows there, and one Undo takes
+   the whole step back.
+4. Gain and loss are clear at a glance. A trade carries a W, L or flat mark and its money is
+   coloured (this replaces "figures stay in ink"); still no judging words, no alarm.
+5. One place per thing: the day page is where a day is logged; the trade page is where a trade is
+   studied. Nothing else asks him to type.
+6. What can be worked out is never asked: the time gives the session and killzone, the file gives
+   side, size, prices, result, duration and accounts, his words give confluences and state of mind.
+
+## 3. Data (all additions optional: a 0.2.0 journal opens unchanged)
+
+```ts
+export type EntryKind = 'trade' | 'run' | 'day'
+
+// EntryData
+starredAt?: number | null          // when he starred it (ms); missing or null: not starred
+label?: string                     // a few words of his naming the trade, at most 80 characters
+dayNotes?: DayNotes | null         // on a day record only
+
+export interface DayNotes {
+  /** Before the open: his plan or bias, free text. */
+  morning: string
+  /** Every write-up of the day exactly as typed, oldest first. Never edited by the journal. */
+  writeUps: Array<{ id: string; at: number; text: string }>
+}
+
+export type ShotRole = 'htf' | 'before' | 'entry' | 'exit' | 'after' | 'morning' | 'chart'
+// Shot
+chart?: ChartFit | null            // IMPORT.md 4: how the picture's pixels map to prices and moments
+
+// Profile
+feePerSide?: Partial<Record<InstrumentKey, Cents>>   // commission and fees for one contract, one side
+trackRules?: boolean               // false or missing: the plan (rules) is not shown anywhere
+clockChecked?: boolean             // the journal's clock was compared with this computer's once
+
+// Dimension gains 'starred' ('yes' | 'no'), 'direction' and 'outcome' if not there yet.
+// ImportMark.source: 'tradovate' | 'tradesyncer'
+```
+
+**The day record.** A trading day has at most one entry of kind `'day'`: its `day`, `rawText` (his
+words about the day as a whole), `shots` (role `'morning'` for before the open, `'chart'` for the
+day's chart with its fit, any other role as before) and `dayNotes`. Every other field keeps its
+empty default. A day record is never a trade: the window's store keeps day records apart from
+`entries` (as it does the draft), so no list, count, figure, look-alike, study set or export ever
+holds one; the pure functions that take entries skip kind `'day'` as a second guard. It is made
+the first time something is put on the day and is not shown when everything on it is empty. When a
+backup brings a second record for a day, the older one is kept and the newer one's words and
+pictures are added to it.
+
+**The day's chart lives on the day**, not on each trade (this replaces IMPORT.md 5.2 "attached to
+every covered trade"): a trade's page finds the day's chart pictures whose fit covers the trade's
+time and shows the trade drawn on them. Nothing is copied, so trades imported later are drawn at
+once and removing the chart is one change.
+
+**The journal's clock is his chart's clock.** A new journal starts on this computer's time zone
+(not New York), with the default sessions and killzones moved so they stay at their New York
+hours. An existing journal whose clock differs from the computer's is asked once (5.11).
+
+**Fees.** A file with no fees and a `feePerSide` for the market: an imported leg's fees are
+contracts x 2 x feePerSide, marked as from his setting; without the setting the money says
+"before fees" as now.
+
+## 4. Pure logic
+
+### 4.1 Tradesyncer's file (`src/shared/trades/import/tradesyncer.ts`)
+
+He exports "Orders history" from Tradesyncer, his copier. Header (verified on his file):
+
+`id,account,leaderOrderId,contract,symbol,side,type,price,stopPrice,status,notifyType,currency,quantity,openTime,modifyTime,closingTime,fillTime,fillPrice,fillSize,ssboe,note,connectionId,connectionName,accountName`
+
+- One file holds **every account**: `accountName` names the account, `account` is a number. The
+  leader's rows have an empty `leaderOrderId`; a follower's rows usually carry the leader's order
+  id, but not always: copies are matched as trades (IMPORT.md 3: same root, direction and opening
+  time), never by this column alone.
+- Rows are **newest first** and the export stops at **100 rows** (the file name ends `_1`: a
+  page). A busy day on several accounts does not fit: the oldest rows are then the end of a trade
+  whose entry is missing. Several pages may be given together; an order id seen twice counts once.
+- Times are **UTC** with no zone mark (`2026-12-01 16:17:46`).
+- `side` is the order's side: `long` buys, `short` sells. `type`: `market`, `limit`, `stop`.
+  `status`: `Filled`, `Canceled` (anything else: read as not filled, and named in a warning).
+- A Filled order is one fill of `quantity` at `fillPrice` at `fillTime` (`fillSize` may be the
+  last partial fill only; `fillPrice` may be an average finer than the tick). A Canceled order
+  with a `fillSize` above 0 filled that much.
+- A trade is three orders opened in the same second: the entry and a bracket on the other side, a
+  stop (`stopPrice` is its level) and a limit target. The one that filled is the exit; the
+  canceled one still tells the stop or the target he had. `modifyTime` set: he moved it.
+- **A file that starts in the middle of a trade**: an account's oldest fills that close a position
+  the file never opened (a bracket order whose entry is not in the file; and the reading under
+  which the account is flat after its last fill) are left out, never turned into a trade, and one
+  warning says from what time the file is complete and that earlier orders are missing (with the
+  100-row page as the likely reason when the file has exactly 100 rows).
+- No fees in the file (3: `feePerSide`).
+
+`parseFile(text, { name, zone })` reads any known export (Tradesyncer's orders history; Tradovate's
+reports where built) by its header names, whatever their order, ignoring columns it does not know;
+a file it cannot read says which columns are missing. `looksLikeExport(firstLine)` is the cheap
+check for the Downloads scan.
+
+### 4.2 The day reader (`src/shared/trades/dayreader/`)
+
+One write-up of a day, typed fast with typos and no line breaks, becomes pieces, each belonging to
+one trade or to the day. Deterministic, local, no service.
+
+```ts
+/** A trade the journal already has that day (from a file, or typed), as the reader needs it. */
+export interface DayTrade {
+  id: string
+  tIn: number | null            // ms UTC
+  tOut: number | null
+  direction: Direction | null
+  contracts: number | null
+  entry: Hundredths | null
+  exit: Hundredths | null
+  outcome: 'win' | 'loss' | 'breakeven' | null
+  hasWords: boolean
+}
+export interface DayContext {
+  day: DayKey
+  zone: string                              // the journal's clock
+  offsets: readonly number[]                // clocks he may be writing in, minutes ahead of UTC, most likely first
+  instrument: InstrumentKey | null          // the market when the words do not say
+  config: JournalConfig
+}
+export interface DayPiece {
+  spans: Array<{ start: number; end: number }>   // of the write-up as typed, in order
+  text: string                                   // those spans joined by one space; never reworded
+  to: { type: 'trade'; id: string } | { type: 'new'; index: number } | { type: 'day' }
+  why: Array<'ordinal' | 'time' | 'price' | 'side' | 'size' | 'cue' | 'order' | 'carry'>
+  sure: boolean
+}
+/** A trade read from the words alone. Times on the journal's clock. */
+export interface WordTrade {
+  index: number
+  direction: Direction | null
+  contracts: number | null
+  entry: Hundredths | null
+  exit: Hundredths | null
+  entryMin: ClockMinutes | null
+  exitMin: ClockMinutes | null
+  outcome: Outcome | null       // only when said ("for a loss"); otherwise the numbers tell
+}
+export interface DayReading {
+  pieces: DayPiece[]
+  made: WordTrade[]
+  clock: number | null          // the clock his times are on, when the known trades tell it
+  silent: string[]              // known trades the write-up never speaks of
+}
+export function readDay(text: string, trades: readonly DayTrade[], context: DayContext): DayReading
+
+export type MarkKind = 'confluence' | 'setup' | 'state' | 'mistake' | 'why'
+export interface TextMark { start: number; end: number; kind: MarkKind; id: string | null }
+/** The words worth marking in a piece of his writing: his list items by their spellings, and the clause that says why. */
+export function marksOf(text: string, config: JournalConfig): TextMark[]
+
+/** What a reading asks of the journal: words onto trades, trades from words, the day's own words. Pure. */
+export function planDay(reading: DayReading, text: string, input: { entries: readonly Entry[]; dayRecord: Entry | null; config: JournalConfig }, options: { now: number; newId: () => string }): DayPlan
+```
+
+Rules:
+- **With known trades** the write-up is aligned to them in time order. Evidence, strongest first:
+  a price equal to a trade's In or Out; a time equal to its In or Out minute on one of the clocks
+  in `offsets` (the clock that fits most trades is the day's: `clock`); "first trade", "second",
+  "trade 3", "last one"; side and size; the order of writing. Sentences with no evidence stay
+  with the trade being told (`carry`), except that words of a new start ("then", "re entered",
+  "yet another short", "after that i") open the next piece.
+- A piece that tells a trade the journal does not have (an entry and an exit of its own) is
+  `new`: its numbers are read into `made`. With no known trades at all every trade is `new`.
+- Words about no trade in particular (how he slept, the plan, the lesson) go to the day.
+- Never the same words twice: a write-up already placed (same text on the day) changes nothing.
+- A trade's words are appended to what it already has, as a new paragraph, in the order written.
+- Numbers that are not a trade's are not taken for one: "9am highs", "15 min candle", "30s fvg",
+  "50 ticks", "2 minutes later" (which moves the clock on from the trade before).
+- His verbs follow the money, not the grammar: "sold 8 at X and bought at Y" is a short from X to
+  Y; "bought shorts" went short; "sold 10 at Z" at the end of a short is its exit. The first
+  price of a piece is the In, the last the Out; the direction is the word said (short, long),
+  else the first verb.
+- `planDay`: pieces for a trade are appended to its `rawText` and the trade reader then reads
+  that entry as it does any entry (IMPORT.md 3.2 guards apply to imported ones); a `new` trade
+  becomes an entry with the numbers from `made` set as his own (no origin: never overwritten),
+  the market from the context, the copy accounts of the day's other trades; the day's pieces and
+  the whole write-up go onto the day record. One batch, one Undo.
+
+### 4.3 The chart reader
+
+IMPORT.md 4, unchanged, except that the fit is stored on the day record's picture (3).
+
+## 5. The window
+
+Look and feel for everything below: calm and exact, but with presence. Money is the largest thing
+on a day and on a trade, in tabular figures. Gain and loss colours come from the tokens and are
+used on money, on the W / L mark and on a card's left edge. Cards have room; nothing is boxed
+twice. Three themes; nothing scrolls sideways from 420 px; keyboard throughout.
+
+### 5.1 The strip
+
+`Calendar | Trades | Stats | Study` — Calendar is first and is where the Trades tab opens.
+Since 0.4.0 a fifth tab, `Bias`, follows Study: one live page for the morning (the calendar,
+headlines, markets, the session levels and a rule-based lean) with the session map behind its
+Map button. It is about the market, not about his trades, so the accounts scope, the period and
+`$ | R` are not shown there, and it is the one view that goes online (README, "The Bias view and
+the session map").
+"Log" is renamed "Trades" and no longer holds a box. The accounts scope, the period and `$ | R`
+stay on the right. `⋯`: Import trades…, Journal setup, Export.
+
+### 5.2 Calendar (home)
+
+- The month's own line: its name, ‹ ›, Today, and what the month made: "+$4,210 · 38 trades · 61 %".
+- A cell of a day with trades: the day's money, large and coloured; "11 trades · 6 W 4 L"; a star
+  when a trade of the day is starred. The wash behind follows the amount. No rule marks, no legend.
+- The week column: the week's money and trades.
+- Click or Enter opens the day page. Today with nothing yet says "Log today". A `.csv` dropped
+  here starts the import.
+- The tint switch and everything about the plan are shown only when `trackRules` is on.
+
+### 5.3 The day page
+
+Bar: back to the calendar, the date, ‹ › to the trading days before and after that have anything.
+
+1. **The day's line**: the money, large and coloured; "11 trades · 6 wins · 4 losses · 1 flat ·
+   on 4 accounts" (the accounts open to each account's own figure). On the right: Import trades
+   (the main action while the day has no trades), `⋯`.
+2. **The box**: one clean writing area. Empty: "Tell me about the day. Go trade by trade or put it
+   all down at once: I put each part on its trade." Enter places it (Shift+Enter: a new line) and
+   one line answers: "Your words are on 8 trades. 3 trades were not in the file and were made from
+   your words. Undo". Nothing else lives under the box.
+3. **Before the open**: his morning pictures (paste, drop, choose) and a few lines of plan. One
+   quiet line when empty.
+4. **The day's chart** (IMPORT.md 5.2): the whole chart with every trade drawn and numbered; one
+   quiet line when there is none ("Paste the day's chart and I draw every trade on it").
+5. **The trades**, numbered in time order, one card each: number, time, side with an arrow, size
+   and market, In → Out, points, money (coloured), the W / L / flat mark, the star. Under it, when
+   he wrote about it: the first lines of his words with the marks, and its confluences as small
+   chips. "From your words" on a trade no file brought. Missed trades say so and carry no mark.
+   The whole card opens the trade. Above the list, when some have no words: "5 trades have no
+   notes yet · Go through them".
+6. **About the day**: the words that belonged to no trade (his to edit), and "What you typed":
+   every write-up as typed.
+7. A day that holds an old "several trades" entry with words offers once: "Split this into its
+   trades" (the day reader over its words; the old entry goes to the Trash; one Undo).
+
+### 5.4 The trade page
+
+Bar: back to the day, "Trade 3 of 11", ‹ › (Alt+Left / Alt+Right), the star (S), `⋯`.
+
+- **The stage** (left, two thirds at 900 px and wider; on top when narrower): the trade drawn on
+  the day's chart, else its own first picture, else an inviting empty stage ("Paste a chart,
+  Ctrl+V"). Real zoom: the wheel zooms at the pointer, drag pans, double click switches between
+  fit and close; buttons for out, in, Fit, 1:1 and Full window; arrow keys pan. More pictures sit
+  as a strip under it; each can be made the stage, given a role or a caption, or removed.
+- **The numbers** (right): the money, large and coloured, with the mark; points and R; side, size,
+  market; In and Out with their times and how long it was held; stop and target (dim when they
+  are his usual ones); session and killzone; the accounts (opening to each account). Each is
+  changed in place as on the 0.2.0 page; nothing asks to be filled.
+- **Name**: one line, "Name this trade".
+- **Confluences**: his list as chips he ticks on and off, the ones on first; `+` adds to his list.
+  **Setup** the same way, one of. State of mind and mistakes sit behind "More", shown when set.
+- **What I wrote**: his words on this trade with the marks; a click edits them; the trade reader
+  reads them on save as before. A click on a marked word: "FVG · 14 trades · 9 W 5 L · +$1,240 ·
+  Show them".
+- **More like this**: the look-alike line.
+- **Going through the day**: opened from the day page, the words are in focus; Enter saves and
+  goes to the next trade without words, an empty Enter skips, Esc returns to the day.
+- Not shown unless `trackRules`: the plan. Not shown at all: "Add a detail", the "Not sure" row
+  (one quiet question remains when a trade made from words does not say micro or mini).
+
+### 5.5 Trades (the list)
+
+No box. One line of tools: search, Filter, table or pictures, `⋯`. Under it **his tags as a row
+of chips**: confluences and setups, most used first; picking several shows the trades that have
+all of them, and the line beside it says what they made ("10 trades · 7 W 3 L · +$2,300"). Default
+columns: star, day, time, side, size, In, Out, money, R, confluences, name. Grouped by day, each
+day's heading with its money. Plan, mind, mistakes and accounts are columns he can add.
+
+### 5.6 The quick box (the hotkey)
+
+For a thought while trading: the words and Enter. It answers with one line ("Saved to today ·
+Open the day") instead of the fact sheet. What it saved is a trade "from your words" on the day;
+the file later fills in its numbers (IMPORT.md 3: `fills`).
+
+### 5.7 Study
+
+A shelf on top: **Starred**, every starred trade on its own (its picture or its numbers, name,
+date, mark, money), newest star first; a click opens the trade. Empty: "Star a trade you want to
+come back to. It waits here."
+
+### 5.8 Stats
+
+The breakdown on the Edge page says what it does: "Break my results down by" and one line under
+it, "Each row is the trades that share it and what they made". It gains: Confluence, Confluences
+together (pairs and triples seen on at least 3 trades), Direction, Hour, Starred.
+
+### 5.9 Notes (the other tab)
+
+A card on the board shows a note without its gaps: empty lines are left out and paragraphs sit
+close; a long note is cut after about nine lines with a soft fade. A click opens the whole note
+exactly as written. Settings has "Compact cards" (on).
+
+### 5.10 Import (IMPORT.md 5.1, changed)
+
+- The file names its accounts: ones the journal does not know are listed once, "4 accounts in
+  this file are new", with a name each can be given, the kind (Evaluation by default) and the
+  firm for all; Import adds them. Each account's trades are its own, exact.
+- A file with one account keeps "Also on" (IMPORT.md 5.1) as boxes of his accounts to tick.
+- Warnings in his words: "This file starts at 9:36. Tradesyncer exports 100 orders at a time and
+  the day had more: export the next page too and drop it here."
+- After Import the day page opens with the box in focus.
+- Each new account in the file can instead be tied to one of his ("This is my Eval 1"): the platform
+  name is stored on that account and no new account is made.
+- The import's toast ends when the day page it opens is shown (the day page says what happened;
+  Ctrl+Z still undoes the import).
+- His trades on the day that the file does not hold (made from his words before the file came)
+  take the file's accounts, so the day ends on the file's accounts whatever order he did things in.
+
+### 5.11 Setup
+
+You: "My clock" (the zone; "Use this computer's clock"), moving the sessions and killzones so
+they keep their New York hours; fees per contract per side for each market; my usual stop;
+"Track my rules" (off). Asked once, on the day page or the import sheet, when the journal's clock
+is not the computer's: "This journal runs on New York time. Your computer is on Chicago time.
+Use Chicago time".
+
+## 6. Tests
+
+Unit: the Tradesyncer parser on synthetic files of the same layout (made-up names and ids) and,
+when `IMPORT_REAL` names his file, on that; the day reader on a synthetic corpus in his voice and,
+when `DAY_REAL` names his write-up and `IMPORT_REAL` his file, on those; marks; day records in the
+sanitiser and the store. Desktop: a day from a dropped file to the day page to words placed to a
+trade page, by keyboard; the calendar's money equal to the pure figures; star, name, chips,
+filter by several tags; the viewer's zoom and pan; the notes cards; 420 and 680 px, three themes,
+nothing left running.

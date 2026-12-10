@@ -1,0 +1,718 @@
+//@version=6
+indicator("Key Levels", shorttitle = "Key Levels", overlay = true, max_lines_count = 100, max_labels_count = 100, max_boxes_count = 20)
+
+// Key Levels
+// Marks the highs and lows price has not traded through yet, the ones it is likely to be drawn
+// to: today's and earlier days' Asia, London and New York session highs and lows, last week's high
+// and low, the two-week and last month's high and low when price is near them, and the opening
+// gaps of the week and of the day. A level is dropped the moment price trades through it, so what
+// is left on the chart is what is still there to be taken.
+//
+// Built for index futures (MES, MNQ, ES, NQ) but it reads whatever symbol the chart shows,
+// so switching the chart from MES to MNQ redraws everything for MNQ.
+//
+// How the times work
+// - Every time is Chicago time and follows daylight saving by itself.
+// - A trading day starts at 5:00 PM Chicago, when CME reopens. The date beside a level is its
+//   trading day: the Asia session on Monday evening belongs to Tuesday, as on a daily candle.
+// - Sessions: Asia 7:00 to 11:00 PM, London 1:00 to 4:00 AM, New York 8:30 AM to 4:00 PM. The
+//   same windows as Session Map.
+// - PDH and PDL are the high and low of the newest finished New York session. From 4:00 PM, and
+//   through the weekend, that is the session that just ended.
+// - A week runs from Sunday 5:00 PM to Friday 4:00 PM. Last week's and last month's high and low
+//   are only given once the whole week or month is in the data. 2W High and 2W Low are the high
+//   and low of the week before last, where last week left them standing.
+// - Everything is measured from 30-minute data whatever the chart shows, so the levels are the
+//   same on a 1-minute, 5-minute or 1-hour chart and reach back months.
+// - Taken means traded through. A touch of the same price is not through it.
+//
+// The chart must show the overnight (electronic) session, or there are no Asia and London bars.
+
+const string TZ          = "America/Chicago"
+const int    DAY_SHIFT   = 25200000     // 7 hours in milliseconds: moves 5:00 PM Chicago onto midnight
+const int    DAY_A       = 510          // New York session: 8:30 AM, in minutes after midnight
+const int    DAY_B       = 960          //   to 4:00 PM
+const int    ASIA_A      = 1140         // Asia: 7:00 PM
+const int    ASIA_B      = 1380         //   to 11:00 PM
+const int    LON_A       = 60           // London: 1:00 AM
+const int    LON_B       = 240          //   to 4:00 AM
+const int    WEEKEND     = 172800000    // 2 days in milliseconds: a longer stop than this is a weekend
+
+const int    REC         = 6            // every level and every gap is six numbers in a row
+const int    KEEP_DAYS   = 10           // session levels older than this many trading days are forgotten
+const int    ADR_DAYS    = 5            // the average day's range is taken over this many whole days
+const int    MAX_GAPS    = 5            // opening gaps remembered, of the week and of the day each
+
+// What a row is. Highs are the odd numbers up to 11, lows the even ones up to 12.
+const int    K_ASIA_H    = 1
+const int    K_ASIA_L    = 2
+const int    K_LON_H     = 3
+const int    K_LON_L     = 4
+const int    K_NY_H      = 5
+const int    K_NY_L      = 6
+const int    K_PWH       = 7
+const int    K_PWL       = 8
+const int    K_2WH       = 9
+const int    K_2WL       = 10
+const int    K_PMH       = 11
+const int    K_PML       = 12
+const int    K_NWOG      = 20
+const int    K_NDOG      = 21
+const int    K_META      = 99
+
+// Where a level stands.
+const int    ST_OPEN     = 0            // nothing has traded through it
+const int    ST_TAKEN    = 1
+const int    ST_FORMING  = 2            // its session is still running
+
+// ----------------------------------------------------------------------------- Settings
+
+const string G_LVL = "Levels (Chicago time)"
+const string G_GAP = "Opening gaps"
+const string G_STY = "Look"
+
+bool   showToday  = input.bool(true, "Today: PDH and PDL, Asia, London", group = G_LVL, inline = "td")
+color  todayColor = input.color(color.new(#2f2d28, 45), "", group = G_LVL, inline = "td", tooltip = "The same six levels Session Map draws. Switch this off when Session Map is on the same chart.")
+bool   keepTaken  = input.bool(false, "Keep today's levels on the chart after price takes them", group = G_LVL)
+bool   showPrev   = input.bool(true, "Earlier days: Asia, London, New York", group = G_LVL, inline = "pv")
+color  prevColor  = input.color(color.new(#1f5f8b, 45), "", group = G_LVL, inline = "pv", tooltip = "Only while untaken: a level goes the moment price trades through it.")
+int    lookDays   = input.int(5, "Trading days back", minval = 1, maxval = 10, group = G_LVL)
+int    perSide    = input.int(3, "Most earlier levels above price, and below", minval = 1, maxval = 12, group = G_LVL, tooltip = "The nearest ones are kept, so the chart stays readable.")
+bool   showWeek   = input.bool(true, "Last week's high and low", group = G_LVL, inline = "wk")
+color  weekColor  = input.color(color.new(#8a4b08, 45), "", group = G_LVL, inline = "wk", tooltip = "PWH and PWL, while untaken. The two-week and monthly levels below use this colour too.")
+bool   showFar    = input.bool(true, "Two-week and last month's high and low, when near", group = G_LVL, tooltip = "2W High, 2W Low, PMH and PML: only while untaken and within the distance set below.")
+float  nearDays   = input.float(1.0, "Near means within this many average days' ranges", minval = 0.25, maxval = 10, step = 0.25, group = G_LVL)
+
+int    weekGapCount = input.int(2, "New week opening gaps (NWOG) shown", minval = 0, maxval = 5, group = G_GAP, tooltip = "The gap between Friday's 4:00 PM close and Sunday's 5:00 PM open. The newest ones are shown; 0 hides them.")
+int    dayGapCount  = input.int(1, "New day opening gaps (NDOG) shown", minval = 0, maxval = 5, group = G_GAP, tooltip = "The gap between a day's 4:00 PM close and its 5:00 PM open, this week's only. The newest ones are shown; 0 hides them.")
+color  gapColor     = input.color(color.new(#2f2d28, 45), "Gap colour", group = G_GAP)
+
+bool   fullWidth  = input.bool(false, "Lines run across the whole chart", group = G_STY, tooltip = "Off: each line starts at the half hour its high or low was made in.")
+int    lineWidth  = input.int(1, "Line width", minval = 1, maxval = 4, group = G_STY)
+string lineStyleS = input.string("Solid", "Line style", options = ["Solid", "Dashed", "Dotted"], group = G_STY)
+bool   showLabels = input.bool(true, "Labels", group = G_STY, inline = "lb")
+string labelSizeS = input.string("Small", "", options = ["Tiny", "Small", "Normal"], group = G_STY, inline = "lb")
+string dateStyle  = input.string("12/8", "Date beside each label", options = ["12/8", "Tue 12/8", "Tue", "None"], group = G_STY, tooltip = "The trading day the high or low was made.")
+int    labelBack  = input.int(-3, "Label position (negative = right of the newest candle, positive = left of it)", minval = -200, maxval = 2000, group = G_STY, tooltip = "-3 puts the labels in the empty space three bars to the right of the newest candle: they move along with it and never cover a candle. A positive number puts them that many bars to the left of it, over the chart.")
+bool   labelPrice = input.bool(false, "Show the price in each label", group = G_STY)
+bool   showCorner = input.bool(true, "Nearest untaken high and low in the corner", group = G_STY, tooltip = "Also names a two-week or monthly level that is too far away to be drawn.")
+
+// ----------------------------------------------------------------------------- Helpers
+
+// True when minute `m` is inside the window that starts at `a` and ends just before `b`.
+// A window whose end is earlier than its start runs through midnight.
+inWindow(int m, int a, int b) =>
+    a < b ? (m >= a and m < b) : (m >= a or m < b)
+
+lineStyleOf(string s) =>
+    switch s
+        "Dashed" => line.style_dashed
+        "Dotted" => line.style_dotted
+        => line.style_solid
+
+labelSizeOf(string s) =>
+    switch s
+        "Tiny" => size.tiny
+        "Normal" => size.normal
+        => size.small
+
+// Where the words sit beside their line. Right of the newest candle they start at the anchor and
+// run on to the right; left of it they are centred on the anchor.
+labelStyleOf(bool rightSide, bool above) =>
+    rightSide ? (above ? label.style_label_lower_left : label.style_label_upper_left) : (above ? label.style_label_down : label.style_label_up)
+
+// The distance from the highest of the levels to the lowest (0 when there are none).
+spanOf(array<float> levels) =>
+    float hiV = na
+    float loV = na
+    for v in levels
+        if not na(v)
+            hiV := na(hiV) ? v : math.max(hiV, v)
+            loV := na(loV) ? v : math.min(loV, v)
+    na(hiV) ? 0.0 : hiV - loV
+
+// True when the words of level `i` should sit above its line instead of under it: another line is
+// close underneath, and none is as close above. Two lines at one price take a side each.
+wordsAbove(int i, array<float> levels, float near) =>
+    float y = array.get(levels, i)
+    float under = na
+    float over = na
+    if not na(y)
+        for [j, v] in levels
+            if j != i and not na(v)
+                if v < y or (v == y and j > i)
+                    under := na(under) ? y - v : math.min(under, y - v)
+                else
+                    over := na(over) ? v - y : math.min(over, v - y)
+    not na(under) and under <= near and (na(over) or over > under)
+
+isHighKind(float k) =>
+    k == K_ASIA_H or k == K_LON_H or k == K_NY_H or k == K_PWH or k == K_2WH or k == K_PMH
+
+// The words for a level. The newest finished New York session is "previous day": PDH and PDL.
+nameOf(int kind, bool previousDay) =>
+    switch kind
+        K_ASIA_H => "Asia High"
+        K_ASIA_L => "Asia Low"
+        K_LON_H => "London High"
+        K_LON_L => "London Low"
+        K_NY_H => previousDay ? "PDH" : "NY High"
+        K_NY_L => previousDay ? "PDL" : "NY Low"
+        K_PWH => "PWH"
+        K_PWL => "PWL"
+        K_2WH => "2W High"
+        K_2WL => "2W Low"
+        K_PMH => "PMH"
+        K_PML => "PML"
+        => ""
+
+// The trading day of a moment, as it goes beside a label: " 12/8", " Tue 12/8", " Tue" or nothing.
+dateOf(int t) =>
+    int shifted = t + DAY_SHIFT
+    int wd = dayofweek(shifted, TZ)
+    string dayWords = switch wd
+        dayofweek.monday => "Mon"
+        dayofweek.tuesday => "Tue"
+        dayofweek.wednesday => "Wed"
+        dayofweek.thursday => "Thu"
+        dayofweek.friday => "Fri"
+        dayofweek.saturday => "Sat"
+        => "Sun"
+    string numbers = str.tostring(month(shifted, TZ)) + "/" + str.tostring(dayofmonth(shifted, TZ))
+    switch dateStyle
+        "12/8" => " " + numbers
+        "Tue 12/8" => " " + dayWords + " " + numbers
+        "Tue" => " " + dayWords
+        => ""
+
+// Adds one row to a list: what it is, its price, when it was made, the number of its trading day,
+// where it stands, and (for a session still running) when that session ends.
+addLevel(array<float> rows, float kind, float price, float madeAt, float dayNo, float state, float until) =>
+    array.push(rows, kind)
+    array.push(rows, price)
+    array.push(rows, madeAt)
+    array.push(rows, dayNo)
+    array.push(rows, state)
+    array.push(rows, until)
+    true
+
+// Removes row number `r` from a list.
+dropRow(array<float> rows, int r) =>
+    for j = 1 to REC
+        array.remove(rows, r * REC)
+    true
+
+// Removes every row of one of two kinds.
+dropKinds(array<float> rows, int a, int b) =>
+    int count = int(array.size(rows) / REC)
+    if count > 0
+        for r = count - 1 to 0
+            float k = array.get(rows, r * REC)
+            if k == a or k == b
+                dropRow(rows, r)
+    true
+
+// The places in `prices` of up to `count` of them: the lowest first, or the highest first.
+pickNearest(array<float> prices, int count, bool lowestFirst) =>
+    array<int> chosen = array.new<int>()
+    int have = array.size(prices)
+    if have > 0 and count > 0
+        for c = 1 to math.min(count, have)
+            int best = -1
+            for i = 0 to have - 1
+                if not array.includes(chosen, i)
+                    if best == -1
+                        best := i
+                    else if lowestFirst ? array.get(prices, i) < array.get(prices, best) : array.get(prices, i) > array.get(prices, best)
+                        best := i
+            if best != -1
+                array.push(chosen, best)
+    chosen
+
+// Where row `r` stands. A session the list still calls running is over once the newest candle has
+// closed at or after the session's end: from 4:00 PM, and through the weekend, the New York
+// session that just ended is the previous day.
+stateOf(array<float> rows, int r, bool candleClosed, int candleEnd) =>
+    int state = int(array.get(rows, r * REC + 4))
+    if state == ST_FORMING and candleClosed and candleEnd >= array.get(rows, r * REC + 5)
+        state := ST_OPEN
+    state
+
+// One line to draw, with its words.
+type Mark
+    float  price
+    int    startAt
+    string name
+    string dateWords
+    color  col
+    int    rank
+    bool   untaken
+    bool   gap
+
+// Adds a level to the lines to draw. A level at the price of one already there shares its line:
+// the names are joined, the one that matters more first, and a date they share is said once.
+addMark(array<Mark> marks, float price, int startAt, string name, string dateWords, color col, int rank, bool untaken) =>
+    Mark same = na
+    for mk in marks
+        if not mk.gap and mk.price == price
+            same := mk
+    if na(same)
+        array.push(marks, Mark.new(price, startAt, name, dateWords, col, rank, untaken, false))
+    else
+        bool leads = rank > same.rank
+        bool oneDate = same.dateWords == dateWords
+        string firstName = leads ? name : same.name
+        string otherName = leads ? same.name : name
+        string firstDate = leads ? dateWords : same.dateWords
+        string otherDate = leads ? same.dateWords : dateWords
+        same.name := oneDate ? firstName + " + " + otherName : firstName + firstDate + " + " + otherName + otherDate
+        same.dateWords := oneDate ? dateWords : ""
+        same.startAt := math.min(same.startAt, startAt)
+        if leads
+            same.col := col
+            same.rank := rank
+        if untaken
+            same.untaken := true
+    true
+
+// ----------------------------------------------------------------------------- The levels
+
+// Runs on 30-minute bars (see the request below) and keeps everything it has measured from one
+// bar to the next. It answers with one list of rows, six numbers a row:
+//   a level:  kind, price, when it was made, the number of its trading day, where it stands,
+//             and when its session ends (only for a session still running)
+//   a gap:    kind, top, when it opened, bottom, 0, 0
+//   last row: K_META, the average day's range, when this week opened, the number of the trading day now, 0, 0
+keyLevels() =>
+    var array<float> rows        = array.new<float>()
+    var array<float> weekGapRows = array.new<float>()
+    var array<float> dayGapRows  = array.new<float>()
+    var array<float> ranges      = array.new<float>()
+    var array<float> answer      = array.new<float>()
+    var int   lastKey    = 0
+    var int   lastDow    = 0
+    var int   lastMon    = 0
+    var int   lastTime   = 0
+    var int   dayNo      = 0
+    var int   dayBars    = 0
+    var int   mostBars   = 0
+    var int   weeksSeen  = 0
+    var int   monthsSeen = 0
+    var int   weekStart  = 0
+    var float lastClose  = na
+    // The trading day, the week and the month so far.
+    var float dHi  = na
+    var float dLo  = na
+    var float wHi  = na
+    var float wLo  = na
+    var int   wHiT = na
+    var int   wLoT = na
+    var float mHi  = na
+    var float mLo  = na
+    var int   mHiT = na
+    var int   mLoT = na
+    // Today's three sessions: high, low, when each was made, when the session ends, and whether
+    // it is on the list yet.
+    var float aHi   = na
+    var float aLo   = na
+    var int   aHiT  = na
+    var int   aLoT  = na
+    var int   aEnd  = na
+    var bool  aDone = false
+    var float lHi   = na
+    var float lLo   = na
+    var int   lHiT  = na
+    var int   lLoT  = na
+    var int   lEnd  = na
+    var bool  lDone = false
+    var float nHi   = na
+    var float nLo   = na
+    var int   nHiT  = na
+    var int   nLoT  = na
+    var int   nEnd  = na
+    var bool  nDone = false
+
+    int shifted = time + DAY_SHIFT
+    int key = year(shifted, TZ) * 10000 + month(shifted, TZ) * 100 + dayofmonth(shifted, TZ)
+    int dow = dayofweek(shifted, TZ)
+    int mon = month(shifted, TZ)
+    int m   = hour(time, TZ) * 60 + minute(time, TZ)
+
+    if key != lastKey
+        if lastKey != 0
+            // A new trading day. A session of the day that ended which is not on the list yet goes on it.
+            if not aDone and not na(aHi)
+                addLevel(rows, K_ASIA_H, aHi, aHiT, dayNo, ST_OPEN, 0)
+                addLevel(rows, K_ASIA_L, aLo, aLoT, dayNo, ST_OPEN, 0)
+            if not lDone and not na(lHi)
+                addLevel(rows, K_LON_H, lHi, lHiT, dayNo, ST_OPEN, 0)
+                addLevel(rows, K_LON_L, lLo, lLoT, dayNo, ST_OPEN, 0)
+            if not nDone and not na(nHi)
+                addLevel(rows, K_NY_H, nHi, nHiT, dayNo, ST_OPEN, 0)
+                addLevel(rows, K_NY_L, nLo, nLoT, dayNo, ST_OPEN, 0)
+            // The day's range counts toward the average when the day was a whole one: a holiday's
+            // short day has too few bars.
+            mostBars := math.max(mostBars, dayBars)
+            if not na(dHi) and dayBars >= mostBars * 0.9
+                array.push(ranges, dHi - dLo)
+                if array.size(ranges) > ADR_DAYS
+                    array.shift(ranges)
+            // The opening gap: from the close before the stop to this open. After a weekend it is the week's.
+            bool newWeek = dow < lastDow or time - lastTime > WEEKEND
+            if not na(lastClose) and open != lastClose
+                if newWeek
+                    addLevel(weekGapRows, K_NWOG, math.max(open, lastClose), time, math.min(open, lastClose), 0, 0)
+                    if array.size(weekGapRows) > MAX_GAPS * REC
+                        dropRow(weekGapRows, 0)
+                else
+                    addLevel(dayGapRows, K_NDOG, math.max(open, lastClose), time, math.min(open, lastClose), 0, 0)
+                    if array.size(dayGapRows) > MAX_GAPS * REC
+                        dropRow(dayGapRows, 0)
+            if newWeek
+                // The week that ended is "last week" now. The week before it, where its high or low
+                // still stands, is the two-week high or low; where it was taken it is forgotten.
+                dropKinds(rows, K_2WH, K_2WL)
+                int weekRows = int(array.size(rows) / REC)
+                if weekRows > 0
+                    for r = weekRows - 1 to 0
+                        float k = array.get(rows, r * REC)
+                        if k == K_PWH or k == K_PWL
+                            if array.get(rows, r * REC + 4) == ST_OPEN
+                                array.set(rows, r * REC, k == K_PWH ? K_2WH : K_2WL)
+                            else
+                                dropRow(rows, r)
+                // The first week in the data may have started before the data does: it is not given.
+                if weeksSeen > 0 and not na(wHi)
+                    addLevel(rows, K_PWH, wHi, wHiT, dayNo + 1, ST_OPEN, 0)
+                    addLevel(rows, K_PWL, wLo, wLoT, dayNo + 1, ST_OPEN, 0)
+                weeksSeen += 1
+                weekStart := time
+                wHi := na
+                wLo := na
+                wHiT := na
+                wLoT := na
+            if mon != lastMon
+                dropKinds(rows, K_PMH, K_PML)
+                if monthsSeen > 0 and not na(mHi)
+                    addLevel(rows, K_PMH, mHi, mHiT, dayNo + 1, ST_OPEN, 0)
+                    addLevel(rows, K_PML, mLo, mLoT, dayNo + 1, ST_OPEN, 0)
+                monthsSeen += 1
+                mHi := na
+                mLo := na
+                mHiT := na
+                mLoT := na
+        dayNo += 1
+        dayBars := 0
+        // Session levels from too long ago are forgotten.
+        int oldRows = int(array.size(rows) / REC)
+        if oldRows > 0
+            for r = oldRows - 1 to 0
+                if array.get(rows, r * REC) <= K_NY_L and dayNo - array.get(rows, r * REC + 3) > KEEP_DAYS
+                    dropRow(rows, r)
+        lastKey := key
+        lastDow := dow
+        lastMon := mon
+        dHi := na
+        dLo := na
+        aHi := na
+        aLo := na
+        aHiT := na
+        aLoT := na
+        aEnd := na
+        aDone := false
+        lHi := na
+        lLo := na
+        lHiT := na
+        lLoT := na
+        lEnd := na
+        lDone := false
+        nHi := na
+        nLo := na
+        nHiT := na
+        nLoT := na
+        nEnd := na
+        nDone := false
+
+    // This bar: the day, the week and the month so far.
+    dayBars += 1
+    dHi := na(dHi) ? high : math.max(dHi, high)
+    dLo := na(dLo) ? low : math.min(dLo, low)
+    if na(wHi) or high > wHi
+        wHi := high
+        wHiT := time
+    if na(wLo) or low < wLo
+        wLo := low
+        wLoT := time
+    if na(mHi) or high > mHi
+        mHi := high
+        mHiT := time
+    if na(mLo) or low < mLo
+        mLo := low
+        mLoT := time
+
+    // The three sessions. The first bar after a session ends puts its high and low on the list.
+    if inWindow(m, ASIA_A, ASIA_B)
+        aEnd := time + (ASIA_B - m) * 60000
+        if na(aHi) or high > aHi
+            aHi := high
+            aHiT := time
+        if na(aLo) or low < aLo
+            aLo := low
+            aLoT := time
+    else if not aDone and not na(aHi)
+        addLevel(rows, K_ASIA_H, aHi, aHiT, dayNo, ST_OPEN, 0)
+        addLevel(rows, K_ASIA_L, aLo, aLoT, dayNo, ST_OPEN, 0)
+        aDone := true
+    if inWindow(m, LON_A, LON_B)
+        lEnd := time + (LON_B - m) * 60000
+        if na(lHi) or high > lHi
+            lHi := high
+            lHiT := time
+        if na(lLo) or low < lLo
+            lLo := low
+            lLoT := time
+    else if not lDone and not na(lHi)
+        addLevel(rows, K_LON_H, lHi, lHiT, dayNo, ST_OPEN, 0)
+        addLevel(rows, K_LON_L, lLo, lLoT, dayNo, ST_OPEN, 0)
+        lDone := true
+    if inWindow(m, DAY_A, DAY_B)
+        nEnd := time + (DAY_B - m) * 60000
+        if na(nHi) or high > nHi
+            nHi := high
+            nHiT := time
+        if na(nLo) or low < nLo
+            nLo := low
+            nLoT := time
+    else if not nDone and not na(nHi)
+        addLevel(rows, K_NY_H, nHi, nHiT, dayNo, ST_OPEN, 0)
+        addLevel(rows, K_NY_L, nLo, nLoT, dayNo, ST_OPEN, 0)
+        nDone := true
+
+    // Taken: this bar trades through a level that still stood. A level only gets here after the
+    // session, week or month that made it is over, so the bars that made it never take it.
+    int liveRows = int(array.size(rows) / REC)
+    if liveRows > 0
+        for r = 0 to liveRows - 1
+            if array.get(rows, r * REC + 4) == ST_OPEN
+                float price = array.get(rows, r * REC + 1)
+                bool through = isHighKind(array.get(rows, r * REC)) ? high > price : low < price
+                if through
+                    array.set(rows, r * REC + 4, ST_TAKEN)
+
+    lastClose := close
+    lastTime := time
+
+    // The answer: the list, the sessions still running as they stand, the gaps, and the last row.
+    array.clear(answer)
+    array.concat(answer, rows)
+    if not aDone and not na(aHi)
+        addLevel(answer, K_ASIA_H, aHi, aHiT, dayNo, ST_FORMING, aEnd)
+        addLevel(answer, K_ASIA_L, aLo, aLoT, dayNo, ST_FORMING, aEnd)
+    if not lDone and not na(lHi)
+        addLevel(answer, K_LON_H, lHi, lHiT, dayNo, ST_FORMING, lEnd)
+        addLevel(answer, K_LON_L, lLo, lLoT, dayNo, ST_FORMING, lEnd)
+    if not nDone and not na(nHi)
+        addLevel(answer, K_NY_H, nHi, nHiT, dayNo, ST_FORMING, nEnd)
+        addLevel(answer, K_NY_L, nLo, nLoT, dayNo, ST_FORMING, nEnd)
+    array.concat(answer, weekGapRows)
+    array.concat(answer, dayGapRows)
+    float averageDay = na
+    if array.size(ranges) > 0
+        averageDay := array.avg(ranges)
+    addLevel(answer, K_META, averageDay, weekStart, dayNo, 0, 0)
+    answer
+
+// 30-minute bars whatever the chart shows: every session starts and ends on a half hour, so the
+// highs and lows are exact, and a few thousand of these bars reach back months.
+array<float> data = request.security(syminfo.tickerid, "30", keyLevels())
+
+// ----------------------------------------------------------------------------- Drawing
+
+bool supported = timeframe.isminutes or timeframe.isseconds
+int  prevTime  = nz(time[1], time - 60000)
+var int firstTime = time
+
+var array<line>  drawnLines  = array.new<line>()
+var array<label> drawnLabels = array.new<label>()
+var array<box>   drawnBoxes  = array.new<box>()
+var table corner = na
+
+if barstate.islast
+    // Everything is drawn again from what is measured now.
+    for oldLine in drawnLines
+        line.delete(oldLine)
+    for oldLabel in drawnLabels
+        label.delete(oldLabel)
+    for oldBox in drawnBoxes
+        box.delete(oldBox)
+    array.clear(drawnLines)
+    array.clear(drawnLabels)
+    array.clear(drawnBoxes)
+
+    int total = 0
+    if supported and not na(data)
+        total := int(array.size(data) / REC)
+    float averageDay = na
+    int weekStart = 0
+    int dayNow = 0
+    if total > 0
+        if array.get(data, (total - 1) * REC) == K_META
+            averageDay := array.get(data, (total - 1) * REC + 1)
+            weekStart := int(array.get(data, (total - 1) * REC + 2))
+            dayNow := int(array.get(data, (total - 1) * REC + 3))
+
+    // The newest finished New York session is "previous day"; a holiday can make it older than yesterday.
+    int pdAge = -1
+    int overnight = 0
+    int sessions = 0
+    if total > 0
+        for r = 0 to total - 1
+            int kind = int(array.get(data, r * REC))
+            if kind >= K_ASIA_H and kind <= K_NY_L
+                sessions += 1
+                if kind <= K_LON_L
+                    overnight += 1
+                else if stateOf(data, r, barstate.isconfirmed, time_close) != ST_FORMING
+                    int age = dayNow - int(array.get(data, r * REC + 3))
+                    if pdAge == -1 or age < pdAge
+                        pdAge := age
+
+    array<Mark>  marks     = array.new<Mark>()
+    // Earlier days' untaken highs and lows wait here: only the nearest few of each are drawn.
+    array<float> highPrice = array.new<float>()
+    array<int>   highRow   = array.new<int>()
+    array<float> lowPrice  = array.new<float>()
+    array<int>   lowRow    = array.new<int>()
+    // The nearest untaken high above price and low below it, drawn or not.
+    float  nextHigh      = na
+    float  nextLow       = na
+    string nextHighWords = ""
+    string nextLowWords  = ""
+
+    if total > 0
+        for r = 0 to total - 1
+            int kind = int(array.get(data, r * REC))
+            if kind >= K_ASIA_H and kind <= K_PML
+                float price = array.get(data, r * REC + 1)
+                int madeAt = int(array.get(data, r * REC + 2))
+                int age = dayNow - int(array.get(data, r * REC + 3))
+                int state = stateOf(data, r, barstate.isconfirmed, time_close)
+                bool untaken = state == ST_OPEN
+                bool ofSession = kind <= K_NY_L
+                bool newYork = kind == K_NY_H or kind == K_NY_L
+                // Today's set: today's Asia and London, and the newest finished New York session.
+                bool todays = ofSession and (newYork ? (state != ST_FORMING and age == pdAge) : age == 0)
+                bool earlier = ofSession and not todays and age >= 1 and age <= lookDays
+                bool weekly = kind == K_PWH or kind == K_PWL
+                bool counted = false
+                if todays
+                    counted := showToday
+                else if earlier
+                    counted := showPrev
+                else if not ofSession
+                    counted := weekly ? showWeek : showFar
+                string name = nameOf(kind, todays)
+                string dateWords = dateOf(madeAt)
+                if counted and untaken
+                    if price > close and (na(nextHigh) or price < nextHigh)
+                        nextHigh := price
+                        nextHighWords := name + dateWords
+                    if price < close and (na(nextLow) or price > nextLow)
+                        nextLow := price
+                        nextLowWords := name + dateWords
+                if counted
+                    if todays
+                        if keepTaken or state != ST_TAKEN
+                            addMark(marks, price, madeAt, name, dateWords, todayColor, 1, untaken)
+                    else if earlier
+                        if untaken
+                            if isHighKind(kind)
+                                array.push(highPrice, price)
+                                array.push(highRow, r)
+                            else
+                                array.push(lowPrice, price)
+                                array.push(lowRow, r)
+                    else if untaken
+                        bool isNear = not na(averageDay) and math.abs(price - close) <= nearDays * averageDay
+                        if weekly or isNear
+                            addMark(marks, price, madeAt, name, dateWords, weekColor, kind >= K_PMH ? 4 : (kind >= K_2WH ? 3 : 2), true)
+
+    // An untaken high is above price and an untaken low below it: the nearest highs are the lowest
+    // ones, the nearest lows the highest.
+    array<int> nearHighs = pickNearest(highPrice, perSide, true)
+    for at in nearHighs
+        int row = array.get(highRow, at)
+        int madeAt = int(array.get(data, row * REC + 2))
+        addMark(marks, array.get(highPrice, at), madeAt, nameOf(int(array.get(data, row * REC)), false), dateOf(madeAt), prevColor, 0, true)
+    array<int> nearLows = pickNearest(lowPrice, perSide, false)
+    for at in nearLows
+        int row = array.get(lowRow, at)
+        int madeAt = int(array.get(data, row * REC + 2))
+        addMark(marks, array.get(lowPrice, at), madeAt, nameOf(int(array.get(data, row * REC)), false), dateOf(madeAt), prevColor, 0, true)
+
+    // Opening gaps: the newest few of the week's, and of this week's days. Each is a faint box
+    // with its middle marked.
+    int weekShown = 0
+    int dayShown = 0
+    if total > 0
+        for r = total - 1 to 0
+            int kind = int(array.get(data, r * REC))
+            int openedAt = int(array.get(data, r * REC + 2))
+            bool ofWeek = kind == K_NWOG and weekShown < weekGapCount
+            bool ofDay = kind == K_NDOG and dayShown < dayGapCount and openedAt >= weekStart
+            if ofWeek or ofDay
+                float gapTop = array.get(data, r * REC + 1)
+                float gapBottom = array.get(data, r * REC + 3)
+                int boxFrom = math.min(math.max(openedAt, firstTime), prevTime)
+                box newBox = box.new(left = boxFrom, top = gapTop, right = time, bottom = gapBottom, border_color = color.new(gapColor, 75), border_width = 1, border_style = line.style_dotted, extend = extend.right, xloc = xloc.bar_time, bgcolor = color.new(gapColor, 92))
+                array.push(drawnBoxes, newBox)
+                array.push(marks, Mark.new((gapTop + gapBottom) / 2, openedAt, ofWeek ? "NWOG" : "NDOG", dateOf(openedAt), gapColor, 0, false, true))
+                if ofWeek
+                    weekShown += 1
+                else
+                    dayShown += 1
+
+    // The lines and their words. Two lines that are close together put their words on opposite
+    // sides, so neither line runs through the other's words.
+    array<float> levels = array.new<float>()
+    for mk in marks
+        array.push(levels, mk.price)
+    float near = math.max(na(averageDay) ? spanOf(levels) * 0.03 : averageDay * 0.04, syminfo.mintick * 8)
+    for [i, mk] in marks
+        string words = mk.name + mk.dateWords
+        bool across = fullWidth and not mk.gap
+        int lineFrom = across ? prevTime : math.min(math.max(mk.startAt, firstTime), prevTime)
+        line newLine = line.new(lineFrom, mk.price, time, mk.price, xloc = xloc.bar_time, extend = across ? extend.both : extend.right, color = mk.gap ? color.new(mk.col, 60) : mk.col, style = mk.gap ? line.style_dotted : lineStyleOf(lineStyleS), width = mk.gap ? 1 : lineWidth)
+        array.push(drawnLines, newLine)
+        if showLabels
+            string txt = labelPrice ? words + "  " + str.tostring(mk.price, format.mintick) : words
+            label newLabel = label.new(math.max(bar_index - labelBack, 0), mk.price, txt, xloc = xloc.bar_index, yloc = yloc.price, color = color.new(mk.col, 100), style = labelStyleOf(labelBack < 0, wordsAbove(i, levels, near)), textcolor = mk.col, size = labelSizeOf(labelSizeS))
+            array.push(drawnLabels, newLabel)
+        // The corner names a line the way the chart does.
+        if not mk.gap
+            if mk.price == nextHigh
+                nextHighWords := words
+            if mk.price == nextLow
+                nextLowWords := words
+
+    // The corner: the nearest untaken high and low, or a short note when the chart cannot give
+    // these levels.
+    string cornerTop = ""
+    string cornerBottom = ""
+    if not supported
+        cornerTop := "Key Levels needs a chart in minutes or hours"
+    else if total == 0
+        cornerTop := "Key Levels: waiting for data"
+    else if sessions > 0 and overnight == 0
+        cornerTop := "No overnight bars here: switch the chart to the electronic (ETH) session"
+    else if showCorner
+        cornerTop := na(nextHigh) ? "Next high: none left above price" : "Next high: " + nextHighWords + "  " + str.tostring(nextHigh, format.mintick) + "  (" + str.tostring(nextHigh - close, format.mintick) + " away)"
+        cornerBottom := na(nextLow) ? "Next low: none left below price" : "Next low: " + nextLowWords + "  " + str.tostring(nextLow, format.mintick) + "  (" + str.tostring(close - nextLow, format.mintick) + " away)"
+    if cornerTop != ""
+        if na(corner)
+            corner := table.new(position.top_right, 1, 2)
+        table.cell(corner, 0, 0, cornerTop, text_color = color.new(chart.fg_color, 20), text_size = size.small, text_halign = text.align_right)
+        table.cell(corner, 0, 1, cornerBottom, text_color = color.new(chart.fg_color, 20), text_size = size.small, text_halign = text.align_right)
+    else if not na(corner)
+        table.delete(corner)
+        corner := na

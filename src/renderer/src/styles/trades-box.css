@@ -1,0 +1,411 @@
+/*
+ * The quick box (trades/box/, DAY.md 5.6) and the fact sheet (trades/facts/). Shared pieces and
+ * tokens are in trades.css; this file adds only what these draw.
+ *
+ * The box is the hotkey's panel and nothing else: the words in the note font, as on a note, and
+ * under them at most ONE line, which is empty until there is something to say. Nothing here
+ * loops. Cursors come from the app's family (feel.css): no cursor keyword is written here.
+ */
+
+/* ------------------------------------------------------------------ the box */
+
+.capture-box {
+  min-width: 0;
+}
+.trade-capture:has(.capture-box) {
+  padding: 14px 18px 12px;
+}
+/* The panel is as wide as a thought, not as the window; it scrolls inside when the window is short. */
+.capture-card:has(.capture-box) {
+  flex: 0 1 auto;
+  width: min(640px, 100%);
+  min-height: 0;
+  overflow-y: auto;
+}
+.box-input {
+  display: block;
+  width: 100%;
+  min-height: 84px;
+  max-height: min(44vh, 360px);
+  padding: 2px 0 6px;
+  background: none;
+  border: 0;
+  outline: 0;
+  resize: none;
+  field-sizing: content;
+  overflow-x: hidden;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--note-font);
+  font-size: var(--note-size);
+  line-height: 1.5;
+  user-select: text;
+}
+.box-input::placeholder {
+  color: var(--ink-faint);
+}
+/* Saved and empty again: the line is the news, the field waits small. */
+.capture-box.has-saved .box-input {
+  min-height: 44px;
+}
+
+/* ------------------------------------------------------------------ pictures waiting */
+
+.box-shots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 2px 0 8px;
+}
+.box-shot {
+  position: relative;
+  display: block;
+}
+.box-shot .shot-image {
+  width: 58px;
+  height: 40px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+}
+.box-shot .shot-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.box-shot .shot-missing {
+  padding: 0;
+  font-size: 0;
+}
+.box-shot-remove {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--raised);
+  color: var(--ink-soft);
+}
+.box-shot-remove:hover {
+  color: var(--ink);
+}
+
+/* ------------------------------------------------------------------ the one line */
+
+.box-answer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  min-width: 0;
+  min-height: 30px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+/* Nothing to say: no rule, no room. */
+.box-answer.is-empty {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+}
+.box-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--ink-soft);
+}
+.box-status.is-saved {
+  color: var(--ink);
+  font-weight: 600;
+}
+.box-status.is-saved svg {
+  flex: none;
+  color: var(--gain-ink);
+}
+.box-status.is-note {
+  color: var(--ink);
+}
+.box-link {
+  padding: 3px 0;
+  border-radius: 4px;
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.box-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.box-quiet {
+  margin-left: auto;
+  padding: 3px 9px;
+  border-radius: 6px;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.box-quiet:hover {
+  color: var(--ink);
+  background: var(--line);
+}
+
+/* ------------------------------------------------------------------ the fact sheet */
+
+.fact-sheet {
+  min-width: 0;
+  outline: 0;
+}
+.fact-block:first-child > .section-row {
+  border-top: 0;
+}
+.fact-row {
+  align-items: center;
+}
+.fact-row > .section-label {
+  align-self: flex-start;
+  padding-top: 4px;
+}
+.chip.is-figure .chip-text {
+  font-family: var(--font-figure);
+  font-variant-numeric: tabular-nums;
+}
+.fact-accounts-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.fact-accounts-lead .chip {
+  min-width: 0;
+}
+.fact-accounts-lead .chip-text {
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+/* A phrase of the accounts line wraps as a whole when it fits on a line of its own. */
+.fact-phrase {
+  display: inline-block;
+  max-width: 100%;
+}
+.chip.is-net .chip-text {
+  font-weight: 600;
+}
+/* Worked out by the app: said in soft italic, never a control. */
+.fact-worked {
+  color: var(--ink-muted);
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+.fact-plan-line {
+  margin-right: 4px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.fact-toggle,
+.fact-add {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--ink-faint);
+}
+.fact-toggle:hover,
+.fact-add:hover {
+  color: var(--ink);
+  background: var(--line);
+}
+.fact-toggle > svg {
+  transition: transform 120ms var(--ease);
+}
+.fact-toggle.is-open > svg {
+  transform: rotate(90deg);
+}
+.fact-detail {
+  min-width: 0;
+  margin: 0 0 8px 94px;
+}
+.fact-sum {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-family: var(--font-figure);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.fact-none {
+  margin: 0;
+  padding: 6px 0;
+  color: var(--ink-faint);
+}
+.fact-add-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+  padding: 4px 0 2px;
+  border-top: 1px solid var(--line);
+}
+.fact-sheet > .fact-add-line:first-child {
+  border-top: 0;
+}
+.fact-add-word {
+  width: 84px;
+  margin-right: 6px;
+  color: var(--ink-soft);
+}
+.fact-add-detail {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+.fact-add-detail:hover {
+  color: var(--ink);
+  background: var(--line);
+}
+.fact-add-line > .fact-add-detail:first-child,
+.fact-add-word + .fact-add-detail {
+  margin-left: -7px;
+}
+
+/* Every rule with its three answers and the words that answered it. */
+.plan-list {
+  display: flex;
+  flex-direction: column;
+}
+.plan-rule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 10px;
+  padding: 4px 0;
+}
+.plan-rule-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.plan-rule-answer {
+  color: var(--ink-soft);
+}
+.plan-rule-words {
+  grid-column: 1 / -1;
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+.plan-answers {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--line);
+}
+.plan-answers button {
+  padding: 2px 8px;
+  border-radius: 6px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  white-space: nowrap;
+}
+/* Selection in Trades is drawn in ink, never in colour: an answer is not a grade. */
+.plan-answers button.is-selected {
+  background: var(--raised);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+
+/* Compare: read-only and compact. */
+.fact-sheet.is-compare .section-row {
+  min-height: 26px;
+  padding: 2px 0;
+}
+.fact-sheet.is-compare .section-label {
+  width: 68px;
+  font-size: 12px;
+}
+.fact-sheet.is-compare .chip {
+  min-height: 20px;
+  font-size: 12px;
+}
+
+/* ------------------------------------------------------------------ a chip's editor */
+
+.popover.fact-editor {
+  padding: 10px;
+}
+.fact-editor-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 188px;
+}
+.fact-editor-label {
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+.fact-editor-hint {
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+.fact-editor-body .small-button {
+  align-self: flex-end;
+  margin-top: 2px;
+}
+.fact-date {
+  height: 30px;
+  padding: 0 8px;
+  background: var(--sheet);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  outline: 0;
+  color-scheme: dark;
+}
+[data-theme='paper'] .fact-date {
+  color-scheme: light;
+}
+.fact-date:focus {
+  border-color: var(--accent);
+}
+
+/* ------------------------------------------------------------------ narrow windows */
+
+@media (max-width: 560px) {
+  .trade-capture:has(.capture-box) {
+    padding: 12px 14px 10px;
+  }
+  .fact-sheet .section-row {
+    flex-wrap: wrap;
+    gap: 2px 8px;
+  }
+  .fact-sheet .section-label {
+    width: 100%;
+    padding-top: 0;
+    font-size: 12px;
+  }
+  .fact-sheet .section-values {
+    flex: 1 1 0;
+  }
+  .fact-detail {
+    margin-left: 0;
+  }
+  .fact-add-word {
+    width: auto;
+  }
+  .plan-rule {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

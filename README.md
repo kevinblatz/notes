@@ -1,5 +1,795 @@
 # Trading Notes
 
-A spacious, always-on-top notepad for Windows that sits beside your trading chart.
+A quiet, spacious notepad for Windows that stays visible beside your chart. Click anywhere to
+write, paste a screenshot, and go back to an organised board of notes. Everything is stored on
+your computer: no account, no subscription, no AI service. One tab goes online: **News** reads
+public market pages while the app is running (see below). Nothing of
+yours is sent anywhere.
 
-The application is being built on the `claude/trading-notes-app` branch; see its pull request.
+## Install
+
+**From a build** (no tools needed): download one of the two files from the repository's
+*Releases* page on GitHub. (Every run of the *Build and test* workflow also attaches them as
+the *Trading-Notes-Windows* artifact.)
+
+| File | Use it when |
+| --- | --- |
+| `Trading-Notes-Setup-x.y.z.exe` | You want a normal install with Start menu and desktop shortcuts and an uninstaller. The installer asks whether to install just for you (the default, no administrator rights needed) or for everyone on the computer. |
+| `Trading-Notes-Portable-x.y.z.exe` | You want a single file you can run from anywhere without installing. |
+
+The app is not code-signed, so the first time you run it Windows SmartScreen may show
+"Windows protected your PC". Choose **More info**, then **Run anyway**.
+
+**From source** (Windows, Node.js 22 or newer):
+
+```bash
+npm ci
+```
+
+```bash
+npm run package:win
+```
+
+The installer and the portable app are written to `release/`.
+
+## Keeping Chrome beside the notepad
+
+Trading Notes opens on the **right half** of the screen your mouse is on, and stays on top of
+other windows. It never moves or resizes Chrome for you. To give the chart the other half:
+
+1. Click the Chrome window.
+2. Press **Win + Left arrow**. Chrome snaps to the left half.
+
+The whole chart is now visible next to your notes. (If you prefer notes on the left, choose
+*Left half* in Settings and snap Chrome with **Win + Right arrow**.)
+
+Clicking the chart gives Chrome the keyboard, as usual. The notes stay where they are, the same
+size, with any half-written note still open; they only take the keyboard when you click them or
+ask for them with the shortcut.
+
+## Everyday controls
+
+**Opening and hiding**
+
+| Do this | To |
+| --- | --- |
+| **Ctrl + Shift + Space** (from any app) | Show or hide the notes. Change it in Settings. |
+| Click the tray icon | Show or hide the notes. Right-click for a quick note, a chart snapshot, dock side, always-on-top, opacity and Quit. |
+| Close button, or Alt + F4 | Hide to the tray. Your notes are saved first. |
+| Gear, then **Quit Trading Notes** | Actually exit. |
+| **Ctrl + ,** | Open Settings: hotkeys, dock side, always on top, opacity, start with Windows, candle chime, risk calculator defaults, theme, font and size. |
+
+Hiding the notes with the shortcut, the close button or Alt + F4 gives the keyboard back to the
+app you came from, so you can keep typing in Chrome without clicking it first.
+
+**Hotkeys for trading**
+
+These work from any app, including while Chrome and your chart have the keyboard. They use
+Ctrl + Alt because Chrome already uses Ctrl + Shift + N, T, R and O, and a global hotkey would
+take those away from Chrome. Each one can be given another combination, or switched off, in
+Settings (**Ctrl + ,**) → *Hotkeys*.
+
+| Press | To |
+| --- | --- |
+| **Ctrl + Alt + N** | **Quick note.** A slim one-line strip opens at the top of the notes. Type and press **Enter**: the line goes into today's session log as `10:32:14 — your text` (your local time, 24-hour). **Esc** cancels and writes nothing. Either way the keyboard goes back to where it was: hidden notes hide again, and if Chrome had the keyboard, Chrome gets it back. A note you were writing stays exactly as it was, with the caret where you left it. |
+| **Ctrl + Alt + S** | **Snapshot the chart.** The TradingView page in your Chrome window is captured at full size and added to today's log as a picture, captioned with the time and the symbol and price from the tab title (`10:32:14 · ES1! 6,123.25`; just the time if the title does not show them). Only the web page is kept: Chrome's tabs, address bar and bookmarks bar, and any side panel, are cut away, while TradingView's own toolbars and watchlist stay in the picture. Where the page sits is read from the layout of the Chrome window as Windows reports it, and matched to the part of the window the picture shows; the app never presses keys or clicks in Chrome. If that cannot be worked out (for example with two pages side by side in Chrome's split view or the developer tools docked wide beside the page, with the Chrome window completely covered by other windows, or when the picture Windows gives is not the size the window's layout says), the whole Chrome window is kept, tabs and all, as before. The notes do not take the keyboard. Without a TradingView window, the screen under the pointer is captured instead, minus the notes when they are docked beside the chart. A short message confirms it (or, while the notes are hidden, the tray icon's tooltip shows *Last chart snapshot*); if capturing is not possible, the message says so. TradingView's own **Ctrl + Shift + S**, pressed on the TradingView tab, still copies a picture of the chart alone. |
+| **Ctrl + Alt + R** | **Risk calculator.** Pick MES, ES, MNQ or NQ, type the dollars you are willing to lose and the stop distance in points (or ticks: the *pts / ticks* toggle), or type an entry and a stop price to fill the distance. It shows the number of contracts (risk ÷ (stop × point value), rounded down), what that size really risks, and the risk per contract; if not even one contract fits it says *Stop too wide for this risk*. A stop between ticks is rounded up to the next tick. **Enter** copies the contract count to the clipboard and closes; **Esc** closes. The keyboard goes back as for a quick note. The dollar risk, the unit and the instrument are remembered. It only does the arithmetic: it never places or suggests an order. |
+| **Ctrl + Alt + T** | **Candle timer.** Shows or hides a small countdown in the title bar to the next candle close, for example `5m 2:13`. Click it to choose 1, 5 or 15 minutes or 1 hour (remembered; 5 minutes at first), to turn the chime off, or to hide it. Candles close on the minute boundaries of your computer's clock (1-hour candles on the hour). The last 10 seconds show in teal; at the close there is a short soft chime and a brief pulse (no pulse with Reduced motion). It keeps time while the notes are hidden or minimised. Off at first; nothing runs while it is off. |
+| **Ctrl + Alt + O** | **See-through on/off.** Switch between solid and the see-through opacity you chose last (70 % until you choose one). The keyboard stays where it is. |
+| **Ctrl + Alt + L** | **Open today's log.** Shows the notes, ready to type at the end of today's session log. If the quick note strip is open with text in it, that line is added to the log first. |
+| **Ctrl + Alt + J** | **Log a trade.** The trade box opens at the top of the notes: type what happened, messy is fine, and press **Enter** to save it to the trade journal (**Shift + Enter** for a new line). What you type is kept as you type it, so **Esc**, or hiding the notes, loses nothing: the words are still in the box next time. When the **Trades** tab is already in front, the caret goes into the box at the top of the Log instead. Afterwards the keyboard goes back to where it was, as for a quick note. |
+
+*Today's session log* is one ordinary note per day, titled like *Session log · Wed 25 Nov* and
+placed at the top of the board the first time you use it that day. Its lines are normal
+paragraphs: searchable, editable and movable like any note. Delete it and the next quick note
+starts a new one. If the log is open in the editor when a quick note or snapshot arrives, it is
+added right there, below what you are typing.
+
+On some keyboard layouts (German, French, Polish and others) **Ctrl + Alt** is the same as
+**AltGr**, so Ctrl + Alt + a letter may be a key you type characters with. If a hotkey types a
+character instead of doing its job, or takes a character you need, give it another combination
+in Settings. When Windows or another app already owns a combination, Settings says so and the
+hotkey keeps the combination it had.
+
+**Writing**
+
+| Do this | To |
+| --- | --- |
+| Click empty space on the board | Start a note right there: between two notes, beside one, or at the end. |
+| **Ctrl + N** | Start a note at the end without the mouse. |
+| Click a note | Open it for editing, with the caret where you clicked. |
+| **Enter** | New paragraph. |
+| **Ctrl + Enter**, *Log note*, *Back*, or **Esc** | Return to the board. The note is kept either way. |
+| **Ctrl + V** | Paste text, or a screenshot you just took (Win + Shift + S). |
+| **Ctrl + Shift + V** | Paste as plain text. |
+| Drag an image file in | Onto empty board space: a new image note there. Into an open note: at that spot. |
+| Select text | A small bar appears for bold, italic, underline, strikethrough, colour, highlight and links. |
+| Bar under the note | Paragraph style, font, size, Draw, Organize, lists, checklists, link, add image, undo and redo. The small arrow on its edge folds it away. |
+| **Organize** (the wand beside Draw), or **Ctrl + Shift + O** | Fix the spelling, grammar and punctuation of the whole note, and put back together a thought that strayed off and came back. See *Organize and spelling* below. |
+| Right-click an underlined word | Pick one of up to four suggestions, or *Add to dictionary*. |
+| Click an image, drag its corner | Resize it (the proportions are kept). Type under it to add a caption. |
+| Type a long title or caption | It wraps onto as many lines as it needs, so all of it stays readable in a narrow window (on the board too). It is still one line of text: **Enter** in the title goes on to the note text (so does **↓** on the title's last line), **Enter** in a caption goes back to the note text, and a pasted line break becomes a space. **Ctrl + Z** there takes back only what was typed or pasted there, never the note text. |
+| **Ctrl + click** a link while editing | Open it in your browser. On the board a plain click opens it. |
+| *Add tag*, under the note | Label the note (Rules, Setups and Journal are suggested; any word works). Find can filter by tag. |
+
+Notes save themselves as you type (within about half a second). *Log note* is just the way back to the board; it is not the
+only thing that saves. A new note you leave completely empty is thrown away; a note with only a
+screenshot is kept.
+
+**Organize and spelling**
+
+Notes are checked by the app's own spelling checker. It works offline and knows how traders
+write. A misspelled word gets a soft wavy underline once you have finished typing it (in the
+note, its title, image captions, tags and the quick note strip). Never underlined:
+
+- ICT and trading terms: NWOG, NDOG, FVG, IFVG, BISI, SIBI, BPR, OB, BB, MB, RB, VI, OTE, SMT, MSS,
+  BOS, CHoCH, CISD, CE, MT, POI, PD array, IDM, ITH/ITL, STH/STL, LTH/LTL, SFP, LV, RDRB, IB, DR/IDR,
+  RTO, MSB, IOFED, LOKZ/NYKZ, ORG, PDH, PDL, PWH, PWL, PDA, EQH, EQL, ERL, IRL, DOL, HTF, LTF, SSL,
+  BSL, ADR, AMD, PO3, CBDR, IPDA, MMXM, MMBM, MMSM, SB, KZ, FOMC, CPI, NFP, PPI, VWAP, RTH, ETH, DXY,
+  SPX, ES, NQ, MES, MNQ, YM, RTY and more, with their plurals and possessives (FVGs, IFVG's), and
+  words like killzone, Judas swing, turtle soup, unicorn, silver bullet, displacement, rebalance,
+  premarket, backtest, journaling, fakeout, rangebound; platforms and prop firms (TradingView,
+  Tradovate, NinjaTrader, Topstep, Rithmic, Bookmap).
+- Trader's and texting shorthand, left exactly as typed: acct, avg, max, vol, prev, liq, cont, mkt,
+  pos, qty, approx, sec, vid, lon, ldn, eod, eval, r:r, lol, tho, tbh, ngl, rn, bro, rekt and more.
+- Correct British spellings (colour, behaviour, realised, analysed, centre, travelled, grey).
+- Numbers, prices ($500, -$120, 6,123.25), times (9:30, 09:31:05, 10am), percentages,
+  timeframes and R multiples (5m, 4H, M15, +2R), tickers (ES1!), web addresses and emails, text
+  in a link or in code.
+- Acronyms of two to six capitals, words with a capital inside (TradingView), a capitalised name
+  in the middle of a sentence (Powell), and the words you added to your dictionary.
+
+| Do this | To |
+| --- | --- |
+| Right-click an underlined word | See up to four suggestions at the top of the menu. Click one to replace the word (one **Ctrl + Z** puts it back). **Add to dictionary** means the word is never underlined or changed again. |
+| **Organize** (the wand beside Draw in the bar under the note), or **Ctrl + Shift + O** | Fix the whole note in one go, and regroup thoughts that strayed. The shortcut also works while the formatting bar is folded away. A message says what was done (*Organized: 25 fixes, 1 thought regrouped*, *Fixed 6 words*, or *Already tidy*); the words that changed glow for a moment. |
+| **Ctrl + Z** right after, or *Undo* in the message | Put the note back exactly as it was, title included. **Ctrl + Y** does it again. |
+| Settings (**Ctrl + ,**) → *Spelling* | Switch the underlines off or on, and see or remove the words you added. |
+
+What Organize does, all on your computer (it is a set of fixed rules, not an AI service). It is
+deliberately light: your note keeps its wording and its shape, it is only fixed and, where a
+thought wandered off and came back, put back together.
+
+1. **Fixes words** it is sure about, in the text and in picture captions: displacment →
+   displacement, imapatient → impatient, tommorow → tomorrow; dont → don't, im → I'm, thats →
+   that's, a lone i → I; day and month names (friday → Friday, november → November; *may*,
+   *march*, *wed*, *sat* and *sun* only as dates: "may 5th" → "May 5th", "in march" → "in
+   March", never "the trade I'm in may run"); trading terms in their usual form (fvg → FVG, ifvgs → IFVGs, nwog → NWOG,
+   choch → CHoCH, ce → CE, asia → Asia, +2r → +2R); a few shorthands (bc and b/c → because, w/ →
+   with, w/o → without, tmrw → tomorrow, b4 → before). A short code that is also a word (am, es,
+   ob, org, mt ...) is only written as a term in a sentence about the market: "ny am killzone"
+   becomes "NY AM killzone", "I am late" stays. A word of four letters or fewer is only changed
+   when two letters were swapped (lnog → long), and a word made of known parts (backtest,
+   rewatched, journaling) is kept, so shorthand like avg, vol or eval is never turned into
+   another word. A word it is not sure about stays as you typed it, still underlined. Bold,
+   links, highlights and colours are kept.
+2. **Fixes grammar slips** where there is no doubt: "re entered" → "re-entered", "to early" →
+   "too early" (also too nervous, too tired, too scared ...), "should of waited" → "should have
+   waited", "its not" → "it's not" (only before words that can never follow *its*: "its just",
+   "its a", "its been", "its hard to"; "its range" and "its wild swings" stay), "don't want to
+   loose" → "lose", "a IFVG" → "an IFVG" (before
+   a code that starts with A, E, I or O), "new york" → "New York", "the the" → "the".
+3. **Fixes punctuation**: a capital at the start of each sentence (a code there in its own
+   capitals: "es was slow" → "ES was slow"), single spaces, no doubled commas, no space before a
+   comma or full stop, a full stop at the end of a sentence that has none, and a colon after a
+   label ("lesson dont chase the first push wait for mss" → "Lesson: don't chase the first push,
+   wait for MSS"). A long sentence typed without any punctuation (20 words or more) is split,
+   carefully: only before words like *then*, *but* or *so*, or after *lol*, where both parts are
+   at least five words long, never after a word like *at* or *and* and never inside an *if ...
+   then*; a trade's levels in it get commas ("in the IFVG, stop 6096, TP 6130, got stopped out").
+   Headings, list items, short labels and session log lines get no full stop.
+4. **Puts a stray thought back.** When your writing leaves a thought for a sentence or two and
+   comes back to it, the stray moves out of the way, as a paragraph of its own after the one you
+   came back in. This only happens close by, and only when you clearly came back: with *anyway*,
+   *back to ...*, or by naming the same level again, in its code or in words (*NWOG* and *new
+   week opening gap*, *FVG* and *fair value gap*, *BSL* and *buy side liquidity*, *PDH* and
+   *previous day high* are the same level), and then only when the stray has nothing to do
+   with the market, like "ugh my neighbor is drilling again". A story told in order (trade,
+   how you felt, the next trade) is never taken apart, and your paragraphs stay as they are. No
+   headings or bullets are added.
+
+For example, *"nwog at 6120 was the draw ... ugh my neighbor is drilling again cant focus. anyway i
+was bullish bias from premarket bc pdh 6135 unswept. took long at 6104 in the ifvg stop 6096 tp
+6130 got stopped out first time lol felt fomo and re entered to early. second entry worked +2r.
+lesson dont chase the first push wait for mss ..."* becomes *"NWOG at 6120 was the draw ... Anyway
+I was bullish bias from premarket because PDH 6135 unswept. Took long at 6104 in the IFVG, stop
+6096, TP 6130, got stopped out first time lol. Felt FOMO and re-entered too early. Second entry
+worked +2R. Lesson: don't chase the first push, wait for MSS ..."*, with *"Ugh my neighbor is
+drilling again can't focus."* as a paragraph of its own under it.
+
+Never moved and never merged: your own headings, lists, checklists, quotes and code (their text
+is fixed, nothing else), pictures and drawings, session log lines (`09:31:05 — London high
+taken` stays one line per entry, in time order), lines you broke with Shift + Enter, and a line
+that is only a label (*Lessons:*) together with the lines under it, up to the next blank line.
+A stray is only moved between these, and never past a paragraph that starts a new day
+(*Tuesday ...*, *Nov 25 ...*). Organizing an organized note changes nothing.
+
+The word list (about 77,000 English words) loads in the background the first time a note opens;
+until it is in, nothing is underlined. Chromium's own spelling checker is switched off, so it
+never underlines trading terms and never downloads dictionaries.
+
+**Arranging**
+
+| Do this | To |
+| --- | --- |
+| Hover a note, drag the grip handle | Move it. The other notes move aside and show where it will land before you let go. |
+| Drop in the middle of a row | Place it above or below that row. |
+| Drop at the left or right edge | Put two notes side by side. A row holds at most two: if it is already full, the note that no longer fits moves to its own row next to the pair. Nothing is ever replaced or merged. |
+| **Alt + Arrow keys** on a focused note | The same moves from the keyboard (Tab reaches each note). |
+| **Ctrl + Z** on the board, or *Undo* in the message | Undo the last move or delete. |
+| **Delete** on a focused note | Move it to Trash. |
+| Gear, then **Trash** | Get a deleted note back (*Restore* puts it where it was), or delete it for good. Nothing leaves Trash by itself. |
+
+When the window is narrow, a side-by-side pair is shown stacked; it goes back to side by side
+when the window is wide enough again.
+
+**Finding**
+
+| Do this | To |
+| --- | --- |
+| **Ctrl + K**, or gear then *Find notes* | Search titles, text, image captions and tags. Enter shows the note on the board; Ctrl + Enter opens it. |
+| Hover a note, click the pin | Pin it. Pinning adds it to the pinned list; the note does not move. |
+| Gear then *Pinned notes* | Jump to a pinned note, or drag to reorder the list. |
+
+Search looks at the words you typed. It does not read text inside screenshots.
+
+**When a note was written.** Every note carries two tiny stamps at its foot, on the board and
+under the tags when it is open: **Created**, when it was first written down, and **Edited**, when
+its words, title, tags or a ticked box last changed (collapsing, pinning or moving a note is not
+an edit). They read the way your computer's clock does, for example `Created Tue Dec 8, 9:41 AM`
+and `Edited Wed Dec 9, 2:15 PM`; a year other than this one is said, and a note that was never
+changed shows Created alone. Hover a stamp for the moment to the second.
+
+**The daily banner.** At 8:30 AM Chicago, every day, a big banner comes up across the top of the
+screen your pointer is on, above every other window:
+
+> **If you’re not patient, you’ll never make it.**
+> Read your rules. Take a breath.
+
+It stays until you click its **X**, and then it is done until 8:30 the next morning. Nothing else
+closes it. It never takes the keyboard: it cannot be typed into at all, so a key pressed the
+moment it appears still goes to your chart, and clicking it does not pull the keyboard away
+either. Trading Notes has to be running for it (it sits in the tray; **Start with Windows** in
+Settings keeps it there). If the computer is off or asleep at 8:30, the banner comes up as soon
+as it is back that day, and quitting the app with the banner still up does not count as closing
+it. It wears the app's theme. Switch it off or on in Settings (**Ctrl + ,**) under **Daily
+banner**.
+
+**Drawing**
+
+| Do this | To |
+| --- | --- |
+| **Draw** (the brush beside Font and Size in the bar under the note), or **Ctrl + Shift + D** | Open a blank drawing sheet that covers the whole window below the title bar. The shortcut works from the text, the title or a caption, and also while the formatting bar is hidden. |
+| Draw with the mouse, a pen or a finger | Get smooth ink with slightly tapered ends that follows the pointer. A tap leaves a dot. A pen's pressure changes how thick the line is, and the pen's eraser end erases. The pointer shows as a dot the size and colour of the brush (a ring when erasing). |
+| Colour dots | Pick the ink colour: the note's text colour, then muted, red, orange, amber, green, teal, blue, violet and pink. When the dots have the keyboard, the arrow keys move between them. |
+| *Fine*, *Medium*, *Bold*, or **1**, **2**, **3** | Set the brush size. The eraser uses it too. |
+| *Eraser*, or **E** | Rub out ink. Press it again, or pick a colour, to go back to drawing. |
+| **Ctrl + Z**, then **Ctrl + Y** or **Ctrl + Shift + Z** (or *Undo* and *Redo*) | Undo and redo strokes. |
+| *Clear* | Start over. *Undo* brings it all back. |
+| **Done**, or **Ctrl + Enter** | Put the drawing in the note at the caret, the same way a pasted screenshot goes in. It is cropped to what you drew and scaled to the note: a drawing that used the whole width of the sheet fills the note's width, and a smaller sketch keeps its size relative to the sheet. Like any image it can be resized, captioned and opened larger. In the note, one **Ctrl + Z** takes it out again. If nothing was drawn, Done just closes. While the sheet is open, Ctrl + Enter finishes the drawing and does not log the note. |
+| **Cancel**, or **Esc** | Close without adding anything. If you drew something it asks *Discard this drawing?* first, with *Keep drawing* and *Discard*. Pressing Esc again keeps drawing. |
+| Point at a drawing in a note, then the pencil (**Edit drawing**) | Reopen it at the size it was drawn and keep drawing on top; the eraser works on it too. It opens on the sheet and in the colours of the theme it was drawn in, even if you have changed theme since, so it stays readable. Done replaces it in place and keeps its width and caption. Cancel leaves it as it was. If you clear it and press Done, it is removed from the note, and Ctrl + Z brings it back. |
+
+Resizing the window while the sheet is open never loses or stretches anything you drew. While the sheet is open, the title bar can still move, minimise or hide the window, and the drawing is still there when the window comes back. The menu, Find (Ctrl + K) and Settings (Ctrl + ,) wait until you are done, and Tab moves only between the sheet's own controls.
+
+**Folding away the formatting bar**
+
+| Do this | To |
+| --- | --- |
+| The small arrow tab on the top-right edge of the bar under a note (*Hide formatting*) | Fold the bar away so the note gets the room. A small tab stays at the bottom-right edge; click it (*Show formatting*) to bring the bar back. Your choice is remembered for every note and after a restart. Every keyboard shortcut, the selection bar, Ctrl + Shift + D (Draw) and Ctrl + Shift + O (Organize) keep working while the bar is hidden. |
+
+**See-through notes**
+
+If the notes cover something you need to see, such as a chart or a video you are taking notes on, make them see-through. They stay see-through while you write in them.
+
+| Do this | To |
+| --- | --- |
+| Click the drop icon next to the gear | Open the opacity control: a slider from 30 % to 100 % (the window changes as you drag it), quick choices for 50 %, 70 %, 85 % and 100 %, and a *Solid while I use it* switch. The drop shows the current state at a glance: it is full when the notes are solid, and it drains and turns teal as they become see-through. |
+| Arrow keys on the slider | Change it by 5 % per press. Page Up / Page Down change it by 10 %. Home goes to 30 %, End to 100 %. |
+| Scroll the mouse wheel over the drop | Change it by 5 % per notch (scroll up for more solid). A small readout under the drop shows the new value. You don't need to click the notes first. |
+| **Ctrl + Shift + Minus** / **Ctrl + Shift + Plus** (the = key) | Make the notes 5 % more see-through or more solid, from anywhere in the notes window. The shortcut is shown in the drop's tooltip. |
+| Right-click the tray icon, then **Opacity** | Choose 100 %, 85 %, 70 % or 50 %. A value you set in between is listed too, with a check mark. |
+| Settings (**Ctrl + ,**), *Window* section | The same slider and *Solid while I use it* switch. |
+
+The value is saved when you stop adjusting and is kept across restarts. See-through notes open see-through, without flashing solid first. The lowest setting is 30 %, so the notes never get lost on the screen.
+
+*Solid while I use it* is off by default. Turn it on if you want the notes see-through only while you are not using them. They then turn fully solid while the pointer is over them or you are typing in them, and fade back to your chosen opacity shortly after the pointer leaves and you click back into another window. Brushing past the edge of the window does not make them flicker. While you adjust the opacity, the notes show exactly the value you are choosing, even with this switch on.
+
+Changing the opacity never takes the keyboard away from your chart and never changes which window is on top. With Reduced motion the change is instant; otherwise it is a short fade.
+
+**Under the pointer**
+
+The green line that used to follow the pointer over empty board space is gone, and nothing replaces it. The pointer itself now shows what a click will do. These pointers are the app's own, drawn to match the theme (Charcoal, Midnight or Paper) and sharp at 100 to 200 % display scaling. Window edges keep the normal Windows resize pointers, and the title bar and scrollbars show the normal Windows arrow.
+
+| Pointer | Where | Means |
+| --- | --- | --- |
+| Pen nib (teal) | Empty board space | Click to start a note right there: between two notes, beside one, or at the end. |
+| Nib with a drop of ink | While the mouse button is held down on empty space | The pen is touching the page. Move away more than a few pixels before letting go and nothing is written. |
+| Pointing hand | A note's sheet, its title and tags; buttons and links | Click to open or press. |
+| I-beam | A note's text on the board; the note text, title and other text fields in the editor | Click to put the caret exactly there. |
+| Open hand / closed hand | A note's grip handle / while carrying a note (anywhere on screen) | Drag to move the note. |
+| Magnifier + / − | Images in notes and in the image preview | Zoom in or out. When zoomed in, the open and closed hand pan the image. |
+| Arrow | Everywhere else | |
+
+The app's pointers are always the standard size. If you have made the Windows mouse pointer larger or changed its colour (Settings → Accessibility → Mouse pointer and touch), that setting applies only to the window edges, the title bar and the scrollbars.
+
+**Small touches** (all turn off with Settings (**Ctrl + ,**) → *Motion* → *Reduced*; *Follow Windows* uses the Windows animation setting):
+
+- Clicking empty space leaves a quick drop of ink where you clicked, and the new note opens outward from that point.
+- Buttons give slightly when pressed and spring back when you let go. A press that starts right at the edge of a button still counts.
+- Ticking a checklist item makes the box spring and a small ring spread around it; the item's text fades and a line fades in through it. Items that are not done carry no strike, so copying a checklist into another app keeps them plain.
+- Pinning a note gives the pin a small "pushed in" pop. Unpinning doesn't.
+
+Nothing keeps moving afterwards: each effect stops by itself within about half a second.
+
+## The trade journal (the Trades tab)
+
+The title bar has two tabs, **Notes** and **Trades** (**Ctrl + 1** and **Ctrl + 2**). Trades is
+your journal, built around the trading day: a month of days with what each one made, a day with
+its trades in order, and a page for each trade. Everything in it stays on this computer.
+
+**Logging a day (about a minute)**
+
+1. In Tradesyncer, open **Orders history** and export it. The file (`orders_history_1.csv`) holds
+   every account the copier trades and lands in your Downloads folder.
+2. Open **Trades**. The journal notices the new file in Downloads and offers it ("New in
+   Downloads: orders_history_1.csv · Import · Not now"). You can also drop the file anywhere on
+   the Trades tab, or use **⋯ → Import trades…**.
+3. Look over the review: the day's money, each account's own total, every trade. The first time,
+   the file's accounts are new: give them short names ("Eval 1") and press **Import** (**Enter**).
+4. The day's page opens with the keyboard in the box. Tell it about the day, trade by trade or all
+   at once, as fast and messy as you like, and press **Enter** (**Shift + Enter** for a new line).
+   Each part of what you wrote goes onto the trade it is about. A trade the file did not have is
+   made from your words. One line says what happened, with **Undo**.
+5. Paste your morning charts and plan under **Before the open**. Then paste the day's TradingView
+   screenshot under it (**Ctrl + V**, drop, or choose a file): the journal reads the chart's own
+   price and time labels and draws every trade on its candles, numbered like the cards.
+
+Good to know:
+
+- Tradesyncer exports **100 orders at a time**, newest first. With four accounts that is about
+  eight trades. On a busier day the review tells you from what time the file is complete: export
+  the next page too and drop both files together. Or filter Tradesyncer to your lead account
+  before exporting: about 33 trades fit, and you tick the copy accounts in the review.
+- The file has no commissions. **Journal setup → You → Fees per contract, per side** makes the
+  imported money after fees; until then it says "before fees".
+- The same file twice changes nothing. One **Undo** takes back a whole import, and one **Undo**
+  takes back a write-up that was placed.
+- Your words never change a number that came from the file, and a word like "worked" never turns
+  a trade whose numbers lost into a win.
+- The journal runs on your computer's clock (the time on your chart). Sessions and killzones keep
+  their New York hours. A journal started on New York time asks once whether to switch.
+- Looking in Downloads means reading the first line of `.csv` files from the last two days on
+  this computer, to see whether one is an export. Nothing leaves the computer.
+
+**The Calendar** opens first: each day's money, large and coloured, its trades and wins and
+losses, and a star when a trade that day is starred. Each week's total sits on the right, and the
+month's total at the top. Click a day (or **Enter**) to open it.
+
+**The day's chart**: once read, each trade sits on its candles the way TradingView's long / short
+position tool draws one: the target and stop zones, the entry, the exit, and its tags (In, Out with
+the money, Stop, Target). Point at a trade to light its card; click it to open the trade. The line
+under the chart says what was read ("7,348 to 7,426 · 8:12 to 11:08 · chart clock UTC−6 · 11 of 11
+trades on their candles"). The picture itself is never changed. A chart it cannot read for sure is
+kept as a picture, with one line saying why and **Set the scales by hand** (drag two lines onto two
+price labels and two onto two time labels, type what they say). **Adjust** and **Remove** sit under
+every chart; a second chart (a 5-minute and a 1-minute) can be added.
+
+**A day's page**: the day's money and its accounts (click "on 4 accounts" for each one), the box,
+before the open, the day's chart, then every trade as a numbered card: time, long or short, size
+and accounts ("8 MES × 4"), in and out, points, money, a **W** / **L** / flat mark, a star, and the
+start of what you wrote with its key words marked. "Go through them" walks the trades that have no
+notes yet: type a line, **Enter** saves it and opens the next. **‹ ›** (or **Alt + ← / →**) go to
+the days before and after. An old "several trades" entry offers **Split this into its trades**.
+
+**A trade's page**: the trade drawn on the day's chart (or its own pictures), large, with real zoom: the wheel zooms where you point, drag to
+move, double-click to go close or back, **+ − 0**, **Fit**, **1:1** and **Full window**. Beside it
+the money with its mark, points and R, side and size, in and out with their times and how long it
+was held, stop and target, session and killzone, and the accounts (click for each account's
+numbers). Click any number to change it. Under it: **Name this trade** (a few words), your
+**Confluences** and **Setup** as chips you tick on and off (**+** adds a new one to your list),
+**More** for state of mind and mistakes, and **What I wrote** with the key words marked: click a
+marked word to see how the trades with it did, and **Show them**. **S** stars the trade; **‹ ›**
+(**Alt + ← / →**) step through the day.
+
+**Trades** lists every trade by day, each day with its money. Your tags sit above the list as
+chips: pick several (say "London sweep", "IFVG" and "CISD") to see only the trades that have all of
+them, and what they made. Search, **Filter**, table or pictures, and **⋯** for saved views, columns
+and CSV export.
+
+**The quick box** (**Ctrl + Alt + J** from the chart) is for a thought while trading: type it and
+press **Enter**. It is saved to today ("Saved to today · Open the day"); when the day's file comes
+in, the trade it belongs to gets its numbers and keeps your words.
+
+**Study** shows your **Starred** trades on top, each on its own, so the ones you want to see again
+are one click away. Below, Study replays trades one at a time: the day's chart cut at the entry
+candle (nothing after it shows) and what you saw, then whether you would take it again, and only
+then the result, drawn on the chart.
+
+**Stats** has four pages: Overview, Edge, Process and Accounts. Every figure comes from your own
+trades and says how many it rests on; under 10 trades it says "Too few trades to say". On **Edge**,
+**Break my results down by** splits your results by one thing (session, killzone, hour, setup,
+confluence, **confluences together**, long or short, starred, your names for trades, state of mind,
+mistake, account): each row is the trades that share it and what they made. Any row opens those
+trades.
+
+**Journal setup** (the gear menu, or **⋯** in Trades): your accounts (with the names the copier
+uses), groups for the copier, your lists of setups, confluences, states of mind and mistakes
+("also written as" teaches the journal your own spellings), **You** (what to call you, **My
+clock**, fees per contract per side, my usual stop), your sessions and killzones, and **Track my
+rules** (off: the plan and its rules are shown nowhere). Trash, Undo and Backup cover your trades
+and days as well as your notes.
+
+**Notes and trades:** a note's menu has **Log as a trade**; **Find** (**Ctrl + K**) has a Trades
+tab. On the Notes board, **Compact cards** (Settings, on by default) shows each note without its
+empty lines and cuts a long one with a fade until you open it.
+
+## The News tab and the chart
+
+**News** (the third tab, Ctrl+3) is one page for the market, and the news comes first: the
+stories that matter most, then everything as it comes in. The calendar, the session levels, the
+lean and the prices sit in a column beside the news (under it in a narrow window, where a row of
+links jumps to each). The page keeps itself up to date in the background, so it is already filled
+in when you open it.
+
+**The news**
+
+- **Top stories.** The five that matter most right now. A story that several sources carry is
+  listed once and counts for more. The ranking weighs what usually moves index futures (the Fed,
+  inflation, jobs, geopolitics, trade, oil…), a place on a front page, and how fresh the story
+  is; a second story on one subject counts for less, and a story whose title names no market
+  subject is not one of the five. Once a high-impact US release is out, a story written before
+  it that was waiting for it ("investors await the Fed decision") is old news and leaves the
+  five, and so does a wire's bare line of figures (those are under Just out as numbers).
+- **Latest.** Every story of the last two hours, newest first: the wires' one-line drops, a
+  stock running before the open or after the close, what is happening overseas, technology.
+  Older news is folded away under it, one fold each for **2 to 6 hours ago**, **6 to 12 hours
+  ago**, **12 to 24 hours ago** and **Over a day ago**; a click opens a fold.
+- **A headline opens in place.** Click one and it unfolds: a paragraph or two of the story in
+  its source's own words (when the source sent only a headline, another source's words for the
+  same story, saying whose); **What it touches**, a line on what a story on that subject usually
+  bears on (rates and yields, the dollar, oil, chip makers, ES or NQ…); **Also carried by**, the
+  other sources that have it, each with its own title and time; a button that opens the article
+  in your browser; and when it came out, to the second, Chicago time.
+- **Sections.** All, Markets, Stocks, World, Tech and Energy. A chip shows how many stories came
+  in since you last looked, and the page remembers the one you left it on. **Find in the news**
+  searches every story; **Big only** hides the small ones.
+- **Where it comes from.** 39 public feeds, read directly: two fast wires (investingLive and
+  FinancialJuice); the Federal Reserve; Bloomberg, the Wall Street Journal, MarketWatch and the
+  BBC; Seeking Alpha and Benzinga for single stocks; Al Jazeera, DW and France 24 for the world;
+  TechCrunch, The Verge, Ars Technica, Wired, MIT Technology Review, BleepingComputer, Schneier
+  on Security and The Quantum Insider for technology; OilPrice.com; and Google News pages and
+  searches (business, top stories, world, technology, the stock market, the Fed, the day's
+  biggest movers, markets in Asia and Europe, quantum computing and post-quantum cryptography,
+  AI chips, oil), from which only well-known outlets are kept. Posts on X (Twitter) are not
+  read, because its feed costs money; the wires carry the same headline drops within seconds.
+- **The words are the publishers' own.** What you read under a headline is what its source sent.
+  "What it touches" is a fixed line per subject, written into the app. No AI service writes or
+  summarises anything, and nothing is sent to one.
+
+**At the top and beside the news**
+
+- **The clock.** The date, Chicago time to the second, and where the day is (Asia session, London
+  session, New York morning, the daily break…), with when the page last heard from a source.
+- **Just out.** For 45 minutes after a high-impact US release, the release sits at the top with
+  the headline that carries its result. A Federal Reserve rate decision is read from the Fed's
+  own statement and written in plain words ("Fed holds rates at 3.75%–4.00%"), with the
+  statement's sentence under it. Under the headline are the numbers as the wire gave them in
+  the minutes around the release: each US figure's actual, forecast and previous value (up to
+  six, the release's own first, the Fed's projections in the order of the years). The headline
+  that leads here is not repeated among the five.
+  A press conference or a speech does not push a release out before its 45 minutes are over:
+  the decision and its numbers stay up while the chair starts to speak, then the press
+  conference leads with the strongest headline since it began.
+- **Next release.** The next high-impact US number, with a countdown.
+- **Today.** The Forex Factory calendar for the day (every US release, and other countries'
+  high-impact ones), the high-impact releases left this week, and dates worth knowing: the
+  contract roll, market holidays and early closes, and "flat by 3:45 PM" for the Lucid accounts
+  in the last hour and a half.
+- **Session levels.** PDH and PDL, Asia High and Low, London High and Low for the contract you
+  picked (**MES** or **MNQ**): the price, when it was made, and whether it has been taken since.
+- **The lean.** Bullish, Bearish or Mixed for that contract, with every reason written out: the
+  index against yesterday's close; price against yesterday's range and the London and Asia
+  ranges (above, below, inside, or took one side and came back); VIX; the 10-year yield; the
+  dollar. Things to be careful about sit on their own lines: a high-impact release within 90
+  minutes or just out, MES and MNQ disagreeing, VIX at 25 or more, old prices, a closed market.
+  It is a short list of fixed rules that you can read. It is not a prediction, there are no
+  percentages, and no AI is involved.
+- **Prices.** Crude oil, large, then MES, MNQ, VIX, the 10-year yield, the dollar and gold: the
+  last price, the change since yesterday's close, a small line of the day and the price's age.
+  They are delayed (see the end of this section), which is why they sit below the calendar and
+  the levels and not at the top of the page.
+
+**Chart** (top of the News tab) opens the chart's page: candles from yesterday's day session
+until now with the six session levels drawn across, a ring where a level was taken, and the
+levels as a list in price order with the last price in its place. **MES / MNQ** switches the
+contract. **Back**, at the top left, returns to the news; so do Esc and the X.
+
+Under the chart is the **Breakdown**: what the bars say, in words, as of their last minute. It
+measures and does not forecast.
+
+- **Where price is.** The last price and the part of the day, then the nearest highs above and
+  lows below that nothing has traded through yet: today's levels, earlier days' Asia, London and
+  New York sessions (as far back as the one-minute bars go, about five trading days), this
+  week's and last week's.
+- **Session highs and lows.** Each level with what happened at it: swept (when it was taken, how
+  far price ran through it, since when it is back inside, and how many finished five-minute bars
+  closed beyond it), still beyond, holding, or still forming. Taken means traded through, not
+  touched.
+- **The week.** Its range so far and where price is in it, with the midpoint; the week's open;
+  the weekend gap and when price traded back to last week's close; last week's high and low.
+- **Opening prices.** 5:00 PM, midnight New York and 8:30 AM, each only when the feed has the bar
+  of that exact minute. One it does not have is left out, and the page says so; it is never
+  estimated.
+- **Range.** Today's range so far against the usual day: the average of the last full trading
+  days, a holiday's short day left out.
+- **MES and MNQ.** The other index held against its own levels through the same minute: the
+  levels both took, the ones only one took, and the ones neither did.
+
+**Copy as text** puts the breakdown on the clipboard as plain text, to paste into a note.
+
+**The same six lines on your TradingView chart.** No app can draw on a TradingView chart, so the
+lines get there as an indicator that you add once. The chart's page has two buttons under
+**TradingView indicators**. **Today's levels** copies the first one, Session Map:
+
+1. Copy the code.
+2. In TradingView open **Pine Editor**, replace what is there with the code, and choose **Add to
+   chart**.
+3. Save it as Session Map. The chart has to show the overnight session (ETH), or Asia and London
+   have no bars.
+
+From then on your chart is marked every day without a click. The indicator reads whatever symbol
+the chart shows, so switching the chart from MES to MNQ redraws it. To hide or show the lines,
+click the eye beside **Session Map** on the chart. The name of each line sits in the empty space
+to the right of the newest candle and moves along with it, so it never covers a candle; two lines
+that are close together put their names on opposite sides. Its settings hold the three time
+windows, the look of the lines, where the names sit and the price tags on the scale.
+
+**The week's draws on your TradingView chart.** **Key levels** copies a second indicator, Key
+Levels. Add it the same way and save it under that name. It marks the highs and lows price has
+not traded through yet, the ones it is likely to be drawn to:
+
+- today's Asia and London highs and lows and PDH and PDL, in Session Map's colour;
+- earlier days' Asia, London and New York highs and lows, up to five trading days back, in a
+  second colour and each with its date ("Asia High 12/8"): the nearest three above price and the
+  nearest three below;
+- last week's high and low (PWH, PWL) and, when price is within one average day's range of them,
+  the high and low of the week before (2W High, 2W Low) and of last month (PMH, PML);
+- the opening gaps: the newest two of the week (NWOG, from Friday's 4:00 PM close to Sunday's
+  5:00 PM open) and today's (NDOG), each a faint box with its middle marked.
+
+A level leaves the chart the moment price trades through it, so what is left is what is still
+there to be taken. Two levels at one price share a line and say both names ("PWH + PDH 12/4").
+The corner names the nearest untaken high above price and the nearest untaken low below it, with
+the distance, also when that level is too far away to be drawn. The date beside a level is its
+trading day: Monday evening's Asia session belongs to Tuesday. From 4:00 PM, and through the
+weekend, PDH and PDL are those of the session that just ended. Last week's and last month's
+levels are only given once the whole week or month is in the chart's data.
+
+Its settings change how many days back it looks, how many earlier levels it keeps each side, what
+counts as near, how many gaps it shows, the form of the date, and whether today's levels stay on
+the chart after they are taken. With Session Map on the same chart, switch **Today** off in Key
+Levels, or those six lines are drawn twice. Key Levels measures on 30-minute bars whatever the
+chart shows; every session starts and ends on a half hour, so the prices are exact.
+
+**How the levels are measured.** Every time is Chicago time and follows daylight saving. The
+trading day starts at 5:00 PM, when CME reopens. Previous day is yesterday's day session (8:30 AM
+to 4:00 PM; the market is shut from 4:00 to 5:00, so "8:30 to 5:00" is the same thing), Asia is
+7:00 to 11:00 PM, London is 1:00 to 4:00 AM. A level counts as taken when a later bar trades
+through it. Levels are measured on 1-minute bars, in the app and in the indicator, so they are
+the same on any chart timeframe.
+
+**What goes online.** Only this tab's sources, while the app is running (in front or not, so the
+page is current when you open it). The app asks three kinds of public pages and nothing else:
+
+- Forex Factory's weekly calendar, once an hour.
+- The news feeds named above. With the News tab on screen: the wires every minute, the papers
+  every two, the Google News pages every three, the world and technology desks every five and
+  the sites that publish a few pieces a day every ten. With the tab not on screen: every 5 to 30
+  minutes, by the kind of source. From 2 minutes before a high-impact US release until 20 minutes after it: the wires
+  and the Fed every 30 seconds, the papers every minute, and the Fed's statement page once when a
+  rate decision is out.
+- Yahoo Finance's chart data. With the tab on screen, or around a high-impact US release: the
+  one-minute bars of the contract you picked every minute and the other prices every three;
+  otherwise every five. For last week's
+  levels and the usual day's range, a month of hourly bars for MES and MNQ every half hour with
+  the tab on screen and every two hours without.
+
+Nothing about you, your notes or your trades is sent; the requests carry no account and no
+cookies, and nothing they return is kept on disk beyond the last answers. If a source does not
+answer, the last numbers stay with their age beside them, and the foot of the page says which
+source is quiet and why.
+
+**Prices are delayed and unofficial.** They come from a free feed that can lag by ten minutes or
+more and can change or stop without notice. They are there for context and for the lean. Your
+TradingView chart is the real one: take entries, stops and exact levels from it.
+
+## Backup and import
+
+Gear, then **Backup and import**.
+
+- **Export backup** writes one `.tnbackup` file containing every note (including Trash), every
+  screenshot at full resolution, your arrangement, pins and settings. Keep a copy somewhere
+  other than this computer.
+- **Import** first shows what the chosen file contains. Then you choose:
+  - **Add to my notes** keeps everything you have and adds the backup's notes at the bottom of
+    the board. Notes you already have are skipped; if the wording differs, the backup's version
+    is added as a separate copy. Nothing is overwritten.
+  - **Replace my notes with this backup** restores exactly what the backup holds. It asks for
+    confirmation, and first saves what you have now to an automatic safety backup in the
+    `backups` folder inside the notes folder.
+
+A `.tnbackup` file is an ordinary zip (`manifest.json`, `data.json`, `attachments/`).
+
+## Where your notes live
+
+`%APPDATA%\Trading Notes\library\`
+
+| Item | Contents |
+| --- | --- |
+| `notes.db` | Notes, arrangement, pins and settings (SQLite). |
+| `attachments\` | Your screenshots: the original file plus a smaller preview for large ones. |
+| `backups\` | Automatic safety copies (before a restore, before a data format upgrade). |
+
+Settings shows this folder and can open it. Uninstalling the app does not delete it.
+
+To keep notes somewhere else, set the environment variable `TRADING_NOTES_DATA_DIR` to a folder
+before starting the app.
+
+Screenshots that no note uses any more are kept for 14 days before the app tidies them away,
+so an image you cut from one note can still be pasted into another later.
+
+**What "saved" means.** While you type, a note is written about half a second after you pause,
+at least every second and a half if you keep typing without a pause, and immediately when you
+log it, hide the window or quit. If the app or Windows stops
+unexpectedly, the next start opens the note you were writing as it was last saved; at most the
+last moment of typing before the stop can be missing. If a save fails (for example the disk is
+full), the note stays open with a "Not saved" message and a *Try again* button, and it never
+claims to be saved. If you choose Quit while a save is failing, the app asks before closing
+instead of dropping the text.
+
+## What has been verified, and what has not
+
+Every push builds the app on a real Windows machine and runs three things there
+(`.github/workflows/build.yml`):
+
+| Check | What it covers |
+| --- | --- |
+| Unit tests | Layout rules (no note is ever lost or overwritten), storage, stale-save rejection, Trash, backup round trip and import validation, search, window placement on made-up monitor arrangements, the spelling checker and autocorrect, and Organize (with a property test over 300 generated notes: no word or picture lost or duplicated, the same words between the same pictures, pictures kept in their order, and organizing twice gives the same note as once). |
+| Desktop tests | The real app driven through the acceptance checks: writing and autosave, screenshots by paste, drop and file picker, formatting surviving a restart, rearranging, narrow and wide layouts, pins, search, Trash, backup and import, docking, hide and show, drafts surviving hide, quit and a crash, a failed save, an unavailable shortcut, a window left off screen, spelling underlines and suggestions, Organize and its undo (also on a session log and a 2,000-word dump), performance with 300 notes and 80 screenshots, and the daily banner (up at 8:30 AM Chicago and not before, across the top of the screen, never focused, closed by its X only and then done for the day, back after a late start and the next morning, the Settings switch). |
+| Native window check | `scripts/windows-native-check.ps1`, with real mouse and keyboard input against a real Chrome window: the notes are always-on-top and stay put; every click on Chrome gives Chrome the keyboard; the notes never take focus back; typing lands in Chrome; the notes stay above a maximized and a fullscreen Chrome; the global shortcut hides and shows the one window, and hiding gives the keyboard back to Chrome; a second launch does not open a second window; Alt+F4 hides to the tray and gives Chrome the keyboard; the tray icon exists; the trading hotkeys with real key presses (quick note and risk calculator give the keyboard back to Chrome, also from hidden notes; snapshot and see-through never take it; what was typed is in today's log; the snapshot takes the Chrome window and keeps only its page: the stored picture is shorter than the window by at least the tab strip and toolbar, and its top corners are the page's colour). It also lists Chrome's child windows, to show where Chrome keeps the page. The daily banner is put up and checked the same way: across the top of the work area, above the notes also after they come forward, not able to take the keyboard when it appears or when it is clicked, and closed by a real click on its X. |
+
+Not verified by automation, so worth a look on your own machine:
+
+- **Clicking the tray icon.** The check confirms the icon is created, but could not locate it
+  in the hidden-icons flyout to click it. It runs the same code as the shortcut.
+- **More than one monitor, and scaling other than 100%.** The placement rules are unit-tested
+  with multi-monitor and scaled arrangements, and the interface was reviewed at 125% and 150%,
+  but the CI machine has a single 1920x1080 screen at 100%. To check: move the notes to a
+  second monitor, quit, start again (they should reopen there); then unplug that monitor
+  (they should move to the main screen).
+- **Start with Windows.** The setting is wired to the Windows login items but was not
+  exercised by a real sign-in.
+- **The daily banner over a real night, on more than one monitor, or at 125% or 150% scaling.**
+  When it is due is unit-tested (8:30 AM Chicago to the millisecond, both clock changes, a late
+  start, a clock that was changed) and the banner itself is driven in the desktop tests and, with
+  real clicks, in the native check, on one screen at 100%. That it comes up by itself after the
+  computer slept through 8:30, and that it picks the screen your pointer is on when there are
+  several, were not watched on a real machine.
+- **Drawing with a real pen or touch screen.** Pen pressure, the pen's eraser end and touch are
+  handled in code; the tests draw with a mouse.
+- **See-through notes with *Solid while I use it* switched on.** How Windows reports the pointer
+  over the title bar strip and window edges was not exercised automatically. With the switch off
+  (the default) this does not come into play.
+- **The new pointers at 125% and 150% display scaling on a real screen.** They were checked at
+  those scales on Linux, not on Windows hardware.
+- **The chart snapshot at 125% or 150% scaling, on a second monitor, or with Chrome maximized.**
+  The native check cuts a real Chrome window at 100%; the other cases are unit-tested with the
+  window layouts Windows reports for them (at a scale such as 125% or 150% the picture is cut a
+  pixel inside the page, as Chrome may round the page's place outwards by that much). To check:
+  press Ctrl + Alt + S and look at the picture's top edge for a line of Chrome's toolbar.
+- **Windows shutting down while you type.** Handled in code (pending text is written, and the
+  next start is honest about anything that was not), not exercised by a real shutdown.
+- **Your own Tradesyncer exports.** The import was built and checked against one real "Orders
+  history" export of four accounts (every price, time and dollar matched by hand) and against
+  made-up files in the same layout. If an export ever looks different, the review says which
+  columns it could not find and imports nothing. To check: export a day you know well and compare
+  each account's total in the review with Tradesyncer's.
+- **Reading your own chart screenshots.** Checked on one real TradingView screenshot of yours
+  (every trade of that day on its candles) and on made-up charts in many themes, fonts and sizes.
+  It only draws when it is sure; otherwise it says why and you set the scales by hand.
+- **Money figures on Windows.** They are set in Windows' own font for plain zeros; the tests run
+  on Linux, where the app's own font stands in.
+- **The News tab on a real connection.** Its rules are unit-tested on made-up data (Chicago time
+  through both clock changes, the 5:00 PM roll, each level against the bars in its window, no
+  level using a bar from the future, the calendar, the headline ranking, the lean, pacing and
+  backing off when a source says no, the background refresh and its faster pace around a release,
+  reading a rate decision from a statement), and the desktop tests drive the tab with stand-in
+  sources through the same request code the app uses. The session rules were also checked against
+  real 1-minute ES bars, the decision reader against five real Fed statements, and the whole page
+  was run against the live sources. If a tile stays empty on your computer, the foot of the page
+  says why.
+- **The breakdown under the chart.** Its rules are unit-tested on made-up bars (each sweep, the
+  week, the openings, the range, MES against MNQ) and it was run against the live feed for both
+  contracts. It reads the same free, delayed bars as the rest of the tab, so use it for what
+  happened and where to look, and take the exact price from your own chart.
+- **The TradingView indicator.** It runs on your own MES chart, where the previous-day low and
+  the Asia high and low sat on the right candles. The previous-day high and London's two lines
+  were not on screen that evening, so compare those with the lines you draw by hand on a day you
+  know. The newest change (the names to the right of the newest candle, and on opposite sides
+  for close lines) was proofread against TradingView's manual but has not been run there. If Pine
+  Editor shows an error when you paste it, the red line of text is all that is needed to fix it.
+- **The Key Levels indicator.** It has not been run in TradingView: nothing outside TradingView
+  compiles Pine. What it works out was checked here another way. Its own code, turned into
+  JavaScript statement for statement, was run on made-up half-hour bars and on real MES and MNQ
+  half-hour bars, and at every moment tried (552 on each contract, twelve trading days) what it
+  drew was the same as a separate search through the same bars for each session, week and month.
+  Last week's high, Monday's London high, Friday's New York high, the previous day's low and the
+  weekend gap also came out at the prices the app's own breakdown gave from other bars. That
+  checks the levels, the dates and which ones are taken; it cannot check that Pine Editor accepts
+  every line, or how the lines and boxes look on your chart. If Pine Editor shows an error when
+  you paste it, the red line of text is all that is needed to fix it.
+- **Your own session times.** Asia (7:00 to 11:00 PM) and the previous day (the day session
+  rather than the whole day) are defaults; London (1:00 to 4:00 AM) matched your own chart. The
+  indicator's settings change all three; the app follows the defaults.
+- **The Lucid flat-by time.** 3:45 PM Chicago is what the page reminds you of. Check it against
+  your own plan's rules.
+
+Known limitations: the app is not code-signed (SmartScreen asks once); search does not read
+text inside screenshots; the journal reads Tradesyncer's "Orders history" export (other
+platforms' files are not read yet); a chart is read from its price and time labels, so a
+screenshot without them (cut off, or a chart of days rather than hours) is set by hand; there is no sync between computers (use Backup and import); the News tab's prices are delayed and come from a free, unofficial feed, and its calendar shows what is expected and what came before, not the number as it comes out. The
+spelling checker knows US English (and accepts the common British spellings), and Organize tells
+what a sentence is about from the words in it, so now and then it may leave a stray where it was
+or move one you would have kept (one Ctrl + Z undoes it all).
+
+## Development
+
+```bash
+npm ci
+```
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Run the app with live reload. Uses a separate "Trading Notes (dev)" data folder. |
+| `npm run typecheck` | Type-check main process, window and tests. |
+| `npm test` | Unit tests: layout rules, storage, backup, search, window placement, spelling and Organize. |
+| `npm run build` | Production build into `out/`. |
+| `npm run test:e2e` | Build, then drive the real app through the acceptance checks (Playwright). On Linux run it under `xvfb-run -a --server-args="-screen 0 1920x1080x24"`: some checks need a full-size screen. |
+| `npm run package:win` | Build the Windows installer and portable app into `release/`. |
+| `npm run icons` | Regenerate the icons from the SVG in `scripts/make-icons.cjs`. |
+| `pwsh scripts/windows-native-check.ps1` | On Windows, after packaging: verify always-on-top, focus and shortcut behaviour against a real Chrome window. |
+
+Layout of the source:
+
+| Path | Role |
+| --- | --- |
+| `src/shared/` | Pure logic used everywhere: data model, board layout rules, click and drag targeting, content sanitising, search, window placement, the spelling checker (`spelling.ts`, `dictionary.ts`, `tradingTerms.ts`, `wordFixes.ts`, `autocorrect.ts`) and Organize (`organize.ts`). |
+| `src/shared/words/` | The spelling word list, generated by `scripts/make-wordlist.mjs` (see *Credits*). |
+| `src/main/` | Electron main process: the window, tray, global shortcut, startup entry, IPC handlers. |
+| `src/main/store/` | Persistence: SQLite (Electron's built-in `node:sqlite`), managed image files, backup and import. No Electron imports, so it is unit-tested directly. |
+| `src/preload/` | The only bridge to the window (`window.tn`). The page has no Node or file access. |
+| `src/renderer/` | The React interface: board, editor (Tiptap), find and pins, settings, backup, trash. |
+| `tests/unit/`, `tests/e2e/` | Unit tests and desktop tests. |
+
+The stack is Electron, React, TypeScript, Tiptap (free extensions only), dnd-kit and SQLite.
+Every dependency is bundled at build time except one: [koffi](https://koffi.dev/), which lets
+the app ask Windows which window has the keyboard and give it back to that window, and where
+the web page sits inside the Chrome window for a snapshot (Electron cannot do any of these).
+It is shipped as its prebuilt Windows module, so nothing needs compiling. If it ever fails to
+load, the notes still let go of the keyboard in a way that hands it to the app below them, and
+a snapshot keeps the whole Chrome window.
+
+**Growing into a trading journal.** A note has a `kind` (only `note` today) and a free-form
+`extra` field, and the database has a schema version with a migration list
+(`src/main/store/db.ts`). Trade fields can be added as a new kind plus a migration without
+touching how notes are stored, arranged, pinned or searched.
+
+## Credits
+
+The spelling checker's word list is SCOWL (Spell Checker Oriented Word Lists) by Kevin Atkinson
+and its contributors, as packaged in [wordlist-english](https://github.com/jacksonrayhamilton/wordlist-english)
+1.2.1 by Jackson Ray Hamilton (MIT): levels 10 to 60 of its English and American lists, in
+`src/shared/words/en-US.txt`, generated with `scripts/make-wordlist.mjs`. SCOWL's copyright and
+permission notices, and wordlist-english's licence, are in `resources/licenses/wordlist-english.txt`,
+which ships with the app.

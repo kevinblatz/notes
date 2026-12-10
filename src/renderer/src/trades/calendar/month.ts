@@ -1,0 +1,203 @@
+/**
+ * The Calendar's month, worked out from his entries and nothing else (spec 6.5). Pure: no store,
+ * no DOM, so every cell can be checked against query.ts in the unit tests.
+ *
+ *   cellDayOf      the weekday cell an entry is drawn in (the grid has Monday to Friday only)
+ *   monthOf        the weeks of a month: each cell's entries, tape, plan dots and summary, each
+ *                  week's summary over its five days
+ *   dayValue       the one number a cell shows and is tinted by, in the lens's unit
+ *   tintCap        his 90th-percentile day: the money tint stops getting deeper there
+ *   moneyStep      0 to 3 each way, capped at that day
+ *   planStep       0 to 3, neutral: how much of the day's answered plan was followed
+ *
+ * Every figure is query.ts `summarize` over the cell's entries: the Calendar never adds money up
+ * itself, so a cell and the Log's day heading always agree.
+ *
+ * For the day rebuild (DAY.md 5.2): `monthSummary` (what the month made, over its own days),
+ * `winShare` (the "61 %" of the month's line), `hasStar` (a cell's star) and `dayToOpen` (the day
+ * page a cell leads to).
+ */
+import { markOf, planOf, type Mark } from '@shared/trades/math'
+import { compareWhen, summarize, type QueryContext, type Summary } from '@shared/trades/query'
+import { addDays, daysOfMonthGrid, monthKey, weekdayOf, DAY_ROLL_MIN } from '@shared/trades/time'
+import type { DayKey, Entry, EntryData, Lens } from '@shared/trades/types'
+
+/**
+ * The weekday cell an entry belongs in. An entry's `day` is already its trading day (time.ts puts
+ * Sunday evening on Monday when it is logged); a weekend date set by hand lands where the 18:00
+ * rule would put it: Saturday and Sunday before 18:00 on the Friday before, Sunday from 18:00 on Monday.
+ */
+export function cellDayOf(data: Pick<EntryData, 'day' | 'entryMin' | 'windowStartMin' | 'kind'>): DayKey {
+  const weekday = weekdayOf(data.day)
+  if (weekday === 6) return addDays(data.day, -1)
+  if (weekday !== 0) return data.day
+  const start = data.kind === 'run' ? data.windowStartMin : data.entryMin
+  return start !== null && start >= DAY_ROLL_MIN ? addDays(data.day, 1) : addDays(data.day, -2)
+}
+
+/** A mark of the day's tape (the shape ui/Tape draws). */
+export interface TapeMark {
+  id: string
+  mark: Mark
+  run: boolean
+}
+
+/** One plan dot per entry he took: every answered rule followed, one broken, or none answered. */
+export type PlanDot = 'followed' | 'broke' | 'none'
+
+export interface CalendarDay {
+  day: DayKey
+  inMonth: boolean
+  /** The day's entries in the order he took them. */
+  entries: Entry[]
+  marks: TapeMark[]
+  plan: PlanDot[]
+  summary: Summary
+}
+
+export interface CalendarWeek {
+  week: string
+  days: CalendarDay[]
+  /** The five days together. */
+  summary: Summary
+}
+
+export interface CalendarMonth {
+  month: string
+  weeks: CalendarWeek[]
+  /** Entries on the month's own days (not the neighbouring days that fill its first and last rows). */
+  entries: number
+}
+
+/** The entries of the scope by the cell they are drawn in. */
+export function entriesByCell(entries: readonly Entry[]): Map<DayKey, Entry[]> {
+  const byDay = new Map<DayKey, Entry[]>()
+  for (const entry of entries) {
+    const day = cellDayOf(entry.data)
+    const list = byDay.get(day)
+    if (list) list.push(entry)
+    else byDay.set(day, [entry])
+  }
+  return byDay
+}
+
+/**
+ * The entries a day page shows. A weekday: its Calendar cell (a weekend entry included where the
+ * grid draws it). A weekend date he set by hand has no cell; the Log still heads its entries with
+ * that date, and its "Day page" shows exactly those.
+ */
+export function entriesOfDay(day: DayKey, entries: readonly Entry[]): Entry[] {
+  const weekday = weekdayOf(day)
+  if (weekday === 0 || weekday === 6) return entries.filter((entry) => entry.data.day === day)
+  return entriesByCell(entries).get(day) ?? []
+}
+
+/** One day's cell (also the day page's list): its entries in time order, their marks and plan dots. */
+export function dayOf(day: DayKey, entries: readonly Entry[], ctx: QueryContext, inMonth = true): CalendarDay {
+  const zone = ctx.config.profile.timeZone
+  const band = ctx.config.profile.breakevenBandR100
+  const sorted = [...entries].sort((a, b) => compareWhen(a, b, zone))
+  return {
+    day,
+    inMonth,
+    entries: sorted,
+    marks: sorted.map((entry) => ({ id: entry.id, mark: markOf(entry, band), run: entry.data.kind === 'run' })),
+    plan: sorted.filter((entry) => !entry.data.missed).map((entry) => planOf(entry.data).status),
+    summary: summarize(sorted, ctx)
+  }
+}
+
+export function monthOf(month: string, byCell: ReadonlyMap<DayKey, readonly Entry[]>, ctx: QueryContext): CalendarMonth {
+  let inMonth = 0
+  const weeks = daysOfMonthGrid(month).map((week): CalendarWeek => {
+    const days = week.days.map((cell) => dayOf(cell.day, byCell.get(cell.day) ?? [], ctx, cell.inMonth))
+    for (const cell of days) if (cell.inMonth) inMonth += cell.entries.length
+    return { week: week.week, days, summary: summarize(days.flatMap((cell) => cell.entries), ctx) }
+  })
+  return { month, weeks, entries: inMonth }
+}
+
+/** What the month made: `summarize` over the entries on the month's own days (never the grey days at its edges). */
+export function monthSummary(page: CalendarMonth, ctx: QueryContext): Summary {
+  return summarize(page.weeks.flatMap((week) => week.days.filter((cell) => cell.inMonth).flatMap((cell) => cell.entries)), ctx)
+}
+
+/** Wins out of the trades that were won or lost, from 0 to 1 (as Stats counts its win rate); null when there are none. */
+export function winShare(summary: Pick<Summary, 'wins' | 'losses'>): number | null {
+  const decided = summary.wins + summary.losses
+  return decided === 0 ? null : summary.wins / decided
+}
+
+/** True when a trade among these is starred. */
+export function hasStar(entries: readonly Entry[]): boolean {
+  return entries.some((entry) => entry.data.starredAt != null)
+}
+
+/**
+ * The day page a cell opens. Its own date, except when everything in it was dated on one weekend
+ * day by hand (the grid draws those on the Friday or the Monday): then that day, where they are.
+ */
+export function dayToOpen(cell: Pick<CalendarDay, 'day' | 'entries'>): DayKey {
+  const days = new Set(cell.entries.map((entry) => entry.data.day))
+  if (days.size !== 1 || days.has(cell.day)) return cell.day
+  return [...days][0]!
+}
+
+/** The figure a cell shows and is tinted by: money in scope, or R with dollars hidden. Null when it has none. */
+export function dayValue(summary: Summary, unit: Lens['unit']): number | null {
+  if (unit === 'r') return summary.rTrades > 0 ? summary.r : null
+  return summary.netEntries > 0 ? summary.net : null
+}
+
+/**
+ * His 90th-percentile day by size (nearest rank, over the days that moved), so one outsized day
+ * does not leave every other day pale. Zero when no day moved.
+ */
+export function tintCap(values: readonly number[]): number {
+  const sizes = values.filter((value) => value !== 0).map(Math.abs).sort((a, b) => a - b)
+  if (sizes.length === 0) return 0
+  return sizes[Math.max(0, Math.ceil(sizes.length * 0.9) - 1)]!
+}
+
+/** −3 to +3: the sign of the day, and how deep its wash is, in thirds of the cap. */
+export function moneyStep(value: number | null, cap: number): number {
+  if (value === null || value === 0 || cap <= 0) return 0
+  const share = Math.min(Math.abs(value), cap) / cap
+  const step = share > 2 / 3 ? 3 : share > 1 / 3 ? 2 : 1
+  return value > 0 ? step : -step
+}
+
+/**
+ * 0 to 3, one neutral wash: none answered is no wash; then how much of what he answered was
+ * followed (some, at least half, all). Plan is not money, so it never takes gain or loss.
+ */
+export function planStep(plan: readonly PlanDot[]): number {
+  const answered = plan.filter((dot) => dot !== 'none').length
+  if (answered === 0) return 0
+  const followed = plan.filter((dot) => dot === 'followed').length / answered
+  return followed === 1 ? 3 : followed >= 0.5 ? 2 : followed > 0 ? 1 : 0
+}
+
+/** Months as 'YYYY-MM' move by whole months. */
+export function addMonths(month: string, count: number): string {
+  const index = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + count
+  return `${String(Math.floor(index / 12)).padStart(4, '0')}-${String((index % 12) + 1).padStart(2, '0')}`
+}
+
+/** The weekday a keyboard move lands on: ← → step over the weekend, ↑ ↓ move a week. */
+export function moveDay(day: DayKey, key: 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown'): DayKey {
+  if (key === 'ArrowUp') return addDays(day, -7)
+  if (key === 'ArrowDown') return addDays(day, 7)
+  let next = addDays(day, key === 'ArrowLeft' ? -1 : 1)
+  while (weekdayOf(next) === 0 || weekdayOf(next) === 6) next = addDays(next, key === 'ArrowLeft' ? -1 : 1)
+  return next
+}
+
+/** The day the grid's keyboard starts on in a month: today when it is in it, else its first weekday. */
+export function startDayOf(month: string, today: DayKey): DayKey {
+  const weekdayToday = cellDayOf({ day: today, entryMin: null, windowStartMin: null, kind: 'trade' })
+  if (monthKey(weekdayToday) === month) return weekdayToday
+  let day = `${month}-01`
+  while (weekdayOf(day) === 0 || weekdayOf(day) === 6) day = addDays(day, 1)
+  return day
+}

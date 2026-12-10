@@ -1,0 +1,659 @@
+/**
+ * The words the trade reader knows. Every table is
+ * plain data: "a|b|multi word alias". Aliases are written as the reader sees them: lower case,
+ * after the spelling corrector (didnt -> didn't, bc -> because), apostrophes straight.
+ *
+ * The trader's own lists (setups, confluences, mindset states, mistakes, rules, accounts) are
+ * passed in the context; the defaults here are what a new profile starts with.
+ */
+
+export interface ListItem {
+  id: string
+  name: string
+  /** "alias|alias two|..."; the name itself always counts. */
+  aliases?: string
+  /** Mindset only: an unmistakable feeling word (fomo, tilted): no "I felt" needed next to it. */
+  strong?: string
+}
+
+export interface RuleItem {
+  id: string
+  /** The rule as the trader wrote it: "Waited for the killzone", "Did not move the stop". */
+  text: string
+  /** "Also written as": other wordings of the same rule, each read the way the text is. */
+  aliases?: string
+}
+
+export interface InstrumentInfo {
+  key: string
+  aliases: string
+  /** ES and MES are one family (same price scale). */
+  family: string
+  micro: boolean
+  /** Prices a number may be for this instrument, in points. A recent chart price narrows it. */
+  band: [number, number]
+  /** Tick size in hundredths of a point (ES 25, CL 1, GC 10). */
+  tick100: number
+}
+
+export type AccountKind = 'evaluation' | 'funded' | 'personal' | 'sim'
+
+export interface Account {
+  id: string
+  name: string
+  firm: string | null
+  kind: AccountKind
+  /** Nominal size in dollars (50000), when the trader gave one. */
+  size: number | null
+  archived: boolean
+  /** His own words for it, matched like its name ("e1|the big one"), when he gave any. */
+  aliases?: string
+}
+
+/**
+ * The shorthand for an account of each kind, before the number its name ends in: "e1", "eval2",
+ * "pa1", "funded2". Read only when exactly one account of that kind ends in that number.
+ */
+export const ACCOUNT_SHORTHAND: Partial<Record<AccountKind, string[]>> = {
+  evaluation: ['e', 'eval', 'evaluation'],
+  funded: ['pa', 'funded']
+}
+
+export interface AccountGroup {
+  id: string
+  name: string
+  accountIds: string[]
+}
+
+export const DEFAULT_INSTRUMENTS: InstrumentInfo[] = [
+  { key: 'ES', aliases: 'es|es1!|emini|eminis|e mini|spoos|s&p|sp500', family: 'ES', micro: false, band: [3000, 9999], tick100: 25 },
+  { key: 'MES', aliases: 'mes|mes1!|micro es|micro s&p|micro emini|micro spoos', family: 'ES', micro: true, band: [3000, 9999], tick100: 25 },
+  { key: 'NQ', aliases: 'nq|nq1!|nas|nasdaq|naz|nas100', family: 'NQ', micro: false, band: [10000, 49999], tick100: 25 },
+  { key: 'MNQ', aliases: 'mnq|mnq1!|micro nq|micro nas|micro nasdaq', family: 'NQ', micro: true, band: [10000, 49999], tick100: 25 }
+]
+
+/**
+ * Markets that are none of his four, said as typed: "got long gold at 2650", "1 mgc", "short ym at
+ * 44210". Traded (next to a number, a direction or a trade verb), nothing is filled for the market,
+ * no instrument is put in by default, its prices are read as typed and "1 mgc" is a size.
+ */
+export const OTHER_MARKETS = 'gold|gc|mgc|silver|sil|ym|mym|dow|rty|m2k|russell|cl|mcl|crude|oil|6e|euro|btc|bitcoin|mbt|eth|ether|zb|bonds|nikkei|dax'
+/** Before "to <market>" these say the trading moved there: "then switched to es". Both markets were traded. */
+export const INSTRUMENT_SWITCH_PREV = 'switched|switch|switching|moved|swapped|flipped|rotated|went|over|hopped|jumped'
+/** Words for a class of instrument rather than one: "on the micros". */
+export const INSTRUMENT_CLASS = { micro: 'micros|micro', mini: 'minis|mini' }
+
+export const DIRECTION = {
+  long: { strong: 'long|longs|longed|longing', weak: 'bought|buy|buying' },
+  short: { strong: 'short|shorts|shorted|shorting', weak: 'sold|sell|selling' }
+}
+/** "long day", "long wick", "short term": not a direction. */
+export const NOT_DIRECTION_NEXT = 'term|time|day|days|way|wick|wicks|story|run|as|ago|enough|squeeze|lived|covering|while|of|week|weekend|session|candle|candles|body|tail|shadow|hours|hour|night|morning|pressure|power|climax|volume|programs|program'
+/** "too long", "all day long", "cut short", "fell short". */
+export const NOT_DIRECTION_PREV = 'too|so|how|as|very|for|day|pretty|way|cut|fell|falls|came|coming|up|no|that'
+
+export const BIAS = { bullish: 'bullish|bull|bulls', bearish: 'bearish|bear|bears', neutral: 'neutral' }
+
+export const SESSIONS: Record<string, string> = {
+  asia: 'asia|asian|asia session|asian session|tokyo|tokyo session',
+  london: 'london|lon|ldn|london session|london open|london killzone|london kz|lokz',
+  'ny-am': 'ny am|new york am|ny morning|am session|ny open|new york open|nyo|ny killzone|ny kz|nykz|ny am killzone|ny am kz|ny am session|morning session|930 open|9:30 open|cash open|opening bell',
+  'ny-lunch': 'ny lunch|lunch|lunch hour|lunchtime|lunch chop',
+  'ny-pm': 'ny pm|new york pm|pm session|afternoon session|ny afternoon|power hour'
+}
+/** After a session word these make it a level ("asia low"), not the time of the trade. */
+export const SESSION_LEVEL_NEXT = 'high|highs|low|lows|range|eql|eqh|eq|liquidity|liq|ssl|bsl|session high|session low'
+/** After a session word these make it the one that did something ("london swept ..."). */
+export const SESSION_AGENT_NEXT =
+  'swept|took|made|ran|raided|reversed|dumped|pumped|sold|bought|rallied|dropped|gave|did|had|opened|closed|expanded|consolidated|printed|created|left|pushed|broke|held|set|formed|delivered|went|came|put|sweep|sweeps|takes|makes|runs|lead|led|leads'
+export const SESSION_ATTACH_PREV = 'in|during|for|traded|trade|trading|took|scalped|scalping|caught|entered|through|at'
+export const SESSION_ATTACH_NEXT = 'trade|trades|scalp|scalps|entry|entries|setup|long|short|longs|shorts'
+/** After a session word these say it had not begun ("lunch was coming"); before it, the same ("closed before lunch"). */
+export const SESSION_AHEAD_NEXT = 'was coming|is coming|coming up|was about|was close|was near|was approaching|approaching|soon'
+export const SESSION_AHEAD_PREV = 'before|until|til|till|ahead of'
+
+/** minutes -> id. Anything else ("7 min") is a length of time, not a chart timeframe. */
+export const TIMEFRAME_MINUTES: Record<number, string> = { 1: '1m', 2: '2m', 3: '3m', 5: '5m', 15: '15m', 30: '30m', 60: '1h', 240: '4h' }
+/** Both tables only name timeframes of the journal's fixed list (`TIMEFRAMES` in the data contract). */
+export const TIMEFRAME_WORDS: Record<string, string> = { daily: 'D', weekly: 'W', hourly: '1h' }
+/** After one of those, these make it a level of the stretch, not a chart read: "off the weekly open", "the daily high". */
+export const TIMEFRAME_WORD_LEVELS = 'open|opening|close|high|highs|low|lows|range|profile|vwap'
+/** A timeframe names one of these: "5 min fvg", "daily bias", "15m chart". */
+export const STRUCTURE_NOUNS =
+  'fvg|fvgs|ifvg|ifvgs|ob|obs|breaker|bpr|mss|choch|cisd|bos|chart|charts|candle|candles|tf|timeframe|close|closure|high|highs|low|lows|gap|bias|structure|sweep|swing|range|level|trend|bisi|sibi|displacement|imbalance|wick|open|order|fair|smt|eql|eqh|block|inversion|setup|entry|confirmation'
+/** Before "15 min" these make it a length of time: "first 15 min", "held for 5 min". */
+export const DURATION_PREV = 'first|last|for|after|within|every|about|around|waited|wait|held|hold|took|lasted|in|next|another|past|only|like|maybe|over|under|than'
+
+export const DEFAULT_SETUPS: ListItem[] = [
+  { id: 'silver-bullet', name: 'Silver Bullet', aliases: 'silver bullet|silverbullet' },
+  { id: 'unicorn', name: 'Unicorn', aliases: 'unicorn|unicorn model|unicorn setup' },
+  { id: 'turtle-soup', name: 'Turtle Soup', aliases: 'turtle soup' },
+  { id: 'judas', name: 'Judas Swing', aliases: 'judas|judas swing' },
+  { id: 'model-2022', name: '2022 Model', aliases: '2022 model|22 model|ict 2022' },
+  { id: 'po3', name: 'AMD / Power of 3', aliases: 'po3|power of 3|power of three|amd' },
+  { id: 'continuation', name: 'Continuation', aliases: 'continuation|continuations|trend continuation' },
+  { id: 'reversal', name: 'Reversal', aliases: 'reversal|reversals' },
+  { id: 'orb', name: 'Opening range breakout', aliases: 'orb|opening range breakout|opening range break' },
+  { id: 'mmxm', name: 'Market maker model', aliases: 'mmxm|mmbm|mmsm|market maker buy model|market maker sell model' }
+]
+/** Next to a setup name these say it was the trade: "silver bullet setup", "took the unicorn". */
+/**
+ * Slips that are real words, so no corrector catches them: read as meant only inside the phrase
+ * ("sliver bullet" is Silver Bullet; "sliver" alone stays). Offered, like any word read past a typo.
+ */
+export const REAL_WORD_SLIPS: Record<string, string> = { 'sliver bullet': 'silver bullet', 'silver bulet': 'silver bullet', 'kill zone': 'killzone', 'order clock': 'order block', 'fair value cap': 'fair value gap', 'breaker black': 'breaker block' }
+export const SETUP_ATTACH_PREV = 'took|take|taking|traded|trading|classic|textbook|my|a|an|another|clean|perfect|was|is'
+export const SETUP_ATTACH_NEXT = 'setup|setups|model|play|entry|trade|trades|long|short|scalp|scalps|scalping|worked|hit'
+
+export const DEFAULT_CONFLUENCES: ListItem[] = [
+  { id: 'fvg', name: 'FVG', aliases: 'fvg|fvgs|fair value gap|fair value gaps|bisi|sibi|imbalance|imbalances' },
+  { id: 'ifvg', name: 'IFVG', aliases: 'ifvg|ifvgs|inverse fvg|inversion fvg|inverted fvg|inversion|inverse fair value gap|inversion fair value gap|inverted fair value gap' },
+  { id: 'ob', name: 'Order block', aliases: 'ob|obs|order block|order blocks|orderblock' },
+  { id: 'breaker', name: 'Breaker', aliases: 'breaker|breakers|breaker block|bb' },
+  { id: 'bpr', name: 'BPR', aliases: 'bpr|balanced price range' },
+  {
+    id: 'sweep',
+    name: 'Liquidity sweep',
+    aliases: 'sweep|sweeps|swept|sweeped|sweeping|liquidity sweep|liq sweep|liquidity sweeps|sweep of liquidity|raid|raided|raids|purge|purged|stop hunt|stop run|liquidity grab|liq grab|grabbed liquidity|took liquidity'
+  },
+  { id: 'mss', name: 'MSS', aliases: 'mss|market structure shift|structure shift|shift in structure|shift in market structure' },
+  { id: 'choch', name: 'CHoCH', aliases: 'choch|change of character' },
+  { id: 'cisd', name: 'CISD', aliases: 'cisd|change in state of delivery|change in the state of delivery' },
+  { id: 'bos', name: 'BOS', aliases: 'bos|break of structure|broke structure|structure break' },
+  { id: 'displacement', name: 'Displacement', aliases: 'displacement|displaced|displacing|displace|displaces|displacements' },
+  { id: 'smt', name: 'SMT', aliases: 'smt|smt divergence' },
+  { id: 'ote', name: 'OTE', aliases: 'ote|optimal trade entry' },
+  { id: 'nwog', name: 'NWOG', aliases: 'nwog|new week opening gap|new weekly opening gap' },
+  { id: 'ndog', name: 'NDOG', aliases: 'ndog|new day opening gap|new daily opening gap' },
+  { id: 'pdh', name: 'PDH', aliases: "pdh|previous day high|prev day high|prior day high|yesterday's high|yesterdays high|yesterday high" },
+  { id: 'pdl', name: 'PDL', aliases: "pdl|previous day low|prev day low|prior day low|yesterday's low|yesterdays low|yesterday low" },
+  { id: 'pwh', name: 'PWH', aliases: "pwh|previous week high|last week's high|last weeks high" },
+  { id: 'pwl', name: 'PWL', aliases: "pwl|previous week low|last week's low|last weeks low" },
+  { id: 'onh', name: 'ONH', aliases: 'onh|overnight high' },
+  { id: 'onl', name: 'ONL', aliases: 'onl|overnight low' },
+  { id: 'hod', name: 'HOD', aliases: 'hod|high of day|high of the day' },
+  { id: 'lod', name: 'LOD', aliases: 'lod|low of day|low of the day' },
+  { id: 'eqh', name: 'Equal highs', aliases: 'eqh|eqhs|equal highs|equal high|eq highs|eq high|relative equal highs' },
+  { id: 'eql', name: 'Equal lows', aliases: 'eql|eqls|equal lows|equal low|eq lows|eq low|relative equal lows' },
+  { id: 'ssl', name: 'Sell-side liquidity', aliases: 'ssl|sell side liquidity|sellside liquidity|sellside|sell side' },
+  { id: 'bsl', name: 'Buy-side liquidity', aliases: 'bsl|buy side liquidity|buyside liquidity|buyside|buy side' },
+  { id: 'dol', name: 'Draw on liquidity', aliases: 'dol|draw on liquidity' },
+  { id: 'session-hl', name: 'Session high / low', aliases: 'asia high|asia low|asian high|asian low|asia highs|asia lows|london high|london low|london highs|london lows|ny high|ny low|ny highs|ny lows|session high|session low|session highs|session lows' },
+  { id: 'premium-discount', name: 'Premium / discount', aliases: 'premium|discount|pd array|pd arrays|equilibrium' },
+  { id: 'killzone', name: 'Killzone', aliases: 'killzone|killzones|kz' },
+  { id: 'macro', name: 'Macro', aliases: 'macro|macros' },
+  { id: 'vwap', name: 'VWAP', aliases: 'vwap' },
+  { id: 'htf-aligned', name: 'HTF aligned', aliases: 'htf aligned|aligned with htf|with the htf|in line with htf|with htf bias|htf alignment|with the daily bias|in line with the daily' }
+]
+/** "10am highs", "the 8:30 low": the high or low of a clock hour is the confluence with this id, when his list holds it. */
+export const HOUR_LEVEL = { conf: 'session-hl', nouns: 'high|highs|low|lows' }
+/** Short codes that are also English: a confluence only in a market sentence or in capitals. */
+export const AMBIGUOUS_CODES = 'ob|obs|bb|ce|macro|macros|premium|discount|raid|purge|imbalance|inversion|equilibrium'
+/** "took out the asia low", "ran the highs", "ssl taken": a sweep however it is said. */
+export const SWEEP_VERBS = 'took|taken|take|takes|ran|run|raided|swept|grabbed|cleared|purged|hunted|tagged|wicked'
+export const SWEEP_OBJECTS = 'high|highs|low|lows|liquidity|liq|stops|ssl|bsl|eql|eqh|pdh|pdl|pwh|pwl|onh|onl|hod|lod|buyside|sellside'
+export const SWEEP_BETWEEN = 'out|the|that|those|these|asia|asian|london|ny|pd|session|overnight|equal|old|prior|previous|recent|a|an|some|all|day|week|of|below|above|under|over|side'
+
+export const DEFAULT_MINDSET: ListItem[] = [
+  { id: 'calm', name: 'Calm', aliases: 'calm|relaxed|chill|composed|at peace|level headed|collected|at ease|calmer|calmed down|calmed me down|zen', strong: 'calmed me down|zen' },
+  { id: 'confident', name: 'Confident', aliases: 'confident|confidence|sure of myself|conviction' },
+  { id: 'patient', name: 'Patient', aliases: 'patient|patience|patiently' },
+  { id: 'focused', name: 'Focused', aliases: 'focused|locked in|dialed in|in the zone' },
+  { id: 'disciplined', name: 'Disciplined', aliases: 'disciplined|discipline' },
+  { id: 'anxious', name: 'Anxious', aliases: 'anxious|anxiety|nervous|nerves|jittery|shaky|on edge|uneasy|worried', strong: 'anxious|anxiety|nervous|jittery|on edge' },
+  {
+    id: 'fearful',
+    name: 'Fearful',
+    aliases: 'scared|afraid|fear|fearful|spooked|terrified|panicked|panicking|panic|scared out|scared out of it|scared me out|shook out|shook me out|shaken out|got shook|spooked out',
+    strong: 'scared|afraid|fearful|spooked|terrified|panicked|panicking|scared out|scared out of it|scared me out|shook me out|shaken out|got shook|spooked out'
+  },
+  {
+    id: 'hesitant',
+    name: 'Hesitant',
+    aliases: 'hesitant|hesitated|hesitation|hesitating|hesitate|froze|second guessed|second guessing|second guess|doubted|doubting|self doubt|selfdoubt|self doubting|doubting myself|doubted myself|doubt myself|doubt in myself|unsure|unsure of myself|not sure of myself|unconfident',
+    strong: 'hesitant|hesitated|hesitation|hesitating|second guessed|second guessing|second guess|self doubt|selfdoubt|self doubting|doubting myself|doubted myself|doubt myself|doubt in myself|unsure of myself|not sure of myself|unconfident'
+  },
+  { id: 'fomo', name: 'FOMO', aliases: "fomo|fomoed|fomo'd|fomod|fear of missing out", strong: "fomo|fomoed|fomo'd|fomod|fear of missing out" },
+  { id: 'greedy', name: 'Greedy', aliases: 'greedy|greed|got greedy', strong: 'greedy|got greedy' },
+  {
+    id: 'impatient',
+    name: 'Impatient',
+    // Late or rushed for reasons outside the chart lives here too: "rushed" always did, and one idea keeps one home.
+    aliases: "impatient|impatience|antsy|couldn't wait|rushed|rushing|in a rush|in a hurry|woke up late|waking up late|woken up late|got up late|overslept|late to the desk|late to my desk|running late",
+    strong: 'impatient|impatience|antsy|in a hurry|woke up late|waking up late|woken up late|got up late|overslept|late to the desk|late to my desk|running late'
+  },
+  {
+    id: 'impulsive',
+    name: 'Impulsive',
+    aliases: 'impulsive|impulsively|impulse|on impulse|impulsion|adrenaline|adrenaline rush|itchy|itchy finger|itchy fingers|trigger happy',
+    strong: 'on impulse|impulsively|adrenaline|adrenaline rush|itchy|itchy finger|itchy fingers|trigger happy'
+  },
+  { id: 'frustrated', name: 'Frustrated', aliases: 'frustrated|frustrating|frustration|annoyed|irritated', strong: 'frustrated|frustration|annoyed|irritated' },
+  { id: 'angry', name: 'Angry / tilted', aliases: 'angry|anger|mad|furious|rage|raging|pissed|pissed off|livid|tilted|tilt|on tilt|tilting', strong: 'angry|anger|furious|pissed|pissed off|livid|tilted|on tilt|tilting' },
+  { id: 'bored', name: 'Bored', aliases: 'bored|boredom', strong: 'bored|boredom' },
+  { id: 'tired', name: 'Tired', aliases: "tired|exhausted|sleepy|drained|no sleep|didn't sleep|barely slept|no energy|burnt out|burned out", strong: "exhausted|no sleep|didn't sleep|barely slept" },
+  { id: 'distracted', name: 'Distracted', aliases: "distracted|distraction|couldn't focus|can't focus|unfocused", strong: "distracted|couldn't focus|can't focus|unfocused" },
+  { id: 'overconfident', name: 'Overconfident', aliases: 'overconfident|cocky|invincible', strong: 'overconfident|cocky' },
+  { id: 'euphoric', name: 'Euphoric', aliases: 'euphoric|euphoria|hyped|ecstatic|on cloud nine', strong: 'euphoric|euphoria|ecstatic|on cloud nine' },
+  { id: 'stressed', name: 'Stressed', aliases: 'stressed|stress|stressful|overwhelmed', strong: 'stressed|overwhelmed' },
+  { id: 'relieved', name: 'Relieved', aliases: 'relieved|relief', strong: 'relieved' },
+  { id: 'proud', name: 'Proud', aliases: 'proud', strong: 'proud' },
+  { id: 'disappointed', name: 'Disappointed', aliases: 'disappointed|disappointing|bummed|gutted|upset', strong: 'disappointed|bummed|gutted' }
+]
+/** "slept 4 hours", "3 hrs of sleep": this many hours or fewer is short sleep, read as the state with this id. */
+export const SHORT_SLEEP = { state: 'tired', hours: 5, verbs: 'slept|sleep', hourNouns: 'hour|hours|hr|hrs', between: 'only|like|maybe|about|around|for|just|barely' }
+/**
+ * Ways of speaking that point at a state without naming it ("happy with it" is close to proud,
+ * "feels unreal" to euphoric): the state with that id is offered, never filled.
+ */
+export const MINDSET_MAYBE: Record<string, string> = {
+  proud: 'happy with it|happy with that|happy with this one|happy with how|happy with my|happy with the',
+  euphoric: 'feels unreal|felt unreal|feeling unreal|feels amazing|felt amazing|on top of the world',
+  frustrated: 'annoying|so annoying|was annoying|super annoying'
+}
+/**
+ * The lack of a state is another state: "wasnt confident", "no confidence", "lost my confidence" are
+ * Hesitant. Read for every one-word spelling of the state lacked, after one of LACK_LEADS, with at
+ * most one of LACK_BETWEEN in between ("wasnt that confident"), or before one of LACK_TAILS. Only
+ * when his lists hold both states.
+ */
+export const MINDSET_LACK: Record<string, string> = { confident: 'hesitant' }
+export const LACK_LEADS = "not|wasn't|weren't|isn't|ain't|never|no|zero|little|low|lost|lacked|lacking|lack of|without|didn't feel|don't feel|not feeling|wasn't feeling"
+export const LACK_BETWEEN = 'very|that|too|so|super|all|any|much|as|fully|really|my|the|real|feeling'
+/** ... and the same said after it: "my confidence was low", "confidence took a hit". */
+export const LACK_TAILS = "was low|was gone|was shot|was shaky|was lacking|was not there|wasn't there|took a hit|dropped|left me"
+
+/**
+ * A feeling he acted out of needs no "i felt": "took it out of anger", "from pure impulse", "on tilt".
+ * Before the state word, with at most one of FEELING_FRAME_BETWEEN in between.
+ */
+export const FEELING_FRAME_PREV = 'out of|from|because of|due to|driven by'
+export const FEELING_FRAME_BETWEEN = 'pure|sheer|my|some|the|just|i|straight|total|all|that'
+/**
+ * A word that is no word, one or two letters off a state word and as close to other real words
+ * ("scard": scared, scar, card), is the state word only where a feeling is named: after one of
+ * these, or joined by "and" to a state word.
+ */
+export const FEELING_SLOT_PREV = 'of|from|felt|feel|feeling|got|getting|pure'
+/** Straight after a state word these say it is the market's, not his: "impulsive move", "calm tape", "panic selling". */
+export const MARKET_NEXT = 'move|moves|leg|legs|candle|candles|wave|waves|push|rally|selloff|drop|pump|dump|price|price action|pa|tape|sellers|buyers'
+/** These state words also name a move on the chart: after one of `prev` they do ("i saw the impulse", "a bullish impulsive leg"), unless his own doing follows ("an impulse entry"). */
+export const MARKET_SENSE = { words: 'impulse|impulsive|impulsion|rush|panic', prev: 'the|an|a|that|this|another|big|strong|huge|nice|clean|bullish|bearish|first|second|initial|same|one|each|every' }
+/** Whole phrases in which a state word is the market's: read from the state word on. */
+export const MARKET_PHRASES = 'panic selling|panic buying|panic sell|panic sold|panic bought|fear and greed|greed index'
+/** Straight after a feeling word these are his own doing, so the feeling is his: "patient entry for once", "impatient exit". */
+export const OWN_ACT_NEXT = 'entry|entries|execution|exit|exits|trade|trading|management'
+/** Words that say the feeling is the trader's own: "i was calm", "felt patient", "my patience". */
+export const EXPERIENCER = "i|i'm|im|i've|ive|felt|feel|feeling|feelings|mentally|emotionally|mindset|myself|me|my|head|mind|mood|stayed|kept|got|was|am|been|being|remained|waited|sat|woke"
+/** A clause about these is about the market, not the trader: "price was calm". */
+export const MARKET_SUBJECTS = 'price|market|markets|nq|es|mnq|mes|candle|candles|algo|algos|volume|volatility|chart|tape|session|london|asia|ny'
+/** A feeling said of these is theirs, not his: "sellers got scared", "everyone was greedy". */
+export const OTHER_FEELERS = 'sellers|buyers|bulls|bears|longs|shorts|retail|everyone|everybody|they|traders|people|guys|chat|twitter|discord'
+/** "nervous after yesterday", "tilted since monday": the cue points at another day, not at a moment of this trade. */
+export const PHASE_NOT_NEXT = "yesterday|yesterday's|last|monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+export const PHASE_CUES = {
+  before: 'before|beforehand|going in|going into|coming in|coming into|woke up|premarket|pre market|pre trade|start of|started the day|at the start|into the open|walking in',
+  during: 'during|in the trade|while|when it|as it|holding|in drawdown|mid trade|once in|in it|watching it',
+  after: 'after|afterwards|afterward|now|rn|end of day|eod|at the end|later|post trade|since then|walked away|once it hit|when it hit'
+}
+
+export const DEFAULT_MISTAKES: ListItem[] = [
+  { id: 'chased', name: 'Chased', aliases: 'chased|chasing|chase|chased it|chasing price' },
+  { id: 'early-entry', name: 'Entered early', aliases: "too early|early entry|entered early|got in early|jumped in|jumped the gun|front ran|front run|didn't wait for confirmation" },
+  { id: 'late-entry', name: 'Entered late', aliases: 'too late|late entry|entered late|got in late' },
+  { id: 'fomo-entry', name: 'FOMO entry', aliases: "fomo entry|fomoed in|fomo'd in|fomod in|fomoed into|fomo'd into|fomo trade|fomo long|fomo short" },
+  { id: 'revenge', name: 'Revenge trade', aliases: 'revenge|revenge trade|revenge traded|revenge trading|revenge trades|revenge entry|win it back|make it back|get it back|make it all back|get it all back|making it back|getting it back|get my money back' },
+  { id: 'overtraded', name: 'Overtraded', aliases: "overtraded|overtrading|overtrade|too many trades|kept trading|couldn't stop trading" },
+  { id: 'oversized', name: 'Oversized', aliases: 'oversized|oversize|oversizing|too big|too much size|too many contracts|size was too big|too heavy|doubled size|doubled my size' },
+  {
+    id: 'moved-stop',
+    name: 'Moved stop',
+    aliases: 'moved my stop|moved stop|moved the stop|widened my stop|widened stop|widened the stop|pulled my stop|pulled stop|pulled the stop|moving my stop|removed my stop|took my stop off|move my stop|move the stop|move stop'
+  },
+  { id: 'no-stop', name: 'No stop', aliases: "no stop|no sl|without a stop|no stop loss|didn't have a stop|didn't use a stop|didn't set a stop" },
+  {
+    id: 'cut-early',
+    name: 'Cut winner early',
+    aliases: 'cut it early|cut early|closed early|closed too early|exited early|exited too early|got out early|got out too early|took profit too early|took profits too early|paper hands|paperhanded|cut my winner|cut the winner|left money on the table'
+  },
+  { id: 'held-loser', name: 'Held a loser', aliases: "held too long|held on too long|held and hoped|didn't cut|didn't cut it|let it run against me" },
+  { id: 'against-bias', name: 'Against bias', aliases: 'against my bias|against bias|against the bias|counter trend|countertrend|against the trend|against htf|against the htf|ignored the htf|ignored htf|ignored my bias|ignored the bias|ignored the daily' },
+  { id: 'traded-news', name: 'Traded news', aliases: 'traded news|traded the news|traded through news|into news|during news|during cpi|during fomc|during nfp|traded cpi|traded fomc|traded nfp' },
+  { id: 'no-plan', name: 'No plan', aliases: 'no plan|random trade|gambled|gambling|yolo|yoloed|for no reason|forced it|forced a trade|forcing trades|forcing it' },
+  { id: 'missed-entry', name: 'Missed entry', aliases: "missed my entry|missed the entry|missed entry|didn't pull the trigger|couldn't pull the trigger" },
+  { id: 'broke-limit', name: 'Broke loss limit', aliases: 'hit my daily loss|hit daily loss|hit max loss|blew the account|blew my account|blew an account|blown account|blew up|blown up|blew it up' }
+]
+/**
+ * Said of a trade, these are a mistake only sometimes ("sized up" can be the plan): the mistake
+ * with that id is offered, never filled.
+ */
+export const MISTAKE_MAYBE: Record<string, string> = {
+  oversized: 'sized up|sizing up|upped size|upped my size|upped the size|went heavier|bigger size|added size',
+  'no-plan': "no confluence|zero confluence|no real reason|idk why i took|don't know why i took|dont know why i took|no idea why i took"
+}
+/** "forced 3 trades", "forcing a few entries": trades that were not there (the "No plan" mistake). */
+export const FORCE_VERBS = 'forced|forcing|force'
+export const FORCE_BETWEEN = 'a|an|the|some|few|couple|more|another|my|these|those|of|bad|dumb'
+/**
+ * Wished for afterwards ("should have held", "if i had just let it run"): the mistake with that id is
+ * the thing not done. Offered, never filled. Not before REGRET_NOT_NEXT ("should have held off").
+ */
+export const MISTAKE_REGRET_NOT: Record<string, string> = {
+  'cut-early': 'held|held it|held on|held longer|held the runner|let it run|let it ride|let it play out|stayed in|trusted it|trusted the trade'
+}
+export const REGRET_NOT_NEXT = 'off|back|my|the|a|for|until|til|till|out'
+/** "moved stop to be": managing the trade, not the mistake. A stop-out told after it is breakeven, unless a loss is told in figures. */
+export const STOP_TO_BE = 'to be|to breakeven|to break even|to b/e|to entry|up to be|to my entry'
+/**
+ * An R said as the point where the trade was managed, not its result: after one of `prev`
+ * ("trailed my stop to be after 1r", "once 2r"), or after "at" when the stop was moved (`verbs`)
+ * to one of `movedTo` just before ("moved to be at 1r").
+ */
+export const R_MANAGED = {
+  prev: 'after|once|past|beyond',
+  movedTo: 'be|breakeven|entry|b/e',
+  verbs: 'moved|move|moving|trailed|trail|trailing|put|dragged|pulled|bumped'
+}
+
+/** A rule a new journal starts with. The reader only needs `id`, `text` and `aliases`. */
+export interface DefaultRule extends RuleItem {
+  /** A rule the app can answer itself (see `Rule.auto` in the data contract). */
+  auto: 'time-window' | 'with-bias' | null
+  /** Only active rules are put on new entries, and only those are read. */
+  active: boolean
+}
+
+export const DEFAULT_RULES: DefaultRule[] = [
+  { id: 'sweep-first', text: 'Liquidity swept first', auto: null, active: true },
+  { id: 'killzone', text: 'Waited for the killzone', auto: null, active: true },
+  { id: 'htf-bias', text: 'HTF bias aligned', auto: 'with-bias', active: true },
+  { id: 'risk-planned', text: 'Risk as planned', auto: null, active: true },
+  { id: 'no-move-stop', text: 'Did not move the stop', auto: null, active: true },
+  // Answered from the In time once the trader has set his hours; switched off until then.
+  { id: 'time-window', text: 'Inside my time window', auto: 'time-window', active: false }
+]
+/** Word -> concept, so a rule and a sentence meet whatever form the word takes. */
+export const RULE_CONCEPTS: Record<string, string> = {
+  wait: 'wait|waited|waiting|patient|patiently',
+  killzone: 'killzone|killzones|kz|lokz|nykz',
+  sweep: 'sweep|sweeps|swept|sweeped|sweeping|raid|raided|purge|purged|liquidity|liq',
+  bias: 'bias',
+  htf: 'htf|daily|weekly|higher timeframe',
+  align: 'aligned|align|alignment|line',
+  risk: 'risk|risked|risking|size|sized|sizing',
+  plan: 'planned|plan|usual|normal',
+  move: 'move|moved|moving|widen|widened|widening|pulled|pull|touch|touched|touching',
+  stop: 'stop|sl|stoploss',
+  chase: 'chase|chased|chasing',
+  revenge: 'revenge',
+  news: 'news|cpi|fomc|nfp|ppi',
+  overtrade: 'overtrade|overtraded|overtrading',
+  mss: 'mss|choch|cisd|bos',
+  confirm: 'confirmation|confirm|confirmed',
+  trade: 'trade|trades|traded|trading|entry|entries|enter|entered',
+  first: 'first|opening',
+  minute: 'min|mins|minute|minutes',
+  loss: 'loss|losses|loser|losers',
+  lunch: 'lunch',
+  fomo: "fomo|fomoed|fomo'd"
+}
+/** "broke my rule about waiting for the killzone": the rule named after it was broken; "kept my rule about ..." followed. */
+export const RULE_BROKEN_VERBS = 'broke|broken|break|breaking|violated|ignored|disrespected'
+export const RULE_KEPT_VERBS = 'followed|kept|respected|honored|obeyed'
+export const RULE_OWNERS = 'my|the|a|that|another|own'
+/** In a rule's text these make it a rule about NOT doing something. */
+export const RULE_NEGATORS = "no|not|never|don't|dont|didn't|didnt|did not|without|avoid|avoided"
+/** Rule words that carry no meaning of their own. */
+export const RULE_STOPWORDS = 'the|a|an|my|to|for|of|as|i|is|was|be|in|on|at|and|or|did|do|it|that|this|with|before|after|only|always|every|any|all|when|then|than|into|out|up|down|have|has|had|take|took|taking|get|got|per|day|made|make'
+
+export const OUTCOME = {
+  win: "hit it|winner|won|win|tp hit|hit tp|hit my tp|hit target|hit my target|target hit|hit the target|full tp|took profit|took profits|tp'd|tpd|tped|tp'ed|paid|printed|banked|worked|worked out|played out|green|closed green|hit tp1|tp1 hit|tp2 hit|hit tp2|ran to target|ran to tp|reached target",
+  loss: "stopped out|got stopped|was stopped|stopped for|stopped on|stop hit|hit my stop|hit stop|hit the stop|sl hit|hit sl|full stop|loser|loss|lost|took the l|took an l|took a l|didn't work|red|closed red|full loss|stop out|stopout|wicked out|got wicked out|tagged my stop|tagged the stop|stopped me|stopped me out",
+  breakeven:
+    "breakeven|break even|b/e|scratch|scratched|stopped out at be|stopped at be|stopped out at breakeven|stopped at breakeven|got stopped at be|got stopped out at be|stopped out be|got out at be|out at be|closed at be|be trade|went be|ended be|be'd|at be|at breakeven|for be|stopped at entry|got stopped at entry|stopped out at entry|got stopped out at entry|stopped at my entry|out at entry|closed at entry|out for nothing"
+}
+/** "green candle", "red folder", "win rate", "loss limit": not how the trade went. */
+export const NOT_OUTCOME_NEXT = 'candle|candles|folder|news|rate|limit|day|days|week|on|streak|line|zone'
+export const NOT_OUTCOME_PREV = 'daily|max|weekly|trailing|a|the'
+/** "be on the first one", "loss on the second": a result told of one trade among several. Words that may follow "on". */
+export const RESULT_ON_NEXT = 'the first|the second|the third|the last|the other|the next|first|second|third|that one|this one|it|both'
+/** "stop at be", "sl now at breakeven": where the stop sits on a trade still open, not how it ended. Words that may stand between. */
+export const STOP_AT_BE_BETWEEN = 'is|was|now|still|sitting|sits|set|moved|trailed|up|down|my|the|already|locked|parked'
+/** A breakeven phrase made only of these says a place ("at be"), with no verb of ending in it. */
+export const BE_PLACE_WORDS = 'at|to|for|be|breakeven|break|even|b/e'
+/** Before "a win" / "a loss" these make it a way of speaking, not a result: "which is a win", "call it a win". */
+export const FIGURATIVE_RESULT_PREV = "which is|which was|that's|thats|that is|as|call it|calling it|counts as|count as|count that as|take that as|taking that as|in itself"
+/**
+ * One trade taken off in two halves: "took half off at 1r and let the rest run to 3r". The first
+ * word stands before the first R, one of the second before the other.
+ */
+export const PARTIAL_HALF = { first: 'half', rest: 'rest|runner|runners|remainder|half|other' }
+/**
+ * A part taken off in profit (`profit`), then the rest (`rest`): "got tp1 then be on the runner",
+ * "took partials at 2r and the runner got stopped at entry" are a win (offered); "took half at 1r
+ * then the rest got stopped out" leaves both the result and its R unsaid.
+ */
+export const PARTIAL_REST = { profit: 'tp1|partial|partials|half|trimmed|trim|scaled', rest: 'rest|runner|runners|remainder' }
+/** "out at +1.8r when it tagged the asia high": after an exit, these lead in the level it was taken off at, which is no sweep before the entry. */
+export const EXIT_LEVEL_LINKS = 'when|once|as|until|til|till|where'
+/** ...unless "then" leads the link in, or one of these follows: "got out, then when it swept the low i re entered" (a sweep before the next entry). "re" counts before entered or entry. */
+export const REENTRY_WORDS = 'reentered|re-entered|reentry|re-entry|re|rentered'
+/**
+ * "entered early on the 2022 model before the mss even printed": a structure after `prev` is no
+ * reason for the entry when one of `next` follows it, or one of `entry` stands earlier in the clause.
+ * "swept the low before the mss" keeps both.
+ */
+/** "expected a sweep but it kept going": looked for, and the "but" says it did not come. Not a confluence of the trade. */
+export const CONFLUENCE_EXPECTED = { prev: 'anticipated|anticipating|expected|expecting|hoped|hoping|wanted|waiting|waited', between: 'the|a|an|another|for|some|that|more|to|see', next: 'but|though|however|instead|yet' }
+export const CONFLUENCE_NOT_YET = {
+  prev: 'before',
+  next: 'even|printed|formed|confirmed|closed|showed|happened|came|shifted|appeared|printing|forming|confirming|was|had|did|could',
+  entry: 'entered|entry|jumped|hopped|aped|chased|got in|went in|early|front-ran|frontran'
+}
+/**
+ * The plan said as a ratio and then said to have come in: "rr was 1 to 3 on this one and i actually
+ * got it". The ratio alone is never a result; with one of `got` after it in the sentence, a win of
+ * that many R is offered.
+ */
+export const PLANNED_RR = {
+  words: 'rr|r:r|r/r|risk reward|risk to reward',
+  between: 'was|is|of|at|about|like|a|around|the|on|this|one|trade',
+  got: 'got it|got all of it|got the full|got the whole|got the full thing|hit it|it hit|got there|it delivered|it paid|got paid in full|took it all|it got there|caught all of it|caught the whole'
+}
+/** Said of the day, not of one trade. */
+export const DAY_RESULT = 'green day|red day|green on the day|red on the day|green week|red week'
+
+/** A burst of trades told together. */
+export const RUN_PHRASES =
+  'hit a few|lost a few|won a few|won some|lost some|few winners|few losers|couple winners|couple losers|all scalps|a pull|per trade|each trade|every trade|each time|per pull|mixed bag|few trades|bunch of trades|several trades|multiple trades|some scalps|few scalps|bunch of scalps|a few scalps|couple scalps|couple trades|re entered|re-entered|reentered|second entry|second trade|third trade|2nd entry|2nd trade|another one|second attempt|second try|second one|third one|first one|first trade|first entry|first time|second time'
+export const TRADE_NOUNS = 'trade|trades|scalp|scalps|entries|positions|position|attempts|attempt|tries|shots|pulls|setups'
+/** After "2 trade(s)" these make it a limit he set himself, not a count of trades taken: "my 2 trade max". */
+export const TRADE_LIMIT_NEXT = 'max|maximum|limit|cap|rule'
+/** After a bare number these make it the size of each trade: "10 a pull". */
+export const PER_TRADE_NEXT = 'a pull|per pull|a trade|per trade|each trade|every trade|each time|a pop|a clip'
+/** Direction words in the plural count trades: "took 2 longs", "3 shorts". */
+export const DIRECTION_PLURALS = 'longs|shorts'
+export const CONTRACT_NOUNS = 'contract|contracts|con|cons|car|cars|lot|lots|micro|micros|mini|minis'
+export const ACCOUNT_NOUNS = 'account|accounts|acct|accts|acc|accs'
+export const WIN_NOUNS = 'win|wins|winner|winners|w|ws'
+export const LOSS_NOUNS = 'loss|losses|loser|losers|l|ls|stopouts|stops'
+export const BE_NOUNS = 'breakeven|breakevens|be|scratches|scratch'
+export const POINT_NOUNS = 'pt|pts|point|points|handle|handles'
+export const TICK_NOUNS = 'tick|ticks'
+/** Between a count and what it counts: "2 quick losses", "3 small wins", "two nq shorts" (a market may stand there too). */
+export const COUNT_ADJECTIVES = 'quick|small|tiny|big|full|straight|clean|nice|solid|easy|dumb|stupid|bad|ugly|good|consecutive|little|separate|different'
+export const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, both: 2, couple: 2 }
+
+export const ACCOUNT_KINDS: Record<AccountKind, string> = {
+  evaluation: 'eval|evals|evaluation|evaluations|combine|combines|challenge|challenges',
+  funded: 'funded|pa|pas|performance account|performance accounts|xfa|xfas|live funded',
+  personal: 'personal|my own account|cash account|own money',
+  sim: 'sim|demo|paper|practice'
+}
+/** Firms as traders call them; a firm in the trader's own account list always counts under its own name too. */
+export const FIRM_ALIASES: Record<string, string> = {
+  apex: 'apex|apex trader funding|atf',
+  topstep: 'topstep|tst|topstepx',
+  'my funded futures': 'my funded futures|mffu|mff',
+  'take profit trader': 'take profit trader|tpt',
+  tradeify: 'tradeify',
+  lucid: 'lucid|lucid trading',
+  bulenox: 'bulenox',
+  'alpha futures': 'alpha futures|alpha',
+  'elite trader funding': 'elite trader funding|etf',
+  fundednext: 'fundednext|funded next',
+  tradovate: 'tradovate'
+}
+
+// ---------------------------------------------------------------- cue words around numbers
+
+export const ENTRY_CUES = 'entered|enter|entry|filled|fill|bought|sold|avg|average|in|took|got|longed|shorted|long|short|longs|shorts|reentered|re-entered|chased|jumped|hopped'
+export const EXIT_CUES = 'out|exit|exited|closed|covered|trimmed|flattened|stopped|profit|profits'
+export const STOP_CUES = 'stop|sl|stoploss|invalidation'
+export const TARGET_CUES = 'tp|tp1|tp2|tp3|target|targets|tgt|targeting|targeted|aiming|aimed'
+export const MONEY_UP = 'up|made|profit|gained|banked|netted|net|green|won|plus|pocketed|earned|secured|bagged|booked|collected|scored|snagged'
+export const MONEY_DOWN = 'down|lost|loss|red|minus|gave|cost|lose|donated|bled|torched|burned|burnt'
+export const MONEY_NEUTRAL = 'pnl|p&l|p/l|total|result|finished|ended|closed|for'
+/** Dollars that are not the result of the trade. */
+/** After an amount these make it the running total of a longer stretch, not this entry's result: "up 2100 on the week". */
+export const MONEY_PERIOD_NEXT = 'on the week|for the week|this week|on the month|for the month|this month|on the year|for the year|this year|wtd|mtd|ytd|all time|overall this'
+/** The same said before it, up to five words back and with no word for the day between: "week total is +2400", "on the month im up 3k". */
+export const MONEY_PERIOD_PREV = 'week|weekly|month|monthly|year|yearly|wtd|mtd|ytd|lifetime'
+/** "first win this week made 300", "best trade this month": "this <period>" after one of these only says which trade. */
+export const MONEY_PERIOD_OWNER = 'win|winner|trade|dub|w|green|one|scalp|long|short|trades|wins'
+/** "the 150k is up 2k", "my eval's now up 3k": an account, these, then up or down: where the account stands, not this trade's result. */
+export const ACCOUNT_STANDING_VERBS = "is|was|now|sits|sitting|at|still|currently|'s|are|were|stands|standing|already"
+
+/** Straight before an amount these say where he stands, not what this trade made: "im at +800 on the eval after this one". */
+export const SELF_STANDING_PREV = "i'm at|im at|i am at|sitting at|i'm now at|im now at|now at|currently at|i'm up to|im up to|i'm down to|im down to|back to|back at|that puts me at|puts me at|brings me to|that's me at"
+/** After an amount these say it is this trade's own result: "+100 on the trade". */
+export const MONEY_TRADE_NEXT = 'on the trade|on that trade|on this trade|on this one|on that one|on it|for the trade|on the position'
+export const MONEY_DAY_WORDS = 'today|day|session|trade|morning|afternoon'
+/** Earlier in the clause of an amount these make it the price of something bought: "bought a new 100k eval for 150 bucks". */
+export const PURCHASE_VERBS = 'bought|purchased|spent|renewed|subscribed|buying|ordered'
+export const NOT_PNL = 'balance|drawdown|dd|limit|need|needed|away|pass|passing|payout|payouts|buffer|trailing|threshold|withdraw|withdrew|withdrawal|target|goal|fee|fees|comms|commission|commissions|reset|account|max'
+/**
+ * The same said after the amount: "$1500 payout", "800 from the trailing dd", "500 away from passing".
+ * Only the words of NOT_PNL_BETWEEN may stand between the amount and one of these.
+ */
+export const NOT_PNL_AFTER = 'payout|payouts|drawdown|dd|buffer|withdrawal|withdrawals|fee|fees|commission|commissions|comms|reset|resets|away|threshold|balance|limit|cushion|short of'
+export const NOT_PNL_BETWEEN = 'from|the|of|in|a|an|my|to|left|until|til|till|trailing|max|daily|weekly|on|for|is|as|first|second|next|in fees|more'
+/** After "<kind> <account>" verbs like these tell what became of the account, not that the trade was on it: "passed my apex eval". */
+export const ACCOUNT_EVENT_PREV = 'passed|passing|pass|failed|failing|blew|blown|reset|resetting|bought|purchased|started|activated|busted|breached'
+/** Next to a firm or an account these say money moved out of it, which is no trade: "payout from topstep". */
+export const ACCOUNT_PAYOUT_WORDS = 'payout|payouts|withdrawal|withdrawals|withdrew|withdraw|paid out|cashed out'
+/**
+ * An account that did not take the trade (a leg with a status), read in the clause that names it.
+ * copier-missed: the copier with a failure as typed ("the copier missed eval 2") or an act of it
+ * denied ("copier didn't fire on eval 3"), or a copy denied with no copier named ("eval 3 didn't
+ * copy", "failed to copy to PA2"). skipped: a skip verb as typed before the account ("skipped PA2"),
+ * a leave verb with out or off ("left the topstep out", "took PA1 off"), or a take verb denied
+ * before "on" ("didn't take it on the personal"). Said almost, wished or planned, none of these
+ * counts ("almost skipped it", "should have skipped PA2", "next time skip PA2"). The copier, a
+ * copy and a skip verb are sure words: with an account named outright the leg is filled; the
+ * leave and take wordings, and accounts told by a kind or a firm, are offered.
+ */
+export const LEG_STATUS = {
+  copier: 'copier|copiers|copytrader|replicator|tradesyncer|syncer',
+  copierFailed: 'missed|miss|failed|skipped|glitched|bugged|lagged|dropped',
+  copierActs: 'fire|fired|work|worked|copy|copied|pick|picked|catch|caught|trigger|triggered|send|sent|take|took|go|went|fill|filled|place|placed|execute|executed|connect|connected|mirror|mirrored',
+  copyVerbs: 'copy|copied|mirror|mirrored|sync|synced|replicate|replicated',
+  skipVerbs: 'skipped|skip|skipping|excluded|exclude|benched',
+  leaveVerbs: 'left|leave|leaving|kept|keep|sat|took|turned|had',
+  leaveParticles: 'out|off',
+  takeVerbs: 'take|took|taken|trade|traded|run|ran|put|place|placed|enter|entered',
+  /** All that may stand between those words and the account (besides other accounts): "didn't take it on the personal". */
+  between: "on|to|for|the|my|over|onto|into|it|at|didn't|did|not|never|wasn't|was|this|that|a|and|or|both|either|even|again|also|copy|fire|work|go|out|off"
+}
+export const RISK_CUES = 'risk|risked|risking'
+export const SIZE_CUES = 'size|sized|sizing'
+/** Said as done, the size changed while in the trade ("added at 6068", "3 micros then 6 after the add"): the size is offered, with the other as a choice. */
+export const SIZE_ADDED = 'added|add|adding|doubled|scaled|averaged|pyramided'
+export const TIME_PREV = 'at|around|by|til|till|until|before|after|from|about|like'
+/** Straight after a clock-shaped number these make it the time of getting in or out: "1345 entry at 21705". */
+export const TIME_OF_NEXT = { entry: 'entry|entered|fill|filled', exit: 'exit|exited' }
+/** Of these, the ones that say when something was done ("shorted ... around 145"), not what it came before or after. */
+export const TIME_AT = 'at|around|about|like'
+/** After a clock-shaped number these make it a moment of the day being talked about ("the 930 opening range", "the 10 candle"), never a price or the time in. */
+export const CLOCK_NOUNS = 'open|opening|news|cpi|fomc|nfp|ppi|pce|candle|close|macro|bell|orb|range|high|highs|low|lows|session|killzone|kz'
+/** A price cue said after its number: "had 21480 as target", "6096 was my stop". Words that may stand between. */
+export const CUE_AFTER_BETWEEN = 'as|was|is|for|my|the|a|first|final|main|original'
+/** Words a cue may be separated from its number by: "stop was at 6096". */
+export const CUE_FILLERS = 'the|a|an|my|was|is|at|around|about|like|right|of|to|just|roughly|approx|were|be|near|exactly|set|placed|sitting|sat|still|were|it|its|price|level|for|on|up|down|back|below|above|under|over|behind|past|into|another|by|more|only|like|maybe|almost|nearly|roughly|anyway|again|there|here|finally|instead|from|then|early|late'
+/** Between a stop and its level these say the stop is only near it: "stop above the high at 6095". */
+export const RELATIONAL = 'above|below|under|over|behind|past|beyond|near'
+export const LEVEL_NOUNS = 'high|highs|low|lows|open|opening|gap|level|levels|draw|eq|midpoint|wick|wicks|close|range|swing|area|zone|array|line|block|imbalance'
+export const NARRATIVE_VERBS = 'swept|tapped|rejected|reversed|bounced|opened|wicked|filled|respected|held|broke|touched|mitigated|rebalanced|printed|formed|created|made|left|rallied|dumped|raided|taken|hit'
+export const MOVE_VERBS = 'ran|worked|went|pushed|dropped|moved|rallied|traded|came|ripped|flew|sold|melted|ran'
+export const TRADE_VERBS =
+  'took|take|taking|entered|enter|traded|trading|scalped|scalping|shorted|longed|bought|sold|got|went|opened|caught|sent|jumped|hopped|reentered|re-entered|trade|trades|long|short|longs|shorts|entry|filled'
+
+// ---------------------------------------------------------------- negation, hedging, plans (after NegEx / ConText)
+
+/**
+ * Contain a trigger word but are not one. They take precedence over every trigger. Among them a late
+ * log ("forgot to log wednesday:", "didnt log this yesterday"): what follows is the trade, and its day is read.
+ */
+export const PSEUDO_TRIGGERS =
+  "actually no|no actually|wait no|no wait|no sorry|not only|no doubt|not gonna lie|no cap|no joke|no wonder|no matter|can't complain|can't wait|nothing but|no brainer|not bad|no way|no shit|no lie|no kidding|not gonna|if anything|as if|what if|even if|would do again|could not be happier|couldn't be happier|no more|not even mad|forgot to log|forgot to add this|forgot to add it|forgot to add that|forgot to add the trade|forgot to add my trade|forgot to put this|forgot to put it|forgot to put that|forgot to put in this|forgot to put in my trade|forgot to put in the trade|forgot to journal|forgot to write|forgot to enter|forgot to post|forgot to record|forgot to note|didn't log|didn't get to log|never logged|never got to log|didn't journal|late log|logging late|logging this late"
+/** Negation that reaches forward to the end of the clause (at most six words). */
+export const NEG_FORWARD =
+  "didn't|did not|don't|do not|doesn't|never|not|wasn't|weren't|isn't|aren't|couldn't|can't|cannot|won't|wouldn't|haven't|hadn't|hasn't|ain't|failed to|forgot to|refused to|avoided|skipped|resisted|zero|nor|neither|instead of|rather than|stopped myself from|held back from|kept myself from|didnt|dont|wasnt|couldnt|cant|wont|havent"
+/** Negation that reaches the next three words only. */
+export const NEG_SHORT = 'no|without'
+/** After the thing they deny: "the sweep never came". Reaches back three words. */
+export const NEG_BACKWARD =
+  "never came|never happened|never formed|never showed|never did|never filled|didn't come|didn't happen|didn't form|didn't show|didn't trigger|didn't fill|didn't play out|wasn't there|was not there|didn't exist"
+/** It did not happen, and the trader wishes it had: "should have waited". */
+export const COUNTERFACTUAL =
+  "should have|should've|shoulda|should of|could have|could've|coulda|could of|would have|would've|woulda|would of|wish i|wish i'd|if only|supposed to|meant to|had i|if i had|if i'd"
+/** It did happen, and the trader wishes it had not: "shouldn't have chased". */
+export const COUNTERFACTUAL_NEG =
+  "shouldn't have|shouldn't of|shouldn't've|should not have|should never have|shouldnt have|shouldnt of|wish i hadn't|wish i didn't|wish i hadnt|wish i didnt|regret|regretted|dumb of me|stupid of me|my bad for"
+/** A plan, a wish or what comes next: not something that happened. Reaches the end of the clause. */
+export const HYPOTHETICAL =
+  "wanted to|want to|wanna|was going to|was gonna|gonna|going to|will|i'll|would|if|plan|planning|planned|hoping|hopefully|hope|looking for|look for|looking to|waiting for|wait for|expect|expecting|expected|anticipate|anticipating|should|need to|needs to|have to|gotta|must|try to|thinking about|thinking of|thought about|considering|considered|tempted|might|may|could|can get|can be|ready to|let's|lets|goal is|goal was|unless|until|til|till"
+/** ... the whole sentence. */
+export const HYPOTHETICAL_SENTENCE = 'next time|tomorrow|next week|next session|from now on|going forward|moving forward|in the future|for next time|note to self'
+/** It nearly happened. */
+export const ALMOST = 'almost|nearly|about to|close to|this close to|on the verge|damn near|urge to|tempted to|was tempted'
+/** Said, but not as certain. */
+export const HEDGES = "maybe|i think|think|iirc|if i remember right|i reckon|i guess|idk|not sure|probably|prob|prolly|perhaps|possibly|supposedly|i believe|pretty sure|might have|may have|could be|or was it|not 100|so far|for now|still on|still in it|still open"
+/** A softener: doubt about a fact ("kinda looked like a breaker"), but only a way of saying a feeling ("kinda nervous"). */
+export const SOFTENERS = 'kinda|kind of|sorta|sort of'
+/**
+ * He takes a number back as he types: "at 21412 actually no 21414", "2 cons, wait no it was 3". After
+ * a number, one of `markers` and at most four of `between` lead in the number that replaces it (of the
+ * same kind and size): the second is read in the place of the first, which is never filled. "actually"
+ * and "sorry" alone count only straight after the number.
+ */
+export const CORRECTION = {
+  markers: "actually no|no actually|wait no|no wait|nah wait|wait|actually|i mean|sorry|correction|scratch that|or rather|my bad|no sorry",
+  alone: 'actually|sorry',
+  between: "it|was|it's|its|make|that|more|like|no|is|i|had|got|filled|at|in|was"
+}
+/** A clause that opens with one of these and then one of QUESTION_SUBJECTS is a question, "?" or not: "was that a breaker idk". */
+export const QUESTION_OPENERS = 'was|is|were|are|did|does|do|could|would|am'
+export const QUESTION_SUBJECTS = "that|it|this|i|these|those|there"
+/** After a hedge these say the doubt was about what came before, not what follows: "idk either way i longed it". */
+export const HEDGE_CLOSERS = 'either way|regardless|anyway|anyways|whatever|but'
+/** Before a number (or "~6090", "6090ish") these say it is rough: a price or a time said so is offered, never filled. */
+export const ROUGH_PREV = 'around|about|roughly|approx|approximately|like|abt|bout|round'
+/** In the market, without the trader. */
+export const MISSED = "missed|missing|miss|sat out|sat it out|sat this one out|stayed out|sidelined|on the sidelines|didn't trade|didn't take a trade|didn't take the trade|didn't take that trade|didn't take this trade|didn't take it|didn't take that|didn't take this|didn't take the|did not take|didn't get in|didn't enter|passed on|passed on it|no trade|no trades"
+/** A result he would have had: a trade not taken when nothing else in the paragraph is a trade of his own ("wouldve been +3r"). */
+export const MISSED_RESULT = "would've been|would have been|woulda been|would of been|could've been|could have been|coulda been"
+/** A rule or a habit stated, not what happened in this trade. To the end of the sentence. */
+export const GENERAL_SENTENCE = 'my rule is|my rules are|rule is|rules are|i know my rule|lesson|lessons|reminder|takeaway|takeaways|remember'
+/** ... to the end of the clause. */
+export const GENERAL_CLAUSE = 'usually|normally|always|every time|everytime|whenever|sometimes|tend to|in general|typically|often|most of the time|most days|max'
+/** A sentence with one of these is about studying, not about a trade taken. */
+export const STUDY_WORDS = 'backtest|backtested|backtesting|backtests|replay|replayed|fxreplay|rewatched|rewatching|video|videos|vid|vids|studied|studying|mentorship|lecture'
+/** A sentence that opens with one of these is an instruction to oneself. */
+export const IMPERATIVE_OPENERS = "don't|dont|never|always|remember|avoid|only"
+/** Words a new clause starts at when there is no punctuation. */
+export const CLAUSE_STARTERS = 'but|then|because|cuz|cause|tho|though|although|however|btw|which|except|so'
+/** "so" starts a clause only before these (organize.ts SO_STARTS). */
+export const SO_STARTS = "only|just|i|i'm|im|we|you|they|he|she|the|it|it's|its|that|this|there|now|then|my|price|market|today|overall|basically|yeah|ok|okay|hopefully|instead"
+/** "and" starts a clause before a subject or a new verb. */
+export const SUBJECTS = "i|i'm|im|it|it's|we|they|he|she|price|market|that|this|then|my"

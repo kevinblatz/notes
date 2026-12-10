@@ -1,0 +1,116 @@
+/**
+ * The Starred shelf (DAY.md 5.7): every trade he starred, each on its own tile, newest star
+ * first. "If I take 5 trades and ONE of them is so beautiful or so ugly that I want to study it
+ * every day, I want those trades listed separately": this is that list.
+ *
+ * A tile leads with the trade's picture; a trade without one sets its numbers large instead
+ * (what it made, in to out). Under it: his name for the trade (or the trade in one line), the
+ * day, the W / L mark and the money. A click or Enter opens the trade; the star on the corner
+ * takes it off the shelf (one Undo brings it back).
+ */
+import { useMemo } from 'react'
+import { outcomeOf, pointsOf } from '@shared/trades/math'
+import { netOf, tradeR, type QueryContext } from '@shared/trades/query'
+import type { Entry } from '@shared/trades/types'
+import { openEntry, toggleStar } from '../actions'
+import { day as dayText, price, pts, r as rText, tradeTitle, type Unit } from '../format'
+import { useAllEntries, useQueryContext, useUnit } from '../select'
+import { Money } from '../ui/Money'
+import { Num } from '../ui/Num'
+import { ResultMark, resultName } from '../ui/ResultMark'
+import { ShotImage } from '../ui/ShotImage'
+import { Star } from '../ui/Star'
+import { shelfCover, starredOf } from './model'
+
+/** After a star is taken off, the keyboard goes to the tile now in its place (the one before it when it was the last). */
+function focusTile(index: number): void {
+  requestAnimationFrame(() => {
+    const tiles = Array.from(document.querySelectorAll<HTMLElement>('[data-shelf-open]'))
+    ;(tiles[Math.min(index, tiles.length - 1)] ?? document.querySelector<HTMLElement>('.study-door:not([disabled])'))?.focus({ preventScroll: true })
+  })
+}
+
+function ShelfTile({ entry, index, ctx, unit }: { entry: Entry; index: number; ctx: QueryContext; unit: Unit }) {
+  const data = entry.data
+  const cover = shelfCover(data)
+  const net = netOf(entry, ctx)
+  const outcome = data.missed || data.kind !== 'trade' ? null : outcomeOf(data, ctx.config.profile.breakevenBandR100)
+  const r = data.missed ? null : tradeR(entry)
+  const title = tradeTitle(data)
+  const date = dayText(data.day, ctx.today)
+  const points = pointsOf(data)
+  // With dollars hidden the figure is R; an unknown result draws nothing (never a zero).
+  const figure = (size: 'lg' | 'sm') => (unit === 'money' && net.known ? <Money cents={net.cents} size={size} /> : r !== null ? <Num strong>{rText(r)}</Num> : null)
+  // The tile's edge wears how it went, like a row's; a trade with no result yet has none.
+  const tone = outcome === 'win' ? 'gain' : outcome === 'loss' ? 'loss' : outcome === 'breakeven' ? 'flat' : undefined
+  const said = [title, date, resultName(outcome, data.missed), unit === 'money' && net.known ? null : r !== null ? rText(r) : null].filter(Boolean).join(', ')
+  return (
+    <li className="shelf-tile" data-testid="shelf-tile" data-id={entry.id}>
+      <button type="button" className="shelf-open" data-shelf-open data-tone={tone} aria-label={`Open ${said}`} onClick={() => openEntry(entry.id)} data-testid="shelf-open">
+        <span className={`shelf-cover${cover ? '' : ' is-numbers'}`}>
+          {cover ? (
+            <ShotImage shot={cover} />
+          ) : (
+            <span className="shelf-numbers" data-testid="shelf-numbers">
+              <span className="shelf-figure">{figure('lg') ?? <span className="shelf-quiet">{data.missed ? 'Not taken' : 'No result yet'}</span>}</span>
+              {data.entryPrice !== null && data.exitPrice !== null ? (
+                <span className="shelf-prices">
+                  {price(data.entryPrice)} <span aria-hidden="true">→</span>
+                  <span className="sr-only">to</span> {price(data.exitPrice)}
+                  {points !== null ? <span className="shelf-quiet"> · {pts(points)}</span> : null}
+                </span>
+              ) : null}
+            </span>
+          )}
+        </span>
+        <span className="shelf-text">
+          <span className="shelf-title" title={title}>
+            {title}
+          </span>
+          <span className="shelf-line">
+            <span className="shelf-date">{date}</span>
+            <ResultMark outcome={outcome} missed={data.missed} size="sm" />
+            {/* On a tile of numbers the money is already the largest thing. */}
+            {cover ? <span className="shelf-money">{figure('sm')}</span> : null}
+          </span>
+        </span>
+      </button>
+      <Star
+        on
+        size={16}
+        className="shelf-star"
+        testId="shelf-star"
+        onToggle={() => {
+          void toggleStar(entry.id)
+          focusTile(index)
+        }}
+      />
+    </li>
+  )
+}
+
+export function Shelf() {
+  const entries = useAllEntries()
+  const ctx = useQueryContext()
+  const unit = useUnit()
+  const zone = ctx.config.profile.timeZone
+  const starred = useMemo(() => starredOf(entries, zone), [entries, zone])
+  return (
+    <section className="shelf" aria-labelledby="shelf-heading" data-testid="shelf">
+      <h2 id="shelf-heading" className="shelf-heading">
+        Starred
+      </h2>
+      {starred.length === 0 ? (
+        <p className="shelf-empty" data-testid="shelf-empty">
+          Star a trade you want to come back to. It waits here.
+        </p>
+      ) : (
+        <ul className="shelf-tiles">
+          {starred.map((entry, index) => (
+            <ShelfTile key={entry.id} entry={entry} index={index} ctx={ctx} unit={unit} />
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}

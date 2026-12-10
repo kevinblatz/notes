@@ -1,0 +1,319 @@
+import { describe, expect, it } from 'vitest'
+import { readEntry, readTokens, reconcile, type Field, type Provenance, type ReaderState, type Suggestion } from '@shared/trades/reader/read'
+import { ACCOUNTS, CORPUS, GROUPS, REAL_NOTE } from './corpus'
+import { context, line, reading, NOW } from './harness'
+import { defaultContext } from '@shared/trades/reader/read'
+
+const WITH_ACCOUNTS = { accounts: ACCOUNTS, groups: GROUPS }
+
+/** Does a "never" entry match a line? It may be written with or without the confidence. */
+const forbidden = (never: string, row: string): boolean => row.startsWith(never) || row.slice(row.indexOf(' ') + 1).startsWith(never)
+
+describe('the corpus: what is read, and what never is', () => {
+  for (const item of CORPUS) {
+    it(item.name, () => {
+      const rows = reading(item.text, context(item.ctx ?? {}))
+      expect(rows).toEqual(item.expect)
+      for (const never of item.never) for (const row of rows) expect(forbidden(never, row), `${item.name}: "${row}" must not be suggested (${never || 'nothing at all'})`).toBe(false)
+    })
+  }
+
+  it('has at least 25 paragraphs, runs and single trades, and the real note', () => {
+    expect(CORPUS.length).toBeGreaterThanOrEqual(25)
+    expect(CORPUS.filter((item) => item.expect.some((row) => row.includes(' kind:run'))).length).toBeGreaterThanOrEqual(8)
+    expect(CORPUS[0]!.text).toBe(REAL_NOTE)
+  })
+})
+
+describe('never invents', () => {
+  const all = CORPUS.map((item) => ({ item, result: readEntry(item.text, context(item.ctx ?? {})) }))
+
+  it('every suggestion points at words that are in the text, in order, without overlap', () => {
+    for (const { item, result } of all) {
+      for (const suggestion of result.suggestions) {
+        expect(suggestion.spans.length, `${item.name} ${suggestion.key}`).toBeGreaterThan(0)
+        let end = 0
+        for (const span of suggestion.spans) {
+          expect(span.from, `${item.name} ${suggestion.key}`).toBeGreaterThanOrEqual(end)
+          expect(span.to).toBeGreaterThan(span.from)
+          expect(span.to).toBeLessThanOrEqual(item.text.length)
+          expect(item.text.slice(span.from, span.to).trim()).toBe(item.text.slice(span.from, span.to))
+          end = span.to
+        }
+      }
+    }
+  })
+
+  it('every number in a suggestion is a number that was typed', () => {
+    // A count typed as a word ("first two were losers") is typed all the same.
+    const WORDS: Record<string, string> = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10' }
+    // ... and so is an amount typed with "k" ("made 1.2k" is 1200).
+    const thousands = (text: string): string => text.replace(/(\d+(?:\.\d+)?)k\b/gi, (_, figure: string) => String(Math.round(parseFloat(figure) * 1000)))
+    const digits = (text: string): string => thousands(text).toLowerCase().replace(/[a-z]+/g, (word) => WORDS[word] ?? '').replace(/[^0-9]/g, '')
+    for (const { item, result } of all) {
+      for (const suggestion of result.suggestions) {
+        if (/sum|counted/.test(suggestion.why)) continue
+        const source = digits(suggestion.spans.map((span) => item.text.slice(span.from, span.to)).join(' '))
+        const value = suggestion.value as Record<string, unknown> | number | string
+        let typed: string | null = null
+        if (['entryPrice', 'stopPrice', 'targetPrice', 'exitPrice'].includes(suggestion.field)) typed = String(Math.floor((value as number) / 100)).slice(-2)
+        else if (suggestion.field === 'pnl') typed = String(Math.abs((value as { cents: number }).cents) / 100).replace('.', '')
+        // "+.5r" is typed without its zero.
+        else if (suggestion.field === 'r') typed = digits(String(Math.abs(value as number))).replace(/^0+(?=\d)/, '')
+        else if (suggestion.field === 'contracts') typed = String((value as { count: number }).count)
+        else if (suggestion.field === 'tradeCount') typed = String((value as { max: number }).max)
+        else if (['winners', 'losers', 'breakevens'].includes(suggestion.field)) typed = String(value)
+        if (typed !== null) expect(source.includes(typed), `${item.name}: ${suggestion.key} from «${source}»`).toBe(true)
+      }
+    }
+  })
+
+  it('never fills a setup, a direction or a price at high with a hedge before it in its clause', () => {
+    // "think it was a silver bullet", "i think i went short around 6100", "prob a judas swing": offered at most.
+    // A hedge that a closer follows ("idk either way i longed it") is about what came before.
+    const HEDGE = [['think'], ['maybe'], ['prob'], ['probably'], ['pretty', 'sure'], ['kinda'], ['not', 'sure'], ['idk']]
+    const CLOSERS = new Set(['either', 'regardless', 'anyway', 'anyways', 'whatever', 'but'])
+    const FIELDS = new Set<Field>(['setup', 'direction', 'entryPrice', 'stopPrice', 'targetPrice', 'exitPrice'])
+    for (const { item, result } of all) {
+      const tokens = readTokens(item.text, context(item.ctx ?? {}))
+      let cursor = 0
+      const at = tokens.map((token) => {
+        const from = item.text.indexOf(token.text, cursor)
+        cursor = from + token.text.length
+        return from
+      })
+      for (const suggestion of result.suggestions) {
+        if (!FIELDS.has(suggestion.field) || suggestion.confidence !== 'high') continue
+        const start = suggestion.spans[0]!.from
+        const first = at.findIndex((from) => from >= start)
+        if (first < 0) continue
+        const clause = tokens[first]!.clause
+        for (let i = first - 1; i >= 0 && tokens[i]!.clause === clause; i--) {
+          const hedge = HEDGE.find((words) => words.every((word, offset) => tokens[i + offset]?.norm === word))
+          if (!hedge) continue
+          const after = tokens[i + hedge.length]
+          expect(!!after && after.clause === clause && CLOSERS.has(after.norm), `${item.name}: ${suggestion.key} is filled after "${hedge.join(' ')}"`).toBe(true)
+        }
+      }
+    }
+  })
+
+  it('reads nothing from nothing', () => {
+    for (const text of ['', '   ', 'lol', 'ok', '🔥🔥', 'idk', '...', 'thanks', 'shit']) expect(readEntry(text, context()).suggestions, text).toEqual([])
+  })
+
+  it('is a pure function: the same words and context give the same reading', () => {
+    for (const item of CORPUS) {
+      const ctx = context(item.ctx ?? {})
+      expect(readEntry(item.text, ctx)).toEqual(readEntry(item.text, ctx))
+    }
+  })
+
+  it('keeps what it read when a line that says nothing is added', () => {
+    for (const item of CORPUS) {
+      const ctx = context(item.ctx ?? {})
+      const before = readEntry(item.text, ctx).suggestions.map((suggestion) => suggestion.key)
+      const after = readEntry(`${item.text}\nok thats it.`, ctx).suggestions.map((suggestion) => suggestion.key)
+      expect(after, item.name).toEqual(before)
+    }
+  })
+})
+
+describe('figures that are not the trade', () => {
+  const NUMERIC: Field[] = ['pnl', 'risk', 'r', 'resultPoints', 'stopDistance', 'entryPrice', 'stopPrice', 'targetPrice', 'exitPrice', 'contracts', 'entryTime', 'exitTime']
+  const overlaps = (suggestion: Suggestion, from: number, to: number): boolean => suggestion.spans.some((span) => span.from < to && from < span.to)
+
+  it('reads any beginning of a paragraph without throwing, and never points outside it', () => {
+    for (const item of CORPUS) {
+      const ctx = context(item.ctx ?? {})
+      for (let length = 0; length <= item.text.length; length += 10) {
+        const prefix = item.text.slice(0, length)
+        const result = readEntry(prefix, ctx)
+        for (const span of [...result.suggestions.flatMap((suggestion) => suggestion.spans), ...result.unplaced]) {
+          expect(span.from, `${item.name} at ${length}`).toBeGreaterThanOrEqual(0)
+          expect(span.to, `${item.name} at ${length}`).toBeLessThanOrEqual(prefix.length)
+          expect(span.to).toBeGreaterThan(span.from)
+        }
+      }
+    }
+  })
+
+  it('never reads an account size as money, points, a price or a size', () => {
+    // "the 50k", "150k eval", "my 100k": a size of 25k and up, said as an account.
+    const SIZE = /\b(?:the|my|a|an|on|new|both|this|that)\s+(\d{2,3})k\b|\b(\d{2,3})k\s+(?:eval|evals|account|accounts|pa|pas|funded|combine|challenge|xfa)\b/gi
+    const check = (name: string, text: string, ctx = context(WITH_ACCOUNTS)): void => {
+      const result = readEntry(text, ctx)
+      for (const match of text.matchAll(SIZE)) {
+        const figure = match[1] ?? match[2]!
+        if (Number(figure) < 25) continue
+        const from = match.index + match[0].indexOf(figure)
+        const to = from + figure.length + 1
+        for (const suggestion of result.suggestions) {
+          if (!NUMERIC.includes(suggestion.field)) continue
+          // The words of an amount may run up to the size ("made 2k on the 150k"); its value is never the size.
+          const value = suggestion.value as { cents?: number; value?: number; count?: number } | number
+          const number = typeof value === 'number' ? value : value.cents ?? value.value ?? value.count ?? 0
+          const isSize = [Number(figure), Number(figure) * 100, Number(figure) * 1000, Number(figure) * 100000].includes(Math.abs(number))
+          expect(isSize && overlaps(suggestion, from, to), `${name}: ${suggestion.key} from the account size "${figure}k" in "${text}"`).toBe(false)
+          expect(suggestion.spans.some((span) => span.from >= from && span.to <= to), `${name}: ${suggestion.key} read from "${figure}k" alone`).toBe(false)
+        }
+      }
+    }
+    for (const item of CORPUS) check(item.name, item.text, context(item.ctx ?? {}))
+    for (const size of ['25k', '50k', '100k', '150k', '250k']) {
+      for (const text of [`long es 6100 on the ${size} +300`, `${size} eval, long nq 21480 stop 21460`, `made 500 on the ${size}`, `my ${size} account is close, short es 6130 stop 6136 tp 6110`, `2 cons on the ${size} eval and 1 on the ${size} pa`, `lost 2 points on es on my ${size}`, `passed the ${size} today, +420 on the last trade`]) {
+        check('made up', text)
+        const fields = readEntry(text, context(WITH_ACCOUNTS)).suggestions.filter((suggestion) => suggestion.field === 'pnl').map((suggestion) => (suggestion.value as { cents: number }).cents)
+        for (const cents of fields) expect(Math.abs(cents), text).toBeLessThan(2500000)
+      }
+    }
+  })
+
+  it('never fills a figure from what would have, could have or might have happened', () => {
+    // From the words to the end of their clause.
+    const WISH = /\b(?:would have|would've|woulda|would of|could have|could've|coulda|could of|if i had|if i'd|if only i)\b[^,.;!?\n]*/gi
+    const check = (name: string, text: string, ctx = context(WITH_ACCOUNTS)): void => {
+      const result = readEntry(text, ctx)
+      for (const clause of text.matchAll(WISH)) {
+        // "... but took 1r": what did happen starts a clause of its own.
+        const wished = clause[0].split(/\s(?:but|instead|so|then|and i|and it)\s/)[0]!
+        for (const figure of wished.matchAll(/[+-]?\$?\d[\d,.]*[a-z]*/gi)) {
+          const from = clause.index + figure.index
+          const to = from + figure[0].length
+          for (const suggestion of result.suggestions) {
+            if (!NUMERIC.includes(suggestion.field) || suggestion.confidence !== 'high') continue
+            expect(overlaps(suggestion, from, to), `${name}: ${suggestion.key} filled from "${figure[0]}" in "${clause[0]}"`).toBe(false)
+          }
+        }
+      }
+    }
+    for (const item of CORPUS) check(item.name, item.text, context(item.ctx ?? {}))
+    for (const wish of ['would have been', 'could have been', 'woulda been', 'coulda had', 'if i had held it was', "would've made"]) {
+      for (const figure of ['5r', '+3r', '+$900', '$1,200', '40 points', '22 pts', '6130', '1.2k', '-2r']) {
+        for (const text of [`long es 6100. ${wish} ${figure}`, `${wish} ${figure} but took 1r on the nq short`, `short nq 21650 stop 21670, ${wish} ${figure}, closed at breakeven`]) {
+          check('made up', text)
+          const keys = readEntry(text, context(WITH_ACCOUNTS)).suggestions.map((suggestion) => `${suggestion.confidence} ${suggestion.key}`)
+          for (const never of ['high r:500', 'high r:300', 'high r:-200', 'high pnl:90000', 'high pnl:120000', 'high resultPoints:4000', 'high resultPoints:2200', 'high targetPrice:613000', 'high exitPrice:613000', 'high entryPrice:613000']) expect(keys, text).not.toContain(never)
+        }
+      }
+    }
+  })
+})
+
+describe('negation, regret, plans and hedges (after NegEx / ConText)', () => {
+  const modality = (text: string, word: string): string => {
+    const tokens = readTokens(text, context())
+    const found = tokens.find((token) => token.norm === word || token.text === word)
+    if (!found) throw new Error(`no "${word}" in "${text}": ${tokens.map((token) => token.norm).join(' ')}`)
+    return found.modality
+  }
+  const cases: Array<[string, string, string]> = [
+    ['didnt wait for the sweep', 'sweep', 'neg'],
+    ['no fomo today and felt calm', 'fomo', 'neg'],
+    ['no fomo today and felt calm', 'calm', 'fact'],
+    ['the sweep never came', 'sweep', 'neg'],
+    ['mss wasnt there', 'mss', 'neg'],
+    ['took it without the mss', 'mss', 'neg'],
+    ['didnt chase and waited for the mss', 'mss', 'fact'],
+    ['should have waited for the mss', 'mss', 'cf'],
+    ['shoulda waited for the mss', 'mss', 'cf'],
+    ['should of waited for the mss', 'mss', 'cf'],
+    ['shouldnt have chased it', 'chased', 'cfneg'],
+    ['wish i hadnt moved my stop', 'moved', 'cfneg'],
+    ['was gonna short the nwog', 'short', 'hyp'],
+    ['wanted to long the sweep', 'sweep', 'hyp'],
+    ['if price takes the pdh then i want to see a mss', 'pdh', 'hyp'],
+    ['if price takes the pdh then i want to see a mss', 'mss', 'hyp'],
+    ['next time wait for the mss, this time i just hopped in', 'mss', 'hyp'],
+    ['next time wait for the mss, this time i just hopped in', 'hopped', 'fact'],
+    ['almost revenge traded after', 'revenge', 'almost'],
+    ['i think it was an ob', 'ob', 'hedge'],
+    ['missed the dump to nwog', 'nwog', 'missed'],
+    ['i know my rule is not to trade first 15 min but i was patient', 'trade', 'general'],
+    ['i know my rule is not to trade first 15 min but i was patient', 'patient', 'fact'],
+    ['lesson dont chase the first push wait for mss', 'mss', 'general'],
+    ['not gonna lie the fvg was clean', 'fvg', 'fact'],
+    ['no doubt the sweep was clean', 'sweep', 'fact'],
+    ['waited for the sweep then took it', 'sweep', 'fact'],
+    ['took the long bc the fvg held', 'fvg', 'fact'],
+    ['price would wanna sweep and mitigate that 5 min fvg', 'fvg', 'hyp'],
+    ['so instead of waiting for it i took the fvg', 'waiting', 'neg']
+  ]
+  for (const [text, word, expected] of cases) it(`"${text}": ${word} is ${expected}`, () => expect(modality(text, word)).toBe(expected))
+})
+
+describe('without the word list', () => {
+  it('still reads words typed correctly, and guesses at none', () => {
+    const ctx = defaultContext(NOW, null)
+    const text = 'long es 6104 stop 96 tp 30, 3 cons, closed it +450 on the eval'
+    expect(readEntry(text, ctx).suggestions.map((suggestion) => line(text, suggestion))).toEqual(CORPUS.find((item) => item.name.startsWith('T2'))!.expect)
+    const typo = 'tok a shrot on nq, liqudity sweeped'
+    expect(readEntry(typo, ctx).suggestions.map((suggestion) => suggestion.key)).toEqual(['instrument:NQ', 'confluence:sweep', 'rule:sweep-first:followed'])
+    expect(readTokens(typo, ctx).some((token) => token.fuzzy)).toBe(false)
+  })
+})
+
+describe('reading again after an edit', () => {
+  const ctx = context()
+  const first = 'took a long on es at 6104 stop 6096, felt calm'
+  const state = (patch: Partial<ReaderState> = {}): ReaderState => ({ dismissed: [], applied: [], ...patch })
+  const keys = (list: Suggestion[]): string[] => list.map((suggestion) => suggestion.key)
+
+  it('fills what it is sure of and offers the rest', () => {
+    const result = reconcile(readEntry(first, ctx), state(), {})
+    expect(keys(result.fill)).toEqual(['instrument:ES', 'direction:long', 'entryPrice:610400', 'stopPrice:609600', 'mindset:calm'])
+    expect(result.ask).toEqual([])
+  })
+
+  it('keeps what was applied, with fresh spans, and adds only what is new', () => {
+    const applied = keys(reconcile(readEntry(first, ctx), state(), {}).fill)
+    const edited = `ok so ${first} and tp 6130. hit tp`
+    const result = reconcile(readEntry(edited, ctx), state({ applied }), {})
+    expect(keys(result.kept)).toEqual(applied)
+    expect(keys(result.fill)).toEqual(['targetPrice:613000', 'outcome:win'])
+    expect(result.withdraw).toEqual([])
+    const direction = result.kept.find((suggestion) => suggestion.key === 'direction:long')!
+    expect(edited.slice(direction.spans[0]!.from, direction.spans[0]!.to)).toBe('long')
+  })
+
+  it('never offers again what was dismissed, wherever the words move', () => {
+    const result = reconcile(readEntry(`felt calm. ${first.replace(', felt calm', '')}`, ctx), state({ dismissed: ['mindset:calm'] }), {})
+    expect(keys(result.fill)).not.toContain('mindset:calm')
+    expect(keys(result.ask)).not.toContain('mindset:calm')
+  })
+
+  it('never touches a field set by hand', () => {
+    const provenance: Partial<Record<Field, Provenance>> = { direction: 'hand', entryPrice: 'hand' }
+    const result = reconcile(readEntry(first, ctx), state(), provenance)
+    expect(keys(result.fill)).toEqual(['instrument:ES', 'stopPrice:609600', 'mindset:calm'])
+  })
+
+  it('takes a value back out when its words are gone, and reads the new ones', () => {
+    const applied = keys(reconcile(readEntry(first, ctx), state(), {}).fill)
+    const result = reconcile(readEntry(first.replace('long', 'short').replace(', felt calm', ''), ctx), state({ applied }), {})
+    expect(result.withdraw.sort()).toEqual(['direction:long', 'mindset:calm'])
+    expect(keys(result.fill)).toEqual(['direction:short'])
+  })
+
+  it('a choice between two is settled by picking one, or by dismissing both', () => {
+    const text = 'up 300 on the micros'
+    const reading = readEntry(text, ctx)
+    expect(keys(reconcile(reading, state(), {}).ask)).toEqual(['instrument:MES|MNQ'])
+    expect(keys(reconcile(reading, state({ applied: ['instrument:MNQ'] }), {}).ask)).toEqual([])
+    expect(keys(reconcile(reading, state({ dismissed: ['instrument:MES', 'instrument:MNQ'] }), {}).ask)).toEqual([])
+    expect(keys(reconcile(reading, state({ dismissed: ['instrument:MES|MNQ'] }), {}).ask)).toEqual([])
+  })
+})
+
+describe('speed', () => {
+  it('reads a 2,000-word dump at once', () => {
+    const ctx = context()
+    const text = Array.from({ length: 40 }, (_, i) => CORPUS[(i * 7) % CORPUS.length]!.text).join(' ')
+    readEntry(text, ctx)
+    const started = performance.now()
+    const result = readEntry(text, ctx)
+    const ms = performance.now() - started
+    console.log(`[reader] ${text.split(/\s+/).length} words: ${ms.toFixed(1)} ms, ${result.suggestions.length} suggestions`)
+    expect(ms).toBeLessThan(400)
+  })
+})
