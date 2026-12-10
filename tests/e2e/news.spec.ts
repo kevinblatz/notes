@@ -711,3 +711,17 @@ test('with no connection the page says so and shows what it can; a feed under an
   await expect(page.getByTestId('bias-sources').locator('[data-source="prices"]')).toContainText('could not be reached')
   expect(errors).toEqual([])
 })
+
+test('Settings says what the app goes online for, and that nothing he writes leaves the computer', async () => {
+  const { page } = await launch({ size: { width: 760, height: 900 } })
+  const errors = await collectConsoleErrors(page)
+  await page.keyboard.press('Control+,')
+  const line = page.getByTestId('settings-privacy')
+  await expect(line).toContainText('Your notes and trades stay on this computer.')
+  await expect(line).toContainText('nothing you write is sent anywhere')
+  await expect(line).toContainText('The app goes online for one thing only: the News tab reads public headlines, the economic calendar and delayed prices.')
+  await expect(line).toContainText(/Version \d+\.\d+\.\d+\./)
+  // It used to say "no network", which stopped being true when the News tab came.
+  await expect(page.getByTestId('settings')).not.toContainText(/no network/i)
+  expect(errors).toEqual([])
+})

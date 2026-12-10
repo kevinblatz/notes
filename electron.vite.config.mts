@@ -50,6 +50,13 @@ export default defineConfig({
   renderer: {
     resolve: { alias: shared },
     plugins: [react(), contentSecurityPolicy()],
-    build: { minify: true }
+    build: {
+      minify: true,
+      // Every font stays a file of its own. A font small enough to be written into the style
+      // sheet as a data: address is refused by the policy above (fonts come from the app's own
+      // files only), and the window tries to load such a font the moment it reads the style
+      // sheet: one error in its console at every start, and that font never there.
+      assetsInlineLimit: (file) => (/\.woff2?$/i.test(file) ? false : undefined)
+    }
   }
 })

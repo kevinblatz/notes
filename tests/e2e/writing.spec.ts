@@ -1,5 +1,7 @@
+import type { Locator } from '@playwright/test'
+import { noteStamps } from '../../src/shared/noteStamps'
 import { expect, test } from './fixtures'
-import { board, boardLabels, clickEmptySpace, collectConsoleErrors, editorBody, focusView, notes, storedNotes, writeNote } from './helpers'
+import { board, boardLabels, clickEmptySpace, collectConsoleErrors, editorBody, focusView, noteByText, notes, storedNotes, writeNote } from './helpers'
 import { launch, type Launched } from './launch'
 
 let ctx: Launched
@@ -251,4 +253,146 @@ test('controls, selecting text, dragging and scrolling never create a note', asy
   await expect(focusView(page)).toBeVisible()
   await page.keyboard.press('Escape')
   expect(await count()).toBe(6)
+})
+
+test('a note says when it was written down and when its words last changed, tiny and labelled, on its card and when open', async () => {
+  const { page, app } = ctx
+  type Times = { createdAt: number; updatedAt: number }
+  type Shown = { text: string; title: string | null; iso: string | null }
+  interface Handle {
+    library: { listLive: () => Array<Times & { plainText: string }>; db: { insertImportedNote: (note: Record<string, unknown>) => void } }
+  }
+  const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
+  const timesOf = (text: string): Promise<Times> =>
+    app.evaluate((_electron, has) => {
+      const note = (globalThis as unknown as { __tnTest: Handle }).__tnTest.library.listLive().find((one) => one.plainText.includes(has))!
+      return { createdAt: note.createdAt, updatedAt: note.updatedAt }
+    }, text)
+  const shown = (within: Locator): Promise<Shown[]> =>
+    within
+      .getByTestId('note-stamps')
+      .locator('.note-stamp')
+      .evaluateAll((stamps) => stamps.map((stamp) => ({ text: stamp.textContent ?? '', title: stamp.getAttribute('title'), iso: stamp.querySelector('time')?.getAttribute('datetime') ?? null })))
+  // The words are worked out here, from the stored times and the window's own time zone; the
+  // tooltip's whole moment is asked of the window's own clock.
+  const wholeMoment = (ms: number): Promise<string> => page.evaluate((at) => new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeStyle: 'long' }).format(at).replace(/\s/g, ' '), ms)
+  const expected = (times: Times): Promise<Shown[]> =>
+    Promise.all(noteStamps(times.createdAt, times.updatedAt, Date.now(), zone).map(async (stamp) => ({ text: `${stamp.label} ${stamp.words}`, title: `${stamp.label} ${await wholeMoment(Date.parse(stamp.iso))}`, iso: stamp.iso })))
+
+  // A note written just now: when it was created, read from what is stored.
+  const before = Date.now()
+  await writeNote(page, ['Sweep of the Asia high'])
+  const fresh = await timesOf('Sweep of the Asia high')
+  expect(fresh.createdAt).toBeGreaterThanOrEqual(before - 1000)
+  expect(fresh.createdAt).toBeLessThanOrEqual(Date.now() + 1000)
+  const card = noteByText(page, 'Sweep of the Asia high')
+  const freshStamps = await expected(fresh)
+  expect(freshStamps[0]!.text).toMatch(/^Created (Mon|Tue|Wed|Thu|Fri|Sat|Sun) [A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d\d (AM|PM)$/)
+  expect(await shown(card)).toEqual(freshStamps)
+
+  // Tiny, at the foot of the card, each stamp whole, nothing pushed out of the card.
+  const look = await card.evaluate((element) => {
+    const line = element.querySelector<HTMLElement>('[data-testid="note-stamps"]')!
+    const body = element.querySelector<HTMLElement>('.note-body')!
+    const style = getComputedStyle(line)
+    return {
+      size: style.fontSize,
+      labelWeight: Number(getComputedStyle(line.querySelector('.note-stamp-label')!).fontWeight),
+      timeWeight: Number(getComputedStyle(line.querySelector('time')!).fontWeight),
+      wrap: getComputedStyle(line.querySelector('.note-stamp')!).whiteSpace,
+      underTheText: line.getBoundingClientRect().top >= body.getBoundingClientRect().bottom,
+      insideTheCard: line.getBoundingClientRect().bottom <= element.getBoundingClientRect().bottom && line.getBoundingClientRect().right <= element.getBoundingClientRect().right,
+      sideways: element.scrollWidth - element.clientWidth
+    }
+  })
+  expect(look.size).toBe('10.5px')
+  expect(look.labelWeight).toBeGreaterThan(look.timeWeight)
+  expect(look).toMatchObject({ wrap: 'nowrap', underTheText: true, insideTheCard: true, sideways: 0 })
+
+  // A note from last year that was never edited: one stamp, and it says the year.
+  const OLD = Date.UTC(2025, 6, 4, 14, 5, 9)
+  await app.evaluate(
+    (_electron, at) =>
+      (globalThis as unknown as { __tnTest: Handle }).__tnTest.library.db.insertImportedNote({
+        id: 'note-from-last-year',
+        kind: 'note',
+        title: null,
+        content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Plan from last summer' }] }] },
+        plainText: '',
+        captions: '',
+        tags: [],
+        collapsed: false,
+        createdAt: at,
+        updatedAt: at,
+        deletedAt: null,
+        trashOrigin: null,
+        revision: 1,
+        extra: {}
+      }),
+    OLD
+  )
+  await page.reload()
+  await page.waitForSelector('.app[data-ready="true"]')
+  await expect(notes(page)).toHaveCount(2)
+  const old = noteByText(page, 'Plan from last summer')
+  const oldStamps = await expected({ createdAt: OLD, updatedAt: OLD })
+  expect(oldStamps).toHaveLength(1)
+  expect(oldStamps[0]!.text).toMatch(/^Created (Fri|Sat) Jul [45], 2025, \d{1,2}:05 (AM|PM)$/)
+  expect(oldStamps[0]!.iso).toBe('2025-07-04T14:05:09.000Z')
+  expect(oldStamps[0]!.title).toContain(':05:09 ')
+  expect(await shown(old)).toEqual(oldStamps)
+  // The note written a moment ago is unchanged by the reload.
+  expect(await shown(noteByText(page, 'Sweep of the Asia high'))).toEqual(freshStamps)
+
+  // Open it: the same stamp under the text. Change a word: "Edited" appears there once it is
+  // saved, and "Created" stays what it was.
+  await old.click()
+  await expect(focusView(page)).toBeVisible()
+  expect(await shown(focusView(page))).toEqual(oldStamps)
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type(', held')
+  await expect(page.locator('.save-status[data-state="saved"]')).toBeVisible()
+  await expect.poll(async () => (await shown(focusView(page))).length).toBe(2)
+  const edited = await timesOf('Plan from last summer, held')
+  expect(edited.createdAt).toBe(OLD)
+  expect(edited.updatedAt).toBeGreaterThanOrEqual(before)
+  const editedStamps = await expected(edited)
+  expect(editedStamps.map((stamp) => stamp.text.split(' ')[0])).toEqual(['Created', 'Edited'])
+  expect(editedStamps[0]).toEqual(oldStamps[0])
+  expect(editedStamps[1]!.text).not.toContain('2025')
+  expect(await shown(focusView(page))).toEqual(editedStamps)
+  // The stamps sit under the text and the tags, so one that changes while he types moves nothing above it.
+  const order = await focusView(page).evaluate((view) => {
+    const bottom = (selector: string): number => view.querySelector(selector)!.getBoundingClientRect().bottom
+    return { text: bottom('.focus-editor'), tags: bottom('.tag-row'), stamps: view.querySelector('[data-testid="note-stamps"]')!.getBoundingClientRect().top }
+  })
+  expect(order.tags).toBeGreaterThan(order.text)
+  expect(order.stamps).toBeGreaterThanOrEqual(order.tags)
+
+  // Back on the board the card says both.
+  await page.keyboard.press('Control+Enter')
+  await expect(focusView(page)).toBeHidden()
+  const edit = noteByText(page, 'Plan from last summer, held')
+  expect(await shown(edit)).toEqual(editedStamps)
+
+  // Opening a note, putting the caret in it and leaving it as it is, is not an edit.
+  await edit.click()
+  await expect(focusView(page)).toBeVisible()
+  await editorBody(page).click()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Escape')
+  await expect(focusView(page)).toBeHidden()
+  expect(await timesOf('Plan from last summer, held')).toEqual(edited)
+  expect(await shown(edit)).toEqual(editedStamps)
+
+  // Collapsing and pinning are not edits: the stored time and the stamp stay.
+  await edit.hover()
+  await edit.getByRole('button', { name: 'Note actions' }).click()
+  await page.getByRole('menuitem', { name: 'Collapse' }).click()
+  await expect(edit.locator('.note-collapsed')).toBeVisible()
+  await edit.hover()
+  await edit.getByRole('button', { name: 'Pin', exact: true }).click()
+  await expect(edit).toHaveClass(/is-pinned/)
+  expect(await timesOf('Plan from last summer, held')).toEqual(edited)
+  expect(await shown(edit)).toEqual(editedStamps)
 })

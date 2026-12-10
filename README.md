@@ -233,6 +233,13 @@ when the window is wide enough again.
 
 Search looks at the words you typed. It does not read text inside screenshots.
 
+**When a note was written.** Every note carries two tiny stamps at its foot, on the board and
+under the tags when it is open: **Created**, when it was first written down, and **Edited**, when
+its words, title, tags or a ticked box last changed (collapsing, pinning or moving a note is not
+an edit). They read the way your computer's clock does, for example `Created Tue Dec 8, 9:41 AM`
+and `Edited Wed Dec 9, 2:15 PM`; a year other than this one is said, and a note that was never
+changed shows Created alone. Hover a stamp for the moment to the second.
+
 **Drawing**
 
 | Do this | To |
@@ -402,14 +409,53 @@ and days as well as your notes.
 tab. On the Notes board, **Compact cards** (Settings, on by default) shows each note without its
 empty lines and cuts a long one with a fade until you open it.
 
-## The News tab and the session map
+## The News tab and the chart
 
-**News** (the third tab, Ctrl+3) is one page for the market: what just came out, what is due, the
-prices, the five headlines that matter most, which way things lean and where the session levels
-are. It keeps itself up to date in the background, so it is already filled in when you open it.
+**News** (the third tab, Ctrl+3) is one page for the market, and the news comes first: the
+stories that matter most, then everything as it comes in. The calendar, the session levels, the
+lean and the prices sit in a column beside the news (under it in a narrow window, where a row of
+links jumps to each). The page keeps itself up to date in the background, so it is already filled
+in when you open it.
+
+**The news**
+
+- **Top stories.** The five that matter most right now. A story that several sources carry is
+  listed once and counts for more. The ranking weighs what usually moves index futures (the Fed,
+  inflation, jobs, geopolitics, trade, oil…), a place on a front page, and how fresh the story
+  is; a second story on one subject counts for less, and a story whose title names no market
+  subject is not one of the five. Once a high-impact US release is out, a story written before
+  it that was waiting for it ("investors await the Fed decision") is old news and leaves the
+  five, and so does a wire's bare line of figures (those are under Just out as numbers).
+- **Latest.** Every story of the last two hours, newest first: the wires' one-line drops, a
+  stock running before the open or after the close, what is happening overseas, technology.
+  Older news is folded away under it, one fold each for **2 to 6 hours ago**, **6 to 12 hours
+  ago**, **12 to 24 hours ago** and **Over a day ago**; a click opens a fold.
+- **A headline opens in place.** Click one and it unfolds: a paragraph or two of the story in
+  its source's own words (when the source sent only a headline, another source's words for the
+  same story, saying whose); **What it touches**, a line on what a story on that subject usually
+  bears on (rates and yields, the dollar, oil, chip makers, ES or NQ…); **Also carried by**, the
+  other sources that have it, each with its own title and time; a button that opens the article
+  in your browser; and when it came out, to the second, Chicago time.
+- **Sections.** All, Markets, Stocks, World, Tech and Energy. A chip shows how many stories came
+  in since you last looked, and the page remembers the one you left it on. **Find in the news**
+  searches every story; **Big only** hides the small ones.
+- **Where it comes from.** 39 public feeds, read directly: two fast wires (investingLive and
+  FinancialJuice); the Federal Reserve; Bloomberg, the Wall Street Journal, MarketWatch and the
+  BBC; Seeking Alpha and Benzinga for single stocks; Al Jazeera, DW and France 24 for the world;
+  TechCrunch, The Verge, Ars Technica, Wired, MIT Technology Review, BleepingComputer, Schneier
+  on Security and The Quantum Insider for technology; OilPrice.com; and Google News pages and
+  searches (business, top stories, world, technology, the stock market, the Fed, the day's
+  biggest movers, markets in Asia and Europe, quantum computing and post-quantum cryptography,
+  AI chips, oil), from which only well-known outlets are kept. Posts on X (Twitter) are not
+  read, because its feed costs money; the wires carry the same headline drops within seconds.
+- **The words are the publishers' own.** What you read under a headline is what its source sent.
+  "What it touches" is a fixed line per subject, written into the app. No AI service writes or
+  summarises anything, and nothing is sent to one.
+
+**At the top and beside the news**
 
 - **The clock.** The date, Chicago time to the second, and where the day is (Asia session, London
-  session, New York morning, the daily break…).
+  session, New York morning, the daily break…), with when the page last heard from a source.
 - **Just out.** For 45 minutes after a high-impact US release, the release sits at the top with
   the headline that carries its result. A Federal Reserve rate decision is read from the Fed's
   own statement and written in plain words ("Fed holds rates at 3.75%–4.00%"), with the
@@ -421,39 +467,51 @@ are. It keeps itself up to date in the background, so it is already filled in wh
   the decision and its numbers stay up while the chair starts to speak, then the press
   conference leads with the strongest headline since it began.
 - **Next release.** The next high-impact US number, with a countdown.
-- **Prices.** Crude oil, large, then MES, MNQ, VIX, the 10-year yield, the dollar and gold: the
-  last price, the change since yesterday's close, a small line of the day and the price's age.
-- **Top headlines.** The five that matter most right now, large. Headlines come from thirteen
-  public feeds: investingLive, FinancialJuice, the Federal Reserve, Bloomberg, the Wall Street
-  Journal, MarketWatch, OilPrice.com and five Google News pages (the business front page, the top
-  stories, and searches for the stock market, the Fed and oil), from which only well-known
-  outlets are kept. A story that several sources carry is listed once and counts for more. The
-  ranking weighs what usually moves index futures (the Fed, inflation, jobs, geopolitics, trade,
-  oil…), a place on a front page, and how fresh the story is; a second story on one subject
-  counts for less, and a story whose title names no market subject is not one of the five.
-  Once a high-impact US release is out, a story written before it that was waiting for it
-  ("investors await the Fed decision", "Fed seen holding rates") is old news and leaves the
-  five, and so does a wire's bare line of figures (those are under Just out as numbers). Both
-  stay in the list of every headline further down.
-- **The lean.** Bullish, Bearish or Mixed for the contract you picked (**MES** or **MNQ**), with
-  every reason written out: the index against yesterday's close; price against yesterday's range
-  and the London and Asia ranges (above, below, inside, or took one side and came back); VIX; the
-  10-year yield; the dollar. Things to be careful about sit on their own lines: a high-impact
-  release within 90 minutes or just out, MES and MNQ disagreeing, VIX at 25 or more, old prices,
-  a closed market. It is a short list of fixed rules that you can read. It is not a prediction,
-  there are no percentages, and no AI is involved.
-- **Levels.** PDH and PDL, Asia High and Low, London High and Low: the price, when it was made,
-  and whether it has been taken since.
 - **Today.** The Forex Factory calendar for the day (every US release, and other countries'
   high-impact ones), the high-impact releases left this week, and dates worth knowing: the
   contract roll, market holidays and early closes, and "flat by 3:45 PM" for the Lucid accounts
   in the last hour and a half.
-- **All news.** Every headline that was kept, newest first. A click opens the story in your
-  browser.
+- **Session levels.** PDH and PDL, Asia High and Low, London High and Low for the contract you
+  picked (**MES** or **MNQ**): the price, when it was made, and whether it has been taken since.
+- **The lean.** Bullish, Bearish or Mixed for that contract, with every reason written out: the
+  index against yesterday's close; price against yesterday's range and the London and Asia
+  ranges (above, below, inside, or took one side and came back); VIX; the 10-year yield; the
+  dollar. Things to be careful about sit on their own lines: a high-impact release within 90
+  minutes or just out, MES and MNQ disagreeing, VIX at 25 or more, old prices, a closed market.
+  It is a short list of fixed rules that you can read. It is not a prediction, there are no
+  percentages, and no AI is involved.
+- **Prices.** Crude oil, large, then MES, MNQ, VIX, the 10-year yield, the dollar and gold: the
+  last price, the change since yesterday's close, a small line of the day and the price's age.
+  They are delayed (see the end of this section), which is why they sit below the calendar and
+  the levels and not at the top of the page.
 
-**Map** (top of the News tab) opens the session map: candles from yesterday's day session until
-now with the six levels drawn across, a ring where a level was taken, and the levels as a list in
-price order with the last price in its place. **MES / MNQ** switches the contract.
+**Chart** (top of the News tab) opens the chart's page: candles from yesterday's day session
+until now with the six session levels drawn across, a ring where a level was taken, and the
+levels as a list in price order with the last price in its place. **MES / MNQ** switches the
+contract. **Back**, at the top left, returns to the news; so do Esc and the X.
+
+Under the chart is the **Breakdown**: what the bars say, in words, as of their last minute. It
+measures and does not forecast.
+
+- **Where price is.** The last price and the part of the day, then the nearest highs above and
+  lows below that nothing has traded through yet: today's levels, earlier days' Asia, London and
+  New York sessions (as far back as the one-minute bars go, about five trading days), this
+  week's and last week's.
+- **Session highs and lows.** Each level with what happened at it: swept (when it was taken, how
+  far price ran through it, since when it is back inside, and how many finished five-minute bars
+  closed beyond it), still beyond, holding, or still forming. Taken means traded through, not
+  touched.
+- **The week.** Its range so far and where price is in it, with the midpoint; the week's open;
+  the weekend gap and when price traded back to last week's close; last week's high and low.
+- **Opening prices.** 5:00 PM, midnight New York and 8:30 AM, each only when the feed has the bar
+  of that exact minute. One it does not have is left out, and the page says so; it is never
+  estimated.
+- **Range.** Today's range so far against the usual day: the average of the last full trading
+  days, a holiday's short day left out.
+- **MES and MNQ.** The other index held against its own levels through the same minute: the
+  levels both took, the ones only one took, and the ones neither did.
+
+**Copy as text** puts the breakdown on the clipboard as plain text, to paste into a note.
 
 **The same six lines on your TradingView chart.** No app can draw on a TradingView chart, so the
 lines get there as an indicator that you add once. The chart's page has two buttons under
@@ -508,13 +566,24 @@ the same on any chart timeframe.
 
 **What goes online.** Only this tab's sources, while the app is running (in front or not, so the
 page is current when you open it). The app asks three kinds of public pages and nothing else:
-Forex Factory's weekly calendar (hourly), the news feeds named above (every 5 to 15 minutes; from
-2 minutes before a high-impact US release until 20 minutes after it, every 30 seconds to 2
-minutes, and the Fed's statement page once when a rate decision is out) and Yahoo Finance's chart
-data for the seven markets (every 5 minutes in the background, every one to three minutes while
-the tab is open). Nothing about you, your notes or your trades is sent; the requests carry no
-account and no cookies, and nothing they return is kept on disk beyond the last answers. If a source does not answer, the last numbers
-stay with their age beside them, and the foot of the page says which source is quiet and why.
+
+- Forex Factory's weekly calendar, once an hour.
+- The news feeds named above. With the News tab on screen: the wires every minute, the papers
+  every two, the Google News pages every three, the world and technology desks every five and
+  the sites that publish a few pieces a day every ten. With the tab not on screen: every 5 to 30
+  minutes, by the kind of source. From 2 minutes before a high-impact US release until 20 minutes after it: the wires
+  and the Fed every 30 seconds, the papers every minute, and the Fed's statement page once when a
+  rate decision is out.
+- Yahoo Finance's chart data. With the tab on screen, or around a high-impact US release: the
+  one-minute bars of the contract you picked every minute and the other prices every three;
+  otherwise every five. For last week's
+  levels and the usual day's range, a month of hourly bars for MES and MNQ every half hour with
+  the tab on screen and every two hours without.
+
+Nothing about you, your notes or your trades is sent; the requests carry no account and no
+cookies, and nothing they return is kept on disk beyond the last answers. If a source does not
+answer, the last numbers stay with their age beside them, and the foot of the page says which
+source is quiet and why.
 
 **Prices are delayed and unofficial.** They come from a free feed that can lag by ten minutes or
 more and can change or stop without notice. They are there for context and for the lean. Your
@@ -619,6 +688,10 @@ Not verified by automation, so worth a look on your own machine:
   real 1-minute ES bars, the decision reader against five real Fed statements, and the whole page
   was run against the live sources. If a tile stays empty on your computer, the foot of the page
   says why.
+- **The breakdown under the chart.** Its rules are unit-tested on made-up bars (each sweep, the
+  week, the openings, the range, MES against MNQ) and it was run against the live feed for both
+  contracts. It reads the same free, delayed bars as the rest of the tab, so use it for what
+  happened and where to look, and take the exact price from your own chart.
 - **The TradingView indicator.** It runs on your own MES chart, where the previous-day low and
   the Asia high and low sat on the right candles. The previous-day high and London's two lines
   were not on screen that evening, so compare those with the lines you draw by hand on a day you

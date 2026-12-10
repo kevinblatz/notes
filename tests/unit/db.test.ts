@@ -53,6 +53,42 @@ describe('NotesDb', () => {
     db.close()
   })
 
+  it('an edit is a save that leaves the note different: its words, its title or its tags; the same words again are not one', () => {
+    let clock = 1000
+    const db = new NotesDb(join(tempDir(), 'n.db'), { now: () => clock })
+    db.createNote({ id: id(1), title: 'Plan', content: text('wait for the sweep'), tags: ['Rules'], placement: atEnd })
+    const save = (at: number, input: Record<string, unknown>): { updatedAt: number; revision: number; createdAt: number } => {
+      clock = at
+      const result = db.saveNote({ id: id(1), expectedRevision: db.getNote(id(1))!.revision, ...input })
+      if (!result.ok) throw new Error('not saved')
+      return { updatedAt: result.note.updatedAt, revision: result.note.revision, createdAt: result.note.createdAt }
+    }
+    // The same text, title and tags sent again (typed and taken back before the save went out):
+    // stored, the revision moves on, but nothing was edited.
+    expect(save(2000, { content: text('wait for the sweep'), title: 'Plan', tags: ['Rules'] })).toEqual({ updatedAt: 1000, revision: 2, createdAt: 1000 })
+    expect(save(2500, { content: text('wait for the sweep') })).toMatchObject({ updatedAt: 1000, revision: 3 })
+    expect(save(2600, { title: 'Plan' })).toMatchObject({ updatedAt: 1000, revision: 4 })
+    expect(save(2700, { tags: ['Rules'] })).toMatchObject({ updatedAt: 1000, revision: 5 })
+    // One word different.
+    expect(save(3000, { content: text('wait for the sweep, then the retest') })).toMatchObject({ updatedAt: 3000, revision: 6 })
+    // The title alone, the tags alone, a title taken away.
+    expect(save(4000, { title: 'London plan' })).toMatchObject({ updatedAt: 4000 })
+    expect(save(5000, { tags: ['Rules', 'London'] })).toMatchObject({ updatedAt: 5000 })
+    expect(save(5500, { tags: ['Rules', 'London'], title: 'London plan' })).toMatchObject({ updatedAt: 5000 })
+    expect(save(6000, { title: null })).toMatchObject({ updatedAt: 6000 })
+    // Changed and changed back are two edits: the stored note was different in between.
+    expect(save(7000, { content: text('x') })).toMatchObject({ updatedAt: 7000 })
+    expect(save(8000, { content: text('wait for the sweep, then the retest') })).toMatchObject({ updatedAt: 8000 })
+    // A formatting change with the same words is an edit too.
+    const bold = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'wait for the sweep, then the retest', marks: [{ type: 'bold' }] }] }] }
+    expect(save(9000, { content: bold })).toMatchObject({ updatedAt: 9000 })
+    expect(db.getNote(id(1))!.plainText).toBe('wait for the sweep, then the retest')
+    expect(save(9500, { content: bold })).toMatchObject({ updatedAt: 9000 })
+    // When it was created never moves.
+    expect(db.getNote(id(1))).toMatchObject({ createdAt: 1000, updatedAt: 9000 })
+    db.close()
+  })
+
   it('sanitises content on the way in', () => {
     const lib = new Library(tempDir())
     lib.createNote({

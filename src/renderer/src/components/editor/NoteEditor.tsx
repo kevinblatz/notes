@@ -21,6 +21,7 @@ import { noteSaved, noteSaveState, returnToBoard, setActiveEditor, setActiveSave
 import { NoteSaver, type SaveState } from '../../state/saver'
 import { getState, useStore, type View } from '../../state/store'
 import { editEntries, openedFromKeyboard, spellingEntries } from '../editMenu'
+import { NoteStamps } from '../NoteStamps'
 import { caretOnLastLine, SpellInput, SpellTextArea } from '../SpellInput'
 import { MenuList, Popover } from '../ui'
 import { useDrawingSession } from './drawingSession'
@@ -132,6 +133,12 @@ function TagRow({ tags, onChange, onSubmit }: { tags: string[]; onChange: (next:
       )}
     </div>
   )
+}
+
+/** The open note's stamps. They are read from the stored note, so they follow every save. */
+function OpenNoteStamps({ noteId }: { noteId: string }) {
+  const note = useStore((s) => s.notes[noteId] ?? null)
+  return note ? <NoteStamps createdAt={note.createdAt} updatedAt={note.updatedAt} /> : null
 }
 
 export function NoteEditor({ view }: { view: NoteView }) {
@@ -473,6 +480,8 @@ export function NoteEditor({ view }: { view: NoteView }) {
               changed()
             }}
           />
+          {/* Under the text and the tags, so a stamp that changes while he types moves nothing he is reading. */}
+          <OpenNoteStamps noteId={view.noteId} />
         </div>
       </div>
 

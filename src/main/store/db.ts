@@ -422,14 +422,19 @@ export class NotesDb {
       const title = input.title !== undefined ? sanitizeTitle(input.title) : current.title
       const tags = input.tags !== undefined ? sanitizeTags(input.tags) : current.tags
       const collapsed = input.collapsed !== undefined ? input.collapsed : current.collapsed
-      const contentChanged = input.content !== undefined || input.title !== undefined || input.tags !== undefined
-      // Collapsing a note is a view preference, not an edit, so it does not count as "recently edited".
-      const updatedAt = contentChanged ? this.now() : current.updatedAt
+      const contentJson = JSON.stringify(content)
+      const tagsJson = JSON.stringify(tags)
+      // An edit is a save that leaves the note different: its text, its title or its tags. A save
+      // that carries the same words again (typed and taken back, or sent twice) is not one, and
+      // neither is collapsing, which is a view preference. Only an edit moves "recently edited"
+      // and the note's Edited stamp.
+      const edited = contentJson !== JSON.stringify(current.content) || title !== current.title || tagsJson !== JSON.stringify(current.tags)
+      const updatedAt = edited ? this.now() : current.updatedAt
 
       this.stmt(
         `UPDATE notes SET title = ?, content_json = ?, plain_text = ?, captions_text = ?, tags_json = ?, collapsed = ?,
            updated_at = ?, revision = revision + 1 WHERE id = ?`
-      ).run(title, JSON.stringify(content), extractPlainText(content), extractCaptions(content), JSON.stringify(tags), collapsed ? 1 : 0, updatedAt, input.id)
+      ).run(title, contentJson, extractPlainText(content), extractCaptions(content), tagsJson, collapsed ? 1 : 0, updatedAt, input.id)
       if (input.content !== undefined) this.linkAttachments(input.id, content)
       return { ok: true, note: stripInternal(this.getNote(input.id)!) }
     })

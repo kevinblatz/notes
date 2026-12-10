@@ -216,7 +216,9 @@ export function SettingsPanel() {
           </div>
           <button type="button" className="small-button" onClick={() => void api.openDataFolder()}>Show</button>
         </div>
-        <p className="setting-help">Everything stays on this computer. No account, no sync, no network. Version {app?.version}.</p>
+        <p className="setting-help" data-testid="settings-privacy">
+          Your notes and trades stay on this computer. No account, no sync, and nothing you write is sent anywhere. The app goes online for one thing only: the News tab reads public headlines, the economic calendar and delayed prices. Version {app?.version}.
+        </p>
       </section>
     </Sheet>
   )

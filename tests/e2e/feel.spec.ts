@@ -489,6 +489,6 @@ test('the cursors and the drop work the same at 680 px, and dragging a note stil
   await expect(focusView(page)).toBeHidden()
   await expect(page.locator('.ink-layer')).toHaveCount(0, { timeout: 1500 })
   await dragNote(page, 'Bravo note', 'Alpha note', 0.5, 0.15)
-  expect(await notes(page).evaluateAll((cards) => cards.map((card) => card.textContent?.trim()))).toEqual(['Bravo note', 'Alpha note'])
+  expect(await notes(page).evaluateAll((cards) => cards.map((card) => card.querySelector('.prose')?.textContent?.trim()))).toEqual(['Bravo note', 'Alpha note'])
   await expect.poll(() => runningAnimations(page)).toEqual([])
 })

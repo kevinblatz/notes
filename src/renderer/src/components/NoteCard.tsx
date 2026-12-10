@@ -1,7 +1,8 @@
 /**
  * One note on the board. Controls appear only on hover or keyboard focus: a drag handle,
  * pin, and a small menu. Clicking the note opens it; links, checkboxes, images and text
- * selection keep their normal behaviour. Pinning gives a small "pressed in" pop.
+ * selection keep their normal behaviour. Pinning gives a small "pressed in" pop. At its foot,
+ * tiny: when it was written down and when its words last changed.
  *
  * With "Compact cards" on (the board's `is-compact`), a card shows the note without its empty
  * lines and cuts a long one short with a fade. That is all done in the style sheet, on what is
@@ -19,6 +20,7 @@ import { motionReduced } from '../lib/flip'
 import { moveNoteByKeyboard, openImagePreview, openNote, setCollapsed, togglePin, toggleTask, trashNote } from '../state/actions'
 import { useStore, type CaretHint } from '../state/store'
 import { NoteContent } from './NoteContent'
+import { NoteStamps } from './NoteStamps'
 import { IconButton, MenuList, Popover, type MenuEntry } from './ui'
 
 interface Props {
@@ -221,6 +223,7 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
           ))}
         </div>
       ) : null}
+      <NoteStamps createdAt={note.createdAt} updatedAt={note.updatedAt} />
     </article>
   )
 })

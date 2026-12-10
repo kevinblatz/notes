@@ -6,9 +6,11 @@
  * Real OS focus, tray clicks and z-order are verified on Windows by scripts/windows-native-check.ps1.
  */
 import { spawn } from 'node:child_process'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { clickEmptySpace, editorBody, focusView, storedNotes, windowCount, type TestHandle } from './helpers'
+import { clickEmptySpace, collectConsoleErrors, editorBody, focusView, storedNotes, windowCount, type TestHandle } from './helpers'
 import { crash, freshDataDir, launch, removeDataDir, ROOT, type Launched, type LaunchOptions } from './launch'
 
 interface Rect { x: number; y: number; width: number; height: number }
@@ -76,6 +78,26 @@ async function openDraft(page: Page, text: string): Promise<void> {
 }
 
 const savedStatus = (page: Page) => page.locator('.save-status[data-state="saved"]')
+
+test('the window starts with nothing in its console: every font it comes with is a file of its own', async () => {
+  const ctx = await start()
+  const { page } = ctx
+  // The console can only be listened to once the window is up, so the window is started over.
+  const errors = await collectConsoleErrors(page)
+  await page.reload()
+  await page.waitForSelector('.app[data-ready="true"]')
+  await page.evaluate(() => document.fonts.ready)
+  expect(errors).toEqual([])
+  // What went wrong before: a font small enough to be written into the style sheet as a data:
+  // address, which the window's own policy (fonts from the app's files only) refuses.
+  const assets = join(ROOT, 'out/renderer/assets')
+  const sheets = readdirSync(assets).filter((name) => name.endsWith('.css'))
+  expect(sheets.length).toBeGreaterThan(0)
+  const fonts = sheets.flatMap((name) => readFileSync(join(assets, name), 'utf8').match(/@font-face\s*\{[^}]*\}/g) ?? [])
+  expect(fonts.length).toBeGreaterThan(10)
+  expect(fonts.filter((face) => face.includes('data:'))).toEqual([])
+  for (const face of fonts) expect(face).toMatch(/src:url\(\.?\/?[\w./-]+\.woff2\)/)
+})
 
 test('first launch: one always-on-top window on the right half of the work area', async () => {
   const { app } = await start()

@@ -545,6 +545,35 @@ kbd {
   padding: 1px 8px;
 }
 
+/*
+ * When a note was written down and when its words last changed: one tiny line at the foot of the
+ * card and under the tags of the open note. Each stamp stays whole; on a narrow card the second
+ * goes under the first. The colour sits between the soft and the faint ink so that text this
+ * small still reads on every theme.
+ */
+.note-stamps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 12px;
+  margin: 9px 0 0;
+  font-size: 10.5px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--ink-soft) 55%, var(--ink-faint));
+  user-select: none;
+}
+.note-stamp {
+  white-space: nowrap;
+}
+.note-stamp-label {
+  font-weight: 640;
+  letter-spacing: 0.015em;
+}
+.focus-column .note-stamps {
+  margin-top: 14px;
+  cursor: var(--cursor-arrow);
+}
+
 .note.is-spotlit {
   animation: spot 1700ms ease-out;
 }
