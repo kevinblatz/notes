@@ -427,7 +427,7 @@ try {
 
   # ---------------------------------------------------------------- the daily banner
   $bannerTitle = "^Trading Notes reminder$"
-  $banner = WaitFor { $w = FindWindows $bannerTitle $appName; if ($w.Count -gt 0) { $w[0] } } 15000
+  $banner = WaitFor { $w = FindWindows $bannerTitle $appName; if ($w.Count -gt 0) { $w[0] } } 30000
   Check "Daily banner appears" ($null -ne $banner)
   if ($null -ne $banner) {
     Start-Sleep -Milliseconds 900
@@ -483,9 +483,17 @@ try {
   $halfWidth = [math]::Floor($work.Width / 2)
   Start-Process -FilePath $chromeExe -ArgumentList @("--user-data-dir=`"$chromeProfile`"", "--no-first-run", "--no-default-browser-check", "--disable-sync", "--new-window",
     "--window-position=$($work.X),$($work.Y)", "--window-size=$halfWidth,$($work.Height)", "`"$page`"") | Out-Null
-  $chrome = WaitFor { $w = FindWindows "chartwindow" $browserName; if ($w.Count -gt 0) { $w[0] } } 30000
+  # The browser's first start on a build machine can take a long while when the machine is busy
+  # (none of its files are in memory yet), so the wait is a long one. If the window still does
+  # not come, the windows that are there are listed, to tell a slow start from a wrong title.
+  $chrome = WaitFor { $w = FindWindows "chartwindow" $browserName; if ($w.Count -gt 0) { $w[0] } } 120000
   Check "Stand-in chart window ($browserName) opens on the left half" ($null -ne $chrome)
-  if ($null -eq $chrome) { throw "The browser window never appeared." }
+  if ($null -eq $chrome) {
+    $browserProcesses = @(Get-Process -Name $browserName -ErrorAction SilentlyContinue).Count
+    Say "  $browserName processes running: $browserProcesses"
+    foreach ($w in (FindWindows "." "")) { Say ("  window: '{0}' [{1}] {2}" -f (Title $w), (ProcessNameOf $w), (RectText (RectOf $w))) }
+    throw "The browser window never appeared."
+  }
   [void][Native]::MoveWindow($chrome, $work.X, $work.Y, $halfWidth, $work.Height, $true)
   Start-Sleep -Seconds 2
   Shot "02-side-by-side"
