@@ -1,3 +1,5 @@
+import { ctParts } from '@shared/bias/clock'
+import { clockText } from '@shared/trades/time'
 import { useEffect } from 'react'
 import { appNow, getState } from '../state/store'
 import { toast } from '../state/actions'
@@ -36,10 +38,9 @@ function Watcher({ openQ, openNews }: Navigation) {
     async function tick() {
       const now = appNow()
       const date = new Date(now)
-      const day = date.toLocaleDateString('en-CA')
-      const wd = date.getDay()
+      const { day, weekday: wd, minutes } = ctParts(now)
       if (wd !== 0 && wd !== 6 && ev.loaded) {
-        const time = String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0')
+        const time = clockText(minutes)
         if (prefs.daily && prefs.clock === time) {
           notice(
             day + '-review',

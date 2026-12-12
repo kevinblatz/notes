@@ -83,7 +83,7 @@ function Reminders() {
           detail="Daily journal check Monday through Thursday, weekly review on Friday."
         />
         <label className="qs-inline">
-          Review time · local
+          Review time · Chicago
           <input
             className="qs-input"
             type="time"

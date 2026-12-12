@@ -1,4 +1,6 @@
-import { clockText } from '@shared/trades/time'
+import { CT, ctMinutes } from '@shared/bias/clock'
+import { momentsOf } from '@shared/trades/import/entry'
+import { clockText, tradingDayAt } from '@shared/trades/time'
 import { switchTab, toast } from '../state/actions'
 import { entryById, getTrades } from '../trades/store'
 import { navigate, q, startThread } from './memory'
@@ -21,7 +23,8 @@ export async function reviewWithQ(id: string) {
   ]
     .filter(Boolean)
     .join(', ')
-  const when = d.day + (d.entryMin !== null ? ' at ' + clockText(d.entryMin) : '')
+  const at = momentsOf(d, config.profile.timeZone)?.tIn
+  const when = at === undefined ? d.day : tradingDayAt(at, CT) + ' at ' + clockText(ctMinutes(at)) + ' CT'
   const description = [d.instrument, d.direction].filter(Boolean).join(' ') || 'trade'
   const draft = [
     'Review my ' + description + ' on ' + when + '. What can I learn from this trade?',
@@ -33,4 +36,9 @@ export async function reviewWithQ(id: string) {
   startThread()
   navigate('home', { draft, link: id, warning: 'Review this text before sending. Photos stay private unless you attach them.' })
   await switchTab('q')
+}
+
+export async function replayInLab(entryId: string) {
+  const { goLab } = await import('./research/routes')
+  if (await switchTab('q')) goLab('replay', { entryId })
 }

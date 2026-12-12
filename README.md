@@ -6,6 +6,10 @@ Q opens study links in your browser on request. The assistant works with no clou
 Optional AI, transcription and speech can send prompts, attachments, selected context or audio to
 your chosen provider. Review the [Q privacy and backup notes](docs/Q.md) before connecting one.
 
+## Trading lab
+
+Open **Q → Lab** for synchronized Chicago-time charts, blind entry practice, local setup comparisons, silent TradingView window replay, rule simulations and behavior history. [See the charts and get started](docs/LAB.md). All five tools work without a paid API key. Recording requires choosing a window each time the app starts.
+
 ## Talk to Q
 
 On Windows x64, click the **Q** tab, press **Ctrl + Alt + Q** from your chart while the app

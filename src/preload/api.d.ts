@@ -1,3 +1,4 @@
+import type { ReplayApi } from '@shared/qReplay'
 import type { BiasRequest, BiasSnapshot, IndicatorName, MapSymbol } from '@shared/bias/types'
 import type { HotkeyId } from '@shared/hotkeys'
 import type { ImportFileInfo, QChartResult, WindowAction } from '@shared/ipc'
@@ -128,7 +129,9 @@ export interface TnApi {
 declare global {
   interface Window {
     tn: TnApi
+    qReplay: ReplayApi
     qVoice: {
+      onHidden(cancel: () => void): () => void
       available(): Promise<boolean>
       transcribe(wav: ArrayBuffer): Promise<string>
     }

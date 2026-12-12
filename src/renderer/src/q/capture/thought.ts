@@ -6,10 +6,11 @@ import { applySuggestions, newEntryData, provenanceOf } from '@shared/trades/rea
 import { readerContext } from '@shared/trades/reader/context'
 import { readEntry, reconcile, type Field } from '@shared/trades/reader/read'
 import { organizeWriteUp, voteFromFields } from '@shared/trades/reader/writeUp'
+import { clockText } from '@shared/trades/time'
 import { isLive } from '@shared/trades/query'
 import { MAX_PARAGRAPH } from '@shared/trades/sanitize'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
-import { tradeName } from '../../trades/format'
+import { zoneName, tradeName } from '../../trades/format'
 
 const tags = new Set<Field>(['setup', 'bias', 'session', 'timeframe', 'confluence', 'mindset', 'mistake', 'rule', 'rulesAll'])
 const identifying = new Set<Field>(['instrument', 'direction', 'date', 'entryTime'])
@@ -22,9 +23,13 @@ function explicitlySkipped(text: string, suggested: boolean): boolean {
   const management = /\b(?:missed|take) (?:(?:the|my|a) )?(?:exit|stop|target|profits?|partials?|tp|sl)\b/.test(words)
   return (
     (suggested && !management && !words.includes('stayed out of trouble')) ||
-    /\b(?:did not|didn'?t|never) (?:trade|enter|get in|take (?:it|(?:a|the|that|this) (?:trade|entry|setup|one)))\b/.test(words) ||
+    /\b(?:did not|didn'?t|never) (?:trade|enter|get in|take (?:it|(?:a|the|that|this) (?:trade|entry|setup|one)))\b/.test(
+      words
+    ) ||
     /(?:^|[.,!?] *|\bi )(?:missed|skipped|passed on) (?:it|(?:a|the|that|this) (?:trade|entry|setup))\b/.test(words) ||
-    /\b(?:no trades?(?= today| taken|$|\s*[-–—.,!?;:])|hypothetical only|stayed out(?! of trouble)|sat (?:it |this one )?out)\b/.test(words)
+    /\b(?:no trades?(?= today| taken|$|\s*[-–—.,!?;:])|hypothetical only|stayed out(?! of trouble)|sat (?:it |this one )?out)\b/.test(
+      words
+    )
   )
 }
 
@@ -129,7 +134,15 @@ export function missingDetail(data: EntryData): string {
 export function receipt(data: EntryData, config: JournalConfig, added: boolean): string {
   const setup = config.setups.find((item) => item.id === data.setup)?.name
   const tags = data.confluences.map((tag) => config.confluences.find((item) => item.id === tag.id)?.name)
-  const summary = [tradeName(data), setup, ...tags.slice(0, 3), data.day].filter(Boolean).join(' · ')
+  const summary = [
+    tradeName(data),
+    setup,
+    ...tags.slice(0, 3),
+    data.day,
+    data.entryMin !== null ? clockText(data.entryMin) + ' ' + zoneName(config.profile.timeZone) : ''
+  ]
+    .filter(Boolean)
+    .join(' · ')
   if (data.missed) return summary + '\nSaved as “Didn’t take it” in Trades. Excluded from results and import matching.'
   const status = added
     ? 'Added to the same trade. Execution details stayed unchanged.'

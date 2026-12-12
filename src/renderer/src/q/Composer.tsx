@@ -12,6 +12,8 @@ import {
   X
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { useConfig } from '../trades/select'
+import { zoneName } from '../trades/format'
 import { issue, intent, send } from './coach'
 import { useEscape } from '../lib/escape'
 import { stopSpeaking } from './voice/playback'
@@ -107,7 +109,10 @@ function useRecording(status: QStatus) {
       if (document.hidden) cancel()
     }
     document.addEventListener('visibilitychange', hidden)
+    // Silent chart capture can keep timers active while the app is hidden.
+    const unsubscribe = window.qVoice?.onHidden?.(cancel)
     return () => {
+      unsubscribe?.()
       alive.current = false
       cancel()
       document.removeEventListener('visibilitychange', hidden)
@@ -287,7 +292,10 @@ function useLocalMic(cloudActive: boolean) {
       if (document.hidden) cancel()
     }
     document.addEventListener('visibilitychange', hidden)
+    // Silent chart capture can keep timers active while the app is hidden.
+    const unsubscribe = window.qVoice?.onHidden?.(cancel)
     return () => {
+      unsubscribe?.()
       document.removeEventListener('visibilitychange', hidden)
       cancel()
     }
@@ -327,6 +335,7 @@ export function Composer({ status }: { status: QStatus }) {
   const active = cloudActive || !!mic.phase
   const toggle = cloudActive ? cloud : mic.toggle
   const mode = intent(draft, lane).lane
+  const journalZone = useConfig().profile.timeZone
   const submit = () => {
     if (!active) {
       setMenu(false)
@@ -371,7 +380,7 @@ export function Composer({ status }: { status: QStatus }) {
           <div className="qc-label">
             {names[mode]} ·{' '}
             {mode === 'log'
-              ? 'Match fills later'
+              ? zoneName(journalZone) + ' time'
               : mode === 'remember'
                 ? 'Save as a rule on this device'
                 : 'Append to the previous entry'}

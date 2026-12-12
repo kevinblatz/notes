@@ -73,7 +73,7 @@ const zImage = z.object({
 })
 const zWindowAction = z.enum(['hide', 'minimize', 'toggle-maximize', 'quit', 'dock-left', 'dock-right'])
 const zEdit = z.enum(['cut', 'copy', 'paste', 'pastePlain', 'selectAll', 'undo', 'redo'])
-const zBias = z.object({ symbol: z.enum(['MES', 'MNQ']), mode: z.enum(['cached', 'fresh']) }).strict()
+const zBias = z.object({ symbol: z.enum(['MES', 'MNQ']), mode: z.enum(['cached', 'fresh']), history: z.boolean().optional() }).strict()
 const zIndicator = z.enum(['session-map', 'key-levels'])
 const zImport = z.object({ token: z.string().max(100), mode: z.enum(['merge', 'replace']) })
 const zPointer = z.boolean()

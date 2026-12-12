@@ -1,0 +1,674 @@
+.qm {
+  --qm-ink: #183437;
+  --qm-muted: #53696d;
+  --qm-line: #dce6e5;
+  --qm-teal: #006f60;
+  container: replay / inline-size;
+  margin: 0 auto;
+  width: 100%;
+  max-width: 1650px;
+  color: var(--qm-ink);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.48;
+  padding: clamp(8px, 2cqw, 24px);
+  user-select: text;
+}
+.qm :is(h2, h3, p, details, header, footer) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.qm h2 {
+  font-weight: 620;
+  font-size: clamp(18px, 3.1cqw, 25px);
+  letter-spacing: -0.045em;
+}
+.qm h3 {
+  font-size: 17px;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+}
+.qm small,
+.qm footer,
+.qm .qm-meta {
+  font-size: 12px;
+  color: var(--qm-muted);
+}
+.qm :is(input, select, textarea) {
+  border: 1px solid var(--qm-line);
+  min-width: 0;
+  max-width: 100%;
+  color: var(--qm-ink);
+  background: white;
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.qm select {
+  cursor: pointer;
+  padding-right: 2px;
+}
+.qm textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 48px;
+}
+.qm button,
+.qm .qm-file {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  font-size: 13px;
+  color: #2c4c50;
+  background: #edf3f3;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  padding: 5px 9px;
+  line-height: 1.25;
+  text-wrap: balance;
+  font-weight: 550;
+}
+.qm button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+.qm button:hover:not(:disabled),
+.qm .qm-file:hover {
+  background: #dce9ea;
+}
+.qm button[aria-pressed='true'] {
+  background: #d7f3e8;
+  color: #006855;
+}
+.qm button.qm-primary {
+  color: white;
+  background: var(--qm-teal);
+}
+.qm button.qm-primary:hover:not(:disabled) {
+  color: white;
+  background: #00584a;
+}
+.qm .qm-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.qm .qm-grow {
+  flex: 1;
+}
+.qm .qm-title {
+  margin-bottom: 12px;
+}
+.qm-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.qm .qm-scope {
+  background: #e6f4ef;
+  border-radius: 20px;
+  display: inline-flex;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 570;
+  color: var(--qm-teal);
+}
+.qm-time {
+  font-size: 15px;
+  font-weight: 600;
+  margin-inline: 3px 5px;
+}
+.qm-select {
+  display: flex;
+  align-items: center;
+}
+.qm-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(262px, 28cqw, 350px);
+  align-items: start;
+  gap: 14px;
+}
+.qm-left,
+.qm-side,
+.qm-chart {
+  min-width: 0;
+  max-width: 100%;
+}
+.qm-frame,
+.qm-card {
+  background: #fff;
+  border-radius: 16px;
+  border: 1px solid var(--qm-line);
+  min-width: 0;
+  max-width: 100%;
+}
+.qm-frame {
+  overflow: hidden;
+}
+.qm .qm-context {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--qm-muted);
+}
+.qm .qm-tools {
+  padding: 9px 10px;
+  gap: 7px;
+  border-bottom: 1px solid var(--qm-line);
+}
+.qm-tools button,
+.qm-quote button {
+  padding: 5px 7px;
+  background: transparent;
+}
+.qm .qm-tools .qm-row {
+  gap: 1px;
+}
+.qm .qm-guide {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  padding: 5px 13px;
+  color: #234978;
+  background: #edf4fc;
+  font-size: 13px;
+}
+.qm .qm-guide button {
+  background: transparent;
+  color: #234978;
+}
+.qm-small {
+  border-top: 1px solid var(--qm-line);
+}
+.qm-quote,
+.qm-prices {
+  padding: 3px 12px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.qm-quote b {
+  font-size: 14px;
+  letter-spacing: -0.015em;
+}
+.qm-quote span {
+  color: var(--qm-muted);
+}
+.qm .qm-quote {
+  column-gap: 6px;
+}
+.qm-quote button {
+  min-height: 26px;
+}
+.qm-prices {
+  padding-block: 2px 8px;
+  row-gap: 3px;
+  min-height: 27px;
+  font-weight: 550;
+}
+.qm-canvas {
+  width: 100%;
+  height: clamp(325px, 51cqh, 665px);
+  position: relative;
+  user-select: none;
+  max-width: 100%;
+}
+.qm-small .qm-canvas {
+  height: clamp(180px, 24cqh, 325px);
+}
+.qm-frame:has(.qm-small) .qm-chart:not(.qm-small) .qm-canvas {
+  height: clamp(246px, 35cqh, 490px);
+}
+.qm .qm-studies {
+  border-top: 1px solid var(--qm-line);
+  padding: 8px 9px;
+  gap: 3px;
+}
+.qm .qm-studies button {
+  background: transparent;
+  font-size: 12px;
+  padding: 4px 8px;
+  min-height: 27px;
+}
+.qm .qm-studies button[aria-pressed='true'] {
+  background: #e0f3eb;
+}
+.qm .qm-pad,
+.qm-frame .qm-warning {
+  display: block;
+  padding: 0 14px 10px;
+}
+.qm .qm-meta {
+  margin: 7px 3px 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  justify-content: space-between;
+}
+.qm-meta input {
+  margin-left: 6px;
+  width: 70px;
+  padding: 3px 6px;
+}
+.qm-side,
+.qm-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.qm-card {
+  padding: clamp(13px, 1.75cqw, 22px);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.qm-card > button {
+  min-height: 35px;
+}
+.qm-card p {
+  color: #405c60;
+}
+.qm-card .qm-cap {
+  color: var(--qm-teal);
+  font-weight: 620;
+  letter-spacing: 0.04em;
+  font-size: 12px;
+}
+.qm-field {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+.qm-field label,
+.qm-text {
+  display: grid;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 570;
+  color: #3b555b;
+}
+.qm-field input,
+.qm-text textarea {
+  font-weight: 400;
+}
+.qm-field button {
+  width: 34px;
+  height: 32px;
+  flex: none;
+}
+.qm-button {
+  width: 100%;
+}
+.qm button.qm-rate {
+  font-size: 12px;
+  min-height: 25px;
+  width: 24px;
+  padding: 2px;
+}
+.qm .qm-warning {
+  color: #854709;
+}
+.qm .qm-thesis {
+  border-left: 2px solid #7bc9b4;
+  padding-inline-start: 9px;
+  white-space: pre-wrap;
+}
+.qm .qm-question {
+  color: #12604f;
+  background: #edf8f4;
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+.qm .qm-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(107px, 100%), 1fr));
+  gap: 8px;
+}
+.qm .qm-metrics > div {
+  background: #f4f7f7;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.qm .qm-metrics small {
+  font-size: 11px;
+}
+.qm .qm-metrics b {
+  font-size: 14px;
+  font-weight: 620;
+}
+.qm details summary {
+  cursor: pointer;
+  color: var(--qm-teal);
+  font-size: 13px;
+  font-weight: 550;
+}
+.qm .qm-info {
+  margin-top: 15px;
+  padding: 3px 0;
+  max-width: 760px;
+}
+.qm .qm-info p,
+.qm details p {
+  font-size: 13px;
+  color: var(--qm-muted);
+  margin-top: 7px;
+}
+.qm .qm-attempt {
+  border-top: 1px solid var(--qm-line);
+  padding: 9px 0;
+  margin-top: 7px;
+}
+.qm .qm-attempt p {
+  margin-top: 3px;
+}
+.qm .qm-empty {
+  align-items: flex-start;
+  max-width: 520px;
+  margin: 20px auto;
+}
+.qm > .qm-card:not(.qm-empty) {
+  margin-top: 12px;
+}
+.qm .qm-file {
+  position: relative;
+  overflow: hidden;
+}
+.qm .qm-file input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+}
+.qm .qm-file:focus-within {
+  outline: 2px solid #00765f;
+}
+.qm .qm-ladder {
+  table-layout: fixed;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.qm-ladder > div {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr 0.85fr 0.85fr 1.9fr;
+  gap: 3px;
+  align-items: center;
+  padding: 4px 0;
+  text-align: right;
+  border-bottom: 1px solid #eff3f3;
+}
+.qm-ladder > div:first-child {
+  color: var(--qm-muted);
+  font-size: 12px;
+}
+.qm-ladder > div > *:first-child {
+  text-align: left;
+}
+.qm .qm-peak {
+  background: #eaf1ef;
+}
+.qm .qm-printVol {
+  position: relative;
+}
+.qm .qm-printVol i {
+  position: absolute;
+  left: 0;
+  inset-block: 0;
+  background: #91caba;
+  pointer-events: none;
+}
+.qm .qm-printVol b {
+  position: relative;
+  padding-inline-end: 4px;
+}
+.qm .qm-red {
+  color: #ad202a;
+  font-weight: 660;
+}
+.qm .qm-green {
+  color: #00634d;
+  font-weight: 660;
+}
+.qm footer {
+  padding-top: 14px;
+  font-size: 11px;
+}
+.qm footer button {
+  padding: 0;
+  min-height: 0;
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+  font-size: inherit;
+}
+@container replay (max-width:920px) {
+  .qm-controls > .qm-row {
+    width: 100%;
+  }
+}
+@container replay (max-width:760px) {
+  .qm-stage {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .qm-canvas {
+    height: clamp(240px, 39cqh, 400px);
+  }
+  .qm .qm-card {
+    padding: 14px;
+  }
+  .qm .qm-studies button {
+    padding-inline: 7px;
+  }
+}
+@container replay (max-width:466px) {
+  .qm .qm-row {
+    gap: 4px;
+  }
+  .qm .qm-scope {
+    font-size: 11px;
+    padding: 4px 7px;
+  }
+  .qm button {
+    font-size: 12px;
+    gap: 4px;
+    padding: 5px 7px;
+  }
+  .qm .qm-time {
+    font-size: 13px;
+  }
+  .qm button.qm-rate {
+    width: 26px;
+  }
+  .qm .qm-tools {
+    padding: 6px;
+    justify-content: space-between;
+  }
+  .qm .qm-tools > span,
+  .qm .qm-context svg {
+    display: none;
+  }
+  .qm .qm-tools button {
+    padding-inline: 5px;
+  }
+  .qm .qm-tools select {
+    padding-inline-start: 4px;
+  }
+  .qm .qm-quote {
+    padding-inline: 9px;
+  }
+  .qm-prices {
+    font-size: 11px;
+    column-gap: 6px;
+    padding-inline: 9px;
+  }
+  .qm .qm-card {
+    padding: 12px;
+  }
+  .qm-ladder > div {
+    font-size: 11px;
+  }
+  .qm footer button {
+    padding: 0;
+  }
+}
+.qm .qm-intervals,
+.qm .qm-view {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.qm .qm-intervals button {
+  font-size: 12px;
+  padding: 4px 7px;
+  min-height: 28px;
+  min-width: 28px;
+}
+.qm .qm-intervals select {
+  margin-right: 3px;
+  font-size: 13px;
+  font-weight: 590;
+}
+.qm .qm-view button {
+  min-height: 26px;
+  font-size: 11px;
+  padding: 4px 6px;
+}
+.qm .qm-quote {
+  padding-top: 6px;
+  min-height: 35px;
+  row-gap: 3px;
+}
+.qm .qm-quote .qm-badge {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #0a6055;
+  background: #dcf5eb;
+  padding: 1px 7px;
+  border-radius: 5px;
+}
+.qm .qm-small .qm-badge {
+  color: #244780;
+  background: #e3edfc;
+}
+.qm .qm-quote .qm-parts {
+  font-size: 11px;
+  color: #566f72;
+}
+.qm .qm-quote .qm-partial {
+  color: #8c4a09;
+}
+.qm .qm-quote .qm-calendar {
+  font-weight: 530;
+  color: #354e56;
+}
+.qm .qm-showdates {
+  background: transparent;
+  font-size: 12px;
+  color: var(--qm-teal);
+}
+.qm > div:not([hidden]) > .qm-prints {
+  margin-top: 12px;
+}
+@container replay (min-width:1120px) {
+  .qm-frame:has(.qm-small) .qm-chart:not(.qm-small) .qm-canvas {
+    height: clamp(278px, 37cqh, 560px);
+  }
+}
+@container replay (min-width:761px) and (max-width:1015px) {
+  .qm .qm-intervals button:nth-child(n + 5) {
+    display: none;
+  }
+}
+@container replay (max-width:630px) {
+  .qm .qm-intervals button:nth-child(n + 5) {
+    display: none;
+  }
+  .qm .qm-tools {
+    row-gap: 1px;
+  }
+  .qm .qm-quote {
+    column-gap: 5px;
+  }
+}
+@container replay (max-width:466px) {
+  .qm .qm-showdates {
+    font-size: 11px;
+    padding: 2px 3px;
+  }
+  .qm .qm-intervals button {
+    font-size: 11px;
+    padding: 3px 5px;
+    min-width: 23px;
+  }
+  .qm .qm-view button {
+    font-size: 11px;
+    padding-inline: 4px;
+  }
+}
+.qm .qm-intervals select {
+  color: #075f54;
+  background: #e7f7ef;
+  border-color: #cde6dd;
+}
+.qm .qm-ranges {
+  gap: 4px;
+  padding: 14px;
+}
+.qm .qm-ranges .qm-row {
+  margin-bottom: 5px;
+}
+.qm .qm-ranges .qm-range {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1fr;
+  align-items: center;
+  gap: 4px;
+  text-align: right;
+  border-radius: 6px;
+  padding: 4px;
+  font-size: 12px;
+}
+.qm .qm-ranges div.qm-range {
+  font-size: 11px;
+  color: var(--qm-muted);
+}
+.qm .qm-ranges button.qm-range {
+  font-weight: 500;
+  background: transparent;
+  color: var(--qm-ink);
+  min-height: 38px;
+}
+.qm .qm-ranges button.qm-range:first-of-type {
+  background: #eff9f5;
+  color: #006651;
+}
+.qm .qm-ranges button.qm-range:hover:not(:disabled) {
+  background: #e6f1f1;
+}
+.qm .qm-ranges .qm-range span:first-child {
+  text-align: left;
+}
+.qm .qm-ranges .qm-range small {
+  display: block;
+  font-size: 10px;
+}
+.qm .qm-ranges > small {
+  font-size: 11px;
+  margin-top: 4px;
+}

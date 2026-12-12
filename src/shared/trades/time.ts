@@ -8,8 +8,14 @@ import { DEFAULT_TIME_ZONE } from './defaults'
 import type { ClockMinutes, DayKey, EntryData, Period, TimeWindow, WindowKind } from './types'
 
 export const MINUTES_PER_DAY = 1440
-/** The futures day turns over at 18:00 on the journal's clock: Sunday evening already belongs to Monday. */
+/** Default trading day boundary. Use dayRollMinutes for a journal's own clock. */
 export const DAY_ROLL_MIN = 18 * 60
+
+/** The CME evening open is 17:00 Chicago, the same instant as 18:00 New York.
+ * Other journal clocks retain their existing 18:00 local boundary. */
+export function dayRollMinutes(zone: string): ClockMinutes {
+  return /^(?:America\/Chicago|US\/Central)$/i.test(zone) ? 17 * 60 : DAY_ROLL_MIN
+}
 
 /** Sunday first, as `Date.getDay()` counts. */
 export const WEEKDAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
@@ -85,16 +91,28 @@ export function addDays(day: DayKey, count: number): DayKey {
 }
 
 /**
- * The trading day a moment belongs to: the clock's date, moved to the next date from 18:00 on.
- * The weekend has no day of its own: Saturday, and Sunday before 18:00, give the Friday before,
- * and Friday evening stays Friday.
+ * The trading day advances at the local evening open. Friday evening, Saturday and Sunday
+ * before the open belong to Friday. Sunday evening belongs to Monday.
  */
 export function tradingDayAt(ms: number, zone: string): DayKey {
-  const { date, minutes, weekday } = journalClock(ms, zone)
+  return dayOfClock(journalClock(ms, zone), dayRollMinutes(zone))
+}
+
+function dayOfClock({ date, minutes, weekday }: JournalClock, roll: ClockMinutes): DayKey {
   if (weekday === 6) return addDays(date, -1)
-  if (weekday === 0) return minutes >= DAY_ROLL_MIN ? addDays(date, 1) : addDays(date, -2)
   if (weekday === 5) return date
-  return minutes >= DAY_ROLL_MIN ? addDays(date, 1) : date
+  if (minutes >= roll) return addDays(date, 1)
+  return weekday === 0 ? addDays(date, -2) : date
+}
+
+/** Older imports could file a 17:xx Chicago fill under the previous session. Preserve the
+ * saved day on re-import only when the original fill timestamp verifies the old boundary.
+ * A typed time alone cannot distinguish the two calendars. */
+export function hasLegacyTradingDay(data: Pick<EntryData, 'day' | 'imported'>, zone: string): boolean {
+  const roll = dayRollMinutes(zone)
+  if (!data.imported || roll === DAY_ROLL_MIN) return false
+  const clock = journalClock(data.imported.tIn, zone)
+  return data.day === dayOfClock(clock, DAY_ROLL_MIN) && data.day !== dayOfClock(clock, roll)
 }
 
 /** How far a zone's clock is ahead of UTC at a moment, in ms (New York in winter: minus five hours). */
@@ -181,12 +199,11 @@ export function zonedMoment(year: number, month: number, date: number, hour: num
 }
 
 /**
- * A moment from a trading day and clock minutes on the journal's clock. Minutes from 18:00 on
- * belong to the evening before (Monday 19:30 is Sunday evening), as `tradingDayAt` counts the
- * other way. NaN for a day that is not a date.
+ * A moment from a trading day and clock minutes on the journal's clock. Evening minutes
+ * from the open belong to the preceding calendar date. NaN for a day that is not a date.
  */
 export function momentOf(day: DayKey, minutes: ClockMinutes, zone: string): number {
-  const date = minutes >= DAY_ROLL_MIN ? addDays(day, -1) : day
+  const date = minutes >= dayRollMinutes(zone) ? addDays(day, -1) : day
   const ms = utcOf(date)
   if (ms === null) return Number.NaN
   const at = new Date(ms)

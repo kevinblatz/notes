@@ -1,3 +1,5 @@
+import { CT } from '@shared/bias/clock'
+import { readDecision, names } from './research/decisions'
 import { appNow } from '../state/store'
 import { storedSymbol } from '../news/useBias'
 import { ensureJournalLoaded } from '../trades/actions'
@@ -44,7 +46,14 @@ function reply(text: string, extra: Partial<Line> = {}) {
   if (isSpeechEnabled() && document.visibilityState === 'visible') void speak(text).catch((e) => patch({ warning: issue(e) }))
 }
 function time(at: number) {
-  return new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  return new Date(at).toLocaleString('en-US', {
+    timeZone: CT,
+    timeZoneName: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit'
+  })
 }
 async function marketNotes(text: string) {
   try {
@@ -74,7 +83,7 @@ async function marketNotes(text: string) {
         : []),
       ...data.headlines.slice(0, 3).map((x) => x.source + ' · ' + time(x.at) + ' · ' + x.title)
     ]
-    if (notes.length) return 'News tab · Delayed data, times in your computer’s clock.\n' + notes.join('\n')
+    if (notes.length) return 'News tab · Delayed data, Chicago time.\n' + notes.join('\n')
   } catch {
     /* local-only */
   }
@@ -96,7 +105,10 @@ const preflight =
 export async function send(spoken?: { lane: 'log' | 'ask' | 'followup'; body: string; raw: string }) {
   const { draft, lane, link, images, thread, flow } = q()
   if (q().busy || (!draft.trim() && !images.length && !flow)) return
-  const { lane: mode, body } = spoken ?? intent(draft, lane)
+  const proposed = spoken ?? intent(draft, lane)
+  const decision =
+    !images.length && !flow && proposed.lane !== 'remember' && proposed.lane !== 'log' ? readDecision(proposed.body) : undefined
+  const { lane: mode, body } = proposed
   const held = q().pendingVoice
   const heard = spoken?.raw ?? (held?.lane === mode && held.draft === draft ? held.raw : undefined)
   if (!body && mode !== 'ask') {
@@ -122,11 +134,47 @@ export async function send(spoken?: { lane: 'log' | 'ask' | 'followup'; body: st
   stopSpeaking()
   patch({ busy: mode === 'ask' ? 'Checking' : 'Saving', warning: '' })
   try {
+    if (decision) {
+      const at = appNow()
+      const { logDecision } = await import('./research/moments')
+      const bookmark = await logDecision(decision, body, at)
+      addLine('You', body, { source: heard ? 'Voice' : 'Decision', heard })
+      patch({ link: '', lane: 'ask', draft: '', pendingVoice: undefined })
+      const ref = [bookmark.symbol, bookmark.direction].filter(Boolean).join(' ')
+      const next =
+        decision === 'idea'
+          ? 'Say “I’m in” or “I’m passing” when you decide.'
+          : decision === 'pass'
+            ? 'Kept out of your trading results.'
+            : decision === 'entry' || decision === 'exit'
+              ? 'I’ll check the time against your imported fills.'
+              : ''
+      reply(
+        [
+          names[decision] + (ref ? ' · ' + ref : '') + ' · ' + time(at),
+          bookmark.image ? 'Saved with a chart frame.' : 'Saved in Decisions.',
+          next
+        ]
+          .filter(Boolean)
+          .join(' '),
+        { source: 'Lab', decision: bookmark.id, research: 'moments' }
+      )
+      return
+    }
     if (mode === 'log' || mode === 'followup') {
       const saved = mode === 'log' ? await captureTrade(body, images) : await followupTrade(link, body, images)
       if (!saved.entryId) {
         patch({ warning: saved.message })
         return
+      }
+      let decisionId: string | undefined
+      if (!saved.message.startsWith('Already saved')) {
+        try {
+          const { logDecision } = await import('./research/moments')
+          decisionId = (await logDecision('note', body, appNow(), saved.entryId)).id
+        } catch {
+          patch({ warning: 'The trade is saved. Its separate replay bookmark could not be stored.' })
+        }
       }
       addLine('You', body, {
         source: heard ? 'Voice note' : mode === 'log' ? 'Trade note' : 'Follow-up',
@@ -144,6 +192,7 @@ export async function send(spoken?: { lane: 'log' | 'ask' | 'followup'; body: st
       reply(saved.message, {
         entry: saved.entryId,
         source: 'Journal',
+        decision: decisionId,
         topic: findLesson(body)?.id ?? findLesson(saved.message)?.id
       })
       return
@@ -155,11 +204,6 @@ export async function send(spoken?: { lane: 'log' | 'ask' | 'followup'; body: st
       reply(status, { source: 'Memory' })
       return
     }
-    const status = await getStatus()
-    if (spoken && status.provider === 'openai') {
-      patch({ lane: 'ask', warning: 'Review your words before sending this question to OpenAI.' })
-      return
-    }
     await ensureJournalLoaded()
     const { facts, prefs, lines } = q()
     const history = lines.filter((l) => l.thread === thread).slice(-8)
@@ -168,6 +212,33 @@ export async function send(spoken?: { lane: 'log' | 'ask' | 'followup'; body: st
       : ''
     const search = question + ' ' + (cue || '')
     const ev = getEvidence(/^review my .+ on [0-9]{4}-/.test(search.toLowerCase()) ? search.split('\n')[0]! : search)
+    if (!flow && ev.loaded) {
+      const { researchAnswer, similarityRequest } = await import('./research/answers')
+      // Only an already authorized, currently recording chart may supply an automatic frame.
+      const frame =
+        !images.length && similarityRequest(question)
+          ? await import('./tape/TapeWatch').then((t) => t.captureTapeFrame()).catch(() => undefined)
+          : undefined
+      const compared = frame ? [frame] : images
+      const local = await researchAnswer(question, ev.journal, compared, cue ?? '')
+      if (local) {
+        addLine('You', question, { chartCount: images.length, source: heard ? 'Voice' : undefined })
+        patch({ draft: '', images: [], flow: '', lane: 'ask', pendingVoice: undefined })
+        reply((frame ? 'Compared the current recording frame locally.\n' : '') + local.text, {
+          source: 'Lab',
+          research: local.panel,
+          researchQuery: local.query ?? question,
+          images: compared.length ? compared : undefined,
+          chartCount: compared.length
+        })
+        return
+      }
+    }
+    const status = await getStatus()
+    if (spoken && status.provider === 'openai') {
+      patch({ lane: 'ask', warning: 'Review your words before sending this question to OpenAI.' })
+      return
+    }
     const lesson = findLesson(question) ?? (/review my|learn from this trade/i.test(question) ? findLesson(ev.answer) : undefined)
     const refs = relevant(facts, question)
     const brief =
@@ -198,6 +269,7 @@ export async function send(spoken?: { lane: 'log' | 'ask' | 'followup'; body: st
         (!checkingHistory || /\b(about to|confluences?|evaluate|chart|looks? good|should i|going to enter)\b/i.test(question)))
     const extra: Partial<Line> = {
       source: 'Built-in',
+      ...(deep && replayQuestion.test(question) ? { research: 'scenarios' as const, researchQuery: question } : {}),
       evidence: checkingHistory || needsCheck ? search : undefined,
       topic: lesson?.id
     }
@@ -226,7 +298,7 @@ export async function send(spoken?: { lane: 'log' | 'ask' | 'followup'; body: st
         profile: flow,
         lesson: lesson?.summary,
         coaching:
-          'Use one direct question at a time. Check higher timeframe and invalidation before evaluating an entry. Distinguish hindsight. Identify which timestamped levels are observations and which are interpretations. Consider two possible paths, the visible level or event that would support each, and when to wait. Never assume the next move. Use only observed confluences. Do not infer order flow or a volume profile from candles.'
+          'Use Chicago time (America/Chicago) for output. Use one direct question at a time. Check higher timeframe and invalidation before evaluating an entry. Distinguish hindsight. Identify which timestamped levels are observations and which are interpretations. Consider two possible paths, the visible level or event that would support each, and when to wait. Never assume the next move. Use only observed confluences. Do not infer order flow or a volume profile from candles.'
       })
       const result = await ask(question, context, images)
       answer = result.text

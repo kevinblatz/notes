@@ -1,7 +1,7 @@
 {
   "name": "trading-notes",
   "productName": "Trading Notes",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "A spacious always-on-top notepad that sits beside your trading chart.",
   "private": true,
   "license": "UNLICENSED",
@@ -45,6 +45,7 @@
     "electron": "^45.3.3",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
+    "lightweight-charts": "5.4.0",
     "lucide-react": "^1.73.0",
     "perfect-freehand": "^1.2.3",
     "react": "^19.3.1",

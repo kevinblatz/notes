@@ -107,7 +107,7 @@ function numeric(cell: string, name: string, row: number): number {
   return n
 }
 
-function readBars(csv: string, exclude: boolean) {
+export function readBars(csv: string, exclude: boolean, reportSymbol?: (name: string) => void) {
   if (csv.length > MAX_CHARS) throw new Error('Use a smaller CSV, up to 5 million characters.')
   // Cap materialized fields before the shared CSV reader allocates each cell.
   let fields = 1
@@ -172,10 +172,11 @@ function readBars(csv: string, exclude: boolean) {
   }
   if (exclude) bars.pop()
   if (bars.length < 3) throw new Error('Include at least three completed candles after any final-bar exclusion.')
+  reportSymbol?.(market)
   return bars
 }
 
-function indicators(bars: CandleBar[]) {
+export function indicators(bars: CandleBar[]) {
   let sum = 0
   let tr = 0
   let volume = 0

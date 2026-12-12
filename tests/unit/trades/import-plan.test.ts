@@ -4,6 +4,7 @@ import { accountIdOf, entryFromTrades, mergeTrades, momentsOf, toHundredths } fr
 import { planImport } from '@shared/trades/import/plan'
 import type { FileFill, FileOrder, FileTrade, ImportPlan, ParsedFile, PlanOptions } from '@shared/trades/import/types'
 import { entryNet, legNet, outcomeOf, realizedR } from '@shared/trades/math'
+import { compareWhen } from '@shared/trades/query'
 import { sanitizeEntryData } from '@shared/trades/sanitize'
 import type { Entry, EntryData, JournalConfig, Leg } from '@shared/trades/types'
 import { journal as baseJournal } from './fixtures'
@@ -732,6 +733,27 @@ describe('an import after the first', () => {
 })
 
 describe('the two moments of a trade', () => {
+  it('pairs a Chicago Sunday 17:xx fill with a Monday note, preserving seconds and legacy day keys', () => {
+    const chicago = config((made) => { made.profile.timeZone = 'America/Chicago' })
+    const tIn = Date.parse('2026-11-29T23:12:38Z')
+    const tOut = Date.parse('2026-11-29T23:20:12Z')
+    const report = file([fill(tIn, 'buy', 1, 7380), fill(tOut, 'sell', 1, 7381)])
+    const note = entry({ day: '2026-11-30', instrument: 'MES', entryMin: 17 * 60 + 12 })
+    const plan = planImport([report], { entries: [note], config: chicago }, options())
+    expect(plan.entries[0]).toMatchObject({ action: 'fills', entryId: note.id, day: '2026-11-30' })
+    expect(momentsOf(plan.entries[0]!.data, 'US/Central')).toEqual({ tIn, tOut })
+
+    // The old boundary filed this same fill under Friday. It must not become a duplicate or a refresh.
+    const legacy = entry({ ...plan.entries[0]!.data, day: '2026-11-27' })
+    const again = planImport([report], { entries: [legacy], config: chicago }, options())
+    expect(again.entries).toHaveLength(1)
+    expect(again.entries[0]).toMatchObject({ action: 'same', entryId: legacy.id, day: '2026-11-27' })
+    expect(again.entries[0]!.data).toBe(legacy.data)
+    expect(momentsOf(legacy.data, 'America/Chicago')).toEqual({ tIn, tOut })
+    const friday = entry({ day: '2026-11-27', entryMin: 510 })
+    expect(compareWhen(legacy, friday, 'America/Chicago')).toBeGreaterThan(0)
+  })
+
   it('are the file’s own, to the second, when it was imported', () => {
     const [trade] = tradesOf([fill(at(8, 7), 'buy', 1, 7380), fill(at(27, 12), 'sell', 1, 7408)]) as [FileTrade]
     const data = entryFromTrades([trade], config(), options())

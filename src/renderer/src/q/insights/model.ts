@@ -3,9 +3,10 @@
  * One idea = one observation even when copied. Net, gross, R and missing values stay separate.
  * No embeddings, account identifiers, raw paragraphs or attachments leave this module.
  */
+import { momentsOf } from '@shared/trades/import/entry'
 import { entryNet, outcomeOf, planOf, realizedR } from '@shared/trades/math'
 import { hasTradeFacts, isCounted } from '@shared/trades/query'
-import { addDays, clockText, momentOf, periodRange } from '@shared/trades/time'
+import { addDays, clockText, momentOf, periodRange, journalClock, tradingDayAt } from '@shared/trades/time'
 import type { Entry, JournalConfig, ListItem, Outcome, Period } from '@shared/trades/types'
 import { moneyText, rText } from '@shared/trades/similar'
 
@@ -105,7 +106,13 @@ export function cuesOf(text: string, vocabulary: Map<string, string>): string[] 
   return unique(cues)
 }
 
-export function indexJournal(entries: readonly Entry[], config: JournalConfig, today: string, now = Infinity): Journal {
+export function indexJournal(
+  entries: readonly Entry[],
+  config: JournalConfig,
+  today: string,
+  now = Infinity,
+  displayZone?: string
+): Journal {
   const rows: Observation[] = []
   const runs = new Set<string>()
   const setups = fromList(config.setups),
@@ -116,24 +123,29 @@ export function indexJournal(entries: readonly Entry[], config: JournalConfig, t
   const trackRules = config.profile.trackRules === true
   for (const entry of entries) {
     const d = entry.data
-    if (!isCounted(entry) || d.day > today || (d.legs.length && d.legs.every((l) => l.status !== 'taken'))) continue
-    if (d.kind === 'run') {
-      runs.add(d.day)
-      continue
-    }
-    if (!hasTradeFacts(d)) continue
+    if (!isCounted(entry) || (d.legs.length && d.legs.every((l) => l.status !== 'taken'))) continue
     const minute = d.origins.entryMin?.from === 'default' ? null : d.entryMin
     const endMinute = d.origins.exitMin?.from === 'default' ? null : d.exitMin
     const timestamp = (minutes: number | null) => (minutes === null ? null : momentOf(d.day, minutes, zone))
-    const start = d.imported?.tIn ?? timestamp(minute)
-    const end = d.imported ? d.imported.tOut : timestamp(endMinute)
+    const execution = d.imported || minute !== null ? momentsOf(d, zone) : null
+    const start = execution?.tIn ?? timestamp(minute)
+    const end = execution ? execution.tOut : timestamp(endMinute)
+    // Resolve the original wall time once. All Q views use Chicago while saved notes stay intact.
+    const placed = start ?? (d.kind === 'run' ? timestamp(d.windowStartMin) : null)
+    const day = displayZone && placed !== null && Number.isFinite(placed) ? tradingDayAt(placed, displayZone) : d.day
+    if (day > today) continue
+    if (d.kind === 'run') {
+      runs.add(day)
+      continue
+    }
+    if (!hasTradeFacts(d)) continue
     if ((start !== null && start > now) || (end !== null && end > now)) continue
     const net = entryNet(d, { type: 'all' }, config)
     const amount = net.known && !net.partial && Number.isSafeInteger(net.cents) ? net.cents : null
     const result = outcomeOf(net.partial ? { ...d, legs: [] } : d, config.profile.breakevenBandR100)
     // No provisional execution or words-only idea in retrospective matches or performance.
     if ((d.imported && end === null) || (amount === null && result === null)) {
-      runs.add(d.day)
+      runs.add(day)
       continue
     }
     const setup = d.setup && d.origins.setup?.from !== 'default' ? (setups.get(d.setup) ?? '') : ''
@@ -163,8 +175,8 @@ export function indexJournal(entries: readonly Entry[], config: JournalConfig, t
     const title = [instrument, side].filter(Boolean).join(' ') || 'Trade'
     rows.push({
       id: entry.id,
-      day: d.day,
-      minute,
+      day,
+      minute: displayZone && start !== null && Number.isFinite(start) ? journalClock(start, displayZone).minutes : minute,
       start,
       end,
       title,
@@ -194,7 +206,7 @@ export function indexJournal(entries: readonly Entry[], config: JournalConfig, t
     runs,
     unit: config.ui.lens.unit,
     today,
-    zone,
+    zone: displayZone ?? zone,
     trackRules,
     scope: 'All accounts, including sim',
     lists: vocabulary(config),

@@ -1,3 +1,4 @@
+import { readDecision } from './research/decisions'
 import { parseSpeech } from './capture/spoken'
 import { send, issue } from './coach'
 import { patch, q } from './memory'
@@ -31,6 +32,8 @@ export async function handleSpeech(raw: string) {
     const details = parseSpeech('log a trade ' + raw, false)
     if (details.kind === 'log') intent = details
   }
+  const decision = readDecision(raw)
+  if (decision) intent = { kind: 'ask', body: intent.kind === 'ask' ? intent.body : raw }
   const { kind, body } = intent
   if (kind === 'empty') {
     patch({ warning: 'Nothing recorded. Tap the mic to try again.' })

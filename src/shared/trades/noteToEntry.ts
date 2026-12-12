@@ -62,7 +62,7 @@ export function entryFromNote(note: Pick<Note, 'title' | 'plainText' | 'content'
 /**
  * A session log's date as a trading day. A weekday is its own; a weekend has none (weeks run
  * Monday to Friday), so a log dated Saturday or Sunday goes where the note was made: the Friday
- * before, or Monday once Sunday's 18:00 open has passed.
+ * before, or Monday once Sunday's evening session has opened.
  */
 function logDay(date: DayKey, createdAt: number, zone: string): DayKey {
   const weekday = weekdayOf(date)

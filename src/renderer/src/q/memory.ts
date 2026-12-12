@@ -1,3 +1,4 @@
+import type { LabRoute } from './research/routes'
 import { create } from 'zustand'
 import { z } from 'zod'
 import type { QAnnotation } from '@shared/qAi'
@@ -8,7 +9,7 @@ export interface Navigation {
   openTrades: () => void
   openNews: () => void
 }
-export type Screen = 'home' | 'insights' | 'learn' | 'settings' | 'history' | 'flow' | 'candles'
+export type Screen = 'lab' | 'home' | 'insights' | 'learn' | 'settings' | 'history' | 'flow' | 'candles'
 export type Lane = 'ask' | 'log' | 'followup' | 'remember'
 const fact = z.object({
   id: z.string(),
@@ -26,6 +27,9 @@ const chat = z.object({
   topic: z.string().optional(),
   evidence: z.string().optional(),
   source: z.string().optional(),
+  decision: z.string().optional(),
+  research: z.enum(['replay', 'machine', 'matches', 'scenarios', 'behavior', 'prices', 'moments', 'home']).optional(),
+  researchQuery: z.string().optional(),
   entry: z.string().optional(),
   chartCount: z.number().optional(),
   engine: z.string().optional(),
@@ -91,6 +95,7 @@ function load() {
 }
 const initial = load()
 interface State extends Omit<Saved, 'lines'> {
+  lab?: LabRoute
   listenRequested: boolean
   pendingVoice?: { raw: string; draft: string; lane: Lane }
   error: string
@@ -222,7 +227,7 @@ export function relevant(facts: Fact[], query: string) {
     .map(({ f }) => f.kind + ' · ' + f.text.slice(0, 1900))
 }
 export function navigate(screen: Screen, extra: Partial<State> = {}) {
-  patch({ screen, warning: '', ...extra })
+  patch({ screen, lab: undefined, warning: '', ...extra })
 }
 export function addReminder(text: string, id: string) {
   const line = id + '|' + text

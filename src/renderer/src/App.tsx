@@ -40,6 +40,8 @@ import { setState, useStore } from './state/store'
 const TradesRoot = lazy(() => import('./trades/TradesRoot'))
 /** Nor is the News tab. */
 const NewsRoot = lazy(() => import('./news/NewsRoot'))
+const TapeWatch = lazy(()=>import('./q/tape/TapeWatch').then(({TapeWatch})=>({default:TapeWatch})))
+const LabWatch = lazy(()=>import('./q/research/watch'))
 const QRoot = lazy(() => import('./q/QRoot'))
 const QWatch = lazy(() => import('./q/QWatch').then(({ QWatch }) => ({ default: QWatch })))
 const coachNavigation = {
@@ -291,6 +293,12 @@ export function App() {
           <QWatch {...coachNavigation} />
         </Suspense>
       ) : null}
+      {ready && !loadError && (
+        <Suspense fallback={null}>
+          <TapeWatch />
+          <LabWatch />
+        </Suspense>
+      )}
       <ImagePreview />
       <HotkeyPanels />
       <Toasts />

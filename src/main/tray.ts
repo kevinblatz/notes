@@ -13,6 +13,7 @@ export interface TrayActions {
   /** The trade box, as its hotkey opens it. The menu offers it when this is given. */
   logTrade?: () => void
   askQ: () => void
+  stopReplay: () => void
   dock: (side: DockSide) => void
   isAlwaysOnTop: () => boolean
   setAlwaysOnTop: (flag: boolean) => void
@@ -39,6 +40,7 @@ export class TrayController {
   private tray: Tray | null = null
   private menu: Menu | null = null
   private iconLoaded = false
+  private recording = false
   private status: string | null = null
 
   constructor(
@@ -69,6 +71,7 @@ export class TrayController {
     }))
     const menu = Menu.buildFromTemplate([
       { label: this.actions.isShown() ? 'Hide notes' : 'Show notes', click: () => this.actions.toggle() },
+      ...(this.recording ? [{ label: 'Stop recording TradingView', click: () => this.actions.stopReplay() }] : []),
       { label: 'Ask Q', click: () => this.actions.askQ() },
       { label: 'Quick note', click: () => this.actions.quickNote() },
       { label: 'Snapshot chart', click: () => this.actions.snapshot() },
@@ -90,7 +93,27 @@ export class TrayController {
     this.tray.setContextMenu(menu)
   }
 
+  setRecording(active: boolean): void {
+    if (this.recording === active || !this.tray || this.tray.isDestroyed()) return
+    this.recording = active
+    const image = nativeImage.createFromPath(this.iconPath)
+    if (active && !image.isEmpty()) {
+      const icon = image.resize({ width: 32, height: 32 })
+      const pixels = icon.toBitmap({ scaleFactor: 1 })
+      if (pixels.byteLength === 32 * 32 * 4) {
+        for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
+          const d = Math.hypot(x - 23, y - 9)
+          if (d < 9) pixels.set(d < 7 ? [52, 43, 216, 255] : [255, 255, 255, 255], (x + y * 32) * 4)
+        }
+        this.tray.setImage(nativeImage.createFromBitmap(pixels, { width: 32, height: 32 }))
+      }
+    } else this.tray.setImage(image)
+    this.tray.setToolTip(this.tooltip())
+    this.refresh()
+  }
+
   private tooltip(): string {
+    if (this.recording) return 'Trading Notes\nRecording TradingView. Right-click to stop.'
     return this.status ? `Trading Notes\n${this.status}` : 'Trading Notes'
   }
 

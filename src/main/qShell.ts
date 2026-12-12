@@ -12,7 +12,8 @@ export function installQShell(
   manager: WindowManager,
   appIcon: string,
   capture: () => Promise<CaptureResult>,
-  onReady: () => void
+  onReady: () => void,
+  permitDisplay: (contents: WebContents, url: string | undefined, main: boolean) => boolean
 ) {
   let active = false
   let capturing = false
@@ -24,13 +25,17 @@ export function installQShell(
   const trusted = (contents: WebContents | null, frame: boolean, url?: string) =>
     allowMic && onQ() && !!contents && contents === manager.window?.webContents && frame && !!url && manager.isTrustedFrameUrl(url)
 
-  // The Q recorder opens the microphone on explicit input. No camera, screen share,
-  // geolocation, subframes, banner window or other permissions.
+  // One explicitly selected chart can have a pending video-only capture grant.
+  // It never grants microphone, system audio, camera or subframe access.
   session.defaultSession.setPermissionCheckHandler(
     (contents, permission, _origin, details) =>
       permission === 'media' && details.mediaType === 'audio' && trusted(contents, details.isMainFrame, details.requestingUrl)
   )
   session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+    if (permission === 'display-capture') {
+      const video = 'mediaTypes' in details && details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'video'
+      return callback(video && permitDisplay(contents, details.requestingUrl, details.isMainFrame))
+    }
     const audio = 'mediaTypes' in details && details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'audio'
     callback(permission === 'media' && audio && trusted(contents, details.isMainFrame, details.requestingUrl))
   })

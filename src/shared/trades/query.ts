@@ -11,7 +11,7 @@
 import { INSTRUMENT_KEYS, type InstrumentKey } from '../risk'
 import { fold, highlight, tokenize, type Segment } from '../search'
 import { entryInScope, entryNet, inScope, isTradeLike, legAccounts, legContracts, markOf, outcomeOf, planOf, realizedR, type EntryNet } from './math'
-import { DAY_ROLL_MIN, MINUTES_PER_DAY, WEEKDAY_KEYS, addDays, inWindow, journalClock, mondayOf, monthKey, periodRange, sessionOf, tradingDayAt, weekKey, weekdayOf, windowsAt } from './time'
+import { MINUTES_PER_DAY, WEEKDAY_KEYS, addDays, dayRollMinutes, hasLegacyTradingDay, inWindow, journalClock, mondayOf, monthKey, periodRange, sessionOf, tradingDayAt, weekKey, weekdayOf, windowsAt } from './time'
 import { TIMEFRAMES, type Cents, type ClockMinutes, type DayKey, type Dimension, type Entry, type EntryData, type Filter, type JournalConfig, type Leg, type Lens, type R100, type ScalarField, type Scope, type SortField, type SortKey } from './types'
 
 // ---------------------------------------------------------------- the context
@@ -63,8 +63,12 @@ export function realEndMin(data: EntryData): ClockMinutes | null {
   return data.kind === 'run' ? window ?? exit : exit ?? window
 }
 
-/** A clock time as minutes into the trading day, which starts at 18:00 the evening before. */
-const intoDay = (min: ClockMinutes): number => (min - DAY_ROLL_MIN + MINUTES_PER_DAY) % MINUTES_PER_DAY
+/** Minutes since the evening open on the journal's clock. */
+function intoDay(min: ClockMinutes, zone: string, data: EntryData): number {
+  const place = (min - dayRollMinutes(zone) + MINUTES_PER_DAY) % MINUTES_PER_DAY
+  // An older Chicago import filed at 17:xx on the prior day stays after that day's morning.
+  return place < 60 && hasLegacyTradingDay(data, zone) ? place + MINUTES_PER_DAY : place
+}
 
 const placeCache = new WeakMap<EntryData, { zone: string; place: number }>()
 
@@ -78,9 +82,9 @@ function placeInDay(data: EntryData, zone: string): number {
   const cached = placeCache.get(data)
   if (cached && cached.zone === zone) return cached.place
   const start = realStartMin(data)
-  let place = MINUTES_PER_DAY
-  if (start !== null) place = intoDay(start)
-  else if (tradingDayAt(data.loggedAt, zone) === data.day) place = intoDay(journalClock(data.loggedAt, zone).minutes)
+  let place = 2 * MINUTES_PER_DAY
+  if (start !== null) place = intoDay(start, zone, data)
+  else if (tradingDayAt(data.loggedAt, zone) === data.day) place = intoDay(journalClock(data.loggedAt, zone).minutes, zone, data)
   placeCache.set(data, { zone, place })
   return place
 }
@@ -158,7 +162,8 @@ function tellsAt(entry: Entry, place: number | null, before: Entry | null, sizes
       if (markOf(before, config.profile.breakevenBandR100) === 'down') tells.push('after-loss')
       const last = realEndMin(before.data) ?? realStartMin(before.data)
       if (last !== null) {
-        const gap = intoDay(start) - intoDay(last)
+        const zone = config.profile.timeZone
+        const gap = intoDay(start, zone, entry.data) - intoDay(last, zone, before.data)
         if (gap >= 0 && gap < QUICK_REENTRY_MIN) tells.push('quick-reentry')
       }
     }

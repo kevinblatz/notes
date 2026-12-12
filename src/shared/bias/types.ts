@@ -233,6 +233,8 @@ export interface ChartRead {
 }
 
 export interface BiasSnapshot {
+  /** Strict completed bars for the explicitly requested instrument only. No proxy contracts. */
+  history?: (Bar & { v?:number })[]
   now: number
   symbol: MapSymbol
   levels: LevelSet | null
@@ -264,4 +266,5 @@ export interface BiasRequest {
   symbol: MapSymbol
   /** 'cached': answer at once from what is held. 'fresh': fetch whatever is due first. */
   mode: 'cached' | 'fresh'
+  history?: boolean
 }

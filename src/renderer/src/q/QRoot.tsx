@@ -2,6 +2,7 @@ import { useMemo, useState, useEffect, useRef, lazy, Suspense } from 'react'
 import {
   ArrowUpRight,
   ArrowLeft,
+  PanelsTopLeft,
   BookOpen,
   ChevronRight,
   History,
@@ -35,7 +36,10 @@ import { stopSpeaking } from './voice/VoicePicker'
 import { audioState, observeAudio } from './voice/playback'
 import { useSyncExternalStore } from 'react'
 import { Mark, Signal } from './Signal'
+import { CT, ctParts } from '@shared/bias/clock'
+import { goLab, panelNames } from './research/routes'
 import './coach.css'
+const Lab = lazy(() => import('./research/Lab'))
 const CandleReview = lazy(() => import('./candles/CandleReview'))
 const Insights = lazy(() => import('./insights/Insights'))
 const Classroom = lazy(() => import('./learn/Classroom'))
@@ -73,7 +77,14 @@ function settings(settings: ReturnType<typeof q>['settings']) {
   navigate('settings', { settings })
 }
 function showDate(at: number) {
-  return new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  return new Date(at).toLocaleString('en-US', {
+    timeZone: CT,
+    timeZoneName: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit'
+  })
 }
 
 function Charts({ line }: { line: Line }) {
@@ -158,6 +169,10 @@ async function undoNote(line: Line) {
       return
     }
     stopSpeaking()
+    if (line.decision)
+      await import('./research/moments')
+        .then((m) => m.removeMoment(line.decision!))
+        .catch(() => patch({ warning: 'Trade change undone. Check the separate bookmark in Decisions.' }))
     const state = q()
     patch({
       lines: state.lines.map((item) =>
@@ -230,6 +245,14 @@ function Bubble({ line, nav, latest }: { line: Line; nav: Navigation; latest: bo
                 </button>
               )}
             </>
+          )}
+          {line.research && (
+            <button
+              className="qb-action"
+              onClick={() => goLab(line.research!, { query: line.researchQuery, image: line.images?.[0] })}
+            >
+              {panelNames[line.research]} <ChevronRight size={14} />
+            </button>
           )}
           {line.evidence && (
             <button className="qb-action" onClick={() => goInsights(line.evidence)}>
@@ -356,8 +379,7 @@ function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
   const note =
     last &&
     last !== dismiss &&
-    (last.startsWith(new Date(appNow()).toLocaleDateString('en-CA')) ||
-      (/^event-/.test(last) && Number(last.split('|')[0]?.slice(6)) > appNow()))
+    (last.startsWith(ctParts(appNow()).day) || (/^event-/.test(last) && Number(last.split('|')[0]?.slice(6)) > appNow()))
       ? last.split('|').slice(1).join('|')
       : ''
   const onImport = async () => {
@@ -418,7 +440,12 @@ function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
             <div className="q-log-head">
               <div>
                 <div className="q-kicker">
-                  {new Date(appNow()).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
+                  {new Date(appNow()).toLocaleDateString('en-US', {
+                    timeZone: CT,
+                    weekday: 'long',
+                    month: 'long',
+                    day: 'numeric'
+                  })}
                 </div>
                 <h1>Trade log</h1>
               </div>
@@ -563,6 +590,9 @@ export default function QRoot(nav: Navigation) {
           <button aria-current={screen === 'insights' ? 'page' : undefined} onClick={() => goInsights()}>
             <ChartColumn /> Stats
           </button>
+          <button aria-current={screen === 'lab' ? 'page' : undefined} onClick={() => goLab()}>
+            <PanelsTopLeft /> Lab
+          </button>
           <button aria-current={screen === 'learn' ? 'page' : undefined} onClick={() => goLesson()}>
             <BookOpen /> Learn
           </button>
@@ -578,6 +608,10 @@ export default function QRoot(nav: Navigation) {
       )}
       {screen === 'home' ? (
         <Home status={status} nav={nav} />
+      ) : screen === 'lab' ? (
+        <Suspense fallback={<div className="q-width">Opening Lab…</div>}>
+          <Lab openTrades={nav.openTrades} onExit={back} />
+        </Suspense>
       ) : (
         <div className="q-scroll q-page">
           <div className="q-width">

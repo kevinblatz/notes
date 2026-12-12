@@ -4,6 +4,10 @@ Save your read of a trade while it’s fresh. Bring in the numbers from Tradesyn
 
 ![Q log in the desktop app](q/coach.png)
 
+## Trading lab
+
+Open [**Q → Lab**](LAB.md) for Time Machine, Similar setups, Session replay, What if and Behavior. All five work locally with no AI key. [See the multi-timeframe chart](q/time-machine.png). Q displays Chicago time. Explicit times dictated for a journal entry use the clock shown on the log box.
+
 ## Open it
 
 1. Before installing a preview, quit Trading Notes and make a backup of the current profile. The normal Windows profile lives in `%APPDATA%\Trading Notes`. Keep an extra copy of your exports.
@@ -99,6 +103,8 @@ The helper uses the following estimates for a fresh installation on Windows 10 2
 Setup checks the model drive, including a custom `OLLAMA_MODELS` location. A new Ollama installation also needs 8 GiB free on the Windows profile drive. With Ollama installed, setup checks for 7 GiB free for a missing 4B model or 2 GiB for 1B. If neither fits, close heavy apps or free space and rerun setup. Check model claims against your chart and journal.
 
 ## Privacy and backups
+
+Lab decisions, optional chart frames, practice history, saved prices and video use separate storage. Follow the [Lab backup steps](LAB.md#data-and-backup) to include these.
 
 A cloud question sends the prompt, attachments, any attached analysis summary, recent messages with the same provider and model, and enabled context. Sharing journal statistics and saved memory with OpenAI starts off. Enable either switch under AI when you want that context included. The Stats tab always works locally. Review drafts can include raw trade notes, even with statistics disabled. Speech and transcription have separate data flows. API keys use operating-system protected storage. Never put keys in notes or chat.
 

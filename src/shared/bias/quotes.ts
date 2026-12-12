@@ -17,7 +17,7 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
  * `indicators.quote[0]`). Rows the feed left empty are skipped; an answer that is not one gives
  * null.
  */
-export function parseChart(json: unknown): Bar[] | null {
+export function parseChart(json: unknown, strict = false): (Bar & { v?: number })[] | null {
   const result = (json as { chart?: { result?: unknown } } | null)?.chart?.result
   const first = Array.isArray(result) ? (result[0] as { timestamp?: unknown; indicators?: { quote?: unknown } } | undefined) : undefined
   const times = first?.timestamp
@@ -29,6 +29,7 @@ export function parseChart(json: unknown): Bar[] | null {
   const highs = column('high')
   const lows = column('low')
   const closes = column('close')
+  const volumes = column('volume')
   const bars: Bar[] = []
   let before = -Infinity
   for (let index = Math.max(0, times.length - MAX_BARS); index < times.length; index++) {
@@ -36,6 +37,13 @@ export function parseChart(json: unknown): Bar[] | null {
     const close = closes[index]
     if (!finite(seconds) || !finite(close) || seconds <= before) continue
     before = seconds
+    if (strict) {
+      // Research bars may never contain repaired OHLC values. Leave gaps visible.
+      const o = opens[index], h = highs[index], l = lows[index], v = volumes[index]
+      if (!finite(o) || !finite(h) || !finite(l) || h < Math.max(o,close) || l > Math.min(o,close) || seconds % 60) continue
+      bars.push({t:seconds*1000,o,h,l,c:close,...(finite(v)&&v>=0 ? {v}: {})})
+      continue
+    }
     const open = finite(opens[index]) ? (opens[index] as number) : close
     const high = finite(highs[index]) ? (highs[index] as number) : Math.max(open, close)
     const low = finite(lows[index]) ? (lows[index] as number) : Math.min(open, close)

@@ -19,6 +19,8 @@ import type {
 import type { TnApi } from './api'
 import { exposeQAi, invoke } from './qAi'
 import { qSpeak } from './qSpeak'
+import { Q_HIDDEN } from '@shared/qReplay'
+import { exposeReplay } from './qReplay'
 
 type Listener = (payload: unknown) => void
 const listeners = new Map<string, Set<Listener>>()
@@ -94,6 +96,12 @@ const api: TnApi = {
 contextBridge.exposeInMainWorld('tn', api)
 contextBridge.exposeInMainWorld('qVoice', {
   available: () => ipcRenderer.invoke(IPC.qVoiceReady),
+  onHidden: (cancel: () => void) => {
+    const hide = () => cancel()
+    ipcRenderer.on(Q_HIDDEN, hide)
+    return () => { ipcRenderer.removeListener(Q_HIDDEN, hide) }
+  },
   transcribe: (wav: ArrayBuffer) => invoke<string>(IPC.qVoiceTranscribe, wav)
 })
 exposeQAi()
+exposeReplay()

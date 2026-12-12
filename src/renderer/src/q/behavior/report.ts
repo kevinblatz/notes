@@ -1,0 +1,734 @@
+import { CT } from '@shared/bias/clock'
+import { entryClock } from './time'
+import { addDays, periodRange, tradingDayAt } from '@shared/trades/time'
+import { isLive } from '@shared/trades/query'
+import type { Entry, JournalConfig } from '@shared/trades/types'
+import {
+  basisText,
+  chooseBasis,
+  ranges,
+  totals,
+  valueText,
+  type Basis,
+  type Journal,
+  type Observation,
+  type Range
+} from '../insights/model'
+import { dayKey, tradeKey, type Checkins } from './checkins'
+import { pathAfter, type Bars, type Coverage, type Horizon, type PathRead, type Side } from './path'
+
+export const periods = { ...ranges, d30: 'Last 30 days', d90: 'Last 90 days', year: 'This year' }
+export type Span = Range | 'd30' | 'd90' | 'year'
+export type MomentHint = {
+  id: string
+  kind: 'idea' | 'entry' | 'exit' | 'pass' | 'note'
+  at: number
+  text: string
+  symbol?: string
+  entryId?: string
+  direction?: Side
+}
+export interface Scope {
+  period?: Span
+  symbol?: string
+  horizon?: Horizon
+  basis?: Basis
+  setup?: string
+}
+export interface Inputs {
+  journal: Journal
+  entries: readonly Entry[]
+  config: JournalConfig
+  notes: Checkins
+  moments: readonly MomentHint[]
+  data?: Bars
+  now: number
+}
+type Read = { source: 'Linked idea' | 'Journal bias' | 'Pass'; side: Side; anchor: number | null; path: PathRead | Coverage }
+export type Decision = {
+  id: string
+  day: string
+  title: string
+  at: number | null
+  symbol?: string
+  direction?: Side
+  text: string
+  row?: Observation
+  entry?: Entry
+  read?: Read
+  path?: PathRead | Coverage
+  after?: PathRead
+  mood: string[]
+  following?: number
+  nervous: boolean
+  revenge: boolean
+  earlyExit: boolean
+  stopped: boolean
+  exitAtStop: boolean
+  timing?: 'early' | 'on plan' | 'late'
+  confidence?: number
+  confidenceFrom?: 'check-in' | 'words'
+  sleep?: number
+  flags: string[]
+  size?: number
+}
+type PathDecision = Decision & { path: PathRead }
+type ReadDecision = Decision & { read: Read & { path: PathRead } }
+export const hasPath = (d: Decision): d is PathDecision => !!d.path && typeof d.path === 'object'
+export const hasRead = (d: Decision): d is ReadDecision => !!d.read && typeof d.read.path === 'object'
+export const winPct = (wins: number, total: number) => (total ? Math.round((wins * 100) / total) + '%' : '—')
+export const pathTitle = (path: PathRead) => (path.aligned === true ? 'Aligned' : path.aligned === false ? 'Opposite' : 'Flat')
+export const tradeCount = (n: number) => n + ' ' + (n === 1 ? 'trade' : 'trades')
+const minute = 60_000
+const byNewest = (a: Decision, b: Decision) => b.day.localeCompare(a.day) || (b.at ?? 0) - (a.at ?? 0) || a.id.localeCompare(b.id)
+function sourceDays(today: string, period: Span) {
+  if (period === 'd30' || period === 'd90') return { from: addDays(today, period === 'd30' ? -29 : -89), to: today }
+  return period === 'last-week' ? periodRange({ type: 'week' }, addDays(today, -7)) : periodRange({ type: period }, today)
+}
+
+// Only explicit, unambiguous confidence ratings. An adjective or an unqualified digit is not a score.
+export function ratingOf(words: string): number | undefined {
+  const clean = words
+    .toLowerCase()
+    .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\b/g, (s) =>
+      String(['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'].indexOf(s))
+    )
+  const ratings = [...clean.matchAll(/\bconfidence(?: level)?(?: was| is| of)?\s*[:=-]?\s*(\d{1,2})\s*(?:\/|out of)\s*(5|10)\b/g)]
+  if (ratings.length !== 1 || /\b(?:not|never|no|target|aim for|actually|hypothetical|would)\b.{0,18}\bconfidence\b/.test(clean))
+    return
+  const numerator = Number(ratings[0]![1]),
+    denominator = Number(ratings[0]![2])
+  if (numerator < 1 || numerator > denominator) return
+  return (5 * numerator) / denominator
+}
+function validSize(row: Observation, entry: Entry) {
+  const d = entry.data
+  if (!row.symbol) return
+  const taken = d.legs.filter((x) => x.status === 'taken')
+  if (taken.some((x) => x.unnamed && x.unnamed.count !== 1)) return
+  if (row.size && row.size > 0) return row.size
+  if (!taken.length && d.contracts && d.contracts > 0 && d.origins.contracts?.from !== 'default') return d.contracts
+  return
+}
+
+function sample(input: Inputs, horizon: Horizon) {
+  const { entries, config, journal: j, notes, moments, data, now } = input
+  const index = new Map(entries.filter((e) => isLive(e) && e.data.kind === 'trade').map((e) => [e.id, e]))
+  const linked = new Map<string, MomentHint[]>()
+  const passes: Decision[] = []
+  const stateNames = new Map(config.states.map((s) => [s.id, s.name]))
+  const inTime = (m: MomentHint) => Number.isFinite(m.at) && m.at <= now
+  const addPass = (
+    id: string,
+    day: string,
+    at: number | null,
+    text: string,
+    symbol?: string,
+    direction?: Side,
+    entry?: Entry
+  ) => {
+    if (day > j.today || (at !== null && (!Number.isFinite(at) || at > now))) return
+    const path = direction ? pathAfter(data, symbol, at, direction, horizon, now) : undefined
+    passes.push({
+      id,
+      title: [symbol, direction, 'passed'].filter(Boolean).join(' '),
+      day,
+      at,
+      symbol,
+      direction,
+      text,
+      entry,
+      path,
+      read: path && direction ? { side: direction, source: 'Pass', anchor: at, path } : undefined,
+      mood: [],
+      nervous: false,
+      revenge: false,
+      earlyExit: false,
+      stopped: false,
+      exitAtStop: false,
+      flags: ['Pass']
+    })
+  }
+  for (const m of moments) {
+    if (!inTime(m)) continue
+    if (m.entryId) {
+      const items = linked.get(m.entryId) ?? []
+      items.push(m)
+      linked.set(m.entryId, items)
+    } else if (m.kind === 'pass') addPass('pass-' + m.id, tradingDayAt(m.at, CT), m.at, m.text, m.symbol, m.direction)
+  }
+  for (const entry of index.values()) {
+    const d = entry.data
+    if (!d.missed) continue
+    const stamp = entryClock(entry, config.profile.timeZone)
+    const p = linked
+      .get(entry.id)
+      ?.filter((m) => m.kind === 'pass' && tradingDayAt(m.at, CT) === stamp.day)
+      .sort((a, b) => a.at - b.at)[0]
+    const symbol = d.origins.instrument?.from !== 'default' && d.instrument ? d.instrument : p?.symbol
+    const direction = d.origins.direction?.from !== 'default' && d.direction ? d.direction : p?.direction
+    addPass(entry.id, stamp.day, stamp.at ?? p?.at ?? null, d.rawText || p?.text || '', symbol, direction, entry)
+  }
+  const taken: Decision[] = []
+  for (const row of j.rows) {
+    const entry = index.get(row.id)
+    if (!entry || entry.data.missed) continue
+    const d = entry.data,
+      checkin = notes.trades[tradeKey(entry)]
+    const day = notes.days[dayKey(CT, row.day)]
+    const direction = d.origins.direction?.from === 'default' ? undefined : (d.direction ?? undefined)
+    const path = direction ? pathAfter(data, row.symbol, row.start, direction, horizon, now) : undefined
+    // Only a directly linked idea stated before the execution can evidence an ex-ante view.
+    // A manually entered bias can have been written later. Keep those cohorts separate.
+    const idea = linked
+      .get(row.id)
+      ?.filter(
+        (m) =>
+          m.kind === 'idea' &&
+          m.direction &&
+          row.start !== null &&
+          m.at < row.start &&
+          m.symbol === row.symbol &&
+          tradingDayAt(m.at, CT) === row.day
+      )
+      .sort((a, b) => b.at - a.at)[0]
+    const bias =
+      idea?.direction ??
+      (d.origins.bias?.from !== 'default' && d.bias === 'bullish'
+        ? 'long'
+        : d.origins.bias?.from !== 'default' && d.bias === 'bearish'
+          ? 'short'
+          : undefined)
+    const anchor = idea?.at ?? row.start
+    const read: Read | undefined = bias
+      ? {
+          source: idea ? 'Linked idea' : 'Journal bias',
+          side: bias,
+          anchor,
+          path: pathAfter(data, row.symbol, anchor, bias, horizon, now)
+        }
+      : undefined
+    const errors = new Set(d.mistakes.filter((m) => m.origin?.from !== 'default').map((m) => m.id))
+    const states = d.states.filter((s) => s.origin?.from !== 'default' && s.phase !== 'after')
+    const closed =
+      linked
+        .get(row.id)
+        ?.filter(
+          (m) =>
+            m.kind === 'exit' &&
+            row.start !== null &&
+            m.at >= row.start &&
+            row.end !== null &&
+            Math.abs(m.at - row.end) <= 2 * minute &&
+            (!m.symbol || m.symbol === row.symbol)
+        ) ?? []
+    const exitText = closed.length === 1 ? closed[0]!.text : ''
+    const explicit =
+      exitText && !/\b(?:not|never|no|didn['’]?t|could|perhaps|maybe|should|if|without|wasn['’]?t)\b/i.test(exitText)
+        ? exitText
+        : ''
+    const exitMood = /\b(?:i (?:was |got |felt |am )?|i['’]m |feeling )(?:nervous|anxious|scared|fearful)\b/i.test(explicit)
+    const mood = [
+      ...new Set(
+        [exitMood ? 'Anxious' : '', ...states.map((s) => stateNames.get(s.id)), day?.feeling, checkin?.feeling].filter(
+          (v): v is string => !!v
+        )
+      )
+    ]
+    const nervous =
+      states.some((s) => s.id === 'anxious' || s.id === 'fearful') ||
+      exitMood ||
+      checkin?.feeling === 'Anxious' ||
+      checkin?.feeling === 'Fearful'
+    const revenge = checkin?.revenge ? checkin.revenge === 'yes' : errors.has('revenge')
+    const earlyExit = checkin?.exit
+      ? checkin.exit === 'cut early'
+      : errors.has('cut-early') ||
+        /\b(?:cut (?:it |my winner )?|closed |exited |took (?:profit|profits) )(?:too )?early\b/i.test(explicit)
+    const stopped = checkin?.exit
+      ? checkin.exit === 'stopped'
+      : /\b(?:i (?:got |was )?stopped out|my stop (?:got |was )?hit)\b/i.test(explicit)
+    const exitAtStop =
+      !checkin?.exit &&
+      !stopped &&
+      d.stopPrice !== null &&
+      d.stopPrice === d.exitPrice &&
+      d.origins.stopPrice?.from !== 'default' &&
+      d.origins.exitPrice?.from !== 'default'
+    const timing =
+      checkin?.timing ??
+      (errors.has('early-entry') !== errors.has('late-entry') ? (errors.has('early-entry') ? 'early' : 'late') : undefined)
+    const opening =
+      linked
+        .get(row.id)
+        ?.filter(
+          (m) =>
+            m.kind === 'entry' &&
+            row.start !== null &&
+            Math.abs(m.at - row.start) <= 2 * minute &&
+            (!m.symbol || m.symbol === row.symbol) &&
+            (!m.direction || m.direction === direction) &&
+            (row.end === null || m.at < row.end)
+        ) ?? []
+    const openingScore = opening.length === 1 ? ratingOf(opening[0]!.text) : undefined
+    const confidence = checkin?.confidence ?? openingScore ?? ratingOf(idea?.text ?? '') ?? ratingOf(d.rawText)
+    const flags = [
+      earlyExit ? 'Cut early' : '',
+      revenge ? 'Revenge' : '',
+      stopped ? 'Stopped' : exitAtStop ? 'Exit at stop' : '',
+      timing ? 'Entry ' + timing : '',
+      confidence ? 'Confidence ' + confidence + '/5' : ''
+    ].filter(Boolean)
+    const after = direction ? pathAfter(data, row.symbol, row.end, direction, horizon, now) : undefined
+    taken.push({
+      id: row.id,
+      day: row.day,
+      title: row.title,
+      at: row.start,
+      symbol: row.symbol,
+      direction,
+      text: [d.rawText, exitText && !d.rawText.includes(exitText) ? exitText : undefined].filter(Boolean).join('\n'),
+      entry,
+      row,
+      read,
+      path,
+      mood,
+      nervous,
+      revenge,
+      earlyExit,
+      stopped,
+      exitAtStop,
+      timing,
+      confidence,
+      confidenceFrom: checkin?.confidence ? 'check-in' : confidence ? 'words' : undefined,
+      sleep: day?.sleep,
+      flags,
+      size: validSize(row, entry),
+      after: after && typeof after === 'object' ? after : undefined
+    })
+  }
+  return { taken: taken.sort(byNewest), passes: passes.sort(byNewest) }
+}
+
+export function results(items: Decision[], basis: Basis) {
+  const t = totals(
+    items.flatMap((d) => (d.row ? [d.row] : [])),
+    basis
+  )
+  return {
+    ...t,
+    days: new Set(items.map((d) => d.day)).size,
+    winRate: winPct(t.wins, t.known),
+    meanLabel: valueText(t.mean, basis),
+    sumLabel: valueText(t.total, basis)
+  }
+}
+export function directionStats(items: Decision[], kind: 'path' | 'read' = 'path') {
+  const paths = kind === 'path' ? items.filter(hasPath).map((d) => d.path) : items.filter(hasRead).map((d) => d.read.path)
+  const aligned = paths.filter((p) => p.aligned === true).length,
+    flat = paths.filter((p) => p.aligned === null).length
+  return { count: paths.length, aligned, flat, opposite: paths.length - aligned - flat, pct: winPct(aligned, paths.length) }
+}
+export type Group = { label: string; items: Decision[] }
+export const group = (label: string, items: Decision[]): Group => ({ label, items })
+function groupBy(items: Decision[], by: (d: Decision) => string[]) {
+  const result = new Map<string, Decision[]>()
+  for (const d of items) {
+    for (const key of by(d)) {
+      const bucket = result.get(key) ?? []
+      bucket.push(d)
+      result.set(key, bucket)
+    }
+  }
+  return Array.from(result, ([label, rows]) => group(label, rows)).sort(
+    (a, b) => b.items.length - a.items.length || a.label.localeCompare(b.label)
+  )
+}
+export const avgFollowing = (g: Group) =>
+  g.items.length ? (g.items.reduce((sum, d) => sum + (d.following ?? 0), 0) / g.items.length).toFixed(2) : '—'
+export const perDay = (group: Group) => {
+  const n = new Set(group.items.map((d) => d.day)).size
+  return n ? (group.items.length / n).toFixed(1) : '—'
+}
+
+// Resolve the previous trade and previous session on the full journal first. A filter must
+// never silently turn the two MES trades either side of an intervening NQ loss into neighbors.
+function sequences(all: Decision[], input: Inputs, basis: Basis) {
+  const j = input.journal
+  const buckets = new Map<string, Decision[]>()
+  for (const d of all) {
+    const prev = buckets.get(d.day) ?? []
+    prev.push(d)
+    buckets.set(d.day, prev)
+  }
+  const days = Array.from(new Set([...buckets.keys(), ...j.runs])).sort()
+  const afterLosses = new Set<string>(),
+    afterLoss = new Set<string>(),
+    quick = new Set<string>(),
+    sizedUp = new Set<string>(),
+    knownSize = new Set<string>(),
+    afterGreen = new Set<string>(),
+    afterPayout = new Set<string>(),
+    dayBench = new Set<string>(),
+    ordered = new Set<string>(),
+    afterWin = new Set<string>()
+  let greenStreak = 0,
+    priorGood = false
+  const payoutDays = Object.entries(input.notes.days)
+    .filter(([k, n]) => k.startsWith(CT + '|') && n.payout)
+    .map(([k]) => k.slice(-10))
+    .sort()
+  let payoutIndex = 0
+  for (const day of days) {
+    const items = buckets.get(day)?.slice().reverse() ?? []
+    let payout = false
+    while (payoutIndex < payoutDays.length && payoutDays[payoutIndex]! < day) {
+      payout = true
+      payoutIndex++
+    }
+    if (!items.length || j.runs.has(day) || day >= j.today) {
+      greenStreak = 0
+      priorGood = false
+      continue
+    }
+    if (payout) afterPayout.add(day)
+    if (priorGood) {
+      dayBench.add(day)
+      if (greenStreak >= 2) afterGreen.add(day)
+    }
+    const result = results(items, basis)
+    priorGood = result.measured === items.length && result.total !== null
+    greenStreak = priorGood && result.total! > 0 ? greenStreak + 1 : 0
+    if (
+      items.some(
+        (d, i) =>
+          d.at === null ||
+          d.row!.end === null ||
+          d.at > d.row!.end ||
+          d.row!.outcome === null ||
+          (i > 0 && d.at! <= items[i - 1]!.row!.end!)
+      )
+    )
+      continue
+    ordered.add(day)
+    let losses = 0,
+      next = 0
+    for (const [i, d] of items.entries()) {
+      const until = d.row!.end! + 30 * minute
+      if (tradingDayAt(until, CT) === day) {
+        next = Math.max(next, i + 1)
+        while (next < items.length && items[next]!.at! <= until) next++
+        d.following = next - i - 1
+      }
+      const last = items[i - 1]
+      if (last && last.row!.outcome === 'loss') {
+        afterLoss.add(d.id)
+        if (losses >= 2) afterLosses.add(d.id)
+        if (d.at! - last.row!.end! <= 5 * minute) quick.add(d.id)
+        if (last.symbol && d.symbol === last.symbol && d.size && last.size) {
+          knownSize.add(d.id)
+          if (d.size > last.size) sizedUp.add(d.id)
+        }
+      }
+      if (last && last.row!.outcome === 'win') afterWin.add(d.id)
+      losses = d.row!.outcome === 'loss' ? losses + 1 : 0
+    }
+  }
+  return { afterLosses, afterLoss, quick, sizedUp, knownSize, afterGreen, afterPayout, dayBench, ordered, afterWin, payoutDays }
+}
+export function report(input: Inputs, scope: Scope = {}) {
+  const j = input.journal,
+    period = scope.period ?? 'all',
+    horizon = scope.horizon ?? 30
+  const { taken: all, passes: skips } = sample(input, horizon)
+  const bounds = sourceDays(j.today, period)
+  const keep = (d: Decision) =>
+    (!bounds || (d.day >= bounds.from && d.day <= bounds.to)) &&
+    (!scope.symbol || d.symbol === scope.symbol) &&
+    (!scope.setup || d.entry?.data.setup === scope.setup)
+  const taken = all.filter(keep),
+    passes = skips.filter(keep)
+  const basis =
+    j.unit === 'r'
+      ? 'r'
+      : (scope.basis ??
+        chooseBasis(
+          j,
+          taken.map((d) => d.row!)
+        ))
+  const seq = sequences(all, input, basis)
+  const paths = taken.filter(hasPath),
+    reads = taken.filter(hasRead)
+  const matches = reads.filter((d) => d.read.path.aligned === true && d.at !== null && d.at < d.read.path.until)
+  const agreed = matches.filter((d) => d.direction === d.read.side)
+  const correctLost = agreed.filter((d) => d.row?.outcome === 'loss')
+  const reversed = matches.filter((d) => d.direction && d.direction !== d.read.side)
+  const alignedLoss = paths.filter((d) => d.row?.outcome === 'loss' && d.path.aligned === true)
+  // Explicit stop labels and exact price matches are different evidence.
+  const stopped = alignedLoss.filter((d) => d.stopped && d.row?.end !== null && d.row!.end! < d.path.until)
+  const atStop = alignedLoss.filter((d) => d.exitAtStop && d.row?.end !== null && d.row!.end! < d.path.until)
+  const missed = passes.filter(hasPath)
+  const misses = new Map<Coverage | string, number>()
+  for (const d of [...taken, ...passes])
+    if (!hasPath(d)) {
+      const reason = typeof d.path === 'string' ? d.path : 'side'
+      misses.set(reason, (misses.get(reason) ?? 0) + 1)
+    }
+  const early = taken.filter((d) => d.earlyExit),
+    nervous = early.filter((d) => d.nervous)
+  const afterLoss = taken.filter((d) => seq.afterLoss.has(d.id))
+  const afterLosses = taken.filter((d) => seq.afterLosses.has(d.id))
+  const fast = afterLoss.filter((d) => seq.quick.has(d.id))
+  const ready = taken.filter((d) => d.row![basis] !== null)
+  const trends = groupBy(ready, (d) => [d.day]).sort((a, b) => a.label.localeCompare(b.label))
+  const half = Math.floor(trends.length / 2)
+  const profits = ready.slice().sort((a, b) => b.row![basis]! - a.row![basis]!)
+  const top = profits.slice(0, Math.ceil(ready.length * 0.1))
+  const positives = profits.filter((d) => d.row![basis]! > 0)
+  const gains = results(positives, basis).total,
+    topGains = results(
+      top.filter((d) => d.row![basis]! > 0),
+      basis
+    ).total
+  const ratios = ready.flatMap((d) => (d.size && d.row?.accounts === 1 && d.symbol && basis !== 'r' ? [d] : []))
+  const bySymbol = groupBy(ratios, (d) => [d.symbol!]).sort((a, b) => b.items.length - a.items.length)
+  const lead = bySymbol[0]
+  const averageSize = (s: Decision[]) => s.reduce((acc, d) => acc + d.size!, 0) / s.length
+  const sizeTrend =
+    lead && lead.items.length >= 2
+      ? (() => {
+          const split = Math.floor(lead.items.length / 2)
+          return {
+            symbol: lead.label,
+            groups: [group('Earlier', lead.items.slice(-split)), group('Recent', lead.items.slice(0, split))].map((g) => {
+              const pnl = results(g.items, basis)
+              const size = averageSize(g.items)
+              return { ...g, size, perContract: pnl.mean === null ? null : pnl.mean / size }
+            })
+          }
+        })()
+      : undefined
+  const winDays = taken.filter((d) => seq.dayBench.has(d.day))
+  const payoutDays = taken.filter((d) => d.day < j.today && !j.runs.has(d.day))
+  const complete = taken.filter((d) => seq.ordered.has(d.day))
+  const timing = [
+    group(
+      'Early',
+      taken.filter((d) => d.timing === 'early')
+    ),
+    group(
+      'On plan',
+      taken.filter((d) => d.timing === 'on plan')
+    ),
+    group(
+      'Late',
+      taken.filter((d) => d.timing === 'late')
+    )
+  ]
+  const groups = {
+    bias: [
+      group(
+        'Linked ideas',
+        reads.filter((d) => d.read.source === 'Linked idea')
+      ),
+      group(
+        'Journal bias',
+        reads.filter((d) => d.read.source === 'Journal bias')
+      )
+    ],
+    calls: [
+      group('Aligned and lost', correctLost),
+      group('Traded against the read', reversed),
+      group(
+        'Aligned and won',
+        agreed.filter((d) => d.row?.outcome === 'win')
+      )
+    ],
+    stopped: [group('Marked stopped', stopped), group('Exit matched stop', atStop)],
+    taken: [group('Taken', paths), group('Passed', missed)],
+    confidence: [
+      group(
+        'High · 4–5',
+        taken.filter((d) => d.confidence !== undefined && d.confidence >= 4)
+      ),
+      group(
+        'Medium · 3 to <4',
+        taken.filter((d) => d.confidence !== undefined && d.confidence >= 3 && d.confidence < 4)
+      ),
+      group(
+        'Low · under 3',
+        taken.filter((d) => d.confidence !== undefined && d.confidence < 3)
+      )
+    ],
+    sleep: [
+      group(
+        'Under 7 hours',
+        taken.filter((d) => d.sleep !== undefined && d.sleep < 7)
+      ),
+      group(
+        '7+ hours',
+        taken.filter((d) => d.sleep !== undefined && d.sleep >= 7)
+      )
+    ],
+    mood: groupBy(taken, (d) => d.mood),
+    exits: [
+      group('Cut early', early),
+      group('Anxious + cut early', nervous),
+      group(
+        'Exit on plan',
+        taken.filter((d) => d.entry && input.notes.trades[tradeKey(d.entry)]?.exit === 'on plan')
+      )
+    ],
+    afterExit: [
+      group(
+        'Higher for longs or lower for shorts',
+        early.filter((d) => d.after?.aligned === true)
+      ),
+      group(
+        'Moved against the trade',
+        early.filter((d) => d.after?.aligned === false)
+      ),
+      group(
+        'Flat',
+        early.filter((d) => d.after?.aligned === null)
+      )
+    ],
+    revenge: [
+      group(
+        'Tagged revenge',
+        taken.filter((d) => d.revenge)
+      ),
+      group(
+        'Other trades',
+        taken.filter((d) => !d.revenge)
+      )
+    ],
+    frequency: [
+      group(
+        'After a loss',
+        complete.filter((d) => d.row?.outcome === 'loss' && d.following !== undefined)
+      ),
+      group(
+        'After a win',
+        complete.filter((d) => d.row?.outcome === 'win' && d.following !== undefined)
+      )
+    ],
+    reentry: [
+      group('Within 5 min', fast),
+      group(
+        'Over 5 min',
+        afterLoss.filter((d) => !seq.quick.has(d.id))
+      )
+    ],
+    upsize: [
+      group(
+        'Added size',
+        afterLoss.filter((d) => seq.sizedUp.has(d.id))
+      ),
+      group(
+        'Same or smaller',
+        afterLoss.filter((d) => seq.knownSize.has(d.id) && !seq.sizedUp.has(d.id))
+      )
+    ],
+    streak: [
+      group(
+        'After one loss',
+        afterLoss.filter((d) => !seq.afterLosses.has(d.id))
+      ),
+      group('After 2+ losses', afterLosses),
+      group(
+        'After a win',
+        complete.filter((d) => seq.afterWin.has(d.id))
+      )
+    ],
+    cutAfterLoss: [
+      group(
+        'After 2+ losses',
+        afterLosses.filter((d) => d.row?.outcome === 'win')
+      ),
+      group(
+        'Other winners',
+        complete.filter((d) => d.row?.outcome === 'win' && !seq.afterLosses.has(d.id))
+      )
+    ],
+    afterWins: [
+      group(
+        'After 2+ green days',
+        winDays.filter((d) => seq.afterGreen.has(d.day))
+      ),
+      group(
+        'Other days',
+        winDays.filter((d) => !seq.afterGreen.has(d.day))
+      )
+    ],
+    payout: [
+      group(
+        'Next session',
+        payoutDays.filter((d) => seq.afterPayout.has(d.day))
+      ),
+      group(
+        'Other sessions',
+        payoutDays.filter((d) => !seq.afterPayout.has(d.day))
+      )
+    ],
+    trend: [
+      group(
+        'Earlier',
+        half
+          ? trends
+              .slice(0, half)
+              .flatMap((g) => g.items)
+              .sort(byNewest)
+          : []
+      ),
+      group(
+        'Recent',
+        half
+          ? trends
+              .slice(-half)
+              .flatMap((g) => g.items)
+              .sort(byNewest)
+          : []
+      )
+    ],
+    profit: [group('Top 10%', top), group('Rest', profits.slice(top.length))],
+    timing
+  }
+  return {
+    period,
+    horizon,
+    basis,
+    taken,
+    passes,
+    ready,
+    paths,
+    reads,
+    alignedLoss,
+    agreed,
+    correctLost,
+    stopped,
+    nervous,
+    groups,
+    afterLosses,
+    fast,
+    seq,
+    sizeTrend,
+    trends,
+    misses,
+    concentration: topGains && gains ? winPct(topGains, gains) : undefined,
+    summary: results(taken, basis),
+    source: basisText(basis),
+    methods: {
+      candles:
+        'From the first complete bar at or after the event through the close ' +
+        horizon +
+        ' min later. Flat counts in the denominator. Exact symbol and continuous bars only.',
+      sequence:
+        'Past trading days only. Sequence checks skip grouped, incomplete, tied or overlapping trades. Prior context uses all symbols and accounts before filters.',
+      trend:
+        'Equal numbers of earlier and recent active days. The middle day drops out when the count is odd. Size, copies and market conditions can change.'
+    }
+  }
+}
+export type Report = ReturnType<typeof report>
+export type Topic = keyof Report['groups']

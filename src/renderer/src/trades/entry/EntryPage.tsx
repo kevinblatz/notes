@@ -152,9 +152,14 @@ export function TradeBody({ entry, walk, ref }: { entry: Entry; walk?: WalkWords
         {walk ? null : <Words entryId={entry.id} />}
         <LookAlikeLine entryId={entry.id} />
         {!walk && entry.data.kind === 'trade' && !entry.data.missed && (
+          <>
           <button className="link-button" type="button" onClick={() => void import('../../q/review').then(({ reviewWithQ }) => reviewWithQ(entry.id))}>
             Review with Q ↗
           </button>
+          <button className="link-button" type="button" onClick={() => void import('../../q/review').then(({ replayInLab }) => replayInLab(entry.id))}>
+            Replay in Lab ↗
+          </button>
+          </>
         )}
         <EntryLinks entryId={entry.id} />
       </div>

@@ -28,7 +28,17 @@ const number = new Intl.NumberFormat('en-US')
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumSignificantDigits: 3 })
 const format = (n: number) => (n >= 1e5 || n <= -1e5 ? compact.format(n) : number.format(n))
 const delta = (n: number) => (n > 0 ? '+' : '') + format(n)
-const stamp = (t: number) => new Date(t).toISOString().replace('T', ' ').slice(0, 19)
+const stamp = (t: number) =>
+  new Date(t).toLocaleString('en-US', {
+    timeZone: 'America/Chicago',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    second: '2-digit',
+    timeZoneName: 'short'
+  })
 const pageSize = 16
 
 function Ladder({ flow, onUse }: { flow: Flow; onUse: (s: string) => void }) {
@@ -64,7 +74,7 @@ function Ladder({ flow, onUse }: { flow: Flow; onUse: (s: string) => void }) {
         </small>
       </div>
       <p>
-        {stamp(flow.first)} to {stamp(flow.last)} UTC
+        {stamp(flow.first)} to {stamp(flow.last)}
       </p>
       <div className="qof-kpis">
         <button type="button" onClick={() => move(valuePeak)}>

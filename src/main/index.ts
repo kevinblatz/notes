@@ -22,6 +22,7 @@ import { HotkeyController } from './hotkeys'
 import { foregroundStatus } from './foreground'
 import { registerIpc } from './ipc'
 import { installQAi } from './qAi'
+import { installQReplay } from './qReplay'
 import { installQShell } from './qShell'
 import { handleAttachmentRequests, registerAttachmentScheme } from './protocol'
 import { ShortcutManager } from './shortcut'
@@ -196,6 +197,7 @@ async function main(): Promise<void> {
     } catch {
       // If this write fails the next start simply reports an unclean exit.
     }
+    await replay.shutdown()
     windows?.prepareToQuit()
     shortcuts.dispose()
     candles.dispose()
@@ -381,13 +383,14 @@ async function main(): Promise<void> {
   // Kept up to date by the window, so that it can be read at a moment when there is no time to ask.
   let unsavedInWindow = false
   installQAi(manager)
+  const replay = installQReplay(manager, (active) => tray?.setRecording(active))
   const q = installQShell(manager, appIcon, () => capture(true), () => {
     shellReady = true
     if (pendingQ) {
       pendingQ = false
       hotkeys.askQ()
     }
-  })
+  }, replay.permit)
   registerIpc({
     ...q,
     library: lib,
@@ -420,6 +423,7 @@ async function main(): Promise<void> {
 
   const startMode: ShowMode = process.argv.includes('--hidden') ? 'hidden' : process.argv.includes(AUTOSTART_ARG) ? 'inactive' : 'focus'
   const win = manager.create(startMode)
+  replay.attach(win)
   win.webContents.on('did-start-loading', () => hotkeys.pageReset())
   win.on('hide', () => {
     hotkeys.windowHidden()
@@ -450,6 +454,7 @@ async function main(): Promise<void> {
     quickNote: () => hotkeys.beginTyping('quickNote'),
     logTrade: () => hotkeys.beginTyping('logTrade'),
     askQ,
+    stopReplay: replay.trayStop,
     snapshot: () => void hotkeys.snapshot(),
     dock: (side) => {
       lib.setPreferences({ dockSide: side })

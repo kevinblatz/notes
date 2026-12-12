@@ -1,0 +1,366 @@
+.lab-scroll {
+  background: #f7f9f8;
+  color: #173337;
+}
+.qlab {
+  max-width: 920px;
+  padding: clamp(17px, 4cqw, 40px);
+  margin: auto;
+  padding-bottom: 64px;
+  overflow-wrap: anywhere;
+}
+.lab-top,
+.lab-band,
+.lab-actions,
+.lab-saved,
+.lab-icon,
+.lab-source {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.lab-top {
+  margin: 22px 0 20px;
+}
+.lab-band .qb-link:first-child,
+.qlab > .qb-link:first-child {
+  margin-left: -7px;
+}
+.lab-eyebrow {
+  font-size: 12px;
+  color: #526867;
+  font-weight: 500;
+  margin-bottom: 4px;
+}
+.qlab h1 {
+  font-size: clamp(27px, 4.8cqw, 40px);
+  font-weight: 590;
+  letter-spacing: -0.043em;
+  line-height: 1.2;
+}
+.qlab h2 {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 26px 0 12px;
+}
+.qlab p,
+.qlab small {
+  color: #526565;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.qlab p {
+  margin: 9px 0 13px;
+}
+.qlab strong {
+  font-weight: 590;
+}
+.lab-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.qlab .lab-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: 210px;
+  text-align: left;
+  justify-content: flex-start;
+  gap: 5px;
+  padding: clamp(16px, 3.2cqw, 28px);
+  background: linear-gradient(112deg, #dbf3ec, #eff8f4);
+  border-radius: 19px;
+  color: #12443c;
+  border: 1px solid #c5e7dd;
+  transition: box-shadow 0.15s ease;
+}
+.qlab .lab-tile.practice {
+  background: linear-gradient(112deg, #e2edfc, #f1f6fa);
+  border-color: #cfdef1;
+  color: #1c4165;
+}
+.qlab .lab-tile:hover {
+  box-shadow:
+    0 5px 15px #153e3110,
+    inset 0 0 0 1px #3b80684c;
+}
+.qlab .lab-icon {
+  width: 100%;
+  margin-bottom: 12px;
+}
+.qlab .lab-icon small {
+  font-size: 12px;
+  color: inherit;
+  font-weight: 550;
+  text-transform: capitalize;
+}
+.qlab .lab-icon small[data-active='true'] {
+  color: #9f4536;
+}
+.qlab .lab-tile strong {
+  font-size: clamp(19px, 2.6cqw, 24px);
+  letter-spacing: -0.03em;
+}
+.qlab .lab-tile > span:not(.lab-icon) {
+  font-size: 14px;
+  line-height: 1.4;
+  max-width: 31ch;
+  opacity: 0.92;
+}
+.qlab .lab-tile b {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: auto;
+  padding-top: 16px;
+  font-size: 13px;
+  font-weight: 590;
+}
+.lab-list,
+.lab-review,
+.lab-decision {
+  border-radius: 16px;
+  border: 1px solid #dae5e2;
+  background: #fff;
+  overflow: hidden;
+}
+.qlab .lab-line {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+  padding: 17px 20px;
+  width: 100%;
+}
+.qlab .lab-line + .lab-line {
+  border-top: 1px solid #e6eae9;
+}
+.qlab .lab-line:hover,
+.lab-wide:hover {
+  background: #f0f7f5;
+}
+.qlab .lab-line i {
+  display: grid;
+  place-content: center;
+  background: #eff6f3;
+  color: #196c5e;
+  border-radius: 11px;
+  width: 39px;
+  height: 39px;
+  flex: none;
+}
+.qlab .lab-line > div {
+  flex: 1;
+  min-width: 0;
+}
+.qlab .lab-line > svg {
+  color: #58706d;
+  flex: none;
+}
+.qlab small,
+.qlab .lab-line strong,
+.qlab .lab-wide strong {
+  display: block;
+}
+.qlab small {
+  font-size: 13px;
+}
+.qlab label {
+  font-size: 14px;
+}
+.qlab .lab-actions {
+  justify-content: flex-start;
+  margin: 12px 0;
+}
+.qlab input:not([type='checkbox']),
+.qlab select {
+  background: white;
+  color: #1a3636;
+  padding: 9px 10px;
+  border: 1px solid #cfddda;
+  border-radius: 10px;
+  max-width: 100%;
+  font: inherit;
+  font-size: 14px;
+  min-width: 0;
+}
+.qlab input[aria-label='Candle symbol'] {
+  width: 9ch;
+  text-transform: uppercase;
+}
+.qlab input[type='checkbox'] {
+  accent-color: var(--q-mint);
+  vertical-align: middle;
+}
+.lab-section {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.lab-review {
+  padding: 18px;
+  margin: 20px 0;
+}
+.lab-review .lab-actions {
+  margin-bottom: 0;
+}
+.lab-saved {
+  border-top: 1px solid var(--q-line);
+  padding: 7px 0;
+}
+.qlab .lab-wide {
+  min-width: 0;
+  flex: 1;
+  display: block;
+  padding: 12px 10px;
+  text-align: left;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.qlab .lab-wide span {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  color: #00675a;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+.qlab .lab-drop,
+.qlab .lab-solid {
+  font-weight: 530;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+.qlab .lab-drop {
+  border: 1px dashed #8ebdb2;
+  padding: 23px;
+  width: 100%;
+  color: #006553;
+  background: #edf7f3;
+  margin: 15px 0;
+}
+.qlab .lab-drop:hover {
+  border-color: #106d5c;
+  background: #dff3ec;
+}
+.qlab .lab-solid {
+  padding: 10px 13px;
+  background: #006c5b;
+  color: white;
+}
+.qlab .lab-solid:hover {
+  background: #05554b;
+}
+.lab-warn,
+.qlab .lab-warn {
+  background: #fff3de;
+  color: #7a4600;
+  padding: 12px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+.lab-detail {
+  border-top: 1px solid #e5eeea;
+  padding: 14px;
+}
+.lab-detail img {
+  width: 100%;
+  height: auto;
+  max-height: 500px;
+  object-fit: contain;
+}
+.lab-detail p {
+  white-space: pre-line;
+}
+.lab-detail input,
+.lab-detail select {
+  width: 100%;
+  margin-block: 5px;
+}
+.qlab .lab-decision {
+  margin: 8px 0;
+}
+.qlab .lab-decision > .lab-wide {
+  width: 100%;
+  padding: 17px;
+}
+.qlab .lab-decision .lab-wide strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qlab .lab-decision .lab-wide svg:last-child {
+  margin-left: auto;
+  flex: none;
+}
+.qlab .lab-detail summary {
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--q-mint);
+}
+.lab-source {
+  justify-content: center;
+  padding: 6px 12px;
+  gap: 3px 12px;
+  font-size: 12px;
+  color: #506866;
+  background: #e9f2ef;
+}
+.lab-source button.qb-link {
+  font-size: 12px;
+  color: #006655;
+  padding: 4px;
+}
+@container qroot (width < 575px) {
+  .lab-pair {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .qlab .lab-tile {
+    display: grid;
+    min-height: 0;
+    grid-template-columns: 1fr auto;
+    gap: 4px 6px;
+    border-radius: 15px;
+  }
+  .qlab .lab-tile > span:not(.lab-icon) {
+    max-width: none;
+    grid-column: span 2;
+  }
+  .qlab .lab-tile .lab-icon {
+    grid-column: 2;
+    grid-row: 1;
+    justify-content: end;
+    margin: 0;
+  }
+  .qlab .lab-icon svg {
+    display: none;
+  }
+  .qlab .lab-tile b {
+    padding-top: 6px;
+  }
+  .qlab .lab-line {
+    padding: 14px;
+    gap: 10px;
+  }
+  .qlab .lab-line i {
+    height: 32px;
+    width: 32px;
+  }
+  .qlab h2 {
+    margin-top: 22px;
+  }
+}

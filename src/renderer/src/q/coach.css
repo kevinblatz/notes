@@ -721,3 +721,13 @@
   cursor: pointer;
   width: fit-content;
 }
+
+@container qroot (width < 590px) {
+  .q-header nav svg { display:none }
+  .q-header nav { gap:0 }
+  .q-header nav button { padding-inline:clamp(4px, 2.4cqw, 10px) }
+}
+@container qroot (width < 365px) {
+  .q-header { padding-inline:6px }
+  .q-header nav button { padding-inline:5px }
+}

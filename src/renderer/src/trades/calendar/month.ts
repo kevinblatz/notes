@@ -17,22 +17,23 @@
  * `winShare` (the "61 %" of the month's line), `hasStar` (a cell's star) and `dayToOpen` (the day
  * page a cell leads to).
  */
+import { DEFAULT_TIME_ZONE } from '@shared/trades/defaults'
 import { markOf, planOf, type Mark } from '@shared/trades/math'
 import { compareWhen, summarize, type QueryContext, type Summary } from '@shared/trades/query'
-import { addDays, daysOfMonthGrid, monthKey, weekdayOf, DAY_ROLL_MIN } from '@shared/trades/time'
+import { addDays, dayRollMinutes, daysOfMonthGrid, monthKey, weekdayOf } from '@shared/trades/time'
 import type { DayKey, Entry, EntryData, Lens } from '@shared/trades/types'
 
 /**
  * The weekday cell an entry belongs in. An entry's `day` is already its trading day (time.ts puts
- * Sunday evening on Monday when it is logged); a weekend date set by hand lands where the 18:00
- * rule would put it: Saturday and Sunday before 18:00 on the Friday before, Sunday from 18:00 on Monday.
+ * Sunday evening on Monday when it is logged). Weekend dates set by hand are shown on Friday
+ * until the Sunday open on the journal clock, then on Monday.
  */
-export function cellDayOf(data: Pick<EntryData, 'day' | 'entryMin' | 'windowStartMin' | 'kind'>): DayKey {
+export function cellDayOf(data: Pick<EntryData, 'day' | 'entryMin' | 'windowStartMin' | 'kind'>, zone = DEFAULT_TIME_ZONE): DayKey {
   const weekday = weekdayOf(data.day)
   if (weekday === 6) return addDays(data.day, -1)
   if (weekday !== 0) return data.day
   const start = data.kind === 'run' ? data.windowStartMin : data.entryMin
-  return start !== null && start >= DAY_ROLL_MIN ? addDays(data.day, 1) : addDays(data.day, -2)
+  return start !== null && start >= dayRollMinutes(zone) ? addDays(data.day, 1) : addDays(data.day, -2)
 }
 
 /** A mark of the day's tape (the shape ui/Tape draws). */
@@ -70,10 +71,10 @@ export interface CalendarMonth {
 }
 
 /** The entries of the scope by the cell they are drawn in. */
-export function entriesByCell(entries: readonly Entry[]): Map<DayKey, Entry[]> {
+export function entriesByCell(entries: readonly Entry[], zone = DEFAULT_TIME_ZONE): Map<DayKey, Entry[]> {
   const byDay = new Map<DayKey, Entry[]>()
   for (const entry of entries) {
-    const day = cellDayOf(entry.data)
+    const day = cellDayOf(entry.data, zone)
     const list = byDay.get(day)
     if (list) list.push(entry)
     else byDay.set(day, [entry])
@@ -86,10 +87,10 @@ export function entriesByCell(entries: readonly Entry[]): Map<DayKey, Entry[]> {
  * grid draws it). A weekend date he set by hand has no cell; the Log still heads its entries with
  * that date, and its "Day page" shows exactly those.
  */
-export function entriesOfDay(day: DayKey, entries: readonly Entry[]): Entry[] {
+export function entriesOfDay(day: DayKey, entries: readonly Entry[], zone = DEFAULT_TIME_ZONE): Entry[] {
   const weekday = weekdayOf(day)
   if (weekday === 0 || weekday === 6) return entries.filter((entry) => entry.data.day === day)
-  return entriesByCell(entries).get(day) ?? []
+  return entriesByCell(entries, zone).get(day) ?? []
 }
 
 /** One day's cell (also the day page's list): its entries in time order, their marks and plan dots. */
