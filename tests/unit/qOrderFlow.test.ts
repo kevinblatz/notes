@@ -65,6 +65,25 @@ describe('Q market tape', () => {
     expect(flowSummary(result)).toMatch(/^Synthetic practice tape/)
   })
 
+  it('preserves fragmented quoted numbers and normalizes the maximum UTC offset across dates', () => {
+    const b = new FlowBuilder(0.25, 30)
+    const csv = '\ufeff"time","price","size"\r\n"2026-02-01T00:00:00.123456+14:00","101.25","50"'
+    for (const char of csv) b.push(char)
+    const flow = b.finish()
+    expect(flow.first).toBe(Date.parse('2026-01-31T10:00:00.123Z'))
+    expect(flow.v.poc).toBe(101.25)
+    expect(flow.volume).toBe(50)
+  })
+
+  it.each(['"10"1,50', '101,"5"0', '101,5"0', '101,"50', '"101" ,50'])(
+    'rejects malformed quoted print fields %s before decoding numbers',
+    (fields) => expect(() => parse('time,price,size\n1700000000,' + fields)).toThrow(/quotes on print record 2/)
+  )
+
+  it.each(['+23:59', '-14:01', '+15:00', '+12:60'])('rejects invalid UTC offsets %s', (offset) => {
+    expect(() => parse(market.replace('-04:00', offset))).toThrow(/timezone/)
+  })
+
   it.each([
     ['mixed symbols', market.replace('MES', 'MNQ')],
     ['unknown side', market.replace('sell', 'xx')],

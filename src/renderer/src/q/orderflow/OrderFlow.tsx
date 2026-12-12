@@ -252,6 +252,14 @@ export function OrderFlow({ onUse, onBack }: { onUse: (summary: string) => void;
       onDrop={(e) => {
         e.preventDefault()
         e.stopPropagation()
+        if (e.dataTransfer.files.length !== 1) {
+          identity.current++
+          setFile(null)
+          setFlow(null)
+          setBusy(null)
+          setError('Drop one CSV at a time.')
+          return
+        }
         const f = e.dataTransfer.files.item(0)
         if (f) void read(f)
       }}
@@ -340,7 +348,7 @@ export function OrderFlow({ onUse, onBack }: { onUse: (summary: string) => void;
           {error}
         </p>
       )}
-      {flow && (
+      {flow && busy === null && !error && (
         <Ladder key={[flow.v.poc, flow.levels.length, flow.first, flow.minutes, flow.tick].join('|')} flow={flow} onUse={onUse} />
       )}
     </section>

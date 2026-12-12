@@ -393,8 +393,14 @@ export function hoursText(report: Analysis, zone: string) {
     return `I can compare two hours once each has ${minimum} results. So far, ${report.hours.reduce((n, h) => n + h.measured, 0)} trades have both an entry time and a result ${basisText(basis)} (${zone}).`
   return `Your best average ${basisText(basis)} was at ${label(best)}. Lowest at ${label(worst)}. Times in ${zone}. Check for changes in trade size or account count.`
 }
-const bestAverage = (buckets: Bucket[]) =>
-  buckets.filter((g) => g.measured >= minimum && g.mean !== null).sort((a, b) => b.mean! - a.mean!)[0]
+const rankedAverage = (buckets: Bucket[], lowest: boolean) =>
+  buckets
+    .filter((g) => g.measured >= minimum && g.mean !== null)
+    .sort((a, b) => (lowest ? a.mean! - b.mean! : b.mean! - a.mean!))[0]
+
+export const replayQuestion = /\b(what if|if i stopped|stopped after|simulate|replay|drawdown limit|stop after)\b/i
+export const replayHelp =
+  'Which daily rule should I replay? I can test a trade limit, consecutive losses, a pause in minutes after a loss, or a drawdown in dollars or R. I use complete past days only.'
 export function rangeOf(question: string): Range {
   if (/\blast week\b/i.test(question)) return 'last-week'
   if (/\blast month\b/i.test(question)) return 'last-month'
@@ -486,9 +492,13 @@ export function reportEvidence(j: Journal, question: string) {
           today[0]!.mistakes.some((m) => today[1]!.mistakes.includes(m))
         ? 'You tagged the same mistake twice in a row today. What would you change?'
         : null
-  const top = bestAverage(setups)
+  const bottom = /\bworst\b/i.test(question)
+  const rankSetups = /\b(best|worst|top|profitable) (?:performing )?(?:setups?|models?)\b/i.test(question)
+  const scopedRank = rankSetups && match.cues.length > 0
+  const setupBasis = scopedRank ? chooseBasis(j, match.items) : basis
+  const top = rankedAverage(scopedRank ? breakdown(match.items, setupBasis, 'setups') : setups, bottom)
   const bestSetup = top
-    ? `Your highest average was ${valueText(top.mean, basis)} for ${explain(top)}. I compared tags with ${minimum}+ results. Trades can have several tags.`
+    ? `Your ${bottom ? 'lowest' : 'highest'} average was ${valueText(top.mean, setupBasis)} for ${bucketLine(top, setupBasis)}. I compared tags with ${minimum}+ results. Trades can have several tags.`
     : 'I need 10 results with the same tag to start comparing setups.'
   const hours = hoursText(match.items.length ? analyze({ ...j, rows: match.items }, range) : report, j.zone)
   const current = periodSummary(range)
@@ -496,7 +506,6 @@ export function reportEvidence(j: Journal, question: string) {
   const rate = selected.known
     ? `You won ${selected.wins} of ${selected.known} trades with results (${((selected.wins * 100) / selected.known).toFixed(1)}%). That includes flat trades. ${selected.known < minimum ? 'Too early to call it a pattern.' : ''}`
     : 'I need results for those trades to calculate your win rate.'
-  const replay = replayText(report)
   const compare = /\b(?:compare|versus|vs|better|worse|more profitable|or)\b/i.test(question)
   const symbols = match.cues.filter((t) => ['MES', 'MNQ', 'ES', 'NQ'].includes(t))
   const axes = symbols.length > 1 ? symbols : match.cues.filter((t) => ['long', 'short'].includes(t))
@@ -529,8 +538,7 @@ export function reportEvidence(j: Journal, question: string) {
   let local = current + '. ' + recurring
   if (comparison) local = ranges[range] + ' · ' + basisText(basis) + '\n' + comparison
   else if (periodCompare && !match.cues.length) local = periodCompare
-  else if (/\b(what if|stopped after|two losses|2 losses|replay)\b/i.test(question))
-    local = 'I replayed all your logged trades for these dates. ' + current + '. ' + replay
+  else if (replayQuestion.test(question)) local = replayHelp
   else if (
     /\b(best hour|worst hour|time|times|hours?|profitable hour|when do i|when am i)\b/i.test(question) &&
     (!match.cues.length || match.items.length)
@@ -538,6 +546,7 @@ export function reportEvidence(j: Journal, question: string) {
     local = (match.items.length ? match.title : current) + '. ' + hours
   else if (/\b(win rate|winrate|win percentage|winning percentage|how often)\b/i.test(question))
     local = (match.cues.length ? ranges[range] + ' · ' + match.title : current + '.') + ' ' + rate
+  else if (scopedRank && match.items.length) local = ranges[range] + ' · ' + match.title + ' ' + bestSetup
   else if (match.cues.length) local = ranges[range] + ' · ' + match.title
   else if (/\b(similar|taken this|like this|like mine|same setup|looks? good|confluences?)\b/i.test(question)) local = match.title
   else if (/\b(setup|setups|model|models)\b/i.test(question)) local = current + '. ' + bestSetup
@@ -569,8 +578,7 @@ export function reportEvidence(j: Journal, question: string) {
     (match.cues.length && match.items.length ? 'Matching trades only. ' : '') + hours,
     recurring,
     ruleText,
-    bestSetup,
-    replay,
+    scopedRank ? 'Matching tags only · ' + match.cues.join(' + ') + ' · ' + bestSetup : bestSetup,
     'Top tags by count, overlapping: ' + setups.slice(0, 4).map(explain).join(', '),
     'Mistakes by count, overlapping: ' + mistakes.slice(0, 4).map(explain).join(', '),
     ...(comparison ? [] : ['Question match: ' + match.title + ' ' + rate]),

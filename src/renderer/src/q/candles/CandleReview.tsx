@@ -521,8 +521,10 @@ function Review({ report, source, onUse }: { report: CandleReport; source: Sourc
   )
 }
 
+const emptySource: Source = { name: 'Optional sample data', csv: '' }
+
 export default function CandleReview({ onUse, onBack }: Props) {
-  const [source, setSource] = useState<Source>({ name: 'Optional sample data', csv: '' })
+  const [source, setSource] = useState<Source>(emptySource)
   const [excludeLast, setExclude] = useState(true)
   const [timeZone, setZone] = useState('America/Chicago')
   const [error, setError] = useState('')
@@ -540,17 +542,26 @@ export default function CandleReview({ onUse, onBack }: Props) {
   }, [source, excludeLast, timeZone])
   function show(next: Source) {
     setError('')
+    setExclude(true)
     setSource(next)
     setRevision((n) => n + 1)
   }
+  function resetUpload() {
+    request.current++
+    setSource(emptySource)
+    setExclude(true)
+    setLoading(false)
+    setError('')
+  }
   async function load(file?: File) {
     if (!file) return
-    const ticket = ++request.current
-    setError('')
+    resetUpload()
+    const ticket = request.current
     setLoading(true)
     try {
       if (!/\.csv$/i.test(file.name) || file.size > 5_000_000) throw new Error('Choose a CSV up to 5 MB.')
       const csv = await file.text()
+      if (!csv.trim()) throw new Error('That CSV is empty. Choose a candle export with a header and data rows.')
       if (ticket === request.current) show({ name: file.name, csv })
     } catch (err) {
       if (ticket === request.current) setError(err instanceof Error ? err.message : 'Could not read the CSV.')
@@ -562,6 +573,7 @@ export default function CandleReview({ onUse, onBack }: Props) {
     e.preventDefault()
     e.stopPropagation()
     if (e.dataTransfer.files.length !== 1) {
+      resetUpload()
       setError('Drop one CSV at a time.')
       return
     }
@@ -628,7 +640,13 @@ export default function CandleReview({ onUse, onBack }: Props) {
         </div>
         <div className="qcr-help">
           <label>
-            <input type="checkbox" checked={excludeLast} onChange={(e) => setExclude(e.target.checked)} /> Skip last candle
+            <input
+              type="checkbox"
+              disabled={loading || !source.csv}
+              checked={excludeLast}
+              onChange={(e) => setExclude(e.target.checked)}
+            />{' '}
+            Skip last candle
           </label>
           <details>
             <summary>
@@ -650,7 +668,8 @@ export default function CandleReview({ onUse, onBack }: Props) {
           {error || result.problem}
         </p>
       )}
-      {!source.csv && (
+      {loading && <p role="status">Reading candles on this device…</p>}
+      {!source.csv && !loading && (
         <div className="qcr-box">
           <h3>Use your own chart</h3>
           <p>

@@ -34,7 +34,12 @@ type Bucket = { volume: number; buy: number; sell: number; periods: Set<number> 
 function parseTime(text: string): number {
   if (/^\d{10}$/.test(text)) return Number(text) * 1000
   if (/^\d{13}$/.test(text)) return Number(text)
-  if (!/^\d{4}-\d{2}-\d{2}[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z|[+-]\d\d:\d\d)$/i.test(text)) return NaN
+  if (
+    !/^\d{4}-\d{2}-\d{2}[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))$/i.test(
+      text
+    )
+  )
+    return NaN
   const day = text.slice(0, 10)
   // Date.parse would otherwise silently turn Feb 30 into a date in March.
   const midnight = Date.parse(day + 'T00:00:00Z')
@@ -112,6 +117,10 @@ export class FlowBuilder {
     if (!raw.trim()) return
     if (raw.length > 4096) throw new Error('Each market print must fit on one short CSV line.')
     this.line++
+    // The general importer keeps trailing text after a closing quote. On a
+    // numeric tape that would silently turn a malformed field like "5"0 into 50.
+    if (raw.includes('"') && !/^\ufeff?(?:"(?:[^"]|"")*"|[^",]*)(?:,(?:"(?:[^"]|"")*"|[^",]*))*$/.test(raw))
+      throw new Error('Check quotes on print record ' + this.line + '.')
     const { rows, unclosedQuote } = readCsv(raw)
     const cells = rows[0]?.map((cell) => cell.trim()) ?? []
     if (unclosedQuote || rows.length !== 1) throw new Error('Check quotes on print record ' + this.line + '.')

@@ -32,6 +32,8 @@ describe('Q historical candle review', () => {
     for (const bad of [
       valid.replace(String(t), '2026-12-08T08:30:00'),
       valid.replace(String(t), '2026-02-30T08:30:00Z'),
+      valid.replace(String(t), '2026-12-08T08:30:00+14:01'),
+      valid.replace(String(t), '2026-12-08T08:30:00+23:59'),
       valid.replace(String(t), String(t + 300000)),
       valid.replace('open', 'high'),
       valid.replace('1,2,0,1,0', '1,2,0,1,-1'),
@@ -75,6 +77,11 @@ describe('Q historical candle review', () => {
     const all = analyzeCandles(csv(detailed))
     for (let i = 3; i <= detailed.length; i++) {
       const shorter = analyzeCandles(csv(detailed.slice(0, i)))
+      if (i < detailed.length) {
+        const forming = analyzeCandles(csv(detailed.slice(0, i + 1)), { excludeLast: true })
+        expect(forming.bars).toEqual(shorter.bars)
+        expect(forming.markers).toEqual(shorter.markers)
+      }
       expect(shorter.markers.map(key)).toEqual(all.markers.filter((m) => m.confirmed < i).map(key))
       expect(shorter.bars).toEqual(all.bars.slice(0, i))
     }

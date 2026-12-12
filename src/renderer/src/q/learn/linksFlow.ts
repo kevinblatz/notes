@@ -17,7 +17,7 @@ export const linksFlow: Record<string, { url: string; title: string; look: strin
   nodes: {
     url: 'https://atas.net/blog/volume-profile-strategy-nq-futures/#h-high-volume-node-vs-low-volume-node-how-zone-a-was-defined',
     title: 'How a volume shelf defines a zone',
-    look: 'In Figure 2, find the bulge and the nearby trough. Which sudden change in bar length forms the edge of Zone A?'
+    look: 'In Figure 2, find Zone A, the lower green band at 30,079–30,109. Trace the profile above it. Where do the bars suddenly widen?'
   },
   tpo: {
     url: 'https://atas.net/blog/tpo-charts-in-atas-how-to-trade/',
@@ -27,7 +27,7 @@ export const linksFlow: Record<string, { url: string; title: string; look: strin
   excess: {
     url: 'https://atas.net/blog/volume-profile-strategy-nq-futures/#h-adding-weekly-context-with-a-tpo-profile-and-single-prints',
     title: 'Single prints in a weekly profile',
-    look: 'In Figure 3, find the single print at 30,063.00 below Zone A. Compare the same price on the left. Does one time bracket imply low volume?'
+    look: 'In Figure 3, compare the narrow rows of the rightmost weekly TPO with the volume profile on the left. Match by price, since the two scales differ.'
   },
   shape: {
     url: 'https://atas.net/blog/tpo-charts-in-atas-how-to-trade/',
@@ -42,7 +42,7 @@ export const linksFlow: Record<string, { url: string; title: string; look: strin
   delta: {
     url: 'https://atas.net/blog/what-is-delta/',
     title: 'One bar’s delta versus the running total',
-    look: 'Scroll to “Cumulative delta.” Match a footprint bar to its statistics below. Does that bar’s delta explain the change in the cumulative line?'
+    look: 'Under “Cumulative delta,” find 14:05. Add that bar’s Delta to the previous Session Delta. Does your answer match the new running total?'
   },
   divergence: {
     url: 'https://atas.net/blog/volume-profile-strategy-nq-futures/#h-the-divergence-in-this-trade',
@@ -52,22 +52,22 @@ export const linksFlow: Record<string, { url: string; title: string; look: strin
   ratio: {
     url: 'https://www.tradingview.com/support/solutions/43000726164-volume-footprint-charts-a-complete-guide/#Show-summary-info',
     title: 'Checking delta as a percentage',
-    look: 'Pick a bar in the footprint summary table. Divide its delta by its total volume and multiply by 100. Check the sign against the stronger side.'
+    look: 'In the Apple summary table, find the 3.49M volume column. Divide Delta by Volume and multiply by 100. How close are you to the displayed percentage?'
   },
   unfinished: {
     url: 'https://www.tradingview.com/support/solutions/43000726164-volume-footprint-charts-a-complete-guide/#Excess-trades-at-extreme-price-levels',
     title: 'Unfinished highs and lows',
-    look: 'Find a marked extreme with trades on both sides. Follow its line to the right. How many bars passed before price revisited that level?'
+    look: 'Follow a pink band from a high where both sides traded. Does the band end when a later bar reaches that price, or is it still open?'
   },
   footprint: {
-    url: 'https://atas.net/blog/es-order-flow-trading/#h-footprint-charts',
+    url: 'https://atas.net/blog/es-order-flow-trading/#h-2-look-for-signs-of-absorption',
     title: 'Reading an ES footprint row by row',
-    look: 'Pick a price in the bid × ask chart. Compare the left number, contracts sold into the bid, with the right number, contracts bought at the ask.'
+    look: 'Find 379 × 222 at 10:58. The left count is contracts sold at the bid and the right is contracts bought at the ask. Which side was more aggressive?'
   },
   stacked: {
     url: 'https://atas.net/blog/es-order-flow-trading/#h-3-check-imbalances-on-the-next-approach',
     title: 'Three diagonal imbalances at 12:07',
-    look: 'Find 32 versus 6, 160 versus 27 and 146 versus 36 in the ES example. For each pair, compare the bid to the ask one tick higher.'
+    look: 'Scroll to the chart in step 4. At 12:07, compare each bid to the ask one tick higher. Find 32 versus 6, 160 versus 27 and 146 versus 36.'
   },
   absorption: {
     url: 'https://atas.net/blog/es-order-flow-trading/#h-2-look-for-signs-of-absorption',
@@ -87,11 +87,11 @@ export const linksFlow: Record<string, { url: string; title: string; look: strin
   iceberg: {
     url: 'https://bookmap.com/knowledgebase/docs/Addons-Stops-And-Icebergs-On-Chart-Indicator#icebergs-visual-appearance',
     title: 'Iceberg orders on the heatmap',
-    look: 'Follow an iceberg icon to its trade dots. Read the event letter, then compare the size in brackets with the total traded so far.'
+    look: 'Follow the dotted lines from T(7), T(1) and T(4) to the trade dots. What does E:32 tell you that those three trades alone cannot?'
   },
   sweepbook: {
     url: 'https://bookmap.com/knowledgebase/docs/KB-Indicators-Sweeps#what-is-the-sweeps-indicator-add-on',
     title: 'A sweep across multiple price levels',
-    look: 'Follow a sweep marker to the connected trade dots. Count the prices it spans, then check the time and size filters described below.'
+    look: 'Compare the two arrows labeled “Sell levels were breached” with the arrow at the buy level. Which way did price move through each level?'
   }
 }

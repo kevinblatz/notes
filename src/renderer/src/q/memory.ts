@@ -74,7 +74,7 @@ const empty = (): Saved => ({
     streak: 2,
     spoken: false,
     cloudMemory: false,
-    cloudStats: true,
+    cloudStats: false,
     watchTime: false,
     plan: '',
     activatedAt: 0

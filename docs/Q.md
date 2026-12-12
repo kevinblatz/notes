@@ -45,6 +45,8 @@ Open **Learn → Direction & entry** and choose MES, MNQ, ES or NQ. Start on the
 
 Each of 60 topics includes a short explanation, a link to its original worked example, a specific observation to make, an advanced test and a failure condition. The examples include other markets. Treat them as illustrations of a method. The sites can change their content, show ads or require sign-in. Study notes are saved on the device separately from trade results. Q cannot see the page you opened. Bring your observation or a screenshot back to discuss it.
 
+A good first comparison is [the failure to hold above a high](https://innercircletrader.net/tutorials/ict-liquidity-sweep-vs-liquidity-run/) and [the ES order flow example](https://atas.net/blog/es-order-flow-trading/#h-2-look-for-signs-of-absorption). On the first chart, identify which candle first closed back inside the range. On the ES footprint, compare the 10:51 probe with 10:58. How much further did selling move the price? Write your answer before reading the author’s explanation.
+
 ## Voice and AI
 
 ![Play and choose are separate controls](q/voices.png)
@@ -53,10 +55,10 @@ Open **Voices**. The round play button previews each of six recordings locally w
 
 Open **Q settings → AI** for open-ended conversation. The built-in option handles logging, reminders, local statistics, rule-based analysis and study links. It cannot interpret a picture. Choose a compatible installed local Ollama model or configure OpenAI and a supported model. Image understanding needs vision capability. Updates and model access are separate from ChatGPT. Your ChatGPT history, subscription and memories do not transfer.
 
-With OpenAI configured, **Ctrl + M** starts or stops a recording. Stopping sends audio to OpenAI for transcription. Check the text before asking or saving. Windows dictation uses Windows speech settings independently. API charges are separate from ChatGPT.
+With OpenAI configured, **Ctrl + M** starts or stops a recording. A deliberate stop sends audio to OpenAI for transcription. Escape or Discard cancels. At 90 seconds the microphone stops and keeps the clip in memory until you choose Transcribe or discard it. Leaving Q discards a pending clip. Check the text before asking or saving. Windows dictation uses Windows speech settings independently. API charges are separate from ChatGPT.
 
 ## Privacy and backups
 
-A cloud question sends the prompt, attachments, any attached analysis summary, recent messages with the same provider and model, and enabled context. Journal statistics are initially enabled for OpenAI questions. Sharing saved memory is initially off. Review both switches under AI. Review drafts can include raw trade notes, even with statistics disabled. Speech and transcription have separate data flows. API keys use operating-system protected storage. Never put keys in notes or chat.
+A cloud question sends the prompt, attachments, any attached analysis summary, recent messages with the same provider and model, and enabled context. Sharing journal statistics and saved memory with OpenAI starts off. Enable either switch under AI when you want that context included. The Stats tab always works locally. Review drafts can include raw trade notes, even with statistics disabled. Speech and transcription have separate data flows. API keys use operating-system protected storage. Never put keys in notes or chat.
 
 The Trades library retains journal entries and attached trade photos. Q keeps the latest 400 chat messages as text locally, and up to two recent chart replies in session memory. Saved rules and references persist separately from chat. **Memory → Export JSON** backs up Q text, saved items, settings and reminder history. Restore merges items and chat history while retaining current settings. The file is sensitive plain text. It excludes the trading database, photos, study notes, voice settings and keys. Keep an additional full copy of your closed app profile and original exports.

@@ -1,0 +1,125 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+import { indexJournal, reportEvidence, type Observation } from '../../src/renderer/src/q/insights/model'
+import { defaultJournalConfig } from '@shared/trades/defaults'
+
+const state = vi.hoisted(() => ({
+  provider: 'off',
+  draft: '',
+  lane: 'ask',
+  images: [],
+  flow: '',
+  lines: [],
+  prefs: {},
+  reply: '',
+  error: ''
+}))
+vi.mock('../../src/renderer/src/q/memory', () => ({
+  q: () => state,
+  patch: (p: { warning?: string }) => {
+    if (p.warning) state.error = p.warning
+  },
+  addLine: (speaker: string, text: string) => {
+    if (speaker === 'Q') state.reply = text
+  },
+  relevant: () => []
+}))
+vi.mock('../../src/renderer/src/q/insights/evidence', () => ({
+  getEvidence: (text: string) => ({ ...reportEvidence(journal, text), journal, loaded: true, error: null })
+}))
+vi.mock('../../src/renderer/src/q/voice/VoicePicker', () => ({ stopSpeaking: () => {}, isSpeechEnabled: () => false }))
+vi.mock('../../src/renderer/src/q/capture/log', () => ({}))
+vi.mock('../../src/renderer/src/state/store', () => ({}))
+vi.mock('../../src/renderer/src/news/useBias', () => ({}))
+vi.mock('../../src/renderer/src/trades/actions', () => ({ ensureJournalLoaded: async () => {} }))
+vi.mock('../../src/renderer/src/q/QProvider', () => ({ getStatus: async () => ({ provider: state.provider }) }))
+const { intent, send } = await vi.importActual<{
+  intent: (text: string, lane: string) => { lane: string; body: string }
+  send: () => Promise<void>
+}>('../../src/renderer/src/q/coach')
+
+const today = '2026-12-11'
+const journal = indexJournal([], defaultJournalConfig('America/Chicago', 0), today)
+journal.runs.add('2026-12-09')
+for (const [symbol, day] of [
+  ['NQ', today],
+  ['MES', '2026-12-10']
+] as const) {
+  for (const minute of [540, 550, 560]) {
+    const net = minute === 560 ? (symbol === 'MES' ? -50000 : 50000) : -10000
+    const row: Observation = {
+      id: day + minute,
+      day,
+      title: symbol,
+      minute,
+      start: minute * 60000,
+      end: (minute + 1) * 60000,
+      outcome: net < 0 ? 'loss' : 'win',
+      net,
+      gross: null,
+      r: null,
+      accounts: 1,
+      fees: symbol === 'NQ' ? 100 : 300,
+      cues: [symbol],
+      tags: [],
+      rules: [],
+      framed: [],
+      setups: [],
+      mistakes: [],
+      fromFile: true
+    }
+    journal.rows.push(row)
+  }
+}
+journal.rows.sort((a, b) => b.day.localeCompare(a.day) || b.minute! - a.minute!)
+beforeEach(() => {
+  state.provider = 'off'
+})
+it('keeps local stats out of a configured cloud provider when sharing is disabled', async () => {
+  state.provider = 'openai'
+  expect(await query('What is my win rate on MES?')).toContain('0 of 3')
+  expect(await query('What if I stopped after two losses?')).toContain('+$500 across')
+})
+async function query(text: string) {
+  state.draft = text
+  state.reply = state.error = ''
+  await send()
+  expect(state.error).toBe('')
+  return state.reply
+}
+it('keeps signs and decimal points in logged results', () => {
+  for (const body of ['-2R, I chased', '-$500 MES', '.5R', '-.25R']) {
+    expect(intent('Log trade ' + body, 'ask')).toEqual({ lane: 'log', body })
+    expect(intent('Log ' + body, 'ask')).toEqual({ lane: 'log', body })
+  }
+})
+it('routes questions out of automatic follow-up', () => {
+  for (const verb of ['explain', 'describe', 'analyze', 'analyse', 'review'])
+    expect(intent(verb + ' the setup', 'followup').lane).toBe('ask')
+})
+it('reads personal numbers before teaching general definitions', async () => {
+  expect(await query('What is my win rate on MES?')).toContain('0 of 3')
+  expect(await query('My win rate')).toContain('16.7%')
+  expect(await query('What are my best setups?')).toContain('same tag')
+  expect(await query('Teach me about win rate')).toContain('Open the topic')
+})
+it('uses only the requested symbol for fee totals', async () => {
+  expect(await query('How much did I pay in fees for NQ?')).toContain('−$3 in fees on 3 of 3')
+  expect(await query('How much did I pay in fees for MNQ?')).toContain('didn’t find')
+})
+it('injects no second replay that includes the unfinished day or omits grouped days', async () => {
+  const text = 'What if I stopped after two losses?'
+  expect(await query(text)).toContain('+$500 across 1 eligible day (2 excluded)')
+  expect(reportEvidence(journal, text).context).not.toContain('Stopping after two losses')
+})
+it.each([
+  'stopped at noon',
+  'only took longs',
+  'stopped after $100 in losses',
+  'set my drawdown limit to 2%',
+  'stopped after 2 losses after noon'
+])('does not substitute a default replay for %s', async (rule) => {
+  expect(await query('What if I ' + rule + '?')).toContain('Which daily rule')
+})
+it('declines a symbol-filtered replay', async () => {
+  expect(await query('What if I stopped after two losses on NQ?')).toContain('without those filters')
+})

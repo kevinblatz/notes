@@ -126,6 +126,36 @@ describe('Q thoughts and Tradesyncer review', () => {
     const entries = first.entries.map((item, index) => (item.entryId ? entry(updated) : entry(item.data, 'other-' + index)))
     expect(planImport([file], { config: cfg, entries }, options).counts.same).toBe(8)
     expect(matchingEntries(note, entries).map((item) => item.id)).toEqual([logged.id])
+    const repeated = thought(words, now + 14 * 60_000, cfg, null)
+    expect(matchingEntries(repeated, entries).map((item) => item.data.entryMin)).toEqual([530])
+    expect(matchingEntries(repeated, [logged])).toEqual([])
+    expect(
+      matchingEntries(repeated, [entry({ ...updated, loggedAt: repeated.loggedAt - 1000 }), ...entries.slice(1)]).map(
+        (item) => item.data.entryMin
+      )
+    ).toEqual([530])
+    const ambiguousTime = [...entries, entry({ ...updated, imported: entries[2]!.data.imported }, 'other-copy')]
+    expect(matchingEntries(repeated, ambiguousTime)).toHaveLength(2)
+    for (const skippedWords of [
+      'I am taking no trade today.',
+      'MES long, no trade',
+      'No trade - long MES on sweep',
+      'I didn’t take this one. Long MES',
+      'Saw an MES long but I did not take it.',
+      'I missed this trade. MES long.',
+      'I skipped this trade.',
+      'I saw a long setup on MES, but I stayed out.'
+    ]) {
+      const skipped = sanitizeEntryData(thought(skippedWords, now, cfg, null), now)
+      expect(skipped.missed, skippedWords).toBe(true)
+      expect(planImport([file], { config: cfg, entries: [entry(skipped)] }, options).counts.fills).toBe(0)
+      expect(matchingEntries(skipped, entries)).toEqual([])
+    }
+    expect(thought('I skipped this trade.', now, cfg, null, linked).missed).toBe(false)
+    expect(thought("Long MES. I didn't take profit.", now, cfg, null).missed).toBe(false)
+    expect(thought('I did not take profit.', now, cfg, null).missed).toBe(false)
+    expect(thought('I missed my target.', now, cfg, null).missed).toBe(false)
+    expect(thought('Long MES, the copier missed this trade.', now, cfg, null).missed).toBe(false)
     const timed = thought('Long MES, entered at 8:35 after a sweep', now + 1_200_000, cfg, null)
     expect(timed.entryMin).toBe(515)
     expect(matchingEntries(timed, entries).map((item) => item.id)).toEqual([logged.id])

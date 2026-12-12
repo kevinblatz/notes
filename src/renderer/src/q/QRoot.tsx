@@ -49,10 +49,23 @@ function goLesson(topic = '', study = '') {
 function goInsights(query = '') {
   navigate('insights', { query })
 }
-function askNow(question: string) {
+function hasDraft() {
+  const state = q()
+  return !!(state.draft.trim() || state.images.length || state.flow)
+}
+function propose(question: string) {
   if (q().busy) return
+  if (hasDraft()) {
+    navigate('home', { warning: 'Finish or clear your current draft before starting a different question.' })
+    focus()
+    return
+  }
   prompt(question)
-  void send()
+}
+function askNow(question: string, local: boolean) {
+  if (q().busy || hasDraft()) return
+  prompt(question)
+  if (local) void send()
 }
 function settings(settings: ReturnType<typeof q>['settings']) {
   navigate('settings', { settings })
@@ -202,6 +215,10 @@ function Bubble({ line, nav }: { line: Line; nav: Navigation }) {
             <button
               className="qb-action"
               onClick={() => {
+                if (q().images.length) {
+                  patch({ warning: 'Remove the current image before reusing this chart.' })
+                  return
+                }
                 patch({ images: line.images!.slice(0, 1) })
                 focus()
               }}
@@ -231,6 +248,7 @@ function Threads() {
         placeholder="Find a conversation"
         aria-label="Find conversation"
       />
+      {hasDraft() && <p className="q-caption">Finish or clear your draft before switching conversations.</p>}
       {ids.map((id) => {
         const thread = lines.filter((l) => l.thread === id)
         const last = thread.at(-1)
@@ -238,7 +256,7 @@ function Threads() {
         if (!last || !sample) return null
         return (
           <div className="q-row" key={id}>
-            <button className="q-thread" disabled={!!busy} onClick={() => startThread(id)}>
+            <button className="q-thread" disabled={!!busy || hasDraft()} onClick={() => startThread(id)}>
               <b>{sample.text.slice(0, 104)}</b>
               <small>
                 {showDate(last.at)} · {thread.length} messages
@@ -271,7 +289,7 @@ function Threads() {
   )
 }
 function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
-  const { lines, thread, reminders, busy, draft } = useQ()
+  const { lines, thread, reminders, busy } = useQ()
   const all = useAllEntries()
   const recent = useMemo(
     () =>
@@ -334,7 +352,7 @@ function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
         {chat.length > 0 && (
           <button
             className="qb-link"
-            disabled={!!busy || !!draft}
+            disabled={!!busy || hasDraft()}
             onClick={() => {
               startThread()
               focus()
@@ -379,14 +397,17 @@ function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
             )}
             <Composer status={status} />
             <div className="q-suggestions">
-              <button disabled={!!busy || !!draft} onClick={() => prompt('Have I taken this setup before? ')}>
+              <button disabled={!!busy || hasDraft()} onClick={() => prompt('Have I taken this setup before? ')}>
                 <ScanLine />
                 Similar trades
               </button>
               <button
-                disabled={!!busy || !!draft}
+                disabled={!!busy || hasDraft()}
                 onClick={() =>
-                  askNow(recent.length ? 'What stands out in my trading history?' : 'When am I most profitable by entry hour?')
+                  askNow(
+                    recent.length ? 'What stands out in my trading history?' : 'When am I most profitable by entry hour?',
+                    status.provider === 'off'
+                  )
                 }
               >
                 <ChartColumn />
@@ -516,12 +537,8 @@ export default function QRoot(nav: Navigation) {
         <div className="q-scroll q-page">
           <div className="q-width">
             <Suspense fallback={<p>Opening…</p>}>
-              {screen === 'insights' && (
-                <Insights query={query} onAsk={(question) => prompt(question)} onBack={back} openTrades={nav.openTrades} />
-              )}
-              {screen === 'learn' && (
-                <Classroom initialTopic={topic} tradeContext={study} onAsk={(question) => prompt(question)} onBack={back} />
-              )}
+              {screen === 'insights' && <Insights query={query} onAsk={propose} onBack={back} openTrades={nav.openTrades} />}
+              {screen === 'learn' && <Classroom initialTopic={topic} tradeContext={study} onAsk={propose} onBack={back} />}
               {screen === 'settings' && <Settings status={status} onChange={setStatus} onBack={back} />}
               {screen === 'history' && <Threads />}
               {screen === 'candles' && (

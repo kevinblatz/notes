@@ -78,6 +78,20 @@ describe('Q capture writes through the existing journal', () => {
     expect(getTrades().undo).toHaveLength(2)
   })
 
+  it('keeps skipped setups separate from fills and accepts a correction to a pending note', async () => {
+    const words = 'I missed this trade. MES long.'
+    const skipped = await captureTrade(words)
+    expect(skipped.message).toContain('Excluded from results')
+    expect((await captureTrade(words, [chart])).entryId).toBe(skipped.entryId)
+    expect(getTrades().entries[skipped.entryId!]!.data.missed).toBe(true)
+    const pending = await captureTrade('Long MES')
+    expect(pending.entryId).not.toBe(skipped.entryId)
+    expect(getTrades().entries[pending.entryId!]!.data.missed).toBe(false)
+    await followupTrade(pending.entryId!, 'Actually I did not take it.')
+    expect(getTrades().entries[pending.entryId!]!.data.missed).toBe(true)
+    expect(api.createEntry).toHaveBeenCalledTimes(2)
+  })
+
   it('avoids duplicate chart-only thoughts and never treats a remote path as image bytes', async () => {
     const first = await captureTrade('', [chart])
     expect(first.entryId).toBeTruthy()

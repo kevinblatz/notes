@@ -3,6 +3,7 @@ import { storedSymbol } from '../news/useBias'
 import { ensureJournalLoaded } from '../trades/actions'
 import { captureTrade, followupTrade } from './capture/log'
 import { ask, getStatus } from './QProvider'
+import { replayHelp, replayQuestion } from './insights/model'
 import { scenarioAnswer } from './insights/scenarioModel'
 import { patternBrief } from './insights/patterns'
 import { getEvidence } from './insights/evidence'
@@ -11,10 +12,16 @@ import { isSpeechEnabled, speak, stopSpeaking } from './voice/VoicePicker'
 import { addLine, patch, q, relevant, remember, type Lane, type Line } from './memory'
 
 export function intent(text: string, lane: Lane) {
-  if (lane === 'followup' && (/^(what|when|how|can|did|have|show|compare|why|where|teach|do|does|is|should|could|would)\b/i.test(text.trim()) || text.trim().endsWith('?')))
+  if (
+    lane === 'followup' &&
+    (/^(explain|describe|analy[sz]e|review|what|when|how|can|did|have|show|compare|why|where|teach|do|does|is|should|could|would)\b/i.test(
+      text.trim()
+    ) ||
+      text.trim().endsWith('?'))
+  )
     return { lane: 'ask' as const, body: text.trim() }
   const prefix =
-    /^(?:hey\s+)?(?:q[,.:]?\s+)?(?:please\s+)?(log(?:\s+(?:this|my|a|that))?(?:\s+trade)?|journal this|record (?:a|this|my) trade|remember(?: that)?)\b[\s:.,-]*/i.exec(
+    /^(?:hey\s+)?(?:q[,.:]?\s+)?(?:please\s+)?(log(?:\s+(?:this|my|a|that))?(?:\s+trade)?|journal this|record (?:a|this|my) trade|remember(?: that)?)\b(?:[\s:,]|\.(?!\d)|-(?=\s))*/i.exec(
       text.trim()
     )
   return prefix && (lane === 'ask' || lane === 'followup' || (lane === 'log' && !prefix[1]!.toLowerCase().startsWith('remember')))
@@ -72,6 +79,15 @@ async function marketNotes(text: string) {
 }
 const historyQuestion =
   /\b(time|times|hours?|most profitable|mistakes?|results?|los(?:t|ses)|what if|how (?:much|did|many|am)|journal|performance|p&l|review|recap|replay|rule|stats|profit|taken|similar|compare|win rate|last month|this (?:month|week))\b/i
+// Explicit requests for lessons still win over personal metric names.
+function personalStats(text: string) {
+  return (
+    !/\b(explain|teach|learn|lesson|define|quiz|what is a|what is the definition)\b/i.test(text) &&
+    /\b((my|our) (?:\w+ ){0,4}(win ?rate|win(?:ning)? percentage|mistakes?|results?|stats|performance|profit|fees?)|(?:best|worst|top|profitable) (?:performing )?(?:setups?|models?)|win ?rate (?:on|for|this|last|today)|what if)\b/i.test(
+      text
+    )
+  )
+}
 const preflight =
   /\b(about to|going to enter|thinking of|setup|set up|confluences?|evaluate|chart|look(?:s)? good|entry|enter|should i|confirm|trade plan|ready to|is this valid)\b/i
 export async function send() {
@@ -145,22 +161,23 @@ export async function send() {
         question
       )
     const market = brief ? await marketNotes(question) : ''
+    const metric = personalStats(question)
     const teaching =
       lesson &&
+      !metric &&
       (/\b(explain|teach|learn|lesson|help me understand|what is|what are|how does|how do|define|walk me through|quiz)\b/i.test(
         question
       ) ||
         question.split(' ').length < 4)
+    const journalRequest = ev.loaded && !images.length && !flow && !teaching && !brief
     const deep =
-      ev.loaded &&
-      !images.length &&
-      !flow &&
-      !teaching &&
-      !brief &&
-      !/\b(chart|about to enter|where|target|entry|enter|confirmation|setups?|level|watch|read of)\b/i.test(question)
-        ? scenarioAnswer(ev.journal, question) || patternBrief(ev.journal, question)
-        : ''
-    const checkingHistory = !!deep || historyQuestion.test(question) || ev.matches.length > 0
+      journalRequest && replayQuestion.test(question) && !/\b(chart|bar replay|candles?)\b/i.test(question)
+        ? scenarioAnswer(ev.journal, question) || replayHelp
+        : journalRequest &&
+            !/\b(chart|about to enter|where|target|entry|enter|confirmation|setups?|level|watch|read of)\b/i.test(question)
+          ? scenarioAnswer(ev.journal, question) || patternBrief(ev.journal, question)
+          : ''
+    const checkingHistory = metric || !!deep || historyQuestion.test(question) || ev.matches.length > 0
     const needsCheck =
       images.length > 0 ||
       (preflight.test(question) &&
@@ -171,7 +188,16 @@ export async function send() {
       topic: lesson?.id
     }
     let answer = ''
-    if (status.provider !== 'off') {
+    // Keep locally computed stats out of both the request and later cloud conversation history.
+    const localStats =
+      status.provider !== 'ollama' &&
+      !prefs.cloudStats &&
+      journalRequest &&
+      !needsCheck &&
+      (metric ||
+        !!deep ||
+        (/\b(my|me|i|last week|this week|this month|last month|today|stats|win rate)\b/i.test(question) && checkingHistory))
+    if (status.provider !== 'off' && !localStats) {
       const canUseMemory = status.provider === 'ollama' || prefs.cloudMemory
       const recent = history.filter((l) => l.engine === status.provider && l.engineModel === status.model)
       const context = JSON.stringify({
@@ -247,7 +273,7 @@ export async function send() {
     else
       answer =
         'I can look up a setup, compare your trading hours, log a thought or teach a lesson. Try “Teach me rejection blocks” or “What if I stopped after two losses?” For open-ended conversation, connect a model in Settings → AI.'
-    const engine = { engine: status.provider, engineModel: status.model }
+    const engine = localStats ? {} : { engine: status.provider, engineModel: status.model }
     addLine('You', question, { chartCount: images.length, ...engine })
     patch({ draft: '', images: [], lane: 'ask', flow: '' })
     reply(answer, { ...engine, ...extra, images: images.length ? images : undefined, chartCount: images.length })

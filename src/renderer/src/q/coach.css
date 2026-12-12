@@ -705,3 +705,11 @@
     font-size: 11px;
   }
 }
+.qc-tools.qc-record {
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.qc-record .qc-listening {
+  color: #aa3a2a;
+  font-weight: 600;
+}

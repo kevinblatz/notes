@@ -4,6 +4,7 @@ import { addDays, periodRange } from '@shared/trades/time'
 import {
   basisText,
   chooseBasis,
+  cuesOf,
   rangeOf,
   ranges,
   valueText,
@@ -226,7 +227,14 @@ export function requestedRule(query: string): (Rule & { unit?: 'r' | 'money' }) 
     /\b(what if|if i|would|rule|limit|stop|stopping|stopped|simulate|replay|cap|only|pause|paused|wait|waited|cooldown|cool off|break)\b/.test(
       normalized
     )
-  if (!scenario) return null
+  if (
+    !scenario ||
+    /%|\b(?:percent(?:age)?|pct|yesterday|tonight|ytd|last night|past week|past month|previous week|previous month|jan(?:uary)?|feb(?:ruary)?|march|april|may|june|july|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|morning|afternoon|noon|evening|fridays?|mondays?|tuesdays?|wednesdays?|thursdays?|weekends?|last year|this year|weeks|months|hours?|seconds?)\b|\d:\d/.test(
+      normalized
+    )
+  )
+    return null
+  if ((normalized.match(/\b(?:today|(?:last|this) (?:week|month))\b/g)?.length ?? 0) > 1) return null
   const drawdown = /\b(?:drawdown|draw down|giveback|give back|gave back|from (?:my |the )?(?:peak|high))\b/.test(normalized)
   const loss = /\b(?:loss(?:es)?|losing|lost|losers?)\b/.test(normalized)
   const minutes = /\b(\d+)[ -]?(?:m|mins?|minutes?)\b/.exec(normalized)
@@ -235,7 +243,10 @@ export function requestedRule(query: string): (Rule & { unit?: 'r' | 'money' }) 
       normalized
     )
   const tradeCount = /\b(\d+)(?:st|nd|rd|th)?\s+(?:trades?|entries|positions?)\b/.exec(normalized)
+  // Never pick the first number from a combined rule, date or unsupported time window.
+  const quantities = normalized.match(/(?:\d+(?:\.\d+)?|\.\d+)/g) ?? []
   if (drawdown) {
+    if (quantities.length !== 1 || /\d+\s*(?:k|m|points?|ticks?)\b/.test(normalized)) return null
     const limit = /(?:\$\s*)?(?:\d+(?:\.\d+)?|\.\d+)\s*(?:r\b|dollars?\b|usd\b)?/.exec(normalized)
     if (!limit) return null
     const raw = limit[0]
@@ -243,6 +254,8 @@ export function requestedRule(query: string): (Rule & { unit?: 'r' | 'money' }) 
     const amount = readThreshold('drawdown', raw.replace(/[^0-9.]/g, ''))
     return amount ? { kind: 'drawdown', amount, unit } : null
   }
+  if (/\$|\d\s*(?:r|dollars?|usd)\b|\d\.\d/.test(normalized)) return null
+  if (quantities.length > 1 && !(minutes && quantities.length === 2 && streak?.[1] === '1')) return null
   const kind = minutes && (loss || /cooldown/.test(normalized)) ? 'cooldown' : streak ? 'losses' : tradeCount ? 'trades' : null
   const value = kind === 'cooldown' ? minutes : kind === 'losses' ? streak : tradeCount
   const amount = kind && value ? readThreshold(kind, value[1]!) : null
@@ -266,6 +279,12 @@ export function describeRule(rule: Rule, basis: Basis) {
 export function scenarioAnswer(j: Journal, query: string): string {
   const rule = requestedRule(query)
   if (!rule) return ''
+  const filter = rule.kind === 'cooldown' ? query.replace(/\b\d+[ -]?(?:m|mins?|minutes?)\b/gi, '') : query
+  if (
+    cuesOf(filter, j.lists).length ||
+    /\b(?:MES|MNQ|NQ|ES|longs?|shorts?|setups?|live|sim|funded|paper|evaluation|demo|accounts?)\b/i.test(filter)
+  )
+    return 'I replay whole days across all accounts. I can’t isolate a symbol, side or setup without changing the trade sequence. Ask without those filters.'
   const sample = sampleFor(j, rangeOf(query), rule.unit === 'r' ? 'r' : undefined)
   const { basis } = sample
   if (rule.unit === 'money' && basis === 'r')

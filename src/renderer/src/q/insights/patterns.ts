@@ -6,6 +6,7 @@
 import {
   basisText,
   chooseBasis,
+  findMatches,
   minimum,
   rangeOf,
   ranges,
@@ -262,12 +263,21 @@ const needs: Record<Topic, string> = {
 export function patternBrief(j: Journal, text: string): string {
   const intent = patternIntent(text)
   if (!intent) return ''
-  const period = rangeOf(text),
-    rows = selectPeriod(j, period)
+  const period = rangeOf(text)
+  const all = selectPeriod(j, period)
+  // "How long" describes duration, and a side comparison needs both directions.
+  const filter = intent === 'side' ? text.replace(/\b(longs?|shorts?)\b/gi, '') : text.replace(/\bhow long\b/gi, '')
+  const match = findMatches(j, all, filter)
+  const scoped = match.cues.length > 0
+  const rows = scoped ? match.items : all
+  if (scoped && !rows.length) return ranges[period] + ' · ' + match.title
+  // A filtered subset cannot reconstruct intervening losses or the full daily P/L.
+  if (scoped && ['focus', 'split', 'fade', 'pace', 'all'].includes(intent))
+    return 'This comparison needs the full trading day. Ask without setup, side or instrument filters.'
   const basis = intent === 'fees' && j.unit === 'money' ? 'net' : chooseBasis(j, rows)
   const findings = buildPatterns(rows, j.runs, basis, j.today)
   const selected = intent === 'all' ? findings.slice(0, 3) : findings.filter((f) => f.id === intent)
-  const scope = `${ranges[period]} · All accounts · ${basisText(basis)}`
+  const scope = `${ranges[period]} · All accounts · ${scoped ? match.cues.join(' + ') + ' · ' : ''}${basisText(basis)}`
   if (!selected.length)
     return (
       scope +
