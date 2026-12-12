@@ -13,7 +13,7 @@ import {
   writeFile,
   type FileHandle
 } from 'node:fs/promises'
-import { isAbsolute, join, relative, sep } from 'node:path'
+import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import type { ReplayInfo, ReplaySegment } from '@shared/qReplay'
 
 // The journal and its backups never contain recordings. Each file is an
@@ -76,6 +76,25 @@ async function regular(path: string) {
   const stat = await lstat(path)
   if (!stat.isFile() || stat.nlink !== 1) throw missing()
   return stat
+}
+// Compare like-for-like paths. In particular, Windows TEMP and profile paths
+// can have a short (8.3) spelling while a folder picked by the user uses
+// the expanded name. Resolve the library itself as it may be on a junction.
+async function outsideLibrary(profile: string, parent: string): Promise<string> {
+  const base = await realpath(parent)
+  if (!isAbsolute(base) || base.startsWith('\\\\')) throw unavailable()
+  const root = join(await realpath(profile), 'library')
+  const library = await realpath(root).catch((error) => {
+    if (isMissing(error)) return root
+    throw unavailable()
+  })
+  for (const path of new Set([root, library])) {
+    const inside = relative(path, base)
+    if (!inside || (!isAbsolute(inside) && inside !== '..' && !inside.startsWith('..' + sep))) {
+      throw new ReplayError('Choose a folder outside the Trading Notes library.')
+    }
+  }
+  return base
 }
 async function validDirectory(folder: string) {
   if (!(await lstat(folder)).isDirectory()) throw unavailable()
@@ -160,6 +179,7 @@ export class ReplayStore {
     return next
   }
   private async openFolder(folder: string, create: boolean) {
+    await outsideLibrary(this.profile, dirname(folder))
     if (create) await prepare(folder)
     else await validDirectory(folder)
     const files = await scan(folder)
@@ -196,11 +216,7 @@ export class ReplayStore {
     let folder = this.defaultFolder
     if (parent !== null) {
       if (!isAbsolute(parent) || parent.startsWith('\\\\')) throw unavailable()
-      const base = await realpath(parent)
-      const inside = relative(join(this.profile, 'library'), base)
-      if (!inside || (!isAbsolute(inside) && inside !== '..' && !inside.startsWith('..' + sep))) {
-        throw new ReplayError('Choose a folder outside the Trading Notes library.')
-      }
+      const base = await outsideLibrary(this.profile, parent)
       // Both selecting the drive and selecting its existing Q Replays folder
       // reopen that archive. Never silently nest a fresh one inside it.
       folder = base.endsWith(sep + 'Q Replays') ? base : join(base, 'Q Replays')

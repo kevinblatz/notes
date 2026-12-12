@@ -24,7 +24,7 @@ import type { CandleBar } from '@shared/qCandles'
 import { Chart, type CrossSync, type Drawing, type Layers, type Point, type Tool } from './Chart'
 import {
   ct,
-  dateLabel,
+  calendarSpan,
   frameLabel,
   frames,
   minute,
@@ -517,7 +517,7 @@ function Playback({
             )}
             {layers.levels && (
               <small className="qm-pad">
-                Only supplied bars count toward session extremes. Partial sessions can miss important levels.
+                Opening range develops from 08:30 to 08:45 CT. A level reflects only the bars loaded and revealed so far.
               </small>
             )}
           </section>
@@ -687,7 +687,7 @@ function Playback({
                 title={'Focus ' + r.count + ' loaded candles'}
               >
                 <span>
-                  <b>{blind && !done ? (r.ago ? 'D−' + r.ago : 'Replay') : dateLabel(r.first)}</b>
+                  <b>{blind && !done ? (r.ago ? 'D−' + r.ago : 'Replay') : calendarSpan(r.first, r.last + t.step)}</b>
                   <small>
                     {ct(r.first, t.step < 60000)}–{ct(r.last + t.step, t.step < 60000)}
                   </small>

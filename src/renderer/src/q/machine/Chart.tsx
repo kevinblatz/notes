@@ -17,7 +17,19 @@ import {
   type SeriesMarker
 } from 'lightweight-charts'
 import { LocateFixed, Maximize2, ZoomIn, ZoomOut } from 'lucide-react'
-import { ct, dateLabel, dayMs, frameLabel, price, structure, type DisplayBar, type Gap, type Level } from './timeline'
+import {
+  ct,
+  calendarSpan,
+  dateLabel,
+  dayMs,
+  hour,
+  frameLabel,
+  price,
+  structure,
+  type DisplayBar,
+  type Gap,
+  type Level
+} from './timeline'
 
 export type Point = { time: number; price: number }
 export type Drawing = { kind: 'ray' | 'level'; from: Point } | { kind: 'box' | 'segment'; from: Point; to: Point }
@@ -60,7 +72,7 @@ function nearest(bars: DisplayBar[], time: number) {
 // A native pane primitive keeps drawings tied to time and price while the
 // user pans, scales either axis or changes resolution. It never handles input.
 function sessionLabel(b: DisplayBar, hidden: boolean) {
-  if (!hidden) return dateLabel(b.from)
+  if (!hidden) return dateLabel(b.from + 7 * hour)
   return b.ago ? 'D−' + b.ago : 'Replay'
 }
 function installInk(chart: IChartApi, candles: ISeriesApi<'Candlestick'>, props: RefObject<Props>) {
@@ -114,6 +126,7 @@ function installInk(chart: IChartApi, candles: ISeriesApi<'Candlestick'>, props:
             const boundary = breaks[i]!
             const at = chart.timeScale().timeToCoordinate(stamp(boundary.time))
             if (at === null || at > width + offset) continue
+            if (at < -offset) continue
             const left = Math.max(0, at - offset)
             const label = boundary.name
             const w = g.measureText(label).width + 12
@@ -192,7 +205,7 @@ function installInk(chart: IChartApi, candles: ISeriesApi<'Candlestick'>, props:
           const b = data[i]!,
             previous = data[i - 1]
           if (!previous || b.ago !== previous.ago) {
-            const label = b.session && masked ? 'Replay' : sessionLabel(b, masked)
+            const label = masked ? sessionLabel(b, true) : sessionLabel(b, false) + (props.current.ms < dayMs ? ' session' : '')
             breaks.push({ time: b.time, name: label, active: b.session })
           } else if (b.cashOpen && props.current.ms <= 30 * 60000) {
             breaks.push({ time: b.time, name: '08:30 open', active: b.session })
@@ -236,7 +249,12 @@ function attach(element: HTMLDivElement, props: RefObject<Props>, select: (bar: 
       locale: 'en-US',
       timeFormatter: (time: Time) => {
         const b = nearest(props.current.series, Number(time) * 1000)
-        return b ? sessionLabel(b, props.current.blind) + ' · ' + ct(b.from, props.current.ms < 60000) + ' CT' : label(time)
+        return b
+          ? (props.current.blind ? sessionLabel(b, true) : dateLabel(b.from)) +
+              ' · ' +
+              ct(b.from, props.current.ms < 60000) +
+              ' CT'
+          : label(time)
       }
     },
     timeScale: {
@@ -306,8 +324,12 @@ function attach(element: HTMLDivElement, props: RefObject<Props>, select: (bar: 
       // On mount, during a timeframe switch or when panned beyond the series,
       // the other pane can have data but no visible price scale yet. A synthetic
       // crosshair requires both a first visible price and a mapped time point.
-      if (b && picked && candles.priceToCoordinate(picked.price) !== null &&
-          chart.timeScale().timeToCoordinate(stamp(b.time)) !== null) {
+      if (
+        b &&
+        picked &&
+        candles.priceToCoordinate(picked.price) !== null &&
+        chart.timeScale().timeToCoordinate(stamp(b.time)) !== null
+      ) {
         select(b)
         chart.setCrosshairPosition(picked.price, stamp(b.time), candles)
       } else {
@@ -465,7 +487,7 @@ export const Chart = memo(function Chart(props: Props) {
         <b>{symbol}</b>
         <b className="qm-badge">{frameLabel(ms)}</b>
         <span className="qm-calendar">
-          {props.blind ? (b.ago ? 'D−' + b.ago : 'Replay') : dateLabel(b.from)} · {ct(b.from, ms < 60000)}–
+          {props.blind ? (b.ago ? 'D−' + b.ago : 'Replay') : calendarSpan(b.from, b.through)} · {ct(b.from, ms < 60000)}–
           {ct(b.through, ms < 60000)} CT
         </span>
         {ms !== props.source && (
@@ -499,7 +521,7 @@ export const Chart = memo(function Chart(props: Props) {
         <span>L {price(b.low)}</span>
         <span>C {price(b.close)}</span>
         {layers.volume && b.volume !== null && <span>Vol {price(b.volume)}</span>}
-        {layers.vwap && b.vwap !== null && <span>VWAP {price(b.vwap)}</span>}
+        {layers.vwap && b.vwap !== null && <span>VWAP {price(Number(b.vwap.toFixed(tick >= 0.01 ? 2 : 6)))}</span>}
       </div>
       <div className="qm-canvas" ref={host} />
     </section>

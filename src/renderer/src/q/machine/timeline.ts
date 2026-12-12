@@ -18,6 +18,14 @@ export const hour = 60 * minute
 export const dayMs = 24 * hour
 const dates = new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'short', day: 'numeric' })
 export const dateLabel = (ms: number) => dates.format(ms)
+// A CME session can start the evening before. Mark both calendar dates
+// when a displayed span crosses Chicago midnight, including offset changes.
+export function calendarSpan(first: number, through: number) {
+  const start = dateLabel(first),
+    end = dateLabel(through)
+  if (start === end) return start
+  return start + '–' + (start.split(' ')[0] === end.split(' ')[0] ? end.split(' ')[1] : end)
+}
 export const frameLabel = (ms: number) =>
   ms === dayMs ? '1D' : ms % 3600000 === 0 ? ms / 3600000 + 'h' : ms % minute === 0 ? ms / minute + 'm' : ms / 1000 + 's'
 export type Session = { day: string; first: number; last: number; start: number }

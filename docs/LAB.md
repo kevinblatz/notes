@@ -24,6 +24,12 @@ The chart above shows **9:05 AM CT**. The 5-minute candle from 9:00 to 9:05 has 
 - Compare two outcomes separately. Did the target trade later? Did the simulated entry survive to that target? A correct direction can still produce a stopped trade. Same-bar uncertainty and missing candles can prevent a score. First attempts stay separate from retries and your actual journal. Finish the round before leaving to keep the result.
 - The included MES sample covers four **8:30–10 AM** windows. Dates are separated on the chart, and missing hours are compressed. Load full history for overnight context and meaningful session levels. The delayed News source may be unavailable, incomplete or use a different contract roll. The Lab rejects substitute full-size symbols and omits the latest feed bar. Verify the contract and adjustment settings on chart exports.
 
+### A full-history example at the open
+
+![MNQ one-minute and fifteen-minute views with VWAP and session levels at 8:35 Chicago](q/mnq-open.png)
+
+At **8:35 AM CT on December 8**, the one-minute MNQ chart shows a dip below the London low and a bounce. The last close is 26,622.50, still below the London low at 26,627.50. A wick through a level and a close back above it are two different events. If your rule requires the latter, you can check it candle by candle. The 15-minute chart shows why the higher-timeframe answer is still open. It has only five of the fifteen one-minute bars. The dashed opening range can still widen until 8:45. Source — delayed Yahoo Finance MNQ futures bars, December 2026.
+
 ### Price and order-flow files
 
 A candle file needs **time, open, high, low, close** in chronological order. Volume and symbol are optional. Use ISO times with an offset or Unix seconds or milliseconds. Times are candle opens. Supply one interval from 1 second to 1 hour per set. Start with 1 minute to compare 5m, 15m, hourly and larger intervals. A 5m file cannot recover 1m candles. Choose **Skip final row** when the last bar is still forming.

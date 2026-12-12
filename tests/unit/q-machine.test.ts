@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   ct,
+  calendarSpan,
   frames,
   levels,
   linkedSession,
@@ -296,4 +297,10 @@ describe('Time Machine market prints', () => {
     expect(() => parseTape(text, 0.5, 'MES')).toThrow(/off tick/)
     expect(() => parseTape(text.replace('00Z', '00'), 0.25, 'MES')).toThrow(/timezone/)
   })
+})
+
+it('identifies Chicago calendar dates on both sides of overnight session ranges', () => {
+  expect(calendarSpan(Date.parse('2026-12-07T23:00Z'), Date.parse('2026-12-08T14:35Z'))).toBe('Dec 7–8')
+  expect(calendarSpan(Date.parse('2026-06-30T22:00Z'), Date.parse('2026-07-01T13:35Z'))).toBe('Jun 30–Jul 1')
+  expect(calendarSpan(Date.parse('2026-12-10T14:30Z'), Date.parse('2026-12-10T15:05Z'))).toBe('Dec 10')
 })
