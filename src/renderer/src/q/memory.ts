@@ -1,0 +1,220 @@
+import { create } from 'zustand'
+import { z } from 'zod'
+import type { QAnnotation } from '@shared/qAi'
+import { appNow } from '../state/store'
+
+export interface Navigation {
+  openQ: () => void
+  openTrades: () => void
+  openNews: () => void
+}
+export type Screen = 'home' | 'insights' | 'learn' | 'settings' | 'history' | 'flow' | 'candles'
+export type Lane = 'ask' | 'log' | 'followup' | 'remember'
+const fact = z.object({
+  id: z.string(),
+  text: z.string().min(1).max(20000),
+  at: z.number(),
+  kind: z.enum(['Rule', 'Reference', 'Preference'])
+})
+export type Fact = z.infer<typeof fact>
+const chat = z.object({
+  id: z.string(),
+  thread: z.string(),
+  who: z.enum(['Q', 'You']),
+  text: z.string().max(24000),
+  at: z.number(),
+  topic: z.string().optional(),
+  evidence: z.string().optional(),
+  source: z.string().optional(),
+  entry: z.string().optional(),
+  chartCount: z.number().optional(),
+  engine: z.string().optional(),
+  engineModel: z.string().optional()
+})
+export type Line = z.infer<typeof chat> & { images?: string[]; marks?: QAnnotation[] }
+const options = z.object({
+  active: z.boolean(),
+  events: z.boolean(),
+  coach: z.boolean(),
+  clock: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+  daily: z.boolean(),
+  limit: z.number().int().min(0).max(1000),
+  streak: z.number().int().min(0).max(50),
+  spoken: z.boolean(),
+  cloudMemory: z.boolean(),
+  cloudStats: z.boolean(),
+  plan: z.string().max(260),
+  watchTime: z.boolean(),
+  activatedAt: z.number()
+})
+export type Preferences = z.infer<typeof options>
+const persisted = z.object({
+  version: z.literal(1),
+  facts: z.array(fact).max(1500),
+  lines: z.array(chat).max(400),
+  prefs: options,
+  thread: z.string(),
+  reminders: z.array(z.string()).max(80)
+})
+type Saved = z.infer<typeof persisted>
+const key = 'tn.q.coach.1'
+const empty = (): Saved => ({
+  version: 1,
+  facts: [],
+  lines: [],
+  reminders: [],
+  thread: crypto.randomUUID(),
+  prefs: {
+    active: true,
+    events: true,
+    coach: true,
+    clock: '16:05',
+    daily: true,
+    limit: 0,
+    streak: 2,
+    spoken: false,
+    cloudMemory: false,
+    cloudStats: true,
+    watchTime: false,
+    plan: '',
+    activatedAt: 0
+  }
+})
+function load() {
+  try {
+    const raw = localStorage.getItem(key)
+    return { data: raw ? persisted.parse(JSON.parse(raw)) : empty(), error: '' }
+  } catch {
+    return { data: empty(), error: 'Q could not read saved memory. Storage is paused to preserve your existing data.' }
+  }
+}
+const initial = load()
+interface State extends Omit<Saved, 'lines'> {
+  error: string
+  lines: Line[]
+  screen: Screen
+  draft: string
+  lane: Lane
+  link: string
+  busy: string
+  images: string[]
+  warning: string
+  topic: string
+  query: string
+  settings: 'model' | 'voice' | 'memory' | 'reminders'
+  study: string
+  flow: string
+}
+export const useQ = create<State>(() => ({
+  ...initial.data,
+  error: initial.error,
+  screen: 'home',
+  draft: '',
+  lane: 'ask',
+  link: '',
+  busy: '',
+  images: [],
+  warning: '',
+  query: '',
+  topic: '',
+  settings: 'model',
+  study: '',
+  flow: ''
+}))
+export const q = useQ.getState
+export const patch = useQ.setState
+export function snapshot(): Saved {
+  const { facts, lines, thread, reminders, prefs } = q()
+  return persisted.parse({ version: 1, facts, lines, thread, reminders, prefs })
+}
+export function save() {
+  if (initial.error) return
+  try {
+    localStorage.setItem(key, JSON.stringify(snapshot()))
+    if (q().error) patch({ error: '' })
+  } catch {
+    patch({
+      error:
+        'Q memory could not be saved. Export your memory, then remove old chats or references. Your Trades journal is separate.'
+    })
+  }
+}
+export function preference(change: Partial<Preferences>) {
+  patch({ prefs: { ...q().prefs, ...change } })
+  save()
+}
+export function addLine(who: Line['who'], text: string, extra: Partial<Line> = {}) {
+  const { lines, thread } = q()
+  const next = [...lines, { who, id: crypto.randomUUID(), thread, at: appNow(), text: text.slice(0, 23999), ...extra }].slice(
+    -400
+  )
+  // Keep only two recent image pairs in memory. Chat exports and disk history never contain pixels.
+  let kept = 0
+  for (let i = next.length - 1; i >= 0; i--) {
+    const item = next[i]!
+    if (item.images && ++kept > 2) next[i] = { ...item, images: undefined, marks: undefined }
+  }
+  patch({ lines: next })
+  save()
+}
+export function startThread(id: string = crypto.randomUUID()) {
+  if (q().busy) return
+  patch({ screen: 'home', thread: id, link: '', lane: 'ask', warning: '', images: [], flow: '', draft: '', study: '', query: '' })
+  save()
+}
+export function remember(text: string, kind: Fact['kind'] = 'Rule') {
+  const clean = text.trim()
+  if (!clean || clean.length > 20000) throw new Error('Use between 1 and 20,000 characters per reference.')
+  const facts = q().facts
+  if (facts.some((f) => f.text === clean)) return 'That is already in my memory.'
+  if (facts.length >= 1500) throw new Error('Memory is full. Export it and remove some references.')
+  patch({ facts: [{ id: crypto.randomUUID(), text: clean, at: appNow(), kind }, ...facts] })
+  save()
+  return q().error || 'Saved on this device. You can edit or forget it under Memory.'
+}
+export function restore(raw: string) {
+  const parsed = persisted.parse(JSON.parse(raw))
+  const merged = {
+    ...q(),
+    facts: [
+      ...new Map([...new Map([...parsed.facts, ...q().facts].map((f) => [f.id, f])).values()].map((f) => [f.text, f])).values()
+    ],
+    lines: [...new Map([...parsed.lines, ...q().lines].map((l) => [l.id, l])).values()].sort((a, b) => a.at - b.at).slice(-400)
+  }
+  if (initial.error) throw new Error('Cannot replace unreadable memory.')
+  const checked = persisted.parse(merged)
+  localStorage.setItem(key, JSON.stringify(checked))
+  patch({ facts: checked.facts, lines: checked.lines, error: '' })
+}
+export function relevant(facts: Fact[], query: string) {
+  const keys = new Set(
+    query
+      .toLowerCase()
+      .match(/[a-z0-9]{3,}/g)
+      ?.filter(
+        (k) => !['how', 'the', 'this', 'that', 'for', 'what', 'and', 'was', 'from', 'have', 'you', 'can', 'are'].includes(k)
+      )
+  )
+  return facts
+    .map((f) => {
+      const words = new Set(f.text.toLowerCase().match(/[a-z0-9]{3,}/g))
+      return { f, n: [...keys].filter((k) => words.has(k)).length }
+    })
+    .filter(({ f, n }) => f.kind !== 'Reference' || n > 0)
+    .sort((a, b) => b.n - a.n)
+    .slice(0, 8)
+    .map(({ f }) => f.kind + ' · ' + f.text.slice(0, 1900))
+}
+export function navigate(screen: Screen, extra: Partial<State> = {}) {
+  patch({ screen, warning: '', ...extra })
+}
+export function addReminder(text: string, id: string) {
+  const line = id + '|' + text
+  if (q().reminders.some((item) => item.startsWith(id + '|'))) return false
+  patch({ reminders: [line, ...q().reminders].slice(0, 80) })
+  save()
+  return true
+}
+export function latestReminder() {
+  return q().reminders[0]?.split('|').slice(1).join('|') ?? ''
+}

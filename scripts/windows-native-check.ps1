@@ -397,8 +397,8 @@ try {
     Check "Tray icon was created" ([bool]$report.tray.created)
     Check "Tray icon image loaded from the packaged app" ([bool]$report.tray.iconLoaded)
     Check "Global shortcut registered with Windows" ([bool]$report.shortcut.registered) ("{0} {1}" -f $report.shortcut.accelerator, $report.shortcut.error)
-    # Every hotkey is in the report (show/hide and the seven trading hotkeys, eight in all), each registered.
-    $expectedHotkeys = @("toggle", "quickNote", "snapshot", "risk", "candleTimer", "seeThrough", "openLog", "logTrade")
+    # Every hotkey is in the report (show/hide and the eight trading hotkeys, nine in all), each registered.
+    $expectedHotkeys = @("toggle", "quickNote", "snapshot", "risk", "candleTimer", "seeThrough", "openLog", "logTrade", "askQ")
     $hotkeyReport = if ($report.PSObject.Properties["hotkeys"]) { $report.hotkeys } else { $null }
     $unreported = @($expectedHotkeys | Where-Object { -not $hotkeyReport -or -not $hotkeyReport.PSObject.Properties[$_] })
     Check "App reports all $($expectedHotkeys.Count) hotkeys" ($unreported.Count -eq 0) ($(if ($unreported.Count -gt 0) { "not reported: " + ($unreported -join ", ") } else { "" }))

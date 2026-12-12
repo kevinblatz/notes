@@ -14,7 +14,7 @@ import { expect, test } from './fixtures'
 import { clickEmptySpace, collectConsoleErrors, editorBody, focusView, makePaintedPng, makePng, readPng, windowCount } from './helpers'
 import { launch, removeDataDir, type Launched, type LaunchOptions } from './launch'
 
-type HotkeyId = 'toggle' | 'quickNote' | 'snapshot' | 'risk' | 'candleTimer' | 'seeThrough' | 'openLog' | 'logTrade'
+type HotkeyId = 'toggle' | 'quickNote' | 'snapshot' | 'risk' | 'candleTimer' | 'seeThrough' | 'openLog' | 'logTrade' | 'askQ'
 interface Status { id: HotkeyId; accelerator: string; enabled: boolean; registered: boolean; error: string | null }
 interface Box { x: number; y: number; width: number; height: number }
 interface Size { width: number; height: number }
@@ -669,6 +669,24 @@ test('risk calculator: contracts from a dollar risk and a stop, in points, ticks
   await expect(contracts).toHaveText('14 contracts')
   await expect(panel.getByTestId('risk-actual')).toHaveText('$245 at risk')
 
+  // Neither Enter nor Copy can reuse a size from an invalidated pair of prices.
+  const stopPrice = panel.getByTestId('risk-stop-price')
+  const copy = panel.getByRole('button', { name: 'Copy', exact: true })
+  for (const invalid of ['6123.25', '', 'bad']) {
+    await stopPrice.fill(invalid)
+    await expect(stopField).toHaveValue('')
+    await expect(contracts).toHaveText('–')
+    await expect(copy).toBeDisabled()
+    await stopPrice.press('Enter')
+    await expect(panel).toBeVisible()
+    await expect(panel).toContainText('Enter a risk and a stop first.')
+    expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('before')
+    await stopPrice.fill('6,119.75')
+    await expect(copy).toBeEnabled()
+    await expect(panel).not.toContainText('Enter a risk and a stop first.')
+    await expect(contracts).toHaveText('14 contracts')
+  }
+
   await page.keyboard.press('Enter')
   await expect(panel).toBeHidden()
   expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('14')
@@ -930,7 +948,7 @@ test('the tray menu offers Quick note and Snapshot chart', async () => {
   const hasTray = await app.evaluate(() => (globalThis as unknown as { __tnTest: Handle }).__tnTest.tray !== null)
   test.skip(!hasTray, 'This desktop has no notification area.')
   const labels = await app.evaluate(() => (globalThis as unknown as { __tnTest: Handle }).__tnTest.tray!.testMenu().map((entry) => entry.label))
-  expect(labels).toEqual(expect.arrayContaining(['Quick note', 'Snapshot chart']))
+  expect(labels).toEqual(expect.arrayContaining(['Quick note', 'Snapshot chart', 'Ask Q']))
   expect(await app.evaluate(() => (globalThis as unknown as { __tnTest: Handle }).__tnTest.tray!.testChoose('Quick note'))).toBe(true)
   await expect(stripInput(page)).toBeFocused()
   await page.keyboard.press('Escape')
@@ -966,22 +984,22 @@ test('Settings: every hotkey can be rebound; a taken combination is reported and
 
   // A free combination: registered, the old one released, stored.
   await quickButton.click()
-  await page.keyboard.press('Control+Alt+Q')
-  await expect(quickButton).toHaveText('Ctrl + Alt + Q')
+  await page.keyboard.press('Control+Alt+Y')
+  await expect(quickButton).toHaveText('Ctrl + Alt + Y')
   await expect(quickRow).toContainText('now opens a quick note')
-  expect(await registered(app, 'Control+Alt+Q')).toBe(true)
+  expect(await registered(app, 'Control+Alt+Y')).toBe(true)
   expect(await registered(app, 'Control+Alt+N')).toBe(false)
-  expect((await prefs(app)).hotkeys.quickNote).toEqual({ accelerator: 'Control+Alt+Q', enabled: true })
+  expect((await prefs(app)).hotkeys.quickNote).toEqual({ accelerator: 'Control+Alt+Y', enabled: true })
 
   // Taken from another of the app's own hotkeys: that one is switched off and says so.
   const snapButton = page.getByTestId('hotkey-button-snapshot')
   await snapButton.click()
-  await page.keyboard.press('Control+Alt+Q')
-  await expect(snapButton).toHaveText('Ctrl + Alt + Q')
+  await page.keyboard.press('Control+Alt+Y')
+  await expect(snapButton).toHaveText('Ctrl + Alt + Y')
   await expect(page.getByTestId('hotkey-row-snapshot')).toContainText('It was set for Quick note, which is now off.')
   await expect(settings.getByRole('switch', { name: 'Quick note hotkey' })).toHaveAttribute('aria-checked', 'false')
   expect((await statuses(app)).quickNote).toMatchObject({ enabled: false, registered: false })
-  expect((await statuses(app)).snapshot).toMatchObject({ accelerator: 'Control+Alt+Q', enabled: true, registered: true })
+  expect((await statuses(app)).snapshot).toMatchObject({ accelerator: 'Control+Alt+Y', enabled: true, registered: true })
   expect(await registered(app, 'Control+Alt+S')).toBe(false)
   // Switching it back on while Snapshot holds the combination is refused, and it stays off.
   await settings.getByRole('switch', { name: 'Quick note hotkey' }).click()
@@ -991,12 +1009,12 @@ test('Settings: every hotkey can be rebound; a taken combination is reported and
   // While recording, every hotkey is released, so pressing one is captured instead of acting.
   await page.getByTestId('hotkey-button-risk').click()
   await expect.poll(() => registered(app, 'Control+Shift+Space')).toBe(false)
-  expect(await registered(app, 'Control+Alt+Q')).toBe(false)
+  expect(await registered(app, 'Control+Alt+Y')).toBe(false)
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('hotkey-button-risk')).toHaveText('Ctrl + Alt + R')
   await expect(page.getByTestId('settings')).toBeVisible()
   await expect.poll(() => registered(app, 'Control+Shift+Space')).toBe(true)
-  expect(await registered(app, 'Control+Alt+Q')).toBe(true)
+  expect(await registered(app, 'Control+Alt+Y')).toBe(true)
   expect(await registered(app, 'Control+Alt+R')).toBe(true)
 
   // However the recording ends, the hotkeys come back: moving to another row, Settings closed
@@ -1023,8 +1041,8 @@ test('Settings: every hotkey can be rebound; a taken combination is reported and
   // All of it survives a restart.
   ctx = await start({ dataDir: ctx.dataDir })
   expect(await statuses(ctx.app)).toMatchObject({
-    quickNote: { accelerator: 'Control+Alt+Q', enabled: false, registered: false },
-    snapshot: { accelerator: 'Control+Alt+Q', enabled: true, registered: true },
+    quickNote: { accelerator: 'Control+Alt+Y', enabled: false, registered: false },
+    snapshot: { accelerator: 'Control+Alt+Y', enabled: true, registered: true },
     risk: { accelerator: 'Control+Alt+R', enabled: true, registered: true }
   })
 })
@@ -1033,13 +1051,13 @@ test('every hotkey switched off is released, and nothing runs at rest with the t
   const { app, page } = await start()
   await openHotkeySettings(page)
   const settings = page.getByTestId('settings')
-  const names = ['Show or hide notes', 'Quick note', 'Snapshot chart', 'Risk calculator', 'Candle timer', 'See-through', 'Open today’s log', 'Log a trade']
+  const names = ['Show or hide notes', 'Quick note', 'Snapshot chart', 'Risk calculator', 'Candle timer', 'See-through', 'Open today’s log', 'Log a trade', 'Ask Q']
   for (const name of names) {
     const toggle = settings.getByRole('switch', { name: `${name} hotkey` })
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-checked', 'false')
   }
-  for (const accelerator of ['Control+Shift+Space', 'Control+Alt+N', 'Control+Alt+S', 'Control+Alt+R', 'Control+Alt+T', 'Control+Alt+O', 'Control+Alt+L', 'Control+Alt+J']) {
+  for (const accelerator of ['Control+Shift+Space', 'Control+Alt+N', 'Control+Alt+S', 'Control+Alt+R', 'Control+Alt+T', 'Control+Alt+O', 'Control+Alt+L', 'Control+Alt+J', 'Control+Alt+Q']) {
     expect(await registered(app, accelerator), accelerator).toBe(false)
   }
   expect(Object.values(await statuses(app)).every((status) => !status.enabled && !status.registered && status.error === null)).toBe(true)
@@ -1082,4 +1100,64 @@ test('every hotkey switched off is released, and nothing runs at rest with the t
   })
   expect(mainTimers, 'main-process timers at rest').toBe(0)
   expect(pageWork).toEqual({ setTimeout: 0, setInterval: 0, requestAnimationFrame: 0, animations: 0 })
+})
+
+test('Q opens from its launcher, hidden-window hotkey and fourth tab with one journal', async () => {
+  const { app, page } = await start({ args: ['--q'] })
+  const q = page.getByTestId('tab-q')
+  await expect(q).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByTestId('q-root')).toBeVisible()
+  await page.getByRole('button', { name: 'Q settings' }).click()
+  await page.keyboard.press('Control+1')
+  await expect(page.getByTestId('tab-notes')).toHaveAttribute('aria-selected', 'true')
+  await press(app, 'toggle')
+  await expect.poll(async () => (await notesWindow(app)).visible).toBe(false)
+  expect(await press(app, 'askQ')).toBe(true)
+  await expect.poll(async () => (await notesWindow(app)).visible).toBe(true)
+  await expect(q).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('textbox', { name: 'Message Q' })).toBeFocused()
+  await page.keyboard.press('Control+3')
+  await expect(page.getByTestId('tab-news')).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('Control+4')
+  await expect(q).toHaveAttribute('aria-selected', 'true')
+  expect(await windowCount(app)).toBe(1)
+})
+
+test('Q captures a TradingView preview only, with no fallback screen and no auto-save', async () => {
+  const { app, page } = await start()
+  const source = makePng(800, 450, [70, 100, 90]).toString('base64')
+  await app.evaluate((_electron, png) => {
+    ;(globalThis as unknown as { __tnTest: Handle }).__tnTest.testHooks.desktopSources = [
+      { id: 'window:7:0', name: 'Inbox - Mail', png },
+      { id: 'screen:0:0', name: 'Entire screen', display_id: '0', png }
+    ]
+  }, source)
+  await page.getByTestId('tab-q').click()
+  await expect.poll(() => page.evaluate(() => window.tn.qChart())).toMatchObject({ ok: false, message: expect.stringContaining('TradingView') })
+  await app.evaluate((_electron, png) => {
+    ;(globalThis as unknown as { __tnTest: Handle }).__tnTest.testHooks.desktopSources?.push({ id: 'window:42:0', name: 'MNQ1! TradingView', png })
+  }, source)
+  expect(await page.evaluate(() => window.tn.qChart())).toMatchObject({
+    ok: true, dataUrl: expect.stringContaining('data:image/jpeg;base64,'), title: 'MNQ1! TradingView', width: 800, height: 450, pageOnly: false
+  })
+  expect(await sessionLogs(app)).toEqual([])
+  await page.getByTestId('tab-notes').click()
+  await expect.poll(() => page.evaluate(async () => (await window.tn.qChart()).ok)).toBe(false)
+})
+
+test('Q is the only tab that may request microphone audio, never a camera', async () => {
+  const { page } = await start({ args: ['--use-fake-device-for-media-stream'] })
+  const permission = (type: 'audio' | 'video') => page.evaluate(async (media) => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ [media]: true })
+      stream.getTracks().forEach(track => track.stop())
+      return 'allowed'
+    } catch (err) { return (err as Error).name }
+  }, type)
+  expect(await permission('audio')).toBe('NotAllowedError')
+  await page.getByTestId('tab-q').click()
+  await expect.poll(() => permission('audio')).toBe('allowed')
+  expect(await permission('video')).toBe('NotAllowedError')
+  await page.getByTestId('tab-notes').click()
+  await expect.poll(() => permission('audio')).toBe('NotAllowedError')
 })

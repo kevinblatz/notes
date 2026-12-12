@@ -38,8 +38,8 @@ export type View =
 
 export type Panel = 'find' | 'pins' | 'settings' | 'backup' | 'trash'
 
-/** The two tabs of the title bar. The board stays mounted under Trades; the journal loads on first use. */
-export type Tab = 'notes' | 'trades' | 'news'
+/** The tabs of the title bar. The board stays mounted under Trades; the journal loads on first use. */
+export type Tab = 'notes' | 'trades' | 'news' | 'q'
 
 export interface Toast {
   id: number

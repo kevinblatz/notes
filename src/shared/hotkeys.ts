@@ -8,7 +8,7 @@
  */
 import { isValidAccelerator } from './accelerator'
 
-export const HOTKEY_IDS = ['toggle', 'quickNote', 'snapshot', 'risk', 'candleTimer', 'seeThrough', 'openLog', 'logTrade'] as const
+export const HOTKEY_IDS = ['toggle', 'quickNote', 'snapshot', 'risk', 'candleTimer', 'seeThrough', 'openLog', 'logTrade', 'askQ'] as const
 export type HotkeyId = (typeof HOTKEY_IDS)[number]
 export type TradingHotkeyId = Exclude<HotkeyId, 'toggle'>
 export const TRADING_HOTKEY_IDS = HOTKEY_IDS.filter((id): id is TradingHotkeyId => id !== 'toggle')
@@ -29,7 +29,8 @@ export const DEFAULT_HOTKEYS: HotkeyBindings = {
   candleTimer: { accelerator: 'Control+Alt+T', enabled: true },
   seeThrough: { accelerator: 'Control+Alt+O', enabled: true },
   openLog: { accelerator: 'Control+Alt+L', enabled: true },
-  logTrade: { accelerator: 'Control+Alt+J', enabled: true }
+  logTrade: { accelerator: 'Control+Alt+J', enabled: true },
+  askQ: { accelerator: 'Control+Alt+Q', enabled: true }
 }
 
 export const HOTKEY_INFO: Record<HotkeyId, { label: string; help: string; does: string }> = {
@@ -40,7 +41,8 @@ export const HOTKEY_INFO: Record<HotkeyId, { label: string; help: string; does: 
   candleTimer: { label: 'Candle timer', help: 'Shows or hides the countdown to the next candle close.', does: 'shows and hides the candle timer' },
   seeThrough: { label: 'See-through', help: 'Solid, or the see-through opacity you chose last.', does: 'switches see-through on and off' },
   openLog: { label: 'Open today’s log', help: 'Today’s session log, ready to write at the end.', does: 'opens today’s session log' },
-  logTrade: { label: 'Log a trade', help: 'The trade box: type what happened, Enter, then back to your chart.', does: 'opens the trade box' }
+  logTrade: { label: 'Log a trade', help: 'The trade box: type what happened, Enter, then back to your chart.', does: 'opens the trade box' },
+  askQ: { label: 'Ask Q', help: 'Open Q from your chart. The microphone stays off until you start it.', does: 'opens Q' }
 }
 
 /** Apply an untrusted update to stored bindings. Unknown hotkeys and invalid values are ignored. */

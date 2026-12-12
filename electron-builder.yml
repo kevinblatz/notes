@@ -42,6 +42,7 @@ win:
     - target: portable
       arch: [x64]
 nsis:
+  include: build/q-shortcuts.nsh
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true

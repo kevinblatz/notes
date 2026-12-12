@@ -816,7 +816,7 @@ test('at the narrowest window (420 px) nothing in Trades scrolls sideways and th
     }
   })
   expect(bar.tabs.left).toBeGreaterThanOrEqual(0)
-  // Three tabs (Notes, Trades, News), each wholly inside the strip: none lies under the drag region.
+  // Four tabs (Notes, Trades, News, Q), each wholly inside the strip: none lies under the drag region.
   expect(bar.tabs.right - bar.tabs.left).toBeGreaterThanOrEqual(150)
   expect(bar.tabs.right - bar.tabs.left).toBeLessThanOrEqual(200)
   expect(bar.lastTabRight).toBeLessThanOrEqual(bar.tabs.right)

@@ -227,7 +227,7 @@ export function SettingsPanel() {
           <button type="button" className="small-button" onClick={() => void api.openDataFolder()}>Show</button>
         </div>
         <p className="setting-help" data-testid="settings-privacy">
-          Your notes and trades stay on this computer. No account, no sync, and nothing you write is sent anywhere. The app goes online for one thing only: the News tab reads public headlines, the economic calendar and delayed prices. Version {app?.version}.
+          Your journal is stored on this computer. The News tab reads public headlines, the economic calendar and delayed prices. Q’s optional cloud features send your request and included context, images or audio to OpenAI. Check Q’s settings before sharing sensitive information. Version {app?.version}.
         </p>
       </section>
     </Sheet>

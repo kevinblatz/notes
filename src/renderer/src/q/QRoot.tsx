@@ -1,0 +1,551 @@
+import { useMemo, useState, useEffect, useRef, lazy, Suspense } from 'react'
+import {
+  ArrowUpRight,
+  ArrowLeft,
+  BookOpen,
+  ChevronRight,
+  History,
+  Settings2,
+  NotebookPen,
+  ChartColumn,
+  FileDown,
+  ScanLine,
+  X,
+  AudioLines,
+  SquarePen,
+  Trash2,
+  ZoomIn,
+  Plus
+} from 'lucide-react'
+import { useAllEntries } from '../trades/select'
+import { tradeTitle } from '../trades/format'
+import { appNow, useStore } from '../state/store'
+import { openEntry } from '../trades/actions'
+import { entryById } from '../trades/store'
+import { addLine, navigate, patch, preference, q, save, startThread, useQ, type Navigation, type Line } from './memory'
+import { issue, send } from './coach'
+import { useEvidence } from './insights/evidence'
+import { Composer, focus, prompt } from './Composer'
+import { getStatus, type QStatus } from './QProvider'
+import { findLesson } from './learn/catalog'
+import { reviewDownloads } from './capture/log'
+import { stopSpeaking } from './voice/VoicePicker'
+import { audioState, observeAudio } from './voice/playback'
+import { useSyncExternalStore } from 'react'
+import { Mark, Signal } from './Signal'
+import './coach.css'
+const CandleReview = lazy(() => import('./candles/CandleReview'))
+const Insights = lazy(() => import('./insights/Insights'))
+const Classroom = lazy(() => import('./learn/Classroom'))
+const Settings = lazy(() => import('./QSettings'))
+const OrderFlow = lazy(() => import('./orderflow/OrderFlow').then((m) => ({ default: m.OrderFlow })))
+function back() {
+  navigate('home')
+  focus()
+}
+function goLesson(topic = '', study = '') {
+  navigate('learn', { topic, study })
+}
+function goInsights(query = '') {
+  navigate('insights', { query })
+}
+function askNow(question: string) {
+  if (q().busy) return
+  prompt(question)
+  void send()
+}
+function settings(settings: ReturnType<typeof q>['settings']) {
+  navigate('settings', { settings })
+}
+function showDate(at: number) {
+  return new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+}
+
+function Charts({ line }: { line: Line }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [selected, set] = useState(0)
+  const [hide, toggle] = useState(false)
+  const marks = (i: number) => line.marks?.filter((m) => m.image === i) ?? []
+  function picture(img: string, i: number) {
+    return (
+      <div className="q-picture">
+        <img src={img} alt={'Submitted chart ' + (i + 1)} />
+        {!hide &&
+          marks(i).map((m, j) => (
+            <span key={j} title={m.label} style={{ left: m.x * 100 + '%', top: m.y * 100 + '%' }}>
+              {j + 1}
+            </span>
+          ))}
+      </div>
+    )
+  }
+  function labels(i: number) {
+    return (
+      !hide &&
+      marks(i).length > 0 && (
+        <div className="q-labels">
+          {marks(i).map((m, j) => (
+            <span key={j}>
+              <b>{j + 1}</b>
+              {m.label}
+            </span>
+          ))}
+        </div>
+      )
+    )
+  }
+  const current = line.images?.[selected]
+  if (!current) return null
+  return (
+    <div className="q-charts">
+      {line.images?.map((img, i) => (
+        <div key={i}>
+          <button
+            title="Enlarge"
+            className="q-enlarge"
+            onClick={() => {
+              set(i)
+              dialog.current?.showModal()
+            }}
+          >
+            {picture(img, i)}
+            <ZoomIn size={20} />
+          </button>
+          {labels(i)}
+        </div>
+      ))}
+      <div className="q-caption">
+        Charts stay in this session. {line.marks?.length ? 'Check model marks against the original.' : ''}
+      </div>
+      <dialog ref={dialog} className="q-modal">
+        <div className="q-row">
+          <b>Chart {selected + 1}</b>
+          <div className="qb-spacer" />
+          <button className="qb-action" onClick={() => toggle(!hide)}>
+            {hide ? 'Show marks' : 'Hide marks'}
+          </button>
+          <button className="qb-icon" aria-label="Close chart" onClick={() => dialog.current?.close()}>
+            <X size={20} />
+          </button>
+        </div>
+        {picture(current, selected)}
+        {labels(selected)}
+      </dialog>
+    </div>
+  )
+}
+function Bubble({ line, nav }: { line: Line; nav: Navigation }) {
+  const you = line.who === 'You'
+  const lesson = line.topic ? findLesson(line.topic) : undefined
+  return (
+    <article className={you ? 'q-line you' : 'q-line'}>
+      <div className="q-by">
+        {!you && <Mark size={17} />}
+        <b>{line.who}</b>
+        <span>{line.source}</span>
+        {you && !!line.chartCount && (
+          <span>
+            {' '}
+            · {line.chartCount} chart{line.chartCount === 1 ? '' : 's'}
+          </span>
+        )}
+        <time>{showDate(line.at)}</time>
+      </div>
+      <div className="q-bubble">{line.text}</div>
+      {!!line.images?.length && <Charts line={line} />}
+      {!you && (
+        <div className="q-row q-next">
+          {line.entry && (
+            <>
+              <button
+                className="qb-action"
+                onClick={() => {
+                  if (!entryById(line.entry!)) {
+                    patch({ warning: 'This trade is no longer in the journal.' })
+                    return
+                  }
+                  openEntry(line.entry!)
+                  nav.openTrades()
+                }}
+              >
+                View trade <ArrowUpRight size={13} />
+              </button>
+              <button
+                className="qb-action"
+                onClick={() => {
+                  patch({ lane: 'followup', link: line.entry! })
+                  focus()
+                }}
+              >
+                <Plus size={14} />
+                Add to trade
+              </button>
+            </>
+          )}
+          {line.evidence && (
+            <button className="qb-action" onClick={() => goInsights(line.evidence)}>
+              View matches <ChevronRight size={14} />
+            </button>
+          )}
+          {lesson && (
+            <button
+              className="qb-action"
+              onClick={() =>
+                goLesson(lesson.id, line.entry ? entryById(line.entry)?.data.rawText.slice(0, 450) : line.evidence?.slice(0, 450))
+              }
+            >
+              <BookOpen size={14} />
+              {lesson.title}
+            </button>
+          )}
+          {line.images && (
+            <button
+              className="qb-action"
+              onClick={() => {
+                patch({ images: line.images!.slice(0, 1) })
+                focus()
+              }}
+            >
+              Reuse first chart
+            </button>
+          )}
+        </div>
+      )}
+    </article>
+  )
+}
+function Threads() {
+  const { lines, busy } = useQ()
+  const [query, set] = useState('')
+  const [confirm, arm] = useState('')
+  const ids = Array.from(new Set([...lines].reverse().map((l) => l.thread)))
+  return (
+    <div className="q-history">
+      <button className="qb-link" onClick={back}>
+        <ArrowLeft size={16} /> Log
+      </button>
+      <h2>Conversations</h2>
+      <input
+        value={query}
+        onChange={(e) => set(e.target.value)}
+        placeholder="Find a conversation"
+        aria-label="Find conversation"
+      />
+      {ids.map((id) => {
+        const thread = lines.filter((l) => l.thread === id)
+        const last = thread.at(-1)
+        const sample = thread.find((l) => l.text.toLowerCase().includes(query.toLowerCase()))
+        if (!last || !sample) return null
+        return (
+          <div className="q-row" key={id}>
+            <button className="q-thread" disabled={!!busy} onClick={() => startThread(id)}>
+              <b>{sample.text.slice(0, 104)}</b>
+              <small>
+                {showDate(last.at)} · {thread.length} messages
+              </small>
+            </button>
+            <button
+              className="qb-icon"
+              disabled={!!busy}
+              title="Delete chat"
+              onClick={() => {
+                if (confirm !== id) {
+                  arm(id)
+                  return
+                }
+                patch({ lines: lines.filter((l) => l.thread !== id) })
+                save()
+                arm('')
+              }}
+            >
+              {confirm === id ? 'Delete?' : <Trash2 size={16} />}
+            </button>
+          </div>
+        )
+      })}
+      {!ids.length && <p>Your first question will appear here.</p>}
+      <p className="q-caption">
+        The latest 400 messages are saved on this computer. Deleting a chat keeps your trade entries and saved rules.
+      </p>
+    </div>
+  )
+}
+function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
+  const { lines, thread, reminders, busy, draft } = useQ()
+  const all = useAllEntries()
+  const recent = useMemo(
+    () =>
+      [...all]
+        .filter((t) => t.data.kind === 'trade' && !t.data.missed)
+        .sort(
+          (a, b) =>
+            b.data.day.localeCompare(a.data.day) ||
+            (b.data.imported?.tIn ?? b.data.loggedAt) - (a.data.imported?.tIn ?? a.data.loggedAt)
+        )
+        .slice(0, 4),
+    [all]
+  )
+  const ev = useEvidence('')
+  const audio = useSyncExternalStore(observeAudio, audioState)
+  const chat = lines.filter((l) => l.thread === thread)
+  const scroller = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = scroller.current
+    if (el) el.scrollTop = chat.length ? el.scrollHeight : 0
+  }, [chat.length, thread, busy])
+  useEffect(() => {
+    focus()
+  }, [])
+  const last = reminders[0]
+  const [dismiss, clear] = useState('')
+  const note =
+    last &&
+    last !== dismiss &&
+    (last.startsWith(new Date(appNow()).toLocaleDateString('en-CA')) ||
+      (/^event-/.test(last) && Number(last.split('|')[0]?.slice(6)) > appNow()))
+      ? last.split('|').slice(1).join('|')
+      : ''
+  const onImport = async () => {
+    if (busy) return
+    patch({ busy: 'Finding exports' })
+    try {
+      const r = await reviewDownloads()
+      addLine('Q', r.message, { source: 'Tradesyncer' })
+    } catch (e) {
+      patch({ warning: issue(e) })
+    } finally {
+      patch({ busy: '' })
+    }
+  }
+  const badge = status.provider === 'off' ? 'Local' : status.provider === 'ollama' ? 'Ollama' : 'OpenAI'
+  return (
+    <div className="q-home">
+      <div className="q-sub">
+        <button className="qb-link" title="AI and privacy" onClick={() => settings('model')}>
+          <i className="q-dot" />
+          {badge} <ChevronRight size={13} />
+        </button>
+        <div className="qb-spacer" />
+        {audio.playing === 'reply' && (
+          <button className="qb-link" onClick={stopSpeaking}>
+            Stop audio
+          </button>
+        )}
+        {chat.length > 0 && (
+          <button
+            className="qb-link"
+            disabled={!!busy || !!draft}
+            onClick={() => {
+              startThread()
+              focus()
+            }}
+          >
+            <SquarePen size={15} /> New chat
+          </button>
+        )}
+        <button className="qb-link" onClick={() => navigate('history')}>
+          <History size={16} /> History
+        </button>
+        <button className="qb-link" onClick={() => settings('voice')}>
+          <AudioLines size={16} /> Voices
+        </button>
+      </div>
+      {audio.problem && <div className="qc-feedback warn">{audio.problem}</div>}
+      <div ref={scroller} className="q-scroll q-conversation">
+        {chat.length ? (
+          <div className="q-feed">
+            {chat.map((line) => (
+              <Bubble key={line.id} line={line} nav={nav} />
+            ))}
+          </div>
+        ) : (
+          <div className="q-landing">
+            <div className="q-log-head">
+              <div>
+                <div className="q-kicker">
+                  {new Date(appNow()).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
+                </div>
+                <h1>Trade log</h1>
+              </div>
+              <Signal />
+            </div>
+            {note && (
+              <div className="q-note">
+                {note}
+                <button onClick={() => clear(last!)} aria-label="Dismiss reminder">
+                  <X size={15} />
+                </button>
+              </div>
+            )}
+            <Composer status={status} />
+            <div className="q-suggestions">
+              <button disabled={!!busy || !!draft} onClick={() => prompt('Have I taken this setup before? ')}>
+                <ScanLine />
+                Similar trades
+              </button>
+              <button
+                disabled={!!busy || !!draft}
+                onClick={() =>
+                  askNow(recent.length ? 'What stands out in my trading history?' : 'When am I most profitable by entry hour?')
+                }
+              >
+                <ChartColumn />
+                {recent.length ? 'What stands out?' : 'Best hours'}
+              </button>
+              <button disabled={!!busy} onClick={() => void onImport()}>
+                <FileDown />
+                Import CSV
+              </button>
+            </div>
+            <div className="q-recent">
+              <div className="q-row">
+                <h2>Recent trades</h2>
+                <div className="qb-spacer" />
+                <button className="qb-link" onClick={nav.openTrades}>
+                  View all <ChevronRight size={14} />
+                </button>
+              </div>
+              {recent.map(({ id, data: d }) => (
+                <button
+                  key={id}
+                  className="q-recent-row"
+                  onClick={() => {
+                    openEntry(id)
+                    nav.openTrades()
+                  }}
+                >
+                  <div>
+                    <b>{tradeTitle(d)}</b>
+                    <small>{d.rawText.trim() || 'No note yet'}</small>
+                  </div>
+                  <span>
+                    {d.day}
+                    {!d.imported && d.entryPrice === null && d.outcome === null ? ' · Note' : ''}
+                  </span>
+                  <ArrowUpRight size={15} />
+                </button>
+              ))}
+              {!recent.length && (
+                <p>
+                  {ev.error ||
+                    (!ev.loaded
+                      ? 'Loading trades…'
+                      : 'Type “Log this trade” and say what happened, or import your Tradesyncer file.')}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+      {chat.length > 0 && (
+        <div className="q-dock">
+          <Composer status={status} />
+        </div>
+      )}
+      <div className="q-foot">
+        {!!chat.length && (
+          <>
+            <button onClick={() => void onImport()} disabled={!!busy}>
+              Import CSV
+            </button>
+            <span>·</span>
+          </>
+        )}
+        <button onClick={() => settings('memory')}>Memory</button>
+        <span>·</span>
+        <button onClick={() => settings('reminders')}>Reminders</button>
+        <span>·</span>
+        <button onClick={nav.openNews}>News</button>
+      </div>
+    </div>
+  )
+}
+export default function QRoot(nav: Navigation) {
+  const { screen, query, topic, study, error } = useQ()
+  const [status, setStatus] = useState<QStatus>({ provider: 'off', hasKey: false, canTranscribe: false, model: '' })
+  const shortcut = useStore((s) => s.prefs.hotkeys.askQ)
+  useEffect(() => {
+    if (!q().prefs.activatedAt) preference({ activatedAt: appNow() })
+    getStatus()
+      .then(setStatus)
+      .catch((e) => patch({ warning: issue(e) }))
+    window.addEventListener('q-focus', back)
+    return () => {
+      window.removeEventListener('q-focus', back)
+      stopSpeaking()
+    }
+  }, [])
+  useEffect(() => {
+    document.querySelector('.q-page')?.scrollTo(0, 0)
+  }, [screen, topic])
+  return (
+    <section className="q-root" data-testid="q-root" aria-label="Q trading assistant">
+      <header className="q-header">
+        <button title={shortcut.enabled ? shortcut.accelerator : 'Q log'} className="q-logo" onClick={back}>
+          <Mark size={26} />
+        </button>
+        <nav>
+          <button
+            aria-current={screen === 'home' ? 'page' : undefined}
+            onClick={() => {
+              if (screen === 'home' && !q().busy && !q().draft && !q().images.length && !q().flow) startThread()
+              back()
+            }}
+          >
+            <NotebookPen /> Log
+          </button>
+          <button aria-current={screen === 'insights' ? 'page' : undefined} onClick={() => goInsights()}>
+            <ChartColumn /> Stats
+          </button>
+          <button aria-current={screen === 'learn' ? 'page' : undefined} onClick={() => goLesson()}>
+            <BookOpen /> Learn
+          </button>
+        </nav>
+        <button className="qb-icon" aria-label="Q settings" title="Q settings" onClick={() => settings('model')}>
+          <Settings2 size={19} />
+        </button>
+      </header>
+      {error && (
+        <div role="alert" className="qc-feedback warn">
+          {error}
+        </div>
+      )}
+      {screen === 'home' ? (
+        <Home status={status} nav={nav} />
+      ) : (
+        <div className="q-scroll q-page">
+          <div className="q-width">
+            <Suspense fallback={<p>Opening…</p>}>
+              {screen === 'insights' && (
+                <Insights query={query} onAsk={(question) => prompt(question)} onBack={back} openTrades={nav.openTrades} />
+              )}
+              {screen === 'learn' && (
+                <Classroom initialTopic={topic} tradeContext={study} onAsk={(question) => prompt(question)} onBack={back} />
+              )}
+              {screen === 'settings' && <Settings status={status} onChange={setStatus} onBack={back} />}
+              {screen === 'history' && <Threads />}
+              {screen === 'candles' && (
+                <CandleReview
+                  onBack={back}
+                  onUse={(flow) => {
+                    patch({ flow, lane: 'ask' })
+                    back()
+                  }}
+                />
+              )}
+              {screen === 'flow' && (
+                <OrderFlow
+                  onBack={back}
+                  onUse={(flow) => {
+                    patch({ flow, lane: 'ask' })
+                    back()
+                  }}
+                />
+              )}
+            </Suspense>
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}

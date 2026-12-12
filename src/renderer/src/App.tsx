@@ -1,5 +1,5 @@
 /**
- * The window has three tabs. Notes has two states: the Board (all notes) and Focused Note (one
+ * The window has four tabs. Notes has two states: the Board (all notes) and Focused Note (one
  * note, full window). Trades is the trade journal and News is the market dashboard (headlines,
  * prices, the lean, the calendar); the code of each is fetched the first time it is needed and
  * the board stays mounted (hidden) underneath. Panels (find, pins, settings,
@@ -40,6 +40,13 @@ import { setState, useStore } from './state/store'
 const TradesRoot = lazy(() => import('./trades/TradesRoot'))
 /** Nor is the News tab. */
 const NewsRoot = lazy(() => import('./news/NewsRoot'))
+const QRoot = lazy(() => import('./q/QRoot'))
+const QWatch = lazy(() => import('./q/QWatch').then(({ QWatch }) => ({ default: QWatch })))
+const coachNavigation = {
+  openQ: () => void switchTab('q'),
+  openTrades: () => void switchTab('trades'),
+  openNews: () => void switchTab('news')
+}
 
 function isTypingTarget(target: EventTarget | null): boolean {
   const element = target as HTMLElement | null
@@ -95,6 +102,12 @@ export function App() {
     return () => unsubscribe.forEach((off) => off())
   }, [])
 
+  // Tell the launcher that initialization finished, including any restored note.
+  // On Windows this also keeps the active tab and the pinnable shortcut in sync.
+  useEffect(() => {
+    if (ready && !loadError) void api.qActive(tab === 'q')
+  }, [ready, loadError, tab])
+
   // Appearance and writing defaults are plain CSS variables on the document.
   useEffect(() => {
     const root = document.documentElement
@@ -136,9 +149,9 @@ export function App() {
       if (useStore.getState().capture) return
       const key = event.key.toLowerCase()
       const inFront = useStore.getState().tab
-      if ((key === '1' || key === '2' || key === '3') && !event.shiftKey) {
+      if ((key === '1' || key === '2' || key === '3' || key === '4') && !event.shiftKey) {
         event.preventDefault()
-        void switchTab(key === '1' ? 'notes' : key === '2' ? 'trades' : 'news')
+        void switchTab(key === '1' ? 'notes' : key === '2' ? 'trades' : key === '3' ? 'news' : 'q')
       } else if (key === 'k' && !event.shiftKey) {
         event.preventDefault()
         openPanel('find')
@@ -214,6 +227,11 @@ export function App() {
                 <TradesRoot hidden={tab !== 'trades'} />
               </Suspense>
             ) : null}
+            {tab === 'q' && ready ? (
+              <Suspense fallback={null}>
+                <QRoot {...coachNavigation} />
+              </Suspense>
+            ) : null}
             {newsOpened ? (
               <Suspense fallback={null}>
                 <NewsRoot hidden={tab !== 'news'} />
@@ -227,6 +245,11 @@ export function App() {
       {panel === 'settings' ? <SettingsPanel /> : null}
       {panel === 'backup' ? <BackupPanel /> : null}
       {panel === 'trash' ? <TrashPanel /> : null}
+      {ready && !loadError ? (
+        <Suspense fallback={null}>
+          <QWatch {...coachNavigation} />
+        </Suspense>
+      ) : null}
       <ImagePreview />
       <HotkeyPanels />
       <Toasts />

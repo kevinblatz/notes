@@ -343,6 +343,19 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
 
   // ---- what each becomes
 
+  // A note made away from the chart can fit more than one fill. Explain the split before
+  // importing, while the trader can still give the note its time and reopen the review.
+  const unmatched = new Set<Entry>()
+  for (const item of resolved) {
+    if (item.action !== 'new') continue
+    for (const entry of untimed.get(item.trades) ?? []) {
+      if (!typedUsed.has(entry.id) && entry.data.entryPrice === null && isNoted(entry.data)) unmatched.add(entry)
+    }
+  }
+  for (const entry of unmatched) {
+    warn(`Your ${label(entry)} note on ${entry.data.day} has no entry time and will stay separate. If it belongs to a trade below, add its entry time in Trades before importing.`)
+  }
+
   const accountName = (platformAccount: string): string => {
     const id = accountIdOf(platformAccount, config)
     return config.accounts.find((account) => account.id === id)?.name || platformAccount || 'another account'

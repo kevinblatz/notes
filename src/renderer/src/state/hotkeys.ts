@@ -11,7 +11,7 @@ import type { HotkeyEvent, SnapshotEvent } from '@shared/types'
 import { api } from '../lib/api'
 import { playChime } from '../lib/chime'
 import { overlayDepth } from '../lib/escape'
-import { announce, currentEditor, flashOpacityReadout, journal, journalIfLoaded, toast } from './actions'
+import { announce, currentEditor, flashOpacityReadout, journal, journalIfLoaded, switchTab, toast } from './actions'
 import { cleanMessage } from './saver'
 import { appendToSessionLog, openSessionLog } from './sessionLog'
 import { appNow, getState, setState } from './store'
@@ -68,6 +68,14 @@ function focusInlineBox(token: number): boolean {
 }
 
 export function handleHotkey(event: HotkeyEvent): void {
+  if (event.action === 'askQ') {
+    void openQFromHotkey()
+    return
+  }
+  if (event.action === 'backToNotes') {
+    if (getState().tab === 'q' && !getState().capture) void switchTab('notes')
+    return
+  }
   if (event.action === 'logTrade') {
     // The journal is fetched now if this is its first use; the box shows at once and waits for it.
     void journal().then((actions) => actions.ensureJournalLoaded())
@@ -92,6 +100,23 @@ export function handleHotkey(event: HotkeyEvent): void {
   } else if (event.action === 'seeThrough') {
     flashOpacityReadout()
     announce(event.opacity < 1 ? `See-through, ${formatOpacity(event.opacity)}` : 'Solid')
+  }
+}
+
+async function openQFromHotkey(): Promise<void> {
+  const state = getState()
+  // Do not dismiss a pending edit, import review or other modal behind the user's back.
+  if (state.panel || state.preview || state.capture) {
+    toast('Finish or close the open panel before asking Q.')
+    return
+  }
+  if (!(await switchTab('q'))) return
+  if (state.tab === 'q') window.dispatchEvent(new CustomEvent('q-focus'))
+  else {
+    // Q may still be lazy-loading. Its previous screen (e.g. Classroom) should
+    // never swallow the first hotkey after returning to Notes.
+    const { navigate } = await import('../q/memory')
+    if (getState().tab === 'q') navigate('home')
   }
 }
 

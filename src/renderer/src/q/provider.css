@@ -1,0 +1,112 @@
+.q-provider {
+  color-scheme: light;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  color: #162d30;
+  font-size: 14px;
+  line-height: 1.48;
+  -webkit-app-region: no-drag;
+}
+.q-provider .qp-head,
+.q-provider .qp-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.q-provider .qp-head {
+  justify-content: space-between;
+}
+.q-provider .qp-head strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+.q-provider .qp-head span,
+.q-provider small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #536667;
+  font-size: 12px;
+}
+.q-provider svg {
+  flex: none;
+}
+.q-provider p {
+  color: #364e51;
+  margin: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.q-provider .qp-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  background: #f8f9f7;
+  border: 1px solid #dde4e4;
+  border-radius: 12px;
+}
+.q-provider button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  color: #364e51;
+  padding: 8px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.q-provider button:hover {
+  color: #162d30;
+  background: #ecf1f2;
+}
+.q-provider button[aria-pressed='true'] {
+  color: #00765f;
+  background: #e1f4ed;
+  font-weight: 600;
+}
+.q-provider button[type='submit'] {
+  background: #00765f;
+  color: #ffffff;
+  font-weight: 600;
+  padding-inline: 16px;
+}
+.q-provider button[type='submit']:hover {
+  background: #00765f;
+}
+.q-provider button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.q-provider label {
+  display: grid;
+  gap: 5px;
+  color: #263c40;
+  font-size: 13px;
+}
+.q-provider input {
+  width: 100%;
+  min-width: 0;
+  color: #162d30;
+  background: #f8f9f7;
+  border: 1px solid #cad6d6;
+  padding: 10px 12px;
+  border-radius: 9px;
+  font: 13px var(--font-mono, monospace);
+}
+.q-provider input:focus-visible,
+.q-provider button:focus-visible {
+  outline: 2px solid #00765f;
+  outline-offset: 2px;
+}
+.q-provider p.qp-error {
+  color: #aa3a2a;
+}
+.q-provider p.qp-ok {
+  color: #00765f;
+}

@@ -1,0 +1,56 @@
+/** A separate, optional conversation lane. It cannot write the journal, run tools or place orders. */
+export type QEngine = 'off' | 'ollama' | 'openai'
+export interface QStatus {
+  provider: QEngine
+  model: string
+  hasKey: boolean
+  canTranscribe: boolean
+}
+export interface QAnnotation {
+  /** Relative to the original image, with the origin at its upper left. */
+  x: number
+  y: number
+  label: string
+  image: number
+}
+export interface QReply {
+  text: string
+  annotations: QAnnotation[]
+}
+export interface QSettings {
+  provider: QEngine
+  model: string
+  /** Omitting the key preserves the saved one. It never comes back to the page. */
+  key?: string
+  forgetKey?: boolean
+}
+export interface QRequest {
+  question: string
+  context: string
+  images: string[]
+}
+export interface QRecording {
+  bytes: ArrayBuffer
+  mime: string
+}
+export interface QAi {
+  status(): Promise<QStatus>
+  configure(settings: QSettings): Promise<QStatus>
+  probe(): Promise<string>
+  ask(request: QRequest): Promise<QReply>
+  transcribe(input: QRecording): Promise<string>
+}
+export type QResult<T> = { ok: true; value: T } | { ok: false; message: string }
+export const Q_CHANNEL = {
+  status: 'q:status',
+  configure: 'q:configure',
+  probe: 'q:probe',
+  ask: 'q:ask',
+  transcribe: 'q:transcribe'
+} as const
+
+declare global {
+  interface Window {
+    qAi: QAi
+  }
+}

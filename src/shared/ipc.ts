@@ -1,6 +1,8 @@
 /** IPC channel names shared by the main process and the preload bridge. */
 export const IPC = {
   snapshot: 'tn:snapshot',
+  qChart: 'tn:q:chart',
+  qActive: 'tn:q:active',
   createNote: 'tn:note:create',
   saveNote: 'tn:note:save',
   discardNote: 'tn:note:discard',
@@ -38,7 +40,7 @@ export const IPC = {
   /** The text of one of them, by the id the listing gave. */
   readImportFile: 'tn:import:read',
   openExternal: 'tn:open-external',
-  /** The Bias view's snapshot: the one request that makes the app go online. */
+  /** The Bias view's market snapshot. */
   bias: 'tn:bias',
   /** Put a TradingView indicator's code on the clipboard. The window names which of the two; the code is the app's own. */
   copyIndicator: 'tn:bias:copy-indicator',
@@ -56,6 +58,10 @@ export const IPC = {
   /** main -> window */
   event: 'tn:event'
 } as const
+
+export type QChartResult =
+  | { ok: true; dataUrl: string; title: string; width: number; height: number; pageOnly: boolean }
+  | { ok: false; message: string }
 
 export type WindowAction = 'hide' | 'minimize' | 'toggle-maximize' | 'quit' | 'dock-left' | 'dock-right'
 

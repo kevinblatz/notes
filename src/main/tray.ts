@@ -12,6 +12,7 @@ export interface TrayActions {
   snapshot: () => void
   /** The trade box, as its hotkey opens it. The menu offers it when this is given. */
   logTrade?: () => void
+  askQ: () => void
   dock: (side: DockSide) => void
   isAlwaysOnTop: () => boolean
   setAlwaysOnTop: (flag: boolean) => void
@@ -68,6 +69,7 @@ export class TrayController {
     }))
     const menu = Menu.buildFromTemplate([
       { label: this.actions.isShown() ? 'Hide notes' : 'Show notes', click: () => this.actions.toggle() },
+      { label: 'Ask Q', click: () => this.actions.askQ() },
       { label: 'Quick note', click: () => this.actions.quickNote() },
       { label: 'Snapshot chart', click: () => this.actions.snapshot() },
       ...(this.actions.logTrade ? [{ label: 'Log a trade', click: () => this.actions.logTrade?.() }] : []),

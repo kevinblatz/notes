@@ -1,10 +1,13 @@
 # Trading Notes
 
-A quiet, spacious notepad for Windows that stays visible beside your chart. Click anywhere to
-write, paste a screenshot, and go back to an organised board of notes. Everything is stored on
-your computer: no account, no subscription, no AI service. One tab goes online: **News** reads
-public market pages while the app is running (see below). Nothing of
-yours is sent anywhere.
+A Windows notepad and trade journal that stays beside your chart. **Notes**, **Trades**, **News**
+and [**Q**](docs/Q.md) share one window. Your library is local. News reads public feeds, and
+Q opens study links in your browser on request. The assistant works with no cloud account.
+Optional AI, transcription and speech can send prompts, attachments, selected context or audio to
+your chosen provider. Review the [Q privacy and backup notes](docs/Q.md) before connecting one.
+
+Press **Ctrl + Alt + Q** while the app is running, or launch **Q - Trading Notes** from Start.
+Use **Ctrl + 4** inside the app.
 
 ## Install
 
@@ -324,9 +327,9 @@ Nothing keeps moving afterwards: each effect stops by itself within about half a
 
 ## The trade journal (the Trades tab)
 
-The title bar has two tabs, **Notes** and **Trades** (**Ctrl + 1** and **Ctrl + 2**). Trades is
+The **Trades** tab (**Ctrl + 2**) is
 your journal, built around the trading day: a month of days with what each one made, a day with
-its trades in order, and a page for each trade. Everything in it stays on this computer.
+its trades in order, and a page for each trade. See the Q guide before enabling cloud reviews.
 
 **Logging a day (about a minute)**
 
@@ -579,8 +582,7 @@ to 4:00 PM; the market is shut from 4:00 to 5:00, so "8:30 to 5:00" is the same 
 through it. Levels are measured on 1-minute bars, in the app and in the indicator, so they are
 the same on any chart timeframe.
 
-**What goes online.** Only this tab's sources, while the app is running (in front or not, so the
-page is current when you open it). The app asks three kinds of public pages and nothing else:
+**News data requests** run while the app is open, including in the background. News uses three kinds of public pages. Q has separate optional connections.
 
 - Forex Factory's weekly calendar, once an hour.
 - The news feeds named above. With the News tab on screen: the wires every minute, the papers
@@ -595,7 +597,7 @@ page is current when you open it). The app asks three kinds of public pages and 
   levels and the usual day's range, a month of hourly bars for MES and MNQ every half hour with
   the tab on screen and every two hours without.
 
-Nothing about you, your notes or your trades is sent; the requests carry no account and no
+News requests exclude your notes and trades. They carry no account and no
 cookies, and nothing they return is kept on disk beyond the last answers. If a source does not
 answer, the last numbers stay with their age beside them, and the foot of the page says which
 source is quiet and why.

@@ -10,7 +10,7 @@ import { isValidAccelerator } from '@shared/accelerator'
 import { readText } from '@shared/bias/read'
 import { isOpenableExternalUrl } from '@shared/content'
 import { bindingsFromPreferences, HOTKEY_IDS, preferencesFromBindings } from '@shared/hotkeys'
-import { IPC } from '@shared/ipc'
+import { IPC, type QChartResult } from '@shared/ipc'
 import keyLevelsPine from '@shared/map/key-levels.pine?raw'
 import sessionMapPine from '@shared/map/session-map.pine?raw'
 import { MAX_USER_WORD_LENGTH, MAX_USER_WORDS } from '@shared/preferences'
@@ -125,7 +125,9 @@ export interface IpcContext {
   quit: () => void
   /** The window reports whether the open note holds writing that is not stored yet. */
   setUnsaved: (unsaved: boolean) => void
-  /** The Bias view's sources: the only part of the app that goes online. */
+  qActive: (active: boolean) => void
+  qChart: () => Promise<QChartResult>
+  /** The Bias view’s sources. */
   bias: BiasService
   /** Test-only switches; all false in normal use. */
   testHooks: { failSaves: boolean; quitChoice: 'ask' | 'keep' | 'quit'; clockOffsetMs: number }
@@ -164,6 +166,9 @@ export function registerIpc(context: IpcContext): void {
   const assertWritable = (): void => {
     if (context.testHooks.failSaves) throw new Error('The notes file could not be written (simulated disk failure).')
   }
+
+  handle(IPC.qActive, (active) => context.qActive(z.boolean().parse(active)))
+  handle(IPC.qChart, () => context.qChart())
 
   handle(IPC.snapshot, (): Snapshot => {
     const state = library.layoutState()

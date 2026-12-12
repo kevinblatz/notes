@@ -61,7 +61,8 @@ export class HotkeyController {
       candleTimer: () => this.toggleCandleTimer(),
       seeThrough: () => this.toggleSeeThrough(),
       openLog: () => this.openLog(),
-      logTrade: () => this.beginTyping('logTrade')
+      logTrade: () => this.beginTyping('logTrade'),
+      askQ: () => this.askQ()
     }
   }
 
@@ -116,6 +117,13 @@ export class HotkeyController {
   /** The page was reloaded or replaced: it can no longer end the session. */
   pageReset(): void {
     this.typing = null
+  }
+
+  /** A long-lived tab, with the same focus policy as opening the day's log. */
+  askQ(): void {
+    this.typing = null
+    this.options.windows.show(true)
+    this.options.windows.send('hotkey', { action: 'askQ' })
   }
 
   /** An explicit request to write in today's log: the notes show with the keyboard and keep it. */

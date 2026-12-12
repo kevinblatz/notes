@@ -1,5 +1,5 @@
 /**
- * The slim strip at the top: the two tabs (Notes, Trades), a drag region, the window opacity
+ * The slim strip at the top: the tabs (Notes, Trades, News, Q), a drag region, the window opacity
  * control, the settings gear (the only other permanent toolbar button) and the two essential
  * window controls. The centre stays an empty drag strip at every width.
  */
@@ -275,11 +275,12 @@ function OpacityControl() {
 const TABS: ReadonlyArray<{ tab: Tab; label: string; keys: string }> = [
   { tab: 'notes', label: 'Notes', keys: 'Ctrl+1' },
   { tab: 'trades', label: 'Trades', keys: 'Ctrl+2' },
-  { tab: 'news', label: 'News', keys: 'Ctrl+3' }
+  { tab: 'news', label: 'News', keys: 'Ctrl+3' },
+  { tab: 'q', label: 'Q', keys: 'Ctrl+4' }
 ]
 
 /**
- * Notes | Trades | News, at the left of the title bar, in a box the window cannot be dragged by
+ * Notes | Trades | News | Q, at the left of the title bar, in a box the window cannot be dragged by
  * (the drag strip starts after it). ← → move between them, as in any tablist.
  */
 function TitleTabs() {
@@ -295,7 +296,7 @@ function TitleTabs() {
     })
   }
   return (
-    <div className="titlebar-tabs" role="tablist" aria-label="Notes, Trades or News" onKeyDown={onKeyDown} data-testid="title-tabs">
+    <div className="titlebar-tabs" role="tablist" aria-label="Notes, Trades, News or Q" onKeyDown={onKeyDown} data-testid="title-tabs">
       {TABS.map((item) => (
         <button
           key={item.tab}

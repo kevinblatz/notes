@@ -17,6 +17,8 @@ import type {
   SaveNoteInput
 } from '@shared/types'
 import type { TnApi } from './api'
+import { exposeQAi } from './qAi'
+import { qSpeak } from './qSpeak'
 
 type Listener = (payload: unknown) => void
 const listeners = new Map<string, Set<Listener>>()
@@ -28,6 +30,9 @@ ipcRenderer.on(IPC.event, (_event: IpcRendererEvent, message: { name: string; pa
 
 const api: TnApi = {
   loadSnapshot: () => ipcRenderer.invoke(IPC.snapshot),
+  qActive: (active: boolean) => ipcRenderer.invoke(IPC.qActive, active),
+  qChart: () => ipcRenderer.invoke(IPC.qChart),
+  qSpeak,
   createNote: (input: CreateNoteInput) => ipcRenderer.invoke(IPC.createNote, input),
   saveNote: (input: SaveNoteInput) => ipcRenderer.invoke(IPC.saveNote, input),
   discardNote: (id: string) => ipcRenderer.invoke(IPC.discardNote, id),
@@ -87,3 +92,4 @@ const api: TnApi = {
 }
 
 contextBridge.exposeInMainWorld('tn', api)
+exposeQAi()

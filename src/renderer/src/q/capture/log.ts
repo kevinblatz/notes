@@ -1,0 +1,146 @@
+/** The bridge between Q and the existing journal. The quick-box draft belongs to its own user
+ * interaction, so Q writes one undoable journal step without consuming or replacing that draft. */
+import { isLive } from '@shared/trades/query'
+import { MAX_PARAGRAPH, MAX_SHOTS } from '@shared/trades/sanitize'
+import type { EntryData, Shot } from '@shared/trades/types'
+import { api } from '../../lib/api'
+import { importImageFile } from '../../lib/images'
+import { loadSpelling } from '../../lib/spelling'
+import { switchTab } from '../../state/actions'
+import { appNow } from '../../state/store'
+import { applyBatch, ensureJournalLoaded, openImport, roleOnArrival, updateEntry } from '../../trades/actions'
+import { importOffers } from '../../trades/import/downloads'
+import { offersOf } from '../../trades/import/offers'
+import { getTrades } from '../../trades/store'
+import { alreadySaid, matchingEntries, receipt, thought } from './thought'
+
+export interface CaptureReply {
+  message: string
+  /** Present only when the words are already in the saved journal. */
+  entryId?: string
+}
+const unavailable = { message: 'I couldn’t open the journal. Try again from Trades.' }
+const failed = { message: 'I couldn’t save that in Trades. Please try again.' }
+
+/** Accept pasted image bytes only. A supplied URL can never initiate a network request. */
+function imageFile(url: string): File {
+  const header = /^data:image\/(png|jpeg|webp);base64,/i.exec(url)
+  if (!header || url.length > 56_000_000) throw new Error('Unsupported image')
+  const type = header[1]!.toLowerCase()
+  const bytes = Uint8Array.from(atob(url.slice(header[0].length)), (c) => c.charCodeAt(0))
+  return new File([bytes], 'Q-chart.' + type, { type: 'image/' + type })
+}
+
+async function pictures(images: string[]): Promise<Shot[]> {
+  if (!images.length) return []
+  // A retry, including one after restarting, can reuse the original attachment. Match on the
+  // image bytes, never on a pasted file name or the dimensions of the chart.
+  const held = new Map<string, Shot>()
+  for (const entry of Object.values(getTrades().entries)) {
+    for (const shot of entry.data.shots) if (shot.id.startsWith('q-')) held.set(shot.id, shot)
+  }
+  const shots: Shot[] = []
+  for (const url of new Set(images)) {
+    const file = imageFile(url)
+    const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer())
+    const id = 'q-' + Array.from(new Uint8Array(digest, 0, 16), (b) => b.toString(16).padStart(2, '0')).join('')
+    if (shots.some((shot) => shot.id === id)) continue
+    const prior = held.get(id)
+    if (prior) {
+      shots.push({ id, attachmentId: prior.attachmentId, width: prior.width, height: prior.height, role: 'entry', caption: '' })
+    } else {
+      const { attachment, width, height } = await importImageFile(file)
+      shots.push({ id, attachmentId: attachment.id, width, height, role: 'entry', caption: '' })
+    }
+  }
+  return shots
+}
+
+async function save(id: string | undefined, text: string, images: string[], now: number): Promise<CaptureReply> {
+  if (!text.trim() && images.length === 0) return { message: 'What should I add to the journal?' }
+  if (text.length > MAX_PARAGRAPH || images.length > MAX_SHOTS)
+    return { message: 'That exceeds the journal limit. Shorten the note or send fewer pictures.' }
+  if (!(await ensureJournalLoaded())) return unavailable
+  const speller = await loadSpelling({ urgent: true }).catch(() => null)
+  let shots: Shot[]
+  try {
+    shots = await pictures(images)
+  } catch {
+    return { message: 'I couldn’t save the chart. Try a PNG or JPEG, or resend just the text.' }
+  }
+
+  // Read the journal after the last await. Any imports or manual edits meanwhile are included.
+  const state = getTrades()
+  if (!state.loaded) return unavailable
+  const { config, entries } = state
+  if (id === undefined) {
+    const note = { ...thought(text, now, config, speller), shots }
+    const matches = matchingEntries(note, Object.values(entries))
+    if (matches.length > 1) return { message: 'More than one trade fits. Open the right trade in Trades to add these words.' }
+    if (!matches.length) {
+      const saved = await applyBatch({ create: [note] }, 'Log a trade with Q')
+      const entryId = saved.made[0]
+      if (!saved.ok || !entryId) return failed
+      return { entryId, message: receipt(note, config, false) }
+    }
+    id = matches[0]!.id
+  }
+  const entry = entries[id]
+  if (!entry || !isLive(entry) || entry.data.kind !== 'trade')
+    return { message: 'I couldn’t find that trade. Check the original entry in Trades.' }
+  const prior = entry.data
+  shots = shots.filter((shot) => !prior.shots.some((held) => held.id === shot.id))
+  const words = alreadySaid(prior, text) ? '' : text
+  if (!words.trim() && shots.length === 0)
+    return { entryId: id, message: 'Already saved on this trade. Include an entry time to distinguish another trade.' }
+  if (
+    prior.rawText.length + words.length + Number(!!prior.rawText && !!words) > MAX_PARAGRAPH ||
+    prior.shots.length + shots.length > MAX_SHOTS
+  ) {
+    return { message: 'There’s too much for one trade. Try a shorter note or fewer pictures.' }
+  }
+  const next: EntryData = thought(words, now, config, speller, prior)
+  const role = roleOnArrival(prior)
+  next.shots = [...prior.shots, ...shots.map((shot) => ({ ...shot, role }))]
+  const ok = await updateEntry(id, () => next, { undoLabel: 'Add to a trade with Q' })
+  return ok ? { entryId: id, message: receipt(next, config, true) } : failed
+}
+
+// A repeated shortcut while the first write is waiting must see its result, not an empty journal.
+let pending = Promise.resolve()
+function enqueue(id: string | undefined, text: string, images: string[]): Promise<CaptureReply> {
+  const now = appNow()
+  const task = pending.then(() => save(id, text, images, now)).catch(() => failed)
+  pending = task.then(() => undefined)
+  return task
+}
+
+export function captureTrade(text: string, images: string[] = []): Promise<CaptureReply> {
+  return enqueue(undefined, text, images)
+}
+
+export function followupTrade(entryId: string, text: string, images: string[] = []): Promise<CaptureReply> {
+  return enqueue(entryId, text, images)
+}
+
+/** User-initiated only. The normal review sheet handles partial exports, copy accounts, fees,
+ * duplicates, and explicit confirmation. Don't replace a review already in progress. */
+export async function reviewDownloads(): Promise<CaptureReply> {
+  if (!(await ensureJournalLoaded())) return unavailable
+  if (!(await switchTab('trades'))) return { message: 'Save your open note before switching to Trades.' }
+  if (getTrades().importing) return { message: 'Your import review is already open.' }
+  try {
+    const files = await api.listImportFiles()
+    const offers = offersOf(files, getTrades().config.importing?.dismissed ?? [])
+    if (offers.length && !getTrades().importing) await importOffers(offers)
+  } catch {
+    // The file picker still works when Downloads isn't available.
+  }
+  const count = getTrades().importing?.files.length ?? 0
+  if (count)
+    return {
+      message: `Opened ${count} ${count === 1 ? 'export' : 'exports'} for review. Check the accounts and any missing pages before importing.`
+    }
+  if (!getTrades().importing) openImport()
+  return { message: 'Choose or drop your Tradesyncer Orders history CSV in Trades to review it.' }
+}

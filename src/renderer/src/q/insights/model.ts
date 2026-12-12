@@ -1,0 +1,612 @@
+/**
+ * Q reads the journal. It never writes a signal, a grade, or the model's guess back as a fact.
+ * One idea = one observation even when copied. Net, gross, R and missing values stay separate.
+ * No embeddings, account identifiers, raw paragraphs or attachments leave this module.
+ */
+import { entryNet, outcomeOf, planOf, realizedR } from '@shared/trades/math'
+import { hasTradeFacts, isCounted } from '@shared/trades/query'
+import { addDays, clockText, momentOf, periodRange } from '@shared/trades/time'
+import type { Entry, JournalConfig, ListItem, Outcome, Period } from '@shared/trades/types'
+import { moneyText, rText } from '@shared/trades/similar'
+
+export type Basis = 'net' | 'gross' | 'r'
+export type Range = Extract<Period['type'], 'all' | 'week' | 'month' | 'today' | 'last-month'> | 'last-week'
+export const ranges: Record<Range, string> = {
+  all: 'All time',
+  today: 'Today',
+  week: 'This week',
+  'last-week': 'Last week',
+  month: 'This month',
+  'last-month': 'Last month'
+}
+export const minimum = 10
+
+export interface Observation {
+  id: string
+  day: string
+  title: string
+  minute: number | null
+  start: number | null
+  end: number | null
+  outcome: Outcome | null
+  net: number | null
+  gross: number | null
+  r: number | null
+  accounts: number
+  fees?: number | null
+  size?: number | null
+  symbol?: string
+  tags: string[]
+  cues: string[]
+  mistakes: string[]
+  rules: string[]
+  setups: string[]
+  framed: string[]
+  fromFile: boolean
+}
+export interface Journal {
+  rows: Observation[]
+  runs: Set<string>
+  unit: 'money' | 'r'
+  today: string
+  zone: string
+  trackRules: boolean
+  scope: string
+  lists: Map<string, string>
+  indicators: Set<string>
+}
+const clean = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 80)
+const normalize = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+const unique = (names: string[]) => [...new Set(names.filter(Boolean))]
+const fromList = (items: ListItem[]) => new Map(items.map((item) => [item.id, clean(item.name)]))
+
+/** Recognize custom journal labels and aliases. Longer phrases win (inverse FVG vs FVG). */
+function vocabulary(config: JournalConfig) {
+  const words = new Map<string, string>()
+  for (const item of [...config.setups, ...config.confluences, ...config.mistakes, ...config.states]) {
+    for (const token of [item.name, ...item.aliases]) {
+      const key = normalize(token)
+      if (key.length >= 2) words.set(key, clean(item.name))
+    }
+  }
+  for (const key of ['MES', 'ES', 'MNQ', 'NQ']) words.set(key.toLowerCase(), key)
+  for (const side of ['long', 'short']) for (const suffix of ['', 's', 'ed']) words.set(side + suffix, side)
+  for (const min of [1, 2, 3, 5, 15, 30, 60, 240]) {
+    for (const spelling of [min + 'm', min + ' min', min + ' minute', min + ' minutes']) {
+      words.set(spelling, min >= 60 ? min / 60 + 'h' : min + 'm')
+    }
+  }
+  for (const hour of [1, 4]) words.set(hour + 'h', hour + 'h')
+  return words
+}
+export function cuesOf(text: string, vocabulary: Map<string, string>): string[] {
+  const words = normalize(text.slice(0, 1500)).split(' ')
+  const cues: string[] = []
+  for (let i = 0; i < words.length; i++) {
+    for (let n = Math.min(9, words.length - i); n > 0; n--) {
+      const tag = vocabulary.get(words.slice(i, i + n).join(' '))
+      if (!tag) continue
+      if (/^\d[mh]$|^\d\d[mh]$/.test(tag) && /^(after|for|last|first|within|over|wait|waited|held)$/.test(words[i - 1] ?? ''))
+        continue
+      const before = words.slice(Math.max(0, i - 3), i).join(' ')
+      if (
+        !/\b(no|not|without|never|didn t|lacked|missing)( a| an| the| see| get| have)?$/.test(before) &&
+        !(tag === 'long' && /^(time|term|wick|day|ago)$/.test(words[i + 1] ?? ''))
+      )
+        cues.push(tag)
+      i += n - 1
+      break
+    }
+  }
+  return unique(cues)
+}
+
+export function indexJournal(entries: readonly Entry[], config: JournalConfig, today: string, now = Infinity): Journal {
+  const rows: Observation[] = []
+  const runs = new Set<string>()
+  const setups = fromList(config.setups),
+    conf = fromList(config.confluences),
+    states = fromList(config.states),
+    mistakes = fromList(config.mistakes)
+  const zone = config.profile.timeZone
+  const trackRules = config.profile.trackRules === true
+  for (const entry of entries) {
+    const d = entry.data
+    if (!isCounted(entry) || d.day > today || (d.legs.length && d.legs.every((l) => l.status !== 'taken'))) continue
+    if (d.kind === 'run') {
+      runs.add(d.day)
+      continue
+    }
+    if (!hasTradeFacts(d)) continue
+    const minute = d.origins.entryMin?.from === 'default' ? null : d.entryMin
+    const endMinute = d.origins.exitMin?.from === 'default' ? null : d.exitMin
+    const timestamp = (minutes: number | null) => (minutes === null ? null : momentOf(d.day, minutes, zone))
+    const start = d.imported?.tIn ?? timestamp(minute)
+    const end = d.imported ? d.imported.tOut : timestamp(endMinute)
+    if ((start !== null && start > now) || (end !== null && end > now)) continue
+    const net = entryNet(d, { type: 'all' }, config)
+    const amount = net.known && !net.partial && Number.isSafeInteger(net.cents) ? net.cents : null
+    const result = outcomeOf(net.partial ? { ...d, legs: [] } : d, config.profile.breakevenBandR100)
+    // No provisional execution or words-only idea in retrospective matches or performance.
+    if ((d.imported && end === null) || (amount === null && result === null)) {
+      runs.add(d.day)
+      continue
+    }
+    const setup = d.setup && d.origins.setup?.from !== 'default' ? (setups.get(d.setup) ?? '') : ''
+    const instrument = d.origins.instrument?.from === 'default' ? '' : (d.instrument ?? '')
+    const side = d.origins.direction?.from === 'default' ? '' : (d.direction ?? '')
+    const confluences = d.confluences.filter((x) => x.origin?.from !== 'default').map((x) => conf.get(x.id) ?? '')
+    const errors = unique(d.mistakes.filter((x) => x.origin?.from !== 'default').map((x) => mistakes.get(x.id) ?? ''))
+    const mood = d.states.filter((x) => x.origin?.from !== 'default').map((x) => states.get(x.id) ?? '')
+    const status = trackRules ? planOf(d).status : 'none'
+    const strategy = unique([setup, ...confluences])
+    const periods = unique([
+      ...d.timeframes.filter((x) => x.origin?.from !== 'default').map((x) => x.id),
+      ...d.confluences.filter((x) => x.origin?.from !== 'default').map((x) => x.tf ?? '')
+    ])
+    const tags = unique([...strategy, ...errors, ...mood])
+    const taken = d.legs.filter((leg) => leg.status === 'taken')
+    const fees = taken.length && taken.every((l) => l.feesCents !== null) ? taken.reduce((sum, l) => sum + l.feesCents!, 0) : null
+    // Compare like contracts only. Adding more copies must never look like increasing size.
+    const sizes = taken.map((l) => l.contracts ?? (d.origins.contracts?.from === 'default' ? null : d.contracts))
+    const size =
+      instrument &&
+      taken.length &&
+      taken.every((l) => !l.instrument || l.instrument === instrument) &&
+      sizes.every((n) => n !== null && n === sizes[0])
+        ? sizes[0]
+        : null
+    const title = [instrument, side].filter(Boolean).join(' ') || 'Trade'
+    rows.push({
+      id: entry.id,
+      day: d.day,
+      minute,
+      start,
+      end,
+      title,
+      outcome: result,
+      accounts: net.accountResults,
+      symbol: instrument,
+      size,
+      fees,
+      net: net.beforeFees ? null : amount,
+      gross: net.beforeFees ? amount : null,
+      r:
+        d.r === null && (d.origins.stopDistance?.from === 'default' || d.origins.stopPrice?.from === 'default')
+          ? null
+          : realizedR(d),
+      cues: unique([instrument, side, ...tags, ...periods]),
+      tags,
+      mistakes: errors,
+      setups: strategy,
+      rules: status === 'none' ? [] : [status === 'broke' ? 'Rule broken' : 'Followed marked rules'],
+      framed: d.confluences.filter((c) => c.origin?.from !== 'default' && c.tf).map((c) => c.tf + ' ' + (conf.get(c.id) ?? '')),
+      fromFile: !!d.imported
+    })
+  }
+  rows.sort((a, b) => b.day.localeCompare(a.day) || (b.start ?? 0) - (a.start ?? 0) || a.id.localeCompare(b.id))
+  return {
+    rows,
+    runs,
+    unit: config.ui.lens.unit,
+    today,
+    zone,
+    trackRules,
+    scope: 'All accounts, including sim',
+    lists: vocabulary(config),
+    indicators: new Set(conf.values())
+  }
+}
+
+export type Totals = ReturnType<typeof totals>
+export function totals(rows: Observation[], basis: Basis) {
+  let wins = 0,
+    known = 0,
+    losses = 0,
+    measured = 0,
+    sum = 0
+  for (const row of rows) {
+    if (row.outcome !== null) known++
+    if (row.outcome === 'win') wins++
+    if (row.outcome === 'loss') losses++
+    if (row[basis] !== null) {
+      sum += row[basis]
+      measured++
+    }
+  }
+  const total = measured && Number.isSafeInteger(sum) ? sum : null
+  return { n: rows.length, known, wins, losses, measured, total, mean: total === null ? null : total / measured }
+}
+export const valueText = (n: number | null, basis: Basis) =>
+  n === null ? '—' : basis === 'r' ? rText(Math.round(n)) : moneyText(Math.round(n))
+export const basisText = (basis: Basis) => (basis === 'net' ? 'net' : basis === 'gross' ? 'before fees' : 'in R')
+export function tally(t: Totals, basis: Basis) {
+  const result =
+    t.total === null ? '' : ` · ${valueText(t.total, basis)} ${basisText(basis)}${t.measured < t.n ? ' on ' + t.measured : ''}`
+  return `${t.n} trade${t.n === 1 ? '' : 's'}${t.known ? ' · ' + t.wins + 'W ' + t.losses + 'L ' + (t.known - t.wins - t.losses) + ' flat' : ''}${result}`
+}
+export function rowResult(row: Observation, unit: Journal['unit']) {
+  if (unit === 'money') {
+    if (row.net !== null) return moneyText(row.net) + ' net'
+    if (row.gross !== null) return moneyText(row.gross) + ' before fees'
+  }
+  return row.r === null ? (row.outcome ?? 'No result') : rText(row.r)
+}
+function bucket(rows: Observation[], key: (t: Observation) => string[]) {
+  const map = new Map<string, Observation[]>()
+  for (const t of rows)
+    for (const label of key(t)) {
+      const list = map.get(label)
+      if (list) list.push(t)
+      else map.set(label, [t])
+    }
+  return map
+}
+export function selectPeriod(j: Journal, range: Range) {
+  const span = range === 'last-week' ? periodRange({ type: 'week' }, addDays(j.today, -7)) : periodRange({ type: range }, j.today)
+  return span ? j.rows.filter((x) => x.day >= span.from && x.day <= span.to) : j.rows
+}
+export function chooseBasis(j: Journal, rows: Observation[]): Basis {
+  return j.unit === 'r' ? 'r' : rows.some((x) => x.net !== null) ? 'net' : rows.some((x) => x.gross !== null) ? 'gross' : 'r'
+}
+export function breakdown(rows: Observation[], basis: Basis, dimension: 'hours' | 'mistakes' | 'setups' | 'rules' | 'days') {
+  const by = bucket(rows, (t) =>
+    dimension === 'hours'
+      ? t.minute === null
+        ? []
+        : [clockText(Math.floor(t.minute / 60) * 60)]
+      : dimension === 'days'
+        ? [t.day]
+        : t[dimension]
+  )
+  return Array.from(by, ([label, items]) => ({ label, items, ...totals(items, basis) })).sort((a, b) =>
+    dimension === 'hours' || dimension === 'days' ? a.label.localeCompare(b.label) : b.n - a.n || a.label.localeCompare(b.label)
+  )
+}
+export type Bucket = ReturnType<typeof breakdown>[number]
+
+/** A strict sensitivity check. Discard whole days with runs, unpriced / overlapping
+ * trades, tied fills, unknown fees, unknown close times, or one-sided data. Never use
+ * a subsequent outcome to decide whether the current trade would have been skipped. */
+export function replay(rows: Observation[], runs: Set<string>, basis: Basis) {
+  const skipped: Observation[] = []
+  let days = 0,
+    affected = 0,
+    excluded = 0,
+    actual = 0,
+    kept = 0,
+    passedWins = 0,
+    avoidedLosses = 0
+  const byDay = bucket(rows, (t) => [t.day])
+  for (const [day, items] of byDay) {
+    const chronological = items.slice().reverse()
+    if (
+      runs.has(day) ||
+      chronological.some(
+        (t, i) =>
+          t[basis] === null ||
+          t.start === null ||
+          t.end === null ||
+          !Number.isFinite(t.start) ||
+          !Number.isFinite(t.end) ||
+          t.end < t.start ||
+          (i > 0 && t.start <= (chronological[i - 1]!.end ?? Infinity))
+      )
+    ) {
+      excluded++
+      continue
+    }
+    days++
+    let losses = 0,
+      changed = false
+    for (const t of chronological) {
+      const amount = t[basis]!
+      actual += amount
+      if (losses >= 2) {
+        skipped.push(t)
+        if (amount > 0) passedWins++
+        if (amount < 0) avoidedLosses++
+        changed = true
+      } else {
+        kept += amount
+        losses = amount < 0 ? losses + 1 : 0
+      }
+    }
+    if (changed) affected++
+  }
+  if (!Number.isSafeInteger(actual) || !Number.isSafeInteger(kept) || !Number.isSafeInteger(kept - actual)) return null
+  return { days, affected, excluded, actual, kept, skipped, delta: kept - actual, passedWins, avoidedLosses }
+}
+
+export function analyze(j: Journal, range: Range = 'all', preferred?: Basis) {
+  const rows = selectPeriod(j, range)
+  const basis = j.unit === 'r' ? 'r' : (preferred ?? chooseBasis(j, rows))
+  const hours = breakdown(rows, basis, 'hours')
+  const ranked = hours.filter((h) => h.measured >= minimum && h.mean !== null).sort((a, b) => b.mean! - a.mean!)
+  const diverse = ranked.length >= 2 && ranked[0]!.mean !== ranked.at(-1)!.mean
+  const best = diverse ? ranked[0]! : null
+  const worst = diverse ? ranked.at(-1)! : null
+  const mistakes = breakdown(rows, basis, 'mistakes')
+  const setups = breakdown(rows, basis, 'setups')
+  const rules = breakdown(rows, basis, 'rules')
+  const figures = totals(rows, basis)
+  const scenario = replay(rows, j.runs, basis)
+  return { range, rows, basis, figures, hours, best, worst, mistakes, setups, rules, scenario }
+}
+export type Analysis = ReturnType<typeof analyze>
+
+export function findMatches(j: Journal, rows: Observation[], question: string) {
+  const cues = cuesOf(question, j.lists)
+  // A timeframe attached to a tag must describe *that* tag, not another indicator
+  // on the same chart. Free-standing timeframe words are kept as general cues.
+  const pairs: string[] = []
+  for (const phrase of question.matchAll(/\b(\d{1,3}(?:[hm]\b|[- ](?:min|minute|minutes)\b))\s+([\p{L}\d -]{2,80})/giu)) {
+    const tags = cuesOf(phrase[0], j.lists)
+    const tf = tags[0],
+      tag = tags[1]
+    if (
+      tf &&
+      /^\d+[mh]$/.test(tf) &&
+      tag &&
+      j.indicators.has(tag) &&
+      cues.includes(tf) &&
+      cues.includes(tag) &&
+      (j.lists.get(normalize(phrase[2]!.split(' ')[0]!)) === tag || normalize(phrase[2]!).startsWith(normalize(tag)))
+    )
+      pairs.push(tf + ' ' + tag)
+  }
+  const exact = cues.length
+    ? rows.filter((row) => cues.every((c) => row.cues.includes(c)) && pairs.every((pair) => row.framed.includes(pair)))
+    : []
+  const basis = chooseBasis(j, exact)
+  const figures = totals(exact, basis)
+  const badge = cues.join(' + ')
+  const title = !cues.length
+    ? 'What did you trade, long or short, and which setup did you see? Try “MES long IFVG”.'
+    : !exact.length
+      ? `I didn’t find a trade with results for ${badge}. Try one tag at a time or add tags in Trades.`
+      : `${badge} · ${tally(figures, basis)}. ${figures.n < minimum ? 'Too early to call it a pattern. ' : ''}I matched what you logged. I haven’t checked the charts.`
+  return { cues, items: exact, title, figures }
+}
+
+export function replayText(report: Analysis) {
+  const s = report.scenario
+  if (!s?.days)
+    return 'I need entry times, exit times and results for each trade. I skip days with missing details or overlapping trades.'
+  const format = (n: number) => valueText(n, report.basis)
+  return `Stopping after two losses in a row would have changed ${s.affected} of ${s.days} days. Your total would go from ${format(s.actual)} to ${format(s.kept)} ${basisText(report.basis)}, a change of ${format(s.delta)}. You’d miss ${s.passedWins} wins and avoid ${s.avoidedLosses} losses. Days left out · ${s.excluded}. Check for missing export pages.`
+}
+
+function bucketLine(b: Bucket, basis: Basis) {
+  return b.label + ' (' + tally(b, basis) + ')'
+}
+export function hoursText(report: Analysis, zone: string) {
+  const { best, worst, basis } = report
+  if (!best && report.hours.filter((h) => h.measured >= minimum && h.mean !== null).length >= 2)
+    return 'Every hour I could compare had the same average.'
+  const label = (h: Bucket) => h.label + ' · ' + valueText(h.mean, basis) + ' average across ' + h.measured + ' trades'
+  if (!best || !worst)
+    return `I can compare two hours once each has ${minimum} results. So far, ${report.hours.reduce((n, h) => n + h.measured, 0)} trades have both an entry time and a result ${basisText(basis)} (${zone}).`
+  return `Your best average ${basisText(basis)} was at ${label(best)}. Lowest at ${label(worst)}. Times in ${zone}. Check for changes in trade size or account count.`
+}
+const bestAverage = (buckets: Bucket[]) =>
+  buckets.filter((g) => g.measured >= minimum && g.mean !== null).sort((a, b) => b.mean! - a.mean!)[0]
+export function rangeOf(question: string): Range {
+  if (/\blast week\b/i.test(question)) return 'last-week'
+  if (/\blast month\b/i.test(question)) return 'last-month'
+  if (/\bthis month\b|\bmonthly\b/i.test(question)) return 'month'
+  if (/\bthis week\b|\bweekly\b/i.test(question)) return 'week'
+  if (/\btoday\b/i.test(question)) return 'today'
+  return 'all'
+}
+
+/** The “Coach me” control identifies a trade by journal date, time, and known fields.
+ * If two fills share a minute, ask before attributing behavior to one of them. */
+function teachingMoment(j: Journal, text: string) {
+  const when = /\bon (\d{4}-\d{2}-\d{2})(?: at (\d{2}:\d{2}))?/i.exec(text)
+  if (!when || !/review my|coach me|learn from/i.test(text)) return null
+  const cues = cuesOf(text, j.lists)
+  const candidates = j.rows.filter(
+    (row) =>
+      row.day === when[1] &&
+      (!when[2] || (row.minute !== null && clockText(row.minute) === when[2])) &&
+      cues.every((c) => row.cues.includes(c))
+  )
+  const t = candidates[0]
+  if (!t) return 'I couldn’t find a trade with a result at that time. Could you check the date and entry time?'
+  if (candidates.length > 1) return 'I found a few trades at that time. Which setup did you mean?'
+  const errors = t.mistakes.length ? 'You flagged ' + t.mistakes.join(', ') + '. ' : ''
+  const plan = t.rules.length ? 'Plan · ' + t.rules.join(', ') + '. ' : ''
+  const cuesText = t.setups.length ? 'Setup · ' + t.setups.join(', ') + '. ' : ''
+  const question = t.mistakes.length
+    ? 'What could you spot on the chart next time that would make you pause?'
+    : t.rules.includes('Rule broken')
+      ? 'You marked a broken rule. Which step did you skip?'
+      : t.setups.length
+        ? 'Hide the exit. At entry, what would have told you the setup was wrong?'
+        : 'What did you see when you entered? Add a tag to compare earlier trades.'
+  const preceding = j.rows.filter(
+    (x) => x.day < t.day || (x.day === t.day && x.end !== null && t.start !== null && x.end < t.start)
+  )
+  const peers = t.setups.length ? preceding.filter((x) => t.setups.every((tag) => x.setups.includes(tag))) : []
+  const basis = chooseBasis(j, peers)
+  const history = peers.length ? ' Earlier trades with all those tags · ' + tally(totals(peers, basis), basis) + '.' : ''
+  return t.title + ' · ' + t.day + ' · ' + rowResult(t, j.unit) + '. ' + cuesText + errors + plan + question + history
+}
+
+function lastLosses(today: Observation[], excluded: boolean) {
+  if (excluded || today.some((t) => t.end === null || t.outcome === null)) return 0
+  const byClose = [...today].sort((a, b) => b.end! - a.end!)
+  let n = 0
+  for (const [i, t] of byClose.entries()) {
+    if (t.end === byClose[i + 1]?.end) return 0
+    if (t.outcome !== 'loss') break
+    n++
+  }
+  return n
+}
+
+export function reportEvidence(j: Journal, question: string) {
+  const range = rangeOf(question)
+  const report = analyze(j, range)
+  const { basis, rows, mistakes, rules, setups } = report
+  const match = findMatches(j, rows, question)
+  const periodSummary = (period: Range) => {
+    const slice = selectPeriod(j, period)
+    const unit = chooseBasis(j, slice)
+    return `${ranges[period]} · ${tally(totals(slice, unit), unit)}`
+  }
+  const summary = j.rows.length ? periodSummary('all') : 'No results yet'
+  const weekly = periodSummary('week'),
+    monthly = periodSummary('month')
+  const today = selectPeriod(j, 'today')
+  const lossStreak = lastLosses(today, j.runs.has(j.today))
+  const freq = mistakes[0]
+  const explain = (b: Bucket) => bucketLine(b, basis)
+  const recurring = freq
+    ? `You flagged ${explain(freq)} most often. The tag alone can’t explain the result.`
+    : 'No mistakes tagged here. Which part of your plan was hardest to follow?'
+  const ruleText = j.trackRules
+    ? rules.length
+      ? rules.map(explain).join(' · ') + '. I counted only the rules you marked.'
+      : 'No rules marked here. Which rule did you check before entering?'
+    : 'Rule tracking is off in Journal setup.'
+  const reminder =
+    lossStreak >= 2
+      ? `Your last ${lossStreak} trades logged today were losses. Check your limit. What would tell you the next idea is wrong?`
+      : today.length >= 2 &&
+          !j.runs.has(j.today) &&
+          today.every((t) => t.start !== null) &&
+          today[0]!.start !== today[1]!.start &&
+          today[0]!.mistakes.length &&
+          today[0]!.mistakes.some((m) => today[1]!.mistakes.includes(m))
+        ? 'You tagged the same mistake twice in a row today. What would you change?'
+        : null
+  const top = bestAverage(setups)
+  const bestSetup = top
+    ? `Your highest average was ${valueText(top.mean, basis)} for ${explain(top)}. I compared tags with ${minimum}+ results. Trades can have several tags.`
+    : 'I need 10 results with the same tag to start comparing setups.'
+  const hours = hoursText(match.items.length ? analyze({ ...j, rows: match.items }, range) : report, j.zone)
+  const current = periodSummary(range)
+  const selected = match.cues.length ? match.figures : report.figures
+  const rate = selected.known
+    ? `You won ${selected.wins} of ${selected.known} trades with results (${((selected.wins * 100) / selected.known).toFixed(1)}%). That includes flat trades. ${selected.known < minimum ? 'Too early to call it a pattern.' : ''}`
+    : 'I need results for those trades to calculate your win rate.'
+  const replay = replayText(report)
+  const compare = /\b(?:compare|versus|vs|better|worse|more profitable|or)\b/i.test(question)
+  const symbols = match.cues.filter((t) => ['MES', 'MNQ', 'ES', 'NQ'].includes(t))
+  const axes = symbols.length > 1 ? symbols : match.cues.filter((t) => ['long', 'short'].includes(t))
+  const comparison =
+    compare && axes.length >= 2
+      ? axes
+          .map((axis) => {
+            const subset = rows.filter(
+              (t) => t.cues.includes(axis) && match.cues.every((c) => axes.includes(c) || t.cues.includes(c))
+            )
+            const stats = totals(subset, basis)
+            return (
+              axis +
+              ' · ' +
+              tally(stats, basis) +
+              (stats.measured >= minimum && stats.mean !== null
+                ? ' · ' + valueText(stats.mean, basis) + ' per trade with a result'
+                : ' · too few results to compare')
+            )
+          })
+          .join('\n')
+      : ''
+  const periodCompare =
+    compare && /\b(last|previous) week\b/i.test(question)
+      ? periodSummary('week') + '\n' + periodSummary('last-week')
+      : compare && /\b(last|previous) month\b/i.test(question)
+        ? periodSummary('month') + '\n' + periodSummary('last-month')
+        : ''
+
+  let local = current + '. ' + recurring
+  if (comparison) local = ranges[range] + ' · ' + basisText(basis) + '\n' + comparison
+  else if (periodCompare && !match.cues.length) local = periodCompare
+  else if (/\b(what if|stopped after|two losses|2 losses|replay)\b/i.test(question))
+    local = 'I replayed all your logged trades for these dates. ' + current + '. ' + replay
+  else if (
+    /\b(best hour|worst hour|time|times|hours?|profitable hour|when do i|when am i)\b/i.test(question) &&
+    (!match.cues.length || match.items.length)
+  )
+    local = (match.items.length ? match.title : current) + '. ' + hours
+  else if (/\b(win rate|winrate|win percentage|winning percentage|how often)\b/i.test(question))
+    local = (match.cues.length ? ranges[range] + ' · ' + match.title : current + '.') + ' ' + rate
+  else if (match.cues.length) local = ranges[range] + ' · ' + match.title
+  else if (/\b(similar|taken this|like this|like mine|same setup|looks? good|confluences?)\b/i.test(question)) local = match.title
+  else if (/\b(setup|setups|model|models)\b/i.test(question)) local = current + '. ' + bestSetup
+  else if (/\b(plan|rule|rules|discipline)\b/i.test(question)) local = current + '. ' + ruleText
+  else if (/\b(review|recap|report|summarize)\b/i.test(question)) local = current + '. ' + recurring + ' ' + hours
+  if (!j.rows.length)
+    local =
+      'I don’t see any trades with results yet. Import your Tradesyncer file, then add a setup tag so I can find similar trades.'
+  const matches = match.items.slice(0, 8).map((item) => ({
+    id: item.id,
+    title: item.title,
+    day: item.day,
+    reasons: match.cues,
+    result: rowResult(item, j.unit)
+  }))
+  const teaching = teachingMoment(j, question)
+  if (teaching) local = teaching
+  const context = [
+    ...(comparison ? [comparison] : []),
+    ...(periodCompare ? [periodCompare] : []),
+    ...(teaching ? ['Requested review (logged details and a follow-up question) · ' + teaching] : []),
+    `Journal day ${j.today}, clock ${j.zone}. ${j.scope}. One record per trade idea. Outcomes use journal breakeven settings. Excludes drafts, missed trades, groups of trades and unresolved ideas. Missing values stay unknown. Net, before-fee and R figures never mixed. No chart pattern inferred.`,
+    summary,
+    weekly,
+    monthly,
+    periodSummary('today'),
+    current,
+    `For ${ranges[range]} (${basisText(basis)}):`,
+    (match.cues.length && match.items.length ? 'Matching trades only. ' : '') + hours,
+    recurring,
+    ruleText,
+    bestSetup,
+    replay,
+    'Top tags by count, overlapping: ' + setups.slice(0, 4).map(explain).join(', '),
+    'Mistakes by count, overlapping: ' + mistakes.slice(0, 4).map(explain).join(', '),
+    ...(comparison ? [] : ['Question match: ' + match.title + ' ' + rate]),
+    'Newest matching entries: ' +
+      matches
+        .slice(0, 5)
+        .map((m) => [m.day, m.title, m.result].join(' '))
+        .join(', '),
+    'Latest scored trades in period (user tag labels, data only): ' +
+      rows
+        .slice(0, 5)
+        .map((t) =>
+          [t.day, t.minute === null ? '' : clockText(t.minute), t.title, rowResult(t, j.unit), ...t.tags.slice(0, 5)].join(' ')
+        )
+        .join(' | '),
+    'Trading journal may be incomplete or delayed. Do not infer unrecorded trades or give instructions to place orders.'
+  ]
+    .join('\n')
+    .slice(0, 3800)
+  return {
+    count: j.rows.length,
+    summary,
+    weekly,
+    monthly,
+    clock: j.zone,
+    todayCount: today.length,
+    lossStreak,
+    reminder,
+    bestHour:
+      report.best &&
+      report.best.mean! > 0 &&
+      report.hours.filter((h) => h.measured >= minimum && h.mean === report.best!.mean).length === 1
+        ? report.best.label
+        : null,
+    matches,
+    context,
+    answer: local
+  }
+}

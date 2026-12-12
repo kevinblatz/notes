@@ -328,13 +328,10 @@ test('a draft survives another window taking focus, and the notes window never g
   expect((await storedNotes(app)).map((n) => n.plainText)).toEqual(['alpha Xbeta'])
 })
 
-test('a second launch exits by itself and leaves the one existing window', async () => {
-  const { app, dataDir } = await start()
-  await toggle(app)
-  expect(await isVisible(app)).toBe(false)
+async function launchAgain(dataDir: string, ...arguments_: string[]): Promise<void> {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const electronPath = require('electron') as unknown as string
-  const child = spawn(electronPath, [process.env.TRADING_NOTES_E2E_ENTRY ?? ROOT, '--no-sandbox'], {
+  const child = spawn(electronPath, [process.env.TRADING_NOTES_E2E_ENTRY ?? ROOT, '--no-sandbox', ...arguments_], {
     cwd: ROOT,
     env: { ...process.env, TRADING_NOTES_TEST: '1', TRADING_NOTES_DATA_DIR: dataDir },
     stdio: 'ignore'
@@ -350,9 +347,24 @@ test('a second launch exits by itself and leaves the one existing window', async
     })
   })
   expect(exited, 'second instance exited on its own').toBe(true)
+}
+
+test('a second launch exits by itself and leaves the one existing window', async () => {
+  const { app, page, dataDir } = await start()
+  await toggle(app)
+  expect(await isVisible(app)).toBe(false)
+  await launchAgain(dataDir)
   expect(await windowCount(app)).toBe(1)
-  // Launching again is a request for the notes: the existing window comes back.
   await expect.poll(() => isVisible(app)).toBe(true)
+  // The Q shortcut redirects the same process and flushes an open note first.
+  await openDraft(page, 'Keep this note when Q opens')
+  await launchAgain(dataDir, '--q')
+  await expect(page.getByTestId('q-root')).toBeVisible()
+  expect(await windowCount(app)).toBe(1)
+  expect((await storedNotes(app)).map(n => n.plainText)).toEqual(['Keep this note when Q opens'])
+  await launchAgain(dataDir)
+  await expect(page.getByTestId('tab-notes')).toHaveAttribute('aria-selected', 'true')
+  expect(await windowCount(app)).toBe(1)
 })
 
 test('quitting while typing keeps the text', async () => {

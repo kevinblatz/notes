@@ -3,6 +3,7 @@
  *   npm run icons
  * Runs inside Electron (no extra tooling needed) and writes:
  *   build/icon.ico, build/icon.png          application / installer icon
+ *   resources/q.ico                        Q launcher icon
  *   resources/tray.ico, resources/tray.png  notification-area icon
  * The generated files are committed, so a normal build never needs this script.
  */
@@ -19,6 +20,13 @@ const svg = (detail) => `
   <rect x="15" y="${detail ? 19 : 17}" width="22" height="${detail ? 5 : 7}" rx="2.5" fill="#6cb4ae"/>
   <rect x="15" y="${detail ? 30 : 29}" width="34" height="${detail ? 5 : 7}" rx="2.5" fill="#ece6da"/>
   <rect x="15" y="${detail ? 41 : 41}" width="27" height="${detail ? 5 : 7}" rx="2.5" fill="#ece6da" opacity="${detail ? 0.55 : 0.7}"/>
+</svg>`
+
+const qSvg = () => `
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="#0b141c" stroke="#253945" stroke-width="1.8"/>
+  <circle cx="30.5" cy="30.5" r="16.5" fill="none" stroke="#77e4c2" stroke-width="5"/>
+  <path d="M36 36 50 50" fill="none" stroke="#77e4c2" stroke-width="5.2" stroke-linecap="round"/>
 </svg>`
 
 function icoFromImages(images) {
@@ -72,9 +80,9 @@ app.disableHardwareAcceleration()
 app.whenReady().then(async () => {
   const win = new BrowserWindow({ show: false, webPreferences: { offscreen: true } })
   await win.loadURL('data:text/html,<canvas id="c"></canvas>')
-  const render = (size) =>
+  const render = (size, draw) =>
     win.webContents.executeJavaScript(`(async () => {
-      const svg = ${JSON.stringify(svg(true))}, small = ${JSON.stringify(svg(false))}
+      const svg = ${JSON.stringify(draw(true))}, small = ${JSON.stringify(draw(false))}
       const img = new Image()
       img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(${size} <= 24 ? small : svg)
       await img.decode()
@@ -83,10 +91,10 @@ app.whenReady().then(async () => {
       return { rgba: Array.from(ctx.getImageData(0, 0, ${size}, ${size}).data), png: c.toDataURL('image/png').split(',')[1] }
     })()`)
 
-  const make = async (sizes) => {
+  const make = async (sizes, draw = svg) => {
     const out = []
     for (const size of sizes) {
-      const { rgba, png } = await render(size)
+      const { rgba, png } = await render(size, draw)
       out.push({ size, rgba: Uint8Array.from(rgba), png: Buffer.from(png, 'base64') })
     }
     return out
@@ -102,6 +110,7 @@ app.whenReady().then(async () => {
   fs.writeFileSync(path.join(root, 'build/icon.ico'), icoFromImages(appImages))
   fs.writeFileSync(path.join(root, 'build/icon.png'), big.png)
   fs.writeFileSync(path.join(root, 'resources/icon.png'), appImages[appImages.length - 1].png)
+  fs.writeFileSync(path.join(root, 'resources/q.ico'), icoFromImages(await make([16, 20, 24, 32, 40, 48, 64, 128, 256], qSvg)))
   fs.writeFileSync(path.join(root, 'resources/tray.ico'), icoFromImages(trayImages))
   fs.writeFileSync(path.join(root, 'resources/tray.png'), tray32.png)
   console.log('icons written')
