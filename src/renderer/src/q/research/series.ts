@@ -39,7 +39,7 @@ export function cadence(bars: CandleBar[]) {
   }
   const interval = Array.from(gaps).sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0]
   if (interval && interval > 3600000)
-    throw new Error('Load source candles from one second to one hour. Switch to higher timeframes in Time Machine.')
+    throw new Error('Load source candles from one second to one hour.')
   if (!interval || [...gaps.keys()].some((x) => x < interval || (x % interval && x < 86400000)))
     throw new Error('Multiple intervals detected. Import one timeframe at a time.')
   return interval

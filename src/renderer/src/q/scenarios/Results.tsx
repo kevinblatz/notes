@@ -1,5 +1,5 @@
 import { useState, type PointerEvent } from 'react'
-import { ArrowUpRight, ChevronRight, Eye, Film, History, LockKeyhole, NotebookPen } from 'lucide-react'
+import { ArrowUpRight, ChevronRight, Eye, Film, LockKeyhole, NotebookPen } from 'lucide-react'
 import { ctMinutes } from '@shared/bias/clock'
 import { clockText } from '@shared/trades/time'
 import { openEntry } from '../../trades/actions'
@@ -87,7 +87,7 @@ function Lines({ report, fmt }: { report: Summary; fmt: (n: number) => string })
 function TradeActions({ row, view }: { row: Case; view: Display }) {
   const {
     basis,
-    navigation: { onReplay, onPractice, openTrades }
+    navigation: { onReplay, openTrades }
   } = view
   return (
     <article className="qx-row-detail">
@@ -117,12 +117,6 @@ function TradeActions({ row, view }: { row: Case; view: Display }) {
           <button className="qb-link" onClick={() => onReplay(row.id)}>
             <Film size={13} />
             Replay
-          </button>
-        )}
-        {onPractice && (
-          <button className="qb-link" onClick={() => onPractice(row.id)}>
-            <History size={13} />
-            Practice
           </button>
         )}
       </div>

@@ -4,7 +4,9 @@
  * No embeddings, account identifiers, raw paragraphs or attachments leave this module.
  */
 import { momentsOf } from '@shared/trades/import/entry'
-import { entryNet, outcomeOf, planOf, realizedR } from '@shared/trades/math'
+import { CT } from '@shared/bias/clock'
+import { timeFilters, inTimeFilter } from './timeFilters'
+import { entryNet, legNet, outcomeOf, planOf, realizedR } from '@shared/trades/math'
 import { hasTradeFacts, isCounted } from '@shared/trades/query'
 import { addDays, clockText, momentOf, periodRange, journalClock, tradingDayAt } from '@shared/trades/time'
 import type { Entry, JournalConfig, ListItem, Outcome, Period } from '@shared/trades/types'
@@ -34,6 +36,7 @@ export interface Observation {
   gross: number | null
   r: number | null
   accounts: number
+  mixedFees?: boolean
   fees?: number | null
   size?: number | null
   symbol?: string
@@ -141,10 +144,14 @@ export function indexJournal(
     if (!hasTradeFacts(d)) continue
     if ((start !== null && start > now) || (end !== null && end > now)) continue
     const net = entryNet(d, { type: 'all' }, config)
-    const amount = net.known && !net.partial && Number.isSafeInteger(net.cents) ? net.cents : null
-    const result = outcomeOf(net.partial ? { ...d, legs: [] } : d, config.profile.breakevenBandR100)
+    // entryNet.beforeFees means at least one copy is gross. Preserve the
+    // trade for coverage counts while excluding mixed amounts and signs.
+    const mixed = net.beforeFees && d.legs.some((leg) => legNet(leg, d)?.beforeFees === false)
+    const incomplete = net.partial || mixed || !Number.isSafeInteger(net.cents)
+    const amount = net.known && !incomplete ? net.cents : null
+    const result = outcomeOf(incomplete ? { ...d, legs: [] } : d, config.profile.breakevenBandR100)
     // No provisional execution or words-only idea in retrospective matches or performance.
-    if ((d.imported && end === null) || (amount === null && result === null)) {
+    if ((d.imported && end === null) || (!mixed && amount === null && result === null)) {
       runs.add(day)
       continue
     }
@@ -182,6 +189,7 @@ export function indexJournal(
       title,
       outcome: result,
       accounts: net.accountResults,
+      ...(mixed ? { mixedFees: true } : {}),
       symbol: instrument,
       size,
       fees,
@@ -351,7 +359,62 @@ export function analyze(j: Journal, range: Range = 'all', preferred?: Basis) {
 }
 export type Analysis = ReturnType<typeof analyze>
 
+function timedMatches(j: Journal, rows: Observation[], question: string) {
+  const window = timeFilters(question, j)
+  if (!window) return
+  if ('problem' in window) {
+    const basis: Basis = j.unit === 'r' ? 'r' : 'net'
+    return {
+      timedStats: true,
+      cues: [] as string[],
+      items: [] as Observation[],
+      title: window.problem,
+      figures: totals([], basis),
+      basis
+    }
+  }
+  const items = rows.filter((row) => inTimeFilter(j, row, window))
+  const basis = window.basis ?? chooseBasis(j, items)
+  const figures = totals(items, basis)
+  const { n, known, wins, losses, total, measured, mean } = figures
+  const filter = ['Entries ' + window.label, ...window.cues, j.scope].join(' · ')
+  const sample = known < minimum ? 'Small sample. Treat these as examples.' : ''
+  const rate = known
+    ? `You won ${wins} of ${known} trades with results (${((100 * wins) / known).toFixed(1)}%). ${losses} lost, ${known - wins - losses} flat.`
+    : 'No known outcomes for a win rate.'
+  const feeRows = window.fees ? items.filter((row) => row.net !== null && Number.isSafeInteger(row.fees)) : []
+  const fees = feeRows.reduce((acc, row) => acc + row.fees!, 0)
+  const amounts = window.fees
+    ? feeRows.length && Number.isSafeInteger(fees)
+      ? valueText(-fees, 'net') + ' in fees on ' + feeRows.length + ' of ' + n + ' trades with complete fees.'
+      : 'No complete fee records in this group.'
+    : total === null
+      ? 'No complete results ' + basisText(basis) + ' in this group.'
+      : valueText(total, basis) +
+        ' ' +
+        basisText(basis) +
+        ' on ' +
+        measured +
+        ' of ' +
+        n +
+        ' trades · ' +
+        valueText(mean, basis) +
+        ' average.'
+  const title = [
+    filter,
+    n
+      ? [rate, amounts, sample].filter(Boolean).join(' ')
+      : 'I didn’t find a scored trade with a known entry time matching every filter.',
+    window.tagged ? 'I used your recorded labels. They can’t verify a chart pattern or the order of events.' : ''
+  ]
+    .filter(Boolean)
+    .join('\n')
+  return { timedStats: true, cues: [window.label, ...window.cues], items, title, figures, basis }
+}
+
 export function findMatches(j: Journal, rows: Observation[], question: string) {
+  const timed = timedMatches(j, rows, question)
+  if (timed) return timed
   const cues = cuesOf(question, j.lists)
   // A timeframe attached to a tag must describe *that* tag, not another indicator
   // on the same chart. Free-standing timeframe words are kept as general cues.
@@ -382,7 +445,7 @@ export function findMatches(j: Journal, rows: Observation[], question: string) {
     : !exact.length
       ? `I didn’t find a trade with results for ${badge}. Try one tag at a time or add tags in Trades.`
       : `${badge} · ${tally(figures, basis)}. ${figures.n < minimum ? 'Too early to call it a pattern. ' : ''}I matched what you logged. I haven’t checked the charts.`
-  return { cues, items: exact, title, figures }
+  return { timedStats: false, cues, items: exact, title, figures, basis }
 }
 
 export function replayText(report: Analysis) {
@@ -424,17 +487,21 @@ export function rangeOf(question: string): Range {
 
 /** The “Coach me” control identifies a trade by journal date, time, and known fields.
  * If two fills share a minute, ask before attributing behavior to one of them. */
-function teachingMoment(j: Journal, text: string) {
+export function teachingMoment(j: Journal, text: string, entryId?: string) {
   const when = /\bon (\d{4}-\d{2}-\d{2})(?: at (\d{2}:\d{2}))?/i.exec(text)
   if (!when || !/review my|coach me|learn from/i.test(text)) return null
   const cues = cuesOf(text, j.lists)
-  const candidates = j.rows.filter(
-    (row) =>
-      row.day === when[1] &&
-      (!when[2] || (row.minute !== null && clockText(row.minute) === when[2])) &&
-      cues.every((c) => row.cues.includes(c))
-  )
+  const candidates = entryId
+    ? j.rows.filter((row) => row.id === entryId)
+    : j.rows.filter(
+        (row) =>
+          row.day === when[1] &&
+          (!when[2] || (row.minute !== null && clockText(row.minute) === when[2])) &&
+          cues.every((c) => row.cues.includes(c))
+      )
   const t = candidates[0]
+  if (!t && entryId)
+    return 'This trade has no confirmed result available. Check its fill and exit in Trades before reviewing performance.'
   if (!t) return 'I couldn’t find a trade with a result at that time. Could you check the date and entry time?'
   if (candidates.length > 1) return 'I found a few trades at that time. Which setup did you mean?'
   const errors = t.mistakes.length ? 'You flagged ' + t.mistakes.join(', ') + '. ' : ''
@@ -470,6 +537,37 @@ function lastLosses(today: Observation[], excluded: boolean) {
 
 export function reportEvidence(j: Journal, question: string) {
   const range = rangeOf(question)
+  const timed = question.trim() ? timedMatches(j, selectPeriod(j, range), question) : undefined
+  if (timed) {
+    // Every exposed field is scoped. Empty or unsupported filters must never
+    // carry an unrelated global figure or a summary into Q's history.
+    const answer = ranges[range] + ' · ' + timed.title
+    const matches = timed.items.slice(0, 8).map((t) => ({
+      id: t.id,
+      title: t.title,
+      day: t.day,
+      reasons: timed.cues,
+      result:
+        t[timed.basis] === null
+          ? (t.outcome ?? 'No result')
+          : valueText(t[timed.basis], timed.basis) + ' ' + basisText(timed.basis)
+    }))
+    return {
+      timedStats: true,
+      count: timed.items.length,
+      summary: answer,
+      weekly: '',
+      monthly: '',
+      clock: CT,
+      todayCount: timed.items.filter((t) => t.day === j.today).length,
+      lossStreak: 0,
+      reminder: null,
+      bestHour: null,
+      matches,
+      context: answer,
+      answer
+    }
+  }
   const report = analyze(j, range)
   const { basis, rows, mistakes, rules, setups } = report
   const match = findMatches(j, rows, question)
@@ -611,6 +709,7 @@ export function reportEvidence(j: Journal, question: string) {
     .join('\n')
     .slice(0, 3800)
   return {
+    timedStats: false,
     count: j.rows.length,
     summary,
     weekly,

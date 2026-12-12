@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { protocol } from 'electron'
 import { isValidId } from '@shared/content'
+import { TRADE_VIDEO_SCHEME } from '@shared/qTradeVideo'
 import { ATTACHMENT_SCHEME } from '@shared/types'
 import type { Library } from './store/library'
 
@@ -16,6 +17,7 @@ const MIME: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg'
 /** Must run before the app is ready. */
 export function registerAttachmentScheme(): void {
   protocol.registerSchemesAsPrivileged([
+    { scheme: TRADE_VIDEO_SCHEME, privileges: { standard: true, secure: true, stream: true } },
     { scheme: ATTACHMENT_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }
   ])
 }

@@ -316,9 +316,29 @@ export function Player({ clip, zone, at: initial }: { clip: Clip; zone: string; 
         </small>
       )}
       {missing > 0 && (
-        <p className="qt-warning">
-          {duration(missing)} missing across {gaps.length} gap{gaps.length === 1 ? '' : 's'}. Stripes mark unavailable footage.
-        </p>
+        <details className="qt-warning qt-gaps">
+          <summary>
+            {duration(missing)} missing across {gaps.length} gap{gaps.length === 1 ? '' : 's'}. Stripes mark unavailable footage.
+          </summary>
+          <p>
+            Q can only replay saved video. Starting late, stopping early or interrupting the recorder can leave gaps. A trade
+            export supplies times only.
+          </p>
+          <ul>
+            {gaps.map((gap) => (
+              <li key={gap.start}>
+                <time>
+                  {clock(gap.start, zone)}–{clock(gap.end, zone)}
+                </time>
+                {gap.end < clip.end && (
+                  <button className="qt-link" onClick={() => jump(gap.end)}>
+                    Jump past gap
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       {clip.pieces.some((p) => p.segment.recovered) && (
         <p className="qt-warning">Includes an interrupted recording. Its final frames may be missing.</p>

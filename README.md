@@ -2,13 +2,28 @@
 
 A Windows notepad and trade journal that stays beside your chart. **Notes**, **Trades**, **News**
 and [**Q**](docs/Q.md) share one window. Your library is local. News reads public feeds, and
-Q opens study links in your browser on request. The assistant works with no cloud account.
+Q opens external study links on request. The assistant works with no cloud account.
 Optional AI, transcription and speech can send prompts, attachments, selected context or audio to
 your chosen provider. Review the [Q privacy and backup notes](docs/Q.md) before connecting one.
 
-## Trading lab
+## Review a trade in 0.8.1
 
-Open **Q → Lab** for synchronized Chicago-time charts, blind entry practice, local setup comparisons, silent TradingView window replay, rule simulations and behavior history. [See the charts and get started](docs/LAB.md). All five tools work without a paid API key. Recording requires choosing a window each time the app starts.
+Open a saved trade in **Trades** to add notes and pictures, check your execution, watch
+available footage and compare similar setups. Mark pre-entry photos **Before** so Q can
+use them automatically. **Add video** links a local file without copying or cutting it.
+
+**Opening TradingView alone never starts recording.** Each time you launch Trading Notes,
+go to **Q → Lab → Session replay → Choose chart**, then choose **Record now** or enable the
+schedule. The recorder saves the entire selected window silently, including time you spend
+watching without trading. Stop it in the app or from the tray. Import your Tradesyncer
+fills to match video by time. Use **Get charts from replay** to review and save pictures from
+one minute before entry, at entry and at exit. Q cannot infer fills from video.
+
+Q and Session replay default to **Chicago time (CT)**. The [Trading lab guide](docs/LAB.md)
+covers setup comparisons, What if, Behavior, storage limits and cleanup. These tools need
+no paid API key. For random practice in TradingView, open **Bar Replay → Random bar**
+on the chart and press **Play**. [TradingView's instructions](https://www.tradingview.com/support/solutions/43000712747-bar-replay-how-and-why-to-test-a-strategy-in-the-past/)
+explain replay controls. Intraday practice requires a qualifying TradingView plan.
 
 ## Talk to Q
 
@@ -379,8 +394,9 @@ Good to know:
   takes back a write-up that was placed.
 - Your words never change a number that came from the file, and a word like "worked" never turns
   a trade whose numbers lost into a win.
-- The journal runs on your computer's clock (the time on your chart). Sessions and killzones keep
-  their New York hours. A journal started on New York time asks once whether to switch.
+- Check **Journal setup → You → My clock** before entering times. Your journal can have a
+  different clock from Q or the chart. In Chicago, the US cash open is 8:30 AM CT and the
+  index futures session rolls at 5 PM CT. Imported fills keep their original timestamps.
 - Looking in Downloads means reading the first line of `.csv` files from the last two days on
   this computer, to see whether one is an export. Nothing leaves the computer.
 
@@ -413,6 +429,12 @@ numbers). Click any number to change it. Under it: **Name this trade** (a few wo
 **More** for state of mind and mistakes, and **What I wrote** with the key words marked: click a
 marked word to see how the trades with it did, and **Show them**. **S** stars the trade; **‹ ›**
 (**Alt + ← / →**) step through the day.
+
+For a [saved trade review](docs/LAB.md#review-a-saved-trade), add a chart picture and mark
+it **Before** only when it shows what you could see before entry. Record confidence, feeling,
+entry and exit timing under **Trade check-in**. **Watch replay** opens matching footage when
+available. **Similar setups** compares saved trades automatically. Use **Trade videos → Add
+video** for an existing recording. Keep the original file in place.
 
 **Trades** lists every trade by day, each day with its money. Your tags sit above the list as
 chips: pick several (say "London sweep", "IFVG" and "CISD") to see only the trades that have all of
@@ -627,7 +649,8 @@ TradingView chart is the real one: take entries, stops and exact levels from it.
 
 ## Backup and import
 
-Gear, then **Backup and import**.
+Gear, then **Backup and import**. Keep a [separate backup of the Lab data](docs/LAB.md#data-and-backup),
+recording folder and original linked videos. A journal backup cannot restore those videos.
 
 - **Export backup** writes one `.tnbackup` file containing every note (including Trash), every
   screenshot at full resolution, your arrangement, pins and settings. Keep a copy somewhere

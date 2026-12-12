@@ -82,7 +82,7 @@
   border: 1px solid #c5e7dd;
   transition: box-shadow 0.15s ease;
 }
-.qlab .lab-tile.practice {
+.qlab .lab-tile.compare {
   background: linear-gradient(112deg, #e2edfc, #f1f6fa);
   border-color: #cfdef1;
   color: #1c4165;

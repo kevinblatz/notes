@@ -116,7 +116,7 @@ export default function PriceLibrary({
       propose('News · Yahoo Finance · delayed', [{ symbol, bars, intervalMs: 60000 }])
     })
   }
-  const dest = returnTo === 'home' ? 'machine' : returnTo
+  const dest = returnTo
   return (
     <div className="qlab">
       <button className="qb-link" onClick={onBack} disabled={!!busy}>
@@ -129,7 +129,7 @@ export default function PriceLibrary({
         </div>
         <Database size={24} />
       </div>
-      <p>One active set powers practice, price comparisons and simulations. Order exports belong in Trades.</p>
+      <p>These candles feed Similar setups, Behavior and What if. Import orders in Trades.</p>
       <fieldset disabled={!!busy} className="lab-section">
         <h2>
           <Newspaper size={18} /> Recent futures

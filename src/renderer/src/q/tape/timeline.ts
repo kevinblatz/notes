@@ -135,6 +135,25 @@ export function clipFor(plan: Plan, sorted: readonly ReplaySegment[]): Clip {
 export function findPiece(pieces: readonly Piece[], at: number) {
   return pieces.findIndex((p) => p.start <= at && p.end > at)
 }
+// Describe available recording times separately from trade outcomes. A partial
+// match in the lead-in or follow-through does not imply the fill is visible.
+export function coverageText(clip: Clip) {
+  if (!clip.pieces.length) return 'No saved recording overlaps this time.'
+  const ms = clip.pieces.reduce((n, p) => n + p.end - p.start, 0)
+  const available = (ms < 1000 ? ms + ' ms' : duration(ms)) + ' of video'
+  const parts = [available]
+  if (clip.entryAt != null) {
+    const entry = findPiece(clip.pieces, clip.entryAt) !== -1
+    const exit = clip.exitAt != null ? findPiece(clip.pieces, clip.exitAt) !== -1 : undefined
+    if (exit === undefined) parts.push(entry ? 'entry covered' : 'entry missing', 'no exit time')
+    else
+      parts.push(entry ? (exit ? 'entry and exit covered' : 'exit missing') : exit ? 'entry missing' : 'entry and exit missing')
+    if (clip.basis === 'journal') parts.push('journal time')
+  } else if (clip.basis === 'bookmark') parts.push('near note time')
+  if (clip.gaps.some((g) => g.end - g.start > 500)) parts.push('gaps')
+  if (clip.pieces.some((p) => p.segment.recovered)) parts.push('interrupted recording')
+  return parts.join(' · ')
+}
 // Imported fills are read-only session markers. Keep these separate from
 // conversational notes, particularly when the trader said "in" before a fill.
 export function sessionMarkers(plans: readonly Plan[], notes: readonly Mark[]): Mark[] {

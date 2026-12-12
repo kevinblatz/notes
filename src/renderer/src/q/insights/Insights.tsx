@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ArrowLeft, ArrowUpRight, ChevronDown, Clock3, Import, Search, Sparkles } from 'lucide-react'
 import { clockText } from '@shared/trades/time'
-import { ensureJournalLoaded, openEntry } from '../../trades/actions'
+import { ensureJournalLoaded, openEntry, openImport } from '../../trades/actions'
 import { useJournal } from './evidence'
 import {
   analyze,
@@ -251,9 +251,15 @@ export default function Insights({ query = '', onAsk, onBack, openTrades }: Prop
   const { journal, loaded, error } = useJournal()
   const [period, setPeriod] = useState<Range>(() => rangeOf(query))
   const [selected, setSelected] = useState<Basis | undefined>()
-  const [input, setInput] = useState(() => (cuesOf(query, journal.lists).length ? query : ''))
-  const report = useMemo(() => analyze(journal, period, selected), [journal, period, selected])
-  const match = useMemo(() => findMatches(journal, report.rows, input), [journal, report.rows, input])
+  const [input, setInput] = useState(() =>
+    cuesOf(query, journal.lists).length || findMatches(journal, [], query).timedStats ? query : ''
+  )
+  const all = useMemo(() => analyze(journal, period, selected), [journal, period, selected])
+  const match = useMemo(() => findMatches(journal, all.rows, input), [journal, all.rows, input])
+  const report = useMemo(
+    () => (match.timedStats ? analyze({ ...journal, rows: match.items }, period, selected) : all),
+    [match, journal, period, selected, all]
+  )
   const src = { unit: journal.unit, openTrades, onAsk }
   return (
     <section className="qi" aria-label="Q journal insights">
@@ -306,7 +312,14 @@ export default function Insights({ query = '', onAsk, onBack, openTrades }: Prop
           <Clock3 size={26} aria-hidden />
           <h3>Start with one trading day</h3>
           <p>Import your Tradesyncer file to see results by hour, find similar setups and review trades after a loss.</p>
-          <button type="button" className="qi-link" onClick={openTrades}>
+          <button
+            type="button"
+            className="qi-link"
+            onClick={() => {
+              openImport()
+              openTrades()
+            }}
+          >
             <Import size={15} aria-hidden /> Open Trades to import
           </button>
           <small>I count single trades with a result. Drafts, missed trades and trades logged as a group stay out.</small>
@@ -331,20 +344,24 @@ export default function Insights({ query = '', onAsk, onBack, openTrades }: Prop
               {match.items.length ? <TradeList items={match.items} {...src} /> : null}
             </div>
           ) : null}
-          <div className="qi-box">
-            {report.rows.length ? (
-              <Readout query={query} report={report} src={src} zone={journal.zone} trackRules={journal.trackRules} />
-            ) : (
-              <>
-                <p>I couldn’t find any trades with results for these dates.</p>
-                <button type="button" className="qi-link" onClick={() => setPeriod('all')}>
-                  See all dates
-                </button>
-              </>
-            )}
-          </div>
-          {report.rows.length > 0 && <Scenarios journal={journal} period={period} basis={report.basis} query={query} />}
-          {report.rows.length > 0 ? (
+          {(!match.timedStats || report.rows.length > 0) && (
+            <div className="qi-box">
+              {report.rows.length ? (
+                <Readout query={query} report={report} src={src} zone={journal.zone} trackRules={journal.trackRules} />
+              ) : (
+                <>
+                  <p>I couldn’t find any trades with results for these dates.</p>
+                  <button type="button" className="qi-link" onClick={() => setPeriod('all')}>
+                    See all dates
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+          {!match.timedStats && report.rows.length > 0 && (
+            <Scenarios journal={journal} period={period} basis={report.basis} query={query} />
+          )}
+          {!match.timedStats && report.rows.length > 0 ? (
             <Patterns
               key={period + report.basis + query}
               journal={journal}

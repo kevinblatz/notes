@@ -3,9 +3,17 @@ import type { ReplaySegment } from '@shared/qReplay'
 import { newEntryData } from '@shared/trades/reader/apply'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import type { Entry } from '@shared/trades/types'
-import { activeHours, validPrefs, replayZone } from '../../src/renderer/src/q/tape/preferences'
+import {
+  activeHours,
+  validPrefs,
+  replayZone,
+  scheduleLabel,
+  schedulePresets,
+  rateLabel
+} from '../../src/renderer/src/q/tape/preferences'
 import {
   clock,
+  coverageText,
   duration,
   withinSchedule,
   playable,
@@ -52,6 +60,43 @@ describe('automatic recording schedule', () => {
     expect(activeHours(date('2026-03-09T20:15:00Z'), prefs)).toBe(false)
     expect(clock(date('2026-10-30T12:30Z'), replayZone(prefs))).toBe('07:30:00')
     expect(clock(date('2026-11-02T13:30Z'), replayZone(prefs))).toBe('07:30:00')
+  })
+  it('uses the chosen schedule for the visible start and stop label, including overnight changes', () => {
+    const defaults = validPrefs({})
+    expect(scheduleLabel(defaults)).toBe('Weekdays 07:30–15:15 · Chicago')
+    expect(defaults.keepDays).toBe(0)
+    expect(defaults.quota).toBe(50)
+    const overnight = validPrefs({ from: '20:15', to: '03:00', days: 'all', zone: 'local' })
+    expect(scheduleLabel(overnight)).toBe('Daily 20:15–03:00 next day · local time')
+    expect(scheduleLabel(validPrefs({ zone: 'America/New_York' }))).toContain('New York')
+  })
+  it('sets cash hours in Chicago across DST without altering quota, retention or replay margins', () => {
+    const saved = validPrefs({
+      days: 'all',
+      zone: 'local',
+      from: '03:00',
+      to: '17:00',
+      quota: 92,
+      keepDays: 7,
+      before: 2,
+      after: 3
+    })
+    const cash = validPrefs({ ...saved, ...schedulePresets[0].value })
+    expect(scheduleLabel(cash)).toBe('Weekdays 08:30–15:00 · Chicago')
+    expect(cash).toMatchObject({ quota: 92, keepDays: 7, before: 2, after: 3 })
+    expect(activeHours(date('2026-03-06T14:29:59Z'), cash)).toBe(false)
+    expect(activeHours(date('2026-03-06T14:30:00Z'), cash)).toBe(true)
+    expect(activeHours(date('2026-03-09T13:30:00Z'), cash)).toBe(true)
+    expect(activeHours(date('2026-03-09T20:00:00Z'), cash)).toBe(false)
+    expect(activeHours(date('2026-03-08T16:00:00Z'), cash)).toBe(false)
+    expect(rateLabel(cash)).toContain('5.85 GB')
+    const padded = validPrefs({ ...saved, ...schedulePresets[1].value })
+    expect(scheduleLabel(padded)).toBe('Weekdays 08:25–15:05 · Chicago')
+    expect(rateLabel(padded)).toContain('6.00 GB')
+    expect(activeHours(date('2026-11-02T14:25:00Z'), padded)).toBe(true)
+    expect(activeHours(date('2026-11-02T21:04:59Z'), padded)).toBe(true)
+    expect(activeHours(date('2026-11-02T21:05:00Z'), padded)).toBe(false)
+    expect(validPrefs({}).from).toBe('07:30')
   })
   it('resolves New York sessions on either side of the spring DST transition', () => {
     const prefs = validPrefs({ zone: 'America/New_York', from: '09:30', to: '16:00' })
@@ -206,5 +251,39 @@ describe('retention protections', () => {
     const next = segment(exited + 24 * 60 * minute)
     expect(reviewForCleanup(sessions([next], [])[0]!, previous)).toEqual({ completed: 0, open: true, saved: [next], remove: [] })
     expect(reviewForCleanup(sessions(files, [])[0]!, []).completed).toBe(0)
+  })
+})
+
+describe('trade page replay coverage', () => {
+  it('counts exact overlap once and reports full or partial execution coverage', () => {
+    const p = tradePlans([trade()], [], zone)[0]!
+    const complete = clipFor(p, files)
+    expect(coverageText(complete)).toBe('13:00 of video · entry and exit covered')
+    const interrupted = clipFor(p, playable([segment(entered - 5000, entered + 5000), segment(entered, entered + 10000)]))
+    expect(coverageText(interrupted)).toBe('0:15 of video · exit missing · gaps')
+    const after = clipFor(p, [segment(exited)])
+    expect(coverageText(after)).toContain('entry missing')
+  })
+  it('does not claim that pre-roll contains the fills, or count the next segment on its end boundary', () => {
+    const p = tradePlans([trade()], [], zone)[0]!
+    const before = clipFor(p, [segment(entered - 30000, entered)])
+    expect(coverageText(before)).toContain('entry and exit missing')
+    expect(coverageText(clipFor(p, [segment(p.end)]))).toBe('No saved recording overlaps this time.')
+  })
+  it('shows open positions, journal estimates and note-only video without inventing fills', () => {
+    const t = trade()
+    t.data.imported!.tOut = null
+    expect(coverageText(clipFor(tradePlans([t], [], zone)[0]!, files))).toContain('no exit time')
+    delete t.data.imported
+    t.data.entryMin = 9 * 60 + 30
+    expect(coverageText(clipFor(tradePlans([t], [], zone)[0]!, files))).toContain('journal time')
+    t.data.entryMin = null
+    const near = coverageText(clipFor(tradePlans([t], [], zone)[0]!, files))
+    expect(near).toContain('near note time')
+    expect(near).not.toMatch(/entry|exit/)
+  })
+  it('calls out interrupted recordings even for subsecond fragments', () => {
+    const clip = clipFor(plan(0, 1000), [{ ...segment(100, 400), recovered: true }])
+    expect(coverageText(clip)).toBe('300 ms of video · gaps · interrupted recording')
   })
 })

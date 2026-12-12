@@ -115,6 +115,10 @@ export function savedSetup(
   // Imported images and attachments marked Entry or HTF may show the result.
   for (const shot of d.shots) {
     if (shot.role !== 'before' || !shot.attachmentId) continue
+    // If a corrected fill or a relabel moves replay evidence past entry,
+    // it can remain in the journal but must never enter a blind comparison.
+    const time = /^qs-(?:before|entry|exit)-(\d+)$/.exec(shot.id)
+    if (time && Number(time[1]) >= at) continue
     if (shot.chart) {
       const { time, barMs, plot } = shot.chart
       if (!(barMs && barMs > 0 && time.x1 > time.x0 && time.t1 > time.t0)) continue

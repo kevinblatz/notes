@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { CalendarClock, Check, ChevronDown, FolderOpen, MonitorPlay, RefreshCw, Settings2, Square, Video, X } from 'lucide-react'
+import { CalendarClock, ChevronDown, FolderOpen, MonitorPlay, RefreshCw, Settings2, Square, Video, X } from 'lucide-react'
 import type { ReplaySource } from '@shared/qReplay'
 import { busy, chooseSource, endCapture, moveFolder, setPrefs, startCapture, useTape, withProblem } from './controller'
 import { bytes, duration, gib } from './timeline'
-import { activeHours, quality, rateLabel, type RecorderPrefs } from './preferences'
+import { quality, rateLabel, scheduleLabel, schedulePresets, type RecorderPrefs } from './preferences'
 
 function SelectWindow({ close }: { close: () => void }) {
   const [sources, list] = useState<ReplaySource[] | null>(null)
@@ -136,7 +136,7 @@ export function Recorder() {
             : 'Recorder off'
   const short = prefs.zone === 'America/New_York' ? 'ET' : prefs.zone === 'America/Chicago' ? 'CT · Chicago' : 'local'
   const enough = info ? info.freeBytes > gib && info.usedBytes < prefs.quota * gib : true
-  const available = activeHours(Date.now(), prefs)
+  const invalidHours = prefs.from === prefs.to
   return (
     <section className="qt-card qt-recorder" aria-label="Recording controls">
       <div className="qt-row qt-wrap">
@@ -172,12 +172,7 @@ export function Recorder() {
           <Settings2 size={16} />
         </button>
       </div>
-      {!source && !picker && (
-        <p>
-          Choose your TradingView window each time you launch the app. Recording starts only when you request it or enable a
-          schedule.
-        </p>
-      )}
+      {!source && !picker && <p>Choose your chart after each launch. Record now runs until you stop or quit the app.</p>}
       {picker && <SelectWindow close={() => pick(false)} />}
       {source && !picker && (
         <div className="qt-row">
@@ -197,37 +192,55 @@ export function Recorder() {
           )}
         </div>
       )}
-      {source && !recording && !picker && (
+      {!picker && (!recording || scheduled) && (
         <div className="qt-row qt-wrap">
-          {!scheduled && (
-            <button className="qt-action" onClick={() => void startCapture('schedule')} disabled={locked || !enough}>
+          {source && !scheduled && (
+            <button
+              className="qt-action"
+              onClick={() => void startCapture('schedule')}
+              disabled={locked || !enough || invalidHours}
+            >
               <CalendarClock size={15} />
-              {available ? 'Start on schedule' : 'Enable schedule'}
+              Enable schedule
             </button>
           )}
           <button className="qt-link" onClick={() => expand(true)}>
-            {prefs.days === 'weekdays' ? 'Weekdays' : 'Daily'} {prefs.from}–{prefs.to} {short}
+            {scheduled ? 'Schedule on' : 'Schedule off'} · {scheduleLabel(prefs)}
             <ChevronDown size={14} />
           </button>
         </div>
       )}
-      {source && !picker && !recording && (
+      {!picker && !recording && invalidHours && (
+        <p className="qt-warning">Choose different start and stop times to enable scheduling.</p>
+      )}
+      {source && !picker && !recording && !invalidHours && (
         <small>
           {scheduled
-            ? 'Q will start and stop automatically while the app runs.'
-            : available
-              ? 'Your schedule starts recording now.'
-              : 'The schedule runs while the app is open.'}{' '}
-          Keep the selected window on TradingView.
+            ? 'Q will start and stop at these times while the app is open. Keep the selected window on TradingView.'
+            : 'Enable the schedule to record during these hours, starting immediately if you’re already inside them. Record now runs until you stop or quit.'}
         </small>
       )}
       {recording && (
-        <p>
-          Silent video · {observed || 'Checking frames'} · {format} · {bytes(written)} ·{' '}
-          {scheduled ? 'Stops at ' + prefs.to + ' ' + short : test ? '12-second test' : 'Record until stopped'}
-        </p>
+        <>
+          <p>
+            Silent video · {observed || 'Checking frames'} · {format} · {bytes(written)}
+          </p>
+          <small>
+            {phase === 'stopping'
+              ? 'Finishing the current video file.'
+              : scheduled
+                ? 'Stops at ' + prefs.to + ' ' + short + '. Stop also disables the schedule.'
+                : test
+                  ? 'The test stops automatically after 12 seconds.'
+                  : 'Recording continues in the background until you stop or quit.'}{' '}
+            {phase !== 'stopping' && 'Stop here or from the system tray.'}
+          </small>
+        </>
       )}
-      {recording && <small>Continues when you hide Trading Notes. Stop here or from the system tray.</small>}
+      <p className="qt-retention">
+        Q saves the whole recording, even when you’re just watching. It stays on this computer until you approve a trim or delete
+        it.
+      </p>
       {!!warning && (
         <p role="status" className="qt-warning">
           {warning}
@@ -256,7 +269,27 @@ export function Recorder() {
               Record 12s test
             </button>
           </div>
-          {locked && <small>Stop or disarm to edit.</small>}
+          <div className="qt-row qt-wrap qt-presets" role="group" aria-label="Chicago schedule presets">
+            {schedulePresets.map(({ label, value }) => (
+              <button
+                key={label}
+                type="button"
+                className="qt-action"
+                aria-pressed={
+                  prefs.from === value.from && prefs.to === value.to && prefs.zone === value.zone && prefs.days === value.days
+                }
+                disabled={locked}
+                onClick={() => setPrefs(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <small>
+            {locked
+              ? 'Stop or disarm to edit.'
+              : 'Presets save weekday hours in Chicago. To start, choose a chart and select Enable schedule.'}
+          </small>
           <fieldset disabled={locked} className="qt-fields">
             <label>
               Resolution

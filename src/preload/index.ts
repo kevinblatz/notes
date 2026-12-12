@@ -21,6 +21,7 @@ import { exposeQAi, invoke } from './qAi'
 import { qSpeak } from './qSpeak'
 import { Q_HIDDEN } from '@shared/qReplay'
 import { exposeReplay } from './qReplay'
+import { exposeTradeVideos } from './qTradeVideo'
 
 type Listener = (payload: unknown) => void
 const listeners = new Map<string, Set<Listener>>()
@@ -105,3 +106,4 @@ contextBridge.exposeInMainWorld('qVoice', {
 })
 exposeQAi()
 exposeReplay()
+exposeTradeVideos()

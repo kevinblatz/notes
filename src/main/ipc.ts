@@ -126,6 +126,7 @@ export interface IpcContext {
   quit: () => void
   /** The window reports whether the open note holds writing that is not stored yet. */
   setUnsaved: (unsaved: boolean) => void
+  purgeVideoLinks: (ids: string[] | 'all') => void
   qActive: (active: boolean) => void
   qChart: () => Promise<QChartResult>
   qVoiceReady: () => boolean
@@ -206,7 +207,12 @@ export function registerIpc(context: IpcContext): void {
   handle(IPC.trashNote, (payload) => library.trashNote(zId.parse(payload)))
   handle(IPC.restoreNote, (payload) => library.restoreNote(zId.parse(payload)))
   handle(IPC.listTrash, () => library.listTrash())
-  handle(IPC.purge, (payload) => library.purge(z.union([z.literal('all'), z.array(zId).max(100000)]).parse(payload)))
+  handle(IPC.purge, (payload) => {
+    const ids = z.union([z.literal('all'), z.array(zId).max(100000)]).parse(payload)
+    const result = library.purge(ids)
+    context.purgeVideoLinks(ids)
+    return result
+  })
   handle(IPC.saveLayout, (payload) => {
     assertWritable()
     return library.saveLayout(payload)
@@ -380,6 +386,7 @@ export function registerIpc(context: IpcContext): void {
       const result = await importBackup(library, reader, mode, { appVersion: app.getVersion() })
       if (result.safetyBackupPath) revealable.add(result.safetyBackupPath)
       if (mode === 'replace') {
+        if (result.ok) context.purgeVideoLinks('all')
         // A restored hotkey may be taken on this machine; the working one is kept in that case.
         shortcuts.apply(bindingsFromPreferences(library.getPreferences()))
         library.setPreferences(preferencesFromBindings(shortcuts.bindings()))

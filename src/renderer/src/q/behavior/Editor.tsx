@@ -1,12 +1,10 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Check, Download, Upload } from 'lucide-react'
-import { ctClockLabel } from '@shared/bias/clock'
-import { entryClock } from './time'
 import { isDayKey } from '@shared/trades/time'
-import { isLive } from '@shared/trades/query'
 import { appNow } from '../../state/store'
 import type { Entry } from '@shared/trades/types'
 import {
+  CHECKIN_KEY,
   changeCheckins,
   dayKey,
   decodeCheckins,
@@ -22,8 +20,8 @@ import {
 } from './checkins'
 
 type Change = (next: Checkins) => void
-export type Save = (apply: Change) => boolean
-export type EditorProps = { notes: Checkins; save: Save }
+type Save = (apply: Change) => boolean
+type EditorProps = { notes: Checkins; save: Save }
 const levels = [1, 2, 3, 4, 5]
 function Choice<T extends string>({
   label,
@@ -106,7 +104,7 @@ export function TradeEditor({ notes, entry, save, close }: { entry: Entry; close
         </button>
       </div>
       <small className="qbh-wide">
-        Click a rating again to clear it. Unmarked fields fall back to your journal tags. Check-ins stay on this device.
+        Click a rating again to clear it. Q reads your journal tags automatically. Check-ins stay on this device.
       </small>
     </form>
   )
@@ -154,79 +152,7 @@ function Session({ date, zone, notes, save }: { date: string; zone: string } & E
   )
 }
 
-function DayTrades({
-  entries,
-  sourceZone,
-  date,
-  notes,
-  save
-}: { entries: readonly Entry[]; sourceZone: string; date: string } & EditorProps) {
-  const items = entries
-    .filter((e) => isLive(e) && e.data.kind === 'trade' && !e.data.missed)
-    .map((entry) => ({ entry, ...entryClock(entry, sourceZone) }))
-    .filter((t) => t.day === date)
-    .sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
-  const [id, select] = useState('')
-  const [message, status] = useState('')
-  if (!items.length) return null
-  const current = items.find((t) => t.entry.id === id)?.entry
-  return (
-    <>
-      <label>
-        Rate a trade on this day
-        <select
-          aria-label="Rate a trade on this day"
-          value={current?.id ?? ''}
-          onChange={(e) => {
-            select(e.target.value)
-            status('')
-          }}
-        >
-          <option value="">Choose a trade or open note</option>
-          {items.map(({ entry: e, at }) => {
-            const d = e.data
-            return (
-              <option value={e.id} key={e.id}>
-                {[
-                  notes.trades[tradeKey(e)] ? '✓' : '',
-                  at === null ? '' : ctClockLabel(at),
-                  d.origins.instrument?.from !== 'default' && d.instrument,
-                  d.origins.direction?.from !== 'default' && d.direction,
-                  d.rawText.slice(0, 64)
-                ]
-                  .filter(Boolean)
-                  .join(' · ') || 'Trade'}
-              </option>
-            )
-          })}
-        </select>
-      </label>
-      {current && (
-        <TradeEditor
-          key={current.id}
-          entry={current}
-          notes={notes}
-          save={(apply) => {
-            const ok = save(apply)
-            if (ok) status('Check-in updated.')
-            return ok
-          }}
-          close={() => select('')}
-        />
-      )}
-      {message && <small role="status">{message}</small>}
-    </>
-  )
-}
-
-export function CheckinEditor({
-  notes,
-  zone,
-  today,
-  save,
-  entries,
-  sourceZone
-}: { zone: string; today: string; entries: readonly Entry[]; sourceZone: string } & EditorProps) {
+export function CheckinEditor({ notes, zone, today, save }: { zone: string; today: string } & EditorProps) {
   const [mergeCount, merged] = useState(0)
   const [date, setDate] = useState(today)
   const [message, setMessage] = useState('')
@@ -287,16 +213,13 @@ export function CheckinEditor({
         )}
       </div>
       {isDayKey(date) && date <= today ? (
-        <>
-          <Session key={zone + date + mergeCount} zone={zone} date={date} save={save} notes={notes} />
-          <DayTrades key={date + mergeCount} entries={entries} sourceZone={sourceZone} date={date} notes={notes} save={save} />
-        </>
+        <Session key={zone + date + mergeCount} zone={zone} date={date} save={save} notes={notes} />
       ) : (
         <p>Select a past day or today.</p>
       )}
       <small>
-        Select the Chicago trading day, including the prior evening from 5 PM CT. You can rate a trade before the result.
-        Statistics wait for a recorded outcome. Check-ins have a separate backup.
+        Select the Chicago trading day, including the prior evening from 5 PM CT. Rate individual trades in Trades. This backup
+        includes both daily and trade check-ins.
       </small>
       <div className="qbh-row">
         <button type="button" onClick={download}>
@@ -318,6 +241,9 @@ export function CheckinEditor({
   )
 }
 
+// Trades can stay mounted behind Q. Keep it current after a backup merge or
+// a check-in in a second window without writing a second copy of the data.
+const listeners = new Set<(notes: Checkins) => void>()
 export function useCheckins() {
   const [error, problem] = useState('')
   const [initial] = useState(() => {
@@ -328,9 +254,28 @@ export function useCheckins() {
     }
   })
   const [notes, set] = useState(initial.notes)
+  useEffect(() => {
+    function refresh(e: StorageEvent) {
+      if (e.key !== null && e.key !== CHECKIN_KEY) return
+      try {
+        set(readCheckins(localStorage))
+        problem('')
+      } catch {
+        problem('Couldn’t refresh the check-ins. Reopen this trade before editing.')
+      }
+    }
+    window.addEventListener('storage', refresh)
+    listeners.add(set)
+    return () => {
+      window.removeEventListener('storage', refresh)
+      listeners.delete(set)
+    }
+  }, [])
   const save: Save = (apply) => {
     try {
-      set(changeCheckins(localStorage, apply))
+      const next = changeCheckins(localStorage, apply)
+      set(next)
+      for (const update of listeners) if (update !== set) update(next)
       problem('')
       return true
     } catch {

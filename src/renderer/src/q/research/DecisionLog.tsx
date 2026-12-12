@@ -134,8 +134,17 @@ function Details({ row, openTrades }: { row: Moment; openTrades: () => void }) {
     </div>
   )
 }
-export default function Decisions({ openTrades, onBack }: { openTrades: () => void; onBack: () => void }) {
+export default function Decisions({
+  openTrades,
+  onBack,
+  entryId
+}: {
+  entryId?: string
+  openTrades: () => void
+  onBack: () => void
+}) {
   const rows = useMoments()
+  const [linked, scope] = useState(!!entryId)
   const [kind, change] = useState('')
   const [search, type] = useState('')
   const [selected, select] = useState('')
@@ -146,10 +155,11 @@ export default function Decisions({ openTrades, onBack }: { openTrades: () => vo
         .reverse()
         .filter(
           (row) =>
+            (!linked || row.entryId === entryId) &&
             (!kind || kind === row.kind) &&
             [row.text, row.symbol, row.direction].join(' ').toLowerCase().includes(search.toLowerCase())
         ),
-    [rows, kind, search]
+    [rows, kind, search, linked, entryId]
   )
   return (
     <div className="qlab">
@@ -169,6 +179,11 @@ export default function Decisions({ openTrades, onBack }: { openTrades: () => vo
       <p>
         During recording, bookmarks can include a chart frame. These copies stay here until removed, even if you delete a clip.
       </p>
+      {entryId && (
+        <label className="lab-actions">
+          <input type="checkbox" checked={linked} onChange={(e) => scope(e.target.checked)} /> Only bookmarks linked to this trade
+        </label>
+      )}
       <div className="lab-actions">
         <input
           type="search"

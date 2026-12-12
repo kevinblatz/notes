@@ -1,3 +1,4 @@
+import { openJournal } from '../review'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   ArrowLeft,
@@ -9,7 +10,6 @@ import {
   FilePlus2,
   ListChecks,
   Play,
-  RotateCcw,
   SlidersHorizontal
 } from 'lucide-react'
 import { CT, ctClockLabel } from '@shared/bias/clock'
@@ -21,8 +21,9 @@ import { useJournal } from '../insights/evidence'
 import { basisText, valueText, type Basis } from '../insights/model'
 import { type Series } from '../research/data'
 import { useMoments, useMomentError, loadMoments } from '../research/moments'
-import { CheckinEditor, TradeEditor, useCheckins, type EditorProps } from './Editor'
-import { dayKey, tradeKey } from './checkins'
+import { CheckinEditor, useCheckins } from './Editor'
+import { dayKey, tradeKey, type Checkins } from './checkins'
+import { requestTradeCheckin } from './TradeCheckin'
 import { sections, definition, filters, topicOf, titles, position, type Section } from './questions'
 import { issues, type Coverage, type Horizon, type PathRead } from './path'
 import {
@@ -50,13 +51,13 @@ interface Props {
   entryId?: string
   query?: string
   openTrades: () => void
-  onPractice?: (id: string) => void
   onReplay?: (id: string) => void
   onData: () => void
   onBack: () => void
   series?: Series
 }
-interface Context extends EditorProps {
+interface Context {
+  notes: Checkins
   r: Report
   props: Props
   active?: Topic
@@ -81,8 +82,7 @@ function Move({ name, p }: { name: string; p: PathRead }) {
 }
 
 function TradeRow({ d, context }: { d: Decision; context: Context }) {
-  const { props, notes, save, r } = context
-  const [editing, toggle] = useState(false)
+  const { props, notes, r } = context
   const [expanded, expand] = useState(false)
   const e = d.entry
   const checked = e && notes.trades[tradeKey(e)]
@@ -125,33 +125,22 @@ function TradeRow({ d, context }: { d: Decision; context: Context }) {
           )}
           {e && (
             <div className="qbh-row">
-              {d.row && (
-                <button onClick={() => toggle(!editing)}>
-                  <ListChecks size={14} />
-                  {checked ? 'Edit check-in' : 'Rate trade'}
-                </button>
-              )}
               <button
                 onClick={() => {
+                  if (d.row) requestTradeCheckin(e)
                   openEntry(e.id)
                   props.openTrades()
                 }}
               >
-                Trade <ArrowUpRight size={13} />
+                Edit in Trades <ArrowUpRight size={13} />
               </button>
               {props.onReplay && d.at !== null && (
                 <button onClick={() => props.onReplay?.(e.id)}>
                   <Play size={13} /> Replay
                 </button>
               )}
-              {props.onPractice && d.at !== null && (
-                <button onClick={() => props.onPractice?.(e.id)}>
-                  <RotateCcw size={13} /> Practice
-                </button>
-              )}
             </div>
           )}
-          {editing && e && <TradeEditor entry={e} notes={notes} save={save} close={() => toggle(false)} />}
         </div>
       )}
     </div>
@@ -416,7 +405,7 @@ function picker(t: Topic | undefined) {
 }
 
 export default function Behavior(props: Props) {
-  const { query = '', entryId, series, onBack, openTrades } = props
+  const { query = '', entryId, series, onBack } = props
   const { journal, loaded, error } = useJournal()
   const config = useConfig()
   const entries = useAllEntries()
@@ -437,7 +426,7 @@ export default function Behavior(props: Props) {
     [journal, entries, config, input.notes, moments, normalized, scope]
   )
   const current = input.notes.days[dayKey(CT, journal.today)]
-  const context: Context = { ...input, r, props, active }
+  const context: Context = { notes: input.notes, r, props, active }
   const all = [...r.taken, ...r.passes].sort((a, b) => b.day.localeCompare(a.day) || (b.at ?? 0) - (a.at ?? 0))
   const focus = entryId ? all.find((d) => d.id === entryId) : undefined
   const symbols = [
@@ -471,9 +460,7 @@ export default function Behavior(props: Props) {
         <p>{error || (!loaded ? 'Loading journal…' : '')}</p>
       ) : (
         <>
-          {day && (
-            <CheckinEditor {...input} entries={entries} sourceZone={config.profile.timeZone} zone={CT} today={journal.today} />
-          )}
+          {day && <CheckinEditor {...input} zone={CT} today={journal.today} />}
           <div className="qbh-row qbh-tools">
             <select
               aria-label="Period"
@@ -567,7 +554,7 @@ export default function Behavior(props: Props) {
                   </button>
                 ) : (
                   <>
-                    <button className="qbh-main" onClick={openTrades}>
+                    <button className="qbh-main" onClick={() => void openJournal()}>
                       Open Trades <ArrowUpRight size={14} />
                     </button>
                     <button onClick={props.onData}>Candle data</button>
@@ -612,7 +599,7 @@ export default function Behavior(props: Props) {
               />
               <details className="qbh-panel" open={!!entryId}>
                 <summary>
-                  Review and rate · {tradeCount(r.taken.length)} · {r.passes.length} passes
+                  Review trades · {tradeCount(r.taken.length)} · {r.passes.length} passes
                 </summary>
                 <Rows items={all} context={context} />
               </details>

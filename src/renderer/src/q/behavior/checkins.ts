@@ -51,7 +51,7 @@ export type Checkins = z.infer<typeof schema>
 export const emptyCheckins = (): Checkins => ({ version: 1, days: {}, trades: {} })
 export const dayKey = (zone: string, date: string) => zone + '|' + date
 export const tradeKey = (entry: Pick<Entry, 'id' | 'createdAt'>) => entry.id + '|' + entry.createdAt
-const KEY = 'tn.q.behavior.1'
+export const CHECKIN_KEY = 'tn.q.behavior.1'
 type StoragePort = { getItem(key: string): string | null; setItem(key: string, value: string): void }
 
 export function decodeCheckins(raw: string): Checkins {
@@ -60,7 +60,7 @@ export function decodeCheckins(raw: string): Checkins {
 }
 
 export function readCheckins(port: StoragePort): Checkins {
-  const raw = port.getItem(KEY)
+  const raw = port.getItem(CHECKIN_KEY)
   return raw === null ? emptyCheckins() : decodeCheckins(raw)
 }
 
@@ -71,7 +71,7 @@ export function changeCheckins(port: StoragePort, edit: (next: Checkins) => void
   edit(next)
   const json = JSON.stringify(next)
   const valid = decodeCheckins(json)
-  port.setItem(KEY, json)
+  port.setItem(CHECKIN_KEY, json)
   return valid
 }
 
@@ -82,4 +82,17 @@ export function mergeBackup(current: Checkins, backup: Checkins): Checkins {
 export function setCheckin<T extends { at: number }>(items: Record<string, T>, id: string, note: T) {
   if (Object.entries(note).some(([k, v]) => k !== 'at' && v !== undefined)) items[id] = note
   else delete items[id]
+}
+
+/** Show exactly the explicit overrides on the trade, apart from the journal tags. */
+export function checkinText(note: TradeNote) {
+  return [
+    note.confidence ? 'Confidence ' + note.confidence + '/5' : '',
+    note.feeling,
+    note.timing && 'Entry ' + note.timing,
+    note.exit && 'Exit ' + note.exit,
+    note.revenge && (note.revenge === 'yes' ? 'Revenge' : 'No revenge')
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }

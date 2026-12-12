@@ -21,7 +21,6 @@ export interface Props {
   onBack: () => void
   query?: string
   openTrades: () => void
-  onPractice?: (id: string) => void
   onReplay?: (id: string) => void
 }
 

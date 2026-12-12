@@ -274,8 +274,8 @@ function sample(input: Inputs, horizon: Horizon) {
     const confidence = checkin?.confidence ?? openingScore ?? ratingOf(idea?.text ?? '') ?? ratingOf(d.rawText)
     const flags = [
       earlyExit ? 'Cut early' : '',
-      revenge ? 'Revenge' : '',
-      stopped ? 'Stopped' : exitAtStop ? 'Exit at stop' : '',
+      revenge ? 'Revenge' : checkin?.revenge === 'no' ? 'No revenge' : '',
+      stopped ? 'Stopped' : exitAtStop ? 'Exit at stop' : checkin?.exit && !earlyExit ? 'Exit ' + checkin.exit : '',
       timing ? 'Entry ' + timing : '',
       confidence ? 'Confidence ' + confidence + '/5' : ''
     ].filter(Boolean)

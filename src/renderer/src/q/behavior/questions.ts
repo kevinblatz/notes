@@ -277,7 +277,7 @@ export function brief(r: Report, text: string) {
     lines.push(
       ['bias', 'calls', 'taken', 'stopped', 'afterExit'].includes(topic)
         ? 'No matching observations yet. Load matching candles and check the times, direction and tags in Behavior.'
-        : 'No matching observations yet. Add results or a check-in under Behavior.'
+        : 'No matching observations yet. Add trade details in Trades and daily check-ins in Behavior.'
     )
   if (/\b(?:when|where|show|find|which)\b/i.test(text)) {
     const examples = anxiousExit

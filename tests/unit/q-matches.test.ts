@@ -11,6 +11,7 @@ import {
   contextBars,
   type History
 } from '../../src/renderer/src/q/matches/structure'
+import { references, chooseReference, initialSource, referencePictures } from '../../src/renderer/src/q/matches/references'
 import { stamp, localInput, decisionTime, spanLabel } from '../../src/renderer/src/q/matches/context'
 import {
   compareSetup,
@@ -400,5 +401,59 @@ describe('historical matching integrity', () => {
     expect(describeMatches(revised)).toMatchObject({ win: '50%', r: { measured: 2, mean: -50 }, adverseN: 0 })
     expect(summary(revised)).toContain('Small sample')
     expect(summary(revised)).toContain('Closest match · MES long · Dec 10, 2026 · 08:40 CT')
+  })
+})
+
+describe('one saved trade as the comparison source', () => {
+  const photo = (id: string, role: 'before' | 'entry' = 'before') => ({
+    id,
+    role,
+    attachmentId: id,
+    caption: '',
+    width: null,
+    height: null
+  })
+  it('starts in saved trades unless Q supplied a question or an image', () => {
+    expect(initialSource()).toBe('trade')
+    expect(initialSource(undefined, '   ')).toBe('trade')
+    expect(initialSource(undefined, 'Have I taken this FVG?')).toBe('quick')
+    expect(initialSource(undefined, undefined, 'data:image/png;base64,xyz')).toBe('quick')
+    expect(initialSource('chosen', 'some text', 'picture')).toBe('trade')
+  })
+  it('automatically chooses the latest usable actual trade and respects explicit choices', () => {
+    const rows = [
+      entry('old', 520, { shots: [photo('setup')] }),
+      entry('latest', 550, { shots: [photo('a')] }),
+      entry('fill', 570, { shots: [photo('entry', 'entry')] }),
+      entry('draft', 595, { draft: true }),
+      entry('passed', 596, { missed: true, shots: [photo('pass')] }),
+      entry('future', 620),
+      { ...entry('trash', 555), deletedAt: now },
+      entry('run', 590, { kind: 'run' })
+    ]
+    const list = references(rows, cfg.profile.timeZone, at)
+    expect(list.map((r) => r.entry.id)).toEqual(['fill', 'latest', 'old'])
+    const resolve = (id?: string) => chooseReference(list, id, journals(rows), cfg, undefined, [])
+    expect(resolve()?.ref.entry.id).toBe('latest')
+    expect(resolve()?.ref.title).toContain('08:10 CT')
+    expect(resolve('old')?.ref.entry.id).toBe('old')
+    expect(resolve('fill')?.setup?.charts).toEqual([])
+    expect(resolve('deleted')).toBeUndefined()
+    expect(references(rows, cfg.profile.timeZone, at, 'passed')[0]?.entry.id).toBe('passed')
+  })
+  it('reuses existing candles and linked ideas without requiring another note', () => {
+    const rows = [entry('recent', 600), entry('earlier', 540, { shots: [photo('a')] })]
+    const list = references(rows, cfg.profile.timeZone, now)
+    expect(chooseReference(list, '', journals(rows), cfg, history(), [])?.ref.entry.id).toBe('recent')
+    const marks = [{ entryId: 'recent', kind: 'idea', id: 'idea', at: at - 1, text: 'MES long on a liquidity sweep' }]
+    expect(chooseReference(list, '', journals(rows), cfg, undefined, marks)?.setup?.tags).toEqual(['Liquidity sweep'])
+  })
+  it('selects only existing Before photos or pre-trade captures and keeps all IDs for deduplication', () => {
+    const row = entry('recent', 600, { shots: [photo('fill', 'entry'), photo('first'), photo('second')] })
+    const marks = [{ entryId: row.id, kind: 'idea', id: 'idea', at: at - 1, image: true, text: 'MES' }]
+    const saved = savedSetup(row, journals([row]), cfg, undefined, indexMarks(marks))!
+    expect(referencePictures(saved.charts).map((pic) => pic.id)).toEqual(['first', 'second', 'idea'])
+    expect(referencePictures(saved.charts, 'shot/second').map((pic) => pic.id)).toEqual(['second', 'first', 'idea'])
+    expect(referencePictures(saved.charts, 'shot/fill').map((pic) => pic.id)).toEqual(['first', 'second', 'idea'])
   })
 })

@@ -12,7 +12,9 @@ import {
   X
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { useConfig } from '../trades/select'
+import { useConfig, useEntry } from '../trades/select'
+import { ctClockLabel } from '@shared/bias/clock'
+import { momentsOf } from '@shared/trades/import/entry'
 import { zoneName } from '../trades/format'
 import { issue, intent, send } from './coach'
 import { useEscape } from '../lib/escape'
@@ -326,7 +328,7 @@ function useLocalMic(cloudActive: boolean) {
   return { phase, meter, toggle, cancel }
 }
 export function Composer({ status }: { status: QStatus }) {
-  const { lane, draft, busy, images, warning, flow, pendingVoice } = useQ()
+  const { lane, draft, busy, images, warning, flow, pendingVoice, link } = useQ()
   const [menu, setMenu] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const area = useRef<HTMLTextAreaElement>(null)
@@ -336,6 +338,8 @@ export function Composer({ status }: { status: QStatus }) {
   const toggle = cloudActive ? cloud : mic.toggle
   const mode = intent(draft, lane).lane
   const journalZone = useConfig().profile.timeZone
+  const linked = useEntry(lane === 'followup' ? link : null)?.data
+  const at = linked && momentsOf(linked, journalZone)?.tIn
   const submit = () => {
     if (!active) {
       setMenu(false)
@@ -383,7 +387,11 @@ export function Composer({ status }: { status: QStatus }) {
               ? zoneName(journalZone) + ' time'
               : mode === 'remember'
                 ? 'Save as a rule on this device'
-                : 'Append to the previous entry'}
+                : linked
+                  ? [linked.day, linked.instrument, linked.direction, at == null ? '' : ctClockLabel(at) + ' CT']
+                      .filter(Boolean)
+                      .join(' · ')
+                  : 'Choose a saved trade first'}
             <button
               aria-label="Cancel mode"
               disabled={disabled}

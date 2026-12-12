@@ -4,9 +4,14 @@ Save your read of a trade while it’s fresh. Bring in the numbers from Tradesyn
 
 ![Q log in the desktop app](q/coach.png)
 
-## Trading lab
+## Daily routine in 0.8.1
 
-Open [**Q → Lab**](LAB.md) for Time Machine, Similar setups, Session replay, What if and Behavior. All five work locally with no AI key. [See the multi-timeframe chart](q/time-machine.png). Q displays Chicago time. Explicit times dictated for a journal entry use the clock shown on the log box.
+1. For optional video, choose **Q → Lab → Session replay → Choose chart** each time you start Trading Notes. Choose **Record now** or enable the schedule. **Opening TradingView alone never starts recording.** While recording, Q saves the selected window silently, including time spent just watching. Stop in the app or from the system tray.
+2. At the chart, press **Ctrl + Alt + Q** to speak or type. “Bookmark this” marks the time. “Log a trade” can save a journal entry. Only an execution record confirms a fill.
+3. Export **Orders history** from Tradesyncer. In **Q → Log → Import CSV**, check each proposed match before approving. Q uses the fill times to find overlapping video.
+4. Open the [saved trade in Trades](LAB.md#review-a-saved-trade) for pictures, notes, **Trade check-in**, **Watch replay** and **Similar setups**. Mark a pre-entry chart **Before** to include it in automatic comparisons. Use **Get charts from replay** to select pictures around an imported fill. **Add context with Q** lets you type or dictate what you saw. **Add video** links an existing local video. Q leaves that file in place and plays it without automatically cutting it.
+
+Q and Session replay default to **Chicago time (CT)**. Times you dictate for Trades use your profile clock. Check **Journal setup → You → My clock** if they differ. The [Trading lab guide](LAB.md) covers recording, [retention and cleanup](LAB.md#storage-and-cleanup), setup comparisons, What if and Behavior. These features work without an AI key.
 
 ## Open it
 
@@ -17,7 +22,7 @@ Open [**Q → Lab**](LAB.md) for Time Machine, Similar setups, Session replay, W
 
 ## Click and talk
 
-Click the **Q** tab, use either shortcut above or launch **Q - Trading Notes**. By default Q opens the microphone for one message. Wait for **Listening** and the level meter. “Hey Q” is optional. Q doesn’t listen for a wake word in the background. Restoring the window or opening a trade review doesn’t start recording.
+Click the **Q** tab, use either shortcut above or launch **Q - Trading Notes**. By default Q opens the microphone for one message. Wait for **Listening** and the level meter. “Hey Q” is optional. Q doesn’t listen for a wake word in the background. Restoring the window or opening a trade review leaves the mic off.
 
 - Pause for about two seconds to finish, or choose **Stop**. **Ctrl + M** starts or stops the local mic in Q. Recording ends after 45 seconds, or after about 12 seconds if you haven’t started speaking.
 - Press **Esc** or **Discard** to cancel. Hiding the window or leaving Q also discards a pending recording. Switching focus to your chart while Q stays visible can leave the mic active.
@@ -39,9 +44,9 @@ Click the **Q** tab, use either shortcut above or launch **Q - Trading Notes**. 
 
 ## Match your fills
 
-- Include the instrument, direction and entry time to help Q match the note. Voice logging records your observations. Prices, fees and quantities come from your export or manual entry.
+- Include the instrument, direction and entry time to help Q match the note. Your Tradesyncer export supplies fill prices and quantities. Set fees under **Journal setup → You** if the export omits commissions.
 - Export the order CSV from Tradesyncer into Downloads. **Import CSV** opens the existing Trades review. Check dates, accounts, proposed matches and totals before confirming. Resolve ambiguous matches manually. Repeating the same export should skip duplicates. Keep pages covering the whole session.
-- Open a trade in Trades and choose **Review with Q**. Review the text before you send it. Photos require separate attachment for analysis.
+- Check **Lab → Decisions** for linked ideas, entries, exits and passes. Confirm or correct links. In **Trades**, choose **Review with Q** to discuss a saved trade. Check the text before sending. Attach pictures separately if you want a vision model to analyze them.
 - Type “Remember that I wait for a retest” or open **Memory** to add a rule, preference, selected note or reference file. You can edit and forget these items.
 
 ## Ask about your own trades
@@ -56,7 +61,7 @@ Try “Have I taken a long MES sweep before?”, “When am I most profitable by
 
 ## Review your chart
 
-**For a screenshot**, use **Chart** to capture a supported TradingView window, or paste, drop or attach two images through **+**. Include symbol, timeframe, session, price scale and enough earlier action to see the level form. Review the entire image for private information, including browser tabs. Nothing is sent until you ask. A configured vision model can suggest markers. Verify them on the original chart. Q does not continuously monitor your screen.
+**For a screenshot**, use **Chart** to capture a supported TradingView window, or paste, drop or attach two images through **+**. Include symbol, timeframe, session, price scale and enough earlier action to see the level form. Review the entire image for private information, including browser tabs. Nothing is sent until you ask. A configured vision model can suggest markers. Verify them on the original chart. This one-time capture is separate from an active Session replay recording.
 
 **For exact candle calculations**, use **+ → Check candle CSV**. Load TradingView chart data with time, open, high, low, close and optional volume. Use Unix timestamps or ISO timestamps with offsets. The last candle is skipped by default. Inspect the rules for pivots, sweeps, gaps, candidate blocks, structure changes, EMA, ATR and approximate file-anchored VWAP. These definitions are testable conventions. A wick or gap cannot establish institutional intent. **Ask Q about this** attaches a text summary.
 
@@ -66,7 +71,9 @@ Try “Have I taken a long MES sweep before?”, “When am I most profitable by
 
 ![Direction and entry using external charts](q/direction.png)
 
-Open **Learn → Direction & entry** and choose MES, MNQ, ES or NQ. Start on the hourly chart, mark an upside and downside destination and use the 15-minute chart to check acceptance. Then test the five-minute entry against the room left before the next level. Write down the condition that would make you pass. Use TradingView’s [Bar Replay guide](https://www.tradingview.com/support/solutions/43000474024-how-do-i-turn-bar-replay-on/) to hide future bars. TradingView opens in a browser. Select a date yourself and check the interval and contract. Continuous contracts can roll. Intraday history, CME data and some chart types may require payment.
+Open **Learn → Direction & entry** and choose MES, MNQ, ES or NQ. Start on the hourly chart, mark an upside and downside destination and use the 15-minute chart to check acceptance. Then test the five-minute entry against the room left before the next level. Write down the condition that would make you pass.
+
+For a random start, open [TradingView’s Bar Replay](https://www.tradingview.com/support/solutions/43000712747-bar-replay-how-and-why-to-test-a-strategy-in-the-past/) on your chart, select **Random bar**, then use **Forward** or **Play**. You make that selection in TradingView. Windows can open chart links in the desktop app or browser. Check the contract, interval and chart clock. [Intraday replay and data limits](LAB.md#random-practice-in-tradingview) depend on your TradingView plan.
 
 Each of 60 topics includes a short explanation, a link to its original worked example, a specific observation to make, an advanced test and a failure condition. The examples include other markets. Treat them as illustrations of a method. The sites can change their content, show ads or require sign-in. Study notes are saved on the device separately from trade results. Q cannot see the page you opened. Bring your observation or a screenshot back to discuss it.
 
@@ -104,7 +111,7 @@ Setup checks the model drive, including a custom `OLLAMA_MODELS` location. A new
 
 ## Privacy and backups
 
-Lab decisions, optional chart frames, practice history, saved prices and video use separate storage. Follow the [Lab backup steps](LAB.md#data-and-backup) to include these.
+Lab decisions, chart frames, check-ins, saved prices and video use separate storage. Back up the recording folder and original linked videos separately. Follow the [Lab backup steps](LAB.md#data-and-backup).
 
 A cloud question sends the prompt, attachments, any attached analysis summary, recent messages with the same provider and model, and enabled context. Sharing journal statistics and saved memory with OpenAI starts off. Enable either switch under AI when you want that context included. The Stats tab always works locally. Review drafts can include raw trade notes, even with statistics disabled. Speech and transcription have separate data flows. API keys use operating-system protected storage. Never put keys in notes or chat.
 

@@ -98,6 +98,43 @@ describe('Q capture writes through the existing journal', () => {
     expect(api.createEntry).toHaveBeenCalledTimes(2)
   })
 
+  it.each([
+    ['MES short 9:43', 'market'],
+    ['MES', 'market'],
+    ['Short MNQ', 'direction'],
+    ['Entered at 9:43', 'entry time'],
+    ['On 11/17/2024 I went long MNQ at 9:34', 'date']
+  ])('keeps a conflicting follow-up in the draft without changing the journal (%s)', async (text, field) => {
+    const id = (await captureTrade('Long MNQ, entered at 9:34')).entryId!
+    const original = structuredClone(getTrades().entries[id])
+    const reply = await followupTrade(id, text, text === 'MES' ? [chart] : [])
+    expect(reply.entryId).toBeUndefined()
+    expect(reply.message).toContain(field)
+    expect(reply.message).toContain('Log trade')
+    expect(getTrades().entries[id]).toEqual(original)
+    expect(getTrades().undo).toHaveLength(1)
+    expect(api.saveEntry).not.toHaveBeenCalled()
+    expect(importImageFile).not.toHaveBeenCalled()
+    expect(api.createEntry).toHaveBeenCalledTimes(1)
+  })
+
+  it('adds a direct market answer and a missing entry time without confusing exits or comparisons with entries', async () => {
+    const id = (await captureTrade('I went long after the sweep')).entryId!
+    expect((await followupTrade(id, 'MNQ.')).entryId).toBe(id)
+    expect(getTrades().entries[id]!.data.instrument).toBe('MNQ')
+    for (const words of ['I was watching MES rip.', 'I exited at 9:42', 'I should have entered at 9:12', 'Entered around 9:31']) {
+      expect((await followupTrade(id, words)).entryId, words).toBe(id)
+      expect(getTrades().entries[id]!.data.entryMin, words).toBeNull()
+    }
+    const before = getTrades().entries[id]!.data
+    expect((await followupTrade(id, 'Entered at 9:31')).entryId).toBe(id)
+    const saved = getTrades().entries[id]!.data
+    expect(saved).toMatchObject({ instrument: 'MNQ', direction: 'long', entryMin: 571, exitMin: null })
+    expect(saved.reader.spans['entryTime:09:31']![0]!.from).toBeGreaterThan(before.rawText.length)
+    expect(await undoCapture(id)).toBe(true)
+    expect(getTrades().entries[id]!.data).toEqual(before)
+  })
+
   it('avoids duplicate chart-only thoughts and never treats a remote path as image bytes', async () => {
     const first = await captureTrade('', [chart])
     expect(first.entryId).toBeTruthy()
@@ -226,5 +263,57 @@ describe('Undo the latest Q capture', () => {
     expect(await undoCapture(id)).toBe(false)
     expect(getTrades().entries[id]).toBeDefined()
     expect(canUndoCapture(id)).toBe(false)
+  })
+})
+
+const { saveFrames } = await vi.importActual<{
+  saveFrames: (id: string, frames: readonly { role: 'before' | 'entry' | 'exit'; at: number; file: File }[]) => Promise<number>
+}>('../../../src/renderer/src/q/clip/saveFrames')
+
+describe('Replay pictures stay on the verified journal trade', () => {
+  const imported = { source: 'tradesyncer', contract: 'MNQH7', at: now, tIn: now - 90_000, tOut: now, trades: [] }
+  const frame = (role: 'entry' | 'before' | 'exit') => ({
+    at: role === 'before' ? now - 150_000 : role === 'entry' ? now - 90_000 : now,
+    role,
+    file: new File(['synthetic test frame'], 'test.jpeg', { type: 'image/jpeg' })
+  })
+  function setup() {
+    const entry = row(
+      'verified',
+      sanitizeEntryData({ kind: 'trade', draft: false, loggedAt: now, imported, rawText: 'My notes' }, now)
+    )
+    setTrades({ entries: { [entry.id]: entry } })
+    return entry
+  }
+  it('attaches all confirmed frames once in a single undoable change while preserving fills and the note', async () => {
+    const entry = setup()
+    const frames = [frame('before'), frame('entry'), frame('exit')]
+    expect(await saveFrames(entry.id, frames)).toBe(3)
+    expect(await saveFrames(entry.id, frames)).toBe(0)
+    expect(api.saveEntry).toHaveBeenCalledTimes(1)
+    expect(importImageFile).toHaveBeenCalledTimes(3)
+    const data = getTrades().entries[entry.id]!.data
+    expect(data.imported).toEqual(imported)
+    expect(data.rawText).toBe('My notes')
+    expect(data.shots.map((s) => s.role)).toEqual(['before', 'entry', 'exit'])
+    expect(data.shots[0]!.caption).toContain('08:34:50 CT')
+    expect(getTrades().undo).toHaveLength(1)
+    expect(api.createEntry).not.toHaveBeenCalled()
+  })
+  it('rejects stale entry times and images for a missing trade before creating attachments', async () => {
+    const entry = setup()
+    await expect(saveFrames(entry.id, [{ ...frame('before'), at: now }])).rejects.toThrow('fill times changed')
+    await expect(saveFrames('missing', [frame('entry')])).rejects.toThrow('imported trade')
+    expect(importImageFile).not.toHaveBeenCalled()
+    expect(api.saveEntry).not.toHaveBeenCalled()
+  })
+  it('refuses to attach a preview if a fill changes during image decoding', async () => {
+    const entry = setup()
+    const pending = saveFrames(entry.id, [frame('entry')])
+    setTrades({
+      entries: { [entry.id]: row(entry.id, { ...entry.data, imported: { ...entry.data.imported!, tIn: now - 95_000 } }) }
+    })
+    await expect(pending).rejects.toThrow('fill times changed')
+    expect(api.saveEntry).not.toHaveBeenCalled()
   })
 })

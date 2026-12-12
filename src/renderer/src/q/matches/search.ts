@@ -6,6 +6,7 @@ import { loadMoments, readMoments } from '../research/moments'
 import type { Series } from '../research/data'
 import { indexPictures } from './imageCache'
 import { type Channel, type Setup, words, savedSetup, indexMarks, keyOf, priorTrades, rank, limit, minScore } from './model'
+import { referencePictures } from './references'
 import { structureAt, windowSize } from './structure'
 
 export interface Search {
@@ -13,6 +14,7 @@ export interface Search {
   image?: string
   entryId?: string
   excludeId?: string
+  photoKey?: string
   latest?: boolean
   at?: number
   mode?: Channel
@@ -55,7 +57,7 @@ export function querySetup(
       (geometry || args.image
         ? (windowsAt(journalClock(at, config.profile.timeZone).minutes, config.windows, 'session')[0]?.name ?? '')
         : ''),
-    charts: args.image ? [{ kind: 'query', id: 'local' }] : (setup?.charts ?? []),
+    charts: args.image ? [{ kind: 'query', id: 'local' }] : referencePictures(setup?.charts ?? [], args.photoKey),
     geometry
   }
   const live = new Set<string>()

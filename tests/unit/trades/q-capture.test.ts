@@ -6,7 +6,14 @@ import { parseFile, planImport } from '@shared/trades/import'
 import { entryNet } from '@shared/trades/math'
 import { sanitizeEntryData } from '@shared/trades/sanitize'
 import type { Entry, EntryData } from '@shared/trades/types'
-import { alreadySaid, matchingEntries, missingDetail, receipt, thought } from '../../../src/renderer/src/q/capture/thought'
+import {
+  alreadySaid,
+  matchingEntries,
+  missingDetail,
+  prepareThought,
+  receipt,
+  thought
+} from '../../../src/renderer/src/q/capture/thought'
 
 const now = Date.UTC(2026, 10, 18, 14, 37, 20)
 const zone = 'America/Chicago'
@@ -76,6 +83,70 @@ describe('Q thoughts and Tradesyncer review', () => {
     expect(matchingEntries(data, [{ ...entry(corrected), deletedAt: now }])).toHaveLength(0)
   })
 
+  it.each(['My entry time was 8:35.', 'Entry time 8:35', 'Entry was at 8:35 CT', 'I got in at 8:35.'])(
+    'understands a clear answer about entry time (%s)',
+    (words) => {
+      const note = thought('Long MES', now, config, null)
+      const updated = thought(words, now, config, null, note)
+      expect(updated.entryMin).toBe(515)
+      const span = updated.reader.spans['entryTime:08:35']![0]!
+      expect(updated.rawText.slice(span.from, span.to)).toBe('8:35')
+    }
+  )
+
+  it.each(['I entered at 8:35 or 8:36', 'I entered at 9:35 ET', 'Entry at 9:35 New York time'])(
+    'does not silently assume an entry minute on the journal clock (%s)',
+    (words) => {
+      const note = thought('Long MES', now, config, null)
+      const reply = prepareThought(words, now, config, null, note)
+      expect(reply.warning).toContain('Chicago')
+      expect(reply.data.entryMin).toBeNull()
+    }
+  )
+
+  it.each([
+    'Long MES, entered at 9:35 ET',
+    'Long MES, got in at 9:35 AM (ET)',
+    'Long MES entry time 9:35 New York time',
+    'Short MNQ, entered at 10:11 Pacific',
+    'Long MES, entered at 8:35 CT or 8:36 CT'
+  ])('stops a first log before matching an ambiguous or foreign entry clock (%s)', (words) => {
+    const prepared = prepareThought(words, now, config, null)
+    expect(prepared.warning).toBe('Give one entry time in Chicago time so I can match the trade. Nothing saved.')
+    expect(prepared.data.entryMin).toBeNull()
+  })
+
+  it.each([
+    ['Long MES, got in at 8:35 -2R', 515],
+    ['Long MES, got in at 8:35 CT -150', 515],
+    ['Long MES, got in at 8:35 - 2 contracts', 515],
+    ['Long MES, entered at 8:35 after the New York open', 515],
+    ['Long MES, entered at 8:35. Out at 9:35 ET', 515],
+    ['Long MES, entered at 8:35 AM CT', 515],
+    ['Long MES, entered at 1:35 p.m. Chicago time', 815],
+    ['Long MES entry time 1:35 PM Central', 815],
+    ['Long MES on the New York open. I should have entered at 9:35 ET.', null],
+    ['Long MES, after the London sweep.', null]
+  ])('still accepts unambiguous notes and preserves the transcript (%s)', (words, minute) => {
+    const prepared = prepareThought(words, now, config, null)
+    expect(prepared.warning).toBeUndefined()
+    expect(prepared.data).toMatchObject({ rawText: words, entryMin: minute, instrument: 'MES' })
+  })
+
+  it('compares clocks to the actual profile and preserves AM/PM source positions on follow-up', () => {
+    const eastern = defaultJournalConfig('America/New_York', now)
+    const first = prepareThought('Long MES. Entered at 9:35 AM ET.', now, eastern, null)
+    expect(first.warning).toBeUndefined()
+    expect(first.data.entryMin).toBe(575)
+    expect(prepareThought('Long MES, entered at 8:35 CT', now, eastern, null).warning).toContain('New York')
+    const blank = thought('Long MES.', now, eastern, null)
+    const update = prepareThought('My entry time was 1:15 p.m. ET after a sweep.', now, eastern, null, blank)
+    expect(update.warning).toBeUndefined()
+    expect(update.data.entryMin).toBe(795)
+    const span = update.data.reader.spans['entryTime:13:15']![0]!
+    expect(update.data.rawText.slice(span.from, span.to)).toBe('1:15 p.m.')
+  })
+
   it('reconciles the in-trade note with one CSV trade over four accounts, preserving the chart and notes on repeat', () => {
     const name = 'day-four-accounts.csv'
     const file = parseFile(readFileSync(resolve(__dirname, '../../fixtures/tradesyncer/', name), 'utf8'), { name, zone })
@@ -101,6 +172,10 @@ describe('Q thoughts and Tradesyncer review', () => {
     const ambiguous = planImport([file], { config: cfg, entries: [entry(lateNote)] }, options)
     expect(ambiguous.counts.fills).toBe(0)
     expect(ambiguous.warnings.join(' ')).toContain('add its entry time')
+    const timedReply = thought('I entered at 8:35.', options.now, cfg, null, lateNote)
+    const clarified = planImport([file], { config: cfg, entries: [entry(sanitizeEntryData(timedReply, now))] }, options)
+    expect(clarified.counts).toMatchObject({ fills: 1, new: 7 })
+    expect(clarified.entries.find((item) => item.entryId === logged.id)!.data.entryMin).toBe(515)
     const first = planImport([file], { config: cfg, entries: [logged] }, options)
     expect(first.counts).toMatchObject({ fills: 1, new: 7 })
     const linked = first.entries.find((item) => item.entryId === logged.id)!.data
@@ -113,6 +188,11 @@ describe('Q thoughts and Tradesyncer review', () => {
       contracts: 5
     })
     expect(linked.legs).toHaveLength(4)
+    const conflicting = prepareThought('I entered at 8:54.', now, cfg, null, linked)
+    expect(conflicting.warning).toContain('entry time')
+    expect(conflicting.data).toBe(linked)
+    const missing = thought('I entered at 8:35.', now, cfg, null, { ...linked, entryMin: null })
+    expect(missing).toMatchObject({ imported: linked.imported, entryMin: null, legs: linked.legs })
     const updated = thought('Actually it was NQ short, +$500, out at 6900.', now, cfg, null, linked)
     expect(updated).toMatchObject({
       imported: linked.imported,

@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ArrowUpRight, Bookmark, ChevronRight, Clapperboard, Clock3, Search, ShieldCheck, Video } from 'lucide-react'
+import type { Entry } from '@shared/trades/types'
 import { entryNet, realizedR } from '@shared/trades/math'
+import { TradeVideos } from '../clip/TradeVideos'
+import { openJournal } from '../review'
 import { attachmentUrl } from '@shared/types'
 import { ensureJournalLoaded, openEntry } from '../../trades/actions'
 import { useAllEntries, useConfig } from '../../trades/select'
@@ -16,7 +19,6 @@ import {
   bytes,
   clipFor,
   clock,
-  duration,
   momentPlans,
   playable,
   reviewForCleanup,
@@ -36,7 +38,6 @@ interface Props {
   query?: string
   onBack?: () => void
   openTrades: () => void
-  onPractice?: (entryId: string) => void
   onCompare?: (entryId: string) => void
 }
 type Category = 'trades' | 'moments' | 'sessions'
@@ -47,11 +48,17 @@ function title(clip: Clip) {
   return mark ? [mark.symbol, mark.kind[0]!.toUpperCase() + mark.kind.slice(1)].filter(Boolean).join(' · ') : 'Bookmark'
 }
 function timestamp(clip: Clip) {
-  return clip.basis === 'session' ? clip.start : (clip.entryAt ?? clip.marks[0]?.at ?? clip.start)
+  if (clip.basis === 'session') return clip.start
+  return (
+    clip.entryAt ??
+    clip.marks.find((mark) => mark.kind === 'entry')?.at ??
+    clip.entry?.data.loggedAt ??
+    clip.marks[0]?.at ??
+    clip.start
+  )
 }
-function Receipt({ clip, props }: { clip: Clip; props: Props }) {
+function Receipt({ entry, props }: { entry?: Entry; props: Props }) {
   const config = useConfig()
-  const entry = clip.entry
   if (!entry) return null
   const d = entry.data
   const net = entryNet(d, { type: 'all' }, config)
@@ -65,35 +72,33 @@ function Receipt({ clip, props }: { clip: Clip; props: Props }) {
     ...d.confluences.map((c) => config.confluences.find((s) => s.id === c.id)?.name)
   ].filter(Boolean)
   return (
-    <div className="qt-receipt">
-      <div className="qt-row qt-wrap">
-        {items.map((item, i) => (
-          <span key={i}>{item}</span>
-        ))}
-      </div>
-      {d.rawText && <p>{d.rawText}</p>}
-      <div className="qt-row qt-wrap">
-        <button
-          className="qt-action"
-          onClick={() => {
-            openEntry(entry.id)
-            props.openTrades()
-          }}
-        >
-          Open trade <ArrowUpRight size={14} />
-        </button>
-        {props.onPractice && (
-          <button className="qt-action" onClick={() => props.onPractice?.(entry.id)}>
-            Practice again
+    <>
+      {entry.data.kind === 'trade' && !entry.data.draft && <TradeVideos key={entry.id} entryId={entry.id} readOnly />}
+      <div className="qt-receipt">
+        <div className="qt-row qt-wrap">
+          {items.map((item, i) => (
+            <span key={i}>{item}</span>
+          ))}
+        </div>
+        {d.rawText && <p>{d.rawText}</p>}
+        <div className="qt-row qt-wrap">
+          <button
+            className="qt-action"
+            onClick={() => {
+              openEntry(entry.id)
+              props.openTrades()
+            }}
+          >
+            Open trade <ArrowUpRight size={14} />
           </button>
-        )}
-        {props.onCompare && (
-          <button className="qt-action" onClick={() => props.onCompare?.(entry.id)}>
-            Similar setups
-          </button>
-        )}
+          {props.onCompare && (
+            <button className="qt-action" onClick={() => props.onCompare?.(entry.id)}>
+              Similar setups
+            </button>
+          )}
+        </div>
       </div>
-    </div>
+    </>
   )
 }
 
@@ -273,7 +278,7 @@ function Library({
   const zone = replayZone(prefs)
   const [selected, choose] = useState<string>()
   const [tab, setTab] = useState<Category>()
-  const [query, filter] = useState(props.query ?? '')
+  const [query, filter] = useState(props.entryId || props.at !== undefined ? '' : (props.query ?? ''))
   const [limit, more] = useState(40)
   const sorted = useMemo(() => playable(info?.segments ?? []), [info?.segments])
   const plans = useMemo(
@@ -293,11 +298,18 @@ function Library({
     }
   }, [plans, sorted, marks, props.entryId, props.at])
   const { entryId, at } = props
-  const target =
-    archive.trades.find((c) => entryId && c.id === entryId && (at === undefined || (c.start <= at && at < c.end))) ??
-    archive.moments.find((c) => at !== undefined && c.marks[0]?.at === at) ??
-    archive.trades.find((c) => at !== undefined && c.start <= at && c.end > at) ??
-    archive.sessions.find((c) => at !== undefined && c.start <= at && c.end > at)
+  const routedTrade = entryId ? archive.trades.find((c) => c.id === entryId) : undefined
+  const routedNote =
+    at !== undefined
+      ? archive.moments.find((c) => c.marks[0]?.at === at && (!entryId || c.marks[0]?.entryId === entryId))
+      : undefined
+  const target = entryId
+    ? routedTrade && (at === undefined || (routedTrade.start <= at && at < routedTrade.end))
+      ? routedTrade
+      : (routedNote ?? routedTrade)
+    : (routedNote ??
+      archive.trades.find((c) => at !== undefined && c.start <= at && c.end > at) ??
+      archive.sessions.find((c) => at !== undefined && c.start <= at && c.end > at))
   const lane =
     tab ??
     (target
@@ -320,21 +332,56 @@ function Library({
     [archive, lane, query, zone]
   )
   const clip = rows.find((c) => c.id === (selected ?? target?.id)) ?? rows[0]
+  const related =
+    clip?.entry ??
+    (clip?.basis === 'bookmark' && clip.marks[0]?.entryId ? entries.find((e) => e.id === clip.marks[0]!.entryId) : undefined)
+  const visible = rows.slice(0, limit)
+  if (clip && !visible.includes(clip)) visible.unshift(clip)
   const categories = [
     ['trades', 'Trades', Clapperboard],
     ['moments', 'Bookmarks', Bookmark],
     ['sessions', 'Sessions', Clock3]
   ] as const
+  if (entryId && !target) {
+    // A direct link must never fall through to the first unrelated recording.
+    const entry = entries.find((e) => e.id === entryId && e.deletedAt === null)
+    return (
+      <section className="qt-detail">
+        <h3>{entry ? tradeTitle(entry.data) : 'Trade unavailable'}</h3>
+        <p>{entry ? 'No automatic recording matches this entry.' : 'Open Trades to check this entry.'}</p>
+        <Receipt entry={entry} props={props} />
+      </section>
+    )
+  }
   if (!sorted.length && !target)
     return (
-      <div className="qt-empty">
-        <Video size={27} />
-        <h3>{info ? 'No footage in this folder' : 'Opening recording folder…'}</h3>
-        <p>
-          Start a recording before you trade. Say “Q, bookmark this” for a timestamp. Approve your Tradesyncer export later to see
-          video from {prefs.before} minutes before entry to {prefs.after} minutes after exit.
-        </p>
-        <small>New video appears in 30-second sections. Q uses your computer’s clock, so check that it is synchronized.</small>
+      <div className="qt-card qt-intro">
+        <h3>
+          <Video size={18} />
+          {info ? 'How your first replay works' : 'Checking the recording folder…'}
+        </h3>
+        <ol>
+          <li>
+            <b>Record before you enter</b>
+            <p>
+              Keep TradingView open in the chosen window. Q saves video every 30 seconds. Say “Q, bookmark this” to mark a moment.
+            </p>
+          </li>
+          <li>
+            <b>Import the day’s fills</b>
+            <p>Approve the Tradesyncer export in Trades. Q matches entry and exit times to the saved video automatically.</p>
+          </li>
+          <li>
+            <b>Watch the trade</b>
+            <p>
+              Replay includes up to {prefs.before} min before entry and {prefs.after} min after exit. Stripes show time with no
+              saved video.
+            </p>
+          </li>
+        </ol>
+        <button className="qt-link" onClick={() => void openJournal()}>
+          Open Trades <ArrowUpRight size={14} />
+        </button>
       </div>
     )
   return (
@@ -385,14 +432,14 @@ function Library({
             {query
               ? 'Try a symbol or a few words you used.'
               : lane === 'trades'
-                ? 'Check import times and approve your Tradesyncer export.'
+                ? 'Approve your Tradesyncer export in Trades. Q matches fills by time. Check the export time zone and the recording folder if a match is missing.'
                 : 'Open a session and use the bookmark button to add a note.'}
           </p>
         </div>
       ) : (
         <div className="qt-layout">
           <div className="qt-list">
-            {rows.slice(0, limit).map((c) => (
+            {visible.map((c) => (
               <button key={c.id} aria-pressed={clip.id === c.id} onClick={() => choose(c.id)}>
                 <span>
                   <b>{title(c)}</b>
@@ -416,7 +463,7 @@ function Library({
             </div>
             <small>
               {clip.basis === 'import'
-                ? 'Matched by export time. Check that the chart shows the right symbol.'
+                ? 'Q uses the fill times in your export. Check that the chart shows the right symbol.'
                 : clip.basis === 'journal'
                   ? 'Based on journal time, to the minute.'
                   : clip.basis === 'session'
@@ -426,10 +473,14 @@ function Library({
             {clip.pieces.length ? (
               <Player key={clip.id + '-' + clip.start + '-' + at} clip={clip} zone={zone} at={clip === target ? at : undefined} />
             ) : (
-              <p className="qt-warning">No matching frames. Check the recording folder and the time on your chart.</p>
+              <p>
+                {info
+                  ? 'Q has no saved video at this time in the current folder. Importing fills can only match existing recordings.'
+                  : 'Checking the recording folder…'}
+              </p>
             )}
             {clip.basis !== 'session' && <Charts key={clip.id} zone={zone} clip={clip} />}
-            <Receipt props={props} clip={clip} />
+            <Receipt props={props} entry={related} />
             {clip.basis === 'session' && <SessionReview key={clip.id} clip={clip} plans={[...plans.trades, ...plans.moments]} />}
           </section>
         </div>
@@ -456,6 +507,12 @@ export default function Tape(props: Props) {
       onKeyDown={(e) => {
         if (e.key !== 'Escape') e.stopPropagation()
       }}
+      onPlayCapture={(e) => {
+        // Only one video plays at a time when a trade includes both sources.
+        e.currentTarget.querySelectorAll('video').forEach((video) => {
+          if (video !== e.target && !video.paused) video.pause()
+        })
+      }}
       onPaste={(e) => e.stopPropagation()}
     >
       {props.onBack && (
@@ -467,6 +524,9 @@ export default function Tape(props: Props) {
         <h2>Session replay</h2>
         <span>Local video</span>
       </div>
+      <p className="qt-about">
+        Q records the TradingView window you choose and saves silent video on this computer. No video upload needed.
+      </p>
       <Recorder />
       {issueText(error, problem, loaded)}
       <Library key={[props.entryId, props.at, props.query].join('/')} props={props} entries={entries} marks={marks} zone={zone} />

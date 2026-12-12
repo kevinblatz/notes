@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { type RecorderPrefs, validPrefs } from '../../src/renderer/src/q/tape/preferences'
+import { type RecorderPrefs, validPrefs, schedulePresets } from '../../src/renderer/src/q/tape/preferences'
 import type { ReplaySource } from '@shared/qReplay'
 import { gib } from '../../src/renderer/src/q/tape/timeline'
 
@@ -15,15 +15,17 @@ interface State {
   warning: string
   message: string
 }
-const { useTape, startCapture, endCapture, chooseSource, tickSchedule, captureTapeFrame, chooseFormat } = await vi.importActual<{
-  useTape: { getState: () => State; setState: (state: Partial<State>) => void }
-  startCapture: (mode: 'test' | 'now' | 'schedule') => Promise<void>
-  endCapture: () => Promise<void>
-  chooseSource: (s?: ReplaySource) => Promise<void>
-  tickSchedule: () => void
-  captureTapeFrame: () => Promise<string | undefined>
-  chooseFormat: (p: RecorderPrefs) => Promise<{ mime: string; hardware: boolean }>
-}>('../../src/renderer/src/q/tape/controller')
+const { useTape, setPrefs, startCapture, endCapture, chooseSource, tickSchedule, captureTapeFrame, chooseFormat } =
+  await vi.importActual<{
+    useTape: { getState: () => State; setState: (state: Partial<State>) => void }
+    setPrefs: (prefs: Partial<RecorderPrefs>) => void
+    startCapture: (mode: 'test' | 'now' | 'schedule') => Promise<void>
+    endCapture: () => Promise<void>
+    chooseSource: (s?: ReplaySource) => Promise<void>
+    tickSchedule: () => void
+    captureTapeFrame: () => Promise<string | undefined>
+    chooseFormat: (p: RecorderPrefs) => Promise<{ mime: string; hardware: boolean }>
+  }>('../../src/renderer/src/q/tape/controller')
 const state = useTape.getState
 const windowSource = { id: 'window:31', title: 'Test TradingView', thumbnail: '' }
 const start = Date.parse('2026-11-16T13:29:59Z') // Monday, 07:29:59 in Chicago
@@ -128,6 +130,21 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 describe('window recorder authorization', () => {
+  it('saves a selected preset without arming or starting even with an authorized chart during those hours', async () => {
+    const setItem = vi.fn()
+    vi.stubGlobal('localStorage', { setItem })
+    vi.setSystemTime(Date.parse('2026-11-16T15:30:00Z'))
+    for (const { value } of schedulePresets) {
+      setPrefs(value)
+      tickSchedule()
+      await advance()
+      expect(state().prefs).toMatchObject(value)
+      expect(state()).toMatchObject({ phase: 'idle', scheduled: false })
+      expect(JSON.parse(setItem.mock.calls.at(-1)![1])).toMatchObject(value)
+    }
+    expect(display).not.toHaveBeenCalled()
+    expect(replay.arm).not.toHaveBeenCalled()
+  })
   it('never starts or reads a frame without a window selected for this launch', async () => {
     await chooseSource()
     await startCapture('now')

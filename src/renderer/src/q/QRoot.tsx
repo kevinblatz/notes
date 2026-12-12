@@ -23,6 +23,7 @@ import { useAllEntries } from '../trades/select'
 import { tradeTitle } from '../trades/format'
 import { appNow, useStore } from '../state/store'
 import { openEntry } from '../trades/actions'
+import { openJournal } from './review'
 import { entryById } from '../trades/store'
 import { addLine, navigate, patch, preference, q, save, startThread, useQ, type Navigation, type Line } from './memory'
 import { issue, send } from './coach'
@@ -403,6 +404,11 @@ function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
           {badge} <ChevronRight size={13} />
         </button>
         <div className="qb-spacer" />
+        {chat.length > 0 && (
+          <button className="qb-link" onClick={() => void openJournal()}>
+            Trades <ArrowUpRight size={14} />
+          </button>
+        )}
         {audio.playing === 'reply' && (
           <button className="qb-link" onClick={stopSpeaking}>
             Stop audio
@@ -461,7 +467,7 @@ function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
             )}
             <Composer status={status} />
             <div className="q-suggestions">
-              <button disabled={!!busy || hasDraft()} onClick={() => prompt('Have I taken this setup before? ')}>
+              <button disabled={!!busy || hasDraft()} onClick={() => goLab('matches')}>
                 <ScanLine />
                 Similar trades
               </button>
@@ -486,7 +492,7 @@ function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
               <div className="q-row">
                 <h2>Recent trades</h2>
                 <div className="qb-spacer" />
-                <button className="qb-link" onClick={nav.openTrades}>
+                <button className="qb-link" onClick={() => void openJournal()}>
                   View all <ChevronRight size={14} />
                 </button>
               </div>

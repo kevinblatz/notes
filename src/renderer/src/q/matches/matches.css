@@ -584,3 +584,70 @@
   flex: 1 1 auto;
   padding-inline: 9px;
 }
+
+.qm .qm-latest,
+.qm .qm-trade-select,
+.qm .qm-pictures {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.qm .qm-trade-select select {
+  flex: 1 1 215px;
+}
+.qm .qm-trade-select button[aria-pressed='true'] {
+  background: #e1f0ed;
+}
+.qm .qm-form .qm-empty {
+  margin: 2px 0;
+}
+.qm .qm-pictures {
+  flex-wrap: nowrap;
+  overflow: auto;
+  padding-bottom: 2px;
+}
+.qm .qm-pictures button {
+  flex: 0 0 116px;
+  display: grid;
+  text-align: center;
+  gap: 3px;
+  background: #f3f7f6;
+  padding: 4px;
+  border: 1px solid transparent;
+  color: #3a5652;
+}
+.qm .qm-pictures button[aria-pressed='true'] {
+  color: #006a57;
+  border-color: #168371;
+  background: #e5f3ef;
+}
+.qm .qm-pictures img,
+.qm .qm-pictures button span {
+  width: 106px;
+  height: 58px;
+  object-fit: contain;
+  display: grid;
+  align-items: center;
+  border-radius: 4px;
+}
+.qm .qm-latest,
+.qm .qm-attach {
+  font-size: 13px;
+  color: var(--qm-suede);
+}
+.qm .qm-latest {
+  flex-wrap: nowrap;
+}
+.qm .qm-latest input[type='checkbox'] {
+  width: auto;
+  accent-color: var(--qm-accent);
+}
+.qm .qm-attach summary {
+  cursor: pointer;
+  font-weight: 550;
+  color: var(--qm-accent);
+}
+.qm .qm-attach p {
+  margin: 6px 0;
+}

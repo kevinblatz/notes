@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUpRight, ChevronLeft, ChevronRight, CirclePlay, Expand, History as HistoryIcon, X } from 'lucide-react'
+import { ArrowUpRight, ChevronLeft, ChevronRight, CirclePlay, Expand, X } from 'lucide-react'
 import { CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, createChart, type UTCTimestamp } from 'lightweight-charts'
 import { intervalLabel, spanLabel, stamp as date, wall } from './context'
 import { rowResult, valueText } from '../insights/model'
@@ -330,13 +330,11 @@ function Comparison({ match, report }: { match: Match; report: Report }) {
 export default function Compare({
   report,
   onOpen,
-  onReplay,
-  onPractice
+  onReplay
 }: {
   report: Report
   onOpen: (id: string) => void
   onReplay?: (id: string) => void
-  onPractice?: (id: string) => void
 }) {
   const [filter, set] = useState<Filter>('all')
   const [selected, select] = useState(0)
@@ -440,11 +438,6 @@ export default function Compare({
             {onReplay && (
               <button type="button" onClick={() => onReplay(match.row.id)}>
                 <CirclePlay size={15} /> Replay
-              </button>
-            )}
-            {onPractice && match.setup.geometry && (
-              <button type="button" onClick={() => onPractice(match.row.id)}>
-                <HistoryIcon size={15} /> Practice
               </button>
             )}
             <button type="button" onClick={() => onOpen(match.row.id)}>

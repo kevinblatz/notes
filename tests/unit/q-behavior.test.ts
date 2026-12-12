@@ -10,6 +10,7 @@ import { brief, filters, isBehaviorQuestion, topicOf } from '../../src/renderer/
 import { report, directionStats, ratingOf, type Inputs, type MomentHint } from '../../src/renderer/src/q/behavior/report'
 import {
   changeCheckins,
+  checkinText,
   dayKey,
   decodeCheckins,
   emptyCheckins,
@@ -452,5 +453,44 @@ describe('Chicago futures reopen at 5 PM', () => {
     expect(r.agreed[0]).toMatchObject({ day, at: open + 2 * step, sleep: 8 })
     expect(r.passes[0]).toMatchObject({ day, at: open + 12 * step })
     expect(a.data.entryMin).toBe(18 * 60 + 2)
+  })
+})
+
+describe('trade check-ins edited from Trades', () => {
+  it('reads existing check-ins, preserves unrelated records and displays explicit overrides in Behavior', () => {
+    const a = make('first', 570, 100, { mistakes: [{ id: 'revenge' }, { id: 'cut-early' }] })
+    const b = make('second', 590, 150)
+    const id = tradeKey(a)
+    const before = emptyCheckins()
+    before.days[dayKey(CT, day)] = { sleep: 7, at: now }
+    before.trades[id] = { confidence: 4, feeling: 'Focused', at: now }
+    before.trades[tradeKey(b)] = { confidence: 3, at: now }
+    let raw = JSON.stringify(before)
+    const storage = {
+      getItem: () => raw,
+      setItem: (key: string, value: string) => {
+        expect(key).toBe('tn.q.behavior.1')
+        raw = value
+      }
+    }
+    changeCheckins(storage, (notes) =>
+      setCheckin(notes.trades, id, { ...notes.trades[id]!, at: now + 1, timing: 'early', exit: 'on plan', revenge: 'no' })
+    )
+    const doc = source([a, b])
+    doc.notes = readCheckins(storage)
+    expect(doc.notes.days).toEqual(before.days)
+    expect(doc.notes.trades[tradeKey(b)]).toEqual(before.trades[tradeKey(b)])
+    expect(checkinText(doc.notes.trades[id]!)).toBe('Confidence 4/5 · Focused · Entry early · Exit on plan · No revenge')
+    const d = report(doc).taken.find((x) => x.id === a.id)!
+    expect(d).toMatchObject({ earlyExit: false, revenge: false, timing: 'early', confidence: 4, sleep: 7 })
+    expect(d.flags).toEqual(expect.arrayContaining(['No revenge', 'Exit on plan']))
+    expect(a.data.mistakes.map((m) => m.id)).toEqual(['revenge', 'cut-early'])
+  })
+  it('does not transfer a prior rating to a replacement entry with a reused ID', () => {
+    const a = make('same', 570, 100)
+    const b = { ...a, createdAt: a.createdAt + 1 }
+    const doc = source([b])
+    doc.notes.trades[tradeKey(a)] = { confidence: 1, at: now }
+    expect(report(doc).taken[0]?.confidence).toBeUndefined()
   })
 })

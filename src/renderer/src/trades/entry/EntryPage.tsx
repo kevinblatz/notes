@@ -18,7 +18,7 @@
  */
 import '../../styles/trades-entry.css'
 import '../../styles/trades-trade.css'
-import { useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import type { Entry } from '@shared/trades/types'
 import { backPage, openEntry, toggleStar } from '../actions'
 import { EntryLinks } from '../links/EntryLinks'
@@ -33,6 +33,8 @@ import { Numbers } from './Numbers'
 import { Pictures } from './Pictures'
 import { Tags } from './Tags'
 import { Words, type WalkWords } from './Words'
+
+const TradeReview = lazy(() => import('./TradeReview'))
 
 export interface EntryPageProps {
   entryId: string
@@ -150,17 +152,12 @@ export function TradeBody({ entry, walk, ref }: { entry: Entry; walk?: WalkWords
       <div className="trade-body">
         <Tags entry={entry} />
         {walk ? null : <Words entryId={entry.id} />}
-        <LookAlikeLine entryId={entry.id} />
-        {!walk && entry.data.kind === 'trade' && !entry.data.missed && (
-          <>
-          <button className="link-button" type="button" onClick={() => void import('../../q/review').then(({ reviewWithQ }) => reviewWithQ(entry.id))}>
-            Review with Q ↗
-          </button>
-          <button className="link-button" type="button" onClick={() => void import('../../q/review').then(({ replayInLab }) => replayInLab(entry.id))}>
-            Replay in Lab ↗
-          </button>
-          </>
+        {!walk && entry.data.kind === 'trade' && !entry.data.missed && !entry.data.draft && (
+          <Suspense fallback={null}>
+            <TradeReview key={entry.id} entry={entry} />
+          </Suspense>
         )}
+        <LookAlikeLine entryId={entry.id} />
         <EntryLinks entryId={entry.id} />
       </div>
     </div>

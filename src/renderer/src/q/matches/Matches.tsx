@@ -1,6 +1,8 @@
+import { openJournal } from '../review'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, Camera, ChartCandlestick, CircleAlert, FileImage, ScanSearch, Search, X } from 'lucide-react'
-import { importedRoot, momentsOf } from '@shared/trades/import/entry'
+import { references, chooseReference, hasEvidence, initialSource, referencePictures } from './references'
+import { SavedTrade } from './SavedTrade'
 import { stamp, localInput, decisionTime, intervalLabel } from './context'
 import { openEntry } from '../../trades/actions'
 import { useAllEntries, useConfig } from '../../trades/select'
@@ -10,7 +12,7 @@ import type { Series } from '../research/data'
 import { loadMoments, useMoments } from '../research/moments'
 import { clearIndex, localImage } from './imageCache'
 import { explainEmpty, search, type Report } from './search'
-import { type Channel } from './model'
+import { type Channel, keyOf } from './model'
 import Compare from './Compare'
 import './matches.css'
 
@@ -25,12 +27,10 @@ interface Props {
   onData: () => void
   openTrades: () => void
   onReplay?: (entryId: string) => void
-  onPractice?: (entryId: string) => void
 }
 const sources = [
-  ['chart', 'Chart or idea'],
-  ['trade', 'Saved trade'],
-  ['latest', 'Last candle']
+  ['trade', 'Saved trades'],
+  ['quick', 'Quick comparison']
 ] as const
 type Source = (typeof sources)[number][0]
 
@@ -55,8 +55,7 @@ export default function Matches({
   onBack,
   onData,
   openTrades,
-  onReplay,
-  onPractice
+  onReplay
 }: Props) {
   const { loaded, error, journal } = useJournal()
   const config = useConfig(),
@@ -68,7 +67,10 @@ export default function Matches({
   const [at, setAt] = useState('')
   const [captured, setCaptured] = useState<number>()
   const [historical, setHistorical] = useState(initialAt !== undefined || excludeId !== undefined)
-  const [source, setSource] = useState<Source>(entryId ? 'trade' : 'chart')
+  const [source, setSource] = useState<Source>(initialSource(entryId, query, initial))
+  const [latest, setLatest] = useState(false)
+  const [selectedPhoto, selectPhoto] = useState<string>()
+  const [attachTo, selectTarget] = useState(excludeId ?? '')
   const [chosen, choose] = useState(entryId ?? '')
   const [favorites, favoritesOnly] = useState(false)
   const [report, display] = useState<Report>()
@@ -80,41 +82,31 @@ export default function Matches({
   const results = useRef<HTMLDivElement>(null)
   const submitted = useRef(false)
   const list = useMemo(
-    () =>
-      entries
-        .flatMap((entry) => {
-          const d = entry.data
-          if (d.kind !== 'trade' || d.draft || entry.deletedAt !== null) return []
-          const time = momentsOf(d, config.profile.timeZone)
-          return time && time.tIn <= appNow()
-            ? [
-                {
-                  id: entry.id,
-                  at: time.tIn,
-                  starred: !!d.starredAt || d.review.model,
-                  title: [
-                    d.starredAt || d.review.model ? '★' : '',
-                    stamp(time.tIn),
-                    importedRoot(d) ?? d.instrument,
-                    d.direction,
-                    d.missed ? 'Passed' : ''
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')
-                }
-              ]
-            : []
-        })
-        .sort((a, b) => b.at - a.at),
-    [entries, config.profile.timeZone]
+    () => references(entries, config.profile.timeZone, appNow(), entryId),
+    [entries, config.profile.timeZone, entryId]
   )
-  const available = useMemo(
+  const saved = useMemo(
     () =>
-      entries.reduce((s, e) => s + e.data.shots.filter((p) => p.role === 'before').length, 0) +
-      moments.filter((m) => m.image && m.entryId && ['idea', 'note'].includes(m.kind)).length,
-    [entries, moments]
+      source === 'trade'
+        ? chooseReference(favorites ? list.filter((r) => r.starred) : list, chosen, journal, config, series, moments)
+        : undefined,
+    [source, favorites, list, chosen, journal, config, series, moments]
   )
+  const selectedId = saved?.ref.entry.id
+  const pictures = useMemo(() => referencePictures(saved?.setup?.charts ?? []), [saved])
+  const selected = pictures.find((pic) => keyOf(pic) === selectedPhoto) ?? pictures[0]
+  const photoKey = selected ? keyOf(selected) : undefined
+  const ready = hasEvidence(saved?.setup)
+  const canMix = [photoKey, saved?.setup?.geometry, saved?.setup?.tags.length].filter(Boolean).length > 1
+  const quick = source === 'quick'
+  const chart = quick && !latest
 
+  function switchTrade(id: string) {
+    clear()
+    choose(id)
+    selectPhoto(undefined)
+    method('blend')
+  }
   function clear() {
     req.current?.abort()
     req.current = null
@@ -125,6 +117,10 @@ export default function Matches({
   }
   async function read(file?: File) {
     if (!file || busy) return
+    if (!quick) {
+      setNotice('Add pictures in Trades. Use Quick comparison to check a chart temporarily.')
+      return
+    }
     clear()
     working('Opening chart…')
     try {
@@ -133,7 +129,7 @@ export default function Matches({
       setHistorical(false)
       setCaptured(undefined)
       setAt('')
-      setSource('chart')
+      setLatest(false)
     } catch (err) {
       note(err instanceof Error ? err.message : 'I couldn’t open this file.')
     } finally {
@@ -172,12 +168,13 @@ export default function Matches({
       if (active.signal.aborted) return
       const report = await search(
         {
-          text,
-          image: source === 'chart' ? image : undefined,
-          entryId: source === 'trade' ? chosen || undefined : undefined,
-          latest: source === 'latest',
-          at: source === 'chart' ? (historical ? initialAt : at ? decisionTime(at) : captured) : undefined,
-          excludeId: source === 'chart' && historical ? excludeId : undefined,
+          text: quick ? text : '',
+          image: chart ? image : undefined,
+          entryId: quick ? undefined : selectedId,
+          photoKey: quick ? undefined : photoKey,
+          latest: quick && latest,
+          at: chart ? (historical ? initialAt : at ? decisionTime(at) : captured) : undefined,
+          excludeId: chart && historical ? excludeId : undefined,
           mode
         },
         entries,
@@ -189,7 +186,7 @@ export default function Matches({
       )
       if (active.signal.aborted) return
       display(report)
-      requestAnimationFrame(() => results.current?.scrollIntoView({ block: 'start' }))
+      if (event) requestAnimationFrame(() => results.current?.scrollIntoView({ block: 'start' }))
     } catch (err) {
       if (!active.signal.aborted)
         note(
@@ -208,20 +205,25 @@ export default function Matches({
     void loadMoments().catch(() => note('The decision log could not be opened. Check your storage.'))
     return () => req.current?.abort()
   }, [])
+  // The journal view follows the selected trade and its media automatically.
+  // Temporary queries run only on explicit submit or when routed from Q.
   useEffect(() => {
-    if (!loaded || submitted.current || !(entryId || initial || query)) return
+    if (!loaded) return
+    if (quick) {
+      if (submitted.current || entryId || !(initial || query)) return
+    } else if (!selectedId || !ready) return
     const frame = requestAnimationFrame(() => {
       submitted.current = true
       void run()
     })
     return () => cancelAnimationFrame(frame)
-  }, [loaded])
+  }, [loaded, quick, selectedId, photoKey, mode, ready, favorites])
   function onOpen(id: string) {
     openEntry(id)
     openTrades()
   }
   const last = series?.bars.at(-1)
-  const locked = !!busy || !loaded || (source === 'trade' ? !chosen : source === 'latest' ? !series : !text.trim() && !image)
+  const locked = !!busy || !loaded || (quick ? (latest ? !series : !text.trim() && !image) : !ready)
   return (
     <section
       className="qm"
@@ -254,7 +256,7 @@ export default function Matches({
         </button>
       </div>
       <h2>Similar setups</h2>
-      <p className="qm-sub">Find earlier trades that looked like this before entry. All times in Chicago (CT).</p>
+      <p className="qm-sub">Log trades and add pictures once in Trades. Q compares them here automatically.</p>
       <form className="qm-form" onSubmit={run}>
         <div className="qm-switch qm-tabs">
           {sources.map(([id, name]) => (
@@ -264,6 +266,7 @@ export default function Matches({
               type="button"
               aria-pressed={source === id}
               onClick={() => {
+                if (id === source) return
                 clear()
                 setSource(id)
                 method('blend')
@@ -273,7 +276,46 @@ export default function Matches({
             </button>
           ))}
         </div>
-        {source === 'chart' && (
+        {!quick && (
+          <SavedTrade
+            list={list}
+            current={saved}
+            requested={chosen}
+            choose={switchTrade}
+            favorites={favorites}
+            toggleFavorites={() => {
+              switchTrade('')
+              favoritesOnly(!favorites)
+            }}
+            pics={pictures}
+            selected={photoKey}
+            select={(id) => {
+              clear()
+              selectPhoto(id)
+            }}
+            onOpen={onOpen}
+            openTrades={() => void openJournal()}
+            onData={onData}
+            interval={series?.intervalMs}
+          />
+        )}
+        {quick && <p className="qm-soft">Temporary search only. This won’t create a trade or attach a picture.</p>}
+        {quick && series && last && !image && (
+          <label className="qm-latest">
+            <input
+              type="checkbox"
+              checked={latest}
+              disabled={!!busy}
+              onChange={(e) => {
+                clear()
+                setLatest(e.target.checked)
+                method('blend')
+              }}
+            />
+            Use the last closed {series.symbol} {intervalLabel(series.intervalMs)} bars · {stamp(last.time + series.intervalMs)}
+          </label>
+        )}
+        {chart && (
           <>
             <div className="qm-drop">
               {image ? (
@@ -329,9 +371,7 @@ export default function Matches({
             )}
             {image && !historical && (
               <label className="qm-time">
-                <span>
-                  Older screenshot? Set the decision time in Chicago (CT). Blank uses {captured ? 'capture time' : 'now'}.
-                </span>
+                <span>Optional cutoff for an older chart (Chicago). Blank uses {captured ? 'capture time' : 'now'}.</span>
                 <input
                   aria-label="Reference chart time"
                   type="datetime-local"
@@ -347,96 +387,69 @@ export default function Matches({
             )}
           </>
         )}
-        {source === 'trade' &&
-          (list.length ? (
-            <select
-              aria-label="Reference trade"
-              disabled={!!busy}
-              value={chosen}
-              onChange={(e) => {
-                clear()
-                choose(e.target.value)
-              }}
-            >
-              <option value="">Choose a trade to compare</option>
-              {list
-                .filter((item) => !favorites || item.starred)
-                .map((item) => (
-                  <option key={item.id} value={item.id}>
+        {chart && image && list.length > 0 && (
+          <details className="qm-attach">
+            <summary>Want this picture in your journal?</summary>
+            <p>Open the saved trade and attach the original picture there. This preview stays temporary.</p>
+            <div className="qm-trade-select">
+              <select aria-label="Open saved trade for pictures" value={attachTo} onChange={(e) => selectTarget(e.target.value)}>
+                <option value="">Choose a trade</option>
+                {list.map((item) => (
+                  <option key={item.entry.id} value={item.entry.id}>
                     {item.title}
                   </option>
                 ))}
-            </select>
-          ) : (
-            <p className="qm-soft">Save a trade with its entry time to use it as a reference.</p>
-          ))}
-        {source === 'trade' && (
-          <div className="qm-actions">
-            {list.some((t) => t.starred) && (
+              </select>
               <button
                 type="button"
-                aria-pressed={favorites}
+                className="qm-link"
+                disabled={!list.some((item) => item.entry.id === attachTo)}
+                onClick={() => onOpen(attachTo)}
+              >
+                Open trade
+              </button>
+            </div>
+          </details>
+        )}
+        {quick && (
+          <input
+            type="text"
+            aria-label="Setup description"
+            placeholder="MNQ long, London sweep and FVG"
+            maxLength={1500}
+            value={text}
+            onChange={(e) => {
+              clear()
+              edit(e.target.value)
+            }}
+            disabled={!!busy}
+          />
+        )}
+        {(quick || (ready && (canMix || (!report && !busy)))) && (
+          <div className="qm-run">
+            {(quick || canMix) && (
+              <select
+                value={mode}
                 disabled={!!busy}
-                onClick={() => {
+                aria-label="Compare by"
+                onChange={(e) => {
                   clear()
-                  favoritesOnly(!favorites)
-                  choose('')
+                  method(e.target.value as Channel)
                 }}
               >
-                ★ Favorites
-              </button>
+                <option value="blend">All available evidence</option>
+                {(chart || photoKey) && <option value="visual">Pictures only</option>}
+                {(quick || saved?.setup?.geometry) && <option value="structure">Candles only</option>}
+                {(quick || !!saved?.setup?.tags.length) && <option value="tags">Setup terms only</option>}
+              </select>
             )}
-            {chosen && onPractice && (
-              <button type="button" disabled={!!busy} onClick={() => onPractice(chosen)}>
-                Practice this trade
+            {(quick || (!report && !busy)) && (
+              <button type="submit" className="qm-primary" disabled={locked}>
+                <Search size={16} /> {quick ? 'Find matches' : 'Compare again'}
               </button>
             )}
           </div>
         )}
-        {source === 'latest' && (
-          <p className="qm-soft">
-            {series && last
-              ? 'Last available closed bars from ' +
-                series.symbol +
-                ' · ' +
-                intervalLabel(series.intervalMs) +
-                ' bars · ' +
-                stamp(last.time + series.intervalMs) +
-                '.'
-              : 'Add a price file to compare its last 24 closed bars with earlier entries in that market.'}
-          </p>
-        )}
-        <input
-          type="text"
-          aria-label="Setup description"
-          placeholder="MNQ long, London sweep and FVG"
-          maxLength={1500}
-          value={text}
-          onChange={(e) => {
-            clear()
-            edit(e.target.value)
-          }}
-          disabled={!!busy}
-        />
-        <div className="qm-run">
-          <select
-            value={mode}
-            disabled={!!busy}
-            aria-label="Compare by"
-            onChange={(e) => {
-              clear()
-              method(e.target.value as Channel)
-            }}
-          >
-            <option value="blend">All available evidence</option>
-            <option value="visual">Pictures only</option>
-            <option value="structure">Candles only</option>
-            <option value="tags">Setup terms only</option>
-          </select>
-          <button type="submit" className="qm-primary" disabled={locked}>
-            <Search size={16} /> Find matches
-          </button>
-        </div>
         {busy && (
           <p className="qm-progress" role="status">
             {busy}
@@ -462,9 +475,9 @@ export default function Matches({
       <div className="qm-results" ref={results}>
         {report ? (
           <>
-            <div className="qm-asof">As of {stamp(report.query.at)} · all accounts</div>
+            <div className="qm-asof">Closed before {stamp(report.query.at)} · all accounts</div>
             {report.matches.length ? (
-              <Compare report={report} onOpen={onOpen} onReplay={onReplay} onPractice={onPractice} />
+              <Compare report={report} onOpen={onOpen} onReplay={onReplay} />
             ) : (
               <div className="qm-empty">
                 <h3>No close matches yet</h3>
@@ -473,18 +486,18 @@ export default function Matches({
             )}
           </>
         ) : (
+          quick &&
           !busy &&
           loaded && (
             <div className="qm-empty">
               <h3>
-                {journal.rows.length} {journal.rows.length === 1 ? 'result' : 'results'} in Trades · {available}{' '}
-                {available === 1 ? 'picture' : 'pictures'} to check
+                {journal.rows.length} {journal.rows.length === 1 ? 'result' : 'results'} in Trades
               </h3>
               <p>
                 In Trades, set the picture role to <strong>Before</strong> only if it shows the setup before entry. Linked
                 pre-entry ideas can also supply charts. Add price history for candle comparisons.
               </p>
-              <button type="button" className="qm-link" onClick={openTrades}>
+              <button type="button" className="qm-link" onClick={() => void openJournal()}>
                 Open Trades
               </button>
             </div>
@@ -509,7 +522,7 @@ export default function Matches({
         <p>
           Only closed trades with known times qualify. Copied accounts count once. Q uses prior ideas, screenshots labeled Before
           and the last 24 uninterrupted closed bars for the same symbol. It skips later review notes. When uploading older charts,
-          set their original time.
+          set their original time. A picture labeled Entry shows the fill and is excluded, even if it looks similar.
         </p>
         <p>
           The local image index compares the visible price path and color distribution. Use similar zoom and clean screenshots. Q

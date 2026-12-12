@@ -5,7 +5,7 @@ import { storedSymbol } from '../news/useBias'
 import { ensureJournalLoaded } from '../trades/actions'
 import { captureTrade, followupTrade } from './capture/log'
 import { ask, getStatus } from './QProvider'
-import { replayHelp, replayQuestion } from './insights/model'
+import { replayHelp, replayQuestion, teachingMoment } from './insights/model'
 import { scenarioAnswer } from './insights/scenarioModel'
 import { patternBrief } from './insights/patterns'
 import { getEvidence } from './insights/evidence'
@@ -212,6 +212,36 @@ export async function send(spoken?: { lane: 'log' | 'ask' | 'followup'; body: st
       : ''
     const search = question + ' ' + (cue || '')
     const ev = getEvidence(/^review my .+ on [0-9]{4}-/.test(search.toLowerCase()) ? search.split('\n')[0]! : search)
+    const target = q().review
+    const reviewing = !!target && target.id === link && question.split('\n')[0] === target.header
+    if (reviewing && !flow && ev.loaded && !images.length) {
+      const answer = teachingMoment(ev.journal, target.header, target.id)
+      const { entryById } = await import('../trades/store')
+      const trade = entryById(target.id)
+      if (!trade || !answer) {
+        patch({ warning: 'Open the saved trade again before reviewing it.' })
+        return
+      }
+      // A check-in is local. Never include it in the model conversation.
+      let check = ''
+      try {
+        const { readCheckins, tradeKey, checkinText } = await import('./behavior/checkins')
+        const note = readCheckins(localStorage).trades[tradeKey(trade)]
+        if (note) check = checkinText(note)
+      } catch {
+        check = 'Couldn’t read the local check-in.'
+      }
+      addLine('You', question, { source: 'Trade review' })
+      patch({ review: undefined, draft: '', images: [], flow: '', lane: 'ask', pendingVoice: undefined })
+      reply([answer, check && 'Trade check-in · ' + check].filter(Boolean).join('\n\n'), { source: 'Journal', entry: trade.id })
+      return
+    }
+    if (ev.loaded && !flow && !images.length && ev.timedStats) {
+      addLine('You', question, { source: heard ? 'Voice' : undefined })
+      patch({ draft: '', images: [], flow: '', lane: 'ask', pendingVoice: undefined })
+      reply(ev.answer, { source: 'Built-in', evidence: search })
+      return
+    }
     if (!flow && ev.loaded) {
       const { researchAnswer, similarityRequest } = await import('./research/answers')
       // Only an already authorized, currently recording chart may supply an automatic frame.

@@ -23,6 +23,7 @@ import { foregroundStatus } from './foreground'
 import { registerIpc } from './ipc'
 import { installQAi } from './qAi'
 import { installQReplay } from './qReplay'
+import { installTradeVideos } from './qTradeVideo'
 import { installQShell } from './qShell'
 import { handleAttachmentRequests, registerAttachmentScheme } from './protocol'
 import { ShortcutManager } from './shortcut'
@@ -383,6 +384,7 @@ async function main(): Promise<void> {
   // Kept up to date by the window, so that it can be read at a moment when there is no time to ask.
   let unsavedInWindow = false
   installQAi(manager)
+  const purgeVideoLinks = installTradeVideos(manager, lib)
   const replay = installQReplay(manager, (active) => tray?.setRecording(active))
   const q = installQShell(manager, appIcon, () => capture(true), () => {
     shellReady = true
@@ -393,6 +395,7 @@ async function main(): Promise<void> {
   }, replay.permit)
   registerIpc({
     ...q,
+    purgeVideoLinks,
     library: lib,
     windows: manager,
     shortcuts,

@@ -28,7 +28,10 @@ const chat = z.object({
   evidence: z.string().optional(),
   source: z.string().optional(),
   decision: z.string().optional(),
-  research: z.enum(['replay', 'machine', 'matches', 'scenarios', 'behavior', 'prices', 'moments', 'home']).optional(),
+  research: z
+    .enum(['replay', 'machine', 'matches', 'scenarios', 'behavior', 'prices', 'moments', 'home'])
+    .transform((value) => (value === 'machine' ? undefined : value))
+    .optional(), // Preserve earlier messages without a retired link.
   researchQuery: z.string().optional(),
   entry: z.string().optional(),
   chartCount: z.number().optional(),
@@ -96,6 +99,7 @@ function load() {
 const initial = load()
 interface State extends Omit<Saved, 'lines'> {
   lab?: LabRoute
+  review?: { id: string; header: string }
   listenRequested: boolean
   pendingVoice?: { raw: string; draft: string; lane: Lane }
   error: string
@@ -173,6 +177,7 @@ export function startThread(id: string = crypto.randomUUID()) {
     pendingVoice: undefined,
     thread: id,
     link: '',
+    review: undefined,
     lane: 'ask',
     warning: '',
     images: [],

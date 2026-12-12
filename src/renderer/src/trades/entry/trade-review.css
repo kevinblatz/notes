@@ -1,0 +1,64 @@
+.trade-review {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  border-block: 1px solid var(--line);
+  padding: 18px 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.trade-review-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.trade-review-actions strong {
+  font-size: 15px;
+  font-weight: 590;
+  margin-right: auto;
+}
+.trade-review-actions .link-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.trade-review-info, .trade-marks, .trade-mark time {
+  color: var(--ink-soft);
+}
+.trade-marks summary {
+  cursor: var(--cursor-pointer);
+  padding-block: 4px;
+}
+.trade-mark {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 6px 0;
+  color: var(--ink);
+}
+.trade-mark time {
+  font-variant-numeric: tabular-nums;
+}
+.trade-mark span {
+  overflow-wrap: anywhere;
+  flex: 1 1 180px;
+}
+.trade-review-media {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.trade-review-media .qv-links {
+  border: 0;
+}
+.trade-review-media .entry-section-head {
+  padding: 8px 15px;
+  border-top: 1px solid var(--line);
+  margin: 0;
+}
+.trade-review-media .entry-section-title {
+  font-size: 12px;
+  font-weight: 400;
+}

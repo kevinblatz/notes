@@ -1,3 +1,4 @@
+import type { TradeVideoApi } from '@shared/qTradeVideo'
 import type { ReplayApi } from '@shared/qReplay'
 import type { BiasRequest, BiasSnapshot, IndicatorName, MapSymbol } from '@shared/bias/types'
 import type { HotkeyId } from '@shared/hotkeys'
@@ -130,6 +131,7 @@ declare global {
   interface Window {
     tn: TnApi
     qReplay: ReplayApi
+    qTradeVideo: TradeVideoApi
     qVoice: {
       onHidden(cancel: () => void): () => void
       available(): Promise<boolean>

@@ -123,3 +123,12 @@ it.each([
 it('declines a symbol-filtered replay', async () => {
   expect(await query('What if I stopped after two losses on NQ?')).toContain('without those filters')
 })
+
+it('keeps Chicago entry-time questions local and uses only their matching trades', async () => {
+  state.provider = 'ollama'
+  expect(await query('What was my win rate on MES between 9:10 AM and 9:20 AM CT?')).toContain('0 of 1')
+  expect(await query('How much did I pay in fees on NQ before 9:15 AM CT?')).toContain('−$2 in fees on 2 of 2')
+  const absent = await query('How did my MNQ longs after a sweep perform before 10 AM Chicago time?')
+  expect(absent).toContain('didn’t find')
+  expect(absent).not.toContain('$')
+})

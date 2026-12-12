@@ -153,6 +153,7 @@
   background: radial-gradient(ellipse 68% 51% at 50% 32%, #eaf3ee40, transparent);
 }
 .q-sub {
+  flex-wrap: wrap;
   padding: 10px max(10px, calc(3.6cqw - 7px)) 3px;
   gap: 6px;
 }

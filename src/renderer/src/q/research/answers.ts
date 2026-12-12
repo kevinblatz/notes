@@ -9,7 +9,7 @@ export function similarityRequest(text: string) {
     text
   )
 }
-export type Finding = { text: string; panel: Panel; query?: string }
+export type Finding = { text: string; panel?: Panel; query?: string }
 export async function researchAnswer(
   question: string,
   journal: Journal,
@@ -35,7 +35,9 @@ export async function researchAnswer(
       question
     )
   )
-    return { text: 'Choose a saved market or load your bars for a blind practice session.', panel: 'machine' }
+    return {
+      text: 'For random practice, open your TradingView chart, choose Bar Replay, then Random bar. Click Play or step forward one bar at a time. Intraday history depends on your TradingView plan.'
+    }
   if (replayQuestion.test(question) && readExperiment(question)) {
     const { allEntries } = await import('../../trades/select')
     const { appNow } = await import('../../state/store')

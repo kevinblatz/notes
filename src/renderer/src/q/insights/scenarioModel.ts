@@ -61,13 +61,13 @@ export function sampleFor(j: Journal, period: Range, preferred?: Basis): Sample 
     let reason = day === j.today ? 'Current trading day' : j.runs.has(day) ? 'Grouped or incomplete trades' : ''
     if (!reason) {
       items.sort((a, b) => (a.start ?? 0) - (b.start ?? 0))
-      for (const { id, title, minute, start, end, [basis]: amount } of items) {
+      for (const { id, title, minute, start, end, mixedFees, [basis]: amount } of items) {
         if (start === null || end === null || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start) {
           reason = 'Missing or invalid times'
           break
         }
         if (amount === null || !Number.isSafeInteger(amount)) {
-          reason = 'Missing result ' + basisText(basis)
+          reason = mixedFees && basis !== 'r' ? 'Mixed known and unknown fees' : 'Missing result ' + basisText(basis)
           break
         }
         if (trades.length && start <= trades.at(-1)!.end) {

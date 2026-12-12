@@ -2,7 +2,7 @@
  * interaction, so Q writes one undoable journal step without consuming or replacing that draft. */
 import { isLive } from '@shared/trades/query'
 import { MAX_PARAGRAPH, MAX_SHOTS, sanitizeEntryData } from '@shared/trades/sanitize'
-import type { Entry, EntryData, Shot } from '@shared/trades/types'
+import type { Entry, Shot } from '@shared/trades/types'
 import { api } from '../../lib/api'
 import { importImageFile } from '../../lib/images'
 import { loadSpelling } from '../../lib/spelling'
@@ -12,7 +12,7 @@ import { applyBatch, ensureJournalLoaded, openImport, roleOnArrival, undoJournal
 import { importOffers } from '../../trades/import/downloads'
 import { offersOf } from '../../trades/import/offers'
 import { getTrades, type JournalUndo } from '../../trades/store'
-import { alreadySaid, matchingEntries, receipt, thought } from './thought'
+import { alreadySaid, matchingEntries, prepareThought, receipt } from './thought'
 
 export interface CaptureReply {
   message: string
@@ -112,6 +112,19 @@ async function save(id: string | undefined, text: string, images: string[], now:
     return { message: 'That exceeds the journal limit. Shorten the note or send fewer pictures.' }
   if (!(await ensureJournalLoaded())) return unavailable
   const speller = await loadSpelling({ urgent: true }).catch(() => null)
+  // Check times and identity before writing an attachment, including on the first log.
+  // Validate again against the live entry after the asynchronous image import below.
+  if (images.length && text.trim()) {
+    const { config, entries } = getTrades()
+    const prior = id === undefined ? undefined : entries[id]?.data
+    if (
+      id === undefined ||
+      (prior && !alreadySaid(prior, text) && prior.rawText.length + text.length + Number(!!prior.rawText) <= MAX_PARAGRAPH)
+    ) {
+      const { warning } = prepareThought(text, now, config, speller, prior)
+      if (warning) return { message: warning }
+    }
+  }
   let shots: Shot[]
   try {
     shots = await pictures(images)
@@ -124,7 +137,9 @@ async function save(id: string | undefined, text: string, images: string[], now:
   if (!state.loaded) return unavailable
   const { config, entries } = state
   if (id === undefined) {
-    const note = { ...thought(text, now, config, speller), shots }
+    const prepared = prepareThought(text, now, config, speller)
+    if (prepared.warning) return { message: prepared.warning }
+    const note = { ...prepared.data, shots }
     const matches = matchingEntries(note, Object.values(entries))
     if (matches.length > 1) return { message: 'More than one trade fits. Open the right trade in Trades to add these words.' }
     if (!matches.length) {
@@ -161,7 +176,8 @@ async function save(id: string | undefined, text: string, images: string[], now:
   ) {
     return { message: 'There’s too much for one trade. Try a shorter note or fewer pictures.' }
   }
-  const next: EntryData = thought(words, now, config, speller, prior)
+  const { data: next, warning } = prepareThought(words, now, config, speller, prior)
+  if (warning) return { message: warning }
   const role = roleOnArrival(prior)
   next.shots = [...prior.shots, ...shots.map((shot) => ({ ...shot, role }))]
   const write = updateEntry(id, () => next, { undoLabel: 'Add to a trade with Q' })
