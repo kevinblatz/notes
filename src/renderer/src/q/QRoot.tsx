@@ -14,6 +14,7 @@ import {
   AudioLines,
   SquarePen,
   Trash2,
+  Undo2,
   ZoomIn,
   Plus
 } from 'lucide-react'
@@ -28,7 +29,8 @@ import { useEvidence } from './insights/evidence'
 import { Composer, focus, prompt } from './Composer'
 import { getStatus, type QStatus } from './QProvider'
 import { findLesson } from './learn/catalog'
-import { reviewDownloads } from './capture/log'
+import { requestListen } from './activation'
+import { canUndoCapture, undoCapture, reviewDownloads } from './capture/log'
 import { stopSpeaking } from './voice/VoicePicker'
 import { audioState, observeAudio } from './voice/playback'
 import { useSyncExternalStore } from 'react'
@@ -147,7 +149,30 @@ function Charts({ line }: { line: Line }) {
     </div>
   )
 }
-function Bubble({ line, nav }: { line: Line; nav: Navigation }) {
+async function undoNote(line: Line) {
+  if (q().busy || !line.entry) return
+  patch({ busy: 'Undoing', warning: '' })
+  try {
+    if (!(await undoCapture(line.entry))) {
+      patch({ warning: 'I couldn’t undo this change. Check the entry in Trades.' })
+      return
+    }
+    stopSpeaking()
+    const state = q()
+    patch({
+      lines: state.lines.map((item) =>
+        item.id === line.id ? { ...item, entry: undefined, source: 'Undone', text: 'Removed this change from Trades.' } : item
+      ),
+      ...(state.link === line.entry ? { link: '', lane: state.lane === 'followup' ? 'ask' : state.lane } : {})
+    })
+    save()
+  } catch (error) {
+    patch({ warning: issue(error) })
+  } finally {
+    patch({ busy: '' })
+  }
+}
+function Bubble({ line, nav, latest }: { line: Line; nav: Navigation; latest: boolean }) {
   const you = line.who === 'You'
   const lesson = line.topic ? findLesson(line.topic) : undefined
   return (
@@ -165,6 +190,12 @@ function Bubble({ line, nav }: { line: Line; nav: Navigation }) {
         <time>{showDate(line.at)}</time>
       </div>
       <div className="q-bubble">{line.text}</div>
+      {line.heard && line.heard !== line.text && (
+        <details className="q-caption q-heard">
+          <summary>What Q heard</summary>
+          {line.heard}
+        </details>
+      )}
       {!!line.images?.length && <Charts line={line} />}
       {!you && (
         <div className="q-row q-next">
@@ -193,6 +224,11 @@ function Bubble({ line, nav }: { line: Line; nav: Navigation }) {
                 <Plus size={14} />
                 Add to trade
               </button>
+              {latest && canUndoCapture(line.entry) && (
+                <button className="qb-action" disabled={!!q().busy} onClick={() => void undoNote(line)}>
+                  <Undo2 size={14} /> Undo
+                </button>
+              )}
             </>
           )}
           {line.evidence && (
@@ -305,6 +341,7 @@ function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
   )
   const ev = useEvidence('')
   const audio = useSyncExternalStore(observeAudio, audioState)
+  const receipt = lines.findLast((line) => line.who === 'Q' && !!line.entry)
   const chat = lines.filter((l) => l.thread === thread)
   const scroller = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -373,7 +410,7 @@ function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
         {chat.length ? (
           <div className="q-feed">
             {chat.map((line) => (
-              <Bubble key={line.id} line={line} nav={nav} />
+              <Bubble key={line.id} line={line} nav={nav} latest={line.id === receipt?.id} />
             ))}
           </div>
         ) : (
@@ -451,7 +488,7 @@ function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
                   {ev.error ||
                     (!ev.loaded
                       ? 'Loading trades…'
-                      : 'Type “Log this trade” and say what happened, or import your Tradesyncer file.')}
+                      : 'Try “Hey Q, log a trade. Long MES after a sweep of the London low.” Import your fills later.')}
                 </p>
               )}
             </div>
@@ -502,7 +539,15 @@ export default function QRoot(nav: Navigation) {
   return (
     <section className="q-root" data-testid="q-root" aria-label="Q trading assistant">
       <header className="q-header">
-        <button title={shortcut.enabled ? shortcut.accelerator : 'Q log'} className="q-logo" onClick={back}>
+        <button
+          title={shortcut.enabled ? shortcut.accelerator : 'Q log'}
+          className="q-logo"
+          aria-label="Open Q log"
+          onClick={() => {
+            back()
+            requestListen()
+          }}
+        >
           <Mark size={26} />
         </button>
         <nav>

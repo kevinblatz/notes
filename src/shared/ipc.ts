@@ -3,6 +3,8 @@ export const IPC = {
   snapshot: 'tn:snapshot',
   qChart: 'tn:q:chart',
   qActive: 'tn:q:active',
+  qVoiceReady: 'tn:q:voice-ready',
+  qVoiceTranscribe: 'tn:q:voice-transcribe',
   createNote: 'tn:note:create',
   saveNote: 'tn:note:save',
   discardNote: 'tn:note:discard',

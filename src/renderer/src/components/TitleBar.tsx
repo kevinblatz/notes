@@ -42,6 +42,7 @@ import {
   subscribeOpacity,
   switchTab
 } from '../state/actions'
+import { openQFromUser } from '../state/hotkeys'
 import { useStore, type Tab } from '../state/store'
 import { CandleChip } from './CandleChip'
 import { IconButton, MenuList, Popover, Switch, type MenuEntry } from './ui'
@@ -306,7 +307,7 @@ function TitleTabs() {
           tabIndex={tab === item.tab ? 0 : -1}
           className={tab === item.tab ? 'is-selected' : ''}
           title={`${item.label} (${item.keys})`}
-          onClick={() => void switchTab(item.tab)}
+          onClick={() => item.tab === 'q' ? void openQFromUser() : void switchTab(item.tab)}
           data-testid={`tab-${item.tab}`}
         >
           {item.label}

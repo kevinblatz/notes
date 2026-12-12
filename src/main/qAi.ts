@@ -79,6 +79,15 @@ const openAiResponse = z.object({
   output: z.array(z.object({ type: z.string(), content: z.array(typed).optional() }))
 })
 const ollamaResponse = z.object({ message: z.object({ content: z.string() }) })
+const ollamaMetadata = z.object({
+  name: z.string().optional(),
+  model: z.string().optional(),
+  capabilities: z.array(z.string().min(1)).min(1),
+  remote_host: z.string().optional(),
+  remote_model: z.string().optional(),
+  cloud: z.boolean().optional(),
+  error: z.string().optional()
+})
 const openAiOrigin = 'https://api.openai.com/v1'
 const localOrigin = 'http://127.0.0.1:11434'
 const disabled: Stored = { provider: 'off', model: '', encrypted: '' }
@@ -180,17 +189,21 @@ async function request(path: string, body: string | FormData | undefined, auth?:
 // Inspect capabilities before sharing any evidence with Ollama. Cloud-backed models
 // can be called through localhost too. Refuse those instead of treating them as local.
 async function localVision(model: string): Promise<boolean> {
-  const info = z
-    .object({
-      capabilities: z.array(z.string()).optional(),
-      remote_host: z.string().optional(),
-      remote_model: z.string().optional()
-    })
-    .safeParse(await request('/api/show', JSON.stringify({ model })))
-  if (!info.success || info.data.remote_host || info.data.remote_model) {
+  // Recheck saved settings as well as live metadata. A local alias can
+  // change between requests, including after a successful settings probe.
+  if (!model || /cloud/i.test(model)) throw new QError('Choose an installed local Ollama model.')
+  const info = ollamaMetadata.safeParse(await request('/api/show', JSON.stringify({ model })))
+  if (
+    !info.success ||
+    info.data.error ||
+    info.data.remote_host ||
+    info.data.remote_model ||
+    info.data.cloud ||
+    [info.data.name, info.data.model, ...info.data.capabilities].some((name) => name && /cloud/i.test(name))
+  ) {
     throw new QError('Choose a local model and check that Ollama is running on this PC.')
   }
-  return !!info.data.capabilities?.includes('vision')
+  return info.data.capabilities.includes('vision')
 }
 
 async function probe(config: Stored): Promise<string> {

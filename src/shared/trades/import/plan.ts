@@ -114,6 +114,11 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
   const config: JournalConfig = adding.length === 0 ? journal.config : { ...journal.config, accounts: [...journal.config.accounts, ...adding] }
   const zone = config.profile.timeZone
   const files = joinPages(given)
+  // A missing page may contain the actual trade. Never use the five-minute
+  // tolerance to pull an earlier note across the start of a complete export.
+  // Notes specify whole minutes, so e.g. 08:35 still fits an 08:35:10 cutoff.
+  const cutoff = files.find((file) => file.source === 'tradesyncer')?.completeFrom
+  const firstMinute = cutoff == null ? null : Math.floor(cutoff / 60_000) * 60_000
   const trades = buildTrades(files)
   const entries = journal.entries.filter(live)
   const warnings: string[] = []
@@ -195,6 +200,10 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
   // ---- entries he typed himself
 
   const dayOf = (cluster: readonly FileTrade[]): DayKey => tradingDayAt(leadOf(cluster).tIn, zone)
+  const typedAt = (entry: Entry): number | null => {
+    const start = realStartMin(entry.data)
+    return start === null ? null : momentOf(entry.data.day, start, zone)
+  }
   /** His own entries that could be this trade: that day, the same market family, the direction equal or unsaid. */
   const typedFor = (cluster: readonly FileTrade[]): Entry[] => {
     const lead = leadOf(cluster)
@@ -203,7 +212,12 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
     const day = dayOf(cluster)
     return entries.filter((entry) => {
       const data = entry.data
-      return !data.imported && data.kind === 'trade' && !data.missed && data.day === day && familyOf(data.instrument) === family && (data.direction === null || data.direction === lead.direction)
+      if (data.imported || data.kind !== 'trade' || data.missed || data.day !== day || familyOf(data.instrument) !== family || (data.direction !== null && data.direction !== lead.direction)) return false
+      if (firstMinute !== null && lead.source === 'tradesyncer') {
+        const at = typedAt(entry)
+        if (at !== null && at < firstMinute) return false
+      }
+      return true
     })
   }
   const label = (entry: Entry): string => {
@@ -240,10 +254,6 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
   // Then a time he typed: within five minutes, paired by the nearest minute, one to one. Only a
   // trade with two of his as near, or one of his with two trades as near, is not guessed.
   const minuteOf = (cluster: readonly FileTrade[]): number => Math.floor(leadOf(cluster).tIn / 60_000) * 60_000
-  const typedAt = (entry: Entry): number | null => {
-    const start = realStartMin(entry.data)
-    return start === null ? null : momentOf(entry.data.day, start, zone)
-  }
   const timedFor = (cluster: readonly FileTrade[]): Entry[] =>
     typedFor(cluster).filter((entry) => {
       const moment = typedAt(entry)
@@ -362,24 +372,32 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
   }
   const planned: PlannedEntry[] = []
   for (const item of resolved) {
-    const lead = leadOf(item.trades)
     const before = item.entry?.data ?? null
-    let data = before === null ? entryFromTrades(item.trades, config, options) : mergeTrades(before, item.trades, config, options)
-    let action = item.action
+    // Replaying an older export can show a position as open after we already
+    // have its exit. Keep those results, but still review completed accounts.
+    const hasResult = before && (before.imported?.tOut != null || before.exitMin !== null || before.exitPrice !== null || before.legs.some((leg) => leg.netCents !== null))
+    const usable = hasResult ? item.trades.filter((trade) => trade.tOut !== null) : item.trades
+    const held = usable.length !== item.trades.length
+    const joining = held ? item.joining.filter((trade) => trade.tOut !== null) : item.joining
+    if (held) warn(`${tradeLabel(leadOf(item.trades))}: The file still shows an open position. Its incomplete numbers were left out to protect your saved results. Export again after the position closes.`)
+    const shown = usable.length ? usable : item.trades
+    const lead = leadOf(shown)
+    let data = before === null ? entryFromTrades(usable, config, options) : mergeTrades(before, usable, config, options)
+    let action: ImportAction = !usable.length || (item.action === 'joins' && !joining.length) ? 'same' : item.action
     if (before !== null && action === 'same' && !sameNumbers(before, data)) action = 'refresh'
     // Nothing differs: the entry stays exactly as it is, the moment of its last import included.
     if (before !== null && action === 'same') data = before
-    const gross = item.trades.every((trade) => trade.grossCents !== null) ? item.trades.reduce((sum, trade) => sum + trade.grossCents!, 0) : null
+    const gross = shown.every((trade) => trade.grossCents !== null) ? shown.reduce((sum, trade) => sum + trade.grossCents!, 0) : null
     const note =
       action === 'new' ? 'New'
-      : action === 'same' ? 'Already here'
+      : action === 'same' ? held ? 'Kept saved results' : 'Already here'
       : action === 'refresh' ? 'Updates its numbers'
-      : action === 'joins' ? `Adds ${item.joining.map((trade) => accountName(trade.account)).join(' and ')}’s numbers`
+      : action === 'joins' ? `Adds ${joining.map((trade) => accountName(trade.account)).join(' and ')}’s numbers`
       : `Adds numbers to your ${label(item.entry!)}${isNoted(before!) ? '' : ' (no notes yet)'}`
     planned.push({
       action,
       entryId: item.entry?.id ?? null,
-      trades: item.trades,
+      trades: shown,
       day: data.day,
       data,
       before,

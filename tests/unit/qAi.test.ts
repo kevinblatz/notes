@@ -114,17 +114,55 @@ describe('Q private inference', () => {
     expect(call).toHaveBeenCalledTimes(2)
   })
 
-  it('checks local model metadata before submitting evidence or disclosing an image', async () => {
+  it('refuses a cloud model from the saved settings before contacting Ollama', async () => {
+    writeFileSync(config(), JSON.stringify({ ...local, model: 'server:Cloud', encrypted: '' }))
+    install()
+    expect(await invoke('probe')).toMatchObject({ ok: false })
+    expect(await invoke('ask', ask)).toMatchObject({ ok: false })
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('blocks remote and unverified models before sending any text or chart evidence', async () => {
     await invoke('configure', local)
-    for (const info of [{ capabilities: ['completion'] }, { capabilities: ['vision'], remote_host: 'remote' }]) {
-      call.mockResolvedValueOnce(Response.json(info))
-      expect(await invoke('ask', ask)).toMatchObject({ ok: false })
+    const blocked = [
+      { remote_host: 'remote' },
+      { remote_model: 'remote' },
+      { cloud: true },
+      { model: 'remote:Cloud' },
+      { name: 'CLOUD-large' },
+      { capabilities: ['completion', 'vision', 'Cloud-hosted'] },
+      { error: 'private diagnostic' },
+      { capabilities: [] },
+      { capabilities: undefined }
+    ]
+    for (const metadata of blocked) {
+      for (const images of [[], ask.images]) {
+        call.mockResolvedValueOnce(Response.json({ capabilities: ['completion', 'vision'], ...metadata }))
+        expect(await invoke('ask', { ...ask, images })).toMatchObject({ ok: false })
+      }
     }
-    expect(call).toHaveBeenCalledTimes(2)
+    expect(call).toHaveBeenCalledTimes(2 * blocked.length)
     for (const [url, init] of call.mock.calls) {
       expect(url).toBe('http://127.0.0.1:11434/api/show')
       expect(JSON.parse(String(init?.body))).toEqual({ model: local.model })
     }
+  })
+
+  it('rechecks vision after a probe and allows text-only chat without forwarding the chart', async () => {
+    await invoke('configure', local)
+    call.mockResolvedValueOnce(Response.json({ capabilities: ['completion', 'vision'] }))
+    expect(await invoke('probe')).toMatchObject({ ok: true })
+    const textOnly = { model: local.model, cloud: false, capabilities: ['completion'] }
+    call.mockResolvedValueOnce(Response.json(textOnly))
+    expect(await invoke('ask', ask)).toMatchObject({ ok: false, message: expect.stringContaining('vision') })
+    expect(call).toHaveBeenCalledTimes(2)
+    expect(call.mock.calls[1]?.[0]).toBe('http://127.0.0.1:11434/api/show')
+    expect(JSON.parse(String(call.mock.calls[1]?.[1]?.body))).toEqual({ model: local.model })
+    call.mockResolvedValueOnce(Response.json(textOnly))
+    call.mockResolvedValueOnce(Response.json({ message: { content: '{"text":"Text only","annotations":[]}' } }))
+    expect(await invoke('ask', { ...ask, images: [] })).toMatchObject({ ok: true })
+    expect(call.mock.calls[3]?.[0]).toBe('http://127.0.0.1:11434/api/chat')
+    expect(JSON.parse(String(call.mock.calls[3]?.[1]?.body)).messages[1].images).toEqual([])
   })
 
   it('checks model availability without sending prompts or audio', async () => {

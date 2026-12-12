@@ -33,7 +33,7 @@ import {
   trackPointerForOpacity,
   undoLast
 } from './state/actions'
-import { handleCandleClose, handleHotkey, handleSnapshot } from './state/hotkeys'
+import { handleCandleClose, handleHotkey, handleSnapshot, openQFromUser } from './state/hotkeys'
 import { setState, useStore } from './state/store'
 
 /** The Trades tab is not part of start-up: its code arrives when the tab is first shown. */
@@ -52,6 +52,36 @@ function isTypingTarget(target: EventTarget | null): boolean {
   const element = target as HTMLElement | null
   if (!element || !element.tagName) return false
   return element.isContentEditable || element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.tagName === 'SELECT'
+}
+
+// Mounted alongside QRoot inside the same Suspense boundary. This waits for
+// the home/focus listener even on a cold --q launch with a restored note.
+function QActivation() {
+  const request = useStore((s) => s.qRequest)
+  useEffect(() => {
+    if (request === null) return
+    let cancelled = false
+    const cancel = () => {
+      if (useStore.getState().qRequest === request) setState({ qRequest: null })
+    }
+    window.dispatchEvent(new CustomEvent('q-focus'))
+    const activate = async () => {
+      if (cancelled || document.hidden || useStore.getState().tab !== 'q') return cancel()
+      // qActive acknowledges availability of audio permission in the main process.
+      const [{ requestListen }] = await Promise.all([import('./q/activation'), api.qActive(true)])
+      const state = useStore.getState()
+      if (cancelled || state.qRequest !== request || state.tab !== 'q') return
+      cancel()
+      if (document.hidden || state.panel || state.preview || state.capture) return
+      if (performance.now() - request < 5000) requestListen()
+    }
+    const frame = requestAnimationFrame(() => void activate().catch(cancel))
+    return () => {
+      cancelled = true
+      cancelAnimationFrame(frame)
+    }
+  }, [request])
+  return null
 }
 
 export function App() {
@@ -82,7 +112,14 @@ export function App() {
 
   useEffect(() => {
     void initialize()
+    // Cancel even if Q is still loading. An ordinary restore must never start a mic.
+    // Losing focus to the chart on another monitor is fine while Q stays visible.
+    const onVisibility = () => {
+      if (document.hidden && useStore.getState().qRequest !== null) setState({ qRequest: null })
+    }
+    document.addEventListener('visibilitychange', onVisibility)
     const unsubscribe = [
+      () => document.removeEventListener('visibilitychange', onVisibility),
       // The main process asks for pending edits to be written before hiding or quitting.
       api.on('flush-request', ({ token }) => void flushAll().then((saved) => api.flushDone(token, saved))),
       api.on('shortcut-status', (status) => setState({ shortcut: status })),
@@ -106,6 +143,7 @@ export function App() {
   // On Windows this also keeps the active tab and the pinnable shortcut in sync.
   useEffect(() => {
     if (ready && !loadError) void api.qActive(tab === 'q')
+    if (tab !== 'q' && useStore.getState().qRequest !== null) setState({ qRequest: null })
   }, [ready, loadError, tab])
 
   // Appearance and writing defaults are plain CSS variables on the document.
@@ -151,7 +189,9 @@ export function App() {
       const inFront = useStore.getState().tab
       if ((key === '1' || key === '2' || key === '3' || key === '4') && !event.shiftKey) {
         event.preventDefault()
-        void switchTab(key === '1' ? 'notes' : key === '2' ? 'trades' : key === '3' ? 'news' : 'q')
+        if (key === '4') {
+          if (!event.repeat) void openQFromUser()
+        } else void switchTab(key === '1' ? 'notes' : key === '2' ? 'trades' : 'news')
       } else if (key === 'k' && !event.shiftKey) {
         event.preventDefault()
         openPanel('find')
@@ -230,6 +270,7 @@ export function App() {
             {tab === 'q' && ready ? (
               <Suspense fallback={null}>
                 <QRoot {...coachNavigation} />
+                <QActivation />
               </Suspense>
             ) : null}
             {newsOpened ? (

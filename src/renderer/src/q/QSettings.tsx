@@ -19,6 +19,7 @@ import { appNow, useStore } from '../state/store'
 import QProvider, { type QStatus } from './QProvider'
 import VoicePicker from './voice/VoicePicker'
 import { patch, preference, q, remember, restore, save, snapshot, useQ, type Fact, type Preferences } from './memory'
+import { voiceOnOpen, voiceOnOpenKey } from './activation'
 import './qSettings.css'
 
 interface Props {
@@ -432,6 +433,8 @@ function Memory() {
 
 export default function QSettings({ status, onChange, onBack }: Props) {
   const section = useQ((s) => s.settings)
+  const [listen, setListen] = useState(voiceOnOpen)
+  const [problem, setProblem] = useState('')
   return (
     <section
       className="q-settings"
@@ -483,6 +486,31 @@ export default function QSettings({ status, onChange, onBack }: Props) {
       )}
       {section === 'voice' && (
         <div className="qs-card">
+          <label className="qs-toggle">
+            <span>
+              Listen when I open Q
+              <small>
+                Click Q or use its shortcut to speak. A pause ends the recording. Esc discards it. You can always type or tap the
+                mic.
+              </small>
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              aria-label="Listen when I open Q"
+              checked={listen}
+              onChange={(e) => {
+                try {
+                  localStorage.setItem(voiceOnOpenKey, e.target.checked ? 'on' : 'off')
+                  setListen(voiceOnOpen())
+                  setProblem('')
+                } catch {
+                  setProblem('Couldn’t save the microphone setting. Check local storage.')
+                }
+              }}
+            />
+          </label>
+          {problem && <span role="alert">{problem}</span>}
           <VoicePicker status={status} />
         </div>
       )}

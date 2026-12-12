@@ -29,7 +29,8 @@ const chat = z.object({
   entry: z.string().optional(),
   chartCount: z.number().optional(),
   engine: z.string().optional(),
-  engineModel: z.string().optional()
+  engineModel: z.string().optional(),
+  heard: z.string().max(12000).optional()
 })
 export type Line = z.infer<typeof chat> & { images?: string[]; marks?: QAnnotation[] }
 const options = z.object({
@@ -90,6 +91,8 @@ function load() {
 }
 const initial = load()
 interface State extends Omit<Saved, 'lines'> {
+  listenRequested: boolean
+  pendingVoice?: { raw: string; draft: string; lane: Lane }
   error: string
   lines: Line[]
   screen: Screen
@@ -107,6 +110,7 @@ interface State extends Omit<Saved, 'lines'> {
 }
 export const useQ = create<State>(() => ({
   ...initial.data,
+  listenRequested: false,
   error: initial.error,
   screen: 'home',
   draft: '',
@@ -159,7 +163,19 @@ export function addLine(who: Line['who'], text: string, extra: Partial<Line> = {
 }
 export function startThread(id: string = crypto.randomUUID()) {
   if (q().busy) return
-  patch({ screen: 'home', thread: id, link: '', lane: 'ask', warning: '', images: [], flow: '', draft: '', study: '', query: '' })
+  patch({
+    screen: 'home',
+    pendingVoice: undefined,
+    thread: id,
+    link: '',
+    lane: 'ask',
+    warning: '',
+    images: [],
+    flow: '',
+    draft: '',
+    study: '',
+    query: ''
+  })
   save()
 }
 export function remember(text: string, kind: Fact['kind'] = 'Rule') {

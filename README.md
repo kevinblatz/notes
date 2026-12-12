@@ -6,8 +6,21 @@ Q opens study links in your browser on request. The assistant works with no clou
 Optional AI, transcription and speech can send prompts, attachments, selected context or audio to
 your chosen provider. Review the [Q privacy and backup notes](docs/Q.md) before connecting one.
 
-Press **Ctrl + Alt + Q** while the app is running, or launch **Q - Trading Notes** from Start.
-Use **Ctrl + 4** inside the app.
+## Talk to Q
+
+On Windows x64, click the **Q** tab, press **Ctrl + Alt + Q** from your chart while the app
+is running, or launch **Q - Trading Notes** from Start. Wait for **Listening**, then say
+“Log a trade. I went long MES after the London low sweep.” Pause to finish. Q can save a clear
+report directly to **Trades**. Check the receipt and use **Undo** straight away if it’s wrong.
+Ambiguous details can appear in an editable draft. Import your Tradesyncer fills separately.
+
+The built-in English microphone transcribes on your PC without a key or an AI setup.
+**Esc** discards the recording. To start with typing instead, turn off **Q settings → Voice →
+Listen when I open Q**. You can still click the mic or press **Ctrl + M** in Q.
+
+For optional local chat and screenshot review, run **Q - Local AI Setup** from Start after
+opening Trading Notes once. The [Q guide](docs/Q.md) covers voice commands, privacy,
+hardware checks, and the separate Ollama and model downloads.
 
 ## Install
 
@@ -23,7 +36,8 @@ the *Trading-Notes-Windows* artifact.)
 The app is not code-signed, so the first time you run it Windows SmartScreen may show
 "Windows protected your PC". Choose **More info**, then **Run anyway**.
 
-**From source** (Windows, Node.js 22 or newer):
+**From source** on Windows x64, install Node.js 22 or newer, Go 1.23 or newer and curl.
+The first Windows build downloads and verifies the local speech engine and English model.
 
 ```bash
 npm ci
@@ -74,6 +88,7 @@ Settings (**Ctrl + ,**) → *Hotkeys*.
 
 | Press | To |
 | --- | --- |
+| **Ctrl + Alt + Q** | Open Q and listen for one message if voice on open is enabled. **Ctrl + 4** does the same inside Trading Notes. |
 | **Ctrl + Alt + N** | **Quick note.** A slim one-line strip opens at the top of the notes. Type and press **Enter**: the line goes into today's session log as `10:32:14 — your text` (your local time, 24-hour). **Esc** cancels and writes nothing. Either way the keyboard goes back to where it was: hidden notes hide again, and if Chrome had the keyboard, Chrome gets it back. A note you were writing stays exactly as it was, with the caret where you left it. |
 | **Ctrl + Alt + S** | **Snapshot the chart.** The TradingView page in your Chrome window is captured at full size and added to today's log as a picture, captioned with the time and the symbol and price from the tab title (`10:32:14 · ES1! 6,123.25`; just the time if the title does not show them). Only the web page is kept: Chrome's tabs, address bar and bookmarks bar, and any side panel, are cut away, while TradingView's own toolbars and watchlist stay in the picture. Where the page sits is read from the layout of the Chrome window as Windows reports it, and matched to the part of the window the picture shows; the app never presses keys or clicks in Chrome. If that cannot be worked out (for example with two pages side by side in Chrome's split view or the developer tools docked wide beside the page, with the Chrome window completely covered by other windows, or when the picture Windows gives is not the size the window's layout says), the whole Chrome window is kept, tabs and all, as before. The notes do not take the keyboard. Without a TradingView window, the screen under the pointer is captured instead, minus the notes when they are docked beside the chart. A short message confirms it (or, while the notes are hidden, the tray icon's tooltip shows *Last chart snapshot*); if capturing is not possible, the message says so. TradingView's own **Ctrl + Shift + S**, pressed on the TradingView tab, still copies a picture of the chart alone. |
 | **Ctrl + Alt + R** | **Risk calculator.** Pick MES, ES, MNQ or NQ, type the dollars you are willing to lose and the stop distance in points (or ticks: the *pts / ticks* toggle), or type an entry and a stop price to fill the distance. It shows the number of contracts (risk ÷ (stop × point value), rounded down), what that size really risks, and the risk per contract; if not even one contract fits it says *Stop too wide for this risk*. A stop between ticks is rounded up to the next tick. **Enter** copies the contract count to the clipboard and closes; **Esc** closes. The keyboard goes back as for a quick note. The dollar risk, the unit and the instrument are remembered. It only does the arithmetic: it never places or suggests an order. |
@@ -750,6 +765,10 @@ or move one you would have kept (one Ctrl + Z undoes it all).
 ```bash
 npm ci
 ```
+
+For local microphone testing on Windows x64, run `npm run prebuild` once before
+`npm run dev`. Windows production builds run this step automatically. See the
+[Q development notes](docs/Q.md#development) for prerequisites and setup checks.
 
 | Command | What it does |
 | --- | --- |

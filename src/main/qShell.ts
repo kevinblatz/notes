@@ -3,6 +3,8 @@
 import { app, session, type WebContents } from 'electron'
 import { join } from 'node:path'
 import type { QChartResult } from '@shared/ipc'
+import type { QResult } from '@shared/qAi'
+import { DictationError, dictationReady, transcribeLocal } from './qDictation'
 import type { WindowManager } from './windowManager'
 import type { CaptureResult } from './snapshot'
 
@@ -14,10 +16,13 @@ export function installQShell(
 ) {
   let active = false
   let capturing = false
+  let transcribing = false
   let ready = false
-  const onQ = () => active && !!manager.window?.isVisible() && !manager.window.isMinimized()
+  const onQ = () => active && manager.isShown()
+  // Desktop tests must never open a physical microphone, even on a developer's PC.
+  const allowMic = process.env.TRADING_NOTES_TEST !== '1' || process.argv.includes('--use-fake-device-for-media-stream')
   const trusted = (contents: WebContents | null, frame: boolean, url?: string) =>
-    onQ() && !!contents && contents === manager.window?.webContents && frame && !!url && manager.isTrustedFrameUrl(url)
+    allowMic && onQ() && !!contents && contents === manager.window?.webContents && frame && !!url && manager.isTrustedFrameUrl(url)
 
   // The Q recorder opens the microphone on explicit input. No camera, screen share,
   // geolocation, subframes, banner window or other permissions.
@@ -49,7 +54,36 @@ export function installQShell(
     }
   }
 
+  function qVoiceReady(): boolean {
+    try {
+      return allowMic && onQ() && dictationReady()
+    } catch {
+      return false
+    }
+  }
+
   return {
+    qVoiceReady,
+    async qVoiceTranscribe(wav: unknown): Promise<QResult<string>> {
+      // The common IPC guard already checked the sender, its main frame and URL.
+      // One 45-second PCM clip at most, with no queue or cloud fallback.
+      if (!onQ()) return { ok: false, message: 'Open Q to use local dictation.' }
+      if (!(wav instanceof ArrayBuffer) || wav.byteLength <= 44 || wav.byteLength > 44 + 45 * 16000 * 2 || wav.byteLength % 2) {
+        return { ok: false, message: 'Record up to 45 seconds of audio in Q.' }
+      }
+      if (transcribing) return { ok: false, message: 'Q is still transcribing the previous recording.' }
+      if (!qVoiceReady()) return { ok: false, message: 'Local dictation is unavailable. Check your voice setup.' }
+      transcribing = true
+      try {
+        // qDictation validates the complete RIFF/WAVE format before decoding.
+        const value = await transcribeLocal(wav)
+        return onQ() ? { ok: true, value } : { ok: false, message: 'Q closed before dictation finished.' }
+      } catch (error) {
+        return { ok: false, message: error instanceof DictationError ? error.message : 'Local dictation failed. Try again or type your message.' }
+      } finally {
+        transcribing = false
+      }
+    },
     qActive(next: boolean): void {
       if (next !== active) {
         active = next

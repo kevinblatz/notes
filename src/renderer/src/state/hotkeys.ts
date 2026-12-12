@@ -69,7 +69,7 @@ function focusInlineBox(token: number): boolean {
 
 export function handleHotkey(event: HotkeyEvent): void {
   if (event.action === 'askQ') {
-    void openQFromHotkey()
+    void openQFromUser(true)
     return
   }
   if (event.action === 'backToNotes') {
@@ -103,21 +103,24 @@ export function handleHotkey(event: HotkeyEvent): void {
   }
 }
 
-async function openQFromHotkey(): Promise<void> {
+let lastQPress = -Infinity
+
+/** Only an explicit press should arm local dictation. Review links and restoring a
+ * hidden window use ordinary navigation, even when the last tab was Q. */
+export async function openQFromUser(globalShortcut = false): Promise<void> {
   const state = getState()
   // Do not dismiss a pending edit, import review or other modal behind the user's back.
   if (state.panel || state.preview || state.capture) {
     toast('Finish or close the open panel before asking Q.')
     return
   }
-  if (!(await switchTab('q'))) return
-  if (state.tab === 'q') window.dispatchEvent(new CustomEvent('q-focus'))
-  else {
-    // Q may still be lazy-loading. Its previous screen (e.g. Classroom) should
-    // never swallow the first hotkey after returning to Notes.
-    const { navigate } = await import('../q/memory')
-    if (getState().tab === 'q') navigate('home')
-  }
+  const pressed = performance.now()
+  // Some globalShortcut implementations send a stream of presses on key hold.
+  const repeat = globalShortcut && pressed - lastQPress < 550 && state.tab === 'q'
+  if (globalShortcut) lastQPress = pressed
+  if (!(await switchTab('q')) || getState().tab !== 'q') return
+  if (repeat) window.dispatchEvent(new CustomEvent('q-focus'))
+  else setState({ qRequest: pressed })
 }
 
 async function openLogFromHotkey(at: number): Promise<void> {

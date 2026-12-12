@@ -7,17 +7,38 @@ Save your read of a trade while it’s fresh. Bring in the numbers from Tradesyn
 ## Open it
 
 1. Before installing a preview, quit Trading Notes and make a backup of the current profile. The normal Windows profile lives in `%APPDATA%\Trading Notes`. Keep an extra copy of your exports.
-2. Run **Trading-Notes-Setup-0.7.0.exe** on Windows x64. This is an unsigned preview. Check the installer hash against the draft release. The preview uses the existing app identity and can update a prior installation.
+2. Run the **Trading Notes Setup** installer on Windows x64. This is an unsigned preview. Check the installer hash against the draft release. The preview uses the existing app identity and can update a prior installation.
 3. Look for **Q - Trading Notes** under Windows Start and pin that shortcut to the taskbar. The shortcut opens the Q tab in the same app, sharing your journal. The main Trading Notes shortcut still works.
 4. Press **Ctrl + Alt + Q** from the chart while Trading Notes is running. If that combination is already taken, change it under app settings. **Ctrl + 4** also opens Q inside the app.
 
-## Your first session
+## Click and talk
 
-- Say or type “Log this trade. Long MES at 9:42 after the London low sweep. I chased the bounce.” Use the journal’s time zone. **Win + H** starts Windows dictation in the focused box. Check the transcript and press Enter. The **Log trade** button also puts Q in save mode.
-- Q can ask for a missing detail. Answer in the follow-up box or choose **Add to trade**. These words stay with the trade. Include instrument, side and entry time to make matching easier. Prices, fees and quantities come from your export or your manual entry.
+Click the **Q** tab, use either shortcut above or launch **Q - Trading Notes**. By default Q opens the microphone for one message. Wait for **Listening** and the level meter. “Hey Q” is optional. Q doesn’t listen for a wake word in the background. Restoring the window or opening a trade review doesn’t start recording.
+
+- Pause for about two seconds to finish, or choose **Stop**. **Ctrl + M** starts or stops the local mic in Q. Recording ends after 45 seconds, or after about 12 seconds if you haven’t started speaking.
+- Press **Esc** or **Discard** to cancel. Hiding the window or leaving Q also discards a pending recording. Switching focus to your chart while Q stays visible can leave the mic active.
+- Prefer typing? Turn off **Q settings → Voice → Listen when I open Q**. Typing during local listening discards that recording. The mic button still works. Type a question or choose **Log trade**, then press **Enter** to submit. **Shift + Enter** adds a line.
+
+| Say this | What happens |
+| --- | --- |
+| “Log a trade. Long MES after the London low sweep. I chased the bounce.” | A clear report saves directly in Trades. “I just went long micro Nasdaq after a retest” can also save without a command. |
+| “Log a trade.” | Q asks for the market, direction and setup. With listening on open enabled, it opens the mic once more for the details. |
+| “My stop was below the London low.” | When Q is waiting for a trade detail, a clear answer can append to the same trade. Use the mic again or type in **Add to trade**. |
+| “Have I taken this setup before?” or “Teach me rejection blocks.” | Q treats questions as conversation. With OpenAI selected, check the transcript and press **Ask** to send it. |
+| “Review my chart.” | Q tries to capture the supported TradingView window. A page-only image can go straight to local Ollama. Full-window captures and OpenAI requests wait for review. Image analysis requires a vision model. |
+
+![Trading Notes showing a sample MES note, follow-up and Undo](q/tradelog.png)
+
+**Check the receipt.** Q may create a note or append it to one matching trade. Expand **What Q heard** when available to compare the original transcript with the saved wording. **Undo** reverses the latest Q journal change while it’s still the most recent unedited change in this session. It leaves your message in Q chat. If Undo is unavailable, choose **View trade** to correct the entry.
+
+[See a sample time correction](q/voice-review.png). Speech recognition can confuse tickers, prices and times. Say one trade at a time and use your journal’s time zone. If Q hears “M and Q” or “at 942”, check the draft, tap **Use MNQ** or **Use 9:42** if correct, then choose **Save**. You can also edit the text directly. An existing draft, attachment or analysis also keeps dictation in the box for review. Q can miss other ambiguities, so always check the result.
+
+## Match your fills
+
+- Include the instrument, direction and entry time to help Q match the note. Voice logging records your observations. Prices, fees and quantities come from your export or manual entry.
 - Export the order CSV from Tradesyncer into Downloads. **Import CSV** opens the existing Trades review. Check dates, accounts, proposed matches and totals before confirming. Resolve ambiguous matches manually. Repeating the same export should skip duplicates. Keep pages covering the whole session.
 - Open a trade in Trades and choose **Review with Q**. Review the text before you send it. Photos require separate attachment for analysis.
-- Say “Remember that I wait for a retest” or open **Memory** to add a rule, preference, selected note or reference file. You can edit and forget these items.
+- Type “Remember that I wait for a retest” or open **Memory** to add a rule, preference, selected note or reference file. You can edit and forget these items.
 
 ## Ask about your own trades
 
@@ -47,18 +68,46 @@ Each of 60 topics includes a short explanation, a link to its original worked ex
 
 A good first comparison is [the failure to hold above a high](https://innercircletrader.net/tutorials/ict-liquidity-sweep-vs-liquidity-run/) and [the ES order flow example](https://atas.net/blog/es-order-flow-trading/#h-2-look-for-signs-of-absorption). On the first chart, identify which candle first closed back inside the range. On the ES footprint, compare the 10:51 probe with 10:58. How much further did selling move the price? Write your answer before reading the author’s explanation.
 
-## Voice and AI
+## Voice, privacy and AI
 
 ![Play and choose are separate controls](q/voices.png)
 
-Open **Voices**. The round play button previews each of six recordings locally without selecting it. Live speech starts muted. Installed Windows voices need no Q API key. George is an original British Kokoro voice, with live speech requiring a [local Kokoro service](../src/renderer/src/q/voice/samples/README.md). The other five previews are OpenAI voices. Live cloud speech requires a configured OpenAI key and sends reply text for synthesis.
+**Local dictation** uses the bundled English Whisper model on the CPU. It needs no API key, network or Ollama. Q processes microphone audio in memory on your PC without saving a recording or falling back to cloud transcription. Text can persist in Q chat and the journal. If the mic is unavailable, check Windows microphone access for desktop apps. If Q reports a missing runtime, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe) and restart Trading Notes. **Win + H** uses Windows dictation and its own privacy settings.
+
+**Cloud dictation** is separate. With OpenAI configured, **+ → Dictate via OpenAI** starts a recording. Choosing **Transcribe** or pressing **Ctrl + M** during that recording sends the audio to OpenAI. At 90 seconds the clip stays in memory until you choose Transcribe or discard it. Review the returned text before submitting. API charges are separate from ChatGPT.
+
+**Spoken replies** start muted. Open **Voices** to preview six recordings locally without selecting one. Installed Windows voices need no Q API key. George is an original British Kokoro voice, with live speech requiring a [local Kokoro service](../src/renderer/src/q/voice/samples/README.md). The other five previews are OpenAI voices. Live cloud speech requires a configured OpenAI key and sends reply text for synthesis, including replies to local journal saves.
 
 Open **Q settings → AI** for open-ended conversation. The built-in option handles logging, reminders, local statistics, rule-based analysis and study links. It cannot interpret a picture. Choose a compatible installed local Ollama model or configure OpenAI and a supported model. Image understanding needs vision capability. Updates and model access are separate from ChatGPT. Your ChatGPT history, subscription and memories do not transfer.
 
-With OpenAI configured, **Ctrl + M** starts or stops a recording. A deliberate stop sends audio to OpenAI for transcription. Escape or Discard cancels. At 90 seconds the microphone stops and keeps the clip in memory until you choose Transcribe or discard it. Leaving Q discards a pending clip. Check the text before asking or saving. Windows dictation uses Windows speech settings independently. API charges are separate from ChatGPT.
+## Optional local AI setup
+
+For on-device chat and, on suitable hardware, screenshot review, use the installer’s **Q - Local AI Setup** shortcut in Windows Start. Local dictation and journal saves already work without it.
+
+1. Open Trading Notes once to create your library. Save your work, right-click the system tray icon and choose **Quit**. Closing the window leaves the app running.
+2. Launch **Q - Local AI Setup**. It checks CPU, RAM, graphics, dedicated video memory, free disk space and installed Ollama models. Review its recommendation. Press **Enter** to continue or **Q** to cancel.
+3. Setup uses WinGet to install Ollama for the current user when needed, then downloads the selected model if missing. Allow about 2 GB for the Ollama download plus the model below. Downloads require internet access. If WinGet fails, use the [official Windows installer](https://ollama.com/download/windows), open Ollama and rerun setup.
+4. Setup tests a sample request locally, including a test image for 4B. It sends no journal data. After a successful test, setup backs up existing provider settings beside `q-provider.json` before switching Q to Ollama. This backup retains any saved encrypted key. A successful color test cannot establish chart accuracy. Keep Ollama running on `127.0.0.1:11434` and reopen **Q - Trading Notes**. You can switch back under **Q settings → AI**.
+
+The helper uses the following estimates for a fresh installation on Windows 10 22H2 or newer. It prefers 4B when possible. Speed varies with hardware and other open apps.
+
+| Model | Use | Model download | Total RAM | Available RAM | Free disk for fresh setup |
+| --- | --- | --- | --- | --- | --- |
+| `gemma3:4b` | Text and screenshots | 3.4 GB | 15 GiB | 8 GiB, or 5 GiB with at least 6 GiB of dedicated video memory | 15 GiB |
+| `gemma3:1b` | Text only | 806 MB | 7 GiB | 4 GiB | 10 GiB |
+
+Setup checks the model drive, including a custom `OLLAMA_MODELS` location. A new Ollama installation also needs 8 GiB free on the Windows profile drive. With Ollama installed, setup checks for 7 GiB free for a missing 4B model or 2 GiB for 1B. If neither fits, close heavy apps or free space and rerun setup. Check model claims against your chart and journal.
 
 ## Privacy and backups
 
 A cloud question sends the prompt, attachments, any attached analysis summary, recent messages with the same provider and model, and enabled context. Sharing journal statistics and saved memory with OpenAI starts off. Enable either switch under AI when you want that context included. The Stats tab always works locally. Review drafts can include raw trade notes, even with statistics disabled. Speech and transcription have separate data flows. API keys use operating-system protected storage. Never put keys in notes or chat.
 
 The Trades library retains journal entries and attached trade photos. Q keeps the latest 400 chat messages as text locally, and up to two recent chart replies in session memory. Saved rules and references persist separately from chat. **Memory → Export JSON** backs up Q text, saved items, settings and reminder history. Restore merges items and chat history while retaining current settings. The file is sensitive plain text. It excludes the trading database, photos, study notes, voice settings and keys. Keep an additional full copy of your closed app profile and original exports.
+
+## Development
+
+Use Windows x64 with Node.js 22 or newer, Go 1.23 or newer and `curl.exe`. From the repository root, run `npm ci`, then `npm run prebuild` once before `npm run dev` for local dictation. Windows `npm run build` also runs prebuild automatically.
+
+[`q-prepare.cjs`](../scripts/q-prepare.cjs) tests and builds the Go setup helper. [`q-dictation.cjs`](../scripts/q-dictation.cjs) verifies SHA-256 hashes for the whisper.cpp 1.9.2 Windows CPU binaries and the roughly 190 MB `ggml-small.en-q5_1.bin` model. Keep generated files under `resources/q-local` and `resources/q-dictation` out of source control.
+
+In `tools/q-local`, run `go test ./...` for helper tests or `go run . --check` on Windows for a hardware recommendation without installing software or changing provider settings. The regular setup helper targets the packaged app’s profile. Development uses a separate profile.

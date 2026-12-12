@@ -11,3 +11,7 @@ playwright-report/
 .env.*
 tests/e2e/shots/
 out-preview/
+
+# Verified local voice model + helper staged only for packaging
+resources/q-dictation/
+resources/q-local/

@@ -1,7 +1,7 @@
 {
   "name": "trading-notes",
   "productName": "Trading Notes",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "A spacious always-on-top notepad that sits beside your trading chart.",
   "private": true,
   "license": "UNLICENSED",
@@ -16,7 +16,8 @@
     "test:e2e": "npm run build && playwright test",
     "icons": "electron scripts/make-icons.cjs",
     "package:win": "npm run build && electron-builder --win --x64",
-    "package:dir": "npm run build && electron-builder --win --x64 --dir"
+    "package:dir": "npm run build && electron-builder --win --x64 --dir",
+    "prebuild": "node scripts/q-prepare.cjs"
   },
   "devDependencies": {
     "@dnd-kit/core": "^6.3.1",

@@ -78,9 +78,9 @@ async function main(): Promise<void> {
   let shellReady = false
   app.on('second-instance', (_event, argv) => {
     const openQ = argv.includes('--q')
+    windows?.show(true)
     if (!shellReady) pendingQ = openQ
     else windows?.send('hotkey', { action: openQ ? 'askQ' : 'backToNotes' })
-    windows?.show(true)
   })
   // Staying in the tray with no visible window is the normal resting state.
   app.on('window-all-closed', () => undefined)
@@ -351,7 +351,13 @@ async function main(): Promise<void> {
     capture: () => capture(),
     onSnapshotState: (text) => tray?.setStatus(text)
   })
-  Object.assign(hotkeyHandlers, hotkeys.handlers(() => manager.toggle()))
+  // If pressed while the notes library is still loading, deliver one request only
+  // once the renderer has installed its listeners.
+  const askQ = (): void => {
+    if (!shellReady) pendingQ = true
+    else hotkeys.askQ()
+  }
+  Object.assign(hotkeyHandlers, hotkeys.handlers(() => manager.toggle()), { askQ })
 
   // The Bias view's sources: see biasRequest.ts. Under test the same requests are made, and
   // answered from stand-ins instead of the network.
@@ -443,7 +449,7 @@ async function main(): Promise<void> {
     isShown: () => manager.isShown(),
     quickNote: () => hotkeys.beginTyping('quickNote'),
     logTrade: () => hotkeys.beginTyping('logTrade'),
-    askQ: () => hotkeys.askQ(),
+    askQ,
     snapshot: () => void hotkeys.snapshot(),
     dock: (side) => {
       lib.setPreferences({ dockSide: side })

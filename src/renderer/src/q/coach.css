@@ -713,3 +713,11 @@
   color: #aa3a2a;
   font-weight: 600;
 }
+
+.q-heard {
+  overflow-wrap: anywhere;
+}
+.q-heard summary {
+  cursor: pointer;
+  width: fit-content;
+}

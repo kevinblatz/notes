@@ -1,0 +1,18 @@
+.qc-local .qc-listening {
+  color: #006758;
+}
+.qc-local progress {
+  appearance: none;
+  width: clamp(36px, 12vw, 96px);
+  height: 7px;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.qc-local progress::-webkit-progress-bar {
+  background: #d1e9e4;
+}
+.qc-local progress::-webkit-progress-value {
+  background: #00856c;
+  transition: width 65ms linear;
+}

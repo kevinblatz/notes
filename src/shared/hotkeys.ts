@@ -42,7 +42,7 @@ export const HOTKEY_INFO: Record<HotkeyId, { label: string; help: string; does: 
   seeThrough: { label: 'See-through', help: 'Solid, or the see-through opacity you chose last.', does: 'switches see-through on and off' },
   openLog: { label: 'Open today’s log', help: 'Today’s session log, ready to write at the end.', does: 'opens today’s session log' },
   logTrade: { label: 'Log a trade', help: 'The trade box: type what happened, Enter, then back to your chart.', does: 'opens the trade box' },
-  askQ: { label: 'Ask Q', help: 'Open Q from your chart. The microphone stays off until you start it.', does: 'opens Q' }
+  askQ: { label: 'Ask Q', help: 'Open Q from your chart. If enabled, local voice input starts for one message.', does: 'opens Q' }
 }
 
 /** Apply an untrusted update to stored bindings. Unknown hotkeys and invalid values are ignored. */

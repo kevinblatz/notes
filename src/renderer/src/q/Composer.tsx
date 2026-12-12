@@ -17,6 +17,11 @@ import { useEscape } from '../lib/escape'
 import { stopSpeaking } from './voice/playback'
 import { navigate, patch, q, useQ, type Lane } from './memory'
 import { transcribe, type QStatus } from './QProvider'
+import { recordUtterance } from './localRecorder'
+import { speechCorrections } from './capture/spoken'
+import { handleSpeech } from './speech'
+import { voiceOnOpen } from './activation'
+import './localRecorder.css'
 
 export function focus() {
   requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('#q-input')?.focus({ preventScroll: true }))
@@ -196,12 +201,131 @@ function useRecording(status: QStatus) {
   }
   return { toggle, active, cancel, held, seconds }
 }
+
+function needsReview() {
+  const { draft, images, flow } = q()
+  return Boolean(draft.trim() || images.length || flow)
+}
+
+function useLocalMic(cloudActive: boolean) {
+  const [phase, setPhase] = useState<'' | 'Starting mic' | 'Listening' | 'Transcribing locally'>('')
+  const meter = useRef<HTMLProgressElement>(null)
+  type Session = { recorder?: ReturnType<typeof recordUtterance> }
+  const current = useRef<Session | null>(null)
+
+  function cancel() {
+    const session = current.current
+    if (!session) return
+    current.current = null
+    session.recorder?.cancel()
+    setPhase('')
+    patch({ busy: '' })
+  }
+  useEscape(!!phase, cancel)
+
+  async function start(automatic = false) {
+    if (current.current || q().busy || cloudActive || document.hidden || document.querySelector('[role=dialog]')) return
+    if (automatic && !voiceOnOpen()) return
+    const session: Session = {}
+    current.current = session
+    const valid = () => current.current === session && !document.hidden
+    const review = needsReview()
+    setPhase('Starting mic')
+    patch({ busy: 'Starting mic' })
+    let words = ''
+    try {
+      const available = await window.qVoice?.available()
+      if (!valid()) return
+      if (!available) {
+        if (!automatic) {
+          patch({ warning: 'Local speech is unavailable. Press Win + H to dictate into the box.' })
+          focus()
+        }
+        return
+      }
+      patch({ warning: '' })
+      stopSpeaking()
+      session.recorder = recordUtterance(
+        () => setPhase('Listening'),
+        (value) => {
+          if (meter.current) meter.current.value = value
+        }
+      )
+      const wav = await session.recorder.result
+      if (!valid()) return
+      if (wav) {
+        setPhase('Transcribing locally')
+        words = (await window.qVoice.transcribe(wav)).trim()
+      }
+      if (!valid()) return
+      if (!words) {
+        patch({ warning: 'No speech detected. Try the mic again or press Ctrl + M.' })
+        return
+      }
+    } catch (error) {
+      if (valid()) patch({ warning: issue(error) })
+      return
+    } finally {
+      if (current.current === session) cancel()
+    }
+    // Release the microphone and clear the busy guard before dispatching a
+    // command. handleSpeech may immediately start another job or change views.
+    if (review || needsReview()) {
+      patch({ draft: [q().draft, words].filter(Boolean).join(' '), warning: 'Review the transcript, then press Enter.' })
+      focus()
+      return
+    }
+    try {
+      await handleSpeech(words)
+    } catch (error) {
+      patch({ warning: issue(error) })
+    }
+  }
+
+  useEffect(() => {
+    const hidden = () => {
+      if (document.hidden) cancel()
+    }
+    document.addEventListener('visibilitychange', hidden)
+    return () => {
+      document.removeEventListener('visibilitychange', hidden)
+      cancel()
+    }
+  }, [])
+
+  useEffect(() => {
+    function listen() {
+      if (q().listenRequested) patch({ listenRequested: false })
+      void start(true)
+    }
+    window.addEventListener('q-listen', listen)
+    // Defer through mount so the shell can register Q's active window and
+    // StrictMode can finish its development-only mount/cleanup cycle.
+    const frame = q().listenRequested
+      ? requestAnimationFrame(() => {
+          if (q().listenRequested) listen()
+        })
+      : 0
+    return () => {
+      window.removeEventListener('q-listen', listen)
+      cancelAnimationFrame(frame)
+    }
+  })
+  function toggle() {
+    if (current.current) current.current.recorder?.stop()
+    else void start()
+  }
+  return { phase, meter, toggle, cancel }
+}
 export function Composer({ status }: { status: QStatus }) {
-  const { lane, draft, busy, images, warning, flow } = useQ()
+  const { lane, draft, busy, images, warning, flow, pendingVoice } = useQ()
   const [menu, setMenu] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const area = useRef<HTMLTextAreaElement>(null)
-  const { toggle, active, cancel, held, seconds } = useRecording(status)
+  const { toggle: cloud, active: cloudActive, cancel, held, seconds } = useRecording(status)
+  const mic = useLocalMic(cloudActive)
+  const active = cloudActive || !!mic.phase
+  const toggle = cloudActive ? cloud : mic.toggle
   const mode = intent(draft, lane).lane
   const submit = () => {
     if (!active) {
@@ -221,7 +345,7 @@ export function Composer({ status }: { status: QStatus }) {
       }
       if (event.key === 'm' && event.ctrlKey && !event.altKey && !event.isComposing && !document.querySelector('[role=dialog]')) {
         event.preventDefault()
-        if (event.repeat || q().busy) return
+        if (event.repeat || (q().busy && !mic.phase)) return
         setMenu(false)
         void toggle()
       }
@@ -230,6 +354,9 @@ export function Composer({ status }: { status: QStatus }) {
     return () => window.removeEventListener('keydown', key)
   })
   const disabled = !!busy || active
+  const corrections =
+    !disabled && pendingVoice?.draft === draft && pendingVoice.lane === 'log' && lane === 'log' ? speechCorrections(draft) : []
+  const canInterrupt = mic.phase === 'Starting mic' || mic.phase === 'Listening'
   return (
     <div
       className="qc"
@@ -287,19 +414,25 @@ export function Composer({ status }: { status: QStatus }) {
           aria-label="Message Q"
           maxLength={12000}
           ref={area}
-          readOnly={disabled}
+          readOnly={disabled && !canInterrupt}
           placeholder={
-            active
-              ? held
-                ? 'Recording stopped. Nothing sent.'
-                : 'Listening… 90-second limit'
-              : lane === 'log'
-                ? 'Long MES after a London sweep. My trigger was…'
-                : lane === 'followup'
-                  ? 'Add details to the same trade…'
-                  : lane === 'remember'
-                    ? 'A rule or preference to remember…'
-                    : 'Type a trade or ask Q…'
+            mic.phase
+              ? mic.phase === 'Listening'
+                ? lane === 'log'
+                  ? 'Tell me the market, long or short, and what you saw.'
+                  : 'Pause when finished or press Stop.'
+                : mic.phase + '…'
+              : cloudActive
+                ? held
+                  ? 'Recording stopped. Nothing sent.'
+                  : 'Listening… 90-second limit'
+                : lane === 'log'
+                  ? 'Long MES after a London sweep. My trigger was…'
+                  : lane === 'followup'
+                    ? 'Add details to the same trade…'
+                    : lane === 'remember'
+                      ? 'A rule or preference to remember…'
+                      : 'Type a trade or ask Q…'
           }
           value={draft}
           onPaste={(e) => {
@@ -309,7 +442,10 @@ export function Composer({ status }: { status: QStatus }) {
               if (!disabled) void attachFiles(Array.from(e.clipboardData.files))
             }
           }}
-          onChange={(e) => patch({ draft: e.target.value, warning: '' })}
+          onChange={(e) => {
+            if (canInterrupt) mic.cancel()
+            patch({ draft: e.target.value, warning: '', pendingVoice: undefined })
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault()
@@ -317,7 +453,23 @@ export function Composer({ status }: { status: QStatus }) {
             }
           }}
         />
-        {active ? (
+        {mic.phase ? (
+          <div className="qc-tools qc-record qc-local">
+            <span role="status" className="qc-listening">
+              {mic.phase}
+              {mic.phase === 'Listening' && <progress ref={mic.meter} max={1} value={0} aria-label="Microphone level" />}
+            </span>
+            <div className="qb-spacer" />
+            <button type="button" className="qb-action" onClick={mic.cancel} title="Discard recording · Esc">
+              Discard
+            </button>
+            {mic.phase === 'Listening' && (
+              <button type="button" className="qc-send" onClick={mic.toggle} title="Finish speaking · Ctrl+M">
+                <Square size={11} fill="currentColor" /> Stop
+              </button>
+            )}
+          </div>
+        ) : cloudActive ? (
           <div className="qc-tools qc-record">
             <span className="qc-listening">
               <AudioLines size={17} /> {held ? 'Ready' : seconds + 's left'}
@@ -360,6 +512,12 @@ export function Composer({ status }: { status: QStatus }) {
             />
             {menu && (
               <div className="qc-menu" onClick={() => setMenu(false)}>
+                {status.canTranscribe && (
+                  <button onClick={() => void cloud()}>
+                    <Mic />
+                    Dictate via OpenAI
+                  </button>
+                )}
                 <button onClick={() => input.current?.click()}>
                   <ImagePlus />
                   Attach chart
@@ -410,7 +568,7 @@ export function Composer({ status }: { status: QStatus }) {
               className="qb-icon qc-mic"
               disabled={!!busy}
               aria-label="Voice input"
-              title={status.canTranscribe ? 'Record up to 90s · Ctrl+M' : 'Windows dictation · Win+H'}
+              title="Speak to Q · On-device transcription · Ctrl+M"
               onClick={() => {
                 setMenu(false)
                 void toggle()
@@ -431,19 +589,47 @@ export function Composer({ status }: { status: QStatus }) {
           </div>
         )}
       </div>
-      {(warning || busy) && (
+      {!mic.phase && (warning || busy) && (
         <div className={'qc-feedback' + (warning ? ' warn' : '')} role="status">
           {busy ? busy + '…' : warning}
         </div>
       )}
-      {status.provider === 'openai' && (
-        <div className="qc-disclosure">
-          {active
-            ? '90s max · Transcribe or Ctrl+M sends audio to OpenAI. Esc discards.'
-            : mode === 'ask'
-              ? 'OpenAI · Sends your question, attachments and enabled context. Mic sends audio.'
-              : 'Local save · Mic transcription and enabled cloud speech use OpenAI.'}
+      {corrections.length > 0 && pendingVoice && (
+        <div className="q-row q-next">
+          {corrections.map((correction) => (
+            <button
+              key={correction.label}
+              type="button"
+              className="qb-action"
+              onClick={() => {
+                patch({ draft: correction.text, pendingVoice: { ...pendingVoice, draft: correction.text } })
+                focus()
+              }}
+            >
+              {correction.label}
+            </button>
+          ))}
         </div>
+      )}
+      {mic.phase ? (
+        <div className="qc-disclosure">
+          On-device mic · 45s max · Esc discards.{' '}
+          {needsReview()
+            ? 'Text goes into your draft.'
+            : status.provider === 'openai'
+              ? 'Review questions before sending to OpenAI.'
+              : 'Q responds after a pause.'}
+        </div>
+      ) : cloudActive ? (
+        <div className="qc-disclosure">90s max · Transcribe or Ctrl+M sends audio to OpenAI. Esc discards.</div>
+      ) : (
+        status.provider === 'openai' && (
+          <div className="qc-disclosure">
+            {mode === 'ask'
+              ? 'OpenAI · Sends questions, attachments and enabled context. Mic audio stays local.'
+              : 'Local save · Enabled cloud speech uses OpenAI.'}
+          </div>
+        )
       )}
     </div>
   )

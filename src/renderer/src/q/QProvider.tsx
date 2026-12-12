@@ -144,20 +144,20 @@ export function QProvider({ onChange }: { onChange: (status: QStatus) => void })
       </div>
       {provider === 'off' && (
         <p>
-          Use the journal, built-in reviews and lessons without an AI connection. For dictation, focus the text box and press Win
-          + H. Windows handles speech separately.
+          Voice logs, stats and lessons work on this PC without a key. For local conversation, open Q - Local AI Setup from the
+          Windows Start menu after installing Trading Notes.
         </p>
       )}
       {provider === 'ollama' && (
         <p>
           Use Ollama on this PC for conversation. Install a model with vision for chart review. Q sends prompts, journal context
-          and attached charts to 127.0.0.1:11434. Choose a model that runs locally. For dictation, press Win + H in the text box.
+          and attached charts to 127.0.0.1:11434. The mic works separately on this PC.
         </p>
       )}
       {provider === 'openai' && (
         <p>
-          AI questions send your prompt, recent conversation, enabled context and attachments to OpenAI. Voice transcription sends
-          recorded audio. Optional cloud speech sends text. API usage is billed separately. Remove sensitive details first.
+          AI questions send your prompt, recent conversation, enabled context and attachments to OpenAI. Only “Dictate via OpenAI”
+          sends recorded audio. Optional cloud speech sends text. API usage is billed separately. Remove sensitive details first.
         </p>
       )}
       {provider !== 'off' && (

@@ -128,5 +128,9 @@ export interface TnApi {
 declare global {
   interface Window {
     tn: TnApi
+    qVoice: {
+      available(): Promise<boolean>
+      transcribe(wav: ArrayBuffer): Promise<string>
+    }
   }
 }

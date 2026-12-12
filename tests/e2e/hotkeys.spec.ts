@@ -1161,3 +1161,25 @@ test('Q is the only tab that may request microphone audio, never a camera', asyn
   await page.getByTestId('tab-notes').click()
   await expect.poll(() => permission('audio')).toBe('NotAllowedError')
 })
+
+test('local dictation requires a visible Q tab, bounds recordings, and never opens a real test microphone', async () => {
+  const { app, page } = await start()
+  const available = () => page.evaluate(() => window.qVoice.available())
+  const refusal = (size: number) => page.evaluate(async (length) => {
+    try {
+      await window.qVoice.transcribe(new ArrayBuffer(length))
+      return 'allowed'
+    } catch (error) {
+      return (error as Error).message
+    }
+  }, size)
+  expect(await available()).toBe(false)
+  expect(await refusal(46)).toContain('Open Q')
+  await page.getByTestId('tab-q').click()
+  await expect.poll(() => refusal(44)).toContain('45 seconds')
+  expect(await refusal(44 + 45 * 16_000 * 2 + 2)).toContain('45 seconds')
+  expect(await available()).toBe(false)
+  expect(await refusal(46)).toContain('unavailable')
+  await press(app, 'toggle')
+  expect(await refusal(46)).toContain('Open Q')
+})

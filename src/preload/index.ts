@@ -17,7 +17,7 @@ import type {
   SaveNoteInput
 } from '@shared/types'
 import type { TnApi } from './api'
-import { exposeQAi } from './qAi'
+import { exposeQAi, invoke } from './qAi'
 import { qSpeak } from './qSpeak'
 
 type Listener = (payload: unknown) => void
@@ -92,4 +92,8 @@ const api: TnApi = {
 }
 
 contextBridge.exposeInMainWorld('tn', api)
+contextBridge.exposeInMainWorld('qVoice', {
+  available: () => ipcRenderer.invoke(IPC.qVoiceReady),
+  transcribe: (wav: ArrayBuffer) => invoke<string>(IPC.qVoiceTranscribe, wav)
+})
 exposeQAi()

@@ -20,6 +20,7 @@ vi.mock('../../../src/renderer/src/lib/api', () => ({
   api: {
     listImportFiles: vi.fn(async () => []),
     readImportFile: vi.fn(),
+    trashEntry: vi.fn(async () => ({ trashCount: 1 })),
     createEntry: vi.fn(async ({ id, data }) => ({ entry: row(id, data) })),
     saveEntry: vi.fn(async ({ id, data, expectedRevision }) => ({ status: 'ok', entry: row(id, data, expectedRevision + 1) }))
   }
@@ -38,11 +39,16 @@ vi.mock('../../../src/renderer/src/state/hotkeys', () => ({ endInlineTyping: vi.
 
 // Import the renderer after replacing its window-only dependencies. Node tests have no DOM.
 type Reply = Promise<{ message: string; entryId?: string }>
-const { captureTrade, followupTrade, reviewDownloads } = await vi.importActual<{
+const { captureTrade, followupTrade, reviewDownloads, canUndoCapture, undoCapture } = await vi.importActual<{
   captureTrade: (text: string, images?: string[]) => Reply
   followupTrade: (id: string, text: string, images?: string[]) => Reply
   reviewDownloads: () => Reply
+  canUndoCapture: (entryId: string) => boolean
+  undoCapture: (entryId: string) => Promise<boolean>
 }>('../../../src/renderer/src/q/capture/log')
+const { updateEntry } = await vi.importActual<{
+  updateEntry: (id: string, recipe: (d: EntryData) => EntryData, options?: { undoLabel: string }) => Promise<boolean>
+}>('../../../src/renderer/src/trades/actions')
 const { api } = await vi.importMock<{ api: TnApi }>('../../../src/renderer/src/lib/api')
 const { importImageFile } = await vi.importMock<{ importImageFile: () => void }>('../../../src/renderer/src/lib/images')
 
@@ -126,5 +132,99 @@ describe('Q capture writes through the existing journal', () => {
     expect(getTrades().importing?.files).toEqual([{ name, text: 'synthetic review' }])
     expect(api.readImportFile).toHaveBeenCalledTimes(1)
     expect(api.createEntry).not.toHaveBeenCalled()
+  })
+})
+
+describe('Undo the latest Q capture', () => {
+  it('takes back only the newest creation through journal Trash and never repeats', async () => {
+    const first = (await captureTrade('Long MES')).entryId!
+    const second = (await captureTrade('Short MNQ')).entryId!
+    expect(canUndoCapture(second)).toBe(true)
+    expect(await undoCapture(first)).toBe(false)
+    const undo = undoCapture(second)
+    expect(await undoCapture(second)).toBe(false)
+    expect(await undo).toBe(true)
+    expect(api.trashEntry).toHaveBeenCalledExactlyOnceWith(second)
+    expect(getTrades().entries[second]).toBeUndefined()
+    expect(getTrades().entries[first]).toBeDefined()
+    expect(getTrades().undo).toHaveLength(1)
+    expect(canUndoCapture(first)).toBe(false)
+  })
+
+  it('undoes an appended follow-up without removing the original entry or its chart', async () => {
+    const id = (await captureTrade('Long MES', [chart])).entryId!
+    const original = getTrades().entries[id]!.data
+    await followupTrade(id, 'Actually I did not take it.')
+    expect(getTrades().entries[id]!.data.missed).toBe(true)
+    expect(await undoCapture(id)).toBe(true)
+    expect(api.trashEntry).not.toHaveBeenCalled()
+    expect(getTrades().entries[id]!.data).toEqual(original)
+    expect(getTrades().undo).toHaveLength(1)
+    expect(canUndoCapture(id)).toBe(false)
+  })
+
+  it('cannot take back an older write after a duplicate submission or restart', async () => {
+    const id = (await captureTrade('Long MES')).entryId!
+    const duplicate = captureTrade('Long MES')
+    expect(canUndoCapture(id)).toBe(false)
+    expect((await duplicate).entryId).toBe(id)
+    expect(await undoCapture(id)).toBe(false)
+    await followupTrade(id, 'I saw a sweep')
+    expect(canUndoCapture(id)).toBe(true)
+    const saved = structuredClone(getTrades().entries)
+    clearTrades()
+    setTrades({ loaded: true, entries: saved })
+    expect(await undoCapture(id)).toBe(false)
+    expect(api.trashEntry).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])('protects later user edits (new undo step = %s)', async (ownStep) => {
+    const id = (await captureTrade('Long MES')).entryId!
+    await updateEntry(id, (d) => ({ ...d, label: 'Preserve this' }), ownStep ? { undoLabel: 'Name the trade' } : undefined)
+    expect(canUndoCapture(id)).toBe(false)
+    expect(await undoCapture(id)).toBe(false)
+    expect(getTrades().entries[id]!.data.label).toBe('Preserve this')
+    expect(api.trashEntry).not.toHaveBeenCalled()
+  })
+
+  it('protects an unrelated top step even if its label is identical', async () => {
+    const other = (await captureTrade('Long MES')).entryId!
+    const id = (await captureTrade('Short MNQ')).entryId!
+    await updateEntry(other, (d) => ({ ...d, label: 'Mine' }), { undoLabel: 'Log a trade with Q' })
+    const stack = getTrades().undo
+    expect(await undoCapture(id)).toBe(false)
+    expect(getTrades().undo).toBe(stack)
+    expect(getTrades().entries[other]!.data.label).toBe('Mine')
+  })
+
+  it('rejects undo when a manual edit was merged while Q was saving', async () => {
+    vi.mocked(api.createEntry).mockImplementationOnce(async ({ id, data }) => {
+      await Promise.resolve()
+      void updateEntry(id, (d) => ({ ...d, label: 'Typed during save' }))
+      return { entry: row(id, data) }
+    })
+    const id = (await captureTrade('Long MES')).entryId!
+    expect(getTrades().entries[id]!.data.label).toBe('Typed during save')
+    expect(await undoCapture(id)).toBe(false)
+    expect(api.trashEntry).not.toHaveBeenCalled()
+  })
+
+  it('reports a failed follow-up rollback and leaves the saved version in place', async () => {
+    const id = (await captureTrade('Long MES')).entryId!
+    await followupTrade(id, 'I saw a sweep')
+    const saved = getTrades().entries[id]
+    vi.mocked(api.saveEntry).mockRejectedValueOnce(new Error('disk full'))
+    expect(await undoCapture(id)).toBe(false)
+    expect(getTrades().entries[id]).toEqual(saved)
+    expect(canUndoCapture(id)).toBe(false)
+    expect(api.trashEntry).not.toHaveBeenCalled()
+  })
+
+  it('reports a failed journal undo without trying another step', async () => {
+    const id = (await captureTrade('Long MES')).entryId!
+    vi.mocked(api.trashEntry).mockRejectedValueOnce(new Error('disk full'))
+    expect(await undoCapture(id)).toBe(false)
+    expect(getTrades().entries[id]).toBeDefined()
+    expect(canUndoCapture(id)).toBe(false)
   })
 })

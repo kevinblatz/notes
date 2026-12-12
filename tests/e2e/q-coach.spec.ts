@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures'
 import { launch, removeDataDir, setWindowSize } from './launch'
+import { storedLog } from './trades-helpers'
 import type { Page } from '@playwright/test'
 
 async function snap(page: Page, name: string) {
@@ -40,6 +41,53 @@ test('Q preserves a trade, its follow-up and memory across restart without an AI
   await reopened.page.locator('#q-input').press('Enter')
   await expect(reopened.page.locator('.q-bubble').last()).toContainText('I wait for a retest')
   await reopened.quit()
+  removeDataDir(dataDir)
+})
+
+test('Q logs typed instructions in the journal and Undo removes only the latest trade', async () => {
+  const { app, page, quit, dataDir } = await launch({ args: ['--q'], size: { width: 760, height: 920 } })
+  const root = page.getByTestId('q-root')
+  const input = root.getByRole('textbox', { name: 'Message Q' })
+  const notes = async () => (await storedLog(app)).map((entry) => entry.data.rawText)
+  const first = 'Long MES after the London sweep. Stop below the low.'
+  const second = 'Short NQ after the opening range retest. Stop above the high.'
+  await input.fill('Log this trade. ' + first)
+  await input.press('Enter')
+  await expect(root.locator('.q-bubble').last()).toContainText('Saved in Trades')
+  await expect.poll(notes).toEqual([first])
+  await input.fill('Log this trade. ' + second)
+  await input.press('Enter')
+  await expect.poll(notes).toEqual([first, second])
+
+  const undo = root.getByRole('button', { name: 'Undo', exact: true })
+  await expect(undo).toHaveCount(1)
+  await undo.click()
+  await expect.poll(notes).toEqual([first])
+  await expect(root.locator('.q-bubble').last()).toContainText('Removed this change from Trades.')
+  await expect(undo).toHaveCount(0)
+  await quit()
+  removeDataDir(dataDir)
+})
+
+test('Q remembers whether to listen on open independently of the reply voice', async () => {
+  const { page, quit, dataDir } = await launch({ args: ['--q'], size: { width: 760, height: 900 } })
+  const root = page.getByTestId('q-root')
+  const voices = root.getByRole('button', { name: 'Voices', exact: true })
+  const listen = root.getByRole('switch', { name: 'Listen when I open Q', exact: true })
+  const back = root.getByRole('button', { name: 'Back to Q' })
+  await voices.click()
+  await expect(listen).toBeChecked()
+  await listen.click()
+  await expect(listen).not.toBeChecked()
+  await back.click()
+  await voices.click()
+  await expect(listen).not.toBeChecked()
+  await listen.click()
+  await back.click()
+  await voices.click()
+  await expect(listen).toBeChecked()
+  await expect(root.locator('.qv-pick[aria-pressed=true]')).toHaveCount(0)
+  await quit()
   removeDataDir(dataDir)
 })
 

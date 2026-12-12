@@ -9,6 +9,8 @@ files:
   - out/**/*
   - "!out/**/*.map"
   - resources/**/*
+  - "!resources/q-dictation/**"
+  - "!resources/q-local/**"
   - package.json
   # koffi is the one runtime dependency shipped in node_modules (see electron.vite.config.mts).
   # Its C++ sources, headers and documentation are not needed to run it.
@@ -16,6 +18,12 @@ files:
   - "!**/node_modules/koffi/{vendor,lib,doc}/**"
   - "!**/node_modules/koffi/{cnoke.cjs,CHANGELOG.md,README.md}"
   - "!**/node_modules/@koromix/*/*.{lib,md}"
+extraResources:
+  - from: resources/q-dictation
+    to: q-dictation
+  - from: resources/q-local
+    to: q-local
+    filter: ["Q-Local-Setup.exe"]
 asar: true
 asarUnpack:
   # The tray and window icons are read by Windows from a real file path.

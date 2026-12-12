@@ -1,17 +1,17 @@
 /** The bridge between Q and the existing journal. The quick-box draft belongs to its own user
  * interaction, so Q writes one undoable journal step without consuming or replacing that draft. */
 import { isLive } from '@shared/trades/query'
-import { MAX_PARAGRAPH, MAX_SHOTS } from '@shared/trades/sanitize'
-import type { EntryData, Shot } from '@shared/trades/types'
+import { MAX_PARAGRAPH, MAX_SHOTS, sanitizeEntryData } from '@shared/trades/sanitize'
+import type { Entry, EntryData, Shot } from '@shared/trades/types'
 import { api } from '../../lib/api'
 import { importImageFile } from '../../lib/images'
 import { loadSpelling } from '../../lib/spelling'
 import { switchTab } from '../../state/actions'
 import { appNow } from '../../state/store'
-import { applyBatch, ensureJournalLoaded, openImport, roleOnArrival, updateEntry } from '../../trades/actions'
+import { applyBatch, ensureJournalLoaded, openImport, roleOnArrival, undoJournal, updateEntry } from '../../trades/actions'
 import { importOffers } from '../../trades/import/downloads'
 import { offersOf } from '../../trades/import/offers'
-import { getTrades } from '../../trades/store'
+import { getTrades, type JournalUndo } from '../../trades/store'
 import { alreadySaid, matchingEntries, receipt, thought } from './thought'
 
 export interface CaptureReply {
@@ -56,7 +56,57 @@ async function pictures(images: string[]): Promise<Shot[]> {
   return shots
 }
 
+// Volatile on purpose. Never reconstruct ownership from a saved message, label or id.
+// Both journal actions push their step synchronously before waiting for persistence.
+let latest: { entry: Entry; stack: JournalUndo[]; step: JournalUndo; revision: number } | undefined
+let queued = 0
+function rememberCapture(id: string, stack: JournalUndo[], step: JournalUndo, revision: number) {
+  const state = getTrades()
+  const entry = state.entries[id]
+  if (state.loaded && entry && state.undo === stack && entry.revision === revision && !state.saving[id] && !state.failed[id])
+    latest = { entry, stack, step, revision }
+}
+
+export function canUndoCapture(entryId: string): boolean {
+  if (!latest || queued || latest.entry.id !== entryId) return false
+  const state = getTrades()
+  // Edits without their own undo step still replace the entry, even before disk I/O.
+  return (
+    state.loaded &&
+    state.undo === latest.stack &&
+    state.undo.at(-1) === latest.step &&
+    latest.entry.revision === latest.revision &&
+    state.entries[entryId] === latest.entry &&
+    !state.saving[entryId] &&
+    !state.failed[entryId]
+  )
+}
+
+export async function undoCapture(entryId: string): Promise<boolean> {
+  if (!latest || !canUndoCapture(entryId)) return false
+  const { step, revision } = latest
+  latest = undefined
+  // No await between checking identity and undoJournal popping the top step. Queue
+  // subsequent Q submissions behind this undo so they see its stored result.
+  const result = undoJournal()
+    .then(() => {
+      const state = getTrades()
+      if (!state.loaded || state.failed[entryId] || state.saving[entryId]) return false
+      const after = state.entries[entryId]
+      if (step.kind === 'batch') return !after
+      return (
+        step.kind === 'data' &&
+        after?.revision === revision + 1 &&
+        JSON.stringify(after.data) === JSON.stringify(sanitizeEntryData(step.before, step.before.loggedAt))
+      )
+    })
+    .catch(() => false)
+  pending = result.then(() => undefined)
+  return result
+}
+
 async function save(id: string | undefined, text: string, images: string[], now: number): Promise<CaptureReply> {
+  latest = undefined
   if (!text.trim() && images.length === 0) return { message: 'What should I add to the journal?' }
   if (text.length > MAX_PARAGRAPH || images.length > MAX_SHOTS)
     return { message: 'That exceeds the journal limit. Shorten the note or send fewer pictures.' }
@@ -78,9 +128,21 @@ async function save(id: string | undefined, text: string, images: string[], now:
     const matches = matchingEntries(note, Object.values(entries))
     if (matches.length > 1) return { message: 'More than one trade fits. Open the right trade in Trades to add these words.' }
     if (!matches.length) {
-      const saved = await applyBatch({ create: [note] }, 'Log a trade with Q')
+      const write = applyBatch({ create: [note] }, 'Log a trade with Q')
+      const stack = getTrades().undo
+      const step = stack.at(-1)
+      const saved = await write
       const entryId = saved.made[0]
       if (!saved.ok || !entryId) return failed
+      if (
+        step?.kind === 'batch' &&
+        step.made.length === 1 &&
+        step.made[0] === entryId &&
+        !step.changed.length &&
+        !step.trashed?.length &&
+        !step.clock
+      )
+        rememberCapture(entryId, stack, step, 1)
       return { entryId, message: receipt(note, config, false) }
     }
     id = matches[0]!.id
@@ -102,7 +164,12 @@ async function save(id: string | undefined, text: string, images: string[], now:
   const next: EntryData = thought(words, now, config, speller, prior)
   const role = roleOnArrival(prior)
   next.shots = [...prior.shots, ...shots.map((shot) => ({ ...shot, role }))]
-  const ok = await updateEntry(id, () => next, { undoLabel: 'Add to a trade with Q' })
+  const write = updateEntry(id, () => next, { undoLabel: 'Add to a trade with Q' })
+  const stack = getTrades().undo
+  const step = stack.at(-1)
+  const ok = await write
+  if (ok && step?.kind === 'data' && step.id === id && step.before === prior && !state.saving[id])
+    rememberCapture(id, stack, step, entry.revision + 1)
   return ok ? { entryId: id, message: receipt(next, config, true) } : failed
 }
 
@@ -110,7 +177,13 @@ async function save(id: string | undefined, text: string, images: string[], now:
 let pending = Promise.resolve()
 function enqueue(id: string | undefined, text: string, images: string[]): Promise<CaptureReply> {
   const now = appNow()
-  const task = pending.then(() => save(id, text, images, now)).catch(() => failed)
+  queued++
+  const task = pending
+    .then(() => save(id, text, images, now))
+    .catch(() => failed)
+    .finally(() => {
+      queued--
+    })
   pending = task.then(() => undefined)
   return task
 }

@@ -11,6 +11,7 @@ import { readText } from '@shared/bias/read'
 import { isOpenableExternalUrl } from '@shared/content'
 import { bindingsFromPreferences, HOTKEY_IDS, preferencesFromBindings } from '@shared/hotkeys'
 import { IPC, type QChartResult } from '@shared/ipc'
+import type { QResult } from '@shared/qAi'
 import keyLevelsPine from '@shared/map/key-levels.pine?raw'
 import sessionMapPine from '@shared/map/session-map.pine?raw'
 import { MAX_USER_WORD_LENGTH, MAX_USER_WORDS } from '@shared/preferences'
@@ -127,6 +128,8 @@ export interface IpcContext {
   setUnsaved: (unsaved: boolean) => void
   qActive: (active: boolean) => void
   qChart: () => Promise<QChartResult>
+  qVoiceReady: () => boolean
+  qVoiceTranscribe: (wav: unknown) => Promise<QResult<string>>
   /** The Bias view’s sources. */
   bias: BiasService
   /** Test-only switches; all false in normal use. */
@@ -169,6 +172,8 @@ export function registerIpc(context: IpcContext): void {
 
   handle(IPC.qActive, (active) => context.qActive(z.boolean().parse(active)))
   handle(IPC.qChart, () => context.qChart())
+  handle(IPC.qVoiceReady, () => context.qVoiceReady())
+  handle(IPC.qVoiceTranscribe, (wav) => context.qVoiceTranscribe(wav))
 
   handle(IPC.snapshot, (): Snapshot => {
     const state = library.layoutState()

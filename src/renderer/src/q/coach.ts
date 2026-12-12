@@ -12,6 +12,9 @@ import { isSpeechEnabled, speak, stopSpeaking } from './voice/VoicePicker'
 import { addLine, patch, q, relevant, remember, type Lane, type Line } from './memory'
 
 export function intent(text: string, lane: Lane) {
+  // Reviewing an unsent voice question must never reinterpret it as a journal command.
+  const held = q().pendingVoice
+  if (held?.lane === 'ask' && lane === 'ask' && held.draft === text) return { lane, body: text.trim() }
   if (
     lane === 'followup' &&
     (/^(explain|describe|analy[sz]e|review|what|when|how|can|did|have|show|compare|why|where|teach|do|does|is|should|could|would)\b/i.test(
@@ -90,10 +93,12 @@ function personalStats(text: string) {
 }
 const preflight =
   /\b(about to|going to enter|thinking of|setup|set up|confluences?|evaluate|chart|look(?:s)? good|entry|enter|should i|confirm|trade plan|ready to|is this valid)\b/i
-export async function send() {
+export async function send(spoken?: { lane: 'log' | 'ask' | 'followup'; body: string; raw: string }) {
   const { draft, lane, link, images, thread, flow } = q()
   if (q().busy || (!draft.trim() && !images.length && !flow)) return
-  const { lane: mode, body } = intent(draft, lane)
+  const { lane: mode, body } = spoken ?? intent(draft, lane)
+  const held = q().pendingVoice
+  const heard = spoken?.raw ?? (held?.lane === mode && held.draft === draft ? held.raw : undefined)
   if (!body && mode !== 'ask') {
     patch({
       lane: mode,
@@ -123,9 +128,14 @@ export async function send() {
         patch({ warning: saved.message })
         return
       }
-      addLine('You', body, { source: mode === 'log' ? 'Trade note' : 'Follow-up', chartCount: images.length })
+      addLine('You', body, {
+        source: heard ? 'Voice note' : mode === 'log' ? 'Trade note' : 'Follow-up',
+        heard: heard?.slice(0, 12000),
+        chartCount: images.length
+      })
       patch({
         link: saved.entryId,
+        pendingVoice: undefined,
         lane: mode === 'log' && saved.message.endsWith('?') ? 'followup' : 'ask',
         draft: '',
         images: [],
@@ -146,6 +156,10 @@ export async function send() {
       return
     }
     const status = await getStatus()
+    if (spoken && status.provider === 'openai') {
+      patch({ lane: 'ask', warning: 'Review your words before sending this question to OpenAI.' })
+      return
+    }
     await ensureJournalLoaded()
     const { facts, prefs, lines } = q()
     const history = lines.filter((l) => l.thread === thread).slice(-8)
@@ -274,8 +288,8 @@ export async function send() {
       answer =
         'I can look up a setup, compare your trading hours, log a thought or teach a lesson. Try “Teach me rejection blocks” or “What if I stopped after two losses?” For open-ended conversation, connect a model in Settings → AI.'
     const engine = localStats ? {} : { engine: status.provider, engineModel: status.model }
-    addLine('You', question, { chartCount: images.length, ...engine })
-    patch({ draft: '', images: [], lane: 'ask', flow: '' })
+    addLine('You', question, { chartCount: images.length, source: heard ? 'Voice' : undefined, ...engine })
+    patch({ draft: '', images: [], lane: 'ask', flow: '', pendingVoice: undefined })
     reply(answer, { ...engine, ...extra, images: images.length ? images : undefined, chartCount: images.length })
   } catch (e) {
     patch({ warning: issue(e) })
