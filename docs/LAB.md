@@ -50,7 +50,7 @@ Q saves local WebM segments about every 30 seconds. As soon as you approve impor
 
 The player reads shared segments so overlapping trades can use the same files. Stripes indicate missing footage. A time match cannot confirm the symbol on screen. If only a manual journal time or a note is available, Q labels the timing source. **Q never infers fills from video.** A later export cannot recover time that was never recorded.
 
-Use **Session replay → Trades**, **Bookmarks** or **Sessions** to find the corresponding footage. In **Decisions**, an entry bookmark looks for one matching imported symbol and side within two minutes. An idea alone can match a fill in the next 45 minutes. Exit bookmarks use a two-minute window around the exit. Competing matches can stay unlinked. Passes stay out of execution matches. An explicit “Log a trade” can save a journal entry directly.
+Use **Session replay → Trades**, **Bookmarks** or **Sessions** to find the corresponding footage. In **Decisions**, an entry bookmark looks for one matching imported symbol and side within two minutes. An idea alone can match a fill in the next 45 minutes. Exit bookmarks use a two-minute window around the exit. Competing matches can stay unlinked. Passes stay out of execution matches. An explicit “Log a trade” keeps a said-only journal entry, which counts once your Tradesyncer import confirms the fill.
 
 ### Storage and cleanup
 

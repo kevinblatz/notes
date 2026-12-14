@@ -8,14 +8,14 @@
  */
 import type { TradeMark } from '@shared/trades/chart'
 import { momentsOf } from '@shared/trades/import/entry'
-import { outcomeOf } from '@shared/trades/math'
+import { inNoFigure, outcomeOf } from '@shared/trades/math'
 import { netOf, realEndMin, realStartMin, tradeR, type QueryContext } from '@shared/trades/query'
 import type { Entry, EntryData, Hundredths } from '@shared/trades/types'
 import { clock, money, price, r as rText, type Unit } from '../format'
 
-/** Whether an entry can be drawn at all (before any chart is looked at). */
+/** Whether an entry can be drawn at all (before any chart is looked at). A trade only said to Q is not drawn as a fill. */
 export function drawable(data: EntryData): boolean {
-  return data.kind === 'trade' && !data.missed && !data.draft && data.entryPrice !== null
+  return data.kind === 'trade' && !inNoFigure(data) && !data.draft && data.entryPrice !== null
 }
 
 /** The stop as a price: the one typed, else the distance put on the losing side of the In. */

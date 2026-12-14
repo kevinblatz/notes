@@ -162,7 +162,8 @@ export async function send(spoken?: { lane: 'log' | 'ask' | 'followup'; body: st
       return
     }
     if (mode === 'log' || mode === 'followup') {
-      const saved = mode === 'log' ? await captureTrade(body, images) : await followupTrade(link, body, images)
+      const saved =
+        mode === 'log' ? await captureTrade(body, images, heard ? 'voice' : 'typed') : await followupTrade(link, body, images)
       if (!saved.entryId) {
         patch({ warning: saved.message })
         return

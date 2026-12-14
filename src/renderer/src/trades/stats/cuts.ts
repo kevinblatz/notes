@@ -3,6 +3,7 @@
  * is grouped, what each cut is called, and what the page says when a cut has nothing to show yet.
  * Pure, so the wording is tested where it is decided. The figures are stats.ts `cutBreakdown`.
  */
+import { inNoFigure } from '@shared/trades/math'
 import type { Cut, CutBreakdown } from '@shared/trades/stats'
 import type { Entry } from '@shared/trades/types'
 import { count } from '../format'
@@ -62,7 +63,7 @@ export function offersCut(cut: Cut, showRules: boolean): boolean {
  * when there are trades.
  */
 export function firstCut(entries: readonly Entry[]): Cut {
-  const taken = entries.filter((entry) => entry.deletedAt === null && !entry.data.draft && !entry.data.missed && entry.data.kind !== 'day')
+  const taken = entries.filter((entry) => entry.deletedAt === null && !entry.data.draft && !inNoFigure(entry.data) && entry.data.kind !== 'day')
   if (taken.some((entry) => entry.data.setup !== null)) return 'setup'
   if (taken.some((entry) => entry.data.confluences.length > 0)) return 'confluence'
   return 'session'

@@ -12,7 +12,7 @@
  *     changes; a typed net is never touched;
  *   - a total typed on the All row is shared out by size over the legs that took it.
  */
-import { entryNet, legAccounts, legContracts, legSize, splitTotal } from '@shared/trades/math'
+import { entryNet, isSaidOnly, legAccounts, legContracts, legSize, splitTotal } from '@shared/trades/math'
 import { ACCOUNT_COLORS, type Account, type AccountColor, type AccountGroup, type AccountKind, type Entry, type EntryData, type JournalConfig, type Leg } from '@shared/trades/types'
 import { amount, count, money, type Unit } from '../format'
 
@@ -353,6 +353,7 @@ export function totalLine(data: EntryData, config: Pick<JournalConfig, 'accounts
     const net = entryNet(data, { type: 'all' }, config)
     const written = net.known ? money(net.cents, unit) : null
     if (written) parts.push(`${written}${net.beforeFees ? ' before fees' : ''}${net.partial ? ' so far' : ''}`)
+    else if (unit === 'money' && isSaidOnly(data)) parts.push('said only, no result until your file confirms it')
     else if (unit === 'money' && !data.missed) parts.push('no result yet')
     const fees = taken.filter((leg) => leg.feesCents !== null)
     if (unit === 'money' && fees.length > 0) parts.push(`fees ${amount(fees.reduce((sum, leg) => sum + leg.feesCents!, 0))}`)

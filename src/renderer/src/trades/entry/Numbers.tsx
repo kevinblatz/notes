@@ -16,7 +16,7 @@
 import { ChevronRight } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import type { InstrumentKey } from '@shared/risk'
-import { entryNet, outcomeOf, pointsOf, realizedR } from '@shared/trades/math'
+import { entryNet, inNoFigure, isSaidOnly, outcomeOf, pointsOf, realizedR } from '@shared/trades/math'
 import type { Entry, EntryData } from '@shared/trades/types'
 import { quoteOf } from '../box/reading'
 import { changeByHand, FactEditor } from '../facts/FactEditor'
@@ -52,15 +52,17 @@ export function Numbers({ entry }: { entry: Entry }) {
   const data = entry.data
   const run = data.kind === 'run'
   const net = entryNet(data, { type: 'all' }, config)
-  const outcome = data.missed ? null : outcomeOf(data, config.profile.breakevenBandR100)
-  const rValue = data.missed || run ? null : realizedR(data)
-  const points = data.missed || run ? null : pointsOf(data)
+  const aside = inNoFigure(data)
+  const saidOnly = isSaidOnly(data)
+  const outcome = aside ? null : outcomeOf(data, config.profile.breakevenBandR100)
+  const rValue = aside || run ? null : realizedR(data)
+  const points = aside || run ? null : pointsOf(data)
   const inMoney = unit === 'money'
   const showRows = hasNumbers(data) || rowsAsked
   const accounts = accountsLine(data, config, unit)
   const place = placeLine(placeOf(data, config))
   const question = sizeQuestion(data)
-  const noResult = !data.missed && !net.known && rValue === null && outcome === null
+  const noResult = !aside && !net.known && rValue === null && outcome === null
   const notes = [net.beforeFees ? 'before fees' : '', net.partial ? 'so far' : ''].filter(Boolean).join(', ')
 
   const open = (field: FieldId, anchor: HTMLElement): void => setEditor({ field, anchor })
@@ -99,6 +101,12 @@ export function Numbers({ entry }: { entry: Entry }) {
       <div className="trade-result" data-testid="entry-figures" data-tone={net.known ? toneOf(net.cents) : undefined}>
         {data.missed ? (
           <ResultMark outcome={null} missed size="lg" testId="entry-mark" />
+        ) : saidOnly ? (
+          // His words are not a fill: no figure until the copier's file confirms the trade.
+          <span className="entry-no-result entry-said-only" data-testid="entry-said-only">
+            <Mark mark="none" />
+            Said only · counts once your Tradesyncer import confirms the fill
+          </span>
         ) : (
           <>
             {inMoney && net.known ? (

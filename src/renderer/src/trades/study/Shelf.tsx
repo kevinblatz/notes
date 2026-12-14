@@ -9,7 +9,7 @@
  * takes it off the shelf (one Undo brings it back).
  */
 import { useMemo } from 'react'
-import { outcomeOf, pointsOf } from '@shared/trades/math'
+import { inNoFigure, isSaidOnly, outcomeOf, pointsOf } from '@shared/trades/math'
 import { netOf, tradeR, type QueryContext } from '@shared/trades/query'
 import type { Entry } from '@shared/trades/types'
 import { openEntry, toggleStar } from '../actions'
@@ -34,8 +34,9 @@ function ShelfTile({ entry, index, ctx, unit }: { entry: Entry; index: number; c
   const data = entry.data
   const cover = shelfCover(data)
   const net = netOf(entry, ctx)
-  const outcome = data.missed || data.kind !== 'trade' ? null : outcomeOf(data, ctx.config.profile.breakevenBandR100)
-  const r = data.missed ? null : tradeR(entry)
+  const outcome = inNoFigure(data) || data.kind !== 'trade' ? null : outcomeOf(data, ctx.config.profile.breakevenBandR100)
+  const r = inNoFigure(data) ? null : tradeR(entry)
+  const saidOnly = isSaidOnly(data)
   const title = tradeTitle(data)
   const date = dayText(data.day, ctx.today)
   const points = pointsOf(data)
@@ -43,7 +44,7 @@ function ShelfTile({ entry, index, ctx, unit }: { entry: Entry; index: number; c
   const figure = (size: 'lg' | 'sm') => (unit === 'money' && net.known ? <Money cents={net.cents} size={size} /> : r !== null ? <Num strong>{rText(r)}</Num> : null)
   // The tile's edge wears how it went, like a row's; a trade with no result yet has none.
   const tone = outcome === 'win' ? 'gain' : outcome === 'loss' ? 'loss' : outcome === 'breakeven' ? 'flat' : undefined
-  const said = [title, date, resultName(outcome, data.missed), unit === 'money' && net.known ? null : r !== null ? rText(r) : null].filter(Boolean).join(', ')
+  const said = [title, date, saidOnly ? 'said only' : resultName(outcome, data.missed), unit === 'money' && net.known ? null : r !== null ? rText(r) : null].filter(Boolean).join(', ')
   return (
     <li className="shelf-tile" data-testid="shelf-tile" data-id={entry.id}>
       <button type="button" className="shelf-open" data-shelf-open data-tone={tone} aria-label={`Open ${said}`} onClick={() => openEntry(entry.id)} data-testid="shelf-open">
@@ -52,7 +53,7 @@ function ShelfTile({ entry, index, ctx, unit }: { entry: Entry; index: number; c
             <ShotImage shot={cover} />
           ) : (
             <span className="shelf-numbers" data-testid="shelf-numbers">
-              <span className="shelf-figure">{figure('lg') ?? <span className="shelf-quiet">{data.missed ? 'Not taken' : 'No result yet'}</span>}</span>
+              <span className="shelf-figure">{figure('lg') ?? <span className="shelf-quiet">{data.missed ? 'Not taken' : saidOnly ? 'Said only' : 'No result yet'}</span>}</span>
               {data.entryPrice !== null && data.exitPrice !== null ? (
                 <span className="shelf-prices">
                   {price(data.entryPrice)} <span aria-hidden="true">→</span>

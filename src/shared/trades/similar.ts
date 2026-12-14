@@ -6,7 +6,7 @@
  * Nothing here is learned or tuned: two entries are compared by the facts on them, each with a
  * fixed weight, and an earlier entry is a look-alike only past three fixed thresholds.
  */
-import { entryNet, isTradeLike, markOf, planOf, realizedR } from './math'
+import { entryNet, inNoFigure, isSaidOnly, isTradeLike, markOf, planOf, realizedR } from './math'
 import { compareWhen, dayLabel, isLive, labelOf, sessionKey } from './query'
 import type { Cents, Entry, EntryData, JournalConfig, R100, Timeframe } from './types'
 
@@ -200,10 +200,11 @@ export function lookAlikeLine(entry: Entry, match: LookAlike, config: JournalCon
   const data = match.entry.data
   const name = config.profile.name.trim()
   const date = dayLabel(data.day, entry.data.day)
-  const what = data.missed ? `one you didn’t take on ${date}` : `your ${data.kind === 'run' ? 'run' : 'trade'} from ${date}`
+  const what = data.missed ? `one you didn’t take on ${date}` : isSaidOnly(data) ? `one you told Q about on ${date} (said only)` : `your ${data.kind === 'run' ? 'run' : 'trade'} from ${date}`
   const shared = sharedText(match.shared, config)
   const opening = `${name ? `${name}, this` : 'This'} looks like ${what}${shared ? `: ${shared}` : ''}.`
-  if (data.missed) return opening
+  // No result of his: a setup he did not take, and a trade only said to Q until a file confirms it.
+  if (inNoFigure(data)) return opening
   // The plan only when he tracks his rules (Profile.trackRules): otherwise it is shown nowhere.
   const plan = config.profile.trackRules === true ? planOf(data) : { answered: 0, followed: 0 }
   return `${opening} That one: ${resultText(data, config, unit)}${plan.answered > 0 ? `, plan followed ${plan.followed} of ${plan.answered}` : ''}.`

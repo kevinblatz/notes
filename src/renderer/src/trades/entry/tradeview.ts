@@ -280,7 +280,7 @@ export function markStats(mark: Pick<TextMark, 'kind' | 'id'>, entries: readonly
   return {
     name: nameOf(ctx.config[list], mark.id!),
     filter,
-    trades: summary.entries - summary.missed,
+    trades: summary.entries - summary.missed - summary.said,
     wins: summary.wins,
     losses: summary.losses,
     netCents: summary.netEntries > 0 ? summary.net : null,

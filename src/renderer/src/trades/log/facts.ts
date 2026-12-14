@@ -4,11 +4,11 @@
  * null) and is not drawn. Only the rows near the viewport ask for this, so it never runs over
  * the whole journal.
  */
-import { markOf, outcomeOf, planOf, type EntryNet, type Mark } from '@shared/trades/math'
+import { inNoFigure, isSaidOnly, markOf, outcomeOf, planOf, type EntryNet, type Mark } from '@shared/trades/math'
 import { inScope, legAccounts } from '@shared/trades/math'
 import { labelOf, netOf, realStartMin, tradeR, type QueryContext, type Summary } from '@shared/trades/query'
 import type { AccountColor, Direction, Entry, EntryData, Outcome, R100, Shot } from '@shared/trades/types'
-import { clock, count, day, MINUS, money, price, r as rText, shortTally, toneOf, type Tone, type Unit } from '../format'
+import { clock, count, day, MINUS, money, price, r as rText, shortTally, toneOf, tradesLine, type Tone, type Unit } from '../format'
 import { openRules } from '../facts/model'
 
 /** One dot of ui/AccountDots (its `AccountDot`, restated so this file stays free of React). */
@@ -36,6 +36,8 @@ export interface RowFacts {
   run: boolean
   /** He watched it and did not take it. */
   missed: boolean
+  /** Only said to Q: no file has confirmed it yet, so it carries no result (math.ts `isSaidOnly`). */
+  saidOnly: boolean
   /** "Thu Nov 19". */
   date: string
   /** "9:42", or '' when he gave no time. */
@@ -130,14 +132,14 @@ export function rowFacts(entry: Entry, ctx: QueryContext): RowFacts {
   const words = firstWords(data.rawText)
   const band = ctx.config.profile.breakevenBandR100
   const mark = markOf(entry, band)
-  const outcome = data.missed || data.kind !== 'trade' ? null : outcomeOf(data, band)
+  const outcome = inNoFigure(data) || data.kind !== 'trade' ? null : outcomeOf(data, band)
   const net = netOf(entry, ctx)
   const trades = tradesText(data)
   return {
     mark,
     outcome,
     // The edge follows the mark; a run has no mark of its own, so its money says.
-    tone: data.missed ? null : mark === 'up' ? 'gain' : mark === 'down' ? 'loss' : mark === 'flat' ? 'flat' : net.known ? toneOf(net.cents) : null,
+    tone: inNoFigure(data) ? null : mark === 'up' ? 'gain' : mark === 'down' ? 'loss' : mark === 'flat' ? 'flat' : net.known ? toneOf(net.cents) : null,
     starred: data.starredAt != null,
     name: data.label ?? '',
     size: [trades || (data.contracts === null ? '' : String(data.contracts)), data.instrument ?? ''].filter(Boolean).join(' '),
@@ -145,6 +147,7 @@ export function rowFacts(entry: Entry, ctx: QueryContext): RowFacts {
     priceOut: data.exitPrice === null ? '' : price(data.exitPrice),
     run: data.kind === 'run',
     missed: data.missed,
+    saidOnly: isSaidOnly(data),
     date: day(data.day, ctx.today),
     time: start === null ? '' : clock(start),
     instrument: data.instrument ?? '',
@@ -178,7 +181,7 @@ export function tileLine(facts: RowFacts, withDate: boolean): string {
 export function rowSaid(facts: RowFacts, resultText: string | null, markSaid: string): string {
   const market = [facts.instrument, facts.trades ? `${facts.trades.replace('×', '').replace('–', ' to ')} trades` : (facts.direction ?? '')].filter(Boolean).join(' ')
   const what = facts.hasFacts ? [market, facts.setup] : [facts.pictureOnly ? 'Picture only' : facts.words.slice(0, 80)]
-  const result = facts.missed ? 'not taken' : [markSaid.toLowerCase(), resultText?.replace(MINUS, 'minus ') ?? ''].filter(Boolean).join(', ')
+  const result = facts.missed ? 'not taken' : facts.saidOnly ? 'said only' : [markSaid.toLowerCase(), resultText?.replace(MINUS, 'minus ') ?? ''].filter(Boolean).join(', ')
   return [facts.date, facts.time, ...what, facts.accounts > 0 ? count(facts.accounts, 'account', 'accounts') : '', facts.planSaid, result].filter(Boolean).join(', ')
 }
 
@@ -198,7 +201,7 @@ export interface Holds {
 export function holds(summary: Summary, unit: Unit): Holds {
   const tally = shortTally(summary)
   return {
-    text: [count(summary.entries, 'trade', 'trades'), tally].filter(Boolean).join(' · '),
+    text: [tradesLine(summary), tally].filter(Boolean).join(' · '),
     cents: unit === 'money' && summary.netEntries > 0 ? summary.net : null,
     r: unit === 'r' && summary.rTrades > 0 ? rText(summary.r) : null
   }

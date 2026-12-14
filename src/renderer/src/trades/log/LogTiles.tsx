@@ -32,9 +32,10 @@ export const Tile = memo(function Tile({ entry, group, ctx, unit, selected, show
   const facts = useMemo(() => rowFacts(entry, ctx), [entry, ctx])
   const cover = coverShot(entry.data)
   const shots = entry.data.shots.length
-  const figure = facts.missed ? null : result(facts.net, facts.r, unit)
+  const aside = facts.missed || facts.saidOnly
+  const figure = aside ? null : result(facts.net, facts.r, unit)
   // The R beside the money, when both are known and both may show.
-  const alsoR = unit === 'money' && facts.net.known && facts.r !== null && !facts.missed ? rText(facts.r) : null
+  const alsoR = unit === 'money' && facts.net.known && facts.r !== null && !aside ? rText(facts.r) : null
   // The idea leads; with a picture and no facts, the first words stand in for them.
   const line = facts.name || tileLine(facts, false) || (cover ? facts.words || 'Picture only' : '')
   return (
@@ -60,7 +61,7 @@ export const Tile = memo(function Tile({ entry, group, ctx, unit, selected, show
           {line}
         </span>
         <span className="log-tile-result">
-          {facts.missed ? <span className="log-tile-quiet">Not taken</span> : unit === 'money' && facts.net.known ? <Money cents={facts.net.cents} size="sm" /> : <Num strong>{figure}</Num>}
+          {facts.missed ? <span className="log-tile-quiet">Not taken</span> : facts.saidOnly ? <span className="log-tile-quiet" data-testid="log-tile-said-only">Said only</span> : unit === 'money' && facts.net.known ? <Money cents={facts.net.cents} size="sm" /> : <Num strong>{figure}</Num>}
           <ResultMark outcome={facts.outcome} size="sm" />
           {alsoR ? <span className="log-tile-quiet log-figure">{alsoR}</span> : null}
           {/* Under a day heading the heading says the day; otherwise each tile says its own. */}

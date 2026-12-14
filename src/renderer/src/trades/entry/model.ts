@@ -4,7 +4,7 @@
  * Every figure comes from math.ts and query.ts; nothing here invents one.
  */
 import { hasTradeFacts } from '@shared/trades/reader/apply'
-import { entryNet, legAccounts, markOf, realizedR, type Mark } from '@shared/trades/math'
+import { entryNet, inNoFigure, isSaidOnly, legAccounts, markOf, realizedR, type Mark } from '@shared/trades/math'
 import { dayLabel, headlineOf, type QueryContext } from '@shared/trades/query'
 import { MAX_CAPTION } from '@shared/trades/sanitize'
 import { SHOT_ROLES, type AccountColor, type Entry, type EntryData, type JournalConfig, type R100, type Shot, type ShotRole, type TradesViewKey } from '@shared/trades/types'
@@ -48,6 +48,8 @@ export interface Headline {
   mark: Mark
   run: boolean
   missed: boolean
+  /** Only said to Q: no file has confirmed it yet, so it has no result (math.ts `isSaidOnly`). */
+  saidOnly: boolean
   /** "+$480" (null when unknown or when dollars are hidden). */
   net: string | null
   /** "before fees", "so far": what the net leaves out. */
@@ -60,7 +62,7 @@ export interface Headline {
   /**
    * Why no result shows: 'yet' for a trade with no result yet (said in words: "no result yet"),
    * 'no-trade' for words with no trade in them (nothing is said, no mark is drawn); null when a
-   * result, a figure or "Not taken" shows.
+   * result, a figure, "Not taken" or "Said only" shows.
    */
   noResult: 'yet' | 'no-trade' | null
   dots: Array<{ id: string; color: AccountColor | null }>
@@ -108,7 +110,7 @@ export function headlineOfEntry(entry: Entry, ctx: Pick<QueryContext, 'config' |
   const config = ctx.config
   const net = entryNet(data, { type: 'all' }, config)
   const written = net.known ? money(net.cents, unit) : null
-  const rValue = data.missed || data.kind !== 'trade' ? null : realizedR(data)
+  const rValue = inNoFigure(data) || data.kind !== 'trade' ? null : realizedR(data)
   const notes = [net.beforeFees ? 'before fees' : '', net.partial ? 'so far' : ''].filter(Boolean)
   const mark = markOf(data, config.profile.breakevenBandR100)
   return {
@@ -116,12 +118,13 @@ export function headlineOfEntry(entry: Entry, ctx: Pick<QueryContext, 'config' |
     mark,
     run: data.kind === 'run',
     missed: data.missed,
+    saidOnly: isSaidOnly(data),
     net: written,
     netNote: written && notes.length > 0 ? notes.join(', ') : null,
     r: rValue === null ? null : r(rValue),
     rValue,
     accounts: net.accountResults > 1 ? count(net.accountResults, 'account', 'accounts') : null,
-    noResult: data.missed || mark !== 'none' || written !== null || rValue !== null ? null : hasTradeFacts(data) ? 'yet' : 'no-trade',
+    noResult: inNoFigure(data) || mark !== 'none' || written !== null || rValue !== null ? null : hasTradeFacts(data) ? 'yet' : 'no-trade',
     dots: entryDots(data, config)
   }
 }

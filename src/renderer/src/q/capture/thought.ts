@@ -9,6 +9,7 @@ import { organizeWriteUp, voteFromFields } from '@shared/trades/reader/writeUp'
 import { clockText, parseClock, sameClock } from '@shared/trades/time'
 import { isLive } from '@shared/trades/query'
 import { MAX_PARAGRAPH } from '@shared/trades/sanitize'
+import { isSaidOnly } from '@shared/trades/math'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import { zoneName, tradeName } from '../../trades/format'
 
@@ -230,7 +231,9 @@ export function receipt(data: EntryData, config: JournalConfig, added: boolean):
   const status = added
     ? data.imported
       ? 'Added to the same trade. Imported fills stayed unchanged.'
-      : 'Added to the same trade in Trades.'
-    : 'Saved in Trades. Import your Tradesyncer CSV to match fills.'
+      : isSaidOnly(data)
+        ? 'Added to the same trade in Trades. It stays said only until your import confirms the fill.'
+        : 'Added to the same trade in Trades.'
+    : 'Saved in Trades as said only. It counts in no stat until your Tradesyncer import confirms the fill.'
   return [summary, status, added ? '' : missingDetail(data)].filter(Boolean).join('\n')
 }

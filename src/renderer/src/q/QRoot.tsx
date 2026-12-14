@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { useAllEntries } from '../trades/select'
 import { tradeTitle } from '../trades/format'
+import { isSaidOnly } from '@shared/trades/math'
 import { appNow, useStore } from '../state/store'
 import { openEntry } from '../trades/actions'
 import { openJournal } from './review'
@@ -511,7 +512,7 @@ function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
                   </div>
                   <span>
                     {d.day}
-                    {!d.imported && d.entryPrice === null && d.outcome === null ? ' · Note' : ''}
+                    {isSaidOnly(d) ? ' · Said only' : !d.imported && d.entryPrice === null && d.outcome === null ? ' · Note' : ''}
                   </span>
                   <ArrowUpRight size={15} />
                 </button>

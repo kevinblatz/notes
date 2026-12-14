@@ -14,7 +14,7 @@
  *
  * Money is never added up here: every figure is math.ts / query.ts on the entry itself.
  */
-import { legAccounts, legNet, inScope, outcomeOf, pointsOf } from '@shared/trades/math'
+import { inNoFigure, isSaidOnly, legAccounts, legNet, inScope, outcomeOf, pointsOf } from '@shared/trades/math'
 import { labelOf, netOf, realEndMin, realStartMin, tradeR, type QueryContext } from '@shared/trades/query'
 import { isEmptyDay } from '@shared/trades/sanitize'
 import type { Cents, ClockMinutes, DayKey, Direction, Entry, EntryData, Hundredths, Outcome, R100 } from '@shared/trades/types'
@@ -25,6 +25,8 @@ export interface TradeCard {
   number: number
   kind: 'trade' | 'run'
   missed: boolean
+  /** Only said to Q: no file has confirmed it, so it carries no result (math.ts `isSaidOnly`). */
+  saidOnly: boolean
   /** When it started (a run: its window), only when he or a file gave a time. */
   startMin: ClockMinutes | null
   endMin: ClockMinutes | null
@@ -74,9 +76,10 @@ export function cardOf(entry: Entry, number: number, ctx: QueryContext, dayRecor
   const data = entry.data
   const kind = data.kind === 'run' ? 'run' : 'trade'
   const net = netOf(entry, ctx)
-  const cents = !data.missed && net.known ? net.cents : null
-  const outcome = data.missed ? null : outcomeOf(data, ctx.config.profile.breakevenBandR100)
-  const tone: TradeCard['tone'] = data.missed
+  const aside = inNoFigure(data)
+  const cents = !aside && net.known ? net.cents : null
+  const outcome = aside ? null : outcomeOf(data, ctx.config.profile.breakevenBandR100)
+  const tone: TradeCard['tone'] = aside
     ? null
     : outcome !== null
       ? outcome === 'win'
@@ -97,6 +100,7 @@ export function cardOf(entry: Entry, number: number, ctx: QueryContext, dayRecor
     number,
     kind,
     missed: data.missed,
+    saidOnly: isSaidOnly(data),
     startMin: realStartMin(data),
     endMin: realEndMin(data),
     direction: kind === 'run' ? null : data.direction,
@@ -104,7 +108,8 @@ export function cardOf(entry: Entry, number: number, ctx: QueryContext, dayRecor
     instrument: data.instrument,
     entryPrice: kind === 'run' ? null : data.entryPrice,
     exitPrice: kind === 'run' ? null : data.exitPrice,
-    points: kind === 'run' ? null : pointsOf(data),
+    // A trade only said to Q has no result yet: its points are its result.
+    points: kind === 'run' || isSaidOnly(data) ? null : pointsOf(data),
     cents,
     accounts: cents !== null ? net.accountResults : 0,
     beforeFees: cents !== null && net.beforeFees,
@@ -139,7 +144,7 @@ export function accountFigures(trades: readonly Entry[], ctx: QueryContext): Acc
   const { config, scope } = ctx
   for (const entry of trades) {
     const data = entry.data
-    if (data.missed || entry.deletedAt !== null) continue
+    if (inNoFigure(data) || entry.deletedAt !== null) continue
     for (const leg of data.legs) {
       if (leg.status !== 'taken' || !inScope(leg, scope, config)) continue
       const key = leg.accountId ?? 'unnamed'
@@ -166,7 +171,7 @@ export function accountsOfDay(trades: readonly Entry[], ctx: QueryContext): numb
   const named = new Set<string>()
   let counted = 0
   for (const entry of trades) {
-    if (entry.data.missed) continue
+    if (inNoFigure(entry.data)) continue
     let here = 0
     for (const leg of entry.data.legs) {
       if (leg.status !== 'taken' || !inScope(leg, ctx.scope, ctx.config)) continue

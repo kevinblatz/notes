@@ -463,6 +463,11 @@ export interface EntryData {
   origins: Partial<Record<ScalarField, Origin>>
   /** Set when the entry's numbers came from the platform's file; missing or null otherwise. */
   imported?: ImportMark | null
+  /**
+   * Set when Q kept the entry from his words alone (math.ts `isSaidOnly`): said only, in no figure,
+   * until a file brings its numbers. Kept after that as the record of when he said it.
+   */
+  said?: SaidMark | null
   /** When he starred it (ms); missing or null: not starred. */
   starredAt?: number | null
   /** A few words of his naming the trade (at most 80 characters). */
@@ -489,6 +494,17 @@ export interface ImportMark {
   /** The trade's own moments from the file (ms UTC): exact where entryMin and exitMin are whole minutes. */
   tIn: number
   tOut: number | null
+}
+
+/**
+ * A trade he reported to Q, by voice or typed ("Log a trade. Long MES after the London low
+ * sweep"). His words are not a fill: only a platform's file confirms that a trade was taken.
+ */
+export interface SaidMark {
+  /** When Q kept it (ms, the window's clock). */
+  at: number
+  /** How he told Q. */
+  via: 'voice' | 'typed'
 }
 
 /** A stored entry. */

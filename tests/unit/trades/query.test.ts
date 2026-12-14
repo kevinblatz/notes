@@ -449,7 +449,7 @@ describe('the summary line', () => {
       entry('run-bare', { kind: 'run', legs: [money(-5000)] })
     ]
     expect(summarize(list, contextFor(list, config))).toEqual({
-      entries: 6, missed: 0, accountResults: 5 + 1 + 1 + 1 + 1, wins: 4, losses: 2, breakevens: 2, r: 105, rTrades: 3, net: 108000 - 12000 + 0 + 140000 - 5000, netEntries: 5, partial: false, beforeFees: false
+      entries: 6, missed: 0, said: 0, accountResults: 5 + 1 + 1 + 1 + 1, wins: 4, losses: 2, breakevens: 2, r: 105, rTrades: 3, net: 108000 - 12000 + 0 + 140000 - 5000, netEntries: 5, partial: false, beforeFees: false
     })
   })
 

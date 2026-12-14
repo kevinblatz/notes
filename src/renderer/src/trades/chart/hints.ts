@@ -5,6 +5,7 @@
  */
 import type { ChartFit, ChartHints, ChartReading, ChartRefusal } from '@shared/trades/chart'
 import { momentsOf } from '@shared/trades/import/entry'
+import { inNoFigure } from '@shared/trades/math'
 import { computerZone, momentOf, zoneOffsetMinutes } from '@shared/trades/time'
 import type { DayKey, EntryData } from '@shared/trades/types'
 
@@ -42,7 +43,8 @@ export function offsetsFor(day: DayKey, journalZone: string, remembered: readonl
 export function fillsOf(trades: readonly { data: EntryData }[], zone: string): ChartHints['fills'] {
   const fills: Array<{ t: number; price: number }> = []
   for (const { data } of trades) {
-    if (data.kind !== 'trade' || data.missed) continue
+    // His words are not a fill: a trade only said to Q has none to check a scale against.
+    if (data.kind !== 'trade' || inNoFigure(data)) continue
     const moments = momentsOf(data, zone)
     if (!moments) continue
     if (data.entryPrice !== null) fills.push({ t: moments.tIn, price: data.entryPrice })

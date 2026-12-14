@@ -11,7 +11,7 @@
  * Units: money in cents, R in hundredths, rates as a fraction from 0 to 1, the profit factor in
  * hundredths (1.85 is 185). Averages are rounded to the whole cent and the whole hundredth.
  */
-import { legAccounts, legNet, inScope, markOf, planOf } from './math'
+import { isSaidOnly, legAccounts, legNet, inScope, markOf, planOf } from './math'
 import { TELLS, compareWhen, groupContext, groupEntries, groupKeysOf, isCounted, isLive, labelOf, netOf, tallyOf, togetherIds, togetherKeysOf, togetherLabel, tradeR, type QueryContext, type Tell } from './query'
 import type { AccountKind, Cents, DayKey, Dimension, Entry, Filter, R100 } from './types'
 
@@ -175,6 +175,8 @@ function totalFigure(value: number, n: number, leftOut: LeftOut[]): Figure {
 interface Gathered {
   counted: Entry[]
   missed: number
+  /** Only said to Q, not confirmed by a file: in the lists, in none of the figures. */
+  said: number
   /** Entries with a money result, with it. */
   money: Array<{ entry: Entry; cents: Cents }>
   noMoney: number
@@ -197,7 +199,7 @@ interface Gathered {
 
 function gather(entries: readonly Entry[], ctx: QueryContext): Gathered {
   const g: Gathered = {
-    counted: [], missed: 0, money: [], noMoney: 0, accountResults: 0, partial: false, beforeFees: false, wins: 0, losses: 0, breakevens: 0,
+    counted: [], missed: 0, said: 0, money: [], noMoney: 0, accountResults: 0, partial: false, beforeFees: false, wins: 0, losses: 0, breakevens: 0,
     runsWithoutCounts: 0, noOutcome: 0, rs: [], noR: 0, runs: 0, planFollowed: 0, planAnswered: 0, planUnanswered: 0
   }
   const band = ctx.config.profile.breakevenBandR100
@@ -205,6 +207,10 @@ function gather(entries: readonly Entry[], ctx: QueryContext): Gathered {
     if (!isLive(entry)) continue
     if (entry.data.missed) {
       g.missed++
+      continue
+    }
+    if (isSaidOnly(entry.data)) {
+      g.said++
       continue
     }
     g.counted.push(entry)
@@ -254,6 +260,8 @@ export interface Overview {
   entries: number
   /** Seen and not taken: in the lists, in none of the figures. */
   missed: number
+  /** Only said to Q, no file has confirmed them yet: in the lists, in none of the figures. */
+  said: number
   accountResults: number
   wins: number
   losses: number
@@ -298,6 +306,7 @@ export function computeOverview(entries: readonly Entry[], ctx: QueryContext): O
   return {
     entries: g.counted.length,
     missed: g.missed,
+    said: g.said,
     accountResults: g.accountResults,
     wins: g.wins,
     losses: g.losses,

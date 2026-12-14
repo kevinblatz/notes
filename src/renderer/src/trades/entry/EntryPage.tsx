@@ -23,6 +23,7 @@ import type { Entry } from '@shared/trades/types'
 import { backPage, openEntry, toggleStar } from '../actions'
 import { EntryLinks } from '../links/EntryLinks'
 import { LookAlikeLine } from '../links/LookAlikeLine'
+import { SaidOnly } from '../said/SaidOnly'
 import { useDayTrades, useEntry, useToday } from '../select'
 import { useTrades } from '../store'
 import { Page } from '../ui/Page'
@@ -150,6 +151,7 @@ export function TradeBody({ entry, walk, ref }: { entry: Entry; walk?: WalkWords
         <Numbers entry={entry} />
       </div>
       <div className="trade-body">
+        <SaidOnly entry={entry} />
         <Tags entry={entry} />
         {walk ? null : <Words entryId={entry.id} />}
         {!walk && entry.data.kind === 'trade' && !entry.data.missed && !entry.data.draft && (

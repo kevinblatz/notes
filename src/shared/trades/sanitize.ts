@@ -48,6 +48,7 @@ import {
   type Phase,
   type Profile,
   type ReaderRecord,
+  type SaidMark,
   type Review,
   type Rule,
   type RuleAnswer,
@@ -474,6 +475,14 @@ function importMark(value: unknown): ImportMark | null {
   }
 }
 
+/** Q's mark on a trade it kept from his words alone (types.ts `SaidMark`): kept whole or not at all. */
+function saidMark(value: unknown): SaidMark | null {
+  const m = bag(value)
+  const at = moment(m?.at)
+  const via = oneOf(m?.via, ['voice', 'typed'] as const)
+  return m && at !== null && via !== null ? { at, via } : null
+}
+
 /** A moment (ms): any finite number in a date's range, to the whole millisecond; null otherwise. */
 function moment(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= MAX_MOMENT ? Math.round(value) : null
@@ -566,13 +575,14 @@ function dayRecord(d: Bag, fallbackNow: number): EntryData {
  * accounts are not checked against the config: the lists change over time and an old entry keeps
  * what it had.
  *
- * What 0.3.0 added (a star, a name, an import mark, a chart's fit) is written only when it is
- * there, so an entry of before comes out exactly as it went in.
+ * What 0.3.0 added (a star, a name, an import mark, a chart's fit), and Q's said-only mark, are
+ * written only when they are there, so an entry of before comes out exactly as it went in.
  */
 export function sanitizeEntryData(input: unknown, fallbackNow: number): EntryData {
   const d = bag(input) ?? {}
   if (d.kind === 'day') return dayRecord(d, fallbackNow)
   const imported = importMark(d.imported)
+  const said = saidMark(d.said)
   const starredAt = moment(d.starredAt)
   const label = line(d.label, MAX_NAME)
   const loggedAt = int(d.loggedAt, 0, MAX_MOMENT) ?? fallbackNow
@@ -640,6 +650,7 @@ export function sanitizeEntryData(input: unknown, fallbackNow: number): EntryDat
     origins: origins(d.origins),
     // Only when a file supplied the numbers: an entry of before has no such key at all.
     ...(imported ? { imported } : {}),
+    ...(said ? { said } : {}),
     ...(starredAt !== null ? { starredAt } : {}),
     ...(label !== '' ? { label } : {})
   }

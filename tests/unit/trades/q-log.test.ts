@@ -40,7 +40,7 @@ vi.mock('../../../src/renderer/src/state/hotkeys', () => ({ endInlineTyping: vi.
 // Import the renderer after replacing its window-only dependencies. Node tests have no DOM.
 type Reply = Promise<{ message: string; entryId?: string }>
 const { captureTrade, followupTrade, reviewDownloads, canUndoCapture, undoCapture } = await vi.importActual<{
-  captureTrade: (text: string, images?: string[]) => Reply
+  captureTrade: (text: string, images?: string[], via?: 'voice' | 'typed') => Reply
   followupTrade: (id: string, text: string, images?: string[]) => Reply
   reviewDownloads: () => Reply
   canUndoCapture: (entryId: string) => boolean
@@ -82,6 +82,23 @@ describe('Q capture writes through the existing journal', () => {
     expect(data.shots).toHaveLength(1)
     expect(data.shots[0]!.attachmentId).toBe('attachment-01')
     expect(getTrades().undo).toHaveLength(2)
+  })
+
+  it('keeps a reported trade as said only, typed or spoken, and a follow-up keeps it so', async () => {
+    const typed = await captureTrade('Long MES after the London sweep')
+    expect(typed.message).toContain('Saved in Trades as said only')
+    expect(getTrades().entries[typed.entryId!]!.data.said).toEqual({ at: expect.any(Number), via: 'typed' })
+    const spoken = await captureTrade('Short MNQ after the opening range retest', [], 'voice')
+    expect(getTrades().entries[spoken.entryId!]!.data.said?.via).toBe('voice')
+    const more = await followupTrade(typed.entryId!, 'My stop was under the low.')
+    expect(more.entryId).toBe(typed.entryId)
+    expect(more.message).toContain('stays said only')
+    expect(getTrades().entries[typed.entryId!]!.data.said?.via).toBe('typed')
+    // Words of a setup he did not take make a missed setup, never a said-only trade.
+    const passed = await captureTrade('sat out the london long')
+    const data = getTrades().entries[passed.entryId!]!.data
+    expect(data.missed).toBe(true)
+    expect(passed.message).toContain('Excluded from results')
   })
 
   it('keeps skipped setups separate from fills and accepts a correction to a pending note', async () => {

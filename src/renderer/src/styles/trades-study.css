@@ -799,3 +799,27 @@ button.shelf-star.is-on:hover {
     border-left: 0;
   }
 }
+
+/* ------------------------------------------------------------------ a trade only said to Q */
+
+.said-only-text {
+  margin: 2px 0 6px;
+  color: var(--ink-soft);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.said-only-trade {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.said-only-actions {
+  margin: 2px 0 0;
+}
+.said-only-problem {
+  margin: 4px 0 0;
+  color: var(--ink);
+}

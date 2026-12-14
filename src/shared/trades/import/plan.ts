@@ -425,6 +425,8 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
       : action === 'same' ? held ? 'Kept saved results' : 'Already here'
       : action === 'refresh' ? 'Updates its numbers'
       : action === 'joins' ? `Adds ${joining.map((trade) => accountName(trade.account)).join(' and ')}’s numbers`
+      : // A trade he told Q about: the file's fill confirms it, and from now on it is counted (once).
+        before?.said ? `Confirms what you told Q: your ${label(item.entry!)}`
       : `Adds numbers to your ${label(item.entry!)}${isNoted(before!) ? '' : ' (no notes yet)'}`
     planned.push({
       action,

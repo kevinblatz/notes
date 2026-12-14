@@ -17,6 +17,22 @@ export function isTradeLike(entry: Entry | EntryData): boolean {
   return ('data' in entry ? entry.data : entry).kind !== 'day'
 }
 
+/**
+ * Said only: a trade Q kept from his words alone (types.ts `SaidMark`) that no platform's file
+ * has confirmed. His words are not a fill. It stays in the lists with its words, pictures and tags,
+ * and is in no count, money, win-rate or R figure until an import brings its numbers (`imported`):
+ * from then on it is one trade like any other, counted once. A setup he did not take is not one:
+ * it is a missed setup.
+ */
+export function isSaidOnly(data: Pick<EntryData, 'said' | 'imported' | 'missed'>): boolean {
+  return !!data.said && !data.imported && !data.missed
+}
+
+/** In no money, win-rate or R figure: a setup he did not take, and a trade only said to Q. */
+export function inNoFigure(data: Pick<EntryData, 'said' | 'imported' | 'missed'>): boolean {
+  return data.missed || isSaidOnly(data)
+}
+
 /** |R| at or under this is breakeven when the profile says nothing else (0.10R). */
 export const DEFAULT_BREAKEVEN_BAND_R100 = 10
 
@@ -97,11 +113,11 @@ export type Mark = 'up' | 'down' | 'flat' | 'none'
 /**
  * The candle drawn for an entry: up, down, a dash, or an outline when it has no result. One trade
  * follows its outcome; a run follows the sign of its money, else of its typed R. Something he
- * watched and did not take has no result of his own.
+ * watched and did not take has no result of his own, and neither has a trade only said to Q.
  */
 export function markOf(entry: Entry | EntryData, band: R100 = DEFAULT_BREAKEVEN_BAND_R100): Mark {
   const data = 'data' in entry ? entry.data : entry
-  if (data.missed || !isTradeLike(data)) return 'none'
+  if (inNoFigure(data) || !isTradeLike(data)) return 'none'
   if (data.kind === 'run') {
     const value = typedMoney(data) ?? data.r
     return value === null ? 'none' : value > 0 ? 'up' : value < 0 ? 'down' : 'flat'
@@ -209,10 +225,10 @@ export interface EntryNet {
   accountResults: number
 }
 
-/** An entry's money over the legs in scope. Something he did not take has none. */
+/** An entry's money over the legs in scope. Something he did not take has none, and a trade only said to Q has none yet. */
 export function entryNet(data: EntryData, scope: Scope, config: Pick<JournalConfig, 'accounts' | 'groups'>): EntryNet {
   const net: EntryNet = { cents: 0, known: false, partial: false, beforeFees: false, accountResults: 0 }
-  if (data.missed) return net
+  if (inNoFigure(data)) return net
   let unknown = false
   for (const leg of data.legs) {
     if (leg.status !== 'taken' || !inScope(leg, scope, config)) continue

@@ -29,9 +29,12 @@ explain replay controls. Intraday practice requires a qualifying TradingView pla
 
 On Windows x64, click the **Q** tab, press **Ctrl + Alt + Q** from your chart while the app
 is running, or launch **Q - Trading Notes** from Start. Wait for **Listening**, then say
-“Log a trade. I went long MES after the London low sweep.” Pause to finish. Q can save a clear
-report directly to **Trades**. Check the receipt and use **Undo** straight away if it’s wrong.
-Ambiguous details can appear in an editable draft. Import your Tradesyncer fills separately.
+“Log a trade. I went long MES after the London low sweep.” Pause to finish. Q keeps a clear
+report in **Trades** as **said only**: your words are not a fill, so it counts in no stat until
+your Tradesyncer import confirms it, and then it is that trade, counted once. A setup you say you
+passed on is kept as a missed setup, never a trade. Check the receipt and use **Undo** straight
+away if it’s wrong. Ambiguous details can appear in an editable draft. If the import can’t tell
+which trade you meant, open the said-only trade and choose **Link** beside the trade from your file.
 
 The built-in English microphone transcribes on your PC without a key or an AI setup.
 **Esc** discards the recording. To start with typing instead, turn off **Q settings → Voice →

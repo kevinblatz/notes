@@ -181,6 +181,15 @@ function notTaken(key: LogColumn, at: { gridColumn: number | undefined }): React
   )
 }
 
+/** A trade only said to Q: no result until his file confirms it. */
+function saidOnly(key: LogColumn, at: { gridColumn: number | undefined }): ReactNode {
+  return (
+    <span key={key} role="gridcell" className={`log-cell is-${key} is-not-taken is-said-only`} style={at} title="You told Q. It counts once your Tradesyncer import confirms the fill." data-testid="log-said-only">
+      Said only
+    </span>
+  )
+}
+
 function cell(key: LogColumn, id: string, facts: RowFacts, fit: Fit, unit: Unit): ReactNode {
   const at = { gridColumn: fit.line[key] }
   const base = `log-cell is-${key}`
@@ -247,6 +256,7 @@ function cell(key: LogColumn, id: string, facts: RowFacts, fit: Fit, unit: Unit)
       // With dollars hidden R is the result: the strong figure, and where "Not taken" goes.
       const leads = fit.result === 'r'
       if (facts.missed) return leads ? notTaken(key, at) : null
+      if (facts.saidOnly) return leads ? saidOnly(key, at) : null
       if (facts.r === null) return null
       return (
         <span key={key} role="gridcell" className={`${base}${leads ? '' : ' log-figure'}`} style={at}>
@@ -256,6 +266,7 @@ function cell(key: LogColumn, id: string, facts: RowFacts, fit: Fit, unit: Unit)
     }
     case 'net': {
       if (facts.missed) return notTaken(key, at)
+      if (facts.saidOnly) return saidOnly(key, at)
       const note = facts.net.known ? (facts.net.partial ? 'Not every account has a result yet' : facts.net.beforeFees ? 'Before fees' : undefined) : undefined
       if (facts.net.known && unit === 'money') {
         return (
@@ -301,7 +312,7 @@ export const TableRow = memo(function TableRow({ entry, group, ctx, fit, unit, s
     <div
       role="row"
       id={stopId(entry.id, group)}
-      className={`log-row result-edge${selected ? ' is-selected' : ''}${facts.missed ? ' is-missed' : ''}${facts.starred ? ' is-starred' : ''}`}
+      className={`log-row result-edge${selected ? ' is-selected' : ''}${facts.missed ? ' is-missed' : ''}${facts.saidOnly ? ' is-said-only' : ''}${facts.starred ? ' is-starred' : ''}`}
       aria-selected={selected}
       aria-rowindex={rowIndex}
       data-tone={facts.tone ?? undefined}

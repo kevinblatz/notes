@@ -6,7 +6,7 @@
  * way the rest of the tab names them (query.ts `labelOf`); the weights in similar.ts decide what
  * counts as a fact, never how it is shown. No percentage, no score.
  */
-import { markOf, planOf, realizedR, entryNet, type Mark } from '@shared/trades/math'
+import { isSaidOnly, markOf, planOf, realizedR, entryNet, type Mark } from '@shared/trades/math'
 import { compareWhen, dayLabel, labelOf, sessionKey } from '@shared/trades/query'
 import { headingOf, HEADINGS } from '@shared/trades/reader/writeUp'
 import { featuresOf, similarity, type Feature, type FeatureKind, type SharedFeature } from '@shared/trades/similar'
@@ -157,6 +157,7 @@ export function contextOf(data: EntryData, config: JournalConfig, today: string)
   const ctx = { config, today }
   const parts = [dayLabel(data.day, today)]
   if (data.missed) parts.push('Didn’t take it')
+  if (isSaidOnly(data)) parts.push('Said only')
   if (data.kind === 'run') parts.push('Several trades')
   if (data.instrument) parts.push(data.instrument)
   if (data.direction) parts.push(labelOf('direction', data.direction, ctx))
@@ -194,6 +195,7 @@ export function howItWent(data: EntryData, config: JournalConfig, scope: Scope, 
   const plan = planOf(data)
   const planText = plan.answered > 0 ? `plan ${plan.followed} of ${plan.answered}` : null
   if (data.missed) return { mark: 'none', figure: null, r: null, plan: planText, words: 'Didn’t take it' }
+  if (isSaidOnly(data)) return { mark: 'none', figure: null, r: null, plan: planText, words: 'Said only: no result until your file confirms it' }
   const mark = markOf(data, config.profile.breakevenBandR100)
   const net = entryNet(data, scope, config)
   const rValue = realizedR(data)
@@ -268,5 +270,6 @@ export function titleOf(data: EntryData, config: JournalConfig, today: string): 
   if (what) parts.push(what)
   if (data.setup) parts.push(labelOf('setup', data.setup, { config, today }))
   if (data.missed) parts.push('didn’t take it')
+  if (isSaidOnly(data)) parts.push('said only')
   return parts.join(' · ')
 }

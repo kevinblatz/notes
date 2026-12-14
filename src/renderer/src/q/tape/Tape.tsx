@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ArrowUpRight, Bookmark, ChevronRight, Clapperboard, Clock3, Search, ShieldCheck, Video } from 'lucide-react'
 import type { Entry } from '@shared/trades/types'
-import { entryNet, realizedR } from '@shared/trades/math'
+import { entryNet, inNoFigure, isSaidOnly, realizedR } from '@shared/trades/math'
 import { TradeVideos } from '../clip/TradeVideos'
 import { openJournal } from '../review'
 import { attachmentUrl } from '@shared/types'
@@ -62,8 +62,9 @@ function Receipt({ entry, props }: { entry?: Entry; props: Props }) {
   if (!entry) return null
   const d = entry.data
   const net = entryNet(d, { type: 'all' }, config)
-  const R = realizedR(d)
+  const R = inNoFigure(d) ? null : realizedR(d)
   const items = [
+    isSaidOnly(d) ? 'Said only' : null,
     net.known ? money(net.cents) + (net.partial ? ' partial' : '') + (net.beforeFees ? ' gross' : '') : null,
     R !== null ? r(R) : null,
     d.entryPrice !== null ? 'In ' + price(d.entryPrice) : null,

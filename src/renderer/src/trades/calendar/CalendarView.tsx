@@ -28,7 +28,7 @@ import { addDays, monthKey, weekdayOf } from '@shared/trades/time'
 import type { DayKey, Entry } from '@shared/trades/types'
 import { IconButton, Segmented } from '../../components/ui'
 import { openDay, setCalendarTint } from '../actions'
-import { count, day as dayLabel, dayLine, money, month as monthLabel, shortTally, tallyOf, type Unit } from '../format'
+import { day as dayLabel, dayLine, money, month as monthLabel, shortTally, tallyOf, tradesLine, tradesShort, type Unit } from '../format'
 import { useConfig, useQueryContext, useScopeEntries, useShowRules, useToday, useUnit } from '../select'
 import { percent } from '../stats/figures'
 import { Star } from '../ui/Star'
@@ -107,7 +107,7 @@ function DayCell({ cell, unit, wash, today, focused, onPick, onFocusDay }: CellP
         <span className="mday-body" aria-hidden="true">
           <Figure cents={centsOf(cell.summary)} r={rOf(cell.summary)} unit={unit} className="mday-figure" testId="calendar-day-figure" narrow />
           <span className="mday-counts" data-testid="calendar-day-counts">
-            <span>{count(cell.summary.entries, 'trade', 'trades')}</span>
+            <span>{tradesShort(cell.summary)}</span>
             {tally !== '' ? <span className="mday-tally">{tally}</span> : null}
           </span>
         </span>
@@ -124,13 +124,13 @@ function WeekCell({ week, unit }: { week: CalendarWeek; unit: Unit }) {
       className="mweek"
       data-testid="calendar-week"
       data-week={week.week}
-      aria-label={summary.entries > 0 ? [figureText(centsOf(summary), rOf(summary), unit, (cents) => money(cents)), count(summary.entries, 'trade', 'trades')].filter(Boolean).join(', ') : undefined}
+      aria-label={summary.entries > 0 ? [figureText(centsOf(summary), rOf(summary), unit, (cents) => money(cents)), tradesLine(summary).replace(/ · /g, ', ')].filter(Boolean).join(', ') : undefined}
       title={exactTitle(summary, unit)}
     >
       {summary.entries > 0 ? (
         <>
           <Figure cents={centsOf(summary)} r={rOf(summary)} unit={unit} size="sm" className="mweek-figure" narrow />
-          <span className="mweek-count">{count(summary.entries, 'trade', 'trades')}</span>
+          <span className="mweek-count">{tradesShort(summary)}</span>
         </>
       ) : null}
     </div>
@@ -151,7 +151,7 @@ function MonthLine({ summary, unit, month }: { summary: Summary; unit: Unit; mon
     <p className="month-line" data-testid="calendar-month-line">
       <Figure cents={centsOf(summary)} r={rOf(summary)} unit={unit} size="xl" testId="calendar-month-figure" />
       <span className="month-facts" data-testid="calendar-month-facts">
-        {count(summary.entries, 'trade', 'trades')}
+        {tradesLine(summary)}
         {share !== null ? ` · ${percent(share)} won` : ''}
       </span>
     </p>

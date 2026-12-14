@@ -1,8 +1,12 @@
 /** The bridge between Q and the existing journal. The quick-box draft belongs to its own user
- * interaction, so Q writes one undoable journal step without consuming or replacing that draft. */
+ * interaction, so Q writes one undoable journal step without consuming or replacing that draft.
+ *
+ * A trade Q keeps from his words is said only (types.ts `SaidMark`, math.ts `isSaidOnly`): it is
+ * visible, editable and linkable in Trades, and in no figure until his Tradesyncer import confirms
+ * a fill. The import then fills that same entry, so the trade is counted once. */
 import { isLive } from '@shared/trades/query'
 import { MAX_PARAGRAPH, MAX_SHOTS, sanitizeEntryData } from '@shared/trades/sanitize'
-import type { Entry, Shot } from '@shared/trades/types'
+import type { Entry, SaidMark, Shot } from '@shared/trades/types'
 import { api } from '../../lib/api'
 import { importImageFile } from '../../lib/images'
 import { loadSpelling } from '../../lib/spelling'
@@ -105,7 +109,7 @@ export async function undoCapture(entryId: string): Promise<boolean> {
   return result
 }
 
-async function save(id: string | undefined, text: string, images: string[], now: number): Promise<CaptureReply> {
+async function save(id: string | undefined, text: string, images: string[], now: number, via: SaidMark['via']): Promise<CaptureReply> {
   latest = undefined
   if (!text.trim() && images.length === 0) return { message: 'What should I add to the journal?' }
   if (text.length > MAX_PARAGRAPH || images.length > MAX_SHOTS)
@@ -139,7 +143,8 @@ async function save(id: string | undefined, text: string, images: string[], now:
   if (id === undefined) {
     const prepared = prepareThought(text, now, config, speller)
     if (prepared.warning) return { message: prepared.warning }
-    const note = { ...prepared.data, shots }
+    // His words are not a fill: the entry is said only until an import confirms it.
+    const note = { ...prepared.data, shots, said: { at: now, via } }
     const matches = matchingEntries(note, Object.values(entries))
     if (matches.length > 1) return { message: 'More than one trade fits. Open the right trade in Trades to add these words.' }
     if (!matches.length) {
@@ -191,11 +196,11 @@ async function save(id: string | undefined, text: string, images: string[], now:
 
 // A repeated shortcut while the first write is waiting must see its result, not an empty journal.
 let pending = Promise.resolve()
-function enqueue(id: string | undefined, text: string, images: string[]): Promise<CaptureReply> {
+function enqueue(id: string | undefined, text: string, images: string[], via: SaidMark['via']): Promise<CaptureReply> {
   const now = appNow()
   queued++
   const task = pending
-    .then(() => save(id, text, images, now))
+    .then(() => save(id, text, images, now, via))
     .catch(() => failed)
     .finally(() => {
       queued--
@@ -204,12 +209,13 @@ function enqueue(id: string | undefined, text: string, images: string[]): Promis
   return task
 }
 
-export function captureTrade(text: string, images: string[] = []): Promise<CaptureReply> {
-  return enqueue(undefined, text, images)
+/** "Log a trade": kept in Trades as said only (or as a missed setup when his words say he did not take it). */
+export function captureTrade(text: string, images: string[] = [], via: SaidMark['via'] = 'typed'): Promise<CaptureReply> {
+  return enqueue(undefined, text, images, via)
 }
 
 export function followupTrade(entryId: string, text: string, images: string[] = []): Promise<CaptureReply> {
-  return enqueue(entryId, text, images)
+  return enqueue(entryId, text, images, 'typed')
 }
 
 /** User-initiated only. The normal review sheet handles partial exports, copy accounts, fees,

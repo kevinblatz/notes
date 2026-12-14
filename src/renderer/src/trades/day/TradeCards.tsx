@@ -4,7 +4,7 @@
  * points, the money (coloured), the W / L / flat mark and the star. Under it, when he wrote about
  * the trade: the first lines of his words with the key ideas marked, and its confluences as small
  * chips. "From your words" on a trade the day reader made. A missed trade says so and carries no
- * result; an old run of several trades is one card with what it has, and offers to be split
+ * result, and so does a trade only said to Q ("Said only") until a file confirms it; an old run of several trades is one card with what it has, and offers to be split
  * into its trades (5.3.7).
  *
  * The whole card is one button to the trade; the star is its own button beside it. Above the
@@ -33,7 +33,7 @@ function Card({ entry, card, canSplit, onSplit }: { entry: Entry; card: TradeCar
   const when = card.startMin === null ? null : card.kind === 'run' && card.endMin !== null ? clockRange(card.startMin, card.endMin) : clock(card.startMin)
   const size = [card.contracts, card.instrument].filter((part) => part !== null).join(' ')
   const run = card.kind === 'run' ? [card.runCount, card.runTally ? shortTally(card.runTally) : null].filter(Boolean).join(' · ') : null
-  const mark = resultName(card.outcome, card.missed)
+  const mark = card.saidOnly ? 'said only' : resultName(card.outcome, card.missed)
   const name = [`Trade ${card.number}`, tradeTitle(entry.data), mark].filter(Boolean).join(', ')
   return (
     <li className="tcard result-edge" data-tone={card.tone ?? undefined} data-testid="day-card" data-entry-id={card.id} data-number={card.number}>
@@ -72,7 +72,7 @@ function Card({ entry, card, canSplit, onSplit }: { entry: Entry; card: TradeCar
             {run ? <span data-testid="day-card-run">{run}</span> : null}
           </span>
           {card.words.trim() !== '' ? <Marked text={card.words.trim()} marks={trimmed(card.words, marks)} className="tcard-words" testId="day-card-words" /> : null}
-          {card.confluences.length > 0 || card.fromWords ? (
+          {card.confluences.length > 0 || card.fromWords || card.saidOnly ? (
             <span className="tcard-tags">
               {card.confluences.map((item) => (
                 <Chip key={item.id} className="tcard-chip" testId="day-card-chip">
@@ -84,11 +84,16 @@ function Card({ entry, card, canSplit, onSplit }: { entry: Entry; card: TradeCar
                   From your words
                 </span>
               ) : null}
+              {card.saidOnly ? (
+                <span className="tcard-from" data-testid="day-card-said-only" title="You told Q. It counts once your Tradesyncer import confirms the fill.">
+                  Said only
+                </span>
+              ) : null}
             </span>
           ) : null}
         </span>
         <span className="tcard-result">
-          {card.missed ? null : <Figure cents={card.cents} r={card.r} unit={unit} testId="day-card-figure" />}
+          {card.missed || card.saidOnly ? null : <Figure cents={card.cents} r={card.r} unit={unit} testId="day-card-figure" />}
           <ResultMark outcome={card.outcome} missed={card.missed} testId="day-card-mark" />
         </span>
       </button>

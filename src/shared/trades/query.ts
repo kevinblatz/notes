@@ -6,11 +6,12 @@
  * Three rules hold in every function here:
  *   - a draft or a trashed entry is never in a result, and neither is a trading day's own record;
  *   - something he watched and did not take is in the lists, and in no money, win-rate or R sum;
+ *     so is a trade only said to Q (math.ts `isSaidOnly`) until a file confirms it;
  *   - a time only counts when he gave it (a default time places nothing).
  */
 import { INSTRUMENT_KEYS, type InstrumentKey } from '../risk'
 import { fold, highlight, tokenize, type Segment } from '../search'
-import { entryInScope, entryNet, inScope, isTradeLike, legAccounts, legContracts, markOf, outcomeOf, planOf, realizedR, type EntryNet } from './math'
+import { entryInScope, entryNet, inNoFigure, inScope, isSaidOnly, isTradeLike, legAccounts, legContracts, markOf, outcomeOf, planOf, realizedR, type EntryNet } from './math'
 import { MINUTES_PER_DAY, WEEKDAY_KEYS, addDays, dayRollMinutes, hasLegacyTradingDay, inWindow, journalClock, mondayOf, monthKey, periodRange, sessionOf, tradingDayAt, weekKey, weekdayOf, windowsAt } from './time'
 import { TIMEFRAMES, type Cents, type ClockMinutes, type DayKey, type Dimension, type Entry, type EntryData, type Filter, type JournalConfig, type Leg, type Lens, type R100, type ScalarField, type Scope, type SortField, type SortKey } from './types'
 
@@ -42,8 +43,8 @@ export function queryContext(config: JournalConfig, entries: readonly Entry[], t
 /** In no view and no figure: the unsent text of the box, anything in the Trash, and a day's own record (math.ts `isTradeLike`). */
 export const isLive = (entry: Entry): boolean => entry.deletedAt === null && !entry.data.draft && isTradeLike(entry)
 
-/** Counted in money, win rate and R: live and actually taken. */
-export const isCounted = (entry: Entry): boolean => isLive(entry) && !entry.data.missed
+/** Counted in money, win rate and R: live and actually taken (not a missed setup, not a trade only said to Q). */
+export const isCounted = (entry: Entry): boolean => isLive(entry) && !inNoFigure(entry.data)
 
 // ---------------------------------------------------------------- time of an entry
 
@@ -294,8 +295,9 @@ export function groupKeysOf(entry: Entry, dim: Dimension, ctx: QueryContext): st
     case 'bias':
       return [data.bias ?? 'none']
     case 'outcome':
-      // Something he did not take has no result of his own, whatever the paragraph says it would have done.
-      return [data.missed ? 'none' : data.kind === 'run' ? 'run' : outcomeOf(data, ctx.config.profile.breakevenBandR100) ?? 'none']
+      // Something he did not take has no result of his own, whatever the paragraph says it would have done;
+      // a trade only said to Q has none until a file confirms it.
+      return [inNoFigure(data) ? 'none' : data.kind === 'run' ? 'run' : outcomeOf(data, ctx.config.profile.breakevenBandR100) ?? 'none']
     case 'mark':
       // Up, down or flat as the tape and the Process boxes have it: a run by the sign of its money, else of its R.
       return [markOf(data, ctx.config.profile.breakevenBandR100)]
@@ -539,16 +541,16 @@ export function netOf(entry: Entry, ctx: Pick<QueryContext, 'config' | 'scope' |
   return entryNet(data, ctx.scope, ctx.config)
 }
 
-/** The R of one trade he took. A run has many trades and no single R, so it has none here. */
+/** The R of one trade he took. A run has many trades and no single R, so it has none here; nor has a trade only said to Q. */
 export function tradeR(entry: Entry): R100 | null {
-  return entry.data.missed || entry.data.kind !== 'trade' ? null : realizedR(entry.data)
+  return inNoFigure(entry.data) || entry.data.kind !== 'trade' ? null : realizedR(entry.data)
 }
 
 export interface Tally {
   wins: number
   losses: number
   breakevens: number
-  /** false: nothing to count (no outcome, a run without its winners and losers, or not taken). */
+  /** false: nothing to count (no outcome, a run without its winners and losers, not taken, or only said to Q). */
   counted: boolean
 }
 
@@ -558,7 +560,7 @@ export interface Tally {
  */
 export function tallyOf(entry: Entry, band: R100): Tally {
   const data = entry.data
-  if (data.missed) return { wins: 0, losses: 0, breakevens: 0, counted: false }
+  if (inNoFigure(data)) return { wins: 0, losses: 0, breakevens: 0, counted: false }
   if (data.kind === 'run') {
     const counted = data.winners !== null || data.losers !== null || data.breakevens !== null
     return { wins: data.winners ?? 0, losses: data.losers ?? 0, breakevens: data.breakevens ?? 0, counted }
@@ -575,6 +577,8 @@ export interface Summary {
   entries: number
   /** Of those, how many he did not take: they are in none of the figures below. */
   missed: number
+  /** Of those, how many are only said to Q, no file has confirmed them yet: they are in none of the figures below either. */
+  said: number
   /** Accounts with a money result, added over the entries. */
   accountResults: number
   wins: number
@@ -593,13 +597,17 @@ export interface Summary {
 }
 
 export function summarize(entries: readonly Entry[], ctx: QueryContext): Summary {
-  const sum: Summary = { entries: 0, missed: 0, accountResults: 0, wins: 0, losses: 0, breakevens: 0, r: 0, rTrades: 0, net: 0, netEntries: 0, partial: false, beforeFees: false }
+  const sum: Summary = { entries: 0, missed: 0, said: 0, accountResults: 0, wins: 0, losses: 0, breakevens: 0, r: 0, rTrades: 0, net: 0, netEntries: 0, partial: false, beforeFees: false }
   const band = ctx.config.profile.breakevenBandR100
   for (const entry of entries) {
     if (!isLive(entry)) continue
     sum.entries++
     if (entry.data.missed) {
       sum.missed++
+      continue
+    }
+    if (isSaidOnly(entry.data)) {
+      sum.said++
       continue
     }
     const tally = tallyOf(entry, band)
@@ -639,7 +647,7 @@ function sortValue(entry: Entry, by: SortField, ctx: QueryContext): number | str
       return net.known ? net.cents : null
     }
     case 'r':
-      return data.missed ? null : realizedR(data)
+      return inNoFigure(data) ? null : realizedR(data)
     case 'setup':
       return data.setup === null ? null : fold(labelOf('setup', data.setup, ctx))
     case 'market':

@@ -18,7 +18,7 @@
  * page a cell leads to).
  */
 import { DEFAULT_TIME_ZONE } from '@shared/trades/defaults'
-import { markOf, planOf, type Mark } from '@shared/trades/math'
+import { inNoFigure, markOf, planOf, type Mark } from '@shared/trades/math'
 import { compareWhen, summarize, type QueryContext, type Summary } from '@shared/trades/query'
 import { addDays, dayRollMinutes, daysOfMonthGrid, monthKey, weekdayOf } from '@shared/trades/time'
 import type { DayKey, Entry, EntryData, Lens } from '@shared/trades/types'
@@ -103,7 +103,7 @@ export function dayOf(day: DayKey, entries: readonly Entry[], ctx: QueryContext,
     inMonth,
     entries: sorted,
     marks: sorted.map((entry) => ({ id: entry.id, mark: markOf(entry, band), run: entry.data.kind === 'run' })),
-    plan: sorted.filter((entry) => !entry.data.missed).map((entry) => planOf(entry.data).status),
+    plan: sorted.filter((entry) => !inNoFigure(entry.data)).map((entry) => planOf(entry.data).status),
     summary: summarize(sorted, ctx)
   }
 }

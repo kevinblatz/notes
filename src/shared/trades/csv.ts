@@ -7,7 +7,7 @@
  * no currency sign). A text cell that would be taken for a formula (it starts with = + - @) gets
  * a leading apostrophe: his paragraphs are free text and must never run as one.
  */
-import { legAccounts, legContracts, legNet, outcomeOf, planOf, pointsOf, realizedR } from './math'
+import { inNoFigure, isSaidOnly, legAccounts, legContracts, legNet, outcomeOf, planOf, pointsOf, realizedR } from './math'
 import { isLive, labelOf, sessionKey } from './query'
 import { clockText, journalClock, weekdayOf } from './time'
 import type { ClockMinutes, Entry, EntryData, JournalConfig, Leg, Phase } from './types'
@@ -66,12 +66,13 @@ function moment(ms: number | null, zone: string): Cell {
   return text(`${clock.date} ${clockText(clock.minutes)}`)
 }
 
-/** A leg's money, as the journal counts it: something he watched and did not take has none. */
-const netOfRow = (leg: Leg, data: EntryData): number | null => (data.missed ? null : legNet(leg, data)?.cents ?? null)
+/** A leg's money, as the journal counts it: something he watched and did not take has none, nor has a trade only said to Q. */
+const netOfRow = (leg: Leg, data: EntryData): number | null => (inNoFigure(data) ? null : legNet(leg, data)?.cents ?? null)
 
 /** How a leg's net is known, or why it has none. */
 function netBasis(leg: Leg, data: EntryData): string {
   if (data.missed) return 'not taken'
+  if (isSaidOnly(data)) return 'said only'
   if (leg.status === 'skipped') return 'skipped'
   if (leg.status === 'copier-missed') return 'copier missed'
   const net = legNet(leg, data)
@@ -112,9 +113,10 @@ const COLUMNS: ReadonlyArray<readonly [string, (row: Row) => Cell]> = [
   ['target', ({ data }) => decimal(data.targetPrice)],
   ['out', ({ data }) => decimal(data.exitPrice)],
   ['points', ({ data }) => decimal(pointsOf(data))],
-  // Something he watched and did not take has no result of his own, as everywhere in the journal.
-  ['R', ({ data }) => decimal(data.missed ? null : realizedR(data))],
-  ['outcome', ({ data, config }) => text(data.missed ? null : outcomeOf(data, config.profile.breakevenBandR100))],
+  // Something he watched and did not take has no result of his own, as everywhere in the journal;
+  // nor has a trade only said to Q until a file confirms it.
+  ['R', ({ data }) => decimal(inNoFigure(data) ? null : realizedR(data))],
+  ['outcome', ({ data, config }) => text(inNoFigure(data) ? null : outcomeOf(data, config.profile.breakevenBandR100))],
   ['trades in run', ({ data }) => tradesInRun(data)],
   ['winners', ({ data }) => count(data.kind === 'run' ? data.winners : null)],
   ['losers', ({ data }) => count(data.kind === 'run' ? data.losers : null)],

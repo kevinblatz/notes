@@ -242,19 +242,41 @@ export interface Tally {
   wins: number
   losses: number
   flats: number
+  /** Trades only said to Q, no file has confirmed them: not among `trades`, and in no figure. */
+  said?: number
 }
 
-/** The tally of a `summarize` result (query.ts). */
-export function tallyOf(summary: Pick<Summary, 'entries' | 'wins' | 'losses' | 'breakevens'>): Tally {
-  return { trades: summary.entries, wins: summary.wins, losses: summary.losses, flats: summary.breakevens }
+/** The tally of a `summarize` result (query.ts). A trade only said to Q is no trade here until a file confirms it. */
+export function tallyOf(summary: Pick<Summary, 'entries' | 'wins' | 'losses' | 'breakevens'> & Partial<Pick<Summary, 'said'>>): Tally {
+  const said = summary.said ?? 0
+  return { trades: summary.entries - said, wins: summary.wins, losses: summary.losses, flats: summary.breakevens, ...(said > 0 ? { said } : {}) }
 }
 
-/** "11 trades · 6 wins · 4 losses · 1 flat": a part with nothing in it is left out ("1 trade · 1 win"). */
+/**
+ * "3 trades", and the trades only said to Q beside them: "3 trades · 1 said only" ("1 said only"
+ * when there are no others). A trade said to Q is no trade here until a file confirms it.
+ */
+export function tradesLine(summary: Pick<Summary, 'entries' | 'said'>): string {
+  const trades = summary.entries - summary.said
+  if (summary.said === 0) return count(trades, 'trade', 'trades')
+  return trades > 0 ? `${count(trades, 'trade', 'trades')} · ${summary.said} said only` : `${summary.said} said only`
+}
+
+/** The short count of a narrow place (a calendar cell): the trades, or "1 said only" when a day has nothing but those. */
+export function tradesShort(summary: Pick<Summary, 'entries' | 'said'>): string {
+  const trades = summary.entries - summary.said
+  return trades === 0 && summary.said > 0 ? `${summary.said} said only` : count(trades, 'trade', 'trades')
+}
+
+/** "11 trades · 6 wins · 4 losses · 1 flat · 1 said only": a part with nothing in it is left out ("1 trade · 1 win"). */
 export function dayLine(tally: Tally): string {
-  const parts = [count(tally.trades, 'trade', 'trades')]
+  const said = tally.said ?? 0
+  // A day with only trades said to Q, none confirmed yet, says just that ("1 said only").
+  const parts = tally.trades > 0 || said === 0 ? [count(tally.trades, 'trade', 'trades')] : []
   if (tally.wins > 0) parts.push(count(tally.wins, 'win', 'wins'))
   if (tally.losses > 0) parts.push(count(tally.losses, 'loss', 'losses'))
   if (tally.flats > 0) parts.push(count(tally.flats, 'flat', 'flat'))
+  if (said > 0) parts.push(`${said} said only`)
   return parts.join(' · ')
 }
 
