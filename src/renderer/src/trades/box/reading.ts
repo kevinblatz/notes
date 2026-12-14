@@ -5,6 +5,9 @@
  *   planReading   what the reading would do, as the two recipes `updateEntry` runs (his words
  *                 saved; then the fill, which is the one undo step), how many values it fills
  *                 ("Filled 10 from your words"), and what it is not sure about.
+ *   planQuickReading   the same for the quick box, which has no "Not sure" row: words of a setup
+ *                 he saw and did not take are kept as that, in the fill (never as a trade).
+ *   takenAfterAll "I took it": a setup kept as not taken is a trade after all.
  *   offersOf      the "Not sure" row of an entry as it stands now (the same reading, nothing changed).
  *   takeOffer / dropOffer   what taking or dropping one "Not sure" chip does to the entry.
  *   wordPieces    the paragraph cut at the edges of the words behind each filled value, so the
@@ -15,9 +18,9 @@
  */
 import type { Speller } from '@shared/spelling'
 import { journalClock } from '@shared/trades/time'
-import { type ApplyOptions, applySuggestions, chooseAlternative, dismissSuggestion, hasTradeFacts, provenanceOf, readInto, setByHand, takeBack, withdrawKeys } from '@shared/trades/reader/apply'
+import { type ApplyOptions, applySuggestions, chooseAlternative, dismissSuggestion, hasTradeFacts, provenanceOf, readInto, type ReadResult, setByHand, takeBack, withdrawKeys } from '@shared/trades/reader/apply'
 import { readerContext } from '@shared/trades/reader/context'
-import { readEntry, reconcile, type Suggestion } from '@shared/trades/reader/read'
+import { MISSED_KEY, readEntry, reconcile, type ReaderContext, type Suggestion } from '@shared/trades/reader/read'
 import type { Entry, EntryData, JournalConfig, ScalarField, Span } from '@shared/trades/types'
 import { clock, price } from '../format'
 
@@ -170,9 +173,52 @@ function offersFrom(data: EntryData, asked: readonly Suggestion[], reading: read
  * "yesterday" means the same day however often the paragraph is read again.
  */
 export function planReading(entry: Pick<Entry, 'id' | 'data'>, config: JournalConfig, entries: readonly Entry[], speller: Speller | null, options?: ApplyOptions): ReadPlan {
+  return plan(entry, config, entries, speller, options, readInto)
+}
+
+/**
+ * The quick box's reading (DAY.md 5.6): the same reading, for a box that answers with one line
+ * and has no "Not sure" row, so an offer made there is never seen. One offer cannot wait for a
+ * row: words of a setup he saw and did not take ("missed the short off the eqh sweep, didnt take
+ * it", "wanted to short 6890 but didnt take it", "sat out the london long") are kept as that, in
+ * the fill with the rest, and never as a trade of his; an import never gives such an entry a
+ * trade's numbers (import/plan.ts). Words that only look like it ("missed my alarm": nothing in
+ * them says what was not taken) stay a thought, exactly as before. "I took it" on the line
+ * (`takenAfterAll`) turns the reading down for good.
+ */
+export function planQuickReading(entry: Pick<Entry, 'id' | 'data'>, config: JournalConfig, entries: readonly Entry[], speller: Speller | null, options?: ApplyOptions): ReadPlan {
+  return plan(entry, config, entries, speller, options, readQuick)
+}
+
+type ReadStep = (data: EntryData, context: ReaderContext, config: JournalConfig, options?: ApplyOptions) => ReadResult
+
+/** `readInto`, and a setup he did not take kept as that (`planQuickReading`). */
+function readQuick(data: EntryData, context: ReaderContext, config: JournalConfig, options?: ApplyOptions): ReadResult {
+  const result = readInto(data, context, config, options)
+  const missed = result.ask.find((suggestion) => suggestion.key === MISSED_KEY)
+  if (!missed || !result.reading.notTaken?.setup) return result
+  const next = applySuggestions(result.data, [missed], config, options)
+  // Nothing went in (an imported entry never becomes one he did not take): the reading stands as it was.
+  if (!next.reader.applied.includes(missed.key)) return result
+  return { ...result, data: next, filled: [...result.filled, missed], ask: result.ask.filter((suggestion) => suggestion !== missed) }
+}
+
+/**
+ * "I took it" on the quick box's line: what was kept as a setup he did not take was a trade after
+ * all. It is a trade from his words again, and the reading is turned down for good: it is never
+ * filled or offered again on this entry, and an import takes the words for a trade's.
+ */
+export function takenAfterAll(data: EntryData, config: JournalConfig, options?: ApplyOptions): EntryData {
+  if (!data.missed) return data
+  const origin = data.origins.missed
+  const next = origin?.from === 'words' ? takeBack(data, origin.key, config, options) : setByHand(data, 'missed', false, config, options)
+  return next.reader.dismissed.includes(MISSED_KEY) ? next : dismissSuggestion(next, { key: MISSED_KEY, field: 'missed', value: true, label: '', confidence: 'medium', spans: [], why: 'hand' })
+}
+
+function plan(entry: Pick<Entry, 'id' | 'data'>, config: JournalConfig, entries: readonly Entry[], speller: Speller | null, options: ApplyOptions | undefined, read: ReadStep): ReadPlan {
   const context = readerContext(config, historyBefore(entry, entries), entry.data.loggedAt, speller)
-  const steps = (data: EntryData): { saved: EntryData; result: ReturnType<typeof readInto> } => {
-    const result = readInto(data, context, config, options)
+  const steps = (data: EntryData): { saved: EntryData; result: ReadResult } => {
+    const result = read(data, context, config, options)
     // The same reading without its new fills: withdrawals and what was kept, as apply.ts does them.
     const asked = reconcile(result.reading, { dismissed: data.reader.dismissed, applied: data.reader.applied }, provenanceOf(data))
     const saved = applySuggestions(withdrawKeys(data, asked.withdraw, config, options), asked.kept, config, options)
@@ -186,7 +232,7 @@ export function planReading(entry: Pick<Entry, 'id' | 'data'>, config: JournalCo
     data: result.data,
     // The entry may have moved on by the time a recipe runs (a picture arrived): then it is read as it is then.
     saveRecipe: (data) => (data === before ? saved : steps(data).saved),
-    fillRecipe: (data) => (data === saved ? result.data : readInto(data, context, config, options).data),
+    fillRecipe: (data) => (data === saved ? result.data : read(data, context, config, options).data),
     fills: result.filled.length > 0 || !sameButSpans(saved, result.data),
     filled: result.filled,
     withdrawn: result.withdrawn,

@@ -13,6 +13,11 @@
  *            the box empties and answers with ONE line, "Saved to today · Open the day · Undo"
  *            (when his words name another day, that day: "Saved to Wed Nov 25"). The trade and
  *            its facts are on the day page.
+ *            Words of a setup he saw and did not take ("missed the short off the eqh sweep, didnt
+ *            take it", "sat out the london long") are kept as that, never as a trade (there is no
+ *            "Not sure" row here to ask in: box/reading.ts planQuickReading), and the line says so:
+ *            "Kept as a missed setup · I took it · Open the day · Undo". "I took it" is the one
+ *            click for when the reader got it wrong: a trade from his words again, for good.
  *   Undo     (the button, or Ctrl+Z while the box is still empty) takes the whole step back: the
  *            entry leaves the journal and his words are in the box again, as the draft they were.
  *   a picture pasted or snapshot while the line shows goes onto the entry it has just saved.
@@ -39,7 +44,7 @@ import { day as dayText } from '../format'
 import { useEntry, useToday } from '../select'
 import { entryById, getTrades, useTrades } from '../store'
 import { ShotImage } from '../ui/ShotImage'
-import { filledLabel, planReading } from './reading'
+import { filledLabel, planQuickReading, takenAfterAll } from './reading'
 
 export interface CaptureBoxProps {
   /** Only the hotkey's panel is left; the name is kept for the shell that mounts it. */
@@ -61,6 +66,8 @@ interface Saved {
 const NOT_SAVED = 'That could not be saved yet. Your words are still here.'
 const TAKEN_BACK = 'Taken back. Your words are here again.'
 const NOT_UNDONE = 'That could not be taken back yet. It is still saved.'
+/** The undo step of "I took it" (as the trade page's own "Taken after all"). */
+const TOOK_IT = 'Taken after all'
 
 export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   const field = useRef<HTMLTextAreaElement>(null)
@@ -134,12 +141,12 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   }, [onDone])
   useEscape(true, finish)
 
-  /** Read his words into the entry they were saved as: the one-trade reader, unchanged. Resolves the fill's undo label. */
+  /** Read his words into the entry they were saved as: the one-trade reader, a setup not taken kept as that. Resolves the fill's undo label. */
   const read = async (id: string): Promise<string | null> => {
     const speller = await loadSpelling({ urgent: true }).catch(() => null)
     const now = entryById(id)
     if (!now) return null
-    const plan = (data: EntryData) => planReading({ id, data }, getTrades().config, Object.values(getTrades().entries), speller)
+    const plan = (data: EntryData) => planQuickReading({ id, data }, getTrades().config, Object.values(getTrades().entries), speller)
     const base = now.data
     const first = plan(base)
     const filled = first.filled.length
@@ -253,6 +260,15 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
     if (await switchTab('trades')) openDay(day)
   }
 
+  /** "I took it": what was kept as a missed setup was a trade after all. One step of the journal's undo; Undo on the line still takes the whole save back. */
+  const tookIt = async (): Promise<void> => {
+    const answer = savedRef.current
+    if (!answer || !entryById(answer.id)?.data.missed) return
+    // A write that fails is rolled back and says so in its own toast: the line still says what is stored.
+    if (await updateEntry(answer.id, (data) => takenAfterAll(data, getTrades().config), { undoLabel: TOOK_IT })) announce('Kept as a trade.')
+    field.current?.focus({ preventScroll: true })
+  }
+
   const onKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>): void => {
     if (event.nativeEvent.isComposing) return
     if (event.key === 'Enter' && !event.shiftKey) {
@@ -286,7 +302,10 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   }
 
   const savedDay = entry?.data.day ?? saved?.day ?? today
-  const status = note ?? (busy && !saved ? 'Saving…' : saved ? `Saved to ${savedDay === today ? 'today' : dayText(savedDay, today)}` : '')
+  const onDay = savedDay === today ? null : dayText(savedDay, today)
+  // Kept as a setup he did not take: the line says so, and never that a trade was saved.
+  const keptMissed = saved !== null && entry !== null && entry.data.missed
+  const status = note ?? (busy && !saved ? 'Saving…' : saved ? (keptMissed ? `Kept as a missed setup${onDay ? ` on ${onDay}` : ''}` : `Saved to ${onDay ?? 'today'}`) : '')
   return (
     <div className={`capture-box is-${variant}${saved ? ' has-saved' : ''}`} data-testid="capture-box" data-variant={variant} data-saved={saved?.id} onPaste={onPaste}>
       <SpellTextArea
@@ -329,6 +348,11 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
         </span>
         {saved && !note ? (
           <>
+            {keptMissed ? (
+              <button type="button" className="box-link" data-testid="box-took-it" title="It was a trade I took: keep it as one" onClick={() => void tookIt()}>
+                I took it
+              </button>
+            ) : null}
             <button type="button" className="box-link" data-testid="box-open-day" onClick={() => void openTheDay()}>
               Open the day
             </button>

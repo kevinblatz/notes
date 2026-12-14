@@ -253,19 +253,71 @@ const UNREAL = [
   'would have', "would've", 'wouldve', 'woulda', "didn't take", 'didnt take', 'did not take', 'never took', 'missed', 'if i', 'looking to', 'planned to', 'planning to', 'plan was', 'supposed to', 'hoping to'
 ].map((phrase) => phrase.split(' '))
 const UNREAL_ENDS = set('but|so|then|instead|however')
+/**
+ * Words of a setup he saw and did not take: "sat out the london long", "passed on the short at
+ * 6890", "skipped the 9:50 short". Not when the copier did it ("the copier skipped the short on
+ * PA2": he took it, one account did not).
+ */
+const NOT_TAKEN = ['sat out', 'sat it out', 'stayed out', 'passed on', 'skipped', "didn't enter", 'didnt enter', 'did not enter', "didn't get in", 'didnt get in', 'did not get in'].map((phrase) => phrase.split(' '))
+const COPIER = set(LX.LEG_STATUS.copier)
+/** "didnt take it", "passed on that one", "sat it out": not taking what was told just before. */
+const BACK = [
+  ...["didn't take", 'didnt take', 'did not take', 'never took', 'passed on', 'skipped'].flatMap((verb) => ['it', 'that', 'this', 'that one', 'this one', 'them', 'those'].map((what) => `${verb} ${what}`)),
+  'sat it out', 'sat that one out', 'sat this one out', 'sat them out'
+]
+  .map((phrase) => phrase.split(' '))
+  // The longest first: "didnt take that one", not "didnt take that".
+  .sort((a, b) => b.length - a.length)
+/** After those, words that end what they say: "passed on it tho", "didnt take it bc of news". */
+const BACK_AFTER = set('tho|though|today|again|either|lol|smh|ngl|tbh|because|bc|cause|cuz|but|so|then|instead|however|and')
+/** Words of a trade he did take: what stands with them is never what he did not take. */
+const TAKEN_WORDS = set('took|taken|entered|entering|bought|sold|shorted|longed|filled|exited|covered|stopped|closed|went|jumped|hopped|reentered')
 
-/** The tokens that stand in words of a trade not taken: from the trigger to the next comma, "but" or sentence end. */
-function unrealOf(toks: Tok[]): Set<number> {
+const phraseAt = (toks: Tok[], i: number, phrases: readonly string[][]): number =>
+  phrases.find((phrase) => phrase.every((part, offset) => toks[i + offset]?.kind === 'word' && toks[i + offset]!.w === part && toks[i + offset]!.sentence === toks[i]!.sentence))?.length ?? 0
+const breaks = (tok: Tok): boolean => (tok.kind === 'punct' && /^[,;]$/.test(tok.raw)) || (tok.kind === 'word' && UNREAL_ENDS.has(tok.w))
+
+/** The tokens of the clause before `i` in its sentence, back to a comma, "but", "then" or the sentence's start. */
+function clauseBefore(toks: Tok[], i: number): number[] {
+  const out: number[] = []
+  for (let k = i - 1; k >= 0 && toks[k]!.sentence === toks[i]!.sentence && !breaks(toks[k]!); k--) out.push(k)
+  return out
+}
+
+/**
+ * What "didnt take it" points back at: the words before it in its clause ("saw a long at 7390 and
+ * passed on it"), and the clause before when those hold no fact ("saw a short at 6890 but passed on
+ * it", "the judas at 9:35, didnt take it"). Never words that tell a trade he took or the copier.
+ */
+function toldBefore(toks: Tok[], i: number, facts: ReadonlySet<number>): number[] {
+  let told = clauseBefore(toks, i)
+  if (!told.some((k) => facts.has(k))) {
+    const start = told.length > 0 ? told[told.length - 1]! : i
+    // The comma or "but" that ends the clause before.
+    if (start > 0 && toks[start - 1]!.sentence === toks[i]!.sentence) told = [...told, start - 1, ...clauseBefore(toks, start - 1)]
+  }
+  return told.some((k) => toks[k]!.kind === 'word' && (TAKEN_WORDS.has(toks[k]!.w) || COPIER.has(toks[k]!.w))) ? [] : told
+}
+
+/**
+ * The tokens that stand in words of a trade not taken: from the trigger to the next comma, "but"
+ * or sentence end, and what a "didnt take it" points back at.
+ */
+function unrealOf(toks: Tok[], facts: readonly Fact[]): Set<number> {
   const unreal = new Set<number>()
+  const factToks = new Set(facts.map((fact) => fact.tok))
   for (let i = 0; i < toks.length; i++) {
     const tok = toks[i]!
     if (tok.kind !== 'word') continue
-    const length = UNREAL.find((phrase) => phrase.every((part, offset) => toks[i + offset]?.kind === 'word' && toks[i + offset]!.w === part && toks[i + offset]!.sentence === tok.sentence))?.length ?? 0
+    const back = phraseAt(toks, i, BACK)
+    const after = toks[i + back]
+    if (back > 0 && (!after || after.sentence !== tok.sentence || after.kind === 'punct' || (after.kind === 'word' && BACK_AFTER.has(after.w)))) for (const k of toldBefore(toks, i, factToks)) unreal.add(k)
+    const length = phraseAt(toks, i, UNREAL) || (clauseBefore(toks, i).some((k) => COPIER.has(toks[k]!.w)) ? 0 : phraseAt(toks, i, NOT_TAKEN))
     if (length === 0) continue
     let j = i + length
     for (; j < toks.length; j++) {
       const other = toks[j]!
-      if (other.sentence !== tok.sentence || (other.kind === 'punct' && /^[,;]$/.test(other.raw)) || (other.kind === 'word' && UNREAL_ENDS.has(other.w))) break
+      if (other.sentence !== tok.sentence || breaks(other)) break
       unreal.add(j)
     }
     i = j - 1
@@ -276,7 +328,7 @@ function unrealOf(toks: Tok[]): Set<number> {
 /** Every fact of the write-up, in text order. */
 export function factsOf(toks: Tok[], level: Level): Fact[] {
   const all = allFacts(toks, level)
-  const unreal = unrealOf(toks)
+  const unreal = unrealOf(toks, all)
   if (unreal.size === 0) return all
   // What he only thought of doing is no fill, no side and no time of a trade.
   return all.filter((fact) => !unreal.has(fact.tok))

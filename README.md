@@ -399,7 +399,11 @@ and CSV export.
 
 **The quick box** (**Ctrl + Alt + J** from the chart) is for a thought while trading: type it and
 press **Enter**. It is saved to today ("Saved to today · Open the day"); when the day's file comes
-in, the trade it belongs to gets its numbers and keeps your words.
+in, the trade it belongs to gets its numbers and keeps your words. A setup you saw and did not
+take ("missed the short off the eqh sweep, didnt take it", "sat out the london long") is kept as
+a missed setup, never as a trade, and no trade in the file is given to it: the line says "Kept as
+a missed setup", and **I took it** makes it a trade after all. Words like "missed my alarm" stay
+an ordinary thought.
 
 **Study** shows your **Starred** trades on top, each on its own, so the ones you want to see again
 are one click away. Below, Study replays trades one at a time: the day's chart cut at the entry

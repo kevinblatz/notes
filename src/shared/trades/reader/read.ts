@@ -77,6 +77,26 @@ export interface Reading {
   unplaced: Span[]
   /** A market traded that is none of his ("gold", "ym"), as typed: no instrument is filled or put in by default. */
   otherMarket?: string
+  /** Set with the not-taken reading (`MISSED_KEY`): what its words say. */
+  notTaken?: NotTaken
+}
+
+/** The key of the not-taken reading: "missed the short off the eqh sweep, didnt take it". */
+export const MISSED_KEY = 'missed:true'
+
+/**
+ * What the words of a trade not taken say.
+ *   setup     they say what was not taken: a side, a market, a price or a result, a trade, an entry
+ *             or a move of the market, one of his setups or confluences; or the cue is about trading
+ *             by itself ("didnt take it", "sat out", "passed on it", "no trades"). False for a bare
+ *             "missed" or "missing" ("missed my alarm", "missing the old days"): words about his
+ *             day, perhaps, and no setup.
+ *   markets   every market the paragraph names, read or not ("missed the mnq long": MNQ, which the
+ *             not-taken words keep out of the instrument).
+ */
+export interface NotTaken {
+  setup: boolean
+  markets: string[]
 }
 
 export interface ReaderContext {
@@ -148,6 +168,8 @@ const S = {
   notOutcomeNext: set(LX.NOT_OUTCOME_NEXT),
   notOutcomePrev: set(LX.NOT_OUTCOME_PREV),
   tradeNouns: set(LX.TRADE_NOUNS),
+  missedTrading: set(LX.MISSED_TRADING),
+  notTakenObjects: set(LX.NOT_TAKEN_OBJECTS),
   contractNouns: set(LX.CONTRACT_NOUNS),
   accountNouns: set(LX.ACCOUNT_NOUNS),
   winNouns: set(LX.WIN_NOUNS),
@@ -1150,6 +1172,8 @@ class Read {
   /** Two results or two directions were told: perhaps two trades. */
   maybeRun = false
   instrument: InstrumentInfo | null = null
+  /** With the not-taken reading: what its words say (resolveMissed). */
+  notTaken: NotTaken | null = null
 
   constructor(
     readonly text: string,
@@ -3767,6 +3791,8 @@ class Read {
       if ((TRADE_FACTS.has(suggestion.field) && !talk(suggestion)) || (suggestion.field === 'mistake' && suggestion.value !== 'missed-entry')) return
     }
     const spans: Span[] = []
+    /** The cues read, as tokens: what was not taken is read from their words (`notTaken`). */
+    const cues: Array<{ start: number; end: number; trading: boolean; result: boolean }> = []
     this.toks.forEach((tok, i) => {
       const phrase = TRIGGERS.missed.find((parts) => parts.every((part, offset) => this.toks[i + offset]?.norm === part && this.toks[i + offset]!.sentence === tok.sentence))
       // A bare "miss" is as often longing as a trade not taken ("i miss trading the open").
@@ -3776,20 +3802,65 @@ class Read {
       // "didn't miss it", "not missing out": denied, unless the phrase carries its own "no" or "didn't".
       if ((this.flags[i] ?? 0) & NEG && !phrase.some((part) => NEG_WORDS.has(part))) return
       spans.push(this.span(i, i + phrase.length - 1))
+      cues.push({ start: i, end: i + phrase.length - 1, trading: S.missedTrading.has(phrase.join(' ')), result: false })
     })
     // "wouldve been +3r": a result he would have had, with no trade of his own beside it.
     this.toks.forEach((tok, i) => {
       const phrase = MISSED_RESULT.find((parts) => parts.every((part, offset) => this.toks[i + offset]?.norm === part && this.toks[i + offset]!.sentence === tok.sentence))
-      if (phrase && !((this.flags[i] ?? 0) & (HYP | ALMOST | GENERAL))) spans.push(this.span(i, i + phrase.length - 1))
+      if (phrase && !((this.flags[i] ?? 0) & (HYP | ALMOST | GENERAL))) {
+        spans.push(this.span(i, i + phrase.length - 1))
+        cues.push({ start: i, end: i + phrase.length - 1, trading: false, result: true })
+      }
     })
     if (spans.length === 0) return
     this.add('missed', 'true', true, 'Did not take it', 'medium', mergeSpans(spans), 'missed')
+    const markets: string[] = []
+    for (const hit of this.hits) if (hit.type === 'inst' && !markets.includes(hit.id)) markets.push(hit.id)
+    this.notTaken = { setup: this.namesNotTaken(cues), markets }
     // A trade not taken follows no rule and breaks none.
     for (const suggestion of [...this.out.values()]) if (suggestion.field === 'rule' || suggestion.field === 'rulesAll') this.out.delete(suggestion.key)
     for (const suggestion of [...this.out.values()]) if (talk(suggestion)) this.out.delete(suggestion.key)
     // What he watched and did not take is offered with it, never filled: no trade of his own stands behind it.
     const IDEA = new Set<Field>(['instrument', 'bias', 'session', 'timeframe', 'setup', 'confluence'])
     for (const suggestion of this.out.values()) if (IDEA.has(suggestion.field)) suggestion.confidence = 'medium'
+  }
+
+  /**
+   * Whether the words of a trade not taken say what it was (`NotTaken.setup`): a cue about trading
+   * by itself ("didnt take it", "sat out"), or, in the words the cues cover (the cue, what its scope
+   * reaches in its sentence, the result after "wouldve been"), a side, a market, one of his setups
+   * or confluences, a trade, an entry or a move of the market, a price or a result. A session alone
+   * says nothing of one ("missed lunch"), and neither does "long" in "long day".
+   */
+  namesNotTaken(cues: ReadonlyArray<{ start: number; end: number; trading: boolean; result: boolean }>): boolean {
+    if (cues.some((cue) => cue.trading)) return true
+    const sentences = new Set(cues.map((cue) => this.toks[cue.start]!.sentence))
+    const scope = new Set<number>()
+    for (const cue of cues) {
+      for (let i = cue.start; i <= cue.end; i++) scope.add(i)
+      if (cue.result) for (let i = cue.end + 1; i < this.toks.length && this.toks[i]!.clause === this.toks[cue.end]!.clause; i++) scope.add(i)
+    }
+    this.toks.forEach((tok, i) => {
+      if ((this.flags[i] ?? 0) & MISSED && sentences.has(tok.sentence)) scope.add(i)
+    })
+    for (const i of scope) {
+      const tok = this.toks[i]!
+      if (S.notTakenObjects.has(tok.norm)) return true
+      if (this.hitAt(i, 'inst') || this.hitAt(i, 'instClass') || this.hitAt(i, 'setup') || this.hitAt(i, 'conf')) return true
+      const side = this.hitAt(i, 'dir')
+      if (side && !side.weak) {
+        const before = this.prev(i)
+        const after = this.next(i)
+        if (!((tok.norm === 'long' || tok.norm === 'short') && ((after && S.notDirNext.has(after.norm)) || (before && S.notDirPrev.has(before.norm))))) return true
+      }
+      if (tok.kind === 'num') {
+        const num = tok.num!
+        if (num.kind === 'money' || num.kind === 'k' || num.kind === 'r' || num.kind === 'qty') return true
+        const after = this.next(i)
+        if (num.kind === 'plain' && (this.plausiblePrice(num.value) || (!!after && (S.pointNouns.has(after.norm) || S.tickNouns.has(after.norm))))) return true
+      }
+    }
+    return false
   }
 
   unplaced(): Span[] {
@@ -3869,6 +3940,7 @@ export function readEntry(text: string, ctx: ReaderContext): Reading {
   const suggestions = [...read.out.values()].sort((a, b) => FIELD_ORDER.indexOf(a.field) - FIELD_ORDER.indexOf(b.field) || (a.spans[0]?.from ?? 0) - (b.spans[0]?.from ?? 0))
   const reading: Reading = { suggestions, unplaced: read.unplaced() }
   if (read.otherMarket) reading.otherMarket = read.otherMarket.norm
+  if (read.notTaken) reading.notTaken = read.notTaken
   return reading
 }
 

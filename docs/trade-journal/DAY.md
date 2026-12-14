@@ -197,6 +197,11 @@ Rules:
 - A trade's words are appended to what it already has, as a new paragraph, in the order written.
 - Numbers that are not a trade's are not taken for one: "9am highs", "15 min candle", "30s fvg",
   "50 ticks", "2 minutes later" (which moves the clock on from the trade before).
+- A trade he only thought of, or saw and did not take, is no trade: nothing after "wanted to",
+  "should have", "missed", "didnt take", "sat out", "passed on" or "skipped" (to the next comma,
+  "but" or the sentence's end) is a fill, a side or a time, and neither is what a "didnt take it",
+  "passed on it" or "sat it out" points back at ("saw a long at 7390 but passed on it"), unless
+  those words tell a trade he took or what the copier did ("the copier skipped the short on PA2").
 - His verbs follow the money, not the grammar: "sold 8 at X and bought at Y" is a short from X to
   Y; "bought shorts" went short; "sold 10 at Z" at the end of a short is its exit. The first
   price of a piece is the In, the last the Out; the direction is the word said (short, long),
@@ -303,6 +308,16 @@ day's heading with its money. Plan, mind, mistakes and accounts are columns he c
 For a thought while trading: the words and Enter. It answers with one line ("Saved to today ·
 Open the day") instead of the fact sheet. What it saved is a trade "from your words" on the day;
 the file later fills in its numbers (IMPORT.md 3: `fills`).
+
+Words of a setup he saw and did not take ("missed the short off the eqh sweep, didnt take it",
+"wanted to short 6890 but didnt take it", "sat out the london long") are kept as a missed setup,
+never as a trade, and no file's trade fills them. The reader's not-taken reading, only offered
+elsewhere, is filled here, since the box has no row to offer it in: when the words say what was
+not taken (a side, a market, a price or a result, a trade, an entry or a move, one of his setups
+or confluences) or the cue is about trading by itself ("didnt take it", "sat out", "passed on
+it"). The line says so: "Kept as a missed setup · I took it · Open the day · Undo". "I took it"
+makes it a trade from his words again and turns the reading down for good. Words that only look
+like it ("missed my alarm", "missed lunch") stay a thought, as before.
 
 ### 5.7 Study
 

@@ -12,8 +12,15 @@
  *
  * Nothing is matched on a guess: where two entries, or two trades, could equally be meant, the
  * trade becomes a new entry and the plan says why.
+ *
+ * A trade he did not take is never his trade to fill: an entry marked so, and one whose own words
+ * tell a setup he saw and passed on ("missed the short off the eqh sweep, didnt take it"), unless
+ * he said it was a trade after all.
  */
+import { INSTRUMENT_KEYS, type InstrumentKey } from '../../risk'
 import { isNoted, realStartMin } from '../query'
+import { readerContext } from '../reader/context'
+import { MISSED_KEY, readEntry, type NotTaken } from '../reader/read'
 import { journalClock, momentOf, tradingDayAt } from '../time'
 import { ACCOUNT_COLORS, type Account, type AccountKind, type Cents, type DayKey, type Entry, type EntryData, type JournalConfig } from '../types'
 import { buildTrades } from './build'
@@ -116,6 +123,23 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
   const files = joinPages(given)
   const trades = buildTrades(files)
   const entries = journal.entries.filter(live)
+
+  // What his own words say of a trade not taken (reader/read.ts `notTaken`), read once for each entry he typed.
+  const reader = readerContext(config, [], options.now, null)
+  const notTaken = new Map<string, NotTaken | null>()
+  const notTakenOf = (entry: Entry): NotTaken | null => {
+    if (entry.data.imported || entry.data.rawText.trim() === '') return null
+    if (!notTaken.has(entry.id)) notTaken.set(entry.id, readEntry(entry.data.rawText, reader).notTaken ?? null)
+    return notTaken.get(entry.id) ?? null
+  }
+  /**
+   * His words tell a setup he saw and did not take, and he never said it was a trade after all ("I
+   * took it" turns that reading down). The quick box keeps such words as missed; an entry saved as
+   * a trade before it did can still hold them.
+   */
+  const passedOn = (entry: Entry): boolean => !!notTakenOf(entry)?.setup && !entry.data.reader.dismissed.includes(MISSED_KEY)
+  const familyOfMarket = (market: string): ReturnType<typeof familyOf> => familyOf((INSTRUMENT_KEYS as readonly string[]).includes(market) ? (market as InstrumentKey) : null)
+
   const warnings: string[] = []
   const warn = (text: string): void => {
     if (!warnings.includes(text)) warnings.push(text)
@@ -203,7 +227,7 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
     const day = dayOf(cluster)
     return entries.filter((entry) => {
       const data = entry.data
-      return !data.imported && data.kind === 'trade' && !data.missed && data.day === day && familyOf(data.instrument) === family && (data.direction === null || data.direction === lead.direction)
+      return !data.imported && data.kind === 'trade' && !data.missed && data.day === day && familyOf(data.instrument) === family && (data.direction === null || data.direction === lead.direction) && !passedOn(entry)
     })
   }
   const label = (entry: Entry): string => {
@@ -290,7 +314,9 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
   const untimed = new Map(pending.map((cluster) => [cluster, typedFor(cluster).filter((entry) => realStartMin(entry.data) === null)]))
   // A thought from the quick box (DAY.md 5.6): no time or price typed, saved while a trade of the
   // file was open. That trade is the one he was in: its numbers come to his words. Each must be
-  // the other's only match; a market he named must be the trade's.
+  // the other's only match; a market he named must be the trade's. Words of a setup he did not
+  // take are no thought about the trade he was in, whenever he typed them; and a market they name
+  // counts though they keep it out of the instrument ("missed the mnq long", then "I took it").
   const heldFor = (cluster: readonly FileTrade[]): Entry[] => {
     const lead = leadOf(cluster)
     const tOut = lead.tOut
@@ -302,7 +328,9 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
       if (typedUsed.has(entry.id) || data.imported || data.kind !== 'trade' || data.missed || data.day !== day) return false
       if (realStartMin(data) !== null || data.entryPrice !== null || (data.direction !== null && data.direction !== lead.direction)) return false
       if (data.instrument !== null && familyOf(data.instrument) !== family) return false
-      return data.loggedAt >= lead.tIn && data.loggedAt <= tOut + HELD_GRACE_MS
+      if (data.loggedAt < lead.tIn || data.loggedAt > tOut + HELD_GRACE_MS) return false
+      const said = notTakenOf(entry)
+      return !said || (!passedOn(entry) && (said.markets.length === 0 || said.markets.some((market) => familyOfMarket(market) === family)))
     })
   }
   const heldClaims = new Map<string, FileTrade[][]>()
@@ -402,7 +430,7 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
     if (accounts.length === 0) continue
     for (const entry of entries) {
       const data = entry.data
-      if (inPlan.has(entry.id) || data.imported || data.kind !== 'trade' || data.missed || data.day !== day || data.entryPrice === null) continue
+      if (inPlan.has(entry.id) || data.imported || data.kind !== 'trade' || data.missed || data.day !== day || data.entryPrice === null || passedOn(entry)) continue
       if (!data.legs.every((leg) => leg.origin?.from === 'default' && leg.status === 'taken' && leg.netCents === null)) continue
       const now = data.legs.map((leg) => (leg.contracts === null && leg.instrument === null ? leg.accountId : null))
       if (now.length === accounts.length && now.every((id, index) => id === accounts[index])) continue

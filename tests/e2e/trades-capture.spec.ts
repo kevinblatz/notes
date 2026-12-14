@@ -259,6 +259,51 @@ test('what the words leave open is not filled: no market guessed, no time taken 
   expect(await storedDraft(app)).toBeNull()
 })
 
+test('a setup he saw and did not take is kept as a missed setup, never a trade, and the line says so; "I took it" makes it a trade; "missed my alarm" stays a thought', async () => {
+  const { app, page } = await openJournal({ entries: true })
+  const byWords = async (text: string) => (await storedLog(app)).find((entry) => entry.data.rawText === text)?.data
+  await hotkey(app, page)
+
+  const missed = 'missed the short off the eqh sweep, didnt take it'
+  await log(page, missed, 'Kept as a missed setup')
+  await expect(panel(page).getByRole('button')).toHaveText(['I took it', 'Open the day', 'Undo'])
+  await expect.poll(async () => (await byWords(missed))?.missed).toBe(true)
+  // No side, no market, no price, no time and no account: nothing of a trade of his, last time's accounts gone too.
+  expect(await byWords(missed)).toMatchObject({ kind: 'trade', missed: true, direction: null, instrument: null, entryPrice: null, entryMin: null, legs: [], contracts: null })
+  expect((await byWords(missed))!.origins.missed).toEqual({ from: 'words', key: 'missed:true' })
+
+  // The reader got it wrong: one click, and it is a trade from his words; the keyboard is back in the box.
+  await panel(page).getByTestId('box-took-it').click()
+  await expect(status(page)).toHaveText('Saved to today')
+  await expect(panel(page).getByRole('button')).toHaveText(['Open the day', 'Undo'])
+  await expect(box(page)).toBeFocused()
+  await expect.poll(async () => (await byWords(missed))?.missed).toBe(false)
+  expect((await byWords(missed))!.reader.dismissed).toEqual(['missed:true'])
+
+  // An MNQ line, and a "wanted to": kept as missed setups.
+  const mnq = 'missed the mnq long at the ssl sweep, didnt take it'
+  await log(page, mnq, 'Kept as a missed setup')
+  await expect.poll(async () => (await byWords(mnq))?.missed).toBe(true)
+  const wanted = 'wanted to short 6890 but didnt take it'
+  await log(page, wanted, 'Kept as a missed setup')
+  await expect.poll(async () => (await byWords(wanted))?.missed).toBe(true)
+  expect((await byWords(wanted))!.entryPrice).toBeNull()
+
+  // Words that only look like it: an ordinary thought, saved as before (looked at once they have been read: the write-up is there).
+  await log(page, 'missed my alarm')
+  await expect.poll(async () => (await byWords('missed my alarm'))?.writeUp ?? null).not.toBeNull()
+  await expect(status(page)).toHaveText('Saved to today')
+  await expect(panel(page).getByRole('button')).toHaveText(['Open the day', 'Undo'])
+  expect((await byWords('missed my alarm'))!.missed).toBe(false)
+
+  // On the day it is a missed setup: no money, no result.
+  await log(page, 'sat out the london long', 'Kept as a missed setup')
+  await openDayLink(page).click()
+  const card = page.getByTestId('day-page').getByTestId('day-card').filter({ hasText: 'sat out the london long' })
+  await expect(card.getByTestId('day-card-mark')).toHaveText('missed')
+  await expect(card.getByTestId('day-card-figure')).toHaveCount(0)
+})
+
 test('a paragraph that reads as a run is stored as a run; one that may be a run stays one trade', async () => {
   const { app, page } = await openJournal()
   await hotkey(app, page)
