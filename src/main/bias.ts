@@ -183,6 +183,8 @@ export class BiasService {
   private symbol: MapSymbol = 'MES'
   /** When the window last asked for fresh numbers. */
   private watchedAt = Number.NEGATIVE_INFINITY
+  /** Keep only original completed bars in memory for the price library. */
+  private readonly history = new Map<string, NonNullable<BiasSnapshot['history']>>()
   /** The rate decision read from each statement (by its address); null while its page has not given one. */
   private readonly decisions = new Map<string, { decision: FomcDecision | null; tries: number }>()
 
@@ -199,7 +201,8 @@ export class BiasService {
       this.queue = this.queue.then(() => this.refresh(request.symbol)).catch(() => undefined)
       await this.queue
     }
-    return { ...buildSnapshot(this.state, request.symbol, this.options.now()), pending: this.flying.size }
+    const history = request.history ? this.history.get(request.symbol) ?? [] : undefined
+    return { ...buildSnapshot(this.state, request.symbol, this.options.now()), pending: this.flying.size, ...(history ? {history}: {}) }
   }
 
   /**
@@ -404,7 +407,15 @@ export class BiasService {
       }
       let bars: Bar[] | null = null
       try {
-        bars = parseChart(JSON.parse(got.body))
+        const json:unknown = JSON.parse(got.body)
+        bars = parseChart(json)
+        if(interval==='1m' && bars?.length){
+          // Never relabel the full-size fallback as the selected micro contract.
+          // Drop the latest interval, which may be partial even on a delayed feed.
+          const rows=def.standIns[index] ? [] : parseChart(json,true) ?? []
+          const newest = bars.at(-1)!.t
+          this.history.set(def.key, rows.filter((b)=> b.t + MINUTE_MS <= newest && b.t + MINUTE_MS <= this.options.now()))
+        }
       } catch {
         bars = null
       }

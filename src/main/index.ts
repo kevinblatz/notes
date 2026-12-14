@@ -21,6 +21,10 @@ import { CandleClock } from './candleClock'
 import { HotkeyController } from './hotkeys'
 import { foregroundStatus } from './foreground'
 import { registerIpc } from './ipc'
+import { installQAi } from './qAi'
+import { installQReplay } from './qReplay'
+import { installTradeVideos } from './qTradeVideo'
+import { installQShell } from './qShell'
 import { handleAttachmentRequests, registerAttachmentScheme } from './protocol'
 import { ShortcutManager } from './shortcut'
 import { captureChart, type CaptureResult, type GetSources, type ReadGeometry } from './snapshot'
@@ -70,7 +74,16 @@ async function main(): Promise<void> {
     else dialog.showErrorBox('A JavaScript error occurred in the main process', `Uncaught Exception:\n${stack}`)
   })
 
-  app.on('second-instance', () => windows?.show(true))
+  // Cold starts and a second launch during startup both wait until the renderer has
+  // loaded the library. The normal launcher also leads back from Q to Notes.
+  let pendingQ = process.argv.includes('--q')
+  let shellReady = false
+  app.on('second-instance', (_event, argv) => {
+    const openQ = argv.includes('--q')
+    windows?.show(true)
+    if (!shellReady) pendingQ = openQ
+    else windows?.send('hotkey', { action: openQ ? 'askQ' : 'backToNotes' })
+  })
   // Staying in the tray with no visible window is the normal resting state.
   app.on('window-all-closed', () => undefined)
 
@@ -108,13 +121,13 @@ async function main(): Promise<void> {
     // Housekeeping only; never block startup on it.
   }
 
-  // Nothing in this app needs camera, microphone, location, notifications and so on.
+  // Deny by default. Only Q's trusted, visible tab may request microphone audio (qShell).
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
   session.defaultSession.setPermissionCheckHandler(() => false)
   // The app has its own spelling checker (src/shared/spelling.ts). Chromium's is switched off
   // for the whole session, not only in the page (webPreferences.spellcheck), and given no
-  // languages, so it never downloads a dictionary. The only requests the app makes are the Bias
-  // view's (src/main/bias.ts), to a fixed list of public addresses, while that view is showing.
+  // languages, so it never downloads a dictionary. The News and optional Q services
+  // issue their requests separately in the main process.
   session.defaultSession.setSpellCheckerEnabled(false)
   if (process.platform !== 'darwin') session.defaultSession.setSpellCheckerLanguages([])
   handleAttachmentRequests(lib)
@@ -185,6 +198,7 @@ async function main(): Promise<void> {
     } catch {
       // If this write fails the next start simply reports an unclean exit.
     }
+    await replay.shutdown()
     windows?.prepareToQuit()
     shortcuts.dispose()
     candles.dispose()
@@ -317,27 +331,36 @@ async function main(): Promise<void> {
     return geometry ? { ok: true, geometry } : { ok: false, reason: 'no window geometry was given for this stand-in window' }
   }
 
+  const capture = async (chartOnly = false): Promise<CaptureResult> => {
+    const standIn = isTest
+    const result = await captureChart({
+      chartOnly,
+      getSources: standIn ? testSources : (options) => desktopCapturer.getSources(options),
+      displays: screen.getAllDisplays(),
+      cursorDisplay: screen.getDisplayNearestPoint(screen.getCursorScreenPoint()),
+      docked: manager.dockedRect(),
+      ownTitle: 'Trading Notes',
+      readGeometry: standIn ? testGeometry : lookUpWindowGeometry
+    })
+    snapshotLog(result)
+    return result
+  }
+
   const hotkeys = new HotkeyController({
     windows: manager,
     library: lib,
     now,
     applyPreferences,
-    capture: async () => {
-      const standIn = isTest && (testHooks.desktopSources || testHooks.captureError)
-      const result = await captureChart({
-        getSources: standIn ? testSources : (options) => desktopCapturer.getSources(options),
-        displays: screen.getAllDisplays(),
-        cursorDisplay: screen.getDisplayNearestPoint(screen.getCursorScreenPoint()),
-        docked: manager.dockedRect(),
-        ownTitle: 'Trading Notes',
-        readGeometry: standIn ? testGeometry : lookUpWindowGeometry
-      })
-      snapshotLog(result)
-      return result
-    },
+    capture: () => capture(),
     onSnapshotState: (text) => tray?.setStatus(text)
   })
-  Object.assign(hotkeyHandlers, hotkeys.handlers(() => manager.toggle()))
+  // If pressed while the notes library is still loading, deliver one request only
+  // once the renderer has installed its listeners.
+  const askQ = (): void => {
+    if (!shellReady) pendingQ = true
+    else hotkeys.askQ()
+  }
+  Object.assign(hotkeyHandlers, hotkeys.handlers(() => manager.toggle()), { askQ })
 
   // The Bias view's sources: see biasRequest.ts. Under test the same requests are made, and
   // answered from stand-ins instead of the network.
@@ -360,7 +383,19 @@ async function main(): Promise<void> {
 
   // Kept up to date by the window, so that it can be read at a moment when there is no time to ask.
   let unsavedInWindow = false
+  installQAi(manager)
+  const purgeVideoLinks = installTradeVideos(manager, lib)
+  const replay = installQReplay(manager, (active) => tray?.setRecording(active))
+  const q = installQShell(manager, appIcon, () => capture(true), () => {
+    shellReady = true
+    if (pendingQ) {
+      pendingQ = false
+      hotkeys.askQ()
+    }
+  }, replay.permit)
   registerIpc({
+    ...q,
+    purgeVideoLinks,
     library: lib,
     windows: manager,
     shortcuts,
@@ -391,6 +426,7 @@ async function main(): Promise<void> {
 
   const startMode: ShowMode = process.argv.includes('--hidden') ? 'hidden' : process.argv.includes(AUTOSTART_ARG) ? 'inactive' : 'focus'
   const win = manager.create(startMode)
+  replay.attach(win)
   win.webContents.on('did-start-loading', () => hotkeys.pageReset())
   win.on('hide', () => {
     hotkeys.windowHidden()
@@ -420,6 +456,8 @@ async function main(): Promise<void> {
     isShown: () => manager.isShown(),
     quickNote: () => hotkeys.beginTyping('quickNote'),
     logTrade: () => hotkeys.beginTyping('logTrade'),
+    askQ,
+    stopReplay: replay.trayStop,
     snapshot: () => void hotkeys.snapshot(),
     dock: (side) => {
       lib.setPreferences({ dockSide: side })

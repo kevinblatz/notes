@@ -169,13 +169,15 @@ describe('an imported entry on another clock', () => {
     expect(reclocked(after, CHICAGO, NY)).toEqual(before)
   })
 
-  it('its day moves with the clock when the trade was in the evening', () => {
-    // Monday 30 Nov 2026, 17:30 in Chicago is 18:30 in New York: Tuesday's trading day there, still Monday's in Chicago.
+  it('keeps the same evening session in Chicago and New York, retaining other local boundaries', () => {
+    // Monday 30 Nov 2026, 17:30 in Chicago is 18:30 in New York. Both are Tuesday's trading day.
     const evening = Date.UTC(2026, 10, 30, 23, 30)
     const before = imported({ day: tradingDayAt(evening, NY), entryMin: journalClock(evening, NY).minutes, exitMin: null, imported: mark({ tIn: evening, tOut: null }) })
     expect(before.day).toBe('2026-12-01')
     const after = reclocked(before, NY, CHICAGO)
-    expect([after.day, after.entryMin, after.exitMin]).toEqual(['2026-11-30', 17 * 60 + 30, null])
+    expect([after.day, after.entryMin, after.exitMin]).toEqual(['2026-12-01', 17 * 60 + 30, null])
+    expect(reclocked(after, CHICAGO, NY)).toEqual(before)
+    expect(reclocked(before, NY, 'America/Los_Angeles')).toMatchObject({ day: '2026-11-30', entryMin: 15 * 60 + 30 })
   })
 
   it('what he typed stays as typed: a time typed over the file’s, and an entry no file supplied', () => {

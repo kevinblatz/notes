@@ -10,7 +10,8 @@ import { isValidAccelerator } from '@shared/accelerator'
 import { readText } from '@shared/bias/read'
 import { isOpenableExternalUrl } from '@shared/content'
 import { bindingsFromPreferences, HOTKEY_IDS, preferencesFromBindings } from '@shared/hotkeys'
-import { IPC } from '@shared/ipc'
+import { IPC, type QChartResult } from '@shared/ipc'
+import type { QResult } from '@shared/qAi'
 import keyLevelsPine from '@shared/map/key-levels.pine?raw'
 import sessionMapPine from '@shared/map/session-map.pine?raw'
 import { MAX_USER_WORD_LENGTH, MAX_USER_WORDS } from '@shared/preferences'
@@ -72,7 +73,7 @@ const zImage = z.object({
 })
 const zWindowAction = z.enum(['hide', 'minimize', 'toggle-maximize', 'quit', 'dock-left', 'dock-right'])
 const zEdit = z.enum(['cut', 'copy', 'paste', 'pastePlain', 'selectAll', 'undo', 'redo'])
-const zBias = z.object({ symbol: z.enum(['MES', 'MNQ']), mode: z.enum(['cached', 'fresh']) }).strict()
+const zBias = z.object({ symbol: z.enum(['MES', 'MNQ']), mode: z.enum(['cached', 'fresh']), history: z.boolean().optional() }).strict()
 const zIndicator = z.enum(['session-map', 'key-levels'])
 const zImport = z.object({ token: z.string().max(100), mode: z.enum(['merge', 'replace']) })
 const zPointer = z.boolean()
@@ -125,7 +126,12 @@ export interface IpcContext {
   quit: () => void
   /** The window reports whether the open note holds writing that is not stored yet. */
   setUnsaved: (unsaved: boolean) => void
-  /** The Bias view's sources: the only part of the app that goes online. */
+  purgeVideoLinks: (ids: string[] | 'all') => void
+  qActive: (active: boolean) => void
+  qChart: () => Promise<QChartResult>
+  qVoiceReady: () => boolean
+  qVoiceTranscribe: (wav: unknown) => Promise<QResult<string>>
+  /** The Bias view’s sources. */
   bias: BiasService
   /** Test-only switches; all false in normal use. */
   testHooks: { failSaves: boolean; quitChoice: 'ask' | 'keep' | 'quit'; clockOffsetMs: number }
@@ -165,6 +171,11 @@ export function registerIpc(context: IpcContext): void {
     if (context.testHooks.failSaves) throw new Error('The notes file could not be written (simulated disk failure).')
   }
 
+  handle(IPC.qActive, (active) => context.qActive(z.boolean().parse(active)))
+  handle(IPC.qChart, () => context.qChart())
+  handle(IPC.qVoiceReady, () => context.qVoiceReady())
+  handle(IPC.qVoiceTranscribe, (wav) => context.qVoiceTranscribe(wav))
+
   handle(IPC.snapshot, (): Snapshot => {
     const state = library.layoutState()
     return {
@@ -196,7 +207,12 @@ export function registerIpc(context: IpcContext): void {
   handle(IPC.trashNote, (payload) => library.trashNote(zId.parse(payload)))
   handle(IPC.restoreNote, (payload) => library.restoreNote(zId.parse(payload)))
   handle(IPC.listTrash, () => library.listTrash())
-  handle(IPC.purge, (payload) => library.purge(z.union([z.literal('all'), z.array(zId).max(100000)]).parse(payload)))
+  handle(IPC.purge, (payload) => {
+    const ids = z.union([z.literal('all'), z.array(zId).max(100000)]).parse(payload)
+    const result = library.purge(ids)
+    context.purgeVideoLinks(ids)
+    return result
+  })
   handle(IPC.saveLayout, (payload) => {
     assertWritable()
     return library.saveLayout(payload)
@@ -370,6 +386,7 @@ export function registerIpc(context: IpcContext): void {
       const result = await importBackup(library, reader, mode, { appVersion: app.getVersion() })
       if (result.safetyBackupPath) revealable.add(result.safetyBackupPath)
       if (mode === 'replace') {
+        if (result.ok) context.purgeVideoLinks('all')
         // A restored hotkey may be taken on this machine; the working one is kept in that case.
         shortcuts.apply(bindingsFromPreferences(library.getPreferences()))
         library.setPreferences(preferencesFromBindings(shortcuts.bindings()))

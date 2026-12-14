@@ -269,7 +269,9 @@ function RiskPanel({ capture }: { capture: CaptureState }) {
 
   const fillFromPrices = (nextEntry: string, nextStop: string): void => {
     const result = distanceFromPrices(nextEntry, nextStop, unit)
-    if (result && 'text' in result) setStop(result.text)
+    // A partial or invalid price pair must invalidate the previous size as well.
+    setStop(result && 'text' in result ? result.text : '')
+    setHint(null)
   }
 
   const switchUnit = (next: StopUnit): void => {
@@ -339,6 +341,9 @@ function RiskPanel({ capture }: { capture: CaptureState }) {
                 aria-label={`Stop distance in ${unit}`}
                 aria-invalid={outcome.kind === 'invalid' && outcome.field === 'stop' ? true : undefined}
                 onChange={(event) => {
+                  // An explicit distance replaces any price pair.
+                  setEntry('')
+                  setStopPrice('')
                   setStop(event.target.value)
                   setHint(null)
                 }}

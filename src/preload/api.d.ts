@@ -1,6 +1,8 @@
+import type { TradeVideoApi } from '@shared/qTradeVideo'
+import type { ReplayApi } from '@shared/qReplay'
 import type { BiasRequest, BiasSnapshot, IndicatorName, MapSymbol } from '@shared/bias/types'
 import type { HotkeyId } from '@shared/hotkeys'
-import type { ImportFileInfo, WindowAction } from '@shared/ipc'
+import type { ImportFileInfo, QChartResult, WindowAction } from '@shared/ipc'
 import type { CreateEntryInput, Entry, JournalConfig, JournalSnapshot, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
 import type {
   AttachmentMeta,
@@ -34,6 +36,9 @@ import type {
 /** The complete surface the window can use. Everything else stays in the main process. */
 export interface TnApi {
   loadSnapshot(): Promise<Snapshot>
+  qActive(active: boolean): Promise<void>
+  qChart(): Promise<QChartResult>
+  qSpeak(voice: string, text: string): Promise<Uint8Array>
   createNote(input: CreateNoteInput): Promise<CreateNoteResult>
   saveNote(input: SaveNoteInput): Promise<SaveNoteResult>
   discardNote(id: string): Promise<LayoutResult & { discarded: boolean }>
@@ -125,5 +130,12 @@ export interface TnApi {
 declare global {
   interface Window {
     tn: TnApi
+    qReplay: ReplayApi
+    qTradeVideo: TradeVideoApi
+    qVoice: {
+      onHidden(cancel: () => void): () => void
+      available(): Promise<boolean>
+      transcribe(wav: ArrayBuffer): Promise<string>
+    }
   }
 }

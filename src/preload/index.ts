@@ -17,6 +17,11 @@ import type {
   SaveNoteInput
 } from '@shared/types'
 import type { TnApi } from './api'
+import { exposeQAi, invoke } from './qAi'
+import { qSpeak } from './qSpeak'
+import { Q_HIDDEN } from '@shared/qReplay'
+import { exposeReplay } from './qReplay'
+import { exposeTradeVideos } from './qTradeVideo'
 
 type Listener = (payload: unknown) => void
 const listeners = new Map<string, Set<Listener>>()
@@ -28,6 +33,9 @@ ipcRenderer.on(IPC.event, (_event: IpcRendererEvent, message: { name: string; pa
 
 const api: TnApi = {
   loadSnapshot: () => ipcRenderer.invoke(IPC.snapshot),
+  qActive: (active: boolean) => ipcRenderer.invoke(IPC.qActive, active),
+  qChart: () => ipcRenderer.invoke(IPC.qChart),
+  qSpeak,
   createNote: (input: CreateNoteInput) => ipcRenderer.invoke(IPC.createNote, input),
   saveNote: (input: SaveNoteInput) => ipcRenderer.invoke(IPC.saveNote, input),
   discardNote: (id: string) => ipcRenderer.invoke(IPC.discardNote, id),
@@ -87,3 +95,15 @@ const api: TnApi = {
 }
 
 contextBridge.exposeInMainWorld('tn', api)
+contextBridge.exposeInMainWorld('qVoice', {
+  available: () => ipcRenderer.invoke(IPC.qVoiceReady),
+  onHidden: (cancel: () => void) => {
+    const hide = () => cancel()
+    ipcRenderer.on(Q_HIDDEN, hide)
+    return () => { ipcRenderer.removeListener(Q_HIDDEN, hide) }
+  },
+  transcribe: (wav: ArrayBuffer) => invoke<string>(IPC.qVoiceTranscribe, wav)
+})
+exposeQAi()
+exposeReplay()
+exposeTradeVideos()

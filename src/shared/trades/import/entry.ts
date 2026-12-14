@@ -10,7 +10,7 @@
 import { MAX_PRICE } from '../sanitize'
 import { realEndMin, realStartMin } from '../query'
 import { newEntryData, withdrawKeys } from '../reader/apply'
-import { addDays, journalClock, momentOf, tradingDayAt } from '../time'
+import { addDays, hasLegacyTradingDay, journalClock, momentOf, tradingDayAt } from '../time'
 import type { Cents, EntryData, Hundredths, ImportMark, JournalConfig, Leg } from '../types'
 import { contractRoot, familyOf, ticksInHundredths } from './products'
 import type { FileTrade, PlanOptions, Price4 } from './types'
@@ -143,7 +143,7 @@ const markOf = (trade: FileTrade): { account: string; key: string } => ({ accoun
 function putNumbers(draft: EntryData, lead: FileTrade, config: JournalConfig, first: boolean): void {
   const overwrite = first
   const zone = config.profile.timeZone
-  draft.day = tradingDayAt(lead.tIn, zone)
+  if (draft.imported?.tIn !== lead.tIn || !hasLegacyTradingDay(draft, zone)) draft.day = tradingDayAt(lead.tIn, zone)
   draft.entryMin = journalClock(lead.tIn, zone).minutes
   draft.exitMin = lead.tOut === null ? null : journalClock(lead.tOut, zone).minutes
   draft.instrument = lead.instrument
@@ -336,7 +336,8 @@ export function mergeTrades(before: EntryData, trades: readonly FileTrade[], con
 /**
  * The trade's two moments (ms UTC): from the file when it was imported, to the second; otherwise
  * from its day and the clock minutes he gave. An Out time that would lie before the In time is
- * on the next day (a trade held across 18:00, or overnight). Null without a time in.
+ * on the next trading day. Null without a time in. A legacy Chicago import can have an older
+ * day key for a 17:xx fill. Its recorded timestamps still identify the original trade.
  */
 export function momentsOf(data: EntryData, zone: string): { tIn: number; tOut: number | null } | null {
   if (data.imported) return { tIn: data.imported.tIn, tOut: data.imported.tOut }

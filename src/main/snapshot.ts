@@ -27,6 +27,8 @@ export type GetSources = (options: SourcesOptions) => Promise<CaptureSource[]>
 export type ReadGeometry = (sourceId: string) => { ok: true; geometry: WindowGeometry } | { ok: false; reason: string }
 
 export interface CaptureContext {
+  /** Q previews may never fall back to a display, even if the chart disappears mid-capture. */
+  chartOnly?: boolean
   getSources: GetSources
   displays: Display[]
   /** The display under the pointer. */
@@ -130,11 +132,12 @@ export async function captureChart(context: CaptureContext): Promise<CaptureResu
       const requested = fits && fits.width > 0 && fits.height > 0 ? fits : null
       const sources = await context.getSources({ types: ['window'], thumbnailSize: requested ?? largestDisplaySize(context.displays), fetchWindowIcons: false })
       const source = sources.find((candidate) => candidate.id === chart.id)
-      if (source && !source.thumbnail.isEmpty()) {
+      if (source && (!context.chartOnly || isTradingViewWindow(source.name)) && !source.thumbnail.isEmpty()) {
         const { image, crop } = cropToPage(source.thumbnail, lookup, requested)
         return { ok: true, image, title: source.name, from: 'window', crop }
       }
     }
+    if (context.chartOnly) return { ok: false, message: 'No visible TradingView chart found. Open the chart in its own window or paste a screenshot.' }
     const display = context.cursorDisplay
     const size = { width: Math.round(display.bounds.width * display.scaleFactor), height: Math.round(display.bounds.height * display.scaleFactor) }
     const screens = await context.getSources({ types: ['screen'], thumbnailSize: size, fetchWindowIcons: false })

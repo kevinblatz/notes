@@ -1,10 +1,45 @@
 # Trading Notes
 
-A quiet, spacious notepad for Windows that stays visible beside your chart. Click anywhere to
-write, paste a screenshot, and go back to an organised board of notes. Everything is stored on
-your computer: no account, no subscription, no AI service. One tab goes online: **News** reads
-public market pages while the app is running (see below). Nothing of
-yours is sent anywhere.
+A Windows notepad and trade journal that stays beside your chart. **Notes**, **Trades**, **News**
+and [**Q**](docs/Q.md) share one window. Your library is local. News reads public feeds, and
+Q opens external study links on request. The assistant works with no cloud account.
+Optional AI, transcription and speech can send prompts, attachments, selected context or audio to
+your chosen provider. Review the [Q privacy and backup notes](docs/Q.md) before connecting one.
+
+## Review a trade in 0.8.1
+
+Open a saved trade in **Trades** to add notes and pictures, check your execution, watch
+available footage and compare similar setups. Mark pre-entry photos **Before** so Q can
+use them automatically. **Add video** links a local file without copying or cutting it.
+
+**Opening TradingView alone never starts recording.** Each time you launch Trading Notes,
+go to **Q → Lab → Session replay → Choose chart**, then choose **Record now** or enable the
+schedule. The recorder saves the entire selected window silently, including time you spend
+watching without trading. Stop it in the app or from the tray. Import your Tradesyncer
+fills to match video by time. Use **Get charts from replay** to review and save pictures from
+one minute before entry, at entry and at exit. Q cannot infer fills from video.
+
+Q and Session replay default to **Chicago time (CT)**. The [Trading lab guide](docs/LAB.md)
+covers setup comparisons, What if, Behavior, storage limits and cleanup. These tools need
+no paid API key. For random practice in TradingView, open **Bar Replay → Random bar**
+on the chart and press **Play**. [TradingView's instructions](https://www.tradingview.com/support/solutions/43000712747-bar-replay-how-and-why-to-test-a-strategy-in-the-past/)
+explain replay controls. Intraday practice requires a qualifying TradingView plan.
+
+## Talk to Q
+
+On Windows x64, click the **Q** tab, press **Ctrl + Alt + Q** from your chart while the app
+is running, or launch **Q - Trading Notes** from Start. Wait for **Listening**, then say
+“Log a trade. I went long MES after the London low sweep.” Pause to finish. Q can save a clear
+report directly to **Trades**. Check the receipt and use **Undo** straight away if it’s wrong.
+Ambiguous details can appear in an editable draft. Import your Tradesyncer fills separately.
+
+The built-in English microphone transcribes on your PC without a key or an AI setup.
+**Esc** discards the recording. To start with typing instead, turn off **Q settings → Voice →
+Listen when I open Q**. You can still click the mic or press **Ctrl + M** in Q.
+
+For optional local chat and screenshot review, run **Q - Local AI Setup** from Start after
+opening Trading Notes once. The [Q guide](docs/Q.md) covers voice commands, privacy,
+hardware checks, and the separate Ollama and model downloads.
 
 ## Install
 
@@ -20,7 +55,8 @@ the *Trading-Notes-Windows* artifact.)
 The app is not code-signed, so the first time you run it Windows SmartScreen may show
 "Windows protected your PC". Choose **More info**, then **Run anyway**.
 
-**From source** (Windows, Node.js 22 or newer):
+**From source** on Windows x64, install Node.js 22 or newer, Go 1.23 or newer and curl.
+The first Windows build downloads and verifies the local speech engine and English model.
 
 ```bash
 npm ci
@@ -71,6 +107,7 @@ Settings (**Ctrl + ,**) → *Hotkeys*.
 
 | Press | To |
 | --- | --- |
+| **Ctrl + Alt + Q** | Open Q and listen for one message if voice on open is enabled. **Ctrl + 4** does the same inside Trading Notes. |
 | **Ctrl + Alt + N** | **Quick note.** A slim one-line strip opens at the top of the notes. Type and press **Enter**: the line goes into today's session log as `10:32:14 — your text` (your local time, 24-hour). **Esc** cancels and writes nothing. Either way the keyboard goes back to where it was: hidden notes hide again, and if Chrome had the keyboard, Chrome gets it back. A note you were writing stays exactly as it was, with the caret where you left it. |
 | **Ctrl + Alt + S** | **Snapshot the chart.** The TradingView page in your Chrome window is captured at full size and added to today's log as a picture, captioned with the time and the symbol and price from the tab title (`10:32:14 · ES1! 6,123.25`; just the time if the title does not show them). Only the web page is kept: Chrome's tabs, address bar and bookmarks bar, and any side panel, are cut away, while TradingView's own toolbars and watchlist stay in the picture. Where the page sits is read from the layout of the Chrome window as Windows reports it, and matched to the part of the window the picture shows; the app never presses keys or clicks in Chrome. If that cannot be worked out (for example with two pages side by side in Chrome's split view or the developer tools docked wide beside the page, with the Chrome window completely covered by other windows, or when the picture Windows gives is not the size the window's layout says), the whole Chrome window is kept, tabs and all, as before. The notes do not take the keyboard. Without a TradingView window, the screen under the pointer is captured instead, minus the notes when they are docked beside the chart. A short message confirms it (or, while the notes are hidden, the tray icon's tooltip shows *Last chart snapshot*); if capturing is not possible, the message says so. TradingView's own **Ctrl + Shift + S**, pressed on the TradingView tab, still copies a picture of the chart alone. |
 | **Ctrl + Alt + R** | **Risk calculator.** Pick MES, ES, MNQ or NQ, type the dollars you are willing to lose and the stop distance in points (or ticks: the *pts / ticks* toggle), or type an entry and a stop price to fill the distance. It shows the number of contracts (risk ÷ (stop × point value), rounded down), what that size really risks, and the risk per contract; if not even one contract fits it says *Stop too wide for this risk*. A stop between ticks is rounded up to the next tick. **Enter** copies the contract count to the clipboard and closes; **Esc** closes. The keyboard goes back as for a quick note. The dollar risk, the unit and the instrument are remembered. It only does the arithmetic: it never places or suggests an order. |
@@ -324,9 +361,9 @@ Nothing keeps moving afterwards: each effect stops by itself within about half a
 
 ## The trade journal (the Trades tab)
 
-The title bar has two tabs, **Notes** and **Trades** (**Ctrl + 1** and **Ctrl + 2**). Trades is
+The **Trades** tab (**Ctrl + 2**) is
 your journal, built around the trading day: a month of days with what each one made, a day with
-its trades in order, and a page for each trade. Everything in it stays on this computer.
+its trades in order, and a page for each trade. See the Q guide before enabling cloud reviews.
 
 **Logging a day (about a minute)**
 
@@ -357,8 +394,9 @@ Good to know:
   takes back a write-up that was placed.
 - Your words never change a number that came from the file, and a word like "worked" never turns
   a trade whose numbers lost into a win.
-- The journal runs on your computer's clock (the time on your chart). Sessions and killzones keep
-  their New York hours. A journal started on New York time asks once whether to switch.
+- Check **Journal setup → You → My clock** before entering times. Your journal can have a
+  different clock from Q or the chart. In Chicago, the US cash open is 8:30 AM CT and the
+  index futures session rolls at 5 PM CT. Imported fills keep their original timestamps.
 - Looking in Downloads means reading the first line of `.csv` files from the last two days on
   this computer, to see whether one is an export. Nothing leaves the computer.
 
@@ -391,6 +429,12 @@ numbers). Click any number to change it. Under it: **Name this trade** (a few wo
 **More** for state of mind and mistakes, and **What I wrote** with the key words marked: click a
 marked word to see how the trades with it did, and **Show them**. **S** stars the trade; **‹ ›**
 (**Alt + ← / →**) step through the day.
+
+For a [saved trade review](docs/LAB.md#review-a-saved-trade), add a chart picture and mark
+it **Before** only when it shows what you could see before entry. Record confidence, feeling,
+entry and exit timing under **Trade check-in**. **Watch replay** opens matching footage when
+available. **Similar setups** compares saved trades automatically. Use **Trade videos → Add
+video** for an existing recording. Keep the original file in place.
 
 **Trades** lists every trade by day, each day with its money. Your tags sit above the list as
 chips: pick several (say "London sweep", "IFVG" and "CISD") to see only the trades that have all of
@@ -583,8 +627,7 @@ to 4:00 PM; the market is shut from 4:00 to 5:00, so "8:30 to 5:00" is the same 
 through it. Levels are measured on 1-minute bars, in the app and in the indicator, so they are
 the same on any chart timeframe.
 
-**What goes online.** Only this tab's sources, while the app is running (in front or not, so the
-page is current when you open it). The app asks three kinds of public pages and nothing else:
+**News data requests** run while the app is open, including in the background. News uses three kinds of public pages. Q has separate optional connections.
 
 - Forex Factory's weekly calendar, once an hour.
 - The news feeds named above. With the News tab on screen: the wires every minute, the papers
@@ -599,7 +642,7 @@ page is current when you open it). The app asks three kinds of public pages and 
   levels and the usual day's range, a month of hourly bars for MES and MNQ every half hour with
   the tab on screen and every two hours without.
 
-Nothing about you, your notes or your trades is sent; the requests carry no account and no
+News requests exclude your notes and trades. They carry no account and no
 cookies, and nothing they return is kept on disk beyond the last answers. If a source does not
 answer, the last numbers stay with their age beside them, and the foot of the page says which
 source is quiet and why.
@@ -610,7 +653,8 @@ TradingView chart is the real one: take entries, stops and exact levels from it.
 
 ## Backup and import
 
-Gear, then **Backup and import**.
+Gear, then **Backup and import**. Keep a [separate backup of the Lab data](docs/LAB.md#data-and-backup),
+recording folder and original linked videos. A journal backup cannot restore those videos.
 
 - **Export backup** writes one `.tnbackup` file containing every note (including Trash), every
   screenshot at full resolution, your arrangement, pins and settings. Keep a copy somewhere
@@ -752,6 +796,10 @@ or move one you would have kept (one Ctrl + Z undoes it all).
 ```bash
 npm ci
 ```
+
+For local microphone testing on Windows x64, run `npm run prebuild` once before
+`npm run dev`. Windows production builds run this step automatically. See the
+[Q development notes](docs/Q.md#development) for prerequisites and setup checks.
 
 | Command | What it does |
 | --- | --- |

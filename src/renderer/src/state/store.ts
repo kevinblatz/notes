@@ -38,8 +38,8 @@ export type View =
 
 export type Panel = 'find' | 'pins' | 'settings' | 'backup' | 'trash'
 
-/** The two tabs of the title bar. The board stays mounted under Trades; the journal loads on first use. */
-export type Tab = 'notes' | 'trades' | 'news'
+/** The tabs of the title bar. The board stays mounted under Trades; the journal loads on first use. */
+export type Tab = 'notes' | 'trades' | 'news' | 'q'
 
 export interface Toast {
   id: number
@@ -82,6 +82,8 @@ export interface AppState {
   app: AppInfo | null
   /** Which tab is in front. Always 'notes' at start-up. */
   tab: Tab
+  /** Explicit Q button or shortcut only. Never persisted or inferred from window focus. */
+  qRequest: number | null
   view: View
   panel: Panel | null
   gearOpen: boolean
@@ -120,6 +122,7 @@ export const useStore = create<AppState>(() => ({
   windowStatus: { dock: 'right', alwaysOnTop: true, focused: true, maximized: false },
   app: null,
   tab: 'notes',
+  qRequest: null,
   view: { mode: 'board' },
   panel: null,
   gearOpen: false,

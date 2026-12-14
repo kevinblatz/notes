@@ -1,5 +1,5 @@
 /*
- * The Trades tab: the title bar's two tabs, the strip, the lens, pages, and the pieces every
+ * The Trades tab: the title bar's tabs, the strip, the lens, pages, and the pieces every
  * view shares (figures, the mark, chips, tiles, pickers, number fields). Each view's own
  * drawing lives in its package's file (trades-box.css, trades-log.css, ...).
  *
@@ -31,7 +31,7 @@
   flex: none;
   align-items: center;
   gap: 2px;
-  /* As wide as its three tabs, whatever the font: a tab that ran past a fixed width would lie
+  /* As wide as its tabs, whatever the font: a tab that ran past a fixed width would lie
      under the drag region beside it, where Windows takes the click for a window drag. */
   padding: 0 0 0 6px;
   -webkit-app-region: no-drag;
@@ -39,7 +39,7 @@
 .titlebar-tabs button {
   flex: none;
   height: 24px;
-  padding: 0 9px;
+  padding: 0 7px;
   border-radius: 6px;
   color: var(--ink-faint);
   font-size: 12.5px;
@@ -52,6 +52,20 @@
 .titlebar-tabs button.is-selected {
   color: var(--ink);
   background: var(--line);
+}
+
+@media (max-width: 480px) {
+  .titlebar-tabs button { padding-inline: 4px; }
+  .titlebar-controls .icon-button { width: 24px; }
+}
+.titlebar-tabs [data-testid='tab-q'] {
+  font-weight: 800;
+  color: var(--accent);
+  min-width: 24px;
+}
+.titlebar-tabs [data-testid='tab-q'].is-selected {
+  color: #77e4c2;
+  background: #112927;
 }
 
 /* ------------------------------------------------------------------ the stage */

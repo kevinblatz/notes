@@ -11,7 +11,7 @@ import type { HotkeyEvent, SnapshotEvent } from '@shared/types'
 import { api } from '../lib/api'
 import { playChime } from '../lib/chime'
 import { overlayDepth } from '../lib/escape'
-import { announce, currentEditor, flashOpacityReadout, journal, journalIfLoaded, toast } from './actions'
+import { announce, currentEditor, flashOpacityReadout, journal, journalIfLoaded, switchTab, toast } from './actions'
 import { cleanMessage } from './saver'
 import { appendToSessionLog, openSessionLog } from './sessionLog'
 import { appNow, getState, setState } from './store'
@@ -68,6 +68,14 @@ function focusInlineBox(token: number): boolean {
 }
 
 export function handleHotkey(event: HotkeyEvent): void {
+  if (event.action === 'askQ') {
+    void openQFromUser(true)
+    return
+  }
+  if (event.action === 'backToNotes') {
+    if (getState().tab === 'q' && !getState().capture) void switchTab('notes')
+    return
+  }
   if (event.action === 'logTrade') {
     // The journal is fetched now if this is its first use; the box shows at once and waits for it.
     void journal().then((actions) => actions.ensureJournalLoaded())
@@ -93,6 +101,26 @@ export function handleHotkey(event: HotkeyEvent): void {
     flashOpacityReadout()
     announce(event.opacity < 1 ? `See-through, ${formatOpacity(event.opacity)}` : 'Solid')
   }
+}
+
+let lastQPress = -Infinity
+
+/** Only an explicit press should arm local dictation. Review links and restoring a
+ * hidden window use ordinary navigation, even when the last tab was Q. */
+export async function openQFromUser(globalShortcut = false): Promise<void> {
+  const state = getState()
+  // Do not dismiss a pending edit, import review or other modal behind the user's back.
+  if (state.panel || state.preview || state.capture) {
+    toast('Finish or close the open panel before asking Q.')
+    return
+  }
+  const pressed = performance.now()
+  // Some globalShortcut implementations send a stream of presses on key hold.
+  const repeat = globalShortcut && pressed - lastQPress < 550 && state.tab === 'q'
+  if (globalShortcut) lastQPress = pressed
+  if (!(await switchTab('q')) || getState().tab !== 'q') return
+  if (repeat) window.dispatchEvent(new CustomEvent('q-focus'))
+  else setState({ qRequest: pressed })
 }
 
 async function openLogFromHotkey(at: number): Promise<void> {

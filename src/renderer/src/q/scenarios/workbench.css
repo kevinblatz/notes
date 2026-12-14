@@ -1,0 +1,355 @@
+.qx {
+  width: min(100%, 990px);
+  padding: clamp(12px, 3.2cqw, 32px);
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  container: qx / inline-size;
+  font-size: 14px;
+  line-height: 1.48;
+  font-variant-numeric: tabular-nums;
+  color: #183335;
+  overflow-wrap: anywhere;
+  -webkit-app-region: no-drag;
+}
+.qx * {
+  min-width: 0;
+  box-sizing: border-box;
+}
+.qx button,
+.qx summary,
+.qx select {
+  cursor: pointer;
+}
+.qx h1,
+.qx h2,
+.qx h3 {
+  margin: 0;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.22;
+}
+.qx h1 {
+  font-size: 29px;
+}
+.qx h2 {
+  font-size: 20px;
+}
+.qx h3 {
+  font-size: 16px;
+}
+.qx small,
+.qx p {
+  color: #536667;
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0;
+}
+.qx .qx-mini {
+  font-size: 12.5px;
+}
+.qx-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.qx-row > svg {
+  color: #00765f;
+}
+.qx-tabs {
+  display: flex;
+  gap: 5px;
+  border-radius: 11px;
+  background: #e9efed;
+  padding: 4px;
+}
+.qx-tabs button {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 5px;
+  border-radius: 8px;
+  color: #48605e;
+  font-size: 14px;
+  font-weight: 530;
+}
+.qx-tabs button[aria-pressed='true'] {
+  color: #00654f;
+  background: white;
+  box-shadow: 0 1px 4px #17343a14;
+}
+.qx-tabs button:hover {
+  color: #00654f;
+}
+.qx-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: clamp(14px, 3.2cqw, 24px);
+  background: #fff;
+  border: 1px solid #dee7e4;
+  border-radius: 15px;
+  box-shadow: 0 2px 6px #17343a03;
+}
+.qx-presets {
+  gap: 6px;
+}
+.qx-presets button {
+  padding: 6px 12px;
+  border-radius: 18px;
+  font-weight: 520;
+  border: 1px solid #dae4e1;
+  font-size: 13px;
+}
+.qx-presets button[aria-pressed='true'],
+.qx-presets button:hover {
+  background: #e6f5ef;
+  color: #00604c;
+  border-color: #bddfd4;
+}
+.qx-source span {
+  flex: 1;
+}
+.qx-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(152px, 100%), 1fr));
+  gap: 12px;
+}
+.qx-grid label {
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  gap: 5px;
+  color: #475d5d;
+  font-size: 13px;
+}
+.qx-grid input,
+.qx-grid select {
+  width: 100%;
+  height: 38px;
+  padding: 5px 9px;
+  border: 1px solid #d3dfda;
+  border-radius: 8px;
+  background: #fbfcfb;
+  color: #163638;
+  font-size: 14px;
+  color-scheme: light;
+}
+.qx-grid input:invalid {
+  border-color: #c56a55;
+}
+.qx summary {
+  color: #375654;
+  font-weight: 530;
+  font-size: 13.5px;
+}
+.qx summary:hover {
+  color: #00765f;
+}
+.qx summary svg {
+  margin: 0 6px 0 3px;
+  vertical-align: -2px;
+}
+.qx-more {
+  border-top: 1px solid #e7eeeb;
+  padding-top: 12px;
+}
+.qx details[open] > * + * {
+  margin-top: 12px;
+}
+.qx details.qx-method {
+  display: block;
+}
+.qx-method > summary {
+  font-size: 15px;
+}
+.qx-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 10px;
+  padding: 18px;
+  background: #f5f8f6;
+  border-radius: 11px;
+}
+.qx-empty > svg {
+  color: #00765f;
+}
+.qx-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+.qx-totals > div {
+  display: grid;
+  gap: 4px;
+  padding: 13px 15px;
+  border-radius: 11px;
+  color: #536667;
+  background: #f5f7f6;
+  font-size: 13px;
+}
+.qx-totals > div:last-child {
+  background: #e9f5f1;
+  color: #295e54;
+}
+.qx-totals strong {
+  font-weight: 580;
+  color: #173239;
+  font-size: clamp(18px, 3.2cqw, 26px);
+  line-height: 1.24;
+  letter-spacing: -0.035em;
+}
+.qx .qx-pos {
+  color: #00725c;
+}
+.qx .qx-neg {
+  color: #ac453b;
+}
+.qx p.qx-note {
+  color: #274844;
+}
+.qx-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(248px, 100%), 1fr));
+  gap: 5px 26px;
+}
+.qx-stats > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 3px;
+}
+.qx-stats span {
+  color: #526766;
+  font-size: 13px;
+}
+.qx b {
+  font-weight: 560;
+}
+.qx-stats b {
+  text-align: right;
+  font-size: 13px;
+}
+.qx-plot {
+  display: grid;
+  gap: 3px;
+  margin-top: 5px;
+}
+.qx-plot svg {
+  display: block;
+  width: 100%;
+  height: clamp(96px, 24cqw, 164px);
+  touch-action: pan-y;
+}
+.qx-plot svg polyline {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.qx-plot span:not(.qb-spacer) {
+  font-size: 12.5px;
+  color: #4c6365;
+}
+.qx-plot span:not(.qb-spacer):last-child {
+  font-weight: 600;
+  color: #006751;
+}
+.qx-plot input {
+  width: 100%;
+  height: 12px;
+  cursor: ew-resize;
+  accent-color: #00765f;
+}
+.qx-plot small {
+  font-size: 12px;
+}
+.qx-check {
+  background: #f4f8f6;
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+.qx-check > p {
+  margin-top: 5px;
+  color: #17443d;
+}
+.qx-sessions > details {
+  padding: 9px 11px;
+  background: #f7f9f8;
+  border-radius: 9px;
+}
+.qx-sessions > details summary b {
+  float: right;
+}
+.qx-row-detail {
+  padding-top: 10px;
+  border-top: 1px solid #e0e8e4;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.qx-row-detail pre {
+  font: 12.5px/1.6 var(--font-mono, monospace);
+  color: #425b59;
+  white-space: pre-wrap;
+  margin: 0;
+}
+.qx-row-detail .qb-link {
+  padding: 2px 3px;
+  color: #006d59;
+}
+@container qx (max-width: 550px) {
+  .qx-totals > div {
+    padding: 10px;
+  }
+  .qx-totals {
+    gap: 6px;
+  }
+  .qx-card {
+    gap: 12px;
+  }
+}
+@container qx (max-width: 415px) {
+  .qx h1 {
+    font-size: 24px;
+  }
+  .qx-tabs button {
+    font-size: 13px;
+  }
+  .qx-totals {
+    grid-template-columns: 1fr 1fr;
+  }
+  .qx-totals > div:last-child {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  .qx-plot .qx-row:first-child small {
+    width: 100%;
+  }
+  .qx-plot .qx-row:first-child .qb-spacer {
+    display: none;
+  }
+}
+@container qx (max-width: 335px) {
+  .qx-grid {
+    gap: 8px;
+  }
+  .qx-tabs button svg {
+    display: none;
+  }
+  .qx-presets button {
+    font-size: 12px;
+    padding: 5px 8px;
+  }
+}

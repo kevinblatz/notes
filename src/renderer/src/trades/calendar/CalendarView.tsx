@@ -185,7 +185,8 @@ export function CalendarView() {
   const grid = useRef<HTMLDivElement>(null)
   const moveFocus = useRef(false)
 
-  const byCell = useMemo(() => entriesByCell(entries), [entries])
+  const zone = ctx.config.profile.timeZone
+  const byCell = useMemo(() => entriesByCell(entries, zone), [entries, zone])
   const page = useMemo(() => monthOf(month, byCell, ctx), [month, byCell, ctx])
   const made = useMemo(() => monthSummary(page, ctx), [page, ctx])
   const cap = useMemo(() => capOf(byCell, ctx, unit), [byCell, ctx, unit])

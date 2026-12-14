@@ -1,0 +1,319 @@
+/** Exercise the actual renderer's undoable journal store without a window or a user's files. */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { defaultJournalConfig } from '@shared/trades/defaults'
+import { MAX_PARAGRAPH, sanitizeEntryData } from '@shared/trades/sanitize'
+import type { EntryData } from '@shared/trades/types'
+import type { TnApi } from '../../../src/preload/api'
+import { clearTrades, getTrades, setTrades } from '../../../src/renderer/src/trades/store'
+
+const now = Date.UTC(2026, 10, 18, 14, 37, 20)
+const chart = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII='
+const row = (id: string, data: EntryData, revision = 1) => ({
+  id,
+  data: sanitizeEntryData(data, now),
+  revision,
+  createdAt: now,
+  updatedAt: now,
+  deletedAt: null
+})
+vi.mock('../../../src/renderer/src/lib/api', () => ({
+  api: {
+    listImportFiles: vi.fn(async () => []),
+    readImportFile: vi.fn(),
+    trashEntry: vi.fn(async () => ({ trashCount: 1 })),
+    createEntry: vi.fn(async ({ id, data }) => ({ entry: row(id, data) })),
+    saveEntry: vi.fn(async ({ id, data, expectedRevision }) => ({ status: 'ok', entry: row(id, data, expectedRevision + 1) }))
+  }
+}))
+vi.mock('../../../src/renderer/src/lib/images', () => ({
+  importImageFile: vi.fn(async () => ({ attachment: { id: 'attachment-01' }, width: 1, height: 1 }))
+}))
+vi.mock('../../../src/renderer/src/lib/spelling', () => ({ loadSpelling: async () => null }))
+vi.mock('../../../src/renderer/src/state/actions', () => ({
+  announce: vi.fn(),
+  reportUnsavedFrom: vi.fn(),
+  toast: vi.fn(),
+  switchTab: async () => true
+}))
+vi.mock('../../../src/renderer/src/state/hotkeys', () => ({ endInlineTyping: vi.fn() }))
+
+// Import the renderer after replacing its window-only dependencies. Node tests have no DOM.
+type Reply = Promise<{ message: string; entryId?: string }>
+const { captureTrade, followupTrade, reviewDownloads, canUndoCapture, undoCapture } = await vi.importActual<{
+  captureTrade: (text: string, images?: string[]) => Reply
+  followupTrade: (id: string, text: string, images?: string[]) => Reply
+  reviewDownloads: () => Reply
+  canUndoCapture: (entryId: string) => boolean
+  undoCapture: (entryId: string) => Promise<boolean>
+}>('../../../src/renderer/src/q/capture/log')
+const { updateEntry } = await vi.importActual<{
+  updateEntry: (id: string, recipe: (d: EntryData) => EntryData, options?: { undoLabel: string }) => Promise<boolean>
+}>('../../../src/renderer/src/trades/actions')
+const { api } = await vi.importMock<{ api: TnApi }>('../../../src/renderer/src/lib/api')
+const { importImageFile } = await vi.importMock<{ importImageFile: () => void }>('../../../src/renderer/src/lib/images')
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  clearTrades()
+  setTrades({ loaded: true, config: defaultJournalConfig('America/Chicago', now) })
+})
+
+describe('Q capture writes through the existing journal', () => {
+  it('serializes duplicate submits, keeps the quick-box draft and appends corrections to the same trade', async () => {
+    const draft = row('old-draft', sanitizeEntryData({ draft: true, loggedAt: now, rawText: 'still typing' }, now))
+    setTrades({ draft })
+    const text = 'Long MES on London sweep, feeling rushed'
+    const [one, two] = await Promise.all([captureTrade(text, [chart]), captureTrade(text, [chart])])
+    expect(one.entryId).toBeTruthy()
+    expect(two.entryId).toBe(one.entryId)
+    expect(api.createEntry).toHaveBeenCalledTimes(1)
+    expect(importImageFile).toHaveBeenCalledTimes(1)
+    expect(getTrades().undo).toHaveLength(1)
+    expect(getTrades().draft).toEqual(draft)
+    const words = 'Stop was below London low, not 6000. Made $750.'
+    const answer = await followupTrade(one.entryId!, words)
+    expect(answer.entryId).toBe(one.entryId)
+    expect(api.saveEntry).toHaveBeenCalledTimes(1)
+    expect(Object.values(getTrades().entries)).toHaveLength(1)
+    const data = getTrades().entries[one.entryId!]!.data
+    expect(data.rawText).toBe(text + '\n' + words)
+    expect(data.legs).toEqual([])
+    expect(data.stopPrice).toBeNull()
+    expect(data.shots).toHaveLength(1)
+    expect(data.shots[0]!.attachmentId).toBe('attachment-01')
+    expect(getTrades().undo).toHaveLength(2)
+  })
+
+  it('keeps skipped setups separate from fills and accepts a correction to a pending note', async () => {
+    const words = 'I missed this trade. MES long.'
+    const skipped = await captureTrade(words)
+    expect(skipped.message).toContain('Excluded from results')
+    expect((await captureTrade(words, [chart])).entryId).toBe(skipped.entryId)
+    expect(getTrades().entries[skipped.entryId!]!.data.missed).toBe(true)
+    const pending = await captureTrade('Long MES')
+    expect(pending.entryId).not.toBe(skipped.entryId)
+    expect(getTrades().entries[pending.entryId!]!.data.missed).toBe(false)
+    await followupTrade(pending.entryId!, 'Actually I did not take it.')
+    expect(getTrades().entries[pending.entryId!]!.data.missed).toBe(true)
+    expect(api.createEntry).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['MES short 9:43', 'market'],
+    ['MES', 'market'],
+    ['Short MNQ', 'direction'],
+    ['Entered at 9:43', 'entry time'],
+    ['On 11/17/2024 I went long MNQ at 9:34', 'date']
+  ])('keeps a conflicting follow-up in the draft without changing the journal (%s)', async (text, field) => {
+    const id = (await captureTrade('Long MNQ, entered at 9:34')).entryId!
+    const original = structuredClone(getTrades().entries[id])
+    const reply = await followupTrade(id, text, text === 'MES' ? [chart] : [])
+    expect(reply.entryId).toBeUndefined()
+    expect(reply.message).toContain(field)
+    expect(reply.message).toContain('Log trade')
+    expect(getTrades().entries[id]).toEqual(original)
+    expect(getTrades().undo).toHaveLength(1)
+    expect(api.saveEntry).not.toHaveBeenCalled()
+    expect(importImageFile).not.toHaveBeenCalled()
+    expect(api.createEntry).toHaveBeenCalledTimes(1)
+  })
+
+  it('adds a direct market answer and a missing entry time without confusing exits or comparisons with entries', async () => {
+    const id = (await captureTrade('I went long after the sweep')).entryId!
+    expect((await followupTrade(id, 'MNQ.')).entryId).toBe(id)
+    expect(getTrades().entries[id]!.data.instrument).toBe('MNQ')
+    for (const words of ['I was watching MES rip.', 'I exited at 9:42', 'I should have entered at 9:12', 'Entered around 9:31']) {
+      expect((await followupTrade(id, words)).entryId, words).toBe(id)
+      expect(getTrades().entries[id]!.data.entryMin, words).toBeNull()
+    }
+    const before = getTrades().entries[id]!.data
+    expect((await followupTrade(id, 'Entered at 9:31')).entryId).toBe(id)
+    const saved = getTrades().entries[id]!.data
+    expect(saved).toMatchObject({ instrument: 'MNQ', direction: 'long', entryMin: 571, exitMin: null })
+    expect(saved.reader.spans['entryTime:09:31']![0]!.from).toBeGreaterThan(before.rawText.length)
+    expect(await undoCapture(id)).toBe(true)
+    expect(getTrades().entries[id]!.data).toEqual(before)
+  })
+
+  it('avoids duplicate chart-only thoughts and never treats a remote path as image bytes', async () => {
+    const first = await captureTrade('', [chart])
+    expect(first.entryId).toBeTruthy()
+    expect((await captureTrade('', [chart])).entryId).toBe(first.entryId)
+    expect((await captureTrade('Wrong source', ['https://example.org/test.png'])).entryId).toBeUndefined()
+    expect(importImageFile).toHaveBeenCalledTimes(1)
+    expect(Object.values(getTrades().entries)).toHaveLength(1)
+  })
+
+  it('declines a missing followup target, empty input, and overflow without writing anything', async () => {
+    expect((await followupTrade('no-such-entry', 'Amend this one')).entryId).toBeUndefined()
+    expect((await captureTrade('  ')).entryId).toBeUndefined()
+    expect((await captureTrade('x'.repeat(MAX_PARAGRAPH + 1))).entryId).toBeUndefined()
+    expect(api.createEntry).not.toHaveBeenCalled()
+    expect(api.saveEntry).not.toHaveBeenCalled()
+  })
+
+  it('reports a failed write and allows the same trade to be retried', async () => {
+    vi.mocked(api.createEntry).mockRejectedValueOnce(new Error('disk full'))
+    expect((await captureTrade('Long MES')).entryId).toBeUndefined()
+    expect(Object.values(getTrades().entries)).toHaveLength(0)
+    expect((await captureTrade('Long MES')).entryId).toBeTruthy()
+    expect(Object.values(getTrades().entries)).toHaveLength(1)
+  })
+
+  it('opens an export for review without importing or replacing a pending review', async () => {
+    const name = 'orders_history_1.csv'
+    vi.mocked(api.listImportFiles).mockResolvedValueOnce([{ name, id: 'file-1', size: 460, modifiedAt: now }])
+    vi.mocked(api.readImportFile).mockResolvedValueOnce({ name, text: 'synthetic review' })
+    expect((await reviewDownloads()).message).toContain('1 export')
+    expect((await reviewDownloads()).message).toContain('already open')
+    expect(getTrades().importing?.files).toEqual([{ name, text: 'synthetic review' }])
+    expect(api.readImportFile).toHaveBeenCalledTimes(1)
+    expect(api.createEntry).not.toHaveBeenCalled()
+  })
+})
+
+describe('Undo the latest Q capture', () => {
+  it('takes back only the newest creation through journal Trash and never repeats', async () => {
+    const first = (await captureTrade('Long MES')).entryId!
+    const second = (await captureTrade('Short MNQ')).entryId!
+    expect(canUndoCapture(second)).toBe(true)
+    expect(await undoCapture(first)).toBe(false)
+    const undo = undoCapture(second)
+    expect(await undoCapture(second)).toBe(false)
+    expect(await undo).toBe(true)
+    expect(api.trashEntry).toHaveBeenCalledExactlyOnceWith(second)
+    expect(getTrades().entries[second]).toBeUndefined()
+    expect(getTrades().entries[first]).toBeDefined()
+    expect(getTrades().undo).toHaveLength(1)
+    expect(canUndoCapture(first)).toBe(false)
+  })
+
+  it('undoes an appended follow-up without removing the original entry or its chart', async () => {
+    const id = (await captureTrade('Long MES', [chart])).entryId!
+    const original = getTrades().entries[id]!.data
+    await followupTrade(id, 'Actually I did not take it.')
+    expect(getTrades().entries[id]!.data.missed).toBe(true)
+    expect(await undoCapture(id)).toBe(true)
+    expect(api.trashEntry).not.toHaveBeenCalled()
+    expect(getTrades().entries[id]!.data).toEqual(original)
+    expect(getTrades().undo).toHaveLength(1)
+    expect(canUndoCapture(id)).toBe(false)
+  })
+
+  it('cannot take back an older write after a duplicate submission or restart', async () => {
+    const id = (await captureTrade('Long MES')).entryId!
+    const duplicate = captureTrade('Long MES')
+    expect(canUndoCapture(id)).toBe(false)
+    expect((await duplicate).entryId).toBe(id)
+    expect(await undoCapture(id)).toBe(false)
+    await followupTrade(id, 'I saw a sweep')
+    expect(canUndoCapture(id)).toBe(true)
+    const saved = structuredClone(getTrades().entries)
+    clearTrades()
+    setTrades({ loaded: true, entries: saved })
+    expect(await undoCapture(id)).toBe(false)
+    expect(api.trashEntry).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])('protects later user edits (new undo step = %s)', async (ownStep) => {
+    const id = (await captureTrade('Long MES')).entryId!
+    await updateEntry(id, (d) => ({ ...d, label: 'Preserve this' }), ownStep ? { undoLabel: 'Name the trade' } : undefined)
+    expect(canUndoCapture(id)).toBe(false)
+    expect(await undoCapture(id)).toBe(false)
+    expect(getTrades().entries[id]!.data.label).toBe('Preserve this')
+    expect(api.trashEntry).not.toHaveBeenCalled()
+  })
+
+  it('protects an unrelated top step even if its label is identical', async () => {
+    const other = (await captureTrade('Long MES')).entryId!
+    const id = (await captureTrade('Short MNQ')).entryId!
+    await updateEntry(other, (d) => ({ ...d, label: 'Mine' }), { undoLabel: 'Log a trade with Q' })
+    const stack = getTrades().undo
+    expect(await undoCapture(id)).toBe(false)
+    expect(getTrades().undo).toBe(stack)
+    expect(getTrades().entries[other]!.data.label).toBe('Mine')
+  })
+
+  it('rejects undo when a manual edit was merged while Q was saving', async () => {
+    vi.mocked(api.createEntry).mockImplementationOnce(async ({ id, data }) => {
+      await Promise.resolve()
+      void updateEntry(id, (d) => ({ ...d, label: 'Typed during save' }))
+      return { entry: row(id, data) }
+    })
+    const id = (await captureTrade('Long MES')).entryId!
+    expect(getTrades().entries[id]!.data.label).toBe('Typed during save')
+    expect(await undoCapture(id)).toBe(false)
+    expect(api.trashEntry).not.toHaveBeenCalled()
+  })
+
+  it('reports a failed follow-up rollback and leaves the saved version in place', async () => {
+    const id = (await captureTrade('Long MES')).entryId!
+    await followupTrade(id, 'I saw a sweep')
+    const saved = getTrades().entries[id]
+    vi.mocked(api.saveEntry).mockRejectedValueOnce(new Error('disk full'))
+    expect(await undoCapture(id)).toBe(false)
+    expect(getTrades().entries[id]).toEqual(saved)
+    expect(canUndoCapture(id)).toBe(false)
+    expect(api.trashEntry).not.toHaveBeenCalled()
+  })
+
+  it('reports a failed journal undo without trying another step', async () => {
+    const id = (await captureTrade('Long MES')).entryId!
+    vi.mocked(api.trashEntry).mockRejectedValueOnce(new Error('disk full'))
+    expect(await undoCapture(id)).toBe(false)
+    expect(getTrades().entries[id]).toBeDefined()
+    expect(canUndoCapture(id)).toBe(false)
+  })
+})
+
+const { saveFrames } = await vi.importActual<{
+  saveFrames: (id: string, frames: readonly { role: 'before' | 'entry' | 'exit'; at: number; file: File }[]) => Promise<number>
+}>('../../../src/renderer/src/q/clip/saveFrames')
+
+describe('Replay pictures stay on the verified journal trade', () => {
+  const imported = { source: 'tradesyncer', contract: 'MNQH7', at: now, tIn: now - 90_000, tOut: now, trades: [] }
+  const frame = (role: 'entry' | 'before' | 'exit') => ({
+    at: role === 'before' ? now - 150_000 : role === 'entry' ? now - 90_000 : now,
+    role,
+    file: new File(['synthetic test frame'], 'test.jpeg', { type: 'image/jpeg' })
+  })
+  function setup() {
+    const entry = row(
+      'verified',
+      sanitizeEntryData({ kind: 'trade', draft: false, loggedAt: now, imported, rawText: 'My notes' }, now)
+    )
+    setTrades({ entries: { [entry.id]: entry } })
+    return entry
+  }
+  it('attaches all confirmed frames once in a single undoable change while preserving fills and the note', async () => {
+    const entry = setup()
+    const frames = [frame('before'), frame('entry'), frame('exit')]
+    expect(await saveFrames(entry.id, frames)).toBe(3)
+    expect(await saveFrames(entry.id, frames)).toBe(0)
+    expect(api.saveEntry).toHaveBeenCalledTimes(1)
+    expect(importImageFile).toHaveBeenCalledTimes(3)
+    const data = getTrades().entries[entry.id]!.data
+    expect(data.imported).toEqual(imported)
+    expect(data.rawText).toBe('My notes')
+    expect(data.shots.map((s) => s.role)).toEqual(['before', 'entry', 'exit'])
+    expect(data.shots[0]!.caption).toContain('08:34:50 CT')
+    expect(getTrades().undo).toHaveLength(1)
+    expect(api.createEntry).not.toHaveBeenCalled()
+  })
+  it('rejects stale entry times and images for a missing trade before creating attachments', async () => {
+    const entry = setup()
+    await expect(saveFrames(entry.id, [{ ...frame('before'), at: now }])).rejects.toThrow('fill times changed')
+    await expect(saveFrames('missing', [frame('entry')])).rejects.toThrow('imported trade')
+    expect(importImageFile).not.toHaveBeenCalled()
+    expect(api.saveEntry).not.toHaveBeenCalled()
+  })
+  it('refuses to attach a preview if a fill changes during image decoding', async () => {
+    const entry = setup()
+    const pending = saveFrames(entry.id, [frame('entry')])
+    setTrades({
+      entries: { [entry.id]: row(entry.id, { ...entry.data, imported: { ...entry.data.imported!, tIn: now - 95_000 } }) }
+    })
+    await expect(pending).rejects.toThrow('fill times changed')
+    expect(api.saveEntry).not.toHaveBeenCalled()
+  })
+})

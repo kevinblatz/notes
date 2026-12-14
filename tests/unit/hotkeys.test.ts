@@ -292,8 +292,9 @@ describe('hotkey preferences', () => {
     const all = Object.values(bindingsFromPreferences(DEFAULT_PREFERENCES)).map((b) => b.accelerator)
     expect(new Set(all).size).toBe(HOTKEY_IDS.length)
     for (const chrome of ['Control+Shift+N', 'Control+Shift+T', 'Control+Shift+R', 'Control+Shift+O']) expect(all).not.toContain(chrome)
-    // Eight in all: show/hide and the seven trading hotkeys, the trade box (Ctrl+Alt+J) among them.
-    expect(HOTKEY_IDS).toEqual(['toggle', 'quickNote', 'snapshot', 'risk', 'candleTimer', 'seeThrough', 'openLog', 'logTrade'])
+    // Nine in all, including the global Q launcher.
+    expect(HOTKEY_IDS).toEqual(['toggle', 'quickNote', 'snapshot', 'risk', 'candleTimer', 'seeThrough', 'openLog', 'logTrade', 'askQ'])
+    expect(DEFAULT_HOTKEYS.askQ).toEqual({ accelerator: 'Control+Alt+Q', enabled: true })
     expect(DEFAULT_HOTKEYS.logTrade).toEqual({ accelerator: 'Control+Alt+J', enabled: true })
     expect(DEFAULT_PREFERENCES).toMatchObject({ shortcutEnabled: true, candleTimer: false, candleMinutes: 5, candleChime: true, seeThroughOpacity: 0.7, riskInstrument: 'MES', riskCents: null, riskUnit: 'points' })
   })
