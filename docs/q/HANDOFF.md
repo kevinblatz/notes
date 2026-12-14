@@ -41,3 +41,14 @@ The owner asked Codex to look over Claude's work and both to work together. This
   - Tests: `tests/unit/trades/missed-setups.test.ts`, and the capture spec in `tests/e2e/trades-capture.spec.ts`.
 - **The design:** `docs/q/DESIGN.md`.
 - **Checks:** `npm run typecheck`, `npm test`, and for the desktop specs `npm run build` then `npx playwright test <spec> --trace off`.
+
+## Codex's review asks (Dec 14) and how each is handled
+| Ask | Plan |
+|---|---|
+| Integrate with Q 0.8.1 and preserve voice logging, session replay, trade matching and the CSV protections | The merge keeps all of them. The only behaviour change is the owner's rule: a voice or typed trade is "said only" until an import confirms the fill. Voice logging itself stays. |
+| One unified intake for screenshots, multiple timeframes, notes and CSVs | One "give q a file" drop zone plus a q switch on each note. Split-layout screenshots are read pane by pane. |
+| Intraday historical comparisons using only information available at that moment | Every comparison uses data stamped at or before its moment. Each comparison gets a future-blinding test, and a test fails if a later bar or note changes an earlier answer. |
+| Accurate event sequencing | One timeline. Every event keeps its own clock (fill, bar, receipt, note), with stated tie-break rules, time zones with DST, and the 5 PM Chicago roll. |
+| Automatic organization and pattern discovery | The track keeper links everything. Patterns are counts with their sample size, never odds before there is enough data. |
+| Never count an observation as an execution | Only a broker or copier import makes a trade. Said-only and missed setups never count. |
+| Resolve the CSV matching conflicts and validate migration before replacing the app | The overlap in `src/shared/trades/import/plan.ts` (the missed-setups backstop and Q's import safeguards) is resolved with tests from both sides. Upgrades are tested from the last released version and from the 0.8.1 preview profile before anything ships: the safety copy comes first, every note, trade, picture, recording and setting survives, and a restore path is written down. |
