@@ -2,12 +2,17 @@
  * Optional Q inference. Disabled until configured, fixed hosts, no redirects, no browser
  * cookies, no file references or action tools, no raw provider errors in the UI or logs.
  * The encrypted credential lives outside library/ so it never travels in a notes backup.
+ *
+ * No API key: Q runs on this PC with its built-in rules or a local Ollama model, and never asks
+ * for a key. The OpenAI path is kept behind a developer setting (`Q_CLOUD_SETTING=1` in the
+ * environment at start), off by default: while it is off, OpenAI is never offered, configured,
+ * called or asked for a key, and a provider saved as OpenAI earlier reads as the built-in one.
  */
 import { app, ipcMain, safeStorage } from 'electron'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { Q_CHANNEL, type QReply, type QRequest, type QStatus, type QResult } from '@shared/qAi'
+import { Q_CHANNEL, Q_CLOUD_SETTING, type QReply, type QRequest, type QStatus, type QResult } from '@shared/qAi'
 import type { WindowManager } from './windowManager'
 import { registerQSpeak } from './qSpeak'
 import { Q_SPEAK } from '@shared/qSpeak'
@@ -93,6 +98,18 @@ const localOrigin = 'http://127.0.0.1:11434'
 const disabled: Stored = { provider: 'off', model: '', encrypted: '' }
 export class QError extends Error {}
 
+/** The developer setting that allows OpenAI. Off unless the app was started with it: nobody is asked for a key. */
+export function cloudAllowed(): boolean {
+  return process.env[Q_CLOUD_SETTING] === '1'
+}
+
+/** The engine Q really uses: a provider saved as OpenAI earlier is the built-in one while the developer setting is off. */
+function inUse(config: Stored): Stored {
+  return config.provider === 'openai' && !cloudAllowed() ? { ...config, provider: 'off', model: '' } : config
+}
+
+const cloudOff = 'Q runs on this PC with no API key. Choose Built-in or a local Ollama model.'
+
 function readConfig(file: string): Stored {
   if (!existsSync(file)) return disabled
   try {
@@ -102,8 +119,10 @@ function readConfig(file: string): Stored {
   } // A damaged configuration must never select a provider.
 }
 
-function status(v: Stored): QStatus {
-  return { provider: v.provider, model: v.model, hasKey: !!v.encrypted, canTranscribe: v.provider === 'openai' && !!v.encrypted }
+function status(saved: Stored): QStatus {
+  const cloud = cloudAllowed()
+  const v = inUse(saved)
+  return { provider: v.provider, model: v.model, hasKey: cloud && !!v.encrypted, canTranscribe: cloud && v.provider === 'openai' && !!v.encrypted, cloud }
 }
 
 async function secureStore(): Promise<void> {
@@ -117,8 +136,9 @@ async function secureStore(): Promise<void> {
 
 async function configure(file: string, existing: Stored, payload: unknown): Promise<Stored> {
   const parsed = settings.safeParse(payload)
-  if (!parsed.success) throw new QError('Check the model name and API key format.')
+  if (!parsed.success) throw new QError(cloudAllowed() ? 'Check the model name and API key format.' : 'Check the model name.')
   const next = parsed.data
+  if (!cloudAllowed() && (next.provider === 'openai' || next.key)) throw new QError(cloudOff)
   if (next.provider !== 'off' && !next.model) throw new QError('Enter a model name.')
   if (next.provider === 'ollama' && /cloud/i.test(next.model)) throw new QError('Choose an installed local Ollama model.')
   let encrypted = next.forgetKey ? '' : existing.encrypted
@@ -134,6 +154,7 @@ async function configure(file: string, existing: Stored, payload: unknown): Prom
 }
 
 async function authorization(config: Stored): Promise<string> {
+  if (!cloudAllowed()) throw new QError(cloudOff)
   if (config.provider !== 'openai' || !config.encrypted) throw new QError('Enable OpenAI with an API key first.')
   await secureStore()
   try {
@@ -340,10 +361,12 @@ export function installQAi(windows: Pick<WindowManager, 'window' | 'isTrustedFra
     config = await configure(file, config, payload)
     return status(config)
   })
-  registerQSpeak(listen, async () =>
-    config.provider === 'openai' ? (await authorization(config)).slice('Bearer '.length) : null
-  )
-  listen(Q_CHANNEL.probe, () => probe(config))
-  listen(Q_CHANNEL.ask, (payload) => ask(config, payload))
-  listen(Q_CHANNEL.transcribe, (payload) => transcribe(config, payload))
+  registerQSpeak(listen, async () => {
+    // A voice chosen when it was offered says what to do instead, and never asks for a key.
+    if (!cloudAllowed()) throw new QError('That voice needed a paid cloud service. Choose George or an installed Windows voice under Voices.')
+    return config.provider === 'openai' ? (await authorization(config)).slice('Bearer '.length) : null
+  })
+  listen(Q_CHANNEL.probe, () => probe(inUse(config)))
+  listen(Q_CHANNEL.ask, (payload) => ask(inUse(config), payload))
+  listen(Q_CHANNEL.transcribe, (payload) => transcribe(inUse(config), payload))
 }

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Q_CHANNEL } from '@shared/qAi'
+import { Q_CHANNEL, Q_CLOUD_SETTING } from '@shared/qAi'
 import { installQAi } from '../../src/main/qAi'
 
 type Listener = (event: unknown, input?: unknown) => Promise<unknown>
@@ -47,10 +47,14 @@ beforeEach(() => {
   mocks.root = mkdtempSync(join(tmpdir(), 'q-providers-'))
   mocks.encrypted = true
   vi.stubGlobal('fetch', call.mockReset())
+  // The OpenAI path is kept behind the developer setting, off by default (no API key). These tests
+  // cover that path, so they run with the setting on; the default is checked in its own block below.
+  vi.stubEnv(Q_CLOUD_SETTING, '1')
   install()
 })
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
   rmSync(mocks.root, { recursive: true, force: true })
 })
 
@@ -82,7 +86,7 @@ describe('Q private inference', () => {
   it('keeps credentials outside the bridge and backups, forgets on request', async () => {
     expect(await invoke('configure', cloud)).toEqual({
       ok: true,
-      value: { provider: 'openai', model: cloud.model, canTranscribe: true, hasKey: true }
+      value: { provider: 'openai', model: cloud.model, canTranscribe: true, hasKey: true, cloud: true }
     })
     expect(readFileSync(config(), 'utf8')).not.toContain(mocks.key)
     install()
@@ -254,5 +258,40 @@ describe('Q private inference', () => {
     expect(JSON.stringify(await invoke('ask', ask))).not.toContain(mocks.key)
     call.mockRejectedValueOnce(new Error(mocks.key))
     expect(JSON.stringify(await invoke('ask', ask))).not.toContain(mocks.key)
+  })
+})
+
+describe('No API key: the developer setting off, as everyone has it', () => {
+  beforeEach(() => {
+    vi.stubEnv(Q_CLOUD_SETTING, '')
+    install()
+  })
+
+  it('offers no cloud engine and takes no key', async () => {
+    expect(await invoke('status')).toEqual({ ok: true, value: { provider: 'off', model: '', hasKey: false, canTranscribe: false, cloud: false } })
+    for (const settings of [cloud, { ...cloud, key: undefined }, { provider: 'off', model: '', key: mocks.key }, { ...local, key: mocks.key }]) {
+      expect(await invoke('configure', settings), JSON.stringify(settings)).toEqual({ ok: false, message: expect.stringContaining('no API key') })
+    }
+    expect(() => readFileSync(config(), 'utf8')).toThrow()
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('reads an OpenAI engine saved earlier as the built-in one, and never calls OpenAI', async () => {
+    writeFileSync(config(), JSON.stringify({ provider: 'openai', model: cloud.model, encrypted: Buffer.from('opaque bytes').toString('base64') }))
+    install()
+    expect(await invoke('status')).toEqual({ ok: true, value: { provider: 'off', model: '', hasKey: false, canTranscribe: false, cloud: false } })
+    expect(await invoke('ask', ask)).toMatchObject({ ok: false })
+    expect(await invoke('transcribe', recording)).toMatchObject({ ok: false, message: expect.stringContaining('no API key') })
+    expect(await invoke('probe')).toMatchObject({ ok: false })
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('still runs a local Ollama model, on this PC only', async () => {
+    expect(await invoke('configure', local)).toEqual({ ok: true, value: { provider: 'ollama', model: local.model, hasKey: false, canTranscribe: false, cloud: false } })
+    const reply = { text: 'Local answer', annotations: [] }
+    call.mockResolvedValueOnce(Response.json({ capabilities: ['completion', 'vision'] }))
+    call.mockResolvedValueOnce(Response.json({ message: { content: JSON.stringify(reply) } }))
+    expect(await invoke('ask', ask)).toEqual({ ok: true, value: reply })
+    for (const [url] of call.mock.calls) expect(String(url)).toMatch(/^http:\/\/127\.0\.0\.1:11434\//)
   })
 })

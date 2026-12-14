@@ -1,6 +1,6 @@
 ## Voice auditions
 
-These are OpenAI's public AI-generated voice previews, bundled locally so users can hear the available voices before selecting one or adding a key. New outputs can sound different from these recordings. Live synthesis uses `gpt-4o-mini-tts` and requires a configured OpenAI provider and explicit opt-in. Playback speed is adjusted locally.
+These are OpenAI's public AI-generated voice previews. Q has no API key, so the app lists them only under the developer setting `TRADING_NOTES_Q_OPENAI=1` (docs/Q.md, Development), off by default. New outputs can sound different from these recordings. Live synthesis uses `gpt-4o-mini-tts` and requires that setting, a configured OpenAI provider and explicit opt-in. Playback speed is adjusted locally.
 
 - [Onyx](https://cdn.openai.com/API/docs/audio/onyx.wav)
 - [Echo](https://cdn.openai.com/API/docs/audio/echo.wav)

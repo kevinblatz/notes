@@ -2,9 +2,9 @@
 
 A Windows notepad and trade journal that stays beside your chart. **Notes**, **Trades**, **News**
 and [**Q**](docs/Q.md) share one window. Your library is local. News reads public feeds, and
-Q opens external study links on request. The assistant works with no cloud account.
-Optional AI, transcription and speech can send prompts, attachments, selected context or audio to
-your chosen provider. Review the [Q privacy and backup notes](docs/Q.md) before connecting one.
+Q opens external study links on request. Q needs no account and no API key, and never asks for
+one: it runs on your PC with its built-in rules, the chart reader and candle checks, and an
+optional free local model (Ollama). See the [Q guide](docs/Q.md) for privacy and backups.
 
 ## Review a trade in 0.8.1
 
@@ -366,7 +366,7 @@ Nothing keeps moving afterwards: each effect stops by itself within about half a
 
 The **Trades** tab (**Ctrl + 2**) is
 your journal, built around the trading day: a month of days with what each one made, a day with
-its trades in order, and a page for each trade. See the Q guide before enabling cloud reviews.
+its trades in order, and a page for each trade.
 
 **Logging a day (about a minute)**
 

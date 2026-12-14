@@ -59,7 +59,7 @@ function Toggle({ name, label, detail, disabled }: { name: ToggleKey; label: str
   )
 }
 
-function Reminders() {
+function Reminders({ cloud }: { cloud: boolean }) {
   const prefs = useQ((s) => s.prefs)
   const disabled = !prefs.active
   return (
@@ -98,7 +98,11 @@ function Reminders() {
           name="spoken"
           label="Read reminders aloud"
           disabled={disabled}
-          detail="Enable a voice under Voice first. A cloud voice sends reminder text to OpenAI and incurs API costs."
+          detail={
+            cloud
+              ? 'Enable a voice under Voice first. A cloud voice sends reminder text to OpenAI and incurs API costs.'
+              : 'Enable a voice under Voice first. George and installed Windows voices read reminders on this PC.'
+          }
         />
       </section>
       <section className="qs-card">
@@ -402,7 +406,7 @@ function Memory() {
         <h3>Local backup</h3>
         <p>
           The JSON file contains saved items, reminders, Q preferences and chat text, including trade details shared in chat. It
-          excludes images, the Trades database and stored API keys. Restore merges saved items and recent chats while keeping your
+          excludes images and the Trades database. Restore merges saved items and recent chats while keeping your
           current settings.
         </p>
         <div className="qs-row">
@@ -463,25 +467,28 @@ export default function QSettings({ status, onChange, onBack }: Props) {
           <div className="qs-card">
             <QProvider onChange={onChange} />
           </div>
-          <section className="qs-card">
-            <h3>
-              <ShieldCheck size={18} /> OpenAI context
-            </h3>
-            <p>
-              These choices apply to OpenAI questions. Q can use local context with built-in tools and Ollama. Your prompt, recent
-              messages with this model, attached charts and any tape summary go to the engine you choose.
-            </p>
-            <Toggle
-              name="cloudStats"
-              label="Include journal statistics"
-              detail="Share selected performance summaries and trade context with OpenAI."
-            />
-            <Toggle
-              name="cloudMemory"
-              label="Include saved memory"
-              detail="Share relevant rules, preferences, references and your review plan with OpenAI."
-            />
-          </section>
+          {/* Only under the developer setting: with no API key there is no cloud to share context with. */}
+          {status.cloud && (
+            <section className="qs-card">
+              <h3>
+                <ShieldCheck size={18} /> OpenAI context
+              </h3>
+              <p>
+                These choices apply to OpenAI questions. Q can use local context with built-in tools and Ollama. Your prompt, recent
+                messages with this model, attached charts and any tape summary go to the engine you choose.
+              </p>
+              <Toggle
+                name="cloudStats"
+                label="Include journal statistics"
+                detail="Share selected performance summaries and trade context with OpenAI."
+              />
+              <Toggle
+                name="cloudMemory"
+                label="Include saved memory"
+                detail="Share relevant rules, preferences, references and your review plan with OpenAI."
+              />
+            </section>
+          )}
         </>
       )}
       {section === 'voice' && (
@@ -515,7 +522,7 @@ export default function QSettings({ status, onChange, onBack }: Props) {
         </div>
       )}
       {section === 'memory' && <Memory />}
-      {section === 'reminders' && <Reminders />}
+      {section === 'reminders' && <Reminders cloud={status.cloud} />}
     </section>
   )
 }

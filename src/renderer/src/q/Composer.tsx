@@ -149,8 +149,9 @@ function useRecording(status: QStatus) {
     if (!status.canTranscribe) {
       focus()
       patch({
-        warning:
-          'Press Win + H to dictate into the box with Windows. For built-in mic recording, select OpenAI under Settings → AI.'
+        warning: status.cloud
+          ? 'Press Win + H to dictate into the box with Windows. For built-in mic recording, select OpenAI under Settings → AI.'
+          : 'Use the mic button: Q transcribes on this PC. Win + H also dictates into the box with Windows.'
       })
       return
     }

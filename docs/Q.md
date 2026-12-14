@@ -11,7 +11,7 @@ Save your read of a trade while it’s fresh. Bring in the numbers from Tradesyn
 3. Export **Orders history** from Tradesyncer. In **Q → Log → Import CSV**, check each proposed match before approving. Q uses the fill times to find overlapping video.
 4. Open the [saved trade in Trades](LAB.md#review-a-saved-trade) for pictures, notes, **Trade check-in**, **Watch replay** and **Similar setups**. Mark a pre-entry chart **Before** to include it in automatic comparisons. Use **Get charts from replay** to select pictures around an imported fill. **Add context with Q** lets you type or dictate what you saw. **Add video** links an existing local video. Q leaves that file in place and plays it without automatically cutting it.
 
-Q and Session replay default to **Chicago time (CT)**. Times you dictate for Trades use your profile clock. Check **Journal setup → You → My clock** if they differ. The [Trading lab guide](LAB.md) covers recording, [retention and cleanup](LAB.md#storage-and-cleanup), setup comparisons, What if and Behavior. These features work without an AI key.
+Q and Session replay default to **Chicago time (CT)**. Times you dictate for Trades use your profile clock. Check **Journal setup → You → My clock** if they differ. The [Trading lab guide](LAB.md) covers recording, [retention and cleanup](LAB.md#storage-and-cleanup), setup comparisons, What if and Behavior. Q needs no account and no API key, and never asks for one.
 
 ## Open it
 
@@ -34,8 +34,8 @@ Click the **Q** tab, use either shortcut above or launch **Q - Trading Notes**. 
 | “Log a trade. I sat out the London long.” | Kept as a missed setup (“Didn’t take it”), never as a trade. No import gives it a trade’s numbers. |
 | “Log a trade.” | Q asks for the market, direction and setup. With listening on open enabled, it opens the mic once more for the details. |
 | “My stop was below the London low.” | When Q is waiting for a trade detail, a clear answer can append to the same trade. Use the mic again or type in **Add to trade**. |
-| “Have I taken this setup before?” or “Teach me rejection blocks.” | Q treats questions as conversation. With OpenAI selected, check the transcript and press **Ask** to send it. |
-| “Review my chart.” | Q tries to capture the supported TradingView window. A page-only image can go straight to local Ollama. Full-window captures and OpenAI requests wait for review. Image analysis requires a vision model. |
+| “Have I taken this setup before?” or “Teach me rejection blocks.” | Q treats questions as conversation and answers from your own journal and its lessons, on this PC. |
+| “Review my chart.” | Q tries to capture the supported TradingView window. A page-only image can go straight to a local Ollama model. Full-window captures wait for review. Image analysis needs a local vision model; without one, use the chart reader and **Check candle CSV**. |
 
 ![Trading Notes showing a sample MES note, follow-up and Undo](q/tradelog.png)
 
@@ -88,11 +88,9 @@ A good first comparison is [the failure to hold above a high](https://innercircl
 
 **Local dictation** uses the bundled English Whisper model on the CPU. It needs no API key, network or Ollama. Q processes microphone audio in memory on your PC without saving a recording or falling back to cloud transcription. Text can persist in Q chat and the journal. If the mic is unavailable, check Windows microphone access for desktop apps. If Q reports a missing runtime, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe) and restart Trading Notes. **Win + H** uses Windows dictation and its own privacy settings.
 
-**Cloud dictation** is separate. With OpenAI configured, **+ → Dictate via OpenAI** starts a recording. Choosing **Transcribe** or pressing **Ctrl + M** during that recording sends the audio to OpenAI. At 90 seconds the clip stays in memory until you choose Transcribe or discard it. Review the returned text before submitting. API charges are separate from ChatGPT.
+**Spoken replies** start muted. Open **Voices** to preview George, an original British Kokoro voice, or choose an installed Windows voice. Windows voices speak on this PC. George's live speech needs a [local Kokoro service](../src/renderer/src/q/voice/samples/README.md) on this PC.
 
-**Spoken replies** start muted. Open **Voices** to preview six recordings locally without selecting one. Installed Windows voices need no Q API key. George is an original British Kokoro voice, with live speech requiring a [local Kokoro service](../src/renderer/src/q/voice/samples/README.md). The other five previews are OpenAI voices. Live cloud speech requires a configured OpenAI key and sends reply text for synthesis, including replies to local journal saves.
-
-Open **Q settings → AI** for open-ended conversation. The built-in option handles logging, reminders, local statistics, rule-based analysis and study links. It cannot interpret a picture. Choose a compatible installed local Ollama model or configure OpenAI and a supported model. Image understanding needs vision capability. Updates and model access are separate from ChatGPT. Your ChatGPT history, subscription and memories do not transfer.
+**No API key.** Q has no cloud AI. Open **Q settings → AI** to choose **Built-in** or **Ollama**. Built-in handles logging, reminders, your own statistics, rule-based analysis, the chart reader, the candle and tick checks, and study links; it cannot interpret a picture. Ollama runs a free model on this PC for open-ended conversation and, with a vision model, screenshot review. Nothing here costs money per use.
 
 ## Optional local AI setup
 
@@ -101,7 +99,7 @@ For on-device chat and, on suitable hardware, screenshot review, use the install
 1. Open Trading Notes once to create your library. Save your work, right-click the system tray icon and choose **Quit**. Closing the window leaves the app running.
 2. Launch **Q - Local AI Setup**. It checks CPU, RAM, graphics, dedicated video memory, free disk space and installed Ollama models. Review its recommendation. Press **Enter** to continue or **Q** to cancel.
 3. Setup uses WinGet to install Ollama for the current user when needed, then downloads the selected model if missing. Allow about 2 GB for the Ollama download plus the model below. Downloads require internet access. If WinGet fails, use the [official Windows installer](https://ollama.com/download/windows), open Ollama and rerun setup.
-4. Setup tests a sample request locally, including a test image for 4B. It sends no journal data. After a successful test, setup backs up existing provider settings beside `q-provider.json` before switching Q to Ollama. This backup retains any saved encrypted key. A successful color test cannot establish chart accuracy. Keep Ollama running on `127.0.0.1:11434` and reopen **Q - Trading Notes**. You can switch back under **Q settings → AI**.
+4. Setup tests a sample request locally, including a test image for 4B. It sends no journal data. After a successful test, setup backs up existing provider settings beside `q-provider.json` before switching Q to Ollama. A successful color test cannot establish chart accuracy. Keep Ollama running on `127.0.0.1:11434` and reopen **Q - Trading Notes**. You can switch back under **Q settings → AI**.
 
 The helper uses the following estimates for a fresh installation on Windows 10 22H2 or newer. It prefers 4B when possible. Speed varies with hardware and other open apps.
 
@@ -116,9 +114,9 @@ Setup checks the model drive, including a custom `OLLAMA_MODELS` location. A new
 
 Lab decisions, chart frames, check-ins, saved prices and video use separate storage. Back up the recording folder and original linked videos separately. Follow the [Lab backup steps](LAB.md#data-and-backup).
 
-A cloud question sends the prompt, attachments, any attached analysis summary, recent messages with the same provider and model, and enabled context. Sharing journal statistics and saved memory with OpenAI starts off. Enable either switch under AI when you want that context included. The Stats tab always works locally. Review drafts can include raw trade notes, even with statistics disabled. Speech and transcription have separate data flows. API keys use operating-system protected storage. Never put keys in notes or chat.
+Q sends nothing you write to a cloud service. With Ollama, questions, context and attached charts go to the model on this PC at `127.0.0.1:11434`, and nowhere else. The Stats tab always works locally. Review drafts can include raw trade notes.
 
-The Trades library retains journal entries and attached trade photos. Q keeps the latest 400 chat messages as text locally, and up to two recent chart replies in session memory. Saved rules and references persist separately from chat. **Memory → Export JSON** backs up Q text, saved items, settings and reminder history. Restore merges items and chat history while retaining current settings. The file is sensitive plain text. It excludes the trading database, photos, study notes, voice settings and keys. Keep an additional full copy of your closed app profile and original exports.
+The Trades library retains journal entries and attached trade photos. Q keeps the latest 400 chat messages as text locally, and up to two recent chart replies in session memory. Saved rules and references persist separately from chat. **Memory → Export JSON** backs up Q text, saved items, settings and reminder history. Restore merges items and chat history while retaining current settings. The file is sensitive plain text. It excludes the trading database, photos, study notes and voice settings. Keep an additional full copy of your closed app profile and original exports.
 
 ## Development
 
@@ -127,3 +125,5 @@ Use Windows x64 with Node.js 22 or newer, Go 1.23 or newer and `curl.exe`. From 
 [`q-prepare.cjs`](../scripts/q-prepare.cjs) tests and builds the Go setup helper. [`q-dictation.cjs`](../scripts/q-dictation.cjs) verifies SHA-256 hashes for the whisper.cpp 1.9.2 Windows CPU binaries and the roughly 190 MB `ggml-small.en-q5_1.bin` model. Keep generated files under `resources/q-local` and `resources/q-dictation` out of source control.
 
 In `tools/q-local`, run `go test ./...` for helper tests or `go run . --check` on Windows for a hardware recommendation without installing software or changing provider settings. The regular setup helper targets the packaged app’s profile. Development uses a separate profile.
+
+**The OpenAI code path is a developer setting, off by default.** Q never offers, configures, calls or asks a key for OpenAI unless the app was started with the environment variable `TRADING_NOTES_Q_OPENAI=1` (`Q_CLOUD_SETTING` in [`src/shared/qAi.ts`](../src/shared/qAi.ts)). Nothing in the app turns it on. While it is off, an engine saved as OpenAI earlier reads as Built-in, and the five OpenAI voice previews are not listed. The setting exists only so the code and its tests stay checkable; it is not for daily use.

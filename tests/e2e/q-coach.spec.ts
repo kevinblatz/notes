@@ -69,6 +69,46 @@ test('Q logs typed instructions in the journal and Undo removes only the latest 
   removeDataDir(dataDir)
 })
 
+test('Q never asks for an API key: no cloud engine, key field or cloud voice unless the developer setting is on', async () => {
+  const { page, quit, dataDir } = await launch({ args: ['--q'], size: { width: 760, height: 900 } })
+  const root = page.getByTestId('q-root')
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await expect(root.getByTitle('AI and privacy')).toContainText('Local')
+  await root.getByTitle('AI and privacy').click()
+  const engines = root.getByRole('group', { name: 'AI connection' })
+  await expect(engines.getByRole('button')).toHaveText(['Built-in', 'Ollama'])
+  await expect(root.locator('.q-settings')).toContainText('no account and no API key')
+  await expect(root.locator('.q-settings')).not.toContainText(/openai/i)
+  await expect(root.locator('input[type=password]')).toHaveCount(0)
+  // The built-in engine and a local Ollama model are all there is: choosing Ollama asks for a model name, never a key.
+  await engines.getByRole('button', { name: 'Ollama', exact: true }).click()
+  await expect(root.getByLabel('Model name')).toHaveValue('gemma3:4b')
+  await expect(root.locator('input[type=password]')).toHaveCount(0)
+  await root.getByRole('button', { name: 'Voice', exact: true }).click()
+  await expect(root.locator('.qv-play')).toHaveCount(1)
+  await expect(root.getByRole('button', { name: 'Preview George' })).toBeVisible()
+  await expect(root.locator('.q-voices')).not.toContainText(/openai/i)
+  // Asked directly, the app's own bridge refuses OpenAI and any key.
+  const refused = await page.evaluate(async () => {
+    const bridge = (window as unknown as { qAi: { configure: (settings: unknown) => Promise<unknown> } }).qAi
+    const results: string[] = []
+    for (const settings of [{ provider: 'openai', model: 'gpt-4.1-mini' }, { provider: 'off', model: '', key: 'sk-' + 'x'.repeat(20) }]) {
+      try {
+        await bridge.configure(settings)
+        results.push('saved')
+      } catch (error) {
+        results.push(String((error as Error).message))
+      }
+    }
+    return results
+  })
+  expect(refused).toEqual([expect.stringContaining('no API key'), expect.stringContaining('no API key')])
+  expect(errors).toEqual([])
+  await quit()
+  removeDataDir(dataDir)
+})
+
 test('Q remembers whether to listen on open independently of the reply voice', async () => {
   const { page, quit, dataDir } = await launch({ args: ['--q'], size: { width: 760, height: 900 } })
   const root = page.getByTestId('q-root')
@@ -92,7 +132,9 @@ test('Q remembers whether to listen on open independently of the reply voice', a
 })
 
 test('Q auditions play locally, history opens and Classroom pauses for the learner', async () => {
-  const { page, quit, dataDir } = await launch({ args: ['--q'], size: { width: 760, height: 900 } })
+  // The five OpenAI voices are offered only under the developer setting (no API key otherwise):
+  // this test plays all six bundled auditions, so it starts the app with that setting on.
+  const { page, quit, dataDir } = await launch({ args: ['--q'], size: { width: 760, height: 900 }, env: { TRADING_NOTES_Q_OPENAI: '1' } })
   const root = page.getByTestId('q-root')
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))

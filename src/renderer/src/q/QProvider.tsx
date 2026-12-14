@@ -5,7 +5,7 @@ import './provider.css'
 
 export type { QReply, QStatus, QAnnotation } from '@shared/qAi'
 
-const empty: QStatus = { provider: 'off', model: '', canTranscribe: false, hasKey: false }
+const empty: QStatus = { provider: 'off', model: '', canTranscribe: false, hasKey: false, cloud: false }
 const choices: Record<QEngine, { label: string; model: string }> = {
   off: { label: 'Built-in', model: '' },
   ollama: { label: 'Ollama', model: 'gemma3:4b' },
@@ -136,7 +136,8 @@ export function QProvider({ onChange }: { onChange: (status: QStatus) => void })
         </span>
       </div>
       <div className="qp-options" role="group" aria-label="AI connection">
-        {(Object.keys(choices) as QEngine[]).map((id) => (
+        {/* No API key: OpenAI is offered only under the developer setting (shared/qAi.ts Q_CLOUD_SETTING). */}
+        {(Object.keys(choices) as QEngine[]).filter((id) => id !== 'openai' || saved.cloud).map((id) => (
           <button key={id} type="button" aria-pressed={provider === id} disabled={busy} onClick={() => choose(id)}>
             {choices[id].label}
           </button>
@@ -144,8 +145,9 @@ export function QProvider({ onChange }: { onChange: (status: QStatus) => void })
       </div>
       {provider === 'off' && (
         <p>
-          Voice logs, stats and lessons work on this PC without a key. For local conversation, open Q - Local AI Setup from the
-          Windows Start menu after installing Trading Notes.
+          Q runs on this PC with no account and no API key: logging, stats, the chart reader, candle and tick checks, and lessons.
+          For local conversation and screenshot review, open Q - Local AI Setup from the Windows Start menu after installing
+          Trading Notes. It installs Ollama and a free model on this PC.
         </p>
       )}
       {provider === 'ollama' && (

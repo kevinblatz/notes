@@ -14,6 +14,7 @@ export function VoicePicker({ status }: { status?: QStatus | null }) {
   const [locals, setLocals] = useState(installed)
   const [device, setDevice] = useState(prefs.local ?? '')
   const [cloud, setCloud] = useState(false)
+  const [allowed, setAllowed] = useState(false)
   const { playing, problem } = useSyncExternalStore(observeAudio, audioState)
   useEffect(() => {
     const sync = () => setLocals(installed())
@@ -30,7 +31,10 @@ export function VoicePicker({ status }: { status?: QStatus | null }) {
     const sync = () =>
       void getStatus()
         .then((s) => {
-          if (active) setCloud(s.provider === 'openai' && s.hasKey)
+          if (active) {
+            setCloud(s.provider === 'openai' && s.hasKey)
+            setAllowed(s.cloud)
+          }
         })
         .catch(() => {})
     sync()
@@ -40,7 +44,10 @@ export function VoicePicker({ status }: { status?: QStatus | null }) {
       clearInterval(timer)
     }
   }, [status])
-  const ready = status ? status.provider === 'openai' && status.hasKey : cloud
+  // No API key: the OpenAI voices are offered only under the developer setting (shared/qAi.ts Q_CLOUD_SETTING).
+  const cloudOffered = status ? status.cloud : allowed
+  const voices = Q_VOICES.filter((id) => id === 'bm_george' || cloudOffered)
+  const ready = cloudOffered && (status ? status.provider === 'openai' && status.hasKey : cloud)
   const useCloud = !!prefs.voice && prefs.voice !== 'bm_george'
   const deviceReady = locals.some((v) => v.voiceURI === device)
   const canPlay = prefs.local ? locals.some((v) => v.voiceURI === prefs.local) : useCloud ? ready : prefs.voice === 'bm_george'
@@ -59,9 +66,12 @@ export function VoicePicker({ status }: { status?: QStatus | null }) {
           <span>{prefs.enabled && canPlay ? 'Speech on' : 'Muted'}</span>
         )}
       </div>
-      <p>Listen before choosing. These AI voice samples play offline. Live delivery may vary.</p>
+      <p>
+        Listen before choosing. {voices.length === 1 ? 'The sample plays' : 'These AI voice samples play'} offline. Live delivery may
+        vary.{cloudOffered ? '' : ' Installed Windows voices speak on this PC too.'}
+      </p>
       <div className="qv-grid">
-        {Q_VOICES.map((id) => {
+        {voices.map((id) => {
           const clip = clips[id]
           return (
             <div key={id} className="qv-card" data-active={prefs.voice === id}>
@@ -138,7 +148,7 @@ export function VoicePicker({ status }: { status?: QStatus | null }) {
         />
         <span>{prefs.rate.toFixed(2)}×</span>
       </label>
-      {useCloud && (
+      {useCloud && cloudOffered && (
         <label className="qv-style">
           <input type="checkbox" checked={prefs.composed} onChange={(e) => update({ composed: e.target.checked })} />
           British · composed delivery for live replies
@@ -146,9 +156,11 @@ export function VoicePicker({ status }: { status?: QStatus | null }) {
       )}
       <p>
         {useCloud
-          ? ready
-            ? 'Enabling speech sends reply and reminder text to OpenAI for paid speech generation.'
-            : 'Save an OpenAI key and choose OpenAI above to use this voice. Speech sends text to OpenAI and incurs API costs.'
+          ? !cloudOffered
+            ? 'That voice needed a paid cloud service, which Q does not use. Choose George or an installed Windows voice.'
+            : ready
+              ? 'Enabling speech sends reply and reminder text to OpenAI for paid speech generation.'
+              : 'Save an OpenAI key and choose OpenAI above to use this voice. Speech sends text to OpenAI and incurs API costs.'
           : prefs.voice === 'bm_george'
             ? 'George requires Kokoro-FastAPI running locally with bm_george on port 8880. Spoken text goes to this local service.'
             : prefs.local

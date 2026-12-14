@@ -718,7 +718,10 @@ test('Settings discloses which features can send data online', async () => {
   await page.keyboard.press('Control+,')
   const line = page.getByTestId('settings-privacy')
   await expect(line).toContainText('Your journal is stored on this computer.')
-  await expect(line).toContainText('Q’s optional cloud features send your request and included context, images or audio to OpenAI.')
+  await expect(line).toContainText('Q needs no account and no API key: it works on this computer, and its optional local AI (Ollama) runs here too.')
+  // No API key: nothing in Settings points to a cloud AI service.
+  await expect(line).not.toContainText('OpenAI')
+  await expect(page.getByTestId('settings')).not.toContainText(/openai/i)
   await expect(line).toContainText('The News tab reads public headlines, the economic calendar and delayed prices.')
   await expect(line).toContainText(/Version \d+\.\d+\.\d+\./)
   // It used to say "no network", which stopped being true when the News tab came.
