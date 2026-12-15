@@ -6,6 +6,7 @@ import { appendFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, desktopCapturer, dialog, nativeImage, powerMonitor, screen, session } from 'electron'
 import { ctParts } from '@shared/bias/clock'
+import { HALFWAY_TEXT } from '@shared/upgrade'
 import { bindingsFromPreferences, HOTKEY_IDS, type HotkeyId } from '@shared/hotkeys'
 import type { WindowGeometry } from '@shared/pageCrop'
 import type { Preferences, SessionInfo } from '@shared/types'
@@ -21,7 +22,7 @@ import { CandleClock } from './candleClock'
 import { HotkeyController } from './hotkeys'
 import { foregroundStatus } from './foreground'
 import { registerIpc } from './ipc'
-import { installQAi } from './qAi'
+import { cloudAllowed, installQAi } from './qAi'
 import { installQReplay } from './qReplay'
 import { installTradeVideos } from './qTradeVideo'
 import { installQShell } from './qShell'
@@ -29,7 +30,9 @@ import { handleAttachmentRequests, registerAttachmentScheme } from './protocol'
 import { ShortcutManager } from './shortcut'
 import { captureChart, type CaptureResult, type GetSources, type ReadGeometry } from './snapshot'
 import { Library } from './store/library'
+import { countMissingPictures, markClosed, prepareProfile, restoreHalfDone, startedWithoutCopy, type StartReport } from './store/upgradeCopy'
 import { TrayController } from './tray'
+import { installUpgrade } from './upgrade'
 import { lookUpWindowGeometry, windowGeometryStatus } from './windowGeometry'
 import { WindowManager, type ShowMode } from './windowManager'
 
@@ -87,7 +90,73 @@ async function main(): Promise<void> {
   // Staying in the tray with no visible window is the normal resting state.
   app.on('window-all-closed', () => undefined)
 
+  // Before anything writes, before the notes database opens and before Chromium opens the page's
+  // storage: finish a restore asked for in the last run, and when this version starts here for the
+  // first time, copy everything of his first (store/upgradeCopy.ts). A few seconds at most, once.
+  const profile = app.getPath('userData')
+  let startReport: StartReport
+  try {
+    startReport = prepareProfile({ profile, version: app.getVersion(), now: Date.now() })
+  } catch (error) {
+    startReport = {
+      atStart: { state: 'failed', from: null, to: app.getVersion(), error: error instanceof Error ? error.message : String(error) },
+      restore: null,
+      halfway: restoreHalfDone(profile)
+    }
+  }
+
   await app.whenReady()
+
+  // A restore stopped halfway and could not be put back yet: part of the profile is the copy's and
+  // part his. Nothing opens it, so nothing he writes can land in files the next start puts back;
+  // that start (Try again) puts everything back first.
+  if (startReport.halfway) {
+    if (isTest) {
+      console.error(`[trading-notes] ${HALFWAY_TEXT.message} ${startReport.restore?.ok === false ? startReport.restore.error : ''}`)
+      app.exit(3)
+      return
+    }
+    const answer = dialog.showMessageBoxSync({
+      type: 'error',
+      buttons: ['Try again', 'Quit'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+      title: 'Trading Notes',
+      message: HALFWAY_TEXT.message,
+      detail: `${startReport.restore?.ok === false ? `${startReport.restore.error}\n\n` : ''}${HALFWAY_TEXT.detail}`
+    })
+    // Started again as he would start it, with the window up.
+    if (answer === 0) app.relaunch({ args: process.argv.slice(1).filter((arg) => arg !== '--hidden' && arg !== AUTOSTART_ARG && arg !== '--q') })
+    app.exit(0)
+    return
+  }
+
+  // No copy and no change yet: he decides. Under test the start goes on, and Settings says so.
+  if (startReport.atStart.state === 'failed') {
+    if (!isTest) {
+      const answer = dialog.showMessageBoxSync({
+        type: 'warning',
+        buttons: ['Quit', 'Start without the copy'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+        title: 'Trading Notes',
+        message: `Trading Notes could not make its safety copy before starting version ${app.getVersion()}.`,
+        detail: `${startReport.atStart.error}\n\nNothing has been changed yet. Quit, make some room or check the notes folder, and start again. Or start now: the copy is tried again at the next start.`
+      })
+      if (answer === 0) {
+        app.exit(0)
+        return
+      }
+    }
+    // Written down, so the copy the next start makes says it came after this version ran.
+    try {
+      startedWithoutCopy(profile, app.getVersion(), startReport.atStart.from, Date.now())
+    } catch {
+      // Then the next start copies as if this version had not run.
+    }
+  }
 
   try {
     library = new Library(join(app.getPath('userData'), 'library'))
@@ -105,7 +174,16 @@ async function main(): Promise<void> {
   // (the pointer left it, it lost the keyboard), each of which looks up a setting. On a slow
   // machine one of them came after the database had closed: an error nothing caught, whose
   // error box nobody saw, and the app never ended.
-  app.on('quit', () => lib.close())
+  app.on('quit', () => {
+    lib.close()
+    // Its size and time as closed, so the next start can tell an older version wrote it in between
+    // (he went back to 0.8.1, then forward again) and copy everything first (store/upgradeCopy.ts).
+    try {
+      markClosed(profile, app.getVersion(), startReport)
+    } catch {
+      // Then the next start only copies for a new version, as before.
+    }
+  })
 
   // Work out whether the last run ended cleanly, then mark this run as in progress.
   const stored = lib.getSession()
@@ -114,7 +192,17 @@ async function main(): Promise<void> {
     openNoteId: openNote && openNote.deletedAt === null ? openNote.id : null,
     recoveredFromUncleanExit: !stored.cleanExit
   }
-  lib.setSession({ cleanExit: false, openNoteId: sessionInfo.openNoteId })
+  // This version's name in the session row: an older version's start drops it, which is how the
+  // next start of this one sees that another version used the notes (store/upgradeCopy.ts).
+  lib.setSession({ cleanExit: false, openNoteId: sessionInfo.openNoteId, writer: app.getVersion() })
+  // Trades he only told Q that an older version (0.8.1) saved without their said-only mark get it
+  // back before the window loads (store/db.ts restoreSaidMarks).
+  let remarked = 0
+  try {
+    remarked = lib.db.restoreSaidMarks()
+  } catch {
+    // Tried again at the next start: the marks are kept beside the trades until then.
+  }
   try {
     lib.collectGarbage()
   } catch {
@@ -163,8 +251,12 @@ async function main(): Promise<void> {
   } = { failSaves: false, quitChoice: 'ask', clockOffsetMs: 0, desktopSources: null, captureError: null, windowGeometry: null, lastWindowThumbnailSize: null, biasResponses: null, biasAsked: [] }
   const now = (): number => Date.now() + testHooks.clockOffsetMs
 
-  const quit = async (): Promise<void> => {
-    if (quitInProgress) return
+  /**
+   * Quit, or with `restart` quit and start again (a restore is done at the next start; under test
+   * there is no new start, the test starts the app itself). False when he chose to keep editing.
+   */
+  const quit = async (options: { restart?: boolean } = {}): Promise<boolean> => {
+    if (quitInProgress) return true
     quitInProgress = true
     // Give the window a moment to write the edit in progress.
     const outcome = (await windows?.requestFlush(2500)) ?? 'unavailable'
@@ -189,7 +281,7 @@ async function main(): Promise<void> {
       }
       if (choice === 'keep') {
         quitInProgress = false
-        return
+        return false
       }
     }
     try {
@@ -207,6 +299,8 @@ async function main(): Promise<void> {
     banner?.dispose()
     tray?.destroy()
     quitConfirmed = true
+    // Started again as he would start it, with the window up: not hidden, not from sign-in.
+    if (options.restart && !isTest) app.relaunch({ args: process.argv.slice(1).filter((arg) => arg !== '--hidden' && arg !== AUTOSTART_ARG && arg !== '--q') })
     app.quit()
     // Everything is written (the database closes when "quit" comes). If a window or a helper
     // process still keeps the app from ending (seen now and then on a slow Windows machine), end
@@ -215,6 +309,7 @@ async function main(): Promise<void> {
     // (libuv then has nothing it waits on), which is how a quit was still seen hanging after 45 s.
     // Electron ends the process on quit whatever timers are pending, so this one never delays it.
     setTimeout(() => app.exit(0), 5000)
+    return true
   }
 
   const blocked = isTest ? new Set((process.env.TRADING_NOTES_TEST_BLOCKED_SHORTCUTS ?? '').split(',').filter(Boolean)) : new Set<string>()
@@ -384,6 +479,16 @@ async function main(): Promise<void> {
   // Kept up to date by the window, so that it can be read at a moment when there is no time to ask.
   let unsavedInWindow = false
   installQAi(manager)
+  installUpgrade(manager, {
+    profile,
+    version: app.getVersion(),
+    report: startReport,
+    cloudAllowed,
+    restart: () => quit({ restart: true }),
+    now,
+    missingPictures: () => countMissingPictures(lib),
+    remarked
+  })
   const purgeVideoLinks = installTradeVideos(manager, lib)
   const replay = installQReplay(manager, (active) => tray?.setRecording(active))
   const q = installQShell(manager, appIcon, () => capture(true), () => {
@@ -446,6 +551,9 @@ async function main(): Promise<void> {
     try {
       if (!unsavedInWindow) lib.setSession({ cleanExit: true })
       lib.db.checkpoint()
+      // No "quit" comes when Windows ends the session: how the notes were left is noted here, as
+      // at a quit, so the next start sees at a glance whether another version used them since.
+      markClosed(profile, app.getVersion(), startReport)
     } catch {
       // Nothing more can be done this late.
     }
@@ -533,6 +641,8 @@ async function main(): Promise<void> {
       tray,
       testHooks,
       quit,
+      /** What the upgrade copy and a restore did at this start. */
+      startReport,
       /** One turn of the News tab's background refresh (its timer does not run under test). */
       newsTick: () => bias.tick(),
       /** Move the app's clock to `ms` (the hotkeys, the session log and the candle timer follow). */

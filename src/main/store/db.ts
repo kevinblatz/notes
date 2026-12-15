@@ -25,8 +25,9 @@ import {
 import { insertNote, normalizeLayout, removeNote, restoreAt, trashOriginOf } from '@shared/layout'
 import { setQ, type QMark } from '@shared/qSwitch'
 import { defaultJournalConfig, withNewWords, WORD_LISTS_VERSION } from '@shared/trades/defaults'
+import { isSaidOnly } from '@shared/trades/math'
 import { entryAttachmentIds, isEmptyEntry, isRowId, MAX_ACCOUNTS, sanitizeEntryData, sanitizeJournalConfig } from '@shared/trades/sanitize'
-import type { Account, AccountGroup, CreateEntryInput, Entry, EntryData, JournalConfig, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
+import type { Account, AccountGroup, CreateEntryInput, Entry, EntryData, JournalConfig, SaidMark, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
 import type {
   AttachmentMeta,
   BoardLayout,
@@ -193,6 +194,19 @@ const JOURNAL_SETTING = 'journal'
 const JOURNAL_HOME_SETTING = 'journalHome'
 /** The version of the built-in word lists this journal has taken in (defaults.ts WORD_LISTS_VERSION). */
 const JOURNAL_WORDS_SETTING = 'journalWords'
+/**
+ * The said-only mark of every entry that has one ("Log a trade" told to Q), kept beside the entries
+ * as `{ version: 1, marks: { [entryId]: SaidMark } }`. Q 0.8.1 knows no such mark: it reads such an
+ * entry as a taken trade and drops the mark when it saves it, but leaves this row alone (it never
+ * touches a setting it does not know). Kept in step by every write here, in the same transaction;
+ * `restoreSaidMarks` puts each mark back at the next start of this version.
+ */
+const SAID_MARKS_SETTING = 'saidMarks'
+
+const isSaidMark = (value: unknown): value is SaidMark => {
+  const mark = value as Partial<SaidMark> | null
+  return typeof mark === 'object' && mark !== null && typeof mark.at === 'number' && Number.isFinite(mark.at) && (mark.via === 'voice' || mark.via === 'typed')
+}
 
 export interface DbOptions {
   now?: () => number
@@ -592,6 +606,7 @@ export class NotesDb {
       const data = sanitizeEntryData(input.data, now)
       this.stmt('INSERT INTO trades (id, data_json, created_at, updated_at, revision) VALUES (?, ?, ?, ?, 1)').run(input.id, JSON.stringify(data), now, now)
       this.linkEntryAttachments(input.id, data)
+      this.keepSaidMark(input.id, data.said, null)
       return this.getEntry(input.id)!
     })
   }
@@ -609,7 +624,73 @@ export class NotesDb {
       const data = sanitizeEntryData(input.data, now)
       this.stmt('UPDATE trades SET data_json = ?, updated_at = ?, revision = revision + 1 WHERE id = ?').run(JSON.stringify(data), now, input.id)
       this.linkEntryAttachments(input.id, data)
+      this.keepSaidMark(input.id, data.said, current.data.said)
       return { status: 'ok', entry: this.getEntry(input.id)! }
+    })
+  }
+
+  /** The said-only marks kept beside the entries (SAID_MARKS_SETTING), by entry id. */
+  private saidMarks(): Record<string, SaidMark> {
+    const stored = this.getSetting<{ marks?: unknown }>(SAID_MARKS_SETTING)
+    const marks: Record<string, SaidMark> = {}
+    if (typeof stored?.marks !== 'object' || stored.marks === null) return marks
+    for (const [id, mark] of Object.entries(stored.marks)) if (isSaidMark(mark)) marks[id] = { at: mark.at, via: mark.via }
+    return marks
+  }
+
+  /**
+   * Keep the marks beside the entries in step with an entry written here: its mark is noted, and a
+   * mark this version took away itself goes from the row too. Nothing to do for the many entries
+   * that never had one.
+   */
+  private keepSaidMark(id: string, mark: SaidMark | null | undefined, before: SaidMark | null | undefined): void {
+    if (!mark && !before) return
+    const marks = this.saidMarks()
+    const kept = marks[id]
+    if (mark) {
+      if (kept && kept.at === mark.at && kept.via === mark.via) return
+      marks[id] = { at: mark.at, via: mark.via }
+    } else {
+      if (!kept) return
+      delete marks[id]
+    }
+    this.setSetting(SAID_MARKS_SETTING, { version: 1, marks })
+  }
+
+  /**
+   * At start-up: put the said-only mark back on every entry an older version saved without it, so
+   * a trade he only told Q is in no figure again until a file confirms it. Entries gone for good
+   * leave the row. The entry's time of last change stays: he changed nothing. Returns how many are
+   * said only again. One whose fill a file brought in the meantime (0.8.1's import) gets its mark
+   * back too, as the record that he told Q first, and stays counted (math.ts `isSaidOnly`).
+   */
+  restoreSaidMarks(): number {
+    const marks = this.saidMarks()
+    if (Object.keys(marks).length === 0) return 0
+    return this.transaction(() => {
+      // Only the entries without a mark now, and the ones that are gone. A row damaged by hand is
+      // left exactly as it is.
+      const rows = this.stmt(
+        `SELECT m.key AS id, t.id IS NULL AS gone FROM json_each(?) AS m LEFT JOIN trades AS t ON t.id = m.key
+         WHERE t.id IS NULL OR (CASE WHEN json_valid(t.data_json) THEN json_type(t.data_json, '$.said') IS NOT 'object' ELSE 0 END)`
+      ).all(JSON.stringify(marks)) as Array<{ id: string; gone: number }>
+      let restored = 0
+      let dropped = false
+      for (const row of rows) {
+        if (row.gone) {
+          delete marks[row.id]
+          dropped = true
+          continue
+        }
+        const entry = this.getEntry(row.id)
+        if (!entry || entry.data.said) continue
+        const data = sanitizeEntryData({ ...entry.data, said: marks[row.id] }, entry.createdAt)
+        if (!data.said) continue
+        this.stmt('UPDATE trades SET data_json = ?, revision = revision + 1 WHERE id = ?').run(JSON.stringify(data), row.id)
+        if (isSaidOnly(data)) restored++
+      }
+      if (dropped) this.setSetting(SAID_MARKS_SETTING, { version: 1, marks })
+      return restored
     })
   }
 
@@ -936,6 +1017,7 @@ export class NotesDb {
       Math.max(1, Math.trunc(entry.revision) || 1)
     )
     this.linkEntryAttachments(entry.id, data)
+    this.keepSaidMark(entry.id, data.said, null)
   }
 
   /** Put a whole config in place (used by import). Unlike a save from the window, nothing is held back. */

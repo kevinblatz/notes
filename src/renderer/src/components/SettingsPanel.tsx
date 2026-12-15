@@ -3,6 +3,7 @@ import { FONT_KEYS, FONT_LABELS, FONT_SIZES } from '@shared/content'
 import { BANNER_TEXT, BANNER_TITLE } from '@shared/dailyBanner'
 import { OPACITY_SHORTCUT_LABELS, opacityPercent, THEME_LABELS, THEMES } from '@shared/preferences'
 import type { DockSide, FontKey, ReducedMotion, ThemeKey } from '@shared/types'
+import { cloudKeptLine } from '@shared/upgrade'
 import { X } from 'lucide-react'
 import { api } from '../lib/api'
 import { openPanel, setSolidWhileInUse, toast, updatePreferences } from '../state/actions'
@@ -11,6 +12,7 @@ import { HotkeySettings, TradingSettings } from './HotkeySettings'
 import { Sheet } from './Sheet'
 import { OpacitySlider, useShownOpacity } from './TitleBar'
 import { Segmented, Switch } from './ui'
+import { useCloudKept } from './UpgradeCopies'
 
 /** The same slider and switch as the title bar's opacity control. */
 function OpacitySettings() {
@@ -81,6 +83,7 @@ export function SettingsPanel() {
   const prefs = useStore((s) => s.prefs)
   const windowStatus = useStore((s) => s.windowStatus)
   const app = useStore((s) => s.app)
+  const cloudKept = useCloudKept()
   const startupSupported = app?.platform === 'win32' || app?.platform === 'darwin'
 
   return (
@@ -229,6 +232,11 @@ export function SettingsPanel() {
         <p className="setting-help" data-testid="settings-privacy">
           Your journal is stored on this computer. The News tab reads public headlines, the economic calendar and delayed prices. Q needs no account and no API key: it works on this computer, and its optional local AI (Ollama) runs here too. Q’s study links open their sites only when you click them. Version {app?.version}.
         </p>
+        {cloudKept ? (
+          <p className="setting-help" data-testid="settings-cloud-kept">
+            {cloudKeptLine(cloudKept)}
+          </p>
+        ) : null}
       </section>
     </Sheet>
   )
