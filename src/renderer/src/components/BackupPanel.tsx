@@ -1,7 +1,7 @@
 /**
  * Backup export and import. Import first shows what the chosen file contains, then asks how
  * to bring it in. Replacing the current collection is never the default and needs a second,
- * explicit confirmation.
+ * explicit confirmation. Below them, the copies made when the app was updated (UpgradeCopies).
  */
 import { useState } from 'react'
 import type { ExportResult, ImportMode, ImportPreview, ImportResult } from '@shared/types'
@@ -9,6 +9,7 @@ import { api } from '../lib/api'
 import { flushAll, reloadAfterImport } from '../state/actions'
 import { cleanMessage } from '../state/saver'
 import { Sheet } from './Sheet'
+import { UpgradeCopies } from './UpgradeCopies'
 
 /** Shown when the note being written, or something in the trade journal, cannot be stored: a backup taken now would miss it. */
 const UNSAVED_NOTE = 'What you were writing could not be saved yet, so nothing was done. Go back to it and try again first.'
@@ -201,6 +202,8 @@ export function BackupPanel() {
 
       {busy ? <p className="setting-help" role="status">{busy}</p> : null}
       {error ? <p className="setting-warning" role="alert">{error}</p> : null}
+
+      <UpgradeCopies />
     </Sheet>
   )
 }

@@ -1,6 +1,6 @@
 # Q · Trading lab
 
-In Trading Notes 0.8.1, use **Trades** to review a single trade and **Q → Lab** to compare trades or manage recordings. Both use the same journal. The built-in tools need no API key and no broker connection. Q cannot place orders.
+In Trading Notes 0.9.0, use **Trades** to review a single trade and **Q → Lab** to compare trades or manage recordings. Both use the same journal. The built-in tools need no API key and no broker connection. Q cannot place orders.
 
 **Opening TradingView alone never starts recording.** Choose the chart window and start recording or enable the schedule each time you launch Trading Notes. Once recording begins, Q saves the whole selected window even when you're just watching. A recording, spoken bookmark or screenshot cannot establish that an order filled.
 

@@ -35,6 +35,13 @@ export const ORPHAN_GRACE_MS = 14 * 24 * 60 * 60 * 1000
 export interface StoredSession {
   openNoteId: string | null
   cleanExit: boolean
+  /**
+   * The version that started last on these notes: each start writes it (index.ts). An older
+   * version's start drops it, as its setSession keeps only the fields it knows, which is how the
+   * next start of this one sees that another version used the notes in between
+   * (store/upgradeCopy.ts `sessionWriter`). Missing when none is written.
+   */
+  writer?: string
 }
 
 export class Library {
@@ -273,7 +280,8 @@ export class Library {
     return {
       openNoteId: typeof value?.openNoteId === 'string' ? value.openNoteId : null,
       // A missing record means first launch, which is not an unclean exit.
-      cleanExit: value?.cleanExit !== false
+      cleanExit: value?.cleanExit !== false,
+      ...(typeof value?.writer === 'string' ? { writer: value.writer } : {})
     }
   }
 

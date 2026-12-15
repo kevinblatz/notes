@@ -1960,3 +1960,33 @@ p.setting-help {
   transition-delay: 0s !important;
   scroll-behavior: auto !important;
 }
+
+/* Settings → Backup and import → Copies made by updates. */
+.copy-list {
+  display: flex;
+  flex-direction: column;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.copy-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.copy-text {
+  flex: 1;
+  min-width: 220px;
+}
+.copy-actions {
+  flex: none;
+}
+.copy-skipped {
+  color: var(--ink);
+}
+.copy-confirm {
+  flex-basis: 100%;
+}

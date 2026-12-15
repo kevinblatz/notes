@@ -4,7 +4,7 @@ Save your read of a trade while it’s fresh. Bring in the numbers from Tradesyn
 
 ![Q log in the desktop app](q/coach.png)
 
-## Daily routine in 0.8.1
+## Daily routine in 0.9.0
 
 1. For optional video, choose **Q → Lab → Session replay → Choose chart** each time you start Trading Notes. Choose **Record now** or enable the schedule. **Opening TradingView alone never starts recording.** While recording, Q saves the selected window silently, including time spent just watching. Stop in the app or from the system tray.
 2. At the chart, press **Ctrl + Alt + Q** to speak or type. “Bookmark this” marks the time. “Log a trade” keeps what you say in Trades as **said only**. Your words are not a fill: a said-only trade counts in no stat until your Tradesyncer import confirms it. A setup you say you passed on is kept as a missed setup, never a trade.
@@ -15,7 +15,7 @@ Q and Session replay default to **Chicago time (CT)**. Times you dictate for Tra
 
 ## Open it
 
-1. Before installing a preview, quit Trading Notes and make a backup of the current profile. The normal Windows profile lives in `%APPDATA%\Trading Notes`. Keep an extra copy of your exports.
+1. Before installing a preview, quit Trading Notes and make a backup of the current profile. The normal Windows profile lives in `%APPDATA%\Trading Notes`. Keep an extra copy of your exports. From 0.9.0 on, the app also copies your notes and Q's stores itself the first time a new version starts, before anything changes, and can put that copy back from **Backup and import** ([Upgrading from 0.8.1](../README.md#upgrading-from-081)).
 2. Run the **Trading Notes Setup** installer on Windows x64. This is an unsigned preview. Check the installer hash against the draft release. The preview uses the existing app identity and can update a prior installation.
 3. Look for **Q - Trading Notes** under Windows Start and pin that shortcut to the taskbar. The shortcut opens the Q tab in the same app, sharing your journal. The main Trading Notes shortcut still works.
 4. Press **Ctrl + Alt + Q** from the chart while Trading Notes is running. If that combination is already taken, change it under app settings. **Ctrl + 4** also opens Q inside the app.

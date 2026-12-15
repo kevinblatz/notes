@@ -6,7 +6,7 @@ Q opens external study links on request. Q needs no account and no API key, and 
 one: it runs on your PC with its built-in rules, the chart reader and candle checks, and an
 optional free local model (Ollama). See the [Q guide](docs/Q.md) for privacy and backups.
 
-## Review a trade in 0.8.1
+## Review a trade in 0.9.0
 
 Open a saved trade in **Trades** to add notes and pictures, check your execution, watch
 available footage and compare similar setups. Mark pre-entry photos **Before** so Q can
@@ -70,6 +70,92 @@ npm run package:win
 ```
 
 The installer and the portable app are written to `release/`.
+
+## Upgrading from 0.8.1
+
+Install 0.9.0 over 0.8.1 the usual way: run `Trading-Notes-Setup-0.9.0.exe`, or use the new
+portable file in place of the old one. It is the same app with the same data folder, so it opens
+everything where 0.8.1 left it. A 0.6.x install upgrades the same way.
+
+**A safety copy comes first.** The first time 0.9.0 starts, before it opens your notes or shows
+its window, it copies your notes and Q's data into the `backups` folder inside the notes folder:
+`%APPDATA%\Trading Notes\library\backups\upgrade-before-0.9.0-to-0.9.0-<date>_<time>\`. (0.8.1
+and 0.6.x did not write their version down, so the copy says "before 0.9.0". From 0.9.0 on, the
+folder names both versions, for example `upgrade-0.9.0-to-0.9.1-…`.) It takes seconds, once for
+each new version, and a short line says so when the window opens. Your own files are only read.
+It holds:
+
+| What | Where it lives in `%APPDATA%\Trading Notes` |
+| --- | --- |
+| Your notes, trade journal and every setting | `library\notes.db`, with anything still in its `-wal` file folded into the copy |
+| Q's memory and chat, check-ins, voice, recorder and study settings, and your day write-up drafts | `Local Storage\` |
+| Q's Decisions, their chart frames, saved prices and picture matches | `IndexedDB\` |
+| Q's AI setting | `q-provider.json` |
+| Links from your trades to your own videos | `trade-videos.sqlite` |
+| The folder you chose for replays | `q-replay-location.json` |
+
+Not copied, because an update never changes them: your screenshots (`library\attachments\`) and
+your replay videos (`Q Replays\`, or the folder you chose). The copy lists every video by name and
+size. A folder bigger than 512 MB is not copied either, so a start never waits long: it stays
+where it is, untouched, and the line at start, the copy and Settings name it. In each copy,
+`manifest.json` lists every file with its size and SHA-256, and `READ ME.txt` says what the copy
+holds and how to put it back by hand.
+
+Three copies are kept, the newest. A copy made again for the same update (after going back to
+0.8.1 and forward again, for example) never pushes out the first one, which holds your notes as
+the version before left them. If a copy cannot be made (a full disk, for example), the app says
+so before it opens anything: quit and make room, or start without it. It tries again at the
+next start, and that copy says it was made after 0.9.0 had already run, so it is not mistaken
+for your notes as 0.8.1 left them.
+
+**Going back to the copy.** Gear, then **Backup and import**. Under **Copies made by updates**,
+choose **Restore…** beside a copy, tick the box, then **Restore and restart**. The app quits,
+puts the copy back before anything opens, and starts again (if it does not open by itself, start
+it as usual: the restore is written down and done at that start). It puts your stores back
+exactly as the copy has them: anything the copy has none of (Q's stores, in a copy made from
+0.6.x) is set aside too, and the box you tick names it. What you had just before is copied
+aside first and listed as **Before a restore**, so a restore can be undone the same way. If
+another program holds a file while the copy goes back (a virus scan, for example) and the app
+cannot finish or undo it, it does not open your notes: it asks you to **Try again** or **Quit**,
+and the next start puts everything back as it was first. If that keeps happening, restart the
+computer, then start Trading Notes.
+
+**Going back to 0.8.1.** Restore the copy first, and wait until the app has started again and
+says "Restored the copy". Then quit and install 0.8.1. A restore you asked for that has not run
+yet is not done later, once 0.8.1 has used your notes: 0.9.0 says so and changes nothing, so
+the weeks you wrote in 0.8.1 are never replaced by an old copy. Ask for it again if you still
+want it.
+
+0.8.1 knows nothing of trades kept as **said only** (a trade you told Q that no file has
+confirmed yet). It shows such a trade as a taken trade, counts it in its money and win figures,
+and drops the "said only" mark when it saves the trade (an edit, a follow-up, or a file's
+numbers). 0.9.0 keeps every mark beside your trades as well, where 0.8.1 leaves it alone, and
+puts each one back the next time it starts, before the window opens: the trade is in no figure
+again until your file confirms it, and a short line says how many. A trade whose fill a file
+brought in 0.8.1 gets its mark back too, as the record that you told Q first, and stays counted.
+
+When you install 0.9.0 again after 0.8.1 has run, it sees that 0.8.1 used your notes (0.9.0
+writes its name into the notes each time it starts, and 0.8.1 drops it when it starts) and makes
+a fresh copy first, listed as "another version → 0.9.0". That works however 0.9.0 last ended: a
+quit, Windows shutting down, or an installer closing it.
+
+**By hand**, if the app will not start (each copy's `READ ME.txt` lists exactly what to move for
+that copy):
+
+1. Quit Trading Notes: right-click its tray icon, then **Quit**.
+2. Type `%APPDATA%\Trading Notes` in the Explorer address bar.
+3. Make a new folder there, for example `before restore`, and move into it whichever of these
+   are there: `library\notes.db` with the `library\notes.db-wal`, `-shm` and `-journal` files
+   beside it, `Local Storage`, `IndexedDB`, `q-provider.json`, `q-replay-location.json`, and
+   `trade-videos.sqlite` with any `trade-videos.sqlite-…` file beside it. Leave in place any
+   folder the copy's `READ ME.txt` says it does not hold. Nothing is deleted, so you can go back.
+4. Open `library\backups\upgrade-…` and copy everything in it except `manifest.json` and
+   `READ ME.txt` into `%APPDATA%\Trading Notes`.
+5. Start Trading Notes.
+
+**Q's OpenAI setting.** If you saved OpenAI with a key in 0.8.1, 0.9.0 keeps the file and the
+key but never uses them: Q runs on your PC with no API key. Settings says so in one line. (Only
+a developer setting, `TRADING_NOTES_Q_OPENAI=1` when the app starts, turns that path on.)
 
 ## Keeping Chrome beside the notepad
 
@@ -670,6 +756,9 @@ recording folder and original linked videos. A journal backup cannot restore tho
     confirmation, and first saves what you have now to an automatic safety backup in the
     `backups` folder inside the notes folder.
 
+- **Copies made by updates** lists the safety copies made the first time a new version starts,
+  and puts one back ([Upgrading from 0.8.1](#upgrading-from-081)).
+
 A `.tnbackup` file is an ordinary zip (`manifest.json`, `data.json`, `attachments/`).
 
 ## Where your notes live
@@ -680,9 +769,11 @@ A `.tnbackup` file is an ordinary zip (`manifest.json`, `data.json`, `attachment
 | --- | --- |
 | `notes.db` | Notes, arrangement, pins and settings (SQLite). |
 | `attachments\` | Your screenshots: the original file plus a smaller preview for large ones. |
-| `backups\` | Automatic safety copies (before a restore, before a data format upgrade). |
+| `backups\` | Automatic safety copies: before a restore, before a data format upgrade, and the first time a new version starts ([Upgrading from 0.8.1](#upgrading-from-081)). |
 
-Settings shows this folder and can open it. Uninstalling the app does not delete it.
+Settings shows this folder and can open it. Uninstalling the app does not delete it. The
+folder around it, `%APPDATA%\Trading Notes`, also holds Q's stores and `last-run-version.json`,
+the version that last ran there.
 
 To keep notes somewhere else, set the environment variable `TRADING_NOTES_DATA_DIR` to a folder
 before starting the app.
@@ -706,8 +797,8 @@ Every push builds the app on a real Windows machine and runs three things there
 
 | Check | What it covers |
 | --- | --- |
-| Unit tests | Layout rules (no note is ever lost or overwritten), storage, stale-save rejection, Trash, backup round trip and import validation, search, window placement on made-up monitor arrangements, the spelling checker and autocorrect, and Organize (with a property test over 300 generated notes: no word or picture lost or duplicated, the same words between the same pictures, pictures kept in their order, and organizing twice gives the same note as once). |
-| Desktop tests | The real app driven through the acceptance checks: writing and autosave, screenshots by paste, drop and file picker, formatting surviving a restart, rearranging, narrow and wide layouts, pins, search, Trash, backup and import, docking, hide and show, drafts surviving hide, quit and a crash, a failed save, an unavailable shortcut, a window left off screen, spelling underlines and suggestions, Organize and its undo (also on a session log and a 2,000-word dump), performance with 300 notes and 80 screenshots, and the daily banner (up at 8:30 AM Chicago and not before, across the top of the screen, never focused, closed by its X only and then done for the day, back after a late start and the next morning, the Settings switch). |
+| Unit tests | Layout rules (no note is ever lost or overwritten), storage, stale-save rejection, Trash, backup round trip and import validation, search, window placement on made-up monitor arrangements, the spelling checker and autocorrect, and Organize (with a property test over 300 generated notes: no word or picture lost or duplicated, the same words between the same pictures, pictures kept in their order, and organizing twice gives the same note as once). The update's safety copy, on made-up profiles written the way Q 0.8.1 and 0.6.1 leave them: what it holds, byte for byte, with its manifest; every note, journal entry, setting row and Q store unchanged afterwards; the 3 kept, a copy made again for the same update never pushing out its first one, in the order they were made whatever the clock said; a folder over the size limit; a copy that cannot be made, and one a kill cut short; a full disk; a version record that cannot be written; an older version that ran in between, however this one last ended; a restore, its undo, one cut short by a crash, one stopped halfway by a file another program holds (nothing opens until a start has put it back), and one whose tidying is put off; a restore asked for before 0.8.1 ran, not done after it; Q's key file and video links readable by him alone in the copy and after a restore; and trades told to Q kept said only through a run of 0.8.1. |
+| Desktop tests | The real app driven through the acceptance checks: writing and autosave, screenshots by paste, drop and file picker, formatting surviving a restart, rearranging, narrow and wide layouts, pins, search, Trash, backup and import, docking, hide and show, drafts surviving hide, quit and a crash, a failed save, an unavailable shortcut, a window left off screen, spelling underlines and suggestions, Organize and its undo (also on a session log and a 2,000-word dump), performance with 300 notes and 80 screenshots, the daily banner (up at 8:30 AM Chicago and not before, across the top of the screen, never focused, closed by its X only and then done for the day, back after a late start and the next morning, the Settings switch), and the update to 0.9.0 (a profile written the way Q 0.8.1 and 0.6.1 leave it, Chromium's own Local Storage and IndexedDB included, started in this version: the copy made before anything writes, every note, trade, Q memory and decision there, no OpenAI use, and Restore from Settings). |
 | Native window check | `scripts/windows-native-check.ps1`, with real mouse and keyboard input against a real Chrome window: the notes are always-on-top and stay put; every click on Chrome gives Chrome the keyboard; the notes never take focus back; typing lands in Chrome; the notes stay above a maximized and a fullscreen Chrome; the global shortcut hides and shows the one window, and hiding gives the keyboard back to Chrome; a second launch does not open a second window; Alt+F4 hides to the tray and gives Chrome the keyboard; the tray icon exists; the trading hotkeys with real key presses (quick note and risk calculator give the keyboard back to Chrome, also from hidden notes; snapshot and see-through never take it; what was typed is in today's log; the snapshot takes the Chrome window and keeps only its page: the stored picture is shorter than the window by at least the tab strip and toolbar, and its top corners are the page's colour). It also lists Chrome's child windows, to show where Chrome keeps the page. The daily banner is put up and checked the same way: across the top of the work area, above the notes also after they come forward, not able to take the keyboard when it appears or when it is clicked, and closed by a real click on its X. |
 
 Not verified by automation, so worth a look on your own machine:
@@ -739,6 +830,11 @@ Not verified by automation, so worth a look on your own machine:
   window layouts Windows reports for them (at a scale such as 125% or 150% the picture is cut a
   pixel inside the page, as Chrome may round the page's place outwards by that much). To check:
   press Ctrl + Alt + S and look at the picture's top edge for a line of Chrome's toolbar.
+- **Installing 0.9.0 over your own 0.8.1.** The desktop tests write a profile the way 0.8.1 and
+  0.6.1 leave it and start this version on it; they do not run the installer over a real 0.8.1
+  install, and under test the app does not start itself again after **Restore and restart** (the
+  test starts it). To check: after installing, **Backup and import** lists the copy
+  "before 0.9.0 → 0.9.0", and your notes, trades, Q's memory and decisions are all there.
 - **Windows shutting down while you type.** Handled in code (pending text is written, and the
   next start is honest about anything that was not), not exercised by a real shutdown.
 - **Your own Tradesyncer exports.** The import was built and checked against one real "Orders

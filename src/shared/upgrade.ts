@@ -1,0 +1,247 @@
+/**
+ * The safety copy made when a new version of Trading Notes first starts, and the way back to it:
+ * what the main process tells the window (Settings → Backup and import), and the words both use.
+ *
+ * The copy itself is made and restored in the main process (src/main/store/upgradeCopy.ts), before
+ * the notes database is opened and before the window loads, so nothing can write in between.
+ */
+
+/** The things of his a copy holds, each by the place it has in the profile folder (upgradeCopy.ts ITEMS). */
+export const COPY_ITEM_IDS = ['notes', 'localStorage', 'indexedDB', 'provider', 'videoLinks', 'replayFolder'] as const
+
+export type CopyItemId = (typeof COPY_ITEM_IDS)[number]
+
+/**
+ * What each item is, in his words as they read inside a sentence ("Holds: your notes, …"), and the
+ * name it has on disk (said with it, so the folder can be read by hand).
+ */
+export const COPY_ITEM_LABELS: Record<CopyItemId, { label: string; name: string }> = {
+  notes: { label: 'your notes, trade journal and settings', name: 'library\\notes.db' },
+  localStorage: { label: 'Q’s memory and check-ins, your drafts and window choices', name: 'Local Storage' },
+  indexedDB: { label: 'Q’s Decisions, chart frames and saved prices', name: 'IndexedDB' },
+  provider: { label: 'Q’s AI setting', name: 'q-provider.json' },
+  videoLinks: { label: 'the links to your trade videos', name: 'trade-videos.sqlite' },
+  replayFolder: { label: 'where your replays are kept', name: 'q-replay-location.json' }
+}
+
+/** A label at the start of a line: "Your notes, …". */
+export const capitalized = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
+
+/** Several items in one sentence: "Q’s AI setting; the links to your trade videos". */
+export const labelsOf = (ids: readonly CopyItemId[]): string => ids.map((id) => COPY_ITEM_LABELS[id].label).join('; ')
+
+/**
+ * copied   in the copy, every file with its size and SHA-256
+ * skipped  left where it is and not copied: a folder over the size limit for a copy made at
+ *          start-up, or (in a copy made before a restore) a thing that restore did not replace
+ * absent   the profile had none (a 0.6.x profile has no Q stores, for example)
+ */
+export type CopyItemState = 'copied' | 'skipped' | 'absent'
+
+export interface UpgradeCopyItem {
+  id: CopyItemId
+  state: CopyItemState
+  /** Bytes on disk: copied, or found and left in place. */
+  bytes: number
+  files: number
+  /** Why it was skipped, in plain words. */
+  note: string | null
+}
+
+/**
+ * upgrade         made the first time a version started on a profile another version last ran
+ * before-restore  what was there just before a restore put a copy back, so the restore can be undone
+ */
+export type CopyKind = 'upgrade' | 'before-restore'
+
+/**
+ * Why an update's copy was made:
+ *   first     the first time this version started on the profile
+ *   returned  this version started again after another version (an older one, which writes no
+ *             version down) used the notes: he went back to 0.8.1, then forward again
+ *   late      at a later start of this version: an earlier one could not make the copy and he
+ *             started without it, so it holds what this version changed since too
+ */
+export type CopyOccasion = 'first' | 'returned' | 'late'
+
+export interface UpgradeCopy {
+  /** The folder's name in the backups folder, which is also how it is asked for: "upgrade-0.8.1-to-0.9.0-2026-12-15_093012". */
+  name: string
+  kind: CopyKind
+  /** An update's copy: why it was made. Null for a copy made before a restore. */
+  occasion: CopyOccasion | null
+  /** The version that ran before; null when it was not recorded (0.8.1, 0.6.x and older recorded none). */
+  from: string | null
+  to: string
+  createdAt: number
+  /** Bytes copied, in all. */
+  bytes: number
+  items: UpgradeCopyItem[]
+  /** His screenshots: never changed by an update, so they stay where they are; counted here. */
+  pictures: { files: number; bytes: number }
+  /** His replay videos: listed in the manifest by name and size, never copied. */
+  recordings: { files: number; bytes: number }
+}
+
+/**
+ * What happened to the upgrade copy at this start. `skipped`: folders over the size limit, left in
+ * place and not copied. `from` is null when the version before was not recorded: 0.8.1 and 0.6.x
+ * recorded none, and an older version that ran after this one (he went back to 0.8.1, then
+ * forward again) leaves only its changes behind.
+ */
+export type CopyAtStart =
+  | { state: 'none' }
+  | { state: 'made'; name: string; from: string | null; to: string; occasion: CopyOccasion; skipped: CopyItemId[] }
+  | { state: 'failed'; from: string | null; to: string; error: string }
+
+/**
+ * An OpenAI engine an earlier version saved, still in q-provider.json and never used while the
+ * developer setting is off: 'setting-and-key' (OpenAI chosen, with its key), 'setting' (chosen,
+ * no key), 'key' (another engine chosen since, the key still in the file).
+ */
+export type CloudKept = 'setting' | 'setting-and-key' | 'key'
+
+/** What came of a restore asked for in the last run (it is done at the next start, before anything opens). */
+export type RestoreReport =
+  | {
+      ok: true
+      name: string
+      /** The copy of what was there just before, so the restore can be undone. */
+      safety: string
+      /** Things the restored copy did not hold (too big to copy then): what is here now was kept. */
+      kept: CopyItemId[]
+      /** Pictures the restored notes use whose files were deleted for good after the copy was made. */
+      missingPictures: number
+    }
+  | { ok: false; name: string; error: string }
+
+export interface UpgradeStatus {
+  version: string
+  /** Newest first. */
+  copies: UpgradeCopy[]
+  atStart: CopyAtStart
+  restore: RestoreReport | null
+  /**
+   * An engine saved as OpenAI by an earlier version (0.8.1) is still in q-provider.json, with its
+   * key when it had one, and stays unused: the developer setting TRADING_NOTES_Q_OPENAI=1 is off
+   * (src/shared/qAi.ts). Null when there is none, or when the setting is on.
+   */
+  cloudKept: CloudKept | null
+  /**
+   * Trades he only told Q that an older version saved without their said-only mark (0.8.1 knows
+   * no such mark), marked said only again at this start (store/db.ts `restoreSaidMarks`).
+   */
+  remarked: number
+}
+
+export type UpgradeResult = { ok: true } | { ok: false; error: string }
+
+export const UPGRADE_CHANNEL = {
+  status: 'tn:upgrade:status',
+  /** Restore a copy: the app checks it, writes down the request and restarts to do it. */
+  restore: 'tn:upgrade:restore',
+  /** Show a copy's folder in Explorer. */
+  reveal: 'tn:upgrade:reveal'
+} as const
+
+export interface UpgradeApi {
+  status(): Promise<UpgradeStatus>
+  restore(name: string): Promise<UpgradeResult>
+  reveal(name: string): Promise<void>
+}
+
+/**
+ * "0.8.1 → 0.9.0"; "before 0.9.0 → 0.9.0" when the version before was not recorded; "another
+ * version → 0.9.0" when 0.9.0 started again after an older one used the notes; and "(made after
+ * 0.9.0 had run)" on a copy an earlier start could not make.
+ */
+export function copyTitle(copy: Pick<UpgradeCopy, 'kind' | 'from' | 'to'> & { occasion?: CopyOccasion | null }): string {
+  if (copy.kind === 'before-restore') return 'Before a restore'
+  if (copy.occasion === 'returned') return `another version → ${copy.to}`
+  const title = `${copy.from ?? `before ${copy.to}`} → ${copy.to}`
+  return copy.occasion === 'late' ? `${title} (made after ${copy.to} had run)` : title
+}
+
+/** A folder's name with what it holds: "the IndexedDB folder (Q’s Decisions, chart frames and saved prices)". */
+const folderOf = (id: CopyItemId): string => `the ${COPY_ITEM_LABELS[id].name} folder (${COPY_ITEM_LABELS[id].label})`
+
+/** What a copy made at this start is, in one sentence, by why it was made. */
+function madeLine(atStart: Extract<CopyAtStart, { state: 'made' }>): string {
+  if (atStart.occasion === 'returned') {
+    return `Another version of Trading Notes used your notes since ${atStart.to} last ran, so before starting, Trading Notes made a fresh safety copy of your notes, journal and Q data.`
+  }
+  if (atStart.occasion === 'late') {
+    return `Trading Notes made the safety copy it could not make before ${atStart.to} first ran. It also holds what ${atStart.to} changed since then.`
+  }
+  return `Before starting ${atStart.to}, Trading Notes made a safety copy of your notes, journal and Q data.`
+}
+
+/**
+ * The quiet line once the window has loaded, when this start made the update's copy or could not:
+ * "Before starting 0.9.0, Trading Notes made a safety copy of your notes, journal and Q data." A
+ * folder left out for its size is said there too. Null when no new version started.
+ */
+export function startNotice(atStart: CopyAtStart): { text: string; error: boolean } | null {
+  if (atStart.state === 'made') {
+    const left = atStart.skipped.map(folderOf)
+    const note =
+      left.length === 0
+        ? ''
+        : ` Not in it, because it was too big to copy at start-up: ${left.join(' and ')}. ${left.length === 1 ? 'It stays' : 'They stay'} where ${left.length === 1 ? 'it is' : 'they are'}, unchanged.`
+    return { text: `${madeLine(atStart)}${note}`, error: false }
+  }
+  if (atStart.state === 'failed') return { text: `The safety copy before ${atStart.to} could not be made: ${atStart.error} It is tried again at the next start.`, error: true }
+  return null
+}
+
+/**
+ * What Restore… says before he confirms (`date` as the window shows it): what goes back, what the
+ * copy had none of (the ones made since are set aside too, since a restore puts the profile back
+ * as it was), and that what is here now is copied aside first.
+ */
+export function restoreWarning(copy: Pick<UpgradeCopy, 'items'>, date: string): string {
+  const back = copy.items.filter((item) => item.state === 'copied').map((item) => item.id)
+  const none = copy.items.filter((item) => item.state === 'absent').map((item) => item.id)
+  const one = back.length === 1
+  return [
+    back.length > 0
+      ? `Restoring puts back ${labelsOf(back)} exactly as ${one ? 'it was' : 'they were'} on ${date}. What you wrote in ${one ? 'it' : 'them'} since then is replaced.`
+      : `Restoring puts the profile back as it was on ${date}.`,
+    none.length > 0 ? `This copy has none of these, so any you have now are set aside too: ${labelsOf(none)}.` : null,
+    'What is here now is copied aside first, so the restore can be undone. Trading Notes restarts to do it.'
+  ]
+    .filter((part): part is string => part !== null)
+    .join(' ')
+}
+
+/**
+ * Once, after a start that put the said-only mark back on trades an older version had saved
+ * without it: "2 trades you only told Q were saved by an older version …".
+ */
+export function remarkedLine(count: number): string {
+  const one = count === 1
+  return `${one ? 'A trade' : `${count} trades`} you only told Q ${one ? 'was' : 'were'} saved by an older version of Trading Notes without the “said only” mark. ${one ? 'It is' : 'They are'} said only again: in no figure until your file confirms ${one ? 'it' : 'them'}.`
+}
+
+/**
+ * What the app says before anything opens when a restore stopped halfway and could not be put
+ * back yet (index.ts): it opens nothing until a start has put everything back.
+ */
+export const HALFWAY_TEXT = {
+  message: 'Trading Notes could not finish putting a copy back.',
+  detail:
+    'Part of your notes folder is the copy and part is still yours, so Trading Notes does not open it: that way nothing you write can be lost. Another program is probably still reading a file there (a virus scan, for example). Try again in a moment: Trading Notes starts again and first puts everything back as it was. If this keeps happening, restart the computer, then start Trading Notes.'
+} as const
+
+/** The one line in Settings about an OpenAI engine or key an earlier version saved: kept, never used. */
+export function cloudKeptLine(kept: CloudKept): string {
+  if (kept === 'setting-and-key') return 'The OpenAI setting and key saved by an earlier version are kept on this computer and not used: Q runs without them.'
+  if (kept === 'setting') return 'The OpenAI setting saved by an earlier version is kept on this computer and not used: Q runs without it.'
+  return 'The OpenAI key saved earlier is kept on this computer and not used: Q runs without it.'
+}
+
+declare global {
+  interface Window {
+    tnUpgrade: UpgradeApi
+  }
+}

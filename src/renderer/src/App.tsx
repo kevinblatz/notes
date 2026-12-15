@@ -21,6 +21,7 @@ import { SettingsPanel } from './components/SettingsPanel'
 import { TitleBar } from './components/TitleBar'
 import { Toasts } from './components/Toasts'
 import { TrashPanel } from './components/TrashPanel'
+import { announceUpgrade } from './components/UpgradeCopies'
 import {
   flushAll,
   followStoredOpacity,
@@ -113,7 +114,8 @@ export function App() {
   }, [ready])
 
   useEffect(() => {
-    void initialize()
+    // Then, once: a quiet line when this start made the update's safety copy or restored one.
+    void initialize().then(() => announceUpgrade())
     // Cancel even if Q is still loading. An ordinary restore must never start a mic.
     // Losing focus to the chart on another monitor is fine while Q stays visible.
     const onVisibility = () => {
