@@ -17,7 +17,7 @@ import { readerContext } from '@shared/trades/reader/context'
 import { MISSED_KEY, readEntry } from '@shared/trades/reader/read'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import { planQuickReading, planReading, takenAfterAll } from '../../../src/renderer/src/trades/box/reading'
-import { CORPUS, REAL_NOTE } from './corpus'
+import { CORPUS, SAMPLE_NOTE } from './corpus'
 import { journal } from './fixtures'
 import { speller } from './harness'
 
@@ -144,8 +144,8 @@ describe('the quick box keeps a setup he did not take as a missed setup', () => 
     }
   })
 
-  it('reads every line of a trade of his exactly as before, the corpus and the real note included', () => {
-    const texts = [...TRADE_LINES, REAL_NOTE, ...CORPUS.map((item) => item.text)]
+  it('reads every line of a trade of his exactly as before, the corpus and the sample day note included', () => {
+    const texts = [...TRADE_LINES, SAMPLE_NOTE, ...CORPUS.map((item) => item.text)]
     let compared = 0
     for (const text of texts) {
       const entry = typed(text)

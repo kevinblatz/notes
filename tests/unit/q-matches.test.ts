@@ -145,17 +145,25 @@ describe('Chicago chart context', () => {
     const original = savedSetup(entryDay, journals([entryDay]), cfg, undefined, new Map())!
     expect(original.at).toBe(at)
   })
-  it('compares half-hour groups on the Chicago clock from exact moments', () => {
+  it('compares half-hour groups on the Chicago clock from exact moments, from 30 trades a group', () => {
     const reference = setup({ tags: ['FVG'] })
-    const records = Array.from({ length: 10 }, (_, i) => entry('s' + i, (i < 5 ? 540 : 570) + i, { r: i < 5 ? 200 : 100 }))
-    const prior = priorTrades(records, journals(records), cfg, undefined, new Map(), reference)
-    const matches = rank(
-      reference,
-      prior.map((m) => ({ ...m, setup: { ...m.setup, tags: ['FVG'] } })),
-      new Map(),
-      'tags'
-    )
-    expect(describeMatches(matches).hour).toMatchObject({ label: '08:00–08:30 CT', avg: 200, count: 5 })
+    // Two trades a minute: `each` from 9:00 ET (8:00 CT) at 2R, `each` from 9:30 ET (8:30 CT) at 1R.
+    const groups = (each: number) => {
+      const records = Array.from({ length: 2 * each }, (_, i) =>
+        entry('s' + i, i < each ? 540 + Math.floor(i / 2) : 570 + Math.floor((i - each) / 2), { r: i < each ? 200 : 100 })
+      )
+      const prior = priorTrades(records, journals(records), cfg, undefined, new Map(), reference)
+      return describeMatches(
+        rank(
+          reference,
+          prior.map((m) => ({ ...m, setup: { ...m.setup, tags: ['FVG'] } })),
+          new Map(),
+          'tags'
+        )
+      )
+    }
+    expect(groups(30).hour).toMatchObject({ label: '08:00–08:30 CT', avg: 200, count: 30 })
+    expect(groups(29).hour).toBeUndefined()
   })
   it('resamples wider views from closed bars only, with no fabricated volume or gap fills', () => {
     const s = history()
@@ -270,6 +278,7 @@ describe('historical matching integrity', () => {
       kind: 'idea',
       text: 'Long MES after a liquidity sweep',
       at: at - 5000,
+      writtenAt: at - 5000,
       image: true
     }
     const marks = indexMarks([
@@ -279,7 +288,10 @@ describe('historical matching integrity', () => {
       { ...idea, id: 'conflict', symbol: 'ES' },
       { ...idea, id: 'exit', kind: 'exit', text: 'FVG' },
       { ...idea, id: 'other', entryId: 'b' },
-      { ...idea, id: 'unlinked', entryId: undefined }
+      { ...idea, id: 'unlinked', entryId: undefined },
+      // About a pre-entry moment, but written in replay after the fill, or with no written time.
+      { ...idea, id: 'hindsight', text: 'FVG', kind: 'note', writtenAt: at + 60_000 },
+      { ...idea, id: 'unknown', text: 'FVG', kind: 'note', writtenAt: undefined }
     ])
     const actual = savedSetup(e, j, cfg, undefined, marks)!
     expect(actual.charts.map((p) => p.id)).toEqual(['sweep', 'before'])
@@ -349,22 +361,29 @@ describe('historical matching integrity', () => {
     imported.tOut = null
     expect(pool()).toEqual([])
   })
-  it('compares added signals only where each group has enough measured examples', () => {
+  it('compares added signals only where each group has the shared minimum of measured examples', () => {
     const reference = setup({ geometry: structureAt(history(), 'MES', at) })
-    const entries = Array.from({ length: 11 }, (_, i) => entry('a' + i, 540 + i, { r: i < 5 ? 100 : -50 }))
-    const pool = priorTrades(entries, journals(entries), cfg, undefined, new Map(), reference)
-    const fitted = pool.map((item) => ({ ...item, setup: { ...item.setup, geometry: reference.geometry } }))
-    const matches = rank(reference, fitted, new Map(), 'structure')
-    matches.forEach((m, i) => {
-      m.setup.geometry = {
-        ...m.setup.geometry!,
-        vwapDistance: i === 10 ? null : i < 5 ? 1 : -1,
-        features: i === 10 ? [] : i < 5 ? ['Above VWAP'] : ['Below VWAP']
-      }
-    })
-    expect(extraContext(matches.slice(0, 9), reference)).toBeUndefined()
+    function split(each: number) {
+      const n = 2 * each + 1
+      const entries = Array.from({ length: n }, (_, i) => entry('a' + i, 480 + i, { r: i < each ? 100 : -50 }))
+      const pool = priorTrades(entries, journals(entries), cfg, undefined, new Map(), reference)
+      const fitted = pool.map((item) => ({ ...item, setup: { ...item.setup, geometry: reference.geometry } }))
+      const matches = rank(reference, fitted, new Map(), 'structure')
+      matches.forEach((m, i) => {
+        m.setup.geometry = {
+          ...m.setup.geometry!,
+          vwapDistance: i === n - 1 ? null : i < each ? 1 : -1,
+          features: i === n - 1 ? [] : i < each ? ['Above VWAP'] : ['Below VWAP']
+        }
+      })
+      return matches
+    }
+    // Five a group used to be enough to name a difference. Now it says nothing.
+    expect(extraContext(split(5), reference)).toBeUndefined()
+    const matches = split(30)
+    expect(extraContext(matches.slice(0, 59), reference)).toBeUndefined()
     expect(extraContext(matches, reference)).toContain('Below VWAP')
-    expect(extraContext(matches, reference)).toContain('without (5)')
+    expect(extraContext(matches, reference)).toContain('without (30)')
     matches[0]!.row.r = null
     expect(extraContext(matches, reference)).toBeUndefined()
   })
@@ -386,7 +405,14 @@ describe('historical matching integrity', () => {
   it('ranks solely on pre-entry information regardless of return or review wording', () => {
     const records = [entry('a', 570), entry('b', 580)]
     const marks = indexMarks(
-      records.map((e) => ({ id: e.id, entryId: e.id, at: at - 40 * minute, text: 'MES long on a liquidity sweep', kind: 'idea' }))
+      records.map((e) => ({
+        id: e.id,
+        entryId: e.id,
+        at: at - 40 * minute,
+        writtenAt: at - 40 * minute,
+        text: 'MES long on a liquidity sweep',
+        kind: 'idea'
+      }))
     )
     const reference = setup({ tags: ['Liquidity sweep'] })
     function order(all: Entry[]) {
@@ -398,7 +424,9 @@ describe('historical matching integrity', () => {
       entry('b', 580, { outcome: 'loss', r: -200, rawText: 'Took the wrong side. FVG. My stop hit.' })
     ])
     expect(revised.map((x) => x.row.id)).toEqual(['b', 'a'])
-    expect(describeMatches(revised)).toMatchObject({ win: '50%', r: { measured: 2, mean: -50 }, adverseN: 0 })
+    expect(describeMatches(revised)).toMatchObject({ win: 'not enough yet: 2 of 30', r: { measured: 2, mean: -50 }, adverseN: 0 })
+    expect(summary(revised)).toContain('1 won, 1 lost, 0 flat. Win rate: not enough yet: 2 of 30.')
+    expect(summary(revised)).not.toMatch(/\d%/)
     expect(summary(revised)).toContain('Small sample')
     expect(summary(revised)).toContain('Closest match · MES long · Dec 10, 2026 · 08:40 CT')
   })
@@ -445,12 +473,19 @@ describe('one saved trade as the comparison source', () => {
     const rows = [entry('recent', 600), entry('earlier', 540, { shots: [photo('a')] })]
     const list = references(rows, cfg.profile.timeZone, now)
     expect(chooseReference(list, '', journals(rows), cfg, history(), [])?.ref.entry.id).toBe('recent')
-    const marks = [{ entryId: 'recent', kind: 'idea', id: 'idea', at: at - 1, text: 'MES long on a liquidity sweep' }]
+    const marks = [{ entryId: 'recent', kind: 'idea', id: 'idea', at: at - 1, writtenAt: at - 1, text: 'MES long on a liquidity sweep' }]
     expect(chooseReference(list, '', journals(rows), cfg, undefined, marks)?.setup?.tags).toEqual(['Liquidity sweep'])
+    // The same words saved after the fill describe nothing before entry.
+    expect(chooseReference(list, '', journals(rows), cfg, undefined, [{ ...marks[0]!, writtenAt: at + 120_000 }])?.setup?.tags).toEqual([])
+    // A 0.8.1 idea has no written time but was saved as he said it (research/decisions.ts writtenTime):
+    // it still describes the setup after he upgrades. A 0.8.1 note may be a backdated replay bookmark: it does not.
+    expect(chooseReference(list, '', journals(rows), cfg, undefined, [{ ...marks[0]!, writtenAt: undefined }])?.setup?.tags).toEqual(['Liquidity sweep'])
+    expect(chooseReference(list, '', journals(rows), cfg, undefined, [{ ...marks[0]!, kind: 'note', writtenAt: undefined }])?.setup?.tags).toEqual([])
+    expect(chooseReference(list, '', journals(rows), cfg, undefined, [{ ...marks[0]!, kind: 'note' }])?.setup?.tags).toEqual(['Liquidity sweep'])
   })
   it('selects only existing Before photos or pre-trade captures and keeps all IDs for deduplication', () => {
     const row = entry('recent', 600, { shots: [photo('fill', 'entry'), photo('first'), photo('second')] })
-    const marks = [{ entryId: row.id, kind: 'idea', id: 'idea', at: at - 1, image: true, text: 'MES' }]
+    const marks = [{ entryId: row.id, kind: 'idea', id: 'idea', at: at - 1, writtenAt: at - 1, image: true, text: 'MES' }]
     const saved = savedSetup(row, journals([row]), cfg, undefined, indexMarks(marks))!
     expect(referencePictures(saved.charts).map((pic) => pic.id)).toEqual(['first', 'second', 'idea'])
     expect(referencePictures(saved.charts, 'shot/second').map((pic) => pic.id)).toEqual(['second', 'first', 'idea'])

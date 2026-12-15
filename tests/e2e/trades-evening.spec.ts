@@ -37,7 +37,7 @@ const WRITE_UP =
   'slept ok, bias was long above 6900. first one 8:20 shorted 5 at 6890.00 covered at 6893.50 for a loss, chased it. ' +
   'then 8:27 long 5 at 6895.00 sold 6898.25 at 8:30 quick one. ' +
   '8:35 long 5 at 6902.00 off the fvg, sold 6912.00 at 8:41 at the target. ' +
-  'then followed by some scalps after the sweep of the highs, bought shorts 5 at 6915.50. Bought at 6913.00. ' +
+  'after that some scalps once the highs got taken, bought shorts 5 at 6915.50. Bought at 6913.00. ' +
   'long again 6909.75 at 8:50 got stopped out 6906.50 was impatient. ' +
   'short 6904.00 8:55 stopped 6907.00 revenge trade. ' +
   'long 5 at 6908.00 9:05 moved my stop to entry and got stopped out at 6908.00 9:09. ' +

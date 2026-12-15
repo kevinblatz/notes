@@ -21,7 +21,7 @@ import { ResultMark } from './ResultMark'
 import { Side } from './Side'
 import { Star } from './Star'
 
-const WORDS = 'second trade i sold 8 at 7391.25 off the 5m fvg after the sweep of the 9am highs, silver bullet window. felt rushed and moved my stop too early because the first one ran without me.'
+const WORDS = 'second trade i sold 3 at 6214.25 off the 5m fvg after the sweep of the overnight high, silver bullet window. felt nervous and moved my stop too early because the first one ran without me.'
 
 function marksFor(text: string): TextMark[] {
   const at = (words: string, kind: TextMark['kind'], id: string | null): TextMark => {
@@ -32,7 +32,7 @@ function marksFor(text: string): TextMark[] {
     at('5m fvg', 'confluence', 'fvg'),
     at('sweep', 'confluence', 'sweep'),
     at('silver bullet', 'setup', 'silver-bullet'),
-    at('felt rushed', 'state', 'rushed'),
+    at('felt nervous', 'state', 'anxious'),
     at('moved my stop too early', 'mistake', 'moved-stop'),
     at('because the first one ran without me', 'why', null)
   ]
@@ -144,8 +144,8 @@ export default function Pieces() {
         <div className="pieces-head">
           <span className="pieces-facts">2 · 9:41</span>
           <Side direction="short" />
-          <span className="pieces-facts">8 MES · 7391.25 → 7388 · +3.25 pts</span>
-          <Money cents={13000} size="md" />
+          <span className="pieces-facts">3 MES · 6214.25 → 6211 · +3.25 pts</span>
+          <Money cents={4875} size="md" />
           <ResultMark outcome="win" />
           <Star on onToggle={() => undefined} />
         </div>
@@ -157,8 +157,8 @@ export default function Pieces() {
         <div className="pieces-head">
           <span className="pieces-facts">3 · 9:52</span>
           <Side direction="long" />
-          <span className="pieces-facts">8 MES · 7390 → 7387.5 · −2.5 pts</span>
-          <Money cents={-10000} size="md" beforeFees />
+          <span className="pieces-facts">3 MES · 6212 → 6209.5 · −2.5 pts</span>
+          <Money cents={-3750} size="md" beforeFees />
           <ResultMark outcome="loss" />
           <Star on={false} onToggle={() => undefined} />
         </div>
@@ -167,7 +167,7 @@ export default function Pieces() {
         <div className="pieces-head">
           <span className="pieces-facts">4 · 10:05</span>
           <Side direction="long" />
-          <span className="pieces-facts">8 MES</span>
+          <span className="pieces-facts">3 MES</span>
           <ResultMark outcome={null} missed />
         </div>
       </div>

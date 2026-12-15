@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { createElement, type FunctionComponent } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { MIN_SAMPLE } from '../../src/renderer/src/q/sample'
 import type { Journal, Observation } from '../../src/renderer/src/q/insights/model'
 import {
   readThreshold,
@@ -146,4 +149,28 @@ describe('Q stopping policy comparisons', () => {
     ['Stop after a $1,234.56 drawdown', 'drawdown', 123456],
     ['Stop after a 1.25R drawdown', 'drawdown', 125]
   ])('understands %s', (prompt, kind, amount) => expect(requestedRule(prompt as string)).toMatchObject({ kind, amount }))
+})
+
+describe('the simple What if screen', () => {
+  // Through vi.importActual: the node project has no JSX, so its type check does not follow the view.
+  const view = () => vi.importActual<{ default: FunctionComponent<Record<string, unknown>> }>('../../src/renderer/src/q/insights/Scenarios')
+  /** `days` past days, each a loss, a loss and a win, so the rule changes something on every day. */
+  const days = (count: number) =>
+    Array.from({ length: count }, (_, i) => {
+      const day = new Date(Date.UTC(2026, 9, 1 + i)).toISOString().slice(0, 10)
+      return [row(-100, 10, { day, id: day + '-a' }), row(-100, 20, { day, id: day + '-b' }), row(300, 30, { day, id: day + '-c' })]
+    }).flat()
+
+  it('gives the same early-check caution as the advanced What if, below the shared minimum of days', async () => {
+    const { default: Scenarios } = await view()
+    const text = (count: number) => renderToStaticMarkup(createElement(Scenarios, { journal: journal(days(count)), period: 'all' })).replace(/<[^>]+>/g, ' ')
+    const few = text(15)
+    expect(few).toContain('15 eligible')
+    expect(few).toContain('Fewer than ' + MIN_SAMPLE + ' eligible days. Treat this as an early check')
+    // Fifteen days used to pass a bar of 10 and read as settled.
+    expect(few).not.toContain('Fewer than 10')
+    const enough = text(MIN_SAMPLE)
+    expect(enough).toContain(MIN_SAMPLE + ' eligible')
+    expect(enough).not.toContain('early check')
+  })
 })

@@ -1,5 +1,5 @@
 import { readBars, indicators, type CandleBar } from '@shared/qCandles'
-import { tapes } from '../learn/recordings'
+import { lessons } from '../learn/practice'
 export type Series = { id: string; symbol: string; intervalMs: number; bars: CandleBar[] }
 export type SeriesInfo = Omit<Series, 'bars'> & {
   name: string
@@ -95,15 +95,13 @@ export function describeSeries(series: Series, name: string, now: number): Serie
     gaps: bars.reduce((sum, b, i) => sum + Number(i > 0 && b.time - bars[i - 1]!.time > intervalMs), 0)
   }
 }
-// Short real excerpts already bundled with the app. Kept separate from the
-// trader's own history. These bars never feed personal results or scenarios.
+// The four made-up candle lessons (learn/practice.ts), one practice day each. Not market data,
+// kept apart from the trader's own history: these bars never feed his results or scenarios.
 export function practiceBars(): Series {
   const bars: CandleBar[] = []
-  for (const day of [8, 9, 10, 11] as const) {
-    const start = Date.UTC(2026, 11, day, 14, 30)
-    for (const [i, [open, high, low, close, volume]] of tapes[('mes' + day) as 'mes8' | 'mes9' | 'mes10' | 'mes11'].entries())
-      bars.push({ time: start + i * 300000, open, high, low, close, volume, ema9: null, ema21: null, atr: null, vwap: null })
-  }
+  for (const lesson of [lessons.gap, lessons.retest, lessons.sweep, lessons.breakout])
+    for (const [i, [open, high, low, close, volume]] of lesson.bars.entries())
+      bars.push({ time: lesson.start + i * 300000, open, high, low, close, volume, ema9: null, ema21: null, atr: null, vwap: null })
   indicators(bars)
-  return { id: 'practice', symbol: 'MES', intervalMs: 300000, bars }
+  return { id: 'practice', symbol: 'PRACTICE', intervalMs: 300000, bars }
 }

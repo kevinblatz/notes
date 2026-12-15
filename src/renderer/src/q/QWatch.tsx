@@ -49,20 +49,15 @@ function Watcher({ openQ, openNews }: Navigation) {
               : 'Time to import today’s Tradesyncer orders. What would you repeat tomorrow?'
           )
         }
-        if (prefs.watchTime && ev.bestHour) {
+        // Only an hour that led on older days and held up on the held-out latest 30% of days.
+        if (prefs.watchTime && ev.bestHour && ev.bestHourNote) {
           const zoneTime = new Intl.DateTimeFormat('en-GB', {
             timeZone: ev.clock,
             hour: '2-digit',
             minute: '2-digit',
             hourCycle: 'h23'
           }).format(date)
-          if (zoneTime === ev.bestHour)
-            notice(
-              day + '-hour',
-              'Your highest historical average starts in this hour (' +
-                ev.clock +
-                '). Check the sample and your plan. No forecast.'
-            )
+          if (zoneTime === ev.bestHour) notice(day + '-hour', ev.bestHourNote)
         }
         if (prefs.coach) {
           if (prefs.limit > 0 && ev.todayCount >= prefs.limit)

@@ -64,7 +64,9 @@ describe('time-of-day stats in Q', () => {
     expect(report.answer).toContain('before 10:00 CT')
     expect(report.answer).toContain('Liquidity sweep')
     expect(report.answer).toContain('+$175 net')
-    expect(report.answer).toContain('50.0%')
+    expect(report.answer).toContain('You won 1 of 2 trades with results')
+    expect(report.answer).toContain('Win rate: not enough yet: 2 of 30.')
+    expect(report.answer).not.toMatch(/\d%/)
     expect(report.summary).toBe(report.context)
     expect(JSON.stringify(report)).not.toMatch(/private|30000|\$300|text-only/i)
     expect(findMatches(journal(entries), journal(entries).rows, morning).items.map((t) => t.id)).toEqual(['one', 'two'])
@@ -88,7 +90,8 @@ describe('time-of-day stats in Q', () => {
         stats.matches.map((m) => m.id),
         query
       ).toEqual(['last', 'start'])
-      expect(stats.answer).toContain('50.0%')
+      expect(stats.answer).toContain('You won 1 of 2 trades with results')
+      expect(stats.answer).toContain('not enough yet: 2 of 30')
       expect(stats.answer).toContain('1 flat')
     }
   })

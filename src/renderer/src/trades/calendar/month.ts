@@ -22,6 +22,7 @@ import { inNoFigure, markOf, planOf, type Mark } from '@shared/trades/math'
 import { compareWhen, summarize, type QueryContext, type Summary } from '@shared/trades/query'
 import { addDays, dayRollMinutes, daysOfMonthGrid, monthKey, weekdayOf } from '@shared/trades/time'
 import type { DayKey, Entry, EntryData, Lens } from '@shared/trades/types'
+import { MIN_SAMPLE } from '@shared/sampleSize'
 
 /**
  * The weekday cell an entry belongs in. An entry's `day` is already its trading day (time.ts puts
@@ -123,10 +124,14 @@ export function monthSummary(page: CalendarMonth, ctx: QueryContext): Summary {
   return summarize(page.weeks.flatMap((week) => week.days.filter((cell) => cell.inMonth).flatMap((cell) => cell.entries)), ctx)
 }
 
-/** Wins out of the trades that were won or lost, from 0 to 1 (as Stats counts its win rate); null when there are none. */
+/**
+ * Wins out of the trades that were won or lost, from 0 to 1 (as Stats counts its win rate); null
+ * under the app's one minimum of decided trades (shared/sampleSize.ts): a month of 3 trades shows
+ * "3 trades", never "67% won".
+ */
 export function winShare(summary: Pick<Summary, 'wins' | 'losses'>): number | null {
   const decided = summary.wins + summary.losses
-  return decided === 0 ? null : summary.wins / decided
+  return decided < MIN_SAMPLE ? null : summary.wins / decided
 }
 
 /** True when a trade among these is starred. */

@@ -46,7 +46,7 @@ async function start(entries: EntryData[], config: Partial<JournalConfig> = {}, 
 }
 
 const withSample = (extra: EntryData[] = [], size?: { width: number; height: number }): Promise<Launched> =>
-  start([...sampleEntries(), ...extra], { ...sampleConfig(), profile: { ...defaultJournalConfig().profile, name: 'Kev' } }, size)
+  start([...sampleEntries(), ...extra], { ...sampleConfig(), profile: { ...defaultJournalConfig().profile, name: 'Sam' } }, size)
 
 /** The stored entries and a context like the window's, for the pure modules. */
 async function stored(app: ElectronApplication): Promise<{ entries: Entry[]; config: JournalConfig; ctx: QueryContext }> {
@@ -90,7 +90,7 @@ async function idleFor(page: Page, ms = 1500): Promise<{ setInterval: number; se
 
 // ---------------------------------------------------------------- stats: tiers and figures
 
-test('tiers: 9 scored trades show counts only, 10 are early with a range, the sample shows ranges', async () => {
+test('tiers: 9 scored trades show counts only, 10 give an early average and still no rate, the sample shows ranges', async () => {
   const nine = Array.from({ length: 9 }, (_, index) => scoredTrade(`trade ${index}`, index % 3 === 0 ? -100 : 200, index % 3 === 0 ? -10_000 : 20_000, { loggedAt: FRIDAY_MORNING - (index + 1) * 60_000 }))
   let ctx = await start(nine)
   await view(ctx.page, 'stats')
@@ -108,10 +108,12 @@ test('tiers: 9 scored trades show counts only, 10 are early with a range, the sa
 
   ctx = await start([...nine, scoredTrade('the tenth', 200, 20_000, { loggedAt: FRIDAY_MORNING - 20 * 60_000 })])
   await view(ctx.page, 'stats')
-  await expect(tile(ctx.page, 'win-rate')).toHaveAttribute('data-tier', 'early')
-  await expect(tile(ctx.page, 'win-rate')).toContainText('70%')
-  await expect(tile(ctx.page, 'win-rate')).toContainText('early')
-  await expect(tile(ctx.page, 'win-rate')).toContainText(/likely \d+ to \d+%/)
+  // A rate waits for the app's one minimum of 30, as q's does: 10 trades give the counts, no "70%".
+  await expect(tile(ctx.page, 'win-rate')).toHaveAttribute('data-tier', 'few')
+  await expect(tile(ctx.page, 'win-rate')).toContainText('Too few trades to say')
+  await expect(tile(ctx.page, 'win-rate')).toContainText('7W 3L')
+  await expect(tile(ctx.page, 'win-rate')).not.toContainText('%')
+  await expect(ctx.page.locator('.stats-tiers')).toContainText('A rate (win rate, plan) shows from 30 trades')
   await expect(tile(ctx.page, 'average-r')).toHaveAttribute('data-tier', 'early')
   await expect(tile(ctx.page, 'average-r')).toContainText(/about [+−][\d.]+R to [+−][\d.]+R/)
   await ctx.quit()
@@ -273,7 +275,7 @@ const withNamesAndStars = (size?: { width: number; height: number }): Promise<La
       ...(data.setup === 'silver-bullet' && !data.missed ? { label: index % 2 ? 'A+ window trade' : 'a+ window trade' } : data.setup === 'judas' ? { label: 'Open fake-out' } : data.setup === 'unicorn' ? { label: `One of a kind ${index}` } : {}),
       ...(index % 6 === 2 ? { starredAt: FRIDAY_MORNING } : {})
     })),
-    { ...sampleConfig(), profile: { ...defaultJournalConfig().profile, name: 'Kev' } },
+    { ...sampleConfig(), profile: { ...defaultJournalConfig().profile, name: 'Sam' } },
     size
   )
 

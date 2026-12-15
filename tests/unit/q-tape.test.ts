@@ -19,6 +19,7 @@ import {
   playable,
   clipFor,
   findPiece,
+  markReceipt,
   minute,
   momentPlans,
   reviewForCleanup,
@@ -157,6 +158,23 @@ describe('timed coverage without synthetic footage', () => {
     expect(searchClip(recording, 'MESZ6 entry 09:30:13', zone)).toBe(true)
     expect(recording.marks[0]!.text).toBe(decision.text)
     expect(recording.marks[1]!.text).toMatch(/imported fill/)
+  })
+  it('gives a receipt line to bookmarks only: an imported fill keeps the broker’s own time, never a bookmark’s doubt', () => {
+    const live: Mark = { ...thought, writtenAt: thought.at }
+    const review: Mark = { ...thought, id: 'review', kind: 'note', at: entered - minute, writtenAt: exited + 3 * 86_400_000, text: 'should have waited' }
+    // From 0.8.1, with no written time: an idea was saved as he said it, a note may be a replay bookmark.
+    const old: Mark = { ...thought, id: 'old', at: entered - 2 * minute }
+    const oldNote: Mark = { ...thought, id: 'old-note', kind: 'note', at: entered - 3 * minute, text: 'wait for the retest' }
+    const marks = [live, review, old, oldNote]
+    const clip = sessions(files, sessionMarkers(tradePlans([trade()], marks, zone), marks))[0]!
+    expect(clip.marks.map((m) => [m.kind, m.fill === true, markReceipt(m)])).toEqual([
+      ['idea', false, 'Written live'],
+      ['note', false, 'Written time unknown'],
+      ['idea', false, 'Written live'],
+      ['note', false, 'Hindsight · written Nov 21, 9:33 AM CST'],
+      ['entry', true, undefined],
+      ['exit', true, undefined]
+    ])
   })
   it('keeps far-off review notes in their own clips so they cannot expand a trade over days', () => {
     const late = { ...thought, at: entered + 7 * 86400000 }

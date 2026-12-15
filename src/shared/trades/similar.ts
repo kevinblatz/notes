@@ -192,7 +192,7 @@ function resultText(data: EntryData, config: JournalConfig, unit: 'money' | 'r')
 }
 
 /**
- * "Kev, this looks like your trade from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: +$480,
+ * "Sam, this looks like your trade from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: +$480,
  * plan followed 5 of 6." Without a name it starts "This looks like". The plan is only said when
  * he tracks his rules and a rule was answered. Something he did not take has no result of his, so the line stops at what is shared.
  */

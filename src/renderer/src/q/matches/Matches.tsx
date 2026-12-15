@@ -13,6 +13,7 @@ import { loadMoments, useMoments } from '../research/moments'
 import { clearIndex, localImage } from './imageCache'
 import { explainEmpty, search, type Report } from './search'
 import { type Channel, keyOf } from './model'
+import { MIN_SAMPLE } from '../sample'
 import Compare from './Compare'
 import './matches.css'
 
@@ -533,14 +534,17 @@ export default function Matches({
           Chicago when history is complete. VWAP uses typical candle prices and bar volume.
         </p>
         <p>
-          Q shows up to 50 matches scoring at least 66 out of 100. Scores measure resemblance and cannot predict a win. Blended
-          scores favor candles and images over words. Missing evidence lowers the score. A shared session alone never qualifies.
+          Q counts every earlier trade scoring at least 66 out of 100 and lists the closest 50. Scores measure resemblance and
+          cannot predict a win. Blended scores favor candles and images over words. Missing evidence lowers the score. A shared
+          session alone never qualifies.
         </p>
         <p>
-          Results appear only after ranking. Win rate includes flat results. Median MAE measures the adverse move in R during
-          fully held candles with explicit risk, so it may miss an extreme. Time comparisons require two half-hour groups with
-          five measured trades each. Added signals compare mean R in groups of at least five trades each, using only observations
-          where that condition can be checked. These are selected examples.
+          Results appear only after ranking, and every figure counts all the close matches, not only the 50 listed. Wins always
+          show with their count. A win rate, which includes flat results, shows
+          only from {MIN_SAMPLE} known outcomes, with its range. Median MAE measures the adverse move in R during fully held
+          candles with explicit risk, so it may miss an extreme. Time comparisons require two half-hour groups with {MIN_SAMPLE}{' '}
+          measured trades each. Added signals compare mean R in groups of at least {MIN_SAMPLE} trades each, using only
+          observations where that condition can be checked. These are selected examples.
         </p>
         <button
           className="qm-link"

@@ -1,9 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { createElement, type FunctionComponent } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { newEntryData } from '@shared/trades/reader/apply'
 import type { Entry, Leg } from '@shared/trades/types'
-import { indexJournal, type Observation } from '../../src/renderer/src/q/insights/model'
+import { analyze, indexJournal, type Observation } from '../../src/renderer/src/q/insights/model'
 import { buildPatterns, patternBrief } from '../../src/renderer/src/q/insights/patterns'
+import { MIN_SAMPLE } from '../../src/renderer/src/q/sample'
 
 const today = '2026-12-10'
 const start = Date.parse('2026-12-10T12:00Z')
@@ -39,9 +42,20 @@ describe('Q patterns on individual journal fills', () => {
   it('measures contribution from winning days only and compares complete days in date order', () => {
     const rows = [row(5, 805), row(0, 195), row(2, -300, { day: '2026-12-09' }), row(1, 3000, { day: '2026-12-08' })]
     const focus = get('focus', rows)!
-    expect(focus.line).toContain('75.0%')
+    // Three days: the amounts with their n, and the share held back until the shared minimum.
+    expect(focus.line).toContain('2026-12-08 made +$30 of the +$40 your 2 days in profit made.')
+    expect(focus.line).toContain('Share: not enough yet: 3 of 30 days.')
+    expect(focus.line).not.toMatch(/\d%/)
     expect(focus.line).toContain('+$7')
     expect(focus.detail).toContain('+$37')
+    expect(focus.limited).toBe(true)
+    // Thirty complete days: now the share of the whole shows.
+    const month = Array.from({ length: 30 }, (_, i) =>
+      row(0, i === 0 ? 3000 : 100, { id: 'day-' + i, day: '2026-11-' + String(i + 1).padStart(2, '0') })
+    )
+    const wide = get('focus', month)!
+    expect(wide.line).toContain('2026-11-01 made +$30 of the +$59 your 30 days in profit made. That is 51% of it.')
+    expect(wide.limited).toBe(false)
     const split = get('split', rows)!
     expect(split.line).toContain('+$30')
     expect(split.line).toContain('+$3.50')
@@ -129,7 +143,13 @@ describe('Q patterns on individual journal fills', () => {
     expect(result.groups.map((g) => g.items.length)).toEqual([2, 1])
   })
   it('orders well-supported comparisons by absolute average difference and keeps small samples separate', () => {
-    const rows = Array.from({ length: 24 }, (_, n) => row(25 - n, n < 12 ? 1000 : -300, { cues: [n < 12 ? 'long' : 'short'] }))
+    // The shared minimum is 30 a side (q/sample.ts). 29 a side stays a limited, unranked lead.
+    const sides = (each: number) =>
+      Array.from({ length: 2 * each }, (_, n) => row(2 * each + 1 - n, n < each ? 1000 : -300, { cues: [n < each ? 'long' : 'short'] }))
+    const short = answers(sides(29)).find((p) => p.id === 'side')!
+    expect(short.limited).toBe(true)
+    expect(short.score).toBe(0)
+    const rows = sides(30)
     const result = answers(rows)
     expect(result[0]!.id).toBe('side')
     expect(result[0]!.limited).toBe(false)
@@ -152,4 +172,32 @@ it('leaves an open session out of full-day comparisons', () => {
   expect(brief).toContain('2026-12-08')
   expect(brief).not.toContain('2026-12-10')
   expect(brief).not.toContain('1,000')
+})
+
+it('says the shared minimum where the Patterns panel explains an early look', async () => {
+  // Through vi.importActual: the node project has no JSX, so its type check does not follow the panel.
+  const { default: Patterns } = await vi.importActual<{ default: FunctionComponent<Record<string, unknown>> }>(
+    '../../src/renderer/src/q/insights/PatternPanel'
+  )
+  // Fifteen past days, each a loss then a re-entry 2 min later, and a loss then one 37 min later: 15 a side, under 30.
+  const at = (day: string, minute: number, net: number, id: string) => {
+    const start = Date.parse(day + 'T00:00:00Z') + (minute + 360) * 60_000 // CST, UTC-6
+    return row(0, net, { id, day, minute, start, end: start + 3 * 60_000, outcome: net > 0 ? 'win' : 'loss' })
+  }
+  const rows = Array.from({ length: 15 }, (_, i) => {
+    const day = '2026-11-' + String(i + 2).padStart(2, '0')
+    return [at(day, 570, -100, 'a' + i), at(day, 575, 50, 'b' + i), at(day, 600, -100, 'c' + i), at(day, 640, 80, 'd' + i)]
+  })
+    .flat()
+    .sort((a, b) => b.day.localeCompare(a.day) || b.start! - a.start!) // newest first, as the journal keeps them
+  const j = journal(rows)
+  const report = analyze(j)
+  const pace = buildPatterns(report.rows, j.runs, report.basis, j.today).find((p) => p.id === 'pace')!
+  expect(pace.limited).toBe(true)
+  expect(pace.groups.map((g) => g.items.length)).toEqual([15, 15])
+  const html = renderToStaticMarkup(createElement(Patterns, { journal: j, report, query: 'after a loss', showTrades: () => null }))
+  expect(html).toContain('Early look')
+  const said = [...html.matchAll(/fewer than (\d+) examples/g)].map((m) => Number(m[1]))
+  expect(said.length).toBeGreaterThanOrEqual(2)
+  expect(new Set(said)).toEqual(new Set([MIN_SAMPLE]))
 })

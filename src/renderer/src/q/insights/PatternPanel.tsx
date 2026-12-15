@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { ChevronDown, ChartNoAxesCombined } from 'lucide-react'
 import { basisText, type Analysis, type Journal, type Observation } from './model'
 import { buildPatterns, patternIntent, type Pattern } from './patterns'
+import { MIN_SAMPLE } from '../sample'
 import './patterns.css'
 
 interface Props {
@@ -29,7 +30,7 @@ function Finding({ item, showTrades, initial }: { item: Pattern; showTrades: Pro
         <div className="qi-finding-body">
           <p>{item.detail}</p>
           {item.limited ? (
-            <small>One or more groups have fewer than 10 examples. A few trades can change this picture.</small>
+            <small>One or more groups have fewer than {MIN_SAMPLE} examples. A few trades can change this picture.</small>
           ) : null}
           <div className="qi-related">
             {item.groups.map((g, i) =>
@@ -76,7 +77,7 @@ export default function Patterns({ journal, report, query, showTrades }: Props) 
             </button>
           ) : null}
           <small>
-            I skip today in day-by-day comparisons. “Early look” means fewer than 10 examples in at least one group. Missing
+            I skip today in day-by-day comparisons. “Early look” means fewer than {MIN_SAMPLE} examples in at least one group. Missing
             export pages can change the results.
           </small>
         </>

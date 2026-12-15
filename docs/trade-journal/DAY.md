@@ -102,7 +102,7 @@ He exports "Orders history" from Tradesyncer, his copier. Header (verified on hi
 - Rows are **newest first** and the export stops at **100 rows** (the file name ends `_1`: a
   page). A busy day on several accounts does not fit: the oldest rows are then the end of a trade
   whose entry is missing. Several pages may be given together; an order id seen twice counts once.
-- Times are **UTC** with no zone mark (`2026-12-01 16:17:46`).
+- Times are **UTC** with no zone mark (`2026-11-18 14:35:40`).
 - `side` is the order's side: `long` buys, `short` sells. `type`: `market`, `limit`, `stop`.
   `status`: `Filled`, `Canceled` (anything else: read as not filled, and named in a warning).
 - A Filled order is one fill of `quantity` at `fillPrice` at `fillTime` (`fillSize` may be the
@@ -237,7 +237,7 @@ stay on the right. `⋯`: Import trades…, Journal setup, Export.
 ### 5.2 Calendar (home)
 
 - The month's own line: its name, ‹ ›, Today, and what the month made: "+$4,210 · 38 trades · 61 %".
-- A cell of a day with trades: the day's money, large and coloured; "11 trades · 6 W 4 L"; a star
+- A cell of a day with trades: the day's money, large and coloured; "6 trades · 3 W 2 L"; a star
   when a trade of the day is starred. The wash behind follows the amount. No rule marks, no legend.
 - The week column: the week's money and trades.
 - Click or Enter opens the day page. Today with nothing yet says "Log today". A `.csv` dropped
@@ -248,7 +248,7 @@ stay on the right. `⋯`: Import trades…, Journal setup, Export.
 
 Bar: back to the calendar, the date, ‹ › to the trading days before and after that have anything.
 
-1. **The day's line**: the money, large and coloured; "11 trades · 6 wins · 4 losses · 1 flat ·
+1. **The day's line**: the money, large and coloured; "6 trades · 3 wins · 2 losses · 1 flat ·
    on 4 accounts" (the accounts open to each account's own figure). On the right: Import trades
    (the main action while the day has no trades), `⋯`.
 2. **The box**: one clean writing area. Empty: "Tell me about the day. Go trade by trade or put it
@@ -272,7 +272,7 @@ Bar: back to the calendar, the date, ‹ › to the trading days before and afte
 
 ### 5.4 The trade page
 
-Bar: back to the day, "Trade 3 of 11", ‹ › (Alt+Left / Alt+Right), the star (S), `⋯`.
+Bar: back to the day, "Trade 3 of 6", ‹ › (Alt+Left / Alt+Right), the star (S), `⋯`.
 
 - **The stage** (left, two thirds at 900 px and wider; on top when narrower): the trade drawn on
   the day's chart, else its own first picture, else an inviting empty stage ("Paste a chart,

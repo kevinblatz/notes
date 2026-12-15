@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { tokenize } from '@shared/spelling'
-import { CORPUS, REAL_NOTE } from './corpus'
+import { CORPUS, SAMPLE_NOTE } from './corpus'
 import { context, speller } from './harness'
 import { readEntry } from '@shared/trades/reader/read'
 import { HEADINGS, organizeWriteUp, voteFromFields, writeUpDoc, type SentenceVote } from '@shared/trades/reader/writeUp'
@@ -11,21 +11,25 @@ const outline = (raw: string): string[] => organized(raw).sections.flatMap((sect
 const wordsOf = (text: string): string[] => tokenize(text).map((token) => token.text.toLowerCase()).sort()
 
 describe('the organized write-up', () => {
-  it('sorts the real note under headings, in his words', () => {
-    const body = REAL_NOTE.split('\n').slice(1).join('\n')
+  it('sorts the sample day note under headings, in its own words', () => {
+    const body = SAMPLE_NOTE.split('\n').slice(1).join('\n')
     expect(outline(body)).toEqual([
+      '# What I saw',
+      'What worked was an unmitigated 5 min FVG left under price as it climbed towards the highs.',
+      'Missing the new week opening gap hurt the most, I was stuck on a call and never saw it.',
       '# Why I took it',
-      'Also unmitigated 5 min FVG kept edging that it was gonna go touch it but price kept moving upward towards nothingness, I knew price would wanna sweep and mitigate that 5 min FVG, so instead of waiting for it to do that and wait for an entry, my entry IS the way down to that 5 min FVG unmitigated.',
-      'BIG HELP.',
+      'Expecting it would wanna sweep lower and tag the 5 min FVG first, so rather than wait for a reaction, the entry became the drop into the 5 min FVG unmitigated.',
+      'GAME CHANGER.',
       '# What happened',
-      'Missed dump to NWOG taking shit, got back and took 4-5 trades in the hour of 845-930.',
-      'All scalps.',
-      '10 contracts a pull.',
-      "Hit a few lost a few, I'm understanding the market a little more on the micros, it's just the god candles fuck me sometimes.",
-      'Not the greatest feeling day but up 1400 PnL across 3 accounts.',
-      'All evals so hopefully Friday or next week can get these funded.',
+      'Rough feeling day, still up 1275 PnL across all 3 accounts and every one of them is an eval, hopefully Thursday or next week they get funded.',
+      'Started slow and missed the NWOG flush while I was away, then 6-7 trades in the window of 935-1020.',
+      'It was all scalps.',
+      '5 contracts a pull.',
+      'Won some lost some.',
+      '# How I felt',
+      "I'm getting a feel for how the micros move, it's the sudden wicks that still shake me out.",
       '# Lesson',
-      'Biggest headache today is missing that new week opening gap while shitting, I know my rule is not to trade first 15 min but granted the conditions of overnight dump.'
+      'My rule is no trading the first 15 min, even if the overnight selloff made that one look easy.'
     ])
   })
 

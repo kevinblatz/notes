@@ -313,7 +313,7 @@ export interface Leg {
   id: string
   /** A named account, or null when `unnamed` is set. Exactly one of the two is set. */
   accountId: string | null
-  /** Accounts that are counted but not named yet ("across 3 accounts, all evals"). */
+  /** Accounts that are counted but not named yet ("across all 3 accounts", "on 2 evals"). */
   unnamed: { count: number; kind: AccountKind | null; firm: string | null } | null
   /** Contracts on each account of this leg; null: the entry's `contracts`. */
   contracts: number | null

@@ -3,8 +3,10 @@ import { rangeOf, valueText } from '../insights/model'
 import {
   avgFollowing,
   directionStats,
+  limitedComparison,
   perDay,
   periods,
+  profitLine,
   results,
   tradeCount,
   type Report,
@@ -162,7 +164,7 @@ export function definition(topic: Topic, r: Report): string {
       )
     case 'taken':
       return (
-        'The same move test after entry or a time-stamped pass. A move in your direction does not tell us what you would have made. ' +
+        'The same move test after entry or a time-stamped pass. A pass counts only when it was written at its moment: a live bookmark, or a missed setup logged at the time it names. A move in your direction does not tell us what you would have made. ' +
         r.methods.candles
       )
     case 'timing':
@@ -235,6 +237,9 @@ export function groupText(t: Topic, g: Group, r: Report) {
     (['afterWins', 'payout'].includes(t) ? perDay(g) + ' trades per day.' : '')
   )
 }
+/** "2 passes not counted: not written at the time." */
+export const unprovenLine = (n: number) =>
+  n + (n === 1 ? ' pass' : ' passes') + ' not counted: not written at the time.'
 export function brief(r: Report, text: string) {
   const topic = topicOf(text)
   if (!topic) return ''
@@ -267,11 +272,13 @@ export function brief(r: Report, text: string) {
   const anxiousExit = topic === 'exits' && /nervous|anxious|fearful|scared/i.test(text)
   const prefix = anxiousExit
     ? r.nervous.length + ' of ' + r.groups.exits[0]!.items.length + ' early exits also marked anxious or fearful.\n'
-    : topic === 'profit' && r.concentration
-      ? 'The top tenth accounted for ' + r.concentration + ' of positive gains.\n'
+    : topic === 'profit' && profitLine(r)
+      ? profitLine(r) + '\n'
       : topic === 'calls' && r.agreed.length
         ? r.correctLost.length + ' losses among ' + r.agreed.length + ' aligned trades.\n'
-        : ''
+        : topic === 'taken' && r.unproven
+          ? unprovenLine(r.unproven) + '\n'
+          : ''
   const lines = selected.slice(0, 5).map((g) => groupText(topic, g, r))
   if (!selected.length)
     lines.push(
@@ -311,10 +318,7 @@ export function brief(r: Report, text: string) {
         '.'
     )
   }
-  if (
-    selected.length &&
-    (selected.some((g) => g.items.length < 10 || new Set(g.items.map((d) => d.day)).size < 5) || groups.length < 2)
-  )
+  if (selected.length && limitedComparison(r.groups[topic], selected))
     lines.push('Limited comparison. Treat this as a lead for review.')
   return [header, prefix + lines.join('\n'), definition(topic, r)].join('\n')
 }

@@ -17,6 +17,7 @@ import {
   type Journal,
   type Observation
 } from './model'
+import { enough, notYet } from '../sample'
 
 const topics = {
   focus: { label: 'Best day', ask: /\b(best day|best session|one day|concentration|outsized|biggest day)\b/i },
@@ -117,9 +118,11 @@ export function buildPatterns(rows: Observation[], blocked: Set<string>, basis: 
   const all = complete.reduce((v, d) => v + d.sum, 0)
   if (good && days >= 2 && [all, positive, all - good.sum].every(Number.isSafeInteger)) {
     const rest = complete.filter((d) => d.day !== good.day)
+    // Amounts with their n always; the share of the whole only from the shared minimum of days.
+    const share = enough(days) ? ` That is ${Math.round((100 * good.sum) / positive)}% of it.` : ` Share: ${notYet(days)} days.`
     add(
       'focus',
-      `${good.day} made ${((100 * good.sum) / positive).toFixed(1)}% of gains from your winning days. Without that day, ${show(all - good.sum)}.`,
+      `${good.day} made ${show(good.sum)} of the ${show(positive)} your ${dayCount(gains.length)} in profit made.${share} Without that day, ${show(all - good.sum)}.`,
       `${gains.length} of ${days} days finished positive. The full total was ${show(all)}, including ${show(good.sum)} on your best day. I counted past days with complete results.`,
       [
         { name: good.day, items: good.items },

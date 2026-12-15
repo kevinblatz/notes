@@ -2,12 +2,12 @@ import { describe, it, expect } from 'vitest'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { newEntryData } from '@shared/trades/reader/apply'
 import type { Entry, EntryData } from '@shared/trades/types'
-import { momentOf } from '@shared/trades/time'
+import { addDays, momentOf } from '@shared/trades/time'
 import { CT } from '@shared/bias/clock'
 import { displayTime, entryClock } from '../../src/renderer/src/q/behavior/time'
 import { indexJournal } from '../../src/renderer/src/q/insights/model'
 import { brief, filters, isBehaviorQuestion, topicOf } from '../../src/renderer/src/q/behavior/questions'
-import { report, directionStats, ratingOf, type Inputs, type MomentHint } from '../../src/renderer/src/q/behavior/report'
+import { report, directionStats, limitedComparison, profitLine, ratingOf, type Inputs, type MomentHint } from '../../src/renderer/src/q/behavior/report'
 import {
   changeCheckins,
   checkinText,
@@ -20,6 +20,8 @@ import {
   tradeKey
 } from '../../src/renderer/src/q/behavior/checkins'
 import { pathAfter, type Bars } from '../../src/renderer/src/q/behavior/path'
+import { LIVE_GRACE_MS, MINUTE_MS } from '../../src/renderer/src/q/research/decisions'
+import { MIN_DAYS, MIN_SAMPLE } from '../../src/renderer/src/q/sample'
 
 const zone = CT
 const day = '2026-11-16'
@@ -54,8 +56,10 @@ const series = (n = 90): Bars => ({
   intervalMs: step,
   bars: Array.from({ length: n }, (_, i) => ({ time: t0 + i * step, open: 100 + i, high: 103 + i, low: 99 + i, close: 101 + i }))
 })
+// Moments here were written live, at their moment, unless a test says otherwise.
 function source(entries: Entry[], moments: MomentHint[] = [], data = series()): Inputs {
-  return { config, journal: indexJournal(entries, config, today, now, CT), entries, moments, notes: emptyCheckins(), data, now }
+  const live = moments.map((m) => ({ writtenAt: m.at, ...m }))
+  return { config, journal: indexJournal(entries, config, today, now, CT), entries, moments: live, notes: emptyCheckins(), data, now }
 }
 const moment = (entryId?: string): MomentHint => ({
   id: 'book',
@@ -99,7 +103,8 @@ describe('direction checks use full candles and no inferred executions', () => {
     const bars = series()
     const flat = { ...bars, bars: bars.bars.map((b, i) => (i === 29 ? { ...b, close: 100, low: 99 } : b)) }
     const result = report(source([make('1', 570, 100), make('2', 580, 100)], [], flat))
-    expect(directionStats(result.paths)).toMatchObject({ count: 2, aligned: 1, flat: 1, pct: '50%' })
+    // Counts with their n; the rate itself waits for the shared minimum.
+    expect(directionStats(result.paths)).toMatchObject({ count: 2, aligned: 1, flat: 1, pct: 'not enough yet: 2 of 30' })
   })
   it('keeps pre-entry calls distinct from backfilled bias and losing executions', () => {
     const rows = [
@@ -128,6 +133,85 @@ describe('direction checks use full candles and no inferred executions', () => {
     doc.notes.trades[tradeKey(c)] = { at: now, exit: 'stopped' }
     const r = report(doc)
     expect(r.groups.stopped.map((g) => g.items.map((d) => d.id))).toEqual([['b'], ['a']])
+  })
+  it('counts a pass or a linked idea as said at the time only when its written time proves it', () => {
+    const rows = [make('a', 580, 100)]
+    expect(report(source(rows, [{ ...moment(), kind: 'pass', id: 'live' }])).passes.map((d) => d.id)).toEqual(['pass-live'])
+    const late = report(source(rows, [{ ...moment(), kind: 'pass', id: 'replay', writtenAt: t0 + 10 * step }]))
+    expect(late.passes).toEqual([])
+    expect(late.unproven).toBe(1)
+    const linked = (writtenAt: number | undefined) =>
+      report(source(rows, [{ ...moment('a'), writtenAt }])).reads.filter((d) => d.read.source === 'Linked idea').length
+    expect(linked(t0)).toBe(1)
+    expect(linked(t0 + 20 * step)).toBe(0)
+  })
+  it('keeps counting his 0.8.1 passes and pre-entry ideas, which have no written time, after he upgrades', () => {
+    // 0.8.1 saved every pass and idea as he said it (coach.ts, `logDecision(kind, body, appNow())`),
+    // so each was written at its moment: research/decisions.ts writtenTime.
+    const rows = [make('a', 580, 100)]
+    const old = report(source(rows, [{ ...moment(), kind: 'pass', id: 'old', writtenAt: undefined }]))
+    expect(old.passes.map((d) => d.id)).toEqual(['pass-old'])
+    expect(old.unproven).toBe(0)
+    expect(old.groups.taken[1]!.items.map((d) => d.id)).toEqual(['pass-old'])
+    const idea = report(source(rows, [{ ...moment('a'), writtenAt: undefined }]))
+    expect(idea.reads.filter((d) => d.read.source === 'Linked idea').map((d) => d.id)).toEqual(['a'])
+    expect(idea.groups.bias[0]!.items.map((d) => d.id)).toEqual(['a'])
+    // Said after the fill it is no pre-entry idea, written time or not.
+    expect(report(source(rows, [{ ...moment('a'), at: t0 + 11 * step, writtenAt: undefined }])).reads.filter((d) => d.read.source === 'Linked idea')).toEqual([])
+    // A note proves no pass or idea in either version: Behavior reads none.
+    const note = report(source(rows, [{ ...moment('a'), kind: 'note', writtenAt: undefined }, { ...moment(), kind: 'note', id: 'n', writtenAt: undefined }]))
+    expect(note.passes).toEqual([])
+    expect(note.reads.filter((d) => d.read.source === 'Linked idea')).toEqual([])
+  })
+  it('counts a missed setup as a pass only when it was logged at the moment it names', () => {
+    const late = momentOf(day, 16 * 60 + 12, zone) // 4:12 PM, long after the morning's move
+    const rows = [
+      make('a', 570, 100),
+      // Logged at 9:35, the minute it names: said at the time.
+      make('live', 575, null, { missed: true, rawText: 'passed on the MES long' }),
+      // "passed on the MES long at 9:40", typed at 4:12 PM: hindsight, as in Q's "I passed on…" or the quick box.
+      make('later', 580, null, { missed: true, loggedAt: late, rawText: 'passed on the MES long at 9:40' }),
+      // No time named: nothing shows when the pass was.
+      make('untimed', 585, null, { missed: true, loggedAt: late, entryMin: null, rawText: 'passed on a long' }),
+      // Typed later, but a pass bookmark made live at 9:45 and linked to it is the proof.
+      make('bookmarked', 590, null, { missed: true, loggedAt: late })
+    ]
+    const live = (id: string, at: number, entryId?: string): MomentHint => ({ ...moment(entryId), id, kind: 'pass', at })
+    const r = report(
+      source(rows, [
+        live('book', t0 + 15 * step, 'bookmarked'),
+        // A replay bookmark written at 4:12 PM about 9:50 does not count. A 0.8.1 pass with no
+        // written time does: 0.8.1 saved every pass as he said it (research/decisions.ts writtenTime).
+        { ...live('replay', t0 + 20 * step), writtenAt: late },
+        { ...live('old', t0 + 21 * step), writtenAt: undefined }
+      ])
+    )
+    expect(r.passes.map((d) => d.id).sort()).toEqual(['bookmarked', 'live', 'pass-old'])
+    const passed = r.groups.taken[1]!
+    expect(passed.label).toBe('Passed')
+    expect(passed.items.map((d) => d.id).sort()).toEqual(['bookmarked', 'live', 'pass-old'])
+    // What is left out is said, with its count, in the panel and in chat; filters apply to it too.
+    expect(r.unproven).toBe(3)
+    expect(brief(r, 'what about trades i passed on')).toContain('3 passes not counted: not written at the time.')
+    expect(report(source(rows), { symbol: 'MNQ' }).unproven).toBe(0)
+    // "9:35" names the whole minute: logged by its end (and the grace), the pass was said at the time;
+    // a moment later, it was not.
+    const at = momentOf(day, 575, zone)
+    const pass = (loggedAt: number) => report(source([make('a', 570, 100), make('m', 575, null, { missed: true, loggedAt })])).passes
+    expect(pass(at + 40_000)).toHaveLength(1)
+    expect(pass(at + MINUTE_MS + LIVE_GRACE_MS)).toHaveLength(1)
+    expect(pass(at + MINUTE_MS + LIVE_GRACE_MS + 1)).toHaveLength(0)
+    expect(pass(at - 60_000)).toHaveLength(1)
+    // It keeps the time he named, and the move after it starts at the first full bar after he wrote it:
+    // logged at 9:35:40, the 9:35 bar he was already watching is not counted as following his pass.
+    const started = (loggedAt: number) => {
+      const [d] = pass(loggedAt)
+      expect(d!.at).toBe(at)
+      return d!.path && typeof d!.path === 'object' ? d!.path.at : d!.path
+    }
+    expect(started(at + 40_000)).toBe(at + step)
+    expect(started(at)).toBe(at)
+    expect(started(at - 60_000)).toBe(at)
   })
   it('counts linked skipped ideas once and never sends them into results', () => {
     const rows = [make('a', 570, 100), make('b', 580, -500, { missed: true }), make('c', 590, 10_000, { draft: true })]
@@ -198,7 +282,18 @@ describe('behavior statistics use full unfiltered sequence then select the curre
       ['b', 'a'],
       ['d', 'c']
     ])
-    expect(r.concentration).toBe('38%')
+    // Four trades: the amounts with their n, the share held back.
+    expect(r.concentration).toBeUndefined()
+    expect(r.profit).toEqual({ top: 1, topGains: 120, gains: 320, measured: 4 })
+    expect(profitLine(r)).toBe('The top 1 of 4 trades made +1.2R of the +3.2R in positive results (share: not enough yet: 4 of 30).')
+    expect(brief(r, 'How much came from my top trades?')).toContain('The top 1 of 4 trades made +1.2R')
+    // Thirty trades over thirty days: now the share shows.
+    const month = Array.from({ length: 30 }, (_, i) =>
+      make('m' + i, 570, i < 3 ? 1000 : 100, { day: '2026-10-' + String(i + 1).padStart(2, '0') })
+    )
+    const wide = report(source(month))
+    expect(wide.concentration).toBe('53%')
+    expect(profitLine(wide)).toBe('The top 3 of 30 trades made +30R of the +57R in positive results (53%).')
   })
   it('never treats a paid copy as a separate decision or blends before-fee and net results', () => {
     const leg = {
@@ -318,6 +413,31 @@ describe('journal tags, voice markers and quick ratings', () => {
 })
 
 describe('local questions', () => {
+  it('reads a comparison as limited while a group comes from too few trading days, however many trades it has', () => {
+    // Trades tagged revenge on the first `days` days from Nov 2, the rest on as many days from Nov 9.
+    const spread = (days: number) =>
+      Array.from({ length: MIN_SAMPLE + 1 }, (_, i) => [
+        make('r' + i, 570 + 2 * Math.floor(i / days), -100, { day: addDays('2026-11-02', i % days), mistakes: [{ id: 'revenge' }] }),
+        make('o' + i, 570 + 2 * Math.floor(i / days), 50, { day: addDays('2026-11-09', i % days) })
+      ]).flat()
+    // 31 revenge trades on one tilt day against 31 others on another day: 31 a side, still no comparison.
+    const tilt = report(source(spread(1)))
+    expect(tilt.groups.revenge.map((g) => [g.label, g.items.length, new Set(g.items.map((d) => d.day)).size])).toEqual([
+      ['Tagged revenge', MIN_SAMPLE + 1, 1],
+      ['Other trades', MIN_SAMPLE + 1, 1]
+    ])
+    expect(limitedComparison(tilt.groups.revenge)).toBe(true)
+    expect(brief(tilt, 'revenge trades')).toContain('Limited comparison')
+    expect(limitedComparison(report(source(spread(MIN_DAYS - 1))).groups.revenge)).toBe(true)
+    // Spread over the minimum of days on each side, the same counts compare.
+    const wide = report(source(spread(MIN_DAYS)))
+    expect(limitedComparison(wide.groups.revenge)).toBe(false)
+    expect(brief(wide, 'revenge trades')).not.toContain('Limited comparison')
+    // One trade under the minimum on a side (29 of 30) is limited again, days or not.
+    const short = report(source(spread(MIN_DAYS).filter((e) => e.id !== 'r0' && e.id !== 'r1')))
+    expect(short.groups.revenge[0]!.items).toHaveLength(MIN_SAMPLE - 1)
+    expect(limitedComparison(short.groups.revenge)).toBe(true)
+  })
   it.each([
     ['Show me where I was right on direction but got stopped out', 'stopped'],
     ['When did I close early while nervous?', 'exits'],
@@ -442,7 +562,8 @@ describe('Chicago futures reopen at 5 PM', () => {
   it('ties New York input, Chicago check-ins and imported candle UTC to one decision', () => {
     const eastern = defaultJournalConfig('America/New_York', now)
     const a = make('a', 18 * 60 + 2, 100)
-    const b = make('b', 18 * 60 + 12, null, { missed: true })
+    // Logged at the moment it names, on the journal's New York clock: a pass made at the time.
+    const b = make('b', 18 * 60 + 12, null, { missed: true, loggedAt: momentOf(day, 18 * 60 + 12, 'America/New_York') })
     const open = Date.parse('2026-11-15T23:00:00.000Z')
     const data = { ...series(), bars: series().bars.map((b, i) => ({ ...b, time: open + i * step })) }
     const doc = source([a, b], [{ ...moment('a'), at: open }], data)

@@ -4,7 +4,7 @@
  *
  *   1. lex        the app's own tokenizer and spelling corrector give the words (the stored text
  *                 is never changed: every token keeps its offsets in the text as typed); numbers
- *                 are read into typed quantities ("845-930", "+2r", "$1,400", "5mnq", "10am").
+ *                 are read into typed quantities ("935-1020", "+2r", "$1,275", "5mnq", "10am").
  *   2. segment    sentences from the tokenizer, clauses at punctuation and at "but / then / so /
  *                 because / and I ..." when there is none.
  *   3. match      longest-first phrase matching against the alias tables, the trader's own lists
@@ -2020,7 +2020,7 @@ class Read {
         if (real && num.value >= 20) this.moneyValues.push({ tok, cents: value100 * (sign === -1 ? -1 : 1), signed: sign !== 0, strength: 2, per: null, cue: cue.cue })
         continue
       }
-      // "1400 pnl", "450 profit": the cue after the number.
+      // "1275 pnl", "450 profit": the cue after the number.
       if (after && ['pnl', 'p&l', 'profit', 'loss', 'p/l'].includes(after.norm) && after.gap.trim() === '' && !full) {
         this.placed.add(i)
         const sign = num.sign !== 0 ? num.sign : after.norm === 'loss' ? -1 : after.norm === 'profit' ? 1 : cue.role === 'money-' ? -1 : cue.role === 'money+' ? 1 : 0
@@ -2442,7 +2442,7 @@ class Read {
       if (!year && date.getTime() > midnight.getTime()) date = new Date(midnight.getFullYear() - 1, month - 1, day)
       return date.getTime() > midnight.getTime() ? null : date
     }
-    // "11/25", "wednesday 11/25", "nov 25"
+    // "11/24", "tuesday 11/24", "nov 24"
     for (const tok of this.dates) {
       const i = tok.i
       const before = this.prev(i)
@@ -3762,7 +3762,7 @@ class Read {
       if (!first || !last || this.mod(first.i) !== 'fact' || this.mod(last.i) !== 'fact') continue
       this.add('rulesAll', 'followed', 'followed', 'Every rule followed', 'medium', [this.span(first.i, last.i)], 'said')
     }
-    // "my rule is not to trade first 15 min but ...": a rule of the trader's that is not on the list yet.
+    // "my rule is to skip the opening 15 min but ...": a rule of the trader's that is not on the list yet.
     for (let i = 0; i < this.toks.length; i++) {
       const tok = this.toks[i]!
       // "my rule is ...", "rule: ...", and "rule is ..." opening a sentence.

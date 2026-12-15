@@ -5,6 +5,7 @@ import { classifyStatement, normalizeDoc, organizeNote, organizeSummary, organiz
 import { quickNoteLine, logImage } from '@shared/sessionLog'
 import { buildDictionary, Speller, tokenize } from '@shared/spelling'
 import type { RichDoc, RichMark, RichNode } from '@shared/types'
+import { SAMPLE_NOTE as CORPUS_SAMPLE_NOTE } from './trades/corpus'
 
 const speller = new Speller(buildDictionary(readFileSync(resolve(__dirname, '../../src/shared/words/en-US.txt'), 'utf8')))
 
@@ -307,34 +308,34 @@ describe('Fixing', () => {
 })
 
 /**
- * A real note from the user, typed in a hurry after a session ("umitigated" was in italics). The
- * title is cut off in the screenshot it came from; the end of it here stands in for the rest.
+ * A made-up day note, typed in a hurry after a session, with one slip in italics ("unmittigated")
+ * and a chart under it: the same words as the sample day note of tests/unit/trades/corpus.ts.
  */
-const REAL_TITLE = 'Wednesday 11/25 "Continuation Scalping to a planned level"'
-const REAL_ONE_BEFORE =
-  'Missed dump to NWOG taking shit, got back and took 4-5 trades in the hour of 845-930. All scalps. 10 contracts a pull. Hit a few lost a few, im understanding the market a little more on the micros, its just the god candles fuck me sometimes. Also unmiitigated 5 min fvg kept edging that it was gonna go touch it but price kept moving upward tpwards nothingness, i knew price would wanna sweep and mitigate that 5 min fvg, so instead of waiting for it to do that and wait for an entry, my entry IS the way down to that 5 min fvg '
-const REAL_ITALIC = 'umitigated'
-const REAL_ONE_AFTER = '. BIG HELP. Not the greatest feeling day but up 1400 pnl across 3 accounts. All evals so hopefully friday or next week can get these funded.'
-const REAL_TWO =
-  'Biggest headache today is missing that new week opening gap while shitting, i know my rule is not to trade first 15 min but granted the conditions of overnight dump.'
-const REAL_NOTE = doc(p(REAL_ONE_BEFORE, text(REAL_ITALIC, [{ type: 'italic' }]), REAL_ONE_AFTER), p(REAL_TWO), image('chart-1125'))
+const SAMPLE_TITLE = 'Tuesday 11/24 "Continuation scalps after a slow open"'
+const SAMPLE_ONE_BEFORE =
+  'Rough feeling day, still up 1275 pnl across all 3 accounts and every one of them is an eval, hopefully thursday or next week they get funded. Started slow and missed the NWOG flush while i was away, then 6-7 trades in the window of 935-1020. It was all scalps. 5 contracts a pull. won some lost some. What worked was an unmitgated 5 min fvg left under price as it climbed twards the highs. expecting it would wanna sweep lower and tag the 5 min fvg first, so rather than wait for a reaction, the entry became the drop into the 5 min fvg '
+const SAMPLE_ITALIC = 'unmittigated'
+const SAMPLE_ONE_AFTER = '. GAME CHANGER. im getting a feel for how the micros move, its the sudden wicks that still shake me out.'
+const SAMPLE_TWO =
+  'Missing the new week opening gap hurt the most, i was stuck on a call and never saw it. my rule is no trading the first 15 min, even if the overnight selloff made that one look easy.'
+const SAMPLE_NOTE = doc(p(SAMPLE_ONE_BEFORE, text(SAMPLE_ITALIC, [{ type: 'italic' }]), SAMPLE_ONE_AFTER), p(SAMPLE_TWO), image('chart-1124'))
 
-describe('a real note', () => {
+describe('a day note', () => {
   it('fixes exactly the slips and leaves the trader’s own words, both paragraphs, the italics and the chart as they were', () => {
-    const result = organize(REAL_NOTE, REAL_TITLE)
+    const result = organize(SAMPLE_NOTE, SAMPLE_TITLE)
     expect(result.doc).toEqual(
       doc(
         p(
-          "Missed dump to NWOG taking shit, got back and took 4-5 trades in the hour of 845-930. All scalps. 10 contracts a pull. Hit a few lost a few, I'm understanding the market a little more on the micros, it's just the god candles fuck me sometimes. Also unmitigated 5 min FVG kept edging that it was gonna go touch it but price kept moving upward towards nothingness, I knew price would wanna sweep and mitigate that 5 min FVG, so instead of waiting for it to do that and wait for an entry, my entry IS the way down to that 5 min FVG ",
+          'Rough feeling day, still up 1275 PnL across all 3 accounts and every one of them is an eval, hopefully Thursday or next week they get funded. Started slow and missed the NWOG flush while I was away, then 6-7 trades in the window of 935-1020. It was all scalps. 5 contracts a pull. Won some lost some. What worked was an unmitigated 5 min FVG left under price as it climbed towards the highs. Expecting it would wanna sweep lower and tag the 5 min FVG first, so rather than wait for a reaction, the entry became the drop into the 5 min FVG ',
           text('unmitigated', [{ type: 'italic' }]),
-          '. BIG HELP. Not the greatest feeling day but up 1400 PnL across 3 accounts. All evals so hopefully Friday or next week can get these funded.'
+          ". GAME CHANGER. I'm getting a feel for how the micros move, it's the sudden wicks that still shake me out."
         ),
-        p('Biggest headache today is missing that new week opening gap while shitting, I know my rule is not to trade first 15 min but granted the conditions of overnight dump.'),
-        image('chart-1125')
+        p('Missing the new week opening gap hurt the most, I was stuck on a call and never saw it. My rule is no trading the first 15 min, even if the overnight selloff made that one look easy.'),
+        image('chart-1124')
       )
     )
-    expect(result.title).toBe(REAL_TITLE)
-    // im, its, unmiitigated, fvg x3, tpwards, i x2, umitigated, pnl, friday.
+    expect(result.title).toBe(SAMPLE_TITLE)
+    // im, its, unmitgated, fvg x3, twards, i x2, unmittigated, pnl, thursday.
     expect(result.wordsFixed).toBe(12)
     expect(result.regrouped).toBe(0)
     expect(organizeSummary(result)).toBe('Fixed 12 words')
@@ -342,9 +343,13 @@ describe('a real note', () => {
     expect(organize(result.doc, result.title).changed).toBe(false)
   })
 
+  it('is the sample day note of the reader corpus, word for word', () => {
+    expect([SAMPLE_TITLE, `${SAMPLE_ONE_BEFORE}${SAMPLE_ITALIC}${SAMPLE_ONE_AFTER}`, SAMPLE_TWO].join('\n')).toBe(CORPUS_SAMPLE_NOTE)
+  })
+
   it('knows "new week opening gap" is the NWOG the first paragraph names', () => {
-    expect([...sharedKeys(REAL_TWO)]).toEqual(['nwog'])
-    expect([...sharedKeys('Missed dump to NWOG taking shit, got back and took 4-5 trades in the hour of 845-930.')]).toEqual(['nwog'])
+    expect([...sharedKeys(SAMPLE_TWO)]).toEqual(['nwog'])
+    expect([...sharedKeys('Started slow and missed the NWOG flush while i was away, then 6-7 trades in the window of 935-1020.')]).toEqual(['nwog'])
   })
 })
 

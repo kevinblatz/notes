@@ -98,7 +98,9 @@ it('routes questions out of automatic follow-up', () => {
 })
 it('reads personal numbers before teaching general definitions', async () => {
   expect(await query('What is my win rate on MES?')).toContain('0 of 3')
-  expect(await query('My win rate')).toContain('16.7%')
+  expect(await query('My win rate')).toContain('You won 1 of 6 trades with results')
+  expect(await query('My win rate')).toContain('Win rate: not enough yet: 6 of 30.')
+  expect(await query('My win rate')).not.toMatch(/\d%/)
   expect(await query('What are my best setups?')).toContain('same tag')
   expect(await query('Teach me about win rate')).toContain('Open the topic')
 })

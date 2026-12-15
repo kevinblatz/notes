@@ -15,7 +15,7 @@ import {
   withoutLastAccounts,
   wordPieces
 } from '../../../src/renderer/src/trades/box/reading'
-import { REAL_NOTE } from './corpus'
+import { SAMPLE_NOTE } from './corpus'
 import { speller } from './harness'
 
 /** Friday 27 November 2026, 10:30 in New York. */
@@ -36,32 +36,32 @@ const after = (entry: Entry, data: EntryData): Entry => ({ ...entry, data })
 
 const SINGLE = 'took a long on mes at 6104 got in at 942 after ssl got swept, 5 min fvg + mss, stop 96 tp 20. 2 cons on all 3 evals. hit tp +2r. felt calm didnt move my stop, think it was a silver bullet idk'
 
-describe('reading the real note', () => {
-  const entry = saved(REAL_NOTE)
+describe('reading the sample day note', () => {
+  const entry = saved(SAMPLE_NOTE)
   const plan = read(entry)
 
   it('fills what is plainly said, as a run, and counts it', () => {
     expect(plan.filled.map((suggestion) => suggestion.key)).toEqual([
       'kind:run',
-      'date:2026-11-25',
+      'date:2026-11-24',
       'timeframe:5m',
       'setup:continuation',
       'confluence:fvg',
-      'window:08:45-09:30',
-      'contracts:10/trade',
+      'window:09:35-10:20',
+      'contracts:5/trade',
       'accounts:count:3:evaluation',
-      'tradeCount:4-5',
-      'pnl:140000/total'
+      'tradeCount:6-7',
+      'pnl:127500/total'
     ])
     expect(filledLabel(plan.filled.length)).toBe('Filled 10 from your words')
-    expect(plan.data).toMatchObject({ kind: 'run', day: '2026-11-25', setup: 'continuation', windowStartMin: 525, windowEndMin: 570, tradeCountMin: 4, tradeCountMax: 5, contracts: 10 })
-    expect(plan.data.legs).toMatchObject([{ unnamed: { count: 3, kind: 'evaluation' }, netCents: 140000 }])
+    expect(plan.data).toMatchObject({ kind: 'run', day: '2026-11-24', setup: 'continuation', windowStartMin: 575, windowEndMin: 620, tradeCountMin: 6, tradeCountMax: 7, contracts: 5 })
+    expect(plan.data.legs).toMatchObject([{ unnamed: { count: 3, kind: 'evaluation' }, netCents: 127500 }])
     // Nothing invented: no price, no direction, no time in, no outcome.
     expect(plan.data).toMatchObject({ entryPrice: null, stopPrice: null, targetPrice: null, exitPrice: null, direction: null, entryMin: null, outcome: null, instrument: null })
   })
 
   it('keeps his words exactly and builds the write-up from them', () => {
-    expect(plan.data.rawText).toBe(REAL_NOTE)
+    expect(plan.data.rawText).toBe(SAMPLE_NOTE)
     expect(plan.data.writeUp).not.toBeNull()
     expect(plan.data.writeUp!.sections.length).toBeGreaterThan(0)
   })
@@ -69,7 +69,7 @@ describe('reading the real note', () => {
   it('offers what it is not sure about, and never a logged time for a run', () => {
     expect(plan.offers.map((offer) => [offer.kind, offer.text])).toEqual([
       ['reading', 'MES or MNQ?'],
-      ['rule', 'Add to your rules: “not to trade first 15 min”?']
+      ['rule', 'Add to your rules: “no trading the first 15 min”?']
     ])
     expect(plan.offers[0]!.choices).toEqual([
       { key: 'instrument:MES', label: 'MES' },
@@ -78,7 +78,7 @@ describe('reading the real note', () => {
   })
 
   it('saves the words first and fills in a second step, so undoing the fill leaves his words', () => {
-    expect(plan.saved).toMatchObject({ rawText: REAL_NOTE, kind: 'trade', setup: null, legs: [], reader: { applied: [], dismissed: [] } })
+    expect(plan.saved).toMatchObject({ rawText: SAMPLE_NOTE, kind: 'trade', setup: null, legs: [], reader: { applied: [], dismissed: [] } })
     expect(plan.saved.writeUp).toEqual(plan.data.writeUp)
     expect(plan.fills).toBe(true)
     expect(plan.saveRecipe(entry.data)).toBe(plan.saved)
@@ -101,9 +101,9 @@ describe('reading the real note', () => {
   it('a dropped offer is not asked again', () => {
     const dropped = dropOffer(plan.data, plan.offers[0]!)
     expect(dropped.instrument).toBeNull()
-    expect(offersOf(after(entry, dropped), config, [], speller).map((item) => item.text)).toEqual(['Add to your rules: “not to trade first 15 min”?'])
+    expect(offersOf(after(entry, dropped), config, [], speller).map((item) => item.text)).toEqual(['Add to your rules: “no trading the first 15 min”?'])
     // Reading again with more words does not bring it back.
-    const again = read(after(entry, { ...dropped, rawText: `${REAL_NOTE} felt calm` }))
+    const again = read(after(entry, { ...dropped, rawText: `${SAMPLE_NOTE} felt calm` }))
     expect(again.offers.some((item) => item.key.startsWith('instrument:'))).toBe(false)
     expect(again.filled.map((suggestion) => suggestion.key)).toEqual(['mindset:calm'])
   })
@@ -111,9 +111,9 @@ describe('reading the real note', () => {
   it('a rule offer goes onto the entry once the rule is on his list', () => {
     const offer = plan.offers[1]!
     const withRule = ruleFromWords(config, offer.suggestion, counter('rule'))
-    expect(withRule.rules.at(-1)).toMatchObject({ text: 'Not to trade first 15 min', active: true })
+    expect(withRule.rules.at(-1)).toMatchObject({ text: 'No trading the first 15 min', active: true })
     const taken = takeOffer(plan.data, offer, null, withRule, counter())
-    expect(taken.rules.at(-1)).toMatchObject({ text: 'Not to trade first 15 min', answer: null })
+    expect(taken.rules.at(-1)).toMatchObject({ text: 'No trading the first 15 min', answer: null })
   })
 })
 
@@ -276,13 +276,13 @@ describe('the words behind the values', () => {
     ])
   })
 
-  it('every span of the real note lies on its words', () => {
-    const plan = read(saved(REAL_NOTE))
-    const pieces = wordPieces(REAL_NOTE, plan.data.reader.spans)
+  it('every span of the sample day note lies on its words', () => {
+    const plan = read(saved(SAMPLE_NOTE))
+    const pieces = wordPieces(SAMPLE_NOTE, plan.data.reader.spans)
     expect(pieces.length).toBeGreaterThan(5)
     for (let index = 1; index < pieces.length; index++) expect(pieces[index]!.from).toBeGreaterThanOrEqual(pieces[index - 1]!.to)
-    expect(quoteOf(REAL_NOTE, plan.data.reader.spans['pnl:140000/total'])).toBe('up 1400 pnl')
-    expect(quoteOf(REAL_NOTE, plan.data.reader.spans['confluence:fvg'])).toBe('5 min fvg … 5 min fvg')
-    expect(quoteOf(REAL_NOTE, undefined)).toBe('')
+    expect(quoteOf(SAMPLE_NOTE, plan.data.reader.spans['pnl:127500/total'])).toBe('up 1275 pnl')
+    expect(quoteOf(SAMPLE_NOTE, plan.data.reader.spans['confluence:fvg'])).toBe('5 min fvg … 5 min fvg')
+    expect(quoteOf(SAMPLE_NOTE, undefined)).toBe('')
   })
 })

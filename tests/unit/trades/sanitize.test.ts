@@ -311,7 +311,7 @@ describe('sanitizeJournalConfig', () => {
     expect(sanitizeJournalConfig(defaultJournalConfig())).toEqual(defaultJournalConfig())
     const filled: JournalConfig = {
       ...defaultJournalConfig(),
-      profile: { name: 'Kev', timeZone: 'America/Chicago', breakevenBandR100: 15, tradingWindow: { startMin: 570, endMin: 690 } },
+      profile: { name: 'Sam', timeZone: 'America/Chicago', breakevenBandR100: 15, tradingWindow: { startMin: 570, endMin: 690 } },
       accounts: [
         { id: 'acct-1', name: 'Eval 1', firm: 'Apex', kind: 'evaluation', sizeCents: 5_000_000, color: 'blue', archived: false },
         { id: 'acct-2', name: 'Funded', firm: '', kind: 'funded', sizeCents: null, color: 'amber', archived: true }
@@ -344,9 +344,9 @@ describe('sanitizeJournalConfig', () => {
   })
 
   it('fills only the parts that are missing', () => {
-    const config = sanitizeJournalConfig({ profile: { name: '  Kev  ' }, accounts: [account(1)], ui: { view: 'calendar' } })
+    const config = sanitizeJournalConfig({ profile: { name: '  Sam  ' }, accounts: [account(1)], ui: { view: 'calendar' } })
     const base = defaultJournalConfig()
-    expect(config.profile).toEqual({ ...base.profile, name: 'Kev' })
+    expect(config.profile).toEqual({ ...base.profile, name: 'Sam' })
     expect(config.accounts).toHaveLength(1)
     expect(config.windows).toEqual(base.windows)
     expect(config.views).toEqual(base.views)

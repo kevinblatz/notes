@@ -5,7 +5,7 @@ import { indexJournal } from '../insights/model'
 import { loadMoments, readMoments } from '../research/moments'
 import type { Series } from '../research/data'
 import { indexPictures } from './imageCache'
-import { type Channel, type Setup, words, savedSetup, indexMarks, keyOf, priorTrades, rank, limit, minScore } from './model'
+import { type Channel, type Setup, words, savedSetup, indexMarks, keyOf, priorTrades, rank, minScore } from './model'
 import { referencePictures } from './references'
 import { structureAt, windowSize } from './structure'
 
@@ -110,7 +110,9 @@ export async function search(
   signal?.throwIfAborted()
   const result = rank(query, prior, pictures, mode)
   return {
-    matches: result.filter((x) => x.score >= minScore).slice(0, limit),
+    // Every close match, closest first: the counts, the best half hour and "Worth checking" read all
+    // of them. Only the list to browse stops at `limit` (Compare.tsx), so neither is capped by it.
+    matches: result.filter((x) => x.score >= minScore),
     query,
     mode,
     misses,

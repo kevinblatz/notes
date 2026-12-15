@@ -64,7 +64,7 @@ export function rr(value: R100): string {
   return `${plain(value)}R`
 }
 
-/** A price as his chart prints it, always with its two decimals: "7391.50", "7405.00". */
+/** A price as his chart prints it, always with its two decimals: "7171.50", "7185.00". */
 export function price(value: Hundredths): string {
   return `${value < 0 ? MINUS : ''}${(Math.abs(value) / 100).toFixed(2)}`
 }

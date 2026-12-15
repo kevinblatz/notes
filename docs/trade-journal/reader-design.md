@@ -15,7 +15,7 @@
 | `risk.ts:20` `INSTRUMENTS`, `:18`, `:48` `parseDecimal` | Point values, tick grid, hand-typed fields |
 | `sessionLog.ts:94` `parseTradingViewTitle`, `:107` | Latest chart price from a snapshot caption, as `refPrice100` |
 | `renderer/src/lib/spelling.ts:104` `loadSpelling({urgent})`; `components/SpellInput.tsx:307` `SpellTextArea` (mirror `:226`, `:262`); `components/editor/organizeAction.ts:53-99` | Word list before reading; the overlay that can draw source highlights; one undo step with a toast Undo |
-| `tests/unit/organize.test.ts:313-349`, `:628`, `:653` | The real note, the property test and the speed test to imitate |
+| `tests/unit/organize.test.ts:313-349`, `:628`, `:653` | The day note, the property test and the speed test to imitate |
 
 The method is NegEx/ConText (trigger words with a scope, pseudo-triggers, termination) on top of cascaded finite-state extraction as in FASTUS: typed tokens, then phrases, then modality, then slots.
 
@@ -36,10 +36,10 @@ The method is NegEx/ConText (trigger words with a scope, pseudo-triggers, termin
 | `6123.25` `6,123.25` `6123` | price, if inside an instrument family's band (ES 3000–9999, NQ 10000–49999) |
 | `stop 96` `tp 30` `in at 23.25` | short price, expanded against the entry, else a full price in the text, else the last chart price (then medium) |
 | `2r` `+2.3r` `-1r` | R ("tp 3r", "1:3 rr" are the plan: ignored) |
-| `+450` `-$300` `$1,400` `600 bucks` `up 1400 pnl` | money; `50k` beside a firm, a kind or "account" is an account size |
+| `+450` `-$300` `$1,275` `600 bucks` `up 1275 pnl` | money; `50k` beside a firm, a kind or "account" is an account size |
 | `9:42` `10am` `10 oclock`; `942` `1015` after at/around/by | time (1 to 6 with no am/pm: afternoon, medium) |
-| `845-930`, `between 930 and 1015` | window |
-| `4-5 trades` `2 or 3 trades` `3 times` `3 for 4` `won 3 lost 2` `4 winners` | counts |
+| `935-1020`, `between 930 and 1015` | window |
+| `6-7 trades` `2 or 3 trades` `3 times` `3 for 4` `won 3 lost 2` `4 winners` | counts |
 | `5m` `15min` `h4` `5 min fvg` `daily bias` | timeframe; "first 15 min", "held 5 min" are durations |
 | `10 contracts` `3 cons` `5 micros` `2 mnq` `5mnq` `size 4` | contracts ("a pull", "each time": per trade; "each": per account) |
 | `3 accounts` `both PAs` `2 topstep evals` | account count |
@@ -62,14 +62,14 @@ The method is NegEx/ConText (trigger words with a scope, pseudo-triggers, termin
 | mindset `:163` | calm, confident, patient, focused (locked in), disciplined, anxious (nervous), fearful (scared), hesitant (froze), fomo (fomod), greedy, impatient (antsy), frustrated (annoyed, pissed), angry (tilted), bored, tired (barely slept), distracted, overconfident, euphoric, stressed, relieved, proud, disappointed | must be the trader's ("price was calm" is not); phase from cues `:196` (before, going in, woke up; in the trade, while; after, now), otherwise none |
 | mistakes `:202` | chased, early entry, late entry, fomo entry, revenge (make it back), overtraded, oversized, moved stop, no stop, cut early, held loser, against bias (ignored the htf), traded news, no plan (for no reason, forced it), missed entry, broke limit (blew up) | "moved stop to be" is exempt; "market closed early" is not his |
 | result `:268` | win ← hit tp, tp hit, took profit, paid, worked, closed green; loss ← stopped out, got stopped, full stop, wicked out; breakeven ← be, b/e, be'd, scratch | "paid for it", "red folder", "loss limit" |
-| run `:281` | hit a few, lost a few, all scalps, a pull, each time, re entered, second entry | |
+| run `:281` | all scalps, hit a few, a pull, lost a few, each time, re entered, second entry | |
 | accounts `:293` `:300` | eval(s)/combine; funded/PA(s)/xfa; personal; sim; apex, topstep, mffu, tpt, tradeify…; his own names and groups | |
 
 **Rules** (`:2332`). Each rule's own text is reduced to concepts (`readerLexicon.ts:239`: wait, killzone, sweep, bias, align, risk, plan, move, stop, chase…) and a polarity ("did not", "no", "never"). All its concepts in one clause: said gives followed or broken by polarity; denied gives the opposite; regret the opposite, medium. A tagged mistake breaks its rule (medium); bias and direction decide "HTF bias aligned" (medium); "followed my plan" offers every rule; "my rule is …" is a mention (followed or broken?) or, when no such rule exists, "add to your rules".
 
-**Accounts** (`:1829`): value `{count, kind, firm, size, ids}`. `ids` is set only when his list pins them down: a name, a group, "all my apex accounts", or a count equal to the accounts that match ("across 3 accounts. All evals" with exactly three evals). Otherwise it stays a count with its kind, loggable as is. A firm or a kind alone with several matches is medium. "3 mes on both PAs and 2 on the apex 50k evals" gives one `leg` per group; "each / per account" against "total / across / net" sets `per`.
+**Accounts** (`:1829`): value `{count, kind, firm, size, ids}`. `ids` is set only when his list pins them down: a name, a group, "all my apex accounts", or a count equal to the accounts that match ("across all 3 accounts … eval" with exactly three evals). Otherwise it stays a count with its kind, loggable as is. A firm or a kind alone with several matches is medium. "3 mes on both PAs and 2 on the apex 50k evals" gives one `leg` per group; "each / per account" against "total / across / net" sets `per`.
 
-**Runs** (`:2109`). High: a count of two or more, counts of winners or losers, "all scalps / a pull / each time / hit a few". Medium ("looks like two trades"): two different results told in turn, both directions taken, "lost another". The same result said twice is one trade unless "again / second / another / re entered / revenge" lies between; tp1 and a runner are one trade. Winners and losers come only from stated numbers, or from one result per trade (medium); "hit a few lost a few" gives none. A run that names both directions has no direction.
+**Runs** (`:2109`). High: a count of two or more, counts of winners or losers, "all scalps / a pull / each time / hit a few". Medium ("looks like two trades"): two different results told in turn, both directions taken, "lost another". The same result said twice is one trade unless "again / second / another / re entered / revenge" lies between; tp1 and a runner are one trade. Winners and losers come only from stated numbers, or from one result per trade (medium); "won some lost some" gives none. A run that names both directions has no direction.
 
 ## 2. Negation, hedges, plan against fact (`readerLexicon.ts:341-381`)
 
@@ -111,9 +111,9 @@ function organizeWriteUp(raw: string, speller: Speller, vote?: SentenceVote): Wr
 
 `Field` (`:38`): kind, date, instrument, direction, bias, session, timeframe, setup, confluence, entry/stop/target/exitPrice, stopDistance, resultPoints, entry/exitTime, window, contracts, accounts, leg, pnl, risk, r, outcome, tradeCount, winners, losers, breakevens, mindset, mistake, rule, rulesAll, newRule. `ReaderContext` (`:83`) is profile data only (now, speller, instruments, last instrument, chart price, accounts, groups, his five lists), so a later reader, the assistant included, returns the same `Suggestion[]` through the same `reconcile`. The applied keys of setup, confluence, session, instrument, direction, timeframe, mindset and mistake are ready-made features for "looks like".
 
-**Stable on re-read.** `key` is the field and the value, never the position (`direction:long`, `confluence:fvg`, `pnl:140000/total`). Each entry stores its `dismissed` and `applied` keys, and for each field where its value came from. On Enter again: applied keys still read are kept, with fresh spans; dismissed keys are never offered again wherever the words move; a field set by hand is never touched; a value filled from words whose words are gone is withdrawn; a choice is settled by picking one side or dismissing it. Six tests.
+**Stable on re-read.** `key` is the field and the value, never the position (`direction:long`, `confluence:fvg`, `pnl:127500/total`). Each entry stores its `dismissed` and `applied` keys, and for each field where its value came from. On Enter again: applied keys still read are kept, with fresh spans; dismissed keys are never offered again wherever the words move; a field set by hand is never touched; a value filled from words whose words are gone is withdrawn; a choice is settled by picking one side or dismissing it. Six tests.
 
-**Write-up** (`writeUp.ts`): `organizeNote` in tidy mode, then each sentence goes under What I saw / Why I took it / What happened / How I felt / Lesson by `classifyStatement`, with the reader's own reading of that sentence as the tie-break, so fields and write-up agree. A fragment ("BIG HELP.") stays with the sentence before it; the rest goes under "Also". No headings for fewer than three sentences or a single heading. Tests: no word lost or added, order kept, the real note's exact outline.
+**Write-up** (`writeUp.ts`): `organizeNote` in tidy mode, then each sentence goes under What I saw / Why I took it / What happened / How I felt / Lesson by `classifyStatement`, with the reader's own reading of that sentence as the tie-break, so fields and write-up agree. A fragment ("GAME CHANGER.") stays with the sentence before it; the rest goes under "Also". No headings for fewer than three sentences or a single heading. Tests: no word lost or added, order kept, the sample day note's exact outline.
 
 ## 5. Interaction
 
@@ -126,24 +126,24 @@ function organizeWriteUp(raw: string, speller: Speller, vote?: SentenceVote): Wr
 
 ## 6. Corpus (`corpus.ts`: 63 paragraphs, 15 with a run reading, each with exact `expect` and `never`; logged at Sat 28 Nov 2026)
 
-**The real note** (title line and both paragraphs, verbatim). Its exact reading, in order:
+**The sample day note** (`SAMPLE_NOTE`: a made-up title line and two paragraphs in the shape of a real day note). Its exact reading, in order:
 
 ```
-high   kind:run                     «4-5 trades … All scalps … a pull … Hit a few … lost a few»
-high   date:2026-11-25              «Wednesday 11/25»
+high   kind:run                     «6-7 trades … all scalps … a pull … won some … lost some»
+high   date:2026-11-24              «Tuesday 11/24»
 medium instrument:MES|MNQ           «micros»
 high   timeframe:5m                 «5 min … 5 min»
 high   setup:continuation           «Continuation»
 high   confluence:fvg@5m            «5 min fvg … 5 min fvg»
-high   window:08:45-09:30           «845-930»
-high   contracts:10/trade           «10 contracts a pull»
-high   accounts:count:3:evaluation  «3 accounts … All evals»
-high   tradeCount:4-5               «4-5 trades»
-high   pnl:140000/total             «up 1400 pnl»
-medium newRule                      «not to trade first 15 min»
+high   window:09:35-10:20           «935-1020»
+high   contracts:5/trade            «5 contracts a pull»
+high   accounts:count:3:evaluation  «all 3 accounts … eval»
+high   tradeCount:6-7               «6-7 trades»
+high   pnl:127500/total             «up 1275 pnl»
+medium newRule                      «no trading the first 15 min»
 ```
 
-Never: a direction, any price, an entry time, a session, winners, losers, an outcome, R, any mindset state, any mistake, NWOG ("missed dump to", "missing that"), a sweep ("would wanna sweep"), the middle "5 min fvg" (same plan), Friday as the date ("hopefully friday"), funded ("get these funded"), 15m ("first 15 min"), MES or MNQ on its own. With his three evals and a rule "No trades in the first 15 min", the accounts become those three ids and the rule is a mention (followed or broken?), never marked either way.
+Never: a direction, any price, an entry time, a session, winners, losers, an outcome, R, any mindset state, any mistake, NWOG ("missed the NWOG flush", "missing the new week opening gap"), a sweep ("would wanna sweep"), the middle "5 min fvg" (same plan), Thursday as the date ("hopefully thursday"), funded ("they get funded"), 15m ("first 15 min"), MES or MNQ on its own. With three evals and a rule "No trades in the first 15 min", the accounts become those three ids and the rule is a mention (followed or broken?), never marked either way.
 
 Others, by name in `corpus.ts`, with what each is there to prove (the file has every paragraph in full and its exact list; `?` is medium):
 
@@ -181,6 +181,6 @@ Others, by name in `corpus.ts`, with what each is there to prove (the file has e
 
 Measured on twelve unseen paragraphs written afterwards and never used for tuning (`heldout.test.ts`): 75 values filled, 72 right, 2 debatable, 1 wrong ("stop at be" on an open trade read as a breakeven result); 18 offered, 17 right ("down 3r and 750 bucks" offered the 750 as a gain); about 11 things a person would have filled stayed silent ("2 longs both stopped", "long from 21340 to 21388", "broke my rule about waiting for the killzone"). Two earlier rounds of fresh text each found several misreads before they were fixed, so the first real weeks will find more. Make these twelve the next corpus cases, with the right readings.
 
-Rules cannot read: meaning without the word (the real note never says "short"); figurative mood ("not the greatest feeling day", "god candles fuck me", "which is a win"); what "it" refers to; several trades with their own prices (only counts and results); partial exits beyond won or not; a session from a clock time (that needs his time zone and belongs to the form, not the reader); and words he has not used yet. His own lists and their aliases are the remedy.
+Rules cannot read: meaning without the word (the sample day note never says "short"); figurative mood ("rough feeling day", "the sudden wicks that still shake me out", "which is a win"); what "it" refers to; several trades with their own prices (only counts and results); partial exits beyond won or not; a session from a clock time (that needs his time zone and belongs to the form, not the reader); and words he has not used yet. His own lists and their aliases are the remedy.
 
 The interface says so without nagging: one fixed line in the folded "What I read" header, "I only fill what's plainly said. Add or change anything, or leave it."; no count of empty fields, no red, no score. "This was read wrong" on a chip saves the paragraph and its reading to a local file, which is how the corpus grows from his real entries.

@@ -16,7 +16,7 @@
  *
  * The keyboard starts in the box when no trade of the day has words yet. A picture pasted, or
  * snapped by the app, while the morning or the chart area has the keyboard lands there.
- * His name, when the journal has one, is said here once, quietly above the date ("Kev’s day").
+ * His name, when the journal has one, is said here once, quietly above the date ("Sam’s day").
  */
 import '../../styles/trades-day.css'
 import { ChevronLeft, ChevronRight } from 'lucide-react'

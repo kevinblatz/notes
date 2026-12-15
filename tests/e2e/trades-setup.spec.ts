@@ -168,50 +168,50 @@ test('accounts: added, edited, archived and brought back, removed when unused, k
   const name = page.getByTestId('setup-account').last().getByTestId('setup-account-name')
   await expect(name).toHaveValue('Account 6')
   await expect(name).toBeFocused()
-  await page.keyboard.type('Lucid 1')
+  await page.keyboard.type('Acme 1')
   await page.keyboard.press('Tab')
   const row = page.getByTestId('setup-account').last()
-  await retype(row.getByTestId('setup-account-firm'), 'Lucid')
+  await retype(row.getByTestId('setup-account-firm'), 'Acme')
   // The kind: a menu like the app's others, the keyboard on the one chosen.
   await row.getByTestId('setup-account-kind').click()
   await expect(page.getByRole('menuitemcheckbox', { name: 'Evaluation' })).toBeFocused()
   await expect(page.getByRole('menuitemcheckbox', { name: 'Evaluation' })).toHaveAttribute('aria-checked', 'true')
   await page.getByRole('menuitemcheckbox', { name: 'Funded' }).click()
-  await expect(row.getByTestId('setup-account-kind')).toHaveAccessibleName('Kind of Lucid 1: Funded')
+  await expect(row.getByTestId('setup-account-kind')).toHaveAccessibleName('Kind of Acme 1: Funded')
   await expect(row.getByTestId('setup-account-kind')).toBeFocused()
   await row.getByTestId('setup-account-size').fill('150k')
   await row.getByTestId('setup-account-size').press('Enter')
   await expect(row.getByTestId('setup-account-size')).toHaveValue('150k')
-  await expect.poll(async () => (await stored(app)).accounts.find((a) => a.name === 'Lucid 1')).toMatchObject({ firm: 'Lucid', kind: 'funded', sizeCents: 15_000_000, archived: false })
+  await expect.poll(async () => (await stored(app)).accounts.find((a) => a.name === 'Acme 1')).toMatchObject({ firm: 'Acme', kind: 'funded', sizeCents: 15_000_000, archived: false })
   await expect(page.getByTestId('setup-saved')).toHaveText('Saved')
-  const lucidId = (await stored(app)).accounts.find((a) => a.name === 'Lucid 1')!.id
+  const acmeId = (await stored(app)).accounts.find((a) => a.name === 'Acme 1')!.id
 
   // A size that cannot be read stays in the box, unsaved, with a plain hint.
   await row.getByTestId('setup-account-size').fill('lots')
   await row.getByTestId('setup-account-size').press('Enter')
   await expect(row.getByText('A size, like 50k')).toBeVisible()
-  expect((await stored(app)).accounts.find((a) => a.id === lucidId)!.sizeCents).toBe(15_000_000)
+  expect((await stored(app)).accounts.find((a) => a.id === acmeId)!.sizeCents).toBe(15_000_000)
   await row.getByTestId('setup-account-size').fill('150k')
   await row.getByTestId('setup-account-size').press('Enter')
 
   // Its colour, from the dot.
   await row.getByTestId('setup-account-color').click()
-  await page.getByRole('radiogroup', { name: 'Colour of Lucid 1' }).getByRole('radio', { name: 'Pink' }).click()
-  await expect.poll(async () => (await stored(app)).accounts.find((a) => a.id === lucidId)!.color).toBe('pink')
+  await page.getByRole('radiogroup', { name: 'Colour of Acme 1' }).getByRole('radio', { name: 'Pink' }).click()
+  await expect.poll(async () => (await stored(app)).accounts.find((a) => a.id === acmeId)!.color).toBe('pink')
 
   // Archive, then bring back from the folded list.
   await row.getByTestId('setup-account-archive').click()
-  await expect.poll(async () => (await stored(app)).accounts.find((a) => a.id === lucidId)!.archived).toBe(true)
+  await expect.poll(async () => (await stored(app)).accounts.find((a) => a.id === acmeId)!.archived).toBe(true)
   await expect(page.getByTestId('setup-account')).toHaveCount(5)
   await page.getByTestId('setup-accounts-archived').getByRole('button', { name: /Archived/ }).click()
-  const archived = page.locator(`[data-testid="setup-account-archived"][data-id="${lucidId}"]`)
-  await expect(archived).toContainText('Lucid · Funded · 150k')
+  const archived = page.locator(`[data-testid="setup-account-archived"][data-id="${acmeId}"]`)
+  await expect(archived).toContainText('Acme · Funded · 150k')
   await archived.getByRole('button', { name: 'Bring back' }).click()
-  await expect.poll(async () => (await stored(app)).accounts.find((a) => a.id === lucidId)!.archived).toBe(false)
+  await expect.poll(async () => (await stored(app)).accounts.find((a) => a.id === acmeId)!.archived).toBe(false)
 
   // Unused: Remove takes it away.
-  await page.locator(`[data-testid="setup-account"][data-id="${lucidId}"]`).getByTestId('setup-account-remove').click()
-  await expect.poll(async () => (await stored(app)).accounts.some((a) => a.id === lucidId)).toBe(false)
+  await page.locator(`[data-testid="setup-account"][data-id="${acmeId}"]`).getByTestId('setup-account-remove').click()
+  await expect.poll(async () => (await stored(app)).accounts.some((a) => a.id === acmeId)).toBe(false)
 
   // In use: it stays, the row says why, and offers Archive.
   const apex = accountRow(page, 'Apex Eval 1')
@@ -491,18 +491,18 @@ test('his name shows in its places and nowhere else; the breakeven band changes 
   const { app, page, ids } = await withSample([small])
   await openFromGear(page)
   await goTo(page, 'you')
-  await retype(page.getByTestId('setup-name'), '  Kev ')
-  await expect.poll(async () => (await stored(app)).profile.name).toBe('Kev')
-  await expect(page.getByTestId('setup-name')).toHaveValue('Kev')
+  await retype(page.getByTestId('setup-name'), '  Sam ')
+  await expect.poll(async () => (await stored(app)).profile.name).toBe('Sam')
+  await expect(page.getByTestId('setup-name')).toHaveValue('Sam')
   await expect(page.getByTestId('setup-band-help')).toHaveText('A result from −0.10R to +0.10R counts as breakeven (BE), not a win (W) or a loss (L). The R itself is kept as it is.')
   await closeSheet(page)
 
-  const nameCount = (): Promise<number> => trades(page).evaluate((root) => ((root as HTMLElement).innerText.match(/\bKev\b/g) ?? []).length)
+  const nameCount = (): Promise<number> => trades(page).evaluate((root) => ((root as HTMLElement).innerText.match(/\bSam\b/g) ?? []).length)
   // Not on the Log with entries, not in the strip.
   expect(await nameCount()).toBe(0)
   await page.getByTestId('log-day-page').first().click()
   await expect(page.getByTestId('day-page')).toBeVisible()
-  await expect(page.getByTestId('day-page').locator('.day-kicker')).toHaveText('Kev’s day')
+  await expect(page.getByTestId('day-page').locator('.day-kicker')).toHaveText('Sam’s day')
   expect(await nameCount()).toBe(1)
   await page.keyboard.press('Escape')
 
@@ -528,10 +528,10 @@ test('his name on the empty list', async () => {
   await expect(page.getByTestId('log-empty')).toContainText('No trades yet. They come here from the day you log.')
   await openFromGear(page)
   await goTo(page, 'you')
-  await retype(page.getByTestId('setup-name'), 'Kev')
-  await expect.poll(async () => (await stored(app)).profile.name).toBe('Kev')
+  await retype(page.getByTestId('setup-name'), 'Sam')
+  await expect.poll(async () => (await stored(app)).profile.name).toBe('Sam')
   await closeSheet(page)
-  await expect(page.getByTestId('log-empty')).toContainText('No trades yet, Kev. They come here from the day you log.')
+  await expect(page.getByTestId('log-empty')).toContainText('No trades yet, Sam. They come here from the day you log.')
   // Emptied again, no name is used.
   await openFromGear(page)
   await goTo(page, 'you')

@@ -5,7 +5,7 @@ import { leg } from './harness'
 import { entry, journal, money, rules } from './fixtures'
 
 const config = journal()
-const named = { ...config, profile: { ...config.profile, name: 'Kev' } }
+const named = { ...config, profile: { ...config.profile, name: 'Sam' } }
 const EARLIER = '2026-11-19'
 const before = (id: string, patch: Partial<EntryData> = {}): Entry => entry(id, { day: EARLIER, ...patch })
 const now = (patch: Partial<EntryData> = {}): Entry => entry('now', patch)
@@ -171,7 +171,7 @@ describe('the line', () => {
   const tracking = (base: JournalConfig): JournalConfig => ({ ...base, profile: { ...base.profile, trackRules: true } })
 
   it('names what is shared and how that one went', () => {
-    expect(lookAlikeLine(current, match({ legs: [money(48000)], rules: answered }), tracking(named), 'money')).toBe('Kev, this looks like your trade from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: +$480, plan followed 5 of 6.')
+    expect(lookAlikeLine(current, match({ legs: [money(48000)], rules: answered }), tracking(named), 'money')).toBe('Sam, this looks like your trade from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: +$480, plan followed 5 of 6.')
   })
 
   it('starts "This looks like" without a name', () => {
@@ -181,7 +181,7 @@ describe('the line', () => {
 
   it('gives the result in R in R mode, never in dollars', () => {
     const both = match({ r: 230, legs: [money(48000)], rules: answered })
-    expect(lookAlikeLine(current, both, tracking(named), 'r')).toBe('Kev, this looks like your trade from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: +2.3R, plan followed 5 of 6.')
+    expect(lookAlikeLine(current, both, tracking(named), 'r')).toBe('Sam, this looks like your trade from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: +2.3R, plan followed 5 of 6.')
     expect(lookAlikeLine(current, both, tracking(named), 'money')).toContain('That one: +$480,')
     // Money only: R mode says which way it went, in a word.
     expect(lookAlikeLine(current, match({ legs: [money(-12050)] }), named, 'r')).toMatch(/That one: a loss\.$/)
@@ -191,12 +191,12 @@ describe('the line', () => {
   })
 
   it('never says the plan when he does not track his rules', () => {
-    expect(lookAlikeLine(current, match({ legs: [money(48000)], rules: answered }), named, 'money')).toBe('Kev, this looks like your trade from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: +$480.')
+    expect(lookAlikeLine(current, match({ legs: [money(48000)], rules: answered }), named, 'money')).toBe('Sam, this looks like your trade from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: +$480.')
     expect(lookAlikeLine(current, match({ outcome: 'win', rules: rules('broken') }), { ...named, profile: { ...named.profile, trackRules: false } }, 'money')).toMatch(/That one: a win\.$/)
   })
 
   it('says "no result logged" with no result, and the plan only when a rule was answered', () => {
-    expect(lookAlikeLine(current, match({}), named, 'money')).toBe('Kev, this looks like your trade from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: no result logged.')
+    expect(lookAlikeLine(current, match({}), named, 'money')).toBe('Sam, this looks like your trade from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: no result logged.')
     expect(lookAlikeLine(current, match({}), named, 'r')).toMatch(/That one: no result logged\.$/)
     expect(lookAlikeLine(current, match({ rules: rules(null, 'na') }), named, 'money')).toMatch(/That one: no result logged\.$/)
     expect(lookAlikeLine(current, match({ rules: rules('followed', 'followed') }), tracking(named), 'money')).toMatch(/That one: no result logged, plan followed 2 of 2\.$/)
@@ -224,9 +224,9 @@ describe('the line', () => {
   })
 
   it('words a run and something he did not take differently, and adds the year when it differs', () => {
-    expect(lookAlikeLine(current, match({ kind: 'run', legs: [money(140000)] }), named, 'money')).toBe('Kev, this looks like your run from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: +$1,400.')
+    expect(lookAlikeLine(current, match({ kind: 'run', legs: [money(140000)] }), named, 'money')).toBe('Sam, this looks like your run from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: +$1,400.')
     // No result of his to report: the line stops at what is shared.
-    expect(lookAlikeLine(current, match({ missed: true, outcome: 'win', rules: answered }), named, 'money')).toBe('Kev, this looks like one you didn’t take on Thu Nov 19: NY AM, 5m FVG after a sweep.')
+    expect(lookAlikeLine(current, match({ missed: true, outcome: 'win', rules: answered }), named, 'money')).toBe('Sam, this looks like one you didn’t take on Thu Nov 19: NY AM, 5m FVG after a sweep.')
     expect(lookAlikeLine(current, match({ day: '2025-11-19' }), named, 'money')).toContain('your trade from Wed Nov 19, 2025:')
   })
 

@@ -32,15 +32,16 @@ describe('tiers', () => {
     expect([0, 1, 9, 10, 29, 30, 500].map(tierOf)).toEqual(['few', 'few', 'few', 'early', 'early', 'ok', 'ok'])
   })
 
-  it('holds for every tiered figure at 9, 10, 29 and 30 trades', () => {
-    for (const [count, tier] of [[9, 'few'], [10, 'early'], [29, 'early'], [30, 'ok']] as const) {
+  it('holds for every tiered figure at 9, 10, 29 and 30 trades; a rate has no early tier', () => {
+    for (const [count, tier, rate] of [[9, 'few', 'few'], [10, 'early', 'few'], [29, 'early', 'few'], [30, 'ok', 'ok']] as const) {
       const list = trades('t', count, 100, 5000, { rules: rules('followed') })
       const result = overview(list)
-      expect([result.winRate.n, result.winRate.tier], `win rate at ${count}`).toEqual([count, tier])
+      // A rate (the win rate, the plan followed) shows only from the app's one minimum, as q's does.
+      expect([result.winRate.n, result.winRate.tier], `win rate at ${count}`).toEqual([count, rate])
       expect([result.averageR.n, result.averageR.tier], `average R at ${count}`).toEqual([count, tier])
       expect([result.averageWin.n, result.averageWin.tier], `average win at ${count}`).toEqual([count, tier])
       expect([result.profitFactor.n, result.profitFactor.tier], `profit factor at ${count}`).toEqual([count, tier])
-      expect([result.plan.n, result.plan.tier], `plan at ${count}`).toEqual([count, tier])
+      expect([result.plan.n, result.plan.tier], `plan at ${count}`).toEqual([count, rate])
       // A total is a fact whatever the count.
       expect([result.net.value, result.net.fact, result.winRate.fact]).toEqual([count * 5000, true, false])
     }
@@ -329,7 +330,8 @@ describe('edge: the breakdown', () => {
       ['unicorn', 'Unicorn', 1, '1-0-0', 50000]
     ])
     const [silver, none] = table.rows
-    expect(shape(silver!.winRate)).toEqual([10 / 12, 12, 'early'])
+    // 10 of 12: the counts, and the rate held back until the one minimum.
+    expect(shape(silver!.winRate)).toEqual([10 / 12, 12, 'few'])
     expect(shape(silver!.averageR)).toEqual([67, 12, 'early'])
     expect(shape(none!.averageR)).toEqual([-100, 1, 'few'])
     expect(none!.averageR.leftOut).toEqual([{ reason: 'no-r', count: 1 }])
@@ -361,7 +363,7 @@ describe('process', () => {
   const won = (id: string, plan: 'followed' | 'broken'): Entry => trade(id, 100, null, { rules: rules('followed', plan) })
   const lost = (id: string, plan: 'followed' | 'broken'): Entry => trade(id, -100, null, { rules: rules('followed', plan) })
 
-  it('sets the plan against the result, counts only until a box holds 10', () => {
+  it('sets the plan against the result, counts only until a box holds 10 and the four hold 30', () => {
     const list = [
       ...Array.from({ length: 10 }, (_, index) => won(`gw${index}`, 'followed')),
       ...Array.from({ length: 9 }, (_, index) => lost(`gl${index}`, 'followed')),
@@ -374,16 +376,24 @@ describe('process', () => {
       trade('seen', 300, null, { missed: true, rules: rules('followed') })
     ]
     const matrix = processMatrix(list, contextFor(list, config))
+    // 10 in a box, but 21 in all four: a share of 21 is a rate under the one minimum, so counts only.
     expect(matrix.boxes.map((box) => [box.key, box.label, box.count, box.enough])).toEqual([
-      ['followed-won', 'Good trade', 10, true],
+      ['followed-won', 'Good trade', 10, false],
       ['followed-lost', 'Good trade, normal loss', 9, false],
       ['broke-won', 'Got away with it', 1, false],
       ['broke-lost', 'Tuition', 1, false]
     ])
     expect(matrix.n).toBe(21)
-    expect(matrix.boxes.map((box) => box.share)).toEqual([10 / 21, null, null, null])
+    expect(matrix.boxes.map((box) => box.share)).toEqual([null, null, null, null])
     expect(matrix.boxes[3]!.ids).toEqual(['tuition'])
     expect(matrix.leftOut).toEqual([{ reason: 'unanswered', count: 1 }, { reason: 'breakeven', count: 1 }, { reason: 'no-result', count: 1 }])
+    // Nine more good trades make 30 in all: the boxes that hold 10 show their share; the others still count.
+    const more = [...list, ...Array.from({ length: 9 }, (_, index) => won(`more${index}`, 'followed'))]
+    const full = processMatrix(more, contextFor(more, config))
+    expect(full.n).toBe(30)
+    expect(full.boxes.map((box) => box.share)).toEqual([19 / 30, null, null, null])
+    const one = more.filter((item) => item.id !== 'more0')
+    expect(processMatrix(one, contextFor(one, config)).boxes.map((box) => box.share)).toEqual([null, null, null, null])
   })
 
   it('gives each rule its followed and not-this-time counts with the average R each way', () => {

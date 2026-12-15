@@ -6,11 +6,15 @@ import { clockText, journalClock, windowsAt } from '@shared/trades/time'
 import { cuesOf, totals, valueText, type Journal, type Observation } from '../insights/model'
 import { pictureSimilarity, type PictureShape } from './pixels'
 import { adverseR, structuralSimilarity, structureAt, type History, type Structure } from './structure'
+import { writtenBefore } from '../research/decisions'
+import { MIN_SAMPLE, rate } from '../sample'
 
 export interface VoiceMark {
   id: string
   kind: string
   at: number
+  /** When he wrote it. Only a mark written before the entry can describe the setup before it. */
+  writtenAt?: number
   text: string
   symbol?: string
   entryId?: string
@@ -97,10 +101,14 @@ export function savedSetup(
   if (at === undefined || !Number.isFinite(at)) return null
   const symbol = importedRoot(d) || (d.origins.instrument?.from === 'default' ? '' : (d.instrument ?? ''))
   const side = d.origins.direction?.from === 'default' ? '' : (d.direction ?? '')
+  // Written before the entry, provably: a replay bookmark added later, or an older note with no
+  // written time (it may be one), would let the result leak into the setup. An older idea was saved
+  // as he said it, so it counts at its moment (research/decisions.ts writtenTime).
   const before = (marks.get(entry.id) ?? [])
     .filter(
       (m) =>
         m.at < at &&
+        writtenBefore(m, at) &&
         m.at >= at - 86_400_000 &&
         (!m.symbol || !symbol || m.symbol === symbol) &&
         (!m.direction || !side || m.direction === side)
@@ -161,6 +169,7 @@ export function priorTrades(
 
 export type Channel = 'blend' | 'visual' | 'structure' | 'tags'
 export const minScore = 0.66
+/** How many close matches the list shows to browse, closest first. Counts and comparisons use them all. */
 export const limit = 50
 
 /** No result or review fields are available to compareSetup. Similarity is a
@@ -246,7 +255,8 @@ function commonest(items: string[]) {
 // Display both group sizes to keep this exploratory comparison in perspective.
 export function extraContext(matches: Match[], query?: Setup) {
   type Split = { name: string; withCount: number; withoutCount: number; meanWith: number; meanWithout: number }
-  if (matches.length < 10) return
+  // The shared minimum on both sides (q/sample.ts) before naming the largest difference.
+  if (matches.length < 2 * MIN_SAMPLE) return
   const checks: [
     string,
     keyof Pick<Structure, 'sweep' | 'gap' | 'displacement' | 'alignment' | 'highDistance' | 'lowDistance' | 'vwapDistance'>
@@ -285,7 +295,7 @@ export function extraContext(matches: Match[], query?: Setup) {
         withoutCount++
       }
     }
-    if (withCount < 5 || withoutCount < 5) continue
+    if (withCount < MIN_SAMPLE || withoutCount < MIN_SAMPLE) continue
     const meanWith = sumWith / withCount,
       meanWithout = sumWithout / withoutCount
     if (meanWith > meanWithout && (!best || meanWith - meanWithout > best.meanWith - best.meanWithout))
@@ -317,7 +327,7 @@ export function describe(matches: Match[], history?: History) {
       times.set(t, group)
     }
   const groups = [...times]
-    .filter(([, values]) => values.length >= 5)
+    .filter(([, values]) => values.length >= MIN_SAMPLE)
     .map(([start, values]) => ({
       label: clockText(start) + '–' + clockText((start + 30) % 1440) + ' CT',
       count: values.length,
@@ -325,7 +335,8 @@ export function describe(matches: Match[], history?: History) {
     }))
     .sort((a, b) => b.avg - a.avg)
   const hour = groups.length >= 2 && groups[0]!.avg > groups[1]!.avg ? groups[0] : undefined
-  const win = r.known ? Math.round((100 * r.wins) / r.known) + '%' : '—'
+  // Wins always come with their n; the rate itself only from the shared minimum.
+  const win = rate(r.wins, r.known)
   return { r, win, median, adverseN: adverse.length, hour, mistakes, recurrent }
 }
 
@@ -345,7 +356,7 @@ export function summary(matches: Match[], history?: History, query?: Setup) {
     .filter(Boolean)
     .join(' · ')
   return [
-    `${matches.length} closest prior trade${matches.length === 1 ? '' : 's'} · ${r.wins} won, ${r.losses} lost, ${r.known - r.wins - r.losses} flat. ${r.known ? win + ' wins on ' + r.known + ' known outcomes.' : ''}`,
+    `${matches.length} close prior trade${matches.length === 1 ? '' : 's'} · ${r.wins} won, ${r.losses} lost, ${r.known - r.wins - r.losses} flat. ${r.known ? 'Win rate: ' + win + '.' : ''}`,
     example,
     r.measured ? 'Average ' + valueText(r.mean, 'r') + ' across ' + r.measured + ' measured.' : '',
     median !== null ? 'Median adverse move ' + median.toFixed(2) + 'R on ' + adverseN + ' trades using full bars only.' : '',
@@ -353,7 +364,7 @@ export function summary(matches: Match[], history?: History, query?: Setup) {
     recurrent ? 'Shared ' + recurrent.name + ' on ' + recurrent.count + '.' : '',
     mistakes ? 'Most frequent recorded mistake · ' + mistakes.name + ' on ' + mistakes.count + '.' : '',
     hour ? 'Highest average R · ' + hour.label + ' on ' + hour.count + ' trades.' : '',
-    r.known < 10 ? 'Small sample. Treat these as examples.' : 'This selected history does not predict your next trade.'
+    r.known < MIN_SAMPLE ? 'Small sample. Treat these as examples.' : 'This selected history does not predict your next trade.'
   ]
     .filter(Boolean)
     .join('\n')

@@ -6,6 +6,7 @@ import { openEntry } from '../../trades/actions'
 import { basisText, valueText, type Basis } from '../insights/model'
 import type { Props } from './Scenarios'
 import type { Case, Outcome, RuleSet, Summary } from './research'
+import { MIN_SAMPLE, share } from '../sample'
 
 const tone = (v: number) => (v > 0 ? 'qx-pos' : v < 0 ? 'qx-neg' : '')
 type Display = { basis: Basis; navigation: Props }
@@ -129,9 +130,10 @@ function Score({ report, price, view }: { report: Summary; price: boolean; view:
   const fmt = (v: number) => valueText(v, view.basis)
   const { days, count, delta } = report
   const n = days.length
-  const percentage = (value: number, total: number) => (total ? Math.round((100 * value) / total) + '%' : '—')
+  // Counts with their n; a rate beside them only from the shared minimum (q/sample.ts).
+  const positive = (value: number, total: number) => (total ? share(value, total) : '—')
   const stats = [
-    ['Positive trades', percentage(report.baselineWins, count) + ' → ' + percentage(report.scenarioWins, count - report.skipped)],
+    ['Positive trades', positive(report.baselineWins, count) + ' → ' + positive(report.scenarioWins, count - report.skipped)],
     ['Largest drop at day close', fmt(-report.maxDrop) + ' → ' + fmt(-report.altDrop)],
     ['Better / worse days', report.better + ' / ' + report.worse],
     ['Difference per day', fmt(delta / n)],
@@ -171,7 +173,7 @@ function Score({ report, price, view }: { report: Summary; price: boolean; view:
             ? report.changed + ' of ' + count + ' trades changed. Each replay is an independent price comparison.'
             : 'Kept ' + (count - report.skipped) + ' of ' + count + ' trades. ' + report.skipped + ' skipped.'}
         {delta > 0 && report.withoutBest <= 0 ? ' One day accounts for the entire advantage.' : ''}
-        {n < 10 ? ' Fewer than ten days. Treat this as an early check.' : ''}
+        {n < MIN_SAMPLE ? ' Fewer than ' + MIN_SAMPLE + ' days. Treat this as an early check.' : ''}
       </p>
       <Lines report={report} fmt={fmt} />
       <div className="qx-stats">

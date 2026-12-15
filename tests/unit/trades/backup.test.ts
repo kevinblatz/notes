@@ -33,7 +33,7 @@ const image = (lib: Library, bytes: Buffer, id?: string): string => lib.importIm
 
 const SOURCE_CONFIG: JournalConfig = {
   ...defaultJournalConfig(),
-  profile: { name: 'Kev', timeZone: 'America/Chicago', breakevenBandR100: 15, tradingWindow: { startMin: 570, endMin: 690 } },
+  profile: { name: 'Sam', timeZone: 'America/Chicago', breakevenBandR100: 15, tradingWindow: { startMin: 570, endMin: 690 } },
   accounts: [account('acct-1', 'Eval 1', { firm: 'Apex' }), account('acct-2', 'Eval 2', { firm: 'Apex' })],
   groups: [{ id: 'grp-1', name: 'Evals', members: [{ accountId: 'acct-1', contracts: 2 }, { accountId: 'acct-2', contracts: 2 }] }],
   rules: [{ id: 'sweep-first', text: 'Liquidity swept first', aliases: [], active: true, archived: false, auto: null }],
@@ -71,7 +71,7 @@ function seed(dir = tempDir()): { lib: Library; shared: string; entryOnly: strin
       origins: { instrument: { from: 'words', key: 'instrument:MES' } }
     })
   })
-  lib.createEntry({ id: entryId(2), data: entry({ rawText: 'Not the greatest feeling day but up 1400 pnl across 3 accounts.' }) })
+  lib.createEntry({ id: entryId(2), data: entry({ rawText: 'Rough feeling day, still up 1275 pnl across all 3 accounts.' }) })
   lib.createEntry({ id: entryId(3), data: entry({ day: '2026-11-20', shots: [shot('s1', entryOnly, { role: 'after' })] }) })
   lib.createEntry({ id: entryId(4), data: entry({ rawText: 'thrown away', shots: [shot('s1', trashedOnly)] }) })
   lib.trashEntry(entryId(4))
@@ -159,7 +159,7 @@ describe('backup format version 2', () => {
 
     const target = new Library(tempDir())
     // Identical to the backup's entry 2: skipped.
-    target.createEntry({ id: entryId(2), data: entry({ rawText: 'Not the greatest feeling day but up 1400 pnl across 3 accounts.' }) })
+    target.createEntry({ id: entryId(2), data: entry({ rawText: 'Rough feeling day, still up 1275 pnl across all 3 accounts.' }) })
     // Same id as the backup's entry 3 but different words: both must survive.
     target.createEntry({ id: entryId(3), data: entry({ rawText: 'my own entry under that id' }) })
     target.createEntry({ id: entryId(60), data: entry({ rawText: 'mine, untouched' }) })

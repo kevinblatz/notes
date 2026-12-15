@@ -1,28 +1,35 @@
-import { tapes, type Bar } from './recordings'
+import { lessons, type Bar, type LessonKey } from './practice'
 
-export type Tape = keyof typeof tapes
-export const tapeKeys = Object.keys(tapes) as Tape[]
-export function recording(key: Tape) {
-  const spot = key.startsWith('btc')
-  // Query one bar early because Yahoo zeros the initial volume. Clip to [08:30,10:00).
-  const from = Date.UTC(2026, 11, Number(key.slice(3)), 14, 30) / 1000
+export type Tape = LessonKey
+export const tapeKeys = Object.keys(lessons) as Tape[]
+const minuteOfDay = (at: number) => {
+  const { hour, minute } = Object.fromEntries(
+    new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Chicago', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+      .formatToParts(at)
+      .map((p) => [p.type, Number(p.value)])
+  )
+  return hour! * 60 + minute!
+}
+
+/** One made-up practice session. Its prices are drawn by practice.ts and say nothing about any market. */
+export function exercise(key: Tape) {
+  const lesson = lessons[key]
+  const flow = lesson.bars.some((b) => b[6] !== undefined)
   return {
-    spot,
-    bars: tapes[key],
-    symbol: spot ? 'BTCUSDT spot' : 'MES=F',
-    date: spot ? '04 Mar 2024' : key.slice(3).padStart(2, '0') + ' Dec 2026',
-    zone: spot ? 'UTC' : 'Chicago',
-    start: spot ? Number(key.slice(3)) * 60 : 510,
-    source: spot
-      ? 'https://data.binance.vision/data/spot/daily/aggTrades/BTCUSDT/BTCUSDT-aggTrades-2024-03-04.zip'
-      : 'https://query1.finance.yahoo.com/v8/finance/chart/MES%3DF?period1=' +
-        (from - 300) +
-        '&period2=' +
-        (from + 5400) +
-        '&interval=5m',
-    method: spot
-      ? 'Binance aggregate spot trades, grouped into five-minute bars. The reference high comes from the preceding UTC hour. Volume sums traded BTC in 50 USDT rows. TPO counts one visit per row per five-minute bar. Delta is taker buys minus taker sells, reset at the hour. These examples teach the method on spot crypto. They say nothing about MES liquidity.'
-      : 'Yahoo Finance MES=F historical futures bars, from the five-day feed ending 11 Dec 2026. The dated query includes a warm-up bar for volume. Bars start at 08:30. Each timestamp marks the start of a five-minute bar in Chicago. The provider limits access to older intraday data. Volume is per bar in contracts. No bid, ask or volume at price can be recovered from these candles alone.'
+    flow,
+    bars: lesson.bars,
+    title: lesson.title,
+    first: lesson.start,
+    /** Chicago minutes of the first bar. */
+    start: minuteOfDay(lesson.start),
+    zone: 'Chicago',
+    method:
+      'Made-up practice bars, not market data. ' +
+      lesson.look +
+      ' Each bar is five minutes and its time marks the open, in Chicago time.' +
+      (flow
+        ? ' Volume at price uses one-point rows. TPO counts one visit per row per bar. Delta is buyers lifting offers minus sellers hitting bids.'
+        : ' No bid, ask or volume at price is drawn for these candles.')
   }
 }
 

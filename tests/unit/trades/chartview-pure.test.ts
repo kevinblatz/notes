@@ -18,11 +18,11 @@ const MIN = 60_000
 const at = (hm: string): number => Date.parse(`2026-12-01T${hm}:00Z`)
 const ZONE = 'America/Chicago'
 
-/** A 1-minute chart, Chicago's clock: 15:30 UTC (9:30) at x 766.5, 10 px a minute; 7,420.00 at y 98.5, 10 px a point. */
+/** A 1-minute chart, Chicago's clock: 15:30 UTC (9:30) at x 766.5, 10 px a minute; 7,200.00 at y 98.5, 10 px a point. */
 const fit: ChartFit = {
   v: 1,
   plot: { x0: 14, y0: 36, x1: 1718, y1: 815 },
-  price: { y0: 98.5, p0: 742000, y1: 778.5, p1: 735200 },
+  price: { y0: 98.5, p0: 720000, y1: 778.5, p1: 713200 },
   time: { x0: 766.5, t0: at('15:30'), x1: 1366.5, t1: at('16:30') },
   barMs: MIN,
   offsetMin: -360,
@@ -48,16 +48,16 @@ function data(patch: Partial<EntryData> = {}): EntryData {
     setup: null,
     timeframes: [],
     confluences: [],
-    entryPrice: 739150,
+    entryPrice: 717150,
     stopPrice: null,
     targetPrice: null,
-    exitPrice: 740500,
+    exitPrice: 718500,
     stopDistance: null,
     resultPoints: null,
     outcome: null,
     r: null,
     riskCents: null,
-    contracts: 8,
+    contracts: 6,
     legs: [],
     tradeCountMin: null,
     tradeCountMax: null,
@@ -83,12 +83,12 @@ const entry = (id: string, patch: Partial<EntryData> = {}): Entry => ({ id, crea
 describe('an entry as a mark', () => {
   it('takes the file’s moments and the four prices; a stop distance becomes a stop on the losing side', () => {
     const mark = markOf(entry('a', { stopDistance: 2050 }), ZONE)!
-    expect(mark).toEqual({ id: 'a', direction: 'long', tIn: at('15:36') + 20_000, tOut: at('15:47') + 5_000, entry: 739150, exit: 740500, stop: 739150 - 2050, target: null })
-    expect(stopPriceOf({ entryPrice: 739150, stopPrice: null, stopDistance: 1000, direction: 'short' })).toBe(740150)
+    expect(mark).toEqual({ id: 'a', direction: 'long', tIn: at('15:36') + 20_000, tOut: at('15:47') + 5_000, entry: 717150, exit: 718500, stop: 717150 - 2050, target: null })
+    expect(stopPriceOf({ entryPrice: 717150, stopPrice: null, stopDistance: 1000, direction: 'short' })).toBe(718150)
     // A typed stop price wins over a distance.
-    expect(stopPriceOf({ entryPrice: 739150, stopPrice: 737100, stopDistance: 1000, direction: 'long' })).toBe(737100)
+    expect(stopPriceOf({ entryPrice: 717150, stopPrice: 715100, stopDistance: 1000, direction: 'long' })).toBe(715100)
     // A distance without a side says nothing.
-    expect(stopPriceOf({ entryPrice: 739150, stopPrice: null, stopDistance: 1000, direction: null })).toBeNull()
+    expect(stopPriceOf({ entryPrice: 717150, stopPrice: null, stopDistance: 1000, direction: null })).toBeNull()
   })
 
   it('has none for a run, a missed trade, an entry without an In price or without an In moment', () => {
@@ -107,17 +107,22 @@ describe('an entry as a mark', () => {
 
   it('words its tags with two decimals, the journal’s times, the money and R; the before-name says nothing of the result', () => {
     const config = defaultJournalConfig(ZONE, at('12:00'))
-    const e = entry('a', { entryMin: 9 * 60 + 36, exitMin: 9 * 60 + 47, stopPrice: 737100, targetPrice: 741675, legs: [{ id: 'l', accountId: null, unnamed: { count: 1, kind: null, firm: null }, contracts: null, instrument: null, status: 'taken', netCents: 216000, netFrom: 'typed', feesCents: null }] })
+    const leg = (netCents: number | null): EntryData['legs'][number] => ({ id: 'l', accountId: null, unnamed: { count: 1, kind: null, firm: null }, contracts: null, instrument: null, status: 'taken', netCents, netFrom: netCents === null ? null : 'typed', feesCents: null })
+    const e = entry('a', { entryMin: 9 * 60 + 36, exitMin: 9 * 60 + 47, stopPrice: 715100, targetPrice: 719675, legs: [leg(40500)] })
     const texts = textsOf(e, 3, { config, scope: { type: 'all' }, account: null })
-    expect(texts.side).toBe('Long 8 MES')
-    expect(texts.inText).toBe('In 7391.50 · 9:36')
-    expect(texts.outText).toMatch(/^Out 7405\.00 · 9:47 · \+\$2,160/)
-    expect(texts.stopText).toBe('Stop 7371.00')
-    expect(texts.targetText).toBe('Target 7416.75')
+    expect(texts.side).toBe('Long 6 MES')
+    expect(texts.inText).toBe('In 7171.50 · 9:36')
+    // 13.5 points up on 6 MES at $5 a point is $405; 13.5 of the 20.5 points risked is 0.66R.
+    expect(texts.outText).toBe('Out 7185.00 · 9:47 · +$405 · +0.66R')
+    expect(texts.stopText).toBe('Stop 7151.00')
+    expect(texts.targetText).toBe('Target 7196.75')
     expect(texts.tone).toBe('gain')
-    expect(texts.nameBefore).toBe('Trade 3 · Long 8 MES at 9:36')
-    expect(texts.name.startsWith(`${texts.nameBefore} · +$2,160`)).toBe(true)
-    expect(texts.nameBefore).not.toMatch(/\$|R\b|7405/)
+    expect(texts.nameBefore).toBe('Trade 3 · Long 6 MES at 9:36')
+    expect(texts.name).toBe('Trade 3 · Long 6 MES at 9:36 · +$405 · +0.66R')
+    expect(texts.nameBefore).not.toMatch(/\$|R\b|7185/)
+    // The money he typed is what the points and the size make: the same words with no money typed say the same.
+    const worked = textsOf(entry('a', { entryMin: 9 * 60 + 36, exitMin: 9 * 60 + 47, stopPrice: 715100, targetPrice: 719675, legs: [leg(null)] }), 3, { config, scope: { type: 'all' }, account: null })
+    expect(worked.outText).toBe(texts.outText)
   })
 })
 
@@ -156,14 +161,14 @@ describe('where the tags go', () => {
 })
 
 describe('what a view shows', () => {
-  const mark: TradeMark = { id: 'a', direction: 'long', tIn: at('15:36') + 20_000, tOut: at('15:47'), entry: 739150, exit: 740500, stop: 737100, target: 741675 }
+  const mark: TradeMark = { id: 'a', direction: 'long', tIn: at('15:36') + 20_000, tOut: at('15:47'), entry: 717150, exit: 718500, stop: 715100, target: 719675 }
   const box = tradeBoxes(fit, [mark])[0]!
 
   it('a trade the chart holds has a box; one before it, after it or off its prices has none, and is named', () => {
     expect(heldBox(fit, mark)).toEqual(box)
     const early = { ...mark, id: 'b', tIn: tOf(fit, fit.plot.x0) - 10 * MIN }
     const late = { ...mark, id: 'c', tIn: tOf(fit, fit.plot.x1) + 10 * MIN }
-    const high = { ...mark, id: 'd', entry: 760000 }
+    const high = { ...mark, id: 'd', entry: 738000 }
     expect(heldBox(fit, early)).toBeNull()
     const cover = coverage(fit, [
       { mark: early, number: 1 },
@@ -186,7 +191,7 @@ describe('what a view shows', () => {
     expect(before.x + before.width).toBeCloseTo(cut, 6)
     expect(before.x).toBeGreaterThanOrEqual(fit.plot.x0)
     // Its height does not depend on how the trade went.
-    const other = cropOf(fit, { ...mark, exit: 760000, tOut: at('16:20') }, tradeBoxes(fit, [{ ...mark, exit: 760000, tOut: at('16:20') }])[0]!, picture, 16 / 10, 'before')
+    const other = cropOf(fit, { ...mark, exit: 738000, tOut: at('16:20') }, tradeBoxes(fit, [{ ...mark, exit: 738000, tOut: at('16:20') }])[0]!, picture, 16 / 10, 'before')
     expect(other).toEqual(before)
   })
 
@@ -203,9 +208,9 @@ describe('the reader’s hints', () => {
   it('every fill of the day’s trades in time order; runs and missed trades give none', () => {
     const fills = fillsOf([entry('a'), entry('b', { kind: 'run' }), entry('c', { missed: true }), entry('d', { exitPrice: null, imported: { source: 'tradesyncer', at: 0, contract: 'MESZ6', trades: [], tIn: at('15:00'), tOut: null } })], ZONE)
     expect(fills).toEqual([
-      { t: at('15:00'), price: 739150 },
-      { t: at('15:36') + 20_000, price: 739150 },
-      { t: at('15:47') + 5_000, price: 740500 }
+      { t: at('15:00'), price: 717150 },
+      { t: at('15:36') + 20_000, price: 717150 },
+      { t: at('15:47') + 5_000, price: 718500 }
     ])
   })
 
@@ -246,8 +251,8 @@ describe('the scales set by hand', () => {
   const lines = { y: [98.5, 778.5] as [number, number], x: [766.5, 1366.5] as [number, number] }
 
   it('reads prices and times as typed, on the chosen clock', () => {
-    expect(readPrice('7,391.5')).toBe(739150)
-    expect(readPrice('7391')).toBe(739100)
+    expect(readPrice('7,171.5')).toBe(717150)
+    expect(readPrice('7171')).toBe(717100)
     expect(readPrice('73a1')).toBeNull()
     expect(readMoment('930', '2026-12-01', -360)).toBe(at('15:30'))
     expect(readMoment('9:30', '2026-12-01', 0)).toBe(at('09:30'))
@@ -255,14 +260,14 @@ describe('the scales set by hand', () => {
   })
 
   it('makes the same fit as the reader’s two points, by hand, with no candles', () => {
-    const made = handFitOf(fit.plot, lines, { prices: ['7420', '7352'], times: ['9:30', '10:30'] }, '2026-12-01', -360)!
+    const made = handFitOf(fit.plot, lines, { prices: ['7200', '7132'], times: ['9:30', '10:30'] }, '2026-12-01', -360)!
     expect(made).toEqual({ ...fit, barMs: null, by: 'hand' })
   })
 
   it('makes nothing while a value is missing, or when a higher price sits lower or a later time further left', () => {
-    expect(handFitOf(fit.plot, lines, { prices: ['7420', ''], times: ['9:30', '10:30'] }, '2026-12-01', -360)).toBeNull()
-    expect(handFitOf(fit.plot, lines, { prices: ['7352', '7420'], times: ['9:30', '10:30'] }, '2026-12-01', -360)).toBeNull()
-    expect(handFitOf(fit.plot, lines, { prices: ['7420', '7352'], times: ['10:30', '9:30'] }, '2026-12-01', -360)).toBeNull()
+    expect(handFitOf(fit.plot, lines, { prices: ['7200', ''], times: ['9:30', '10:30'] }, '2026-12-01', -360)).toBeNull()
+    expect(handFitOf(fit.plot, lines, { prices: ['7132', '7200'], times: ['9:30', '10:30'] }, '2026-12-01', -360)).toBeNull()
+    expect(handFitOf(fit.plot, lines, { prices: ['7200', '7132'], times: ['10:30', '9:30'] }, '2026-12-01', -360)).toBeNull()
   })
 })
 
@@ -273,6 +278,6 @@ describe('the words under a chart', () => {
     expect(clockName(0)).toBe('UTC')
     expect(chartTime(at('15:30'), -360)).toBe('9:30')
     expect(chartTime(at('00:30'), -360)).toBe('18:30')
-    expect(fitLine(fit)).toMatch(/^7,3\d\d to 7,4\d\d · \d+:\d\d to \d+:\d\d · chart clock UTC−6$/)
+    expect(fitLine(fit)).toMatch(/^7,1\d\d to 7,2\d\d · \d+:\d\d to \d+:\d\d · chart clock UTC−6$/)
   })
 })

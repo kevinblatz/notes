@@ -106,7 +106,7 @@ Applied by the window when an entry is created, each with origin `default` (dim;
 
 - Money always lives on legs. A leg is a named account or `unnamed: {count, kind, firm}` ("3 evals, not named").
 - `legNet` = `leg.netCents` when set; otherwise, for a trade with known points, contracts and instrument: `points × pointValueCents × contracts × accounts / 100 − fees` (fees unknown: shown "before fees"); otherwise unknown. Legs not `taken` count nothing.
-- A **total said in words** ("up 1400 across 3 accounts") is kept to the cent: with one leg it is that leg's net; with several it is shared by size (`contracts × accounts`, largest remainder so the parts add up exactly) with `netFrom: 'split'`, shown "split by size" until a leg is typed over. "+450 each" sets every leg (`× accounts`). Money with no leg at all creates `unnamed {count: 1}`.
+- A **total said in words** ("up 1275 across 3 accounts") is kept to the cent: with one leg it is that leg's net; with several it is shared by size (`contracts × accounts`, largest remainder so the parts add up exactly) with `netFrom: 'split'`, shown "split by size" until a leg is typed over. "+450 each" sets every leg (`× accounts`). Money with no leg at all creates `unnamed {count: 1}`.
 - **Name them** turns an unnamed leg into named accounts in one step: names prefilled ("Eval 1" to "Eval 3" by kind), optionally a group, the net shared evenly by size.
 - **Scope:** a named leg is in scope when its account is; an unnamed leg only for scope `all`, or a `kind` / `firm` scope it matches. An entry with no leg in scope is outside every figure for that scope (with scope `all`, entries without legs still count for idea-level figures).
 
@@ -135,7 +135,7 @@ Input is always the lens result. **Missed entries and drafts enter no figure.** 
 | `early` | 10 to 29 | the value muted, marked "early", with its range |
 | `ok` | 30 or more | the value with its range |
 
-Totals and counts are facts and always show.
+Totals and counts are facts and always show. A **rate** (a share: the win rate, the plan followed, a Process box's share of the four, the calendar month's "won") has no `early` tier: under 30 it shows its counts only ("7W 5L"), and from 30 the rate shows. Its range shows in two places: the Overview's **Win rate** and **Plan** tiles (the line "likely 43 to 82%" under the value) and the **Edge** table's win-rate cells (the range drawn beside the value, its words on hover). Two places show only the bare percentage: the calendar's month line ("38 trades · 61% won") and the **Process** boxes ("40%"). 30 is the app's one minimum for any share (`shared/sampleSize.ts`), the same q uses, so the journal and q never give two answers for the same trades.
 
 | Figure | Definition | n | Left out, said on the tile |
 |---|---|---|---|
@@ -149,7 +149,7 @@ Totals and counts are facts and always show.
 
 - **Equity:** cumulative net by entry in time order, stepped, with the underwater strip beneath (by trading day, so its deepest point is the Largest drawdown tile's); in R mode cumulative R over trades with R. **Days:** net per trading day. **R distribution:** one dot per trade in half-R bins with the mean and its range.
 - **Edge:** `breakdown` by any dimension: label, entries, W-L-BE, win rate, average R (both tiered), net. Rows sort by count, never by performance. Multi-valued dimensions say "rows overlap". Fixed line: "With this many rows, some look good or bad by luck."
-- **Process:** the 2 × 2 of plan (followed / broke a rule) against result (won / lost), counts only until a box holds 10: *Good trade*, *Good trade, normal loss*, *Got away with it*, *Tuition*. Each rule: followed n and average R, not this time n and average R. "Went with" for mistakes and states: in k of n, average R with, n and average R without; the wording is "went with", never "cost you". Tells: entries and net.
+- **Process:** the 2 × 2 of plan (followed / broke a rule) against result (won / lost), counts only until a box holds 10 and the four hold 30: *Good trade*, *Good trade, normal loss*, *Got away with it*, *Tuition*. Each rule: followed n and average R, not this time n and average R. "Went with" for mistakes and states: in k of n, average R with, n and average R without; the wording is "went with", never "cost you". Tells: entries and net.
 - **Accounts:** per account: net, entries, stepped line; then totals by kind.
 
 ### 4.2 Looks like
@@ -157,7 +157,7 @@ Totals and counts are facts and always show.
 Features and weights: setup 3; each confluence 2 (3 when both entries have it on the same timeframe); session 2; each mistake 2; market 1; direction 1; each timeframe 1; each mindset state 1 (phase ignored). `score = shared weight ÷ weight of everything either entry has`. An earlier entry (an earlier trading day; not a draft, not trashed) **is a look-alike** when `score ≥ 0.60`, shared weight ≥ 6, and the two share the setup or at least two confluences. Best score first, the more recent on a tie.
 
 The line names what is shared and how that one went, and never says how this one will go:
-"Kev, this looks like your trade from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: +$480, plan followed 5 of 6." Without a name it starts "This looks like". In R mode the result is in R; with no result "no result logged"; the plan part only when a rule was answered. It shows on the receipt and the entry page, with **Side by side** (the compare page); when more than one qualifies, "and 3 more like this" flips through them there.
+"Sam, this looks like your trade from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: +$480, plan followed 5 of 6." Without a name it starts "This looks like". In R mode the result is in R; with no result "no result logged"; the plan part only when a rule was answered. It shows on the receipt and the entry page, with **Side by side** (the compare page); when more than one qualifies, "and 3 more like this" flips through them there.
 
 ### 4.3 The reader (`reader/`)
 
@@ -205,7 +205,7 @@ Canonical wireframes: **A** = `design-a.md`, **B** = `design-b.md`. Controls hav
 3. **Not sure** row, dashed chips (`.tag-suggestion`), three at most, then "+2 more": Tab enters it; Enter or Y takes; N or Delete drops; 1 / 2 pick between two readings ("MES | MNQ"). It never grows a badge or a count elsewhere.
 4. Pointing at or focusing a chip lights its words in the paragraph, and the reverse. ✕ or Backspace on a chip takes it back.
 5. He can answer by typing: more words and Enter read the whole paragraph again (4.3). **Enter on unchanged text is Done:** the receipt folds away, the entry sits at the top of the Log, and from the hotkey the keyboard goes back to the chart. Esc closes without losing anything.
-6. A paragraph that reads as a run flips the switch to Several (prices go; result reads "4–5 trades · +$1,400 across 3 evals"); at medium confidence it asks "Looks like 2 trades. Log as a run?".
+6. A paragraph that reads as a run flips the switch to Several (prices go; result reads "6–7 trades · +$1,275 across 3 evals"); at medium confidence it asks "Looks like 2 trades. Log as a run?".
 7. **Close it later** (cut first if hard): when today has exactly one trade without a result and the new paragraph holds only an Out, a result or a feeling, the receipt first offers "Add to your 9:42 MES long?"; taking it appends the words to that entry and reads it again.
 8. Fixed quiet line: "I only fill what's plainly said. Add or change anything, or leave it." Look-alike line when there is one (4.2).
 9. Variants: `inline` at the top of the Log; `overlay` in the capture layer for Ctrl+Alt+J (same component, same draft).
@@ -229,7 +229,7 @@ Back bar: `← Log`, `‹ 3 of 23 ›` (the Log's current arrangement), Saved st
 - **Pictures:** tiles (two across at 680, four at 1280): cover picture, one line of facts, result.
 - **`+ Filter`:** one type-ahead over every dimension with counts. Right-click a cell: Only this, Not this, Group by this (cut first).
 - **Saved views:** a view is the lens plus the arrangement; "Save this view" names the current one; built-ins are in `defaults.ts`.
-- Rows: ↑ ↓ move, Enter opens, Delete trashes with an Undo toast. Empty: "Nothing logged yet, Kev. Type what happened and press Enter." (name only when set). No rows for the lens: "Nothing matches. Clear filters".
+- Rows: ↑ ↓ move, Enter opens, Delete trashes with an Undo toast. Empty: "Nothing logged yet, Sam. Type what happened and press Enter." (name only when set). No rows for the lens: "Nothing matches. Clear filters".
 - **Export CSV** exports the entries showing.
 - From 1280 px a peek pane beside the table shows the selected row's picture, result and write-up (cut first).
 
@@ -277,7 +277,7 @@ Sections: **Accounts** (name, firm, kind, size, colour, archive; add several at 
 ## 8. Tests
 
 - **Unit** (`tests/unit/trades/`): every module of section 4 with its edge cases (no stop, no Out, breakeven band, zero losses, cents that do not divide, daylight-saving days, Sunday evening, small samples at 9 / 10 / 29 / 30); the reader corpus and property tests; schema upgrade from a version 1 file (notes kept, copy written); entry create, save, stale, missing, discard; an entry with only text or only a picture; an image shared by a note and an entry survives purging either; backup round trip, merge, Replace, a version 1 backup; config sanitising; an account in use cannot be removed.
-- **Desktop** (`tests/e2e/trades-*.spec.ts`), asserting on what is stored as well as shown: type the owner's real note and Enter (the receipt's facts, the stored entry, Undo); a single trade with prices; Not sure by keyboard; reading again after adding words; paste a picture; restart keeps a draft; trash and restore; sort, group, filter, saved view; CSV; calendar and day review; stats tiers at 9 and 10 trades; study reveal; look-alike and compare; setup sheet; note to trade; three themes; 680 and 420 px with no sideways scroll; keyboard only.
+- **Desktop** (`tests/e2e/trades-*.spec.ts`), asserting on what is stored as well as shown: type the sample day note and Enter (the receipt's facts, the stored entry, Undo); a single trade with prices; Not sure by keyboard; reading again after adding words; paste a picture; restart keeps a draft; trash and restore; sort, group, filter, saved view; CSV; calendar and day review; stats tiers at 9 and 10 trades; study reveal; look-alike and compare; setup sheet; note to trade; three themes; 680 and 420 px with no sideways scroll; keyboard only.
 - **Budgets:** the existing idle test passes with the Trades tab open; 2,000 seeded entries open, sort, filter and scroll smoothly (under 50 ms a frame on average); start-up time unchanged (the journal loads lazily); the cursor test passes on every Trades view.
 - **Windows native check:** the app still opens on Notes, the title bar's centre stays empty, and the script expects eight hotkeys.
 

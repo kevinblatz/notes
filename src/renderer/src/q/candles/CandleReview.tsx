@@ -1,11 +1,18 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent } from 'react'
 import { ArrowLeft, ArrowUpRight, ChartCandlestick, ChevronLeft, ChevronRight, FileUp, Info, Minus, Plus } from 'lucide-react'
 import { analyzeCandles, type CandleBar, type CandleMarker, type CandleReport } from '@shared/qCandles'
-import { recording, tapeKeys, type Tape } from '../learn/cases'
+import { exercise, tapeKeys, type Tape } from '../learn/cases'
 import './candleReview.css'
 
 type Props = { onUse: (summary: string) => void; onBack: () => void }
-type Source = { csv: string; sample?: Tape; name: string }
+export type Source = { csv: string; sample?: Tape; name: string }
+
+/**
+ * Whether the check opens a source with its last candle skipped. A file he loads may end in a candle
+ * that is still forming, so it is skipped until he says otherwise. Practice bars are drawn by the
+ * app and all closed, so every one shows: "Bar 18 trades one tick through it" needs bar 18 on screen.
+ */
+export const skipsLast = (source: Pick<Source, 'sample'>) => !source.sample
 type Layer = 'ema9' | 'ema21' | 'vwap'
 const layers: Record<Layer, [string, string]> = {
   ema9: ['EMA 9', '#2d61aa'],
@@ -35,13 +42,11 @@ const zones = [
 ]
 
 function sampleName(key: Tape) {
-  const src = recording(key)
-  return src.symbol + ' · ' + src.date + (src.spot ? ' · ' + key.slice(3) + ':00 UTC' : '')
+  return 'Practice · ' + exercise(key).title
 }
-function sample(key: Tape): Source {
-  const src = recording(key)
-  const start = src.spot ? Date.UTC(2024, 2, 4, Number(key.slice(3))) : Date.UTC(2026, 11, Number(key.slice(3)), 14, 30)
-  const rows = src.bars.map((bar, i) => [new Date(start + i * 300000).toISOString(), ...bar.slice(0, 5)].join(','))
+export function sample(key: Tape): Source {
+  const src = exercise(key)
+  const rows = src.bars.map((bar, i) => [new Date(src.first + i * 300000).toISOString(), ...bar.slice(0, 5)].join(','))
   return { name: sampleName(key), csv: ['time,open,high,low,close,volume', ...rows].join('\n'), sample: key }
 }
 function dates(timeZone: string) {
@@ -339,7 +344,7 @@ function Review({ report, source, onUse }: { report: CandleReport; source: Sourc
   const initial = report.bars[0]!,
     last = report.bars.at(-1)!
   const when = (i: number) => date.full(report.bars[i]!)
-  const sourceLabel = source.sample ? 'Historical example · ' + source.name + ' · 5 min' : 'Uploaded candles'
+  const sourceLabel = source.sample ? source.name + ' · made-up bars · 5 min' : 'Uploaded candles'
   const perPage = 6
   function choose(list: CandleMarker[], i: number, scroll = false) {
     const item = list[i]
@@ -375,7 +380,7 @@ function Review({ report, source, onUse }: { report: CandleReport; source: Sourc
           <div>
             <strong>{source.name}</strong>
             <p>
-              {source.sample ? 'Historical example · 5 min' : 'Your CSV'} · {report.bars.length} bars
+              {source.sample ? 'Practice · made-up bars · 5 min' : 'Your CSV'} · {report.bars.length} bars
             </p>
           </div>
           <span className="qcr-badge">
@@ -514,14 +519,14 @@ function Review({ report, source, onUse }: { report: CandleReport; source: Sourc
           {report.definitions.map((line, i) => (
             <p key={i}>{line}</p>
           ))}
-          {source.sample && <p>{recording(source.sample).method}</p>}
+          {source.sample && <p>{exercise(source.sample).method}</p>}
         </details>
       </section>
     </>
   )
 }
 
-const emptySource: Source = { name: 'Optional sample data', csv: '' }
+const emptySource: Source = { name: 'Optional practice bars', csv: '' }
 
 export default function CandleReview({ onUse, onBack }: Props) {
   const [source, setSource] = useState<Source>(emptySource)
@@ -542,7 +547,7 @@ export default function CandleReview({ onUse, onBack }: Props) {
   }, [source, excludeLast, timeZone])
   function show(next: Source) {
     setError('')
-    setExclude(true)
+    setExclude(skipsLast(next))
     setSource(next)
     setRevision((n) => n + 1)
   }
@@ -614,7 +619,7 @@ export default function CandleReview({ onUse, onBack }: Props) {
         <div className="qcr-title">
           <ChartCandlestick size={18} />
           <select
-            aria-label="Historical example"
+            aria-label="Practice example"
             disabled={loading}
             value={source.sample ?? ''}
             onChange={(e) => show(sample(e.target.value as Tape))}
@@ -673,8 +678,8 @@ export default function CandleReview({ onUse, onBack }: Props) {
         <div className="qcr-box">
           <h3>Use your own chart</h3>
           <p>
-            Drop your TradingView candle export here. Q checks the levels and timestamps locally. You can also choose an optional
-            historical file from the list above.
+            Drop your TradingView candle export here. Q checks the levels and timestamps locally. You can also open a practice
+            example from the list above: made-up bars, not market data.
           </p>
         </div>
       )}

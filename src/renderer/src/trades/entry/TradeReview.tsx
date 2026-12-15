@@ -5,7 +5,7 @@ import { ctClockSeconds } from '@shared/bias/clock'
 import { momentsOf } from '@shared/trades/import/entry'
 import { TradeCheckin } from '../../q/behavior/TradeCheckin'
 import { TradeVideos } from '../../q/clip/TradeVideos'
-import { names } from '../../q/research/decisions'
+import { names, receiptOf, receiptText } from '../../q/research/decisions'
 import { useMoments } from '../../q/research/moments'
 import { inspectTrade, reviewWithQ, replayInLab } from '../../q/review'
 import { ReplayCoverage } from '../../q/tape/ReplayCoverage'
@@ -56,6 +56,7 @@ export default function TradeReview({ entry }: { entry: Entry }) {
               <time>{ctClockSeconds(m.at)} CT</time>
               <b>{names[m.kind]}</b>
               <span>{m.text}</span>
+              {receiptOf(m) !== 'live' && <small>{receiptText(m)}</small>}
             </div>
           ))}
           <button type="button" className="link-button" onClick={() => void inspectTrade(id, 'moments')}>

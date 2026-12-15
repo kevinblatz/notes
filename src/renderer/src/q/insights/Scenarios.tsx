@@ -11,6 +11,7 @@ import {
   sampleFor,
   type Policy
 } from './scenarioModel'
+import { MIN_SAMPLE } from '../sample'
 import './scenarios.css'
 
 export { scenarioAnswer } from './scenarioModel'
@@ -205,7 +206,9 @@ function Controls({ journal, period, basis, query = '' }: Props) {
                   )}
                 </details>
               )}
-              {sample.days.length < 10 && <small>Fewer than 10 eligible days. A single session can dominate the result.</small>}
+              {sample.days.length < MIN_SAMPLE && (
+                <small>Fewer than {MIN_SAMPLE} eligible days. Treat this as an early check: a single session can dominate the result.</small>
+              )}
             </>
           )}
         </>

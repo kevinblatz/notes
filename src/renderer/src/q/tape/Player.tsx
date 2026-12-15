@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { FastForward, Rewind, Pause, Play, Maximize2, BookmarkPlus } from 'lucide-react'
-import { clock, duration, findPiece, type Clip } from './timeline'
+import { clock, duration, findPiece, markReceipt, type Clip } from './timeline'
 import { withProblem } from './controller'
 import { writeMoment } from '../research/moments'
+import { receiptOf } from '../research/decisions'
 
 type Seek = { at: number; play: boolean }
 export function Player({ clip, zone, at: initial }: { clip: Clip; zone: string; at?: number }) {
@@ -118,7 +119,12 @@ export function Player({ clip, zone, at: initial }: { clip: Clip; zone: string; 
   const marks = [
     ...(clip.entryAt !== undefined ? [{ at: clip.entryAt, label: 'Entry' }] : []),
     ...(clip.exitAt !== undefined ? [{ at: clip.exitAt, label: 'Exit' }] : []),
-    ...clip.marks.map((m) => ({ at: m.at, label: m.kind[0]!.toUpperCase() + m.kind.slice(1), text: m.text }))
+    ...clip.marks.map((m) => ({
+      at: m.at,
+      label: m.kind[0]!.toUpperCase() + m.kind.slice(1),
+      text: m.text,
+      receipt: markReceipt(m)
+    }))
   ].sort((a, b) => a.at - b.at)
   const gaps = clip.gaps.filter((g) => g.end - g.start > 500)
   const missing = gaps.reduce((sum, g) => sum + g.end - g.start, 0)
@@ -126,14 +132,19 @@ export function Player({ clip, zone, at: initial }: { clip: Clip; zone: string; 
   async function bookmark() {
     if (!draft?.text.trim()) return
     try {
-      await writeMoment({
+      // `at` is the video moment; writeMoment stamps when he wrote it. Written later, it reads as hindsight.
+      const saved = await writeMoment({
         kind: 'note',
         text: draft.text.trim(),
         at: draft.at,
         ...(clip.entry ? { entryId: clip.entry.id } : {})
       })
       setDraft(undefined)
-      report('Saved at ' + clock(draft.at, zone))
+      report(
+        'Saved for ' +
+          clock(draft.at, zone) +
+          (receiptOf(saved) === 'hindsight' ? ' · written after that moment, so Q marks it hindsight' : '')
+      )
     } catch (e) {
       report(withProblem(e))
     }
@@ -191,7 +202,7 @@ export function Player({ clip, zone, at: initial }: { clip: Clip; zone: string; 
               />
             ))}
             {marks.map((m, i) => (
-              <i key={i} style={{ left: pct(m.at) }} />
+              <i key={i} style={{ left: pct(m.at) }} title={'text' in m && m.receipt ? m.label + ' · ' + m.receipt : m.label} />
             ))}
             <input
               aria-label="Recording position"
@@ -354,6 +365,7 @@ export function Player({ clip, zone, at: initial }: { clip: Clip; zone: string; 
                   <b>{m.label}</b>
                   {!found ? ' · No footage' : ''}
                   {'text' in m && <small>{String(m.text)}</small>}
+                  {'receipt' in m && m.receipt && <small>{m.receipt}</small>}
                 </span>
                 <Play size={14} />
               </button>

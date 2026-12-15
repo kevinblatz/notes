@@ -1,20 +1,31 @@
 import type { ReplaySegment } from '@shared/qReplay'
 import { momentsOf } from '@shared/trades/import/entry'
 import type { Entry } from '@shared/trades/types'
+import { receiptText } from '../research/decisions'
 
 export const minute = 60_000
 export const gib = 1024 ** 3
 export const segmentMs = 30_000
 export type Mark = {
   id: string
+  /** The moment the bookmark marks. */
   at: number
+  /** When he wrote it. Missing on older bookmarks. */
+  writtenAt?: number
   kind: 'idea' | 'entry' | 'exit' | 'pass' | 'note'
   text: string
   entryId?: string
   symbol?: string
   image?: boolean
   imageAt?: number
+  /** An imported fill (sessionMarkers): its time is the broker's own, a fact rather than a bookmark. */
+  fill?: true
 }
+/**
+ * The receipt line under a mark in the player: a bookmark's ("Written live", "Hindsight · written …",
+ * "Written time unknown"), never an imported fill's, whose time comes from the broker's file.
+ */
+export const markReceipt = (m: Mark): string | undefined => (m.fill ? undefined : receiptText(m))
 export interface Interval {
   start: number
   end: number
@@ -170,7 +181,8 @@ export function sessionMarkers(plans: readonly Plan[], notes: readonly Mark[]): 
         kind,
         entryId: plan.id,
         symbol,
-        text: [symbol, plan.entry.data.direction, 'imported fill'].filter(Boolean).join(' · ')
+        text: [symbol, plan.entry.data.direction, 'imported fill'].filter(Boolean).join(' · '),
+        fill: true
       })
     }
   }

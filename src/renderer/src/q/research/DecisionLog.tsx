@@ -5,7 +5,7 @@ import { useAllEntries } from '../../trades/select'
 import { tradeTitle } from '../../trades/format'
 import { openEntry } from '../../trades/actions'
 import { useMoments, readMomentImage, removeMoment, linkMoment, type Moment } from './moments'
-import { names } from './decisions'
+import { names, receiptOf, receiptText } from './decisions'
 import { goLab } from './routes'
 import { issue } from '../coach'
 
@@ -173,8 +173,10 @@ export default function Decisions({
         </div>
       </div>
       <p>
-        Say “Looking at an MNQ long”, “I’m in”, “I’m out” or “I’m passing”. Times mark when Q saved your words. Check automatic
-        links after importing your fills.
+        Say “Looking at an MNQ long”, “I’m in”, “I’m out” or “I’m passing”. Each bookmark keeps the moment it marks and when you
+        wrote it. One written after its moment, like a note added while watching the replay, says Hindsight. Older notes
+        without a written time say so, and never count as live; older ideas, entries, exits and passes were saved as you said
+        them, so they count as live. Check automatic links after importing your fills.
       </p>
       <p>
         During recording, bookmarks can include a chart frame. These copies stay here until removed, even if you delete a clip.
@@ -222,6 +224,7 @@ export default function Decisions({
               {m.image && <Picture size={13} />} {m.entryId && <Link size={13} />} {m.auto ? 'Auto' : ''}
               <ChevronDown size={15} />
             </span>
+            <small data-receipt={receiptOf(m)}>{receiptText(m)}</small>
             <strong>{m.text}</strong>
           </button>
           {selected === m.id && <Details row={m} openTrades={openTrades} />}

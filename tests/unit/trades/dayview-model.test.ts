@@ -28,10 +28,14 @@ describe('the month line and a cell', () => {
     expect(monthSummary(page, ctx)).toEqual(summarize([a, b, c, missed], ctx))
     expect(monthSummary(page, ctx).net).toBe(20_000)
   })
-  it('the share won counts the trades won or lost, as Stats does', () => {
-    expect(winShare({ wins: 3, losses: 1 })).toBe(0.75)
+  it('the share won counts the trades won or lost, as Stats does, and only from the one minimum of 30', () => {
+    expect(winShare({ wins: 24, losses: 8 })).toBe(0.75)
+    expect(winShare({ wins: 15, losses: 15 })).toBe(0.5)
+    // A month of 4 decided trades says how many; "75% won" would be a rate from 4.
+    expect(winShare({ wins: 3, losses: 1 })).toBeNull()
+    expect(winShare({ wins: 20, losses: 9 })).toBeNull()
     expect(winShare({ wins: 0, losses: 0 })).toBeNull()
-    expect(winShare(summarize([a, b, c], ctx))).toBe(0.5)
+    expect(winShare(summarize([a, b, c], ctx))).toBeNull()
   })
   it('a cell has a star when a trade of the day is starred', () => {
     expect(hasStar([a, b])).toBe(true)

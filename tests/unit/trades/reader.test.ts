@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readEntry, readTokens, reconcile, type Field, type Provenance, type ReaderState, type Suggestion } from '@shared/trades/reader/read'
-import { ACCOUNTS, CORPUS, GROUPS, REAL_NOTE } from './corpus'
+import { ACCOUNTS, CORPUS, GROUPS, SAMPLE_NOTE } from './corpus'
 import { context, line, reading, NOW } from './harness'
 import { defaultContext } from '@shared/trades/reader/read'
 
@@ -18,10 +18,21 @@ describe('the corpus: what is read, and what never is', () => {
     })
   }
 
-  it('has at least 25 paragraphs, runs and single trades, and the real note', () => {
+  it('has at least 25 paragraphs, runs and single trades, and the sample day note first', () => {
     expect(CORPUS.length).toBeGreaterThanOrEqual(25)
     expect(CORPUS.filter((item) => item.expect.some((row) => row.includes(' kind:run'))).length).toBeGreaterThanOrEqual(8)
-    expect(CORPUS[0]!.text).toBe(REAL_NOTE)
+    expect(CORPUS[0]!.text).toBe(SAMPLE_NOTE)
+  })
+
+  it('keeps in the sample day note every trap its never lists rely on', () => {
+    // Each never of R1 and R1b means something only while the words that could mislead are there:
+    // a hoped-for weekday, "funded" about the future, a duration, a would-be sweep, a missed NWOG.
+    const lower = SAMPLE_NOTE.toLowerCase()
+    for (const words of ['hopefully thursday', 'they get funded', 'first 15 min', 'would wanna sweep', 'missed the nwog flush', 'missing the new week opening gap', 'rough feeling day', 'micros']) expect(lower, words).toContain(words)
+    expect(lower.split('5 min fvg').length - 1).toBe(3)
+    // Made-up words only: none of the swearing the other paragraphs are allowed.
+    expect(lower).not.toMatch(/\b(shit\w*|fuck\w*|damn)\b/)
+    for (const name of ['R1 the sample day note', 'R1b the sample day note, with his accounts and rules']) expect(CORPUS.find((item) => item.name === name)?.text, name).toBe(SAMPLE_NOTE)
   })
 })
 
@@ -228,18 +239,31 @@ describe('negation, regret, plans and hedges (after NegEx / ConText)', () => {
     ['next time wait for the mss, this time i just hopped in', 'hopped', 'fact'],
     ['almost revenge traded after', 'revenge', 'almost'],
     ['i think it was an ob', 'ob', 'hedge'],
-    ['missed the dump to nwog', 'nwog', 'missed'],
-    ['i know my rule is not to trade first 15 min but i was patient', 'trade', 'general'],
-    ['i know my rule is not to trade first 15 min but i was patient', 'patient', 'fact'],
+    ['missed the flush into the nwog', 'nwog', 'missed'],
+    ['my rule is to skip the opening 15 min but i was patient', 'skip', 'general'],
+    ['my rule is to skip the opening 15 min but i was patient', 'patient', 'fact'],
+    // A negated word inside a rule is the rule, not a thing he did not do.
+    ['my rule is not to trade the open but i was patient', 'trade', 'general'],
+    ['my rule is not to trade the open but i was patient', 'patient', 'fact'],
     ['lesson dont chase the first push wait for mss', 'mss', 'general'],
     ['not gonna lie the fvg was clean', 'fvg', 'fact'],
     ['no doubt the sweep was clean', 'sweep', 'fact'],
     ['waited for the sweep then took it', 'sweep', 'fact'],
     ['took the long bc the fvg held', 'fvg', 'fact'],
-    ['price would wanna sweep and mitigate that 5 min fvg', 'fvg', 'hyp'],
-    ['so instead of waiting for it i took the fvg', 'waiting', 'neg']
+    ['it would wanna run lower and fill the 1 min fvg', 'fvg', 'hyp'],
+    ['rather than waiting for a retest i took the fvg', 'waiting', 'neg'],
+    ['so instead of waiting for a retest i took the fvg', 'waiting', 'neg'],
+    ['so instead of waiting for a retest i took the fvg', 'retest', 'neg']
   ]
   for (const [text, word, expected] of cases) it(`"${text}": ${word} is ${expected}`, () => expect(modality(text, word)).toBe(expected))
+
+  it('offers a rule he states with its "not" kept, and reads what he did after it', () => {
+    const text = 'my rule is not to trade the open but i was patient'
+    expect(readEntry(text, context()).suggestions.map((suggestion) => line(text, suggestion))).toEqual([
+      'high mindset:patient «patient»',
+      'medium newRule:not to trade the open «not to trade the open»'
+    ])
+  })
 })
 
 describe('without the word list', () => {

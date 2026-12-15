@@ -1,8 +1,15 @@
+import { CT, MINUTE_MS } from '@shared/bias/clock'
 import type { Entry } from '@shared/trades/types'
 export interface Moment {
   id: string
   kind: 'idea' | 'entry' | 'exit' | 'pass' | 'note'
+  /** The moment it is about: when he said it, or the video time a replay bookmark points at. */
   at: number
+  /**
+   * When he wrote it, by the app clock. Moments saved before this field existed (0.8.1) have none:
+   * an older idea, entry, exit or pass was written at its `at`, an older note is unknown (writtenTime).
+   */
+  writtenAt?: number
   text: string
   symbol?: string
   entryId?: string
@@ -14,6 +21,70 @@ export interface Moment {
   auto?: boolean
 }
 export const names: Record<Moment['kind'], string> = { idea: 'Idea', entry: 'Entry', exit: 'Exit', pass: 'Pass', note: 'Note' }
+
+/** How long Q may take to save words said at the chart and still call them written at that moment. */
+export const LIVE_GRACE_MS = 5_000
+/**
+ * "live": written at the moment it marks (or before it). "hindsight": written later, like a
+ * bookmark added while watching the replay. "unknown": an older note with no written time.
+ */
+export type Receipt = 'live' | 'hindsight' | 'unknown'
+type Stamped = { at: number; writtenAt?: number; kind?: string }
+const known = (t: unknown): t is number => typeof t === 'number' && Number.isFinite(t)
+/** The kinds 0.8.1 only ever saved at the moment he said them (writtenTime). */
+const SAVED_LIVE: ReadonlySet<string> = new Set<Moment['kind']>(['idea', 'entry', 'exit', 'pass'])
+/**
+ * When it was written. Moments saved before Q kept a written time (0.8.1) have none, and 0.8.1's
+ * own code says when they were written:
+ * - every idea, entry, exit and pass ("Looking at an MES long", "I'm in", "I'm out", "I'm passing")
+ *   was saved by coach.ts through `logDecision(kind, body, appNow())`, so its `at` is when he wrote it;
+ * - a note came from "Log a trade" (`logDecision('note', body, appNow(), entryId)`, live), from a
+ *   typed or spoken "bookmark this" (the same path as an idea, live), or from a replay bookmark
+ *   (tape/Player.tsx `writeMoment({ kind: 'note', at: draft.at })`), whose `at` is the video time
+ *   he was watching, hours or days before he wrote it;
+ * - neither kind stored a written time.
+ * So an older idea, entry, exit or pass reads as live, written at its `at`, and keeps counting in
+ * Behavior and Similar setups. An older note stays unknown: nothing tells a live one from a
+ * backdated one. A written time that is there always decides, and one that is there but no time
+ * (NaN) proves nothing.
+ */
+export function writtenTime(m: Stamped): number | undefined {
+  if (m.writtenAt != null) return known(m.writtenAt) ? m.writtenAt : undefined
+  return m.kind !== undefined && SAVED_LIVE.has(m.kind) && known(m.at) ? m.at : undefined
+}
+/**
+ * One minute in milliseconds (bias/clock.ts), here for receiptOf's `span`: a time he types
+ * ("passed on the 9:35 long") names the whole minute from 9:35:00, and `at` is its start.
+ */
+export { MINUTE_MS }
+/**
+ * `span` is how long the moment lasts: 0 for a bookmark, which keeps its millisecond, and
+ * MINUTE_MS for a typed clock time, so words logged at 9:35:40 about "9:35" were written at it.
+ */
+export function receiptOf(m: Stamped, span = 0): Receipt {
+  const written = writtenTime(m)
+  if (written === undefined) return 'unknown'
+  return written - m.at > span + LIVE_GRACE_MS ? 'hindsight' : 'live'
+}
+/** Proof that it was written before `t`, by writtenTime: an older pass or idea by its `at`, an older note never. */
+export function writtenBefore(m: Stamped, t: number) {
+  const written = writtenTime(m)
+  return written !== undefined && written < t
+}
+const stamp = new Intl.DateTimeFormat('en-US', {
+  timeZone: CT,
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZoneName: 'short'
+})
+/** The plain line shown beside a bookmark, e.g. "Hindsight · written Dec 15, 4:12 PM CST". */
+export function receiptText(m: Stamped) {
+  const kind = receiptOf(m)
+  if (kind === 'unknown') return 'Written time unknown'
+  return kind === 'hindsight' ? 'Hindsight · written ' + stamp.format(writtenTime(m)!) : 'Written live'
+}
 export const cleanSpeech = (s: string) =>
   s
     .trim()

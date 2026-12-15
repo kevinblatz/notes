@@ -207,7 +207,7 @@ test('Q links directly to full external examples, keeps study notes and checks C
   await page.locator('.q-logo').click()
   await page.getByRole('button', { name: 'More input options' }).click()
   await page.getByText('Check candle CSV').click()
-  await page.getByLabel('Historical example').selectOption('mes8')
+  await page.getByLabel('Practice example').selectOption('gap')
   await expect(root.locator('.qcr-jump')).toBeVisible()
   await snap(page, 'candles')
   await page.getByText('Ask Q about this').click()

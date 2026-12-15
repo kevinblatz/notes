@@ -209,7 +209,7 @@ describe('journal entries', () => {
     const dir = tempDir()
     const lib = ticking(dir)
     const image = lib.importImage({ bytes: RED, name: 'chart.png', width: 8, height: 6, preview: null })
-    const words = entry({ rawText: 'Not the greatest feeling day but up 1400 pnl across 3 accounts. All evals.' })
+    const words = entry({ rawText: 'Rough feeling day, still up 1275 pnl across all 3 accounts.' })
     const picture = entry({ shots: [shot('shot-1', image.id, { role: 'before', caption: 'NY open', width: 8, height: 6 })] })
     lib.createEntry({ id: entryId(1), data: words })
     lib.createEntry({ id: entryId(2), data: picture })
@@ -315,7 +315,7 @@ describe('trash covers notes and entries', () => {
   })
 
   it('names a trashed entry by its day and how its paragraph starts', () => {
-    expect(entryTrashLabel(entry({ rawText: 'up 1400 across 3 accounts' }))).toBe('Thu Nov 19 · up 1400 across 3 accounts')
+    expect(entryTrashLabel(entry({ rawText: 'up 860 across 2 accounts' }))).toBe('Thu Nov 19 · up 860 across 2 accounts')
     expect(entryTrashLabel(entry({ day: '2026-01-05', rawText: 'w'.repeat(200) }))).toHaveLength(80)
     expect(entryTrashLabel(entry({ day: '2026-01-05', rawText: 'w'.repeat(200) })).endsWith('…')).toBe(true)
     expect(entryTrashLabel(entry({ day: '2026-03-02' }))).toBe('Mon Mar 2')
@@ -466,10 +466,10 @@ describe('journal config', () => {
     const dir = tempDir()
     const lib = ticking(dir)
     lib.setPreferences({ fontSize: 19 })
-    const sent = { ...defaultJournalConfig(), profile: { name: ' Kev ', timeZone: 'Nowhere/Land', breakevenBandR100: 15, tradingWindow: null }, accounts: [account('acct-1', 'Eval 1'), { id: 'bad id', name: 'x', kind: 'evaluation' }], secret: 1 }
+    const sent = { ...defaultJournalConfig(), profile: { name: ' Sam ', timeZone: 'Nowhere/Land', breakevenBandR100: 15, tradingWindow: null }, accounts: [account('acct-1', 'Eval 1'), { id: 'bad id', name: 'x', kind: 'evaluation' }], secret: 1 }
     const result = lib.saveJournalConfig(sent)
     expect(result.keptAccountIds).toEqual([])
-    expect(result.config.profile).toEqual({ name: 'Kev', timeZone: 'America/New_York', breakevenBandR100: 15, tradingWindow: null })
+    expect(result.config.profile).toEqual({ name: 'Sam', timeZone: 'America/New_York', breakevenBandR100: 15, tradingWindow: null })
     expect(result.config.accounts).toEqual([account('acct-1', 'Eval 1')])
     expect(result.config).not.toHaveProperty('secret')
     lib.close()
@@ -482,9 +482,9 @@ describe('journal config', () => {
 
   it('fills in the parts a stored config is missing', () => {
     const lib = ticking()
-    lib.db.setSetting('journal', { profile: { name: 'Kev' }, accounts: [account('acct-1', 'Eval 1')] })
+    lib.db.setSetting('journal', { profile: { name: 'Sam' }, accounts: [account('acct-1', 'Eval 1')] })
     const config = lib.getJournalConfig()
-    expect(config.profile).toEqual({ ...defaultJournalConfig().profile, name: 'Kev' })
+    expect(config.profile).toEqual({ ...defaultJournalConfig().profile, name: 'Sam' })
     expect(config.accounts).toEqual([account('acct-1', 'Eval 1')])
     expect(config.windows).toEqual(defaultJournalConfig().windows)
     expect(config.ui).toEqual(defaultJournalConfig().ui)
