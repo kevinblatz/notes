@@ -94,14 +94,21 @@ export function linkedData(said: EntryData, onFile: EntryData, now: number, conf
     const picks = fill.filter(({ field }) => TAGS.has(field)).map((item) => ({ ...item, spans: item.spans.map(({ from, to }) => ({ from: prefix.length + from, to: prefix.length + to })) }))
     next = applySuggestions({ ...onFile, rawText: prefix + words }, picks, config)
     next.legs = onFile.legs
-    next.writeUp = speller?.ready ? organizeWriteUp(next.rawText, speller, (sentence) => voteFromFields(readEntry(sentence, context).suggestions.map((item) => item.field))) : onFile.writeUp
+    // As Q's follow-up: a write-up that does not hold the new words is not kept.
+    next.writeUp = speller?.ready ? organizeWriteUp(next.rawText, speller, (sentence) => voteFromFields(readEntry(sentence, context).suggestions.map((item) => item.field))) : null
   }
   next.shots = [...onFile.shots, ...shots]
   next.confluences = joined(next.confluences, byHand(said.confluences), (item) => `${item.id} ${item.tf ?? ''}`)
   next.timeframes = joined(next.timeframes, byHand(said.timeframes), (item) => item.id)
   next.states = joined(next.states, byHand(said.states), (item) => `${item.id} ${item.phase ?? ''}`)
   next.mistakes = joined(next.mistakes, byHand(said.mistakes), (item) => item.id)
-  next.rules = joined(next.rules, byHand(said.rules).filter((rule) => rule.answer !== null), (item) => item.ruleId)
+  // A rule he answered by hand: its answer comes too, onto the trade's own copy of that rule when it has one still open.
+  const answered = byHand(said.rules).filter((rule) => rule.answer !== null)
+  next.rules = next.rules.map((rule) => {
+    const mine = answered.find((item) => item.ruleId === rule.ruleId)
+    return rule.answer === null && mine ? { ...rule, answer: mine.answer } : rule
+  })
+  next.rules = joined(next.rules, answered, (item) => item.ruleId)
   if (next.setup === null && said.setup !== null && said.origins.setup === undefined) next.setup = said.setup
   if (next.bias === null && said.bias !== null && said.origins.bias === undefined) next.bias = said.bias
   next.noteIds = [...new Set([...onFile.noteIds, ...said.noteIds])]

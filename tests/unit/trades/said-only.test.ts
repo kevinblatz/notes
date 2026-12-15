@@ -134,7 +134,7 @@ describe('said only is in no figure', () => {
     expect(dayLine(dayTally(sum))).toBe('1 trade · 1 win · 1 said only')
     expect(tradesLine(sum)).toBe('1 trade · 1 said only')
     expect(tradesShort(sum)).toBe('1 trade')
-    expect(holdsSaid(sum, 'money')).toBe('1 trade · 1 said only · 1 W 0 L · +$50')
+    expect(holdsSaid(sum, 'money')).toBe('1 trade · 1 W 0 L · 1 said only · +$50')
     // A day with nothing but a trade said to Q says just that.
     const alone = summarize([saidOnly()], contextFor([saidOnly()], ctxConfig))
     expect(dayLine(dayTally(alone))).toBe('1 said only')
@@ -265,6 +265,16 @@ describe('linking a said-only entry to the trade on file by hand', () => {
     // Counted once: the trade on file, with his words; the said-only entry goes to the Trash with the link.
     const after = [{ ...onFile, data: linked }, { ...mine, deletedAt: NOW }]
     expect(summarize(after, contextFor(after, cfg))).toMatchObject({ entries: 1, said: 0, netEntries: 1 })
+  })
+
+  it('carries a rule he answered by hand onto the trade’s own open copy of it, and keeps the file’s answers', () => {
+    const cfg = journal()
+    const onFile = imported('near', { instrument: 'MES', direction: 'long', entryMin: 610, rules: [{ ruleId: 'r1', text: 'Wait for the sweep', answer: null }, { ruleId: 'r2', text: 'One trade a day', answer: 'broken' }] }, Date.UTC(2026, 10, 27, 15, 0))
+    const mine = said()
+    mine.data.rules = [{ ruleId: 'r1', text: 'Wait for the sweep', answer: 'followed' }, { ruleId: 'r2', text: 'One trade a day', answer: 'followed' }, { ruleId: 'r3', text: 'Size down after a loss', answer: 'followed' }]
+    const result = linkedData(mine.data, onFile.data, NOW, cfg, null)
+    if (!('data' in result)) throw new Error(result.warning)
+    expect(result.data.rules.map((rule) => [rule.ruleId, rule.answer])).toEqual([['r1', 'followed'], ['r2', 'broken'], ['r3', 'followed']])
   })
 
   it('appends to words already on the trade, once, and refuses what does not fit in one entry', () => {

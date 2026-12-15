@@ -8,7 +8,7 @@ import { inNoFigure, isSaidOnly, markOf, outcomeOf, planOf, type EntryNet, type 
 import { inScope, legAccounts } from '@shared/trades/math'
 import { labelOf, netOf, realStartMin, tradeR, type QueryContext, type Summary } from '@shared/trades/query'
 import type { AccountColor, Direction, Entry, EntryData, Outcome, R100, Shot } from '@shared/trades/types'
-import { clock, count, day, MINUS, money, price, r as rText, shortTally, toneOf, tradesLine, type Tone, type Unit } from '../format'
+import { clock, count, day, MINUS, money, price, r as rText, shortTally, toneOf, type Tone, type Unit } from '../format'
 import { openRules } from '../facts/model'
 
 /** One dot of ui/AccountDots (its `AccountDot`, restated so this file stays free of React). */
@@ -201,7 +201,8 @@ export interface Holds {
 export function holds(summary: Summary, unit: Unit): Holds {
   const tally = shortTally(summary)
   return {
-    text: [tradesLine(summary), tally].filter(Boolean).join(' · '),
+    // The tally is about the trades counted; the ones only said to Q come after it.
+    text: [count(summary.entries - summary.said, 'trade', 'trades'), tally, summary.said > 0 ? `${summary.said} said only` : ''].filter(Boolean).join(' · '),
     cents: unit === 'money' && summary.netEntries > 0 ? summary.net : null,
     r: unit === 'r' && summary.rTrades > 0 ? rText(summary.r) : null
   }
