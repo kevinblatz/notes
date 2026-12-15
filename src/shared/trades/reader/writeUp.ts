@@ -84,7 +84,7 @@ export function organizeWriteUp(raw: string, speller: Speller, vote: SentenceVot
     const previous = index > 0 ? headings[index - 1]! : null
     const continues = [...keys].some((key) => previousKeys.has(key))
     // A sentence with no clear subject goes with the one before it when it leans on it, names the same level, or
-    // is only a few words ("BIG HELP."); otherwise where the reader's own reading of it points.
+    // is only a few words ("GAME CHANGER."); otherwise where the reader's own reading of it points.
     const few = tokenize(sentence).length <= 3
     const voted = own ?? vote(sentence)
     headings.push(voted ?? (previous && (LEANS.test(sentence) || continues || few) ? previous : null))

@@ -173,8 +173,8 @@ export function futuresOpen(weekday: number, minutes: number): boolean {
   return minutes < 16 * 60 || minutes >= 17 * 60
 }
 
-/** The time his Lucid accounts must be flat by, in minutes after midnight Chicago (3:45 PM). Shorter days end earlier. */
-export const LUCID_FLAT_MIN = 15 * 60 + 45
+/** For prop accounts that must be flat by 3:45 PM: that time, in minutes after midnight Chicago. Shorter days end earlier. */
+export const FLAT_BY_MIN = 15 * 60 + 45
 
 /** The part of the trading day a Chicago clock time is in. */
 export function sessionPhase(weekday: number, minutes: number): string {

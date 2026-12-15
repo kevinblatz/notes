@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { newEntryData } from '@shared/trades/reader/apply'
-import { momentOf } from '@shared/trades/time'
+import { addDays, momentOf } from '@shared/trades/time'
 import type { Entry, EntryData } from '@shared/trades/types'
 import { indexJournal } from '../../src/renderer/src/q/insights/model'
 import { advancedScenarioAnswer, initialStudy, isPriceScenario, readExperiment } from '../../src/renderer/src/q/scenarios/answer'
 import { policyStudy, scope } from '../../src/renderer/src/q/scenarios/research'
+import { HELD_OUT_SHARE, heldOutFrom } from '../../src/renderer/src/q/scenarios/holdout'
 import { priceStudy, basePlan, type CandleSource, type Plan } from '../../src/renderer/src/q/scenarios/prices'
+import { MIN_SAMPLE } from '../../src/renderer/src/q/sample'
 
 const now = Date.UTC(2026, 4, 11, 15)
 const config = defaultJournalConfig('America/New_York', now)
@@ -135,23 +137,33 @@ describe('daily simulations with later evaluation days', () => {
   it('freezes primary setup rankings and selected units using earlier dates only', () => {
     const setup = config.setups[0]!.id,
       other = config.setups[1]!.id
-    const rows = [
-      trade(early, 540, -100, { setup }),
-      trade(early, 550, -100, { setup }),
+    // A setup is called weakest only from the shared minimum of earlier examples (q/sample.ts).
+    const weak = (n: number) => Array.from({ length: n }, (_, i) => trade(early, 300 + i * 3, -100, { setup }))
+    const rest = [
       trade(early, 560, 100, { setup: other }),
       trade(early, 570, 50, { setup: other }),
       trade(late, 530, 500, { setup }),
       trade(late, 550, -900, { setup: other }),
       trade(late, 570, 50, { setup, origins: { setup: { from: 'default' } } })
     ]
-    const j = journal(rows)
-    j.unit = 'money'
-    for (const row of j.rows) if (row.day === late) row.net = 12345
-    const r = policyStudy(j, rows, { testFrom: late }, { drop: { count: 2, minimum: 2 } })
+    const study = (rows: Entry[]) => {
+      const j = journal(rows)
+      j.unit = 'money'
+      for (const row of j.rows) if (row.day === late) row.net = 12345
+      return policyStudy(j, rows, { testFrom: late }, { drop: { count: 2, minimum: MIN_SAMPLE } })
+    }
+    const r = study([...weak(30), ...rest])
     expect(r.basis).toBe('r')
-    expect(r.dropped).toMatchObject([{ key: setup, count: 2, mean: -100 }])
-    expect(r.training).toMatchObject({ actual: -50, replay: 150, delta: 200 })
+    expect(r.dropped).toMatchObject([{ key: setup, count: 30, mean: -100 }])
+    expect(r.training).toMatchObject({ actual: -2850, replay: 150, delta: 3000 })
     expect(r.test).toMatchObject({ actual: -350, replay: -850, delta: -500 })
+    // 29 earlier examples: nothing is named weakest, nothing is skipped.
+    const few = study([...weak(29), ...rest])
+    expect(few.dropped).toEqual([])
+    expect(few.test).toMatchObject({ actual: -350, replay: -350, delta: 0 })
+    // A smaller minimum than the shared one is refused.
+    const j = journal([...weak(30), ...rest])
+    expect(policyStudy(j, [], { testFrom: late }, { drop: { count: 2, minimum: 2 } }).error).toMatch(/30/)
   })
   it('counts a copied idea once and excludes mixed before-fee and after-fee copies', () => {
     const leg = (id: string, netCents: number, feesCents: number | null): EntryData['legs'][number] => ({
@@ -297,6 +309,31 @@ describe('plain-language Q routes', () => {
     expect(policyStudy(j, rows, r.span, r.rules).error).toBeUndefined()
     expect(policyStudy({ ...j, unit: 'money' }, rows, r.span, r.rules, 'gross').error).toContain('different unit')
   })
+  it('gives the early-check caution in chat below the shared minimum of days, as the What if screen does', () => {
+    const studyNow = Date.UTC(2026, 11, 14, 22)
+    const days = (n: number) => Array.from({ length: n }, (_, i) => addDays('2026-03-02', i))
+    const ask = (n: number) => {
+      const many = days(n).flatMap((d, i) => [trade(d, 570, i % 3 ? 50 : -100), trade(d, 600, -50)])
+      return advancedScenarioAnswer('What if I only traded between 9:30 and 9:45?', indexJournal(many, config, '2026-12-14', studyNow), many)
+    }
+    // Each period's line carries the caution exactly when it covers fewer than the minimum of days.
+    const periods = (answer: string) => {
+      const lines = answer.split('\n').filter((l) => /^(?:Earlier days|Separate test from)/.test(l))
+      expect(lines).toHaveLength(2)
+      return lines.map((l) => {
+        const n = Number(/ over (\d+) days?\./.exec(l)![1])
+        expect(l.includes('Fewer than ' + MIN_SAMPLE + ' days. Treat this as an early check.'), l).toBe(n < MIN_SAMPLE)
+        return n
+      })
+    }
+    // About 50 trading days: 30 or more to learn from, fewer than 30 held out.
+    const [learned, held] = periods(ask(70))
+    expect(learned).toBeGreaterThanOrEqual(MIN_SAMPLE)
+    expect(held).toBeLessThan(MIN_SAMPLE)
+    expect(held).toBeGreaterThanOrEqual(10) // the old caution started under 10 and said nothing here
+    // About 140 trading days: both periods past the minimum, so neither line is cautioned.
+    expect(Math.min(...periods(ask(200)))).toBeGreaterThanOrEqual(MIN_SAMPLE)
+  })
   it('maps entry windows and removes only losing setup labels', () => {
     expect(advancedScenarioAnswer('What if I only traded between 9:45 and 10:30?', j, rows)).toContain('09:45 to 10:30')
     expect(advancedScenarioAnswer('What if I eliminated my bottom three setups?', j, rows)).toContain(
@@ -321,5 +358,25 @@ describe('plain-language Q routes', () => {
     expect(isPriceScenario(query)).toBe(true)
     expect(advancedScenarioAnswer(query, j, rows)).toContain('Load completed candles')
     expect(advancedScenarioAnswer(query, j, rows, history(), now)).toContain('gross price R')
+  })
+})
+
+describe('the held-out days', () => {
+  const days = (n: number) => Array.from({ length: n }, (_, i) => addDays('2026-01-05', i))
+  /** How many of n days are held out. */
+  const held = (n: number) => {
+    const all = days(n)
+    const from = heldOutFrom(all)
+    return from === null ? 0 : all.length - all.indexOf(from)
+  }
+  it('holds out the latest HELD_OUT_SHARE of the days, rounded up to whole days, and keeps one to learn from', () => {
+    // 90 days hold out 27: a split worked out as 90 × 0.7 in floating point would hold out 28.
+    expect([0, 1, 2, 3, 9, 10, 11, 20, 70, 90].map(held)).toEqual([0, 0, 1, 1, 3, 3, 4, 6, 21, 27])
+    for (let n = 2; n <= 400; n++) {
+      const share = n * HELD_OUT_SHARE
+      expect(held(n), String(n)).toBeGreaterThanOrEqual(share - 1e-9)
+      expect(held(n) - 1, String(n)).toBeLessThan(share - 1e-9)
+      expect(held(n), String(n)).toBeLessThan(n)
+    }
   })
 })

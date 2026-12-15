@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { eventsOn, justOut, nextRed, parseCalendar, redAhead, redOut } from '@shared/bias/calendar'
 import { ctClockLabel, MINUTE_MS } from '@shared/bias/clock'
-import { dateNotes, futuresOpen, holidaysOf, nextHoliday, rollNote, sessionPhase, thirdFriday } from '@shared/bias/dates'
+import { dateNotes, FLAT_BY_MIN, futuresOpen, holidaysOf, nextHoliday, rollNote, sessionPhase, thirdFriday } from '@shared/bias/dates'
 import { leanOf, signed } from '@shared/bias/lean'
 import { sessionLevels } from '@shared/bias/levels'
 import { parseFeed, readHeadlines, scoreHeadline } from '@shared/bias/news'
@@ -196,6 +196,13 @@ describe('dates', () => {
     expect(sessionPhase(3, 16 * 60 + 10)).toBe('Daily break until 5:00 PM')
     expect(sessionPhase(6, 10 * 60)).toBe('Market closed')
     expect(sessionPhase(5, 16 * 60 + 10)).toBe('Market closed')
+  })
+
+  it('reminds prop accounts that must be flat by 3:45 PM Chicago: fifteen minutes before the futures pause', () => {
+    expect(FLAT_BY_MIN).toBe(15 * 60 + 45)
+    expect(futuresOpen(3, FLAT_BY_MIN)).toBe(true)
+    expect(futuresOpen(3, FLAT_BY_MIN + 15)).toBe(false)
+    expect(sessionPhase(3, FLAT_BY_MIN)).toBe('After the cash close')
   })
 })
 

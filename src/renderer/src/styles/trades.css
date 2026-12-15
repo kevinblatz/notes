@@ -15,7 +15,7 @@
 /*
  * Figures: one face for every number in the Trades tab (money, prices, times, points, R, day
  * numbers, counts). The app's text face draws its zero with a slash (to tell it from O), which
- * makes "6902.00" and "+$2,160" read like code; Segoe UI's figures are plain and tabular. Every
+ * makes "6902.00" and "+$405" read like code; Segoe UI's figures are plain and tabular. Every
  * rule that sets tabular figures takes this face (a unit test holds that); his own words and
  * names stay in the text face. Where Segoe UI is missing (Linux, the tests) it falls back to
  * the text face.

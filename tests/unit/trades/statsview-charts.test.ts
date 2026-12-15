@@ -113,11 +113,18 @@ describe('a figure in its tier', () => {
     expect(cellText(nine.averageR, String)).toEqual({ text: 'too few', tier: 'few' })
     expect(tally(nine.wins, nine.losses, nine.breakevens)).toBe('9W 0L')
   })
-  it('from 10 the value and its range are shown, marked early', () => {
-    expect(ten.winRate.tier).toBe('early')
-    expect(shown(ten.winRate, percent)).toBe('100%')
-    expect(rateRange(ten.winRate)).toMatch(/^likely \d+ to 100%$/)
+  it('from 10 an average and its range are shown, marked early; a rate waits for 30', () => {
+    expect(ten.averageR.tier).toBe('early')
     expect(shown(ten.averageR, String)).toBe('100')
+    // The win rate is a rate: under the app's one minimum it stays counts, as q says it.
+    expect(ten.winRate.tier).toBe('few')
+    expect(shown(ten.winRate, percent)).toBeNull()
+    expect(rateRange(ten.winRate)).toBeNull()
+    expect(tally(ten.wins, ten.losses, ten.breakevens)).toBe('10W 0L')
+    const thirty = computeOverview(trades('v', 30, 100, 1000), contextFor(trades('v', 30, 100, 1000)))
+    expect(thirty.winRate.tier).toBe('ok')
+    expect(shown(thirty.winRate, percent)).toBe('100%')
+    expect(rateRange(thirty.winRate)).toMatch(/^likely \d+ to 100%$/)
   })
   it('a fact always shows, whatever its n', () => {
     expect(shown(nine.net, String)).toBe('9000')

@@ -47,7 +47,7 @@ async function withSample(extra: EntryData[] = [], options: LaunchOptions = {}):
   const ctx = await start(options)
   await setNow(ctx.app, FRIDAY_MORNING)
   const config = await storedConfig(ctx.app)
-  const ids = await seedJournal(ctx.app, [...sampleEntries(), ...extra], { ...sampleConfig(), profile: { ...config.profile, name: 'Kev' } })
+  const ids = await seedJournal(ctx.app, [...sampleEntries(), ...extra], { ...sampleConfig(), profile: { ...config.profile, name: 'Sam' } })
   await openTrades(ctx.page)
   await expect(logRows(ctx.page).first()).toBeVisible()
   return { ...ctx, ids }
@@ -225,9 +225,9 @@ test('an entry with only a picture reads "Picture only"; an empty journal says s
   const second = await start()
   await setNow(second.app, FRIDAY_MORNING)
   const config = await storedConfig(second.app)
-  await second.app.evaluate((_electron, next) => (globalThis as unknown as { __tnTest: JournalHandle }).__tnTest.library.saveJournalConfig(next), { ...config, profile: { ...config.profile, name: 'Kev' } })
+  await second.app.evaluate((_electron, next) => (globalThis as unknown as { __tnTest: JournalHandle }).__tnTest.library.saveJournalConfig(next), { ...config, profile: { ...config.profile, name: 'Sam' } })
   await openTrades(second.page)
-  await expect(second.page.getByTestId('log-empty').locator('p')).toHaveText('No trades yet, Kev. They come here from the day you log.')
+  await expect(second.page.getByTestId('log-empty').locator('p')).toHaveText('No trades yet, Sam. They come here from the day you log.')
 
   const third = await start()
   await setNow(third.app, FRIDAY_MORNING)

@@ -27,12 +27,12 @@ Nothing is required, and an empty field is not drawn. Prices are named **In, Sto
 | Field | Type | Arrives fast by | Default; worked out |
 |---|---|---|---|
 | Kind | trade, run, missed | the reader; one switch | trade |
-| Day, time in and out (run: window) | New York clock, with its source | "got in at 942", "845-930", snapshot time | today, now (a default time feeds no hour or session figure); trading day (turns 18:00 NY), session, killzone, macro, weekday, hold time |
+| Day, time in and out (run: window) | New York clock, with its source | "got in at 942", "935-1020", snapshot time | today, now (a default time feeds no hour or session figure); trading day (turns 18:00 NY), session, killzone, macro, weekday, hold time |
 | Market, direction | list; long, short | the reader | last market offered, never filled |
 | In, Stop, Target, Out | prices | "6104 stop 96 tp 20" | points, planned R:R, R, exit reason |
 | Setup, confluences (each may carry a timeframe), timeframes, bias, planned or not | list items | the reader; pickers lead with his six most used | |
-| Outcome, R, net | win, loss, breakeven; number; money | "hit tp +2r", "up 1400 across 3 accounts" | from prices when present; typed wins; outcome from R with a ±0.10R breakeven band |
-| Run: trade count or range, winners, losers, size per trade | counts | "4-5 trades", "won 3 lost 2", "10 a pull" | nothing assumed; no stated winners, no part in win rate |
+| Outcome, R, net | win, loss, breakeven; number; money | "hit tp +2r", "up 1275 across 3 accounts" | from prices when present; typed wins; outcome from R with a ±0.10R breakeven band |
+| Run: trade count or range, winners, losers, size per trade | counts | "6-7 trades", "won 3 lost 2", "5 a pull" | nothing assumed; no stated winners, no part in win rate |
 | Account results | account, contracts, contract if different, fees, net, taken / skipped / copier missed | "2 on all 3 evals"; a group | by hand: same accounts and size as last time |
 | Plan | each rule followed, not this time, or did not apply; mistakes | "didnt move my stop", "chased"; time-window and with-bias rules answer themselves | unanswered is unknown; the rules in force are frozen on the entry |
 | Mind | states before, during, after | the reader, by phase cues | |
@@ -58,8 +58,8 @@ Log  Calendar  Stats  Study               All accounts ▾  Nov ▾  $|R
 All trades ▾   + Filter   Group: Day ▾                     ▤ ▦  ⌕  ⋯
 23 entries · 61 account results · 13W 7L 2BE · +6.5R · +$3,240
 Time   Market     Setup            Accts   Plan        R         Net
-▾ Wed Nov 25 · 2 entries · +$1,880                          Day page
-08:45  MNQ ×4–5   Continuation     ●●● 3   –           –   ▲ +$1,400
+▾ Wed Nov 25 · 2 entries · +$1,755                          Day page
+09:35  MNQ ×6–7   Continuation     ●●● 3   –           –   ▲ +$1,275
 09:42  MES ↑      Silver Bullet    ●●● 3   3/3      +2.0     ▲ +$480
 ▾ Tue Nov 24 · 3 entries · −$360                            Day page
 09:51  MNQ ↓      2022 Model       ●●● 6   4/5      −1.0     ▼ −$600
@@ -146,8 +146,8 @@ Also            Think it was a Silver Bullet, idk.               │ Looks like 
 │ +$320    │ −$200    │          │ +$450    │ +$130    │ 5 entries
 │ ●●       │ ○        │          │ ○        │ ●        │
 ├──────────┼──────────┼──────────┼──────────┼──────────┤
-│23        │24      ▫ │25      ▫ │26        │27        │ +$1,520
-│          │ −$360    │ +$1,880  │          │          │ 5 entries
+│23        │24      ▫ │25      ▫ │26        │27        │ +$1,395
+│          │ −$360    │ +$1,755  │          │          │ 5 entries
 │          │ ○●·      │ ·●       │          │          │
 └──────────┴──────────┴──────────┴──────────┴──────────┘
 ● answered rules all followed  ○ one broken  · none answered
@@ -157,11 +157,11 @@ Also            Think it was a Silver Bullet, idk.               │ Looks like 
 
 ```
 ── Calendar, 1280 px: the grid with the day beside it ──────────────────────────────────────────────────────────────────────────
- Mon        Tue        Wed        Thu        Fri        Week       │ Wed Nov 25 · 2 entries · +$1,880              Open day page
-┌──────────┬──────────┬──────────┬──────────┬──────────┐           │ 08:45  MNQ ×4–5  Continuation                     ▲ +$1,400
-│23        │24      ▫ │25      ▫ │26        │27        │ +$1,520   │ 09:42  MES ↑     Silver Bullet                      ▲ +$480
-│          │ −$360    │ +$1,880  │          │          │ 5 entries │ [▣] [▣] [▣]  the day's pictures
-│          │ ○●·      │ ·●       │          │          │           │ Session log · Wed 25 Nov   "Missed dump to NWOG …"
+ Mon        Tue        Wed        Thu        Fri        Week       │ Wed Nov 25 · 2 entries · +$1,755              Open day page
+┌──────────┬──────────┬──────────┬──────────┬──────────┐           │ 09:35  MNQ ×6–7  Continuation                     ▲ +$1,275
+│23        │24      ▫ │25      ▫ │26        │27        │ +$1,395   │ 09:42  MES ↑     Silver Bullet                      ▲ +$480
+│          │ −$360    │ +$1,755  │          │          │ 5 entries │ [▣] [▣] [▣]  the day's pictures
+│          │ ○●·      │ ·●       │          │          │           │ Session log · Wed 25 Nov   "Missed the drop into NWOG …"
 └──────────┴──────────┴──────────┴──────────┴──────────┘           │ Review this day ▸           three prompts, saved to the log
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ```
@@ -282,7 +282,7 @@ Not sure   ┆ Silver Bullet? ┆   ┆ Out at 6120, your target? ┆
 - **Not sure** holds three at most. Tab in; Enter or Y takes; N drops; 1 or 2 picks between two readings.
 - **Enter again** on unchanged text is Done: the card closes and the keyboard returns to the chart. On changed text it reads again: taken chips stay, dropped ones stay dropped, hand-set fields are untouched, and a fill whose words are gone is withdrawn.
 - **Esc never loses words:** the draft waits in the box.
-- **A run** flips the switch to Several: Prices go, and Result reads "4–5 trades · +$1,400 across 3 evals".
+- **A run** flips the switch to Several: Prices go, and Result reads "6–7 trades · +$1,275 across 3 evals".
 - One fixed quiet line: "I only fill what's plainly said."
 
 **Pictures.** Ctrl+V with no text on the clipboard goes to the open card or entry; in the bare Log it starts an entry holding only that picture. Drop and the file picker do the same. Ctrl+Alt+S with a card or entry open adds the snapshot there too; its caption supplies the time, the market and a reference price that expands "stop 96". Role goes by order: Entry until a result exists, After once it does; one click changes it.
@@ -297,7 +297,7 @@ Not sure   ┆ Silver Bullet? ┆   ┆ Out at 6120, your target? ┆
 
 - **Note → entry:** "Log as a trade" on a note card and in the open note. The text is read like the box, pictures are reused (same files), the date comes from the note, and the two link. The note is untouched.
 - **Entry → notes:** Links holds the day's session log (matched by date, nothing stored), linked notes, and "Link a note".
-- **In a note:** one quiet line under the title, "2 entries this day · +$1,880 · Day page".
+- **In a note:** one quiet line under the title, "2 entries this day · +$1,755 · Day page".
 - **Day page** renders the session log beside the day's entries.
 - **Shared plumbing:** Find (Ctrl+K) gains a Trades tab; Trash, Undo and Backup cover both; Log ⋯ exports what is showing as CSV, one row per account result.
 

@@ -11,6 +11,8 @@ import { hasTradeFacts, isCounted, isLive } from '@shared/trades/query'
 import { addDays, clockText, momentOf, periodRange, journalClock, tradingDayAt } from '@shared/trades/time'
 import type { Entry, JournalConfig, ListItem, Outcome, Period } from '@shared/trades/types'
 import { moneyText, rText } from '@shared/trades/similar'
+import { MIN_SAMPLE, rate as rateText } from '../sample'
+import { heldOutFrom } from '../scenarios/holdout'
 
 export type Basis = 'net' | 'gross' | 'r'
 export type Range = Extract<Period['type'], 'all' | 'week' | 'month' | 'today' | 'last-month'> | 'last-week'
@@ -22,7 +24,8 @@ export const ranges: Record<Range, string> = {
   month: 'This month',
   'last-month': 'Last month'
 }
-export const minimum = 10
+/** The shared minimum (q/sample.ts). No rate, and no best or worst group, below it. */
+export const minimum = MIN_SAMPLE
 
 export interface Observation {
   id: string
@@ -367,6 +370,63 @@ export function analyze(j: Journal, range: Range = 'all', preferred?: Basis) {
 }
 export type Analysis = ReturnType<typeof analyze>
 
+const hourOf = (t: Observation) => (t.minute === null ? null : clockText(Math.floor(t.minute / 60) * 60))
+export interface HeldHour {
+  label: string
+  basis: Basis
+  /** The first held-out day. */
+  split: string
+  learned: { mean: number; measured: number }
+  held: { mean: number; measured: number }
+  rest: { mean: number; measured: number }
+}
+/**
+ * The hour with the highest average on his older days, kept only if it held up on the held-out
+ * days (the latest 30% of closed days, scenarios/holdout.ts): there it needs MIN_SAMPLE results
+ * of its own, a positive average, and a higher average than his other hours, which need
+ * MIN_SAMPLE results too. Otherwise null, and nothing is claimed.
+ */
+export function heldOutHour(j: Journal): HeldHour | null {
+  const past = j.rows.filter((t) => t.day < j.today)
+  const days = [...new Set([...[...j.runs].filter((d) => d < j.today), ...past.map((t) => t.day)])].sort()
+  const split = heldOutFrom(days)
+  if (!split) return null
+  const learning = past.filter((t) => t.day < split),
+    later = past.filter((t) => t.day >= split)
+  const basis: Basis = j.unit === 'r' ? 'r' : chooseBasis(j, learning)
+  const ranked = breakdown(learning, basis, 'hours')
+    .filter((h) => h.measured >= MIN_SAMPLE && h.mean !== null)
+    .sort((a, b) => b.mean! - a.mean!)
+  const top = ranked[0]
+  if (ranked.length < 2 || !top || top.mean! <= 0 || top.mean === ranked[1]!.mean) return null
+  const held = totals(
+    later.filter((t) => hourOf(t) === top.label),
+    basis
+  )
+  const rest = totals(
+    later.filter((t) => hourOf(t) !== null && hourOf(t) !== top.label),
+    basis
+  )
+  if (held.measured < MIN_SAMPLE || rest.measured < MIN_SAMPLE || held.mean === null || rest.mean === null) return null
+  if (held.mean <= 0 || held.mean <= rest.mean) return null
+  return {
+    label: top.label,
+    basis,
+    split,
+    learned: { mean: top.mean!, measured: top.measured },
+    held: { mean: held.mean, measured: held.measured },
+    rest: { mean: rest.mean, measured: rest.measured }
+  }
+}
+/** The reminder's words, with every number's n. */
+export function heldHourText(h: HeldHour, zone: string) {
+  const v = (n: number) => valueText(n, h.basis) + ' ' + basisText(h.basis)
+  return (
+    `${h.label} (${zone}) starts now. Before ${h.split} it had your best average, ${v(h.learned.mean)} across ${h.learned.measured} trades. ` +
+    `From ${h.split} on it held: ${v(h.held.mean)} across ${h.held.measured}, against ${v(h.rest.mean)} across ${h.rest.measured} in your other hours. No forecast.`
+  )
+}
+
 function timedMatches(j: Journal, rows: Observation[], question: string) {
   const window = timeFilters(question, j)
   if (!window) return
@@ -388,7 +448,7 @@ function timedMatches(j: Journal, rows: Observation[], question: string) {
   const filter = ['Entries ' + window.label, ...window.cues, j.scope].join(' · ')
   const sample = known < minimum ? 'Small sample. Treat these as examples.' : ''
   const rate = known
-    ? `You won ${wins} of ${known} trades with results (${((100 * wins) / known).toFixed(1)}%). ${losses} lost, ${known - wins - losses} flat.`
+    ? `You won ${wins} of ${known} trades with results. ${losses} lost, ${known - wins - losses} flat. Win rate: ${rateText(wins, known)}.`
     : 'No known outcomes for a win rate.'
   const feeRows = window.fees ? items.filter((row) => row.net !== null && Number.isSafeInteger(row.fees)) : []
   const fees = feeRows.reduce((acc, row) => acc + row.fees!, 0)
@@ -464,6 +524,11 @@ export function replayText(report: Analysis) {
   return `Stopping after two losses in a row would have changed ${s.affected} of ${s.days} days. Your total would go from ${format(s.actual)} to ${format(s.kept)} ${basisText(report.basis)}, a change of ${format(s.delta)}. You’d miss ${s.passedWins} wins and avoid ${s.avoidedLosses} losses. Days left out · ${s.excluded}. Check for missing export pages.`
 }
 
+/** The bucket tagged on more trades than any other, from 2 trades up; none on a tie or from one trade. */
+export function mostOften(buckets: readonly Bucket[]): Bucket | undefined {
+  const [top, next] = [...buckets].sort((a, b) => b.n - a.n)
+  return top && top.n > 1 && top.n > (next?.n ?? 0) ? top : undefined
+}
 function bucketLine(b: Bucket, basis: Basis) {
   return b.label + ' (' + tally(b, basis) + ')'
 }
@@ -571,12 +636,14 @@ export function reportEvidence(j: Journal, question: string) {
       lossStreak: 0,
       reminder: null,
       bestHour: null,
+      bestHourNote: null,
       matches,
       context: answer,
       answer
     }
   }
   const report = analyze(j, range)
+  const held = heldOutHour(j)
   const { basis, rows, mistakes, rules, setups } = report
   const match = findMatches(j, rows, question)
   const periodSummary = (period: Range) => {
@@ -589,11 +656,14 @@ export function reportEvidence(j: Journal, question: string) {
     monthly = periodSummary('month')
   const today = selectPeriod(j, 'today')
   const lossStreak = lastLosses(today, j.runs.has(j.today))
-  const freq = mistakes[0]
   const explain = (b: Bucket) => bucketLine(b, basis)
-  const recurring = freq
-    ? `You flagged ${explain(freq)} most often. The tag alone can’t explain the result.`
-    : 'No mistakes tagged here. Which part of your plan was hardest to follow?'
+  // "Most often" only for a strict lead, and never from one trade: a tie or a single tag gives the counts.
+  const lead = mostOften(mistakes)
+  const recurring = lead
+    ? `You flagged ${explain(lead)} most often. The tag alone can’t explain the result.`
+    : mistakes.length
+      ? `You flagged ${mistakes.slice(0, 3).map(explain).join(' · ')}.${mistakes.length > 1 ? ' No single mistake leads.' : ''} The tag alone can’t explain the result.`
+      : 'No mistakes tagged here. Which part of your plan was hardest to follow?'
   const ruleText = j.trackRules
     ? rules.length
       ? rules.map(explain).join(' · ') + '. I counted only the rules you marked.'
@@ -617,12 +687,12 @@ export function reportEvidence(j: Journal, question: string) {
   const top = rankedAverage(scopedRank ? breakdown(match.items, setupBasis, 'setups') : setups, bottom)
   const bestSetup = top
     ? `Your ${bottom ? 'lowest' : 'highest'} average was ${valueText(top.mean, setupBasis)} for ${bucketLine(top, setupBasis)}. I compared tags with ${minimum}+ results. Trades can have several tags.`
-    : 'I need 10 results with the same tag to start comparing setups.'
+    : `I need ${minimum} results with the same tag to start comparing setups.`
   const hours = hoursText(match.items.length ? analyze({ ...j, rows: match.items }, range) : report, j.zone)
   const current = periodSummary(range)
   const selected = match.cues.length ? match.figures : report.figures
   const rate = selected.known
-    ? `You won ${selected.wins} of ${selected.known} trades with results (${((selected.wins * 100) / selected.known).toFixed(1)}%). That includes flat trades. ${selected.known < minimum ? 'Too early to call it a pattern.' : ''}`
+    ? `You won ${selected.wins} of ${selected.known} trades with results. That includes flat trades. Win rate: ${rateText(selected.wins, selected.known)}.${selected.known < minimum ? ' Too early to call it a pattern.' : ''}`
     : 'I need results for those trades to calculate your win rate.'
   const compare = /\b(?:compare|versus|vs|better|worse|more profitable|or)\b/i.test(question)
   const symbols = match.cues.filter((t) => ['MES', 'MNQ', 'ES', 'NQ'].includes(t))
@@ -726,12 +796,9 @@ export function reportEvidence(j: Journal, question: string) {
     todayCount: today.length,
     lossStreak,
     reminder,
-    bestHour:
-      report.best &&
-      report.best.mean! > 0 &&
-      report.hours.filter((h) => h.measured >= minimum && h.mean === report.best!.mean).length === 1
-        ? report.best.label
-        : null,
+    // Only an hour that led on older days and held up on the held-out days (heldOutHour).
+    bestHour: held?.label ?? null,
+    bestHourNote: held ? heldHourText(held, j.zone) : null,
     matches,
     context,
     answer: local

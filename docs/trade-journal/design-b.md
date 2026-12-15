@@ -30,8 +30,8 @@ An **entry** is one trade or one run. No field is required; words alone or a pic
 
 | Group | Fields | Entered fast by | Default | Derived, never asked |
 |---|---|---|---|---|
-| Kind | `kind` trade / run; `status` taken / missed | read ("4-5 trades", "all scalps"); one switch | trade, taken | |
-| When | `day`; `entryAt`, `exitAt`; run `window`; `timeSource` typed / read / logged | read ("942", "845-930", "11/25") | today's trading day; time blank, with one offer: "Around 9:47, when you logged it?" | session, killzone and macro tags, weekday, hour, holding time, nth entry of the day, minutes since the last, after a win or loss |
+| Kind | `kind` trade / run; `status` taken / missed | read ("6-7 trades", "all scalps"); one switch | trade, taken | |
+| When | `day`; `entryAt`, `exitAt`; run `window`; `timeSource` typed / read / logged | read ("942", "935-1020", "11/24") | today's trading day; time blank, with one offer: "Around 9:47, when you logged it?" | session, killzone and macro tags, weekday, hour, holding time, nth entry of the day, minutes since the last, after a win or loss |
 | Trade | `instrument`, `direction`, `bias`, `timeframes[]`, `setup`, `confluences[]` (each may carry a timeframe) | read; chip pickers, most used first | last instrument offered, never filled | market (ES and MES are S&P), with or counter bias |
 | Prices | `entry`, `stop`, `target`, `exit` (price ×10⁴), or `stopDistance`, `resultPoints` | read ("6104 stop 96 tp 30"); four inputs in a row | none | points, planned R:R, realized R (needs a stop) |
 | Result | `outcome`; typed `r`; `risk`; run `tradeCount` (number or range), `winners`, `losers`, `breakevens` | read ("+2r", "stopped out", "won 3 lost 2") | none | outcome from R (±0.10R band), else points, else sign of money; the process quadrant |
@@ -63,9 +63,9 @@ Each day or group is one sheet with ruled rows. Layouts: Cards (default), Table 
 │ │ + Picture       Today, same 3 evals as last time    Log (Enter)  │ │
 │ └──────────────────────────────────────────────────────────────────┘ │
 │ By day ▾   Group Day ▾   Sort Newest ▾   + Filter   Cards ▾          │
-│ Wed Nov 25    ▲        1 entry      +$1,400            Review day    │
+│ Wed Nov 25    ▲        1 entry      +$1,275            Review day    │
 │ ┌──────────────────────────────────────────────────────────────────┐ │
-│ │ ▲ [pic]  8:45–9:30  Run of 4–5, micros               +$1,400     │ │
+│ │ ▲ [pic]  9:35–10:20 Run of 6–7, micros               +$1,275     │ │
 │ │          Continuation, 5m FVG       3 evals                      │ │
 │ └──────────────────────────────────────────────────────────────────┘ │
 │ Tue Nov 24    ▲▼       2 entries    +$180      on plan 1 of 2        │
@@ -86,8 +86,8 @@ Each day or group is one sheet with ruled rows. Layouts: Cards (default), Table 
 │ └────────────────────────────────────────────────────────────────────────────────────────────────────────┘ │
 │ By setup ▾   Group Setup ▾   Sort Newest ▾   This month ✕   + Filter    Table ▾    Study these 29          │
 │ When           Trade          Setup          Confluences          Accounts   Plan           R        Net   │
-│ ▾ Continuation    9 entries, 1 of them a run                                            +3.5R    +$2,140   │
-│ Nov 25  8:45   ▲ Run 4–5      Continuation   5m FVG               3 evals                        +$1,400   │
+│ ▾ Continuation    9 entries, 1 of them a run                                            +3.5R    +$2,015   │
+│ Nov 25  9:35   ▲ Run 6–7      Continuation   5m FVG               3 evals                        +$1,275   │
 │ Nov 24  9:42   ▲ Long MES     Continuation   5m FVG, sweep, MSS   ●●●        5 of 6     +2.0R      +$480   │
 │ ▾ Order block     5 entries                                                             −0.5R      −$120   │
 │ Nov 24  10:31  ▼ Short MNQ    Order block    15m OB               ●●●        3 of 5     −1.0R      −$300   │
@@ -127,7 +127,7 @@ Picture first, his words second, facts third. Only rows that hold something show
 ```
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ By setup ▾            │ Long MES, 5m FVG after a sweep               │ ▲ +2.0R  +$480   ‹ 3 of 14 ›        │
-│ ▲ Nov 25  Run 4–5     │ ┌──────────────────────────────────────────┐ │ Trade     Long  MES  5m             │
+│ ▲ Nov 25  Run 6–7     │ ┌──────────────────────────────────────────┐ │ Trade     Long  MES  5m             │
 │ ▲ Nov 24  Long MES  ◂ │ │                                          │ │           Continuation              │
 │ ▼ Nov 24  Short MNQ   │ │             chart picture                │ │           5m FVG  Sweep  MSS        │
 │ ▲ Nov 19  Long MES    │ │                                          │ │ Prices    in 6104.25 ...            │
@@ -141,7 +141,7 @@ Picture first, his words second, facts third. Only rows that hold something show
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Looks like** shows on the receipt and the page when a past entry scores 0.60 or more: shared weight divided by the weight of everything either entry has, with setup 3, each confluence 2 (plus 1 on the same timeframe), session 1.5, each mistake 1.5, and market, direction, entry timeframe and each state 1. It also needs 5 points shared and a setup or confluence in common; the best match wins, the most recent on a tie, same-day entries excluded. The line names what is shared and how that one went ("Kev, this looks like your trade from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: +$480, plan followed 5 of 6.") and never says how this one will go. Compare opens the two entries side by side.
+**Looks like** shows on the receipt and the page when a past entry scores 0.60 or more: shared weight divided by the weight of everything either entry has, with setup 3, each confluence 2 (plus 1 on the same timeframe), session 1.5, each mistake 1.5, and market, direction, entry timeframe and each state 1. It also needs 5 points shared and a setup or confluence in common; the best match wins, the most recent on a tie, same-day entries excluded. The line names what is shared and how that one went ("Sam, this looks like your trade from Thu Nov 19: NY AM, 5m FVG after a sweep. That one: +$480, plan followed 5 of 6.") and never says how this one will go. Compare opens the two entries side by side.
 
 ### Calendar
 
@@ -154,7 +154,7 @@ Five trading days and a week column. A cell holds the day's tape, its net in the
 │ │ Mon 23 │ Tue 24     │ Wed 25     │ Thu 26 │ Fri 27 │ Week      │   │
 │ ├────────┼────────────┼────────────┼────────┼────────┼───────────┤   │
 │ │        │ ▲▼         │ ▲          │        │        │ ▲▼▲       │   │
-│ │        │ +$180      │ +$1,400    │        │        │ +$1,580   │   │
+│ │        │ +$180      │ +$1,275    │        │        │ +$1,455   │   │
 │ │        │ on plan    │            │        │        │ 3 entries │   │
 │ │        │ 1 of 2     │            │        │        │           │   │
 │ └────────┴────────────┴────────────┴────────┴────────┴───────────┘   │
@@ -168,7 +168,7 @@ Five trading days and a week column. A cell holds the day's tape, its net in the
 │ │ Mon 23 │ Tue 24   │ Wed 25   │ Thu 26 │ Fri 27 │ Week      │ │ ▲  9:42   Long MES      +2.0R    +$480    │
 │ ├────────┼──────────┼──────────┼────────┼────────┼───────────┤ │ ▼  10:31  Short MNQ     −1.0R    −$300    │
 │ │        │ ▲▼       │ ▲        │        │        │ ▲▼▲       │ │ Session log, Tue 24 Nov                   │
-│ │        │ +$180    │ +$1,400  │        │        │ +$1,580   │ │ "Slept badly, almost skipped..."          │
+│ │        │ +$180    │ +$1,275  │        │        │ +$1,455   │ │ "Slept badly, almost skipped..."          │
 │ │        │ 1 of 2   │          │        │        │ 3 entries │ │ Open in Log                               │
 │ └────────┴──────────┴──────────┴────────┴────────┴───────────┘ │                                           │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
@@ -255,15 +255,15 @@ The player hides results by default. It shows a Before or Entry picture and only
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
 │ Filled 10 from your words                                  Undo      │
-│ [pic]  Missed dump to NWOG taking shit, got back and took            │
-│        _4-5 trades_ in the hour of _845-930_. _All scalps_.          │
-│        _10 contracts a pull_. Hit a few lost a few...     more       │
+│ [pic]  Rough feeling day, still _up 1275 pnl_ across                 │
+│        _all 3 accounts_ and every one of them is an _eval_,          │
+│        hopefully thursday or next week they get funded...  more      │
 │                                                                      │
-│ Run        4–5 trades     8:45–9:30     Wed Nov 25                   │
+│ Run        6–7 trades     9:35–10:20    Wed Nov 25                   │
 │ Trade      Continuation     5m FVG     5m                            │
-│ Accounts   3 evals     10 a trade                   Name them        │
-│ Result     +$1,400 in total                                          │
-│ Not sure   ┆ MES or MNQ? ┆    ┆ Add rule "no trades in the           │
+│ Accounts   3 evals     5 a trade                    Name them        │
+│ Result     +$1,275 in total                                          │
+│ Not sure   ┆ MES or MNQ? ┆    ┆ Add rule "no trading the             │
 │            first 15 min"? ┆                    Tab, then Y N         │
 │ ┌──────────────────────────────────────────────────────────────────┐ │
 │ │ Add anything else, or press Enter to finish.                     │ │
@@ -298,14 +298,14 @@ Filled chips glow once, as Organize's changes do. Pointing at a chip lights its 
 - **Profit and loss speak the chart's colours, on marks only.** Tokens with three washes each: `--gain` = `--ink-teal` (#6ec4bc dark themes, #1f7a73 paper), `--loss` = `--ink-red` (#f0897a, #b93a2a), `--flat` = `--ink-muted`. Figures stay in ink; colour sits on the candle mark, bars and calendar tint. I simulated colour blindness (CIEDE2000): under deuteranopia green against red falls to 4 to 6 in every theme, while teal against red keeps 25 to 29 (16 to 20 under protanopia). On paper both reach only 4.0 to 5.1 contrast, another reason figures are not coloured. `--danger` is for real errors only, never a loss or an unfinished entry.
 - **The candle mark** is the one flourish: a body up for a win, down for a loss, a dash for breakeven, an outline for unscored, wider for a run, three heights by size. A row of them is a day's tape, where an overtraded morning shows without a warning. Static SVG.
 - **Four chip states**: solid (by hand), dotted underline (from your words), dim (same as last time), dashed (not sure; the existing tag-suggestion style).
-- **His name** appears in three places: the look-alike line on the receipt, the week review's heading, the empty Log ("Nothing logged yet, Kev. Type what happened and press Enter.").
+- **His name** appears in three places: the look-alike line on the receipt, the week review's heading, the empty Log ("Nothing logged yet, Sam. Type what happened and press Enter.").
 - Lands in `src/renderer/src/components/TitleBar.tsx` (tabs) and `src/renderer/src/styles/app.css` (tokens), plus a new `trades.css` beside it.
 
 ## 8. Beyond the brief, ranked by value over cost
 
 1. **Close it with one line.** With one open trade today, a line that reads only as an exit or result ("out at 21480, shoulda held") is added to it. The receipt says so and offers "Make it a new entry".
 2. **Hide dollars.** One switch shows R, points and process everywhere and hides money, for weeks when the number itself is the problem.
-3. **Accounts grow from your words.** "across 3 accounts, all evals" becomes three named accounts and a group in one click; no setup before the first log.
+3. **Accounts grow from your words.** "across all 3 accounts" on three evals becomes three named accounts and a group in one click; no setup before the first log.
 4. **Teach it a word.** Select words in a paragraph, choose "this means...", pick a chip. It becomes an alias on his list and is read from then on.
 5. **Morning bias carries over.** A bias written in that day's session log before the entry is offered on the entry ("Morning bias: bullish?"). Accepting it also answers "named my bias first".
 6. **Leave these out.** On any mistake or state row: the totals without those trades, plain arithmetic on his own entries.

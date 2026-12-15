@@ -186,7 +186,7 @@ export interface SpelledOutTerm {
   code: string
 }
 
-/** The ICT terms written out in words in a text: "missing that new week opening gap" -> NWOG. */
+/** The ICT terms written out in words in a text: "price ran from the new week opening gap" -> NWOG. */
 export function spelledOutTerms(text: string): SpelledOutTerm[] {
   const found: SpelledOutTerm[] = []
   for (const match of text.matchAll(SPELLED_OUT_RE)) {

@@ -24,20 +24,22 @@ import { useMoments, useMomentError, loadMoments } from '../research/moments'
 import { CheckinEditor, useCheckins } from './Editor'
 import { dayKey, tradeKey, type Checkins } from './checkins'
 import { requestTradeCheckin } from './TradeCheckin'
-import { sections, definition, filters, topicOf, titles, position, type Section } from './questions'
+import { sections, definition, filters, topicOf, titles, position, unprovenLine, type Section } from './questions'
 import { issues, type Coverage, type Horizon, type PathRead } from './path'
 import {
   avgFollowing,
   directionStats,
   hasPath,
   hasRead,
+  limitedComparison,
   pathTitle,
   perDay,
   periods,
   report,
   results,
   tradeCount,
-  winPct,
+  rateText,
+  profitLine,
   type Decision,
   type Group,
   type Report,
@@ -45,6 +47,7 @@ import {
   type Span,
   type Topic
 } from './report'
+import { MIN_DAYS, MIN_SAMPLE, percent } from '../sample'
 import './behavior.css'
 
 interface Props {
@@ -166,7 +169,8 @@ function GroupLine({ data, context, topic }: { data: Group; context: Context; to
   const read = directionStats(items, topic === 'bias' ? 'read' : 'path')
   const numerator = movement ? read.aligned : topic === 'cutAfterLoss' ? items.filter((d) => d.earlyExit).length : value.wins
   const denominator = movement ? read.count : topic === 'cutAfterLoss' ? items.length : value.known
-  const share = winPct(numerator, denominator)
+  // Counts with their n always; a bar and a percentage only from the shared minimum (q/sample.ts).
+  const pct = percent(numerator, denominator)
   const note = movement ? 'aligned' : topic === 'cutAfterLoss' ? 'cut early' : 'won'
   return (
     <div className="qbh-group">
@@ -187,13 +191,13 @@ function GroupLine({ data, context, topic }: { data: Group; context: Context; to
         {!!items.length && topic !== 'frequency' && (
           <span className="qbh-rate">
             <b>
-              {share} <small>{note}</small>
+              {numerator} of {denominator} <small>{note}</small>
             </b>
             <span className="qbh-bar">
-              <i style={{ width: denominator ? share : '0%' }} />
+              <i style={{ width: (pct ?? 0) + '%' }} />
             </span>
             <small>
-              {numerator} of {denominator}
+              {rateText(numerator, denominator)}
               {movement && read.flat > 0 ? ' · ' + read.flat + ' flat' : ''}
             </small>
           </span>
@@ -229,10 +233,7 @@ function Panel({ topic, context, children }: { topic: Topic; context: Context; c
   const [all, setAll] = useState(false)
   const groups = r.groups[topic]
   const use = groups.some((g) => g.items.length > 0)
-  const count = groups.filter((g) => g.items.length > 0).length
-  const limited =
-    use &&
-    (count < 2 || groups.some((g) => g.items.length > 0 && (g.items.length < 10 || new Set(g.items.map((d) => d.day)).size < 5)))
+  const limited = use && limitedComparison(groups)
   return (
     <div className="qbh-panel" data-focused={context.active === topic || undefined}>
       <div className="qbh-intro">
@@ -250,7 +251,8 @@ function Panel({ topic, context, children }: { topic: Topic; context: Context; c
           {groups.length > 5 && <button onClick={() => setAll(!all)}>{all ? 'Show less' : 'Show all ' + groups.length}</button>}
           {limited && (
             <small className="qbh-hint">
-              Limited comparison · need two groups with at least 10 trades and 5 days each for a first look.
+              Limited comparison · need two groups with at least {MIN_SAMPLE} trades over {MIN_DAYS} trading days each for a
+              first look.
             </small>
           )}
         </>
@@ -310,6 +312,7 @@ function Direction({ context }: { context: Context }) {
                   {r.correctLost.length} losses in {r.agreed.length} aligned trades
                 </strong>
               )}
+              {topic === 'taken' && r.unproven > 0 && <strong>{unprovenLine(r.unproven)}</strong>}
             </Panel>
           ))}
       </div>
@@ -370,7 +373,7 @@ function Readout({ section, context }: { section: Section; context: Context }) {
       <div className="qbh-grid">
         {ordered(groupsBySection[section], context.active).map((topic) => (
           <Panel key={topic} topic={topic} context={context}>
-            {topic === 'profit' && r.concentration && <strong>{r.concentration} of positive gains</strong>}
+            {topic === 'profit' && profitLine(r) && <strong>{profitLine(r)}</strong>}
             {topic === 'streak' && <strong>{r.afterLosses.length} trades after 2+ losses</strong>}
             {topic === 'exits' && <strong>{r.nervous.length} anxious + cut early</strong>}
             {topic === 'payout' && !r.seq.payoutDays.length && <strong>Mark payday in your daily check-in</strong>}
@@ -393,7 +396,9 @@ function Readout({ section, context }: { section: Section; context: Context }) {
                 <Rows items={g.items} context={context} />
               </details>
             ))}
-            {size.groups[0]!.items.length < 10 && <small className="qbh-hint">Fewer than 10 trades in each half.</small>}
+            {size.groups[0]!.items.length < MIN_SAMPLE && (
+              <small className="qbh-hint">Fewer than {MIN_SAMPLE} trades in each half.</small>
+            )}
           </section>
         )}
       </div>
@@ -567,13 +572,13 @@ export default function Behavior(props: Props) {
               <div className="qbh-stats" role="group" aria-label="Results">
                 <span>
                   <b>{r.taken.length}</b>
-                  <small>Trades · {r.passes.length} passed</small>
+                  <small>
+                    Trades · {r.passes.length} passed{r.unproven ? ' · ' + unprovenLine(r.unproven) : ''}
+                  </small>
                 </span>
                 <span>
-                  <b>{r.summary.winRate}</b>
-                  <small>
-                    Wins · {r.summary.wins} of {r.summary.known}
-                  </small>
+                  <b>{r.summary.known ? r.summary.wins + ' of ' + r.summary.known : '—'}</b>
+                  <small>Wins · {r.summary.winRate}</small>
                 </span>
                 <span>
                   <b data-tone={metric(r.summary.mean)}>{r.summary.meanLabel}</b>

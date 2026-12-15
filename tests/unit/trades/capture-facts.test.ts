@@ -4,7 +4,7 @@ import { newEntryData, setByHand } from '@shared/trades/reader/apply'
 import type { Account, EntryData, EntryRule, JournalConfig, Leg } from '@shared/trades/types'
 import { planReading } from '../../../src/renderer/src/trades/box/reading'
 import { accountsLine, addChoices, factRows, legDots, listIdFor, netArithmetic, netFact, parsePoints, parseR, planLine } from '../../../src/renderer/src/trades/facts/model'
-import { REAL_NOTE } from './corpus'
+import { SAMPLE_NOTE } from './corpus'
 import { speller } from './harness'
 
 const NOW = Date.UTC(2026, 10, 27, 15, 30)
@@ -92,15 +92,15 @@ describe('the rows of one trade', () => {
 })
 
 describe('a run', () => {
-  const data = read(REAL_NOTE)
+  const data = read(SAMPLE_NOTE)
 
   it('has no prices: the window, the count and the money', () => {
     const rows = factRows(data, config, extras)
     expect(rows.find((row) => row.id === 'prices')).toMatchObject({ label: 'Run' })
-    expect(texts(data, 'prices')).toEqual(['Wed Nov 25', '8:45–9:30', '4–5 trades'])
-    expect(texts(data, 'result')).toEqual(['+$1,400 across 3 accounts'])
-    expect(netFact(data, config, 'money')).toMatchObject({ state: 'words', key: 'pnl:140000/total' })
-    expect(netArithmetic(data, config)).toEqual(['+$1,400 from your words across 3 accounts, split by size'])
+    expect(texts(data, 'prices')).toEqual(['Tue Nov 24', '9:35–10:20', '6–7 trades'])
+    expect(texts(data, 'result')).toEqual(['+$1,275 across 3 accounts'])
+    expect(netFact(data, config, 'money')).toMatchObject({ state: 'words', key: 'pnl:127500/total' })
+    expect(netArithmetic(data, config)).toEqual(['+$1,275 from your words across 3 accounts, split by size'])
   })
 })
 
@@ -140,7 +140,7 @@ describe('what can still be added', () => {
     const full = read(SINGLE)
     expect(addChoices(full).find((group) => group.row === 'trade')!.choices.map((choice) => choice.label)).toEqual(['Timeframe', 'Setup', 'Confluence', 'Bias', 'Session', 'Did not take it'])
     expect(addChoices(full).find((group) => group.row === 'prices')!.choices.map((choice) => choice.label)).toEqual(['Time out', 'Day'])
-    const run = read(REAL_NOTE)
+    const run = read(SAMPLE_NOTE)
     expect(addChoices(run).find((group) => group.row === 'prices')!.choices.map((choice) => choice.label)).toEqual(['Winners', 'Losers', 'Breakeven'])
   })
 })

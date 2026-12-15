@@ -33,16 +33,16 @@ const texts = (rows: ReturnType<typeof numberRows>): Record<string, string[]> =>
 
 describe('the rows of numbers', () => {
   it('a trade: In and Out with their times, stop and target, and how long it was held', () => {
-    const rows = numberRows(data({ entryPrice: 739125, exitPrice: 738350, entryMin: 578, exitMin: 589, stopPrice: 739525, targetPrice: 738300 }))
+    const rows = numberRows(data({ entryPrice: 621425, exitPrice: 620650, entryMin: 578, exitMin: 589, stopPrice: 621825, targetPrice: 620600 }))
     expect(rows.map((row) => row.label)).toEqual(['In', 'Out', 'Stop', 'Target'])
-    expect(texts(rows)).toEqual({ in: ['7391.25', '9:38'], out: ['7383.50', '9:49'], stop: ['7395.25'], target: ['7383.00'] })
+    expect(texts(rows)).toEqual({ in: ['6214.25', '9:38'], out: ['6206.50', '9:49'], stop: ['6218.25'], target: ['6206.00'] })
     expect(rows.find((row) => row.id === 'out')!.note).toBe('11 min')
     expect(rows.every((row) => row.cells.every((cell) => !cell.dim && cell.key === null))).toBe(true)
   })
 
   it('a number the trade does not have is an empty cell with its editor, never a made-up value', () => {
-    const rows = numberRows(data({ entryPrice: 739125 }))
-    expect(texts(rows)).toEqual({ in: ['7391.25', ''], out: ['', ''], stop: [''], target: [''] })
+    const rows = numberRows(data({ entryPrice: 621425 }))
+    expect(texts(rows)).toEqual({ in: ['6214.25', ''], out: ['', ''], stop: [''], target: [''] })
     expect(rows.flatMap((row) => row.cells.map((cell) => cell.field))).toEqual(['entryPrice', 'entryMin', 'exitPrice', 'exitMin', 'stopPrice', 'targetPrice'])
     expect(rows.find((row) => row.id === 'out')!.note).toBeNull()
   })
@@ -78,7 +78,7 @@ describe('the rows of numbers', () => {
   })
 
   it('size and market on one line', () => {
-    expect(sizeLine({ contracts: 8, instrument: 'MES' })).toBe('8 MES')
+    expect(sizeLine({ contracts: 3, instrument: 'MES' })).toBe('3 MES')
     expect(sizeLine({ contracts: null, instrument: 'NQ' })).toBe('NQ')
     expect(sizeLine({ contracts: 1, instrument: null })).toBe('1 contract')
     expect(sizeLine({ contracts: null, instrument: null })).toBeNull()
@@ -110,7 +110,7 @@ describe('the place', () => {
 
 describe('micro or mini', () => {
   it('asked only of a trade made from words that does not say the contract', () => {
-    expect(sizeQuestion(data({ direction: 'short', entryPrice: 739125 }))).toEqual(['MES', 'ES', 'MNQ', 'NQ'])
+    expect(sizeQuestion(data({ direction: 'short', entryPrice: 621425 }))).toEqual(['MES', 'ES', 'MNQ', 'NQ'])
     expect(sizeQuestion(data({ direction: 'short', instrument: 'MES', origins: { instrument: { from: 'default' } } }))).toEqual(['MES', 'ES'])
     expect(sizeQuestion(data({ direction: 'short', instrument: 'NQ', origins: { instrument: { from: 'default' } } }))).toEqual(['MNQ', 'NQ'])
   })

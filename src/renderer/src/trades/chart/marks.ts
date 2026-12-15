@@ -51,19 +51,24 @@ export type MarkTone = 'gain' | 'loss' | 'flat'
 export interface MarkTexts {
   id: string
   number: number | null
-  /** "Long 8 MES" */
+  /** "Long 6 MES" */
   side: string
-  /** "In 7391.50 · 9:36" */
+  /** "In 7171.50 · 9:36" */
   inText: string
-  /** "Out 7405.00 · 9:47 · +$2,160 · +1.9R", or null with no Out price */
+  /**
+   * "Out 7185.00 · 9:47 · +$405 · +0.66R", or null with no Out price: 13.5 points up on 6 MES at $5 a
+   * point is $405, and 13.5 of the 20.5 points risked to the stop is 0.66R.
+   */
   outText: string | null
+  /** "Stop 7151.00" */
   stopText: string | null
+  /** "Target 7196.75" */
   targetText: string | null
   /** The result's colour (the zone of a trade with neither stop nor target, the exit marker) */
   tone: MarkTone | null
-  /** "Trade 3 · Long 8 MES at 9:36 · +$2,160": what a pointer or a screen reader is told. */
+  /** "Trade 3 · Long 6 MES at 9:36 · +$405 · +0.66R": what a pointer or a screen reader is told. */
   name: string
-  /** The same without anything of the result: "Trade 3 · Long 8 MES at 9:36". */
+  /** The same without anything of the result: "Trade 3 · Long 6 MES at 9:36". */
   nameBefore: string
 }
 

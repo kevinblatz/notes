@@ -36,7 +36,7 @@ function contextFor(config: JournalConfig, speller: Speller | null): ReaderConte
 const WHY_WORDS = set('because|bc|cause|cuz|cus|cuse|coz|since|anticipated|anticipating|thought|figured|wanted|want|wanting|needed|expecting|expected|hoping')
 /** Two or three words that do: the last word decides with the ones before it. */
 const WHY_PHRASES = ['after seeing', 'reacting out of', 'reacted out of', 'i knew', 'due to', 'looking for', 'waiting for', 'waited for']
-/** "so i took the long": the reason is what comes before. */
+/** "so i went long": the reason is what comes before. */
 const SO_NEXT = set('i|we')
 const FEELINGS = ['anger', 'frustration', 'fear', 'boredom', 'fomo', 'greed', 'impulse', 'revenge', 'spite', 'habit', 'adrenaline', 'panic', 'desperation', 'impatience', 'tilt', 'nowhere', 'excitement']
 const STOP_WORDS = set('but|then|bought|sold|selling|buying|entered|enter|took|shorted|longed|exited|closed|stopped|which')
@@ -91,7 +91,7 @@ function whySpans(text: string, speller: Speller | null, items: readonly TextMar
   const ends = (tok: Tok, first: Tok): boolean => tok.sentence !== first.sentence || ((tok.kind === 'num' || tok.kind === 'time') && !worded(tok)) || (tok.kind === 'punct' && /^[,;:().!?]$/.test(tok.raw)) || (tok.kind === 'word' && STOP_WORDS.has(tok.w))
   for (let i = 0; i < toks.length; i++) {
     const tok = toks[i]!
-    // "... so i took the long": back to where the clause began.
+    // "... so i went long": back to where the clause began.
     if (tok.kind === 'word' && tok.w === 'so' && toks[i + 1]?.kind === 'word' && SO_NEXT.has(toks[i + 1]!.w) && toks[i + 1]!.sentence === tok.sentence) {
       let from = i
       while (from > 0 && i - from < MAX_WORDS && !ends(toks[from - 1]!, tok) && whyAt(toks, from - 1) < 0) from--

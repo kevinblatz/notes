@@ -1,7 +1,8 @@
 /**
  * Stats, Process (spec 4.1): what the plan has to do with the result.
  *
- *   plan against result   the 2 × 2 by its four names; counts only until a box holds 10
+ *   plan against result   the 2 × 2 by its four names; counts only until a box holds 10 and the
+ *                         four hold the one minimum (30, shared/sampleSize.ts)
  *   each rule             followed n and average R, not this time n and average R
  *   went with             mistakes and mind states: in k of n, average R with and without.
  *                         Said as "went with", never as a cause.
@@ -15,6 +16,7 @@ import { count, money, r, type Unit } from '../format'
 import { useLensEntries, useQueryContext, useUnit } from '../select'
 import { cellText, leftOutLines, percent } from './figures'
 import { openInLog, openKey } from './open'
+import { MIN_SAMPLE } from '@shared/sampleSize'
 
 /** "14 · +0.6R", "5 · too few", "0". */
 /** An average R in a cell: the value, "too few", or "no R" when none of the trades has one (a bare "—" said nothing). */
@@ -75,7 +77,7 @@ function Matrix() {
         {cell('broke-lost')}
       </div>
       <div className="stats-notes">
-        {allEnough ? null : <p>Counts only: a box shows its share once it holds 10.</p>}
+        {allEnough ? null : <p>Counts only: a box shows its share once it holds 10 and the four hold {MIN_SAMPLE} together.</p>}
         {matrix.leftOut.length > 0 ? <p>Left out: {leftOutLines(matrix.leftOut).join(', ')}.</p> : null}
       </div>
     </section>

@@ -59,7 +59,7 @@ async function start(entries: EntryData[], config: Partial<JournalConfig> = {}, 
 }
 
 const withSample = (extra: EntryData[] = [], config: Partial<JournalConfig> = {}): Promise<Launched> =>
-  start([...sampleEntries(), ...extra], { ...sampleConfig(), profile: { ...defaultJournalConfig().profile, name: 'Kev' }, ...config })
+  start([...sampleEntries(), ...extra], { ...sampleConfig(), profile: { ...defaultJournalConfig().profile, name: 'Sam' }, ...config })
 
 // ---------------------------------------------------------------- the file's day
 
@@ -270,9 +270,11 @@ test('the November grid under two lenses: every cell, week and the month’s lin
     // The month's line: what the month made over its own days.
     const made = monthSummary(month, ctx)
     await expect(page.getByTestId('calendar-month-figure')).toHaveText(figureOf(made))
-    // The won share is of the trades he took; what he did not take comes after it.
+    // The won share is of the trades he took, and only from the one minimum of decided trades (shared/sampleSize.ts);
+    // what he did not take comes after it. A smaller month gives its counts alone.
     const { trades, beside } = tradesParts(made)
-    await expect(page.getByTestId('calendar-month-facts')).toHaveText([trades, `${percent(winShare(made)!)} won`, ...beside].join(' · '))
+    const share = winShare(made)
+    await expect(page.getByTestId('calendar-month-facts')).toHaveText([trades, share === null ? '' : `${percent(share)} won`, ...beside].filter(Boolean).join(' · '))
   }
 
   // Every account, in dollars.
@@ -394,7 +396,7 @@ test('a day by click and by Enter: its line, its accounts and every card equal t
   // The pane beside the grid is gone: a click opens the page at any width.
   await expect(page.getByTestId('calendar-day-pane')).toHaveCount(0)
   // His name, once, quietly above the date.
-  await expect(day.locator('.dp-title')).toHaveText('Kev’s dayWednesday, November 25')
+  await expect(day.locator('.dp-title')).toHaveText('Sam’s dayWednesday, November 25')
 
   const { entries, ctx, config } = await stored(app)
   const wednesday = ofDay(entries, '2026-11-25', config)

@@ -53,7 +53,7 @@ export type ChartRefusal = 'no-price-scale' | 'no-time-scale' | 'prices-do-not-f
 export interface ChartReading {
   fit: ChartFit | null
   refusal: ChartRefusal | null
-  /** What was read, for the line under the chart ("7,352 to 7,420, 8:15 to 11:00, UTC-6") and for tests. */
+  /** What was read, for the line under the chart ("7,132 to 7,200, 8:15 to 11:00, UTC-6") and for tests. */
   price: { labels: number; step: Hundredths; low: Hundredths; high: Hundredths } | null
   time: { labels: number; stepMin: number; fromMin: number; toMin: number } | null
   /** Fills that lie inside the plot, and how many of those sit on a candle. */

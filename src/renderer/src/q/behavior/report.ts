@@ -16,6 +16,8 @@ import {
 } from '../insights/model'
 import { dayKey, tradeKey, type Checkins } from './checkins'
 import { pathAfter, type Bars, type Coverage, type Horizon, type PathRead, type Side } from './path'
+import { MINUTE_MS, receiptOf, writtenBefore } from '../research/decisions'
+import { enough, enoughGroup, notYet, rate } from '../sample'
 
 export const periods = { ...ranges, d30: 'Last 30 days', d90: 'Last 90 days', year: 'This year' }
 export type Span = Range | 'd30' | 'd90' | 'year'
@@ -23,6 +25,11 @@ export type MomentHint = {
   id: string
   kind: 'idea' | 'entry' | 'exit' | 'pass' | 'note'
   at: number
+  /**
+   * When he wrote it. A pass or idea counts as said at the time only when this shows it; one saved
+   * before Q kept it (0.8.1) was saved as he said it (research/decisions.ts writtenTime).
+   */
+  writtenAt?: number
   text: string
   symbol?: string
   entryId?: string
@@ -76,7 +83,8 @@ type PathDecision = Decision & { path: PathRead }
 type ReadDecision = Decision & { read: Read & { path: PathRead } }
 export const hasPath = (d: Decision): d is PathDecision => !!d.path && typeof d.path === 'object'
 export const hasRead = (d: Decision): d is ReadDecision => !!d.read && typeof d.read.path === 'object'
-export const winPct = (wins: number, total: number) => (total ? Math.round((wins * 100) / total) + '%' : '—')
+/** "56%, range 39–72%" from 30 decided items, below that "not enough yet: 12 of 30" (q/sample.ts). */
+export const rateText = (wins: number, total: number) => (total ? rate(wins, total) : '—')
 export const pathTitle = (path: PathRead) => (path.aligned === true ? 'Aligned' : path.aligned === false ? 'Opposite' : 'Flat')
 export const tradeCount = (n: number) => n + ' ' + (n === 1 ? 'trade' : 'trades')
 const minute = 60_000
@@ -116,8 +124,12 @@ function sample(input: Inputs, horizon: Horizon) {
   const index = new Map(entries.filter((e) => isLive(e) && e.data.kind === 'trade').map((e) => [e.id, e]))
   const linked = new Map<string, MomentHint[]>()
   const passes: Decision[] = []
+  // Passes left out because nothing shows they were said at the moment (see below), kept so the
+  // count follows the same period, market and setup filters as everything else.
+  const unproven: Pick<Decision, 'day' | 'symbol' | 'entry'>[] = []
   const stateNames = new Map(config.states.map((s) => [s.id, s.name]))
   const inTime = (m: MomentHint) => Number.isFinite(m.at) && m.at <= now
+  /** `from` is where the move after the pass is measured from, when that is later than `at`. */
   const addPass = (
     id: string,
     day: string,
@@ -125,10 +137,11 @@ function sample(input: Inputs, horizon: Horizon) {
     text: string,
     symbol?: string,
     direction?: Side,
-    entry?: Entry
+    entry?: Entry,
+    from: number | null = at
   ) => {
     if (day > j.today || (at !== null && (!Number.isFinite(at) || at > now))) return
-    const path = direction ? pathAfter(data, symbol, at, direction, horizon, now) : undefined
+    const path = direction ? pathAfter(data, symbol, from, direction, horizon, now) : undefined
     passes.push({
       id,
       title: [symbol, direction, 'passed'].filter(Boolean).join(' '),
@@ -139,7 +152,7 @@ function sample(input: Inputs, horizon: Horizon) {
       text,
       entry,
       path,
-      read: path && direction ? { side: direction, source: 'Pass', anchor: at, path } : undefined,
+      read: path && direction ? { side: direction, source: 'Pass', anchor: from, path } : undefined,
       mood: [],
       nervous: false,
       revenge: false,
@@ -151,6 +164,13 @@ function sample(input: Inputs, horizon: Horizon) {
   }
   for (const m of moments) {
     if (!inTime(m)) continue
+    // A pass written after its moment is not a pass made live. One from 0.8.1, with no written time,
+    // was saved as he said it, so it counts (research/decisions.ts writtenTime).
+    // Linked to a missed setup, that setup is judged by its own written time below.
+    if (m.kind === 'pass' && receiptOf(m) !== 'live') {
+      if (!m.entryId) unproven.push({ day: tradingDayAt(m.at, CT), symbol: m.symbol })
+      continue
+    }
     if (m.entryId) {
       const items = linked.get(m.entryId) ?? []
       items.push(m)
@@ -165,9 +185,24 @@ function sample(input: Inputs, horizon: Horizon) {
       .get(entry.id)
       ?.filter((m) => m.kind === 'pass' && tradingDayAt(m.at, CT) === stamp.day)
       .sort((a, b) => a.at - b.at)[0]
+    // A missed setup is a pass made at the time only with proof: a live pass bookmark linked to it,
+    // or its own written time (when it was logged) within the clock minute it names, as a bookmark's
+    // receipt reads (research/decisions.ts). "passed on the MES long at 9:35", logged at 9:35:40, was
+    // said at the time; logged at 4:12 PM after the move, it is hindsight; with no time named nothing
+    // shows when the pass was. Only the first counts.
+    const written = Number.isFinite(d.loggedAt) ? d.loggedAt : entry.createdAt
+    const span = d.imported ? 0 : MINUTE_MS
+    if (!p && (stamp.at === null || receiptOf({ at: stamp.at, writtenAt: written }, span) !== 'live')) {
+      const symbol = d.origins.instrument?.from !== 'default' && d.instrument ? d.instrument : undefined
+      if (stamp.day <= j.today) unproven.push({ day: stamp.day, symbol, entry })
+      continue
+    }
     const symbol = d.origins.instrument?.from !== 'default' && d.instrument ? d.instrument : p?.symbol
     const direction = d.origins.direction?.from !== 'default' && d.direction ? d.direction : p?.direction
-    addPass(entry.id, stamp.day, stamp.at ?? p?.at ?? null, d.rawText || p?.text || '', symbol, direction, entry)
+    // Proved by its own written time, the move after the pass starts at the first full bar after he
+    // wrote it: what he could already see inside the minute he names is never counted as following it.
+    const at = stamp.at ?? p?.at ?? null
+    addPass(entry.id, stamp.day, at, d.rawText || p?.text || '', symbol, direction, entry, p || at === null ? at : Math.max(at, written))
   }
   const taken: Decision[] = []
   for (const row of j.rows) {
@@ -188,6 +223,7 @@ function sample(input: Inputs, horizon: Horizon) {
           m.direction &&
           row.start !== null &&
           m.at < row.start &&
+          writtenBefore(m, row.start) &&
           m.symbol === row.symbol &&
           tradingDayAt(m.at, CT) === row.day
       )
@@ -307,7 +343,7 @@ function sample(input: Inputs, horizon: Horizon) {
       after: after && typeof after === 'object' ? after : undefined
     })
   }
-  return { taken: taken.sort(byNewest), passes: passes.sort(byNewest) }
+  return { taken: taken.sort(byNewest), passes: passes.sort(byNewest), unproven }
 }
 
 export function results(items: Decision[], basis: Basis) {
@@ -318,7 +354,7 @@ export function results(items: Decision[], basis: Basis) {
   return {
     ...t,
     days: new Set(items.map((d) => d.day)).size,
-    winRate: winPct(t.wins, t.known),
+    winRate: rateText(t.wins, t.known),
     meanLabel: valueText(t.mean, basis),
     sumLabel: valueText(t.total, basis)
   }
@@ -327,10 +363,21 @@ export function directionStats(items: Decision[], kind: 'path' | 'read' = 'path'
   const paths = kind === 'path' ? items.filter(hasPath).map((d) => d.path) : items.filter(hasRead).map((d) => d.read.path)
   const aligned = paths.filter((p) => p.aligned === true).length,
     flat = paths.filter((p) => p.aligned === null).length
-  return { count: paths.length, aligned, flat, opposite: paths.length - aligned - flat, pct: winPct(aligned, paths.length) }
+  return { count: paths.length, aligned, flat, opposite: paths.length - aligned - flat, pct: rateText(aligned, paths.length) }
 }
 export type Group = { label: string; items: Decision[] }
 export const group = (label: string, items: Decision[]): Group => ({ label, items })
+/** The trading days a group's items come from. */
+export const daysOf = (g: Group) => new Set(g.items.map((d) => d.day)).size
+/**
+ * A comparison reads as limited unless two groups or more have trades and every group shown has the
+ * shared minimum of trades over enough trading days (q/sample.ts `enoughGroup`). One rule for the
+ * Behavior panels and Q's chat answer, so the two never disagree.
+ */
+export function limitedComparison(groups: readonly Group[], shown: readonly Group[] = groups) {
+  const used = groups.filter((g) => g.items.length > 0)
+  return used.length < 2 || shown.some((g) => g.items.length > 0 && !enoughGroup(g.items.length, daysOf(g)))
+}
 function groupBy(items: Decision[], by: (d: Decision) => string[]) {
   const result = new Map<string, Decision[]>()
   for (const d of items) {
@@ -440,14 +487,15 @@ export function report(input: Inputs, scope: Scope = {}) {
   const j = input.journal,
     period = scope.period ?? 'all',
     horizon = scope.horizon ?? 30
-  const { taken: all, passes: skips } = sample(input, horizon)
+  const { taken: all, passes: skips, unproven: unprovenPasses } = sample(input, horizon)
   const bounds = sourceDays(j.today, period)
-  const keep = (d: Decision) =>
+  const keep = (d: Pick<Decision, 'day' | 'symbol' | 'entry'>) =>
     (!bounds || (d.day >= bounds.from && d.day <= bounds.to)) &&
     (!scope.symbol || d.symbol === scope.symbol) &&
     (!scope.setup || d.entry?.data.setup === scope.setup)
   const taken = all.filter(keep),
-    passes = skips.filter(keep)
+    passes = skips.filter(keep),
+    unproven = unprovenPasses.filter(keep).length
   const basis =
     j.unit === 'r'
       ? 'r'
@@ -700,6 +748,8 @@ export function report(input: Inputs, scope: Scope = {}) {
     basis,
     taken,
     passes,
+    /** Passes not counted: written after their moment, or with nothing to show when they were said. */
+    unproven,
     ready,
     paths,
     reads,
@@ -715,7 +765,9 @@ export function report(input: Inputs, scope: Scope = {}) {
     sizeTrend,
     trends,
     misses,
-    concentration: topGains && gains ? winPct(topGains, gains) : undefined,
+    // A share of the gains only from the shared minimum of measured trades; the amounts always.
+    concentration: topGains && gains && enough(ready.length) ? Math.round((100 * topGains) / gains) + '%' : undefined,
+    profit: { top: top.length, topGains, gains, measured: ready.length },
     summary: results(taken, basis),
     source: basisText(basis),
     methods: {
@@ -731,4 +783,13 @@ export function report(input: Inputs, scope: Scope = {}) {
   }
 }
 export type Report = ReturnType<typeof report>
+/** "The top 3 of 30 trades made +$1,200 of the +$3,000 in positive results (40%)." */
+export function profitLine(r: Report) {
+  const { top, topGains, gains, measured } = r.profit
+  if (!measured || !gains || topGains === null) return ''
+  return (
+    `The top ${top} of ${measured} trades made ${valueText(topGains, r.basis)} of the ${valueText(gains, r.basis)} in positive results` +
+    ` (${r.concentration ?? 'share: ' + notYet(measured)}).`
+  )
+}
 export type Topic = keyof Report['groups']

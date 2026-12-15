@@ -13,6 +13,7 @@ import { initialStudy } from './answer'
 import { basePlan, priceStudy, type Plan, type PlanMode } from './prices'
 import { mismatchedLimit, policyStudy, type RuleSet, type Span } from './research'
 import { Results } from './Results'
+import { MIN_SAMPLE } from '../sample'
 import './workbench.css'
 
 export interface Props {
@@ -26,7 +27,7 @@ export interface Props {
 
 const firstLoss: RuleSet = { stop: { kind: 'losses', amount: 1 } }
 const opening = { window: { startMin: 525, endMin: 570 } }
-const drop: RuleSet = { drop: { count: 3, minimum: 5 } }
+const drop: RuleSet = { drop: { count: 3, minimum: MIN_SAMPLE } }
 const presets = [
   ['After one loss', firstLoss],
   ['08:45–09:30 CT', opening],
@@ -263,7 +264,7 @@ function Rules({
               <Numeric label="Skip up to" value={omitted.count} change={(count) => update({ drop: { ...omitted, count } })} />
               <Numeric
                 label="Min. samples per setup"
-                min={2}
+                min={MIN_SAMPLE}
                 value={omitted.minimum}
                 change={(minimum) => update({ drop: { ...omitted, minimum } })}
               />

@@ -20,6 +20,8 @@ import QProvider, { type QStatus } from './QProvider'
 import VoicePicker from './voice/VoicePicker'
 import { patch, preference, q, remember, restore, save, snapshot, useQ, type Fact, type Preferences } from './memory'
 import { voiceOnOpen, voiceOnOpenKey } from './activation'
+import { MIN_SAMPLE } from './sample'
+import { HELD_OUT_SHARE } from './scenarios/holdout'
 import './qSettings.css'
 
 interface Props {
@@ -138,7 +140,7 @@ function Reminders({ cloud }: { cloud: boolean }) {
           name="watchTime"
           label="Historical performance by hour"
           disabled={disabled}
-          detail="Remind me at the start of my highest-average hour when there’s enough journal data. Past performance can change."
+          detail={`Remind me when the hour with my best average starts, only if it led on my older trades and held up on my latest ${Math.round(HELD_OUT_SHARE * 100)}% of days, with ${MIN_SAMPLE} or more trades each. Past results can change.`}
         />
         <label className="qs-field">
           Plan for setup reviews

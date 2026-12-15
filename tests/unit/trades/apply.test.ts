@@ -453,17 +453,17 @@ describe('every field mapping', () => {
   })
 
   it('offers a new rule only; taken, it joins the config and this entry, unanswered', () => {
-    const offer = sug('newRule', 'not to trade first 15 min', { text: 'not to trade first 15 min' }, { confidence: 'medium' })
+    const offer = sug('newRule', 'skip the opening 15 min', { text: 'skip the opening 15 min' }, { confidence: 'medium' })
     const before = defaultJournalConfig()
     const after = ruleFromWords(before, offer, counter('rule'))
-    expect(after.rules.at(-1)).toEqual({ id: 'rule-0001', text: 'Not to trade first 15 min', aliases: [], active: true, archived: false, auto: null })
+    expect(after.rules.at(-1)).toEqual({ id: 'rule-0001', text: 'Skip the opening 15 min', aliases: [], active: true, archived: false, auto: null })
     expect(before.rules).toHaveLength(6)
     // The same words twice add one rule.
     expect(ruleFromWords(after, offer, counter('rule'))).toBe(after)
     expect(ruleFromWords(before, sug('mistake', 'chased', 'chased'))).toBe(before)
     const data = apply(fresh(), [offer], after)
-    expect(data.rules.at(-1)).toEqual({ ruleId: 'rule-0001', text: 'Not to trade first 15 min', answer: null, origin: words('newRule:not to trade first 15 min') })
-    expect(data.reader.applied).toEqual(['newRule:not to trade first 15 min'])
+    expect(data.rules.at(-1)).toEqual({ ruleId: 'rule-0001', text: 'Skip the opening 15 min', answer: null, origin: words('newRule:skip the opening 15 min') })
+    expect(data.reader.applied).toEqual(['newRule:skip the opening 15 min'])
     expect(withdrawKeys(data, data.reader.applied, after)).toEqual(fresh())
   })
 
@@ -734,17 +734,17 @@ describe('reading again after the text changed', () => {
     expect([result.data.direction, result.data.entryPrice, result.data.entryMin]).toEqual(['short', 609500, 615])
   })
 
-  it('reads the owner’s real note into a run with its money on three counted evals', () => {
+  it('reads the sample day note into a run with its money on three counted evals', () => {
     const note = CORPUS[0]!
     const result = readInto(begin(note.text), journalContext(defaultJournalConfig()), defaultJournalConfig(), counter())
-    expect(result.data).toMatchObject({ kind: 'run', day: '2026-11-25', windowStartMin: 525, windowEndMin: 570, contracts: 10, tradeCountMin: 4, tradeCountMax: 5, setup: 'continuation', instrument: null, direction: null, outcome: null, entryMin: null })
-    expect(result.data.legs).toEqual([leg('made-0001', null, { unnamed: { count: 3, kind: 'evaluation', firm: null }, netCents: 140000, netFrom: 'typed', origin: words('accounts:count:3:evaluation') })])
+    expect(result.data).toMatchObject({ kind: 'run', day: '2026-11-24', windowStartMin: 575, windowEndMin: 620, contracts: 5, tradeCountMin: 6, tradeCountMax: 7, setup: 'continuation', instrument: null, direction: null, outcome: null, entryMin: null })
+    expect(result.data.legs).toEqual([leg('made-0001', null, { unnamed: { count: 3, kind: 'evaluation', firm: null }, netCents: 127500, netFrom: 'typed', origin: words('accounts:count:3:evaluation') })])
     expect(result.data.timeframes).toEqual([{ id: '5m', origin: words('timeframe:5m') }])
     expect(result.data.confluences).toEqual([{ id: 'fvg', tf: '5m', origin: words('confluence:fvg') }])
     expect(result.filled).toHaveLength(10)
     expect(result.ask.map((suggestion) => suggestion.field)).toEqual(['instrument', 'newRule'])
     // The title line he typed above the paragraph is part of the words, and lands under "What I saw".
-    expect(result.data.writeUp?.sections.map((section) => section.heading)).toEqual(['saw', 'why', 'happened', 'lesson'])
+    expect(result.data.writeUp?.sections.map((section) => section.heading)).toEqual(['saw', 'why', 'happened', 'felt', 'lesson'])
   })
 })
 

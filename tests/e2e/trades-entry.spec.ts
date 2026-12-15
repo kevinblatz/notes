@@ -63,7 +63,7 @@ async function withSample(extra: (pictures: string[]) => EntryData[] = () => [],
   await setNow(ctx.app, FRIDAY_MORNING)
   const pictures = options.pictures ? await seedPictures(ctx.app, options.pictures) : []
   const config = await storedConfig(ctx.app)
-  const ids = await seedJournal(ctx.app, [...sampleEntries(), ...extra(pictures)], { ...sampleConfig(), profile: { ...config.profile, name: 'Kev' } })
+  const ids = await seedJournal(ctx.app, [...sampleEntries(), ...extra(pictures)], { ...sampleConfig(), profile: { ...config.profile, name: 'Sam' } })
   await openTrades(ctx.page)
   await expect(logRows(ctx.page).first()).toBeVisible()
   return { ...ctx, ids }

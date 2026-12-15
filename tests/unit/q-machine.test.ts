@@ -35,11 +35,12 @@ const make = (i: number, close = 100, high = close + 1, low = close - 1, open = 
   volume: 10
 })
 const rows = (n: number) => Array.from({ length: n }, (_, i) => make(i))
-const recorded = practiceBars()
-const mes = timeline(recorded.bars, recorded.intervalMs)
+// Made-up practice days (learn/practice.ts), not market data.
+const practice = practiceBars()
+const mes = timeline(practice.bars, practice.intervalMs)
 
 describe('Time Machine chronology', () => {
-  it('offers four historical MES extracts with prior days and a 09:00 CT cutoff', () => {
+  it('offers four made-up practice days with prior days and a 09:00 CT cutoff', () => {
     expect(mes.sessions).toHaveLength(4)
     for (const s of mes.sessions) {
       expect(s.last - s.first + 1).toBe(18)

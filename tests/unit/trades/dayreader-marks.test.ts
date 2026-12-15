@@ -31,7 +31,7 @@ describe('marksOf', () => {
     expect(why('went long after seeing a reaction at 7109. thought it would run, i knew we were chasing')).toEqual(['after seeing a reaction', 'thought it would run', 'i knew we were'])
     expect(why('took it cause i was bored, wanted a quick one since we were ranging')).toEqual(['cause i was', 'wanted a quick one', 'since we were ranging'])
     expect(why('reacting out of the same level i sold in, anticipated a bounce but nothing')).toEqual(['reacting out of the same level', 'anticipated a bounce'])
-    expect(why('sold 8 at 7101.25 and bought at 7103.50. rushed')).toEqual([])
+    expect(why('sold 8 at 7093.25 and bought at 7095.50. rushed')).toEqual([])
     expect(why('been flat since then')).toEqual([])
   })
 
@@ -83,7 +83,7 @@ describe('marksOf', () => {
     expect(why('should have stayed in bc it went 40 ticks without me')).toEqual(['bc it went 40 ticks without me'])
     expect(why('i want a 5 min close above the level before i add')).toEqual(['want a 5 min close above the level before i add'])
     expect(why('stayed out bc the 9:30 open was messy')).toEqual(['bc the 9:30 open was messy'])
-    expect(why('took it bc price held 7101.25')).toEqual(['bc price held'])
+    expect(why('took it bc price held 7093.25')).toEqual(['bc price held'])
     expect(why('went again bc i was flat at 10:15')).toEqual(['bc i was flat'])
     const text = 'i knew we were going for 10am highs'
     expect(shown(text, marksOf(text, config, speller))).toEqual(['why «i knew we were going for»', 'confluence:session-hl «10am highs»'])

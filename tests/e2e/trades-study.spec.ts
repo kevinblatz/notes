@@ -87,7 +87,7 @@ async function seed(app: ElectronApplication): Promise<{ extraId: string }> {
     rawText: 'ssl swept before the open and price came back into the 5m fvg. took the long on mes. tp hit for +1.5r. felt calm the whole time'
   })
   const config = await storedConfig(app)
-  const ids = await seedJournal(app, [extra, ...sampleEntries()], { ...sampleConfig(), profile: { ...config.profile, name: 'Kev' } })
+  const ids = await seedJournal(app, [extra, ...sampleEntries()], { ...sampleConfig(), profile: { ...config.profile, name: 'Sam' } })
   return { extraId: ids[0]! }
 }
 
@@ -146,7 +146,7 @@ test('Friday’s first trade looks like Thursday 19 November; Side by side pins 
   const line = page.getByTestId('entry-page').getByTestId('look-alike')
   await expect(line).toBeVisible()
   await expect(line.locator('.look-alike-text')).toHaveText(`${lookAlikeLine(friday, found[0]!, config, 'money')} And ${found.length - 1} more like this.`)
-  await expect(line).toContainText('Kev, this looks like your trade from Thu Nov 19')
+  await expect(line).toContainText('Sam, this looks like your trade from Thu Nov 19')
   // That day's result, in dollars, from math.ts.
   const thursday = howItWent(found[0]!.entry.data, config, { type: 'all' }, 'money')
   expect(thursday.figure).not.toBeNull()

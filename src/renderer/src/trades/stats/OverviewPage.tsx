@@ -13,6 +13,7 @@ import { Tile, TOO_FEW } from '../ui/Tile'
 import { DaysChart, EquityChart, RChart } from './Charts'
 import { leftOutLines, moneyRange, wholeDollars, percent, rateRange, ratio, rRange, shown, tally } from './figures'
 import { openKey } from './open'
+import { MIN_SAMPLE } from '@shared/sampleSize'
 
 /** One of the two figures of "Average win, loss": its value, "early" when it is, or why not. */
 function Half({ figure, write, label }: { figure: Figure; write: (value: number) => string | null; label: string }) {
@@ -146,7 +147,10 @@ export function OverviewPage({ width }: { width: number }) {
       <div className="stats-tiles" data-testid="stats-tiles">
         {tiles}
       </div>
-      <p className="stats-tiers">Under 10 trades a figure shows counts only: {TOO_FEW.toLowerCase()}. From 10 to 29 it is early, with its range.</p>
+      <p className="stats-tiers">
+        A rate (win rate, plan) shows from {MIN_SAMPLE} trades, with its range; under that, its counts only. Any other figure under 10
+        trades shows counts only: {TOO_FEW.toLowerCase()}. From 10 to 29 it is early, with its range.
+      </p>
       <EquityChart series={equity} width={width} />
       <DaysChart days={days} unit={unit} width={width} onOpen={(day) => openKey('day', day)} />
       <RChart dist={dist} width={width} nameOf={(id) => names.get(id) ?? ''} onOpen={openEntry} />

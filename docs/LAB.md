@@ -50,7 +50,7 @@ Q saves local WebM segments about every 30 seconds. As soon as you approve impor
 
 The player reads shared segments so overlapping trades can use the same files. Stripes indicate missing footage. A time match cannot confirm the symbol on screen. If only a manual journal time or a note is available, Q labels the timing source. **Q never infers fills from video.** A later export cannot recover time that was never recorded.
 
-Use **Session replay → Trades**, **Bookmarks** or **Sessions** to find the corresponding footage. In **Decisions**, an entry bookmark looks for one matching imported symbol and side within two minutes. An idea alone can match a fill in the next 45 minutes. Exit bookmarks use a two-minute window around the exit. Competing matches can stay unlinked. Passes stay out of execution matches. An explicit “Log a trade” keeps a said-only journal entry, which counts once your Tradesyncer import confirms the fill.
+Use **Session replay → Trades**, **Bookmarks** or **Sessions** to find the corresponding footage. A bookmark you add in the player keeps the video moment and the time you wrote it, and says **Hindsight**. It never counts as something you saw live. In **Decisions**, an entry bookmark looks for one matching imported symbol and side within two minutes. An idea alone can match a fill in the next 45 minutes. Exit bookmarks use a two-minute window around the exit. Competing matches can stay unlinked. Passes stay out of execution matches. An explicit “Log a trade” keeps a said-only journal entry, which counts once your Tradesyncer import confirms the fill.
 
 ### Storage and cleanup
 
@@ -63,7 +63,7 @@ Use **Session replay → Trades**, **Bookmarks** or **Sessions** to find the cor
 
 In **Q → Lab → Similar setups → Saved trades**, pick a reference trade or filter to favorites. Q can use **Before** pictures, linked pre-entry captures or ideas, and the last 24 uninterrupted closed candles for the same symbol when price history is available. Select a different saved picture to change the comparison. You only need to attach a picture once, on the trade.
 
-Only earlier closed trades with known times qualify. Copied accounts count once. **Entry** pictures and later review notes stay out of matching. Q relies on your **Before** label, so avoid images with exit annotations or future candles. Use consistent zoom and chart layouts. A high score means the setups look alike. It cannot predict a win.
+Only earlier closed trades with known times qualify. Copied accounts count once. **Entry** pictures and later review notes stay out of matching. A linked idea or note counts only if its written time is before the entry, so a hindsight bookmark, or an older note with no written time, stays out. An older idea was saved as you said it, so it counts. Wins show as a count; a win rate, the best half hour and **Worth checking** need 30 trades in each group. Q relies on your **Before** label, so avoid images with exit annotations or future candles. Use consistent zoom and chart layouts. A high score means the setups look alike. It cannot predict a win.
 
 Use **Quick comparison** for a temporary chart or ask Q “Have I taken this MNQ sweep before?” Set the original time when checking an older image. Open the results to inspect prior trades, sample size and exclusions.
 
@@ -81,11 +81,11 @@ For order flow use **Q → + → Analyze tick CSV**. Supply executed market prin
 
 Try “What if I only traded between 8:30 and 10:00 CT?” or “What if I never moved my stop to breakeven?” Set a rule, then compare earlier sessions with the latest 30% of closed trading days held aside by default. Today stays outside the test. Inspect excluded days and the trade ledger before drawing conclusions.
 
-Entry filters use recorded results. Price-based exits require matching 1m or 5m candles and explicit risk. Simulations show gross price R, where 1R equals your recorded initial risk. You can model extra execution cost. Candles cannot reproduce order priority, exact slippage or which level traded first within every bar.
+**Cut weak setups** names a setup only after 30 earlier examples, the same minimum Q uses everywhere. Entry filters use recorded results. Price-based exits require matching 1m or 5m candles and explicit risk. Simulations show gross price R, where 1R equals your recorded initial risk. You can model extra execution cost. Candles cannot reproduce order priority, exact slippage or which level traded first within every bar.
 
 ## Behavior
 
-Ask Q “Was my direction right but my entry wrong?” or “Do I size up after a loss?” Review the examples and exclusions. **Trade check-in** supplies execution details. In **Behavior**, add daily sleep, mood or payout information. Use the same market and time horizon when comparing. Price-based direction and timing checks require matching 1–5 minute history. Low sample counts, size changes and incomplete records can distort averages.
+Ask Q “Was my direction right but my entry wrong?” or “Do I size up after a loss?” Review the examples and exclusions. **Trade check-in** supplies execution details. In **Behavior**, add daily sleep, mood or payout information. Use the same market and time horizon when comparing. Price-based direction and timing checks require matching 1–5 minute history. Every group shows its count, like “7 of 12”. A share appears only from 30 trades, with its range, and a group comparison needs 30 trades in each group, spread over at least 5 trading days, so one session never carries a group. Passes and linked ideas count only when their written time shows they were said at the moment (those saved before Q kept that time were saved as you said them, so they count): a missed setup logged after the minute it names is left out, and Behavior says how many passes it left out. The move after a pass is measured from the first full candle after you wrote it. Size changes and incomplete records can still distort averages.
 
 ## Random practice in TradingView
 

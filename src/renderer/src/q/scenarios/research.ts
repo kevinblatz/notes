@@ -4,6 +4,8 @@ import { legNet } from '@shared/trades/math'
 import type { Entry, Direction } from '@shared/trades/types'
 import { chooseBasis, type Basis, type Journal, type Observation } from '../insights/model'
 import { sampleFor, type Rule } from '../insights/scenarioModel'
+import { heldOutFrom } from './holdout'
+import { MIN_SAMPLE } from '../sample'
 
 export interface Case {
   id: string
@@ -70,8 +72,7 @@ export function scope(j: Journal, span: Span) {
   const days = Array.from(new Set([...runs, ...rows.map((t) => t.day)])).sort()
   // Split calendar days before checking results or data availability. Ties and
   // copies can never move individual trades between development and test sets.
-  const boundary = Math.max(1, Math.floor((days.length * 7) / 10))
-  const split = span.testFrom || days[boundary] || null
+  const split = span.testFrom || heldOutFrom(days)
   const earlier = (day: string) => !split || day < split
   const invalid =
     [span.from, span.to, span.testFrom].some((date) => date && !isDayKey(date)) ||
@@ -202,8 +203,9 @@ function validRule(rules: RuleSet, basis: Basis) {
   if (mismatchedLimit(stop, basis)) return 'The drawdown amount uses a different unit. Set a new limit for this result unit.'
   if (stop && (!Number.isSafeInteger(stop.amount) || stop.amount < 1 || (stop.kind === 'cooldown' && stop.amount > 1440)))
     return 'Choose a positive daily limit. A pause can be up to 1,440 minutes.'
-  if (drop && (![drop.minimum, drop.count].every((n) => Number.isSafeInteger(n) && n >= 1) || drop.minimum < 2))
-    return 'Choose at least two earlier examples per setup and a positive number of setups.'
+  // Calling a setup the weakest is a ranking claim: it needs the shared minimum (q/sample.ts).
+  if (drop && (![drop.minimum, drop.count].every((n) => Number.isSafeInteger(n) && n >= 1) || drop.minimum < MIN_SAMPLE))
+    return 'Choose at least ' + MIN_SAMPLE + ' earlier examples per setup and a positive number of setups.'
   return undefined
 }
 

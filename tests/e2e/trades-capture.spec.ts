@@ -7,11 +7,11 @@
  * library in the main process): his words are never lost, they are read by the one-trade reader
  * exactly as before, and what 0.2.0 showed as chips and offers in a receipt is pinned here on the
  * stored entry instead (what was filled is stored; what was only offered is not). Paragraphs are
- * made up for the tests, except the owner's real note (tests/unit/trades/corpus.ts), typed as he wrote it.
+ * made up for the tests; the longest is the sample day note (tests/unit/trades/corpus.ts), typed as it stands there.
  */
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import type { Entry } from '@shared/trades/types'
-import { REAL_NOTE } from '../unit/trades/corpus'
+import { SAMPLE_NOTE } from '../unit/trades/corpus'
 import { expect, test } from './fixtures'
 import { collectConsoleErrors, copyImageToClipboard, makePng } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched, type LaunchOptions } from './launch'
@@ -128,12 +128,12 @@ test('the list holds no box: Ctrl+N in Trades opens today’s page, and the hotk
   await expect(page.getByTestId('log-table')).toBeFocused()
 })
 
-test('the real note: Enter saves the words and reads them as one step; the box answers with one line; Undo takes the whole step back, and Ctrl+Z in the journal takes the fills back', async () => {
+test('the sample day note: Enter saves the words and reads them as one step; the box answers with one line; Undo takes the whole step back, and Ctrl+Z in the journal takes the fills back', async () => {
   const { app, page } = await openJournal()
   const errors = await collectConsoleErrors(page)
   await hotkey(app, page)
-  // His words name the day (the Wednesday): the line says where they went.
-  await log(page, REAL_NOTE, 'Saved to Wed Nov 25')
+  // His words name the day (the Tuesday): the line says where they went.
+  await log(page, SAMPLE_NOTE, 'Saved to Tue Nov 24')
 
   // ONE line and nothing else: no fact sheet, no offers, no "Not sure", no kind switch, no plan.
   await expect(panel(page).getByRole('button')).toHaveText(['Open the day', 'Undo'])
@@ -147,40 +147,40 @@ test('the real note: Enter saves the words and reads them as one step; the box a
   await expect.poll(async () => (await storedLog(app))[0]?.data.reader.applied.length).toBe(10)
   let [entry] = await storedLog(app)
   expect(await storedDraft(app)).toBeNull()
-  expect(entry!.data).toMatchObject({ draft: false, kind: 'run', day: '2026-11-25', rawText: REAL_NOTE, setup: 'continuation', windowStartMin: 525, windowEndMin: 570, tradeCountMin: 4, tradeCountMax: 5, contracts: 10, instrument: null, direction: null, entryPrice: null, entryMin: null })
+  expect(entry!.data).toMatchObject({ draft: false, kind: 'run', day: '2026-11-24', rawText: SAMPLE_NOTE, setup: 'continuation', windowStartMin: 575, windowEndMin: 620, tradeCountMin: 6, tradeCountMax: 7, contracts: 5, instrument: null, direction: null, entryPrice: null, entryMin: null })
   expect(entry!.data.timeframes.map((item) => item.id)).toContain('5m')
   expect(entry!.data.confluences).toMatchObject([{ id: 'fvg', tf: '5m' }])
-  expect(entry!.data.legs).toMatchObject([{ accountId: null, unnamed: { count: 3, kind: 'evaluation' }, netCents: 140000 }])
+  expect(entry!.data.legs).toMatchObject([{ accountId: null, unnamed: { count: 3, kind: 'evaluation' }, netCents: 127500 }])
   expect(entry!.data.origins.kind).toEqual({ from: 'words', key: 'kind:run' })
   expect(entry!.data.writeUp?.sections.length).toBeGreaterThan(0)
   // What was only offered (MES or MNQ? add this rule?) is not filled and not turned down: nothing is decided for him.
   expect(entry!.data.reader.dismissed).toEqual([])
-  expect((await storedConfig(app)).rules.map((rule) => rule.text)).not.toContain('Not to trade first 15 min')
+  expect((await storedConfig(app)).rules.map((rule) => rule.text)).not.toContain('No trading the first 15 min')
 
   // Undo on the line: the whole step back. The entry leaves the journal and his words are in the box again, as the draft.
   await undoButton(page).click()
   await expect(status(page)).toHaveText('Taken back. Your words are here again.')
-  await expect(box(page)).toHaveValue(REAL_NOTE)
+  await expect(box(page)).toHaveValue(SAMPLE_NOTE)
   await expect(box(page)).toBeFocused()
   await expect.poll(async () => (await storedLog(app)).length).toBe(0)
-  await expect.poll(async () => (await storedDraft(app))?.data.rawText).toBe(REAL_NOTE)
+  await expect.poll(async () => (await storedDraft(app))?.data.rawText).toBe(SAMPLE_NOTE)
   expect((await storedDraft(app))!.data).toMatchObject({ draft: true, kind: 'trade', setup: null, legs: [], contracts: null, timeframes: [], confluences: [] })
   expect((await storedDraft(app))!.data.reader.applied).toEqual([])
   expect(await storedTrash(app)).toEqual([])
 
   // Enter again saves them again, read the same way; Ctrl+Z in the still empty box is the same Undo.
   await page.keyboard.press('Enter')
-  await expect(status(page)).toHaveText('Saved to Wed Nov 25')
+  await expect(status(page)).toHaveText('Saved to Tue Nov 24')
   await expect.poll(async () => (await storedLog(app))[0]?.data.reader.applied.length).toBe(10)
   expect(await storedDraft(app)).toBeNull()
   await page.keyboard.press('Control+z')
   await expect(status(page)).toHaveText('Taken back. Your words are here again.')
-  await expect(box(page)).toHaveValue(REAL_NOTE)
+  await expect(box(page)).toHaveValue(SAMPLE_NOTE)
   await expect.poll(async () => (await storedLog(app)).length).toBe(0)
 
   // Saved a third time and the panel closed: in the journal Ctrl+Z takes every fill back as one step, and his words stay saved as typed.
   await page.keyboard.press('Enter')
-  await expect(status(page)).toHaveText('Saved to Wed Nov 25')
+  await expect(status(page)).toHaveText('Saved to Tue Nov 24')
   await expect.poll(async () => (await storedLog(app))[0]?.data.reader.applied.length).toBe(10)
   await page.keyboard.press('Escape')
   await expect(panel(page)).toHaveCount(0)
@@ -189,7 +189,7 @@ test('the real note: Enter saves the words and reads them as one step; the box a
   await page.keyboard.press('Control+z')
   await expect.poll(async () => (await storedLog(app))[0]?.data.reader.applied.length).toBe(0)
   ;[entry] = await storedLog(app)
-  expect(entry!.data).toMatchObject({ kind: 'trade', day: FRIDAY, rawText: REAL_NOTE, setup: null, legs: [], contracts: null, timeframes: [], confluences: [] })
+  expect(entry!.data).toMatchObject({ kind: 'trade', day: FRIDAY, rawText: SAMPLE_NOTE, setup: null, legs: [], contracts: null, timeframes: [], confluences: [] })
   expect(errors).toEqual([])
 })
 
@@ -244,18 +244,18 @@ test('what the words leave open is not filled: no market guessed, no time taken 
   expect((await byWords('long nq'))!.origins.entryMin).toBeUndefined()
 
   // The next words are the next entry, straight away; "my rule is ..." adds nothing to his list by itself.
-  await log(page, REAL_NOTE, 'Saved to Wed Nov 25')
-  await expect.poll(async () => (await byWords(REAL_NOTE.slice(0, 20)))?.reader.applied.length).toBe(10)
-  expect((await byWords(REAL_NOTE.slice(0, 20)))!.instrument).toBeNull()
-  expect((await storedConfig(app)).rules.map((rule) => rule.text)).not.toContain('Not to trade first 15 min')
+  await log(page, SAMPLE_NOTE, 'Saved to Tue Nov 24')
+  await expect.poll(async () => (await byWords(SAMPLE_NOTE.slice(0, 20)))?.reader.applied.length).toBe(10)
+  expect((await byWords(SAMPLE_NOTE.slice(0, 20)))!.instrument).toBeNull()
+  expect((await storedConfig(app)).rules.map((rule) => rule.text)).not.toContain('No trading the first 15 min')
 
   // "maybe", "probably", "think": offered once, never filled.
-  await log(page, 'think i went short around 6100 on the micros, stop maybe 6110, probably a judas swing, i know my rule is not to trade lunch')
+  await log(page, 'think i went short around 6100 on the micros, stop maybe 6110, probably a judas swing, my rule is to skip lunch')
   await expect.poll(async () => (await byWords('think i went'))?.rawText.length).toBeGreaterThan(20)
   await expect(status(page)).toHaveText('Saved to today')
   expect((await byWords('think i went'))!.stopPrice).toBeNull()
   expect((await byWords('think i went'))!.reader.dismissed).toEqual([])
-  expect((await storedLog(app)).map((entry) => entry.data.rawText).sort()).toEqual([REAL_NOTE, 'long nq 21450 stop 21430 out 21480, 2 micros', 'think i went short around 6100 on the micros, stop maybe 6110, probably a judas swing, i know my rule is not to trade lunch'].sort())
+  expect((await storedLog(app)).map((entry) => entry.data.rawText).sort()).toEqual([SAMPLE_NOTE, 'long nq 21450 stop 21430 out 21480, 2 micros', 'think i went short around 6100 on the micros, stop maybe 6110, probably a judas swing, my rule is to skip lunch'].sort())
   expect(await storedDraft(app)).toBeNull()
 })
 
@@ -606,7 +606,7 @@ test('keyboard only, from the hotkey to the day: Shift+Enter is a new line, Tab 
 
 test('nothing scrolls sideways at 1400, 680 and 420 px, with a long paragraph: the box grows to a sensible height, then scrolls inside itself', async () => {
   const { app, page } = await openJournal({ entries: true })
-  const long = `${REAL_NOTE} ${'and then more words about the same thing '.repeat(120)}`
+  const long = `${SAMPLE_NOTE} ${'and then more words about the same thing '.repeat(120)}`
   const insideWindow = async (width: number, what: string): Promise<void> => {
     expect(await noSidewaysScroll(page), `${width}px ${what}`).toEqual([])
     const card = (await page.getByRole('dialog', { name: 'Log a trade' }).boundingBox())!
@@ -628,7 +628,7 @@ test('nothing scrolls sideways at 1400, 680 and 420 px, with a long paragraph: t
     expect(size.height).toBeLessThanOrEqual(362)
     if (width === 680) expect(size.scrolls).toBe(true)
     await page.keyboard.press('Enter')
-    await expect(status(page)).toHaveText(width === 680 ? 'Saved to Wed Nov 25' : 'Saved to today')
+    await expect(status(page)).toHaveText(width === 680 ? 'Saved to Tue Nov 24' : 'Saved to today')
     await insideWindow(width, 'line')
     // The line is one line: its three parts share a row.
     const tops = await panel(page).getByTestId('box-answer').evaluate((line) => Array.from(line.children).map((child) => Math.round(child.getBoundingClientRect().top + child.getBoundingClientRect().height / 2)))

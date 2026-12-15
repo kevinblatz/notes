@@ -163,16 +163,16 @@ describe('planDay', () => {
 
   it('makes one trade of a piece with one In and one Out, whatever "some scalps" says', () => {
     const { input, context } = journalOf(cut)
-    const text = 'long 8 at 6700 at 8:40 sold at 6706.25 nice. then followed by some scalps after the sweep, bought shorts 8 at 6712.25. Bought at 6710.50. then 8:52 short 8 at 6711 stopped out 6714'
+    const text = 'long 4 at 6700 at 8:40 sold at 6706.25 nice. after that some scalps once the high got taken, bought shorts 4 at 6712.25. Bought at 6710.50. then 8:52 short 4 at 6711 stopped out 6714'
     const plan = planDay(readDay(text, [], context), text, { ...input, entries: [] }, { now: NOW, newId: ids(), speller })
     const trades = plan.create.filter((data) => data.kind !== 'day')
     expect(trades.map((data) => [data.kind, data.direction, data.contracts, data.entryPrice, data.exitPrice])).toEqual([
-      ['trade', 'long', 8, 670000, 670625],
-      ['trade', 'short', 8, 671225, 671050],
-      ['trade', 'short', 8, 671100, 671400]
+      ['trade', 'long', 4, 670000, 670625],
+      ['trade', 'short', 4, 671225, 671050],
+      ['trade', 'short', 4, 671100, 671400]
     ])
     expect(trades[1]!.origins.kind).toBeUndefined()
-    expect(legNet({ ...leg('x', null, { unnamed: { count: 1, kind: null, firm: null } }) }, trades[1]!)?.cents).toBe(7000)
+    expect(legNet({ ...leg('x', null, { unnamed: { count: 1, kind: null, firm: null } }) }, trades[1]!)?.cents).toBe(3500)
   })
 
   it('makes every trade from the words when the journal has none that day, on the journal\'s clock', () => {

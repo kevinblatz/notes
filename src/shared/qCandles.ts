@@ -1,7 +1,11 @@
 /**
  * Causal, offline observations for Q. Indices always refer to bars included in the report.
- * A zone's origin can precede its confirmation. Its status and end reflect only the final
- * included bar. To replay a shorter window, rerun against that prefix.
+ * A zone's origin can precede its confirmation.
+ *
+ * Nothing is rewritten once known. Every observation and every later change to it (first touch,
+ * close through, end of tracking) is one entry in an append-only event log, stamped with the bar
+ * whose close made it known. `asOf(report, bar)` replays that log up to a bar, so a reading at
+ * 8:47 sees only what the bars up to 8:47 showed. `report.markers` is that replay at the last bar.
  */
 import { readCsv } from './trades/import/csv'
 
@@ -32,9 +36,29 @@ export interface CandleBar {
   atr: number | null
   vwap: number | null
 }
+export type CandleChange = 'formed' | 'tested' | 'invalidated' | 'ended'
+/** One change to one observation, in the order it became known. The log only grows. */
+export interface CandleEvent {
+  /** Position of the observation in report.markers, which keeps the order they formed. */
+  marker: number
+  change: CandleChange
+  /** The bar whose close made the change known. */
+  bar: number
+  /** That close in ms: the bar's open plus the bar length the file has kept so far (see closes). */
+  knownAt: number
+  /** The observation exactly as it formed. Only on 'formed'. */
+  item?: Readonly<CandleMarker>
+  /** The last bar a zone was watched. Only on 'invalidated' and 'ended'. */
+  end?: number
+  /** The words this change adds to the observation's detail, e.g. " First overlap without a close through at bar 9." */
+  note?: string
+}
 export interface CandleReport {
   bars: CandleBar[]
+  /** The observations as of the last bar: asOf(report, bars.length - 1). */
   markers: CandleMarker[]
+  /** Append-only: what was known, and when. Later bars only add to it. */
+  events: CandleEvent[]
   summary: string
   context: string
   notices: string[]
@@ -202,17 +226,96 @@ export function indicators(bars: CandleBar[]) {
 
 type Pivot = { level: number; index: number; swept: boolean }
 type Opening = { start: number; at: number; low: number; high: number; up: boolean; down: boolean }
+/** A zone still being watched. Private working state: what was reported stays in the event log. */
+type Watch = Pick<CandleMarker, 'kind' | 'direction' | 'label' | 'low' | 'high' | 'confirmed' | 'end'> & {
+  id: number
+  touched: boolean
+}
+
+/**
+ * The stamp of what each bar reveals (ms): its open plus the bar length the file has kept so far,
+ * the same spacing the tracking uses. After a hole in the clock the length stays the kept one, so a
+ * 9:12 bar after a gap still closes at 9:13. Each stamp reads only its own bar and earlier ones.
+ * Bar 0 has no spacing of its own: it is known with bar 1, and nothing is observed from it alone.
+ * Use one bar length per file; a file that switches interval restarts tracking anyway, and the
+ * only changes logged on the bar where the spacing changed (zones whose tracking ended) were
+ * already plain when that bar opened. Whether a bar's own prices can be read yet is barAt's to say.
+ */
+export function closes(bars: readonly Pick<CandleBar, 'time'>[]): number[] {
+  const out: number[] = []
+  let kept = 0
+  for (const [i, b] of bars.entries()) {
+    const prev = bars[i - 1]
+    if (!prev) {
+      out.push(Infinity)
+      continue
+    }
+    const step = b.time - prev.time
+    out.push(b.time + (kept || step))
+    kept = kept && kept !== step ? 0 : step
+  }
+  if (out.length > 1) out[0] = out[1]!
+  return out
+}
+
+/**
+ * The last bar known to have closed by `at` (ms), or -1. A bar spaced like the two before it closes
+ * one spacing after it opens. Any other bar (the second of the file, or the first after a spacing
+ * change) could be a bar after a hole or the first of a longer interval: in a 1m file that turns
+ * 5m, the 10:05 bar closes at 10:10, not 10:06. Its length is unknown, so it counts as closed only
+ * once the bar after it has opened. Nothing after `at` is read: a later bar counts only once it has
+ * opened by `at`.
+ */
+export function barAt(bars: readonly Pick<CandleBar, 'time'>[], at: number) {
+  const step = (i: number) => bars[i]!.time - bars[i - 1]!.time
+  const closedBy = (i: number) => {
+    const spaced = i >= 2 && step(i) === step(i - 1) ? bars[i]!.time + step(i) : Infinity
+    return Math.min(spaced, bars[i + 1]?.time ?? Infinity)
+  }
+  let i = 0
+  while (i + 1 < bars.length && closedBy(i + 1) <= at) i++
+  return i === 0 ? -1 : i
+}
+
+/**
+ * The observations as they stood at the close of `bar`, rebuilt from the log alone: a zone that
+ * was touched or closed through later still reads active, and its end is that bar.
+ */
+export function asOf(report: Pick<CandleReport, 'events'> & Partial<Pick<CandleReport, 'bars'>>, bar: number): CandleMarker[] {
+  if (report.bars) bar = Math.min(bar, report.bars.length - 1)
+  const out: CandleMarker[] = []
+  for (const e of report.events) {
+    if (e.bar > bar) break
+    if (e.change === 'formed') {
+      out.push({ ...e.item! })
+      continue
+    }
+    const m = out[e.marker]!
+    m.detail += e.note ?? ''
+    m.status = e.change === 'tested' ? 'tested' : e.change === 'invalidated' ? 'invalidated' : 'event'
+    if (e.end !== undefined) m.end = e.end
+  }
+  for (const m of out) if (m.status === 'active' || m.status === 'tested') m.end = bar
+  return out
+}
 
 function observe(bars: CandleBar[]) {
-  const markers: CandleMarker[] = []
-  let zones: CandleMarker[] = []
+  const stamps = closes(bars)
+  const events: CandleEvent[] = []
+  let formed = 0
+  let zones: Watch[] = []
   let segment = 0,
     cadence = 0,
-    interruptions = 0
+    interruptions = 0,
+    current = 0,
+    knownAt = 0
   let upper: Pivot | undefined
   let lower: Pivot | undefined
   let trend: Direction | undefined
   let opening: Opening | undefined
+  function change(z: Watch, kind: Exclude<CandleChange, 'formed'>, note: string, end?: number) {
+    events.push({ marker: z.id, change: kind, bar: current, knownAt, note, ...(end === undefined ? {} : { end }) })
+  }
   function mark(
     kind: CandleKind,
     direction: Direction,
@@ -224,6 +327,7 @@ function observe(bars: CandleBar[]) {
     detail: string,
     zone = false
   ) {
+    const id = formed++
     const item: CandleMarker = {
       kind,
       direction,
@@ -236,13 +340,12 @@ function observe(bars: CandleBar[]) {
       high,
       status: zone ? 'active' : 'event'
     }
-    markers.push(item)
-    if (zone) zones.push(item)
+    events.push({ marker: id, change: 'formed', bar: at, knownAt, item: Object.freeze(item) })
+    if (zone) zones.push({ id, kind, direction, label, low, high, confirmed: at, end: at, touched: false })
   }
-  function archive(m: CandleMarker) {
-    const reason = m.status === 'tested' ? 'a prior touch' : 'no touch'
-    m.detail += ' Tracking ended with ' + reason + ' at bar ' + (m.end + 1) + '.'
-    m.status = 'event'
+  function archive(z: Watch) {
+    const reason = z.touched ? 'a prior touch' : 'no touch'
+    change(z, 'ended', ' Tracking ended with ' + reason + ' at bar ' + (z.end + 1) + '.', z.end)
   }
   function trackZones(b: CandleBar, i: number) {
     const previous = zones
@@ -255,8 +358,7 @@ function observe(bars: CandleBar[]) {
       z.end = i
       const invalid = z.direction === 'bullish' ? b.close < z.low : b.close > z.high
       if (invalid) {
-        z.status = 'invalidated'
-        z.detail += ' Closed through the far edge at bar ' + (i + 1) + '.'
+        change(z, 'invalidated', ' Closed through the far edge at bar ' + (i + 1) + '.', i)
         if (z.kind === 'fvg') {
           const dir = other(z.direction)
           mark(
@@ -275,9 +377,9 @@ function observe(bars: CandleBar[]) {
         }
         continue
       }
-      if (z.status === 'active' && b.low <= z.high && b.high >= z.low) {
-        z.status = 'tested'
-        z.detail += ' First overlap without a close through at bar ' + (i + 1) + '.'
+      if (!z.touched && b.low <= z.high && b.high >= z.low) {
+        z.touched = true
+        change(z, 'tested', ' First overlap without a close through at bar ' + (i + 1) + '.')
         if (z.kind === 'fvg' || z.kind === 'ifvg')
           mark(
             'mitigation',
@@ -369,6 +471,9 @@ function observe(bars: CandleBar[]) {
   }
   for (const [i, b] of bars.entries()) {
     const prev = bars[i - 1]
+    current = i
+    // Bar 0 never reports, so no stamp here ever reads a later bar.
+    knownAt = stamps[i]!
     if (prev) {
       const step = b.time - prev.time
       if (cadence && cadence !== step) {
@@ -484,11 +589,11 @@ function observe(bars: CandleBar[]) {
       }
     }
   }
-  return { markers, interruptions }
+  return { events, interruptions }
 }
 
 const definitions = [
-  'Read bar timestamps as opens. Confirmation occurs only after the flagged bar closes. Zone status is as of the last included close.',
+  'Read bar timestamps as opens. Confirmation occurs only after the flagged bar closes. Zone status is as of the last included close. Each change is logged with the bar that revealed it, so an earlier moment can be replayed without later bars.',
   'FVG uses strict separation of first and third wicks. First later overlap marks a test. A close through the far edge takes precedence and turns an FVG into an IFVG candidate.',
   'A swing beats both neighbors on each side and becomes available two bars later. Track the latest high and low. The first wick through and close back inside marks a sweep.',
   'BOS means a first or continuation close through a swing. An opposite break is a CHoCH, labeled MSS when it also shows displacement.',
@@ -520,7 +625,8 @@ export function analyzeCandles(csv: string, options: CandleOptions = {}): Candle
   }
   const timeZone = clock.resolvedOptions().timeZone
   indicators(bars)
-  const { markers, interruptions } = observe(bars)
+  const { events, interruptions } = observe(bars)
+  const markers = asOf({ events }, bars.length - 1)
   const last = bars.at(-1)!
   const notices = [
     'Historical file only. ' +
@@ -575,5 +681,5 @@ export function analyzeCandles(csv: string, options: CandleOptions = {}): Candle
     'Most recent observations, stamped by confirmation bar open. Directions describe patterns only. Status is at the end of this file. No tick or book data.',
     ...observations
   ].join('\n')
-  return { bars, markers, summary, context, notices, definitions: [...definitions], timeZone, excludedLast }
+  return { bars, markers, events, summary, context, notices, definitions: [...definitions], timeZone, excludedLast }
 }

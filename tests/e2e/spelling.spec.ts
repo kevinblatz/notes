@@ -9,6 +9,7 @@ import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { clickEmptySpace, collectConsoleErrors, copyImageToClipboard, editorBody, focusView, makePng, noteByText, notes, storedNotes } from './helpers'
 import { freshDataDir, launch, removeDataDir, setWindowSize, type Launched } from './launch'
+import { SAMPLE_NOTE } from '../unit/trades/corpus'
 
 const SIZE = { width: 960, height: 1000 }
 
@@ -603,8 +604,8 @@ test('title underlines stay under their words when the default font changes, and
 
 // ---------------------------------------------------------------- titles and captions in a narrow window
 
-const LONG_TITLE = 'Wednesday 11/25 "Continuation Scalping to a planned level off the NWOG after the overnight dump, waitng for displacment"'
-const LONG_CAPTION = 'NQ 5 min: the unmitigated FVG under price, it kept moving upward towards nothingness before the dump into the new week opening gap, teh sweep'
+const LONG_TITLE = 'Tuesday 11/24 "Continuation scalps after a slow open, long off the NWOG after the overnight low, waitng for displacment"'
+const LONG_CAPTION = 'NQ 5 min: the open FVG below price, it kept grinding higher toward the morning highs before the drop into the new week opening gap, teh sweep'
 
 /** How a wrapping field sits: its lines, whether anything scrolls or is cut off, and its text. */
 const fieldFit = (field: Locator) =>
@@ -645,7 +646,7 @@ test('at 680 px the title and a caption wrap onto as many lines as they need: al
   const { page, app } = ctx
   await setWindowSize(app, page, 680, SIZE.height)
   await newNote(page)
-  await page.keyboard.type('Missed dump to NWOG, took 4-5 trades in the hour of 845-930.')
+  await page.keyboard.type('Missed the drop into NWOG, took 6-7 trades in the window of 935-1020.')
   await copyImageToClipboard(app, makePng(640, 300, [60, 110, 220]))
   await page.keyboard.press('Control+v')
   await expect(page.locator('.focus-editor .image-node img')).toBeVisible()
@@ -703,11 +704,11 @@ test('at 680 px the title and a caption wrap onto as many lines as they need: al
   await page.keyboard.press('ArrowDown')
   await expect(editorBody(page)).toBeFocused()
   // Pasted line breaks become spaces.
-  await app.evaluate(({ clipboard }) => clipboard.writeText('Wednesday 11/25\nContinuation scalping\r\nto a planned level'))
+  await app.evaluate(({ clipboard }) => clipboard.writeText('Tuesday 11/24\nContinuation scalps\r\nafter a slow open'))
   await title.click()
   await page.keyboard.press('Control+a')
   await page.keyboard.press('Control+v')
-  await expect(title).toHaveValue('Wednesday 11/25 Continuation scalping to a planned level')
+  await expect(title).toHaveValue('Tuesday 11/24 Continuation scalps after a slow open')
   await title.fill(LONG_TITLE)
 
   // A wider font wraps onto more lines: the underlines follow, still under their words.
@@ -837,39 +838,44 @@ test('Enter that picks a word in an input method stays in the title or caption, 
   await ime.detach()
 })
 
-/** A real note from the user, typed after a session ("umitigated" in italics), with the chart under it. */
-const REAL_ONE_BEFORE =
-  'Missed dump to NWOG taking shit, got back and took 4-5 trades in the hour of 845-930. All scalps. 10 contracts a pull. Hit a few lost a few, im understanding the market a little more on the micros, its just the god candles fuck me sometimes. Also unmiitigated 5 min fvg kept edging that it was gonna go touch it but price kept moving upward tpwards nothingness, i knew price would wanna sweep and mitigate that 5 min fvg, so instead of waiting for it to do that and wait for an entry, my entry IS the way down to that 5 min fvg '
-const REAL_ONE_AFTER = '. BIG HELP. Not the greatest feeling day but up 1400 pnl across 3 accounts. All evals so hopefully friday or next week can get these funded.'
-const REAL_TWO =
-  'Biggest headache today is missing that new week opening gap while shitting, i know my rule is not to trade first 15 min but granted the conditions of overnight dump.'
-const REAL_ORGANIZED = [
-  "Missed dump to NWOG taking shit, got back and took 4-5 trades in the hour of 845-930. All scalps. 10 contracts a pull. Hit a few lost a few, I'm understanding the market a little more on the micros, it's just the god candles fuck me sometimes. Also unmitigated 5 min FVG kept edging that it was gonna go touch it but price kept moving upward towards nothingness, I knew price would wanna sweep and mitigate that 5 min FVG, so instead of waiting for it to do that and wait for an entry, my entry IS the way down to that 5 min FVG unmitigated. BIG HELP. Not the greatest feeling day but up 1400 PnL across 3 accounts. All evals so hopefully Friday or next week can get these funded.",
-  'Biggest headache today is missing that new week opening gap while shitting, I know my rule is not to trade first 15 min but granted the conditions of overnight dump.'
+/**
+ * A made-up day note typed after a session, with one slip in italics ("unmittigated") and the chart
+ * under it: the sample day note of tests/unit/trades/corpus.ts.
+ */
+const SAMPLE_ONE_BEFORE =
+  'Rough feeling day, still up 1275 pnl across all 3 accounts and every one of them is an eval, hopefully thursday or next week they get funded. Started slow and missed the NWOG flush while i was away, then 6-7 trades in the window of 935-1020. It was all scalps. 5 contracts a pull. won some lost some. What worked was an unmitgated 5 min fvg left under price as it climbed twards the highs. expecting it would wanna sweep lower and tag the 5 min fvg first, so rather than wait for a reaction, the entry became the drop into the 5 min fvg '
+const SAMPLE_ONE_AFTER = '. GAME CHANGER. im getting a feel for how the micros move, its the sudden wicks that still shake me out.'
+const SAMPLE_TWO =
+  'Missing the new week opening gap hurt the most, i was stuck on a call and never saw it. my rule is no trading the first 15 min, even if the overnight selloff made that one look easy.'
+const SAMPLE_ORGANIZED = [
+  "Rough feeling day, still up 1275 PnL across all 3 accounts and every one of them is an eval, hopefully Thursday or next week they get funded. Started slow and missed the NWOG flush while I was away, then 6-7 trades in the window of 935-1020. It was all scalps. 5 contracts a pull. Won some lost some. What worked was an unmitigated 5 min FVG left under price as it climbed towards the highs. Expecting it would wanna sweep lower and tag the 5 min FVG first, so rather than wait for a reaction, the entry became the drop into the 5 min FVG unmitigated. GAME CHANGER. I'm getting a feel for how the micros move, it's the sudden wicks that still shake me out.",
+  'Missing the new week opening gap hurt the most, I was stuck on a call and never saw it. My rule is no trading the first 15 min, even if the overnight selloff made that one look easy.'
 ]
 
-test('Organize on a real note: only the slips are fixed; the trader’s own words, both paragraphs, the italics and the chart stay', async () => {
+test('Organize on a day note: only the slips are fixed; the trader’s own words, both paragraphs, the italics and the chart stay', async () => {
   const { page, app } = ctx
   await newNote(page)
-  const title = 'Wednesday 11/25 "Continuation Scalping to a planned level"'
+  const title = 'Tuesday 11/24 "Continuation scalps after a slow open"'
+  // The very words of the reader corpus's sample day note, with its slip typed in italics.
+  expect([title, `${SAMPLE_ONE_BEFORE}unmittigated${SAMPLE_ONE_AFTER}`, SAMPLE_TWO].join('\n')).toBe(SAMPLE_NOTE)
   await page.locator('.focus-title').fill(title)
   await editorBody(page).click()
-  await page.keyboard.type(REAL_ONE_BEFORE)
+  await page.keyboard.type(SAMPLE_ONE_BEFORE)
   await page.keyboard.press('Control+i')
-  await page.keyboard.type('umitigated')
+  await page.keyboard.type('unmittigated')
   await page.keyboard.press('Control+i')
-  await page.keyboard.type(REAL_ONE_AFTER)
+  await page.keyboard.type(SAMPLE_ONE_AFTER)
   await page.keyboard.press('Enter')
-  await page.keyboard.type(REAL_TWO)
+  await page.keyboard.type(SAMPLE_TWO)
   await page.keyboard.press('Enter')
   await copyImageToClipboard(app, makePng(1280, 720, [30, 34, 40]))
   await page.keyboard.press('Control+v')
   await expect(page.locator('.focus-editor .image-node img')).toBeVisible()
-  await expect.poll(() => underlined(page)).toEqual(['im', 'unmiitigated', 'tpwards', 'i', 'umitigated', 'friday', 'i'])
+  await expect.poll(() => underlined(page)).toEqual(['thursday', 'i', 'unmitgated', 'twards', 'unmittigated', 'im', 'i'])
 
   await page.keyboard.press('Control+Shift+O')
   await expect(toast(page)).toContainText('Fixed 12 words')
-  expect(await outline(page)).toEqual([...REAL_ORGANIZED, '[image]'])
+  expect(await outline(page)).toEqual([...SAMPLE_ORGANIZED, '[image]'])
   await expect(editorBody(page).locator(':scope > p').first().locator('em')).toHaveText(['unmitigated'])
   await expect(page.locator('.focus-title')).toHaveValue(title)
   await expect.poll(() => underlined(page)).toEqual([])
@@ -879,7 +885,7 @@ test('Organize on a real note: only the slips are fixed; the trader’s own word
   await page.keyboard.press('Control+Enter')
   await expect(focusView(page)).toBeHidden()
   const [note] = await storedNotes(app)
-  expect(note!.plainText.split('\n').filter(Boolean)).toEqual(REAL_ORGANIZED)
+  expect(note!.plainText.split('\n').filter(Boolean)).toEqual(SAMPLE_ORGANIZED)
   expect(JSON.stringify(note!.content)).toContain('"noteImage"')
 })
 

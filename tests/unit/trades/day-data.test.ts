@@ -46,10 +46,10 @@ describe('the sanitiser: a day record', () => {
       { id: 'shot-3', attachmentId: ATTACHMENT, role: 'after', caption: '', width: null, height: null }
     ],
     dayNotes: {
-      morning: 'bias short under the 9am highs\nno trades before 8:30',
+      morning: 'bias short under the overnight high\nno trades before 8:30',
       writeUps: [
-        { id: 'wu-2', at: NOW + 60_000, text: 'second trade short 8 at 7388 ' },
-        { id: 'wu-1', at: NOW, text: ' first trade i sold 8 at 7391.25' }
+        { id: 'wu-2', at: NOW + 60_000, text: 'second trade short 3 at 6211 ' },
+        { id: 'wu-1', at: NOW, text: ' first trade i sold 3 at 6214.25' }
       ]
     }
   }
@@ -67,7 +67,7 @@ describe('the sanitiser: a day record', () => {
 
   it('resets every trade field: a day record is never a trade, a draft, starred or named', () => {
     const data = sanitizeEntryData(
-      { ...sent, draft: true, missed: true, entryMin: 578, instrument: 'MES', direction: 'short', entryPrice: 739125, exitPrice: 738800, outcome: 'win', r: 120, contracts: 8, legs: [{ id: 'leg-1', accountId: 'acct-1', netCents: 5000, netFrom: 'typed' }], rules: [{ ruleId: 'r1', text: 'x', answer: 'followed' }], setup: 'fvg', confluences: [{ id: 'fvg', tf: null }], starredAt: NOW, label: 'the good one', noteIds: ['note-00000001'], review: { lookedAt: NOW, model: true }, origins: { day: { from: 'default' } }, imported: { source: 'tradesyncer', at: NOW, contract: 'MESZ6', trades: [], tIn: NOW, tOut: null } },
+      { ...sent, draft: true, missed: true, entryMin: 578, instrument: 'MES', direction: 'short', entryPrice: 621425, exitPrice: 621100, outcome: 'win', r: 120, contracts: 3, legs: [{ id: 'leg-1', accountId: 'acct-1', netCents: 5000, netFrom: 'typed' }], rules: [{ ruleId: 'r1', text: 'x', answer: 'followed' }], setup: 'fvg', confluences: [{ id: 'fvg', tf: null }], starredAt: NOW, label: 'the good one', noteIds: ['note-00000001'], review: { lookedAt: NOW, model: true }, origins: { day: { from: 'default' } }, imported: { source: 'tradesyncer', at: NOW, contract: 'MESZ6', trades: [], tIn: NOW, tOut: null } },
       NOW
     )
     const empty = sanitizeEntryData({ kind: 'day', day: '2026-12-01', loggedAt: NOW }, NOW)

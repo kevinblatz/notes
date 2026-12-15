@@ -1,21 +1,25 @@
 /**
  * The reader's test corpus: paragraphs written the way the owner types (lower case, typos, run-on
- * sentences, ICT slang, swearing, no units), each with the exact suggestions expected and what
- * must never be suggested. The first is a real note of his, verbatim. H1 to H12 are twelve
- * paragraphs written before any output was seen and first used only to measure the reader; the
- * misreads they showed are fixed, and V1 to V20 say the same things in other words. N1 to N16 are a
- * second unseen sample (hardening round 1), read with the sample accounts below. M1 to M18 are a
- * third (hardening round 2: shorthand prices, points and ticks, money said with "k", partial
- * exits, what did not or would have happened, money that is no trade result); MV1 to MV29 say the
- * same kinds of thing in other words. P1 to P18 are a fourth (hardening round 3: slang for
- * results, misspelled key terms, times and prices typed together, markets that are not his,
- * percent risk, trade management, accounts left out or missed by the copier); PV1 to PV23 are
- * other wordings of the same classes. Q1 to Q18 are a fifth (hardening round 4: hedges before any fact,
- * rough numbers, numbers taken back as he types, trades still open, questions he asks himself, a
- * result told twice, where he stands, prices before their words); QV1 to QV20 are other wordings.
- * F cases come from the last fix round: what a tester found typing as he does into the sample
- * journal (accounts missed by the copier, trades not taken, late logs, his account shorthand,
- * paragraphs with no trade in them), each with other wordings of the same kind.
+ * sentences, ICT slang, swearing, no units), each with the exact suggestions expected and what must
+ * never be suggested. The first (SAMPLE_NOTE) is a made-up day note in the same shape as one of the
+ * owner's, with no sentence of his: a dated title, a run of scalps with its window, size and money,
+ * a 5 min FVG, a missed NWOG and a rule about the first 15 minutes, with the traps such a note sets
+ * (a hoped-for weekday, funding still hoped for, a duration, a would-be sweep, a gap that was
+ * missed). H1 to H12 are twelve paragraphs written before any output was seen and first used only
+ * to measure the reader; the misreads they showed are fixed, and V1 to V20 say the same things in
+ * other words. N1 to N16 are a second unseen sample (hardening round 1), read with the sample
+ * accounts below. M1 to M18 are a third (hardening round 2: shorthand prices, points and ticks,
+ * money said with "k", partial exits, what did not or would have happened, money that is no trade
+ * result); MV1 to MV29 say the same kinds of thing in other words. P1 to P18 are a fourth
+ * (hardening round 3: slang for results, misspelled key terms, times and prices typed together,
+ * markets that are not his, percent risk, trade management, accounts left out or missed by the
+ * copier); PV1 to PV23 are other wordings of the same classes. Q1 to Q18 are a fifth (hardening
+ * round 4: hedges before any fact, rough numbers, numbers taken back as he types, trades still
+ * open, questions he asks himself, a result told twice, where he stands, prices before their
+ * words); QV1 to QV20 are other wordings. F cases come from the last fix round: what a tester found
+ * typing as he does into the sample journal (accounts missed by the copier, trades not taken, late
+ * logs, his account shorthand, paragraphs with no trade in them), each with other wordings of the
+ * same kind.
  *
  * A line of `expect` is "<confidence> <field>:<value> «source words»" (several source spans are
  * joined by " … "). `never` lists key prefixes that must not appear at any confidence.
@@ -62,9 +66,18 @@ export const RULES_WITH_15: RuleItem[] = [
   { id: 'no-move-stop', text: 'Did not move the stop' }
 ]
 
-export const REAL_NOTE = `Wednesday 11/25 "Continuation Scalping to a planned level"
-Missed dump to NWOG taking shit, got back and took 4-5 trades in the hour of 845-930. All scalps. 10 contracts a pull. Hit a few lost a few, im understanding the market a little more on the micros, its just the god candles fuck me sometimes. Also unmiitigated 5 min fvg kept edging that it was gonna go touch it but price kept moving upward tpwards nothingness, i knew price would wanna sweep and mitigate that 5 min fvg, so instead of waiting for it to do that and wait for an entry, my entry IS the way down to that 5 min fvg umitigated. BIG HELP. Not the greatest feeling day but up 1400 pnl across 3 accounts. All evals so hopefully friday or next week can get these funded.
-Biggest headache today is missing that new week opening gap while shitting, i know my rule is not to trade first 15 min but granted the conditions of overnight dump.`
+/**
+ * A made-up day note in the same shape as one of the owner's, with no sentence of his, typed the
+ * way a scalper types after a session: a dated title, then a run
+ * ("6-7 trades in the window of 935-1020 ... 5 contracts a pull. won some lost some") with its
+ * money across three evals, a 5 min FVG named three times (once in a would-be), a missed NWOG,
+ * slips for Organize to fix ("unmitgated", "twards", "unmittigated", "im", "its", "i") and a rule
+ * about the first 15 minutes. It traps a reader that guesses: a hoped-for "thursday" is no date,
+ * "they get funded" no funded accounts, "first 15 min" no timeframe, "would wanna sweep" no sweep.
+ */
+export const SAMPLE_NOTE = `Tuesday 11/24 "Continuation scalps after a slow open"
+Rough feeling day, still up 1275 pnl across all 3 accounts and every one of them is an eval, hopefully thursday or next week they get funded. Started slow and missed the NWOG flush while i was away, then 6-7 trades in the window of 935-1020. It was all scalps. 5 contracts a pull. won some lost some. What worked was an unmitgated 5 min fvg left under price as it climbed twards the highs. expecting it would wanna sweep lower and tag the 5 min fvg first, so rather than wait for a reaction, the entry became the drop into the 5 min fvg unmittigated. GAME CHANGER. im getting a feel for how the micros move, its the sudden wicks that still shake me out.
+Missing the new week opening gap hurt the most, i was stuck on a call and never saw it. my rule is no trading the first 15 min, even if the overnight selloff made that one look easy.`
 
 const WITH = { accounts: ACCOUNTS, groups: GROUPS }
 /** As the held-out sample was read: his accounts, and MES as the last instrument. */
@@ -77,34 +90,34 @@ const SAMPLE_ALIASED = { ...SAMPLE, accounts: SAMPLE_ACCOUNTS.map((account) => (
 const TWO_ONES = { ...SAMPLE, accounts: [...SAMPLE_ACCOUNTS, { id: 'tf1', name: 'Tradeify 1', firm: 'Tradeify', kind: 'evaluation' as const, size: 50000, archived: false }] }
 
 export const CORPUS: Case[] = [
-  { name: 'R1 the real note', proves: 'a run: count, window, size, net result across counted accounts; nothing invented', text: REAL_NOTE, expect: [
-      'high kind:run «4-5 trades … All scalps … a pull … Hit a few … lost a few»',
-      'high date:2026-11-25 «Wednesday 11/25»',
+  { name: 'R1 the sample day note', proves: 'a run: count, window, size, net result across counted accounts; nothing invented', text: SAMPLE_NOTE, expect: [
+      'high kind:run «6-7 trades … all scalps … a pull … won some … lost some»',
+      'high date:2026-11-24 «Tuesday 11/24»',
       'medium instrument:MES|MNQ «micros»',
       'high timeframe:5m «5 min … 5 min»',
       'high setup:continuation «Continuation»',
       'high confluence:fvg@5m «5 min fvg … 5 min fvg»',
-      'high window:08:45-09:30 «845-930»',
-      'high contracts:10/trade «10 contracts a pull»',
-      'high accounts:count:3:evaluation «3 accounts … All evals»',
-      'high tradeCount:4-5 «4-5 trades»',
-      'high pnl:140000/total «up 1400 pnl»',
-      'medium newRule:not to trade first 15 min «not to trade first 15 min»',
+      'high window:09:35-10:20 «935-1020»',
+      'high contracts:5/trade «5 contracts a pull»',
+      'high accounts:count:3:evaluation «all 3 accounts … eval»',
+      'high tradeCount:6-7 «6-7 trades»',
+      'high pnl:127500/total «up 1275 pnl»',
+      'medium newRule:no trading the first 15 min «no trading the first 15 min»',
     ],
-    never: ['direction', 'entryPrice', 'stopPrice', 'targetPrice', 'exitPrice', 'entryTime', 'winners', 'losers', 'outcome', 'r:', 'mindset', 'mistake', 'session', 'confluence:nwog', 'confluence:sweep', 'date:2026-11-27', 'instrument:MES «', 'instrument:MNQ «', 'accounts:count:3:funded', 'timeframe:15m'] },
-  { name: 'R1b the real note, with his accounts and rules', proves: 'the same words tied to his own three evals and his own rule', text: REAL_NOTE, ctx: { accounts: THREE_EVALS, rules: RULES_WITH_15, lastInstrument: 'MES' }, expect: [
-      'high kind:run «4-5 trades … All scalps … a pull … Hit a few … lost a few»',
-      'high date:2026-11-25 «Wednesday 11/25»',
+    never: ['direction', 'entryPrice', 'stopPrice', 'targetPrice', 'exitPrice', 'entryTime', 'winners', 'losers', 'outcome', 'r:', 'mindset', 'mistake', 'session', 'confluence:nwog', 'confluence:sweep', 'date:2026-11-26', 'instrument:MES «', 'instrument:MNQ «', 'accounts:count:3:funded', 'timeframe:15m'] },
+  { name: 'R1b the sample day note, with his accounts and rules', proves: 'the same words tied to his own three evals and his own rule', text: SAMPLE_NOTE, ctx: { accounts: THREE_EVALS, rules: RULES_WITH_15, lastInstrument: 'MES' }, expect: [
+      'high kind:run «6-7 trades … all scalps … a pull … won some … lost some»',
+      'high date:2026-11-24 «Tuesday 11/24»',
       'medium instrument:MES|MNQ «micros»',
       'high timeframe:5m «5 min … 5 min»',
       'high setup:continuation «Continuation»',
       'high confluence:fvg@5m «5 min fvg … 5 min fvg»',
-      'high window:08:45-09:30 «845-930»',
-      'high contracts:10/trade «10 contracts a pull»',
-      'high accounts:ids:apex1,apex2,ts1 «3 accounts … All evals»',
-      'high tradeCount:4-5 «4-5 trades»',
-      'high pnl:140000/total «up 1400 pnl»',
-      'medium rule:no-first-15:mentioned «not to trade first 15 min»',
+      'high window:09:35-10:20 «935-1020»',
+      'high contracts:5/trade «5 contracts a pull»',
+      'high accounts:ids:apex1,apex2,ts1 «all 3 accounts … eval»',
+      'high tradeCount:6-7 «6-7 trades»',
+      'high pnl:127500/total «up 1275 pnl»',
+      'medium rule:no-first-15:mentioned «no trading the first 15 min»',
     ],
     never: ['direction', 'entryPrice', 'winners', 'losers', 'outcome', 'mindset', 'mistake', 'confluence:nwog', 'confluence:sweep', 'rule:no-first-15:broken', 'rule:no-first-15:followed', 'rule:sweep-first', 'newRule'] },
   { name: 'T1 clean single trade', proves: 'cue words give every price its role', text: 'took a long on es at 6104.25 after london swept the asia low, entry was the 5 min fvg right after the mss. stop 6096 tp 6130. hit tp for +2r, 2 contracts on all 3 evals. felt calm the whole time didnt move my stop once', ctx: { accounts: THREE_EVALS }, expect: [
@@ -669,7 +682,7 @@ export const CORPUS: Case[] = [
       'medium rule:htf-bias:broken «ignored the htf»',
     ],
     never: ['kind', 'outcome:win', 'winners', 'tradeCount', 'stopPrice', 'mindset'] },
-  { name: 'T46 a note to himself', proves: '"stop chasing" is an instruction, not a mistake made', text: 'kev note to self: the 1015 candle is not a setup. stop chasing after 10am. 3 days in a row i gave back the morning profit after 10', expect: [],
+  { name: 'T46 a note to himself', proves: '"stop chasing" is an instruction, not a mistake made', text: 'sam note to self: the 1015 candle is not a setup. stop chasing after 10am. 3 days in a row i gave back the morning profit after 10', expect: [],
     never: [''] },
   { name: 'R13 an R for each trade', proves: '"3 times": three trades; sizes that differ are not one size', text: 'long mnq 3 times this morning all off the same 5m fvg, first 2 worked 3rd got stopped. +1r +1.5r -1r. sized 4 4 and 6 like an idiot on the last one', expect: [
       'high kind:run «3 times»',

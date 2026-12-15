@@ -5,6 +5,7 @@ import { basisText, rangeOf, replayQuestion, valueText, type Journal } from '../
 import { requestedRule } from '../insights/scenarioModel'
 import { basePlan, priceStudy, type CandleSource, type Plan } from './prices'
 import { policyStudy, type RuleSet, type Summary } from './research'
+import { MIN_SAMPLE } from '../sample'
 
 type Request =
   { mode: 'policy'; rules: RuleSet; label: string } | { mode: 'price'; plan: Plan; label: string } | { mode: 'custom' }
@@ -57,8 +58,8 @@ export function readExperiment(query: string): Request | undefined {
     if (!Number.isInteger(count) || count < 1 || count > 20) return custom
     return {
       mode: 'policy',
-      rules: { drop: { count, minimum: 5 } },
-      label: 'Remove up to ' + count + ' losing setup' + (count === 1 ? '' : 's') + ' by earlier mean, 5 examples each'
+      rules: { drop: { count, minimum: MIN_SAMPLE } },
+      label: 'Remove up to ' + count + ' losing setup' + (count === 1 ? '' : 's') + ' by earlier mean, ' + MIN_SAMPLE + ' examples each'
     }
   }
   if (
@@ -165,7 +166,9 @@ export function advancedScenarioAnswer(
         fmt(s.delta) +
         '. ' +
         s.skipped +
-        ' skipped.'
+        ' skipped.' +
+        // The same caution as the What if screen (Results.tsx), from the shared minimum (q/sample.ts).
+        (s.days.length < MIN_SAMPLE ? ' Fewer than ' + MIN_SAMPLE + ' days. Treat this as an early check.' : '')
   const list = report.dropped.map((d) => d.name + ' (' + d.count + ')').join(', ')
   return [
     header,
@@ -184,7 +187,7 @@ export function advancedScenarioAnswer(
     isPrice
       ? 'Each plan runs up to 60 minutes from its entry candle. Recorded fills supply the comparison. No commissions or simulated slippage. Ambiguous exits and incomplete data excluded.'
       : 'One decision per copied trade. Other fills unchanged. Earlier rankings can reflect tags added in hindsight.',
-    'Historical estimates only.' + ((report.test?.days.length ?? 0) < 10 ? ' Too few later days to judge.' : '')
+    'Historical estimates only.'
   ]
     .filter(Boolean)
     .join('\n')

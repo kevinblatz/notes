@@ -5,7 +5,17 @@ import { indexJournal } from '../../src/renderer/src/q/insights/model'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { newEntryData } from '@shared/trades/reader/apply'
 import type { Entry } from '@shared/trades/types'
-import { readDecision, observed, buildDecision, reconcileMoments, type Moment } from '../../src/renderer/src/q/research/decisions'
+import {
+  readDecision,
+  observed,
+  buildDecision,
+  reconcileMoments,
+  receiptOf,
+  receiptText,
+  writtenBefore,
+  LIVE_GRACE_MS,
+  type Moment
+} from '../../src/renderer/src/q/research/decisions'
 import { coversMarket, parseDataset, mergeBars, describeSeries, practiceBars } from '../../src/renderer/src/q/research/series'
 
 const start = Date.parse('2026-01-05T08:30:00-06:00')
@@ -88,6 +98,65 @@ describe('Local decisions', () => {
     expect(reconcileMoments(reconcileMoments(group, [fill()]), []).every((m) => !m.entryId && !m.auto)).toBe(true)
   })
 })
+describe('Bookmark receipts', () => {
+  const at = Date.parse('2026-12-14T15:09:00Z')
+  it('tells a note written at its moment from one written later, and never calls an older note live', () => {
+    expect(receiptOf({ at, writtenAt: at })).toBe('live')
+    expect(receiptOf({ at, writtenAt: at + LIVE_GRACE_MS })).toBe('live')
+    expect(receiptOf({ at, writtenAt: at - 60_000 })).toBe('live')
+    // A replay bookmark: the video moment is 9:09, he wrote it at 4:12 PM.
+    expect(receiptOf({ at, writtenAt: at + LIVE_GRACE_MS + 1 })).toBe('hindsight')
+    expect(receiptOf({ at, writtenAt: Date.parse('2026-12-14T22:12:00Z') })).toBe('hindsight')
+    for (const writtenAt of [undefined, NaN, Infinity]) expect(receiptOf({ at, writtenAt })).toBe('unknown')
+    expect(receiptOf({ at, kind: 'note' } as Moment)).toBe('unknown')
+  })
+  it('proves a note came before a fill only by its written time', () => {
+    expect(writtenBefore({ at, writtenAt: at }, at + 1)).toBe(true)
+    expect(writtenBefore({ at, writtenAt: at + 2 }, at + 1)).toBe(false)
+    expect(writtenBefore({ at: at - 60_000 }, at)).toBe(false)
+    expect(writtenBefore({ at: at - 60_000, kind: 'note' }, at)).toBe(false)
+  })
+  // 0.8.1 kept no written time. Its code saved every idea, entry, exit and pass as he said it
+  // (coach.ts, `logDecision(kind, body, appNow())`), and a note either live or at a replay's video
+  // time (tape/Player.tsx), so only an older note's time is in doubt.
+  it('reads a 0.8.1 idea, entry, exit or pass with no written time as written live at its moment; a 0.8.1 note stays unknown', () => {
+    for (const kind of ['idea', 'entry', 'exit', 'pass'] as const) {
+      const old = { at, kind }
+      expect(receiptOf(old), kind).toBe('live')
+      expect(receiptText(old), kind).toBe('Written live')
+      expect(writtenBefore(old, at + 1), kind).toBe(true)
+      expect(writtenBefore(old, at), kind).toBe(false)
+    }
+    const note = { at, kind: 'note' }
+    expect(receiptOf(note)).toBe('unknown')
+    expect(receiptText(note)).toBe('Written time unknown')
+    expect(writtenBefore(note, at + 86_400_000)).toBe(false)
+    // Only a kind 0.8.1 saved as he said it, at a real moment; a written time that is there but no time proves nothing.
+    for (const odd of [{ at }, { at, kind: 'fill' }, { at, kind: 'constructor' }, { at: NaN, kind: 'pass' }, { at, kind: 'pass', writtenAt: NaN }])
+      expect(receiptOf(odd), JSON.stringify(odd)).toBe('unknown')
+  })
+  it('reads a Moment that has its written time as before, whatever its kind', () => {
+    const late = Date.parse('2026-12-14T22:12:00Z')
+    for (const kind of ['idea', 'entry', 'exit', 'pass', 'note'] as const) {
+      expect(receiptOf({ at, kind, writtenAt: at }), kind).toBe('live')
+      expect(receiptOf({ at, kind, writtenAt: late }), kind).toBe('hindsight')
+      expect(receiptText({ at, kind, writtenAt: late }), kind).toBe('Hindsight · written Dec 14, 4:12 PM CST')
+      expect(writtenBefore({ at, kind, writtenAt: late }, at + 1), kind).toBe(false)
+      expect(writtenBefore({ at, kind, writtenAt: at }, at + 1), kind).toBe(true)
+    }
+  })
+  it('labels each kind in plain words with the Chicago time it was written', () => {
+    expect(receiptText({ at, writtenAt: at })).toBe('Written live')
+    expect(receiptText({ at })).toBe('Written time unknown')
+    expect(receiptText({ at, writtenAt: Date.parse('2026-12-14T22:12:00Z') })).toBe('Hindsight · written Dec 14, 4:12 PM CST')
+  })
+  it('keeps the written time through linking and automatic matching', () => {
+    const idea = { ...buildDecision('idea', 'Looking at an MES long', at, [], 'x'), writtenAt: at }
+    expect(idea.writtenAt).toBe(at)
+    const [linked] = reconcileMoments([idea], [])
+    expect(linked).toMatchObject({ id: 'x', at, writtenAt: at })
+  })
+})
 describe('Research price history', () => {
   const price = (minutes: number[], name = 'CME_MINI:MNQ1!', close = 108) =>
     'time,open,high,low,close,volume,symbol\n' +
@@ -152,9 +221,10 @@ describe('Research price history', () => {
     ])
     expect(parseChart(data)).toHaveLength(5)
   })
-  it('keeps practice history distinct and labels all four Chicago opens', () => {
+  it('keeps made-up practice bars distinct and labels all four Chicago opens', () => {
     const s = practiceBars()
     expect(s.id).toBe('practice')
+    expect(s.symbol).toBe('PRACTICE')
     expect(s.bars.length).toBe(72)
     expect(s.bars.filter((b) => ctParts(b.time).minutes === 510).length).toBe(4)
   })

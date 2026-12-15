@@ -530,7 +530,7 @@ month's total at the top. Click a day (or **Enter**) to open it.
 **The day's chart**: once read, each trade sits on its candles the way TradingView's long / short
 position tool draws one: the target and stop zones, the entry, the exit, and its tags (In, Out with
 the money, Stop, Target). Point at a trade to light its card; click it to open the trade. The line
-under the chart says what was read ("7,348 to 7,426 · 8:12 to 11:08 · chart clock UTC−6 · 11 of 11
+under the chart says what was read ("6,176 to 6,236 · 8:30 to 10:45 · chart clock UTC−6 · 6 of 6
 trades on their candles"). The picture itself is never changed. A chart it cannot read for sure is
 kept as a picture, with one line saying why and **Set the scales by hand** (drag two lines onto two
 price labels and two onto two time labels, type what they say). **Adjust** and **Remove** sit under
@@ -655,8 +655,8 @@ in when you open it.
 - **Next release.** The next high-impact US number, with a countdown.
 - **Today.** The Forex Factory calendar for the day (every US release, and other countries'
   high-impact ones), the high-impact releases left this week, and dates worth knowing: the
-  contract roll, market holidays and early closes, and "flat by 3:45 PM" for the Lucid accounts
-  in the last hour and a half.
+  contract roll, market holidays and early closes, and, in the last hour and a half, a "flat by
+  3:45 PM" reminder for prop accounts that must be out by then.
 - **Session levels.** PDH and PDL, Asia High and Low, London High and Low for the contract you
   picked (**MES** or **MNQ**): the price, when it was made, and whether it has been taken since.
 - **The lean.** Bullish, Bearish or Mixed for that contract, with every reason written out: the
@@ -913,8 +913,8 @@ Not verified by automation, so worth a look on your own machine:
 - **Your own session times.** Asia (7:00 to 11:00 PM) and the previous day (the day session
   rather than the whole day) are defaults; London (1:00 to 4:00 AM) matched your own chart. The
   indicator's settings change all three; the app follows the defaults.
-- **The Lucid flat-by time.** 3:45 PM Chicago is what the page reminds you of. Check it against
-  your own plan's rules.
+- **The prop flat-by time.** 3:45 PM Chicago is what the page reminds you of, for prop accounts
+  that must be flat by then. Check it against your own plan's rules.
 
 Known limitations: the app is not code-signed (SmartScreen asks once); search does not read
 text inside screenshots; the journal reads Tradesyncer's "Orders history" export (other

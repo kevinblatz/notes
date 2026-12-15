@@ -303,8 +303,8 @@ describe('trader words', () => {
   })
 
   it('writes "it\u2019s" for "its" only before words that cannot follow "its" as an owner', () => {
-    expect(corrected("its just the god candles. its very hard to wait. its all good. its ok, its over, its about time, its really not, its too much, its so slow")).toBe(
-      "it's just the god candles. it's very hard to wait. it's all good. it's ok, it's over, it's about time, it's really not, it's too much, it's so slow"
+    expect(corrected("its just the fast wicks. its very hard to wait. its all good. its ok, its over, its about time, its really not, its too much, its so slow")).toBe(
+      "it's just the fast wicks. it's very hard to wait. it's all good. it's ok, it's over, it's about time, it's really not, it's too much, it's so slow"
     )
     expect(corrected('its going to run, its gonna run, its the open, its an IFVG, its hard to sit, its crazy how fast, its done.')).toBe(
       "it's going to run, it's gonna run, it's the open, it's an IFVG, it's hard to sit, it's crazy how fast, it's done."

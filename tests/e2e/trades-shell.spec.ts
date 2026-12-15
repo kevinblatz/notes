@@ -1691,7 +1691,7 @@ test('the shared pieces in the three themes: money coloured by its sign from the
   await expect(star).toHaveAttribute('aria-pressed', 'false')
 
   // His words are exactly his words; a mark that names something is a button.
-  const words = 'second trade i sold 8 at 7391.25 off the 5m fvg after the sweep of the 9am highs, silver bullet window. felt rushed and moved my stop too early because the first one ran without me.'
+  const words = 'second trade i sold 3 at 6214.25 off the 5m fvg after the sweep of the overnight high, silver bullet window. felt nervous and moved my stop too early because the first one ran without me.'
   await expect(page.getByTestId('marked')).toHaveText(words)
   await page.getByTestId('marked').getByRole('button', { name: '5m fvg' }).click()
   await expect(page.getByTestId('marked-pressed')).toHaveText('confluence:fvg')

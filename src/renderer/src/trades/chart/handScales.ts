@@ -3,7 +3,7 @@ import { cleanFit, fitByHand, type ChartFit } from '@shared/trades/chart'
 import { parseClock } from '@shared/trades/time'
 import type { DayKey } from '@shared/trades/types'
 
-/** "7391.50", "7,391.5", "7391" in hundredths; null for anything else. */
+/** "7171.50", "7,171.5", "7171" in hundredths; null for anything else. */
 export function readPrice(text: string): number | null {
   const clean = text.trim().replace(/,/g, '')
   if (!/^\d+(\.\d{1,2})?$/.test(clean)) return null

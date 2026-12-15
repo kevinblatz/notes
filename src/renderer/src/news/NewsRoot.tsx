@@ -14,7 +14,7 @@ import { ArrowDown, ArrowUp, ChartCandlestick, Minus, TriangleAlert } from 'luci
 import { useEffect, useMemo, useState } from 'react'
 import { eventsOn, nextRed, redAhead } from '@shared/bias/calendar'
 import { ctClockLabel, ctClockSeconds, ctMoment, ctParts, dayLabel, MINUTE_MS, spanLabel, weekdayLabel } from '@shared/bias/clock'
-import { LUCID_FLAT_MIN, sessionPhase } from '@shared/bias/dates'
+import { FLAT_BY_MIN, sessionPhase } from '@shared/bias/dates'
 import { priceText, signed } from '@shared/bias/lean'
 import { MAP_SYMBOLS, type BiasSnapshot, type EconEvent, type Headline, type Lean, type MapSymbol, type Quote, type ReleaseFigure, type SourceStatus, type TileKey } from '@shared/bias/types'
 import { Segmented } from '../components/ui'
@@ -264,7 +264,7 @@ function TodayCard({ snapshot, now }: { snapshot: BiasSnapshot; now: number }) {
   const low = today.filter((event) => event.impact === 'low')
   const shown = showLow ? today : today.filter((event) => event.impact !== 'low')
   const { roll, holiday } = snapshot.dates
-  const flatAt = ctMoment(clock.day, LUCID_FLAT_MIN)
+  const flatAt = ctMoment(clock.day, FLAT_BY_MIN)
   const flatSoon = clock.weekday >= 1 && clock.weekday <= 5 && flatAt > now && flatAt - now <= 90 * MINUTE_MS
   const loaded = snapshot.sources.find((source) => source.key === 'calendar')?.at != null
   return (
@@ -304,7 +304,7 @@ function TodayCard({ snapshot, now }: { snapshot: BiasSnapshot; now: number }) {
       <ul className="bias-notes" data-testid="bias-notes">
         {flatSoon ? (
           <li className="is-warm">
-            Lucid accounts: flat by {ctClockLabel(flatAt)} (
+            Prop accounts: flat by {ctClockLabel(flatAt)} (
             <Countdown to={flatAt} />
             ).
           </li>

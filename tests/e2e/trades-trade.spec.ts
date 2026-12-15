@@ -50,7 +50,7 @@ async function seedPictures(app: ElectronApplication, pngs: Buffer[]): Promise<s
   )
 }
 
-const WORDS = 'second trade i sold 8 at 7391.25 off the 5m fvg after the sweep of the 9am highs. felt calm and let it run because the first one ran without me.'
+const WORDS = 'second trade i sold 3 at 6214.25 off the 5m fvg after the sweep of the overnight high. felt calm and let it run because the first one ran without me.'
 const FOUR = ['acct-apex-e1', 'acct-apex-e2', 'acct-apex-pa', 'acct-ts-50k']
 
 interface Day extends Launched {
@@ -75,19 +75,19 @@ async function withDay(options: { size?: { width: number; height: number }; dayC
   const pictures = await seedPictures(ctx.app, [QUARTERS, makePng(640, 400, [60, 90, 140]), makePng(640, 400, [140, 90, 60])])
   const shot = (index: number, role: Shot['role'], caption = ''): Shot => ({ id: `shot-${index}`, attachmentId: pictures[index]!, role, caption, width: index === 0 ? 1920 : 640, height: index === 0 ? 1080 : 400 })
   const on = (cents: number, accounts = FOUR): EntryData['legs'] => accounts.map((id) => legOf(id, cents))
-  const friday: Partial<EntryData> = { day: FRIDAY, loggedAt: FRIDAY_MORNING, instrument: 'MES', contracts: 8 }
+  const friday: Partial<EntryData> = { day: FRIDAY, loggedAt: FRIDAY_MORNING, instrument: 'MES', contracts: 3 }
   const extra: EntryData[] = [
-    blankEntry({ ...friday, entryMin: 9 * 60 + 38, exitMin: 9 * 60 + 49, direction: 'short', entryPrice: 739125, exitPrice: 738350, stopPrice: 739525, targetPrice: 738300, setup: 'silver-bullet', confluences: [{ id: 'fvg', tf: '5m' }, { id: 'sweep', tf: null }], legs: on(31000), rawText: WORDS, shots: [shot(0, 'entry', 'the entry'), shot(1, 'exit'), shot(2, 'after', 'ran to the lows')] }),
-    blankEntry({ ...friday, entryMin: 10 * 60 + 2, exitMin: 10 * 60 + 5, direction: 'long', entryPrice: 738400, exitPrice: 738150, stopDistance: 400, origins: { stopDistance: { from: 'default' } }, legs: on(-10000) }),
-    blankEntry({ ...friday, entryMin: 10 * 60 + 20, exitMin: 10 * 60 + 31, direction: 'short', entryPrice: 738600, exitPrice: 738100, legs: on(20000, FOUR.slice(0, 2)) }),
-    blankEntry({ ...friday, entryMin: 10 * 60 + 50, exitMin: 10 * 60 + 52, direction: 'short', entryPrice: 738000, exitPrice: 738000, legs: on(0, FOUR.slice(0, 1)) }),
-    blankEntry({ day: '2026-11-26', loggedAt: FRIDAY_MORNING - 86_400_000, direction: 'short', entryPrice: 738000, exitPrice: 737500, rawText: 'sold at 7380 and covered at 7375' }),
-    blankEntry({ day: '2026-11-26', loggedAt: FRIDAY_MORNING - 86_000_000, direction: 'long', entryPrice: 737600, exitPrice: 737900, instrument: 'MES', origins: { instrument: { from: 'default' } }, rawText: 'bought 7376 out at 7379' }),
+    blankEntry({ ...friday, entryMin: 9 * 60 + 38, exitMin: 9 * 60 + 49, direction: 'short', entryPrice: 621425, exitPrice: 620650, stopPrice: 621825, targetPrice: 620600, setup: 'silver-bullet', confluences: [{ id: 'fvg', tf: '5m' }, { id: 'sweep', tf: null }], legs: on(11625), rawText: WORDS, shots: [shot(0, 'entry', 'the entry'), shot(1, 'exit'), shot(2, 'after', 'ran to the lows')] }),
+    blankEntry({ ...friday, entryMin: 10 * 60 + 2, exitMin: 10 * 60 + 5, direction: 'long', entryPrice: 620700, exitPrice: 620450, stopDistance: 400, origins: { stopDistance: { from: 'default' } }, legs: on(-3750) }),
+    blankEntry({ ...friday, entryMin: 10 * 60 + 20, exitMin: 10 * 60 + 31, direction: 'short', entryPrice: 620900, exitPrice: 620400, legs: on(7500, FOUR.slice(0, 2)) }),
+    blankEntry({ ...friday, entryMin: 10 * 60 + 50, exitMin: 10 * 60 + 52, direction: 'short', entryPrice: 620300, exitPrice: 620300, legs: on(0, FOUR.slice(0, 1)) }),
+    blankEntry({ day: '2026-11-26', loggedAt: FRIDAY_MORNING - 86_400_000, direction: 'short', entryPrice: 620300, exitPrice: 619800, rawText: 'sold at 6203 and covered at 6198' }),
+    blankEntry({ day: '2026-11-26', loggedAt: FRIDAY_MORNING - 86_000_000, direction: 'long', entryPrice: 619900, exitPrice: 620200, instrument: 'MES', origins: { instrument: { from: 'default' } }, rawText: 'bought 6199 out at 6202' }),
     ...(options.dayChart ? [dayRecord(FRIDAY, { shots: [{ id: 'day-chart', attachmentId: pictures[0]!, role: 'chart', caption: '', width: 1920, height: 1080 }] })] : [])
   ]
   const config = await storedConfig(ctx.app)
   const sample = sampleEntries()
-  const ids = await seedJournal(ctx.app, [...sample, ...extra], { ...sampleConfig(), profile: { ...config.profile, name: 'Kev', ...(options.trackRules ? { trackRules: true } : {}) } })
+  const ids = await seedJournal(ctx.app, [...sample, ...extra], { ...sampleConfig(), profile: { ...config.profile, name: 'Sam', ...(options.trackRules ? { trackRules: true } : {}) } })
   await openTrades(ctx.page)
   await expect(logRows(ctx.page).first()).toBeVisible()
   const [main, loss, third, flat, fromWords, assumed] = ids.slice(sample.length)
@@ -181,7 +181,7 @@ test('the page of a trade: every number equals the stored entry and the worked-o
   await openById(page, main)
   const data = (await storedEntry(app, main)).data
   const net = entryNet(data, { type: 'all' }, config)
-  expect(net.cents).toBe(124000)
+  expect(net.cents).toBe(46500)
 
   // The money, the mark, points and R.
   await expect(page.getByTestId('entry-net')).toHaveText(money(net.cents)!)
@@ -192,7 +192,7 @@ test('the page of a trade: every number equals the stored entry and the worked-o
   await expect(page.getByTestId('entry-r')).toHaveText(rText(realizedR(data)!))
   // Side, size, market; In and Out with their times and the time held; stop and target.
   await expect(page.getByTestId('trade-direction')).toHaveAttribute('aria-label', 'Side: Short')
-  await expect(page.getByTestId('trade-contracts')).toHaveText('8')
+  await expect(page.getByTestId('trade-contracts')).toHaveText('3')
   await expect(page.getByTestId('trade-instrument')).toHaveText('MES')
   await expect(page.getByTestId('trade-entryPrice')).toHaveText(price(data.entryPrice!))
   await expect(page.getByTestId('trade-entryMin')).toHaveText(clock(data.entryMin!))
@@ -220,15 +220,15 @@ test('the page of a trade: every number equals the stored entry and the worked-o
   await page.getByTestId('trade-targetPrice').click()
   const field = page.getByTestId('fact-field')
   await expect(field).toBeFocused()
-  await field.fill('7380.5')
+  await field.fill('6203.5')
   await page.keyboard.press('Enter')
-  await expect.poll(async () => (await storedEntry(app, main)).data.targetPrice).toBe(738050)
-  await expect(page.getByTestId('trade-targetPrice')).toHaveText('7380.50')
+  await expect.poll(async () => (await storedEntry(app, main)).data.targetPrice).toBe(620350)
+  await expect(page.getByTestId('trade-targetPrice')).toHaveText('6203.50')
   await expect(page.getByTestId('fact-field')).toHaveCount(0)
   await expect(page.getByTestId('trade-targetPrice')).toBeFocused()
   await page.keyboard.press('Control+z')
-  await expect.poll(async () => (await storedEntry(app, main)).data.targetPrice).toBe(738300)
-  await expect(page.getByTestId('trade-targetPrice')).toHaveText('7383.00')
+  await expect.poll(async () => (await storedEntry(app, main)).data.targetPrice).toBe(620600)
+  await expect(page.getByTestId('trade-targetPrice')).toHaveText('6206.00')
 
   // The money opens to each account; a net typed on one account changes the total, stored.
   await page.getByTestId('fact-legs-toggle').click()
@@ -236,8 +236,8 @@ test('the page of a trade: every number equals the stored entry and the worked-o
   const leg = page.locator('[data-testid="leg-row"][data-account="acct-ts-50k"]')
   await leg.getByTestId('leg-net').fill('200')
   await leg.getByTestId('leg-net').press('Enter')
-  await expect.poll(async () => entryNet((await storedEntry(app, main)).data, { type: 'all' }, config).cents).toBe(113000)
-  await expect(page.getByTestId('entry-net')).toHaveText(money(113000)!)
+  await expect.poll(async () => entryNet((await storedEntry(app, main)).data, { type: 'all' }, config).cents).toBe(54875)
+  await expect(page.getByTestId('entry-net')).toHaveText(money(54875)!)
   await page.getByTestId('fact-legs-toggle').click()
   await expect(page.getByTestId('legs-editor')).toHaveCount(0)
 
@@ -309,10 +309,10 @@ test('the star, by click and by S; the name, stored, and one Ctrl+Z takes it bac
   const name = page.getByTestId('trade-name')
   await expect(name).toHaveAttribute('placeholder', 'Name this trade')
   await name.click()
-  await page.keyboard.type('  silver bullet off the 9am sweep  ')
+  await page.keyboard.type('  silver bullet off the overnight sweep  ')
   await page.keyboard.press('Enter')
-  await expect.poll(async () => (await storedEntry(app, main)).data.label).toBe('silver bullet off the 9am sweep')
-  await expect(name).toHaveValue('silver bullet off the 9am sweep')
+  await expect.poll(async () => (await storedEntry(app, main)).data.label).toBe('silver bullet off the overnight sweep')
+  await expect(name).toHaveValue('silver bullet off the overnight sweep')
   await expect(star).toHaveAttribute('aria-pressed', 'true')
   // Changed again, then left: still one step.
   await name.fill('SB off the sweep')
@@ -601,7 +601,7 @@ test('going through the day by the keyboard alone: Enter saves and goes on, an e
   await expect(page.getByTestId('trade-position')).toHaveText('Going through the day · 1 of 3')
   expect(await shownId(page)).toBe(loss)
   // The same page under the words: its numbers are there.
-  await expect(walk.getByTestId('entry-net')).toHaveText(money(-40000)!)
+  await expect(walk.getByTestId('entry-net')).toHaveText(money(-15000)!)
 
   await page.keyboard.type('chased the long, no reason')
   await page.keyboard.press('Enter')

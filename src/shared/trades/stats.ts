@@ -6,6 +6,8 @@
  *   - every figure says how many it counted (`n`) and what it left out, with the reason;
  *   - a figure from under 10 is not a figure yet (`few`), from 10 to 29 it is `early`, and from
  *     30 on it is shown with its range; totals and counts are facts and always show;
+ *   - a rate (a share, like the win rate) has no early tier: under the app's one minimum of 30
+ *     (shared/sampleSize.ts, the same as q's) only its counts show, from 30 the rate and its range;
  *   - something he watched and did not take, a draft and a trashed entry are in none of them.
  *
  * Units: money in cents, R in hundredths, rates as a fraction from 0 to 1, the profit factor in
@@ -14,6 +16,7 @@
 import { isSaidOnly, legAccounts, legNet, inScope, markOf, planOf } from './math'
 import { TELLS, compareWhen, groupContext, groupEntries, groupKeysOf, isCounted, isLive, labelOf, netOf, tallyOf, togetherIds, togetherKeysOf, togetherLabel, tradeR, type QueryContext, type Tell } from './query'
 import type { AccountKind, Cents, DayKey, Dimension, Entry, Filter, R100 } from './types'
+import { MIN_SAMPLE } from '../sampleSize'
 
 // ---------------------------------------------------------------- tiers and ranges
 
@@ -22,6 +25,11 @@ export type Tier = 'few' | 'early' | 'ok'
 /** Under 10: counts only, "too few trades to say". 10 to 29: early. 30 or more: the value with its range. */
 export function tierOf(n: number): Tier {
   return n < 10 ? 'few' : n < 30 ? 'early' : 'ok'
+}
+
+/** A rate's tier: counts only under the one minimum (shared/sampleSize.ts), the rate with its range from it. */
+export function rateTierOf(n: number): Tier {
+  return n < MIN_SAMPLE ? 'few' : 'ok'
 }
 
 export type LeftOutReason =
@@ -159,10 +167,10 @@ function meanFigure(values: readonly number[], leftOut: LeftOut[]): Figure {
   return { value: whole(interval.mean), n: interval.n, tier: tierOf(interval.n), low: interval.low === null ? null : whole(interval.low), high: interval.high === null ? null : whole(interval.high), leftOut, fact: false }
 }
 
-/** A rate of k out of n as a figure with its Wilson range. */
+/** A rate of k out of n as a figure with its Wilson range; "7 of 12" stays counts (rateTierOf). */
 function rateFigure(k: number, n: number, leftOut: LeftOut[]): Figure {
   const range = wilson(k, n)
-  return { value: range ? k / n : null, n, tier: tierOf(n), low: range?.low ?? null, high: range?.high ?? null, leftOut, fact: false }
+  return { value: range ? k / n : null, n, tier: rateTierOf(n), low: range?.low ?? null, high: range?.high ?? null, leftOut, fact: false }
 }
 
 /** A total: a fact with no range. Null while nothing has been added to it. */
@@ -653,7 +661,7 @@ export interface ProcessBox {
   label: string
   count: number
   ids: string[]
-  /** The box holds 10 or more: until then it shows its count and nothing else. */
+  /** The box holds 10 or more and the four hold the one minimum (30): until then it shows its count and nothing else. */
   enough: boolean
   /** Its share of the entries in the four boxes, once it holds enough. */
   share: number | null
@@ -698,7 +706,8 @@ export function processMatrix(entries: readonly Entry[], ctx: QueryContext): Pro
   const n = BOX_KEYS.reduce((sum, key) => sum + ids[key].length, 0)
   const boxes = BOX_KEYS.map((key): ProcessBox => {
     const count = ids[key].length
-    const enough = count >= BOX_NEEDS
+    // A share of the four boxes is a rate: it needs the one minimum in all four, as well as 10 of its own.
+    const enough = count >= BOX_NEEDS && n >= MIN_SAMPLE
     return { key, label: BOX_LABELS[key], count, ids: ids[key], enough, share: enough ? count / n : null }
   })
   return { boxes, n, leftOut: reasons(['unanswered', unanswered], ['breakeven', breakeven], ['no-result', noResult]) }

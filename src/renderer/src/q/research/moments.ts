@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { allEntries } from '../../trades/select'
 import { getTrades } from '../../trades/store'
+import { appNow } from '../../state/store'
 import { commit, readAll, readOne, type Store } from './db'
 import { buildDecision, movedMoments, reconcileMoments, type Moment } from './decisions'
 export type { Moment } from './decisions'
@@ -26,23 +27,27 @@ export const useMoments = () => store((s) => s.visible)
 export const useMomentError = () => store((s) => s.error)
 export const readMoments = () => store.getState().visible
 export const readMomentImage = (id: string) => readOne<string>('frames', id)
+/** Saves a bookmark with the time it was written, next to the moment it is about. */
 export async function writeMoment(input: Omit<Moment, 'id'>, image?: string): Promise<Moment> {
+  const writtenAt = input.writtenAt ?? appNow()
   await loadMoments()
   const id = crypto.randomUUID()
-  if (!Number.isFinite(input.at) || !input.text.trim() || input.text.length > 12000)
+  if (!Number.isFinite(input.at) || !Number.isFinite(writtenAt) || !input.text.trim() || input.text.length > 12000)
     throw new Error('Check this bookmark and try again.')
   if (image && (!/^data:image\/(jpeg|png|webp);base64,/.test(image) || image.length > 9000000))
     throw new Error('The bookmark image is too large.')
-  const item: Moment = { ...input, id, image: !!image }
+  const item: Moment = { ...input, writtenAt, id, image: !!image }
   await commit(['ideas', id, item], ['frames', id, image])
   rebuild([...store.getState().raw, item].sort((a, b) => a.at - b.at))
   return item
 }
 export async function logDecision(kind: Moment['kind'], text: string, at: number, entryId?: string) {
+  // His words arrived now. The chart frame below can take a moment; the receipt is when he spoke.
+  const writtenAt = appNow()
   await loadMoments()
   const item = buildDecision(kind, text, at, store.getState().raw, crypto.randomUUID())
   const image = await import('../tape/TapeWatch').then((t) => t.captureTapeFrame()).catch(() => undefined)
-  const input = entryId ? { ...item, group: undefined, entryId } : item
+  const input = { ...(entryId ? { ...item, group: undefined, entryId } : item), writtenAt }
   if (image) {
     try {
       return await writeMoment({ ...input, imageAt: Date.now() }, image)

@@ -10,6 +10,7 @@ import { useAllEntries, useConfig } from '../../trades/select'
 import { useTrades } from '../../trades/store'
 import { money, price, r, tradeTitle } from '../../trades/format'
 import { readMomentImage, useMoments, loadMoments, useMomentError } from '../research/moments'
+import { receiptText } from '../research/decisions'
 import { refresh, useTape, withProblem } from './controller'
 import { approveCleanup, cancelCleanup, useCleanups } from './cleanup'
 import { Recorder } from './Recorder'
@@ -446,6 +447,7 @@ function Library({
                   <b>{title(c)}</b>
                   <small>{clock(timestamp(c), zone, true)}</small>
                   {lane === 'moments' && <small>{c.marks[0]?.text}</small>}
+                  {lane === 'moments' && c.marks[0] && <small>{receiptText(c.marks[0])}</small>}
                 </span>
                 <ChevronRight size={15} />
               </button>

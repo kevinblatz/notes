@@ -514,22 +514,22 @@ describe('a trade he typed himself', () => {
   it('takes a trade whose In (and Out, when he gave one) is the file’s to the tick for that trade, before any time rule', () => {
     // Three shorts within five minutes, as he trades them; his were made from his words, one with no time.
     const shorts = [
-      fill(at(18, 9), 'sell', 8, 7406.25), fill(at(18, 58), 'buy', 8, 7404.5),
-      fill(at(19, 33), 'sell', 8, 7403.25), fill(at(20, 2), 'buy', 8, 7407.25),
-      fill(at(21, 3), 'sell', 8, 7402), fill(at(23, 12), 'buy', 8, 7405)
+      fill(at(27, 14), 'sell', 6, 7191.25), fill(at(28, 1), 'buy', 6, 7189.75),
+      fill(at(28, 40), 'sell', 6, 7188.5), fill(at(29, 12), 'buy', 6, 7191.75),
+      fill(at(30, 5), 'sell', 6, 7187), fill(at(32, 26), 'buy', 6, 7190.25)
     ]
-    const words = (patch: Partial<EntryData>): Entry => typed({ direction: 'short', contracts: 8, ...patch })
-    const scalp = words({ entryMin: null, entryPrice: 740625, exitPrice: 740450, rawText: 'the scalp' })
-    const second = words({ entryMin: 9 * 60 + 49, exitMin: 9 * 60 + 50, entryPrice: 740325, exitPrice: 740725, rawText: 'the second' })
-    const third = words({ entryMin: 9 * 60 + 51, exitMin: 9 * 60 + 53, entryPrice: 740200, exitPrice: 740500, rawText: 'the third' })
+    const words = (patch: Partial<EntryData>): Entry => typed({ direction: 'short', contracts: 6, ...patch })
+    const scalp = words({ entryMin: null, entryPrice: 719125, exitPrice: 718975, rawText: 'the scalp' })
+    const second = words({ entryMin: 9 * 60 + 58, exitMin: 9 * 60 + 59, entryPrice: 718850, exitPrice: 719175, rawText: 'the second' })
+    const third = words({ entryMin: 10 * 60, exitMin: 10 * 60 + 2, entryPrice: 718700, exitPrice: 719025, rawText: 'the third' })
     const plan = planImport([file(shorts)], { entries: [third, scalp, second], config: made }, options())
     expect(plan.entries.map((e) => [e.action, e.data.rawText])).toEqual([['fills', 'the scalp'], ['fills', 'the second'], ['fills', 'the third']])
     expect(plan.warnings).toEqual([])
     // His time a minute off, the price his: still that trade.
-    const off = planImport([file(shorts)], { entries: [words({ entryMin: 9 * 60 + 50, entryPrice: 740325, rawText: 'off' })], config: made }, options())
+    const off = planImport([file(shorts)], { entries: [words({ entryMin: 9 * 60 + 59, entryPrice: 718850, rawText: 'off' })], config: made }, options())
     expect(off.entries.map((e) => [e.action, e.data.rawText])).toEqual([['new', ''], ['fills', 'off'], ['new', '']])
-    // An Out that is not the file's: no price match; then the nearest minute (9:51 to 9:51).
-    const out = planImport([file(shorts)], { entries: [words({ entryMin: 9 * 60 + 51, entryPrice: 740200, exitPrice: 739900, rawText: 'out' })], config: made }, options())
+    // An Out that is not the file's: no price match; then the nearest minute (10:00 to 10:00).
+    const out = planImport([file(shorts)], { entries: [words({ entryMin: 10 * 60, entryPrice: 718700, exitPrice: 718400, rawText: 'out' })], config: made }, options())
     expect(out.entries.map((e) => e.action)).toEqual(['new', 'new', 'fills'])
   })
 
@@ -647,7 +647,7 @@ describe('a trade he typed himself', () => {
   it('gives a trade of that day the file does not hold, on accounts it had only by default, the accounts the file brings', () => {
     const solo = config()
     // Made from his words when an old run was split: In and Out his, the run's account by default, no size on it.
-    const earlier = typed({ entryMin: 9 * 60 + 20, entryPrice: 736575, exitPrice: 737450, direction: 'short', contracts: 8, legs: [leg('l1', 'acct-own', { origin: { from: 'default' } })] })
+    const earlier = typed({ entryMin: 9 * 60 + 18, entryPrice: 736325, exitPrice: 737050, direction: 'short', contracts: 8, legs: [leg('l1', 'acct-own', { origin: { from: 'default' } })] })
     const bare = typed({ entryMin: 9 * 60 + 22, entryPrice: 736500, exitPrice: 736600, direction: 'short', contracts: 8, legs: [] })
     const his = typed({ entryMin: 9 * 60 + 24, entryPrice: 736000, exitPrice: 736100, direction: 'short', contracts: 8, legs: [leg('l2', 'acct-ts-1', { netCents: 5000, netFrom: 'typed' })] })
     const two = [...day(A1), ...day(A2)]

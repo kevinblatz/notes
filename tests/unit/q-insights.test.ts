@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { newEntryData } from '@shared/trades/reader/apply'
 import type { Entry, EntryData, Leg } from '@shared/trades/types'
-import { analyze, cuesOf, findMatches, indexJournal, reportEvidence, type Journal } from '../../src/renderer/src/q/insights/model'
+import {
+  analyze,
+  cuesOf,
+  findMatches,
+  heldOutHour,
+  indexJournal,
+  mostOften,
+  reportEvidence,
+  type Journal
+} from '../../src/renderer/src/q/insights/model'
 
 const now = Date.parse('2026-12-10T19:00Z')
 const day = '2026-12-10'
@@ -36,7 +45,12 @@ function trade(minute: number, cents: number | null, patch: Partial<EntryData> =
   return { id: data.day + '-' + minute, revision: 1, createdAt: now, updatedAt: now, deletedAt: null, data }
 }
 const entries = (rows: Entry[]): Journal => indexJournal(rows, config, day, now)
-const bucket = (hour: number, n: number, cents: number) => Array.from({ length: n }, (_, i) => trade(hour * 60 + i * 3, cents))
+const bucket = (hour: number, n: number, cents: number) => Array.from({ length: n }, (_, i) => trade(hour * 60 + i * 2, cents))
+/** One past day: per hour, `count` trades of `cents` each. */
+const session = (date: string, plan: [hour: number, count: number, cents: number][]) =>
+  plan.flatMap(([hour, count, cents]) => Array.from({ length: count }, (_, i) => trade(hour * 60 + i * 2, cents, { day: date })))
+/** n past days from Oct 1, all before today. */
+const pastDays = (n: number) => Array.from({ length: n }, (_, i) => new Date(Date.UTC(2026, 9, 1 + i)).toISOString().slice(0, 10))
 
 describe('Q reads only scored trade ideas', () => {
   it('counts a copied idea once, ignores a missed copy and does not subtract fees twice', () => {
@@ -84,16 +98,62 @@ describe('Q reads only scored trade ideas', () => {
     expect(analyze(j).hours).toEqual([])
     expect(j.rows[0]?.r).toBeNull()
   })
-  it('uses measured results per clock hour and no reminder before the threshold', () => {
-    const j = entries([...bucket(9, 10, 566), ...bucket(10, 10, 211), ...bucket(11, 9, 10000)])
+  it('compares clock hours only once each has the shared minimum of measured results', () => {
+    const j = entries([...bucket(9, 30, 566), ...bucket(10, 30, 211), ...bucket(11, 29, 10000)])
     const e = reportEvidence(j, 'Which time is most profitable?')
-    expect(e.bestHour).toBe('09:00')
     expect(e.answer).toContain('09:00')
     expect(e.answer).toContain('10:00')
     expect(e.answer).not.toContain('11:00')
-    expect(reportEvidence(entries([...bucket(9, 10, 566), ...bucket(11, 9, 10000)]), '').bestHour).toBeNull()
-    expect(reportEvidence(entries([...bucket(9, 10, 311), ...bucket(11, 10, 311)]), '').bestHour).toBeNull()
-    expect(reportEvidence(entries([...bucket(9, 10, -500), ...bucket(11, 10, -300)]), '').bestHour).toBeNull()
+    // One day of trades is never a reminder: nothing is held out to test it.
+    expect(e.bestHour).toBeNull()
+    const few = reportEvidence(entries([...bucket(9, 29, 566), ...bucket(10, 29, 211)]), 'Which time is most profitable?')
+    expect(few.answer).toContain('I can compare two hours once each has 30 results.')
+    expect(few.answer).not.toContain('Your best average')
+    expect(reportEvidence(entries([...bucket(9, 30, 311), ...bucket(11, 30, 311)]), '').bestHour).toBeNull()
+    expect(reportEvidence(entries([...bucket(9, 30, -500), ...bucket(11, 30, -300)]), '').bestHour).toBeNull()
+  })
+  it('reminds of a best hour only when it led on older days and held up on the latest 30% of days', () => {
+    const days = pastDays(40)
+    // 40 past days: the first 28 teach, the latest 12 test. Three trades an hour a day.
+    const build = (test: { nine: number; other: number; count?: number }) =>
+      entries(
+        days.flatMap((date, i) =>
+          i < 28
+            ? session(date, [
+                [9, 3, 5000],
+                [10, 3, -1000],
+                [11, 3, 500]
+              ])
+            : session(date, [
+                [9, test.count ?? 3, test.nine],
+                [10, 3, test.other],
+                [11, 3, test.other]
+              ])
+        )
+      )
+    const held = build({ nine: 4000, other: 100 })
+    const hour = heldOutHour(held)!
+    expect(hour).toMatchObject({
+      label: '09:00',
+      split: days[28],
+      learned: { mean: 5000, measured: 84 },
+      held: { mean: 4000, measured: 36 },
+      rest: { mean: 100, measured: 72 }
+    })
+    const e = reportEvidence(held, '')
+    expect(e.bestHour).toBe('09:00')
+    expect(e.bestHourNote).toContain('Before ' + days[28] + ' it had your best average, +$50 net across 84 trades.')
+    expect(e.bestHourNote).toContain('held: +$40 net across 36, against +$1 net across 72 in your other hours. No forecast.')
+    // Led on older days but not on the held-out ones: no reminder.
+    expect(heldOutHour(build({ nine: -200, other: 100 }))).toBeNull()
+    expect(heldOutHour(build({ nine: 50, other: 100 }))).toBeNull()
+    expect(reportEvidence(build({ nine: -200, other: 100 }), '').bestHour).toBeNull()
+    // Too few held-out trades in that hour: 24 of 30.
+    expect(heldOutHour(build({ nine: 4000, other: 100, count: 2 }))).toBeNull()
+    // Today's trades are in neither set.
+    const today = entries(bucket(9, 40, -90000))
+    expect(today.rows.every((r) => r.day === day)).toBe(true)
+    expect(heldOutHour({ ...held, rows: [...held.rows, ...today.rows] })).toEqual(hour)
   })
   it('shows only R when the journal hides dollar figures, omitting account ids and notes', () => {
     const cfg = structuredClone(config)
@@ -233,14 +293,41 @@ describe('Q timeframes and journal outcomes', () => {
     expect(m.cues).toEqual(['MES', 'long', '5m', 'IFVG'])
     expect(m.figures.total).toEqual(50)
   })
-  it('reports win rate over known outcomes including flat, with a small-sample warning', () => {
+  it('reports wins over known outcomes including flat, and withholds the rate below the shared minimum', () => {
     const report = reportEvidence(entries([trade(580, 110), trade(600, 0), trade(615, -133)]), 'What is my win rate?')
-    expect(report.answer).toContain('33.3%')
+    expect(report.answer).toContain('You won 1 of 3 trades with results. That includes flat trades.')
+    expect(report.answer).toContain('Win rate: not enough yet: 3 of 30.')
     expect(report.answer).toContain('Too early to call it a pattern.')
+    expect(report.answer).not.toMatch(/\d%/)
+    // Thirty results: the rate shows, with its 95% range.
+    const thirty = Array.from({ length: 30 }, (_, i) => trade(500 + i * 2, i < 12 ? 100 : -100))
+    const rate = reportEvidence(entries(thirty), 'What is my win rate?').answer
+    expect(rate).toContain('You won 12 of 30 trades with results.')
+    expect(rate).toContain('Win rate: 40%, range 24–58%.')
+    expect(rate).not.toContain('Too early')
   })
 })
 
 describe('Comparisons stay independent', () => {
+  it('says "most often" only for a strict lead of two trades or more, never for a tie or one trade', () => {
+    const tagged = (minute: number, ...ids: string[]) => trade(minute, -100, { day: '2026-12-08', mistakes: ids.map((id) => ({ id })) })
+    const recap = (rows: Entry[]) => reportEvidence(entries(rows), 'give me a recap').answer
+    // One chase and one revenge trade: a 1-1 tie is no ranking, and one trade ranks nothing.
+    const tie = recap([tagged(570, 'chased'), tagged(580, 'revenge')])
+    expect(tie).not.toContain('most often')
+    expect(tie).toContain('Chased (1 trade')
+    expect(tie).toContain('Revenge trade (1 trade')
+    expect(tie).toContain('No single mistake leads.')
+    const one = recap([tagged(570, 'chased')])
+    expect(one).not.toContain('most often')
+    expect(one).toContain('You flagged Chased (1 trade')
+    expect(one).not.toContain('No single mistake leads.')
+    // Two chases against one revenge trade: that is a lead, said with its counts.
+    expect(recap([tagged(570, 'chased'), tagged(580, 'chased'), tagged(590, 'revenge')])).toContain('You flagged Chased (2 trades')
+    expect(recap([tagged(570, 'chased'), tagged(580, 'chased'), tagged(590, 'revenge')])).toContain('most often')
+    const rows = analyze(entries([tagged(570, 'chased'), tagged(580, 'chased'), tagged(590, 'revenge'), tagged(600, 'revenge')])).mistakes
+    expect(mostOften(rows)).toBeUndefined()
+  })
   it('does not attribute a timeframe belonging to a separate tag', () => {
     const j = entries([
       trade(500, 33, {

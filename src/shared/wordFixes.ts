@@ -126,7 +126,7 @@ export const LOSE_AFTER: ReadonlySet<string> = new Set([
 
 /**
  * "its" is "it's" before these: words that can never follow the possessive "its" ("its not the
- * setup", "its been a week", "its just the god candles", "its a good day").
+ * setup", "its been a week", "its just the fast wicks", "its a good day").
  */
 export const ITS_BEFORE: ReadonlySet<string> = new Set([
   'not', 'been', 'gonna', 'going', 'a', 'an', 'the', 'ok', 'okay', 'fine', 'just', 'over', 'so', 'too', 'really', 'very', 'still', 'always',

@@ -17,7 +17,7 @@ export function chartTime(t: number, offsetMin: number): string {
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`
 }
 
-/** What the fit says: "7,352 to 7,420 · 8:15 to 11:00 · chart clock UTC−6". */
+/** What the fit says: "7,132 to 7,200 · 8:15 to 11:00 · chart clock UTC−6". */
 export function fitLine(fit: ChartFit): string {
   const low = Math.round(priceOf(fit, fit.plot.y1) / 100)
   const high = Math.round(priceOf(fit, fit.plot.y0) / 100)

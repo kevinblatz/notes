@@ -19,7 +19,7 @@ import { readerContext } from '@shared/trades/reader/context'
 import { MISSED_KEY, readEntry } from '@shared/trades/reader/read'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import { planQuickReading, planReading, takenAfterAll, tookIt } from '../../../src/renderer/src/trades/box/reading'
-import { CORPUS, REAL_NOTE } from './corpus'
+import { CORPUS, SAMPLE_NOTE } from './corpus'
 import { journal } from './fixtures'
 import { speller } from './harness'
 
@@ -168,11 +168,11 @@ describe('the quick box keeps a setup he did not take as a missed setup', () => 
     }
   })
 
-  it('reads every line of a trade of his exactly as before, the corpus and the real note included', () => {
+  it('reads every line of a trade of his exactly as before, the corpus and the sample day note included', () => {
     // The corpus paragraphs that are all about a trade not taken ("didnt trade today", "saw a short on es at 6120 at
     // 10:05 but passed on it"), named here: what the reader decides is never what decides which are left out.
     const KEPT = ['T7', 'T14', 'T16', 'T24', 'T44', 'T48', 'H3', 'V13', 'V17', 'V19', 'N4', 'N12', 'M10', 'Q16', 'F5', 'F6', 'F7', 'F8']
-    const texts = [...TRADE_LINES.map((text) => ({ id: null, text })), { id: null, text: REAL_NOTE }, ...CORPUS.map((item) => ({ id: item.name.split(' ')[0]!, text: item.text }))]
+    const texts = [...TRADE_LINES.map((text) => ({ id: null, text })), { id: null, text: SAMPLE_NOTE }, ...CORPUS.map((item) => ({ id: item.name.split(' ')[0]!, text: item.text }))]
     const kept: string[] = []
     let compared = 0
     for (const { id, text } of texts) {

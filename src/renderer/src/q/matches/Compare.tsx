@@ -3,7 +3,8 @@ import { ArrowUpRight, ChevronLeft, ChevronRight, CirclePlay, Expand, X } from '
 import { CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, createChart, type UTCTimestamp } from 'lightweight-charts'
 import { intervalLabel, spanLabel, stamp as date, wall } from './context'
 import { rowResult, valueText } from '../insights/model'
-import { describe, extraContext, keyOf, type Match, type Picture, type Setup } from './model'
+import { describe, extraContext, keyOf, limit, type Match, type Picture, type Setup } from './model'
+import { MIN_SAMPLE, countOf } from '../sample'
 import { pictureUrl } from './imageCache'
 import type { Report } from './search'
 import { contextBars, type History } from './structure'
@@ -339,7 +340,8 @@ export default function Compare({
   const [filter, set] = useState<Filter>('all')
   const [selected, select] = useState(0)
   const { matches, unit, series } = report
-  const list = matches.filter((m) => filter === 'all' || m.row.outcome === filter)
+  // The figures below read every close match; the list to browse is the closest `limit` of them.
+  const list = matches.filter((m) => filter === 'all' || m.row.outcome === filter).slice(0, limit)
   const match = list[selected]!
   const context = extraContext(matches, report.query)
   const { win, r, median, hour, mistakes, recurrent, adverseN } = describe(matches, series)
@@ -351,10 +353,8 @@ export default function Compare({
           <small>Close matches</small>
         </span>
         <span>
-          <b>{win}</b>
-          <small>
-            Wins · {r.wins} of {r.known}
-          </small>
+          <b>{r.known ? countOf(r.wins, r.known) : '—'}</b>
+          <small>Wins · {win}</small>
         </span>
         <span>
           <b>{valueText(r.mean, 'r')}</b>
@@ -368,7 +368,8 @@ export default function Compare({
       <p className="qm-soft">
         {r.wins} won · {r.losses} lost · {r.known - r.wins - r.losses} flat
         {r.known !== matches.length ? ' · ' + (matches.length - r.known) + ' unknown' : ''}.{' '}
-        {r.known < 10 ? 'Small sample. Treat these as examples.' : 'This history does not predict your next trade.'}
+        {r.known < MIN_SAMPLE ? 'Small sample. Treat these as examples.' : 'This history does not predict your next trade.'}
+        {matches.length > limit ? ' The closest ' + limit + ' are listed below; the figures count all ' + matches.length + '.' : ''}
       </p>
       {(hour || mistakes || recurrent || context) && (
         <div className="qm-insight">

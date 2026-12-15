@@ -139,7 +139,7 @@ function HandFitPanel({ day, shot, size, onClose }: HandFitProps & { size: { wid
               <input
                 className="hf-input num"
                 inputMode="decimal"
-                placeholder={index === 0 ? '7420.00' : '7380.00'}
+                placeholder={index === 0 ? '7200.00' : '7160.00'}
                 value={prices[index]}
                 aria-label={`Price at line ${index + 1}`}
                 aria-invalid={prices[index].trim() !== '' && readPrice(prices[index]) === null}
