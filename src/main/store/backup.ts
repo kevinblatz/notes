@@ -23,6 +23,7 @@ import yazl from 'yazl'
 import { z } from 'zod'
 import { collectAttachmentIds, IMAGE_NODE, sanitizeDoc, sanitizeTags, sanitizeTitle } from '@shared/content'
 import { normalizeLayout } from '@shared/layout'
+import { newerQMark, qMarkOf, setQ, type QMark } from '@shared/qSwitch'
 import { entryAttachmentIds, sanitizeEntryData, sanitizeJournalConfig } from '@shared/trades/sanitize'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import type { BoardLayout, ImportMode, ImportResult, RichDoc, RichNode } from '@shared/types'
@@ -533,10 +534,15 @@ export interface ImportOptions {
  * Apply an inspected backup.
  *
  * merge    Adds the backup's notes to the current collection. A note whose ID already exists
- *          is left exactly as it is; if the backup's version of it has different writing, that
- *          version is added as a separate copy. Nothing existing is changed or removed, and
- *          preferences are untouched. Added notes go to the bottom of the board in the
- *          backup's order, keeping their side-by-side pairs.
+ *          keeps its writing; if the backup's version of it has different writing, that
+ *          version is added as a separate copy. Nothing existing is removed, and preferences
+ *          are untouched. Added notes go to the bottom of the board in the backup's order,
+ *          keeping their side-by-side pairs.
+ *          The q switch (shared/qSwitch.ts) is his choice for the note, not part of its
+ *          writing: when the note is both here and in the backup, his later setting of the two
+ *          holds for the note here and for the copy, if one comes in. "Off" on Monday's log
+ *          here keeps an older copy of it off; "off" set later in the backup turns the note
+ *          here off. Neither set: each follows its heading, as before.
  *          Journal entries follow the same rule: an unknown one is added, an identical one is
  *          skipped, one that differs comes in as a copy under a new id. The journal's lists
  *          gain the backup's items they did not have; the profile and the tab's arrangement
@@ -560,6 +566,8 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
   // 1. Decide which notes come in, and under which IDs.
   const noteIdMap = new Map<string, string>()
   const incoming: BackupNote[] = []
+  // Notes here whose q switch the merge changes: his later setting came from the backup.
+  const switches = new Map<string, QMark>()
   if (mode === 'replace') {
     incoming.push(...reader.notes)
   } else {
@@ -567,12 +575,18 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
       const existing = db.getNote(note.id)
       if (!existing) {
         incoming.push(note)
-      } else if (sameWriting(existing, note)) {
+        continue
+      }
+      // His later q setting of the two holds for the note here and for any copy of it.
+      const here = qMarkOf(existing)
+      const mark = newerQMark(here, qMarkOf(note))
+      if (mark && (mark.on !== here?.on || mark.at !== here.at)) switches.set(existing.id, mark)
+      if (sameWriting(existing, note)) {
         result.skipped++
       } else {
         const copyId = randomUUID()
         noteIdMap.set(note.id, copyId)
-        incoming.push({ ...note, id: copyId })
+        incoming.push({ ...note, id: copyId, extra: mark ? setQ(note, mark.on, mark.at) : note.extra })
         result.copied++
       }
     }
@@ -659,6 +673,7 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
       for (const note of incoming) {
         db.insertImportedNote({ ...note, content: remapAttachments(note.content, attachmentIdMap) })
       }
+      for (const [id, mark] of switches) db.setNoteQ(id, mark)
       for (const entry of incomingEntries) {
         db.insertImportedEntry({ ...entry, data: remapEntryData(entry.data, attachmentIdMap, noteIdMap) })
       }

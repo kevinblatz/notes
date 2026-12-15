@@ -114,6 +114,15 @@ The helper uses the following estimates for a fresh installation on Windows 10 2
 
 Setup checks the model drive, including a custom `OLLAMA_MODELS` location. A new Ollama installation also needs 8 GiB free on the Windows profile drive. With Ollama installed, setup checks for 7 GiB free for a missing 4B model or 2 GiB for 1B. If neither fits, close heavy apps or free space and rerun setup. Check model claims against your chart and journal.
 
+## Which notes Q reads: the q switch
+
+Every open note has a small switch marked **q** at its top. On, the line beside it says *q keeps this note in its logs*: the note is part of Q's logs and your track record. Off, it says *q leaves this note alone*: Q reads nothing of it.
+
+- **Until you flip it, a note picks for itself.** Session logs are on. A note headed like a trading day is on: it starts with the day and then *trade*, *trades*, *trading*, *session* or *journal* (*3/9 Trade notes*, *12-14 trades*, *Monday trades*), or with that word and then the day (*Trades 12/14*, *Journal: Fri*); market, session and news words may come first (*FOMC Dec 18 trading notes*). Everything else is off: study and rule notes (*Order block lecture notes*, *Sunday open trading rules*), numbers that are a size, a part or a time (*Take 1/2 off at first target*, *9/21 EMA trading strategy*, *10-11 AM*), and a weekday inside an idea (*Monday range as a trading filter*, *Mon-Fri trading routine*). Words after a break are an aside once the day and its trading word lead: *12/14 trades + lecture recap* is on. The heading is the title; with no title, the first line; with no words, the first picture caption, as the board names the note.
+- **Your choice stays.** Renaming the note does not change it. It is saved with the note, so it survives a restart, a backup and a restore. When a merge restore finds a note both here and in the backup, your later choice of the two holds for the note and for any older copy it brings in. Flipping it never changes your words and is not an edit. The board's note menu has the same switch: **Keep in q’s logs**.
+- **Off means off.** A session log you switch off leaves that day's page in Trades and the links of that day's trades, and comes back the moment you switch it on. Nothing Q keeps is made from a note behind your back, so there is nothing left to clean up.
+- **Your own acts still work on any note:** opening it, copying it into **Memory → Choose from Notes**, linking it to a trade, and **Log as a trade**.
+
 ## Privacy and backups
 
 Lab decisions, chart frames, check-ins, saved prices and video use separate storage. Back up the recording folder and original linked videos separately. Follow the [Lab backup steps](LAB.md#data-and-backup).
@@ -129,5 +138,7 @@ Use Windows x64 with Node.js 22 or newer, Go 1.23 or newer and `curl.exe`. From 
 [`q-prepare.cjs`](../scripts/q-prepare.cjs) tests and builds the Go setup helper. [`q-dictation.cjs`](../scripts/q-dictation.cjs) verifies SHA-256 hashes for the whisper.cpp 1.9.2 Windows CPU binaries and the roughly 190 MB `ggml-small.en-q5_1.bin` model. Keep generated files under `resources/q-local` and `resources/q-dictation` out of source control.
 
 In `tools/q-local`, run `go test ./...` for helper tests or `go run . --check` on Windows for a hardware recommendation without installing software or changing provider settings. The regular setup helper targets the packaged app’s profile. Development uses a separate profile.
+
+**One rule decides which notes Q may read:** `qReads(note)` in [`src/shared/qSwitch.ts`](../src/shared/qSwitch.ts), with `qDefault` for a note that was never switched and `qNotes` to take only the notes Q may read. Every path that reads a note's words or pictures on its own asks it. [`tests/unit/q-switch-gates.test.ts`](../tests/unit/q-switch-gates.test.ts) reads every source file in `src` and fails when a new one reads notes without it: the gated readers, the user's own acts, the notes app itself and things merely called "notes" are each named there with the reason. A file of Q's own is never filed as the notes app.
 
 **The OpenAI code path is a developer setting, off by default.** Q never offers, configures, calls or asks a key for OpenAI unless the app was started with the environment variable `TRADING_NOTES_Q_OPENAI=1` (`Q_CLOUD_SETTING` in [`src/shared/qAi.ts`](../src/shared/qAi.ts)). Nothing in the app turns it on. While it is off, an engine saved as OpenAI earlier reads as Built-in, and the five OpenAI voice previews are not listed. The setting exists only so the code and its tests stay checkable; it is not for daily use.

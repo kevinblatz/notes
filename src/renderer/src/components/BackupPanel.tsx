@@ -130,8 +130,8 @@ export function BackupPanel() {
                   <span className="setting-help">
                     Keeps everything you have now ({plural(preview.currentNoteCount, 'note')}). Notes from the backup are added at the bottom of the board.
                     {preview.overlappingNotes > 0
-                      ? ` ${plural(preview.overlappingNotes, 'note')} in the backup already ${preview.overlappingNotes === 1 ? 'exists' : 'exist'} here: identical ones are skipped, and where the wording differs the backup's version is added as a separate copy. Nothing is overwritten.`
-                      : ' Nothing is overwritten.'}
+                      ? ` ${plural(preview.overlappingNotes, 'note')} in the backup already ${preview.overlappingNotes === 1 ? 'exists' : 'exist'} here: identical ones are skipped, and where the wording differs the backup's version is added as a separate copy. Nothing you wrote is overwritten; a note's q switch keeps whichever setting you chose last.`
+                      : ' Nothing you wrote is overwritten.'}
                     {preview.entryCount + preview.trashedEntryCount > 0 ? ' Journal entries are added the same way, and your own journal setup stays as it is.' : ''}
                   </span>
                 </span>
