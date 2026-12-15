@@ -8,6 +8,9 @@
  *   planQuickReading   the same for the quick box, which has no "Not sure" row: words of a setup
  *                 he saw and did not take are kept as that, in the fill (never as a trade).
  *   takenAfterAll "I took it": a setup kept as not taken is a trade after all.
+ *   takenAndRead  the same on the quick box's line, his words read as that trade in the same step.
+ *   tookIt        "I took it" chosen on the trade page: the not-taken reading turned down, whatever
+ *                 the flag says now.
  *   offersOf      the "Not sure" row of an entry as it stands now (the same reading, nothing changed).
  *   takeOffer / dropOffer   what taking or dropping one "Not sure" chip does to the entry.
  *   wordPieces    the paragraph cut at the edges of the words behind each filled value, so the
@@ -18,7 +21,7 @@
  */
 import type { Speller } from '@shared/spelling'
 import { journalClock } from '@shared/trades/time'
-import { type ApplyOptions, applySuggestions, chooseAlternative, dismissSuggestion, hasTradeFacts, provenanceOf, readInto, type ReadResult, setByHand, takeBack, withdrawKeys } from '@shared/trades/reader/apply'
+import { type ApplyOptions, applySuggestions, chooseAlternative, contextFor, dismissSuggestion, hasTradeFacts, provenanceOf, readInto, type ReadResult, setByHand, takeBack, withdrawKeys } from '@shared/trades/reader/apply'
 import { readerContext } from '@shared/trades/reader/context'
 import { MISSED_KEY, readEntry, reconcile, type ReaderContext, type Suggestion } from '@shared/trades/reader/read'
 import type { Entry, EntryData, JournalConfig, ScalarField, Span } from '@shared/trades/types'
@@ -203,16 +206,41 @@ function readQuick(data: EntryData, context: ReaderContext, config: JournalConfi
   return { ...result, data: next, filled: [...result.filled, missed], ask: result.ask.filter((suggestion) => suggestion !== missed) }
 }
 
+/** The not-taken reading, turned down by "I took it". */
+const NOT_TAKEN_READING: Suggestion = { key: MISSED_KEY, field: 'missed', value: true, label: '', confidence: 'medium', spans: [], why: 'hand' }
+
 /**
  * "I took it" on the quick box's line: what was kept as a setup he did not take was a trade after
  * all. It is a trade from his words again, and the reading is turned down for good: it is never
- * filled or offered again on this entry, and an import takes the words for a trade's.
+ * filled or offered again on this entry, and an import takes the words for a trade's. The next
+ * reading of the words reads them as his trade's (reader/apply.ts `contextFor`).
  */
 export function takenAfterAll(data: EntryData, config: JournalConfig, options?: ApplyOptions): EntryData {
   if (!data.missed) return data
   const origin = data.origins.missed
   const next = origin?.from === 'words' ? takeBack(data, origin.key, config, options) : setByHand(data, 'missed', false, config, options)
-  return next.reader.dismissed.includes(MISSED_KEY) ? next : dismissSuggestion(next, { key: MISSED_KEY, field: 'missed', value: true, label: '', confidence: 'medium', spans: [], why: 'hand' })
+  return next.reader.dismissed.includes(MISSED_KEY) ? next : dismissSuggestion(next, NOT_TAKEN_READING)
+}
+
+/**
+ * "I took it" on the quick box's line, and the reading it allows at once: in the same step, his
+ * words are read as the trade they tell ("missed the MES long at 6915.50": MES, long, 6915.50),
+ * as Enter would read them again. Nothing changes on an entry not kept as missed.
+ */
+export function takenAndRead(entry: Pick<Entry, 'id' | 'data'>, config: JournalConfig, entries: readonly Entry[], speller: Speller | null, options?: ApplyOptions): EntryData {
+  const took = takenAfterAll(entry.data, config, options)
+  return took === entry.data ? took : planQuickReading({ id: entry.id, data: took }, config, entries, speller, options).data
+}
+
+/**
+ * "I took it" chosen on the trade page (the "Taken or not" menu, or the bar's "Didn’t take it"
+ * turned off): always his answer, whatever the flag says now. The not-taken reading is turned down
+ * for good, so an entry saved before the quick box kept such words ("missed the short off the eqh
+ * sweep, didnt take it", saved as a trade) is given its trade by an import too.
+ */
+export function tookIt(data: EntryData, config: JournalConfig, options?: ApplyOptions): EntryData {
+  const next = takenAfterAll(data, config, options)
+  return next.reader.dismissed.includes(MISSED_KEY) ? next : dismissSuggestion(next, NOT_TAKEN_READING)
 }
 
 function plan(entry: Pick<Entry, 'id' | 'data'>, config: JournalConfig, entries: readonly Entry[], speller: Speller | null, options: ApplyOptions | undefined, read: ReadStep): ReadPlan {
@@ -251,7 +279,7 @@ export function offersOf(entry: Pick<Entry, 'id' | 'data'>, config: JournalConfi
   const data = entry.data
   if (data.rawText.trim() === '') return []
   // Only the asking half of a reading: nothing is applied and no write-up is built.
-  const reading = readEntry(data.rawText, readerContext(config, historyBefore(entry, entries), data.loggedAt, speller))
+  const reading = readEntry(data.rawText, contextFor(data, readerContext(config, historyBefore(entry, entries), data.loggedAt, speller)))
   const asked = reconcile(reading, { dismissed: data.reader.dismissed, applied: data.reader.applied }, provenanceOf(data)).ask
   return offersFrom(data, asked, reading.suggestions, config)
 }

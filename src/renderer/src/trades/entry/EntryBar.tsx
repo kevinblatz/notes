@@ -16,7 +16,7 @@ import { setByHand, type HandValues } from '@shared/trades/reader/apply'
 import type { Entry, EntryData } from '@shared/trades/types'
 import { IconButton, MenuList, Popover, type MenuEntry } from '../../components/ui'
 import { backPage, openWalk, toggleStar, trashEntry, updateEntry } from '../actions'
-import { setKindByHand } from '../box/reading'
+import { setKindByHand, tookIt } from '../box/reading'
 import { dayTradesOf } from '../select'
 import { getTrades, useTrades } from '../store'
 import { ClockField } from '../ui/fields'
@@ -108,7 +108,8 @@ export function EntryBarEnd({ entry, walking = false }: { entry: Entry; walking?
     { label: 'One trade', checked: data.kind === 'trade', onSelect: () => change(entry.id, (current) => setKindByHand(current, 'trade', getTrades().config), 'Log as one trade') },
     { label: 'Several', checked: data.kind === 'run', onSelect: () => change(entry.id, (current) => setKindByHand(current, 'run', getTrades().config), 'Log as several') },
     { kind: 'separator' },
-    { label: 'Didn’t take it', checked: data.missed, onSelect: () => change(entry.id, (current) => setByHand(current, 'missed', !current.missed, getTrades().config), current(data.missed)) },
+    // Turned off, it is "I took it": his words are never read as a setup he did not take again (box/reading.ts tookIt).
+    { label: 'Didn’t take it', checked: data.missed, onSelect: () => change(entry.id, (current) => (current.missed ? tookIt(current, getTrades().config) : setByHand(current, 'missed', true, getTrades().config)), current(data.missed)) },
     { label: 'Log time…', onSelect: () => setTimeOpen(true) },
     ...(toWalk.length > 0 ? [{ label: toWalk.length === 1 ? 'Write on the trade without notes' : `Go through the ${toWalk.length} trades without notes`, onSelect: () => openWalk(toWalk, 0) } as MenuEntry] : []),
     { kind: 'separator' },

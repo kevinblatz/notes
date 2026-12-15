@@ -17,7 +17,7 @@ import { useEscape } from '../../lib/escape'
 import { openSetup, saveConfig, updateEntry } from '../actions'
 import { distance, points, r as rText } from '../format'
 import { allEntries, todayOf, useConfig, useEntry } from '../select'
-import { setKindByHand } from '../box/reading'
+import { setKindByHand, tookIt } from '../box/reading'
 import { getTrades } from '../store'
 import { ClockField, MoneyField, PriceField, WholeField } from '../ui/fields'
 import { Picker, type PickerOption } from '../ui/Picker'
@@ -136,7 +136,8 @@ export function FactEditor({ entryId, field, item, anchor, onClose }: FactEditor
       return choice('session', data.session, config.windows.filter((window) => window.kind === 'session').map((window) => ({ value: window.id, label: window.name })))
     case 'missed':
       return menu([
-        { label: 'I took it', checked: !data.missed, onSelect: () => set('missed', false) },
+        // Always his answer, whatever the flag says now: his words are never read as a setup he did not take again (box/reading.ts tookIt).
+        { label: 'I took it', checked: !data.missed, onSelect: () => void updateEntry(entryId, (current) => tookIt(current, getTrades().config), { undoLabel: `Change ${what}` }) },
         { label: 'Did not take it', checked: data.missed, onSelect: () => set('missed', true) }
       ])
     case 'kind': {

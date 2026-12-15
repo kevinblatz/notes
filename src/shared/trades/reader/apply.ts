@@ -60,7 +60,7 @@ import {
   type Timeframe
 } from '../types'
 import * as LX from './lexicon'
-import { readEntry, reconcile, type AccountsValue, type Field, type Provenance, type ReaderContext, type Reading, type Suggestion } from './read'
+import { MISSED_KEY, readEntry, reconcile, type AccountsValue, type Field, type Provenance, type ReaderContext, type Reading, type Suggestion } from './read'
 import { organizeWriteUp, voteFromFields } from './writeUp'
 
 export interface ApplyOptions {
@@ -1063,6 +1063,17 @@ export function settleDefaults(data: EntryData, reading: Reading, lastInstrument
   return settle(draft, config, idMaker(options))
 }
 
+/**
+ * The reader's context for this entry's words. Once he said he took it ("I took it": `MISSED_KEY`
+ * turned down on the entry), words of a setup not taken are read as his trade's: "missed the MES
+ * long at 6915.50" is MES, long, 6915.50, and it is never read as not taken again; unless he
+ * marked it "Did not take it" by hand since, which is then his last word. Every reading of an
+ * entry's words goes through here (Enter again, the trade page, the day, an import).
+ */
+export function contextFor(data: Pick<EntryData, 'reader' | 'missed'>, context: ReaderContext): ReaderContext {
+  return data.reader.dismissed.includes(MISSED_KEY) && !data.missed && !context.taken ? { ...context, taken: true } : context
+}
+
 export interface ReadResult {
   data: EntryData
   reading: Reading
@@ -1084,7 +1095,8 @@ export interface ReadResult {
  * The default instrument comes from `context.lastInstrument`: when an older entry is read again,
  * build the context from the entries before it (or with no last instrument), not from today's.
  */
-export function readInto(data: EntryData, context: ReaderContext, config: JournalConfig, options?: ApplyOptions): ReadResult {
+export function readInto(data: EntryData, given: ReaderContext, config: JournalConfig, options?: ApplyOptions): ReadResult {
+  const context = contextFor(data, given)
   const reading = readEntry(data.rawText, context)
   const result = reconcile(reading, { dismissed: data.reader.dismissed, applied: data.reader.applied }, provenanceOf(data))
   let next = withdrawKeys(data, result.withdraw, config, options)
