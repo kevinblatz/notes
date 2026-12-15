@@ -129,6 +129,7 @@ const READERS: Record<string, string> = {
   'src/main/store/db.ts': 'the notes app: the notes database',
   'src/main/store/library.ts': 'the notes app: the database’s front door, and the session log his hotkeys write to',
   'src/main/store/backup.ts': 'the notes app: his backups, a file he saves and restores on his own PC',
+  'src/main/store/upgradeCopy.ts': 'the notes app: the safety copy of his notes database before an update, and its restore; it copies the file and reads no note’s words',
   'src/renderer/src/state/store.ts': 'the notes app: the window’s store of his notes',
   'src/renderer/src/state/actions.ts': 'the notes app: what he does to a note on the board (open, tick, pin, trash, its q switch)',
   'src/renderer/src/state/saver.ts': 'the notes app: saves the note he is writing',
