@@ -78,6 +78,13 @@ export const DEFAULT_INSTRUMENTS: InstrumentInfo[] = [
  * no instrument is put in by default, its prices are read as typed and "1 mgc" is a size.
  */
 export const OTHER_MARKETS = 'gold|gc|mgc|silver|sil|ym|mym|dow|rty|m2k|russell|cl|mcl|crude|oil|6e|euro|btc|bitcoin|mbt|eth|ether|zb|bonds|nikkei|dax'
+/**
+ * Indexes and funds said of the market, by the family of his markets they stand for: "spy looking heavy" (the S&P, as ES),
+ * "qqq dumping", "tech looking weak" (the Nasdaq, as NQ). Named, never traded.
+ */
+export const INDEX_MARKETS: Record<string, string> = { spy: 'ES', spx: 'ES', qqq: 'NQ', ndx: 'NQ', tech: 'NQ' }
+/** A contract written with its month and year ("MNQZ6", "ESH27", "MESZ6"): his market, read as its name. */
+export const CONTRACT_CODE = /^(m?nq|m?es)[fghjkmnquvxz]\d{1,2}$/
 /** Before "to <market>" these say the trading moved there: "then switched to es". Both markets were traded. */
 export const INSTRUMENT_SWITCH_PREV = 'switched|switch|switching|moved|swapped|flipped|rotated|went|over|hopped|jumped'
 /** Words for a class of instrument rather than one: "on the micros". */
@@ -612,7 +619,30 @@ export const COUNTERFACTUAL_NEG =
   "shouldn't have|shouldn't of|shouldn't've|should not have|should never have|shouldnt have|shouldnt of|wish i hadn't|wish i didn't|wish i hadnt|wish i didnt|regret|regretted|dumb of me|stupid of me|my bad for"
 /** A plan, a wish or what comes next: not something that happened. Reaches the end of the clause. */
 export const HYPOTHETICAL =
-  "wanted to|want to|wanna|was going to|was gonna|gonna|going to|will|i'll|would|if|plan|planning|planned|hoping|hopefully|hope|looking for|look for|looking to|waiting for|wait for|expect|expecting|expected|anticipate|anticipating|should|need to|needs to|have to|gotta|must|try to|thinking about|thinking of|thought about|considering|considered|tempted|might|may|could|can get|can be|ready to|let's|lets|goal is|goal was|unless|until|til|till"
+  "wanted to|want to|wanna|was going to|was gonna|gonna|going to|will|i'll|would|if|plan|planning|planned|hoping|hopefully|hope|looking for|look for|looking to|waiting for|wait for|waiting on|expect|expecting|expected|anticipate|anticipating|should|need to|needs to|have to|gotta|must|try to|thinking about|thinking of|thought about|considering|considered|tempted|might|may|could|can get|can be|ready to|let's|lets|goal is|goal was|unless|until|til|till"
+/**
+ * What he only watches: "watching MNQ", "eyeing the NQ short", "stalking the MES short at 7412",
+ * "spotted a MES short setup at 7412". An observation is never his execution: what follows in its
+ * clause is no trade of his, unless his sentence goes on to say he took one (`took`: "stalking the MES
+ * short at 7412 and got filled", "eyeing the MES short at 7412, im in", "was watching the screen when i
+ * shorted MES"), or what he watches is the trade he is in (`own`: "watching my short work", "eyeing my
+ * tp on the MES short", "watching the MES short from 7412 hit my target"): then the words read as
+ * before. What he watched ends at "and" or "then" before a side and its number ("watching the 5m and
+ * short from 7412"). Both readers read it (reader/read.ts, dayreader/scan.ts).
+ *   words  the words he watches with
+ *   took   besides the words of a trade he took (EXECUTED), these say he is in what he watched
+ *   own    after "my", these are his own position or its orders
+ *   manage words of managing the trade he is in, said "on the short" or "for tp" ("watching for the
+ *          target on the short", "eyeing 6913 for tp")
+ */
+export const WATCHING = {
+  words: 'watching|eyeing|eying|stalking|watched|eyed|stalked|saw|spotted|noticed|looking at|keeping an eye on|keep an eye on|kept an eye on|alert set for|alert at|alerts at|set an alert at|set alert at',
+  took: "i'm in|im in|in it|got the fill|got it|hit it|got long|got short|in long|in short|got in|got filled|finally in",
+  own: 'short|long|position|trade|stop|sl|stoploss|tp|tp1|tp2|target|entry|exit|runner|runners|partials|size',
+  manage: 'tp|tp1|tp2|target|targets|stop|sl|stoploss|exit'
+}
+/** At the head of a sentence, these make all of it a plan or an idea: "idea: short MES at 6915.5", "potential MES short at 6915.5", "on watch: MES short 6915.5". */
+export const IDEA_HEADS = 'idea|ideas|plan|plans|potential|possible|on watch|watchlist|watch list|setup idea|trade idea'
 /** ... the whole sentence. */
 export const HYPOTHETICAL_SENTENCE = 'next time|tomorrow|next week|next session|from now on|going forward|moving forward|in the future|for next time|note to self'
 /** It nearly happened. */
@@ -639,15 +669,157 @@ export const QUESTION_SUBJECTS = "that|it|this|i|these|those|there"
 export const HEDGE_CLOSERS = 'either way|regardless|anyway|anyways|whatever|but'
 /** Before a number (or "~6090", "6090ish") these say it is rough: a price or a time said so is offered, never filled. */
 export const ROUGH_PREV = 'around|about|roughly|approx|approximately|like|abt|bout|round'
+/**
+ * A setup he saw and let go, in the words both readers read it from: the entry reader (MISSED and
+ * MISSED_TRADING below) and the day reader (dayreader/scan.ts NOT_TAKEN and BACK), so the quick box
+ * and the day box cannot read them apart. Written with the apostrophe: the entry reader reads "didnt"
+ * so, and the day reader adds the spelling without it.
+ *   ahead      what follows in its clause is what he did not take, and the words are about trading by
+ *              themselves: "sat out the london long", "never got in on the short at 7412"
+ *   aheadOf    the same, but they have to say what was not taken: "passed on the long at 7400",
+ *              "skipped the 9:50 short", never "skipped breakfast", "passed on lunch", "stayed out late"
+ *   back       with one of `objects` after it, it points back at what was told just before: "saw a long
+ *              at 7390 but passed on it", "MES short 6915.5. I didn’t take it.", "skipped that one"
+ *   backWhole  these point back by themselves: "saw a long at 7390 and sat it out", "saw a short at 7412
+ *              and didnt pull the trigger", "hesitated on the MES short and never got in"
+ *   backBare   these point back only when they end their clause ("MES short 6915.5, skipped", "MES short
+ *              6915.5 (missed)", "MES short 6915.5. Not taken."); anywhere else they say nothing by
+ *              themselves ("missed it by a tick", "not taken personally")
+ */
+export const LET_GO = {
+  ahead:
+    "sat out|sat it out|didn't enter|did not enter|didn't get in|did not get in|never got in|never entered|didn't short|did not short|never shorted|didn't long|did not long|never longed|didn't go short|didn't go long|didn't get short|didn't get long|never got short|never got long|didn't get filled|did not get filled|never got filled|wasn't filled|was not filled|no fill|no entry|limit didn't fill|limit did not fill|limit never filled|order didn't fill|order did not fill|order never filled|orders didn't fill|bid didn't fill|offer didn't fill",
+  aheadOf: 'passed on|skipped|stayed out|cancelled|canceled',
+  back: "didn't take|did not take|never took|passed on|skipped|not to take",
+  objects: 'it|that|this|that one|this one|them|those',
+  backWhole: "sat it out|sat that one out|sat this one out|sat them out|didn't pull the trigger|did not pull the trigger|never pulled the trigger|never got in|didn't get in|did not get in",
+  backBare: "didn't take|did not take|never took|not taken|skipped|missed|missed it|missed that one|missed this one|stayed out|sat out|not taking it"
+}
+/** Every phrase of LET_GO that points back by itself: each verb of `back` with each of `objects`, and `backWhole`. */
+export const LET_GO_BACK: readonly string[] = [...LET_GO.back.split('|').flatMap((verb) => LET_GO.objects.split('|').map((object) => `${verb} ${object}`)), ...LET_GO.backWhole.split('|')]
+/**
+ * After a cue that points back, words that end what it says: "passed on it tho", "didnt take it bc of
+ * news", "skipped it completely", "skipped it out of fear". "again" ends it too ("didnt take it again"),
+ * but only in its own sentence: a sentence before was a trade he took ("MES short 6915.5 out 6913.
+ * Didnt take it again.").
+ */
+export const LET_GO_BACK_AFTER = "tho|though|today|again|either|lol|smh|ngl|tbh|because|bc|cause|cuz|due|completely|entirely|totally|altogether|deliberately|intentionally|purposely|on purpose|out of|this time|for now|at all|anyway|anyways"
+/**
+ * After a not-taken cue, these say he took it in the end: "didn't pull the trigger until 6915.5", "didn't
+ * pull the trigger right away on the MES short, got in late".
+ */
+export const TAKEN_LATER = 'until|till|til|right away|immediately|at first|initially|straight away'
+/** What a not-taken cue reaches ends before these: "skipped the MES short after I exited my MNQ long". */
+export const LET_GO_ENDS = 'after|since|because|bc|cause|cuz|while|when|once|whereas'
 /** In the market, without the trader. */
-export const MISSED = "missed|missing|miss|sat out|sat it out|sat this one out|stayed out|sidelined|on the sidelines|didn't trade|didn't take a trade|didn't take the trade|didn't take that trade|didn't take this trade|didn't take it|didn't take that|didn't take this|didn't take the|did not take|didn't get in|didn't enter|passed on|passed on it|no trade|no trades"
+export const MISSED = [...new Set([
+  ..."missed|missing|miss|sat this one out|sidelined|on the sidelines|didn't trade|didn't take a trade|didn't take the trade|didn't take that trade|didn't take this trade|didn't take the|did not take|never took|no trade|no trades".split('|'),
+  ...LET_GO.ahead.split('|'), ...LET_GO.aheadOf.split('|'), ...LET_GO_BACK, ...LET_GO.backBare.split('|')
+])].join('|')
 /** A result he would have had: a trade not taken when nothing else in the paragraph is a trade of his own ("wouldve been +3r"). */
 export const MISSED_RESULT = "would've been|would have been|woulda been|would of been|could've been|could have been|coulda been"
+/** The same said of the setup before it, which it points back at: "the MES short at 6915.5 would have worked", "MES short at 6915.5 would have been +2R". */
+export const MISSED_RESULT_BACK = `${MISSED_RESULT}|would have worked|would've worked|wouldve worked|woulda worked|would have paid|would've paid|wouldve paid|would have hit|would've hit|wouldve hit`
 /**
  * The cues of MISSED that are about trading by themselves. The others ("missed", "missing", "passed
- * on", "did not take", "stayed out") have to say what was not taken: "missed my alarm" is no setup.
+ * on", "skipped", "never took", "did not take", "stayed out", and LET_GO.backBare) have to say what was
+ * not taken: "missed my alarm", "skipped breakfast" is no setup.
  */
-export const MISSED_TRADING = "sat out|sat it out|sat this one out|sidelined|on the sidelines|didn't trade|didn't take a trade|didn't take the trade|didn't take that trade|didn't take this trade|didn't take it|didn't take that|didn't take this|didn't get in|didn't enter|passed on it|no trade|no trades"
+export const MISSED_TRADING = [...new Set([
+  ..."sat this one out|sidelined|on the sidelines|didn't trade|didn't take a trade|didn't take the trade|didn't take that trade|didn't take this trade|no trade|no trades".split('|'),
+  ...LET_GO.ahead.split('|'), ...LET_GO_BACK
+])].join('|')
+/**
+ * After one of `cues` (and one of `owners`, one of `order`), these make it the managing of a trade he
+ * was in, not a setup not taken: "missed my exit on the MES short", "missed the target by 2 ticks",
+ * "skipped the be move", "missed the better fill by 2 ticks", "never took partials on the MES short",
+ * "didn't take the first tp", "skipped my checklist on this short". "missed my entry", "missed the
+ * fill", "missed the move" are not taken, and so is a setup named with one of them (`notAfter`, or a
+ * side right after it): "missed the stop hunt long at 7400", "missed the stop sweep short", "missed the
+ * stop order short", "missed the add short at 7412".
+ */
+export const MISSED_MANAGED = {
+  cues: "missed|missing|miss|skipped|never took|did not take|didn't take|didn't take the|cancelled|canceled",
+  owners: 'my|the|his|our|a|an',
+  order: 'first|second|third|last|final|1st|2nd|3rd|next|other|full|whole|entire|half|usual|normal',
+  words:
+    'exit|exits|stop|stops|stoploss|sl|target|targets|tp|tp1|tp2|tp3|take profit|profit target|profit|profits|partial|partials|scale|scale out|breakeven|be|b/e|trail|trailing stop|add|adds|better fill|better entry|better price|rules|rule|checklist|confirmation|routine|process|eyes|size',
+  notAfter: 'hunt|hunts|run|runs|raid|raids|grab|grabs|sweep|sweeps|swept|purge|purged|order|orders|entry|entries|limit|limits'
+}
+/**
+ * Words of a trade he is in or took, said beside a not-taken cue: the cue is about something else in
+ * that trade, and the words are no setup not taken ("missed the first entry, in on the retest", "took
+ * partials, missed the runner", "missed the fill, entered on the next candle"). Phrases only: "holding
+ * off till ny", "in on the next one if it sets up" stay not taken. They are his only when he says them
+ * (EXECUTED.by: "price is still in the range", "we entered the fvg" are not), and what follows a place
+ * he is in has to be a trade's (`objects`, or one of `trade` after the/my/a): "still in the short",
+ * "got in on the retest", never "still in the asia range", "got in late to the desk", "still holding cash".
+ */
+export const IN_TRADE = {
+  phrases:
+    "got in|got filled|i'm in|in now|still in|still holding|holding it|took partials|took profit|took profits|out too early|exited|entered|reentered|chased it|got the second|got the next|got the retest|took the second|took the next|took the retest|in on the retest|in on the second|in on the next candle",
+  places: 'got in|in now|still in|still holding|entered|exited|reentered',
+  objects: 'it|at|@|from|since|with|again|now|here|early|late|on|for|to|till|until|through|short|long|runner|runners',
+  trade: 'short|long|trade|position|it|retest|next|second|first|entry|one|pullback|runner|runners|rest|reclaim',
+  not: 'cash|off|up|nothing|range|ranges|downtrend|uptrend|trend|chop|consolidation|zone|fvg|gap|box|premium|discount'
+}
+/**
+ * Words of a trade he took: a "didnt take it" never points back past a clause with one ("I took the MES
+ * short at 6915.50, then saw a MNQ long but passed on it"). Not "took a look", "took a break", "took
+ * forever" (`tookNot`, after a|my|some|its), and not someone else's (`by`): only when the clause opens
+ * with it ("took the MES short at 6915.50", "8:44 shorted MES"), or "i", "and", "so" ... stand before it
+ * (past `between`), or his own order or position does ("my order got filled", "my short got stopped").
+ * "my buddy took the MES short", "the room took it", "es took the highs", "longs got stopped out",
+ * "the 5m closed below 6920" are not his.
+ */
+export const EXECUTED = {
+  words: 'took|taken|entered|bought|sold|shorted|longed|filled|reentered|covered|exited|closed|stopped',
+  pairs: 'got in|got filled|went long|went short|stopped out|got stopped|got out',
+  tookNot:
+    'look|looks|peek|peeks|glance|glances|break|breaks|screenshot|screenshots|pic|pics|picture|pictures|note|notes|walk|breather|second|minute|min|sec|moment|nap|step back|forever|ages|while|too long|so long|time|out',
+  by: {
+    him: "i|i'm|i've|ive|i'd|me|and|so|then|but|plus",
+    between: 'just|also|still|again|only|finally|eventually|actually|already|immediately|quickly|instantly|ultimately|really|now|later|first|had|have|has|did|got|was|were|am|def|definitely|literally|basically|even',
+    own: 'order|orders|limit|limits|stop|stops|short|long|position|trade|entry|bid|offer|account|accounts|size|runner|runners'
+  }
+}
+/**
+ * Words of a trade's end or its result, said as a fact: a "didnt take it" never points back past them
+ * either ("MES short 6915.5 out 6913. Didnt take it again.", "MES short 6915.5 hit tp 6905. Didn't take
+ * it though, held."). `out` count before a number ("out 6913", "out at 6913", "hit 6913"); results a
+ * setup has whoever took it (`setupResults`: "worked", "played out") do not count, and neither do the
+ * crowd's (`others`).
+ */
+export const TOLD_OUT = {
+  out: 'out|hit',
+  setupResults: 'worked|worked out|played out|paid|printed|green|red|lost',
+  /** Before a result, someone else's: "longs got stopped out", "shorts got squeezed". */
+  others: 'longs|shorts|bulls|bears|buyers|sellers|everyone|everybody|people|traders|retail'
+}
+/**
+ * A "didnt take it" in the next sentence is about the trade told before, not a setup let go, when that sentence ends on a level
+ * it reached or he set (`levels`) and one of `after` follows the cue: "short 6915.5 sl 6920 tp 6905. didnt take it tho", "MES short
+ * 6915.5, price tagged my tp at 6905. Didn't take it, held for more.", "Long MES 6902, price tagged 6910. Didnt take it, greedy."
+ */
+export const MANAGED_BACK = {
+  levels: 'tp|tp1|tp2|target|targets|stop|sl|stoploss|exit|tagged|touched|reached|hit',
+  after: 'tho|though|held|holding|moved|trailed|greedy|let it run|kept holding'
+}
+/** Before a not-taken cue (with "just", "also" ... between), these are someone else who did not take it: "price missed my tp", "es skipped the fvg", "he passed on it". */
+export const OTHER_SUBJECTS = 'price|market|markets|it|they|he|she|candle|candles|chart|algo|algos|tape'
+/** Of OTHER_SUBJECTS, people: whatever the cue, it is not his. The rest is the market, which only misses, skips or never reaches (`MARKET_MISSES`). */
+export const OTHER_PEOPLE = 'they|he|she'
+/**
+ * What a market does, said with a not-taken cue: price or a market can miss, skip or never reach a level
+ * ("price missed my tp by 2 ticks", "es skipped the fvg", "price never entered the fvg"), never pass on a
+ * trade ("short MES didn't take it" is his). A market is that subject only when it opens its clause.
+ * And what price missed is still his not taken when it is an order of his (`orders`): "price missed my
+ * entry by a tick", "the market missed my short entry", "price just missed my limit".
+ */
+export const MARKET_MISSES = {
+  cues: "missed|missing|miss|skipped|never took|never entered|didn't enter|did not enter",
+  orders: 'entry|entries|fill|fills|limit|limits|order|orders|bid|bids|offer|offers|me'
+}
 /** Near a cue of MISSED, words that say what was not taken: a trade, an entry, a move of the market. (A side, a market, a price or a result, and his setups and confluences say it too.) */
 export const NOT_TAKEN_OBJECTS = 'trade|trades|setup|setups|entry|entries|signal|signals|position|positions|scalp|scalps|play|plays|fill|move|moves|push|rally|selloff|drop|pump|dump|reversal|bounce|runner'
 /** A rule or a habit stated, not what happened in this trade. To the end of the sentence. */

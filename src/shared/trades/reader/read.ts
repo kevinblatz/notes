@@ -79,6 +79,22 @@ export interface Reading {
   otherMarket?: string
   /** Set with the not-taken reading (`MISSED_KEY`): what its words say. */
   notTaken?: NotTaken
+  /**
+   * Every market and every side his words name, whatever is said of them (a fact, a setup not taken,
+   * a plan): "watching MNQ" names MNQ, "missed the MES long at 6915.50" names MES and long, "I took the
+   * MES short, then saw a MNQ long but passed on it" names MES, MNQ, short and long. A market is one of
+   * his four (or a contract of one: "MNQZ6"), an index that stands for one ("spy", "qqq") or a market
+   * that is none of them ("gold", "YM"). A side is a strong word ("short", "longed"), "calls" or "puts",
+   * or a buy or a sell said as a trade ("skipped the buy at 6915.5", "would buy here"); not "bullish",
+   * not "bought", not "long day", not the crowd ("faded the longs"). What words name and what a trade is
+   * must agree before an import gives the trade to them (import/plan.ts).
+   */
+  named: { markets: string[]; sides: Array<'long' | 'short'> }
+  /**
+   * Every side the words name is one he only watches, plans or nearly took: "eyeing the MES short", "if MES gets to 6915.5 I'll
+   * short", "almost shorted MES at 6915.5". No trade of his is told: such words are no thought in a trade he is in (import/plan.ts).
+   */
+  looking?: true
 }
 
 /** The key of the not-taken reading: "missed the short off the eqh sweep, didnt take it". */
@@ -118,6 +134,13 @@ export interface ReaderContext {
   mindset: ListItem[]
   mistakes: ListItem[]
   rules: RuleItem[]
+  /**
+   * He said he took it ("I took it": `MISSED_KEY` dismissed on the entry): words of a setup not taken
+   * are read as his trade's ("missed the MES long at 6915.50": MES, long, 6915.50), and no not-taken
+   * reading is made. Words that would not be read as a setup not taken read as they would without it
+   * (readEntry): a setup he passed on beside his own trade stays out of it.
+   */
+  taken?: boolean
 }
 
 export function defaultContext(now: number, speller: Speller | null): ReaderContext {
@@ -597,7 +620,8 @@ function lex(text: string, ctx: ReaderContext, table: PhraseTable): Tok[] {
     const raw = token.text
     const typed = straight(raw).toLowerCase()
     // "didnt", "shouldve", "im": read with the apostrophe (wordFixes.ts CONTRACTIONS), word list or not.
-    const lower = token.kind === 'word' && CONTRACTIONS[typed] ? CONTRACTIONS[typed]!.toLowerCase() : typed
+    // "MNQZ6", "ESH27": a contract with its month and year is that market (LX.CONTRACT_CODE).
+    const lower = token.kind === 'word' && CONTRACTIONS[typed] ? CONTRACTIONS[typed]!.toLowerCase() : (LX.CONTRACT_CODE.exec(typed)?.[1] ?? typed)
     const context = contexts.get(token)
     const tok: Tok = {
       i: toks.length, from: token.from, to: token.to, raw, norm: lower, kind: 'word', sentence: token.sentence, sentenceStart: token.sentenceStart, clause: 0, gap,
@@ -935,6 +959,8 @@ const MISSED = 64
 const GENERAL = 128
 /** A softener (SOFTENERS): a hedge for facts, nothing for feelings. */
 const SOFT = 256
+/** With HYP: a plan, a wish or something only watched ("I'll short", "eyeing the MES short"), not a time ("until 6915.5"). */
+const PLAN = 512
 
 export type Modality = 'fact' | 'neg' | 'cf' | 'cfneg' | 'hyp' | 'almost' | 'missed' | 'general' | 'hedge'
 
@@ -960,37 +986,221 @@ const TRIGGERS = {
   negShort: phrases(LX.NEG_SHORT),
   hyp: phrases(LX.HYPOTHETICAL),
   hypSentence: phrases(LX.HYPOTHETICAL_SENTENCE),
+  watch: phrases(LX.WATCHING.words),
+  watchTook: phrases(LX.WATCHING.took),
   almost: phrases(LX.ALMOST),
   hedge: phrases(LX.HEDGES),
   soft: phrases(LX.SOFTENERS),
   missed: phrases(LX.MISSED),
+  /** Of LX.MISSED, an order of his that did not fill ("my limit didnt fill"), read before "didnt fill" is read as a level's. */
+  unfilled: phrases(LX.MISSED).filter((phrase) => ['limit', 'order', 'orders', 'bid', 'offer'].includes(phrase[0]!)),
+  missedResultBack: phrases(LX.MISSED_RESULT_BACK),
   generalSentence: phrases(LX.GENERAL_SENTENCE),
   generalClause: phrases(LX.GENERAL_CLAUSE)
 }
+/** "idea: short MES at 6915.5", "potential MES short": a sentence that is a plan (LX.IDEA_HEADS). */
+const IDEA_HEADS = phrases(LX.IDEA_HEADS)
+/** What he watches is his own after "my" ("watching my short work"), or its managing ("eyeing my tp", "for tp"): LX.WATCHING. */
+const WATCH_OWN = new Set(LX.WATCHING.own.split('|'))
+const WATCH_MANAGE = new Set(LX.WATCHING.manage.split('|'))
 const HEDGE_CLOSERS = LX.HEDGE_CLOSERS.split('|').map((phrase) => phrase.split(' '))
 const MISSED_WHOLE_CLAUSE = new Set(['sat', 'stayed', 'sidelined', 'on', "didn't", 'no', 'did', 'passed'])
 const TAKE_DENIED = new Set(["didn't", 'did'])
-/** A missed cue that ends on one of these points back at the sentence before it ("but passed on it")... */
-const MISSED_BACK = new Set(['it', 'that', 'this'])
+/** A missed cue that points back at what was told before it ("but passed on it", "sat it out", "didnt pull the trigger": LX.LET_GO_BACK)... */
+const MISSED_BACK = new Set(LX.LET_GO_BACK)
+/** ... and those that point back only when they end their clause ("MES short 6915.5, skipped": LX.LET_GO.backBare)... */
+const MISSED_BARE = new Set(LX.LET_GO.backBare.split('|'))
 /** ... when the clause ends there, or only these follow. */
-const MISSED_BACK_AFTER = new Set(['tho', 'though', 'today', 'again', 'either', 'lol', 'smh', 'ngl', 'tbh', 'because', 'bc', 'cause', 'cuz'])
-const MISSED_RESULT = phrases(LX.MISSED_RESULT)
+const MISSED_BACK_AFTER = phrases(LX.LET_GO_BACK_AFTER)
+/** After a cue, he took it in the end: "didn't pull the trigger until 6915.5". */
+const TAKEN_LATER = phrases(LX.TAKEN_LATER)
+/** Before a cue, it nearly happened, so it did not: "almost didn't take the MES short" is his trade. */
+const ALMOST_BEFORE = new Set(['almost', 'nearly'])
+/** What a cue reaches ends before these: "skipped the MES short after I exited my MNQ long". */
+const LET_GO_ENDS = new Set(LX.LET_GO_ENDS.split('|'))
+/** After "didn't take" with no object, time: "it didn't take long to hit tp". */
+const TAKE_TIME = new Set(['long', 'much', 'too', 'ages', 'forever'])
+const MANAGED = { cues: new Set(LX.MISSED_MANAGED.cues.split('|')), owners: new Set(LX.MISSED_MANAGED.owners.split('|')), order: new Set(LX.MISSED_MANAGED.order.split('|')), words: phrases(LX.MISSED_MANAGED.words), notAfter: new Set(LX.MISSED_MANAGED.notAfter.split('|')) }
+/** After what was managed, a noun of it ("the be move at 6910") and the words that lead in its price ("my exit at 6900"). */
+const MANAGED_NOUNS = new Set(['move', 'level', 'price', 'point', 'area'])
+const PRICE_LEADS = new Set(['at', '@', 'of', 'near', 'around', 'to'])
+/** Between what was managed and a side, these say the side is the trade he was in ("missed my exit on the MES short"), not a setup's name ("missed the add short"). */
+const PREPOSITIONS = new Set(['on', 'in', 'at', 'by', 'for', 'to', 'from', 'of', 'with', '@', 'into', 'off'])
+const EXECUTED = {
+  words: new Set(LX.EXECUTED.words.split('|')),
+  pairs: new Set(LX.EXECUTED.pairs.split('|')),
+  tookNot: phrases(LX.EXECUTED.tookNot),
+  him: new Set(LX.EXECUTED.by.him.split('|')),
+  between: new Set(LX.EXECUTED.by.between.split('|')),
+  own: new Set(LX.EXECUTED.by.own.split('|'))
+}
+const MANAGED_BACK = { levels: new Set(LX.MANAGED_BACK.levels.split('|')), after: phrases(LX.MANAGED_BACK.after) }
+const TOLD_OUT = { out: new Set(LX.TOLD_OUT.out.split('|')), setupResults: new Set(LX.TOLD_OUT.setupResults.split('|')), others: new Set(LX.TOLD_OUT.others.split('|')) }
+const OTHER_SUBJECTS = new Set(LX.OTHER_SUBJECTS.split('|'))
+const OTHER_PEOPLE = new Set(LX.OTHER_PEOPLE.split('|'))
+const MARKET_MISSES = { cues: new Set(LX.MARKET_MISSES.cues.split('|')), orders: new Set(LX.MARKET_MISSES.orders.split('|')) }
+/** Before a market that is the subject of its clause, only these: "the es skipped the fvg", "and price missed my tp". */
+const SUBJECT_LEADS = new Set(['the', 'and', 'but', 'so', 'then', 'just', 'also', 'ok', 'well', 'lol'])
+/** Between the subject and its verb: "price just missed my tp", "PA2 also skipped it", "eval 2 didnt take it". */
+const SUBJECT_BETWEEN = new Set(['just', 'also', 'still', 'again', 'barely', 'only', 'literally', 'totally', 'completely', 'basically', 'even', 'kinda', 'prob', 'probably'])
+/** After a skip, the market's way of moving: "price skipped over the fvg". */
+const SKIP_PAST = new Set(['over', 'past', 'through'])
+/** A cue led by one of these was a denial before it was a cue, and is read as one again when it is not his or it manages his trade ("price skipped the fvg", "never took partials"). */
+const NEG_LED = new Set(['skipped', 'never', "didn't", 'did', 'not'])
+/** "wanted to short 7412 but chickened out": a wish, up to its "but" (resolveMissed)... */
+const WISHES = [['wanted', 'to'], ['was', 'going', 'to'], ['was', 'gonna']]
+/** ... or up to one of these after a comma, an "and" or a full stop: "wanted to short MES at 6915.5, chickened out", "was gonna short mes at 6915.5. didnt". */
+const WISH_ENDS = new Set(['chickened', 'hesitated', 'froze', 'bailed', "didn't", 'did', 'never', 'passed', 'skipped', 'missed', 'scared', 'got', 'was'])
+const WISH_ENDS_AFTER = new Map([['got', 'scared'], ['was', 'scared'], ['did', 'not']])
+const IN_TRADE = {
+  phrases: phrases(LX.IN_TRADE.phrases),
+  places: new Set(LX.IN_TRADE.places.split('|')),
+  objects: new Set(LX.IN_TRADE.objects.split('|')),
+  trade: new Set(LX.IN_TRADE.trade.split('|')),
+  not: new Set(LX.IN_TRADE.not.split('|'))
+}
+const DETERMINERS = new Set(['the', 'my', 'a', 'an', 'this', 'that', 'his', 'our'])
+/** Before an account, these make it where he saw it, not who did not take it: "saw the short on eval didnt take it". */
+const PLACE_LEADS = new Set(['on', 'in', 'for', 'with'])
+/** Before a plain "buy" or "sell", words that make it a trade he names: "would buy here", "looking to buy the dip". */
+const SIDE_VERB_LEADS = new Set(['would', 'to', 'will', "i'll", 'gonna', 'wanna', 'should', 'could', 'might', 'gotta'])
+/** Before "longs" or "shorts", words that make them the crowd: "faded the longs", "trapped shorts". */
+const CROWD_PREV = new Set(['the', 'trapped', 'faded', 'fade', 'fading', 'against', 'squeezed', 'squeezing', 'liquidated', 'late'])
+
+/** The tokens of an account, a kind, a firm, a group, the copier or shorthand ("PA2"): one of his accounts, not he. */
+function accountAt(toks: Tok[], hits: readonly Hit[], k: number): boolean {
+  const tok = toks[k]!
+  return S.copier.has(tok.norm) || S.accountNouns.has(tok.norm) || SHORTHAND.test(tok.norm) || hits.some((hit) => ['account', 'akind', 'firm', 'group'].includes(hit.type) && hit.start <= k && k <= hit.end)
+}
+
+/**
+ * Nearly, or in the end: the not-taken cue of `n` words at `i` is no setup let go. "almost didn't take
+ * the MES short", "nearly passed on it" (he took it); "didn't pull the trigger until 6915.5", "... right
+ * away on the MES short, got in late" (he did, later); "it didn't take long to hit tp" (time). The words
+ * before "almost" ("almost", "nearly"): 1 when one stands there, else 0, and -1 when the cue is not one
+ * for the other reasons.
+ */
+function tookItAnyway(toks: Tok[], i: number, n: number): number {
+  const tok = toks[i]!
+  if (i > 0 && toks[i - 1]!.sentence === tok.sentence && ALMOST_BEFORE.has(toks[i - 1]!.norm)) return 1
+  for (let k = i + n - 1; k + 1 < toks.length && toks[k + 1]!.clause === tok.clause; k++) if (wordsFollow(toks, k, TAKEN_LATER) > 0) return -1
+  const after = toks[i + n]
+  if ((tok.norm === "didn't" || tok.norm === 'did') && n <= 3 && toks[i + n - 1]!.norm === 'take' && after && after.clause === tok.clause && TAKE_TIME.has(after.norm)) return -1
+  return 0
+}
+
+/**
+ * "missed my exit on the MES short", "never took partials on the MES short", "didn't take the first tp",
+ * "skipped my checklist on this short": the managing of a trade he was in (LX.MISSED_MANAGED), never a
+ * setup he did not take. The last token of what it manages (its word, and a price said with it: "missed
+ * my exit at 6900"), or -1. Not "missed the stop hunt long", "missed the stop sweep short", "missed the
+ * add short at 7412": a setup, named by those words or by its side.
+ */
+function managed(toks: Tok[], hits: readonly Hit[], i: number, n: number): number {
+  const same = (k: number): boolean => !!toks[k] && toks[k]!.sentence === toks[i]!.sentence && toks[k]!.clause === toks[i]!.clause
+  if (!MANAGED.cues.has(toks.slice(i, i + n).map((tok) => tok.norm).join(' '))) return -1
+  let at = i + n - 1
+  // "my first tp", "half my size", "the 1m confirmation": an owner and an order (or a timeframe), either way round.
+  for (let step = 0; step < 2; step++) {
+    if (same(at + 1) && MANAGED.owners.has(toks[at + 1]!.norm)) at++
+    if (same(at + 1) && (MANAGED.order.has(toks[at + 1]!.norm) || toks[at + 1]!.num?.kind === 'tf')) at++
+  }
+  const length = same(at + 1) ? wordsFollow(toks, at, MANAGED.words) : 0
+  if (length === 0) return -1
+  let end = at + length
+  if (same(end + 1) && MANAGED.notAfter.has(toks[end + 1]!.norm)) return -1
+  for (let k = end + 1; k <= end + 2 && same(k) && !PREPOSITIONS.has(toks[k]!.norm) && toks[k]!.kind !== 'num'; k++) {
+    if (hits.some((hit) => hit.type === 'dir' && !hit.weak && hit.start === k)) return -1
+  }
+  if (same(end + 1) && MANAGED_NOUNS.has(toks[end + 1]!.norm)) end++
+  if (same(end + 1) && PRICE_LEADS.has(toks[end + 1]!.norm) && same(end + 2) && toks[end + 2]!.kind === 'num') end += 2
+  else if (same(end + 1) && toks[end + 1]!.num?.kind === 'plain') end++
+  return end
+}
+
+/**
+ * Not his, the not-taken cue of `n` words at `i`: who did not take it is someone else. The word before it
+ * in its clause (past "just", "also" and numbers) is one of his accounts, the copier or a person ("PA2
+ * didnt take it", "eval 2 didnt take it", "one account passed on it", "he passed on it"), or price or a
+ * market that opens its clause, with a verb a market does (LX.MARKET_MISSES: "price missed my tp by 2
+ * ticks", "es skipped the fvg and ran"), unless what it missed is an order of his ("price missed my entry
+ * by a tick" is a trade he did not get). "short MES didn't take it" is his: the market is his setup's. A
+ * skip is not his either when an account, a kind, a firm or a group follows it in its clause ("skipped PA
+ * 1", "skipped it on PA2"), or it is the market moving past a level ("skipped over the fvg").
+ */
+function notHis(toks: Tok[], hits: readonly Hit[], i: number, n: number): boolean {
+  const tok = toks[i]!
+  let k = i - 1
+  while (k >= 0 && toks[k]!.clause === tok.clause && (toks[k]!.kind === 'num' || SUBJECT_BETWEEN.has(toks[k]!.norm))) k--
+  const before = k >= 0 && toks[k]!.clause === tok.clause ? toks[k]! : null
+  // "saw the short at 6915.5 on eval didnt take it": where he saw it, not who did not take it.
+  let lead = before ? (hits.find((hit) => hit.start <= before.i && before.i <= hit.end)?.start ?? before.i) - 1 : -1
+  while (lead >= 0 && ['my', 'the', 'a'].includes(toks[lead]!.norm)) lead--
+  const place = lead >= 0 && toks[lead]!.clause === tok.clause && PLACE_LEADS.has(toks[lead]!.norm)
+  if (before && !place && (accountAt(toks, hits, before.i) || OTHER_PEOPLE.has(before.norm))) return true
+  if (before && (MARKET_MISSES.cues.has(tok.norm) || MARKET_MISSES.cues.has(toks.slice(i, i + 2).map((part) => part.norm).join(' ')))) {
+    const market = hits.find((hit) => (hit.type === 'inst' || hit.type === 'instClass') && hit.start <= before.i && before.i <= hit.end)
+    let start = market ? market.start : before.i
+    while (start > 0 && toks[start - 1]!.clause === tok.clause && SUBJECT_LEADS.has(toks[start - 1]!.norm)) start--
+    const subject = (OTHER_SUBJECTS.has(before.norm) || !!market) && (start === 0 || toks[start - 1]!.clause !== tok.clause)
+    if (subject && !ordersAfter(toks, hits, i + n)) return true
+  }
+  if (tok.norm !== 'skipped') return false
+  const after = toks[i + n]
+  if (after && after.sentence === tok.sentence && after.clause === tok.clause && n === 1 && SKIP_PAST.has(after.norm)) return true
+  for (let j = i + n; j < toks.length && toks[j]!.clause === tok.clause; j++) if (accountAt(toks, hits, j)) return true
+  return false
+}
+
+/**
+ * He is who did what the `length` words at `k` say (LX.EXECUTED.by): the clause opens with them ("took the MES short", "8:44
+ * shorted MES", "still holding"), or "i", "and", "so" stand before them, or his own order or position does ("my order got
+ * filled"), or it was done to his ("filled my order", "stopped me out"). "my buddy took the MES short", "the room took it", "es
+ * took the highs", "longs got stopped out", "price is still in the range", "we entered the fvg" are someone else's.
+ */
+function doneByHim(toks: Tok[], k: number, length = 1): boolean {
+  const clause = toks[k]!.clause
+  const then = toks[k + length]
+  if (then && then.clause === clause && (then.norm === 'me' || (then.norm === 'my' && EXECUTED.own.has(toks[k + length + 1]?.norm ?? '')))) return true
+  for (let j = k - 1; j >= 0 && toks[j]!.clause === clause; j--) {
+    const word = toks[j]!.norm
+    if (EXECUTED.him.has(word)) return true
+    if (toks[j]!.kind === 'num' || EXECUTED.between.has(word) || (['at', '@', 'around', 'about'].includes(word) && toks[j + 1]?.kind === 'num')) continue
+    return EXECUTED.own.has(word) && toks[j - 1]?.norm === 'my' && toks[j - 1]!.clause === clause
+  }
+  return true
+}
+
+/** From `j` in its clause, past "my", "the", a side or a market, an order of his: "my entry", "my short entry", "the entry on the es short", "me". */
+function ordersAfter(toks: Tok[], hits: readonly Hit[], j: number): boolean {
+  const clause = toks[j - 1]?.clause
+  for (let k = j; k < toks.length && toks[k]!.clause === clause && k < j + 4; k++) {
+    if (MARKET_MISSES.orders.has(toks[k]!.norm)) return true
+    if (!DETERMINERS.has(toks[k]!.norm) && !hits.some((hit) => (hit.type === 'dir' || hit.type === 'inst') && hit.start <= k && k <= hit.end)) return false
+  }
+  return false
+}
 const QUESTION_OPENERS = new Set(LX.QUESTION_OPENERS.split('|'))
 const QUESTION_SUBJECTS = new Set(LX.QUESTION_SUBJECTS.split('|'))
 const LABEL_OPENERS = new Set(['rule', 'rules', 'lesson', 'lessons', 'reminder', 'takeaway', 'note'])
 const STUDY = new Set(LX.STUDY_WORDS.split('|'))
 
-function modalityFlags(toks: Tok[], hits: Hit[], text = ''): number[] {
+function modalityFlags(toks: Tok[], hits: Hit[], text = '', taken = false): number[] {
   const flags = toks.map(() => 0)
+  /** The not-taken cues read (their tokens); the ones that point back at what was told before them; and those that head what follows them ("Missed: MES short 6915.5"). */
+  const cueToks = new Set<number>()
+  const backs: Array<{ i: number; n: number; bare: boolean }> = []
+  const heads: number[] = []
   const used = toks.map(() => false)
-  // A lexicon alias with its own negation word keeps it ("no stop", "didn't sleep").
-  for (const hit of hits) if (hit.selfNeg) for (let i = hit.start; i <= hit.end; i++) used[i] = true
-  const matchAt = (i: number, list: string[][]): number => {
+  // A lexicon alias with its own negation word keeps it ("no stop", "didn't sleep"). Not from the not-taken cues: "didnt pull the trigger" is one.
+  const own = toks.map(() => false)
+  for (const hit of hits) if (hit.selfNeg) for (let i = hit.start; i <= hit.end; i++) own[i] = true
+  const matchAt = (i: number, list: string[][], through = false): number => {
     for (const phrase of list) {
       let ok = true
       for (let j = 0; j < phrase.length && ok; j++) {
         const tok = toks[i + j]
-        ok = !!tok && !used[i + j] && tok.sentence === toks[i]!.sentence && tok.norm === phrase[j]
+        ok = !!tok && !used[i + j] && (through || !own[i + j]) && tok.sentence === toks[i]!.sentence && tok.norm === phrase[j]
       }
       if (ok) return phrase.length
     }
@@ -1006,6 +1216,11 @@ function modalityFlags(toks: Tok[], hits: Hit[], text = ''): number[] {
     while (j + 1 < toks.length && toks[j + 1]!.clause === toks[i]!.clause) j++
     return j
   }
+  const sentenceStart = (i: number): number => {
+    let j = i
+    while (j > 0 && toks[j - 1]!.sentence === toks[i]!.sentence) j--
+    return j
+  }
   const sentenceEnd = (i: number): number => {
     let j = i
     while (j + 1 < toks.length && toks[j + 1]!.sentence === toks[i]!.sentence) j++
@@ -1017,48 +1232,89 @@ function modalityFlags(toks: Tok[], hits: Hit[], text = ''): number[] {
   const claim = (i: number, length: number): void => {
     for (let j = i; j < i + length; j++) used[j] = true
   }
-  const pass = (list: string[][], apply: (i: number, length: number) => void, keep = false): void => {
+  const pass = (list: string[][], apply: (i: number, length: number) => void, keep = false, through = false): void => {
     for (let i = 0; i < toks.length; i++) {
-      const length = matchAt(i, list)
+      const length = matchAt(i, list, through)
       if (length === 0) continue
       apply(i, length)
       if (!keep) claim(i, length)
       i += length - 1
     }
   }
+  /** What a not-taken cue reaches ends before a word that starts another thought: "skipped the MES short after I exited my MNQ long". */
+  const reach = (from: number, to: number): number => {
+    for (let k = from; k <= to; k++) if (LET_GO_ENDS.has(toks[k]!.norm)) return k - 1
+    return to
+  }
+  // A not-taken cue (LX.MISSED): what it says was not taken, what it points back at, or what it heads.
+  const letGo = (i: number, n: number): void => {
+    const lead = toks[i]!.norm
+    const neg = NEG_LED.has(lead)
+    // "almost didn't take the MES short", "didn't pull the trigger until 6915.5": he took it after all. Its words read as facts.
+    const after = tookItAnyway(toks, i, n)
+    if (after !== 0) {
+      if (after > 0) used[i - 1] = true
+      return
+    }
+    // "missed my exit on the MES short", "never took partials": the trade he was in, managed. A denial reads as one, and what was
+    // managed ("missed my exit at 6900") is no fill; the rest reads as it stands.
+    const end = managed(toks, hits, i, n)
+    if (end >= 0) {
+      if (neg) mark(i + 1, Math.min(clauseEnd(i), i + 6), NEG)
+      else mark(i, end, NEG)
+      return
+    }
+    // "price skipped the fvg", "PA2 didnt take it", "the copier never took it on PA2": not his, read as the denial it was before it was a cue.
+    if (notHis(toks, hits, i, n)) {
+      if (neg) mark(i + 1, Math.min(clauseEnd(i), i + 6), NEG)
+      return
+    }
+    // "didnt take it on the personal": an account left out (resolveLegStatus), not a trade not taken. "didn't pull the trigger on the MES short" is one.
+    if (TAKE_DENIED.has(lead) && toks[i + n]?.norm === 'on' && toks[i + n]!.clause === toks[i]!.clause && [1, 2, 3].some((step) => toks[i + n + step]?.clause === toks[i]!.clause && accountAt(toks, hits, i + n + step))) {
+      mark(i + 1, Math.min(clauseEnd(i), i + 6), NEG)
+      return
+    }
+    for (let j = i; j < i + n; j++) cueToks.add(j)
+    // He said he took it after all ("I took it"): the cue is read, and nothing it says of a trade is held back.
+    if (taken) return
+    if (MISSED_WHOLE_CLAUSE.has(lead)) mark(clauseStart(i), reach(i + n, clauseEnd(i)), MISSED)
+    else {
+      // "missed the stop entry on the MES short at 6915.5": the price told with the setup is the setup's, past the seven words.
+      let to = reach(i + n, Math.min(clauseEnd(i), i + n + 7))
+      if (to < clauseEnd(i) && ['at', '@'].includes(toks[to]!.norm) && toks[to + 1]?.kind === 'num') to += 1
+      else if (to + 1 < clauseEnd(i) && ['at', '@'].includes(toks[to + 1]!.norm) && toks[to + 2]?.kind === 'num' && toks[to + 2]!.clause === toks[i]!.clause) to += 2
+      mark(i + n, to, MISSED)
+    }
+    // "never shorted MES at 6915.5": the side in the cue itself is the one not taken.
+    if (hits.some((hit) => hit.type === 'dir' && hit.start >= i && hit.end < i + n)) mark(i, i + n - 1, MISSED)
+    const phrase = toks.slice(i, i + n).map((tok) => tok.norm).join(' ')
+    const last = toks[i + n - 1]!
+    const next = toks[i + n]
+    const ends = !next || next.sentence !== last.sentence || next.clause !== last.clause
+    // "saw a short at 6120 but passed on it", "the judas at 9:35, didnt take it", "MES short 6915.5, skipped": "it" is what was said before (resolved below).
+    if ((MISSED_BACK.has(phrase) || MISSED_BARE.has(phrase)) && (ends || wordsFollow(toks, i + n - 1, MISSED_BACK_AFTER) > 0)) backs.push({ i, n, bare: !MISSED_BACK.has(phrase) })
+    // "Missed: MES short 6915.5", "no entry, MES short 6915.5", "sat that one out, MES short 6915.5": it heads the rest of its sentence.
+    if (ends && next && next.sentence === last.sentence && clauseStart(i) === sentenceStart(i) && (/:/.test(next.gap) || (/,/.test(next.gap) && S.missedTrading.has(phrase)))) heads.push(i + n)
+  }
   pass(TRIGGERS.pseudo, () => undefined)
+  // "my limit didnt fill on the MES short": before "didnt fill" is read as a level that never filled ("the fvg never filled"), an order of his that did not.
+  pass(TRIGGERS.unfilled, letGo, false, true)
   pass(TRIGGERS.negBack, (i) => mark(Math.max(clauseStart(i), i - 3), i - 1, NEG))
   pass(TRIGGERS.cfNeg, (i, n) => mark(i + n, Math.min(clauseEnd(i), i + n + 9), CFNEG))
   pass(TRIGGERS.cf, (i, n) => mark(i + n, Math.min(clauseEnd(i), i + n + 9), CF))
   // "idk either way i longed it": the doubt is about what came before.
   pass(TRIGGERS.hedge, (i, n) => mark(clauseStart(i), wordsFollow(toks, i + n - 1, HEDGE_CLOSERS) > 0 ? i + n - 1 : clauseEnd(i), HEDGE))
   pass(TRIGGERS.soft, (i) => mark(clauseStart(i), clauseEnd(i), SOFT))
-  pass(TRIGGERS.missed, (i, n) => {
-    // "didnt take it on the personal": an account left out (resolveLegStatus), not a trade not taken.
-    if (TAKE_DENIED.has(toks[i]!.norm) && toks[i + n]?.norm === 'on' && toks[i + n]!.clause === toks[i]!.clause) {
-      mark(i + 1, Math.min(clauseEnd(i), i + 6), NEG)
-      return
-    }
-    if (MISSED_WHOLE_CLAUSE.has(toks[i]!.norm)) mark(clauseStart(i), clauseEnd(i), MISSED)
-    else mark(i + n, Math.min(clauseEnd(i), i + n + 7), MISSED)
-    // "saw a short at 6120 but passed on it", "the judas at 9:35, didnt take it": "it" is what the sentence said before.
-    const last = toks[i + n - 1]!
-    const after = toks[i + n]
-    if (MISSED_BACK.has(last.norm) && (!after || after.sentence !== last.sentence || after.clause !== last.clause || MISSED_BACK_AFTER.has(after.norm))) {
-      let start = i
-      while (start > 0 && toks[start - 1]!.sentence === toks[i]!.sentence) start--
-      mark(start, clauseEnd(i), MISSED)
-    }
-  })
+  pass(TRIGGERS.missed, letGo, false, true)
   pass(TRIGGERS.neg, (i, n) => mark(i + n, Math.min(clauseEnd(i), i + n + 5), NEG))
   pass(TRIGGERS.negShort, (i, n) => mark(i + n, Math.min(clauseEnd(i), i + n + 2), NEG))
   pass(TRIGGERS.hypSentence, (i) => {
     let end = clauseEnd(i)
     while (toks[end + 1] && toks[end + 1]!.sentence === toks[i]!.sentence && ['and', 'then', 'or', 'also', 'plus'].includes(toks[end + 1]!.norm)) end = clauseEnd(end + 1)
-    mark(clauseStart(i), end, HYP)
+    mark(clauseStart(i), end, HYP | PLAN)
   })
   pass(TRIGGERS.almost, (i, n) => mark(i + n, Math.min(clauseEnd(i), i + n + 5), ALMOST))
-  pass(TRIGGERS.hyp, (i, n) => mark(i + n, clauseEnd(i), HYP), true)
+  pass(TRIGGERS.hyp, (i, n) => mark(i + n, clauseEnd(i), ['until', 'til', 'till'].includes(toks[i]!.norm) ? HYP : HYP | PLAN), true)
   pass(
     TRIGGERS.generalSentence,
     (i) => {
@@ -1069,6 +1325,13 @@ function modalityFlags(toks: Tok[], hits: Hit[], text = ''): number[] {
     true
   )
   pass(TRIGGERS.generalClause, (i, n) => (toks[i]!.norm === 'max' ? mark(i, i + n + 2, GENERAL) : mark(clauseStart(i), clauseEnd(i), GENERAL)), true)
+  // "idea: short MES at 6915.5", "potential MES short at 6915.5": the sentence is a plan, not what happened (LX.IDEA_HEADS).
+  toks.forEach((tok, i) => {
+    const length = tok.sentenceStart ? IDEA_HEADS.find((parts) => parts.every((part, offset) => toks[i + offset]?.norm === part && toks[i + offset]!.sentence === tok.sentence))?.length ?? 0 : 0
+    const next = toks[i + length]
+    // "plan: ...", "potential short ...": the head, then a colon or a market or side of the setup.
+    if (length > 0 && next && next.sentence === tok.sentence && (/:/.test(next.gap) || hits.some((hit) => (hit.type === 'inst' || hit.type === 'dir') && hit.start === next.i))) mark(i, sentenceEnd(i), HYP | PLAN)
+  })
   // "Rule: ...", "Lesson ...", "always ...", "remember ...": the sentence is an instruction, not what happened.
   toks.forEach((tok, i) => {
     if (!tok.sentenceStart || tok.kind !== 'word') return
@@ -1102,6 +1365,156 @@ function modalityFlags(toks: Tok[], hits: Hit[], text = ''): number[] {
       mark(start, sentenceEnd(i), GENERAL)
     }
   })
+  const fact = (k: number): boolean => (flags[k]! & (NEG | CF | CFNEG | HYP | ALMOST | GENERAL | MISSED)) === 0
+  const hitAt = (k: number, types: readonly HitType[]): Hit | undefined => hits.find((hit) => types.includes(hit.type) && hit.start <= k && k <= hit.end)
+  const his = (k: number, length = 1): boolean => doneByHim(toks, k, length)
+  // A word of a trade he took (LX.EXECUTED), said as a fact and as his own: no "didnt take it" points back past it.
+  const executed = (k: number): boolean => {
+    const tok = toks[k]!
+    const next = toks[k + 1] && toks[k + 1]!.sentence === tok.sentence ? toks[k + 1]! : null
+    const pair = !!next && EXECUTED.pairs.has(`${tok.norm} ${next.norm}`)
+    if (!EXECUTED.words.has(tok.norm) && !pair) return false
+    if (cueToks.has(k) || !fact(k)) return false
+    // "took a look", "took a quick break", "took forever": no trade ("took a second long" is one).
+    if (tok.norm === 'took') {
+      let j = k
+      if (['a', 'my', 'some', 'its'].includes(toks[j + 1]?.norm ?? '')) j++
+      if (['quick', 'little', 'short'].includes(toks[j + 1]?.norm ?? '') && j > k) j++
+      const length = toks[j + 1]?.sentence === tok.sentence ? wordsFollow(toks, j, EXECUTED.tookNot) : 0
+      const then = toks[j + 1 + length]
+      if (length > 0 && !(then && then.sentence === tok.sentence && (hits.some((hit) => hit.type === 'dir' && hit.start === then.i) || S.tradeNouns.has(then.norm)))) return false
+    }
+    // "market sold off", "the fvg filled": the market's.
+    if (next?.norm === 'off' || hits.some((hit) => hit.type === 'conf' && hit.id === 'sweep' && hit.start <= k && k <= hit.end)) return false
+    return his(k, pair ? 2 : 1)
+  }
+  // The end of a trade, or its result, said as a fact (LX.TOLD_OUT): "MES short 6915.5 out 6913", "tp hit", "for a loss", "+$10".
+  const toldOut = (k: number): boolean => {
+    const tok = toks[k]!
+    if (!fact(k)) return false
+    const next = toks[k + 1]
+    if (TOLD_OUT.out.has(tok.norm) && next && next.sentence === tok.sentence && (next.kind === 'num' || (['at', '@'].includes(next.norm) && toks[k + 2]?.kind === 'num'))) return true
+    if (tok.kind === 'num') return (tok.num!.kind === 'money' || tok.num!.kind === 'r') && tok.num!.sign !== 0
+    // "for 8 pts", "for 2r": a result.
+    if (tok.norm === 'for' && next?.kind === 'num' && (next.num!.kind === 'r' || next.num!.kind === 'money' || S.pointNouns.has(toks[k + 2]?.norm ?? '') || S.tickNouns.has(toks[k + 2]?.norm ?? ''))) return true
+    const result = hitAt(k, ['outcome'])
+    if (!result || result.start !== k || TOLD_OUT.setupResults.has(toks.slice(result.start, result.end + 1).map((part) => part.norm).join(' '))) return false
+    // "longs got stopped out and the MES short at 6915.5 showed up": the crowd's, not his.
+    const before = toks[k - 1]
+    return !(before && before.clause === tok.clause && (TOLD_OUT.others.has(before.norm) || OTHER_PEOPLE.has(before.norm)))
+  }
+  /** Of [from, to): nothing says anything of a trade (no number, market, side, setup, confluence, trade word, execution or account). */
+  const saysNothing = (from: number, to: number): boolean => {
+    for (let k = from; k < to; k++) {
+      const tok = toks[k]!
+      if (tok.kind === 'num' || hitAt(k, ['inst', 'instClass', 'dir', 'setup', 'conf', 'account', 'akind', 'firm', 'group']) || S.tradeNouns.has(tok.norm) || S.notTakenObjects.has(tok.norm) || EXECUTED.words.has(tok.norm)) return false
+    }
+    return true
+  }
+  // Watched, and then in it: "eyeing the MES short at 6915.5, im in", "stalking the short at 6915.5 on MES, got it".
+  const tookHere = (k: number): boolean => {
+    if (executed(k)) return true
+    const length = wordsFollow(toks, k - 1, TRIGGERS.watchTook)
+    return length > 0 && fact(k) && (['im', "i'm"].includes(toks[k]!.norm) || his(k, length))
+  }
+  // What he watches is his own position or its managing: "watching my short work", "eyeing my tp on the MES short", "watching for
+  // the target on the short", "eyeing 6913 for tp", "watching the MES short from 6915.5".
+  const ownWatched = (from: number, to: number): boolean => {
+    for (let k = from; k <= to; k++) {
+      const tok = toks[k]!
+      const owned = toks[k + 1] && hits.some((hit) => hit.type === 'inst' && hit.start === k + 1) ? k + 2 : k + 1
+      if (tok.norm === 'my' && owned <= to && WATCH_OWN.has(toks[owned]!.norm)) return true
+      if (hits.some((hit) => hit.type === 'dir' && !hit.weak && hit.end === k) && toks[k + 1]?.norm === 'from' && toks[k + 2]?.kind === 'num' && k + 2 <= to) return true
+      if (WATCH_MANAGE.has(tok.norm) && (toks[k - 1]?.norm === 'for' || toks[k - 2]?.norm === 'for' || toks[k + 1]?.norm === 'on')) return true
+    }
+    return false
+  }
+  // "watching the 5m and short from 6915.5": after "and" or "then", a side and its number are no longer what he watched.
+  const sideAndNumber = (k: number): boolean => {
+    let j = k
+    if (toks[j]?.norm === 'in') j++
+    if (!toks[j] || toks[j]!.sentence !== toks[k]!.sentence || !hits.some((hit) => hit.type === 'dir' && !hit.weak && hit.start === j)) return false
+    for (let m = j + 1; m <= j + 3 && toks[m] && toks[m]!.sentence === toks[k]!.sentence; m++) if (toks[m]!.kind === 'num') return true
+    return false
+  }
+  // "eyeing the NQ short", "watching MNQ", "spotted a MES short setup at 7412": what he only watches is no trade of his, to the end of
+  // its clause (LX.WATCHING). Unless he goes on to tell one he took, in his sentence or at the head of the next ("stalking the MES
+  // short at 7412 and got filled", "saw a short at 6915.5. Took it."), or he watches his own position ("watching my short work"):
+  // then the words read as before. A not-taken cue in its sentence reads what he watched with it ("saw a short on es at 6120 but
+  // passed on it").
+  pass(TRIGGERS.watch, (i, n) => {
+    const sentence = toks[i]!.sentence
+    if ([...cueToks].some((k) => toks[k]!.sentence === sentence)) return
+    let end = clauseEnd(i)
+    if (ownWatched(i + n, end)) return
+    const nextHead = (k: number): boolean => toks[k]!.sentence === sentence + 1 && toks[k]!.clause === toks[sentenceStart(k)]!.clause
+    for (let k = i + n; k < toks.length && (toks[k]!.sentence === sentence || nextHead(k)); k++) if (tookHere(k)) return
+    for (let k = i + n; k < end; k++) {
+      if (['and', 'then'].includes(toks[k]!.norm) && sideAndNumber(k + 1)) {
+        end = k - 1
+        break
+      }
+    }
+    mark(i + n, end, HYP | PLAN)
+  }, true)
+  // "the MES short at 6915.5 would have worked", "MES short at 6915.5 would have been +2R": the setup a result he would have had is
+  // said of, in its clause, is one he did not take (LX.MISSED_RESULT_BACK). Not past a trade he took or its end ("long 6902 out
+  // 6910, would have been +20 more if i held"), and not a setup told before it in another clause, which keeps what he saw in it.
+  toks.forEach((tok, i) => {
+    const length = TRIGGERS.missedResultBack.find((parts) => parts.every((part, offset) => toks[i + offset]?.norm === part && toks[i + offset]!.sentence === tok.sentence))?.length ?? 0
+    if (length === 0 || taken || (flags[i]! & (HYP | ALMOST | GENERAL)) !== 0) return
+    let from = clauseStart(i)
+    for (let k = i - 1; k >= from; k--) {
+      if (!executed(k) && !toldOut(k)) continue
+      from = k + 1
+      break
+    }
+    if (from < i) mark(from, i - 1, MISSED)
+  })
+  // What each "didnt take it" points back at: the sentence before it in its own (a bare "skipped", "not taken": the words before it
+  // in its clause, and the clause before when those say nothing of a trade; not a stop or a target there: "tp at 6905, missed"), or
+  // (when nothing of its own stands before it there: "MES short 6915.5. I didn’t take it.", "MES short 6915.5, stop 6920. Scared,
+  // didnt take it.") the sentence before; never when "again" follows ("MES short 6915.5 out 6913. Didnt take it again.": he took it
+  // once), or that sentence ends on a level and he says it was that (LX.MANAGED_BACK: "short 6915.5 sl 6920 tp 6905. didnt take it
+  // tho": the tp he did not take). Never past a trade he took, its end or its result ("I took the MES short at 6915.50, then saw a
+  // MNQ long but passed on it", "Short MES 6915.50 out 6913, then saw a long at 6908. Didnt take it.": only the long is not taken).
+  // "short 6915.5 sl 6920 tp 6905. didnt take it tho": the tp told last is what he did not take (LX.MANAGED_BACK).
+  const managedBack = (i: number, n: number, end: number): boolean => {
+    if (!toks.slice(clauseStart(end), end + 1).some((tok) => MANAGED_BACK.levels.has(tok.norm))) return false
+    for (let k = i + n; k < toks.length && toks[k]!.sentence === toks[i]!.sentence; k++) if (wordsFollow(toks, k - 1, MANAGED_BACK.after) > 0) return true
+    return false
+  }
+  for (const { i, n, bare } of backs) {
+    const head = sentenceStart(i)
+    let from = head
+    if (bare) {
+      from = clauseStart(i)
+      if (from > head && saysNothing(from, i)) from = clauseStart(from - 1)
+      // "tp at 6905, missed": the target he missed, in a trade he managed.
+      if (toks.slice(from, i).some((tok) => WATCH_MANAGE.has(tok.norm))) continue
+    }
+    if (head > 0 && saysNothing(head, i) && toks[i + n]?.norm !== 'again') {
+      const end = head - 1
+      if (managedBack(i, n, end)) continue
+      from = sentenceStart(end)
+    }
+    for (let k = i - 1; k >= from; k--) {
+      if (!executed(k) && !toldOut(k)) continue
+      from = clauseEnd(k) + 1
+      break
+    }
+    mark(from, clauseEnd(i), MISSED)
+  }
+  // What each "Missed:" heads: the rest of its sentence, up to a trade he took.
+  for (const start of heads) {
+    let end = sentenceEnd(start)
+    for (let k = start; k <= end; k++) {
+      if (!executed(k)) continue
+      end = clauseStart(k) - 1
+      break
+    }
+    mark(start, end, MISSED)
+  }
   return flags
 }
 
@@ -1181,7 +1594,7 @@ class Read {
     readonly hits: Hit[],
     readonly ctx: ReaderContext
   ) {
-    this.flags = modalityFlags(toks, hits, text)
+    this.flags = modalityFlags(toks, hits, text, ctx.taken === true)
   }
 
   // ---- reading around a token
@@ -3784,6 +4197,8 @@ class Read {
    * a fact about a trade of his own. Offered, never filled.
    */
   resolveMissed(): void {
+    // He said he took it: no not-taken reading (ReaderContext.taken).
+    if (this.ctx.taken) return
     const TRADE_FACTS = new Set<Field>(['kind', 'direction', 'entryPrice', 'stopPrice', 'targetPrice', 'exitPrice', 'stopDistance', 'resultPoints', 'entryTime', 'exitTime', 'window', 'contracts', 'accounts', 'leg', 'pnl', 'risk', 'r', 'outcome', 'tradeCount', 'winners', 'losers', 'breakevens'])
     // An account only offered ("apex 50k eval, need 1200 more to pass") is talk about the account, not a trade on it.
     const talk = (suggestion: Suggestion): boolean => suggestion.field === 'accounts' && suggestion.confidence === 'medium'
@@ -3799,19 +4214,57 @@ class Read {
       if (!phrase || (phrase.length === 1 && phrase[0] === 'miss') || (this.flags[i] ?? 0) & (CF | CFNEG | HYP | ALMOST | GENERAL)) return
       // "the copier missed eval 2": the copier missed, not he.
       if (this.clauseToks(i).some((other) => S.copier.has(other.norm))) return
+      // "almost didn't take the MES short", "didn't pull the trigger until 6915.5": he took it after all.
+      if (tookItAnyway(this.toks, i, phrase.length) !== 0) return
+      // "missed my exit", "missed the target by 2 ticks", "never took partials": the managing of a trade he was in.
+      if (managed(this.toks, this.hits, i, phrase.length) >= 0) return
+      // "price missed my tp", "es skipped the fvg", "PA2 didnt take it", "one account passed on it": someone else, not he.
+      if (notHis(this.toks, this.hits, i, phrase.length)) return
       // "didn't miss it", "not missing out": denied, unless the phrase carries its own "no" or "didn't".
       if ((this.flags[i] ?? 0) & NEG && !phrase.some((part) => NEG_WORDS.has(part))) return
       spans.push(this.span(i, i + phrase.length - 1))
       cues.push({ start: i, end: i + phrase.length - 1, trading: S.missedTrading.has(phrase.join(' ')), result: false })
     })
-    // "wouldve been +3r": a result he would have had, with no trade of his own beside it.
+    // "wouldve been +3r", "the MES short at 6915.5 would have worked": a result he would have had, with no trade of his own beside it.
     this.toks.forEach((tok, i) => {
-      const phrase = MISSED_RESULT.find((parts) => parts.every((part, offset) => this.toks[i + offset]?.norm === part && this.toks[i + offset]!.sentence === tok.sentence))
+      const phrase = TRIGGERS.missedResultBack.find((parts) => parts.every((part, offset) => this.toks[i + offset]?.norm === part && this.toks[i + offset]!.sentence === tok.sentence))
       if (phrase && !((this.flags[i] ?? 0) & (HYP | ALMOST | GENERAL))) {
         spans.push(this.span(i, i + phrase.length - 1))
         cues.push({ start: i, end: i + phrase.length - 1, trading: false, result: true })
       }
     })
+    // "wanted to short 7412 but chickened out", "was gonna long the fvg but hesitated": a setup only wished for, up to the
+    // "but", when nothing else is a cue and the wish names one; or up to a comma, an "and" or a full stop before he says he did
+    // not ("wanted to short MES at 6915.5, chickened out", "was gonna short mes at 6915.5. didnt"). A regret ("should have
+    // shorted higher") is no such thing: it is as often about the trade he is in.
+    if (cues.length === 0) {
+      const wishes: typeof cues = []
+      const closes = (k: number): boolean => {
+        const tok = this.toks[k]
+        if (!tok || !WISH_ENDS.has(tok.norm)) return false
+        const then = WISH_ENDS_AFTER.get(tok.norm)
+        return then === undefined || this.toks[k + 1]?.norm === then
+      }
+      this.toks.forEach((tok, i) => {
+        const wish = WISHES.find((parts) => parts.every((part, offset) => this.toks[i + offset]?.norm === part && this.toks[i + offset]!.sentence === tok.sentence))
+        if (!wish || (this.flags[i] ?? 0) & (CF | CFNEG | HYP | ALMOST | GENERAL)) return
+        let end = -1
+        let k = i + wish.length
+        for (; this.toks[k] && this.toks[k]!.sentence === tok.sentence; k++) {
+          if (this.toks[k]!.norm === 'but') end = k - 1
+          // ", chickened out", "and chickened out": the wish ends where he says he did not.
+          else if (k > i + wish.length && closes(k) && (/[,;]/.test(this.toks[k]!.gap) || this.toks[k - 1]!.norm === 'and')) end = this.toks[k - 1]!.norm === 'and' ? k - 2 : k - 1
+          if (end >= 0) break
+        }
+        // ". didnt": or at the head of the next sentence.
+        if (end < 0 && this.toks[k] && this.toks[k]!.sentence === tok.sentence + 1 && closes(k)) end = k - 1
+        if (end >= i + wish.length) wishes.push({ start: i, end, trading: false, result: false })
+      })
+      if (wishes.length > 0 && this.namesNotTaken(wishes)) {
+        cues.push(...wishes)
+        spans.push(...wishes.map((cue) => this.span(cue.start, cue.end)))
+      }
+    }
     if (spans.length === 0) return
     this.add('missed', 'true', true, 'Did not take it', 'medium', mergeSpans(spans), 'missed')
     const markets: string[] = []
@@ -3833,8 +4286,16 @@ class Read {
    * says nothing of one ("missed lunch"), and neither does "long" in "long day".
    */
   namesNotTaken(cues: ReadonlyArray<{ start: number; end: number; trading: boolean; result: boolean }>): boolean {
+    // Words of a trade he is in or took, outside the not-taken words (LX.IN_TRADE): the cue is about that trade
+    // ("missed the first entry, in on the retest", "took partials, missed the runner"), and no setup was let go.
+    // His, and of a trade: "still in the short", "got in on the retest", never "price is still in the range", "we entered the fvg",
+    // "got in late to the desk", "still holding cash".
+    const off = (i: number): boolean => cues.some((cue) => i >= cue.start && i <= cue.end) || ((this.flags[i] ?? 0) & (MISSED | NEG | HYP | ALMOST | GENERAL)) !== 0
+    const said = (i: number, words: readonly string[]): boolean => words.every((word, offset) => !off(i + offset) && this.toks[i + offset]?.norm === word && this.toks[i + offset]!.sentence === this.toks[i]!.sentence) && doneByHim(this.toks, i, words.length) && this.inTrade(i + words.length, words.join(' '))
+    for (let i = 0; i < this.toks.length; i++) if (IN_TRADE.phrases.some((words) => said(i, words))) return false
     if (cues.some((cue) => cue.trading)) return true
-    const sentences = new Set(cues.map((cue) => this.toks[cue.start]!.sentence))
+    // The cues' sentences, and the sentence before one that points back across ("MES short 6915.5. Not taken.").
+    const sentences = new Set(cues.flatMap((cue) => [this.toks[cue.start]!.sentence, this.toks[cue.start]!.sentence - 1]))
     const scope = new Set<number>()
     for (const cue of cues) {
       for (let i = cue.start; i <= cue.end; i++) scope.add(i)
@@ -3861,6 +4322,86 @@ class Read {
       }
     }
     return false
+  }
+
+  /**
+   * After words of a place he is in (LX.IN_TRADE.places), what follows at `j` is a trade's: nothing, "it", a side, a number, "at",
+   * "on the retest", "the short", "my long" (LX.IN_TRADE.objects, .trade); never a range, a trend, cash or the desk (.not, "late to").
+   */
+  inTrade(j: number, phrase: string): boolean {
+    if (!IN_TRADE.places.has(phrase)) return true
+    const clause = this.toks[j - 1]!.clause
+    const at = (k: number): Tok | null => (this.toks[k] && this.toks[k]!.clause === clause ? this.toks[k]! : null)
+    const next = at(j)
+    if (!next) return true
+    if (IN_TRADE.not.has(next.norm) || (['late', 'early'].includes(next.norm) && at(j + 1)?.norm === 'to') || (['on', 'at', 'in'].includes(next.norm) && IN_TRADE.not.has(at(j + 1)?.norm ?? ''))) return false
+    if (IN_TRADE.objects.has(next.norm) || next.kind === 'num' || this.hitAt(j, 'dir') || this.hitAt(j, 'inst')) return true
+    if (!DETERMINERS.has(next.norm)) return false
+    for (let k = j + 1; k <= j + 3 && at(k); k++) {
+      if (IN_TRADE.not.has(at(k)!.norm) || this.hitAt(k, 'conf')) return false
+      if (IN_TRADE.trade.has(at(k)!.norm) || this.hitAt(k, 'dir') || this.hitAt(k, 'inst')) return true
+    }
+    return false
+  }
+
+  /**
+   * Every market and every side the words name, whatever is said of them (`Reading.named`). A market of his four, one that is
+   * none of them ("watching gold", "YM looking heavy": LX.OTHER_MARKETS, by its own name) or an index that stands for one
+   * ("spy", "qqq", "tech": LX.INDEX_MARKETS). A side is a strong word ("short", "longed"), "calls" or "puts", or a buy or a sell
+   * said as a trade ("the buy at 6915.5", "the MES buy", "would buy here", "passed on buying MES"); never "bought" or "sold" (an
+   * exit as often), a "buy stop", "long day", or the crowd ("faded the longs", "trapped shorts").
+   */
+  named(): Reading['named'] {
+    const markets: string[] = []
+    for (const hit of this.hits) if (hit.type === 'inst' && !markets.includes(hit.id)) markets.push(hit.id)
+    for (const tok of this.toks) {
+      // "watching gold", "spy looking heavy"; not "the silver bullet", a setup of his.
+      const market = S.otherMarkets.has(tok.norm) ? tok.norm.toUpperCase() : LX.INDEX_MARKETS[tok.norm]
+      if (market && !markets.includes(market) && !this.hits.some((hit) => hit.type !== 'inst' && hit.start <= tok.i && tok.i <= hit.end)) markets.push(market)
+    }
+    const sides: Array<'long' | 'short'> = []
+    for (const { side } of this.sidesNamed()) if (!sides.includes(side)) sides.push(side)
+    return { markets, sides }
+  }
+
+  /** Where the words name a side (`named`), and which. */
+  sidesNamed(): Array<{ i: number; side: 'long' | 'short' }> {
+    const out: Array<{ i: number; side: 'long' | 'short' }> = []
+    for (const hit of this.hits) {
+      if (hit.type !== 'dir' || this.taken.has(hit.start)) continue
+      const tok = this.toks[hit.start]!
+      const before = this.prev(hit.start)
+      const after = this.next(hit.start)
+      const side = hit.id === 'long' ? 'long' : 'short'
+      if (hit.weak) {
+        // "skipped the buy at 6915.5", "missed the MES buy", "would buy here", "passed on buying MES": a buy or a sell named as a trade.
+        const noun = ['buy', 'sell', 'buys', 'sells'].includes(tok.norm) && !!before && (DETERMINERS.has(before.norm) || SIDE_VERB_LEADS.has(before.norm) || !!this.hitAt(before.i, 'inst'))
+        const gerund = ['buying', 'selling'].includes(tok.norm) && !!before && ['on', 'of', 'about'].includes(before.norm)
+        if ((noun || gerund) && !(after && ['stop', 'stops'].includes(after.norm))) out.push({ i: hit.start, side })
+        continue
+      }
+      // "long day", "too long", "short term", "which is long for me": no side.
+      if ((tok.norm === 'long' || tok.norm === 'short') && ((after && S.notDirNext.has(after.norm)) || (before && S.notDirPrev.has(before.norm)))) continue
+      if ((tok.norm === 'long' || tok.norm === 'short') && before && ['is', 'was', 'felt', 'feels', 'seemed'].includes(before.norm) && after?.norm === 'for') continue
+      // "faded the longs", "trapped shorts", "the longs got stopped out": the crowd, no side of his.
+      if ((tok.norm === 'longs' || tok.norm === 'shorts') && before && CROWD_PREV.has(before.norm) && !(this.prev(hit.start, 2)?.kind === 'num')) continue
+      out.push({ i: hit.start, side })
+    }
+    this.toks.forEach((tok, i) => {
+      if (tok.norm === 'calls') out.push({ i, side: 'long' })
+      if (tok.norm === 'puts') out.push({ i, side: 'short' })
+    })
+    return out
+  }
+
+  /**
+   * Every side the words name is one he only watches, plans or nearly took (`Reading.looking`): "eyeing the MES short", "if MES
+   * gets to 6915.5 I'll short", "almost shorted MES at 6915.5". Not a regret ("should have shorted higher": as often the trade
+   * he is in), and not words with a side of his own beside it.
+   */
+  looking(): boolean {
+    const sides = this.sidesNamed()
+    return sides.length > 0 && sides.every(({ i }) => (this.mod(i) === 'hyp' && ((this.flags[i] ?? 0) & PLAN) !== 0) || this.mod(i) === 'almost')
   }
 
   unplaced(): Span[] {
@@ -3891,9 +4432,22 @@ const FIELD_ORDER: Field[] = [
   'exitPrice', 'stopDistance', 'contracts', 'accounts', 'leg', 'tradeCount', 'winners', 'losers', 'breakevens', 'outcome', 'r', 'resultPoints', 'pnl', 'risk', 'mindset', 'mistake', 'rule', 'rulesAll', 'newRule'
 ]
 
-/** Read one paragraph (or a title line and paragraphs) into suggestions. Pure: the same text and context give the same reading. */
+/**
+ * Read one paragraph (or a title line and paragraphs) into suggestions. Pure: the same text and context give the same reading.
+ * Once he said he took it (`ReaderContext.taken`), words read as a setup not taken are read as his trade's ("missed the MES long
+ * at 6915.50": MES, long, 6915.50); words that read otherwise read as they would without it ("took the MES short at 6915.50,
+ * passed on the MNQ long at 21450 after" keeps the MNQ long out of his trade).
+ */
 export function readEntry(text: string, ctx: ReaderContext): Reading {
-  if (!/\p{L}|\d/u.test(text)) return { suggestions: [], unplaced: [] }
+  if (ctx.taken) {
+    const before = readOnce(text, { ...ctx, taken: false })
+    if (!before.notTaken?.setup) return before
+  }
+  return readOnce(text, ctx)
+}
+
+function readOnce(text: string, ctx: ReaderContext): Reading {
+  if (!/\p{L}|\d/u.test(text)) return { suggestions: [], unplaced: [], named: { markets: [], sides: [] } }
   const table = phraseTable(ctx)
   const toks = fixSlips(lex(text, ctx, table))
   segment(toks)
@@ -3938,9 +4492,10 @@ export function readEntry(text: string, ctx: ReaderContext): Reading {
     for (const suggestion of read.out.values()) if (suggestion.spans.some((span) => span.from <= was.from && span.to >= was.to)) suggestion.spans = mergeSpans([...suggestion.spans, read.span(second.start, second.end)])
   }
   const suggestions = [...read.out.values()].sort((a, b) => FIELD_ORDER.indexOf(a.field) - FIELD_ORDER.indexOf(b.field) || (a.spans[0]?.from ?? 0) - (b.spans[0]?.from ?? 0))
-  const reading: Reading = { suggestions, unplaced: read.unplaced() }
+  const reading: Reading = { suggestions, unplaced: read.unplaced(), named: read.named() }
   if (read.otherMarket) reading.otherMarket = read.otherMarket.norm
   if (read.notTaken) reading.notTaken = read.notTaken
+  if (read.looking()) reading.looking = true
   return reading
 }
 

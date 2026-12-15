@@ -5,18 +5,20 @@
  * trade that was open when he typed it, not even an MNQ line typed during an MES trade. "I took it"
  * makes it a trade after all. Words that only look like it ("missed my alarm") stay a thought, as
  * before, and real trade lines read exactly as before. The day reader makes no trade of such words
- * either. Made-up words and synthetic fills only.
+ * either. A review of this fix pinned both ways of going wrong with its own lines: words of a trade
+ * he is in or took, or of an account that did not take it, are his trade's; every way he says he let
+ * one go is not. Made-up words and synthetic fills only.
  */
 import { describe, expect, it } from 'vitest'
-import { planDay, readDay, type DayContext } from '@shared/trades/dayreader'
+import { dayTradesFor, planDay, readDay, type DayContext } from '@shared/trades/dayreader'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { planImport } from '@shared/trades/import/plan'
 import type { FileFill, ParsedFile, PlanOptions } from '@shared/trades/import/types'
-import { newEntryData } from '@shared/trades/reader/apply'
+import { newEntryData, setByHand } from '@shared/trades/reader/apply'
 import { readerContext } from '@shared/trades/reader/context'
 import { MISSED_KEY, readEntry } from '@shared/trades/reader/read'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
-import { planQuickReading, planReading, takenAfterAll } from '../../../src/renderer/src/trades/box/reading'
+import { planQuickReading, planReading, takenAfterAll, tookIt } from '../../../src/renderer/src/trades/box/reading'
 import { CORPUS, REAL_NOTE } from './corpus'
 import { journal } from './fixtures'
 import { speller } from './harness'
@@ -62,7 +64,29 @@ const NOT_TAKEN = [
   'passed on the long at 7400',
   'saw a long at 7390 but passed on it',
   'didnt take the trade bc of news',
-  'missed the judas swing'
+  'missed the judas swing',
+  // Skipped, said as he says it: the skip is his.
+  'skipped the short off the eqh sweep',
+  'saw the short but skipped it',
+  'skipped the 9:50 short',
+  'skipped it',
+  // Every other way he says he let it go.
+  'skipped the short at 7412',
+  'skipped that one',
+  'skipped the setup',
+  'never took the short',
+  'did not enter the long at 7412',
+  'did not get in the short',
+  'never got in',
+  'never got in on the short at 7412',
+  'sat that one out',
+  'passed on that',
+  'passed on that one',
+  'saw a short at 7412 and didnt pull the trigger',
+  'wanted to short 7412 but didnt',
+  'wanted to short 7412 but chickened out',
+  'wanted to long the fvg but hesitated',
+  'wanted to short but was scared'
 ]
 const MNQ_LINE = 'missed the mnq long at the ssl sweep, didnt take it'
 /** Words with a "missed" in them that say nothing of a setup. */
@@ -145,17 +169,23 @@ describe('the quick box keeps a setup he did not take as a missed setup', () => 
   })
 
   it('reads every line of a trade of his exactly as before, the corpus and the real note included', () => {
-    const texts = [...TRADE_LINES, REAL_NOTE, ...CORPUS.map((item) => item.text)]
+    // The corpus paragraphs that are all about a trade not taken ("didnt trade today", "saw a short on es at 6120 at
+    // 10:05 but passed on it"), named here: what the reader decides is never what decides which are left out.
+    const KEPT = ['T7', 'T14', 'T16', 'T24', 'T44', 'T48', 'H3', 'V13', 'V17', 'V19', 'N4', 'N12', 'M10', 'Q16', 'F5', 'F6', 'F7', 'F8']
+    const texts = [...TRADE_LINES.map((text) => ({ id: null, text })), { id: null, text: REAL_NOTE }, ...CORPUS.map((item) => ({ id: item.name.split(' ')[0]!, text: item.text }))]
+    const kept: string[] = []
     let compared = 0
-    for (const text of texts) {
+    for (const { id, text } of texts) {
       const entry = typed(text)
       const plan = quick(entry)
       const before = elsewhere(entry)
-      if (notTakenOf(text)?.setup) {
+      if (id !== null && KEPT.includes(id)) {
         // A paragraph that is all about a trade not taken: kept so, and nothing else differs.
+        expect(plan.data.missed, text).toBe(true)
         const { [MISSED_KEY]: _spans, ...spans } = plan.data.reader.spans
         const { missed: _origin, ...origins } = plan.data.origins
         expect({ ...plan.data, missed: false, origins, reader: { ...plan.data.reader, applied: plan.data.reader.applied.filter((key) => key !== MISSED_KEY), spans } }, text).toEqual(before.data)
+        kept.push(id)
         continue
       }
       expect(plan.data, text).toEqual(before.data)
@@ -163,7 +193,8 @@ describe('the quick box keeps a setup he did not take as a missed setup', () => 
       expect(plan.filled, text).toEqual(before.filled)
       compared++
     }
-    expect(compared).toBeGreaterThan(80)
+    expect(kept).toEqual(KEPT)
+    expect(compared).toBe(TRADE_LINES.length + 1 + CORPUS.length - KEPT.length)
   })
 })
 
@@ -175,11 +206,15 @@ describe('"I took it": a trade after all', () => {
     expect(took.origins.missed).toBeUndefined()
     expect(took.reader.applied).not.toContain(MISSED_KEY)
     expect(took.reader.dismissed).toEqual([MISSED_KEY])
-    // How he felt stays; the words are not read as not taken again, however often they are read.
+    // How he felt stays; the words are not read as not taken again, however often they are read. Read again, they
+    // are his trade's: the short off the eqh sweep is filled, and read once more, nothing changes.
     expect(took.states.map((state) => state.id)).toEqual(['fearful'])
     const again = quick({ id: 'box-1', data: took })
-    expect(again.data.missed).toBe(false)
-    expect(again.fills).toBe(false)
+    expect(again.data).toMatchObject({ missed: false, direction: 'short' })
+    expect(again.data.confluences.map((item) => item.id)).toEqual(['eqh', 'sweep'])
+    expect(again.data.reader.dismissed).toEqual([MISSED_KEY])
+    expect(again.offers.map((offer) => offer.key)).not.toContain(MISSED_KEY)
+    expect(quick({ id: 'box-1', data: again.data }).fills).toBe(false)
     expect(elsewhere({ id: 'box-1', data: took }).offers.map((offer) => offer.key)).not.toContain(MISSED_KEY)
   })
 
@@ -191,21 +226,21 @@ describe('"I took it": a trade after all', () => {
   })
 })
 
-describe('an import never gives a setup he did not take the numbers of a trade that was open', () => {
-  let fillId = 0
-  const fill = (t: number, side: 'buy' | 'sell', qty: number, price: number): FileFill => ({ t, account: A1, contract: 'MESZ6', side, qty, price: Math.round(price * 10_000), fillId: String(++fillId), orderId: null, feeCents: null })
-  const file = (fills: FileFill[]): ParsedFile => ({ kind: 'fills', name: 'fills.csv', accounts: [A1], fills, orders: [], pairs: [], rows: fills.length, skipped: 0, warnings: [], zoned: false, completeFrom: null })
-  const options = (): PlanOptions => ({ now: NOW, newId: counter('leg').newId })
-  const importing = (): JournalConfig => {
-    const made = journal()
-    made.accounts[0]!.platformIds = [A1]
-    return made
-  }
-  /** The file holds one MES short, in at 10:10 and out at 10:14. */
-  const short = (): ParsedFile => file([fill(at(40), 'sell', 1, 7412), fill(at(44), 'buy', 1, 7421.25)])
-  const onDay = (entry: Entry): Entry => ({ ...entry, data: { ...entry.data, day: DAY } })
-  const actions = (entries: Entry[]) => planImport([short()], { entries, config: importing() }, options()).entries.map((item) => [item.action, item.entryId])
+let fillId = 0
+const fill = (t: number, side: 'buy' | 'sell', qty: number, price: number): FileFill => ({ t, account: A1, contract: 'MESZ6', side, qty, price: Math.round(price * 10_000), fillId: String(++fillId), orderId: null, feeCents: null })
+const file = (fills: FileFill[]): ParsedFile => ({ kind: 'fills', name: 'fills.csv', accounts: [A1], fills, orders: [], pairs: [], rows: fills.length, skipped: 0, warnings: [], zoned: false, completeFrom: null })
+const options = (): PlanOptions => ({ now: NOW, newId: counter('leg').newId })
+const importing = (): JournalConfig => {
+  const made = journal()
+  made.accounts[0]!.platformIds = [A1]
+  return made
+}
+/** The file holds one MES short, in at 10:10 and out at 10:14. */
+const short = (): ParsedFile => file([fill(at(40), 'sell', 1, 7412), fill(at(44), 'buy', 1, 7421.25)])
+const onDay = (entry: Entry): Entry => ({ ...entry, data: { ...entry.data, day: DAY } })
+const actions = (entries: Entry[]) => planImport([short()], { entries, config: importing() }, options()).entries.map((item) => [item.action, item.entryId])
 
+describe('an import never gives a setup he did not take the numbers of a trade that was open', () => {
   it('brings the trade in as its own entry and leaves the missed setup as it is', () => {
     for (const text of NOT_TAKEN) expect(actions([onDay(boxed(text))]), text).toEqual([['new', null]])
   })
@@ -262,5 +297,215 @@ describe('the day reader makes no trade of a setup he did not take', () => {
     // The copier skipped an account: the trade is his all the same.
     expect(made('short 6890 out 6880, the copier skipped it')).toEqual([['short', 689000, 688000]])
     expect(made('the copier skipped the short at 6890 on PA2, out 6880')).toEqual([['short', 689000, 688000]])
+  })
+})
+
+describe('the review of this fix: words of a trade he is in, or of someone else, are his trade', () => {
+  /** Thoughts in the MES short he is in, typed at 10:12 beside a not-taken cue: the cue is about that trade. */
+  const IN_TRADE = [
+    'missed the first entry, in on the retest',
+    'missed the entry by a tick, got in on the next candle',
+    'didnt take the first entry, waited for the retest and got in',
+    'missed the add at 7415, still holding',
+    'sat out the first leg, in now',
+    'im in, missed the retest entry',
+    'took partials, missed the runner',
+    'out too early, missed the rest of the move',
+    'got filled late, missed the 7410 entry by 2 ticks',
+    'missed the fill, entered on the next candle',
+    'didnt get in on the first push, got the second',
+    'in it now, missed the first entry but got the second',
+    'missed the better fill by 2 ticks'
+  ]
+  /** Who did not take it, missed or skipped is an account, the copier, price or the market: not he. */
+  const NOT_HIS = [
+    'PA2 didnt take it', 'pa 2 didnt take it', 'eval 2 didnt take it', 'my apex didnt take it', 'one account didnt take it', 'the copier skipped it', 'skipped it on PA2',
+    'price skipped the fvg', 'the market skipped the fvg', 'es skipped the fvg and ran', 'skipped over the fvg', 'price missed my tp by 2 ticks', 'price missed the fvg', 'es missed the pdh by a tick',
+    'skipped the be move, letting it run', 'skipped the first fvg and took the second'
+  ]
+  /** A regret is as often about the trade he is in: a thought, as before (no "should have shorted" cue). */
+  const REGRETS = ['should have shorted higher', 'shouldve shorted the eqh sweep instead of chasing', 'should have shorted the first push, oh well', 'wouldve shorted at 7415 if i was patient', 'would have shorted 7412', 'wouldve shorted the eqh sweep', 'should have shorted 7412', 'should have shorted the eqh sweep']
+
+  it('is never kept as a missed setup, and the import gives it the trade he was in', () => {
+    for (const text of [...IN_TRADE, ...NOT_HIS, ...REGRETS]) {
+      expect(boxed(text).data.missed, text).toBe(false)
+      expect(actions([onDay(boxed(text))]), text).toEqual([['fills', 'box-1']])
+    }
+  })
+
+  it('the trade told before "PA2 didnt take it" is read in the quick box, as the day reader reads it', () => {
+    for (const text of ['short 7412 out 7400, PA2 didnt take it', 'short 7412 out 7400 but PA2 didnt take it', 'short 7412 out 7400, one account passed on it lol', 'short 7412 out 7400, the copier skipped it']) {
+      expect(boxed(text).data, text).toMatchObject({ missed: false, direction: 'short', entryPrice: 741200, exitPrice: 740000 })
+    }
+  })
+
+  it('an account on his list that did not take it, by name, number or firm, is no setup he let go', () => {
+    const own = journal()
+    for (const text of ['PA 1 didnt take it', 'pa1 didnt take it', 'eval 2 didnt take it', 'topstep didnt take it', 'skipped PA 1']) {
+      const entry: Entry = { ...typed(text), data: { ...newEntryData(DURING, own, null, counter('new')), draft: false, rawText: text } }
+      expect(planQuickReading(entry, own, [], speller, counter()).data.missed, text).toBe(false)
+    }
+  })
+
+  it('a setup he really did not take stays one beside words that only look like a trade of his', () => {
+    for (const text of ['missed the short, got the sweep but no mss', 'passed on the long, in on the next one if it sets up', 'didnt take the short, holding off till ny', 'sat out, holding cash till cpi', 'missed the long, never got in', 'missed the stop hunt long at 7400']) {
+      expect(boxed(text).data.missed, text).toBe(true)
+      expect(actions([onDay(boxed(text))]), text).toEqual([['new', null]])
+    }
+  })
+
+  it('a trade the day box made of such words before this fix is not filled; the same numbers in words of a trade are', () => {
+    const made = (text: string, entryMin: number | null = null): Entry => onDay({ ...typed(text), data: { ...elsewhere(typed(text)).data, instrument: 'MES', direction: 'short', entryPrice: 741200, entryMin } })
+    for (const entry of [made('skipped the short at 7412'), made('skipped the 10:10 short at 7412', 610), made('did not enter the short at 7412'), made('never got in on the short at 7412')]) {
+      expect(actions([entry]), entry.data.rawText).toEqual([['new', null]])
+    }
+    expect(actions([made('shorted 7412')])).toEqual([['fills', 'box-1']])
+    expect(actions([made('shorted 7412 at 10:10', 610)])).toEqual([['fills', 'box-1']])
+  })
+})
+
+describe('the review of this fix: the day reader, both ways', () => {
+  const context: DayContext = { day: DAY, zone: 'America/New_York', offsets: [-300, -360], instrument: 'MES', config: journal() }
+  const made = (text: string) => readDay(text, [], context).made.map((trade) => [trade.direction, trade.entry, trade.exit])
+
+  it('an account, a firm or the copier that did not take it leaves his trade, with its numbers', () => {
+    const TOLD: Array<[string, unknown[]]> = [
+      ['short 7412 out 7400, PA2 didnt take it', ['short', 741200, 740000]],
+      ['short 7412 out 7400 but PA2 didnt take it', ['short', 741200, 740000]],
+      ['short 7412 out 7400 and PA2 didnt take it', ['short', 741200, 740000]],
+      ['long 6884.50 out 6889.25, eval 2 didnt take it', ['long', 688450, 688925]],
+      ['short 7412 out 7400, my second account didnt take it', ['short', 741200, 740000]],
+      ['short 7412 out 7400, apex didnt take it tho', ['short', 741200, 740000]],
+      ['short 7412 out 7400, PA2 skipped it', ['short', 741200, 740000]],
+      ['short 7412 out 7400, one account passed on it lol', ['short', 741200, 740000]],
+      ['short 7412 out 7400, the eval didnt take it', ['short', 741200, 740000]],
+      ['short 7412 out 7400, tradesyncer didnt take it', ['short', 741200, 740000]],
+      ['short 7412 out 7400, didnt take it on PA2', ['short', 741200, 740000]],
+      ['short 7412 for +40, PA2 didnt take it', ['short', 741200, null]],
+      ['PA2 skipped the short at 7412, out 7400', ['short', 741200, 740000]]
+    ]
+    for (const [text, trade] of TOLD) expect(made(text), text).toEqual([trade])
+  })
+
+  it('a setup let go before "and" and a trade he took after it: the trade is his, with its In', () => {
+    const TOLD: Array<[string, unknown[]]> = [
+      ['passed on the first and took the second at 7412, out 7400', [null, 741200, 740000]],
+      ['skipped breakfast and shorted 7412, covered 7400', ['short', 741200, 740000]],
+      ['skipped the first one and shorted the second at 7412, covered 7400', ['short', 741200, 740000]],
+      ['sat out the open and shorted 7412 at 10:10, covered 7400', ['short', 741200, 740000]],
+      ['stayed out of the open and took a short at 7412, out 7400', ['short', 741200, 740000]],
+      ['skipped the first short and took the second at 7412, out 7400', [null, 741200, 740000]],
+      ['missed the first and shorted 7412, covered 7400', ['short', 741200, 740000]]
+    ]
+    for (const [text, trade] of TOLD) expect(made(text), text).toEqual([trade])
+  })
+
+  it('a "passed" after a trade, its result, an account or a time lets nothing go', () => {
+    expect(made('long 6884.50 out 6889.25 +$500, passed!!')).toEqual([['long', 688450, 688925]])
+    expect(made('long 6884.50 out 6889.25 for +500 and passed')).toEqual([['long', 688450, 688925]])
+    expect(made('long 6884.50 out 6889.25, i passed')).toEqual([['long', 688450, 688925]])
+    expect(made('short 7412 out 7400, eval passed')).toEqual([['short', 741200, 740000]])
+    expect(made('short 7412 out 7400, 30 min passed')).toEqual([['short', 741200, 740000]])
+  })
+
+  it('makes no trade of a setup let go, a wish or a regret, however it is joined', () => {
+    for (const text of [
+      'saw a short at 6890, got scared and didnt take it', 'the judas short at 6890, hesitated and passed on it', 'saw a short at 6890, chickened out and didnt take it',
+      'short setup at 6890, too far from my entry and passed on it', 'short at 6890 on the 5m, wasnt sure and skipped it', 'saw a long at 7390, felt off and passed on it',
+      'never got in on the short at 7412', 'saw a short at 7412, passed', 'b signal fired at 7412 but i passed', 'saw a short at 7412 and didnt pull the trigger',
+      'should have shorted 7412 and covered at 7390', 'wouldve shorted the eqh sweep at 7412 and covered 7390, easy 22 pts', 'if i shorted 7412 and covered 7390 it would be +22',
+      'was going to short 7412 and covered 7390 on sim', 'thought about shorting 7412 and covered 7390 on replay', 'passed on the long at 7390 and the short at 7412',
+      'skipped the long at 7390 and went to lunch'
+    ]) expect(made(text), text).toEqual([])
+  })
+})
+
+describe('the review of this fix: a setup let go after a trade is the day’s, a word on the trade stays on it', () => {
+  const own = importing()
+  const context: DayContext = { day: DAY, zone: 'America/New_York', offsets: [-300, -360], instrument: 'MES', config: own }
+  /** The file's MES short, imported: on the day before he writes it up. */
+  const imported: Entry = { id: 'imp', revision: 1, createdAt: NOW, updatedAt: NOW, deletedAt: null, data: planImport([short()], { entries: [], config: own }, options()).entries[0]!.data }
+  const read = (text: string) => readDay(text, dayTradesFor([imported], DAY, own), context)
+
+  it('the sentence of a setup let go goes to the day, with how he felt about it', () => {
+    const text = 'shorted 7412 at 10:10, stopped at 7421.25. skipped the long at 7400 after, was scared'
+    const reading = read(text)
+    expect(reading.pieces.map((piece) => [piece.to.type, piece.text.trim()])).toEqual([['trade', 'shorted 7412 at 10:10, stopped at 7421.25.'], ['day', 'skipped the long at 7400 after, was scared']])
+    const plan = planDay(reading, text, { entries: [imported], dayRecord: null, config: own, context }, { now: NOW, newId: counter('p').newId, speller })
+    expect(plan.update.find((item) => item.id === 'imp')?.data.states).toEqual([])
+    for (const other of ['shorted 7412 at 10:10, covered 7400. missed the long after, was scared to take it', 'shorted 7412 at 10:10, covered 7400. passed on the long at 7395']) {
+      expect(read(other).pieces.at(-1)?.to.type, other).toBe('day')
+    }
+  })
+
+  it('a word on the trade he just told stays with it', () => {
+    for (const text of ['missed the runner, was mad', 'missed my target by 2 ticks', 'didnt take partials, gave it all back', 'missed the rest of the move, exited too early', 'skipped my checklist on that one, felt rushed']) {
+      const told = `shorted 7412 at 10:10, covered 7400. ${text}`
+      expect(read(told).pieces.map((piece) => piece.to.type), told).not.toContain('day')
+    }
+  })
+})
+
+describe('the review of this fix: "I took it" on the trade page, and what the import says', () => {
+  /** Saved before the quick box kept such words: a trade, its words offering "Did not take it" on its page. */
+  const before = (text: string): Entry => onDay({ ...typed(text), data: elsewhere(typed(text)).data })
+  const plan = (entries: Entry[]) => planImport([short()], { entries, config: importing() }, options())
+
+  it('says why the trade was not given to his line, and "I took it" gives it, though the flag was off', () => {
+    const text = 'missed the short off the eqh sweep, didnt take it'
+    const old = before(text)
+    expect(old.data.missed).toBe(false)
+    const first = plan([old])
+    expect(first.entries.map((item) => [item.action, item.entryId])).toEqual([['new', null]])
+    expect(first.warnings).toContain(`Your line '${text}' (10:12) reads as a setup you did not take, so the 10:10 MES short was not given to it. If you took it, open it and choose I took it.`)
+    // The trade page's "I took it" (the "Taken or not" menu, the bar's "Didn’t take it" turned off).
+    const took = tookIt(old.data, config)
+    expect(took).toMatchObject({ missed: false, reader: { dismissed: [MISSED_KEY] } })
+    expect(actions([{ ...old, data: took }])).toEqual([['fills', 'box-1']])
+    expect(plan([{ ...old, data: took }]).warnings.filter((warning) => warning.startsWith('Your line'))).toEqual([])
+    // Chosen again, nothing changes.
+    expect(tookIt(took, config)).toBe(took)
+    // Kept as missed by the quick box, or set by hand: the reading is turned down all the same.
+    expect(tookIt(boxed(text).data, config)).toMatchObject({ missed: false, reader: { dismissed: [MISSED_KEY] } })
+    expect(tookIt(setByHand(old.data, 'missed', true, config), config)).toMatchObject({ missed: false, reader: { dismissed: [MISSED_KEY] } })
+  })
+
+  it('says nothing when the line was kept as missed (the box said so), or reads as his trade', () => {
+    const quiet = (entry: Entry) => plan([entry]).warnings.filter((warning) => warning.startsWith('Your line'))
+    expect(quiet(onDay(boxed(NOT_TAKEN[0]!)))).toEqual([])
+    expect(quiet(before('took partials, missed the runner'))).toEqual([])
+    expect(quiet(before('missed my alarm'))).toEqual([])
+  })
+
+  it('a trade an import gave such words before this fix: said once, and nothing is changed', () => {
+    for (const text of ['missed the short off the eqh sweep, didnt take it', 'sat out the london long']) {
+      const old = before(text)
+      // What an import did before this fix: the open trade's numbers came to his words.
+      const filled = plan([{ ...old, data: { ...old.data, rawText: '' } }]).entries[0]!
+      expect(filled.action, text).toBe('fills')
+      const bugged: Entry = { ...old, data: { ...filled.data, rawText: text } }
+      const again = plan([bugged])
+      expect(again.entries.map((item) => [item.action, item.entryId]), text).toEqual([['same', 'box-1']])
+      expect(again.entries[0]!.data, text).toBe(bugged.data)
+      expect(again.warnings.filter((warning) => warning.startsWith('Your words')), text).toEqual(['Your words on the 10:10 MES short read as a setup you did not take. Open it to keep them as a missed setup.'])
+      // Once he said he took it, or for a thought in the trade, nothing is said.
+      expect(plan([{ ...bugged, data: tookIt(bugged.data, config) }]).warnings.filter((warning) => warning.startsWith('Your words')), text).toEqual([])
+    }
+    const thought = before('took partials, missed the runner')
+    const kept = plan([{ ...thought, data: { ...plan([thought]).entries[0]!.data } }])
+    expect(kept.warnings.filter((warning) => warning.startsWith('Your words'))).toEqual([])
+  })
+})
+
+describe('the review of this fix: words that name only another market', () => {
+  it('are not about the MES trade, look-alikes too (decided: Astra’s rule over the review’s "as before")', () => {
+    // The review asked that "missed my alarm, nq gapped down" get the open MES short's numbers as it used to (a look-alike,
+    // no setup). Astra's rule decides: words that name only another market are not about this trade, whatever they say of
+    // it, so it stays unmatched, as "nq gapped down" and "watching MNQ" do (import/plan.ts nameIt).
+    for (const text of ['missed my alarm, nq gapped down', 'missed lunch, mnq ripping', 'nq gapped down']) expect(actions([onDay(boxed(text))]), text).toEqual([['new', null]])
+    for (const text of ['missed my alarm, es gapped down', 'missed my alarm', 'es gapped down']) expect(actions([onDay(boxed(text))]), text).toEqual([['fills', 'box-1']])
+    // A setup not taken in another market is not the MES short, not even after "I took it".
+    const mnq = onDay(boxed(MNQ_LINE))
+    expect(actions([{ ...mnq, data: takenAfterAll(mnq.data, config) }])).toEqual([['new', null]])
   })
 })

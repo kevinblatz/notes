@@ -44,7 +44,7 @@ import { day as dayText } from '../format'
 import { useEntry, useToday } from '../select'
 import { entryById, getTrades, useTrades } from '../store'
 import { ShotImage } from '../ui/ShotImage'
-import { filledLabel, planQuickReading, takenAfterAll } from './reading'
+import { filledLabel, planQuickReading, takenAndRead } from './reading'
 
 export interface CaptureBoxProps {
   /** Only the hotkey's panel is left; the name is kept for the shell that mounts it. */
@@ -260,12 +260,17 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
     if (await switchTab('trades')) openDay(day)
   }
 
-  /** "I took it": what was kept as a missed setup was a trade after all. One step of the journal's undo; Undo on the line still takes the whole save back. */
+  /**
+   * "I took it": what was kept as a missed setup was a trade after all, and his words are read as that trade in the
+   * same step ("missed the MES long at 6915.50": MES, long, 6915.50). One step of the journal's undo; Undo on the
+   * line still takes the whole save back.
+   */
   const tookIt = async (): Promise<void> => {
     const answer = savedRef.current
     if (!answer || !entryById(answer.id)?.data.missed) return
+    const speller = await loadSpelling({ urgent: true }).catch(() => null)
     // A write that fails is rolled back and says so in its own toast: the line still says what is stored.
-    if (await updateEntry(answer.id, (data) => takenAfterAll(data, getTrades().config), { undoLabel: TOOK_IT })) announce('Kept as a trade.')
+    if (await updateEntry(answer.id, (data) => takenAndRead({ id: answer.id, data }, getTrades().config, Object.values(getTrades().entries), speller), { undoLabel: TOOK_IT })) announce('Kept as a trade.')
     field.current?.focus({ preventScroll: true })
   }
 
