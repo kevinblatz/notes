@@ -150,6 +150,41 @@ export class TradeVideoStore {
     return info({ id, file: chosen.file, bytes, signature })
   }
 
+  /**
+   * Every video linked to one trade, linked to another instead (a said-only entry linked by hand
+   * to the trade his file brought), in one transaction. A video that trade already has is not
+   * linked twice: its second link goes. Refused, with nothing changed, when the trade would then
+   * hold more than MAX_TRADE_VIDEOS. Returns the ids of the links that moved or went.
+   */
+  move(from: VideoOwner, to: VideoOwner): string[] {
+    if (!this.database && !existsSync(this.path)) return []
+    if (from.id === to.id && from.createdAt === to.createdAt) return []
+    const db = this.db()
+    const all = (owner: VideoOwner) =>
+      db.prepare('SELECT id, file, bytes, signature FROM links WHERE owner = ? AND created = ? ORDER BY rowid').all(owner.id, owner.createdAt) as unknown as ClipRow[]
+    const theirs = all(from)
+    if (!theirs.length) return []
+    const mine = all(to)
+    const twice = (row: ClipRow) => mine.some((held) => held.file === row.file || held.signature === row.signature)
+    const moving = theirs.filter((row) => !twice(row))
+    if (mine.length + moving.length > MAX_TRADE_VIDEOS)
+      throw new VideoError(`That trade would have more than ${MAX_TRADE_VIDEOS} videos. Unlink some first.`)
+    const relink = db.prepare('UPDATE links SET owner = ?, created = ? WHERE id = ? AND owner = ? AND created = ?')
+    const drop = db.prepare('DELETE FROM links WHERE id = ? AND owner = ? AND created = ?')
+    db.exec('BEGIN')
+    try {
+      for (const row of theirs) {
+        if (moving.includes(row)) relink.run(to.id, to.createdAt, row.id, from.id, from.createdAt)
+        else drop.run(row.id, from.id, from.createdAt)
+      }
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+    return theirs.map((row) => row.id)
+  }
+
   unlink(owner: VideoOwner, id: string) {
     const result = this.db()
       .prepare('DELETE FROM links WHERE owner = ? AND created = ? AND id = ?')

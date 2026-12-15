@@ -122,7 +122,15 @@ function readConfig(file: string): Stored {
 function status(saved: Stored): QStatus {
   const cloud = cloudAllowed()
   const v = inUse(saved)
-  return { provider: v.provider, model: v.model, hasKey: cloud && !!v.encrypted, canTranscribe: cloud && v.provider === 'openai' && !!v.encrypted, cloud }
+  return {
+    provider: v.provider,
+    model: v.model,
+    hasKey: cloud && !!v.encrypted,
+    canTranscribe: cloud && v.provider === 'openai' && !!v.encrypted,
+    cloud,
+    // A key an earlier version saved: still on this PC, encrypted, and never used while the setting is off.
+    storedKey: !!saved.encrypted
+  }
 }
 
 async function secureStore(): Promise<void> {
@@ -141,7 +149,8 @@ async function configure(file: string, existing: Stored, payload: unknown): Prom
   if (!cloudAllowed() && (next.provider === 'openai' || next.key)) throw new QError(cloudOff)
   if (next.provider !== 'off' && !next.model) throw new QError('Enter a model name.')
   if (next.provider === 'ollama' && /cloud/i.test(next.model)) throw new QError('Choose an installed local Ollama model.')
-  let encrypted = next.forgetKey ? '' : existing.encrypted
+  // With the developer setting off no key is ever kept: saving any engine drops one an earlier version left.
+  let encrypted = next.forgetKey || !cloudAllowed() ? '' : existing.encrypted
   if (next.provider === 'openai') {
     if (!next.key && !encrypted) throw new QError('Add an OpenAI API key first.')
     await secureStore()

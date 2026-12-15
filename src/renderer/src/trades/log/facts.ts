@@ -197,12 +197,18 @@ export interface Holds {
   r: string | null
 }
 
-/** The figures of query.ts `summarize`, worded once for every place that says what trades made. */
+/**
+ * The figures of query.ts `summarize`, worded once for every place that says what trades made.
+ * "3 trades · 2 W 1 L · 1 not taken · 1 said only": the tally is about the trades he took; a setup
+ * he did not take and a trade only said to Q come after it, and a list of only those says just
+ * that ("1 said only"), as the day's line does.
+ */
 export function holds(summary: Summary, unit: Unit): Holds {
   const tally = shortTally(summary)
+  const trades = summary.entries - summary.missed - summary.said
+  const beside = [summary.missed > 0 ? `${summary.missed} not taken` : '', summary.said > 0 ? `${summary.said} said only` : ''].filter(Boolean)
   return {
-    // The tally is about the trades counted; the ones only said to Q come after it.
-    text: [count(summary.entries - summary.said, 'trade', 'trades'), tally, summary.said > 0 ? `${summary.said} said only` : ''].filter(Boolean).join(' · '),
+    text: [trades > 0 || beside.length === 0 ? count(trades, 'trade', 'trades') : '', tally, ...beside].filter(Boolean).join(' · '),
     cents: unit === 'money' && summary.netEntries > 0 ? summary.net : null,
     r: unit === 'r' && summary.rTrades > 0 ? rText(summary.r) : null
   }

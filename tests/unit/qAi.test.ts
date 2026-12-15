@@ -86,7 +86,7 @@ describe('Q private inference', () => {
   it('keeps credentials outside the bridge and backups, forgets on request', async () => {
     expect(await invoke('configure', cloud)).toEqual({
       ok: true,
-      value: { provider: 'openai', model: cloud.model, canTranscribe: true, hasKey: true, cloud: true }
+      value: { provider: 'openai', model: cloud.model, canTranscribe: true, hasKey: true, cloud: true, storedKey: true }
     })
     expect(readFileSync(config(), 'utf8')).not.toContain(mocks.key)
     install()
@@ -268,7 +268,7 @@ describe('No API key: the developer setting off, as everyone has it', () => {
   })
 
   it('offers no cloud engine and takes no key', async () => {
-    expect(await invoke('status')).toEqual({ ok: true, value: { provider: 'off', model: '', hasKey: false, canTranscribe: false, cloud: false } })
+    expect(await invoke('status')).toEqual({ ok: true, value: { provider: 'off', model: '', hasKey: false, canTranscribe: false, cloud: false, storedKey: false } })
     for (const settings of [cloud, { ...cloud, key: undefined }, { provider: 'off', model: '', key: mocks.key }, { ...local, key: mocks.key }]) {
       expect(await invoke('configure', settings), JSON.stringify(settings)).toEqual({ ok: false, message: expect.stringContaining('no API key') })
     }
@@ -279,15 +279,39 @@ describe('No API key: the developer setting off, as everyone has it', () => {
   it('reads an OpenAI engine saved earlier as the built-in one, and never calls OpenAI', async () => {
     writeFileSync(config(), JSON.stringify({ provider: 'openai', model: cloud.model, encrypted: Buffer.from('opaque bytes').toString('base64') }))
     install()
-    expect(await invoke('status')).toEqual({ ok: true, value: { provider: 'off', model: '', hasKey: false, canTranscribe: false, cloud: false } })
+    // The key is still there (encrypted), and Q says so, so it can be removed; it is never used.
+    expect(await invoke('status')).toEqual({ ok: true, value: { provider: 'off', model: '', hasKey: false, canTranscribe: false, cloud: false, storedKey: true } })
     expect(await invoke('ask', ask)).toMatchObject({ ok: false })
     expect(await invoke('transcribe', recording)).toMatchObject({ ok: false, message: expect.stringContaining('no API key') })
     expect(await invoke('probe')).toMatchObject({ ok: false })
     expect(call).not.toHaveBeenCalled()
   })
 
+  it('drops a key an earlier version left on any save, and removes it on request with the engine kept', async () => {
+    const leftover = (provider: string, model: string) => {
+      writeFileSync(config(), JSON.stringify({ provider, model, encrypted: Buffer.from('opaque bytes').toString('base64') }))
+      install()
+    }
+    const stored = () => JSON.parse(readFileSync(config(), 'utf8')) as { provider: string; model: string; encrypted: string }
+    // Picking an engine: Built-in or Ollama, the key goes.
+    leftover('openai', cloud.model)
+    expect(await invoke('configure', local)).toMatchObject({ ok: true, value: { provider: 'ollama', storedKey: false } })
+    expect(stored()).toEqual({ provider: 'ollama', model: local.model, encrypted: '' })
+    leftover('openai', cloud.model)
+    expect(await invoke('configure', { provider: 'off', model: '' })).toMatchObject({ ok: true, value: { provider: 'off', storedKey: false } })
+    expect(stored()).toEqual({ provider: 'off', model: '', encrypted: '' })
+    // "Remove it" in Q settings: the engine he has stays, the key goes.
+    leftover('ollama', local.model)
+    expect(await invoke('status')).toMatchObject({ value: { provider: 'ollama', storedKey: true, hasKey: false } })
+    expect(await invoke('configure', { provider: 'ollama', model: local.model, forgetKey: true })).toMatchObject({ ok: true, value: { provider: 'ollama', storedKey: false } })
+    expect(stored()).toEqual({ provider: 'ollama', model: local.model, encrypted: '' })
+    install()
+    expect(await invoke('status')).toMatchObject({ value: { storedKey: false } })
+    expect(call).not.toHaveBeenCalled()
+  })
+
   it('still runs a local Ollama model, on this PC only', async () => {
-    expect(await invoke('configure', local)).toEqual({ ok: true, value: { provider: 'ollama', model: local.model, hasKey: false, canTranscribe: false, cloud: false } })
+    expect(await invoke('configure', local)).toEqual({ ok: true, value: { provider: 'ollama', model: local.model, hasKey: false, canTranscribe: false, cloud: false, storedKey: false } })
     const reply = { text: 'Local answer', annotations: [] }
     call.mockResolvedValueOnce(Response.json({ capabilities: ['completion', 'vision'] }))
     call.mockResolvedValueOnce(Response.json({ message: { content: JSON.stringify(reply) } }))

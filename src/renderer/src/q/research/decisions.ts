@@ -82,6 +82,16 @@ export function buildDecision(kind: Moment['kind'], text: string, at: number, pr
   const from = eligible[0]!
   return { ...base, group: from.group, symbol: base.symbol ?? from.symbol, direction: base.direction ?? from.direction }
 }
+/**
+ * The Moments linked on purpose to one trade, linked to another instead: a said-only entry linked
+ * by hand to the trade his file brought (trades/said/SaidOnly.tsx). Q's own note of "Log a trade"
+ * and a link he made by hand move; an automatic link follows the fills by itself and stays as it
+ * is. Each moved one is then a link by hand, so no automatic link takes it away.
+ */
+export function movedMoments(rows: readonly Moment[], fromId: string, toId: string): Moment[] {
+  if (fromId === toId) return []
+  return rows.filter((m) => m.entryId === fromId && !m.auto).map((m) => ({ ...m, entryId: toId, manual: true }))
+}
 type Fill = { id: string; at: number; out: number | null; symbol: string; direction: string }
 // Index once by entry time. Only one nearby *actual* execution may claim a
 // bookmark. A later corrected import or deletion can remove the link.

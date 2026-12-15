@@ -20,7 +20,7 @@ import { sameClock } from '@shared/trades/time'
 import type { Entry, EntryData, JournalConfig, Scope } from '@shared/trades/types'
 import { dayOf, entriesByCell, hasStar, monthOf, monthSummary, moneyStep, tintCap, winShare, dayValue } from '../../src/renderer/src/trades/calendar/month'
 import { accountFigures, accountsOfDay, cardOf } from '../../src/renderer/src/trades/day/model'
-import { clock, clockRange, count, dayLine, money, price, pts, r as rText, shortTally, tallyOf, wholeMoney, zoneName } from '../../src/renderer/src/trades/format'
+import { clock, clockRange, count, dayLine, money, price, pts, r as rText, shortTally, tallyOf, tradesParts, tradesShort, wholeMoney, zoneName } from '../../src/renderer/src/trades/format'
 import { percent } from '../../src/renderer/src/trades/stats/figures'
 import { expect, test } from './fixtures'
 import { copyImageToClipboard, makePng } from './helpers'
@@ -253,7 +253,8 @@ test('the November grid under two lenses: every cell, week and the month’s lin
         return {
           day: day.day,
           figure: day.entries.length === 0 ? '' : figureOf(day.summary),
-          counts: day.entries.length === 0 ? [] : [count(day.summary.entries, 'trade', 'trades'), ...(tally === '' ? [] : [tally])],
+          // A setup he did not take is no trade: a day of only that says "1 not taken".
+          counts: day.entries.length === 0 ? [] : [tradesShort(day.summary), ...(tally === '' ? [] : [tally])],
           star: hasStar(day.entries),
           wash: step === 0 ? '' : `${step > 0 ? 'gain' : 'loss'}-${Math.abs(step)}`
         }
@@ -264,17 +265,22 @@ test('the November grid under two lenses: every cell, week and the month’s lin
     const weeks = page.getByTestId('calendar-week')
     await expect(weeks).toHaveCount(month.weeks.length)
     for (const [index, week] of month.weeks.entries()) {
-      await expect(weeks.nth(index)).toHaveText(week.summary.entries === 0 ? '' : `${figureOf(week.summary)}${count(week.summary.entries, 'trade', 'trades')}`)
+      await expect(weeks.nth(index)).toHaveText(week.summary.entries === 0 ? '' : `${figureOf(week.summary)}${tradesShort(week.summary)}`)
     }
     // The month's line: what the month made over its own days.
     const made = monthSummary(month, ctx)
     await expect(page.getByTestId('calendar-month-figure')).toHaveText(figureOf(made))
-    await expect(page.getByTestId('calendar-month-facts')).toHaveText(`${count(made.entries, 'trade', 'trades')} · ${percent(winShare(made)!)} won`)
+    // The won share is of the trades he took; what he did not take comes after it.
+    const { trades, beside } = tradesParts(made)
+    await expect(page.getByTestId('calendar-month-facts')).toHaveText([trades, `${percent(winShare(made)!)} won`, ...beside].join(' · '))
   }
 
   // Every account, in dollars.
   await check('money')
   const { entries, ctx } = await stored(app)
+  // The 11th holds only a setup he saw and did not take: an observation, never a trade.
+  await expect(cell(page, '2026-11-11').getByTestId('calendar-day-counts')).toHaveText('1 not taken')
+  await expect(page.getByTestId('calendar-month-facts')).toHaveText(/^\d+ trades · \d+% won · 1 not taken$/)
   // The same nets straight from summarize, by the entries' own days.
   const wednesday = entries.filter((entry) => entry.data.day === '2026-11-25')
   await expect(cell(page, '2026-11-25').getByTestId('calendar-day-figure')).toHaveText(money(summarize(wednesday, ctx).net)!)

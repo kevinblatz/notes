@@ -74,6 +74,32 @@ describe('Private trade video links', () => {
     expect(await readFile(file)).toEqual(content)
   })
 
+  it('moves every link of a said-only trade to the trade from the file, once each, and refuses past the limit with nothing changed', async () => {
+    const said = { id: 'video-test-said', createdAt: 773 }
+    const recording = join(profile, 'second.mp4')
+    await writeFile(recording, Buffer.concat([content, Buffer.from([1])]))
+    const first = await store.link(said, file)
+    const second = await store.link(said, recording)
+    // The trade from the file already has the first video: it is not linked twice.
+    const held = await store.link(trade, file)
+    expect(store.move(said, trade).sort()).toEqual([first.id, second.id].sort())
+    expect(store.list(said)).toEqual([])
+    const byName = (items: { name: string }[]) => [...items].sort((a, b) => a.name.localeCompare(b.name))
+    expect(byName(store.list(trade))).toEqual([held, second])
+    expect(store.move(said, trade)).toEqual([])
+    expect(store.move(trade, trade)).toEqual([])
+    // Past the limit: refused, and every link stays where it was.
+    for (let i = 0; i < MAX_TRADE_VIDEOS - 1; i++) {
+      const extra = join(profile, 'full-' + i + '.mp4')
+      await writeFile(extra, Buffer.concat([content, Buffer.from([2, i])]))
+      await store.link(other, extra)
+    }
+    expect(() => store.move(trade, other)).toThrow(VideoError)
+    expect(byName(store.list(trade))).toEqual([held, second])
+    expect(store.list(other)).toHaveLength(MAX_TRADE_VIDEOS - 1)
+    expect(await readFile(file)).toEqual(content)
+  })
+
   it('keeps the previous link through failed replacement and requires explicit relinking after a move', async () => {
     const first = await store.link(trade, file)
     const moved = join(profile, 'renamed.mp4')

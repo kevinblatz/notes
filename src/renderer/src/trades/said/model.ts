@@ -7,6 +7,8 @@
  *                    nearest in time first
  *   linkedData       the trade on file with his words, pictures and tags added, and the moment he
  *                    told Q kept as its receipt; its numbers stay the file's own
+ *   onFileFor        for a trade he tells Q about once that day's file is in: the trades of the
+ *                    file it could be, and the one the import's own rule would give his words to
  *
  * The import links a said-only entry by itself when its market, side and time fit one trade of the
  * file (import/plan.ts `fills`). These are for the rest: he picks the trade, his words go onto it,
@@ -14,9 +16,10 @@
  */
 import type { Speller } from '@shared/spelling'
 import { momentsOf } from '@shared/trades/import/entry'
+import { TYPED_WINDOW_MS } from '@shared/trades/import/plan'
 import { familyOf } from '@shared/trades/import/products'
 import { isSaidOnly } from '@shared/trades/math'
-import { isLive } from '@shared/trades/query'
+import { isLive, realStartMin } from '@shared/trades/query'
 import { applySuggestions, provenanceOf } from '@shared/trades/reader/apply'
 import { readerContext } from '@shared/trades/reader/context'
 import { readEntry, reconcile, type Field } from '@shared/trades/reader/read'
@@ -40,19 +43,48 @@ function placedAt(data: EntryData, zone: string): number {
 /** A value his words or his hand gave, not one the app put in by default. */
 const given = (data: EntryData, field: 'instrument' | 'direction'): boolean => data[field] !== null && data.origins[field]?.from !== 'default'
 
-export function linkCandidates(said: Entry, entries: readonly Entry[], zone: string): Entry[] {
-  const data = said.data
-  if (!isLive(said) || !isSaidOnly(data)) return []
+/** A trade his file brought on that trading day: live, taken, on file. */
+const onFileThatDay = (other: Entry, day: string): boolean => isLive(other) && other.data.kind === 'trade' && !!other.data.imported && !other.data.missed && other.data.day === day
+
+/** The trades of the file that day of the market family and side his words give (any, for what they leave out), nearest to `at` first. */
+function fitting(data: EntryData, entries: readonly Entry[], at: number, skip: string | null): Entry[] {
   const family = given(data, 'instrument') ? familyOf(data.instrument) : null
   const side = given(data, 'direction') ? data.direction : null
-  const at = placedAt(data, zone)
   return entries
-    .filter((other) => {
-      const theirs = other.data
-      if (other.id === said.id || !isLive(other) || theirs.kind !== 'trade' || !theirs.imported || theirs.missed || theirs.day !== data.day) return false
-      return (family === null || familyOf(theirs.instrument) === family) && (side === null || theirs.direction === side)
-    })
+    .filter((other) => other.id !== skip && onFileThatDay(other, data.day) && (family === null || familyOf(other.data.instrument) === family) && (side === null || other.data.direction === side))
     .sort((a, b) => Math.abs(a.data.imported!.tIn - at) - Math.abs(b.data.imported!.tIn - at) || a.data.imported!.tIn - b.data.imported!.tIn || (a.id < b.id ? -1 : 1))
+}
+
+export function linkCandidates(said: Entry, entries: readonly Entry[], zone: string): Entry[] {
+  if (!isLive(said) || !isSaidOnly(said.data)) return []
+  return fitting(said.data, entries, placedAt(said.data, zone), said.id)
+}
+
+/** What the file of that day already holds for a trade he tells Q about (q/capture/log.ts). */
+export interface OnFile {
+  /** The day's trades from the file of the market family and side his words give, nearest first: the ones Link offers. */
+  could: Entry[]
+  /**
+   * Of those, the ones the import itself would give his words to: within five minutes of the In
+   * time he gave (import/plan.ts `TYPED_WINDOW_MS`), every one when he gave none.
+   */
+  near: Entry[]
+}
+
+/**
+ * A trade told to Q once that day's file is in: the trades it could be. Null while no trade of
+ * that day came from a file, so an import may still confirm it. An import never fills a said-only
+ * entry with a trade it already brought (it is "same" by its key), so Q puts his words on the one
+ * trade that fits instead of keeping a twin no file will ever confirm.
+ */
+export function onFileFor(data: EntryData, entries: readonly Entry[], zone: string): OnFile | null {
+  if (!entries.some((other) => onFileThatDay(other, data.day))) return null
+  // The In time he gave (a default time places nothing).
+  const typed = realStartMin(data) === null ? null : momentsOf(data, zone)?.tIn ?? null
+  const could = fitting(data, entries, placedAt(data, zone), null)
+  // The import's own rule: the file's minute against the minute he typed.
+  const near = typed === null ? could : could.filter((other) => Math.abs(Math.floor(other.data.imported!.tIn / 60_000) * 60_000 - typed) <= TYPED_WINDOW_MS)
+  return { could, near }
 }
 
 /** Items of `extra` whose key `items` does not hold yet, after `items`. */

@@ -23,7 +23,7 @@ test('one Q log supplies the saved trade, check-in and Before picture to Similar
     const note = 'Long MES at 6104, got in at 9:42 after the London sweep. Stop below the low.'
     await input.fill('Log this trade. ' + note)
     await input.press('Enter')
-    await expect(page.locator('.q-bubble').last()).toContainText('Saved in Trades')
+    await expect(page.locator('.q-bubble').last()).toContainText('Saved in Trades as said only')
     await expect.poll(async () => (await storedLog(app)).map((e) => e.data.rawText)).toEqual([note])
     const [saved] = await storedLog(app)
     expect(saved!.data).toMatchObject({ instrument: 'MES', direction: 'long', entryMin: 9 * 60 + 42 })

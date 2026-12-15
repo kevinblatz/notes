@@ -90,7 +90,8 @@ export function StatsView() {
   const [measure, width] = useWidth()
 
   const accounts = useMemo(() => accountsOfDay(entries, ctx), [entries, ctx])
-  const restsOn = [`${count(summary.entries - summary.said, 'trade', 'trades')}${accounts > 0 ? ` on ${count(accounts, 'account', 'accounts')}` : ''}`]
+  // The trades he took; what he did not take and what was only said to Q are said after, in no figure.
+  const restsOn = [`${count(summary.entries - summary.missed - summary.said, 'trade', 'trades')}${accounts > 0 ? ` on ${count(accounts, 'account', 'accounts')}` : ''}`]
   if (summary.missed > 0) restsOn.push(`${summary.missed} not taken, in no figure`)
   if (summary.said > 0) restsOn.push(`${summary.said} said only, in no figure until your file confirms ${summary.said === 1 ? 'it' : 'them'}`)
 

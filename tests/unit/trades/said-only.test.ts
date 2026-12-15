@@ -14,9 +14,11 @@ import { isCounted, summarize, tallyOf, tradeR } from '@shared/trades/query'
 import { sanitizeEntryData } from '@shared/trades/sanitize'
 import { computeOverview } from '@shared/trades/stats'
 import type { Entry, EntryData, JournalConfig, SaidMark } from '@shared/trades/types'
+import { moveTradeCheckin, tradeKey } from '../../../src/renderer/src/q/behavior/checkins'
 import { receipt, thought } from '../../../src/renderer/src/q/capture/thought'
+import { movedMoments, reconcileMoments, type Moment } from '../../../src/renderer/src/q/research/decisions'
 import { cardOf } from '../../../src/renderer/src/trades/day/model'
-import { dayLine, tallyOf as dayTally, tradesLine, tradesShort } from '../../../src/renderer/src/trades/format'
+import { dayLine, tallyOf as dayTally, tradesLine, tradesParts, tradesShort } from '../../../src/renderer/src/trades/format'
 import { holdsSaid, rowFacts } from '../../../src/renderer/src/trades/log/facts'
 import { linkCandidates, linkedData } from '../../../src/renderer/src/trades/said/model'
 import { contextFor, entry, journal, money, TODAY } from './fixtures'
@@ -135,11 +137,15 @@ describe('said only is in no figure', () => {
     expect(tradesLine(sum)).toBe('1 trade · 1 said only')
     expect(tradesShort(sum)).toBe('1 trade')
     expect(holdsSaid(sum, 'money')).toBe('1 trade · 1 W 0 L · 1 said only · +$50')
-    // A day with nothing but a trade said to Q says just that.
+    // A day with nothing but a trade said to Q says just that, in every line.
     const alone = summarize([saidOnly()], contextFor([saidOnly()], ctxConfig))
     expect(dayLine(dayTally(alone))).toBe('1 said only')
     expect(tradesShort(alone)).toBe('1 said only')
-    expect(tradesLine({ entries: 3, said: 0 })).toBe('3 trades')
+    expect(tradesLine(alone)).toBe('1 said only')
+    expect(holdsSaid(alone, 'money')).toBe('1 said only')
+    expect(tradesLine({ entries: 3, missed: 0, said: 0 })).toBe('3 trades')
+    // A list with nothing in it still says so.
+    expect(holdsSaid(summarize([], contextFor([], ctxConfig)), 'money')).toBe('0 trades')
     const overview = computeOverview(entries, ctx)
     expect(overview).toMatchObject({ entries: 1, said: 1, wins: 1 })
     expect(overview.net.value).toBe(5_000)
@@ -153,6 +159,29 @@ describe('said only is in no figure', () => {
     expect(cardOf(entries[0]!, 1, ctx)).toMatchObject({ saidOnly: false, cents: 5_000, outcome: 'win' })
     expect(rowFacts(entries[1]!, ctx)).toMatchObject({ saidOnly: true, outcome: null, tone: null, mark: 'none', r: null })
     expect(rowFacts(entries[1]!, ctx).net.known).toBe(false)
+  })
+
+  it('a setup he did not take is no trade in the count lines either: it is counted beside them', () => {
+    const missed = (): Entry => entry('missed-1', { instrument: 'MES', direction: 'short', missed: true, rawText: 'saw the short off the high, did not take it' })
+    const entries = [onFile(), missed(), saidOnly()]
+    const sum = summarize(entries, contextFor(entries, ctxConfig))
+    expect(sum).toMatchObject({ entries: 3, missed: 1, said: 1, wins: 1 })
+    expect(tradesLine(sum)).toBe('1 trade · 1 not taken · 1 said only')
+    // The calendar's month line puts its won share by the trades he took: "1 trade · 100% won · 1 not taken · 1 said only".
+    expect(tradesParts(sum)).toEqual({ trades: '1 trade', beside: ['1 not taken', '1 said only'] })
+    expect(tradesShort(sum)).toBe('1 trade')
+    expect(dayLine(dayTally(sum))).toBe('1 trade · 1 win · 1 not taken · 1 said only')
+    expect(holdsSaid(sum, 'money')).toBe('1 trade · 1 W 0 L · 1 not taken · 1 said only · +$50')
+    // A day with only a setup he did not take: no trade in any line.
+    const only = summarize([missed()], contextFor([missed()], ctxConfig))
+    expect(tradesLine(only)).toBe('1 not taken')
+    expect(tradesShort(only)).toBe('1 not taken')
+    expect(dayLine(dayTally(only))).toBe('1 not taken')
+    expect(holdsSaid(only, 'money')).toBe('1 not taken')
+    // Both and nothing taken: the narrow cell names the trade said to Q first.
+    const both = summarize([missed(), saidOnly()], contextFor([missed(), saidOnly()], ctxConfig))
+    expect(tradesShort(both)).toBe('1 said only')
+    expect(tradesLine(both)).toBe('1 not taken · 1 said only')
   })
 
   it('the export leaves its result out and says why', () => {
@@ -199,6 +228,38 @@ describe('the copier’s file confirms it, and it is counted once', () => {
     const confirmed: Entry = { ...said, data: sanitizeEntryData(plan.entries[0]!.data, NOW) }
     const again = planImport([long()], { entries: [confirmed], config: importing() }, options())
     expect(again.entries.map((item) => item.action)).toEqual(['same'])
+  })
+
+  /** The same trade typed in the quick box (or made from his words): counted, no mark of Q's. */
+  const typed = (words: string, id: string, loggedAt = at(45)): Entry => {
+    const data = sanitizeEntryData({ ...thought(words, loggedAt, config, null), day: DAY }, loggedAt)
+    return { id, revision: 1, createdAt: loggedAt, updatedAt: loggedAt, deletedAt: null, data }
+  }
+
+  it('one trade told to Q and typed in the box: the file fills the typed one, the said-only one waits for Link, and it counts once', () => {
+    const said = onDay(told('Long MES after the London low sweep, entered at 10:10'))
+    const box = typed('Long MES at 10:10, felt rushed', 'box-1')
+    expect(isCounted(box)).toBe(true)
+    const plan = planImport([long()], { entries: [said, box], config: importing() }, options())
+    expect(plan.entries.map((item) => [item.action, item.entryId])).toEqual([['fills', 'box-1']])
+    expect(plan.warnings.filter((line) => line.includes('could be more than one'))).toEqual([])
+    expect(plan.warnings.find((line) => line.includes('you also told Q about it'))).toMatch(/^10:10 MES long: you also told Q about it \(your 10:10 MES long\)\. That entry stays said only, so the trade counts once\. Open it in Trades and choose Link\.$/)
+    const after = [{ ...box, data: sanitizeEntryData(plan.entries[0]!.data, NOW) }, said]
+    const sum = summarize(after, contextFor(after, importing()))
+    expect(sum).toMatchObject({ entries: 2, said: 1, netEntries: 1 })
+    expect(tradesLine(sum)).toBe('1 trade · 1 said only')
+    // Untimed, both after the trade closed: the same.
+    const late = onDay(told('Long MES after the London low sweep', 'said-2', at(60)))
+    const boxLate = typed('Long MES, felt rushed', 'box-2', at(60))
+    const untimed = planImport([long()], { entries: [late, boxLate], config: importing() }, options())
+    expect(untimed.entries.map((item) => [item.action, item.entryId])).toEqual([['fills', 'box-2']])
+    expect(untimed.warnings.some((line) => line.includes('your MES long). That entry stays said only'))).toBe(true)
+  })
+
+  it('two counted entries that fit one trade equally are still never guessed between', () => {
+    const plan = planImport([long()], { entries: [typed('Long MES at 10:10', 'box-1'), typed('Long MES at 10:10 again', 'box-2'), onDay(told('Long MES at 10:10'))], config: importing() }, options())
+    expect(plan.entries.map((item) => [item.action, item.entryId])).toEqual([['new', null]])
+    expect(plan.warnings.some((line) => line.includes('could be more than one of your entries'))).toBe(true)
   })
 
   it('a missed setup logged through Q is never filled: the trade comes in as its own entry', () => {
@@ -294,5 +355,45 @@ describe('linking a said-only entry to the trade on file by hand', () => {
     const entries = [entry('m', { missed: true, said: voice, instrument: 'MES', day: TODAY }), imported('near', { instrument: 'MES', direction: 'long' }, NOW)]
     expect(linkCandidates(entries[0]!, entries, 'America/New_York')).toEqual([])
     expect(linkCandidates(entries[1]!, entries, 'America/New_York')).toEqual([])
+  })
+})
+
+describe('what Q keeps by the trade’s id comes with a link by hand', () => {
+  const said = (): Entry => entry('said-1', { instrument: 'MES', direction: 'long', said: voice, rawText: 'Long MES after the London sweep.' })
+  const onFile = (): Entry =>
+    entry('file-1', { instrument: 'MES', direction: 'long', imported: { source: 'tradesyncer', at: NOW, contract: 'MESZ6', trades: [{ account: A1, key: 'k1' }], tIn: at(40), tOut: at(44) } })
+
+  it('Q’s note and the Moments he linked go to the trade from the file, and keep it once the said-only entry is in the Trash', () => {
+    const rows: Moment[] = [
+      // What coach.ts writes on "Log a trade": a note linked to the entry, no group.
+      { id: 'm-note', kind: 'note', at: at(45), text: 'Long MES after the London sweep.', entryId: 'said-1', image: false },
+      { id: 'm-hand', kind: 'idea', at: at(30), text: 'Thesis: long off the London low', entryId: 'said-1', group: 'g-1', manual: true },
+      { id: 'm-auto', kind: 'entry', at: at(40), text: 'I’m in', entryId: 'other', group: 'g-2', auto: true },
+      { id: 'm-other', kind: 'note', at: at(50), text: 'Another trade', entryId: 'other' }
+    ]
+    const moved = movedMoments(rows, 'said-1', 'file-1')
+    expect(moved.map((m) => [m.id, m.entryId, m.manual])).toEqual([['m-note', 'file-1', true], ['m-hand', 'file-1', true]])
+    // Without the move, the note loses its trade once the said-only entry is trashed.
+    const trashed = [{ ...said(), deletedAt: NOW }, onFile()]
+    expect(reconcileMoments(rows, trashed).find((m) => m.id === 'm-note')!.entryId).toBeUndefined()
+    const after = rows.map((m) => moved.find((item) => item.id === m.id) ?? m)
+    const shown = reconcileMoments(after, trashed)
+    expect(shown.filter((m) => m.entryId === 'file-1').map((m) => m.id)).toEqual(['m-note', 'm-hand'])
+    // An automatic link follows the fills by itself, and nothing moves onto the same trade.
+    expect(movedMoments([{ ...rows[2]!, entryId: 'said-1' }], 'said-1', 'file-1')).toEqual([])
+    expect(movedMoments(rows, 'said-1', 'said-1')).toEqual([])
+  })
+
+  it('the trade check-in moves when the trade from the file has none, and never overwrites one it has', () => {
+    const from = tradeKey(said())
+    const to = tradeKey(onFile())
+    const notes = { version: 1 as const, days: {}, trades: { [from]: { confidence: 4, feeling: 'Calm' as const, at: at(50) } } }
+    expect(moveTradeCheckin(notes, from, to)).toBe(true)
+    expect(notes.trades).toEqual({ [to]: { confidence: 4, feeling: 'Calm', at: at(50) } })
+    expect(moveTradeCheckin(notes, from, to)).toBe(false)
+    const both = { version: 1 as const, days: {}, trades: { [from]: { confidence: 2, at: at(50) }, [to]: { confidence: 5, at: at(60) } } }
+    expect(moveTradeCheckin(both, from, to)).toBe(false)
+    expect(both.trades[to]).toEqual({ confidence: 5, at: at(60) })
+    expect(both.trades[from]).toEqual({ confidence: 2, at: at(50) })
   })
 })

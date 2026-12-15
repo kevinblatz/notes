@@ -74,7 +74,7 @@ func TestUseModelFirstRun(t *testing.T) {
 	}
 }
 
-func TestUseModelKeepsPriorCredentialsAndBackups(t *testing.T) {
+func TestUseModelDropsPriorKeyAndKeepsBackups(t *testing.T) {
 	dir := makeTestProfile(t, t.TempDir())
 	path := filepath.Join(dir, "q-provider.json")
 	const prior = `{ "provider": "openai", "model": "gpt-5", "encrypted": "aBC+/def==" }`
@@ -88,8 +88,9 @@ func TestUseModelKeepsPriorCredentialsAndBackups(t *testing.T) {
 		}
 		body := providerContents(t, path)
 		var v map[string]string
-		if err := json.Unmarshal([]byte(body), &v); err != nil || len(v) != 3 || v["provider"] != "ollama" || v["model"] != model || v["encrypted"] != "aBC+/def==" {
-			t.Fatal("wrong model or lost encrypted credential")
+		// Q keeps no API key: the new settings hold none, and only the backup keeps the old file.
+		if err := json.Unmarshal([]byte(body), &v); err != nil || len(v) != 3 || v["provider"] != "ollama" || v["model"] != model || v["encrypted"] != "" {
+			t.Fatal("wrong model, or the old key was carried into the new settings")
 		}
 		if i == 0 {
 			first = body

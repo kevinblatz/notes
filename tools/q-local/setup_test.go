@@ -214,3 +214,46 @@ func TestSetupConcurrentProfileEdit(t *testing.T) {
 	}
 	f.unchanged(t, other)
 }
+
+// Q keeps no API key: the OpenAI line shows only for settings that named OpenAI or held a key, it
+// names the backup that keeps that key, and the new settings hold none.
+func TestSetupDropsAnOldKey(t *testing.T) {
+	for _, tc := range []struct {
+		name, old string
+		told      bool
+	}{
+		{"no earlier settings", "", false},
+		{"built-in, no key", `{"provider":"off","model":"","encrypted":""}`, false},
+		{"ollama, no key", `{"provider":"ollama","model":"gemma3:1b","encrypted":""}`, false},
+		{"openai with a key", `{"provider":"openai","model":"gpt-5","encrypted":"prior-profile-secret"}`, true},
+		{"built-in with a key left over", `{"provider":"off","model":"","encrypted":"prior-profile-secret"}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSetupFixture(t)
+			f.online = true
+			f.models = []string{visionModel}
+			if tc.old != "" {
+				if err := os.WriteFile(f.profile, []byte(tc.old), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := f.run("\n", false); err != nil {
+				t.Fatal(err)
+			}
+			s := f.output.String()
+			if strings.Contains(s, "no longer uses OpenAI") != tc.told {
+				t.Fatalf("OpenAI line shown = %v, want %v:\n%s", !tc.told, tc.told, s)
+			}
+			if tc.told && !strings.Contains(s, filepath.Join(filepath.Dir(f.profile), "q-provider.json.*.bak")) {
+				t.Fatal("the line does not name the backup that keeps the key")
+			}
+			if strings.Contains(s, "prior-profile-secret") {
+				t.Fatal("printed provider credentials")
+			}
+			saved, err := decodeProvider([]byte(providerContents(t, f.profile)))
+			if err != nil || saved.Provider != "ollama" || saved.Encrypted != "" {
+				t.Fatalf("new settings %+v, %v", saved, err)
+			}
+		})
+	}
+}

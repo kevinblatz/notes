@@ -191,6 +191,36 @@ describe('Q two-loss sensitivity check', () => {
     expect(analyze(entries(base)).scenario?.skipped).toHaveLength(0)
     expect(analyze(entries([...base, trade(540, 0, { legs: [leg(300, 'x', null)] })])).scenario?.days).toBe(0)
   })
+  it('a trade only said to Q keeps its day open: no loss streak or reminder over it, and it is in no figure', () => {
+    // Two losses on file in the morning, then a later trade he told Q about, with no result on file yet.
+    const losses = [trade(9 * 60 + 40, -5000), trade(10 * 60 + 5, -6000)]
+    const told = trade(11 * 60 + 30, null, { exitMin: null, legs: [], rawText: 'Long MES after the sweep, entered at 11:30' })
+    const said = { ...told, data: { ...told.data, said: { at: now - 3_600_000, via: 'voice' as const } } }
+    const j = entries([...losses, said])
+    expect(j.runs.has(day)).toBe(true)
+    expect(j.rows.map((row) => row.id).sort()).toEqual(losses.map((row) => row.id).sort())
+    const evidence = reportEvidence(j, 'how did I do today')
+    expect(evidence.lossStreak).toBe(0)
+    expect(evidence.reminder).toBeNull()
+    // The same day stays out of the strict replay, as a day with a trade of no result did before.
+    expect(analyze(j).scenario).toMatchObject({ days: 0, excluded: 1 })
+    // Without it, the two losses are the day's last trades and the reminder stands.
+    const without = reportEvidence(entries(losses), 'how did I do today')
+    expect(without.lossStreak).toBe(2)
+    expect(without.reminder).toContain('Your last 2 trades logged today were losses')
+    // Confirmed by a file (no longer said only), it is a trade like any other: a win after the two losses.
+    const tIn = Date.parse('2026-12-10T16:30Z')
+    const imported = { source: 'tradesyncer' as const, at: now, contract: 'MESZ6', trades: [], tIn, tOut: tIn + 300_000 }
+    const confirmed = { ...said, data: { ...said.data, exitMin: 11 * 60 + 35, legs: [leg(4000)], imported } }
+    const filed = entries([...losses, confirmed])
+    expect(filed.runs.has(day)).toBe(false)
+    expect(filed.rows.map((row) => row.id)).toContain(said.id)
+    expect(reportEvidence(filed, 'how did I do today')).toMatchObject({ lossStreak: 0, reminder: null })
+    // Trashed, or a setup he did not take, it is nowhere.
+    expect(entries([...losses, { ...said, deletedAt: now }]).runs.has(day)).toBe(false)
+    const missed = { ...said, data: { ...said.data, missed: true } }
+    expect(entries([...losses, missed]).runs.has(day)).toBe(false)
+  })
 })
 
 describe('Q timeframes and journal outcomes', () => {

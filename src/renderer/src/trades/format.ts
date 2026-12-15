@@ -236,48 +236,68 @@ export function moneyParts(cents: Cents): { sign: string; whole: string; fractio
   return match ? { sign: match[1]!, whole: match[2]!, fraction: match[3] ?? '' } : { sign: '', whole: moneyText(cents), fraction: '' }
 }
 
-/** A day's (or any set's) trades by how they went. `trades` is all of them, with or without a result. */
+/**
+ * A day's (or any set's) trades by how they went. `trades` is the ones he took, with or without a
+ * result: a setup he did not take is an observation, and a trade only said to Q is his words, so
+ * neither is a trade here. They are counted beside it.
+ */
 export interface Tally {
   trades: number
   wins: number
   losses: number
   flats: number
+  /** Setups he saw and did not take: not among `trades`, and in no figure. */
+  missed?: number
   /** Trades only said to Q, no file has confirmed them: not among `trades`, and in no figure. */
   said?: number
 }
 
-/** The tally of a `summarize` result (query.ts). A trade only said to Q is no trade here until a file confirms it. */
-export function tallyOf(summary: Pick<Summary, 'entries' | 'wins' | 'losses' | 'breakevens'> & Partial<Pick<Summary, 'said'>>): Tally {
+/** The tally of a `summarize` result (query.ts): the trades he took, then what was not taken and what was only said to Q. */
+export function tallyOf(summary: Pick<Summary, 'entries' | 'wins' | 'losses' | 'breakevens'> & Partial<Pick<Summary, 'missed' | 'said'>>): Tally {
+  const missed = summary.missed ?? 0
   const said = summary.said ?? 0
-  return { trades: summary.entries - said, wins: summary.wins, losses: summary.losses, flats: summary.breakevens, ...(said > 0 ? { said } : {}) }
+  return { trades: summary.entries - missed - said, wins: summary.wins, losses: summary.losses, flats: summary.breakevens, ...(missed > 0 ? { missed } : {}), ...(said > 0 ? { said } : {}) }
+}
+
+/** What is counted beside the trades, in this order: "1 not taken", "1 said only". */
+function besideTrades(missed: number, said: number): string[] {
+  return [missed > 0 ? `${missed} not taken` : '', said > 0 ? `${said} said only` : ''].filter(Boolean)
+}
+
+/** The parts of `tradesLine`: "3 trades" ('' when there is nothing taken but there is something beside), and what is counted beside it. */
+export function tradesParts(summary: Pick<Summary, 'entries' | 'missed' | 'said'>): { trades: string; beside: string[] } {
+  const trades = summary.entries - summary.missed - summary.said
+  const beside = besideTrades(summary.missed, summary.said)
+  return { trades: trades > 0 || beside.length === 0 ? count(trades, 'trade', 'trades') : '', beside }
 }
 
 /**
- * "3 trades", and the trades only said to Q beside them: "3 trades · 1 said only" ("1 said only"
- * when there are no others). A trade said to Q is no trade here until a file confirms it.
+ * "3 trades", and beside them the setups he did not take and the trades only said to Q: "3 trades
+ * · 1 not taken · 1 said only" ("1 said only" when there is nothing else). Neither is a trade
+ * here: a missed setup is an observation, and a trade said to Q waits for a file to confirm it.
  */
-export function tradesLine(summary: Pick<Summary, 'entries' | 'said'>): string {
-  const trades = summary.entries - summary.said
-  if (summary.said === 0) return count(trades, 'trade', 'trades')
-  return trades > 0 ? `${count(trades, 'trade', 'trades')} · ${summary.said} said only` : `${summary.said} said only`
+export function tradesLine(summary: Pick<Summary, 'entries' | 'missed' | 'said'>): string {
+  const { trades, beside } = tradesParts(summary)
+  return [trades, ...beside].filter(Boolean).join(' · ')
 }
 
-/** The short count of a narrow place (a calendar cell): the trades, or "1 said only" when a day has nothing but those. */
-export function tradesShort(summary: Pick<Summary, 'entries' | 'said'>): string {
-  const trades = summary.entries - summary.said
-  return trades === 0 && summary.said > 0 ? `${summary.said} said only` : count(trades, 'trade', 'trades')
+/** The short count of a narrow place (a calendar cell): the trades, or "1 said only" or "1 not taken" when a day has nothing but those. */
+export function tradesShort(summary: Pick<Summary, 'entries' | 'missed' | 'said'>): string {
+  const trades = summary.entries - summary.missed - summary.said
+  if (trades > 0) return count(trades, 'trade', 'trades')
+  if (summary.said > 0) return `${summary.said} said only`
+  return summary.missed > 0 ? `${summary.missed} not taken` : count(trades, 'trade', 'trades')
 }
 
-/** "11 trades · 6 wins · 4 losses · 1 flat · 1 said only": a part with nothing in it is left out ("1 trade · 1 win"). */
+/** "11 trades · 6 wins · 4 losses · 1 flat · 1 not taken · 1 said only": a part with nothing in it is left out ("1 trade · 1 win"). */
 export function dayLine(tally: Tally): string {
-  const said = tally.said ?? 0
-  // A day with only trades said to Q, none confirmed yet, says just that ("1 said only").
-  const parts = tally.trades > 0 || said === 0 ? [count(tally.trades, 'trade', 'trades')] : []
+  const beside = besideTrades(tally.missed ?? 0, tally.said ?? 0)
+  // A day with nothing taken says just what it has ("1 said only", "1 not taken").
+  const parts = tally.trades > 0 || beside.length === 0 ? [count(tally.trades, 'trade', 'trades')] : []
   if (tally.wins > 0) parts.push(count(tally.wins, 'win', 'wins'))
   if (tally.losses > 0) parts.push(count(tally.losses, 'loss', 'losses'))
   if (tally.flats > 0) parts.push(count(tally.flats, 'flat', 'flat'))
-  if (said > 0) parts.push(`${said} said only`)
-  return parts.join(' · ')
+  return [...parts, ...beside].join(' · ')
 }
 
 /** "6 W 4 L" (a calendar cell, a line beside the tags); '' when nothing was won or lost. */

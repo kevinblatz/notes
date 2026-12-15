@@ -4,9 +4,11 @@
  * A trade Q keeps from his words is said only (types.ts `SaidMark`, math.ts `isSaidOnly`): it is
  * visible, editable and linkable in Trades, and in no figure until his Tradesyncer import confirms
  * a fill. The import then fills that same entry, so the trade is counted once. */
+import type { Speller } from '@shared/spelling'
+import { isSaidOnly } from '@shared/trades/math'
 import { isLive } from '@shared/trades/query'
 import { MAX_PARAGRAPH, MAX_SHOTS, sanitizeEntryData } from '@shared/trades/sanitize'
-import type { Entry, SaidMark, Shot } from '@shared/trades/types'
+import type { Entry, EntryData, SaidMark, Shot } from '@shared/trades/types'
 import { api } from '../../lib/api'
 import { importImageFile } from '../../lib/images'
 import { loadSpelling } from '../../lib/spelling'
@@ -15,8 +17,9 @@ import { appNow } from '../../state/store'
 import { applyBatch, ensureJournalLoaded, openImport, roleOnArrival, undoJournal, updateEntry } from '../../trades/actions'
 import { importOffers } from '../../trades/import/downloads'
 import { offersOf } from '../../trades/import/offers'
+import { onFileFor, linkedData } from '../../trades/said/model'
 import { getTrades, type JournalUndo } from '../../trades/store'
-import { alreadySaid, matchingEntries, prepareThought, receipt } from './thought'
+import { alreadySaid, matchingEntries, onFileReceipt, prepareThought, receipt } from './thought'
 
 export interface CaptureReply {
   message: string
@@ -147,6 +150,12 @@ async function save(id: string | undefined, text: string, images: string[], now:
     const note = { ...prepared.data, shots, said: { at: now, via } }
     const matches = matchingEntries(note, Object.values(entries))
     if (matches.length > 1) return { message: 'More than one trade fits. Open the right trade in Trades to add these words.' }
+    // Told once that day's file is in: no import will confirm a new entry (the file's trades are
+    // already on file), so his words go on the one trade of the file that fits, by the import's
+    // own rule; a market he named is needed for that. Otherwise it is said only, and says why.
+    const file = matches.length || note.missed ? null : onFileFor(note, Object.values(entries), config.profile.timeZone)
+    const named = note.instrument !== null && note.origins.instrument?.from !== 'default'
+    if (file && file.near.length === 1 && named) return addToTradeOnFile(file.near[0]!, note, text, now, speller)
     if (!matches.length) {
       const write = applyBatch({ create: [note] }, 'Log a trade with Q')
       const stack = getTrades().undo
@@ -163,7 +172,7 @@ async function save(id: string | undefined, text: string, images: string[], now:
         !step.clock
       )
         rememberCapture(entryId, stack, step, 1)
-      return { entryId, message: receipt(note, config, false) }
+      return { entryId, message: receipt(note, config, false, file) }
     }
     id = matches[0]!.id
   }
@@ -191,7 +200,32 @@ async function save(id: string | undefined, text: string, images: string[], now:
   const ok = await write
   if (ok && step?.kind === 'data' && step.id === id && step.before === prior && !state.saving[id])
     rememberCapture(id, stack, step, entry.revision + 1)
-  return ok ? { entryId: id, message: receipt(next, config, true) } : failed
+  // A said-only trade whose day's file is in: say why it still waits (no import will confirm it by itself).
+  const file = isSaidOnly(next) ? onFileFor(next, Object.values(entries), config.profile.timeZone) : null
+  return ok ? { entryId: id, message: receipt(next, config, true, file) } : failed
+}
+
+/**
+ * His words, told once the day's file is in, go onto the one trade of the file they fit
+ * (trades/said/model.ts `onFileFor`, `linkedData`): his words, pictures and tags, never a number
+ * of the file's, in one step Undo takes back. The import does the same for words saved before it.
+ */
+async function addToTradeOnFile(target: Entry, note: EntryData, text: string, now: number, speller: Speller | null): Promise<CaptureReply> {
+  const { config } = getTrades()
+  const prior = target.data
+  const role = roleOnArrival(prior)
+  const told = { ...note, shots: note.shots.map((shot) => ({ ...shot, role })) }
+  if (alreadySaid(prior, text) && told.shots.every((shot) => prior.shots.some((held) => held.id === shot.id)))
+    return { entryId: target.id, message: 'Already saved on this trade. Include an entry time to distinguish another trade.' }
+  const joined = linkedData(told, prior, now, config, speller)
+  if ('warning' in joined) return { message: joined.warning }
+  const write = updateEntry(target.id, () => joined.data, { undoLabel: 'Add to a trade with Q' })
+  const stack = getTrades().undo
+  const step = stack.at(-1)
+  const ok = await write
+  if (ok && step?.kind === 'data' && step.id === target.id && step.before === prior && !getTrades().saving[target.id])
+    rememberCapture(target.id, stack, step, target.revision + 1)
+  return ok ? { entryId: target.id, message: onFileReceipt(joined.data, config) } : failed
 }
 
 // A repeated shortcut while the first write is waiting must see its result, not an empty journal.

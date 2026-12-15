@@ -7,11 +7,12 @@ import { readerContext } from '@shared/trades/reader/context'
 import { readEntry, reconcile, type Field, type Reading } from '@shared/trades/reader/read'
 import { organizeWriteUp, voteFromFields } from '@shared/trades/reader/writeUp'
 import { clockText, parseClock, sameClock } from '@shared/trades/time'
-import { isLive } from '@shared/trades/query'
+import { isLive, realStartMin } from '@shared/trades/query'
 import { MAX_PARAGRAPH } from '@shared/trades/sanitize'
 import { isSaidOnly } from '@shared/trades/math'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
-import { zoneName, tradeName } from '../../trades/format'
+import { clock, zoneName, tradeName } from '../../trades/format'
+import type { OnFile } from '../../trades/said/model'
 
 const tags = new Set<Field>(['setup', 'bias', 'session', 'timeframe', 'confluence', 'mindset', 'mistake', 'rule', 'rulesAll'])
 const identifying = new Set<Field>(['instrument', 'direction', 'date', 'entryTime'])
@@ -215,10 +216,10 @@ export function missingDetail(data: EntryData): string {
   return ''
 }
 
-export function receipt(data: EntryData, config: JournalConfig, added: boolean): string {
+function summaryOf(data: EntryData, config: JournalConfig): string {
   const setup = config.setups.find((item) => item.id === data.setup)?.name
   const tags = data.confluences.map((tag) => config.confluences.find((item) => item.id === tag.id)?.name)
-  const summary = [
+  return [
     tradeName(data),
     setup,
     ...tags.slice(0, 3),
@@ -227,13 +228,49 @@ export function receipt(data: EntryData, config: JournalConfig, added: boolean):
   ]
     .filter(Boolean)
     .join(' · ')
+}
+
+/** "1 MES long", "2 MES longs", "2 trades": what his words name, counted. */
+function trades(n: number, data: Pick<EntryData, 'instrument' | 'direction'>): string {
+  const what = [data.instrument, data.direction ?? (data.instrument ? 'trade' : null)].filter(Boolean).join(' ') || 'trade'
+  return `${n} ${what}${n === 1 ? '' : 's'}`
+}
+
+/**
+ * Why a said-only trade waits, once that day's file is in (trades/said/model.ts `onFileFor`): the
+ * file will not confirm it by itself, so he links it, or no trade of the file fits it at all.
+ * Before that file is in, the import confirms it ("until your import confirms the fill").
+ */
+function waiting(data: EntryData, file: OnFile): string {
+  return file.could.length === 0
+    ? 'Your file for that day has no trade that fits it.'
+    : `Your file already has ${trades(file.could.length, data)} that day: open this trade in Trades and choose Link.`
+}
+
+/**
+ * Q's reply once his words are saved. `file`: what that day's file already holds for a said-only
+ * trade (null or left out while no file of that day is in).
+ */
+export function receipt(data: EntryData, config: JournalConfig, added: boolean, file?: OnFile | null): string {
+  const summary = summaryOf(data, config)
   if (data.missed) return summary + '\nSaved as “Didn’t take it” in Trades. Excluded from results and import matching.'
   const status = added
     ? data.imported
       ? 'Added to the same trade. Imported fills stayed unchanged.'
       : isSaidOnly(data)
-        ? 'Added to the same trade in Trades. It stays said only until your import confirms the fill.'
+        ? file
+          ? `Added to the same trade in Trades. It stays said only. ${waiting(data, file)}`
+          : 'Added to the same trade in Trades. It stays said only until your import confirms the fill.'
         : 'Added to the same trade in Trades.'
-    : 'Saved in Trades as said only. It counts in no stat until your Tradesyncer import confirms the fill.'
+    : file
+      ? `Saved in Trades as said only. It counts in no stat. ${waiting(data, file)}`
+      : 'Saved in Trades as said only. It counts in no stat until your Tradesyncer import confirms the fill.'
   return [summary, status, added ? '' : missingDetail(data)].filter(Boolean).join('\n')
+}
+
+/** His words went onto a trade his file already brought: "Added to your 10:10 MES long from your file." */
+export function onFileReceipt(data: EntryData, config: JournalConfig): string {
+  const start = realStartMin(data)
+  const what = [start === null ? null : clock(start), data.instrument, data.direction].filter(Boolean).join(' ') || 'trade'
+  return `${summaryOf(data, config)}\nAdded to your ${what} from your file. Its numbers stayed the file’s.`
 }

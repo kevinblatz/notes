@@ -14,6 +14,7 @@ const command = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('pick'), entryId, replaceId: id.optional() }),
   z.strictObject({ action: z.literal('play'), entryId, id }),
   z.strictObject({ action: z.literal('unlink'), entryId, id }),
+  z.strictObject({ action: z.literal('move'), entryId, toId: entryId }),
   z.strictObject({ action: z.literal('release'), url: z.string().max(100) })
 ])
 const denied = () => new VideoError('Video request refused.')
@@ -94,6 +95,15 @@ export function installTradeVideos(manager: WindowManager, library: Library) {
       if (input.action === 'release') {
         revoke(input.url)
         return { ok: true }
+      }
+      if (input.action === 'move') {
+        // A said-only entry linked by hand to the trade his file brought: the link has already put
+        // it in the Trash, so only the trade it goes to must be live. Never to or from a non-trade.
+        const from = library.db.getEntry(input.entryId)
+        if (!from || from.data.draft || from.data.kind !== 'trade') throw denied()
+        const moved = store.move({ id: from.id, createdAt: from.createdAt }, owner(input.toId))
+        for (const clip of moved) revokeClip(clip)
+        return { ok: true, value: moved.length }
       }
       const entry = owner(input.entryId)
       if (input.action === 'list') return { ok: true, value: store.list(entry) }

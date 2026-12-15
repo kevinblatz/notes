@@ -145,13 +145,14 @@ func useModel(dir, model string) error {
 	if err != nil {
 		return err
 	}
+	// Q keeps no API key: a key an earlier version saved is not carried into the new settings.
+	// The backup written below keeps the old file as it was.
 	next := providerSettings{Provider: "ollama", Model: model}
 	if old != nil {
 		current, err := decodeProvider(old)
 		if err != nil {
 			return err
 		}
-		next.Encrypted = current.Encrypted
 		if current == next {
 			return nil
 		}

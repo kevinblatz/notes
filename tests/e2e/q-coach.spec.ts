@@ -1,5 +1,7 @@
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test, expect } from './fixtures'
-import { launch, removeDataDir, setWindowSize } from './launch'
+import { freshDataDir, launch, removeDataDir, setWindowSize } from './launch'
 import { storedLog } from './trades-helpers'
 import type { Page } from '@playwright/test'
 
@@ -18,7 +20,8 @@ test('Q preserves a trade, its follow-up and memory across restart without an AI
   await snap(page, 'narrow')
   await input.fill('Log this trade. Long MES after the London sweep. I felt rushed.')
   await input.press('Enter')
-  await expect(page.locator('.q-bubble').last()).toContainText('Saved in Trades')
+  // His words are no fill: said only until the copier's file confirms it.
+  await expect(page.locator('.q-bubble').last()).toContainText('Saved in Trades as said only')
   await snap(page, 'tradelog')
   await page.getByRole('button', { name: 'Add to trade', exact: true }).click()
   await input.fill('My planned stop was under the prior swing.')
@@ -53,7 +56,7 @@ test('Q logs typed instructions in the journal and Undo removes only the latest 
   const second = 'Short NQ after the opening range retest. Stop above the high.'
   await input.fill('Log this trade. ' + first)
   await input.press('Enter')
-  await expect(root.locator('.q-bubble').last()).toContainText('Saved in Trades')
+  await expect(root.locator('.q-bubble').last()).toContainText('Saved in Trades as said only')
   await expect.poll(notes).toEqual([first])
   await input.fill('Log this trade. ' + second)
   await input.press('Enter')
@@ -104,6 +107,28 @@ test('Q never asks for an API key: no cloud engine, key field or cloud voice unl
     return results
   })
   expect(refused).toEqual([expect.stringContaining('no API key'), expect.stringContaining('no API key')])
+  expect(errors).toEqual([])
+  await quit()
+  removeDataDir(dataDir)
+})
+
+test('a key an earlier version saved is said plainly, never used, and Remove takes it off this PC', async () => {
+  // A profile 0.8.1 left with OpenAI chosen and its key saved (made-up bytes), and the developer setting off.
+  const dataDir = freshDataDir()
+  const file = join(dataDir, 'q-provider.json')
+  writeFileSync(file, JSON.stringify({ provider: 'openai', model: 'gpt-4.1-mini', encrypted: Buffer.from('opaque bytes').toString('base64') }))
+  const { page, quit } = await launch({ dataDir, args: ['--q'], size: { width: 760, height: 900 } })
+  const root = page.getByTestId('q-root')
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await root.getByTitle('AI and privacy').click()
+  await expect(root.getByRole('group', { name: 'AI connection' }).getByRole('button')).toHaveText(['Built-in', 'Ollama'])
+  const line = root.getByTestId('q-leftover-key')
+  await expect(line).toContainText('A key from an earlier version is still saved, encrypted, on this PC. Q never uses it.')
+  await line.getByRole('button', { name: 'Remove it', exact: true }).click()
+  await expect(line).toHaveCount(0)
+  await expect(root.locator('.q-provider')).toContainText('Saved key removed.')
+  expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ provider: 'off', model: '', encrypted: '' })
   expect(errors).toEqual([])
   await quit()
   removeDataDir(dataDir)

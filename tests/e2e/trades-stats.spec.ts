@@ -132,8 +132,8 @@ test('every Overview figure equals stats.ts on the same entries; the header says
   const { entries, ctx } = await stored(app)
   const overview = computeOverview(entries, ctx)
   const summary = summarize(entries, ctx)
-  // In trades and accounts, as he counts them (0.2.0 said entries and account results).
-  await expect(page.getByTestId('stats-rests-on')).toHaveText(`${summary.entries} trades on ${accountsOfDay(entries, ctx)} accounts · ${summary.missed} not taken, in no figure`)
+  // In trades and accounts, as he counts them (0.2.0 said entries and account results): a setup he did not take is no trade, and is said after.
+  await expect(page.getByTestId('stats-rests-on')).toHaveText(`${summary.entries - summary.missed - summary.said} trades on ${accountsOfDay(entries, ctx)} accounts · ${summary.missed} not taken, in no figure`)
   await expect(tile(page, 'net')).toContainText(money(overview.net.value!)!)
   await expect(tile(page, 'net')).toContainText(`from ${overview.net.n} trades`)
   await expect(tile(page, 'win-rate')).toContainText(percent(overview.winRate.value!))

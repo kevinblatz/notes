@@ -1,8 +1,8 @@
 import { create } from 'zustand'
 import { allEntries } from '../../trades/select'
 import { getTrades } from '../../trades/store'
-import { commit, readAll, readOne } from './db'
-import { buildDecision, reconcileMoments, type Moment } from './decisions'
+import { commit, readAll, readOne, type Store } from './db'
+import { buildDecision, movedMoments, reconcileMoments, type Moment } from './decisions'
 export type { Moment } from './decisions'
 const store = create<{ raw: Moment[]; visible: Moment[]; error: string }>(() => ({ raw: [], visible: [], error: '' }))
 let pending: Promise<void> | undefined
@@ -65,4 +65,14 @@ export async function linkMoment(id: string, entryId?: string) {
   const next = { ...row, manual: true, entryId }
   await commit(['ideas', id, next])
   rebuild(store.getState().raw.map((m) => (m.id === id ? next : m)))
+}
+/** Every Moment linked to one trade, linked to another in one write (decisions.ts `movedMoments`). Resolves how many moved. */
+export async function moveMomentLinks(fromId: string, toId: string): Promise<number> {
+  await loadMoments()
+  const moved = movedMoments(store.getState().raw, fromId, toId)
+  if (!moved.length) return 0
+  await commit(...moved.map((m): [Store, string, Moment] => ['ideas', m.id, m]))
+  const byId = new Map(moved.map((m) => [m.id, m]))
+  rebuild(store.getState().raw.map((m) => byId.get(m.id) ?? m))
+  return moved.length
 }

@@ -5,7 +5,7 @@ import './provider.css'
 
 export type { QReply, QStatus, QAnnotation } from '@shared/qAi'
 
-const empty: QStatus = { provider: 'off', model: '', canTranscribe: false, hasKey: false, cloud: false }
+const empty: QStatus = { provider: 'off', model: '', canTranscribe: false, hasKey: false, cloud: false, storedKey: false }
 const choices: Record<QEngine, { label: string; model: string }> = {
   off: { label: 'Built-in', model: '' },
   ollama: { label: 'Ollama', model: 'gemma3:4b' },
@@ -230,6 +230,14 @@ export function QProvider({ onChange }: { onChange: (status: QStatus) => void })
           </button>
         )}
       </div>
+      {!saved.cloud && saved.storedKey && (
+        <p className="qp-leftover" data-testid="q-leftover-key">
+          <span>A key from an earlier version is still saved, encrypted, on this PC. Q never uses it.</span>
+          <button type="button" disabled={busy} onClick={() => void commit({ provider: saved.provider, model: saved.model, forgetKey: true })}>
+            Remove it
+          </button>
+        </p>
+      )}
       {!window.qAi && <p>Configure AI in the desktop app.</p>}
       {feedback && (
         <p className={error ? 'qp-error' : 'qp-ok'} role="status">

@@ -1,9 +1,10 @@
 /** Exercise the actual renderer's undoable journal store without a window or a user's files. */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { MAX_PARAGRAPH, sanitizeEntryData } from '@shared/trades/sanitize'
 import type { EntryData } from '@shared/trades/types'
 import type { TnApi } from '../../../src/preload/api'
+import { setState } from '../../../src/renderer/src/state/store'
 import { clearTrades, getTrades, setTrades } from '../../../src/renderer/src/trades/store'
 
 const now = Date.UTC(2026, 10, 18, 14, 37, 20)
@@ -186,6 +187,97 @@ describe('Q capture writes through the existing journal', () => {
     expect(getTrades().importing?.files).toEqual([{ name, text: 'synthetic review' }])
     expect(api.readImportFile).toHaveBeenCalledTimes(1)
     expect(api.createEntry).not.toHaveBeenCalled()
+  })
+})
+
+describe('a trade told to Q once that day’s file is in', () => {
+  /** Wednesday 18 November 2026, 16:30 in Chicago: after the day's file was imported. */
+  const evening = Date.UTC(2026, 10, 18, 22, 30)
+  /** A trade the file brought that day, in at `hour:minute:second` Chicago time and out four minutes later. */
+  const fromFile = (id: string, minutes: number, patch: Partial<EntryData> = {}, seconds = 0, contract = 'MESZ6') => {
+    const tIn = Date.UTC(2026, 10, 18, 6, 0, seconds) + minutes * 60_000
+    return row(
+      id,
+      sanitizeEntryData(
+        {
+          kind: 'trade',
+          draft: false,
+          day: '2026-11-18',
+          loggedAt: evening - 3_600_000,
+          instrument: 'MES',
+          direction: 'long',
+          entryMin: minutes,
+          exitMin: minutes + 4,
+          entryPrice: 741_200,
+          exitPrice: 742_125,
+          rawText: '',
+          imported: { source: 'tradesyncer', at: evening - 3_600_000, contract, trades: [{ account: 'DEMO-000000-01', key: id }], tIn, tOut: tIn + 240_000 },
+          ...patch
+        },
+        evening
+      )
+    )
+  }
+  const seed = (...rows: ReturnType<typeof row>[]) => setTrades({ entries: Object.fromEntries(rows.map((item) => [item.id, item])) })
+  beforeEach(() => setState({ clockOffsetMs: evening - Date.now() }))
+  afterEach(() => setState({ clockOffsetMs: 0 }))
+
+  it('puts his words on the one trade of the file that fits, never a number of the file’s, and keeps no said-only twin', async () => {
+    const onFile = fromFile('file-1', 10 * 60 + 10, {}, 40)
+    seed(onFile)
+    const reply = await captureTrade('Long MES after the London low sweep, I felt rushed')
+    expect(reply.entryId).toBe('file-1')
+    expect(reply.message).toContain('Added to your 10:10 MES long from your file.')
+    expect(reply.message).not.toContain('said only')
+    expect(api.createEntry).not.toHaveBeenCalled()
+    expect(Object.keys(getTrades().entries)).toEqual(['file-1'])
+    const data = getTrades().entries['file-1']!.data
+    expect(data.rawText).toBe('Long MES after the London low sweep, I felt rushed')
+    // Never a number of the file's.
+    for (const field of ['instrument', 'direction', 'entryMin', 'exitMin', 'entryPrice', 'exitPrice', 'legs', 'imported'] as const) expect(data[field], field).toEqual(onFile.data[field])
+    expect(data.said).toEqual({ at: expect.any(Number), via: 'typed' })
+    // The same words again add nothing.
+    expect((await captureTrade('Long MES after the London low sweep, I felt rushed')).message).toContain('Already saved')
+    expect(getTrades().entries['file-1']!.data.rawText).toBe('Long MES after the London low sweep, I felt rushed')
+    expect(api.saveEntry).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes the import’s own five minutes for a time he gives, and Undo puts the trade back as the file left it', async () => {
+    const onFile = fromFile('file-near', 10 * 60 + 10, {}, 40)
+    seed(onFile)
+    const reply = await captureTrade('Long MES at 10:11 off the 5m gap')
+    expect(reply.entryId).toBe('file-near')
+    expect(reply.message).toContain('Added to your 10:10 MES long from your file.')
+    expect(getTrades().entries['file-near']!.data.entryMin).toBe(10 * 60 + 10)
+    expect(await undoCapture('file-near')).toBe(true)
+    expect(getTrades().entries['file-near']!.data).toEqual(onFile.data)
+    // Twenty minutes off is not the import's rule: said only, and Link is named.
+    const far = await captureTrade('Long MES at 10:30 off the 5m gap')
+    expect(far.entryId).not.toBe('file-near')
+    expect(getTrades().entries[far.entryId!]!.data.said?.via).toBe('typed')
+    expect(far.message).toContain('Your file already has 1 MES long that day: open this trade in Trades and choose Link.')
+    expect(far.message).not.toContain('until your')
+  })
+
+  it('keeps it said only and names Link when several trades of the file fit, and says so when none does', async () => {
+    seed(fromFile('file-a', 10 * 60 + 10), fromFile('file-b', 11 * 60 + 5), fromFile('mnq', 12 * 60, { instrument: 'MNQ', direction: 'short' }, 0, 'MNQZ6'))
+    const several = await captureTrade('Long MES after the London low sweep')
+    expect(several.entryId).toBeTruthy()
+    expect(['file-a', 'file-b']).not.toContain(several.entryId)
+    expect(several.message).toContain('Saved in Trades as said only')
+    expect(several.message).toContain('Your file already has 2 MES longs that day: open this trade in Trades and choose Link.')
+    expect(several.message).not.toContain('until your')
+    expect(getTrades().entries['file-a']!.data.rawText).toBe('')
+    // A follow-up on it says the same.
+    const more = await followupTrade(several.entryId!, 'My stop was under the low.')
+    expect(more.message).toContain('It stays said only. Your file already has 2 MES longs that day')
+    const none = await captureTrade('Short MES after the New York open')
+    expect(none.message).toContain('Saved in Trades as said only. It counts in no stat. Your file for that day has no trade that fits it.')
+    // A trade told before the day's file is in waits for the import, as before.
+    clearTrades()
+    setTrades({ loaded: true, config: defaultJournalConfig('America/Chicago', now) })
+    const early = await captureTrade('Long MES after the London low sweep')
+    expect(early.message).toContain('until your Tradesyncer import confirms the fill')
   })
 })
 

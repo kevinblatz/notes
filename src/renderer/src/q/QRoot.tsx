@@ -554,7 +554,7 @@ function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
 }
 export default function QRoot(nav: Navigation) {
   const { screen, query, topic, study, error } = useQ()
-  const [status, setStatus] = useState<QStatus>({ provider: 'off', hasKey: false, canTranscribe: false, model: '', cloud: false })
+  const [status, setStatus] = useState<QStatus>({ provider: 'off', hasKey: false, canTranscribe: false, model: '', cloud: false, storedKey: false })
   const shortcut = useStore((s) => s.prefs.hotkeys.askQ)
   useEffect(() => {
     if (!q().prefs.activatedAt) preference({ activatedAt: appNow() })

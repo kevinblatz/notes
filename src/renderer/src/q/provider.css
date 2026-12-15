@@ -110,3 +110,14 @@
 .q-provider p.qp-ok {
   color: #00765f;
 }
+/* A key an earlier version left: one plain line, and its Remove button beside it. */
+.q-provider p.qp-leftover {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.q-provider p.qp-leftover button {
+  border: 1px solid #cad6d6;
+  padding: 5px 10px;
+}

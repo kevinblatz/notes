@@ -125,7 +125,8 @@ test('the default view: grouped by day with today first, each day with what it m
 
   // What the list holds is said once, with what it made: the sum over the stored entries, by the same function Stats uses.
   expect(await lineOf(page)).toBe(holdsSaid(summarize(entries, ctx), 'money'))
-  await expect(page.getByTestId('log-summary-text')).toHaveText(/^\d+ trades · \d+ W \d+ L$/)
+  // The two setups he saw and did not take (Oct 22, Nov 11) are no trades: they are counted after the tally.
+  await expect(page.getByTestId('log-summary-text')).toHaveText(/^\d+ trades · \d+ W \d+ L · 2 not taken$/)
   // The money is the largest thing on the list.
   const sizes = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('[data-testid="log"] *')).filter((element) => element.children.length === 0 && (element.textContent ?? '').trim() !== '').map((element) => parseFloat(getComputedStyle(element).fontSize)))
   expect(parseFloat(await page.locator('[data-testid="log-summary-money"] .money-figure').evaluate((figure) => getComputedStyle(figure).fontSize))).toBe(Math.max(...sizes))
@@ -502,7 +503,8 @@ test('grouping by setup, by confluence (rows repeat, no grand total) and by acco
   expect(byConfluence.overlapping).toBe(true)
   expect((await rowIds(page)).length).toBeGreaterThan(month.length)
   await expect(page.getByTestId('log-repeat')).toHaveText('rows repeat')
-  expect(await lineOf(page)).toBe(`${month.length} trades`)
+  // Without a total, the line says only how many trades he took (the 11th's missed setup is none).
+  expect(await lineOf(page)).toBe(`${month.filter((entry) => !entry.data.missed).length} trades`)
 
   // By account: a heading's money, and each row's under it, is that account's alone.
   await groupBy(page, 'Account')
@@ -1207,7 +1209,7 @@ test('2,000 entries: the list opens, sorts, filters and scrolls within budget, a
   const firstCalendar = await shown('[data-testid="tab-trades"]', '[data-testid="calendar-day-figure"]')
   const firstRows = await shown('[data-testid="trades-tab-log"]', '[data-testid="log-row"]')
   await expect(logRows(page).first()).toBeVisible()
-  await expect(page.getByTestId('log-summary-text')).toContainText(`${entries.length.toLocaleString('en-US')} trades`)
+  await expect(page.getByTestId('log-summary-text')).toContainText(`${entries.filter((entry) => !entry.missed).length.toLocaleString('en-US')} trades`)
   const inPage = (): Promise<number> => page.locator('[data-testid="log-row"], [data-testid="log-group-head"], [data-testid="log-tile"]').count()
   const bound = 220
   expect(await inPage()).toBeLessThan(bound)
@@ -1270,7 +1272,7 @@ test('2,000 entries: the list opens, sorts, filters and scrolls within budget, a
   await page.getByTestId('log-filter-input').fill('unicorn')
   await page.keyboard.press('Enter')
   await expect(tag(page, 'unicorn')).toHaveAttribute('aria-pressed', 'true')
-  const expected = entries.filter((entry) => entry.setup === 'unicorn').length
+  const expected = entries.filter((entry) => entry.setup === 'unicorn' && !entry.missed).length
   await expect(page.getByTestId('log-summary-text')).toHaveText(new RegExp(`^${expected} trades`))
   const filterMs = Date.now() - filterStarted
 

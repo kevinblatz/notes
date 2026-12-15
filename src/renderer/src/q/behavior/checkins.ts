@@ -75,6 +75,19 @@ export function changeCheckins(port: StoragePort, edit: (next: Checkins) => void
   return valid
 }
 
+/**
+ * A trade's check-in moved to another trade: a said-only entry linked by hand to the trade his
+ * file brought (trades/said/SaidOnly.tsx). Only when that trade has none of its own, so an answer
+ * he gave there is never overwritten; the other then stays where it is. True when it moved.
+ */
+export function moveTradeCheckin(notes: Checkins, from: string, to: string): boolean {
+  const note = notes.trades[from]
+  if (!note || from === to || notes.trades[to]) return false
+  notes.trades[to] = note
+  delete notes.trades[from]
+  return true
+}
+
 export function mergeBackup(current: Checkins, backup: Checkins): Checkins {
   return { version: 1, days: { ...backup.days, ...current.days }, trades: { ...backup.trades, ...current.trades } }
 }

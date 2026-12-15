@@ -4,8 +4,8 @@
  * is counted once. A said-only trade can also be linked by hand to the trade on file; Undo takes
  * the link back. Every account, order and price is made up.
  */
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { launch, removeDataDir } from './launch'
@@ -89,6 +89,49 @@ test('a trade told to Q is said only until the copier’s file confirms it, then
   }
 })
 
+/** Q's Decisions log (IndexedDB, research/db.ts): put one Moment in, or read one back. */
+const putMoment = (page: Page, moment: Record<string, unknown>): Promise<void> =>
+  page.evaluate(
+    (item) =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('trading-notes.research.1', 1)
+        open.onupgradeneeded = () => {
+          for (const name of ['bars', 'catalog', 'prefs', 'ideas', 'frames']) open.result.createObjectStore(name)
+        }
+        open.onerror = () => reject(open.error)
+        open.onsuccess = () => {
+          const tx = open.result.transaction('ideas', 'readwrite')
+          tx.objectStore('ideas').put(item, item.id as string)
+          tx.oncomplete = () => {
+            open.result.close()
+            resolve()
+          }
+          tx.onerror = () => reject(tx.error)
+        }
+      }),
+    moment
+  )
+const readMoment = (page: Page, id: string): Promise<{ entryId?: string; manual?: boolean } | undefined> =>
+  page.evaluate(
+    (key) =>
+      new Promise((resolve, reject) => {
+        const open = indexedDB.open('trading-notes.research.1', 1)
+        open.onerror = () => reject(open.error)
+        open.onsuccess = () => {
+          const request = open.result.transaction('ideas').objectStore('ideas').get(key)
+          request.onsuccess = () => {
+            open.result.close()
+            resolve(request.result)
+          }
+          request.onerror = () => reject(request.error)
+        }
+      }),
+    id
+  )
+/** The trade check-ins (behavior/checkins.ts), by trade key "id|createdAt". */
+const checkins = (page: Page): Promise<Record<string, { confidence?: number; feeling?: string }>> =>
+  page.evaluate(() => (JSON.parse(localStorage.getItem('tn.q.behavior.1') ?? '{"trades":{}}') as { trades: Record<string, { confidence?: number; feeling?: string }> }).trades)
+
 test('a said-only trade is linked by hand to the trade on file; it counts once, and Undo takes the link back', async () => {
   const { app, page, quit, dataDir } = await launch({ size: { width: 1040, height: 900 } })
   const errors: string[] = []
@@ -112,6 +155,20 @@ test('a said-only trade is linked by hand to the trade on file; it counts once, 
       }),
       blankEntry({ instrument: 'MES', direction: 'long', rawText: words, loggedAt: tIn + 3 * 60_000, said: { at: tIn + 3 * 60_000, via: 'voice' } })
     ])
+    // What Q keeps by the said-only trade's id: its note from "Log a trade", a check-in, a linked video.
+    const created = Object.fromEntries((await storedLog(app)).map((entry) => [entry.id, entry.createdAt]))
+    await putMoment(page, { id: 'm-note', kind: 'note', at: tIn + 3 * 60_000, text: words, entryId: said, image: false })
+    await page.evaluate(
+      (key) => localStorage.setItem('tn.q.behavior.1', JSON.stringify({ version: 1, days: {}, trades: { [key]: { confidence: 4, feeling: 'Calm', at: Date.now() } } })),
+      `${said}|${created[said!]}`
+    )
+    // A made-up WebM header is all the link checks; nothing plays it here.
+    const clip = join(dataDir, 'said-clip.webm')
+    writeFileSync(clip, Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.from('....webm....'), Buffer.alloc(64, 1)]))
+    await app.evaluate(({ dialog }, path) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
+    }, clip)
+    expect(await page.evaluate((id) => window.qTradeVideo.pick(id!), said)).toMatchObject({ name: 'said-clip.webm' })
     await openTrades(page)
     const rows = page.getByTestId('log-row')
     await expect(rows).toHaveCount(2)
@@ -132,6 +189,11 @@ test('a said-only trade is linked by hand to the trade on file; it counts once, 
     expect(linked.data.legs.map((leg) => leg.netCents)).toEqual([2_500])
     expect((await storedTrash(app)).map((item) => item.id)).toContain(said)
     await expect(trade.getByTestId('said-only')).toHaveCount(0)
+    // Q's note, the check-in and the video came with it: the trade from the file holds them now.
+    await expect.poll(async () => (await readMoment(page, 'm-note'))?.entryId).toBe(onFile)
+    expect(await checkins(page)).toEqual({ [`${onFile}|${created[onFile!]}`]: expect.objectContaining({ confidence: 4, feeling: 'Calm' }) })
+    await expect(trade.locator('.trade-checkin summary').last()).toContainText('Confidence 4/5 · Calm')
+    expect((await page.evaluate((id) => window.qTradeVideo.list(id!), onFile)).map((item) => item.name)).toEqual(['said-clip.webm'])
 
     // Ctrl+Z: the said-only entry is back, and the trade on file is as the file left it.
     await page.locator('.trades-page').last().focus()
@@ -140,6 +202,10 @@ test('a said-only trade is linked by hand to the trade on file; it counts once, 
     const back = (await storedLog(app)).find((entry) => entry.id === onFile)!
     expect(back.data.rawText).toBe('')
     expect(back.data.said ?? null).toBeNull()
+    // Undo takes back the link, not Q's records: they stay on the trade from the file, nothing lost.
+    expect((await readMoment(page, 'm-note'))?.entryId).toBe(onFile)
+    expect(Object.keys(await checkins(page))).toEqual([`${onFile}|${created[onFile!]}`])
+    expect((await page.evaluate((id) => window.qTradeVideo.list(id!), onFile)).map((item) => item.name)).toEqual(['said-clip.webm'])
     expect(errors).toEqual([])
   } finally {
     await quit()

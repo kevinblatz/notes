@@ -14,6 +14,11 @@ export interface QStatus {
   canTranscribe: boolean
   /** The developer setting is on: the OpenAI option, its key and its voices may be shown. False for everyone else. */
   cloud: boolean
+  /**
+   * An OpenAI key is saved on this PC (encrypted), whatever the setting: with the setting off, one
+   * an earlier version left, which Q never uses. Q settings offers to remove it.
+   */
+  storedKey: boolean
 }
 export interface QAnnotation {
   /** Relative to the original image, with the origin at its upper left. */

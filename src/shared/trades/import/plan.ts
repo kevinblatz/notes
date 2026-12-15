@@ -18,6 +18,7 @@
  * he said it was a trade after all.
  */
 import { INSTRUMENT_KEYS, type InstrumentKey } from '../../risk'
+import { isSaidOnly } from '../math'
 import { isNoted, realStartMin } from '../query'
 import { readerContext } from '../reader/context'
 import { MISSED_KEY, readEntry, type NotTaken } from '../reader/read'
@@ -33,8 +34,8 @@ import type { FileTrade, ImportAction, ImportPlan, ParsedFile, PlannedEntry, Pla
 const COPY_WINDOW_MS = 90_000
 /** A copier is a moment behind its lead: two trades of a few seconds still count as overlapping when one ends this shortly before the other begins. */
 const COPY_LAG_MS = 5_000
-/** A time he typed is his trade's when it is within this of the file's. */
-const TYPED_WINDOW_MS = 5 * 60_000
+/** A time he typed is his trade's when it is within this of the file's (Q uses the same rule for a trade told after the file is in). */
+export const TYPED_WINDOW_MS = 5 * 60_000
 /** A thought saved this soon after a trade closed is still about it. */
 const HELD_GRACE_MS = 60_000
 
@@ -292,17 +293,35 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
     const best = Math.min(...items.map(far))
     return items.filter((item) => far(item) === best)
   }
+  // One trade he typed (or the day's words made) and told Q about too: of his entries that fit it
+  // equally, one counts and the rest are said only (math.ts `isSaidOnly`). The counted one is this
+  // trade; the said-only ones are left as they are, in no figure, for him to link on their page,
+  // so the trade counts once. Two counted ones are still never guessed between.
+  const toldToo = new Map<Entry, FileTrade[]>()
+  const counting = (near: readonly Entry[]): readonly Entry[] => {
+    const counted = near.filter((entry) => !isSaidOnly(entry.data))
+    return near.length > 1 && counted.length === 1 ? counted : near
+  }
+  const fillCounted = (cluster: FileTrade[], near: readonly Entry[], entry: Entry): void => {
+    fillWith(cluster, entry)
+    for (const other of near) {
+      if (other === entry) continue
+      typedUsed.add(other.id)
+      toldToo.set(other, cluster)
+    }
+  }
   for (let paired = true; paired; ) {
     paired = false
     const left = open()
     for (const cluster of left) {
       if (settledClusters.has(cluster)) continue
       const near = nearest(timedFor(cluster), (entry) => distance(cluster, entry))
-      if (near.length !== 1) continue
-      const entry = near[0]!
+      const one = counting(near)
+      if (one.length !== 1) continue
+      const entry = one[0]!
       const claimants = nearest(open().filter((other) => timedFor(other).includes(entry)), (other) => distance(other, entry))
       if (claimants.length !== 1 || claimants[0] !== cluster) continue
-      fillWith(cluster, entry)
+      fillCounted(cluster, near, entry)
       paired = true
     }
   }
@@ -376,11 +395,13 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
   for (const cluster of pending) {
     if (settledClusters.has(cluster)) continue
     const matches = timedLeft(cluster) === 0 ? untimed.get(cluster)!.filter((entry) => !typedUsed.has(entry.id)) : []
-    if (matches.length === 1 && couldBe(matches[0]!) === 1) {
-      resolved.push({ action: 'fills', entry: matches[0]!, trades: cluster, joining: [] })
-      typedUsed.add(matches[0]!.id)
-    } else resolved.push({ action: 'new', entry: null, trades: cluster, joining: [] })
+    const one = counting(matches)
+    if (one.length === 1 && couldBe(one[0]!) === 1) fillCounted(cluster, matches, one[0]!)
+    else resolved.push({ action: 'new', entry: null, trades: cluster, joining: [] })
     settledClusters.add(cluster)
+  }
+  for (const [entry, cluster] of toldToo) {
+    warn(`${tradeLabel(leadOf(cluster))}: you also told Q about it (your ${label(entry)}). That entry stays said only, so the trade counts once. Open it in Trades and choose Link.`)
   }
 
   // ---- what each becomes

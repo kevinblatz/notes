@@ -127,8 +127,9 @@ func (w *wizard) run(checkOnly bool) error {
 	if err != nil {
 		return err
 	}
+	var before providerSettings
 	if old != nil {
-		if _, err = decodeProvider(old); err != nil {
+		if before, err = decodeProvider(old); err != nil {
 			return err
 		}
 	}
@@ -146,8 +147,9 @@ func (w *wizard) run(checkOnly bool) error {
 	}
 	w.say("This tests a sample request and switches Q to local Ollama only if it passes.")
 	w.say("No journal data is sent. The settings it changes are backed up first.")
-	if old != nil {
-		w.say("Q no longer uses OpenAI. Your old settings stay in that backup.")
+	if before.Provider == "openai" || before.Encrypted != "" {
+		w.say("Q no longer uses OpenAI or keeps an API key. The saved key leaves Q's settings and stays")
+		w.say("only in the backup, %s. Delete that file if you don't need it.", filepath.Join(dir, "q-provider.json.*.bak"))
 	}
 	w.say("Voice logging runs separately. Q doesn't need an API key.")
 	answer, err := w.choice("\nEnter to continue, Q to cancel. ")

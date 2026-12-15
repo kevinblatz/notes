@@ -28,7 +28,7 @@ import { addDays, monthKey, weekdayOf } from '@shared/trades/time'
 import type { DayKey, Entry } from '@shared/trades/types'
 import { IconButton, Segmented } from '../../components/ui'
 import { openDay, setCalendarTint } from '../actions'
-import { day as dayLabel, dayLine, money, month as monthLabel, shortTally, tallyOf, tradesLine, tradesShort, type Unit } from '../format'
+import { day as dayLabel, dayLine, money, month as monthLabel, shortTally, tallyOf, tradesLine, tradesParts, tradesShort, type Unit } from '../format'
 import { useConfig, useQueryContext, useScopeEntries, useShowRules, useToday, useUnit } from '../select'
 import { percent } from '../stats/figures'
 import { Star } from '../ui/Star'
@@ -137,7 +137,7 @@ function WeekCell({ week, unit }: { week: CalendarWeek; unit: Unit }) {
   )
 }
 
-/** What the month made: the money, then "38 trades · 61% won". A month with nothing says so. */
+/** What the month made: the money, then "38 trades · 61% won · 1 not taken" (the share is of the trades he took). A month with nothing says so. */
 function MonthLine({ summary, unit, month }: { summary: Summary; unit: Unit; month: string }) {
   if (summary.entries === 0) {
     return (
@@ -147,12 +147,12 @@ function MonthLine({ summary, unit, month }: { summary: Summary; unit: Unit; mon
     )
   }
   const share = winShare(summary)
+  const { trades, beside } = tradesParts(summary)
   return (
     <p className="month-line" data-testid="calendar-month-line">
       <Figure cents={centsOf(summary)} r={rOf(summary)} unit={unit} size="xl" testId="calendar-month-figure" />
       <span className="month-facts" data-testid="calendar-month-facts">
-        {tradesLine(summary)}
-        {share !== null ? ` · ${percent(share)} won` : ''}
+        {[trades, share !== null ? `${percent(share)} won` : '', ...beside].filter(Boolean).join(' · ')}
       </span>
     </p>
   )

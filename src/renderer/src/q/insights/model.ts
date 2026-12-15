@@ -6,8 +6,8 @@
 import { momentsOf } from '@shared/trades/import/entry'
 import { CT } from '@shared/bias/clock'
 import { timeFilters, inTimeFilter } from './timeFilters'
-import { entryNet, legNet, outcomeOf, planOf, realizedR } from '@shared/trades/math'
-import { hasTradeFacts, isCounted } from '@shared/trades/query'
+import { entryNet, isSaidOnly, legNet, outcomeOf, planOf, realizedR } from '@shared/trades/math'
+import { hasTradeFacts, isCounted, isLive } from '@shared/trades/query'
 import { addDays, clockText, momentOf, periodRange, journalClock, tradingDayAt } from '@shared/trades/time'
 import type { Entry, JournalConfig, ListItem, Outcome, Period } from '@shared/trades/types'
 import { moneyText, rText } from '@shared/trades/similar'
@@ -126,7 +126,11 @@ export function indexJournal(
   const trackRules = config.profile.trackRules === true
   for (const entry of entries) {
     const d = entry.data
-    if (!isCounted(entry) || (d.legs.length && d.legs.every((l) => l.status !== 'taken'))) continue
+    // A trade only said to Q is in no figure, but it is a trade of its day with no result on file
+    // yet: like a trade with no result, it marks that day as not complete (`runs`), so today's
+    // loss streak and the strict checks never read a day as done while it waits for its file.
+    const saidOnly = isLive(entry) && isSaidOnly(d)
+    if ((!isCounted(entry) && !saidOnly) || (d.legs.length && d.legs.every((l) => l.status !== 'taken'))) continue
     const minute = d.origins.entryMin?.from === 'default' ? null : d.entryMin
     const endMinute = d.origins.exitMin?.from === 'default' ? null : d.exitMin
     const timestamp = (minutes: number | null) => (minutes === null ? null : momentOf(d.day, minutes, zone))
@@ -143,6 +147,10 @@ export function indexJournal(
     }
     if (!hasTradeFacts(d)) continue
     if ((start !== null && start > now) || (end !== null && end > now)) continue
+    if (saidOnly) {
+      runs.add(day)
+      continue
+    }
     const net = entryNet(d, { type: 'all' }, config)
     // entryNet.beforeFees means at least one copy is gross. Preserve the
     // trade for coverage counts while excluding mixed amounts and signs.

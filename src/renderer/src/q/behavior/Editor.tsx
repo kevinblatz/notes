@@ -12,6 +12,7 @@ import {
   emptyCheckins,
   mergeBackup,
   moods,
+  moveTradeCheckin,
   setCheckin,
   tradeKey,
   type Checkins,
@@ -244,6 +245,20 @@ export function CheckinEditor({ notes, zone, today, save }: { zone: string; toda
 // Trades can stay mounted behind Q. Keep it current after a backup merge or
 // a check-in in a second window without writing a second copy of the data.
 const listeners = new Set<(notes: Checkins) => void>()
+
+/**
+ * A trade's check-in moved to another trade (a said-only entry linked by hand: checkins.ts
+ * `moveTradeCheckin`), saved, and shown to every open check-in. Writes nothing when there is
+ * nothing to move. Resolves whether it moved; throws when the check-ins cannot be read or saved.
+ */
+export function moveCheckin(from: Pick<Entry, 'id' | 'createdAt'>, to: Pick<Entry, 'id' | 'createdAt'>): boolean {
+  const before = readCheckins(localStorage)
+  const fromKey = tradeKey(from)
+  if (!moveTradeCheckin(structuredClone(before), fromKey, tradeKey(to))) return false
+  const next = changeCheckins(localStorage, (notes) => void moveTradeCheckin(notes, fromKey, tradeKey(to)))
+  for (const update of listeners) update(next)
+  return true
+}
 export function useCheckins() {
   const [error, problem] = useState('')
   const [initial] = useState(() => {
