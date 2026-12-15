@@ -369,8 +369,8 @@ test('a profile Q 0.8.1 left: the copy is made before anything writes, everythin
   await closeSheet(page)
 
   // After the update, something new in every store: a note written, Q's memory changed, a second
-  // Decision (by Chromium, in IndexedDB), the AI engine switched off in Q's settings (the key
-  // stays in the file), and a second video linked. Then he restores the copy.
+  // Decision (by Chromium, in IndexedDB), the AI engine switched off in Q's settings (a save drops
+  // 0.8.1's key while the developer setting is off), and a second video linked. Then he restores the copy.
   await app.evaluate((_electron, content) => {
     const { library } = (globalThis as unknown as { __tnTest: SeedHandle }).__tnTest
     library.createNote({ id: 'note-after-update-01', title: 'Written after the update', content, tags: [], placement: { kind: 'row', index: 0 } })
@@ -380,7 +380,7 @@ test('a profile Q 0.8.1 left: the copy is made before anything writes, everythin
   expect(byId(await storedMoments(page))).toEqual(byId([MOMENT, AFTER]))
   await page.evaluate(() => (window as unknown as { qAi: { configure: (settings: unknown) => Promise<unknown> } }).qAi.configure({ provider: 'off', model: '' }))
   const providerAfter = readFileSync(join(dataDir, 'q-provider.json'), 'utf8')
-  expect(JSON.parse(providerAfter)).toEqual({ ...(JSON.parse(PROVIDER_081) as object), provider: 'off', model: '' })
+  expect(JSON.parse(providerAfter)).toEqual({ ...(JSON.parse(PROVIDER_081) as object), provider: 'off', model: '', encrypted: '' })
   const links = new DatabaseSync(join(dataDir, 'trade-videos.sqlite'))
   links.prepare('INSERT INTO links VALUES (?, ?, ?, ?, ?, ?)').run(randomUUID(), 'entry-made-up', 1, 'C:\\Videos\\made-up-after-update.mp4', 654321, 'b'.repeat(64))
   links.close()
