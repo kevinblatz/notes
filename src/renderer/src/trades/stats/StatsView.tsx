@@ -12,7 +12,7 @@
  */
 import '../../styles/trades-stats.css'
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { summarize } from '@shared/trades/query'
+import { summarize, takenOf } from '@shared/trades/query'
 import type { StatsPage } from '@shared/trades/types'
 import { clearFilters, setPeriod, setStatsPage } from '../actions'
 import { accountsOfDay } from '../day/model'
@@ -90,8 +90,9 @@ export function StatsView() {
   const [measure, width] = useWidth()
 
   const accounts = useMemo(() => accountsOfDay(entries, ctx), [entries, ctx])
-  // The trades he took; what he did not take and what was only said to Q are said after, in no figure.
-  const restsOn = [`${count(summary.entries - summary.missed - summary.said, 'trade', 'trades')}${accounts > 0 ? ` on ${count(accounts, 'account', 'accounts')}` : ''}`]
+  // The trades he took (a file confirmed them); what he did not take and what was only said (typed,
+  // or told to Q) are said after, in no figure. Words with no trade in them are no trade: not counted.
+  const restsOn = [`${count(takenOf(summary), 'trade', 'trades')}${accounts > 0 ? ` on ${count(accounts, 'account', 'accounts')}` : ''}`]
   if (summary.missed > 0) restsOn.push(`${summary.missed} not taken, in no figure`)
   if (summary.said > 0) restsOn.push(`${summary.said} said only, in no figure until your file confirms ${summary.said === 1 ? 'it' : 'them'}`)
 

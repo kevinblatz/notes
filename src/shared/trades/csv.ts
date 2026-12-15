@@ -66,7 +66,7 @@ function moment(ms: number | null, zone: string): Cell {
   return text(`${clock.date} ${clockText(clock.minutes)}`)
 }
 
-/** A leg's money, as the journal counts it: something he watched and did not take has none, nor has a trade only said to Q. */
+/** A leg's money, as the journal counts it: something he watched and did not take has none, nor has anything no file brought (a trade he only typed or told Q). */
 const netOfRow = (leg: Leg, data: EntryData): number | null => (inNoFigure(data) ? null : legNet(leg, data)?.cents ?? null)
 
 /** How a leg's net is known, or why it has none. */
@@ -112,14 +112,18 @@ const COLUMNS: ReadonlyArray<readonly [string, (row: Row) => Cell]> = [
   ['stop', ({ data }) => decimal(data.stopPrice)],
   ['target', ({ data }) => decimal(data.targetPrice)],
   ['out', ({ data }) => decimal(data.exitPrice)],
-  ['points', ({ data }) => decimal(pointsOf(data))],
+  // A trade only said (typed, or told to Q) has no result until a file confirms it, and its points
+  // are one ("long MES 6915.50 stop 6910.50, out 6925.50" exports no 10). A setup he did not take
+  // keeps its points: what it would have made, as he studies it.
+  ['points', ({ data }) => decimal(isSaidOnly(data) ? null : pointsOf(data))],
   // Something he watched and did not take has no result of his own, as everywhere in the journal;
-  // nor has a trade only said to Q until a file confirms it.
+  // nor has a trade only said (typed, or told to Q) until a file confirms it.
   ['R', ({ data }) => decimal(inNoFigure(data) ? null : realizedR(data))],
   ['outcome', ({ data, config }) => text(inNoFigure(data) ? null : outcomeOf(data, config.profile.breakevenBandR100))],
   ['trades in run', ({ data }) => tradesInRun(data)],
-  ['winners', ({ data }) => count(data.kind === 'run' ? data.winners : null)],
-  ['losers', ({ data }) => count(data.kind === 'run' ? data.losers : null)],
+  // A run's winners and losers are its result: none while it is only said ("took 4-5 trades in the hour, 3 winners 1 loser").
+  ['winners', ({ data }) => count(data.kind === 'run' && !isSaidOnly(data) ? data.winners : null)],
+  ['losers', ({ data }) => count(data.kind === 'run' && !isSaidOnly(data) ? data.losers : null)],
   ['account', (row) => (row.leg === null ? NO_CELL : text(row.leg.accountId === null ? 'not named' : accountOf(row)?.name ?? row.leg.accountId))],
   ['account kind', (row) => text(row.leg === null ? null : row.leg.accountId === null ? row.leg.unnamed?.kind : accountOf(row)?.kind)],
   ['firm', (row) => text(row.leg === null ? null : row.leg.accountId === null ? row.leg.unnamed?.firm : accountOf(row)?.firm)],

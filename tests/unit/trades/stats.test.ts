@@ -21,7 +21,7 @@ import {
 } from '@shared/trades/stats'
 import type { Entry } from '@shared/trades/types'
 import { leg } from './harness'
-import { TODAY, contextFor, entry, generated, journal, money, rules, trade, trades } from './fixtures'
+import { TODAY, contextFor, entry, filed, generated, journal, money, rules, trade, trades } from './fixtures'
 
 const config = journal()
 const overview = (list: Entry[]): ReturnType<typeof computeOverview> => computeOverview(list, contextFor(list, config))
@@ -104,12 +104,12 @@ describe('the overview', () => {
     trade('l1', -100, -12000),
     trade('be', 0, 0),
     trade('nostop', null, 5000, { outcome: 'win' }),
-    entry('run', { kind: 'run', winners: 2, losers: 1, r: 300, legs: [money(20000)] }),
-    entry('runbare', { kind: 'run', legs: [money(-3000)] }),
+    filed(entry('run', { kind: 'run', winners: 2, losers: 1, r: 300, legs: [money(20000)] })),
+    filed(entry('runbare', { kind: 'run', legs: [money(-3000)] })),
     trade('nothing', null),
     trade('missed', 500, 99999, { missed: true }),
     trade('draft', 500, 99999, { draft: true }),
-    entry('trashed', { r: 500, legs: [money(99999)] }, { deletedAt: 4 })
+    filed(entry('trashed', { r: 500, legs: [money(99999)] }, { deletedAt: 4 }))
   ]
   const result = overview(list)
 
@@ -149,11 +149,11 @@ describe('the overview', () => {
 
   it('works the plan over the entries with an answered rule', () => {
     const answered = [
-      entry('a', { rules: rules('followed', 'followed', 'na') }),
-      entry('b', { rules: rules('followed', 'broken') }),
-      entry('c', { rules: rules('followed', null) }),
-      entry('d', { rules: rules(null, 'na') }),
-      entry('e', { missed: true, rules: rules('broken') })
+      filed(entry('a', { rules: rules('followed', 'followed', 'na') })),
+      filed(entry('b', { rules: rules('followed', 'broken') })),
+      filed(entry('c', { rules: rules('followed', null) })),
+      filed(entry('d', { rules: rules(null, 'na') })),
+      filed(entry('e', { missed: true, rules: rules('broken') }))
     ]
     const plan = overview(answered).plan
     expect(plan.value).toBeCloseTo(2 / 3, 10)
@@ -163,16 +163,16 @@ describe('the overview', () => {
   })
 
   it('adds money over the lens’s accounts only', () => {
-    const both = entry('both', { r: 100, legs: [money(10000, 'acct-eval-1'), money(-4000, 'acct-pa-1')] })
+    const both = filed(entry('both', { r: 100, legs: [money(10000, 'acct-eval-1'), money(-4000, 'acct-pa-1')] }))
     const funded = computeOverview([both], contextFor([both], config, { type: 'kind', kind: 'funded' }))
     expect([funded.net.value, funded.accountResults, funded.averageLoss.value]).toEqual([-4000, 1, -4000])
     expect(overview([both]).net.value).toBe(6000)
   })
 
   it('says when money is partly unknown or before fees', () => {
-    const priced = entry('priced', { instrument: 'MES', direction: 'long', entryPrice: 610000, exitPrice: 611000, contracts: 1, legs: [leg('l1', 'acct-eval-1'), leg('l2', 'acct-eval-2', { contracts: null })] })
+    const priced = filed(entry('priced', { instrument: 'MES', direction: 'long', entryPrice: 610000, exitPrice: 611000, contracts: 1, legs: [leg('l1', 'acct-eval-1'), leg('l2', 'acct-eval-2', { contracts: null })] }))
     expect(overview([priced])).toMatchObject({ beforeFees: true, partial: false })
-    const half = entry('half', { kind: 'run', legs: [money(100, 'acct-eval-1'), leg('l2', 'acct-eval-2')] })
+    const half = filed(entry('half', { kind: 'run', legs: [money(100, 'acct-eval-1'), leg('l2', 'acct-eval-2')] }))
     expect(overview([half])).toMatchObject({ beforeFees: false, partial: true })
   })
 })
@@ -222,7 +222,7 @@ describe('the edges of the overview', () => {
   })
 
   it('leaves out everything he did not take, however it would have gone', () => {
-    const result = overview([trade('m1', 500, 90000, { missed: true, outcome: 'win', rules: rules('broken') }), entry('m2', { missed: true, kind: 'run', winners: 4 })])
+    const result = overview([trade('m1', 500, 90000, { missed: true, outcome: 'win', rules: rules('broken') }), filed(entry('m2', { missed: true, kind: 'run', winners: 4 }))])
     expect([result.entries, result.missed, result.wins, result.net.value, result.averageR.n, result.plan.n]).toEqual([0, 2, 0, null, 0, 0])
   })
 })
@@ -272,7 +272,7 @@ describe('series', () => {
     trade('late', -100, -4000, { day: '2026-11-25', entryMin: at(10, 30) }),
     trade('early', 200, 10000, { day: '2026-11-25', entryMin: at(9, 35) }),
     trade('next', 50, null, { day: '2026-11-26' }),
-    entry('run', { day: '2026-11-26', kind: 'run', r: 300, legs: [money(7000)] }),
+    filed(entry('run', { day: '2026-11-26', kind: 'run', r: 300, legs: [money(7000)] })),
     trade('missed', 900, 90000, { day: '2026-11-26', missed: true }),
     trade('noresult', null, null, { day: '2026-11-27' })
   ]
@@ -348,7 +348,7 @@ describe('edge: the breakdown', () => {
   })
 
   it('gives an account’s row that account’s money', () => {
-    const list = [entry('both', { r: 200, legs: [money(10000, 'acct-eval-1'), money(30000, 'acct-pa-1')] }), entry('pa', { r: -100, legs: [money(-4000, 'acct-pa-1')] })]
+    const list = [filed(entry('both', { r: 200, legs: [money(10000, 'acct-eval-1'), money(30000, 'acct-pa-1')] })), filed(entry('pa', { r: -100, legs: [money(-4000, 'acct-pa-1')] }))]
     const table = breakdown(list, 'account', contextFor(list, config))
     expect(table.rows.map((row) => [row.label, row.entries, row.net.value, row.averageR.value])).toEqual([['PA 1', 2, 26000, 50], ['Eval 1', 1, 10000, 200]])
   })
@@ -369,7 +369,7 @@ describe('process', () => {
       ...Array.from({ length: 9 }, (_, index) => lost(`gl${index}`, 'followed')),
       won('away', 'broken'),
       // A run is placed by the sign of its money.
-      entry('tuition', { kind: 'run', rules: rules('broken'), legs: [money(-9000)] }),
+      filed(entry('tuition', { kind: 'run', rules: rules('broken'), legs: [money(-9000)] })),
       trade('flat', 0, null, { rules: rules('followed') }),
       trade('open', null, null, { rules: rules('followed') }),
       trade('silent', 300),
@@ -403,7 +403,7 @@ describe('process', () => {
       trade('a', 200, null, { rules: answer('followed', 'broken') }),
       trade('b', 100, null, { rules: answer('followed', 'na') }),
       trade('c', -100, null, { rules: answer('broken', null) }),
-      entry('run', { kind: 'run', r: 900, rules: answer('followed', 'followed') }),
+      filed(entry('run', { kind: 'run', r: 900, rules: answer('followed', 'followed') })),
       trade('seen', 900, null, { missed: true, rules: answer('broken', 'broken') })
     ]
     const table = ruleTable(list, contextFor(list, config))
@@ -460,11 +460,11 @@ describe('process', () => {
 
 describe('accounts', () => {
   const list = [
-    entry('a', { day: '2026-11-24', legs: [money(10000, 'acct-eval-1'), money(30000, 'acct-pa-1'), leg('ln', null, { unnamed: { count: 3, kind: 'evaluation', firm: null }, netCents: 9000 })] }),
-    entry('b', { day: '2026-11-25', legs: [money(-4000, 'acct-pa-1'), leg('lo', 'acct-own'), leg('ls', 'acct-ts-1', { status: 'skipped', netCents: 777 })] }),
-    entry('c', { day: '2026-11-26', legs: [leg('lu', null, { unnamed: { count: 1, kind: null, firm: null }, netCents: -100 })] }),
-    entry('seen', { missed: true, legs: [money(5, 'acct-eval-1')] }),
-    entry('bare')
+    filed(entry('a', { day: '2026-11-24', legs: [money(10000, 'acct-eval-1'), money(30000, 'acct-pa-1'), leg('ln', null, { unnamed: { count: 3, kind: 'evaluation', firm: null }, netCents: 9000 })] })),
+    filed(entry('b', { day: '2026-11-25', legs: [money(-4000, 'acct-pa-1'), leg('lo', 'acct-own'), leg('ls', 'acct-ts-1', { status: 'skipped', netCents: 777 })] })),
+    filed(entry('c', { day: '2026-11-26', legs: [leg('lu', null, { unnamed: { count: 1, kind: null, firm: null }, netCents: -100 })] })),
+    filed(entry('seen', { missed: true, legs: [money(5, 'acct-eval-1')] })),
+    filed(entry('bare'))
   ]
 
   it('gives each account its net, entries and line, in the order of his list', () => {

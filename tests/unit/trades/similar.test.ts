@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { LOOK_ALIKE_CONFLUENCES, LOOK_ALIKE_SCORE, LOOK_ALIKE_SHARED_WEIGHT, featuresOf, findLookAlikes, isLookAlike, lookAlikeLine, moneyText, rText, similarity, type LookAlike } from '@shared/trades/similar'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import { leg } from './harness'
-import { entry, journal, money, rules } from './fixtures'
+import { entry, filed, journal, money, rules } from './fixtures'
 
 const config = journal()
 const named = { ...config, profile: { ...config.profile, name: 'Sam' } }
 const EARLIER = '2026-11-19'
-const before = (id: string, patch: Partial<EntryData> = {}): Entry => entry(id, { day: EARLIER, ...patch })
-const now = (patch: Partial<EntryData> = {}): Entry => entry('now', patch)
+const before = (id: string, patch: Partial<EntryData> = {}): Entry => filed(entry(id, { day: EARLIER, ...patch }))
+const now = (patch: Partial<EntryData> = {}): Entry => filed(entry('now', patch))
 const compare = (a: Partial<EntryData>, b: Partial<EntryData>): ReturnType<typeof similarity> => similarity(now(a), before('then', b), config)
 const looksLike = (a: Partial<EntryData>, b: Partial<EntryData>): boolean => findLookAlikes(now(a), [before('then', b)], config).length === 1
 const mistakes = (...ids: string[]): Array<{ id: string }> => ids.map((id) => ({ id }))
@@ -130,14 +130,14 @@ describe('look-alikes', () => {
 
   it('only looks at earlier trading days, and never at a draft, a trashed entry or itself', () => {
     const same = { setup: 'unicorn', confluences: [{ id: 'fvg', tf: '5m' as const }], direction: 'long' as const }
-    const item = entry('now', { day: '2026-11-25', ...same })
+    const item = filed(entry('now', { day: '2026-11-25', ...same }))
     const pool = [
-      entry('earlier', { day: '2026-11-24', ...same }),
-      entry('same-day', { day: '2026-11-25', ...same }),
-      entry('later', { day: '2026-11-26', ...same }),
-      entry('draft', { day: '2026-11-20', draft: true, ...same }),
-      entry('trashed', { day: '2026-11-20', ...same }, { deletedAt: 7 }),
-      entry('seen', { day: '2026-11-20', missed: true, ...same }),
+      filed(entry('earlier', { day: '2026-11-24', ...same })),
+      filed(entry('same-day', { day: '2026-11-25', ...same })),
+      filed(entry('later', { day: '2026-11-26', ...same })),
+      filed(entry('draft', { day: '2026-11-20', draft: true, ...same })),
+      filed(entry('trashed', { day: '2026-11-20', ...same }, { deletedAt: 7 })),
+      filed(entry('seen', { day: '2026-11-20', missed: true, ...same })),
       item
     ]
     // Something he watched and did not take is studied like the rest.

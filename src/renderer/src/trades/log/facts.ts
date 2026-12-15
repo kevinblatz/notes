@@ -8,7 +8,7 @@ import { inNoFigure, isSaidOnly, markOf, outcomeOf, planOf, type EntryNet, type 
 import { inScope, legAccounts } from '@shared/trades/math'
 import { labelOf, netOf, realStartMin, tradeR, type QueryContext, type Summary } from '@shared/trades/query'
 import type { AccountColor, Direction, Entry, EntryData, Outcome, R100, Shot } from '@shared/trades/types'
-import { clock, count, day, MINUS, money, price, r as rText, shortTally, toneOf, type Tone, type Unit } from '../format'
+import { clock, count, day, MINUS, money, price, r as rText, shortTally, toneOf, tradesParts, type Tone, type Unit } from '../format'
 import { openRules } from '../facts/model'
 
 /** One dot of ui/AccountDots (its `AccountDot`, restated so this file stays free of React). */
@@ -36,8 +36,10 @@ export interface RowFacts {
   run: boolean
   /** He watched it and did not take it. */
   missed: boolean
-  /** Only said to Q: no file has confirmed it yet, so it carries no result (math.ts `isSaidOnly`). */
+  /** Only said (typed, or told to Q): no file has confirmed it yet, so it carries no result (math.ts `isSaidOnly`). */
   saidOnly: boolean
+  /** He told it to Q ("Log a trade. Long MES after the sweep"), rather than typed it in the journal: its said mark. */
+  toldQ: boolean
   /** "Thu Nov 19". */
   date: string
   /** "9:42", or '' when he gave no time. */
@@ -148,6 +150,7 @@ export function rowFacts(entry: Entry, ctx: QueryContext): RowFacts {
     run: data.kind === 'run',
     missed: data.missed,
     saidOnly: isSaidOnly(data),
+    toldQ: !!data.said,
     date: day(data.day, ctx.today),
     time: start === null ? '' : clock(start),
     instrument: data.instrument ?? '',
@@ -199,16 +202,16 @@ export interface Holds {
 
 /**
  * The figures of query.ts `summarize`, worded once for every place that says what trades made.
- * "3 trades · 2 W 1 L · 1 not taken · 1 said only": the tally is about the trades he took; a setup
- * he did not take and a trade only said to Q come after it, and a list of only those says just
- * that ("1 said only"), as the day's line does.
+ * "3 trades · 2 W 1 L · 1 not taken · 1 said only": the tally is about the trades he took (a file
+ * confirmed them); a setup he did not take and a trade only said (typed, or told to Q) come after
+ * it, and a list of only those says just that ("1 said only"), as the day's line does. Words with
+ * no trade in them are counted nowhere.
  */
 export function holds(summary: Summary, unit: Unit): Holds {
   const tally = shortTally(summary)
-  const trades = summary.entries - summary.missed - summary.said
-  const beside = [summary.missed > 0 ? `${summary.missed} not taken` : '', summary.said > 0 ? `${summary.said} said only` : ''].filter(Boolean)
+  const { trades, beside } = tradesParts(summary)
   return {
-    text: [trades > 0 || beside.length === 0 ? count(trades, 'trade', 'trades') : '', tally, ...beside].filter(Boolean).join(' · '),
+    text: [trades, tally, ...beside].filter(Boolean).join(' · '),
     cents: unit === 'money' && summary.netEntries > 0 ? summary.net : null,
     r: unit === 'r' && summary.rTrades > 0 ? rText(summary.r) : null
   }

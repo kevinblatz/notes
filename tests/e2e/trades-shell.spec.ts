@@ -51,6 +51,8 @@ interface Handle extends JournalHandle {
 }
 
 const SIZE = { width: 960, height: 900 }
+/** The quick box's one line for a trade typed today: his words, not a fill, so said only until his copier's file confirms it. */
+const SAID = 'Saved: said only until your copier file confirms it'
 const live: Launched[] = []
 const dirs = new Set<string>()
 
@@ -227,7 +229,8 @@ test('words typed in the day’s box and in the quick box are kept through a res
   await second.page.keyboard.press('Shift+Enter')
   await second.page.keyboard.type('+2r')
   await second.page.keyboard.press('Enter')
-  await expect(second.page.getByTestId('trade-capture').getByTestId('box-status')).toHaveText('Saved to today')
+  // A trade he typed is his words, not a fill: said only until his copier's file confirms it.
+  await expect(second.page.getByTestId('trade-capture').getByTestId('box-status')).toHaveText(SAID)
   await expect(boxInput(second.page, 'overlay')).toHaveValue('')
   await expect.poll(async () => (await storedLog(second.app)).length).toBe(1)
   const [entry] = await storedLog(second.app)
@@ -254,9 +257,12 @@ test('words typed in the day’s box and in the quick box are kept through a res
   const third = await start({ dataDir })
   await openTrades(third.page)
   await expect(logRows(third.page)).toHaveCount(1)
-  // The row shows what was read from his words: the market and the R.
+  // The row shows what was read from his words: the market. The R was read and stored too (+2R), and with
+  // no file behind the trade it is in no figure: the row says Said only where the result would be.
   await expect(logRows(third.page).first()).toContainText('MES')
-  await expect(logRows(third.page).first()).toContainText('+2R')
+  expect((await storedLog(third.app))[0]!.data.r).toBe(200)
+  await expect(logRows(third.page).first().locator('.is-net')).toHaveText('Said only')
+  await expect(logRows(third.page).first()).not.toContainText('+2R')
   // The row opens the trade's page; Esc goes back to the list.
   await logRows(third.page).first().click()
   await expect(third.page.getByTestId('entry-page')).toBeVisible()
@@ -453,7 +459,12 @@ test('filters in force show as chips (in the Log under its view bar, elsewhere u
 test('pictures: a pasted picture goes onto the trade page showing, or into the quick box’s draft; the app’s own snapshot follows the same rule', async () => {
   const { app, page } = await start()
   await setNow(app, FRIDAY_MORNING)
-  const [openId, scoredId] = await seedJournal(app, [wordsEntry('still open, no result'), scoredTrade('closed for a win', 200, 20_000, { loggedAt: FRIDAY_MORNING + 60_000 })])
+  // The third he only typed: said only, in no figure, with its win in his words all the same.
+  const [openId, scoredId, typedId] = await seedJournal(app, [
+    wordsEntry('still open, no result'),
+    scoredTrade('closed for a win', 200, 20_000, { loggedAt: FRIDAY_MORNING + 60_000 }),
+    scoredTrade('typed a win myself', 200, null, { loggedAt: FRIDAY_MORNING + 120_000, imported: null })
+  ])
   await openTrades(page)
   const shotsOf = async (id: string) => (await storedLog(app)).find((entry) => entry.id === id)!.data.shots
   const images = (): Promise<number> => app.evaluate(() => (globalThis as unknown as { __tnTest: { library: { db: { listAttachments: () => unknown[] } } } }).__tnTest.library.db.listAttachments().length)
@@ -472,6 +483,14 @@ test('pictures: a pasted picture goes onto the trade page showing, or into the q
   await expect.poll(async () => (await shotsOf(scoredId!)).map((shot) => shot.role)).toEqual(['after'])
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('entry-page')).toHaveCount(0)
+  // A trade he only typed: its result is in his words, so its picture comes after it too.
+  await logRows(page).filter({ hasText: 'typed a win myself' }).click()
+  await expect(page.getByTestId('entry-said-only')).toBeVisible()
+  await copyImageToClipboard(app, makePng(320, 200, [60, 200, 60]))
+  await page.keyboard.press('Control+v')
+  await expect.poll(async () => (await shotsOf(typedId!)).map((shot) => shot.role)).toEqual(['after'])
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('entry-page')).toHaveCount(0)
 
   // In the quick box (the hotkey's panel, over the list): into its draft, which a picture alone is enough to make.
   expect(await storedDraft(app)).toBeNull()
@@ -482,7 +501,7 @@ test('pictures: a pasted picture goes onto the trade page showing, or into the q
   await expect.poll(async () => (await storedDraft(app))?.data.shots.length).toBe(1)
   expect((await storedDraft(app))!.data).toMatchObject({ draft: true, rawText: '', shots: [{ role: 'entry', caption: '', width: 300, height: 200 }] })
   // Each picture is one managed image file; the entries only refer to them.
-  expect(await images()).toBe(3)
+  expect(await images()).toBe(4)
 
   // The app's own chart snapshot goes to today's session log, and onto the draft too while the panel is open.
   const chart = makePng(800, 450, [40, 160, 150]).toString('base64')
@@ -503,7 +522,7 @@ test('pictures: a pasted picture goes onto the trade page showing, or into the q
   // Back on Notes the snapshot goes to the log only.
   await page.keyboard.press('Control+1')
   await press(app, 'snapshot')
-  await expect.poll(images).toBe(5)
+  await expect.poll(images).toBe(6)
   await page.waitForTimeout(400)
   expect((await storedDraft(app))!.data.shots).toHaveLength(2)
 
@@ -517,7 +536,8 @@ test('pictures: a pasted picture goes onto the trade page showing, or into the q
   expect(await storedDraft(app)).toBeNull()
   await page.keyboard.press('Escape')
   await page.keyboard.press('Control+2')
-  await expect(logRows(page)).toHaveCount(3)
+  // The three seeded entries and the new one.
+  await expect(logRows(page)).toHaveCount(4)
 })
 
 test('a picture pasted on the day page lands on that day (before the open while it has no trades, else the day’s chart); with no day or trade showing it is not hidden anywhere', async () => {
@@ -945,7 +965,7 @@ test('the log-trade hotkey opens the quick box over whatever is showing, the lis
   await page.keyboard.type('short nq from the 15m ob, stopped')
   // The first Enter saves, empties the box and answers in one line; Enter again, on the empty box, is Done.
   await page.keyboard.press('Enter')
-  await expect(page.getByTestId('trade-capture').getByTestId('box-status')).toHaveText('Saved to today')
+  await expect(page.getByTestId('trade-capture').getByTestId('box-status')).toHaveText(SAID)
   await expect(boxInput(page, 'overlay')).toBeFocused()
   await expect(boxInput(page, 'overlay')).toHaveValue('')
   await page.keyboard.press('Enter')
@@ -1100,7 +1120,7 @@ test('the hotkey over a half-typed day box: the quick box is its own, the day’
   await expect(boxInput(page, 'overlay')).toHaveValue('long mes at 6104')
   await page.keyboard.type(' stop 96')
   await page.keyboard.press('Enter')
-  await expect(page.getByTestId('trade-capture').getByTestId('box-status')).toHaveText('Saved to today')
+  await expect(page.getByTestId('trade-capture').getByTestId('box-status')).toHaveText(SAID)
   await page.keyboard.press('Enter')
   await expect(page.getByTestId('trade-capture')).toHaveCount(0)
   await page.keyboard.press('Escape')
@@ -1603,7 +1623,8 @@ test('the journal’s clock: asked once when it is not the computer’s; switchi
     app,
     [
       blankImported({ day: onJournal.in.date, entryMin: onJournal.in.minutes, exitMin: onJournal.out.minutes, imported: { source: 'tradesyncer', at: FRIDAY_MORNING, contract: 'MESZ6', trades: [{ account: 'Eval 1', key: 'Eval 1|MES|short|1' }], tIn, tOut } }),
-      scoredTrade('typed at 9:38', 100, 10_000, { entryMin: 578, exitMin: 590 })
+      // One he typed: no file behind it, so its times are his and stay as typed.
+      scoredTrade('typed at 9:38', 100, 10_000, { entryMin: 578, exitMin: 590, imported: null })
     ],
     { profile: { ...base.profile, timeZone: journalZone, tradingWindow: { startMin: 570, endMin: 660 } } }
   )

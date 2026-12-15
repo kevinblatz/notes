@@ -30,26 +30,29 @@ const now = momentOf(today, 900, zone)
 const t0 = momentOf(day, 570, zone)
 const step = 60_000
 const config = defaultJournalConfig(zone, t0)
+/**
+ * A trade his copier's file brought, at its own minutes on the journal's clock: only an import
+ * makes a trade (math.ts `isSaidOnly`), so Behavior reads it. A setup he did not take, an entry
+ * with no time of its own (his words only) and a patch that names `imported` have no such mark.
+ */
 function make(id: string, minute: number, r: number | null, extra: Partial<EntryData> = {}): Entry {
   const time = momentOf(extra.day ?? day, minute, zone)
-  return {
-    id,
-    revision: 1,
-    createdAt: time,
-    updatedAt: time,
-    deletedAt: null,
-    data: {
-      ...newEntryData(time, config),
-      day,
-      entryMin: minute,
-      exitMin: minute + 2,
-      instrument: 'MES',
-      direction: 'long',
-      r,
-      draft: false,
-      ...extra
-    }
+  const data: EntryData = {
+    ...newEntryData(time, config),
+    day,
+    entryMin: minute,
+    exitMin: minute + 2,
+    instrument: 'MES',
+    direction: 'long',
+    r,
+    draft: false,
+    ...extra
   }
+  if (!('imported' in extra) && !data.missed && data.entryMin !== null) {
+    const tIn = momentOf(data.day, data.entryMin, zone)
+    data.imported = { source: 'tradesyncer', at: tIn, contract: 'MESZ6', trades: [{ account: 'Sample-1', key: id }], tIn, tOut: data.exitMin === null ? null : momentOf(data.day, data.exitMin, zone) }
+  }
+  return { id, revision: 1, createdAt: time, updatedAt: time, deletedAt: null, data }
 }
 const series = (n = 90): Bars => ({
   symbol: 'MES',
@@ -255,7 +258,7 @@ describe('behavior statistics use full unfiltered sequence then select the curre
   it('blocks overlap, unknown times, runs, open positions and the active day', () => {
     const a = make('a', 570, -100)
     for (const extra of [{ exitMin: null }, { exitMin: 577 }, { kind: 'run' as const }, { entryMin: null }]) {
-      const r = report(source([{ ...a, data: { ...a.data, ...extra } }, make('b', 577, 100)]))
+      const r = report(source([make('a', 570, -100, extra), make('b', 577, 100)]))
       expect(r.seq.ordered.size).toBe(0)
     }
     const pending = make('open', 590, 200, {
@@ -266,6 +269,14 @@ describe('behavior statistics use full unfiltered sequence then select the curre
     )
     expect(r.seq.ordered.size).toBe(0)
     expect(r.taken).toHaveLength(4)
+  })
+  it('leaves a trade he only typed out of the taken trades: it is said only until a file confirms it', () => {
+    // "long MES 9:35 off the sweep", typed in the journal with no file behind it.
+    const typed = make('typed', 575, 100, { imported: null, rawText: 'long MES 9:35 off the sweep' })
+    const r = report(source([make('a', 570, -100), typed]))
+    expect(r.taken.map((d) => d.id)).toEqual(['a'])
+    // The file brings it: the same trade, now taken.
+    expect(report(source([make('a', 570, -100), make('typed', 575, 100)])).taken.map((d) => d.id).sort()).toEqual(['a', 'typed'])
   })
   it('uses prior active days for streaks and applies a payout to the next session only', () => {
     const doc = source([
@@ -491,7 +502,8 @@ describe('Chicago session labels and diary keys', () => {
     ['2026-03-09', '2026-03-09T13:30:00.000Z'],
     ['2026-11-02', '2026-11-02T14:30:00.000Z']
   ])('converts original New York times once on %s', (day, utc) => {
-    const e = make('a', 570, 100, { day })
+    // The time he typed (no file's moments): read once on the journal's New York clock.
+    const e = make('a', 570, 100, { day, imported: null })
     const time = entryClock(e, 'America/New_York')
     expect(time).toEqual({ at: Date.parse(utc), day })
     expect(displayTime(time)).toBe(day + ' · 8:30 AM CT')
@@ -561,7 +573,9 @@ describe('Chicago futures reopen at 5 PM', () => {
   })
   it('ties New York input, Chicago check-ins and imported candle UTC to one decision', () => {
     const eastern = defaultJournalConfig('America/New_York', now)
-    const a = make('a', 18 * 60 + 2, 100)
+    // His copier's file brought it, at the minute he typed on the journal's New York clock.
+    const tIn = momentOf(day, 18 * 60 + 2, 'America/New_York')
+    const a = make('a', 18 * 60 + 2, 100, { imported: { source: 'tradesyncer', at: tIn, contract: 'MESZ6', trades: [{ account: 'Sample-1', key: 'a' }], tIn, tOut: tIn + 2 * step } })
     // Logged at the moment it names, on the journal's New York clock: a pass made at the time.
     const b = make('b', 18 * 60 + 12, null, { missed: true, loggedAt: momentOf(day, 18 * 60 + 12, 'America/New_York') })
     const open = Date.parse('2026-11-15T23:00:00.000Z')

@@ -200,10 +200,11 @@ export function lookAlikeLine(entry: Entry, match: LookAlike, config: JournalCon
   const data = match.entry.data
   const name = config.profile.name.trim()
   const date = dayLabel(data.day, entry.data.day)
-  const what = data.missed ? `one you didn’t take on ${date}` : isSaidOnly(data) ? `one you told Q about on ${date} (said only)` : `your ${data.kind === 'run' ? 'run' : 'trade'} from ${date}`
+  // Said only (math.ts `isSaidOnly`): told to Q, or typed in the journal, with no file behind it yet.
+  const what = data.missed ? `one you didn’t take on ${date}` : isSaidOnly(data) ? `one you ${data.said ? 'told Q about' : 'typed'} on ${date} (said only)` : `your ${data.kind === 'run' ? 'run' : 'trade'} from ${date}`
   const shared = sharedText(match.shared, config)
   const opening = `${name ? `${name}, this` : 'This'} looks like ${what}${shared ? `: ${shared}` : ''}.`
-  // No result of his: a setup he did not take, and a trade only said to Q until a file confirms it.
+  // No result of his: a setup he did not take, and a trade only said (typed, or told to Q) until a file confirms it.
   if (inNoFigure(data)) return opening
   // The plan only when he tracks his rules (Profile.trackRules): otherwise it is shown nowhere.
   const plan = config.profile.trackRules === true ? planOf(data) : { answered: 0, followed: 0 }

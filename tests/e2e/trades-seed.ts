@@ -2,6 +2,10 @@
  * A sample journal for the desktop tests and for screenshots: six weeks of a three-month trader
  * on several prop accounts, ending Friday 27 November 2026 (trades-helpers FRIDAY).
  *
+ * Every trade he took, and both runs, came in with his copier's file (trades-helpers
+ * `fromFile`): only a broker or copier import makes a trade, so the figures count them. The setups
+ * he did not take and the two entries of only words have no file behind them.
+ *
  * EVERYTHING HERE IS MADE UP. No figure stands for a real trade, and nothing in the app ships
  * with it: it exists so that views are built and looked at with believable entries (messy
  * paragraphs, several accounts, a bad week, things not taken, runs, entries with only words).
@@ -17,7 +21,7 @@
  */
 import type { InstrumentKey } from '@shared/risk'
 import type { Account, AccountGroup, Direction, EntryConfluence, EntryData, EntryRule, EntryState, JournalConfig, Leg, RuleAnswer, Timeframe } from '@shared/trades/types'
-import { accountOf, blankEntry, legOf } from './trades-helpers'
+import { accountOf, blankEntry, fromFile, legOf } from './trades-helpers'
 
 export const SAMPLE_ACCOUNTS: Account[] = [
   accountOf('acct-apex-e1', { name: 'Apex Eval 1', firm: 'Apex', kind: 'evaluation', sizeCents: 5_000_000, color: 'blue' }),
@@ -141,7 +145,7 @@ function trade(row: TradeRow): EntryData {
   const entryMin = minutes(row.time)
   const hundredths = (value: number | null | undefined): number | null => (value === null || value === undefined ? null : Math.round(value * 100))
   const logged = at(row.day, row.time) + ((row.held ?? 12) + 9) * 60_000
-  return blankEntry({
+  const data = blankEntry({
     day: row.day,
     loggedAt: logged,
     missed: row.missed ?? false,
@@ -168,6 +172,7 @@ function trade(row: TradeRow): EntryData {
     rawText: row.text,
     review: { lookedAt: row.looked ? logged + 3 * 86_400_000 : null, takeAgain: row.again ?? null, model: row.model ?? false, lesson: row.lesson ?? '' }
   })
+  return data.missed ? data : fromFile(data, `Sample-1|${instrument}|${direction}|${row.day}T${row.time}`)
 }
 
 interface RunRow {
@@ -188,7 +193,7 @@ interface RunRow {
 
 function run(row: RunRow): EntryData {
   const logged = at(row.day, row.to) + 6 * 60_000
-  return blankEntry({
+  const data = blankEntry({
     kind: 'run',
     day: row.day,
     loggedAt: logged,
@@ -206,6 +211,7 @@ function run(row: RunRow): EntryData {
     rawText: row.text,
     review: { lookedAt: row.looked ? logged + 2 * 86_400_000 : null, takeAgain: null, model: false, lesson: '' }
   })
+  return fromFile(data, `Sample-1|${row.instrument}|run|${row.day}T${row.from}`)
 }
 
 function words(day: string, time: string, text: string, stateText = ''): EntryData {

@@ -12,7 +12,7 @@
  * with their unit), `tradeName` and `tradeTitle` (a trade in one line), `zoneName` (a clock by
  * its city).
  */
-import { dayLabel, realStartMin, type Summary } from '@shared/trades/query'
+import { dayLabel, realStartMin, takenOf, type Summary } from '@shared/trades/query'
 import { moneyText, rText } from '@shared/trades/similar'
 import { addDays, weekdayOf } from '@shared/trades/time'
 import type { AccountKind, Cents, ClockMinutes, DayKey, Dimension, EntryData, Hundredths, JournalConfig, Lens, Period, R100, Scope } from '@shared/trades/types'
@@ -237,9 +237,11 @@ export function moneyParts(cents: Cents): { sign: string; whole: string; fractio
 }
 
 /**
- * A day's (or any set's) trades by how they went. `trades` is the ones he took, with or without a
- * result: a setup he did not take is an observation, and a trade only said to Q is his words, so
- * neither is a trade here. They are counted beside it.
+ * A day's (or any set's) trades by how they went. `trades` is the ones he took, which a file
+ * confirmed, with or without a result: a setup he did not take is an observation, and a trade only
+ * said (typed, or told to Q) is his words, so neither is a trade here: they are counted beside it.
+ * Words with no trade in them ("felt tired today") are no trade of any kind, and are counted
+ * nowhere: they are on the day's page and in the Log with his other words.
  */
 export interface Tally {
   trades: number
@@ -248,15 +250,22 @@ export interface Tally {
   flats: number
   /** Setups he saw and did not take: not among `trades`, and in no figure. */
   missed?: number
-  /** Trades only said to Q, no file has confirmed them: not among `trades`, and in no figure. */
+  /** Trades only said (typed, or told to Q), no file has confirmed them: not among `trades`, and in no figure. */
   said?: number
 }
 
-/** The tally of a `summarize` result (query.ts): the trades he took, then what was not taken and what was only said to Q. */
-export function tallyOf(summary: Pick<Summary, 'entries' | 'wins' | 'losses' | 'breakevens'> & Partial<Pick<Summary, 'missed' | 'said'>>): Tally {
+/** The tally of a `summarize` result (query.ts): the trades he took, then what was not taken and what was only said. */
+export function tallyOf(summary: Pick<Summary, 'entries' | 'wins' | 'losses' | 'breakevens'> & Partial<Pick<Summary, 'missed' | 'said' | 'wordsOnly'>>): Tally {
   const missed = summary.missed ?? 0
   const said = summary.said ?? 0
-  return { trades: summary.entries - missed - said, wins: summary.wins, losses: summary.losses, flats: summary.breakevens, ...(missed > 0 ? { missed } : {}), ...(said > 0 ? { said } : {}) }
+  return {
+    trades: takenOf({ entries: summary.entries, missed, said, wordsOnly: summary.wordsOnly ?? 0 }),
+    wins: summary.wins,
+    losses: summary.losses,
+    flats: summary.breakevens,
+    ...(missed > 0 ? { missed } : {}),
+    ...(said > 0 ? { said } : {})
+  }
 }
 
 /** What is counted beside the trades, in this order: "1 not taken", "1 said only". */
@@ -265,25 +274,26 @@ function besideTrades(missed: number, said: number): string[] {
 }
 
 /** The parts of `tradesLine`: "3 trades" ('' when there is nothing taken but there is something beside), and what is counted beside it. */
-export function tradesParts(summary: Pick<Summary, 'entries' | 'missed' | 'said'>): { trades: string; beside: string[] } {
-  const trades = summary.entries - summary.missed - summary.said
+export function tradesParts(summary: Pick<Summary, 'entries' | 'missed' | 'said' | 'wordsOnly'>): { trades: string; beside: string[] } {
+  const trades = takenOf(summary)
   const beside = besideTrades(summary.missed, summary.said)
   return { trades: trades > 0 || beside.length === 0 ? count(trades, 'trade', 'trades') : '', beside }
 }
 
 /**
- * "3 trades", and beside them the setups he did not take and the trades only said to Q: "3 trades
- * · 1 not taken · 1 said only" ("1 said only" when there is nothing else). Neither is a trade
- * here: a missed setup is an observation, and a trade said to Q waits for a file to confirm it.
+ * "3 trades", and beside them the setups he did not take and the trades only said: "3 trades · 1
+ * not taken · 1 said only" ("1 said only" when there is nothing else). Neither is a trade here: a
+ * missed setup is an observation, and a trade only said (typed, or told to Q) waits for a file to
+ * confirm it. Words with no trade in them are counted nowhere ("felt tired today" alone: "0 trades").
  */
-export function tradesLine(summary: Pick<Summary, 'entries' | 'missed' | 'said'>): string {
+export function tradesLine(summary: Pick<Summary, 'entries' | 'missed' | 'said' | 'wordsOnly'>): string {
   const { trades, beside } = tradesParts(summary)
   return [trades, ...beside].filter(Boolean).join(' · ')
 }
 
 /** The short count of a narrow place (a calendar cell): the trades, or "1 said only" or "1 not taken" when a day has nothing but those. */
-export function tradesShort(summary: Pick<Summary, 'entries' | 'missed' | 'said'>): string {
-  const trades = summary.entries - summary.missed - summary.said
+export function tradesShort(summary: Pick<Summary, 'entries' | 'missed' | 'said' | 'wordsOnly'>): string {
+  const trades = takenOf(summary)
   if (trades > 0) return count(trades, 'trade', 'trades')
   if (summary.said > 0) return `${summary.said} said only`
   return summary.missed > 0 ? `${summary.missed} not taken` : count(trades, 'trade', 'trades')

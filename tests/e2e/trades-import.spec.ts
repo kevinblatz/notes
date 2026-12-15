@@ -24,10 +24,11 @@ import type { Account, Entry, EntryData, JournalConfig } from '@shared/trades/ty
 import { clock, money, price } from '../../src/renderer/src/trades/format'
 import { expect, test } from './fixtures'
 import { launch, removeDataDir, setWindowSize, type Launched } from './launch'
-import { accountOf, blankEntry, noSidewaysScroll, openCalendar, seedJournal, storedConfig, storedDays, storedLog, storedTrash, tabNotes, tabTrades, trades, type JournalHandle } from './trades-helpers'
+import { accountOf, blankEntry, boxInput, noSidewaysScroll, openCalendar, seedJournal, storedConfig, storedDays, storedLog, storedTrash, tabNotes, tabTrades, trades, type JournalHandle } from './trades-helpers'
 
 interface Handle extends JournalHandle {
   setNow: (ms: number) => void
+  shortcuts: { trigger: (id: string) => boolean }
 }
 
 const CHICAGO = 'America/Chicago'
@@ -566,6 +567,60 @@ test('an entry he typed first gets the file’s numbers and keeps his words', as
   const back = (await storedLog(app))[0]!
   expect(back.id).toBe(mine!.id)
   expect(back.data).toEqual(mine!.data)
+})
+
+test('a trade typed in the quick box is said only and out of the day’s count; the import of its file fills it, and it counts once', async () => {
+  // Wednesday 18 November, 8:45 in Chicago: in the session, a minute after the 8:35 long closed.
+  const { app, page } = await start({ now: Date.UTC(2026, 10, 18, 14, 45) })
+  expect(await app.evaluate(() => (globalThis as unknown as { __tnTest: Handle }).__tnTest.shortcuts.trigger('logTrade'))).toBe(true)
+  const panel = page.getByTestId('trade-capture')
+  await expect(boxInput(page, 'overlay')).toBeFocused()
+  await page.keyboard.insertText('long mes 6902 at 8:35, out 6912 at 8:41, 5 cons, off the fvg')
+  await page.keyboard.press('Enter')
+  // His words, not a fill: the line says so, once, plainly.
+  await expect(panel.getByTestId('box-status')).toHaveText('Saved: said only until your copier file confirms it')
+  await expect.poll(async () => (await storedLog(app))[0]?.data.entryPrice).toBe(690_200)
+  const [typed] = await storedLog(app)
+  expect(typed!.data).toMatchObject({ day: DAY, instrument: 'MES', direction: 'long', entryMin: 8 * 60 + 35, exitMin: 8 * 60 + 41 })
+  expect(typed!.data.imported ?? null).toBeNull()
+  expect(typed!.data.said ?? null).toBeNull()
+
+  // On its day: the card says "Said only", the day counts no trade and shows no money, and one line says once what that means.
+  await panel.getByTestId('box-open-day').click()
+  const day = dayPage(page)
+  await expect(day.getByTestId('day-card')).toHaveCount(1)
+  await expect(day.getByTestId('day-card-said-only')).toHaveText('Said only')
+  await expect(day.getByTestId('day-card-figure')).toHaveCount(0)
+  await expect(day.getByTestId('day-counts')).toHaveText('1 said only')
+  await expect(day.getByTestId('day-accounts')).toHaveCount(0)
+  await expect(day.getByTestId('said-only-help')).toContainText('Said only: a trade you type is your words, not a fill.')
+  await day.getByTestId('said-only-help-close').click()
+  await expect(day.getByTestId('said-only-help')).toHaveCount(0)
+
+  // The day's file comes in: his entry is that trade, filled with the file's numbers, and the day counts it, once.
+  await dropFixture(page, 'day-four-accounts.csv')
+  await expect(lines(page)).toHaveCount(8)
+  await expect(lines(page).first()).toHaveAttribute('data-action', 'fills')
+  await expect(lines(page).first().getByTestId('import-line-note')).toHaveText('Adds numbers to your 8:35 MES long')
+  await page.keyboard.press('Enter')
+  await importedTo(page, '8 trades imported for Wed Nov 18')
+  await expect.poll(async () => (await storedLog(app)).length).toBe(8)
+  const filled = (await storedLog(app)).find((entry) => entry.id === typed!.id)!
+  expect(filled.data.imported?.source).toBe('tradesyncer')
+  expect(filled.data.rawText).toBe(typed!.data.rawText)
+  await expect(day.getByTestId('day-card-said-only')).toHaveCount(0)
+  await expect(day.getByTestId('day-counts')).toHaveText('8 trades · 4 wins · 3 losses · 1 flat')
+  await expect(day.getByTestId('day-figure')).toHaveText('+$1,017.50 before fees')
+  // The help was said once: it does not come back.
+  await expect(day.getByTestId('said-only-help')).toHaveCount(0)
+
+  // Typed again once the day's file is in: no import fills it now (its trade is on file already), so the line says to link it.
+  expect(await app.evaluate(() => (globalThis as unknown as { __tnTest: Handle }).__tnTest.shortcuts.trigger('logTrade'))).toBe(true)
+  await expect(boxInput(page, 'overlay')).toBeFocused()
+  await page.keyboard.insertText('long mes 6902 at 8:35, textbook')
+  await page.keyboard.press('Enter')
+  await expect(panel.getByTestId('box-status')).toHaveText('Saved: said only. Your file for that day is in: open it and choose Link')
+  await expect.poll(async () => (await storedLog(app)).length).toBe(9)
 })
 
 // ---------------------------------------------------------------- not an export

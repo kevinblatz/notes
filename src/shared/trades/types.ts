@@ -464,8 +464,9 @@ export interface EntryData {
   /** Set when the entry's numbers came from the platform's file; missing or null otherwise. */
   imported?: ImportMark | null
   /**
-   * Set when Q kept the entry from his words alone (math.ts `isSaidOnly`): said only, in no figure,
-   * until a file brings its numbers. Kept after that as the record of when he said it.
+   * Set when Q kept the entry from his words alone: the record of when and how he told Q, kept
+   * after a file brings its numbers too. It is not what makes an entry said only: any trade from
+   * his words that no file has confirmed is (math.ts `isSaidOnly`), typed in the journal or told to Q.
    */
   said?: SaidMark | null
   /** When he starred it (ms); missing or null: not starred. */

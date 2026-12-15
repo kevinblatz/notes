@@ -25,7 +25,7 @@ import {
 import { insertNote, normalizeLayout, removeNote, restoreAt, trashOriginOf } from '@shared/layout'
 import { setQ, type QMark } from '@shared/qSwitch'
 import { defaultJournalConfig, withNewWords, WORD_LISTS_VERSION } from '@shared/trades/defaults'
-import { isSaidOnly } from '@shared/trades/math'
+import { isSaidOnly, isTypedSaidOnly } from '@shared/trades/math'
 import { entryAttachmentIds, isEmptyEntry, isRowId, MAX_ACCOUNTS, sanitizeEntryData, sanitizeJournalConfig } from '@shared/trades/sanitize'
 import type { Account, AccountGroup, CreateEntryInput, Entry, EntryData, JournalConfig, SaidMark, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
 import type {
@@ -202,6 +202,13 @@ const JOURNAL_WORDS_SETTING = 'journalWords'
  * `restoreSaidMarks` puts each mark back at the next start of this version.
  */
 const SAID_MARKS_SETTING = 'saidMarks'
+/**
+ * Set at the first start with the rule that a trade he typed is said only until a file confirms it
+ * (math.ts `isSaidOnly`), as `{ version: 1, at, count }`: the moment, and how many trades he had
+ * typed with no file behind them then (`noticeTypedSaid`). Only that: nothing of his is changed for
+ * the rule, which is worked out from each entry every time. Q 0.8.1 leaves the row alone.
+ */
+const SAID_TYPED_NOTICE_SETTING = 'saidTypedNotice'
 
 const isSaidMark = (value: unknown): value is SaidMark => {
   const mark = value as Partial<SaidMark> | null
@@ -659,10 +666,12 @@ export class NotesDb {
 
   /**
    * At start-up: put the said-only mark back on every entry an older version saved without it, so
-   * a trade he only told Q is in no figure again until a file confirms it. Entries gone for good
-   * leave the row. The entry's time of last change stays: he changed nothing. Returns how many are
-   * said only again. One whose fill a file brought in the meantime (0.8.1's import) gets its mark
-   * back too, as the record that he told Q first, and stays counted (math.ts `isSaidOnly`).
+   * a trade he only told Q keeps the record that he told Q (how the page and the import speak of
+   * it). It is in no figure until a file confirms it, with the mark or without it: the rule is
+   * worked out from what the entry holds (math.ts `isSaidOnly`), and 0.8.1 counted it. Entries gone
+   * for good leave the row. The entry's time of last change stays: he changed nothing. Returns how
+   * many are said only again. One whose fill a file brought in the meantime (0.8.1's import) gets
+   * its mark back too, as the record that he told Q first, and stays counted.
    */
   restoreSaidMarks(): number {
     const marks = this.saidMarks()
@@ -691,6 +700,26 @@ export class NotesDb {
       }
       if (dropped) this.setSetting(SAID_MARKS_SETTING, { version: 1, marks })
       return restored
+    })
+  }
+
+  /**
+   * At the first start with the rule that a trade he typed is said only until a file confirms it:
+   * how many trades from his own words (typed in the journal, or told to Q in 0.8.1, which kept no
+   * mark) no file has confirmed, for the one notice that says so ("12 trades from your own words
+   * have no copier file behind them, …"). An observation or a thought is no trade (math.ts
+   * `isSaidOnly`) and is not counted. Every later start, 0: the notice is said once in a journal's
+   * life, even when there was nothing to say. Only its row is written (SAID_TYPED_NOTICE_SETTING);
+   * no entry is changed. Run after `restoreSaidMarks`, so a trade he told Q in this version is never
+   * counted with them.
+   */
+  noticeTypedSaid(): number {
+    return this.transaction(() => {
+      if (this.getSetting<unknown>(SAID_TYPED_NOTICE_SETTING) != null) return 0
+      let count = 0
+      for (const entry of this.listLiveEntries()) if (!entry.data.draft && isTypedSaidOnly(entry.data)) count++
+      this.setSetting(SAID_TYPED_NOTICE_SETTING, { version: 1, at: this.now(), count })
+      return count
     })
   }
 

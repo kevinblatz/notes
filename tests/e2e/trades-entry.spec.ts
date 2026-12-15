@@ -197,7 +197,8 @@ test('the model example and every "⋯" item are stored and the list follows; Mo
 // ---------------------------------------------------------------- pictures
 
 test('pictures: by file and by paste with the role on arrival, a role by hand, a caption stored, Remove and Undo, ← → on the stage, Full window', async () => {
-  const { app, page } = await withSample()
+  // Beside the sample: a trade he only typed (no file behind it), its win in his words.
+  const { app, page } = await withSample(() => [blankEntry({ day: FRIDAY, loggedAt: FRIDAY_MORNING - 3_600_000, instrument: 'MES', direction: 'long', outcome: 'win', rawText: 'typed it myself, long MES and a win' })])
   const id = (await storedLog(app)).find((entry) => entry.data.rawText.startsWith('slept like 4 hours'))!.id
   await openById(page, id)
   const shots = async () => (await storedEntry(app, id)).data.shots
@@ -270,6 +271,15 @@ test('pictures: by file and by paste with the role on arrival, a role by hand, a
   await openById(page, scored)
   await page.getByTestId('entry-file').setInputFiles({ name: 'after.png', mimeType: 'image/png', buffer: makePng(320, 200, [90, 90, 160]) })
   await expect.poll(async () => (await storedEntry(app, scored)).data.shots.map((shot) => shot.role)).toEqual(['after'])
+  // On a trade he only typed (said only, in no figure) the result is in his words: After as well.
+  const typed = (await storedLog(app)).find((entry) => entry.data.rawText.startsWith('typed it myself'))!
+  expect(typed.data.imported ?? null).toBeNull()
+  await page.keyboard.press('Escape')
+  await expect(entryPage(page)).toHaveCount(0)
+  await openById(page, typed.id)
+  await expect(page.getByTestId('entry-said-only')).toBeVisible()
+  await page.getByTestId('entry-file').setInputFiles({ name: 'typed-after.png', mimeType: 'image/png', buffer: makePng(320, 200, [160, 90, 90]) })
+  await expect.poll(async () => (await storedEntry(app, typed.id)).data.shots.map((shot) => shot.role)).toEqual(['after'])
 })
 
 // ---------------------------------------------------------------- his words

@@ -25,7 +25,7 @@ import {
 } from '@shared/trades/query'
 import type { Dimension, Entry, EntryData, Lens } from '@shared/trades/types'
 import { leg } from './harness'
-import { LOGGED, NY, TODAY, contextFor, entry, generated, journal, money, rules, trade } from './fixtures'
+import { LOGGED, NY, TODAY, contextFor, entry, filed, generated, journal, money, rules, trade } from './fixtures'
 
 const config = journal()
 const keys = (item: Entry, dim: Dimension, all: Entry[] = [item]): string[] => groupKeysOf(item, dim, contextFor(all, config))
@@ -124,7 +124,7 @@ describe('group keys', () => {
     // Inside the breakeven band (0.10R), edge included.
     expect(keys(trade('c', 10), 'outcome')).toEqual(['breakeven'])
     expect(keys(trade('d', 11), 'outcome')).toEqual(['win'])
-    expect(keys(entry('e', { kind: 'run', legs: [money(40000)] }), 'outcome')).toEqual(['run'])
+    expect(keys(filed(entry('e', { kind: 'run', legs: [money(40000)] })), 'outcome')).toEqual(['run'])
     expect(keys(entry('f'), 'outcome')).toEqual(['none'])
     // What a trade he did not take would have done is not his result.
     expect(keys(entry('g', { missed: true, outcome: 'win' }), 'outcome')).toEqual(['none'])
@@ -135,18 +135,18 @@ describe('group keys', () => {
     expect(keys(trade('b', -100), 'mark')).toEqual(['down'])
     expect(keys(trade('c', 10), 'mark')).toEqual(['flat'])
     // A run has no outcome key of its own; its mark is the sign of its money, else of its R.
-    expect(keys(entry('d', { kind: 'run', legs: [money(40000)] }), 'mark')).toEqual(['up'])
-    expect(keys(entry('e', { kind: 'run', legs: [money(-12500)] }), 'mark')).toEqual(['down'])
-    expect(keys(entry('f', { kind: 'run', r: -50 }), 'mark')).toEqual(['down'])
-    expect(keys(entry('g', { kind: 'run' }), 'mark')).toEqual(['none'])
+    expect(keys(filed(entry('d', { kind: 'run', legs: [money(40000)] })), 'mark')).toEqual(['up'])
+    expect(keys(filed(entry('e', { kind: 'run', legs: [money(-12500)] })), 'mark')).toEqual(['down'])
+    expect(keys(filed(entry('f', { kind: 'run', r: -50 })), 'mark')).toEqual(['down'])
+    expect(keys(filed(entry('g', { kind: 'run' })), 'mark')).toEqual(['none'])
     expect(keys(entry('h'), 'mark')).toEqual(['none'])
     expect(keys(entry('i', { missed: true, outcome: 'win' }), 'mark')).toEqual(['none'])
   })
 
   it('lets a mark filter find exactly what the Process box counted, a run included', () => {
-    const won = entry('won', { rules: rules('followed'), outcome: 'win' })
-    const run = entry('run', { kind: 'run', rules: rules('followed'), legs: [money(40000)] })
-    const lost = entry('lost', { rules: rules('followed'), outcome: 'loss' })
+    const won = filed(entry('won', { rules: rules('followed'), outcome: 'win' }))
+    const run = filed(entry('run', { kind: 'run', rules: rules('followed'), legs: [money(40000)] }))
+    const lost = filed(entry('lost', { rules: rules('followed'), outcome: 'loss' }))
     const all = [won, run, lost]
     const filters = [{ dim: 'plan' as const, values: ['followed'], not: false }, { dim: 'mark' as const, values: ['up'], not: false }]
     expect(ids(filterEntries(all, lens({ filters }), contextFor(all, config)))).toEqual(['won', 'run'])
@@ -167,10 +167,14 @@ describe('group keys', () => {
   })
 
   it('gives the kind, looked at and pictures', () => {
-    expect(keys(entry('a'), 'kind')).toEqual(['trade'])
-    expect(keys(entry('b', { kind: 'run' }), 'kind')).toEqual(['run'])
+    // The kind of what a file brought; what no file brought is said only, or a note.
+    expect(keys(filed(entry('a')), 'kind')).toEqual(['trade'])
+    expect(keys(filed(entry('b', { kind: 'run' })), 'kind')).toEqual(['run'])
     expect(keys(entry('c', { missed: true }), 'kind')).toEqual(['missed'])
     expect(keys(entry('d', { kind: 'run', missed: true }), 'kind')).toEqual(['missed'])
+    expect(keys(entry('typed', { direction: 'long', entryPrice: 691_500 }), 'kind')).toEqual(['said'])
+    expect(keys(entry('typed-run', { kind: 'run' }), 'kind')).toEqual(['said'])
+    expect(keys(entry('words', { rawText: 'felt tired today' }), 'kind')).toEqual(['note'])
     expect(keys(entry('e'), 'reviewed')).toEqual(['no'])
     expect(keys(entry('f', { review: { lookedAt: 5, takeAgain: null, model: false, lesson: '' } }), 'reviewed')).toEqual(['yes'])
     expect(keys(entry('g'), 'pictures')).toEqual(['no'])
@@ -276,7 +280,7 @@ describe('tells', () => {
     // The tester's day: a timed loss at 10:40, then a run "around the open" with no time, logged at 10:44.
     const loss = trade('loss', -100, null, { entryMin: at(9, 50), exitMin: at(10, 40) })
     const early = trade('early', 50, null, { entryMin: at(9, 35), exitMin: at(9, 40) })
-    const run = entry('run', { kind: 'run', legs: [money(30000)], loggedAt: Date.UTC(2026, 10, 27, 15, 44) })
+    const run = filed(entry('run', { kind: 'run', legs: [money(30000)], loggedAt: Date.UTC(2026, 10, 27, 15, 44) }))
     const later = trade('later', 100, null, { entryMin: at(10, 50) })
     const day = [early, loss, run, later]
     const ctx = queryContext(config, day, TODAY)
@@ -291,7 +295,7 @@ describe('tells', () => {
     const guessed = trade('guessed', 100, null, { entryMin: at(10, 52), origins: { entryMin: { from: 'default' } } })
     expect(tellsOf(guessed, [...day, guessed], [], config)).toEqual([])
     // A run with its window said is placed by the window's start.
-    const windowed = entry('windowed', { kind: 'run', legs: [money(-5000)], windowStartMin: at(11, 30), windowEndMin: at(11, 45) })
+    const windowed = filed(entry('windowed', { kind: 'run', legs: [money(-5000)], windowStartMin: at(11, 30), windowEndMin: at(11, 45) }))
     expect(tellsOf(windowed, [...day, windowed], [], config)).toEqual(['third-plus'])
   })
 
@@ -445,11 +449,11 @@ describe('the summary line', () => {
       trade('l1', -100, -12000),
       trade('be', 5, 0),
       trade('no-result', null),
-      entry('run', { kind: 'run', winners: 3, losers: 1, breakevens: 1, r: 250, legs: [money(140000, 'acct-pa-1')] }),
-      entry('run-bare', { kind: 'run', legs: [money(-5000)] })
+      filed(entry('run', { kind: 'run', winners: 3, losers: 1, breakevens: 1, r: 250, legs: [money(140000, 'acct-pa-1')] })),
+      filed(entry('run-bare', { kind: 'run', legs: [money(-5000)] }))
     ]
     expect(summarize(list, contextFor(list, config))).toEqual({
-      entries: 6, missed: 0, said: 0, accountResults: 5 + 1 + 1 + 1 + 1, wins: 4, losses: 2, breakevens: 2, r: 105, rTrades: 3, net: 108000 - 12000 + 0 + 140000 - 5000, netEntries: 5, partial: false, beforeFees: false
+      entries: 6, missed: 0, said: 0, wordsOnly: 0, accountResults: 5 + 1 + 1 + 1 + 1, wins: 4, losses: 2, breakevens: 2, r: 105, rTrades: 3, net: 108000 - 12000 + 0 + 140000 - 5000, netEntries: 5, partial: false, beforeFees: false
     })
   })
 
@@ -465,17 +469,17 @@ describe('the summary line', () => {
   })
 
   it('adds money over the scope’s accounts, and says when it is partial or before fees', () => {
-    const item = entry('a', { instrument: 'MES', direction: 'long', entryPrice: 610000, exitPrice: 611000, contracts: 2, legs: [leg('l1', 'acct-eval-1'), money(7000, 'acct-pa-1'), leg('l3', 'acct-own', { contracts: null })] })
+    const item = filed(entry('a', { instrument: 'MES', direction: 'long', entryPrice: 610000, exitPrice: 611000, contracts: 2, legs: [leg('l1', 'acct-eval-1'), money(7000, 'acct-pa-1'), leg('l3', 'acct-own', { contracts: null })] }))
     // 10 points × $5 × 2 contracts on each priced leg, the funded leg as typed.
     expect(summarize([item], contextFor([item], config))).toMatchObject({ net: 10000 + 7000 + 10000, accountResults: 3, beforeFees: true, partial: false })
     expect(summarize([item], contextFor([item], config, { type: 'kind', kind: 'funded' }))).toMatchObject({ net: 7000, accountResults: 1, beforeFees: false })
-    const half = entry('b', { kind: 'run', legs: [money(5000, 'acct-eval-1'), leg('l2', 'acct-eval-2')] })
+    const half = filed(entry('b', { kind: 'run', legs: [money(5000, 'acct-eval-1'), leg('l2', 'acct-eval-2')] }))
     expect(summarize([half], contextFor([half], config))).toMatchObject({ net: 5000, accountResults: 1, partial: true })
   })
 
   it('tallies a run by the winners and losers he stated, never from its money', () => {
-    expect(tallyOf(entry('a', { kind: 'run', losers: 2 }), 10)).toEqual({ wins: 0, losses: 2, breakevens: 0, counted: true })
-    expect(tallyOf(entry('b', { kind: 'run', legs: [money(50000)] }), 10)).toEqual({ wins: 0, losses: 0, breakevens: 0, counted: false })
+    expect(tallyOf(filed(entry('a', { kind: 'run', losers: 2 })), 10)).toEqual({ wins: 0, losses: 2, breakevens: 0, counted: true })
+    expect(tallyOf(filed(entry('b', { kind: 'run', legs: [money(50000)] })), 10)).toEqual({ wins: 0, losses: 0, breakevens: 0, counted: false })
     expect(tallyOf(trade('c', null), 10).counted).toBe(false)
     expect(tallyOf(trade('d', 20), 25)).toMatchObject({ breakevens: 1, counted: true })
   })
@@ -564,7 +568,7 @@ describe('grouping', () => {
     const timed = [entry('x', { entryMin: at(14) }), entry('y'), entry('z', { entryMin: at(3) }), entry('w', { entryMin: at(17, 30) })]
     expect(groupEntries(timed, 'session', contextFor(timed, config)).groups.map((group) => group.label)).toEqual(['London', 'NY PM', 'No session'])
     expect(groupEntries(timed, 'killzone', contextFor(timed, config)).groups.map((group) => group.key)).toEqual(['kz-london', 'kz-ny-pm', 'outside', 'none'])
-    const results = [trade('l', -100), trade('n', null), trade('w', 100), entry('r', { kind: 'run' })]
+    const results = [trade('l', -100), trade('n', null), trade('w', 100), filed(entry('r', { kind: 'run' }))]
     expect(groupEntries(results, 'outcome', contextFor(results, config)).groups.map((group) => group.key)).toEqual(['win', 'loss', 'run', 'none'])
   })
 
@@ -579,10 +583,10 @@ describe('grouping', () => {
   })
 
   it('gives an account’s group that account’s money alone', () => {
-    const both = entry('both', { r: 200, legs: [money(10000, 'acct-eval-1'), money(30000, 'acct-pa-1')] })
-    const pa = entry('pa', { r: -100, legs: [money(-4000, 'acct-pa-1')] })
-    const counted = entry('counted', { legs: [leg('lu', null, { unnamed: { count: 2, kind: null, firm: null }, netCents: 600 })] })
-    const list = [both, pa, counted, entry('bare')]
+    const both = filed(entry('both', { r: 200, legs: [money(10000, 'acct-eval-1'), money(30000, 'acct-pa-1')] }))
+    const pa = filed(entry('pa', { r: -100, legs: [money(-4000, 'acct-pa-1')] }))
+    const counted = filed(entry('counted', { legs: [leg('lu', null, { unnamed: { count: 2, kind: null, firm: null }, netCents: 600 })] }))
+    const list = [both, pa, counted, filed(entry('bare'))]
     const ctx = contextFor(list, config)
     const grouping = groupEntries(list, 'account', ctx)
     expect(grouping.overlapping).toBe(true)

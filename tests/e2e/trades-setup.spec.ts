@@ -17,7 +17,7 @@ import { DEFAULT_SETUPS } from '@shared/trades/defaults'
 import type { EntryData, JournalConfig } from '@shared/trades/types'
 import { expect, test } from './fixtures'
 import { launch, removeDataDir, setWindowSize, type Launched } from './launch'
-import { blankEntry, boxInput, FRIDAY_MORNING, logRows, noSidewaysScroll, openTrades, scoredTrade, seedJournal, storedConfig, storedLog, tabTrades, trades, type JournalHandle } from './trades-helpers'
+import { blankEntry, boxInput, FRIDAY_MORNING, fromFile, logRows, noSidewaysScroll, openTrades, scoredTrade, seedJournal, storedConfig, storedLog, tabTrades, trades, type JournalHandle } from './trades-helpers'
 import { sampleConfig, sampleEntries } from './trades-seed'
 
 interface Handle extends JournalHandle {
@@ -94,14 +94,19 @@ async function quickBox(app: ElectronApplication, page: Page): Promise<void> {
   await expect(boxInput(page, 'overlay')).toBeFocused()
 }
 
-/** Type a paragraph into the quick box and press Enter; resolves to the entry it became, once it is saved and read. */
+/** The quick box's one line for a trade typed today: his words, not a fill, so said only until his copier's file confirms it. */
+const SAID = 'Saved: said only until your copier file confirms it'
+/** The same, once that day's file holds a trade like it: no import fills it now, so he links it (said/model.ts `saidWait`). */
+const SAID_LINK = 'Saved: said only. Your file for that day is in: open it and choose Link'
+
+/** Type a trade's paragraph into the quick box and press Enter; resolves to the entry it became, once it is saved and read. */
 async function logWords(app: ElectronApplication, page: Page, text: string): Promise<EntryData> {
   const before = (await storedLog(app)).length
   await quickBox(app, page)
   await page.keyboard.insertText(text)
   await page.keyboard.press('Enter')
   await expect.poll(async () => (await storedLog(app)).length).toBe(before + 1)
-  await expect(page.getByTestId('trade-capture').getByTestId('box-status')).toHaveText('Saved to today')
+  await expect(page.getByTestId('trade-capture').getByTestId('box-status')).toHaveText(SAID)
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('trade-capture')).toHaveCount(0)
   const entries = await storedLog(app)
@@ -474,11 +479,12 @@ test('times: a killzone’s new hours move the worked-out killzone; a new clock 
   await expect(page.locator('.cal-cell.is-today')).toHaveAttribute('data-day', '2026-11-27')
 
   // A paragraph with no time, in the quick box: its day is Tokyo's, and no time is filled in for him.
+  // That Friday's file (the sample's) holds an NQ short already, so the line says to link it.
   await page.getByTestId('trades-tab-log').click()
   await quickBox(app, page)
   await page.keyboard.insertText('short nq off the 1m fvg')
   await page.keyboard.press('Enter')
-  await expect(page.getByTestId('trade-capture').getByTestId('box-status')).toHaveText('Saved to today')
+  await expect(page.getByTestId('trade-capture').getByTestId('box-status')).toHaveText(SAID_LINK)
   await expect.poll(async () => (await storedLog(app)).find((entry) => entry.data.rawText === 'short nq off the 1m fvg')?.data.day).toBe('2026-11-27')
   expect((await storedLog(app)).find((entry) => entry.data.rawText === 'short nq off the 1m fvg')!.data.entryMin).toBeNull()
 })
@@ -486,8 +492,8 @@ test('times: a killzone’s new hours move the worked-out killzone; a new clock 
 // ---------------------------------------------------------------- you
 
 test('his name shows in its places and nowhere else; the breakeven band changes a result’s mark', async () => {
-  // An R and no outcome typed: the band decides what it is.
-  const small = blankEntry({ rawText: 'tiny win, basically flat', r: 8, loggedAt: FRIDAY_MORNING - 60_000, day: '2026-11-27' })
+  // An R and no outcome typed: the band decides what it is. His file brought it, so it has a result to mark.
+  const small = fromFile(blankEntry({ rawText: 'tiny win, basically flat', r: 8, loggedAt: FRIDAY_MORNING - 60_000, day: '2026-11-27' }))
   const { app, page, ids } = await withSample([small])
   await openFromGear(page)
   await goTo(page, 'you')

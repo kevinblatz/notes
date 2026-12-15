@@ -126,6 +126,7 @@ test('the default view: grouped by day with today first, each day with what it m
   // What the list holds is said once, with what it made: the sum over the stored entries, by the same function Stats uses.
   expect(await lineOf(page)).toBe(holdsSaid(summarize(entries, ctx), 'money'))
   // The two setups he saw and did not take (Oct 22, Nov 11) are no trades: they are counted after the tally.
+  // His words alone (Nov 13, Nov 20) hold no trade of any kind, and are counted nowhere.
   await expect(page.getByTestId('log-summary-text')).toHaveText(/^\d+ trades · \d+ W \d+ L · 2 not taken$/)
   // The money is the largest thing on the list.
   const sizes = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('[data-testid="log"] *')).filter((element) => element.children.length === 0 && (element.textContent ?? '').trim() !== '').map((element) => parseFloat(getComputedStyle(element).fontSize)))
@@ -237,8 +238,9 @@ test('an entry with only a picture reads "Picture only"; an empty journal says s
   await expect(logRows(third.page)).toHaveCount(2)
   await expect(logRows(third.page).nth(0)).toContainText('words and nothing else')
   await expect(logRows(third.page).nth(1)).toHaveText('Picture only')
-  // No result anywhere: the line says how many and draws no figure (never a zero).
-  expect(await lineOf(third.page)).toBe('2 trades')
+  // No result anywhere: the line says how many and draws no figure (never a zero). A picture alone and
+  // words alone hold no trade: no trade is counted, and nothing beside it.
+  expect(await lineOf(third.page)).toBe('0 trades')
   await expect(third.page.getByTestId('log-summary-money')).toHaveCount(0)
   // No tags on any trade: no row of chips.
   await expect(third.page.getByTestId('log-tags')).toHaveCount(0)
@@ -503,8 +505,9 @@ test('grouping by setup, by confluence (rows repeat, no grand total) and by acco
   expect(byConfluence.overlapping).toBe(true)
   expect((await rowIds(page)).length).toBeGreaterThan(month.length)
   await expect(page.getByTestId('log-repeat')).toHaveText('rows repeat')
-  // Without a total, the line says only how many trades he took (the 11th's missed setup is none).
-  expect(await lineOf(page)).toBe(`${month.filter((entry) => !entry.data.missed).length} trades`)
+  // Without a total, the line says only how many trades he took: the ones his file brought (the 11th's
+  // missed setup is none, and neither are his words alone on the 13th and the 20th).
+  expect(await lineOf(page)).toBe(`${month.filter((entry) => !entry.data.missed && !!entry.data.imported).length} trades`)
 
   // By account: a heading's money, and each row's under it, is that account's alone.
   await groupBy(page, 'Account')
@@ -1209,7 +1212,8 @@ test('2,000 entries: the list opens, sorts, filters and scrolls within budget, a
   const firstCalendar = await shown('[data-testid="tab-trades"]', '[data-testid="calendar-day-figure"]')
   const firstRows = await shown('[data-testid="trades-tab-log"]', '[data-testid="log-row"]')
   await expect(logRows(page).first()).toBeVisible()
-  await expect(page.getByTestId('log-summary-text')).toContainText(`${entries.filter((entry) => !entry.missed).length.toLocaleString('en-US')} trades`)
+  // The trades are the ones his file brought: not the setups he did not take, nor his words alone.
+  await expect(page.getByTestId('log-summary-text')).toContainText(`${entries.filter((entry) => !entry.missed && !!entry.imported).length.toLocaleString('en-US')} trades`)
   const inPage = (): Promise<number> => page.locator('[data-testid="log-row"], [data-testid="log-group-head"], [data-testid="log-tile"]').count()
   const bound = 220
   expect(await inPage()).toBeLessThan(bound)

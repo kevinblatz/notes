@@ -132,6 +132,12 @@ export interface UpgradeStatus {
    * no such mark), marked said only again at this start (store/db.ts `restoreSaidMarks`).
    */
   remarked: number
+  /**
+   * At the first start with the rule that a trade he typed is said only until a file confirms it
+   * (math.ts `isSaidOnly`): how many trades he typed with no file behind them then (store/db.ts
+   * `noticeTypedSaid`), said once (`typedSaidLine`). 0 at every other start.
+   */
+  typedSaid: number
 }
 
 export type UpgradeResult = { ok: true } | { ok: false; error: string }
@@ -221,6 +227,20 @@ export function restoreWarning(copy: Pick<UpgradeCopy, 'items'>, date: string): 
 export function remarkedLine(count: number): string {
   const one = count === 1
   return `${one ? 'A trade' : `${count} trades`} you only told Q ${one ? 'was' : 'were'} saved by an older version of Trading Notes without the “said only” mark. ${one ? 'It is' : 'They are'} said only again: in no figure until your file confirms ${one ? 'it' : 'them'}.`
+}
+
+/**
+ * Once, at the first start with the rule that only a broker or copier import makes a trade, when
+ * he has trades from his own words that no file confirmed: "12 trades from your own words have no
+ * copier file behind them, so they now count as said only. Only trades from a copier file count:
+ * import your files and they count." From his words, not "typed": a trade he told Q in 0.8.1 kept
+ * no mark of it. What counts is the files' trades: an import fills a trade of his that fits one,
+ * and brings the rest (a run's trades, a day whose file came in before he typed) as trades of
+ * their own. Always with the number: a count carries its n.
+ */
+export function typedSaidLine(count: number): string {
+  const one = count === 1
+  return `${count} ${one ? 'trade' : 'trades'} from your own words ${one ? 'has' : 'have'} no copier file behind ${one ? 'it' : 'them'}, so ${one ? 'it now counts' : 'they now count'} as said only. Only trades from a copier file count: import your files and they count.`
 }
 
 /**

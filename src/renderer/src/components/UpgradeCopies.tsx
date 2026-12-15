@@ -7,7 +7,7 @@
  * after copying aside what is there now, so a restore can itself be undone.
  */
 import { useEffect, useState } from 'react'
-import { capitalized, COPY_ITEM_LABELS, copyTitle, remarkedLine, restoreWarning, startNotice, type RestoreReport, type UpgradeCopy, type UpgradeStatus } from '@shared/upgrade'
+import { capitalized, COPY_ITEM_LABELS, copyTitle, remarkedLine, restoreWarning, startNotice, typedSaidLine, type RestoreReport, type UpgradeCopy, type UpgradeStatus } from '@shared/upgrade'
 import { flushAll, openPanel, toast } from '../state/actions'
 import { cleanMessage } from '../state/saver'
 
@@ -34,7 +34,9 @@ let announced = false
 /**
  * Once, after the window first loads: a quiet line when this start made a copy, restored one, or
  * could not make one, and when it marked trades said only again that an older version had saved
- * without the mark. Nothing when no new version started.
+ * without the mark. Nothing when no new version started. And once in a journal's life, at the
+ * first start with the rule that a typed trade is said only until its file comes in, how many of
+ * his that is (`typedSaidLine`): a plain line he closes with its X, never said again.
  */
 export async function announceUpgrade(): Promise<void> {
   if (announced) return
@@ -53,6 +55,8 @@ export async function announceUpgrade(): Promise<void> {
   const notice = startNotice(status.atStart)
   if (notice) toast(notice.text, { kind: notice.error ? 'error' : 'info', action: show, duration: 12_000 })
   if (status.remarked > 0) toast(remarkedLine(status.remarked), { kind: 'info', duration: 12_000 })
+  // Longer than the others: it says his totals changed, and why.
+  if (status.typedSaid > 0) toast(typedSaidLine(status.typedSaid), { kind: 'info', duration: 30_000 })
 }
 
 /** The OpenAI setting an earlier version saved and this one keeps without using: null when there is none. */

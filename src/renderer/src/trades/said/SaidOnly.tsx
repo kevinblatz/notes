@@ -1,11 +1,14 @@
 /**
- * The trade page of a trade only said to Q (math.ts `isSaidOnly`): when he told Q, that it is in
- * no figure until his Tradesyncer import confirms the fill, and the trades of that day the file
- * brought, each with "Link". Linking puts his words, pictures and tags on the trade from the file
- * and moves this entry to the Trash, in one step that Undo takes back (model.ts `linkedData`).
- * What Q keeps by the trade's id (its notes, check-in and videos) comes too, and stays on the
- * trade from the file after Undo. The import links it by itself when its market, side and time
- * fit one trade of the file.
+ * The trade page of a trade only said (math.ts `isSaidOnly`): told to Q, or typed in the journal
+ * ("long MES 6915, out at 6920"). When he told Q or typed it, what it waits for before it counts
+ * (model.ts `saidWait`), and the trades of that day the file brought, each with "Link". The import
+ * links it by itself when its market, side and time fit one trade of the file; once that day's
+ * file is in, no import does, and it says to link it. A run ("took 4-5 trades in the hour") is no
+ * one trade: it says that the file's trades of those minutes are the ones counted, and a run he
+ * typed offers no Link (one he told Q keeps it). Linking puts his words, pictures and tags on the
+ * trade from the file and moves this entry to the Trash, in one step that Undo takes back
+ * (model.ts `linkedData`). What Q keeps by the trade's id (its notes, check-in and videos) comes
+ * too, and stays on the trade from the file after Undo.
  */
 import '../../styles/trades-study.css'
 import { useMemo, useState } from 'react'
@@ -21,7 +24,7 @@ import { applyBatch, openEntry, openImport } from '../actions'
 import { clock, day, tradeName } from '../format'
 import { useAllEntries, useConfig, useToday } from '../select'
 import { entryById, getTrades } from '../store'
-import { linkCandidates, linkedData } from './model'
+import { linkable, linkCandidates, linkedData, saidWait } from './model'
 
 /** "9:44", or "Tue Dec 8, 9:44" when he told Q on another trading day: the journal's clock, as every time in Trades. */
 function toldAt(ms: number, zone: string, onDay: string, today: string): string {
@@ -68,7 +71,7 @@ async function carryQRecords(said: Entry, onFile: Entry, videos: boolean): Promi
 export async function linkToTradeOnFile(saidId: string, onFileId: string): Promise<string | null> {
   const said = entryById(saidId)
   const onFile = entryById(onFileId)
-  if (!said || !onFile || !isSaidOnly(said.data) || !onFile.data.imported) return 'That trade is no longer there to link. Nothing changed.'
+  if (!said || !onFile || !linkable(said.data) || !onFile.data.imported) return 'That trade is no longer there to link. Nothing changed.'
   const speller = await loadSpelling({ urgent: true }).catch(() => null)
   const now = appNow()
   const config = getTrades().config
@@ -107,10 +110,15 @@ export function SaidOnly({ entry }: { entry: Entry }) {
   const today = useToday()
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
-  const candidates = useMemo(() => linkCandidates(entry, entries, config.profile.timeZone), [entry, entries, config.profile.timeZone])
+  const zone = config.profile.timeZone
+  const candidates = useMemo(() => linkCandidates(entry, entries, zone), [entry, entries, zone])
+  const wait = useMemo(() => saidWait(entry.data, entries, zone), [entry.data, entries, zone])
+  if (!isSaidOnly(entry.data)) return null
+  // Told to Q: when he told it (its said mark). Typed in the journal: when he logged it.
   const said = entry.data.said
-  if (!said || !isSaidOnly(entry.data)) return null
-  const how = said.via === 'voice' ? 'You told Q' : 'You typed it to Q'
+  const how = said ? (said.via === 'voice' ? 'You told Q' : 'You typed it to Q') : 'You typed it'
+  const at = toldAt(said?.at ?? entry.data.loggedAt, zone, entry.data.day, today)
+  const onDay = day(entry.data.day, today)
   const link = async (id: string): Promise<void> => {
     setBusy(true)
     setProblem('')
@@ -118,16 +126,22 @@ export function SaidOnly({ entry }: { entry: Entry }) {
     setBusy(false)
     if (failed) setProblem(failed)
   }
+  // What it waits for, in the words the quick box and the page's head use (model.ts `saidWait`).
+  const waits =
+    wait === 'run'
+      ? 'these trades are in no count, money, win rate or R. The trades your Tradesyncer import brings for those minutes are the ones counted, so they never count twice.'
+      : wait === 'link'
+        ? `this trade is in no count, money, win rate or R. Your file for ${onDay} is in, so no import links it by itself now: link it to the trade it is.`
+        : 'this trade is in no count, money, win rate or R until your Tradesyncer import confirms it. The import links it by itself when the market, side and time fit one trade.'
   return (
     <section className="entry-links said-only" aria-label="Said only" data-testid="said-only">
       <h2 className="entry-links-title">Said only</h2>
-      <p className="said-only-text">
-        {how} at {toldAt(said.at, config.profile.timeZone, entry.data.day, today)}. Your words are not a fill: this trade is in no count, money, win rate or R until your
-        Tradesyncer import confirms it. The import links it by itself when the market, side and time fit one trade.
+      <p className="said-only-text" data-testid="said-only-waits">
+        {how} at {at}. Your words are not a fill: {waits}
       </p>
-      {candidates.length > 0 ? (
+      {!linkable(entry.data) ? null : candidates.length > 0 ? (
         <>
-          <p className="said-only-text">Or link it to a trade your file brought on {day(entry.data.day, today)}:</p>
+          <p className="said-only-text">{wait === 'link' ? `The trades your file brought on ${onDay}:` : `Or link it to a trade your file brought on ${onDay}:`}</p>
           <ul className="entry-links-list">
             {candidates.map((other) => {
               const start = realStartMin(other.data)
@@ -143,9 +157,9 @@ export function SaidOnly({ entry }: { entry: Entry }) {
             })}
           </ul>
         </>
-      ) : (
-        <p className="said-only-text">No trade from your file on {day(entry.data.day, today)} yet.</p>
-      )}
+      ) : wait === 'import' ? (
+        <p className="said-only-text">No trade from your file on {onDay} yet.</p>
+      ) : null}
       <p className="said-only-actions">
         <button type="button" className="link-button" onClick={() => openImport()} data-testid="said-import">
           Import trades

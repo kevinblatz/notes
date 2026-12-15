@@ -2,9 +2,11 @@
  * Builders shared by the tests of the modules behind the views (query, stats, similar, csv).
  * Everything is made by hand or from a seeded generator: no figure here stands for a real trade.
  */
+import type { InstrumentKey } from '@shared/risk'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { queryContext, type QueryContext } from '@shared/trades/query'
-import type { Account, Cents, DayKey, Entry, EntryData, EntryRule, JournalConfig, Leg, R100, RuleAnswer, Scope } from '@shared/trades/types'
+import { momentOf } from '@shared/trades/time'
+import type { Account, Cents, DayKey, Entry, EntryData, EntryRule, ImportMark, JournalConfig, Leg, R100, RuleAnswer, Scope } from '@shared/trades/types'
 import { blankData, leg } from './harness'
 
 export const NY = 'America/New_York'
@@ -37,15 +39,45 @@ export function entry(id: string, patch: Partial<EntryData> = {}, meta: Partial<
   return { id, revision: 1, createdAt: LOGGED + serial * 1000, updatedAt: LOGGED + serial * 1000, deletedAt: null, ...meta, data: blankData({ day: TODAY, loggedAt: LOGGED + serial * 1000, ...patch }) }
 }
 
+/** The contract a made-up file names for each market, in December 2026. */
+const CONTRACT: Record<InstrumentKey, string> = { MES: 'MESZ6', ES: 'ESZ6', MNQ: 'MNQZ6', NQ: 'NQZ6' }
+
+/**
+ * The mark a platform's file leaves on a trade it brought (types.ts ImportMark). Only a broker or
+ * copier import makes a trade (math.ts `isSaidOnly`): a trade he only typed is said only and in
+ * no figure, so a test about counting gives the trades it counts this mark. Its moments are the
+ * entry's own In and Out on the journal's clock (New York unless given), else the moment it was
+ * logged; a trade with no Out time closed a minute after it opened. Its contract is the entry's
+ * market (MES when it names none).
+ */
+export function fileMark(id: string, data: Pick<EntryData, 'day' | 'kind' | 'entryMin' | 'exitMin' | 'windowStartMin' | 'windowEndMin' | 'loggedAt' | 'instrument' | 'direction'>, zone = NY): ImportMark {
+  const start = data.kind === 'run' ? (data.windowStartMin ?? data.entryMin) : data.entryMin
+  const end = data.kind === 'run' ? (data.windowEndMin ?? data.exitMin) : data.exitMin
+  const tIn = start === null ? data.loggedAt : momentOf(data.day, start, zone)
+  const tOut = end === null ? tIn + 60_000 : Math.max(tIn, momentOf(data.day, end, zone))
+  const contract = CONTRACT[data.instrument ?? 'MES']
+  return { source: 'tradesyncer', at: tOut, contract, trades: [{ account: 'Sample-1', key: `Sample-1|${contract.slice(0, -2)}|${data.direction ?? 'long'}|${id}` }], tIn, tOut }
+}
+
+/** The entry as an import left it: his words and numbers, with the file's mark (`fileMark`), so it counts. */
+export function filed(made: Entry, zone = NY): Entry {
+  return { ...made, data: { ...made.data, imported: fileMark(made.id, made.data, zone) } }
+}
+
 /** A leg carrying money: on a named account, or on one account not named yet. */
 export function money(cents: Cents, accountId: string | null = null, patch: Partial<Leg> = {}): Leg {
   serial++
   return leg(`leg-${serial}`, accountId, { unnamed: accountId === null ? { count: 1, kind: null, firm: null } : null, netCents: cents, netFrom: 'typed', ...patch })
 }
 
-/** One trade with a typed R and, when given, money on one account. */
+/**
+ * One trade he took, with a typed R and, when given, money on one account: a trade a file brought
+ * (`filed`), so the figures count it. A patch that names `imported` (null: one he only typed) is
+ * taken as it is.
+ */
 export function trade(id: string, r: R100 | null, cents: Cents | null = null, patch: Partial<EntryData> = {}): Entry {
-  return entry(id, { r, legs: cents === null ? [] : [money(cents)], ...patch })
+  const made = entry(id, { r, legs: cents === null ? [] : [money(cents)], ...patch })
+  return 'imported' in patch ? made : filed(made)
 }
 
 export function rules(...answers: Array<RuleAnswer | null>): EntryRule[] {
@@ -77,7 +109,8 @@ const addDay = (day: DayKey, count: number): DayKey => new Date(Date.parse(`${da
 
 /**
  * Many varied entries for the speed tests: trades with prices, runs, things not taken, several
- * accounts, lists and rules, spread over about two years of weekdays.
+ * accounts, lists and rules, spread over about two years of weekdays. Each one he took came with
+ * a file's mark (`fileMark`), so every figure has them all to count.
  */
 export function generated(count: number, config: JournalConfig = journal(), seed = 20261127): Entry[] {
   const random = seededRandom(seed)
@@ -130,6 +163,7 @@ export function generated(count: number, config: JournalConfig = journal(), seed
       Object.assign(data, { windowStartMin: timed ? 9 * 60 + 30 : null, windowEndMin: timed ? 10 * 60 + 15 : null, tradeCountMin: 3, tradeCountMax: 5 })
       if (random() < 0.6) Object.assign(data, { winners: Math.floor(random() * 4), losers: Math.floor(random() * 3) })
     }
+    if (!missed) data.imported = fileMark(`gen-${index}`, data)
     out.push({ id: `gen-${index}`, revision: 1, createdAt: data.loggedAt, updatedAt: data.loggedAt, deletedAt: null, data })
   }
   return out

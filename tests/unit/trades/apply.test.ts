@@ -5,6 +5,7 @@ import { applySuggestions, chooseAlternative, dismissSuggestion, hasTradeFacts, 
 import { readEntry, reconcile, type Field, type Suggestion } from '@shared/trades/reader/read'
 import type { Account, EntryData, JournalConfig, Leg } from '@shared/trades/types'
 import { ACCOUNTS, CORPUS, GROUPS } from './corpus'
+import { fileMark } from './fixtures'
 import { blankData, journalContext, leg, NOW } from './harness'
 
 /** His accounts as the journal stores them (the corpus keeps them in the reader's shape). */
@@ -24,6 +25,12 @@ function counter(prefix = 'made'): { newId: () => string } {
 const config = defaultJournalConfig()
 const sug = (field: Field, valueKey: string, value: unknown, patch: Partial<Suggestion> = {}): Suggestion => ({ key: `${field}:${valueKey}`, field, value, label: valueKey, confidence: 'high', spans: [{ from: 0, to: 4 }], why: 'test', ...patch })
 const fresh = (patch: Partial<EntryData> = {}): EntryData => ({ ...newEntryData(NOW, config, null, counter('new')), draft: false, ...patch })
+/**
+ * The money on an entry's legs as the journal adds it up once his copier's file has confirmed the
+ * trade. His words alone count nowhere (math.ts `isSaidOnly`), so the sum the words put on the
+ * legs is read through the file's mark.
+ */
+const sumOnFile = (data: EntryData, cfg: JournalConfig): number => entryNet({ ...data, imported: fileMark('entry', data) }, { type: 'all' }, cfg).cents
 const apply = (data: EntryData, suggestions: Suggestion[], cfg: JournalConfig = config): EntryData => applySuggestions(data, suggestions, cfg, counter())
 const words = (key: string): { from: 'words'; key: string } => ({ from: 'words', key })
 const wordsKey = (item: Leg): string | null => (item.origin?.from === 'words' ? item.origin.key ?? null : null)
@@ -345,7 +352,7 @@ describe('every field mapping', () => {
       leg('made-0002', 'pa2', { status: 'skipped', origin: words('leg:skipped:pa2') }),
       leg('made-0003', null, { unnamed: { count: 1, kind: 'evaluation', firm: null }, status: 'copier-missed', origin: words('leg:copier-missed:kind=evaluation') })
     ])
-    expect(entryNet(data, { type: 'all' }, cfg).cents).toBe(42000)
+    expect(sumOnFile(data, cfg)).toBe(42000)
     // In either order: the accounts that took it do not push the others out, and a total is shared only over those that took it.
     const reversed = apply(fresh(), [skipped, sug('accounts', 'ids:apex1,apex2', { count: 2, ids: ['apex1', 'apex2'] }), sug('contracts', '10/total', { count: 10, per: 'total' }), sug('pnl', '30000/total', { cents: 30000, per: 'total' })], cfg)
     expect(reversed.legs.map((item) => [item.accountId, item.status, item.netCents])).toEqual([['apex1', 'taken', 15000], ['apex2', 'taken', 15000], ['pa2', 'skipped', null]])
@@ -380,7 +387,7 @@ describe('every field mapping', () => {
     const data = apply(settled, [missed, sug('pnl', '30000/total', { cents: 30000, per: 'total' })], cfg)
     expect(data.legs.map((item) => [item.accountId, item.status, item.contracts, item.netCents])).toEqual([['apex1', 'taken', null, 15000], ['apex2', 'taken', null, 15000], ['pa1', 'copier-missed', 1, null]])
     expect(data.reader.applied).toContain('leg:copier-missed:pa1')
-    expect(entryNet(data, { type: 'all' }, cfg).cents).toBe(30000)
+    expect(sumOnFile(data, cfg)).toBe(30000)
     // An account that was not among them is added, not taken.
     const both = apply(data, [skipped], cfg)
     expect(both.legs.map((item) => [item.accountId, item.status])).toEqual([['apex1', 'taken'], ['apex2', 'taken'], ['pa1', 'copier-missed'], ['ts1', 'skipped']])
@@ -426,7 +433,7 @@ describe('every field mapping', () => {
     // Three named accounts: shared, adding up exactly.
     const named = apply(fresh(), [sug('accounts', 'ids:apex1,apex2,ts1', { count: 3, kind: null, firm: null, size: null, ids: ['apex1', 'apex2', 'ts1'] }), total], cfg)
     expect(named.legs.map((item) => [item.netCents, item.netFrom])).toEqual([[46667, 'split'], [46667, 'split'], [46666, 'split']])
-    expect(entryNet(named, { type: 'all' }, cfg).cents).toBe(140000)
+    expect(sumOnFile(named, cfg)).toBe(140000)
     // By size: 3 contracts on the PAs, 2 on the evals.
     const sized = apply(fresh(), [sug('leg', 'pa1,pa2:3:', { ids: ['pa1', 'pa2'], contracts: 3, pnlCents: null }), sug('leg', 'apex1,apex2:2:', { ids: ['apex1', 'apex2'], contracts: 2, pnlCents: null }), sug('pnl', '100000', { cents: 100000, per: null })], cfg)
     expect(sized.legs.map((item) => item.netCents)).toEqual([30000, 30000, 20000, 20000])

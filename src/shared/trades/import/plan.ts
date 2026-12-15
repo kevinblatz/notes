@@ -5,8 +5,9 @@
  *   refresh  it is, and the file's numbers differ from the entry's;
  *   joins    another account's file already made an entry of the same copied trade: this
  *            account's leg there gets its exact numbers;
- *   fills    an entry he typed himself that day is this trade: it gets the numbers, and keeps
- *            every word of his;
+ *   fills    an entry he typed himself (or told Q) that day is this trade: it gets the numbers,
+ *            and keeps every word of his. Said only until then (math.ts `isSaidOnly`), it is a
+ *            trade from now on, counted once;
  *   new      a new entry.
  * Trades of several accounts in one import that are one copied trade become one entry.
  *
@@ -18,7 +19,6 @@
  * he said it was a trade after all.
  */
 import { INSTRUMENT_KEYS, type InstrumentKey } from '../../risk'
-import { isSaidOnly } from '../math'
 import { isNoted, realStartMin } from '../query'
 import { contextFor } from '../reader/apply'
 import { readerContext } from '../reader/context'
@@ -328,13 +328,14 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
     return items.filter((item) => far(item) === best)
   }
   // One trade he typed (or the day's words made) and told Q about too: of his entries that fit it
-  // equally, one counts and the rest are said only (math.ts `isSaidOnly`). The counted one is this
-  // trade; the said-only ones are left as they are, in no figure, for him to link on their page,
-  // so the trade counts once. Two counted ones are still never guessed between.
+  // equally, the one he typed in the journal (no said mark: types.ts `SaidMark`) is this trade and
+  // gets its numbers; the ones he told Q are left as they are, said only and in no figure, for him
+  // to link on their page, so the trade counts once. Every one of them is said only until now
+  // (math.ts `isSaidOnly`): the mark tells which he typed. Two typed ones are still never guessed between.
   const toldToo = new Map<Entry, FileTrade[]>()
   const counting = (near: readonly Entry[]): readonly Entry[] => {
-    const counted = near.filter((entry) => !isSaidOnly(entry.data))
-    return near.length > 1 && counted.length === 1 ? counted : near
+    const typed = near.filter((entry) => !entry.data.said)
+    return near.length > 1 && typed.length === 1 ? typed : near
   }
   const fillCounted = (cluster: FileTrade[], near: readonly Entry[], entry: Entry): void => {
     fillWith(cluster, entry)

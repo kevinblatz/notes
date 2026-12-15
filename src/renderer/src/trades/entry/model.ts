@@ -4,7 +4,7 @@
  * Every figure comes from math.ts and query.ts; nothing here invents one.
  */
 import { hasTradeFacts } from '@shared/trades/reader/apply'
-import { entryNet, inNoFigure, isSaidOnly, legAccounts, markOf, realizedR, type Mark } from '@shared/trades/math'
+import { entryNet, inNoFigure, isSaidOnly, legAccounts, markOf, realizedR, toldMark, type Mark } from '@shared/trades/math'
 import { dayLabel, headlineOf, type QueryContext } from '@shared/trades/query'
 import { MAX_CAPTION } from '@shared/trades/sanitize'
 import { SHOT_ROLES, type AccountColor, type Entry, type EntryData, type JournalConfig, type R100, type Shot, type ShotRole, type TradesViewKey } from '@shared/trades/types'
@@ -33,6 +33,17 @@ export interface Position {
   next: string | null
 }
 
+/**
+ * What the bar says of an entry's place in its day, by the day's trades that count (query.ts
+ * `tradeNumbers`): "Trade 2 of 3". An entry no figure counts says what it is instead: "Said only"
+ * ("short MES 6918 at 9:35", typed), "Not taken", "Note" ("felt tired today"). It is in the day's
+ * list and ‹ › step through it, and it is no trade of the day's count.
+ */
+export function placeInDay(data: EntryData, number: number | null, trades: number): { label: string | null; index: number; total: number } {
+  if (number !== null) return { label: null, index: number - 1, total: trades }
+  return { label: data.missed ? 'Not taken' : isSaidOnly(data) ? 'Said only' : 'Note', index: 0, total: trades }
+}
+
 /** "3 of 23" in the Log's order, with the entries either side; null when the Log does not show this one. */
 export function positionIn(order: readonly string[], id: string): Position | null {
   const index = order.indexOf(id)
@@ -48,7 +59,7 @@ export interface Headline {
   mark: Mark
   run: boolean
   missed: boolean
-  /** Only said to Q: no file has confirmed it yet, so it has no result (math.ts `isSaidOnly`). */
+  /** Only said (typed, or told to Q): no file has confirmed it yet, so it has no result (math.ts `isSaidOnly`). */
   saidOnly: boolean
   /** "+$480" (null when unknown or when dollars are hidden). */
   net: string | null
@@ -124,7 +135,8 @@ export function headlineOfEntry(entry: Entry, ctx: Pick<QueryContext, 'config' |
     r: rValue === null ? null : r(rValue),
     rValue,
     accounts: net.accountResults > 1 ? count(net.accountResults, 'account', 'accounts') : null,
-    noResult: inNoFigure(data) || mark !== 'none' || written !== null || rValue !== null ? null : hasTradeFacts(data) ? 'yet' : 'no-trade',
+    // "Not taken" and "Said only" say why there is no result; words with no trade in them say nothing at all.
+    noResult: data.missed || isSaidOnly(data) || mark !== 'none' || written !== null || rValue !== null ? null : hasTradeFacts(data) ? 'yet' : 'no-trade',
     dots: entryDots(data, config)
   }
 }
@@ -132,6 +144,18 @@ export function headlineOfEntry(entry: Entry, ctx: Pick<QueryContext, 'config' |
 // ---------------------------------------------------------------- pictures
 
 export const ROLE_NAMES: Record<ShotRole, string> = { htf: 'HTF', before: 'Before', entry: 'Entry', exit: 'Exit', after: 'After', morning: 'Before the open', chart: 'The day’s chart' }
+
+/**
+ * The role a picture gets as it arrives on an entry: 'entry' while the entry tells no result,
+ * 'after' once it does (Study shows an 'after' picture only after the reveal). The result is the
+ * one the entry tells, counted or not: a trade only said ("long mes off the asia low, hit my
+ * target", "took the long, +2r") has it in his words, and the import later gives it the file's
+ * numbers without touching its pictures. An Out price is a result too. A setup he did not take
+ * goes by its Out price alone, as before.
+ */
+export function arrivalRole(data: EntryData, band: R100): ShotRole {
+  return (!data.missed && toldMark(data, band) !== 'none') || data.exitPrice !== null ? 'after' : 'entry'
+}
 
 /** The pictures in the order the filmstrip walks them: by role (HTF to After), then as added. */
 export function orderedShots(shots: readonly Shot[]): Shot[] {

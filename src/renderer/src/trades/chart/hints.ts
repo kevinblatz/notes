@@ -43,7 +43,7 @@ export function offsetsFor(day: DayKey, journalZone: string, remembered: readonl
 export function fillsOf(trades: readonly { data: EntryData }[], zone: string): ChartHints['fills'] {
   const fills: Array<{ t: number; price: number }> = []
   for (const { data } of trades) {
-    // His words are not a fill: a trade only said to Q has none to check a scale against.
+    // His words are not a fill: a trade no file brought (typed, or told to Q) has none to check a scale against.
     if (data.kind !== 'trade' || inNoFigure(data)) continue
     const moments = momentsOf(data, zone)
     if (!moments) continue

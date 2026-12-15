@@ -17,7 +17,7 @@
 import '../../styles/trades-entry.css'
 import { ChevronDown, Minus, Plus } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
-import { legAccounts, legContracts, legNet } from '@shared/trades/math'
+import { legAccounts, legContracts } from '@shared/trades/math'
 import { setByHand } from '@shared/trades/reader/apply'
 import { ACCOUNT_KINDS, type Account, type AccountKind, type EntryData, type Leg } from '@shared/trades/types'
 import { IconButton, MenuList, Popover } from '../../components/ui'
@@ -56,6 +56,7 @@ import {
   totalLine,
   typedTotal,
   unnamedWords,
+  workedNet,
   type LegStatus
 } from './model'
 import { nameThemInJournal } from './naming'
@@ -284,7 +285,7 @@ function LegRow({ entryId, data, leg, account, unit, onName, children }: { entry
   const counted = leg !== null && leg.accountId === null
   const on = leg !== null
   const contracts = leg ? legContracts(leg, data) : null
-  const worked = leg && leg.netCents === null ? legNet(leg, data) : null
+  const worked = leg ? workedNet(leg, data) : null
 
   const setSize = (next: number): void => {
     if (account) changeLegs(entryId, (now) => setAccountContracts(now, account.id, next, newId), `Contracts on ${account.name}`)

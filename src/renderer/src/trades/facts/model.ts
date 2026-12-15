@@ -8,7 +8,7 @@
  * gives no chip, so an empty row is simply absent.
  */
 import { INSTRUMENTS } from '@shared/risk'
-import { entryNet, legAccounts, legContracts, legNet, legSize, outcomeOf, planOf, plannedRR, pointsOf, realizedR } from '@shared/trades/math'
+import { entryNet, inNoFigure, isSaidOnly, legAccounts, legContracts, legNet, legSize, outcomeOf, planOf, plannedRR, pointsOf, realizedR } from '@shared/trades/math'
 import { realStartMin } from '@shared/trades/query'
 import { sessionOf, windowsAt } from '@shared/trades/time'
 import type { AccountKind, DayKey, EntryData, EntryRule, JournalConfig, Origin, R100, RuleAnswer, ScalarField } from '@shared/trades/types'
@@ -238,18 +238,25 @@ export function netFact(data: EntryData, config: Pick<JournalConfig, 'accounts' 
   return { id: 'net', field: 'legs', text: notes.length > 0 ? `${written} ${notes.join(', ')}` : written, state: key ? 'words' : 'plain', key, figure: true }
 }
 
+/**
+ * The Result row: what he said or set of how it went, and what its numbers work out to (dim). A
+ * trade only said (math.ts `isSaidOnly`: typed, or told to Q) has no result until a file confirms
+ * it, so nothing is worked out for it: "long MES 6915.50 at 9:42 stop 6910.50, out 6925.50" shows
+ * no Win and no +2R of the app's. A setup he did not take has no outcome of his own either.
+ */
 function resultFacts(data: EntryData, config: JournalConfig): Fact[] {
   const facts: Fact[] = []
+  const said = isSaidOnly(data)
   if (data.kind === 'trade') {
     if (data.outcome !== null) facts.push(scalar(data, 'outcome', 'outcome', OUTCOME[data.outcome]))
     else {
-      const worked = data.missed ? null : outcomeOf(data, config.profile.breakevenBandR100)
+      const worked = data.missed || said ? null : outcomeOf(data, config.profile.breakevenBandR100)
       if (worked) facts.push({ id: 'outcome', field: 'outcome', text: OUTCOME[worked], state: 'dim', key: null })
     }
   }
   if (data.r !== null) facts.push(scalar(data, 'r', 'r', r(data.r), true))
   else {
-    const worked = realizedR(data)
+    const worked = said ? null : realizedR(data)
     if (worked !== null) facts.push({ id: 'r', field: 'r', text: r(worked), state: 'dim', key: null, figure: true })
   }
   if (data.riskCents !== null) facts.push(scalar(data, 'risk', 'risk', `Risked ${amount(data.riskCents)}`, true))
@@ -390,9 +397,12 @@ export function addChoices(data: EntryData): Array<{ row: RowId; label: string; 
 /**
  * How the net came about, one line for each way: "16 pts × $5 × 2 × 3 accounts = +$480" for
  * legs worked out from the prices (legs of one size and contract share a line), and what was
- * typed or shared out of a total for the others. Every figure is math.ts's.
+ * typed or shared out of a total for the others. Every figure is math.ts's. Nothing for an entry
+ * with no money of its own (math.ts `inNoFigure`): a trade no file brought yet ("long MES 6915.50
+ * at 9:42, out 6920, 2 contracts on eval 1" is his words, not +$45) and a setup he did not take.
  */
 export function netArithmetic(data: EntryData, config: Pick<JournalConfig, 'accounts' | 'groups'>): string[] {
+  if (inNoFigure(data)) return []
   const lines: string[] = []
   const pts = pointsOf(data)
   const worked = new Map<string, { contracts: number; pointValue: number; accounts: number; cents: number; fees: number; beforeFees: boolean }>()

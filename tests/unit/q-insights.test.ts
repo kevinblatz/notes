@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { newEntryData } from '@shared/trades/reader/apply'
-import type { Entry, EntryData, Leg } from '@shared/trades/types'
+import { momentOf } from '@shared/trades/time'
+import type { Entry, EntryData, ImportMark, Leg } from '@shared/trades/types'
 import {
   analyze,
   cuesOf,
@@ -31,8 +32,20 @@ function leg(cents: number | null, name = 'account-123', fees: number | null = 0
   }
 }
 
+/**
+ * The mark his copier's file leaves on a trade: only an import makes a trade (math.ts `isSaidOnly`),
+ * so Q reads it. Its moments are the trade's own minutes on the journal's clock; no Out minute is a
+ * position the file still shows open.
+ */
+function fileOf(data: EntryData, id: string): ImportMark {
+  const zone = config.profile.timeZone
+  const tIn = data.entryMin === null ? data.loggedAt : momentOf(data.day, data.entryMin, zone)
+  return { source: 'tradesyncer', at: now, contract: 'MESZ6', trades: [{ account: 'Sample-1', key: id }], tIn, tOut: data.exitMin === null ? null : momentOf(data.day, data.exitMin, zone) }
+}
+
+/** A trade his file brought, unless the patch says what `imported` is. */
 function trade(minute: number, cents: number | null, patch: Partial<EntryData> = {}): Entry {
-  const data = {
+  const data: EntryData = {
     ...newEntryData(now, config),
     draft: false,
     entryMin: minute,
@@ -42,7 +55,9 @@ function trade(minute: number, cents: number | null, patch: Partial<EntryData> =
     direction: 'long' as const,
     ...patch
   }
-  return { id: data.day + '-' + minute, revision: 1, createdAt: now, updatedAt: now, deletedAt: null, data }
+  const id = data.day + '-' + minute
+  if (!('imported' in patch)) data.imported = fileOf(data, id)
+  return { id, revision: 1, createdAt: now, updatedAt: now, deletedAt: null, data }
 }
 const entries = (rows: Entry[]): Journal => indexJournal(rows, config, day, now)
 const bucket = (hour: number, n: number, cents: number) => Array.from({ length: n }, (_, i) => trade(hour * 60 + i * 2, cents))
@@ -254,7 +269,8 @@ describe('Q two-loss sensitivity check', () => {
   it('a trade only said to Q keeps its day open: no loss streak or reminder over it, and it is in no figure', () => {
     // Two losses on file in the morning, then a later trade he told Q about, with no result on file yet.
     const losses = [trade(9 * 60 + 40, -5000), trade(10 * 60 + 5, -6000)]
-    const told = trade(11 * 60 + 30, null, { exitMin: null, legs: [], rawText: 'Long MES after the sweep, entered at 11:30' })
+    // No file behind it: only his words, kept as said only.
+    const told = trade(11 * 60 + 30, null, { exitMin: null, legs: [], rawText: 'Long MES after the sweep, entered at 11:30', imported: null })
     const said = { ...told, data: { ...told.data, said: { at: now - 3_600_000, via: 'voice' as const } } }
     const j = entries([...losses, said])
     expect(j.runs.has(day)).toBe(true)
@@ -280,6 +296,21 @@ describe('Q two-loss sensitivity check', () => {
     expect(entries([...losses, { ...said, deletedAt: now }]).runs.has(day)).toBe(false)
     const missed = { ...said, data: { ...said.data, missed: true } }
     expect(entries([...losses, missed]).runs.has(day)).toBe(false)
+  })
+  it('a trade he only typed in the journal is said only too: its day stays open and it is in no figure, until a file confirms it', () => {
+    const losses = [trade(9 * 60 + 40, -5000), trade(10 * 60 + 5, -6000)]
+    // "long MES 11:30, took 50 on it": typed in the quick box, no file, no mark of Q's.
+    const typed = trade(11 * 60 + 30, 5000, { imported: null, rawText: 'long MES 11:30, took 50 on it' })
+    const j = entries([...losses, typed])
+    expect(j.runs.has(day)).toBe(true)
+    expect(j.rows.map((row) => row.id).sort()).toEqual(losses.map((row) => row.id).sort())
+    expect(analyze(j).figures).toMatchObject({ n: 2, total: -11000 })
+    expect(reportEvidence(j, 'how did I do today')).toMatchObject({ lossStreak: 0, reminder: null })
+    // His file brings it: the same entry, now with the file's mark, is a trade like any other.
+    const filed = entries([...losses, trade(11 * 60 + 30, 5000, { rawText: 'long MES 11:30, took 50 on it' })])
+    expect(filed.runs.has(day)).toBe(false)
+    expect(filed.rows).toHaveLength(3)
+    expect(analyze(filed).figures).toMatchObject({ n: 3, total: -6000 })
   })
 })
 

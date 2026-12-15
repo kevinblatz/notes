@@ -13,7 +13,8 @@
  */
 import { randomUUID } from 'node:crypto'
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
-import type { Account, Entry, EntryData, JournalConfig, JournalSnapshot, Leg } from '@shared/trades/types'
+import { momentOf } from '@shared/trades/time'
+import type { Account, Entry, EntryData, ImportMark, JournalConfig, JournalSnapshot, Leg } from '@shared/trades/types'
 import type { TrashEntry } from '@shared/types'
 
 /** What these tests reach in the main process. */
@@ -112,9 +113,36 @@ export function wordsEntry(rawText: string, patch: Partial<EntryData> = {}): Ent
   return blankEntry({ rawText, ...patch })
 }
 
-/** One scored trade: an R, and money on one unnamed account when given. `minute` orders the entries of a day. */
+/** The contract a made-up file names for each market, in December 2026. */
+const CONTRACT: Record<string, string> = { MES: 'MESZ6', ES: 'ESZ6', MNQ: 'MNQZ6', NQ: 'NQZ6' }
+
+/**
+ * The mark his copier's file leaves on a trade it brought (types.ts ImportMark), at the entry's
+ * own minutes on the journal's clock (New York unless given; a run at its window), else the moment
+ * it was logged; with no Out time, a minute after it opened. Only a broker or copier import makes
+ * a trade (math.ts `isSaidOnly`): a trade he only typed is said only and in no figure, so a test
+ * about counting seeds its trades with this mark.
+ */
+export function fileMarkOf(data: EntryData, key: string = randomUUID(), zone = 'America/New_York'): ImportMark {
+  const start = data.kind === 'run' ? (data.windowStartMin ?? data.entryMin) : data.entryMin
+  const end = data.kind === 'run' ? (data.windowEndMin ?? data.exitMin) : data.exitMin
+  const tIn = start === null ? data.loggedAt : momentOf(data.day, start, zone)
+  const tOut = end === null ? tIn + 60_000 : Math.max(tIn, momentOf(data.day, end, zone))
+  return { source: 'tradesyncer', at: tOut, contract: CONTRACT[data.instrument ?? 'MES']!, trades: [{ account: 'Sample-1', key }], tIn, tOut }
+}
+
+/** The entry as his copier's file brought it: the same numbers and words, with the file's mark (`fileMarkOf`). */
+export function fromFile(data: EntryData, key?: string, zone?: string): EntryData {
+  return { ...data, imported: fileMarkOf(data, key, zone) }
+}
+
+/**
+ * One scored trade his file brought: an R, and money on one unnamed account when given. `minute`
+ * orders the entries of a day. A patch that names `imported` (null: one he only typed) is taken as it is.
+ */
 export function scoredTrade(rawText: string, r: number | null, netCents: number | null = null, patch: Partial<EntryData> = {}): EntryData {
-  return blankEntry({ rawText, r, outcome: r === null ? null : r > 0 ? 'win' : r < 0 ? 'loss' : 'breakeven', legs: netCents === null ? [] : [legOf(null, netCents)], ...patch })
+  const data = blankEntry({ rawText, r, outcome: r === null ? null : r > 0 ? 'win' : r < 0 ? 'loss' : 'breakeven', legs: netCents === null ? [] : [legOf(null, netCents)], ...patch })
+  return 'imported' in patch || data.missed ? data : fromFile(data)
 }
 
 export function accountOf(id: string, patch: Partial<Account> = {}): Account {

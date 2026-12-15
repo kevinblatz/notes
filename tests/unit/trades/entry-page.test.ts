@@ -19,7 +19,7 @@ import {
   withShotCaption,
   withShotRole
 } from '../../../src/renderer/src/trades/entry/model'
-import { account, entry, journal, TODAY } from './fixtures'
+import { account, entry, filed, journal, TODAY } from './fixtures'
 
 const shot = (id: string, role: Shot['role']): Shot => ({ id, attachmentId: `att-${id}`, role, caption: '', width: 320, height: 200 })
 const leg = (id: string, accountId: string | null, patch: Partial<Leg> = {}): Leg => ({ id, accountId, unnamed: accountId === null ? { count: 2, kind: 'evaluation', firm: null } : null, contracts: 2, instrument: null, status: 'taken', netCents: null, netFrom: null, feesCents: null, ...patch })
@@ -47,7 +47,7 @@ describe('the headline', () => {
   const ctx = { config, today: TODAY }
 
   it('day · market direction · setup, the mark, net, R and accounts, from math.ts', () => {
-    const won = entry('w', { day: '2026-11-25', instrument: 'MES', direction: 'long', setup: 'silver-bullet', entryPrice: 610400, stopPrice: 609600, exitPrice: 612000, legs: [leg('a', 'e1'), leg('b', 'e2'), leg('c', 'e1', { status: 'skipped' })] })
+    const won = filed(entry('w', { day: '2026-11-25', instrument: 'MES', direction: 'long', setup: 'silver-bullet', entryPrice: 610400, stopPrice: 609600, exitPrice: 612000, legs: [leg('a', 'e1'), leg('b', 'e2'), leg('c', 'e1', { status: 'skipped' })] }))
     const head = headlineOfEntry(won, ctx, 'money')
     expect(head.title).toMatch(/^Wed Nov 25 · MES long · /)
     expect(head).toMatchObject({ mark: 'up', run: false, missed: false, net: '+$320', netNote: 'before fees', r: '+2R', rValue: 200, accounts: '2 accounts' })
@@ -60,15 +60,15 @@ describe('the headline', () => {
   })
 
   it('a run has no single R; something not taken has no money; only words has only a day', () => {
-    const run = entry('r', { kind: 'run', legs: [leg('a', 'e1', { netCents: 140000, netFrom: 'typed' })] })
+    const run = filed(entry('r', { kind: 'run', legs: [leg('a', 'e1', { netCents: 140000, netFrom: 'typed' })] }))
     expect(headlineOfEntry(run, ctx, 'money')).toMatchObject({ run: true, r: null, net: '+$1,400', accounts: null })
     const missed = entry('m', { missed: true, r: 200, legs: [leg('a', 'e1', { netCents: 500, netFrom: 'typed' })] })
     expect(headlineOfEntry(missed, ctx, 'money')).toMatchObject({ missed: true, r: null, net: null })
     const words = entry('o', { rawText: 'slept badly' })
     // Words with no trade in them are titled from those words.
     expect(headlineOfEntry(words, ctx, 'money')).toMatchObject({ title: 'Fri Nov 27 · slept badly', mark: 'none', net: null, r: null, dots: [], noResult: 'no-trade' })
-    // A trade with nothing to show for it yet says so in words.
-    const open = entry('y', { rawText: 'long nq off the 5m fvg', instrument: 'NQ', direction: 'long' })
+    // A trade from his file with nothing to show for it yet says so in words.
+    const open = filed(entry('y', { rawText: 'long nq off the 5m fvg', instrument: 'NQ', direction: 'long' }))
     expect(headlineOfEntry(open, ctx, 'money')).toMatchObject({ mark: 'none', net: null, r: null, noResult: 'yet' })
     expect(headlineOfEntry(missed, ctx, 'money').noResult).toBeNull()
   })

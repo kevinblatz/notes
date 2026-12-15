@@ -51,7 +51,11 @@ describe('a trade only said to Q', () => {
     expect(isSaidOnly({ ...base, imported: { source: 'tradesyncer', at: NOW, contract: 'MESZ6', trades: [], tIn: at(40), tOut: at(44) } })).toBe(false)
     expect(isSaidOnly({ ...base, missed: true })).toBe(false)
     expect(inNoFigure({ ...base, missed: true })).toBe(true)
-    expect(isSaidOnly({ ...base, said: null })).toBe(false)
+    // Without Q's mark it is a trade he typed himself: said only all the same (only an import makes
+    // a trade). The mark is the record of how he told it, not the rule.
+    const typed: EntryData = { ...base, said: null }
+    expect(isSaidOnly(typed)).toBe(true)
+    expect(inNoFigure(typed)).toBe(true)
   })
 
   it('keeps its mark through storage, drops a broken one, and leaves an entry of before exactly as it was', () => {
@@ -143,7 +147,7 @@ describe('said only is in no figure', () => {
     expect(tradesShort(alone)).toBe('1 said only')
     expect(tradesLine(alone)).toBe('1 said only')
     expect(holdsSaid(alone, 'money')).toBe('1 said only')
-    expect(tradesLine({ entries: 3, missed: 0, said: 0 })).toBe('3 trades')
+    expect(tradesLine({ entries: 3, missed: 0, said: 0, wordsOnly: 0 })).toBe('3 trades')
     // A list with nothing in it still says so.
     expect(holdsSaid(summarize([], contextFor([], ctxConfig)), 'money')).toBe('0 trades')
     const overview = computeOverview(entries, ctx)
@@ -230,7 +234,7 @@ describe('the copier’s file confirms it, and it is counted once', () => {
     expect(again.entries.map((item) => item.action)).toEqual(['same'])
   })
 
-  /** The same trade typed in the quick box (or made from his words): counted, no mark of Q's. */
+  /** The same trade typed in the quick box (or made from his words): no mark of Q's, and said only too until the file fills it. */
   const typed = (words: string, id: string, loggedAt = at(45)): Entry => {
     const data = sanitizeEntryData({ ...thought(words, loggedAt, config, null), day: DAY }, loggedAt)
     return { id, revision: 1, createdAt: loggedAt, updatedAt: loggedAt, deletedAt: null, data }
@@ -239,7 +243,9 @@ describe('the copier’s file confirms it, and it is counted once', () => {
   it('one trade told to Q and typed in the box: the file fills the typed one, the said-only one waits for Link, and it counts once', () => {
     const said = onDay(told('Long MES after the London low sweep, entered at 10:10'))
     const box = typed('Long MES at 10:10, felt rushed', 'box-1')
-    expect(isCounted(box)).toBe(true)
+    // Typed in the box, it is said only too until the file comes in: only the mark tells the two apart.
+    expect(isSaidOnly(box.data)).toBe(true)
+    expect(isCounted(box)).toBe(false)
     const plan = planImport([long()], { entries: [said, box], config: importing() }, options())
     expect(plan.entries.map((item) => [item.action, item.entryId])).toEqual([['fills', 'box-1']])
     expect(plan.warnings.filter((line) => line.includes('could be more than one'))).toEqual([])
@@ -256,7 +262,7 @@ describe('the copier’s file confirms it, and it is counted once', () => {
     expect(untimed.warnings.some((line) => line.includes('your MES long). That entry stays said only'))).toBe(true)
   })
 
-  it('two counted entries that fit one trade equally are still never guessed between', () => {
+  it('two typed entries that fit one trade equally are still never guessed between', () => {
     const plan = planImport([long()], { entries: [typed('Long MES at 10:10', 'box-1'), typed('Long MES at 10:10 again', 'box-2'), onDay(told('Long MES at 10:10'))], config: importing() }, options())
     expect(plan.entries.map((item) => [item.action, item.entryId])).toEqual([['new', null]])
     expect(plan.warnings.some((line) => line.includes('could be more than one of your entries'))).toBe(true)

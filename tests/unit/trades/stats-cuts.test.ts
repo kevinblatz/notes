@@ -9,7 +9,7 @@ import { CUT_AT_LEAST, breakdown, computeOverview, cutBreakdown, cutFilters, typ
 import type { Entry, EntryData, Lens } from '@shared/trades/types'
 import { CUT_LEAD, CUT_LINE, atLeastText, cutGroups, cutName, emptyText, firstCut, offersCut } from '../../../src/renderer/src/trades/stats/cuts'
 import { logFilters } from '../../../src/renderer/src/trades/stats/figures'
-import { contextFor, entry, generated, journal, money, trade } from './fixtures'
+import { contextFor, entry, filed, generated, journal, money, trade } from './fixtures'
 
 const config = journal()
 const [A, B, C, D] = config.confluences.map((item) => item.id) as [string, string, string, string]
@@ -283,7 +283,7 @@ describe('the words of the breakdown', () => {
 
 describe('a combination on named accounts', () => {
   it('adds the money of every account in scope, once per trade', () => {
-    const on = (id: string, cents: number): Entry => entry(id, { r: 100, outcome: 'win', legs: [money(cents, 'acct-eval-1'), money(cents, 'acct-pa-1')], ...withConfluences(A, B) })
+    const on = (id: string, cents: number): Entry => filed(entry(id, { r: 100, outcome: 'win', legs: [money(cents, 'acct-eval-1'), money(cents, 'acct-pa-1')], ...withConfluences(A, B) }))
     const list = [on('a', 1000), on('b', 2000), on('c', 3000)]
     const [row] = cut(list, 'together').rows
     expect([row!.entries, row!.net.value, row!.net.n]).toEqual([3, 12000, 3])

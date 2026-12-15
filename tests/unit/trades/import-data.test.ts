@@ -13,7 +13,7 @@ import { MAX_DISMISSED, MAX_MARK_TRADES, MAX_PLATFORM_IDS, sanitizeEntryData, sa
 import type { ImportMark, JournalConfig } from '@shared/trades/types'
 import { dimensionName } from '../../../src/renderer/src/trades/format'
 import { FILTER_ORDER } from '../../../src/renderer/src/trades/log/filters'
-import { contextFor, entry, journal, money, TODAY } from './fixtures'
+import { contextFor, entry, filed, journal, money, TODAY } from './fixtures'
 import { blankData, leg } from './harness'
 
 const NOW = Date.UTC(2026, 11, 1, 22, 0)
@@ -189,7 +189,8 @@ describe('the built-in view "Needs your notes"', () => {
 
 describe('a net from a file', () => {
   const config = journal()
-  const data = (legs: ReturnType<typeof leg>[]) => blankData({ instrument: 'MES', direction: 'long', entryPrice: 738000, exitPrice: 740800, contracts: 1, legs })
+  // A trade his copier's file brought: only an import makes a trade (math.ts `isSaidOnly`), so its money counts.
+  const data = (legs: ReturnType<typeof leg>[]) => blankData({ instrument: 'MES', direction: 'long', entryPrice: 738000, exitPrice: 740800, contracts: 1, legs, imported: mark() })
 
   it('is before fees when the file gave no fees', () => {
     expect(legNet(leg('l', 'acct-eval-1', { netCents: 14000, netFrom: 'file' }), data([]))).toEqual({ cents: 14000, beforeFees: true, basis: 'typed' })
@@ -218,7 +219,7 @@ describe('a net from a file', () => {
   })
 
   it('reads "from file" in the journal’s own CSV', () => {
-    const imported = entry('imp', {
+    const imported = filed(entry('imp', {
       instrument: 'MES',
       direction: 'long',
       entryPrice: 738000,
@@ -231,7 +232,7 @@ describe('a net from a file', () => {
         money(5000, 'acct-own'),
         leg('d', 'acct-ts-1', { netCents: 14000, netFrom: 'file', status: 'copier-missed' })
       ]
-    })
+    }))
     // Read back with the import's own CSV reader.
     const [header, ...cells] = parseCsv(entriesToCsv([imported], config))
     const column = (name: string): string[] => cells.map((row) => row[header!.indexOf(name)]!)

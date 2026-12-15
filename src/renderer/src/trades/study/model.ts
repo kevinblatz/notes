@@ -6,11 +6,11 @@
  * way the rest of the tab names them (query.ts `labelOf`); the weights in similar.ts decide what
  * counts as a fact, never how it is shown. No percentage, no score.
  */
-import { isSaidOnly, markOf, planOf, realizedR, entryNet, type Mark } from '@shared/trades/math'
+import { isSaidOnly, markOf, planOf, pointsOf, realizedR, entryNet, type Mark } from '@shared/trades/math'
 import { compareWhen, dayLabel, labelOf, sessionKey } from '@shared/trades/query'
 import { headingOf, HEADINGS } from '@shared/trades/reader/writeUp'
 import { featuresOf, similarity, type Feature, type FeatureKind, type SharedFeature } from '@shared/trades/similar'
-import { SHOT_ROLES, type Entry, type EntryData, type HeadingKey, type JournalConfig, type Scope, type Shot, type ShotRole } from '@shared/trades/types'
+import { SHOT_ROLES, type Entry, type EntryData, type HeadingKey, type Hundredths, type JournalConfig, type Scope, type Shot, type ShotRole } from '@shared/trades/types'
 import { result, type Unit } from '../format'
 
 // ---------------------------------------------------------------- the doors
@@ -58,6 +58,15 @@ export function starredOf(entries: readonly Entry[], zone: string): Entry[] {
 /** The picture a shelf tile leads with: the entry picture when there is one, else the first; null when it has none. */
 export function shelfCover(data: Pick<EntryData, 'shots'>): Shot | null {
   return data.shots.find((shot) => shot.role === 'entry') ?? data.shots[0] ?? null
+}
+
+/**
+ * The points a tile of numbers shows beside In → Out ("6104.00 → 6120.00 · +16 pts"). A trade only
+ * said (typed, or told to Q) has no result until a file confirms it, and its points are one: none.
+ * A setup he did not take keeps its points, what it would have made, which is why he starred it.
+ */
+export function shelfPoints(data: EntryData): Hundredths | null {
+  return isSaidOnly(data) ? null : pointsOf(data)
 }
 
 // ---------------------------------------------------------------- what the player shows first

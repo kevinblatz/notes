@@ -101,9 +101,11 @@ describe('a day’s trades and its record in the store', () => {
     expect(dayTradesOf('2026-12-24')).toBe(dayTradesOf('2026-12-25'))
   })
 
-  it('a trade’s number is its place in its day, from 1', () => {
+  it('a trade’s number is its place among its day’s trades that count, from 1: a setup not taken and a note have none', () => {
     expect(tradeNumberOf('early')).toBe(1)
-    expect(tradeNumberOf('late')).toBe(3)
+    expect(tradeNumberOf('late')).toBe(2)
+    expect(tradeNumberOf('middle')).toBeNull()
+    expect(tradeNumberOf('words-only')).toBeNull()
     expect(tradeNumberOf('other-day')).toBe(1)
     expect(tradeNumberOf('the-draft')).toBeNull()
     expect(tradeNumberOf('rec-day')).toBeNull()

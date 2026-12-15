@@ -18,7 +18,7 @@ import type { CopyAtStart, RestoreReport } from '@shared/upgrade'
 import { expect, test } from './fixtures'
 import { boardLabels, makePng, notes } from './helpers'
 import { freshDataDir, launch, removeDataDir, type Launched } from './launch'
-import { blankEntry, legOf, logRows, openTrades, seedJournal, storedEntries } from './trades-helpers'
+import { blankEntry, fromFile, legOf, logRows, openTrades, seedJournal, storedEntries } from './trades-helpers'
 
 const SIZE = { width: 1100, height: 1000 }
 const dirs = new Set<string>()
@@ -133,6 +133,23 @@ function sessionAsOlderVersionWritesIt(dataDir: string, cleanExit: boolean): str
   }
 }
 
+/**
+ * The notes database without the row this version writes at its first start with the rule that a
+ * typed trade is said only (store/db.ts `noticeTypedSaid`): 0.8.1 and 0.6.x never wrote it.
+ */
+function withoutTypedNoticeRow(dataDir: string): void {
+  const db = new DatabaseSync(join(dataDir, 'library', 'notes.db'))
+  try {
+    db.prepare(`DELETE FROM settings WHERE key = 'saidTypedNotice'`).run()
+  } finally {
+    db.close()
+  }
+}
+
+/** What the window is told at this start (Settings → Backup and import reads the same). */
+const upgradeStatus = (page: Page): Promise<{ typedSaid: number; remarked: number }> =>
+  page.evaluate(() => (window as unknown as { tnUpgrade: { status: () => Promise<{ typedSaid: number; remarked: number }> } }).tnUpgrade.status())
+
 /** The links from trades to his own videos, read from a copy of trade-videos.sqlite. */
 const videoLinks = (dataDir: string): unknown[] => rowsOf(join(dataDir, 'trade-videos.sqlite'), 'SELECT owner, file FROM links ORDER BY file')
 
@@ -234,8 +251,8 @@ async function writeOldProfile(dataDir: string, version: '0.8.1' | '0.6.1'): Pro
   await seedJournal(
     ctx.app,
     [
-      blankEntry({ rawText: 'Made-up long MES after the sweep, filled from the file.', instrument: 'MES', direction: 'long', entryMin: 581, exitMin: 598, legs: [legOf('acct-sample-eval', 10_250)] }),
-      // Told to Q in 0.8.1: no said mark (0.8.1 had none).
+      fromFile(blankEntry({ rawText: 'Made-up long MES after the sweep, filled from the file.', instrument: 'MES', direction: 'long', entryMin: 581, exitMin: 598, legs: [legOf('acct-sample-eval', 10_250)] })),
+      // Told to Q in 0.8.1: no said mark (0.8.1 had none). In this version a trade from words with no file behind it, said only.
       blankEntry({ rawText: 'Log a trade. Made-up short MNQ after the retest.', instrument: 'MNQ', direction: 'short', entryMin: 605 }),
       blankEntry({ rawText: 'Made-up short I saw and did not take.', missed: true, instrument: 'MES', direction: 'short' })
     ],
@@ -253,9 +270,10 @@ async function writeOldProfile(dataDir: string, version: '0.8.1' | '0.6.1'): Pro
   const wal = join(dataDir, 'library', 'notes.db-wal')
   expect(existsSync(wal) ? statSync(wal).size : 0).toBe(0)
 
-  // Neither wrote a version down, nor its name into the session row.
+  // Neither wrote a version down, nor its name into the session row, nor the row of the said-only notice this version writes at its first start.
   rmSync(join(dataDir, 'last-run-version.json'))
   sessionAsOlderVersionWritesIt(dataDir, true)
+  withoutTypedNoticeRow(dataDir)
   expect(existsSync(wal) ? statSync(wal).size : 0).toBe(0)
   if (version === '0.6.1') {
     // 0.6.x had no Q: none of its stores.
@@ -293,6 +311,14 @@ async function upgradedIntact(ctx: Launched, before: Record<string, string>, pic
 
   // A quiet line says so.
   await expect(page.locator('.toast').filter({ hasText: `Before starting ${version}, Trading Notes made a safety copy` })).toBeVisible()
+  // The first start with the rule that a trade from his words is said only: one line with how many
+  // (the one told to Q in 0.8.1, which has no mark and no file: "from your own words", not "typed"),
+  // with its X; nothing of his changed for it.
+  expect(await upgradeStatus(page)).toMatchObject({ typedSaid: 1, remarked: 0 })
+  const notice = page.locator('.toast').filter({ hasText: 'from your own words' })
+  await expect(notice).toHaveText('1 trade from your own words has no copier file behind it, so it now counts as said only. Only trades from a copier file count: import your files and they count.')
+  await notice.getByRole('button', { name: 'Dismiss' }).click()
+  await expect(notice).toHaveCount(0)
 
   // The notes: on the board, the session log, Trash; and the trades in the journal.
   await expect.poll(() => boardLabels(page)).toEqual(expect.arrayContaining(['Made-up Monday plan', 'Made-up lecture notes']))
@@ -478,10 +504,11 @@ test('a profile 0.6.x left: the copy holds the notes database and Local Storage,
   await closeSheet(ctx.page)
   await ctx.quit()
 
-  // The next start of the same version makes no other copy.
+  // The next start of the same version makes no other copy, and says nothing more of typed trades: that was said once.
   const again = await launch({ dataDir, size: SIZE })
   expect((await startReport(again.app)).atStart).toEqual({ state: 'none' })
   expect(copiesIn(dataDir, 'upgrade-')).toHaveLength(1)
+  expect(await upgradeStatus(again.page)).toMatchObject({ typedSaid: 0 })
   await again.quit()
   const [first] = copiesIn(dataDir, 'upgrade-')
 

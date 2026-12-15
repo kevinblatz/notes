@@ -22,6 +22,7 @@ import { Num } from '../ui/Num'
 import { ResultMark } from '../ui/ResultMark'
 import { Side } from '../ui/Side'
 import { COLUMNS, nextSort, sortState, stopKey, type Fit, type LogColumn } from './arrange'
+import { saidTitle } from '../said/model'
 import { holds, rowFacts, type RowFacts } from './facts'
 
 /** The DOM id of a row or a tile: what `aria-activedescendant` points at. */
@@ -181,10 +182,10 @@ function notTaken(key: LogColumn, at: { gridColumn: number | undefined }): React
   )
 }
 
-/** A trade only said to Q: no result until his file confirms it. */
-function saidOnly(key: LogColumn, at: { gridColumn: number | undefined }): ReactNode {
+/** A trade only said (typed, or told to Q): no result until his file confirms it (said/model.ts `saidTitle`). */
+function saidOnly(key: LogColumn, at: { gridColumn: number | undefined }, facts: Pick<RowFacts, 'toldQ' | 'run'>): ReactNode {
   return (
-    <span key={key} role="gridcell" className={`log-cell is-${key} is-not-taken is-said-only`} style={at} title="You told Q. It counts once your Tradesyncer import confirms the fill." data-testid="log-said-only">
+    <span key={key} role="gridcell" className={`log-cell is-${key} is-not-taken is-said-only`} style={at} title={saidTitle(facts.toldQ, facts.run)} data-testid="log-said-only">
       Said only
     </span>
   )
@@ -256,7 +257,7 @@ function cell(key: LogColumn, id: string, facts: RowFacts, fit: Fit, unit: Unit)
       // With dollars hidden R is the result: the strong figure, and where "Not taken" goes.
       const leads = fit.result === 'r'
       if (facts.missed) return leads ? notTaken(key, at) : null
-      if (facts.saidOnly) return leads ? saidOnly(key, at) : null
+      if (facts.saidOnly) return leads ? saidOnly(key, at, facts) : null
       if (facts.r === null) return null
       return (
         <span key={key} role="gridcell" className={`${base}${leads ? '' : ' log-figure'}`} style={at}>
@@ -266,7 +267,7 @@ function cell(key: LogColumn, id: string, facts: RowFacts, fit: Fit, unit: Unit)
     }
     case 'net': {
       if (facts.missed) return notTaken(key, at)
-      if (facts.saidOnly) return saidOnly(key, at)
+      if (facts.saidOnly) return saidOnly(key, at, facts)
       const note = facts.net.known ? (facts.net.partial ? 'Not every account has a result yet' : facts.net.beforeFees ? 'Before fees' : undefined) : undefined
       if (facts.net.known && unit === 'money') {
         return (

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { newEntryData } from '@shared/trades/reader/apply'
+import { momentOf } from '@shared/trades/time'
 import type { Entry, EntryData } from '@shared/trades/types'
 import { indexJournal } from '../../src/renderer/src/q/insights/model'
 import { pictureShape, pictureSimilarity, validPicture } from '../../src/renderer/src/q/matches/pixels'
@@ -32,26 +33,30 @@ const day = '2026-12-10'
 const at = Date.parse(day + 'T15:00Z')
 const cfg = defaultJournalConfig('America/New_York', now)
 const minute = 60_000
+/**
+ * A trade his copier's file brought, at its own minutes on the journal's clock, in its market's
+ * December contract: only an import makes a trade (math.ts `isSaidOnly`), so Q compares it. A setup
+ * he did not take, an entry with no time of its own and a patch that names `imported` have no such mark.
+ */
 function entry(id: string, start: number, extra: Partial<EntryData> = {}): Entry {
-  return {
-    id,
-    revision: 1,
-    createdAt: now,
-    updatedAt: now,
-    deletedAt: null,
-    data: {
-      ...newEntryData(now, cfg),
-      draft: false,
-      day,
-      entryMin: start,
-      exitMin: start + 2,
-      instrument: 'MES',
-      direction: 'long',
-      r: 100,
-      outcome: 'win',
-      ...extra
-    }
+  const data: EntryData = {
+    ...newEntryData(now, cfg),
+    draft: false,
+    day,
+    entryMin: start,
+    exitMin: start + 2,
+    instrument: 'MES',
+    direction: 'long',
+    r: 100,
+    outcome: 'win',
+    ...extra
   }
+  if (!('imported' in extra) && !data.missed && data.entryMin !== null) {
+    const zone = cfg.profile.timeZone
+    const tIn = momentOf(data.day, data.entryMin, zone)
+    data.imported = { source: 'tradesyncer', at: tIn, contract: `${data.instrument ?? 'MES'}Z6`, trades: [{ account: 'Sample-1', key: id }], tIn, tOut: data.exitMin === null ? null : momentOf(data.day, data.exitMin, zone) }
+  }
+  return { id, revision: 1, createdAt: now, updatedAt: now, deletedAt: null, data }
 }
 const journals = (e: Entry[]) => indexJournal(e, cfg, day, now, 'America/Chicago')
 const setup = (extra: Partial<Setup> = {}): Setup => ({
@@ -401,6 +406,14 @@ describe('historical matching integrity', () => {
     ]
     const pool = priorTrades(records, journals(records), cfg, undefined, new Map(), setup(), 'excluded')
     expect(pool.map((m) => m.row.id)).toEqual(['earlier'])
+  })
+  it('never compares with a trade he only typed: it is said only until a file confirms it', () => {
+    // "long MES 9:35, took 2R", typed in the journal with no file behind it.
+    const records = [entry('earlier', 570), entry('typed', 575, { imported: null, rawText: 'long MES 9:35, took 2R' })]
+    expect(priorTrades(records, journals(records), cfg, undefined, new Map(), setup()).map((m) => m.row.id)).toEqual(['earlier'])
+    // His file brings it: then it is one more trade to compare with.
+    const filed = [entry('earlier', 570), entry('typed', 575, { rawText: 'long MES 9:35, took 2R' })]
+    expect(priorTrades(filed, journals(filed), cfg, undefined, new Map(), setup()).map((m) => m.row.id).sort()).toEqual(['earlier', 'typed'])
   })
   it('ranks solely on pre-entry information regardless of return or review wording', () => {
     const records = [entry('a', 570), entry('b', 580)]

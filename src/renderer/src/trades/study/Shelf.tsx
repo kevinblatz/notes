@@ -9,7 +9,7 @@
  * takes it off the shelf (one Undo brings it back).
  */
 import { useMemo } from 'react'
-import { inNoFigure, isSaidOnly, outcomeOf, pointsOf } from '@shared/trades/math'
+import { inNoFigure, isSaidOnly, outcomeOf } from '@shared/trades/math'
 import { netOf, tradeR, type QueryContext } from '@shared/trades/query'
 import type { Entry } from '@shared/trades/types'
 import { openEntry, toggleStar } from '../actions'
@@ -20,7 +20,7 @@ import { Num } from '../ui/Num'
 import { ResultMark, resultName } from '../ui/ResultMark'
 import { ShotImage } from '../ui/ShotImage'
 import { Star } from '../ui/Star'
-import { shelfCover, starredOf } from './model'
+import { shelfCover, shelfPoints, starredOf } from './model'
 
 /** After a star is taken off, the keyboard goes to the tile now in its place (the one before it when it was the last). */
 function focusTile(index: number): void {
@@ -39,7 +39,8 @@ function ShelfTile({ entry, index, ctx, unit }: { entry: Entry; index: number; c
   const saidOnly = isSaidOnly(data)
   const title = tradeTitle(data)
   const date = dayText(data.day, ctx.today)
-  const points = pointsOf(data)
+  // None for a trade only said; a setup he did not take keeps its points (model.ts `shelfPoints`).
+  const points = shelfPoints(data)
   // With dollars hidden the figure is R; an unknown result draws nothing (never a zero).
   const figure = (size: 'lg' | 'sm') => (unit === 'money' && net.known ? <Money cents={net.cents} size={size} /> : r !== null ? <Num strong>{rText(r)}</Num> : null)
   // The tile's edge wears how it went, like a row's; a trade with no result yet has none.

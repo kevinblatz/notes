@@ -22,7 +22,10 @@ const first = '2026-09-01'
 const now = momentOf('2026-12-14', 15 * 60, CT)
 const config = defaultJournalConfig(CT, momentOf(first, 540, CT))
 
-/** One made-up MES long, its "FVG" written five minutes before the entry, so the word is pre-entry evidence. */
+/**
+ * One made-up MES long his copier's file brought (only an import makes a trade), its "FVG" written
+ * five minutes before the entry, so the word is pre-entry evidence.
+ */
 function trade(id: string, day: string, minute0: number, r: number): Entry {
   const entered = momentOf(day, minute0, CT)
   const written = entered - 5 * minute
@@ -42,7 +45,8 @@ function trade(id: string, day: string, minute0: number, r: number): Entry {
       direction: 'long',
       r,
       outcome: r > 0 ? 'win' : 'loss',
-      rawText: 'FVG'
+      rawText: 'FVG',
+      imported: { source: 'tradesyncer', at: entered + minute, contract: 'MESZ6', trades: [{ account: 'Sample-1', key: id }], tIn: entered, tOut: entered + minute }
     }
   }
 }

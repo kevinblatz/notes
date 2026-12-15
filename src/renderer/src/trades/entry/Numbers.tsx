@@ -24,7 +24,8 @@ import { PlanList } from '../facts/FactSheet'
 import { accountsLine, legDots, netArithmetic, planLine, type FieldId } from '../facts/model'
 import { pts, r as rText, toneOf } from '../format'
 import { LegsEditor } from '../legs/LegsEditor'
-import { useConfig, useQueryContext, useShowRules, useUnit } from '../select'
+import { saidHead, saidWait } from '../said/model'
+import { useAllEntries, useConfig, useQueryContext, useShowRules, useUnit } from '../select'
 import { AccountDots } from '../ui/AccountDots'
 import { Mark } from '../ui/Mark'
 import { Money } from '../ui/Money'
@@ -42,6 +43,7 @@ export function Numbers({ entry }: { entry: Entry }) {
   const config = useConfig()
   const unit = useUnit()
   const ctx = useQueryContext()
+  const entries = useAllEntries()
   const showRules = useShowRules()
   const [editor, setEditor] = useState<OpenEditor | null>(null)
   const [legsOpen, setLegsOpen] = useState(false)
@@ -102,10 +104,10 @@ export function Numbers({ entry }: { entry: Entry }) {
         {data.missed ? (
           <ResultMark outcome={null} missed size="lg" testId="entry-mark" />
         ) : saidOnly ? (
-          // His words are not a fill: no figure until the copier's file confirms the trade.
+          // His words are not a fill: no figure until the copier's file confirms the trade, or he links it (said/model.ts `saidWait`).
           <span className="entry-no-result entry-said-only" data-testid="entry-said-only">
             <Mark mark="none" />
-            Said only · counts once your Tradesyncer import confirms the fill
+            {saidHead(saidWait(data, entries, config.profile.timeZone))}
           </span>
         ) : (
           <>

@@ -5,7 +5,7 @@
  */
 import { INSTRUMENTS } from '../risk'
 import { inWindow } from './time'
-import type { Cents, Entry, EntryData, Hundredths, JournalConfig, Leg, Outcome, R100, RuleAnswer, Scope } from './types'
+import type { Cents, Entry, EntryData, Hundredths, JournalConfig, Leg, Outcome, R100, RuleAnswer, ScalarField, Scope } from './types'
 
 /**
  * A trade or a run: anything but a trading day's own record (DAY.md 3). The window keeps day
@@ -18,19 +18,91 @@ export function isTradeLike(entry: Entry | EntryData): boolean {
 }
 
 /**
- * Said only: a trade Q kept from his words alone (types.ts `SaidMark`) that no platform's file
- * has confirmed. His words are not a fill. It stays in the lists with its words, pictures and tags,
- * and is in no count, money, win-rate or R figure until an import brings its numbers (`imported`):
- * from then on it is one trade like any other, counted once. A setup he did not take is not one:
- * it is a missed setup.
+ * The single values only a trade he took has, by the field their origin is kept under: a side, a
+ * price, a stop or a target, a time, a result (points, R, a win or a loss), a size, a count of
+ * trades. The paragraph reader's own "fact about a trade of his own" (reader/read.ts
+ * `resolveMissed`). Not a market, a setup or a confluence: what he only saw has those too ("nice
+ * fvg on the 1m", "silver bullet window opens at 10", "nq 15m fvg"), and an observation is never
+ * an execution.
  */
-export function isSaidOnly(data: Pick<EntryData, 'said' | 'imported' | 'missed'>): boolean {
-  return !!data.said && !data.imported && !data.missed
+const TRADE_VALUES: ReadonlyArray<readonly [ScalarField, (data: EntryData) => boolean]> = [
+  ['direction', (data) => data.direction !== null],
+  ['entryPrice', (data) => data.entryPrice !== null],
+  ['stopPrice', (data) => data.stopPrice !== null],
+  ['targetPrice', (data) => data.targetPrice !== null],
+  ['exitPrice', (data) => data.exitPrice !== null],
+  ['stopDistance', (data) => data.stopDistance !== null],
+  ['resultPoints', (data) => data.resultPoints !== null],
+  ['entryMin', (data) => data.entryMin !== null],
+  ['exitMin', (data) => data.exitMin !== null],
+  ['window', (data) => data.windowStartMin !== null || data.windowEndMin !== null],
+  ['tradeCount', (data) => data.tradeCountMin !== null || data.tradeCountMax !== null],
+  ['winners', (data) => data.winners !== null],
+  ['losers', (data) => data.losers !== null],
+  ['breakevens', (data) => data.breakevens !== null],
+  ['outcome', (data) => data.outcome !== null],
+  ['r', (data) => data.r !== null],
+  ['risk', (data) => data.riskCents !== null],
+  ['contracts', (data) => data.contracts !== null]
+]
+
+/**
+ * Readings turned down on an entry when he says outright that it is a trade: the not-taken one
+ * by "I took it" (the reader's `MISSED_KEY`, reader/read.ts), and the run one by "One trade" chosen
+ * by hand (box/reading.ts `setKindByHand`). Restated here so this file stays free of the reader.
+ */
+export const TOOK_IT_KEY = 'missed:true'
+export const ONE_TRADE_KEY = 'kind:run'
+
+/**
+ * Whether his words or his hand tell a trade he took: a side, a price, a stop or a target, a time,
+ * a result, a size, a count of trades, or an account of his own (named in his words or by hand,
+ * skipped, missed by the copier, or with money on it). Or he said so outright: a run ("took 4-5
+ * trades in the hour"), "I took it" on a setup kept as not taken, "One trade" chosen by hand, or
+ * an entry made from a note with "Log as a trade" (it keeps the note's link, `noteIds`; a note he
+ * links to an entry by hand says the same). A value the app put in by default (last time's market
+ * and accounts, the day) is not his. "long MES 6915, stopped out" and "nice win on the eval" tell
+ * one; "felt tired today", "watching for the sweep", "nice fvg on the 1m" and "silver bullet
+ * window opens at 10" tell none: a market, a setup or a confluence alone is what he saw.
+ */
+export function tellsATrade(data: EntryData): boolean {
+  if (data.kind === 'run') return true
+  if (TRADE_VALUES.some(([field, has]) => has(data) && data.origins[field]?.from !== 'default')) return true
+  if (data.legs.some((leg) => leg.origin?.from !== 'default' || leg.status !== 'taken' || leg.netCents !== null)) return true
+  return data.reader.dismissed.includes(TOOK_IT_KEY) || data.reader.dismissed.includes(ONE_TRADE_KEY) || data.noteIds.length > 0
 }
 
-/** In no money, win-rate or R figure: a setup he did not take, and a trade only said to Q. */
-export function inNoFigure(data: Pick<EntryData, 'said' | 'imported' | 'missed'>): boolean {
-  return data.missed || isSaidOnly(data)
+/**
+ * Said only: a trade from his words alone, that no platform's file has confirmed. Only a broker or
+ * copier import makes a trade, so his words are not a fill, whether he told Q ("Log a trade. Long
+ * MES after the London sweep", types.ts `SaidMark`) or typed it in the journal himself: in the
+ * quick box or the day's box ("long MES 6915, out at 6920", "took 4-5 trades in the hour"), from a
+ * note ("Log as a trade"), with "I took it", or by hand on the trade page. That is an entry whose
+ * words or hand tell a trade he took (`tellsATrade`), or one Q kept as a trade. It stays in the
+ * lists with its words, pictures and tags, and is in no count, money, win-rate or R figure until
+ * an import brings its numbers (`imported`): from then on it is one trade like any other, counted
+ * once. Not one: a setup he did not take (a missed setup), and words with no trade of his in them
+ * ("felt tired today", "nice fvg on the 1m"), which stay what they are: notes. The said mark is
+ * the record of how he told Q, not the rule: the rule is worked out every time from what the entry
+ * holds, and nothing is stored for it, so a journal opened by 0.8.1 reads as it always did.
+ */
+export function isSaidOnly(data: EntryData): boolean {
+  if (data.imported || data.missed || !isTradeLike(data)) return false
+  return !!data.said || tellsATrade(data)
+}
+
+/** Said only, and typed by him in the journal rather than told to Q (no said mark): "long MES 6915, out at 6920" in the quick box. */
+export function isTypedSaidOnly(data: EntryData): boolean {
+  return !data.said && isSaidOnly(data)
+}
+
+/**
+ * In no money, win-rate or R figure, and in no count of trades: anything no platform's file
+ * brought (a trade he only typed or told Q, and words with no trade in them), and a setup he did
+ * not take. Only an import makes a trade.
+ */
+export function inNoFigure(data: Pick<EntryData, 'imported' | 'missed'>): boolean {
+  return data.missed || !data.imported
 }
 
 /** |R| at or under this is breakeven when the profile says nothing else (0.10R). */
@@ -60,26 +132,36 @@ export function plannedRR(data: Pick<EntryData, 'entryPrice' | 'stopPrice' | 'st
   return Math.round((Math.abs(data.targetPrice - data.entryPrice) * 100) / stop)
 }
 
-/** R as set by hand; for one trade, points over the stop distance (over an R only read from his words); else an R read. Null without either. */
-export function realizedR(data: Pick<EntryData, 'kind' | 'r' | 'direction' | 'entryPrice' | 'exitPrice' | 'resultPoints' | 'stopPrice' | 'stopDistance'> & { origins?: EntryData['origins'] }): R100 | null {
-  // An R he set by hand stands. One only read from his words ("+2r") yields to the R his In, Out
-  // and stop work out (as an outcome read from words does in outcomeOf), and tells it otherwise.
-  const read = data.r !== null && data.origins?.r?.from === 'words'
-  if (data.r !== null && !read) return data.r
-  if (data.kind !== 'trade') return data.r
-  if (read && (data.direction === null || data.entryPrice === null || data.exitPrice === null)) return data.r
-  const points = pointsOf(data)
-  const stop = stopDistanceOf(data)
-  if (points === null || stop === null) return data.r
-  const r = Math.round((points * 100) / stop)
-  return r === 0 ? 0 : r
-}
-
 /** The money typed or read onto the legs that were taken, added up; null when no leg has any. */
 function typedMoney(data: Pick<EntryData, 'legs'>): Cents | null {
   let sum: Cents | null = null
   for (const leg of data.legs) if (leg.status === 'taken' && leg.netCents !== null) sum = (sum ?? 0) + leg.netCents
   return sum
+}
+
+/** A result one way, and the trade's own numbers the other: "+2r" on a trade 5.5 points down. */
+const against = (value: number, numbers: number | null): boolean => numbers !== null && ((value > 0 && numbers < 0) || (value < 0 && numbers > 0))
+
+/**
+ * R as set by hand; for one trade, points over the stop distance (over an R only read from his
+ * words); else an R read. Null without either. An R only read from his words never stands against
+ * the trade's own numbers, its points or else its money: "+2r" on a trade whose file says out 5.5
+ * points under the In (−$27.50) is no R of it, so it is no win either (`outcomeOf`). A word cannot
+ * make a losing trade a winning one.
+ */
+export function realizedR(data: Pick<EntryData, 'kind' | 'r' | 'direction' | 'entryPrice' | 'exitPrice' | 'resultPoints' | 'stopPrice' | 'stopDistance' | 'legs'> & { origins?: EntryData['origins'] }): R100 | null {
+  // An R he set by hand stands. One only read from his words ("+2r") yields to the R his In, Out
+  // and stop work out (as an outcome read from words does in outcomeOf), and tells it otherwise.
+  const read = data.r !== null && data.origins?.r?.from === 'words'
+  if (data.r !== null && !read) return data.r
+  if (data.kind !== 'trade') return data.r
+  const points = pointsOf(data)
+  const said = read && !against(data.r!, points ?? typedMoney(data)) ? data.r : null
+  if (read && (data.direction === null || data.entryPrice === null || data.exitPrice === null)) return said
+  const stop = stopDistanceOf(data)
+  if (points === null || stop === null) return said
+  const r = Math.round((points * 100) / stop)
+  return r === 0 ? 0 : r
 }
 
 const signOutcome = (value: number): Outcome => (value > 0 ? 'win' : value < 0 ? 'loss' : 'breakeven')
@@ -113,11 +195,22 @@ export type Mark = 'up' | 'down' | 'flat' | 'none'
 /**
  * The candle drawn for an entry: up, down, a dash, or an outline when it has no result. One trade
  * follows its outcome; a run follows the sign of its money, else of its typed R. Something he
- * watched and did not take has no result of his own, and neither has a trade only said to Q.
+ * watched and did not take has no result of his own, and neither has anything no file brought (a
+ * trade he only typed or told Q, and words with no trade in them).
  */
 export function markOf(entry: Entry | EntryData, band: R100 = DEFAULT_BREAKEVEN_BAND_R100): Mark {
   const data = 'data' in entry ? entry.data : entry
-  if (inNoFigure(data) || !isTradeLike(data)) return 'none'
+  return inNoFigure(data) ? 'none' : toldMark(data, band)
+}
+
+/**
+ * How the entry itself tells it ended, counted or not: `markOf` before it asks whether a file
+ * brought it. A trade only said has its result in his words all the same ("long mes off the asia
+ * low, hit my target" is up), which is what a picture that comes after it shows (actions.ts
+ * `roleOnArrival`); it is in no figure, so no candle is drawn for it.
+ */
+export function toldMark(data: EntryData, band: R100 = DEFAULT_BREAKEVEN_BAND_R100): Mark {
+  if (!isTradeLike(data)) return 'none'
   if (data.kind === 'run') {
     const value = typedMoney(data) ?? data.r
     return value === null ? 'none' : value > 0 ? 'up' : value < 0 ? 'down' : 'flat'
@@ -225,7 +318,7 @@ export interface EntryNet {
   accountResults: number
 }
 
-/** An entry's money over the legs in scope. Something he did not take has none, and a trade only said to Q has none yet. */
+/** An entry's money over the legs in scope. Something he did not take has none, and a trade no file brought (one he only typed or told Q) has none yet. */
 export function entryNet(data: EntryData, scope: Scope, config: Pick<JournalConfig, 'accounts' | 'groups'>): EntryNet {
   const net: EntryNet = { cents: 0, known: false, partial: false, beforeFees: false, accountResults: 0 }
   if (inNoFigure(data)) return net

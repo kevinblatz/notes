@@ -26,6 +26,8 @@ export interface UpgradeContext {
   missingPictures: () => number
   /** Trades marked said only again at this start, after an older version saved them without the mark (store/db.ts restoreSaidMarks). */
   remarked: number
+  /** At the first start with the rule that a typed trade is said only: how many he typed with no file behind them (store/db.ts noticeTypedSaid); 0 after. */
+  typedSaid: number
 }
 
 export function installUpgrade(windows: Pick<WindowManager, 'window' | 'isTrustedFrameUrl'>, context: UpgradeContext): void {
@@ -60,7 +62,8 @@ export function installUpgrade(windows: Pick<WindowManager, 'window' | 'isTruste
     atStart: context.report.atStart,
     restore: restoreReport(),
     cloudKept: cloudKept(context.profile, context.cloudAllowed()),
-    remarked: context.remarked
+    remarked: context.remarked,
+    typedSaid: context.typedSaid
   }))
 
   handle(UPGRADE_CHANNEL.restore, async (payload): Promise<UpgradeResult> => {

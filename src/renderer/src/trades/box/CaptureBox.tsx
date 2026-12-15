@@ -12,7 +12,12 @@
  *            and what they plainly say goes in as one undo step. Nothing of that is shown here:
  *            the box empties and answers with ONE line, "Saved to today · Open the day · Undo"
  *            (when his words name another day, that day: "Saved to Wed Nov 25"). The trade and
- *            its facts are on the day page.
+ *            its facts are on the day page. A line that made a trade ("long MES 6915, out at
+ *            6920") is his words, not a fill: the line says "Saved: said only until your copier
+ *            file confirms it" (math.ts `isSaidOnly`), and the import gives it the fill's numbers.
+ *            Once that day's file is in, no import fills it: the line says to open it and choose
+ *            Link; a run ("took 4-5 trades") says the file's trades are the ones counted
+ *            (said/model.ts `saidWait`).
  *            Words of a setup he saw and did not take ("missed the short off the eqh sweep, didnt
  *            take it", "sat out the london long") are kept as that, never as a trade (there is no
  *            "Not sure" row here to ask in: box/reading.ts planQuickReading), and the line says so:
@@ -32,6 +37,7 @@
 import '../../styles/trades-box.css'
 import { Check, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { isSaidOnly } from '@shared/trades/math'
 import type { DayKey, EntryData } from '@shared/trades/types'
 import { SpellTextArea } from '../../components/SpellInput'
 import { api } from '../../lib/api'
@@ -43,6 +49,7 @@ import { addShots, draftText, openDay, setBoxBusy, setBoxReceipt, setDraftText, 
 import { day as dayText } from '../format'
 import { useEntry, useToday } from '../select'
 import { entryById, getTrades, useTrades } from '../store'
+import { saidWait, savedSaidLine } from '../said/model'
 import { ShotImage } from '../ui/ShotImage'
 import { filledLabel, planQuickReading, takenAndRead } from './reading'
 
@@ -88,6 +95,7 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   const loaded = useTrades((s) => s.loaded)
   const draft = useTrades((s) => s.draft)
   const entries = useTrades((s) => s.entries)
+  const zone = useTrades((s) => s.config.profile.timeZone)
   const entry = useEntry(saved?.id ?? null)
   const today = useToday()
   const savedRef = useRef(saved)
@@ -310,7 +318,21 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   const onDay = savedDay === today ? null : dayText(savedDay, today)
   // Kept as a setup he did not take: the line says so, and never that a trade was saved.
   const keptMissed = saved !== null && entry !== null && entry.data.missed
-  const status = note ?? (busy && !saved ? 'Saving…' : saved ? (keptMissed ? `Kept as a missed setup${onDay ? ` on ${onDay}` : ''}` : `Saved to ${onDay ?? 'today'}`) : '')
+  // A line that made a trade is his words, not a fill: said only until the copier's file confirms it (math.ts `isSaidOnly`),
+  // or, once that day's file is in, until he links it; a run never counts itself (said/model.ts `saidWait`).
+  const keptSaid = saved !== null && entry !== null && isSaidOnly(entry.data)
+  const saidLine = keptSaid ? savedSaidLine(saidWait(entry.data, Object.values(entries), zone)) : ''
+  const status =
+    note ??
+    (busy && !saved
+      ? 'Saving…'
+      : saved
+        ? keptMissed
+          ? `Kept as a missed setup${onDay ? ` on ${onDay}` : ''}`
+          : keptSaid
+            ? `Saved${onDay ? ` to ${onDay}` : ''}: ${saidLine}`
+            : `Saved to ${onDay ?? 'today'}`
+        : '')
   return (
     <div className={`capture-box is-${variant}${saved ? ' has-saved' : ''}`} data-testid="capture-box" data-variant={variant} data-saved={saved?.id} onPaste={onPaste}>
       <SpellTextArea
@@ -347,7 +369,7 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
       ) : null}
       {/* The one line. Always in the page, so what it comes to say is read out. */}
       <div className={`box-answer${status === '' ? ' is-empty' : ''}`} data-testid="box-answer">
-        <span id="box-status" className={`box-status${note === NOT_SAVED || note === NOT_UNDONE ? ' is-note' : ''}${saved && !note ? ' is-saved' : ''}`} role="status" data-testid="box-status">
+        <span id="box-status" className={`box-status${note === NOT_SAVED || note === NOT_UNDONE ? ' is-note' : ''}${saved && !note ? ' is-saved' : ''}${keptSaid && !note ? ' is-said' : ''}`} role="status" data-testid="box-status">
           {saved && !note ? <Check size={14} strokeWidth={2.4} aria-hidden="true" /> : null}
           {status}
         </span>

@@ -96,14 +96,19 @@ describe('time-of-day stats in Q', () => {
     }
   })
   it('resolves manual entries on their saved NY clock and imported DST dates from UTC', () => {
+    // Typed by hand with no file behind it: said only, in no stat, its day held open on its saved NY clock.
+    const manual = trade('manual', '14:30', 100, { imported: null })
     const entries = [
-      trade('winter', '14:30', 100, { imported: null }),
+      manual,
+      trade('winter', '14:30', 100),
       trade('summer', '2026-07-07T13:30:20Z'),
       trade('outside', '2026-07-07T14:30:00Z')
     ]
     const result = reportEvidence(journal(entries, 'America/New_York'), 'MNQ win rate at 8:30am CT')
     expect(result.matches.map((m) => m.id)).toEqual(['winter', 'summer'])
     expect(ask(entries, 'MNQ stats this week before 10 AM').matches.map((m) => m.id)).toEqual(['winter'])
+    expect(journal([manual], 'America/New_York').runs).toEqual(new Set([manual.data.day]))
+    expect(journal([manual], 'America/New_York').rows).toEqual([])
   })
   it('keeps imported seconds for strict after, handles noon and ranges crossing midnight', () => {
     const rows = [

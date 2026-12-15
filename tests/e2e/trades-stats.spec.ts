@@ -8,7 +8,7 @@
  */
 import type { ElectronApplication, Page } from '@playwright/test'
 import { defaultJournalConfig } from '@shared/trades/defaults'
-import { filterEntries, queryContext, summarize, type QueryContext } from '@shared/trades/query'
+import { filterEntries, isCounted, queryContext, summarize, takenOf, type QueryContext } from '@shared/trades/query'
 import { breakdown, computeOverview, cutBreakdown, cutFilters, processMatrix, type BreakdownRow, type Cut, type Figure } from '@shared/trades/stats'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import { accountsOfDay } from '../../src/renderer/src/trades/day/model'
@@ -17,7 +17,7 @@ import { CUT_LEAD, CUT_LINE, atLeastText, cutName, emptyText } from '../../src/r
 import { cellText, percent, ratio, wholeDollars } from '../../src/renderer/src/trades/stats/figures'
 import { expect, test } from './fixtures'
 import { launch, removeDataDir, setWindowSize, type Launched } from './launch'
-import { FRIDAY, FRIDAY_MORNING, blankEntry, legOf, logRows, noSidewaysScroll, openTrades, scoredTrade, seedJournal, storedConfig, storedLog, type JournalHandle } from './trades-helpers'
+import { FRIDAY, FRIDAY_MORNING, blankEntry, fromFile, legOf, logRows, noSidewaysScroll, openTrades, scoredTrade, seedJournal, storedConfig, storedLog, type JournalHandle } from './trades-helpers'
 import { sampleConfig, sampleEntries } from './trades-seed'
 
 interface Handle extends JournalHandle {
@@ -128,14 +128,18 @@ test('tiers: 9 scored trades show counts only, 10 give an early average and stil
 })
 
 test('every Overview figure equals stats.ts on the same entries; the header says what it rests on', async () => {
-  const { app, page } = await withSample()
+  // One trade his file brought with no money on it yet: the net says it left it out. (The sample's two
+  // entries of only words used to be that; they hold no trade now, and are in no figure and no count.)
+  const { app, page } = await withSample([scoredTrade('short es off the pm high, no money on it yet', 100, null, { day: '2026-11-24', entryMin: 15 * 60 + 5, instrument: 'ES', direction: 'short' })])
   await view(page, 'stats')
   await expect(page.getByTestId('stats-tab-overview')).toHaveAttribute('aria-selected', 'true')
   const { entries, ctx } = await stored(app)
   const overview = computeOverview(entries, ctx)
   const summary = summarize(entries, ctx)
   // In trades and accounts, as he counts them (0.2.0 said entries and account results): a setup he did not take is no trade, and is said after.
-  await expect(page.getByTestId('stats-rests-on')).toHaveText(`${summary.entries - summary.missed - summary.said} trades on ${accountsOfDay(entries, ctx)} accounts · ${summary.missed} not taken, in no figure`)
+  // The sample's two entries of only words hold no trade of any kind: no trade, and counted nowhere (only a file makes a trade).
+  expect([summary.said, summary.wordsOnly]).toEqual([0, 2])
+  await expect(page.getByTestId('stats-rests-on')).toHaveText(`${takenOf(summary)} trades on ${accountsOfDay(entries, ctx)} accounts · ${summary.missed} not taken, in no figure`)
   await expect(tile(page, 'net')).toContainText(money(overview.net.value!)!)
   await expect(tile(page, 'net')).toContainText(`from ${overview.net.n} trades`)
   await expect(tile(page, 'win-rate')).toContainText(percent(overview.winRate.value!))
@@ -168,8 +172,8 @@ test('every Overview figure equals stats.ts on the same entries; the header says
 })
 
 test('a breakdown row, a box of the 2 × 2 (one holding a run) and a day bar each open the Log with that filter and the same count', async () => {
-  // A run with a rule broken that gave money back: it is in Tuition by the sign of its money.
-  const brokeRun = blankEntry({
+  // A run with a rule broken that gave money back, its file's mark on it so it counts: it is in Tuition by the sign of its money.
+  const brokeRun = fromFile(blankEntry({
     kind: 'run',
     day: '2026-11-25',
     loggedAt: Date.UTC(2026, 10, 25, 15, 50),
@@ -181,7 +185,7 @@ test('a breakdown row, a box of the 2 × 2 (one holding a run) and a day bar eac
     legs: [legOf(null, -21000)],
     rules: [{ ruleId: 'did-not-move-stop', text: 'Did not move the stop', answer: 'broken' }],
     rawText: 'scalped the open 4 times, moved my stop on the last one, gave back 210'
-  })
+  }))
   const { app, page } = await withSample([brokeRun])
   const { entries, ctx } = await stored(app)
   await view(page, 'stats')
@@ -364,8 +368,8 @@ test('each new cut has the rows of the pure figures: confluence, confluences tog
       await expect(shown.getByTestId('edge-rate'), `${cut} ${row.key}`).toHaveText(texts.rate)
       await expect(shown.getByTestId('edge-made'), `${cut} ${row.key}`).toHaveText(texts.made)
       await expect(shown.getByTestId('edge-average'), `${cut} ${row.key}`).toHaveText(texts.average)
-      // The same filters applied by hand give the same trades and the same money.
-      const byHand = filterEntries(entries, { ...ctx.config.ui.lens, filters: [...cutFilters(cut, row.key), { dim: 'kind', values: ['missed'], not: true }] }, ctx)
+      // The same filters applied by hand give the same trades and the same money: the trades a file brought (no setup not taken, no note).
+      const byHand = filterEntries(entries, { ...ctx.config.ui.lens, filters: cutFilters(cut, row.key) }, ctx).filter(isCounted)
       expect([byHand.length, summarize(byHand, ctx).net], `${cut} ${row.key}`).toEqual([row.entries, row.net.value ?? 0])
     }
     // Money is the shell's: coloured by its sign.

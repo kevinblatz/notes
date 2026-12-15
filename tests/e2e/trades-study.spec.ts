@@ -17,7 +17,7 @@ import { compareFacts, howItWent, starredOf } from '../../src/renderer/src/trade
 import { expect, test } from './fixtures'
 import { makePng, storedNotes } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched } from './launch'
-import { blankEntry, dayRecord, FRIDAY, FRIDAY_MORNING, legOf, logRows, noSidewaysScroll, openTrades, seedJournal, storedConfig, storedLog, type JournalHandle } from './trades-helpers'
+import { blankEntry, dayRecord, FRIDAY, FRIDAY_MORNING, fromFile, legOf, logRows, noSidewaysScroll, openTrades, seedJournal, storedConfig, storedLog, type JournalHandle } from './trades-helpers'
 import { sampleConfig, sampleEntries } from './trades-seed'
 
 interface Handle extends JournalHandle {
@@ -69,8 +69,9 @@ async function seed(app: ElectronApplication): Promise<{ extraId: string }> {
     { id: randomUUID(), attachmentId: before!, role: 'before', caption: 'the sweep', width: 320, height: 200 },
     { id: randomUUID(), attachmentId: after!, role: 'after', caption: 'where it went', width: 320, height: 200 }
   ]
-  // The oldest entry of all: not looked at yet, one rule answered and one left open, a before and an after picture.
-  const extra: EntryData = blankEntry({
+  // The oldest entry of all: not looked at yet, one rule answered and one left open, a before and an after
+  // picture. His copier's file brought it, so it has a result to hold back and reveal.
+  const extra: EntryData = fromFile(blankEntry({
     day: '2026-10-16',
     loggedAt: Date.UTC(2026, 9, 16, 14, 40),
     entryMin: 9 * 60 + 50,
@@ -85,7 +86,7 @@ async function seed(app: ElectronApplication): Promise<{ extraId: string }> {
     ],
     shots,
     rawText: 'ssl swept before the open and price came back into the 5m fvg. took the long on mes. tp hit for +1.5r. felt calm the whole time'
-  })
+  }))
   const config = await storedConfig(app)
   const ids = await seedJournal(app, [extra, ...sampleEntries()], { ...sampleConfig(), profile: { ...config.profile, name: 'Sam' } })
   return { extraId: ids[0]! }
@@ -680,7 +681,10 @@ test('keyboard only: a door by Tab and Enter, the answers by keys, Space, → on
 
 // ---------------------------------------------------------------- the Starred shelf (DAY.md 5.7)
 
-/** A journal with three starred trades (a win with a picture, a loss without one, one with no result yet), an unstarred one, a starred one in Trash and a day record. */
+/**
+ * A journal with three starred trades (a win with a picture, a loss without one, one with no result yet), an unstarred one, a
+ * starred one in Trash and a day record. His copier's file brought each trade, so each has its result (or none yet) to show.
+ */
 async function withStars(size = { width: 1400, height: 900 }): Promise<Launched & { ids: { win: string; loss: string; open: string; plain: string } }> {
   const ctx = await launch({ size })
   live.push(ctx)
@@ -689,7 +693,7 @@ async function withStars(size = { width: 1400, height: 900 }): Promise<Launched 
   await setNow(app, FRIDAY_MORNING)
   const picture = await app.evaluate((_electron, b64) => (globalThis as unknown as { __tnTest: Handle }).__tnTest.library.importImage({ bytes: new Uint8Array(Buffer.from(b64, 'base64')), name: 'chart.png', width: 640, height: 400, preview: null }).id, makePng(640, 400, [40, 90, 120]).toString('base64'))
   const shot: Shot = { id: 'shot-star', attachmentId: picture, role: 'entry', caption: '', width: 640, height: 400 }
-  const trade = (patch: Partial<EntryData>): EntryData => blankEntry({ instrument: 'MES', contracts: 5, ...patch })
+  const trade = (patch: Partial<EntryData>): EntryData => fromFile(blankEntry({ instrument: 'MES', contracts: 5, ...patch }))
   const [win, loss, open, plain, gone] = await seedJournal(
     app,
     [

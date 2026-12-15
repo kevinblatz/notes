@@ -25,7 +25,7 @@ import {
   usageOf,
   walkLine
 } from '../../../src/renderer/src/trades/entry/tradeview'
-import { contextFor, entry, journal, money, trade } from './fixtures'
+import { contextFor, entry, filed, journal, money, trade } from './fixtures'
 import { blankData } from './harness'
 
 const data = (patch: Partial<EntryData> = {}): EntryData => blankData({ day: '2026-11-27', ...patch })
@@ -224,7 +224,7 @@ describe('a mark on his words', () => {
     trade('l1', -100, -15000, { confluences: [{ id: 'fvg', tf: '1m' }], day: '2026-11-20' }),
     trade('other', 300, 90000, { confluences: [{ id: 'sweep', tf: null }] }),
     entry('missed', { missed: true, confluences: [{ id: 'fvg', tf: null }] }),
-    entry('old', { day: '2026-10-01', confluences: [{ id: 'fvg', tf: null }], r: 100, outcome: 'win', legs: [money(5000)] })
+    filed(entry('old', { day: '2026-10-01', confluences: [{ id: 'fvg', tf: null }], r: 100, outcome: 'win', legs: [money(5000)] }))
   ]
   const ctx = contextFor(entries, config)
   const all: Pick<Lens, 'scope' | 'period'> = { scope: { type: 'all' }, period: { type: 'all' } }
@@ -250,7 +250,7 @@ describe('a mark on his words', () => {
   it('it follows the lens\'s period, and says nothing of money when none of the trades has any', () => {
     const week: Pick<Lens, 'scope' | 'period'> = { scope: { type: 'all' }, period: { type: 'range', from: '2026-11-23', to: '2026-11-27' } }
     expect(markStats({ kind: 'confluence', id: 'fvg' }, entries, week, ctx)).toMatchObject({ trades: 2, wins: 2, losses: 0, netCents: 60000 })
-    const bare = [entry('x', { setup: 'unicorn' })]
+    const bare = [filed(entry('x', { setup: 'unicorn' }))]
     expect(markStats({ kind: 'setup', id: 'unicorn' }, bare, all, contextFor(bare, config))).toMatchObject({ name: 'Unicorn', trades: 1, wins: 0, losses: 0, netCents: null })
   })
 })

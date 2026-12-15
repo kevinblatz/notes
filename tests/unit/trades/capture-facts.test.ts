@@ -5,6 +5,7 @@ import type { Account, EntryData, EntryRule, JournalConfig, Leg } from '@shared/
 import { planReading } from '../../../src/renderer/src/trades/box/reading'
 import { accountsLine, addChoices, factRows, legDots, listIdFor, netArithmetic, netFact, parsePoints, parseR, planLine } from '../../../src/renderer/src/trades/facts/model'
 import { SAMPLE_NOTE } from './corpus'
+import { fileMark } from './fixtures'
 import { speller } from './harness'
 
 const NOW = Date.UTC(2026, 10, 27, 15, 30)
@@ -19,6 +20,12 @@ function counter(): { newId: () => string } {
 function read(rawText: string, cfg: JournalConfig = config): EntryData {
   return planReading({ id: 'entry', data: { ...newEntryData(NOW, cfg, null, counter()), draft: false, rawText } }, cfg, [], speller, counter()).data
 }
+/**
+ * The same entry once his copier's file confirmed it: only an import makes a trade (math.ts
+ * `isSaidOnly`), so its money is in the lines below only then. What his words alone show is in
+ * said-typed.test.ts.
+ */
+const onFile = (data: EntryData): EntryData => ({ ...data, imported: fileMark('entry', data) })
 const leg = (id: string, accountId: string | null, patch: Partial<Leg> = {}): Leg => ({ id, accountId, unnamed: accountId ? null : { count: 3, kind: 'evaluation', firm: null }, contracts: null, instrument: null, status: 'taken', netCents: null, netFrom: null, feesCents: null, ...patch })
 const texts = (data: EntryData, row: string, more: Partial<typeof extras & { ruleChips: boolean }> = {}): string[] => factRows(data, config, { ...extras, ...more }).find((item) => item.id === row)?.facts.map((fact) => fact.text) ?? []
 
@@ -42,7 +49,7 @@ describe('the accounts line', () => {
 })
 
 describe('the rows of one trade', () => {
-  const data = read(SINGLE)
+  const data = onFile(read(SINGLE))
 
   it('draws only the rows that hold something, each chip saying where it came from', () => {
     const rows = factRows(data, config, { ...extras, ruleChips: true })
@@ -82,7 +89,8 @@ describe('the rows of one trade', () => {
   })
 
   it('a worked-out result is dim until he sets one', () => {
-    const bare = read('long es 6100 stop 6090 out 6110')
+    // Once his copier's file confirmed it: a trade only said has no result worked out (said-typed.test.ts).
+    const bare = onFile(read('long es 6100 stop 6090 out 6110'))
     const result = factRows(bare, config, extras).find((row) => row.id === 'result')!.facts
     expect(result.map((fact) => [fact.text, fact.state])).toEqual([
       ['Win', 'dim'],
@@ -92,7 +100,7 @@ describe('the rows of one trade', () => {
 })
 
 describe('a run', () => {
-  const data = read(SAMPLE_NOTE)
+  const data = onFile(read(SAMPLE_NOTE))
 
   it('has no prices: the window, the count and the money', () => {
     const rows = factRows(data, config, extras)
@@ -105,7 +113,7 @@ describe('a run', () => {
 })
 
 describe('the accounts line', () => {
-  const base = newEntryData(NOW, config, null, counter())
+  const base = onFile(newEntryData(NOW, config, null, counter()))
 
   it('counts unnamed accounts in words and splits money that divides', () => {
     const data: EntryData = { ...base, contracts: 2, instrument: 'MES', legs: [leg('l1', null, { netCents: 48000, netFrom: 'typed' })] }

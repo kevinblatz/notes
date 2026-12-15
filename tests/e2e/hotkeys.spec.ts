@@ -902,8 +902,9 @@ test('log a trade (Ctrl+Alt+J) from the chart: the box takes the keyboard, Enter
   await expect(page.locator('.app')).toHaveAttribute('data-tab', 'notes')
   await page.keyboard.type('long es at the open, +1r')
   // The first Enter saves and answers with one line in the panel, the box empty again; Enter on the empty box closes it.
+  // A trade he typed is his words, not a fill: the line says it is said only until his copier's file confirms it.
   await page.keyboard.press('Enter')
-  await expect(page.getByTestId('trade-capture').getByTestId('box-status')).toHaveText('Saved to today')
+  await expect(page.getByTestId('trade-capture').getByTestId('box-status')).toHaveText('Saved: said only until your copier file confirms it')
   await expect(page.getByTestId('trade-capture').getByTestId('receipt')).toHaveCount(0)
   await expect(box).toHaveValue('')
   await expect(box).toBeFocused()

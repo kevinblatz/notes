@@ -1,6 +1,7 @@
 /** The day's trades as marks with their texts, numbered as the day's cards number them. */
 import { useMemo } from 'react'
 import type { ChartFit } from '@shared/trades/chart'
+import { tradeNumbers } from '@shared/trades/query'
 import type { DayKey, Entry } from '@shared/trades/types'
 import { useDayTrades, useQueryContext, useUnit } from '../select'
 import { useTrades } from '../store'
@@ -22,10 +23,13 @@ export function useDayMarks(day: DayKey): DayMark[] {
   const unit = useUnit()
   return useMemo(() => {
     const out: DayMark[] = []
-    trades.forEach((entry, index) => {
+    // Only a trade that counts is drawn, by its number among those (query.ts `tradeNumbers`).
+    const numbers = tradeNumbers(trades)
+    for (const entry of trades) {
       const mark = markOf(entry, zone)
-      if (mark) out.push({ entry, mark, number: index + 1, texts: textsOf(entry, index + 1, ctx, unit) })
-    })
+      const number = numbers.get(entry.id)
+      if (mark && number !== undefined) out.push({ entry, mark, number, texts: textsOf(entry, number, ctx, unit) })
+    }
     return out
   }, [trades, zone, ctx, unit])
 }

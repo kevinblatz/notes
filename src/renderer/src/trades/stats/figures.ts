@@ -94,8 +94,12 @@ export function tally(wins: number, losses: number, breakevens: number): string 
   return `${wins}W ${losses}L${breakevens > 0 ? ` ${breakevens}BE` : ''}`
 }
 
-/** Things he did not take are in no figure, so the Log opened from a figure leaves them out too. */
-export const TAKEN_ONLY: Filter = { dim: 'kind', values: ['missed'], not: true }
+/**
+ * What no figure counts, the Log opened from a figure leaves out too (stats/open.ts): a setup he did
+ * not take, a trade only said (typed, or told to Q), and a note. So the Log lists the entries the
+ * figure counted, the same number of them.
+ */
+export const TAKEN_ONLY: Filter = { dim: 'kind', values: ['missed', 'said', 'note'], not: true }
 
 /**
  * Whether `narrow` lets through only entries `wide` lets through, so `wide` can give way to it:

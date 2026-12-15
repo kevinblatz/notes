@@ -203,6 +203,15 @@ async function main(): Promise<void> {
   } catch {
     // Tried again at the next start: the marks are kept beside the trades until then.
   }
+  // At the first start with the rule that a trade he typed is said only until a file confirms it:
+  // how many he has, said once in the window (store/db.ts noticeTypedSaid). After the marks are
+  // back, so a trade he told Q is not counted as typed.
+  let typedSaid = 0
+  try {
+    typedSaid = lib.db.noticeTypedSaid()
+  } catch {
+    // Counted at the next start instead: nothing was written.
+  }
   try {
     lib.collectGarbage()
   } catch {
@@ -487,7 +496,8 @@ async function main(): Promise<void> {
     restart: () => quit({ restart: true }),
     now,
     missingPictures: () => countMissingPictures(lib),
-    remarked
+    remarked,
+    typedSaid
   })
   const purgeVideoLinks = installTradeVideos(manager, lib)
   const replay = installQReplay(manager, (active) => tray?.setRecording(active))

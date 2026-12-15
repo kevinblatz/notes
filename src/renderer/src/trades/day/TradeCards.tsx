@@ -4,14 +4,18 @@
  * points, the money (coloured), the W / L / flat mark and the star. Under it, when he wrote about
  * the trade: the first lines of his words with the key ideas marked, and its confluences as small
  * chips. "From your words" on a trade the day reader made. A missed trade says so and carries no
- * result, and so does a trade only said to Q ("Said only") until a file confirms it; an old run of several trades is one card with what it has, and offers to be split
- * into its trades (5.3.7).
+ * result, and so does a trade only said ("Said only": typed, or told to Q) until a file confirms
+ * it; the first time a trade he typed shows so, one line says what that means, once in all
+ * (said/SaidOnlyHelp.tsx). An old run of several trades is one card with what it has, and offers
+ * to be split into its trades (5.3.7).
  *
  * The whole card is one button to the trade; the star is its own button beside it. Above the
  * list, when some trades have no words: "5 trades have no notes yet · Go through them".
  */
 import { useMemo, useState, type ReactNode } from 'react'
 import { marksOf } from '@shared/trades/dayreader'
+import { tradeNumbers } from '@shared/trades/query'
+import { isTypedSaidOnly } from '@shared/trades/math'
 import type { DayKey, Entry } from '@shared/trades/types'
 import { announce } from '../../state/actions'
 import { openEntry, openWalk, toggleStar } from '../actions'
@@ -23,6 +27,8 @@ import { Marked } from '../ui/Marked'
 import { ResultMark, resultName } from '../ui/ResultMark'
 import { Side } from '../ui/Side'
 import { Star } from '../ui/Star'
+import { saidTitle } from '../said/model'
+import { SaidOnlyHelp } from '../said/SaidOnlyHelp'
 import { cardOf, runToSplit, splitLine, withoutWords, type TradeCard } from './model'
 import { splitRun, undoSplit } from './writeUp'
 
@@ -34,9 +40,10 @@ function Card({ entry, card, canSplit, onSplit }: { entry: Entry; card: TradeCar
   const size = [card.contracts, card.instrument].filter((part) => part !== null).join(' ')
   const run = card.kind === 'run' ? [card.runCount, card.runTally ? shortTally(card.runTally) : null].filter(Boolean).join(' · ') : null
   const mark = card.saidOnly ? 'said only' : resultName(card.outcome, card.missed)
-  const name = [`Trade ${card.number}`, tradeTitle(entry.data), mark].filter(Boolean).join(', ')
+  // Only a trade that counts goes by a number ("Trade 2"): the day's count and its tells count the same ones.
+  const name = [card.number !== null ? `Trade ${card.number}` : null, tradeTitle(entry.data), mark].filter(Boolean).join(', ')
   return (
-    <li className="tcard result-edge" data-tone={card.tone ?? undefined} data-testid="day-card" data-entry-id={card.id} data-number={card.number}>
+    <li className="tcard result-edge" data-tone={card.tone ?? undefined} data-testid="day-card" data-entry-id={card.id} data-number={card.number ?? undefined}>
       <button type="button" className="tcard-open" onClick={() => openEntry(card.id)} aria-label={`${name}. Open`} data-testid="day-card-open">
         <span className="tcard-n" aria-hidden="true">
           {card.number}
@@ -85,7 +92,7 @@ function Card({ entry, card, canSplit, onSplit }: { entry: Entry; card: TradeCar
                 </span>
               ) : null}
               {card.saidOnly ? (
-                <span className="tcard-from" data-testid="day-card-said-only" title="You told Q. It counts once your Tradesyncer import confirms the fill.">
+                <span className="tcard-from" data-testid="day-card-said-only" title={saidTitle(!!entry.data.said, entry.data.kind === 'run')}>
                   Said only
                 </span>
               ) : null}
@@ -140,8 +147,13 @@ interface SplitAnswer {
 
 export function TradeCards({ day, trades, record }: { day: DayKey; trades: readonly Entry[]; record: Entry | null }) {
   const ctx = useQueryContext()
-  const cards = useMemo(() => trades.map((entry, index) => cardOf(entry, index + 1, ctx, record)), [trades, ctx, record])
+  const cards = useMemo(() => {
+    const numbers = tradeNumbers(trades)
+    return trades.map((entry) => cardOf(entry, numbers.get(entry.id) ?? null, ctx, record))
+  }, [trades, ctx, record])
   const missing = useMemo(() => withoutWords(trades), [trades])
+  // A trade he typed, said only until its file comes in: where he first meets one, it is said once what that means.
+  const typedSaid = useMemo(() => trades.some((entry) => isTypedSaidOnly(entry.data)), [trades])
   const splittable = runToSplit(trades)?.id ?? null
   const [busy, setBusy] = useState(false)
   const [answer, setAnswer] = useState<SplitAnswer | null>(null)
@@ -175,6 +187,7 @@ export function TradeCards({ day, trades, record }: { day: DayKey; trades: reado
           </p>
         ) : null}
       </div>
+      {typedSaid ? <SaidOnlyHelp /> : null}
       {answer ? (
         <p className="dp-answer" role="status" data-testid="day-split-answer">
           <span>{answer.text}</span>

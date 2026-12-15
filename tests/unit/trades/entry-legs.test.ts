@@ -32,7 +32,7 @@ import {
   typedTotal,
   unnamedWords
 } from '../../../src/renderer/src/trades/legs/model'
-import { account, entry, journal } from './fixtures'
+import { account, entry, filed, journal } from './fixtures'
 
 let serial = 0
 const makeId = (): string => `new-${++serial}`
@@ -48,9 +48,9 @@ function config(): JournalConfig {
   }
 }
 
-/** A long MES trade of 16 points (6104 to 6120). */
+/** A long MES trade of 16 points (6104 to 6120), brought by his copier's file so its money counts. */
 function trade(legs: Leg[], patch: Partial<EntryData> = {}): EntryData {
-  return entry('t', { instrument: 'MES', direction: 'long', entryPrice: 610400, exitPrice: 612000, legs, ...patch }).data
+  return filed(entry('t', { instrument: 'MES', direction: 'long', entryPrice: 610400, exitPrice: 612000, legs, ...patch })).data
 }
 
 const nets = (legs: readonly Leg[]): Array<number | null> => legs.map((item) => item.netCents)
@@ -250,6 +250,6 @@ describe('the line at the bottom', () => {
     expect(totalLine(mixed, config(), 'money')).toBe('2 accounts, 3 contracts · +$1.50 · 1 copier missed')
     expect(totalLine(trade([]), config(), 'money')).toBe('No accounts on this entry yet.')
     expect(totalLine(trade([leg('a', 'e1', { status: 'skipped' })]), config(), 'money')).toBe('No account took it · 1 skipped')
-    expect(totalLine(entry('w', { legs: [leg('a', 'e1')] }).data, config(), 'money')).toBe('1 account · no result yet')
+    expect(totalLine(filed(entry('w', { legs: [leg('a', 'e1')] })).data, config(), 'money')).toBe('1 account · no result yet')
   })
 })

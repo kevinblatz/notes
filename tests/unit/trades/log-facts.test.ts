@@ -10,13 +10,13 @@ import { dimensionName } from '../../../src/renderer/src/trades/format'
 import { coverShot, firstWords, rowFacts, rowSaid, tileLine, tradesText } from '../../../src/renderer/src/trades/log/facts'
 import { filterChoices, hasFilterValue, pickedFilters, pickFilterValue, UNTYPED_PER_DIMENSION } from '../../../src/renderer/src/trades/log/filters'
 import { viewName, withoutView, withRenamedView, withRestoredView, withSavedView } from '../../../src/renderer/src/trades/log/views'
-import { contextFor, entry, journal, money, rules, trade } from './fixtures'
+import { contextFor, entry, filed, journal, money, rules, trade } from './fixtures'
 
 describe('row facts', () => {
   const config = journal()
 
   it('the day rebuild: the star, his name for the trade, the size, In and Out, and the colour of how it went', () => {
-    const one = entry('rebuilt', { instrument: 'MES', direction: 'short', contracts: 2, entryPrice: 681_225, exitPrice: 680_400, r: 150, starredAt: 1_700_000_000_000, label: 'the clean sweep', legs: [money(8_250)] })
+    const one = filed(entry('rebuilt', { instrument: 'MES', direction: 'short', contracts: 2, entryPrice: 681_225, exitPrice: 680_400, r: 150, starredAt: 1_700_000_000_000, label: 'the clean sweep', legs: [money(8_250)] }))
     expect(rowFacts(one, contextFor([one], config))).toMatchObject({ starred: true, name: 'the clean sweep', size: '2 MES', priceIn: '6812.25', priceOut: '6804.00', outcome: 'win', tone: 'gain', hasFacts: true })
     const bare = entry('bare', { rawText: 'felt rushed all morning' })
     expect(rowFacts(bare, contextFor([bare], config))).toMatchObject({ starred: false, name: '', size: '', priceIn: '', priceOut: '', outcome: null, tone: null, hasFacts: false })
@@ -25,18 +25,18 @@ describe('row facts', () => {
     expect(rowFacts(entry('m', { instrument: 'NQ' }), contextFor([], config)).size).toBe('NQ')
     expect(rowFacts(entry('run', { kind: 'run', instrument: 'MNQ', tradeCountMin: 4, tradeCountMax: 5, contracts: 1 }), contextFor([], config)).size).toBe('×4–5 MNQ')
     // A loss, a flat one, a trade he did not take (no colour, no mark), and a run told by its money.
-    const loss = entry('loss', { r: -100, legs: [money(-5_000)] })
+    const loss = filed(entry('loss', { r: -100, legs: [money(-5_000)] }))
     expect(rowFacts(loss, contextFor([loss], config))).toMatchObject({ outcome: 'loss', tone: 'loss' })
     const missed = entry('missed', { r: 200, missed: true })
     expect(rowFacts(missed, contextFor([missed], config))).toMatchObject({ outcome: null, tone: null })
-    const run = entry('run2', { kind: 'run', legs: [money(-12_000)] })
+    const run = filed(entry('run2', { kind: 'run', legs: [money(-12_000)] }))
     expect(rowFacts(run, contextFor([run], config))).toMatchObject({ outcome: null, tone: 'loss' })
     // Prices alone make it a trade with facts: its words no longer lie over the row.
     expect(rowFacts(entry('p', { entryPrice: 600_000 }), contextFor([], config)).hasFacts).toBe(true)
   })
 
   it('a trade: market, direction, setup, confluences with their timeframe, plan, R and money', () => {
-    const one = entry('one', {
+    const one = filed(entry('one', {
       instrument: 'MES',
       direction: 'long',
       entryMin: 9 * 60 + 42,
@@ -48,7 +48,7 @@ describe('row facts', () => {
       r: 200,
       legs: [money(16_000, 'acct-eval-1'), money(16_000, 'acct-eval-2'), money(8_000, null, { unnamed: { count: 3, kind: 'evaluation', firm: null } })],
       rawText: '  \n sb long after the sweep\nsecond line'
-    })
+    }))
     const facts = rowFacts(one, contextFor([one], config))
     expect(facts).toMatchObject({
       mark: 'up',
@@ -84,7 +84,7 @@ describe('row facts', () => {
 
   it('200 legs: four dots, the whole count, and every name still said', () => {
     const legs = Array.from({ length: 200 }, (_, index) => money(100, index % 2 === 0 ? 'acct-eval-1' : null))
-    const facts = rowFacts(entry('many', { legs }), contextFor([], config))
+    const facts = rowFacts(filed(entry('many', { legs })), contextFor([], config))
     expect(facts.dots).toHaveLength(4)
     expect(facts.accounts).toBe(200)
     expect(facts.net).toMatchObject({ cents: 20_000, accountResults: 200 })
@@ -101,7 +101,7 @@ describe('row facts', () => {
     expect(tradesText({ kind: 'run', tradeCountMin: null, tradeCountMax: 6 })).toBe('×6')
     expect(tradesText({ kind: 'run', tradeCountMin: null, tradeCountMax: null })).toBe('')
     expect(tradesText({ kind: 'trade', tradeCountMin: 4, tradeCountMax: 5 })).toBe('')
-    const run = entry('run', { kind: 'run', instrument: 'MNQ', tradeCountMin: 4, tradeCountMax: 5, legs: [money(140_000)] })
+    const run = filed(entry('run', { kind: 'run', instrument: 'MNQ', tradeCountMin: 4, tradeCountMax: 5, legs: [money(140_000)] }))
     const facts = rowFacts(run, contextFor([run], config))
     expect(facts).toMatchObject({ run: true, trades: '×4–5', r: null, mark: 'up', hasFacts: true })
     expect(tileLine(facts, false)).toBe('MNQ ×4–5')
@@ -134,7 +134,7 @@ describe('row facts', () => {
   })
 
   it('inside one account’s group the money and the dot are that account’s alone', () => {
-    const both = entry('both', { r: 100, legs: [money(10_000, 'acct-eval-1'), money(-2_500, 'acct-pa-1')] })
+    const both = filed(entry('both', { r: 100, legs: [money(10_000, 'acct-eval-1'), money(-2_500, 'acct-pa-1')] }))
     const ctx = contextFor([both], config)
     expect(rowFacts(both, ctx).net.cents).toBe(7_500)
     const inside = rowFacts(both, groupContext({ account: 'acct-pa-1' }, ctx))
@@ -144,7 +144,7 @@ describe('row facts', () => {
   })
 
   it('accounts outside the lens are not counted or dotted', () => {
-    const both = entry('both', { legs: [money(10_000, 'acct-eval-1'), money(5_000, 'acct-own')] })
+    const both = filed(entry('both', { legs: [money(10_000, 'acct-eval-1'), money(5_000, 'acct-own')] }))
     const facts = rowFacts(both, contextFor([both], config, { type: 'kind', kind: 'personal' }))
     expect(facts.accounts).toBe(1)
     expect(facts.net.cents).toBe(5_000)

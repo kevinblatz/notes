@@ -21,11 +21,11 @@ import type { Cents, ClockMinutes, DayKey, Direction, Entry, EntryData, Hundredt
 
 export interface TradeCard {
   id: string
-  /** Its place in the day, from 1. */
-  number: number
+  /** Its number among the day's trades that count, from 1 (query.ts `tradeNumbers`); null for a trade only said, a setup not taken, a note. */
+  number: number | null
   kind: 'trade' | 'run'
   missed: boolean
-  /** Only said to Q: no file has confirmed it, so it carries no result (math.ts `isSaidOnly`). */
+  /** Only said (typed, or told to Q): no file has confirmed it, so it carries no result (math.ts `isSaidOnly`). */
   saidOnly: boolean
   /** When it started (a run: its window), only when he or a file gave a time. */
   startMin: ClockMinutes | null
@@ -72,7 +72,7 @@ export function madeFromWords(data: Pick<EntryData, 'kind' | 'imported' | 'logge
   return (dayRecord?.data.dayNotes?.writeUps ?? []).some((writeUp) => writeUp.at === data.loggedAt)
 }
 
-export function cardOf(entry: Entry, number: number, ctx: QueryContext, dayRecord: Pick<Entry, 'data'> | null = null): TradeCard {
+export function cardOf(entry: Entry, number: number | null, ctx: QueryContext, dayRecord: Pick<Entry, 'data'> | null = null): TradeCard {
   const data = entry.data
   const kind = data.kind === 'run' ? 'run' : 'trade'
   const net = netOf(entry, ctx)
@@ -94,7 +94,8 @@ export function cardOf(entry: Entry, number: number, ctx: QueryContext, dayRecor
             ? 'loss'
             : 'flat'
         : null
-  const counted = kind === 'run' && (data.winners !== null || data.losers !== null)
+  // A run's winners and losers are its result: none while it is only said ("took 4-5 trades in the hour, 3 winners 1 loser").
+  const counted = kind === 'run' && !isSaidOnly(data) && (data.winners !== null || data.losers !== null)
   return {
     id: entry.id,
     number,
@@ -108,7 +109,7 @@ export function cardOf(entry: Entry, number: number, ctx: QueryContext, dayRecor
     instrument: data.instrument,
     entryPrice: kind === 'run' ? null : data.entryPrice,
     exitPrice: kind === 'run' ? null : data.exitPrice,
-    // A trade only said to Q has no result yet: its points are its result.
+    // A trade only said (typed, or told to Q) has no result yet: its points are its result.
     points: kind === 'run' || isSaidOnly(data) ? null : pointsOf(data),
     cents,
     accounts: cents !== null ? net.accountResults : 0,

@@ -9,7 +9,7 @@ import { summarize } from '@shared/trades/query'
 import { sanitizeEntryData } from '@shared/trades/sanitize'
 import { dayOf, dayToOpen, entriesByCell, hasStar, monthOf, monthSummary, winShare } from '../../../src/renderer/src/trades/calendar/month'
 import { accountFigures, accountsOfDay, answerLine, cardOf, madeFromWords, neighbourDays, runToSplit, splitLine, withoutWords, wordsOnDay } from '../../../src/renderer/src/trades/day/model'
-import { account, contextFor, entry, journal, money, trade } from './fixtures'
+import { account, contextFor, entry, filed as onFile, journal, money, trade } from './fixtures'
 
 const DAY = '2026-11-25'
 
@@ -53,7 +53,7 @@ describe('the month line and a cell', () => {
 
 describe('a trade as its card', () => {
   const config = { ...journal(), accounts: [account('one', { name: 'Eval one' }), account('two', { name: 'Eval two' })] }
-  const filed = entry('t1', {
+  const filed = onFile(entry('t1', {
     day: DAY,
     entryMin: 8 * 60 + 35,
     exitMin: 8 * 60 + 41,
@@ -65,7 +65,7 @@ describe('a trade as its card', () => {
     legs: [money(25_000, 'one'), money(25_000, 'two')],
     confluences: [{ id: 'fvg', tf: null }],
     rawText: 'long off the fvg'
-  })
+  }))
   const ctx = contextFor([filed], config)
 
   it('carries the entry’s own numbers and the money under the lens', () => {
@@ -83,15 +83,15 @@ describe('a trade as its card', () => {
     expect(cardOf(missed, 1, ctx)).toMatchObject({ missed: true, cents: null, outcome: null, tone: null })
   })
   it('a trade with no money known shows none, and is still marked by its outcome', () => {
-    const bare = entry('b', { day: DAY, outcome: 'loss' })
+    const bare = onFile(entry('b', { day: DAY, outcome: 'loss' }))
     expect(cardOf(bare, 1, ctx)).toMatchObject({ cents: null, outcome: 'loss', tone: 'loss' })
     expect(cardOf(entry('w', { day: DAY, rawText: 'slept badly' }), 1, ctx)).toMatchObject({ cents: null, outcome: null, tone: null, words: 'slept badly' })
   })
   it('a run is one card with what it has: its window, its count, its tally and its money', () => {
-    const run = entry('r', { day: DAY, kind: 'run', windowStartMin: 570, windowEndMin: 615, instrument: 'MNQ', tradeCountMin: 4, tradeCountMax: 4, winners: 3, losers: 1, legs: [money(18_000, 'one'), money(-2_000, 'two')], origins: { window: { from: 'words' } } as never })
+    const run = onFile(entry('r', { day: DAY, kind: 'run', windowStartMin: 570, windowEndMin: 615, instrument: 'MNQ', tradeCountMin: 4, tradeCountMax: 4, winners: 3, losers: 1, legs: [money(18_000, 'one'), money(-2_000, 'two')], origins: { window: { from: 'words' } } as never }))
     const card = cardOf(run, 2, ctx)
     expect(card).toMatchObject({ kind: 'run', startMin: 570, endMin: 615, direction: null, entryPrice: null, points: null, runCount: '4 trades', runTally: { wins: 3, losses: 1 }, cents: 16_000, outcome: null, tone: 'gain' })
-    expect(cardOf(entry('r2', { day: DAY, kind: 'run', tradeCountMin: 3, tradeCountMax: 5 }), 1, ctx)).toMatchObject({ runCount: '3 to 5 trades', runTally: null, tone: null })
+    expect(cardOf(onFile(entry('r2', { day: DAY, kind: 'run', tradeCountMin: 3, tradeCountMax: 5 })), 1, ctx)).toMatchObject({ runCount: '3 to 5 trades', runTally: null, tone: null })
   })
   it('a trade the day reader made says so: no file brought it, and it was made as a write-up was placed', () => {
     const record = { data: sanitizeEntryData({ kind: 'day', day: DAY, loggedAt: 1, dayNotes: { morning: '', writeUps: [{ id: 'w', at: 1_700_000_000_000, text: 'first one 8:20 shorted 5' }] } }, 1) }
@@ -106,9 +106,9 @@ describe('a trade as its card', () => {
 
 describe('the day’s accounts', () => {
   const config = { ...journal(), accounts: [account('one', { name: 'Eval one' }), account('two', { name: 'Eval two', kind: 'funded' })] }
-  const a = entry('a', { day: DAY, legs: [money(25_000, 'one'), money(20_000, 'two')] })
-  const b = entry('b', { day: DAY, legs: [money(-5_000, 'one'), money(null as never, 'two')] })
-  const skipped = entry('c', { day: DAY, legs: [money(9_900, 'one', { status: 'skipped' })] })
+  const a = onFile(entry('a', { day: DAY, legs: [money(25_000, 'one'), money(20_000, 'two')] }))
+  const b = onFile(entry('b', { day: DAY, legs: [money(-5_000, 'one'), money(null as never, 'two')] }))
+  const skipped = onFile(entry('c', { day: DAY, legs: [money(9_900, 'one', { status: 'skipped' })] }))
   const missed = entry('d', { day: DAY, missed: true, legs: [money(7_700, 'one')] })
   const all = [a, b, skipped, missed]
   const ctx = contextFor(all, config)
@@ -130,7 +130,7 @@ describe('the day’s accounts', () => {
     expect(accountsOfDay(all, ctx)).toBe(2)
   })
   it('accounts he only counted are listed together, last', () => {
-    const counted = entry('u', { day: DAY, legs: [money(30_000, null, { unnamed: { count: 3, kind: null, firm: null } }), money(1_000, 'one')] })
+    const counted = onFile(entry('u', { day: DAY, legs: [money(30_000, null, { unnamed: { count: 3, kind: null, firm: null } }), money(1_000, 'one')] }))
     const figures = accountFigures([counted], contextFor([counted], config))
     expect(figures.map((figure) => [figure.key, figure.name, figure.cents])).toEqual([
       ['one', 'Eval one', 1_000],

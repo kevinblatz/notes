@@ -9,9 +9,9 @@ import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Library } from '../../src/main/store/library'
-import { inNoFigure } from '@shared/trades/math'
+import { inNoFigure, isSaidOnly } from '@shared/trades/math'
 import { sanitizeEntryData } from '@shared/trades/sanitize'
-import { cloudKeptLine, copyTitle, restoreWarning, startNotice, type UpgradeCopyItem } from '@shared/upgrade'
+import { cloudKeptLine, copyTitle, restoreWarning, startNotice, typedSaidLine, type UpgradeCopyItem } from '@shared/upgrade'
 import {
   backupDirOf,
   cancelRestore,
@@ -858,7 +858,11 @@ describe('trades told to Q keep their said-only mark through a run of 0.8.1', ()
     runOlderVersion(profile, savedBy081, T0 + 2 * DAY)
     const stripped = entryOf(profile)
     expect(stripped.data.said ?? null).toBeNull()
-    expect(inNoFigure(stripped.data)).toBe(false)
+    // Without the mark this version reads it as a trade he typed: no file behind it, so it is in no
+    // figure all the same (the rule is worked out from the entry, never stored). Only the record of
+    // how he told it is missing.
+    expect(isSaidOnly(stripped.data)).toBe(true)
+    expect(inNoFigure(stripped.data)).toBe(true)
 
     // 0.9.0 again: a fresh copy first (it holds the entry as 0.8.1 left it), then the mark goes back before the window loads.
     expect(prepareProfile({ profile, version: '0.9.0', now: T0 + 3 * DAY }).atStart).toMatchObject({ state: 'made', occasion: 'returned' })
@@ -947,6 +951,87 @@ describe('trades told to Q keep their said-only mark through a run of 0.8.1', ()
     const check = new DatabaseSync(join(profile, 'library', 'notes.db'), { readOnly: true })
     expect(check.prepare('SELECT data_json FROM trades WHERE id = ?').get('entry-broken-00043')).toEqual({ data_json: '{ damaged by hand' })
     check.close()
+  })
+})
+
+describe('the first start with the rule that a trade he typed is said only until its file comes in', () => {
+  /** Every entry as stored, to the byte: the notice changes none of them. */
+  const rowsOf = (profile: string): unknown[] => {
+    const raw = new DatabaseSync(join(profile, 'library', 'notes.db'), { readOnly: true })
+    try {
+      return raw.prepare('SELECT id, data_json, revision, updated_at, deleted_at FROM trades ORDER BY id').all()
+    } finally {
+      raw.close()
+    }
+  }
+
+  it('counts, once, the live trades he typed with no file behind them, and changes no entry', () => {
+    const profile = tempDir()
+    // 0.8.1 left: one trade from the file, one typed ("Log a trade. Made-up short MNQ after the
+    // retest", no mark), a setup not taken, a day record and a trade in the Trash.
+    seedProfile(profile, '0.8.1')
+    const before = rowsOf(profile)
+    const library = new Library(join(profile, 'library'))
+    expect(library.db.restoreSaidMarks()).toBe(0)
+    expect(library.db.noticeTypedSaid()).toBe(1)
+    expect(library.db.getSetting('saidTypedNotice')).toMatchObject({ version: 1, count: 1 })
+    // Said once in a journal's life: every later start says nothing.
+    expect(library.db.noticeTypedSaid()).toBe(0)
+    library.close()
+    expect(rowsOf(profile)).toEqual(before)
+    const again = new Library(join(profile, 'library'))
+    expect(again.db.noticeTypedSaid()).toBe(0)
+    again.close()
+    // A run of 0.8.1 leaves the row alone, so going back and forth never says it again.
+    runOlderVersion(profile, () => undefined, T0 + DAY)
+    const back = new Library(join(profile, 'library'))
+    expect(back.db.noticeTypedSaid()).toBe(0)
+    back.close()
+  })
+
+  it('a trade he told Q is never counted as typed: its mark is back first', () => {
+    const profile = tempDir()
+    seedProfile(profile, '0.6.1')
+    const library = new Library(join(profile, 'library'))
+    const told = sanitizeEntryData({ day: '2026-12-11', loggedAt: T0, kind: 'trade', instrument: 'MES', direction: 'long', entryMin: 9 * 60 + 41, rawText: 'Made-up: went long MES at the retest.', said: { at: T0, via: 'voice' } }, T0)
+    library.createEntry({ id: 'entry-told-0000077', data: told })
+    // 0.8.1 saved it without the mark; the row beside the entries still has it.
+    const { said: _dropped, ...rest } = library.db.getEntry('entry-told-0000077')!.data
+    const raw = new DatabaseSync(join(profile, 'library', 'notes.db'))
+    raw.prepare('UPDATE trades SET data_json = ? WHERE id = ?').run(JSON.stringify(rest), 'entry-told-0000077')
+    raw.close()
+    // In start order: the mark goes back, then the typed ones are counted (the seeded 0.6.1 one, only).
+    expect(library.db.restoreSaidMarks()).toBe(1)
+    expect(library.db.noticeTypedSaid()).toBe(1)
+    library.close()
+  })
+
+  it('a new journal is counted too, as none: a trade he types afterwards is said by the quick box, not by this notice', () => {
+    const profile = tempDir()
+    const library = new Library(join(profile, 'library'))
+    library.openJournal('America/Chicago')
+    expect(library.db.noticeTypedSaid()).toBe(0)
+    library.createEntry({ id: 'entry-typed-0000088', data: sanitizeEntryData({ day: '2026-12-11', loggedAt: T0, kind: 'trade', instrument: 'MES', direction: 'long', entryPrice: 691_500, rawText: 'long MES 6915' }, T0) })
+    expect(library.db.noticeTypedSaid()).toBe(0)
+    library.close()
+  })
+
+  it('counts only trades he typed: an observation or a thought is a note, never a trade waiting for a file', () => {
+    const profile = tempDir()
+    const library = new Library(join(profile, 'library'))
+    library.openJournal('America/Chicago')
+    const save = (id: string, data: Record<string, unknown>): void => void library.createEntry({ id, data: sanitizeEntryData({ day: '2026-12-11', loggedAt: T0, kind: 'trade', ...data }, T0) })
+    save('entry-seen-0000001', { rawText: 'nice fvg on the 1m', confluences: [{ id: 'fvg', tf: '1m', origin: { from: 'words', key: 'confluence:fvg' } }] })
+    save('entry-seen-0000002', { rawText: 'silver bullet window opens at 10', setup: 'silver-bullet', origins: { setup: { from: 'words', key: 'setup:silver-bullet' } } })
+    save('entry-mood-0000003', { rawText: 'felt tired today' })
+    save('entry-typed-000004', { rawText: 'short MES 6918 at 9:35', instrument: 'MES', direction: 'short', entryPrice: 691_800, entryMin: 9 * 60 + 35 })
+    expect(library.db.noticeTypedSaid()).toBe(1)
+    library.close()
+  })
+
+  it('says how many in one plain line, with its n', () => {
+    expect(typedSaidLine(12)).toBe('12 trades from your own words have no copier file behind them, so they now count as said only. Only trades from a copier file count: import your files and they count.')
+    expect(typedSaidLine(1)).toBe('1 trade from your own words has no copier file behind it, so it now counts as said only. Only trades from a copier file count: import your files and they count.')
   })
 })
 

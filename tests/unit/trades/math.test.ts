@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { autoAnswers, entryInScope, entryNet, inScope, legAccounts, legNet, legSize, markOf, outcomeOf, planOf, plannedRR, pointsOf, realizedR, splitTotal, stopDistanceOf } from '@shared/trades/math'
-import type { Account, EntryRule, JournalConfig, Scope } from '@shared/trades/types'
+import type { Account, EntryRule, ImportMark, JournalConfig, Scope } from '@shared/trades/types'
 import { blankData, leg } from './harness'
+
+/**
+ * The mark a platform's file leaves on a trade it brought. Only a broker or copier import makes a
+ * trade (math.ts `isSaidOnly`): a trade whose mark or money these tests read carries one, so it
+ * counts as it did when every trade counted. What a trade he only typed gets is in the rule's own
+ * tests below ("said only, and what counts").
+ */
+const FILE: ImportMark = { source: 'tradesyncer', at: 0, contract: 'MESZ6', trades: [{ account: 'Sample-1', key: 'Sample-1|MES|long|1' }], tIn: 0, tOut: 60_000 }
 
 const account = (id: string, patch: Partial<Account> = {}): Account => ({ id, name: id, firm: 'Apex', kind: 'evaluation', sizeCents: null, color: 'blue', archived: false, ...patch })
 
@@ -13,8 +21,8 @@ function configWith(): JournalConfig {
   return config
 }
 
-/** Long MES from 6104.25, stop 6096.25 (8 points), out 6120.25 (16 points, +2R). */
-const longTrade = blankData({ instrument: 'MES', direction: 'long', entryPrice: 610425, stopPrice: 609625, targetPrice: 613025, exitPrice: 612025, contracts: 2 })
+/** Long MES from 6104.25, stop 6096.25 (8 points), out 6120.25 (16 points, +2R), brought by his copier's file. */
+const longTrade = blankData({ instrument: 'MES', direction: 'long', entryPrice: 610425, stopPrice: 609625, targetPrice: 613025, exitPrice: 612025, contracts: 2, imported: FILE })
 
 describe('points and R', () => {
   it('counts points on the trade’s side', () => {
@@ -77,6 +85,25 @@ describe('points and R', () => {
     expect(outcomeOf({ ...said, exitPrice: 609625 })).toBe('loss')
   })
 
+  it('never lets an R read from his words stand against the trade’s own numbers, even with no stop to work one out', () => {
+    const said = { ...longTrade, r: 200, origins: { r: { from: 'words' as const, key: 'r:200' } } }
+    // "+2r", no stop, and an Out under the In: no R, and the points tell how it went.
+    const lost = { ...said, stopPrice: null, exitPrice: longTrade.entryPrice! - 550 }
+    expect(realizedR(lost)).toBeNull()
+    expect(outcomeOf(lost, 10)).toBe('loss')
+    expect(markOf(lost, 10)).toBe('down')
+    // No prices, money the other way ("+2r", the file's −$27.50 on the leg): no R, a loss.
+    const money = blankData({ r: 200, origins: { r: { from: 'words', key: 'r:200' } }, legs: [leg('leg-00001', 'acct-eval-1', { netCents: -2750, netFrom: 'file' })] })
+    expect([realizedR(money), outcomeOf(money, 10)]).toEqual([null, 'loss'])
+    // The same way as the numbers, it stands: "+2r" on a trade 5.5 points up, "-1r" on one down.
+    expect(realizedR({ ...said, stopPrice: null, exitPrice: longTrade.entryPrice! + 550 })).toBe(200)
+    expect(realizedR({ ...lost, r: -100, origins: { r: { from: 'words' as const, key: 'r:-100' } } })).toBe(-100)
+    // Nothing tells how it went but his words: they stand.
+    expect(realizedR({ ...said, stopPrice: null, exitPrice: null })).toBe(200)
+    // Set by hand it stands, as before (a value he chose, not a reading).
+    expect(realizedR({ ...lost, origins: {} })).toBe(200)
+  })
+
   it('has no R without a stop, without an Out, or for a run that did not state one', () => {
     expect(realizedR({ ...longTrade, stopPrice: null })).toBeNull()
     expect(realizedR({ ...longTrade, exitPrice: null })).toBeNull()
@@ -94,7 +121,7 @@ describe('outcome and mark', () => {
   it('an outcome read from his words never goes against the trade\'s own numbers', () => {
     const words = { from: 'words', key: 'outcome:win' } as const
     // "the short worked", with typed money that says it lost: the money wins.
-    const lost = blankData({ outcome: 'win', origins: { outcome: words }, legs: [leg('leg-00001', 'acct-eval-1', { netCents: -40000, netFrom: 'typed' })] })
+    const lost = blankData({ outcome: 'win', origins: { outcome: words }, legs: [leg('leg-00001', 'acct-eval-1', { netCents: -40000, netFrom: 'typed' })], imported: FILE })
     expect(outcomeOf(lost, 10)).toBe('loss')
     expect(markOf(lost, 10)).toBe('down')
     // Points against the word.
@@ -144,7 +171,7 @@ describe('outcome and mark', () => {
   })
 
   it('gives a run no single outcome, and marks it by its money, else its typed R', () => {
-    const run = blankData({ kind: 'run', outcome: 'win', r: -100, legs: [leg('leg-00001', null, { unnamed: { count: 3, kind: 'evaluation', firm: null }, netCents: 140000, netFrom: 'typed' })] })
+    const run = blankData({ kind: 'run', outcome: 'win', r: -100, legs: [leg('leg-00001', null, { unnamed: { count: 3, kind: 'evaluation', firm: null }, netCents: 140000, netFrom: 'typed' })], imported: FILE })
     expect(outcomeOf(run, 10)).toBeNull()
     expect(markOf(run)).toBe('up')
     expect(markOf({ ...run, legs: [] })).toBe('down')
@@ -156,9 +183,9 @@ describe('outcome and mark', () => {
   it('marks a trade by its outcome and takes an entry or its data', () => {
     expect(markOf(longTrade)).toBe('up')
     expect(markOf({ ...longTrade, exitPrice: 609625 })).toBe('down')
-    expect(markOf(blankData({ r: 5 }))).toBe('flat')
-    expect(markOf(blankData({ r: 5 }), 0)).toBe('up')
-    expect(markOf(blankData())).toBe('none')
+    expect(markOf(blankData({ r: 5, imported: FILE }))).toBe('flat')
+    expect(markOf(blankData({ r: 5, imported: FILE }), 0)).toBe('up')
+    expect(markOf(blankData({ imported: FILE }))).toBe('none')
     expect(markOf({ id: 'entry-0001', revision: 1, createdAt: 0, updatedAt: 0, deletedAt: null, data: longTrade })).toBe('up')
     // Watched, not taken: no result of his own.
     expect(markOf({ ...longTrade, missed: true })).toBe('none')

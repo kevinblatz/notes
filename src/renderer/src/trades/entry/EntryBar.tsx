@@ -2,7 +2,9 @@
  * The bar of the trade page (DAY.md 5.4), in the note editor's Back-bar pattern:
  *
  *   ← back            to where he came from (the day, the list)
- *   Trade 3 of 11     its place in its day, with ‹ › (Alt+← and Alt+→ do the same)
+ *   Trade 3 of 11     its number among its day's trades that count, with ‹ › through all of the
+ *                     day's entries (Alt+← and Alt+→ do the same); an entry no figure counts says
+ *                     what it is instead ("Said only", "Not taken", "Note": entry/model.ts `placeInDay`)
  *   Saved             said once, quietly; "Not saved · Try again" when a write failed
  *   ☆                 the star of a trade to come back to (S)
  *   Trash, ⋯          One trade | Several, Didn't take it, Log time…, Go through the day, Move to Trash
@@ -28,7 +30,8 @@ export interface TradeBarProps {
   onBack?: () => void
   /** "Trade" or "Going through the day ·": said before "3 of 11". */
   noun: string
-  position: { index: number; total: number; onPrevious: (() => void) | null; onNext: (() => void) | null } | null
+  /** `label`: said in place of the noun and "3 of 11", for an entry that is no trade of the count ("Said only"). */
+  position: { index: number; total: number; label?: string; onPrevious: (() => void) | null; onNext: (() => void) | null } | null
   /** What ‹ › step through, for their names: "trade". */
   stepName?: string
   end?: ReactNode
@@ -47,8 +50,16 @@ export function TradeBar({ backLabel, onBack = backPage, noun, position, stepNam
             <ChevronLeft size={16} />
           </IconButton>
           <span className="trade-position" aria-live="polite" data-testid="trade-position">
-            <span className="trade-position-noun">{noun} </span>
-            <span className="num">{position.index + 1} of {position.total}</span>
+            {position.label ? (
+              <span className="trade-position-noun">{position.label}</span>
+            ) : (
+              <>
+                <span className="trade-position-noun">{noun} </span>
+                <span className="num">
+                  {position.index + 1} of {position.total}
+                </span>
+              </>
+            )}
           </span>
           <IconButton label={`Next ${stepName}`} hint="Alt+→" disabled={!position.onNext} data-testid="trade-next" onClick={() => position.onNext?.()}>
             <ChevronRight size={16} />

@@ -14,7 +14,8 @@ import { resolve } from 'node:path'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { newAccountsFor, parseFile, planImport } from '@shared/trades/import'
-import { compareWhen, filterEntries, queryContext, summarize, type QueryContext } from '@shared/trades/query'
+import { entryNet, isSaidOnly } from '@shared/trades/math'
+import { compareWhen, filterEntries, queryContext, summarize, tradeNumbers, type QueryContext } from '@shared/trades/query'
 import { isEmptyDay } from '@shared/trades/sanitize'
 import { sameClock } from '@shared/trades/time'
 import type { Entry, EntryData, JournalConfig, Scope } from '@shared/trades/types'
@@ -25,7 +26,7 @@ import { percent } from '../../src/renderer/src/trades/stats/figures'
 import { expect, test } from './fixtures'
 import { copyImageToClipboard, makePng } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched } from './launch'
-import { FRIDAY, FRIDAY_MORNING, blankEntry, legOf, noSidewaysScroll, openCalendar, openPieces, closePieces, scoredTrade, seedJournal, storedConfig, storedDays, storedLog, storedTrash, viewTab, type JournalHandle, type JournalWindow } from './trades-helpers'
+import { FRIDAY, FRIDAY_MORNING, blankEntry, fromFile, legOf, noSidewaysScroll, openCalendar, openPieces, closePieces, scoredTrade, seedJournal, storedConfig, storedDays, storedLog, storedTrash, viewTab, type JournalHandle, type JournalWindow } from './trades-helpers'
 import { sampleConfig, sampleEntries } from './trades-seed'
 
 interface Handle extends JournalHandle {
@@ -133,7 +134,8 @@ const cardFacts = (page: Page) =>
       const text = (id: string): string => element.querySelector(`[data-testid="${id}"]`)?.textContent ?? ''
       return {
         id: (element as HTMLElement).dataset.entryId ?? '',
-        number: Number((element as HTMLElement).dataset.number),
+        // Only a trade that counts goes by a number (query.ts `tradeNumbers`).
+        number: (element as HTMLElement).dataset.number === undefined ? null : Number((element as HTMLElement).dataset.number),
         tone: (element as HTMLElement).dataset.tone ?? null,
         time: text('day-card-time'),
         side: element.querySelector('.side')?.getAttribute('data-side') ?? null,
@@ -151,11 +153,13 @@ const cardFacts = (page: Page) =>
 
 /** A day's cards as the pure model says they should read, from the stored entries. */
 function expectedCards(entries: Entry[], day: string, config: JournalConfig, ctx: QueryContext, record: Entry | null, unit: 'money' | 'r' = 'money') {
-  return ofDay(entries, day, config).map((entry, index) => {
-    const card = cardOf(entry, index + 1, ctx, record)
+  const list = ofDay(entries, day, config)
+  const numbers = tradeNumbers(list)
+  return list.map((entry) => {
+    const card = cardOf(entry, numbers.get(entry.id) ?? null, ctx, record)
     return {
       id: entry.id,
-      number: index + 1,
+      number: card.number,
       tone: card.tone,
       time: card.startMin === null ? '' : card.kind === 'run' && card.endMin !== null ? clockRange(card.startMin, card.endMin) : clock(card.startMin),
       side: card.direction,
@@ -280,8 +284,11 @@ test('the November grid under two lenses: every cell, week and the month’s lin
   // Every account, in dollars.
   await check('money')
   const { entries, ctx } = await stored(app)
-  // The 11th holds only a setup he saw and did not take: an observation, never a trade.
+  // The 11th holds only a setup he saw and did not take: an observation, never a trade. His words alone on
+  // the 13th and the 20th ("didnt trade today") hold no trade of any kind: counted nowhere, so the 20th
+  // counts its one trade from the file.
   await expect(cell(page, '2026-11-11').getByTestId('calendar-day-counts')).toHaveText('1 not taken')
+  await expect(cell(page, '2026-11-20').getByTestId('calendar-day-counts')).toHaveText('1 trade1 W 0 L')
   await expect(page.getByTestId('calendar-month-facts')).toHaveText(/^\d+ trades · \d+% won · 1 not taken$/)
   // The same nets straight from summarize, by the entries' own days.
   const wednesday = entries.filter((entry) => entry.data.day === '2026-11-25')
@@ -519,20 +526,27 @@ test('a write-up typed into the box over the file’s day: words stored on the r
     expect(made.data.imported ?? null).toBeNull()
     expect(made.data.rawText).toContain('chased it')
     expect(made.data.legs).toHaveLength(4)
+    // Made from his words alone, it is said only. What they come to (3.5 points against him on 5 contracts on 4
+    // accounts, −$350) is kept on it for when a file confirms it.
+    expect(isSaidOnly(made.data)).toBe(true)
+    expect(entryNet(fromFile(made.data), { type: 'all' }, now.config).cents).toBe(-35_000)
     // The day's own record: the write-up whole, and the words that belong to no trade.
     const records = await storedDays(app)
     expect(records).toHaveLength(1)
     expect(records[0]!.data.day).toBe(WEDNESDAY)
     expect(records[0]!.data.dayNotes?.writeUps.map((writeUp) => writeUp.text)).toEqual([WRITE_UP])
     expect(records[0]!.data.rawText).toBe('slept bad and came in tired.')
-    // Shown: nine cards in time order, the made one first and saying so; the day's money with it (3.5 points against him on 5 contracts on 4 accounts).
+    // Shown: nine cards in time order, the made one first and saying so. Made from his words alone, it is said only
+    // until a file confirms it: no points, no money, no mark, and the day's money and counts are the file's trades alone.
     await expect(day.getByTestId('day-card')).toHaveCount(9)
     expect(await cardFacts(page)).toEqual(expectedCards(now.entries, WEDNESDAY, now.config, now.ctx, records[0]!))
     const cards = await cardFacts(page)
     expect(cards.map((card) => card.fromWords)).toEqual([true, false, false, false, false, false, false, false, false])
-    expect(cards[0]).toMatchObject({ time: '8:20', side: 'short', size: '5 MES', prices: '6890.00 → 6893.50', points: '−3.5 pts', figure: '−$350', mark: 'loss' })
-    await expect(day.getByTestId('day-figure')).toHaveText('+$667.50 before fees')
-    await expect(day.getByTestId('day-counts')).toHaveText('9 trades · 4 wins · 4 losses · 1 flat')
+    expect(cards[0]).toMatchObject({ time: '8:20', side: 'short', size: '5 MES', prices: '6890.00 → 6893.50', points: '', figure: '', tone: null })
+    await expect(day.getByTestId('day-card').first().getByTestId('day-card-said-only')).toHaveText('Said only')
+    await expect(day.getByTestId('day-card-said-only')).toHaveCount(1)
+    await expect(day.getByTestId('day-figure')).toHaveText('+$1,017.50 before fees')
+    await expect(day.getByTestId('day-counts')).toHaveText('8 trades · 4 wins · 3 losses · 1 flat · 1 said only')
     await expect(day.getByTestId('day-nudge')).toHaveCount(0)
     // The box is his again, empty, and asks for more in one line.
     await expect(box(page)).toHaveValue('')
@@ -592,11 +606,11 @@ test('a write-up typed into the box over the file’s day: words stored on the r
   await about.getByTestId('day-typed-item').locator('summary').click()
   await expect(about.getByTestId('day-typed-item').locator('.dp-typed-text')).toHaveText(WRITE_UP)
   expect((await storedDays(app))[0]!.data.dayNotes?.writeUps[0]!.text).toBe(WRITE_UP)
-  // Never a trade: the list and the counts hold nine.
+  // Never a trade: the list holds nine, the counts the file's eight (the one made from his words is said only).
   expect(await storedLog(app)).toHaveLength(9)
   await page.keyboard.press('Escape')
-  await expect(cell(page, WEDNESDAY).getByTestId('calendar-day-counts')).toContainText('9 trades')
-  await expect(cell(page, WEDNESDAY).getByTestId('calendar-day-figure')).toHaveText('+$667.50')
+  await expect(cell(page, WEDNESDAY).getByTestId('calendar-day-counts')).toContainText('8 trades')
+  await expect(cell(page, WEDNESDAY).getByTestId('calendar-day-figure')).toHaveText('+$1,017.50')
 
   // Taken back from the calendar, with the day's page closed (Ctrl+Z twice: the edit of the day's words, then the placing):
   // his words are not lost to the Undo, they wait in the day's box.
@@ -748,7 +762,8 @@ test('the star on a card is stored and shown on the calendar; morning pictures a
 
 test('an old run with words is split into its trades: the run in the Trash, its words on the day, one Undo and one Ctrl+Z', async () => {
   const words = 'scalped the open on mnq. first one 9:40 shorted 2 at 21640.00 covered at 21630.00. then 9:55 long 2 at 21620.00 sold 21635.00 at 10:05. ended +180 on the eval'
-  const run = blankEntry({ kind: 'run', day: FRIDAY, windowStartMin: 9 * 60 + 30, windowEndMin: 10 * 60 + 15, instrument: 'MNQ', tradeCountMin: 2, tradeCountMax: 2, winners: 2, losers: 0, legs: [legOf('acct-apex-e1', 18_000, { contracts: 2 })], rawText: words })
+  // Its money counted as a trade from a file's would (a run he only typed is said only: tests/unit/trades/said-typed.test.ts).
+  const run = fromFile(blankEntry({ kind: 'run', day: FRIDAY, windowStartMin: 9 * 60 + 30, windowEndMin: 10 * 60 + 15, instrument: 'MNQ', tradeCountMin: 2, tradeCountMax: 2, winners: 2, losers: 0, legs: [legOf('acct-apex-e1', 18_000, { contracts: 2 })], rawText: words }))
   // A run that says too little to be split.
   const vague = blankEntry({ kind: 'run', day: '2026-11-25', instrument: 'ES', legs: [legOf('acct-apex-e1', -8_000)], rawText: 'took 3 trades in the am. first two were losers. third one i flipped long and it paid' })
   const { app, page } = await start([run, vague], sampleConfig())

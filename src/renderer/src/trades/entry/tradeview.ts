@@ -11,7 +11,7 @@
  *   the walk        going through a day: what was done, said in one line
  */
 import { INSTRUMENTS, type InstrumentKey } from '@shared/risk'
-import { filterEntries, hasTradeFacts, realStartMin, summarize, type QueryContext, type Summary } from '@shared/trades/query'
+import { filterEntries, hasTradeFacts, realStartMin, summarize, takenOf, type QueryContext, type Summary } from '@shared/trades/query'
 import { setByHand } from '@shared/trades/reader/apply'
 import { sessionOf, windowsAt } from '@shared/trades/time'
 import type { Dimension, Entry, EntryData, Filter, JournalConfig, Lens, ListItem, Origin, ScalarField } from '@shared/trades/types'
@@ -280,7 +280,7 @@ export function markStats(mark: Pick<TextMark, 'kind' | 'id'>, entries: readonly
   return {
     name: nameOf(ctx.config[list], mark.id!),
     filter,
-    trades: summary.entries - summary.missed - summary.said,
+    trades: takenOf(summary),
     wins: summary.wins,
     losses: summary.losses,
     netCents: summary.netEntries > 0 ? summary.net : null,

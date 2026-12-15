@@ -9,7 +9,7 @@ import { readEntry } from '@shared/trades/reader/read'
 import { similarity } from '@shared/trades/similar'
 import type { EntryData, Shot, ShotRole } from '@shared/trades/types'
 import { captionsBeforeReveal, compareFacts, contextOf, doorsOf, howItWent, pairedPictures, picturesOf, sentencesIn, shelfCover, starredOf, titleOf, unansweredRules, wordsOf } from '../../../src/renderer/src/trades/study/model'
-import { entry, journal, LOGGED, money, NY, rules, TODAY } from './fixtures'
+import { entry, filed, journal, LOGGED, money, NY, rules, TODAY } from './fixtures'
 
 const shot = (id: string, role: ShotRole): Shot => ({ id, attachmentId: `att-${id}`, role, caption: '', width: null, height: null })
 const review = (patch: Partial<EntryData['review']> = {}): EntryData['review'] => ({ lookedAt: null, takeAgain: null, model: false, lesson: '', ...patch })
@@ -148,7 +148,7 @@ describe('what the player shows before the reveal', () => {
 describe('how it went', () => {
   const config = journal()
   it('gives money with R beside it, or R alone when dollars are hidden, and the plan in ordinary words', () => {
-    const data = entry('w', { r: 200, legs: [money(48000)], rules: rules('followed', 'followed', 'broken', null) }).data
+    const data = filed(entry('w', { r: 200, legs: [money(48000)], rules: rules('followed', 'followed', 'broken', null) })).data
     const money$ = howItWent(data, config, { type: 'all' }, 'money')
     expect(money$).toMatchObject({ mark: 'up', figure: '+$480', r: '+2R', plan: 'plan 2 of 3' })
     const inR = howItWent(data, config, { type: 'all' }, 'r')

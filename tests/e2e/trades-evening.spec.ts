@@ -4,9 +4,10 @@
  * day's trades; the computer is in Chicago. He opens the day, answers the clock question, splits
  * the entry into its trades and drops the copier's file (tests/fixtures/tradesyncer/
  * day-four-accounts.csv, its README has the trades): the day ends with exactly the file's trades
- * plus the ones the file does not hold, on exactly four accounts, every card's money the README's,
- * his words on each trade, the day's line the sum. The same file again changes nothing, and
- * importing first then splitting ends the same.
+ * plus the ones the file does not hold, on exactly four accounts, every file trade's card with the
+ * README's money, his words on each trade, the day's line the file's sum. The two the file does
+ * not hold are his words alone: said only, in no figure, until a file confirms them. The same
+ * file again changes nothing, and importing first then splitting ends the same.
  *
  * Every account, price and sentence here is made up.
  */
@@ -14,11 +15,12 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { defaultJournalConfig } from '@shared/trades/defaults'
+import { entryNet, isSaidOnly } from '@shared/trades/math'
 import type { Account, Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import { money } from '../../src/renderer/src/trades/format'
 import { expect, test } from './fixtures'
 import { launch, removeDataDir, type Launched } from './launch'
-import { blankEntry, legOf, openCalendar, seedJournal, storedConfig, storedLog, storedTrash, type JournalHandle } from './trades-helpers'
+import { blankEntry, fromFile, legOf, openCalendar, seedJournal, storedConfig, storedLog, storedTrash, type JournalHandle } from './trades-helpers'
 
 interface Handle extends JournalHandle {
   setNow: (ms: number) => void
@@ -62,7 +64,8 @@ const TRUTH: Array<{ time: string; file: boolean; cents: number; words: string }
   { time: '9:39', file: true, cents: -6_250 * 4, words: 'short 6914.25 at 9:39' },
   { time: '9:50', file: true, cents: 8_750 * 4, words: 'last one short 7' }
 ]
-const DAY_CENTS = TRUTH.reduce((sum, trade) => sum + trade.cents, 0)
+/** The day's line: the file's trades alone. The two made from his words are said only, in no figure. */
+const DAY_CENTS = TRUTH.filter((trade) => trade.file).reduce((sum, trade) => sum + trade.cents, 0)
 
 const live: Launched[] = []
 test.afterEach(async () => {
@@ -160,21 +163,29 @@ async function theDay(app: ElectronApplication, page: Page): Promise<unknown> {
     expect(!!trade.data.imported, label).toBe(truth.file)
     expect(trade.data.rawText, label).toContain(truth.words)
     expect(trade.data.legs.filter((leg) => leg.status === 'taken').map((leg) => platformOf(leg.accountId)).sort(), label).toEqual(PLATFORM)
+    // Only the file makes a trade: one the file does not hold is said only. What his words work out to is kept
+    // on it all the same (the README's money), for the day a file confirms it.
+    expect(isSaidOnly(trade.data), label).toBe(!truth.file)
+    if (!truth.file) expect(entryNet(fromFile(trade.data), { type: 'all' }, config).cents, label).toBe(truth.cents)
   }
   // His opening words went to the day, not onto the first trade.
   expect(trades[0]!.data.rawText).not.toContain('bias')
 
-  // Shown: one card per trade with the README's money, his words on each, the day's line the sum.
+  // Shown: one card per trade, his words on each; the file's trades with the README's money, the two made
+  // from his words said only and with no figure; the day's line the file's sum.
   const day = dayPage(page)
   const cards = day.getByTestId('day-card')
   await expect(cards).toHaveCount(TRUTH.length)
   for (const [index, truth] of TRUTH.entries()) {
     const card = cards.nth(index)
     await expect(card.getByTestId('day-card-time')).toHaveText(truth.time)
-    await expect(card.getByTestId('day-card-figure')).toHaveText(money(truth.cents)!)
+    if (truth.file) await expect(card.getByTestId('day-card-figure')).toHaveText(money(truth.cents)!)
+    else await expect(card.getByTestId('day-card-figure')).toHaveCount(0)
+    await expect(card.getByTestId('day-card-said-only')).toHaveCount(truth.file ? 0 : 1)
     await expect(card.getByTestId('day-card-words')).toContainText(truth.words.slice(0, 12))
   }
   await expect(day.getByTestId('day-card-from-words')).toHaveCount(2)
+  await expect(day.getByTestId('day-counts')).toContainText('2 said only')
   // The file has no fees.
   await expect(day.getByTestId('day-figure')).toHaveText(`${money(DAY_CENTS)!} before fees`)
   await expect(day.getByTestId('day-accounts')).toHaveText('on 4 accounts')

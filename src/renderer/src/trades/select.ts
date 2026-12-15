@@ -23,14 +23,14 @@
  *   useDayRecord(day)       the day's own record (his words about the day, its pictures, its notes), or null
  *   useDayTrades(day)       that day's entries (trades and runs, never a draft or a day record) in time order,
  *                           whatever the lens: the day page's cards and "Trade 3 of 11" count the same list
- *   useTradeNumber(id)      an entry's 1-based place in its day, or null
+ *   useTradeNumber(id)      a trade's 1-based number among its day's trades that count, or null
  *   useClockQuestion()      { journal, computer } (two IANA zones) while the journal's clock has not been
  *                           compared with a computer on another clock; null otherwise
  *   useShowRules()          profile.trackRules === true: the plan is shown nowhere otherwise
  *
  * The same answers without a hook, for actions: the functions taking a TradesState.
  */
-import { compareWhen, facetCounts, filterEntries, groupEntries, isLive, queryContext, searchEntries, sortEntries, summarize, type Facet, type Grouping, type QueryContext, type Summary } from '@shared/trades/query'
+import { compareWhen, facetCounts, filterEntries, groupEntries, isLive, queryContext, searchEntries, sortEntries, summarize, tradeNumbers, type Facet, type Grouping, type QueryContext, type Summary } from '@shared/trades/query'
 import { findLookAlikes, type LookAlike } from '@shared/trades/similar'
 import { computerZone, sameClock, tradingDayAt } from '@shared/trades/time'
 import type { Arrangement, DayKey, Dimension, Entry, JournalConfig, Lens, SortKey } from '@shared/trades/types'
@@ -197,7 +197,7 @@ export function dayRecordOf(day: DayKey, state: TradesState = getTrades()): Entr
 
 const NO_TRADES: Entry[] = []
 
-/** Every entry by its day, each day in time order (the Log's "when"), and each entry's place in its day. */
+/** Every entry by its day, each day in time order (the Log's "when"), and each trade's number in its day (query.ts `tradeNumbers`). */
 const dayIndex = memo((entries: Entry[], zone: string): { byDay: Map<DayKey, Entry[]>; numbers: Map<string, number> } => {
   const byDay = new Map<DayKey, Entry[]>()
   for (const entry of entries) {
@@ -209,7 +209,7 @@ const dayIndex = memo((entries: Entry[], zone: string): { byDay: Map<DayKey, Ent
   const numbers = new Map<string, number>()
   for (const list of byDay.values()) {
     list.sort((a, b) => compareWhen(a, b, zone))
-    list.forEach((entry, index) => numbers.set(entry.id, index + 1))
+    for (const [id, number] of tradeNumbers(list)) numbers.set(id, number)
   }
   return { byDay, numbers }
 })
@@ -223,7 +223,7 @@ export function dayTradesOf(day: DayKey, state: TradesState = getTrades()): Entr
   return dayIndex(allEntries(state), state.config.profile.timeZone).byDay.get(day) ?? NO_TRADES
 }
 
-/** An entry's place in its day, from 1 ("Trade 3 of 11"); null for anything that is not one of the day's entries. */
+/** A trade's number in its day, from 1 ("Trade 3 of 11"), among the trades that count; null for anything else (a trade only said, a setup not taken, a note, a draft). */
 export function tradeNumberOf(id: string, state: TradesState = getTrades()): number | null {
   return dayIndex(allEntries(state), state.config.profile.timeZone).numbers.get(id) ?? null
 }

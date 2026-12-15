@@ -168,6 +168,15 @@ puts each one back the next time it starts, before the window opens: the trade i
 again until your file confirms it, and a short line says how many. A trade whose fill a file
 brought in 0.8.1 gets its mark back too, as the record that you told Q first, and stays counted.
 
+**Trades you typed count once their file is in.** From 0.9.0, a trade from your own words with no
+copier file behind it is **said only**, like one you told Q, so your totals, win rate and R drop to
+what your imports show. The first time 0.9.0 starts, one line says how many ("12 trades from your
+own words have no copier file behind them, so they now count as said only. Only trades from a
+copier file count: import your files and they count."), once, with its X to close it. A thought
+or a market observation ("nice fvg on the 1m") is not a trade and is not in that number. Nothing in
+your journal is changed for it: the rule is worked out from each trade every time, so 0.8.1 still
+reads your trades as it always did.
+
 When you install 0.9.0 again after 0.8.1 has run, it sees that 0.8.1 used your notes (0.9.0
 writes its name into the notes each time it starts, and 0.8.1 drops it when it starts) and makes
 a fresh copy first, listed as "another version → 0.9.0". That works however 0.9.0 last ended: a
@@ -565,12 +574,33 @@ them, and what they made. Search, **Filter**, table or pictures, and **⋯** for
 and CSV export.
 
 **The quick box** (**Ctrl + Alt + J** from the chart) is for a thought while trading: type it and
-press **Enter**. It is saved to today ("Saved to today · Open the day"); when the day's file comes
-in, the trade it belongs to gets its numbers and keeps your words. A setup you saw and did not
+press **Enter**. It is saved to today ("Saved to today · Open the day"); a line that makes a trade
+says "Saved: said only until your copier file confirms it". When the day's file comes in, the trade
+it belongs to gets its numbers and keeps your words. Once that day's file is in, no import fills a
+line you type about it, so the line says "Saved: said only. Your file for that day is in: open it
+and choose Link"; a run ("took 2 longs both stopped") says the file's trades for those minutes are
+the ones counted. A setup you saw and did not
 take ("missed the short off the eqh sweep, didnt take it", "sat out the london long") is kept as
 a missed setup, never as a trade, and no trade in the file is given to it: the line says "Kept as
 a missed setup", and **I took it** makes it a trade after all. Words like "missed my alarm" stay
 an ordinary thought.
+
+**Said only until its file comes in.** Only a broker or copier import makes a trade. A trade you
+type yourself (in the quick box, the day's box, a note's **Log as a trade**, **I took it**, or by
+hand on a trade's page) is **said only**, exactly like one you tell Q: it shows with its words and
+pictures and the tag **Said only**, the day and the list count it apart ("2 trades · 1 said only"),
+and it is in no total, win rate, R, Stats figure or drill-down until your file confirms it, with no
+money, points or R worked out for it on its page or in the export. Import the day's file and it
+gets the fill's numbers and counts, once; when the file was in first, **Link** on its page puts
+your words on the file's trade. What makes words a trade is something only a trade you took has:
+a side, a price, a time, a result, a size, an account, a count of trades, or your say-so (**I took
+it**, **One trade**, **Log as a trade**). A market, a setup or a confluence alone is what you saw
+("nice fvg on the 1m", "silver bullet window opens at 10"): it stays a note, and so do words with
+no trade in them ("felt tired today"); notes are in no figure and no count. A run you typed ("took
+4-5 trades in the hour") stays said only: the file's trades of those minutes are the ones counted.
+"Trade 2 of 3" on a trade's page counts only the trades that count; an entry that is not one says
+what it is ("Said only", "Not taken", "Note"). An R from your words never turns the file's loss into
+a win: "+2r" on a trade your file closed 5.5 points down counts as a loss with no R.
 
 **Study** shows your **Starred** trades on top, each on its own, so the ones you want to see again
 are one click away. Below, Study replays trades one at a time: the day's chart cut at the entry

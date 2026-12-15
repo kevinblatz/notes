@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import { tOf, tradeBoxes, viewOf, xOf, type ChartFit, type TradeMark } from '@shared/trades/chart'
 import { defaultJournalConfig } from '@shared/trades/defaults'
+import { momentsOf } from '@shared/trades/import/entry'
 import type { Entry, EntryData, Shot } from '@shared/trades/types'
 import { handFitOf, readMoment, readPrice } from '../../../src/renderer/src/trades/chart/handScales'
 import { fillsOf, fingerprint, offsetsFor, refusalWords, withFit } from '../../../src/renderer/src/trades/chart/hints'
@@ -99,10 +100,13 @@ describe('an entry as a mark', () => {
     expect(drawable(data({ draft: true }))).toBe(false)
   })
 
-  it('reads a typed time on the journal’s clock when no file gave the moments', () => {
-    const mark = markOf(entry('w', { imported: null, entryMin: 9 * 60 + 36, exitMin: 9 * 60 + 47 }), ZONE)!
-    expect(mark.tIn).toBe(at('15:36'))
-    expect(mark.tOut).toBe(at('15:47'))
+  it('draws no trade he only typed: no file gave its moments, so it is no fill, and its typed time reads on the journal’s clock', () => {
+    // Said only (math.ts `isSaidOnly`): only a broker or copier import makes a trade, so none is drawn.
+    const typed = entry('w', { imported: null, entryMin: 9 * 60 + 36, exitMin: 9 * 60 + 47 })
+    expect(drawable(typed.data)).toBe(false)
+    expect(markOf(typed, ZONE)).toBeNull()
+    // The moments it will be placed at are the journal's clock all the same, as the import reads them.
+    expect(momentsOf(typed.data, ZONE)).toEqual({ tIn: at('15:36'), tOut: at('15:47') })
   })
 
   it('words its tags with two decimals, the journal’s times, the money and R; the before-name says nothing of the result', () => {

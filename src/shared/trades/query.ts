@@ -6,7 +6,8 @@
  * Three rules hold in every function here:
  *   - a draft or a trashed entry is never in a result, and neither is a trading day's own record;
  *   - something he watched and did not take is in the lists, and in no money, win-rate or R sum;
- *     so is a trade only said to Q (math.ts `isSaidOnly`) until a file confirms it;
+ *     so is a trade only said (math.ts `isSaidOnly`: typed by him or told to Q) until a file
+ *     confirms it, and so are words with no trade in them: only an import makes a trade;
  *   - a time only counts when he gave it (a default time places nothing).
  */
 import { INSTRUMENT_KEYS, type InstrumentKey } from '../risk'
@@ -43,8 +44,24 @@ export function queryContext(config: JournalConfig, entries: readonly Entry[], t
 /** In no view and no figure: the unsent text of the box, anything in the Trash, and a day's own record (math.ts `isTradeLike`). */
 export const isLive = (entry: Entry): boolean => entry.deletedAt === null && !entry.data.draft && isTradeLike(entry)
 
-/** Counted in money, win rate and R: live and actually taken (not a missed setup, not a trade only said to Q). */
+/**
+ * Counted in money, win rate and R: live and actually taken, which only a platform's file shows
+ * (not a missed setup, not a trade only said, not words with no trade in them: math.ts `inNoFigure`).
+ */
 export const isCounted = (entry: Entry): boolean => isLive(entry) && !inNoFigure(entry.data)
+
+/**
+ * The number each trade of one day goes by, "Trade 2", from that day's entries in time order: the
+ * trades that count (`isCounted`), from 1, the ones the day's count and its tells ("first") count.
+ * A trade only said, a setup he did not take and a note are in the day's list with no number: on
+ * a day of "short MES 6918 at 9:35" (typed), "felt tired today" and a long from the file at 10:05,
+ * the long is Trade 1 of 1.
+ */
+export function tradeNumbers(dayEntries: readonly Entry[]): Map<string, number> {
+  const numbers = new Map<string, number>()
+  for (const entry of dayEntries) if (isCounted(entry)) numbers.set(entry.id, numbers.size + 1)
+  return numbers
+}
 
 // ---------------------------------------------------------------- time of an entry
 
@@ -296,7 +313,7 @@ export function groupKeysOf(entry: Entry, dim: Dimension, ctx: QueryContext): st
       return [data.bias ?? 'none']
     case 'outcome':
       // Something he did not take has no result of his own, whatever the paragraph says it would have done;
-      // a trade only said to Q has none until a file confirms it.
+      // a trade only said (typed, or told to Q) has none until a file confirms it.
       return [inNoFigure(data) ? 'none' : data.kind === 'run' ? 'run' : outcomeOf(data, ctx.config.profile.breakevenBandR100) ?? 'none']
     case 'mark':
       // Up, down or flat as the tape and the Process boxes have it: a run by the sign of its money, else of its R.
@@ -308,7 +325,9 @@ export function groupKeysOf(entry: Entry, dim: Dimension, ctx: QueryContext): st
     case 'rule':
       return unique(data.rules.filter((rule) => rule.answer === 'followed' || rule.answer === 'broken').map((rule) => `${rule.ruleId}:${rule.answer}`))
     case 'kind':
-      return [data.missed ? 'missed' : data.kind]
+      // What the entry is to the figures: one he did not take, one only said (typed, or told to Q:
+      // math.ts `isSaidOnly`), words with no trade in them (a note), else one trade or several.
+      return [data.missed ? 'missed' : isSaidOnly(data) ? 'said' : inNoFigure(data) ? 'note' : data.kind]
     case 'reviewed':
       return [data.review.lookedAt !== null ? 'yes' : 'no']
     case 'pictures':
@@ -438,7 +457,7 @@ const FIXED_LABELS: Partial<Record<Dimension, Record<string, string>>> = {
   outcome: { win: 'Win', loss: 'Loss', breakeven: 'Breakeven', run: 'Run' },
   mark: { up: 'Up', down: 'Down', flat: 'Flat' },
   plan: { followed: 'Plan followed', broke: 'Broke a rule', unanswered: 'Not answered' },
-  kind: { trade: 'One trade', run: 'Several', missed: 'Didn’t take it' },
+  kind: { trade: 'One trade', run: 'Several', missed: 'Didn’t take it', said: 'Said only', note: 'Note' },
   reviewed: { yes: 'Looked at', no: 'Not looked at yet' },
   pictures: { yes: 'With pictures', no: 'No pictures' },
   noted: { yes: 'With notes', no: 'Needs notes' },
@@ -541,7 +560,7 @@ export function netOf(entry: Entry, ctx: Pick<QueryContext, 'config' | 'scope' |
   return entryNet(data, ctx.scope, ctx.config)
 }
 
-/** The R of one trade he took. A run has many trades and no single R, so it has none here; nor has a trade only said to Q. */
+/** The R of one trade he took. A run has many trades and no single R, so it has none here; nor has a trade only said (typed, or told to Q). */
 export function tradeR(entry: Entry): R100 | null {
   return inNoFigure(entry.data) || entry.data.kind !== 'trade' ? null : realizedR(entry.data)
 }
@@ -550,7 +569,7 @@ export interface Tally {
   wins: number
   losses: number
   breakevens: number
-  /** false: nothing to count (no outcome, a run without its winners and losers, not taken, or only said to Q). */
+  /** false: nothing to count (no outcome, a run without its winners and losers, not taken, or no file brought it). */
   counted: boolean
 }
 
@@ -577,8 +596,10 @@ export interface Summary {
   entries: number
   /** Of those, how many he did not take: they are in none of the figures below. */
   missed: number
-  /** Of those, how many are only said to Q, no file has confirmed them yet: they are in none of the figures below either. */
+  /** Of those, how many are only said (typed by him or told to Q), no file has confirmed them yet: they are in none of the figures below either. */
   said: number
+  /** Of those, how many hold no trade at all (words or pictures with no trade fact, no file behind them): in none of the figures below. */
+  wordsOnly: number
   /** Accounts with a money result, added over the entries. */
   accountResults: number
   wins: number
@@ -596,8 +617,13 @@ export interface Summary {
   beforeFees: boolean
 }
 
+/** The trades among them, what the figures are about: every entry, less the setups not taken, the trades only said, and the notes. */
+export function takenOf(summary: Pick<Summary, 'entries' | 'missed' | 'said' | 'wordsOnly'>): number {
+  return summary.entries - summary.missed - summary.said - summary.wordsOnly
+}
+
 export function summarize(entries: readonly Entry[], ctx: QueryContext): Summary {
-  const sum: Summary = { entries: 0, missed: 0, said: 0, accountResults: 0, wins: 0, losses: 0, breakevens: 0, r: 0, rTrades: 0, net: 0, netEntries: 0, partial: false, beforeFees: false }
+  const sum: Summary = { entries: 0, missed: 0, said: 0, wordsOnly: 0, accountResults: 0, wins: 0, losses: 0, breakevens: 0, r: 0, rTrades: 0, net: 0, netEntries: 0, partial: false, beforeFees: false }
   const band = ctx.config.profile.breakevenBandR100
   for (const entry of entries) {
     if (!isLive(entry)) continue
@@ -608,6 +634,11 @@ export function summarize(entries: readonly Entry[], ctx: QueryContext): Summary
     }
     if (isSaidOnly(entry.data)) {
       sum.said++
+      continue
+    }
+    // Words with no trade in them ("felt tired today"): a note, never a trade.
+    if (inNoFigure(entry.data)) {
+      sum.wordsOnly++
       continue
     }
     const tally = tallyOf(entry, band)
@@ -750,7 +781,7 @@ function fixedOrder(dim: Dimension, config: JournalConfig): readonly string[] | 
     case 'plan':
       return ['followed', 'broke', 'unanswered']
     case 'kind':
-      return ['trade', 'run', 'missed']
+      return ['trade', 'run', 'missed', 'said', 'note']
     case 'reviewed':
     case 'pictures':
     case 'noted':

@@ -3,6 +3,7 @@ import { createElement, type FunctionComponent } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { newEntryData } from '@shared/trades/reader/apply'
+import { momentOf } from '@shared/trades/time'
 import type { Entry, Leg } from '@shared/trades/types'
 import { analyze, indexJournal, type Observation } from '../../src/renderer/src/q/insights/model'
 import { buildPatterns, patternBrief } from '../../src/renderer/src/q/insights/patterns'
@@ -110,7 +111,9 @@ describe('Q patterns on individual journal fills', () => {
         exitMin: 361 + n,
         instrument: 'MES',
         direction: 'long',
-        legs
+        legs,
+        // His copier's file brought it (only an import makes a trade): at its own minutes on the journal's clock.
+        imported: { source: 'tradesyncer', at: start, contract: 'MESZ6', trades: [{ account: 'a', key: 't' + n }], tIn: momentOf(today, 360 + n, config.profile.timeZone), tOut: momentOf(today, 361 + n, config.profile.timeZone) }
       }
     })
     const j = indexJournal(

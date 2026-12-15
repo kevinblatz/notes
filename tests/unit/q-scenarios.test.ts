@@ -17,6 +17,11 @@ const early = '2026-05-04',
   late = '2026-05-05'
 const nowDay = '2026-05-11'
 const open = momentOf(early, 570, config.profile.timeZone)!
+/**
+ * A trade his copier's file brought (only an import makes a trade: math.ts `isSaidOnly`), at its own
+ * minutes on the journal's clock, in the June contract of its day. A patch that names `imported`
+ * is taken as it is.
+ */
 function trade(day = early, minute = 570, r = 50, changes: Partial<EntryData> = {}): Entry {
   const at = momentOf(day, minute, config.profile.timeZone)!
   const data: EntryData = {
@@ -36,7 +41,13 @@ function trade(day = early, minute = 570, r = 50, changes: Partial<EntryData> = 
     origins: {},
     ...changes
   }
+  if (!('imported' in changes) && data.entryMin !== null) data.imported = fileAt(data, config.profile.timeZone, day + '-' + minute)
   return { id: day + '-' + minute, revision: 1, createdAt: at, updatedAt: at, data, deletedAt: null }
+}
+/** The file's mark at the trade's own minutes on the clock `zone`; no Out minute is a position the file still shows open. */
+function fileAt(data: Pick<EntryData, 'day' | 'entryMin' | 'exitMin'>, zone: string, key: string): NonNullable<EntryData['imported']> {
+  const tIn = momentOf(data.day, data.entryMin!, zone)
+  return { source: 'tradesyncer', at: tIn, contract: 'MESM6', trades: [{ account: 'Sample-1', key }], tIn, tOut: data.exitMin === null ? null : momentOf(data.day, data.exitMin, zone) }
 }
 const journal = (rows: Entry[]) => indexJournal(rows, config, nowDay, now)
 
@@ -57,14 +68,17 @@ describe('daily simulations with later evaluation days', () => {
     const rows = [
       trade(early),
       trade(early, 572),
+      // Still open in the file: no exit yet, so its day is left out, never read as a zero.
       trade(late, 600, 100, { exitMin: null }),
-      trade('2026-05-06', 620, -50, { origins: { stopPrice: { from: 'default' } }, r: null })
+      trade('2026-05-06', 620, -50, { origins: { stopPrice: { from: 'default' } }, r: null }),
+      // A file's moments that cannot be (out before in).
+      trade('2026-05-07', 630, 100, { imported: { ...fileAt({ day: '2026-05-07', entryMin: 630, exitMin: 632 }, config.profile.timeZone, 'bad'), tOut: momentOf('2026-05-07', 629, config.profile.timeZone) } })
     ]
     const result = policyStudy(journal(rows), rows, {}, {})
     expect(result.training).toBeNull()
     expect(result.test).toBeNull()
     expect(result.excluded.map((e) => e.reason)).toEqual(
-      expect.arrayContaining(['Overlapping or tied trades', 'Missing or invalid times', 'Missing result in R'])
+      expect.arrayContaining(['Overlapping or tied trades', 'Grouped or incomplete trades', 'Missing or invalid times', 'Missing result in R'])
     )
   })
   it('streak, cooldown, and drawdown only see earlier kept results, including at a pause boundary', () => {
@@ -116,7 +130,9 @@ describe('daily simulations with later evaluation days', () => {
     expect(readExperiment('What if I only traded between 8:30 and 8:45 CT?')).toMatchObject({ rules })
     expect(readExperiment('What if I only traded between 8:30 and 8:45 ET?')).toEqual({ mode: 'custom' })
     const central = defaultJournalConfig('America/Chicago', now)
-    const local = [winter, summer].flatMap((day) => [trade(day, 510, 100), trade(day, 525, -200)])
+    // On a Chicago journal the file's moments are the same minutes on Chicago's clock.
+    const onChicago = (day: string, minute: number, r: number) => trade(day, minute, r, { imported: fileAt({ day, entryMin: minute, exitMin: minute + 2 }, 'America/Chicago', day + '-' + minute) })
+    const local = [winter, summer].flatMap((day) => [onChicago(day, 510, 100), onChicago(day, 525, -200)])
     const here = indexJournal(local, central, nowDay, now)
     expect(policyStudy(here, local, {}, rules).test).toMatchObject({ actual: -100, replay: 100, skipped: 1 })
   })

@@ -18,7 +18,8 @@
  */
 import '../../styles/trades-entry.css'
 import '../../styles/trades-trade.css'
-import { lazy, Suspense, useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef } from 'react'
+import { tradeNumbers } from '@shared/trades/query'
 import type { Entry } from '@shared/trades/types'
 import { backPage, openEntry, toggleStar } from '../actions'
 import { EntryLinks } from '../links/EntryLinks'
@@ -29,7 +30,7 @@ import { useTrades } from '../store'
 import { Page } from '../ui/Page'
 import { watchAttempts } from './attempts'
 import { EntryBarEnd, TradeBar } from './EntryBar'
-import { backLabel, positionIn } from './model'
+import { backLabel, placeInDay, positionIn } from './model'
 import { Numbers } from './Numbers'
 import { Pictures } from './Pictures'
 import { Tags } from './Tags'
@@ -97,9 +98,12 @@ export function EntryPage({ entryId }: EntryPageProps) {
   const root = useRef<HTMLDivElement>(null)
   const gone = entry === null
 
+  // ‹ › step through every entry of the day; the bar numbers the trades that count (query.ts `tradeNumbers`).
   const position = positionIn(dayTrades.map((trade) => trade.id), entryId)
   const previous = position?.previous ?? null
   const next = position?.next ?? null
+  const numbers = useMemo(() => tradeNumbers(dayTrades), [dayTrades])
+  const place = entry ? placeInDay(entry.data, numbers.get(entryId) ?? null, numbers.size) : null
 
   // Trashed elsewhere, or gone with an import: the page closes without a word.
   useEffect(() => {
@@ -130,7 +134,7 @@ export function EntryPage({ entryId }: EntryPageProps) {
         <TradeBar
           backLabel={backLabel(pages, view, today)}
           noun="Trade"
-          position={position ? { index: position.index, total: position.total, onPrevious: previous ? () => step(previous, 'trade-previous') : null, onNext: next ? () => step(next, 'trade-next') : null } : null}
+          position={position && place ? { ...place, label: place.label ?? undefined, onPrevious: previous ? () => step(previous, 'trade-previous') : null, onNext: next ? () => step(next, 'trade-next') : null } : null}
           end={entry ? <EntryBarEnd entry={entry} /> : null}
         />
       }

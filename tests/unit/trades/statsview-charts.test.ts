@@ -6,9 +6,9 @@ import { describe, expect, it } from 'vitest'
 import { computeOverview } from '@shared/trades/stats'
 import { binSpan, columnsOf, extentWithZero, linear, niceAxis, niceStep, pileDots, steppedPath, underwaterPath } from '../../../src/renderer/src/trades/stats/chartGeometry'
 import { cellText, logFilters, moneyRange, percent, rateRange, ratio, rRange, shown, TAKEN_ONLY, tally, wholeDollars } from '../../../src/renderer/src/trades/stats/figures'
-import { filterEntries } from '@shared/trades/query'
+import { filterEntries, groupKeysOf, labelOf } from '@shared/trades/query'
 import type { Filter, Lens } from '@shared/trades/types'
-import { contextFor, entry, trade, trades } from './fixtures'
+import { contextFor, entry, filed, trade, trades } from './fixtures'
 
 function averageRFigureFor(rs: number[]) {
   const entries = rs.map((value, index) => trade(`v-${index}`, value))
@@ -157,12 +157,16 @@ describe('opening a figure in the Log', () => {
 
 describe('a figure opened in the Log shows exactly the entries it counted', () => {
   const cf = (...ids: string[]) => ids.map((id) => ({ id, tf: null }))
+  // The figures count what a file brought: a to d came from his copier's file.
   const entries = [
-    entry('a', { confluences: cf('fvg', 'ob') }),
-    entry('b', { confluences: cf('ob') }),
-    entry('c', { confluences: cf('fvg') }),
-    entry('d', { kind: 'run', confluences: cf('fvg', 'ob') }),
-    entry('e', { missed: true, confluences: cf('fvg', 'ob') })
+    filed(entry('a', { confluences: cf('fvg', 'ob') })),
+    filed(entry('b', { confluences: cf('ob') })),
+    filed(entry('c', { confluences: cf('fvg') })),
+    filed(entry('d', { kind: 'run', confluences: cf('fvg', 'ob') })),
+    entry('e', { missed: true, confluences: cf('fvg', 'ob') }),
+    // He only typed f ("short MES 6918 at 9:35 off the fvg and the ob"); g is a note with the same marks.
+    entry('f', { instrument: 'MES', direction: 'short', entryPrice: 691_800, entryMin: 9 * 60 + 35, confluences: cf('fvg', 'ob') }),
+    entry('g', { rawText: 'fvg and ob both held', confluences: cf('fvg', 'ob') })
   ]
   const ctx = contextFor(entries)
   const lensOf = (filters: Filter[]): Lens => ({ scope: { type: 'all' }, period: { type: 'all' }, filters, unit: 'money' })
@@ -179,6 +183,14 @@ describe('a figure opened in the Log shows exactly the entries it counted', () =
   it('leaving out what he did not take keeps a lens that leaves out runs', () => {
     const lens: Filter[] = [{ dim: 'kind', values: ['run'], not: true }]
     expect(opened(lens, [])).toEqual(['a', 'b', 'c'])
+  })
+  it('a trade he only typed and a note are in no figure, so the Log opened from one lists neither', () => {
+    const add: Filter[] = [{ dim: 'confluence', values: ['fvg'], not: false }]
+    expect(opened([], add)).toEqual(['a', 'c', 'd'])
+    expect(groupKeysOf(entries[5]!, 'kind', ctx)).toEqual(['said'])
+    expect(groupKeysOf(entries[6]!, 'kind', ctx)).toEqual(['note'])
+    expect(groupKeysOf(entries[4]!, 'kind', ctx)).toEqual(['missed'])
+    expect(['said', 'note', 'missed'].map((key) => labelOf('kind', key, ctx))).toEqual(['Said only', 'Note', 'Didn’t take it'])
   })
   it('a “not this” of the lens on the same dimension stays', () => {
     const lens: Filter[] = [{ dim: 'confluence', values: ['fvg'], not: true }]

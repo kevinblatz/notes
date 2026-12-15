@@ -20,7 +20,7 @@ import { clock, count, heldFor, money, price, pts, r as rText, shortTally } from
 import { expect, test } from './fixtures'
 import { clickEmptySpace, copyImageToClipboard, focusView, makePaintedPng, makePng, notes } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched } from './launch'
-import { blankEntry, dayRecord, FRIDAY, FRIDAY_MORNING, legOf, logRows, noSidewaysScroll, openTrades, seedJournal, storedConfig, storedLog, type JournalHandle } from './trades-helpers'
+import { blankEntry, dayRecord, FRIDAY, FRIDAY_MORNING, fromFile, legOf, logRows, noSidewaysScroll, openTrades, seedJournal, storedConfig, storedLog, type JournalHandle } from './trades-helpers'
 import { sampleConfig, sampleEntries } from './trades-seed'
 
 const SIZE = { width: 1200, height: 900 }
@@ -54,14 +54,14 @@ const WORDS = 'second trade i sold 3 at 6214.25 off the 5m fvg after the sweep o
 const FOUR = ['acct-apex-e1', 'acct-apex-e2', 'acct-apex-pa', 'acct-ts-50k']
 
 interface Day extends Launched {
-  /** Friday's four made-up trades, in time order: a win with pictures and words, a loss, a win and a flat one without words. */
+  /** Friday's four made-up trades, in time order, each brought by his copier's file: a win with pictures and words, a loss, a win and a flat one without words. */
   main: string
   loss: string
   third: string
   flat: string
   /** A sample trade of another day with no pictures. */
   bare: string
-  /** Thursday: two trades made from words alone, one with no market, one whose market is only assumed. */
+  /** Thursday: two trades made from words alone, no file behind them (said only), one with no market, one whose market is only assumed. */
   fromWords: string
   assumed: string
 }
@@ -77,10 +77,10 @@ async function withDay(options: { size?: { width: number; height: number }; dayC
   const on = (cents: number, accounts = FOUR): EntryData['legs'] => accounts.map((id) => legOf(id, cents))
   const friday: Partial<EntryData> = { day: FRIDAY, loggedAt: FRIDAY_MORNING, instrument: 'MES', contracts: 3 }
   const extra: EntryData[] = [
-    blankEntry({ ...friday, entryMin: 9 * 60 + 38, exitMin: 9 * 60 + 49, direction: 'short', entryPrice: 621425, exitPrice: 620650, stopPrice: 621825, targetPrice: 620600, setup: 'silver-bullet', confluences: [{ id: 'fvg', tf: '5m' }, { id: 'sweep', tf: null }], legs: on(11625), rawText: WORDS, shots: [shot(0, 'entry', 'the entry'), shot(1, 'exit'), shot(2, 'after', 'ran to the lows')] }),
-    blankEntry({ ...friday, entryMin: 10 * 60 + 2, exitMin: 10 * 60 + 5, direction: 'long', entryPrice: 620700, exitPrice: 620450, stopDistance: 400, origins: { stopDistance: { from: 'default' } }, legs: on(-3750) }),
-    blankEntry({ ...friday, entryMin: 10 * 60 + 20, exitMin: 10 * 60 + 31, direction: 'short', entryPrice: 620900, exitPrice: 620400, legs: on(7500, FOUR.slice(0, 2)) }),
-    blankEntry({ ...friday, entryMin: 10 * 60 + 50, exitMin: 10 * 60 + 52, direction: 'short', entryPrice: 620300, exitPrice: 620300, legs: on(0, FOUR.slice(0, 1)) }),
+    fromFile(blankEntry({ ...friday, entryMin: 9 * 60 + 38, exitMin: 9 * 60 + 49, direction: 'short', entryPrice: 621425, exitPrice: 620650, stopPrice: 621825, targetPrice: 620600, setup: 'silver-bullet', confluences: [{ id: 'fvg', tf: '5m' }, { id: 'sweep', tf: null }], legs: on(11625), rawText: WORDS, shots: [shot(0, 'entry', 'the entry'), shot(1, 'exit'), shot(2, 'after', 'ran to the lows')] })),
+    fromFile(blankEntry({ ...friday, entryMin: 10 * 60 + 2, exitMin: 10 * 60 + 5, direction: 'long', entryPrice: 620700, exitPrice: 620450, stopDistance: 400, origins: { stopDistance: { from: 'default' } }, legs: on(-3750) })),
+    fromFile(blankEntry({ ...friday, entryMin: 10 * 60 + 20, exitMin: 10 * 60 + 31, direction: 'short', entryPrice: 620900, exitPrice: 620400, legs: on(7500, FOUR.slice(0, 2)) })),
+    fromFile(blankEntry({ ...friday, entryMin: 10 * 60 + 50, exitMin: 10 * 60 + 52, direction: 'short', entryPrice: 620300, exitPrice: 620300, legs: on(0, FOUR.slice(0, 1)) })),
     blankEntry({ day: '2026-11-26', loggedAt: FRIDAY_MORNING - 86_400_000, direction: 'short', entryPrice: 620300, exitPrice: 619800, rawText: 'sold at 6203 and covered at 6198' }),
     blankEntry({ day: '2026-11-26', loggedAt: FRIDAY_MORNING - 86_000_000, direction: 'long', entryPrice: 619900, exitPrice: 620200, instrument: 'MES', origins: { instrument: { from: 'default' } }, rawText: 'bought 6199 out at 6202' }),
     ...(options.dayChart ? [dayRecord(FRIDAY, { shots: [{ id: 'day-chart', attachmentId: pictures[0]!, role: 'chart', caption: '', width: 1920, height: 1080 }] })] : [])
@@ -361,13 +361,17 @@ test('a run opens in the same page without In and Out; the plan shows only when 
   await expect(page.getByTestId('trade-plan')).toHaveText('Plan · 4 of 5 followed')
   await page.keyboard.press('Escape')
 
-  // Made from words, no contract said: one quiet question, answered with one click (and one undo).
+  // Made from words, no contract said: one quiet question, answered with one click (and one undo). Typed
+  // ("sold at 6203 and covered at 6198") with no file behind it, it is said only: no money and no points.
   await openById(page, fromWords)
   const question = page.getByTestId('trade-size-question')
   await expect(question).toContainText('Which market?')
   await expect(question.getByRole('button')).toHaveText(['MES', 'ES', 'MNQ', 'NQ'])
+  await expect(page.getByTestId('entry-said-only')).toHaveText('Said only · counts once your Tradesyncer import confirms the fill')
   await expect(page.getByTestId('entry-net')).toHaveCount(0)
-  await expect(page.getByTestId('entry-points')).toHaveText('+5 pts')
+  await expect(page.getByTestId('entry-points')).toHaveCount(0)
+  // The points his words give (+5 pts) are kept on it for when a file confirms the fill.
+  expect(pts(pointsOf((await storedEntry(app, fromWords)).data)!)).toBe('+5 pts')
   await question.getByRole('button', { name: 'MES', exact: true }).click()
   await expect.poll(async () => (await storedEntry(app, fromWords)).data.instrument).toBe('MES')
   await expect(question).toHaveCount(0)

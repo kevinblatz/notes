@@ -12,7 +12,7 @@
  *     changes; a typed net is never touched;
  *   - a total typed on the All row is shared out by size over the legs that took it.
  */
-import { entryNet, isSaidOnly, legAccounts, legContracts, legSize, splitTotal } from '@shared/trades/math'
+import { entryNet, inNoFigure, isSaidOnly, legAccounts, legContracts, legNet, legSize, splitTotal, type LegNet } from '@shared/trades/math'
 import { ACCOUNT_COLORS, type Account, type AccountColor, type AccountGroup, type AccountKind, type Entry, type EntryData, type JournalConfig, type Leg } from '@shared/trades/types'
 import { amount, count, money, type Unit } from '../format'
 
@@ -55,6 +55,15 @@ export function orphanLegs(data: Pick<EntryData, 'legs'>, config: Pick<JournalCo
 
 export function unnamedLegs(data: Pick<EntryData, 'legs'>): Leg[] {
   return data.legs.filter((leg) => leg.accountId === null && leg.unnamed !== null)
+}
+
+/**
+ * The money a leg with no net of its own works out to, the Net field's grey hint ("+$45"). None
+ * for an entry with no money of its own (math.ts `inNoFigure`): a trade no file brought yet is his
+ * words, not a fill, and a setup he did not take was never on an account.
+ */
+export function workedNet(leg: Leg, data: EntryData): LegNet | null {
+  return leg.netCents !== null || inNoFigure(data) ? null : legNet(leg, data)
 }
 
 // ---------------------------------------------------------------- sizes

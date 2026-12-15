@@ -241,8 +241,12 @@ describe('Chicago Q statistics', () => {
       expect(x.zone).toBe(CT)
       expect(x.rows[0]).toMatchObject({ start: at, minute: 510 })
       expect(e.data.entryMin).toBe(570)
+      // The same trade typed by hand, with no file behind it, is said only: in no figure, and its
+      // saved New York time places it on the same Chicago trading day, held open for its file.
       const manual = { ...e, data: { ...e.data, imported: undefined } }
-      expect(indexJournal([manual], config, e.data.day, at + 600000, CT).rows[0]).toMatchObject({ start: at, minute: 510 })
+      const typed = indexJournal([manual], config, e.data.day, at + 600000, CT)
+      expect(typed.rows).toEqual([])
+      expect(typed.runs).toEqual(new Set([x.rows[0]!.day]))
     })
   }
 })

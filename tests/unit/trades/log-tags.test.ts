@@ -9,7 +9,7 @@ import { filterEntries, summarize } from '@shared/trades/query'
 import type { Filter, Lens } from '@shared/trades/types'
 import { holds, holdsSaid } from '../../../src/renderer/src/trades/log/facts'
 import { isPicked, isTagFilter, leadingTags, lensWithoutTags, tagsOf, tagsShown, toggledTag } from '../../../src/renderer/src/trades/log/tags'
-import { contextFor, entry, journal, trade } from './fixtures'
+import { contextFor, entry, filed, journal, trade } from './fixtures'
 
 const fvg = { id: 'fvg', tf: null }
 const sweep = { id: 'sweep', tf: null }
@@ -107,7 +107,7 @@ describe('what a list holds', () => {
     // With dollars hidden the figure is R.
     expect(holds(sum, 'r')).toEqual({ text: '5 trades · 3 W 2 L', cents: null, r: '+4R' })
     expect(holdsSaid(sum, 'r')).toBe('5 trades · 3 W 2 L · +4R')
-    const words = summarize([entry('w', { rawText: 'just words' })], ctx)
+    const words = summarize([filed(entry('w', { rawText: 'just words' }))], ctx)
     expect(holds(words, 'money')).toEqual({ text: '1 trade', cents: null, r: null })
     expect(holdsSaid(summarize([], ctx), 'money')).toBe('0 trades')
   })

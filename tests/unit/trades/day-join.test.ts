@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest'
 import { dayContextFor, dayTradesFor, planDay, readDay, type DayPlan } from '@shared/trades/dayreader'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { newAccountsFor, parseFile, planImport, type ParsedFile } from '@shared/trades/import'
-import { entryNet, outcomeOf } from '@shared/trades/math'
+import { entryNet, isSaidOnly, outcomeOf } from '@shared/trades/math'
 import { sanitizeEntryData } from '@shared/trades/sanitize'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import { speller } from './harness'
@@ -134,8 +134,12 @@ describe('a day from the file to the words', () => {
     expect(madeTrade.imported ?? null).toBeNull()
     expect(madeTrade.rawText).toContain('chased it')
     expect(madeTrade.legs).toHaveLength(4)
-    // 3.50 points against him on 5 contracts at $5 a point, on four accounts.
-    expect(entryNet(madeTrade, { type: 'all' }, config).cents).toBe(-35_000)
+    // Made from his words alone, it is said only: in no figure until a file confirms it.
+    expect(isSaidOnly(madeTrade)).toBe(true)
+    expect(entryNet(madeTrade, { type: 'all' }, config).known).toBe(false)
+    // What it will count once a file confirms it: 3.50 points against him on 5 contracts at $5 a point, on four accounts.
+    const confirmed: EntryData = { ...madeTrade, imported: { source: 'tradesyncer', at: NOW, contract: 'MESZ6', trades: [], tIn: NOW, tOut: NOW } }
+    expect(entryNet(confirmed, { type: 'all' }, config).cents).toBe(-35_000)
 
     // The day's own record: the write-up whole, and the words that belong to no trade.
     const record = plan.create.find((data) => data.kind === 'day')!

@@ -45,7 +45,6 @@
  *   inlineBoxDone()                  gives the keyboard back to the chart when a box inside the window was
  *                                    reached by the global hotkey.
  */
-import { markOf } from '@shared/trades/math'
 import { entriesToCsv } from '@shared/trades/csv'
 import { isLive } from '@shared/trades/query'
 import { newEntryData } from '@shared/trades/reader/apply'
@@ -75,6 +74,7 @@ import { announce, registerFlusher, reportUnsavedFrom, toast } from '../state/ac
 import { endInlineTyping } from '../state/hotkeys'
 import { cleanMessage, DEBOUNCE_MS, MAX_WAIT_MS } from '../state/saver'
 import { appNow, getState, setState } from '../state/store'
+import { arrivalRole } from './entry/model'
 import { zoneName } from './format'
 import { dayTradesOf, lastEntryWithLegs } from './select'
 import { clearTrades, entryById, getTrades, MAX_JOURNAL_UNDO, mergeDayData, setTrades, splitDayRecords, topPage, type ImportFile, type JournalUndo, type SetupList, type SetupSection, type TradesPage, type TradesState } from './store'
@@ -1093,10 +1093,9 @@ export interface ShotMeta {
 /** Where pictures go: a named entry, the box's draft, or 'auto' (the entry page showing, else the draft). */
 export type ShotTarget = { entryId: string } | 'draft' | 'auto'
 
-/** Role on arrival: 'entry' while the entry has no result, 'after' once it has. One click changes it later. */
+/** Role on arrival: 'entry' while the entry has no result, 'after' once it has (entry/model.ts `arrivalRole`). One click changes it later. */
 export function roleOnArrival(data: EntryData): ShotRole {
-  const band = getTrades().config.profile.breakevenBandR100
-  return markOf(data, band) !== 'none' || data.exitPrice !== null ? 'after' : 'entry'
+  return arrivalRole(data, getTrades().config.profile.breakevenBandR100)
 }
 
 function withShots(data: EntryData, metas: readonly ShotMeta[]): EntryData {

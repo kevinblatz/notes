@@ -130,6 +130,12 @@
 .box-status.is-note {
   color: var(--ink);
 }
+/* The said-only line ("Saved: said only until your copier file confirms it", or "… open it and
+   choose Link"), the longest: on a narrow window its words wrap inside it, so "Open the day" and
+   "Undo" stay beside it on the one line. */
+.box-status.is-said {
+  flex: 1 1 10em;
+}
 .box-link {
   padding: 3px 0;
   border-radius: 4px;

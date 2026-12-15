@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { CSV_COLUMNS, entriesToCsv, neutralise } from '@shared/trades/csv'
 import type { Entry } from '@shared/trades/types'
 import { leg } from './harness'
-import { entry, journal, money, rules } from './fixtures'
+import { entry, filed, journal, money, rules } from './fixtures'
 
 const config = journal()
 
@@ -40,7 +40,7 @@ function table(entries: Entry[]): Array<Record<string, string>> {
   return rows.map((row) => Object.fromEntries(header!.map((name, index) => [name, row[index] ?? ''])))
 }
 
-const full = entry('entry-full', {
+const full = filed(entry('entry-full', {
   day: '2026-11-19',
   // 16:02 in New York.
   loggedAt: Date.UTC(2026, 10, 19, 21, 2),
@@ -71,7 +71,7 @@ const full = entry('entry-full', {
   review: { lookedAt: Date.UTC(2026, 10, 20, 14, 30), takeAgain: 'change', model: true, lesson: '' },
   shots: [{ id: 'shot-1', attachmentId: 'att-00000001', role: 'entry', caption: '', width: null, height: null }],
   rawText: 'took the long, "textbook" entry\nheld to target'
-})
+}))
 
 describe('the file', () => {
   it('starts with a byte-order mark, ends every line with CRLF, and has the columns of the spec', () => {
@@ -91,7 +91,7 @@ describe('the file', () => {
 
   it('writes just the header for no entries, and never a draft or a trashed entry', () => {
     expect(entriesToCsv([], config)).toBe(`﻿${CSV_COLUMNS.join(',')}\r\n`)
-    expect(table([entry('draft', { draft: true, rawText: 'unsent' }), entry('trashed', {}, { deletedAt: 3 })])).toEqual([])
+    expect(table([filed(entry('draft', { draft: true, rawText: 'unsent' })), filed(entry('trashed', {}, { deletedAt: 3 }))])).toEqual([])
   })
 })
 
@@ -126,21 +126,21 @@ describe('rows', () => {
   })
 
   it('writes one row for an entry without legs, and leaves what is not known empty', () => {
-    const [row] = table([entry('entry-bare', { rawText: 'just words' })])
+    const [row] = table([filed(entry('entry-bare', { rawText: 'just words' }))])
     expect(row).toMatchObject({ 'entry id': 'entry-bare', kind: 'trade', account: '', 'accounts in row': '', net: '', 'net basis': '', in: '', R: '', outcome: '', 'plan followed': '', 'plan answered': '', 'looked at': '', 'take again': '', model: 'no', pictures: '0', paragraph: 'just words' })
-    expect(table([entry('a'), entry('b', { legs: [money(100), money(200)] })])).toHaveLength(3)
+    expect(table([filed(entry('a')), filed(entry('b', { legs: [money(100), money(200)] }))])).toHaveLength(3)
   })
 
   it('writes a run with its window and counts, and something not taken as missed', () => {
-    const [run] = table([entry('entry-run', { kind: 'run', windowStartMin: 570, windowEndMin: 615, tradeCountMin: 4, tradeCountMax: 5, winners: 3, losers: 1, r: -150, legs: [money(140000, 'acct-pa-1')] })])
+    const [run] = table([filed(entry('entry-run', { kind: 'run', windowStartMin: 570, windowEndMin: 615, tradeCountMin: 4, tradeCountMax: 5, winners: 3, losers: 1, r: -150, legs: [money(140000, 'acct-pa-1')] }))])
     expect(run).toMatchObject({ kind: 'run', 'time in': '09:30', 'time out': '10:15', 'trades in run': '4 to 5', winners: '3', losers: '1', R: '-1.5', outcome: '', net: '1400.00', 'net basis': 'typed' })
-    expect(table([entry('exact', { kind: 'run', tradeCountMin: 4, tradeCountMax: 4 })])[0]!['trades in run']).toBe('4')
-    expect(table([entry('seen', { missed: true })])[0]!.missed).toBe('yes')
+    expect(table([filed(entry('exact', { kind: 'run', tradeCountMin: 4, tradeCountMax: 4 }))])[0]!['trades in run']).toBe('4')
+    expect(table([filed(entry('seen', { missed: true }))])[0]!.missed).toBe('yes')
   })
 
   it('writes no money for something he did not take, as the journal shows none', () => {
     // The accounts and size carried over from the last entry, and the prices he watched.
-    const watched = entry('entry-watched', { missed: true, instrument: 'MES', direction: 'long', entryPrice: 610000, stopPrice: 609500, exitPrice: 611000, contracts: 2, legs: [leg('l-carried', 'acct-eval-1'), money(25000, 'acct-eval-2')] })
+    const watched = filed(entry('entry-watched', { missed: true, instrument: 'MES', direction: 'long', entryPrice: 610000, stopPrice: 609500, exitPrice: 611000, contracts: 2, legs: [leg('l-carried', 'acct-eval-1'), money(25000, 'acct-eval-2')] }))
     const rows = table([watched])
     expect(rows.map((row) => [row.account, row.net, row['net basis']])).toEqual([
       ['Eval 1', '', 'not taken'],
@@ -155,7 +155,7 @@ describe('rows', () => {
 
 describe('cells', () => {
   it('leaves numbers as numbers: no quotes, no apostrophe, a plain minus', () => {
-    const csv = entriesToCsv([entry('entry-loss', { direction: 'short', entryPrice: 2145050, exitPrice: 2150000, stopDistance: 3300, legs: [money(-120050)] })], config)
+    const csv = entriesToCsv([filed(entry('entry-loss', { direction: 'short', entryPrice: 2145050, exitPrice: 2150000, stopDistance: 3300, legs: [money(-120050)] }))], config)
     const line = csv.split('\r\n')[1]!
     expect(line).toContain(',21450.5,')
     expect(line).toContain(',-49.5,-1.5,loss,')
@@ -165,7 +165,7 @@ describe('cells', () => {
 
   it('makes a text cell that looks like a formula harmless', () => {
     for (const start of ['=', '+', '-', '@']) {
-      const [row] = table([entry('entry-formula', { rawText: `${start}SUM(A1:A9)` })])
+      const [row] = table([filed(entry('entry-formula', { rawText: `${start}SUM(A1:A9)` }))])
       expect(row!.paragraph).toBe(`'${start}SUM(A1:A9)`)
     }
     expect(neutralise('=cmd|x')).toBe("'=cmd|x")
@@ -176,17 +176,17 @@ describe('cells', () => {
     const named = journal()
     named.accounts[0]!.name = '=HYPERLINK("http://x","y")'
     named.setups[0]!.name = '@home'
-    const csv = entriesToCsv([entry('entry-named', { setup: named.setups[0]!.id, legs: [money(100, 'acct-eval-1')] })], named)
+    const csv = entriesToCsv([filed(entry('entry-named', { setup: named.setups[0]!.id, legs: [money(100, 'acct-eval-1')] }))], named)
     const [, row] = parse(csv.slice(1))
     expect(row).toContain('\'=HYPERLINK("http://x","y")')
     expect(row).toContain("'@home")
   })
 
   it('quotes commas, quotes and line breaks, doubling the quotes', () => {
-    const csv = entriesToCsv([entry('entry-quote', { rawText: 'said "wait", then\r\nwent' })], config)
+    const csv = entriesToCsv([filed(entry('entry-quote', { rawText: 'said "wait", then\r\nwent' }))], config)
     expect(csv).toContain(',"said ""wait"", then\r\nwent"\r\n')
-    expect(table([entry('entry-quote', { rawText: 'said "wait", then\r\nwent' })])[0]!.paragraph).toBe('said "wait", then\r\nwent')
+    expect(table([filed(entry('entry-quote', { rawText: 'said "wait", then\r\nwent' }))])[0]!.paragraph).toBe('said "wait", then\r\nwent')
     // Plain text needs no quotes.
-    expect(entriesToCsv([entry('entry-plain', { rawText: 'plain words' })], config)).toContain(',plain words\r\n')
+    expect(entriesToCsv([filed(entry('entry-plain', { rawText: 'plain words' }))], config)).toContain(',plain words\r\n')
   })
 })

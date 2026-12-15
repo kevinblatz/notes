@@ -13,7 +13,7 @@ import { netOf, realEndMin, realStartMin, tradeR, type QueryContext } from '@sha
 import type { Entry, EntryData, Hundredths } from '@shared/trades/types'
 import { clock, money, price, r as rText, type Unit } from '../format'
 
-/** Whether an entry can be drawn at all (before any chart is looked at). A trade only said to Q is not drawn as a fill. */
+/** Whether an entry can be drawn at all (before any chart is looked at). A trade only said (typed, or told to Q) is not drawn as a fill. */
 export function drawable(data: EntryData): boolean {
   return data.kind === 'trade' && !inNoFigure(data) && !data.draft && data.entryPrice !== null
 }

@@ -23,7 +23,7 @@ Principles, in order of weight:
 2. **Write first.** Enter in the box saves the entry and a local, deterministic reader fills what was plainly said. Each filled value points back to the words it came from and can be taken back; less certain readings are offered, never filled; a value set by hand is never overwritten; nothing is invented.
 3. **One idea, many accounts.** An entry is one trade or one run of trades. Win rate and R count it once; money adds its accounts.
 4. **Process beside outcome.** His own rules, each followed / not this time / did not apply, shown as "plan 5 of 6" in ordinary ink next to the result.
-5. **Honest numbers.** Every figure comes from his own entries, says how many it counted and what it left out, and says "too few trades to say" when that is true. Nothing is pre-filled.
+5. **Honest numbers.** Every figure comes from his own entries, says how many it counted and what it left out, and says "too few trades to say" when that is true. Nothing is pre-filled. **Only a broker or copier import makes a trade** (the owner's decision, Dec 15: "said only until import"): a trade from his words alone, typed in the journal ("long MES 6915, out at 6920", "took 4-5 trades in the hour") or told to Q, is **said only**: in the lists with its words and pictures, in no count, money, win rate or R, until a file confirms its fill. Words are a trade when they hold something only a trade he took has (a side, a price, a time, a result, a size, an account, a count of trades) or his say-so ("I took it", "One trade", "Log as a trade"). A market, a setup or a confluence alone is what he saw ("nice fvg on the 1m"): an observation is never an execution. That, and words with no trade in them ("felt tired today"), is a note: in no figure and no count. A setup he did not take is a missed setup. The rule is worked out from each entry every time (math.ts `isSaidOnly`): nothing is stored for it.
 6. **All local.** No network, no AI service, no telemetry, no downloaded assets. The app stays idle at rest.
 
 **In scope:** everything in sections 2 to 9. **Later (do not build):** broker or CSV import of fills, MAE/MFE, replay with market data, prop-firm rule tracking, payout and fee ledger, drawing on trade pictures, rich editing of the write-up, dashboards, instruments beyond ES, MES, NQ, MNQ, "teach it a word" from a selection, morning-bias carry-over, the weekly focus rule, comparing two saved views in Stats, any talking assistant.
@@ -127,7 +127,7 @@ Applied by the window when an entry is created, each with origin `default` (dim;
 
 ### 4.1 Statistics
 
-Input is always the lens result. **Missed entries and drafts enter no figure.** Each figure returns `{value, n, tier, low, high, leftOut: [{reason, count}]}`.
+Input is always the lens result. **Missed entries, drafts, and everything no broker or copier file brought (a trade he typed or told Q, said only; words with no trade in them, a note) enter no figure.** Missed and said-only entries are counted beside the figures with their n ("3 trades · 1 not taken · 2 said only"); a note is no trade of any kind and is counted nowhere. A figure opened in the Log lists exactly the entries it counted. Each figure returns `{value, n, tier, low, high, leftOut: [{reason, count}]}`.
 
 | Tier | n | Shown |
 |---|---|---|
