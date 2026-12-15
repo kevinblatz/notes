@@ -23,6 +23,7 @@ import {
   sanitizeTitle
 } from '@shared/content'
 import { insertNote, normalizeLayout, removeNote, restoreAt, trashOriginOf } from '@shared/layout'
+import { setQ, type QMark } from '@shared/qSwitch'
 import { defaultJournalConfig, withNewWords, WORD_LISTS_VERSION } from '@shared/trades/defaults'
 import { entryAttachmentIds, isEmptyEntry, isRowId, MAX_ACCOUNTS, sanitizeEntryData, sanitizeJournalConfig } from '@shared/trades/sanitize'
 import type { Account, AccountGroup, CreateEntryInput, Entry, EntryData, JournalConfig, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
@@ -388,20 +389,23 @@ export class NotesDb {
 
   /**
    * Insert a new note and place it on the board in one transaction. `extra` is set only by the
-   * main process itself (the session log marks its date there); the window cannot set it.
+   * main process itself (the session log marks its date there); the window cannot set it. The
+   * one exception is the q switch (`input.q`, shared/qSwitch.ts), when he flipped it before the
+   * note was first written: it goes in extra.q, and only there.
    */
   createNote(input: CreateNoteInput, extra: Record<string, unknown> = {}): CreateNoteResult {
     if (!isValidId(input.id)) throw new Error('Invalid note ID.')
     const content = sanitizeDoc(input.content)
     const title = sanitizeTitle(input.title)
     const tags = sanitizeTags(input.tags)
+    const stored = input.q ? setQ({ extra }, input.q.on, input.q.at) : extra
     return this.transaction(() => {
       if (this.getNote(input.id)) throw new Error('A note with this ID already exists.')
       const now = this.now()
       this.stmt(
         `INSERT INTO notes (id, kind, title, content_json, plain_text, captions_text, tags_json, created_at, updated_at, revision, extra_json)
          VALUES (?, 'note', ?, ?, ?, ?, ?, ?, ?, 1, ?)`
-      ).run(input.id, title, JSON.stringify(content), extractPlainText(content), extractCaptions(content), JSON.stringify(tags), now, now, JSON.stringify(extra))
+      ).run(input.id, title, JSON.stringify(content), extractPlainText(content), extractCaptions(content), JSON.stringify(tags), now, now, JSON.stringify(stored))
       this.linkAttachments(input.id, content)
       const layout = this.writeLayout(insertNote(this.getLayout([input.id]), input.id, input.placement, newRowId))
       return { note: stripInternal(this.getNote(input.id)!), layout }
@@ -426,8 +430,9 @@ export class NotesDb {
       const tagsJson = JSON.stringify(tags)
       // An edit is a save that leaves the note different: its text, its title or its tags. A save
       // that carries the same words again (typed and taken back, or sent twice) is not one, and
-      // neither is collapsing, which is a view preference. Only an edit moves "recently edited"
-      // and the note's Edited stamp.
+      // neither is collapsing, which is a view preference, nor flipping the q switch, which says
+      // whether q may read the note and changes none of its words. Only an edit moves "recently
+      // edited" and the note's Edited stamp.
       const edited = contentJson !== JSON.stringify(current.content) || title !== current.title || tagsJson !== JSON.stringify(current.tags)
       const updatedAt = edited ? this.now() : current.updatedAt
 
@@ -435,8 +440,25 @@ export class NotesDb {
         `UPDATE notes SET title = ?, content_json = ?, plain_text = ?, captions_text = ?, tags_json = ?, collapsed = ?,
            updated_at = ?, revision = revision + 1 WHERE id = ?`
       ).run(title, contentJson, extractPlainText(content), extractCaptions(content), tagsJson, collapsed ? 1 : 0, updatedAt, input.id)
+      // The q switch goes in extra.q; whatever else extra holds (a session log's date) stays.
+      if (input.q !== undefined) this.stmt('UPDATE notes SET extra_json = ? WHERE id = ?').run(JSON.stringify(setQ(current, input.q.on, input.q.at)), input.id)
       if (input.content !== undefined) this.linkAttachments(input.id, content)
       return { ok: true, note: stripInternal(this.getNote(input.id)!) }
+    })
+  }
+
+  /**
+   * Store the q switch a merge restore settled on for a note it found both here and in the
+   * backup (backup.ts): only extra.q changes. His words, the Edited stamp and the rest of extra
+   * stay; the revision moves on, so a copy open in the window saves on top of it. A note in the
+   * Trash keeps it too, for when he restores it. False when there is no such note.
+   */
+  setNoteQ(id: string, mark: QMark): boolean {
+    return this.transaction(() => {
+      const current = this.getNote(id)
+      if (!current) return false
+      this.stmt('UPDATE notes SET extra_json = ?, revision = revision + 1 WHERE id = ?').run(JSON.stringify(setQ(current, mark.on, mark.at)), id)
+      return true
     })
   }
 

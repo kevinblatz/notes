@@ -54,14 +54,17 @@ const zPlacement = z.union([
   z.object({ kind: z.literal('row'), index: z.number().int() }),
   z.object({ kind: z.literal('slot'), rowId: z.string().min(1).max(64), index: z.number().int() })
 ])
-const zCreate = z.object({ id: zId, title: zTitle, content: zDoc, tags: zTags, placement: zPlacement })
+// The q switch as he set it (shared/qSwitch.ts): on or off, and when, on the app's clock.
+const zQMark = z.object({ on: z.boolean(), at: z.number().int().nonnegative().max(8.64e15) }).strict()
+const zCreate = z.object({ id: zId, title: zTitle, content: zDoc, tags: zTags, placement: zPlacement, q: zQMark.optional() })
 const zSave = z.object({
   id: zId,
   expectedRevision: z.number().int().nonnegative(),
   title: zTitle.optional(),
   content: zDoc.optional(),
   tags: zTags.optional(),
-  collapsed: z.boolean().optional()
+  collapsed: z.boolean().optional(),
+  q: zQMark.optional()
 })
 const zBinary = z.custom<ArrayBuffer | ArrayBufferView>((value) => value instanceof ArrayBuffer || ArrayBuffer.isView(value))
 const zImage = z.object({

@@ -5,12 +5,13 @@
 import { isNoteEmpty, noteLabel, setTaskChecked } from '@shared/content'
 import { anchorOf, describePosition, findNote, keyboardMove, layoutsEqual, moveNote, placeByAnchor, type MoveDirection } from '@shared/layout'
 import { clampOpacity, formatOpacity, stepOpacity } from '@shared/preferences'
+import { setQ, type QMark } from '@shared/qSwitch'
 import type { BoardLayout, Note, Placement, Preferences, RichNode } from '@shared/types'
 import { api } from '../lib/api'
 import { captureBoardPositions } from '../lib/flip'
 import { newId } from '../lib/ids'
 import { cleanMessage, type NoteSaver, type SaveState } from './saver'
-import { getState, setState, useStore, type CaretHint, type Panel, type Tab, type Toast, type UndoEntry } from './store'
+import { appNow, getState, setState, useStore, type CaretHint, type Panel, type Tab, type Toast, type UndoEntry } from './store'
 
 const MAX_UNDO = 30
 let toastCounter = 0
@@ -471,12 +472,17 @@ export async function restoreTrashedEntry(entryId: string): Promise<void> {
   await (await journal()).restoreEntry(entryId)
 }
 
-/** Save a change to a note that is not open in the editor (checklist tick, collapse). */
-async function patchNote(noteId: string, patch: { content?: Note['content']; collapsed?: boolean }): Promise<void> {
+/**
+ * Save a change to a stored note outside its editor's words (checklist tick, collapse, the q
+ * switch). Resolves false when nothing was saved (the change is then taken back).
+ */
+async function patchNote(noteId: string, patch: { content?: Note['content']; collapsed?: boolean; q?: QMark }): Promise<boolean> {
   const note = getState().notes[noteId]
-  if (!note) return
-  // Show the change immediately; roll back if the write fails.
-  setState((s) => ({ notes: { ...s.notes, [noteId]: { ...note, ...patch } } }))
+  if (!note) return false
+  // Show the change immediately; roll back if the write fails. The q switch lives in extra.q.
+  const { q, ...fields } = patch
+  const shown: Note = { ...note, ...fields, ...(q ? { extra: setQ(note, q.on, q.at) } : {}) }
+  setState((s) => ({ notes: { ...s.notes, [noteId]: shown } }))
   try {
     let result = await api.saveNote({ id: noteId, expectedRevision: note.revision, ...patch })
     if (!result.ok && result.reason === 'stale') {
@@ -485,9 +491,11 @@ async function patchNote(noteId: string, patch: { content?: Note['content']; col
     if (!result.ok) throw new Error('The note changed elsewhere.')
     const saved = result.note
     setState((s) => ({ notes: { ...s.notes, [noteId]: saved } }))
+    return true
   } catch (error) {
     setState((s) => ({ notes: { ...s.notes, [noteId]: note } }))
     reportError('That change could not be saved.', error)
+    return false
   }
 }
 
@@ -499,6 +507,21 @@ export function toggleTask(noteId: string, taskIndex: number, checked: boolean):
 export function setCollapsed(noteId: string, collapsed: boolean): void {
   captureBoardPositions()
   void patchNote(noteId, { collapsed })
+}
+
+/**
+ * Store the q switch of a stored note (shared/qSwitch.ts): only the switch is sent, never the
+ * words, with the revision it is based on (a stale save is tried again on top of the stored
+ * note). Resolves false when it could not be saved; it is then taken back and he is told.
+ */
+export function saveNoteQ(noteId: string, mark: QMark): Promise<boolean> {
+  return patchNote(noteId, { q: mark })
+}
+
+/** The q switch flipped from the board (the card's menu). An open note flips it at its top. */
+export function setNoteQ(noteId: string, on: boolean): void {
+  void saveNoteQ(noteId, { on, at: Math.trunc(appNow()) })
+  announce(on ? 'q keeps this note in its logs.' : 'q leaves this note alone.')
 }
 
 // ---------------------------------------------------------------- pins

@@ -14,10 +14,11 @@ import { memo, useCallback, useEffect, useRef, useState, type AnimationEvent, ty
 import { hasPicture } from '@shared/compactCard'
 import { noteLabel } from '@shared/content'
 import type { MoveDirection } from '@shared/layout'
+import { qReads } from '@shared/qSwitch'
 import type { Note } from '@shared/types'
 import { api } from '../lib/api'
 import { motionReduced } from '../lib/flip'
-import { moveNoteByKeyboard, openImagePreview, openNote, setCollapsed, togglePin, toggleTask, trashNote } from '../state/actions'
+import { moveNoteByKeyboard, openImagePreview, openNote, setCollapsed, setNoteQ, togglePin, toggleTask, trashNote } from '../state/actions'
 import { useStore, type CaretHint } from '../state/store'
 import { NoteContent } from './NoteContent'
 import { NoteStamps } from './NoteStamps'
@@ -63,6 +64,7 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
   const menuAnchor = useRef<HTMLButtonElement>(null)
   const card = useRef<HTMLElement | null>(null)
   const label = noteLabel(note)
+  const qOn = qReads(note)
 
   const setRefs = useCallback(
     (element: HTMLElement | null) => {
@@ -142,6 +144,8 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
     },
     // The journal's code is fetched only when this is first used.
     { label: 'Log as a trade', icon: <ChartCandlestick size={15} />, onSelect: () => void import('../trades/links/noteToTrade').then((module) => module.logNoteAsTrade(note.id)) },
+    // The q switch, as at the top of the open note (shared/qSwitch.ts): ticked while q keeps it.
+    { label: 'Keep in q’s logs', checked: qOn, onSelect: () => setNoteQ(note.id, !qOn) },
     { kind: 'separator' },
     { label: 'Move up', icon: <ArrowUp size={15} />, hint: 'Alt+↑', onSelect: () => move('up') },
     { label: 'Move down', icon: <ArrowDown size={15} />, hint: 'Alt+↓', onSelect: () => move('down') },

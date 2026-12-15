@@ -44,6 +44,40 @@ For optional local chat and screenshot review, run **Q - Local AI Setup** from S
 opening Trading Notes once. The [Q guide](docs/Q.md) covers voice commands, privacy,
 hardware checks, and the separate Ollama and model downloads.
 
+## The q switch on each note
+
+Every open note has a small switch marked **q** at its top, with one plain line beside it:
+
+- **On:** *q keeps this note in its logs.* The note is part of Q's logs and your track record.
+- **Off:** *q leaves this note alone.* Q reads nothing of it.
+
+Until you flip it, a note picks for itself. A session log is on. So is a note headed like a
+trading day: it starts with the day and then *trade*, *trades*, *trading*, *session* or *journal*
+(*3/9 Trade notes*, *12-14 trades*, *Mar 9 session*, *Monday trades*, *Wed NY AM trades*), or
+with that word and then the day (*Trades 12/14*, *Journal: Fri*). Market, session and news words
+may come first (*London session 12/14*, *FOMC Dec 18 trading notes*). Everything else is off:
+
+- study and rule notes: *Order block lecture notes*, *Trading psychology book notes*, *Monday's
+  trading lecture*, *Sunday open trading rules*;
+- numbers that are a size, a part or a time, not a date: *Take 1/2 off at first target*,
+  *9/21 EMA trading strategy*, *Silver bullet 10-11 AM*;
+- a weekday inside an idea or a span of days: *Monday range as a trading filter*, *Mon-Fri
+  trading routine*.
+
+Words after a break stay an aside once the day and its trading word lead: *12/14 trades + lecture
+recap* is on. The heading is the note's title; with no title, its first line; with no words, its
+first picture caption, the same name the board shows.
+
+Once you flip it, your choice stays, even if you rename the note. It is saved with the note, so it
+survives a restart, a backup and a restore. When a merge restore finds a note both here and in the
+backup, your later choice of the two holds for the note and for any older copy the merge brings
+in. Flipping it never changes your words and is not an edit. On the board, a note's menu has the
+same switch: **Keep in q’s logs**.
+
+Today, a session log you switch off leaves that day's page in **Trades** and the links of that
+day's trades. Switch it on and it is back at once. What you do yourself works on any note:
+opening it, copying it into Q's **Memory**, linking it to a trade, or **Log as a trade**.
+
 ## Install
 
 **From a build** (no tools needed): download one of the two files from the repository's

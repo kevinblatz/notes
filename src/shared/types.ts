@@ -5,6 +5,7 @@
 import { DEFAULT_CANDLE_MINUTES, type CandleMinutes } from './candles'
 import { DEFAULT_HOTKEYS, type HotkeyBindings, type HotkeyId } from './hotkeys'
 import type { InstrumentKey, StopUnit } from './risk'
+import type { QMark } from './qSwitch'
 import type { Entry } from './trades/types'
 
 /** ProseMirror/Tiptap-compatible structured document. This is the source of truth for note content. */
@@ -242,6 +243,8 @@ export interface CreateNoteInput {
   content: RichDoc
   tags: string[]
   placement: Placement
+  /** The q switch, when he flipped it before the note was first written (shared/qSwitch.ts). */
+  q?: QMark
 }
 
 export interface SaveNoteInput {
@@ -252,6 +255,11 @@ export interface SaveNoteInput {
   content?: RichDoc
   tags?: string[]
   collapsed?: boolean
+  /**
+   * The q switch, as he just set it (shared/qSwitch.ts). Stored in the note's extra.q; like
+   * collapsing, it is not an edit of his words.
+   */
+  q?: QMark
 }
 
 export type SaveNoteResult =

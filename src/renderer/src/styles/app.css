@@ -1005,6 +1005,70 @@ kbd {
   user-select: text;
 }
 /*
+ * The q switch at the top of an open note (components/QSwitch.tsx): a small pill with a "q" on
+ * its thumb and one plain line beside it. Quiet on purpose: small print, and the accent only
+ * while q keeps the note. The line is the only words that say what q does with the note, "off"
+ * included, so it is in soft ink in both states: readable at 4.5:1 or more in every theme. It
+ * wraps under itself in a narrow window; nothing is cut off.
+ */
+.q-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  line-height: 1.35;
+  cursor: var(--cursor-arrow);
+  user-select: none;
+}
+.q-switch {
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 18px;
+  border-radius: 9px;
+  background: var(--line-strong);
+  transition: background-color 120ms var(--ease);
+}
+.q-switch:hover {
+  background: color-mix(in srgb, var(--line-strong) 70%, var(--ink-faint));
+}
+.q-switch[aria-checked='true'] {
+  background: var(--accent);
+}
+.q-switch[aria-checked='true']:hover {
+  background: color-mix(in srgb, var(--accent) 88%, var(--ink));
+}
+.q-switch:focus-visible {
+  outline-offset: 2px;
+}
+.q-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  padding-bottom: 2px;
+  border-radius: 50%;
+  background: var(--ink-soft);
+  color: var(--ground);
+  font: 760 10.5px/1 var(--font-sans);
+  transition: transform 120ms var(--ease), background-color 120ms var(--ease), color 120ms var(--ease);
+}
+.q-switch[aria-checked='true'] .q-switch-thumb {
+  transform: translateX(14px);
+  background: var(--accent-ink);
+  color: var(--accent);
+}
+.q-line {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+/*
  * The title and image captions wrap onto as many lines as they need and grow with their text,
  * so they can be read whole at any window width (they never scroll sideways or get cut off).
  */

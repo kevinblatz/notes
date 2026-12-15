@@ -11,6 +11,7 @@
  * - A failed save keeps the content in the editor, reports the error, and retries.
  */
 import { isContentEmpty } from '@shared/content'
+import type { QMark } from '@shared/qSwitch'
 import type { BoardLayout, Note, Placement, RichDoc } from '@shared/types'
 import { api } from '../lib/api'
 
@@ -23,6 +24,12 @@ export interface DraftSnapshot {
   title: string | null
   content: RichDoc
   tags: string[]
+  /**
+   * The q switch, once he flipped it while the note was open (shared/qSwitch.ts). It is saved
+   * like the words: with the revision it is based on, and with the note when a draft is first
+   * written.
+   */
+  q?: QMark
 }
 
 export type SaveState =
@@ -128,7 +135,8 @@ export class NoteSaver {
             title: snapshot.title,
             content: snapshot.content,
             tags: snapshot.tags,
-            placement: this.options.placement ?? { kind: 'row', index: Number.MAX_SAFE_INTEGER }
+            placement: this.options.placement ?? { kind: 'row', index: Number.MAX_SAFE_INTEGER },
+            ...(snapshot.q ? { q: snapshot.q } : {})
           })
           this.revision = created.note.revision
           this.options.onSaved(created.note, created.layout)

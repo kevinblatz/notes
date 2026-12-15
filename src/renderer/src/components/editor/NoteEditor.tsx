@@ -9,19 +9,21 @@ import { TextSelection } from '@tiptap/pm/state'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { ArrowLeft, Plus, Tag, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react'
-import { emptyDoc, SUGGESTED_TAGS, sanitizeTags } from '@shared/content'
+import { emptyDoc, extractCaptions, extractPlainText, SUGGESTED_TAGS, sanitizeTags } from '@shared/content'
+import { qDefault, qMarkOf, type QMark } from '@shared/qSwitch'
 import { collectTags } from '@shared/search'
-import type { RichDoc } from '@shared/types'
+import type { RichDoc, RichNode } from '@shared/types'
 import { api } from '../../lib/api'
 import { overlayDepth, useEscape } from '../../lib/escape'
 import { ACCEPT_ATTRIBUTE, hasFiles, imageFilesFrom } from '../../lib/images'
 import { sanitizePastedHtml } from '../../lib/pasteSanitizer'
 import { getSpeller, loadSpelling, useSpeller } from '../../lib/spelling'
-import { noteSaved, noteSaveState, returnToBoard, setActiveEditor, setActiveSaver, toast, type EditorHandle } from '../../state/actions'
+import { noteSaved, noteSaveState, returnToBoard, saveNoteQ, setActiveEditor, setActiveSaver, toast, type EditorHandle } from '../../state/actions'
 import { NoteSaver, type SaveState } from '../../state/saver'
-import { getState, useStore, type View } from '../../state/store'
+import { appNow, getState, useStore, type View } from '../../state/store'
 import { editEntries, openedFromKeyboard, spellingEntries } from '../editMenu'
 import { NoteStamps } from '../NoteStamps'
+import { QSwitch } from '../QSwitch'
 import { caretOnLastLine, SpellInput, SpellTextArea } from '../SpellInput'
 import { MenuList, Popover } from '../ui'
 import { useDrawingSession } from './drawingSession'
@@ -135,6 +137,28 @@ function TagRow({ tags, onChange, onSubmit }: { tags: string[]; onChange: (next:
   )
 }
 
+/**
+ * The text of the note up to its first line with words in it, or with no words its picture
+ * captions: all the q switch's default reads when the note has no title (shared/qSwitch.ts, the
+ * "heading", which is what the board shows as the note's name). The first blocks are looked at
+ * first, so this stays cheap on every keystroke in a long note.
+ */
+function headText(editor: Editor): string {
+  const doc = editor.state.doc
+  for (let index = 0; index < doc.childCount && index < 60; index++) {
+    const text = extractPlainText({ type: 'doc', content: [doc.child(index).toJSON() as RichNode] })
+    if (text.trim()) return text
+  }
+  return headOf(editor.getJSON() as RichDoc)
+}
+
+/** A stored or written note's words, or with none its picture captions ("12/14 trades: the entry"). */
+function headOf(doc: RichDoc, plainText = extractPlainText(doc)): string {
+  return plainText.trim() ? plainText : extractCaptions(doc)
+}
+
+const NO_EXTRA: Record<string, unknown> = {}
+
 /** The open note's stamps. They are read from the stored note, so they follow every save. */
 function OpenNoteStamps({ noteId }: { noteId: string }) {
   const note = useStore((s) => s.notes[noteId] ?? null)
@@ -150,6 +174,12 @@ export function NoteEditor({ view }: { view: NoteView }) {
   const [saveState, setSaveState] = useState<SaveState>({ kind: 'idle' })
   const [dropActive, setDropActive] = useState(false)
   const [menu, setMenu] = useState<{ x: number; y: number; keyboard: boolean; spelling: SpellingTarget | null } | null>(null)
+  // The q switch: his own setting (as stored, or as he just flipped it), and the start of the
+  // text, which the default reads when there is no title. Until he flips it, nothing is sent:
+  // the note keeps following the default, as every q reader sees it.
+  const [qMark, setQMark] = useState<QMark | null>(() => (initial ? qMarkOf(initial) : null))
+  const [head, setHead] = useState(() => (initial ? headOf(initial.content, initial.plainText) : ''))
+  const qFlipped = useRef<QMark | null>(null)
   const titleRef = useRef(title)
   const tagsRef = useRef(tags)
   const saverRef = useRef<NoteSaver | null>(null)
@@ -208,7 +238,10 @@ export function NoteEditor({ view }: { view: NoteView }) {
         return true
       }
     },
-    onUpdate: () => saverRef.current?.touch()
+    onUpdate: ({ editor: current }) => {
+      saverRef.current?.touch()
+      setHead(headText(current))
+    }
   })
   editorRef.current = editor
 
@@ -267,7 +300,12 @@ export function NoteEditor({ view }: { view: NoteView }) {
       id: view.noteId,
       existing: initial,
       placement: view.placement,
-      read: () => ({ title: titleRef.current.trim() || null, content: editor.getJSON() as RichDoc, tags: tagsRef.current }),
+      read: () => ({
+        title: titleRef.current.trim() || null,
+        content: editor.getJSON() as RichDoc,
+        tags: tagsRef.current,
+        ...(qFlipped.current ? { q: qFlipped.current } : {})
+      }),
       onState: (state) => {
         setSaveState(state)
         noteSaveState(state)
@@ -341,6 +379,33 @@ export function NoteEditor({ view }: { view: NoteView }) {
   }, [])
 
   const changed = (): void => saverRef.current?.touch()
+
+  // On or off as every q reader sees this note: his setting, else the default for its heading
+  // (the title as typed, or with none the first line) and for a session log.
+  const qOn = qMark?.on ?? qDefault({ title: title.trim() || null, plainText: head, extra: initial?.extra ?? NO_EXTRA })
+  /**
+   * He flipped the switch. A stored note saves it at once, and only it: none of his words are
+   * sent with it. A draft keeps it and is written with it, once it has words. Every later save
+   * from here carries his latest choice.
+   */
+  const flipQ = (on: boolean): void => {
+    const before = { mark: qMark, flipped: qFlipped.current }
+    const mark: QMark = { on, at: Math.trunc(appNow()) }
+    setQMark(mark)
+    qFlipped.current = mark
+    const saver = saverRef.current
+    if (saver?.created) {
+      void saveNoteQ(view.noteId, mark).then((saved) => {
+        // Not stored (he was told): the switch goes back to what is stored, unless he flipped it again since.
+        if (saved || qFlipped.current !== mark) return
+        qFlipped.current = before.flipped
+        setQMark(before.mark)
+      })
+    } else {
+      saver?.touch()
+      void saver?.flush()
+    }
+  }
 
   const onContainerDrop = (event: DragEvent<HTMLDivElement>): void => {
     setDropActive(false)
@@ -444,6 +509,8 @@ export function NoteEditor({ view }: { view: NoteView }) {
               The app did not close normally last time. This is the note you had open, as it was last saved; anything typed in the final moment before it closed may be missing.
             </p>
           ) : null}
+          {/* At the top of the note: whether q keeps it in its logs. */}
+          <QSwitch on={qOn} onChange={flipQ} />
           {/* One line of text that wraps onto as many lines as it needs: never cut off in a narrow window. */}
           <SpellTextArea
             fieldClassName="focus-title-field"

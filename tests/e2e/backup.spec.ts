@@ -1011,7 +1011,7 @@ test('Add to my notes keeps what is here, appends the backup in its own order, a
   await chooseBackupFile(ctx, source.file)
   await expect(preview(page)).toContainText('Contains 5 notes, 3 images and 2 pins, plus 1 note in Trash.')
   await expect(preview(page)).toContainText('Keeps everything you have now (3 notes).')
-  await expect(preview(page)).toContainText('Nothing is overwritten.')
+  await expect(preview(page)).toContainText('Nothing you wrote is overwritten.')
   expect(await storedState(app)).toEqual(before)
 
   // The default choice needs no confirmation.
@@ -1080,7 +1080,7 @@ test('Add to my notes keeps what is here, appends the backup in its own order, a
   await expect(focusView(page)).toBeHidden()
   await openBackupPanel(page)
   await chooseBackupFile(ctx, source.file)
-  await expect(preview(page)).toContainText("where the wording differs the backup's version is added as a separate copy. Nothing is overwritten.")
+  await expect(preview(page)).toContainText("where the wording differs the backup's version is added as a separate copy. Nothing you wrote is overwritten; a note's q switch keeps whichever setting you chose last.")
   await runImport(page).click()
   await expect(importResult(page)).toContainText('Added 1 note (1 as a separate copy because your version differs), skipped 5 you already have, with 0 new images.', { timeout: RESTORE_WAIT })
   await closePanel(page)
