@@ -197,6 +197,8 @@ export const NO_CONTEXT: WordContext = { sentenceStart: false, marketSentence: f
 /** Words that make a sentence about the market, besides the trading terms. */
 const MARKET_WORDS = new Set(['entry', 'entered', 'stop', 'stopped', 'target', 'liquidity', 'sweep', 'swept', 'displacement', 'bullish', 'bearish', 'long', 'short', 'killzone', 'killzones', 'session', 'premarket', 'imbalance', 'structure', 'futures', 'contracts', 'trade', 'traded', 'scalp', 'chart', 'candle'])
 const AMBIGUOUS = new Set(AMBIGUOUS_TERMS.flatMap((t) => [t.toLowerCase(), `${t.toLowerCase()}s`]))
+/** The codes among them that are also names or titles: Val, Dom, Vi, Dr, Mt. */
+const NAME_CODES = new Set(['val', 'vals', 'dom', 'doms', 'vi', 'dr', 'drs', 'mt', 'mts'])
 const PRICE_RE = /^[+\-−]?\$?\d{1,3}(?:[,.\s]\d{3})*(?:\.\d+)?$|^[+\-−]?\$?\d{3,}(?:\.\d+)?$/
 const TIMEFRAME_RE = /^\d{1,3}(?:s|m|min|h|hr|d|w|mo)$|^[mhdw]\d{1,3}$/i
 
@@ -384,6 +386,8 @@ export function buildDictionary(...wordLists: string[]): Dictionary {
 
 /** Words up to this commonness level are everyday English. */
 const COMMON_LEVEL = 35
+/** Words up to this level (the list's 10 and 20) are the core of everyday English. */
+const CORE_LEVEL = 20
 /** In the dictionary (ENGLISH_EXTRAS) only as the first part of a hyphenated word: pre-market, un-filled, co-pilot. */
 const HYPHEN_STARTS = new Set(['pre', 'un', 'co'])
 
@@ -514,9 +518,10 @@ export class Speller {
     if (term) {
       if (isAllCaps(word) && letterCount(word) > 1) return null
       if (term.canonical === word) return null
-      // A code that is also a word or a name stays as typed outside a market sentence, and so
-      // does one capitalised in the middle of a sentence ("Val said", "Dom was right").
-      if (AMBIGUOUS.has(lower) && (!this.ambiguousIsTerm(lower, context) || (isCapitalised(word) && !context.sentenceStart))) return null
+      // A code that is also a word or a name stays as typed outside a market sentence, and one
+      // that is also a name stays so capitalised in the middle of a sentence ("Val said", "Dom
+      // was right"); any other gets its capitals there ("long Es at 6100" is ES).
+      if (AMBIGUOUS.has(lower) && (!this.ambiguousIsTerm(lower, context) || (NAME_CODES.has(lower) && isCapitalised(word) && !context.sentenceStart))) return null
       return term.canonical
     }
     if (isAllCaps(word) && letterCount(word) <= 6) return null
@@ -548,8 +553,10 @@ export class Speller {
    * trading term (london -> London, fvg -> FVG), and a misspelling of five letters or more that
    * is one word, of the same first letter, closer than every other candidate (two edits away
    * only for six letters or more, and only with the word's skeleton: `keepsSkeleton`), neither
-   * the word with another ending nor made of known parts. A badly misspelled word is fixed by
-   * the distance-3 rule of `fix`.
+   * the word with another ending nor made of known parts, and only into a word that may be
+   * written on a guess (`isSafeGuess`). A badly misspelled word is fixed by the distance-3 rule
+   * of `fix`. At the start of a sentence a capitalised word the list lacks is a name as often as
+   * a slip (Tyler, Steven): only a core trading word is written in its place there.
    */
   sureFix(word: string, context: WordContext = NO_CONTEXT): string | null {
     if (!LETTER.test(word) || /\d/.test(word)) return null
@@ -565,7 +572,8 @@ export class Speller {
     if (lookupTerm(word) || WORD_FIXES.has(lower) || lower === 'i' || this.dictionary?.level(lower) !== undefined) return this.fix(word, context)
     if (!this.dictionary || CASUAL_WORD_SET.has(lower) || this.knowsJoined(lower) || this.isBritish(lower) || letterCount(word) < 5) return null
     const guess = this.sureGuess(lower)
-    return guess === null ? null : matchCase(word, guess)
+    if (guess === null || (isCapitalised(word) && !TRADING_WORD_SET.has(guess))) return null
+    return matchCase(word, guess)
   }
 
   private sureGuess(lower: string): string | null {
@@ -575,7 +583,18 @@ export class Speller {
     if ((second && second.distance <= best.distance) || (best.distance === 2 && (letterCount(lower) < 6 || !keepsSkeleton(lower, best.word)))) return null
     if (best.word.charAt(0).toLowerCase() !== lower.charAt(0)) return null
     if (isInflectionOf(lower, best.word.toLowerCase()) || this.compoundSplits(lower).length > 0) return null
-    return best.word
+    return this.isSafeGuess(best.word) ? best.word : null
+  }
+
+  /**
+   * May a guess that nothing around it confirms (as he types, or three edits away) write `word`?
+   * Only an everyday word or a core trading word, in lower case: a word the list lacks is as
+   * often a name or a brand as a slip, and a rare or capitalised word is no safer a guess
+   * (tyler is not tiler, brittany is not Britain, madeleine is not midline). His own words are
+   * not in the list, so a misspelling he kept is never written into another typo.
+   */
+  private isSafeGuess(word: string): boolean {
+    return word === word.toLowerCase() && (TRADING_WORD_SET.has(word) || (this.dictionary?.level(word) ?? Infinity) <= CORE_LEVEL)
   }
 
   /**
@@ -650,9 +669,10 @@ export class Speller {
 
   /**
    * A badly misspelled word, three edits from the word meant (opertunaty -> opportunity): only
-   * for seven letters or more, with nothing within two edits, and only when exactly one word
-   * three edits away has the same first letter and skeleton and a length within two. A word
-   * made of known parts stays as typed.
+   * for seven letters or more, with nothing within two edits, only when exactly one word three
+   * edits away has the same first letter and skeleton and a length within two, and only when
+   * that word may be written on a guess (`isSafeGuess`). A word made of known parts stays as
+   * typed.
    */
   private farGuess(lower: string): string | null {
     if (letterCount(lower) < 7 || this.compoundSplits(lower).length > 0) return null
@@ -660,7 +680,7 @@ export class Speller {
     const alike = this.candidates(lower, 3).filter(
       (candidate) => candidate.distance === 3 && candidate.word.charAt(0).toLowerCase() === lower.charAt(0) && Math.abs(candidate.word.length - lower.length) <= 2 && shapeKey(candidate.word) === key
     )
-    return alike.length === 1 ? alike[0]!.word : null
+    return alike.length === 1 && this.isSafeGuess(alike[0]!.word) ? alike[0]!.word : null
   }
 
   /**
@@ -828,6 +848,16 @@ export function wordAt(text: string, offset: number, speller: Speller): CheckedW
  */
 export function finishesWord(typed: string): boolean {
   return /^(?:[^\S\n\r]|[,;!?)\]}"”…])$/.test(typed)
+}
+
+/** The word to learn when he takes back a fix: a possessive's own word ("displacment's" -> "displacment"). */
+export function ownWord(word: string): string {
+  return POSSESSIVE_RE.exec(word)?.[1] ?? word
+}
+
+/** `word` still stands at `from` in a text, whole: nothing cut from it and nothing added on to it. */
+export function standsWhole(text: string, from: number, word: string): boolean {
+  return text.slice(from, from + word.length) === word && !/[\p{L}\p{N}'’]/u.test(text.charAt(from - 1) + text.charAt(from + word.length))
 }
 
 /** Closing marks that may stand between a word and the key that finished it ("teh," then a space). */

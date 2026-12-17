@@ -308,8 +308,8 @@ note, its title, image captions, tags and the quick note strip). Never underline
   displacement, rebalance, premarket, backtest, journaling, fakeout, rangebound, gapped, wicky,
   trendline, runup, meltup, doji, harami, marubozu, bollinger, keltner, ichimoku, heikin ashi,
   contango, backwardation, vanna, emini, absorption, iceberg, hodl, btfd, bagholder, and the
-  joined forms traders type (orderblock, silverbullet, turtlesoup, stophunt, gapfill, takeprofit,
-  stoploss, propfirm, papertrade, afterhours).
+  joined forms traders type (orderblock, silverbullet, turtlesoup, stophunt, gapfill, gapup,
+  scalein, priceaction, takeprofit, stoploss, propfirm, papertrade, afterhours).
 - A hyphenated word that is one word without its hyphens: intra-day, pre-market, e-mini.
 - Trader's and texting shorthand, left exactly as typed: acct, avg, max, vol, prev, liq, cont, mkt,
   pos, qty, approx, sec, vid, lon, ldn, eod, eval, r:r, lol, tho, tbh, ngl, rn, bro, rekt and more.
@@ -323,24 +323,30 @@ note, its title, image captions, tags and the quick note strip). Never underline
 | Do this | To |
 | --- | --- |
 | Right-click an underlined word | See up to four suggestions at the top of the menu, also for a badly misspelled word (opertunaty → opportunity) and two words run together (atleast → at least). Click one to replace the word (one **Ctrl + Z** puts it back). **Add to dictionary** means the word is never underlined or changed again. |
-| **Backspace** or **Ctrl + Z** right after a word was fixed as you typed | Put back what you typed (the space or comma stays). The word goes into your dictionary, so it is never changed again. |
+| **Backspace** or **Ctrl + Z** right after a word was fixed as you typed | Put back what you typed (the space or comma stays). Once you keep it (type on, leave it, or Organize), the word goes into your dictionary, so it is never changed again; delete it instead (Backspace held down) and nothing is added. **Ctrl + Backspace** right after a fix deletes the word, as it does any other. |
 | **Organize** (the wand beside Draw in the bar under the note), or **Ctrl + Shift + O** | Fix the whole note in one go, and regroup thoughts that strayed. The shortcut also works while the formatting bar is folded away. A message says what was done (*Organized: 25 fixes, 1 thought regrouped*, *Fixed 6 words*, or *Already tidy*); the words that changed glow for a moment. |
 | **Ctrl + Z** right after, or *Undo* in the message | Put the note back exactly as it was, title included. **Ctrl + Y** does it again. |
 | Settings (**Ctrl + ,**) → *Spelling* | Switch the underlines off or on, switch *Fix spelling as I type* off or on, and see or remove the words you added. |
 
 **Fixing as you type** (on unless you switch it off). When you finish a word with a space, a
-comma or other punctuation, or Enter, and the checker is sure, the word is fixed at once and
-glows for a moment: teh → the, dont → don't, a lone i → I, london → London, fvg → FVG,
-displacment → displacement, opertunaty → opportunity. Sure means: a known slip, contraction or
-shorthand (the same ones Organize fixes, below); the usual capitals of a known word or trading
-term; or a misspelling of five letters or more that is clearly one word: the same first letter,
-closer than any other word, not the word with another ending and not made of known words. Never
-changed as you type: the trading words above (a code only gets its capitals), the words in your
-dictionary, a code that is also a word (am, es, ob, val: the rest of the sentence is not typed
-yet), a capitalised name in the middle of a sentence, ALL-CAPS words, words with digits, and
-text in a link or in code. It works in notes, the note title, picture
-captions, the quick note strip and the trade boxes, never in the tag field or Find. Until the
-word list has loaded, only what needs no list is fixed (teh, dont, fvg, a lone i).
+comma, ; ! ? a closing bracket or quote, or Enter, and the checker is sure, the word is fixed at
+once and glows for a moment: teh → the, dont → don't, a lone i → I, london → London, fvg → FVG,
+displacment → displacement, opertunaty → opportunity. After a full stop or a colon the word is
+fixed at the next space or Enter, once the whole of it is there, so web addresses
+(tradingview.com) and i.e. stay as typed. Sure means: a known slip, contraction or shorthand
+(the same ones Organize fixes, below); the usual capitals of a known word or trading term; or a
+misspelling of five letters or more that is clearly one word: the same first letter, closer
+than any other word, not the word with another ending and not made of known words, and only
+ever into an everyday word or a core trading word, never a rarer word, a place or a word you
+kept, because a word the list lacks is as often a name as a slip (tyler stays tyler, not tiler).
+At the start of a sentence, where a name has its capital too, a misspelling is only fixed into
+a core trading word (Displacment → Displacement; Tyler stays). Never changed as you type: the
+trading words above (a code only gets its capitals), the words in your dictionary, a code that
+is also a word (am, es, ob, val: the rest of the sentence is not typed yet), a capitalised name
+in the middle of a sentence, ALL-CAPS words of up to six letters, words with digits, and text in
+a link or in code. It works in notes, the note title, picture captions, the quick note strip
+and the trade boxes, never in the tag field or Find. Until the word list has loaded, only what
+needs no list is fixed (teh, dont, fvg, a lone i).
 
 What Organize does, all on your computer (it is a set of fixed rules, not an AI service). It is
 deliberately light: your note keeps its wording and its shape, it is only fixed and, where a
@@ -348,16 +354,19 @@ thought wandered off and came back, put back together.
 
 1. **Fixes words** it is sure about, in the text and in picture captions: displacment →
    displacement, imapatient → impatient, tommorow → tomorrow; a word badly misspelled but
-   looking and sounding like one word only (opertunaty → opportunity), and a wrong ending
-   (opportunitys → opportunities); dont → don't, im → I'm, thats →
+   looking and sounding like one everyday or core trading word only (opertunaty →
+   opportunity; never a name into a place or a rare word: brittany and madeleine stay), and a
+   wrong ending (opportunitys → opportunities); dont → don't, im → I'm, thats →
    that's, a lone i → I; day and month names (friday → Friday, november → November; *may*,
    *march*, *wed*, *sat* and *sun* only as dates: "may 5th" → "May 5th", "in march" → "in
    March", never "the trade I'm in may run"); trading terms in their usual form (fvg → FVG, ifvgs → IFVGs, nwog → NWOG,
    choch → CHoCH, ce → CE, asia → Asia, +2r → +2R); a few shorthands (bc and b/c → because, w/ →
    with, w/o → without, tmrw → tomorrow, b4 → before). A short code that is also a word (am, es,
    ob, org, mt ...) is only written as a term in a sentence about the market: "ny am killzone"
-   becomes "NY AM killzone", "I am late" stays. A word of four letters or fewer is only changed
-   when two letters were swapped (lnog → long), and a word made of known parts (backtest,
+   becomes "NY AM killzone", "I am late" stays; one that is also a name or a title (Val, Dom,
+   Dr, Mt) stays as typed when it is capitalised in the middle of a sentence ("Val said"). A
+   word of four letters or fewer is only changed when two letters were swapped (lnog → long),
+   and a word made of known parts (backtest,
    rewatched, journaling) is kept, so shorthand like avg, vol or eval is never turned into
    another word. A word it is not sure about stays as you typed it, still underlined. Bold,
    links, highlights and colours are kept.

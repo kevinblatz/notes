@@ -1,10 +1,12 @@
 /**
  * The Edit menu that right-click (or the menu key, or Shift+F10) opens on text: in a note, its
  * title, image captions, the tag field and the quick note strip. A misspelled word under it
- * gets its suggestions first and Add to dictionary.
+ * gets its suggestions first and Add to dictionary. The words autocorrect teaches the dictionary
+ * (what he puts back after a fix) are added here too.
  */
 import { BookPlus, ClipboardPaste, Copy, Scissors, TextSelect, Type } from 'lucide-react'
 import { MAX_USER_WORDS } from '@shared/preferences'
+import { ownWord } from '@shared/spelling'
 import { api } from '../lib/api'
 import { announce, toast, updatePreferences } from '../state/actions'
 import { getState } from '../state/store'
@@ -31,6 +33,35 @@ export function addToDictionary(word: string): void {
   }
   void updatePreferences({ spellingWords: [...words, word] })
   announce(`Added ${word} to your dictionary.`)
+}
+
+/**
+ * The word he put back right after autocorrect fixed it (Backspace or Ctrl+Z), until it is
+ * settled: it goes into his dictionary once he keeps it (types on, leaves it, or Organize reads
+ * the note), and never if he deletes into it instead (Backspace held down).
+ */
+let putBack: { word: string; standing: () => boolean } | null = null
+
+/** Hold a word he put back; `standing` says whether it is still where he put it, whole. */
+export function holdPutBack(word: string, standing: () => boolean): void {
+  putBack = { word, standing }
+}
+
+/**
+ * A change since the word was put back: one that cut into it forgets it, a deletion that left
+ * it whole (the space after it) waits for the next change, and anything else keeps it.
+ */
+export function followPutBack(deleting: boolean): void {
+  if (!putBack) return
+  if (!putBack.standing()) putBack = null
+  else if (!deleting) keepPutBack()
+}
+
+/** He kept the word he put back: it is his (a possessive's own word), if it still stands. */
+export function keepPutBack(): void {
+  const held = putBack
+  putBack = null
+  if (held?.standing()) addToDictionary(ownWord(held.word))
 }
 
 /** Suggestions first (or "No suggestions"), then Add to dictionary and a separator. Empty without a misspelled word. */
