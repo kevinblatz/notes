@@ -203,15 +203,18 @@ export function closeImagePreview(): void {
 /**
  * Notes, Trades, News or Q in front. Leaving Notes first writes the open note and returns to the
  * board; when that write fails the note stays open (with its toast) and the tab does not
- * change. The journal is fetched the first time Trades shows.
+ * change. The journal is fetched the first time Trades shows. Q is told which note was open, its
+ * id only: what he means by "this".
  */
 export async function switchTab(tab: Tab): Promise<boolean> {
   if (getState().tab === tab) return true
   if (tab === 'notes') {
     setState({ tab: 'notes', gearOpen: false })
   } else {
+    const { view } = getState()
+    const open = view.mode === 'note' ? view.noteId : null
     if (!(await returnToBoard())) return false
-    setState({ tab, gearOpen: false })
+    setState({ tab, gearOpen: false, ...(tab === 'q' ? { noteBesideQ: open } : {}) })
     if (tab === 'trades') void journal().then((actions) => actions.ensureJournalLoaded())
   }
   announce(tab === 'trades' ? 'Trades' : tab === 'news' ? 'News' : tab === 'q' ? 'Q' : 'Notes')

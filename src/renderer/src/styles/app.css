@@ -573,6 +573,52 @@ kbd {
   margin-top: 14px;
   cursor: var(--cursor-arrow);
 }
+/* q has seen this before (q/notes/SeenBefore.tsx): one quiet line under the open note's stamps, and what it saw when shown. */
+.seen-before {
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: color-mix(in srgb, var(--ink-soft) 70%, var(--ink-faint));
+  cursor: var(--cursor-arrow);
+}
+.seen-before-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: 0;
+  user-select: none;
+}
+.seen-before-toggle {
+  color: var(--accent);
+  font-size: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.seen-before-list {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.seen-before-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+.seen-before-list time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.seen-before-words {
+  flex: 1 1 16em;
+  min-width: 0;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
 /* On the board they are only just there, and come up when the card is pointed at or has the keyboard. */
 .note > .note-stamps {
   color: color-mix(in srgb, var(--ink-faint) 72%, var(--note-sheet));

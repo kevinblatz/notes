@@ -84,6 +84,8 @@ export interface AppState {
   tab: Tab
   /** Explicit Q button or shortcut only. Never persisted or inferred from window focus. */
   qRequest: number | null
+  /** The note that was open when Q came to the front: what "this" means to Q. Its id only, never kept. */
+  noteBesideQ: string | null
   view: View
   panel: Panel | null
   gearOpen: boolean
@@ -123,6 +125,7 @@ export const useStore = create<AppState>(() => ({
   app: null,
   tab: 'notes',
   qRequest: null,
+  noteBesideQ: null,
   view: { mode: 'board' },
   panel: null,
   gearOpen: false,

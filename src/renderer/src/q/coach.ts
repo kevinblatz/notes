@@ -1,4 +1,5 @@
 import { CT } from '@shared/bias/clock'
+import { parseTimeWindow } from '@shared/timeWindow'
 import { readDecision, names } from './research/decisions'
 import { appNow } from '../state/store'
 import { storedSymbol } from '../news/useBias'
@@ -12,6 +13,7 @@ import { getEvidence } from './insights/evidence'
 import { findLesson } from './learn/catalog'
 import { isSpeechEnabled, speak, stopSpeaking } from './voice/VoicePicker'
 import { addLine, patch, q, relevant, remember, type Lane, type Line } from './memory'
+import { readsAsked, timelineAsked } from './notes/ask'
 
 export function intent(text: string, lane: Lane) {
   // Reviewing an unsent voice question must never reinterpret it as a journal command.
@@ -236,6 +238,18 @@ export async function send(spoken?: { lane: 'log' | 'ask' | 'followup'; body: st
       patch({ review: undefined, draft: '', images: [], flow: '', lane: 'ask', pendingVoice: undefined })
       reply([answer, check && 'Trade check-in · ' + check].filter(Boolean).join('\n\n'), { source: 'Journal', entry: trade.id })
       return
+    }
+    // His notes: what happened in a window, or earlier reads like this one. Built here, never by a model.
+    const when = !flow && !images.length && timelineAsked(question) ? parseTimeWindow(question, appNow()) : null
+    if (when || (!flow && !images.length && readsAsked(question))) {
+      const notes = await import('./notes/answers')
+      const answer = when ? await notes.timelineAnswer(when) : notes.readsAnswer(question, history.filter((l) => l.who === 'You').at(-1)?.text, appNow())
+      if (answer) {
+        addLine('You', question, { source: heard ? 'Voice' : undefined })
+        patch({ draft: '', images: [], flow: '', lane: 'ask', pendingVoice: undefined })
+        reply(answer.text, { source: 'Built-in', timeline: answer.timeline, reads: answer.reads })
+        return
+      }
     }
     if (ev.loaded && !flow && !images.length && ev.timedStats) {
       addLine('You', question, { source: heard ? 'Voice' : undefined })

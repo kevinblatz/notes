@@ -2,11 +2,13 @@
  * Where the q switch is obeyed (shared/qSwitch.ts, Contract A): every path that reads a note's
  * words or pictures on its own asks `qReads`, and a note switched off gives it nothing.
  *
- * Today one path reads notes with nothing asked: the Trades tab's session-log lookup
+ * Two paths read notes with nothing asked: the Trades tab's session-log lookup
  * (trades/sessionLogs.ts), which puts a day's log on that day's page and links it from that
- * day's trades. The rest of q reads the journal, its own Memory and the News snapshot, never a
- * note; the paths that do touch a note are his own acts. The guard at the end keeps it so: a new
- * file anywhere in src that reads notes fails here until it is gated or named, with its reason.
+ * day's trades, and Q's reader of his notes (q/notes/collect.ts: his market reads and "what
+ * happened between X and Y", tested in q-notes.test.ts). The rest of q reads the journal, its own
+ * Memory and the News snapshot, never a note; the paths that do touch a note are his own acts.
+ * The guard at the end keeps it so: a new file anywhere in src that reads notes fails here until
+ * it is gated or named, with its reason.
  */
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -118,6 +120,7 @@ afterEach(cleanupTempDirs)
  */
 const READERS: Record<string, string> = {
   'src/renderer/src/trades/sessionLogs.ts': 'gated',
+  'src/renderer/src/q/notes/collect.ts': 'gated',
 
   'src/renderer/src/trades/links/EntryLinks.tsx': 'his act: the notes he linked to a trade, and the "Link a note" picker he opens (the day’s session log comes through sessionLogs.ts)',
   'src/renderer/src/trades/links/noteToTrade.ts': 'his act: "Log as a trade" from the note’s own menu',

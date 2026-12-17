@@ -18,6 +18,7 @@ import { overlayDepth, useEscape } from '../../lib/escape'
 import { ACCEPT_ATTRIBUTE, hasFiles, imageFilesFrom } from '../../lib/images'
 import { sanitizePastedHtml } from '../../lib/pasteSanitizer'
 import { getSpeller, loadSpelling, useSpeller } from '../../lib/spelling'
+import { SeenBefore } from '../../q/notes/SeenBefore'
 import { noteSaved, noteSaveState, returnToBoard, saveNoteQ, setActiveEditor, setActiveSaver, toast, type EditorHandle } from '../../state/actions'
 import { NoteSaver, type SaveState } from '../../state/saver'
 import { appNow, getState, useStore, type View } from '../../state/store'
@@ -550,6 +551,8 @@ export function NoteEditor({ view }: { view: NoteView }) {
           />
           {/* Under the text and the tags, so a stamp that changes while he types moves nothing he is reading. */}
           <OpenNoteStamps noteId={view.noteId} />
+          {/* Under the stamps: when q may read this note and has seen its latest read before. */}
+          <SeenBefore noteId={view.noteId} />
         </div>
       </div>
 

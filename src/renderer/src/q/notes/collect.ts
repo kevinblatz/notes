@@ -1,0 +1,135 @@
+/**
+ * Q's one reader of his notes, for his market reads ("q has seen this before") and for "what
+ * happened between X and Y". Every note it reads comes through the q switch (`qNotes`,
+ * shared/qSwitch.ts): only live notes with q on. Nothing is kept: the entries and reads are worked
+ * out in memory from the notes as they are, remembered while the notes object is the same and per
+ * note while its revision is, so a note switched off or put in the Trash is gone from every
+ * answer at once, old answers included (they hold ids only and ask here for the words).
+ *
+ *   sharedCount()                   how many notes Q may read
+ *   noteShared(id)                  'on', 'off' (q switch off) or 'gone' (deleted or in the Trash)
+ *   allReads()                      every read of every shared note (reads.ts)
+ *   readsIn(id), entriesIn(id)      one shared note's reads and entries; null when not shared
+ *   entryAt(id, index, at, kind)    one entry, found again by its block and time
+ *   readWords(id, indexes)          the words of a read's blocks, as they are now
+ *   entriesBetween(from, to)        the timed entries and pictures written in [from, to)
+ *   noteName(id)                    the shared note's name, as the board shows it
+ *   besideQ()                       the note open when Q came to the front, for "this"
+ *   useShared()                     for views: draws again whenever the notes change
+ */
+import { entriesOf, type NoteEntry } from '@shared/noteEntries'
+import { qHeading, qNotes } from '@shared/qSwitch'
+import { SESSION_LOG_FIELD } from '@shared/sessionLog'
+import type { Note } from '@shared/types'
+import { getState, useStore } from '../../state/store'
+import { readsOf, type MarketReadItem } from './reads'
+
+interface Shared {
+  note: Note
+  entries: NoteEntry[]
+  /** Worked out the first time they are asked for. */
+  reads: MarketReadItem[] | null
+}
+
+let lastNotes: Record<string, Note> | null = null
+/** Every note as last seen, by id: whether Q may read it, and if so what it holds. */
+let seen = new Map<string, { revision: number; shared: Shared | null }>()
+let shared = new Map<string, Shared>()
+/** Counts each time the notes changed, so a view knows to look again. */
+let version = 0
+
+/** The notes Q may read now, each with its entries: asked of the switch again only for a note whose revision changed. */
+function sharedNotes(): Map<string, Shared> {
+  const all = getState().notes
+  if (all === lastNotes) return shared
+  const nextSeen = new Map<string, { revision: number; shared: Shared | null }>()
+  const next = new Map<string, Shared>()
+  for (const note of Object.values(all)) {
+    const known = seen.get(note.id)
+    let item = known && known.revision === note.revision ? known.shared : undefined
+    if (item === undefined) {
+      const log = note.extra[SESSION_LOG_FIELD]
+      item = qNotes([note]).length > 0 ? { note, entries: entriesOf(note.content, typeof log === 'string' ? { sessionLogDate: log } : {}), reads: null } : null
+    } else if (item) item.note = note
+    nextSeen.set(note.id, { revision: note.revision, shared: item })
+    if (item) next.set(note.id, item)
+  }
+  lastNotes = all
+  seen = nextSeen
+  shared = next
+  version++
+  return next
+}
+
+function readsOfShared(item: Shared): MarketReadItem[] {
+  item.reads ??= readsOf(item.note.id, item.entries, item.note.createdAt)
+  return item.reads
+}
+
+export function sharedCount(): number {
+  return sharedNotes().size
+}
+
+/** Whether Q may read a note: 'off' when its q switch is off, 'gone' when it is deleted or in the Trash. */
+export function noteShared(noteId: string): 'on' | 'off' | 'gone' {
+  if (sharedNotes().has(noteId)) return 'on'
+  return getState().notes[noteId] ? 'off' : 'gone'
+}
+
+export function allReads(): MarketReadItem[] {
+  return [...sharedNotes().values()].flatMap(readsOfShared)
+}
+
+export function readsIn(noteId: string): MarketReadItem[] | null {
+  const item = sharedNotes().get(noteId)
+  return item ? readsOfShared(item) : null
+}
+
+export function entriesIn(noteId: string): NoteEntry[] | null {
+  return sharedNotes().get(noteId)?.entries ?? null
+}
+
+/** One entry of a shared note, found again by its block and its time (a list's items share a block); null when the note is not shared or the entry is gone. */
+export function entryAt(noteId: string, index: number, at: number, kind: NoteEntry['kind']): NoteEntry | null {
+  const entries = entriesIn(noteId)?.filter((entry) => entry.index === index && entry.kind === kind) ?? []
+  return entries.find((entry) => entry.at === at) ?? entries[0] ?? null
+}
+
+/** The words of a read's blocks as they are now; null when the note is not shared. */
+export function readWords(noteId: string, indexes: readonly number[]): string | null {
+  const entries = entriesIn(noteId)
+  if (!entries) return null
+  const blocks = new Set(indexes)
+  return entries
+    .filter((entry) => entry.kind === 'text' && blocks.has(entry.index))
+    .map((entry) => entry.text)
+    .join('\n')
+}
+
+/** The entries and pictures of the shared notes written in [from, to); an entry whose time is not known is not placed. */
+export function entriesBetween(from: number, to: number): Array<{ noteId: string; entry: NoteEntry & { at: number } }> {
+  const found: Array<{ noteId: string; entry: NoteEntry & { at: number } }> = []
+  for (const [noteId, item] of sharedNotes()) {
+    for (const entry of item.entries) if (entry.at !== null && entry.at >= from && entry.at < to) found.push({ noteId, entry: entry as NoteEntry & { at: number } })
+  }
+  return found.sort((a, b) => a.entry.at - b.entry.at)
+}
+
+/** The shared note's name as the board shows it ("12/17 trades"), or null. */
+export function noteName(noteId: string): string | null {
+  const item = sharedNotes().get(noteId)
+  return item ? qHeading(item.note) || null : null
+}
+
+/** The note open in the editor, or the one that was open when Q came to the front; null when none was. */
+export function besideQ(): string | null {
+  const { view, noteBesideQ } = getState()
+  return view.mode === 'note' ? view.noteId : noteBesideQ
+}
+
+/** For views that show what Q read: draws again whenever the notes change, and gives a number that changes with them. */
+export function useShared(): number {
+  useStore((s) => s.notes)
+  sharedNotes()
+  return version
+}

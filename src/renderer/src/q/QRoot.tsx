@@ -40,6 +40,7 @@ import { useSyncExternalStore } from 'react'
 import { Mark, Signal } from './Signal'
 import { CT, ctParts } from '@shared/bias/clock'
 import { goLab, panelNames } from './research/routes'
+import { NoteAnswerCard } from './notes/NoteCards'
 import './coach.css'
 const Lab = lazy(() => import('./research/Lab'))
 const CandleReview = lazy(() => import('./candles/CandleReview'))
@@ -207,6 +208,7 @@ function Bubble({ line, nav, latest }: { line: Line; nav: Navigation; latest: bo
         <time>{showDate(line.at)}</time>
       </div>
       <div className="q-bubble">{line.text}</div>
+      {!you && <NoteAnswerCard timeline={line.timeline} reads={line.reads} nav={nav} />}
       {line.heard && line.heard !== line.text && (
         <details className="q-caption q-heard">
           <summary>What Q heard</summary>

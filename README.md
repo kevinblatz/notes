@@ -78,6 +78,12 @@ Today, a session log you switch off leaves that day's page in **Trades** and the
 day's trades. Switch it on and it is back at once. What you do yourself works on any note:
 opening it, copying it into Q's **Memory**, linking it to a trade, or **Log as a trade**.
 
+Q also reads the notes that are on to answer two questions on this computer, never through a
+model: whether it has seen a market read like this one before (a quiet *q has seen this before*
+line under the note, and “Have I seen this before?” in Q), and what happened between two times
+(“Give me what happened between 9:30 and 10:15”, on Chicago time). Switch a note off and it leaves
+those answers at once. The [Q guide](docs/Q.md#ask-about-your-notes) has the details.
+
 ## Install
 
 **From a build** (no tools needed): download one of the two files from the repository's

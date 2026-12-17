@@ -484,6 +484,87 @@
   flex-wrap: wrap;
   margin-top: 12px;
 }
+/* Answers about his notes (notes/NoteCards.tsx): a timeline, or his read and the earlier ones. */
+.q-notes-card,
+.q-notes-card ol {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.q-notes-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--q-line);
+  border-radius: 8px;
+  background: var(--q-panel);
+}
+.q-notes-row.is-target {
+  background: #f1f6f5;
+}
+.q-notes-when {
+  display: flex;
+  flex-direction: column;
+  min-width: 92px;
+  font-size: 13px;
+  color: #536667;
+  font-variant-numeric: tabular-nums;
+}
+.q-notes-when span {
+  font-size: 12px;
+  color: var(--q-mint);
+  font-weight: 600;
+}
+.q-notes-what {
+  display: grid;
+  gap: 6px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.q-notes-row > .q-notes-what > .q-notes-when {
+  flex-direction: row;
+  gap: 10px;
+}
+.q-notes-words {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.q-notes-gone {
+  color: #607371;
+  font-style: italic;
+}
+.q-notes-what small,
+.q-notes-later small {
+  font-size: 12.5px;
+  color: #607371;
+}
+.q-notes-later {
+  display: grid;
+  gap: 2px;
+  padding-left: 10px;
+  border-left: 2px solid var(--q-line);
+}
+.q-notes-later time {
+  font-variant-numeric: tabular-nums;
+  color: #536667;
+}
+.q-notes-picture {
+  margin: 0;
+}
+.q-notes-picture img {
+  display: block;
+  max-width: min(100%, 320px);
+  max-height: 200px;
+  border-radius: 6px;
+  border: 1px solid var(--q-line);
+}
+.q-notes-picture figcaption {
+  font-size: 12.5px;
+  color: #607371;
+}
 .q-next:empty {
   display: none;
 }
