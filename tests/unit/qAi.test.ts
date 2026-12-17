@@ -1,0 +1,321 @@
+/** Offline IPC tests. No Electron window, real credential, local model or network needed. */
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Q_CHANNEL, Q_CLOUD_SETTING } from '@shared/qAi'
+import { installQAi } from '../../src/main/qAi'
+
+type Listener = (event: unknown, input?: unknown) => Promise<unknown>
+const mocks = vi.hoisted(() => ({
+  root: '',
+  encrypted: true,
+  key: 'sk-' + 'test_credential_1234',
+  handlers: new Map<string, Listener>()
+}))
+vi.mock('electron', () => ({
+  ipcMain: { handle: (channel: string, listener: Listener) => mocks.handlers.set(channel, listener) },
+  app: { getPath: () => mocks.root },
+  safeStorage: {
+    isAsyncEncryptionAvailable: async () => mocks.encrypted,
+    getSelectedStorageBackend: () => 'gnome_libsecret',
+    encryptStringAsync: async () => Buffer.from('opaque bytes'),
+    decryptStringAsync: async () => ({ result: mocks.key })
+  }
+}))
+vi.mock('../../src/main/qSpeak', () => ({ registerQSpeak: () => undefined }))
+
+const senderFrame = { url: 'file:///index.html' }
+const event = { sender: { mainFrame: senderFrame }, senderFrame }
+function install() {
+  installQAi({
+    window: { webContents: event.sender } as unknown as Electron.BrowserWindow,
+    isTrustedFrameUrl: (url) => url === 'file:///index.html'
+  })
+}
+const invoke = (name: keyof typeof Q_CHANNEL, input?: unknown, source: unknown = event) =>
+  mocks.handlers.get(Q_CHANNEL[name])!(source, input)
+const cloud = { provider: 'openai', model: 'gpt-4.1-mini', key: mocks.key }
+const local = { provider: 'ollama', model: 'gemma3:4b' }
+const ask = { question: 'What do you see?', context: 'Previous idea only.', images: ['data:image/png;base64,AAAA'] }
+const recording = { bytes: new Uint8Array([0x1a, 0x45, 0xdf, 0xa3]).buffer, mime: 'audio/webm' }
+const mark = { x: 0.3, y: 0.5, label: 'Test', image: 0 }
+const call = vi.fn<typeof fetch>()
+const config = () => join(mocks.root, 'q-provider.json')
+
+beforeEach(() => {
+  mocks.root = mkdtempSync(join(tmpdir(), 'q-providers-'))
+  mocks.encrypted = true
+  vi.stubGlobal('fetch', call.mockReset())
+  // The OpenAI path is kept behind the developer setting, off by default (no API key). These tests
+  // cover that path, so they run with the setting on; the default is checked in its own block below.
+  vi.stubEnv(Q_CLOUD_SETTING, '1')
+  install()
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+  rmSync(mocks.root, { recursive: true, force: true })
+})
+
+describe('Q private inference', () => {
+  it('starts off and stays off with broken settings or a missing key', async () => {
+    expect(await invoke('status')).toMatchObject({ value: { provider: 'off', hasKey: false } })
+    expect(await invoke('configure', { ...cloud, key: '' })).toMatchObject({ ok: false })
+    writeFileSync(config(), 'bad config')
+    install()
+    expect(await invoke('ask', ask)).toMatchObject({ ok: false })
+    expect(await invoke('transcribe', recording)).toMatchObject({ ok: false })
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('accepts only the trusted app main frame and refuses plaintext key storage', async () => {
+    for (const other of [
+      { ...event, senderFrame: { ...senderFrame } },
+      { ...event, sender: { mainFrame: senderFrame } }
+    ]) {
+      expect(await invoke('configure', local, other)).toEqual({ ok: false, message: 'Request refused.' })
+    }
+    mocks.encrypted = false
+    expect(await invoke('configure', cloud)).toMatchObject({ ok: false })
+    expect(await invoke('configure', { ...local, model: mocks.key })).toMatchObject({ ok: false })
+    expect(await invoke('status')).toMatchObject({ value: { provider: 'off' } })
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('keeps credentials outside the bridge and backups, forgets on request', async () => {
+    expect(await invoke('configure', cloud)).toEqual({
+      ok: true,
+      value: { provider: 'openai', model: cloud.model, canTranscribe: true, hasKey: true, cloud: true, storedKey: true }
+    })
+    expect(readFileSync(config(), 'utf8')).not.toContain(mocks.key)
+    install()
+    expect(await invoke('status')).toMatchObject({ value: { hasKey: true } })
+    expect(await invoke('configure', { provider: 'off', model: '', forgetKey: true })).toMatchObject({ value: { hasKey: false } })
+    install()
+    expect(await invoke('status')).toMatchObject({ value: { hasKey: false, provider: 'off' } })
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('sends only local traffic to the fixed Ollama endpoint and cleans up bad annotations', async () => {
+    await invoke('configure', cloud)
+    expect(await invoke('configure', { ...local, model: 'fake:cloud' })).toMatchObject({ ok: false })
+    await invoke('configure', local)
+    const reply = { text: 'Needs context', annotations: [mark, { ...mark, image: 3 }, { ...mark, y: 4 }, { ...mark, x: -1 }] }
+    call.mockResolvedValueOnce(Response.json({ capabilities: ['completion', 'vision'] }))
+    call.mockResolvedValueOnce(Response.json({ message: { content: JSON.stringify(reply) } }))
+    expect(await invoke('ask', ask)).toEqual({ ok: true, value: { text: reply.text, annotations: [mark] } })
+    expect(call).toHaveBeenCalledWith(
+      'http://127.0.0.1:11434/api/chat',
+      expect.objectContaining({
+        redirect: 'error',
+        headers: { 'Content-Type': 'application/json' }
+      })
+    )
+    const body = JSON.parse(String(call.mock.calls[1]?.[1]?.body))
+    expect(body.messages[1].images).toEqual(['AAAA'])
+    expect(await invoke('transcribe', recording)).toMatchObject({ ok: false })
+    expect(call).toHaveBeenCalledTimes(2)
+  })
+
+  it('refuses a cloud model from the saved settings before contacting Ollama', async () => {
+    writeFileSync(config(), JSON.stringify({ ...local, model: 'server:Cloud', encrypted: '' }))
+    install()
+    expect(await invoke('probe')).toMatchObject({ ok: false })
+    expect(await invoke('ask', ask)).toMatchObject({ ok: false })
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('blocks remote and unverified models before sending any text or chart evidence', async () => {
+    await invoke('configure', local)
+    const blocked = [
+      { remote_host: 'remote' },
+      { remote_model: 'remote' },
+      { cloud: true },
+      { model: 'remote:Cloud' },
+      { name: 'CLOUD-large' },
+      { capabilities: ['completion', 'vision', 'Cloud-hosted'] },
+      { error: 'private diagnostic' },
+      { capabilities: [] },
+      { capabilities: undefined }
+    ]
+    for (const metadata of blocked) {
+      for (const images of [[], ask.images]) {
+        call.mockResolvedValueOnce(Response.json({ capabilities: ['completion', 'vision'], ...metadata }))
+        expect(await invoke('ask', { ...ask, images })).toMatchObject({ ok: false })
+      }
+    }
+    expect(call).toHaveBeenCalledTimes(2 * blocked.length)
+    for (const [url, init] of call.mock.calls) {
+      expect(url).toBe('http://127.0.0.1:11434/api/show')
+      expect(JSON.parse(String(init?.body))).toEqual({ model: local.model })
+    }
+  })
+
+  it('rechecks vision after a probe and allows text-only chat without forwarding the chart', async () => {
+    await invoke('configure', local)
+    call.mockResolvedValueOnce(Response.json({ capabilities: ['completion', 'vision'] }))
+    expect(await invoke('probe')).toMatchObject({ ok: true })
+    const textOnly = { model: local.model, cloud: false, capabilities: ['completion'] }
+    call.mockResolvedValueOnce(Response.json(textOnly))
+    expect(await invoke('ask', ask)).toMatchObject({ ok: false, message: expect.stringContaining('vision') })
+    expect(call).toHaveBeenCalledTimes(2)
+    expect(call.mock.calls[1]?.[0]).toBe('http://127.0.0.1:11434/api/show')
+    expect(JSON.parse(String(call.mock.calls[1]?.[1]?.body))).toEqual({ model: local.model })
+    call.mockResolvedValueOnce(Response.json(textOnly))
+    call.mockResolvedValueOnce(Response.json({ message: { content: '{"text":"Text only","annotations":[]}' } }))
+    expect(await invoke('ask', { ...ask, images: [] })).toMatchObject({ ok: true })
+    expect(call.mock.calls[3]?.[0]).toBe('http://127.0.0.1:11434/api/chat')
+    expect(JSON.parse(String(call.mock.calls[3]?.[1]?.body)).messages[1].images).toEqual([])
+  })
+
+  it('checks model availability without sending prompts or audio', async () => {
+    expect(await invoke('probe')).toMatchObject({ ok: false })
+    await invoke('configure', cloud)
+    call.mockResolvedValueOnce(Response.json({ id: cloud.model }))
+    expect(await invoke('probe')).toMatchObject({ ok: true })
+    expect(call).toHaveBeenCalledWith(
+      'https://api.openai.com/v1/models/' + cloud.model,
+      expect.objectContaining({
+        method: 'GET',
+        body: undefined,
+        redirect: 'error'
+      })
+    )
+  })
+
+  it('uses the Responses API with no storage, no tools, no marks on missing images', async () => {
+    await invoke('configure', cloud)
+    const reply = { text: 'Needs context', annotations: [mark] }
+    call.mockResolvedValueOnce(
+      Response.json({
+        status: 'completed',
+        output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(reply) }] }]
+      })
+    )
+    expect(await invoke('ask', { ...ask, images: [] })).toEqual({ ok: true, value: { text: reply.text, annotations: [] } })
+    expect(call).toHaveBeenCalledWith('https://api.openai.com/v1/responses', expect.objectContaining({ redirect: 'error' }))
+    const body = JSON.parse(String(call.mock.calls[0]?.[1]?.body))
+    expect(body.store).toBe(false)
+    expect(body.tools).toBeUndefined()
+    expect(body.text.format.strict).toBe(true)
+  })
+
+  it('rejects duplicate and conflicting requests until the current one settles', async () => {
+    await invoke('configure', cloud)
+    let resolve!: (r: Response) => void
+    const delayed = new Promise<Response>((done) => {
+      resolve = done
+    })
+    call.mockReturnValueOnce(delayed)
+    const first = invoke('ask', ask)
+    expect(await invoke('ask', ask)).toMatchObject({ ok: false })
+    expect(await invoke('configure', local)).toMatchObject({ ok: false })
+    expect(await invoke('status')).toMatchObject({ value: { provider: 'openai' } })
+    resolve(Response.json({ status: 'incomplete', output: [] }))
+    expect(await first).toMatchObject({ ok: false })
+    expect(call).toHaveBeenCalledTimes(1)
+    expect(await invoke('configure', local)).toMatchObject({ ok: true })
+  })
+
+  it('rejects large or malformed model responses', async () => {
+    await invoke('configure', cloud)
+    for (const text of ['bad data', 'x'.repeat(513 * 1024)]) {
+      call.mockResolvedValueOnce(
+        Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }] })
+      )
+      expect(await invoke('ask', ask)).toMatchObject({ ok: false })
+    }
+  })
+
+  it('prevents URLs, unsupported formats and excessive inputs before sending', async () => {
+    await invoke('configure', cloud)
+    for (const images of [
+      ['https://example.invalid/test.png'],
+      ['data:image/svg+xml;base64,AAAA'],
+      Array(3).fill(ask.images[0])
+    ]) {
+      expect(await invoke('ask', { ...ask, images })).toMatchObject({ ok: false })
+    }
+    expect(await invoke('ask', { ...ask, question: 'x'.repeat(12_001) })).toMatchObject({ ok: false })
+    expect(await invoke('transcribe', { ...recording, mime: 'text/html' })).toMatchObject({ ok: false })
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('uses one request per recording and keeps raw provider errors out of the page', async () => {
+    await invoke('configure', cloud)
+    call.mockResolvedValueOnce(Response.json({ text: '  Sample transcript.  ' }))
+    expect(await invoke('transcribe', recording)).toEqual({ ok: true, value: 'Sample transcript.' })
+    expect(call).toHaveBeenCalledTimes(1)
+    expect(call).toHaveBeenCalledWith(
+      'https://api.openai.com/v1/audio/transcriptions',
+      expect.objectContaining({
+        body: expect.any(FormData),
+        redirect: 'error'
+      })
+    )
+    call.mockResolvedValueOnce(new Response(mocks.key, { status: 400 }))
+    expect(JSON.stringify(await invoke('ask', ask))).not.toContain(mocks.key)
+    call.mockRejectedValueOnce(new Error(mocks.key))
+    expect(JSON.stringify(await invoke('ask', ask))).not.toContain(mocks.key)
+  })
+})
+
+describe('No API key: the developer setting off, as everyone has it', () => {
+  beforeEach(() => {
+    vi.stubEnv(Q_CLOUD_SETTING, '')
+    install()
+  })
+
+  it('offers no cloud engine and takes no key', async () => {
+    expect(await invoke('status')).toEqual({ ok: true, value: { provider: 'off', model: '', hasKey: false, canTranscribe: false, cloud: false, storedKey: false } })
+    for (const settings of [cloud, { ...cloud, key: undefined }, { provider: 'off', model: '', key: mocks.key }, { ...local, key: mocks.key }]) {
+      expect(await invoke('configure', settings), JSON.stringify(settings)).toEqual({ ok: false, message: expect.stringContaining('no API key') })
+    }
+    expect(() => readFileSync(config(), 'utf8')).toThrow()
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('reads an OpenAI engine saved earlier as the built-in one, and never calls OpenAI', async () => {
+    writeFileSync(config(), JSON.stringify({ provider: 'openai', model: cloud.model, encrypted: Buffer.from('opaque bytes').toString('base64') }))
+    install()
+    // The key is still there (encrypted), and Q says so, so it can be removed; it is never used.
+    expect(await invoke('status')).toEqual({ ok: true, value: { provider: 'off', model: '', hasKey: false, canTranscribe: false, cloud: false, storedKey: true } })
+    expect(await invoke('ask', ask)).toMatchObject({ ok: false })
+    expect(await invoke('transcribe', recording)).toMatchObject({ ok: false, message: expect.stringContaining('no API key') })
+    expect(await invoke('probe')).toMatchObject({ ok: false })
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('drops a key an earlier version left on any save, and removes it on request with the engine kept', async () => {
+    const leftover = (provider: string, model: string) => {
+      writeFileSync(config(), JSON.stringify({ provider, model, encrypted: Buffer.from('opaque bytes').toString('base64') }))
+      install()
+    }
+    const stored = () => JSON.parse(readFileSync(config(), 'utf8')) as { provider: string; model: string; encrypted: string }
+    // Picking an engine: Built-in or Ollama, the key goes.
+    leftover('openai', cloud.model)
+    expect(await invoke('configure', local)).toMatchObject({ ok: true, value: { provider: 'ollama', storedKey: false } })
+    expect(stored()).toEqual({ provider: 'ollama', model: local.model, encrypted: '' })
+    leftover('openai', cloud.model)
+    expect(await invoke('configure', { provider: 'off', model: '' })).toMatchObject({ ok: true, value: { provider: 'off', storedKey: false } })
+    expect(stored()).toEqual({ provider: 'off', model: '', encrypted: '' })
+    // "Remove it" in Q settings: the engine he has stays, the key goes.
+    leftover('ollama', local.model)
+    expect(await invoke('status')).toMatchObject({ value: { provider: 'ollama', storedKey: true, hasKey: false } })
+    expect(await invoke('configure', { provider: 'ollama', model: local.model, forgetKey: true })).toMatchObject({ ok: true, value: { provider: 'ollama', storedKey: false } })
+    expect(stored()).toEqual({ provider: 'ollama', model: local.model, encrypted: '' })
+    install()
+    expect(await invoke('status')).toMatchObject({ value: { storedKey: false } })
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('still runs a local Ollama model, on this PC only', async () => {
+    expect(await invoke('configure', local)).toEqual({ ok: true, value: { provider: 'ollama', model: local.model, hasKey: false, canTranscribe: false, cloud: false, storedKey: false } })
+    const reply = { text: 'Local answer', annotations: [] }
+    call.mockResolvedValueOnce(Response.json({ capabilities: ['completion', 'vision'] }))
+    call.mockResolvedValueOnce(Response.json({ message: { content: JSON.stringify(reply) } }))
+    expect(await invoke('ask', ask)).toEqual({ ok: true, value: reply })
+    for (const [url] of call.mock.calls) expect(String(url)).toMatch(/^http:\/\/127\.0\.0\.1:11434\//)
+  })
+})

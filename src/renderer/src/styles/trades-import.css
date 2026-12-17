@@ -1,0 +1,566 @@
+/*
+ * The import: its review sheet and the one line that offers what is new in Downloads. Shared
+ * pieces and tokens are in trades.css (Money, Side, the figures' scale, gain and loss); only
+ * what this package draws is here.
+ *
+ * The sheet reads top down as one column: what the file made (the largest thing), the count,
+ * then only what applies. No boxes inside the sheet: a section is a quiet heading and its rows;
+ * the one thing with an edge is the warning that matters. The button sits at the bottom edge,
+ * always in sight. Nothing here loops or runs on a timer.
+ */
+
+.import {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 100%;
+}
+.import-body {
+  flex: 1;
+  min-width: 0;
+  padding-bottom: 18px;
+}
+
+/* ------------------------------------------------------------------ the figure on top */
+
+.import-hero {
+  padding: 4px 0 6px;
+}
+.import-source {
+  margin: 0 0 12px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.import-figure {
+  margin: 0;
+  font-family: var(--font-figure);
+  font-variant-numeric: tabular-nums;
+}
+.import-figure.is-words {
+  color: var(--ink);
+  font-size: var(--figure-lg);
+  font-weight: 660;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+.import-tally {
+  margin: 7px 0 0;
+  color: var(--ink-soft);
+  font-family: var(--font-figure);
+  font-variant-numeric: tabular-nums;
+}
+.import-tally strong {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+/* ------------------------------------------------------------------ warnings, problems, the clock */
+
+.import-warnings,
+.import-problems {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.import-problems {
+  margin: 4px 0 16px;
+}
+.import-note {
+  max-width: 62ch;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+/* The one that matters: in ink, with an edge. Amber, never the loss hue: it is a thing to do, not a result. */
+.import-note.is-main {
+  padding: 1px 0 1px 12px;
+  border-left: 3px solid var(--ink-amber);
+  color: var(--ink);
+  font-size: 13px;
+}
+.import-problem-name {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.import-clock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 16px 0 0;
+  padding: 11px 13px;
+  background: var(--accent-wash);
+  border-radius: var(--radius);
+}
+.import-clock p {
+  flex: 1 1 240px;
+  margin: 0;
+  line-height: 1.45;
+}
+.import-clock-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* ------------------------------------------------------------------ sections */
+
+.import-section {
+  margin: 22px 0 0;
+  min-width: 0;
+}
+.import-section h2 {
+  margin: 0 0 7px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.import-help {
+  margin: 7px 0 0;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+
+/* New accounts: a name each, the platform's own name small beside it. */
+.import-accounts {
+  display: grid;
+  grid-template-columns: minmax(0, 13em) minmax(0, 1fr);
+  gap: 5px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.import-account {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+}
+/* A name is his to change: the box shows its edge at rest, unlike the setup sheet's rows. */
+.import-accounts .import-account-name {
+  font-weight: 600;
+  border-color: var(--line-strong);
+}
+.import-accounts .import-account-name:focus {
+  border-color: var(--accent);
+}
+.import-account-platform {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-faint);
+  font-size: 12px;
+  font-family: var(--font-figure);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.import-accounts-all {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  margin: 9px 0 0;
+  color: var(--ink-soft);
+}
+.import-accounts-firm {
+  flex: 0 1 12em;
+  width: auto;
+}
+
+/* Boxes: the app's own tick, on the tokens. */
+.import-check {
+  appearance: none;
+  display: inline-grid;
+  flex: none;
+  place-content: center;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1.5px solid var(--ink-faint);
+  border-radius: 4px;
+}
+.import-check:hover {
+  border-color: var(--ink-soft);
+}
+.import-check:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.import-check::after {
+  content: '';
+  width: 8px;
+  height: 4.5px;
+  border-left: 2px solid var(--accent-ink);
+  border-bottom: 2px solid var(--accent-ink);
+  transform: translateY(-1px) rotate(-45deg) scale(0);
+}
+.import-check:checked::after {
+  transform: translateY(-1px) rotate(-45deg);
+}
+.import-check-gap {
+  width: 16px;
+}
+
+.import-also-boxes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+.import-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 5px 11px 5px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  font-weight: 500;
+}
+.import-box:hover {
+  background: var(--line);
+}
+.import-box:has(:checked) {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: var(--accent-wash);
+}
+.import-box span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ the trades */
+
+.import-day + .import-day {
+  margin-top: 16px;
+}
+.import-day-name {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.import-day-count {
+  color: var(--ink-faint);
+  font-weight: 400;
+  font-family: var(--font-figure);
+  font-variant-numeric: tabular-nums;
+}
+/* One grid for the whole list, so times, prices and money line up from row to row. */
+.import-section.is-all-new .import-line-list {
+  grid-template-columns: 16px auto auto minmax(0, 1fr) auto;
+}
+.import-line-list {
+  display: grid;
+  grid-template-columns: 16px auto auto minmax(0, 1fr) auto auto;
+  column-gap: 11px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.import-line {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+  min-height: 32px;
+  padding: 3px 0;
+  border-top: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+.import-line:first-child {
+  border-top: 0;
+}
+.import-line-time,
+.import-line-size,
+.import-line-prices {
+  font-family: var(--font-figure);
+}
+.import-line-time {
+  color: var(--ink);
+  font-weight: 600;
+  text-align: right;
+}
+/* Centred, not on the baseline: the side piece's own baseline is its arrow's, which would lift its word above the size. */
+.import-line-what {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.import-line-size {
+  color: var(--ink-soft);
+}
+.import-line-prices {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.import-arrow {
+  color: var(--ink-faint);
+}
+.import-line-money {
+  justify-self: end;
+}
+.import-line-note {
+  min-width: 3.2em;
+  color: var(--ink-faint);
+  font-size: 12px;
+  text-align: right;
+  white-space: nowrap;
+}
+/* A sentence ("Adds numbers to your 9:42 MES long") gets a line of its own under the trade. */
+.import-line.has-sentence .import-line-note {
+  grid-column: 2 / -1;
+  grid-row: 2;
+  padding-bottom: 3px;
+  color: var(--ink-soft);
+  text-align: left;
+  white-space: normal;
+}
+/* Left out, or here already: stepped back, the figures out of colour. */
+.import-line.is-out > :not(.import-check, .import-line-note) {
+  opacity: 0.5;
+}
+.import-line.is-out .money-figure {
+  color: var(--ink-soft);
+}
+
+/* ------------------------------------------------------------------ each account's total */
+
+.import-totals {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  column-gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.import-total {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: baseline;
+  min-height: 28px;
+  padding: 4px 0;
+  font-family: var(--font-figure);
+  font-variant-numeric: tabular-nums;
+}
+.import-total-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.import-total-platform {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-faint);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.import-total-count {
+  color: var(--ink-soft);
+}
+.import-total-money {
+  justify-self: end;
+}
+.import-total.is-sum {
+  margin-top: 3px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-strong);
+}
+
+/* ------------------------------------------------------------------ no file yet */
+
+.import-ask {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 26px 22px 24px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+}
+.import-ask-icon {
+  margin-bottom: 8px;
+  color: var(--ink-faint);
+}
+.import-ask-lead {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+.import-ask-help {
+  max-width: 46ch;
+  margin: 0;
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+
+/* ------------------------------------------------------------------ the bottom edge */
+
+.import-foot {
+  position: sticky;
+  bottom: -28px;
+  z-index: 1;
+  margin: 0 -20px -28px;
+  padding: 11px 20px 14px;
+  background: var(--sheet);
+  border-top: 1px solid var(--line);
+}
+.import-trouble {
+  margin-bottom: 10px;
+}
+.import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+.import-actions .primary-button {
+  min-height: 32px;
+  padding: 6px 14px;
+}
+.import-actions .primary-button:disabled {
+  opacity: 0.55;
+}
+.import-add {
+  margin-left: auto;
+}
+
+/* ------------------------------------------------------------------ narrow: the prices go under the trade */
+
+@media (max-width: 520px) {
+  .import-line-list {
+    grid-template-columns: 16px auto minmax(0, 1fr) auto auto;
+    column-gap: 9px;
+  }
+  .import-section.is-all-new .import-line-list {
+    grid-template-columns: 16px auto minmax(0, 1fr) auto;
+  }
+  .import-line-prices {
+    grid-column: 3 / -1;
+    grid-row: 2;
+    padding-bottom: 3px;
+    font-size: 12px;
+  }
+  .import-line.has-sentence .import-line-note {
+    grid-row: 3;
+  }
+  .import-totals {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .import-total-platform {
+    display: none;
+  }
+  .import-accounts {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+/* ------------------------------------------------------------------ the line that offers what is new in Downloads */
+
+.downloads-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 5px var(--pad-x) 5px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+.downloads-line-text {
+  min-width: 0;
+  margin-right: 6px;
+  overflow-wrap: anywhere;
+}
+.downloads-line-name {
+  color: var(--ink);
+  font-weight: 600;
+}
+.downloads-line .small-button {
+  padding: 3px 10px;
+}
+.downloads-line .ghost-button {
+  padding: 3px 8px;
+}
+/* On a page (the day's) the line sits above the page's own bar; the page takes the rest. */
+.trades-page:has(> .downloads-line) {
+  display: flex;
+  flex-direction: column;
+}
+.trades-page > .downloads-line {
+  flex: none;
+}
+.trades-page > .downloads-line + .page {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+/* A picture dropped on the sheet: one line where the problems are said. */
+.import-picture {
+  margin: 4px 0 16px;
+}
+
+/* The platform's name of a one-account file, dim beside his name for it. */
+.import-source-name {
+  color: var(--ink);
+}
+.import-source-platform {
+  color: var(--ink-faint);
+}
+
+/* His own accounts to choose from: the choice, the name box of a new one, the platform's name. */
+.import-accounts.has-ties {
+  grid-template-columns: minmax(0, 1fr);
+}
+.import-accounts.has-ties .import-account {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  align-items: center;
+}
+.import-accounts.has-ties .import-account-tie {
+  flex: 0 1 13em;
+  min-width: 0;
+}
+.import-accounts.has-ties .import-account-name {
+  flex: 0 1 13em;
+  min-width: 0;
+}
+.import-accounts.has-ties .import-account-platform {
+  flex: 1 1 8em;
+}
+/* Narrow: the platform's name heads its row, so a wrapped row never reads as the next one's. */
+@media (max-width: 520px) {
+  .import-accounts.has-ties {
+    row-gap: 10px;
+  }
+  .import-accounts.has-ties .import-account {
+    row-gap: 2px;
+  }
+  .import-accounts.has-ties .import-account-platform {
+    order: -1;
+    flex-basis: 100%;
+  }
+}

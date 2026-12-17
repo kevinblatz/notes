@@ -1,0 +1,74 @@
+/**
+ * About the day (DAY.md 5.3.6): the words that belong to no trade, his to edit, and "What you
+ * typed": every write-up of the day exactly as typed, with its time. Shown once the day has
+ * either. At the foot of the page, that day's session log, read-only, with "Open the note".
+ */
+import { useMemo } from 'react'
+import { journalClock, tradingDayAt } from '@shared/trades/time'
+import type { DayKey, Entry } from '@shared/trades/types'
+import { NoteContent } from '../../components/NoteContent'
+import { api } from '../../lib/api'
+import { openImagePreview, openNote } from '../../state/actions'
+import { updateDay } from '../actions'
+import { clock, day as dayShort } from '../format'
+import { useConfig } from '../select'
+import { useSessionLog } from '../sessionLogs'
+import { hasWords } from './review'
+import { useSavedField } from './useSavedField'
+
+export function AboutDay({ day, record }: { day: DayKey; record: Entry | null }) {
+  const zone = useConfig().profile.timeZone
+  const words = record?.data.rawText ?? ''
+  const writeUps = record?.data.dayNotes?.writeUps ?? []
+  const field = useSavedField(words, (text) => updateDay(day, (data) => ({ ...data, rawText: text }), { undoLabel: 'About the day', joinUndo: true }))
+  const shown = words.trim() !== '' || writeUps.length > 0
+  if (!shown) return null
+  return (
+    <section className="dp-about" aria-label="About the day" data-testid="day-about">
+      <h2 className="dp-h">About the day</h2>
+      <textarea {...field} className="dp-words-input dp-about-words" rows={1} placeholder="Anything about the day as a whole" aria-label="About the day" spellCheck={false} data-testid="day-about-words" />
+      {writeUps.length > 0 ? (
+        <div className="dp-typed" data-testid="day-typed">
+          <h3 className="dp-h3">What you typed</h3>
+          {writeUps.map((writeUp) => {
+            const on = tradingDayAt(writeUp.at, zone)
+            return (
+              <details key={writeUp.id} className="dp-typed-item" data-testid="day-typed-item">
+                <summary>
+                  <span className="dp-num">
+                    {on !== day ? `${dayShort(on)}, ` : ''}
+                    {clock(journalClock(writeUp.at, zone).minutes)}
+                  </span>
+                  <span className="dp-typed-start">{writeUp.text.trim().slice(0, 90)}</span>
+                </summary>
+                <p className="dp-typed-text">{writeUp.text}</p>
+              </details>
+            )
+          })}
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
+const ignoreTask = (): void => undefined
+
+/** That day's session log (an ordinary note of the Notes tab), as written. Nothing is drawn for a day without one. */
+export function SessionLog({ day }: { day: DayKey }) {
+  const note = useSessionLog(day)
+  const written = useMemo(() => (note ? hasWords(note.content) : false), [note])
+  if (!note || !written) return null
+  return (
+    <section className="dp-log" aria-label="Session log" data-testid="day-session-log">
+      <div className="dp-section-head">
+        <h2 className="dp-h">Session log</h2>
+        <button type="button" className="link-button dp-quiet-link" onClick={() => openNote(note.id)} data-testid="day-open-note">
+          Open the note
+        </button>
+      </div>
+      <div className="dp-log-body">
+        <NoteContent doc={note.content} onToggleTask={ignoreTask} onOpenLink={(href) => void api.openExternal(href)} onOpenImage={openImagePreview} />
+      </div>
+    </section>
+  )
+}

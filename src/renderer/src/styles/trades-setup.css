@@ -1,0 +1,998 @@
+/*
+ * B3 Setup: the Journal setup sheet. Shared pieces and tokens are in trades.css; only what this
+ * package draws is here. The sheet reads as a few short lists, not a form: boxes are quiet
+ * hairlines until pointed at, every row is one line where it fits and two where it does not,
+ * and nothing is wider than the sheet.
+ */
+
+/* ------------------------------------------------------------------ the frame */
+
+.setup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.setup-nav {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 0 -20px;
+  padding: 2px 20px 8px;
+  background: var(--sheet);
+  border-bottom: 1px solid var(--line);
+}
+
+.setup-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-width: 0;
+}
+/* The Find palette's tab style, as the Trades strip uses it. */
+.setup-tab {
+  padding: 4px 9px;
+  border-radius: 6px;
+  color: var(--ink-faint);
+  font-weight: 600;
+  white-space: nowrap;
+  text-align: left;
+}
+.setup-tab:hover {
+  color: var(--ink-soft);
+}
+.setup-tab.is-selected {
+  color: var(--ink);
+  background: var(--line);
+}
+
+.setup-saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  color: var(--ink-faint);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.setup-saved.is-saved svg {
+  color: var(--accent);
+}
+
+.setup-panel {
+  min-width: 0;
+  padding-top: 4px;
+}
+
+@media (min-width: 720px) {
+  .setup {
+    grid-template-columns: 112px minmax(0, 1fr);
+    column-gap: 18px;
+    align-items: start;
+  }
+  .setup-nav {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 14px;
+    margin: 0;
+    padding: 12px 0 0;
+    border-bottom: 0;
+  }
+  .setup-tabs {
+    flex-direction: column;
+    flex-wrap: nowrap;
+  }
+  .setup-tab {
+    padding: 5px 9px;
+  }
+  .setup-saved {
+    padding-left: 9px;
+    white-space: normal;
+    line-height: 1.35;
+  }
+  .setup-panel {
+    padding-top: 0;
+    border-left: 1px solid var(--line);
+    padding-left: 18px;
+    min-height: 100%;
+  }
+}
+
+/* ------------------------------------------------------------------ a section */
+
+.setup-section {
+  container-type: inline-size;
+  min-width: 0;
+  padding: 12px 0 8px;
+}
+.setup-head {
+  margin-bottom: 12px;
+}
+.setup-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.setup-help {
+  margin: 4px 0 0;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.setup-help.is-inline {
+  margin: 0;
+  font-size: 12px;
+}
+.setup-subhead {
+  margin: 18px 0 4px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.setup-label {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.setup-block + .setup-block {
+  margin-top: 22px;
+}
+.setup-empty {
+  margin: 4px 0 12px;
+  padding: 14px 12px;
+  color: var(--ink-soft);
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  text-align: center;
+  line-height: 1.5;
+}
+.setup-empty.is-inline {
+  margin: 2px 0 6px;
+  padding: 0;
+  border: 0;
+  text-align: left;
+  font-size: 12.5px;
+}
+.setup-note {
+  grid-column: 1 / -1;
+  margin: 2px 0 2px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.setup-meta {
+  color: var(--ink-faint);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.setup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 12px 0 4px;
+}
+.setup-quiet-button {
+  padding: 5px 9px;
+}
+.setup-quiet-button:disabled:hover {
+  background: none;
+}
+
+/* ------------------------------------------------------------------ boxes */
+
+.setup-input {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0 7px;
+  background: transparent;
+  /* At rest a box is only its words; pointing at it or an empty box shows its edge. */
+  border: 1px solid transparent;
+  border-radius: 6px;
+  outline: 0;
+  color: var(--ink);
+  user-select: text;
+  text-overflow: ellipsis;
+}
+.setup-input:placeholder-shown {
+  border-color: var(--line);
+}
+.setup-input::placeholder {
+  color: var(--ink-faint);
+}
+.setup-input:hover {
+  border-color: var(--line-strong);
+}
+.setup-input:focus {
+  border-color: var(--accent);
+  background: var(--ground);
+  text-overflow: clip;
+}
+.setup-input.num {
+  text-align: right;
+}
+.setup-select {
+  height: 30px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 6px;
+  background: transparent;
+  border-color: var(--line);
+}
+.setup-select:hover {
+  border-color: var(--line-strong);
+}
+.setup-select:focus {
+  border-color: var(--accent);
+}
+/* A choice of a few (an account's kind, the breakeven band): drawn like the app's other menu
+   buttons, only its words and a small chevron at rest. */
+.setup-menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  height: 30px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.setup-menu-button:hover,
+.setup-menu-button[aria-expanded='true'] {
+  background: var(--line);
+}
+.setup-menu-button svg {
+  flex: none;
+  color: var(--ink-faint);
+}
+.setup-menu-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.setup-block .setup-menu-button {
+  margin-left: -7px;
+}
+.setup-field .setup-menu-button {
+  border-color: var(--line);
+  font-size: var(--ui-size);
+  font-weight: 400;
+}
+.setup-size {
+  display: inline-flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.setup-size.is-unread .setup-input {
+  border-style: dashed;
+  border-color: var(--ink-soft);
+}
+.setup-field-hint {
+  margin-top: 3px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.setup-clock input {
+  width: 64px;
+  text-align: right;
+}
+.setup-to {
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+
+/* ------------------------------------------------------------------ rows */
+
+.setup-rows {
+  display: flex;
+  flex-direction: column;
+}
+.setup-row {
+  display: grid;
+  align-items: center;
+  gap: 5px 6px;
+  min-width: 0;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.setup-rows > .setup-row:first-child {
+  border-top: 1px solid var(--line);
+}
+.setup-row-end {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+.setup-row-end .setup-meta {
+  margin-right: 4px;
+}
+.setup-row.is-archived {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding: 5px 0;
+}
+.setup-row.is-archived:not(.setup-account) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.setup-archived-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-soft);
+}
+.setup-archived-meta {
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+.setup-bring-back {
+  grid-column: -2;
+  grid-row: 1 / span 2;
+  padding: 3px 9px;
+  font-size: 12.5px;
+}
+
+/* An account: the dot, the name and the row's buttons on one line; firm, kind and size under the
+   name, or beside it when the section is wide enough. */
+.setup-account {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'dot name end'
+    '. details details'
+    '. aliases aliases'
+    '. platforms platforms'
+    'note note note';
+}
+/* The names an account has in imported files: small chips, each with its own way off. */
+.setup-account-platforms {
+  grid-area: platforms;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+  padding: 0 0 2px 8px;
+}
+.setup-platforms-lead {
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+.setup-platform {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  height: 22px;
+  padding: 0 2px 0 8px;
+  background: var(--line);
+  border-radius: 6px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-family: var(--font-figure);
+  font-variant-numeric: tabular-nums;
+}
+.setup-platform-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.setup-platform-remove {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-left: 2px;
+  border-radius: 5px;
+  color: var(--ink-faint);
+}
+.setup-platform-remove:hover {
+  background: var(--line-strong);
+  color: var(--ink);
+}
+.setup-account-aliases {
+  grid-area: aliases;
+  display: flex;
+  min-width: 0;
+}
+.setup-account > .setup-color {
+  grid-area: dot;
+}
+.setup-account-name {
+  grid-area: name;
+  font-weight: 600;
+}
+.setup-account-details {
+  grid-area: details;
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 0.8fr);
+  gap: 6px;
+  min-width: 0;
+}
+.setup-account > .setup-row-end {
+  grid-area: end;
+}
+.setup-account > .setup-note {
+  grid-area: note;
+  padding-left: 30px;
+}
+.setup-account.is-archived {
+  grid-template-areas: none;
+}
+@container (min-width: 600px) {
+  .setup-account {
+    grid-template-columns: auto minmax(0, 1.2fr) minmax(0, 2fr) auto;
+    grid-template-areas:
+      'dot name details end'
+      '. aliases aliases .'
+      '. platforms platforms .'
+      'note note note note';
+  }
+}
+
+.setup-color {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+.setup-color:hover:not(.is-static) {
+  background: var(--line);
+}
+.setup-color .account-dot {
+  width: 10px;
+  height: 10px;
+}
+.setup-color-row {
+  display: flex;
+  gap: 2px;
+  padding: 6px;
+}
+.setup-color-choice {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+}
+.setup-color-choice:hover {
+  background: var(--line);
+}
+.setup-color-choice.is-chosen {
+  box-shadow: inset 0 0 0 1.5px var(--ink-soft);
+}
+.setup-color-choice .account-dot {
+  width: 12px;
+  height: 12px;
+}
+
+/* Add several. */
+.setup-several {
+  margin: 12px 0 4px;
+  padding: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--ground);
+}
+.setup-several-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@container (min-width: 520px) {
+  .setup-several-fields {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 0.7fr);
+  }
+}
+.setup-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+.setup-field .setup-input,
+.setup-field .setup-select,
+.setup-field .trade-field input {
+  font-size: var(--ui-size);
+  font-weight: 400;
+  color: var(--ink);
+}
+.setup-field .setup-select {
+  width: 100%;
+}
+.setup-several .setup-help {
+  margin-top: 10px;
+}
+.setup-several .setup-actions {
+  margin-bottom: 0;
+}
+
+/* Folded lists (archived). */
+.setup-fold {
+  margin-top: 16px;
+}
+.setup-fold-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px 4px 2px;
+  border-radius: 6px;
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+.setup-fold-button:hover {
+  color: var(--ink);
+}
+.setup-fold-chevron {
+  transition: transform 120ms var(--ease);
+}
+.setup-fold.is-open .setup-fold-chevron {
+  transform: rotate(90deg);
+}
+.setup-fold-count {
+  color: var(--ink-faint);
+  font-weight: 500;
+}
+.setup-fold-body {
+  padding-left: 21px;
+}
+.setup-fold-body > .setup-help {
+  margin: 2px 0 6px;
+}
+
+/* ------------------------------------------------------------------ groups */
+
+.setup-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.setup-group {
+  min-width: 0;
+  padding: 8px 10px 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.setup-group-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 8px;
+}
+.setup-group-name {
+  font-weight: 600;
+}
+.setup-members {
+  margin-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.setup-member {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 2px 0 2px 7px;
+  border-bottom: 1px solid var(--line);
+}
+.setup-member-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.setup-group-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  margin-top: 4px;
+}
+.setup-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+.setup-stepper .icon-button {
+  width: 24px;
+  height: 24px;
+}
+.setup-stepper-field input {
+  width: 58px;
+  height: 26px;
+  text-align: center;
+  background: transparent;
+  border-color: var(--line);
+}
+.setup-stepper-field input::placeholder {
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+
+/* ------------------------------------------------------------------ rules and list items */
+
+.setup-count {
+  margin: 0 0 8px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+.setup-count .num {
+  color: var(--ink);
+  font-weight: 600;
+}
+.setup-keeps {
+  margin: -6px 0 10px;
+}
+.setup-rule {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+}
+.setup-rule > .switch {
+  margin-top: 5px;
+}
+.setup-rule > .setup-row-end {
+  margin-top: 1px;
+}
+.setup-rule:not(.is-on) .setup-rule-text {
+  color: var(--ink-soft);
+}
+.setup-rule-words {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.setup-aliases {
+  height: 26px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+.setup-aliases::placeholder {
+  color: color-mix(in srgb, var(--ink-faint) 75%, transparent);
+}
+.setup-rule-words > .setup-help {
+  padding-left: 8px;
+}
+/* No other words yet: a small quiet link, not an empty box. */
+.link-button.setup-aliases-open {
+  justify-self: start;
+  align-self: start;
+  width: max-content;
+  max-width: 100%;
+  padding: 1px 7px;
+  color: var(--ink-faint);
+  font-size: 12px;
+  font-weight: 400;
+  text-decoration: none;
+}
+.link-button.setup-aliases-open:hover,
+.link-button.setup-aliases-open:focus-visible {
+  color: var(--ink-soft);
+}
+/* Most items have no other words: the hint stays, its box does not, so a long list stays quiet. */
+.setup-aliases:placeholder-shown:not(:hover):not(:focus) {
+  border-color: transparent;
+}
+.setup-hours {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 2px 0 2px 7px;
+}
+.setup-hours-label {
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.setup-hours .setup-clock input,
+.setup-window .setup-clock input {
+  height: 26px;
+  background: transparent;
+  border-color: var(--line);
+}
+
+.setup-item {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'name end'
+    'aliases aliases'
+    'note note';
+}
+.setup-item-name {
+  grid-area: name;
+}
+.setup-item > .setup-aliases,
+.setup-item > .setup-aliases-open {
+  grid-area: aliases;
+}
+.setup-item > .setup-row-end {
+  grid-area: end;
+}
+.setup-item > .setup-note {
+  grid-area: note;
+  padding-left: 8px;
+}
+@container (min-width: 460px) {
+  .setup-item {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.4fr) auto;
+    grid-template-areas:
+      'name aliases end'
+      'note note note';
+  }
+}
+.setup-list-choice {
+  margin-bottom: 10px;
+  max-width: 100%;
+  overflow: hidden;
+}
+.setup-list-choice .segmented {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.setup-add {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+.setup-add .setup-input {
+  flex: 1;
+  border-style: dashed;
+}
+.setup-add .setup-input:focus {
+  border-style: solid;
+}
+.setup-add .small-button {
+  flex: none;
+}
+
+.setup-reset {
+  margin-top: 18px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.setup-reset .setup-quiet-button {
+  margin-left: -9px;
+  font-size: 12.5px;
+}
+.setup-reset.is-asking p {
+  margin: 0 0 8px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.setup-reset-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.setup-reset-actions .setup-quiet-button {
+  margin-left: 0;
+}
+
+/* ------------------------------------------------------------------ times */
+
+.setup-zone-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.setup-zone-line .setup-label {
+  margin: 0;
+}
+.setup-zone-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  height: 30px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  font-weight: 600;
+}
+.setup-zone-button:hover {
+  background: var(--line);
+}
+.setup-zone-button > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.setup-zone-hint {
+  color: var(--ink-faint);
+  font-weight: 400;
+  font-size: 12px;
+}
+.setup-zone .setup-help {
+  margin-top: 8px;
+}
+
+.setup-windows .setup-rows > .setup-row:first-child {
+  border-top: 0;
+}
+.setup-windows > .ghost-button {
+  margin-top: 4px;
+}
+.setup-window {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'name end'
+    'hours hours';
+}
+/* From a section of 340 px the hours sit beside the name; how long a window lasts shows from
+   440 px, and below that only when it runs past midnight (under the hours). */
+@container (min-width: 340px) {
+  .setup-window {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: 'name hours end';
+  }
+  /* A grid, so the note under the hours never widens their column. */
+  .setup-window .setup-window-hours {
+    display: grid;
+    grid-template-columns: auto auto auto;
+    justify-items: end;
+  }
+  .setup-window .setup-window-length {
+    display: none;
+  }
+  .setup-window .setup-window-length.is-crossing {
+    display: block;
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+}
+.setup-window-name {
+  grid-area: name;
+}
+.setup-window-hours {
+  grid-area: hours;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+}
+.setup-window > .setup-row-end {
+  grid-area: end;
+  min-width: 28px;
+}
+.setup-window-length {
+  margin-left: 4px;
+}
+@container (min-width: 440px) {
+  .setup-window .setup-window-hours {
+    grid-template-columns: auto auto auto auto;
+  }
+  .setup-window .setup-window-length,
+  .setup-window .setup-window-length.is-crossing {
+    display: block;
+    grid-column: auto;
+    justify-self: start;
+    min-width: 7.5em;
+    margin-left: 4px;
+  }
+}
+
+/* ------------------------------------------------------------------ you */
+
+.setup-name {
+  max-width: 280px;
+  font-size: 14px;
+}
+.setup-block .setup-select {
+  min-width: 130px;
+  text-align: left;
+}
+
+/* ------------------------------------------------------------------ you: the clock, fees, the usual stop, the rules switch */
+
+.setup-zone-line {
+  gap: 9px 16px;
+}
+.setup-zone-line .link-button {
+  color: var(--ink-soft);
+  font-weight: 500;
+  text-align: left;
+}
+.setup-zone-line .link-button:hover {
+  color: var(--ink);
+}
+.setup-clock-note {
+  margin: 0 0 6px;
+}
+/* A few short number boxes, each with its market before it: two by two for the fees, one under the other for the stop. */
+.setup-pairs {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: 8px 30px;
+  min-width: 0;
+}
+.setup-pairs.is-stacked {
+  grid-template-columns: max-content;
+}
+.setup-pairs > .setup-pair > span:first-child {
+  min-width: 2.9em;
+}
+.setup-pairs.is-stacked > .setup-pair > span:first-child {
+  min-width: 6.6em;
+}
+.setup-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-weight: 600;
+}
+.setup-pair-unit {
+  color: var(--ink-faint);
+  font-weight: 400;
+}
+.setup-pair > .setup-pair-unit:nth-child(2) {
+  margin-right: -3px;
+}
+.setup-pairs .setup-pair-field input {
+  width: 4.6em;
+  height: 30px;
+  padding: 0 7px;
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  outline: 0;
+  color: var(--ink);
+  font-family: var(--font-figure);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.setup-pairs .setup-pair-field input:hover {
+  border-color: var(--ink-faint);
+}
+.setup-pairs .setup-pair-field input:focus {
+  border-color: var(--accent);
+  background: var(--ground);
+}
+.setup-pairs + .setup-help {
+  margin-top: 8px;
+}
+.setup-switch-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 22em;
+}
+.setup-switch-line .setup-label {
+  margin: 0;
+}
