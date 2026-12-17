@@ -21,7 +21,7 @@ import { pipeline } from 'node:stream/promises'
 import yauzl from 'yauzl'
 import yazl from 'yazl'
 import { z } from 'zod'
-import { collectAttachmentIds, IMAGE_NODE, sanitizeDoc, sanitizeTags, sanitizeTitle } from '@shared/content'
+import { collectAttachmentIds, IMAGE_NODE, sanitizeDoc, sanitizeTags, sanitizeTitle, withoutTimes } from '@shared/content'
 import { normalizeLayout } from '@shared/layout'
 import { newerQMark, qMarkOf, setQ, type QMark } from '@shared/qSwitch'
 import { entryAttachmentIds, sanitizeEntryData, sanitizeJournalConfig } from '@shared/trades/sanitize'
@@ -512,10 +512,14 @@ export function mergeJournalConfig(current: JournalConfig, incoming: JournalConf
   }
 }
 
+/**
+ * The same title, words, pictures and tags. When each entry was written is not part of it: the
+ * same note with its times (or without them, as an older version saved it) is not another copy.
+ */
 function sameWriting(a: NoteRecord, b: NoteRecord): boolean {
   return (
     (a.title ?? '') === (b.title ?? '') &&
-    JSON.stringify(a.content) === JSON.stringify(b.content) &&
+    JSON.stringify(withoutTimes(a.content)) === JSON.stringify(withoutTimes(b.content)) &&
     JSON.stringify(a.tags) === JSON.stringify(b.tags)
   )
 }

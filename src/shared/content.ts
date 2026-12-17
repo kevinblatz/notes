@@ -18,6 +18,16 @@ export const MAX_FONT_SIZE = 64
 export const IMAGE_NODE = 'noteImage'
 export const SUGGESTED_TAGS = ['Rules', 'Setups', 'Journal'] as const
 
+/**
+ * When an entry of a note was written, as ms since 1970 (UTC): a line, a heading, a code block
+ * or a picture carries it (a list or checklist entry on its own paragraph). An entry with no
+ * time, everything written before times were kept included, carries no such key at all.
+ */
+export const WRITTEN_AT = 'writtenAt'
+export const TIMED_NODES: readonly string[] = ['paragraph', 'heading', 'codeBlock', IMAGE_NODE]
+const EARLIEST_WRITTEN = Date.UTC(2000, 0, 1)
+const DAY_MS = 86_400_000
+
 export const FONT_LABELS: Record<FontKey, string> = {
   sans: 'Hyperlegible',
   serif: 'Literata',
@@ -122,9 +132,28 @@ const intIn = (value: unknown, min: number, max: number, fallback: number): numb
   return Math.min(max, Math.max(min, Math.round(n)))
 }
 
+/** An entry's written time, or null when it has none that could be one: before 2000, or more than a day ahead of this computer's clock. */
+export function writtenTime(value: unknown, now = Date.now()): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null
+  const ms = Math.round(value)
+  return ms >= EARLIEST_WRITTEN && ms <= now + DAY_MS ? ms : null
+}
+
+/** The written time as the stored attributes hold it: the key only when there is a time. */
+const timeOf = (a: Record<string, unknown>): { writtenAt?: number } => {
+  const at = writtenTime(a[WRITTEN_AT])
+  return at === null ? {} : { writtenAt: at }
+}
+
 const NODE_SPECS: Record<string, NodeSpec> = {
-  paragraph: {},
-  heading: { attrs: (a) => ({ level: intIn(a.level, 1, 3, 2) }) },
+  // A paragraph without a time has no attributes, as before times were kept.
+  paragraph: {
+    attrs: (a) => {
+      const time = timeOf(a)
+      return time.writtenAt === undefined ? undefined : time
+    }
+  },
+  heading: { attrs: (a) => ({ level: intIn(a.level, 1, 3, 2), ...timeOf(a) }) },
   bulletList: {},
   orderedList: { attrs: (a) => ({ start: intIn(a.start, 1, 100000, 1) }) },
   listItem: {},
@@ -132,7 +161,7 @@ const NODE_SPECS: Record<string, NodeSpec> = {
   taskItem: { attrs: (a) => ({ checked: a.checked === true }) },
   blockquote: {},
   codeBlock: {
-    attrs: (a) => ({ language: typeof a.language === 'string' && /^[\w+#.-]{1,40}$/.test(a.language) ? a.language : null })
+    attrs: (a) => ({ language: typeof a.language === 'string' && /^[\w+#.-]{1,40}$/.test(a.language) ? a.language : null, ...timeOf(a) })
   },
   horizontalRule: { leaf: true },
   hardBreak: { leaf: true },
@@ -149,7 +178,8 @@ const NODE_SPECS: Record<string, NodeSpec> = {
         naturalHeight: dim(a.naturalHeight),
         // Made in the drawing space, which can reopen it: the pixel density it was saved at
         // (or `true`). Ordinary images carry no such key at all.
-        ...(drawingScaleAttr(a.drawing) !== null ? { drawing: drawingScaleAttr(a.drawing) } : {})
+        ...(drawingScaleAttr(a.drawing) !== null ? { drawing: drawingScaleAttr(a.drawing) } : {}),
+        ...timeOf(a)
       }
     }
   }
@@ -321,6 +351,21 @@ export function setTaskChecked(doc: RichDoc, index: number, checked: boolean): R
       return node.content ? { ...node, content: map(node.content) } : node
     })
   return { type: 'doc', content: map(doc.content) }
+}
+
+/** The document with every written time taken out: what the note says, whenever it was written. */
+export function withoutTimes(doc: RichDoc): RichDoc {
+  const strip = (nodes: RichNode[] | undefined): RichNode[] | undefined =>
+    nodes?.map((node) => {
+      let next = node
+      if (node.attrs && WRITTEN_AT in node.attrs) {
+        const { [WRITTEN_AT]: _time, ...attrs } = node.attrs
+        next = { ...node, attrs }
+        if (Object.keys(attrs).length === 0) delete next.attrs
+      }
+      return next.content ? { ...next, content: strip(next.content) } : next
+    })
+  return { type: 'doc', content: strip(doc.content) }
 }
 
 function visit(nodes: RichNode[] | undefined, fn: (node: RichNode) => void): void {

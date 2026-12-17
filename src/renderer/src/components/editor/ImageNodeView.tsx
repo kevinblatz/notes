@@ -7,10 +7,11 @@ import { attachmentUrl } from '@shared/types'
 import { openImagePreview } from '../../state/actions'
 import { SpellTextArea } from '../SpellInput'
 import { openDrawing } from './drawingSession'
+import { labelData, pictureLabel } from './entryTimes'
 
 const MIN_WIDTH = 10
 
-export function ImageNodeView({ node, updateAttributes, selected, editor, getPos }: NodeViewProps) {
+export function ImageNodeView({ node, updateAttributes, selected, editor, getPos, decorations }: NodeViewProps) {
   const attachmentId = String(node.attrs.attachmentId ?? '')
   const caption = String(node.attrs.caption ?? '')
   const drawing = drawingScaleAttr(node.attrs.drawing)
@@ -19,6 +20,8 @@ export function ImageNodeView({ node, updateAttributes, selected, editor, getPos
   const [missing, setMissing] = useState(false)
   const wrapper = useRef<HTMLDivElement>(null)
   const width = dragWidth ?? storedWidth
+  // When it was put in the note, faint beside it, as each line of the note shows (entryTimes.ts).
+  const written = pictureLabel(decorations)
 
   const startResize = (event: ReactPointerEvent<HTMLSpanElement>): void => {
     event.preventDefault()
@@ -59,6 +62,7 @@ export function ImageNodeView({ node, updateAttributes, selected, editor, getPos
       data-drawing={drawing === null ? undefined : ''}
     >
       <div className="image-frame">
+        {written && !missing ? <span className="entry-time" contentEditable={false} aria-hidden="true" title={written.full} {...labelData(written)} /> : null}
         {missing ? (
           <div className="image-missing">Image file missing</div>
         ) : (

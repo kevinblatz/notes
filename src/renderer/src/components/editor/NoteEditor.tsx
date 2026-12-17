@@ -195,7 +195,8 @@ export function NoteEditor({ view }: { view: NoteView }) {
         onSubmit: () => {
           // With a menu open above the note, Ctrl+Enter belongs to that menu, not to the note.
           if (overlayDepth() <= 1) void returnToBoard()
-        }
+        },
+        createdAt: () => getState().notes[view.noteId]?.createdAt ?? null
       }),
       spellingExtension(() => ({ speller: getSpeller(), enabled: getState().prefs.spellcheck }))
     ],

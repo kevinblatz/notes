@@ -3,7 +3,7 @@
  * snapshots are added to. It is found again through the note's free-form `extra` field
  * (extra.sessionLog = "2026-11-25"); everything else about it is a normal note.
  */
-import { IMAGE_NODE } from './content'
+import { IMAGE_NODE, WRITTEN_AT } from './content'
 import type { RichDoc, RichNode } from './types'
 
 /** The key in Note.extra that marks a session log, holding its local date. */
@@ -44,6 +44,20 @@ export function cleanQuickNote(text: string): string {
 /** "10:32:14 — text" */
 export function quickNoteLine(ms: number, text: string): string {
   return `${clockTime(ms)} — ${cleanQuickNote(text)}`
+}
+
+/** A line that starts with its own clock, as a quick note does: "10:32:14 — text". Organize leaves these lines as they are. */
+export const LOG_LINE = /^\d{1,2}:\d{2}(?::\d{2})?\s*[—–-]\s*/
+
+/**
+ * The clock a text starts with, as the session log writes it: a quick note ("10:32:14 — text")
+ * or a snapshot's caption ("10:32:14 · ES1! 6,123.25"). Null when it starts with none.
+ */
+export function leadingClock(text: string): { hours: number; minutes: number; seconds: number } | null {
+  const match = /^(\d{1,2}):(\d{2})(?::(\d{2}))?(?!\d)/.exec(text)
+  if (!match) return null
+  const [hours, minutes, seconds] = [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)]
+  return hours < 24 && minutes < 60 && seconds < 60 ? { hours, minutes, seconds } : null
 }
 
 export interface ChartTitle {
@@ -109,12 +123,18 @@ export function snapshotCaption(ms: number, windowTitle: string | null): string 
   return chart ? `${clockTime(ms)} · ${chart.symbol} ${chart.price}` : clockTime(ms)
 }
 
-export function logParagraph(text: string): RichNode {
-  return text ? { type: 'paragraph', content: [{ type: 'text', text }] } : { type: 'paragraph' }
+/** A line for the log; `at` is when it was written (the hotkey press), kept as the entry's written time. */
+export function logParagraph(text: string, at?: number): RichNode {
+  if (!text) return { type: 'paragraph' }
+  return { type: 'paragraph', ...(at === undefined ? {} : { attrs: { [WRITTEN_AT]: at } }), content: [{ type: 'text', text }] }
 }
 
-export function logImage(attrs: { attachmentId: string; caption: string; width: number | null; height: number | null }): RichNode {
-  return { type: IMAGE_NODE, attrs: { attachmentId: attrs.attachmentId, width: 100, caption: attrs.caption, naturalWidth: attrs.width, naturalHeight: attrs.height } }
+/** A picture for the log; `at` is when it was taken, kept as the entry's written time. */
+export function logImage(attrs: { attachmentId: string; caption: string; width: number | null; height: number | null }, at?: number): RichNode {
+  return {
+    type: IMAGE_NODE,
+    attrs: { attachmentId: attrs.attachmentId, width: 100, caption: attrs.caption, naturalWidth: attrs.width, naturalHeight: attrs.height, ...(at === undefined ? {} : { [WRITTEN_AT]: at }) }
+  }
 }
 
 function isEmptyParagraph(node: RichNode | undefined): boolean {

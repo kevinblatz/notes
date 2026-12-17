@@ -17,6 +17,7 @@ import type { RichNode } from '@shared/types'
 import { drawingScaleAttr } from '@shared/drawing'
 import { importImageFile } from '../../lib/images'
 import type { CaretHint } from '../../state/store'
+import { EntryTimes, pictureLabel } from './entryTimes'
 import { ImageNodeView } from './ImageNodeView'
 
 const numberAttr = (name: string, fallback: number | null) => ({
@@ -87,7 +88,14 @@ export const NoteImage = Node.create({
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(ImageNodeView)
+    return ReactNodeViewRenderer(ImageNodeView, {
+      // A picture's faint time comes with the decorations around it: a new one draws it again.
+      update: ({ oldNode, newNode, oldDecorations, newDecorations, updateProps }) => {
+        const [before, after] = [pictureLabel(oldDecorations), pictureLabel(newDecorations)]
+        if (newNode !== oldNode || JSON.stringify(before) !== JSON.stringify(after)) updateProps()
+        return true
+      }
+    })
   }
 })
 
@@ -95,7 +103,8 @@ function linkCandidate(url: string): string {
   return /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`
 }
 
-export function buildExtensions(options: { onSubmit: () => void }) {
+/** `createdAt` is when the open note was created (null for a draft not written yet), for its entries' times. */
+export function buildExtensions(options: { onSubmit: () => void; createdAt?: () => number | null }) {
   return [
     StarterKit.configure({
       heading: { levels: [1, 2, 3] },
@@ -120,6 +129,7 @@ export function buildExtensions(options: { onSubmit: () => void }) {
     TaskItem.configure({ nested: true }),
     Placeholder.configure({ placeholder: 'Write…' }),
     NoteImage,
+    EntryTimes.configure({ createdAt: options.createdAt ?? (() => null) }),
     Extension.create({
       name: 'logNoteShortcut',
       priority: 1000,

@@ -170,7 +170,7 @@ export async function submitQuickNote(text: string): Promise<boolean> {
     return true
   }
   const { token, presses, at } = capture
-  await appendToSessionLog(at, [logParagraph(quickNoteLine(at, line))])
+  await appendToSessionLog(at, [logParagraph(quickNoteLine(at, line), at)])
   announce('Added to today’s session log.')
   const now = getState().capture
   if (now?.token === token && now.presses === presses) endCapture()
@@ -199,7 +199,7 @@ export async function handleSnapshot(event: SnapshotEvent): Promise<void> {
     return
   }
   try {
-    await appendToSessionLog(event.at, [logImage({ attachmentId: event.attachment.id, caption: event.caption, width: event.width, height: event.height })])
+    await appendToSessionLog(event.at, [logImage({ attachmentId: event.attachment.id, caption: event.caption, width: event.width, height: event.height }, event.at)])
     // The entry he is working on (its page, or the box) gets the picture too.
     const onEntry = journalIfLoaded()?.attachSnapshot({ attachmentId: event.attachment.id, width: event.width, height: event.height, caption: event.caption }) === true
     if (event.windowShown) toast(onEntry ? 'Chart snapshot added to today’s log and to this entry' : 'Chart snapshot added to today’s log', { duration: 4000, action: { label: 'Open', run: () => void openSessionLog(appNow()) } })

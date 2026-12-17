@@ -573,6 +573,16 @@ kbd {
   margin-top: 14px;
   cursor: var(--cursor-arrow);
 }
+/* On the board they are only just there, and come up when the card is pointed at or has the keyboard. */
+.note > .note-stamps {
+  color: color-mix(in srgb, var(--ink-faint) 72%, var(--note-sheet));
+  transition: color 120ms var(--ease);
+}
+.note:hover > .note-stamps,
+.note:focus-within > .note-stamps,
+.note.has-menu > .note-stamps {
+  color: color-mix(in srgb, var(--ink-soft) 55%, var(--ink-faint));
+}
 
 .note.is-spotlit {
   animation: spot 1700ms ease-out;
@@ -1108,6 +1118,80 @@ kbd {
   height: 0;
   color: var(--ink-faint);
   pointer-events: none;
+}
+
+/*
+ * When each entry of the open note was written (editor/entryTimes.ts): a faint time in the margin
+ * beside its first line, on that line's baseline, and the day, when it says one, small just above
+ * it. The editor puts an empty span there and the style sheet draws the time from its data
+ * attributes, so the note's text never holds it; hovering it gives the moment to the second. A
+ * picture's sits beside its top edge.
+ */
+.entry-time {
+  position: absolute;
+  right: calc(100% + 14px);
+  width: max-content;
+  color: color-mix(in srgb, var(--ink-faint) 82%, transparent);
+  text-align: right;
+  user-select: none;
+  cursor: var(--cursor-arrow);
+  transition: color 120ms var(--ease);
+}
+.entry-time:hover {
+  color: var(--ink-soft);
+}
+.entry-time::before,
+.entry-time::after {
+  display: inline-block;
+  font: 450 10.5px/1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.entry-time[data-day]::before {
+  content: attr(data-day);
+  position: absolute;
+  right: 0;
+  bottom: calc(100% - 11px);
+  font-size: 9.5px;
+}
+.entry-time::after {
+  content: attr(data-time);
+}
+.image-frame > .entry-time {
+  top: 0;
+  line-height: 1.55;
+}
+/* Too little margin beside the text: the time sits at the end of the entry's first line instead, out of the way of a click there. */
+@media (max-width: 939px) {
+  .entry-time {
+    position: static;
+    float: right;
+    margin-left: 12px;
+    pointer-events: none;
+  }
+  .entry-time[data-day]::before {
+    position: static;
+    margin-right: 0.3em;
+    font-size: 10.5px;
+  }
+  .entry-time[data-dated]::before {
+    content: attr(data-day) ',';
+  }
+  /* A picture's, on its corner. */
+  .image-frame > .entry-time {
+    position: absolute;
+    top: auto;
+    right: auto;
+    bottom: 6px;
+    left: 6px;
+    float: none;
+    margin: 0;
+    padding: 4px 6px;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--ground) 78%, transparent);
+    line-height: 1;
+  }
 }
 .ProseMirror-gapcursor::after {
   border-top-color: var(--ink) !important;

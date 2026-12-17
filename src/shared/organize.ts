@@ -29,6 +29,7 @@
  * regrouping is only made when a second look at the result would leave it as it is.
  */
 import { applyTextEdits, correctText, type TextEdit } from './autocorrect'
+import { LOG_LINE } from './sessionLog'
 import { capitalise, isAllCaps, isCapitalised, letterCount, TIME_RE, tokenize, type Speller, type Token } from './spelling'
 import { lookupTerm, spelledOutTerms, TERMS } from './tradingTerms'
 import { IRREGULAR_PAST } from './wordFixes'
@@ -264,7 +265,6 @@ function capitalEdits(tokens: Token[], speller: Speller, locked: (from: number, 
 }
 
 const SENTENCE_END = /[\p{L}\p{N})\]"'”’%]$/u
-const LOG_LINE = /^\d{1,2}:\d{2}(?::\d{2})?\s*[—–-]\s*/
 
 /** Each line of a text (between line breaks), with where it starts. */
 function linesOf(text: string): Array<{ start: number; line: string }> {

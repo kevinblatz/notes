@@ -413,7 +413,25 @@ under the tags when it is open: **Created**, when it was first written down, and
 its words, title, tags or a ticked box last changed (collapsing, pinning or moving a note is not
 an edit). They read the way your computer's clock does, for example `Created Tue Dec 8, 9:41 AM`
 and `Edited Wed Dec 9, 2:15 PM`; a year other than this one is said, and a note that was never
-changed shows Created alone. Hover a stamp for the moment to the second.
+changed shows Created alone. On the board they are very faint until you point at the card. Hover a
+stamp for the moment to the second.
+
+**When you wrote it.** Each entry in a note (a line, a heading, a list or checklist item, a
+picture) keeps the moment you first wrote it. Open the note and a faint time sits in the margin
+beside each one, for example `9:41 AM`; entries written in the same minute share one. When the
+day changes it is said too, small above the time: the weekday within a week (`Wed`), the date
+further off (`Tue Dec 8`). Hover a time for the moment to the second. In a narrow window the time
+sits at the end of the entry's first line instead. Session log lines and snapshot captions start
+with their own time, so they get no second one. The times are drawn beside the text, never in it:
+copying, Find and Organize see only your words, and the board shows only the note's own stamps.
+
+A line keeps its time when you add to it, split it, or make it a heading or a list item; a line
+you empty and write again is new. Undo brings a time back with its words, and Organize keeps every
+time as it was. A picture gets the moment it was put in, and keeps it when you caption or resize
+it. Copy and paste inside the app keeps an entry's time; text pasted from anywhere else gets the
+moment it was pasted. Writing from before this version has no times and is given none: nothing is
+guessed. The times are part of the note, so backups and restores carry them; an older version of
+the app (0.9.0 or before) shows the note without them and drops them from a note it saves.
 
 **The daily banner.** At 8:30 AM Chicago, every day, a big banner comes up across the top of the
 screen your pointer is on, above every other window:

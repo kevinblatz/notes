@@ -6,7 +6,7 @@
  * takes on the note's own look and cannot run code or load anything from the network.
  */
 import DOMPurify from 'dompurify'
-import { FONT_KEYS, fontVar, HIGHLIGHT_COLORS, highlightVar, INK_COLORS, inkVar, isValidId, normalizeFontSize, safeLinkHref } from '@shared/content'
+import { FONT_KEYS, fontVar, HIGHLIGHT_COLORS, highlightVar, INK_COLORS, inkVar, isValidId, normalizeFontSize, safeLinkHref, writtenTime } from '@shared/content'
 
 const ALLOWED_TAGS = [
   'p', 'br', 'div', 'span', 'strong', 'b', 'em', 'i', 'u', 's', 'strike', 'del', 'mark', 'code', 'pre',
@@ -16,7 +16,9 @@ const ALLOWED_ATTR = [
   'href', 'style', 'start', 'type', 'checked', 'data-type', 'data-checked', 'data-color', 'data-pm-slice',
   'data-note-image', 'data-attachment-id', 'data-width', 'data-caption', 'data-natural-width', 'data-natural-height',
   // Marks a drawing so it can still be edited after a cut and paste; NoteImage.parseHTML validates it.
-  'data-drawing'
+  'data-drawing',
+  // When an entry was written, so a cut and paste inside the app keeps it (checked below).
+  'data-written-at'
 ]
 
 const INK = new Set<string>(INK_COLORS.map(inkVar))
@@ -55,6 +57,9 @@ export function sanitizePastedHtml(html: string): string {
     const element = node as HTMLElement
     const tag = element.tagName
     if (element.hasAttribute('style')) cleanStyle(element, fromEditor)
+    // Only text copied out of a note keeps its time; text from anywhere else is written now.
+    const written = element.getAttribute('data-written-at')
+    if (written !== null && !(fromEditor && /^\d{1,15}$/.test(written) && writtenTime(Number(written)) !== null)) element.removeAttribute('data-written-at')
     if (tag === 'A') {
       const href = safeLinkHref(element.getAttribute('href'))
       if (href) element.setAttribute('href', href)

@@ -13,6 +13,7 @@ import type { RichDoc } from '@shared/types'
 import { loadSpelling } from '../../lib/spelling'
 import { announce, dismissToast, toast } from '../../state/actions'
 import { cleanMessage } from '../../state/saver'
+import { KEEP_TIMES } from './entryTimes'
 import { flashDecorations, flashKey, FLASH_MS } from './spelling'
 
 export const ORGANIZE_SHORTCUT = 'Ctrl+Shift+O'
@@ -71,8 +72,9 @@ export async function organizeOpenNote(editor: Editor, title: TitleAccess): Prom
   const before = state.doc
   const depth = undoDepth(state)
   const content = state.schema.nodeFromJSON(result.doc).content
-  // Its own undo step, not merged with the typing before it.
-  const tr = closeHistory(state.tr.replaceWith(0, state.doc.content.size, content))
+  // Its own undo step, not merged with the typing before it. Nothing in it is newly written:
+  // every entry keeps the time it was written.
+  const tr = closeHistory(state.tr.replaceWith(0, state.doc.content.size, content)).setMeta(KEEP_TIMES, true)
   tr.setSelection(Selection.atEnd(tr.doc))
   const flashing = !reducedMotion() && result.flashes.length > 0
   if (flashing) tr.setMeta(flashKey, flashDecorations(tr.doc, result.flashes))
