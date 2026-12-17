@@ -3,6 +3,11 @@
  * note strip, the tag field) and SpellTextArea for text that wraps onto as many lines as it
  * needs (the note title and image captions, which must stay readable in a narrow window).
  *
+ * A word finished with a space, a mark of punctuation or Enter is fixed as it is typed when the
+ * checker is certain, as in a note (editor/autocorrect.ts): the fix is an undo step of its own,
+ * and Backspace right after (or Ctrl+Z) puts back what was typed and adds it to the dictionary.
+ * A field can opt out (the tag field), and Enter's fix is in before the owner reads the text.
+ *
  * A field cannot draw decorations inside itself, so a transparent copy of its text lies exactly
  * over it, with the misspelled words underlined; it is laid out from the field's own computed
  * style (again whenever the font or text size changes) and follows it when it scrolls. The copy
@@ -30,11 +35,11 @@ import {
   type TextareaHTMLAttributes,
   type UIEventHandler
 } from 'react'
-import { createPortal } from 'react-dom'
-import { findMisses } from '@shared/spelling'
-import { useSpeller } from '../lib/spelling'
-import { useStore } from '../state/store'
-import { editEntries, openedFromKeyboard, spellingEntries } from './editMenu'
+import { createPortal, flushSync } from 'react-dom'
+import { findMisses, finishesWord, fixAsTyped } from '@shared/spelling'
+import { getSpeller, useSpeller } from '../lib/spelling'
+import { getState, useStore } from '../state/store'
+import { addToDictionary, editEntries, openedFromKeyboard, spellingEntries } from './editMenu'
 import { MenuList, Popover } from './ui'
 
 type FieldElement = HTMLInputElement | HTMLTextAreaElement
@@ -55,10 +60,37 @@ function typeInto(field: FieldElement, value: string): void {
   field.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
+/**
+ * Put `text` in place of part of a field's text as an undo step of its own, the caret kept where
+ * it was: setting the selection ends the run of typing before it and after it, so Ctrl+Z takes
+ * back just this. The owner's onChange runs, as for typing.
+ */
+function replaceAsTyped(field: FieldElement, from: number, to: number, text: string): void {
+  const caret = field.selectionEnd ?? field.value.length
+  field.setSelectionRange(from, to)
+  document.execCommand('insertText', false, text)
+  const after = caret >= to ? caret + text.length - (to - from) : from + text.length
+  field.setSelectionRange(after, after)
+}
+
+/** A fix made as he typed, while Backspace or Ctrl+Z right after may still take it back. */
+interface FieldFix {
+  /** The text and the caret before the fix, and after it. */
+  before: string
+  caretBefore: number
+  after: string
+  caret: number
+  from: number
+  word: string
+  fix: string
+}
+
 interface Common {
   value: string
   /** Class of the wrapper that takes the field's place in the layout. */
   fieldClassName?: string
+  /** Fix spelling as it is typed (when Settings has it on). Off for fields that are not prose: tags. */
+  fixAsYouType?: boolean
 }
 type SpellInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'value'> & Common
 type SpellTextAreaProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'rows'> &
@@ -111,12 +143,13 @@ interface Handlers<E extends FieldElement> {
   onChange?: ChangeEventHandler<E>
   onBlur?: FocusEventHandler<E>
   onSelect?: ReactEventHandler<E>
+  onKeyDown?: KeyboardEventHandler<E>
   onKeyUp?: KeyboardEventHandler<E>
   onScroll?: UIEventHandler<E>
 }
 
 /** Everything a spell-checked field needs: its ref, the handlers to put on it, and the underlines and menu to render beside it. */
-function useSpellField<E extends FieldElement>(value: string, forwarded: ForwardedRef<E>, own: Handlers<E>, wraps: boolean) {
+function useSpellField<E extends FieldElement>(value: string, forwarded: ForwardedRef<E>, own: Handlers<E>, wraps: boolean, fixAsYouType: boolean) {
   const speller = useSpeller()
   const enabled = useStore((s) => s.prefs.spellcheck)
   const fontFamily = useStore((s) => s.prefs.fontFamily)
@@ -128,6 +161,7 @@ function useSpellField<E extends FieldElement>(value: string, forwarded: Forward
   // Where the caret was when the user last typed: the word there is not underlined yet.
   const [typedAt, setTypedAt] = useState<number | null>(null)
   const [menu, setMenu] = useState<FieldMenu | null>(null)
+  const lastFix = useRef<FieldFix | null>(null)
 
   const setRef = useCallback(
     (element: E | null) => {
@@ -216,6 +250,29 @@ function useSpellField<E extends FieldElement>(value: string, forwarded: Forward
     setTypedAt(null)
   }
 
+  /**
+   * Fix the word a key has just finished, if autocorrect is on and the checker is certain. The
+   * key is at `at` and put in `width` characters (none for Enter, which is at the caret).
+   */
+  const fixFinished = (field: E, at: number, width: number): void => {
+    if (!fixAsYouType || !getState().prefs.autocorrect || field.readOnly || document.activeElement !== field) return
+    const text = field.value
+    const found = fixAsTyped(text.slice(0, at), text.slice(at + width), getSpeller())
+    if (!found || (field.maxLength >= 0 && text.length + found.fix.length - found.word.length > field.maxLength)) return
+    const caretBefore = field.selectionEnd ?? text.length
+    replaceAsTyped(field, found.from, found.to, found.fix)
+    lastFix.current = { before: text, caretBefore, after: field.value, caret: field.selectionStart ?? 0, from: found.from, word: found.word, fix: found.fix }
+  }
+  /** Backspace right after a fix: what he typed comes back, and goes into his dictionary. */
+  const takeBack = (field: E): boolean => {
+    const fix = lastFix.current
+    if (!fix || field.value !== fix.after || field.selectionStart !== fix.caret || field.selectionEnd !== fix.caret) return false
+    lastFix.current = null
+    replaceAsTyped(field, fix.from, fix.from + fix.fix.length, fix.word)
+    addToDictionary(fix.word)
+    return true
+  }
+
   const caretMoved = (): void => {
     const field = input.current
     if (typedAt !== null && field && field.selectionStart !== typedAt) setTypedAt(null)
@@ -238,12 +295,41 @@ function useSpellField<E extends FieldElement>(value: string, forwarded: Forward
   const fieldProps = {
     spellCheck: false,
     onChange: (event: Parameters<ChangeEventHandler<E>>[0]) => {
-      setTypedAt(event.target.selectionStart)
+      const field = event.currentTarget
+      setTypedAt(field.selectionStart)
       own.onChange?.(event)
+      const input = event.nativeEvent as InputEvent
+      // Ctrl+Z right after a fix took it back: he meant what he typed. The caret goes back after
+      // the key that finished the word (the field's own undo would leave the word selected).
+      const undone = lastFix.current
+      if (input.inputType === 'historyUndo' && undone?.before === field.value) {
+        field.setSelectionRange(undone.caretBefore, undone.caretBefore)
+        addToDictionary(undone.word)
+      }
+      lastFix.current = null
+      // A word finished: fixed once the key is in and the owner has had the change.
+      if (input.inputType !== 'insertText' || input.data === null || !finishesWord(input.data)) return
+      queueMicrotask(() => {
+        const at = (field.selectionStart ?? 0) - 1
+        if (field.selectionStart === field.selectionEnd && field.value.charAt(at) === input.data) fixFinished(field, at, 1)
+      })
     },
     onBlur: (event: Parameters<FocusEventHandler<E>>[0]) => {
       setTypedAt(null)
+      lastFix.current = null
       own.onBlur?.(event)
+    },
+    onKeyDown: (event: Parameters<KeyboardEventHandler<E>>[0]) => {
+      const field = event.currentTarget
+      const plain = !event.nativeEvent.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey
+      if (plain && event.key === 'Backspace' && takeBack(field)) {
+        event.preventDefault()
+        return
+      }
+      // Enter finishes the word too: its fix is in (and the owner's state has it) before the
+      // owner's Enter reads the text, to save it or move on.
+      if (plain && event.key === 'Enter' && field.selectionStart === field.selectionEnd) flushSync(() => fixFinished(field, field.selectionStart ?? 0, 0))
+      own.onKeyDown?.(event)
     },
     onSelect: (event: Parameters<ReactEventHandler<E>>[0]) => {
       caretMoved()
@@ -286,8 +372,8 @@ function useSpellField<E extends FieldElement>(value: string, forwarded: Forward
 }
 
 /** A one-line text field with spelling underlines. */
-export const SpellInput = forwardRef<HTMLInputElement, SpellInputProps>(function SpellInput({ value, fieldClassName, onChange, onBlur, onSelect, onKeyUp, onScroll, ...rest }, forwarded) {
-  const spell = useSpellField<HTMLInputElement>(value, forwarded, { onChange, onBlur, onSelect, onKeyUp, onScroll }, false)
+export const SpellInput = forwardRef<HTMLInputElement, SpellInputProps>(function SpellInput({ value, fieldClassName, fixAsYouType = true, onChange, onBlur, onSelect, onKeyDown, onKeyUp, onScroll, ...rest }, forwarded) {
+  const spell = useSpellField<HTMLInputElement>(value, forwarded, { onChange, onBlur, onSelect, onKeyDown, onKeyUp, onScroll }, false, fixAsYouType)
   return (
     <span className={`spell-field${fieldClassName ? ` ${fieldClassName}` : ''}`}>
       <input ref={spell.setRef} value={value} {...rest} {...spell.fieldProps} />
@@ -311,7 +397,10 @@ const LINE_BREAKS = /\r\n|\r|\n/g
  * With `multiline` it is a field for several lines instead (the trade box): line breaks are
  * kept, whether typed or pasted. Which key makes one is still the owner's to say in onKeyDown.
  */
-export const SpellTextArea = forwardRef<HTMLTextAreaElement, SpellTextAreaProps>(function SpellTextArea({ value, fieldClassName, multiline = false, onChange, onBlur, onSelect, onKeyUp, onScroll, onPaste, ...rest }, forwarded) {
+export const SpellTextArea = forwardRef<HTMLTextAreaElement, SpellTextAreaProps>(function SpellTextArea(
+  { value, fieldClassName, multiline = false, fixAsYouType = true, onChange, onBlur, onSelect, onKeyDown, onKeyUp, onScroll, onPaste, ...rest },
+  forwarded
+) {
   const oneLine: ChangeEventHandler<HTMLTextAreaElement> = (event) => {
     const field = event.target
     if (!multiline && /[\r\n]/.test(field.value)) {
@@ -321,7 +410,7 @@ export const SpellTextArea = forwardRef<HTMLTextAreaElement, SpellTextAreaProps>
     }
     onChange?.(event)
   }
-  const spell = useSpellField<HTMLTextAreaElement>(value, forwarded, { onChange: oneLine, onBlur, onSelect, onKeyUp, onScroll }, true)
+  const spell = useSpellField<HTMLTextAreaElement>(value, forwarded, { onChange: oneLine, onBlur, onSelect, onKeyDown, onKeyUp, onScroll }, true, fixAsYouType)
   useLayoutEffect(() => {
     const field = spell.input.current
     if (field && field.value !== value) field.value = value

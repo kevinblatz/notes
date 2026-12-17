@@ -16,6 +16,7 @@ import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { DEFAULT_SETUPS } from '@shared/trades/defaults'
 import type { EntryData, JournalConfig } from '@shared/trades/types'
 import { expect, test } from './fixtures'
+import { setAutocorrect } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched } from './launch'
 import { blankEntry, boxInput, FRIDAY_MORNING, fromFile, logRows, noSidewaysScroll, openTrades, scoredTrade, seedJournal, storedConfig, storedLog, tabTrades, trades, type JournalHandle } from './trades-helpers'
 import { sampleConfig, sampleEntries } from './trades-seed'
@@ -43,6 +44,9 @@ async function withSample(extra: EntryData[] = [], options: { now?: number; entr
   const ctx = await launch({ size: SIZE })
   live.push(ctx)
   dirs.add(ctx.dataDir)
+  // His words are typed in lower case (short nq, the fvg) and checked as stored, so fixing
+  // spelling as it is typed is off here; autocorrect.spec.ts tests it, in the trade box too.
+  await setAutocorrect(ctx.page, false)
   await setNow(ctx.app, options.now ?? FRIDAY_MORNING)
   const ids = await seedJournal(ctx.app, [...(options.entries === false ? [] : sampleEntries()), ...extra], sampleConfig())
   await openTrades(ctx.page)

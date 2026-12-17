@@ -3,6 +3,8 @@
  * smart-money terms, sessions, instruments, news events and the everyday words of a trading
  * journal. None of these is ever underlined, and autocorrect (and Organize) writes them in
  * their usual form: fvg -> FVG, ifvgs -> IFVGs, nwog -> NWOG, choch -> CHoCH, asia -> Asia.
+ * The thousands of plain trading words (contango, harami, orderblock ...) are a word list of
+ * their own, src/shared/words/trading-en.txt, loaded with the English one.
  *
  * Some short codes are also ordinary English (am, es, ob, bb, sb, vi, eth ...). They are never
  * underlined either, but they are only rewritten when the sentence is clearly about the
@@ -25,29 +27,41 @@ export const CANONICAL_TERMS: readonly string[] = [
   // news, indicators, sessions, exchanges
   'FOMC', 'CPI', 'NFP', 'PPI', 'GDP', 'PCE', 'VWAP', 'RTH', 'DXY', 'SPX', 'VIX', 'ATR', 'EMA', 'SMA', 'RSI', 'MACD',
   'NY', 'NYC', 'NYSE', 'CME', 'Globex', 'Nasdaq', 'Asia', 'Asian', 'London', 'Frankfurt', 'Judas',
+  'ADX', 'OBV', 'CCI', 'MFI', 'DMI', 'PSAR', 'OHLC', 'TWAP', 'TRIN', 'VOLD', 'NDX', 'DJIA', 'VXN', 'VVIX', 'PMI', 'ADP', 'ECB', 'BOJ', 'BOE', 'PBOC',
+  'SNB', 'RBA', 'OPEC', 'EIA', 'CFTC', 'FINRA', 'CBOE', 'CBOT', 'NYMEX', 'COMEX', 'QE', 'SOFR', 'IPO', 'EPS', 'ETF', 'SPAC',
+  // order flow and market profile
+  'CVD', 'TPO', 'VPOC', 'nPOC', 'aVWAP', 'RVOL', 'VPVR', 'VRVP', 'MOC',
+  // options
+  'IV', 'IVR', 'DTE', '0DTE', 'OPEX', 'GEX', 'ITM', 'OTM', 'PCR',
   // instruments
-  'NQ', 'MNQ', 'YM', 'MYM', 'RTY', 'M2K', 'MES', 'QQQ', 'IWM', 'MGC', 'MCL',
+  'NQ', 'MNQ', 'YM', 'MYM', 'RTY', 'M2K', 'MES', 'QQQ', 'IWM', 'MGC', 'MCL', 'BTC', 'WTI', 'ZN', 'ZB', 'ZF', 'ZT', 'FX', 'USD', 'EUR', 'JPY', 'GBP', 'CHF', 'AUD', 'NZD',
   // platforms and prop firms
-  'TradingView', 'Tradovate', 'NinjaTrader', 'Topstep', 'Rithmic', 'Bookmap', 'Tradezella', 'Tradervue',
+  'TradingView', 'Tradovate', 'NinjaTrader', 'Topstep', 'Rithmic', 'Bookmap', 'Tradezella', 'Tradervue', 'Tradesyncer', 'Quantower', 'MotiveWave',
+  'TradeStation', 'MetaTrader', 'MT4', 'MT5', 'cTrader', 'CQG', 'ATAS', 'IBKR', 'Webull', 'Schwab', 'FTMO', 'Tradeify', 'Bulenox', 'Barchart', 'Finviz',
   // trade management
-  'TP', 'TP1', 'TP2', 'TP3', 'SL', 'PnL', 'RR', 'FOMO'
+  'TP', 'TP1', 'TP2', 'TP3', 'SL', 'PnL', 'RR', 'FOMO', 'OCO', 'GTC', 'PDT', 'ROI'
 ]
 
 /**
- * Codes that are also ordinary words or letters. Their canonical spelling is used only in a
- * sentence that is clearly about the market: one that has another trading term, a price, a
- * time or a timeframe in it. AM and PM go further and need "NY", a session or a killzone
- * right next to them ("ny am killzone" -> "NY AM killzone").
+ * Codes that are also ordinary words, names or everyday abbreviations. Their canonical
+ * spelling is used only in a sentence that is clearly about the market: one that has another
+ * trading term, a price, a time or a timeframe in it. AM and PM go further and need "NY", a
+ * session or a killzone right next to them ("ny am killzone" -> "NY AM killzone"). They are
+ * never changed as they are typed, when the rest of the sentence is not there yet.
  */
-export const AMBIGUOUS_TERMS: readonly string[] = ['ES', 'ETH', 'OB', 'BB', 'MB', 'RB', 'SB', 'VI', 'KZ', 'SPY', 'AM', 'PM', 'ORG', 'MT', 'DR', 'PD', 'PB', 'IB', 'POI', 'CL', 'GC']
+export const AMBIGUOUS_TERMS: readonly string[] = [
+  'ES', 'ETH', 'OB', 'BB', 'MB', 'RB', 'SB', 'VI', 'KZ', 'SPY', 'AM', 'PM', 'ORG', 'MT', 'DR', 'PD', 'PB', 'IB', 'POI', 'CL', 'GC',
+  'VAL', 'DOM', 'ORB', 'OI', 'ATM', 'ISM', 'QT', 'CAD'
+]
 
 /** Words next to which "am" / "pm" are the New York sessions rather than the verb or a clock. */
 export const SESSION_NEIGHBOURS: ReadonlySet<string> = new Set(['ny', 'london', 'asia', 'session', 'sessions', 'killzone', 'killzones', 'kz', 'macro', 'macros', 'open', 'opening', 'range', 'high', 'low', 'trend', 'reversal', 'silver', 'bullet'])
 
 /**
- * Everyday trading words. They are known even when the English list lacks them (premarket,
- * killzone), and they win close calls when a misspelling could be one of several words
- * ("displacment" is "displacement").
+ * The core of the everyday trading words. They are known even when the English list lacks them
+ * (premarket, killzone), and they win close calls when a misspelling could be one of several
+ * words ("displacment" is "displacement"). The rest of the trading vocabulary, in
+ * trading-en.txt, is known but wins no close calls.
  */
 export const TRADING_WORDS: readonly string[] = [
   'market', 'markets', 'liquidity', 'displacement', 'entry', 'entries', 'stop', 'stops', 'stopped', 'target', 'targets',
@@ -74,7 +88,7 @@ export const TRADING_WORDS: readonly string[] = [
  * underlined, never "corrected" (lol stays lol).
  */
 export const CASUAL_WORDS: readonly string[] = [
-  'lol', 'lmao', 'haha', 'hahaha', 'tho', 'thru', 'gonna', 'wanna', 'gotta', 'kinda', 'sorta', 'btw', 'imo', 'imho', 'tbh',
+  'lol', 'lmao', 'lmfao', 'haha', 'hahaha', 'tho', 'thru', 'gonna', 'wanna', 'gotta', 'kinda', 'sorta', 'btw', 'imo', 'imho', 'tbh',
   'ngl', 'idk', 'ok', 'okay', 'yeah', 'yep', 'yup', 'nope', 'nah', 'omg', 'smh', 'rn', 'fr', 'af', 'pls', 'plz', 'ppl',
   'mins', 'min', 'hrs', 'hr', 'secs', 'pts', 'pt', 'yday', 'vs', 'etc', 'eg', 'ie', 'aka', 'ish'
 ]

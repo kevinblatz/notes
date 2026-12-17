@@ -18,7 +18,7 @@ import { markStats, placeLine, placeOf } from '../../src/renderer/src/trades/ent
 import { accountsLine } from '../../src/renderer/src/trades/facts/model'
 import { clock, count, heldFor, money, price, pts, r as rText, shortTally } from '../../src/renderer/src/trades/format'
 import { expect, test } from './fixtures'
-import { clickEmptySpace, copyImageToClipboard, focusView, makePaintedPng, makePng, notes } from './helpers'
+import { clickEmptySpace, copyImageToClipboard, focusView, makePaintedPng, makePng, notes, setAutocorrect } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched } from './launch'
 import { blankEntry, dayRecord, FRIDAY, FRIDAY_MORNING, fromFile, legOf, logRows, noSidewaysScroll, openTrades, seedJournal, storedConfig, storedLog, type JournalHandle } from './trades-helpers'
 import { sampleConfig, sampleEntries } from './trades-seed'
@@ -71,6 +71,9 @@ async function withDay(options: { size?: { width: number; height: number }; dayC
   const ctx = await launch({ size: options.size ?? SIZE })
   live.push(ctx)
   dirs.add(ctx.dataDir)
+  // His words are typed in lower case (short nq, the fvg) and checked as stored, so fixing
+  // spelling as it is typed is off here; autocorrect.spec.ts tests it, in the trade box too.
+  await setAutocorrect(ctx.page, false)
   await setNow(ctx.app, FRIDAY_MORNING)
   const pictures = await seedPictures(ctx.app, [QUARTERS, makePng(640, 400, [60, 90, 140]), makePng(640, 400, [140, 90, 60])])
   const shot = (index: number, role: Shot['role'], caption = ''): Shot => ({ id: `shot-${index}`, attachmentId: pictures[index]!, role, caption, width: index === 0 ? 1920 : 640, height: index === 0 ? 1080 : 400 })

@@ -138,6 +138,8 @@ export interface Preferences {
   riskUnit: StopUnit
   /** Underline misspelled words (the app's own checker; Organize works either way). */
   spellcheck: boolean
+  /** Fix a word as soon as it is typed, when the checker is certain (Speller.sureFix). */
+  autocorrect: boolean
   /** Words added to the spelling dictionary with "Add to dictionary": never underlined or changed. */
   spellingWords: string[]
   /**
@@ -175,6 +177,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   riskCents: null,
   riskUnit: 'points',
   spellcheck: true,
+  autocorrect: true,
   spellingWords: [],
   compactCards: true,
   dailyBanner: true

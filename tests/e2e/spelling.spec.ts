@@ -2,12 +2,15 @@
  * The app's own spelling checker (wavy underlines, right-click suggestions, Add to dictionary,
  * the Spelling settings) and the Organize button (Ctrl+Shift+O): one undoable step that
  * fixes every word and the punctuation, and puts thoughts that strayed back together.
+ *
+ * These tests type misspellings on purpose, to see them underlined and organized, so fixing
+ * spelling as it is typed is switched off for them; autocorrect.spec.ts tests it.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { clickEmptySpace, collectConsoleErrors, copyImageToClipboard, editorBody, focusView, makePng, noteByText, notes, storedNotes } from './helpers'
+import { clickEmptySpace, collectConsoleErrors, copyImageToClipboard, editorBody, focusView, makePng, noteByText, notes, setAutocorrect, storedNotes } from './helpers'
 import { freshDataDir, launch, removeDataDir, setWindowSize, type Launched } from './launch'
 import { SAMPLE_NOTE } from '../unit/trades/corpus'
 
@@ -25,6 +28,7 @@ let errors: string[]
 test.beforeEach(async () => {
   ctx = await launch({ size: SIZE })
   errors = await collectConsoleErrors(ctx.page)
+  await setAutocorrect(ctx.page, false)
 })
 test.afterEach(async () => {
   expect(errors, 'no console errors').toEqual([])
@@ -896,6 +900,7 @@ test('the app makes no network requests: Chromium’s own spelling checker downl
   const netLog = join(dataDir, 'net-log.json')
   ctx = await launch({ dataDir, args: [`--log-net-log=${netLog}`], size: SIZE })
   errors = await collectConsoleErrors(ctx.page)
+  await setAutocorrect(ctx.page, false)
   const { page, app } = ctx
   expect(await app.evaluate(({ session }) => ({ enabled: session.defaultSession.isSpellCheckerEnabled(), languages: session.defaultSession.getSpellCheckerLanguages() }))).toEqual({
     enabled: false,

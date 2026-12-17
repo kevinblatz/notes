@@ -26,6 +26,7 @@ import { NoteStamps } from '../NoteStamps'
 import { QSwitch } from '../QSwitch'
 import { caretOnLastLine, SpellInput, SpellTextArea } from '../SpellInput'
 import { MenuList, Popover } from '../ui'
+import { autocorrectExtension } from './autocorrect'
 import { useDrawingSession } from './drawingSession'
 import { appendLogEntries, buildExtensions, insertImageFiles, positionFromHint, syncSelectionFromPage } from './extensions'
 import { FormatBar, SelectionBubble } from './FormatBar'
@@ -98,6 +99,7 @@ function TagRow({ tags, onChange, onSubmit }: { tags: string[]; onChange: (next:
         <span className="tag-adder">
           <SpellInput
             fieldClassName="tag-input-field"
+            fixAsYouType={false}
             autoFocus
             type="text"
             value={value}
@@ -197,7 +199,8 @@ export function NoteEditor({ view }: { view: NoteView }) {
           if (overlayDepth() <= 1) void returnToBoard()
         }
       }),
-      spellingExtension(() => ({ speller: getSpeller(), enabled: getState().prefs.spellcheck }))
+      spellingExtension(() => ({ speller: getSpeller(), enabled: getState().prefs.spellcheck })),
+      autocorrectExtension()
     ],
     []
   )

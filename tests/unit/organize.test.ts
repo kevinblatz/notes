@@ -1,13 +1,12 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { classifyStatement, normalizeDoc, organizeNote, organizeSummary, organizeTitle, regroupPlan, sharedKeys, topicsOf, type OrganizeResult } from '@shared/organize'
 import { quickNoteLine, logImage } from '@shared/sessionLog'
-import { buildDictionary, Speller, tokenize } from '@shared/spelling'
+import { Speller, tokenize } from '@shared/spelling'
 import type { RichDoc, RichMark, RichNode } from '@shared/types'
 import { SAMPLE_NOTE as CORPUS_SAMPLE_NOTE } from './trades/corpus'
+import { appDictionary } from './wordLists'
 
-const speller = new Speller(buildDictionary(readFileSync(resolve(__dirname, '../../src/shared/words/en-US.txt'), 'utf8')))
+const speller = new Speller(appDictionary())
 
 const text = (value: string, marks?: RichMark[]): RichNode => (marks ? { type: 'text', text: value, marks } : { type: 'text', text: value })
 const p = (...parts: Array<string | RichNode>): RichNode => {

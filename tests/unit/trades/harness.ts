@@ -1,12 +1,11 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { buildDictionary, Speller } from '@shared/spelling'
+import { Speller } from '@shared/spelling'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { readerContext } from '@shared/trades/reader/context'
 import { defaultContext, readEntry, type ReaderContext, type Suggestion } from '@shared/trades/reader/read'
 import type { Entry, EntryData, JournalConfig, Leg } from '@shared/trades/types'
+import { appDictionary } from '../wordLists'
 
-export const speller = new Speller(buildDictionary(readFileSync(resolve(__dirname, '../../../src/shared/words/en-US.txt'), 'utf8')))
+export const speller = new Speller(appDictionary())
 
 /** Saturday 28 November 2026, 14:00 local: the moment every corpus paragraph is logged at. */
 export const NOW = new Date(2026, 10, 28, 14, 0, 0).getTime()
