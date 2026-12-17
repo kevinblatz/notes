@@ -8,7 +8,7 @@
  */
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { clickEmptySpace, collectConsoleErrors, editorBody, focusView, makePng, noteByText } from './helpers'
+import { clickEmptySpace, collectConsoleErrors, editorBody, focusView, makePng, noteByText, setAutocorrect } from './helpers'
 import { freshDataDir, launch, removeDataDir, setWindowSize } from './launch'
 
 interface Block {
@@ -76,7 +76,7 @@ const storedTimes = (app: ElectronApplication, text: string): Promise<Array<[str
 /** The labels in the open note: the words of the entry each is beside (or "[picture]"), and what it says. */
 const labels = (page: Page): Promise<Array<{ entry: string; day: string | null; time: string | null; title: string | null }>> =>
   editorBody(page).evaluate((root) =>
-    Array.from(root.querySelectorAll('.entry-time')).map((label) => ({
+    Array.from(root.querySelectorAll('.entry-written')).map((label) => ({
       entry: label.closest('.image-node') ? '[picture]' : (label.closest('p, h1, h2, h3, pre')?.textContent ?? ''),
       day: label.getAttribute('data-day'),
       time: label.getAttribute('data-time'),
@@ -92,6 +92,9 @@ test('each entry shows the time it was written, faintly beside it; entries of on
   let ctx = await launch({ dataDir, size: SIZE })
   let errors = await collectConsoleErrors(ctx.page)
   let { page, app } = ctx
+  // The third line keeps a typed misspelling ("teh") for Organize to fix later, so fixing
+  // spelling as it is typed is off here; autocorrect.spec.ts tests that.
+  await setAutocorrect(page, false)
 
   await setNow(app, today(9, 41, 7))
   await clickEmptySpace(page)
@@ -112,7 +115,7 @@ test('each entry shows the time it was written, faintly beside it; entries of on
   ])
   // Small, in the margin left of the text, on the entry's first line.
   const place = await editorBody(page).evaluate((root) => {
-    const label = root.querySelector('.entry-time')!
+    const label = root.querySelector('.entry-written')!
     const line = label.closest('p')!
     const at = label.getBoundingClientRect()
     const text = line.getBoundingClientRect()
@@ -126,7 +129,7 @@ test('each entry shows the time it was written, faintly beside it; entries of on
   // A window too narrow for the margin: at the end of the entry's first line, still beside the words, not over them.
   await setWindowSize(app, page, 560, SIZE.height)
   const narrow = await editorBody(page).evaluate((root) => {
-    const label = root.querySelector('.entry-time')!
+    const label = root.querySelector('.entry-written')!
     const line = label.closest('p')!
     const at = label.getBoundingClientRect()
     const text = line.getBoundingClientRect()
@@ -138,12 +141,12 @@ test('each entry shows the time it was written, faintly beside it; entries of on
   expect(narrow).toEqual({ atLineEnd: true, clearOfWords: true, onFirstLine: true })
   // There too it takes the pointer, so hovering it gives the moment, and a click on it puts the
   // caret at the end of that line, as a click beside the words does.
-  const label = editorBody(page).locator('.entry-time').first()
+  const label = editorBody(page).locator('.entry-written').first()
   const middle = await label.evaluate((time) => {
     const box = time.getBoundingClientRect()
     return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
   })
-  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.classList.contains('entry-time') ?? false, middle)).toBe(true)
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.classList.contains('entry-written') ?? false, middle)).toBe(true)
   await page.mouse.move(middle.x, middle.y)
   expect(await label.evaluate((time) => time.matches(':hover'))).toBe(true)
   await page.mouse.click(middle.x, middle.y)
@@ -164,7 +167,7 @@ test('each entry shows the time it was written, faintly beside it; entries of on
   const card = noteByText(page, lines[0])
   await expect(card.locator('.prose p')).toHaveText(lines)
   await expect(card.getByTestId('note-stamps')).toBeVisible()
-  await expect(card.locator('.entry-time')).toHaveCount(0)
+  await expect(card.locator('.entry-written')).toHaveCount(0)
   // Stored with the note, from the app's clock.
   const stored = await storedTimes(app, lines[0])
   expect(stored.map(([words]) => words)).toEqual(lines)
