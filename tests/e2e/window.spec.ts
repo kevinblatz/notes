@@ -508,12 +508,12 @@ test('a failed save is reported, keeps the text and the editor, and can be retri
 })
 
 test('an unavailable shortcut is reported and can be rebound; the new one survives a restart', async () => {
-  let ctx = await start({ size: { width: 960, height: 1000 }, env: { TRADING_NOTES_TEST_BLOCKED_SHORTCUTS: 'Control+Shift+Space,Control+Alt+M' } })
+  let ctx = await start({ size: { width: 960, height: 1000 }, env: { TRADING_NOTES_TEST_BLOCKED_SHORTCUTS: '`,Control+Alt+M' } })
   const { app, page } = ctx
-  expect(await shortcutStatus(app)).toMatchObject({ registered: false, accelerator: 'Control+Shift+Space' })
+  expect(await shortcutStatus(app)).toMatchObject({ registered: false, accelerator: '`' })
   const banner = page.getByTestId('shortcut-banner')
   await expect(banner).toBeVisible()
-  await expect(banner).toContainText('Ctrl')
+  await expect(banner).toContainText('`')
   await expect(banner).toContainText(/already in use/)
   await banner.getByRole('button', { name: 'Choose another shortcut' }).click()
   const settings = page.getByTestId('settings')

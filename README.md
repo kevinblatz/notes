@@ -221,7 +221,7 @@ ask for them with the shortcut.
 
 | Do this | To |
 | --- | --- |
-| **Ctrl + Shift + Space** (from any app) | Show or hide the notes. Change it in Settings. |
+| **`` ` ``** (the backtick key, left of 1; from any app) | Show or hide the notes. Press it again to put them back down. While it is the hotkey, `` ` `` types nothing in any app; change it in Settings. Installs that were still on the old default, Ctrl + Shift + Space, move to `` ` `` once. |
 | Click the tray icon | Show or hide the notes. Right-click for a quick note, a chart snapshot, dock side, always-on-top, opacity and Quit. |
 | Close button, or Alt + F4 | Hide to the tray. Your notes are saved first. |
 | Gear, then **Quit Trading Notes** | Actually exit. |

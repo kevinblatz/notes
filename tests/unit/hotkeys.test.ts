@@ -309,7 +309,7 @@ describe('hotkey preferences', () => {
     expect(prefs.hotkeys.openLog).toEqual({ accelerator: 'Control+Alt+L', enabled: false })
     expect(prefs.shortcutEnabled).toBe(true)
     const bindings = bindingsFromPreferences(prefs)
-    expect(bindings.toggle).toEqual({ accelerator: 'Control+Shift+Space', enabled: true })
+    expect(bindings.toggle).toEqual({ accelerator: '`', enabled: true })
     expect(preferencesFromBindings(bindings)).toEqual({ shortcut: prefs.shortcut, shortcutEnabled: true, hotkeys: prefs.hotkeys })
   })
 
@@ -346,6 +346,16 @@ describe('hotkey preferences', () => {
     expect(rememberSeeThrough({ ...DEFAULT_PREFERENCES, windowOpacity: 0.85 }).seeThroughOpacity).toBe(0.85)
     expect(rememberSeeThrough(DEFAULT_PREFERENCES)).toBe(DEFAULT_PREFERENCES)
     expect(loadPreferences({ shortcut: 'Control+Alt+K' })).toMatchObject({ shortcut: 'Control+Alt+K', shortcutEnabled: true, hotkeys: DEFAULT_HOTKEYS })
+    // A profile saved before the backtick: still on the old default, it moves to ` once; a key he picked stays.
+    expect(loadPreferences({ shortcut: 'Control+Shift+Space' })).toMatchObject({ shortcut: '`', shortcutRevision: 2 })
+    expect(loadPreferences({ shortcut: 'Control+Shift+Space', shortcutEnabled: false })).toMatchObject({ shortcut: '`', shortcutEnabled: false })
+    expect(loadPreferences({ shortcut: 'Control+Alt+K', shortcutRevision: 0 })).toMatchObject({ shortcut: 'Control+Alt+K', shortcutRevision: 2 })
+    // Chosen again after the move (saved with its revision): it stays.
+    expect(loadPreferences({ shortcut: 'Control+Shift+Space', shortcutRevision: 2 })).toMatchObject({ shortcut: 'Control+Shift+Space' })
+    // A new profile starts on `.
+    expect(loadPreferences(undefined)).toMatchObject({ shortcut: '`', shortcutRevision: 2 })
+    // A bad revision is ignored like any bad value, and the move still happens once.
+    expect(loadPreferences({ shortcut: 'Control+Shift+Space', shortcutRevision: 'two' })).toMatchObject({ shortcut: '`', shortcutRevision: 2 })
   })
 })
 

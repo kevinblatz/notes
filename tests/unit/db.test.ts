@@ -221,7 +221,7 @@ describe('NotesDb', () => {
   it('keeps preferences, window state and session across restarts', () => {
     const dir = tempDir()
     let lib = new Library(dir)
-    expect(lib.getPreferences().shortcut).toBe('Control+Shift+Space')
+    expect(lib.getPreferences().shortcut).toBe('`')
     expect(lib.getSession()).toEqual({ openNoteId: null, cleanExit: true })
     lib.setPreferences({ dockSide: 'left', fontSize: 19, theme: 'neon' })
     lib.setWindowState({ dock: 'custom', bounds: { x: 1, y: 2, width: 700, height: 800 }, displayId: 5, displayBounds: null })

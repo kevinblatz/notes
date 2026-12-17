@@ -188,6 +188,7 @@ export function mergePreferences(base: Preferences, patch: unknown): Preferences
   if (typeof p.opacitySolidOnHover === 'boolean') next.opacitySolidOnHover = p.opacitySolidOnHover
   if (typeof p.formatBarCollapsed === 'boolean') next.formatBarCollapsed = p.formatBarCollapsed
   if (typeof p.shortcutEnabled === 'boolean') next.shortcutEnabled = p.shortcutEnabled
+  if (typeof p.shortcutRevision === 'number' && Number.isSafeInteger(p.shortcutRevision) && p.shortcutRevision >= 0) next.shortcutRevision = p.shortcutRevision
   if (p.hotkeys !== undefined) next.hotkeys = mergeHotkeys(base.hotkeys, p.hotkeys)
   if (typeof p.seeThroughOpacity === 'number' && Number.isFinite(p.seeThroughOpacity) && clampOpacity(p.seeThroughOpacity) < 1) {
     next.seeThroughOpacity = clampOpacity(p.seeThroughOpacity)
@@ -229,6 +230,16 @@ export function sanitizeUserWords(value: unknown): string[] {
   return out
 }
 
+/** The show/hide key's default before the backtick: a profile still on it moves to ` once. */
+export const OLD_DEFAULT_SHORTCUT = 'Control+Shift+Space'
+
 export function loadPreferences(stored: unknown): Preferences {
-  return mergePreferences(DEFAULT_PREFERENCES, stored)
+  const prefs = mergePreferences(DEFAULT_PREFERENCES, stored)
+  const revision = typeof stored === 'object' && stored !== null ? (stored as Record<string, unknown>).shortcutRevision : undefined
+  // Saved before the backtick became the show/hide key, and still on the old default: it moves to ` now.
+  if (typeof revision !== 'number' || revision < 2) {
+    if (prefs.shortcut === OLD_DEFAULT_SHORTCUT) prefs.shortcut = DEFAULT_PREFERENCES.shortcut
+    prefs.shortcutRevision = 2
+  }
+  return prefs
 }

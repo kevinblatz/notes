@@ -100,8 +100,14 @@ export interface Preferences {
   dockSide: DockSide
   alwaysOnTop: boolean
   launchAtStartup: boolean
-  /** Electron accelerator string, e.g. "Control+Shift+Space". */
+  /** Electron accelerator string, e.g. "`" (the default) or "Control+Shift+Space". */
   shortcut: string
+  /**
+   * 2 from 0.9.x, when the show/hide key moved to the backtick (`). A profile saved before has no
+   * revision: if its key was still the old default, Ctrl+Shift+Space, it moves to ` once
+   * (loadPreferences). Any key chosen after that stays.
+   */
+  shortcutRevision: number
   /** The show/hide shortcut is registered at all (it can be switched off in Settings). */
   shortcutEnabled: boolean
   /** The trading hotkeys (quick note, snapshot, risk calculator, ...). */
@@ -150,7 +156,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   dockSide: 'right',
   alwaysOnTop: true,
   launchAtStartup: false,
-  shortcut: 'Control+Shift+Space',
+  shortcut: '`',
+  shortcutRevision: 2,
   fontFamily: 'sans',
   fontSize: 17,
   theme: 'charcoal',

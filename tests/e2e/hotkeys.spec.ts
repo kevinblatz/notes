@@ -1009,33 +1009,33 @@ test('Settings: every hotkey can be rebound; a taken combination is reported and
 
   // While recording, every hotkey is released, so pressing one is captured instead of acting.
   await page.getByTestId('hotkey-button-risk').click()
-  await expect.poll(() => registered(app, 'Control+Shift+Space')).toBe(false)
+  await expect.poll(() => registered(app, '`')).toBe(false)
   expect(await registered(app, 'Control+Alt+Y')).toBe(false)
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('hotkey-button-risk')).toHaveText('Ctrl + Alt + R')
   await expect(page.getByTestId('settings')).toBeVisible()
-  await expect.poll(() => registered(app, 'Control+Shift+Space')).toBe(true)
+  await expect.poll(() => registered(app, '`')).toBe(true)
   expect(await registered(app, 'Control+Alt+Y')).toBe(true)
   expect(await registered(app, 'Control+Alt+R')).toBe(true)
 
   // However the recording ends, the hotkeys come back: moving to another row, Settings closed
   // with its button while still listening, or the notes hidden while listening.
   await page.getByTestId('hotkey-button-risk').click()
-  await expect.poll(() => registered(app, 'Control+Shift+Space')).toBe(false)
+  await expect.poll(() => registered(app, '`')).toBe(false)
   await page.getByTestId('hotkey-button-openLog').click()
   await expect(page.getByTestId('hotkey-button-openLog')).toHaveText('Press keys…')
   await expect(page.getByTestId('hotkey-button-risk')).toHaveText('Ctrl + Alt + R')
   await page.waitForTimeout(200)
-  expect(await registered(app, 'Control+Shift+Space')).toBe(false)
+  expect(await registered(app, '`')).toBe(false)
   await settings.getByRole('button', { name: 'Close' }).click()
   await expect(settings).toBeHidden()
-  await expect.poll(() => registered(app, 'Control+Shift+Space')).toBe(true)
+  await expect.poll(() => registered(app, '`')).toBe(true)
   expect(await registered(app, 'Control+Alt+L')).toBe(true)
   await openHotkeySettings(page)
   await page.getByTestId('hotkey-button-risk').click()
-  await expect.poll(() => registered(app, 'Control+Shift+Space')).toBe(false)
+  await expect.poll(() => registered(app, '`')).toBe(false)
   await app.evaluate(() => (globalThis as unknown as { __tnTest: Handle }).__tnTest.windows.hide())
-  await expect.poll(() => registered(app, 'Control+Shift+Space')).toBe(true)
+  await expect.poll(() => registered(app, '`')).toBe(true)
   expect(await registered(app, 'Control+Alt+R')).toBe(true)
   await stop(ctx)
 
@@ -1058,7 +1058,7 @@ test('every hotkey switched off is released, and nothing runs at rest with the t
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-checked', 'false')
   }
-  for (const accelerator of ['Control+Shift+Space', 'Control+Alt+N', 'Control+Alt+S', 'Control+Alt+R', 'Control+Alt+T', 'Control+Alt+O', 'Control+Alt+L', 'Control+Alt+J', 'Control+Alt+Q']) {
+  for (const accelerator of ['`', 'Control+Alt+N', 'Control+Alt+S', 'Control+Alt+R', 'Control+Alt+T', 'Control+Alt+O', 'Control+Alt+L', 'Control+Alt+J', 'Control+Alt+Q']) {
     expect(await registered(app, accelerator), accelerator).toBe(false)
   }
   expect(Object.values(await statuses(app)).every((status) => !status.enabled && !status.registered && status.error === null)).toBe(true)
@@ -1183,4 +1183,16 @@ test('local dictation requires a visible Q tab, bounds recordings, and never ope
   expect(await refusal(46)).toContain('unavailable')
   await press(app, 'toggle')
   expect(await refusal(46)).toContain('Open Q')
+})
+
+test('show or hide notes is the backtick by default: registered from the start, and Settings says it types nothing while it is', async () => {
+  const { app, page } = await start()
+  await expect.poll(() => registered(app, '`')).toBe(true)
+  expect((await statuses(app)).toggle).toMatchObject({ accelerator: '`', enabled: true, registered: true })
+  await openHotkeySettings(page)
+  const row = page.getByTestId('hotkey-row-toggle')
+  await expect(row).toContainText('`')
+  await expect(page.getByTestId('hotkey-alone-toggle')).toHaveText('While ` is a hotkey, it types nothing in any app.')
+  // Another hotkey on a key with a modifier says nothing of the kind.
+  await expect(page.getByTestId('hotkey-alone-quickNote')).toHaveCount(0)
 })

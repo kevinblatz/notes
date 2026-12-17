@@ -5,7 +5,7 @@
  * released, so pressing one is captured here instead of acting.
  */
 import { useLayoutEffect, useState } from 'react'
-import { acceleratorFromEvent, formatAccelerator } from '@shared/accelerator'
+import { ALONE_KEY, acceleratorFromEvent, formatAccelerator } from '@shared/accelerator'
 import { HOTKEY_IDS, HOTKEY_INFO, type HotkeyId } from '@shared/hotkeys'
 import { dollarsInputText, INSTRUMENT_KEYS, parseDollars, type InstrumentKey, type StopUnit } from '@shared/risk'
 import type { HotkeyStatuses } from '@shared/types'
@@ -43,7 +43,7 @@ function HotkeyRow({ id, recording, onRecord }: { id: HotkeyId; recording: boole
       event.stopPropagation()
       const captured = acceleratorFromEvent(event)
       if (!captured.ok) {
-        if (captured.reason === 'needs-modifier') setMessage({ text: 'Include Ctrl, Alt or the Windows key so the shortcut does not interfere with typing.', kind: 'warning' })
+        if (captured.reason === 'needs-modifier') setMessage({ text: 'Include Ctrl, Alt or the Windows key so the shortcut does not interfere with typing. A function key, or ` on its own, works too.', kind: 'warning' })
         else if (captured.reason === 'unsupported-key') setMessage({ text: 'That key cannot be used. Try a letter, number, Space or a function key.', kind: 'warning' })
         return
       }
@@ -93,6 +93,11 @@ function HotkeyRow({ id, recording, onRecord }: { id: HotkeyId; recording: boole
         <div className="hotkey-text">
           <div className="setting-label">{info.label}</div>
           <div className="setting-help">{info.help}</div>
+          {status.accelerator === ALONE_KEY ? (
+            <div className="setting-help" data-testid={`hotkey-alone-${id}`}>
+              While ` is a hotkey, it types nothing in any app.
+            </div>
+          ) : null}
         </div>
         <button
           type="button"

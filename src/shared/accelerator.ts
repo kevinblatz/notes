@@ -23,6 +23,9 @@ const NAMED_KEYS = new Set([
 
 const PUNCTUATION = new Set(['`', '-', '=', '[', ']', '\\', ';', "'", ',', '.', '/'])
 
+/** The one key besides the function keys that may be a hotkey with no modifier at all: the backtick. */
+export const ALONE_KEY = '`'
+
 const CODE_TO_KEY: Record<string, string> = {
   Space: 'Space', Tab: 'Tab', Backspace: 'Backspace', Delete: 'Delete', Insert: 'Insert',
   Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown',
@@ -46,7 +49,8 @@ export type AcceleratorCapture =
 /**
  * A usable global shortcut needs Ctrl, Alt or the Windows key (Shift alone would swallow
  * ordinary typing) plus one non-modifier key. Function keys may stand alone with a modifier
- * or with none at all.
+ * or with none at all, and so may the backtick (`), the owner's show/hide key: a key a
+ * trader hardly types. While it is a hotkey, ` types nothing in any app.
  */
 export function acceleratorFromEvent(event: KeyLike): AcceleratorCapture {
   if (['Control', 'Shift', 'Alt', 'Meta', 'OS'].includes(event.key)) return { ok: false, reason: 'modifier-only' }
@@ -59,7 +63,7 @@ export function acceleratorFromEvent(event: KeyLike): AcceleratorCapture {
   if (event.metaKey) mods.push('Super')
   const isFunctionKey = /^F\d+$/.test(key)
   const hasStrongModifier = event.ctrlKey || event.altKey || event.metaKey
-  if (!hasStrongModifier && !isFunctionKey) return { ok: false, reason: 'needs-modifier' }
+  if (!hasStrongModifier && !isFunctionKey && !(key === ALONE_KEY && mods.length === 0)) return { ok: false, reason: 'needs-modifier' }
   return { ok: true, accelerator: [...mods, key].join('+') }
 }
 
@@ -76,7 +80,7 @@ export function isValidAccelerator(value: unknown): value is string {
   if (!keyOk) return false
   const isFunctionKey = /^F\d+$/.test(key)
   const strong = mods.includes('Control') || mods.includes('Alt') || mods.includes('Super')
-  return strong || isFunctionKey
+  return strong || isFunctionKey || (key === ALONE_KEY && mods.length === 0)
 }
 
 /** "Control+Shift+Space" -> "Ctrl + Shift + Space" */

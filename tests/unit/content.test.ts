@@ -221,6 +221,19 @@ describe('accelerators', () => {
     expect(acceleratorFromEvent(ev({ ctrlKey: true, key: 'Control', code: 'ControlLeft' }))).toEqual({ ok: false, reason: 'modifier-only' })
   })
 
+  it('takes the backtick on its own, and no other plain key', () => {
+    // The owner's show/hide key: ` with nothing held.
+    expect(acceleratorFromEvent(ev({ key: '`', code: 'Backquote' }))).toEqual({ ok: true, accelerator: '`' })
+    // Shift+` is ~ (ordinary typing), and the other punctuation and letters still need Ctrl, Alt or Win.
+    expect(acceleratorFromEvent(ev({ shiftKey: true, key: '~', code: 'Backquote' }))).toEqual({ ok: false, reason: 'needs-modifier' })
+    expect(acceleratorFromEvent(ev({ key: '-', code: 'Minus' }))).toEqual({ ok: false, reason: 'needs-modifier' })
+    expect(acceleratorFromEvent(ev({ key: 'a', code: 'KeyA' }))).toEqual({ ok: false, reason: 'needs-modifier' })
+    expect(acceleratorFromEvent(ev({ ctrlKey: true, key: '`', code: 'Backquote' }))).toEqual({ ok: true, accelerator: 'Control+`' })
+    expect(isValidAccelerator('`')).toBe(true)
+    for (const bad of ['Shift+`', '-', 'A', '1', 'Space']) expect(isValidAccelerator(bad)).toBe(false)
+    expect(formatAccelerator('`')).toBe('`')
+  })
+
   it('validates and formats', () => {
     for (const good of ['Control+Shift+Space', 'Alt+N', 'F9', 'Control+Alt+Shift+1', 'Super+`']) expect(isValidAccelerator(good)).toBe(true)
     for (const bad of ['', 'Space', 'Shift+A', 'Control+', 'Control+Control+A', 'Ctrl+A', 'Control+Shift', 'Control+AA', 5]) expect(isValidAccelerator(bad)).toBe(false)
