@@ -17,7 +17,7 @@ import type { RichNode } from '@shared/types'
 import { drawingScaleAttr } from '@shared/drawing'
 import { importImageFile } from '../../lib/images'
 import type { CaretHint } from '../../state/store'
-import { EntryTimes, pictureLabel } from './entryTimes'
+import { EntryTimes, KEEP_TIMES, pictureLabel } from './entryTimes'
 import { ImageNodeView } from './ImageNodeView'
 
 const numberAttr = (name: string, fallback: number | null) => ({
@@ -214,14 +214,15 @@ function findImage(editor: Editor, attachmentId: string, hint: number | undefine
 }
 
 /**
- * Swap the picture of an edited drawing in place: same spot, same width, same caption, one
- * undo step. Returns false when that image is no longer in the note.
+ * Swap the picture of an edited drawing in place: same spot, same width, same caption, the same
+ * written time (none for one from before times were kept), one undo step. Returns false when
+ * that image is no longer in the note.
  */
 export function replaceDrawingNode(editor: Editor, previousAttachmentId: string, hint: number | undefined, attrs: Record<string, unknown> & { drawing: number }): boolean {
   if (editor.isDestroyed) return false
   const target = findImage(editor, previousAttachmentId, hint)
   if (!target) return false
-  const tr = editor.state.tr.setNodeMarkup(target.pos, undefined, { ...target.node.attrs, ...attrs })
+  const tr = editor.state.tr.setNodeMarkup(target.pos, undefined, { ...target.node.attrs, ...attrs }).setMeta(KEEP_TIMES, true)
   tr.setSelection(NodeSelection.create(tr.doc, target.pos)).scrollIntoView()
   editor.view.dispatch(closeHistory(tr))
   endUndoStep(editor)

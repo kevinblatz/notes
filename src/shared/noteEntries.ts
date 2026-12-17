@@ -11,7 +11,7 @@
  * This reads one document handed to it. Which notes Q may read at all is the q switch's to say
  * (shared/qSwitch.ts): a reader of Q's must take its notes from there.
  */
-import { IMAGE_NODE, WRITTEN_AT, writtenTime } from './content'
+import { IMAGE_NODE, storedTime, WRITTEN_AT } from './content'
 import { leadingClock, LOG_LINE } from './sessionLog'
 import { zonedMoment } from './trades/time'
 import type { RichDoc, RichNode } from './types'
@@ -60,12 +60,12 @@ export function entriesOf(doc: RichDoc, fallback: EntryFallback = {}): NoteEntry
     const ms = fallback.zone
       ? zonedMoment(year, month, date, clock.hours, clock.minutes, clock.seconds, fallback.zone)
       : new Date(year, month - 1, date, clock.hours, clock.minutes, clock.seconds).getTime()
-    return writtenTime(ms)
+    return storedTime(ms)
   }
 
   const entries: NoteEntry[] = []
   const visit = (node: RichNode, index: number): void => {
-    const written = writtenTime(node.attrs?.[WRITTEN_AT])
+    const written = storedTime(node.attrs?.[WRITTEN_AT])
     if (TEXT_BLOCKS.has(node.type)) {
       const text = textOf(node)
       if (!text.trim()) return

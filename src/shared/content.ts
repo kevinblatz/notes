@@ -26,6 +26,7 @@ export const SUGGESTED_TAGS = ['Rules', 'Setups', 'Journal'] as const
 export const WRITTEN_AT = 'writtenAt'
 export const TIMED_NODES: readonly string[] = ['paragraph', 'heading', 'codeBlock', IMAGE_NODE]
 const EARLIEST_WRITTEN = Date.UTC(2000, 0, 1)
+const LATEST_WRITTEN = Date.UTC(2100, 0, 1)
 const DAY_MS = 86_400_000
 
 export const FONT_LABELS: Record<FontKey, string> = {
@@ -132,16 +133,26 @@ const intIn = (value: unknown, min: number, max: number, fallback: number): numb
   return Math.min(max, Math.max(min, Math.round(n)))
 }
 
-/** An entry's written time, or null when it has none that could be one: before 2000, or more than a day ahead of this computer's clock. */
-export function writtenTime(value: unknown, now = Date.now()): number | null {
+/**
+ * An entry's written time as a note keeps it, or null when it has none that could be one: before
+ * 2000, or 2100 or later. This computer's clock plays no part, so a clock that is behind (a flat
+ * battery, a date changed by hand) takes no time away from a note it loads, saves or backs up.
+ */
+export function storedTime(value: unknown): number | null {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null
   const ms = Math.round(value)
-  return ms >= EARLIEST_WRITTEN && ms <= now + DAY_MS ? ms : null
+  return ms >= EARLIEST_WRITTEN && ms < LATEST_WRITTEN ? ms : null
+}
+
+/** A written time that comes in from outside a note (a paste): one a note could keep, and no more than a day ahead of this computer's clock. */
+export function writtenTime(value: unknown, now = Date.now()): number | null {
+  const ms = storedTime(value)
+  return ms !== null && ms <= now + DAY_MS ? ms : null
 }
 
 /** The written time as the stored attributes hold it: the key only when there is a time. */
 const timeOf = (a: Record<string, unknown>): { writtenAt?: number } => {
-  const at = writtenTime(a[WRITTEN_AT])
+  const at = storedTime(a[WRITTEN_AT])
   return at === null ? {} : { writtenAt: at }
 }
 

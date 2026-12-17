@@ -10,7 +10,8 @@
  *     block) keeps the time of those words. Words written before times were kept have none, and
  *     keep having none: nothing old is ever given today's time.
  *   - A block that is emptied loses its time, so whatever is written on it next is new.
- *   - A line copied in the app keeps its time when it is pasted; words from anywhere else are
+ *   - What is dragged, cut or copied in the app keeps its time where it is dropped or pasted, in
+ *     this note or another, and old writing keeps having none. Words from anywhere else are
  *     written when they are pasted.
  *   - Undo and redo bring the times back with the words and give out none. Organize
  *     (KEEP_TIMES) rewrites the note and keeps every time as it was.
@@ -24,7 +25,7 @@
 import { combineTransactionSteps, Extension, findChildrenInRange, getChangedRanges } from '@tiptap/core'
 import { isHistoryTransaction } from '@tiptap/pm/history'
 import type { Node as PMNode, Slice } from '@tiptap/pm/model'
-import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
+import { Plugin, PluginKey, Selection, type Transaction } from '@tiptap/pm/state'
 import type { Mapping } from '@tiptap/pm/transform'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { IMAGE_NODE, TIMED_NODES, WRITTEN_AT, writtenTime } from '@shared/content'
@@ -32,7 +33,7 @@ import { entryStamps, type EntryStamp } from '@shared/noteStamps'
 import { leadingClock, LOG_LINE } from '@shared/sessionLog'
 import { appNow } from '../../state/store'
 
-/** Set on a transaction that rewrites the note without writing anything in it (Organize): every time stays as it was. */
+/** Set on a transaction that rewrites the note without writing anything in it (Organize, a drawing drawn on again): every time stays as it was. */
 export const KEEP_TIMES = 'entryTimes.keep'
 
 export interface EntryTimesOptions {
@@ -66,16 +67,47 @@ function picturesIn(doc: PMNode): Set<unknown> {
   return ids
 }
 
-/** The times of the lines in a pasted or dropped slice, by their words. */
-function timesIn(slice: Slice): Map<string, number> {
-  const times = new Map<string, number>()
+/** A line's words, whitespace aside: how a line is known again after a trip through the clipboard. */
+const wordsIn = (node: PMNode): string => node.textContent.replace(/\s+/g, ' ').trim()
+
+/** When the entries of a slice were written: its lines by their words, its pictures by their attachment. */
+interface SliceTimes {
+  lines: Map<string, number | null>
+  pictures: Map<unknown, number | null>
+}
+
+/** The times the entries of a slice carry; with `all`, the entries without one too (as null). */
+function timesIn(slice: Slice, all: boolean): SliceTimes {
+  const times: SliceTimes = { lines: new Map(), pictures: new Map() }
   slice.content.descendants((node) => {
-    const time = TIMED.has(node.type.name) && node.isTextblock ? timeIn(node) : null
-    if (time !== null && hasWords(node)) times.set(node.textContent, time)
-    return !node.isTextblock
+    if (!TIMED.has(node.type.name)) return true
+    const time = timeIn(node)
+    if (hasWords(node) && (all || time !== null)) {
+      if (node.type.name === IMAGE_NODE) times.pictures.set(node.attrs.attachmentId, time)
+      else times.lines.set(wordsIn(node), time)
+    }
+    return false
   })
   return times
 }
+
+/** What a slice says: the words of its lines and its pictures, in order. */
+function wordsOf(slice: Slice): string {
+  const words: string[] = []
+  slice.content.descendants((node) => {
+    if (!TIMED.has(node.type.name)) return true
+    if (hasWords(node)) words.push(node.type.name === IMAGE_NODE ? `[${String(node.attrs.attachmentId)}]` : wordsIn(node))
+    return false
+  })
+  return words.join('\n')
+}
+
+/**
+ * What the app last copied, cut or started to drag, in any note: its words, and when each of its
+ * entries was written (null for one with no time). A slice pasted or dropped with the same words
+ * came from there.
+ */
+let copied: { words: string; times: SliceTimes } | null = null
 
 const isPaste = (tr: Transaction): boolean => ['paste', 'drop'].includes(tr.getMeta('uiEvent') as string)
 
@@ -101,15 +133,21 @@ function oldWordsTime(node: PMNode, pos: number, back: Mapping, before: PMNode):
 }
 
 function stampPlugin(options: EntryTimesOptions): Plugin {
-  // The times of the lines being pasted or dropped, read just before they land. Words copied out
+  // The times of the entries being pasted or dropped, read just before they land. Words copied out
   // of one line go into the line they are pasted on, which keeps its own attributes: a line whose
-  // words all came that way gets the time they were written.
-  let pasted = new Map<string, number>()
+  // words all came that way gets the time they were written, and so does a picture.
+  let pasted: SliceTimes | null = null
   return new Plugin({
     key: new PluginKey('entryTimesStamp'),
     props: {
+      transformCopied: (slice) => {
+        copied = { words: wordsOf(slice), times: timesIn(slice, true) }
+        return slice
+      },
       transformPasted: (slice) => {
-        pasted = timesIn(slice)
+        // From the app itself, an entry without a time keeps having none. From anywhere else only
+        // the times it carries count (a copy out of a note keeps them in its HTML).
+        pasted = copied?.words === wordsOf(slice) ? copied.times : timesIn(slice, false)
         return slice
       }
     },
@@ -121,6 +159,8 @@ function stampPlugin(options: EntryTimesOptions): Plugin {
       const tr = newState.tr
       let moment: number | null = null
       const now = (): number => (moment ??= options.now())
+      /** The time a pasted or dropped entry came with (null for none), or this moment when it came with nothing. */
+      const carriedOr = <K>(times: Map<K, number | null> | undefined, key: K): number | null => (times?.has(key) ? (times.get(key) ?? null) : now())
       let pictures: Set<unknown> | null = null
       const seen = new Set<number>()
       for (const { newRange } of getChangedRanges(transform)) {
@@ -130,22 +170,23 @@ function stampPlugin(options: EntryTimesOptions): Plugin {
           const time = timeIn(node)
           let next = time
           if (node.type.name === IMAGE_NODE) {
-            // New unless the note held this picture already (moved, its caption or size changed).
+            // New unless the note held this picture already (moved, its caption or size changed)
+            // or it came with its time (cut and pasted, or copied from another note).
             pictures ??= picturesIn(oldState.doc)
-            if (time === null && !pictures.has(node.attrs.attachmentId)) next = now()
+            if (time === null && !pictures.has(node.attrs.attachmentId)) next = carriedOr(carriedIn?.pictures, node.attrs.attachmentId)
           } else if (!hasWords(node)) {
             next = null
           } else if (time === null) {
             // The same block, written on: its own time (none for old writing). Otherwise the time
             // of the old words it holds; when all of them are new, the time of the line they were
-            // pasted from, or this moment.
+            // pasted or dropped from (none for old writing), or this moment.
             const at = back.mapResult(pos, 1)
             const was = at.deleted ? null : oldState.doc.nodeAt(at.pos)
             if (was && TIMED.has(was.type.name) && was.isTextblock && hasWords(was)) {
               next = timeIn(was)
             } else {
               const carried = oldWordsTime(node, pos, back, oldState.doc)
-              next = carried === undefined ? (carriedIn?.get(node.textContent) ?? now()) : carried
+              next = carried === undefined ? carriedOr(carriedIn?.lines, wordsIn(node)) : carried
             }
           }
           if (next !== time) tr.setNodeMarkup(pos, undefined, { ...node.attrs, [WRITTEN_AT]: next })
@@ -245,7 +286,25 @@ function labelsPlugin(options: EntryTimesOptions): Plugin<DecorationSet> {
       apply: (tr, labels, _old, state) => (tr.docChanged ? labelsFor(state.doc, options) : labels)
     },
     props: {
-      decorations: (state) => labelsKey.getState(state)
+      decorations: (state) => labelsKey.getState(state),
+      handleDOMEvents: {
+        // A time at the end of its entry's first line (a narrow window) takes the pointer, so
+        // hovering it gives the moment; a click on it puts the caret at the end of that line, where
+        // a click beside the words would. A picture's own time is part of the picture.
+        mousedown: (view, event) => {
+          const label = event.target instanceof Element ? event.target.closest('.entry-time') : null
+          const line = label?.parentElement
+          if (!label || !line || label.closest('.image-node') || event.button !== 0) return false
+          const time = label.getBoundingClientRect()
+          if (time.left < line.getBoundingClientRect().left) return false
+          const at = view.posAtCoords({ left: time.left - 1, top: time.top + time.height / 2 })
+          if (!at) return false
+          event.preventDefault()
+          view.dispatch(view.state.tr.setSelection(Selection.near(view.state.doc.resolve(at.pos))))
+          view.focus()
+          return true
+        }
+      }
     }
   })
 }

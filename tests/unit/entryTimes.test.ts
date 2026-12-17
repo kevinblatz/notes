@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { join } from 'node:path'
-import { extractPlainText, sanitizeDoc, withoutTimes, writtenTime } from '@shared/content'
+import { extractPlainText, sanitizeDoc, storedTime, withoutTimes, writtenTime } from '@shared/content'
 import { entriesOf } from '@shared/noteEntries'
 import { entryStamps, type EntryMoment } from '@shared/noteStamps'
 import { leadingClock, LOG_LINE, logImage, logParagraph, quickNoteLine } from '@shared/sessionLog'
@@ -61,7 +61,7 @@ describe('a written time in a stored note', () => {
     )
     expect(JSON.stringify(sanitizeDoc(fromEditor))).toBe(JSON.stringify(legacy))
     expect(JSON.stringify(sanitizeDoc(legacy))).toBe(JSON.stringify(legacy))
-    for (const bad of ['1797522067000', Number.NaN, Number.POSITIVE_INFINITY, -5, 0, utc(1999, 12, 31, 23), Date.now() + 2 * DAY, { at: T0 }]) {
+    for (const bad of ['1797522067000', Number.NaN, Number.POSITIVE_INFINITY, -5, 0, utc(1999, 12, 31, 23), utc(2100, 1, 1, 0), { at: T0 }]) {
       expect(sanitizeDoc(doc(p('a line', bad))), String(bad)).toEqual(doc(p('a line')))
     }
   })
@@ -73,6 +73,16 @@ describe('a written time in a stored note', () => {
     expect(writtenTime(NOW + DAY, NOW)).toBe(NOW + DAY)
     expect(writtenTime(NOW + DAY + 1, NOW)).toBeNull()
     expect(writtenTime(null, NOW)).toBeNull()
+  })
+
+  it('is kept from 2000 until 2100 whatever this computer’s clock says; only one coming in from outside is held to the clock', () => {
+    const ahead = Math.round(Date.now() + 30 * DAY)
+    expect(storedTime(ahead)).toBe(ahead)
+    expect(sanitizeDoc(doc(p('a line', ahead)))).toEqual(doc(p('a line', ahead)))
+    expect(writtenTime(ahead)).toBeNull()
+    expect(storedTime(utc(2000, 1, 1, 0))).toBe(utc(2000, 1, 1, 0))
+    expect(storedTime(utc(2099, 12, 31, 23, 59, 59) + 999.4)).toBe(utc(2100, 1, 1, 0) - 1)
+    for (const bad of [utc(1999, 12, 31, 23), utc(2100, 1, 1, 0), Number.NaN, '1797522067000', null]) expect(storedTime(bad), String(bad)).toBeNull()
   })
 
   it('is left out when two copies of a note are compared for their writing', () => {
@@ -183,6 +193,45 @@ describe('the entries of a note, with when each was written, for Q', () => {
     // Not a session log: a clock in the words is just words.
     expect(entriesOf(log).map(({ at }) => at)).toEqual([null, null, T0, null])
     expect(entriesOf(log, { sessionLogDate: 'yesterday' }).map(({ at }) => at)).toEqual([null, null, T0, null])
+  })
+})
+
+describe('a computer whose clock is behind', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('loses no time: a note loaded, saved and backed up while the clock is days behind keeps every one', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(T0 + 5 * MINUTE)
+    const dir = tempDir()
+    const stamped = doc(p('Drew the overnight range', T0), p('Waited for the open', T0 + MINUTE))
+    const first = new Library(dir)
+    first.createNote({ id: 'note-00000001', title: null, content: stamped, tags: [], placement: { kind: 'row', index: 0 } })
+    first.close()
+
+    // The next start, on a clock two days behind (a flat clock battery, a date changed by hand).
+    vi.setSystemTime(T0 - 2 * DAY)
+    const behind = new Library(dir)
+    const loaded = behind.listLive()[0]!
+    expect(loaded.content).toEqual(stamped)
+    expect(entriesOf(loaded.content).map(({ at }) => at)).toEqual([T0, T0 + MINUTE])
+    const added = doc(...stamped.content!, p('A line on the wrong clock', T0 - 2 * DAY))
+    expect(behind.saveNote({ id: loaded.id, expectedRevision: loaded.revision, content: added })).toMatchObject({ ok: true })
+    const file = join(tempDir(), 'behind.tnbackup')
+    await exportBackup(behind, file, '0.0.0-test')
+    behind.close()
+
+    vi.setSystemTime(T0 + 10 * MINUTE)
+    const again = new Library(dir)
+    expect(again.listLive()[0]!.content).toEqual(added)
+    again.close()
+    const restored = new Library(tempDir())
+    const reader = await BackupReader.open(file)
+    await importBackup(restored, reader, 'replace', { appVersion: '0.0.0-test' })
+    reader.close()
+    expect(restored.listLive()[0]!.content).toEqual(added)
+    restored.close()
   })
 })
 

@@ -15,8 +15,9 @@ vi.mock('../../src/renderer/src/lib/images', () => ({
 import { Editor, type AnyExtension } from '@tiptap/core'
 import { closeHistory, redo, undo } from '@tiptap/pm/history'
 import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model'
-import { TextSelection, type EditorState } from '@tiptap/pm/state'
-import type { Decoration, DecorationSet } from '@tiptap/pm/view'
+import { NodeSelection, TextSelection, type EditorState } from '@tiptap/pm/state'
+import { dropPoint } from '@tiptap/pm/transform'
+import type { Decoration, DecorationSet, EditorView } from '@tiptap/pm/view'
 // The commands the editor's extensions add (setHeading, toggleBulletList …), for their types.
 import type {} from '@tiptap/starter-kit'
 import { sanitizeDoc } from '@shared/content'
@@ -24,10 +25,11 @@ import { clockTime, logImage, logParagraph, quickNoteLine } from '@shared/sessio
 import type { RichDoc, RichNode } from '@shared/types'
 
 // The editor's own modules, after replacing their window-only parts above. Node tests have no DOM.
-const { appendLogEntries, buildExtensions, insertDrawingNode } = await vi.importActual<{
+const { appendLogEntries, buildExtensions, insertDrawingNode, replaceDrawingNode } = await vi.importActual<{
   appendLogEntries: (editor: Editor, blocks: RichNode[]) => void
   buildExtensions: (options: { onSubmit: () => void; createdAt?: () => number | null }) => AnyExtension[]
   insertDrawingNode: (editor: Editor, attrs: Record<string, unknown> & { drawing: number }) => void
+  replaceDrawingNode: (editor: Editor, previousAttachmentId: string, hint: number | undefined, attrs: Record<string, unknown> & { drawing: number }) => boolean
 }>('../../src/renderer/src/components/editor/extensions')
 const { KEEP_TIMES, pictureLabel } = await vi.importActual<{
   KEEP_TIMES: string
@@ -40,6 +42,8 @@ const T0 = Date.UTC(2026, 11, 17, 15, 41, 7)
 const T1 = T0 + 5 * MINUTE
 const PICTURE = 'pict-0000-1111-2222'
 const OLD_PICTURE = 'olds-0000-1111-2222'
+const REDRAWN = 'redr-0000-1111-2222'
+const REDRAWN_TIMED = 'redt-0000-1111-2222'
 
 const p = (text: string, writtenAt?: number): RichNode => ({
   type: 'paragraph',
@@ -87,6 +91,77 @@ function startOf(e: Editor, text: string): number {
   })
   if (found === -1) throw new Error(`no block reads "${text}"`)
   return found
+}
+
+/** Select the words of the line that reads `text`, as a triple click does. */
+function selectLine(e: Editor, text: string): void {
+  const start = startOf(e, text)
+  dispatch(e, (state) => state.tr.setSelection(TextSelection.create(state.doc, start, start + text.length)))
+}
+
+/** Where the picture of `id` is. */
+function pictureAt(e: Editor, id: string): number {
+  let found = -1
+  e.state.doc.descendants((node, pos) => {
+    if (found === -1 && node.attrs.attachmentId === id) found = pos
+    return found === -1
+  })
+  if (found === -1) throw new Error(`no picture ${id}`)
+  return found
+}
+
+/**
+ * What the editor does with what it copies, cuts or starts to drag, and with what is pasted or
+ * dropped into it: it hands the slice to each plugin that takes one, in turn.
+ */
+function handed(e: Editor, prop: 'transformCopied' | 'transformPasted', slice: Slice): Slice {
+  for (const plugin of e.state.plugins) {
+    const take = plugin.props[prop] as ((this: unknown, slice: Slice, view: EditorView, plain: boolean) => Slice) | undefined
+    if (take) slice = take.call(plugin, slice, e.view, false)
+  }
+  return slice
+}
+
+/**
+ * Copy the selection, as Ctrl+C does: what the clipboard holds. Read back in a note, it is the
+ * same entries, each with the time its copy says it has (none for one without).
+ */
+const copyOut = (e: Editor): unknown => handed(e, 'transformCopied', e.state.selection.content()).toJSON()
+
+/** Cut the selection, as Ctrl+X does. */
+function cutOut(e: Editor): unknown {
+  const copied = copyOut(e)
+  dispatch(e, (state) => state.tr.deleteSelection().setMeta('uiEvent', 'cut'))
+  return copied
+}
+
+/** Paste what the clipboard holds at the selection, as Ctrl+V does (ProseMirror's own paste). */
+function pasteIn(e: Editor, clipboard: unknown): void {
+  const landing = handed(e, 'transformPasted', Slice.fromJSON(e.state.schema, clipboard))
+  const single = landing.openStart === 0 && landing.openEnd === 0 && landing.content.childCount === 1 ? landing.content.firstChild : null
+  dispatch(e, (state) => (single ? state.tr.replaceSelectionWith(single, false) : state.tr.replaceSelection(landing)).setMeta('paste', true).setMeta('uiEvent', 'paste'))
+}
+
+/** Drag the selection and drop it at `at`, as the mouse moves it (ProseMirror's own drop: one change). */
+function dragTo(e: Editor, at: number): void {
+  const slice = handed(e, 'transformPasted', handed(e, 'transformCopied', e.state.selection.content()))
+  dispatch(e, (state) => {
+    const tr = state.tr
+    const insertAt = dropPoint(state.doc, at, slice) ?? at
+    tr.deleteSelection()
+    const pos = tr.mapping.map(insertAt)
+    const whole = slice.openStart === 0 && slice.openEnd === 0 && slice.content.childCount === 1
+    if (whole) tr.replaceRangeWith(pos, pos, slice.content.firstChild!)
+    else tr.replaceRange(pos, pos, slice)
+    return tr.setMeta('uiEvent', 'drop')
+  })
+}
+
+/** The editor as shown on a page, for the commands that ask: not destroyed, and taking the keyboard does nothing here. */
+function onPage(e: Editor): void {
+  const view = e.view
+  Object.defineProperty(e, 'isDestroyed', { get: () => false, configurable: true })
+  Object.defineProperty(e, 'view', { get: () => new Proxy(view, { get: (target, key) => (key === 'focus' ? () => undefined : Reflect.get(target, key)) }), configurable: true })
 }
 
 beforeEach(() => {
@@ -260,6 +335,66 @@ describe('writing gives an entry the time it was written', () => {
     e.commands.splitBlock()
     paste(p('from a website'))
     expect(times(e)[2]).toEqual(['from a website', T1])
+  })
+})
+
+describe('writing moved in the app keeps its time, and writing from before times were kept keeps having none', () => {
+  it('lines dragged elsewhere: onto an empty line, and several at once, one a whole line of its own', () => {
+    const e = open(doc(p('Old plan line one'), p('Old plan line two'), p('Timed line', T0), p(''), p('')))
+    clockAt(T1)
+    selectLine(e, 'Old plan line two')
+    dragTo(e, e.state.doc.content.size - 1)
+    expect(times(e)).toEqual([['Old plan line one', null], ['', null], ['Timed line', T0], ['', null], ['Old plan line two', null]])
+    // Three lines onto an empty line: the first goes into it, the second lands as a line of its
+    // own, the last keeps the time it has.
+    const f = open(doc(p('Old plan line one'), p('Old plan line two'), p('Timed line', T0), p('')))
+    dispatch(f, (state) => state.tr.setSelection(TextSelection.create(state.doc, startOf(f, 'Old plan line one'), startOf(f, 'Timed line') + 'Timed line'.length)))
+    dragTo(f, f.state.doc.content.size - 1)
+    expect(times(f)).toEqual([['', null], ['Old plan line one', null], ['Old plan line two', null], ['Timed line', T0]])
+  })
+
+  it('a line cut or copied and pasted, in the same note or another: its time, or none for old writing; words from elsewhere are written now', () => {
+    const e = open(doc(p('Old plan line one'), p('Old plan line two'), p('Timed line', T0), p('')))
+    clockAt(T1)
+    selectLine(e, 'Old plan line one')
+    const cut = cutOut(e)
+    caret(e, e.state.doc.content.size - 1)
+    pasteIn(e, cut)
+    expect(times(e)).toEqual([['', null], ['Old plan line two', null], ['Timed line', T0], ['Old plan line one', null]])
+    selectLine(e, 'Old plan line two')
+    const copy = copyOut(e)
+    caret(e, 1)
+    pasteIn(e, copy)
+    expect(times(e)[0]).toEqual(['Old plan line two', null])
+    // Into another note, a line at a time.
+    const other = open(doc(p('')))
+    for (const line of ['Old plan line two', 'Timed line']) {
+      selectLine(e, line)
+      pasteIn(other, copyOut(e))
+      other.commands.splitBlock()
+    }
+    pasteIn(other, { content: [p('Old plan line, typed elsewhere')], openStart: 1, openEnd: 1 })
+    expect(times(other)).toEqual([['Old plan line two', null], ['Timed line', T0], ['Old plan line, typed elsewhere', T1]])
+  })
+
+  it('a picture cut and pasted keeps its time, none for one from before; a drawing drawn on again keeps its time too', () => {
+    const picture = (id: string, writtenAt?: number): RichNode => ({ type: 'noteImage', attrs: { attachmentId: id, width: 100, caption: '', drawing: 1.5, ...(writtenAt === undefined ? {} : { writtenAt }) } })
+    const e = open(doc(picture(OLD_PICTURE), picture(PICTURE, T0), p('below', T0)))
+    const pictures = (): Array<[string, number | null]> => times(e).filter(([what]) => what.startsWith('['))
+    clockAt(T1)
+    for (const id of [OLD_PICTURE, PICTURE]) {
+      dispatch(e, (state) => state.tr.setSelection(NodeSelection.create(state.doc, pictureAt(e, id))))
+      const cut = cutOut(e)
+      caret(e, startOf(e, 'below') + 'below'.length)
+      pasteIn(e, cut)
+    }
+    expect(times(e)[0]).toEqual(['below', T0])
+    // (Each is pasted just after "below", so the last one pasted comes first.)
+    expect(pictures()).toEqual([[`[${PICTURE}]`, T0], [`[${OLD_PICTURE}]`, null]])
+    onPage(e)
+    expect(replaceDrawingNode(e, OLD_PICTURE, pictureAt(e, OLD_PICTURE), { attachmentId: REDRAWN, naturalWidth: 640, naturalHeight: 360, drawing: 2 })).toBe(true)
+    expect(replaceDrawingNode(e, PICTURE, pictureAt(e, PICTURE), { attachmentId: REDRAWN_TIMED, naturalWidth: 640, naturalHeight: 360, drawing: 2 })).toBe(true)
+    expect(pictures()).toEqual([[`[${REDRAWN_TIMED}]`, T0], [`[${REDRAWN}]`, null]])
   })
 })
 

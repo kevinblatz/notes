@@ -3,9 +3,10 @@
  * app's clock (moved here with the test hooks). It is kept with the note through a restart,
  * Organize and a cut and paste, it is never part of the note's text, and the board shows only the
  * note's own stamps. Session log lines and snapshots carry the moment of their hotkey and, since
- * they start with their own clock, no second label.
+ * they start with their own clock, no second label. Writing from before times were kept is given
+ * none when it is dragged, cut, copied or pasted.
  */
-import type { ElectronApplication, Page } from '@playwright/test'
+import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { clickEmptySpace, collectConsoleErrors, editorBody, focusView, makePng, noteByText } from './helpers'
 import { freshDataDir, launch, removeDataDir, setWindowSize } from './launch'
@@ -22,7 +23,11 @@ interface StoredNote {
   extra: Record<string, unknown>
 }
 interface Handle {
-  library: { listLive: () => StoredNote[] }
+  library: {
+    listLive: () => StoredNote[]
+    importImage: (input: { bytes: Uint8Array; name: string; width: number; height: number; preview: null }) => { id: string }
+    createNote: (input: { id: string; title: string | null; content: unknown; tags: string[]; placement: { kind: 'row'; index: number } }) => unknown
+  }
   shortcuts: { trigger: (id: string) => boolean }
   testHooks: { desktopSources: Array<{ id: string; name: string; png: string }> | null }
   setNow: (ms: number) => void
@@ -131,6 +136,26 @@ test('each entry shows the time it was written, faintly beside it; entries of on
     return { atLineEnd: Math.abs(at.right - text.right) <= 1, clearOfWords: at.left >= first.right, onFirstLine: Math.abs(at.top - text.top) <= 1 }
   })
   expect(narrow).toEqual({ atLineEnd: true, clearOfWords: true, onFirstLine: true })
+  // There too it takes the pointer, so hovering it gives the moment, and a click on it puts the
+  // caret at the end of that line, as a click beside the words does.
+  const label = editorBody(page).locator('.entry-time').first()
+  const middle = await label.evaluate((time) => {
+    const box = time.getBoundingClientRect()
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
+  })
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.classList.contains('entry-time') ?? false, middle)).toBe(true)
+  await page.mouse.move(middle.x, middle.y)
+  expect(await label.evaluate((time) => time.matches(':hover'))).toBe(true)
+  await page.mouse.click(middle.x, middle.y)
+  const caret = await editorBody(page).evaluate((root) => {
+    const selection = window.getSelection()!
+    const line = root.querySelector(':scope > p')!
+    const before = document.createRange()
+    before.setStart(line, 0)
+    before.setEnd(selection.focusNode!, selection.focusOffset)
+    return { inLine: line.contains(selection.focusNode), offset: before.toString().length, collapsed: selection.isCollapsed }
+  })
+  expect(caret).toEqual({ inLine: true, offset: lines[0].length, collapsed: true })
   await setWindowSize(app, page, SIZE.width, SIZE.height)
 
   // Logged: the card shows the words and the note's own stamps, and no entry times.
@@ -228,4 +253,85 @@ test('a quick note and a chart snapshot keep the moment of their hotkey and show
   expect(errors).toEqual([])
   await ctx.quit()
   removeDataDir(ctx.dataDir)
+})
+
+test('writing from before times were kept keeps having none when it is dragged, cut and pasted, or copied into another note', async () => {
+  const dataDir = freshDataDir()
+  // A note written before times were kept: three lines and a picture, none with a time.
+  const seeding = await launch({ dataDir, size: SIZE })
+  await seeding.app.evaluate((_electron, png) => {
+    const { library } = (globalThis as unknown as { __tnTest: Handle }).__tnTest
+    const chart = library.importImage({ bytes: new Uint8Array(Buffer.from(png, 'base64')), name: 'old-chart.png', width: 320, height: 180, preview: null })
+    const line = (text: string): Block => ({ type: 'paragraph', ...(text ? { content: [{ type: 'text', text }] } : {}) })
+    const content = [line('Old plan line one'), line('Old plan line two'), line('Old plan line three'), { type: 'noteImage', attrs: { attachmentId: chart.id, width: 40, caption: '' } }, line(''), line('')]
+    library.createNote({ id: 'note-old-lines-0001', title: null, content: { type: 'doc', content }, tags: [], placement: { kind: 'row', index: 0 } })
+  }, makePng(320, 180, [200, 120, 40]).toString('base64'))
+  await seeding.quit()
+  const ctx = await launch({ dataDir, size: SIZE })
+  const { page, app } = ctx
+  const errors = await collectConsoleErrors(page)
+  await setNow(app, today(9, 41, 12))
+  await noteByText(page, 'Old plan line one').locator('.prose p').first().click()
+  await expect(focusView(page)).toBeVisible()
+  const line = (text: string): Locator => editorBody(page).locator(':scope > p', { hasText: text })
+  const lastLine = (): Locator => editorBody(page).locator(':scope > p').last()
+  const picture = page.locator('.focus-editor .image-node')
+  /** The caret at the end of the note: the open space under it continues writing there. */
+  const toEnd = async (): Promise<void> => {
+    const under = (await focusView(page).getByTestId('note-stamps').boundingBox())!
+    await page.mouse.click(under.x + 100, under.y + under.height + 80)
+  }
+
+  // Dragged with the mouse onto the empty last line.
+  await line('Old plan line two').click({ clickCount: 3 })
+  const from = (await line('Old plan line two').boundingBox())!
+  const to = (await lastLine().boundingBox())!
+  await page.mouse.move(from.x + 30, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(to.x + 30, to.y + to.height / 2, { steps: 12 })
+  await page.mouse.up()
+  await expect(lastLine()).toHaveText('Old plan line two')
+  // Cut and pasted on a new line at the end, and the picture after it.
+  await line('Old plan line one').click({ clickCount: 3 })
+  await page.keyboard.press('Control+x')
+  await toEnd()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Control+v')
+  await expect(lastLine()).toHaveText('Old plan line one')
+  await picture.locator('img').click()
+  await expect(picture).toHaveClass(/is-selected/)
+  await page.keyboard.press('Control+x')
+  await expect(picture).toHaveCount(0)
+  await toEnd()
+  await page.keyboard.press('Control+v')
+  await expect(picture.locator('img')).toHaveCount(1)
+  expect(await labels(page)).toEqual([])
+  // Copied into a new note, with a line written there.
+  await line('Old plan line three').click({ clickCount: 3 })
+  await page.keyboard.press('Control+c')
+  await page.keyboard.press('Control+Enter')
+  await expect(focusView(page)).toBeHidden()
+  await clickEmptySpace(page)
+  await expect(focusView(page)).toBeVisible()
+  await page.keyboard.press('Control+v')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('A line written today')
+  await expect.poll(async () => (await labels(page)).map(({ entry, time }) => [entry, time])).toEqual([['A line written today', '9:41 AM']])
+  await page.keyboard.press('Control+Enter')
+  await expect(focusView(page)).toBeHidden()
+
+  expect(await storedTimes(app, 'Old plan line one')).toEqual([
+    ['Old plan line three', null],
+    ['Old plan line two', null],
+    ['Old plan line one', null],
+    ['[picture]', null]
+  ])
+  const copied = await storedTimes(app, 'A line written today')
+  expect(copied.map(([words, at]) => [words, at === null ? null : inMinute(at, today(9, 41))])).toEqual([
+    ['Old plan line three', null],
+    ['A line written today', true]
+  ])
+  expect(errors).toEqual([])
+  await ctx.quit()
+  removeDataDir(dataDir)
 })

@@ -428,10 +428,13 @@ copying, Find and Organize see only your words, and the board shows only the not
 A line keeps its time when you add to it, split it, or make it a heading or a list item; a line
 you empty and write again is new. Undo brings a time back with its words, and Organize keeps every
 time as it was. A picture gets the moment it was put in, and keeps it when you caption or resize
-it. Copy and paste inside the app keeps an entry's time; text pasted from anywhere else gets the
-moment it was pasted. Writing from before this version has no times and is given none: nothing is
-guessed. The times are part of the note, so backups and restores carry them; an older version of
-the app (0.9.0 or before) shows the note without them and drops them from a note it saves.
+it or draw on it again. Dragging an entry to another place keeps its time, and so does cutting or
+copying it out of an open note and pasting it into that note or another; text copied from a card
+on the board, or from anywhere else, gets the moment it was pasted. Writing from before this
+version has no times and is given none: nothing is guessed. The times are part of the note, so
+backups and restores carry them, and a computer clock that is behind takes none away; an older
+version of the app (0.9.0 or before) shows the note without them and drops them from a note it
+saves.
 
 **The daily banner.** At 8:30 AM Chicago, every day, a big banner comes up across the top of the
 screen your pointer is on, above every other window:

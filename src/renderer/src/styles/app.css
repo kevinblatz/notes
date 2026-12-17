@@ -1162,13 +1162,12 @@ kbd {
   top: 0;
   line-height: 1.55;
 }
-/* Too little margin beside the text: the time sits at the end of the entry's first line instead, out of the way of a click there. */
+/* Too little margin beside the text: the time sits at the end of the entry's first line instead; a click on it goes to the end of that line (entryTimes.ts). */
 @media (max-width: 939px) {
   .entry-time {
     position: static;
     float: right;
     margin-left: 12px;
-    pointer-events: none;
   }
   .entry-time[data-day]::before {
     position: static;
