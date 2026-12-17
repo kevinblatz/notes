@@ -1,14 +1,13 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { applyTextEdits, correctText } from '@shared/autocorrect'
 import { Dictionary, editDistance, parseWordList } from '@shared/dictionary'
 import { MAX_USER_WORDS, sanitizeUserWords } from '@shared/preferences'
-import { buildDictionary, findMisses, isInflectionOf, matchCase, slipCost, Speller, tokenize, wordAt } from '@shared/spelling'
-import { TERMS } from '@shared/tradingTerms'
+import { buildDictionary, capitalise, findMisses, finishesWord, fixAsTyped, isInflectionOf, matchCase, NO_CONTEXT, ownWord, slipCost, Speller, standsWhole, tokenize, wordAt, wordsWithContext, type WordContext } from '@shared/spelling'
+import { CASUAL_WORD_SET, TERMS, TRADING_WORD_SET } from '@shared/tradingTerms'
+import { ENGLISH_EXTRAS, WORD_FIXES } from '@shared/wordFixes'
+import { appDictionary, ENGLISH_LIST as WORD_LIST, TRADING_LIST } from './wordLists'
 
-const WORD_LIST = readFileSync(resolve(__dirname, '../../src/shared/words/en-US.txt'), 'utf8')
-const dictionary = buildDictionary(WORD_LIST)
+const dictionary = appDictionary()
 const speller = new Speller(dictionary)
 
 /** The text after autocorrect. */
@@ -337,6 +336,259 @@ describe('trader words', () => {
     expect(corrected('in may i sized up. in may, i sized up. the setup in may 2025 was clean. since march we held. late may and june. early march rally')).toBe(
       'in May I sized up. in May, I sized up. the setup in May 2025 was clean. since March we held. late May and June. early March rally'
     )
+  })
+})
+
+describe('the trading vocabulary (src/shared/words/trading-en.txt)', () => {
+  const entries = TRADING_LIST.split('\n').map((line) => line.trim()).filter((line) => line && !line.startsWith('#') && !line.startsWith('@'))
+
+  it('is thousands of plain words of our own, rarer than everyday English, with no misspelling and nothing the other lists hold', () => {
+    expect(TRADING_LIST).toContain('compiled for Trading Notes')
+    expect(entries.length).toBeGreaterThanOrEqual(3000)
+    expect(new Set(entries).size).toBe(entries.length)
+    expect(entries.filter((word) => !/^[a-z]+$/.test(word))).toEqual([])
+    expect([...new Set(TRADING_LIST.match(/^@\d+$/gm))].sort()).toEqual(['@40', '@45'])
+    const extras = new Set(ENGLISH_EXTRAS.map((word) => word.toLowerCase()))
+    expect(entries.filter((word) => TERMS.has(word) || WORD_FIXES.has(word) || CASUAL_WORD_SET.has(word) || TRADING_WORD_SET.has(word) || extras.has(word))).toEqual([])
+    // Loaded with the English list, so the words the English list lacks are known too.
+    const english = parseWordList(WORD_LIST)
+    expect(entries.filter((word) => english.level(word) === undefined).length).toBeGreaterThan(400)
+    for (const word of ['contango', 'harami', 'orderblocks', 'stoploss']) expect(dictionary.level(word), word).toBe(word === 'orderblocks' || word === 'stoploss' ? 45 : 40)
+  })
+
+  it('knows the words of ICT, price action, candles, indicators, order flow, options and trader slang, with their inflections', () => {
+    const words =
+      'displacement retracement mitigation mitigated rebalance inversion consequent encroachment equilibrium inducement turtle macro killzone ' +
+      'wick wicky wicked gapped gapping gappy choppy rangebound trendline uptrend downtrend pullback retest breakout breakdown fakeout shakeout washout selloff meltup runup rundown blowoff ' +
+      'doji harami marubozu hammer engulfing bollinger ichimoku keltner stochastic donchian supertrend heikin ashi renko ' +
+      'absorption exhaustion iceberg spoofing footprint imbalance delta sweep swept contango backwardation rollover settlement emini micro vanna charm gamma theta vega straddle strangle condor expiry ' +
+      'hodl btfd degen bagholder orderblock orderblocks silverbullet turtlesoup breakerblock stophunt stoprun liquidityvoid gapfill wickfill takeprofit stoploss propfirm papertrade frontrun intraweek afterhours premarket postmarket ' +
+      'gapdown gapups newhigh trendday insideday outsideday scaleout priceaction marketstructure liquiditysweep liquiditysweeps judasswing ' +
+      'scalp scalps scalped scalping scalper scalpers'
+    expect(misses(words)).toEqual([])
+    expect(corrected(words)).toBe(words)
+  })
+
+  it('leaves alone the trading words it used to rewrite, in a sentence about the market and outside one; codes get their capitals', () => {
+    // Each of these was rewritten by Organize before: gapped -> mapped, heikin -> heroin, tpo -> top, gapup -> gap, scalein -> scalping ...
+    const words: Record<string, string> = {
+      gapped: 'gapped', heikin: 'heikin', vanna: 'vanna', emini: 'emini', runup: 'runup', meltup: 'meltup', hodl: 'hodl', keltner: 'keltner', harami: 'harami', marubozu: 'marubozu',
+      trendline: 'trendline', wicky: 'wicky', manip: 'manip', 'intra-day': 'intra-day', stoploss: 'stoploss', orderblock: 'orderblock', tpo: 'TPO', avwap: 'aVWAP',
+      gapup: 'gapup', scalein: 'scalein', newlow: 'newlow', rangeday: 'rangeday'
+    }
+    for (const [typed, written] of Object.entries(words)) {
+      expect(corrected(`at 9:30 the ${typed} at 6100 held`), typed).toBe(`at 9:30 the ${written} at 6100 held`)
+      expect(corrected(`the ${typed} was there`), typed).toBe(`the ${written} was there`)
+      expect(misses(`the ${typed} was there`), typed).toEqual([])
+    }
+  })
+
+  it('writes the new codes in their capitals; a code that is also a word or a name only in a sentence about the market, and never a name', () => {
+    expect(corrected('cvd tpo vpoc npoc avwap iv dte opex gex vvix rvol 0dte mt4')).toBe('CVD TPO VPOC nPOC aVWAP IV DTE OPEX GEX VVIX RVOL 0DTE MT4')
+    expect(misses('cvd tpos npoc ivs val dom orb')).toEqual([])
+    expect(corrected('at 9:30 the val held and the dom showed bids')).toBe('at 9:30 the VAL held and the DOM showed bids')
+    expect(corrected('val and dom came over for dinner')).toBe('val and dom came over for dinner')
+    expect(corrected('at 9:30 Val said the 6100 level held, Dom agreed')).toBe('at 9:30 Val said the 6100 level held, Dom agreed')
+    expect(corrected('at 9:30 Dr Reed said the 6100 level held')).toBe('at 9:30 Dr Reed said the 6100 level held')
+    // A code that is no name gets its capitals however it was typed.
+    expect(corrected('the ny Am killzone at 9:30')).toBe('the NY AM killzone at 9:30')
+    expect(corrected('long Es at 6100')).toBe('long ES at 6100')
+    expect(corrected('the Ob at 6100 held')).toBe('the OB at 6100 held')
+    expect(corrected('NY Pm session was choppy')).toBe('NY PM session was choppy')
+    expect(corrected('the Pd array at 6100')).toBe('the PD array at 6100')
+  })
+
+  it('reads a hyphenated word that is a known word without its hyphens as one word: never split, underlined or changed', () => {
+    const text = 'the intra-day high, the pre-market low and the e-mini re-entered'
+    expect(misses(text)).toEqual([])
+    expect(corrected(text)).toBe(text)
+    expect(wordsWithContext(text, speller).words.map((word) => word.token.text)).toEqual(['the', 'intra-day', 'high', 'the', 'pre-market', 'low', 'and', 'the', 'e-mini', 're-entered'])
+    // Others are still read part by part, and "intra" alone is no word.
+    expect(misses('the intra-dya high')).toEqual(['intra', 'dya'])
+  })
+})
+
+describe('badly misspelled words', () => {
+  const englishOnly = new Speller(buildDictionary(WORD_LIST))
+
+  it('are recognised three edits away: corrected when the word looks and sounds like one word only, and suggested', () => {
+    for (const typo of ['opertunaty', 'opurtunaty', 'oprtunaty', 'opertuinty', 'opertunety', 'oppertunetty']) {
+      expect(speller.fix(typo), typo).toBe('opportunity')
+      expect(speller.suggest(typo)[0], typo).toBe('opportunity')
+      expect(corrected(`a great ${typo} today`), typo).toBe('a great opportunity today')
+    }
+    // Its skeleton is not the word's: only suggested.
+    expect(speller.fix('opotunaty')).toBeNull()
+    expect(speller.suggest('opotunaty')).toContain('opportunity')
+  })
+
+  it('are suggested quickly', () => {
+    const fresh = new Speller(dictionary)
+    fresh.suggest('consolidashun')
+    const started = performance.now()
+    for (const typo of ['opertunaty', 'opurtunaty', 'oprtunaty', 'opertuinty', 'opertunety', 'oppertunetty']) fresh.suggest(typo)
+    expect(performance.now() - started).toBeLessThan(150)
+  })
+
+  it('never turn a real trading word or a name the English list lacks into another word three edits away', () => {
+    const unknown =
+      'contango stoploss backwardation bollinger ichimoku keltner donchian supertrend heikin marubozu harami doji renko vanna vomma zomma emini hodl btfd degen bagholder stonks tendies ' +
+      'orderblock silverbullet turtlesoup breakerblock stophunt stoprun liquidityvoid gapfill wickfill takeprofit propfirm papertrade frontrun intraweek afterhours meltup runup blowoff ' +
+      'trendline countertrend overleveraged pinescript stochrsi crossunder watchlist screener winrate backtester tokenomics stablecoin altcoin microcap fedspeak steepener darkpool'
+    const words = unknown.split(' ')
+    expect(words.length).toBeGreaterThanOrEqual(40)
+    for (const word of words) {
+      expect(englishOnly.check(word), word).toBe(false)
+      const fixed = englishOnly.fix(word)
+      // The English list alone may still guess within two edits (that is what the trading list fixes); never three.
+      expect(fixed === null || editDistance(word, fixed.toLowerCase()) <= 2, `${word} -> ${fixed}`).toBe(true)
+      expect(speller.fix(word), word).toBeNull()
+    }
+    // Three edits away, only an everyday or core trading word in lower case is written: not a place, not a rare word.
+    for (const name of ['brittany', 'madeleine']) {
+      expect(speller.fix(name), name).toBeNull()
+      expect(speller.sureFix(name), name).toBeNull()
+      expect(corrected(`the ${name} was there`), name).toBe(`the ${name} was there`)
+    }
+  })
+
+  it('offer two known words run together as a split, never as a fix', () => {
+    expect(speller.suggest('atleast')[0]).toBe('at least')
+    expect(speller.suggest('thesetup')[0]).toBe('the setup')
+    expect(speller.suggest('londonsession')).toEqual(['London session'])
+    expect(speller.suggest('orderblocks')).toContain('order blocks')
+    expect(speller.fix('atleast')).toBeNull()
+    expect(corrected('atleast the setup held')).toBe('atleast the setup held')
+    // Never a code or a word that is only the start of a hyphenated one: "ATL east", "un till".
+    expect(speller.suggest('atleast')).not.toContain('ATL east')
+    expect(speller.suggest('untill')).not.toContain('un till')
+  })
+
+  it('get the right ending when only the ending is wrong, while a real word the list lacks keeps its own', () => {
+    expect(speller.fix('opportunitys')).toBe('opportunities')
+    expect(corrected('two opportunitys today')).toBe('two opportunities today')
+    const small = new Dictionary()
+    for (const word of ['overtrade', 'overtrades', 'rewatch', 'rewatched', 'opportunity', 'opportunities']) small.add(word, 20)
+    expect(new Speller(small).fix('overtraded')).toBeNull()
+    expect(new Speller(small).fix('rewatches')).toBeNull()
+    expect(new Speller(small).fix('opportunitys')).toBe('opportunities')
+  })
+})
+
+describe('fixing as he types (Speller.sureFix)', () => {
+  const at = (sentenceStart: boolean): WordContext => ({ ...NO_CONTEXT, sentenceStart })
+  const market: WordContext = { ...NO_CONTEXT, marketSentence: true }
+
+  it('fixes what is certain: the fixed lists, a lone i, the usual form of known words and codes, and a clear misspelling', () => {
+    const sure: Record<string, string> = {
+      teh: 'the', dont: "don't", im: "I'm", bc: 'because', recieve: 'receive', i: 'I', london: 'London', monday: 'Monday', fvg: 'FVG', ote: 'OTE', ifvgs: 'IFVGs',
+      "fvg's": "FVG's", choch: 'CHoCH', asia: 'Asia', ny: 'NY', tpo: 'TPO', avwap: 'aVWAP', displacment: 'displacement', retracment: 'retracement', liquidty: 'liquidity',
+      opertunity: 'opportunity', opptunity: 'opportunity', opertunaty: 'opportunity', DISPLACMENT: 'DISPLACEMENT'
+    }
+    for (const [typed, fix] of Object.entries(sure)) expect(speller.sureFix(typed), typed).toBe(fix)
+    expect(speller.sureFix('Displacment', at(true))).toBe('Displacement')
+    expect(speller.sureFix('Teh', at(true))).toBe('The')
+  })
+
+  it('leaves alone every trading word that used to be rewritten', () => {
+    for (const word of ['gapped', 'heikin', 'vanna', 'emini', 'runup', 'meltup', 'hodl', 'keltner', 'harami', 'marubozu', 'trendline', 'wicky', 'manip', 'intra-day', 'intraday', 'orderblock', 'stoploss']) {
+      expect(speller.sureFix(word), word).toBeNull()
+      expect(speller.sureFix(word, market), word).toBeNull()
+    }
+  })
+
+  it('never touches what may be meant: names, codes that are also words, capitals, digits, his own words', () => {
+    // A capitalised word in the middle of a sentence is a name, or meant.
+    for (const word of ['Powell', 'Kenzie', 'Teh', 'Dont', 'Displacment', 'Fvg', 'Val', 'Dom']) expect(speller.sureFix(word, at(false)), word).toBeNull()
+    // Codes that are also words: the rest of the sentence is not typed yet.
+    for (const word of ['am', 'pm', 'es', 'ob', 'pd', 'bb', 'val', 'dom', 'orb', 'atm', 'eth', 'spy']) {
+      expect(speller.sureFix(word, market), word).toBeNull()
+      expect(speller.sureFix(word, { ...market, previous: 'ny' }), word).toBeNull()
+    }
+    for (const word of ['TEH', 'DONT', 'FVG', 'iPhone', 'tradingView', 'b4', 'tp1', 'po3', '0dte']) expect(speller.sureFix(word), word).toBeNull()
+    expect(new Speller(dictionary, ['teh', 'Displacment']).sureFix('teh')).toBeNull()
+    expect(new Speller(dictionary, ['teh', 'Displacment']).sureFix('displacment')).toBeNull()
+    // Nor is a misspelling he kept written into another typo, while it still stands in the way of any other guess.
+    const kept = new Speller(dictionary, ['recieve', 'displacment', 'opertunity'])
+    for (const typo of ['reciev', 'displacmnt', 'opertunty']) expect(kept.sureFix(typo), typo).toBeNull()
+    expect(speller.sureFix('opertunty')).toBe('opportunity')
+  })
+
+  it('never turns a name the list lacks into another word: in lower case, or capitalised at the start of a sentence or a log line', () => {
+    const names = [
+      'tyler', 'stacey', 'christina', 'whitney', 'collins', 'jenkins', 'simmons', 'gibson', 'torres', 'martinez', 'caroline', 'evangeline', 'nickolas', 'vanessa', 'schultz',
+      'exxon', 'venmo', 'lolol', 'landon', 'brittany', 'madeleine', 'sydnee'
+    ]
+    for (const name of names) {
+      expect(speller.sureFix(name), name).toBeNull()
+      expect(speller.sureFix(capitalise(name), at(true)), name).toBeNull()
+    }
+    // Capitalised, a name is not a slip of an everyday word either.
+    for (const name of ['Steven', 'Taylor', 'Diane']) expect(speller.sureFix(name, at(true)), name).toBeNull()
+    expect(fixAsTyped('09:31:05 — Tyler', '', speller)).toBeNull()
+    expect(fixAsTyped('Tyler said the open was clean. Exxon', '', speller)).toBeNull()
+  })
+
+  it('never guesses unless one word is clearly meant: short words, ties, other endings, words made of known parts', () => {
+    // Four letters or fewer, or five with two letters off.
+    for (const word of ['swep', 'wiat', 'lnog', 'thw', 'becuz']) expect(speller.sureFix(word), word).toBeNull()
+    // Two candidates as close (enterd: entered, enters, enter; manipulaton: manipulation, manipulator).
+    for (const word of ['enterd', 'manipulaton']) expect(speller.sureFix(word), word).toBeNull()
+    // The known word with another ending, and words made of known parts.
+    for (const word of ['opportunitys', 'overtraded', 'stoped', 'tradeing', 'rewatched', 'journaling', 'backtest', 'kenzie']) expect(speller.sureFix(word), word).toBeNull()
+    // Two edits from a word, but with consonants of its own: a word the list lacks, not a misspelling.
+    for (const word of ['chatgpt', 'linkedin']) expect(speller.sureFix(word), word).toBeNull()
+    // Texting shorthand one letter from another.
+    expect(speller.sureFix('lmfao')).toBeNull()
+    // Organize is less strict.
+    expect(speller.fix('stoped')).toBe('stopped')
+    expect(speller.fix('enterd')).toBe('entered')
+  })
+
+  it('works before the word list is in for what needs no list', () => {
+    const waiting = new Speller(null)
+    expect(waiting.sureFix('teh')).toBe('the')
+    expect(waiting.sureFix('dont')).toBe("don't")
+    expect(waiting.sureFix('i')).toBe('I')
+    expect(waiting.sureFix('fvg')).toBe('FVG')
+    expect(waiting.sureFix('displacment')).toBeNull()
+    expect(waiting.sureFix('london')).toBe('London')
+  })
+
+  it('finds the word a key has just finished, from the text before it only', () => {
+    expect(fixAsTyped('we saw teh', '', speller)).toEqual({ from: 7, to: 10, word: 'teh', fix: 'the' })
+    expect(fixAsTyped('we saw teh,', ' high', speller)).toEqual({ from: 7, to: 10, word: 'teh', fix: 'the' })
+    expect(fixAsTyped('he said (teh', '', speller)).toMatchObject({ word: 'teh', fix: 'the' })
+    // A key typed inside a word finishes nothing; nor does one after a space, a number or an address.
+    expect(fixAsTyped('displac', 'ment', speller)).toBeNull()
+    expect(fixAsTyped('teh ', '', speller)).toBeNull()
+    expect(fixAsTyped('at 6100', '', speller)).toBeNull()
+    expect(fixAsTyped('see tradingview.com', '', speller)).toBeNull()
+    expect(fixAsTyped('i.e', '', speller)).toBeNull()
+    // Only the words before it make the sentence about the market: "am" waits for nothing it cannot see.
+    expect(fixAsTyped('ny am', '', speller)).toBeNull()
+    // Text that must stay as it is (a link, code).
+    expect(fixAsTyped('teh', '', speller, () => true)).toBeNull()
+  })
+
+  it('takes a space or a closing mark as the end of a word, never a full stop, a colon, an apostrophe or a line break', () => {
+    for (const key of [' ', ',', ';', '!', '?', ')', ']', '}', '"', '”', '…']) expect(finishesWord(key), key).toBe(true)
+    for (const key of ['.', ':', "'", '’', '\n', '-', '/', 'a', '1', '']) expect(finishesWord(key), key).toBe(false)
+  })
+
+  it('learns the word itself from a possessive he put back, and only while it stands whole', () => {
+    expect(ownWord("displacment's")).toBe('displacment')
+    expect(ownWord('displacment’s')).toBe('displacment')
+    expect(ownWord('teh')).toBe('teh')
+    // "we waited for teh": the word starts at 14.
+    expect(standsWhole('we waited for teh ', 14, 'teh')).toBe(true)
+    expect(standsWhole('we waited for teh', 14, 'teh')).toBe(true)
+    expect(standsWhole('teh', 0, 'teh')).toBe(true)
+    // Cut into, or run on into another word.
+    expect(standsWhole('we waited for te', 14, 'teh')).toBe(false)
+    expect(standsWhole('we waited for tehs', 14, 'teh')).toBe(false)
+    expect(standsWhole('we waited for xteh', 15, 'teh')).toBe(false)
+    expect(standsWhole('we waited for the ', 14, 'teh')).toBe(false)
   })
 })
 

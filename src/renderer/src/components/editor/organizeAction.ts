@@ -13,6 +13,7 @@ import type { RichDoc } from '@shared/types'
 import { loadSpelling } from '../../lib/spelling'
 import { announce, dismissToast, toast } from '../../state/actions'
 import { cleanMessage } from '../../state/saver'
+import { keepPutBack } from '../editMenu'
 import { KEEP_TIMES } from './entryTimes'
 import { flashDecorations, flashKey, FLASH_MS } from './spelling'
 
@@ -53,6 +54,8 @@ function reducedMotion(): boolean {
 /** Organize the note open in `editor`. Resolves once it is done (or found nothing to do). */
 export async function organizeOpenNote(editor: Editor, title: TitleAccess): Promise<void> {
   if (editor.isDestroyed) return
+  // A word he put back after autocorrect fixed it is his before Organize reads the note.
+  keepPutBack()
   let speller
   try {
     speller = await loadSpelling({ urgent: true })

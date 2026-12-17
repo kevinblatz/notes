@@ -260,6 +260,25 @@ export async function copyHtmlToClipboard(app: ElectronApplication, html: string
   }, { html, text })
 }
 
+/**
+ * Switch "Fix spelling as I type" on or off, as Settings does, and wait until the window has it.
+ * Tests that type misspellings on purpose, to see them underlined or organized, switch it off.
+ */
+export async function setAutocorrect(page: Page, on: boolean): Promise<void> {
+  await page.evaluate(
+    (value) =>
+      new Promise<void>((resolve) => {
+        const stop = window.tn.on('preferences-changed', (prefs) => {
+          if (prefs.autocorrect !== value) return
+          stop()
+          resolve()
+        })
+        void window.tn.setPreferences({ autocorrect: value })
+      }),
+    on
+  )
+}
+
 export async function windowCount(app: ElectronApplication): Promise<number> {
   return app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
 }

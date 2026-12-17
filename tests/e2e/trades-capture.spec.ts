@@ -14,7 +14,7 @@ import { entryNet } from '@shared/trades/math'
 import type { Entry } from '@shared/trades/types'
 import { SAMPLE_NOTE } from '../unit/trades/corpus'
 import { expect, test } from './fixtures'
-import { collectConsoleErrors, copyImageToClipboard, makePng } from './helpers'
+import { collectConsoleErrors, copyImageToClipboard, makePng, setAutocorrect } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched, type LaunchOptions } from './launch'
 import { boxInput, FRIDAY, FRIDAY_MORNING, fromFile, logRows, noSidewaysScroll, openTrades, seedJournal, storedConfig, storedDraft, storedLog, storedTrash, type JournalHandle } from './trades-helpers'
 import { sampleConfig, sampleEntries } from './trades-seed'
@@ -35,6 +35,9 @@ async function start(options: LaunchOptions = {}): Promise<Launched> {
   const ctx = await launch({ size: SIZE, ...options })
   live.push(ctx)
   dirs.add(ctx.dataDir)
+  // His words are typed in lower case (short nq, the fvg) and checked as stored, so fixing
+  // spelling as it is typed is off here; autocorrect.spec.ts tests it, in the trade box too.
+  await setAutocorrect(ctx.page, false)
   return ctx
 }
 async function stop(ctx: Launched): Promise<void> {

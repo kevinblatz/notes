@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
 import type { EntryData, JournalConfig } from '@shared/trades/types'
 import { expect, test } from './fixtures'
-import { board, collectConsoleErrors, copyImageToClipboard, editorBody, focusView, makePng, noteByText, notes, RESTORE_WAIT, storedNotes, writeNote } from './helpers'
+import { board, collectConsoleErrors, copyImageToClipboard, editorBody, focusView, makePng, noteByText, notes, RESTORE_WAIT, setAutocorrect, storedNotes, writeNote } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched, type LaunchOptions } from './launch'
 import {
   boxInput,
@@ -60,6 +60,9 @@ async function start(options: LaunchOptions = {}): Promise<Launched> {
   const ctx = await launch({ size: SIZE, ...options })
   live.push(ctx)
   dirs.add(ctx.dataDir)
+  // His words are typed in lower case (short nq, the fvg) and checked as stored, so fixing
+  // spelling as it is typed is off here; autocorrect.spec.ts tests it, in the trade box too.
+  await setAutocorrect(ctx.page, false)
   return ctx
 }
 
