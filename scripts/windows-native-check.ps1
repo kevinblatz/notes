@@ -36,6 +36,10 @@
   Usage (PowerShell, from the repository root, after `npm run package:win`):
       pwsh scripts/windows-native-check.ps1
       pwsh scripts/windows-native-check.ps1 -AppExe "C:\path\to\Trading Notes.exe"
+      pwsh scripts/windows-native-check.ps1 -Shortcut "Control+Shift+Space"
+
+  It presses the show/hide key the app reports it registered (the backtick, `, by default).
+  -Shortcut presses another one instead, written the way the app writes keys.
 
   It uses a throwaway notes folder, so it never touches your real notes. It moves the mouse
   and types for about a minute; leave the machine alone while it runs.
@@ -43,7 +47,7 @@
 param(
   [string]$AppExe = "release\win-unpacked\Trading Notes.exe",
   [string]$OutDir = "native-check",
-  [string]$Shortcut = "ctrl+shift+space"
+  [string]$Shortcut = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -176,13 +180,39 @@ function Click([int]$x, [int]$y) {
   [Native]::mouse_event(0x2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40
   [Native]::mouse_event(0x4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 350
 }
-$VK = @{ ctrl = 0x11; shift = 0x10; alt = 0x12; win = 0x5B; space = 0x20; f4 = 0x73; f11 = 0x7A; enter = 0x0D; esc = 0x1B; tab = 0x09 }
+# Virtual-key codes for the key names Chord takes: this script's short names (ctrl, win, esc)
+# and the names in the app's own key strings (Control, Super, Escape, PageUp, punctuation), so
+# Chord can press whatever key the app reports. The punctuation codes are the ones Electron
+# registers on every keyboard layout: the backtick is VK_OEM_3 (0xC0).
+$VK = @{
+  ctrl = 0x11; control = 0x11; shift = 0x10; alt = 0x12; win = 0x5B; super = 0x5B
+  space = 0x20; enter = 0x0D; esc = 0x1B; escape = 0x1B; tab = 0x09; backspace = 0x08; delete = 0x2E; insert = 0x2D
+  home = 0x24; 'end' = 0x23; pageup = 0x21; pagedown = 0x22; up = 0x26; down = 0x28; left = 0x25; right = 0x27
+  '`' = 0xC0; '-' = 0xBD; '=' = 0xBB; '[' = 0xDB; ']' = 0xDD; '\' = 0xDC; ';' = 0xBA; "'" = 0xDE; ',' = 0xBC; '.' = 0xBE; '/' = 0xBF
+}
+# The virtual-key codes of a combination such as "ctrl+alt+n", "f11", "`" or "Control+Shift+Space".
+# A key it does not know stops the run, rather than pressing some other key.
+function KeysOf([string]$combo) {
+  foreach ($name in $combo.ToLower().Split("+")) {
+    if ($VK.ContainsKey($name)) { [byte]$VK[$name] }
+    elseif ($name -match '^f([1-9]|1[0-9]|2[0-4])$') { [byte](0x6F + [int]$Matches[1]) }
+    elseif ($name -match '^[a-z0-9]$') { [byte][char]$name.ToUpper() }
+    else { throw "Chord cannot press '$name' (in '$combo')." }
+  }
+}
 function Chord([string]$combo) {
-  $keys = $combo.ToLower().Split("+") | ForEach-Object { if ($VK.ContainsKey($_)) { [byte]$VK[$_] } else { [byte][char]$_.ToUpper() } }
+  $keys = @(KeysOf $combo)
   foreach ($key in $keys) { [Native]::keybd_event($key, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }
   [array]::Reverse($keys)
   foreach ($key in $keys) { [Native]::keybd_event($key, 0, 0x2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }
   Start-Sleep -Milliseconds 500
+}
+# The show/hide key to press: -Shortcut when given, else the key the app reports it registered,
+# else the app's default, the backtick.
+function ShowHideKey($report) {
+  if ($Shortcut) { return $Shortcut }
+  if ($report -and $report.shortcut -and $report.shortcut.accelerator) { return [string]$report.shortcut.accelerator }
+  return '`'
 }
 function TypeText([string]$text) {
   foreach ($ch in $text.ToUpper().ToCharArray()) { [Native]::keybd_event([byte][char]$ch, 0, 0, [UIntPtr]::Zero); [Native]::keybd_event([byte][char]$ch, 0, 0x2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40 }
@@ -392,6 +422,8 @@ try {
   $report = $null
   if (Test-Path $diagnostics) { $report = Get-Content $diagnostics -Raw | ConvertFrom-Json }
   Check "App reports its start-up state" ($null -ne $report)
+  $Shortcut = ShowHideKey $report
+  Say "  show/hide key this check presses: $Shortcut"
   if ($report) {
     Say ("  version {0}, packaged {1}, Electron {2}" -f $report.version, $report.packaged, $report.electron)
     Check "Tray icon was created" ([bool]$report.tray.created)
