@@ -37,8 +37,11 @@
  *
  * Plain diary lines read nothing either. A move counts only in a read about the market: one that
  * names something else, or whose sentence says who moves (price, the market, we, ES, NQ). A move
- * or a sweep that takes a plain object is about his day ("drop the kids off", "squeeze in a
- * workout", "swept the kitchen floor"), and so are "a run" and "my range of emotions".
+ * or a sweep that takes a plain object, in a sentence that names nothing of the market, is about
+ * his day ("drop the kids off", "squeeze in a workout", "swept the kitchen floor"), and so are "a
+ * run" and "my range of emotions". What the market takes is never plain: "squeeze the shorts",
+ * "flush the longs", "dump the open", "NQ could tank the whole session", "4H FVG below, should
+ * squeeze the bears out".
  *
  * Words only: no note, no speller. Written-out ICT terms come from `spelledOutTerms`.
  */
@@ -344,11 +347,15 @@ const TAKES = set('took take takes taking taken ran run runs running raided clea
 const OTE_LEVELS = set('0.62 0.705 0.79')
 /** Who moves, when a sentence says the market does: "price rips", "we dump". */
 const MOVERS = set('price market we es nq mes mnq spx')
+/** Who moves that can only be the market ("we" can be him and the kids). */
+const MARKET_MOVERS = set('price market es nq mes mnq spx')
+/** What a sentence names that is the market's own: a timeframe, a level, a fib, a gap, liquidity, a pattern, a zone, structure, a candle and what it did. */
+const MARKET_KINDS: ReadonlySet<string> = set('tf level fib gap liq pattern zone struct event candle')
 /** What comes before a plain object: "drop the kids off", "squeeze in a workout", "swept the kitchen floor". */
 const PARTICLES = set('in off by out')
 const ARTICLES = set('the a an my our his her their your some')
-/** What a move or a sweep takes as its object in a read: "pump the market", "flush the lows". */
-const MARKET_OBJECTS = set('market price highs lows high low level levels stops liquidity')
+/** What a move or a sweep takes as its object in a read: "pump the market", "flush the lows", "squeeze the shorts", "dump the open", "swept the high of the day" (hod). */
+const MARKET_OBJECTS = set('market price highs lows high low hod lod level levels stops liquidity shorts longs bulls bears buyers sellers bids offers buy sell open close session')
 /** "My range of emotions": his own, not a price range. */
 const OWNERS = set('my his her your their')
 const OF = set('of')
@@ -504,11 +511,19 @@ function readSentence(chunks: Chunk[], carry: Carry, scenarios: Scenario[]): Fou
     found.push({ key, from: chunks[i]!.from, to, mode: modes[i]!, at: i })
   }
 
-  /** A plain object after the word at `i`: "drop the kids", "squeeze in a workout", "swept the kitchen floor". */
+  /**
+   * The sentence is about the market whatever a move or a sweep in it takes: it names something of
+   * the market's ("4H FVG below, should squeeze the shorts"), says the market moves ("NQ could
+   * tank the whole session"), or sweeps something ("could drop off a cliff after the sweep of the lows").
+   */
+  let market: boolean | undefined
+  const aboutMarket = (): boolean =>
+    (market ??= chunks.some((chunk, k) => MARKET_KINDS.has(chunk.kind) || isWord(chunk, MARKET_MOVERS) || (chunk.kind === 'sweep' && targetAfter(k, true, 4) !== null)))
+  /** A plain object after the word at `i`, in a sentence about something else: "drop the kids", "squeeze in a workout", "swept the kitchen floor". */
   const plainObject = (i: number): boolean => {
     const j = isWord(chunks[i + 1], PARTICLES) ? i + 2 : i + 1
     const object = chunks[j + 1]
-    return isWord(chunks[j], ARTICLES) && object?.kind === 'word' && !MARKET_OBJECTS.has(object.t)
+    return isWord(chunks[j], ARTICLES) && object?.kind === 'word' && !MARKET_OBJECTS.has(object.t) && !aboutMarket()
   }
   const moverSaid = chunks.some((chunk) => isWord(chunk, MOVERS))
 

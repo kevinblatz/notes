@@ -191,6 +191,14 @@ describe('have I seen this before: the reads lane', () => {
     expect(extra.reads).toEqual({ items: [{ noteId: 'u1', at: ct(16, '07:00'), timeKnown: false }, { noteId: 't1', at: ct(14, '09:41') }] })
   })
 
+  it('a time Q cannot read leaves a question about his reads to them; one with no read in it is refused plainly', async () => {
+    const { text, extra } = await ask('what happened after I saw the triple top yesterday')
+    expect(text).toBe('2 reads in your notes name Triple top.\nTimes are when you wrote them, Chicago time (CT).')
+    expect(extra.reads).toEqual({ items: [{ noteId: 'r1', at: ct(17, '09:35') }, { noteId: 't1', at: ct(14, '09:41') }] })
+    expect(extra.timeline).toBeUndefined()
+    expect((await ask('what happened after the open yesterday')).text).toBe('Ask for a range, like “between 9:30 and 10:15”.')
+  })
+
   it('trade questions keep going to Similar setups, lessons to Learn', () => {
     expect(readsAsked('have I seen this before?')).toBe(true)
     expect(readsAsked('pull up my notes about a 4H close above the 0.79')).toBe(true)

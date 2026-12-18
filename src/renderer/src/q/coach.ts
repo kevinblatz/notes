@@ -233,9 +233,12 @@ export async function send(spoken?: { lane: 'log' | 'ask' | 'followup'; body: st
     }
     // His notes: what happened in a window, or earlier reads like this one. Built here, never by a model.
     const when = !flow && !images.length && timelineAsked(question) ? parseTimeWindow(question, appNow()) : null
-    if (when || (!flow && !images.length && readsAsked(question))) {
+    // A time Q cannot read leaves a question about his reads to them: "what happened after I saw the triple top yesterday".
+    const recall = !flow && !images.length && (!when || 'problem' in when) && readsAsked(question)
+    if (when || recall) {
       const notes = await import('./notes/answers')
-      const answer = when ? await notes.timelineAnswer(when) : notes.readsAnswer(question, history.filter((l) => l.who === 'You').at(-1)?.text, appNow())
+      const reads = recall ? notes.readsAnswer(question, history.filter((l) => l.who === 'You').at(-1)?.text, appNow()) : null
+      const answer = reads ?? (when ? await notes.timelineAnswer(when) : null)
       if (answer) {
         addLine('You', question, { source: heard ? 'Voice' : undefined })
         patch({ draft: '', images: [], flow: '', lane: 'ask', pendingVoice: undefined })

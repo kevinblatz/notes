@@ -92,6 +92,7 @@ const TABLE: Array<[string, Modes | null]> = [
   ['Should drop the kids off at 3.', null],
   ['We should drop the kids off at 3.', null],
   ['Might go for a run after the close.', null],
+  ['We might go for a run after the close.', null],
   ['Gonna squeeze in a workout before the open.', null],
   ['Need to crash early tonight.', null],
   ['I swept the kitchen floor before the open.', null],
@@ -99,7 +100,17 @@ const TABLE: Array<[string, Modes | null]> = [
   // A move counts in a read about the market: on its own line too, never with a plain object.
   ['4H FVG below.\nShould rip from here.', { 'tf:4h': S, 'fvg@4h': S, 'fvg@4h:below': S, 'expect:up': E }],
   ['Price could rip from here.', { 'expect:up': E }],
-  ['Triple top on the 15m. Should drop the kids off at 3.', { 'triple-top@15m': S, 'eqh@15m': S, 'tf:15m': S }]
+  ['Triple top on the 15m. Should drop the kids off at 3.', { 'triple-top@15m': S, 'eqh@15m': S, 'tf:15m': S }],
+  // What the market takes is never a plain object: its own (the shorts, the longs, the open, the high
+  // of the day), or anything in a sentence that names the market, says it moves, or sweeps something.
+  ['Price could squeeze the shorts.', { 'expect:up': E }],
+  ['Should flush the longs into the PDL.', { 'expect:down': E, 'level:pdl': E }],
+  ['4H FVG below, gonna squeeze the bears out.', { 'tf:4h': S, 'fvg@4h': S, 'fvg@4h:below': S, 'expect:up': E }],
+  ['Triple top on the 15m, expecting it to dump the open.', { 'triple-top@15m': S, 'eqh@15m': S, 'tf:15m': S, 'expect:down': E }],
+  ['NQ could tank the whole session.', { 'expect:down': E }],
+  ['Could drop off a cliff after the sweep of the lows.', { 'expect:down': E, sweep: E, 'sweep:ssl': E }],
+  ['Swept the high of the day.', { sweep: S }],
+  ['We should drop the kids off at 3 and swing by the store.', null]
 ]
 
 const modesOf = (text: string): Modes | null => {
