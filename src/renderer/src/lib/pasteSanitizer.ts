@@ -17,8 +17,9 @@ const ALLOWED_ATTR = [
   'data-note-image', 'data-attachment-id', 'data-width', 'data-caption', 'data-natural-width', 'data-natural-height',
   // Marks a drawing so it can still be edited after a cut and paste; NoteImage.parseHTML validates it.
   'data-drawing',
-  // When an entry was written, so a cut and paste inside the app keeps it (checked below).
-  'data-written-at'
+  // When an entry was written, and when its words were changed, so a cut and paste inside the app keeps them (checked below).
+  'data-written-at',
+  'data-edited-at'
 ]
 
 const INK = new Set<string>(INK_COLORS.map(inkVar))
@@ -57,9 +58,11 @@ export function sanitizePastedHtml(html: string): string {
     const element = node as HTMLElement
     const tag = element.tagName
     if (element.hasAttribute('style')) cleanStyle(element, fromEditor)
-    // Only text copied out of a note keeps its time; text from anywhere else is written now.
-    const written = element.getAttribute('data-written-at')
-    if (written !== null && !(fromEditor && /^\d{1,15}$/.test(written) && writtenTime(Number(written)) !== null)) element.removeAttribute('data-written-at')
+    // Only text copied out of a note keeps its times; text from anywhere else is written now.
+    for (const name of ['data-written-at', 'data-edited-at']) {
+      const time = element.getAttribute(name)
+      if (time !== null && !(fromEditor && /^\d{1,15}$/.test(time) && writtenTime(Number(time)) !== null)) element.removeAttribute(name)
+    }
     if (tag === 'A') {
       const href = safeLinkHref(element.getAttribute('href'))
       if (href) element.setAttribute('href', href)

@@ -39,7 +39,7 @@ vi.mock('../../src/renderer/src/q/memory', () => ({
 }))
 vi.mock('../../src/renderer/src/state/store', () => ({ getState: () => h.store, useStore: () => undefined, appNow: () => NOW }))
 vi.mock('../../src/renderer/src/trades/select', () => ({ allEntries: () => h.entries }))
-vi.mock('../../src/renderer/src/trades/store', () => ({ getTrades: () => ({ config: { profile: { timeZone: 'America/Chicago' } } }) }))
+vi.mock('../../src/renderer/src/trades/store', () => ({ getTrades: () => ({ loaded: true, config: { profile: { timeZone: 'America/Chicago' } } }) }))
 vi.mock('../../src/renderer/src/q/research/moments', () => ({ loadMoments: async () => {}, readMoments: () => h.moments }))
 vi.mock('../../src/renderer/src/q/insights/evidence', async () => {
   const { indexJournal, reportEvidence } = await vi.importActual<typeof import('../../src/renderer/src/q/insights/model')>('../../src/renderer/src/q/insights/model')
@@ -108,8 +108,8 @@ describe('what happened between X and Y: the timeline lane', () => {
     expect(timeline.label).toBe('Thu Dec 17 · 9:30–10:15 AM CT')
     expect(timeline.items).toEqual([
       { kind: 'moment', at: ct(17, '09:33'), momentId: 'm1' },
-      { kind: 'entry', at: ct(17, '09:35'), noteId: 'r1', index: 0 },
-      { kind: 'entry', at: ct(17, '09:36'), noteId: 'r1', index: 1 },
+      { kind: 'entry', at: ct(17, '09:35'), noteId: 'r1' },
+      { kind: 'entry', at: ct(17, '09:36'), noteId: 'r1' },
       { kind: 'trade', at: ct(17, '09:42') + 12_000, entryId: 'e-file' },
       { kind: 'trade', at: ct(17, '09:50'), entryId: 'e-said' },
       { kind: 'trade', at: ct(17, '10:05'), entryId: 'e-missed' }
@@ -149,9 +149,17 @@ describe('have I seen this before: the reads lane', () => {
     h.store = { ...h.store, noteBesideQ: 'r1' }
     const { text, extra } = await ask('have I seen this before?')
     expect(text).toBe('Q has seen this before: 1 earlier read like the latest one in the note you had open (written Dec 17, 9:35 AM CT).\nTimes are when you wrote them, Chicago time (CT).')
-    expect(extra.reads).toEqual({ target: { noteId: 'r1', indexes: [0, 1], at: ct(17, '09:35') }, items: [{ noteId: 't1', indexes: [0], at: ct(14, '09:41') }] })
+    expect(extra.reads).toEqual({ target: { noteId: 'r1', at: ct(17, '09:35') }, items: [{ noteId: 't1', at: ct(14, '09:41') }] })
     expect(JSON.stringify(extra)).not.toMatch(/range|triple/i)
     expect(h.asked).toEqual([])
+  })
+
+  it('a diary note he had open holds no market read', async () => {
+    const diary = note('d1', '12/17 trades', [p('Should drop the kids off at 3.', ct(17, '08:10')), p('Might go for a run after the close.', ct(17, '08:11'))])
+    h.store = { ...h.store, notes: { ...h.store.notes, d1: diary }, noteBesideQ: 'd1' }
+    expect((await ask('have I seen this before?')).text).toBe('I don’t see a market read in the note you had open: no gap, level, pattern, sweep or candle close I recognise.')
+    // Nor is a diary line he tells Q taken for a read.
+    expect(readsAsked('I saw the kids off, should drop by the gym after the close')).toBe(false)
   })
 
   it('a note he had open with q off is not read: he is told so', async () => {
@@ -175,6 +183,14 @@ describe('have I seen this before: the reads lane', () => {
     expect((await ask('have I seen a double bottom on the 5m?')).text).toMatch(/^I didn’t find a read in your notes that names 5m double bottom\. I searched the 2 notes Q can see\./)
   })
 
+  it('a read from before times were kept is never given its note’s time as when he wrote it', async () => {
+    const untimed = { ...note('u1', '12/16 trades', [{ type: 'paragraph', content: [{ type: 'text', text: 'Triple top on the 15m, 4H FVG below.' }] }]), createdAt: ct(16, '07:00') }
+    h.store = { ...h.store, notes: { t1: earlier, u1: untimed } }
+    const { text, extra } = await ask('when did I last see a triple top?')
+    expect(text).toBe('2 reads in your notes name Triple top. The latest is in a note made Wed Dec 16 (time not known).\nTimes are Chicago time (CT). A read from before times were kept has no time of its own.')
+    expect(extra.reads).toEqual({ items: [{ noteId: 'u1', at: ct(16, '07:00'), timeKnown: false }, { noteId: 't1', at: ct(14, '09:41') }] })
+  })
+
   it('trade questions keep going to Similar setups, lessons to Learn', () => {
     expect(readsAsked('have I seen this before?')).toBe(true)
     expect(readsAsked('pull up my notes about a 4H close above the 0.79')).toBe(true)
@@ -193,6 +209,76 @@ describe('have I seen this before: the reads lane', () => {
     expect(text).toBe('2 reads in your notes name 15m triple top, 4H FVG.\nTimes are when you wrote them, Chicago time (CT).')
     expect((extra.reads as { items: Array<{ noteId: string }> }).items.map((item) => item.noteId)).toEqual(['r1', 't1'])
     expect(h.asked).toEqual([])
+  })
+})
+
+describe('a question about something else keeps its own answer', () => {
+  beforeEach(() => {
+    h.q.provider = 'off'
+  })
+
+  it('with a note open, or a market read in his last message, stats, behaviour, replay and news questions are not taken for "this"', async () => {
+    const LANES: Array<[string, (answer: { text: string; extra: Record<string, unknown> }) => void]> = [
+      ['Have I had a losing day this week?', ({ extra }) => expect(extra.evidence).toBe('Have I had a losing day this week? ')],
+      ['When was the last time I got stopped out?', ({ extra }) => expect(extra.research).toBe('behavior')],
+      ['Did I note my mood on red days?', ({ extra }) => expect(extra.research).toBe('behavior')],
+      ['pull up my session replay', ({ extra }) => expect(extra.research).toBe('replay')],
+      ['What happened last time CPI came out?', ({ text }) => expect(text).toBe('No market snapshot is available. Check News for feed status.')]
+    ]
+    for (const [question, lane] of LANES) {
+      expect(readsAsked(question), question).toBe(false)
+      const own = await ask(question)
+      lane(own)
+      h.store = { ...h.store, noteBesideQ: 'r1' }
+      const beside = await ask(question)
+      h.store = { ...h.store, noteBesideQ: null }
+      h.q.lines = [{ who: 'You', thread: 't', text: 'Triple top on the 15m with a 4H FVG below, 4H closed over the 79%.' }]
+      const after = await ask(question)
+      h.q.lines = []
+      for (const answer of [beside, after]) {
+        expect(answer.extra.reads, question).toBeUndefined()
+        expect(answer.text, question).toBe(own.text)
+      }
+    }
+  })
+
+  it('"this" is the open note or his last message only when he points at something; a question that names nothing goes on', async () => {
+    h.store = { ...h.store, noteBesideQ: 'r1' }
+    expect((await ask('have I seen anything like this before?')).extra.reads).toBeDefined()
+    expect((await ask('pull up my notes')).extra.reads).toBeUndefined()
+  })
+
+  it('a word of his habits in a question that names something in the market leaves it with his reads; a stop-out is about his trades', async () => {
+    // "pass" and "my read" are words of the behaviour panel too.
+    for (const question of ['Have I seen price pass through the 0.79 before?', 'find my read about the triple top']) {
+      expect(readsAsked(question), question).toBe(true)
+      expect((await ask(question)).extra.reads, question).toBeDefined()
+    }
+    expect(readsAsked('When was the last time I got stopped out at the London low?')).toBe(false)
+    expect((await ask('When was the last time I got stopped out at the London low?')).extra.research).toBe('behavior')
+  })
+
+  it('stats, the market brief and the replay library keep their questions, with a time in them or not', async () => {
+    for (const question of ['show me my stats between 9:30 and 10:15', 'show me the stats between 9:30 and 10:15', 'show me my stats for today', 'give me my mistakes from Monday', 'give me the mistakes from Monday']) {
+      expect(timelineAsked(question), question).toBe(false)
+      const { extra } = await ask(question)
+      expect(extra.timeline, question).toBeUndefined()
+      expect(extra.evidence, question).toBe(`${question} `)
+    }
+    // A daily rule replayed on his days stays with What if.
+    for (const question of ['what happened between 9:30 and 10:15 if I stopped after 2 losses', 'simulate what happened between 9:30 and 10:15']) {
+      expect(timelineAsked(question), question).toBe(false)
+      expect((await ask(question)).extra.research, question).toBe('scenarios')
+    }
+    expect(timelineAsked('what happened in the market today')).toBe(false)
+    expect((await ask('what happened in the market today')).text).toBe('No market snapshot is available. Check News for feed status.')
+    for (const question of ['show me the session replay from yesterday', 'pull up the session replay from 9:30 to 10:15']) {
+      expect(timelineAsked(question), question).toBe(false)
+      expect((await ask(question)).extra.research, question).toBe('replay')
+    }
+    // His own words still ask for the timeline.
+    expect(timelineAsked('Hey Q, give me what happened between the time of 9:30 and 10:15')).toBe(true)
+    expect(timelineAsked('what did I write this morning')).toBe(true)
   })
 })
 

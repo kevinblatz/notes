@@ -15,6 +15,10 @@
  *     written when they are pasted.
  *   - Undo and redo bring the times back with the words and give out none. Organize
  *     (KEEP_TIMES) rewrites the note and keeps every time as it was.
+ * Words written on, or taken off, a timed line more than EDIT_GRACE_MS after it was written are
+ * marked with when (`editedAt`), the latest change: Q shows them as changed then, never as written
+ * at the line's time. The mark goes wherever the line's time goes (split, moved, pasted, made a
+ * heading) and away with it; a move is no change.
  * Only the blocks a change touched are looked at.
  *
  * The labels are decorations: an empty, non-editable span at the start of the entry whose time
@@ -28,13 +32,15 @@ import type { Node as PMNode, Slice } from '@tiptap/pm/model'
 import { Plugin, PluginKey, Selection, type Transaction } from '@tiptap/pm/state'
 import type { Mapping } from '@tiptap/pm/transform'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import { IMAGE_NODE, TIMED_NODES, WRITTEN_AT, writtenTime } from '@shared/content'
+import { EDITED_AT, IMAGE_NODE, TIMED_NODES, WRITTEN_AT, writtenTime } from '@shared/content'
 import { entryStamps, type EntryStamp } from '@shared/noteStamps'
 import { leadingClock, LOG_LINE } from '@shared/sessionLog'
 import { appNow } from '../../state/store'
 
 /** Set on a transaction that rewrites the note without writing anything in it (Organize, a drawing drawn on again): every time stays as it was. */
 export const KEEP_TIMES = 'entryTimes.keep'
+/** Words changed on a line this long after it was written are a change, not still the writing of it. */
+export const EDIT_GRACE_MS = 5 * 60_000
 
 export interface EntryTimesOptions {
   /** When the open note was created, or null for a draft not written yet: the day its first label is read against. */
@@ -46,6 +52,7 @@ export interface EntryTimesOptions {
 const TIMED = new Set(TIMED_NODES)
 
 const timeIn = (node: PMNode): number | null => (typeof node.attrs[WRITTEN_AT] === 'number' ? node.attrs[WRITTEN_AT] : null)
+const editedIn = (node: PMNode): number | null => (typeof node.attrs[EDITED_AT] === 'number' ? node.attrs[EDITED_AT] : null)
 const hasWords = (node: PMNode): boolean => node.type.name === IMAGE_NODE || node.textContent.trim() !== ''
 
 /** Whether a change writes: not undo or redo, and not a rewrite that keeps the times, nor anything that follows one. */
@@ -70,21 +77,24 @@ function picturesIn(doc: PMNode): Set<unknown> {
 /** A line's words, whitespace aside: how a line is known again after a trip through the clipboard. */
 const wordsIn = (node: PMNode): string => node.textContent.replace(/\s+/g, ' ').trim()
 
-/** When the entries of a slice were written: its lines by their words, its pictures by their attachment. */
+/** When the entries of a slice were written: its lines by their words, its pictures by their attachment; and when lines' words were changed. */
 interface SliceTimes {
   lines: Map<string, number | null>
   pictures: Map<unknown, number | null>
+  edits: Map<string, number>
 }
 
 /** The times the entries of a slice carry; with `all`, the entries without one too (as null). */
 function timesIn(slice: Slice, all: boolean): SliceTimes {
-  const times: SliceTimes = { lines: new Map(), pictures: new Map() }
+  const times: SliceTimes = { lines: new Map(), pictures: new Map(), edits: new Map() }
   slice.content.descendants((node) => {
     if (!TIMED.has(node.type.name)) return true
     const time = timeIn(node)
     if (hasWords(node) && (all || time !== null)) {
       if (node.type.name === IMAGE_NODE) times.pictures.set(node.attrs.attachmentId, time)
       else times.lines.set(wordsIn(node), time)
+      const edited = editedIn(node)
+      if (edited !== null && time !== null) times.edits.set(wordsIn(node), edited)
     }
     return false
   })
@@ -112,11 +122,11 @@ let copied: { words: string; times: SliceTimes } | null = null
 const isPaste = (tr: Transaction): boolean => ['paste', 'drop'].includes(tr.getMeta('uiEvent') as string)
 
 /**
- * The time of the old words a text block holds: of the first character in it that was there
- * before the change, in the block it was in then. Undefined when every word in it is new.
+ * The block the old words a text block holds were in: of the first character in it that was there
+ * before the change (null when that was not a timed block). Undefined when every word in it is new.
  */
-function oldWordsTime(node: PMNode, pos: number, back: Mapping, before: PMNode): number | null | undefined {
-  let found: number | null | undefined
+function oldWordsBlock(node: PMNode, pos: number, back: Mapping, before: PMNode): PMNode | null | undefined {
+  let found: PMNode | null | undefined
   node.forEach((child, offset) => {
     if (found !== undefined || !child.isText) return
     const start = pos + 1 + offset
@@ -126,7 +136,7 @@ function oldWordsTime(node: PMNode, pos: number, back: Mapping, before: PMNode):
       const from = back.mapResult(start + i, 1)
       if (from.deleted || back.mapResult(start + i + 1, -1).deleted) continue
       const block = before.resolve(from.pos).parent
-      found = TIMED.has(block.type.name) ? timeIn(block) : null
+      found = TIMED.has(block.type.name) ? block : null
     }
   })
   return found
@@ -161,6 +171,12 @@ function stampPlugin(options: EntryTimesOptions): Plugin {
       const now = (): number => (moment ??= options.now())
       /** The time a pasted or dropped entry came with (null for none), or this moment when it came with nothing. */
       const carriedOr = <K>(times: Map<K, number | null> | undefined, key: K): number | null => (times?.has(key) ? (times.get(key) ?? null) : now())
+      /** The words of a block that keeps its time are not the ones it held before the change (a moved block held none here). */
+      const rewritten = (node: PMNode, pos: number): boolean => {
+        const at = back.mapResult(pos, 1)
+        const was = at.deleted ? null : oldState.doc.nodeAt(at.pos)
+        return !!was && was.isTextblock && wordsIn(was) !== wordsIn(node)
+      }
       let pictures: Set<unknown> | null = null
       const seen = new Set<number>()
       for (const { newRange } of getChangedRanges(transform)) {
@@ -169,6 +185,7 @@ function stampPlugin(options: EntryTimesOptions): Plugin {
           seen.add(pos)
           const time = timeIn(node)
           let next = time
+          let edited = editedIn(node)
           if (node.type.name === IMAGE_NODE) {
             // New unless the note held this picture already (moved, its caption or size changed)
             // or it came with its time (cut and pasted, or copied from another note).
@@ -184,12 +201,17 @@ function stampPlugin(options: EntryTimesOptions): Plugin {
             const was = at.deleted ? null : oldState.doc.nodeAt(at.pos)
             if (was && TIMED.has(was.type.name) && was.isTextblock && hasWords(was)) {
               next = timeIn(was)
+              edited = editedIn(was)
             } else {
-              const carried = oldWordsTime(node, pos, back, oldState.doc)
-              next = carried === undefined ? carriedOr(carriedIn?.lines, wordsIn(node)) : carried
+              const old = oldWordsBlock(node, pos, back, oldState.doc)
+              next = old === undefined ? carriedOr(carriedIn?.lines, wordsIn(node)) : old && timeIn(old)
+              edited = old === undefined ? (carriedIn?.edits.get(wordsIn(node)) ?? null) : old && editedIn(old)
             }
+          } else if (node.isTextblock && now() - time > EDIT_GRACE_MS && rewritten(node, pos)) {
+            edited = now()
           }
-          if (next !== time) tr.setNodeMarkup(pos, undefined, { ...node.attrs, [WRITTEN_AT]: next })
+          if (next === null) edited = null
+          if (next !== time || edited !== editedIn(node)) tr.setNodeMarkup(pos, undefined, { ...node.attrs, [WRITTEN_AT]: next, [EDITED_AT]: edited })
         }
       }
       return tr.docChanged ? tr : null
@@ -330,6 +352,16 @@ export const EntryTimes = Extension.create<EntryTimesOptions>({
               return value !== null && /^\d{1,15}$/.test(value) ? writtenTime(Number(value)) : null
             },
             renderHTML: (attrs: Record<string, unknown>) => (typeof attrs[WRITTEN_AT] === 'number' ? { 'data-written-at': String(attrs[WRITTEN_AT]) } : {})
+          },
+          [EDITED_AT]: {
+            default: null,
+            // It goes with the written time: a half split off gets it from the words it holds.
+            keepOnSplit: false,
+            parseHTML: (element: HTMLElement) => {
+              const value = element.getAttribute('data-edited-at')
+              return value !== null && /^\d{1,15}$/.test(value) ? writtenTime(Number(value)) : null
+            },
+            renderHTML: (attrs: Record<string, unknown>) => (typeof attrs[EDITED_AT] === 'number' ? { 'data-edited-at': String(attrs[EDITED_AT]) } : {})
           }
         }
       }

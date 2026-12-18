@@ -6,13 +6,23 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NoteEntry } from '@shared/noteEntries'
+import type { ReadMatch } from '../../src/renderer/src/q/notes/reads'
 import { setQ } from '@shared/qSwitch'
 import type { Note, RichDoc, RichNode } from '@shared/types'
 
 const store = vi.hoisted(() => ({ state: { notes: {} as Record<string, unknown>, view: { mode: 'board' } as unknown, noteBesideQ: null as string | null } }))
 vi.mock('../../src/renderer/src/state/store', () => ({ getState: () => store.state, useStore: () => undefined, appNow: () => Date.now() }))
+const app = vi.hoisted(() => ({ open: null as { noteId: string; moveCaret: (hint: unknown) => void } | null, did: [] as unknown[] }))
+vi.mock('../../src/renderer/src/state/actions', () => ({
+  editorFor: (noteId: string) => (app.open?.noteId === noteId ? app.open : null),
+  returnToBoard: async () => {
+    app.did.push('board')
+    return true
+  },
+  openNote: (noteId: string, caret: unknown) => app.did.push(['open', noteId, caret])
+}))
 
-const { laterEntries, latestRead, readsAbout, readsOf, similarReads, askedLabels, READ_GAP_MS } = await import('../../src/renderer/src/q/notes/reads')
+const { laterEntries, latestRead, readsAbout, readsOf, readWords, similarReads, askedLabels, READ_GAP_MS } = await import('../../src/renderer/src/q/notes/reads')
 const collect = await import('../../src/renderer/src/q/notes/collect')
 const { readMarket } = await import('@shared/marketRead')
 
@@ -20,7 +30,7 @@ const MINUTE = 60_000
 /** A Chicago wall-clock time in December 2026 (CST, UTC-6). */
 const ct = (day: number, clock: string): number => Date.parse(`2026-12-${String(day).padStart(2, '0')}T${clock}:00-06:00`)
 
-const text = (index: number, words: string, at: number | null): NoteEntry => ({ index, kind: 'text', at, atSource: at === null ? null : 'written', text: words })
+const text = (index: number, words: string, at: number | null): NoteEntry => ({ index, kind: 'text', at, atSource: at === null ? null : 'written', end: words.length, text: words })
 
 describe('his reads, from the entries of one note', () => {
   it('entries within 20 minutes of each other are one read; a longer gap starts the next', () => {
@@ -35,7 +45,7 @@ describe('his reads, from the entries of one note', () => {
       ],
       ct(14, '09:00')
     )
-    expect(reads.map((read) => ({ indexes: read.indexes, at: read.at, last: read.last, timeKnown: read.timeKnown }))).toEqual([
+    expect(reads.map((read) => ({ indexes: read.entries.map((entry) => entry.index), at: read.at, last: read.last, timeKnown: read.timeKnown }))).toEqual([
       { indexes: [0, 1, 2], at: ct(14, '09:41'), last: ct(14, '10:12'), timeKnown: true },
       { indexes: [3], at: ct(14, '10:40'), last: ct(14, '10:40'), timeKnown: true }
     ])
@@ -46,14 +56,17 @@ describe('his reads, from the entries of one note', () => {
 
   it('an entry with no time joins the read before it; a note with no times is one read, dated by the note, its time not known', () => {
     const mixed = readsOf('n2', [text(0, 'Triple top on the 15m.', ct(15, '09:30')), text(1, 'And a 4H FVG below it.', null), text(2, 'Sweep of the London low.', ct(15, '11:00'))], ct(15, '08:00'))
-    expect(mixed.map((read) => read.indexes)).toEqual([[0, 1], [2]])
+    const indexes = (read: { entries: NoteEntry[] }): number[] => read.entries.map((entry) => entry.index)
+    expect(mixed.map(indexes)).toEqual([[0, 1], [2]])
     const legacy = readsOf('n3', [text(0, 'Triple top on the 15m.', null), text(1, '4H FVG below.', null)], ct(10, '08:00'))
     expect(legacy).toHaveLength(1)
-    expect(legacy[0]).toMatchObject({ indexes: [0, 1], at: ct(10, '08:00'), timeKnown: false })
-    // List items share their block.
+    expect(legacy[0]).toMatchObject({ at: ct(10, '08:00'), timeKnown: false })
+    expect(indexes(legacy[0]!)).toEqual([0, 1])
+    // List items share their block, and each is an entry of the read.
     const list = readsOf('n4', [text(3, 'Triple top on the 15m', ct(15, '09:30')), text(3, '4H FVG below', ct(15, '09:31'))], ct(15, '08:00'))
-    expect(list[0]!.indexes).toEqual([3])
-    expect(latestRead([...mixed, ...legacy])!.indexes).toEqual([2])
+    expect(indexes(list[0]!)).toEqual([3, 3])
+    expect(readWords(list[0]!)).toBe('Triple top on the 15m\n4H FVG below')
+    expect(indexes(latestRead([...mixed, ...legacy])!)).toEqual([2])
   })
 })
 
@@ -106,6 +119,18 @@ describe('earlier reads like this one', () => {
     const [own] = readsOf('n', entries.slice(0, 1), ct(14, '09:00'))
     expect(laterEntries(entries, own!).map((entry) => entry.index)).toEqual([1, 2])
     expect(laterEntries(entries, { ...own!, timeKnown: false })).toEqual([])
+  })
+})
+
+describe('the line under the note', () => {
+  it('"last" is when he wrote the latest read; one from before times were kept says the day its note was made, never a time', async () => {
+    // Through vi.importActual: the node project has no JSX, so its type check does not follow the view.
+    const { seenLine } = await vi.importActual<{ seenLine: (matches: ReadMatch[]) => string }>('../../src/renderer/src/q/notes/SeenBefore')
+    const timed = readsOf('a', [text(0, 'Triple top on the 15m, 4H FVG below.', ct(8, '09:41'))], ct(8, '09:00'))[0]!
+    const old = readsOf('b', [text(0, 'Triple top on the 15m, 4H FVG below.', null)], ct(10, '07:00'))[0]!
+    const match = (read: typeof timed) => ({ read, score: 1, shared: 5 })
+    expect(seenLine([match(timed)])).toBe('q has seen this before · 1 earlier read, last Dec 8, 9:41 AM CT')
+    expect(seenLine([match(timed), match(old)])).toBe('q has seen this before · 2 earlier reads, last in a note made Thu Dec 10 (time not known)')
   })
 })
 
@@ -167,11 +192,11 @@ describe('the collector (q/notes/collect.ts) sees only notes with q on, never on
     const offTrades = off(trades)
     set(offTrades, on(read), log)
     expect(noteIds()).not.toContain('t1')
-    expect(collect.readWords('t1', [0, 1])).toBeNull()
+    expect(collect.readAt('t1', ct(14, '09:41'), true)).toBeNull()
     expect(collect.entriesBetween(ct(14, '00:00'), ct(15, '00:00'))).toEqual([])
     set(on(offTrades), on(read), log)
     expect(noteIds()).toContain('t1')
-    expect(collect.readWords('t1', [0, 1])).toBe('Triple top on the 15m, 4H FVG below.\nThe 4H closed over the .79.')
+    expect(readWords(collect.readAt('t1', ct(14, '09:41'), true)!)).toBe('Triple top on the 15m, 4H FVG below.\nThe 4H closed over the .79.')
   })
 
   it('a note in the Trash, or deleted, gives nothing', () => {
@@ -212,6 +237,40 @@ describe('the collector (q/notes/collect.ts) sees only notes with q on, never on
   })
 })
 
+// ---------------------------------------------------------------- opening a note at an entry
+
+describe('Open puts the caret at the end of the entry', () => {
+  it('in the note already open: its caret moves there and the editor stays, with its undo; another note goes back to the board first', async () => {
+    // Through vi.importActual: the node project has no DOM, so its type check does not follow the editor's actions.
+    const { openNoteAt } = await vi.importActual<{ openNoteAt: (noteId: string, entry: Pick<NoteEntry, 'index' | 'end'>) => Promise<void> }>('../../src/renderer/src/q/notes/open')
+    const moved: unknown[] = []
+    app.open = { noteId: 'r1', moveCaret: (hint) => moved.push(hint) }
+    app.did = []
+    await openNoteAt('r1', { index: 0, end: 30 })
+    expect(moved).toEqual([{ blockIndex: 0, textOffset: 30 }])
+    expect(app.did).toEqual([])
+    await openNoteAt('t1', { index: 2, end: 12 })
+    expect(app.did).toEqual(['board', ['open', 't1', { blockIndex: 2, textOffset: 12 }]])
+    app.open = null
+  })
+
+  it('the end of an entry is counted as the caret counts: a list item after the ones before it, a line break not at all', async () => {
+    const { entriesOf } = await import('@shared/noteEntries')
+    const item = (words: string): RichNode => ({ type: 'listItem', content: [p(words, ct(17, '09:40'))] })
+    const doc = docOf(p('First line', ct(17, '09:30')), { type: 'bulletList', content: [item('abc'), item('defg')] }, {
+      type: 'paragraph',
+      attrs: { writtenAt: ct(17, '09:50') },
+      content: [{ type: 'text', text: 'two' }, { type: 'hardBreak' }, { type: 'text', text: 'lines' }]
+    })
+    expect(entriesOf(doc).map(({ index, end }) => [index, end])).toEqual([
+      [0, 10],
+      [1, 3],
+      [1, 7],
+      [2, 8]
+    ])
+  })
+})
+
 // ---------------------------------------------------------------- what a chat line keeps
 
 describe('a chat line keeps ids only, and an older version reads it', () => {
@@ -224,20 +283,28 @@ describe('a chat line keeps ids only, and an older version reads it', () => {
       to: ct(17, '10:15'),
       label: 'Thu Dec 17 · 9:30–10:15 AM CT',
       items: [
-        { kind: 'entry', at: ct(17, '09:35'), noteId: 'r1', index: 0 },
-        { kind: 'picture', at: ct(17, '09:40'), noteId: 'r1', index: 2, attachmentId: 'a1' },
+        { kind: 'entry', at: ct(17, '09:35'), noteId: 'r1' },
+        { kind: 'entry', at: ct(17, '09:35'), noteId: 'r1', n: 1 },
+        { kind: 'picture', at: ct(17, '09:40'), noteId: 'r1', attachmentId: 'a1' },
         { kind: 'trade', at: ct(17, '09:42'), entryId: 'e1' },
         { kind: 'moment', at: ct(17, '09:50'), momentId: 'm1' }
       ]
     }
-    const reads = { target: { noteId: 'r1', indexes: [0, 1], at: ct(17, '09:35') }, items: [{ noteId: 't1', indexes: [0, 1], at: ct(14, '09:41') }, { noteId: 'c1', indexes: [0], at: ct(10, '07:00'), timeKnown: false }] }
+    const reads = { target: { noteId: 'r1', at: ct(17, '09:35') }, items: [{ noteId: 't1', at: ct(14, '09:41') }, { noteId: 'c1', at: ct(10, '07:00'), timeKnown: false }] }
     const line = { ...old, text: 'Thu Dec 17 · 9:30–10:15 AM CT · 1 note entry, 1 picture, 1 trade (1 said only), 1 Lab decision', timeline, reads }
     const kept = chatLine.parse(JSON.parse(JSON.stringify(line)))
     expect(kept).toEqual(line)
     // Ids and times only: no word of a note is in it.
     expect(JSON.stringify(kept)).not.toMatch(/triple|FVG|range/i)
-    // A value it cannot read is dropped, and the line is kept.
-    expect(chatLine.parse({ ...old, timeline: { ...timeline, items: [{ kind: 'sound', at: 1 }] } })).toEqual(old)
+    // A value it cannot read is dropped, and the line is kept; an item it cannot read drops only itself.
+    expect(chatLine.parse({ ...old, timeline: { from: 1 } })).toEqual(old)
+    expect(chatLine.parse({ ...old, timeline: { ...timeline, items: [{ kind: 'sound', at: 1 }, ...timeline.items] } })).toEqual({ ...old, timeline })
+    expect(chatLine.parse({ ...old, reads: { target: { noteId: 7 }, items: [{ noteId: 'c1' }, ...reads.items] } })).toEqual({ ...old, reads: { items: reads.items } })
+    // A read is kept by its note and time only: a long one (an old note of 201 blocks) keeps no list of blocks to outgrow.
+    expect(chatLine.parse({ ...old, reads: { items: [{ noteId: 'c2', indexes: Array.from({ length: 201 }, (_, i) => i), at: ct(10, '07:00'), timeKnown: false }, reads.items[0]] } })).toEqual({
+      ...old,
+      reads: { items: [{ noteId: 'c2', at: ct(10, '07:00'), timeKnown: false }, reads.items[0]] }
+    })
     // An older version, which knows neither field, reads the same line without them.
     const older = (chatLine as unknown as { omit: (keys: Record<string, true>) => import('zod').ZodType<Record<string, unknown>> }).omit({ timeline: true, reads: true })
     expect(older.parse(line)).toEqual({ ...old, text: line.text })

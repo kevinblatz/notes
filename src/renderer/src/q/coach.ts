@@ -14,6 +14,7 @@ import { findLesson } from './learn/catalog'
 import { isSpeechEnabled, speak, stopSpeaking } from './voice/VoicePicker'
 import { addLine, patch, q, relevant, remember, type Lane, type Line } from './memory'
 import { readsAsked, timelineAsked } from './notes/ask'
+import { asksBrief, personalStats } from './lanes'
 
 export function intent(text: string, lane: Lane) {
   // Reviewing an unsent voice question must never reinterpret it as a journal command.
@@ -93,15 +94,6 @@ async function marketNotes(text: string) {
 }
 const historyQuestion =
   /\b(time|times|hours?|most profitable|mistakes?|results?|los(?:t|ses)|what if|how (?:much|did|many|am)|journal|performance|p&l|review|recap|replay|rule|stats|profit|taken|similar|compare|win rate|last month|this (?:month|week))\b/i
-// Explicit requests for lessons still win over personal metric names.
-function personalStats(text: string) {
-  return (
-    !/\b(explain|teach|learn|lesson|define|quiz|what is a|what is the definition)\b/i.test(text) &&
-    /\b((my|our) (?:\w+ ){0,4}(win ?rate|win(?:ning)? percentage|mistakes?|results?|stats|performance|profit|fees?)|(?:best|worst|top|profitable) (?:performing )?(?:setups?|models?)|win ?rate (?:on|for|this|last|today)|what if)\b/i.test(
-      text
-    )
-  )
-}
 const preflight =
   /\b(about to|going to enter|thinking of|setup|set up|confluences?|evaluate|chart|look(?:s)? good|entry|enter|should i|confirm|trade plan|ready to|is this valid)\b/i
 export async function send(spoken?: { lane: 'log' | 'ask' | 'followup'; body: string; raw: string }) {
@@ -286,10 +278,7 @@ export async function send(spoken?: { lane: 'log' | 'ask' | 'followup'; body: st
     }
     const lesson = findLesson(question) ?? (/review my|learn from this trade/i.test(question) ? findLesson(ev.answer) : undefined)
     const refs = relevant(facts, question)
-    const brief =
-      /\b(news|briefing|cpi|fomc|macro|economic|calendar|what.s happening|market today|upcoming|headlines|next release)\b/i.test(
-        question
-      )
+    const brief = asksBrief(question)
     const market = brief ? await marketNotes(question) : ''
     const metric = personalStats(question)
     const teaching =

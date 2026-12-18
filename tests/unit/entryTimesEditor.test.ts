@@ -338,6 +338,59 @@ describe('writing gives an entry the time it was written', () => {
   })
 })
 
+describe('words written onto a line well after it was written', () => {
+  const LATER = T0 + 4 * 60 * MINUTE
+  /** Each timed block: its words, when it was written, and when its words were last changed later. */
+  function edits(e: Editor): Array<[string, number | null, number | null]> {
+    const out: Array<[string, number | null, number | null]> = []
+    e.state.doc.descendants((node) => {
+      if (!node.isTextblock) return true
+      out.push([node.textContent, (node.attrs.writtenAt as number | null) ?? null, (node.attrs.editedAt as number | null) ?? null])
+      return false
+    })
+    return out
+  }
+
+  it('are marked with when they were written; words added while the line is still being written are not', () => {
+    const e = open(doc(p('')))
+    caret(e, 1)
+    type(e, 'Swept the Asia low')
+    clockAt(T0 + 3 * MINUTE)
+    type(e, ', 4H FVG below')
+    expect(edits(e)).toEqual([['Swept the Asia low, 4H FVG below', T0, null]])
+    clockAt(LATER)
+    type(e, ', then it dumped')
+    expect(edits(e)).toEqual([['Swept the Asia low, 4H FVG below, then it dumped', T0, LATER]])
+    // Kept with the note, and undone with the words.
+    expect(sanitizeDoc(e.getJSON() as RichDoc).content![0]!.attrs).toEqual({ writtenAt: T0, editedAt: LATER })
+    undo(e.state, e.view.dispatch)
+    expect(edits(e)).toEqual([['Swept the Asia low, 4H FVG below', T0, null]])
+    // Words taken out later change the line too; a line from before times were kept has no time to change.
+    const f = open(doc(p('Range from the overnight high, 4H FVG below', T0), p('written long ago')))
+    clockAt(LATER)
+    dispatch(f, (state) => closeHistory(state.tr.delete(startOf(f, 'Range from the overnight high, 4H FVG below') + 29, startOf(f, 'Range from the overnight high, 4H FVG below') + 43)))
+    caret(f, startOf(f, 'written long ago') + 7)
+    type(f, ' very')
+    expect(edits(f)).toEqual([['Range from the overnight high', T0, LATER], ['written very long ago', null, null]])
+  })
+
+  it('a line moved or made a heading is not changed, and keeps the mark it has; split in two later, the half split off keeps the mark and the half that lost words is marked then', () => {
+    const e = open(doc(p('Changed line', T0), p('Plain line', T0 + MINUTE), p('')))
+    clockAt(LATER)
+    caret(e, startOf(e, 'Changed line') + 'Changed line'.length)
+    type(e, ' later')
+    clockAt(LATER + 60 * MINUTE)
+    selectLine(e, 'Changed line later')
+    dragTo(e, e.state.doc.content.size - 1)
+    caret(e, startOf(e, 'Plain line') + 1)
+    e.commands.setHeading({ level: 2 })
+    expect(edits(e)).toEqual([['', null, null], ['Plain line', T0 + MINUTE, null], ['Changed line later', T0, LATER]])
+    caret(e, startOf(e, 'Changed line later') + 'Changed'.length)
+    e.commands.splitBlock()
+    expect(edits(e).slice(2)).toEqual([['Changed', T0, LATER + 60 * MINUTE], [' line later', T0, LATER]])
+  })
+})
+
 describe('writing moved in the app keeps its time, and writing from before times were kept keeps having none', () => {
   it('lines dragged elsewhere: onto an empty line, and several at once, one a whole line of its own', () => {
     const e = open(doc(p('Old plan line one'), p('Old plan line two'), p('Timed line', T0), p(''), p('')))

@@ -21,31 +21,41 @@ export type Fact = z.infer<typeof fact>
 /**
  * Answers about his notes (q/notes) keep ids and times only: the words are read again from the
  * note each time the answer is shown, so a note switched off or put in the Trash leaves old
- * answers too. A damaged value drops only itself, never the whole memory, and an older version
- * of the app reads the line without it.
+ * answers too. An entry is kept by its time (q/notes/collect.ts `EntryRef`), a read by its time
+ * too. A damaged value drops only itself (one item of a list, never the rest), never the whole
+ * memory, and an older version of the app reads the line without it.
  */
 const id = z.string().max(200)
+/** A list that keeps each item it can read, up to `max`: a damaged item drops only itself. */
+const listOf = <T extends z.ZodType>(item: T, max: number) =>
+  z.array(z.unknown()).transform((values) =>
+    values
+      .flatMap((value) => {
+        const parsed = item.safeParse(value)
+        return parsed.success ? [parsed.data] : []
+      })
+      .slice(0, max)
+  )
 const timeline = z.object({
   from: z.number(),
   to: z.number(),
   label: z.string().max(200),
-  items: z
-    .array(
-      z.object({
-        kind: z.enum(['entry', 'picture', 'trade', 'moment']),
-        at: z.number(),
-        noteId: id.optional(),
-        index: z.number().int().min(0).optional(),
-        attachmentId: id.optional(),
-        entryId: id.optional(),
-        momentId: id.optional()
-      })
-    )
-    .max(100)
+  items: listOf(
+    z.object({
+      kind: z.enum(['entry', 'picture', 'trade', 'moment']),
+      at: z.number(),
+      noteId: id.optional(),
+      n: z.number().int().min(1).max(1000).optional(),
+      attachmentId: id.optional(),
+      entryId: id.optional(),
+      momentId: id.optional()
+    }),
+    100
+  )
 })
 export type TimelineAnswer = z.infer<typeof timeline>
-const read = z.object({ noteId: id, indexes: z.array(z.number().int().min(0)).max(200), at: z.number(), timeKnown: z.boolean().optional() })
-const reads = z.object({ target: read.optional(), items: z.array(read).max(5) })
+const read = z.object({ noteId: id, at: z.number(), timeKnown: z.boolean().optional() })
+const reads = z.object({ target: read.optional().catch(undefined), items: listOf(read, 5) })
 export type ReadsAnswer = z.infer<typeof reads>
 const chat = z.object({
   id: z.string(),

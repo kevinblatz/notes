@@ -5,11 +5,12 @@ import { appNow } from '../../state/store'
 import { commit, readAll, readOne, type Store } from './db'
 import { buildDecision, movedMoments, reconcileMoments, type Moment } from './decisions'
 export type { Moment } from './decisions'
-const store = create<{ raw: Moment[]; visible: Moment[]; error: string }>(() => ({ raw: [], visible: [], error: '' }))
+/** `loaded` once the log has been read: until then an empty list is not an empty log. */
+const store = create<{ raw: Moment[]; visible: Moment[]; error: string; loaded: boolean }>(() => ({ raw: [], visible: [], error: '', loaded: false }))
 let pending: Promise<void> | undefined
 function rebuild(raw = store.getState().raw) {
   const visible = getTrades().loaded ? reconcileMoments(raw, allEntries()) : raw
-  store.setState({ raw, visible, error: '' })
+  store.setState({ raw, visible, error: '', loaded: true })
 }
 export function relinkMoments() {
   if (store.getState().raw.length) rebuild()
@@ -25,6 +26,7 @@ export function loadMoments(): Promise<void> {
 }
 export const useMoments = () => store((s) => s.visible)
 export const useMomentError = () => store((s) => s.error)
+export const useMomentsLoaded = () => store((s) => s.loaded)
 export const readMoments = () => store.getState().visible
 export const readMomentImage = (id: string) => readOne<string>('frames', id)
 /** Saves a bookmark with the time it was written, next to the moment it is about. */

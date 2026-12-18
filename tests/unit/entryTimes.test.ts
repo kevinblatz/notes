@@ -85,6 +85,16 @@ describe('a written time in a stored note', () => {
     for (const bad of [utc(1999, 12, 31, 23), utc(2100, 1, 1, 0), Number.NaN, '1797522067000', null]) expect(storedTime(bad), String(bad)).toBeNull()
   })
 
+  it('a time its words were changed later is kept beside its written time, never alone, and Q reads it with the entry', () => {
+    const changed = (text: string, writtenAt: unknown, editedAt: unknown): RichNode => ({ type: 'paragraph', attrs: { writtenAt, editedAt }, content: [{ type: 'text', text }] })
+    expect(sanitizeDoc(doc(changed('a line', T0, T0 + DAY)))).toEqual(doc(changed('a line', T0, T0 + DAY)))
+    expect(sanitizeDoc(doc(changed('a line', null, T0)))).toEqual(doc(p('a line')))
+    expect(sanitizeDoc(doc(changed('a line', T0, 'later')))).toEqual(doc(p('a line', T0)))
+    expect(JSON.stringify(withoutTimes(doc(changed('a line', T0, T0 + DAY))))).toBe(JSON.stringify(doc(p('a line'))))
+    expect(entriesOf(doc(changed('a line', T0, T0 + DAY)))[0]).toMatchObject({ at: T0, editedAt: T0 + DAY })
+    expect(entriesOf(doc(p('a line', T0)))[0]).not.toHaveProperty('editedAt')
+  })
+
   it('is left out when two copies of a note are compared for their writing', () => {
     const stamped = doc(p('a line', T0), { type: 'heading', attrs: { level: 1, writtenAt: T0 }, content: [{ type: 'text', text: 'Plan' }] })
     const legacy = doc(p('a line'), { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Plan' }] })
@@ -170,13 +180,14 @@ describe('the entries of a note, with when each was written, for Q', () => {
       { type: 'noteImage', attrs: { attachmentId: IMG, width: 100, caption: 'NQ 5 minute', writtenAt: T0 + 3 * MINUTE } },
       { type: 'paragraph', attrs: { writtenAt: T0 + 4 * MINUTE }, content: [{ type: 'text', text: 'two' }, { type: 'hardBreak' }, { type: 'text', text: 'lines' }] }
     )
+    // `end`: where its words end in its block, as a caret hint counts (a later list item after the ones before it, a line break not at all).
     expect(entriesOf(note)).toEqual([
-      { index: 0, kind: 'text', at: T0, atSource: 'written', text: 'Drew the overnight range' },
-      { index: 2, kind: 'text', at: T0 + MINUTE, atSource: 'written', text: 'Plan' },
-      { index: 3, kind: 'text', at: T0 + 2 * MINUTE, atSource: 'written', text: 'first item' },
-      { index: 3, kind: 'text', at: null, atSource: null, text: 'second item' },
-      { index: 4, kind: 'picture', at: T0 + 3 * MINUTE, atSource: 'written', attachmentId: IMG, caption: 'NQ 5 minute' },
-      { index: 5, kind: 'text', at: T0 + 4 * MINUTE, atSource: 'written', text: 'two\nlines' }
+      { index: 0, kind: 'text', at: T0, atSource: 'written', end: 24, text: 'Drew the overnight range' },
+      { index: 2, kind: 'text', at: T0 + MINUTE, atSource: 'written', end: 4, text: 'Plan' },
+      { index: 3, kind: 'text', at: T0 + 2 * MINUTE, atSource: 'written', end: 10, text: 'first item' },
+      { index: 3, kind: 'text', at: null, atSource: null, end: 21, text: 'second item' },
+      { index: 4, kind: 'picture', at: T0 + 3 * MINUTE, atSource: 'written', end: 0, attachmentId: IMG, caption: 'NQ 5 minute' },
+      { index: 5, kind: 'text', at: T0 + 4 * MINUTE, atSource: 'written', end: 8, text: 'two\nlines' }
     ])
   })
 

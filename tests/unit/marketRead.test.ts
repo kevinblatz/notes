@@ -87,7 +87,19 @@ const TABLE: Array<[string, Modes | null]> = [
   ['Took the long at 9:42, out at break even.', null],
   ['Watched the open from the gym.', null],
   ['No sweep yet.', null],
-  ['Risked 0.5 R on it.', null]
+  ['Risked 0.5 R on it.', null],
+  // Move words, a sweep and a range about his day, not the market.
+  ['Should drop the kids off at 3.', null],
+  ['We should drop the kids off at 3.', null],
+  ['Might go for a run after the close.', null],
+  ['Gonna squeeze in a workout before the open.', null],
+  ['Need to crash early tonight.', null],
+  ['I swept the kitchen floor before the open.', null],
+  ['My range of emotions today was wide.', null],
+  // A move counts in a read about the market: on its own line too, never with a plain object.
+  ['4H FVG below.\nShould rip from here.', { 'tf:4h': S, 'fvg@4h': S, 'fvg@4h:below': S, 'expect:up': E }],
+  ['Price could rip from here.', { 'expect:up': E }],
+  ['Triple top on the 15m. Should drop the kids off at 3.', { 'triple-top@15m': S, 'eqh@15m': S, 'tf:15m': S }]
 ]
 
 const modesOf = (text: string): Modes | null => {
@@ -131,6 +143,8 @@ describe('readMarket: what a read names, seen or expected', () => {
     expect(readMarket('If we sweep the lows then we rip.')!.scenarios.map(({ direction, via }) => ({ direction, via }))).toEqual([{ direction: 'up', via: ['sweep:ssl'] }])
     expect(readMarket('Looking for a sell off into the PDL.')!.scenarios.map(({ direction, via }) => ({ direction, via }))).toEqual([{ direction: 'down', via: ['level:pdl'] }])
     expect(readMarket('Triple top on the 15m.')!.scenarios).toEqual([])
+    // A move about his day is no scenario.
+    expect(readMarket('Triple top on the 15m. Should drop the kids off at 3.')!.scenarios).toEqual([])
   })
 
   it('reads a fib level however it is written', () => {

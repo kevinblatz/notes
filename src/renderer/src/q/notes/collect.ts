@@ -4,14 +4,17 @@
  * shared/qSwitch.ts): only live notes with q on. Nothing is kept: the entries and reads are worked
  * out in memory from the notes as they are, remembered while the notes object is the same and per
  * note while its revision is, so a note switched off or put in the Trash is gone from every
- * answer at once, old answers included (they hold ids only and ask here for the words).
+ * answer at once, old answers included (they hold ids and times only and ask here for the words).
+ * An old answer finds its entry or read again by when it was written, wherever it sits now: a line
+ * added, deleted or moved above it changes nothing, and one that is gone is gone, never replaced
+ * by another.
  *
  *   sharedCount()                   how many notes Q may read
  *   noteShared(id)                  'on', 'off' (q switch off) or 'gone' (deleted or in the Trash)
  *   allReads()                      every read of every shared note (reads.ts)
  *   readsIn(id), entriesIn(id)      one shared note's reads and entries; null when not shared
- *   entryAt(id, index, at, kind)    one entry, found again by its block and time
- *   readWords(id, indexes)          the words of a read's blocks, as they are now
+ *   entryAt(id, ref)                one entry, found again by its kind and time
+ *   readAt(id, at, timeKnown)       one read, found again by its time
  *   entriesBetween(from, to)        the timed entries and pictures written in [from, to)
  *   noteName(id)                    the shared note's name, as the board shows it
  *   besideQ()                       the note open when Q came to the front, for "this"
@@ -89,28 +92,41 @@ export function entriesIn(noteId: string): NoteEntry[] | null {
   return sharedNotes().get(noteId)?.entries ?? null
 }
 
-/** One entry of a shared note, found again by its block and its time (a list's items share a block); null when the note is not shared or the entry is gone. */
-export function entryAt(noteId: string, index: number, at: number, kind: NoteEntry['kind']): NoteEntry | null {
-  const entries = entriesIn(noteId)?.filter((entry) => entry.index === index && entry.kind === kind) ?? []
-  return entries.find((entry) => entry.at === at) ?? entries[0] ?? null
+/**
+ * How an answer keeps an entry: its kind, its time and its picture, and its place among the note's
+ * entries of that kind written at that same moment (one paste writes several) when not the first.
+ */
+export interface EntryRef {
+  kind: NoteEntry['kind']
+  at: number
+  attachmentId?: string
+  n?: number
 }
 
-/** The words of a read's blocks as they are now; null when the note is not shared. */
-export function readWords(noteId: string, indexes: readonly number[]): string | null {
+/** The entries of a note written at the moment of `ref`, of its kind (and its picture), in the note's order. */
+const twins = (entries: readonly NoteEntry[], ref: EntryRef): NoteEntry[] =>
+  entries.filter((entry) => entry.kind === ref.kind && entry.at === ref.at && (ref.kind === 'text' || entry.attachmentId === ref.attachmentId))
+
+/** One entry of a shared note, found again by its time wherever it is now; null when the note is not shared or no entry has that time any more. */
+export function entryAt(noteId: string, ref: EntryRef): NoteEntry | null {
   const entries = entriesIn(noteId)
-  if (!entries) return null
-  const blocks = new Set(indexes)
-  return entries
-    .filter((entry) => entry.kind === 'text' && blocks.has(entry.index))
-    .map((entry) => entry.text)
-    .join('\n')
+  return entries ? (twins(entries, ref)[ref.n ?? 0] ?? null) : null
 }
 
-/** The entries and pictures of the shared notes written in [from, to); an entry whose time is not known is not placed. */
-export function entriesBetween(from: number, to: number): Array<{ noteId: string; entry: NoteEntry & { at: number } }> {
-  const found: Array<{ noteId: string; entry: NoteEntry & { at: number } }> = []
+/** One read of a shared note, found again by its time (a note's one read with no times, by the note's); null when the note is not shared or the read is no longer there. */
+export function readAt(noteId: string, at: number, timeKnown: boolean): MarketReadItem | null {
+  return readsIn(noteId)?.find((read) => read.at === at && read.timeKnown === timeKnown) ?? null
+}
+
+/** The entries and pictures of the shared notes written in [from, to), each with its place among its twins (`EntryRef.n`); an entry whose time is not known is not placed. */
+export function entriesBetween(from: number, to: number): Array<{ noteId: string; entry: NoteEntry & { at: number }; n: number }> {
+  const found: Array<{ noteId: string; entry: NoteEntry & { at: number }; n: number }> = []
   for (const [noteId, item] of sharedNotes()) {
-    for (const entry of item.entries) if (entry.at !== null && entry.at >= from && entry.at < to) found.push({ noteId, entry: entry as NoteEntry & { at: number } })
+    for (const entry of item.entries) {
+      if (entry.at === null || entry.at < from || entry.at >= to) continue
+      const timed = entry as NoteEntry & { at: number }
+      found.push({ noteId, entry: timed, n: twins(item.entries, timed).indexOf(entry) })
+    }
   }
   return found.sort((a, b) => a.entry.at - b.entry.at)
 }

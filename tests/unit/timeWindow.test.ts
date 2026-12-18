@@ -57,7 +57,31 @@ const TABLE: Array<[string, Want]> = [
   ['what happened from 9:30 to 10 EST yesterday', [ct('2026-12-16', '08:30'), ct('2026-12-16', '09:00'), 'Wed Dec 16 · 9:30–10:00 AM ET (8:30–9:00 AM CT)']],
   ['what happened between 9:30 and 10:15 NY', [ct('2026-12-17', '08:30'), ct('2026-12-17', '09:15'), 'Thu Dec 17 · 9:30–10:15 AM ET (8:30–9:15 AM CT)']],
   // "The NY open" is a session, not a clock.
-  ['what happened at the NY open between 9:30 and 10:15', [ct('2026-12-17', '09:30'), ct('2026-12-17', '10:15'), 'Thu Dec 17 · 9:30–10:15 AM CT']]
+  ['what happened at the NY open between 9:30 and 10:15', [ct('2026-12-17', '09:30'), ct('2026-12-17', '10:15'), 'Thu Dec 17 · 9:30–10:15 AM CT']],
+  // "pt" after a number is points, not Pacific time.
+  ['what happened between 9:30 and 10:15 when ES dropped 20 pt', [ct('2026-12-17', '09:30'), ct('2026-12-17', '10:15'), 'Thu Dec 17 · 9:30–10:15 AM CT']],
+  // No am or pm: a trader's day, 1 to 5 the afternoon and 6 to 11 the morning; today, the latest that has begun.
+  ['what did I write from 2 to 3', [ct('2026-12-17', '14:00'), ct('2026-12-17', '15:00'), 'Thu Dec 17 · 2:00–3:00 PM CT']],
+  ['what happened between 1 and 2 today', [ct('2026-12-17', '13:00'), ct('2026-12-17', '14:00'), 'Thu Dec 17 · 1:00–2:00 PM CT']],
+  ['what did I write from 11 to 1', [ct('2026-12-17', '11:00'), ct('2026-12-17', '13:00'), 'Thu Dec 17 · 11:00 AM–1:00 PM CT']],
+  ['what happened yesterday from 2 to 3', [ct('2026-12-16', '14:00'), ct('2026-12-16', '15:00'), 'Wed Dec 16 · 2:00–3:00 PM CT']],
+  ['what happened yesterday from 5:30 to 7', [ct('2026-12-16', '17:30'), ct('2026-12-16', '19:00'), 'Wed Dec 16 · 5:30–7:00 PM CT']],
+  ['what happened around 2:30', [ct('2026-12-17', '14:25'), ct('2026-12-17', '14:36'), 'Thu Dec 17 · 2:25–2:36 PM CT']],
+  ['what happened between 4 and 5', [ct('2026-12-17', '04:00'), ct('2026-12-17', '05:00'), 'Thu Dec 17 · 4:00–5:00 AM CT']],
+  ['what happened this morning from 2 to 3', [ct('2026-12-17', '02:00'), ct('2026-12-17', '03:00'), 'Thu Dec 17 · 2:00–3:00 AM CT']],
+  ['what happened today at 9', [ct('2026-12-17', '08:55'), ct('2026-12-17', '09:06'), 'Thu Dec 17 · 8:55–9:06 AM CT']],
+  // A bare number with a day is a clock only after "at" or "around", never a count of things.
+  ['what happened today around 9', [ct('2026-12-17', '08:55'), ct('2026-12-17', '09:06'), 'Thu Dec 17 · 8:55–9:06 AM CT']],
+  ['what did I write today about 2 things', [ct('2026-12-17', '00:00'), ct('2026-12-18', '00:00'), 'Thu Dec 17 · all day, CT']],
+  ['what did I note yesterday near 3 levels', [ct('2026-12-16', '00:00'), ct('2026-12-17', '00:00'), 'Wed Dec 16 · all day, CT']],
+  // Before, after, since and until a clock.
+  ['what happened after 9:30 today', [ct('2026-12-17', '09:30'), ct('2026-12-18', '00:00'), 'Thu Dec 17 · after 9:30 AM CT']],
+  ['what happened before 10 today', [ct('2026-12-17', '00:00'), ct('2026-12-17', '10:00'), 'Thu Dec 17 · before 10:00 AM CT']],
+  ['what happened since 9:30 yesterday', [ct('2026-12-16', '09:30'), ct('2026-12-17', '00:00'), 'Wed Dec 16 · since 9:30 AM CT']],
+  ['what did I write since 9:30', [ct('2026-12-17', '09:30'), ct('2026-12-18', '00:00'), 'Thu Dec 17 · since 9:30 AM CT']],
+  ['what happened this morning after 9:30', [ct('2026-12-17', '09:30'), ct('2026-12-17', '12:00'), 'Thu Dec 17 · 9:30 AM–12:00 PM CT']],
+  ['what happened after 9:30 and before 10:15', [ct('2026-12-17', '09:30'), ct('2026-12-17', '10:15'), 'Thu Dec 17 · 9:30–10:15 AM CT']],
+  ['what happened after 9:30 ET today', [ct('2026-12-17', '08:30'), ct('2026-12-17', '23:00'), 'Thu Dec 17 · after 9:30 AM ET (after 8:30 AM CT)']]
 ]
 
 const REFUSED: Array<[string, RegExp]> = [
@@ -68,10 +92,20 @@ const REFUSED: Array<[string, RegExp]> = [
   ['what happened between 9:30 ET and 10:15 CT', /Chicago time \(CT\).*ET/],
   ['what happened between 9:30 and 10:15 yesterday and today', /one day at a time/],
   ['what happened between 4 and 5 pm', /hasn’t happened yet: it is 2:48 PM CT now/],
-  ['what happened this Friday', /hasn’t happened yet/]
+  ['what happened this Friday', /hasn’t happened yet/],
+  ['what happened from 9 to 10 am pt', /Chicago time \(CT\).*ET/],
+  ['what happened between 9 and 10 mt', /Chicago time \(CT\).*ET/],
+  // Adding 12 hours to the end would make it a window: ask for am or pm, not to swap the ends.
+  ['what happened from 7 to 6', /^The end \(6:00 AM\) comes before the start \(7:00 AM\)\. Say am or pm, like “from 7:00 am to 6:00 pm”\.$/],
+  ['what happened from 3 to 2', /^The end \(2:00 PM\) comes before the start \(3:00 PM\)\. Ask with the earlier time first, like “between 2:00 and 3:00”\.$/],
+  ['what happened from 10:15 am to 9:30 am', /^The end \(9:30 AM\) comes before the start \(10:15 AM\)\. Ask with the earlier time first, like “between 9:30 and 10:15”\.$/],
+  // A clock he gave that cannot be read is not widened to the whole day.
+  ['what happened after the open today', /^Ask for a range, like “between 9:30 and 10:15”\.$/],
+  ['what did I write yesterday before lunch', /^Ask for a range, like “between 9:30 and 10:15”\.$/],
+  ['what happened today after 2 setups', /^Ask for a range, like “between 9:30 and 10:15”\.$/]
 ]
 
-const NONE = ['what did I trade', 'how did I do this week', 'between 1 and 2 contracts', 'took 4-5 trades', 'what happened at 9', 'pull up the 0.62 to 0.79', 'what happened between 25:00 and 26:00']
+const NONE = ['what did I trade', 'how did I do this week', 'between 1 and 2 contracts', 'took 4-5 trades', 'what happened at 9', 'pull up the 0.62 to 0.79', 'what happened between 25:00 and 26:00', 'between 1 and 2 pt', 'what happened after 3 red days']
 
 describe('parseTimeWindow', () => {
   it('has at least thirty phrasings', () => {
@@ -107,7 +141,7 @@ describe('parseTimeWindow', () => {
   it('across the clock changes: a window holds the hours the wall clock showed', () => {
     // Sunday 8 March 2026: 2:00 AM in Chicago is skipped. 1:30 CST to 3:30 CDT is one real hour.
     const spring = Date.parse('2026-03-08T20:00:00Z')
-    expect(parseTimeWindow('what happened today between 1:30 and 3:30', spring)).toMatchObject({ from: Date.parse('2026-03-08T07:30:00Z'), to: Date.parse('2026-03-08T08:30:00Z') })
+    expect(parseTimeWindow('what happened today between 1:30 and 3:30 am', spring)).toMatchObject({ from: Date.parse('2026-03-08T07:30:00Z'), to: Date.parse('2026-03-08T08:30:00Z') })
     expect(parseTimeWindow('what happened today between 9:30 and 10:15', spring)).toMatchObject({ from: Date.parse('2026-03-08T14:30:00Z'), label: 'Sun Mar 8 · 9:30–10:15 AM CT' })
     // Sunday 1 November 2026: 1:00 AM comes twice. 12:30 CDT to 2:30 CST is three real hours.
     const fall = Date.parse('2026-11-01T20:00:00Z')

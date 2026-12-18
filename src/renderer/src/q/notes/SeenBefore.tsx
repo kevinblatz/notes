@@ -9,9 +9,10 @@
  */
 import { useEffect, useState } from 'react'
 import { ctStamp } from '@shared/timeWindow'
-import { allReads, noteShared, readsIn, readWords, useShared } from './collect'
+import { allReads, noteShared, readsIn, useShared } from './collect'
+import { count } from './journal'
 import { openNoteAt } from './open'
-import { latestRead, similarReads, type ReadMatch } from './reads'
+import { latestRead, readWords, similarReads, writtenWhen, type ReadMatch } from './reads'
 
 /** How long after a save it looks again. */
 export const SEEN_DELAY_MS = 900
@@ -24,6 +25,12 @@ export function seenBefore(noteId: string): ReadMatch[] | null {
   return matches.length ? matches : null
 }
 
+/** "q has seen this before · 3 earlier reads, last Dec 3, 9:41 AM CT"; a latest read from before times were kept by the day its note was made. */
+export function seenLine(matches: readonly ReadMatch[]): string {
+  const latest = matches.reduce((a, b) => (b.read.at > a.read.at ? b : a)).read
+  return `q has seen this before · ${count(matches.length, 'earlier read')}, last ${latest.timeKnown ? ctStamp(latest.at) : writtenWhen(latest)}`
+}
+
 const clip = (text: string): string => (text.length > 120 ? `${text.slice(0, 119).trimEnd()}…` : text)
 
 export function SeenBefore({ noteId }: { noteId: string }) {
@@ -34,26 +41,25 @@ export function SeenBefore({ noteId }: { noteId: string }) {
     const timer = window.setTimeout(() => setMatches(seenBefore(noteId)), SEEN_DELAY_MS)
     return () => window.clearTimeout(timer)
   }, [noteId, version])
-  // Switched off: gone at once, not a moment later.
-  if (!matches || noteShared(noteId) !== 'on') return null
-  const last = Math.max(...matches.map((match) => match.read.at))
+  // Switched off, this note or the one an earlier read is in: gone at once, not a moment later.
+  const shown = noteShared(noteId) === 'on' ? matches?.filter((match) => noteShared(match.read.noteId) === 'on') : null
+  if (!shown?.length) return null
   return (
     <div className="seen-before" data-testid="q-seen-before">
       <p className="seen-before-line">
-        <span>
-          q has seen this before · {matches.length} earlier {matches.length === 1 ? 'read' : 'reads'}, last {ctStamp(last)}
-        </span>
+        <span>{seenLine(shown)}</span>
         <button type="button" className="seen-before-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? 'Hide' : 'Show'}
         </button>
       </p>
       {open && (
         <ol className="seen-before-list">
-          {matches.slice(0, SHOWN).map(({ read }) => (
-            <li key={`${read.noteId}:${read.at}:${read.indexes[0]}`}>
+          {shown.slice(0, SHOWN).map(({ read }, i) => (
+            <li key={`${read.noteId}:${read.at}:${i}`}>
               <time>{read.timeKnown ? ctStamp(read.at) : 'Time not known'}</time>
-              <span className="seen-before-words">{clip(readWords(read.noteId, read.indexes) ?? '')}</span>
-              <button type="button" className="seen-before-toggle" onClick={() => void openNoteAt(read.noteId, read.indexes[0] ?? 0)}>
+              {read.changed !== null && <small>changed {ctStamp(read.changed)}</small>}
+              <span className="seen-before-words">{clip(readWords(read))}</span>
+              <button type="button" className="seen-before-toggle" onClick={() => void openNoteAt(read.noteId, read.entries[0]!)}>
                 Open
               </button>
             </li>

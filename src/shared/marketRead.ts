@@ -35,6 +35,11 @@
  * "no FVG") is not read, and a sentence that teaches ("An order block is the last ...", lecture
  * notes) reads nothing.
  *
+ * Plain diary lines read nothing either. A move counts only in a read about the market: one that
+ * names something else, or whose sentence says who moves (price, the market, we, ES, NQ). A move
+ * or a sweep that takes a plain object is about his day ("drop the kids off", "squeeze in a
+ * workout", "swept the kitchen floor"), and so are "a run" and "my range of emotions".
+ *
  * Words only: no note, no speller. Written-out ICT terms come from `spelledOutTerms`.
  */
 import { spelledOutTerms } from './tradingTerms'
@@ -226,7 +231,8 @@ const PIECES: Array<[RegExp, (m: RegExpExecArray, around: Around) => Piece | nul
   [/^higher prices?$/, () => ({ kind: 'move', dir: 'up' })],
   [/^(?:pump|pumps|pumping|rip|rips|ripping|rally|rallies|rallying|squeeze|squeezes|squeezing|moon|mooning)$/, () => ({ kind: 'move', dir: 'up' })],
   [/^(?:dump|dumps|dumping|flush|flushes|flushing|tank|tanks|tanking|crash|crashes|crashing|drop|drops|dropping|selloff|fall|falls|falling)$/, () => ({ kind: 'move', dir: 'down' })],
-  [/^(?:run|runs)$/, (_m, around) => (around.next && /^(?:on|the|through|into|stops|out)$/.test(around.next) ? null : { kind: 'move', dir: 'up' })],
+  // "Run" as a move, never "a run" (go for a run).
+  [/^(?:run|runs)$/, (_m, around) => ((around.next && /^(?:on|the|through|into|stops|out)$/.test(around.next)) || /^(?:a|an|the)$/.test(around.prev ?? '') ? null : { kind: 'move', dir: 'up' })],
   [/^(?:candle|candles|candlestick|candlesticks)$/, () => ({ kind: 'candle' })],
   // What makes the rest of a sentence an expectation.
   [/^(?:going to|gonna|looking for|look for|want to see|wanna see|waiting for|wait for|watching for|watch for|next time|in case|i think|i thought|i believe|i feel like)$/, () => ({ kind: 'cue' })],
@@ -336,6 +342,16 @@ const SWEPT: Record<string, string> = { highs: 'bsl', high: 'bsl', lows: 'ssl', 
 const TAKES = set('took take takes taking taken ran run runs running raided cleared clears')
 /** A level inside the OTE. */
 const OTE_LEVELS = set('0.62 0.705 0.79')
+/** Who moves, when a sentence says the market does: "price rips", "we dump". */
+const MOVERS = set('price market we es nq mes mnq spx')
+/** What comes before a plain object: "drop the kids off", "squeeze in a workout", "swept the kitchen floor". */
+const PARTICLES = set('in off by out')
+const ARTICLES = set('the a an my our his her their your some')
+/** What a move or a sweep takes as its object in a read: "pump the market", "flush the lows". */
+const MARKET_OBJECTS = set('market price highs lows high low level levels stops liquidity')
+/** "My range of emotions": his own, not a price range. */
+const OWNERS = set('my his her your their')
+const OF = set('of')
 
 const isWord = (chunk: Chunk | undefined, words: ReadonlySet<string>): chunk is WordChunk => chunk?.kind === 'word' && words.has(chunk.t)
 
@@ -346,6 +362,8 @@ interface Found {
   mode: 'seen' | 'expect'
   /** The piece it was read at, in its sentence. */
   at: number
+  /** A move in a sentence that does not say who moves: it counts only in a read that names something else. */
+  alone?: boolean
 }
 
 /**
@@ -486,6 +504,14 @@ function readSentence(chunks: Chunk[], carry: Carry, scenarios: Scenario[]): Fou
     found.push({ key, from: chunks[i]!.from, to, mode: modes[i]!, at: i })
   }
 
+  /** A plain object after the word at `i`: "drop the kids", "squeeze in a workout", "swept the kitchen floor". */
+  const plainObject = (i: number): boolean => {
+    const j = isWord(chunks[i + 1], PARTICLES) ? i + 2 : i + 1
+    const object = chunks[j + 1]
+    return isWord(chunks[j], ARTICLES) && object?.kind === 'word' && !MARKET_OBJECTS.has(object.t)
+  }
+  const moverSaid = chunks.some((chunk) => isWord(chunk, MOVERS))
+
   /** "4H FVG below", "FVG right under us". */
   const sideOf = (i: number): string | null => {
     for (let j = i + 1; j < chunks.length && j <= i + 3; j++) {
@@ -541,7 +567,10 @@ function readSentence(chunks: Chunk[], carry: Carry, scenarios: Scenario[]): Fou
     }
     if (chunk.kind === 'mark' || chunk.kind === 'cue' || chunk.kind === 'candle' || negated(i)) continue
     if (chunk.kind === 'move') {
-      if (modes[i] === 'expect') add(`expect:${chunk.dir}`, i)
+      if (modes[i] === 'expect' && !plainObject(i)) {
+        add(`expect:${chunk.dir}`, i)
+        if (!moverSaid) found.at(-1)!.alone = true
+      }
       continue
     }
     if (chunk.kind === 'event') {
@@ -568,13 +597,13 @@ function readSentence(chunks: Chunk[], carry: Carry, scenarios: Scenario[]): Fou
       }
       const taken = target ? chunks[target.at]!.kind : null
       if (chunk.kind === 'word' && taken !== 'level' && taken !== 'liq' && taken !== 'word') continue
-      if (chunk.kind === 'sweep' && chunk.weak && !target) continue
+      if (chunk.kind === 'sweep' && !target && (chunk.weak || plainObject(i))) continue
       add('sweep', i)
       if (target) add(`sweep:${target.key}`, i, Math.max(chunks[target.at]!.to, chunk.to))
       continue
     }
     const key = keyAt(i)
-    if (!key) continue
+    if (!key || (key === 'range' && isWord(chunks[i - 1], OWNERS) && isWord(chunks[i + 1], OF))) continue
     carry.target = key
     if (chunk.kind === 'gap' || chunk.kind === 'zone') carry.area = key
     add(key, i)
@@ -599,7 +628,7 @@ function readSentence(chunks: Chunk[], carry: Carry, scenarios: Scenario[]): Fou
     let direction: 'up' | 'down' | null = null
     for (let i = from; i < to; i++) {
       const chunk = chunks[i]!
-      if (chunk.kind === 'move' && !negated(i)) direction = chunk.dir
+      if (chunk.kind === 'move' && !negated(i) && !plainObject(i)) direction = chunk.dir
     }
     const keys = [...new Set(found.filter((f) => f.at >= from && f.at < to && f.mode === 'expect' && !/^(?:expect|tf):/.test(f.key)).map((f) => f.key))]
     const via = keys.filter((k) => !keys.some((other) => other !== k && (other.startsWith(`${k}:`) || other.startsWith(`${k}@`) || other.endsWith(`:${k}`))))
@@ -640,9 +669,11 @@ export function readMarket(text: string): MarketRead | null {
     if (i > start) found.push(...readSentence(chunks.slice(start, i), carry, scenarios))
     start = i + 1
   }
+  // A move alone counts only in a read that names something else.
+  const named = found.some((f) => !f.alone && !f.key.startsWith('tf:'))
   // One feature per key, in the order first read; seen beats expected.
   const byKey = new Map<string, Feature>()
-  for (const f of found) {
+  for (const f of named ? found : found.filter((f) => !f.alone)) {
     const known = byKey.get(f.key)
     if (!known || (known.mode === 'expect' && f.mode === 'seen')) byKey.set(f.key, { key: f.key, label: labelOf(f.key), from: f.from, to: f.to, mode: f.mode })
   }

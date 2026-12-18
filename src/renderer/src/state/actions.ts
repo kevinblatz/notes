@@ -40,6 +40,8 @@ export interface EditorHandle {
   restoreFocus(): void
   /** Caret to the very end, ready to write. */
   focusEnd(): void
+  /** Caret to a block and character, as a click on the board puts it, scrolled into view. */
+  moveCaret(hint: CaretHint): void
 }
 
 let activeEditor: EditorHandle | null = null

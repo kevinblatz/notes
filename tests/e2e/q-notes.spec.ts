@@ -1,17 +1,20 @@
 /**
  * Q and his notes, as he uses them: two made-up market reads in one note, written on two days by
- * the app's clock (the test hook). The second shows "q has seen this before" under the note.
+ * the app's clock (the test hook). The second shows "q has seen this before" under the note, whose
+ * Open moves the caret in the note without closing it. A read in a bulleted list is its own item.
  * In Q, "what happened between 9:30 and 10:15 today" lists that morning's entries in order, on
  * Chicago time, each with an Open that opens the note at it, and "have I seen this before?"
- * finds the first read. With the note's q switch off, the old answers show "no longer shared with
- * Q" in place of his words, and asking again finds nothing. Every word here is made up.
+ * finds the first read. With a line above them deleted, words added to one later, and a restart,
+ * the old answers still show each entry's own words, the changed one marked so. With the note's q
+ * switch off, the old answers show "no longer shared with Q" in place of his words, and asking
+ * again finds nothing. Every word here is made up.
  */
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { ctMoment, ctParts, shiftDay } from '../../src/shared/bias/clock'
 import { dayName } from '../../src/shared/timeWindow'
 import { expect, test } from './fixtures'
 import { clickEmptySpace, collectConsoleErrors, editorBody, focusView } from './helpers'
-import { launch, removeDataDir } from './launch'
+import { freshDataDir, launch, removeDataDir } from './launch'
 
 interface StoredNote {
   id: string
@@ -30,11 +33,29 @@ const stored = (app: ElectronApplication): Promise<StoredNote[]> =>
 const qSwitch = (page: Page): Locator => focusView(page).getByRole('switch', { name: 'q', exact: true })
 const message = (page: Page): Locator => page.getByTestId('q-root').getByRole('textbox', { name: 'Message Q' })
 const lastAnswer = (page: Page): Locator => page.locator('.q-line:not(.you)').last()
+/** The words of the line the caret is in. */
+const caretLine = (page: Page): Promise<string | null> => page.evaluate(() => window.getSelection()?.anchorNode?.parentElement?.closest('p')?.textContent ?? null)
+
+/**
+ * Until the editor has the caret the page shows. A click or Ctrl+End moves the page's caret at
+ * once and the editor learns of it a moment later; Enter is the editor's own, so it waits.
+ */
+const caretTaken = (page: Page): Promise<void> =>
+  expect
+    .poll(() =>
+      editorBody(page).evaluate((element) => {
+        const { state, view } = (element as unknown as { editor: { state: { selection: { head: number } }; view: { posAtDOM: (node: Node, offset: number) => number } } }).editor
+        const caret = window.getSelection()
+        return !!caret?.focusNode && view.posAtDOM(caret.focusNode, caret.focusOffset) === state.selection.head
+      })
+    )
+    .toBe(true)
 
 /** Type one entry on its own new line at the end of the open note. */
 async function writeLine(page: Page, words: string): Promise<void> {
   await editorBody(page).locator('p').last().click()
   await page.keyboard.press('Control+End')
+  await caretTaken(page)
   await page.keyboard.press('Enter')
   await page.keyboard.type(words)
 }
@@ -48,10 +69,14 @@ const FIRST_READ = ['Drew the range from the overnight high to the London low.',
 const SECOND_READ = ['Same range today, overnight high to London low.', '15m triple top right under the high again, 4H FVG still below.', '4H candle closed back above the 0.79.']
 const LATER = 'Expecting a sweep of the internal liquidity, then lower.'
 const AFTER = 'Lunch soon, nothing new.'
+const LIST = ['1H triple top under the NY open, NWOG above.', 'It ran the highs into the close, hindsight.']
+const HINDSIGHT = ' It never got there, hindsight.'
+const SIZE = { width: 1100, height: 1000 }
 
 test('Q remembers a market read, answers what happened between two times, and a note switched off leaves every answer', async () => {
-  const { app, page, quit, dataDir } = await launch({ size: { width: 1100, height: 1000 } })
-  const errors = await collectConsoleErrors(page)
+  const dataDir = freshDataDir()
+  let { app, page, quit } = await launch({ dataDir, size: SIZE })
+  let errors = await collectConsoleErrors(page)
   try {
     const today = ctParts(Date.now()).day
     const yesterday = shiftDay(today, -1)
@@ -84,17 +109,36 @@ test('Q remembers a market read, answers what happened between two times, and a 
     await expect(seen.locator('li')).toContainText(FIRST_READ[0]!)
     // Beside the note, never in it.
     await expect(editorBody(page).locator('p')).toHaveText([...FIRST_READ, ...SECOND_READ])
+    // Its Open, in this same note: the caret goes to that read, and the editor stays open, its undo with it.
+    await editorBody(page).evaluate((element) => Object.assign(element, { kept: true }))
+    await seen.locator('li').getByRole('button', { name: 'Open' }).click()
+    await expect.poll(() => caretLine(page)).toBe(FIRST_READ[0])
+    expect(await editorBody(page).evaluate((element) => (element as HTMLElement & { kept?: boolean }).kept)).toBe(true)
 
     // Later that morning, and after the window.
     await setNow(app, page, ctMoment(today, 9 * 60 + 50))
     await writeLine(page, LATER)
     await setNow(app, page, ctMoment(today, 10 * 60 + 30))
     await writeLine(page, AFTER)
-    await expect.poll(async () => (await stored(app)).find((note) => note.plainText.includes(AFTER))?.extra.q).toMatchObject({ on: true })
+    // A read he put in a bulleted list yesterday at 11:00, and an item an hour later about what it did.
+    await setNow(app, page, ctMoment(yesterday, 11 * 60))
+    await writeLine(page, `- ${LIST[0]}`)
+    await setNow(app, page, ctMoment(yesterday, 12 * 60))
+    await page.keyboard.press('Enter')
+    await page.keyboard.type(LIST[1]!)
+    await expect(editorBody(page).locator('ul > li')).toHaveText(LIST)
+    await expect.poll(async () => (await stored(app)).find((note) => note.plainText.includes(LIST[1]!))?.extra.q).toMatchObject({ on: true })
 
-    // Q, with the note still open: what happened between 9:30 and 10:15 today.
+    // Q, with the note still open. The read in the list is its own item, and what it did later that day another.
+    await setNow(app, page, ctMoment(today, 10 * 60 + 45))
     await page.getByTestId('tab-q').click()
     await expect(message(page)).toBeVisible()
+    await ask(page, 'when did I last see a 1H triple top?')
+    await expect(lastAnswer(page).locator('.q-bubble')).toContainText(`1 read in your notes names 1H triple top. The latest is from ${dayName(yesterday).slice(4)}, 11:00 AM CT.`)
+    await expect(lastAnswer(page).getByTestId('q-read').locator('.q-notes-words')).toHaveText(LIST[0]!)
+    await expect(lastAnswer(page).locator('.q-notes-later p')).toHaveText([`12:00 PM CT ${LIST[1]}`])
+
+    // What happened between 9:30 and 10:15 today.
     await ask(page, 'what happened between 9:30 and 10:15 today')
     await expect(lastAnswer(page).locator('.q-bubble')).toHaveText(`${dayName(today)} · 9:30–10:15 AM CT · 4 note entries`)
     const rows = lastAnswer(page).getByTestId('q-timeline-row')
@@ -112,10 +156,39 @@ test('Q remembers a market read, answers what happened between two times, and a 
     await expect(reads.last()).toContainText(FIRST_READ[0]!)
     await expect(reads.last()).toContainText(yesterdayStamp)
 
+    // Back in the note at its last answered entry: words added to it at 11:50, and a line of yesterday's read above it deleted.
+    await setNow(app, page, ctMoment(today, 11 * 60 + 50))
+    await page.locator('.q-line:not(.you)').nth(-2).getByTestId('q-timeline-row').last().getByRole('button', { name: 'Open note' }).click()
+    await expect(focusView(page)).toBeVisible()
+    await expect.poll(() => caretLine(page)).toBe(LATER)
+    await page.keyboard.type(HINDSIGHT)
+    await editorBody(page).locator('p', { hasText: FIRST_READ[1]! }).click({ clickCount: 3 })
+    await page.keyboard.press('Backspace')
+    await page.keyboard.press('Backspace')
+    await expect(editorBody(page).locator('p').first()).toHaveText(FIRST_READ[0]!)
+    await expect.poll(async () => (await stored(app)).find((note) => note.plainText.includes(HINDSIGHT.trim()))?.plainText.includes(FIRST_READ[1]!)).toBe(false)
+    // The old answer: each entry's own words, found by when it was written; the changed one says when.
+    const answered = (): Locator => page.locator('.q-line:not(.you)').nth(-2).getByTestId('q-timeline-row')
+    await page.getByTestId('tab-q').click()
+    await expect(answered().locator('.q-notes-words')).toHaveText([...SECOND_READ, LATER + HINDSIGHT])
+    await expect(answered().last()).toContainText('Words changed 11:50 AM CT')
+    expect(errors).toEqual([])
+
+    // A restart: the same answers, the words read again from the note.
+    await quit()
+    ;({ app, page, quit } = await launch({ dataDir, size: SIZE }))
+    errors = await collectConsoleErrors(page)
+    await setNow(app, page, ctMoment(today, 12 * 60))
+    await page.getByTestId('tab-q').click()
+    await expect(message(page)).toBeVisible()
+    await expect(answered().locator('.q-notes-words')).toHaveText([...SECOND_READ, LATER + HINDSIGHT])
+    await expect(answered().last()).toContainText('Words changed 11:50 AM CT')
+    await expect(page.locator('.q-line:not(.you)').nth(-3).getByTestId('q-read').locator('.q-notes-words')).toHaveText(LIST[0]!)
+
     // Open: the note, at that entry.
     await page.locator('.q-line:not(.you)').nth(-2).getByTestId('q-timeline-row').first().getByRole('button', { name: 'Open note' }).click()
     await expect(focusView(page)).toBeVisible()
-    await expect.poll(() => page.evaluate(() => window.getSelection()?.anchorNode?.parentElement?.closest('p')?.textContent ?? null)).toBe(SECOND_READ[0])
+    await expect.poll(() => caretLine(page)).toBe(SECOND_READ[0])
 
     // He switches it off: the line under the note goes, Q's old answers keep no word of it, and a new question finds nothing.
     await expect(focusView(page).getByTestId('q-seen-before')).toContainText('q has seen this before')

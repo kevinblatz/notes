@@ -24,6 +24,12 @@ export const SUGGESTED_TAGS = ['Rules', 'Setups', 'Journal'] as const
  * time, everything written before times were kept included, carries no such key at all.
  */
 export const WRITTEN_AT = 'writtenAt'
+/**
+ * When the words of a timed line were last changed, well after it was written (the editor's
+ * entryTimes.ts sets it): words added later are hindsight, never what he wrote at its time. A line
+ * keeps it only beside its written time.
+ */
+export const EDITED_AT = 'editedAt'
 export const TIMED_NODES: readonly string[] = ['paragraph', 'heading', 'codeBlock', IMAGE_NODE]
 const EARLIEST_WRITTEN = Date.UTC(2000, 0, 1)
 const LATEST_WRITTEN = Date.UTC(2100, 0, 1)
@@ -150,10 +156,11 @@ export function writtenTime(value: unknown, now = Date.now()): number | null {
   return ms !== null && ms <= now + DAY_MS ? ms : null
 }
 
-/** The written time as the stored attributes hold it: the key only when there is a time. */
-const timeOf = (a: Record<string, unknown>): { writtenAt?: number } => {
+/** The written time as the stored attributes hold it, and when its words were changed: each key only when there is a time. */
+const timeOf = (a: Record<string, unknown>): { writtenAt?: number; editedAt?: number } => {
   const at = storedTime(a[WRITTEN_AT])
-  return at === null ? {} : { writtenAt: at }
+  const edited = storedTime(a[EDITED_AT])
+  return at === null ? {} : edited === null ? { writtenAt: at } : { writtenAt: at, editedAt: edited }
 }
 
 const NODE_SPECS: Record<string, NodeSpec> = {
@@ -369,8 +376,8 @@ export function withoutTimes(doc: RichDoc): RichDoc {
   const strip = (nodes: RichNode[] | undefined): RichNode[] | undefined =>
     nodes?.map((node) => {
       let next = node
-      if (node.attrs && WRITTEN_AT in node.attrs) {
-        const { [WRITTEN_AT]: _time, ...attrs } = node.attrs
+      if (node.attrs && (WRITTEN_AT in node.attrs || EDITED_AT in node.attrs)) {
+        const { [WRITTEN_AT]: _time, [EDITED_AT]: _edited, ...attrs } = node.attrs
         next = { ...node, attrs }
         if (Object.keys(attrs).length === 0) delete next.attrs
       }

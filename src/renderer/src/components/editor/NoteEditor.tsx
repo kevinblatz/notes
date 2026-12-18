@@ -338,6 +338,12 @@ export function NoteEditor({ view }: { view: NoteView }) {
         if (editor.isDestroyed) return
         editor.commands.focus('end', { scrollIntoView: true })
         editor.view.focus()
+      },
+      moveCaret: (hint) => {
+        const at = editor.isDestroyed ? null : positionFromHint(editor.state.doc, hint)
+        if (at === null) return
+        editor.commands.focus(at, { scrollIntoView: true })
+        editor.view.focus()
       }
     }
     setActiveEditor(handle)

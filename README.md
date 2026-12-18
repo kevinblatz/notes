@@ -432,9 +432,11 @@ with their own time, so they get no second one. The times are drawn beside the t
 copying, Find and Organize see only your words, and the board shows only the note's own stamps.
 
 A line keeps its time when you add to it, split it, or make it a heading or a list item; a line
-you empty and write again is new. Undo brings a time back with its words, and Organize keeps every
-time as it was. A picture gets the moment it was put in, and keeps it when you caption or resize
-it or draw on it again. Dragging an entry to another place keeps its time, and so does cutting or
+you empty and write again is new. Words you add to a line, or take from it, more than five minutes
+after you wrote it are marked as changed then, so Q never shows them as written at the line's time.
+Undo brings a time back with its words, and Organize keeps every time as it was. A picture gets
+the moment it was put in, and keeps it when you caption or resize it or draw on it again. Dragging
+an entry to another place keeps its time, and so does cutting or
 copying it out of an open note and pasting it into that note or another; text copied from a card
 on the board, or from anywhere else, gets the moment it was pasted. Writing from before this
 version has no times and is given none: nothing is guessed. The times are part of the note, so

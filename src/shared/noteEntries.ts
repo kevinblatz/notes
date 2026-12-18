@@ -6,12 +6,13 @@
  * Its time is the one kept with it (`writtenAt`). An entry written before times were kept has
  * none, except in a session log, whose lines and snapshot captions start with their own clock
  * ("10:32:14 — …", "10:32:14 · ES1! …"): that clock on the log's own date is its time. Nothing
- * else is guessed; an entry with no time says so (null).
+ * else is guessed; an entry with no time says so (null). Words changed on a line well after it was
+ * written carry when they were (`editedAt`), so they are never taken for what he wrote at its time.
  *
  * This reads one document handed to it. Which notes Q may read at all is the q switch's to say
  * (shared/qSwitch.ts): a reader of Q's must take its notes from there.
  */
-import { IMAGE_NODE, storedTime, WRITTEN_AT } from './content'
+import { EDITED_AT, IMAGE_NODE, storedTime, WRITTEN_AT } from './content'
 import { leadingClock, LOG_LINE } from './sessionLog'
 import { zonedMoment } from './trades/time'
 import type { RichDoc, RichNode } from './types'
@@ -24,6 +25,14 @@ export interface NoteEntry {
   at: number | null
   /** Where `at` comes from: kept with the entry, the clock a log line starts with, or a snapshot's caption. */
   atSource: 'written' | 'log-stamp' | 'caption' | null
+  /** When its words were changed, well after `at` (content.ts EDITED_AT); there only when they were. */
+  editedAt?: number
+  /**
+   * Where its words end in its top-level block, in the characters a caret hint counts (text only,
+   * a line break none): the note opened at this offset of `index` has the caret at the end of this
+   * entry, a list's later item included.
+   */
+  end: number
   /** A text entry's words (a line break inside it is "\n"). */
   text?: string
   attachmentId?: string
@@ -38,6 +47,11 @@ export interface EntryFallback {
 }
 
 const TEXT_BLOCKS = new Set(['paragraph', 'heading', 'codeBlock'])
+
+/** Its characters as a caret hint counts them: text only, a line break none. */
+function charsOf(node: RichNode): number {
+  return node.type === 'text' ? (node.text?.length ?? 0) : (node.content ?? []).reduce((sum, child) => sum + charsOf(child), 0)
+}
 
 /** A text block's words, a line break as "\n". */
 function textOf(node: RichNode): string {
@@ -64,13 +78,17 @@ export function entriesOf(doc: RichDoc, fallback: EntryFallback = {}): NoteEntry
   }
 
   const entries: NoteEntry[] = []
+  /** The characters of the top-level block read so far. */
+  let chars = 0
   const visit = (node: RichNode, index: number): void => {
     const written = storedTime(node.attrs?.[WRITTEN_AT])
     if (TEXT_BLOCKS.has(node.type)) {
       const text = textOf(node)
+      chars += charsOf(node)
       if (!text.trim()) return
       const stamped = written === null && LOG_LINE.test(text) ? onLogDate(text) : null
-      entries.push({ index, kind: 'text', at: written ?? stamped, atSource: written !== null ? 'written' : stamped !== null ? 'log-stamp' : null, text })
+      const edited = written === null ? null : storedTime(node.attrs?.[EDITED_AT])
+      entries.push({ index, kind: 'text', at: written ?? stamped, atSource: written !== null ? 'written' : stamped !== null ? 'log-stamp' : null, ...(edited === null ? {} : { editedAt: edited }), end: chars, text })
       return
     }
     if (node.type === IMAGE_NODE) {
@@ -81,6 +99,7 @@ export function entriesOf(doc: RichDoc, fallback: EntryFallback = {}): NoteEntry
         kind: 'picture',
         at: written ?? captioned,
         atSource: written !== null ? 'written' : captioned !== null ? 'caption' : null,
+        end: chars,
         attachmentId: String(node.attrs?.attachmentId ?? ''),
         caption
       })
@@ -88,6 +107,9 @@ export function entriesOf(doc: RichDoc, fallback: EntryFallback = {}): NoteEntry
     }
     for (const child of node.content ?? []) visit(child, index)
   }
-  doc.content?.forEach((node, index) => visit(node, index))
+  doc.content?.forEach((node, index) => {
+    chars = 0
+    visit(node, index)
+  })
   return entries
 }

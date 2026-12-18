@@ -5,18 +5,25 @@
  *   parseTimeWindow(text, now, zone)   the window, a refusal with a plain reason, or null for none
  *
  * Times:   "between A and B", "from A to B", "A to B", "A-B", "A until B"; "at 9:42" and "around 9:42"
- *          are that minute and five minutes either side. A clock is read as typed ("9:30", "930",
- *          "9.30", "10am", "2:30 pm", "14:05", "nine thirty"); one "am" or "pm" serves both ends
- *          ("1 to 2:30 pm"). An end before its start is the next morning only when it is clearly
- *          overnight ("from 6 pm to 2 am"); otherwise it is refused.
+ *          are that minute and five minutes either side; "after 9:30" and "since 9:30" run to the end
+ *          of the day, "before 10" and "until 10" from its start. A clock is read as typed ("9:30",
+ *          "930", "9.30", "10am", "2:30 pm", "14:05", "nine thirty"); one "am" or "pm" serves both
+ *          ends ("1 to 2:30 pm"). With neither, a clock is on a trader's day: 1 to 5 the afternoon,
+ *          6 to 11 the morning, 12 noon; today, a window that has not begun yet is the other half
+ *          of the day when that one has ("from 2 to 3" at 10 AM is 2 to 3 AM). An end before its
+ *          start is the next morning only when it is clearly overnight ("from 6 pm to 2 am");
+ *          otherwise it is refused. A bare "9" is a clock after "between" or "from", or with a day
+ *          after "at", "around", "after", "since", "before" or "until" ("today at 9").
  * Day:     today (the calendar date on that clock, never the trading day that starts at 5 PM),
  *          yesterday, a weekday (the latest one up to today; "last Tuesday" before today; "this
  *          Tuesday" this week), a date ("12/17", "Dec 17", "2026-12-17"; with no year, the latest
  *          one up to today), "this morning" (midnight to noon), "this afternoon" (noon to 5 PM). With
- *          no day the clock is today's; a day alone is the whole day.
+ *          no day the clock is today's; a day alone is the whole day, unless he names a time that
+ *          cannot be read ("after the open"): that is refused, never widened to the whole day.
  * Clock:   Chicago time (CT) unless he says ET, EST, EDT, Eastern, New York time, or NY right after a
  *          clock: then the window is read on New York's clock and its label shows both. Any other
- *          zone is refused.
+ *          zone is refused; "pt" and "mt" are a zone only right after a clock ("10:15 PT"), since "20
+ *          pt" is points.
  *
  * The window is [from, to) in ms UTC, and its label names the clock: "Thu Dec 17 · 9:30–10:15 AM CT".
  */
@@ -86,26 +93,44 @@ function spokenClocks(text: string): string {
 /** A clock as he typed it, with "am"/"pm" if any: "9:30", "930", "9.30", "10am", "2:30 pm", "noon". */
 const CLOCK = String.raw`(?:noon|midnight|\d{3,4}(?!\d)(?:\s*[ap]m\b)?|\d{1,2}(?:[:.]\d{2})?(?!\d)(?:\s*[ap]m\b|[ap]\b)?)`
 /** What makes a pair of numbers a count, not a time: "between 1 and 2 contracts", "4-5 trades". */
-const COUNTED = String.raw`(?!\s*(?:contracts?|trades?|points?|pts|ticks?|handles?|losses|wins?|r\b|rr\b|minutes?|mins?|hours?|hrs?|days?|weeks?|x\b|k\b|%|percent|lots?|times|accounts?|charts?|candles?)\b)`
+const COUNTED = String.raw`(?!\s*(?:contracts?|trades?|points?|pts?|ticks?|handles?|losses|wins?|r\b|rr\b|minutes?|mins?|hours?|hrs?|days?|weeks?|x\b|k\b|%|percent|lots?|times|accounts?|charts?|candles?|setups?|levels?|things?|entries)\b)`
 const RANGE = new RegExp(String.raw`(?:\b(between|from)\s+)?\b(${CLOCK})\s*(?:-|–|—|\band\b|\bto\b|\buntil\b|\btill\b|\btil\b|\bthrough\b|\bthru\b)\s*(${CLOCK})${COUNTED}`)
-const AROUND = new RegExp(String.raw`\b(?:at|around|about|near|circa)\s+(${CLOCK})`)
-/** A clock that says it is one: "9:30", "10am", "930", "noon". A bare "9" is a clock only after "between" or "from". */
+const AROUND = new RegExp(String.raw`\b(at|around|about|near|circa)\s+(${CLOCK})${COUNTED}`)
+/** The words before a bare hour with a day that make it a clock: "today at 9", never "today about 2 things". */
+const AT_WORD = /^(?:at|around)$/
+/** "after 9:30", "since 930", "before 10 am", "until 11". */
+const BOUND = new RegExp(String.raw`\b(after|since|before|until|till|til)\s+(${CLOCK})${COUNTED}`, 'g')
+const BOUND_WORD = /\b(?:after|since|before|until|till|til)\b/
+/** A clock that says it is one: "9:30", "10am", "930", "noon". A bare "9" is a clock only after "between" or "from", or with a day after "at", "around" or one side of it. */
 const EXPLICIT = /[:.]\d\d|[ap]m?\b|^\d{3,4}$|noon|midnight/
 
 interface Clock {
   minutes: number
   /** 'am' or 'pm' when he said which; null when read as typed. */
   half: 'am' | 'pm' | null
+  /** No am or pm, on a clock that could be either: 1 to 12, not written with a leading zero. */
+  twelve: boolean
 }
 
 function readClock(raw: string): Clock | null {
   const text = raw.trim()
-  if (text === 'noon') return { minutes: 720, half: 'pm' }
-  if (text === 'midnight') return { minutes: 0, half: 'am' }
+  if (text === 'noon') return { minutes: 720, half: 'pm', twelve: false }
+  if (text === 'midnight') return { minutes: 0, half: 'am', twelve: false }
   const minutes = parseClock(text.replace(/([ap])$/, '$1m'))
   if (minutes === null) return null
   const half = /a\.?m?\.?$/.test(text) ? 'am' : /p\.?m?\.?$/.test(text) ? 'pm' : null
-  return { minutes, half }
+  return { minutes, half, twelve: !half && minutes >= 60 && minutes < 780 && !text.startsWith('0') }
+}
+
+/** A clock with no am or pm on a trader's day: 1 to 5 is the afternoon, 6 to 11 the morning, 12 noon. */
+const tradersClock = (clock: Clock): number => (clock.twelve && clock.minutes < 360 ? clock.minutes + 720 : clock.minutes)
+
+/** Both ends with no am or pm: on a trader's day, the end in the afternoon or evening after an afternoon start ("from 5:30 to 7"). */
+function tradersRange(a: Clock, b: Clock): [number, number] {
+  const start = tradersClock(a)
+  let end = tradersClock(b)
+  if (end <= start && start >= 720 && end + 720 > start && end + 720 <= DAY_MINUTES) end += 720
+  return [start, end]
 }
 
 /**
@@ -188,7 +213,9 @@ function dayOf(text: string, today: string): { part: DayPart | null; rest: strin
 const CHICAGO_WORDS = /\b(?:ct|cst|cdt|central(?: time)?|chicago(?: time)?)\b/
 /** New York time: said as a zone, or "NY" right after a clock ("10:15 NY"); "the NY open" and "the NY session" are not a clock. */
 const NEW_YORK_WORDS = /\b(?:et|est|edt|eastern(?: time)?|new york time|nyc? time)\b|(?<=\d(?:\s*[ap]m)?\s*)\b(?:nyc?|new york)\b(?!\s+(?:session|open|opening|am|pm|killzone|kz|lunch|high|low))/
-const OTHER_ZONES = /\b(?:pt|pst|pdt|pacific(?: time)?|mt|mst|mdt|mountain time|utc|gmt|bst|cet|london time|uk time|tokyo time|local time|my time)\b/
+const OTHER_ZONES = /\b(?:pst|pdt|pacific(?: time)?|mst|mdt|mountain time|utc|gmt|bst|cet|london time|uk time|tokyo time|local time|my time)\b|(?<=\d(?:[:.]\d\d\s*|\s*[ap]m\s*))\b(?:pt|mt)\b/
+/** A short zone right after the clocks read: "between 9 and 10 mt". */
+const SHORT_ZONE = /^\s*(?:pt|mt)\b/
 const ZONE_HELP = 'I read times on Chicago time (CT), or on New York time when you say ET. Ask again with CT or ET.'
 
 const zoneName = (zone: string): string => (zone === ET ? 'ET' : 'CT')
@@ -234,6 +261,13 @@ function windowLabel(from: number, to: number, zone: string, words?: string): st
   return `${own} (${clockRange(c.minutes, d.minutes)} CT)`
 }
 
+/** "Thu Dec 17 · after 9:30 AM CT": one side of a day, by the word he used. */
+function boundLabel(word: string, at: number, zone: string): string {
+  const a = onClock(at, zone)
+  const own = `${dayName(a.day)} · ${word} ${clockLabel(a.minutes)} ${zoneName(zone)}`
+  return zone === CT ? own : `${own} (${word} ${clockLabel(onClock(at, CT).minutes)} CT)`
+}
+
 // ---------------------------------------------------------------- the window
 
 export function parseTimeWindow(text: string, now: number, zone: string = CT): TimeWindow | WindowRefusal | null {
@@ -260,31 +294,61 @@ export function parseTimeWindow(text: string, now: number, zone: string = CT): T
   let start: number
   let end: number
   let clockWords: string
+  /** His words after the clocks read. */
+  let following = ''
+  /** Which ends are his clocks with no am or pm, so either half of the day: the start, the end. */
+  let loose: [boolean, boolean] = [false, false]
+  /** "after 9:30" or "before 10" on its own: the word, for the label. */
+  let side: string | null = null
   const range = RANGE.exec(words)
   const around = range ? null : AROUND.exec(words)
+  const bounds = range || around ? [] : [...words.matchAll(BOUND)].filter((m) => part || EXPLICIT.test(m[2]!))
   if (range && (range[1] || EXPLICIT.test(range[2]!) || EXPLICIT.test(range[3]!))) {
     const a = readClock(range[2]!)
     const b = readClock(range[3]!)
     if (!a || !b) return null
-    ;[start, end] = shareHalf(a, b)
+    loose = [a.twelve && b.twelve, a.twelve && b.twelve]
+    ;[start, end] = loose[0] ? tradersRange(a, b) : shareHalf(a, b)
     clockWords = range[0].trim()
-  } else if (around && EXPLICIT.test(around[1]!)) {
-    const at = readClock(around[1]!)
+    following = words.slice(range.index + range[0].length)
+  } else if (around && (EXPLICIT.test(around[2]!) || (part && AT_WORD.test(around[1]!)))) {
+    const at = readClock(around[2]!)
     if (!at) return null
-    start = at.minutes - 5
-    end = at.minutes + 6
+    loose = [at.twelve, at.twelve]
+    start = tradersClock(at) - 5
+    end = tradersClock(at) + 6
     clockWords = around[0].trim()
+    following = words.slice(around.index + around[0].length)
+  } else if (bounds.length) {
+    ;[start, end] = part?.span ?? [0, DAY_MINUTES]
+    for (const [, word, raw] of bounds) {
+      const clock = readClock(raw!)
+      if (!clock) return null
+      const from = word === 'after' || word === 'since'
+      if (from) start = tradersClock(clock)
+      else end = tradersClock(clock)
+      loose[from ? 0 : 1] = clock.twelve
+      side = word!.startsWith('til') ? 'until' : word!
+    }
+    if (bounds.length > 1 || part?.span) side = null
+    clockWords = bounds.map((m) => m[0].trim()).join(' ')
+    const last = bounds.at(-1)!
+    following = words.slice(last.index + last[0].length)
   } else if (part) {
+    // A time he named that is no clock ("after the open"): not the whole day.
+    if (BOUND_WORD.test(words)) return { problem: 'Ask for a range, like “between 9:30 and 10:15”.', asked: part.words }
     ;[start, end] = part.span ?? [0, DAY_MINUTES]
     clockWords = ''
   } else return null
 
   const asked = [clockWords, part?.words].filter(Boolean).join(' ').replace(/\s+/g, ' ')
-  if (other || (chicago && newYork)) return { problem: ZONE_HELP, asked }
+  if (other || (chicago && newYork) || SHORT_ZONE.test(following)) return { problem: ZONE_HELP, asked }
   if (start === end) return { problem: `The start and the end are the same time. Ask for a stretch, like “between 9:30 and 10:15”.`, asked }
   if (end < start) {
     // Clearly overnight: an afternoon or evening start and a morning end.
     if (start >= 720 && end < 720) end += DAY_MINUTES
+    else if (loose[1] && end + 720 > start && end + 720 <= DAY_MINUTES)
+      return { problem: `The end (${clockLabel(end)}) comes before the start (${clockLabel(start)}). Say am or pm, like “from ${clockLabel(start).toLowerCase()} to ${clockLabel(end + 720).toLowerCase()}”.`, asked }
     else return { problem: `The end (${clockLabel(end)}) comes before the start (${clockLabel(start)}). Ask with the earlier time first, like “between ${clockLabel(end).replace(/ [AP]M$/, '')} and ${clockLabel(start).replace(/ [AP]M$/, '')}”.`, asked }
   }
   /** The moment `minutes` after the start of a calendar day on the clock (past midnight is the next day's). */
@@ -296,11 +360,24 @@ export function parseTimeWindow(text: string, now: number, zone: string = CT): T
   let day = part?.day ?? today
   // An overnight window with no day named is the latest one that has begun.
   if (!part && end > DAY_MINUTES && moment(day, start) > now) day = addDays(day, -1)
+  // No am or pm: the half of the day he named ("this morning"), else today the latest that has begun.
+  if (loose[0] && start >= 720 && end <= DAY_MINUTES) {
+    const span = part?.span
+    const inSpan = (minutes: number): boolean => !!span && minutes >= span[0] && minutes < span[1]
+    if (span ? !inSpan(start) && inSpan(start - 720) : day === today && moment(day, start) > now && moment(day, start - 720) <= now) {
+      start -= 720
+      if (loose[1]) end -= 720
+    }
+  }
   const from = moment(day, start)
   const to = moment(day, end)
   if (!Number.isFinite(from) || !Number.isFinite(to)) return null
   if (from > now) return { problem: `That hasn’t happened yet: it is ${clockLabel(onClock(now, clockZone).minutes)} ${zoneName(clockZone)} now.`, asked }
   const whole = !clockWords && !part?.span
-  const label = whole ? `${dayName(day)} · all day, ${zoneName(clockZone)}` : windowLabel(from, to, clockZone, clockWords ? undefined : part?.words)
+  const label = whole
+    ? `${dayName(day)} · all day, ${zoneName(clockZone)}`
+    : side
+      ? boundLabel(side, side === 'after' || side === 'since' ? from : to, clockZone)
+      : windowLabel(from, to, clockZone, clockWords ? undefined : part?.words)
   return { from, to, day, zone: clockZone, label, asked }
 }
