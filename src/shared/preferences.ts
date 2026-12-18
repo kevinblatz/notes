@@ -201,6 +201,7 @@ export function mergePreferences(base: Preferences, patch: unknown): Preferences
   else if (typeof p.riskCents === 'number' && Number.isSafeInteger(p.riskCents) && p.riskCents > 0 && p.riskCents <= MAX_RISK_CENTS) next.riskCents = p.riskCents
   if (p.riskUnit === 'points' || p.riskUnit === 'ticks') next.riskUnit = p.riskUnit
   if (typeof p.spellcheck === 'boolean') next.spellcheck = p.spellcheck
+  if (typeof p.autocorrect === 'boolean') next.autocorrect = p.autocorrect
   if (p.spellingWords !== undefined) next.spellingWords = sanitizeUserWords(p.spellingWords)
   if (typeof p.compactCards === 'boolean') next.compactCards = p.compactCards
   if (typeof p.dailyBanner === 'boolean') next.dailyBanner = p.dailyBanner

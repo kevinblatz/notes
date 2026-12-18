@@ -20,7 +20,7 @@ import { compareWhen, headlineOf, queryContext } from '@shared/trades/query'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import { money, r as rText } from '../../src/renderer/src/trades/format'
 import { expect, test } from './fixtures'
-import { copyImageToClipboard, makePng } from './helpers'
+import { copyImageToClipboard, makePng, setAutocorrect } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched, type LaunchOptions } from './launch'
 import { blankEntry, FRIDAY, FRIDAY_MORNING, legOf, logRows, noSidewaysScroll, openTrades, seedJournal, storedConfig, storedLog, storedTrash, wordsEntry, type JournalHandle } from './trades-helpers'
 import { sampleConfig, sampleEntries } from './trades-seed'
@@ -60,6 +60,9 @@ async function withSample(extra: (pictures: string[]) => EntryData[] = () => [],
   const ctx = await launch({ size: SIZE, ...options })
   live.push(ctx)
   dirs.add(ctx.dataDir)
+  // His words are typed in lower case (short nq, the fvg) and checked as stored, so fixing
+  // spelling as it is typed is off here; autocorrect.spec.ts tests it, in the trade box too.
+  await setAutocorrect(ctx.page, false)
   await setNow(ctx.app, FRIDAY_MORNING)
   const pictures = options.pictures ? await seedPictures(ctx.app, options.pictures) : []
   const config = await storedConfig(ctx.app)

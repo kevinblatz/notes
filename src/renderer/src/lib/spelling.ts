@@ -1,8 +1,10 @@
 /**
- * The spelling checker in the window. The word list (about 730 kB) is not part of the startup
- * bundle: it is a separate file of the app's own, loaded the first time a note or the quick
- * note strip opens and read in the browser's idle moments, so typing and transitions are never
- * held up. Until it is in, nothing is underlined. Organize asks for it at once.
+ * The spelling checker in the window. The word lists (the English one, about 730 kB, and the
+ * trading vocabulary) are not part of the startup bundle: they are separate files of the
+ * app's own, loaded the first time a note or the quick note strip opens and read in the
+ * browser's idle moments, so typing and transitions are never held up. Until they are in,
+ * nothing is underlined, and autocorrect fixes only what needs no list (teh, dont, fvg, a lone
+ * i). Organize asks for them at once.
  */
 import { useSyncExternalStore } from 'react'
 import { Dictionary, parseWordListPart } from '@shared/dictionary'
@@ -80,19 +82,21 @@ const STEP = 4000
 
 async function readWordList(): Promise<Dictionary> {
   await idle()
-  const { default: text } = await import('@shared/words/en-US.txt?raw')
+  const lists = await Promise.all([import('@shared/words/en-US.txt?raw'), import('@shared/words/trading-en.txt?raw')])
   const next = new Dictionary()
-  let level = 60
-  let start = 0
-  while (start < text.length) {
-    const deadline = await idle()
-    // At least one step per idle moment, more while the moment lasts.
-    do {
-      const newline = text.indexOf('\n', Math.min(text.length, start + STEP))
-      const end = newline === -1 ? text.length : newline + 1
-      level = parseWordListPart(text.slice(start, end), next, level)
-      start = end
-    } while (start < text.length && deadline.timeRemaining() > 2)
+  for (const { default: text } of lists) {
+    let level = 60
+    let start = 0
+    while (start < text.length) {
+      const deadline = await idle()
+      // At least one step per idle moment, more while the moment lasts.
+      do {
+        const newline = text.indexOf('\n', Math.min(text.length, start + STEP))
+        const end = newline === -1 ? text.length : newline + 1
+        level = parseWordListPart(text.slice(start, end), next, level)
+        start = end
+      } while (start < text.length && deadline.timeRemaining() > 2)
+    }
   }
   return addSpellingExtras(next)
 }

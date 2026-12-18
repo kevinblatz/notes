@@ -250,7 +250,7 @@ export function labelData(label: LabelParts): Record<string, string> {
 /** The label beside a text entry: an empty span the style sheet draws from its data attributes. */
 function labelElement(stamp: EntryStamp): HTMLElement {
   const label = document.createElement('span')
-  label.className = 'entry-time'
+  label.className = 'entry-written'
   label.contentEditable = 'false'
   label.setAttribute('aria-hidden', 'true')
   for (const [name, value] of Object.entries(labelData(stamp))) label.setAttribute(name, value)
@@ -294,7 +294,7 @@ function labelsFor(doc: PMNode, options: EntryTimesOptions): DecorationSet {
       const label: PictureLabel = { entryDay: stamp.day, entryDated: stamp.dated, entryTime: stamp.time, entryFull: stamp.full }
       decorations.push(Decoration.node(pos, pos + node.nodeSize, {}, label))
     } else {
-      decorations.push(Decoration.widget(pos + 1, () => labelElement(stamp), { side: -1, ignoreSelection: true, key: `entry-time ${stamp.words} ${stamp.full}` }))
+      decorations.push(Decoration.widget(pos + 1, () => labelElement(stamp), { side: -1, ignoreSelection: true, key: `entry-written ${stamp.words} ${stamp.full}` }))
     }
   })
   return DecorationSet.create(doc, decorations)
@@ -314,7 +314,7 @@ function labelsPlugin(options: EntryTimesOptions): Plugin<DecorationSet> {
         // hovering it gives the moment; a click on it puts the caret at the end of that line, where
         // a click beside the words would. A picture's own time is part of the picture.
         mousedown: (view, event) => {
-          const label = event.target instanceof Element ? event.target.closest('.entry-time') : null
+          const label = event.target instanceof Element ? event.target.closest('.entry-written') : null
           const line = label?.parentElement
           if (!label || !line || label.closest('.image-node') || event.button !== 0) return false
           const time = label.getBoundingClientRect()

@@ -62,7 +62,7 @@ export function ImageNodeView({ node, updateAttributes, selected, editor, getPos
       data-drawing={drawing === null ? undefined : ''}
     >
       <div className="image-frame">
-        {written && !missing ? <span className="entry-time" contentEditable={false} aria-hidden="true" title={written.full} {...labelData(written)} /> : null}
+        {written && !missing ? <span className="entry-written" contentEditable={false} aria-hidden="true" title={written.full} {...labelData(written)} /> : null}
         {missing ? (
           <div className="image-missing">Image file missing</div>
         ) : (

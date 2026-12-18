@@ -306,11 +306,17 @@ note, its title, image captions, tags and the quick note strip). Never underline
 - ICT and trading terms: NWOG, NDOG, FVG, IFVG, BISI, SIBI, BPR, OB, BB, MB, RB, VI, OTE, SMT, MSS,
   BOS, CHoCH, CISD, CE, MT, POI, PD array, IDM, ITH/ITL, STH/STL, LTH/LTL, SFP, LV, RDRB, IB, DR/IDR,
   RTO, MSB, IOFED, LOKZ/NYKZ, ORG, PDH, PDL, PWH, PWL, PDA, EQH, EQL, ERL, IRL, DOL, HTF, LTF, SSL,
-  BSL, ADR, AMD, PO3, CBDR, IPDA, MMXM, MMBM, MMSM, SB, KZ, FOMC, CPI, NFP, PPI, VWAP, RTH, ETH, DXY,
-  SPX, ES, NQ, MES, MNQ, YM, RTY and more, with their plurals and possessives (FVGs, IFVG's), and
-  words like killzone, Judas swing, turtle soup, unicorn, silver bullet, displacement, rebalance,
-  premarket, backtest, journaling, fakeout, rangebound; platforms and prop firms (TradingView,
-  Tradovate, NinjaTrader, Topstep, Rithmic, Bookmap).
+  BSL, ADR, AMD, PO3, CBDR, IPDA, MMXM, MMBM, MMSM, SB, KZ, FOMC, CPI, NFP, PPI, VWAP, aVWAP, RTH,
+  ETH, DXY, SPX, VIX, VVIX, CVD, TPO, VPOC, nPOC, VAL, DOM, IV, DTE, 0DTE, OPEX, GEX, ES, NQ, MES,
+  MNQ, YM, RTY and more, with their plurals and possessives (FVGs, IFVG's); platforms and prop
+  firms (TradingView, Tradovate, NinjaTrader, Topstep, Rithmic, Bookmap, Quantower).
+- Thousands of plain trading words: killzone, Judas swing, turtle soup, unicorn, silver bullet,
+  displacement, rebalance, premarket, backtest, journaling, fakeout, rangebound, gapped, wicky,
+  trendline, runup, meltup, doji, harami, marubozu, bollinger, keltner, ichimoku, heikin ashi,
+  contango, backwardation, vanna, emini, absorption, iceberg, hodl, btfd, bagholder, and the
+  joined forms traders type (orderblock, silverbullet, turtlesoup, stophunt, gapfill, gapup,
+  scalein, priceaction, takeprofit, stoploss, propfirm, papertrade, afterhours).
+- A hyphenated word that is one word without its hyphens: intra-day, pre-market, e-mini.
 - Trader's and texting shorthand, left exactly as typed: acct, avg, max, vol, prev, liq, cont, mkt,
   pos, qty, approx, sec, vid, lon, ldn, eod, eval, r:r, lol, tho, tbh, ngl, rn, bro, rekt and more.
 - Correct British spellings (colour, behaviour, realised, analysed, centre, travelled, grey).
@@ -322,25 +328,51 @@ note, its title, image captions, tags and the quick note strip). Never underline
 
 | Do this | To |
 | --- | --- |
-| Right-click an underlined word | See up to four suggestions at the top of the menu. Click one to replace the word (one **Ctrl + Z** puts it back). **Add to dictionary** means the word is never underlined or changed again. |
+| Right-click an underlined word | See up to four suggestions at the top of the menu, also for a badly misspelled word (opertunaty → opportunity) and two words run together (atleast → at least). Click one to replace the word (one **Ctrl + Z** puts it back). **Add to dictionary** means the word is never underlined or changed again. |
+| **Backspace** or **Ctrl + Z** right after a word was fixed as you typed | Put back what you typed (the space or comma stays). Once you keep it (type on, leave it, or Organize), the word goes into your dictionary, so it is never changed again; delete it instead (Backspace held down) and nothing is added. **Ctrl + Backspace** right after a fix deletes the word, as it does any other. |
 | **Organize** (the wand beside Draw in the bar under the note), or **Ctrl + Shift + O** | Fix the whole note in one go, and regroup thoughts that strayed. The shortcut also works while the formatting bar is folded away. A message says what was done (*Organized: 25 fixes, 1 thought regrouped*, *Fixed 6 words*, or *Already tidy*); the words that changed glow for a moment. |
 | **Ctrl + Z** right after, or *Undo* in the message | Put the note back exactly as it was, title included. **Ctrl + Y** does it again. |
-| Settings (**Ctrl + ,**) → *Spelling* | Switch the underlines off or on, and see or remove the words you added. |
+| Settings (**Ctrl + ,**) → *Spelling* | Switch the underlines off or on, switch *Fix spelling as I type* off or on, and see or remove the words you added. |
+
+**Fixing as you type** (on unless you switch it off). When you finish a word with a space, a
+comma, ; ! ? a closing bracket or quote, or Enter, and the checker is sure, the word is fixed at
+once and glows for a moment: teh → the, dont → don't, a lone i → I, london → London, fvg → FVG,
+displacment → displacement, opertunaty → opportunity. After a full stop or a colon the word is
+fixed at the next space or Enter, once the whole of it is there, so web addresses
+(tradingview.com) and i.e. stay as typed. Sure means: a known slip, contraction or shorthand
+(the same ones Organize fixes, below); the usual capitals of a known word or trading term; or a
+misspelling of five letters or more that is clearly one word: the same first letter, closer
+than any other word, not the word with another ending and not made of known words, and only
+ever into an everyday word or a core trading word, never a rarer word, a place or a word you
+kept, because a word the list lacks is as often a name as a slip (tyler stays tyler, not tiler).
+At the start of a sentence, where a name has its capital too, a misspelling is only fixed into
+a core trading word (Displacment → Displacement; Tyler stays). Never changed as you type: the
+trading words above (a code only gets its capitals), the words in your dictionary, a code that
+is also a word (am, es, ob, val: the rest of the sentence is not typed yet), a capitalised name
+in the middle of a sentence, ALL-CAPS words of up to six letters, words with digits, and text in
+a link or in code. It works in notes, the note title, picture captions, the quick note strip
+and the trade boxes, never in the tag field or Find. Until the word list has loaded, only what
+needs no list is fixed (teh, dont, fvg, a lone i).
 
 What Organize does, all on your computer (it is a set of fixed rules, not an AI service). It is
 deliberately light: your note keeps its wording and its shape, it is only fixed and, where a
 thought wandered off and came back, put back together.
 
 1. **Fixes words** it is sure about, in the text and in picture captions: displacment →
-   displacement, imapatient → impatient, tommorow → tomorrow; dont → don't, im → I'm, thats →
+   displacement, imapatient → impatient, tommorow → tomorrow; a word badly misspelled but
+   looking and sounding like one everyday or core trading word only (opertunaty →
+   opportunity; never a name into a place or a rare word: brittany and madeleine stay), and a
+   wrong ending (opportunitys → opportunities); dont → don't, im → I'm, thats →
    that's, a lone i → I; day and month names (friday → Friday, november → November; *may*,
    *march*, *wed*, *sat* and *sun* only as dates: "may 5th" → "May 5th", "in march" → "in
    March", never "the trade I'm in may run"); trading terms in their usual form (fvg → FVG, ifvgs → IFVGs, nwog → NWOG,
    choch → CHoCH, ce → CE, asia → Asia, +2r → +2R); a few shorthands (bc and b/c → because, w/ →
    with, w/o → without, tmrw → tomorrow, b4 → before). A short code that is also a word (am, es,
    ob, org, mt ...) is only written as a term in a sentence about the market: "ny am killzone"
-   becomes "NY AM killzone", "I am late" stays. A word of four letters or fewer is only changed
-   when two letters were swapped (lnog → long), and a word made of known parts (backtest,
+   becomes "NY AM killzone", "I am late" stays; one that is also a name or a title (Val, Dom,
+   Dr, Mt) stays as typed when it is capitalised in the middle of a sentence ("Val said"). A
+   word of four letters or fewer is only changed when two letters were swapped (lnog → long),
+   and a word made of known parts (backtest,
    rewatched, journaling) is kept, so shorthand like avg, vol or eval is never turned into
    another word. A word it is not sure about stays as you typed it, still underlined. Bold,
    links, highlights and colours are kept.
@@ -385,9 +417,9 @@ that is only a label (*Lessons:*) together with the lines under it, up to the ne
 A stray is only moved between these, and never past a paragraph that starts a new day
 (*Tuesday ...*, *Nov 25 ...*). Organizing an organized note changes nothing.
 
-The word list (about 77,000 English words) loads in the background the first time a note opens;
-until it is in, nothing is underlined. Chromium's own spelling checker is switched off, so it
-never underlines trading terms and never downloads dictionaries.
+The word lists (about 77,000 English words and 3,000 trading words) load in the background the
+first time a note opens; until they are in, nothing is underlined. Chromium's own spelling
+checker is switched off, so it never underlines trading terms and never downloads dictionaries.
 
 **Arranging**
 
@@ -897,7 +929,7 @@ Every push builds the app on a real Windows machine and runs three things there
 | Check | What it covers |
 | --- | --- |
 | Unit tests | Layout rules (no note is ever lost or overwritten), storage, stale-save rejection, Trash, backup round trip and import validation, search, window placement on made-up monitor arrangements, the spelling checker and autocorrect, and Organize (with a property test over 300 generated notes: no word or picture lost or duplicated, the same words between the same pictures, pictures kept in their order, and organizing twice gives the same note as once). The update's safety copy, on made-up profiles written the way Q 0.8.1 and 0.6.1 leave them: what it holds, byte for byte, with its manifest; every note, journal entry, setting row and Q store unchanged afterwards; the 3 kept, a copy made again for the same update never pushing out its first one, in the order they were made whatever the clock said; a folder over the size limit; a copy that cannot be made, and one a kill cut short; a full disk; a version record that cannot be written; an older version that ran in between, however this one last ended; a restore, its undo, one cut short by a crash, one stopped halfway by a file another program holds (nothing opens until a start has put it back), and one whose tidying is put off; a restore asked for before 0.8.1 ran, not done after it; Q's key file and video links readable by him alone in the copy and after a restore; and trades told to Q kept said only through a run of 0.8.1. |
-| Desktop tests | The real app driven through the acceptance checks: writing and autosave, screenshots by paste, drop and file picker, formatting surviving a restart, rearranging, narrow and wide layouts, pins, search, Trash, backup and import, docking, hide and show, drafts surviving hide, quit and a crash, a failed save, an unavailable shortcut, a window left off screen, spelling underlines and suggestions, Organize and its undo (also on a session log and a 2,000-word dump), performance with 300 notes and 80 screenshots, the daily banner (up at 8:30 AM Chicago and not before, across the top of the screen, never focused, closed by its X only and then done for the day, back after a late start and the next morning, the Settings switch), and the update to 0.9.0 (a profile written the way Q 0.8.1 and 0.6.1 leave it, Chromium's own Local Storage and IndexedDB included, started in this version: the copy made before anything writes, every note, trade, Q memory and decision there, no OpenAI use, and Restore from Settings). |
+| Desktop tests | The real app driven through the acceptance checks: writing and autosave, screenshots by paste, drop and file picker, formatting surviving a restart, rearranging, narrow and wide layouts, pins, search, Trash, backup and import, docking, hide and show, drafts surviving hide, quit and a crash, a failed save, an unavailable shortcut, a window left off screen, spelling underlines and suggestions, fixing spelling as you type (its undo by Backspace or Ctrl + Z, and its Settings switch), Organize and its undo (also on a session log and a 2,000-word dump), performance with 300 notes and 80 screenshots, the daily banner (up at 8:30 AM Chicago and not before, across the top of the screen, never focused, closed by its X only and then done for the day, back after a late start and the next morning, the Settings switch), and the update to 0.9.0 (a profile written the way Q 0.8.1 and 0.6.1 leave it, Chromium's own Local Storage and IndexedDB included, started in this version: the copy made before anything writes, every note, trade, Q memory and decision there, no OpenAI use, and Restore from Settings). |
 | Native window check | `scripts/windows-native-check.ps1`, with real mouse and keyboard input against a real Chrome window: the notes are always-on-top and stay put; every click on Chrome gives Chrome the keyboard; the notes never take focus back; typing lands in Chrome; the notes stay above a maximized and a fullscreen Chrome; the global shortcut hides and shows the one window, and hiding gives the keyboard back to Chrome; a second launch does not open a second window; Alt+F4 hides to the tray and gives Chrome the keyboard; the tray icon exists; the trading hotkeys with real key presses (quick note and risk calculator give the keyboard back to Chrome, also from hidden notes; snapshot and see-through never take it; what was typed is in today's log; the snapshot takes the Chrome window and keeps only its page: the stored picture is shorter than the window by at least the tab strip and toolbar, and its top corners are the page's colour). It also lists Chrome's child windows, to show where Chrome keeps the page. The daily banner is put up and checked the same way: across the top of the work area, above the notes also after they come forward, not able to take the keyboard when it appears or when it is clicked, and closed by a real click on its X. |
 
 Not verified by automation, so worth a look on your own machine:
@@ -1015,7 +1047,7 @@ Layout of the source:
 | Path | Role |
 | --- | --- |
 | `src/shared/` | Pure logic used everywhere: data model, board layout rules, click and drag targeting, content sanitising, search, window placement, the spelling checker (`spelling.ts`, `dictionary.ts`, `tradingTerms.ts`, `wordFixes.ts`, `autocorrect.ts`) and Organize (`organize.ts`). |
-| `src/shared/words/` | The spelling word list, generated by `scripts/make-wordlist.mjs` (see *Credits*). |
+| `src/shared/words/` | The spelling word lists: the English one (`en-US.txt`), generated by `scripts/make-wordlist.mjs` (see *Credits*), and the trading vocabulary (`trading-en.txt`). |
 | `src/main/` | Electron main process: the window, tray, global shortcut, startup entry, IPC handlers. |
 | `src/main/store/` | Persistence: SQLite (Electron's built-in `node:sqlite`), managed image files, backup and import. No Electron imports, so it is unit-tested directly. |
 | `src/preload/` | The only bridge to the window (`window.tn`). The page has no Node or file access. |
@@ -1042,4 +1074,5 @@ and its contributors, as packaged in [wordlist-english](https://github.com/jacks
 1.2.1 by Jackson Ray Hamilton (MIT): levels 10 to 60 of its English and American lists, in
 `src/shared/words/en-US.txt`, generated with `scripts/make-wordlist.mjs`. SCOWL's copyright and
 permission notices, and wordlist-english's licence, are in `resources/licenses/wordlist-english.txt`,
-which ships with the app.
+which ships with the app. The trading vocabulary (`src/shared/words/trading-en.txt`) was compiled
+for Trading Notes; it is not taken from a published list.

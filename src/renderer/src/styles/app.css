@@ -1173,7 +1173,7 @@ kbd {
  * attributes, so the note's text never holds it; hovering it gives the moment to the second. A
  * picture's sits beside its top edge.
  */
-.entry-time {
+.entry-written {
   position: absolute;
   right: calc(100% + 14px);
   width: max-content;
@@ -1183,48 +1183,48 @@ kbd {
   cursor: var(--cursor-arrow);
   transition: color 120ms var(--ease);
 }
-.entry-time:hover {
+.entry-written:hover {
   color: var(--ink-soft);
 }
-.entry-time::before,
-.entry-time::after {
+.entry-written::before,
+.entry-written::after {
   display: inline-block;
   font: 450 10.5px/1 var(--font-sans);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.01em;
   white-space: nowrap;
 }
-.entry-time[data-day]::before {
+.entry-written[data-day]::before {
   content: attr(data-day);
   position: absolute;
   right: 0;
   bottom: calc(100% - 11px);
   font-size: 9.5px;
 }
-.entry-time::after {
+.entry-written::after {
   content: attr(data-time);
 }
-.image-frame > .entry-time {
+.image-frame > .entry-written {
   top: 0;
   line-height: 1.55;
 }
 /* Too little margin beside the text: the time sits at the end of the entry's first line instead; a click on it goes to the end of that line (entryTimes.ts). */
 @media (max-width: 939px) {
-  .entry-time {
+  .entry-written {
     position: static;
     float: right;
     margin-left: 12px;
   }
-  .entry-time[data-day]::before {
+  .entry-written[data-day]::before {
     position: static;
     margin-right: 0.3em;
     font-size: 10.5px;
   }
-  .entry-time[data-dated]::before {
+  .entry-written[data-dated]::before {
     content: attr(data-day) ',';
   }
   /* A picture's, on its corner. */
-  .image-frame > .entry-time {
+  .image-frame > .entry-written {
     position: absolute;
     top: auto;
     right: auto;

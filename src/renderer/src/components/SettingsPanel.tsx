@@ -43,9 +43,10 @@ function OpacitySettings() {
   )
 }
 
-/** The underline switch and the words added with "Add to dictionary". */
+/** The underline and autocorrect switches, and the words added with "Add to dictionary". */
 function SpellingSettings() {
   const on = useStore((s) => s.prefs.spellcheck)
+  const fixing = useStore((s) => s.prefs.autocorrect)
   const words = useStore((s) => s.prefs.spellingWords)
   const sorted = [...words].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
   return (
@@ -57,10 +58,17 @@ function SpellingSettings() {
         </div>
         <Switch label="Underline misspelled words" checked={on} onChange={(next) => void updatePreferences({ spellcheck: next })} />
       </div>
+      <div className="setting-row">
+        <div>
+          <div className="setting-label">Fix spelling as I type</div>
+          <div className="setting-help">Only when it is sure (teh → the, dont → don’t, fvg → FVG). Backspace right after keeps what you typed and adds it to your dictionary.</div>
+        </div>
+        <Switch label="Fix spelling as I type" checked={fixing} onChange={(next) => void updatePreferences({ autocorrect: next })} />
+      </div>
       <div className="setting-block">
         <div className="setting-label">Your dictionary</div>
         <div className="setting-help">
-          {words.length === 0 ? 'Empty. Right-click an underlined word and choose Add to dictionary: it is never underlined or changed again.' : 'Never underlined or changed by Organize.'}
+          {words.length === 0 ? 'Empty. Right-click an underlined word and choose Add to dictionary: it is never underlined or changed again.' : 'Never underlined, and never changed by Organize or as you type.'}
         </div>
         {words.length > 0 ? (
           <ul className="word-list" aria-label="Your dictionary">

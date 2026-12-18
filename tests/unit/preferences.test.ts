@@ -298,6 +298,16 @@ describe('spelling preferences', () => {
     expect(loadPreferences({ theme: 'paper' })).toMatchObject({ theme: 'paper', spellcheck: true, spellingWords: [] })
   })
 
+  it('fix spelling as it is typed, unless switched off; a row from before this version gets it on', () => {
+    expect(DEFAULT_PREFERENCES.autocorrect).toBe(true)
+    expect(loadPreferences({ theme: 'paper', spellcheck: false })).toMatchObject({ autocorrect: true, spellcheck: false })
+    const off = mergePreferences(DEFAULT_PREFERENCES, { autocorrect: false })
+    expect(off.autocorrect).toBe(false)
+    for (const bad of ['no', 0, null, {}]) expect(mergePreferences(off, { autocorrect: bad }).autocorrect).toBe(false)
+    expect(mergePreferences(off, { spellcheck: true }).autocorrect).toBe(false)
+    expect(mergePreferences(off, { autocorrect: true }).autocorrect).toBe(true)
+  })
+
   it('cap the dictionary', () => {
     const many = Array.from({ length: MAX_USER_WORDS + 20 }, (_, i) => `word${String.fromCharCode(97 + (i % 26))}${i}`)
     expect(mergePreferences(DEFAULT_PREFERENCES, { spellingWords: many }).spellingWords).toHaveLength(MAX_USER_WORDS)
