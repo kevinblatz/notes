@@ -14,6 +14,7 @@ import { findLesson } from './learn/catalog'
 import { isSpeechEnabled, speak, stopSpeaking } from './voice/VoicePicker'
 import { addLine, patch, q, relevant, remember, type Lane, type Line } from './memory'
 import { readsAsked, timelineAsked } from './notes/ask'
+import { NOTES_AROUND_HEADER } from './notes/around'
 import { asksBrief, personalStats } from './lanes'
 
 export function intent(text: string, lane: Lane) {
@@ -22,6 +23,8 @@ export function intent(text: string, lane: Lane) {
   if (held?.lane === 'ask' && lane === 'ask' && held.draft === text) return { lane, body: text.trim() }
   if (
     lane === 'followup' &&
+    // His notes around the trade, put in the draft by "Add context with Q", are words for the trade, whatever they end with.
+    !text.trimStart().startsWith(NOTES_AROUND_HEADER) &&
     (/^(explain|describe|analy[sz]e|review|what|when|how|can|did|have|show|compare|why|where|teach|do|does|is|should|could|would)\b/i.test(
       text.trim()
     ) ||
@@ -217,7 +220,7 @@ export async function send(spoken?: { lane: 'log' | 'ask' | 'followup'; body: st
         patch({ warning: 'Open the saved trade again before reviewing it.' })
         return
       }
-      // A check-in is local. Never include it in the model conversation.
+      // A check-in he saved before Q stopped asking stays readable. It is local: never in the model conversation.
       let check = ''
       try {
         const { readCheckins, tradeKey, checkinText } = await import('./behavior/checkins')
@@ -226,9 +229,12 @@ export async function send(spoken?: { lane: 'log' | 'ask' | 'followup'; body: st
       } catch {
         check = 'Couldn’t read the local check-in.'
       }
+      // His notes around the trade (q on only), counted: their words are in his message, with their times.
+      const [{ notesAroundTrade }, { placeCounts }, { getTrades }] = await Promise.all([import('./notes/collect'), import('./notes/around'), import('../trades/store')])
+      const around = placeCounts(notesAroundTrade(trade.data, getTrades().config))
       addLine('You', question, { source: 'Trade review' })
       patch({ review: undefined, draft: '', images: [], flow: '', lane: 'ask', pendingVoice: undefined })
-      reply([answer, check && 'Trade check-in · ' + check].filter(Boolean).join('\n\n'), { source: 'Journal', entry: trade.id })
+      reply([answer, check && 'Earlier check-in · ' + check, around && 'Your notes around this trade · ' + around].filter(Boolean).join('\n\n'), { source: 'Journal', entry: trade.id })
       return
     }
     // His notes: what happened in a window, or earlier reads like this one. Built here, never by a model.
@@ -277,6 +283,11 @@ export async function send(spoken?: { lane: 'log' | 'ask' | 'followup'; body: st
     const status = await getStatus()
     if (spoken && status.provider === 'openai') {
       patch({ lane: 'ask', warning: 'Review your words before sending this question to OpenAI.' })
+      return
+    }
+    // His notes around a trade, put in a draft for him (review.ts), never go to a cloud model.
+    if (status.provider === 'openai' && question.includes(NOTES_AROUND_HEADER)) {
+      patch({ lane: 'ask', warning: 'Your notes around this trade stay on this PC. Take them out of the message, or choose Built-in or Ollama, to send it.' })
       return
     }
     const lesson = findLesson(question) ?? (/review my|learn from this trade/i.test(question) ? findLesson(ev.answer) : undefined)

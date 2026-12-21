@@ -11,7 +11,9 @@ const state = vi.hoisted(() => ({
   lines: [],
   prefs: {},
   reply: '',
-  error: ''
+  error: '',
+  /** What reached a model, if anything did. */
+  asked: [] as string[]
 }))
 vi.mock('../../src/renderer/src/q/memory', () => ({
   q: () => state,
@@ -31,7 +33,13 @@ vi.mock('../../src/renderer/src/q/capture/log', () => ({}))
 vi.mock('../../src/renderer/src/state/store', () => ({}))
 vi.mock('../../src/renderer/src/news/useBias', () => ({}))
 vi.mock('../../src/renderer/src/trades/actions', () => ({ ensureJournalLoaded: async () => {} }))
-vi.mock('../../src/renderer/src/q/QProvider', () => ({ getStatus: async () => ({ provider: state.provider }) }))
+vi.mock('../../src/renderer/src/q/QProvider', () => ({
+  getStatus: async () => ({ provider: state.provider, model: state.provider }),
+  ask: async (question: string) => {
+    state.asked.push(question)
+    return { text: 'From the model.', annotations: [] }
+  }
+}))
 const { intent, send } = await vi.importActual<{
   intent: (text: string, lane: string) => { lane: string; body: string }
   send: () => Promise<void>
@@ -73,6 +81,7 @@ for (const [symbol, day] of [
 journal.rows.sort((a, b) => b.day.localeCompare(a.day) || b.minute! - a.minute!)
 beforeEach(() => {
   state.provider = 'off'
+  state.asked = []
 })
 it('keeps local stats out of a configured cloud provider when sharing is disabled', async () => {
   state.provider = 'openai'
@@ -133,4 +142,29 @@ it('keeps Chicago entry-time questions local and uses only their matching trades
   const absent = await query('How did my MNQ longs after a sweep perform before 10 AM Chicago time?')
   expect(absent).toContain('didn’t find')
   expect(absent).not.toContain('$')
+})
+
+it('his notes around a trade, put in a draft for him, never go to a cloud model; a model on this PC may read them', async () => {
+  const { NOTES_AROUND_HEADER } = await import('../../src/renderer/src/q/notes/around')
+  // As he may leave it after editing the draft: the block with no clock left in it.
+  const draft = 'Anything to work on in this setup?\n' + NOTES_AROUND_HEADER + '\nbefore entry: drew the range from the overnight high to the London low'
+  state.provider = 'openai'
+  state.draft = draft
+  state.reply = state.error = ''
+  await send()
+  expect(state.asked).toEqual([])
+  expect(state.error).toContain('Your notes around this trade stay on this PC')
+  state.provider = 'ollama'
+  state.draft = draft
+  state.reply = state.error = ''
+  await send()
+  expect(state.error).toBe('')
+  expect(state.asked).toHaveLength(1)
+  expect(state.reply).toBe('From the model.')
+})
+it('a follow-up that starts with his notes around the trade stays words for the trade, even when a line of them ends with a question', async () => {
+  const { NOTES_AROUND_HEADER } = await import('../../src/renderer/src/q/notes/around')
+  const block = NOTES_AROUND_HEADER + '\n9:44 AM CT, in the trade: Holding, stop below the low. Is this the top?'
+  expect(intent(block, 'followup')).toEqual({ lane: 'followup', body: block })
+  expect(intent('Is this the top?', 'followup').lane).toBe('ask')
 })

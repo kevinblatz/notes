@@ -1,6 +1,7 @@
 import { CT } from '@shared/bias/clock'
 import { entryClock } from './time'
 import { addDays, periodRange, tradingDayAt } from '@shared/trades/time'
+import { planOf } from '@shared/trades/math'
 import { isLive } from '@shared/trades/query'
 import type { Entry, JournalConfig } from '@shared/trades/types'
 import {
@@ -14,7 +15,8 @@ import {
   type Observation,
   type Range
 } from '../insights/model'
-import { dayKey, tradeKey, type Checkins } from './checkins'
+import { dayFacts, dayRecordsOf, saysExitOnPlan, saysStopped } from './calendar'
+import { dayKey, tradeKey, type Checkins, type TradeNote } from './checkins'
 import { pathAfter, type Bars, type Coverage, type Horizon, type PathRead, type Side } from './path'
 import { MINUTE_MS, receiptOf, writtenBefore } from '../research/decisions'
 import { enough, enoughGroup, notYet, rate } from '../sample'
@@ -42,9 +44,18 @@ export interface Scope {
   basis?: Basis
   setup?: string
 }
+/**
+ * What Behavior reads. The calendar in Trades is the source: `entries` holds every trade with its
+ * states, mistakes, rules and words, and `days` every day's page (the plan before the open, About
+ * the day), by its day, as the journal store keeps them. `notes` are the check-ins he saved in Q
+ * before Q stopped asking: read only, they fill in only what the calendar leaves unsaid for that
+ * trade or day.
+ */
 export interface Inputs {
   journal: Journal
   entries: readonly Entry[]
+  /** The day pages by their day (trades/store.ts `days`). */
+  days?: Readonly<Record<string, Entry>>
   config: JournalConfig
   notes: Checkins
   moments: readonly MomentHint[]
@@ -73,6 +84,8 @@ export type Decision = {
   stopped: boolean
   exitAtStop: boolean
   timing?: 'early' | 'on plan' | 'late'
+  /** How the exit went: from the trade's page (mistakes, words), else from an earlier check-in. */
+  exit?: TradeNote['exit']
   confidence?: number
   confidenceFrom?: 'check-in' | 'words'
   sleep?: number
@@ -122,6 +135,8 @@ function validSize(row: Observation, entry: Entry) {
 function sample(input: Inputs, horizon: Horizon) {
   const { entries, config, journal: j, notes, moments, data, now } = input
   const index = new Map(entries.filter((e) => isLive(e) && e.data.kind === 'trade').map((e) => [e.id, e]))
+  const days = dayRecordsOf(entries, input.days)
+  const trackRules = config.profile.trackRules === true
   const linked = new Map<string, MomentHint[]>()
   const passes: Decision[] = []
   // Passes left out because nothing shows they were said at the moment (see below), kept so the
@@ -208,9 +223,12 @@ function sample(input: Inputs, horizon: Horizon) {
   for (const row of j.rows) {
     const entry = index.get(row.id)
     if (!entry || entry.data.missed) continue
-    const d = entry.data,
-      checkin = notes.trades[tradeKey(entry)]
-    const day = notes.days[dayKey(CT, row.day)]
+    const d = entry.data
+    // The trade's page and its day's page say first. A check-in he saved in Q before fills in only
+    // what they leave unsaid: it is his answer, never asked again, never deleted (Editor.tsx).
+    const checkin = notes.trades[tradeKey(entry)]
+    const earlierDay = notes.days[dayKey(CT, row.day)]
+    const day = dayFacts(days.get(d.day), config)
     const direction = d.origins.direction?.from === 'default' ? undefined : (d.direction ?? undefined)
     const path = direction ? pathAfter(data, row.symbol, row.start, direction, horizon, now) : undefined
     // Only a directly linked idea stated before the execution can evidence an ex-ante view.
@@ -264,36 +282,37 @@ function sample(input: Inputs, horizon: Horizon) {
         ? exitText
         : ''
     const exitMood = /\b(?:i (?:was |got |felt |am )?|i['’]m |feeling )(?:nervous|anxious|scared|fearful)\b/i.test(explicit)
-    const mood = [
-      ...new Set(
-        [exitMood ? 'Anxious' : '', ...states.map((s) => stateNames.get(s.id)), day?.feeling, checkin?.feeling].filter(
-          (v): v is string => !!v
-        )
-      )
-    ]
+    // How he felt: the trade's own states (and an exit he said nervously), else an earlier check-in;
+    // how he went into the day: the feelings of the day's plan before the open, else an earlier day check-in.
+    const felt = [exitMood ? 'Anxious' : '', ...states.map((s) => stateNames.get(s.id))].filter((v): v is string => !!v)
+    const feelings = felt.length ? felt : checkin?.feeling ? [checkin.feeling] : []
+    const dayFeelings = day.feelings.length ? day.feelings : earlierDay?.feeling ? [earlierDay.feeling] : []
+    const mood = [...new Set([...feelings, ...dayFeelings])]
     const nervous =
       states.some((s) => s.id === 'anxious' || s.id === 'fearful') ||
       exitMood ||
-      checkin?.feeling === 'Anxious' ||
-      checkin?.feeling === 'Fearful'
-    const revenge = checkin?.revenge ? checkin.revenge === 'yes' : errors.has('revenge')
-    const earlyExit = checkin?.exit
-      ? checkin.exit === 'cut early'
-      : errors.has('cut-early') ||
-        /\b(?:cut (?:it |my winner )?|closed |exited |took (?:profit|profits) )(?:too )?early\b/i.test(explicit)
-    const stopped = checkin?.exit
-      ? checkin.exit === 'stopped'
-      : /\b(?:i (?:got |was )?stopped out|my stop (?:got |was )?hit)\b/i.test(explicit)
+      (!felt.length && (checkin?.feeling === 'Anxious' || checkin?.feeling === 'Fearful'))
+    const revenge = errors.has('revenge') || checkin?.revenge === 'yes'
+    // The exit: Cut winner early (his tag or his words at the exit), stopped out, or to plan in his words.
+    const cut = errors.has('cut-early') || /\b(?:cut (?:it |my winner )?|closed |exited |took (?:profit|profits) )(?:too )?early\b/i.test(explicit)
+    const stoppedOut = /\b(?:i (?:got |was )?stopped out|my stop (?:got |was )?hit)\b/i.test(explicit) || saysStopped(d.rawText)
+    const toPlan = !cut && !stoppedOut && saysExitOnPlan(d.rawText)
+    const exit: TradeNote['exit'] = cut ? 'cut early' : stoppedOut ? 'stopped' : toPlan ? 'on plan' : checkin?.exit
+    const earlyExit = exit === 'cut early'
+    const stopped = exit === 'stopped'
     const exitAtStop =
-      !checkin?.exit &&
-      !stopped &&
+      !exit &&
       d.stopPrice !== null &&
       d.stopPrice === d.exitPrice &&
       d.origins.stopPrice?.from !== 'default' &&
       d.origins.exitPrice?.from !== 'default'
-    const timing =
-      checkin?.timing ??
-      (errors.has('early-entry') !== errors.has('late-entry') ? (errors.has('early-entry') ? 'early' : 'late') : undefined)
+    // The entry: Entered early or late (his tags); on plan when every rule he marked was followed
+    // (only with Track my rules on) and neither is tagged.
+    const early = errors.has('early-entry'),
+      late = errors.has('late-entry')
+    const followed = trackRules && planOf(d).status === 'followed'
+    const timing: Decision['timing'] =
+      early !== late ? (early ? 'early' : 'late') : !early && !late ? (followed ? 'on plan' : checkin?.timing) : undefined
     const opening =
       linked
         .get(row.id)
@@ -307,11 +326,12 @@ function sample(input: Inputs, horizon: Horizon) {
             (row.end === null || m.at < row.end)
         ) ?? []
     const openingScore = opening.length === 1 ? ratingOf(opening[0]!.text) : undefined
-    const confidence = checkin?.confidence ?? openingScore ?? ratingOf(idea?.text ?? '') ?? ratingOf(d.rawText)
+    const said = openingScore ?? ratingOf(idea?.text ?? '') ?? ratingOf(d.rawText)
+    const confidence = said ?? checkin?.confidence
     const flags = [
       earlyExit ? 'Cut early' : '',
       revenge ? 'Revenge' : checkin?.revenge === 'no' ? 'No revenge' : '',
-      stopped ? 'Stopped' : exitAtStop ? 'Exit at stop' : checkin?.exit && !earlyExit ? 'Exit ' + checkin.exit : '',
+      stopped ? 'Stopped' : exitAtStop ? 'Exit at stop' : exit && !earlyExit ? 'Exit ' + exit : '',
       timing ? 'Entry ' + timing : '',
       confidence ? 'Confidence ' + confidence + '/5' : ''
     ].filter(Boolean)
@@ -335,9 +355,10 @@ function sample(input: Inputs, horizon: Horizon) {
       stopped,
       exitAtStop,
       timing,
+      exit,
       confidence,
-      confidenceFrom: checkin?.confidence ? 'check-in' : confidence ? 'words' : undefined,
-      sleep: day?.sleep,
+      confidenceFrom: said !== undefined ? 'words' : confidence ? 'check-in' : undefined,
+      sleep: day.sleep ?? earlierDay?.sleep,
       flags,
       size: validSize(row, entry),
       after: after && typeof after === 'object' ? after : undefined
@@ -421,10 +442,15 @@ function sequences(all: Decision[], input: Inputs, basis: Basis) {
     afterWin = new Set<string>()
   let greenStreak = 0,
     priorGood = false
-  const payoutDays = Object.entries(input.notes.days)
-    .filter(([k, n]) => k.startsWith(CT + '|') && n.payout)
-    .map(([k]) => k.slice(-10))
-    .sort()
+  // A payout: said on that day's page in Trades ("payout came in"), or marked in a day check-in he saved before.
+  const payoutDays = [
+    ...new Set([
+      ...[...dayRecordsOf(input.entries, input.days)].filter(([, record]) => dayFacts(record, input.config).payout).map(([day]) => day),
+      ...Object.entries(input.notes.days)
+        .filter(([k, n]) => k.startsWith(CT + '|') && n.payout)
+        .map(([k]) => k.slice(-10))
+    ])
+  ].sort()
   let payoutIndex = 0
   for (const day of days) {
     const items = buckets.get(day)?.slice().reverse() ?? []
@@ -624,7 +650,7 @@ export function report(input: Inputs, scope: Scope = {}) {
       group('Anxious + cut early', nervous),
       group(
         'Exit on plan',
-        taken.filter((d) => d.entry && input.notes.trades[tradeKey(d.entry)]?.exit === 'on plan')
+        taken.filter((d) => d.exit === 'on plan')
       )
     ],
     afterExit: [

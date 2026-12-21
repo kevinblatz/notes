@@ -14,6 +14,7 @@
 import { INSTRUMENT_KEYS, type InstrumentKey } from '../risk'
 import { cleanFit } from './chart/geometry'
 import { BUILT_IN_VIEWS, DEFAULT_ARRANGEMENT, DEFAULT_LENS, DEFAULT_TIME_ZONE, defaultJournalConfig } from './defaults'
+import { MAX_NOTES_AROUND_MIN } from './notesAround'
 import {
   ACCOUNT_COLORS,
   ACCOUNT_KINDS,
@@ -885,6 +886,13 @@ function profile(value: unknown, base: Profile): Profile {
   }
   if (typeof p.trackRules === 'boolean') next.trackRules = p.trackRules
   if (typeof p.clockChecked === 'boolean') next.clockChecked = p.clockChecked
+  // His notes around a trade (notesAround.ts): only when it was sent, both sides whole minutes in range.
+  const around = bag(p.notesAround)
+  if (around) {
+    const beforeMin = int(around.beforeMin, 0, MAX_NOTES_AROUND_MIN)
+    const afterMin = int(around.afterMin, 0, MAX_NOTES_AROUND_MIN)
+    if (beforeMin !== null && afterMin !== null) next.notesAround = { beforeMin, afterMin }
+  }
   return next
 }
 

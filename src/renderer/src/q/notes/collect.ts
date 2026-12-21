@@ -16,6 +16,8 @@
  *   entryAt(id, ref)                one entry, found again by its kind and time
  *   readAt(id, at, timeKnown)       one read, found again by its time
  *   entriesBetween(from, to)        the timed entries and pictures written in [from, to)
+ *   notesAroundTrade(data, config)  the entries and pictures written around one trade, placed against it (around.ts)
+ *   wordsBefore(from, at)           the words he wrote in [from, at), none changed at or after `at`
  *   noteName(id)                    the shared note's name, as the board shows it
  *   besideQ()                       the note open when Q came to the front, for "this"
  *   useShared()                     for views: draws again whenever the notes change
@@ -23,8 +25,11 @@
 import { entriesOf, type NoteEntry } from '@shared/noteEntries'
 import { qHeading, qNotes } from '@shared/qSwitch'
 import { SESSION_LOG_FIELD } from '@shared/sessionLog'
+import { notesAroundOf } from '@shared/trades/notesAround'
+import type { EntryData, JournalConfig } from '@shared/trades/types'
 import type { Note } from '@shared/types'
 import { getState, useStore } from '../../state/store'
+import { aroundWindow, placed, tradeSpan, type AroundItem } from './around'
 import { readsOf, type MarketReadItem } from './reads'
 
 interface Shared {
@@ -129,6 +134,29 @@ export function entriesBetween(from: number, to: number): Array<{ noteId: string
     }
   }
   return found.sort((a, b) => a.entry.at - b.entry.at)
+}
+
+/**
+ * His notes around one trade (around.ts): the entries and pictures of the shared notes written from
+ * his setting's minutes before the entry to its minutes after the exit, both ends included, each
+ * placed against the trade. None for a trade with no entry time; an entry whose time is not known
+ * is not placed.
+ */
+export function notesAroundTrade(data: EntryData, config: Pick<JournalConfig, 'profile'>): AroundItem[] {
+  const span = tradeSpan(data, config.profile.timeZone)
+  if (!span) return []
+  const { from, to } = aroundWindow(span, notesAroundOf(config.profile))
+  return placed(entriesBetween(from, to + 1), span)
+}
+
+/**
+ * The words he wrote in his shared notes from `from` up to `at`, oldest first: what he had written
+ * down before that moment. An entry whose words were changed at or after `at` is left out, so
+ * nothing he wrote later is taken for what he had written before.
+ */
+export function wordsBefore(from: number, at: number): string[] {
+  if (!(from < at)) return []
+  return entriesBetween(from, at).flatMap(({ entry }) => (entry.kind === 'text' && entry.text?.trim() && (entry.editedAt === undefined || entry.editedAt < at) ? [entry.text] : []))
 }
 
 /** The shared note's name as the board shows it ("12/17 trades"), or null. */

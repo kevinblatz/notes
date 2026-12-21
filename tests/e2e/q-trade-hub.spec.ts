@@ -4,7 +4,7 @@ import { makePaintedPng } from './helpers'
 import { launch, removeDataDir } from './launch'
 import { FRIDAY_MORNING, storedLog, seedJournal, scoredTrade, openTrades } from './trades-helpers'
 
-test('one Q log supplies the saved trade, check-in and Before picture to Similar setups', async () => {
+test('one Q log supplies the saved trade and Before picture to Similar setups; Q asks no check-in, and one saved before stays readable', async () => {
   const { app, page, quit, dataDir } = await launch({ args: ['--q'], size: { width: 1040, height: 880 } })
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -27,6 +27,11 @@ test('one Q log supplies the saved trade, check-in and Before picture to Similar
     await expect.poll(async () => (await storedLog(app)).map((e) => e.data.rawText)).toEqual([note])
     const [saved] = await storedLog(app)
     expect(saved!.data).toMatchObject({ instrument: 'MES', direction: 'long', entryMin: 9 * 60 + 42 })
+    // A check-in he saved in Q before it stopped asking (behavior/checkins.ts, by trade key "id|createdAt").
+    await page.evaluate(
+      (key) => localStorage.setItem('tn.q.behavior.1', JSON.stringify({ version: 1, days: {}, trades: { [key]: { confidence: 4, timing: 'on plan', at: Date.now() } } })),
+      `${saved!.id}|${saved!.createdAt}`
+    )
 
     await page.getByRole('button', { name: 'View trade', exact: true }).click()
     const trade = page.getByTestId('entry-page')
@@ -49,13 +54,16 @@ test('one Q log supplies the saved trade, check-in and Before picture to Similar
     await expect.poll(async () => (await storedLog(app))[0]?.data.shots.map((s) => s.role)).toEqual(['before'])
     const shot = (await storedLog(app))[0]!.data.shots[0]!
 
-    const checkin = trade.locator('details').filter({ has: page.getByText('Trade check-in', { exact: true }) })
+    // Q asks no check-in on the trade's page any more: the one he saved before is shown as he gave it, read only.
+    await expect(trade.getByText('Trade check-in', { exact: true })).toHaveCount(0)
+    await expect(trade.getByRole('button', { name: 'Save check-in' })).toHaveCount(0)
+    await expect(trade.getByRole('button', { name: /^Confidence \d of 5$/ })).toHaveCount(0)
+    const checkin = trade.getByTestId('earlier-checkin')
+    await expect(checkin.locator('summary')).toContainText('Earlier check-in')
+    await expect(checkin.locator('summary')).toContainText('Confidence 4/5 · Entry on plan')
     await checkin.locator('summary').click()
-    await checkin.getByRole('button', { name: 'Confidence 4 of 5' }).click()
-    await checkin.getByRole('combobox', { name: 'Entry', exact: true }).selectOption('on plan')
-    await checkin.getByRole('button', { name: 'Save check-in', exact: true }).click()
-    await expect(checkin.locator('summary')).toContainText('Confidence 4/5')
-    await expect(checkin.locator('summary')).toContainText('Entry on plan')
+    await expect(checkin).toContainText('Q no longer asks for check-ins')
+    await expect(checkin.locator('select, input, textarea')).toHaveCount(0)
 
     await trade.getByRole('button', { name: 'Similar setups', exact: true }).click()
     const lab = page.getByTestId('q-lab')
@@ -74,7 +82,7 @@ test('one Q log supplies the saved trade, check-in and Before picture to Similar
     await input.press('Enter')
     const review = page.locator('.q-bubble').last()
     await expect(review).toContainText('no confirmed result')
-    await expect(review).toContainText('Confidence 4/5')
+    await expect(review).toContainText('Earlier check-in · Confidence 4/5 · Entry on plan')
     expect(errors).toEqual([])
   } finally {
     await quit()

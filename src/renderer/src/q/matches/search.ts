@@ -1,11 +1,13 @@
 import { CT } from '@shared/bias/clock'
+import { notesAroundOf } from '@shared/trades/notesAround'
 import { tradingDayAt, windowsAt, journalClock } from '@shared/trades/time'
 import type { Entry, JournalConfig } from '@shared/trades/types'
 import { indexJournal } from '../insights/model'
+import { wordsBefore } from '../notes/collect'
 import { loadMoments, readMoments } from '../research/moments'
 import type { Series } from '../research/data'
 import { indexPictures } from './imageCache'
-import { type Channel, type Setup, words, savedSetup, indexMarks, keyOf, priorTrades, rank, minScore } from './model'
+import { type Channel, type NotesBefore, type Setup, words, savedSetup, indexMarks, keyOf, priorTrades, rank, minScore } from './model'
 import { referencePictures } from './references'
 import { structureAt, windowSize } from './structure'
 
@@ -30,8 +32,9 @@ export function querySetup(
   const journal = indexJournal(entries, config, tradingDayAt(now, CT), now, CT)
   const marks = readMoments()
   const indexed = indexMarks(marks)
+  const written = notesBeforeEntry(config)
   const original = args.entryId ? entries.find((e) => e.id === args.entryId) : undefined
-  const setup = original ? savedSetup(original, journal, config, series, indexed) : null
+  const setup = original ? savedSetup(original, journal, config, series, indexed, written) : null
   if (args.entryId && (!original || !setup || setup.at > now))
     throw Error('Choose a saved trade with a known entry time in the past.')
   const hints = words(args.text, journal, config)
@@ -65,7 +68,17 @@ export function querySetup(
     if (entry.deletedAt === null)
       for (const shot of entry.data.shots) if (shot.role === 'before') live.add(keyOf({ kind: 'shot', id: shot.attachmentId }))
   for (const m of marks) if (m.image) live.add(keyOf({ kind: 'voice', id: m.id }))
-  return { journal, indexed, live, query }
+  return { journal, indexed, live, query, written }
+}
+
+/**
+ * His notes before an entry: the words of his notes with q on written in his Notes around a trade
+ * minutes before it, none changed at or after it (collect.ts `wordsBefore`). Nothing when he set
+ * no minutes before.
+ */
+export function notesBeforeEntry(config: JournalConfig): NotesBefore | undefined {
+  const before = notesAroundOf(config.profile).beforeMin * 60_000
+  return before > 0 ? (at) => wordsBefore(at - before, at) : undefined
 }
 
 export async function search(
@@ -79,7 +92,7 @@ export async function search(
 ) {
   await loadMoments()
   const series = history?.id === 'practice' ? undefined : history
-  const { journal, indexed, live, query } = querySetup(args, entries, config, series, now)
+  const { journal, indexed, live, query, written } = querySetup(args, entries, config, series, now)
   if (!journal.rows.length)
     throw Error('I don’t see any trades with results yet. Import completed fills to compare earlier trades.')
   const mode = args.mode ?? 'blend'
@@ -97,7 +110,7 @@ export async function search(
     throw Error(
       'Add a chart, choose a trade with pre-entry information, or name your setup. Try “MNQ long after a liquidity sweep and FVG”.'
     )
-  const prior = priorTrades(entries, journal, config, series, indexed, query, args.entryId ?? args.excludeId)
+  const prior = priorTrades(entries, journal, config, series, indexed, query, args.entryId ?? args.excludeId, written)
   const ref = charts ? query.charts[0] : undefined
   const { pictures, misses } = await indexPictures(
     ref,

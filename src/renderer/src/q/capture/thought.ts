@@ -196,23 +196,15 @@ export function matchingEntries(note: EntryData, entries: readonly Entry[]): Ent
   })
 }
 
+/**
+ * What Q still asks after "Log a trade": only the market and the side, the two things the import
+ * needs to confirm the trade from his file; the answer goes on the same entry in Trades. His plan,
+ * his stop and why he took it are his to write on the trade's page whenever he likes: Q does not
+ * ask for them (the calendar is where they live).
+ */
 export function missingDetail(data: EntryData): string {
   if (!data.instrument) return 'Which market was this?'
   if (!data.direction) return 'Were you long or short?'
-  if (
-    !data.stopPrice &&
-    !data.stopDistance &&
-    !/\b(stop|sl|invalidation|invalidat\w*|risk(?:ed)?|below|above)\b/i.test(data.rawText)
-  ) {
-    return 'Where was your planned stop, or what would have invalidated the trade?'
-  }
-  if (
-    !data.setup &&
-    !data.confluences.length &&
-    !/\b(because|thesis|reason|setup|sweep|breakout|retest|entry trigger)\b/i.test(data.rawText)
-  ) {
-    return 'What made you take this trade?'
-  }
   return ''
 }
 

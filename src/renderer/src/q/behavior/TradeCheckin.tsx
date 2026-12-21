@@ -1,61 +1,39 @@
-import { useEffect, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import type { Entry } from '@shared/trades/types'
 import { isLive } from '@shared/trades/query'
-import { useStore } from '../../state/store'
+import { ctStamp } from '@shared/timeWindow'
 import { checkinText, tradeKey } from './checkins'
-import { TradeEditor, useCheckins } from './Editor'
+import { useCheckins } from './Editor'
 import './trade-checkin.css'
 
-// A jump from Behavior may open a new entry page or return to a mounted one.
-// Carry only a short-lived focus request. The journal and notes stay untouched.
-let focus: { key: string; until: number } | undefined
-export function requestTradeCheckin(entry: Entry) {
-  focus = { key: tradeKey(entry), until: Date.now() + 10_000 }
-}
-
+/**
+ * Q no longer asks for a check-in on a trade: the trade's own page holds how he felt, his
+ * mistakes and rules, and what he wrote, and Q reads them there (report.ts). A check-in he saved
+ * before stays: it is shown here as he gave it, read only, and never deleted. Nothing is drawn for
+ * a trade without one.
+ */
 export function TradeCheckin({ entry }: { entry: Entry }) {
   if (!isLive(entry) || entry.data.kind !== 'trade' || entry.data.missed) return null
-  return <Checkin key={tradeKey(entry)} entry={entry} />
+  return <EarlierCheckin key={tradeKey(entry)} entry={entry} />
 }
 
-function Checkin({ entry }: { entry: Entry }) {
-  const id = tradeKey(entry)
+function EarlierCheckin({ entry }: { entry: Entry }) {
   const input = useCheckins()
-  const saved = input.notes.trades[id]
-  const active = useStore((s) => s.tab === 'trades')
-  const panel = useRef<HTMLDetailsElement>(null)
-  const [editing, edit] = useState(false)
-  useEffect(() => {
-    if (!active || focus?.key !== id || Date.now() > focus.until) return
-    const frame = requestAnimationFrame(() => {
-      const node = panel.current
-      if (!node || node.closest('[hidden]') || focus?.key !== id) return
-      focus = undefined
-      node.open = true
-      node.querySelector('summary')?.focus({ preventScroll: true })
-      node.scrollIntoView({ block: 'center' })
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [active, id])
+  const saved = input.notes.trades[tradeKey(entry)]
+  if (!saved && !input.error) return null
   return (
-    <details className="trade-checkin" ref={panel} onToggle={(e) => edit(e.currentTarget.open)}>
+    <details className="trade-checkin" data-testid="earlier-checkin">
       <summary>
         <ChevronDown size={15} aria-hidden="true" />
-        <b>Trade check-in</b>
-        <span>{saved ? checkinText(saved) : 'Confidence, feeling and execution'}</span>
+        <b>Earlier check-in</b>
+        <span>{saved ? checkinText(saved) : ''}</span>
       </summary>
       {input.error && <p role="alert">{input.error}</p>}
-      {input.ok && editing && (
-        <TradeEditor
-          key={saved?.at}
-          entry={entry}
-          notes={input.notes}
-          save={input.save}
-          close={() => {
-            if (panel.current) panel.current.open = false
-          }}
-        />
+      {saved && (
+        <small>
+          You saved this in Q on {ctStamp(saved.at)}. Q no longer asks for check-ins: how you felt, your mistakes and your
+          rules go on this page, and Behavior reads them here. This answer still counts where the page says nothing.
+        </small>
       )}
     </details>
   )

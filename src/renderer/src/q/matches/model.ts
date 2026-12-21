@@ -88,12 +88,20 @@ export function indexMarks(marks: readonly VoiceMark[]) {
   return map
 }
 
+/**
+ * What he wrote in his notes before a moment: the words of his notes with q on (q/notes/collect.ts
+ * `wordsBefore`), written from his Notes around a trade minutes before it up to it, none changed at
+ * or after it. Left out, notes add nothing.
+ */
+export type NotesBefore = (at: number) => readonly string[]
+
 export function savedSetup(
   entry: Entry,
   journal: Journal,
   config: JournalConfig,
   series: History | undefined,
-  marks: Map<string, VoiceMark[]>
+  marks: Map<string, VoiceMark[]>,
+  notesBefore?: NotesBefore
 ): Setup | null {
   const d = entry.data
   if (entry.deletedAt !== null || d.kind !== 'trade' || d.draft) return null
@@ -115,6 +123,9 @@ export function savedSetup(
     )
     .sort((a, b) => b.at - a.at)
   const tags = before.flatMap((m) => words(m.text, journal, config).tags)
+  // A market read he wrote in his notes before the entry is part of what he saw before it, like a
+  // Before picture: only words written, and never changed, before the entry (collect.ts `wordsBefore`).
+  if (notesBefore) for (const text of notesBefore(at)) tags.push(...words(text, journal, config).tags)
   // A journal setup or confluence can be edited after exit. Without a
   // timestamped pre-entry version we can't use those labels as inputs.
   if (entry.updatedAt > 0 && entry.updatedAt < at && d.loggedAt < at) tags.push(...words(d.rawText, journal, config).tags)
@@ -145,7 +156,8 @@ export function priorTrades(
   series: History | undefined,
   marks: Map<string, VoiceMark[]>,
   query: Setup,
-  excludeId?: string
+  excludeId?: string,
+  notesBefore?: NotesBefore
 ) {
   const candidates: Source[] = []
   const byId = new Map(entries.map((e) => [e.id, e]))
@@ -159,7 +171,7 @@ export function priorTrades(
     if (!entry.data.imported && time.tOut + 59_999 >= query.at) continue
     if (query.symbol && query.symbol !== (importedRoot(entry.data) || row.symbol)) continue
     if (query.side && (query.side !== entry.data.direction || entry.data.origins.direction?.from === 'default')) continue
-    const setup = savedSetup(entry, journal, config, series, marks)
+    const setup = savedSetup(entry, journal, config, series, marks, notesBefore)
     if (!setup) continue
     used.add(row.id)
     candidates.push({ entry, row, end: time.tOut, setup })

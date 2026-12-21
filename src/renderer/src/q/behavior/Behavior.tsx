@@ -17,13 +17,13 @@ import { displayTime } from './time'
 import { appNow } from '../../state/store'
 import { openEntry } from '../../trades/actions'
 import { useConfig, useAllEntries } from '../../trades/select'
+import { useTrades } from '../../trades/store'
 import { useJournal } from '../insights/evidence'
 import { basisText, valueText, type Basis } from '../insights/model'
 import { type Series } from '../research/data'
 import { useMoments, useMomentError, loadMoments } from '../research/moments'
-import { CheckinEditor, useCheckins } from './Editor'
-import { dayKey, tradeKey, type Checkins } from './checkins'
-import { requestTradeCheckin } from './TradeCheckin'
+import { EarlierCheckins, useCheckins } from './Editor'
+import { tradeKey, type Checkins } from './checkins'
 import { sections, definition, filters, topicOf, titles, position, unprovenLine, type Section } from './questions'
 import { issues, type Coverage, type Horizon, type PathRead } from './path'
 import {
@@ -96,7 +96,7 @@ function TradeRow({ d, context }: { d: Decision; context: Context }) {
     <div className="qbh-trade">
       <button className="qbh-fold" aria-expanded={expanded} onClick={() => expand(!expanded)}>
         <span>
-          <b>{d.title}</b> {checked && <CircleCheck aria-label="Check-in saved" size={13} />}
+          <b>{d.title}</b> {checked && <CircleCheck aria-label="Earlier check-in saved" size={13} />}
           <small>{displayTime(d)}</small>
         </span>
         <span data-tone={metric(amount)}>{result}</span>
@@ -130,7 +130,6 @@ function TradeRow({ d, context }: { d: Decision; context: Context }) {
             <div className="qbh-row">
               <button
                 onClick={() => {
-                  if (d.row) requestTradeCheckin(e)
                   openEntry(e.id)
                   props.openTrades()
                 }}
@@ -376,7 +375,9 @@ function Readout({ section, context }: { section: Section; context: Context }) {
             {topic === 'profit' && profitLine(r) && <strong>{profitLine(r)}</strong>}
             {topic === 'streak' && <strong>{r.afterLosses.length} trades after 2+ losses</strong>}
             {topic === 'exits' && <strong>{r.nervous.length} anxious + cut early</strong>}
-            {topic === 'payout' && !r.seq.payoutDays.length && <strong>Mark payday in your daily check-in</strong>}
+            {topic === 'payout' && !r.seq.payoutDays.length && (
+              <strong>Write “payout came in” on that day’s page in Trades</strong>
+            )}
           </Panel>
         ))}
         {section === 'Progress' && size && (
@@ -414,7 +415,11 @@ export default function Behavior(props: Props) {
   const { journal, loaded, error } = useJournal()
   const config = useConfig()
   const entries = useAllEntries()
+  // The calendar's day pages: the plan before the open and About the day (calendar.ts).
+  const days = useTrades((s) => s.days)
   const input = useCheckins()
+  // Check-ins he saved before Q stopped asking: kept, shown read only, never asked for again.
+  const earlier = Object.keys(input.notes.days).length + Object.keys(input.notes.trades).length
   const moments = useMoments(),
     momentError = useMomentError()
   useEffect(() => {
@@ -427,10 +432,9 @@ export default function Behavior(props: Props) {
   const [advanced, more] = useState(false)
   const normalized = series?.id === 'practice' ? undefined : series
   const r = useMemo(
-    () => report({ journal, entries, config, notes: input.notes, moments, data: normalized, now: appNow() }, scope),
-    [journal, entries, config, input.notes, moments, normalized, scope]
+    () => report({ journal, entries, days, config, notes: input.notes, moments, data: normalized, now: appNow() }, scope),
+    [journal, entries, days, config, input.notes, moments, normalized, scope]
   )
-  const current = input.notes.days[dayKey(CT, journal.today)]
   const context: Context = { notes: input.notes, r, props, active }
   const all = [...r.taken, ...r.passes].sort((a, b) => b.day.localeCompare(a.day) || (b.at ?? 0) - (a.at ?? 0))
   const focus = entryId ? all.find((d) => d.id === entryId) : undefined
@@ -453,19 +457,25 @@ export default function Behavior(props: Props) {
         <button className="qbh-link" onClick={onBack}>
           <ArrowLeft size={16} /> Back
         </button>
-        <button aria-expanded={day} onClick={() => showDay(!day)}>
-          <ListChecks size={16} /> {current ? 'Day saved' : 'Daily check-in'} <ChevronDown size={14} />
-        </button>
+        {earlier > 0 && (
+          <button aria-expanded={day} onClick={() => showDay(!day)}>
+            <ListChecks size={16} /> Earlier check-ins <ChevronDown size={14} />
+          </button>
+        )}
       </div>
       <h1>Behavior</h1>
-      <p>One decision per trade across all accounts, including sim. Chicago time (CT). The next trading day starts at 5 PM.</p>
+      <p>
+        One decision per trade across all accounts, including sim. Chicago time (CT). The next trading day starts at 5 PM. Q
+        reads your trades and days in Trades: your tags, mistakes, rules and words, and each day’s plan before the open and About
+        the day. It asks you for nothing.
+      </p>
       {input.error && <p role="alert">{input.error}</p>}
       {momentError && <p role="alert">{momentError}</p>}
       {!loaded || !input.ok ? (
         <p>{error || (!loaded ? 'Loading journal…' : '')}</p>
       ) : (
         <>
-          {day && <CheckinEditor {...input} zone={CT} today={journal.today} />}
+          {day && earlier > 0 && <EarlierCheckins notes={input.notes} save={input.save} zone={CT} today={journal.today} />}
           <div className="qbh-row qbh-tools">
             <select
               aria-label="Period"

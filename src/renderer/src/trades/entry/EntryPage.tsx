@@ -8,7 +8,8 @@
  *   The hero     the chart of this one trade on a stage with real zoom (two thirds from 900 px,
  *                on top when narrower), and beside it the trade's numbers, the money first
  *   Under it     its name; confluences and setup as chips he ticks; what he wrote, with the key
- *                ideas marked; the look-alike line; the notes linked with it
+ *                ideas marked; the review; his notes around the trade (q/notes/AroundTrade.tsx);
+ *                the look-alike line; the notes linked with it
  *
  * `TradeBody` is the page without its frame: going through the day (import/WalkPage.tsx) draws
  * the same body with the words first and in focus.
@@ -21,6 +22,7 @@ import '../../styles/trades-trade.css'
 import { lazy, Suspense, useEffect, useMemo, useRef } from 'react'
 import { tradeNumbers } from '@shared/trades/query'
 import type { Entry } from '@shared/trades/types'
+import { NotesAroundTrade } from '../../q/notes/AroundTrade'
 import { backPage, openEntry, toggleStar } from '../actions'
 import { EntryLinks } from '../links/EntryLinks'
 import { LookAlikeLine } from '../links/LookAlikeLine'
@@ -163,6 +165,7 @@ export function TradeBody({ entry, walk, ref }: { entry: Entry; walk?: WalkWords
             <TradeReview key={entry.id} entry={entry} />
           </Suspense>
         )}
+        <NotesAroundTrade entry={entry} />
         <LookAlikeLine entryId={entry.id} />
         <EntryLinks entryId={entry.id} />
       </div>

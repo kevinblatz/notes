@@ -32,6 +32,7 @@ export async function askBehavior(text: string): Promise<string> {
       {
         journal,
         entries: allEntries(),
+        days: getTrades().days,
         config: getTrades().config,
         now: appNow(),
         data: data?.id === 'practice' ? undefined : data,
@@ -42,6 +43,6 @@ export async function askBehavior(text: string): Promise<string> {
     )
     return brief(r, text)
   } catch {
-    return 'I couldn’t read your local research data. Check the journal and Behavior check-ins.'
+    return 'I couldn’t read your local research data. Check the journal in Trades and your earlier check-ins in Behavior.'
   }
 }

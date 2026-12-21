@@ -168,15 +168,15 @@ export function definition(topic: Topic, r: Report): string {
         r.methods.candles
       )
     case 'timing':
-      return 'From journal mistake tags and personal check-ins. Unmarked trades are left out. You can mark a trade as on plan after review.'
+      return 'From the trade’s page in Trades: your Entered early or Entered late tag, and on plan when every rule you marked was followed (with Track my rules on). A check-in you saved before counts where the page says nothing. Unmarked trades are left out.'
     case 'confidence':
-      return 'Personal ratings or phrases like “confidence 8/10” in trade notes. Ten-point scores are halved. Ratings can be retrospective.'
+      return 'Phrases like “confidence 8/10” in what you wrote on the trade or said to Q at the moment, else a check-in you saved before. Ten-point scores are halved. Ratings can be retrospective.'
     case 'sleep':
-      return 'Based on your check-in for each trading day. Several trades may share one night of sleep.'
+      return 'The hours you wrote on the day’s page in Trades, like “slept 6 hours” in the plan before the open or About the day, else a day check-in you saved before. Several trades may share one night of sleep.'
     case 'mood':
-      return 'Journal feelings before, during or at an unspecified time, plus your day and trade check-ins. Groups can overlap.'
+      return 'States of mind on the trade’s page, before, during or at an unspecified time, and the ones in the day’s plan before the open. A check-in you saved before counts where the page has none. Groups can overlap.'
     case 'exits':
-      return 'Journal tags and personal check-ins. Anxious includes fearful and nervous tags on the trade. Explicit exit bookmarks count too. A feeling may have come after the decision.'
+      return 'Your Cut winner early tag and your words on the trade (“stopped out”, “hit my target”), and explicit exit bookmarks. A check-in you saved before counts where the page says nothing. Anxious includes fearful and nervous tags on the trade. A feeling may have come after the decision.'
     case 'afterExit':
       return (
         'Only trades marked cut early. The next ' +
@@ -189,7 +189,7 @@ export function definition(topic: Topic, r: Report): string {
         r.methods.sequence
       )
     case 'revenge':
-      return 'Revenge needs your tag or check-in. Other trades can include missing labels. Speed alone cannot establish intent.'
+      return 'Revenge needs your Revenge trade tag, or a check-in you saved before. Other trades can include missing labels. Speed alone cannot establish intent.'
     case 'reentry':
       return 'Elapsed time from a losing exit to the next entry that day. ' + r.methods.sequence
     case 'upsize':
@@ -207,7 +207,7 @@ export function definition(topic: Topic, r: Report): string {
         ' across all markets. Days with unpriced entries break the streak. Today is excluded.'
       )
     case 'payout':
-      return 'First logged trading day strictly after each payout date. Requires a payout marked in your check-ins. Today and incomplete sessions are excluded.'
+      return 'First logged trading day strictly after each payout date. A payout is one you wrote on that day’s page in Trades, like “payout came in”, or marked in a day check-in before. Today and incomplete sessions are excluded.'
     case 'trend':
       return r.methods.trend
     case 'profit':
@@ -284,7 +284,7 @@ export function brief(r: Report, text: string) {
     lines.push(
       ['bias', 'calls', 'taken', 'stopped', 'afterExit'].includes(topic)
         ? 'No matching observations yet. Load matching candles and check the times, direction and tags in Behavior.'
-        : 'No matching observations yet. Add trade details in Trades and daily check-ins in Behavior.'
+        : 'No matching observations yet. Add trade details and day notes in Trades.'
     )
   if (/\b(?:when|where|show|find|which)\b/i.test(text)) {
     const examples = anxiousExit

@@ -45,7 +45,10 @@ describe('Q thoughts and Tradesyncer review', () => {
       contracts: null
     })
     expect(data.confluences.map((tag) => tag.id)).toContain('sweep')
-    expect(receipt(data, config, false)).toContain('planned stop')
+    // Q asks only what the import needs (market and side): the stop and the reason are his to
+    // write on the trade's page, so Q no longer asks for them (before: "Where was your planned stop…").
+    expect(receipt(data, config, false)).not.toContain('planned stop')
+    expect(receipt(data, config, false)).not.toMatch(/\?$/)
     expect(entryNet(data, { type: 'all' }, config).known).toBe(false)
     expect(missingDetail(thought('felt uncertain', now, config, null))).toContain('market')
   })

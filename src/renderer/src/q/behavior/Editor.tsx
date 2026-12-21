@@ -1,161 +1,36 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
-import { Check, Download, Upload } from 'lucide-react'
-import { isDayKey } from '@shared/trades/time'
-import { appNow } from '../../state/store'
+/**
+ * Q's check-ins as he saved them before: Q no longer asks for one. A trade's page and a day's page
+ * in Trades hold what they asked (how he felt, his mistakes and rules, the plan before the open
+ * and what he wrote about the day), and Behavior reads them there (report.ts). What he saved stays
+ * readable and is never deleted: a trade's on its page (TradeCheckin.tsx), the days here, with
+ * Export and Merge backup so the file he keeps still works. A said-only trade linked by hand
+ * carries its check-in to the trade from the file (`moveCheckin`).
+ */
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { Download, Upload } from 'lucide-react'
 import type { Entry } from '@shared/trades/types'
 import {
   CHECKIN_KEY,
   changeCheckins,
-  dayKey,
   decodeCheckins,
   readCheckins,
   emptyCheckins,
   mergeBackup,
-  moods,
   moveTradeCheckin,
-  setCheckin,
   tradeKey,
-  type Checkins,
-  type DayNote,
-  type TradeNote
+  type Checkins
 } from './checkins'
 
 type Change = (next: Checkins) => void
 type Save = (apply: Change) => boolean
-type EditorProps = { notes: Checkins; save: Save }
-const levels = [1, 2, 3, 4, 5]
-function Choice<T extends string>({
-  label,
-  options,
-  value,
-  choose
-}: {
-  label: string
-  options: readonly T[]
-  value?: T
-  choose: (value: T | undefined) => void
-}) {
-  return (
-    <label>
-      {label}
-      <select aria-label={label} value={value ?? ''} onChange={(e) => choose((e.target.value || undefined) as T | undefined)}>
-        <option value="">Unmarked</option>
-        {options.map((option) => (
-          <option key={option} value={option}>
-            {option[0]?.toUpperCase()}
-            {option.slice(1)}
-          </option>
-        ))}
-      </select>
-    </label>
-  )
-}
-export function TradeEditor({ notes, entry, save, close }: { entry: Entry; close: () => void } & EditorProps) {
-  const id = tradeKey(entry)
-  const [draft, edit] = useState<Omit<TradeNote, 'at'>>(notes.trades[id] ?? {})
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    if (save((next) => setCheckin(next.trades, id, { ...draft, at: appNow() }))) close()
-  }
-  return (
-    <form className="qbh-form" onSubmit={submit}>
-      <div className="qbh-wide">
-        <strong>Confidence going in</strong>
-        <div className="qbh-scale" role="group" aria-label="Confidence">
-          <span>Low</span>
-          {levels.map((n) => (
-            <button
-              type="button"
-              key={n}
-              aria-label={'Confidence ' + n + ' of 5'}
-              aria-pressed={draft.confidence === n}
-              onClick={() => edit({ ...draft, confidence: draft.confidence === n ? undefined : n })}
-            >
-              {n}
-            </button>
-          ))}
-          <span>High</span>
-        </div>
-      </div>
-      <Choice label="Feeling" value={draft.feeling} options={moods} choose={(feeling) => edit({ ...draft, feeling })} />
-      <Choice
-        label="Entry"
-        value={draft.timing}
-        options={['early', 'on plan', 'late'] as const}
-        choose={(timing) => edit({ ...draft, timing })}
-      />
-      <Choice
-        label="Exit"
-        value={draft.exit}
-        options={['cut early', 'stopped', 'on plan', 'other'] as const}
-        choose={(exit) => edit({ ...draft, exit })}
-      />
-      <Choice
-        label="Revenge trade"
-        value={draft.revenge}
-        options={['yes', 'no'] as const}
-        choose={(revenge) => edit({ ...draft, revenge })}
-      />
-      <div className="qbh-wide qbh-row">
-        <button type="submit" className="qbh-main">
-          <Check size={15} /> Save check-in
-        </button>
-        <button type="button" onClick={close}>
-          Cancel
-        </button>
-      </div>
-      <small className="qbh-wide">
-        Click a rating again to clear it. Q reads your journal tags automatically. Check-ins stay on this device.
-      </small>
-    </form>
-  )
-}
-function Session({ date, zone, notes, save }: { date: string; zone: string } & EditorProps) {
-  const id = dayKey(zone, date)
-  const saved = notes.days[id]
-  const [sleep, setSleep] = useState(saved?.sleep?.toString() ?? '')
-  const [feeling, feel] = useState<DayNote['feeling']>(saved?.feeling)
-  const [payout, mark] = useState(!!saved?.payout)
-  const [msg, status] = useState('')
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    const hours = sleep.trim() ? Number(sleep) : undefined
-    if (hours !== undefined && (!Number.isFinite(hours) || hours > 24 || hours < 0)) return status('Use 0–24 hours for sleep.')
-    if (save((next) => setCheckin(next.days, id, { sleep: hours, feeling, payout: payout ? true : undefined, at: appNow() })))
-      status('Saved for ' + date + '.')
-  }
-  return (
-    <form className="qbh-form" onSubmit={submit} onChange={() => status('')}>
-      <label>
-        Hours of sleep
-        <input
-          type="number"
-          min="0"
-          max="24"
-          step="any"
-          inputMode="decimal"
-          placeholder="e.g. 7.5"
-          value={sleep}
-          onChange={(e) => setSleep(e.target.value)}
-        />
-      </label>
-      <Choice label="Going into the day" options={moods} value={feeling} choose={feel} />
-      <label className="qbh-wide qbh-mark">
-        <input type="checkbox" checked={payout} onChange={(e) => mark(e.target.checked)} /> I received a payout this day
-      </label>
-      <div className="qbh-row qbh-wide">
-        <button type="submit" className="qbh-main">
-          <Check size={15} /> Save day
-        </button>
-        {msg && <span role="status">{msg}</span>}
-      </div>
-    </form>
-  )
+
+/** "7.5h sleep · Calm · payout": a saved day as he gave it. */
+function dayText(day: Checkins['days'][string]): string {
+  return [day.sleep !== undefined ? day.sleep + 'h sleep' : '', day.feeling ?? '', day.payout ? 'payout' : ''].filter(Boolean).join(' · ')
 }
 
-export function CheckinEditor({ notes, zone, today, save }: { zone: string; today: string } & EditorProps) {
-  const [mergeCount, merged] = useState(0)
-  const [date, setDate] = useState(today)
+/** The day check-ins he saved before, read only, newest first: on Chicago days, as Behavior counts them. */
+export function EarlierCheckins({ notes, zone, today, save }: { notes: Checkins; zone: string; today: string; save: Save }) {
   const [message, setMessage] = useState('')
   const file = useRef<HTMLInputElement>(null)
   const savedDays = Object.keys(notes.days)
@@ -163,6 +38,7 @@ export function CheckinEditor({ notes, zone, today, save }: { zone: string; toda
     .map((k) => k.slice(-10))
     .sort()
     .reverse()
+  const trades = Object.keys(notes.trades).length
   function download() {
     try {
       const link = document.createElement('a')
@@ -183,45 +59,27 @@ export function CheckinEditor({ notes, zone, today, save }: { zone: string; toda
     try {
       if (selected.size > 6_000_000) throw Error()
       const source = decodeCheckins(await selected.text())
-      if (save((next) => Object.assign(next, mergeBackup(next, source)))) {
-        merged((n) => n + 1)
-        setMessage('Check-ins merged. Existing entries were kept.')
-      }
+      if (save((next) => Object.assign(next, mergeBackup(next, source)))) setMessage('Check-ins merged. Existing entries were kept.')
     } catch {
       setMessage('Choose a valid Q check-in backup up to 6 MB.')
     }
   }
   return (
-    <div className="qbh-pad">
-      <div className="qbh-row">
-        <label>
-          Trading day
-          <input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
-        </label>
-        {savedDays.length > 0 && (
-          <label>
-            Saved days
-            <select value={savedDays.includes(date) ? date : ''} onChange={(e) => setDate(e.target.value || today)}>
-              <option value="">Today</option>
-              {savedDays.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                  {notes.days[dayKey(zone, d)]?.payout ? ' · payout' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-      </div>
-      {isDayKey(date) && date <= today ? (
-        <Session key={zone + date + mergeCount} zone={zone} date={date} save={save} notes={notes} />
-      ) : (
-        <p>Select a past day or today.</p>
-      )}
-      <small>
-        Select the Chicago trading day, including the prior evening from 5 PM CT. Rate individual trades in Trades. This backup
-        includes both daily and trade check-ins.
-      </small>
+    <div className="qbh-pad" data-testid="earlier-checkins">
+      <p>
+        Q no longer asks for check-ins. Write how you slept and felt, and a payout, in the day’s plan before the open or About
+        the day in Trades; Behavior reads them there. What you saved here before stays and still counts where a day’s page
+        says nothing.
+      </p>
+      {savedDays.length > 0 ? (
+        <ul className="qbh-days">
+          {savedDays.map((d) => (
+            <li key={d}>
+              <b>{d}</b> {dayText(notes.days[zone + '|' + d]!)}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <div className="qbh-row">
         <button type="button" onClick={download}>
           <Download size={14} /> Export
@@ -231,7 +89,7 @@ export function CheckinEditor({ notes, zone, today, save }: { zone: string; toda
         </button>
         <input hidden type="file" ref={file} accept="application/json,.json" onChange={(e) => void restore(e)} />
         <small>
-          {savedDays.length} CT days · {Object.keys(notes.trades).length} trades
+          {savedDays.length} CT days · {trades} {trades === 1 ? 'trade' : 'trades'}
         </small>
       </div>
       {Object.keys(notes.days).length > savedDays.length && (

@@ -1,0 +1,133 @@
+/**
+ * His notes around one trade: the entries and pictures of his notes written from a while before
+ * the trade's entry to a while after its exit (Journal setup → Times → Notes around a trade, 30
+ * minutes each side unless he changed it), each placed against the trade's own times. Pure: the
+ * entries come from the one reader of his notes (collect.ts), which takes only notes with q on, so
+ * a note switched off or put in the Trash is in none of this. Nothing is kept here either.
+ *
+ *   tradeSpan(data, zone)          the trade's entry and exit, or null without an entry time
+ *   aroundWindow(span, setting)    from how long before the entry to how long after the exit
+ *   placeOf(at, span)              'before entry', 'in the trade', 'after exit' ('after entry' with no exit time)
+ *   placed(found, span)            the found entries, placed, in time order
+ *   draftLines(items)              his words with their times, for a draft he reads before sending
+ *
+ * A note is never a trade: the calendar's entry is the trade, these are its context, and nothing
+ * here makes, counts or changes one.
+ */
+import { ctParts } from '@shared/bias/clock'
+import type { NoteEntry } from '@shared/noteEntries'
+import { ctStamp, ctTime } from '@shared/timeWindow'
+import { momentsOf } from '@shared/trades/import/entry'
+import type { NotesAround } from '@shared/trades/notesAround'
+import type { EntryData } from '@shared/trades/types'
+
+export type Place = 'before entry' | 'in the trade' | 'after exit' | 'after entry'
+
+/** A trade's own times (ms UTC). `tOut` is null when its exit time is not known. */
+export interface TradeSpan {
+  tIn: number
+  tOut: number | null
+  /**
+   * True when the times are the file's, to the second. A time he typed names a whole minute, so
+   * anything written inside the exit minute he named still counts as in the trade.
+   */
+  exact: boolean
+}
+
+export interface AroundItem {
+  noteId: string
+  entry: NoteEntry & { at: number }
+  /** Its place among the entries of its note written at that same moment (collect.ts `EntryRef.n`). */
+  n: number
+  place: Place
+  /** When its words were changed, well after he wrote them (noteEntries.ts `editedAt`); null when they were not. */
+  later: number | null
+}
+
+const MINUTE = 60_000
+
+/** The trade's entry and exit: the file's, else the times he gave on the journal's clock. Null without an entry time. */
+export function tradeSpan(data: EntryData, zone: string): TradeSpan | null {
+  if (data.kind === 'day') return null
+  const moments = momentsOf(data, zone)
+  if (!moments || !Number.isFinite(moments.tIn)) return null
+  return { tIn: moments.tIn, tOut: moments.tOut, exact: !!data.imported }
+}
+
+/** The end of the trade as notes are placed against it: a typed exit minute runs to its last second. */
+const lastMoment = (span: TradeSpan): number | null => (span.tOut === null ? null : span.exact ? span.tOut : span.tOut + MINUTE - 1)
+
+/** From `beforeMin` before the entry to `afterMin` after the exit (after the entry when the exit is not known), both ends included. */
+export function aroundWindow(span: TradeSpan, setting: NotesAround): { from: number; to: number } {
+  return { from: span.tIn - setting.beforeMin * MINUTE, to: (lastMoment(span) ?? span.tIn) + setting.afterMin * MINUTE }
+}
+
+/** Where a moment falls against the trade. */
+export function placeOf(at: number, span: TradeSpan): Place {
+  if (at < span.tIn) return 'before entry'
+  const end = lastMoment(span)
+  if (end === null) return 'after entry'
+  return at <= end ? 'in the trade' : 'after exit'
+}
+
+/** The entries found in the window, each placed against the trade, in the order he wrote them. */
+export function placed(found: ReadonlyArray<{ noteId: string; entry: NoteEntry & { at: number }; n: number }>, span: TradeSpan): AroundItem[] {
+  return found
+    .map(({ noteId, entry, n }) => ({ noteId, entry, n, place: placeOf(entry.at, span), later: entry.editedAt ?? null }))
+    .sort((a, b) => a.entry.at - b.entry.at)
+}
+
+/** "9:31 AM CT", or "Dec 16, 11:40 PM CT" when written on another Chicago day than the entry. */
+export function aroundTime(at: number, span: TradeSpan): string {
+  return ctParts(at).day === ctParts(span.tIn).day ? ctTime(at) : ctStamp(at)
+}
+
+/** "written later, 2:14 PM CT" (with the date when on another day than he wrote the words). */
+export function laterText(item: Pick<AroundItem, 'entry' | 'later'>): string {
+  if (item.later === null) return ''
+  return `written later, ${ctParts(item.later).day === ctParts(item.entry.at).day ? ctTime(item.later) : ctStamp(item.later)}`
+}
+
+/**
+ * The first line of the block in a draft: how the chat knows a message carries his notes (coach.ts
+ * keeps it from a cloud model, and a follow-up that starts with it stays a follow-up).
+ */
+export const NOTES_AROUND_HEADER = 'Notes I wrote around this trade, Chicago time:'
+
+/** One entry's words at most this long in a draft, and the block at most this long. */
+const MAX_ENTRY = 400
+const MAX_BLOCK = 2_400
+
+const clip = (text: string, length: number): string => (text.length > length ? `${text.slice(0, length - 1).trimEnd()}…` : text)
+
+/**
+ * His words with their times, one line to each entry, under NOTES_AROUND_HEADER: "9:31 AM CT,
+ * before entry: Drew the range…". Text entries only (pictures stay on the trade's page). Empty when
+ * there are none. A long block stops at a whole line and says how many entries it left out.
+ */
+export function draftLines(items: readonly AroundItem[], span: TradeSpan): string {
+  const lines: string[] = []
+  let length = NOTES_AROUND_HEADER.length
+  const words = items.filter((item) => item.entry.kind === 'text' && item.entry.text?.trim())
+  for (const [i, item] of words.entries()) {
+    const later = item.later === null ? '' : ` (${laterText(item)})`
+    const line = `${aroundTime(item.entry.at, span)}, ${item.place}${later}: ${clip(item.entry.text!.replace(/\s*\n\s*/g, ' ').trim(), MAX_ENTRY)}`
+    if (length + line.length + 1 > MAX_BLOCK) {
+      lines.push(`and ${words.length - i} more ${words.length - i === 1 ? 'entry' : 'entries'} on the trade's page.`)
+      break
+    }
+    lines.push(line)
+    length += line.length + 1
+  }
+  return lines.length ? [NOTES_AROUND_HEADER, ...lines].join('\n') : ''
+}
+
+/** "2 before entry, 1 in the trade": how many of each, in the order of the trade. */
+export function placeCounts(items: readonly AroundItem[]): string {
+  const order: Place[] = ['before entry', 'in the trade', 'after entry', 'after exit']
+  return order
+    .map((place) => [place, items.filter((item) => item.place === place).length] as const)
+    .filter(([, n]) => n > 0)
+    .map(([place, n]) => `${n} ${place}`)
+    .join(', ')
+}

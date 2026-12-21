@@ -82,7 +82,7 @@ function Reminders({ cloud }: { cloud: boolean }) {
           name="daily"
           label="Weekday review"
           disabled={disabled}
-          detail="Daily journal check Monday through Thursday, weekly review on Friday."
+          detail="At your review time on weekdays, a reminder whose button opens today’s page in Trades. On Friday it adds the week’s summary."
         />
         <label className="qs-inline">
           Review time · Chicago
@@ -108,7 +108,7 @@ function Reminders({ cloud }: { cloud: boolean }) {
         />
       </section>
       <section className="qs-card">
-        <h3>Trading check-ins</h3>
+        <h3>Trading reminders</h3>
         <Toggle
           name="coach"
           label="Prompt me to pause"

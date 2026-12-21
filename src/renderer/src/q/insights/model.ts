@@ -580,20 +580,15 @@ export function teachingMoment(j: Journal, text: string, entryId?: string) {
   const errors = t.mistakes.length ? 'You flagged ' + t.mistakes.join(', ') + '. ' : ''
   const plan = t.rules.length ? 'Plan · ' + t.rules.join(', ') + '. ' : ''
   const cuesText = t.setups.length ? 'Setup · ' + t.setups.join(', ') + '. ' : ''
-  const question = t.mistakes.length
-    ? 'What could you spot on the chart next time that would make you pause?'
-    : t.rules.includes('Rule broken')
-      ? 'You marked a broken rule. Which step did you skip?'
-      : t.setups.length
-        ? 'Hide the exit. At entry, what would have told you the setup was wrong?'
-        : 'What did you see when you entered? Add a tag to compare earlier trades.'
+  // Q asks for no lesson here: what he takes from the trade is his to write on its page in Trades.
+  const untagged = t.setups.length ? '' : 'No setup tagged: with one on the trade’s page, I can compare earlier trades. '
   const preceding = j.rows.filter(
     (x) => x.day < t.day || (x.day === t.day && x.end !== null && t.start !== null && x.end < t.start)
   )
   const peers = t.setups.length ? preceding.filter((x) => t.setups.every((tag) => x.setups.includes(tag))) : []
   const basis = chooseBasis(j, peers)
   const history = peers.length ? ' Earlier trades with all those tags · ' + tally(totals(peers, basis), basis) + '.' : ''
-  return t.title + ' · ' + t.day + ' · ' + rowResult(t, j.unit) + '. ' + cuesText + errors + plan + question + history
+  return (t.title + ' · ' + t.day + ' · ' + rowResult(t, j.unit) + '. ' + cuesText + errors + plan + untagged + history.trim()).trim()
 }
 
 function lastLosses(today: Observation[], excluded: boolean) {
@@ -663,11 +658,11 @@ export function reportEvidence(j: Journal, question: string) {
     ? `You flagged ${explain(lead)} most often. The tag alone can’t explain the result.`
     : mistakes.length
       ? `You flagged ${mistakes.slice(0, 3).map(explain).join(' · ')}.${mistakes.length > 1 ? ' No single mistake leads.' : ''} The tag alone can’t explain the result.`
-      : 'No mistakes tagged here. Which part of your plan was hardest to follow?'
+      : 'No mistakes tagged here. Mistakes are tags on the trade’s page in Trades.'
   const ruleText = j.trackRules
     ? rules.length
       ? rules.map(explain).join(' · ') + '. I counted only the rules you marked.'
-      : 'No rules marked here. Which rule did you check before entering?'
+      : 'No rules marked here. Rules are marked on the trade’s page in Trades.'
     : 'Rule tracking is off in Journal setup.'
   const reminder =
     lossStreak >= 2
@@ -755,7 +750,7 @@ export function reportEvidence(j: Journal, question: string) {
   const context = [
     ...(comparison ? [comparison] : []),
     ...(periodCompare ? [periodCompare] : []),
-    ...(teaching ? ['Requested review (logged details and a follow-up question) · ' + teaching] : []),
+    ...(teaching ? ['Requested review (logged details) · ' + teaching] : []),
     `Journal day ${j.today}, clock ${j.zone}. ${j.scope}. One record per trade idea. Outcomes use journal breakeven settings. Excludes drafts, missed trades, groups of trades and unresolved ideas. Missing values stay unknown. Net, before-fee and R figures never mixed. No chart pattern inferred.`,
     summary,
     weekly,

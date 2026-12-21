@@ -6,6 +6,7 @@ import { toast } from '../state/actions'
 import { storedSymbol } from '../news/useBias'
 import { useEvidence } from './insights/evidence'
 import { addReminder, navigate, q, useQ, type Navigation } from './memory'
+import { openTodayInTrades, reviewReminder } from './reviewReminder'
 import { isSpeechEnabled, speak } from './voice/VoicePicker'
 
 export function QWatch(nav: Navigation) {
@@ -17,20 +18,24 @@ function Watcher({ openQ, openNews }: Navigation) {
   const ev = useEvidence('')
   useEffect(() => {
     let cancelled = false
-    function notice(key: string, text: string, news = false) {
+    /** `to`: what its button opens. The weekday review opens today's page in Trades, never Q's chat. */
+    function notice(key: string, text: string, to: 'stats' | 'news' | 'day' = 'stats') {
       if (cancelled || !q().prefs.active || !addReminder(text, key)) return
-      if (getState().tab !== 'q' || q().lines.length || q().screen !== 'home') {
+      if (to === 'day' || getState().tab !== 'q' || q().lines.length || q().screen !== 'home') {
         toast('Q   ·   ' + text, {
           duration: 15000,
-          action: news
-            ? { label: 'News', run: openNews }
-            : {
-                label: 'Review',
-                run: () => {
-                  navigate('insights')
-                  openQ()
-                }
-              }
+          action:
+            to === 'news'
+              ? { label: 'News', run: openNews }
+              : to === 'day'
+                ? { label: 'Open the day', run: () => void openTodayInTrades() }
+                : {
+                    label: 'Review',
+                    run: () => {
+                      navigate('insights')
+                      openQ()
+                    }
+                  }
         })
       }
       if (prefs.spoken && isSpeechEnabled()) void speak(text).catch(() => {})
@@ -41,14 +46,7 @@ function Watcher({ openQ, openNews }: Navigation) {
       const { day, weekday: wd, minutes } = ctParts(now)
       if (wd !== 0 && wd !== 6 && ev.loaded) {
         const time = clockText(minutes)
-        if (prefs.daily && prefs.clock === time) {
-          notice(
-            day + '-review',
-            wd === 5
-              ? 'Weekly review. ' + ev.weekly + ' · Which rule did you find hardest to follow?'
-              : 'Time to import today’s Tradesyncer orders. What would you repeat tomorrow?'
-          )
-        }
+        if (prefs.daily && prefs.clock === time) notice(day + '-review', reviewReminder(wd, ev.weekly), 'day')
         // Only an hour that led on older days and held up on the held-out latest 30% of days.
         if (prefs.watchTime && ev.bestHour && ev.bestHourNote) {
           const zoneTime = new Intl.DateTimeFormat('en-GB', {
@@ -83,7 +81,7 @@ function Watcher({ openQ, openNews }: Navigation) {
           notice(
             'event-' + next.at,
             next.title + ' in ' + Math.ceil((next.at - now) / 60000) + ' min. Check the release calendar.',
-            true
+            'news'
           )
       } catch {
         /* Offline mode is supported. */

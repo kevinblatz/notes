@@ -200,6 +200,11 @@ export interface Profile {
   trackRules?: boolean
   /** The journal's clock was compared with this computer's once (DAY.md 5.11). */
   clockChecked?: boolean
+  /**
+   * How far around a trade his notes count with it, in minutes before the entry and after the
+   * exit (notesAround.ts). Missing: 30 each side.
+   */
+  notesAround?: { beforeMin: number; afterMin: number }
 }
 
 /** What importing remembers (docs/trade-journal/IMPORT.md). */

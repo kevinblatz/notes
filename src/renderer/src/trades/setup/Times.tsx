@@ -4,10 +4,14 @@
  * when the words name none; killzones and macros are always worked out from the time. "Reset to
  * the starting times" asks first, and puts the starting windows back at their New York hours as
  * they read on his clock.
+ *
+ * Last, "Notes around a trade": how long before the entry and after the exit what he writes in his
+ * notes counts with the trade (shared/trades/notesAround.ts), 30 minutes each side until he changes it.
  */
 import { Plus, X } from 'lucide-react'
 import { useMemo } from 'react'
 import { DEFAULT_WINDOWS } from '@shared/trades/defaults'
+import { NOTES_AROUND_CHOICES, notesAroundOf, type NotesAround } from '@shared/trades/notesAround'
 import { shiftWindows } from '@shared/trades/time'
 import type { TimeWindow, WindowKind } from '@shared/trades/types'
 import { IconButton } from '../../components/ui'
@@ -19,7 +23,7 @@ import { useAllEntries, useConfig } from '../select'
 import { ClockField } from '../ui/fields'
 import { isStartingTimes, oneLine, resetWindows, sessionsInUse, WINDOW_KINDS, WINDOW_NAMES, windowLength, withNewWindow, withoutWindow, withWindow } from './model'
 import { change } from './save'
-import { ResetLine, SectionHead, SetupText } from './parts'
+import { MenuSelect, ResetLine, SectionHead, SetupText } from './parts'
 
 function lengthText(minutes: number): string {
   const hours = Math.floor(minutes / 60)
@@ -88,6 +92,36 @@ function WindowGroup({ kind, windows, inUse }: { kind: WindowKind; windows: Time
   )
 }
 
+const minutesText = (minutes: number): string => (minutes === 0 ? 'None' : minutes < 60 ? `${minutes} min` : lengthText(minutes))
+
+/** How long before the entry and after the exit his notes count with a trade: on its page, in Q's review drafts, in Similar setups. */
+function NotesAroundTrade() {
+  const setting = notesAroundOf(useConfig().profile)
+  const set = (patch: Partial<NotesAround>): void => void change((config) => ({ ...config, profile: { ...config.profile, notesAround: { ...notesAroundOf(config.profile), ...patch } } }))
+  const options = NOTES_AROUND_CHOICES.map((value) => ({ value, label: minutesText(value) }))
+  return (
+    <div className="setup-block" role="group" aria-labelledby="setup-notes-around-label" data-testid="setup-notes-around">
+      <span className="setup-label" id="setup-notes-around-label">
+        Notes around a trade
+      </span>
+      <div className="setup-pairs">
+        <span className="setup-pair">
+          <MenuSelect value={setting.beforeMin} options={options} label="Notes before the entry" testId="setup-notes-before" onChange={(beforeMin) => set({ beforeMin })} />
+          <span className="setup-pair-unit">before the entry</span>
+        </span>
+        <span className="setup-pair">
+          <MenuSelect value={setting.afterMin} options={options} label="Notes after the exit" testId="setup-notes-after" onChange={(afterMin) => set({ afterMin })} />
+          <span className="setup-pair-unit">after the exit</span>
+        </span>
+      </div>
+      <p className="setup-help">
+        What you write in your notes from this long before a trade’s entry to this long after its exit shows on the trade’s page, goes into Q’s review drafts, and what you wrote before the entry
+        is part of what Similar setups compares. Only notes with the q switch on.
+      </p>
+    </div>
+  )
+}
+
 export function TimesSection() {
   const config = useConfig()
   const entries = useAllEntries()
@@ -111,6 +145,7 @@ export function TimesSection() {
         testId="setup-times-reset"
         onReset={() => void change((now) => ({ ...now, windows: resetWindows(now.windows, starting, sessionsInUse(entries)) }))}
       />
+      <NotesAroundTrade />
     </section>
   )
 }

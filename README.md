@@ -75,7 +75,8 @@ in. Flipping it never changes your words and is not an edit. On the board, a not
 same switch: **Keep in q’s logs**.
 
 Today, a session log you switch off leaves that day's page in **Trades** and the links of that
-day's trades. Switch it on and it is back at once. What you do yourself works on any note:
+day's trades, and any note you switch off leaves **Your notes around this trade** on every trade's
+page, Q's review drafts and Similar setups. Switch it on and it is back at once. What you do yourself works on any note:
 opening it, copying it into Q's **Memory**, linking it to a trade, or **Log as a trade**.
 
 Q also reads the notes that are on to answer two questions on this computer, never through a
@@ -629,11 +630,23 @@ numbers). Click any number to change it. Under it: **Name this trade** (a few wo
 marked word to see how the trades with it did, and **Show them**. **S** stars the trade; **‹ ›**
 (**Alt + ← / →**) step through the day.
 
+**Your notes around this trade**, a quiet section on the trade's page: what you wrote in your notes
+(those with the q switch on) from 30 minutes before the entry to 30 minutes after the exit, each
+with the time you wrote it (CT), where it falls (before entry, in the trade, after exit), "written
+later" when you changed its words long after, and **Open** to go to it in the note. Pictures from
+that stretch are listed too. Change the minutes under **Journal setup → Times → Notes around a
+trade**. A note is never a trade: these are the trade's context, and switched off a note leaves the
+section at once.
+
 For a [saved trade review](docs/LAB.md#review-a-saved-trade), add a chart picture and mark
-it **Before** only when it shows what you could see before entry. Record confidence, feeling,
-entry and exit timing under **Trade check-in**. **Watch replay** opens matching footage when
-available. **Similar setups** compares saved trades automatically. Use **Trade videos → Add
-video** for an existing recording. Keep the original file in place.
+it **Before** only when it shows what you could see before entry. Trades is home: how you felt,
+your mistakes and rules go on the trade's page and the plan and how the day went on the day's
+page, and Q reads them there; it asks for no check-in (one you saved before shows read only as
+**Earlier check-in**). **Review with Q** and **Add context with Q** put your notes around the
+trade in their drafts, with their times. **Watch replay** opens matching footage when available.
+**Similar setups** compares saved trades automatically, with what you wrote in your notes before
+the entry as part of what you saw. Use **Trade videos → Add video** for an existing recording.
+Keep the original file in place.
 
 **Trades** lists every trade by day, each day with its money. Your tags sit above the list as
 chips: pick several (say "London sweep", "IFVG" and "CISD") to see only the trades that have all of
@@ -684,8 +697,10 @@ trades.
 **Journal setup** (the gear menu, or **⋯** in Trades): your accounts (with the names the copier
 uses), groups for the copier, your lists of setups, confluences, states of mind and mistakes
 ("also written as" teaches the journal your own spellings), **You** (what to call you, **My
-clock**, fees per contract per side, my usual stop), your sessions and killzones, and **Track my
-rules** (off: the plan and its rules are shown nowhere). Trash, Undo and Backup cover your trades
+clock**, fees per contract per side, my usual stop), your sessions and killzones with **Notes
+around a trade** (how long before the entry and after the exit your notes count with a trade, 30
+minutes each side to start), and **Track my rules** (off: the plan and its rules are shown
+nowhere). Trash, Undo and Backup cover your trades
 and days as well as your notes.
 
 **Notes and trades:** a note's menu has **Log as a trade**; **Find** (**Ctrl + K**) has a Trades
