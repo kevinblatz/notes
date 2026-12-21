@@ -34,17 +34,14 @@ export default function TradeReview({ entry }: { entry: Entry }) {
           Review with Q <ArrowUpRight size={14} aria-hidden />
         </button>
       </div>
-      <div className="trade-review-info">
-        {at == null
-          ? 'Add the entry time here or import the fill in Trades so Q can compare this setup.'
-          : before
-            ? before +
-              (before === 1 ? ' Before picture linked.' : ' Before pictures linked.') +
-              ' Similar setups uses the chart as it looked before entry.'
-            : data.shots.length
-              ? 'The label under a picture says when it was taken. Choose Before only for charts that show no entry or result.'
-              : 'For Similar setups, add a chart above and label it Before. Only use pictures taken before the fill.'}
-      </div>
+      {/* Pictures are just added; a Before label is his choice under a picture, never asked for here. */}
+      {at == null || before > 0 ? (
+        <div className="trade-review-info">
+          {at == null
+            ? 'Add the entry time here or import the fill in Trades so Q can compare this setup.'
+            : before + (before === 1 ? ' Before picture linked.' : ' Before pictures linked.') + ' Similar setups uses the chart as it looked before entry.'}
+        </div>
+      ) : null}
       <TradeCheckin entry={entry} />
       {marks.length > 0 && (
         <details className="trade-marks">
