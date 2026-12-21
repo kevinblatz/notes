@@ -168,15 +168,15 @@ export function definition(topic: Topic, r: Report): string {
         r.methods.candles
       )
     case 'timing':
-      return 'From the trade’s page in Trades: your Entered early or Entered late tag, and on plan when every rule you marked was followed (with Track my rules on). A check-in you saved before counts where the page says nothing. Unmarked trades are left out.'
+      return 'From the trade’s page in Trades: your Entered early or Entered late tag. A rule you followed says nothing of when you entered, so on plan comes only from a check-in you saved before. A check-in counts where the page says nothing; where both say something different, the later of the two counts. Unmarked trades are left out.'
     case 'confidence':
-      return 'Phrases like “confidence 8/10” in what you wrote on the trade or said to Q at the moment, else a check-in you saved before. Ten-point scores are halved. Ratings can be retrospective.'
+      return 'Phrases like “confidence 8/10” in what you wrote on the trade or said to Q at the moment, or a check-in you saved before; where both give a rating, the later of the two. Ten-point scores are halved. Ratings can be retrospective.'
     case 'sleep':
-      return 'The hours you wrote on the day’s page in Trades, like “slept 6 hours” in the plan before the open or About the day, else a day check-in you saved before. Several trades may share one night of sleep.'
+      return 'The hours you wrote on the day’s page in Trades, like “slept 6 hours” in the plan before the open or About the day, or a day check-in you saved before; where both give hours, the later of the two. A rating like “sleep 6/10” is not hours. Several trades may share one night of sleep.'
     case 'mood':
-      return 'States of mind on the trade’s page, before, during or at an unspecified time, and the ones in the day’s plan before the open. A check-in you saved before counts where the page has none. Groups can overlap.'
+      return 'States of mind on the trade’s page, before, during or at an unspecified time, the ones you say you are in in the day’s plan before the open (a warning to yourself, like “watch out for FOMO”, is not one), and a check-in you saved before. Groups can overlap.'
     case 'exits':
-      return 'Your Cut winner early tag and your words on the trade (“stopped out”, “hit my target”), and explicit exit bookmarks. A check-in you saved before counts where the page says nothing. Anxious includes fearful and nervous tags on the trade. A feeling may have come after the decision.'
+      return 'Your Cut winner early tag and your words on the trade (“stopped out”, “hit my target”), and explicit exit bookmarks. A check-in you saved before counts where the page says nothing; where both say something different, the later of the two counts. Anxious includes fearful and nervous tags on the trade. A feeling may have come after the decision.'
     case 'afterExit':
       return (
         'Only trades marked cut early. The next ' +
@@ -189,7 +189,7 @@ export function definition(topic: Topic, r: Report): string {
         r.methods.sequence
       )
     case 'revenge':
-      return 'Revenge needs your Revenge trade tag, or a check-in you saved before. Other trades can include missing labels. Speed alone cannot establish intent.'
+      return 'Revenge needs your Revenge trade tag, or a check-in you saved before; where they differ, the later of the two counts. Other trades can include missing labels. Speed alone cannot establish intent.'
     case 'reentry':
       return 'Elapsed time from a losing exit to the next entry that day. ' + r.methods.sequence
     case 'upsize':

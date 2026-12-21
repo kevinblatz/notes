@@ -664,16 +664,17 @@ export function reportEvidence(j: Journal, question: string) {
       ? rules.map(explain).join(' · ') + '. I counted only the rules you marked.'
       : 'No rules marked here. Rules are marked on the trade’s page in Trades.'
     : 'Rule tracking is off in Journal setup.'
+  // A mistake he tagged on both of his last two trades today: said as it is, with where to look (its
+  // button opens today's page in Trades: watch.ts). Q asks him for no lesson.
+  const repeated =
+    today.length >= 2 && !j.runs.has(j.today) && today.every((t) => t.start !== null) && today[0]!.start !== today[1]!.start
+      ? today[0]!.mistakes.find((m) => today[1]!.mistakes.includes(m))
+      : undefined
   const reminder =
     lossStreak >= 2
       ? `Your last ${lossStreak} trades logged today were losses. Check your limit. What would tell you the next idea is wrong?`
-      : today.length >= 2 &&
-          !j.runs.has(j.today) &&
-          today.every((t) => t.start !== null) &&
-          today[0]!.start !== today[1]!.start &&
-          today[0]!.mistakes.length &&
-          today[0]!.mistakes.some((m) => today[1]!.mistakes.includes(m))
-        ? 'You tagged the same mistake twice in a row today. What would you change?'
+      : repeated
+        ? `You tagged ${repeated} on your last two trades today. They are on today’s page in Trades.`
         : null
   const bottom = /\bworst\b/i.test(question)
   const rankSetups = /\b(best|worst|top|profitable) (?:performing )?(?:setups?|models?)\b/i.test(question)

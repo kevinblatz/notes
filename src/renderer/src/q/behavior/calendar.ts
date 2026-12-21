@@ -4,18 +4,24 @@
  * and a day's page holds the plan before the open and About the day. A check-in he saved in Q
  * before fills in only what these leave unsaid (report.ts).
  *
- *   sleepOf(text)        hours slept, when one sentence says how many ("slept 6 hours", "7.5h sleep")
- *   payoutOf(text)       a payout received that day, said outright ("payout came in", "got my payout")
+ *   sleepOf(text)        hours slept, when one sentence says how many ("slept 6 hours", "7.5h sleep");
+ *                        a rating is not hours ("sleep: 6/10")
+ *   payoutOf(text)       a payout received that day, said outright ("payout came in", "got my payout");
+ *                        one denied, approved or still processing is not one received
  *   saysStopped(text)    "I got stopped out", "my stop was hit"
  *   saysExitOnPlan(text) "hit my target", "took profit at my target", "exited per my plan"
+ *   feelingsOf(plan, config)   the states of mind he says he is in, in the plan before the open
  *   dayFacts(record, config)   one day's page: hours slept, the feelings in the plan before the
  *                              open (his own list of states), a payout
  *
  * Only what he says outright counts: a wish, a plan, a question, "not", "no", "should", a usual
  * habit or another day ("yesterday") says nothing, and two different hours of sleep in one day
- * say nothing either. Nothing here is a guess and nothing is written back.
+ * say nothing either. A warning to himself says nothing of how he is ("watch out for FOMO at the
+ * open", "FOMO kills"). His notes quoted in a trade's words (shared/trades/quotedNotes.ts) are not
+ * his words about it. Nothing here is a guess and nothing is written back.
  */
 import { marksOf } from '@shared/trades/dayreader/marks'
+import { withoutQuotedNotes } from '@shared/trades/quotedNotes'
 import type { Entry, JournalConfig } from '@shared/trades/types'
 
 /** Words that make a sentence say nothing about what happened. */
@@ -32,7 +38,25 @@ const sentences = (text: string): string[] =>
 /** A sentence that says what happened: no wish, plan, habit, other day or "not", and no question. */
 const says = (sentence: string): boolean => !NOT_SO.test(sentence) && !sentence.endsWith('?')
 
-const AMOUNT = String.raw`(\d{1,2}(?:\.\d{1,2})?)`
+/**
+ * Words that make a sentence a warning, a reminder or an aim for himself, never how he is: "watch
+ * out for FOMO at the open", "careful of FOMO", "beware of FOMO", "FOMO kills", "avoid FOMO",
+ * "stay patient", "keep calm", "Rule 1: be patient".
+ */
+const WARNS =
+  /\b(?:watch(?:ing)? (?:out|for)|look(?:ing)? out for|careful|beware|avoid(?:ing)?|kills?|stay(?:ing)?|keep|guard(?:ing)? against|resist(?:ing)?|remember|reminder|rules?|danger(?:ous)?|traps?)\b|^be\b/i
+
+/**
+ * What makes a sentence speak of another time, a wish or a plan, not of how he is now: the words
+ * of NOT_SO but "not", "no" and the like, whose reach inside the sentence the trade reader works
+ * out itself ("No FOMO today, feeling calm": calm).
+ */
+const NOT_NOW =
+  /\b(?:almost|nearly|need(?:s|ed)?|should|would|could|might|maybe|want(?:s|ed)?|wish|hope|hoping|plan(?:ning)? to|try(?:ing)? to|aim(?:ing)?|goal|usually|normally|typically|if|until|unless|waiting|will|won['’]?t|gonna|going to|next|tomorrow|yesterday|last (?:week|month|time))\b/i
+
+/** A rating is not hours: "sleep: 6/10", "sleep = 3 out of 5", "sleep: 70%". */
+const NOT_HOURS = String.raw`(?!\d|\.\d|\s*(?:\/|out of\b)\s*\d|\s*%)`
+const AMOUNT = String.raw`(\d{1,2}(?:\.\d{1,2})?)` + NOT_HOURS
 const UNIT = String.raw`\s*(?:hours?|hrs?|h)\b`
 const ROUGHLY = String.raw`(?:(?:only|just|about|around|like|roughly|barely|a solid|a good)\s+)?`
 const SLEEP = [
@@ -66,23 +90,41 @@ const PAYOUT = [
   /\bgot paid out\b/i
 ]
 
+/** A payout asked for, refused or on its way is not one received: "got my payout denied", "got my payout approved". */
+const NOT_RECEIVED = /\b(?:denied|deny|rejected|declined|refused|approved|approval|processing|in process|on hold|held|cancell?ed|under review|in review|submitted|flagged)\b/i
+
 /** A payout received that day, said outright: "payout came in", "got my payout", "received a $1,500 payout". */
 export function payoutOf(text: string): boolean {
-  return sentences(text).some((sentence) => says(sentence) && PAYOUT.some((pattern) => pattern.test(sentence)))
+  return sentences(text).some((sentence) => says(sentence) && !NOT_RECEIVED.test(sentence) && PAYOUT.some((pattern) => pattern.test(sentence)))
 }
 
 const STOPPED = /\b(?:i (?:got |was )?stopped out|got stopped(?: out)?|stopped me out|my stop (?:got |was )?(?:hit|taken)|hit my stop)\b/i
 
-/** "I got stopped out", "my stop was hit": said of the trade, in one of his sentences. */
+/** "I got stopped out", "my stop was hit": said of the trade, in one of his sentences (his notes quoted in them are not). */
 export function saysStopped(text: string): boolean {
-  return sentences(text).some((sentence) => says(sentence) && STOPPED.test(sentence))
+  return sentences(withoutQuotedNotes(text)).some((sentence) => says(sentence) && STOPPED.test(sentence))
 }
 
 const ON_PLAN = /\b(?:hit (?:my|the) (?:target|tp|take profit)|(?:target|tp) (?:got |was )?hit|took (?:profit|profits|it) at (?:my|the) (?:target|tp)|(?:exited|closed|out) at (?:my|the) (?:target|tp)|exit(?:ed)? (?:on|per|to|according to) (?:my |the )?plan|managed (?:it |the trade )?(?:per|to|according to) (?:my |the )?plan)\b/i
 
-/** "Hit my target", "took profit at my target", "exited per my plan": the exit went as planned, in his words. */
+/** "Hit my target", "took profit at my target", "exited per my plan": the exit went as planned, in his words (his notes quoted in them are not). */
 export function saysExitOnPlan(text: string): boolean {
-  return sentences(text).some((sentence) => says(sentence) && ON_PLAN.test(sentence))
+  return sentences(withoutQuotedNotes(text)).some((sentence) => says(sentence) && ON_PLAN.test(sentence))
+}
+
+/**
+ * The states of mind he says he is in, in the plan before the open: his own list of states, read
+ * in each sentence that says how he is now. A sentence that warns him or sets him an aim, plans,
+ * wishes, asks or speaks of another day says nothing of how he is ("Watch out for FOMO at the
+ * open.", "FOMO kills, wait for the sweep.", "Stay patient.", "Last week I was anxious all week.");
+ * a "no" or a "not" is left to the trade reader, which knows how far it reaches ("No FOMO today,
+ * feeling calm": calm).
+ */
+export function feelingsOf(plan: string, config: JournalConfig): string[] {
+  const kept = sentences(plan).filter((sentence) => !WARNS.test(sentence) && !NOT_NOW.test(sentence) && !sentence.endsWith('?'))
+  if (kept.length === 0) return []
+  const names = new Map(config.states.map((state) => [state.id, state.name]))
+  return [...new Set(marksOf(kept.join('\n'), config).flatMap((mark) => (mark.kind === 'state' && mark.id && names.has(mark.id) ? [names.get(mark.id)!] : [])))]
 }
 
 export interface DayFacts {
@@ -106,10 +148,7 @@ export function dayFacts(record: Entry | undefined, config: JournalConfig): DayF
   if (held && held.config === config) return held.facts
   const plan = record.data.dayNotes?.morning ?? ''
   const words = [plan, record.data.rawText].filter((text) => text.trim()).join('\n')
-  const names = new Map(config.states.map((state) => [state.id, state.name]))
-  const feelings = plan.trim()
-    ? [...new Set(marksOf(plan, config).flatMap((mark) => (mark.kind === 'state' && mark.id && names.has(mark.id) ? [names.get(mark.id)!] : [])))]
-    : []
+  const feelings = plan.trim() ? feelingsOf(plan, config) : []
   const sleep = sleepOf(words)
   const facts: DayFacts = { ...(sleep === undefined ? {} : { sleep }), feelings, payout: payoutOf(words) }
   known.set(record, { config, facts })

@@ -1,5 +1,6 @@
 import { CT, ctMinutes } from '@shared/bias/clock'
 import { momentsOf } from '@shared/trades/import/entry'
+import { withoutQuotedNotes } from '@shared/trades/quotedNotes'
 import { clockText, tradingDayAt } from '@shared/trades/time'
 import type { EntryData, JournalConfig } from '@shared/trades/types'
 import { switchTab, toast } from '../state/actions'
@@ -19,6 +20,9 @@ async function notesAround(data: EntryData, config: JournalConfig, cloud: boolea
   return cloud && text ? { text: '', held: true } : { text, held: false }
 }
 
+/** Add context with Q's draft, with his notes in it: where what he sends goes. */
+const ADDED_TO_TRADE = 'What you send goes onto this trade’s words in Trades, your notes too. Keep, change or clear them first.'
+
 /** Build a user-visible prompt. Nothing is sent until the trader reviews and submits it. */
 export async function reviewWithQ(id: string, action: 'review' | 'append' = 'review') {
   if (q().busy || q().draft.trim() || q().images.length || q().flow) {
@@ -32,11 +36,13 @@ export async function reviewWithQ(id: string, action: 'review' | 'append' = 'rev
   const config = getTrades().config
   if (action === 'append') {
     // What he adds goes onto this trade in Trades, on this PC: his notes around it come ready in the
-    // draft, to keep, change or clear before he sends it. Nothing goes to any model from here.
+    // draft, to keep, change or clear before he sends it. Nothing goes to any model from here. The
+    // lines he keeps are quoted: read as nothing about the trade (shared/trades/quotedNotes.ts), and
+    // copied onto its words by his own act, so they stay there if he switches the note off later.
     const around = await notesAround(d, config, false)
     if (await switchTab('q')) {
       startThread()
-      navigate('home', { link: id, lane: 'followup', ...(around.text ? { draft: around.text } : {}) })
+      navigate('home', { link: id, lane: 'followup', ...(around.text ? { draft: around.text, warning: ADDED_TO_TRADE } : {}) })
       requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('#q-input')?.focus())
     }
     return
@@ -56,7 +62,9 @@ export async function reviewWithQ(id: string, action: 'review' | 'append' = 'rev
   const draft = [
     'Review my ' + description + ' on ' + when + '. What can I learn from this trade?',
     labels ? 'Tags · ' + labels : '',
-    d.rawText ? 'My notes · ' + d.rawText.slice(0, 1200) : '',
+    // His own words on the trade: notes of his he quoted onto it before are not his words about it,
+    // and the ones he may share now come below, read from his notes as they are.
+    withoutQuotedNotes(d.rawText) ? 'My notes · ' + withoutQuotedNotes(d.rawText).slice(0, 1200) : '',
     around.text
   ]
     .filter(Boolean)

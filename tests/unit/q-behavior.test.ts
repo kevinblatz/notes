@@ -384,9 +384,10 @@ describe('journal tags, voice markers and quick ratings', () => {
     const r = report(source([a, b], [m, { ...m, id: 'other', entryId: 'b', at: t0 + 7 * step }]))
     expect(r.groups.confidence[0]!.items.map((d) => d.id)).toEqual(['a'])
   })
-  it('the trade’s own tags and words win over a check-in he saved before, which fills in only what they leave unsaid; the journal is unchanged', () => {
-    // Since the calendar became home Q asks for no check-in: the trade's page says first. (Before,
-    // the check-in overrode the tags: confidence 2, entry late, no revenge.)
+  it('a check-in he saved after the trade last changed corrects its tags and words without changing the journal; one saved before a later change gives way to the page', () => {
+    // Q asks for no check-in now, but one he saved stays his word: saved after the trade last
+    // changed, it counts where it and the page differ, as it always did (confidence 2, entry late,
+    // no revenge). The trade changed after it: the page counts. Both ways the difference is listed.
     const e = make('a', 570, -100, {
       rawText: 'Confidence 5/5',
       states: [{ id: 'fearful', phase: 'after' }],
@@ -396,11 +397,15 @@ describe('journal tags, voice markers and quick ratings', () => {
     doc.notes.trades[tradeKey(e)] = { at: now, confidence: 2, timing: 'late', revenge: 'no' }
     doc.notes.days[dayKey(zone, day)] = { at: now, sleep: 6.5 }
     const d = report(doc).taken[0]!
-    // The day's page in Trades says nothing about sleep: the earlier day check-in fills it in.
-    expect(d).toMatchObject({ confidence: 5, confidenceFrom: 'words', timing: 'early', nervous: false, revenge: true, sleep: 6.5 })
-    expect(d.flags).not.toContain('No revenge')
+    expect(d).toMatchObject({ confidence: 2, confidenceFrom: 'check-in', timing: 'late', nervous: false, revenge: false, sleep: 6.5 })
+    expect(d.flags).toContain('No revenge')
     expect(e.data.rawText).toBe('Confidence 5/5')
     expect(e.data.mistakes.length).toBe(2)
+    const edited = { ...e, updatedAt: now + 1 }
+    const after = report({ ...source([edited]), notes: doc.notes }).taken[0]!
+    // The day's page in Trades says nothing about sleep: the earlier day check-in fills it in.
+    expect(after).toMatchObject({ confidence: 5, confidenceFrom: 'words', timing: 'early', nervous: false, revenge: true, sleep: 6.5 })
+    expect(after.flags).not.toContain('No revenge')
   })
   it('persists, merges, clears and rejects malformed input without overwriting existing settings', () => {
     let raw: string | null = null
@@ -596,7 +601,7 @@ describe('Chicago futures reopen at 5 PM', () => {
 })
 
 describe('trade check-ins he saved before Q stopped asking', () => {
-  it('reads existing check-ins, preserves unrelated records, and lets them fill in only what the trade’s page leaves unsaid', () => {
+  it('reads existing check-ins, preserves unrelated records, and counts them as his later word where the trade’s page differs', () => {
     const a = make('first', 570, 100, { mistakes: [{ id: 'revenge' }, { id: 'cut-early' }] })
     const b = make('second', 590, 150)
     const id = tradeKey(a)
@@ -621,14 +626,18 @@ describe('trade check-ins he saved before Q stopped asking', () => {
     expect(doc.notes.trades[tradeKey(b)]).toEqual(before.trades[tradeKey(b)])
     expect(checkinText(doc.notes.trades[id]!)).toBe('Confidence 4/5 · Focused · Entry early · Exit on plan · No revenge')
     const d = report(doc).taken.find((x) => x.id === a.id)!
-    // The trade's tags say revenge and cut early: they win over the check-in's "no revenge" and
-    // "exit on plan" (before, the check-in overrode them). Timing, confidence, feeling and sleep,
-    // which the pages leave unsaid, still come from what he saved.
-    expect(d).toMatchObject({ earlyExit: true, revenge: true, exit: 'cut early', timing: 'early', confidence: 4, confidenceFrom: 'check-in', sleep: 7 })
+    // Saved after the trade last changed, its "no revenge" and "exit on plan" correct the trade's
+    // Revenge and Cut winner early tags, as they always did; timing, confidence, feeling and sleep,
+    // which the pages leave unsaid, come from it too.
+    expect(d).toMatchObject({ earlyExit: false, revenge: false, exit: 'on plan', timing: 'early', confidence: 4, confidenceFrom: 'check-in', sleep: 7 })
     expect(d.mood).toEqual(['Focused'])
-    expect(d.flags).toEqual(expect.arrayContaining(['Cut early', 'Revenge', 'Entry early', 'Confidence 4/5']))
-    expect(d.flags).not.toContain('No revenge')
-    expect(d.flags).not.toContain('Exit on plan')
+    expect(d.flags).toEqual(expect.arrayContaining(['No revenge', 'Exit on plan', 'Entry early', 'Confidence 4/5']))
+    // He changed the trade after it: its tags are his later word.
+    const changed = report({ ...source([{ ...a, updatedAt: now + 2 }, b]), notes: doc.notes }).taken.find((x) => x.id === a.id)!
+    expect(changed).toMatchObject({ earlyExit: true, revenge: true, exit: 'cut early', timing: 'early', confidence: 4, confidenceFrom: 'check-in', sleep: 7 })
+    expect(changed.flags).toEqual(expect.arrayContaining(['Cut early', 'Revenge', 'Entry early', 'Confidence 4/5']))
+    expect(changed.flags).not.toContain('No revenge')
+    expect(changed.flags).not.toContain('Exit on plan')
     expect(a.data.mistakes.map((m) => m.id)).toEqual(['revenge', 'cut-early'])
   })
   it('does not transfer a prior rating to a replacement entry with a reused ID', () => {

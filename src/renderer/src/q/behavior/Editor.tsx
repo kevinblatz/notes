@@ -29,8 +29,13 @@ function dayText(day: Checkins['days'][string]): string {
   return [day.sleep !== undefined ? day.sleep + 'h sleep' : '', day.feeling ?? '', day.payout ? 'payout' : ''].filter(Boolean).join(' · ')
 }
 
-/** The day check-ins he saved before, read only, newest first: on Chicago days, as Behavior counts them. */
-export function EarlierCheckins({ notes, zone, today, save }: { notes: Checkins; zone: string; today: string; save: Save }) {
+/**
+ * The day check-ins he saved before, read only, newest first: on Chicago days, as Behavior counts
+ * them. Always there, so a backup he exported can be merged back on a new PC or a fresh profile,
+ * where none are saved yet. `unreadable`: the saved check-ins cannot be read, so nothing is shown,
+ * exported or merged over them (the read error says why).
+ */
+export function EarlierCheckins({ notes, zone, today, save, unreadable }: { notes: Checkins; zone: string; today: string; save: Save; unreadable?: string }) {
   const [message, setMessage] = useState('')
   const file = useRef<HTMLInputElement>(null)
   const savedDays = Object.keys(notes.days)
@@ -64,14 +69,17 @@ export function EarlierCheckins({ notes, zone, today, save }: { notes: Checkins;
       setMessage('Choose a valid Q check-in backup up to 6 MB.')
     }
   }
+  const none = trades === 0 && Object.keys(notes.days).length === 0
   return (
     <div className="qbh-pad" data-testid="earlier-checkins">
       <p>
         Q no longer asks for check-ins. Write how you slept and felt, and a payout, in the day’s plan before the open or About
-        the day in Trades; Behavior reads them there. What you saved here before stays and still counts where a day’s page
-        says nothing.
+        the day in Trades; Behavior reads them there. What you saved here before stays: it counts where a day’s page says
+        nothing, and where both say something different, the later of the two counts.
       </p>
-      {savedDays.length > 0 ? (
+      {unreadable ? (
+        <p role="alert">{unreadable}</p>
+      ) : savedDays.length > 0 ? (
         <ul className="qbh-days">
           {savedDays.map((d) => (
             <li key={d}>
@@ -79,20 +87,28 @@ export function EarlierCheckins({ notes, zone, today, save }: { notes: Checkins;
             </li>
           ))}
         </ul>
+      ) : none ? (
+        <p data-testid="earlier-checkins-none">
+          No earlier check-ins on this PC. If you exported them before, choose Merge backup to bring them back.
+        </p>
       ) : null}
-      <div className="qbh-row">
-        <button type="button" onClick={download}>
-          <Download size={14} /> Export
-        </button>
-        <button type="button" onClick={() => file.current?.click()}>
-          <Upload size={14} /> Merge backup
-        </button>
-        <input hidden type="file" ref={file} accept="application/json,.json" onChange={(e) => void restore(e)} />
-        <small>
-          {savedDays.length} CT days · {trades} {trades === 1 ? 'trade' : 'trades'}
-        </small>
-      </div>
-      {Object.keys(notes.days).length > savedDays.length && (
+      {unreadable ? null : (
+        <div className="qbh-row">
+          {none ? null : (
+            <button type="button" onClick={download}>
+              <Download size={14} /> Export
+            </button>
+          )}
+          <button type="button" onClick={() => file.current?.click()}>
+            <Upload size={14} /> Merge backup
+          </button>
+          <input hidden type="file" ref={file} accept="application/json,.json" onChange={(e) => void restore(e)} />
+          <small>
+            {savedDays.length} CT days · {trades} {trades === 1 ? 'trade' : 'trades'}
+          </small>
+        </div>
+      )}
+      {!unreadable && Object.keys(notes.days).length > savedDays.length && (
         <small>Days from other time zones stay in the backup. Comparisons use only Chicago day notes.</small>
       )}
       {message && <small role="status">{message}</small>}

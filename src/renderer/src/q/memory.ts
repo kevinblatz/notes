@@ -2,6 +2,7 @@ import type { LabRoute } from './research/routes'
 import { create } from 'zustand'
 import { z } from 'zod'
 import type { QAnnotation } from '@shared/qAi'
+import { chatText } from '@shared/trades/quotedNotes'
 import { appNow } from '../state/store'
 
 export interface Navigation {
@@ -82,6 +83,18 @@ const chat = z.object({
 })
 /** One chat line as it is kept. */
 export const chatLine = chat
+/**
+ * His notes around a trade, quoted in a message he sent (a review draft, Add context with Q), are
+ * kept as one line that says how many entries there were, never their words (shared/trades/
+ * quotedNotes.ts `chatText`): the words stay in his notes, so a note he switches off leaves nothing
+ * of itself in Q's memory, in its backup or in a conversation sent to a model later.
+ */
+const withoutNoteWords = <T extends { text: string; evidence?: string; researchQuery?: string; heard?: string }>(line: T): T => {
+  const next = { ...line, text: chatText(line.text) }
+  // The question an answer was looked up with, and what Q heard, are his message too.
+  for (const field of ['evidence', 'researchQuery', 'heard'] as const) if (typeof line[field] === 'string') next[field] = chatText(line[field]!)
+  return (['text', 'evidence', 'researchQuery', 'heard'] as const).every((field) => next[field] === line[field]) ? line : next
+}
 export type Line = z.infer<typeof chat> & { images?: string[]; marks?: QAnnotation[] }
 const options = z.object({
   active: z.boolean(),
@@ -134,7 +147,8 @@ const empty = (): Saved => ({
 function load() {
   try {
     const raw = localStorage.getItem(key)
-    return { data: raw ? persisted.parse(JSON.parse(raw)) : empty(), error: '' }
+    const data = raw ? persisted.parse(JSON.parse(raw)) : empty()
+    return { data: { ...data, lines: data.lines.map(withoutNoteWords) }, error: '' }
   } catch {
     return { data: empty(), error: 'Q could not read saved memory. Storage is paused to preserve your existing data.' }
   }
@@ -201,9 +215,7 @@ export function preference(change: Partial<Preferences>) {
 }
 export function addLine(who: Line['who'], text: string, extra: Partial<Line> = {}) {
   const { lines, thread } = q()
-  const next = [...lines, { who, id: crypto.randomUUID(), thread, at: appNow(), text: text.slice(0, 23999), ...extra }].slice(
-    -400
-  )
+  const next = [...lines, withoutNoteWords({ who, id: crypto.randomUUID(), thread, at: appNow(), ...extra, text: text.slice(0, 23999) })].slice(-400)
   // Keep only two recent image pairs in memory. Chat exports and disk history never contain pixels.
   let kept = 0
   for (let i = next.length - 1; i >= 0; i--) {
@@ -248,7 +260,7 @@ export function restore(raw: string) {
     facts: [
       ...new Map([...new Map([...parsed.facts, ...q().facts].map((f) => [f.id, f])).values()].map((f) => [f.text, f])).values()
     ],
-    lines: [...new Map([...parsed.lines, ...q().lines].map((l) => [l.id, l])).values()].sort((a, b) => a.at - b.at).slice(-400)
+    lines: [...new Map([...parsed.lines.map(withoutNoteWords), ...q().lines].map((l) => [l.id, l])).values()].sort((a, b) => a.at - b.at).slice(-400)
   }
   if (initial.error) throw new Error('Cannot replace unreadable memory.')
   const checked = persisted.parse(merged)

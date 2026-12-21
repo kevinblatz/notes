@@ -8,6 +8,7 @@ import { readEntry, reconcile, type Field, type Reading } from '@shared/trades/r
 import { organizeWriteUp, voteFromFields } from '@shared/trades/reader/writeUp'
 import { clockText, parseClock, sameClock } from '@shared/trades/time'
 import { isLive, realStartMin } from '@shared/trades/query'
+import { blankQuotedNotes } from '@shared/trades/quotedNotes'
 import { MAX_PARAGRAPH } from '@shared/trades/sanitize'
 import { isSaidOnly } from '@shared/trades/math'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
@@ -79,6 +80,11 @@ function unclearTime(text: string, reading: Reading, zone: string, now: number):
 
 /** Read only the appended words. Re-reading the full paragraph could withdraw older values, or
  * turn a correction about a hypothetical exit into an execution. Keep highlight offsets valid.
+ *
+ * His notes around a trade quoted in them ("Add context with Q" starts its draft with them:
+ * shared/trades/quotedNotes.ts) go onto the trade with his words and are read as nothing: what he
+ * wrote in his notes then is not what he says now about this trade, so a line of them never makes
+ * the trade a missed setup, never stands against its time, market or side, and puts no tag on it.
  */
 export function prepareThought(
   text: string,
@@ -92,12 +98,14 @@ export function prepareThought(
   const rawText = prefix + text
   if (rawText.length > MAX_PARAGRAPH) throw new Error('Too long for one journal entry')
   if (!text) return { data: { ...data, draft: false } }
+  // His own words: a block of his notes quoted in them is blanked, every offset kept.
+  const own = blankQuotedNotes(text)
   // Never carry over another trade's market, size or accounts.
   const context = readerContext(config, [], now, speller)
   // The reader recognizes "entry was 8:35" and "1:35pm". Preserve offsets and
   // highlights in the original note, including a space or periods in "1:35 p.m.".
   const ends = new Map<number, number>()
-  const normalized = text
+  const normalized = own
     .replace(/\b(entry\s+)time\b/gi, '$1    ')
     .replace(/\b((?:0?[1-9]|1[0-2]):[0-5]\d)[ \t]+([ap])\.?m\b\.?/gi, (word, clock, half, at) => {
       const joined = clock + half + 'm'
@@ -106,7 +114,7 @@ export function prepareThought(
     })
   const reading = readEntry(normalized, context)
   for (const item of reading.suggestions) for (const span of item.spans) span.to = ends.get(span.to) ?? span.to
-  if (unclearTime(text, reading, config.profile.timeZone, now))
+  if (unclearTime(own, reading, config.profile.timeZone, now))
     return {
       data,
       warning: `Give one entry time in ${zoneName(config.profile.timeZone)} time so I can match the trade. Nothing saved.`
@@ -114,7 +122,7 @@ export function prepareThought(
   if (prior) {
     // A ticker by itself is an explicit answer to "Which market?" The same ticker in a
     // discussion of a correlated market is only a mention.
-    const symbol = text.trim().replace(/[.!]$/, '').toUpperCase()
+    const symbol = own.trim().replace(/[.!]$/, '').toUpperCase()
     for (const s of reading.suggestions)
       if (s.field === 'instrument' && s.value === symbol && !s.alternatives) s.confidence = 'high'
     const mismatch = conflict(prior, reading)
@@ -150,7 +158,7 @@ export function prepareThought(
     data.resultPoints === null &&
     data.outcome === null &&
     data.r === null &&
-    explicitlySkipped(text, !prior && reading.suggestions.some((s) => s.field === 'missed'))
+    explicitlySkipped(own, !prior && reading.suggestions.some((s) => s.field === 'missed'))
   )
     next.missed = true
   if (prior) next.legs = prior.legs

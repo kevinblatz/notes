@@ -32,15 +32,15 @@ import type { Node as PMNode, Slice } from '@tiptap/pm/model'
 import { Plugin, PluginKey, Selection, type Transaction } from '@tiptap/pm/state'
 import type { Mapping } from '@tiptap/pm/transform'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import { EDITED_AT, IMAGE_NODE, TIMED_NODES, WRITTEN_AT, writtenTime } from '@shared/content'
+import { EDIT_GRACE_MS, EDITED_AT, IMAGE_NODE, TIMED_NODES, WRITTEN_AT, writtenTime } from '@shared/content'
 import { entryStamps, type EntryStamp } from '@shared/noteStamps'
 import { leadingClock, LOG_LINE } from '@shared/sessionLog'
 import { appNow } from '../../state/store'
 
 /** Set on a transaction that rewrites the note without writing anything in it (Organize, a drawing drawn on again): every time stays as it was. */
 export const KEEP_TIMES = 'entryTimes.keep'
-/** Words changed on a line this long after it was written are a change, not still the writing of it. */
-export const EDIT_GRACE_MS = 5 * 60_000
+/** Words changed on a line this long after it was written are a change, not still the writing of it (shared/content.ts). */
+export { EDIT_GRACE_MS }
 
 export interface EntryTimesOptions {
   /** When the open note was created, or null for a draft not written yet: the day its first label is read against. */

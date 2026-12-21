@@ -1,9 +1,8 @@
 import { CT } from '@shared/bias/clock'
-import { notesAroundOf } from '@shared/trades/notesAround'
 import { tradingDayAt, windowsAt, journalClock } from '@shared/trades/time'
 import type { Entry, JournalConfig } from '@shared/trades/types'
 import { indexJournal } from '../insights/model'
-import { wordsBefore } from '../notes/collect'
+import { readsBefore } from '../notes/collect'
 import { loadMoments, readMoments } from '../research/moments'
 import type { Series } from '../research/data'
 import { indexPictures } from './imageCache'
@@ -72,13 +71,15 @@ export function querySetup(
 }
 
 /**
- * His notes before an entry: the words of his notes with q on written in his Notes around a trade
- * minutes before it, none changed at or after it (collect.ts `wordsBefore`). Nothing when he set
- * no minutes before.
+ * His notes before an entry: his market reads in his notes with q on, from the trading day of the
+ * entry on the journal's clock, with only the words he had provably written before it, none
+ * written or changed at or after it (collect.ts `readsBefore`). Apart from the stretch the trade's
+ * page shows (Notes around a trade): a read from the morning counts for a trade in the afternoon.
+ * savedSetup (model.ts) keeps a read only when the market and the side it names are the trade's.
  */
-export function notesBeforeEntry(config: JournalConfig): NotesBefore | undefined {
-  const before = notesAroundOf(config.profile).beforeMin * 60_000
-  return before > 0 ? (at) => wordsBefore(at - before, at) : undefined
+export function notesBeforeEntry(config: JournalConfig): NotesBefore {
+  const zone = config.profile.timeZone
+  return (at) => readsBefore(at, zone)
 }
 
 export async function search(

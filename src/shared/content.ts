@@ -30,6 +30,13 @@ export const WRITTEN_AT = 'writtenAt'
  * keeps it only beside its written time.
  */
 export const EDITED_AT = 'editedAt'
+/**
+ * Words changed on a timed line this long after it was written are a change, marked with when
+ * (EDITED_AT); closer to its time they are still the writing of it, and carry no mark. So a line
+ * is sure to have held no word written at or after a moment only when it was written more than
+ * this long before that moment and no mark says otherwise (q/notes/collect.ts `provablyBefore`).
+ */
+export const EDIT_GRACE_MS = 5 * 60_000
 export const TIMED_NODES: readonly string[] = ['paragraph', 'heading', 'codeBlock', IMAGE_NODE]
 const EARLIEST_WRITTEN = Date.UTC(2000, 0, 1)
 const LATEST_WRITTEN = Date.UTC(2100, 0, 1)

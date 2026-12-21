@@ -417,9 +417,9 @@ export default function Behavior(props: Props) {
   const entries = useAllEntries()
   // The calendar's day pages: the plan before the open and About the day (calendar.ts).
   const days = useTrades((s) => s.days)
+  // Check-ins he saved before Q stopped asking: kept, shown read only, never asked for again, and a
+  // backup of them can always be merged back (a new PC, a fresh profile).
   const input = useCheckins()
-  // Check-ins he saved before Q stopped asking: kept, shown read only, never asked for again.
-  const earlier = Object.keys(input.notes.days).length + Object.keys(input.notes.trades).length
   const moments = useMoments(),
     momentError = useMomentError()
   useEffect(() => {
@@ -457,11 +457,9 @@ export default function Behavior(props: Props) {
         <button className="qbh-link" onClick={onBack}>
           <ArrowLeft size={16} /> Back
         </button>
-        {earlier > 0 && (
-          <button aria-expanded={day} onClick={() => showDay(!day)}>
-            <ListChecks size={16} /> Earlier check-ins <ChevronDown size={14} />
-          </button>
-        )}
+        <button aria-expanded={day} onClick={() => showDay(!day)}>
+          <ListChecks size={16} /> Earlier check-ins <ChevronDown size={14} />
+        </button>
       </div>
       <h1>Behavior</h1>
       <p>
@@ -471,11 +469,13 @@ export default function Behavior(props: Props) {
       </p>
       {input.error && <p role="alert">{input.error}</p>}
       {momentError && <p role="alert">{momentError}</p>}
+      {day && (
+        <EarlierCheckins notes={input.notes} save={input.save} zone={CT} today={journal.today} unreadable={input.ok ? undefined : input.error} />
+      )}
       {!loaded || !input.ok ? (
         <p>{error || (!loaded ? 'Loading journal…' : '')}</p>
       ) : (
         <>
-          {day && earlier > 0 && <EarlierCheckins notes={input.notes} save={input.save} zone={CT} today={journal.today} />}
           <div className="qbh-row qbh-tools">
             <select
               aria-label="Period"

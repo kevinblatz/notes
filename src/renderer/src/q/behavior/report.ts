@@ -1,9 +1,9 @@
 import { CT } from '@shared/bias/clock'
 import { entryClock } from './time'
 import { addDays, periodRange, tradingDayAt } from '@shared/trades/time'
-import { planOf } from '@shared/trades/math'
 import { isLive } from '@shared/trades/query'
-import type { Entry, JournalConfig } from '@shared/trades/types'
+import { withoutQuotedNotes } from '@shared/trades/quotedNotes'
+import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import {
   basisText,
   chooseBasis,
@@ -122,6 +122,109 @@ export function ratingOf(words: string): number | undefined {
   if (numerator < 1 || numerator > denominator) return
   return (5 * numerator) / denominator
 }
+/** What a trade's page says of its exit, its entry, revenge and confidence; a field it says nothing of is left out. */
+export interface PageSays {
+  /** His Revenge trade tag. No tag says nothing (it is not "no revenge"). */
+  revenge?: true
+  exit?: 'cut early' | 'stopped' | 'on plan'
+  /** His Entered early or Entered late tag (one of them). A rule followed says nothing of when he entered. */
+  timing?: 'early' | 'late'
+  confidence?: number
+}
+
+const CUT_EARLY = /\b(?:cut (?:it |my winner )?|closed |exited |took (?:profit|profits) )(?:too )?early\b/i
+const STOPPED_AT_EXIT = /\b(?:i (?:got |was )?stopped out|my stop (?:got |was )?hit)\b/i
+
+/**
+ * What the trade's page in Trades says: his tags (a tag the app put in by default is not his) and
+ * his words on it (his notes quoted in them are not: shared/trades/quotedNotes.ts). `said` adds
+ * what he said to Q at the moment: the words of an exit bookmark, a rating at the entry.
+ */
+export function pageSays(d: EntryData, said: { exit?: string; confidence?: number } = {}): PageSays {
+  const errors = new Set(d.mistakes.filter((m) => m.origin?.from !== 'default').map((m) => m.id))
+  const words = withoutQuotedNotes(d.rawText)
+  const cut = errors.has('cut-early') || CUT_EARLY.test(said.exit ?? '')
+  const stopped = STOPPED_AT_EXIT.test(said.exit ?? '') || saysStopped(words)
+  const exit = cut ? 'cut early' : stopped ? 'stopped' : saysExitOnPlan(words) ? 'on plan' : undefined
+  const early = errors.has('early-entry'),
+    late = errors.has('late-entry')
+  const confidence = said.confidence ?? ratingOf(words)
+  return {
+    ...(errors.has('revenge') ? { revenge: true as const } : {}),
+    ...(exit ? { exit } : {}),
+    ...(early !== late ? { timing: early ? ('early' as const) : ('late' as const) } : {}),
+    ...(confidence === undefined ? {} : { confidence })
+  }
+}
+
+/** Where the trade's page and a check-in he saved before say different things, and which of the two counts. */
+export interface Difference {
+  field: 'revenge' | 'exit' | 'timing' | 'confidence'
+  /** As his check-in has it: "No revenge", "Exit on plan", "Entry late", "Confidence 2/5". */
+  checkin: string
+  /** As the page has it. */
+  page: string
+  counts: 'check-in' | 'page'
+}
+
+export interface Settled {
+  revenge: boolean
+  /** His check-in said no revenge, and it counts. */
+  noRevenge: boolean
+  exit?: TradeNote['exit']
+  timing?: TradeNote['timing']
+  confidence?: number
+  confidenceFrom?: 'check-in' | 'words'
+  differs: Difference[]
+}
+
+/** How each answer reads, as an earlier check-in shows it (checkins.ts `checkinText`). */
+const labels = {
+  revenge: (yes: boolean) => (yes ? 'Revenge' : 'No revenge'),
+  exit: (exit: string) => 'Exit ' + exit,
+  timing: (timing: string) => 'Entry ' + timing,
+  confidence: (n: number) => 'Confidence ' + n + '/5'
+}
+
+/**
+ * The trade's page and a check-in he saved in Q before it stopped asking, field by field. What
+ * only one of them says counts. Where both say something and differ, his later word counts: the
+ * check-in when he saved it at or after the trade last changed (`changedAt`, the entry's
+ * updatedAt), else the page; each such field is a Difference, shown on the trade's page beside the
+ * Earlier check-in so he can settle it there, and never changed in silence.
+ */
+export function settle(page: PageSays, checkin: TradeNote | undefined, changedAt: number): Settled {
+  const differs: Difference[] = []
+  const later = !!checkin && checkin.at >= changedAt
+  /** One field: the page's, the check-in's, or, when they differ, the later one's. */
+  function pick<T>(field: Difference['field'], own: T | undefined, saved: T | undefined, text: (value: T) => string): T | undefined {
+    if (own === undefined) return saved
+    if (saved === undefined || saved === own) return own
+    differs.push({ field, checkin: text(saved), page: text(own), counts: later ? 'check-in' : 'page' })
+    return later ? saved : own
+  }
+  const revenge = pick('revenge', page.revenge ? true : undefined, checkin?.revenge === undefined ? undefined : checkin.revenge === 'yes', labels.revenge) === true
+  const exit = pick<NonNullable<TradeNote['exit']>>('exit', page.exit, checkin?.exit, labels.exit)
+  const timing = pick<NonNullable<TradeNote['timing']>>('timing', page.timing, checkin?.timing, labels.timing)
+  const confidence = pick('confidence', page.confidence, checkin?.confidence, labels.confidence)
+  return {
+    revenge,
+    noRevenge: !revenge && checkin?.revenge === 'no',
+    exit,
+    timing,
+    confidence,
+    confidenceFrom: confidence === undefined ? undefined : confidence === page.confidence ? 'words' : 'check-in',
+    differs
+  }
+}
+
+/** Hours slept: the day's page, a day check-in saved before, or, when they differ, the later of the two. */
+function laterSleep(page: number | undefined, record: Entry | undefined, checkin: { sleep?: number; at: number } | undefined): number | undefined {
+  if (page === undefined) return checkin?.sleep
+  if (checkin?.sleep === undefined || checkin.sleep === page) return page
+  return record && checkin.at >= record.updatedAt ? checkin.sleep : page
+}
+
 function validSize(row: Observation, entry: Entry) {
   const d = entry.data
   if (!row.symbol) return
@@ -136,7 +239,6 @@ function sample(input: Inputs, horizon: Horizon) {
   const { entries, config, journal: j, notes, moments, data, now } = input
   const index = new Map(entries.filter((e) => isLive(e) && e.data.kind === 'trade').map((e) => [e.id, e]))
   const days = dayRecordsOf(entries, input.days)
-  const trackRules = config.profile.trackRules === true
   const linked = new Map<string, MomentHint[]>()
   const passes: Decision[] = []
   // Passes left out because nothing shows they were said at the moment (see below), kept so the
@@ -224,11 +326,13 @@ function sample(input: Inputs, horizon: Horizon) {
     const entry = index.get(row.id)
     if (!entry || entry.data.missed) continue
     const d = entry.data
-    // The trade's page and its day's page say first. A check-in he saved in Q before fills in only
-    // what they leave unsaid: it is his answer, never asked again, never deleted (Editor.tsx).
+    // The trade's page and its day's page in Trades, and a check-in he saved in Q before it stopped
+    // asking (never asked again, never deleted: Editor.tsx). What only one says counts; where both
+    // say something different, his later word does (`settle`).
     const checkin = notes.trades[tradeKey(entry)]
     const earlierDay = notes.days[dayKey(CT, row.day)]
-    const day = dayFacts(days.get(d.day), config)
+    const record = days.get(d.day)
+    const day = dayFacts(record, config)
     const direction = d.origins.direction?.from === 'default' ? undefined : (d.direction ?? undefined)
     const path = direction ? pathAfter(data, row.symbol, row.start, direction, horizon, now) : undefined
     // Only a directly linked idea stated before the execution can evidence an ex-ante view.
@@ -262,7 +366,6 @@ function sample(input: Inputs, horizon: Horizon) {
           path: pathAfter(data, row.symbol, anchor, bias, horizon, now)
         }
       : undefined
-    const errors = new Set(d.mistakes.filter((m) => m.origin?.from !== 'default').map((m) => m.id))
     const states = d.states.filter((s) => s.origin?.from !== 'default' && s.phase !== 'after')
     const closed =
       linked
@@ -282,37 +385,16 @@ function sample(input: Inputs, horizon: Horizon) {
         ? exitText
         : ''
     const exitMood = /\b(?:i (?:was |got |felt |am )?|i['’]m |feeling )(?:nervous|anxious|scared|fearful)\b/i.test(explicit)
-    // How he felt: the trade's own states (and an exit he said nervously), else an earlier check-in;
-    // how he went into the day: the feelings of the day's plan before the open, else an earlier day check-in.
+    // How he felt: the trade's own states, an exit he said nervously, and a check-in he saved before;
+    // how he went into the day: the feelings of the day's plan before the open, and a day check-in.
+    // Feelings go together (groups can overlap), so none of them is ever dropped.
     const felt = [exitMood ? 'Anxious' : '', ...states.map((s) => stateNames.get(s.id))].filter((v): v is string => !!v)
-    const feelings = felt.length ? felt : checkin?.feeling ? [checkin.feeling] : []
-    const dayFeelings = day.feelings.length ? day.feelings : earlierDay?.feeling ? [earlierDay.feeling] : []
-    const mood = [...new Set([...feelings, ...dayFeelings])]
+    const mood = [...new Set([...felt, checkin?.feeling, ...day.feelings, earlierDay?.feeling].filter((v): v is string => !!v))]
     const nervous =
       states.some((s) => s.id === 'anxious' || s.id === 'fearful') ||
       exitMood ||
-      (!felt.length && (checkin?.feeling === 'Anxious' || checkin?.feeling === 'Fearful'))
-    const revenge = errors.has('revenge') || checkin?.revenge === 'yes'
-    // The exit: Cut winner early (his tag or his words at the exit), stopped out, or to plan in his words.
-    const cut = errors.has('cut-early') || /\b(?:cut (?:it |my winner )?|closed |exited |took (?:profit|profits) )(?:too )?early\b/i.test(explicit)
-    const stoppedOut = /\b(?:i (?:got |was )?stopped out|my stop (?:got |was )?hit)\b/i.test(explicit) || saysStopped(d.rawText)
-    const toPlan = !cut && !stoppedOut && saysExitOnPlan(d.rawText)
-    const exit: TradeNote['exit'] = cut ? 'cut early' : stoppedOut ? 'stopped' : toPlan ? 'on plan' : checkin?.exit
-    const earlyExit = exit === 'cut early'
-    const stopped = exit === 'stopped'
-    const exitAtStop =
-      !exit &&
-      d.stopPrice !== null &&
-      d.stopPrice === d.exitPrice &&
-      d.origins.stopPrice?.from !== 'default' &&
-      d.origins.exitPrice?.from !== 'default'
-    // The entry: Entered early or late (his tags); on plan when every rule he marked was followed
-    // (only with Track my rules on) and neither is tagged.
-    const early = errors.has('early-entry'),
-      late = errors.has('late-entry')
-    const followed = trackRules && planOf(d).status === 'followed'
-    const timing: Decision['timing'] =
-      early !== late ? (early ? 'early' : 'late') : !early && !late ? (followed ? 'on plan' : checkin?.timing) : undefined
+      checkin?.feeling === 'Anxious' ||
+      checkin?.feeling === 'Fearful'
     const opening =
       linked
         .get(row.id)
@@ -326,11 +408,21 @@ function sample(input: Inputs, horizon: Horizon) {
             (row.end === null || m.at < row.end)
         ) ?? []
     const openingScore = opening.length === 1 ? ratingOf(opening[0]!.text) : undefined
-    const said = openingScore ?? ratingOf(idea?.text ?? '') ?? ratingOf(d.rawText)
-    const confidence = said ?? checkin?.confidence
+    // The exit: Cut winner early (his tag or his words at the exit), stopped out, or to plan in his
+    // words; the entry: his Entered early or Entered late tag; confidence: a rating he said.
+    const page = pageSays(d, { exit: explicit, confidence: openingScore ?? ratingOf(idea?.text ?? '') })
+    const { revenge, noRevenge, exit, timing, confidence, confidenceFrom } = settle(page, checkin, entry.updatedAt)
+    const earlyExit = exit === 'cut early'
+    const stopped = exit === 'stopped'
+    const exitAtStop =
+      !exit &&
+      d.stopPrice !== null &&
+      d.stopPrice === d.exitPrice &&
+      d.origins.stopPrice?.from !== 'default' &&
+      d.origins.exitPrice?.from !== 'default'
     const flags = [
       earlyExit ? 'Cut early' : '',
-      revenge ? 'Revenge' : checkin?.revenge === 'no' ? 'No revenge' : '',
+      revenge ? 'Revenge' : noRevenge ? 'No revenge' : '',
       stopped ? 'Stopped' : exitAtStop ? 'Exit at stop' : exit && !earlyExit ? 'Exit ' + exit : '',
       timing ? 'Entry ' + timing : '',
       confidence ? 'Confidence ' + confidence + '/5' : ''
@@ -357,8 +449,8 @@ function sample(input: Inputs, horizon: Horizon) {
       timing,
       exit,
       confidence,
-      confidenceFrom: said !== undefined ? 'words' : confidence ? 'check-in' : undefined,
-      sleep: day.sleep ?? earlierDay?.sleep,
+      confidenceFrom,
+      sleep: laterSleep(day.sleep, record, earlierDay),
       flags,
       size: validSize(row, entry),
       after: after && typeof after === 'object' ? after : undefined

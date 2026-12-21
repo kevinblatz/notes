@@ -632,11 +632,13 @@ marked word to see how the trades with it did, and **Show them**. **S** stars th
 
 **Your notes around this trade**, a quiet section on the trade's page: what you wrote in your notes
 (those with the q switch on) from 30 minutes before the entry to 30 minutes after the exit, each
-with the time you wrote it (CT), where it falls (before entry, in the trade, after exit), "written
-later" when you changed its words long after, and **Open** to go to it in the note. Pictures from
-that stretch are listed too. Change the minutes under **Journal setup → Times → Notes around a
-trade**. A note is never a trade: these are the trade's context, and switched off a note leaves the
-section at once.
+with the time you wrote it (CT), where it falls (before entry, at entry, in the trade, after exit;
+before, at or after the setup for one you did not take), "written later" when you changed its
+words long after, and **Open** to go to it in the note. Pictures from that stretch are listed too.
+Change the minutes under **Journal setup → Times → Notes around a trade**. A note is never a
+trade: these are the trade's context, and switched off a note leaves the section at once. Sent
+with **Add context with Q**, they go onto the trade's words as your notes, quoted: nothing reads
+them as what you say about the trade, and Q's chat keeps how many, never their words.
 
 For a [saved trade review](docs/LAB.md#review-a-saved-trade), add a chart picture and mark
 it **Before** only when it shows what you could see before entry. Trades is home: how you felt,
@@ -644,8 +646,8 @@ your mistakes and rules go on the trade's page and the plan and how the day went
 page, and Q reads them there; it asks for no check-in (one you saved before shows read only as
 **Earlier check-in**). **Review with Q** and **Add context with Q** put your notes around the
 trade in their drafts, with their times. **Watch replay** opens matching footage when available.
-**Similar setups** compares saved trades automatically, with what you wrote in your notes before
-the entry as part of what you saw. Use **Trade videos → Add video** for an existing recording.
+**Similar setups** compares saved trades automatically, with your market reads written in your
+notes that day before the entry as part of what you saw. Use **Trade videos → Add video** for an existing recording.
 Keep the original file in place.
 
 **Trades** lists every trade by day, each day with its money. Your tags sit above the list as

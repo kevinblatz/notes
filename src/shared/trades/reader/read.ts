@@ -23,6 +23,7 @@ import { spelledOutTerms } from '../../tradingTerms'
 import { CONTRACTIONS, IRREGULAR_PAST, TOO_WORDS } from '../../wordFixes'
 import * as LX from './lexicon'
 import type { Account, AccountGroup, AccountKind, InstrumentInfo, ListItem, RuleItem } from './lexicon'
+import { blankQuotedNotes } from '../quotedNotes'
 import type { Span } from '../types'
 
 export type { Span }
@@ -4437,8 +4438,13 @@ const FIELD_ORDER: Field[] = [
  * Once he said he took it (`ReaderContext.taken`), words read as a setup not taken are read as his trade's ("missed the MES long
  * at 6915.50": MES, long, 6915.50); words that read otherwise read as they would without it ("took the MES short at 6915.50,
  * passed on the MNQ long at 21450 after" keeps the MNQ long out of his trade).
+ *
+ * His notes around a trade quoted in the text (quotedNotes.ts: the block "Add context with Q" puts
+ * in its draft) are read as nothing: they are what he wrote in his notes then, not what he says of
+ * this trade. They are blanked, so every span still points into the text as typed.
  */
-export function readEntry(text: string, ctx: ReaderContext): Reading {
+export function readEntry(given: string, ctx: ReaderContext): Reading {
+  const text = blankQuotedNotes(given)
   if (ctx.taken) {
     const before = readOnce(text, { ...ctx, taken: false })
     if (!before.notTaken?.setup) return before

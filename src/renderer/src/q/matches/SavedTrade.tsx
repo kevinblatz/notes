@@ -132,7 +132,8 @@ export function SavedTrade({
               <h3>Q needs a picture or candles from before the fill</h3>
               <p>
                 Open this trade to label a picture <strong>Before</strong> if it shows the setup before the fill. A picture
-                labeled <strong>Entry</strong> shows the fill itself and stays out of the comparison.
+                labeled <strong>Entry</strong> shows the fill itself and stays out of the comparison. A market read you wrote
+                that day in a note with the q switch on, before the entry, counts too.
               </p>
               <button type="button" className="qm-link" onClick={onData}>
                 Load price history instead

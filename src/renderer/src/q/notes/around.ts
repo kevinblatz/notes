@@ -7,7 +7,9 @@
  *
  *   tradeSpan(data, zone)          the trade's entry and exit, or null without an entry time
  *   aroundWindow(span, setting)    from how long before the entry to how long after the exit
- *   placeOf(at, span)              'before entry', 'in the trade', 'after exit' ('after entry' with no exit time)
+ *   placeOf(at, span)              'before entry', 'at entry', 'in the trade', 'after exit' ('after entry'
+ *                                  with no exit time); for a setup he did not take, 'before the setup',
+ *                                  'at the setup', 'after the setup'
  *   placed(found, span)            the found entries, placed, in time order
  *   draftLines(items)              his words with their times, for a draft he reads before sending
  *
@@ -19,19 +21,24 @@ import type { NoteEntry } from '@shared/noteEntries'
 import { ctStamp, ctTime } from '@shared/timeWindow'
 import { momentsOf } from '@shared/trades/import/entry'
 import type { NotesAround } from '@shared/trades/notesAround'
+import { NOTES_AROUND_HEADER, type QUOTED_PLACES } from '@shared/trades/quotedNotes'
 import type { EntryData } from '@shared/trades/types'
 
-export type Place = 'before entry' | 'in the trade' | 'after exit' | 'after entry'
+/** Where an entry falls against the trade, or against a setup he did not take. */
+export type Place = (typeof QUOTED_PLACES)[number]
 
 /** A trade's own times (ms UTC). `tOut` is null when its exit time is not known. */
 export interface TradeSpan {
   tIn: number
   tOut: number | null
   /**
-   * True when the times are the file's, to the second. A time he typed names a whole minute, so
-   * anything written inside the exit minute he named still counts as in the trade.
+   * True when the times are the file's, to the second. A time he typed names a whole minute: the
+   * fill came somewhere inside the entry minute he named ("at entry"), and anything written inside
+   * the exit minute he named still counts as in the trade.
    */
   exact: boolean
+  /** A setup he did not take (a missed setup): there is no trade to be in, only its time. */
+  missed: boolean
 }
 
 export interface AroundItem {
@@ -51,7 +58,7 @@ export function tradeSpan(data: EntryData, zone: string): TradeSpan | null {
   if (data.kind === 'day') return null
   const moments = momentsOf(data, zone)
   if (!moments || !Number.isFinite(moments.tIn)) return null
-  return { tIn: moments.tIn, tOut: moments.tOut, exact: !!data.imported }
+  return { tIn: moments.tIn, tOut: moments.tOut, exact: !!data.imported, missed: data.missed }
 }
 
 /** The end of the trade as notes are placed against it: a typed exit minute runs to its last second. */
@@ -62,9 +69,16 @@ export function aroundWindow(span: TradeSpan, setting: NotesAround): { from: num
   return { from: span.tIn - setting.beforeMin * MINUTE, to: (lastMoment(span) ?? span.tIn) + setting.afterMin * MINUTE }
 }
 
-/** Where a moment falls against the trade. */
+/**
+ * Where a moment falls against the trade. Inside an entry minute he typed, the fill may have come
+ * before or after it: "at entry", never "in the trade". A setup he did not take has no trade to be
+ * in: before it, at it (inside its typed minute), or after it.
+ */
 export function placeOf(at: number, span: TradeSpan): Place {
+  const inEntryMinute = !span.exact && at >= span.tIn && at < span.tIn + MINUTE
+  if (span.missed) return at < span.tIn ? 'before the setup' : inEntryMinute ? 'at the setup' : 'after the setup'
   if (at < span.tIn) return 'before entry'
+  if (inEntryMinute) return 'at entry'
   const end = lastMoment(span)
   if (end === null) return 'after entry'
   return at <= end ? 'in the trade' : 'after exit'
@@ -75,6 +89,22 @@ export function placed(found: ReadonlyArray<{ noteId: string; entry: NoteEntry &
   return found
     .map(({ noteId, entry, n }) => ({ noteId, entry, n, place: placeOf(entry.at, span), later: entry.editedAt ?? null }))
     .sort((a, b) => a.entry.at - b.entry.at)
+}
+
+/**
+ * A row's key on the trade's page: its note, and its place among that note's entries of its kind
+ * and picture written at that moment (`n`), so two pictures pasted or dropped at once, or a line
+ * pasted with thousands of others, never share one.
+ */
+export const rowKey = (item: Pick<AroundItem, 'noteId' | 'entry' | 'n'>): string => `${item.noteId}:${item.entry.kind}:${item.entry.at}:${item.entry.attachmentId ?? ''}:${item.n}`
+
+/** How many entries the trade's page shows before Show all: one paste can write thousands at once. */
+export const SHOWN = 40
+
+/** The entries the trade's page shows: the first SHOWN, or all once he asked; and how many more there are. */
+export function firstShown<T>(items: readonly T[], all: boolean): { shown: readonly T[]; more: number } {
+  const shown = all ? items : items.slice(0, SHOWN)
+  return { shown, more: items.length - shown.length }
 }
 
 /** "9:31 AM CT", or "Dec 16, 11:40 PM CT" when written on another Chicago day than the entry. */
@@ -90,9 +120,10 @@ export function laterText(item: Pick<AroundItem, 'entry' | 'later'>): string {
 
 /**
  * The first line of the block in a draft: how the chat knows a message carries his notes (coach.ts
- * keeps it from a cloud model, and a follow-up that starts with it stays a follow-up).
+ * keeps it from a cloud model, and a follow-up that starts with it stays a follow-up), and how
+ * every reader of his words knows the lines under it quote his notes (shared/trades/quotedNotes.ts).
  */
-export const NOTES_AROUND_HEADER = 'Notes I wrote around this trade, Chicago time:'
+export { NOTES_AROUND_HEADER }
 
 /** One entry's words at most this long in a draft, and the block at most this long. */
 const MAX_ENTRY = 400
@@ -124,7 +155,7 @@ export function draftLines(items: readonly AroundItem[], span: TradeSpan): strin
 
 /** "2 before entry, 1 in the trade": how many of each, in the order of the trade. */
 export function placeCounts(items: readonly AroundItem[]): string {
-  const order: Place[] = ['before entry', 'in the trade', 'after entry', 'after exit']
+  const order: Place[] = ['before the setup', 'at the setup', 'after the setup', 'before entry', 'at entry', 'in the trade', 'after entry', 'after exit']
   return order
     .map((place) => [place, items.filter((item) => item.place === place).length] as const)
     .filter(([, n]) => n > 0)

@@ -15,6 +15,7 @@ import { isSpeechEnabled, speak, stopSpeaking } from './voice/VoicePicker'
 import { addLine, patch, q, relevant, remember, type Lane, type Line } from './memory'
 import { readsAsked, timelineAsked } from './notes/ask'
 import { NOTES_AROUND_HEADER } from './notes/around'
+import { withoutQuotedNotes } from '@shared/trades/quotedNotes'
 import { asksBrief, personalStats } from './lanes'
 
 export function intent(text: string, lane: Lane) {
@@ -134,7 +135,8 @@ export async function send(spoken?: { lane: 'log' | 'ask' | 'followup'; body: st
     if (decision) {
       const at = appNow()
       const { logDecision } = await import('./research/moments')
-      const bookmark = await logDecision(decision, body, at)
+      // His notes quoted in his message stay in his notes: the bookmark keeps his own words.
+      const bookmark = await logDecision(decision, withoutQuotedNotes(body), at)
       addLine('You', body, { source: heard ? 'Voice' : 'Decision', heard })
       patch({ link: '', lane: 'ask', draft: '', pendingVoice: undefined })
       const ref = [bookmark.symbol, bookmark.direction].filter(Boolean).join(' ')
@@ -166,10 +168,13 @@ export async function send(spoken?: { lane: 'log' | 'ask' | 'followup'; body: st
         return
       }
       let decisionId: string | undefined
-      if (!saved.message.startsWith('Already saved')) {
+      // The replay bookmark keeps his own words: his notes quoted in them (Add context with Q) stay
+      // in his notes, so a message of nothing but them makes none.
+      const own = withoutQuotedNotes(body)
+      if (!saved.message.startsWith('Already saved') && own.trim()) {
         try {
           const { logDecision } = await import('./research/moments')
-          decisionId = (await logDecision('note', body, appNow(), saved.entryId)).id
+          decisionId = (await logDecision('note', own, appNow(), saved.entryId)).id
         } catch {
           patch({ warning: 'The trade is saved. Its separate replay bookmark could not be stored.' })
         }

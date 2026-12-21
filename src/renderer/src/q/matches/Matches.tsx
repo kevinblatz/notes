@@ -11,7 +11,8 @@ import { useJournal } from '../insights/evidence'
 import type { Series } from '../research/data'
 import { loadMoments, useMoments } from '../research/moments'
 import { clearIndex, localImage } from './imageCache'
-import { explainEmpty, search, type Report } from './search'
+import { useShared } from '../notes/collect'
+import { explainEmpty, notesBeforeEntry, search, type Report } from './search'
 import { type Channel, keyOf } from './model'
 import { MIN_SAMPLE } from '../sample'
 import Compare from './Compare'
@@ -62,6 +63,9 @@ export default function Matches({
   const config = useConfig(),
     entries = useAllEntries()
   const moments = useMoments()
+  // His notes with q on: a market read written before a trade's entry is part of its pre-entry
+  // evidence, so the trade is ready when it is the only evidence; drawn again when the notes change.
+  const notesVersion = useShared()
   const [text, edit] = useState(query)
   const [mode, method] = useState<Channel>('blend')
   const [image, setImage] = useState(localImage(initial))
@@ -89,9 +93,10 @@ export default function Matches({
   const saved = useMemo(
     () =>
       source === 'trade'
-        ? chooseReference(favorites ? list.filter((r) => r.starred) : list, chosen, journal, config, series, moments)
+        ? chooseReference(favorites ? list.filter((r) => r.starred) : list, chosen, journal, config, series, moments, notesBeforeEntry(config))
         : undefined,
-    [source, favorites, list, chosen, journal, config, series, moments]
+    // `notesVersion` changes whenever his notes do.
+    [source, favorites, list, chosen, journal, config, series, moments, notesVersion]
   )
   const selectedId = saved?.ref.entry.id
   const pictures = useMemo(() => referencePictures(saved?.setup?.charts ?? []), [saved])

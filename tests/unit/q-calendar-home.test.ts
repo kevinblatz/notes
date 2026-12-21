@@ -56,7 +56,7 @@ const collect = await import('../../src/renderer/src/q/notes/collect')
 const { aroundWindow, draftLines, laterText, NOTES_AROUND_HEADER, placeCounts, placeOf, tradeSpan } = await import('../../src/renderer/src/q/notes/around')
 // Through vi.importActual: the node project has no DOM, so its type check does not follow these into the window's code.
 const { reviewWithQ } = await vi.importActual<{ reviewWithQ: (id: string, action?: 'review' | 'append') => Promise<void> }>('../../src/renderer/src/q/review')
-const { openTodayInTrades, reviewReminder } = await vi.importActual<{ openTodayInTrades: () => Promise<boolean>; reviewReminder: (weekday: number, weekly: string) => string }>(
+const { openReviewedDay, reviewReminder } = await vi.importActual<{ openReviewedDay: (at: number) => Promise<boolean>; reviewReminder: (weekday: number, weekly: string) => string }>(
   '../../src/renderer/src/q/reviewReminder'
 )
 const { missingDetail, receipt, thought } = await import('../../src/renderer/src/q/capture/thought')
@@ -168,14 +168,15 @@ describe('Q no longer asks what the calendar holds', () => {
     expect(said).not.toMatch(/\?$/)
   })
 
-  it('the weekday review reminder asks nothing and its button opens today’s page in Trades', async () => {
+  it('the weekday review reminder asks nothing and its button opens the day’s page in Trades', async () => {
     for (const weekday of [1, 2, 3, 4, 5]) {
       const text = reviewReminder(weekday, 'This week · 6 trades')
       expect(text).not.toContain('?')
       expect(text).toContain('in Trades')
     }
     expect(reviewReminder(5, 'This week · 6 trades')).toContain('This week · 6 trades')
-    expect(await openTodayInTrades()).toBe(true)
+    // Its button opens the day he traded, as of when the reminder came (reviewReminder.ts `reviewedDay`).
+    expect(await openReviewedDay(ct('16:05'))).toBe(true)
     expect(ui.tab).toBe('trades')
     expect(ui.opened).toEqual(['close', 'day 2026-12-17'])
   })
@@ -207,7 +208,17 @@ describe('Behavior reads the trade’s and the day’s pages in Trades', () => {
     ['I usually sleep 8 hours.', undefined],
     ['Slept 5 hours. Slept 7 hours.', undefined],
     ['No sleep at all.', undefined],
-    ['Had 2 hours to trade.', undefined]
+    ['Had 2 hours to trade.', undefined],
+    // A rating is not hours.
+    ['Sleep: 6/10', undefined],
+    ['Sleep: 8/10, mood 6/10', undefined],
+    ['sleep = 3/5', undefined],
+    ['Sleep: 7/10 quality', undefined],
+    ['sleep: 7 out of 10', undefined],
+    ['Sleep: 70%', undefined],
+    ['sleep: 100', undefined],
+    ['Sleep: 7.', 7],
+    ['sleep: 6.5h', 6.5]
   ])('hours slept in “%s”', (text, hours) => {
     expect(sleepOf(text)).toBe(hours)
   })
@@ -221,7 +232,13 @@ describe('Behavior reads the trade’s and the day’s pages in Trades', () => {
     ['Got my payout yesterday.', false],
     ['No payout this month.', false],
     ['Hoping the payout hits tomorrow.', false],
-    ['Did my payout come in?', false]
+    ['Did my payout come in?', false],
+    // Asked for, refused or on its way is not received.
+    ['Got my payout denied.', false],
+    ['Got my payout approved.', false],
+    ['Payout is processing.', false],
+    ['Got my payout rejected again.', false],
+    ['Payout came in, finally.', true]
   ])('a payout in “%s”', (text, said) => {
     expect(payoutOf(text)).toBe(said)
   })
@@ -284,7 +301,7 @@ describe('Behavior reads the trade’s and the day’s pages in Trades', () => {
     expect(r.groups.payout[0]!.items.map((d) => d.id)).toEqual(['c'])
   })
 
-  it('his rules and words give entry and exit to plan, his words a stop-out; his tags win over a check-in saved before', () => {
+  it('his words give an exit to plan and a stop-out, his tags the entry (a rule followed says nothing of when he entered); his tags win over a check-in saved before the trade last changed', () => {
     const ruled = { ...config, profile: { ...config.profile, trackRules: true } }
     const followed = [{ ruleId: 'sweep-first', text: 'Liquidity swept first', answer: 'followed' as const }]
     const broken = [{ ruleId: 'sweep-first', text: 'Liquidity swept first', answer: 'broken' as const }]
@@ -295,12 +312,14 @@ describe('Behavior reads the trade’s and the day’s pages in Trades', () => {
     ]
     const r = run(entries, ruled)
     const by = (id: string) => r.taken.find((d) => d.id === id)!
-    expect(by('plan')).toMatchObject({ timing: 'on plan', exit: 'on plan', stopped: false })
+    // His rules followed say nothing of his entry: only his Entered early or late tag, or a check-in, does.
+    expect(by('plan')).toMatchObject({ exit: 'on plan', stopped: false })
+    expect(by('plan').timing).toBeUndefined()
     expect(by('broke')).toMatchObject({ exit: 'stopped', stopped: true })
     expect(by('broke').timing).toBeUndefined()
     expect(by('early').timing).toBe('early')
     expect(r.groups.exits[2]!.items.map((d) => d.id)).toEqual(['plan'])
-    expect(r.groups.timing.map((g) => g.items.map((d) => d.id))).toEqual([['early'], ['plan'], []])
+    expect(r.groups.timing.map((g) => g.items.map((d) => d.id))).toEqual([['early'], [], []])
     // With Track my rules off his rules are shown nowhere, so they give no "on plan".
     expect(run(entries).taken.find((d) => d.id === 'plan')!.timing).toBeUndefined()
     // A check-in he saved before: its "late" and "no revenge" give way to his tags, and fill in where there are none.
@@ -370,7 +389,7 @@ describe('his notes around a trade (q/notes/collect.ts, around.ts)', () => {
 
   it('times he typed name whole minutes: a line inside the exit minute is still in the trade', () => {
     const span = tradeSpan(fileTrade('trade-0006', { imported: null }).data, CT)!
-    expect(span).toEqual({ tIn: ct('09:42'), tOut: ct('09:58'), exact: false })
+    expect(span).toEqual({ tIn: ct('09:42'), tOut: ct('09:58'), exact: false, missed: false })
     expect(placeOf(ct('09:58:40'), span)).toBe('in the trade')
     expect(placeOf(ct('09:59:01'), span)).toBe('after exit')
     expect(placeOf(ct('09:41:59'), span)).toBe('before entry')
@@ -475,13 +494,16 @@ describe('Similar setups: a read he wrote before the entry is part of what he sa
   const trade = fileTrade()
   const j = indexJournal([trade], config, '2026-12-18', ct('16:00', '2026-12-18'), CT)
 
-  it('the words of his notes from 30 minutes before the entry up to it, none written or changed after it', () => {
+  it('his market reads of that day, written and never changed before the entry, whatever stretch the trade’s page shows', () => {
     const changed = note('n-changed-1', '12/17 trades notes', docOf(p('15m triple top, IFVG below.', ct('09:25'), ct('09:50'))))
     setNotes(tradesNote, on(changed))
-    expect(collect.wordsBefore(ct('09:12'), ct('09:42'))).toEqual(['Drew the range from the overnight high to the London low. 4H FVG below.'])
+    // The read from 9:05 and 9:20 (one read: written within 20 minutes), not the one changed at 9:50, nor anything from 9:43 on.
+    const reads = ['Asia low got swept overnight.\nDrew the range from the overnight high to the London low. 4H FVG below.']
+    expect(collect.readsBefore(ct('09:42'), CT)).toEqual(reads)
     const before = notesBeforeEntry(config)!
-    expect(before(ct('09:42'))).toEqual(['Drew the range from the overnight high to the London low. 4H FVG below.'])
-    expect(notesBeforeEntry({ ...config, profile: { ...config.profile, notesAround: { beforeMin: 0, afterMin: 30 } } })).toBeUndefined()
+    expect(before(ct('09:42'))).toEqual(reads)
+    // The stretch the trade's page shows (Notes around a trade) is its own setting: a read from the morning still counts.
+    expect(notesBeforeEntry({ ...config, profile: { ...config.profile, notesAround: { beforeMin: 0, afterMin: 30 } } })!(ct('09:42'))).toEqual(reads)
   })
 
   it('their words become the trade’s pre-entry tags, like a Before picture; without them the trade has none of its own', () => {

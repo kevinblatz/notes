@@ -82,7 +82,7 @@ function Reminders({ cloud }: { cloud: boolean }) {
           name="daily"
           label="Weekday review"
           disabled={disabled}
-          detail="At your review time on weekdays, a reminder whose button opens today’s page in Trades. On Friday it adds the week’s summary."
+          detail="At your review time on weekdays, a reminder whose button opens the day you just traded in Trades. On Friday it adds the week’s summary."
         />
         <label className="qs-inline">
           Review time · Chicago
@@ -113,7 +113,7 @@ function Reminders({ cloud }: { cloud: boolean }) {
           name="coach"
           label="Prompt me to pause"
           disabled={disabled}
-          detail="Based on scored trades in your journal. Set a threshold to 0 to disable it."
+          detail="Based on scored trades in your journal. Set a threshold to 0 to disable it. It also says when your last two trades today share a mistake tag, with today’s page in Trades."
         />
         <div className="qs-pair">
           {(['limit', 'streak'] as const).map((key) => {

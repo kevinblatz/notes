@@ -1,5 +1,6 @@
 import type { Entry, JournalConfig } from '@shared/trades/types'
 import { importedRoot, momentsOf } from '@shared/trades/import/entry'
+import { withoutQuotedNotes } from '@shared/trades/quotedNotes'
 import { stamp, intervalLabel } from './context'
 import { ctMinutes } from '@shared/bias/clock'
 import { clockText, journalClock, windowsAt } from '@shared/trades/time'
@@ -77,6 +78,26 @@ export function words(text: string, journal: Journal, config: JournalConfig) {
   }
 }
 
+/** The markets and the sides a text names ("NQ weak, short bias": NQ, short), by the words `words` reads them with. */
+export function namedIn(text: string, journal: Journal): { markets: string[]; sides: string[] } {
+  const requested = cuesOf(text, journal.lists)
+  return {
+    markets: unique([...requested.filter((x) => symbols.includes(x)), ...(text.toUpperCase().match(additionalMarkets) ?? [])]),
+    sides: unique(requested.filter((x) => sides.includes(x)))
+  }
+}
+
+/** A market and its micro are one market: MES is ES, MNQ is NQ. */
+const MICROS: Readonly<Record<string, string>> = { MES: 'ES', MNQ: 'NQ', MYM: 'YM', M2K: 'RTY', MGC: 'GC', MCL: 'CL' }
+const marketOf = (symbol: string): string => MICROS[symbol] ?? symbol
+
+/** A read about this market and this side: one that names another market only, or the other side only, is not. */
+function aboutTrade(text: string, journal: Journal, symbol: string, side: string): boolean {
+  const named = namedIn(text, journal)
+  if (symbol && named.markets.length > 0 && !named.markets.some((market) => marketOf(market) === marketOf(symbol))) return false
+  return !side || named.sides.length === 0 || named.sides.includes(side)
+}
+
 export function indexMarks(marks: readonly VoiceMark[]) {
   const map = new Map<string, VoiceMark[]>()
   for (const mark of marks) {
@@ -89,9 +110,9 @@ export function indexMarks(marks: readonly VoiceMark[]) {
 }
 
 /**
- * What he wrote in his notes before a moment: the words of his notes with q on (q/notes/collect.ts
- * `wordsBefore`), written from his Notes around a trade minutes before it up to it, none changed at
- * or after it. Left out, notes add nothing.
+ * What he had read of the market in his notes before a moment: his market reads in his notes with
+ * q on (q/notes/collect.ts `readsBefore`), from that trading day, with only the words provably
+ * written before it, one string to a read. Left out, notes add nothing.
  */
 export type NotesBefore = (at: number) => readonly string[]
 
@@ -124,11 +145,13 @@ export function savedSetup(
     .sort((a, b) => b.at - a.at)
   const tags = before.flatMap((m) => words(m.text, journal, config).tags)
   // A market read he wrote in his notes before the entry is part of what he saw before it, like a
-  // Before picture: only words written, and never changed, before the entry (collect.ts `wordsBefore`).
-  if (notesBefore) for (const text of notesBefore(at)) tags.push(...words(text, journal, config).tags)
+  // Before picture: only words written, and never changed, before the entry (collect.ts
+  // `readsBefore`), and only a read about this market and this side, as a Decisions mark is above.
+  if (notesBefore) for (const text of notesBefore(at)) if (aboutTrade(text, journal, symbol, side)) tags.push(...words(text, journal, config).tags)
   // A journal setup or confluence can be edited after exit. Without a
   // timestamped pre-entry version we can't use those labels as inputs.
-  if (entry.updatedAt > 0 && entry.updatedAt < at && d.loggedAt < at) tags.push(...words(d.rawText, journal, config).tags)
+  // His notes quoted in his words (shared/trades/quotedNotes.ts) are none of his words about the trade.
+  if (entry.updatedAt > 0 && entry.updatedAt < at && d.loggedAt < at) tags.push(...words(withoutQuotedNotes(d.rawText), journal, config).tags)
   const charts: Picture[] = before.filter((m) => m.image && (m.imageAt ?? m.at) < at).map((m) => ({ kind: 'voice', id: m.id }))
   // Only a trader's explicit Before label is trusted for a static screenshot.
   // Imported images and attachments marked Entry or HTF may show the result.

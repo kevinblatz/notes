@@ -2,7 +2,7 @@ import type { Entry, JournalConfig } from '@shared/trades/types'
 import { importedRoot, momentsOf } from '@shared/trades/import/entry'
 import type { Journal } from '../insights/model'
 import type { History } from './structure'
-import { indexMarks, keyOf, savedSetup, type Picture, type Setup, type VoiceMark } from './model'
+import { indexMarks, keyOf, savedSetup, type NotesBefore, type Picture, type Setup, type VoiceMark } from './model'
 import { stamp } from './context'
 
 export interface Reference {
@@ -39,17 +39,21 @@ export function hasEvidence(setup?: Setup | null) {
 }
 
 /** Resolve only as far back as the first usable trade. An explicit choice,
- * even a trade needing a picture, must never turn into another trade. */
+ * even a trade needing a picture, must never turn into another trade. A trade's pre-entry
+ * evidence is what the comparison itself reads (search.ts): its Before pictures, its candles,
+ * its linked ideas and his market reads before its entry (`notesBefore`), so a trade whose only
+ * evidence is a read in his notes is ready, chosen and compared like any other. */
 export function chooseReference(
   list: Reference[],
   requested: string | undefined,
   journal: Journal,
   config: JournalConfig,
   history: History | undefined,
-  marks: readonly VoiceMark[]
+  marks: readonly VoiceMark[],
+  notesBefore?: NotesBefore
 ) {
   const indexed = indexMarks(marks)
-  const inspect = (ref: Reference) => ({ ref, setup: savedSetup(ref.entry, journal, config, history, indexed) })
+  const inspect = (ref: Reference) => ({ ref, setup: savedSetup(ref.entry, journal, config, history, indexed, notesBefore) })
   if (requested) {
     const chosen = list.find((r) => r.entry.id === requested)
     return chosen ? inspect(chosen) : undefined
