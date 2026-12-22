@@ -193,3 +193,37 @@ test('a start with 1,000 notes draws the part he last wrote in first, and nothin
     }
   }
 })
+
+test('turning the month looks at the trades of the weeks it shows, never at the rest of the journal', async () => {
+  ctx = await launch({ size: { width: 1000, height: 900 } })
+  const { page, app } = ctx
+  // Two years up to this month, ten trades in each.
+  const months = Array.from({ length: 24 }, (_, n) => `${2024 + Math.floor((n + 11) / 12)}-${String(((n + 11) % 12) + 1).padStart(2, '0')}`)
+  await seedJournal(app, months.flatMap((month) => Array.from({ length: 10 }, (_, n) => scoredTrade(`trade ${n}`, 100, 10_000, { day: `${month}-${String(n + 10).padStart(2, '0')}`, entryMin: 600, exitMin: 605 }))))
+  await openTrades(page, { view: 'calendar' })
+  await openPieces(page)
+  // From here on the day of every trade that is looked at is written down.
+  await page.evaluate(() => {
+    const scope = window as unknown as JournalWindow & { __days: Set<string> }
+    scope.__days = new Set()
+    for (const entry of Object.values(scope.__tnJournal.getTrades().entries)) {
+      const data = entry.data
+      Object.defineProperty(entry, 'data', { configurable: true, enumerable: true, get: () => (scope.__days.add(data.day), data) })
+    }
+  })
+  await closePieces(page)
+  const calendar = page.getByTestId('calendar')
+  for (let turn = 0; turn < 3; turn++) {
+    await page.evaluate(() => (window as unknown as { __days: Set<string> }).__days.clear())
+    const month = await calendar.getAttribute('data-month')
+    await page.getByTestId('calendar-previous').click()
+    await expect(calendar).not.toHaveAttribute('data-month', month!)
+    const seen = await page.evaluate(() => ({
+      looked: [...(window as unknown as { __days: Set<string> }).__days].sort(),
+      shown: [...document.querySelectorAll('[data-testid="calendar-day"]')].map((cell) => cell.getAttribute('data-day')!)
+    }))
+    expect(seen.looked.length, 'the month was drawn from its trades').toBeGreaterThan(0)
+    // A weekend has no cell of its own, but its trades belong to the week.
+    expect(seen.looked.filter((day) => day < seen.shown[0]! || day > seen.shown.at(-1)!)).toEqual([])
+  }
+})
