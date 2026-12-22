@@ -110,6 +110,17 @@ describe('a stop or a target he placed by hand', () => {
     expect(day.warnings).toEqual([])
   })
 
+  it('placed the second a waiting entry filled, and a second after he placed the next one: it is the filled one’s, the nearer', () => {
+    const day = file([
+      resting('limit', 'long', 1, 6890, '14:00:00', '15:00:05', true),
+      resting('limit', 'long', 1, 6880, '15:00:04', '15:15:00', true),
+      resting('stop', 'short', 1, 6875, '15:00:05', '15:10:00', false),
+      market('short', 1, '15:10:00', 6895),
+      market('short', 1, '15:20:00', 6884)
+    ])
+    expect(buildTrades([day]).map((trade) => [said(trade), trade.stop])).toEqual([['long 1 6890 6895 25', 68_750_000], ['long 1 6880 6884 20', null]])
+  })
+
   it('one that two trades could own is neither’s', () => {
     // Placed in the second one trade ended and the next one of the same side began.
     const day = file([

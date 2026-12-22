@@ -474,6 +474,21 @@ describe('trades from files', () => {
     expect(ordersTwice.map((t) => [t.qty, t.grossCents, t.stop])).toEqual([[1, 2000, p(7374)]])
   })
 
+  it('takes an order from the export that saw it filled, whichever of the two he gives first', () => {
+    const entry = order('11', 'buy', 'market', { placedAt: at(1), filledAt: at(1), filledQty: 1, avgFill: p(7380) })
+    const into = { ...day()[0]!, fillId: null, feeCents: null }
+    // Exported while the trade was on, and again after he had moved the stop and it was hit.
+    const early = file('orders', { fills: [into], orders: [entry, order('12', 'sell', 'stop', { stop: p(7374), status: 'working', placedAt: at(1) })] })
+    const late = file('orders', {
+      fills: [into, { ...day()[1]!, price: p(7376), orderId: '12', fillId: null, feeCents: null }],
+      orders: [entry, order('12', 'sell', 'stop', { stop: p(7376), status: 'filled', placedAt: at(1), filledAt: at(5), filledQty: 1, avgFill: p(7376) })]
+    })
+    const [alone] = buildTrades([late])
+    expect(alone).toMatchObject({ stop: p(7376), exitBy: 'stop', grossCents: -2000 })
+    expect(buildTrades([early, late])).toEqual([alone])
+    expect(buildTrades([late, early])).toEqual([alone])
+  })
+
   it('uses pairs as fills only for an account and contract with no fills, and otherwise as a check', () => {
     const pairs: FilePair[] = [
       { account: A1, contract: 'MESZ6', qty: 1, buy: p(7380), sell: p(7384), boughtAt: at(1), soldAt: at(5), pnlCents: 1900 },

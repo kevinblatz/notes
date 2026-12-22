@@ -569,6 +569,19 @@ describe('a trade he typed himself', () => {
     expect(planImport([file(day())], { entries: [...earlier, untimed({ direction: 'short' })], config: made }, options()).entries.map((e) => e.action)).toEqual(['new', 'new', 'new'])
   })
 
+  it('names the note with no time that stays apart though it could be one of these trades, so he can still give it its time', () => {
+    const untimed = (patch: Partial<EntryData> = {}): Entry => typed({ entryMin: null, ...patch })
+    const named = (...entries: Entry[]): string[] => planImport([file(day())], { entries, config: made }, options()).warnings
+    // Two longs in the file, and nothing says which one it was.
+    expect(named(untimed())).toEqual([`Your MES long note on ${DAY} has no entry time and will stay separate. If it belongs to a trade below, add its entry time in Trades before importing.`])
+    // Given its trade (the only long left; the long that was open when he wrote it), there is nothing to say;
+    // nor of one with a price, which no fill had; nor of one with nothing of his on it.
+    expect(named(typed({ entryMin: 578 }), untimed())).toEqual([])
+    expect(named(untimed({ loggedAt: at(72) }))).toEqual([])
+    expect(named(untimed({ entryPrice: 739000 }))).toEqual([])
+    expect(named(entry({ instrument: 'MES', direction: 'long', entryMin: null }))).toEqual([])
+  })
+
   it('with no time typed but his prices (a trade made from his words), is filled by the In price, and the Out when he gave one', () => {
     const untimed = (patch: Partial<EntryData> = {}): Entry => typed({ entryMin: null, ...patch })
     // Two longs in the file; his says it went in at 7400: the second one, not a new entry beside it.
@@ -986,6 +999,19 @@ describe('an import after the first', () => {
     const again = planImport([file(day())], { entries, config: changed }, options())
     expect(again.counts.same).toBe(3)
     expect(again.entries[0]!.data.stopDistance).toBe(1000)
+  })
+
+  it('says once that a file does not name its account, unless another file names the only one there is', () => {
+    const report = (): ParsedFile => {
+      const pair = (buy: number, sell: number, minute: number) => ({ account: null, contract: 'MESZ6', qty: 1, buy: p(buy), sell: p(sell), boughtAt: at(minute), soldAt: at(minute + 4), pnlCents: null })
+      return { ...file([], [], 'performance'), pairs: [pair(7380, 7384, 1), pair(7390, 7392, 20)] }
+    }
+    const alone = planImport([report()], { entries: [], config: config() }, options())
+    expect(alone.entries).toHaveLength(2)
+    expect(alone.warnings).toEqual(['One file does not say which account it is from: its trades are on an account not named yet.'])
+    const beside = planImport([report(), file([fill(at(60), 'buy', 1, 25_200, { contract: 'MNQZ6' }), fill(at(62), 'sell', 1, 25_210, { contract: 'MNQZ6' })])], { entries: [], config: config() }, options())
+    expect(beside.entries.map((item) => item.data.imported!.trades.map((trade) => trade.account))).toEqual([[A1], [A1], [A1]])
+    expect(beside.warnings).toEqual([])
   })
 
   it('passes a file’s own warnings on, with its name', () => {

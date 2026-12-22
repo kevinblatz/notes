@@ -996,6 +996,29 @@ describe('trades told to Q keep their said-only mark through a run of 0.8.1', ()
   })
 })
 
+describe('which of the kept marks are marks', () => {
+  it('one he spoke and one he typed both come back; anything else in the row is passed over', () => {
+    const profile = tempDir()
+    seedProfile(profile, '0.8.1')
+    const library = new Library(join(profile, 'library'))
+    const plain = sanitizeEntryData({ day: '2026-12-12', loggedAt: T0, kind: 'trade', instrument: 'MES', direction: 'long', rawText: 'Made-up: told to Q.' }, T0)
+    const kept: Record<string, unknown> = {
+      'entry-spoken-00001': { at: T0, via: 'voice' },
+      'entry-typed-000002': { at: T0 + 1, via: 'typed', more: 'from a later version' },
+      'entry-odd-00000003': { at: T0, via: 'thought' },
+      'entry-odd-00000004': { at: String(T0), via: 'voice' },
+      'entry-odd-00000005': null,
+      'entry-odd-00000006': 'voice'
+    }
+    // As an older version leaves them: the entries without their marks, the row beside them.
+    for (const id of Object.keys(kept)) library.db.insertImportedEntry({ id, data: plain, createdAt: T0, updatedAt: T0, deletedAt: null, revision: 1 })
+    library.db.setSetting('saidMarks', { version: 1, marks: kept })
+    expect(library.db.restoreSaidMarks()).toBe(2)
+    expect(Object.keys(kept).map((id) => library.db.getEntry(id)!.data.said ?? null)).toEqual([{ at: T0, via: 'voice' }, { at: T0 + 1, via: 'typed' }, null, null, null, null])
+    library.close()
+  })
+})
+
 describe('trades in the Funded calendar keep it through a run of an older version', () => {
   const ID = 'entry-funded-0000099'
   const fundedData = (patch: Record<string, unknown> = {}) =>
