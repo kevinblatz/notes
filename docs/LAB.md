@@ -70,7 +70,7 @@ Use **Quick comparison** for a temporary chart or ask Q “Have I taken this MNQ
 
 ## Price history and order flow
 
-**Lab → Price history** can load up to five days of delayed one-minute MES or MNQ data through News. Confirm the dates and contract. The feed may be incomplete or use a different roll. For longer history or another market, choose a candle CSV.
+**Lab → Price history** can load up to eight days of delayed one-minute MES or MNQ data through News. Confirm the dates and contract. The feed may be incomplete or use a different roll. For longer history or another market, choose a candle CSV.
 
 Include **time, open, high, low, close** in chronological order. Volume and symbol are optional. Times represent candle opens. Use ISO times with offsets or Unix seconds or milliseconds. Choose one interval from 1 second to 1 hour per set. For entry comparisons, start with 1-minute bars. Select **Skip final row of each file** if the last bar is still forming.
 

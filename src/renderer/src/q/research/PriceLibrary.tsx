@@ -135,7 +135,7 @@ export default function PriceLibrary({
           <Newspaper size={18} /> Recent futures
         </h2>
         <p>
-          Use the existing News feed for up to five days of delayed one-minute bars. No key required. Confirm the dates and
+          Use the existing News feed for up to eight days of delayed one-minute bars. No key required. Confirm the dates and
           contract before comparing a trade.
         </p>
         <div className="lab-actions">

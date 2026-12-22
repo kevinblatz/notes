@@ -745,14 +745,18 @@ empty lines and cuts a long one with a fade until you open it.
 
 **News** (the third tab, Ctrl+3) is one page for the market, and the news comes first: the
 stories that matter most, then everything as it comes in. The calendar, the session levels, the
-lean and the prices sit in a column beside the news (under it in a narrow window, where a row of
-links jumps to each). The page keeps itself up to date in the background, so it is already filled
-in when you open it.
+lean and the prices sit in a column beside the news. In a narrow window they are under it, and
+what matters of them is over it in a few lines: the next release, what else is left of the day,
+and the nearest level above and below that price has not taken (a click goes to the full card).
+The page keeps itself up to date in the background, so it is already filled in when you open it,
+and it is where you left it: an open story, your search and the folds stay as they were while the
+app runs.
 
 **The news**
 
 - **Top stories.** The five that matter most right now. A story that several sources carry is
-  listed once and counts for more. The ranking weighs what usually moves index futures (the Fed,
+  listed once, from the minute it broke, and counts for more; the five are five different
+  stories. The ranking weighs what usually moves index futures (the Fed,
   inflation, jobs, geopolitics, trade, oil…), a place on a front page, and how fresh the story
   is; a second story on one subject counts for less, and a story whose title names no market
   subject is not one of the five. Once a high-impact US release is out, a story written before
@@ -771,8 +775,8 @@ in when you open it.
 - **Sections.** All, Markets, Stocks, World, Tech and Energy. A chip shows how many stories came
   in since you last looked, and the page remembers the one you left it on. **Find in the news**
   searches every story; **Big only** hides the small ones.
-- **Where it comes from.** 39 public feeds, read directly: two fast wires (investingLive and
-  FinancialJuice); the Federal Reserve; Bloomberg, the Wall Street Journal, MarketWatch and the
+- **Where it comes from.** 39 public feeds, read directly: a fast wire (FinancialJuice), with
+  investingLive's own desk once an hour (its site asks for no more); the Federal Reserve; Bloomberg, the Wall Street Journal, MarketWatch and the
   BBC; Seeking Alpha and Benzinga for single stocks; Al Jazeera, DW and France 24 for the world;
   TechCrunch, The Verge, Ars Technica, Wired, MIT Technology Review, BleepingComputer, Schneier
   on Security and The Quantum Insider for technology; OilPrice.com; and Google News pages and
@@ -787,20 +791,27 @@ in when you open it.
 **At the top and beside the news**
 
 - **The clock.** The date, Chicago time to the second, and where the day is (Asia session, London
-  session, New York morning, the daily break…), with when the page last heard from a source.
+  session, New York morning, the daily break, a holiday or an early close…), with when the page
+  last heard from a source. When nothing has answered for ten minutes it says since when there is
+  no connection; when only the prices, the calendar or the fast wire stop, that part of the page
+  says so. A time that is not from today has its day in front of it.
 - **Just out.** For 45 minutes after a high-impact US release, the release sits at the top with
   the headline that carries its result. A Federal Reserve rate decision is read from the Fed's
   own statement and written in plain words ("Fed holds rates at 3.75%–4.00%"), with the
   statement's sentence under it. Under the headline are the numbers as the wire gave them in
   the minutes around the release: each US figure's actual, forecast and previous value (up to
-  six, the release's own first, the Fed's projections in the order of the years). The headline
-  that leads here is not repeated among the five.
+  six, the release's own first, the Fed's projections in the order of the years), a corrected
+  number in place of the first one. When no wire has a number yet, the Bureau of Economic
+  Analysis's or the Census Bureau's own page is read for theirs (GDP, personal income and
+  spending; retail sales, durable goods, new home sales). When several releases come out in one
+  minute, the one that moves the index most leads. The headline that leads here is not repeated
+  among the five.
   A press conference or a speech does not push a release out before its 45 minutes are over:
   the decision and its numbers stay up while the chair starts to speak, then the press
-  conference leads with the strongest headline since it began.
+  conference leads, since when the chair is speaking and the strongest headline since.
 - **Next release.** The next high-impact US number, with a countdown.
 - **Today.** The Forex Factory calendar for the day (every US release, and other countries'
-  high-impact ones), the high-impact releases left this week, and dates worth knowing: the
+  high-impact ones), each release that is out with its number, the high-impact releases left this week, and dates worth knowing: the
   contract roll, market holidays and early closes, and, in the last hour and a half, a "flat by
   3:45 PM" reminder for prop accounts that must be out by then.
 - **Session levels.** PDH and PDL, Asia High and Low, London High and Low for the contract you
@@ -810,6 +821,8 @@ in when you open it.
   ranges (above, below, inside, or took one side and came back); VIX; the 10-year yield; the
   dollar. Things to be careful about sit on their own lines: a high-impact release within 90
   minutes or just out, MES and MNQ disagreeing, VIX at 25 or more, old prices, a closed market.
+  With the market closed, or prices more than an hour old, it calls no side: "No lean: the
+  market is closed". A price of another trading day is not counted.
   It is a short list of fixed rules that you can read. It is not a prediction, there are no
   percentages, and no AI is involved.
 - **Prices.** Crude oil, large, then MES, MNQ, VIX, the 10-year yield, the dollar and gold: the
@@ -827,7 +840,7 @@ measures and does not forecast.
 
 - **Where price is.** The last price and the part of the day, then the nearest highs above and
   lows below that nothing has traded through yet: today's levels, earlier days' Asia, London and
-  New York sessions (as far back as the one-minute bars go, about five trading days), this
+  New York sessions (as far back as the one-minute bars go, about seven trading days), this
   week's and last week's.
 - **Session highs and lows.** Each level with what happened at it: swept (when it was taken, how
   far price ran through it, since when it is back inside, and how many finished five-minute bars
@@ -887,7 +900,8 @@ Its settings change how many days back it looks, how many earlier levels it keep
 counts as near, how many gaps it shows, the form of the date, and whether today's levels stay on
 the chart after they are taken. With Session Map on the same chart, switch **Today** off in Key
 Levels, or those six lines are drawn twice. Key Levels measures on 30-minute bars whatever the
-chart shows; every session starts and ends on a half hour, so the prices are exact.
+chart shows; every session starts and ends on a half hour, so the prices are exact. It reads the
+last five months of them.
 
 **How the levels are measured.** Every time is Chicago time and follows daylight saving. The
 trading day starts at 5:00 PM, when CME reopens. Previous day is yesterday's day session (8:30 AM
@@ -898,20 +912,29 @@ the same on any chart timeframe.
 
 **News data requests** run while the app is open, including in the background. News uses three kinds of public pages. Q has separate optional connections.
 
-- Forex Factory's weekly calendar, once an hour.
-- The news feeds named above. With the News tab on screen: the wires every minute, the papers
+- Forex Factory's weekly calendar, once an hour; every five minutes while it is missing or still
+  last week's.
+- The news feeds named above. With the News tab on screen: the wire every minute, the papers
   every two, the Google News pages every three, the world and technology desks every five and
-  the sites that publish a few pieces a day every ten. With the tab not on screen: every 5 to 30
-  minutes, by the kind of source. From 2 minutes before a high-impact US release until 20 minutes after it: the wires
-  and the Fed every 30 seconds, the papers every minute, and the Fed's statement page once when a
-  rate decision is out.
+  the sites that publish a few pieces a day every ten (investingLive just after the hour, when its
+  feed is new). With the tab not on screen: every 5 to 30 minutes, by the kind of source. From 2
+  minutes before a high-impact US release until 20 minutes after it: the wire and the Fed every 30
+  seconds, the papers every minute, and the Fed's statement page until it answers when a rate
+  decision is out. A statistics bureau's page is asked once a minute, and only while its own
+  release is out and no wire has the number.
 - Yahoo Finance's chart data. With the tab on screen, or around a high-impact US release: the
   one-minute bars of the contract you picked every minute and the other prices every three;
-  otherwise every five. For last week's
+  otherwise every five. Once an hour the one-minute bars are asked for eight days back. For last week's
   levels and the usual day's range, a month of hourly bars for MES and MNQ every half hour with
   the tab on screen and every two hours without.
 
-News requests exclude your notes and trades. They carry no account and no
+With the market closed, or with the News tab not opened for three days, all of it slows down
+until you open the tab: the wire and the prices every 15 to 30 minutes, the rest once an hour. A
+source that says no is asked less often. When
+nothing answers at all, a few are tried every quarter minute, and the rest follow as soon as one
+does. A source that can say "nothing new" is asked just that, and nothing is downloaded twice.
+
+News requests carry an ordinary browser's name and not this app's. They exclude your notes and trades. They carry no account and no
 cookies, and nothing they return is kept on disk beyond the last answers. If a source does not
 answer, the last numbers stay with their age beside them, and the foot of the page says which
 source is quiet and why.
