@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import { clearTrades, getTrades, setTrades } from '../../../src/renderer/src/trades/store'
+import { MAX_PARAGRAPH } from '@shared/trades/sanitize'
 import { entry, journal } from './fixtures'
 
 const NOW = Date.UTC(2026, 10, 28, 1, 0)
@@ -127,6 +128,19 @@ describe('what he wrote, when it cannot be stored', () => {
     await write(id, 'Long. Still mine.')
     await vi.advanceTimersByTimeAsync(60_000)
     expect(inFile(id)).toBe('Long. Still mine.')
+  })
+
+  it('is not cut when it is longer than one entry can keep: it stays, and he is told', async () => {
+    const { id } = holds('Long.')
+    const whole = `${'word '.repeat(MAX_PARAGRAPH / 5)}THE LAST LINE`
+    expect(await write(id, whole)).toBe(false)
+    expect(words(id)).toBe(whole)
+    expect(inFile(id)).toBeUndefined()
+    expect(said[0]).toContain('longer than one entry can keep')
+    // A little shorter, and it is stored whole.
+    const fits = whole.slice(-MAX_PARAGRAPH)
+    expect(await write(id, fits)).toBe(true)
+    expect(inFile(id)).toBe(fits)
   })
 
   it('is not moved to Trash while the Trash would get older words', async () => {

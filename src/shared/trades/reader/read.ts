@@ -4433,6 +4433,9 @@ const FIELD_ORDER: Field[] = [
   'exitPrice', 'stopDistance', 'contracts', 'accounts', 'leg', 'tradeCount', 'winners', 'losers', 'breakevens', 'outcome', 'r', 'resultPoints', 'pnl', 'risk', 'mindset', 'mistake', 'rule', 'rulesAll', 'newRule'
 ]
 
+/** Characters of one trade's words that are read for its numbers. */
+const READ_LENGTH = 30_000
+
 /**
  * Read one paragraph (or a title line and paragraphs) into suggestions. Pure: the same text and context give the same reading.
  * Once he said he took it (`ReaderContext.taken`), words read as a setup not taken are read as his trade's ("missed the MES long
@@ -4444,7 +4447,9 @@ const FIELD_ORDER: Field[] = [
  * this trade. They are blanked, so every span still points into the text as typed.
  */
 export function readEntry(given: string, ctx: ReaderContext): Reading {
-  const text = blankQuotedNotes(given)
+  // His words are kept to the last one (sanitize.ts); a trade is told in the first pages of them,
+  // and reading a whole book for its numbers would hold the window up.
+  const text = blankQuotedNotes(given.length > READ_LENGTH ? given.slice(0, READ_LENGTH) : given)
   if (ctx.taken) {
     const before = readOnce(text, { ...ctx, taken: false })
     if (!before.notTaken?.setup) return before

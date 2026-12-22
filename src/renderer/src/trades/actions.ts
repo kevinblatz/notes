@@ -57,7 +57,7 @@ import { BOOK_NAME, BOOKS, bookOf, daySlot, otherBook, slotOfRecord, withBook } 
 import { entriesToCsv } from '@shared/trades/csv'
 import { isLive } from '@shared/trades/query'
 import { newEntryData } from '@shared/trades/reader/apply'
-import { cleanLabel, isEmptyDay, isEmptyEntry, MAX_SHOTS, sanitizeEntryData } from '@shared/trades/sanitize'
+import { cleanLabel, isEmptyDay, isEmptyEntry, MAX_PARAGRAPH, MAX_SHOTS, sanitizeEntryData, tooLong } from '@shared/trades/sanitize'
 import { computerZone, isDayKey, isTimeZone, reclocked, shiftWindows, tradingDayAt } from '@shared/trades/time'
 import type { ChartFit } from '@shared/trades/chart/types'
 import type {
@@ -88,7 +88,7 @@ import { appNow, getState, setState } from '../state/store'
 import { arrivalRole } from './entry/model'
 import { zoneName } from './format'
 import { dayTradesOf, lastEntryWithLegs, showingBook } from './select'
-import { clearTrades, entryById, getTrades, MAX_JOURNAL_UNDO, mergeDayData, setTrades, splitDayRecords, topPage, type ImportFile, type JournalUndo, type SetupList, type SetupSection, type TradesPage, type TradesState, type WayBack } from './store'
+import { clearTrades, entryById, getTrades, joinDayData, MAX_JOURNAL_UNDO, mergeDayData, setTrades, splitDayRecords, topPage, type ImportFile, type JournalUndo, type SetupList, type SetupSection, type TradesPage, type TradesState, type WayBack } from './store'
 
 /** Counts resets: an answer that arrives for the journal as it was before an import is dropped. */
 let epoch = 0
@@ -356,6 +356,8 @@ async function drain(id: string, lane: Lane): Promise<boolean> {
 class GoneError extends Error {}
 
 async function write(entry: Entry, lane: Lane): Promise<Entry> {
+  // Never cut: more than an entry can keep stays where he typed it, and he is told.
+  if (tooLong(entry.data)) throw new Error(`It is longer than one entry can keep (${MAX_PARAGRAPH.toLocaleString('en-US')} characters).`)
   if (!lane.stored) return (await api.createEntry({ id: entry.id, data: entry.data })).entry
   let result = await api.saveEntry({ id: entry.id, expectedRevision: lane.stored.revision, data: entry.data })
   if (result.status === 'stale') result = await api.saveEntry({ id: entry.id, expectedRevision: result.current.revision, data: entry.data })
@@ -384,7 +386,7 @@ export function createEntry(data: EntryData, options: { book?: Book; hold?: bool
   // A day has one record in each calendar: a second one's words and pictures go onto the one that is there.
   const held = stamped.kind === 'day' ? getTrades().days[slotOfRecord(stamped)] : undefined
   if (held) {
-    void updateEntry(held.id, (mine) => mergeDayData(mine, stamped) ?? mine, { hold: options.hold })
+    void updateEntry(held.id, (mine) => joinDayData(mine, stamped), { hold: options.hold })
     return entryById(held.id) ?? held
   }
   const now = appNow()

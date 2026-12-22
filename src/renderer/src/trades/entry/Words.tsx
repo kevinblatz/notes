@@ -18,7 +18,6 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { marksOf } from '@shared/trades/dayreader'
-import { MAX_PARAGRAPH } from '@shared/trades/sanitize'
 import { SpellTextArea } from '../../components/SpellInput'
 import { Popover } from '../../components/ui'
 import { useEscape } from '../../lib/escape'
@@ -188,7 +187,6 @@ export function Words({ entryId, walk }: { entryId: string; walk?: WalkWords }) 
       multiline
       value={text}
       className={`entry-words-input${walk ? ' is-walk' : ''}`}
-      maxLength={MAX_PARAGRAPH}
       placeholder={walk ? 'What happened on this trade? Enter saves and goes to the next one.' : 'Write about this trade'}
       aria-label="Your words on this trade"
       data-testid="entry-words-input"

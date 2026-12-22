@@ -349,7 +349,6 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
         value={text}
         className="box-input"
         data-capture-input={variant}
-        maxLength={20000}
         placeholder="A thought about a trade. Enter saves it to today."
         aria-label="A thought about a trade"
         aria-describedby="box-status"

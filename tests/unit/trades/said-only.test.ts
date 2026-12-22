@@ -11,7 +11,7 @@ import { planImport } from '@shared/trades/import/plan'
 import type { FileFill, ParsedFile, PlanOptions } from '@shared/trades/import/types'
 import { entryNet, inNoFigure, isSaidOnly, markOf } from '@shared/trades/math'
 import { isCounted, summarize, tallyOf, tradeR } from '@shared/trades/query'
-import { sanitizeEntryData } from '@shared/trades/sanitize'
+import { MAX_PARAGRAPH, sanitizeEntryData } from '@shared/trades/sanitize'
 import { computeOverview } from '@shared/trades/stats'
 import type { Entry, EntryData, JournalConfig, SaidMark } from '@shared/trades/types'
 import { moveTradeCheckin, tradeKey } from '../../../src/renderer/src/q/behavior/checkins'
@@ -353,7 +353,7 @@ describe('linking a said-only entry to the trade on file by hand', () => {
     const twice = linkedData(said().data, first.data, NOW, cfg, null)
     if (!('data' in twice)) throw new Error(twice.warning)
     expect(twice.data.rawText).toBe(first.data.rawText)
-    const long = linkedData({ ...said().data, rawText: 'x'.repeat(20_000) }, onFile.data, NOW, cfg, null)
+    const long = linkedData({ ...said().data, rawText: 'x'.repeat(MAX_PARAGRAPH) }, onFile.data, NOW, cfg, null)
     expect('warning' in long).toBe(true)
   })
 

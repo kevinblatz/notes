@@ -71,8 +71,14 @@ import {
 
 // ---------------------------------------------------------------- limits
 
-/** The paragraph as typed. */
-export const MAX_PARAGRAPH = 20_000
+/**
+ * The paragraph as typed. Far more than a day dictated in one go: nobody is meant to meet it. Words
+ * over it are never cut without a word: the window does not send them (`tooLong`), keeps them where
+ * he typed them and says so.
+ */
+export const MAX_PARAGRAPH = 200_000
+/** All the words of one entry together (a day and its write-ups). */
+const MAX_ENTRY_WORDS = 8_000_000
 /** Names: an account, a firm, a list item, a view, the trader. */
 export const MAX_NAME = 80
 /** A picture's caption, and the one lesson line added in Study. */
@@ -120,7 +126,7 @@ export const MAX_DISMISSED = 40
 /** "name|size|mtime" of a file: a long file name fits. */
 const MAX_FILE_KEY = 400
 /** Write-ups kept on one day (each as long as a paragraph may be). */
-export const MAX_WRITE_UPS = 40
+export const MAX_WRITE_UPS = 1_000
 /** Commission and fees for one contract, one side: up to $50. */
 export const MAX_FEE_PER_SIDE = 5_000
 
@@ -368,7 +374,7 @@ const dayShot = (value: unknown): Shot | null => shot(value, EVERY_SHOT_ROLE)
 const HEADINGS: readonly HeadingKey[] = ['saw', 'why', 'happened', 'felt', 'lesson', 'also']
 /** Six headings and the one without a heading; twice that leaves room for a section met twice. */
 const MAX_SECTIONS = 14
-const MAX_SENTENCES = 400
+const MAX_SENTENCES = 4_000
 
 function text(value: unknown, max: number): string {
   return typeof value === 'string' ? value.slice(0, max) : ''
@@ -510,6 +516,13 @@ function dayNotes(value: unknown, fallbackNow: number): DayNotes {
   // Oldest first; two of the same moment stay in the order sent.
   const ordered = writeUps.map((item, index) => ({ item, index })).sort((a, b) => a.item.at - b.item.at || a.index - b.index)
   return { morning: text(n.morning, MAX_PARAGRAPH), writeUps: ordered.map((each) => each.item) }
+}
+
+/** Whether storing this entry would cut words of his: they are more than an entry can keep. */
+export function tooLong(data: EntryData): boolean {
+  const writeUps = data.dayNotes?.writeUps ?? []
+  const words = [data.rawText, data.dayNotes?.morning ?? '', ...writeUps.map((item) => item.text)]
+  return writeUps.length > MAX_WRITE_UPS || words.some((part) => part.length > MAX_PARAGRAPH) || words.reduce((sum, part) => sum + part.length, 0) > MAX_ENTRY_WORDS
 }
 
 export function emptyDayNotes(): DayNotes {

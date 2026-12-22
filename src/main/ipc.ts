@@ -95,7 +95,7 @@ const zSpellingWords = z.array(z.string().max(MAX_USER_WORD_LENGTH * 4)).max(MAX
 
 // The journal. These envelopes check shape and size only: what an entry or the config may hold
 // is decided field by field by the sanitisers the store runs on every write (trades/sanitize.ts).
-const MAX_ENTRY_JSON = 2 * 1024 * 1024
+const MAX_ENTRY_JSON = 32 * 1024 * 1024
 const MAX_CONFIG_JSON = 4 * 1024 * 1024
 /** A plain object whose JSON is no longer than `max` characters. */
 const zSizedObject = <T>(max: number): z.ZodType<T> =>

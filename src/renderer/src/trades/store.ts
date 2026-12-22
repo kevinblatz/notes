@@ -36,7 +36,7 @@
 import { create } from 'zustand'
 import { slotOfRecord, type DaySlot } from '@shared/trades/book'
 import { defaultJournalConfig } from '@shared/trades/defaults'
-import { MAX_PARAGRAPH, MAX_SHOTS, MAX_WRITE_UPS, emptyDayNotes } from '@shared/trades/sanitize'
+import { MAX_SHOTS, emptyDayNotes, tooLong } from '@shared/trades/sanitize'
 import type { Book, DayKey, DayNotes, Entry, EntryData, JournalConfig } from '@shared/trades/types'
 
 /** A page over the strip, in the note editor's Back-bar pattern. */
@@ -215,6 +215,12 @@ function appended(words: string, addition: string): string {
  * because nothing of his may be cut.
  */
 export function mergeDayData(day: EntryData, other: EntryData): EntryData | null {
+  const joined = joinDayData(day, other)
+  return joined !== day && (tooLong(joined) || joined.shots.length > MAX_SHOTS) ? null : joined
+}
+
+/** `mergeDayData` whether it fits or not (a write that does not fit is refused, not cut: actions.ts `write`). */
+export function joinDayData(day: EntryData, other: EntryData): EntryData {
   const mine: DayNotes = day.dayNotes ?? emptyDayNotes()
   const theirs: DayNotes = other.dayNotes ?? emptyDayNotes()
   const rawText = appended(day.rawText, other.rawText)
@@ -228,7 +234,6 @@ export function mergeDayData(day: EntryData, other: EntryData): EntryData | null
     // Two records made on different computers may have given a picture the same id.
     shots.push(shots.some((held) => held.id === shot.id) ? { ...shot, id: `${shot.id}-${shots.length}`.slice(0, 64) } : shot)
   }
-  if (rawText.length > MAX_PARAGRAPH || morning.length > MAX_PARAGRAPH || writeUps.length > MAX_WRITE_UPS || shots.length > MAX_SHOTS) return null
   const same = rawText === day.rawText && morning === mine.morning && writeUps.length === mine.writeUps.length && shots.length === day.shots.length
   return same ? day : { ...day, rawText, shots, dayNotes: { morning, writeUps } }
 }

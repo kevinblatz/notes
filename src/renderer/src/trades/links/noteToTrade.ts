@@ -16,7 +16,7 @@
  */
 import { entryFromNote } from '@shared/trades/noteToEntry'
 import { newEntryData, setByHand } from '@shared/trades/reader/apply'
-import { MAX_PARAGRAPH, MAX_SHOTS } from '@shared/trades/sanitize'
+import { MAX_SHOTS } from '@shared/trades/sanitize'
 import type { EntryData } from '@shared/trades/types'
 import { loadSpelling } from '../../lib/spelling'
 import { switchTab, toast } from '../../state/actions'
@@ -31,7 +31,7 @@ export function entryDataFromNote(seed: ReturnType<typeof entryFromNote>, noteId
   let data: EntryData = {
     ...base,
     draft: false,
-    rawText: seed.rawText.slice(0, MAX_PARAGRAPH),
+    rawText: seed.rawText,
     shots: seed.shots.slice(0, MAX_SHOTS),
     noteIds: [noteId]
   }
