@@ -161,13 +161,16 @@ export interface FileTrade {
   source?: ExportSource
   /** A copier's file: this account is the leader the other accounts copy (their orders name its orders). */
   leader?: boolean
+  /** A copier's file: the leader's orders that opened it (a copy's orders name them; its own for the leader). Two trades that share one are one copied trade. Missing: the file links none. */
+  follows?: string[]
 }
 
-export type ImportAction = 'new' | 'fills' | 'joins' | 'refresh' | 'same'
+/** 'back': it is in Trash, and comes back with everything of his when he ticks it. */
+export type ImportAction = 'new' | 'fills' | 'joins' | 'refresh' | 'same' | 'back'
 
 export interface PlannedEntry {
   action: ImportAction
-  /** The existing entry it changes or equals; null for a new one (the window makes its id). */
+  /** The existing entry it changes or equals, in Trash with 'back'; null for a new one (the window makes its id). */
   entryId: string | null
   /** One per account whose file holds this trade. */
   trades: FileTrade[]
@@ -193,7 +196,8 @@ export interface ImportPlan {
   /** The platform accounts in the files, and the journal account each belongs to (through Account.platformIds); null: not known yet. */
   accounts: Array<{ name: string; accountId: string | null; trades: number }>
   days: DayKey[]
-  counts: Record<ImportAction, number>
+  /** `back` only when something in Trash is among them. */
+  counts: Record<Exclude<ImportAction, 'back'>, number> & { back?: number }
   /** For the sheet's totals line: the files' own sum, per platform account. */
   totals: Array<{
     account: string
@@ -208,6 +212,8 @@ export interface ImportPlan {
   warnings: string[]
   /** As ParsedFile.completeFrom, over the files given (pages of one export are read as one). */
   completeFrom: number | null
+  /** The accounts whose trade the start of the files cuts off, as the files name them. Not one whose cut trade an earlier file brought: nothing is missing then. */
+  cut: string[]
 }
 
 export interface PlanOptions {
@@ -233,4 +239,6 @@ export interface PlanOptions {
    * `accounts` and `totals`.
    */
   without?: ReadonlySet<string>
+  /** False: the accounts of "Also on" (ImportPrefs.copyTo) get no leg worked out by size. `planImport` says it: they do only beside a file of one account. */
+  copies?: boolean
 }

@@ -514,6 +514,8 @@ export interface ImportMark {
    * no longer tells it. `stopPrice` is the stop as the file has it at the end, not what he risked.
    */
   stopMoved?: { first: Hundredths | null }
+  /** There only in Trash: an import he took back (Undo) put it there, he did not throw it away. The same file again brings it as new. */
+  undone?: true
 }
 
 /**

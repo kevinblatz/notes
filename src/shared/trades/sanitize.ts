@@ -480,7 +480,8 @@ function importMark(value: unknown): ImportMark | null {
     tIn,
     // A trade cannot close before it opened.
     tOut: tOut !== null && tOut >= tIn ? tOut : null,
-    ...(moved ? { stopMoved: { first: price(moved.first) } } : {})
+    ...(moved ? { stopMoved: { first: price(moved.first) } } : {}),
+    ...(m.undone === true ? { undone: true as const } : {})
   }
 }
 

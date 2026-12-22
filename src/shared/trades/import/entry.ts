@@ -11,6 +11,7 @@ import { MAX_PRICE } from '../sanitize'
 import { realEndMin, realStartMin } from '../query'
 import { newEntryData, withdrawKeys } from '../reader/apply'
 import { addDays, hasLegacyTradingDay, journalClock, momentOf, tradingDayAt } from '../time'
+import type { InstrumentKey } from '../../risk'
 import type { Cents, EntryData, Hundredths, ImportMark, JournalConfig, Leg } from '../types'
 import { contractRoot, familyOf, ticksInHundredths } from './products'
 import type { FileTrade, PlanOptions, Price4 } from './types'
@@ -69,8 +70,12 @@ export function fileNet(trade: Pick<FileTrade, 'grossCents' | 'feesCents' | 'ins
   return trade.grossCents === null ? null : trade.grossCents - (feesOf(trade, profile)?.cents ?? 0)
 }
 
-/** The leg of an account whose own file supplied the trade. An account no journal account claims yet is one unnamed account. */
-function fileLeg(id: string, trade: FileTrade, config: Pick<JournalConfig, 'accounts' | 'profile'>): Leg {
+/**
+ * The leg of an account whose own file supplied the trade. An account no journal account claims yet
+ * is one unnamed account. `market`: the entry's; an account that traded another one of the family
+ * (ES where the leader has MES) keeps its own on the leg.
+ */
+function fileLeg(id: string, trade: FileTrade, market: InstrumentKey | null, config: Pick<JournalConfig, 'accounts' | 'profile'>): Leg {
   const accountId = accountIdOf(trade.account, config)
   const netCents = fileNet(trade, config.profile)
   const fees = feesOf(trade, config.profile)
@@ -79,7 +84,7 @@ function fileLeg(id: string, trade: FileTrade, config: Pick<JournalConfig, 'acco
     accountId,
     unnamed: accountId === null ? { count: 1, kind: null, firm: null } : null,
     contracts: trade.qty,
-    instrument: null,
+    instrument: trade.instrument === market ? null : trade.instrument,
     status: 'taken',
     netCents,
     netFrom: netCents === null ? null : 'file',
@@ -104,8 +109,13 @@ function copySize(member: { contracts: number | null }, lead: { contracts: numbe
  * The legs of the other accounts of the copy group, when a file's account is a member: one per
  * member that is not archived and has no leg yet, with a size and no money (math.ts works the
  * money out from the prices and says "worked out"). Never on an account he left out of the import.
+ *
+ * Not for files of several accounts (`options.copies` false): only beside a file of one account do
+ * the boxes on the sheet say which accounts copy it. A file with several accounts in it is the whole truth: an account that has no
+ * trade there did not take it, and nothing is added.
  */
-function copyLegs(trades: readonly FileTrade[], taken: ReadonlySet<string>, config: JournalConfig, options: Pick<PlanOptions, 'newId' | 'without'>): Leg[] {
+function copyLegs(trades: readonly FileTrade[], taken: ReadonlySet<string>, config: JournalConfig, options: Pick<PlanOptions, 'newId' | 'without' | 'copies'>): Leg[] {
+  if (options.copies === false) return []
   const group = config.groups.find((item) => item.id === (config.importing?.copyTo ?? null))
   if (!group) return []
   const lead = trades.map((trade) => ({ trade, member: group.members.find((member) => member.accountId === accountIdOf(trade.account, config)) })).find((item) => item.member)
@@ -204,7 +214,7 @@ export function entryFromTrades(trades: readonly FileTrade[], config: JournalCon
   draft.draft = false
   draft.origins = {}
   putNumbers(draft, lead, config, true)
-  const legs = ordered.map((trade) => fileLeg(options.newId(), trade, config))
+  const legs = ordered.map((trade) => fileLeg(options.newId(), trade, lead.instrument, config))
   const taken = new Set(legs.map((leg) => leg.accountId).filter((id): id is string => id !== null))
   draft.legs = [...legs, ...copyLegs(ordered, taken, config, options)]
   draft.imported = { source: lead.source ?? 'tradovate', at: options.now, trades: ordered.map(markOf), ...marked(lead) }
@@ -238,7 +248,7 @@ function fillTyped(before: EntryData, trades: readonly FileTrade[], config: Jour
   const shared = draft.reader.applied.some(isMoneyKey)
   draft.reader.applied = draft.reader.applied.filter((key) => !isMoneyKey(key))
 
-  const fromFile = ordered.map((trade) => fileLeg(options.newId(), trade, config))
+  const fromFile = ordered.map((trade) => fileLeg(options.newId(), trade, lead.instrument, config))
   const named = new Set(fromFile.map((leg) => leg.accountId).filter((id): id is string => id !== null))
   const his: Leg[] = []
   for (const leg of draft.legs) {
@@ -289,17 +299,49 @@ function legsOfMark(data: EntryData, mark: ImportMark, config: Pick<JournalConfi
   return found
 }
 
+/** What the files show to be wrong on an entry an import made (again.ts, plan.ts). */
+export interface Wrong {
+  /** The accounts (as names are compared) whose trade on the mark is not in the files: replaced by the one given now, or taken off. */
+  gone: ReadonlySet<string>
+  /** Journal accounts with a part only worked out by size, on a trade the files show they did not take. */
+  notTaken: ReadonlySet<string>
+}
+
+/** A part worked out by size: nobody's word and no file's (copyLegs). */
+const workedOut = (leg: Leg): boolean => leg.accountId !== null && leg.status === 'taken' && leg.netCents === null && !leg.origin
+
+/** The stop and target of a trade that was read wrong are not this trade's: they go when the file has its own, or when they cannot be a stop or a target of it. */
+function clearOthers(draft: EntryData, trade: FileTrade): void {
+  const side = trade.direction === 'long' ? 1 : -1
+  const entry = toHundredths(trade.entry)
+  const wrong = (level: Hundredths | null, own: Price4 | null, losing: 1 | -1): boolean => level !== null && (own !== null || (entry - level) * side * losing <= 0)
+  if (wrong(draft.stopPrice, trade.stop, 1)) {
+    draft.stopPrice = null
+    delete draft.origins.stopPrice
+  }
+  if (wrong(draft.targetPrice, trade.target, -1)) {
+    draft.targetPrice = null
+    delete draft.origins.targetPrice
+  }
+}
+
 /**
  * A file's trades put onto an entry an import already made: each account's own leg gets its
  * exact numbers (a leg that was only worked out by size becomes the file's; an account that is
  * new to the entry gets a leg), and when the account is the entry's first, the entry's own
- * numbers follow. Nothing else is touched.
+ * numbers follow. What the files show to be `wrong` on it goes. Nothing else is touched.
  */
-function refreshImported(before: EntryData, mark: ImportMark, trades: readonly FileTrade[], config: JournalConfig, options: PlanOptions): EntryData {
+function refreshImported(before: EntryData, mark: ImportMark, trades: readonly FileTrade[], config: JournalConfig, options: PlanOptions, wrong: Wrong | null): EntryData {
   const draft = structuredClone(before)
-  const next: ImportMark = { ...mark, trades: mark.trades.map((item) => ({ ...item })), at: options.now }
-  let first = mark.trades[0] ? platformName(mark.trades[0].account) : null
+  const market = draft.instrument
   const legs = legsOfMark(draft, mark, config)
+  const given = new Set(trades.map((trade) => platformName(trade.account)))
+  const dropped = (account: string): boolean => wrong !== null && wrong.gone.has(platformName(account)) && !given.has(platformName(account))
+  const off = new Set(mark.trades.filter((item) => dropped(item.account)).map((item) => draft.legs[legs.get(platformName(item.account)) ?? -1]?.id))
+  for (const leg of draft.legs) if (workedOut(leg) && wrong?.notTaken.has(leg.accountId!)) off.add(leg.id)
+  const { undone: _undone, ...kept } = mark
+  const next: ImportMark = { ...kept, trades: mark.trades.filter((item) => !dropped(item.account)).map((item) => ({ ...item })), at: options.now }
+  let first = next.trades[0] ? platformName(next.trades[0].account) : null
   // The leader's own trade first: when it joins an entry a copy made, it becomes the entry's first account.
   for (const trade of [...trades].sort((a, b) => Number(b.leader === true) - Number(a.leader === true))) {
     const name = platformName(trade.account)
@@ -315,13 +357,24 @@ function refreshImported(before: EntryData, mark: ImportMark, trades: readonly F
     let index = legs.get(name) ?? -1
     // An account new to the mark may already have a leg here: worked out by size, or typed by him.
     if (index === -1 && accountId !== null) index = draft.legs.findIndex((leg) => leg.accountId === accountId)
-    if (index === -1) draft.legs.push(fileLeg(options.newId(), trade, config))
-    else draft.legs[index] = fileLeg(draft.legs[index]!.id, trade, config)
+    const leg = fileLeg(index === -1 ? options.newId() : draft.legs[index]!.id, trade, market, config)
+    if (index === -1) draft.legs.push(leg)
+    else draft.legs[index] = leg
 
     if (first === null || name === first || next.trades.length === 1) {
+      first ??= name
+      if (wrong?.gone.has(name)) clearOthers(draft, trade)
       putNumbers(draft, trade, config, false)
       delete next.stopMoved
       Object.assign(next, marked(trade))
+    }
+  }
+  draft.legs = draft.legs.filter((leg) => !off.has(leg.id))
+  // The entry took another market of the family (the leader's, in micros): every part keeps the one it traded.
+  if (draft.instrument !== market) {
+    for (const leg of draft.legs) {
+      const own = leg.instrument ?? market
+      leg.instrument = own === draft.instrument ? null : own
     }
   }
   draft.imported = next
@@ -333,9 +386,9 @@ function refreshImported(before: EntryData, mark: ImportMark, trades: readonly F
  * and keeps everything of his; an entry an import made gets each account's leg brought up to
  * what its file says.
  */
-export function mergeTrades(before: EntryData, trades: readonly FileTrade[], config: JournalConfig, options: PlanOptions): EntryData {
+export function mergeTrades(before: EntryData, trades: readonly FileTrade[], config: JournalConfig, options: PlanOptions, wrong: Wrong | null = null): EntryData {
   if (trades.length === 0) return before
-  return before.imported ? refreshImported(before, before.imported, trades, config, options) : fillTyped(before, trades, config, options)
+  return before.imported ? refreshImported(before, before.imported, trades, config, options, wrong) : fillTyped(before, trades, config, options)
 }
 
 /**

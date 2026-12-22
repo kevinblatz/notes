@@ -149,7 +149,11 @@ function analyse(orders: readonly FileOrder[], zone: string, oldestPageRows: num
       ? ` It has exactly ${TRADESYNCER_PAGE} orders, the most Tradesyncer exports at a time, so the day had more: export the next page too and drop it here with this one.`
       : ' Export the earlier orders too if those trades should be in the journal.'
     const warning = `This file starts in the middle of a trade. It is complete from ${clockTime(completeFrom, zone)} on: the orders before that are missing, and ${plural(cutOff.length, 'order')} that ended an earlier trade ${cutOff.length === 1 ? 'was' : 'were'} left out.${page}`
-    cut = { orders: cutOff.map((order) => order.id), accounts: [...new Set(cutOff.map((order) => order.account))], warning }
+    // A copy whose leader's order is not in the file: the leader's own trade is cut off with it.
+    const ofOrder = new Map(orders.map((order) => [order.id, order.account]))
+    const leaders = new Set(orders.map((order) => (order.leaderId ? ofOrder.get(order.leaderId) : undefined)).filter((account) => account !== undefined))
+    const alone = cutOff.some((order) => order.leaderId && !ofOrder.has(order.leaderId))
+    cut = { orders: cutOff.map((order) => order.id), accounts: [...new Set([...(alone && leaders.size === 1 ? leaders : []), ...cutOff.map((order) => order.account)])], warning }
     warnings.push(warning)
   } else if (full && unclear.length === 0) {
     warnings.push(`This file has exactly ${TRADESYNCER_PAGE} orders, the most Tradesyncer exports at a time: if the day had more, export the next page too and drop it here with this one.`)

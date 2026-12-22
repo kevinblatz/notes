@@ -5,5 +5,6 @@ export { contractRoot, familyOf, instrumentOf, isFine, pointValueCents, productO
 export { buildTrades, tradeKey, tradesOf } from './build'
 export { accountIdOf, entryFromTrades, feesOf, fileNet, importedRoot, leadOf, mergeTrades, momentsOf, platformName, pricesFit, toHundredths } from './entry'
 export { newAccountsFor, planImport } from './plan'
+export { broughtIn, comingBack, doubled, hasHisOwn, holding, orderKey, orderKeys, withNumbersOf, type BroughtIn, type ComingBack } from './once'
 export { joinPages, looksLikeExport, parseFile, TRADESYNCER_PAGE } from './tradesyncer'
 export { momentOf, zonedMoment } from '../time'

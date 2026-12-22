@@ -119,22 +119,26 @@ describe('Spoken Q notes through Tradesyncer review', () => {
     expect(boundary.review(newest).plan.counts.fills).toBe(1)
   })
 
-  it('accepts a later close and refuses a stale open export without blocking closed corrections', async () => {
+  it('waits for the close of a trade still open, and an older export that shows it open changes nothing', async () => {
     const j = journal('Q log this trade. Short MES at eight forty four after a sweep.')
     const rows = leader.text.split(/\r?\n/)
     // First trade complete, second entry only.
     const open = { name: 'mid-trade.csv', text: [rows[0], ...rows.slice(-4)].join('\r\n') }
-    expect(await j.apply(j.review(open))).toBe('done')
-    expect(j.original.data).toMatchObject({ exitPrice: null, exitMin: null, imported: { tOut: null } })
-    expect(j.original.data.legs[0]!.netCents).toBeNull()
+    const early = j.review(open)
+    expect(early.warnings).toEqual(['1 trade is still open: import again after it closes.'])
+    expect(early.plan.counts).toMatchObject({ new: 1, fills: 0 })
+    expect(await j.apply(early)).toBe('done')
+    // His words wait for the whole trade: never half of it, and never the other trade.
+    expect(j.original.data.imported ?? null).toBeNull()
+    expect(j.original.data.rawText).toBe(j.note.rawText)
     const closed = j.review(leader)
-    expect(closed.plan.counts.refresh).toBe(1)
+    expect(closed.plan.counts).toMatchObject({ new: 6, fills: 1, same: 1 })
     expect(await j.apply(closed)).toBe('done')
     const saved = structuredClone(j.original.data)
     expect(saved).toMatchObject({ rawText: j.note.rawText, exitPrice: 691300, exitMin: 527 })
     expect(saved.legs[0]!.netCents).toBe(6250)
     const stale = j.review(open)
-    expect(stale.warnings.join(' ')).toContain('saved results')
+    expect(stale.warnings).toEqual([])
     expect(await j.apply(stale)).toBe('nothing')
     expect(j.original.data).toEqual(saved)
     // The three copied accounts have closes. The leader's close is missing.

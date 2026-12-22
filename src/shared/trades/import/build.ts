@@ -306,7 +306,20 @@ export function tradesOf(fills: readonly FileFill[], orders: readonly FileOrder[
     const leader = order.leaderId ? owner.get(order.leaderId) : undefined
     if (leader !== undefined && leader !== order.account) leaders.add(leader)
   }
-  if (leaders.size > 0) for (const trade of trades) if (leaders.has(trade.account)) trade.leader = true
+  if (leaders.size > 0) {
+    const linkOf = new Map<string, string>()
+    for (const order of orders) {
+      const link = order.leaderId ?? (leaders.has(order.account) ? order.id : null)
+      if (link !== null) linkOf.set(`${order.account}${SEPARATOR}${order.id}`, link)
+    }
+    for (const trade of trades) {
+      if (leaders.has(trade.account)) trade.leader = true
+      const opened = trade.direction === 'long' ? 'buy' : 'sell'
+      const follows = new Set(trade.fills.filter((fill) => fill.side === opened && fill.orderId !== null).map((fill) => linkOf.get(`${fill.account}${SEPARATOR}${fill.orderId}`)))
+      follows.delete(undefined)
+      if (follows.size > 0) trade.follows = [...follows] as string[]
+    }
+  }
 
   // Two contracts of one root opened the same way in the same second on one account would share a key: the later one says so.
   const seen = new Map<string, number>()

@@ -276,15 +276,14 @@ describe('the plan', () => {
     ])
   })
 
-  it('leaves an open trade and a market with no known point value out of the totals’ money', () => {
+  it('leaves an open trade out whole, in one line, and a market with no known point value out of the totals’ money', () => {
     const fills = [...day(), fill(at(100), 'buy', 1, 7400), fill(at(110), 'buy', 1, 110.5, { contract: 'ZNH7' }), fill(at(111), 'sell', 1, 110.75, { contract: 'ZNH7' })]
     const plan = planImport([file(fills)], { entries: [], config: config() }, options())
-    expect(plan.totals).toEqual([{ account: A1, trades: 5, grossCents: 11875, feesCents: null, feesFrom: null, wins: 2, losses: 1 }])
-    expect(plan.entries.map((e) => e.line.grossCents)).toEqual([14000, -4625, 2500, null, null])
-    expect(plan.entries[3]!.line).toMatchObject({ exit: null, market: 'MES' })
-    expect(plan.entries[4]!.line).toMatchObject({ market: 'ZN', entry: 11050, exit: 11075 })
+    expect(plan.totals).toEqual([{ account: A1, trades: 4, grossCents: 11875, feesCents: null, feesFrom: null, wins: 2, losses: 1 }])
+    expect(plan.entries.map((e) => e.line.grossCents)).toEqual([14000, -4625, 2500, null])
+    expect(plan.entries[3]!.line).toMatchObject({ market: 'ZN', entry: 11050, exit: 11075 })
     expect(plan.warnings).toEqual([
-      '11:10 MES long: Still open at the end of the file (or the file begins in the middle of a trade): it has no exit and no money.',
+      '1 trade is still open: import again after it closes.',
       'ZN: this journal does not know what a point of it is worth, so its trades come in without money.'
     ])
   })
