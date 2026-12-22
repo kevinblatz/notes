@@ -520,7 +520,7 @@ It stays until you click its **X**, and then it is done until 8:30 the next morn
 closes it. It never takes the keyboard: it cannot be typed into at all, so a key pressed the
 moment it appears still goes to your chart, and clicking it does not pull the keyboard away
 either. Trading Notes has to be running for it (it sits in the tray; **Start with Windows** in
-Settings keeps it there). If the computer is off or asleep at 8:30, the banner comes up as soon
+Settings keeps it there, and says so when Windows itself has it switched off). If the computer is off or asleep at 8:30, the banner comes up as soon
 as it is back that day, and quitting the app with the banner still up does not count as closing
 it. It wears the app's theme. Switch it off or on in Settings (**Ctrl + ,**) under **Daily
 banner**.
@@ -1058,6 +1058,7 @@ A `.tnbackup` file is an ordinary zip (`manifest.json`, `data.json`, `attachment
 | `attachments\` | Your screenshots: the original file plus a smaller preview for large ones. |
 | `note-history.sqlite` | Earlier versions of your notes (up to 60 of each). Not in a `.tnbackup` file. |
 | `backups\` | Automatic safety copies: every trading day, before a restore, before a data format upgrade, and the first time a new version starts ([Upgrading](#upgrading)). |
+| `errors.log` | What went wrong inside the app lately, for finding out why: the time, the version and the error, nothing you wrote. It is there only once something did, and then Settings opens it (*Error log*). |
 
 Settings shows this folder and can open it. Uninstalling the app does not delete it. The
 folder around it, `%APPDATA%\Trading Notes`, also holds Q's stores and `last-run-version.json`,
