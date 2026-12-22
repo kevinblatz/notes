@@ -7,7 +7,7 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync, rmSync, tru
 import { join } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { boardLabels, writeNote } from './helpers'
+import { boardLabels, noteByText, writeNote } from './helpers'
 import { launch, removeDataDir, ROOT, freshDataDir, type Launched } from './launch'
 
 const dirs: string[] = []
@@ -141,3 +141,62 @@ for (const [name, says, harm] of [
     expect(await boardLabels(page)).toHaveLength(2)
   })
 }
+
+const askQ = async (page: Page, words: string): Promise<void> => {
+  await page.getByTestId('tab-q').click()
+  await page.locator('#q-input').fill(words)
+  await page.locator('#q-input').press('Enter')
+}
+const lastFromQ = (page: Page) => page.locator('.q-bubble').last()
+
+test('what he told Q is there after the browser storage was lost, and in a backup put into another PC; one in Trash comes back at a click', async () => {
+  const dir = fresh()
+  let { page } = await start(dir)
+  await askQ(page, 'Remember that I wait for a retest.')
+  await expect(lastFromQ(page)).toContainText('Saved on this device')
+  await page.getByTestId('tab-notes').click()
+  await writeNote(page, ['Written on this PC'])
+  await stop()
+  rmSync(join(dir, 'Local Storage'), { recursive: true })
+
+  ;({ page } = await start(dir))
+  await askQ(page, 'What are my rules?')
+  await expect(lastFromQ(page)).toContainText('I wait for a retest')
+  await page.getByTestId('tab-notes').click()
+  const file = join(fresh(), 'his.tnbackup')
+  await ctx!.app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = (async () => ({ canceled: false, filePath })) as unknown as typeof dialog.showSaveDialog
+  }, file)
+  await openBackup(page)
+  await page.getByTestId('export-backup').click()
+  await expect(page.getByTestId('backup')).toContainText('Saved 1 note')
+  await stop()
+
+  ;({ page } = await start(fresh()))
+  const add = async (): Promise<void> => {
+    await ctx!.app.evaluate(({ dialog }, filePath) => {
+      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [filePath] })) as unknown as typeof dialog.showOpenDialog
+    }, file)
+    await openBackup(page)
+    await page.getByTestId('choose-backup').click()
+    await page.getByTestId('run-import').click()
+    await expect(page.getByTestId('import-result')).toBeVisible()
+  }
+  await add()
+  await expect(page.getByTestId('import-result')).toContainText('Added 1 note, with 0 new images.')
+  await page.keyboard.press('Escape')
+  const note = noteByText(page, 'Written on this PC')
+  await note.hover({ position: { x: 60, y: 14 } })
+  await note.getByRole('button', { name: 'Note actions' }).click()
+  await page.getByRole('menuitem', { name: 'Move to Trash' }).click()
+  await expect(note).toHaveCount(0)
+  await add()
+  const line = page.getByTestId('import-in-trash')
+  await expect(line).toHaveText('One of these is in your Trash. Bring it back')
+  await line.getByRole('button', { name: 'Bring it back' }).click()
+  await expect(line).toHaveText('Brought back 1 from your Trash.')
+  await page.keyboard.press('Escape')
+  await expect.poll(() => boardLabels(page)).toEqual(['Written on this PC'])
+  await askQ(page, 'What are my rules?')
+  await expect(lastFromQ(page)).toContainText('I wait for a retest')
+})

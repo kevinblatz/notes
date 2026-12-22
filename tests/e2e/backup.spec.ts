@@ -1071,12 +1071,13 @@ test('Add to my notes keeps what is here, appends the backup in its own order, a
   await expect(notes(page)).toHaveCount(merged.length)
   expect(await expectMerged()).toEqual(after)
 
-  // Change one of the imported notes, then add the same backup once more: the changed note is
+  // Rewrite a line of one of the imported notes, then add the same backup once more: the note is
   // not overwritten, and the backup's wording arrives as a separate note at the bottom.
   await noteByText(page, 'Alpha setup').locator('.prose p').nth(1).click()
   await expect(focusView(page)).toBeVisible()
   await page.keyboard.press('Control+End')
-  await page.keyboard.type(' Edited after the import.')
+  await page.keyboard.press('Shift+Home')
+  await page.keyboard.type('Sell the first bounce, rewritten here.')
   await page.keyboard.press('Control+Enter')
   await expect(focusView(page)).toBeHidden()
   await openBackupPanel(page)
@@ -1088,14 +1089,14 @@ test('Add to my notes keeps what is here, appends the backup in its own order, a
   expect(await boardLabels(page)).toEqual([...merged, 'Alpha setup'])
   const both = notes(page).filter({ hasText: 'Alpha setup' })
   await expect(both).toHaveCount(2)
-  await expect(both.nth(0).locator('.prose p')).toHaveText(['Alpha setup', 'Buy the first pullback. Edited after the import.'])
+  await expect(both.nth(0).locator('.prose p')).toHaveText(['Alpha setup', 'Sell the first bounce, rewritten here.'])
   await expect(both.nth(1).locator('.prose p')).toHaveText(['Alpha setup', 'Buy the first pullback.'])
   await expectSideBySide(page, 'Bravo setup', 'Alpha setup')
   const final = await storedState(app)
   expect(final.layout).toEqual([...after.layout, ['Alpha setup']])
   expect(final.notes.map((note) => note.plainText).filter((text) => text.startsWith('Alpha setup')).sort()).toEqual([
     'Alpha setup\nBuy the first pullback.',
-    'Alpha setup\nBuy the first pullback. Edited after the import.'
+    'Alpha setup\nSell the first bounce, rewritten here.'
   ])
   expect(final.notes).toHaveLength(after.notes.length + 1)
   expect(final.pins).toEqual(after.pins)
