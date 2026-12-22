@@ -152,8 +152,9 @@ describe('the review of a four-account day', () => {
     expect(less.count).toBe(7)
     expect(less.days[0]!.lines[2]!.included).toBe(false)
     expect(stepsOf(less).create).toHaveLength(7)
-    // The file's own figures stay the file's.
-    expect(less.sum).toBe(got.sum)
+    // The large figure is what Import would store: without the one he left out.
+    expect(less.sum).toBe(got.sum! - got.days[0]!.lines[2]!.cents!)
+    expect(less.tally.trades).toBe(7)
   })
 
   it('with a fee per side the money is after fees', () => {
@@ -390,6 +391,20 @@ describe('a page that starts inside a trade', () => {
     expect(got.days[0]!.lines[0]!.minutes).toBe(8 * 60 + 35)
   })
 
+  it('names the accounts when not all are cut (a copy’s leader with it), and says nothing once the other page is in the journal', async () => {
+    const { state, doors } = journal(defaultJournalConfig(ZONE, NOW))
+    const look = () => harness(state.config, state.entries).review([given('page-1-of-2.csv')])
+    // The same page without the other accounts' rows that end the trade before it.
+    const page = given('page-1-of-2.csv')
+    const rows = page.text.split(/\r?\n/)
+    const own = { name: page.name, text: rows.filter((row, index) => index === 0 || row.includes('APEX-000000-02') || !/2026-11-19 14:3[01]:/.test(row)).join('\n') }
+    expect(harness().review([own]).warnings[0]).toMatch(/^This file starts at 8:35 on Eval 1 and Eval 2\. The orders before that are missing/)
+    const both = harness(state.config).review([given('page-1-of-2.csv'), given('page-2-of-2.csv')])
+    expect(await applyImport(stepsOf(both, [], TODAY), doors)).toBe('done')
+    expect(look().warnings).toEqual([])
+    expect(look().count).toBe(0)
+  })
+
   it('reads two pages given together as one export: ten trades, nothing cut off', () => {
     const { review } = harness()
     const got = review([given('page-1-of-2.csv'), given('page-2-of-2.csv')])
@@ -439,6 +454,28 @@ describe('a file of one account', () => {
     const none = harness(state.config).review([given('unknown-status.csv')], { alsoOn: [] })
     expect(none.config.importing?.copyTo).toBeNull()
     expect(none.config.groups).toBe(state.config.groups)
+  })
+
+  it('with boxes ticked, the large figure is all their money together, and says how much of it is worked out', () => {
+    const { review } = harness(mine)
+    const alone = review([given('leader-alone.csv')])
+    expect([alone.sum, alone.copies]).toEqual([25625, null])
+    const both = review([given('leader-alone.csv')], { alsoOn: ['acct-copy0002', 'acct-copy0003'] })
+    expect([both.sum, both.copies]).toEqual([3 * 25625, { accounts: 3, worked: 2 }])
+    expect(both.days[0]!.lines.reduce((sum, line) => sum + line.cents!, 0)).toBe(both.sum)
+    // The account's own row stays its own.
+    expect(both.totals.map((total) => [total.name, total.cents])).toEqual([['Lead', 25625]])
+  })
+
+  it('a file of several accounts is the whole truth: what was ticked for a file of one adds nothing to it', async () => {
+    const { state, doors } = journal({ ...mine, accounts: [...mine.accounts, account('acct-copy0005', 'Copy C')] })
+    const first = harness(state.config).review([given('leader-alone.csv')], { alsoOn: ['acct-copy0002', 'acct-copy0005'] })
+    expect(await applyImport(stepsOf(first, [], TODAY), doors)).toBe('done')
+    expect(state.config.importing?.copyTo).not.toBeNull()
+    state.entries = []
+    const four = harness(state.config).review([given('day-four-accounts.csv')], { ties: { 'apex-000000-02': '', 'apex-000000-03': '', 'apex-000000-04': '' } })
+    expect([four.sum, four.copies, four.alsoOn]).toEqual([101750, null, null])
+    for (const line of four.days[0]!.lines) expect(line.planned.data.legs).toHaveLength(4)
   })
 
   it('uses a group of his own when it is exactly the ticked accounts', () => {

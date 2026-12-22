@@ -15,6 +15,9 @@
  * on file is found wherever it is and keeps its calendar; only the new trades go to the calendar
  * showing when he clicks Import, and the foot says which. One file with every account in it: the
  * boxes on the accounts' totals say whose trades this import takes.
+ *
+ * A trade he threw away is not new: its line says "Back from Trash" and starts unticked. What is in
+ * Trash is asked for once, before the first review is drawn.
  */
 import { FileUp } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
@@ -22,7 +25,7 @@ import '../../styles/trades-import.css'
 import { newId } from '../../lib/ids'
 import { announce, toast } from '../../state/actions'
 import { appNow } from '../../state/store'
-import { applyBatch, closeImport, dismissClockQuestion, openDay, saveConfig, switchClock, undoBatchStep } from '../actions'
+import { applyBatch, closeImport, dismissClockQuestion, openDay, saveConfig, switchClock, trashedTrades, undoBatchStep } from '../actions'
 import { clock, count, dayLine, price, zoneName } from '../format'
 import { BookTag } from '../BookSwitch'
 import { useAllEntries, useClockQuestion, useConfig, useShowingBook, useToday, useUnit } from '../select'
@@ -33,10 +36,11 @@ import { Side } from '../ui/Side'
 import { WideSheet } from '../ui/WideSheet'
 import { endImportToast, holdImportToast } from './afterImport'
 import { keysOf } from './downloads'
-import { applyImport, idBook, NEW_ACCOUNT, readFiles, reviewOf, startingChoices, stepsOf, withDismissed, type Choices, type FileProblem, type NewAccount, type Review, type ReviewLine } from './flow'
+import { applyImport, idBook, NEW_ACCOUNT, readFiles, reviewOf, startingChoices, stepsOf, withDismissed, withLine, type Choices, type FileProblem, type NewAccount, type Review, type ReviewLine } from './flow'
 import { giveFiles, isOversize } from './given'
 import { otherBook } from '@shared/trades/book'
 import { platformName } from '@shared/trades/import'
+import type { Entry } from '@shared/trades/types'
 
 /** The words for a count of accounts in a sentence: "Both", "All 4". */
 const allOf = (n: number): string => (n === 2 ? 'Both are' : `All ${n} are`)
@@ -100,7 +104,7 @@ function Problems({ problems, alone }: { problems: FileProblem[]; alone: boolean
 
 // ---------------------------------------------------------------- the parts of a review
 
-function Hero({ review, showMoney, allHere }: { review: Review; showMoney: boolean; allHere: boolean }) {
+function Hero({ review, lines, showMoney, allHere }: { review: Review; lines: number; showMoney: boolean; allHere: boolean }) {
   const trades = count(review.tally.trades, 'trade', 'trades')
   return (
     <header className="import-hero" data-testid="import-hero">
@@ -118,7 +122,7 @@ function Hero({ review, showMoney, allHere }: { review: Review; showMoney: boole
         )}
       </p>
       {review.tally.trades === 0 ? (
-        <p className="import-figure is-words">{review.skipped > 0 ? 'No account ticked' : 'No finished trades in this file'}</p>
+        <p className="import-figure is-words">{lines > 0 ? 'Nothing ticked' : review.skipped > 0 ? 'No account ticked' : 'No finished trades in this file'}</p>
       ) : showMoney && review.sum !== null ? (
         <p className="import-figure">
           <Money cents={review.sum} size="xl" beforeFees={review.fees === 'before'} testId="import-sum" />
@@ -131,6 +135,8 @@ function Hero({ review, showMoney, allHere }: { review: Review; showMoney: boole
           {/* The count in ink: with the money above and the button below, it is what he checks. */}
           <strong>{trades}</strong>
           {dayLine(review.tally).slice(trades.length)}
+          {/* Money on accounts no file is from: how many, and that it is worked out. */}
+          {review.copies ? ` · on ${count(review.copies.accounts, 'account', 'accounts')}, ${review.copies.worked} worked out by size` : ''}
           {showMoney && review.fees === 'after' ? ' · after fees' : ''}
           {allHere ? ' · all already here' : ''}
         </p>
@@ -339,15 +345,8 @@ function Line({ line, elsewhere, showMoney, allNew, onToggle }: { line: ReviewLi
 }
 
 function Lines({ review, showMoney, choices, change }: { review: Review; showMoney: boolean; choices: Choices; change: (patch: Partial<Choices>) => void }) {
-  if (review.tally.trades === 0) return null
-  const toggle = (line: ReviewLine, included: boolean): void => {
-    const leftOut = new Set(choices.leftOut)
-    for (const key of line.keys) {
-      if (included) leftOut.delete(key)
-      else leftOut.add(key)
-    }
-    change({ leftOut })
-  }
+  if (review.days.length === 0) return null
+  const toggle = (line: ReviewLine, included: boolean): void => change(withLine(choices, line, included))
   const allNew = review.days.every((day) => day.lines.every((line) => line.action === 'new'))
   return (
     <section className={`import-section${allNew ? ' is-all-new' : ''}`} aria-labelledby="import-lines-title" data-testid="import-lines">
@@ -436,7 +435,19 @@ export function pictureOnSheet(): boolean {
 export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
   const config = useConfig()
   // Both calendars: a trade on file is matched wherever it is.
-  const entries = useAllEntries()
+  const live = useAllEntries()
+  // And what is in Trash: a trade he threw away is said to be that. null: not known yet (a moment).
+  const [trashed, setTrashed] = useState<Entry[] | null>(null)
+  useEffect(() => {
+    let here = true
+    void trashedTrades().then((found) => {
+      if (here) setTrashed(found)
+    })
+    return () => {
+      here = false
+    }
+  }, [])
+  const entries = useMemo(() => (trashed === null || trashed.length === 0 ? live : [...live, ...trashed.filter((entry) => !live.some((other) => other.id === entry.id))]), [live, trashed])
   // Where the new trades go (`book` below is the sheet's own id book, not a calendar).
   const showing = useShowingBook()
   const today = useToday()
@@ -450,12 +461,13 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
 
   const read = useMemo(() => readFiles(files.map((file) => ({ name: file.name, text: file.text, oversize: isOversize(file) })), zone), [files, zone])
   const review = useMemo(
-    () => (read.files.length === 0 ? null : reviewOf(read.files, { entries, config }, choices, { now: appNow(), newId, ids: book, today, book: showing })),
-    [read, entries, config, choices, today, showing]
+    () => (read.files.length === 0 || trashed === null ? null : reviewOf(read.files, { entries, config }, choices, { now: appNow(), newId, ids: book, today, book: showing })),
+    [read, entries, trashed, config, choices, today, showing]
   )
   const anyNew = review !== null && review.days.some((day) => day.lines.some((line) => line.action === 'new'))
-  const lines = review?.tally.trades ?? 0
-  const allHere = review !== null && lines > 0 && review.days.every((day) => day.lines.every((line) => line.action === 'same'))
+  const lines = review?.days.reduce((sum, day) => sum + day.lines.length, 0) ?? 0
+  // Everything is in the journal, or in Trash and left there.
+  const allHere = review !== null && lines > 0 && review.days.every((day) => day.lines.every((line) => line.action === 'same' || (line.action === 'back' && !line.included)))
 
   // Nothing to import and nothing to choose: the sheet only closes. (No account ticked is a choice he can take back.)
   const nothing = review !== null && (allHere || (lines === 0 && review.skipped === 0))
@@ -476,6 +488,8 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
 
   // The keyboard starts on the default action (the sheet's own focus goes to Close first; a
   // parent's effect runs after it), and again when the first file arrives: Enter is Import.
+  // The files are read, and what is in Trash is on its way.
+  const waiting = review === null && read.files.length > 0
   const stage = review === null ? 'ask' : allHere ? 'here' : 'review'
   useEffect(() => {
     document.querySelector<HTMLElement>('[data-testid="import-sheet"] [data-autofocus]')?.focus({ preventScroll: true })
@@ -532,10 +546,10 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
               This is a picture: the import takes the copier’s .csv file.
             </p>
           ) : null}
-          <Problems problems={read.problems} alone={review === null} />
+          <Problems problems={read.problems} alone={review === null && !waiting} />
           {review ? (
             <>
-              <Hero review={review} showMoney={showMoney} allHere={allHere} />
+              <Hero review={review} lines={lines} showMoney={showMoney} allHere={allHere} />
               <Warnings warnings={review.warnings} />
               <ClockLine />
               <NewAccounts accounts={review.newAccounts} choices={choices} change={change} />
@@ -544,7 +558,7 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
               <Lines review={review} showMoney={showMoney} choices={choices} change={change} />
               <Totals review={review} showMoney={showMoney} allHere={allHere} choices={choices} change={change} />
             </>
-          ) : (
+          ) : waiting ? null : (
             <AskForFile problems={read.problems} />
           )}
         </div>
@@ -565,7 +579,7 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
             </p>
           ) : null}
           <div className="import-actions">
-            {review === null ? (
+            {waiting ? null : review === null ? (
               <ChooseFiles label="Choose a file…" className="primary-button" autoFocus testId="import-choose" />
             ) : nothing ? (
               // Nothing to import: the default action closes the sheet.
