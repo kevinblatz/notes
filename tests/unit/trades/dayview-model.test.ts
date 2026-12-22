@@ -194,6 +194,14 @@ describe('the day page’s other answers', () => {
     expect(placed(1, 1, false).text).toBe('Your words are on 1 trade. 1 trade was not in the file and was made from your words.')
     expect(placed(0, 2, true, false).text).toBe('2 trades were made from your words. The rest is kept with the day.')
     expect(placed(0, 0, true)).toEqual({ text: 'Kept with the day: nothing in it named a trade.', undo: true, tone: 'done' })
+    // A setup he let go is counted beside the trades, never among them.
+    const told = (counts: { onTrades: number; made: number; passed: number; toDay: boolean }, hadFile = false) => answerLine({ kind: 'placed', counts, hadFile }).text
+    expect(told({ onTrades: 1, made: 1, passed: 1, toDay: false })).toBe('2 trades, 1 you didn’t take.')
+    expect(told({ onTrades: 1, made: 0, passed: 2, toDay: true })).toBe('1 trade, 2 you didn’t take. The rest is kept with the day.')
+    expect(told({ onTrades: 1, made: 1, passed: 1, toDay: false }, true)).toBe('2 trades, 1 you didn’t take. 1 trade was not in the file.')
+    expect(told({ onTrades: 0, made: 0, passed: 1, toDay: false })).toBe('1 setup you didn’t take.')
+    expect(told({ onTrades: 0, made: 0, passed: 3, toDay: false }, true)).toBe('3 setups you didn’t take.')
+    expect(told({ onTrades: 2, made: 0, passed: 0, toDay: false })).toBe('Your words are on 2 trades.')
     expect(answerLine({ kind: 'already' })).toMatchObject({ undo: false, tone: 'quiet' })
     expect(answerLine({ kind: 'failed' })).toEqual({ text: 'That could not be saved. Your words are still in the box.', undo: false, tone: 'failed' })
     expect(answerLine({ kind: 'undone' }).undo).toBe(false)

@@ -22,6 +22,7 @@ import * as LX from '@shared/trades/reader/lexicon'
 import { MISSED_KEY, readEntry } from '@shared/trades/reader/read'
 import type { Entry, EntryData } from '@shared/trades/types'
 import { planQuickReading, planReading, takenAfterAll, takenAndRead, tookIt } from '../../../src/renderer/src/trades/box/reading'
+import { CUES } from '../reading/passes'
 import { speller } from './harness'
 
 const ZONE = 'America/Chicago'
@@ -579,5 +580,33 @@ describe('the scope fix reviewed: "I took it" on an entry that is a trade alread
       expect(edited.data, text).toMatchObject({ instrument: 'MES', direction: 'short', entryPrice: 691550, stopPrice: 692000 })
       expect(match({ ...entry, data: edited.data })?.data, text).toMatchObject({ instrument: 'MES', direction: 'short', entryMin: SHORT_IN })
     }
+  })
+})
+
+describe('every way he says he let a setup go (tests/unit/reading/passes.ts), logged while a trade of the file is open', () => {
+  // The file's MES short is open at 8:45. The words below name an MES level or none of the file's: what decides is what he says he did.
+  it.each(CUES.map((cue) => [cue.cue, cue] as const))('%s: never the open trade, and no trade in the day', (_, cue) => {
+    for (const { text } of cue.passed) {
+      const entry = box(text)
+      expect(entry.data, text).toMatchObject({ missed: true, ...NO_TRADE })
+      expect(match(entry), text).toBeUndefined()
+      expect(day(text), text).toEqual([])
+    }
+  })
+
+  it.each(CUES.map((cue) => [cue.cue, cue] as const))('%s: said of a trade he took, it is his trade, and one trade in the day', (_, cue) => {
+    for (const text of cue.trades) {
+      const side = /\blong\b/.test(text) ? 'long' : 'short'
+      expect(box(text).data, text).toMatchObject({ missed: false, direction: side })
+      expect(day(text).map(([direction]) => direction), text).toEqual([side])
+    }
+  })
+
+  it('"I took it" after all: the entry is his trade again, with the side he names', () => {
+    const entry = box('froze on the MES short at 6915.50')
+    expect(entry.data.missed).toBe(true)
+    const took = takenAndRead(entry, config, [], speller, { newId })
+    expect(took).toMatchObject({ missed: false, instrument: 'MES', direction: 'short', entryPrice: 691550 })
+    expect(match({ ...entry, data: took })?.data).toMatchObject({ instrument: 'MES', direction: 'short', entryMin: SHORT_IN })
   })
 })

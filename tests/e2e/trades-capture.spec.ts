@@ -328,6 +328,27 @@ test('a setup he saw and did not take is kept as a missed setup, never a trade, 
   await expect(card.getByTestId('day-card-figure')).toHaveCount(0)
 })
 
+test('"froze on it", "chickened out", a limit never filled: missed setups too; the same words in a trade he took leave it his trade', async () => {
+  const { app, page } = await openJournal({ entries: true })
+  const byWords = async (text: string) => (await storedLog(app)).find((entry) => entry.data.rawText === text)?.data
+  await hotkey(app, page)
+
+  for (const passed of ['froze on the mes 6931 short, it ran 20 without me', 'had the long at 6902 lined up and chickened out', 'my limit to short 6943 never got hit']) {
+    await log(page, passed, 'Kept as a missed setup')
+    await expect(panel(page).getByRole('button')).toHaveText(['I took it', 'Open the day', 'Undo'])
+    await expect.poll(async () => (await byWords(passed))?.missed).toBe(true)
+    // Nothing of a trade on it: no In, no Out, no result, however well it went without him.
+    expect(await byWords(passed)).toMatchObject({ kind: 'trade', direction: null, entryPrice: null, exitPrice: null, resultPoints: null, outcome: null, r: null, legs: [], contracts: null })
+  }
+
+  // The words of a pass, said of a trade he took: his trade, with its numbers.
+  const took = 'long mes 6902, it dumped and i froze, stopped 6897'
+  await log(page, took, SAID)
+  await expect.poll(async () => (await byWords(took))?.exitPrice).toBe(689_700)
+  expect(await byWords(took)).toMatchObject({ missed: false, direction: 'long', entryPrice: 690_200, outcome: null })
+  await expect(panel(page).getByRole('button')).toHaveText(['Open the day', 'Undo'])
+})
+
 test('a paragraph that reads as a run is stored as a run; one that may be a run stays one trade', async () => {
   const { app, page } = await openJournal()
   await hotkey(app, page)

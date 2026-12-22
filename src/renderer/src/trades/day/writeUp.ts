@@ -73,7 +73,7 @@ async function read(day: DayKey, text: string, state: TradesState, book: Book, f
   return { plan, made: reading.made, hadFile }
 }
 
-const batchOf = (plan: DayPlan): Parameters<typeof applyBatch>[0] => ({ create: plan.create, update: plan.update.map(({ id, recipe }) => ({ id, recipe })) })
+const batchOf = (plan: DayPlan): Parameters<typeof applyBatch>[0] => ({ create: plan.create, update: plan.update.map(({ id, recipe }) => ({ id, recipe })), trash: plan.lift ?? [] })
 
 /** His words about the day placed on its page in `book` (the day page passes its own calendar). */
 export async function placeWriteUp(day: DayKey, text: string, book: Book = showingBook()): Promise<PlaceResult> {
@@ -153,7 +153,7 @@ export async function splitRun(day: DayKey, runId: string): Promise<SplitResult>
   // One step: the run goes to the Trash as its trades are made, and one Undo brings it back as they go.
   const batch = batchOf(plan)
   // The trades made carry the run's accounts (planDay: accountsFrom), never its size.
-  const result = await applyBatch({ ...batch, trash: [runId], book }, SPLIT_LABEL)
+  const result = await applyBatch({ ...batch, trash: [...(plan.lift ?? []), runId], book }, SPLIT_LABEL)
   if (!result.ok) {
     await undoBatchStep(SPLIT_LABEL)
     return { kind: 'failed' }

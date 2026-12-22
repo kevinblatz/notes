@@ -170,7 +170,8 @@ export interface DayContext {
   day: DayKey
   zone: string                              // the journal's clock
   offsets: readonly number[]                // clocks he may be writing in, minutes ahead of UTC, most likely first
-  instrument: InstrumentKey | null          // the market when the words do not say
+  instrument: InstrumentKey | null          // the last market he traded: it stands in when the words do not say
+  usual?: { ES?: InstrumentKey; NQ?: InstrumentKey }  // the contract of each family he trades most by that day
   config: JournalConfig
 }
 export interface DayPiece {
@@ -190,6 +191,9 @@ export interface WordTrade {
   entryMin: ClockMinutes | null
   exitMin: ClockMinutes | null
   outcome: Outcome | null       // only when said ("for a loss"); otherwise the numbers tell
+  r: R100 | null                // only when a list says it of each ("+2r -1r")
+  market: { key: InstrumentKey; from: 'words' | 'default' } | null   // null: a price that fits none of his markets
+  group: { count: number; winners: number | null; losers: number | null; from: ClockMinutes | null; to: ClockMinutes | null } | null
 }
 export interface DayReading {
   pieces: DayPiece[]
@@ -227,14 +231,144 @@ Rules:
   "but" or the sentence's end) is a fill, a side or a time, and neither is what a "didnt take it",
   "passed on it" or "sat it out" points back at ("saw a long at 7390 but passed on it"), unless
   those words tell a trade he took or what the copier did ("the copier skipped the short on PA2").
+- The other ways he says it ("froze on the 7319 short", "too scared to click the long", "chickened
+  out", "was a skip", "my limit never filled", "never came back", "had to go") are read by one
+  shared reader, `shared/reading/pass.ts`, for both boxes, the import and Q. No cue decides alone: a
+  setup has to be named in the same sentence or the one before, with no trade he took told in it, not
+  the managing of one ("too scared to bank it", "limit for the runner never filled"), and no "then
+  took it". Another person's, a question, practice, another day, or what price did ("never came back
+  to the gap") is no setup of his. Where it cannot tell, a trade stays a trade.
+- The words that fit a trade as well ("froze", "stood aside", "i passed") count only where nothing up
+  to the next blank line is a trade. There the setup may also be told by the market alone ("1m shift
+  after the sweep, froze") or a few sentences back, when those go on about price.
+- Beside one named with its side the words say it of that one only: "7319 short - passed", "7304 long
+  yes, 7319 short no", a line each in a list. Of two he names, "only took the short" lets the other go,
+  and so does "but i was still in my mnq short".
+- What stands with such a word and tells a trade that was on keeps it one: where he got out ("chickened
+  out of the 7319 short at 7316", "3 pts in"), what he did not do with it ("shouldve cut it", "never
+  moved to be", "gave it all back"), an exit that would not fill, "wish i never took it", "almost passed
+  on it". "Stayed out of the chop, one short 7329 to 7320" is a trade: a side with where it went to.
+- "Missed the tap at 7316 but got long 7314.5", "froze on it at 855, then got it at 902": one trade, and
+  the price and time of the first try are none of it (`PassReading.first`). Named with its own side and
+  another price after it ("passed on the 7320 short, then shorted 7326") they are two.
+- Where the day already has the trade such words fit (its side, with its price, its time or as the only
+  one of that side), "froze on", "in my head", "wasnt feeling it" are said of that trade and let nothing
+  go. "Passed on", "didnt take" and "a third one" still do.
+- A trade told by his words alone he can take back in a later box, when exactly one fits
+  (`shared/reading/undone.ts`): "that was replay", "delete that, didnt happen" remove it and keep the
+  words on the day; "never got filled on that", "i didnt take the 902 short" make it a missed setup. "Ok
+  took it. 7318 out 7311" lifts the one setup he had let go there. A trade of a file is never touched.
+- "Shouldve taken the 7310 long" is a setup he let go only with no trade of his on that side told;
+  "should have shorted 7310" never is.
+- "No trades today" holds: the prices beside it are the market's, and make no trade.
+- A setup he let go is a piece of its own: its words leave the trade told before it, and neither its
+  price nor its side can move one. With a side, a level or a name it is kept as a missed setup with
+  only what he said (`missed: true`: side, level, time, market, tags, his state of mind; never an Out,
+  a result, a size, an account), in the same batch and the same Undo. "Had one more, didnt take it"
+  names nothing and stays with the day. Told twice, or already on the day, it is one. "It ran 20 after"
+  is kept in his words and worked out when asked, never stored as a result.
+- A missed setup on the day is no trade to this reader: it takes no In, no Out and no words of one.
+  Edited words are read again as one's (`readPassAgain`), so its tags stay.
+- Whose words they are is read by one shared reader too, `shared/reading/whose.ts`. A friend's
+  trade, a room's or a streamer's, an indicator's or a bot's call, a replay, a backtest or a sim,
+  "we" with a trade verb, a question and an "if i had ..." stay with the day: no trade, no In, no
+  Out, no result, no feeling. Such words end where he turns back to himself ("he sold it, i went
+  long from 7304"). His all the same: "copied the room", "took the signal", "both evals took it",
+  and what he took after a call, with its side and its price ("he said short 7304 and i took it").
+  Naming someone, a call or an alert is not enough: a trade told after it with no words of theirs is
+  his ("my wife called, long 7304", "alert fired at 7304, longed it"). So is one he asks about
+  ("long 7304 out 7311, shouldve held?"), and one beside practice he is done with ("no more sim.
+  ...", "did replay last night, short 7330 today"). Words added to a trade that name someone never
+  clear what it holds (`reader/apply.ts` `withdrawn`).
+- No result (`shared/reading/noResult.ts`): a goal ("one more win"), an earlier trade ("after a
+  loss"), "lost the plot", and a tally ("3 for 4 this week"). A trade that is still on has no Out and
+  no result yet; "logging this at 1:15" is no time of it.
+- Another day's trade ("yesterday i shorted 7330", "oops, that was yesterday") is no trade of this
+  day and stays in the day's words, and so is one under another date or weekday ("12/1 short 7288",
+  "from thursday, long 7309"). "Better than yesterday" is not one, nor a day he only speaks of
+  before he tells today's ("12/3 was a mess but today was fine, long 7306").
+- A line that puts another right (`shared/reading/correction.ts`: it opens with "wrong", "sorry",
+  "correction", "i meant", "scratch that", or says "X not Y" of two of a kind) never makes a trade.
+  "X not Y" puts right only what it is said of: a wish, a level, the bias or a plan ("pdh is 7318 not
+  7311", "should be short not long tmrw") changes nothing, and neither does an opener with a trade of
+  its own after it ("oops, short 7324 out 7329" beside a long).
+  Its new value goes onto the one trade that holds the old one, whose words get the line as well.
+  With no such trade, or two, it stays with the day. A number the file brought is never moved.
+- A rating ("4/5", "10/10 patience") is no date, no price and no state of mind.
 - His verbs follow the money, not the grammar: "sold 8 at X and bought at Y" is a short from X to
   Y; "bought shorts" went short; "sold 10 at Z" at the end of a short is its exit. The first
   price of a piece is the In, the last the Out; the direction is the word said (short, long),
   else the first verb.
+- **The market** (`market.ts`), the first of these that applies: the one named in the piece; the one
+  named for the whole day ("all longs on mnq today"); the family its price fits (3,000 to 9,999 the
+  S&P, 10,000 to 49,999 the Nasdaq), in the contract he names that day or trades most. A market he only
+  holds his own beside ("smt with nq", "nq was lagging") is not named for it (`shared/reading/beside.ts`),
+  nor is one the prices cannot be of. Then the day's own
+  market, else the last one he traded. The first three are read from his words. The last only stands
+  in: dim, and the file puts its own there (also on a trade that has a time and no price). A price
+  that fits none, or gold, leaves the market empty.
+- **Rows**: `[1)] [time] side price (> to - out) price [result]`, one a line or a sentence, with at
+  least two of: a time, a side, two prices, a signed result. "s" and "L" are a side only there,
+  straight before a price.
+- **What the market did makes no trade** (`moves.ts`): "it dropped 7334 to 7318", "we ran from 7304 to
+  7331", "7320 tagged after" are the market's prices, however many of them look like an In and an Out.
+  So are levels named one by one ("7304 hold, 7331 fade") and where stops rest ("stops lined up at
+  7302"). "No clicks til 8:45" is a rule's time.
+- **Which way a price goes** (`ways.ts`) is read from the words at it before the order counts: "in at",
+  "from" and a side lead an In; "out", "covered", "closed the long at" and "stopped" an Out; "7315 out"
+  and "out 7315" are the same, and "7304 and a half" is one price. "7302 was my stop", "7315 7302 stop"
+  name the stop after its price. A price he didn't get, one of an earlier trade beside this one's ("was in
+  at 7304 before that") and one of the market's between the two are neither. "Closed manually" says how it ended and not which way it
+  went: the prices say that, and with none there is no result.
+- **A list of ways out is one trade's**: "out 7308 7311 and 7316", "half 7308, rest 7315", "trimmed 2/3 at
+  7321, rest out 7326" end at the last one. What he added is no second In and no trade of its own, on
+  the side he is in.
+- **A new trade starts** at a side or a verb of entering with a price of its own once the trade
+  before it has an In, and at "back in", "again", "flipped", "second", "third time". One trade never
+  takes a second In: "added 6928.50" is an add. Told from the end ("closed both at 6937, long from
+  6922") it is one trade.
+- **A number belongs to its own story.** "For the long i had one account on, 7001 to 7009": the side
+  before the comma goes with the prices after it. Where a gap was, the edges of a range and when the
+  market did something are no In, no Out and no time of his. "Hit it 9:44" is when it ended. One
+  time after both prices ("6951 to 6944, 9:12") is when he took it. Once he is out, a price in a
+  later sentence is his only when it is a way out ("runner 6941"): "it went 6950 after" is the market's.
+- **Told together** (`together.ts`). Lists of the same length are one trade each: "+8 -3 -3 +12. 834
+  902 921 1010", "won the first two, lost the third. short short long", "the 1st and 3rd hit, the
+  2nd didnt". The money's unit is not taken unless he says it. A tally ("6 trades, 2w 4l, 9:00 to
+  9:45") is one entry of several trades (`kind: 'run'`), said only, with the count, who won, who lost
+  and the window. A list or a tally of trades he also tells one by one, or that the file has, makes
+  none: it says how each went, or stays with the day. One of yesterday, a weekday or the week makes none.
+  Told first and its trades after, in a later box or by the file: once the day has as many one by one,
+  the tally's entry goes in the same step and its words stay on the day (`tally.ts`), unless he put
+  anything else on it. A file counts with what is on the day already, each calendar by itself (5.12); a
+  trade of it in Trash counts only when he ticks it back. One Undo of the import brings the tally's entry back.
+- **What he only means to do is no trade** (`ahead.ts`): a day to come ("tmrw: short 6953 to 6941"), his
+  levels or his plan under their heading ("key levels: ...", "watchlist:" and the lines below it), "if we
+  open above 6953 long to 6967" and the other side of it after. The words are the day's, but for a part
+  that names a price of a trade he has. A sentence that tells something done ("took one", "out 6943",
+  "+9.5") is never one of these, and "same again tomorrow" after a trade takes nothing from it.
+- **Words for all**: "3 micros on both", "all shorts on mes", "mnq, 2 micros" at the head, "1 nq 3 es"
+  go on every trade that says nothing else of it. "3 lots, then 1" goes in order.
+- **Day totals are the day's** ("so up 4.25 on the day", "peaked at +410, ended +55"), never the
+  last trade's, nor is how an account stands ("still up 1100 on the bigger account").
+- **Pointing back**: "the 958 one" is the trade within five minutes of it, "the long" the only long
+  of the day or the one being told, "#3" by order, "that last one" the last told. With none, or two
+  that fit alike, the words are the day's. Two pointed at in one sentence each get their own part of it.
+- **A later box** goes to the trade of its side that fits, and is another trade when it says so: "again",
+  "another", "next" with a side and how it went, or a time more than 15 minutes from the one he told
+  (30 from every trade of a file, on any clock he may write in; with a file he gets no trade the file
+  does not have, and the words are the day's). An Out alone ("stopped 7303", "covered the short at
+  7327") goes to the one trade still on, on that side; with none or two it is the day's.
+- **A mood does not travel.** It stays on a trade in the same sentence, or in the next one when that
+  names nothing else. After a setup he passed on it is that one's. Further on it is the day's.
+- **`sure`** needs evidence of the piece's own: a price, a time, a number, a size, or the only trade
+  of that side. The order of writing and words carried along are not enough.
+- Slips of the fingers in the words above are read ("scond", "shrt", "stp 6948"), never one that is a
+  word of its own (`words.ts`).
 - `planDay`: pieces for a trade are appended to its `rawText` and the trade reader then reads
   that entry as it does any entry (IMPORT.md 3.2 guards apply to imported ones); a `new` trade
   becomes an entry with the numbers from `made` set as his own (no origin: never overwritten),
-  the market from the context, the copy accounts of the day's other trades; the day's pieces and
+  the market with where it is from (his words, or a default), the copy accounts of the day's other trades; the day's pieces and
   the whole write-up go onto the day record. One batch, one Undo.
 
 ### 4.3 The chart reader
@@ -333,7 +467,8 @@ old names (`tn.day.draft.<day>`, `tn.day.draft.funded.<day>`), where an older ve
 2. **The box**: one clean writing area. Empty: "Tell me about the day. Go trade by trade or put it
    all down at once: I put each part on its trade." Enter places it (Shift+Enter: a new line) and
    one line answers: "Your words are on 8 trades. 3 trades were not in the file and were made from
-   your words. Undo". Nothing else lives under the box.
+   your words. Undo". With setups he let go it counts them apart: "2 trades, 1 you didn’t take.
+   Undo". Nothing else lives under the box.
 3. **Before the open**: his morning pictures (paste, drop, choose) and a few lines of plan. One
    quiet line when empty.
 4. **The day's chart** (IMPORT.md 5.2): the whole chart with every trade drawn and numbered; one
@@ -406,7 +541,8 @@ in Trades when he sends it. The unsent words are in no calendar until then. "Ope
 the day in the calendar the trade is in.
 
 Words of a setup he saw and did not take ("missed the short off the eqh sweep, didnt take it",
-"wanted to short 6890 but didnt take it", "sat out the london long") are kept as a missed setup,
+"wanted to short 6890 but didnt take it", "sat out the london long", "froze on the 7319 short", "my
+limit to short 7343 never got hit": 4.2) are kept as a missed setup,
 never as a trade, and no file's trade fills them. The reader's not-taken reading, only offered
 elsewhere, is filled here, since the box has no row to offer it in: when the words say what was
 not taken (a side, a market, a price or a result, a trade, an entry or a move, one of his setups

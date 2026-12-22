@@ -4,8 +4,9 @@
  * his words are never lost. Made-up files only.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { orderKeys } from '@shared/trades/import'
-import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
+import { daySlot, entriesIn } from '@shared/trades/book'
+import { orderKeys, platformName } from '@shared/trades/import'
+import type { Book, Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import { Library } from '../../../src/main/store/library'
 import type { Doors, Review } from '../../../src/renderer/src/trades/import/flow'
 import { cleanupTempDirs, tempDir } from '../helpers'
@@ -36,6 +37,7 @@ interface Actions {
   resetJournal: () => Promise<void>
   saveConfig: Doors['saveConfig']
   applyBatch: Doors['applyBatch']
+  flipBook: (to?: Book) => void
   undoBatchStep: Doors['undoBatchStep']
   undoJournal: () => Promise<void>
   trashEntry: (id: string) => Promise<boolean>
@@ -44,7 +46,9 @@ interface Actions {
   updateEntry: (id: string, recipe: Recipe, options?: { undoLabel?: string; hold?: boolean }) => Promise<boolean>
 }
 const actions = await vi.importActual<Actions>('../../../src/renderer/src/trades/actions')
+const { placeWriteUp } = await vi.importActual<{ placeWriteUp: (day: string, text: string) => Promise<{ kind: string }> }>('../../../src/renderer/src/trades/day/writeUp')
 const { clearTrades, getTrades } = await import('../../../src/renderer/src/trades/store')
+const { allRecords } = await import('../../../src/renderer/src/trades/select')
 const { applyImport, idBook, readFiles, reviewOf, startingChoices, stepsOf, withLine } = await import('../../../src/renderer/src/trades/import/flow')
 const { toast } = await vi.importMock<{ toast: ReturnType<typeof vi.fn> }>('../../../src/renderer/src/state/actions')
 
@@ -87,7 +91,7 @@ function shown(): Array<[string, number]> {
 async function sheet(rows: string[], tick: (review: Review) => Partial<ReturnType<typeof startingChoices>> = () => ({})): Promise<Review> {
   const config = getTrades().config as JournalConfig
   const read = readFiles([{ name: 'orders.csv', text: text(rows) }], config.profile.timeZone)
-  const journal = { config, entries: [...inWindow(), ...(await actions.trashedTrades())] }
+  const journal = { config, entries: [...allRecords(), ...(await actions.trashedTrades())] }
   const ids = idBook(newId)
   const options = { now: tick0(), newId, ids, today: '2026-11-18' }
   const review = reviewOf(read.files, journal, startingChoices(), options)
@@ -162,6 +166,108 @@ describe('a trade he threw away, and the same file again', () => {
     expect(await actions.undoBatchStep(label)).toBe(true)
     expect(shown()).toEqual([['', 5000]])
     expect(lib().trashedTrades().map((entry) => [entry.data.rawText, entry.data.imported?.undone])).toEqual([['revenge', undefined]])
+  })
+})
+
+describe('his count of the day ("2 trades so far 1w 1l"), and the file with its trades', () => {
+  const DAY = '2026-11-18'
+  const COUNT = '2 trades so far 1w 1l'
+  /** What the day holds, in order: a trade from the file by its words, his count; and whether the count's words are on the day itself. */
+  const day = (): [string[], boolean] => [inWindow().map((entry) => (entry.data.kind === 'run' ? 'count' : `trade ${entry.data.rawText}`.trim())).sort(), getTrades().days[DAY]!.data.rawText.includes(COUNT)]
+  beforeEach(async () => {
+    expect(await placeWriteUp(DAY, COUNT)).toMatchObject({ kind: 'placed' })
+    expect(day()).toEqual([['count'], false])
+  })
+
+  it('goes with the file that has them one by one, its words stay on the day, and one Undo brings it back', async () => {
+    const label = await importNow([...first, ...second])
+    expect(day()).toEqual([['trade', 'trade'], true])
+    expect(await actions.undoBatchStep(label)).toBe(true)
+    expect(day()).toEqual([['count'], false])
+    await importNow([...first, ...second])
+    expect(day()).toEqual([['trade', 'trade'], true])
+  })
+
+  it('goes with a later file too, that has the trades here already and the rest', async () => {
+    await importNow(first)
+    expect(day()).toEqual([['count', 'trade'], false])
+    await importNow([...first, ...second])
+    expect(day()).toEqual([['trade', 'trade'], true])
+  })
+
+  it('stays when he leaves one of them out', async () => {
+    await importNow([...first, ...second], (review) => withLine(startingChoices(), review.days[0]!.lines[1]!, false))
+    expect(day()).toEqual([['count', 'trade'], false])
+  })
+
+  it('goes with the trades an Undo put in Trash with his words on them, when they come back', async () => {
+    const label = await importNow([...first, ...second])
+    await write(inWindow()[0]!, 'took the sweep')
+    await write(inWindow()[1]!, 'revenge')
+    await actions.undoBatchStep(label)
+    expect(day()).toEqual([['count'], false])
+    await importNow([...first, ...second])
+    expect(day()).toEqual([['trade revenge', 'trade took the sweep'], true])
+  })
+
+  it('a trade he threw away is one of them only when he brings it back', async () => {
+    await importNow(first)
+    await write(inWindow().find((entry) => entry.data.kind === 'trade')!, 'revenge')
+    await actions.trashEntry(inWindow().find((entry) => entry.data.kind === 'trade')!.id)
+    await importNow([...first, ...second])
+    expect(day()).toEqual([['count', 'trade'], false])
+    await importNow([...first, ...second], (review) => withLine(startingChoices(), review.days[0]!.lines[0]!, true))
+    expect(day()).toEqual([['trade', 'trade revenge'], true])
+  })
+})
+
+describe('his count of the day, with trades in both calendars', () => {
+  const DAY = '2026-11-18'
+  const COUNT = '2 trades so far 1w 1l'
+  const own = round('14:35:00', '14:40:00', A2)
+  const later = round('14:50:00', '14:55:00', A2)
+  /** The second account is a funded one: its trades go to Funded, though Eval shows. */
+  const funded = (review: Review): Partial<ReturnType<typeof startingChoices>> => ({ kinds: Object.fromEntries(review.newAccounts.filter((account) => account.platform === A2).map((account) => [platformName(A2), 'funded' as const])) })
+  const showing = (book: Book): void => actions.flipBook(book)
+  /** What each calendar shows of the day: his count, how many trades, and whether the count's words are on its page. */
+  const seen = (book: Book): { count: boolean; trades: number; words: boolean } => {
+    const here = entriesIn(inWindow(), book)
+    return { count: here.some((entry) => entry.data.kind === 'run'), trades: here.filter((entry) => entry.data.kind === 'trade').length, words: (getTrades().days[daySlot(book, DAY)]?.data.rawText ?? '').includes(COUNT) }
+  }
+  const tell = async (book: Book): Promise<void> => {
+    showing(book)
+    expect(await placeWriteUp(DAY, COUNT)).toMatchObject({ kind: 'placed' })
+    expect(seen(book)).toMatchObject({ count: true, words: false })
+    showing('eval')
+  }
+
+  it('the count in Eval stays when the trades go to Funded', async () => {
+    await tell('eval')
+    await importNow([...own, ...later], funded)
+    expect(seen('eval')).toEqual({ count: true, trades: 0, words: false })
+    expect(seen('funded')).toEqual({ count: false, trades: 2, words: false })
+  })
+
+  it('the count in Funded goes with them, its words onto the page of Funded, and one Undo brings it back', async () => {
+    await tell('funded')
+    const label = await importNow([...own, ...later], funded)
+    expect(seen('funded')).toEqual({ count: false, trades: 2, words: true })
+    expect(seen('eval')).toEqual({ count: false, trades: 0, words: false })
+    expect(await actions.undoBatchStep(label)).toBe(true)
+    expect(seen('funded')).toEqual({ count: true, trades: 0, words: false })
+  })
+
+  it('a copied trade is one of each: the count of a calendar goes once that calendar has them all', async () => {
+    await tell('eval')
+    await tell('funded')
+    // Both trades on the first account, only the first of them copied onto the funded one.
+    await importNow([...first, ...second, ...copied], funded)
+    expect(seen('eval')).toEqual({ count: false, trades: 2, words: true })
+    expect(seen('funded')).toEqual({ count: true, trades: 1, words: false })
+    // The rest of the funded account's file: now Funded has both.
+    await importNow([...copied, ...later], funded)
+    expect(seen('funded')).toEqual({ count: false, trades: 2, words: true })
+    expect(seen('eval')).toEqual({ count: false, trades: 2, words: true })
   })
 })
 

@@ -12,8 +12,11 @@ import { defaultJournalConfig } from '@shared/trades/defaults'
 import { planImport } from '@shared/trades/import/plan'
 import type { FileFill, ParsedFile, PlanOptions } from '@shared/trades/import/types'
 import { newEntryData } from '@shared/trades/reader/apply'
-import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
+import type { Direction, Entry, EntryData, JournalConfig } from '@shared/trades/types'
+import { planQuickReading } from '../../../src/renderer/src/trades/box/reading'
+import { CUES, IN_THE_TRADE } from '../reading/passes'
 import { journal } from './fixtures'
+import { speller } from './harness'
 
 const A1 = 'DEMO-000000-01'
 /** Tuesday 1 December 2026, 09:30 in New York, the journal's clock. */
@@ -90,5 +93,50 @@ describe('words of a setup he passed on are never his trade to fill', () => {
     // 10:09 is after it: his trade is filled, and words of a setup he passed on are not.
     expect(actions(file(), [typedAt(TOOK, 9)])).toEqual([['fills', 'p-1']])
     expect(actions(file(), [typedAt(PASSED, 9)])).toEqual([['new', null]])
+  })
+})
+
+describe('every way he says he let a setup go, then a file with a trade that fits it', () => {
+  /** The file: one MES trade of that side, in at that level at 10:10 and out four minutes later. */
+  const fits = (side: Direction, level: number, out = level + (side === 'long' ? 6 : -6)): ParsedFile => ({
+    ...short(), fills: [fill(at(40), side === 'long' ? 'buy' : 'sell', 1, level), fill(at(44), side === 'long' ? 'sell' : 'buy', 1, out)]
+  })
+  /** The day before he traded MES: the market of words that name none. */
+  const before: Entry = { ...saved('short 7400 out 7395'), id: 'p-0', createdAt: at(-1400), updatedAt: at(-1400) }
+  before.data = { ...before.data, day: '2026-11-30', loggedAt: at(-1400) }
+  /** His words in the quick box at 10:12, while that trade is open: the likeliest moment to mix them up. */
+  const typed = (rawText: string): Entry => {
+    const own = importing()
+    const base: Entry = { id: 'p-1', revision: 1, createdAt: at(42), updatedAt: at(42), deletedAt: null, data: { ...newEntryData(at(42), own, null, { newId }), draft: false, day: DAY, rawText } }
+    return { ...base, data: planQuickReading(base, own, [before], speller, { newId }).data }
+  }
+
+  it.each(CUES.map((cue) => [cue.cue, cue] as const))('%s: the fill is a trade of its own, and his words stay a setup he did not take', (_, cue) => {
+    for (const { text, side, price } of cue.passed) {
+      const entry = typed(text)
+      const plan = planImport([fits(side ?? 'long', price ?? 7300)], { entries: [entry], config: importing() }, options())
+      expect(plan.entries.map((item) => [item.action, item.entryId]), text).toEqual([['new', null]])
+      expect(plan.entries[0]!.data, text).toMatchObject({ missed: false, direction: side, entryPrice: price! * 100, rawText: '' })
+      expect(entry.data, text).toMatchObject({ missed: true, legs: [], entryPrice: null })
+      // Kept as a trade by hand (the old way out of a wrong reading), its words still decide.
+      const byHand = saved(text, { direction: side })
+      expect(actions(fits(side ?? 'long', price ?? 7300), [byHand]), text).toEqual([['new', null]])
+    }
+  })
+
+  it.each(CUES.map((cue) => [cue.cue, cue] as const))('%s: in a trade he took, the words get their fill', (_, cue) => {
+    for (const text of cue.trades) {
+      const side = /\blong\b/.test(text) ? 'long' : 'short'
+      const { data } = typed(text)
+      const level = data.entryPrice === null ? 7300 : data.entryPrice / 100
+      expect(actions(fits(side, level, data.exitPrice === null ? undefined : data.exitPrice / 100), [typed(text)]), text).toEqual([['fills', 'p-1']])
+    }
+  })
+
+  it('"long 7309, it dropped and i froze, stopped 7304" is his trade: it gets its fill', () => {
+    for (const { text, side, in: entered, out } of IN_THE_TRADE) {
+      const level = entered ?? 7300
+      expect(actions(fits(side, level, out), [typed(text)]), text).toEqual([['fills', 'p-1']])
+    }
   })
 })

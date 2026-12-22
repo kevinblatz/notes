@@ -681,6 +681,37 @@ test('a write-up typed into the box over the file’s day: words stored on the r
   await expect(box(page)).toHaveValue(WRITE_UP)
 })
 
+test('a setup he passed on, in the box over the file’s day: a missed card beside the trade it was told with, counted apart in the line, in no figure, and one Undo', async () => {
+  const { app, page } = await withFileDay()
+  await cell(page, WEDNESDAY).click()
+  const day = dayPage(page)
+  const before = await storedLog(app)
+  const words = 'then 8:35 long 5 at 6902.00 off the fvg, sold 6912.00 at 8:41. froze on the 6931 short, it ran 15 without me'
+  await box(page).fill(words)
+  await box(page).press('Enter')
+  await expect(day.getByTestId('day-answer')).toHaveText('1 trade, 1 you didn’t take.Undo')
+  await expect.poll(async () => (await storedLog(app)).length).toBe(9)
+  const now = await storedLog(app)
+  // The trade has its own words only, and not a number changed.
+  const long = now.find((entry) => entry.data.entryPrice === 690_200)!
+  expect(long.data.rawText).toBe('then 8:35 long 5 at 6902.00 off the fvg, sold 6912.00 at 8:41.')
+  expect(long.data.legs).toEqual(before.find((entry) => entry.id === long.id)!.data.legs)
+  // The setup: his side and his level, and nothing he never had.
+  const passed = now.find((entry) => !before.some((item) => item.id === entry.id))!
+  expect(passed.data).toMatchObject({ kind: 'trade', missed: true, day: WEDNESDAY, direction: 'short', entryPrice: 693_100, exitPrice: null, resultPoints: null, outcome: null, r: null, contracts: null, legs: [], rawText: 'froze on the 6931 short, it ran 15 without me' })
+  // On the day: a card that says missed, with no money; the day's money and counts are the file's.
+  const card = day.locator(`[data-testid="day-card"][data-entry-id="${passed.id}"]`)
+  await expect(card.getByTestId('day-card-mark')).toHaveText('missed')
+  await expect(card.getByTestId('day-card-figure')).toHaveCount(0)
+  await expect(day.getByTestId('day-figure')).toHaveText('+$1,017.50 before fees')
+  await expect(day.getByTestId('day-counts')).toContainText('8 trades · 4 W 3 L 1 BE')
+  // One Undo takes the setup and the words back together.
+  await day.getByTestId('day-answer-undo').click()
+  await expect.poll(async () => (await storedLog(app)).length).toBe(8)
+  await expect.poll(async () => (await storedLog(app)).filter((entry) => entry.data.rawText !== '').length).toBe(0)
+  await expect(box(page)).toHaveValue(words)
+})
+
 test('the placing’s Undo after a card was starred: the placed words go, the star stays, and the words wait in the box', async () => {
   const { app, page } = await withFileDay()
   await cell(page, WEDNESDAY).click()

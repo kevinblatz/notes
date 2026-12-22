@@ -1,10 +1,12 @@
 /** A Q journal thought uses the existing trade reader and remains eligible for Tradesyncer matching.
  * Only descriptive tags and an explicit date/time are recorded. The export supplies executions.
  */
+import { letGoAfter } from '@shared/reading/pass'
+import { readUndone } from '@shared/reading/undone'
 import type { Speller } from '@shared/spelling'
 import { applySuggestions, newEntryData, provenanceOf } from '@shared/trades/reader/apply'
 import { readerContext } from '@shared/trades/reader/context'
-import { readEntry, reconcile, type Field, type Reading } from '@shared/trades/reader/read'
+import { readEntry, reconcile, type Field, type ReaderContext, type Reading } from '@shared/trades/reader/read'
 import { organizeWriteUp, voteFromFields } from '@shared/trades/reader/writeUp'
 import { clockText, parseClock, sameClock } from '@shared/trades/time'
 import { isLive, realStartMin } from '@shared/trades/query'
@@ -18,22 +20,24 @@ import type { OnFile } from '../../trades/said/model'
 const tags = new Set<Field>(['setup', 'bias', 'session', 'timeframe', 'confluence', 'mindset', 'mistake', 'rule', 'rulesAll'])
 const identifying = new Set<Field>(['instrument', 'direction', 'date', 'entryTime'])
 
-// The journal reader suppresses its "missed" suggestion when there's a side or entry time.
-// Those details can describe a setup the trader explicitly says they didn't take.
-function explicitlySkipped(text: string, suggested: boolean): boolean {
-  const words = text.toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ')
-  // The reader also offers "missed" for a bare "missed my exit" or "did not take profit".
-  const management = /\b(?:missed|take) (?:(?:the|my|a) )?(?:exit|stop|target|profits?|partials?|tp|sl)\b/.test(words)
-  return (
-    (suggested && !management && !words.includes('stayed out of trouble')) ||
-    /\b(?:did not|didn'?t|never) (?:trade|enter|get in|take (?:it|(?:a|the|that|this) (?:trade|entry|setup|one)))\b/.test(
-      words
-    ) ||
-    /(?:^|[.,!?] *|\bi )(?:missed|skipped|passed on) (?:it|(?:a|the|that|this) (?:trade|entry|setup))\b/.test(words) ||
-    /\b(?:no trades?(?= today| taken|$|\s*[-–—.,!?;:])|hypothetical only|stayed out(?! of trouble)|sat (?:it |this one )?out)\b/.test(
-      words
-    )
-  )
+/**
+ * His words say he did not take the one trade they are about. The journal's own reading decides (the quick
+ * box and the day box ask the same): a setup he passed on, or "no trade" said of the side he names. Added to
+ * a trade he told before, they must be about that one: "Actually I did not take it", "never got filled".
+ */
+function notTaken(words: string, reading: Reading, context: ReaderContext, prior?: EntryData): boolean {
+  if (!prior) return reading.letGo === true || reading.notTaken?.setup === true
+  // "then i passed on a short at 7330", told of his long, or of another market, is another setup.
+  const family = (market: string): string => market.replace(/^M(?=ES$|NQ$)/, '')
+  const { sides, markets } = reading.named
+  if (prior.direction && sides.length > 0 && !sides.includes(prior.direction)) return false
+  if (prior.instrument && markets.length > 0 && !markets.some((market) => family(market) === family(prior.instrument!))) return false
+  if (reading.letGo) return true
+  // "That was sim", "order got rejected", "i froze and didnt click": the one he just told, taken back.
+  const undone = readUndone(words, { speller: context.speller })
+  if (undone.length > 0 && undone.every((one) => (one.side === null || prior.direction === null || one.side === prior.direction) && (one.minute === null || prior.entryMin === null || one.minute % 720 === prior.entryMin % 720))) return true
+  // His notes quoted in the earlier words are blanked, as in the new ones.
+  return letGoAfter(blankQuotedNotes(prior.rawText), words, { side: prior.direction, market: prior.instrument, minute: prior.entryMin }, { speller: context.speller, instrument: prior.instrument })
 }
 
 // Check the explicit identity before reconciliation. A filled field is protected by the reader,
@@ -158,7 +162,7 @@ export function prepareThought(
     data.resultPoints === null &&
     data.outcome === null &&
     data.r === null &&
-    explicitlySkipped(own, !prior && reading.suggestions.some((s) => s.field === 'missed'))
+    notTaken(own, reading, context, prior)
   )
     next.missed = true
   if (prior) next.legs = prior.legs

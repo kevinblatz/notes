@@ -17,11 +17,13 @@ import type { FileFill, ParsedFile, PlanOptions } from '@shared/trades/import/ty
 import { newEntryData, setByHand } from '@shared/trades/reader/apply'
 import { readerContext } from '@shared/trades/reader/context'
 import { MISSED_KEY, readEntry } from '@shared/trades/reader/read'
+import { isSaidOnly, outcomeOf } from '@shared/trades/math'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import { planQuickReading, planReading, takenAfterAll, tookIt } from '../../../src/renderer/src/trades/box/reading'
+import { AFTER_A_LOSS, BESIDE, CUES, IN_THE_TRADE, NO_PASS, STILL_HIS } from '../reading/passes'
 import { CORPUS, SAMPLE_NOTE } from './corpus'
 import { journal } from './fixtures'
-import { speller } from './harness'
+import { PLAIN, speller } from './harness'
 
 const A1 = 'APEX-000000-01'
 /** Tuesday 1 December 2026, 09:30 in New York, the journal's clock. */
@@ -273,20 +275,37 @@ describe('an import never gives a setup he did not take the numbers of a trade t
     // Typed between trades or after the grace minute: no trade's.
     expect(actions([onDay(boxed('missed my alarm', at(50)))])).toEqual([['new', null]])
   })
+
+  it('someone else’s trade, a tool’s, or one he only asks about, typed while his was open, is not his: the trade comes in new, the words stay', () => {
+    for (const text of ['my cousin is short on this one haha', 'the indicator just shorted', 'our mentor sold it', 'did i even short this morning', 'on replay rn, short']) {
+      const entry = onDay(boxed(text))
+      expect(entry.data.entryPrice, text).toBe(null)
+      expect(actions([entry]), text).toEqual([['new', null]])
+    }
+    // The same minute, words that are nobody else's: the trade he is in.
+    for (const text of ['calm so far', 'short rn, feels fine', 'my cousin just called, back at the desk']) expect(actions([onDay(boxed(text))]), text).toEqual([['fills', 'box-1']])
+  })
 })
 
 describe('the day reader makes no trade of a setup he did not take', () => {
   const context: DayContext = { day: DAY, zone: 'America/New_York', offsets: [-300, -360], instrument: 'MES', config: journal() }
   const made = (text: string) => readDay(text, [], context).made.map((trade) => [trade.direction, trade.entry, trade.exit])
 
-  it('passed on, sat out, skipped, and a "didnt take it" that points back: no trade, the words go to the day', () => {
+  /** Of NOT_TAKEN, the lines that say no side, no level and nothing he saw: there is no setup to keep. */
+  const SAYS_NOTHING = ['didnt take the trade bc of news', 'missed the judas swing', 'skipped it', 'skipped that one', 'skipped the setup', 'never got in', 'sat that one out', 'passed on that', 'passed on that one']
+
+  it('passed on, sat out, skipped, and a "didnt take it" that points back: no trade, kept as a setup let go when it says which, else the words go to the day', () => {
+    for (const text of SAYS_NOTHING) expect(NOT_TAKEN).toContain(text)
     for (const text of ['passed on the long at 7400', 'sat out the london long at 7390', 'skipped the short at 6890', 'saw a long at 7390 but passed on it', 'the judas short at 6890, didnt take it', 'short at 6890 on the 5m, didnt take that one', 'saw a long at 7390 and sat it out', ...NOT_TAKEN]) {
       const reading = readDay(text, [], context)
       expect(reading.made, text).toEqual([])
-      expect(reading.pieces.map((piece) => piece.to.type), text).toEqual(['day'])
+      const kept = !SAYS_NOTHING.includes(text)
+      expect(reading.pieces.map((piece) => piece.to.type), text).toEqual([kept ? 'passed' : 'day'])
       const plan = planDay(reading, text, { entries: [], dayRecord: null, config: journal(), context }, { now: NOW, newId: counter().newId, speller })
-      expect(plan.counts.made, text).toBe(0)
-      expect(plan.create.map((data) => data.kind), text).toEqual(['day'])
+      expect(plan.counts, text).toMatchObject({ made: 0, onTrades: 0, passed: kept ? 1 : 0 })
+      expect(plan.create.map((data) => [data.kind, data.missed]), text).toEqual(kept ? [['trade', true], ['day', false]] : [['day', false]])
+      // A setup let go is no trade: no Out, no result, no size, no account, no rule.
+      if (kept) expect(plan.create[0], text).toMatchObject({ exitPrice: null, resultPoints: null, outcome: null, contracts: null, legs: [], rules: [], rawText: text })
     }
   })
 
@@ -420,21 +439,22 @@ describe('the review of this fix: the day reader, both ways', () => {
   })
 })
 
-describe('the review of this fix: a setup let go after a trade is the day’s, a word on the trade stays on it', () => {
+describe('the review of this fix: a setup let go after a trade is no part of it, a word on the trade stays on it', () => {
   const own = importing()
   const context: DayContext = { day: DAY, zone: 'America/New_York', offsets: [-300, -360], instrument: 'MES', config: own }
   /** The file's MES short, imported: on the day before he writes it up. */
   const imported: Entry = { id: 'imp', revision: 1, createdAt: NOW, updatedAt: NOW, deletedAt: null, data: planImport([short()], { entries: [], config: own }, options()).entries[0]!.data }
   const read = (text: string) => readDay(text, dayTradesFor([imported], DAY, own), context)
 
-  it('the sentence of a setup let go goes to the day, with how he felt about it', () => {
+  it('the sentence of a setup let go is kept apart from the trade, with how he felt about it', () => {
     const text = 'shorted 7412 at 10:10, stopped at 7421.25. skipped the long at 7400 after, was scared'
     const reading = read(text)
-    expect(reading.pieces.map((piece) => [piece.to.type, piece.text.trim()])).toEqual([['trade', 'shorted 7412 at 10:10, stopped at 7421.25.'], ['day', 'skipped the long at 7400 after, was scared']])
+    expect(reading.pieces.map((piece) => [piece.to.type, piece.text.trim()])).toEqual([['trade', 'shorted 7412 at 10:10, stopped at 7421.25.'], ['passed', 'skipped the long at 7400 after, was scared']])
     const plan = planDay(reading, text, { entries: [imported], dayRecord: null, config: own, context }, { now: NOW, newId: counter('p').newId, speller })
     expect(plan.update.find((item) => item.id === 'imp')?.data.states).toEqual([])
+    expect(plan.create.filter((data) => data.kind === 'trade').map((data) => [data.missed, data.direction, data.entryPrice, data.states.map((state) => state.id)])).toEqual([[true, 'long', 740_000, ['fearful']]])
     for (const other of ['shorted 7412 at 10:10, covered 7400. missed the long after, was scared to take it', 'shorted 7412 at 10:10, covered 7400. passed on the long at 7395']) {
-      expect(read(other).pieces.at(-1)?.to.type, other).toBe('day')
+      expect(read(other).pieces.at(-1)?.to.type, other).toBe('passed')
     }
   })
 
@@ -507,5 +527,170 @@ describe('the review of this fix: words that name only another market', () => {
     // A setup not taken in another market is not the MES short, not even after "I took it".
     const mnq = onDay(boxed(MNQ_LINE))
     expect(actions([{ ...mnq, data: takenAfterAll(mnq.data, config) }])).toEqual([['new', null]])
+  })
+})
+
+/** Q reads every way he says he let a setup go (tests/unit/reading/passes.ts): the quick box, the day box and the import, each cue. */
+describe('every way he says he let one go, and the same words in a trade he took', () => {
+  const context: DayContext = { day: DAY, zone: 'America/New_York', offsets: [-300, -360], instrument: 'MES', config: journal(), speller }
+  const planOf = (text: string, entries: Entry[] = [], own = journal()) => {
+    const reading = readDay(text, dayTradesFor(entries, DAY, own), { ...context, config: own })
+    return { reading, plan: planDay(reading, text, { entries, dayRecord: null, config: own, context: { ...context, config: own } }, { now: NOW, newId: counter('d').newId, speller }) }
+  }
+
+  it.each(CUES.map((cue) => [cue.cue, cue] as const))('%s: kept as a missed setup by the quick box, with nothing of a trade on it', (_, cue) => {
+    for (const { text } of cue.passed) {
+      const plan = quick(typed(text))
+      expect(plan.data, text).toMatchObject({ rawText: text, kind: 'trade', missed: true, direction: null, instrument: null, entryPrice: null, exitPrice: null, resultPoints: null, outcome: null, r: null, entryMin: null, legs: [], contracts: null })
+      expect(plan.offers, text).toEqual([])
+      expect(actions([onDay(boxed(text))]), text).toEqual([['new', null]])
+    }
+  })
+
+  it.each(CUES.map((cue) => [cue.cue, cue] as const))('%s: in a trade he took it stays his trade, in both boxes', (_, cue) => {
+    for (const text of cue.trades) {
+      const side = /\blong\b/.test(text) ? 'long' : 'short'
+      expect(notTakenOf(text)?.setup ?? false, text).toBe(false)
+      const { missed, direction } = boxed(text).data
+      expect([missed, direction], text).toEqual([false, side])
+      const { reading, plan } = planOf(text)
+      expect(reading.passed, text).toEqual([])
+      expect(plan.create.filter((data) => data.kind === 'trade').map((data) => [data.missed, data.direction]), text).toEqual([[false, side]])
+    }
+  })
+
+  it('his state of mind stays on the trade he took', () => {
+    for (const { text, side, in: entered, out, felt } of IN_THE_TRADE) {
+      const { data } = boxed(text)
+      expect(data, text).toMatchObject({ missed: false, direction: side })
+      if (entered !== undefined) expect(data.entryPrice, text).toBe(entered * 100)
+      if (out !== undefined) expect(data.exitPrice, text).toBe(out * 100)
+      if (felt !== undefined) expect(data.states.map((state) => state.id), text).toContain(felt)
+    }
+  })
+
+  it('a trade told in the same breath keeps its numbers and its mistake, and the setup let go keeps its level', () => {
+    for (const { text, passed, took, mistake } of BESIDE) {
+      const [side, entered, out] = took
+      const { data } = boxed(text)
+      expect([data.missed, data.direction, data.entryPrice, data.exitPrice], text).toEqual([false, side, entered * 100, out === null ? null : out * 100])
+      const { reading, plan } = planOf(text)
+      expect(reading.passed.map((pass) => [pass.side, pass.price]), text).toEqual([[passed[0], passed[1] * 100]])
+      const trades = plan.create.filter((made) => made.kind === 'trade')
+      expect(trades.filter((made) => !made.missed).map((made) => [made.direction, made.entryPrice, made.exitPrice, made.mistakes.map((item) => item.id)]), text).toEqual([[side, entered * 100, out === null ? null : out * 100, mistake ? [mistake] : []]])
+      expect(trades.filter((made) => made.missed).map((made) => made.mistakes), text).toEqual([[]])
+    }
+  })
+
+  it('a loss before it is no result of it: "froze on the long after the last loss" is no losing trade', () => {
+    for (const { text, side, price } of AFTER_A_LOSS) {
+      expect(boxed(text).data, text).toMatchObject({ missed: true, outcome: null, direction: null, entryPrice: null, losers: null })
+      const { reading } = planOf(text)
+      expect([reading.made, reading.passed.map((pass) => [pass.side, pass.price])], text).toEqual([[], [[side, price! * 100]]])
+    }
+    // His own loss, with the loss before it told too, is his.
+    expect(boxed('long 7303 out 7298 after the last loss, froze and let it hit').data).toMatchObject({ missed: false, outcome: 'loss', entryPrice: 730_300 })
+  })
+
+  it('a friend’s pass, or a limit he would have left by, leaves his trade as he told it', () => {
+    for (const { text, side, in: entered, out } of STILL_HIS) {
+      const own = [side, entered * 100, out === null ? null : out * 100]
+      const { data } = boxed(text)
+      expect([data.missed, data.direction, data.entryPrice, data.exitPrice], text).toEqual([false, ...own])
+      const { reading } = planOf(text)
+      expect([reading.passed, reading.made.map((made) => [made.direction, made.entry, made.exit])], text).toEqual([[], [own]])
+    }
+  })
+
+  it('a limit with no side is of the setup he named with one, once', () => {
+    for (const text of ['wanted the 7290 long, limit at 7290 never filled', 'liked the long at 7290 off the ob. had a limit at 7290.5, never filled']) {
+      const { reading } = planOf(text)
+      expect([reading.made, reading.passed.map((pass) => [pass.side, pass.price])], text).toEqual([[], [['long', 729_000]]])
+    }
+  })
+
+  it('words that only hold a cue make no setup and no trade', () => {
+    for (const text of NO_PASS) {
+      expect(boxed(text).data.missed, text).toBe(false)
+      expect(planOf(text).plan.create.map((data) => data.kind), text).toEqual(['day'])
+    }
+  })
+
+  it.each(CUES.map((cue) => [cue.cue, cue] as const))('%s: kept by the day box as a missed setup, with only what he said', (_, cue) => {
+    for (const { text, side, price } of cue.passed) {
+      const { reading, plan } = planOf(text)
+      expect(reading.made, text).toEqual([])
+      expect(plan.counts, text).toMatchObject({ made: 0, onTrades: 0, passed: 1 })
+      const [kept, day, ...more] = plan.create
+      expect(more, text).toEqual([])
+      expect(day!.kind, text).toBe('day')
+      expect(kept, text).toMatchObject({ kind: 'trade', missed: true, draft: false, day: DAY, direction: side, entryPrice: price === undefined ? null : price * 100, exitPrice: null, stopPrice: null, targetPrice: null, resultPoints: null, outcome: null, r: null, exitMin: null, contracts: null, legs: [], rules: [] })
+      expect(kept!.rawText, text).toBe(text)
+    }
+  })
+})
+
+describe('the day box keeps a setup he passed on beside his trades', () => {
+  const own = importing()
+  const context: DayContext = { day: DAY, zone: 'America/New_York', offsets: [-300, -360], instrument: 'MES', config: own, speller }
+  const imported: Entry = { id: 'imp', revision: 1, createdAt: NOW, updatedAt: NOW, deletedAt: null, data: planImport([short()], { entries: [], config: own }, options()).entries[0]!.data }
+  const passed = (id: string, patch: Partial<EntryData>): Entry => ({ id, revision: 1, createdAt: NOW, updatedAt: NOW, deletedAt: null, data: { ...newEntryData(NOW, own, null, counter('pass')), draft: false, day: DAY, instrument: 'MES', missed: true, legs: [], contracts: null, origins: {}, rawText: 'froze on it', ...patch } })
+  const plan = (text: string, entries: Entry[]) => {
+    const reading = readDay(text, dayTradesFor(entries, DAY, own), context)
+    return { reading, plan: planDay(reading, text, { entries, dayRecord: null, config: own, context }, { now: NOW, newId: counter('b').newId, speller }) }
+  }
+
+  it('its words leave the trade told before it, and the trade told after keeps its own', () => {
+    const text = 'shorted 7412 at 10:10, stopped at 7421.25. then froze on a long at 7418, it went 15 without me. long 7430 at 10:40 out 7436'
+    const { reading, plan: result } = plan(text, [imported])
+    expect(reading.pieces.map((piece) => [piece.to.type, piece.text])).toEqual([
+      ['trade', 'shorted 7412 at 10:10, stopped at 7421.25.'], ['passed', 'then froze on a long at 7418, it went 15 without me.'], ['new', 'long 7430 at 10:40 out 7436']
+    ])
+    expect(result.counts).toMatchObject({ onTrades: 1, made: 1, passed: 1, toDay: false })
+    expect(result.create.filter((data) => data.kind === 'trade').map((data) => [data.missed, data.direction, data.entryPrice, data.exitPrice])).toEqual([[true, 'long', 741_800, null], [false, 'long', 743_000, 743_600]])
+    expect(result.update.find((item) => item.id === 'imp')!.data.states).toEqual([])
+  })
+
+  it('a pass and a later trade at nearly its price stay two', () => {
+    const { reading } = plan('passed on the 7331 short this morning. short mes 7330.25 at 1006 out 7322', [])
+    expect(reading.passed.map((pass) => [pass.side, pass.price])).toEqual([['short', 733_100]])
+    expect(reading.made.map((made) => [made.direction, made.entry, made.exit])).toEqual([['short', 733_025, 732_200]])
+  })
+
+  it('a setup he passed on that is already on the day is no trade to the reader: it takes no In, no Out and no result', () => {
+    const waiting = passed('p1', { direction: 'short', entryPrice: 730_200 })
+    for (const text of ['short 7302.25 at 940 out 7295, 2 mes', 'took the short finally, 7303 to 7296']) {
+      const { reading, plan: result } = plan(text, [waiting])
+      expect(reading.pieces.map((piece) => piece.to.type), text).toEqual(['new'])
+      expect(result.update, text).toEqual([])
+      expect(result.create[0], text).toMatchObject({ missed: false, direction: 'short' })
+      expect(reading.silent, text).toEqual([])
+    }
+  })
+
+  it('told again, it takes the words and stays one', () => {
+    const waiting = passed('p1', { direction: 'short', entryPrice: 730_200 })
+    const { reading, plan: result } = plan('still mad i skipped that short at 7302', [waiting])
+    expect(reading.pieces.map((piece) => piece.to)).toEqual([{ type: 'trade', id: 'p1' }])
+    expect(result.create.map((data) => data.kind)).toEqual(['day'])
+    expect(result.update.map((item) => [item.id, item.data.missed, item.data.exitPrice])).toEqual([['p1', true, null]])
+    expect(result.counts).toMatchObject({ onTrades: 0, made: 0, passed: 1 })
+    // Another level is another setup.
+    expect(plan('froze on that short at 7340', [waiting]).plan.create.filter((data) => data.kind === 'trade').map((data) => data.entryPrice)).toEqual([734_000])
+  })
+
+  it('counts in no figure, and carries no result however well it went', () => {
+    const { plan: result } = plan('froze on that short at 7340, it ran 20 and hit my target', [])
+    const [kept] = result.create
+    expect(kept).toMatchObject({ missed: true, outcome: null, resultPoints: null, exitPrice: null, targetPrice: null, r: null, legs: [] })
+    expect(outcomeOf(kept!, PLAIN)).toBeNull()
+    expect(isSaidOnly(kept!)).toBe(false)
+  })
+
+  it('knows nothing of later trades: a write-up read before and after more trades came in keeps the same pass', () => {
+    const text = 'froze on the long at 7418 at 10:20'
+    const first = plan(text, []).reading.passed
+    expect(first.map((pass) => [pass.side, pass.price, pass.minute])).toEqual([['long', 741_800, 620]])
+    expect(plan(text, [imported]).reading.passed).toEqual(first)
   })
 })

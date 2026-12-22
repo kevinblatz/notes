@@ -111,6 +111,12 @@ export const SESSIONS: Record<string, string> = {
 /** After a session word these make it a level ("asia low"), not the time of the trade. */
 export const SESSION_LEVEL_NEXT = 'high|highs|low|lows|range|eql|eqh|eq|liquidity|liq|ssl|bsl|session high|session low'
 /** After a session word these make it the one that did something ("london swept ..."). */
+/** A market named beside the one he trades (reading/beside.ts): what compares two, and what one of them did meanwhile. */
+export const MARKET_BESIDE = {
+  compared: 'smt|divergence|divergences|diverged|diverging|div|divs|correlation|correlated|correlating|decoupled|decoupling|vs|versus|compared|relative',
+  links: 'with|on|to|between|from|against|w|the|and|es|mes|nq|mnq|ym',
+  leads: 'leading|lagging|lagged|led|lead|weak|weaker|weakest|strong|stronger|strongest|heavy|ripping|dumping|pumping|pushing|selling|failing|refusing|sweeping|making|holding|bleeding|crying|flying|green|red|bid|diverging|slower|behind|ahead|dragging'
+} as const
 export const SESSION_AGENT_NEXT =
   'swept|took|made|ran|raided|reversed|dumped|pumped|sold|bought|rallied|dropped|gave|did|had|opened|closed|expanded|consolidated|printed|created|left|pushed|broke|held|set|formed|delivered|went|came|put|sweep|sweeps|takes|makes|runs|lead|led|leads'
 export const SESSION_ATTACH_PREV = 'in|during|for|traded|trade|trading|took|scalped|scalping|caught|entered|through|at'
@@ -523,6 +529,8 @@ export const MONEY_DOWN = 'down|lost|loss|red|minus|gave|cost|lose|donated|bled|
 export const MONEY_NEUTRAL = 'pnl|p&l|p/l|total|result|finished|ended|closed|for'
 /** Dollars that are not the result of the trade. */
 /** After an amount these make it the running total of a longer stretch, not this entry's result: "up 2100 on the week". */
+/** Last after an amount or an R, it is of a trade before or after the one he tells: "gave back 200 before that". */
+export const OTHER_TIME_NEXT = 'before that|before this|before it|before then|beforehand|earlier|after that|after this'
 export const MONEY_PERIOD_NEXT = 'on the week|for the week|this week|on the month|for the month|this month|on the year|for the year|this year|wtd|mtd|ytd|all time|overall this'
 /** The same said before it, up to five words back and with no word for the day between: "week total is +2400", "on the month im up 3k". */
 export const MONEY_PERIOD_PREV = 'week|weekly|month|monthly|year|yearly|wtd|mtd|ytd|lifetime'
@@ -602,7 +610,7 @@ export const TRADE_VERBS =
  * log ("forgot to log wednesday:", "didnt log this yesterday"): what follows is the trade, and its day is read.
  */
 export const PSEUDO_TRIGGERS =
-  "actually no|no actually|wait no|no wait|no sorry|not only|no doubt|not gonna lie|no cap|no joke|no wonder|no matter|can't complain|can't wait|nothing but|no brainer|not bad|no way|no shit|no lie|no kidding|not gonna|if anything|as if|what if|even if|would do again|could not be happier|couldn't be happier|no more|not even mad|forgot to log|forgot to add this|forgot to add it|forgot to add that|forgot to add the trade|forgot to add my trade|forgot to put this|forgot to put it|forgot to put that|forgot to put in this|forgot to put in my trade|forgot to put in the trade|forgot to journal|forgot to write|forgot to enter|forgot to post|forgot to record|forgot to note|didn't log|didn't get to log|never logged|never got to log|didn't journal|late log|logging late|logging this late"
+  "actually no|no actually|wait no|no wait|no sorry|not only|no doubt|not gonna lie|no cap|no joke|no wonder|no matter|can't complain|can't wait|nothing but|no brainer|not bad|no way|no shit|no lie|no kidding|not gonna front|not gonna cap|not gon lie|not gonna sugarcoat it|not gonna sugarcoat|if anything|if i remember right|if i remember correctly|if i remember|if i recall|if memory serves|if i'm honest|if im honest|if i'm being honest|if im being honest|as if|what if|even if|would do again|could not be happier|couldn't be happier|no more|not even mad|forgot to log|forgot to add this|forgot to add it|forgot to add that|forgot to add the trade|forgot to add my trade|forgot to put this|forgot to put it|forgot to put that|forgot to put in this|forgot to put in my trade|forgot to put in the trade|forgot to journal|forgot to write|forgot to enter|forgot to post|forgot to record|forgot to note|didn't log|didn't get to log|never logged|never got to log|didn't journal|late log|logging late|logging this late"
 /** Negation that reaches forward to the end of the clause (at most six words). */
 export const NEG_FORWARD =
   "didn't|did not|don't|do not|doesn't|never|not|wasn't|weren't|isn't|aren't|couldn't|can't|cannot|won't|wouldn't|haven't|hadn't|hasn't|ain't|failed to|forgot to|refused to|avoided|skipped|resisted|zero|nor|neither|instead of|rather than|stopped myself from|held back from|kept myself from|didnt|dont|wasnt|couldnt|cant|wont|havent"
@@ -662,6 +670,33 @@ export const CORRECTION = {
   alone: 'actually|sorry',
   between: "it|was|it's|its|make|that|more|like|no|is|i|had|got|filled|at|in|was"
 }
+/**
+ * A line that puts another right (reading/correction.ts, asked by both readers): "wrong, stop was 7304 not 7340", "typo, out 7317",
+ * "scratch that, meant long". `openers`: how it starts. `back`: of them, those that take back a whole trade when another is
+ * told after them ("wait no, short 7331 out 7325"). `lead`: words between the opener and the new value.
+ */
+export const PUTS_RIGHT = {
+  openers: 'wrong|sorry|correction|i meant|meant|i meant to say|my bad|my mistake|typo|type o|nvm|nevermind|never mind|scratch that|scratch this|wait no|no wait|nah wait|wait nah|actually no|no actually|oops|whoops|oh wait|fix|edit|i mean',
+  back: 'scratch that|scratch this|typo|wait no|no wait|nah wait|wait nah|actually no|no actually|nvm|nevermind|never mind|correction|i meant|i meant to say|i mean',
+  /** "Actually no stop on this one", "wait no fill": what there was none of, no line put right. */
+  none: 'stop|stops|sl|target|tp|fill|fills|trade|trades|entry|setup|setups|sweep|plan|fvg|reason|confirmation|idea|clue|more',
+  lead: 'it|that|this|one|was|is|its|thats|were|be|should|shouldve|been|supposed|the|a|an|i|my|at|of|meant|mean|to|say|actually|like|only|had|got|make|made|really|no|in|on|for|both|just|trade|price|trades|first|second|third|1st|2nd|3rd|last|other|fill|filled|typed|put|wrote|said|both|size|with|had',
+  roles: {
+    stop: 'stop|stops|sl|stoploss|sl was',
+    target: 'target|tgt|tp|targets|tp1',
+    exit: 'out|exit|exited|closed|covered|close|cover|sold out|got out',
+    entry: 'in|entry|entered|enter|from|filled|fill|got in'
+  },
+  /** With one of these before it, "X not Y" is what he wishes or plans, and puts nothing right ("shouldve been short not long"), unless it is about the typing. */
+  wishes: 'should|shouldve|supposed|be|like|only|make',
+  typed: 'said|say|typed|put|wrote',
+  /** After the last value they add nothing: "7317 not 7319 lol". */
+  tail: 'lol|lmao|smh|tho|though|ugh|sorry|typo|btw|actually|fr|ngl|my|bad|oops',
+  /** "Wrong entry, long 7304 out 7299", "my bad read": how the trade was. */
+  notAfter: 'entry|entries|exit|exits|size|sizing|read|trade|trades|side|call|idea|decision|move|setup|timing',
+  /** "Oops, that was yesterday": the trade told before it is another day's. */
+  notToday: 'yesterdays|yesterday|yday|mondays|tuesdays|wednesdays|thursdays|fridays|monday|tuesday|wednesday|thursday|friday|last weeks|last week|the wrong day|wrong day|another day|the other day'
+} as const
 /** A clause that opens with one of these and then one of QUESTION_SUBJECTS is a question, "?" or not: "was that a breaker idk". */
 export const QUESTION_OPENERS = 'was|is|were|are|did|does|do|could|would|am'
 export const QUESTION_SUBJECTS = "that|it|this|i|these|those|there"
@@ -713,7 +748,7 @@ export const TAKEN_LATER = 'until|till|til|right away|immediately|at first|initi
 export const LET_GO_ENDS = 'after|since|because|bc|cause|cuz|while|when|once|whereas'
 /** In the market, without the trader. */
 export const MISSED = [...new Set([
-  ..."missed|missing|miss|sat this one out|sidelined|on the sidelines|didn't trade|didn't take a trade|didn't take the trade|didn't take that trade|didn't take this trade|didn't take the|did not take|never took|no trade|no trades".split('|'),
+  ..."missed|missing|miss|sat this one out|sidelined|on the sidelines|didn't trade|did not trade|didn't take a trade|didn't take the trade|didn't take that trade|didn't take this trade|didn't take the|did not take|never took|no trade|no trades".split('|'),
   ...LET_GO.ahead.split('|'), ...LET_GO.aheadOf.split('|'), ...LET_GO_BACK, ...LET_GO.backBare.split('|')
 ])].join('|')
 /** A result he would have had: a trade not taken when nothing else in the paragraph is a trade of his own ("wouldve been +3r"). */
@@ -726,9 +761,17 @@ export const MISSED_RESULT_BACK = `${MISSED_RESULT}|would have worked|would've w
  * not taken: "missed my alarm", "skipped breakfast" is no setup.
  */
 export const MISSED_TRADING = [...new Set([
-  ..."sat this one out|sidelined|on the sidelines|didn't trade|didn't take a trade|didn't take the trade|didn't take that trade|didn't take this trade|no trade|no trades".split('|'),
+  ..."sat this one out|sidelined|on the sidelines|didn't trade|did not trade|didn't take a trade|didn't take the trade|didn't take that trade|didn't take this trade|no trade|no trades".split('|'),
   ...LET_GO.ahead.split('|'), ...LET_GO_BACK
 ])].join('|')
+/**
+ * A not-taken cue about the one setup being told, and no other: with one of `it` after it ("didnt take
+ * this trade", "skipped it", "missed the setup"), or by itself ("no trade", "stayed out"), and then
+ * the end of what it says, or one of `tail` ("no trade today", "didnt take it in the end"). Not "didnt take the second setup",
+ * "no trades after that", "stayed out of trouble". `alone`: said of trading by itself. `notReal`: he says
+ * that it was no trade at all.
+ */
+export const LET_GO_THIS = { it: 'it|this|that|one|trade|trades|setup|entry', the: 'the|this|that|a|any', tail: 'today|taken|tho|though|lol|actually|either|sadly|this|bc|because|cuz|cause|since', alone: 'stayed out', notReal: 'hypothetical only|only hypothetical|just hypothetical|purely hypothetical' }
 /**
  * After one of `cues` (and one of `owners`, one of `order`), these make it the managing of a trade he
  * was in, not a setup not taken: "missed my exit on the MES short", "missed the target by 2 ticks",
@@ -743,9 +786,188 @@ export const MISSED_MANAGED = {
   owners: 'my|the|his|our|a|an',
   order: 'first|second|third|last|final|1st|2nd|3rd|next|other|full|whole|entire|half|usual|normal',
   words:
-    'exit|exits|stop|stops|stoploss|sl|target|targets|tp|tp1|tp2|tp3|take profit|profit target|profit|profits|partial|partials|scale|scale out|breakeven|be|b/e|trail|trailing stop|add|adds|better fill|better entry|better price|rules|rule|checklist|confirmation|routine|process|eyes|size',
+    'exit|exits|stop|stops|stoploss|sl|target|targets|tp|tp1|tp2|tp3|take profit|profit target|profit|profits|loss|it off|partial|partials|scale|scale out|breakeven|be|b/e|trail|trailing stop|add|adds|better fill|better entry|better price|rules|rule|checklist|confirmation|routine|process|eyes|size',
   notAfter: 'hunt|hunts|run|runs|raid|raids|grab|grabs|sweep|sweeps|swept|purge|purged|order|orders|entry|entries|limit|limits'
 }
+/**
+ * The other ways he says he saw a setup and did not take it (shared/reading/pass.ts), read by both
+ * boxes. Each is a pattern over his words in lower case with their apostrophes left out ("couldnt"),
+ * one space between them; `#p` stands for a price, `#t` for a time, `#n` for any other number. No cue
+ * makes a setup let go by itself: one has to be named beside it, with nothing of a trade he took.
+ *   why   what kept him out
+ *   firm  it says he never got in, so the setup may be told as a trade is ("short at 7334 was a
+ *         skip"). Any other cue is said of a trade he is in as often ("only stared at it"), and
+ *         needs words that name a setup: "the 7334 short", "saw a short at 7334"
+ *   back  it says nothing of its own: it closes a wish told before it ("wanted to short 7334, froze")
+ *   near  it is half of it: the other half stands in its sentence or the next ("hesitated on the 7334
+ *         short" may be a late entry; "... and it was gone" is not)
+ *   order it is said of an order he left in the market, and only there of a setup ("pulled it")
+ *   quiet it counts only where nothing in his words is a trade he took, or is told as one ("froze" may as well be on the way out)
+ *   regret  it says what he would rather have done, which he says as often of a trade he took: it
+ *         counts only where no trade of his on that side is told ("should have taken the 7334 short")
+ */
+const NOT_ABLE = '(?:couldnt|could not|cant|cannot|can not|wasnt able to|unable to)'
+const TAKE_IT = '(?:take|short|long|buy|enter|click|press|pull|hit|touch|get in|go (?:long|short)|do|try|commit)'
+const FEAR = '(?:scared|nervous|afraid|anxious|chicken|shook|spooked|shaky|timid)'
+const COWARD = '(?:bitch|pussy|coward|chicken|wuss|wimp|punk)'
+/** One word of the stretch a cue may reach over: never past a mark. */
+const ANY = '(?: [^ .!?,]+)'
+const TICKS = '(?:tick|ticks|pt|pts|point|points|handle|handles)'
+const FEW = '(?:a|an|one|two|three|half a|a couple|a few|couple|few|#n)'
+/** Of a trade he is in, never of a setup. */
+const ITS_WAY_OUT = '(?:stop|stops|sl|tp|tp1|tp2|target|targets|exit|profit|runner|runners|partials?)'
+/** The move left: what makes "hesitated", "waited for a better entry" a setup let go. */
+const GONE = "(?:it|that|this|they|price|which|both|long|short|one|move|already|just|then|and|trade)(?: (?:was|is|had|has|already|just|long|then|literally|fucking|straight|immediately))* (?:gone|left|took off|flew|ran|ripped|dumped|dropped|went|sent|bounced|rejected|popped|tanked|melted|rallied|pumped|worked|paid)(?! (?:against|red|back|bad|wrong|to be))|(?<=^)gone(?= ?(?:$|[.,!;]))|without me|missed (?:it|the|out)|too late|by then"
+const NOT_COME = 'left|gone|took off|flew|without me|no me|not me|never (?:came|got|gave|pulled|retested|happened|did|confirmed|showed)|didnt (?:come|get|give|happen|confirm|show)|no trade'
+/** What he was doing instead. */
+const AWAY = '(?:making (?:coffee|food|lunch|breakfast|dinner|tea)|cooking|eating|driving|sleeping|asleep|showering|walking|working out|talking to|at (?:the )?(?:gym|store|doctors?|dentist|bank|airport|church|lunch|dinner|desk job)|in (?:the|a) (?:bathroom|shower|toilet|kitchen|car|gym|meeting|store|call|other room)|on (?:the|a|my)(?: [^ .!?,]+)? (?:phone|call|toilet|zoom|break|walk|drive|flight|plane)|on (?:break|lunch)|watching (?:youtube|tv|netflix|tiktok|videos)|getting (?:coffee|food|lunch|gas|water|dressed)|outside|afk|taking a (?:shit|piss|shower|nap|break|call|dump|leak))'
+/** "should have", "couldve", "shoulda": what he did not do. "Would have shorted 7334" waits for its "if". */
+const HAD_BETTER = '(?:should|could)(?:ve|a| have| of)'
+const HAD_TAKEN = '(?:taken|took|shorted|longed|bought|entered|gotten in|got in|clicked|been (?:short|long|in)|gone (?:short|long)|pulled the trigger)'
+const LEFT = '(?:left|ran|turned|bounced|reversed|ripped|dumped|dropped|rejected|took off|went|flew|gone|moved|sent it)'
+/** A setup named right before, by its side: "7334 short", "short at 7334", a dash after it. */
+const ITS_NAME = '(?:^|[ \\n])(?:long|short)(?: (?:at )?#p)? ?(?:[-–—:,] )?'
+export const PASS_CUES: ReadonlyArray<{ why: 'fear' | 'froze' | 'doubt' | 'choice' | 'noFill' | 'neverCame' | 'away' | 'said'; firm?: true; back?: true; regret?: true; order?: true; quiet?: true; near?: string; words: string }> = [
+  { why: 'fear', firm: true, words: `(?:too|so|way too|2|a bit too|just too) ${FEAR} to (?:even |actually )?${TAKE_IT}` },
+  { why: 'fear', firm: true, words: `(?:scared|afraid|nervous) to (?:even |actually )?${TAKE_IT}` },
+  { why: 'fear', words: `(?:too|so|way too) ${FEAR} for` },
+  { why: 'fear', words: `(?:chickened|bitched|pussied|wimped|punked) out(?: of| on)?` },
+  { why: 'fear', words: `too (?:much|big) of a(?: fucking| damn)? ${COWARD}` },
+  { why: 'fear', words: `(?:was|am|is|being|im|been)(?: such)? a(?: fucking| total| little)? ${COWARD}` },
+  { why: 'fear', firm: true, words: `(?:no|zero|not enough|(?:didnt|dont|did not) have (?:the|any)|lacked the|lost my) (?:balls|nuts|guts|courage|stones|nerve)(?: (?:to|for|on)(?: ${TAKE_IT})?)?` },
+  { why: 'fear', firm: true, words: `(?:wasnt|not|isnt) (?:even )?(?:brave|ballsy|confident|man) enough (?:for|to(?: ${TAKE_IT})?)` },
+  { why: 'fear', firm: true, words: `(?:didnt|dont|did not) have it in me(?: to(?: ${TAKE_IT})?)?` },
+  { why: 'fear', words: '(?:hesitation|hesitating|fear|being scared|overthinking|nerves|my nerves) cost me (?:the|that|a|it|this)' },
+  { why: 'froze', words: '(?:froze|frozen|freezing)(?: up)? on' },
+  { why: 'froze', words: '(?:me )?(?:sat|stood|stand|sitting|standing) (?:here|there) (?:frozen|froze|like an? (?:statue|idiot|moron|clown|dummy|fool))|(?:locked|seized) up|paraly[sz]ed(?: (?:on|for|at|by))?' },
+  { why: 'froze', words: `(?:hesitated|hesitating|hesitation|hesitant)(?: (?:again|too long|too much|way too long|a (?:bit|sec|second|little|min|minute)))*(?: (?:on|at|with|for))?`, near: GONE },
+  { why: 'froze', words: '(?:just |i )?sat (?:there(?! in (?:the|a|my|it))|on my (?:hands|ass|fingers)(?! and let))' },
+  { why: 'froze', words: '(?:did|do|doing|done)(?: absolutely| fucking| literally| just)* (?:nothing|fuck all|jack(?: shit)?|shit all)(?: about it)?(?! (?:wrong|else|after|stupid|crazy|different|special|for))|(?:didnt|did not) (?:even )?do (?:shit|anything|a (?:damn |fucking |single )?thing|jack)(?! (?:wrong|else|stupid|crazy|different|special))' },
+  { why: 'froze', words: '(?:just|and|but|i) (?:just )?(?:didnt|couldnt|could not|cant|never did)(?= ?(?:$|[.!,;]))' },
+  { why: 'froze', words: '(?:just |only )?(?:stared|staring|stare) (?:right )?at (?:it|that|them|the)' },
+  { why: 'froze', words: '(?:hands?|fingers?) (?:just )?(?:wouldnt|would not|didnt|couldnt|wont|refused to) (?:even )?(?:move|click|press|work|do it|go)' },
+  { why: 'froze', firm: true, words: `${NOT_ABLE} (?:even |ever |actually |just |bring myself to )*(?:click|press|hit|push|send|execute|commit)(?: (?:buy|sell|the (?:button|trigger|mouse)|the|it|that|on))?` },
+  { why: 'froze', firm: true, words: `${NOT_ABLE} (?:even |ever |actually |just |bring myself to )*(?:pull (?:the trigger|it)|do it|take (?:it|that|the)|get myself to)` },
+  { why: 'froze', firm: true, words: `${NOT_ABLE} (?:even |ever |actually |just )*bring myself(?: to(?: ${TAKE_IT})?)?` },
+  { why: 'froze', firm: true, words: '(?:never|didnt) (?:even )?(?:open|opened) (?:the|my|a) (?:ticket|order|dom)' },
+  { why: 'froze', firm: true, words: '(?:never|didnt) (?:even )?(?:click|clicked|press|pressed) (?:it|buy|sell|the button|anything|on (?:it|that|the))' },
+  { why: 'froze', firm: true, words: 'typed (?:it |in |the |that |a )?[^.!?]{0,40}?(?:(?:deleted|erased|cleared|closed) it|backed out(?! (?:of|at)))' },
+  { why: 'froze', firm: true, words: '(?:filled (?:out|in)|pulled up|had|built|set up) (?:the |a |my )?[^.!?]{0,30}?(?:ticket|order)[^.!?]{0,30}? (?:closed (?:it|the (?:window|ticket|dom))(?= ?(?:$|[.,!;]))|never sent(?: it)?|didnt send(?: it)?)' },
+  { why: 'froze', words: '(?:watched|watching) (?:it|that|them|the whole thing|this) (?:just )?(?:go|run|rip|dump|drop|tap|climb|leave|fly|work|hit|bounce|sell off|rally|move)' },
+  { why: 'froze', words: '(?:watched|watching|watch)(?: (?!my )[^ .!?,]+){1,7}? (?:go|run|rip|dump|drop|climb|leave|fly|work|bounce|rally|play out|pay|print|melt|tank|pump|take off)(?! (?:red|negative|green|against|to be|back))', near: 'from (?:my|the) (?:chair|couch|bed|phone|car|sofa|kitchen)|like an idiot|like a (?:statue|bitch|pussy|coward)' },
+  { why: 'froze', words: '(?:just|only|had to) watch(?:ed)? (?:the|that|this|both|those)' },
+  { why: 'froze', words: '(?:went|ran|left|gone|go|run|ripped|dumped|dropped|climbed|worked|leave|leaving|moved|flew|pts|points|ticks|handles|#n|#p)(?: right| straight)? without me(?! \S+ing)' },
+  { why: 'froze', words: '(?:from|on) the sidelines?' },
+  { why: 'doubt', firm: true, words: 'talked (?:myself|me) (?:right |straight |completely )?(?:out of|outta)' },
+  { why: 'doubt', words: 'second guess(?:ed|ing) (?:it|that|myself|the|this)' },
+  { why: 'doubt', words: '(?:didnt|dont|did not|couldnt|never) (?:really |fully |quite )?trust(?:ed)? (?:it|that|the|this|my)' },
+  { why: 'doubt', words: 'over ?thought|over ?think(?:ing)?|psyched myself (?:out|outta)|got in my (?:own )?(?:head|way)|(?:too|way too|all|so|was)(?: much| far| deep)? in my(?: own)? head|in my own head' },
+  { why: 'choice', words: '(?:wasnt|not|isnt) (?:really |quite )?(?:feeling|sold on|convinced (?:by|on|of)|interested in|comfortable with)|(?:no|zero|0|#n) interest in|(?:want|wanted|wanting) (?:no part|nothing to do)(?: of| with)?' },
+  { why: 'choice', firm: true, words: '(?:decided|chose|opted|elected|choosing|deciding) (?:against (?:it|that|the|this|a|taking|shorting|longing)|not to (?:take|do|short|long|buy|enter|chase|touch|trade|click|play)|to (?:skip|pass|sit|leave|stay (?:out|flat|away)))' },
+  { why: 'choice', firm: true, words: '(?:ended up|end up|wound up) (?:not (?:taking|shorting|longing|doing|entering|getting in)|skipping|passing|sitting (?:it |that |this )?out)|(?:didnt|did not) (?:end up|wind up|actually|even|really|ever) (?:take|taking|short|shorting|long|longing|enter|entering|get in|getting in|click|clicking|buy|buying)' },
+  { why: 'choice', firm: true, words: '(?:hard|easy|big|clear|instant) pass(?: (?:on|for me))?|(?<=(?:^|[\\n]|[,;:–—-] |so |ima |imma |ill |gonna |gotta |had to |have to ))pass(?: (?:on (?:it|that|this|the|a)|for me)|(?= ?(?:$|[\\n.!,;])))' },
+  { why: 'choice', firm: true, words: `said (?:no|nah|nope) to|turned (?:it |that |them |this )?down(?= ?(?:$|[.,!;]| (?:the|a|an|that|this|my|bc|because|cuz|for)))|took a (?:hard |quick )?pass(?: on)?|passed (?:once|twice|again|two times|three times|#n times) on|didnt feel right (?:about )?(?:shorting|longing|buying|taking|entering)|no (?:short|long) (?:at |from |off )?#p for me` },
+  // "7334 short - no", "7334 short passed": the whole of what he says of the one named right before.
+  { why: 'choice', firm: true, words: `(?<=${ITS_NAME})(?:no|nope|nah|pass|passed|skip|skipped)(?= ?(?:$|[\\n.,!;]))` },
+  { why: 'froze', words: `(?<=${ITS_NAME})(?:froze|hesitated|couldnt)(?= ?(?:$|[\\n.,!;]))` },
+  { why: 'fear', words: `(?<=${ITS_NAME})(?:chickened out|too scared)(?= ?(?:$|[\\n.,!;]))` },
+  { why: 'choice', words: '(?:and|but) just(?: \\.)*(?= ?$)', near: '^(?:no|nah|nope)(?= ?(?:$|[.,!;]))' },
+  { why: 'choice', words: 'but (?:there was |there were |i got |i had |got |had |still )?no (?:shift|mss|cisd|sweep|confirmation|displacement|trigger|signal|entry|model|fvg|ifvg|retest)', near: '(?:liked|wanted|eyed|eyeing|stalking|lined up|was gonna|was about to|was going to|was looking|was waiting|looking|waiting)' },
+  { why: 'choice', firm: true, words: 'skipping (?:it|this|that|the|both|all)|(?:ima|imma|ill|gonna|gotta|had to|going to) (?:skip|pass on|sit out) (?:it|this|that|the|both|all)' },
+  { why: 'choice', words: '(?:stayed|stay|staying|kept|steered|steering)(?: the (?:hell|fuck))? (?:away|clear|well clear|far away)(?: from| of)?|(?:avoided|avoiding)(?= (?:the|that|this|it|a|both|all) )' },
+  { why: 'choice', words: `left (?:it|that(?: one)?|this(?: one)?|them|the${ANY}{1,5}) alone|(?:so|and|just|i)(?: i)?(?: just)? left it(?: be)?(?= ?(?:$|[.!,;]))` },
+  { why: 'choice', words: `let(?:ting)? (?:it|that|this|them|those|that one|this one|both|(?:the|a|that|this)${ANY}{1,6}?) (?:go|slip|walk|pass|slide|leave|get away|fly)(?: (?:by|away|past))?(?: me)?(?! (?:to|till|til|until|at|for|on|in|its|back|red|against|#n|#p))` },
+  { why: 'choice', words: 'passed (?:the|that|this)(?= (?:[^ .!?,]+ ){0,3}(?:long|short|setup)(?: |$))' },
+  { why: 'choice', words: '(?:nah|no thanks|no thank you|not for me|nope(?= ?(?:$|[.,!;])))' },
+  { why: 'choice', words: '(?:i|just) passed(?= ?(?:$|[.,!;]| (?:bc|because|cuz|since|again|this time)))', near: 'liked|saw|had|set up|setup|was there|looking|watching|wanted|waiting|clean|perfect|nice|bc|because|cuz|since' },
+  { why: 'choice', order: true, words: '(?:pulled|cancell?ed|killed|yanked|removed|deleted) (?:it|them|that)(?! to)|took it (?:off|down|out)(?! at)' },
+  { why: 'froze', words: '(?:closed|shut|slammed) (?:the|my) (?:laptop|platform|chart|charts|app|computer|screen)|walked away|logged off' },
+  { why: 'choice', words: '(?:didnt|did not|never|wouldnt) (?:even )?(?:touch|touched|bother|bothered|mess with|fuck with|look at)(?: (?:it|that|the|this|with))?' },
+  { why: 'choice', words: 'too close to (?:the )?(?:news|fomc|cpi|ppi|nfp|powell|lunch|close|open|bell|red folder)' },
+  { why: 'choice', words: 'already done(?: (?:for the day|for today|trading|by then))?|(?:but|since|bc|because|cuz) (?:i )?(?:was|were|im) done(?: (?:for the day|for today|trading|by then))?|(?:was|were|im) done (?:for the day|for today|trading|by then)(?= (?:so|when|before|by))' },
+  { why: 'choice', firm: true, words: `(?:pulled|cancell?ed|killed|yanked|removed|deleted)(?: (?!${ITS_WAY_OUT} )[^ .!?,]+){1,4} (?:limit|limits|order|orders|bid|bids|offer)(?! to (?:cover|close|exit|sell|trim))` },
+  { why: 'choice', words: `(?:scratched|scrapped|binned|abandoned|killed|nixed|ditched) (?:the|that|my)${ANY}{0,3}? (?:idea|plan|setup|thesis)|gave up on (?:the|that|it)${ANY}{0,5}? (?:right |just |like )*before (?:it|they)` },
+  { why: 'choice', firm: true, words: '(?:was|is|were|are)(?: just)? (?:a|an)(?: easy| clear| hard| no brainer)? skip' },
+  { why: 'choice', firm: true, words: 'called (?:it |that |the )?[^.!?,]{0,40}?(?:and|but) (?:i )?(?:didnt|never) touch(?:ed)?(?: it| that)?' },
+  { why: 'choice', firm: true, words: '(?:not|wasnt) (?:taking|touching|shorting|longing|buying|entering) (?:it|that|this|those|them|the)|not (?:getting in|pulling the trigger|being in|clicking)(?: (?:on|it|that|the))?' },
+  { why: 'choice', words: '(?:i |and |but |just )?ignored (?:it|that|this|them)' },
+  { why: 'choice', firm: true, words: 'glad i (?:(?:didnt|did not) take|skipped|passed on|sat out|left)' },
+  { why: 'noFill', firm: true, words: '(?:limit|limits|order|orders|bid|bids|offer|offers)(?: [^ .!?,]+){0,7} (?:never|didnt|did not|not|wasnt)(?: even)?(?: get| got)? (?:fill|filled|hit|tagged|triggered|touched)' },
+  { why: 'noFill', firm: true, words: '(?:never(?: even)?(?: got)?|didnt get|did not get|wasnt|not) filled|didnt fill|no fill' },
+  { why: 'noFill', firm: true, words: '(?:just )?missed (?:my (?:limit|entry|fill|price)|it|the fill)(?: [^ .!?,]+){0,3} by (?:a|one|two|three|like|just|literally|#n)(?: [^ .!?,]+){0,2} (?:tick|ticks|pt|pts|point|points|handle|handles)' },
+  { why: 'noFill', words: `(?:(?:got|get|was|were|been) front ?(?:ran|run)|front ?ran (?:me|us|my (?:limit|order|bid|entry|level|price)))(?: (?:on|by|at))?(?! (?:my|the) ${ITS_WAY_OUT})` },
+  { why: 'noFill', firm: true, words: `${FEW} ${TICKS} (?:away|short|off|shy)(?: from| of)? (?:filling|getting filled|a fill|my (?:limit|entry|fill|order|bid|price)|the (?:limit|entry|fill)|getting (?:me )?in)` },
+  { why: 'noFill', words: `missed (?:me |it )?by (?:just |like |literally |about |only )*${FEW}(?: [^ .!?,]+)? ${TICKS}` },
+  { why: 'noFill', words: `(?:never|didnt|did not)(?: even)?(?: get| got)? (?:tapped|tagged|touched|triggered|trigger|filled me|fill me|me|me in)(?! (?:(?:my|the) ${ITS_WAY_OUT}|out|wrong))` },
+  { why: 'neverCame', words: '(?:(?:was|is|were|its|already|just|long) )+gone(?! (?:against|red|bad|wrong|to))' },
+  { why: 'neverCame', words: '(?:got|gets|getting|slipped|slips|ran|walked|flew) away(?: from me)?(?= ?(?:$|[.!,;]| again| today| smh| fast| lol))' },
+  { why: 'neverCame', words: '(?:left|ran|went|moved|dropped|dumped|ripped|gone|flew|took off|tapped|bounced|sent|popped)(?: (?:right|just|way|even|like))* before (?:i (?:could|got a chance to|had a chance to|even|can)(?: even)? (?:get in|get filled|get short|get long|get an|get the|get my|click|press|enter|take|do anything|react|short|long|buy|place|hit|pull|think|blink)|my (?:order|limit|bid|entry|fill)|i (?:clicked|pressed|noticed|saw|blinked|looked))' },
+  { why: 'neverCame', words: '(?:moved|ran|went|dropped|ripped|left|happened|dumped|came|flew|gone) (?:way |just )?too (?:fast|quick|quickly)(?: (?:for me|to (?:get in|click|enter|catch|react|do anything|take(?: it)?|press|get filled)))?(?! to)' },
+  { why: 'neverCame', words: 'by the time i', near: '(?:was|were|had|it|long|short)(?: (?:already|long|just))* (?:gone|over|left|ran|went)|too late|without me' },
+  { why: 'neverCame', words: '(?:left|leaving) me(?: (?:behind|hanging|standing|there|in the dust))?(?! (?:with|in|a|no))|took off on me' },
+  { why: 'choice', words: 'the (?:shift|mss|cisd|sweep|confirmation|displacement|trigger|signal|retest) never (?:came|printed|formed|showed|showed up|happened|confirmed)', near: '(?:liked|wanted|eyed|eyeing|stalking|lined up|was gonna|was about to|was going to|was looking|was waiting|looking|waiting)' },
+  { why: 'neverCame', words: `(?:waited|waiting|wait|held out|holding out)(?: [^ .!?,]+){0,3}? for (?:a |the |some |more |my |one more |another )?(?:better|deeper|lower|higher|cheaper|second|confirmation|retest|pullback|shift|close|candle|trigger|perfect|tap|1m|5m|15m|#p)`, near: NOT_COME },
+  { why: 'neverCame', firm: true, words: '(?:didnt|did not|never) (?:get|got|gave me|give me|hit|reach|reached|came? (?:back )?to|tag|tagged|touch|touched) my (?:price|level|entry|limit|spot|number)' },
+  { why: 'neverCame', words: 'never (?:even )?(?:came|got there|came back|came down|came up|retraced|pulled back|gave (?:me )?(?:an entry|a chance|the retest|a retest))' },
+  { why: 'neverCame', words: `came within(?: [^ .!?,]+){1,4} (?:and|then|of it and|before it) (?:just )?${LEFT}` },
+  { why: 'away', words: '(?:too |was )busy (?:being|doing|with|watching|thinking|looking|on)|(?:was|still|stuck) (?:thinking about|stuck on|mad about|pissed about|mad at|tilted (?:from|about|over)) (?:the|my|that) (?:last|first|earlier|previous|morning|loss|losses)|(?:was|were|bc|cuz|because)(?: i)?(?: was)? scrolling' },
+  { why: 'away', words: `(?:was|were|im|am|still|busy|out|bc|cuz|while)(?: (?:still|busy|out|already|literally|just|i|was))* ${AWAY}|(?<=(?:^|\\n|[,;] ))${AWAY}` },
+  { why: 'away', words: '(?:slept|overslept|napped)(?: (?:right|straight|clean))?(?: (?:thru|through|past|in))|overslept|stepped (?:out|away|outside)|(?:went|ran) (?:to (?:the (?:bathroom|gym|store|kitchen)|grab|get (?:coffee|food|lunch|water)|eat|lunch|bed|sleep)|afk|outside|for (?:a walk|lunch|food))' },
+  { why: 'away', words: '(?:wasnt|not|stopped|wasnt even) (?:paying attention|looking|watching|focused|awake)', near: `${GONE}|came|tapped|hit|triggered|set up` },
+  { why: 'away', words: `(?:noticed|saw|spotted|realized)${ANY}{1,7}? (?:(?:way |just )?too late|after it (?:left|went|ran)|after the fact)|(?:didnt|never) (?:even )?(?:see|saw|notice|noticed|spot)${ANY}{1,6}? (?:til|till|until|before|after) (?:it|that)(?: (?:was|had|already|just))* (?:gone|left|ran|over|too late|moved|dropped|went)` },
+  { why: 'away', firm: true, words: '(?<=(?:^|[\\n]|[,;] |was |were |im |way |just |bit |little ))too late (?:for|on|to (?:get in|take|short|long|enter|click|press|buy|catch))(?= (?:the|that|a|my|this|#p|on|it)(?: |$))' },
+  { why: 'away', words: '(?:way |just |a bit )?too slow(?: (?:on|for|with|clicking|to (?:get in|click|enter|catch|react|take|press)))?(?! to)' },
+  { why: 'away', words: '(?:internet|wifi|power|platform|tradingview|tv|computer|pc|laptop|broker|data|feed|app)(?: [^ .!?,]+){0,2} (?:died|crashed|froze|went (?:out|down)|disconnected|dropped|lagged|logged me out|cut out|was down|kicked me)', near: `${GONE}|couldnt|never got|no trade` },
+  { why: 'away', words: '(?:phone|doorbell|alarm) (?:rang|went off)|(?:mom|dad|boss|wife|work|gf|girlfriend|someone|he|she) called me?' },
+  { why: 'away', words: '(?:had|have) to (?:go|leave|run|drive|step away|pick up|take a call)' },
+  { why: 'away', words: '(?:was|im|still|stuck|busy)(?: still| stuck| busy)? (?:at|in) (?:work|school|class|a meeting|the car|the shower|traffic)' },
+  { why: 'away', words: '(?:stepped away|was driving|was away|wasnt (?:here|there|(?:even )?(?:at|near|by|on) (?:the|my) (?:desk|screen|pc|charts|computer))|away from (?:the|my) (?:desk|screen|pc|charts))' },
+  { why: 'said', firm: true, words: 'never (?:even |actually )?(?:got|made it|managed to get|get) in(?= ?(?:$|[.!,;]| (?:on|bc|because|cuz|before|at|tho)))' },
+  { why: 'neverCame', words: '(?:never|didnt|did not) (?:even )?(?:got|get|had|have|found|find) (?:an? |my |the |any )?(?:good |clean |real )?(?:entry|trigger|chance|shot|in)(?= ?(?:$|[.!,;]| (?:on|for|to|bc|because)))' },
+  { why: 'said', firm: true, words: '(?:i |and |but )?(?:wasnt|was not|werent|never was|was never)(?: even| actually)? in(?= ?(?:$|[.,!;]))' },
+  { why: 'said', words: '(?:wasnt|was not|werent|never was|not|aint)(?: even| actually)? in (?:it|that|that one|this one|on it|the(?= (?:[^ .!?,]+ ){0,4}(?:long|short|trade|move)))' },
+  { why: 'said', firm: true, words: 'no (?:trade|position)(?: (?:there|for me|taken|here|on (?:it|that|the)))?(?= ?(?:$|[.!;]| (?:bc|because|cuz|tho)))' },
+  { why: 'said', firm: true, words: '(?:never|didnt)(?: even| actually)? (?:executed|execute|placed (?:it|the order|an order)|place (?:it|the order|an order)|sent (?:it|the order)|submitted(?: it)?|submit(?: it)?|did it|do it)(?= ?(?:$|[.,!;]| (?:bc|because|cuz|tho)))|and then nothing' },
+  { why: 'said', firm: true, words: 'took (?:neither|none)(?: of (?:them|it))?|didnt take (?:either|any)(?: of (?:them|it))?' },
+  { why: 'said', firm: true, words: '(?:none|zero|#n) of (?:it|them|those|that)(?: (?:was|were|is))? mine' },
+  { why: 'said', words: '(?:stayed|stay|staying|remained) (?:flat|in cash)(?! (?:after|the rest|since|until|till|til|for|from))' },
+  { why: 'said', regret: true, words: `(?:${HAD_BETTER}|wish(?:ed)? i(?: (?:had|would have|wouldve|just))?|wish id)(?: (?:just|def|really|at least|have))* ${HAD_TAKEN}(?: (?:it|that|this|the|a))?` },
+  { why: 'said', regret: true, words: '(?:would|could)(?:ve|a| have| of) (?:been|paid|had|made|banked|caught|printed|worked|hit)' },
+  { why: 'froze', quiet: true, words: `froze(?: up)?|${NOT_ABLE} do it|never (?:even )?(?:clicked|pressed|entered|bought|sold)(?= ?(?:$|[.,!;]))|sitting (?:there|here)?(?: just)? ?on my (?:hands|ass|fingers)|(?:just )?(?:looked|looking) at it(?= ?(?:$|[.,!;]))` },
+  { why: 'fear', quiet: true, words: `too (?:fucking |damn )?${FEAR}(?= ?(?:$|[.,!;]| (?:after|bc|because|cuz|from|since|again|today|of|lol|at(?= #p))))|(?:sitting|sat|standing|sit) there ${FEAR}|got cold feet` },
+  { why: 'froze', quiet: true, words: '(?:stayed|sat|sit) on my (?:hands|ass|fingers)|(?:zero|no) action(?: (?:from|for) me)?|(?:and |then )?(?:nothing|crickets)(?= ?(?:$|[.!;]))', near: 'finger|fingers|button|hands|action|came|tapped|click|mouse|me|i' },
+  { why: 'choice', quiet: true, words: '(?:stood|stepped|stand|standing) (?:aside|down|back)|(?:kept|keeping|keep) my hands (?:off|away)|hands off|(?:wouldnt|didnt|couldnt) let myself(?: (?:take|short|long|buy|click|get in))?|(?:didnt|dont|did not) want (?:it|that|the|this|any)|no (?:short|long|shorts|longs) for me|(?:long|short|setup) passed(?= (?:bc|because|cuz|since))|closed (?:the|my) (?:ticket|order|order window)' },
+  { why: 'said', quiet: true, words: '(?:wasnt|was not|not) (?:a participant|participating|part of it|involved)|(?:did not|didnt|never) (?:participate|go(?= ?(?:$|[.,!;]| (?:for it|long|short)))|(?:even )?(?:execute|act)(?: on (?:it|that))?)|sat (?:through|thru) (?:it|the|that|this)' },
+  { why: 'said', firm: true, words: '(?<=(?:^|[ \\n])(?:long|short)(?: (?:at )?#p)? )never happened' },
+  { why: 'away', quiet: true, words: `(?:saw|noticed|caught|got to|spotted) (?:it|that) (?:way |just |like |about )*(?:(?:#n|a|one|two|three|a few|five|ten)(?: (?:min|mins|minutes|candles?|bars?))? )?(?:too )?late|(?:was|were) (?:making|getting|grabbing|cooking|eating|driving|feeding|walking|folding|cleaning)${ANY}{1,3}` },
+  { why: 'said', quiet: true, words: '(?:i|and) didnt(?= ?(?:$|[.,!;]))', near: '(?:it|price|that) (?:came|hit|tapped|got there|triggered)|planned|on (?:the|my) plan|the plan|was there' },
+  { why: 'said', quiet: true, words: '(?:had |was |there was )?no (?:order|limit|alert|bid|offer) (?:in|there|set|out|working|sitting|on it)(?= ?(?:$|[.,!;]| (?:at|for|bc|because)))|forgot (?:to (?:set|place|put|leave|enter|move)|about)(?= (?:the|my|a|an|it|that)(?: |$))' },
+  { why: 'choice', quiet: true, words: '(?:i|just|so) passed(?= ?(?:$|[.,!;]))' },
+  { why: 'fear', back: true, words: '(?:got|was|too) (?:scared|nervous|spooked|cold feet)|got cold feet|cold feet' },
+  { why: 'froze', back: true, words: 'froze(?: up)?|hesitated(?: too long)?|(?:couldnt|could not|cant) do it' },
+  { why: 'said', back: true, words: 'bailed|didnt(?: do it)?|never did(?: it)?' }
+]
+/** A sentence or a line that opens with one of these heads the setup he let go: "not taken. long 7334 ...", "missed trade: ...". */
+export const PASS_LABELS = "not taken|didnt take(?: it| this(?: one)?| that(?: one)?)?|no trade|skip|skipped(?: it| this(?: one)?)?|pass|missed(?: it| this(?: one)?| trade| setup| one| entry)?|(?:the |a |one )?(?:trade|setup|one) i (?:didnt take|missed|skipped|passed on)|(?:there was |had |saw |only |just |the )*(?:one|1|a|two|three|#n)(?: (?:good|clean|real|nice|decent|a\\+))? (?:setups?|trades?|chance|chances)(?: [^ .!?:]+){0,4}? ?,?(?: (?:and|but))?(?: i)? (?:didnt take (?:it|either|any|them|that)|took (?:neither|none)|missed (?:it|both|them)|skipped (?:it|both|them)|passed on (?:it|both|them)|sat (?:it|them|both) out)"
+/** With ":" after it, or a setup's own price and side, it heads every setup on its line: "passed: 7319 short, 7326 short". */
+export const PASS_LIST_HEADS = '(?:setups? |trades? )?(?:i )?(?:passed|passes|pass|skipped|skips|missed|misses|didnt take|not taken|no trade|let go|sat out)(?: on| today| setups?| trades?| ones?){0,2}'
+/** An order he left in the market at a level. */
+export const PASS_LIMITS = 'limit|limits|order|orders|bid|bids|offer|offers'
+/** Words that are a slip away in what he types fast, read back to the word a cue needs ("didnt trsut it", "chikened out"). */
+export const PASS_KEYWORDS =
+  'chickened|pussied|bitched|scared|nervous|afraid|froze|frozen|stared|staring|couldnt|wouldnt|didnt|press|click|trigger|button|ticket|opened|deleted|typed|watched|without|sidelines|talked|myself|second|guessed|trust|trusted|called|touch|touched|taking|ignored|limit|never|filled|missed|price|within|phone|coward|pussy|setup|setups|short|limit|passed|skipped'
+/** The cue and then one of these: he took it in the end ("couldnt press it until 7322", "didnt trust it at first"). */
+export const PASS_TAKEN_AFTER = `${TAKEN_LATER}|for a sec|for a second|for a minute`
+/**
+ * After a cue, what he could not do was manage the trade he is in: "too nervous to bank it", "couldnt click out", "chickened
+ * out of the runner", "talked myself outta holding". "out" counts only here: "missed out on the short" is a setup let go.
+ */
+export const PASS_MANAGED = `${MISSED_MANAGED.words}|out|out of it|runner|runners|half|rest|off|more|for more|heat|break|risk|holding|hold|to hold|to let|let it|letting|trim|flat|early|too early|con|contract|last con|last contract|closing|covering|cutting|exiting|trimming|scaling|taking profit|taking profits|taking partials|taking it off|getting out|the close button`
+/** A tool or someone else calls the setup: turned down, it is no hesitation of his. */
+export const TOOL_CALLS = 'indicator|indicators|oracle|signal|signals|script|algo|bot|alert|alerts'
+/** Who else could be the one a cue is about: "my buddy chickened out", "he froze on a short". */
+export const PASS_OTHERS = `they|he|she|buddy|friend|friends|bro|brother|guy|guys|homie|mate|wife|girlfriend|gf|mentor|room|chat|discord|server|everyone|everybody|people|nobody|traders|retail|we`
+
 /**
  * Words of a trade he is in or took, said beside a not-taken cue: the cue is about something else in
  * that trade, and the words are no setup not taken ("missed the first entry, in on the retest", "took
@@ -820,6 +1042,147 @@ export const MARKET_MISSES = {
   cues: "missed|missing|miss|skipped|never took|never entered|didn't enter|did not enter",
   orders: 'entry|entries|fill|fills|limit|limits|order|orders|bid|bids|offer|offers|me'
 }
+/**
+ * A win or a loss said that is not how a trade of his went (reading/noResult.ts, asked by both readers), over his words with one
+ * space between them:
+ *   goal     one he still wants: "one more win", "need a green day", "til a winner"
+ *   earlier  one before what he tells: "after a loss", "since the first loss", "coming off two losers"
+ *   lost     what else he can lose: "lost the plot", "lost count", "lost my patience"
+ *   scratch  "scratch that" takes back his words, not the trade
+ */
+export const NO_RESULT = {
+  goal: '(?<!(?:got|took|had|grabbed|banked|made) )(?:one|1) more (?:good |clean )?(?:win|winner|green day|green|w|trade)|(?:need|needs|needed|want|wants|wanted|gotta get|gotta have|hoping for|praying for|going for|looking for|hunting|til|till|until) (?:(?:a|an|one|1|my|the|another|that|more|some|just|big|good|nice|clean|quick|easy|decent|solid|single|real) )*(?:win|winner|green day|green|red day|w)',
+  earlier:
+    '(?:after|since|following|coming off|because of|bc of|cuz of|from|off) (?:(?:a|an|the|my|that|this|those|these|first|1st|second|2nd|last|both|two|three|2|3|4|couple|few|big|full|early|earlier|previous|prior|morning|opening|yesterdays|yesterday\'s|taking|eating|of|quick|small|biggest|ugly|dumb|stupid|back to back|straight) )+(?:loss|losses|loser|losers|win|wins|winner|winners|l|ls|red day|green day)',
+  lost: 'lost (?:(?:all|some|my|the|a|bit|of|any|complete|total|real) )*(?:plot|focus|count|track|patience|cool|mind|marbles|shit|temper|interest|sleep|confidence|discipline|composure|control|thread|feel|rhythm|hope|faith|touch|power|internet|wifi|connection|signal|steam|momentum|respect)',
+  scratch: 'scratch (?:that|this|all that|what i said|the last|(?:the|my) (?:\\S+ ){0,3}(?:idea|plan|runner|thought|part|bit|target|setup))'
+} as const
+/**
+ * A good word of himself beside a loss, a stop, a slip or a joke is one: "10/10 discipline, stopped out", "so patient. chased it".
+ * It is dropped, never turned round. Not where he says it of himself outright (`own`): "stayed patient after the loss".
+ */
+export const PRAISE = {
+  states: 'calm|confident|patient|focused|disciplined|proud',
+  own: "i|i'm|im|i've|ive|felt|feel|feeling|stayed|staying|stay|was|were|am|been|being|kept|remained|got|today|finally|actually|mentally|my|me",
+  jokes: 'lol|lmao|lmfao|haha|hahaha|smh|genius|einstein|legend|champ|king|sure|totally|clearly|real nice|real smart|big brain|classic'
+} as const
+/** Said over more than a day: with a count of trades or "every long", the sentence tells the week, no trade: "shorts went 3 for 4 this week". */
+export const PERIOD = 'this week|last week|all week|the whole week|this month|last month|all month|this year|all year|lately|these days|recently|in a row|the last few days|the past few days|days straight'
+/**
+ * "4/5", "7/10", "a 6 outta 10": a number out of five or ten is a rating next to one of `words`, and never a date by itself.
+ * "Trimmed 2/3", "3/4 off at 7318" is a share of his size. `between`: words that stand between a rating and what it rates.
+ */
+export const OUT_OF = {
+  words: 'confidence|confident|conf|conviction|execution|setup|setups|grade|graded|trade|day|discipline|disciplined|patience|patient|rating|rated|rate|focus|mood|read|entry|exit|session|psych|mindset|mental',
+  between: 'was|is|were|like|a|an|at|on|of|level|my|the|in|about|around|maybe|prob|probably|honestly|only|just|solid|for|kinda|overall|today',
+  share: { next: 'off|of|size|out|left|position|runner|runners', prev: 'took|sold|closed|trimmed|covered|scaled|peeled|cut|holding|held|left|banked|out' }
+} as const
+/** "11/24" is a day after one of these or a weekday, or at the head of a line; and only when it is this many days ago at most. */
+export const DATE_SAID = { prev: 'on|from|for|log|logging|date', days: 45, weekdayPrev: 'on|last|from|this|log|logging' } as const
+/**
+ * Whose words they are (reading/whose.ts, asked by both readers): someone else's trade, a tool's call, "we", practice.
+ *   people    who can be the one a clause is about: "my buddy shorted 7324", "some dude on x was short", "a trader i follow"
+ *   talk      of them, a way of talking when nothing else says who: "dude i shorted it", "bro i got out"
+ *   places    where they talk, and a crowd: only with words of a trade ("the room was long"), never "the room is cold", "the discord long"
+ *   tools     what calls a setup by itself; `toolVerbs`: how it does ("printed a short", "fired at 7304")
+ *   trades    what someone does in a trade: until he comes back to himself, everything after it is theirs
+ *   says      what someone says of one: when he then took it, that is his ("my mentor called the short, took it at 7326")
+ *   with      before them, he only names them beside what he did: "copied the room", "told my friend i was out"
+ *   his       after a break, a verb with nobody named is his again; `after` them the trade told before goes on ("he shorted 7324. got smoked")
+ */
+export const WHOSE = {
+  people:
+    'buddy|buddies|friend|friends|homie|homies|homeboy|boy|boys|gang|crew|squad|lads|guy|guys|dude|dudes|trader|someone|somebody|everyone|everybody|mentor|coach|teacher|streamer|youtuber|influencer|guru|furu|cousin|brother|bro|sister|dad|mom|wife|girlfriend|gf|husband|boyfriend|bf|roommate|coworker|colleague|boss|uncle|neighbor|partner|kid|lady|girl',
+  talk: 'dude|dudes|bro|guys|man|brother|homie',
+  places: 'room|chat|discord|stream|server|twitter|telegram|people|traders|retail',
+  tools: 'indicator|indicators|oracle|signal|signals|script|bot|bots|alert|alerts|chatgpt|gpt|ai',
+  toolVerbs:
+    'said|says|called|calls|calling|printed|prints|printing|flashed|flashes|flashing|fired|fires|gave|gives|giving|showed|shows|showing|goes|went|told|signaled|popped|triggered|wants|wanted|hit|won|lost|worked|took|shorted|longed|bought|sold|covered|made|got|nailed|caught',
+  trades:
+    'shorted|shorting|longed|longing|bought|buying|sold|selling|covered|entered|took|takes|taking|caught|grabbed|scalped|exited|trimmed|traded|trades|closed|flipped|held|holding|made|makes|lost|won|banked|got|blew|nailed|killed',
+  says: 'said|says|say|saying|told|tells|called|calls|calling|thinks|thought|wants|wanted|likes|liked|posted|posts|posting|sent|shared|goes|flagged|mentioned|warned|yelled|swears|asked|keeps|kept',
+  verbs:
+    'was|were|is|are|had|has|have|went|go|goes|did|does|didnt|doesnt|wasnt|isnt|cant|couldnt|ran|runs|walked|came|comes|needs|needed|texted|passed|skipped|froze|missed|chickened|watched|stopped|ate|gets|get|stayed|sits|sat|started|decided|got',
+  states: 'long|longs|short|shorts|up|down|green|red|flat|in|out|all|max|bullish|bearish|wrong|right|stopped|filled|buying|selling|shorting|longing|holding|smoked|wrecked|rekt|paid',
+  with: 'with|for|from|to|by|on|in|of|at|about|like|as|than|copied|copying|copy|followed|following|follow|tailed|tailing|mirrored|took|taking|take|told|tell|asked|asking|showed|showing|texted|sent|fade|faded|fading|beat|vs|against|got|had|saw|seen|waited|waiting|used|using|trusted|trust|trusting|ignored|ignoring|missed|skipped|no|without|via|per|and me|me and|i and',
+  his: 'took|shorted|longed|entered|bought|sold|grabbed|caught|jumped|hopped|faded|scalped|chased|aped|passed|skipped|missed|ignored|froze|reentered|traded',
+  after: 'got|was|were|made|lost|up|down|hit|ran|paid|won|covered|closed|exited|trimmed|out|stopped|held|still|and',
+  /** They only rang or wrote, and the tool only went off: what he does next is his ("wife called mid trade, short 7331 out 7327", "signal hit, long 7304"). */
+  rings: 'called|calls|calling|texted|rang|phoned|messaged|facetimed|dmed|knocked|interrupted',
+  ringsTool: 'hit|fired|popped|triggered|flashed|rang|buzzed|pinged|dinged|chimed',
+  /** What may stand after it, before the comma. */
+  ringsWith: 'me|mid|during|while|halfway|right|again|twice|before|after|in|at|on|near|when|as|about|asking',
+  /** ... and with them the words are his from there on: "called during the 7319 short". */
+  ringsIn: 'mid|during|while|halfway|before|after|when|as|in|right',
+  /** These call trades for a living: "my mentor called, short 7330" may be theirs. */
+  callers: 'mentor|coach|teacher|streamer|youtuber|influencer|guru|furu|trader',
+  /** Someone moved the market: "someone dumped it, long 7304". */
+  moves: 'dumped|pumped|slammed|nuked|smashed|pushed|ripped|squeezed|spiked|spoofed',
+  /** What a crowd does with a side: "chat was screaming short at 7304". */
+  shouts: 'screaming|yelling|calling|saying|spamming|shouting|posting|begging|pumping|telling|hyping',
+  /** He took what they called, straight after it: "he said short 7326 and i took it". The side and the price of the call are his. */
+  followed: 'took it|took that|took that one|took the trade|took it too|did|did too|did it|did the same|did that|grabbed it|entered|entered it|got in|jumped in|jumped on it|hopped in|hopped on it|copied it|copied that|copied him|followed|followed it|followed him|went with it|so did i|same here',
+  /** ... or he says his side, and only the price is theirs: "the room called the top at 7319, i shorted it". */
+  /** The market's own players: what they do at a price is no trade of his ("sellers stepped in at 7334, covered into 7325"). */
+  crowd: 'buyers|sellers|bulls|bears|algo|algos|whales|institutions|banks|insiders|smart money|big money|dumb money|market makers|hedge funds|big players|big dogs|big guys|big funds',
+  crowdDoes: 'stepped|showed|defended|defending|held|holding|hold|piled|loaded|unloaded|stacked|absorbed|rejected|protected|appeared|pushed|slammed|dumped|pumped|trapped|ate|hit|swept|ran|came|jumped',
+  followedSide: 'shorted it|longed it|shorted that|longed that|bought it|sold it|bought that|sold that|shorted there|longed there|faded it|faded that'
+} as const
+/**
+ * Practice: a replay, a backtest, a sim or paper trading. It counts in nothing (reading/whose.ts). Never "paper hands", "good on
+ * paper", or the "sim funded" stage of a firm's account. `ends`: he is back at the real thing.
+ */
+export const PRACTICE = {
+  words: 'backtest|backtested|backtesting|backtests|replay|replays|replayed|replaying|fxreplay|sim|simulator|simulated|demo|paper trade|paper trades|paper traded|paper trading|paper account|papertrade|papertraded|papertrading|on paper money',
+  not: 'sim funded|sim to funded|sim pa|sim payout|video replay|replay video|demo of|demo day|demo call|sales demo|product demo',
+  /** Straight before it, past `past`: there is none, or he is done with it ("no more sim", "funded not demo", "first day off the sim", "done with demo"). */
+  none: 'no|not|without|off|quit|quitting|leaving|never',
+  noneWith: 'done|finished|through|over',
+  past: 'more|any|the|a|my|that|all|of|on|in|with|even|just|this',
+  /** The market's own backtest, a return to a level: "price backtested the breaker", "a textbook backtest of the ifvg". */
+  retested: 'fvg|ifvg|fvgs|bisi|sibi|ob|obs|block|breaker|level|levels|gap|high|highs|low|lows|pdh|pdl|onh|onl|vwap|range|trendline|line|imbalance|void|open|zone|area|poc|vah|val|mitigation|support|resistance|structure',
+  market: 'price|it|we|es|mes|nq|mnq|market',
+  /** He looked at the replay of his own day: "watched the replay after". */
+  watched: 'watched|rewatched|watching|reviewed|checked',
+  after: 'after|afterwards|later|back|again',
+  /** Back at this day, in the words that tell the trade: "did replay last night, short 7330 out 7322 today". */
+  now: 'today|live|real|irl|funded',
+  notYet: 'gonna|going|will|tomorrow|tmrw|tmr|wish|should|if|not|before|until|til|try|next|want|wanna',
+  /** Only held beside his trade: "like in my backtest", "same setup as the replay last night", "the backtest says 10am", "backtested this 50 times". */
+  beside: 'like|as|than|unlike|from',
+  says: 'says|said|shows|showed|stats|results|numbers|data|times|setup',
+  ends: 'live|real|irl',
+  /** In a note: he is done with it, or it is not now ("gonna backtest it this weekend", "backtested it last night"), so the lines after it are his. */
+  over: 'closing|closed|done|finished|ending|ended|stopped|enough|over|out',
+  notNow: 'gonna|going|will|ill|should|need|want|wanna|plan|planning|tomorrow|tmrw|tmr|later|tonight|weekend|til|until|yesterday|last|saturday|sunday|backtests|said|says|if|would|never|dont|no'
+} as const
+/** A trade he is still in ("runner is still on", "still in the long"): no way out and no result yet. Never "price is still on the highs". */
+export const STILL_ON = "(?:^|[.,;] |\\b(?:runners?|rest|trade|position|longs?|shorts?|it|its|it's|half|other half|one|i|im|i'm|am|is|are|was|and|but|contracts?|cons?|micros?) )(?:is |are |am )?still (?:on|in|open|running|runnin|riding|holding|live|going)(?= (?:from|at|it|this|that|the (?:trade|long|short|runner|rest|position)|my|a|with|long|short|now|rn|atm|and|but|w|here|lol|[.,;])|[.,;]|$)"
+/** "7337 and a quarter", "7304 and a half": the part of a point said after a price. Not half of what he holds ("out 7311 and a half at 7314"). */
+export const PART_OF_A_POINT = '\\s+and\\s+(a|one|three)\\s+([hq][a-z]{3,8})\\b(?!\\s+(?:at|of|off|size|the|on|out(?!\\s+\\d{4})|cons?|contracts?|micros?|position|r|came|rest|left)\\b|\\s*[\\d@])'
+/** "Writing this at 1:15", "logging it at 3": when he writes, no time of a trade. */
+export const WRITING = 'writing|typing|logging|posting|journaling|journalling|updating'
+/**
+ * Another day's trade in a write-up of this one: the sentence opens with it ("yesterday i shorted 7330", "yesterday was one long").
+ * `today`: the words after it are this day's again.
+ */
+export const OTHER_DAY = {
+  opens: 'yesterday|yday|yesterdays|last night|day before|the day before|other day|the other day',
+  today: 'today|todays|now|this morning|tonight'
+} as const
+/** The same said of two: "she made 4r, i made 1.2" is 1.2 R. */
+export const SAME_UNIT = 'got|made|took|lost|had|won|banked|caught|grabbed|hit'
+/** "Did i short 7320", "was i long there": asked of himself. `answered`: he says yes, and it stands. */
+export const ASKED_HIMSELF = {
+  opens: 'did|was|am|should|could|would|do|have|had|can|were',
+  answered: 'yes|yeah|yep|yup|ofc|yea',
+  beside: 'shouldve|couldve|wouldve|shoulda|coulda|woulda|any|good|bad|smart|dumb|stupid|lucky|skill|like|really|seriously|wtf|tf|maybe',
+  facts: 'hit|tp|tp1|tp2|stopped|out|be|breakeven|won|lost|win|loss|filled|closed|covered|took|got|sold|bought|added|felt|long|short|longed|shorted|mes|es|mnq|nq|yesterday',
+  denied: 'no|nah|nope',
+  words: 'why|what|whats|how|hows|who|when|where|which|should|is|was|did|do|does|am|are|can|could|would|right|huh|wtf|tf|or|anyone|ok|no|yes|does|has|have|will|worth'
+} as const
+/** "If i ...": only supposed, to the end of what it leads to. Not "if i remember right", "if im honest". */
+export const SUPPOSED = { judges: 'right|wrong|correct|reading', not: 'remember|recall|honest|being honest|being real|look back|counted right|read it right|read that right|got that right|got it right', ends: 'but|instead|anyway|anyways|however|so instead' } as const
 /** Near a cue of MISSED, words that say what was not taken: a trade, an entry, a move of the market. (A side, a market, a price or a result, and his setups and confluences say it too.) */
 export const NOT_TAKEN_OBJECTS = 'trade|trades|setup|setups|entry|entries|signal|signals|position|positions|scalp|scalps|play|plays|fill|move|moves|push|rally|selloff|drop|pump|dump|reversal|bounce|runner'
 /** A rule or a habit stated, not what happened in this trade. To the end of the sentence. */

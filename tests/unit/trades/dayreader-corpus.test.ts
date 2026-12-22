@@ -30,9 +30,19 @@ describe('the day reader on the corpus', () => {
         for (const phrase of phrases) if (!own.includes(phrase)) wrong.push(`made ${index} lacks «${phrase}»`)
       })
       ;(day.madeOutcome ?? []).forEach((outcome, index) => expect(reading.made[index]!.outcome, `made ${index}`).toBe(outcome))
+      if (day.madeMarket) expect(reading.made.map((made) => (made.market === null ? null : `${made.market.key}${made.market.from === 'words' ? '' : '?'}`))).toEqual(day.madeMarket)
+      // Several trades told as one only where the day says so.
+      expect(reading.made.map((made) => made.group && [made.group.count, made.group.winners, made.group.losers, made.group.from, made.group.to])).toEqual(
+        (day.madeGroup ?? day.made.map(() => null)).map((group) => group && [group[0], group[1], group[2], clock(group[3]), clock(group[4])])
+      )
       const forDay = textOf((piece) => piece.to.type === 'day')
       for (const phrase of day.day_) if (!forDay.includes(phrase)) wrong.push(`the day lacks «${phrase}»`)
       if (day.day_.length === 0 && forDay !== '') wrong.push(`on the day: «${forDay}»`)
+      expect(reading.passed.map((pass) => [pass.side, pass.price])).toEqual((day.passed ?? []).map(([side, price]) => [side, price]))
+      ;(day.passed ?? []).forEach(([, , phrase], index) => {
+        const own = textOf((piece) => piece.to.type === 'passed' && piece.to.index === index)
+        if (!own.includes(phrase)) wrong.push(`passed ${index} lacks «${phrase}»`)
+      })
       expect(wrong).toEqual([])
       // Each made trade has its piece, each trade piece a known trade.
       const ids = new Set(day.trades.map((trade) => trade.id))

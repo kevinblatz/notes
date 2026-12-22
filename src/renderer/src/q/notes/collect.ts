@@ -26,6 +26,7 @@ import { CT } from '@shared/bias/clock'
 import { EDIT_GRACE_MS } from '@shared/content'
 import { entriesOf, type NoteEntry } from '@shared/noteEntries'
 import { qHeading, qNotes } from '@shared/qSwitch'
+import { saysPractice } from '@shared/reading/whose'
 import { SESSION_LOG_FIELD } from '@shared/sessionLog'
 import { notesAroundOf } from '@shared/trades/notesAround'
 import { momentOf, tradingDayAt } from '@shared/trades/time'
@@ -33,7 +34,7 @@ import type { EntryData, JournalConfig } from '@shared/trades/types'
 import type { Note } from '@shared/types'
 import { getState, useStore } from '../../state/store'
 import { aroundWindow, placed, tradeSpan, type AroundItem } from './around'
-import { readsOf, readWords, type MarketReadItem } from './reads'
+import { hisWords, readsOf, readWords, type MarketReadItem } from './reads'
 
 interface Shared {
   note: Note
@@ -42,6 +43,8 @@ interface Shared {
   last: number | null
   /** Worked out the first time they are asked for. */
   reads: MarketReadItem[] | null
+  /** A replay, a sim or a backtest is named in it: which of its lines are his is then worked out over all of them. */
+  practice?: boolean
   /**
    * The reads of some of its entries (readsBefore: those he had written before a moment), by which
    * entries, each worked out the first time it is asked for. Gone with the note's revision.
@@ -262,11 +265,15 @@ export function readsBefore(at: number, zone: string): string[] {
     for (const [i, entry] of item.entries.entries())
       if (entry.kind === 'text' && entry.text?.trim() && entry.at !== null && entry.at >= start && provablyBefore(entry, at)) picked.push(i)
     if (!picked.length) continue
-    const key = picked.join(',')
+    // The line that starts a replay can stand above the ones picked; one written later never counts.
+    item.practice ??= item.entries.some((entry) => entry.kind === 'text' && !!entry.text && saysPractice(entry.text))
+    const written = item.practice ? item.entries.filter((entry) => entry.kind === 'text' && provablyBefore(entry, at)) : null
+    const key = picked.join(',') + (written ? `|${written.map((entry) => entry.index).join(',')}` : '')
     item.partReads ??= new Map()
     let reads = item.partReads.get(key)
     if (!reads) {
-      reads = readsOf(item.note.id, picked.map((i) => item.entries[i]!), item.note.createdAt).map((read) => ({ at: read.at, words: readWords(read) }))
+      const chosen = picked.map((i) => item.entries[i]!)
+      reads = readsOf(item.note.id, chosen, item.note.createdAt, hisWords(written ?? chosen)).map((read) => ({ at: read.at, words: readWords(read) }))
       item.partReads.set(key, reads)
     }
     found.push(...reads)

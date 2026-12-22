@@ -249,17 +249,23 @@ export interface Answer {
 
 /**
  * The one line under the box (DAY.md 5.3.2), from the plan's counts. `hadFile`: the day already
- * had trades a file brought, so trades made from the words "were not in the file".
+ * had trades a file brought, so trades made from the words "were not in the file". With setups he
+ * let go the line counts both: "2 trades, 1 you didn’t take."
  */
-export function answerLine(result: { kind: 'placed'; counts: { onTrades: number; made: number; toDay: boolean }; hadFile: boolean } | { kind: 'already' } | { kind: 'failed' } | { kind: 'undone' }): Answer {
+export function answerLine(result: { kind: 'placed'; counts: { onTrades: number; made: number; passed?: number; toDay: boolean }; hadFile: boolean } | { kind: 'already' } | { kind: 'failed' } | { kind: 'undone' }): Answer {
   if (result.kind === 'already') return { text: 'Those words are already on this day. Nothing changed.', undo: false, tone: 'quiet' }
   if (result.kind === 'failed') return { text: 'That could not be saved. Your words are still in the box.', undo: false, tone: 'failed' }
   if (result.kind === 'undone') return { text: 'Taken back. Your words are in the box again.', undo: false, tone: 'quiet' }
-  const { onTrades, made, toDay } = result.counts
-  if (onTrades === 0 && made === 0) return { text: 'Kept with the day: nothing in it named a trade.', undo: true, tone: 'done' }
+  const { onTrades, made, passed = 0, toDay } = result.counts
+  if (onTrades === 0 && made === 0 && passed === 0) return { text: 'Kept with the day: nothing in it named a trade.', undo: true, tone: 'done' }
   const parts: string[] = []
-  if (onTrades > 0) parts.push(`Your words are on ${tradesWord(onTrades)}.`)
-  if (made > 0) {
+  // "2 trades, 1 you didn’t take.": a setup he let go is counted beside the trades, never among them.
+  if (passed > 0) {
+    const setups = onTrades + made > 0 ? `${tradesWord(onTrades + made)}, ${passed}` : passed === 1 ? '1 setup' : `${passed} setups`
+    parts.push(`${setups} you didn’t take.`)
+    if (result.hadFile && made > 0) parts.push(`${tradesWord(made)} ${made === 1 ? 'was' : 'were'} not in the file.`)
+  } else if (onTrades > 0) parts.push(`Your words are on ${tradesWord(onTrades)}.`)
+  if (made > 0 && passed === 0) {
     const were = made === 1 ? 'was' : 'were'
     parts.push(result.hadFile ? `${tradesWord(made)} ${were} not in the file and ${were} made from your words.` : `${tradesWord(made)} ${were} made from your words.`)
   }

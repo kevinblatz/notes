@@ -876,8 +876,8 @@ export async function applyBatch(
   batch: {
     create?: readonly EntryData[]
     update?: ReadonlyArray<{ id: string; recipe: (data: EntryData) => EntryData }>
-    /** Changes to days' own records, each made when its day has none yet (as `updateDay`). */
-    days?: ReadonlyArray<{ day: DayKey; recipe: (data: EntryData) => EntryData }>
+    /** Changes to days' own records, each made when its day has none yet (as `updateDay`), in `book` unless it names its own. */
+    days?: ReadonlyArray<{ day: DayKey; book?: Book; recipe: (data: EntryData) => EntryData }>
     /** Entries this step replaces (a run split into its trades). Never a day's record. */
     trash?: readonly string[]
     /** Entries in the Trash this step brings back, each with what it becomes. One that cannot come back is a write that failed. */
@@ -953,16 +953,17 @@ export async function applyBatch(
   for (const item of batch.back ?? []) if (back.includes(item.id)) change(item.id, item.recipe)
   for (const item of batch.days ?? []) {
     if (!isDayKey(item.day)) continue
-    const held = getTrades().days[daySlot(book, item.day)]
+    const at = item.book ?? book
+    const held = getTrades().days[daySlot(at, item.day)]
     if (held) {
       change(held.id, item.recipe)
       continue
     }
-    const base = newDayData(item.day, book)
+    const base = newDayData(item.day, at)
     const next = sameKind(base, item.recipe(base))
     if (next === base || isEmptyDay(next)) continue
     // A day's record made here is "changed from empty": undo empties it again (it then shows nowhere).
-    const entry = createEntry(next, { book })
+    const entry = createEntry(next, { book: at })
     changed.push({ id: entry.id, before: base })
     waits.push(whenSaved(entry.id))
   }

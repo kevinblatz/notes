@@ -3,7 +3,8 @@
  * The 4 hour candle traded down into it, then closed over the 0.79. Triple top on the 15m, 4H FVG
  * below. Either price rips from here or it runs the internal liquidity first and heads lower."
  *
- *   readMarket(text)       the features and scenarios of a read, or null when it names none
+ *   readMarket(text)       the features and scenarios of a read, or null when it names none; stretches
+ *                          he only asks in (`asked`) are 'expect' and make no scenario
  *   labelOf(key)           a key in plain words: "4H candle closed above fib 0.79"
  *   featureWeight(f)       how much a feature counts when two reads are compared
  *   overlap(a, b)          what two lists of features share, by weight
@@ -238,7 +239,7 @@ const PIECES: Array<[RegExp, (m: RegExpExecArray, around: Around) => Piece | nul
   [/^(?:run|runs)$/, (_m, around) => ((around.next && /^(?:on|the|through|into|stops|out)$/.test(around.next)) || /^(?:a|an|the)$/.test(around.prev ?? '') ? null : { kind: 'move', dir: 'up' })],
   [/^(?:candle|candles|candlestick|candlesticks)$/, () => ({ kind: 'candle' })],
   // What makes the rest of a sentence an expectation.
-  [/^(?:going to|gonna|looking for|look for|want to see|wanna see|waiting for|wait for|watching for|watch for|next time|in case|i think|i thought|i believe|i feel like)$/, () => ({ kind: 'cue' })],
+  [/^(?:going to|gonna|wanted|hoped for|looking for|look for|want to see|wanna see|waiting for|wait for|watching for|watch for|next time|in case|i think|i thought|i believe|i feel like)$/, () => ({ kind: 'cue' })],
   [
     /^(?:either|if|expect|expects|expecting|expected|expectation|should|could|might|would|will|likely|probably|possibly|maybe|perhaps|potential|potentially|possible|anticipate|anticipating|anticipated|hoping|hope|hopefully|plan|planning|targeting|always|whenever|unless|must)$/,
     () => ({ kind: 'cue' })
@@ -336,13 +337,21 @@ const ABOVE = set('above over')
 const ON = set('on in')
 const FROM = set('from between')
 const TO = set('to and')
+const TO_BE = set('to be')
 const OR = set('or')
 const JOINS = set('either or and')
-const BEFORE_SWEPT = set('got was were been is are had has')
+const BEFORE_SWEPT = set('got was were been is are had has just finally already get gets')
+/** "Almost swept pdl", "pdl nearly got swept": it was not. */
+const NEARLY = set('almost nearly')
+/** "Need pdl swept first", "wish pdl got swept": what he waits for or would have liked. */
+const WISHED = set('need needs needed wish wished wishing')
 /** "swept the highs": the buy stops above them. */
 const SWEPT: Record<string, string> = { highs: 'bsl', high: 'bsl', lows: 'ssl', low: 'ssl' }
 /** Words that took liquidity when it follows them at once: "took the London low", "ran the highs", "ran on the ONH". */
 const TAKES = set('took take takes taking taken ran run runs running raided cleared clears')
+/** What he takes off is his trade: "took it off", "took half off". */
+const CLOSED = set('it half some most rest one all that the my a')
+const OFF = set('off')
 /** A level inside the OTE. */
 const OTE_LEVELS = set('0.62 0.705 0.79')
 /** Who moves, when a sentence says the market does: "price rips", "we dump". */
@@ -397,7 +406,7 @@ function teaches(chunks: Chunk[]): boolean {
   return TEACHES_ALONE.has(verb.t) || isWord(chunks[first + 2], DEFINES)
 }
 
-function readSentence(chunks: Chunk[], carry: Carry, scenarios: Scenario[]): Found[] {
+function readSentence(chunks: Chunk[], carry: Carry, scenarios: Scenario[], asked: ReadonlyArray<{ from: number; to: number }>): Found[] {
   const found: Found[] = []
   if (teaches(chunks)) return found
 
@@ -409,6 +418,9 @@ function readSentence(chunks: Chunk[], carry: Carry, scenarios: Scenario[]): Fou
     else if (isWord(chunk, CONTRASTS)) mode = 'seen'
     modes.push(mode)
   }
+  // "Did we sweep PDH yet?": he wonders it, and names nowhere price goes.
+  const wondered = chunks.map((chunk) => asked.some((span) => chunk.to > span.from && chunk.from < span.to))
+  wondered.forEach((one, i) => void (one && (modes[i] = 'expect')))
 
   const negated = (i: number): boolean => {
     for (let j = i - 1, words = 0; j >= 0 && words < 3; j--) {
@@ -482,7 +494,8 @@ function readSentence(chunks: Chunk[], carry: Carry, scenarios: Scenario[]): Fou
       const key = keyAt(j)
       if (key) return { key, at: j }
       if (chunk.kind !== 'word') continue
-      if (STOPS.has(chunk.t)) return null
+      // "Pdl swept not pdh": the other one was not.
+      if (STOPS.has(chunk.t) || (sweeping && NEGATIONS.has(chunk.t))) return null
       if (sweeping && SWEPT[chunk.t]) return { key: SWEPT[chunk.t]!, at: j }
       if (chunk.t === 'it' || chunk.t === 'them') {
         const named = (into && carry.area) || carry.target
@@ -600,7 +613,9 @@ function readSentence(chunks: Chunk[], carry: Carry, scenarios: Scenario[]): Fou
       if (tf) carry.candleTf = tf
       continue
     }
-    if (chunk.kind === 'sweep' || isWord(chunk, TAKES)) {
+    // "Took it off 7311", "took half off": his own trade, closed.
+    const closes = isWord(chunk, TAKES) && [2, 3].some((step) => isWord(chunks[i + step], OFF)) && isWord(chunks[i + 1], CLOSED)
+    if ((chunk.kind === 'sweep' || isWord(chunk, TAKES)) && !closes) {
       let target = targetAfter(i, true, chunk.kind === 'sweep' ? 4 : 1)
       // "the Asia low got swept": what it took comes first.
       if (!target && chunk.kind === 'sweep') {
@@ -613,6 +628,14 @@ function readSentence(chunks: Chunk[], carry: Carry, scenarios: Scenario[]): Fou
       const taken = target ? chunks[target.at]!.kind : null
       if (chunk.kind === 'word' && taken !== 'level' && taken !== 'liq' && taken !== 'word') continue
       if (chunk.kind === 'sweep' && !target && (chunk.weak || plainObject(i))) continue
+      if (chunk.kind === 'sweep') {
+        let j = i - 1
+        while (isWord(chunks[j], BEFORE_SWEPT) || isWord(chunks[j], TO_BE)) j--
+        if (isWord(chunks[j], NEARLY)) continue
+        if (chunks[j]?.kind === 'level' || chunks[j]?.kind === 'liq') j--
+        while (isWord(chunks[j], SKIP)) j--
+        if (isWord(chunks[j], WISHED)) modes[i] = 'expect'
+      }
       add('sweep', i)
       if (target) add(`sweep:${target.key}`, i, Math.max(chunks[target.at]!.to, chunk.to))
       continue
@@ -654,7 +677,7 @@ function readSentence(chunks: Chunk[], carry: Carry, scenarios: Scenario[]): Fou
   }
   let start = -1
   for (let i = 0; i <= chunks.length; i++) {
-    const inScope = i < chunks.length && modes[i] === 'expect'
+    const inScope = i < chunks.length && modes[i] === 'expect' && !wondered[i]
     const splits = inScope && isWord(chunks[i], OR)
     if (start >= 0 && (!inScope || splits)) {
       const scenario = scenarioOf(start, i)
@@ -671,7 +694,7 @@ const MARKET_WORDS =
   /fvg|ifvg|imbalance|order block|\bobs?\b|breaker|bpr|nwog|ndog|bisi|sibi|liquidity|\b(?:irl|erl|bsl|ssl|eq[hl]s?|on[hl]|pd[hl]|pw[hl]|ote|mss|choch|bos|cisd|smt)\b|equal|swe[ep]|raid|purge|grab|stop|took out|double|triple|high|low|open|range|\.\d|\d%|percent|the (?:50|62|705|79)\b|premium|discount|equilibrium|displac|structure|candle|clos|dip|wick|reject|fair value|gap|optimal|pump|dump|\brip|rall|squeez|melt|flush|sell|drop|tank|crash|\brun|down|\bup\b|fall|moon/i
 
 /** The features and scenarios of a read; null when it names no gap, level, pattern, candle close or other market feature. */
-export function readMarket(text: string): MarketRead | null {
+export function readMarket(text: string, asked: ReadonlyArray<{ from: number; to: number }> = []): MarketRead | null {
   if (!MARKET_WORDS.test(text)) return null
   const chunks = chunksOf(tokenize(text))
   const found: Found[] = []
@@ -681,7 +704,7 @@ export function readMarket(text: string): MarketRead | null {
   for (let i = 0; i <= chunks.length; i++) {
     const chunk = chunks[i]
     if (chunk && !(chunk.kind === 'mark' && chunk.t === '.')) continue
-    if (i > start) found.push(...readSentence(chunks.slice(start, i), carry, scenarios))
+    if (i > start) found.push(...readSentence(chunks.slice(start, i), carry, scenarios, asked))
     start = i + 1
   }
   // A move alone counts only in a read that names something else.

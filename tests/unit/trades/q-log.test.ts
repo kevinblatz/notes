@@ -116,6 +116,36 @@ describe('Q capture writes through the existing journal', () => {
     expect(api.createEntry).toHaveBeenCalledTimes(2)
   })
 
+  it('a follow-up that says he never took it makes the trade he told a setup he did not take, by the journal’s own reading', async () => {
+    for (const [i, words] of ['Never got filled', 'Liked the long at 7302, never got filled', 'Couldn’t pull the trigger', 'Ended up not taking it', 'Never got in, it left', 'Limit never filled', 'Hypothetical only'].entries()) {
+      const told = await captureTrade(`Long MES at 7302 off the ob, look ${i}`)
+      await followupTrade(told.entryId!, words)
+      expect(getTrades().entries[told.entryId!]!.data.missed, words).toBe(true)
+    }
+  })
+
+  it('a follow-up about another setup, another person or the trade he is in leaves it his trade', async () => {
+    for (const [i, words] of [
+      'Limit for the runner never filled', 'Then I passed on a short at 7330', 'Froze on the second one', 'Passed on the next one', 'My buddy chickened out of the 7318 long',
+      'Froze and let it hit my stop', 'Chickened out early', 'Liked a short up at 7330, never got filled', 'Didn’t take the NQ one', 'Did I ever get filled?', 'No trades after that', 'Had 7310 as my target, missed it'
+    ].entries()) {
+      const told = await captureTrade(`Long MES at 7302 off the ob, look ${i}`)
+      await followupTrade(told.entryId!, words)
+      expect(getTrades().entries[told.entryId!]!.data.missed, words).toBe(false)
+    }
+  })
+
+  it('his notes quoted in the trade’s words are no part of what he says of it now', async () => {
+    const told = await captureTrade('Long MES at 7302 off the ob')
+    await updateEntry(told.entryId!, (data) => ({ ...data, rawText: `${data.rawText}\nNotes I wrote around this trade, Chicago time:\n9:20 AM CT, before entry: wanted to long 7302 off the ob` }))
+    // "Wanted to long 7302" and then "froze" would be a setup let go, had he said both now.
+    await followupTrade(told.entryId!, 'Froze')
+    expect(getTrades().entries[told.entryId!]!.data.missed).toBe(false)
+    const said = await captureTrade('Long MES, wanted to long 7306 off the ob')
+    await followupTrade(said.entryId!, 'Froze')
+    expect(getTrades().entries[said.entryId!]!.data.missed).toBe(true)
+  })
+
   it.each([
     ['MES short 9:43', 'market'],
     ['MES', 'market'],

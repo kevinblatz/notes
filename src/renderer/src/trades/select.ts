@@ -8,6 +8,7 @@
  *
  *   useEntry(id)            one entry (the draft included) as the calendar showing sees it, or null
  *   useAllEntries()         every live entry, in no particular order
+ *   useAllRecords()         the same and the days' own pages after them: what an import is planned against
  *   useQueryContext(book?)  the QueryContext for query.ts and stats.ts (config, today, the lens's scope, tells)
  *   useLensEntries()        the entries the lens lets through (Log, Stats and Study start here)
  *   useScopeEntries()       the lens without its period (the Calendar pages by month itself)
@@ -78,6 +79,13 @@ const listEntries = memo((entries: Record<string, Entry>): Entry[] => Object.val
 /** Every live entry (no draft, nothing from Trash), in no particular order: both calendars. */
 export function allEntries(state: TradesState = getTrades()): Entry[] {
   return listEntries(state.entries)
+}
+
+const listRecords = memo((entries: Entry[], days: TradesState['days']): Entry[] => [...entries, ...Object.values(days)])
+
+/** Every live entry, and every day's own page: an import needs the words he placed there (a count of his goes once its trades are in). */
+export function allRecords(state: TradesState = getTrades()): Entry[] {
+  return listRecords(allEntries(state), state.days)
 }
 
 // ---------------------------------------------------------------- Eval | Funded
@@ -394,6 +402,8 @@ export const useUnit = (): Lens['unit'] => useTrades((s) => s.config.ui.lens.uni
 export const useAllEntries = (): Entry[] => useTrades(allEntries)
 /** Both calendars' entries, each trade once (`tradesOnce`). */
 export const useTradesOnce = (): Entry[] => useTrades(tradesOnce)
+/** The same as they are stored, and the days' own pages (`allRecords`). */
+export const useAllRecords = (): Entry[] => useTrades(allRecords)
 /** The calendar showing: Eval | Funded. */
 export const useShowingBook = (): Book => useTrades(showingBook)
 /** One calendar's live entries (the one showing unless named). */

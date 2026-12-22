@@ -11,7 +11,7 @@ describe('the day reader: what always holds', () => {
   it('reads nothing from nothing', () => {
     for (const text of ['', '   ', '\n\n', '\t']) {
       const reading = readDay(text, [], context)
-      expect(reading).toEqual({ pieces: [], made: [], clock: null, silent: [] })
+      expect(reading).toEqual({ pieces: [], made: [], passed: [], clock: null, silent: [] })
     }
     const trade = known('x', context.day, -360, '9:00', '9:05', 'long', 2, 6800, 6805)
     expect(readDay('', [trade], context).silent).toEqual(['x'])
@@ -45,7 +45,8 @@ describe('the day reader: what always holds', () => {
         }
       }
     }
-  })
+    // Every day of the corpus, seventy-two times over: slow on a machine with other work.
+  }, 60_000)
 
   /** A trade made from words is never one the journal already has. */
   function noDuplicates(made: ReturnType<typeof readDay>['made'], trades: readonly DayTrade[]): void {
@@ -62,6 +63,55 @@ describe('the day reader: what always holds', () => {
       expectWhole(day.text, reading)
       expect(reading.clock).toBeNull()
       noDuplicates(reading.made, day.trades)
+    }
+  })
+
+  it('a trade added at the end changes none before it', () => {
+    for (const day of CORPUS) {
+      const before = readDay(day.text, day.trades, contextOf(day))
+      // A tally or a list is of the trades it counts: one more trade told after it is told by itself.
+      const price = before.made.find((made) => made.entry !== null)?.entry ?? day.trades[0]?.entry ?? (day.instrument === 'MNQ' ? 2_540_000 : 693_000)
+      const at = price / 100 + 7.25
+      const text = `${day.text.replace(/[\s,.]+$/, '')}.\nthen at 2:31 long 4 at ${at.toFixed(2)}, out ${(at + 3).toFixed(2)}`
+      const after = readDay(text, day.trades, contextOf(day))
+      expectWhole(text, after)
+      const last = after.made.at(-1)
+      expect([last?.direction, last?.contracts, last?.entry, last?.exit], day.name).toEqual(['long', 4, Math.round(at * 100), Math.round(at * 100) + 300])
+      expect(after.made.slice(0, -1), day.name).toEqual(before.made)
+    }
+  })
+
+  it('the same day as rows, as sentences and in one breath gives the same trades', () => {
+    const random = seededRandom(20261130)
+    const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)]!
+    for (let round = 0; round < 200; round++) {
+      const nasdaq = random() < 0.4
+      const base = nasdaq ? 25_300 + Math.floor(random() * 300) : 6_900 + Math.floor(random() * 90)
+      let minute = 8 * 60 + 31 + Math.floor(random() * 10)
+      const trades = Array.from({ length: 1 + Math.floor(random() * 5) }, () => {
+        const side = pick(['long', 'short'] as const)
+        const entry = base + Math.floor(random() * 80) / 4
+        // Never where he got in: a way out at the In is a price said twice.
+        const exit = entry + (pick([-1, 1]) * (3 + Math.floor(random() * 40))) / 4
+        minute += 4 + Math.floor(random() * 25)
+        return { side, entry, exit, minute }
+      })
+      const colon = (min: number): string => `${Math.floor(min / 60) > 12 ? Math.floor(min / 60) - 12 : Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`
+      const bare = (min: number): string => colon(min).replace(':', '')
+      const letter = { long: 'L', short: 's' }
+      const tellings: Record<string, string> = {
+        rows: trades.map((t) => `${colon(t.minute)} ${letter[t.side]} ${t.entry} > ${t.exit}`).join('\n'),
+        numbered: trades.map((t, i) => `${i + 1}) ${bare(t.minute)} ${t.side} ${t.entry} - ${t.exit}`).join('\n'),
+        sentences: trades.map((t) => `${t.side === 'long' ? 'Longed' : 'Shorted'} ${t.entry} at ${colon(t.minute)}, out ${t.exit}.`).join(' '),
+        breath: trades.map((t) => `${bare(t.minute)} ${t.side} ${t.entry} out ${t.exit}`).join(' then '),
+        commas: trades.map((t) => `${colon(t.minute)} ${t.side} ${t.entry} to ${t.exit}`).join(', ')
+      }
+      const wanted = trades.map((t) => [t.side, Math.round(t.entry * 100), Math.round(t.exit * 100), t.minute, nasdaq ? 'MNQ' : 'MES'])
+      for (const [how, text] of Object.entries(tellings)) {
+        const reading = readDay(text, [], context)
+        expectWhole(text, reading)
+        expect(reading.made.map((made) => [made.direction, made.entry, made.exit, made.entryMin, made.market?.key]), `${how}: ${text}`).toEqual(wanted)
+      }
     }
   })
 

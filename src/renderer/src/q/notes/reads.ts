@@ -15,12 +15,15 @@
  * A read is the text entries he wrote within 20 minutes of each other, in the note's order; an
  * entry with no time joins the read before it, and a note with no times at all is one read, dated
  * by when the note was made, its time not known. The items of a list are entries of their own, so a
- * read is never the whole list. Nothing here is kept: every read is worked out again from the note
+ * read is never the whole list. The lines of a replay are no read of his (shared/reading/whose.ts):
+ * from "replay time" to "live now", or an hour with nothing written. Nor is what someone
+ * else said, and what he only asks ("did we sweep PDH yet?") is wondered, never seen. Nothing here is kept: every read is worked out again from the note
  * as it is, and an answer finds it again by its time.
  */
 import { ctParts } from '@shared/bias/clock'
-import { overlap, readMarket, type Feature, type Scenario } from '@shared/marketRead'
+import { overlap, readMarket, type Feature, type MarketRead, type Scenario } from '@shared/marketRead'
 import type { NoteEntry } from '@shared/noteEntries'
+import { readWhose, withoutPractice } from '@shared/reading/whose'
 import { ctStamp, dayName } from '@shared/timeWindow'
 
 /** Entries this close together are one read. */
@@ -52,11 +55,29 @@ export interface ReadMatch {
 export const MIN_SCORE = 0.5
 export const MIN_SHARED = 4
 
-/** The text entries of a note grouped into reads, kept when they name something. */
-export function readsOf(noteId: string, entries: readonly NoteEntry[], createdAt: number): MarketReadItem[] {
+/** What of each text entry of a whole note is his, by the entry; one of a replay has none. */
+export function hisWords(entries: readonly NoteEntry[]): Map<NoteEntry, string> {
+  const lines = entries.filter((entry) => entry.kind === 'text' && !!entry.text)
+  const words = withoutPractice(lines.map((entry) => ({ text: entry.text!, at: entry.at })))
+  return new Map(lines.flatMap((entry, i) => (words[i] === null ? [] : [[entry, words[i]!] as const])))
+}
+
+/** What he says of the market there: never what someone else or a tool said, and what he only asks is wondered, not seen. */
+function hisRead(text: string): MarketRead | null {
+  const read = readMarket(text)
+  if (!read) return null
+  const spans = readWhose(text)
+  const theirs = spans.filter((span) => span.who === 'other' || span.who === 'tool')
+  const asked = spans.filter((span) => span.who === 'asked')
+  if (theirs.length + asked.length === 0) return read
+  return readMarket(theirs.reduce((words, span) => words.slice(0, span.from) + ' '.repeat(span.to - span.from) + words.slice(span.to), text), asked)
+}
+
+/** The text entries of a note grouped into reads, kept when they name something. `his`: of the whole note, when `entries` are some of its. */
+export function readsOf(noteId: string, entries: readonly NoteEntry[], createdAt: number, his = hisWords(entries)): MarketReadItem[] {
   const groups: Array<{ entries: NoteEntry[]; at: number | null; last: number | null }> = []
   for (const entry of entries) {
-    if (entry.kind !== 'text' || !entry.text) continue
+    if (entry.kind !== 'text' || !entry.text || !his.has(entry)) continue
     const current = groups.at(-1)
     if (entry.at === null) {
       if (current) current.entries.push(entry)
@@ -68,7 +89,7 @@ export function readsOf(noteId: string, entries: readonly NoteEntry[], createdAt
   }
   const reads: MarketReadItem[] = []
   for (const group of groups) {
-    const read = readMarket(group.entries.map((entry) => entry.text).join('\n'))
+    const read = hisRead(group.entries.map((entry) => his.get(entry)!).join('\n'))
     if (!read) continue
     const at = group.at ?? createdAt
     const edits = group.entries.flatMap((entry) => (entry.editedAt === undefined ? [] : [entry.editedAt]))

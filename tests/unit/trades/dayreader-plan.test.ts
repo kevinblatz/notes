@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { planDay, readDay, type DayContext, type DayPlanInput } from '@shared/trades/dayreader'
-import { legNet, outcomeOf } from '@shared/trades/math'
+import { dayContextFor, dayTradesFor, planDay, readDay, type DayContext, type DayPlanInput } from '@shared/trades/dayreader'
+import { planImport } from '@shared/trades/import/plan'
+import type { FileFill, ParsedFile } from '@shared/trades/import/types'
+import { isSaidOnly, legNet, outcomeOf } from '@shared/trades/math'
 import { journalClock } from '@shared/trades/time'
 import type { Entry } from '@shared/trades/types'
 import { CORPUS, contextOf, type CorpusDay } from './dayreader-corpus'
@@ -36,7 +38,7 @@ describe('planDay', () => {
     const reading = readDay(cut.text, cut.trades, context)
     const plan = planDay(reading, cut.text, input, { now: NOW, newId: ids(), speller })
     expect(plan.already).toBe(false)
-    expect(plan.counts).toEqual({ onTrades: 4, made: 2, toDay: true, silent: 0 })
+    expect(plan.counts).toEqual({ onTrades: 4, made: 2, passed: 0, toDay: true, silent: 0 })
 
     // The four known trades: his words, and the file's numbers untouched.
     expect(plan.update.map((item) => item.id)).toEqual(['c3', 'c4', 'c5', 'c6'])
@@ -66,7 +68,9 @@ describe('planDay', () => {
     for (const made of [first, second]) {
       expect([made.draft, made.day, made.instrument, made.missed]).toEqual([false, cut.day, 'MES', false])
       // His own: no origin on any number the words gave, so no later reading overwrites it.
-      for (const field of ['direction', 'contracts', 'entryPrice', 'exitPrice', 'entryMin', 'exitMin', 'instrument', 'day'] as const) expect(made.origins[field], field).toBeUndefined()
+      for (const field of ['direction', 'contracts', 'entryPrice', 'exitPrice', 'entryMin', 'exitMin', 'day'] as const) expect(made.origins[field], field).toBeUndefined()
+      // Its market is read, from its prices here: no number he gave, and never one put in for him.
+      expect(made.origins.instrument).toEqual({ from: 'words', key: 'instrument:MES' })
       // The accounts of the day's other trades, by default, no money typed: the money is worked out.
       expect(made.legs.map((one) => [one.accountId, one.contracts, one.status, one.netCents, one.netFrom, one.origin])).toEqual([['acct-eval-1', null, 'taken', null, null, { from: 'default' }], ['acct-pa-1', null, 'taken', null, null, { from: 'default' }]])
       expect(made.imported ?? null).toBeNull()
@@ -88,7 +92,7 @@ describe('planDay', () => {
     const plan = planDay(reading, cut.text, input, { now: NOW, newId: ids() })
     const record = entry('day-1', plan.dayRecord.data)
     const again = planDay(reading, cut.text, { ...input, dayRecord: record }, { now: NOW + 60_000, newId: ids() })
-    expect(again).toEqual({ already: true, create: [], update: [], dayRecord: { id: 'day-1', data: record.data }, counts: { onTrades: 0, made: 0, toDay: false, silent: 0 } })
+    expect(again).toEqual({ already: true, create: [], update: [], dayRecord: { id: 'day-1', data: record.data }, counts: { onTrades: 0, made: 0, passed: 0, toDay: false, silent: 0 } })
     // Other words on the same day are a new write-up: the record is updated, never made twice.
     const more = 'c4 was the one to hold'
     const next = planDay(readDay(more, cut.trades, context), more, { ...input, dayRecord: record }, { now: NOW + 60_000, newId: ids() })
@@ -110,7 +114,7 @@ describe('planDay', () => {
     expect(plan.update[0]!.data.rawText).toBe(`had a note\n\n${equal.text}`)
     expect(plan.create.map((data) => data.kind)).toEqual(['day'])
     expect(plan.create[0]!.rawText).toBe('')
-    expect(plan.counts).toEqual({ onTrades: 1, made: 0, toDay: false, silent: 1 })
+    expect(plan.counts).toEqual({ onTrades: 1, made: 0, passed: 0, toDay: false, silent: 1 })
     // The recipe does the same step on the entry as the store holds it then.
     const current = { ...input.entries[1]!.data, rawText: 'had a note, edited since' }
     expect(plan.update[0]!.recipe(current).rawText).toBe(`had a note, edited since\n\n${equal.text}`)
@@ -187,9 +191,169 @@ describe('planDay', () => {
     const blank = journalOf(alone)
     const all = planDay(readDay(alone.text, [], blank.context), alone.text, blank.input, { now: NOW, newId: ids() })
     expect(all.create.map((data) => data.kind)).toEqual(['trade', 'trade', 'trade', 'trade', 'day'])
+    // "short 2 nq": the contract he names, as the quick box reads it, for the day's other prices of that family too.
     expect(all.create.slice(0, 4).map((data) => [data.instrument, data.direction, data.contracts, data.entryPrice, data.exitPrice, data.legs.length])).toEqual([
-      ['MNQ', 'short', 2, 2541250, 2539825, 0], ['MNQ', 'long', 2, 2540100, 2538975, 0], ['MNQ', 'short', 2, 2539550, 2537100, 0], ['MNQ', 'long', 3, 2536825, 2538175, 0]
+      ['NQ', 'short', 2, 2541250, 2539825, 0], ['NQ', 'long', 2, 2540100, 2538975, 0], ['NQ', 'short', 2, 2539550, 2537100, 0], ['NQ', 'long', 3, 2536825, 2538175, 0]
     ])
     expect(all.update).toEqual([])
+  })
+})
+
+describe('a setup he passed on, beside his trades', () => {
+  const day = CORPUS[0]!
+  const { input, context } = journalOf({ ...day, trades: [] })
+  const planned = (text: string) => planDay(readDay(text, [], context), text, input, { now: NOW, newId: ids(), speller })
+
+  it('a pass and a later real trade at nearly the same price stay two: one is counted, one is not', () => {
+    for (const text of [
+      'froze on the 7331 short at 935, went 9 without me. short 7330.25 at 1006 out 7322',
+      'passed on the 7331 short. then it came right back to it and got short 7330.5 at 1006, out 7322',
+      'short 7330.25 at 1006 out 7322. before that i chickened out of the 7331 short'
+    ]) {
+      const plan = planned(text)
+      expect(plan.counts, text).toMatchObject({ made: 1, passed: 1, onTrades: 0 })
+      const trades = plan.create.filter((data) => data.kind === 'trade')
+      const [pass] = trades.filter((data) => data.missed)
+      const [trade] = trades.filter((data) => !data.missed)
+      expect([pass!.direction, pass!.entryPrice, pass!.exitPrice, pass!.legs], text).toEqual(['short', 733_100, null, []])
+      expect([trade!.direction, trade!.exitPrice], text).toEqual(['short', 732_200])
+      expect(outcomeOf(pass!, PLAIN), text).toBeNull()
+      expect(outcomeOf(trade!, PLAIN), text).toBe('win')
+    }
+  })
+
+  it('one batch: the setups he passed on, his trades and the day are created together, his words whole and once', () => {
+    const text = 'slept ok. froze on the 7331 short at 935. long 7318 at 1010 out 7326. chickened out of the 7340 short'
+    const plan = planned(text)
+    expect(plan.create.map((data) => [data.kind, data.missed])).toEqual([['trade', true], ['trade', false], ['trade', true], ['day', false]])
+    expect(plan.create.slice(0, 3).map((data) => data.rawText)).toEqual(['froze on the 7331 short at 935.', 'long 7318 at 1010 out 7326.', 'chickened out of the 7340 short'])
+    // Told again word for word, nothing is added.
+    const entries = plan.create.filter((data) => data.kind === 'trade').map((data, i) => entry(`e${i}`, data))
+    const dayRecord = entry('day', plan.create.at(-1)!)
+    const again = planDay(readDay(text, [], context), text, { ...input, entries, dayRecord }, { now: NOW, newId: ids(), speller })
+    expect(again.already).toBe(true)
+    expect([again.create, again.update]).toEqual([[], []])
+  })
+})
+
+/** A journal with trades from files on the days before, one entry a day, and the box's words planned on `DAY` against it. */
+const DAY = '2026-11-19'
+const A1 = 'DEMO-000000-01'
+type Before = ReadonlyArray<[day: string, market: 'MES' | 'MNQ' | 'ES' | 'NQ']>
+function box(text: string, before: Before) {
+  const config = journal()
+  config.profile.timeZone = 'America/Chicago'
+  config.accounts[0]!.platformIds = [A1]
+  const entries: Entry[] = before.map(([day, market], index) => {
+    const tIn = Date.parse(`${day}T15:30:00Z`)
+    const price = /NQ/.test(market) ? 2_530_000 : 690_000
+    return {
+      ...entry(`b${index}`, { day, instrument: market, direction: 'long', contracts: 2, entryPrice: price, exitPrice: price + 500, entryMin: 570, exitMin: 575, loggedAt: tIn, imported: { source: 'tradesyncer', at: tIn, contract: `${market}Z6`, trades: [{ account: A1, key: `b${index}` }], tIn, tOut: tIn + 300_000 } }),
+      createdAt: tIn, updatedAt: tIn
+    }
+  })
+  const context = dayContextFor(DAY, entries, config, { computerZone: 'America/Chicago', speller })
+  const reading = readDay(text, dayTradesFor(entries, DAY, config), context)
+  const plan = planDay(reading, text, { entries, dayRecord: null, config, context }, { now: NOW, newId: ids(), speller })
+  const made = plan.create.filter((data) => data.kind !== 'day')
+  return { config, entries, reading, plan, made, markets: made.map((data) => [data.instrument, data.origins.instrument?.from ?? null]) }
+}
+const MES_WEEK: Before = [['2026-11-13', 'MES'], ['2026-11-16', 'MES'], ['2026-11-17', 'MES'], ['2026-11-18', 'MES']]
+const MNQ_WEEK: Before = MES_WEEK.map(([day]) => [day, 'MNQ'])
+
+describe('which market a trade made from words was in', () => {
+  it('Nasdaq words after a week of MES, and MES words after a week of the Nasdaq', () => {
+    expect(box('short mnq 25410.50 at 9:05 out 25388', MES_WEEK).markets).toEqual([['MNQ', 'words']])
+    expect(box('short 25410.50 at 9:05 out 25388', MES_WEEK).markets).toEqual([['MNQ', 'words']])
+    expect(box('long 6911.25 at 9:05 out 6917', MNQ_WEEK).markets).toEqual([['MES', 'words']])
+    expect(box('all longs on mes today. 9:05 out for a win, 9:40 got in again and stopped', MNQ_WEEK).markets.every(([market, from]) => market === 'MES' && from === 'words')).toBe(true)
+  })
+
+  it('both in one day, each by its own words or price', () => {
+    expect(box('8:50 long mes 6931.25 out 6938. 9:22 short 25410 out 25388.75. 10:05 short 6941 out 6943.50', MNQ_WEEK).markets).toEqual([['MES', 'words'], ['MNQ', 'words'], ['MES', 'words']])
+  })
+
+  it('the contract he usually trades of that family, not the last one', () => {
+    const before: Before = [['2026-11-12', 'NQ'], ['2026-11-13', 'NQ'], ['2026-11-16', 'NQ'], ['2026-11-17', 'MNQ'], ['2026-11-18', 'MES']]
+    expect(box('short 25410.50 at 9:05 out 25388', before).markets).toEqual([['NQ', 'words']])
+    // What he traded after that day never changes how the day is read.
+    expect(box('short 25410.50 at 9:05 out 25388', [...before, ['2026-11-20', 'MNQ'], ['2026-11-23', 'MNQ'], ['2026-11-24', 'MNQ'], ['2026-11-25', 'MNQ']]).markets).toEqual([['NQ', 'words']])
+  })
+
+  it('a price that fits neither leaves the market empty; no price and no name, the last one only stands in', () => {
+    for (const text of ['went long gold 2655.50 at 9:20, out 2661 at 9:33', 'took a short 2310.50 at 9:20, out 2304 at 9:33']) {
+      const { made } = box(text, MES_WEEK)
+      expect(made.map((data) => [data.instrument, data.origins.instrument]), text).toEqual([[null, undefined]])
+    }
+    expect(box('took a short at 9:20, out at 9:33 for a win', MES_WEEK).markets).toEqual([['MES', 'default']])
+  })
+})
+
+describe('several trades told as one', () => {
+  const text = 'chopped around from 9:00 to 9:45, 6 trades, 2w 4l, mes 3 lots. after that one good one, 10:12 short 6960.25 to 6948'
+  it('is one entry of several trades, said only, with the count and the window, and no In or Out', () => {
+    const { made, plan } = box(text, MNQ_WEEK)
+    // Two entries, seven trades of his.
+    expect(made.length).toBe(2)
+    expect(plan.counts).toMatchObject({ made: 7, onTrades: 0 })
+    const [run, trade] = made
+    expect([run!.kind, run!.tradeCountMin, run!.tradeCountMax, run!.winners, run!.losers, run!.windowStartMin, run!.windowEndMin, run!.contracts, run!.instrument]).toEqual(['run', 6, 6, 2, 4, 540, 585, 3, 'MES'])
+    expect([run!.entryPrice, run!.exitPrice, run!.entryMin, run!.exitMin]).toEqual([null, null, null, null])
+    expect([trade!.kind, trade!.entryPrice, trade!.exitPrice, trade!.tradeCountMin]).toEqual(['trade', 696_025, 694_800, null])
+    expect(made.every((data) => isSaidOnly(data))).toBe(true)
+  })
+
+  it('is not made beside the trades of a file: the count is the day’s', () => {
+    const words = '2 trades, 1w 1l, mes'
+    const { config, entries } = box(words, [[DAY, 'MES'], ...MES_WEEK])
+    const context = dayContextFor(DAY, entries, config, { speller })
+    const reading = readDay(words, dayTradesFor(entries, DAY, config), context)
+    expect(reading.made).toEqual([])
+    expect(reading.pieces.map((piece) => piece.to.type)).toEqual(['day'])
+  })
+})
+
+describe('the file of the same day, imported after his words', () => {
+  let serial = 0
+  const at = (time: string): number => {
+    const [h, m, s] = time.split(':').map(Number)
+    return Date.UTC(2026, 10, 19, h! + 6, m!, s ?? 0)
+  }
+  type Traded = [timeIn: string, timeOut: string, side: 'long' | 'short', qty: number, entry: number, exit: number, contract: string]
+  const fileOf = (trades: Traded[]): ParsedFile => {
+    const fill = (t: number, side: 'buy' | 'sell', qty: number, price: number, contract: string): FileFill => ({ t, account: A1, contract, side, qty, price: Math.round(price * 10_000), fillId: String(++serial), orderId: null, feeCents: null })
+    const fills = trades.flatMap(([timeIn, timeOut, side, qty, entryAt, exitAt, contract]) => [fill(at(timeIn), side === 'long' ? 'buy' : 'sell', qty, entryAt, contract), fill(at(timeOut), side === 'long' ? 'sell' : 'buy', qty, exitAt, contract)])
+    return { kind: 'fills', name: 'orders_history.csv', accounts: [A1], fills, orders: [], pairs: [], rows: fills.length, skipped: 0, warnings: [], zoned: false, completeFrom: null }
+  }
+  const importAfter = (words: string, before: Before, trades: Traded[]) => {
+    const said = box(words, before)
+    const entries: Entry[] = [...said.entries, ...said.plan.create.map((data, index) => ({ id: `made-${index}`, revision: 1, createdAt: NOW, updatedAt: NOW, deletedAt: null, data }))]
+    const plan = planImport([fileOf(trades)], { entries, config: said.config }, { now: NOW + 3_600_000, newId: ids() })
+    return plan.entries.map((item) => [item.action, item.entryId, item.data.instrument, item.data.entryPrice])
+  }
+
+  it('each fill lands on its words, in both markets, and nothing comes in twice', () => {
+    const words = '8:50 long mes 6931.25 out 6938. 9:22 short 25410 out 25388.75. 10:05 short 6941 out 6943.50, 2 cons all 3'
+    expect(importAfter(words, MES_WEEK, [
+      ['8:50:12', '8:56:00', 'long', 2, 6931.25, 6938, 'MESZ6'],
+      ['9:22:40', '9:30:10', 'short', 2, 25410, 25388.75, 'MNQZ6'],
+      ['10:05:05', '10:09:00', 'short', 2, 6941, 6943.5, 'MESZ6']
+    ])).toEqual([['fills', 'made-0', 'MES', 693_125], ['fills', 'made-1', 'MNQ', 2_541_000], ['fills', 'made-2', 'MES', 694_100]])
+  })
+
+  it('a market that only stood in is put right by the file, at the time he said', () => {
+    const words = 'took a short at 9:20, out at 9:33 for a win'
+    expect(importAfter(words, MES_WEEK, [['9:20:30', '9:33:05', 'short', 1, 25410, 25388.75, 'MNQZ6']])).toEqual([['fills', 'made-0', 'MNQ', 2_541_000]])
+    // Of two at that minute, the one in the market that stands in is his; the other comes in new.
+    expect(importAfter(words, MES_WEEK, [['9:20:30', '9:33:05', 'short', 1, 25410, 25388.75, 'MNQZ6'], ['9:20:40', '9:33:00', 'short', 1, 6931, 6925, 'MESZ6']]).filter(([action]) => action === 'fills')).toEqual([['fills', 'made-0', 'MES', 693_100]])
+  })
+
+  it('a market his words named is never overruled by a file of the other one', () => {
+    expect(importAfter('shorted mes at 9:20, out at 9:33 for a win', MNQ_WEEK, [['9:20:30', '9:33:05', 'short', 1, 25410, 25388.75, 'MNQZ6']]).map(([action]) => action)).toEqual(['new'])
+  })
+
+  it('the entry of several trades is never given one trade’s fill', () => {
+    const plan = importAfter('chopped around from 9:00 to 9:45, 3 trades, 1w 2l, mes', MES_WEEK, [['9:02:00', '9:05:00', 'short', 1, 6931, 6925, 'MESZ6'], ['9:20:00', '9:25:00', 'short', 1, 6931, 6935, 'MESZ6'], ['9:40:00', '9:44:00', 'long', 1, 6931, 6928, 'MESZ6']])
+    expect(plan.map(([action]) => action)).toEqual(['new', 'new', 'new'])
   })
 })

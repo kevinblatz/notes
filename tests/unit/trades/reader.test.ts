@@ -266,6 +266,112 @@ describe('negation, regret, plans and hedges (after NegEx / ConText)', () => {
   })
 })
 
+describe('ratings, other people, jokes and corrections', () => {
+  /** What is filled ("direction:long") and what is only offered ("?direction:long"). */
+  const keys = (text: string): string[] => readEntry(text, context()).suggestions.map((item) => `${item.confidence === 'high' ? '' : '?'}${item.key}`)
+  const fills = (text: string): string[] => keys(text).filter((key) => !key.startsWith('?'))
+  const TRADE = /^\??(?:direction|entryPrice|exitPrice|stopPrice|targetPrice|outcome|contracts|instrument|r|pnl|resultPoints|winners|losers|tradeCount|kind)\b/
+  const trade = (text: string): string[] => keys(text).filter((key) => TRADE.test(key))
+  const about = (text: string, field: string): string[] => keys(text).filter((key) => key.replace('?', '').startsWith(`${field}:`))
+
+  it('a rating is no date, and a day he writes is one', () => {
+    for (const text of ['conf 4/5 on that long at 7311', 'the setup was a 3/5, short 7326', 'execution 7/10, covered 7304', 'short 7326. 4/5', '9/10 day']) expect(about(text, 'date'), text).toEqual([])
+    expect(about('on 11/5 i shorted 7326', 'date')).toEqual(['date:2026-11-05'])
+    expect(about('11/24: long 7304 out 7311', 'date')).toEqual(['date:2026-11-24'])
+    expect(about('forgot this one from 11/20, long 7304', 'date')).toEqual(['date:2026-11-20'])
+  })
+  it('a share of the size is no date and no size', () => {
+    for (const text of ['short 7326, trimmed 2/3 at 7318', 'took 3/4 off at 7318', 'sold 1/2 at 7318, rest at 7321']) expect([...about(text, 'date'), ...about(text, 'contracts')], text).toEqual([])
+    // Too long ago to be the day of what he logs, and nothing says it is one.
+    expect(about('on 3/4 i shorted 7326', 'date')).toEqual([])
+    expect(about('short 7326, 3/4 of it was luck', 'date')).toEqual([])
+    // The year typed with it leaves no doubt.
+    expect(about('on 9/14/2026 i shorted 7326', 'date')).toEqual(['date:2026-09-14'])
+    expect(about('short 7326 on tues 11/24', 'date')).toEqual(['date:2026-11-24'])
+  })
+  it('a weekday is the day of the trade only where he puts it as one', () => {
+    for (const text of ['monday me would hold that long', "tuesday's range was tiny, long 7304", 'long 7304, felt like a thursday scalp']) expect(about(text, 'date'), text).toEqual([])
+    expect(about('monday: long 7304 out 7311', 'date')).toEqual(['date:2026-11-23'])
+    expect(about('monday, short 7326 out 7319', 'date')).toEqual(['date:2026-11-23'])
+    expect(about('the short from tuesday at 7326', 'date')).toEqual(['date:2026-11-24'])
+    expect(about('tuesday short 7326 out 7319', 'date')).toEqual(['date:2026-11-24'])
+    expect(about('forgot to log thursday: short 7326', 'date')).toEqual(['date:2026-11-26'])
+  })
+  it('nothing of someone else’s trade', () => {
+    for (const text of ['my buddy shorted 7326 and lost 400', 'they longed 7304 out 7311', 'some guy in chat is short 3 mnq', 'my mentor was so nervous']) expect(keys(text), text).toEqual([])
+    expect(fills('copied the discord short at 7326')).toContain('direction:short')
+    expect(fills('dude i shorted 7326')).toContain('direction:short')
+  })
+  it('a tool’s call is no trade, and “took the signal” is his', () => {
+    for (const text of ['the indicator had a long call at 7304', 'bot flashed short 7326, target 7311', 'the signal printed long and it won']) expect(trade(text), text).toEqual([])
+    expect(fills('took the signal long 7304')).toEqual(expect.arrayContaining(['direction:long', 'entryPrice:730400']))
+    expect(fills('indicator said long so i longed 7304')).toEqual(expect.arrayContaining(['direction:long', 'entryPrice:730400']))
+  })
+  it('“we” that trades is only offered, “we” that moves is the market', () => {
+    for (const text of ['we shorted 7326', 'we took the long at 7304', 'we were short from 7326']) {
+      expect(fills(text).filter((key) => TRADE.test(key)), text).toEqual([])
+      expect(trade(text).length, text).toBeGreaterThan(0)
+    }
+    expect(fills('we swept the lows then i longed 7304')).toEqual(expect.arrayContaining(['confluence:sweep', 'direction:long', 'entryPrice:730400']))
+    expect(trade('we ran straight through 7304')).toEqual([])
+  })
+  it('practice is no trade', () => {
+    for (const text of ['sim: short 7326 out 7319', 'paper traded a long 7304 out 7311', 'on the demo i shorted 7326', 'replayed it and longed 7304']) expect(trade(text), text).toEqual([])
+    expect(fills('good on paper but short 7326 out 7331')).toContain('direction:short')
+    expect(fills('paper hands. short 7326 out 7325')).toContain('entryPrice:732600')
+  })
+  it('a goal, an earlier trade, a tally and a lost plot are no result', () => {
+    for (const text of ['one more win and i pass', 'need a green day', 'after a loss i just sit', 'since the first loss i sized down', 'lost the plot', 'lost my patience', 'lost count', 'every long this week worked', 'shorts went 3 for 4 this week', 'scratch that', 'in from 7304, still on']) expect([...about(text, 'outcome'), ...about(text, 'losers'), ...about(text, 'winners'), ...about(text, 'tradeCount')], text).toEqual([])
+    expect(about('took a loss on that one', 'outcome')).toEqual(['outcome:loss'])
+    expect(about('scratched the long at 7304', 'outcome')).toEqual(['outcome:breakeven'])
+    expect(about('after a loss i took a long 7304 out 7311 for a win', 'outcome')).toEqual(['outcome:win'])
+  })
+  it('“not gonna revenge” is no Revenge tag, and “not gonna lie” still says nothing', () => {
+    for (const text of ['not gonna revenge this', 'not gonna chase it', 'im not gonna fomo into a long']) expect([...about(text, 'mistake'), ...about(text, 'mindset')], text).toEqual([])
+    expect(fills('not gonna lie i chased that long')).toContain('mistake:chased')
+    expect(fills('not gonna front i was scared')).toContain('mindset:fearful')
+  })
+  it('going for a few ticks is no chase, and a stop moved towards the price is no slip', () => {
+    for (const text of ['chasing 4 ticks all morning', 'long 7304, moved my stop higher way early, out 7309', 'shorted 7319, moved my stop down to 7315']) expect(about(text, 'mistake'), text).toEqual([])
+    for (const text of ['long 7304, moved my stop down, out 7297', 'moved my stop and paid for it']) expect(about(text, 'mistake'), text).toEqual(['mistake:moved-stop'])
+    expect(about('chased 7319 like a clown', 'mistake')).toEqual(['mistake:chased'])
+  })
+  it('a structure of the other side he traded into is no reason for the trade', () => {
+    for (const text of ['short 7304 into a 15m bullish fvg', '3 longs into the 1h bearish ob, all stopped']) expect(about(text, 'confluence'), text).toEqual([])
+    expect(about('long 7304 off a 15m bullish fvg', 'confluence')).toEqual(['confluence:fvg'])
+    expect(about('shorted into a 15m bearish fvg', 'confluence')).toEqual(['confluence:fvg'])
+  })
+  it('praise beside a loss, a stop or a pass says nothing, and is not turned round', () => {
+    for (const text of ['10/10 discipline lol, stopped out 7302', 'so proud of that one, bought the top for a loss', 'so patient. shorted the low, full stop', 'amazing discipline again, revenge traded it']) expect(about(text, 'mindset').filter((key) => /disciplined|patient|proud|confident/.test(key)), text).toEqual([])
+    expect(fills('calm and disciplined today')).toEqual(expect.arrayContaining(['mindset:calm', 'mindset:disciplined']))
+    expect(fills('took the loss, stayed patient after')).toContain('mindset:patient@after')
+  })
+  it('a rating is never a state', () => {
+    for (const text of ['confidence 1/5', 'confident? 2/10', '3/5 confidence on the short', 'conf maybe 3 outta 10', 'discipline 4/5']) expect(about(text, 'mindset'), text).toEqual([])
+    expect(fills('felt confident on that one')).toContain('mindset:confident')
+    expect(fills('confident today, 3/5 setup tho')).toContain('mindset:confident')
+  })
+  it('what follows “scratch that” or “typo” takes the place of what stood before it', () => {
+    expect(fills('long 7304 stop 7298. scratch that, stop 7299')).toEqual(expect.arrayContaining(['entryPrice:730400', 'stopPrice:729900']))
+    expect(fills('short 7326 out 7319, typo, out 7316')).toEqual(expect.arrayContaining(['entryPrice:732600', 'exitPrice:731600']))
+    expect(fills('long 7304. wait no, short 7331 out 7325')).toEqual(expect.arrayContaining(['direction:short', 'entryPrice:733100', 'exitPrice:732500']))
+    for (const text of ['long 7304 stop 7298. scratch that, stop 7299', 'short 7326 out 7319, typo, out 7316', 'long 7304. wait no, short 7331 out 7325']) expect(trade(text).filter((key) => /729800|731900|730400.*long|breakeven/.test(key)), text).toEqual([])
+    // Not a correction: he goes on.
+    expect(fills('scratched the first one, then short 7326 out 7319')).toContain('exitPrice:731900')
+    expect(fills('sorry for the late log. short 7326 out 7319')).toEqual(expect.arrayContaining(['entryPrice:732600', 'exitPrice:731900']))
+  })
+  it('a line that only puts another right is no trade', () => {
+    for (const text of ['wrong, stop was 7304.5 not 7340.5', 'sorry that one was mnq not mes', 'correction, 2 cons not 3', 'i meant long not short', 'exit was 7311 not 7317']) expect(trade(text), text).toEqual([])
+    expect(fills('wrong side again, short 7304 out 7311')).toEqual(expect.arrayContaining(['direction:short', 'entryPrice:730400', 'exitPrice:731100']))
+    expect(fills('took the long at 7304 not my best')).toEqual(expect.arrayContaining(['direction:long', 'entryPrice:730400']))
+  })
+  it('a question is no trade', () => {
+    for (const text of ['did i short 7326 today?', 'was i long from 7304', 'should i short 7326 or wait', 'if i long 7304 where is my stop']) expect(fills(text).filter((key) => TRADE.test(key)), text).toEqual([])
+    expect(fills('idk why i did it but i shorted 7326')).toContain('direction:short')
+    expect(fills('if i remember right i shorted 7326')).toContain('entryPrice:732600')
+  })
+})
+
 describe('without the word list', () => {
   it('still reads words typed correctly, and guesses at none', () => {
     const ctx = defaultContext(NOW, null)

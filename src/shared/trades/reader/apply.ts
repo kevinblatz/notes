@@ -75,7 +75,7 @@ const idMaker = (options?: ApplyOptions): (() => string) => options?.newId ?? ((
 /** All four contracts trade in quarter points. */
 const TICK_HUNDREDTHS = 25
 /** In `reader.dismissed`: a default he cleared by hand, so it is not put back at the next reading. */
-const defaultMarker = (field: 'instrument' | 'contracts'): string => `default:${field}`
+export const defaultMarker = (field: 'instrument' | 'contracts'): string => `default:${field}`
 
 // ---------------------------------------------------------------- single-valued fields
 
@@ -1055,7 +1055,7 @@ export function settleDefaults(data: EntryData, reading: Reading, lastInstrument
     if (draft.origins.contracts?.from === 'default') emptyScalar(draft, 'contracts', DEFAULT_TIME_ZONE)
   }
   const last = (INSTRUMENT_KEYS as readonly string[]).includes(lastInstrument ?? '') ? (lastInstrument as InstrumentKey) : null
-  const named = reading.suggestions.some((suggestion) => suggestion.field === 'instrument') || !!reading.otherMarket
+  const named = reading.suggestions.some((suggestion) => suggestion.field === 'instrument') || !!reading.otherMarket || !!reading.letGoMarket
   const prices = pricesRead(reading)
   const fits = (key: InstrumentKey | null): boolean => {
     const band = LX.DEFAULT_INSTRUMENTS.find((instrument) => instrument.key === key)?.band
@@ -1092,6 +1092,56 @@ export interface ReadResult {
   withdrawn: string[]
 }
 
+/** His words under their headings; null until the word list has loaded, and for no words. */
+function writeUpOf(rawText: string, context: ReaderContext): EntryData['writeUp'] {
+  const speller = context.speller && context.speller.ready ? context.speller : null
+  return speller && rawText.trim() ? organizeWriteUp(rawText, speller, (sentence) => voteFromFields(readEntry(sentence, context).suggestions.map((suggestion) => suggestion.field))) : null
+}
+
+/** What the words of a setup let go may put on its entry: what he saw, how he felt, and the one mistake that is of a trade not taken. */
+const OF_A_PASS: ReadonlySet<Field> = new Set<Field>(['setup', 'timeframe', 'confluence', 'mindset'])
+const ofAPass = (suggestion: Suggestion): boolean => OF_A_PASS.has(suggestion.field) || (suggestion.field === 'mistake' && suggestion.value === 'missed-entry')
+
+/**
+ * Read the words of a setup he let go into its entry: his tags and states where they are said outright, and
+ * nothing of a trade (no price, no time, no result, no size, no account, no rule), whatever numbers stand in them.
+ */
+export function readPassInto(data: EntryData, given: ReaderContext, config: JournalConfig, options?: ApplyOptions): EntryData {
+  const context: ReaderContext = { ...given, taken: true }
+  const said = readEntry(data.rawText, context).suggestions.filter((suggestion) => ofAPass(suggestion) && suggestion.confidence === 'high' && !data.reader.dismissed.includes(suggestion.key))
+  const next = applySuggestions(data, said, config, options)
+  next.writeUp = writeUpOf(data.rawText, context)
+  return next
+}
+
+/**
+ * The same for words he edits: what is read from them is what he saw and how he felt, a value whose words are gone is taken back,
+ * and nothing of a trade is read or asked about.
+ */
+export function readPassAgain(data: EntryData, given: ReaderContext, config: JournalConfig, options?: ApplyOptions): ReadResult {
+  const context: ReaderContext = { ...given, taken: true }
+  const all = readEntry(data.rawText, context)
+  const reading: Reading = { ...all, suggestions: all.suggestions.filter((suggestion) => ofAPass(suggestion) && suggestion.confidence === 'high') }
+  const result = reconcile(reading, { dismissed: data.reader.dismissed, applied: data.reader.applied }, provenanceOf(data))
+  const gone = withdrawn(data, reading, context)
+  const next = applySuggestions(withdrawKeys(data, gone, config, options), [...result.kept, ...result.fill], config, options)
+  next.writeUp = writeUpOf(data.rawText, context)
+  const [before, now] = [new Set(data.reader.applied), new Set(next.reader.applied)]
+  return { data: next, reading, filled: result.fill.filter((suggestion) => now.has(suggestion.key) && !before.has(suggestion.key)), ask: [], withdrawn: gone }
+}
+
+/**
+ * What this reading takes back out of the entry: the values whose words are gone. Not one whose words still stand there and are
+ * only held back because someone else is named beside them now ("... my buddy killed it too"): naming someone never clears a trade.
+ */
+export function withdrawn(data: EntryData, reading: Reading, context: ReaderContext): string[] {
+  const gone = reconcile(reading, { dismissed: data.reader.dismissed, applied: data.reader.applied }, provenanceOf(data)).withdraw
+  if (gone.length === 0) return gone
+  const all = readEntry(data.rawText, { ...context, everyone: true }).suggestions
+  const still = new Set(all.flatMap((suggestion) => [suggestion.key, ...(suggestion.alternatives ?? []).map((other) => other.key)]))
+  return gone.filter((key) => !still.has(key))
+}
+
 /**
  * Read an entry's paragraph (`data.rawText`) into it: the one step behind Enter in the box, and
  * behind saving edited text. Safe to run again on changed text (spec 4.3): values still read are
@@ -1106,11 +1156,11 @@ export function readInto(data: EntryData, given: ReaderContext, config: JournalC
   const context = contextFor(data, given)
   const reading = readEntry(data.rawText, context)
   const result = reconcile(reading, { dismissed: data.reader.dismissed, applied: data.reader.applied }, provenanceOf(data))
-  let next = withdrawKeys(data, result.withdraw, config, options)
+  const gone = withdrawn(data, reading, context)
+  let next = withdrawKeys(data, gone, config, options)
   next = settleDefaults(next, reading, context.lastInstrument, config, options)
   next = applySuggestions(next, [...result.kept, ...result.fill], config, options)
-  const speller = context.speller && context.speller.ready ? context.speller : null
-  next.writeUp = speller && data.rawText.trim() ? organizeWriteUp(data.rawText, speller, (sentence) => voteFromFields(readEntry(sentence, context).suggestions.map((suggestion) => suggestion.field))) : null
+  next.writeUp = writeUpOf(data.rawText, context)
   const before = new Set(data.reader.applied)
   const now = new Set(next.reader.applied)
   return {
@@ -1119,6 +1169,6 @@ export function readInto(data: EntryData, given: ReaderContext, config: JournalC
     filled: result.fill.filter((suggestion) => now.has(suggestion.key) && !before.has(suggestion.key)),
     // A reading the entry could not take (the field is his, or his lists have no such item) is not asked about either.
     ask: result.ask,
-    withdrawn: result.withdraw
+    withdrawn: gone
   }
 }

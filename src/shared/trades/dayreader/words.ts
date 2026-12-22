@@ -13,7 +13,8 @@ export const set = (list: string): Set<string> => new Set(list.split('|'))
 const KEY_WORDS = [
   'entered', 'reentered', 'bought', 'short', 'shorts', 'shorted', 'longs', 'longed', 'stopped', 'closed', 'exited', 'another', 'again',
   'because', 'trade', 'trades', 'minutes', 'later', 'after', 'contracts', 'contract', 'cashed', 'covered', 'overall', 'lesson', 'tomorrow', 'selling', 'buying',
-  'anticipated', 'thought', 'wanted', 'reacting', 'since', 'seeing', 'anger'
+  'anticipated', 'thought', 'wanted', 'reacting', 'since', 'seeing', 'anger',
+  'first', 'second', 'third', 'everything', 'winner', 'winners', 'loser', 'losers', 'flipped'
 ]
 const KEYS = new Set(KEY_WORDS)
 
@@ -22,8 +23,11 @@ const REAL_WORDS = set(
   'along|shirt|shirts|shore|shot|shots|sort|sorts|sport|snort|shout|trace|traced|tread|grade|grades|tirade|latter|layer|laser|alter|aster|rafter|other|longer|shorter|closer|close|closes|closet|cloned|' +
     'stooped|stepped|shipped|shopped|stomped|slopped|brought|sought|fought|ought|bough|excited|exiled|edited|existed|waited|wasted|panted|canted|crashed|cached|cashes|dashed|mashed|bashed|washed|' +
     'hovered|cowered|coveted|covers|agin|gain|aging|songs|tongs|lungs|logged|lunged|lounged|longer|traded|trader|traders|tirades|minute|mingles|sense|singe|since|sine|seeding|seeking|sewing|angel|angle|' +
-    'thoughts|though|through|tough|wonted|hunted|ported|lessen|lessons|leason|entire|centered|entries|reacted|reaching|selling|sealing|setting|telling|busing|burying|bulging|ager|after|later'
+    'thoughts|though|through|tough|wonted|hunted|ported|lessen|lessons|leason|entire|centered|entries|reacted|reaching|selling|sealing|setting|telling|busing|burying|bulging|ager|after|later|' +
+    'fist|firth|frost|flirt|seconds|thirst|thirsty|thirds|weird|winter|winters|lower|lowers|looser|loner|loners|lover|lovers|lose|loses|flopped|flapped'
 )
+/** A side or "stop" in four letters or fewer as the fingers leave it, no word of its own: "stp 6951" is a stop, not a fill. */
+const SMALL_SLIPS: Readonly<Record<string, string>> = { stp: 'stop', sotp: 'stop', stpo: 'stop', shrt: 'short', shor: 'short', olng: 'long', lnog: 'long', logn: 'long', lnogs: 'longs', logns: 'longs' }
 
 const cache = new Map<string, string>()
 
@@ -44,6 +48,7 @@ function transposed(a: string, b: string): boolean {
 /** The word as the day reader matches it: lower case, straight apostrophes, a slip read back to its key word. */
 export function loosely(raw: string, speller: Speller | null | undefined): string {
   const lower = raw.toLowerCase().replace(/’/g, "'")
+  if (SMALL_SLIPS[lower]) return SMALL_SLIPS[lower]!
   if (lower.length < 5 || KEYS.has(lower)) return lower
   const known = cache.get(lower)
   if (known !== undefined) return known

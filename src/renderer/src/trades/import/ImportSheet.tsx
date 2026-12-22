@@ -29,7 +29,7 @@ import { appNow } from '../../state/store'
 import { applyBatch, closeImport, dismissClockQuestion, openDay, saveConfig, switchClock, trashedTrades, undoBatchStep } from '../actions'
 import { clock, count, dayLine, price, zoneName } from '../format'
 import { BookTag } from '../BookSwitch'
-import { useAllEntries, useClockQuestion, useConfig, useShowingBook, useToday, useUnit } from '../select'
+import { useAllRecords, useClockQuestion, useConfig, useShowingBook, useToday, useUnit } from '../select'
 import { KindSelect, MenuSelect } from '../setup/parts'
 import type { ImportFile } from '../store'
 import { Money } from '../ui/Money'
@@ -471,8 +471,8 @@ export function pictureOnSheet(): boolean {
 
 export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
   const config = useConfig()
-  // Both calendars: a trade on file is matched wherever it is.
-  const live = useAllEntries()
+  // Both calendars: a trade on file is matched wherever it is. The days' own pages with them, for his count of a day.
+  const live = useAllRecords()
   // And what is in Trash: a trade he threw away is said to be that. null: not known yet (a moment).
   const [trashed, setTrashed] = useState<Entry[] | null>(null)
   useEffect(() => {

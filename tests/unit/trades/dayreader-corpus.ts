@@ -35,9 +35,15 @@ export interface CorpusDay {
   madeOutcome?: Array<Outcome | null>
   /** Phrases that go to the day. */
   day_: string[]
+  /** The setups let go: which way, the level he had, and a phrase that must lie in each one's piece. */
+  passed?: Array<[Direction | null, number | null, string]>
   silent: string[]
   /** Known trade ids whose piece is placed by order or fits another trade as well: not sure. */
   unsure?: string[]
+  /** The market of each made trade: 'MNQ' when his words tell it, 'MNQ?' when it only stands in, null when a price fits none. */
+  madeMarket?: Array<InstrumentKey | `${InstrumentKey}?` | null>
+  /** Several trades told as one: how many, won, lost, from, to; null for one trade. */
+  madeGroup?: Array<[number, number | null, number | null, string | null, string | null] | null>
 }
 
 /**
@@ -75,10 +81,10 @@ export function expectWhole(text: string, reading: DayReading): void {
   const wrong: number[] = []
   for (let i = 0; i < text.length; i++) if (count[i]! > 1 || (count[i] === 0 && /\S/.test(text[i]!))) wrong.push(i)
   expect(wrong).toEqual([])
-  // In the order written; a trade has one piece.
+  // In the order written; a trade has one piece, and so has a setup he let go.
   const starts = reading.pieces.map((piece) => piece.spans[0]!.start)
   expect(starts).toEqual([...starts].sort((a, b) => a - b))
-  const owners = reading.pieces.filter((piece) => piece.to.type !== 'day').map((piece) => (piece.to.type === 'trade' ? `t:${piece.to.id}` : piece.to.type === 'new' ? `n:${piece.to.index}` : ''))
+  const owners = reading.pieces.filter((piece) => piece.to.type !== 'day').map((piece) => (piece.to.type === 'trade' ? `t:${piece.to.id}` : piece.to.type === 'new' ? `n:${piece.to.index}` : piece.to.type === 'passed' ? `p:${piece.to.index}` : ''))
   expect(new Set(owners).size).toBe(owners.length)
 }
 
@@ -294,7 +300,8 @@ export const CORPUS: CorpusDay[] = [
     day: D5, zone: CHICAGO, offsets: [-360, -300, 0], instrument: 'MES', trades: [], clock: null, pieces: {},
     made: [['long', null, 688450, 688925, '9:50', null]],
     madePhrases: [['finally took a long at 6884.50 9:50', 'should have just shorted 6890 like i planned']],
-    day_: ['wanted to short 6890 but didnt take it.'], silent: []
+    // Kept as a setup he let go, no trade's and no longer lost among the day's words.
+    day_: [], passed: [['short', 689000, 'wanted to short 6890 but didnt take it.']], silent: []
   },
   {
     name: 'three trades with no word of a new start between them, the next In at the last Out',
@@ -369,5 +376,365 @@ export const CORPUS: CorpusDay[] = [
     made: [['short', null, 670175, 669800, '9:30', '9:35'], ['long', null, 669550, 669325, '10:15', '10:20']],
     madePhrases: [['at 930 took a short 6701.75', 'out at 935 6698.'], ['around 10:15ish long 6695.50', 'by 1020']],
     day_: [], silent: []
+  },
+  // ---- the day box (Q3): three days for each of its rules
+  {
+    name: 'market: Nasdaq prices after a week of MES are the Nasdaq’s',
+    text: 'ran nasdaq again. 9:12 long 25310.25 to 25342. 9:40 short 25360.50 stopped 25371.75',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['long', null, 2531025, 2534200, '9:12', null], ['short', null, 2536050, 2537175, '9:40', null]],
+    madeMarket: ['MNQ', 'MNQ'], day_: ['ran nasdaq again.'], silent: []
+  },
+  {
+    name: 'market: both in one day, one of them named and one told by its price',
+    text: 'long mes 6931.25 at 8:50 sold 6938. then mnq short 25410 at 9:22 covered 25388.75. one more, short 6941 at 10:05 stopped 6943.50',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MNQ', trades: [], clock: null, pieces: {},
+    made: [['long', null, 693125, 693800, '8:50', null], ['short', null, 2541000, 2538875, '9:22', null], ['short', null, 694100, 694350, '10:05', null]],
+    madePhrases: [['long mes 6931.25'], ['then mnq short 25410'], ['short 6941 at 10:05']],
+    madeMarket: ['MES', 'MNQ', 'MES'], day_: [], silent: []
+  },
+  {
+    name: 'market: a heading for the day counts for every trade, over the one he traded last',
+    text: 'only traded mes today. shorted at 8:36 for a win, covered 8:44. then long 9:10, stopped 9:14',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MNQ', trades: [], clock: null, pieces: {},
+    made: [['short', null, null, null, '8:36', '8:44'], ['long', null, null, null, '9:10', '9:14']],
+    madeOutcome: ['win', null], madeMarket: ['MES', 'MES'], day_: ['only traded mes today.'], silent: []
+  },
+  {
+    name: 'market: nothing said and no price, the last one traded only stands in',
+    text: 'took a short at 9:15, covered 9:21. then went long 9:40, out 9:58 for a win',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', null, null, null, '9:15', '9:21'], ['long', null, null, null, '9:40', '9:58']],
+    madeOutcome: [null, 'win'], madeMarket: ['MES?', 'MES?'], day_: [], silent: []
+  },
+  {
+    name: 'market: gold at a price of neither is left empty',
+    text: 'went long gold 2655.50 at 9:20, out 2661 at 9:33',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['long', null, null, null, '9:20', '9:33']],
+    madeMarket: [null], day_: [], silent: []
+  },
+  {
+    name: 'rows: a time, a letter for the side, two prices, one a line',
+    text: '8:41 s 6951.25 > 6944\n9:03 L 6946.50 > 6943.75\n9:37 s 6949 > 6938.25\ntook the L and moved on',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', null, 695125, 694400, '8:41', null], ['long', null, 694650, 694375, '9:03', null], ['short', null, 694900, 693825, '9:37', null]],
+    madePhrases: [['8:41 s 6951.25 > 6944'], ['9:03 L 6946.50 > 6943.75'], ['9:37 s 6949 > 6938.25']],
+    madeMarket: ['MES', 'MES', 'MES'], day_: [], silent: []
+  },
+  {
+    name: 'rows: numbered, a dash between the prices and a signed result',
+    text: '1) short 6912.25 - 6905.50 +6.75\n2) long 6903.25 - 6908 +4.75\n3) short 6910 - 6911.50 -1.5',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', null, 691225, 690550, null, null], ['long', null, 690325, 690800, null, null], ['short', null, 691000, 691150, null, null]],
+    madePhrases: [['1) short', '+6.75'], ['2) long', '+4.75'], ['3) short', '-1.5']], day_: [], silent: []
+  },
+  {
+    name: 'rows: in one breath, the times without a colon',
+    text: '846 short 6930 6921.75, 902 long 6923.50 6929, 931 short 6934 6936.25',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', null, 693000, 692175, '8:46', null], ['long', null, 692350, 692900, '9:02', null], ['short', null, 693400, 693625, '9:31', null]],
+    madePhrases: [['846 short 6930'], ['902 long 6923.50'], ['931 short 6934']], day_: [], silent: []
+  },
+  {
+    name: 'a new trade: flipped, with the first one’s way out not said',
+    text: 'short 6920.50 at 8:52, flipped long 6914.25 out 6922',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', null, 692050, null, '8:52', null], ['long', null, 691425, 692200, null, null]],
+    madePhrases: [['short 6920.50 at 8:52'], ['flipped long 6914.25 out 6922']], day_: [], silent: []
+  },
+  {
+    name: 'a new trade: what he adds is no second In, back in is a new one',
+    text: 'long 6931.25, added 6928.50, out 6937. back in 6934 out 6932.75',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['long', null, 693125, 693700, null, null], [null, null, 693400, 693275, null, null]],
+    madePhrases: [['added 6928.50, out 6937.'], ['back in 6934 out 6932.75']], day_: [], silent: []
+  },
+  {
+    name: 'a new trade: again, and a third time',
+    text: 'short 6940.25 out 6943 for a loss. short again 6944.50 out 6947. third time 6948.25 and it worked, out 6939',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', null, 694025, 694300, null, null], ['short', null, 694450, 694700, null, null], [null, null, 694825, 693900, null, null]],
+    madePhrases: [['short 6940.25'], ['short again 6944.50'], ['third time 6948.25', 'out 6939']], day_: [], silent: []
+  },
+  {
+    name: 'its own story: the side said first, its prices after the comma',
+    text: 'first one was the short 7012 to 7004.50. for the long i only had one account on, 7001.25 to 7009',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', null, 701200, 700450, null, null], ['long', null, 700125, 700900, null, null]],
+    madePhrases: [['first one was the short'], ['for the long i only had one account on, 7001.25 to 7009']], day_: [], silent: []
+  },
+  {
+    name: 'its own story: the time he waited for is the second trade’s',
+    text: 'long 6988 at 8:52, out 6995.50. after lunch i waited til 1:10 and longed it 6990.25, rode it to 7001',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['long', null, 698800, 699550, '8:52', null], ['long', null, 699025, 700100, '13:10', null]],
+    madePhrases: [['long 6988 at 8:52, out 6995.50.'], ['waited til 1:10 and longed it 6990.25, rode it to 7001']], day_: [], silent: []
+  },
+  {
+    name: 'its own story: where a gap was and where it went after are no In and no Out',
+    text: 'bad short at 6984.75, stopped 6990.25 at 9:26. later the gap at 6979.50 filled and the slide to 6968 went without me',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', null, 698475, 699025, null, '9:26']], passed: [[null, 697950, 'the slide to 6968 went without me']], day_: [], silent: []
+  },
+  {
+    name: 'words for all: the size of both',
+    text: 'short 6933 out 6927.50. long 6925 out 6930.25. 3 micros on both',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', 3, 693300, 692750, null, null], ['long', 3, 692500, 693025, null, null]],
+    day_: ['3 micros on both'], silent: []
+  },
+  {
+    name: 'words for all: side, market and size said once, before the trades',
+    text: 'all longs on mnq today, 2 lots each. 9:05 25120 to 25141.50. 9:48 25133 to 25121.50',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['long', 2, 2512000, 2514150, '9:05', null], ['long', 2, 2513300, 2512150, '9:48', null]],
+    madeMarket: ['MNQ', 'MNQ'], day_: ['all longs on mnq today, 2 lots each.'], silent: []
+  },
+  {
+    name: 'words for all: a trade that says its own size keeps it',
+    text: 'short 6951 to 6946 at 8:50, 1 contract. short 6955.25 to 6949 at 9:20. long 6940 to 6944.50 at 10:02. 4 contracts on the other two',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', 1, 695100, 694600, '8:50', null], ['short', 4, 695525, 694900, '9:20', null], ['long', 4, 694000, 694450, '10:02', null]],
+    day_: ['4 contracts on the other two'], silent: []
+  },
+  {
+    name: 'a tally: one entry for the lot, then a trade told by itself',
+    text: 'chopped around from 9:00 to 9:45, 6 trades, 2w 4l, mes 3 lots. after that one good one, 10:12 short 6960.25 to 6948',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MNQ', trades: [], clock: null, pieces: {},
+    made: [[null, 3, null, null, null, null], ['short', null, 696025, 694800, '10:12', null]],
+    madePhrases: [['chopped around from 9:00 to 9:45, 6 trades, 2w 4l, mes 3 lots.'], ['10:12 short 6960.25 to 6948']],
+    madeGroup: [[6, 2, 4, '9:00', '9:45'], null], madeMarket: ['MES', 'MES'], day_: [], silent: []
+  },
+  {
+    name: 'a tally: a side and a size, every one stopped',
+    text: '3 longs into resistance, every one stopped, 2 contracts on mes',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MNQ', trades: [], clock: null, pieces: {},
+    made: [['long', 2, null, null, null, null]], madeGroup: [[3, 0, 3, null, null]], madeMarket: ['MES'], day_: [], silent: []
+  },
+  {
+    name: 'a tally: the edges of a range are no In and no Out',
+    text: '9 in 9 out between 6951 and 6957 from 9:30 to 10:15, what a mess',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [[null, null, null, null, null, null]], madeGroup: [[9, null, null, '9:30', '10:15']], madeMarket: ['MES'], day_: [], silent: []
+  },
+  {
+    name: 'a tally of the trades he told one by one is no trade more',
+    text: 'short 6933 out 6936. long 6925 out 6930.25. 2 trades, 1w 1l, whatever',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', null, 693300, 693600, null, null], ['long', null, 692500, 693025, null, null]],
+    madeGroup: [null, null], day_: ['2 trades, 1w 1l'], silent: []
+  },
+  {
+    name: 'matching lists: what each made, when, and the side of them all',
+    text: '+8 -3 -3 +12. 834 902 921 1010. all longs on mes',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MNQ', trades: [], clock: null, pieces: {},
+    made: [['long', null, null, null, '8:34', null], ['long', null, null, null, '9:02', null], ['long', null, null, null, '9:21', null], ['long', null, null, null, '10:10', null]],
+    madePhrases: [['+8', '834'], ['-3', '902'], ['-3', '921'], ['+12.', '1010.']],
+    madeOutcome: ['win', 'loss', 'loss', 'win'], madeMarket: ['MES', 'MES', 'MES', 'MES'], day_: ['all longs on mes'], silent: []
+  },
+  {
+    name: 'matching lists: won and lost in order, then the sides in order',
+    text: 'won the first two, lost the third. short short long',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', null, null, null, null, null], ['short', null, null, null, null, null], ['long', null, null, null, null, null]],
+    madeOutcome: ['win', 'win', 'loss'], madeMarket: ['MES?', 'MES?', 'MES?'], day_: [], silent: []
+  },
+  {
+    name: 'matching lists: which of them hit and which did not',
+    text: '4 trades today: 1st and 3rd won, 2nd and 4th lost',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [[null, null, null, null, null, null], [null, null, null, null, null, null], [null, null, null, null, null, null], [null, null, null, null, null, null]],
+    madeOutcome: ['win', 'loss', 'win', 'loss'], day_: [], silent: []
+  },
+  {
+    name: 'the day’s total is the day’s, not the last trade’s',
+    text: 'long 6911 out 6917.25 at 9:02. short 6920 stopped 6922 at 9:30. so up 4.25 on the day',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['long', null, 691100, 691725, null, '9:02'], ['short', null, 692000, 692200, null, '9:30']],
+    day_: ['so up 4.25 on the day'], silent: []
+  },
+  {
+    name: 'the day’s total: another account’s standing and today’s money',
+    text: '9:02 long 6911 out 6917.25. still up 1100 on the bigger account. +160 today',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['long', null, 691100, 691725, '9:02', null]],
+    day_: ['still up 1100 on the bigger account.', '+160 today'], silent: []
+  },
+  {
+    name: 'the day’s total: what he was up and what is left of it',
+    text: 'short 6930 to 6922. long 6918 to 6915.50. peaked at +410, ended +55',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', null, 693000, 692200, null, null], ['long', null, 691800, 691550, null, null]],
+    day_: ['peaked at +410, ended +55'], silent: []
+  },
+  {
+    name: 'pointing back: by the only side, by number, by the time',
+    text: 'the short was the only clean one, waited for it. #2 i chased. the 846 one was textbook',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES',
+    trades: [
+      known('p1', D5, -360, '8:46:20', '8:51:00', 'long', 3, 6911, 6917),
+      known('p2', D5, -360, '9:20:05', '9:24:10', 'long', 3, 6920, 6916),
+      known('p3', D5, -360, '10:04:40', '10:15:00', 'short', 3, 6931, 6922)
+    ],
+    clock: -360,
+    pieces: { p1: ['the 846 one was textbook'], p2: ['#2 i chased.'], p3: ['the short was the only clean one, waited for it.'] },
+    made: [], day_: [], silent: []
+  },
+  {
+    name: 'pointing back: to the trades he just told',
+    text: 'long 6911 to 6917, then short 6920 to 6922.50. liked the long a lot. second one i forced',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['long', null, 691100, 691700, null, null], ['short', null, 692000, 692250, null, null]],
+    madePhrases: [['long 6911 to 6917,', 'liked the long a lot.'], ['then short 6920 to 6922.50.', 'second one i forced']], day_: [], silent: []
+  },
+  {
+    name: 'pointing back: "the short" on a day with two is the day’s',
+    text: 'the short was dumb. knew it when i clicked',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES',
+    trades: [known('s1', D5, -360, '8:46', '8:51', 'short', 3, 6917, 6911), known('s2', D5, -360, '9:20', '9:24', 'short', 3, 6920, 6923)],
+    clock: null, pieces: {}, made: [], day_: ['the short was dumb. knew it when i clicked'], silent: ['s1', 's2']
+  },
+  {
+    name: 'a mood stays with the trade it is said beside, and goes no further',
+    text: 'long 6911 to 6908, was pissed. made lunch and walked the dog. felt sad the whole afternoon',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['long', null, 691100, 690800, null, null]],
+    madePhrases: [['long 6911 to 6908, was pissed.']], day_: ['felt sad the whole afternoon'], silent: []
+  },
+  {
+    name: 'a mood after a setup he passed on is of that',
+    text: 'short 6930 to 6922. passed on the long at 6918. was scared',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', null, 693000, 692200, null, null]],
+    passed: [['long', 691800, 'was scared']], day_: [], silent: []
+  },
+  {
+    name: 'a mood in the sentence right after a trade is of that trade',
+    text: 'short 6930 to 6922 at 9:12. was calm. long 6918 to 6914 at 9:40',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', null, 693000, 692200, '9:12', null], ['long', null, 691800, 691400, '9:40', null]],
+    madePhrases: [['was calm.'], ['long 6918']], day_: [], silent: []
+  },
+  {
+    name: 'sure: the only short of the day is evidence enough',
+    text: 'loved the short. long was meh',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES',
+    trades: [known('u1', D5, -360, '8:46', '8:51', 'short', 3, 6917, 6911), known('u2', D5, -360, '9:20', '9:24', 'long', 3, 6920, 6923)],
+    clock: null, pieces: { u1: ['loved the short.'], u2: ['long was meh'] }, made: [], day_: [], silent: []
+  },
+  {
+    name: 'sure: a side two trades have only goes by order',
+    text: 'took a long off the open. then went long again, no reason',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES',
+    trades: [known('u1', D5, -360, '8:46', '8:51', 'long', 3, 6911, 6917), known('u2', D5, -360, '9:20', '9:24', 'long', 3, 6920, 6923)],
+    clock: null, pieces: { u1: ['took a long off the open.'], u2: ['then went long again, no reason'] }, made: [], day_: [], silent: [], unsure: ['u1', 'u2']
+  },
+  {
+    name: 'sure: a price of its own is evidence, whatever else fits',
+    text: 'went long 6911 at the open. then long again, no reason',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES',
+    trades: [known('u1', D5, -360, '8:46', '8:51', 'long', 3, 6911, 6917), known('u2', D5, -360, '9:20', '9:24', 'long', 3, 6920, 6923)],
+    clock: null, pieces: { u1: ['went long 6911 at the open.'], u2: ['then long again, no reason'] }, made: [], day_: [], silent: [], unsure: ['u2']
+  },
+  // ---- the same rules, said other ways
+  {
+    name: 'words for all: a heading, and one that holds for both told after it',
+    text: 'mnq, 2 micros. 9:04 long 25212 to 25230.50. 9:51 short 25241 to 25249.25, both off the 1m',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['long', 2, 2521200, 2523050, '9:04', null], ['short', 2, 2524100, 2524925, '9:51', null]],
+    madeMarket: ['MNQ', 'MNQ'], day_: ['mnq, 2 micros.'], silent: []
+  },
+  {
+    name: 'words for all: a size for each market, and a trade at the same time as the one before',
+    text: 'es and nq at once. nq short 25380 at 9:12 covered 25351.50. es short same time 6952 covered 6946.25. 1 nq 3 es',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', 1, 2538000, 2535150, '9:12', null], ['short', 3, 695200, 694625, '9:12', null]],
+    madeMarket: ['NQ', 'ES'], day_: ['es and nq at once.', '1 nq 3 es'], silent: []
+  },
+  {
+    name: 'words for all: two shorts, the side said once, and one size for the pair',
+    text: 'long 6931 to 6939, 3 lots. then two shorts, 6944 to 6937.25 and 6941 to 6943.50, both with 1 contract',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['long', 3, 693100, 693900, null, null], ['short', 1, 694400, 693725, null, null], ['short', 1, 694100, 694350, null, null]],
+    day_: ['then two shorts,', 'both with 1 contract'], silent: []
+  },
+  {
+    name: 'words for all: how many of each trade, in order',
+    text: 'short 6931.25 to 6925 at 8:44. long 6922 to 6927 at 9:30. 3 lots, then 1, split across the accounts',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', 3, 693125, 692500, '8:44', null], ['long', 1, 692200, 692700, '9:30', null]],
+    day_: ['3 lots, then 1'], silent: []
+  },
+  {
+    name: 'matching lists: the last of them told again with its prices is still the last of them',
+    text: 'lost the first, won the next two. short long long. last one made my day, 6911.50 to 6930, 2 lots',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', null, null, null, null, null], ['long', null, null, null, null, null], ['long', 2, 691150, 693000, null, null]],
+    madePhrases: [['lost the first,'], ['won the next'], ['last one made my day, 6911.50 to 6930, 2 lots']],
+    madeOutcome: ['loss', 'win', 'win'], madeMarket: ['MES?', 'MES?', 'MES'], day_: [], silent: []
+  },
+  {
+    name: 'matching lists: words about the last one, with where a gap was, are no trade more',
+    text: '+6 -4 +9. 841 926 1003. all shorts. that last trade was off the 5m fvg at 6962',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', null, null, null, '8:41', null], ['short', null, null, null, '9:26', null], ['short', null, null, null, '10:03', null]],
+    madePhrases: [['+6', '841'], ['-4', '926'], ['+9.', 'that last trade was off the 5m fvg at 6962']],
+    madeOutcome: ['win', 'loss', 'win'], day_: ['all shorts.'], silent: []
+  },
+  {
+    name: 'its own story: when a gap held is no time of his, nor is a rule he sets',
+    text: 'sold 6962.50, covered 6948.25. the 1h gap overhead got tagged 9:31 and turned it. new rule, no clicks til 8:45',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', null, 696250, 694825, null, null]], day_: ['new rule, no clicks til 8:45'], silent: []
+  },
+  {
+    name: 'its own story: what he closed, told before where he got in, and when a target was hit',
+    text: 'closed both lots at 6937, long from 6922. next short 6944 sl 6947 tp 6933, hit it 9:44',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['long', null, 692200, 693700, null, null], ['short', null, 694400, null, null, '9:44']],
+    day_: [], silent: []
+  },
+  {
+    name: 'slips of the fingers in the words it goes by',
+    text: 'frist shrt 6944.25 stp 6948 out 6936.50. scond one lnog 6930 to 6941. 2 lots on evreything',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', 2, 694425, 693650, null, null], ['long', 2, 693000, 694100, null, null]],
+    day_: ['2 lots on evreything'], silent: []
+  },
+  {
+    name: 'its own story: where the market went once he was out is no Out of his',
+    text: 'long 6931.25 out 6939 at 9:40. 6950 at 10:15 lol. short 6944 covered 6938.50. then price went 6929',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['long', null, 693125, 693900, null, '9:40'], ['short', null, 694400, 693850, null, null]],
+    day_: [], silent: []
+  },
+  {
+    name: 'its own story: what was still on, in a sentence of its own, is his Out; what he gave back is not',
+    text: 'long 6931.25, half out 6935. runner 6941. next short 6944 out 6938. gave back 2 pts from 6936',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['long', null, 693125, 694100, null, null], ['short', null, 694400, 693800, null, null]],
+    day_: [], silent: []
+  },
+  {
+    name: 'a tally of another day, or of the week, makes no trade',
+    text: 'took 3 longs yesterday, all stopped. the week so far is w w l. short 6944 out 6938',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', null, 694400, 693800, null, null]],
+    day_: ['took 3 longs yesterday, all stopped.', 'the week so far is w w l.'], silent: []
+  },
+  {
+    name: 'a time after both prices is when he took it, unless he goes on to getting out',
+    text: 'short 6931 > 6924.50 9:12. long 6922 to 6929 at 9:40 i sold it all. short 6935 to 6930.25, 10:15 out',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', null, 693100, 692450, '9:12', null], ['long', null, 692200, 692900, null, '9:40'], ['short', null, 693500, 693025, null, '10:15']],
+    day_: [], silent: []
+  },
+  {
+    name: 'his levels and a plan for tomorrow make no trade beside the one he took',
+    text: 'levels for today:\n6958 short\n6927 long\n\n9:12 short 6957.50 to 6948\ntomorrow: long 6927 to 6940, short 6961',
+    day: D5, zone: CHICAGO, offsets: [-360], instrument: 'MES', trades: [], clock: null, pieces: {},
+    made: [['short', null, 695750, 694800, '9:12', null]],
+    day_: ['levels for today:', '6958 short', '6927 long', 'tomorrow: long 6927 to 6940, short 6961'], silent: []
   }
 ]

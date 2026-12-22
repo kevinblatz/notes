@@ -187,7 +187,7 @@ Paths are under `src/renderer/src/q/` unless they start with `src/`.
 | Module | Today | Change | Stage |
 |---|---|---|---|
 | `coach.ts` (`send()`, the one router) | Decision words, log, follow-up, remember, then local answers, then the optional model | A market-history lane before Q's other answers (8.1); words that only observe ("watching MNQ") become a Decision note, never a said-only trade (6.3) | 4, 2 |
-| `capture/log.ts`, `thought.ts`, `spoken.ts` | "Log a trade" kept said only (Contract C) | The not-taken and observation readings come from the journal's reader only (6.4); `explicitlySkipped` calls it | 2 |
+| `capture/log.ts`, `thought.ts`, `spoken.ts` | "Log a trade" kept said only (Contract C) | The not-taken and observation readings come from the journal's reader only (6.4); done: `explicitlySkipped` is gone, `notTaken` asks `reading/pass.ts` | 2 |
 | `research/moments.ts`, `decisions.ts` (Decisions) | Moments in IndexedDB, `at` only | `writtenAt` (the rule-breaks team adds it; 6.6); each Moment writes a `moment` receipt; moved into `notes.db` in stage 8 | 2, 8 |
 | `research/series.ts`, `data.ts`, `PriceLibrary.tsx` (Price history) | One active set, up to 300k bars, in IndexedDB, not backed up | The parsers stay. Price history shows the kept days per contract (3) and keeps the old sets readable; "the active series" becomes the kept bars of the chosen market | 1 |
 | `research/watch.tsx` (LabWatch), `QWatch.tsx` | Toasts during the session; the daily review at 4:05 PM | During market hours their notices become strip lines (9.1); the daily review becomes the 5 PM questions (9.3) | 6 |
@@ -1095,7 +1095,7 @@ counts it as it always has, q counts it nowhere (Q's Stats included, from stage 
 The acceptance fix (`tmp/q-accept`) makes these rules, with one list of not-taken words read the same by
 the quick box's reader and the day reader (`LX.LET_GO`: words that reach ahead; `LX.LET_GO_BACK`: words
 that point back), and the words' named markets and sides (`readEntry(...).named`). q never keeps a word
-list of its own: Q's capture (`thought.ts` `explicitlySkipped`), q's line sorter and the exchange all ask
+list of its own: Q's capture (`thought.ts` `notTaken`), q's line sorter and the exchange all ask
 the journal's reader. Made-up lines, typed while an MES short is open:
 
 | His line | Read as | An import may give it |
@@ -2002,8 +2002,8 @@ Why first: the free feed reaches back about a month, so every day not kept is lo
 - Receipts at every capture (6.6) and line receipts for notes and journal pages with q on; Decisions'
   `writtenAt` used; the window kind (`q-window-1`).
 - The missed key and strip (9.5); `EntryData.missedKind`, set by the toggles.
-- Q's capture: observations become Decision notes, never said trades (6.3); `explicitlySkipped` asks the
-  journal's reader.
+- Q's capture: observations become Decision notes, never said trades (6.3). (Its not-taken reading is the
+  journal's own already.)
 - The journal-page q switch (2.7): `EntryData.q`, `qReadsEntry`, the switch on the trade page and the day
   page. Every new reader of notes passes the q-switch team's gates test.
 - Owns `src/shared/q/events/**`, `order.ts`, `src/main/q/receipts.ts`, `rebuild.worker.ts`,

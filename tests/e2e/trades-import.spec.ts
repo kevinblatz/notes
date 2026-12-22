@@ -1120,6 +1120,27 @@ test('dropped while a trade is still open: that one waits in one plain line, and
   expect(byTime(await storedLog(app)).map((item) => [item.data.rawText, item.data.legs.map((leg) => leg.netCents)])).toEqual([['took the sweep', [5000]], ['', [8000]]])
 })
 
+test('his count of the day, written in its box before the file: with its trades in one by one the count goes, its words stay on the day, and one Undo brings it back', async () => {
+  const { app, page } = await start({ config: { accounts: [LEAD] } })
+  await page.locator(`[data-testid="calendar-day"][data-day="${DAY}"]`).click()
+  const words = '2 trades so far 1w 1l'
+  await page.getByTestId('day-box').fill(words)
+  await page.getByTestId('day-box').press('Enter')
+  await expect(page.getByTestId('day-answer')).toBeVisible()
+  /** What is stored: the kinds of the day's entries, and the day's own words. */
+  const stored = async (): Promise<unknown> => [(await storedLog(app)).map((entry) => entry.data.kind).sort(), (await storedDays(app)).map((record) => record.data.rawText)]
+  await expect.poll(stored).toEqual([['run'], ['']])
+  await drop(page, [{ name: 'orders_history_1.csv', text: csvText([...trip('14:35:00', '14:40:00'), ...trip('14:50:00', '14:55:00')]) }])
+  await settled(page)
+  await runButton(page).click()
+  await importedTo(page, '2 trades imported for Wed Nov 18')
+  await expect.poll(stored).toEqual([['trade', 'trade'], [words]])
+  await expect(dayText(page)).toHaveText('2 trades · 2 W')
+  await page.locator('.trades-page').last().focus()
+  await page.keyboard.press('Control+z')
+  await expect.poll(stored).toEqual([['run'], ['']])
+})
+
 test('a trade he threw away is shown as in Trash, unticked; ticked it comes back with his words', async () => {
   const { app, page } = await start({ config: { accounts: [LEAD] } })
   const text = csvText([...trip('14:35:00', '14:40:00'), ...trip('14:50:00', '14:55:00')])

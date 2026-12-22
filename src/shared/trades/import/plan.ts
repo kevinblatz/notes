@@ -35,12 +35,13 @@
  * he said it was a trade after all.
  */
 import { INSTRUMENT_KEYS, type InstrumentKey } from '../../risk'
-import { bookOf, bookOfKind, BOOKS, calendarNames, calendarsOf, legBook, otherBook, seenIn, standsIn } from '../book'
+import { bookOf, bookOfKind, BOOKS, calendarNames, calendarsOf, inBoth, legBook, otherBook, seenIn, standsIn } from '../book'
 import { fileGross } from '../math'
 import { isNoted, realStartMin } from '../query'
 import { contextFor } from '../reader/apply'
 import { readerContext } from '../reader/context'
 import { MISSED_KEY, readEntry, type NotTaken, type Reading } from '../reader/read'
+import { toldOneByOne } from '../tally'
 import { journalClock, momentOf, tradingDayAt } from '../time'
 import { ACCOUNT_COLORS, type Account, type AccountKind, type Book, type Cents, type DayKey, type Entry, type EntryData, type JournalConfig, type Leg } from '../types'
 import { buildTrades } from './build'
@@ -207,6 +208,8 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
    * a trade before it did can still hold them.
    */
   const passedOn = (entry: Entry): boolean => !!notTakenOf(entry)?.setup && !entry.data.reader.dismissed.includes(MISSED_KEY)
+  /** All his words tell of a trade is a friend's, a bot's, a replay's, or only asked (reading/whose.ts), and nothing of one was put on the entry. */
+  const notHis = (entry: Entry): boolean => !entry.data.imported && entry.data.direction === null && entry.data.entryPrice === null && readingOf(entry)?.others === true
   const familyOfMarket = (market: string): ReturnType<typeof familyOf> => familyOf((INSTRUMENT_KEYS as readonly string[]).includes(market) ? (market as InstrumentKey) : null)
   /**
    * His words can be about this trade: a market they name is of its family, and a side they name is its
@@ -351,17 +354,19 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
    * His own entries in a calendar that could be this trade: that day, the same market family, the
    * direction equal or unsaid (and then no other side named in his words); never words of a setup he
    * passed on, and never a time he typed before a complete export begins. `passed`: words of a setup
-   * he passed on too (only to tell him why one was not given its trade).
+   * he passed on too (only to tell him why one was not given its trade). `stoodIn`: one whose market
+   * was never said (the last one traded, put in by default) fits either family too.
    */
-  const typedFor = (cluster: readonly FileTrade[], book: Book, passed = false): Entry[] => {
+  const typedFor = (cluster: readonly FileTrade[], book: Book, passed = false, stoodIn = false): Entry[] => {
     const lead = leadOf(cluster)
     const family = familyOf(lead.instrument)
     if (family === null) return []
     const day = dayOf(cluster)
     return entries.filter((entry) => {
       const data = entry.data
-      if (bookOf(data) !== book || data.imported || data.kind !== 'trade' || data.missed || data.day !== day || familyOf(data.instrument) !== family || (data.direction !== null && data.direction !== lead.direction) || (!passed && passedOn(entry))) return false
-      if (!nameIt(entry, lead, family, data)) return false
+      const market = familyOf(data.instrument) === family || (stoodIn && data.instrument !== null && data.origins.instrument?.from === 'default')
+      if (bookOf(data) !== book || data.imported || data.kind !== 'trade' || data.missed || data.day !== day || !market || (data.direction !== null && data.direction !== lead.direction) || (!passed && passedOn(entry))) return false
+      if (!nameIt(entry, lead, family, data) || notHis(entry)) return false
       if (firstMinute !== null && lead.source === 'tradesyncer') {
         const at = typedAt(entry)
         if (at !== null && at < firstMinute) return false
@@ -391,11 +396,22 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
       return cluster.some((trade) => pricesFit(trade) && hundredthsOf(trade.entry) === entry.data.entryPrice && (entry.data.exitPrice === null || trade.exit === null || hundredthsOf(trade.exit) === entry.data.exitPrice))
     })
   const minuteOf = (cluster: readonly FileTrade[]): number => Math.floor(leadOf(cluster).tIn / 60_000) * 60_000
-  const timedFor = (cluster: readonly FileTrade[], book: Book, passed = false): Entry[] =>
-    typedFor(cluster, book, passed).filter((entry) => {
-      const moment = typedAt(entry)
-      return !typedUsed.has(entry.id) && moment !== null && Math.abs(moment - minuteOf(cluster)) <= TYPED_WINDOW_MS
+  const atHisTime = (cluster: readonly FileTrade[], entry: Entry): boolean => {
+    const moment = typedAt(entry)
+    return moment !== null && Math.abs(moment - minuteOf(cluster)) <= TYPED_WINDOW_MS
+  }
+  /**
+   * His entries at the time he typed. One whose market only stood in ("took a short at 9:20", read on an MES day) is this trade of
+   * the other market too, when no trade of the market that stands in was taken then: the file says what he traded.
+   */
+  const timedFor = (cluster: readonly FileTrade[], book: Book, passed = false): Entry[] => {
+    const family = familyOf(leadOf(cluster).instrument)
+    return typedFor(cluster, book, passed, true).filter((entry) => {
+      if (typedUsed.has(entry.id) || !atHisTime(cluster, entry)) return false
+      if (familyOf(entry.data.instrument) === family) return true
+      return entry.data.entryPrice === null && !open().some((other) => familyOf(leadOf(other).instrument) !== family && atHisTime(other, entry) && typedFor(other, book, passed).includes(entry))
     })
+  }
   // A thought from the quick box (DAY.md 5.6): no time or price typed, saved while a trade of the
   // file was open. That trade is the one he was in: its numbers come to his words. Each must be
   // the other's only match; a market or a side his words name must be the trade's, whatever they
@@ -415,7 +431,7 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
       if (data.instrument !== null && familyOf(data.instrument) !== family) return false
       if (data.loggedAt < lead.tIn || data.loggedAt > tOut + HELD_GRACE_MS) return false
       // "eyeing the MES short", "if MES gets to 6915.5 I'll short": a trade he only looks at is no thought in the one he is in.
-      if (readingOf(entry)?.looking) return false
+      if (readingOf(entry)?.looking || notHis(entry)) return false
       return nameIt(entry, lead, family, data) && (passed || !passedOn(entry))
     })
   }
@@ -729,6 +745,25 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
     }
   }
 
+  // ---- his counts of those days, whose trades are there now one by one
+
+  // Each calendar by itself: the count stands in one, and is weighed against the trades that one shows of the day once the
+  // files are in, wherever a file put them. A count he gave accounts of both kinds is left to him.
+  const lifted: ImportPlan['lifted'] = []
+  const comesInto = (item: PlannedEntry, book: Book): boolean => standsIn(item.data, book) && (item.before === null || item.action === 'back' || !standsIn(item.before, book))
+  for (const day of new Set(planned.map((item) => item.day))) for (const book of BOOKS) {
+    const there = planned.filter((item) => item.day === day && standsIn(item.data, book))
+    if (!there.some((item) => comesInto(item, book))) continue
+    const ofDay = entries.filter((entry) => entry.data.day === day && standsIn(entry.data, book) && !inPlan.has(entry.id))
+    // One in Trash is on the day only if he brings it back: the sheet knows (`back`).
+    const back = there.filter((item) => item.action === 'back').length
+    const singles = ofDay.filter((entry) => entry.data.kind === 'trade' && !entry.data.missed && !passedOn(entry)).length + there.length - back
+    const record = ofDay.find((entry) => entry.data.kind === 'day')?.data ?? null
+    for (const entry of toldOneByOne(ofDay.filter((one) => !inBoth(one.data)), record, singles + back)) {
+      lifted.push({ entryId: entry.id, day, book, words: entry.data.rawText, back: Math.max(0, entry.data.tradeCountMax! - singles) })
+    }
+  }
+
   // ---- the sheet's own lines
 
   const counts: ImportPlan['counts'] = { new: 0, fills: 0, joins: 0, refresh: 0, same: 0 }
@@ -794,5 +829,5 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
   }
 
   const starts = files.map((file) => file.completeFrom).filter((moment): moment is number => moment !== null)
-  return { entries: planned, alongside, cut, accounts, days: [...new Set(planned.map((item) => item.day))].sort(), counts, totals, warnings, completeFrom: starts.length === 0 ? null : Math.max(...starts) }
+  return { entries: planned, alongside, lifted, cut, accounts, days: [...new Set(planned.map((item) => item.day))].sort(), counts, totals, warnings, completeFrom: starts.length === 0 ? null : Math.max(...starts) }
 }

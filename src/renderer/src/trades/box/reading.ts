@@ -21,7 +21,7 @@
  */
 import type { Speller } from '@shared/spelling'
 import { journalClock } from '@shared/trades/time'
-import { type ApplyOptions, applySuggestions, chooseAlternative, contextFor, dismissSuggestion, hasTradeFacts, provenanceOf, readInto, type ReadResult, setByHand, takeBack, withdrawKeys } from '@shared/trades/reader/apply'
+import { type ApplyOptions, applySuggestions, chooseAlternative, contextFor, dismissSuggestion, hasTradeFacts, provenanceOf, readInto, readPassAgain, type ReadResult, setByHand, takeBack, withdrawKeys } from '@shared/trades/reader/apply'
 import { readerContext } from '@shared/trades/reader/context'
 import { MISSED_KEY, readEntry, reconcile, type ReaderContext, type Suggestion } from '@shared/trades/reader/read'
 import type { Entry, EntryData, JournalConfig, ScalarField, Span } from '@shared/trades/types'
@@ -176,7 +176,11 @@ function offersFrom(data: EntryData, asked: readonly Suggestion[], reading: read
  * "yesterday" means the same day however often the paragraph is read again.
  */
 export function planReading(entry: Pick<Entry, 'id' | 'data'>, config: JournalConfig, entries: readonly Entry[], speller: Speller | null, options?: ApplyOptions): ReadPlan {
-  return plan(entry, config, entries, speller, options, readInto)
+  // A setup he let go, kept as that by the day box or by Q: his edited words stay one's. (The quick box's is read again whole: its words may be a trade's now.)
+  // One he marked by hand after it was read as a trade is read again as the trade's words.
+  const { data } = entry
+  const letGo = data.missed && !data.reader.applied.includes(MISSED_KEY) && !(['direction', 'entryPrice', 'entryMin', 'exitPrice'] as const).some((field) => data.origins[field]?.from === 'words')
+  return plan(entry, config, entries, speller, options, letGo ? readPassAgain : readInto)
 }
 
 /**
@@ -249,7 +253,7 @@ function plan(entry: Pick<Entry, 'id' | 'data'>, config: JournalConfig, entries:
     const result = read(data, context, config, options)
     // The same reading without its new fills: withdrawals and what was kept, as apply.ts does them.
     const asked = reconcile(result.reading, { dismissed: data.reader.dismissed, applied: data.reader.applied }, provenanceOf(data))
-    const saved = applySuggestions(withdrawKeys(data, asked.withdraw, config, options), asked.kept, config, options)
+    const saved = applySuggestions(withdrawKeys(data, result.withdrawn, config, options), asked.kept, config, options)
     saved.writeUp = result.data.writeUp
     return { saved, result }
   }

@@ -3,12 +3,15 @@
  * write-up to, and the clocks and the market it reads the words with. Pure; the window only
  * supplies the computer's zone and the corrector.
  */
+import { readMarket } from '../../marketRead'
+import type { InstrumentKey } from '../../risk'
 import type { Speller } from '../../spelling'
 import { momentsOf } from '../import/entry'
 import { isTradeLike, outcomeOf } from '../math'
 import { lastInstrumentOf } from '../reader/context'
 import { zoneOffsetMinutes } from '../time'
 import type { DayKey, Entry, JournalConfig } from '../types'
+import { familyOfKey } from './market'
 import type { DayContext, DayTrade } from './types'
 
 const live = (entry: Entry): boolean => entry.deletedAt === null && !entry.data.draft && isTradeLike(entry)
@@ -32,7 +35,13 @@ export function dayTradesFor(entries: readonly Entry[], day: DayKey, config: Jou
         entry: data.entryPrice,
         exit: data.exitPrice,
         outcome: outcome === 'win' || outcome === 'loss' || outcome === 'breakeven' ? outcome : null,
-        hasWords: data.rawText.trim() !== ''
+        hasWords: data.rawText.trim() !== '',
+        stop: data.stopPrice,
+        target: data.targetPrice,
+        market: data.instrument,
+        ...(data.imported ? {} : { said: data.rawText }),
+        // A setup he let go is no trade to the reader: only the same setup told again goes to it.
+        ...(data.missed ? { missed: true, keys: (readMarket(data.rawText)?.features ?? []).filter((feature) => !feature.key.startsWith('tf:')).map((feature) => feature.key) } : {})
       }
     })
 }
@@ -60,7 +69,29 @@ export function dayContextFor(
   const ofDay = entries.filter((entry) => live(entry) && entry.data.day === day)
   // The day's own market first (its trades say what he traded), else what he traded last.
   const instrument = ofDay.find((entry) => entry.data.instrument !== null)?.data.instrument ?? instrumentKey(lastInstrumentOf(entries.filter(live)))
-  return { day, zone: config.profile.timeZone, offsets: dayOffsets(day, config, options.computerZone ?? null), instrument, config, speller: options.speller ?? null }
+  return { day, zone: config.profile.timeZone, offsets: dayOffsets(day, config, options.computerZone ?? null), instrument, usual: usualContracts(entries, day), config, speller: options.speller ?? null }
+}
+
+/**
+ * The contract he usually trades of each family by that day: the day's own first, else the one most of his trades up to then
+ * were in (of two as often, the later). Nothing after the day is counted: what he traded later never changes how it is read.
+ */
+function usualContracts(entries: readonly Entry[], day: DayKey): NonNullable<DayContext['usual']> {
+  const usual: NonNullable<DayContext['usual']> = {}
+  for (const family of ['ES', 'NQ'] as const) {
+    const traded = entries.filter((entry) => live(entry) && !entry.data.missed && entry.data.day <= day && familyOfKey(entry.data.instrument) === family && entry.data.origins.instrument?.from !== 'default')
+    const ofDay = traded.filter((entry) => entry.data.day === day)
+    const counts = new Map<InstrumentKey, { count: number; at: string }>()
+    for (const entry of ofDay.length > 0 ? ofDay : traded) {
+      const key = entry.data.instrument as InstrumentKey
+      const at = `${entry.data.day} ${String(entry.data.entryMin ?? 0).padStart(4, '0')}`
+      const had = counts.get(key)
+      counts.set(key, { count: (had?.count ?? 0) + 1, at: had && had.at > at ? had.at : at })
+    }
+    const best = [...counts].sort((a, b) => b[1].count - a[1].count || (b[1].at > a[1].at ? 1 : -1))[0]
+    if (best) usual[family] = best[0]
+  }
+  return usual
 }
 
 const MARKETS = ['ES', 'MES', 'NQ', 'MNQ'] as const

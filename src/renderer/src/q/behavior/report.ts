@@ -107,18 +107,35 @@ function sourceDays(today: string, period: Span) {
   return period === 'last-week' ? periodRange({ type: 'week' }, addDays(today, -7)) : periodRange({ type: period }, today)
 }
 
+/** Said of a number that was not so: "could have been 5/5", "wish it was 4/5". */
+const NOT_THE_RATING = /\b(?:should(?:'?ve|a)?|would(?:'?ve|a)?|could(?:'?ve|a)?|wish(?:ed)?|supposed to|aim(?:ing)? for|target(?:ing)?)\b[^.!?\n]{0,30}?\d{1,2}\s*(?:\/|out of)\s*(?:5|10)\b(?:\s+conf(?:idence)?\b)?/g
+const OF = String.raw`(\d{1,2})\s*(?:\/|out of)\s*(5|10)\b(?!\s*(?:days|trades|times|wins|weeks|setups|\/))`
+/** "confidence 4/5", "conf was like a 6 out of 10", "no confidence at all. 1/5." */
+const CONFIDENCE_FIRST = new RegExp(
+  String.raw`\bconf(?:idence)?(?: level)?(?: (?:is|was) (?:shot|low|high|gone|good|bad|down|up)[.,])?[\s:=-]*(?:(?:was|is|of|like|a|an|at|about|around|maybe|prob|probably|only|just|today|honestly|on (?:it|that|this)(?: one)?)\s+)*` + OF, 'g')
+/** "4/5 confidence", "had 2/5 confidence in it"; not "execution 2/5 confidence 4/5", where the word belongs to the number after it. */
+const CONFIDENCE_LAST = new RegExp(OF + String.raw`\s+(?:in |on )?(?:my )?conf(?:idence)?\b(?!(?: level)?[\s:=-]*(?:(?:was|is)\s+)?\d)`, 'g')
+
 // Only explicit, unambiguous confidence ratings. An adjective or an unqualified digit is not a score.
 export function ratingOf(words: string): number | undefined {
+  if (!/conf/i.test(words)) return
   const clean = words
     .toLowerCase()
     .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\b/g, (s) =>
       String(['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'].indexOf(s))
     )
-  const ratings = [...clean.matchAll(/\bconfidence(?: level)?(?: was| is| of)?\s*[:=-]?\s*(\d{1,2})\s*(?:\/|out of)\s*(5|10)\b/g)]
-  if (ratings.length !== 1 || /\b(?:not|never|no|target|aim for|actually|hypothetical|would)\b.{0,18}\bconfidence\b/.test(clean))
+    .replace(/’/g, "'")
+    .replace(/\boutta\b/g, 'out of')
+    .replace(NOT_THE_RATING, ' ')
+  // By where its number stands, so one said both ways ("confidence 4/5 confidence") is one.
+  const ratings = new Map<number, RegExpMatchArray>()
+  for (const match of clean.matchAll(CONFIDENCE_FIRST)) ratings.set(match.index + match[0].search(/\d{1,2}\s*(?:\/|out of)/), match)
+  for (const match of clean.matchAll(CONFIDENCE_LAST)) ratings.set(match.index, match)
+  if (ratings.size !== 1 || /\b(?:not|never|no|target|aim for|actually|hypothetical|would)\b.{0,18}\bconf(?:idence)?\b/.test(clean))
     return
-  const numerator = Number(ratings[0]![1]),
-    denominator = Number(ratings[0]![2])
+  const [rating] = ratings.values()
+  const numerator = Number(rating![1]),
+    denominator = Number(rating![2])
   if (numerator < 1 || numerator > denominator) return
   return (5 * numerator) / denominator
 }

@@ -193,6 +193,13 @@ export interface ImportPlan {
    * the entries, in the same step, for each day Import writes.
    */
   alongside: Array<{ entryId: string; day: DayKey; before: EntryData; data: EntryData }>
+  /**
+   * Counts of his ("3 trades so far, 2w 1l", dayreader) whose trades the day has one by one with these files: they go in the
+   * same step, and their words stay on the day's page. Each in its own calendar (`book`), against the trades that one shows;
+   * only his own words, and only with nothing else put on them (tally.ts). `back`: how many of that day's trades in Trash must
+   * come back with it before the day holds as many as the count says (0: none; the count stays when he leaves them in Trash).
+   */
+  lifted: Array<{ entryId: string; day: DayKey; book: Book; words: string; back: number }>
   /** The platform accounts in the files, and the journal account each belongs to (through Account.platformIds); null: not known yet. */
   accounts: Array<{ name: string; accountId: string | null; trades: number }>
   days: DayKey[]

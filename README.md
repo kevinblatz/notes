@@ -605,7 +605,9 @@ its trades in order, and a page for each trade.
 4. The day's page opens with the keyboard in the box. Tell it about the day, trade by trade or all
    at once, as fast and messy as you like, and press **Enter** (**Shift + Enter** for a new line).
    Each part of what you wrote goes onto the trade it is about. A trade the file did not have is
-   made from your words. One line says what happened, with **Undo**.
+   made from your words, in the market you name or whose prices they are. Rows (`8:41 s 6951.25 >
+   6944`), a list of results with a list of times, and "2 micros on everything" are read too, and
+   "6 trades, 2w 4l" is kept as one entry of six. One line says what happened, with **Undo**.
 5. Paste your morning charts and plan under **Before the open**. Then paste the day's TradingView
    screenshot under it (**Ctrl + V**, drop, or choose a file): the journal reads the chart's own
    price and time labels and draws every trade on its candles, numbered like the cards.

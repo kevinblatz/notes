@@ -26,6 +26,7 @@ import { accountIdOf, fileNet, joinPages, kindInName, leadOf, newAccountsFor, pa
 import { entryNet, legAccounts } from '@shared/trades/math'
 import { isCounted, queryContext, summarize } from '@shared/trades/query'
 import type { FileTrade, ImportAction, ImportPlan, ParsedFile, ParseFailure, PlannedEntry } from '@shared/trades/import'
+import { wordsKept } from '@shared/trades/tally'
 import { journalClock } from '@shared/trades/time'
 import type { Account, AccountGroup, AccountKind, Book, Cents, ClockMinutes, DayKey, Direction, EntryData, Hundredths, ImportPrefs, JournalConfig, Entry } from '@shared/trades/types'
 import { clock, count, day as dayLabel, tallyOf } from '../format'
@@ -589,6 +590,8 @@ export interface ImportSteps {
   update: Array<{ id: string; data: EntryData }>
   /** Entries in Trash that come back, with the file's numbers and everything of his. */
   back: Array<{ id: string; data: EntryData }>
+  /** His counts whose trades are there one by one now: they go, and their words stay on the day (ImportPlan `lifted`). */
+  lifted: ImportPlan['lifted']
   /** The undo step's name, and the key its own Undo finds it by. */
   label: string
   /** "11 trades imported for Tue Dec 1" */
@@ -619,6 +622,13 @@ export function stepsOf(review: Review, dismiss: readonly string[] = [], today?:
   // (an old entry split first): they take the accounts the file's trades were on, so the day ends on
   // the file's accounts whatever order he did things in. Same file again: none.
   for (const item of review.plan.alongside) if (taken.some((line) => line.day === item.day)) update.push({ id: item.entryId, data: item.data })
+  // A count goes only when every trade the plan brings to its calendar that day is taken: with one left out, the day may not
+  // hold them all. One here already is on the day; one in Trash is when he ticked it, and the count may need it to be.
+  const lifted = review.plan.lifted.filter((item) => {
+    const lines = review.days.flatMap((day) => day.lines).filter((line) => line.day === item.day && line.books.includes(item.book))
+    const returns = lines.filter((line) => line.action === 'back' && line.included).length
+    return lines.some((line) => line.included) && lines.every((line) => line.included || line.action === 'same' || line.action === 'back') && returns >= item.back
+  })
   const perDay = new Map<DayKey, number>()
   for (const line of taken) perDay.set(line.day, (perDay.get(line.day) ?? 0) + 1)
   const dayKeys = [...perDay.keys()].sort()
@@ -655,6 +665,7 @@ export function stepsOf(review: Review, dismiss: readonly string[] = [], today?:
     create,
     update,
     back,
+    lifted,
     label: `Import ${trades} for ${when}`,
     toast: `${trades} imported for ${when}`,
     day,
@@ -665,7 +676,17 @@ export function stepsOf(review: Review, dismiss: readonly string[] = [], today?:
 /** The journal's doors the import goes through (trades/actions.ts and the app's toast), so this file can be tested without a window. */
 export interface Doors {
   saveConfig: (recipe: (config: JournalConfig) => JournalConfig) => Promise<boolean>
-  applyBatch: (batch: { create?: readonly EntryData[]; update?: ReadonlyArray<{ id: string; recipe: (data: EntryData) => EntryData }>; back?: ReadonlyArray<{ id: string; recipe: (data: EntryData) => EntryData }>; rebook?: boolean }, undoLabel: string) => Promise<{ ok: boolean; made: string[] }>
+  applyBatch: (
+    batch: {
+      create?: readonly EntryData[]
+      update?: ReadonlyArray<{ id: string; recipe: (data: EntryData) => EntryData }>
+      back?: ReadonlyArray<{ id: string; recipe: (data: EntryData) => EntryData }>
+      days?: ReadonlyArray<{ day: DayKey; book?: Book; recipe: (data: EntryData) => EntryData }>
+      trash?: readonly string[]
+      rebook?: boolean
+    },
+    undoLabel: string
+  ) => Promise<{ ok: boolean; made: string[] }>
   undoBatchStep: (label: string) => Promise<boolean>
   toast: (message: string, options: { action: { label: string; run: () => void } }) => unknown
   openDay: (day: DayKey, book: Book) => void
@@ -685,8 +706,19 @@ export async function applyImport(steps: ImportSteps, doors: Doors): Promise<Imp
   // The accounts first: an entry's leg names its account.
   if (!(await doors.saveConfig(steps.config))) return 'config'
   const whole = (items: ImportSteps['update']): Array<{ id: string; recipe: () => EntryData }> => items.map((item) => ({ id: item.id, recipe: () => item.data }))
-  // Each trade says itself which calendars it is in (`rebook`), whichever is showing.
-  const result = await doors.applyBatch({ create: steps.create, update: whole(steps.update), ...(steps.back.length > 0 ? { back: whole(steps.back) } : {}), rebook: true }, steps.label)
+  const gone = steps.lifted
+  const result = await doors.applyBatch(
+    {
+      create: steps.create,
+      update: whole(steps.update),
+      ...(steps.back.length > 0 ? { back: whole(steps.back) } : {}),
+      // His count goes, its words onto the page of its own calendar.
+      ...(gone.length > 0 ? { trash: gone.map((item) => item.entryId), days: gone.map((item) => ({ day: item.day, book: item.book, recipe: (data: EntryData) => ({ ...data, rawText: wordsKept(data.rawText, item.words) }) })) } : {}),
+      // Each trade says itself which calendars it is in (`rebook`), whichever is showing.
+      rebook: true
+    },
+    steps.label
+  )
   if (!result.ok) return 'partly'
   doors.toast(steps.toast, { action: { label: 'Undo', run: () => void doors.undoBatchStep(steps.label) } })
   if (steps.day !== null) doors.openDay(steps.day, steps.book)
