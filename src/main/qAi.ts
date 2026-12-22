@@ -10,9 +10,10 @@
  */
 import { app, ipcMain, safeStorage } from 'electron'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import { Q_CHANNEL, Q_CLOUD_SETTING, type QReply, type QRequest, type QStatus, type QResult } from '@shared/qAi'
+import { forgetKeyInCopies } from './store/upgradeCopy'
 import type { WindowManager } from './windowManager'
 import { registerQSpeak } from './qSpeak'
 import { Q_SPEAK } from '@shared/qSpeak'
@@ -159,6 +160,8 @@ async function configure(file: string, existing: Stored, payload: unknown): Prom
   const updated = { provider: next.provider, model: next.provider === 'off' ? '' : next.model, encrypted }
   writeFileSync(file + '.tmp', JSON.stringify(updated), { mode: 0o600 })
   renameSync(file + '.tmp', file)
+  // Removed here, it is gone from the copies as well.
+  if (existing.encrypted && !encrypted) forgetKeyInCopies(dirname(file))
   return updated
 }
 

@@ -159,6 +159,8 @@ const DATA_SIDECARS = ['-wal', '-journal'] as const
 
 /** "upgrade-0.8.1-to-0.9.0-2026-12-15_093012", "before-restore-2026-12-15_094501-2", "daily-2026-12-16_080211". */
 const COPY_NAME = /^(?:upgrade-[A-Za-z0-9._-]+-to-[A-Za-z0-9._-]+|before-restore|daily)-\d{4}-\d{2}-\d{2}_\d{6}(?:-\d+)?$/
+/** Folders in the backups folder that hold a damaged notes file as it was found (recover.ts). */
+export const DAMAGED_PREFIX = 'damaged-'
 /** A replay segment as qReplayStore.ts names it: the name is its index. */
 const SEGMENT = /^q-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}-\d{13}-(?:webm|vp8|vp9|h264)-(?:partial|\d{13}-[a-f0-9]{32})\.webm$/
 /** Videos named in a manifest at most; the count and the size cover all of them. */
@@ -285,10 +287,10 @@ export const holdsBytes = (path: string): boolean => {
 
 export const remove = (path: string): void => rmSync(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
 
-function writeAtomically(file: string, text: string): void {
+function writeAtomically(file: string, text: string, mode?: number): void {
   mkdirSync(dirname(file), { recursive: true })
   const temp = `${file}.${process.pid}.tmp`
-  writeFileSync(temp, text)
+  writeFileSync(temp, text, { mode })
   try {
     try {
       renameRetrying(temp, file)
@@ -1441,4 +1443,46 @@ export function cloudKept(profile: string, cloudAllowed: boolean): CloudKept | n
   } catch {
     return null
   }
+}
+
+/** The key in a q-provider.json, encrypted by Windows: null when the file is not there or cannot be read, '' when it holds none. */
+function keyIn(file: string): string | null {
+  try {
+    const saved = JSON.parse(readFileSync(file, 'utf8')) as { encrypted?: unknown }
+    return typeof saved.encrypted === 'string' ? saved.encrypted : ''
+  } catch {
+    return null
+  }
+}
+
+/**
+ * He removed Q's saved key: it goes from every copy too. The rest of each copy stays as it was,
+ * and its manifest names the file as it is now, so the copy can still be restored. Written so that
+ * one cut short is finished by the next: the manifest first, then the file.
+ */
+export function forgetKeyInCopies(profile: string): void {
+  for (const copy of listCopies(profile)) {
+    const path = ITEMS.provider.path
+    const file = under(copy.dir, path)
+    if (!keyIn(file)) continue
+    try {
+      const text = JSON.stringify({ ...(JSON.parse(readFileSync(file, 'utf8')) as object), encrypted: '' })
+      const bytes = Buffer.byteLength(text)
+      const sha256 = createHash('sha256').update(text).digest('hex')
+      const manifest: CopyManifest = {
+        ...copy.manifest,
+        items: copy.manifest.items.map((item) => (item.id === 'provider' ? { ...item, bytes } : item)),
+        files: copy.manifest.files.map((entry) => (entry.path === path ? { ...entry, bytes, sha256 } : entry))
+      }
+      writeAtomically(join(copy.dir, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`)
+      writeAtomically(file, text, 0o600)
+    } catch {
+      // Held just now: with the next day's copy it is tried again (dailyCopy.ts).
+    }
+  }
+}
+
+/** The same, for a copy that could not be written when he removed it: only once the key is gone here. */
+export function finishForgettingKey(profile: string): void {
+  if (keyIn(under(profile, ITEMS.provider.path)) === '') forgetKeyInCopies(profile)
 }

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Q_CHANNEL, Q_CLOUD_SETTING } from '@shared/qAi'
 import { installQAi } from '../../src/main/qAi'
+import { checkCopy, finishForgettingKey, listCopies, makeCopy } from '../../src/main/store/upgradeCopy'
 
 type Listener = (event: unknown, input?: unknown) => Promise<unknown>
 const mocks = vi.hoisted(() => ({
@@ -317,5 +318,33 @@ describe('No API key: the developer setting off, as everyone has it', () => {
     call.mockResolvedValueOnce(Response.json({ message: { content: JSON.stringify(reply) } }))
     expect(await invoke('ask', ask)).toEqual({ ok: true, value: reply })
     for (const [url] of call.mock.calls) expect(String(url)).toMatch(/^http:\/\/127\.0\.0\.1:11434\//)
+  })
+})
+
+describe('a removed key and the copies of the profile', () => {
+  const saved = JSON.stringify({ provider: 'openai', model: 'gpt-4.1-mini', encrypted: Buffer.from('made-up encrypted key').toString('base64') })
+  const inCopies = () => listCopies(mocks.root).map((copy) => JSON.parse(readFileSync(join(copy.dir, 'q-provider.json'), 'utf8')) as unknown)
+
+  it('no copy still holds it, and each copy can still be put back', async () => {
+    vi.stubEnv(Q_CLOUD_SETTING, '')
+    writeFileSync(config(), saved, { mode: 0o600 })
+    for (const kind of ['upgrade', 'daily', 'before-restore'] as const) makeCopy({ profile: mocks.root, kind, from: '0.8.1', to: '1.0.0', now: Date.UTC(2026, 11, 14, 15) })
+    install()
+    expect(await invoke('status')).toMatchObject({ value: { storedKey: true } })
+    expect(await invoke('configure', { provider: 'openai', model: 'gpt-4.1-mini', forgetKey: true })).toMatchObject({ ok: false })
+    expect(inCopies()).toHaveLength(3)
+    expect(await invoke('configure', { provider: 'off', model: '', forgetKey: true })).toMatchObject({ ok: true, value: { storedKey: false } })
+    expect(inCopies()).toEqual(Array(3).fill({ provider: 'openai', model: 'gpt-4.1-mini', encrypted: '' }))
+    for (const copy of listCopies(mocks.root)) expect(checkCopy(copy, true)).toBeNull()
+  })
+
+  it('one that could not be written then is done with the next day’s copy, but never while the key is still kept here', () => {
+    writeFileSync(config(), saved, { mode: 0o600 })
+    makeCopy({ profile: mocks.root, kind: 'upgrade', from: '0.8.1', to: '1.0.0', now: Date.UTC(2026, 11, 14, 15) })
+    finishForgettingKey(mocks.root)
+    expect(inCopies()).toEqual([JSON.parse(saved)])
+    writeFileSync(config(), JSON.stringify({ provider: 'off', model: '', encrypted: '' }))
+    finishForgettingKey(mocks.root)
+    expect(inCopies()).toEqual([{ provider: 'openai', model: 'gpt-4.1-mini', encrypted: '' }])
   })
 })

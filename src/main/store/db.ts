@@ -219,6 +219,9 @@ const SAID_TYPED_NOTICE_SETTING = 'saidTypedNotice'
  */
 const FUNDED_SETTING = 'fundedEntries'
 
+/** Set once the file has been written anew without the remains of what was deleted before 1.0.0 (`wipeOldRemains`). */
+const WIPED_SETTING = 'wipedRemains'
+
 const isSaidMark = (value: unknown): value is SaidMark => {
   const mark = value as Partial<SaidMark> | null
   return typeof mark === 'object' && mark !== null && typeof mark.at === 'number' && Number.isFinite(mark.at) && (mark.via === 'voice' || mark.via === 'typed')
@@ -337,6 +340,18 @@ export class NotesDb {
     } finally {
       reader.close()
     }
+  }
+
+  /**
+   * What he deleted for good before the app wiped it (secure_delete, 1.0.0) can still lie in the
+   * unused parts of the file. Once in the life of a notes file it is written anew without them:
+   * at a quit, when nobody waits for it. True when this call did it.
+   */
+  wipeOldRemains(): boolean {
+    if (this.getSetting(WIPED_SETTING)) return false
+    this.db.exec('VACUUM')
+    this.setSetting(WIPED_SETTING, { at: this.now() })
+    return true
   }
 
   /** Force everything committed so far into the main database file. */

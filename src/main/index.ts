@@ -195,6 +195,11 @@ async function main(): Promise<void> {
   // machine one of them came after the database had closed: an error nothing caught, whose
   // error box nobody saw, and the app never ended.
   app.on('quit', () => {
+    try {
+      lib.db.wipeOldRemains()
+    } catch {
+      // At the next quit then: no room for it just now, or another program holds the file.
+    }
     lib.close()
     // Its size and time as closed, so the next start can tell an older version wrote it in between
     // (he went back to 0.8.1, then forward again) and copy everything first (store/upgradeCopy.ts).

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
+import { DatabaseSync } from 'node:sqlite'
 import { Library } from '../../src/main/store/library'
 import { cleanupTempDirs, tempDir, text } from './helpers'
 
@@ -25,4 +26,28 @@ it('what is deleted for good cannot be read back from the notes file', () => {
   lib.purge('all')
   lib.close()
   expect({ note: filesWith(dir, 'ZEBRAWORD'), entry: filesWith(dir, 'QUOKKAWORD') }).toEqual({ note: [], entry: [] })
+})
+
+it('what was deleted for good before the app wiped it goes once, at a quit, and nothing else changes', () => {
+  const dir = tempDir()
+  const make = new Library(dir)
+  make.createNote({ id: 'kept-note-0001', title: 'Kept', content: text('Still here.'), tags: [], placement: { kind: 'row', index: 0 } })
+  make.createNote({ id: 'gone-note-0001', title: null, content: text('ZEBRAWORD made up '.repeat(300)), tags: [], placement: { kind: 'row', index: 0 } })
+  make.close()
+  // As a version before 1.0.0 deleted it: the space only marked as free.
+  const old = new DatabaseSync(join(dir, 'notes.db'))
+  old.exec(`PRAGMA secure_delete = OFF; PRAGMA foreign_keys = ON; DELETE FROM notes WHERE id = 'gone-note-0001'`)
+  old.close()
+  expect(filesWith(dir, 'ZEBRAWORD')).toEqual(['notes.db'])
+
+  const lib = new Library(dir)
+  expect(lib.db.wipeOldRemains()).toBe(true)
+  expect(lib.db.wipeOldRemains()).toBe(false)
+  lib.close()
+  expect(filesWith(dir, 'ZEBRAWORD')).toEqual([])
+  const again = new Library(dir)
+  expect(again.db.wipeOldRemains()).toBe(false)
+  expect(again.listLive().map((note) => note.plainText)).toEqual(['Still here.'])
+  expect(again.db.schemaVersion()).toBe(2)
+  again.close()
 })
