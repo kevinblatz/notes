@@ -244,3 +244,33 @@ describe('import validation', () => {
     target.close()
   })
 })
+
+describe('what he writes while a Replace is at work', () => {
+  it('is in the safety backup, whenever in it he wrote it', async () => {
+    const { lib: source } = seed(tempDir())
+    const file = join(tempDir(), 'my.tnbackup')
+    await exportBackup(source, file, APP.appVersion)
+    source.close()
+    // Written after so many turns of the event loop: from the first moment of the restore to its last.
+    for (const wait of [0, 1, 2, 4, 8, 16, 32, 64]) {
+      const target = new Library(tempDir())
+      for (let n = 0; n < 30; n++) target.createNote({ id: `mine-${String(n).padStart(8, '0')}`, title: null, content: text(`mine ${n}`), tags: [], placement: atEnd })
+      const reader = await BackupReader.open(file)
+      let done = false
+      const restore = importBackup(target, reader, 'replace', APP).finally(() => (done = true))
+      for (let turn = 0; turn < wait && !done; turn++) await new Promise((resolve) => setImmediate(resolve))
+      const inTime = !done
+      if (inTime) target.createNote({ id: 'typed-0000001', title: null, content: text('typed while it ran'), tags: [], placement: atEnd })
+      const result = await restore
+      reader.close()
+      if (inTime) {
+        const safety = await BackupReader.open(result.safetyBackupPath!)
+        const held = safety.notes.some((note) => note.id === 'typed-0000001')
+        safety.close()
+        // Either it was part of what was replaced, and is in the copy, or it came after and is there now.
+        expect(held || target.db.getNote('typed-0000001') !== null, `after ${wait} turns`).toBe(true)
+      }
+      target.close()
+    }
+  })
+})

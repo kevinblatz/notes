@@ -42,8 +42,8 @@ import { ImportFiles } from './importFiles'
 import type { ShortcutManager } from './shortcut'
 import { MAX_IMAGE_BYTES, MAX_PREVIEW_BYTES } from './store/attachments'
 import { BACKUP_EXTENSION, BackupReader, exportBackup, importBackup, summarize, timestampForFile } from './store/backup'
-import { SCHEMA_VERSION } from './store/db'
-import type { Library } from './store/library'
+import { isHeldElsewhere, SCHEMA_VERSION } from './store/db'
+import { DRAFT_KEY, MAX_DRAFT, type Library } from './store/library'
 import { MAX_TEXT_FILE_BYTES, safeFileName, writeTextFile } from './store/textFile'
 import type { WindowManager } from './windowManager'
 
@@ -111,6 +111,7 @@ const zEntryData = zSizedObject<EntryData>(MAX_ENTRY_JSON)
 const zCreateEntry = z.object({ id: zId, data: zEntryData })
 const zSaveEntry = z.object({ id: zId, expectedRevision: z.number().int().nonnegative(), data: zEntryData })
 const zEntryRef = z.object({ id: zId })
+const zDraft = z.object({ key: z.string().regex(DRAFT_KEY), text: z.string().max(MAX_DRAFT).nullable() })
 const zSaveConfig = z.object({ config: zSizedObject<Record<string, unknown>>(MAX_CONFIG_JSON) })
 const zCsvExport = z.object({ text: z.string().max(MAX_TEXT_FILE_BYTES), suggestedName: z.string().max(200) })
 
@@ -118,6 +119,30 @@ function toBytes(value: ArrayBuffer | ArrayBufferView): Uint8Array {
   if (value instanceof ArrayBuffer) return new Uint8Array(value)
   return new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
 }
+
+/** Another program holds the notes file: asked again so many times, about four seconds in all, with the app free in between. */
+const HELD_TRIES = 12
+const HELD_PAUSE_MS = 100
+
+/** What the window writes into the collection a backup replaces or adds to. */
+const WRITES = new Set<string>([
+  IPC.createNote,
+  IPC.saveNote,
+  IPC.discardNote,
+  IPC.trashNote,
+  IPC.restoreNote,
+  IPC.purge,
+  IPC.saveLayout,
+  IPC.setPins,
+  IPC.importImage,
+  IPC.ensureSessionLog,
+  IPC.saveJournalConfig,
+  IPC.createEntry,
+  IPC.saveEntry,
+  IPC.trashEntry,
+  IPC.restoreEntry,
+  IPC.discardEntry
+])
 
 export interface IpcContext {
   library: Library
@@ -147,6 +172,8 @@ export function registerIpc(context: IpcContext): void {
   // closed in between, so the file is never held open while the user decides (on Windows an
   // open file cannot be moved, renamed or deleted).
   let pendingImport: { token: string; filePath: string } | null = null
+  /** Settles when the import that is running is done; null when none is. */
+  let importing: Promise<unknown> | null = null
   /** Files written by this run (backups, a CSV export); the only paths "Show file" may reveal. */
   const revealable = new Set<string>()
 
@@ -168,7 +195,16 @@ export function registerIpc(context: IpcContext): void {
   const handle = <T>(channel: string, fn: (payload: unknown, event: IpcMainInvokeEvent) => T | Promise<T>): void => {
     ipcMain.handle(channel, async (event, payload: unknown) => {
       if (!fromApp(event)) throw new Error('Request refused.')
-      return fn(payload, event)
+      // While a backup is being put in place, what he writes waits: it goes into the collection that is there afterwards.
+      if (importing && WRITES.has(channel)) await importing
+      for (let tries = 1; ; tries++) {
+        try {
+          return await fn(payload, event)
+        } catch (error) {
+          if (tries === HELD_TRIES || !isHeldElsewhere(error)) throw error
+          await new Promise((resolve) => setTimeout(resolve, HELD_PAUSE_MS))
+        }
+      }
     })
   }
 
@@ -190,6 +226,7 @@ export function registerIpc(context: IpcContext): void {
       trashCount: state.trashCount,
       preferences: library.getPreferences(),
       session: context.session,
+      drafts: library.getDrafts(),
       shortcut: shortcuts.status(),
       hotkeys: shortcuts.statuses(),
       window: windows.status(),
@@ -209,6 +246,11 @@ export function registerIpc(context: IpcContext): void {
   })
 
   handle(IPC.discardNote, (payload) => library.discardEmptyNote(zId.parse(payload)))
+  handle(IPC.noteVersions, (payload) => library.noteVersions(zId.parse(payload)))
+  handle(IPC.noteVersion, (payload) => {
+    const { id, version } = z.object({ id: zId, version: z.number().int().positive() }).parse(payload)
+    return library.noteVersion(id, version)
+  })
   handle(IPC.trashNote, (payload) => library.trashNote(zId.parse(payload)))
   handle(IPC.restoreNote, (payload) => library.restoreNote(zId.parse(payload)))
   handle(IPC.listTrash, () => library.listTrash())
@@ -221,6 +263,11 @@ export function registerIpc(context: IpcContext): void {
   handle(IPC.saveLayout, (payload) => {
     assertWritable()
     return library.saveLayout(payload)
+  })
+  handle(IPC.saveDraft, (payload) => {
+    assertWritable()
+    const { key, text } = zDraft.parse(payload)
+    library.saveDraft(key, text)
   })
   handle(IPC.setPins, (payload) => library.setPins(z.array(z.string().max(64)).max(100000).parse(payload)))
 
@@ -389,10 +436,13 @@ export function registerIpc(context: IpcContext): void {
     let result: Awaited<ReturnType<typeof importBackup>>
     try {
       await windows.requestFlush(1500)
-      result = await importBackup(library, reader, mode, { appVersion: app.getVersion() })
+      const work = importBackup(library, reader, mode, { appVersion: app.getVersion() })
+      importing = work.catch(() => undefined)
+      result = await work
     } catch (error) {
       return failed(`Nothing was changed. ${messageOf(error)}`)
     } finally {
+      importing = null
       reader.close()
     }
     // What was in the backup is his collection now: whatever fails from here on, the window shows it.

@@ -26,6 +26,7 @@ import { bookOf, daySlot, type DaySlot } from '@shared/trades/book'
 import type { Book, DayKey, Entry } from '@shared/trades/types'
 import { newId } from '../../lib/ids'
 import { loadSpelling } from '../../lib/spelling'
+import { draft as keptDraft, keepDraft as keepInFile } from '../../state/drafts'
 import { appNow } from '../../state/store'
 import { applyBatch, undoBatchStep } from '../actions'
 import { bookEntries, dayRecordOf, showingBook } from '../select'
@@ -168,18 +169,18 @@ export function undoSplit(): Promise<boolean> {
 // ---------------------------------------------------------------- the box's draft
 
 const DRAFT_KEY = 'tn.day.draft.'
-const drafts = new Map<string, string>()
 
 /** Where a page's draft is kept: 'tn.day.draft.<day>' in Eval (as always, so no draft of before is lost), 'tn.day.draft.funded.<day>' in Funded. */
 const draftKey = (day: DayKey, book: Book): string => DRAFT_KEY + (book === 'funded' ? `funded.${day}` : day)
+/** And in the notes file (state/drafts.ts), which is on the disk a second after he typed: Local Storage can be a minute behind when the app is killed. */
+const fileKey = (day: DayKey, book: Book): string => `day.${book}.${day}`
 
 /** What he typed in the day's box and has not placed, on that date's page in `book` (the calendar showing unless given). */
 export function draftOf(day: DayKey, book: Book = showingBook()): string {
-  const key = draftKey(day, book)
-  const held = drafts.get(key)
-  if (held !== undefined) return held
+  const held = keptDraft(fileKey(day, book))
+  if (held !== null) return held
   try {
-    return window.localStorage.getItem(key) ?? ''
+    return window.localStorage.getItem(draftKey(day, book)) ?? ''
   } catch {
     return ''
   }
@@ -188,11 +189,11 @@ export function draftOf(day: DayKey, book: Book = showingBook()): string {
 /** Remember the box's words for the day's page in `book` ('' forgets them). Kept on this computer only. */
 export function keepDraft(day: DayKey, text: string, book: Book = showingBook()): void {
   const key = draftKey(day, book)
-  drafts.set(key, text)
+  keepInFile(fileKey(day, book), text)
   try {
     if (text === '') window.localStorage.removeItem(key)
     else window.localStorage.setItem(key, text)
   } catch {
-    // Still kept for as long as the window is open.
+    // The notes file has it.
   }
 }

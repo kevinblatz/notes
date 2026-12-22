@@ -229,6 +229,12 @@ export interface DbOptions {
   backupDir?: string
 }
 
+/** How long one statement may wait for another program to let go of the file while the app runs. */
+const RUNNING_BUSY_MS = 250
+
+/** Another program holds the notes file at this moment. Nothing was written; the same call can be made again. */
+export const isHeldElsewhere = (error: unknown): boolean => error instanceof Error && ((error as { errcode?: number }).errcode === 5 || error.message.includes('database is locked'))
+
 export const newRowId = (): string => randomUUID()
 
 export class NotesDb {
@@ -251,6 +257,10 @@ export class NotesDb {
     this.db.exec('PRAGMA busy_timeout = 4000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;')
     this.migrate(existed, options.backupDir ?? (file === ':memory:' ? null : join(dirname(file), 'backups')))
     this.repairNumbers()
+    // At the start it is worth waiting for a program that holds the file (a virus scan, a backup
+    // tool). Once the window is there, waiting would hold up the window and his hotkeys: whoever
+    // asked tries again (ipc.ts), and nothing stands still meanwhile.
+    this.db.exec(`PRAGMA busy_timeout = ${RUNNING_BUSY_MS}`)
   }
 
   private migrate(existed: boolean, backupDir: string | null): void {
@@ -461,8 +471,9 @@ export class NotesDb {
   /**
    * Save an edit. The caller names the revision its edit was based on; if the stored note
    * has moved on since, the save is stale and is rejected instead of overwriting newer text.
+   * `replacing` is told what an edit is about to replace, and with what (store/history.ts).
    */
-  saveNote(input: SaveNoteInput): SaveNoteResult {
+  saveNote(input: SaveNoteInput, replacing?: (stored: NoteRecord, next: Pick<NoteRecord, 'title' | 'content' | 'tags'>) => void): SaveNoteResult {
     return this.transaction((): SaveNoteResult => {
       const current = this.getNote(input.id)
       if (!current || current.deletedAt !== null) return { ok: false, reason: 'missing' }
@@ -481,6 +492,7 @@ export class NotesDb {
       // edited" and the note's Edited stamp.
       const edited = contentJson !== JSON.stringify(current.content) || title !== current.title || tagsJson !== JSON.stringify(current.tags)
       const updatedAt = edited ? this.now() : current.updatedAt
+      if (edited) replacing?.(current, { title, content, tags })
 
       this.stmt(
         `UPDATE notes SET title = ?, content_json = ?, plain_text = ?, captions_text = ?, tags_json = ?, collapsed = ?,
@@ -551,11 +563,12 @@ export class NotesDb {
 
   /**
    * Permanently delete trashed notes. Returns attachment rows that nothing references any more:
-   * an image a journal entry also uses stays.
+   * an image a journal entry also uses stays, and so does one of `kept` (earlier versions of notes
+   * show them, store/history.ts).
    */
-  purgeNotes(ids: string[] | 'all'): AttachmentRow[] {
+  purgeNotes(ids: string[] | 'all', kept?: ReadonlySet<string>): AttachmentRow[] {
     return this.transaction(() => {
-      const targets = ids === 'all' ? this.listTrash().map((n) => n.id) : ids.filter((id) => this.getNote(id)?.deletedAt != null)
+      const targets = this.purgeable(ids)
       if (targets.length === 0) return []
       const candidates = new Set<string>()
       const linked = this.stmt('SELECT attachment_id FROM note_attachments WHERE note_id = ?')
@@ -564,15 +577,20 @@ export class NotesDb {
         for (const row of linked.all(id) as Array<{ attachment_id: string }>) candidates.add(row.attachment_id)
         remove.run(id)
       }
-      return this.dropUnreferenced(candidates)
+      return this.dropUnreferenced(candidates, kept)
     })
   }
 
+  /** Which of these notes are in Trash, so may be deleted for good. */
+  purgeable(ids: string[] | 'all'): string[] {
+    return ids === 'all' ? this.listTrash().map((n) => n.id) : ids.filter((id) => this.getNote(id)?.deletedAt != null)
+  }
+
   /** Delete the attachment records among `candidates` that nothing refers to any more, and return them. */
-  private dropUnreferenced(candidates: Iterable<string>): AttachmentRow[] {
+  dropUnreferenced(candidates: Iterable<string>, kept?: ReadonlySet<string>): AttachmentRow[] {
     const orphans: AttachmentRow[] = []
     for (const attachmentId of candidates) {
-      if (this.isAttachmentReferenced(attachmentId)) continue
+      if (this.isAttachmentReferenced(attachmentId) || kept?.has(attachmentId)) continue
       const row = this.getAttachment(attachmentId)
       if (row) {
         orphans.push(row)
@@ -831,7 +849,7 @@ export class NotesDb {
   }
 
   /** Permanently delete trashed entries. Returns attachment rows that nothing references any more. */
-  purgeEntries(ids: string[] | 'all'): AttachmentRow[] {
+  purgeEntries(ids: string[] | 'all', kept?: ReadonlySet<string>): AttachmentRow[] {
     return this.transaction(() => {
       const trashed = this.stmt('SELECT id FROM trades WHERE deleted_at IS NOT NULL').all() as Array<{ id: string }>
       const wanted = ids === 'all' ? null : new Set(ids)
@@ -844,7 +862,7 @@ export class NotesDb {
         for (const row of linked.all(id) as Array<{ attachment_id: string }>) candidates.add(row.attachment_id)
         remove.run(id)
       }
-      return this.dropUnreferenced(candidates)
+      return this.dropUnreferenced(candidates, kept)
     })
   }
 
@@ -1086,6 +1104,16 @@ export class NotesDb {
     )
   }
 
+  deleteSetting(key: string): void {
+    this.stmt('DELETE FROM settings WHERE key = ?').run(key)
+  }
+
+  /** Every setting whose name starts with `prefix`. */
+  settingsUnder(prefix: string): Record<string, unknown> {
+    const rows = this.stmt('SELECT key, value_json FROM settings WHERE substr(key, 1, ?) = ?').all(prefix.length, prefix) as Array<{ key: string; value_json: string }>
+    return Object.fromEntries(rows.map((row) => [row.key, safeJson<unknown>(row.value_json, null)]))
+  }
+
   // ---------------------------------------------------------------- bulk (backup / restore)
 
   /** Insert a fully formed note record as-is (used by import). Content is sanitised again here. */
@@ -1136,6 +1164,16 @@ export class NotesDb {
     const next = sanitizeJournalConfig(config)
     this.setSetting(JOURNAL_SETTING, next)
     return next
+  }
+
+  /** Changes with every change to a note, a trade or the pictures: whether a copy taken a moment ago is still all of it. */
+  collectionStamp(): string {
+    const row = this.stmt(
+      `SELECT (SELECT COUNT(*) || '.' || TOTAL(revision) || '.' || TOTAL(deleted_at) FROM notes) || '/' ||
+              (SELECT COUNT(*) || '.' || TOTAL(revision) || '.' || TOTAL(deleted_at) FROM trades) || '/' ||
+              (SELECT COUNT(*) FROM attachments) AS stamp`
+    ).get() as { stamp: string }
+    return row.stamp
   }
 
   /** Remove every note, pin, layout row, journal entry and attachment record. Settings are left alone. */

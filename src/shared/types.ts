@@ -230,6 +230,8 @@ export interface Snapshot {
   preferences: Preferences
   trashCount: number
   session: SessionInfo
+  /** What he typed or drew that has no note or trade yet, by its box (main/store/library.ts `saveDraft`). */
+  drafts: Record<string, string>
   shortcut: ShortcutStatus
   hotkeys: HotkeyStatuses
   window: WindowStatus
@@ -257,6 +259,18 @@ export interface CreateNoteInput {
   placement: Placement
   /** The q switch, when he flipped it before the note was first written (shared/qSwitch.ts). */
   q?: QMark
+}
+
+/** A note as it was before an edit (main/store/history.ts). */
+export interface NoteVersion {
+  id: number
+  /** When the note was last edited before that. */
+  at: number
+  title: string | null
+  /** Its words, or with none its captions. */
+  text: string
+  words: number
+  pictures: number
 }
 
 export interface SaveNoteInput {

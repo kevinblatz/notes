@@ -9,7 +9,7 @@
  * rendered here either way: nothing is measured and nothing is left out of the document.
  */
 import { useDraggable } from '@dnd-kit/core'
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChartCandlestick, ChevronsDownUp, ChevronsUpDown, Ellipsis, GripVertical, Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChartCandlestick, ChevronsDownUp, ChevronsUpDown, Ellipsis, GripVertical, History, Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
 import { memo, useCallback, useEffect, useRef, useState, type AnimationEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { hasPicture } from '@shared/compactCard'
 import { noteLabel } from '@shared/content'
@@ -146,6 +146,7 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
     { label: 'Log as a trade', icon: <ChartCandlestick size={15} />, onSelect: () => void import('../trades/links/noteToTrade').then((module) => module.logNoteAsTrade(note.id)) },
     // The q switch, as at the top of the open note (shared/qSwitch.ts): ticked while q keeps it.
     { label: 'Keep in q’s logs', checked: qOn, onSelect: () => setNoteQ(note.id, !qOn) },
+    { label: 'Earlier versions', icon: <History size={15} />, onSelect: () => openNote(note.id, null, { versions: true }) },
     { kind: 'separator' },
     { label: 'Move up', icon: <ArrowUp size={15} />, hint: 'Alt+↑', onSelect: () => move('up') },
     { label: 'Move down', icon: <ArrowDown size={15} />, hint: 'Alt+↓', onSelect: () => move('down') },

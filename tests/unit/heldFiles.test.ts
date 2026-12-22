@@ -2,8 +2,10 @@
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, expect, it, vi } from 'vitest'
 import { BackupReader, exportBackup, importBackup } from '../../src/main/store/backup'
+import { isHeldElsewhere } from '../../src/main/store/db'
 import { Library } from '../../src/main/store/library'
 import { cleanupTempDirs, makePng, tempDir, text } from './helpers'
 
@@ -33,6 +35,28 @@ it('the notes file held for a moment at the start is waited for', async () => {
   expect(lib.listLive().map((note) => note.plainText)).toEqual(['his own words'])
   lib.close()
   await ended
+})
+
+it('held while the app runs, a write gives up soon and nothing of it is stored: the app is not stopped for seconds', async () => {
+  const dir = tempDir()
+  const lib = new Library(dir)
+  lib.createNote({ id: 'his-own-note-01', title: null, content: text('his own words'), tags: [], placement: atEnd })
+  const other = new DatabaseSync(join(dir, 'notes.db'))
+  other.exec('BEGIN IMMEDIATE')
+  const started = performance.now()
+  let refused: unknown = null
+  try {
+    lib.saveNote({ id: 'his-own-note-01', expectedRevision: 1, title: null, content: text('more'), tags: [] })
+  } catch (error) {
+    refused = error
+  }
+  expect(performance.now() - started).toBeLessThan(1500)
+  expect(isHeldElsewhere(refused)).toBe(true)
+  expect(isHeldElsewhere(new Error('The disk is full.'))).toBe(false)
+  other.exec('COMMIT')
+  other.close()
+  expect(lib.saveNote({ id: 'his-own-note-01', expectedRevision: 1, title: null, content: text('more'), tags: [] }).ok).toBe(true)
+  lib.close()
 })
 
 it('an export that cannot read a picture ends, says so, and leaves no half file', async () => {

@@ -22,6 +22,7 @@ import type {
   ImportResult,
   LayoutResult,
   MainEvents,
+  NoteVersion,
   Preferences,
   RestoreResult,
   SaveNoteInput,
@@ -41,7 +42,11 @@ export interface TnApi {
   qSpeak(voice: string, text: string): Promise<Uint8Array>
   createNote(input: CreateNoteInput): Promise<CreateNoteResult>
   saveNote(input: SaveNoteInput): Promise<SaveNoteResult>
-  discardNote(id: string): Promise<LayoutResult & { discarded: boolean }>
+  /** A note left empty: dropped when it never held anything, else moved to Trash with what it last held (`trashed`). */
+  discardNote(id: string): Promise<LayoutResult & { discarded: boolean; trashed: boolean }>
+  /** The note as it was before big changes and on earlier days, the newest first. */
+  noteVersions(id: string): Promise<NoteVersion[]>
+  noteVersion(id: string, version: number): Promise<Pick<CreateNoteInput, 'title' | 'content'> | null>
   trashNote(id: string): Promise<LayoutResult>
   restoreNote(id: string): Promise<RestoreResult | null>
   /** Everything in Trash, notes and journal entries together, newest first. */
@@ -50,6 +55,8 @@ export interface TnApi {
   purge(ids: string[] | 'all'): Promise<LayoutResult>
   saveLayout(layout: BoardLayout): Promise<BoardLayout>
   setPins(ids: string[]): Promise<string[]>
+  /** Keep what a box holds that has no note or trade of its own yet; null forgets it. */
+  saveDraft(key: string, text: string | null): Promise<void>
   importImage(input: ImportImageInput): Promise<AttachmentMeta>
   setPreferences(patch: Partial<Preferences>): Promise<Preferences>
   setShortcut(accelerator: string): Promise<{ status: ShortcutStatus; accepted: boolean }>

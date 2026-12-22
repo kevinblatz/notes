@@ -13,6 +13,7 @@ import { newId } from '../lib/ids'
 import { picturesArrived } from '../lib/images'
 import { finishOpenFields } from '../lib/leaving'
 import { cleanMessage, type NoteSaver, type SaveState } from './saver'
+import { receiveDrafts } from './drafts'
 import { appNow, getState, setState, useStore, type CaretHint, type Panel, type Tab, type Toast, type UndoEntry } from './store'
 
 const MAX_UNDO = 30
@@ -59,7 +60,7 @@ export function currentEditor(): EditorHandle | null {
 }
 
 let reportedUnsaved = false
-type UnsavedSource = 'note' | 'journal' | `box-${number}`
+type UnsavedSource = 'note' | 'journal' | 'drafts' | `box-${number}`
 const unsavedSources = new Set<UnsavedSource>()
 /**
  * Keep the main process informed about whether the window holds writing that is not stored
@@ -110,6 +111,27 @@ export function registerFlusher(flush: () => Promise<boolean>): () => void {
   }
 }
 
+/** What an open sheet or strip still has to put into a note, in the order it is to be done. */
+const finishers = new Map<() => Promise<boolean>, 'note' | 'end'>()
+/**
+ * Add something that belongs in a note and is not in it yet: a drawing on the sheet over the open
+ * note (`note`: it goes in when that note is left, and when the app ends), a quick note not sent
+ * (`end`: when the app ends). The note is saved after it. `finish` resolves false when it could
+ * not be put there. Returns the way to take it out again.
+ */
+export function registerFinisher(finish: () => Promise<boolean>, when: 'note' | 'end'): () => void {
+  finishers.set(finish, when)
+  return () => {
+    finishers.delete(finish)
+  }
+}
+
+async function finishAll(when: 'note' | 'end'): Promise<boolean> {
+  let done = true
+  for (const [finish, needs] of [...finishers]) if ((when === 'end' || needs === 'note') && !(await finish().catch(() => false))) done = false
+  return done
+}
+
 // ---------------------------------------------------------------- startup
 
 /**
@@ -120,6 +142,7 @@ export function registerFlusher(flush: () => Promise<boolean>): () => void {
 export async function initialize(restoreSession = true): Promise<void> {
   try {
     const snapshot = await api.loadSnapshot()
+    receiveDrafts(snapshot.drafts)
     setState({
       ready: true,
       loadError: null,
@@ -185,11 +208,24 @@ function reportError(prefix: string, error: unknown): void {
 // ---------------------------------------------------------------- panels
 
 export function openPanel(panel: Panel): void {
+  if (restoring) return
   setState({ panel, gearOpen: false })
 }
 
 export function closePanel(): void {
+  if (restoring) return
   setState({ panel: null })
+}
+
+/** A backup is being put in place: the panel stays, so nothing is written into notes that are about to be replaced. */
+let restoring = false
+export async function whileRestoring<T>(work: () => Promise<T>): Promise<T> {
+  restoring = true
+  try {
+    return await work()
+  } finally {
+    restoring = false
+  }
 }
 
 export function setGearOpen(open: boolean): void {
@@ -214,6 +250,7 @@ export function closeImagePreview(): void {
  */
 export async function switchTab(tab: Tab): Promise<boolean> {
   if (getState().tab === tab) return true
+  if (restoring) return false
   if (tab === 'notes') {
     setState({ tab: 'notes', gearOpen: false })
   } else {
@@ -231,17 +268,17 @@ export async function switchTab(tab: Tab): Promise<boolean> {
 
 /** Click on empty board space: open a blank draft that will land at `placement`. */
 export function startDraft(placement: Placement, files: File[] = []): void {
-  if (getState().view.mode !== 'board') return
+  if (getState().view.mode !== 'board' || restoring) return
   const noteId = newId()
   setState({ tab: 'notes', view: { mode: 'note', noteId, isNew: true, placement, caret: null, initialFiles: files }, panel: null, gearOpen: false })
   void api.setSession(noteId)
 }
 
-export function openNote(noteId: string, caret: CaretHint | null = null): void {
+export function openNote(noteId: string, caret: CaretHint | null = null, options: { versions?: boolean } = {}): void {
   const state = getState()
-  if (!state.notes[noteId] || state.view.mode !== 'board') return
+  if (!state.notes[noteId] || state.view.mode !== 'board' || restoring) return
   // Whatever opens a note brings the Notes tab to the front with it.
-  setState({ tab: 'notes', view: { mode: 'note', noteId, isNew: false, placement: null, caret, initialFiles: [] }, panel: null, gearOpen: false })
+  setState({ tab: 'notes', view: { mode: 'note', noteId, isNew: false, placement: null, caret, initialFiles: [], ...options }, panel: null, gearOpen: false })
   void api.setSession(noteId)
 }
 
@@ -273,6 +310,8 @@ async function leaveNote(): Promise<boolean> {
   if (state.view.mode !== 'note') return true
   const { noteId } = state.view
   const saver = activeSaver
+  // A drawing on its open sheet goes into the note first (it says so itself when it cannot).
+  if (!(await finishAll('note'))) return false
   if (saver) {
     // A picture he just pasted goes into the note before it closes.
     await picturesArrived()
@@ -297,6 +336,7 @@ async function leaveNote(): Promise<boolean> {
           return { notes: rest, layout: result.layout, pins: result.pins, trashCount: result.trashCount }
         })
         spotlightId = null
+        if (result.trashed) saidTrashed(noteId, 'Moved to Trash')
       }
     } catch (error) {
       reportError('The empty note could not be removed.', error)
@@ -311,7 +351,7 @@ async function leaveNote(): Promise<boolean> {
 
 /** Scroll the board to a note and outline it briefly. Leaves the editor first if needed. */
 export async function revealNote(noteId: string): Promise<void> {
-  if (!getState().notes[noteId]) return
+  if (!getState().notes[noteId] || restoring) return
   if (getState().view.mode === 'note') {
     const ok = await returnToBoard()
     if (!ok) return
@@ -327,10 +367,13 @@ export async function revealNote(noteId: string): Promise<void> {
  */
 export async function flushAll(last = false): Promise<boolean> {
   let saved = true
-  if (last) finishOpenFields()
+  if (last) {
+    finishOpenFields()
+    saved = await finishAll('end')
+  }
   try {
     await picturesArrived()
-    if (activeSaver) saved = await activeSaver.flush()
+    if (activeSaver && !(await activeSaver.flush())) saved = false
     await layoutChain
   } catch {
     saved = false
@@ -433,6 +476,12 @@ function applyLayoutResult(result: { layout: BoardLayout; pins: string[]; trashC
   setState({ layout: result.layout, pins: result.pins, trashCount: result.trashCount })
 }
 
+function saidTrashed(noteId: string, words: string): void {
+  pushUndo({ kind: 'trash', noteId, label: 'Delete' })
+  toast(words, { action: { label: 'Undo', run: () => void restoreNote(noteId) } })
+  announce(`${words}.`)
+}
+
 export async function trashNote(noteId: string): Promise<void> {
   const note = getState().notes[noteId]
   if (!note) return
@@ -443,9 +492,7 @@ export async function trashNote(noteId: string): Promise<void> {
       return { notes: rest }
     })
     applyLayoutResult(result)
-    pushUndo({ kind: 'trash', noteId, label: 'Delete' })
-    toast('Note moved to Trash', { action: { label: 'Undo', run: () => void restoreNote(noteId) } })
-    announce('Note moved to Trash.')
+    saidTrashed(noteId, 'Note moved to Trash')
   } catch (error) {
     reportError('The note could not be moved to Trash.', error)
   }

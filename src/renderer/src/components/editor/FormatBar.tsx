@@ -35,7 +35,7 @@ import { updatePreferences } from '../../state/actions'
 import { useStore } from '../../state/store'
 import { IconButton, MenuList, Popover, type MenuEntry } from '../ui'
 import { DrawingSpace } from './DrawingSpace'
-import { closeDrawing, openDrawing, useDrawingSession } from './drawingSession'
+import { closeDrawing, leftSheet, openDrawing, useDrawingSession } from './drawingSession'
 import { ORGANIZE_SHORTCUT } from './organizeAction'
 
 /** Opens the drawing space for the caret, from anywhere in an open note, bar shown or hidden. */
@@ -203,7 +203,7 @@ function ColorControl({ editor, kind, current }: { editor: Editor; kind: 'ink' |
   )
 }
 
-export function FormatBar({ editor, onAddImage, onOrganize }: { editor: Editor; onAddImage: () => void; onOrganize: () => void }) {
+export function FormatBar({ editor, noteId, onAddImage, onOrganize }: { editor: Editor; noteId: string; onAddImage: () => void; onOrganize: () => void }) {
   const state = useFormatState(editor)
   const [linkOpen, setLinkOpen] = useState(false)
   const linkAnchor = useRef<HTMLButtonElement>(null)
@@ -222,12 +222,15 @@ export function FormatBar({ editor, onAddImage, onOrganize }: { editor: Editor; 
       openDrawing({ kind: 'new' })
     }
     window.addEventListener('keydown', onKeyDown)
+    // A sheet the app ended on without putting it in (a crash): open again, as it was.
+    const left = leftSheet()
+    if (left && left.noteId === noteId) openDrawing(left.edit ? { kind: 'edit', ...left.edit, getPos: () => undefined, ops: left.ops } : { kind: 'new', ops: left.ops })
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       // The drawing space belongs to this note; it never outlives it.
       closeDrawing()
     }
-  }, [])
+  }, [noteId])
   const run = (fn: (chain: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>) => (): void => {
     fn(editor.chain().focus()).run()
     // Return the keyboard to the text right away (the command above does it a frame later),
@@ -324,7 +327,7 @@ export function FormatBar({ editor, onAddImage, onOrganize }: { editor: Editor; 
           {collapsed ? <ChevronUp size={14} strokeWidth={2.25} /> : <ChevronDown size={14} strokeWidth={2.25} />}
         </button>
       </div>
-      {drawing ? <DrawingSpace editor={editor} target={drawing} /> : null}
+      {drawing ? <DrawingSpace editor={editor} noteId={noteId} target={drawing} /> : null}
     </>
   )
 }

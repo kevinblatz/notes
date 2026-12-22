@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { countImages, emptyDoc, noteLabel, truncate } from '@shared/content'
+import { countImages, emptyDoc, IMAGE_NODE, isContentEmpty, noteLabel, truncate } from '@shared/content'
 import { loadPreferences, mergePreferences, rememberSeeThrough } from '@shared/preferences'
 import { localDateKey, SESSION_LOG_FIELD, sessionLogTitle } from '@shared/sessionLog'
 import { DEFAULT_TIME_ZONE } from '@shared/trades/defaults'
@@ -18,8 +18,11 @@ import type {
   CreateNoteResult,
   LayoutResult,
   Note,
+  NoteVersion,
   Preferences,
   RestoreResult,
+  RichDoc,
+  RichNode,
   SaveNoteInput,
   SaveNoteResult,
   SessionLogResult,
@@ -28,6 +31,14 @@ import type {
 import type { SavedWindowState } from '@shared/windowBounds'
 import { AttachmentStore, type StoreImageInput } from './attachments'
 import { NotesDb, toAttachmentMeta, type AttachmentRow, type DbOptions } from './db'
+import { HISTORY_FILE, NoteHistory } from './history'
+
+/** The names of the boxes whose words are kept before they are a note or a trade. */
+export const DRAFT_KEY = /^[a-z][a-z0-9.-]{0,79}$/
+/** Characters: a drawing's strokes are the longest there is. */
+export const MAX_DRAFT = 16 * 1024 * 1024
+/** Each draft has a row of its own in the settings; an older version of the app leaves such rows alone. */
+const DRAFT_ROW = 'draft.'
 
 /** How long an image may stay unused by any note or journal entry before startup housekeeping deletes it. */
 export const ORPHAN_GRACE_MS = 14 * 24 * 60 * 60 * 1000
@@ -47,6 +58,8 @@ export interface StoredSession {
 export class Library {
   readonly db: NotesDb
   readonly attachments: AttachmentStore
+  /** Earlier versions of his notes, in a file of their own. */
+  readonly history: NoteHistory
 
   constructor(
     public readonly dataDir: string,
@@ -54,6 +67,7 @@ export class Library {
   ) {
     this.db = new NotesDb(join(dataDir, 'notes.db'), { backupDir: join(dataDir, 'backups'), ...options })
     this.attachments = new AttachmentStore(join(dataDir, 'attachments'))
+    this.history = new NoteHistory(join(dataDir, HISTORY_FILE), options.now)
   }
 
   get backupDir(): string {
@@ -61,6 +75,7 @@ export class Library {
   }
 
   close(): void {
+    this.history.close()
     this.db.close()
   }
 
@@ -79,7 +94,7 @@ export class Library {
   }
 
   saveNote(input: SaveNoteInput): SaveNoteResult {
-    return this.db.saveNote(input)
+    return this.db.saveNote(input, (stored, next) => this.history.replacing(input.id, stored, next, stored.updatedAt))
   }
 
   /**
@@ -99,9 +114,41 @@ export class Library {
     })
   }
 
-  discardEmptyNote(id: string): LayoutResult & { discarded: boolean } {
-    const discarded = this.db.discardEmptyNote(id)
-    return { discarded, ...this.layoutState() }
+  /**
+   * He left a note empty. One that never held anything goes without a trace. One that did goes to
+   * Trash with what it last held (`trashed`): a slip of the keyboard must not be the end of a note.
+   */
+  discardEmptyNote(id: string): LayoutResult & { discarded: boolean; trashed: boolean } {
+    const note = this.db.getNote(id)
+    const last = note && note.deletedAt === null && isContentEmpty(note.title, note.content) ? this.history.lastWords(id) : null
+    if (!note || !last) return { discarded: this.db.discardEmptyNote(id), trashed: false, ...this.layoutState() }
+    this.db.transaction(() => {
+      this.db.saveNote({ id, expectedRevision: note.revision, title: last.title, content: this.withPictures(last.content), tags: note.tags.length > 0 ? note.tags : last.tags })
+      this.db.trashNote(id)
+    })
+    return { discarded: true, trashed: true, ...this.layoutState() }
+  }
+
+  /** The note's earlier versions, the newest first (store/history.ts). */
+  noteVersions(id: string): NoteVersion[] {
+    return this.history.list(id)
+  }
+
+  /** One of them, to be put back in the open note. Null when it is gone. */
+  noteVersion(id: string, version: number): Pick<Note, 'title' | 'content'> | null {
+    const found = this.history.get(id, version)
+    const now = found && this.db.getNote(id)
+    if (now) this.history.keepNow(id, now, now.updatedAt)
+    return found && { title: found.title, content: this.withPictures(found.content) }
+  }
+
+  /** Without the pictures whose files are not here any more. */
+  private withPictures(content: RichDoc): RichDoc {
+    const here = (node: RichNode): RichNode[] => {
+      if (node.type === IMAGE_NODE) return this.db.getAttachment(String(node.attrs?.attachmentId)) ? [node] : []
+      return [node.content ? { ...node, content: node.content.flatMap(here) } : node]
+    }
+    return { ...content, content: (content.content ?? []).flatMap(here) }
   }
 
   trashNote(id: string): LayoutResult {
@@ -138,10 +185,18 @@ export class Library {
 
   /**
    * Delete trashed notes and journal entries for good, together with image files nothing else
-   * uses. One transaction, so an image a purged note and a purged entry shared goes with them.
+   * uses, and with the earlier versions of the notes. One transaction, so an image a purged note
+   * and a purged entry shared goes with them.
    */
   purge(ids: string[] | 'all'): LayoutResult {
-    const orphans = this.db.transaction(() => [...this.db.purgeNotes(ids), ...this.db.purgeEntries(ids)])
+    const gone = new Set(this.db.purgeable(ids))
+    const kept = this.history.pictures((noteId) => !gone.has(noteId))
+    const earlier = this.history.pictures((noteId) => gone.has(noteId))
+    const orphans = this.db.transaction(() => {
+      const dropped = [...this.db.purgeNotes([...gone], kept), ...this.db.purgeEntries(ids, kept), ...this.db.dropUnreferenced(earlier, kept)]
+      this.history.forget([...gone])
+      return dropped
+    })
     for (const orphan of orphans) this.attachments.remove(orphan)
     return this.layoutState()
   }
@@ -203,6 +258,23 @@ export class Library {
     return this.db.setPins(ids)
   }
 
+  // ---- drafts
+
+  /** What he typed or drew that has no note and no trade of its own yet, by the box it is in. */
+  getDrafts(): Record<string, string> {
+    return Object.fromEntries(
+      Object.entries(this.db.settingsUnder(DRAFT_ROW))
+        .map(([key, value]) => [key.slice(DRAFT_ROW.length), value] as const)
+        .filter((pair): pair is [string, string] => DRAFT_KEY.test(pair[0]) && typeof pair[1] === 'string' && pair[1] !== '')
+    )
+  }
+
+  /** Null, or nothing in it, forgets it. */
+  saveDraft(key: string, text: string | null): void {
+    if (text === null || text === '') this.db.deleteSetting(DRAFT_ROW + key)
+    else this.db.setSetting(DRAFT_ROW + key, text)
+  }
+
   // ---- attachments
 
   importImage(input: StoreImageInput): AttachmentMeta {
@@ -224,7 +296,8 @@ export class Library {
    * Startup housekeeping: remove half-written temp files, and images that no note and no
    * journal entry has referred to for a while. An image is not removed the first time it is seen unused: it
    * may have been cut to the clipboard to be pasted into another note, possibly after a
-   * restart. It is removed only once it has stayed unused for the whole grace period.
+   * restart. It is removed only once it has stayed unused for the whole grace period. One that an
+   * earlier version of a note shows is in use.
    */
   collectGarbage(now: number = Date.now(), graceMs: number = ORPHAN_GRACE_MS): { removed: number; waiting: number } {
     this.attachments.sweepTempFiles()
@@ -232,7 +305,10 @@ export class Library {
     const since: Record<string, unknown> = stored && typeof stored === 'object' ? stored : {}
     const stillWaiting: Record<string, number> = {}
     let removed = 0
+    this.history.forgetStrangers(new Set(this.db.listAll().map((note) => note.id)), now - graceMs)
+    const earlier = this.history.pictures()
     for (const orphan of this.db.unreferencedAttachments()) {
+      if (earlier.has(orphan.id)) continue
       const first = since[orphan.id]
       const firstSeen = typeof first === 'number' && Number.isFinite(first) ? first : now
       if (now - firstSeen >= graceMs) {

@@ -34,6 +34,8 @@ export type View =
       caret: CaretHint | null
       /** Images dropped on the board that should be inserted as soon as the editor is ready. */
       initialFiles: File[]
+      /** Its earlier versions show as it opens (asked for in the note's menu on the board). */
+      versions?: boolean
     }
 
 export type Panel = 'find' | 'pins' | 'settings' | 'backup' | 'trash'

@@ -16,7 +16,7 @@ import { displayWidthPercent, placeCentered, pushPoint, type DrawOp, type InkPoi
 import type { ThemeKey } from '@shared/types'
 import { useEscape } from '../../lib/escape'
 import { importImageFile } from '../../lib/images'
-import { toast } from '../../state/actions'
+import { registerFinisher, toast } from '../../state/actions'
 import { useStore } from '../../state/store'
 import { IconButton } from '../ui'
 import {
@@ -40,7 +40,7 @@ import {
   type DrawTool,
   type Stroke
 } from './drawingInk'
-import { closeDrawing, type DrawingTarget } from './drawingSession'
+import { closeDrawing, forgetSheet, keepSheet, type DrawingTarget } from './drawingSession'
 import { BRUSH_SIZES } from './drawingStroke'
 import { insertDrawingNode, removeDrawingNode, replaceDrawingNode } from './extensions'
 
@@ -78,13 +78,13 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '') : String(error)
 }
 
-export function DrawingSpace({ editor, target }: { editor: Editor; target: DrawingTarget }) {
+export function DrawingSpace({ editor, noteId, target }: { editor: Editor; noteId: string; target: DrawingTarget }) {
   const layerRef = useRef<HTMLDivElement>(null)
   const inkRef = useRef<HTMLCanvasElement>(null)
   const liveRef = useRef<HTMLCanvasElement>(null)
   const toolbarRef = useRef<HTMLDivElement>(null)
   const confirmRef = useRef<HTMLDivElement>(null)
-  const [scene] = useState<Scene>(() => ({ ops: [], redo: [], base: null, active: null }))
+  const [scene] = useState<Scene>(() => ({ ops: target.ops ?? [], redo: [], base: null, active: null }))
   const surface = useRef<Surface | null>(null)
   const pointer = useRef<{ id: number | null; frame: number; erased: number; predicted: InkPoint[] }>({ id: null, frame: 0, erased: 0, predicted: [] })
 
@@ -116,7 +116,12 @@ export function DrawingSpace({ editor, target }: { editor: Editor; target: Drawi
 
   const sync = useCallback((): void => {
     setStatus({ canUndo: scene.ops.length > 0, canRedo: scene.redo.length > 0, hasInk: hasVisibleInk(scene.base, scene.ops) })
-  }, [scene])
+    keepSheet(noteId, target, scene.ops)
+  }, [noteId, scene, target])
+  // Brought back after a crash with what was on it: Undo and Clear work on that too.
+  useEffect(() => {
+    if (scene.ops.length > 0) sync()
+  }, [scene, sync])
 
   /** Something would be lost by closing: new ink on a new sheet, or any change to an edited drawing. */
   const changed = useCallback((): boolean => (target.kind === 'edit' ? scene.ops.length > 0 : hasVisibleInk(scene.base, scene.ops)), [scene, target.kind])
@@ -251,6 +256,11 @@ export function DrawingSpace({ editor, target }: { editor: Editor; target: Drawi
       },
       () => {
         if (cancelled) return
+        if (scene.ops.length > 0) {
+          // Brought back after a crash, and the picture is gone: what was drawn on it is a drawing of its own.
+          setLoading(false)
+          return
+        }
         toast('This drawing could not be opened for editing.', { kind: 'error', duration: 8000 })
         editor.view.focus()
         closeDrawing()
@@ -376,6 +386,7 @@ export function DrawingSpace({ editor, target }: { editor: Editor; target: Drawi
 
   /** Leave the drawing space, handing the keyboard back to the text. */
   const leave = useCallback((): void => {
+    forgetSheet()
     if (!editor.isDestroyed) editor.view.focus()
     closeDrawing()
   }, [editor])
@@ -387,13 +398,15 @@ export function DrawingSpace({ editor, target }: { editor: Editor; target: Drawi
     else leave()
   }
 
-  const done = async (): Promise<void> => {
-    if (blocked.current) return
+  /** The drawing into the note. Resolves false when it could not be put there (he is told, and the sheet stays). */
+  const put = async (): Promise<boolean> => {
     finishStroke()
-    if (target.kind === 'edit' && scene.ops.length === 0) {
+    if (scene.ops.length === 0) {
       leave()
-      return
+      return true
     }
+    // Brought back after a crash, and the picture under it is still being read: it stays kept, and opens again with its note.
+    if (loading) return true
     setBusy(true)
     blocked.current = true
     try {
@@ -402,12 +415,12 @@ export function DrawingSpace({ editor, target }: { editor: Editor; target: Drawi
         // Nothing left on the sheet. An edited drawing that was wiped leaves the note (Ctrl+Z there brings it back).
         if (target.kind === 'edit') removeDrawingNode(editor, target.attachmentId, target.getPos())
         leave()
-        return
+        return true
       }
       // Exactly the path a pasted screenshot takes: a managed attachment with its own preview.
       const file = new File([exported.bytes], 'Drawing.png', { type: 'image/png' })
       const { attachment, width, height } = await importImageFile(file)
-      if (editor.isDestroyed) return
+      if (editor.isDestroyed) return false
       const attrs = { attachmentId: attachment.id, naturalWidth: width, naturalHeight: height, drawing: Math.round(exported.scale * 100) / 100 }
       const replaced = target.kind === 'edit' && replaceDrawingNode(editor, target.attachmentId, target.getPos(), attrs)
       if (!replaced) {
@@ -415,11 +428,28 @@ export function DrawingSpace({ editor, target }: { editor: Editor; target: Drawi
         insertDrawingNode(editor, { ...attrs, width: displayWidthPercent(exported.cssWidth, spaceWidth) })
       }
       leave()
+      return true
     } catch (error) {
       toast(`The drawing could not be added. ${errorText(error)}`, { kind: 'error', duration: 9000 })
       setBusy(false)
+      return false
     }
   }
+  /** One at a time: Quit while Done is at work waits for it. */
+  const putting = useRef<Promise<boolean> | null>(null)
+  const putNow = (): Promise<boolean> => {
+    putting.current ??= put().finally(() => {
+      putting.current = null
+    })
+    return putting.current
+  }
+  const done = (): void => {
+    if (!blocked.current) void putNow()
+  }
+  // The note is being left, or the app is ending, with the sheet still open: the drawing goes in, as Done puts it.
+  const finish = useRef(putNow)
+  finish.current = putNow
+  useEffect(() => registerFinisher(() => finish.current(), 'note'), [])
 
   // Esc: the question if one is showing, otherwise cancel (asking first when something was drawn).
   useEscape(true, requestCancel)
@@ -475,7 +505,7 @@ export function DrawingSpace({ editor, target }: { editor: Editor; target: Drawi
       if (mod && !event.altKey) {
         if (key === 'enter') {
           stop()
-          void keys.current.done()
+          keys.current.done()
         } else if (key === 'z' && !event.shiftKey) {
           stop()
           keys.current.undo()
@@ -602,7 +632,7 @@ export function DrawingSpace({ editor, target }: { editor: Editor; target: Drawi
           title="Put the drawing in the note (Ctrl+Enter)"
           aria-label={busy ? 'Adding the drawing' : 'Done'}
           aria-keyshortcuts="Control+Enter"
-          onClick={() => void done()}
+          onClick={done}
           disabled={busy || loading}
         >
           {busy ? 'Adding…' : 'Done'}

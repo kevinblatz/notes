@@ -12,7 +12,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, 
 import { emptyDoc, extractCaptions, extractPlainText, SUGGESTED_TAGS, sanitizeTags } from '@shared/content'
 import { qDefault, qMarkOf, type QMark } from '@shared/qSwitch'
 import { collectTags } from '@shared/search'
-import type { RichDoc, RichNode } from '@shared/types'
+import type { NoteVersion, RichDoc, RichNode } from '@shared/types'
 import { api } from '../../lib/api'
 import { overlayDepth, useEscape } from '../../lib/escape'
 import { ACCEPT_ATTRIBUTE, hasFiles, imageFilesFrom } from '../../lib/images'
@@ -21,7 +21,7 @@ import { sanitizePastedHtml } from '../../lib/pasteSanitizer'
 import { getSpeller, loadSpelling, useSpeller } from '../../lib/spelling'
 import { SeenBefore } from '../../q/notes/SeenBefore'
 import { noteSaved, noteSaveState, returnToBoard, saveNoteQ, setActiveEditor, setActiveSaver, toast, type EditorHandle } from '../../state/actions'
-import { NoteSaver, type SaveState } from '../../state/saver'
+import { cleanMessage, NoteSaver, type SaveState } from '../../state/saver'
 import { appNow, getState, useStore, type View } from '../../state/store'
 import { editEntries, openedFromKeyboard, spellingEntries } from '../editMenu'
 import { NoteStamps } from '../NoteStamps'
@@ -30,7 +30,8 @@ import { caretOnLastLine, SpellInput, SpellTextArea } from '../SpellInput'
 import { MenuList, Popover } from '../ui'
 import { autocorrectExtension } from './autocorrect'
 import { useDrawingSession } from './drawingSession'
-import { appendLogEntries, buildExtensions, insertImageFiles, positionFromHint, syncSelectionFromPage } from './extensions'
+import { bringBack, versionEntries } from './earlierVersions'
+import { appendLogEntries, buildExtensions, insertImageFiles, openable, positionFromHint, syncSelectionFromPage } from './extensions'
 import { FormatBar, SelectionBubble } from './FormatBar'
 import { followTitleThroughUndo, isOrganizeShortcut, organizeOpenNote, type TitleAccess } from './organizeAction'
 import { spellingExtension, spellKey, wordAtPosition } from './spelling'
@@ -181,6 +182,8 @@ export function NoteEditor({ view }: { view: NoteView }) {
   const [saveState, setSaveState] = useState<SaveState>({ kind: 'idle' })
   const [dropActive, setDropActive] = useState(false)
   const [menu, setMenu] = useState<{ x: number; y: number; keyboard: boolean; spelling: SpellingTarget | null } | null>(null)
+  /** The list of earlier versions, where the menu that led to it was; `list` null while it is read. */
+  const [versions, setVersions] = useState<{ x: number; y: number; list: NoteVersion[] | null } | null>(null)
   // The q switch: his own setting (as stored, or as he just flipped it), and the start of the
   // text, which the default reads when there is no title. Until he flips it, nothing is sent:
   // the note keeps following the default, as every q reader sees it.
@@ -192,6 +195,7 @@ export function NoteEditor({ view }: { view: NoteView }) {
   const saverRef = useRef<NoteSaver | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const menuAnchor = useRef<HTMLSpanElement>(null)
+  const versionsAnchor = useRef<HTMLSpanElement>(null)
   titleRef.current = title
   tagsRef.current = tags
 
@@ -213,7 +217,7 @@ export function NoteEditor({ view }: { view: NoteView }) {
 
   const editor = useEditor({
     extensions,
-    content: initial?.content ?? emptyDoc(),
+    content: initial ? openable(initial) : emptyDoc(),
     editorProps: {
       // The line being written keeps some room under it, clear of the bar.
       scrollMargin: { top: 24, bottom: 110, left: 0, right: 0 },
@@ -380,6 +384,24 @@ export function NoteEditor({ view }: { view: NoteView }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor])
 
+  const showVersions = (x: number, y: number): void => {
+    setVersions({ x, y, list: null })
+    void (async () => {
+      // What he just changed is stored first, so that a slip of a moment ago is in the list.
+      await saverRef.current?.flush()
+      const list = await api.noteVersions(view.noteId)
+      setVersions((open) => open && { ...open, list })
+    })().catch((error) => {
+      setVersions(null)
+      toast(`The earlier versions could not be read. ${cleanMessage(error)}`, { kind: 'error', duration: 9000 })
+    })
+  }
+  // Asked for on the board: under the top of the note.
+  useEffect(() => {
+    if (view.versions) showVersions(24, 56)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   useEscape(true, () => void returnToBoard())
 
   // Ctrl+Enter logs the note whenever this view is showing, wherever keyboard focus happens
@@ -487,6 +509,10 @@ export function NoteEditor({ view }: { view: NoteView }) {
     if (menu?.keyboard) refocusText()
     setMenu(null)
   }
+  const closeVersions = (): void => {
+    setVersions(null)
+    refocusText()
+  }
   const spelling = menu?.spelling ?? null
 
   return (
@@ -575,7 +601,7 @@ export function NoteEditor({ view }: { view: NoteView }) {
         </div>
       </div>
 
-      <FormatBar editor={editor} onAddImage={() => fileInput.current?.click()} onOrganize={organize} />
+      <FormatBar editor={editor} noteId={view.noteId} onAddImage={() => fileInput.current?.click()} onOrganize={organize} />
       <SelectionBubble editor={editor} />
 
       <input
@@ -602,9 +628,22 @@ export function NoteEditor({ view }: { view: NoteView }) {
             ...editEntries(hasSelection, refocusText),
             { kind: 'separator' },
             // The journal's code is fetched only when this is first used; the note is written and closed first.
-            { label: 'Log as a trade', onSelect: () => void import('../../trades/links/noteToTrade').then((module) => module.logNoteAsTrade(view.noteId)) }
+            { label: 'Log as a trade', onSelect: () => void import('../../trades/links/noteToTrade').then((module) => module.logNoteAsTrade(view.noteId)) },
+            { label: 'Earlier versions', onSelect: () => menu && showVersions(menu.x, menu.y) }
           ]}
         />
+      </Popover>
+      <span ref={versionsAnchor} className="context-anchor" style={versions ? { left: versions.x, top: versions.y } : undefined} />
+      <Popover
+        // Drawn again once the list is there: placed for its size, with the keyboard on its first entry.
+        key={versions?.list ? 'list' : 'reading'}
+        anchor={versionsAnchor.current}
+        open={versions !== null && versions.list !== null}
+        onClose={closeVersions}
+        role="menu"
+        label="Earlier versions"
+      >
+        <MenuList onDone={() => setVersions(null)} entries={versionEntries(versions?.list ?? null, (version) => void bringBack(editor, titleAccess, view.noteId, version))} />
       </Popover>
     </section>
   )

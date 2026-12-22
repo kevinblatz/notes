@@ -13,6 +13,7 @@ import { api } from './lib/api'
 import { overlayDepth } from './lib/escape'
 import { BackupPanel } from './components/BackupPanel'
 import { Board } from './components/Board'
+import { reopenSheet } from './components/editor/drawingSession'
 import { NoteEditor } from './components/editor/NoteEditor'
 import { FindPalette } from './components/FindPalette'
 import { HotkeyPanels, preloadTradeBox } from './components/HotkeyPanels'
@@ -28,13 +29,14 @@ import {
   initialize,
   journalIfLoaded,
   openPanel,
+  registerFinisher,
   startDraft,
   stepWindowOpacity,
   switchTab,
   trackPointerForOpacity,
   undoLast
 } from './state/actions'
-import { handleCandleClose, handleHotkey, handleSnapshot, openQFromUser } from './state/hotkeys'
+import { finishQuickNote, handleCandleClose, handleHotkey, handleSnapshot, openQFromUser } from './state/hotkeys'
 import { setState, useStore } from './state/store'
 
 /** The Trades tab is not part of start-up: its code arrives when the tab is first shown. */
@@ -115,7 +117,13 @@ export function App() {
 
   useEffect(() => {
     // Then, once: a quiet line when this start made the update's safety copy or restored one.
-    void initialize().then(() => announceUpgrade())
+    void initialize().then(() => {
+      announceUpgrade()
+      // After a crash: a quick note left in its strip goes into its day's log, as quitting puts it
+      // there, and a drawing left on its sheet opens again over its note.
+      void finishQuickNote()
+      reopenSheet()
+    })
     // Cancel even if Q is still loading. An ordinary restore must never start a mic.
     // Losing focus to the chart on another monitor is fine while Q stays visible.
     const onVisibility = () => {
@@ -126,6 +134,7 @@ export function App() {
       () => document.removeEventListener('visibilitychange', onVisibility),
       // The main process asks for pending edits to be written before hiding or quitting.
       api.on('flush-request', ({ token, last }) => void flushAll(last).then((saved) => api.flushDone(token, saved))),
+      registerFinisher(finishQuickNote, 'end'),
       api.on('shortcut-status', (status) => setState({ shortcut: status })),
       api.on('hotkey-status', (statuses) => setState({ hotkeys: statuses })),
       // Hotkeys the window acts on: quick note, risk calculator, today's log, see-through.

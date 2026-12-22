@@ -180,7 +180,7 @@ test('quick note while the chart has the keyboard: it is given back to the chart
   expect(await handBack(app)).toBe('blur')
   expect(await logLines(app)).toEqual(['09:31:05 — London high taken'])
 
-  // Esc does the same, and writes nothing.
+  // Esc does the same, and writes nothing. The words are kept: they are back at the next press.
   await app.evaluate(() => ((globalThis as Record<string, unknown>).__probe as { other: { focus: () => void } }).other.focus())
   await expect.poll(async () => (await notesWindow(app)).focused).toBe(false)
   await press(app, 'quickNote')
@@ -197,6 +197,8 @@ test('quick note while the chart has the keyboard: it is given back to the chart
   await expect.poll(async () => (await notesWindow(app)).focused).toBe(true)
   await pressAt(app, 'quickNote', at(25, 9, 40, 0))
   await expect(stripInput(page)).toBeFocused()
+  await expect(stripInput(page)).toHaveValue('scratch that')
+  await page.keyboard.press('Control+A')
   await page.keyboard.type('Asia low')
   await app.evaluate(() => ((globalThis as Record<string, unknown>).__probe as { other: { focus: () => void } }).other.focus())
   await expect.poll(async () => (await notesWindow(app)).focused).toBe(false)

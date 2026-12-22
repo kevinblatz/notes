@@ -26,7 +26,7 @@ import { clockTime } from '@shared/sessionLog'
 import { useEscape } from '../lib/escape'
 import { loadSpelling } from '../lib/spelling'
 import { updatePreferences } from '../state/actions'
-import { copyContractsAndClose, endCapture, registerQuickNoteFlush, submitQuickNote } from '../state/hotkeys'
+import { copyContractsAndClose, endCapture, keepQuickNote, quickNoteDraft, registerQuickNoteFlush, submitQuickNote } from '../state/hotkeys'
 import { cleanMessage } from '../state/saver'
 import { useStore, type CaptureState } from '../state/store'
 import { SpellInput } from './SpellInput'
@@ -134,7 +134,8 @@ function Layer({ children, onOutside, label }: { children: React.ReactNode; onOu
 }
 
 function QuickNoteStrip({ capture }: { capture: CaptureState }) {
-  const [text, setText] = useState('')
+  // What he left in it last time, by Esc or by a crash.
+  const [text, setText] = useState(() => quickNoteDraft()?.text ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -144,6 +145,10 @@ function QuickNoteStrip({ capture }: { capture: CaptureState }) {
   useLayoutEffect(() => {
     input.current?.focus({ preventScroll: true })
   }, [capture.presses])
+  // Words that came back are written on from their end.
+  useLayoutEffect(() => {
+    input.current?.setSelectionRange(input.current.value.length, input.current.value.length)
+  }, [])
   // The strip underlines misspellings with the app's own checker (Chromium's is off).
   useEffect(() => {
     void loadSpelling().catch(() => undefined)
@@ -204,7 +209,10 @@ function QuickNoteStrip({ capture }: { capture: CaptureState }) {
           aria-describedby="quick-note-hint"
           aria-invalid={error ? true : undefined}
           readOnly={busy}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => {
+            setText(event.target.value)
+            keepQuickNote(event.target.value, capture.at)
+          }}
           onKeyDown={(event) => {
             // Enter adds the line (Ctrl+Enter too, so it never reaches a note open underneath).
             if (event.key === 'Enter' && !event.nativeEvent.isComposing) {

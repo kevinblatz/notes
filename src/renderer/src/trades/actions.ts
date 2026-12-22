@@ -146,6 +146,9 @@ async function load(): Promise<boolean> {
 /** An import replaced or extended the journal: forget what the window held and fetch it again if it was in use. */
 export async function resetJournal(): Promise<void> {
   const inUse = getTrades().loaded || loading !== null
+  // Words typed while the import was at work go into the journal that is there now. An entry that is
+  // gone from it is written as a new one at the second try (`drain`).
+  if (getTrades().loaded && !(await flushJournal())) await flushJournal()
   epoch++
   loading = null
   for (const lane of lanes.values()) if (lane.retry !== null) window.clearTimeout(lane.retry)

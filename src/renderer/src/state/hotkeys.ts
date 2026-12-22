@@ -13,6 +13,7 @@ import { playChime } from '../lib/chime'
 import { overlayDepth } from '../lib/escape'
 import { announce, currentEditor, flashOpacityReadout, journal, journalIfLoaded, switchTab, toast } from './actions'
 import { cleanMessage } from './saver'
+import { draft, keepDraft } from './drafts'
 import { appendToSessionLog, openSessionLog } from './sessionLog'
 import { appNow, getState, setState } from './store'
 
@@ -157,6 +158,42 @@ export function endCapture(): void {
 }
 
 /**
+ * What the strip holds is kept as it is typed (state/drafts.ts): Esc closes the strip and the next
+ * press brings the words back. Quitting puts them in the log of the day they were typed on, as
+ * Enter would have; so does the next start after a crash.
+ */
+const STRIP_DRAFT = 'quick-note'
+
+export function quickNoteDraft(): { text: string; at: number } | null {
+  try {
+    const kept = JSON.parse(draft(STRIP_DRAFT) ?? 'null') as { text?: unknown; at?: unknown } | null
+    return typeof kept?.text === 'string' && typeof kept.at === 'number' ? { text: kept.text, at: kept.at } : null
+  } catch {
+    return null
+  }
+}
+
+export function keepQuickNote(text: string, at: number): void {
+  keepDraft(STRIP_DRAFT, text.trim() === '' ? null : JSON.stringify({ text, at }))
+}
+
+/** The line left in the strip into its day's log. True when there is none, or it is in. */
+export async function finishQuickNote(): Promise<boolean> {
+  // The strip is open: it adds its own line, and says so itself when it cannot.
+  if (flushQuickNote) return flushQuickNote()
+  const left = quickNoteDraft()
+  if (!left) return true
+  const line = cleanQuickNote(left.text)
+  try {
+    if (line) await appendToSessionLog(left.at, [logParagraph(quickNoteLine(left.at, line), left.at)])
+  } catch {
+    return false
+  }
+  keepDraft(STRIP_DRAFT, null)
+  return true
+}
+
+/**
  * Enter in the quick note strip. Resolves true once the line is in today's log (the strip then
  * closes, unless the hotkey was pressed again meanwhile for another line). An empty line just
  * closes. A failed write rejects and leaves the text in the strip.
@@ -171,6 +208,7 @@ export async function submitQuickNote(text: string): Promise<boolean> {
   }
   const { token, presses, at } = capture
   await appendToSessionLog(at, [logParagraph(quickNoteLine(at, line), at)])
+  keepDraft(STRIP_DRAFT, null)
   announce('Added to today’s session log.')
   const now = getState().capture
   if (now?.token === token && now.presses === presses) endCapture()

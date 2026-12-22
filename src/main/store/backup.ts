@@ -540,6 +540,9 @@ export function timestampForFile(ms: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`
 }
 
+/** How often the safety copy is taken again because something was written meanwhile, before giving up with nothing changed. */
+const MAX_SAFETY_TURNS = 8
+
 export interface ImportOptions {
   appVersion: string
 }
@@ -566,7 +569,8 @@ export interface ImportOptions {
  * replace  Restores the collection to exactly what the backup holds: notes, Trash, layout,
  *          pins and preferences, journal entries and (when the backup has one) the journal's
  *          config. The current collection is first written to an automatic safety backup,
- *          whenever it holds a note or a journal entry, and only then replaced. A backup made
+ *          whenever it holds a note or a journal entry, and only then replaced: what is written
+ *          while the restore is at work is in the safety backup too. A backup made
  *          before the journal existed holds no entries, so none are left after it. A version 2
  *          backup whose journal cannot be read restores the notes only: the journal here (its
  *          entries, Trash, config and their pictures) is kept as it is.
@@ -630,11 +634,19 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
   }
 
   // 2. Safety copy before anything destructive, whenever there is a note or a journal entry to lose.
-  if (mode === 'replace' && (db.listAll().length > 0 || db.countEntries() > 0)) {
-    const safetyPath = join(library.backupDir, `before-restore-${timestampForFile(Date.now())}.${BACKUP_EXTENSION}`)
-    await exportBackup(library, safetyPath, options.appVersion)
-    result.safetyBackupPath = safetyPath
+  let copied: string | null = null
+  /** Take the copy, and again when something was written since: what is replaced is what it holds. */
+  const takeSafetyCopy = async (): Promise<void> => {
+    for (let turn = 0; copied !== db.collectionStamp(); turn++) {
+      if (turn === MAX_SAFETY_TURNS) throw new Error('Your notes kept changing while the safety backup was made.')
+      copied = db.collectionStamp()
+      if (db.listAll().length === 0 && db.countEntries() === 0) continue
+      const safetyPath = result.safetyBackupPath ?? join(library.backupDir, `before-restore-${timestampForFile(Date.now())}.${BACKUP_EXTENSION}`)
+      await exportBackup(library, safetyPath, options.appVersion)
+      result.safetyBackupPath = safetyPath
+    }
   }
+  if (mode === 'replace') await takeSafetyCopy()
 
   // 3. Bring image files in. Files are written first; database rows follow in one transaction.
   const attachmentIdMap = new Map<string, string>()
@@ -677,6 +689,18 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
       if (!existing) continue
       keepIds.add(id)
       newRows.push(existing)
+    }
+
+    if (mode === 'replace') {
+      // Pictures an earlier version of a note shows (store/history.ts) stay for as long as it is kept.
+      for (const id of library.history.pictures()) {
+        const existing = keepIds.has(id) ? null : db.getAttachment(id)
+        if (!existing) continue
+        keepIds.add(id)
+        newRows.push(existing)
+      }
+      // Bringing the pictures in took a while. From here to the end of the transaction nothing else runs.
+      await takeSafetyCopy()
     }
 
     // 4. One transaction for every database change.

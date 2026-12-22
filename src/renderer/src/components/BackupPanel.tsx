@@ -6,13 +6,16 @@
 import { useState } from 'react'
 import type { ExportResult, ImportMode, ImportPreview, ImportResult } from '@shared/types'
 import { api } from '../lib/api'
-import { flushAll, reloadAfterImport } from '../state/actions'
+import { flushAll, reloadAfterImport, whileRestoring } from '../state/actions'
 import { cleanMessage } from '../state/saver'
 import { Sheet } from './Sheet'
 import { UpgradeCopies } from './UpgradeCopies'
 
 /** Shown when the note being written, or something in the trade journal, cannot be stored: a backup taken now would miss it. */
 const UNSAVED_NOTE = 'What you were writing could not be saved yet, so nothing was done. Go back to it and try again first.'
+
+/** The line that says what is going on is on screen, however far the panel is scrolled. */
+const inView = (line: HTMLElement | null): void => line?.scrollIntoView({ block: 'nearest' })
 
 const plural = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`
 const megabytes = (bytes: number): string => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`)
@@ -64,11 +67,13 @@ export function BackupPanel() {
     run(mode === 'replace' ? 'Restoring…' : 'Importing…', async () => {
       if (!preview) return
       if (!(await flushAll())) throw new Error(UNSAVED_NOTE)
-      const outcome = await api.runImport(preview.token, mode)
-      setPreview(null)
-      if (!outcome.ok) throw new Error(outcome.error ?? 'The import did not complete.')
-      setResult(outcome)
-      await reloadAfterImport()
+      await whileRestoring(async () => {
+        const outcome = await api.runImport(preview.token, mode)
+        setPreview(null)
+        if (!outcome.ok) throw new Error(outcome.error ?? 'The import did not complete.')
+        setResult(outcome)
+        await reloadAfterImport()
+      })
     })
 
   return (
@@ -200,7 +205,7 @@ export function BackupPanel() {
         ) : null}
       </section>
 
-      {busy ? <p className="setting-help" role="status">{busy}</p> : null}
+      {busy ? <p ref={inView} className="setting-help" role="status" data-testid="backup-busy">{busy}</p> : null}
       {error ? <p className="setting-warning" role="alert">{error}</p> : null}
 
       <UpgradeCopies />
