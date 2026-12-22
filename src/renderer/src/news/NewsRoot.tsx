@@ -13,8 +13,8 @@
 import { ArrowDown, ArrowUp, ChartCandlestick, Minus, TriangleAlert } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { eventsOn, nextRed, redAhead } from '@shared/bias/calendar'
-import { ctClockLabel, ctClockSeconds, ctMoment, ctParts, dayLabel, MINUTE_MS, spanLabel, weekdayLabel } from '@shared/bias/clock'
-import { FLAT_BY_MIN, sessionPhase } from '@shared/bias/dates'
+import { ctClockLabel, ctClockSeconds, ctParts, dayLabel, MINUTE_MS, spanLabel, weekdayLabel } from '@shared/bias/clock'
+import { flatByToday, holidayLine, nextHoliday, phaseAt } from '@shared/bias/dates'
 import { priceText, signed } from '@shared/bias/lean'
 import { MAP_SYMBOLS, type BiasSnapshot, type EconEvent, type Headline, type Lean, type MapSymbol, type Quote, type ReleaseFigure, type SourceStatus, type TileKey } from '@shared/bias/types'
 import { Segmented } from '../components/ui'
@@ -31,12 +31,18 @@ import '../styles/news.css'
 function Clock() {
   const now = useNow(1000)
   const parts = ctParts(now)
+  const holiday = holidayLine(now)
   return (
     <div className="bias-clock" data-testid="bias-clock">
       <span className="bias-date">{dayLabel(parts.day)}</span>
       <span className="bias-time num">{ctClockSeconds(now)}</span>
       <span className="bias-zone">Chicago</span>
-      <span className="bias-phase">{sessionPhase(parts.weekday, parts.minutes)}</span>
+      <span className="bias-phase">{phaseAt(now)}</span>
+      {holiday !== '' ? (
+        <span className="bias-phase is-holiday" data-testid="bias-holiday">
+          {holiday}
+        </span>
+      ) : null}
     </div>
   )
 }
@@ -263,9 +269,11 @@ function TodayCard({ snapshot, now }: { snapshot: BiasSnapshot; now: number }) {
   const [showLow, setShowLow] = useState(false)
   const low = today.filter((event) => event.impact === 'low')
   const shown = showLow ? today : today.filter((event) => event.impact !== 'low')
-  const { roll, holiday } = snapshot.dates
-  const flatAt = ctMoment(clock.day, FLAT_BY_MIN)
-  const flatSoon = clock.weekday >= 1 && clock.weekday <= 5 && flatAt > now && flatAt - now <= 90 * MINUTE_MS
+  const { roll } = snapshot.dates
+  // Today's own holiday is said beside the clock; here is the one to come.
+  const holiday = nextHoliday(clock.day, true)
+  const flatAt = flatByToday(now)
+  const flatSoon = flatAt !== null && flatAt > now && flatAt - now <= 90 * MINUTE_MS
   const loaded = snapshot.sources.find((source) => source.key === 'calendar')?.at != null
   return (
     <section className="bias-card" id="news-today" aria-label="Today's releases" data-testid="bias-today">
@@ -302,7 +310,7 @@ function TodayCard({ snapshot, now }: { snapshot: BiasSnapshot; now: number }) {
         </div>
       ) : null}
       <ul className="bias-notes" data-testid="bias-notes">
-        {flatSoon ? (
+        {flatSoon && flatAt !== null ? (
           <li className="is-warm">
             Prop accounts: flat by {ctClockLabel(flatAt)} (
             <Countdown to={flatAt} />
@@ -320,7 +328,7 @@ function TodayCard({ snapshot, now }: { snapshot: BiasSnapshot; now: number }) {
         ) : null}
         {holiday ? (
           <li className={holiday.daysTo <= 1 ? 'is-warm' : ''}>
-            {holiday.name}, {holiday.daysTo === 0 ? 'today' : holiday.daysTo === 1 ? 'tomorrow' : dayLabel(holiday.day)}. {holiday.note}
+            {holiday.name}, {holiday.daysTo === 1 ? 'tomorrow' : dayLabel(holiday.day)}. {holiday.note}
           </li>
         ) : null}
       </ul>

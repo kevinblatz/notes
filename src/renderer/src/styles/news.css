@@ -66,6 +66,9 @@
   content: '·';
   margin-right: 10px;
 }
+.bias-phase.is-holiday {
+  color: var(--ink-amber);
+}
 .bias-tools {
   display: flex;
   align-items: center;

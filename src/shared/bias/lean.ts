@@ -10,8 +10,8 @@
  * indexes disagreeing, a closed market or old prices are said separately as cautions.
  */
 import { justOut, nextRed } from './calendar'
-import { ctClockLabel, ctParts, MINUTE_MS, spanLabel } from './clock'
-import { futuresOpen } from './dates'
+import { ctClockLabel, MINUTE_MS, spanLabel } from './clock'
+import { marketOpen } from './dates'
 import type { EconEvent, Lean, LeanReason, Level, LevelSet, MapSymbol, Quote } from './types'
 
 export interface LeanInput {
@@ -169,8 +169,7 @@ export function leanOf(input: LeanInput): Lean | null {
   const out = justOut(input.events, now, 10 * MINUTE_MS)
   if (out) cautions.push(`${out.title} came out ${spanLabel(now - out.at)} ago. Let the first move settle.`)
 
-  const clock = ctParts(now)
-  if (!futuresOpen(clock.weekday, clock.minutes)) cautions.push('The market is closed. This is where it stood at the close.')
+  if (!marketOpen(now)) cautions.push('The market is closed. This is where it stood at the close.')
   else if (now - index.at > 45 * MINUTE_MS) cautions.push(`Prices are ${spanLabel(now - index.at)} old.`)
 
   let total = 0
