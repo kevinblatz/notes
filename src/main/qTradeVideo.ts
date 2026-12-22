@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { TRADE_VIDEO_CHANNEL, TRADE_VIDEO_SCHEME } from '@shared/qTradeVideo'
 import { isRowId } from '@shared/trades/sanitize'
 import { TradeVideoStore, VideoError, videoExtensions, type VideoOwner } from './qTradeVideoStore'
+import type { VideoLink } from './store/backup'
 import type { Library } from './store/library'
 import type { WindowManager } from './windowManager'
 
@@ -167,9 +168,25 @@ export function installTradeVideos(manager: WindowManager, library: Library) {
     }
   })
 
-  return function purgeVideoLinks(ids: string[] | 'all') {
+  const exists = (entry: VideoOwner) => library.db.getEntry(entry.id)?.createdAt === entry.createdAt
+  /** Every link, for the copy a Replace makes of what was here (store/backup.ts). None when they cannot be read: the copy is made all the same. */
+  function videoLinks(): VideoLink[] {
     try {
-      const exists = (entry: VideoOwner) => library.db.getEntry(entry.id)?.createdAt === entry.createdAt
+      return store.links()
+    } catch {
+      return []
+    }
+  }
+  /** The links such a copy has, for the trades that are here again. */
+  function putVideoLinksBack(links: VideoLink[]) {
+    try {
+      store.putBack(links, exists)
+    } catch {
+      console.warn('Could not bring back local video links.')
+    }
+  }
+  function purgeVideoLinks(ids: string[] | 'all') {
+    try {
       for (const [url, grant] of grants) if (!exists(grant.owner)) revoke(url)
       store.forgetPurged(ids, exists)
     } catch {
@@ -178,4 +195,5 @@ export function installTradeVideos(manager: WindowManager, library: Library) {
       console.warn('Could not clean up local video links.')
     }
   }
+  return { purgeVideoLinks, videoLinks, putVideoLinksBack }
 }

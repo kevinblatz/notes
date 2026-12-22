@@ -39,6 +39,7 @@ import { autostartSupported } from './autostart'
 import type { BiasService } from './bias'
 import { BUILD_ID } from './buildId'
 import type { HotkeyController } from './hotkeys'
+import type { installTradeVideos } from './qTradeVideo'
 import { ImportFiles } from './importFiles'
 import type { ShortcutManager } from './shortcut'
 import { MAX_IMAGE_BYTES, MAX_PREVIEW_BYTES } from './store/attachments'
@@ -159,7 +160,7 @@ export interface IpcContext {
   quit: () => void
   /** The window reports whether the open note holds writing that is not stored yet. */
   setUnsaved: (unsaved: boolean) => void
-  purgeVideoLinks: (ids: string[] | 'all') => void
+  videos: ReturnType<typeof installTradeVideos>
   qActive: (active: boolean) => void
   qChart: () => Promise<QChartResult>
   qVoiceReady: () => boolean
@@ -261,7 +262,7 @@ export function registerIpc(context: IpcContext): void {
   handle(IPC.purge, (payload) => {
     const ids = z.union([z.literal('all'), z.array(zId).max(100000)]).parse(payload)
     const result = library.purge(ids)
-    context.purgeVideoLinks(ids)
+    context.videos.purgeVideoLinks(ids)
     return result
   })
   handle(IPC.saveLayout, (payload) => {
@@ -425,7 +426,7 @@ export function registerIpc(context: IpcContext): void {
       try {
         const token = randomUUID()
         pendingImport = { token, filePath }
-        return { token, ...summarize(library, reader) }
+        return { token, ...summarize(library, reader, app.getVersion()) }
       } finally {
         reader.close()
       }
@@ -437,7 +438,7 @@ export function registerIpc(context: IpcContext): void {
   handle(IPC.runImport, async (payload): Promise<ImportResult> => {
     const { token, mode } = zImport.parse(payload)
     const failed = (error: string): ImportResult => ({
-      ok: false, mode, added: 0, skipped: 0, copied: 0, entriesAdded: 0, entriesSkipped: 0, entriesCopied: 0, attachmentsImported: 0, missingAttachments: 0, safetyBackupPath: null, error
+      ok: false, mode, added: 0, skipped: 0, copied: 0, entriesAdded: 0, entriesSkipped: 0, entriesCopied: 0, attachmentsImported: 0, missingAttachments: 0, safetyBackupPath: null, inTrash: { notes: [], entries: [] }, error
     })
     if (!pendingImport || pendingImport.token !== token) return failed('Choose the backup file again.')
     const { filePath } = pendingImport
@@ -454,7 +455,7 @@ export function registerIpc(context: IpcContext): void {
     try {
       await windows.requestFlush(1500)
       library.db.waitLonger(true)
-      const work = importBackup(library, reader, mode, { appVersion: app.getVersion() })
+      const work = importBackup(library, reader, mode, { appVersion: app.getVersion(), videos: context.videos.videoLinks })
       importing = work.catch(() => undefined)
       result = await work
     } catch (error) {
@@ -464,11 +465,13 @@ export function registerIpc(context: IpcContext): void {
       library.db.waitLonger(false)
       reader.close()
     }
+    const { videos } = reader
     // What was in the backup is his collection now: whatever fails from here on, the window shows it.
     try {
       if (result.safetyBackupPath) revealable.add(result.safetyBackupPath)
+      context.videos.putVideoLinksBack(videos)
       if (mode === 'replace') {
-        if (result.ok) context.purgeVideoLinks('all')
+        if (result.ok) context.videos.purgeVideoLinks('all')
         // A restored hotkey may be taken on this machine; the working one is kept in that case.
         shortcuts.apply(bindingsFromPreferences(library.getPreferences()))
         library.setPreferences(preferencesFromBindings(shortcuts.bindings()))

@@ -59,15 +59,49 @@ it('held while the app runs, a write gives up soon and nothing of it is stored: 
   lib.close()
 })
 
-it('an export that cannot read a picture ends, says so, and leaves no half file', async () => {
+it('an export that cannot read a picture is written without it, and says so', async () => {
   const lib = new Library(tempDir())
   const path = lib.attachments.originalPath(lib.getAttachment(withPicture(lib, 'note-00000001', 'a chart'))!)
   // Stands in for a file another program holds: it is there, and cannot be read as a file.
   rmSync(path)
   mkdirSync(path)
   const file = join(tempDir(), 'my.tnbackup')
+  expect(await exportBackup(lib, file, APP.appVersion)).toMatchObject({ noteCount: 1, attachmentCount: 0, missingFiles: 1 })
+  expect(existsSync(`${file}.partial`)).toBe(false)
+  const reader = await BackupReader.open(file)
+  expect(reader.notes.map((note) => note.id)).toEqual(['note-00000001'])
+  expect(reader.missingAttachmentIds()).toHaveLength(1)
+  reader.close()
+  lib.close()
+}, 10_000)
+
+it('a picture that fails while the file is being written is left out too, the rest is all there', async () => {
+  const lib = new Library(tempDir())
+  const bad = withPicture(lib, 'note-00000001', 'held a moment later')
+  withPicture(lib, 'note-00000002', 'fine')
+  const path = lib.attachments.originalPath(lib.getAttachment(bad)!)
+  const check = lib.attachments.check.bind(lib.attachments)
+  // It is read whole when it is looked at, and is gone when its turn comes.
+  vi.spyOn(lib.attachments, 'check').mockImplementation(async (row) => {
+    const found = await check(row)
+    if (row.id === bad) rmSync(path, { force: true })
+    return row.id === bad ? { is: 'whole' } : found
+  })
+  const file = join(tempDir(), 'my.tnbackup')
+  expect(await exportBackup(lib, file, APP.appVersion)).toMatchObject({ noteCount: 2, attachmentCount: 1, missingFiles: 1 })
+  const reader = await BackupReader.open(file)
+  expect(reader.missingAttachmentIds()).toEqual([bad])
+  reader.close()
+  lib.close()
+}, 10_000)
+
+it('an export that cannot be written ends, says so, and leaves no half file', async () => {
+  const lib = new Library(tempDir())
+  withPicture(lib, 'note-00000001', 'a chart')
+  const file = join(tempDir(), 'my.tnbackup')
+  mkdirSync(`${file}.partial`)
   await expect(exportBackup(lib, file, APP.appVersion)).rejects.toThrow()
-  expect([existsSync(file), existsSync(`${file}.partial`)]).toEqual([false, false])
+  expect(existsSync(file)).toBe(false)
   lib.close()
 }, 10_000)
 

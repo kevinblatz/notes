@@ -5,26 +5,33 @@
  *   manifest.json   format name + version, counts, and one record per image with its SHA-256
  *   data.json       every note (including Trash), the board layout, pins and preferences, and
  *                   since format version 2 the trade journal: every entry (including Trash)
- *                   and its config
+ *                   and its config; since 1.0.0 also what the window keeps in the browser's
+ *                   storage: Q's memory, his check-ins, lesson notes (shared/pageStore.ts)
  *   attachments/    the full-resolution images and their previews
  *
  * Import never trusts the archive: the manifest and data are schema-checked, note content and
  * journal entries are re-sanitised, archive paths are validated and never used as file names on
  * disk, and every image is checked against its recorded hash and its real file signature.
  *
+ * What a backup leaves out: the earlier versions of notes (note-history.sqlite), saved prices and
+ * decisions of Q's lab, and replay videos, which stay where they are on the disk. The copy a
+ * Replace makes of what was here also names the videos linked to each trade.
+ *
  * A version 1 file (made before the journal existed) still imports: it simply holds no journal.
  */
-import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createReadStream, createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync, type ReadStream } from 'node:fs'
+import { basename, dirname, isAbsolute, join } from 'node:path'
+import { createHash, randomUUID } from 'node:crypto'
 import { pipeline } from 'node:stream/promises'
 import yauzl from 'yauzl'
 import yazl from 'yazl'
 import { z } from 'zod'
 import { collectAttachmentIds, IMAGE_NODE, sanitizeDoc, sanitizeTags, sanitizeTitle, withoutTimes } from '@shared/content'
 import { normalizeLayout } from '@shared/layout'
+import { isPageKey, MAX_PAGE_VALUE, type PageStore } from '@shared/pageStore'
 import { newerQMark, qMarkOf, setQ, type QMark } from '@shared/qSwitch'
 import { entryAttachmentIds, sanitizeEntryData, sanitizeJournalConfig } from '@shared/trades/sanitize'
+import { configOnAccounts, onAccounts, sameAccounts, Together } from '@shared/trades/together'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import type { BoardLayout, ImportMode, ImportResult, RichDoc, RichNode } from '@shared/types'
 import { MAX_IMAGE_BYTES, sha256Hex, sniffImage } from './attachments'
@@ -108,8 +115,21 @@ const zData = z.object({
   pins: z.array(z.string()).default([]),
   preferences: z.unknown().optional(),
   // Since format version 2. Checked on its own, so a damaged journal never stops the notes from importing.
-  journal: z.unknown().optional()
+  journal: z.unknown().optional(),
+  // Since 1.0.0, each checked on its own (`readPage`, `readVideos`). An older version reads the file without them.
+  page: z.unknown().optional(),
+  videos: z.unknown().optional()
 })
+
+/** A replay video linked to a trade: where it is on this PC, and how it is known again (qTradeVideoStore.ts). */
+const zVideo = z.object({
+  owner: zId,
+  created: z.number().int().nonnegative(),
+  file: z.string().max(32_767).refine(isAbsolute),
+  bytes: z.number().int().positive(),
+  signature: z.string().regex(/^[a-f0-9]{64}$/)
+})
+export type VideoLink = z.infer<typeof zVideo>
 
 export type BackupManifest = z.infer<typeof zManifest>
 type ManifestAttachment = z.infer<typeof zManifestAttachment>
@@ -123,42 +143,77 @@ export interface ExportSummary {
   entryCount: number
   attachmentCount: number
   byteSize: number
-  /** Images whose files were missing on disk and therefore could not be included. */
+  /** Images the backup does not have whole: the file is missing here, or damaged. */
   missingFiles: number
 }
 
-export async function exportBackup(library: Library, destPath: string, appVersion: string): Promise<ExportSummary> {
+/** `videos`: only for the copy a Replace makes. They name folders of his PC, and an export is a file he may take elsewhere. */
+export async function exportBackup(library: Library, destPath: string, appVersion: string, videos?: VideoLink[]): Promise<ExportSummary> {
+  // A picture that cannot be read costs itself, never the backup: the file is then written without it.
+  const unreadable = new Set<string>()
+  for (;;) {
+    const failed = new PictureFailed()
+    try {
+      return await writeBackup(library, destPath, appVersion, videos, unreadable, failed)
+    } catch (error) {
+      if (failed.file === null || unreadable.has(failed.file)) throw error
+      unreadable.add(failed.file)
+    }
+  }
+}
+
+/** Which picture's file an export stopped at, when it was one. */
+class PictureFailed {
+  file: string | null = null
+}
+
+async function writeBackup(library: Library, destPath: string, appVersion: string, videos: VideoLink[] | undefined, unreadable: ReadonlySet<string>, failed: PictureFailed): Promise<ExportSummary> {
   const notes = library.db.listAll()
   const entries = library.db.listAllEntries()
 
   const zip = new yazl.ZipFile()
+  // It starts on the first picture while the next ones are still being looked at, so it can fail from here on.
+  let stopped: Error | null = null
+  let reading: ReadStream | null = null
+  let stop = (error: Error): void => void (stopped ??= error)
+  ;(zip as unknown as NodeJS.EventEmitter).on('error', (error: Error) => stop(error))
   const manifestAttachments: ManifestAttachment[] = []
   let missingFiles = 0
 
   for (const row of library.db.listAttachments()) {
     // Every image a note or a journal entry uses, live or trashed, and nothing else.
     if (!library.db.isAttachmentReferenced(row.id)) continue
-    if (!library.attachments.hasOriginal(row)) {
-      missingFiles++
-      continue
-    }
     const file = `attachments/${row.fileName}`
-    // Images are already compressed; storing them as-is keeps export fast.
-    zip.addFile(library.attachments.originalPath(row), file, { compress: false })
-    let preview: string | null = null
-    if (row.previewName && existsSync(library.attachments.pathOf(row.previewName))) {
-      preview = `attachments/${row.previewName}`
-      zip.addFile(library.attachments.pathOf(row.previewName), preview, { compress: false })
+    const found = unreadable.has(file) ? { is: 'missing' as const } : await library.attachments.check(row)
+    if (stopped) break
+    if (found.is !== 'whole') missingFiles++
+    if (found.is === 'missing') continue
+    // Read when its turn comes, one at a time. Images are already compressed; storing them as-is keeps export fast.
+    const add = (name: string, path: string): void =>
+      zip.addReadStreamLazy(name, { compress: false }, (ready) => {
+        const stream = (reading = createReadStream(path))
+        stream.once('error', (error) => {
+          failed.file ??= name
+          ;(zip as unknown as NodeJS.EventEmitter).emit('error', error)
+        })
+        ready(null, stream)
+      })
+    add(file, library.attachments.originalPath(row))
+    let preview = row.previewName && existsSync(library.attachments.pathOf(row.previewName)) ? `attachments/${row.previewName}` : null
+    if (preview && unreadable.has(preview)) preview = null
+    if (preview && row.previewName) {
+      add(preview, library.attachments.pathOf(row.previewName))
     }
     manifestAttachments.push({
       id: row.id,
       file,
       preview,
       mime: row.mime,
-      byteSize: row.byteSize,
+      // What the file is now. Of one that is no longer what was stored, the part that shows is better than nothing.
+      byteSize: found.is === 'whole' ? row.byteSize : found.byteSize,
       width: row.width,
       height: row.height,
-      sha256: row.sha256,
+      sha256: found.is === 'whole' ? row.sha256 : found.sha256,
       originalName: row.originalName,
       createdAt: row.createdAt
     })
@@ -182,7 +237,9 @@ export async function exportBackup(library: Library, destPath: string, appVersio
     pins: library.db.getAllPins(),
     preferences: library.getPreferences(),
     // Every entry, Trash and the box's unsent draft included.
-    journal: { entries, config: library.db.getJournalConfig() }
+    journal: { entries, config: library.db.getJournalConfig() },
+    page: library.getPageStore(),
+    ...(videos && videos.length > 0 ? { videos } : {})
   }
   zip.addBuffer(Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'), 'manifest.json', { compress: true })
   zip.addBuffer(Buffer.from(JSON.stringify(data), 'utf8'), 'data.json', { compress: true })
@@ -192,16 +249,18 @@ export async function exportBackup(library: Library, destPath: string, appVersio
   mkdirSync(dirname(destPath), { recursive: true })
   const partial = `${destPath}.partial`
   try {
+    if (stopped) throw stopped as Error
     const broken = new Promise<never>((_resolve, reject) => {
-      ;(zip as unknown as NodeJS.EventEmitter).once('error', (error: Error) => {
+      stop = (error) => {
         reject(error)
         ;(zip.outputStream as unknown as { destroy: (error?: Error) => void }).destroy(error)
-      })
+      }
     })
     zip.end()
-    await Promise.race([pipeline(zip.outputStream, createWriteStream(partial)), broken])
+    await Promise.race([pipeline(zip.outputStream, createWriteStream(partial, { flush: true })), broken])
     renameSync(partial, destPath)
   } catch (error) {
+    ;(reading as ReadStream | null)?.destroy()
     rmSync(partial, { force: true })
     throw error
   }
@@ -323,6 +382,18 @@ function readJournal(raw: unknown, formatVersion: number, warnings: string[]): B
   return { entries, config, unreadable: false }
 }
 
+function readPage(raw: unknown): PageStore {
+  if (typeof raw !== 'object' || raw === null) return {}
+  return Object.fromEntries(Object.entries(raw).filter((pair): pair is [string, string] => isPageKey(pair[0]) && typeof pair[1] === 'string' && pair[1].length <= MAX_PAGE_VALUE))
+}
+
+function readVideos(raw: unknown): VideoLink[] {
+  return (Array.isArray(raw) ? raw.slice(0, MAX_ENTRIES) : []).flatMap((item) => {
+    const video = zVideo.safeParse(item)
+    return video.success ? [video.data] : []
+  })
+}
+
 export class BackupReader {
   private constructor(
     public readonly filePath: string,
@@ -334,6 +405,9 @@ export class BackupReader {
     public readonly pins: string[],
     public readonly preferences: unknown,
     public readonly journal: BackupJournal,
+    /** Q's memory, his check-ins, lesson notes and the rest of the window's own stores. Empty in a file of before 1.0.0. */
+    public readonly page: PageStore,
+    public readonly videos: VideoLink[],
     public readonly warnings: string[]
   ) {}
 
@@ -400,7 +474,7 @@ export class BackupReader {
 
       const journal = readJournal(dataResult.data.journal, manifest.formatVersion, warnings)
 
-      return new BackupReader(filePath, zip, entries, manifest, notes, dataResult.data.layout, dataResult.data.pins, dataResult.data.preferences, journal, warnings)
+      return new BackupReader(filePath, zip, entries, manifest, notes, dataResult.data.layout, dataResult.data.pins, dataResult.data.preferences, journal, readPage(dataResult.data.page), readVideos(dataResult.data.videos), warnings)
     } catch (error) {
       zip.close()
       throw error
@@ -522,6 +596,47 @@ export function mergeJournalConfig(current: JournalConfig, incoming: JournalConf
   }
 }
 
+/** A note line by line: each paragraph's words, each picture. */
+function linesOf(note: NoteRecord): Array<{ type: string; words: string | null; picture: string | null; json: string }> {
+  const lines: ReturnType<typeof linesOf> = []
+  const walk = (nodes: RichNode[] | undefined): void => {
+    for (const node of nodes ?? []) {
+      const inline = node.content?.every((child) => child.type === 'text' || child.type === 'hardBreak') ?? false
+      if (node.content && !inline) walk(node.content)
+      else if (inline || node.type !== 'paragraph') {
+        const picture = node.type === IMAGE_NODE ? String(node.attrs?.attachmentId) + '\n' + String(node.attrs?.caption ?? '') : null
+        lines.push({ type: node.type, picture, words: inline ? node.content!.map((child) => child.text ?? '\n').join('').trim() : null, json: JSON.stringify(node) })
+      }
+    }
+  }
+  walk(withoutTimes(note.content).content)
+  return lines.filter((line) => line.words !== '')
+}
+
+/**
+ * Whether the note here still has everything the backup's says: the same lines in the same order,
+ * each the same or written on since. The backup's is then only how the note was before.
+ */
+function saysAll(here: NoteRecord, theirs: NoteRecord): boolean {
+  if ((theirs.title ?? '') !== '' && theirs.title !== here.title) return false
+  if (theirs.tags.some((tag) => !here.tags.includes(tag))) return false
+  const lines = linesOf(here)
+  let next = 0
+  return linesOf(theirs).every((line) => {
+    while (next < lines.length) {
+      const mine = lines[next++]!
+      if (mine.type !== line.type) continue
+      if (line.picture !== null ? mine.picture === line.picture : line.words !== null ? mine.words?.startsWith(line.words) : mine.json === line.json) return true
+    }
+    return false
+  })
+}
+
+/** The id a backup's version of something here comes in under: the same each time, so it comes in once. */
+function copyIdOf(id: string, says: unknown): string {
+  return `copy-${createHash('sha256').update(JSON.stringify([id, says])).digest('hex').slice(0, 32)}`
+}
+
 /**
  * The same title, words, pictures and tags. When each entry was written is not part of it: the
  * same note with its times (or without them, as an older version saved it) is not another copy.
@@ -545,26 +660,30 @@ const MAX_SAFETY_TURNS = 8
 
 export interface ImportOptions {
   appVersion: string
+  /** The replay videos linked to his trades, for the copy a Replace makes of what was here. */
+  videos?: () => VideoLink[]
 }
 
 /**
  * Apply an inspected backup.
  *
  * merge    Adds the backup's notes to the current collection. A note whose ID already exists
- *          keeps its writing; if the backup's version of it has different writing, that
- *          version is added as a separate copy. Nothing existing is removed, and preferences
- *          are untouched. Added notes go to the bottom of the board in the backup's order,
- *          keeping their side-by-side pairs.
+ *          keeps its writing; if the backup's version of it says something that is not in it, that
+ *          version is added as a separate copy, once. One in Trash here stays there, and is told
+ *          (`inTrash`). Nothing existing is removed, and preferences are untouched. Added notes
+ *          go to the bottom of the board in the backup's order, keeping their side-by-side pairs.
  *          The q switch (shared/qSwitch.ts) is his choice for the note, not part of its
  *          writing: when the note is both here and in the backup, his later setting of the two
  *          holds for the note here and for the copy, if one comes in. "Off" on Monday's log
  *          here keeps an older copy of it off; "off" set later in the backup turns the note
  *          here off. Neither set: each follows its heading, as before.
- *          Journal entries follow the same rule: an unknown one is added, an identical one is
- *          skipped, one that differs comes in as a copy under a new id. The journal's lists
- *          gain the backup's items they did not have; the profile and the tab's arrangement
- *          are untouched. The box holds one unsent text, so the backup's is not brought in
- *          when there is one here already.
+ *          Journal entries: an unknown one is added; a trade, a day page and their money are never
+ *          in the journal twice (shared/trades/together.ts). What the backup says besides about one
+ *          that is here goes to Trash (`entriesCopied`). The journal's lists gain the backup's items
+ *          they did not have; the profile and the tab's arrangement are untouched. The box holds
+ *          one unsent text, so the backup's is not brought in when there is one here already.
+ *
+ * both     A picture of the backup whose file here is missing or damaged is put back.
  *
  * replace  Restores the collection to exactly what the backup holds: notes, Trash, layout,
  *          pins and preferences, journal entries and (when the backup has one) the journal's
@@ -578,7 +697,8 @@ export interface ImportOptions {
 export async function importBackup(library: Library, reader: BackupReader, mode: ImportMode, options: ImportOptions): Promise<ImportResult> {
   const { db, attachments } = library
   const result: ImportResult = {
-    ok: true, mode, added: 0, skipped: 0, copied: 0, entriesAdded: 0, entriesSkipped: 0, entriesCopied: 0, attachmentsImported: 0, missingAttachments: 0, safetyBackupPath: null
+    ok: true, mode, added: 0, skipped: 0, copied: 0, entriesAdded: 0, entriesSkipped: 0, entriesCopied: 0, attachmentsImported: 0, missingAttachments: 0, safetyBackupPath: null,
+    inTrash: { notes: [], entries: [] }
   }
 
   // 1. Decide which notes come in, and under which IDs.
@@ -599,10 +719,15 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
       const here = qMarkOf(existing)
       const mark = newerQMark(here, qMarkOf(note))
       if (mark && (mark.on !== here?.on || mark.at !== here.at)) switches.set(existing.id, mark)
-      if (sameWriting(existing, note)) {
+      if (sameWriting(existing, note) || saysAll(existing, note)) {
         result.skipped++
+        if (existing.deletedAt !== null && note.deletedAt === null) result.inTrash.notes.push(note.id)
       } else {
-        const copyId = randomUUID()
+        const copyId = copyIdOf(note.id, [note.title ?? '', withoutTimes(note.content), note.tags])
+        if (db.getNote(copyId)) {
+          result.skipped++
+          continue
+        }
         noteIdMap.set(note.id, copyId)
         incoming.push({ ...note, id: copyId, extra: mark ? setQ(note, mark.on, mark.at) : note.extra })
         result.copied++
@@ -613,25 +738,46 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
   // The same for journal entries. A Replace from a file whose journal cannot be read keeps the
   // journal here: its entries go back in as they are, with the pictures they use.
   const incomingEntries: Entry[] = []
-  /** Of those, the ones that come in beside an entry here with the same id, under a new one. */
-  const copies = new Set<string>()
+  /** Of those, the versions of entries here that go to Trash. */
+  const spares = new Set<string>()
+  /** Entries here that gain something of the backup's. */
+  const gains = new Map<string, EntryData>()
+  const accountMap = mode === 'merge' && reader.journal.config ? sameAccounts(db.getJournalConfig().accounts, reader.journal.config.accounts) : new Map<string, string>()
   const keptEntries = mode === 'replace' && reader.journal.unreadable ? db.listAllEntries() : []
   if (mode === 'replace') {
     incomingEntries.push(...reader.journal.entries)
   } else {
-    let boxInUse = db.listLiveEntries().some((entry) => entry.data.draft)
-    for (const entry of reader.journal.entries) {
-      const existing = db.getEntry(entry.id)
-      if (existing && sameEntryData(existing.data, entry.data)) {
-        result.entriesSkipped++
-      } else if (entry.deletedAt === null && entry.data.draft && boxInUse) {
+    const theirs = reader.journal.entries.map((entry) => ({ ...entry, data: onAccounts(entry.data, accountMap) }))
+    const here = db.listAllEntries()
+    const together = new Together(here, theirs)
+    const had = new Set(here.map((entry) => entry.id))
+    let boxInUse = here.some((entry) => entry.deletedAt === null && entry.data.draft)
+    for (const entry of theirs) {
+      const isDraft = entry.deletedAt === null && entry.data.draft
+      if (isDraft && boxInUse) {
         // The text here stays in the box; the backup's is still in the backup file.
         result.entriesSkipped++
-      } else {
-        if (entry.deletedAt === null && entry.data.draft) boxInUse = true
-        const asCopy = existing ? { ...entry, id: randomUUID() } : entry
-        if (existing) copies.add(asCopy.id)
-        incomingEntries.push(asCopy)
+        continue
+      }
+      const beside = together.beside(entry)
+      if (beside.is === 'new') {
+        if (isDraft) boxInUse = true
+        incomingEntries.push(entry)
+        continue
+      }
+      if (beside.is === 'gains') {
+        gains.set(beside.id, beside.data)
+        result.entriesAdded++
+      } else result.entriesSkipped++
+      if (beside.is === 'in trash') result.inTrash.entries.push(entry.id)
+      if (beside.is === 'other' || ((beside.is === 'gains' || beside.is === 'in trash') && beside.spare)) {
+        // Another computer's page of a day here goes to Trash as that page, and is not counted: its words are on the page here.
+        const isPage = beside.is === 'gains' && beside.id !== entry.id
+        const id = had.has(entry.id) ? copyIdOf(entry.id, { ...entry.data, loggedAt: 0 }) : entry.id
+        if (db.getEntry(id)) continue
+        incomingEntries.push({ ...entry, id, deletedAt: Date.now() })
+        spares.add(id)
+        if (!isPage) result.entriesCopied++
       }
     }
   }
@@ -645,7 +791,7 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
       copied = db.collectionStamp()
       if (db.listAll().length === 0 && db.countEntries() === 0) continue
       const safetyPath = result.safetyBackupPath ?? join(library.backupDir, `before-restore-${timestampForFile(Date.now())}.${BACKUP_EXTENSION}`)
-      await exportBackup(library, safetyPath, options.appVersion)
+      await exportBackup(library, safetyPath, options.appVersion, options.videos?.())
       result.safetyBackupPath = safetyPath
     }
   }
@@ -656,21 +802,33 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
   const newRows: AttachmentRow[] = []
   const writtenRows: AttachmentRow[] = []
   const keepIds = new Set<string>()
+  /** Pictures that are here, and whose file is not what it was. */
+  const mended: AttachmentRow[] = []
   try {
-    for (const id of reader.referencedAttachmentIds(incoming, incomingEntries)) {
+    const coming = new Set(reader.referencedAttachmentIds(incoming, [...incomingEntries, ...[...gains].map(([id, data]) => ({ ...db.getEntry(id)!, data }))]))
+    for (const id of new Set([...coming, ...reader.referencedAttachmentIds()])) {
+      const existing = db.getAttachment(id)
+      const found = existing ? await attachments.check(existing) : null
+      // Everything the backup has of a picture here is here.
+      if (!coming.has(id) && (!existing || found!.is === 'whole')) continue
       const loaded = await reader.readAttachment(id)
       if (!loaded) {
-        result.missingAttachments++
+        if (existing && found!.is !== 'missing') {
+          keepIds.add(id)
+          if (mode === 'replace') newRows.push(existing)
+        } else if (coming.has(id)) result.missingAttachments++
         continue
       }
-      const existing = db.getAttachment(id)
-      if (existing && existing.sha256 === loaded.record.sha256 && attachments.hasOriginal(existing)) {
+      const same = existing?.sha256 === loaded.record.sha256
+      if (existing && same && found!.is === 'whole') {
         keepIds.add(id)
         if (mode === 'replace') newRows.push(existing)
         continue
       }
+      const mends = !!existing && (found!.is === 'missing' || (same && found!.is === 'changed'))
+      if (!mends && !coming.has(id)) continue
       // Same ID but different bytes can only happen with a hand-edited archive; keep both.
-      const targetId = existing && mode === 'merge' ? randomUUID() : id
+      const targetId = existing && mode === 'merge' && !mends ? randomUUID() : id
       if (targetId !== id) attachmentIdMap.set(id, targetId)
       const row = attachments.store({
         id: targetId,
@@ -681,8 +839,9 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
         preview: loaded.preview ? { bytes: loaded.preview, width: 0, height: 0 } : null,
         createdAt: loaded.record.createdAt
       })
+      if (mends) mended.push(row)
+      else writtenRows.push(row)
       newRows.push(row)
-      writtenRows.push(row)
       keepIds.add(targetId)
       result.attachmentsImported++
     }
@@ -711,6 +870,7 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
     db.transaction(() => {
       if (mode === 'replace') db.clearCollection()
       for (const row of newRows) if (!db.getAttachment(row.id)) db.insertAttachment(row)
+      if (mode === 'merge') for (const row of mended) db.mendAttachment(row)
       for (const note of incoming) {
         db.insertImportedNote({ ...note, content: remapAttachments(note.content, attachmentIdMap) })
       }
@@ -718,13 +878,15 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
       for (const entry of incomingEntries) {
         // A trade of a file that is here already is never a second one (db.ts): it is counted with the ones he has.
         const became = db.insertImportedEntry({ ...entry, data: remapEntryData(entry.data, attachmentIdMap, noteIdMap) })
-        if (became !== 'in') result.entriesSkipped++
-        else if (copies.has(entry.id)) result.entriesCopied++
-        else result.entriesAdded++
+        if (spares.has(entry.id)) continue
+        if (became === 'trash') result.entriesCopied++
+        if (became === 'in') result.entriesAdded++
+        else result.entriesSkipped++
       }
+      for (const [id, data] of gains) db.gainFromBackup(id, remapEntryData(data, attachmentIdMap, noteIdMap))
       for (const entry of keptEntries) db.insertImportedEntry(entry)
       if (reader.journal.config) {
-        db.replaceJournalConfig(mode === 'replace' ? reader.journal.config : mergeJournalConfig(db.getJournalConfig(), reader.journal.config))
+        db.replaceJournalConfig(mode === 'replace' ? reader.journal.config : mergeJournalConfig(db.getJournalConfig(), configOnAccounts(reader.journal.config, accountMap)))
       }
 
       const addedLive = new Set(incoming.filter((n) => n.deletedAt === null).map((n) => n.id))
@@ -757,6 +919,7 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
       }
     }
     result.added = incoming.length - result.copied
+    if (Object.keys(reader.page).length > 0) result.page = reader.page
     return result
   } catch (error) {
     // The transaction rolled back; remove image files written for it that nothing references.
@@ -786,11 +949,22 @@ export interface InspectSummary {
   currentEntryCount: number
 }
 
-export function summarize(library: Library, reader: BackupReader): InspectSummary {
+/** "1.10.0" after "1.9.2"; false for anything that is not such a number. */
+function isNewer(version: string, than: string): boolean {
+  const parts = (text: string): number[] | null => (/^\d+\.\d+\.\d+/.test(text) ? text.split(/[.-]/).slice(0, 3).map(Number) : null)
+  const [a, b] = [parts(version), parts(than)]
+  const at = a && b ? a.findIndex((part, index) => part !== b[index]) : -1
+  return at >= 0 && a![at]! > b![at]!
+}
+
+export function summarize(library: Library, reader: BackupReader, appVersion?: string): InspectSummary {
   const live = reader.notes.filter((n) => n.deletedAt === null)
   const missingInNotes = reader.missingAttachmentIds(reader.notes, [])
   const missingInEntries = reader.missingAttachmentIds([], reader.journal.entries).filter((id) => !missingInNotes.includes(id))
   const warnings = [...reader.warnings]
+  if (appVersion && isNewer(reader.manifest.appVersion, appVersion)) {
+    warnings.push(`This backup was made with a newer version of the app (${reader.manifest.appVersion}). Update this one first: what it does not know yet may not come in.`)
+  }
   if (missingInNotes.length > 0) {
     const missing = missingInNotes.length
     warnings.push(`${missing} ${missing === 1 ? 'image is' : 'images are'} referenced by notes but missing from the backup. Those notes will import with an empty image placeholder.`)

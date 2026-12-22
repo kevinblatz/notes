@@ -762,6 +762,12 @@ export class NotesDb {
     })
   }
 
+  /** An entry here with what a backup had besides (shared together.ts). */
+  gainFromBackup(id: string, data: EntryData): void {
+    const entry = this.getEntry(id)
+    if (entry) this.writeEntry(entry, sanitizeEntryData(data, entry.createdAt))
+  }
+
   /** The one way a stored entry's data is replaced: its pictures, its said mark and its calendar's row go with it. */
   private writeEntry(current: Entry, data: EntryData, at = this.now()): void {
     this.stmt('UPDATE trades SET data_json = ?, updated_at = ?, revision = revision + 1 WHERE id = ?').run(JSON.stringify(data), at, current.id)
@@ -1183,6 +1189,11 @@ export class NotesDb {
   }
 
   // ---------------------------------------------------------------- attachments
+
+  /** A picture whose file was missing or damaged is there again, from a backup: its record says what the file is now. */
+  mendAttachment(row: AttachmentRow): void {
+    this.stmt('UPDATE attachments SET file_name = ?, preview_name = ?, mime = ?, byte_size = ?, sha256 = ? WHERE id = ?').run(row.fileName, row.previewName, row.mime, row.byteSize, row.sha256, row.id)
+  }
 
   insertAttachment(row: AttachmentRow): void {
     this.stmt(

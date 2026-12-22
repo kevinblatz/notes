@@ -152,7 +152,7 @@ describe('backup format version 2', () => {
     target.close()
   })
 
-  it('merge skips an identical entry, copies one that differs, and adds the rest', async () => {
+  it('merge skips an identical entry, keeps the one here where the backup’s differs, and adds the rest', async () => {
     const { lib: source } = seed()
     const file = join(tempDir(), 'j.tnbackup')
     await exportBackup(source, file, APP.appVersion)
@@ -160,7 +160,7 @@ describe('backup format version 2', () => {
     const target = new Library(tempDir())
     // Identical to the backup's entry 2: skipped.
     target.createEntry({ id: entryId(2), data: entry({ rawText: 'Rough feeling day, still up 1275 pnl across all 3 accounts.' }) })
-    // Same id as the backup's entry 3 but different words: both must survive.
+    // Same id as the backup's entry 3 but different words: one trade, and both words must survive.
     target.createEntry({ id: entryId(3), data: entry({ rawText: 'my own entry under that id' }) })
     target.createEntry({ id: entryId(60), data: entry({ rawText: 'mine, untouched' }) })
     const before = stored(target)
@@ -169,25 +169,26 @@ describe('backup format version 2', () => {
     expect(summarize(target, reader)).toMatchObject({ overlappingEntries: 2, currentEntryCount: 3, entryCount: 3 })
     const result = await importBackup(target, reader, 'merge', APP)
     reader.close()
-    expect(result).toMatchObject({ entriesAdded: 3, entriesSkipped: 1, entriesCopied: 1, safetyBackupPath: null })
+    expect(result).toMatchObject({ entriesAdded: 3, entriesSkipped: 2, entriesCopied: 1, safetyBackupPath: null })
 
     const all = target.db.listAllEntries()
     expect(all).toHaveLength(7)
     // Nothing that was here changed.
     expect((stored(target) as Array<{ id: string }>).filter((e) => [entryId(2), entryId(3), entryId(60)].includes(e.id))).toEqual(before)
-    // The backup's entry 3 came in under a new id with everything it held.
+    // The backup's version of entry 3 is in Trash under an id of its own, with everything it held.
     const copy = all.find((e) => e.data.day === '2026-11-20')!
     expect(copy.id).not.toBe(entryId(3))
+    expect(copy.deletedAt).not.toBeNull()
     expect(copy.data).toEqual(source.db.getEntry(entryId(3))!.data)
     // Its Trash state and the unsent text came along as they were.
     expect(target.db.getEntry(entryId(4))!.deletedAt).not.toBeNull()
     expect(target.db.getEntry(entryId(5))!.data).toMatchObject({ draft: true, rawText: 'half typed, not sent' })
 
-    // The same backup again: nothing new but another copy of the entry that differs.
+    // The same backup again: nothing new at all.
     const again = await BackupReader.open(file)
     const second = await importBackup(target, again, 'merge', APP)
     again.close()
-    expect(second).toMatchObject({ entriesAdded: 0, entriesSkipped: 4, entriesCopied: 1, attachmentsImported: 0 })
+    expect(second).toMatchObject({ entriesAdded: 0, entriesSkipped: 5, entriesCopied: 0, attachmentsImported: 0 })
     source.close()
     target.close()
   })
@@ -493,9 +494,9 @@ describe('a backup that cannot be trusted', () => {
             { ...good, data: entry({ rawText: 'same id again' }) },
             'junk',
             null,
-            { ...good, id: entryId(4), revision: -2, deletedAt: 30, data: { rawText: 'kept, cleaned', entryPrice: 1e15, legs: [{ id: 'l1' }], secret: true, shots: [{ id: 's1', attachmentId: '../../x' }] } }
+            { ...good, id: entryId(4), revision: -2, deletedAt: 30, data: { rawText: 'kept, cleaned', entryPrice: 1e15, legs: [{ id: 'l1' }], shots: [{ id: 's1', attachmentId: '../../x' }] } }
           ],
-          config: { accounts: [account('acct-1', 'Eval 1'), { id: 'no kind' }], profile: { timeZone: 'Mars/Olympus' }, evil: true }
+          config: { accounts: [account('acct-1', 'Eval 1'), { id: 'no kind' }], profile: { timeZone: 'Mars/Olympus' }, rules: 'none' }
         }
       })
     })

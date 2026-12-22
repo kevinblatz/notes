@@ -5,6 +5,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AttachmentRow } from './db'
 
@@ -119,6 +120,23 @@ export class AttachmentStore {
 
   hasOriginal(row: AttachmentRow): boolean {
     return existsSync(this.pathOf(row.fileName))
+  }
+
+  /**
+   * Whether the picture on the disk is the one that was stored. After a power cut the file can be
+   * there and be empty, or be full of zeros at its full size. 'changed': something else than was
+   * stored that still opens as a picture, as far as its first bytes say.
+   */
+  async check(row: AttachmentRow): Promise<{ is: 'whole' } | { is: 'missing' } | { is: 'changed'; byteSize: number; sha256: string }> {
+    let bytes: Buffer
+    try {
+      bytes = await readFile(this.pathOf(row.fileName))
+    } catch {
+      return { is: 'missing' }
+    }
+    const sha256 = sha256Hex(bytes)
+    if (sha256 === row.sha256) return { is: 'whole' }
+    return sniffImage(bytes) && bytes.length <= MAX_IMAGE_BYTES ? { is: 'changed', byteSize: bytes.length, sha256 } : { is: 'missing' }
   }
 
   remove(row: AttachmentRow): void {

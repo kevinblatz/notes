@@ -145,11 +145,11 @@ describe('backup round trip', () => {
     expect(target.getPreferences().fontSize).toBe(15)
     expect(target.listTrash().map((t) => t.id)).toEqual([id(4)])
 
-    // Importing the same backup again adds nothing new except another copy of the differing note.
+    // Importing the same backup again adds nothing: the differing note's version is here already.
     const again = await BackupReader.open(file)
     const second = await importBackup(target, again, 'merge', APP)
     again.close()
-    expect(second).toMatchObject({ added: 0, skipped: 3, copied: 1, attachmentsImported: 0 })
+    expect(second).toMatchObject({ added: 0, skipped: 4, copied: 0, attachmentsImported: 0 })
     source.close()
     target.close()
   })

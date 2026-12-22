@@ -7,7 +7,8 @@
 import { useState } from 'react'
 import type { ExportResult, ImportMode, ImportPreview, ImportResult } from '@shared/types'
 import { api } from '../lib/api'
-import { flushAll, reloadAfterImport, whileRestoring } from '../state/actions'
+import { flushAll, reloadAfterImport, restoreNote, restoreTrashedEntry, whileRestoring } from '../state/actions'
+import { takePageStore } from '../state/pageStore'
 import { cleanMessage } from '../state/saver'
 import { Sheet } from './Sheet'
 import { DailyCopy, UpgradeCopies, useCopies } from './UpgradeCopies'
@@ -57,6 +58,7 @@ export function BackupPanel() {
   const chooseFile = (): Promise<void> =>
     run('Reading backup…', async () => {
       setResult(null)
+      setBroughtBack(false)
       const inspected = await api.inspectBackup()
       if (!inspected) return
       if ('error' in inspected) throw new Error(inspected.error)
@@ -75,8 +77,19 @@ export function BackupPanel() {
         if (!outcome.ok) throw new Error(outcome.error ?? 'The import did not complete.')
         setResult(outcome)
         await reloadAfterImport()
+        if (outcome.page && !(await takePageStore(outcome.mode, outcome.page))) throw new Error('Your notes are in. Some of what Q remembers could not be read from the backup.')
       })
     })
+
+  const [broughtBack, setBroughtBack] = useState(false)
+  const bringBack = ({ notes, entries }: ImportResult['inTrash']): Promise<void> =>
+    run('Bringing them back…', async () => {
+      for (const id of notes) await restoreNote(id)
+      for (const id of entries) await restoreTrashedEntry(id)
+      setBroughtBack(true)
+    })
+
+  const inTrash = result ? result.inTrash.notes.length + result.inTrash.entries.length : 0
 
   return (
     <Sheet title="Backup and import" testId="backup">
@@ -84,7 +97,7 @@ export function BackupPanel() {
       <section className="setting-section">
         <h2>Export</h2>
         <p className="setting-help">
-          Writes one <code>.tnbackup</code> file with every note and every trade journal entry (including Trash), every screenshot at full resolution, your board arrangement, pins, journal setup and settings. Keep it somewhere other than this computer.
+          Writes one <code>.tnbackup</code> file with every note and every trade journal entry (including Trash), every screenshot at full resolution, your board arrangement, pins, journal setup, settings and what Q remembers. Replay videos, and prices and decisions saved with Q, are not in it. Keep it somewhere other than this computer.
         </p>
         <button type="button" className="primary-button" disabled={busy !== null} onClick={() => void doExport()} data-testid="export-backup">
           Export backup…
@@ -102,7 +115,7 @@ export function BackupPanel() {
         ) : null}
         {exported?.ok && (exported.missingFiles ?? 0) > 0 ? (
           <p className="setting-warning" role="alert">
-            {plural(exported.missingFiles ?? 0, 'image')} could not be included because {exported.missingFiles === 1 ? 'its file is' : 'their files are'} missing from the notes folder. The notes themselves are in the backup.
+            {plural(exported.missingFiles ?? 0, 'image')} could not be included whole because {exported.missingFiles === 1 ? 'its file is' : 'their files are'} missing from the notes folder or damaged. The notes themselves are in the backup.
           </p>
         ) : null}
       </section>
@@ -139,9 +152,9 @@ export function BackupPanel() {
                   <span className="setting-help">
                     Keeps everything you have now ({plural(preview.currentNoteCount, 'note')}). Notes from the backup are added at the bottom of the board.
                     {preview.overlappingNotes > 0
-                      ? ` ${plural(preview.overlappingNotes, 'note')} in the backup already ${preview.overlappingNotes === 1 ? 'exists' : 'exist'} here: identical ones are skipped, and where the wording differs the backup's version is added as a separate copy. Nothing you wrote is overwritten; a note's q switch keeps whichever setting you chose last.`
+                      ? ` ${plural(preview.overlappingNotes, 'note')} in the backup already ${preview.overlappingNotes === 1 ? 'exists' : 'exist'} here: what is here already is skipped, and where the wording differs the backup's version is added as a separate copy. Nothing you wrote is overwritten; a note's q switch keeps whichever setting you chose last.`
                       : ' Nothing you wrote is overwritten.'}
-                    {preview.entryCount + preview.trashedEntryCount > 0 ? ' Journal entries are added the same way, and your own journal setup stays as it is.' : ''}
+                    {preview.entryCount + preview.trashedEntryCount > 0 ? ' A trade or a day you already have is never added twice, and your own journal setup stays as it is.' : ''}
                   </span>
                 </span>
               </label>
@@ -190,11 +203,29 @@ export function BackupPanel() {
             )}
             {result.mode === 'replace' ? (
               result.entriesAdded > 0 ? <p>Your trade journal is the backup’s now: {plural(result.entriesAdded, 'entry', 'entries')}.</p> : null
-            ) : result.entriesAdded + result.entriesCopied + result.entriesSkipped > 0 ? (
+            ) : result.entriesAdded + result.entriesSkipped > 0 ? (
               <p>
-                Added {plural(result.entriesAdded + result.entriesCopied, 'journal entry', 'journal entries')}
-                {result.entriesCopied > 0 ? ` (${result.entriesCopied} as a separate copy because your version differs)` : ''}
+                Added {plural(result.entriesAdded, 'journal entry', 'journal entries')}
                 {result.entriesSkipped > 0 ? `, skipped ${result.entriesSkipped} you already have` : ''}.
+              </p>
+            ) : null}
+            {result.entriesCopied > 0 ? (
+              <p data-testid="import-differs">
+                {result.entriesCopied === 1 ? 'One of them says' : `${result.entriesCopied} of them say`} something else in the backup. Yours stayed as {result.entriesCopied === 1 ? 'it is' : 'they are'}; the backup’s version is in Trash.
+              </p>
+            ) : null}
+            {inTrash > 0 ? (
+              <p data-testid="import-in-trash">
+                {broughtBack ? (
+                  `Brought back ${inTrash} from your Trash.`
+                ) : (
+                  <>
+                    {inTrash === 1 ? 'One of these is' : `${inTrash} of these are`} in your Trash.{' '}
+                    <button type="button" className="link-button" disabled={busy !== null} onClick={() => void bringBack(result.inTrash)}>
+                      {inTrash === 1 ? 'Bring it back' : 'Bring them back'}
+                    </button>
+                  </>
+                )}
               </p>
             ) : null}
             {result.missingAttachments > 0 ? <p>{plural(result.missingAttachments, 'image')} could not be found in the backup; those notes show an empty placeholder.</p> : null}

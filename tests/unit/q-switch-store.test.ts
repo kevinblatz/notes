@@ -142,10 +142,10 @@ describe('a merge keeps his later switch for a note that is both here and in the
   it('an older copy of a session log he switched off comes in off: Monday’s page and its trades stay without it', async () => {
     const lib = new Library(tempDir())
     lib.db.createNote({ id: id(1), title: 'Session log · Mon 16 Nov', content: text('09:31 — swept the London low'), tags: [], placement: atEnd }, { sessionLog: '2026-11-16' })
-    // Last night's backup, then a new line, then he switches the log off.
+    // Last night's backup, then a line rewritten and a new one, then he switches the log off.
     const file = join(tempDir(), 'nightly.tnbackup')
     await exportBackup(lib, file, APP.appVersion)
-    expect(lib.saveNote({ id: id(1), expectedRevision: 1, content: text('09:31 — swept the London low\n10:02 — out early, tilted') }).ok).toBe(true)
+    expect(lib.saveNote({ id: id(1), expectedRevision: 1, content: text('09:31 — took the London low\n10:02 — out early, tilted') }).ok).toBe(true)
     expect(lib.saveNote({ id: id(1), expectedRevision: 2, q: { on: false, at: AT } }).ok).toBe(true)
 
     expect(await merge(lib, file)).toMatchObject({ added: 0, skipped: 0, copied: 1 })
@@ -166,13 +166,13 @@ describe('a merge keeps his later switch for a note that is both here and in the
     lib.createNote({ id: id(1), title: '11/16 Trade notes', content: text('long MES off the sweep'), tags: [], placement: atEnd })
     const file = join(tempDir(), 'nightly.tnbackup')
     await exportBackup(lib, file, APP.appVersion)
-    lib.saveNote({ id: id(1), expectedRevision: 1, content: text('long MES off the sweep, then the words he keeps to himself') })
+    lib.saveNote({ id: id(1), expectedRevision: 1, content: text('long MES off the low, then the words he keeps to himself') })
     lib.saveNote({ id: id(1), expectedRevision: 2, q: { on: false, at: AT } })
 
     expect(await merge(lib, file)).toMatchObject({ copied: 1 })
     const notes = byText(lib)
     expect(qMarkOf(notes['long MES off the sweep']!)).toEqual({ on: false, at: AT })
-    expect(qMarkOf(notes['long MES off the sweep, then the words he keeps to himself']!)).toEqual({ on: false, at: AT })
+    expect(qMarkOf(notes['long MES off the low, then the words he keeps to himself']!)).toEqual({ on: false, at: AT })
     lib.close()
   })
 

@@ -558,7 +558,7 @@ async function main(): Promise<void> {
     doubled,
     daily: () => dailyState
   })
-  const purgeVideoLinks = installTradeVideos(manager, lib)
+  const videos = installTradeVideos(manager, lib)
   const replay = installQReplay(manager, (active) => tray?.setRecording(active))
   const q = installQShell(manager, appIcon, () => capture(true), () => {
     shellReady = true
@@ -574,7 +574,7 @@ async function main(): Promise<void> {
       q.qActive(active)
       hotkeys.pageReady()
     },
-    purgeVideoLinks,
+    videos,
     library: lib,
     windows: manager,
     shortcuts,

@@ -364,14 +364,19 @@ export interface ImportResult {
   added: number
   skipped: number
   copied: number
-  /** Journal entries, counted the same way: brought in, already here unchanged, brought in as a copy. */
+  /** Journal entries: brought in (or added to the page a day has here), and here already. */
   entriesAdded: number
   entriesSkipped: number
+  /** Entries here of which the backup says something else: the ones here stayed, the backup's version went to Trash. */
   entriesCopied: number
   attachmentsImported: number
   missingAttachments: number
   /** Where the automatic safety copy of the previous collection was written (replace only). */
   safetyBackupPath: string | null
+  /** Notes and entries of the backup that are in Trash here, and stayed there. */
+  inTrash: { notes: string[]; entries: string[] }
+  /** Q's memory and the window's other small stores as the backup has them, for the window to put in place (state/pageStore.ts). */
+  page?: Record<string, string>
   error?: string
 }
 

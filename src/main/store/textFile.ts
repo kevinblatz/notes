@@ -39,7 +39,7 @@ export function writeTextFile(destPath: string, text: string): void {
   mkdirSync(dirname(destPath), { recursive: true })
   const partial = `${destPath}.partial`
   try {
-    writeFileSync(partial, text, 'utf8')
+    writeFileSync(partial, text, { encoding: 'utf8', flush: true })
     renameSync(partial, destPath)
   } catch (error) {
     rmSync(partial, { force: true })

@@ -128,7 +128,7 @@ describe('a day’s own record in the main process', () => {
     expect(back.config.profile.timeZone).toBe('America/Chicago')
   })
 
-  it('merged into a journal that has a record for the same day, both are kept: the window adds the newer to the older', async () => {
+  it('merged into a journal that has a record for the same day, the day still has one page, with the words of both', async () => {
     const source = open(new Library(tempDir()))
     source.createEntry({ id: entryId(7), data: dayRecord('2026-12-01', { rawText: 'from the other computer' }) })
     const file = join(tempDir(), 'second.tnbackup')
@@ -136,7 +136,7 @@ describe('a day’s own record in the main process', () => {
     const target = open(new Library(tempDir()))
     target.createEntry({ id: entryId(3), data: dayRecord('2026-12-01', { rawText: 'written here' }) })
     await importBackup(target, open(await BackupReader.open(file)), 'merge', APP)
-    expect(target.loadJournal().entries.filter((entry) => entry.data.kind === 'day').map((entry) => entry.data.rawText).sort()).toEqual(['from the other computer', 'written here'])
+    expect(target.loadJournal().entries.filter((entry) => entry.data.kind === 'day').map((entry) => entry.data.rawText)).toEqual(['written here\n\nfrom the other computer'])
     expect(summarize(target, open(await BackupReader.open(file))).currentEntryCount).toBe(0)
   })
 })

@@ -5,6 +5,7 @@ import { basename, extname, isAbsolute, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Readable } from 'node:stream'
 import { MAX_TRADE_VIDEOS, type TradeVideo } from '@shared/qTradeVideo'
+import type { VideoLink } from './store/backup'
 
 export class VideoError extends Error {}
 export const videoExtensions = ['mp4', 'm4v', 'mov', 'webm', 'mkv']
@@ -75,7 +76,11 @@ async function inspect(file: string) {
   }
 }
 
-/** A private sidecar outside the library. Paths never enter journal saves, backups, or IPC. */
+/**
+ * A private sidecar outside the library. Paths never enter journal saves, exported backups, or IPC.
+ * Only the copy a Replace makes by itself of what was here names them, so that putting it back
+ * brings the links back too.
+ */
 export class TradeVideoStore {
   private database?: DatabaseSync
   readonly path: string
@@ -190,6 +195,23 @@ export class TradeVideoStore {
       .prepare('DELETE FROM links WHERE owner = ? AND created = ? AND id = ?')
       .run(owner.id, owner.createdAt, id)
     if (result.changes !== 1) throw unavailable()
+  }
+
+  links(): VideoLink[] {
+    if (!this.database && !existsSync(this.path)) return []
+    return this.db().prepare('SELECT owner, created, file, bytes, signature FROM links ORDER BY rowid').all() as unknown as VideoLink[]
+  }
+
+  /** Links from such a copy: only for trades that are here, none twice, and none more than a trade may have. What a file is, is checked when it is played. */
+  putBack(links: readonly VideoLink[], exists: (owner: VideoOwner) => boolean) {
+    const wanted = links.filter((link) => local(link.file) && exists({ id: link.owner, createdAt: link.created }))
+    if (!wanted.length) return
+    const insert = this.db().prepare('INSERT INTO links (id, file, bytes, signature, owner, created) VALUES (?,?,?,?,?,?)')
+    for (const { owner, created, file, bytes, signature } of wanted) {
+      const held = this.rows({ id: owner, createdAt: created })
+      if (held.length >= MAX_TRADE_VIDEOS || held.some((row) => row.file === file || row.signature === signature)) continue
+      insert.run(randomUUID(), file, bytes, signature, owner, created)
+    }
   }
 
   /** Forget only links whose journal entry was actually purged. Trash is recoverable. */
