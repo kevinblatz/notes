@@ -8,7 +8,6 @@ import type { Editor } from '@tiptap/core'
 import { closeHistory, isHistoryTransaction, undoDepth } from '@tiptap/pm/history'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { Selection, type Transaction } from '@tiptap/pm/state'
-import { organizeNote, organizeSummary } from '@shared/organize'
 import type { RichDoc } from '@shared/types'
 import { loadSpelling } from '../../lib/spelling'
 import { announce, dismissToast, toast } from '../../state/actions'
@@ -56,16 +55,17 @@ export async function organizeOpenNote(editor: Editor, title: TitleAccess): Prom
   if (editor.isDestroyed) return
   // A word he put back after autocorrect fixed it is his before Organize reads the note.
   keepPutBack()
-  let speller
+  let speller, organize
   try {
-    speller = await loadSpelling({ urgent: true })
+    // Not read before he uses it: the app starts without it.
+    ;[speller, organize] = await Promise.all([loadSpelling({ urgent: true }), import('@shared/organize')])
   } catch (error) {
     toast(`Organize is not available: ${cleanMessage(error)}`, { kind: 'error' })
     return
   }
   if (editor.isDestroyed) return
   const titleBefore = title.get()
-  const result = organizeNote({ doc: editor.getJSON() as RichDoc, title: titleBefore.trim() ? titleBefore : null }, speller)
+  const result = organize.organizeNote({ doc: editor.getJSON() as RichDoc, title: titleBefore.trim() ? titleBefore : null }, speller)
   if (!result.changed) {
     toast('Already tidy')
     announce('Already tidy.')
@@ -96,7 +96,7 @@ export async function organizeOpenNote(editor: Editor, title: TitleAccess): Prom
       if (!editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(flashKey, 'clear').setMeta('addToHistory', false))
     }, FLASH_MS + 60)
   }
-  const message = organizeSummary(result)
+  const message = organize.organizeSummary(result)
   const id = toast(message, { action: { label: 'Undo', run: () => undoOrganize(editor, record) } })
   offerUndoWhileItWorks(editor, record, id)
   announce(`${message}.`)

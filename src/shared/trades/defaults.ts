@@ -4,10 +4,10 @@
  * the paragraph reader's vocabulary (reader/lexicon.ts), which is their single source.
  */
 import * as LX from './reader/lexicon'
-import { isTimeZone, shiftWindows } from './time'
+import { DEFAULT_TIME_ZONE, isTimeZone, shiftWindows } from './time'
 import type { Arrangement, JournalConfig, JournalUi, Lens, ListItem, Rule, SavedView, TimeWindow } from './types'
 
-export const DEFAULT_TIME_ZONE = 'America/New_York'
+export { DEFAULT_TIME_ZONE }
 
 export const DEFAULT_LENS: Lens = { scope: { type: 'all' }, period: { type: 'all' }, filters: [], unit: 'money' }
 

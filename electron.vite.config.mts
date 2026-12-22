@@ -37,6 +37,34 @@ const contentSecurityPolicy = (): Plugin => ({
   transformIndexHtml: (html) => html.replace('<meta charset="UTF-8" />', `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />`)
 })
 
+/**
+ * The code the window may load before it shows anything, in bytes: its own script and all that this
+ * imports at once. The build ends when it is more. One import of a ten-line helper once brought the
+ * whole trade reader along (225 KB), and nothing said so. What he does not see at the start is
+ * loaded with `import()` when it is first used.
+ */
+const START_LIMIT = 1_280_000
+
+const startSize = (): Plugin => ({
+  name: 'trading-notes-start-size',
+  apply: 'build',
+  generateBundle(_options, bundle) {
+    const sizes = new Map<string, number>()
+    const add = (file: string): void => {
+      const chunk = bundle[file]
+      if (chunk?.type !== 'chunk' || sizes.has(file)) return
+      sizes.set(file, Buffer.byteLength(chunk.code))
+      for (const next of chunk.imports) add(next)
+    }
+    for (const chunk of Object.values(bundle)) if (chunk.type === 'chunk' && chunk.isEntry && chunk.name === 'index') add(chunk.fileName)
+    const total = [...sizes.values()].reduce((sum, size) => sum + size, 0)
+    if (total === 0) this.error('The size of the start could not be told: there is no script named "index".')
+    if (total <= START_LIMIT) return
+    const largest = [...sizes].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([file, size]) => `${file} ${Math.round(size / 1000)} KB`)
+    this.error(`The start of the window loads ${Math.round(total / 1000)} KB of code; it may be ${START_LIMIT / 1000} KB. The largest files: ${largest.join(', ')}.`)
+  }
+})
+
 // Every runtime dependency is bundled, except koffi (user32 access on Windows, see
 // src/main/foreground.ts): its prebuilt native module is shipped in node_modules and loaded at
 // run time. Nothing needs a native rebuild (SQLite comes from Electron's built-in node:sqlite,
@@ -63,7 +91,7 @@ export default defineConfig(({ command }) => ({
   },
   renderer: {
     resolve: { alias: shared },
-    plugins: [react(), contentSecurityPolicy()],
+    plugins: [react(), contentSecurityPolicy(), startSize()],
     build: {
       minify: true,
       // Every font stays a file of its own. A font small enough to be written into the style

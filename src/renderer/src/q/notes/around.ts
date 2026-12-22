@@ -22,7 +22,7 @@
 import { ctParts } from '@shared/bias/clock'
 import type { NoteEntry } from '@shared/noteEntries'
 import { ctStamp, ctTime } from '@shared/timeWindow'
-import { momentsOf } from '@shared/trades/import/entry'
+import { momentsOf } from '@shared/trades/moments'
 import { notesAroundOf, type NotesAround } from '@shared/trades/notesAround'
 import { NOTES_AROUND_HEADER, type QUOTED_PLACES } from '@shared/trades/quotedNotes'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'

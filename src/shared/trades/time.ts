@@ -4,8 +4,10 @@
  * by itself. Days are 'YYYY-MM-DD' keys and are moved about as plain calendar dates (worked in
  * UTC, where no day is ever 23 or 25 hours long).
  */
-import { DEFAULT_TIME_ZONE } from './defaults'
 import type { ClockMinutes, DayKey, EntryData, Period, TimeWindow, WindowKind } from './types'
+
+/** The clock of a journal that names no other. */
+export const DEFAULT_TIME_ZONE = 'America/New_York'
 
 export const MINUTES_PER_DAY = 1440
 /** Default trading day boundary. Use dayRollMinutes for a journal's own clock. */
