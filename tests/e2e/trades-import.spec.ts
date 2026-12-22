@@ -941,8 +941,9 @@ test('680 and 420 px with no sideways scroll, the three themes, the keyboard alo
   // The keyboard is on the day's page, not lost with the sheet.
   expect(await page.evaluate(() => document.activeElement !== document.body && document.activeElement !== null && document.querySelector('.trades-page')?.contains(document.activeElement) === true)).toBe(true)
 
-  // Settled on the day's page after the import: nothing left running (the toast's own one-off timer has gone by then).
-  await page.waitForTimeout(8500)
+  // Settled on the day's page after the import: nothing left running (no message is up, so no timer of one either).
+  await expect(toast(page)).toHaveCount(0)
+  await page.waitForTimeout(1500)
   const after = await idleActivity(page)
   expect(after.setInterval, 'after: setInterval').toBe(0)
   expect(after.requestAnimationFrame, 'after: frame requests').toBeLessThanOrEqual(2)

@@ -1031,8 +1031,9 @@ test('undoing a move does not displace a note that was recovered or written sinc
   await expect.poll(() => storedLayout(app)).toEqual([['Alpha note'], ['Bravo note'], ['Delta note'], ['Charlie note']])
 
   // Ctrl+Z now takes back the move of Delta. Bravo was no part of that move and stays where it is.
+  const moved = await storedLayout(app)
   await page.keyboard.press('Control+z')
-  await page.waitForTimeout(700)
+  await expect.poll(() => storedLayout(app)).not.toEqual(moved)
   let layout = await storedLayout(app)
   expect(layout.flat().sort()).toEqual(['Alpha note', 'Bravo note', 'Charlie note', 'Delta note'])
   expect(await boardLabels(page)).toEqual(layout.flat())

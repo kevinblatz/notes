@@ -412,9 +412,8 @@ test('ticking, pinning and pressing give feedback without moving anything, and t
   const press = { x: edge.x + edge.width - 1.5, y: edge.y + edge.height / 2 }
   await page.mouse.move(press.x, press.y)
   await page.mouse.down()
-  await page.waitForTimeout(150)
+  await expect.poll(async () => (await log.boundingBox())!.width).toBeLessThan(edge.width - 2)
   expect(await log.evaluate((element) => getComputedStyle(element).transform)).not.toBe('none')
-  expect((await log.boundingBox())!.width).toBeLessThan(edge.width - 2)
   expect(await place()).toEqual(rest)
   // The drawn button is now narrower than the press point, yet the press is still on it.
   expect(await log.evaluate((element, point) => element.contains(document.elementFromPoint(point.x, point.y)), press)).toBe(true)
@@ -425,9 +424,8 @@ test('ticking, pinning and pressing give feedback without moving anything, and t
   const gearBox = (await gear.boundingBox())!
   await page.mouse.move(gearBox.x + gearBox.width / 2, gearBox.y + gearBox.height / 2)
   await page.mouse.down()
-  await page.waitForTimeout(120)
+  await expect.poll(() => gear.locator('svg').evaluate((element) => getComputedStyle(element).transform)).not.toBe('none')
   expect(await gear.evaluate((element) => getComputedStyle(element).transform)).toBe('none')
-  expect(await gear.locator('svg').evaluate((element) => getComputedStyle(element).transform)).not.toBe('none')
   await page.mouse.up()
   await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible()
   await page.keyboard.press('Escape')

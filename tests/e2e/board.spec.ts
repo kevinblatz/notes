@@ -114,11 +114,11 @@ test('the board shows the landing place while dragging and Esc cancels the move'
   await page.mouse.move(handle.x, handle.y + 20, { steps: 3 })
   const target = (await noteByText(page, 'Alpha note').boundingBox())!
   await page.mouse.move(target.x + target.width * 0.5, target.y + 6, { steps: 8 })
-  await page.waitForTimeout(250)
   // Live preview: the placeholder is now first, the others have moved down, nothing is hidden or merged.
-  expect(await boardLabels(page)).toEqual(['Charlie note', 'Alpha note', 'Bravo note'])
+  await expect.poll(() => boardLabels(page)).toEqual(['Charlie note', 'Alpha note', 'Bravo note'])
   await expect(page.locator('.note.is-placeholder')).toHaveCount(1)
   await expect(page.locator('.drag-chip')).toHaveText('Charlie note')
+  await page.waitForTimeout(250)
   await page.screenshot({ path: 'tests/e2e/shots/drag-preview.png' })
   // The stored layout does not change until the drop.
   await expect.poll(() => storedLayout(app)).toEqual(before)
