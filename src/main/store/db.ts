@@ -248,8 +248,9 @@ export class NotesDb {
     this.db = new DatabaseSync(file)
     // WAL keeps readers and the single writer from blocking each other and survives an app
     // crash; synchronous=FULL additionally asks the OS to flush each commit to disk.
-    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 4000;')
+    this.db.exec('PRAGMA busy_timeout = 4000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;')
     this.migrate(existed, options.backupDir ?? (file === ':memory:' ? null : join(dirname(file), 'backups')))
+    this.repairNumbers()
   }
 
   private migrate(existed: boolean, backupDir: string | null): void {
@@ -272,6 +273,22 @@ export class NotesDb {
         migration(this.db)
         this.db.exec(`PRAGMA user_version = ${version + 1}`)
       })
+    }
+  }
+
+  /**
+   * One number JavaScript cannot hold (a date or a revision past 2^53) makes SQLite's reader refuse
+   * the whole list, so every note would be out of reach for the sake of one. Put right at open.
+   */
+  private repairNumbers(): void {
+    const count = (sql: string): number => Number((this.db.prepare(sql).get() as { n: number }).n)
+    for (const table of ['notes', 'trades']) {
+      for (const column of ['created_at', 'updated_at', 'deleted_at']) {
+        const bad = `${column} IS NOT NULL AND (typeof(${column}) != 'integer' OR ${column} NOT BETWEEN 0 AND 8640000000000000)`
+        if (count(`SELECT COUNT(*) AS n FROM ${table} WHERE ${bad}`) > 0) this.db.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${bad}`).run(this.now())
+      }
+      const bad = `typeof(revision) != 'integer' OR revision NOT BETWEEN 1 AND 9007199254740991`
+      if (count(`SELECT COUNT(*) AS n FROM ${table} WHERE ${bad}`) > 0) this.db.exec(`UPDATE ${table} SET revision = 1 WHERE ${bad}`)
     }
   }
 

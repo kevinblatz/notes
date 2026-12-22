@@ -94,7 +94,7 @@ export class AttachmentStore {
   private writeAtomic(fileName: string, bytes: Uint8Array): void {
     const target = join(this.dir, fileName)
     const temp = `${target}.${process.pid}.tmp`
-    writeFileSync(temp, bytes)
+    writeFileSync(temp, bytes, { flush: true })
     renameSync(temp, target)
   }
 

@@ -68,6 +68,10 @@ const zManifest = z.object({
   attachments: z.array(zManifestAttachment).max(MAX_ENTRIES)
 })
 
+/** A moment in a backup, held to what a date can be: a damaged one never reaches the database, and never costs the words. */
+const zMoment = z.number().transform((ms) => (Number.isFinite(ms) && ms >= 0 && ms <= 8.64e15 ? Math.trunc(ms) : Date.now()))
+const zRevision = z.number().transform((n) => (Number.isSafeInteger(Math.trunc(n)) && n >= 1 ? Math.trunc(n) : 1))
+
 const zNote = z.object({
   id: zId,
   kind: z.string().max(40).default('note'),
@@ -75,21 +79,21 @@ const zNote = z.object({
   content: z.unknown(),
   tags: z.array(z.string()).default([]),
   collapsed: z.boolean().default(false),
-  createdAt: z.number(),
-  updatedAt: z.number(),
-  deletedAt: z.number().nullable().default(null),
+  createdAt: zMoment,
+  updatedAt: zMoment,
+  deletedAt: zMoment.nullable().default(null),
   trashOrigin: z.object({ rowIndex: z.number(), slot: z.number(), partnerId: z.string().nullable(), previousNoteId: z.string().nullable().optional() }).nullable().default(null),
-  revision: z.number().default(1),
+  revision: zRevision.default(1),
   extra: z.record(z.string(), z.unknown()).default({})
 })
 
 /** The envelope of a journal entry. What its data may hold is decided by sanitizeEntryData. */
 const zEntry = z.object({
   id: zId,
-  revision: z.number().default(1),
-  createdAt: z.number(),
-  updatedAt: z.number(),
-  deletedAt: z.number().nullable().default(null),
+  revision: zRevision.default(1),
+  createdAt: zMoment,
+  updatedAt: zMoment,
+  deletedAt: zMoment.nullable().default(null),
   data: z.record(z.string(), z.unknown())
 })
 
@@ -188,8 +192,14 @@ export async function exportBackup(library: Library, destPath: string, appVersio
   mkdirSync(dirname(destPath), { recursive: true })
   const partial = `${destPath}.partial`
   try {
+    const broken = new Promise<never>((_resolve, reject) => {
+      ;(zip as unknown as NodeJS.EventEmitter).once('error', (error: Error) => {
+        reject(error)
+        ;(zip.outputStream as unknown as { destroy: (error?: Error) => void }).destroy(error)
+      })
+    })
     zip.end()
-    await pipeline(zip.outputStream, createWriteStream(partial))
+    await Promise.race([pipeline(zip.outputStream, createWriteStream(partial)), broken])
     renameSync(partial, destPath)
   } catch (error) {
     rmSync(partial, { force: true })
@@ -707,7 +717,14 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
     })
 
     // 5. After a restore, drop image files the restored collection no longer uses.
-    for (const old of oldAttachments) if (!keepIds.has(old.id)) attachments.remove(old)
+    for (const old of oldAttachments) {
+      if (keepIds.has(old.id)) continue
+      try {
+        attachments.remove(old)
+      } catch {
+        // Held by another program: the notes are in place, and the file is only left over.
+      }
+    }
     result.added = incoming.length - result.copied
     result.entriesAdded = incomingEntries.length - result.entriesCopied
     return result
