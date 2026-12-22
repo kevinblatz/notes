@@ -619,8 +619,14 @@ Good to know:
 - Exported while a trade is still open? That one waits, in one line: "1 trade is still open: import
   again after it closes." Drop the next file and it comes in whole.
 - The large figure in the review is the money the day's page shows after **Import**.
-- The file has no commissions. **Journal setup → You → Fees per contract, per side** makes the
-  imported money after fees; until then it says "before fees".
+- The file has no commissions. **Journal setup → You → Fees per contract, per side** takes them
+  off, on the days already here too; until then the money says "before fees". Fees you type on a
+  trade stay yours.
+- A trade is a win when the money shown is up and a loss when it is down, after your fees. Up or
+  down by no more than the trade cost you is a breakeven (**BE**).
+- Moved your stop? Where it ended is not the risk you took: R uses the stop you type, else the first
+  one if the file still has it, else **My usual stop**. With none of them the trade has no R, and a
+  total says how many have one ("4 of 8 trades have R") and stays without a colour.
 - The same file twice changes nothing, and a fuller file adds only what is missing; what you wrote
   stays. One **Undo** takes back a whole import, and one **Undo** takes back a write-up that was
   placed.
@@ -681,7 +687,7 @@ every chart; a second chart (a 5-minute and a 1-minute) can be added.
 
 **A day's page**: the day's money and its accounts (click "on 4 accounts" for each one), the box,
 before the open, the day's chart, then every trade as a numbered card: time, long or short, size
-and accounts ("8 MES × 4"), in and out, points, money, a **W** / **L** / flat mark, a star, and the
+and accounts ("8 MES × 4"), in and out, points, money, a **W** / **L** / **BE** mark, a star, and the
 start of what you wrote with its key words marked. "Go through them" walks the trades that have no
 notes yet: type a line, **Enter** saves it and opens the next. **‹ ›** (or **Alt + ← / →**) go to
 the days before and after. An old "several trades" entry offers **Split this into its trades**.
@@ -754,10 +760,13 @@ a win: "+2r" on a trade your file closed 5.5 points down counts as a loss with n
 **Study** shows your **Starred** trades on top, each on its own, so the ones you want to see again
 are one click away. Below, Study replays trades one at a time: the day's chart cut at the entry
 candle (nothing after it shows) and what you saw, then whether you would take it again, and only
-then the result, drawn on the chart.
+then the result, drawn on the chart. Trades with no picture and no words are left out, and counted.
 
 **Stats** has four pages: Overview, Edge, Process and Accounts. Every figure comes from your own
-trades and says how many it rests on; under 10 trades it says "Too few trades to say". On **Edge**,
+trades, and how many there are is said once at the top. Under 10 trades it shows what you made and
+how they went; averages come from 10, the win rate from 30. **Average per trade** is what one trade
+makes, with what you made for each $1 lost under it. **Largest drawdown** is the deepest fall of the
+line above it, inside a day too. On **Edge**,
 **Break my results down by** splits your results by one thing (session, killzone, hour, setup,
 confluence, **confluences together**, long or short, starred, your names for trades, state of mind,
 mistake, account): each row is the trades that share it and what they made. Any row opens those

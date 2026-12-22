@@ -27,7 +27,7 @@ felt) and got one entry with no numbers and no money. What he wants, in his orde
 2. The file is a fact: words never change a number that came from a file.
 3. Nothing is placed silently: what the journal put somewhere it shows there, and one Undo takes
    the whole step back.
-4. Gain and loss are clear at a glance. A trade carries a W, L or flat mark and its money is
+4. Gain and loss are clear at a glance. A trade carries a W, L or BE mark and its money is
    coloured (this replaces "figures stay in ink"); still no judging words, no alarm.
 5. One place per thing: the day page is where a day is logged; the trade page is where a trade is
    studied. Nothing else asks him to type.
@@ -83,9 +83,26 @@ once and removing the chart is one change.
 (not New York), with the default sessions and killzones moved so they stay at their New York
 hours. An existing journal whose clock differs from the computer's is asked once (5.11).
 
-**Fees.** A file with no fees and a `feePerSide` for the market: an imported leg's fees are
-contracts x 2 x feePerSide, marked as from his setting; without the setting the money says
-"before fees" as now.
+**Fees.** A file's leg keeps the money of its fills. When the file gives no fees, his `feePerSide`
+for the market is taken off each time the money is read (every contract bought and sold, `math.ts`
+`usualFee`), never written down: setting, changing or clearing it corrects every day at once, the
+ones already here too. Fees the file gives, and fees he types on an account, stay as they are.
+Without a setting the money says "before fees", once for the page; "some before fees" when only
+some of it is. A `feesFrom: 'setting'` that an earlier version wrote on a leg is put back first and
+worked out again.
+
+**How a trade went** is its money (`math.ts` `outcomeOf`): the money shown, over the accounts in
+view, after the fees when they are known. Up is a win, down a loss; inside one small band it is a
+breakeven (his breakeven band of the money at risk, and never less than what the trade cost him:
+its fees, else about a tick on each contract). So no W ever stands beside money lost. What he sets
+by hand stands unless the money says the opposite; his words never decide it. The import sheet, the
+day, the calendar, the list, Stats, Study and Q all ask this one function
+(`tests/unit/trades/figures-agree.test.ts`).
+
+**R** comes from the stop he said or typed for the trade, else the first stop when the file tells
+it, else his usual stop (shown dim), else there is none. Where a stop he moved ended is never the
+risk he took; the trade's page says "moved to 6899.50". A total in R over only some of the trades
+says so ("4 of 8 trades have R") and takes no colour: a day's colour is its money's, in $ and in R.
 
 ## 4. Pure logic
 
@@ -112,8 +129,9 @@ He exports "Orders history" from Tradesyncer, his copier. Header (verified on hi
   round. A bracket is a stop (`stopPrice` is its level) and a limit target opened in the entry's
   second; the one that filled is the exit, the canceled one still tells the stop or the target he
   had. A stop or a target placed by hand while exactly one trade was open on that account and
-  contract is that trade's. `modifyTime` set, or a stop taken back and placed again: he moved it
-  (`stopMoved`, with where it was first when the file says).
+  contract is that trade's. `modifyTime` set while he was in the trade, or a stop taken back and
+  placed again elsewhere: he moved it (`stopMoved`, with where it was first when the file says, and
+  where it ended). The stop is then the first one, or none.
 - **A file that starts in the middle of a trade** (`import/position.ts`): the file is read from flat
   unless something says it is cut (its oldest page is full, or an account's oldest orders are exits
   tied to an entry that is not in it). Then the orders say what was held: which side a stop or a
@@ -303,8 +321,9 @@ and has not placed per page, in the notes file as he types (settings rows `draft
 `draft.day.funded.<day>`), so a crash loses at most the last second of it. Local Storage still gets a copy under the
 old names (`tn.day.draft.<day>`, `tn.day.draft.funded.<day>`), where an older version looks.
 
-1. **The day's line**: the money, large and coloured; "6 trades · 3 wins · 2 losses · 1 flat ·
-   on 4 accounts" (the accounts open to each account's own figure). On the right: Import trades
+1. **The day's line**: the money, large and coloured; "6 trades · 3 W 2 L 1 BE · on 4 accounts"
+   (the accounts open to each account's own figure). Wins and losses are written this one way
+   everywhere, never with a zero part. On the right: Import trades
    (the main action while the day has no trades), `⋯`.
 2. **The box**: one clean writing area. Empty: "Tell me about the day. Go trade by trade or put it
    all down at once: I put each part on its trade." Enter places it (Shift+Enter: a new line) and
@@ -315,7 +334,7 @@ old names (`tn.day.draft.<day>`, `tn.day.draft.funded.<day>`), where an older ve
 4. **The day's chart** (IMPORT.md 5.2): the whole chart with every trade drawn and numbered; one
    quiet line when there is none ("Paste the day's chart and I draw every trade on it").
 5. **The trades**, numbered in time order, one card each: number, time, side with an arrow, size
-   and market, In → Out, points, money (coloured), the W / L / flat mark, the star. Under it, when
+   and market, In → Out, points, money (coloured), the W / L / BE mark, the star. Under it, when
    he wrote about it: the first lines of his words with the marks, and its confluences as small
    chips. "From your words" on a trade no file brought. Missed trades say so and carry no mark.
    The whole card opens the trade. Above the list, when some have no words: "5 trades have no
@@ -397,9 +416,14 @@ come back to. It waits here."
 
 ### 5.8 Stats
 
-The breakdown on the Edge page says what it does: "Break my results down by" and one line under
-it, "Each row is the trades that share it and what they made". It gains: Confluence, Confluences
-together (pairs and triples seen on at least 3 trades), Direction, Hour, Starred.
+The breakdown on the Edge page says what it does: "Break my results down by"; what each row is,
+how the rows are ordered and from when a figure shows is on hover of that heading. It gains:
+Confluence, Confluences together (pairs and triples seen on at least 3 trades), Direction, Hour,
+Starred.
+
+Under 10 trades the Overview is one row: what he made, "4 W 3 L 1 BE", and "Win rate shows from 30
+won or lost: 23 to go". How many trades a page rests on is said once, at its top right ("40 trades ·
+2 not taken"). A few trades logged as one count as the trades they were, here and everywhere.
 
 ### 5.9 Notes (the other tab)
 

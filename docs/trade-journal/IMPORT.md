@@ -32,7 +32,7 @@ Principles (as SPEC 1, sharpened for this):
 // Leg
 netFrom: 'typed' | 'split' | 'file' | null
 //   'file': what the platform's file says this account made on this trade (the fills add up to it),
-//           less feesCents when the file gave fees; before fees when it did not (math.ts says so).
+//           less feesCents when the file gave fees; when it did not, math.ts takes his fee setting off as it reads.
 
 // Account
 platformIds?: string[]        // the names this account has in the platform's files ("APEX-123456-07")
@@ -52,8 +52,8 @@ interface ImportMark {
   /** The trade's own moments from the file (ms UTC): exact where entryMin / exitMin are whole minutes. */
   tIn: number
   tOut: number | null
-  /** The first stop was moved, by an order changed or taken back and placed again. `first`: where it was, when the file says. */
-  stopMoved?: { first: Hundredths | null }
+  /** The first stop was moved, by an order changed or taken back and placed again. `first`: where it was, when the file says; `last`: where it ended (no risk of his). */
+  stopMoved?: { first: Hundredths | null; last?: Hundredths | null }
   /** On an entry in Trash: an Undo of its import put it there, he did not. */
   undone?: true
 }
@@ -88,7 +88,7 @@ importing?: {
 | `csv.ts` | `parseCsv(text)`: rows of cells. Quotes, doubled quotes, CR LF, a BOM, a trailing blank line. Nothing is trimmed here. |
 | `tradovate.ts` | `parseTradovate(text, {zone})`: tells the report by its header (`tradovate-formats.md`: Orders, Fills, Performance, Position History; anything else is refused with the header shown), and gives `ParsedFile {kind, accounts, fills, orders, pairs, skipped, warnings, needsZone}`. Cells are trimmed; money like `$(50.00)`; prices as exact decimals (integers of 1/10,000 inside the import); times to ms UTC (a UTC column when the report has one, otherwise wall-clock times on `zone`). Rows it cannot read are counted, never guessed. |
 | `products.ts` | Contract symbol to root (`MESZ6` to `MES`) and the root's point value and tick for the common CME products; `InstrumentKey` for the four markets the journal knows. An unknown root keeps its fills and gets no money unless the file states the P&L. |
-| `build.ts` | `buildTrades(files)`: per account and contract, fills become round trips (flat to flat; a reversal through zero closes one trade and opens the next; scale-ins and scale-outs belong to their trade; a position still open at the end of the file is a trade without an exit, and `plan.ts` does not import it). Each `FileTrade` has direction, largest size, average entry and exit, first and last moment, gross money (fills times point value), fees when the file gave them, and from the Orders report the protective stop and the target: resting stop and limit orders on the closing side placed while the trade was open. A stop on the wrong side of the entry (moved to breakeven or beyond) is not the first stop: it is left out. A stop that was moved is remembered (`stopMoved`). `exitBy`: stop, target or market, by the order that closed it. Reports of the same account complement each other (Orders for stops and targets, Fills for fees, Performance for a P&L to check against: a difference of more than a cent per contract is a warning). |
+| `build.ts` | `buildTrades(files)`: per account and contract, fills become round trips (flat to flat; a reversal through zero closes one trade and opens the next; scale-ins and scale-outs belong to their trade; a position still open at the end of the file is a trade without an exit, and `plan.ts` does not import it). Each `FileTrade` has direction, largest size, average entry and exit, first and last moment, gross money (fills times point value), fees when the file gave them, and from the Orders report the protective stop and the target: resting stop and limit orders on the closing side placed while the trade was open. A stop on the wrong side of the entry (moved to breakeven or beyond) is not the first stop: it is left out. A stop that was moved is remembered (`stopMoved`) and is not the risk he took: the stop is the first one when the file still tells it, else none. `exitBy`: stop, target or market, by the order that closed it. Reports of the same account complement each other (Orders for stops and targets, Fills for fees, Performance for a P&L to check against: a difference of more than a cent per contract is a warning). |
 | `plan.ts` | `planImport(trades, journal, {now, copyTo, zone})`: what each trade becomes, without changing anything. `same` (this account's key is already on an entry and nothing differs), `refresh` (it is, and numbers differ), `joins` (another account's file already made an entry of the same trade: same root, same direction, opened within 90 seconds, overlapping, or the family's other contract, ES for MES, within 5: this account's leg gets its exact numbers), `fills` (an entry he typed himself the same trading day, said only until now: same market family, direction equal or unsaid, his time within 5 minutes, or no time typed and it is the only candidate either way: his entry gets the numbers and the file's mark, and counts from then on; when an entry he typed and one he told Q fit one trade equally, the typed one is filled and the told one is left said only for Link, so the trade counts once; never an entry he did not take: one marked missed, or one whose own words tell a setup he saw and did not take, "missed the short off the eqh sweep, didnt take it", unless he said it was a trade after all; a quick-box thought with such words that he did say he took is a trade's only when the markets they name are that trade's), `back` (it is in Trash: 3.3), `new`. Trades of several accounts in one import that are one copied trade become one entry: the ones opened by the same order of the leader; where the file links none, the nearest of the same root within 90 seconds, or of the family's other contract within 5. A leg in the other contract keeps its own (`leg.instrument`). What a file cannot say, and what an earlier import got wrong: 3.3. Gives `ImportPlan {entries: PlannedEntry[], accounts, days, counts, warnings}`; each planned entry carries the `EntryData` it will have and, for an existing entry, the data before. |
 | `entry.ts` | `entryFromTrades` / `mergeTrades`: the `EntryData`. See 3.1. |
 
@@ -138,7 +138,7 @@ The fit is stored on the picture (`Shot.chart`), so drawing is live: correct a s
   - **Import 6 trades** (Enter) and Cancel (Esc).
 - **After:** a toast "6 trades imported for Wed Nov 18 · Undo" (Undo takes back the whole import: new entries go, changed ones return to what they were) and the day's page opens, where the day's chart and the walk-through are offered (5.3).
 - Files are never kept: only the numbers go onto entries.
-- **Journal setup:** Accounts shows each account's platform names (removable); You gains "My usual stop" (points for ES/MES and for NQ/MNQ, empty by default) with one line on what it does.
+- **Journal setup:** Accounts shows each account's platform names (removable); You gains "My usual stop" (points for ES/MES and for NQ/MNQ, empty by default) with one line on what it does. It gives an R to a trade whose file does not show the stop he took, on trades already here too (math.ts `riskStopOf`).
 
 ### 5.2 Trades drawn on a chart (`trades/chart/`)
 
