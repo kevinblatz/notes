@@ -121,6 +121,8 @@ const storedQ = async (app: ElectronApplication, id: string): Promise<unknown> =
 /** What he wrote and when: what a flip must never change. */
 const writing = ({ title, plainText, content, updatedAt }: StoredNote) => ({ title, plainText, content, updatedAt })
 
+/** What a day's page shows of his notes: before the open, or in the list at its foot (which of them goes by the machine's clock). */
+const hisNotes = (page: Page): Locator => page.getByTestId('day-page').locator('[data-testid="day-early"], [data-testid="day-notes"]')
 const card = (page: Page, title: string): Locator => page.locator('.board > .note').filter({ has: page.locator('.note-title', { hasText: title }) })
 const qSwitch = (page: Page): Locator => focusView(page).getByRole('switch', { name: 'q', exact: true })
 const qLine = (page: Page): Locator => focusView(page).getByTestId('q-line')
@@ -251,9 +253,9 @@ test('a session log switched off gives q nothing: it leaves the day page and the
     await expect(dayPage).toBeVisible()
   }
 
-  // On by default: Monday's page shows the log, and Monday's trade links it.
+  // On by default: Monday's page has the log's line among his notes of that day, and Monday's trade links it.
   await openMonday()
-  await expect(dayPage.getByTestId('day-session-log')).toContainText('London low swept')
+  await expect(hisNotes(page)).toContainText('London low swept')
   await dayPage.getByTestId('day-card-open').first().click()
   await expect(entryPage).toBeVisible()
   await expect(entryPage.getByTestId('link-session-log')).toBeVisible()
@@ -275,7 +277,7 @@ test('a session log switched off gives q nothing: it leaves the day page and the
   await expect(entryPage.getByTestId('link-session-log')).toHaveCount(0)
   await page.getByTestId('page-back').click()
   await expect(dayPage).toBeVisible()
-  await expect(dayPage.getByTestId('day-session-log')).toHaveCount(0)
+  await expect(hisNotes(page)).toHaveCount(0)
   await expect(dayPage).not.toContainText('London low swept')
   // His words are all still in the note.
   expect((await stored(app, LOG_ID)).plainText).toBe(LOG_WORDS)
@@ -288,7 +290,7 @@ test('a session log switched off gives q nothing: it leaves the day page and the
   await again.page.locator(`[data-testid="calendar-day"][data-day="${MONDAY}"]`).click()
   await expect(again.page.getByTestId('day-page')).toBeVisible()
   await expect(again.page.getByTestId('day-trades')).toBeVisible()
-  await expect(again.page.getByTestId('day-session-log')).toHaveCount(0)
+  await expect(hisNotes(again.page)).toHaveCount(0)
 
   // Switched on again from the board: Monday's page shows it at once.
   await tabNotes(again.page).click()
@@ -296,7 +298,7 @@ test('a session log switched off gives q nothing: it leaves the day page and the
   await item.click()
   await expect.poll(() => storedQ(again.app, LOG_ID)).toMatchObject({ on: true })
   await tabTrades(again.page).click()
-  await expect(again.page.getByTestId('day-session-log')).toContainText('London low swept')
+  await expect(hisNotes(again.page)).toContainText('London low swept')
   expect(errors).toEqual([])
   expect(errorsAfter).toEqual([])
 })

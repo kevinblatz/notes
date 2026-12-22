@@ -8,12 +8,12 @@
  *   the day's line    the date; the money, large and coloured; the counts; the accounts, opening to
  *                     each account's own figure; Import trades (DayLine.tsx)
  *   the trades        one card each, numbered in time order (TradeCards.tsx)
- *   the plan          what he wrote before the open, when he did (Plan.tsx)
+ *   the plan          what he wrote before the open, here or in his notes, when he did (Plan.tsx)
  *   the box           one writing area: his words about the day, placed on its trades (DayBox.tsx)
  *   the pictures      one place for them: the day's chart with every trade on it, and what else he
  *                     put on the day (chart/DayChart.tsx)
  *   about the day     the words that belong to no trade, and every write-up as typed (AboutDay.tsx)
- *   the session log   that day's note, read-only, at the foot
+ *   his notes         what he wrote and pictured in his notes that day, and told Q (YourNotes.tsx)
  *
  * The keyboard starts in the box when no trade of the day has words yet. A picture pasted or dropped
  * anywhere on the page, or snapped by the app while it shows, goes onto the day (actions.ts `attach`).
@@ -29,8 +29,10 @@ import '../../styles/trades-day.css'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { otherBook } from '@shared/trades/book'
+import { addDays } from '@shared/trades/time'
 import type { Book, DayKey } from '@shared/trades/types'
 import { IconButton } from '../../components/ui'
+import { useNoteDays } from '../../q/notes/dayNotes'
 import { cameBackFrom, dismissClockQuestion, openDay, switchClock, usedCameBackFrom } from '../actions'
 import { mayBeExport, takeExportDrop } from '../calendar/dropFile'
 import { DayChart } from '../chart/DayChart'
@@ -41,18 +43,22 @@ import { SavedState } from '../entry/EntryBar'
 import { useTrades } from '../store'
 import { Page } from '../ui/Page'
 import { PageBar } from '../ui/PageBar'
-import { AboutDay, SessionLog } from './AboutDay'
+import { AboutDay } from './AboutDay'
 import { DayBox } from './DayBox'
 import { DayLine } from './DayLine'
-import { holdsNothing, neighbourDays, toldOn, wordsOnDay } from './model'
+import { holdsNothing, neighbourDays, planOn, toldOn, wordsOnDay } from './model'
 import { Plan } from './Plan'
 import { TradeCards } from './TradeCards'
+import { useDayNotes, YourNotes } from './YourNotes'
 
 export interface DayPageProps {
   day: DayKey
   /** Whose page of the date: the calendar showing when it opened. */
   book: Book
 }
+
+/** How many days back the day before is looked for among his notes: the trades know the rest. */
+const WRITTEN_BACK = 14
 
 /** The one question about the clock (DAY.md 5.11): answered here, and then never asked again. */
 function ClockLine() {
@@ -86,11 +92,15 @@ export function DayPage({ day, book }: DayPageProps) {
   const name = useConfig().profile.name.trim()
   const trades = useDayTrades(day, book)
   const record = useDayRecord(day, book)
-  const toldElsewhere = toldOn(useDayRecord(day, otherBook(book)))
-  // ‹ › and Alt+← Alt+→ walk the days of this calendar.
+  // This date's page in the other calendar: what is on it is not asked for here.
+  const theirs = useDayRecord(day, otherBook(book))
+  const toldElsewhere = toldOn(theirs)
+  const notes = useDayNotes(day, trades, planOn(record) || planOn(theirs))
+  // ‹ › and Alt+← Alt+→ walk the days of this calendar, and the days he only wrote on.
   const entries = useBookEntries(book)
   const days = useBookDays(book)
-  const { previous, next } = useMemo(() => neighbourDays(day, entries, days), [day, entries, days])
+  const written = useNoteDays(addDays(day, -WRITTEN_BACK))
+  const { previous, next } = useMemo(() => neighbourDays(day, entries, days, written.keys()), [day, entries, days, written])
   const [dropping, setDropping] = useState(false)
   // Something he wrote on this page could not be stored: said in the bar until it is (nothing is said while all is well).
   const unsaved = useTrades((s) => record !== null && s.failed[record.id] === true)
@@ -168,15 +178,15 @@ export function DayPage({ day, book }: DayPageProps) {
             {name !== '' ? <p className="day-kicker dp-kicker">{name}’s day</p> : null}
             <h1 className="dp-date">{dayLong(day, today)}</h1>
           </div>
-          <DayLine day={day} trades={trades} nothing={holdsNothing(trades, record)} />
+          <DayLine day={day} trades={trades} nothing={holdsNothing(trades, record) && holdsNothing([], theirs) && notes.known && notes.early.length + notes.rest.length === 0} />
         </header>
 
         <TradeCards day={day} trades={trades} record={record} />
-        <Plan day={day} book={book} record={record} />
+        <Plan day={day} book={book} record={record} early={notes.early} />
         <DayBox day={day} book={book} trades={trades} record={record} toldElsewhere={toldElsewhere} startHere={!wordsOnDay(trades) && !toldElsewhere && returnedFrom === null} />
         <DayChart day={day} book={book} trades={trades} record={record} />
         <AboutDay day={day} book={book} record={record} />
-        <SessionLog day={day} />
+        <YourNotes rest={notes.rest} onTrades={notes.onTrades} />
       </article>
     </Page>
   )

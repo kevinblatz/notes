@@ -3,16 +3,22 @@
  * with q on (collect.ts), a line without a time of its own only in that day's session log. Nothing
  * is kept but which days a note holds, and whether a line there says that he took no trade.
  *
+ *   dayItems(day, moments)     what he wrote and put in his notes that day, with what he told Q at the
+ *                              chart, in the order he did ("Your notes" on the day's page)
+ *   partsOf(items, …)          the same in three: from before the open, the rest, on his trades' pages
  *   daysWritten(from, until)   the days from `from` on that hold something he wrote, as far as they
  *                              can be told before `until`, and whether that was all of them
  *   useNoteDays(from)          the same for the Calendar, told in pieces: a year of notes is never
  *                              read between two keys
  */
 import { useEffect, useState } from 'react'
+import type { NoteEntry } from '@shared/noteEntries'
 import { dayOfWriting, writingSpan } from '@shared/sessionLog'
 import { saysNoTrades } from '@shared/trades/noTrades'
 import type { DayKey } from '@shared/trades/types'
-import { entriesIn, sharedSince, useShared, type SharedNote } from './collect'
+import type { Moment } from '../research/decisions'
+import { rowKey } from './around'
+import { entriesBetween, entriesIn, sharedSince, useShared, type SharedNote } from './collect'
 
 /** By day: true when a line of that day says he took no trade. */
 export type NoteDays = ReadonlyMap<DayKey, boolean>
@@ -66,4 +72,47 @@ export function useNoteDays(from: DayKey): NoteDays {
     return () => cancelIdleCallback(idle)
   }, [from, version])
   return days
+}
+
+/** One row of a day: something in a note of his, or what he told Q at the chart. */
+export type DayItem = { key: string; /** Where it stands in the day. */ order: number } & (
+  | { noteId: string; entries: readonly NoteEntry[]; /** Null for a line without a time of its own. */ at: number | null; moment?: undefined }
+  | { moment: Moment; at: number }
+)
+
+/**
+ * A day's rows, the first he wrote first. An old session log's line without a time stands under the
+ * line above it. What he told Q: his ideas, "I'm in" and "I'm out", and a bookmark on no trade; a pass
+ * only while no setup he did not take stands on the day for it.
+ */
+export function dayItems(day: DayKey, moments: readonly Moment[]): DayItem[] {
+  const span = writingSpan(day)
+  if (!span) return []
+  const items: DayItem[] = entriesBetween(span.from, span.to).map((found) => ({ key: rowKey(found), order: found.entry.at, noteId: found.noteId, entries: [found.entry], at: found.entry.at }))
+  for (const { noteId, logDay } of sharedSince(span.from)) {
+    if (logDay !== day) continue
+    let order = span.from
+    for (const [i, entry] of (entriesIn(noteId) ?? []).entries()) {
+      if (entry.at === null) items.push({ key: `${noteId}#${i}`, order, noteId, entries: [entry], at: null })
+      else order = entry.at
+    }
+  }
+  for (const moment of moments)
+    if (moment.at >= span.from && moment.at < span.to && !((moment.kind === 'pass' || moment.kind === 'note') && moment.entryId)) items.push({ key: `q:${moment.id}`, order: moment.at, moment, at: moment.at })
+  return items.sort((a, b) => a.order - b.order)
+}
+
+export interface DayParts {
+  /** From before the open, for the place of a plan he did not type. */
+  early: DayItem[]
+  rest: DayItem[]
+  /** On the pages of the day's trades already. */
+  onTrades: DayItem[]
+}
+
+/** `open`: the moment of the open while no typed plan stands for what came before it, else null. `held`: the keys of the rows on his trades' pages. */
+export function partsOf(items: readonly DayItem[], { open, held }: { open: number | null; held: ReadonlySet<string> }): DayParts {
+  const parts: DayParts = { early: [], rest: [], onTrades: [] }
+  for (const item of items) (open !== null && item.order < open ? parts.early : held.has(item.key) ? parts.onTrades : parts.rest).push(item)
+  return parts
 }

@@ -75,9 +75,9 @@ backup, your later choice of the two holds for the note and for any older copy t
 in. Flipping it never changes your words and is not an edit. On the board, a note's menu has the
 same switch: **Keep in q’s logs**.
 
-Today, a session log you switch off leaves that day's page in **Trades** and the links of that
-day's trades, and any note you switch off leaves **Your notes around this trade** on every trade's
-page, Q's review drafts and Similar setups. Switch it on and it is back at once. What you do yourself works on any note:
+Today, any note you switch off leaves **Your notes** on the day's page, **Your notes around this trade**
+on every trade's page, the pictures those pages show from it, the calendar's **Notes**, the links of
+that day's trades, Q's review drafts and Similar setups. Switch it on and it is back at once. What you do yourself works on any note:
 opening it, linking it to a trade, or **Log as a trade**.
 
 Q also reads the notes that are on to answer two questions on this computer, never through a
@@ -654,7 +654,8 @@ Good to know:
   this computer, to see whether one is an export. Nothing leaves the computer.
 
 **The Calendar** opens first: each day's money, large and coloured, its trades and wins and
-losses, and a star when a trade that day is starred. Each week's total sits on the right, and the
+losses, and a star when a trade that day is starred. A day without a trade that you wrote on says
+**Notes**, and **No trades** when you wrote that you took none. Each week's total sits on the right, and the
 month's total at the top. Click a day (or **Enter**) to open it.
 
 **Eval | Funded: two calendars, one switch.** At the top of the calendar, before **Calendar ·
@@ -705,14 +706,28 @@ kept as a picture, with one line saying why and **Set the scales by hand** (drag
 price labels and two onto two time labels, type what they say). **Adjust** and **Remove** sit under
 every chart; a second chart (a 5-minute and a 1-minute) can be added.
 
-**A day's page**: the day's money and its accounts (click "on 4 accounts" for each one), the box,
-before the open, the day's chart, then every trade as a numbered card: time, long or short, size
-and accounts ("8 MES × 4"), in and out, points, money, a **W** / **L** / **BE** mark, a star, and the
-start of what you wrote with its key words marked. "Go through them" walks the trades that have no
-notes yet: type a line, **Enter** saves it and opens the next. **‹ ›** (or **Alt + ← / →**) go to
+With no chart of yours on the day, it is drawn by itself from the one-minute prices kept of that day
+([where they come from](#the-news-tab-and-the-chart), under **News data requests**), with your trades on
+it and the words *Drawn from the free feed*. Only when it is sure: every fill of the day has to lie inside its own minute's candle, or there is no drawn chart
+and nothing is said. These prices come 10 to 30 minutes late. A chart you put in always takes its place.
+
+**A day's page**: the day's money and its accounts (click "on 4 accounts" for each one), then every
+trade as a numbered card: time, long or short, size
+and accounts ("8 MES × 4"), in and out, points, money, a **W** / **L** / **BE** mark, a star, its picture
+small, and the start of what you wrote with its key words marked. "Go through them" walks the trades that have no
+notes yet: type a line, **Enter** saves it and opens the next. Under them the box, one place for
+pictures (paste or drop one anywhere on the page), and **Your notes**. **‹ ›** (or **Alt + ← / →**) go to
 the days before and after. An old "several trades" entry offers **Split this into its trades**.
 
-**A trade's page**: the trade drawn on the day's chart (or its own pictures), large, with real zoom: the wheel zooms where you point, drag to
+**Your notes** on a day's page: what you wrote and pictured in your notes that day (those with the q
+switch on), and what you told Q at the chart, by the time you put it there. Click a line and its note
+opens there; click a picture to see it large. What you wrote before 8:30 AM stands where the plan
+goes, unless you typed a plan on the page. Once your file is in, the lines that already stand on its
+trades' pages fold into one: "6 lines on your trades". Nothing here is a copy, and nothing here makes
+or changes a trade. What you write on a Saturday, or on a Sunday before the open, is on Friday's page.
+
+**A trade's page**: the trade drawn on the day's chart, or its own pictures, or the picture in your notes
+nearest its entry ("From your notes, 8:40": a link to it there, and it is gone when you put a picture on the trade), large, with real zoom: the wheel zooms where you point, drag to
 move, double-click to go close or back, **+ − 0**, **Fit**, **1:1** and **Full window** (its buttons show under it while you point at it). Beside it
 the money with its mark, points and R, side and size, in and out with their times and how long it
 was held, stop and target, session and killzone, and the accounts (click for each account's

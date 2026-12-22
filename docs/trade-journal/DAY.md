@@ -433,6 +433,8 @@ toast ("Import 8 trades for Wed Nov 18 undone, in Eval").
   is shared by both calendars, so "Evals" left on over Funded hides every trade there).
 - A cell of a day with trades: the day's money, large and coloured; "6 trades · 3 W 2 L"; a star
   when a trade of the day is starred. The wash behind follows the amount. No rule marks, no legend.
+- A day with no trade that he wrote on (a plan, a write-up, or a line in his notes with q on) says one
+  dim word where the trades' line stands: "No trades" when he wrote that he took none, else "Notes".
 - The week column: the week's money and trades.
 - Click or Enter opens the day page. Today with nothing yet says "Log today". A `.csv` dropped
   here starts the import.
@@ -460,6 +462,9 @@ and has not placed per page, in the notes file as he types (settings rows `draft
 `draft.day.funded.<day>`), so a crash loses at most the last second of it. Local Storage still gets a copy under the
 old names (`tn.day.draft.<day>`, `tn.day.draft.funded.<day>`), where an older version looks.
 
+The page is in the order he looks at it: the money (1), the trades (5), what he planned before the open
+(3), the box (2), one place for pictures (4), About the day (6), Your notes (8).
+
 1. **The day's line**: the money, large and coloured; "6 trades · 3 W 2 L 1 BE · on 4 accounts"
    (the accounts open to each account's own figure). Wins and losses are written this one way
    everywhere, never with a zero part. On the right: Import trades
@@ -469,20 +474,38 @@ old names (`tn.day.draft.<day>`, `tn.day.draft.funded.<day>`), where an older ve
    one line answers: "Your words are on 8 trades. 3 trades were not in the file and were made from
    your words. Undo". With setups he let go it counts them apart: "2 trades, 1 you didn’t take.
    Undo". Nothing else lives under the box.
-3. **Before the open**: his morning pictures (paste, drop, choose) and a few lines of plan. One
-   quiet line when empty.
-4. **The day's chart** (IMPORT.md 5.2): the whole chart with every trade drawn and numbered; one
-   quiet line when there is none ("Paste the day's chart and I draw every trade on it").
+3. **Plan**: his few lines from before the open. When he typed none, what he wrote in his notes before
+   8:30 stands there as "Before the open". With neither, one quiet line on the day itself until 8:30
+   and nothing after: a plan is not asked for once the day is on.
+4. **Pictures** (IMPORT.md 5.2): the day's chart with every trade drawn and numbered, and any other
+   picture he put on the day, in one place. A picture pasted or dropped anywhere on the page goes there.
+   The dashed box that says so stands only on a day with no picture and no trade; else a quiet "Add
+   picture". No word on the page asks for a picture from before anything.
+   With no chart of his, the day is drawn from the one-minute prices kept of it (src/shared/candles):
+   only when every fill of the day lies inside its own minute's candle within one tick, with a gap in
+   the prices drawn as a gap, and with one dim word, "Drawn from the free feed". When they do not fit,
+   there is no drawn chart and no message. A chart of his always wins.
 5. **The trades**, numbered in time order, one card each: number, time, side with an arrow, size
    and market, In → Out, points, money (coloured), the W / L / BE mark, the star. Under it, when
    he wrote about it: the first lines of his words with the marks, and its confluences as small
    chips. "From your words" on a trade no file brought. Missed trades say so and carry no mark.
    The whole card opens the trade. Above the list, when some have no words: "5 trades have no
-   notes yet · Go through them".
+   notes yet · Go through them"; when he wrote about one of them in his notes, only the way through
+   them. Beside the money its picture, small: its own, or the one from his notes (5.4).
 6. **About the day**: the words that belonged to no trade (his to edit), and "What you typed":
    every write-up as typed.
 7. A day that holds an old "several trades" entry with words offers once: "Split this into its
    trades" (the day reader over its words; the old entry goes to the Trash; one Undo).
+8. **Your notes**: the lines and pictures of his notes with q on that he wrote on that trading day,
+   by the time he put them there, and what he told Q at the chart among them ("to Q"). Faint times, a
+   minute said once. A line opens its note there; a picture opens large. The first five, then "Show
+   all". Lines that stand on the page of a trade out of his file fold into "6 lines on your trades".
+   It is read each time and never copied, so q off, or a line deleted, takes it away at once, and
+   nothing here makes or changes a trade. Q marks, tags and figures do not read it.
+   The day of a line is the day he wrote it: Monday to Friday the date itself, evening included; a
+   Saturday's, and a Sunday's before 5 PM, is Friday's; a Sunday evening's is Monday's (shared/
+   sessionLog.ts `dayOfWriting`; the quick note's session log goes by the same).
+   "Nothing on this day yet." shows only when none of this is there.
 
 ### 5.4 The trade page
 
@@ -502,10 +525,13 @@ that would make it something else (no "Several", "Didn't take it" or "Log time�
 what it was); its times are still his to change on the page.
 
 - **The stage** (left, two thirds at 900 px and wider; on top when narrower): the trade drawn on
-  the day's chart, else its own first picture, else an inviting empty stage ("Paste a chart,
-  Ctrl+V"). Real zoom: the wheel zooms at the pointer, drag pans, double click switches between
-  fit and close; buttons for out, in, Fit, 1:1 and Full window; arrow keys pan. More pictures sit
-  as a strip under it; each can be made the stage, given a role or a caption, or removed.
+  his chart of the day, else its own first picture, else the one he put in his notes nearest its entry
+  (from while it was open, else before, else after, within the minutes of "Notes around a trade"; never
+  one of another trade's), else his chart of the day as it is, else the day drawn from the kept prices,
+  else an inviting empty stage ("Paste a chart, Ctrl+V"). One from his notes says "From your notes,
+  8:40", which opens it there: a link and never a copy, gone with q off. Real zoom: the wheel zooms at the pointer, drag pans, double click switches between
+  fit and close; buttons for out, in, Fit, 1:1 and Full window, under the picture, shown while he points
+  at it or the keyboard is on it; arrow keys pan. More pictures sit as a strip under it; each can be made the stage, given a role or a caption, or removed.
 - **The numbers** (right): the money, large and coloured, with the mark; points and R; side, size,
   market; In and Out with their times and how long it was held; stop and target (dim when they
   are his usual ones); session and killzone; the accounts (opening to each account). Each is

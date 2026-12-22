@@ -52,7 +52,7 @@ function logDays(): string[] {
 
 const switched = (n: Note, on: boolean): Note => ({ ...n, revision: n.revision + 1, extra: setQ(n, on, Date.UTC(2026, 10, 16, 16, 0)) })
 
-describe('the session log on the day page and the trade page (trades/sessionLogs.ts)', () => {
+describe('the session log on the trade page (trades/sessionLogs.ts)', () => {
   const monday = note('log-mon-00000001', { title: 'Session log · Mon 16 Nov', extra: { sessionLog: '2026-11-16' } })
   const friday = note('log-fri-00000001', { title: 'Session log · Fri 13 Nov', extra: { sessionLog: '2026-11-13' } })
   const lecture = note('lecture-00000001', { title: 'Order block lecture notes', plainText: 'Judas swing at the midnight open' })
@@ -293,8 +293,8 @@ describe('the guard: no path reads notes without the switch', () => {
   })
 
   it('the files that use the session-log lookup reach notes only through it', () => {
-    const users = sourceFiles(ROOT, 'src').filter((path) => path !== 'src/renderer/src/trades/sessionLogs.ts' && /\b(?:useSessionLog|useSessionLogDays|sessionLogOf)\b/.test(read(path)))
-    expect(users.sort()).toEqual(['src/renderer/src/trades/day/AboutDay.tsx', 'src/renderer/src/trades/links/EntryLinks.tsx'])
+    const users = sourceFiles(ROOT, 'src').filter((path) => path !== 'src/renderer/src/trades/sessionLogs.ts' && /\b(?:useSessionLog|sessionLogOf)\b/.test(read(path)))
+    expect(users.sort()).toEqual(['src/renderer/src/trades/links/EntryLinks.tsx'])
     for (const path of users) expect(read(path)).toMatch(/from '\.\.\/sessionLogs'/)
   })
 })

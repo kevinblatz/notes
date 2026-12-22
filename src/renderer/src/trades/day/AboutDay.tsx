@@ -1,24 +1,16 @@
 /**
  * About the day (DAY.md 5.3.6): the words that belong to no trade, his to edit, and "What you
- * typed": every write-up of the day exactly as typed, with its time. Shown once the day has
- * either; when only this date's page in the other calendar has, one dim line opens that. At the
- * foot of the page, that day's session log, read-only, with "Open the note".
+ * typed": every write-up of the day exactly as typed, with its time. Shown once the day has either;
+ * when only this date's page in the other calendar has, one dim line opens that.
  */
-import { useMemo, type ReactNode } from 'react'
 import { otherBook } from '@shared/trades/book'
 import { journalClock, tradingDayAt } from '@shared/trades/time'
 import type { Book, DayKey, Entry } from '@shared/trades/types'
-import type { RichDoc } from '@shared/types'
-import { ErrorBoundary } from '../../components/ErrorBoundary'
-import { NoteContent } from '../../components/NoteContent'
-import { openImagePreview, openLink, openNote } from '../../state/actions'
 import { updateDay } from '../actions'
 import { clock, day as dayShort } from '../format'
 import { useConfig, useDayRecord } from '../select'
-import { sessionLogWords, useSessionLog } from '../sessionLogs'
 import { Elsewhere } from './Elsewhere'
 import { toldOn } from './model'
-import { hasWords } from './review'
 import { useSavedField } from './useSavedField'
 
 /** `book`: whose page of the date (DayPage's own), so his words always land in that calendar, also when saved as the page closes. */
@@ -55,47 +47,6 @@ export function AboutDay({ day, book, record }: { day: DayKey; book: Book; recor
           })}
         </div>
       ) : null}
-    </section>
-  )
-}
-
-const ignoreTask = (): void => undefined
-
-/**
- * That day's session log (an ordinary note of the Notes tab), as written; its bare words when it
- * cannot be drawn. Nothing for a day without one.
- */
-export function SessionLog({ day }: { day: DayKey }) {
-  const note = useSessionLog(day)
-  if (!note) return null
-  return (
-    <ErrorBoundary key={note.id} where="a session log" instead={<Log id={note.id}><div className="prose note-words">{sessionLogWords(day)}</div></Log>}>
-      <WrittenLog id={note.id} content={note.content} />
-    </ErrorBoundary>
-  )
-}
-
-/** Whatever looks at what is in the log stands in here, behind the boundary above. */
-function WrittenLog({ id, content }: { id: string; content: RichDoc }) {
-  const written = useMemo(() => hasWords(content), [content])
-  if (!written) return null
-  return (
-    <Log id={id}>
-      <NoteContent doc={content} onToggleTask={ignoreTask} onOpenLink={(href) => void openLink(href)} onOpenImage={openImagePreview} />
-    </Log>
-  )
-}
-
-function Log({ id, children }: { id: string; children: ReactNode }) {
-  return (
-    <section className="dp-log" aria-label="Session log" data-testid="day-session-log">
-      <div className="dp-section-head">
-        <h2 className="dp-h">Session log</h2>
-        <button type="button" className="link-button dp-quiet-link" onClick={() => openNote(id)} data-testid="day-open-note">
-          Open the note
-        </button>
-      </div>
-      <div className="dp-log-body">{children}</div>
     </section>
   )
 }

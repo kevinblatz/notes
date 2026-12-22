@@ -1025,9 +1025,90 @@
   overflow-wrap: anywhere;
   user-select: text;
 }
-.dp-log-body {
-  color: var(--ink-soft);
+
+/* ------------------------------------------------------------------ his notes of the day (YourNotes.tsx) */
+
+.dn-list {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dn-row {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  gap: 0 12px;
+  min-width: 0;
   font-size: 14px;
+  line-height: 1.55;
+}
+.dn-time {
+  color: var(--ink-faint);
+  font-family: var(--font-figure);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 21.7px;
+  text-align: right;
+}
+/* The minute of the line above it is not said again, but for the row he points at. */
+.dn-time.is-again {
+  opacity: 0;
+}
+.dn-row:hover .dn-time.is-again,
+.dn-row:focus-within .dn-time.is-again {
+  opacity: 1;
+}
+.dn-what {
+  display: flex;
+  grid-column: 2;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px 12px;
+  min-width: 0;
+  color: var(--ink-soft);
+  font-family: var(--note-font);
+}
+.dn-words {
+  display: -webkit-box;
+  flex: 1 1 180px;
+  min-width: 0;
+  max-width: 72ch;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: var(--cursor-pointer);
+}
+.dn-words:hover {
+  color: var(--ink);
+}
+.dn-words.is-name {
+  color: var(--ink-faint);
+}
+.dn-what .dn-shot,
+.dn-what .dn-shot img {
+  display: block;
+  flex: none;
+  width: 124px;
+  height: 78px;
+  object-fit: cover;
+}
+.dn-what .dn-shot {
+  overflow: hidden;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.dn-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 8px 0 0 50px;
+  font-size: 13px;
 }
 
 /* ------------------------------------------------------------------ said only, said once */

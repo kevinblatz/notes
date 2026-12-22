@@ -227,10 +227,10 @@ export function picturesOn(record: PageRecord): string | null {
 }
 
 /**
- * The trading days before and after `day` that have anything: a live entry, or a day record
- * that is not empty. Null at either end.
+ * The trading days before and after `day` that have anything: a live entry, a day record that is not
+ * empty, or something in his notes (`written`). Null at either end.
  */
-export function neighbourDays(day: DayKey, entries: readonly Entry[], days: Readonly<Record<DayKey, Entry>>): { previous: DayKey | null; next: DayKey | null } {
+export function neighbourDays(day: DayKey, entries: readonly Entry[], days: Readonly<Record<DayKey, Entry>>, written: Iterable<DayKey> = []): { previous: DayKey | null; next: DayKey | null } {
   let previous: DayKey | null = null
   let next: DayKey | null = null
   const see = (other: DayKey): void => {
@@ -239,6 +239,7 @@ export function neighbourDays(day: DayKey, entries: readonly Entry[], days: Read
   }
   for (const entry of entries) if (entry.deletedAt === null && !entry.data.draft && entry.data.kind !== 'day') see(entry.data.day)
   for (const record of Object.values(days)) if (!isEmptyDay(record.data)) see(record.data.day)
+  for (const other of written) see(other)
   return { previous, next }
 }
 
