@@ -42,6 +42,8 @@ export class TrayController {
   private iconLoaded = false
   private recording = false
   private status: string | null = null
+  /** What the menu was built with. */
+  private built: string | null = null
 
   constructor(
     private readonly iconPath: string,
@@ -58,16 +60,28 @@ export class TrayController {
     this.refresh()
   }
 
-  /** Rebuild the menu so its labels and check marks match the window. */
+  /**
+   * The menu's labels and check marks match the window. Built again only when one of them changed:
+   * this is called on every focus, blur, show and hide, also while he has the menu open.
+   */
   refresh(): void {
     if (!this.tray) return
     const opacity = this.actions.opacity()
+    const now = [this.actions.isShown(), this.recording, this.actions.isAlwaysOnTop(), opacity].join()
+    if (now === this.built) return
+    this.built = now
+    /** Windows moves the check mark on the click itself; what was chosen may not have come about. */
+    const choose = (act: () => void): void => {
+      this.built = null
+      act()
+      this.refresh()
+    }
     // The presets, and the current value too when it was set to something in between.
     const opacityItems: MenuItemConstructorOptions[] = opacityMenuChoices(opacity).map((value) => ({
       label: formatOpacity(value),
       type: 'radio',
       checked: value === opacity,
-      click: () => this.actions.setOpacity(value)
+      click: () => choose(() => this.actions.setOpacity(value))
     }))
     const menu = Menu.buildFromTemplate([
       { label: this.actions.isShown() ? 'Hide notes' : 'Show notes', click: () => this.actions.toggle() },
@@ -83,7 +97,7 @@ export class TrayController {
         label: 'Always on top',
         type: 'checkbox',
         checked: this.actions.isAlwaysOnTop(),
-        click: (item) => this.actions.setAlwaysOnTop(item.checked)
+        click: (item) => choose(() => this.actions.setAlwaysOnTop(item.checked))
       },
       { label: 'Opacity', submenu: opacityItems },
       { type: 'separator' },
@@ -170,5 +184,6 @@ export class TrayController {
     this.tray?.destroy()
     this.tray = null
     this.menu = null
+    this.built = null
   }
 }
