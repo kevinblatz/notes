@@ -12,11 +12,11 @@ import { CSS } from '@dnd-kit/utilities'
 import { GripVertical, Pin, PinOff, Search } from 'lucide-react'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { noteLabel } from '@shared/content'
-import { collectTags, searchNotes, type SearchResult, type Segment } from '@shared/search'
+import { collectTags, placeOf, searchNotes, type SearchResult, type Segment } from '@shared/search'
 import type { Note } from '@shared/types'
 import { useEscape } from '../lib/escape'
 import { closePanel, goToNote, openPanel, reorderPins, revealNote, togglePin } from '../state/actions'
-import { useStore } from '../state/store'
+import { appNow, useStore } from '../state/store'
 import { IconButton, useFocusTrap } from './ui'
 
 const RECENT_COUNT = 8
@@ -54,8 +54,18 @@ function toResult(note: Note): SearchResult {
     tags: note.tags,
     matchedTags: [],
     updatedAt: note.updatedAt,
-    score: 0
+    score: 0,
+    terms: []
   }
+}
+
+/** Show it on the board, or open it: either way at what he looked for. */
+function show(result: SearchResult): void {
+  void revealNote(result.id, result.terms)
+}
+function open(result: SearchResult): void {
+  const note = useStore.getState().notes[result.id]
+  void goToNote(result.id, note ? placeOf(note, result.terms) : null)
 }
 
 function ResultRow({ result, active, pinned, onHover, optionId }: { result: SearchResult; active: boolean; pinned: boolean; onHover: () => void; optionId: string }) {
@@ -71,8 +81,8 @@ function ResultRow({ result, active, pinned, onHover, optionId }: { result: Sear
       aria-selected={active}
       className={`result${active ? ' is-active' : ''}`}
       onMouseMove={onHover}
-      onClick={() => void revealNote(result.id)}
-      onDoubleClick={() => void goToNote(result.id)}
+      onClick={() => show(result)}
+      onDoubleClick={() => open(result)}
     >
       <div className="result-main">
         <div className="result-label">
@@ -188,14 +198,15 @@ export function FindPalette({ mode }: { mode: 'find' | 'pins' }) {
   const searching = query.trim().length > 0 || tag !== null
 
   const sections = useMemo(() => {
-    if (searching) return [{ title: null as string | null, results: searchNotes(all, query, { tag, limit: 60 }) }]
+    if (searching) return [{ title: null as string | null, results: searchNotes(all, query, { tag, limit: 60, now: appNow() }) }]
     const pinned = pins.map((id) => notes[id]).filter((note): note is Note => !!note).map(toResult)
-    const recent = [...all].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, RECENT_COUNT).map(toResult)
+    // A pinned one is right above already.
+    const recent = all.filter((note) => !pinSet.has(note.id)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, RECENT_COUNT).map(toResult)
     return [
       { title: 'Pinned', results: pinned },
       { title: 'Recently edited', results: recent }
     ].filter((section) => section.results.length > 0)
-  }, [searching, all, query, tag, pins, notes])
+  }, [searching, all, query, tag, pins, pinSet, notes])
 
   const flat = sections.flatMap((section) => section.results)
   // The highlight goes back to the first result in the same update as the change it follows,
@@ -219,8 +230,8 @@ export function FindPalette({ mode }: { mode: 'find' | 'pins' }) {
       event.preventDefault()
       const chosen = flat[active]
       if (!chosen) return
-      if (event.ctrlKey || event.metaKey) void goToNote(chosen.id)
-      else void revealNote(chosen.id)
+      if (event.ctrlKey || event.metaKey) open(chosen)
+      else show(chosen)
     }
   }
 

@@ -1,13 +1,16 @@
-/** An image inside the editor: resizable from its corner (aspect ratio kept), with an optional caption. */
+/** An image inside the editor: resizable from its corner (aspect ratio kept), with an optional caption. Any of them opens bigger or on the drawing sheet. */
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react'
 import { Maximize2, Pencil } from 'lucide-react'
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { drawingScaleAttr } from '@shared/drawing'
 import { attachmentUrl } from '@shared/types'
-import { openImagePreview } from '../../state/actions'
+import type { RichDoc } from '@shared/types'
+import { picturesToPaste } from '../../lib/images'
+import { openNotePictures } from '../pictureMenu'
 import { SpellTextArea } from '../SpellInput'
 import { openDrawing } from './drawingSession'
 import { labelData, pictureLabel } from './entryTimes'
+import { pasteImageFiles } from './pasteImages'
 
 const MIN_WIDTH = 10
 
@@ -22,6 +25,9 @@ export function ImageNodeView({ node, updateAttributes, selected, editor, getPos
   const width = dragWidth ?? storedWidth
   // When it was put in the note, faint beside it, as each line of the note shows (entryTimes.ts).
   const written = pictureLabel(decorations)
+
+  const openBigger = (): void => openNotePictures(editor.getJSON() as RichDoc, attachmentId, caption)
+  const at = (): number | undefined => (typeof getPos === 'function' ? getPos() : undefined)
 
   const startResize = (event: ReactPointerEvent<HTMLSpanElement>): void => {
     event.preventDefault()
@@ -60,6 +66,7 @@ export function ImageNodeView({ node, updateAttributes, selected, editor, getPos
       ref={wrapper}
       data-drag-handle
       data-drawing={drawing === null ? undefined : ''}
+      data-picture={attachmentId}
     >
       <div className="image-frame">
         {written && !missing ? <span className="entry-written" contentEditable={false} aria-hidden="true" title={written.full} {...labelData(written)} /> : null}
@@ -73,22 +80,21 @@ export function ImageNodeView({ node, updateAttributes, selected, editor, getPos
             height={Number(node.attrs.naturalHeight) || undefined}
             draggable={false}
             onError={() => setMissing(true)}
-            onDoubleClick={() => openImagePreview(attachmentId, caption)}
+            onDoubleClick={openBigger}
           />
         )}
-        <button type="button" className="image-zoom" aria-label="Open larger preview" title="Open larger preview" onClick={() => openImagePreview(attachmentId, caption)} contentEditable={false}>
+        <button type="button" className="image-zoom" aria-label="Open larger preview" title="Open larger preview" onClick={openBigger} contentEditable={false}>
           <Maximize2 size={15} />
         </button>
-        {drawing !== null && editor.isEditable && !missing ? (
-          // Back into the drawing space with this picture as the starting point; Done replaces it here.
+        {editor.isEditable && !missing ? (
+          // A drawing goes back into the drawing space, and Done replaces it here. Any other picture lies
+          // under the sheet and stays as it is: a copy with the ink on it goes in under it.
           <button
             type="button"
             className="image-edit"
-            aria-label="Edit drawing"
-            title="Edit drawing"
-            onClick={() =>
-              openDrawing({ kind: 'edit', attachmentId, scale: drawing === true ? null : drawing, getPos: () => (typeof getPos === 'function' ? getPos() : undefined) })
-            }
+            aria-label={drawing === null ? 'Draw on this' : 'Edit drawing'}
+            title={drawing === null ? 'Draw on this' : 'Edit drawing'}
+            onClick={() => openDrawing(drawing === null ? { kind: 'mark', attachmentId, getPos: at } : { kind: 'edit', attachmentId, scale: drawing === true ? null : drawing, getPos: at })}
             contentEditable={false}
           >
             <Pencil size={15} />
@@ -130,6 +136,14 @@ export function ImageNodeView({ node, updateAttributes, selected, editor, getPos
         aria-label="Image caption"
         maxLength={2000}
         onChange={(event) => updateAttributes({ caption: event.target.value })}
+        onPaste={(event) => {
+          // A picture goes in the note under this one; words go in the caption.
+          const files = picturesToPaste(event.clipboardData)
+          const pos = at()
+          if (files.length === 0 || pos === undefined) return
+          event.preventDefault()
+          pasteImageFiles(editor, files, pos + node.nodeSize)
+        }}
         onKeyDown={(event) => {
           // Ctrl+Enter logs the note from here too: let it through to the note view.
           if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) return

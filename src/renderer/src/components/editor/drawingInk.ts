@@ -221,6 +221,49 @@ export async function loadDrawing(
   return { image: canvas, width: canvas.width / scale, height: canvas.height / scale, background }
 }
 
+/** A picture of the note to draw on, whole, with its own size in pixels and whether it is a dark one. */
+export async function loadPicture(attachmentId: string): Promise<{ image: HTMLImageElement; width: number; height: number; dark: boolean }> {
+  const picture = new Image()
+  picture.crossOrigin = 'anonymous'
+  picture.src = attachmentUrl(attachmentId, 'full')
+  await picture.decode()
+  // One pixel of it all is its average: the ink that shows on it is the other theme's.
+  const canvas = new OffscreenCanvas(1, 1)
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) throw new Error('The picture could not be opened.')
+  context.imageSmoothingQuality = 'high'
+  context.drawImage(picture, 0, 0, 1, 1)
+  const [red, green, blue] = context.getImageData(0, 0, 1, 1).data
+  return { image: picture, width: picture.naturalWidth, height: picture.naturalHeight, dark: (0.2126 * red! + 0.7152 * green! + 0.0722 * blue!) / 255 < 0.5 }
+}
+
+/**
+ * The picture under the sheet with what was drawn on it, pixel for pixel as large as it is, and
+ * wider only where ink runs past its edge. Null when nothing was drawn.
+ */
+export async function exportMarked(under: BaseLayer, pixelsPerCss: number, ops: readonly DrawOp<Stroke>[], inks: Inks): Promise<ExportedDrawing | null> {
+  const drawn = sceneBounds(null, ops)
+  const area = drawn && unionRect({ x: under.x, y: under.y, width: under.width, height: under.height }, drawn)
+  if (!area) return null
+  let scale = exportScale(area.width, area.height, pixelsPerCss)
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const canvas = new OffscreenCanvas(Math.max(1, Math.round(area.width * scale)), Math.max(1, Math.round(area.height * scale)))
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('The picture could not be prepared.')
+    context.setTransform(scale, 0, 0, scale, -area.x * scale, -area.y * scale)
+    paintScene(context, null, ops, inks.palette)
+    // Under the ink: the eraser took away ink only.
+    context.globalCompositeOperation = 'destination-over'
+    paintBase(context, under)
+    context.fillStyle = inks.sheet
+    context.fillRect(area.x, area.y, area.width, area.height)
+    const blob = await canvas.convertToBlob({ type: 'image/png' })
+    if (blob.size <= MAX_DRAWING_BYTES - 1024) return { bytes: new Uint8Array(await blob.arrayBuffer()), cssWidth: area.width, cssHeight: area.height, scale }
+    scale *= 0.7
+  }
+  throw new Error('The picture is too large to keep.')
+}
+
 /**
  * The pointer in the drawing space: a crisp dot showing exactly the brush's size and colour,
  * or a ring the size of the eraser, each with a thin halo so it shows on any ink. An SVG at

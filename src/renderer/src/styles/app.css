@@ -191,6 +191,10 @@ textarea {
   outline-offset: 1px;
 }
 
+/* What Find found, for a moment (lib/glow.ts). */
+::highlight(found) {
+  background-color: var(--hl-amber);
+}
 ::selection {
   background: color-mix(in srgb, var(--accent) 38%, transparent);
 }
@@ -1399,6 +1403,8 @@ kbd {
   border-radius: 20px;
   color: var(--ink-faint);
 }
+/* What Enter takes. */
+.tag-suggestion.is-next,
 .tag-suggestion:hover {
   color: var(--ink);
   border-style: solid;

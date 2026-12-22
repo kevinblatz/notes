@@ -3,8 +3,11 @@
  * Pure and synchronous: results never touch the board order. Screenshot pixels are not
  * searched (there is no OCR), only the words typed into notes and captions.
  */
-import { noteLabel } from './content'
-import type { Note } from './types'
+import { ctParts } from './bias/clock'
+import { IMAGE_NODE, noteLabel, storedTime, WRITTEN_AT } from './content'
+import { dayNamed } from './timeWindow'
+import { looseTerm, namesOfCode } from './tradingTerms'
+import type { Note, RichDoc, RichNode } from './types'
 
 export interface Segment {
   text: string
@@ -22,6 +25,8 @@ export interface SearchResult {
   matchedTags: string[]
   updatedAt: number
   score: number
+  /** What was looked for, for the place in the note where it stands (`placeOf`). */
+  terms: readonly Term[]
 }
 
 const SNIPPET_BEFORE = 40
@@ -57,21 +62,141 @@ function foldedOf(note: Note): Folded {
   return known
 }
 
+/** The Chicago days a note was started and written on; kept like its words. */
+const noteDays = new WeakMap<Note, Set<string>>()
+function daysOf(note: Note): Set<string> {
+  let known = noteDays.get(note)
+  if (!known) {
+    noteDays.set(note, (known = new Set([ctParts(note.createdAt).day])))
+    for (const { day } of writtenDays(note.content)) known.add(day)
+  }
+  return known
+}
+
+/** Each top-level block of a note with a time on it, and the day of that time. */
+function* writtenDays(doc: RichDoc): Generator<{ blockIndex: number; day: string }> {
+  let last = { from: 0, to: 0, day: '' }
+  const day = (at: number): string => {
+    // Lines written one after the other are of the same day: their minutes are not worked out again.
+    if (at < last.from || at >= last.to) last = { from: Math.floor(at / 900_000) * 900_000, to: Math.floor(at / 900_000) * 900_000 + 900_000, day: ctParts(at).day }
+    return last.day
+  }
+  function* of(node: RichNode, blockIndex: number): Generator<{ blockIndex: number; day: string }> {
+    const at = storedTime(node.attrs?.[WRITTEN_AT])
+    if (at !== null) yield { blockIndex, day: day(at) }
+    for (const child of node.content ?? []) yield* of(child, blockIndex)
+  }
+  for (const [index, block] of (doc.content ?? []).entries()) yield* of(block, index)
+}
+
 export function tokenize(query: string): string[] {
   return [...new Set(fold(query).split(/\s+/).filter((t) => t.length > 0))]
 }
 
-function ranges(haystackFolded: string, tokens: string[]): Array<[number, number]> {
-  const found: Array<[number, number]> = []
-  for (const token of tokens) {
-    let from = 0
-    for (;;) {
-      const at = haystackFolded.indexOf(token, from)
-      if (at === -1) break
-      found.push([at, at + token.length])
-      from = at + token.length
-    }
+// ---------------------------------------------------------------- what he looks for
+
+/** One thing he looks for: a word, a trading term however it is written, or a day. */
+export interface Term {
+  /** As he typed it, folded. Found anywhere, also inside a longer word. */
+  plain: string
+  /** The same written another way: "didn't" for didnt, "order block" for orderblock, "FVG" for fair value gap, "4H" for 4hr. */
+  other: string | null
+  /** Several words that may also stand apart in the note. */
+  words?: Term[]
+  /** The Chicago day it names: a note started or written on that day is one too. */
+  day?: string
+}
+
+const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const WORD_START = '(?<![\\p{L}\\p{N}])'
+const WORD_END = '(?![\\p{L}\\p{N}])'
+const whole = (source: string): string => `${WORD_START}(?:${source})${WORD_END}`
+/** The least of a word written in two that is looked for apart ("kill zone" for killzone). */
+const LEAST_PART = 3
+
+/** A word with an apostrophe or a hyphen where he typed none, and a long one written as two. */
+function otherSpellings(token: string): string | null {
+  const bare = token.replace(/(?<=\p{L})['’-](?=\p{L})/gu, '')
+  if (!/^\p{L}{2,}$/u.test(bare)) return null
+  const letters = [...bare]
+  // A short one only as a whole word: "im" is "I'm", not the "i'm" of nothing else.
+  if (letters.length <= 3) return whole(letters.join("['’]?"))
+  const ways = [letters.join("['’-]?")]
+  // He typed the hyphen himself: it may be a space there.
+  if (/-/.test(token)) ways.push(token.split('-').map(escaped).join('[ -]?'))
+  else if (letters.length > 2 * LEAST_PART) for (let at = LEAST_PART; at <= letters.length - LEAST_PART; at++) ways.push(`${WORD_START}${bare.slice(0, at)}[ -]${bare.slice(at)}`)
+  return ways.join('|')
+}
+
+const UNITS: Readonly<Record<string, string>> = { m: 'm|mins?|minutes?', h: 'h|hrs?|hours?', d: 'd|days?', w: 'w|wks?|weeks?' }
+const TIMEFRAME = new RegExp(`${WORD_START}(?:(\\d{1,3})[ -]?(${Object.values(UNITS).join('|')})|([hm])(\\d{1,3}))${WORD_END}`, 'u')
+
+const oneWord = (token: string): Term => {
+  const names = namesOfCode(token)
+  return { plain: token, other: [otherSpellings(token), names && whole(names)].filter(Boolean).join('|') || null }
+}
+
+/** What a query asks for, thing by thing; a note has to have every one. */
+export function termsOf(query: string, now = Date.now()): Term[] {
+  let rest = fold(query).replace(/’/g, "'").replace(/\s+/g, ' ').trim()
+  const terms: Term[] = []
+  const words = (text: string): Term[] => tokenize(text).map(oneWord)
+  const take = (from: number, to: number, term: (said: string) => Term): void => {
+    const said = rest.slice(from, to)
+    terms.push(term(said))
+    rest = `${rest.slice(0, from)} ${rest.slice(to)}`
   }
+  const named = /\d|day|dec|mon|tue|wed|thu|fri|sat|sun|morning|afternoon/.test(rest) ? dayNamed(rest, now) : null
+  if (named) {
+    const at = rest.indexOf(named.words)
+    const [year, month, date] = named.day.split('-').map(Number) as [number, number, number]
+    const name = MONTHS[month - 1]!
+    // The day written out, whatever the year; a name of a weekday or "today" only as the word itself.
+    const written = `0?${month}/0?${date}(?:/(?:20)?${year % 100})?|${name}[a-z]*\\.? 0?${date}(?:st|nd|rd|th)?|0?${date}(?:st|nd|rd|th)? (?:of )?${name}[a-z]*`
+    if (at !== -1) take(at, at + named.words.length, (said) => ({ plain: said, other: /\d/.test(said) ? whole(written) : null, day: named.day }))
+  }
+  for (let name = looseTerm(rest); name; name = looseTerm(rest)) {
+    const { code, source } = name
+    take(name.from, name.to, (said) => ({ plain: said, other: whole(`${source}|${code}s?`), ...(/ /.test(said) ? { words: words(said) } : {}) }))
+  }
+  for (let frame = TIMEFRAME.exec(rest); frame; frame = TIMEFRAME.exec(rest)) {
+    const [text, count, unit, letter, after] = frame
+    const kind = (unit ?? letter)![0]!
+    take(frame.index, frame.index + text.length, (said) => ({ plain: said, other: whole(`${count ?? after}[ -]?(?:${UNITS[kind]})|${kind}${count ?? after}`), ...(/ /.test(said) ? { words: words(said) } : {}) }))
+  }
+  return [...terms, ...words(rest)]
+}
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+
+const patterns = new WeakMap<Term, RegExp | null>()
+/** The other ways of a term as one pattern, for text already folded. */
+function otherOf(term: Term): RegExp | null {
+  let known = patterns.get(term)
+  if (known === undefined) patterns.set(term, (known = term.other ? new RegExp(term.other, 'gu') : null))
+  return known
+}
+
+function has(folded: string, term: Term): boolean {
+  if (folded === '') return false
+  if (folded.includes(term.plain)) return true
+  const other = otherOf(term)
+  if (!other) return false
+  other.lastIndex = 0
+  return other.test(folded)
+}
+
+/** Where the terms stand in a folded text, in order, none over another. */
+function ranges(folded: string, terms: readonly Term[]): Array<[number, number]> {
+  const found: Array<[number, number]> = []
+  const find = (term: Term): void => {
+    const before = found.length
+    for (let at = folded.indexOf(term.plain); at !== -1; at = folded.indexOf(term.plain, at + term.plain.length)) found.push([at, at + term.plain.length])
+    const other = otherOf(term)
+    if (other) other.lastIndex = 0
+    if (other) for (const match of folded.matchAll(other)) if (match[0]) found.push([match.index, match.index + match[0].length])
+    if (found.length === before) term.words?.forEach(find)
+  }
+  terms.forEach(find)
   found.sort((a, b) => a[0] - b[0])
   const merged: Array<[number, number]> = []
   for (const range of found) {
@@ -82,11 +207,11 @@ function ranges(haystackFolded: string, tokens: string[]): Array<[number, number
   return merged
 }
 
-export function highlight(text: string, tokens: string[]): Segment[] {
-  if (tokens.length === 0 || text.length === 0) return text ? [{ text, match: false }] : []
+export function highlight(text: string, terms: ReadonlyArray<string | Term>): Segment[] {
+  if (terms.length === 0 || text.length === 0) return text ? [{ text, match: false }] : []
   const segments: Segment[] = []
   let cursor = 0
-  for (const [start, end] of ranges(fold(text), tokens)) {
+  for (const [start, end] of ranges(fold(text), terms.map((term) => (typeof term === 'string' ? { plain: term, other: null } : term)))) {
     if (start > cursor) segments.push({ text: text.slice(cursor, start), match: false })
     segments.push({ text: text.slice(start, end), match: true })
     cursor = end
@@ -95,15 +220,10 @@ export function highlight(text: string, tokens: string[]): Segment[] {
   return segments
 }
 
-function snippetAround(text: string, tokens: string[]): string {
+function snippetAround(text: string, terms: readonly Term[]): string {
   const flat = text.replace(/\s+/g, ' ').trim()
   if (flat.length <= SNIPPET_LENGTH) return flat
-  const folded = fold(flat)
-  let first = -1
-  for (const token of tokens) {
-    const at = folded.indexOf(token)
-    if (at !== -1 && (first === -1 || at < first)) first = at
-  }
+  const first = ranges(fold(flat), terms)[0]?.[0] ?? -1
   if (first === -1) return `${flat.slice(0, SNIPPET_LENGTH).trimEnd()}…`
   let start = Math.max(0, first - SNIPPET_BEFORE)
   if (start > 0) {
@@ -114,74 +234,166 @@ function snippetAround(text: string, tokens: string[]): string {
   return `${start > 0 ? '…' : ''}${flat.slice(start, end).trim()}${end < flat.length ? '…' : ''}`
 }
 
+/** A place in a note, as the editor takes one: a block, a character of its text, and how many characters. */
+export interface Place {
+  blockIndex: number
+  textOffset: number
+  length: number
+}
+
+const textOf = (node: RichNode): string => (node.type === 'text' ? (node.text ?? '') : (node.content ?? []).map(textOf).join(''))
+
+/**
+ * Where in a note what he looked for stands: the first block that holds the most of it (or the
+ * caption of a picture), else the first line written on the day he named. Null when only the
+ * title or a tag has it.
+ */
+export function placeOf(note: Pick<Note, 'content'>, terms: readonly Term[]): Place | null {
+  if (terms.length === 0) return null
+  const parts = terms.flatMap((term) => [term, ...(term.words ?? [])])
+  let best: (Place & { held: number }) | null = null
+  for (const [blockIndex, block] of (note.content.content ?? []).entries()) {
+    const picture = block.type === IMAGE_NODE
+    const folded = fold(picture ? String(block.attrs?.caption ?? '') : textOf(block))
+    const held = parts.filter((term) => has(folded, term)).length
+    if (held === 0 || (best && held <= best.held)) continue
+    const all = ranges(folded, terms)
+    const [from] = all[0] ?? [0]
+    let [, to] = all[0] ?? [0, 0]
+    // Words he typed side by side are one place.
+    for (const next of all.slice(1)) if (next[0] === to + 1) to = next[1]
+    best = { blockIndex, textOffset: picture ? 0 : from, length: picture ? 0 : to - from, held }
+  }
+  if (best) return { blockIndex: best.blockIndex, textOffset: best.textOffset, length: best.length }
+  const days = terms.map((term) => term.day)
+  for (const { blockIndex, day } of writtenDays(note.content)) if (days.includes(day)) return { blockIndex, textOffset: 0, length: 0 }
+  return null
+}
+
+// ---------------------------------------------------------------- one letter wrong
+
+/** Whether two words are one slip apart: a letter more, less or other, or two swapped. */
+function oneSlip(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1 || a === b) return a === b
+  let at = 0
+  while (at < a.length && a[at] === b[at]) at++
+  if (a.length !== b.length) return a.length > b.length ? a.slice(at + 1) === b.slice(at) : a.slice(at) === b.slice(at + 1)
+  return a.slice(at + 1) === b.slice(at + 1) || (a[at] === b[at + 1] && a[at + 1] === b[at] && a.slice(at + 2) === b.slice(at + 2))
+}
+
+const wordsIn = new WeakMap<Note, Set<string>>()
+function vocabulary(note: Note): Set<string> {
+  let known = wordsIn.get(note)
+  if (!known) {
+    const { title, body, captions, tags } = foldedOf(note)
+    wordsIn.set(note, (known = new Set(`${title}\n${body}\n${captions}\n${tags.join(' ')}`.match(/\p{L}{3,}/gu) ?? [])))
+  }
+  return known
+}
+
+/** A word no note has, as the words of the notes one letter away from it (also from their start, while he is still typing). */
+function repaired(term: Term, notes: readonly Note[]): Term | null {
+  if (term.words) {
+    const words = term.words.map((word) => (notes.some((note) => inNote(note, word)) ? word : repaired(word, notes)))
+    return words.every((word) => word !== null) ? { ...term, words } : null
+  }
+  const { plain } = term
+  if (!/^\p{L}{4,}$/u.test(plain)) return null
+  const near = new Set<string>()
+  for (const note of notes) {
+    for (const word of vocabulary(note)) {
+      if (oneSlip(plain, word) || (plain.length > 4 && word.length > plain.length + 1 && [-1, 0, 1].some((more) => oneSlip(plain, word.slice(0, plain.length + more))))) near.add(word)
+    }
+  }
+  return near.size > 0 ? { ...term, other: whole([...near].join('|')) } : null
+}
+
+/** Where a note has a term: 0 nowhere, else what it is worth. */
+function inNote(note: Note, term: Term): number {
+  const { title, body, captions, tags } = foldedOf(note)
+  const inTitle = has(title, term)
+  const score = (inTitle ? 8 : 0) + (tags.some((t) => has(t, term)) ? 4 : 0) + (has(body, term) ? 2 : 0) + (has(captions, term) ? 1 : 0)
+  const day = term.day !== undefined && daysOf(note).has(term.day) ? 6 : 0
+  if (score + day > 0) return score + day + (inTitle && title.startsWith(term.plain) ? 2 : 0)
+  const apart = term.words?.map((word) => inNote(note, word)) ?? [0]
+  return apart.every((each) => each > 0) ? apart.reduce((sum, each) => sum + each, 0) : 0
+}
+
 export interface SearchOptions {
   /** Restrict to notes carrying this tag (case-insensitive). */
   tag?: string | null
   limit?: number
+  /** The app's clock: what "today" and "monday" are. */
+  now?: number
 }
 
 /**
- * Every query word must appear somewhere in the note (title, body, captions or tags).
+ * Every query word must appear somewhere in the note (title, body, captions or tags), written as
+ * he typed it or another way: without its apostrophe, as the code or the words of a trading term,
+ * 4hr for 4H. A day ("today", "monday", "12/21") is also every note started or written on it.
  * Title matches rank first, then tags, then body; ties go to the most recently edited note.
  */
 export function searchNotes(notes: Iterable<Note>, query: string, options: SearchOptions = {}): SearchResult[] {
-  const tokens = tokenize(query)
+  let terms = termsOf(query, options.now)
   const tagFilter = options.tag ? fold(options.tag) : null
-  const found: Array<{ note: Note; score: number }> = []
+  const live: Note[] = []
+  for (const note of notes) if (note.deletedAt === null && (!tagFilter || note.tags.some((t) => fold(t) === tagFilter))) live.push(note)
 
-  for (const note of notes) {
-    if (note.deletedAt !== null) continue
-    if (tagFilter && !note.tags.some((t) => fold(t) === tagFilter)) continue
-
-    const { title: fTitle, body: fBody, captions: fCaptions, tags: fTags } = foldedOf(note)
-
-    let score = 0
-    let matchedAll = true
-    for (const token of tokens) {
-      const inTitle = fTitle.includes(token)
-      const inTags = fTags.some((t) => t.includes(token))
-      const inBody = fBody.includes(token)
-      const inCaptions = fCaptions.includes(token)
-      if (!inTitle && !inTags && !inBody && !inCaptions) {
-        matchedAll = false
-        break
-      }
-      score += (inTitle ? 8 : 0) + (inTags ? 4 : 0) + (inBody ? 2 : 0) + (inCaptions ? 1 : 0)
-      if (inTitle && fTitle.startsWith(token)) score += 2
+  const find = (): Array<{ note: Note; score: number }> => {
+    const found: Array<{ note: Note; score: number }> = []
+    for (const note of live) {
+      let score = 0
+      const all = terms.every((term) => {
+        const worth = inNote(note, term)
+        score += worth
+        return worth > 0
+      })
+      if (all) found.push({ note, score })
     }
-    if (matchedAll) found.push({ note, score })
+    return found
+  }
+  let found = find()
+  if (found.length === 0 && live.length > 0) {
+    // Nothing at all: a word that no note has may have one letter wrong.
+    const again = terms.map((term) => (live.some((note) => inNote(note, term) > 0) ? term : repaired(term, live)))
+    if (again.every((term) => term !== null) && again.some((term, index) => term !== terms[index])) {
+      terms = again
+      found = find()
+    }
   }
 
   found.sort((a, b) => b.score - a.score || b.note.updatedAt - a.note.updatedAt)
   const results: SearchResult[] = []
+  const some = (folded: string): boolean => terms.some((term) => has(folded, term) || term.words?.some((word) => has(folded, word)))
   for (const { note, score } of typeof options.limit === 'number' ? found.slice(0, options.limit) : found) {
-    const { title: fTitle, body: fBody, captions: fCaptions } = foldedOf(note)
+    const { title: fTitle, body: fBody, captions: fCaptions, tags: fTags } = foldedOf(note)
     let source: SearchResult['source'] = 'body'
     let snippetText = note.plainText
-    if (tokens.length > 0) {
-      if (tokens.some((t) => fBody.includes(t))) source = 'body'
-      else if (tokens.some((t) => fCaptions.includes(t))) {
+    if (terms.length > 0) {
+      if (some(fBody)) source = 'body'
+      else if (some(fCaptions)) {
         source = 'caption'
         snippetText = note.captions
-      } else if (tokens.some((t) => fTitle.includes(t))) source = 'title'
-      else source = 'tag'
+      } else if (some(fTitle)) source = 'title'
+      else if (fTags.some(some)) source = 'tag'
     }
     if (!snippetText.trim() && note.captions.trim()) snippetText = note.captions
 
     const label = noteLabel(note)
     // When the label is just the first body line, do not repeat it as the snippet.
-    const snippet = snippetAround(snippetText, tokens)
+    const snippet = snippetAround(snippetText, terms)
     const snippetIsLabel = !note.title && snippet.replace(/…/g, '').trim() === label.replace(/…/g, '').trim()
 
     results.push({
       id: note.id,
-      label: highlight(label, tokens),
-      snippet: snippetIsLabel ? [] : highlight(snippet, tokens),
+      label: highlight(label, terms),
+      snippet: snippetIsLabel ? [] : highlight(snippet, terms),
       source,
       tags: note.tags,
-      matchedTags: note.tags.filter((t) => fold(t) === tagFilter || tokens.some((token) => fold(t).includes(token))),
+      matchedTags: note.tags.filter((t) => fold(t) === tagFilter || some(fold(t))),
       updatedAt: note.updatedAt,
-      score
+      score,
+      terms
     })
   }
 

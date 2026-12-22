@@ -110,6 +110,13 @@ export interface TnApi {
   exportJournalCsv(text: string, suggestedName: string): Promise<CsvExportResult>
   openExternal(url: string): Promise<boolean>
   /**
+   * Put a stored picture on the clipboard, for any app. False when it is of a kind the clipboard
+   * does not take as it is stored (WebP, GIF): asked again with the same picture as a PNG.
+   */
+  copyPicture(id: string, png?: ArrayBuffer): Promise<boolean>
+  /** Save a stored picture, as it was added, where he picks in a save dialog. */
+  savePicture(id: string, suggestedName: string): Promise<{ path: string } | { canceled: true }>
+  /**
    * The Bias view's snapshot for a contract. 'fresh' fetches whatever is due first (the only
    * request that goes online); 'cached' answers at once from what was last fetched.
    */

@@ -151,7 +151,7 @@ function renderBlock(node: RichNode, key: number, context: Context): ReactNode {
       return (
         // The width is also given as a value of its own: a compact card sizes a picture by its
         // height and keeps the note's width only as the most it may take (style sheet).
-        <figure key={key} className="note-image" style={{ width: `${width}%`, '--picture-width': `${width}%` } as CSSProperties}>
+        <figure key={key} className="note-image" data-picture={id} style={{ width: `${width}%`, '--picture-width': `${width}%` } as CSSProperties}>
           <button type="button" className="note-image-button" data-interactive onClick={() => context.onOpenImage(id, caption)} aria-label={caption ? `Open image: ${caption}` : 'Open image'}>
             <img
               src={attachmentUrl(id, 'preview')}

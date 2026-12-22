@@ -438,6 +438,15 @@ export function extractCaptions(doc: RichDoc): string {
   return captions.join('\n')
 }
 
+/** The pictures of a note in order, each as the note holds it (its caption, width, time). */
+export function imagesOf(doc: RichDoc): Array<{ attachmentId: string; caption: string } & Record<string, unknown>> {
+  const images: Array<{ attachmentId: string; caption: string } & Record<string, unknown>> = []
+  visit(doc.content, (node) => {
+    if (node.type === IMAGE_NODE && isValidId(node.attrs?.attachmentId)) images.push({ ...node.attrs, attachmentId: node.attrs.attachmentId, caption: typeof node.attrs.caption === 'string' ? node.attrs.caption : '' })
+  })
+  return images
+}
+
 export function collectAttachmentIds(doc: RichDoc): string[] {
   const ids = new Set<string>()
   visit(doc.content, (node) => {

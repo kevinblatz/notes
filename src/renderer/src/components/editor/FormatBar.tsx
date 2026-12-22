@@ -34,7 +34,7 @@ import { openLink, updatePreferences } from '../../state/actions'
 import { useStore } from '../../state/store'
 import { IconButton, MenuList, Popover, type MenuEntry } from '../ui'
 import { DrawingSpace } from './DrawingSpace'
-import { closeDrawing, leftSheet, openDrawing, useDrawingSession } from './drawingSession'
+import { closeDrawing, leftSheet, openDrawing, targetOf, useDrawingSession } from './drawingSession'
 import { ORGANIZE_SHORTCUT } from './organizeAction'
 
 /** Opens the drawing space for the caret, from anywhere in an open note, bar shown or hidden. */
@@ -223,7 +223,7 @@ export function FormatBar({ editor, noteId, onAddImage, onOrganize }: { editor: 
     window.addEventListener('keydown', onKeyDown)
     // A sheet the app ended on without putting it in (a crash): open again, as it was.
     const left = leftSheet()
-    if (left && left.noteId === noteId) openDrawing(left.edit ? { kind: 'edit', ...left.edit, getPos: () => undefined, ops: left.ops } : { kind: 'new', ops: left.ops })
+    if (left && left.noteId === noteId) openDrawing(targetOf(left))
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       // The drawing space belongs to this note; it never outlives it.

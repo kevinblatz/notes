@@ -11,10 +11,10 @@ import { closeHistory } from '@tiptap/pm/history'
 import type { Node as PMNode, Schema, Slice } from '@tiptap/pm/model'
 import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { ReactNodeViewRenderer } from '@tiptap/react'
-import { IMAGE_NODE, isValidId, safeLinkHref } from '@shared/content'
+import { IMAGE_NODE, isValidId, safeLinkHref, WRITTEN_AT } from '@shared/content'
 import type { RichDoc, RichNode } from '@shared/types'
 import { drawingScaleAttr } from '@shared/drawing'
-import { importImageFile } from '../../lib/images'
+import { pictureForNote } from '../../lib/images'
 import type { CaretHint } from '../../state/store'
 import { EntryTimes, KEEP_TIMES, pictureLabel } from './entryTimes'
 import { ImageNodeView } from './ImageNodeView'
@@ -242,6 +242,15 @@ export function buildExtensions(options: { onSubmit: () => void; createdAt?: () 
     TypedLists,
     EntryTimes.configure({ createdAt: options.createdAt ?? (() => null) }),
     Extension.create({
+      name: 'tabStays',
+      // After the lists' own: Tab moves an item in, and in any other line it does nothing, so a
+      // Tab he did not mean never takes the keyboard out of his words. Shift+Tab still leaves them.
+      priority: 1,
+      addKeyboardShortcuts() {
+        return { Tab: ({ editor }) => editor.state.selection instanceof TextSelection }
+      }
+    }),
+    Extension.create({
       name: 'logNoteShortcut',
       priority: 1000,
       addKeyboardShortcuts() {
@@ -271,6 +280,8 @@ function insertImageNode(editor: Editor, attrs: Record<string, unknown>, positio
       if (!type || !paragraph) return false
       // Not merged into the typing just before it: one Ctrl+Z takes away exactly this image.
       if (ownUndoStep) closeHistory(tr)
+      // Copied out of a note: it keeps its time, and one from before times were kept keeps having none.
+      if (WRITTEN_AT in attrs) tr.setMeta(KEEP_TIMES, true)
       const selection = tr.selection
       // A selected block (for example another image) is kept; the new image goes after it.
       const reference = position ?? (selection instanceof NodeSelection ? selection.to : selection.from)
@@ -307,6 +318,13 @@ function endUndoStep(editor: Editor): void {
  */
 export function insertDrawingNode(editor: Editor, attrs: Record<string, unknown> & { drawing: number }): void {
   insertImageNode(editor, { caption: '', ...attrs }, undefined, true)
+  endUndoStep(editor)
+}
+
+/** A copy of a picture with his ink on it, under the picture it was drawn on (at the caret when that one is gone), as an undo step of its own. */
+export function insertMarkedNode(editor: Editor, attachmentId: string, hint: number | undefined, attrs: Record<string, unknown>): void {
+  const original = findImage(editor, attachmentId, hint)
+  insertImageNode(editor, { caption: '', width: original?.node.attrs.width ?? 100, ...attrs }, original ? original.pos + original.node.nodeSize : undefined, true)
   endUndoStep(editor)
 }
 
@@ -438,14 +456,14 @@ export function insertImageFiles(editor: Editor, files: File[], position?: numbe
     try {
       for (const file of files) {
         try {
-          const { attachment, width, height } = await importImageFile(file)
+          const attrs = await pictureForNote(file)
           if (editor.isDestroyed) {
             errors.push('A picture was not added: its note was closed before it was ready.')
             break
           }
           editor.off('transaction', follow)
-          insertImageNode(editor, { attachmentId: attachment.id, width: 100, caption: '', naturalWidth: width, naturalHeight: height }, at, true, typedOn)
-          const placed = findImage(editor, attachment.id, undefined)
+          insertImageNode(editor, attrs, at, true, typedOn)
+          const placed = findImage(editor, attrs.attachmentId, undefined)
           if (placed) at = placed.pos + placed.node.nodeSize
           editor.on('transaction', follow)
         } catch (error) {

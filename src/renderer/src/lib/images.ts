@@ -4,8 +4,9 @@
  * managed attachments folder. Nothing is uploaded anywhere and the clipboard is only read at
  * the moment the user pastes.
  */
-import type { AttachmentMeta } from '@shared/types'
+import { attachmentUrl, type AttachmentMeta } from '@shared/types'
 import { api } from './api'
+import { sanitizePastedHtml } from './pasteSanitizer'
 
 export const ACCEPTED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
 export const ACCEPT_ATTRIBUTE = ACCEPTED_IMAGE_TYPES.join(',')
@@ -25,6 +26,25 @@ export function imageFilesFrom(transfer: DataTransfer | null): File[] {
     for (const file of Array.from(transfer.files ?? [])) if (file.type.startsWith('image/')) files.push(file)
   }
   return files
+}
+
+/** Whether anything of a copied page would be left in a note: words, or a picture of the app's own. */
+function holdsSomething(html: string): boolean {
+  const cleaned = document.createElement('template')
+  cleaned.innerHTML = sanitizePastedHtml(html)
+  return !!cleaned.content.textContent?.trim() || cleaned.content.querySelector('figure') !== null
+}
+
+/**
+ * The pictures a paste puts in, or none when it is a paste of words. Office apps put a picture of
+ * the copied words on the clipboard as well: the words go in then. A picture copied in a browser
+ * may come with its address as text, and nothing of a page but itself: that is the picture.
+ */
+export function picturesToPaste(transfer: DataTransfer | null): File[] {
+  const files = imageFilesFrom(transfer)
+  if (!transfer || files.length === 0 || !transfer.getData('text/plain').trim()) return files
+  const html = transfer.getData('text/html')
+  return html && !holdsSomething(html) ? files : []
 }
 
 export function hasFiles(transfer: DataTransfer | null): boolean {
@@ -56,12 +76,29 @@ export async function picturesArrived(limitMs = 10_000): Promise<void> {
   window.clearTimeout(limit)
 }
 
-export function importImageFile(file: File): Promise<ImportedImage> {
-  const run = readIn(file)
+function arrive<T>(run: Promise<T>): Promise<T> {
   arriving.add(run)
   const done = (): void => void arriving.delete(run)
   run.then(done, done)
   return run
+}
+
+export function importImageFile(file: File): Promise<ImportedImage> {
+  return arrive(readIn(file))
+}
+
+/** A picture as a note holds it. */
+export type PictureAttrs = { attachmentId: string } & Record<string, unknown>
+
+/** The picture of a file as a note takes it in: stored now, or, when he copied it out of a note, as that note held it. */
+export function pictureForNote(file: File): Promise<PictureAttrs> {
+  return arrive(
+    copiedHere(file).then(async (own) => {
+      if (own) return own
+      const { attachment, width, height } = await readIn(file)
+      return { attachmentId: attachment.id, width: 100, caption: '', naturalWidth: width, naturalHeight: height }
+    })
+  )
 }
 
 async function readIn(file: File): Promise<ImportedImage> {
@@ -96,4 +133,54 @@ async function readIn(file: File): Promise<ImportedImage> {
   }
   const attachment = await api.importImage({ bytes, name: file.name || null, width, height, preview })
   return { attachment, width, height }
+}
+
+// ---------------------------------------------------------------- a picture out of a note
+
+/** A stored picture as the screen would show it, ready to be read back (the window may show attachments, not fetch them). */
+async function decoded(attachmentId: string): Promise<HTMLImageElement> {
+  const picture = new Image()
+  picture.crossOrigin = 'anonymous'
+  picture.src = attachmentUrl(attachmentId, 'full')
+  await picture.decode()
+  return picture
+}
+
+/** The picture he copied last, as the note held it: caption, width and time. */
+let copied: PictureAttrs | null = null
+
+/** Put a stored picture on the clipboard, for any app. */
+export async function copyPicture(picture: PictureAttrs): Promise<void> {
+  copied = picture
+  const { attachmentId } = picture
+  if (await api.copyPicture(attachmentId)) return
+  // A kind of picture the clipboard does not take as it is stored (WebP, GIF): as a PNG.
+  const shown = await decoded(attachmentId)
+  const canvas = new OffscreenCanvas(shown.naturalWidth, shown.naturalHeight)
+  canvas.getContext('2d')?.drawImage(shown, 0, 0)
+  await api.copyPicture(attachmentId, await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer())
+}
+
+function pixels(picture: ImageBitmap): Uint32Array {
+  const context = new OffscreenCanvas(picture.width, picture.height).getContext('2d', { willReadFrequently: true })!
+  context.drawImage(picture, 0, 0)
+  return new Uint32Array(context.getImageData(0, 0, picture.width, picture.height).data.buffer)
+}
+
+/**
+ * A pasted picture that is the one he copied out of a note: as that note held it, so its caption
+ * stays with it and its file is not stored twice. Null for any other picture, also the same chart
+ * a minute later: every pixel has to be the same.
+ */
+async function copiedHere(file: File): Promise<PictureAttrs | null> {
+  const from = copied
+  if (!from) return null
+  try {
+    const [pasted, original] = await Promise.all([createImageBitmap(file), decoded(from.attachmentId).then((picture) => createImageBitmap(picture))])
+    if (pasted.width !== original.width || pasted.height !== original.height) return null
+    const [a, b] = [pixels(pasted), pixels(original)]
+    return a.every((value, index) => value === b[index]) ? from : null
+  } catch {
+    return null
+  }
 }

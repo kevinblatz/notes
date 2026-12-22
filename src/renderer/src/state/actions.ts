@@ -6,6 +6,7 @@ import { isNoteEmpty, noteLabel, setTaskChecked } from '@shared/content'
 import { anchorOf, describePosition, findNote, keyboardMove, layoutsEqual, moveNote, placeByAnchor, type MoveDirection } from '@shared/layout'
 import { clampOpacity, formatOpacity, stepOpacity } from '@shared/preferences'
 import { setQ, type QMark } from '@shared/qSwitch'
+import type { Term } from '@shared/search'
 import type { BoardLayout, Note, Placement, Preferences, RichNode } from '@shared/types'
 import { api } from '../lib/api'
 import { captureBoardPositions } from '../lib/flip'
@@ -15,7 +16,7 @@ import { finishOpenFields } from '../lib/leaving'
 import { cleanMessage, type NoteSaver, type SaveState } from './saver'
 import { receiveDrafts } from './drafts'
 import { startPageStore } from './pageStore'
-import { appNow, getState, setState, useStore, type CaretHint, type NoteBehind, type Panel, type Tab, type Toast, type UndoEntry, type View } from './store'
+import { appNow, getState, setState, useStore, type CaretHint, type NoteBehind, type Panel, type Pasted, type Tab, type Toast, type UndoEntry, type View } from './store'
 
 const MAX_UNDO = 30
 let toastCounter = 0
@@ -287,15 +288,35 @@ export async function switchTab(tab: Tab): Promise<boolean> {
 
 // ---------------------------------------------------------------- board <-> focused note
 
-/** Click on empty board space: open a blank draft that will land at `placement`. */
-export function startDraft(placement: Placement, files: File[] = []): void {
+/** Click on empty board space: open a blank draft that will land at `placement`, with pictures or pasted words in it. */
+export function startDraft(placement: Placement, files: File[] = [], pasted?: Pasted): void {
   if (getState().view.mode !== 'board' || restoring) return
   const noteId = newId()
-  setState({ tab: 'notes', view: { mode: 'note', noteId, isNew: true, placement, caret: null, initialFiles: files }, panel: null, gearOpen: false })
+  setState({ tab: 'notes', view: { mode: 'note', noteId, isNew: true, placement, caret: null, initialFiles: files, pasted }, panel: null, gearOpen: false })
   void api.setSession(noteId)
 }
 
-export function openNote(noteId: string, caret: CaretHint | null = null, options: { versions?: boolean; behind?: NoteBehind | null } = {}): void {
+/** The next note, at the end of the board; the one he is in is logged first. */
+export async function nextNote(files?: File[], pasted?: Pasted): Promise<void> {
+  if (await closeNote()) startDraft({ kind: 'row', index: Number.MAX_SAFE_INTEGER }, files, pasted)
+}
+
+/**
+ * Files dropped on the notes that are for the journal: the copier's export goes to its import
+ * sheet, as if it had been dropped on Trades. False when there are none.
+ */
+export function giveExport(files: readonly File[]): boolean {
+  const exports = files.filter((file) => /\.csv$/i.test(file.name) || file.type === 'text/csv')
+  if (exports.length === 0) return false
+  void (async () => {
+    closePanel()
+    if (!(await switchTab('trades')) || !(await (await journal()).ensureJournalLoaded())) return
+    await (await import('../trades/import/given')).giveFiles(exports)
+  })()
+  return true
+}
+
+export function openNote(noteId: string, caret: CaretHint | null = null, options: { versions?: boolean; behind?: NoteBehind | null; initialFiles?: File[] } = {}): void {
   const { notes, view, tab } = getState()
   if (!notes[noteId] || restoring) return
   if (view.mode === 'note' && view.noteId !== noteId) {
@@ -334,7 +355,9 @@ export function noteSaved(note: Note, layout: BoardLayout | null): void {
   setState((s) => ({
     notes: { ...s.notes, [note.id]: note },
     layout: layout ?? s.layout,
-    view: s.view.mode === 'note' && s.view.noteId === note.id && s.view.isNew ? { ...s.view, isNew: false } : s.view
+    view: s.view.mode === 'note' && s.view.noteId === note.id && s.view.isNew ? { ...s.view, isNew: false } : s.view,
+    // He wrote since: Ctrl+Z on the board no longer moves or ticks what he did before that. What he deleted still comes back.
+    undo: s.undo.some((u) => u.kind !== 'trash') ? s.undo.filter((u) => u.kind === 'trash') : s.undo
   }))
 }
 
@@ -421,13 +444,13 @@ async function leaveOpenNote(back: boolean): Promise<boolean> {
   return true
 }
 
-/** Scroll the board to a note and outline it briefly. Leaves the editor first if needed, with the way back to it. */
-export async function revealNote(noteId: string): Promise<void> {
+/** Scroll the board to a note and outline it briefly. Leaves the editor first if needed, with the way back to it. `find`: what he looked for (Board.tsx). */
+export async function revealNote(noteId: string, find?: readonly Term[]): Promise<void> {
   if (!getState().notes[noteId] || restoring) return
   const from = behindNow(noteId)
   if (!(await closeNote())) return
-  setState({ tab: 'notes', panel: null, gearOpen: false, spotlight: { noteId, token: ++spotlightCounter } })
-  if (from && getState().notes[from.noteId]) toast(`Saved "${noteLabelOf(from.noteId)}"`, { action: { label: 'Back to it', run: () => openNote(from.noteId, from.caret, { behind: from.behind }) } })
+  setState({ tab: 'notes', panel: null, gearOpen: false, spotlight: { noteId, token: ++spotlightCounter, find, behind: from } })
+  if (from && getState().notes[from.noteId]) toast(`Saved "${noteLabelOf(from.noteId)}"`, { action: { label: 'Back to it', run: () => (getState().view.mode === 'board' ? openNote(from.noteId, from.caret, { behind: from.behind }) : void goToNote(from.noteId, from.caret)) } })
 }
 
 /**
@@ -479,13 +502,13 @@ function pushUndo(entry: UndoEntry): void {
 }
 
 /** Replace the board layout, animating notes to their new places. */
-export function applyLayout(next: BoardLayout, options: { undoLabel?: string; movedNoteId?: string; animate?: boolean; persist?: boolean } = {}): void {
+export function applyLayout(next: BoardLayout, options: { undoLabel?: string; movedNoteId?: string; animate?: boolean; persist?: boolean; toast?: number } = {}): void {
   const before = getState().layout
   if (layoutsEqual(before, next)) return
   if (options.animate !== false) captureBoardPositions()
   if (options.undoLabel) {
     const noteId = options.movedNoteId ?? null
-    pushUndo({ kind: 'layout', before, after: next, noteId, anchor: noteId ? anchorOf(before, noteId) : null, label: options.undoLabel })
+    pushUndo({ kind: 'layout', before, after: next, noteId, anchor: noteId ? anchorOf(before, noteId) : null, label: options.undoLabel, toast: options.toast })
   }
   setState({ layout: next })
   if (options.persist !== false) persistLayout(next)
@@ -495,10 +518,9 @@ export function applyLayout(next: BoardLayout, options: { undoLabel?: string; mo
 export function dropNote(noteId: string, placement: Placement): void {
   const next = moveNote(getState().layout, noteId, placement, newId)
   if (layoutsEqual(next, getState().layout)) return
-  applyLayout(next, { undoLabel: 'Move', movedNoteId: noteId })
-  const label = noteLabelOf(noteId)
-  announce(`Moved "${label}" to ${describePosition(next, noteId)}.`)
-  toast('Note moved', { action: { label: 'Undo', run: () => void undoLast() }, duration: 5000 })
+  const said = toast('Note moved', { action: { label: 'Undo', run: () => void undoLast(said) }, duration: 5000 })
+  applyLayout(next, { undoLabel: 'Move', movedNoteId: noteId, toast: said })
+  announce(`Moved "${noteLabelOf(noteId)}" to ${describePosition(next, noteId)}.`)
 }
 
 /** Alt+Arrow on a focused note, or the Move items in its menu. */
@@ -512,11 +534,13 @@ export function moveNoteByKeyboard(noteId: string, direction: MoveDirection): vo
   announce(`Moved to ${describePosition(next, noteId)}.`)
 }
 
-export async function undoLast(): Promise<void> {
+/** Take back what he did last on the board; `said`: the step that toast spoke of. */
+export async function undoLast(said?: number): Promise<void> {
   const state = getState()
-  const entry = state.undo[state.undo.length - 1]
+  const entry = said === undefined ? state.undo.at(-1) : state.undo.find((step) => step.toast === said)
   if (!entry) return
-  setState({ undo: state.undo.slice(0, -1) })
+  setState({ undo: state.undo.filter((step) => step !== entry) })
+  if (entry.toast !== undefined) dismissToast(entry.toast)
   if (entry.kind === 'layout') {
     // If the board is exactly as the move left it, restore the earlier arrangement as it was.
     // If anything has changed since (a note written, deleted or recovered), only the moved
@@ -529,10 +553,15 @@ export async function undoLast(): Promise<void> {
     captureBoardPositions()
     setState({ layout: target })
     persistLayout(target)
-    announce(`${entry.label} undone.`)
+  } else if (entry.kind === 'change') {
+    if (!state.notes[entry.noteId]) return
+    entry.back()
   } else {
-    await restoreNote(entry.noteId)
+    return restoreNote(entry.noteId)
   }
+  // Said in one line: what it took back may be outside what he sees.
+  toast(`${entry.label} undone`, { duration: 2500 })
+  announce(`${entry.label} undone.`)
 }
 
 // ---------------------------------------------------------------- note actions on the board
@@ -548,8 +577,8 @@ function applyLayoutResult(result: { layout: BoardLayout; pins: string[]; trashC
 }
 
 function saidTrashed(noteId: string, words: string): void {
-  pushUndo({ kind: 'trash', noteId, label: 'Delete' })
-  toast(words, { action: { label: 'Undo', run: () => void restoreNote(noteId) } })
+  const said = toast(words, { action: { label: 'Undo', run: () => void restoreNote(noteId) } })
+  pushUndo({ kind: 'trash', noteId, label: 'Delete', toast: said })
   announce(`${words}.`)
 }
 
@@ -632,13 +661,21 @@ async function patchNote(noteId: string, patch: { content?: Note['content']; col
 }
 
 export function toggleTask(noteId: string, taskIndex: number, checked: boolean): void {
-  const note = getState().notes[noteId]
-  if (note) void patchNote(noteId, { content: setTaskChecked(note.content, taskIndex, checked) })
+  const tick = (on: boolean): void => {
+    const note = getState().notes[noteId]
+    if (note) void patchNote(noteId, { content: setTaskChecked(note.content, taskIndex, on) })
+  }
+  pushUndo({ kind: 'change', noteId, label: 'Tick', back: () => tick(!checked) })
+  tick(checked)
 }
 
 export function setCollapsed(noteId: string, collapsed: boolean): void {
-  captureBoardPositions()
-  void patchNote(noteId, { collapsed })
+  const fold = (on: boolean): void => {
+    captureBoardPositions()
+    void patchNote(noteId, { collapsed: on })
+  }
+  pushUndo({ kind: 'change', noteId, label: collapsed ? 'Collapse' : 'Expand', back: () => fold(!collapsed) })
+  fold(collapsed)
 }
 
 /**
@@ -652,7 +689,9 @@ export function saveNoteQ(noteId: string, mark: QMark): Promise<boolean> {
 
 /** The q switch flipped from the board (the card's menu). An open note flips it at its top. */
 export function setNoteQ(noteId: string, on: boolean): void {
-  void saveNoteQ(noteId, { on, at: Math.trunc(appNow()) })
+  const flip = (to: boolean): void => void saveNoteQ(noteId, { on: to, at: Math.trunc(appNow()) })
+  pushUndo({ kind: 'change', noteId, label: 'q switch', back: () => flip(!on) })
+  flip(on)
   announce(on ? 'q keeps this note in its logs.' : 'q leaves this note alone.')
 }
 
@@ -673,6 +712,13 @@ async function savePins(next: string[]): Promise<void> {
 export function togglePin(noteId: string): void {
   const pins = getState().pins
   const pinned = pins.includes(noteId)
+  // Taken back to its own place in the list, whatever else was pinned since.
+  const back = (): void => {
+    const without = getState().pins.filter((id) => id !== noteId)
+    if (pinned) without.splice(pins.indexOf(noteId), 0, noteId)
+    void savePins(without)
+  }
+  pushUndo({ kind: 'change', noteId, label: pinned ? 'Unpin' : 'Pin', back })
   void savePins(pinned ? pins.filter((id) => id !== noteId) : [...pins, noteId])
   announce(pinned ? 'Unpinned.' : 'Pinned.')
 }

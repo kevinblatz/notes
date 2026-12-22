@@ -1,6 +1,7 @@
 /**
  * Whether the drawing space is open over the note, and for what: a new drawing for the caret,
- * or an existing drawing reopened from its image controls. The format bar hosts the space;
+ * an existing drawing reopened from its image controls, or any other picture of the note to draw
+ * on, which keeps it and gets a marked copy under it. The format bar hosts the space;
  * the image controls only ask for it here.
  *
  * What is on an open sheet is kept after every stroke (state/drafts.ts), so a crash costs no
@@ -23,6 +24,7 @@ export type DrawingTarget = (
       /** Where the image block was when editing started (it is looked up again on Done). */
       getPos: () => number | undefined
     }
+  | { kind: 'mark'; attachmentId: string; getPos: () => number | undefined }
 ) & {
   /** What was drawn on it before a crash. */
   ops?: DrawOp<Stroke>[]
@@ -47,14 +49,22 @@ interface LeftSheet {
   noteId: string
   /** The drawing being edited; null for a new one. */
   edit: { attachmentId: string; scale: number | null } | null
+  /** The picture being drawn on, by its attachment. */
+  mark?: string
   ops: DrawOp<Stroke>[]
+}
+
+/** The sheet a crash ended on, as it opens again. */
+export function targetOf(left: LeftSheet): DrawingTarget {
+  if (left.edit) return { kind: 'edit', ...left.edit, getPos: () => undefined, ops: left.ops }
+  return left.mark ? { kind: 'mark', attachmentId: left.mark, getPos: () => undefined, ops: left.ops } : { kind: 'new', ops: left.ops }
 }
 
 /** Called after every step on the sheet; nothing drawn (or done with it) forgets it. */
 export function keepSheet(noteId: string, target: DrawingTarget, ops: readonly DrawOp<Stroke>[]): void {
   const edit = target.kind === 'edit' ? { attachmentId: target.attachmentId, scale: target.scale } : null
   // Two decimals of a pixel are all an eye can tell, and half the size.
-  keepDraft(SHEET, ops.length === 0 ? null : JSON.stringify({ noteId, edit, ops }, (_key, value: unknown) => (typeof value === 'number' ? Math.round(value * 100) / 100 : value)))
+  keepDraft(SHEET, ops.length === 0 ? null : JSON.stringify({ noteId, edit, ...(target.kind === 'mark' ? { mark: target.attachmentId } : {}), ops }, (_key, value: unknown) => (typeof value === 'number' ? Math.round(value * 100) / 100 : value)))
 }
 
 export const forgetSheet = (): void => keepDraft(SHEET, null)
@@ -72,7 +82,7 @@ export function leftSheet(): LeftSheet | null {
   try {
     const kept = JSON.parse(draft(SHEET) ?? 'null') as Partial<LeftSheet> | null
     if (!kept || typeof kept.noteId !== 'string' || !Array.isArray(kept.ops) || !kept.ops.every(isOp)) return null
-    return { noteId: kept.noteId, edit: typeof kept.edit?.attachmentId === 'string' ? kept.edit : null, ops: kept.ops }
+    return { noteId: kept.noteId, edit: typeof kept.edit?.attachmentId === 'string' ? kept.edit : null, ...(typeof kept.mark === 'string' ? { mark: kept.mark } : {}), ops: kept.ops }
   } catch {
     return null
   }

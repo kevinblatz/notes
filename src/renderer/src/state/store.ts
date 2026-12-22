@@ -5,6 +5,7 @@
 import { create } from 'zustand'
 import { bindingsFromPreferences, HOTKEY_IDS } from '@shared/hotkeys'
 import type { MoveAnchor } from '@shared/layout'
+import type { Term } from '@shared/search'
 import {
   DEFAULT_PREFERENCES,
   type AppInfo,
@@ -21,6 +22,8 @@ import {
 export interface CaretHint {
   blockIndex: number
   textOffset: number
+  /** Characters from there that Find found: they glow for a moment. */
+  length?: number
 }
 
 /** The note he was in when another opened over it, and where: leaving that one goes back to it. */
@@ -28,6 +31,12 @@ export interface NoteBehind {
   noteId: string
   caret: CaretHint | null
   behind: NoteBehind | null
+}
+
+/** What a paste brought, as the clipboard had it. */
+export interface Pasted {
+  html: string
+  text: string
 }
 
 /** What the Notes tab shows. An open note stays open while another tab is in front. */
@@ -42,6 +51,8 @@ export type View =
       caret: CaretHint | null
       /** Images dropped on the board that should be inserted as soon as the editor is ready. */
       initialFiles: File[]
+      /** Words pasted on the board: the new note starts with them. */
+      pasted?: Pasted
       /** Its earlier versions show as it opens (asked for in the note's menu on the board). */
       versions?: boolean
       behind?: NoteBehind | null
@@ -59,9 +70,13 @@ export interface Toast {
   action?: { label: string; run: () => void }
 }
 
-export type UndoEntry =
+/** `toast`: the message that offered its Undo, which goes when it is taken back. */
+export type UndoEntry = (
   | { kind: 'layout'; before: BoardLayout; after: BoardLayout; noteId: string | null; anchor: MoveAnchor | null; label: string }
   | { kind: 'trash'; noteId: string; label: string }
+  /** A tick, a pin, a fold or the q switch of a card. */
+  | { kind: 'change'; noteId: string; label: string; back: () => void }
+) & { toast?: number }
 
 /** Quick note, the risk calculator or the trade box, open because its hotkey was pressed. */
 export interface CaptureState {
@@ -103,7 +118,8 @@ export interface AppState {
   preview: ImagePreviewState | null
   toasts: Toast[]
   /** Note to scroll to and briefly outline on the board. */
-  spotlight: { noteId: string; token: number } | null
+  /** `find`: what he looked for; when the card does not show it, the note opens there (`behind`: over the one he was in). */
+  spotlight: { noteId: string; token: number; find?: readonly Term[]; behind?: NoteBehind | null } | null
   /** Shown once after a restart that followed an unclean exit. */
   recoveredNotice: boolean
   shortcutNoticeDismissed: boolean

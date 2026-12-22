@@ -218,6 +218,26 @@ const SPELLED_OUT: ReadonlyArray<[string, string]> = [
   ['high volume nodes?', 'HVN']
 ]
 
+/** A spelled out name as he may type it when he looks for it: with a space, a hyphen or nothing between its words. */
+const looseName = (words: string): string => words.replace(/ \??/g, '[ -]*').replace(/'/g, "['’]")
+const LOOSE_NAMES = SPELLED_OUT.map(([words, code]) => ({ code: code.toLowerCase(), source: looseName(words), whole: new RegExp(`(?<![\\p{L}\\p{N}])(?:${looseName(words)})(?![\\p{L}\\p{N}])`, 'iu') }))
+
+/** Other ways to write a trading name, as the source of a pattern: for a code its words ("fvg"), else null. */
+export function namesOfCode(word: string): string | null {
+  const code = word.toLowerCase()
+  const name = LOOSE_NAMES.find((each) => each.code === code || `${each.code}s` === code)
+  return name ? name.source : null
+}
+
+/** The first trading name spelled out in a text, however its words are joined, with its code: "orderblock" -> ob. */
+export function looseTerm(text: string): { from: number; to: number; code: string; source: string } | null {
+  for (const { code, source, whole } of LOOSE_NAMES) {
+    const match = whole.exec(text)
+    if (match) return { from: match.index, to: match.index + match[0].length, code, source }
+  }
+  return null
+}
+
 /** Each name as a pattern: one or more spaces or a hyphen between words, an optional one where written " ?". */
 const namePattern = (words: string): string => words.replace(/ \?/g, '\u0001').replace(/ /g, '[ -]+').replace(/\u0001/g, '[ -]?').replace(/'/g, "['’]")
 const SPELLED_OUT_RE = new RegExp(SPELLED_OUT.map(([words], index) => `(?<t${index}>${namePattern(words)})`).join('|'), 'giu')

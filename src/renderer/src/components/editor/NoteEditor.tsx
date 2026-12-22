@@ -5,17 +5,19 @@
  */
 import type { Editor } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
-import { TextSelection } from '@tiptap/pm/state'
+import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { EditorContent, useEditor } from '@tiptap/react'
-import { ArrowLeft, Plus, Tag, X } from 'lucide-react'
+import { ArrowLeft, Pencil, Plus, Tag, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react'
-import { emptyDoc, extractCaptions, extractPlainText, SUGGESTED_TAGS, sanitizeTags } from '@shared/content'
+import { emptyDoc, extractCaptions, extractPlainText, IMAGE_NODE, SUGGESTED_TAGS, sanitizeTags } from '@shared/content'
+import { drawingScaleAttr } from '@shared/drawing'
 import { qDefault, qMarkOf, type QMark } from '@shared/qSwitch'
 import { collectTags } from '@shared/search'
 import type { NoteVersion, RichDoc, RichNode } from '@shared/types'
 import { api } from '../../lib/api'
 import { overlayDepth, useEscape } from '../../lib/escape'
-import { ACCEPT_ATTRIBUTE, hasFiles, imageFilesFrom } from '../../lib/images'
+import { glow } from '../../lib/glow'
+import { ACCEPT_ATTRIBUTE, hasFiles, imageFilesFrom, picturesToPaste } from '../../lib/images'
 import { useLeaving } from '../../lib/leaving'
 import { sanitizePastedHtml } from '../../lib/pasteSanitizer'
 import { getSpeller, loadSpelling, useSpeller } from '../../lib/spelling'
@@ -25,14 +27,17 @@ import { cleanMessage, NoteSaver, type SaveState } from '../../state/saver'
 import { appNow, getState, useStore, type CaretHint, type View } from '../../state/store'
 import { editEntries, openedFromKeyboard, spellingEntries } from '../editMenu'
 import { NoteStamps } from '../NoteStamps'
+import { copyNotePicture, openNotePictures, pictureEntries, type NotePicture } from '../pictureMenu'
 import { QSwitch } from '../QSwitch'
 import { caretOnLastLine, SpellInput, SpellTextArea } from '../SpellInput'
 import { MenuList, Popover } from '../ui'
 import { autocorrectExtension } from './autocorrect'
-import { useDrawingSession } from './drawingSession'
+import { openDrawing, useDrawingSession } from './drawingSession'
 import { bringBack, versionEntries } from './earlierVersions'
-import { appendLogEntries, buildExtensions, hintAt, insertImageFiles, openable, positionFromHint, syncSelectionFromPage } from './extensions'
+import { appendLogEntries, buildExtensions, hintAt, openable, positionFromHint, syncSelectionFromPage } from './extensions'
 import { FormatBar, SelectionBubble } from './FormatBar'
+import { useKeyboardHome } from './keyboardHome'
+import { pasteImageFiles } from './pasteImages'
 import { followTitleThroughUndo, isOrganizeShortcut, organizeOpenNote, type TitleAccess } from './organizeAction'
 import { spellingExtension, spellKey, wordAtPosition } from './spelling'
 
@@ -44,10 +49,6 @@ interface SpellingTarget {
   to: number
   word: string
   suggestions: string[]
-}
-
-function reportImageErrors(errors: string[]): void {
-  if (errors.length > 0) toast(errors[0]!, { kind: 'error', duration: 8000 })
 }
 
 function SaveStatus({ state, onRetry }: { state: SaveState; onRetry: () => void }) {
@@ -69,7 +70,12 @@ function SaveStatus({ state, onRetry }: { state: SaveState; onRetry: () => void 
   )
 }
 
-function TagRow({ tags, onChange, onSubmit }: { tags: string[]; onChange: (next: string[]) => void; onSubmit: () => void }) {
+/**
+ * The note's tags. The field narrows the known tags as he types, and Enter takes the first of
+ * them; clicked away, what he typed is the tag. `onDone`: the field is closed, and nothing else
+ * has the keyboard.
+ */
+function TagRow({ tags, onChange, onSubmit, onDone }: { tags: string[]; onChange: (next: string[]) => void; onSubmit: () => void; onDone: () => void }) {
   const [adding, setAdding] = useState(false)
   const [value, setValue] = useState('')
   const notes = useStore((s) => s.notes)
@@ -77,8 +83,10 @@ function TagRow({ tags, onChange, onSubmit }: { tags: string[]; onChange: (next:
     const known = [...SUGGESTED_TAGS, ...collectTags(Object.values(notes))]
     const taken = new Set(tags.map((t) => t.toLowerCase()))
     const seen = new Set<string>()
-    return known.filter((t) => !taken.has(t.toLowerCase()) && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase())).slice(0, 8)
+    return known.filter((t) => !taken.has(t.toLowerCase()) && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase()))
   }, [notes, tags])
+  const typed = value.replace(/^#+\s*/, '').trim().toLowerCase()
+  const matches = typed ? suggestions.filter((t) => t.toLowerCase().startsWith(typed)) : suggestions
   // Esc gives a half typed tag up, as it does a half typed figure; every other way out keeps it.
   useEscape(adding, () => {
     setAdding(false)
@@ -89,6 +97,13 @@ function TagRow({ tags, onChange, onSubmit }: { tags: string[]; onChange: (next:
     if (next.length !== tags.length) onChange(next)
     setValue('')
   }
+  /** Enter: the first known tag that starts as typed, else the words themselves. */
+  const take = (): void => add((typed && (matches.find((t) => t.toLowerCase() === typed) ?? matches[0])) || value)
+  const wasAdding = useRef(false)
+  useLayoutEffect(() => {
+    if (wasAdding.current && !adding && document.activeElement === document.body) onDone()
+    wasAdding.current = adding
+  })
   const field = useRef<HTMLInputElement>(null)
   const leaving = useLeaving(field, () => {
     if (value.trim()) add(value)
@@ -99,7 +114,7 @@ function TagRow({ tags, onChange, onSubmit }: { tags: string[]; onChange: (next:
       {tags.map((tag) => (
         <span key={tag} className="tag-chip">
           {tag}
-          <button type="button" aria-label={`Remove tag ${tag}`} onClick={() => onChange(tags.filter((t) => t !== tag))}>
+          <button type="button" aria-label={`Remove tag ${tag}`} onMouseDown={(event) => event.preventDefault()} onClick={() => onChange(tags.filter((t) => t !== tag))}>
             <X size={12} />
           </button>
         </span>
@@ -121,17 +136,26 @@ function TagRow({ tags, onChange, onSubmit }: { tags: string[]; onChange: (next:
               if (event.key !== 'Enter') return
               event.preventDefault()
               if (event.ctrlKey || event.metaKey) {
-                // Ctrl+Enter keeps whatever was typed as a tag and logs the note.
-                if (value.trim()) add(value)
+                // Ctrl+Enter keeps the tag as Enter does and logs the note.
+                if (value.trim()) take()
                 setAdding(false)
                 onSubmit()
-              } else if (value.trim()) add(value)
+              } else if (value.trim()) take()
               else setAdding(false)
             }}
             {...leaving}
           />
-          {suggestions.map((tag) => (
-            <button key={tag} type="button" className="tag-suggestion" onMouseDown={(event) => event.preventDefault()} onClick={() => add(tag)}>
+          {matches.slice(0, 8).map((tag, index) => (
+            <button
+              key={tag}
+              type="button"
+              className={`tag-suggestion${typed && index === 0 ? ' is-next' : ''}`}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                add(tag)
+                setAdding(false)
+              }}
+            >
               {tag}
             </button>
           ))}
@@ -183,7 +207,7 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
   const [tags, setTags] = useState<string[]>(initial?.tags ?? [])
   const [saveState, setSaveState] = useState<SaveState>({ kind: 'idle' })
   const [dropActive, setDropActive] = useState(false)
-  const [menu, setMenu] = useState<{ x: number; y: number; keyboard: boolean; spelling: SpellingTarget | null } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; keyboard: boolean; spelling: SpellingTarget | null; picture?: { pos: number; attrs: NotePicture } } | null>(null)
   /** The list of earlier versions, where the menu that led to it was; `list` null while it is read. */
   const [versions, setVersions] = useState<{ x: number; y: number; list: NoteVersion[] | null } | null>(null)
   // The q switch: his own setting (as stored, or as he just flipped it), and the start of the
@@ -234,13 +258,11 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
       transformPastedHTML: sanitizePastedHtml,
       handlePaste: (_view, event) => {
         // Read the clipboard only now, at the moment of pasting.
-        const files = imageFilesFrom(event.clipboardData)
-        const text = event.clipboardData?.getData('text/plain').trim() ?? ''
-        // Office apps put a picture of the text on the clipboard as well; prefer the text then.
-        if (files.length === 0 || text.length > 0) return false
+        const files = picturesToPaste(event.clipboardData)
+        if (files.length === 0) return false
         event.preventDefault()
         const current = editorRef.current
-        if (current) void insertImageFiles(current, files).then(reportImageErrors)
+        if (current) pasteImageFiles(current, files)
         return true
       },
       handleDrop: (pmView, event, _slice, moved) => {
@@ -250,8 +272,18 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
         event.preventDefault()
         const position = pmView.posAtCoords({ left: event.clientX, top: event.clientY })?.pos
         const current = editorRef.current
-        if (current) void insertImageFiles(current, files, position).then(reportImageErrors)
+        if (current) pasteImageFiles(current, files, position)
         return true
+      },
+      handleDOMEvents: {
+        // A picture copied is the picture, for any app; pasted in a note again it is as it was here.
+        copy: (pmView, event) => {
+          const { selection } = pmView.state
+          if (!(selection instanceof NodeSelection) || selection.node.type.name !== IMAGE_NODE) return false
+          event.preventDefault()
+          void copyNotePicture(selection.node.attrs as NotePicture, true)
+          return true
+        }
       },
       handleClick: (pmView, pos, event) => {
         if (!(event.ctrlKey || event.metaKey)) return false
@@ -263,6 +295,7 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
     },
     onUpdate: ({ editor: current }) => {
       saverRef.current?.touch()
+      tagsBefore.current = null
       setHead(headText(current))
     }
   })
@@ -398,11 +431,26 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
     editor.commands.focus(hinted ?? (view.isNew ? 'start' : 'end'), { scrollIntoView: true })
     // The command above moves keyboard focus on the next frame; do it now as well.
     editor.view.focus()
+    if (view.caret?.length !== undefined && hinted !== null) {
+      // What Find found: in the middle of the window, and it glows for a moment.
+      const { node, offset } = editor.view.domAtPos(hinted)
+      const line = node instanceof HTMLElement ? ((node.childNodes[offset] as HTMLElement | undefined) ?? node) : node.parentElement
+      requestAnimationFrame(() => line?.scrollIntoView?.({ block: 'center' }))
+      const range = document.createRange()
+      range.setStart(node, offset)
+      const end = editor.view.domAtPos(hinted + view.caret.length, -1)
+      range.setEnd(end.node, end.offset)
+      if (view.caret.length > 0) glow(range)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, hidden, view.caret])
 
   useEffect(() => {
-    if (view.initialFiles.length > 0) void insertImageFiles(editor, view.initialFiles).then(reportImageErrors)
+    if (view.initialFiles.length > 0) pasteImageFiles(editor, view.initialFiles)
+    if (view.pasted) {
+      if (view.pasted.html) editor.view.pasteHTML(view.pasted.html)
+      else editor.view.pasteText(view.pasted.text)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor])
 
@@ -442,6 +490,32 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
 
   const changed = (): void => saverRef.current?.touch()
 
+  /** The tags before the last change to them, while nothing was written since: Ctrl+Z brings them back. */
+  const tagsBefore = useRef<string[] | null>(null)
+  const putTags = (next: string[]): void => {
+    setTags(next)
+    tagsRef.current = next
+    changed()
+  }
+  const undoTags = useRef<() => boolean>(() => false)
+  undoTags.current = () => {
+    const before = tagsBefore.current
+    if (hiddenNow.current || before === null || overlayDepth() > 1 || document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement) return false
+    tagsBefore.current = null
+    putTags(before)
+    return true
+  }
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'z' || !undoTags.current()) return
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [])
+  useKeyboardHome(editor, () => hiddenNow.current || overlayDepth() > 1 || useDrawingSession.getState().target !== null || getState().capture !== null)
+
   // On or off as every q reader sees this note: his setting, else the default for its heading
   // (the title as typed, or with none the first line) and for a session log.
   const qOn = qMark?.on ?? qDefault({ title: title.trim() || null, plainText: head, extra: initial?.extra ?? NO_EXTRA })
@@ -476,7 +550,7 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
     if (files.length === 0) return
     event.preventDefault()
     // Dropped beside the text rather than into it: add at the end of the note.
-    void insertImageFiles(editor, files, editor.state.doc.content.size).then(reportImageErrors)
+    pasteImageFiles(editor, files, editor.state.doc.content.size)
   }
 
   /** The misspelled word at a position in the note text, if spelling is on. */
@@ -486,6 +560,19 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
     const word = wordAtPosition(editor.state, pos, checker)
     if (!word?.misspelled) return null
     return { from: word.from, to: word.to, word: word.word, suggestions: checker.suggest(word.word, word.context) }
+  }
+
+  /** The picture of the note an element belongs to. */
+  const pictureAt = (element: HTMLElement): { pos: number; attrs: NotePicture } | null => {
+    const shown = element.closest('.image-node')
+    let found: { pos: number; attrs: NotePicture } | null = null
+    if (shown) {
+      editor.state.doc.descendants((node, pos) => {
+        if (node.type.name === IMAGE_NODE && editor.view.nodeDOM(pos)?.contains(shown)) found = { pos, attrs: node.attrs as NotePicture }
+        return found === null
+      })
+    }
+    return found
   }
 
   const onContextMenu = (event: ReactMouseEvent): void => {
@@ -509,6 +596,11 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
       }
       const at = editor.view.coordsAtPos(head)
       setMenu({ x: at.left, y: at.bottom, keyboard: true, spelling: spellingTargetAt(head) })
+      return
+    }
+    const picture = pictureAt(target)
+    if (picture) {
+      setMenu({ x: event.clientX, y: event.clientY, keyboard: false, spelling: null, picture })
       return
     }
     const at = editor.view.posAtCoords({ left: event.clientX, top: event.clientY })
@@ -536,6 +628,7 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
     refocusText()
   }
   const spelling = menu?.spelling ?? null
+  const picture = menu?.picture ?? null
 
   return (
     <section
@@ -600,6 +693,13 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
               titleRef.current = event.target.value
               changed()
             }}
+            onPaste={(event) => {
+              // A picture goes to the top of the text, right under the title; words go in the title.
+              const files = picturesToPaste(event.clipboardData)
+              if (files.length === 0) return
+              event.preventDefault()
+              pasteImageFiles(editor, files, 0)
+            }}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return
               // Enter, or the down arrow on the title's last line, goes on into the note text.
@@ -619,10 +719,10 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
           <TagRow
             onSubmit={() => void leaveNote()}
             tags={tags}
+            onDone={refocusText}
             onChange={(next) => {
-              setTags(next)
-              tagsRef.current = next
-              changed()
+              tagsBefore.current = tagsRef.current
+              putTags(next)
             }}
           />
           {/* Under the text and the tags, so a stamp that changes while he types moves nothing he is reading. */}
@@ -649,7 +749,7 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
         onChange={(event) => {
           const files = Array.from(event.target.files ?? [])
           event.target.value = ''
-          if (files.length > 0) void insertImageFiles(editor, files).then(reportImageErrors)
+          if (files.length > 0) pasteImageFiles(editor, files)
         }}
       />
 
@@ -659,8 +759,24 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
           onDone={closeMenu}
           keepFocus={!menu?.keyboard}
           entries={[
+            ...(picture
+              ? [
+                  ...pictureEntries(picture.attrs, () => openNotePictures(editor.getJSON() as RichDoc, picture.attrs.attachmentId, picture.attrs.caption)),
+                  ...(drawingScaleAttr(picture.attrs.drawing) === null ? [{ label: 'Draw on this', icon: <Pencil size={15} />, onSelect: () => openDrawing({ kind: 'mark', attachmentId: picture.attrs.attachmentId, getPos: () => picture.pos }) }] : []),
+                  { kind: 'separator' as const }
+                ]
+              : []),
             ...spellingEntries(spelling, (replacement) => spelling && replaceWord(spelling, replacement)),
-            ...editEntries(hasSelection, refocusText),
+            ...(picture
+              ? // Cut is for the picture he clicked on; it has a Copy of its own above.
+                editEntries(true, refocusText)
+                  .filter((entry) => !('label' in entry) || entry.label !== 'Copy')
+                  .map((entry) =>
+                    'onSelect' in entry && entry.label === 'Cut'
+                      ? { ...entry, onSelect: () => (editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, picture.pos))), entry.onSelect()) }
+                      : entry
+                  )
+              : editEntries(hasSelection, refocusText)),
             { kind: 'separator' },
             // The journal's code is fetched only when this is first used; the note is written and closed first.
             { label: 'Log as a trade', onSelect: () => void import('../../trades/links/noteToTrade').then((module) => module.logNoteAsTrade(view.noteId)) },

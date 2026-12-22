@@ -137,6 +137,10 @@
   opacity: 0;
 }
 
+.draw-under {
+  position: absolute;
+  max-width: none;
+}
 .draw-canvas {
   position: absolute;
   inset: 0;

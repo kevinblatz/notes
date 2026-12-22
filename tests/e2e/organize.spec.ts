@@ -501,7 +501,7 @@ test('find: empty query lists pinned and recent notes; titles, text, captions an
   await pinFromHover(page, 'Zanzibar plan')
   await parkPointer(page)
 
-  // Ctrl+K from the board. Empty query: pinned, then recently edited (newest first).
+  // Ctrl+K from the board. Empty query: pinned, then the others, last edited first.
   await page.keyboard.press('Control+k')
   const pal = palette(page)
   await expect(pal).toBeVisible()
@@ -511,7 +511,7 @@ test('find: empty query lists pinned and recent notes; titles, text, captions an
   await expect(pal.locator('.palette-heading')).toHaveText(['Pinned', 'Recently edited'])
   const sections = pal.locator('.palette-section')
   await expect(sections.nth(0).locator('.result-label')).toHaveText(['Zanzibar plan'])
-  await expect(sections.nth(1).locator('.result-label')).toHaveText(['Xylophone appears only in this note', 'Risk checklist', 'Chart study', 'Opening range', 'Zanzibar plan'])
+  await expect(sections.nth(1).locator('.result-label')).toHaveText(['Xylophone appears only in this note', 'Risk checklist', 'Chart study', 'Opening range'])
 
   // Typing filters as you go.
   await page.keyboard.type('k')
@@ -557,7 +557,7 @@ test('find: empty query lists pinned and recent notes; titles, text, captions an
   await expect(notes(page)).toHaveCount(4)
   await parkPointer(page)
   await page.keyboard.press('Control+k')
-  await expect(sections.nth(1).locator('.result-label')).toHaveText(['Risk checklist', 'Chart study', 'Opening range', 'Zanzibar plan'])
+  await expect(sections.nth(1).locator('.result-label')).toHaveText(['Risk checklist', 'Chart study', 'Opening range'])
   await typeQuery(page, 'xylophone')
   await expect(results(page)).toHaveCount(0)
   const empty = pal.locator('.palette-empty')
@@ -798,12 +798,15 @@ test('tags: add by typing and from the suggested labels, remove, see them on the
   await expect(newTag).toBeFocused()
   await expect(newTag).toHaveValue('')
 
-  // Click a suggested label.
+  // Click a suggested label: that is the tag he wanted, and the note has the keyboard again.
   await tagRow.getByRole('button', { name: 'Rules', exact: true }).click()
   await expect(chips).toHaveText(['Breakouts', 'Rules'])
-  await expect(suggestions).toHaveText(['Setups', 'Journal'])
+  await expect(newTag).toHaveCount(0)
+  await expect(editorBody(page)).toBeFocused()
 
   // Add one by mistake and take it off again.
+  await tagRow.getByRole('button', { name: 'Tag', exact: true }).click()
+  await expect(suggestions).toHaveText(['Setups', 'Journal'])
   await page.keyboard.type('Mistake')
   await page.keyboard.press('Enter')
   await expect(chips).toHaveText(['Breakouts', 'Rules', 'Mistake'])

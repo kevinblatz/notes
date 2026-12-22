@@ -208,6 +208,12 @@ function dayOf(text: string, today: string): { part: DayPart | null; rest: strin
   return { part, rest }
 }
 
+/** The one day a text names ("monday", "12/21", "dec 21"), the words that name it, and the text without them. Null for none, or more than one. */
+export function dayNamed(text: string, now: number): { day: string; words: string; rest: string } | null {
+  const named = dayOf(text.toLowerCase(), onClock(now, CT).day)
+  return 'problem' in named || !named.part ? null : { day: named.part.day, words: named.part.words, rest: named.rest }
+}
+
 // ---------------------------------------------------------------- the clock he asks on
 
 const CHICAGO_WORDS = /\b(?:ct|cst|cdt|central(?: time)?|chicago(?: time)?)\b/

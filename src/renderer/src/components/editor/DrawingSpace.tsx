@@ -1,7 +1,8 @@
 /**
  * The drawing space: a blank sheet over the whole window below the title bar (an overlay in
  * this same window, never a new one). Draw anything at any size; Done crops the drawing to
- * what was drawn and puts it in the note the way a pasted screenshot goes in.
+ * what was drawn and puts it in the note the way a pasted screenshot goes in. A picture of the
+ * note can lie under the sheet (`mark`): then a copy of it with the ink on it goes in under it.
  *
  * Pointer input never goes through React: samples are collected from coalesced pointer
  * events and painted in one animation frame per screen refresh, only while a stroke is being
@@ -26,9 +27,11 @@ import {
   ERASER_SIZES,
   eraseSegment,
   exportDrawing,
+  exportMarked,
   hasVisibleInk,
   lightness,
   loadDrawing,
+  loadPicture,
   paintScene,
   paintStroke,
   penPath,
@@ -42,7 +45,7 @@ import {
 } from './drawingInk'
 import { closeDrawing, forgetSheet, keepSheet, type DrawingTarget } from './drawingSession'
 import { BRUSH_SIZES } from './drawingStroke'
-import { insertDrawingNode, removeDrawingNode, replaceDrawingNode } from './extensions'
+import { insertDrawingNode, insertMarkedNode, removeDrawingNode, replaceDrawingNode } from './extensions'
 
 /** Kept clear for the toolbar when an edited drawing is placed on the sheet. */
 const TOOLBAR_RESERVE = 64
@@ -101,7 +104,9 @@ export function DrawingSpace({ editor, noteId, target }: { editor: Editor; noteI
   const [status, setStatus] = useState<Status>({ canUndo: false, canRedo: false, hasInk: false })
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [loading, setLoading] = useState(target.kind === 'edit')
+  const [loading, setLoading] = useState(target.kind !== 'new')
+  /** The picture under the sheet: the eraser and Clear take ink away, never it. */
+  const [under, setUnder] = useState<(BaseLayer & { scale: number }) | null>(null)
   // The sheet starts just under the title bar, which stays usable (move, minimize, hide).
   const [top] = useState(() => Math.max(0, Math.round(document.querySelector('.titlebar')?.getBoundingClientRect().bottom ?? 0)))
 
@@ -232,6 +237,38 @@ export function DrawingSpace({ editor, noteId, target }: { editor: Editor; noteI
   }, [scene, redrawInk, paintActive])
 
   // ------------------------------------------------------------ the picture an edit starts from
+
+  useEffect(() => {
+    if (target.kind !== 'mark') return
+    let cancelled = false
+    loadPicture(target.attachmentId).then(
+      (loaded) => {
+        if (cancelled) return
+        const s = surface.current
+        const width = s?.cssWidth ?? window.innerWidth
+        const height = (s?.cssHeight ?? window.innerHeight) - TOOLBAR_RESERVE
+        // All of it on the sheet, at its own size when that fits.
+        const shown = Math.min(1 / (s?.scale ?? window.devicePixelRatio ?? 1), width / loaded.width, height / loaded.height)
+        const at = placeCentered(loaded.width * shown, loaded.height * shown, width, height)
+        setUnder({ image: loaded.image, x: Math.round(at.x), y: Math.round(at.y), width: loaded.width * shown, height: loaded.height * shown, scale: 1 / shown })
+        if (loaded.dark !== lightness(themeInks(theme).sheet) < 0.5) setOwnTheme(loaded.dark ? 'charcoal' : 'paper')
+        setLoading(false)
+      },
+      () => {
+        if (cancelled) return
+        // Brought back after a crash, and the picture is gone: what was drawn on it is a drawing of its own.
+        if (scene.ops.length > 0) return setLoading(false)
+        toast('This picture could not be opened to draw on.', { kind: 'error', duration: 8000 })
+        editor.view.focus()
+        closeDrawing()
+      }
+    )
+    return () => {
+      cancelled = true
+    }
+    // The target never changes while the space is open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     if (target.kind !== 'edit') return
@@ -410,7 +447,9 @@ export function DrawingSpace({ editor, noteId, target }: { editor: Editor; noteI
     setBusy(true)
     blocked.current = true
     try {
-      const exported = await exportDrawing(scene.base, scene.ops, surface.current?.scale ?? window.devicePixelRatio ?? 1, inksRef.current)
+      const exported = under
+        ? await exportMarked(under, under.scale, scene.ops, inksRef.current)
+        : await exportDrawing(scene.base, scene.ops, surface.current?.scale ?? window.devicePixelRatio ?? 1, inksRef.current)
       if (!exported) {
         // Nothing left on the sheet. An edited drawing that was wiped leaves the note (Ctrl+Z there brings it back).
         if (target.kind === 'edit') removeDrawingNode(editor, target.attachmentId, target.getPos())
@@ -418,9 +457,14 @@ export function DrawingSpace({ editor, noteId, target }: { editor: Editor; noteI
         return true
       }
       // Exactly the path a pasted screenshot takes: a managed attachment with its own preview.
-      const file = new File([exported.bytes], 'Drawing.png', { type: 'image/png' })
+      const file = new File([exported.bytes], under ? 'Marked chart.png' : 'Drawing.png', { type: 'image/png' })
       const { attachment, width, height } = await importImageFile(file)
       if (editor.isDestroyed) return false
+      if (target.kind === 'mark' && under) {
+        insertMarkedNode(editor, target.attachmentId, target.getPos(), { attachmentId: attachment.id, naturalWidth: width, naturalHeight: height })
+        leave()
+        return true
+      }
       const attrs = { attachmentId: attachment.id, naturalWidth: width, naturalHeight: height, drawing: Math.round(exported.scale * 100) / 100 }
       const replaced = target.kind === 'edit' && replaceDrawingNode(editor, target.attachmentId, target.getPos(), attrs)
       if (!replaced) {
@@ -558,7 +602,7 @@ export function DrawingSpace({ editor, noteId, target }: { editor: Editor; noteI
     setColor(next)
     setTool('pen')
   }
-  const empty = !status.hasInk && !loading
+  const empty = !status.hasInk && !loading && !under
 
   return createPortal(
     <div
@@ -575,6 +619,7 @@ export function DrawingSpace({ editor, noteId, target }: { editor: Editor; noteI
       data-mode={target.kind}
       data-sheet-theme={ownTheme ?? theme}
     >
+      {under ? <img className="draw-under" src={(under.image as HTMLImageElement).src} alt="" draggable={false} style={{ left: under.x, top: under.y, width: under.width, height: under.height }} /> : null}
       <canvas ref={inkRef} className="draw-canvas" data-testid="drawing-ink" aria-hidden="true" />
       <canvas ref={liveRef} className="draw-canvas draw-input" style={{ cursor }} role="img" aria-label="Drawing sheet. Draw with the mouse or a pen." data-testid="drawing-canvas" />
       {empty ? (

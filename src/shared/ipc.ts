@@ -52,6 +52,10 @@ export const IPC = {
   /** The text of one of them, by the id the listing gave. */
   readImportFile: 'tn:import:read',
   openExternal: 'tn:open-external',
+  /** Put a stored picture on the clipboard. The window names it by its id. */
+  copyPicture: 'tn:picture:copy',
+  /** Save a stored picture, as it was added, to the place he picks in a save dialog. */
+  savePicture: 'tn:picture:save',
   /** The Bias view's market snapshot. */
   bias: 'tn:bias',
   /** Put a TradingView indicator's code on the clipboard. The window names which of the two; the code is the app's own. */

@@ -2,9 +2,10 @@
  * Every request the window can make of the main process. Each handler checks that the
  * request really comes from the app's own page and validates its arguments before use.
  */
-import { join } from 'node:path'
+import { copyFile, readFile } from 'node:fs/promises'
+import { extname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { app, clipboard, dialog, ipcMain, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
+import { app, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
 import { isValidAccelerator } from '@shared/accelerator'
 import { readText } from '@shared/bias/read'
@@ -42,7 +43,7 @@ import type { HotkeyController } from './hotkeys'
 import type { installTradeVideos } from './qTradeVideo'
 import { ImportFiles } from './importFiles'
 import type { ShortcutManager } from './shortcut'
-import { MAX_IMAGE_BYTES, MAX_PREVIEW_BYTES } from './store/attachments'
+import { MAX_IMAGE_BYTES, MAX_PREVIEW_BYTES, sniffImage } from './store/attachments'
 import { BACKUP_EXTENSION, BackupReader, exportBackup, importBackup, summarize, timestampForFile } from './store/backup'
 import { isHeldElsewhere, SCHEMA_VERSION } from './store/db'
 import { DRAFT_KEY, MAX_DRAFT, type Library } from './store/library'
@@ -117,6 +118,8 @@ const zEntryRef = z.object({ id: zId })
 const zDraft = z.object({ key: z.string().regex(DRAFT_KEY), text: z.string().max(MAX_DRAFT).nullable() })
 const zTrashEntry = z.object({ id: zId, undone: z.boolean().optional() })
 const zSaveConfig = z.object({ config: zSizedObject<Record<string, unknown>>(MAX_CONFIG_JSON) })
+const zCopyPicture = z.object({ id: zId, png: z.union([z.instanceof(ArrayBuffer), z.instanceof(Uint8Array)]).optional() })
+const zSavePicture = z.object({ id: zId, suggestedName: z.string().max(4000) })
 const zCsvExport = z.object({ text: z.string().max(MAX_TEXT_FILE_BYTES), suggestedName: z.string().max(200) })
 
 function toBytes(value: ArrayBuffer | ArrayBufferView): Uint8Array {
@@ -563,6 +566,51 @@ export function registerIpc(context: IpcContext): void {
     return { path: chosen.filePath }
   })
 
+  /** A picture he keeps, by its id; the files are found by its row, never by a name the window gives. */
+  const picture = (id: string): { path: string; mime: string; createdAt: number } => {
+    const row = library.getAttachment(id)
+    if (!row || !library.attachments.hasOriginal(row)) throw new Error('The picture’s file is missing.')
+    return { path: library.attachments.originalPath(row), mime: row.mime, createdAt: row.createdAt }
+  }
+
+  handle(IPC.copyPicture, async (payload) => {
+    const { id, png } = zCopyPicture.parse(payload)
+    const stored = picture(id)
+    let bytes: Uint8Array
+    if (png) {
+      bytes = toBytes(png)
+      if (bytes.byteLength > MAX_IMAGE_BYTES || sniffImage(bytes)?.mime !== 'image/png') throw new Error('That is not a picture.')
+    } else if (stored.mime === 'image/png') bytes = await readFile(stored.path)
+    else {
+      const read = nativeImage.createFromPath(stored.path)
+      if (read.isEmpty()) return false
+      bytes = read.toPNG()
+    }
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(bytes)], { type: 'image/png' }) })])
+    return true
+  })
+
+  handle(IPC.savePicture, async (payload) => {
+    const { id, suggestedName } = zSavePicture.parse(payload)
+    const stored = picture(id)
+    const win = windows.window
+    if (!win) throw new Error('The notes window is not available.')
+    const kind = extname(stored.path).slice(1)
+    const chosen = await dialog.showSaveDialog(win, {
+      title: 'Save picture as',
+      defaultPath: join(app.getPath('pictures'), safeFileName(suggestedName.slice(0, 80), kind, `Chart ${timestampForFile(stored.createdAt)}`)),
+      filters: [{ name: 'Picture', extensions: [kind] }]
+    })
+    if (chosen.canceled || !chosen.filePath) return { canceled: true }
+    try {
+      await copyFile(stored.path, chosen.filePath)
+    } catch (error) {
+      throw new Error(`The file could not be written: ${plainError(error)}`)
+    }
+    revealable.add(chosen.filePath)
+    return { path: chosen.filePath }
+  })
+
   handle(IPC.openExternal, async (payload) => {
     const url = openableUrl(payload)
     if (url === null) return false
@@ -592,7 +640,7 @@ export function registerIpc(context: IpcContext): void {
   handle(IPC.showInFolder, (payload) => {
     const target = z.string().max(4000).parse(payload)
     // Only files this app itself wrote during this run can be revealed: the exported backup,
-    // the automatic safety copies and the journal's CSV export. The window cannot make Explorer open any other path.
+    // the automatic safety copies, the journal's CSV export and a picture he saved. The window cannot make Explorer open any other path.
     if (revealable.has(target)) shell.showItemInFolder(target)
   })
 

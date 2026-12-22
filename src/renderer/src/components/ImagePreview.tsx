@@ -3,18 +3,20 @@
  * at the pointer, drag moves, double click goes close, + − 0 1 and the arrow keys). An overlay
  * inside the notes window, closed with Esc.
  *
- * A note opens one picture (`openImagePreview`). A trade's page opens a list of them
+ * One picture opens alone (`openImagePreview`). A trade's page opens a list of them
  * (`openImageList`): then ← and → step through the list while the picture fits (zoomed in, the
  * arrows move it), the bar says "2 of 5", and closing gives the keyboard back to where it was.
- * The list lives only while one of its pictures shows.
+ * The list lives only while one of its pictures shows. A note with several pictures opens them
+ * as such a list too (pictureMenu.tsx). Any picture can be copied (Ctrl+C) or saved from the bar.
  */
-import { ChevronLeft, ChevronRight, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Copy, ImageDown, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
 import { useEscape } from '../lib/escape'
 import { closeImagePreview, openImagePreview } from '../state/actions'
 import { useStore, type ImagePreviewState } from '../state/store'
 import { Stage, StagePicture } from '../trades/ui/Stage'
+import { copyNotePicture, savePictureAs, type NotePicture } from './pictureMenu'
 import { IconButton, useFocusTrap } from './ui'
 
 interface PreviewList {
@@ -73,6 +75,20 @@ export function ImagePreview() {
     if (done.returnTo?.isConnected) done.returnTo.focus({ preventScroll: true })
   }, [preview])
 
+  const picture = useRef<NotePicture | null>(null)
+  picture.current = preview && ((list?.items[list.index] as NotePicture | undefined) ?? { ...preview })
+  // Ctrl+C wherever the keyboard is in the viewer: the picture is all there is to copy.
+  useEffect(() => {
+    if (!preview) return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'c' || !picture.current) return
+      event.preventDefault()
+      void copyNotePicture(picture.current)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [preview])
+
   if (!preview) return null
 
   const size = sized && sized.id === preview.attachmentId ? { width: sized.width, height: sized.height } : null
@@ -109,6 +125,8 @@ export function ImagePreview() {
         <span className="preview-caption" title={preview.caption || undefined} data-testid="preview-caption">
           {preview.caption}
         </span>
+        <IconButton label="Copy picture" hint="Ctrl+C" onClick={() => picture.current && void copyNotePicture(picture.current)}><Copy size={15} /></IconButton>
+        <IconButton label="Save picture as" onClick={() => picture.current && void savePictureAs(picture.current)}><ImageDown size={16} /></IconButton>
         <IconButton label="Close preview" hint="Esc" onClick={closeImagePreview}><X size={16} /></IconButton>
       </div>
       <Stage
