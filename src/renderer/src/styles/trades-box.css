@@ -371,21 +371,6 @@
   align-self: flex-end;
   margin-top: 2px;
 }
-.fact-date {
-  height: 30px;
-  padding: 0 8px;
-  background: var(--sheet);
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  outline: 0;
-  color-scheme: dark;
-}
-[data-theme='paper'] .fact-date {
-  color-scheme: light;
-}
-.fact-date:focus {
-  border-color: var(--accent);
-}
 
 /* ------------------------------------------------------------------ narrow windows */
 

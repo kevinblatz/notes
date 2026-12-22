@@ -4,6 +4,7 @@
  *
  *   The list leads with his most used (the first `lead`, by `used`), then the rest in the order given.
  *   Typing narrows it (type-ahead over names and hints); ↑ ↓ move, Enter takes, Esc closes.
+ *   The keyboard stays in the search box, also after a click on a row: he can type on.
  *   single (default)   taking a row sets it and closes; taking the row already set clears it
  *   multi              rows toggle and the list stays open
  *   onAdd              a last row "Add “…”" when what he typed is in the list under no name
@@ -12,7 +13,7 @@
  * The caller owns the anchor, `open` and the selection; nothing is stored here.
  */
 import { Check, Plus, Settings2 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { Popover } from '../../components/ui'
 
 export interface PickerOption {
@@ -49,6 +50,9 @@ export function orderOptions(options: readonly PickerOption[], lead: number): Pi
   const leading = new Set(most.map((option) => option.id))
   return [...most, ...options.filter((option) => !leading.has(option.id))]
 }
+
+/** A press on a row leaves the keyboard where it is. */
+const keepKeyboard = (event: ReactMouseEvent): void => event.preventDefault()
 
 type Row = { kind: 'option'; option: PickerOption } | { kind: 'add'; name: string } | { kind: 'edit' }
 
@@ -145,6 +149,7 @@ export function Picker({ anchor, open, onClose, label, options, selected, multi 
                 tabIndex={-1}
                 className={`picker-row${isActive ? ' is-active' : ''}`}
                 data-active={isActive}
+                onMouseDown={keepKeyboard}
                 onMouseMove={() => setActive(at)}
                 onClick={() => take(row)}
               >
@@ -161,6 +166,7 @@ export function Picker({ anchor, open, onClose, label, options, selected, multi 
               tabIndex={-1}
               className={`picker-row is-action${isActive ? ' is-active' : ''}`}
               data-active={isActive}
+              onMouseDown={keepKeyboard}
               onMouseMove={() => setActive(at)}
               onClick={() => take(row)}
             >

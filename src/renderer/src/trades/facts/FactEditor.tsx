@@ -11,18 +11,17 @@
 import { useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { INSTRUMENT_KEYS, INSTRUMENTS, type InstrumentKey } from '@shared/risk'
 import { setByHand, type HandField, type HandValues } from '@shared/trades/reader/apply'
-import { TIMEFRAMES, type EntryData, type JournalConfig, type ListItem, type Phase, type ScalarField, type Timeframe } from '@shared/trades/types'
+import { TIMEFRAMES, type EntryData, type JournalConfig, type ListItem, type Phase, type Timeframe } from '@shared/trades/types'
 import { MenuList, Popover, type MenuEntry } from '../../components/ui'
 import { useEscape } from '../../lib/escape'
 import { useLeaving } from '../../lib/leaving'
 import { openSetup, saveConfig, updateEntry } from '../actions'
 import { distance, points, r as rText } from '../format'
-import { allEntries, todayOf, useConfig, useEntry } from '../select'
+import { allEntries, useConfig, useEntry } from '../select'
 import { setKindByHand, tookIt } from '../box/reading'
 import { getTrades } from '../store'
 import { ClockField, MoneyField, PriceField, WholeField } from '../ui/fields'
 import { Picker, type PickerOption } from '../ui/Picker'
-import { DayMenu } from './DayMenu'
 import { listIdFor, parsePoints, parseR, type FieldId } from './model'
 
 export interface FactEditorProps {
@@ -34,20 +33,17 @@ export interface FactEditorProps {
   onClose: () => void
 }
 
-/** True when a single value is already this one and already his own: setting it again would change nothing. */
-function alreadySet(data: EntryData, field: HandField, value: unknown): boolean {
-  if (value !== null && typeof value === 'object') return false
-  if (!(field in data)) return false
-  return (data as unknown as Record<string, unknown>)[field] === value && data.origins[field as ScalarField] === undefined
-}
-
 /**
- * Set a value by hand, as one step Ctrl+Z takes back. A value that is already there by hand is
- * left alone (a field commits on Enter and again as it loses the keyboard: that is one change,
- * and one undo step).
+ * Set a value by hand, as one step Ctrl+Z takes back. When that changes nothing the entry is left
+ * alone: a field commits on Enter and again as it loses the keyboard, and that is one change and
+ * one undo step, also for a value of two numbers (a run's trades, its window).
  */
 export function changeByHand<F extends HandField>(entryId: string, field: F, value: HandValues[F], what: string): void {
-  void updateEntry(entryId, (data) => (alreadySet(data, field, value) ? data : setByHand(data, field, value, getTrades().config)), { undoLabel: `Change ${what}`, hold: true })
+  const recipe = (data: EntryData): EntryData => {
+    const next = setByHand(data, field, value, getTrades().config)
+    return JSON.stringify(next) === JSON.stringify(data) ? data : next
+  }
+  void updateEntry(entryId, recipe, { undoLabel: `Change ${what}`, hold: true })
 }
 
 type OwnList = 'setups' | 'confluences' | 'states' | 'mistakes'
@@ -149,10 +145,9 @@ export function FactEditor({ entryId, field, item, anchor, onClose }: FactEditor
       ])
     }
     case 'legs':
-      // Accounts are edited in the legs editor, which the sheet opens in place under the row.
-      return null
     case 'day':
-      return <DayMenu anchor={anchor} open onClose={onClose} value={data.day} today={todayOf()} onPick={(key) => set('day', key)} />
+      // Accounts are edited in the legs editor, which opens in place; the day under "Log time…" (entry/EntryBar.tsx).
+      return null
 
     case 'instrument':
       return (
