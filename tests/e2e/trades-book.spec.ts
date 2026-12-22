@@ -655,6 +655,10 @@ test('420 px: nothing scrolls sideways with the switch and the four tabs; each t
   for (const book of ['eval', 'funded'] as const) {
     if ((await toggle(page).getAttribute('data-book')) !== book) await toggle(page).click()
     await showing(page, book)
+    // The flourish of the flip never widens the window. Its shimmer starts left of the pill, clipped by
+    // it, so where every element sits is measured once the flourish is out of the page (600 ms).
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), book).toBe(0)
+    await expect(toggle(page).locator('.book-shine, .book-glint')).toHaveCount(0)
     for (const view of ['calendar', 'log', 'stats', 'study'] as const) {
       await viewTab(page, view).click()
       await expect(viewTab(page, view)).toHaveAttribute('aria-selected', 'true')

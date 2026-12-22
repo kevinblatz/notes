@@ -8,8 +8,11 @@
  * review opens the one before it, the day he just traded.
  */
 import { ctParts } from '@shared/bias/clock'
-import { soleBookOf } from '@shared/trades/book'
+import { bookOf, soleBookOf } from '@shared/trades/book'
+import { momentsOf } from '@shared/trades/import/entry'
+import { isCounted } from '@shared/trades/query'
 import { dayRollMinutes, tradingDayAt } from '@shared/trades/time'
+import type { Book, Entry } from '@shared/trades/types'
 import { switchTab } from '../state/actions'
 
 /** Monday to Thursday the day, Friday the week too. `weekly` is the week's summary with its counts ("This week · 6 trades · …"). */
@@ -35,23 +38,45 @@ export function reviewedDay(at: number, zone: string): string {
 }
 
 /**
+ * The calendar (Eval | Funded) of the last trade he had taken on `day` by `at`, on the journal's
+ * clock, among the trades that count: where the trades a reminder about today speaks of are, or the
+ * last of them (insights/model.ts). Undefined when none of that day has a time.
+ */
+export function lastBookOf(entries: Iterable<Entry>, day: string, zone: string, at: number): Book | undefined {
+  let last: { tIn: number; id: string; book: Book } | undefined
+  for (const entry of entries) {
+    if (entry.data.kind !== 'trade' || entry.data.day !== day || !isCounted(entry)) continue
+    const tIn = momentsOf(entry.data, zone)?.tIn
+    if (tIn === undefined || !(tIn <= at)) continue
+    if (!last || tIn > last.tIn || (tIn === last.tIn && entry.id < last.id)) last = { tIn, id: entry.id, book: bookOf(entry.data) }
+  }
+  return last?.book
+}
+
+/**
  * A day's page in Trades, with any other page closed first: `dayOf` names it on the journal's
  * clock, once the journal is read. In the calendar (Eval | Funded) that has trades that day when
- * only one has; otherwise in the calendar showing.
+ * only one has; when both have, in that of his last trade by `lastBy` (when given), else in the
+ * calendar showing.
  */
-export async function openDayInTrades(dayOf: (zone: string) => string): Promise<boolean> {
+export async function openDayInTrades(dayOf: (zone: string) => string, lastBy?: number): Promise<boolean> {
   const [{ closePages, ensureJournalLoaded, openDay }, { getTrades }] = await Promise.all([import('../trades/actions'), import('../trades/store')])
   await ensureJournalLoaded()
   if (!(await switchTab('trades'))) return false
   closePages()
   const { config, entries } = getTrades()
-  const day = dayOf(config.profile.timeZone)
-  openDay(day, { book: soleBookOf(Object.values(entries), day) })
+  const zone = config.profile.timeZone
+  const day = dayOf(zone)
+  const all = Object.values(entries)
+  openDay(day, { book: soleBookOf(all, day) ?? (lastBy === undefined ? undefined : lastBookOf(all, day, zone, lastBy)) })
   return true
 }
 
 /** The review reminder's button: the page of the day he just traded (`reviewedDay`), as of when the reminder came. */
 export const openReviewedDay = (at: number): Promise<boolean> => openDayInTrades((zone) => reviewedDay(at, zone))
 
-/** A reminder about today's trades: today's page on the journal's clock, as of when the reminder came. */
-export const openTradingDay = (at: number): Promise<boolean> => openDayInTrades((zone) => tradingDayAt(at, zone))
+/**
+ * A reminder about today's trades: today's page on the journal's clock, as of when the reminder came.
+ * It speaks of his last trades, so with trades in both calendars that day it opens the last one's.
+ */
+export const openTradingDay = (at: number): Promise<boolean> => openDayInTrades((zone) => tradingDayAt(at, zone), at)

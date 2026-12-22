@@ -47,14 +47,14 @@ export interface Scope {
 /**
  * What Behavior reads. The calendar in Trades is the source: `entries` holds every trade with its
  * states, mistakes, rules and words, and `days` every day's page (the plan before the open, About
- * the day), by its day, as the journal store keeps them. `notes` are the check-ins he saved in Q
+ * the day) in either calendar, as the journal store keeps them. `notes` are the check-ins he saved in Q
  * before Q stopped asking: read only, they fill in only what the calendar leaves unsaid for that
  * trade or day.
  */
 export interface Inputs {
   journal: Journal
   entries: readonly Entry[]
-  /** The day pages by their day (trades/store.ts `days`). */
+  /** The day pages of both calendars, as the journal store keeps them (trades/store.ts `days`): by day, read as one page a day (calendar.ts `dayRecordsOf`). */
   days?: Readonly<Record<string, Entry>>
   config: JournalConfig
   notes: Checkins

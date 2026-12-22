@@ -3,6 +3,7 @@
  * One idea = one observation even when copied. Net, gross, R and missing values stay separate.
  * No embeddings, account identifiers, raw paragraphs or attachments leave this module.
  */
+import { BOOK_NAME, bookOf } from '@shared/trades/book'
 import { momentsOf } from '@shared/trades/import/entry'
 import { CT } from '@shared/bias/clock'
 import { timeFilters, inTimeFilter } from './timeFilters'
@@ -50,6 +51,8 @@ export interface Observation {
   setups: string[]
   framed: string[]
   fromFile: boolean
+  /** In the Funded calendar (Eval | Funded). Q counts both; only where to look for the trade differs. */
+  funded?: true
 }
 export interface Journal {
   rows: Observation[]
@@ -216,7 +219,8 @@ export function indexJournal(
       setups: strategy,
       rules: status === 'none' ? [] : [status === 'broke' ? 'Rule broken' : 'Followed marked rules'],
       framed: d.confluences.filter((c) => c.origin?.from !== 'default' && c.tf).map((c) => c.tf + ' ' + (conf.get(c.id) ?? '')),
-      fromFile: !!d.imported
+      fromFile: !!d.imported,
+      ...(bookOf(d) === 'funded' ? { funded: true as const } : {})
     })
   }
   rows.sort((a, b) => b.day.localeCompare(a.day) || (b.start ?? 0) - (a.start ?? 0) || a.id.localeCompare(b.id))
@@ -665,16 +669,21 @@ export function reportEvidence(j: Journal, question: string) {
       : 'No rules marked here. Rules are marked on the trade’s page in Trades.'
     : 'Rule tracking is off in Journal setup.'
   // A mistake he tagged on both of his last two trades today: said as it is, with where to look (its
-  // button opens today's page in Trades: watch.ts). Q asks him for no lesson.
+  // button opens today's page in Trades, in the calendar of the last of them: watch.ts). Each calendar
+  // has its own page of a day, so one trade in each is said so. Q asks him for no lesson.
   const repeated =
     today.length >= 2 && !j.runs.has(j.today) && today.every((t) => t.start !== null) && today[0]!.start !== today[1]!.start
       ? today[0]!.mistakes.find((m) => today[1]!.mistakes.includes(m))
       : undefined
+  const onPage =
+    repeated && today[0]!.funded !== today[1]!.funded
+      ? `One is on today’s page in ${BOOK_NAME.eval}, one in ${BOOK_NAME.funded}.`
+      : 'They are on today’s page in Trades.'
   const reminder =
     lossStreak >= 2
       ? `Your last ${lossStreak} trades logged today were losses. Check your limit. What would tell you the next idea is wrong?`
       : repeated
-        ? `You tagged ${repeated} on your last two trades today. They are on today’s page in Trades.`
+        ? `You tagged ${repeated} on your last two trades today. ${onPage}`
         : null
   const bottom = /\bworst\b/i.test(question)
   const rankSetups = /\b(best|worst|top|profitable) (?:performing )?(?:setups?|models?)\b/i.test(question)

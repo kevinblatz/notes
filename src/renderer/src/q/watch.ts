@@ -16,7 +16,7 @@ export interface Notice {
   text: string
   /**
    * What its button opens: Q's stats ('stats'); the day he just traded, in Trades ('review',
-   * reviewReminder.ts `openReviewedDay`); today's page in Trades ('today').
+   * reviewReminder.ts `openReviewedDay`); today's page in Trades, in the calendar of his last trade ('today').
    */
   to: 'stats' | 'review' | 'today'
 }

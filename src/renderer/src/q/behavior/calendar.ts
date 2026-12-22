@@ -175,13 +175,16 @@ const NO_DAY: DayFacts = { feelings: [], payout: false }
 /** Remembered per day record and config: a record is a new object whenever it changes. */
 const known = new WeakMap<Entry, { config: JournalConfig; facts: DayFacts }>()
 
+/** The words a day's page is read by for his sleep and a payout: the plan before the open and About the day. */
+const wordsOf = (record: Entry): string => [record.data.dayNotes?.morning ?? '', record.data.rawText].filter((text) => text.trim()).join('\n')
+
 /** One day's page: hours slept and a payout from its words, the feelings of the plan before the open. */
 export function dayFacts(record: Entry | undefined, config: JournalConfig): DayFacts {
   if (!record || record.deletedAt !== null || record.data.kind !== 'day') return NO_DAY
   const held = known.get(record)
   if (held && held.config === config) return held.facts
   const plan = record.data.dayNotes?.morning ?? ''
-  const words = [plan, record.data.rawText].filter((text) => text.trim()).join('\n')
+  const words = wordsOf(record)
   const feelings = plan.trim() ? feelingsOf(plan, config) : []
   const sleep = sleepOf(words)
   const facts: DayFacts = { ...(sleep === undefined ? {} : { sleep }), feelings, payout: payoutOf(words) }
@@ -201,7 +204,10 @@ const pairs = new WeakMap<Entry, WeakMap<Entry, Entry>>()
 /**
  * The Eval and the Funded page of one date (trades/store.ts keeps them apart, by calendar) read as
  * one page for Q: his words about the day and both plans, a blank line between them. Read only,
- * never stored. Ordered by id, so it is the same whichever comes first.
+ * never stored. Ordered by id, so it is the same whichever comes first. It last changed when the
+ * page that says his hours of sleep did (the later of the two when both say them, or neither):
+ * what an hour he gave in an earlier check-in is weighed by (report.ts `sleepCounts`), so words he
+ * put on the other calendar's page since never make an old answer look like his later word.
  */
 function bothPages(a: Entry, b: Entry): Entry {
   const [first, second] = a.id < b.id ? [a, b] : [b, a]
@@ -212,8 +218,10 @@ function bothPages(a: Entry, b: Entry): Entry {
   }
   const held = byFirst.get(second)
   if (held) return held
+  const slept = [first, second].filter((record) => sleepOf(wordsOf(record)) !== undefined)
   const page: Entry = {
     ...first,
+    updatedAt: Math.max(...(slept.length ? slept : [first, second]).map((record) => record.updatedAt)),
     data: {
       ...first.data,
       rawText: joined(first.data.rawText, second.data.rawText),

@@ -31,15 +31,20 @@ export interface CaptureReply {
 const unavailable = { message: 'I couldn’t open the journal. Try again from Trades.' }
 
 /**
- * "In your Funded calendar.": said under the reply for a Funded trade, or one not in the calendar
+ * The reply with "In your Funded calendar." under it, for a Funded trade or one not in the calendar
  * showing (Eval | Funded, DAY.md 5.1), so he knows where to find it. The plain case (an Eval trade
- * with Eval showing) says nothing, so every reply of before stays word for word.
+ * with Eval showing) says nothing, so every reply of before stays word for word. A question Q still
+ * asks (the market, the side: thought.ts `missingDetail`) stays the last line: it is what he answers
+ * next, and the chat keeps the trade open for his answer only while the reply ends with it (coach.ts).
  */
-function inCalendar(entryId: string): string {
+function withCalendar(message: string, entryId: string): string {
   const entry = entryById(entryId)
-  if (!entry) return ''
+  if (!entry) return message
   const book = bookOf(entry.data)
-  return book === 'eval' && showingBook() === 'eval' ? '' : `\nIn your ${BOOK_NAME[book]} calendar.`
+  if (book === 'eval' && showingBook() === 'eval') return message
+  const lines = message.split('\n')
+  const asked = lines.length > 1 && lines.at(-1)!.endsWith('?') ? lines.splice(-1) : []
+  return [...lines, `In your ${BOOK_NAME[book]} calendar.`, ...asked].join('\n')
 }
 const failed = { message: 'I couldn’t save that in Trades. Please try again.' }
 
@@ -186,7 +191,7 @@ async function save(id: string | undefined, text: string, images: string[], now:
         !step.clock
       )
         rememberCapture(entryId, stack, step, 1)
-      return { entryId, message: receipt(note, config, false, file) + inCalendar(entryId) }
+      return { entryId, message: withCalendar(receipt(note, config, false, file), entryId) }
     }
     id = matches[0]!.id
   }
@@ -216,7 +221,7 @@ async function save(id: string | undefined, text: string, images: string[], now:
     rememberCapture(id, stack, step, entry.revision + 1)
   // A said-only trade whose day's file is in: say why it still waits (no import will confirm it by itself).
   const file = isSaidOnly(next) ? onFileFor(next, Object.values(entries), config.profile.timeZone) : null
-  return ok ? { entryId: id, message: receipt(next, config, true, file) + inCalendar(id) } : failed
+  return ok ? { entryId: id, message: withCalendar(receipt(next, config, true, file), id) } : failed
 }
 
 /**
@@ -239,7 +244,7 @@ async function addToTradeOnFile(target: Entry, note: EntryData, text: string, no
   const ok = await write
   if (ok && step?.kind === 'data' && step.id === target.id && step.before === prior && !getTrades().saving[target.id])
     rememberCapture(target.id, stack, step, target.revision + 1)
-  return ok ? { entryId: target.id, message: onFileReceipt(joined.data, config) + inCalendar(target.id) } : failed
+  return ok ? { entryId: target.id, message: withCalendar(onFileReceipt(joined.data, config), target.id) } : failed
 }
 
 // A repeated shortcut while the first write is waiting must see its result, not an empty journal.

@@ -1,7 +1,9 @@
 /**
  * Q is one brain over both calendars (DAY.md 5.1, docs/Q.md): with Eval showing, Q's evidence, its
  * Behavior pages and the tape still read the Funded calendar too. A flip changes what the Trades
- * tab shows, never what Q knows. Everything is made up for the test.
+ * tab shows, never what Q knows. An earlier check-in is weighed against the page that gives the
+ * same answer, whichever calendar it is in, and a reminder about today opens the calendar his last
+ * trades are in. Everything is made up for the test.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CT } from '@shared/bias/clock'
@@ -9,6 +11,9 @@ import { defaultJournalConfig } from '@shared/trades/defaults'
 import { sanitizeEntryData } from '@shared/trades/sanitize'
 import type { Book, Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import { dayFacts, dayRecordsOf } from '../../src/renderer/src/q/behavior/calendar'
+import { emptyCheckins, keepSight, tradeKey } from '../../src/renderer/src/q/behavior/checkins'
+import { firstSight, report } from '../../src/renderer/src/q/behavior/report'
+import { indexJournal, reportEvidence } from '../../src/renderer/src/q/insights/model'
 import { tradePlans } from '../../src/renderer/src/q/tape/timeline'
 import { lensEntries, showingBook } from '../../src/renderer/src/trades/select'
 import { clearTrades, getTrades, setTrades, splitDayRecords } from '../../src/renderer/src/trades/store'
@@ -17,12 +22,17 @@ import { TODAY, filed, trade } from './trades/fixtures'
 vi.mock('../../src/renderer/src/lib/api', () => ({ api: { saveJournalConfig: vi.fn(async (config: JournalConfig) => ({ config, keptAccountIds: [] })) } }))
 vi.mock('../../src/renderer/src/lib/images', () => ({ importImageFile: vi.fn() }))
 vi.mock('../../src/renderer/src/lib/spelling', () => ({ loadSpelling: async () => null }))
-vi.mock('../../src/renderer/src/state/actions', () => ({ announce: vi.fn(), registerFlusher: vi.fn(() => () => undefined), reportUnsavedFrom: vi.fn(), toast: vi.fn() }))
+vi.mock('../../src/renderer/src/state/actions', () => ({ announce: vi.fn(), registerFlusher: vi.fn(() => () => undefined), reportUnsavedFrom: vi.fn(), switchTab: vi.fn(async () => true), toast: vi.fn() }))
 vi.mock('../../src/renderer/src/state/hotkeys', () => ({ endInlineTyping: vi.fn() }))
 
 // Through vi.importActual: the node project has no DOM, so its type check does not follow these into the window's code.
 const { getEvidence } = await vi.importActual<{ getEvidence: (query: string) => { journal: { rows: Array<{ id: string; net: number | null }> } } }>('../../src/renderer/src/q/insights/evidence')
 const { flipBook, resetJournal } = await vi.importActual<{ flipBook: (to?: Book) => void; resetJournal: () => Promise<void> }>('../../src/renderer/src/trades/actions')
+const { lastBookOf, openReviewedDay, openTradingDay } = await vi.importActual<{
+  lastBookOf: (entries: Iterable<Entry>, day: string, zone: string, at: number) => Book | undefined
+  openReviewedDay: (at: number) => Promise<boolean>
+  openTradingDay: (at: number) => Promise<boolean>
+}>('../../src/renderer/src/q/reviewReminder')
 
 const config = defaultJournalConfig(CT, Date.UTC(2026, 10, 27, 14, 0))
 const NOW = Date.UTC(2026, 10, 28, 1, 0)
@@ -113,5 +123,101 @@ describe('the trades Q counts are the same in both calendars', () => {
     setTrades({ loaded: true, config, entries: { e9: evalOne, f9: fundedOne } })
     const rows = getEvidence('').journal.rows
     expect(rows.find((row) => row.id === 'f9')?.net).toBe(rows.find((row) => row.id === 'e9')?.net)
+  })
+})
+
+/** A Chicago wall-clock time on TODAY (CST, UTC-6). */
+const ct = (clock: string): number => Date.parse(`${TODAY}T${clock}:00-06:00`)
+/** An MES trade a file brought at `clock`, Chicago time; last changed at `updatedAt`. */
+const at = (id: string, clock: string, patch: Partial<EntryData> = {}, updatedAt = ct('10:00')): Entry => {
+  const [hours, minutes] = clock.split(':').map(Number) as [number, number]
+  return { ...filed(trade(id, 100, 10000, { entryMin: hours * 60 + minutes, instrument: 'MES', direction: 'long', imported: null, ...patch }), CT), createdAt: ct('09:00'), updatedAt }
+}
+
+describe('an earlier check-in, with a page of its day in each calendar', () => {
+  const slept = (entries: Entry[], days: Record<string, Entry>, notes = checkin()): number | undefined =>
+    report({ journal: indexJournal(entries, config, TODAY, NOW, CT), entries, days, config, moments: [], notes, now: NOW }).taken[0]!.sleep
+  const sight = (entries: Entry[], days: Record<string, Entry>, notes: ReturnType<typeof emptyCheckins>): boolean =>
+    keepSight(notes, firstSight({ journal: indexJournal(entries, config, TODAY, NOW, CT), entries, days, config, moments: [], notes, now: NOW }))
+  /** 8 hours of sleep, saved in Q at 9 AM. */
+  const checkin = (): ReturnType<typeof emptyCheckins> => ({ ...emptyCheckins(), days: { ['America/Chicago|' + TODAY]: { at: ct('09:00'), sleep: 8 } } })
+  const day = (id: string, morning: string, updatedAt: number, book?: 'funded'): Entry => ({ ...page(id, morning, book ? { book } : {}), updatedAt })
+  const days = (...pages: Entry[]): Record<string, Entry> => splitDayRecords(pages).days
+  const one = at('t-slept', '9:42')
+
+  it.each([
+    ['page-1', 'page-2'],
+    ['page-2', 'page-1']
+  ])('his hours are weighed by the page that gives them, not by words he put on the other calendar’s page since (%s, %s)', (evalId, fundedId) => {
+    // 5 hours on the Eval page at 7 AM, before the check-in: the check-in is his later word.
+    const evalPage = day(evalId, 'Slept 5 hours.', ct('07:00'))
+    expect(slept([one], days(evalPage))).toBe(8)
+    // A plan on the Funded page at 4 PM, with nothing of his sleep, changes nothing of that.
+    const funded = day(fundedId, 'One clean trade.', ct('16:00'), 'funded')
+    expect(slept([one], days(evalPage, funded))).toBe(8)
+    // His hours on the page that changed after the check-in are the page's, in either calendar.
+    expect(slept([one], days(day(evalId, 'Wait for the sweep.', ct('07:00')), day(fundedId, 'Slept 5 hours.', ct('16:00'), 'funded')))).toBe(5)
+    expect(slept([one], days(day(evalId, 'Slept 5 hours.', ct('16:00')), day(fundedId, 'One clean trade.', ct('07:00'), 'funded')))).toBe(5)
+  })
+
+  it('its first sight reads both calendars, and a page made later in the other one moves no answer it does not give', () => {
+    const notes = checkin()
+    const funded = day('page-funded', 'Slept 5 hours.', ct('07:00'), 'funded')
+    expect(sight([one], days(funded), notes)).toBe(true)
+    expect(notes.days['America/Chicago|' + TODAY]!.seen).toEqual({ at: NOW, sleep: 5, counts: 'check-in' })
+    expect(slept([one], days(funded), notes)).toBe(8)
+    // An Eval page of the same date, later that day.
+    expect(slept([one], days(funded, day('page-eval', 'Wait for the sweep.', ct('16:00'))), notes)).toBe(8)
+    // He puts 6 hours on the Funded page: the page's now.
+    expect(slept([one], days(day('page-funded', 'Slept 6 hours.', ct('16:30'), 'funded')), notes)).toBe(6)
+  })
+
+  it('a trade moved to the other calendar is the same trade to its check-in: no answer moves', () => {
+    const tagged = at('t-moved', '9:42', { mistakes: [{ id: 'revenge' }], rawText: 'Hit my target.' })
+    const notes = emptyCheckins()
+    notes.trades[tradeKey(tagged)] = { at: ct('12:00'), revenge: 'no', exit: 'cut early' }
+    const flags = (entry: Entry): string[] => report({ journal: indexJournal([entry], config, TODAY, NOW, CT), entries: [entry], days: {}, config, moments: [], notes, now: NOW }).taken[0]!.flags
+    expect(sight([tagged], {}, notes)).toBe(true)
+    const before = flags(tagged)
+    expect(before).toEqual(expect.arrayContaining(['No revenge', 'Cut early']))
+    expect(flags({ ...tagged, updatedAt: ct('17:00'), data: { ...tagged.data, book: 'funded' } })).toEqual(before)
+  })
+})
+
+describe('a reminder about today opens the calendar his trades are in', () => {
+  const chased = (id: string, clock: string, book?: 'funded'): Entry => at(id, clock, { mistakes: [{ id: 'chased', origin: { from: 'words', key: 'mistake:chased' } }], ...(book ? { book } : {}) })
+  const show = (...entries: Entry[]): void => setTrades({ loaded: true, config, pages: [], entries: Object.fromEntries(entries.map((entry) => [entry.id, entry])) })
+  const opened = (): [Book, unknown] => [showingBook(), getTrades().pages]
+  const today = [{ kind: 'day', day: TODAY }]
+
+  it('the only calendar with trades that day, for the review and for his last trades', async () => {
+    show(chased('f1', '9:35', 'funded'), chased('f2', '10:05', 'funded'))
+    expect(await openTradingDay(ct('10:30'))).toBe(true)
+    expect(opened()).toEqual(['funded', today])
+    show(chased('e1', '9:35'))
+    flipBook('funded')
+    expect(await openReviewedDay(ct('15:30'))).toBe(true)
+    expect(opened()).toEqual(['eval', today])
+  })
+
+  it('with trades in both, his last trades’ calendar for a reminder about them; the review stays on the calendar showing', async () => {
+    const list = [chased('e1', '8:40'), chased('f1', '9:35', 'funded'), chased('f2', '10:05', 'funded')]
+    show(...list)
+    expect(await openReviewedDay(ct('15:30'))).toBe(true)
+    expect(opened()).toEqual(['eval', today])
+    expect(await openTradingDay(ct('10:30'))).toBe(true)
+    expect(opened()).toEqual(['funded', today])
+    // As of when the reminder came: a trade taken since is not one of those it spoke of.
+    expect(lastBookOf(list, TODAY, CT, ct('09:00'))).toBe('eval')
+    expect(lastBookOf([...list, chased('e2', '11:00')], TODAY, CT, ct('10:30'))).toBe('funded')
+    // A setup he did not take, and a trade only said, are not trades he took.
+    expect(lastBookOf([...list, at('e3', '10:20', { missed: true }), { ...at('e4', '10:25'), data: { ...at('e4', '10:25').data, imported: null } }], TODAY, CT, ct('10:30'))).toBe('funded')
+    expect(lastBookOf([], TODAY, CT, ct('10:30'))).toBeUndefined()
+  })
+
+  it('says where the two trades are: today’s page, or one in each calendar', () => {
+    const reminder = (...entries: Entry[]): string | null => reportEvidence(indexJournal(entries, config, TODAY, ct('10:30'), CT), '').reminder
+    expect(reminder(chased('f1', '9:35', 'funded'), chased('f2', '10:05', 'funded'))).toBe('You tagged Chased on your last two trades today. They are on today’s page in Trades.')
+    expect(reminder(chased('e1', '9:35'), chased('f1', '10:05', 'funded'))).toBe('You tagged Chased on your last two trades today. One is on today’s page in Eval, one in Funded.')
   })
 })

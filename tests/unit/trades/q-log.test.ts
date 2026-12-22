@@ -192,6 +192,19 @@ describe('Q capture writes through the existing journal', () => {
     expect(more.message.split('\n').at(-1)).toBe('In your Funded calendar.')
   })
 
+  it('with the Funded calendar showing, the question Q still asks stays the last line, so the chat waits for his answer and it goes onto that trade', async () => {
+    setTrades((state) => ({ config: { ...state.config, ui: { ...state.config.ui, book: 'funded' } } }))
+    const told = await captureTrade('Log this trade. Long at 8:35 after the London sweep.')
+    // coach.ts keeps the trade open for his answer while the reply ends with a question.
+    expect(told.message.split('\n').slice(-2)).toEqual(['In your Funded calendar.', 'Which market was this?'])
+    const market = await followupTrade(told.entryId!, 'MES')
+    expect(market.entryId).toBe(told.entryId)
+    expect(getTrades().entries[told.entryId!]!.data).toMatchObject({ instrument: 'MES', direction: 'long', book: 'funded' })
+    expect(market.message.split('\n').at(-1)).toBe('In your Funded calendar.')
+    const side = await captureTrade('Took one MNQ at 8:20 off the sweep.')
+    expect(side.message.split('\n').slice(-2)).toEqual(['In your Funded calendar.', 'Were you long or short?'])
+  })
+
   it('with Eval showing, an Eval trade’s reply is word for word as before: no calendar named', async () => {
     const told = await captureTrade('Long MES after the London sweep')
     expect('book' in getTrades().entries[told.entryId!]!.data).toBe(false)
