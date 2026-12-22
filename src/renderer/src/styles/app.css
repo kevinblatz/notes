@@ -1079,7 +1079,7 @@ kbd {
  * included, so it is in soft ink in both states: readable at 4.5:1 or more in every theme. It
  * wraps under itself in a narrow window; nothing is cut off.
  */
-.q-row {
+.note-q {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1131,7 +1131,7 @@ kbd {
   background: var(--accent-ink);
   color: var(--accent);
 }
-.q-line {
+.note-q-line {
   min-width: 0;
   overflow-wrap: break-word;
 }

@@ -116,7 +116,7 @@ test('News is its own tab: the news first, five top stories, every headline, and
   await expect(oil).toContainText('$71.40')
   await expect(oil).toContainText('+1.40 (+2.00%)')
   await expect(oil).toContainText(/Price from 9:4\d AM/)
-  const tiles = page.getByTestId('bias-tiles').locator('.tile')
+  const tiles = page.getByTestId('bias-tiles').locator('.news-tile')
   await expect(tiles).toHaveCount(6)
   await expect(page.getByTestId('tile-MES')).toContainText('7,009.00')
   await expect(page.getByTestId('tile-MES')).toContainText('+14.00 (+0.20%)')
@@ -697,7 +697,7 @@ test('with no connection the page says so and shows what it can; a feed under an
   // No oil price: the index contract that did answer is not stretched into its place.
   await expect(page.getByTestId('tile-oil')).toHaveCount(0)
   await expect(page.getByTestId('tile-MES')).toHaveAttribute('title', 'Micro E-mini S&P 500 (from ES, the full-size contract)')
-  await expect(page.getByTestId('bias-tiles').locator('.tile')).toHaveCount(1)
+  await expect(page.getByTestId('bias-tiles').locator('.news-tile')).toHaveCount(1)
   await page.getByTestId('bias-map').click()
   await expect(page.getByTestId('map-asof')).toContainText('From ES, the full-size contract, as of 9:41 AM')
   await page.keyboard.press('Escape')

@@ -340,7 +340,7 @@ export function Stories({ snapshot, now }: { snapshot: BiasSnapshot; now: number
           {FILTERS.map((item) => {
             const count = fresh.get(item.value) ?? 0
             return (
-              <button key={item.value} type="button" role="radio" aria-checked={filter === item.value} className={`chip${filter === item.value ? ' is-on' : ''}`} onClick={() => pick(item.value)} data-testid={`news-section-${item.value}`}>
+              <button key={item.value} type="button" role="radio" aria-checked={filter === item.value} className={`news-chip${filter === item.value ? ' is-on' : ''}`} onClick={() => pick(item.value)} data-testid={`news-section-${item.value}`}>
                 {item.label}
                 {count > 0 ? (
                   <span className="chip-new num" title={`${count} since you last looked`}>
@@ -361,7 +361,7 @@ export function Stories({ snapshot, now }: { snapshot: BiasSnapshot; now: number
               </button>
             ) : null}
           </label>
-          <button type="button" className={`chip${bigOnly ? ' is-on' : ''}`} aria-pressed={bigOnly} onClick={() => setBigOnly(!bigOnly)} title="Hide the small stories" data-testid="news-big">
+          <button type="button" className={`news-chip${bigOnly ? ' is-on' : ''}`} aria-pressed={bigOnly} onClick={() => setBigOnly(!bigOnly)} title="Hide the small stories" data-testid="news-big">
             Big only
           </button>
         </div>

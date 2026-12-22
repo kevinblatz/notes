@@ -14,13 +14,13 @@ import { qLine } from '@shared/qSwitch'
 export function QSwitch({ on, onChange }: { on: boolean; onChange: (next: boolean) => void }) {
   const lineId = useId()
   return (
-    <div className="q-row" data-testid="q-row" data-on={on}>
+    <div className="note-q" data-testid="q-row" data-on={on}>
       <button type="button" role="switch" aria-checked={on} aria-label="q" aria-describedby={lineId} className="q-switch" data-testid="q-switch" onClick={() => onChange(!on)}>
         <span className="q-switch-thumb" aria-hidden>
           q
         </span>
       </button>
-      <span id={lineId} className="q-line" data-testid="q-line">
+      <span id={lineId} className="note-q-line" data-testid="q-line">
         {qLine(on)}
       </span>
     </div>

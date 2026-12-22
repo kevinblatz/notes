@@ -391,7 +391,7 @@ function OilTile({ quote, now }: { quote: Quote; now: number }) {
 function Tile({ quote, picked, now }: { quote: Quote; picked: boolean; now: number }) {
   const text = quoteText(quote)
   return (
-    <li className={`tile is-${wayOf(quote)}${picked ? ' is-picked' : ''}`} data-testid={`tile-${quote.key}`} title={`${quote.name}${quote.standIn ? ` (from ${quote.standIn})` : ''}`}>
+    <li className={`news-tile is-${wayOf(quote)}${picked ? ' is-picked' : ''}`} data-testid={`tile-${quote.key}`} title={`${quote.name}${quote.standIn ? ` (from ${quote.standIn})` : ''}`}>
       <span className="tile-name">{quote.label}</span>
       <span className="tile-last num">{text.last}</span>
       <span className="tile-change num">
