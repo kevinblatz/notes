@@ -5,20 +5,25 @@
  *    cursor says so; the click leaves a drop of ink and the draft grows out of that point.
  *  - Notes are rearranged by dragging their handle; the board reflows live to show exactly
  *    where the note will land, and the other notes move aside to make room.
- *  - Image files dropped on the board start an image note at the drop position.
+ *  - Image files dropped on the board start an image note at the drop position; dropped on a
+ *    note, they go in at its end.
+ *  - The app opens at the note he wrote in last.
  */
 import { DndContext, DragOverlay, PointerSensor, useSensor, useSensors, type DragEndEvent, type DragStartEvent, type Modifier } from '@dnd-kit/core'
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { hitDrag, hitEmptySpace, placementsEqual, type BoardGeometry } from '@shared/boardGeometry'
 import { noteLabel } from '@shared/content'
-import { findNote, insertNote, liftNote, placementOf } from '@shared/layout'
+import { insertNote, liftNote, placementOf } from '@shared/layout'
+import { placeOf } from '@shared/search'
 import type { BoardLayout, Placement } from '@shared/types'
 import { overlayDepth, overlayWasOpenAtPointerDown } from '../lib/escape'
 import { captureBoardPositions, motionReduced, playBoardAnimation, registerBoard } from '../lib/flip'
 import { hasFiles, imageFilesFrom } from '../lib/images'
+import { glow } from '../lib/glow'
 import { bloomFrom, endBloom, useInkDrops } from '../lib/ink'
-import { dropNote, startDraft } from '../state/actions'
-import { getState, useStore, type AppState } from '../state/store'
+import { dropNote, openNote, startDraft } from '../state/actions'
+import { getState, setState, useStore, type AppState } from '../state/store'
+import { placeOnCard } from './cardFade'
 import { NoteCard } from './NoteCard'
 
 /** Content width from which a pair is shown side by side instead of stacked. */
@@ -59,6 +64,46 @@ const chipAtPointer: Modifier = ({ activatorEvent, draggingNodeRect, transform }
   return { ...transform, x: transform.x + event.clientX - draggingNodeRect.left + 10, y: transform.y + event.clientY - draggingNodeRect.top + 10 }
 }
 
+/** Room kept around a note that is brought into view: what is next to it can be seen. */
+const ROOM = 56
+/** How long the cards around it may still be taking their size. */
+const SETTLE_MS = 400
+
+/**
+ * Bring a note into view with room around it. A long way off, at once: nothing to watch go by.
+ * A card out of view has no size yet, only a guess (`contain-intrinsic-size`): the place is
+ * looked at again for a moment, while the cards around it are drawn.
+ */
+function reveal(scroller: HTMLElement, card: HTMLElement, smooth: boolean): void {
+  let settled = performance.now()
+  let at = scroller.scrollTop
+  const go = (): void => {
+    // A scroll of his own meanwhile stands.
+    if (!card.isConnected || Math.abs(scroller.scrollTop - at) > 2) return
+    const view = scroller.getBoundingClientRect()
+    const box = card.getBoundingClientRect()
+    const room = Math.min(ROOM, Math.max(0, (view.height - box.height) / 2))
+    const above = box.top - view.top - room
+    const below = box.bottom - view.bottom + room
+    // One taller than the window: its foot, where its last words are, unless its top is what is out of sight.
+    const wanted = above < 0 ? (box.height > view.height ? Math.min(0, below) : above) : Math.max(0, below)
+    const by = Math.max(-scroller.scrollTop, Math.min(wanted, scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop))
+    if (smooth && Math.abs(by) >= 1 && Math.abs(by) <= view.height * 2) {
+      at = scroller.scrollTop + by
+      scroller.addEventListener('scrollend', go, { once: true })
+      scroller.scrollBy({ top: by, behavior: 'smooth' })
+      return
+    }
+    if (Math.abs(by) >= 1) {
+      scroller.scrollBy({ top: by, behavior: 'instant' })
+      at = scroller.scrollTop
+      settled = performance.now()
+    } else if (performance.now() - settled > SETTLE_MS) return
+    requestAnimationFrame(go)
+  }
+  go()
+}
+
 export function Board({ hidden }: { hidden: boolean }) {
   // Behind the editor or another tab it stays as it was: no card is drawn again until it shows.
   const held = useRef<Pick<AppState, 'layout' | 'notes' | 'pins'> | null>(null)
@@ -93,6 +138,15 @@ export function Board({ hidden }: { hidden: boolean }) {
     const id = requestAnimationFrame(() => window.setTimeout(() => startTransition(() => setWhole(true)), 0))
     return () => cancelAnimationFrame(id)
   }, [ready, whole])
+  // The app opens at the note he wrote in last, so that is the part drawn first.
+  const last = useMemo(() => {
+    let latest: { id: string; row: number; at: number } | null = null
+    if (ready && !whole) layout.rows.forEach((row, index) => row.notes.forEach((id) => {
+      const at = notes[id]?.updatedAt ?? 0
+      if (!latest || at >= latest.at) latest = { id, row: index, at }
+    }))
+    return latest as { id: string; row: number; at: number } | null
+  }, [ready, whole, layout, notes])
   const sensors = useSensors(useSensor(PointerSensor, POINTER_OPTIONS))
 
   // While dragging, draw the board as it would be if the note were dropped right now.
@@ -121,6 +175,21 @@ export function Board({ hidden }: { hidden: boolean }) {
     return () => observer.disconnect()
   }, [])
 
+  /** Until he has scrolled or opened something himself. */
+  const starting = useRef(true)
+  const startAt = useRef<string | null>(null)
+  if (last && starting.current) startAt.current = last.id
+  useLayoutEffect(() => {
+    if (!ready || !starting.current) return
+    if (hidden || spotlight) {
+      starting.current = false
+      return
+    }
+    const card = startAt.current && board.current?.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(startAt.current)}"]`)
+    if (card && scroller.current) reveal(scroller.current, card, false)
+    if (whole) starting.current = false
+  }, [ready, whole, hidden, spotlight])
+
   // Notes glide to their new places after every layout change that asked for it.
   useLayoutEffect(() => {
     playBoardAnimation()
@@ -144,12 +213,26 @@ export function Board({ hidden }: { hidden: boolean }) {
     endBloom()
   }, [hidden])
 
+  // What he looked for, on the card: it glows. Where the card does not show it (under the fade, or
+  // folded), the note opens there instead, before the board is seen.
+  useLayoutEffect(() => {
+    const note = spotlight?.find && !hidden ? getState().notes[spotlight.noteId] : undefined
+    const place = note && placeOf(note, spotlight!.find!)
+    const card = place && board.current?.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(note!.id)}"]`)
+    if (!note || !place || !card) return
+    const found = placeOnCard(card, place)
+    if (found?.seen) glow(found.range)
+    else openNote(note.id, place, { behind: spotlight!.behind })
+    // Once for each time he looks.
+    setState({ spotlight: { ...spotlight!, find: undefined } })
+  }, [spotlight, hidden, whole])
+
   // Reveal and briefly outline a note (after editing it, or when picked from search or pins).
   useEffect(() => {
     if (!spotlight || hidden) return
     const element = board.current?.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(spotlight.noteId)}"]`)
     if (!element) return
-    element.scrollIntoView({ block: 'nearest', behavior: motionReduced() ? 'auto' : 'smooth' })
+    if (scroller.current) reveal(scroller.current, element, !motionReduced())
     setSpotId(spotlight.noteId)
     const timer = window.setTimeout(() => setSpotId(null), 1700)
     return () => window.clearTimeout(timer)
@@ -271,17 +354,14 @@ export function Board({ hidden }: { hidden: boolean }) {
   }
 
   const onFileDrop = (event: DragEvent<HTMLDivElement>): void => {
-    if (!hasFiles(event.dataTransfer)) return
-    event.preventDefault()
     const files = imageFilesFrom(event.dataTransfer)
+    // Any other file is the window's (App.tsx).
     if (files.length === 0) return
-    let placement: Placement
+    event.preventDefault()
     const card = (event.target as HTMLElement).closest<HTMLElement>('[data-note-id]')
-    const position = card ? findNote(layout, card.dataset.noteId!) : null
-    // Dropped onto an existing note: the new image note goes directly below it.
-    if (position) placement = { kind: 'row', index: position.rowIndex + 1 }
-    else placement = emptyHit(event.clientX, event.clientY).placement
-    startDraft(placement, files)
+    // Dropped onto a note: into it, at its end.
+    if (card) openNote(card.dataset.noteId!, null, { initialFiles: files })
+    else startDraft(emptyHit(event.clientX, event.clientY).placement, files)
   }
 
   const dragged = drag ? notes[drag.id] : null
@@ -319,7 +399,7 @@ export function Board({ hidden }: { hidden: boolean }) {
           onDrop={onFileDrop}
         >
           {empty ? <p className="board-hint">Click anywhere to write</p> : null}
-          {(whole || drag ? shown.rows : shown.rows.slice(0, 40)).flatMap((row) =>
+          {(whole || drag ? shown.rows : shown.rows.slice(Math.max(0, (last?.row ?? 0) - 30), (last?.row ?? 0) + 40)).flatMap((row) =>
             row.notes.map((id, slot) => {
               const note = notes[id]
               if (!note) return null

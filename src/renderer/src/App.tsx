@@ -11,10 +11,11 @@ import { fontVar } from '@shared/content'
 import { opacityShortcutSteps } from '@shared/preferences'
 import { api } from './lib/api'
 import { overlayDepth } from './lib/escape'
+import { picturesToPaste } from './lib/images'
 import { loadSpelling } from './lib/spelling'
 import { BackupPanel } from './components/BackupPanel'
 import { Board } from './components/Board'
-import { reopenSheet } from './components/editor/drawingSession'
+import { reopenSheet, useDrawingSession } from './components/editor/drawingSession'
 import { NoteEditor } from './components/editor/NoteEditor'
 import { FindPalette } from './components/FindPalette'
 import { HotkeyPanels, preloadTradeBox } from './components/HotkeyPanels'
@@ -27,11 +28,12 @@ import { announceUpgrade } from './components/UpgradeCopies'
 import {
   flushAll,
   followStoredOpacity,
+  giveExport,
   initialize,
   journalIfLoaded,
+  nextNote,
   openPanel,
   registerFinisher,
-  startDraft,
   stepWindowOpacity,
   switchTab,
   trackPointerForOpacity,
@@ -58,6 +60,12 @@ function isTypingTarget(target: EventTarget | null): boolean {
   const element = target as HTMLElement | null
   if (!element || !element.tagName) return false
   return element.isContentEditable || element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.tagName === 'SELECT'
+}
+
+/** The board is what he sees, with nothing open over it. */
+function onBoard(): boolean {
+  const { tab, view } = useStore.getState()
+  return tab === 'notes' && view.mode === 'board' && overlayDepth() === 0
 }
 
 // Mounted alongside QRoot inside the same Suspense boundary. This waits for
@@ -195,6 +203,12 @@ export function App() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       const mod = event.ctrlKey || event.metaKey
+      if (event.key === 'Enter' && !mod && !event.altKey && !event.shiftKey && !event.repeat && !event.defaultPrevented && document.activeElement === document.body && onBoard()) {
+        // No card has the keyboard: Enter is the next note.
+        event.preventDefault()
+        void nextNote()
+        return
+      }
       if (!mod || event.altKey) return
       // Ctrl+Shift+Minus / Ctrl+Shift+Plus: window opacity, from anywhere in the window.
       const opacitySteps = opacityShortcutSteps(event)
@@ -212,7 +226,7 @@ export function App() {
         if (key === '4') {
           if (!event.repeat) void openQFromUser()
         } else void switchTab(key === '1' ? 'notes' : key === '2' ? 'trades' : 'news')
-      } else if (key === 'k' && !event.shiftKey) {
+      } else if ((key === 'k' || key === 'f') && !event.shiftKey) {
         event.preventDefault()
         openPanel('find')
       } else if (key === ',' && !event.shiftKey) {
@@ -238,27 +252,45 @@ export function App() {
           event.preventDefault()
           void journalActions?.undoJournal()
         }
-      } else if (inFront === 'notes' && useStore.getState().view.mode === 'board' && overlayDepth() === 0 && !isTypingTarget(event.target)) {
-        if (key === 'n' && !event.shiftKey) {
-          event.preventDefault()
-          startDraft({ kind: 'row', index: Number.MAX_SAFE_INTEGER })
-        } else if (key === 'z' && !event.shiftKey) {
-          event.preventDefault()
-          void undoLast()
-        }
+      } else if (inFront === 'notes' && key === 'n' && !event.shiftKey) {
+        // On the board, and in a note, which is logged first.
+        const open = useStore.getState().view.mode === 'note'
+        if (event.repeat || overlayDepth() > (open ? 1 : 0) || useDrawingSession.getState().target) return
+        event.preventDefault()
+        void nextNote()
+      } else if (key === 'z' && !event.shiftKey && onBoard() && !isTypingTarget(event.target)) {
+        event.preventDefault()
+        void undoLast()
       }
+    }
+    // Pasted on the board: a new note with it in it.
+    const onPaste = (event: ClipboardEvent): void => {
+      if (event.defaultPrevented || !onBoard() || isTypingTarget(event.target) || useStore.getState().capture) return
+      const files = picturesToPaste(event.clipboardData)
+      const html = event.clipboardData?.getData('text/html') ?? ''
+      const text = event.clipboardData?.getData('text/plain') ?? ''
+      if (files.length === 0 && !text.trim()) return
+      event.preventDefault()
+      void nextNote(files, files.length > 0 ? undefined : { html, text })
     }
     // Files dropped outside a drop zone must not make the window navigate to them.
     const blockDrop = (event: DragEvent): void => {
       if (event.dataTransfer?.types.includes('Files')) event.preventDefault()
     }
+    const onDrop = (event: DragEvent): void => {
+      const { tab } = useStore.getState()
+      if (!event.defaultPrevented && (tab === 'notes' || tab === 'news')) giveExport([...(event.dataTransfer?.files ?? [])])
+      blockDrop(event)
+    }
     window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('paste', onPaste)
     window.addEventListener('dragover', blockDrop)
-    window.addEventListener('drop', blockDrop)
+    window.addEventListener('drop', onDrop)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('dragover', blockDrop)
-      window.removeEventListener('drop', blockDrop)
+      window.removeEventListener('drop', onDrop)
+      window.removeEventListener('paste', onPaste)
     }
   }, [])
 

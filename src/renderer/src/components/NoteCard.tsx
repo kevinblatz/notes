@@ -10,17 +10,20 @@
  */
 import { useDraggable } from '@dnd-kit/core'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChartCandlestick, ChevronsDownUp, ChevronsUpDown, Ellipsis, GripVertical, History, Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
-import { memo, useCallback, useEffect, useRef, useState, type AnimationEvent, type KeyboardEvent, type MouseEvent } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type AnimationEvent, type KeyboardEvent, type MouseEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { hasPicture } from '@shared/compactCard'
-import { noteLabel } from '@shared/content'
+import { imagesOf, noteLabel } from '@shared/content'
 import type { MoveDirection } from '@shared/layout'
 import { qReads } from '@shared/qSwitch'
 import type { Note } from '@shared/types'
 import { motionReduced } from '../lib/flip'
-import { moveNoteByKeyboard, openImagePreview, openLink, openNote, setCollapsed, setNoteQ, togglePin, toggleTask, trashNote } from '../state/actions'
+import { moveNoteByKeyboard, openLink, openNote, setCollapsed, setNoteQ, togglePin, toggleTask, trashNote } from '../state/actions'
 import { useStore, type CaretHint } from '../state/store'
+import { fadeOf } from './cardFade'
 import { NoteContent } from './NoteContent'
 import { NoteStamps } from './NoteStamps'
+import { openNotePictures, pictureEntries } from './pictureMenu'
 import { IconButton, MenuList, Popover, type MenuEntry } from './ui'
 
 interface Props {
@@ -54,11 +57,21 @@ function caretHintAt(card: HTMLElement, x: number, y: number): CaretHint | null 
   }
 }
 
+
+/** The note after this card, or before it when it is the last, has the keyboard: the next Delete is for that one. */
+function focusNeighbour(card: HTMLElement | null): void {
+  const next = [card?.nextElementSibling, card?.previousElementSibling].find((element) => element?.matches('[data-note-id]'))
+  if (next instanceof HTMLElement) next.focus({ preventScroll: true })
+}
+
 const ARROWS: Record<string, MoveDirection> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }
 
 export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinned, placeholder, spotlit }: Props) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef } = useDraggable({ id: note.id })
-  const [menuOpen, setMenuOpen] = useState(false)
+  /** The menu, at its button (`{}`) or where he right-clicked, on a picture maybe. */
+  const [menu, setMenu] = useState<{ at?: { x: number; y: number }; picture?: string } | null>(null)
+  const menuOpen = menu !== null
+  const [point, setPoint] = useState<HTMLElement | null>(null)
   const [pinPop, setPinPop] = useState(false)
   const menuAnchor = useRef<HTMLButtonElement>(null)
   const card = useRef<HTMLElement | null>(null)
@@ -100,6 +113,14 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
     })
   }, [pinPop])
 
+  const trash = (): void => {
+    // Only when this card has the keyboard, and only once the note is gone.
+    const held = card.current?.contains(document.activeElement) || menuOpen
+    const element = card.current
+    if (held) focusNeighbour(element)
+    void trashNote(note.id)
+  }
+
   const move = (direction: MoveDirection): void => {
     moveNoteByKeyboard(note.id, direction)
     refocus()
@@ -112,7 +133,8 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
     // Finishing a text selection inside the note is not a request to open it.
     const selection = window.getSelection()
     if (selection && !selection.isCollapsed && selection.toString().trim().length > 0 && event.currentTarget.contains(selection.anchorNode)) return
-    openNote(note.id, note.collapsed ? null : caretHintAt(event.currentTarget, event.clientX, event.clientY))
+    // On the fade the note goes on, and he wants its end.
+    openNote(note.id, note.collapsed || event.clientY >= fadeOf(event.currentTarget) ? null : caretHintAt(event.currentTarget, event.clientX, event.clientY))
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
@@ -126,14 +148,16 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
       openNote(note.id)
     } else if (event.key === 'Delete') {
       event.preventDefault()
-      void trashNote(note.id)
+      trash()
     } else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
       event.preventDefault()
-      setMenuOpen(true)
+      setMenu({})
     }
   }
 
+  const clicked = useMemo(() => (menu?.picture ? imagesOf(note.content).find((image) => image.attachmentId === menu.picture) : undefined), [menu, note.content])
   const entries: MenuEntry[] = !menuOpen ? [] : [
+    ...(clicked ? [...pictureEntries(clicked, () => openNotePictures(note.content, clicked.attachmentId, clicked.caption)), { kind: 'separator' as const }] : []),
     { label: 'Open', icon: <Pencil size={15} />, hint: 'Enter', onSelect: () => openNote(note.id) },
     { label: pinned ? 'Unpin' : 'Pin', icon: pinned ? <PinOff size={15} /> : <Pin size={15} />, onSelect: pin },
     {
@@ -152,7 +176,7 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
     { label: 'Move left', icon: <ArrowLeft size={15} />, hint: 'Alt+←', onSelect: () => move('left') },
     { label: 'Move right', icon: <ArrowRight size={15} />, hint: 'Alt+→', onSelect: () => move('right') },
     { kind: 'separator' },
-    { label: 'Move to Trash', icon: <Trash2 size={15} />, hint: 'Del', danger: true, onSelect: () => void trashNote(note.id) }
+    { label: 'Move to Trash', icon: <Trash2 size={15} />, hint: 'Del', danger: true, onSelect: trash }
   ]
 
   const className = ['note', paired ? (slot === 0 ? 'is-left' : 'is-right') : 'is-full', placeholder ? 'is-placeholder' : '', spotlit ? 'is-spotlit' : '', pinned ? 'is-pinned' : '', menuOpen ? 'has-menu' : '']
@@ -173,7 +197,7 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
       onContextMenu={(event) => {
         if ((event.target as HTMLElement).closest('a, input')) return
         event.preventDefault()
-        setMenuOpen(true)
+        setMenu({ at: { x: event.clientX, y: event.clientY }, picture: (event.target as HTMLElement).closest<HTMLElement>('.note-image')?.dataset.picture })
       }}
     >
       <div className="note-tools">
@@ -183,14 +207,17 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
         <IconButton label={pinned ? 'Unpin' : 'Pin'} active={pinned} className={pinPop ? 'is-popping' : undefined} onClick={pin} onAnimationEnd={onPinAnimationEnd}>
           {pinned ? <PinOff size={15} /> : <Pin size={15} />}
         </IconButton>
-        <IconButton ref={menuAnchor} label="Note actions" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>
+        <IconButton ref={menuAnchor} label="Note actions" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenu(menuOpen ? null : {})}>
           <Ellipsis size={16} />
         </IconButton>
       </div>
       {menuOpen ? (
-        <Popover anchor={menuAnchor.current} open onClose={() => setMenuOpen(false)} align="end" role="menu" label="Note actions">
-          <MenuList entries={entries} onDone={() => setMenuOpen(false)} />
-        </Popover>
+        <>
+          {menu.at ? createPortal(<span ref={setPoint} className="context-anchor" style={{ left: menu.at.x, top: menu.at.y }} />, document.body) : null}
+          <Popover anchor={menu.at ? point : menuAnchor.current} open={!menu.at || point !== null} onClose={() => setMenu(null)} align={menu.at ? 'start' : 'end'} role="menu" label="Note actions" closeOnScroll={menu.at !== undefined}>
+            <MenuList entries={entries} onDone={() => setMenu(null)} />
+          </Popover>
+        </>
       ) : null}
 
       {pinned ? <Pin className="note-pin-mark" size={13} aria-hidden /> : null}
@@ -218,7 +245,7 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
             doc={note.content}
             onToggleTask={(index, checked) => toggleTask(note.id, index, checked)}
             onOpenLink={(href) => void openLink(href)}
-            onOpenImage={openImagePreview}
+            onOpenImage={(id, caption) => openNotePictures(note.content, id, caption)}
           />
         </div>
       )}
