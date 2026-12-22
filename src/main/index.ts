@@ -264,12 +264,14 @@ async function main(): Promise<void> {
      * contains answers). Under test nothing is ever fetched: an address with no stand-in fails as
      * if there were no connection.
      */
-    biasResponses: Record<string, { status: number; body: string }> | null
+    biasResponses: Record<string, { status: number; body: string; etag?: string }> | null
     /** The addresses the Bias view asked for, in order. */
     biasAsked: string[]
+    /** Everything the last request for each of them carried. */
+    biasSent: Record<string, Record<string, string>>
     /** What Windows would say of the pressed hotkey's own key: still down. */
     keyDown: boolean
-  } = { failSaves: false, quitChoice: 'ask', clockOffsetMs: 0, desktopSources: null, captureError: null, windowGeometry: null, lastWindowThumbnailSize: null, biasResponses: null, biasAsked: [], keyDown: false }
+  } = { failSaves: false, quitChoice: 'ask', clockOffsetMs: 0, desktopSources: null, captureError: null, windowGeometry: null, lastWindowThumbnailSize: null, biasResponses: null, biasAsked: [], biasSent: {}, keyDown: false }
   const now = (): number => Date.now() + testHooks.clockOffsetMs
 
   /**
@@ -482,8 +484,9 @@ async function main(): Promise<void> {
   // The Bias view's sources: see biasRequest.ts. Under test the same requests are made, and
   // answered from stand-ins instead of the network.
   if (isTest) {
-    answerFromStandIns((url) => {
+    answerFromStandIns((url, headers) => {
       testHooks.biasAsked.push(url)
+      testHooks.biasSent[url] = Object.fromEntries(headers)
       const key = Object.keys(testHooks.biasResponses ?? {}).find((part) => url.includes(part))
       return key === undefined ? null : testHooks.biasResponses![key]!
     })
@@ -555,10 +558,13 @@ async function main(): Promise<void> {
     candles.reschedule()
     bannerClock.check()
     shortcuts.retry()
+    // Last night's news and prices are asked for again now, and not when their turn comes.
+    if (!isTest) void bias.wake()
   })
   powerMonitor.on('unlock-screen', () => {
     bannerClock.check()
     shortcuts.retry()
+    if (!isTest) void bias.wake()
   })
 
   const startMode: ShowMode = process.argv.includes('--hidden') ? 'hidden' : process.argv.includes(AUTOSTART_ARG) ? 'inactive' : 'focus'

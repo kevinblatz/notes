@@ -66,7 +66,9 @@ describe('the Bias view\'s fetching', () => {
     // And a month of hourly bars for the two indexes, for the chart's read.
     expect(prices(asked).filter((item) => item.includes('interval=60m')).sort()).toEqual(['MES=F?interval=60m', 'MNQ=F?interval=60m'])
     expect(asked.filter((url) => url.includes('interval=60m')).every((url) => url.includes('range=1mo'))).toBe(true)
-    expect(asked.filter((url) => url.includes('finance.yahoo.com') && !url.includes('interval=60m')).every((url) => url.includes('range=5d'))).toBe(true)
+    expect(asked.filter((url) => url.includes('interval=5m')).every((url) => url.includes('range=5d'))).toBe(true)
+    // The contract on the map the first time as far back as the feed goes, for the untaken levels of last week.
+    expect(asked.filter((url) => url.includes('interval=1m')).every((url) => url.includes('range=8d'))).toBe(true)
     expect(snapshot.quotes.map((quote) => quote.key)).toEqual(['MES', 'MNQ', 'oil', 'vix', 'us10y', 'dollar', 'gold'])
     expect(snapshot.levels?.levels).toHaveLength(6)
     expect(snapshot.lean?.side).toBe('mixed')
@@ -100,7 +102,7 @@ describe('the Bias view\'s fetching', () => {
     // A minute on, with the window still asking: the wire again and the contract on the chart, nothing else.
     clock.now += 45_000
     await service.snapshot({ symbol: 'MES', mode: 'fresh' })
-    expect(asked.slice(first)).toEqual([expect.stringContaining('investinglive.com/feed'), expect.stringContaining('MES%3DF?interval=1m')])
+    expect(asked.slice(first)).toEqual([expect.stringContaining('financialjuice.com/feed'), expect.stringContaining('MES%3DF?interval=1m')])
     // Three minutes on, the tiles are due: two a turn, never all at once.
     clock.now += 3 * MINUTE_MS
     const before = asked.length
@@ -123,8 +125,9 @@ describe('the Bias view\'s fetching', () => {
       clock.now = NOW + passed
       await service.snapshot({ symbol: 'MES', mode: 'fresh' })
     }
-    expect(count('investinglive')).toBe(11)
     expect(count('financialjuice')).toBe(11)
+    // The other wire's feed is put together once an hour: every ten minutes is often enough.
+    expect(count('investinglive')).toBe(2)
     expect(count('bloomberg-markets')).toBe(6)
     expect(count('google-business')).toBe(4)
     expect(count('bbc-world')).toBe(3)
@@ -132,7 +135,7 @@ describe('the Bias view\'s fetching', () => {
     expect(count('wired')).toBe(2)
   })
 
-  it('with nobody looking the feeds go at their slow pace: a wire every five minutes, a desk every quarter of an hour', async () => {
+  it('with nobody looking the feeds go at their slow pace: the wire every five minutes, a paper every quarter of an hour, a desk every half hour', async () => {
     const answers: Record<string, Fetched | Error> = { ...standIns() }
     for (const feed of FEEDS) answers[feed.url] = { status: 200, body: feedXml() }
     const { service, asked, clock } = world({ answers })
@@ -141,10 +144,10 @@ describe('the Bias view\'s fetching', () => {
       clock.now = NOW + passed
       await service.tick()
     }
-    expect(count('investinglive')).toBe(7)
-    expect(count('bloomberg-markets')).toBe(7)
-    expect(count('bbc-world')).toBe(3)
-    expect(count('techcrunch')).toBe(3)
+    expect(count('financialjuice')).toBe(7)
+    expect(count('bloomberg-markets')).toBe(3)
+    expect(count('bbc-world')).toBe(2)
+    expect(count('techcrunch')).toBe(2)
     expect(count('wired')).toBe(2)
   })
 
@@ -318,7 +321,8 @@ describe('the Bias view\'s fetching', () => {
     const { service, answers, clock } = world()
     await service.snapshot({ symbol: 'MES', mode: 'fresh' })
     answers.ff_calendar_thisweek = { status: 200, body: '<html>Request denied</html>' }
-    answers['investinglive.com/feed'] = { status: 503, body: '' }
+    delete answers['investinglive.com/feed']
+    answers['financialjuice.com/feed'] = { status: 503, body: '' }
     const slow = new Error('aborted')
     slow.name = 'TimeoutError'
     answers[`chart/${encodeURIComponent('MES=F')}`] = slow
@@ -370,7 +374,9 @@ describe('the Bias view\'s fetching', () => {
 })
 
 describe('keeping the sources fresh with nobody looking', () => {
-  const news = (asked: readonly string[]): number => asked.filter((url) => url.includes('investinglive.com/feed')).length
+  const news = (asked: readonly string[]): number => asked.filter((url) => url.includes('financialjuice.com/feed')).length
+  /** The same world with the fast wire answering. */
+  const wired = (): World => world({ answers: { ...standIns(), 'financialjuice.com/feed': { status: 200, body: feedXml() } } })
   /** The prices asked for, by name: 'MES=F'. */
   const names = (asked: readonly string[]): string[] => prices(asked).map((name) => name.split('?')[0]!)
 
@@ -389,7 +395,7 @@ describe('keeping the sources fresh with nobody looking', () => {
   })
 
   it('ticks every 15 seconds fetch nothing until something is due: prices every five minutes, the news at its own pace', async () => {
-    const { service, asked, clock } = world()
+    const { service, asked, clock } = wired()
     await service.tick()
     asked.length = 0
     for (let passed = 15_000; passed < 5 * MINUTE_MS; passed += 15_000) {
@@ -434,7 +440,7 @@ describe('keeping the sources fresh with nobody looking', () => {
   it('around a red-folder US release the headlines are asked every 30 seconds, from two minutes before to twenty after', async () => {
     // The made-up calendar has the rate decision at 1:00 PM Chicago.
     const release = Date.UTC(2026, 11, 9, 19, 0)
-    const { service, asked, clock } = world()
+    const { service, asked, clock } = wired()
     clock.now = release - 10 * MINUTE_MS
     await service.tick()
     asked.length = 0

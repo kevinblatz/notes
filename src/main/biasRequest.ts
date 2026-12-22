@@ -1,7 +1,8 @@
 /**
- * The one way the Bias sources are asked: a plain GET through Chromium's own network stack (so
+ * The one way the News tab's sources are asked: a plain GET through Chromium's own network stack (so
  * the system's proxy and certificates apply), in a session of its own that lives in memory only.
- * Nothing is sent along (no cookies) and nothing is kept. Only https, and only the hosts the app
+ * Nothing is sent along (no cookies, only the mark the source itself put on the copy already held,
+ * so that it need not send it again) and nothing is kept. Only https, and only the hosts the app
  * lists: a redirect to anywhere else ends the request.
  *
  * Under test the session answers from stand-ins instead of the network (see `standInFor`), so
@@ -9,7 +10,7 @@
  */
 import { net, session, type Session } from 'electron'
 import { isAllowedUrl } from '@shared/bias/sources'
-import type { Fetched } from './bias'
+import type { Fetched, Validators } from './bias'
 
 /** No "persist:" in front: the session is never written to disk. */
 const PARTITION = 'bias-sources'
@@ -45,8 +46,15 @@ function named(name: string, message: string): Error {
   return error
 }
 
+/** A header's first value, when it has one that can be sent back as it is. */
+function headerOf(headers: Record<string, string | string[]>, name: string): string | undefined {
+  const value = headers[name]
+  const first = Array.isArray(value) ? value[0] : value
+  return typeof first === 'string' && first !== '' && first.length <= 200 && /^[\x20-\x7e]+$/.test(first) ? first : undefined
+}
+
 /** Rejects when nothing answers; the error's name is "TimeoutError" when it took too long. */
-export function requestText(url: string, timeoutMs: number): Promise<Fetched> {
+export function requestText(url: string, timeoutMs: number, held?: Validators): Promise<Fetched> {
   return new Promise<Fetched>((resolve, reject) => {
     if (!isAllowedUrl(url)) {
       reject(new Error('Not an address this app asks.'))
@@ -67,6 +75,8 @@ export function requestText(url: string, timeoutMs: number): Promise<Fetched> {
       })
     const timer = setTimeout(() => stop(named('TimeoutError', 'The source took too long to answer.')), timeoutMs)
     request.setHeader('Accept', ACCEPT)
+    if (held?.etag) request.setHeader('If-None-Match', held.etag)
+    if (held?.modified) request.setHeader('If-Modified-Since', held.modified)
     // A redirect is followed only to another address the app lists (it must be decided right here).
     request.on('redirect', (_status, _method, redirectUrl) => {
       if (isAllowedUrl(redirectUrl)) request.followRedirect()
@@ -82,7 +92,11 @@ export function requestText(url: string, timeoutMs: number): Promise<Fetched> {
         if (size > MAX_BYTES) stop(new Error('The source sent more than expected.'))
         else chunks.push(chunk)
       })
-      response.on('end', () => settle(() => resolve({ status, body: status === 200 ? Buffer.concat(chunks).toString('utf8') : '' })))
+      const etag = headerOf(response.headers, 'etag')
+      const modified = headerOf(response.headers, 'last-modified')
+      response.on('end', () =>
+        settle(() => resolve({ status, body: status === 200 ? Buffer.concat(chunks).toString('utf8') : '', ...(etag ? { etag } : {}), ...(modified ? { modified } : {}) }))
+      )
       response.on('error', () => stop(new Error('The answer broke off.')))
       response.on('aborted', () => stop(new Error('The answer broke off.')))
     })
@@ -93,12 +107,15 @@ export function requestText(url: string, timeoutMs: number): Promise<Fetched> {
 
 /**
  * Under test: every request of the Bias session is answered here instead of by the network.
- * `answer` gives the stand-in for an address, or null for "nothing answers".
+ * `answer` gives the stand-in for an address, or null for "nothing answers". One with a mark on
+ * it answers "still the same" when the mark comes back, as a server does.
  */
-export function answerFromStandIns(answer: (url: string) => Fetched | null): void {
+export function answerFromStandIns(answer: (url: string, headers: Headers) => Fetched | null): void {
   biasSession().protocol.handle('https', (request) => {
-    const standIn = answer(request.url)
+    const standIn = answer(request.url, request.headers)
     if (!standIn) return Response.error()
-    return new Response(standIn.status === 200 ? standIn.body : '', { status: standIn.status })
+    const { etag } = standIn
+    if (etag && request.headers.get('if-none-match') === etag) return new Response(null, { status: 304, headers: { etag } })
+    return new Response(standIn.status === 200 ? standIn.body : '', { status: standIn.status, headers: etag ? { etag } : {} })
   })
 }
