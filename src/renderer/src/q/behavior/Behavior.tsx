@@ -25,6 +25,7 @@ import { type Series } from '../research/data'
 import { useMoments, useMomentError, loadMoments } from '../research/moments'
 import { EarlierCheckins, useCheckins } from './Editor'
 import { tradeKey, type Checkins } from './checkins'
+import { useKeptBars } from './kept'
 import { sections, definition, filters, topicOf, titles, position, unprovenLine, type Section } from './questions'
 import { issues, type Coverage, type Horizon, type PathRead } from './path'
 import {
@@ -64,6 +65,8 @@ interface Context {
   notes: Checkins
   r: Report
   props: Props
+  /** The app has one-minute prices of his own days (kept.ts). */
+  kept: boolean
   active?: Topic
 }
 const metric = (n: number | null) => (n === null || n === 0 ? '' : n > 0 ? 'up' : 'down')
@@ -264,7 +267,8 @@ function Panel({ topic, context, children }: { topic: Topic; context: Context; c
 function Direction({ context }: { context: Context }) {
   const { r, props } = context
   const all = r.taken.length + r.passes.length
-  const hasBars = !!props.series && props.series.id !== 'practice'
+  const chosen = !!props.series && props.series.id !== 'practice'
+  const hasBars = chosen || context.kept
   const coverage = r.paths.length + r.groups.taken[1]!.items.length
   const order: Topic[] = ['bias', 'calls', 'stopped', 'taken', 'timing']
   return (
@@ -272,19 +276,23 @@ function Direction({ context }: { context: Context }) {
       <section className="qbh-path">
         <div className="qbh-row">
           <b>
-            {hasBars
+            {chosen
               ? props.series!.symbol + ' · ' + props.series!.intervalMs / 60000 + ' min candles'
-              : 'Compare your read with the next move'}
+              : hasBars
+                ? 'The one-minute prices of your days'
+                : 'Compare your read with the next move'}
           </b>
           <button onClick={props.onData}>
             <FilePlus2 size={15} />
-            {hasBars ? 'Change candles' : 'Load candles'}
+            {chosen ? 'Change candles' : 'Load candles'}
           </button>
         </div>
-        <p>
-          Use a 1–5 minute candle CSV covering the same dates and symbol. Your fills tell us what you made. Candles show where
-          price went.
-        </p>
+        {!hasBars && (
+          <p>
+            Each trading day’s one-minute prices are kept by themselves from now on. For older days use a 1–5 minute candle CSV
+            covering the same dates and symbol.
+          </p>
+        )}
         {hasBars && (
           <small>
             {coverage} of {all} decisions have a complete {r.horizon} min move. {r.reads.length} include a testable directional
@@ -433,11 +441,12 @@ export default function Behavior(props: Props) {
   const [day, showDay] = useState(false)
   const [advanced, more] = useState(false)
   const normalized = series?.id === 'practice' ? undefined : series
+  const kept = useKeptBars(entries, moments)
   const r = useMemo(
-    () => report({ journal, entries, days, config, notes: input.notes, moments, data: normalized, now: appNow() }, scope),
-    [journal, entries, days, config, input.notes, moments, normalized, scope]
+    () => report({ journal, entries, days, config, notes: input.notes, moments, data: normalized, kept, now: appNow() }, scope),
+    [journal, entries, days, config, input.notes, moments, normalized, kept, scope]
   )
-  const context: Context = { notes: input.notes, r, props, active }
+  const context: Context = { notes: input.notes, r, props, active, kept: kept.length > 0 }
   const all = [...r.taken, ...r.passes].sort((a, b) => b.day.localeCompare(a.day) || (b.at ?? 0) - (a.at ?? 0))
   const focus = entryId ? all.find((d) => d.id === entryId) : undefined
   const symbols = [
@@ -565,7 +574,7 @@ export default function Behavior(props: Props) {
               <p>
                 {limited
                   ? 'Try another period or market.'
-                  : 'Import closed trades to study outcomes. Record a bias or pass before the move, then add candles to see how the market responded.'}
+                  : 'Import closed trades to study outcomes. Say a bias or a pass before the move, and see here how the market responded.'}
               </p>
               <div className="qbh-row">
                 {limited ? (

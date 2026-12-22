@@ -17,7 +17,7 @@ import {
 } from '../insights/model'
 import { dayFacts, dayRecordsOf, saysExitOnPlan, saysStopped } from './calendar'
 import { dayKey, tradeKey, type Checkins, type DayNote, type Sight, type TradeNote, type TradeSeen } from './checkins'
-import { pathAfter, type Bars, type Coverage, type Horizon, type PathRead, type Side } from './path'
+import { pathThrough, type Bars, type Coverage, type Horizon, type PathRead, type Side } from './path'
 import { MINUTE_MS, receiptOf, writtenBefore } from '../research/decisions'
 import { enough, enoughGroup, notYet, rate } from '../sample'
 
@@ -59,7 +59,9 @@ export interface Inputs {
   config: JournalConfig
   notes: Checkins
   moments: readonly MomentHint[]
+  /** The price set he chose, and the prices the app kept of his days (kept.ts), one set a market. */
   data?: Bars
+  kept?: readonly Bars[]
   now: number
 }
 type Read = { source: 'Linked idea' | 'Journal bias' | 'Pass'; side: Side; anchor: number | null; path: PathRead | Coverage }
@@ -410,7 +412,8 @@ function validSize(row: Observation, entry: Entry) {
 }
 
 function sample(input: Inputs, horizon: Horizon) {
-  const { entries, config, journal: j, notes, moments, data, now } = input
+  const { entries, config, journal: j, notes, moments, now } = input
+  const sets = [input.data, ...(input.kept ?? [])]
   const index = new Map(entries.filter((e) => isLive(e) && e.data.kind === 'trade').map((e) => [e.id, e]))
   const days = dayRecordsOf(entries, input.days)
   const linked = new Map<string, MomentHint[]>()
@@ -432,7 +435,7 @@ function sample(input: Inputs, horizon: Horizon) {
     from: number | null = at
   ) => {
     if (day > j.today || (at !== null && (!Number.isFinite(at) || at > now))) return
-    const path = direction ? pathAfter(data, symbol, from, direction, horizon, now) : undefined
+    const path = direction ? pathThrough(sets, symbol, from, direction, horizon, now) : undefined
     passes.push({
       id,
       title: [symbol, direction, 'passed'].filter(Boolean).join(' '),
@@ -508,7 +511,7 @@ function sample(input: Inputs, horizon: Horizon) {
     const record = days.get(d.day)
     const day = dayFacts(record, config)
     const direction = d.origins.direction?.from === 'default' ? undefined : (d.direction ?? undefined)
-    const path = direction ? pathAfter(data, row.symbol, row.start, direction, horizon, now) : undefined
+    const path = direction ? pathThrough(sets, row.symbol, row.start, direction, horizon, now) : undefined
     // What its page says, with what he told Q at the moment (its linked idea, exit and entry): the
     // side the trade's page compares an earlier check-in with too (`tradeSide`).
     const side = tradeSide(entry, row, linked.get(row.id) ?? [])
@@ -528,7 +531,7 @@ function sample(input: Inputs, horizon: Horizon) {
           source: idea ? 'Linked idea' : 'Journal bias',
           side: bias,
           anchor,
-          path: pathAfter(data, row.symbol, anchor, bias, horizon, now)
+          path: pathThrough(sets, row.symbol, anchor, bias, horizon, now)
         }
       : undefined
     const states = d.states.filter((s) => s.origin?.from !== 'default' && s.phase !== 'after')
@@ -561,7 +564,7 @@ function sample(input: Inputs, horizon: Horizon) {
       timing ? 'Entry ' + timing : '',
       confidence ? 'Confidence ' + confidence + '/5' : ''
     ].filter(Boolean)
-    const after = direction ? pathAfter(data, row.symbol, row.end, direction, horizon, now) : undefined
+    const after = direction ? pathThrough(sets, row.symbol, row.end, direction, horizon, now) : undefined
     taken.push({
       id: row.id,
       day: row.day,

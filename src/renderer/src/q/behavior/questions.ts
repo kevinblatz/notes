@@ -283,7 +283,7 @@ export function brief(r: Report, text: string) {
   if (!selected.length)
     lines.push(
       ['bias', 'calls', 'taken', 'stopped', 'afterExit'].includes(topic)
-        ? 'No matching observations yet. Load matching candles and check the times, direction and tags in Behavior.'
+        ? 'No matching observations yet. Check the times, direction and tags in Behavior.'
         : 'No matching observations yet. Add trade details and day notes in Trades.'
     )
   if (/\b(?:when|where|show|find|which)\b/i.test(text)) {

@@ -88,3 +88,21 @@ export function pathAfter(
     favorable: side === 'long' ? hi - open : open - lo
   }
 }
+
+/**
+ * The same out of several sets of candles, his own choice first: the first one that holds the whole
+ * move. When none does, the reason of the one that came closest (a hole in the right market says
+ * more than another market).
+ */
+export function pathThrough(
+  sets: readonly (Bars | undefined)[],
+  ...[symbol, at, side, horizon, now]: [symbol: string | undefined, at: number | null, side: Side, horizon: Horizon, now: number]
+): PathRead | Coverage {
+  let reason: Coverage = 'missing'
+  for (const data of sets) {
+    const read = pathAfter(data, symbol, at, side, horizon, now)
+    if (typeof read === 'object') return read
+    if (reason === 'missing' || (reason === 'market' && read !== 'missing')) reason = read
+  }
+  return reason
+}

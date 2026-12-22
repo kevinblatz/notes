@@ -12,21 +12,26 @@ export async function askBehavior(text: string): Promise<string> {
     const [
       { getSeries },
       { readMoments, loadMoments },
+      { keptBars },
       { getEvidence },
       { appNow },
       { getTrades },
+      { allEntries },
       { ensureJournalLoaded }
     ] = await Promise.all([
       import('../research/data'),
       import('../research/moments'),
+      import('./kept'),
       import('../insights/evidence'),
       import('../../state/store'),
       import('../../trades/store'),
+      import('../../trades/select'),
       import('../../trades/actions')
     ])
     if (!(await ensureJournalLoaded())) return 'I couldn’t load your trade history. Try opening Trades.'
     await loadMoments()
     const data = await getSeries()
+    const kept = await keptBars(allEntries(), readMoments()).catch(() => [])
     // His day pages, check-ins and what he told Q are about him, in either calendar; the trades are the
     // ones of the calendar he names, else of the one showing, as on Behavior's page.
     const answer = ({ journal, entries }: NamedJournal): string =>
@@ -39,6 +44,7 @@ export async function askBehavior(text: string): Promise<string> {
             config: getTrades().config,
             now: appNow(),
             data: data?.id === 'practice' ? undefined : data,
+            kept,
             notes: readCheckins(localStorage),
             moments: readMoments()
           },
