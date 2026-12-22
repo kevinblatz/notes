@@ -19,6 +19,7 @@
  *   sharedSince(from)               the shared notes changed since then, for the readers of a day (dayNotes.ts)
  *   notesAroundTrade(data, config)  the entries and pictures written around one trade, placed against it (around.ts)
  *   readsBefore(at, zone)           his market reads written before `at` since the session before closed, no word of them at or after it
+ *   readsBeforeReady(moments, zone) `readsBefore` for many moments made ready in short pieces, for a search over every trade
  *   chartsBefore(at, zone)          the pictures he had put in them by then, in the same stretch
  *   pictureIds()                    every picture of theirs with a time
  *   noteName(id)                    the shared note's name, as the board shows it
@@ -40,22 +41,6 @@ import { getState, useStore } from '../../state/store'
 import { aroundWindow, placed, tradeSpan, type AroundItem } from './around'
 import { hisWords, readsOf, readWords, type MarketReadItem } from './reads'
 
-/** A note Q may read. What it holds is worked out the first time it is asked for: all of a year's notes at once would hold the window up. */
-interface Shared {
-  note: Note
-  readonly entries: NoteEntry[]
-  /** When its latest timed entry was written; null when none has a time. */
-  readonly last: number | null
-  reads: MarketReadItem[] | null
-  /** A replay, a sim or a backtest is named in it: which of its lines are his is then worked out over all of them. */
-  practice?: boolean
-  /**
-   * The reads of some of its entries (readsBefore: those he had written before a moment), by which
-   * entries, each worked out the first time it is asked for. Gone with the note's revision.
-   */
-  partReads?: Map<string, ReadonlyArray<{ at: number; words: string }>>
-}
-
 /**
  * What a note holds. One that cannot be read (a bug, one odd line) takes no other with it: it counts
  * as one line without a time, its bare words.
@@ -71,26 +56,44 @@ function entriesFrom(note: Note): NoteEntry[] {
   }
 }
 
-/** When the latest timed entry of a note was written, or null. */
-function lastWritten(entries: readonly NoteEntry[]): number | null {
-  let last: number | null = null
-  for (const entry of entries) if (entry.at !== null && (last === null || entry.at > last)) last = entry.at
-  return last
+/** When the first and the latest timed entry of a note were written; null when none has a time. */
+function writtenIn(entries: readonly NoteEntry[]): { first: number; last: number } | null {
+  let first = Infinity
+  let last = -Infinity
+  for (const entry of entries) {
+    if (entry.at === null) continue
+    first = Math.min(first, entry.at)
+    last = Math.max(last, entry.at)
+  }
+  return first <= last ? { first, last } : null
 }
 
-function sharedOf(note: Note): Shared {
-  let entries: NoteEntry[] | undefined
-  let last: number | null | undefined
-  return {
-    note,
-    get entries() {
-      return (entries ??= entriesFrom(note))
-    },
-    get last() {
-      if (last === undefined) last = lastWritten(this.entries)
-      return last
-    },
-    reads: null
+/** A note Q may read. What it holds is worked out the first time it is asked for: all of a year's notes at once would hold the window up. */
+class Shared {
+  note: Note
+  reads: MarketReadItem[] | null = null
+  /** A replay, a sim or a backtest is named in it: which of its lines are his is then worked out over all of them. */
+  practice?: boolean
+  /**
+   * The reads of some of its entries (readsBefore: those he had written before a moment), by which
+   * entries, each worked out the first time it is asked for. Gone with the note's revision.
+   */
+  partReads?: Map<string, ReadonlyArray<{ at: number; words: string }>>
+  private held: NoteEntry[] | null = null
+  private span: { first: number; last: number } | null | undefined = undefined
+
+  constructor(note: Note) {
+    this.note = note
+  }
+
+  get entries(): NoteEntry[] {
+    return (this.held ??= entriesFrom(this.note))
+  }
+
+  /** Whether some of it may have been written in [from, to). The notes of other days are left out by it, unread. */
+  writtenWithin(from: number, to: number): boolean {
+    if (this.span === undefined) this.span = writtenIn(this.entries)
+    return this.span !== null && this.span.last >= from && this.span.first < to
   }
 }
 
@@ -112,7 +115,7 @@ function sharedNotes(): Map<string, Shared> {
     if (note.deletedAt !== null) continue
     const known = seen.get(note.id)
     let item = known && known.revision === note.revision ? known.shared : undefined
-    if (item === undefined) item = qNotes([note]).length > 0 ? sharedOf(note) : null
+    if (item === undefined) item = qNotes([note]).length > 0 ? new Shared(note) : null
     else if (item) item.note = note
     nextSeen.set(note.id, { revision: note.revision, shared: item })
     if (item) next.set(note.id, item)
@@ -206,7 +209,7 @@ export function readAt(noteId: string, at: number, timeKnown: boolean): MarketRe
 export function entriesBetween(from: number, to: number): Array<{ noteId: string; entry: NoteEntry & { at: number }; n: number }> {
   const found: Array<{ noteId: string; entry: NoteEntry & { at: number }; n: number }> = []
   for (const [noteId, item] of sharedNotes()) {
-    if (!changedSince(item, from)) continue
+    if (!changedSince(item, from) || !item.writtenWithin(from, to)) continue
     const seen = new Map<string, number>()
     for (const entry of item.entries) {
       // Twins share their moment, so they are all in the stretch or all out of it: only the
@@ -319,8 +322,8 @@ export function readsBefore(at: number, zone: string): string[] {
   const start = readsFrom(at, zone)
   const found: Array<{ at: number; words: string }> = []
   for (const item of sharedNotes().values()) {
-    // A note with nothing written since then has no read of it.
-    if (item.last === null || item.last < start) continue
+    // A note with nothing written since then, or nothing yet at that moment, has no read of it.
+    if (!item.writtenWithin(start, at)) continue
     const picked: number[] = []
     for (const [i, entry] of item.entries.entries())
       if (entry.kind === 'text' && entry.text?.trim() && entry.at !== null && entry.at >= start && provablyBefore(entry, at)) picked.push(i)
@@ -339,6 +342,25 @@ export function readsBefore(at: number, zone: string): string[] {
     found.push(...reads)
   }
   return found.sort((a, b) => a.at - b.at).map((read) => read.words)
+}
+
+/** The longest piece of reading he waits for himself (a search he asked for): longer than an idle one, and still nothing he can feel. */
+const ASKED_PIECE_MS = 24
+
+/**
+ * `readsBefore` for each of these moments, worked out and kept, with the window free between the
+ * pieces: a search asks for the reads before every trade, and with years of notes that is seconds of work.
+ */
+export async function readsBeforeReady(moments: readonly number[], zone: string, signal?: AbortSignal): Promise<void> {
+  let until = performance.now() + ASKED_PIECE_MS
+  for (const at of moments) {
+    if (performance.now() >= until) {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      if (signal?.aborted) return
+      until = performance.now() + ASKED_PIECE_MS
+    }
+    readsBefore(at, zone)
+  }
 }
 
 type TimedPicture = NoteEntry & { at: number; attachmentId: string }

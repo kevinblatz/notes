@@ -1,8 +1,9 @@
 import { CT } from '@shared/bias/clock'
+import { momentsOf } from '@shared/trades/moments'
 import { tradingDayAt, windowsAt, journalClock } from '@shared/trades/time'
 import type { Entry, JournalConfig } from '@shared/trades/types'
 import { indexJournal } from '../insights/model'
-import { chartsBefore, pictureIds, readsBefore } from '../notes/collect'
+import { chartsBefore, pictureIds, readsBefore, readsBeforeReady } from '../notes/collect'
 import { loadMoments, readMoments } from '../research/moments'
 import type { Series } from '../research/data'
 import { indexPictures } from './imageCache'
@@ -115,6 +116,10 @@ export async function search(
     throw Error(
       'Add a chart, choose a trade with pre-entry information, or name your setup. Try “MNQ long after a liquidity sweep and FVG”.'
     )
+  // His notes are read for every trade first, a little at a time: in one go it held the window for seconds.
+  const { timeZone } = config.profile
+  await readsBeforeReady(entries.flatMap((entry) => momentsOf(entry.data, timeZone)?.tIn ?? []), timeZone, signal)
+  signal?.throwIfAborted()
   const prior = priorTrades(entries, journal, config, series, indexed, query, args.entryId ?? args.excludeId, written)
   const ref = charts ? query.charts[0] : undefined
   const { pictures, misses } = await indexPictures(
