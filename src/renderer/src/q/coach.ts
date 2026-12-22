@@ -47,7 +47,8 @@ export function intent(text: string, lane: Lane) {
     (/^(explain|describe|analy[sz]e|review|what|when|how|can|did|have|show|compare|why|where|teach|do|does|is|should|could|would)\b/i.test(
       text.trim()
     ) ||
-      text.trim().endsWith('?'))
+      text.trim().endsWith('?') ||
+      asksBack(text))
   )
     return { lane: 'ask' as const, body: text.trim() }
   const prefix =

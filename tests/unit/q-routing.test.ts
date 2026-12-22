@@ -132,7 +132,8 @@ it('asks about what was are questions; only "remember" and a statement is someth
     'do you remember when I took the MES short'
   ]) {
     expect(intent(text, 'ask'), text).toEqual({ lane: 'ask', body: text })
-    expect(intent(text, 'followup').lane, text).toBe(text.startsWith('do ') || text.endsWith('?') ? 'ask' : 'followup')
+    // Asked while Q waits for more on a trade, it is not written onto that trade.
+    expect(intent(text, 'followup').lane, text).toBe('ask')
   }
   for (const [text, body] of [
     ['remember that I wait for the retest', 'I wait for the retest'],
