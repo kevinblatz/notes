@@ -279,22 +279,31 @@ Settings (Ctrl + Shift + Space was the default before).
 | Do this | To |
 | --- | --- |
 | Click empty space on the board | Start a note right there: between two notes, beside one, or at the end. |
-| **Ctrl + N** | Start a note at the end without the mouse. |
+| **Enter** on the board (no note chosen), or **Ctrl + N** | Start a note at the end without the mouse. In an open note, **Ctrl + N** logs it and starts the next one. |
 | Click a note | Open it for editing, with the caret where you clicked. |
 | **Enter** | New paragraph. |
+| **Tab** | Move a list item in (**Shift + Tab** moves it out). In any other line it does nothing, so it never takes the keyboard out of your words. |
 | **Ctrl + Enter**, *Log note*, *Back*, or **Esc** | Return to the board, or to the note you were in when you opened this one from Find, a trade or Q. The note is kept either way. |
 | **Trades**, **News** or **Q** while a note is open | Look, and come back: the note is as you left it, with the caret in the same place. |
-| **Ctrl + V** | Paste text, or a screenshot you just took (Win + Shift + S). |
+| **Ctrl + V** | Paste text, or a screenshot you just took (Win + Shift + S). On the board it starts a new note with it; with the caret in the title or a caption, a picture goes into the note right under. A table (a fills list, cells from Excel) goes in as one line for each row, the cells apart. |
 | **Ctrl + Shift + V** | Paste as plain text. |
-| Drag an image file in | Onto empty board space: a new image note there. Into an open note: at that spot. |
+| Drag an image file in | Onto empty board space: a new image note there. Onto a note: at its end. Into an open note: at that spot. |
+| Drop your copier's CSV anywhere on the notes | The import sheet of Trades opens with it. |
 | Select text | A small bar appears for bold, italic, underline, strikethrough, colour, highlight and links. |
 | Bar under the note | Paragraph style, font, size, Draw, Organize, lists, checklists, link, add image, undo and redo. The small arrow on its edge folds it away. |
 | **Organize** (the wand beside Draw), or **Ctrl + Shift + O** | Fix the spelling, grammar and punctuation of the whole note, and put back together a thought that strayed off and came back. See *Organize and spelling* below. |
 | Right-click an underlined word | Pick one of up to four suggestions, or *Add to dictionary*. |
 | Click an image, drag its corner | Resize it (the proportions are kept). Type under it to add a caption. |
+| Right-click an image, in the note or on its card | *Open bigger*, *Copy picture* (or click it and press **Ctrl + C**) to paste it in any other app, *Save picture as*. The arrow keys go through the note's other pictures in the bigger view. |
+| Point at an image in an open note, then the pencil (**Draw on this**) | Mark it up: see *Drawing* below. |
 | Type a long title or caption | It wraps onto as many lines as it needs, so all of it stays readable in a narrow window (on the board too). It is still one line of text: **Enter** in the title goes on to the note text (so does **↓** on the title's last line), **Enter** in a caption goes back to the note text, and a pasted line break becomes a space. **Ctrl + Z** there takes back only what was typed or pasted there, never the note text. |
 | **Ctrl + click** a link while editing | Open it in your browser. On the board a plain click opens it. |
-| *Add tag*, under the note | Label the note (Rules, Setups and Journal are suggested; any word works). Find can filter by tag. |
+| *Add tag*, under the note | Label the note (Rules, Setups and Journal are suggested; any word works). The suggestions narrow as you type and **Enter** takes the first. **Ctrl + Z** right after takes the change back. Find can filter by tag. |
+
+Type and the words go into the note, whatever you clicked just before: the q switch, a tag, a button of
+the bar. *-*, *\** or *1.* and a space starts a list once a letter follows; before a number it stays what you
+typed, so `- 2R`, `830.` and `> 7410` are left alone. An address becomes a link as you type only when it
+starts with `http://`, `https://` or `www.`. An e-mail link opens your mail app.
 
 Notes save themselves as you type (within about half a second). *Log note* is just the way back to the board; it is not the
 only thing that saves. A new note you leave completely empty is thrown away; a note with only a
@@ -330,13 +339,15 @@ note, its title, image captions, tags and the quick note strip). Never underline
 - Numbers, prices ($500, -$120, 6,123.25), times (9:30, 09:31:05, 10am), percentages,
   timeframes and R multiples (5m, 4H, M15, +2R), tickers (ES1!), web addresses and emails, text
   in a link or in code.
+- Common first names, cities, brands and AI tools (tyler, chicago, claude, reuters), and the way
+  people talk (shoulda, imma, waitin).
 - Acronyms of two to six capitals, words with a capital inside (TradingView), a capitalised name
   in the middle of a sentence (Powell), and the words you added to your dictionary.
 
 | Do this | To |
 | --- | --- |
 | Right-click an underlined word | See up to four suggestions at the top of the menu, also for a badly misspelled word (opertunaty → opportunity) and two words run together (atleast → at least). Click one to replace the word (one **Ctrl + Z** puts it back). **Add to dictionary** means the word is never underlined or changed again. |
-| **Backspace** or **Ctrl + Z** right after a word was fixed as you typed | Put back what you typed (the space or comma stays). Once you keep it (type on, leave it, or Organize), the word goes into your dictionary, so it is never changed again; delete it instead (Backspace held down) and nothing is added. **Ctrl + Backspace** right after a fix deletes the word, as it does any other. |
+| **Backspace** or **Ctrl + Z** right after a word was fixed as you typed | Put back what you typed (the space or comma stays). Once you keep it (type on, leave it, or Organize), the word goes into your dictionary, so it is never changed again; delete it instead (Backspace held down) and nothing is added. A slip that is always one (teh, didnt, im) stays as typed there and is fixed the next time: only *Add to dictionary* makes it a word. **Backspace** and then a comma or a full stop means you wanted the space gone, not the fix: the word stays fixed. **Ctrl + Backspace** right after a fix deletes the word, as it does any other. |
 | **Organize** (the wand beside Draw in the bar under the note), or **Ctrl + Shift + O** | Fix the whole note in one go, and regroup thoughts that strayed. The shortcut also works while the formatting bar is folded away. A message says what was done (*Organized: 25 fixes, 1 thought regrouped*, *Fixed 6 words*, or *Already tidy*); the words that changed glow for a moment. |
 | **Ctrl + Z** right after, or *Undo* in the message | Put the note back exactly as it was, title included. **Ctrl + Y** does it again. |
 | Settings (**Ctrl + ,**) → *Spelling* | Switch the underlines off or on, switch *Fix spelling as I type* off or on, and see or remove the words you added. |
@@ -359,7 +370,8 @@ is also a word (am, es, ob, val: the rest of the sentence is not typed yet), a c
 in the middle of a sentence, ALL-CAPS words of up to six letters, words with digits, and text in
 a link or in code. It works in notes, the note title, picture captions, the quick note strip
 and the trade boxes, never in the tag field or Find. Until the word list has loaded, only what
-needs no list is fixed (teh, dont, fvg, a lone i).
+needs no list is fixed (teh, dont, fvg, a lone i); what you typed meanwhile is gone through once it is in.
+Several words put in at once (voice typing) are fixed together.
 
 What Organize does, all on your computer (it is a set of fixed rules, not an AI service). It is
 deliberately light: your note keeps its wording and its shape, it is only fixed and, where a
@@ -436,9 +448,13 @@ checker is switched off, so it never underlines trading terms and never download
 | Drop in the middle of a row | Place it above or below that row. |
 | Drop at the left or right edge | Put two notes side by side. A row holds at most two: if it is already full, the note that no longer fits moves to its own row next to the pair. Nothing is ever replaced or merged. |
 | **Alt + Arrow keys** on a focused note | The same moves from the keyboard (Tab reaches each note). |
-| **Ctrl + Z** on the board, or *Undo* in the message | Undo the last move or delete. |
+| **Ctrl + Z** on the board, or *Undo* in the message | Take back the last thing you did there: a move, a tick, a pin, a fold, the q switch, a delete. A short line says which. Once you have written in a note, only deletes from before that come back. |
+| Right-click a note | Its menu, where you clicked. |
 | **Delete** on a focused note | Move it to Trash. |
 | Gear, then **Trash** | Get a deleted note back (*Restore* puts it where it was), or delete it for good. Nothing leaves Trash by itself. |
+
+The app opens at the note you wrote in last. A click on the faded foot of a long note opens it at its
+end.
 
 When the window is narrow, a side-by-side pair is shown stacked; it goes back to side by side
 when the window is wide enough again.
@@ -447,11 +463,14 @@ when the window is wide enough again.
 
 | Do this | To |
 | --- | --- |
-| **Ctrl + K**, or gear then *Find notes* | Search titles, text, image captions and tags. Enter shows the note on the board; Ctrl + Enter opens it. |
+| **Ctrl + F** or **Ctrl + K**, or gear then *Find notes* | Search titles, text, image captions and tags. Enter shows the note on the board, or opens it at the words when its card does not show them; Ctrl + Enter opens it there. The words glow for a moment. |
 | Hover a note, click the pin | Pin it. Pinning adds it to the pinned list; the note does not move. |
 | Gear then *Pinned notes* | Jump to a pinned note, or drag to reorder the list. |
 
-Search looks at the words you typed. It does not read text inside screenshots.
+Write it the way you type: *didnt* finds *didn't*, *fair value gap* finds *FVG* and *orderblock* finds
+*order block*, *4hr* finds *4H*. A day (*today*, *monday*, *12/21*, *dec 21*) finds the notes you started
+or wrote in on that Chicago day, and those that name it. When nothing has a word, one wrong letter is
+allowed for (*londn*). Search looks at the words you typed. It does not read text inside screenshots.
 
 **When a note was written.** Every note carries two tiny stamps at its foot, on the board and
 under the tags when it is open: **Created**, when it was first written down, and **Edited**, when
@@ -512,6 +531,7 @@ banner**.
 | **Done**, or **Ctrl + Enter** | Put the drawing in the note at the caret, the same way a pasted screenshot goes in. It is cropped to what you drew and scaled to the note: a drawing that used the whole width of the sheet fills the note's width, and a smaller sketch keeps its size relative to the sheet. Like any image it can be resized, captioned and opened larger. In the note, one **Ctrl + Z** takes it out again. If nothing was drawn, Done just closes. While the sheet is open, Ctrl + Enter finishes the drawing and does not log the note. |
 | **Cancel**, or **Esc** | Close without adding anything. If you drew something it asks *Discard this drawing?* first, with *Keep drawing* and *Discard*. Pressing Esc again keeps drawing. Quitting with the sheet open puts the drawing in the note; after a crash the sheet opens again as it was. |
 | Point at a drawing in a note, then the pencil (**Edit drawing**) | Reopen it at the size it was drawn and keep drawing on top; the eraser works on it too. It opens on the sheet and in the colours of the theme it was drawn in, even if you have changed theme since, so it stays readable. Done replaces it in place and keeps its width and caption. Cancel leaves it as it was. If you clear it and press Done, it is removed from the note, and Ctrl + Z brings it back. |
+| Point at any other picture in a note, then the pencil (**Draw on this**) | The picture lies under the sheet. Done puts a copy with your ink on it in the note right under the picture, which itself stays as it was. The eraser and *Clear* take ink away, never the picture. If nothing was drawn, nothing is added. |
 
 Resizing the window while the sheet is open never loses or stretches anything you drew. While the sheet is open, the title bar can still move, minimise or hide the window, and the drawing is still there when the window comes back. The menu, Find (Ctrl + K) and Settings (Ctrl + ,) wait until you are done, and Tab moves only between the sheet's own controls.
 
