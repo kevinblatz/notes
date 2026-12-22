@@ -197,6 +197,17 @@ describe('search', () => {
     expect(snippet.length).toBeLessThan(170)
   })
 
+  it('reads a note’s words once however many letters are typed, and again once it is another note', () => {
+    let reads = 0
+    const watched = { ...note({ id: 'n-000000009', title: 'Café', tags: [] }) }
+    Object.defineProperty(watched, 'plainText', { get: () => (reads++, 'the retest held'), enumerable: true })
+    for (const query of ['c', 'ca', 'caf', 'zz']) searchNotes([watched], query)
+    const typed = reads
+    for (const query of ['nothing', 'nothing-here', 'not']) searchNotes([watched], query)
+    expect(reads).toBe(typed)
+    expect(searchNotes([{ ...watched, plainText: 'the sweep failed' }], 'sweep')).toHaveLength(1)
+  })
+
   it('lists tags by use', () => {
     expect(collectTags([...notes, note({ tags: ['Rules', 'journal'] })])).toEqual(['Journal', 'Rules'])
   })

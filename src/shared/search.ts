@@ -29,6 +29,7 @@ const SNIPPET_LENGTH = 150
 
 /** Case- and accent-insensitive form used for matching. Same length as the input. */
 export function fold(text: string): string {
+  if (/^[\x00-\x7f]*$/.test(text)) return text.toLowerCase()
   let out = ''
   for (const ch of text) {
     const stripped = ch.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
@@ -40,6 +41,20 @@ export function fold(text: string): string {
     }
   }
   return out
+}
+
+interface Folded {
+  title: string
+  body: string
+  captions: string
+  tags: string[]
+}
+/** Each note's words as they are matched, kept while the note is the same (a save makes a new one). */
+const foldedNotes = new WeakMap<Note, Folded>()
+function foldedOf(note: Note): Folded {
+  let known = foldedNotes.get(note)
+  if (!known) foldedNotes.set(note, (known = { title: fold(note.title ?? ''), body: fold(note.plainText), captions: fold(note.captions), tags: note.tags.map(fold) }))
+  return known
 }
 
 export function tokenize(query: string): string[] {
@@ -112,17 +127,13 @@ export interface SearchOptions {
 export function searchNotes(notes: Iterable<Note>, query: string, options: SearchOptions = {}): SearchResult[] {
   const tokens = tokenize(query)
   const tagFilter = options.tag ? fold(options.tag) : null
-  const results: SearchResult[] = []
+  const found: Array<{ note: Note; score: number }> = []
 
   for (const note of notes) {
     if (note.deletedAt !== null) continue
     if (tagFilter && !note.tags.some((t) => fold(t) === tagFilter)) continue
 
-    const title = note.title ?? ''
-    const fTitle = fold(title)
-    const fBody = fold(note.plainText)
-    const fCaptions = fold(note.captions)
-    const fTags = note.tags.map(fold)
+    const { title: fTitle, body: fBody, captions: fCaptions, tags: fTags } = foldedOf(note)
 
     let score = 0
     let matchedAll = true
@@ -138,8 +149,13 @@ export function searchNotes(notes: Iterable<Note>, query: string, options: Searc
       score += (inTitle ? 8 : 0) + (inTags ? 4 : 0) + (inBody ? 2 : 0) + (inCaptions ? 1 : 0)
       if (inTitle && fTitle.startsWith(token)) score += 2
     }
-    if (!matchedAll) continue
+    if (matchedAll) found.push({ note, score })
+  }
 
+  found.sort((a, b) => b.score - a.score || b.note.updatedAt - a.note.updatedAt)
+  const results: SearchResult[] = []
+  for (const { note, score } of typeof options.limit === 'number' ? found.slice(0, options.limit) : found) {
+    const { title: fTitle, body: fBody, captions: fCaptions } = foldedOf(note)
     let source: SearchResult['source'] = 'body'
     let snippetText = note.plainText
     if (tokens.length > 0) {
@@ -169,8 +185,7 @@ export function searchNotes(notes: Iterable<Note>, query: string, options: Searc
     })
   }
 
-  results.sort((a, b) => b.score - a.score || b.updatedAt - a.updatedAt)
-  return typeof options.limit === 'number' ? results.slice(0, options.limit) : results
+  return results
 }
 
 /** All tags in use, most used first. */

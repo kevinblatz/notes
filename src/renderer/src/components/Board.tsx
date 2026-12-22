@@ -8,7 +8,7 @@
  *  - Image files dropped on the board start an image note at the drop position.
  */
 import { DndContext, DragOverlay, PointerSensor, useSensor, useSensors, type DragEndEvent, type DragStartEvent, type Modifier } from '@dnd-kit/core'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { hitDrag, hitEmptySpace, placementsEqual, type BoardGeometry } from '@shared/boardGeometry'
 import { noteLabel } from '@shared/content'
 import { findNote, insertNote, liftNote, placementOf } from '@shared/layout'
@@ -18,12 +18,13 @@ import { captureBoardPositions, motionReduced, playBoardAnimation, registerBoard
 import { hasFiles, imageFilesFrom } from '../lib/images'
 import { bloomFrom, endBloom, useInkDrops } from '../lib/ink'
 import { dropNote, startDraft } from '../state/actions'
-import { getState, useStore } from '../state/store'
+import { getState, useStore, type AppState } from '../state/store'
 import { NoteCard } from './NoteCard'
 
 /** Content width from which a pair is shown side by side instead of stacked. */
 const WIDE_FROM = 700
 const CLICK_SLOP = 5
+const POINTER_OPTIONS = { activationConstraint: { distance: 4 } }
 
 interface DragState {
   id: string
@@ -59,9 +60,13 @@ const chipAtPointer: Modifier = ({ activatorEvent, draggingNodeRect, transform }
 }
 
 export function Board({ hidden }: { hidden: boolean }) {
-  const layout = useStore((s) => s.layout)
-  const notes = useStore((s) => s.notes)
-  const pins = useStore((s) => s.pins)
+  // Behind the editor or another tab it stays as it was: no card is drawn again until it shows.
+  const held = useRef<Pick<AppState, 'layout' | 'notes' | 'pins'> | null>(null)
+  if (!hidden) held.current = null
+  const still = (s: AppState): Pick<AppState, 'layout' | 'notes' | 'pins'> => (hidden ? (held.current ??= { layout: s.layout, notes: s.notes, pins: s.pins }) : s)
+  const layout = useStore((s) => still(s).layout)
+  const notes = useStore((s) => still(s).notes)
+  const pins = useStore((s) => still(s).pins)
   const spotlight = useStore((s) => s.spotlight)
   const ready = useStore((s) => s.ready)
   const compact = useStore((s) => s.prefs.compactCards)
@@ -81,7 +86,14 @@ export function Board({ hidden }: { hidden: boolean }) {
   const ink = useInkDrops()
 
   const pinSet = useMemo(() => new Set(pins), [pins])
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }))
+  // The first screenfuls at once, the rest a moment later in slices, so a big board is there as fast as a small one.
+  const [whole, setWhole] = useState(false)
+  useEffect(() => {
+    if (!ready || whole) return
+    const id = requestAnimationFrame(() => window.setTimeout(() => startTransition(() => setWhole(true)), 0))
+    return () => cancelAnimationFrame(id)
+  }, [ready, whole])
+  const sensors = useSensors(useSensor(PointerSensor, POINTER_OPTIONS))
 
   // While dragging, draw the board as it would be if the note were dropped right now.
   const shown = useMemo(() => {
@@ -114,6 +126,14 @@ export function Board({ hidden }: { hidden: boolean }) {
     playBoardAnimation()
   }, [shown, notes])
 
+  // The closed hand everywhere while a note is carried: a mark on the page, not `:root:has(…)`,
+  // which makes Chromium look through every card again whenever anything is added anywhere.
+  useEffect(() => {
+    if (!drag?.id) return
+    document.documentElement.toggleAttribute('data-dragging-note', true)
+    return () => void document.documentElement.toggleAttribute('data-dragging-note', false)
+  }, [drag?.id])
+
   // Leaving for the editor and coming back must not lose the reader's place.
   useLayoutEffect(() => {
     const element = scroller.current
@@ -133,7 +153,7 @@ export function Board({ hidden }: { hidden: boolean }) {
     setSpotId(spotlight.noteId)
     const timer = window.setTimeout(() => setSpotId(null), 1700)
     return () => window.clearTimeout(timer)
-  }, [spotlight, hidden])
+  }, [spotlight, hidden, whole])
 
   const boardPoint = (clientX: number, clientY: number): { x: number; y: number } => {
     const rect = board.current!.getBoundingClientRect()
@@ -299,7 +319,7 @@ export function Board({ hidden }: { hidden: boolean }) {
           onDrop={onFileDrop}
         >
           {empty ? <p className="board-hint">Click anywhere to write</p> : null}
-          {shown.rows.flatMap((row) =>
+          {(whole || drag ? shown.rows : shown.rows.slice(0, 40)).flatMap((row) =>
             row.notes.map((id, slot) => {
               const note = notes[id]
               if (!note) return null

@@ -83,7 +83,7 @@ export class NoteSaver {
     this.dirty = true
     const now = Date.now()
     if (this.dirtySince === null) this.dirtySince = now
-    if (this.state.kind !== 'saving' && this.state.kind !== 'error') this.setState({ kind: 'pending' })
+    if (this.state.kind !== 'saving' && this.state.kind !== 'error' && this.state.kind !== 'pending') this.setState({ kind: 'pending' })
     if (this.timer !== null) window.clearTimeout(this.timer)
     // Wait for a pause in typing, but never longer than MAX_WAIT_MS since the oldest unsaved change.
     const delay = Math.max(0, Math.min(DEBOUNCE_MS, MAX_WAIT_MS - (now - this.dirtySince)))

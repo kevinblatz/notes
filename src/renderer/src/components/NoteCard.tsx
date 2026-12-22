@@ -134,7 +134,7 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
     }
   }
 
-  const entries: MenuEntry[] = [
+  const entries: MenuEntry[] = !menuOpen ? [] : [
     { label: 'Open', icon: <Pencil size={15} />, hint: 'Enter', onSelect: () => openNote(note.id) },
     { label: pinned ? 'Unpin' : 'Pin', icon: pinned ? <PinOff size={15} /> : <Pin size={15} />, onSelect: pin },
     {
@@ -187,9 +187,11 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
           <Ellipsis size={16} />
         </IconButton>
       </div>
-      <Popover anchor={menuAnchor.current} open={menuOpen} onClose={() => setMenuOpen(false)} align="end" role="menu" label="Note actions">
-        <MenuList entries={entries} onDone={() => setMenuOpen(false)} />
-      </Popover>
+      {menuOpen ? (
+        <Popover anchor={menuAnchor.current} open onClose={() => setMenuOpen(false)} align="end" role="menu" label="Note actions">
+          <MenuList entries={entries} onDone={() => setMenuOpen(false)} />
+        </Popover>
+      ) : null}
 
       {pinned ? <Pin className="note-pin-mark" size={13} aria-hidden /> : null}
       {note.title ? <h2 className="note-title">{note.title}</h2> : null}

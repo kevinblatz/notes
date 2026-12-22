@@ -9,7 +9,7 @@
  */
 import { useEffect, useState } from 'react'
 import { ctStamp } from '@shared/timeWindow'
-import { allReads, noteShared, readsIn, useShared } from './collect'
+import { allReads, noteShared, readsIn, readsReady, useShared } from './collect'
 import { count } from './journal'
 import { openNoteAt } from './open'
 import { latestRead, readWords, similarReads, writtenWhen, type ReadMatch } from './reads'
@@ -38,8 +38,12 @@ export function SeenBefore({ noteId }: { noteId: string }) {
   const [matches, setMatches] = useState<ReadMatch[] | null>(null)
   const [open, setOpen] = useState(false)
   useEffect(() => {
-    const timer = window.setTimeout(() => setMatches(seenBefore(noteId)), SEEN_DELAY_MS)
-    return () => window.clearTimeout(timer)
+    let gone = false
+    const timer = window.setTimeout(() => void readsReady().then(() => (gone ? undefined : setMatches(seenBefore(noteId)))), SEEN_DELAY_MS)
+    return () => {
+      gone = true
+      window.clearTimeout(timer)
+    }
   }, [noteId, version])
   // Switched off, this note or the one an earlier read is in: gone at once, not a moment later.
   const shown = noteShared(noteId) === 'on' ? matches?.filter((match) => noteShared(match.read.noteId) === 'on') : null

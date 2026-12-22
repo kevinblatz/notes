@@ -383,6 +383,18 @@ kbd {
   overflow-anchor: none;
 }
 
+/* Hidden, it keeps its layout, so coming back to it costs nothing; a card out of view is not drawn. */
+.board-scroll[hidden] {
+  display: block !important;
+  visibility: hidden;
+  content-visibility: hidden;
+  pointer-events: none;
+}
+.board > .note {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 170px;
+}
+
 .board {
   position: relative;
   display: grid;
@@ -482,8 +494,8 @@ kbd {
   cursor: var(--cursor-grabbing);
 }
 /* While a note is carried, the closed hand stays wherever the pointer goes. */
-:root:has(.board.is-dragging),
-:root:has(.board.is-dragging) * {
+:root[data-dragging-note],
+:root[data-dragging-note] * {
   cursor: var(--cursor-grabbing) !important;
 }
 .board.is-dragging .note-tools {

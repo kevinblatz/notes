@@ -795,10 +795,17 @@ export function labelOf(key: string): string {
 
 // ---------------------------------------------------------------- comparing
 
+/** Remembered: comparing the reads of a year asks for the same few keys very many times. */
+const partsOf = new Map<string, { name: string; tf: string | null; detail: string }>()
 /** A key's parts: "candle@4h:close-above:fib:0.79" is candle, 4h and "close-above:fib:0.79". */
 export function keyParts(key: string): { name: string; tf: string | null; detail: string } {
-  const match = /^([^@:]+)(?:@([^:]+))?(?::(.*))?$/.exec(key)
-  return { name: match?.[1] ?? key, tf: match?.[2] ?? null, detail: match?.[3] ?? '' }
+  let parts = partsOf.get(key)
+  if (!parts) {
+    const match = /^([^@:]+)(?:@([^:]+))?(?::(.*))?$/.exec(key)
+    parts = { name: match?.[1] ?? key, tf: match?.[2] ?? null, detail: match?.[3] ?? '' }
+    if (partsOf.size < 5000) partsOf.set(key, parts)
+  }
+  return parts
 }
 
 const HEAVY = set('double-top triple-top double-bottom triple-bottom candle')

@@ -92,6 +92,22 @@ function readsOfShared(item: Shared): MarketReadItem[] {
   return item.reads
 }
 
+/**
+ * Every shared note's reads worked out in the browser's idle moments, a few at a time: the first
+ * look at a year of notes is most of a second of work, and it must never land between two keys.
+ */
+export async function readsReady(): Promise<void> {
+  for (;;) {
+    const left = [...sharedNotes().values()].filter((item) => item.reads === null)
+    if (left.length === 0) return
+    const deadline = await new Promise<IdleDeadline>((resolve) => requestIdleCallback(resolve, { timeout: 2000 }))
+    for (const item of left) {
+      readsOfShared(item)
+      if (deadline.timeRemaining() < 4) break
+    }
+  }
+}
+
 export function sharedCount(): number {
   return sharedNotes().size
 }

@@ -337,12 +337,32 @@ function labelsFor(doc: PMNode, options: EntryTimesOptions): DecorationSet {
   return DecorationSet.create(doc, decorations)
 }
 
+/** What the labels are made from, of the entries a change touched: when none of it changed, the labels only move. */
+function sameEntries(before: PMNode, after: PMNode): boolean {
+  const start = after.content.findDiffStart(before.content)
+  if (start === null) return true
+  const end = after.content.findDiffEnd(before.content)
+  if (!end) return false
+  const overlap = start - Math.min(end.a, end.b)
+  const [toAfter, toBefore] = overlap > 0 ? [end.a + overlap, end.b + overlap] : [end.a, end.b]
+  const read = (doc: PMNode, from: number, to: number): string => {
+    const seen: string[] = []
+    doc.nodesBetween(Math.max(0, from - 1), Math.min(doc.content.size, to + 1), (node) => {
+      if (!TIMED.has(node.type.name)) return true
+      seen.push(`${node.type.name}|${timeIn(node)}|${hasWords(node)}|${ownClock(node)}`)
+      return false
+    })
+    return seen.join(';')
+  }
+  return read(before, start, toBefore) === read(after, start, toAfter)
+}
+
 function labelsPlugin(options: EntryTimesOptions): Plugin<DecorationSet> {
   return new Plugin<DecorationSet>({
     key: labelsKey,
     state: {
       init: (_config, state) => labelsFor(state.doc, options),
-      apply: (tr, labels, _old, state) => (tr.docChanged ? labelsFor(state.doc, options) : labels)
+      apply: (tr, labels, old, state) => (!tr.docChanged ? labels : sameEntries(old.doc, state.doc) ? labels.map(tr.mapping, tr.doc) : labelsFor(state.doc, options))
     },
     props: {
       decorations: (state) => labelsKey.getState(state),

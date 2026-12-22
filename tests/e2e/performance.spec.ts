@@ -386,16 +386,15 @@ test('typing in a note is fast and never touches the board; logging changes only
   expect(percentile(typing.dom, 50)).toBeLessThan(16)
   expect(percentile(typing.dom, 95)).toBeLessThan(50)
   expect(percentile(typing.frame, 95)).toBeLessThan(100)
-  // No other note on the board (300 notes) may change while typing. Autosave also runs during
-  // non-stop typing (at least every 1.5 s), and a save may refresh the edited note's own hidden
-  // card, exactly as the save after a pause does below.
-  expect(typingMutations.filter((m) => m.note !== targetId), 'board mutations while typing').toEqual([])
+  // Nothing on the board (300 notes) changes behind the open note, though autosave runs during
+  // non-stop typing too (at least every 1.5 s): it is brought up to date once, when it shows.
+  expect(typingMutations, 'board mutations while typing').toEqual([])
 
-  // The autosave after a pause in typing may refresh the edited note's own (hidden) card, nothing else.
+  // Nor by the autosave after a pause in typing.
   await page.waitForTimeout(900)
   const autosave = await boardLog()
   record('boardMutationsFromAutosave', { records: autosave.length, notesTouched: [...new Set(autosave.map((m) => m.note))] })
-  expect(autosave.filter((m) => m.note !== targetId), 'autosave touches no other note').toEqual([])
+  expect(autosave, 'autosave leaves the hidden board alone').toEqual([])
 
   started = Date.now()
   await page.keyboard.press('Control+Enter')
