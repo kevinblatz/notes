@@ -128,14 +128,15 @@ It holds:
 
 | What | Where it lives in `%APPDATA%\Trading Notes` |
 | --- | --- |
-| Your notes, trade journal and every setting | `library\notes.db`, with anything still in its `-wal` file folded into the copy |
-| Q's memory and chat, check-ins, voice, recorder and study settings, and your day write-up drafts | `Local Storage\` |
+| Your notes, trade journal, every setting, and words you typed in a box and had not placed yet | `library\notes.db`, with anything still in its `-wal` file folded into the copy |
+| Q's memory and chat, check-ins, voice, recorder and study settings | `Local Storage\` |
 | Q's Decisions, their chart frames, saved prices and picture matches | `IndexedDB\` |
 | Q's AI setting | `q-provider.json` |
 | Links from your trades to your own videos | `trade-videos.sqlite` |
 | The folder you chose for replays | `q-replay-location.json` |
 
-Not copied, because an update never changes them: your screenshots (`library\attachments\`) and
+Not copied, because an update never changes them: your screenshots (`library\attachments\`), the
+earlier versions of your notes (`library\note-history.sqlite`) and
 your replay videos (`Q Replays\`, or the folder you chose). The copy lists every video by name and
 size. A folder bigger than 512 MB is not copied either, so a start never waits long: it stays
 where it is, untouched, and the line at start, the copy and Settings name it. In each copy,
@@ -247,7 +248,7 @@ Settings (**Ctrl + ,**) → *Hotkeys*.
 | Press | To |
 | --- | --- |
 | **Ctrl + Alt + Q** | Open Q and listen for one message if voice on open is enabled. **Ctrl + 4** does the same inside Trading Notes. |
-| **Ctrl + Alt + N** | **Quick note.** A slim one-line strip opens at the top of the notes. Type and press **Enter**: the line goes into today's session log as `10:32:14 — your text` (your local time, 24-hour). **Esc** cancels and writes nothing. Either way the keyboard goes back to where it was: hidden notes hide again, and if Chrome had the keyboard, Chrome gets it back. A note you were writing stays exactly as it was, with the caret where you left it. |
+| **Ctrl + Alt + N** | **Quick note.** A slim one-line strip opens at the top of the notes. Type and press **Enter**: the line goes into today's session log as `10:32:14 — your text` (your local time, 24-hour). **Esc** closes the strip and keeps what you typed for the next time you press the hotkey; if you quit with a line still in it, the line goes into the log of the day you typed it. Either way the keyboard goes back to where it was: hidden notes hide again, and if Chrome had the keyboard, Chrome gets it back. A note you were writing stays exactly as it was, with the caret where you left it. |
 | **Ctrl + Alt + S** | **Snapshot the chart.** The TradingView page in your Chrome window is captured at full size and added to today's log as a picture, captioned with the time and the symbol and price from the tab title (`10:32:14 · ES1! 6,123.25`; just the time if the title does not show them). Only the web page is kept: Chrome's tabs, address bar and bookmarks bar, and any side panel, are cut away, while TradingView's own toolbars and watchlist stay in the picture. Where the page sits is read from the layout of the Chrome window as Windows reports it, and matched to the part of the window the picture shows; the app never presses keys or clicks in Chrome. If that cannot be worked out (for example with two pages side by side in Chrome's split view or the developer tools docked wide beside the page, with the Chrome window completely covered by other windows, or when the picture Windows gives is not the size the window's layout says), the whole Chrome window is kept, tabs and all, as before. The notes do not take the keyboard. Without a TradingView window, the screen under the pointer is captured instead, minus the notes when they are docked beside the chart. A short message confirms it (or, while the notes are hidden, the tray icon's tooltip shows *Last chart snapshot*); if capturing is not possible, the message says so. TradingView's own **Ctrl + Shift + S**, pressed on the TradingView tab, still copies a picture of the chart alone. |
 | **Ctrl + Alt + R** | **Risk calculator.** Pick MES, ES, MNQ or NQ, type the dollars you are willing to lose and the stop distance in points (or ticks: the *pts / ticks* toggle), or type an entry and a stop price to fill the distance. It shows the number of contracts (risk ÷ (stop × point value), rounded down), what that size really risks, and the risk per contract; if not even one contract fits it says *Stop too wide for this risk*. A stop between ticks is rounded up to the next tick. **Enter** copies the contract count to the clipboard and closes; **Esc** closes. The keyboard goes back as for a quick note. The dollar risk, the unit and the instrument are remembered. It only does the arithmetic: it never places or suggests an order. |
 | **Ctrl + Alt + T** | **Candle timer.** Shows or hides a small countdown in the title bar to the next candle close, for example `5m 2:13`. Click it to choose 1, 5 or 15 minutes or 1 hour (remembered; 5 minutes at first), to turn the chime off, or to hide it. Candles close on the minute boundaries of your computer's clock (1-hour candles on the hour). The last 10 seconds show in teal; at the close there is a short soft chime and a brief pulse (no pulse with Reduced motion). It keeps time while the notes are hidden or minimised. Off at first; nothing runs while it is off. |
@@ -281,7 +282,8 @@ Settings (Ctrl + Shift + Space was the default before).
 | **Ctrl + N** | Start a note at the end without the mouse. |
 | Click a note | Open it for editing, with the caret where you clicked. |
 | **Enter** | New paragraph. |
-| **Ctrl + Enter**, *Log note*, *Back*, or **Esc** | Return to the board. The note is kept either way. |
+| **Ctrl + Enter**, *Log note*, *Back*, or **Esc** | Return to the board, or to the note you were in when you opened this one from Find, a trade or Q. The note is kept either way. |
+| **Trades**, **News** or **Q** while a note is open | Look, and come back: the note is as you left it, with the caret in the same place. |
 | **Ctrl + V** | Paste text, or a screenshot you just took (Win + Shift + S). |
 | **Ctrl + Shift + V** | Paste as plain text. |
 | Drag an image file in | Onto empty board space: a new image note there. Into an open note: at that spot. |
@@ -296,7 +298,11 @@ Settings (Ctrl + Shift + Space was the default before).
 
 Notes save themselves as you type (within about half a second). *Log note* is just the way back to the board; it is not the
 only thing that saves. A new note you leave completely empty is thrown away; a note with only a
-screenshot is kept.
+screenshot is kept. A note you emptied goes to Trash with the words it had, with *Undo* in the message.
+
+Right-click a note, then **Earlier versions**, to get back what it said before you deleted or typed over
+part of it. Pick one and it is in the note again, and **Ctrl + Z** takes that back too. They are kept on this computer only,
+and go when the note is deleted from Trash for good.
 
 **Organize and spelling**
 
@@ -504,7 +510,7 @@ banner**.
 | **Ctrl + Z**, then **Ctrl + Y** or **Ctrl + Shift + Z** (or *Undo* and *Redo*) | Undo and redo strokes. |
 | *Clear* | Start over. *Undo* brings it all back. |
 | **Done**, or **Ctrl + Enter** | Put the drawing in the note at the caret, the same way a pasted screenshot goes in. It is cropped to what you drew and scaled to the note: a drawing that used the whole width of the sheet fills the note's width, and a smaller sketch keeps its size relative to the sheet. Like any image it can be resized, captioned and opened larger. In the note, one **Ctrl + Z** takes it out again. If nothing was drawn, Done just closes. While the sheet is open, Ctrl + Enter finishes the drawing and does not log the note. |
-| **Cancel**, or **Esc** | Close without adding anything. If you drew something it asks *Discard this drawing?* first, with *Keep drawing* and *Discard*. Pressing Esc again keeps drawing. |
+| **Cancel**, or **Esc** | Close without adding anything. If you drew something it asks *Discard this drawing?* first, with *Keep drawing* and *Discard*. Pressing Esc again keeps drawing. Quitting with the sheet open puts the drawing in the note; after a crash the sheet opens again as it was. |
 | Point at a drawing in a note, then the pencil (**Edit drawing**) | Reopen it at the size it was drawn and keep drawing on top; the eraser works on it too. It opens on the sheet and in the colours of the theme it was drawn in, even if you have changed theme since, so it stays readable. Done replaces it in place and keeps its width and caption. Cancel leaves it as it was. If you clear it and press Done, it is removed from the note, and Ctrl + Z brings it back. |
 
 Resizing the window while the sheet is open never loses or stretches anything you drew. While the sheet is open, the title bar can still move, minimise or hide the window, and the drawing is still there when the window comes back. The menu, Find (Ctrl + K) and Settings (Ctrl + ,) wait until you are done, and Tab moves only between the sheet's own controls.
@@ -958,7 +964,8 @@ recording folder and original linked videos. A journal backup cannot restore tho
     is added as a separate copy. Nothing is overwritten.
   - **Replace my notes with this backup** restores exactly what the backup holds. It asks for
     confirmation, and first saves what you have now to an automatic safety backup in the
-    `backups` folder inside the notes folder.
+    `backups` folder inside the notes folder. A quick note you write while it is at work is kept: it
+    goes into the notes that are there afterwards.
 
 - **Copies made by updates** lists the safety copies made the first time a new version starts,
   and puts one back ([Upgrading](#upgrading)).
@@ -973,6 +980,7 @@ A `.tnbackup` file is an ordinary zip (`manifest.json`, `data.json`, `attachment
 | --- | --- |
 | `notes.db` | Notes, arrangement, pins and settings (SQLite). |
 | `attachments\` | Your screenshots: the original file plus a smaller preview for large ones. |
+| `note-history.sqlite` | Earlier versions of your notes (up to 60 of each). Not in a `.tnbackup` file. |
 | `backups\` | Automatic safety copies: before a restore, before a data format upgrade, and the first time a new version starts ([Upgrading](#upgrading)). |
 
 Settings shows this folder and can open it. Uninstalling the app does not delete it. The

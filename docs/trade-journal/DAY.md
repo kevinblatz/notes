@@ -292,8 +292,9 @@ Each calendar has its own page of a date: the plan, About the day, the pictures,
 write-ups of a date in Eval and in Funded are two pages that never merge (stored as two day
 records; only the Funded one carries `book: 'funded'`). Everything typed on a page lands in that
 page's calendar, also when it is saved as the page closes on a flip. The box keeps what he typed
-and has not placed per page: `tn.day.draft.<day>` in Eval, as always, and
-`tn.day.draft.funded.<day>` in Funded.
+and has not placed per page, in the notes file as he types (settings rows `draft.day.eval.<day>` and
+`draft.day.funded.<day>`), so a crash loses at most the last second of it. Local Storage still gets a copy under the
+old names (`tn.day.draft.<day>`, `tn.day.draft.funded.<day>`), where an older version looks.
 
 1. **The day's line**: the money, large and coloured; "6 trades · 3 wins · 2 losses · 1 flat ·
    on 4 accounts" (the accounts open to each account's own figure). On the right: Import trades
