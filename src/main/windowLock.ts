@@ -7,6 +7,7 @@
  * The page stays on file://, on purpose: another address would be another origin, and what he keeps
  * in Local Storage (drafts, Q's choices) would be left behind.
  */
+import { stat } from 'node:fs/promises'
 import { isAbsolute, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { net, protocol, session, type WebContents } from 'electron'
@@ -25,9 +26,23 @@ export function isOwnFile(address: string, root: string): boolean {
   }
 }
 
+/**
+ * One of the app's own files. A sound asks for it by its bytes and has to be told how many are
+ * coming: without that, one in every five or ten did not play ("Unable to play this recording").
+ */
+async function ownFile(request: Request): Promise<Response> {
+  const answer = await net.fetch(request, { bypassCustomProtocolHandlers: true })
+  const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get('range') ?? '')
+  if (!range) return answer
+  const { size } = await stat(fileURLToPath(request.url))
+  const headers = new Headers(answer.headers)
+  headers.set('content-length', String((range[2] ? Math.min(Number(range[2]) + 1, size) : size) - Number(range[1])))
+  return new Response(answer.body, { status: answer.status, headers })
+}
+
 /** Before the window is made. `online` is for the development server only. */
 export async function lockWindowSession(rendererDir: string, online = false): Promise<void> {
-  protocol.handle('file', (request) => (isOwnFile(request.url, rendererDir) ? net.fetch(request, { bypassCustomProtocolHandlers: true }).catch(refused) : refused()))
+  protocol.handle('file', (request) => (isOwnFile(request.url, rendererDir) ? ownFile(request).catch(refused) : refused()))
   if (online) return
   session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (_details, answer) => answer({ cancel: true }))
   // A proxy that does not exist, for local addresses too: name look-ups and WebRTC go nowhere either.
