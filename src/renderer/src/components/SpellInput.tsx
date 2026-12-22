@@ -4,10 +4,13 @@
  * needs (the note title and image captions, which must stay readable in a narrow window).
  *
  * A word finished with a space, a mark of punctuation or Enter is fixed as it is typed when the
- * checker is certain, as in a note (editor/autocorrect.ts): the fix is an undo step of its own,
- * and Backspace right after (or Ctrl+Z) puts back what was typed, which goes into the dictionary
- * once it is kept (typed on, Enter, the field left) and not when it is deleted. A field can opt
- * out (the tag field), and Enter's fix is in before the owner reads the text.
+ * checker is certain, as in a note (editor/autocorrect.ts), with the same rules: the fix is an
+ * undo step of its own, Backspace right after (or Ctrl+Z) puts back what was typed, which goes
+ * into the dictionary once it is kept (typed on, Enter, the field left) and not when it is
+ * deleted or a slip on the fixed list, and a mark typed right after that Backspace closes up to
+ * the fixed word. Several words put in at once are fixed together, and what was typed before the
+ * word list was in is fixed once it is. A field can opt out (the tag field), and Enter's fix is
+ * in before the owner reads the text.
  *
  * A field cannot draw decorations inside itself, so a transparent copy of its text lies exactly
  * over it, with the misspelled words underlined; it is laid out from the field's own computed
@@ -37,10 +40,10 @@ import {
   type UIEventHandler
 } from 'react'
 import { createPortal, flushSync } from 'react-dom'
-import { findMisses, finishesWord, fixAsTyped, standsWhole } from '@shared/spelling'
+import { findMisses, finishesWord, fixAsTyped, fixesBetween, keyAfterPutBack, standsWhole, type TypedFix } from '@shared/spelling'
 import { getSpeller, useSpeller } from '../lib/spelling'
 import { getState, useStore } from '../state/store'
-import { editEntries, followPutBack, holdPutBack, keepPutBack, openedFromKeyboard, spellingEntries } from './editMenu'
+import { editEntries, followPutBack, forgetPutBack, holdPutBack, keepPutBack, openedFromKeyboard, spellingEntries } from './editMenu'
 import { MenuList, Popover } from './ui'
 
 type FieldElement = HTMLInputElement | HTMLTextAreaElement
@@ -61,6 +64,9 @@ function typeInto(field: FieldElement, value: string): void {
   field.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
+/** The field's own fix is going in: not something he typed. */
+let replacing = false
+
 /**
  * Put `text` in place of part of a field's text as an undo step of its own, the caret kept where
  * it was: setting the selection ends the run of typing before it and after it, so Ctrl+Z takes
@@ -69,7 +75,13 @@ function typeInto(field: FieldElement, value: string): void {
 function replaceAsTyped(field: FieldElement, from: number, to: number, text: string): void {
   const caret = field.selectionEnd ?? field.value.length
   field.setSelectionRange(from, to)
-  document.execCommand('insertText', false, text)
+  replacing = true
+  try {
+    if (text) document.execCommand('insertText', false, text)
+    else document.execCommand('delete')
+  } finally {
+    replacing = false
+  }
   const after = caret >= to ? caret + text.length - (to - from) : from + text.length
   field.setSelectionRange(after, after)
 }
@@ -163,6 +175,13 @@ function useSpellField<E extends FieldElement>(value: string, forwarded: Forward
   const [typedAt, setTypedAt] = useState<number | null>(null)
   const [menu, setMenu] = useState<FieldMenu | null>(null)
   const lastFix = useRef<FieldFix | null>(null)
+  /** The fix Backspace just took back, with its space still there. */
+  const taken = useRef<TypedFix | null>(null)
+  /** The word he put back last, and the place where one stays as he typed it, whatever finishes it again. */
+  const put = useRef<{ from: number; word: string } | null>(null)
+  const stay = useRef<{ from: number; word: string } | null>(null)
+  /** Where he typed while the word list was not in: gone through once it is. */
+  const early = useRef<{ from: number; to: number } | null>(null)
 
   const setRef = useCallback(
     (element: E | null) => {
@@ -259,10 +278,23 @@ function useSpellField<E extends FieldElement>(value: string, forwarded: Forward
     if (!fixAsYouType || !getState().prefs.autocorrect || field.readOnly || document.activeElement !== field) return
     const text = field.value
     const found = fixAsTyped(text.slice(0, at), text.slice(at + width), getSpeller())
-    if (!found || (field.maxLength >= 0 && text.length + found.fix.length - found.word.length > field.maxLength)) return
+    if (!found || (stay.current?.from === found.from && stay.current.word === found.word) || (field.maxLength >= 0 && text.length + found.fix.length - found.word.length > field.maxLength)) return
     const caretBefore = field.selectionEnd ?? text.length
     replaceAsTyped(field, found.from, found.to, found.fix)
     lastFix.current = { before: text, caretBefore, after: field.value, caret: field.selectionStart ?? 0, from: found.from, word: found.word, fix: found.fix }
+  }
+  /** Every finished word between two places, each put right in turn: the words of a phrase, or those typed before the word list was in. */
+  const fixAll = (field: E, from: number, to: number): void => {
+    if (!fixAsYouType || !getState().prefs.autocorrect || field.readOnly || document.activeElement !== field || field.selectionStart !== field.selectionEnd) return
+    const ended = field.selectionStart !== field.value.length
+    for (const fix of fixesBetween(field.value, from, to, getSpeller(), ended).reverse()) {
+      if (field.maxLength < 0 || field.value.length + fix.fix.length - fix.word.length <= field.maxLength) replaceAsTyped(field, fix.from, fix.to, fix.fix)
+    }
+    lastFix.current = null
+  }
+  /** A change after a word was put back: one that keeps it keeps its place too. */
+  const settle = (deleting: boolean): void => {
+    if (followPutBack(deleting) !== null) stay.current = put.current
   }
   /** Backspace right after a fix: what he typed comes back, to go into his dictionary if he keeps it. */
   const takeBack = (field: E): boolean => {
@@ -270,9 +302,31 @@ function useSpellField<E extends FieldElement>(value: string, forwarded: Forward
     if (!fix || field.value !== fix.after || field.selectionStart !== fix.caret || field.selectionEnd !== fix.caret) return false
     lastFix.current = null
     replaceAsTyped(field, fix.from, fix.from + fix.fix.length, fix.word)
-    holdPutBack(fix.word, () => standsWhole(field.value, fix.from, fix.word))
+    holdPutBack(fix.word, () => standsWhole(field.value, fix.from, fix.word), false)
+    put.current = { from: fix.from, word: fix.word }
+    taken.current = { from: fix.from, to: fix.from + fix.word.length, word: fix.word, fix: fix.fix }
     return true
   }
+  /** The key typed right after that, at `at`: a mark closes up to the fixed word, a space is the one already there. True when it did. */
+  const settleTaken = (field: E, back: TypedFix, at: number): boolean => {
+    const edit = keyAfterPutBack(field.value, at, back)
+    if (!edit) return false
+    if (edit.fixed) forgetPutBack()
+    else settle(false)
+    replaceAsTyped(field, edit.from, edit.to, edit.text)
+    lastFix.current = null
+    return true
+  }
+  // The word list is in: what he typed in this field before that is gone through once.
+  useEffect(() => {
+    const field = input.current
+    const typed = early.current
+    if (!speller.ready || !typed) return
+    early.current = null
+    if (field) fixAll(field, typed.from, typed.to)
+    // The other things it reads are the field's own at that moment.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [speller])
 
   const caretMoved = (): void => {
     const field = input.current
@@ -299,27 +353,57 @@ function useSpellField<E extends FieldElement>(value: string, forwarded: Forward
       const field = event.currentTarget
       setTypedAt(field.selectionStart)
       own.onChange?.(event)
+      if (replacing) return
       const input = event.nativeEvent as InputEvent
-      followPutBack(/^(?:delete|history)/.test(input.inputType))
+      const back = taken.current
+      taken.current = null
+      const one = input.inputType === 'insertText' && input.data !== null && input.data.length === 1
+      const caret = field.selectionStart ?? 0
+      if (back && one && field.selectionStart === field.selectionEnd && keyAfterPutBack(field.value, caret - 1, back)) {
+        // Once the owner has had the change, as for a fix.
+        queueMicrotask(() => {
+          if (field.selectionStart === caret) settleTaken(field, back, caret - 1)
+        })
+        lastFix.current = null
+        return
+      }
+      settle(/^(?:delete|history)/.test(input.inputType))
       // Ctrl+Z right after a fix took it back: he meant what he typed, if he keeps it. The caret
       // goes back after the key that finished the word (the field's own undo would leave the word
       // selected).
       const undone = lastFix.current
       if (input.inputType === 'historyUndo' && undone?.before === field.value) {
         field.setSelectionRange(undone.caretBefore, undone.caretBefore)
-        holdPutBack(undone.word, () => standsWhole(field.value, undone.from, undone.word))
+        holdPutBack(undone.word, () => standsWhole(field.value, undone.from, undone.word), true)
+        put.current = { from: undone.from, word: undone.word }
       }
       lastFix.current = null
+      if (input.inputType !== 'insertText' || input.data === null) return
+      const typed = input.data
+      if (!getSpeller().ready && fixAsYouType) {
+        const from = Math.max(0, caret - typed.length)
+        early.current = { from: Math.min(early.current?.from ?? from, from), to: Math.max(early.current?.to ?? caret, caret) }
+      }
+      // Several words at once (dictated, or from a text expander): every finished one of them.
+      if (typed.length > 1 && /\p{L}/u.test(typed) && [...typed].some((char) => finishesWord(char))) {
+        queueMicrotask(() => {
+          if (field.selectionStart === caret) fixAll(field, caret - typed.length - 1, caret)
+        })
+        return
+      }
       // A word finished: fixed once the key is in and the owner has had the change.
-      if (input.inputType !== 'insertText' || input.data === null || !finishesWord(input.data)) return
+      if (!finishesWord(typed)) return
       queueMicrotask(() => {
         const at = (field.selectionStart ?? 0) - 1
-        if (field.selectionStart === field.selectionEnd && field.value.charAt(at) === input.data) fixFinished(field, at, 1)
+        if (field.selectionStart === field.selectionEnd && field.value.charAt(at) === typed) fixFinished(field, at, 1)
       })
     },
     onBlur: (event: Parameters<FocusEventHandler<E>>[0]) => {
       setTypedAt(null)
       lastFix.current = null
+      taken.current = null
+      early.current = null
+      stay.current = null
       keepPutBack()
       own.onBlur?.(event)
     },
@@ -333,7 +417,7 @@ function useSpellField<E extends FieldElement>(value: string, forwarded: Forward
       // Enter finishes the word too: its fix is in (and the owner's state has it) before the
       // owner's Enter reads the text, to save it or move on. A word he put back is kept.
       if (plain && event.key === 'Enter') {
-        keepPutBack()
+        settle(false)
         if (field.selectionStart === field.selectionEnd) flushSync(() => fixFinished(field, field.selectionStart ?? 0, 0))
       }
       own.onKeyDown?.(event)

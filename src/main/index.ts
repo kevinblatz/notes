@@ -251,6 +251,13 @@ async function main(): Promise<void> {
   } catch {
     // Tried again at the next start: nothing was changed.
   }
+  // The slips an earlier version learned as his words go out of his dictionary, once.
+  let forgottenWords: string[] = []
+  try {
+    forgottenWords = lib.forgetListedSlips()
+  } catch {
+    // Tried again at the next start: nothing was written.
+  }
   try {
     lib.collectGarbage()
   } catch {
@@ -556,7 +563,8 @@ async function main(): Promise<void> {
     remarked,
     typedSaid,
     doubled,
-    daily: () => dailyState
+    daily: () => dailyState,
+    forgottenWords
   })
   const videos = installTradeVideos(manager, lib)
   const replay = installQReplay(manager, (active) => tray?.setRecording(active))

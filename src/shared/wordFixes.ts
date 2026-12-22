@@ -48,6 +48,9 @@ export const SHORTHAND: Readonly<Record<string, string>> = {
 /** Every fixed rewrite, by lower-case spelling. */
 export const WORD_FIXES: ReadonlyMap<string, string> = new Map(Object.entries({ ...SLIPS, ...SHORTHAND, ...CONTRACTIONS }))
 
+/** A slip autocorrect always writes the same way (teh, didnt, im, tmrw), in any case. */
+export const isListedSlip = (word: string): boolean => WORD_FIXES.has(word.toLowerCase().replace(/’/g, "'"))
+
 /**
  * Words the English list leaves out: names of days, months, places and people a trader writes
  * about, the contractions, and a few modern words. Written as they should appear, so

@@ -31,6 +31,7 @@ import type {
   TrashEntry
 } from '@shared/types'
 import type { SavedWindowState } from '@shared/windowBounds'
+import { isListedSlip } from '@shared/wordFixes'
 import { AttachmentStore, type StoreImageInput } from './attachments'
 import { neededPictures } from './dailyCopy'
 import { NotesDb, toAttachmentMeta, type AttachmentRow, type DbOptions } from './db'
@@ -44,6 +45,8 @@ export const MAX_DRAFT = 16 * 1024 * 1024
 const DRAFT_ROW = 'draft.'
 /** And so has each key of the window's own stores. */
 const PAGE_ROW = 'page.'
+/** Set once `forgetListedSlips` has run, as `{ version: 1, at, words }`: what it took out of his dictionary. Older versions leave the row alone. */
+const LISTED_SLIPS_SETTING = 'listedSlipsForgotten'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 /** How long an image may stay unused by any note or journal entry before startup housekeeping deletes it. */
@@ -412,6 +415,20 @@ export class Library {
     const next = rememberSeeThrough(mergePreferences(this.getPreferences(), patch))
     this.db.setSetting('preferences', next)
     return next
+  }
+
+  /**
+   * Once in the life of a notes file: the slips autocorrect always fixes (teh, didnt, im) that an
+   * earlier version put in his dictionary when he deleted the space after a fix. They are taken
+   * out, so they are fixed again. One he adds himself after this stays. Returns what was taken out.
+   */
+  forgetListedSlips(at: number = Date.now()): string[] {
+    if (this.db.getSetting<unknown>(LISTED_SLIPS_SETTING) != null) return []
+    const { spellingWords } = this.getPreferences()
+    const slips = spellingWords.filter(isListedSlip)
+    if (slips.length > 0) this.setPreferences({ spellingWords: spellingWords.filter((word) => !isListedSlip(word)) })
+    this.db.setSetting(LISTED_SLIPS_SETTING, { version: 1, at, words: slips })
+    return slips
   }
 
   getWindowState(): SavedWindowState | null {

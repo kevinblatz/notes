@@ -12,7 +12,7 @@ import { BackupReader, exportBackup, importBackup } from '../../src/main/store/b
 import { Library } from '../../src/main/store/library'
 import { inNoFigure, isSaidOnly } from '@shared/trades/math'
 import { sanitizeEntryData } from '@shared/trades/sanitize'
-import { cloudKeptLine, copyTitle, restoreWarning, startNotice, typedSaidLine, type UpgradeCopyItem } from '@shared/upgrade'
+import { cloudKeptLine, copyTitle, forgottenWordsLine, restoreWarning, startNotice, typedSaidLine, type UpgradeCopyItem } from '@shared/upgrade'
 import {
   backupDirOf,
   cancelRestore,
@@ -1197,6 +1197,12 @@ describe('the first start with the rule that a trade he typed is said only until
     save('entry-typed-000004', { rawText: 'short MES 6918 at 9:35', instrument: 'MES', direction: 'short', entryPrice: 691_800, entryMin: 9 * 60 + 35 })
     expect(library.db.noticeTypedSaid()).toBe(1)
     library.close()
+  })
+
+  it('says which slips went out of his dictionary in one plain line', () => {
+    expect(forgottenWordsLine(['didnt', 'teh', 'im'])).toBe('Took didnt, teh and im out of your dictionary, so they are fixed again.')
+    expect(forgottenWordsLine(['teh'])).toBe('Took teh out of your dictionary, so it is fixed again.')
+    expect(forgottenWordsLine(['didnt', 'teh', 'im', 'thats', 'dont'])).toBe('Took didnt, teh, im and 2 more out of your dictionary, so they are fixed again.')
   })
 
   it('says how many in one plain line, with its n', () => {

@@ -7,7 +7,7 @@
  * after copying aside what is there now, so a restore can itself be undone.
  */
 import { useEffect, useState } from 'react'
-import { capitalized, COPY_ITEM_LABELS, copyTitle, copyWhen, countsLine, doubledLine, remarkedLine, restoreWarning, startNotice, typedSaidLine, type RestoreReport, type UpgradeCopy, type UpgradeStatus } from '@shared/upgrade'
+import { capitalized, COPY_ITEM_LABELS, copyTitle, copyWhen, countsLine, doubledLine, forgottenWordsLine, remarkedLine, restoreWarning, startNotice, typedSaidLine, type RestoreReport, type UpgradeCopy, type UpgradeStatus } from '@shared/upgrade'
 import { flushAll, openPanel, toast } from '../state/actions'
 import { cleanMessage } from '../state/saver'
 import { appNow } from '../state/store'
@@ -39,7 +39,8 @@ let announced = false
  * without the mark. Nothing when no new version started. And once in a journal's life, at the
  * first start with the rule that a typed trade is said only until its file comes in, how many of
  * his that is (`typedSaidLine`): a plain line he closes with its X, never said again. The same when a
- * start took second copies of a trade out of his figures (`doubledLine`).
+ * start took second copies of a trade out of his figures (`doubledLine`), and once for the slips taken
+ * out of his dictionary (`forgottenWordsLine`).
  */
 export async function announceUpgrade(): Promise<void> {
   if (announced) return
@@ -58,6 +59,7 @@ export async function announceUpgrade(): Promise<void> {
   const notice = startNotice(status.atStart)
   if (notice) toast(notice.text, { kind: notice.error ? 'error' : 'info', action: show, duration: 12_000 })
   if (status.remarked > 0) toast(remarkedLine(status.remarked), { kind: 'info', duration: 12_000 })
+  if (status.forgottenWords.length > 0) toast(forgottenWordsLine(status.forgottenWords), { kind: 'info', duration: 12_000 })
   // Longer than the others: it says his totals changed, and why.
   if (status.typedSaid > 0) toast(typedSaidLine(status.typedSaid), { kind: 'info', duration: 30_000 })
   if (status.doubled > 0) toast(doubledLine(status.doubled), { kind: 'info', duration: 30_000 })

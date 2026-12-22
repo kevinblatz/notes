@@ -32,7 +32,7 @@ function install(overrides: Partial<UpgradeContext> = {}): void {
   mocks.handlers.clear()
   installUpgrade(
     { window: { webContents: event.sender } as unknown as Electron.BrowserWindow, isTrustedFrameUrl: (url) => url === 'file:///index.html' },
-    { profile, version: '0.9.0', report, cloudAllowed: () => false, restart, now: () => T0 + 1000, missingPictures: () => 0, remarked: 0, typedSaid: 0, doubled: 0, daily: () => ({ state: 'none' }), ...overrides }
+    { profile, version: '0.9.0', report, cloudAllowed: () => false, restart, now: () => T0 + 1000, missingPictures: () => 0, remarked: 0, typedSaid: 0, doubled: 0, daily: () => ({ state: 'none' }), forgottenWords: [], ...overrides }
   )
 }
 
@@ -49,7 +49,7 @@ afterEach(cleanupTempDirs)
 describe('what Settings is told', () => {
   it('the copies, what this start did, and the OpenAI setting kept unused', async () => {
     const status = (await call(UPGRADE_CHANNEL.status)) as UpgradeStatus
-    expect(status).toMatchObject({ version: '0.9.0', atStart: report.atStart, restore: null, cloudKept: 'setting-and-key', remarked: 0, typedSaid: 0 })
+    expect(status).toMatchObject({ version: '0.9.0', atStart: report.atStart, restore: null, cloudKept: 'setting-and-key', remarked: 0, typedSaid: 0, forgottenWords: [] })
     expect(status.copies).toHaveLength(1)
     expect(status.copies[0]).toMatchObject({ name: (report.atStart as { name: string }).name, kind: 'upgrade', from: null, to: '0.9.0' })
     // With the developer setting on, the setting is in use, so nothing is said about it.
@@ -80,6 +80,11 @@ describe('what Settings is told', () => {
     expect(((await call(UPGRADE_CHANNEL.status)) as UpgradeStatus).doubled).toBe(2)
     expect(doubledLine(2)).toBe('2 trades were in your journal twice, so their money counted twice. The extra copies are in Trash now.')
     expect(doubledLine(1)).toBe('1 trade was in your journal twice, so its money counted twice. The extra copy is in Trash now.')
+  })
+
+  it('which slips this start took out of his dictionary, for its one notice', async () => {
+    install({ forgottenWords: ['teh', 'didnt'] })
+    expect(((await call(UPGRADE_CHANNEL.status)) as UpgradeStatus).forgottenWords).toEqual(['teh', 'didnt'])
   })
 
   it('refuses anything but the app’s own page', async () => {

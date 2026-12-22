@@ -159,6 +159,12 @@ export interface UpgradeStatus {
   doubled: number
   /** What came of today's copy; an earlier failure is gone once one is made. */
   daily: DailyState
+  /**
+   * The slips autocorrect always fixes (teh, didnt) that an earlier version had learned as his
+   * words, taken out of his dictionary at this start (store/library.ts `forgetListedSlips`), said
+   * once (`forgottenWordsLine`). Empty at every other start.
+   */
+  forgottenWords: string[]
 }
 
 export type UpgradeResult = { ok: true } | { ok: false; error: string }
@@ -264,6 +270,13 @@ export function remarkedLine(count: number): string {
 export function typedSaidLine(count: number): string {
   const one = count === 1
   return `${count} ${one ? 'trade' : 'trades'} from your own words ${one ? 'has' : 'have'} no copier file behind ${one ? 'it' : 'them'}, so ${one ? 'it now counts' : 'they now count'} as said only. Only trades from a copier file count: import your files and they count.`
+}
+
+/** Once, when slips an earlier version learned were taken out of his dictionary: "Took didnt, teh and im out of your dictionary, so they are fixed again." */
+export function forgottenWordsLine(words: readonly string[]): string {
+  const shown = words.length > 4 ? [...words.slice(0, 3), `${words.length - 3} more`] : [...words]
+  const list = shown.length === 1 ? shown[0]! : `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]!}`
+  return `Took ${list} out of your dictionary, so ${words.length === 1 ? 'it is' : 'they are'} fixed again.`
 }
 
 /**

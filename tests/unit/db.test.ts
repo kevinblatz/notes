@@ -273,4 +273,19 @@ describe('NotesDb', () => {
     writeFileSync(join(lib.dataDir, 'marker'), '')
     lib.close()
   })
+
+  it('takes the slips an earlier version learned out of his dictionary, once', () => {
+    const dir = tempDir()
+    let lib = new Library(dir)
+    lib.setPreferences({ spellingWords: ['displacment', 'teh', 'Didnt', 'kenzie', 'im', 'asia'] })
+    expect(lib.forgetListedSlips(1000)).toEqual(['teh', 'Didnt', 'im'])
+    expect(lib.getPreferences().spellingWords).toEqual(['displacment', 'kenzie', 'asia'])
+    // What he adds himself after that is his: the next starts leave it alone.
+    lib.setPreferences({ spellingWords: ['displacment', 'kenzie', 'asia', 'teh'] })
+    lib.close()
+    lib = new Library(dir)
+    expect(lib.forgetListedSlips(2000)).toEqual([])
+    expect(lib.getPreferences().spellingWords).toEqual(['displacment', 'kenzie', 'asia', 'teh'])
+    lib.close()
+  })
 })

@@ -33,6 +33,8 @@ export interface UpgradeContext {
   doubled: number
   /** What came of today's copy (store/dailyCopy.ts). */
   daily: () => DailyState
+  /** The slips taken out of his dictionary at this start (store/library.ts forgetListedSlips); none after. */
+  forgottenWords: readonly string[]
 }
 
 export function installUpgrade(windows: Pick<WindowManager, 'window' | 'isTrustedFrameUrl'>, context: UpgradeContext): void {
@@ -70,7 +72,8 @@ export function installUpgrade(windows: Pick<WindowManager, 'window' | 'isTruste
     remarked: context.remarked,
     typedSaid: context.typedSaid,
     doubled: context.doubled,
-    daily: context.daily()
+    daily: context.daily(),
+    forgottenWords: [...context.forgottenWords]
   }))
 
   handle(UPGRADE_CHANNEL.restore, async (payload): Promise<UpgradeResult> => {

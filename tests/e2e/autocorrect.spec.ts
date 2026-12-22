@@ -2,7 +2,8 @@
  * Fixing spelling as it is typed (Settings → Spelling → Fix spelling as I type, on by default):
  * a word finished with a space, a mark of punctuation or Enter is fixed when the checker is sure,
  * as an undo step of its own; Backspace right after, or Ctrl+Z, puts back what was typed, which
- * goes into the dictionary once it is kept, never when it is deleted. In a note and in the
+ * goes into the dictionary once it is kept, never when it is deleted, nor when the Backspace was
+ * meant for the space, nor for a slip on the fixed list (teh, didnt). In a note and in the
  * fields (the quick note strip, the trade box), never in the tag field.
  */
 import type { ElectronApplication, Page } from '@playwright/test'
@@ -61,18 +62,140 @@ test('a finished word is fixed when the checker is sure, and glows; Backspace ri
 
   // Backspace right after: what was typed comes back and the space stays; once he goes on with
   // it, the word is his.
+  await page.keyboard.type('displacment ')
+  await expect(editorBody(page)).toHaveText('the displacement ')
   await page.keyboard.press('Backspace')
-  await expect(editorBody(page)).toHaveText('teh ')
+  await expect(editorBody(page)).toHaveText('the displacment ')
   expect(await dictionaryWords(app)).toEqual([])
-  await page.keyboard.type('and teh again ')
-  await expect(editorBody(page)).toHaveText('teh and teh again ')
-  await expect.poll(() => dictionaryWords(app)).toEqual(['teh'])
+  await page.keyboard.type('and displacment again ')
+  await expect(editorBody(page)).toHaveText('the displacment and displacment again ')
+  await expect.poll(() => dictionaryWords(app)).toEqual(['displacment'])
   await expect.poll(() => underlined(page)).toEqual([])
   await page.keyboard.press('Control+,')
   const settings = page.getByTestId('settings')
-  await expect(settings.getByRole('list', { name: 'Your dictionary' }).getByRole('listitem')).toHaveText(['teh'])
+  await expect(settings.getByRole('list', { name: 'Your dictionary' }).getByRole('listitem')).toHaveText(['displacment'])
   await page.keyboard.press('Escape')
   await expect(settings).toBeHidden()
+})
+
+test('a slip on the fixed list is never learned: put back, it stays there and is fixed the next time; a Backspace meant for the space keeps the fix', async () => {
+  const { page, app } = ctx
+  await newNote(page)
+  // Put back and typed on: it stays as typed there, and the next one is fixed again.
+  await page.keyboard.type('teh ')
+  await page.keyboard.press('Backspace')
+  await expect(editorBody(page)).toHaveText('teh ')
+  await page.keyboard.type('and teh ')
+  await expect(editorBody(page)).toHaveText('teh and the ')
+  // A comma right after the Backspace: it was the space he meant.
+  await page.keyboard.type('didnt ')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.type(', ')
+  await expect(editorBody(page)).toHaveText("teh and the didn't, ")
+  // Two Backspaces and a comma, or a full stop: the same.
+  await page.keyboard.type('displacment ')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.type(', recieve ')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.type('.')
+  await expect(editorBody(page)).toHaveText("teh and the didn't, displacement, receive.")
+  // Put back and a space typed again: one space, and the word as he typed it.
+  await page.keyboard.type(' dont ')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.type(' know')
+  await expect(editorBody(page)).toHaveText("teh and the didn't, displacement, receive. dont know")
+  expect(await editorBody(page).textContent()).not.toContain('  ')
+  // Taken back with Ctrl+Z, which can only mean the fix: a comma leaves it.
+  await page.keyboard.type(' thats ')
+  await page.keyboard.press('Control+z')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.type(', it')
+  await expect(editorBody(page)).toHaveText("teh and the didn't, displacement, receive. dont know thats, it")
+  expect(await dictionaryWords(app)).toEqual([])
+  await page.keyboard.press('Control+Enter')
+  await expect(focusView(page)).toBeHidden()
+  expect(await dictionaryWords(app)).toEqual([])
+
+  // The same in a field.
+  await trigger(app, 'quickNote')
+  const strip = page.locator('.quick-note-input')
+  await expect(strip).toBeFocused()
+  await page.keyboard.type('didnt ')
+  await expect(strip).toHaveValue("didn't ")
+  await page.keyboard.press('Backspace')
+  await page.keyboard.type(', teh ')
+  await expect(strip).toHaveValue("didn't, the ")
+  await page.keyboard.press('Backspace')
+  await page.keyboard.type(' low')
+  await expect(strip).toHaveValue("didn't, teh low")
+  // Taken back with Ctrl+Z, it stays through the comma and the space after it.
+  await page.keyboard.type(' wont ')
+  await page.keyboard.press('Control+z')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.type(', hold')
+  await expect(strip).toHaveValue("didn't, teh low wont, hold")
+  await page.keyboard.press('Escape')
+  expect(await dictionaryWords(app)).toEqual([])
+})
+
+test('several words put in at once are all fixed, as one undo step; so are the words of an input method', async () => {
+  const { page } = ctx
+  await newNote(page)
+  await page.keyboard.insertText('teh displacment didnt hold, long ')
+  await expect(editorBody(page)).toHaveText("the displacement didn't hold, long ")
+  await page.keyboard.press('Control+z')
+  await expect(editorBody(page)).toHaveText('teh displacment didnt hold, long ')
+  await page.keyboard.type('fvg ')
+  await expect(editorBody(page)).toHaveText('teh displacment didnt hold, long FVG ')
+
+  await page.keyboard.press('Enter')
+  const cdp = await page.context().newCDPSession(page)
+  for (const said of ['waitng', 'waitng for teh', 'waitng for teh retest']) {
+    await cdp.send('Input.imeSetComposition', { text: said, selectionStart: said.length, selectionEnd: said.length })
+    await page.waitForTimeout(60)
+  }
+  await cdp.send('Input.insertText', { text: 'waitng for teh retest ' })
+  await expect(editorBody(page).locator('p').last()).toHaveText('waiting for the retest ')
+
+  const strip = page.locator('.quick-note-input')
+  await trigger(ctx.app, 'quickNote')
+  await expect(strip).toBeFocused()
+  await page.keyboard.insertText('teh displacment held, ')
+  await expect(strip).toHaveValue('the displacement held, ')
+  await page.keyboard.press('Control+a')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Escape')
+})
+
+test('what he types before the word list is in is fixed once it is', async () => {
+  const { page } = ctx
+  // The list is read in idle moments: none come until the first line stands.
+  await page.addInitScript(() => {
+    const held: IdleRequestCallback[] = []
+    const real = window.requestIdleCallback.bind(window)
+    window.requestIdleCallback = (callback) => held.push(callback)
+    ;(window as unknown as { letIdle: () => void }).letIdle = () => {
+      window.requestIdleCallback = real
+      for (const callback of held) real(callback)
+    }
+  })
+  await page.reload()
+  await page.waitForSelector('.app[data-ready="true"]')
+  await clickEmptySpace(page)
+  await expect(focusView(page)).toBeVisible()
+  // What needs no list is fixed at once; the rest waits, and a word he put back stays his.
+  await page.keyboard.type('teh displacment ')
+  await expect(editorBody(page)).toHaveText('the displacment ')
+  await page.keyboard.type('didnt ')
+  await page.keyboard.press('Control+z')
+  await page.keyboard.type('hold at teh entery and stoped wai')
+  await expect(editorBody(page)).toHaveText('the displacment didnt hold at the entery and stoped wai')
+  await page.evaluate(() => (window as unknown as { letIdle: () => void }).letIdle())
+  await expect(editorBody(page)).toHaveText('the displacement didnt hold at the entery and stoped wai', { timeout: 20_000 })
+  // The caret is still where he is typing.
+  await page.keyboard.type('tng ')
+  await expect(editorBody(page)).toHaveText('the displacement didnt hold at the entery and stoped waiting ')
 })
 
 test('Ctrl+Z right after undoes only the fix, and keeps the word; Enter fixes the word before it, its new line an undo step of its own', async () => {
@@ -119,23 +242,24 @@ test('the fields fix as typed too: the quick note strip, with Ctrl+Z and Backspa
   await page.keyboard.press('Control+a')
   await page.keyboard.press('Backspace')
 
-  await page.keyboard.type('teh fvg, recieve ')
-  await expect(strip).toHaveValue('the FVG, receive ')
+  await page.keyboard.type('teh fvg, displacment ')
+  await expect(strip).toHaveValue('the FVG, displacement ')
   await page.keyboard.press('Control+z')
-  await expect(strip).toHaveValue('the FVG, recieve ')
+  await expect(strip).toHaveValue('the FVG, displacment ')
   await page.keyboard.type('dont ')
-  await expect(strip).toHaveValue("the FVG, recieve don't ")
-  await expect.poll(() => dictionaryWords(app)).toEqual(['recieve'])
+  await expect(strip).toHaveValue("the FVG, displacment don't ")
+  await expect.poll(() => dictionaryWords(app)).toEqual(['displacment'])
   await page.keyboard.press('Backspace')
-  await expect(strip).toHaveValue('the FVG, recieve dont ')
+  await expect(strip).toHaveValue('the FVG, displacment dont ')
   // Enter fixes the last word before the line goes into today's log.
+  // "dont" is on the fixed list: it stays as typed here, and is no word of his.
   await page.keyboard.type('waitng')
-  await expect.poll(() => dictionaryWords(app)).toEqual(['recieve', 'dont'])
+  expect(await dictionaryWords(app)).toEqual(['displacment'])
   await page.keyboard.press('Enter')
   await expect(strip).toBeHidden()
   await expect
     .poll(() => app.evaluate(() => (globalThis as unknown as { __tnTest: Handle }).__tnTest.library.listLive().filter((note) => typeof note.extra.sessionLog === 'string').map((note) => note.plainText)))
-    .toEqual([expect.stringMatching(/ — the FVG, recieve dont waiting$/)])
+    .toEqual([expect.stringMatching(/ — the FVG, displacment dont waiting$/)])
 
   // The tag field keeps what is typed.
   await newNote(page)

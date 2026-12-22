@@ -11,6 +11,7 @@ import { fontVar } from '@shared/content'
 import { opacityShortcutSteps } from '@shared/preferences'
 import { api } from './lib/api'
 import { overlayDepth } from './lib/escape'
+import { loadSpelling } from './lib/spelling'
 import { BackupPanel } from './components/BackupPanel'
 import { Board } from './components/Board'
 import { reopenSheet } from './components/editor/drawingSession'
@@ -112,6 +113,12 @@ export function App() {
   useEffect(() => {
     if (!ready) return
     const handle = window.requestIdleCallback(() => void preloadTradeBox().catch(() => undefined), { timeout: 4000 })
+    return () => window.cancelIdleCallback(handle)
+  }, [ready])
+  // ... and the word list, so the first line of the morning is fixed like every other.
+  useEffect(() => {
+    if (!ready) return
+    const handle = window.requestIdleCallback(() => void loadSpelling().catch(() => undefined), { timeout: 6000 })
     return () => window.cancelIdleCallback(handle)
   }, [ready])
 

@@ -918,3 +918,40 @@ export function fixAsTyped(before: string, after: string, speller: Speller, skip
   const fix = speller.sureFix(last.token.text, last.context)
   return fix === null || fix === last.token.text ? null : { from: last.token.from, to: last.token.to, word: last.token.text, fix }
 }
+
+/** What stands right after a word that is done: a space, a mark, or closing marks and then a space or the end. */
+const AFTER_FINISHED = /^(?:[^\S\n\r]|[\n\r,;!?)\]}"”…]|[)"'”’\]}>.,;:!?…*_]+(?:\s|$))/
+
+/**
+ * Every finished word between two places of a text that the checker is certain about, first to
+ * last: for words that came in at once (dictated, or put in by a text expander) and for those
+ * typed before the word list was in. A word at the very end counts only when `ended` (he is not
+ * still writing it).
+ */
+export function fixesBetween(text: string, from: number, to: number, speller: Speller, ended: boolean, skip?: (from: number, to: number) => boolean): TypedFix[] {
+  if (!LETTER.test(text)) return []
+  const out: TypedFix[] = []
+  for (const { token, context } of wordsWithContext(text, speller).words) {
+    if (token.to <= from || token.from >= to || skip?.(token.from, token.to)) continue
+    const rest = text.slice(token.to, token.to + 12)
+    if (rest === '' ? !ended : !AFTER_FINISHED.test(rest)) continue
+    const fix = speller.sureFix(token.text, context)
+    if (fix !== null && fix !== token.text) out.push({ from: token.from, to: token.to, word: token.text, fix })
+  }
+  return out
+}
+
+/**
+ * What a key does right after Backspace took a fix back. Backspace there is meant for the space
+ * more often than for the fix ("didn't " and then a comma), so while the space still stands:
+ *   - a mark closes up to the word, which is fixed again: "didnt " and "," make "didn't,";
+ *   - a space is the one already there: "teh " stays "teh ", not two spaces.
+ * `text` has the key in it, at `at`. Null for any other key, and once the word or the space is gone.
+ */
+export function keyAfterPutBack(text: string, at: number, put: Pick<TypedFix, 'from' | 'word' | 'fix'>): { from: number; to: number; text: string; fixed: boolean } | null {
+  const space = put.from + put.word.length
+  if (at !== space + 1 || text.charAt(space) !== ' ' || !standsWhole(text, put.from, put.word)) return null
+  const key = text.charAt(at)
+  if (key === ' ') return { from: space, to: at, text: '', fixed: false }
+  return /^[,;:.!?)\]}"”…]$/.test(key) ? { from: put.from, to: at, text: put.fix, fixed: true } : null
+}

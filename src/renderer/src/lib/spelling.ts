@@ -1,10 +1,11 @@
 /**
  * The spelling checker in the window. The word lists (the English one, about 730 kB, and the
  * trading vocabulary) are not part of the startup bundle: they are separate files of the
- * app's own, loaded the first time a note or the quick note strip opens and read in the
- * browser's idle moments, so typing and transitions are never held up. Until they are in,
- * nothing is underlined, and autocorrect fixes only what needs no list (teh, dont, fvg, a lone
- * i). Organize asks for them at once.
+ * app's own, loaded once the window has settled (or when a note or the quick note strip opens
+ * before that) and read in the browser's idle moments, so typing and transitions are never held
+ * up. Until they are in, nothing is underlined, and autocorrect fixes only what needs no list
+ * (teh, dont, fvg, a lone i); what was typed before is gone through once they are. Organize asks
+ * for them at once.
  */
 import { useSyncExternalStore } from 'react'
 import { Dictionary, parseWordListPart } from '@shared/dictionary'

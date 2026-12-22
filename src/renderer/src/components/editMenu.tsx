@@ -7,6 +7,7 @@
 import { BookPlus, ClipboardPaste, Copy, Scissors, TextSelect, Type } from 'lucide-react'
 import { MAX_USER_WORDS } from '@shared/preferences'
 import { ownWord } from '@shared/spelling'
+import { isListedSlip } from '@shared/wordFixes'
 import { api } from '../lib/api'
 import { announce, toast, updatePreferences } from '../state/actions'
 import { getState } from '../state/store'
@@ -36,32 +37,61 @@ export function addToDictionary(word: string): void {
 }
 
 /**
- * The word he put back right after autocorrect fixed it (Backspace or Ctrl+Z), until it is
- * settled: it goes into his dictionary once he keeps it (types on, leaves it, or Organize reads
- * the note), and never if he deletes into it instead (Backspace held down).
+ * The word he put back right after autocorrect fixed it, until it is settled: it goes into his
+ * dictionary once he keeps it (types on, leaves it, or Organize reads the note), and never if he
+ * deletes into it instead (Backspace held down).
  */
-let putBack: { word: string; standing: () => boolean } | null = null
+interface PutBack {
+  word: string
+  /** Still where he put it, whole. */
+  standing: () => boolean
+  /** Taken back with Ctrl+Z, which can only mean the fix. Backspace may have been meant for the space. */
+  undone: boolean
+  /** The space after it was deleted next: the Backspace before was meant for the space too. */
+  spaceGone: boolean
+}
+let putBack: PutBack | null = null
 
-/** Hold a word he put back; `standing` says whether it is still where he put it, whole. */
-export function holdPutBack(word: string, standing: () => boolean): void {
-  putBack = { word, standing }
+/** Hold a word he put back, with Ctrl+Z (`undone`) or Backspace. */
+export function holdPutBack(word: string, standing: () => boolean, undone: boolean): void {
+  putBack = { word, standing, undone, spaceGone: false }
+}
+
+/** Let go of the word he put back: it teaches nothing. */
+export function forgetPutBack(): void {
+  putBack = null
 }
 
 /**
- * A change since the word was put back: one that cut into it forgets it, a deletion that left
- * it whole (the space after it) waits for the next change, and anything else keeps it.
+ * A change since the word was put back. One that cut into it forgets it; a deletion that left it
+ * whole (the space after it) waits for the next change; and anything else keeps it, unless the
+ * space had gone: then he was only taking the space back, and the key that finishes the word
+ * again fixes it again. Returns the word this change keeps as he typed it.
  */
-export function followPutBack(deleting: boolean): void {
-  if (!putBack) return
-  if (!putBack.standing()) putBack = null
-  else if (!deleting) keepPutBack()
+export function followPutBack(deleting: boolean): string | null {
+  const held = putBack
+  if (!held) return null
+  if (!held.standing()) putBack = null
+  else if (deleting) held.spaceGone = true
+  else if (held.spaceGone && !held.undone) putBack = null
+  else {
+    keepPutBack()
+    return held.word
+  }
+  return null
 }
 
-/** He kept the word he put back: it is his (a possessive's own word), if it still stands. */
+/**
+ * He kept the word he put back: it is his (a possessive's own word), if it still stands. A slip on
+ * the fixed list (teh, didnt, im) stays as typed where it is and is fixed the next time: only "Add
+ * to dictionary" makes one of those a word.
+ */
 export function keepPutBack(): void {
   const held = putBack
   putBack = null
-  if (held?.standing()) addToDictionary(ownWord(held.word))
+  if (!held || !held.standing() || (held.spaceGone && !held.undone)) return
+  const word = ownWord(held.word)
+  if (!isListedSlip(word)) addToDictionary(word)
 }
 
 /** Suggestions first (or "No suggestions"), then Add to dictionary and a separator. Empty without a misspelled word. */
