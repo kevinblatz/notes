@@ -335,7 +335,8 @@ describe('how many are kept', () => {
       ['0.9.0', at('2026-12-15T15:00:00Z')],
       ['0.9.1', at('2027-01-15T15:00:00Z')],
       ['0.9.2', at('2027-02-15T15:00:00Z')],
-      ['0.9.3', at('2000-01-01T15:00:00Z')],
+      // Noon on that computer's own clock, which names the copy: in Tokyo the same moment is already another day's.
+      ['0.9.3', new Date(2000, 0, 1, 12).getTime()],
       ['0.9.4', at('2027-04-15T15:00:00Z')]
     ]
     const made: string[] = []

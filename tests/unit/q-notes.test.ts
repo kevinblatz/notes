@@ -180,13 +180,16 @@ describe('the collector (q/notes/collect.ts) sees only notes with q on, never on
   })
 
   it('switched off, a note is gone from every result at once; switched on again, it is back', () => {
+    // The hour he wrote it in. (A log's line is placed by the computer's own clock: in Tokyo it is on the 14th in Chicago too.)
+    const thatHour = (): string[] => collect.entriesBetween(ct(14, '09:00'), ct(14, '10:00')).map(({ noteId }) => noteId)
     set(trades, on(read), log)
     expect(noteIds()).toContain('t1')
+    expect(thatHour()).toEqual(['t1', 't1'])
     const offTrades = off(trades)
     set(offTrades, on(read), log)
     expect(noteIds()).not.toContain('t1')
     expect(collect.readAt('t1', ct(14, '09:41'), true)).toBeNull()
-    expect(collect.entriesBetween(ct(14, '00:00'), ct(15, '00:00'))).toEqual([])
+    expect(thatHour()).toEqual([])
     set(on(offTrades), on(read), log)
     expect(noteIds()).toContain('t1')
     expect(readWords(collect.readAt('t1', ct(14, '09:41'), true)!)).toBe('Triple top on the 15m, 4H FVG below.\nThe 4H closed over the .79.')
