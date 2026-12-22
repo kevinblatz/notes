@@ -2,9 +2,9 @@
  * Lists started from the keyboard. TipTap makes one out of "- ", "+ ", "* ", "830. " and a quote
  * out of "> " the moment the space is typed, and takes the sign away: "- 2R" would read 2R, and
  * "830. swept the low" would lose its time. Here a list starts only when a letter follows the
- * sign, as an undo step of its own ("- long" typed, one Ctrl+Z puts the dash back), and a numbered
- * one only from "1." or with the next number of the list right above it. "+" and ">" stay as typed:
- * on a trade they are a gain and "above".
+ * sign, or a chart's time frame ("- 1H triple top"), as an undo step of its own ("- long" typed,
+ * one Ctrl+Z puts the dash back), and a numbered one only from "1." or with the next number of the
+ * list right above it. "+" and ">" stay as typed: on a trade they are a gain and "above".
  */
 import { Extension, InputRule } from '@tiptap/core'
 import type { Node as PMNode, NodeType } from '@tiptap/pm/model'
@@ -41,7 +41,7 @@ export const TypedLists = Extension.create({
     const { bulletList, orderedList } = this.editor.schema.nodes
     return [
       new InputRule({
-        find: /^\s*[-*] (\p{L})$/u,
+        find: /^\s*[-*] (\p{L}|\d{1,3}(?:m|min|h|hr|d|w) )$/iu,
         undoable: false,
         handler: ({ state, range, match }) => startList(state, { from: range.from, to: range.to - match[1]!.length }, bulletList!, {}, () => true)
       }),

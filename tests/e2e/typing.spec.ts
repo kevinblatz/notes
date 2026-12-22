@@ -63,6 +63,12 @@ test('signs and clocks at the start of a line stay; a list starts at its first l
   await page.keyboard.type('then enter')
   await page.keyboard.press('Enter')
   await page.keyboard.press('Enter')
+  // So it is with a chart's time frame after it, which is no loss.
+  await page.keyboard.type('- 1H triple top')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('swept 7400')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
   await page.keyboard.type('1. mark the levels')
   await page.keyboard.press('Enter')
   await page.keyboard.press('Enter')
@@ -71,7 +77,7 @@ test('signs and clocks at the start of a line stay; a list starts at its first l
   await page.keyboard.press('Enter')
   await page.keyboard.press('Enter')
   await page.keyboard.type('930. open drive')
-  expect((await blocks(page)).slice(lines.length)).toEqual(['ul: wait for the sweep / then enter', 'ol: mark the levels / check the calendar', 'p: 930. open drive'])
+  expect((await blocks(page)).slice(lines.length)).toEqual(['ul: wait for the sweep / then enter / 1H triple top / swept 7400', 'ol: mark the levels / check the calendar', 'p: 930. open drive'])
 
   // Taken back with one Ctrl+Z, what he typed is there; a wrong first letter is deleted like any other.
   await page.keyboard.press('Enter')
