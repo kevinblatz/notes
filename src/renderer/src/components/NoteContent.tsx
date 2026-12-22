@@ -7,10 +7,14 @@
  * marked `is-gap`: a compact card on the board hides what is marked, in the style sheet alone.
  * So the blocks here are always the note's own blocks, in the note's own order.
  */
-import { memo, type CSSProperties, type ReactNode } from 'react'
+import { createContext, memo, useContext, type CSSProperties, type ReactNode } from 'react'
 import { gapInlines, isGapBlock } from '@shared/compactCard'
 import { IMAGE_NODE } from '@shared/content'
-import { attachmentUrl, type RichDoc, type RichMark, type RichNode } from '@shared/types'
+import type { RichDoc, RichMark, RichNode } from '@shared/types'
+import { pictureIn } from '../lib/smallPictures'
+
+/** The most height the cards around here give a picture (a compact board); as much as it needs elsewhere. */
+export const PictureHeight = createContext(Infinity)
 
 export interface NoteContentHandlers {
   onToggleTask: (taskIndex: number, checked: boolean) => void
@@ -153,16 +157,7 @@ function renderBlock(node: RichNode, key: number, context: Context): ReactNode {
         // height and keeps the note's width only as the most it may take (style sheet).
         <figure key={key} className="note-image" data-picture={id} style={{ width: `${width}%`, '--picture-width': `${width}%` } as CSSProperties}>
           <button type="button" className="note-image-button" data-interactive onClick={() => context.onOpenImage(id, caption)} aria-label={caption ? `Open image: ${caption}` : 'Open image'}>
-            <img
-              src={attachmentUrl(id, 'preview')}
-              alt={caption}
-              width={naturalWidth}
-              height={naturalHeight}
-              loading="lazy"
-              decoding="async"
-              draggable={false}
-              onError={(event) => event.currentTarget.closest('figure')?.setAttribute('data-missing', 'true')}
-            />
+            <NotePicture id={id} caption={caption} width={naturalWidth} height={naturalHeight} />
             <span className="note-image-missing">Image file missing</span>
           </button>
           {caption ? <figcaption>{caption}</figcaption> : null}
@@ -172,6 +167,22 @@ function renderBlock(node: RichNode, key: number, context: Context): ReactNode {
     default:
       return null
   }
+}
+
+function NotePicture({ id, caption, width, height }: { id: string; caption: string; width?: number; height?: number }) {
+  const down = useContext(PictureHeight)
+  return (
+    <img
+      {...pictureIn({ across: Infinity, down }, id, { width, height })}
+      alt={caption}
+      width={width}
+      height={height}
+      loading="lazy"
+      decoding="async"
+      draggable={false}
+      onError={(event) => event.currentTarget.closest('figure')?.setAttribute('data-missing', 'true')}
+    />
+  )
 }
 
 interface Props extends NoteContentHandlers {

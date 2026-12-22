@@ -47,6 +47,8 @@ import type { Size } from './zoom'
 const DRAWN = 'drawn'
 /** The shape the drawn trade is cropped to (chart/TradeChart.tsx's default). */
 const DRAWN_ASPECT = 16 / 10
+/** A picture in the strip (trades-trade.css). */
+const THUMB = { across: 58, down: 38, cover: true }
 
 interface Item {
   /** DRAWN, or a picture's id. */
@@ -189,7 +191,7 @@ export function Pictures({ entryId }: { entryId: string }) {
                 data-shot={item.id}
                 onClick={() => setChosen(item.id)}
               >
-                {item.shot ? <ShotImage shot={item.shot} variant="preview" /> : <EntryChart entryId={entryId} view="trade" aspect={DRAWN_ASPECT} bare />}
+                {item.shot ? <ShotImage shot={item.shot} box={THUMB} /> : <EntryChart entryId={entryId} view="trade" aspect={DRAWN_ASPECT} bare />}
               </button>
             ))}
           </div>

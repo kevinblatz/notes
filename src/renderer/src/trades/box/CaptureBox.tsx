@@ -58,6 +58,9 @@ import { saidWait, savedSaidLine } from '../said/model'
 import { ShotImage } from '../ui/ShotImage'
 import { filledLabel, planQuickReading, takenAndRead } from './reading'
 
+/** A picture waiting in the box (trades-box.css). */
+const THUMB = { across: 58, down: 40, cover: true }
+
 export interface CaptureBoxProps {
   /** Only the hotkey's panel is left; the name is kept for the shell that mounts it. */
   variant: 'overlay'
@@ -371,7 +374,7 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
         <span className="box-shots" role="list" aria-label="Pictures" data-testid="box-shots">
           {shots.map((shot, index) => (
             <span key={shot.id} className="box-shot" role="listitem">
-              <ShotImage shot={shot} />
+              <ShotImage shot={shot} box={THUMB} />
               <button type="button" className="box-shot-remove" aria-label={`Remove picture ${index + 1}`} title="Remove picture" onClick={() => removeShot(shot.id)}>
                 <X size={10} aria-hidden="true" />
               </button>

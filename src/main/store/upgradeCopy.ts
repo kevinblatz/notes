@@ -10,6 +10,8 @@
  *                             0.6.x, Q 0.8.1 and 0.9.0 all write schema 2, so the database's own copy
  *                             before a migration (db.ts) does not run for this upgrade.
  *   library\attachments\      his screenshots. Written once and never changed in place.
+ *   library\attachments-small\  small copies of them for cards and tiles, made again when missing.
+ *                             Not copied.
  *   library\backups\          safety copies (before a restore, before a migration, and these).
  *   library\bias-cache.json   the News tab's saved copy of public headlines, calendar and delayed
  *                             prices: nothing of his, fetched again by itself. Not copied.

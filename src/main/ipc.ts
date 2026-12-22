@@ -127,6 +127,7 @@ const zTrashEntry = z.object({ id: zId, undone: z.boolean().optional() })
 const zSaveConfig = z.object({ config: zSizedObject<Record<string, unknown>>(MAX_CONFIG_JSON) })
 const zCopyPicture = z.object({ id: zId, png: z.union([z.instanceof(ArrayBuffer), z.instanceof(Uint8Array)]).optional() })
 const zSavePicture = z.object({ id: zId, suggestedName: z.string().max(4000) })
+const zSmallPicture = z.object({ id: zId, bytes: zBinary })
 const zCsvExport = z.object({ text: z.string().max(MAX_TEXT_FILE_BYTES), suggestedName: z.string().max(200) })
 
 function toBytes(value: ArrayBuffer | ArrayBufferView): Uint8Array {
@@ -328,6 +329,13 @@ export function registerIpc(context: IpcContext): void {
       height: input.height,
       preview: preview && preview.byteLength <= MAX_PREVIEW_BYTES && input.preview ? { bytes: preview, width: input.preview.width, height: input.preview.height } : null
     })
+  })
+
+  handle(IPC.keepSmallPicture, (payload) => {
+    const { id, bytes } = zSmallPicture.parse(payload)
+    const row = library.getAttachment(id)
+    // While a backup is being put in place, the picture may be another one afterwards.
+    if (row && !importing) library.attachments.keepSmall(row, toBytes(bytes))
   })
 
   handle(IPC.setPreferences, (payload): Preferences => {

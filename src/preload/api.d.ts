@@ -69,6 +69,8 @@ export interface TnApi {
   /** Every line of it, from the first. */
   loadDays(kind: DayKind): Promise<DayRow[]>
   importImage(input: ImportImageInput): Promise<AttachmentMeta>
+  /** The small copy of a stored picture (a WebP), made here because only the window can draw. */
+  keepSmallPicture(id: string, bytes: ArrayBuffer): Promise<void>
   setPreferences(patch: Partial<Preferences>): Promise<Preferences>
   setShortcut(accelerator: string): Promise<{ status: ShortcutStatus; accepted: boolean }>
   /** Release every global hotkey while a new combination is recorded (false: take them back). */

@@ -402,7 +402,9 @@ export class Library {
     const earlier = this.history.pictures()
     const orphans = this.db.unreferencedAttachments().filter((row) => !earlier.has(row.id))
     const orphansDue = orphans.filter((row) => due(row.id))
-    const known = new Set(this.db.listAttachments().flatMap((row) => [row.fileName, row.previewName]))
+    const pictures = this.db.listAttachments()
+    this.attachments.sweepSmall(new Set(pictures.map((row) => row.id)))
+    const known = new Set(pictures.flatMap((row) => [row.fileName, row.previewName]))
     const straysDue = this.attachments.fileNames().filter((name) => !known.has(name) && due(name))
     let removed = 0
     if (orphansDue.length + straysDue.length > 0) {

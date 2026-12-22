@@ -22,6 +22,9 @@ import { ShotImage } from '../ui/ShotImage'
 import { Star } from '../ui/Star'
 import { shelfCover, shelfPoints, starredOf } from './model'
 
+/** The widest a tile gets: just before a second one fits beside it (trades-study.css). */
+const COVER = { across: 454, down: 284, cover: true }
+
 /** After a star is taken off, the keyboard goes to the tile now in its place (the one before it when it was the last). */
 function focusTile(index: number): void {
   requestAnimationFrame(() => {
@@ -53,7 +56,7 @@ function ShelfTile({ entry, index, ctx, unit }: { entry: Entry; index: number; c
       <button type="button" className="shelf-open" data-shelf-open data-tone={tone} aria-label={`Open ${said}`} onClick={() => openEntry(entry.id)} data-testid="shelf-open">
         <span className={`shelf-cover${cover ? '' : ' is-numbers'}`}>
           {cover ? (
-            <ShotImage shot={cover} />
+            <ShotImage shot={cover} box={COVER} />
           ) : (
             <span className="shelf-numbers" data-testid="shelf-numbers">
               <span className="shelf-figure">{figure('lg') ?? <span className="shelf-quiet">{data.missed ? 'Not taken' : saidOnly ? 'Said only' : 'No result yet'}</span>}</span>

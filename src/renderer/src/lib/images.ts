@@ -110,23 +110,14 @@ async function readIn(file: File): Promise<ImportedImage> {
     throw new Error(`"${file.name || 'That file'}" is not an image this app can read.`)
   }
   const { width, height } = bitmap
-  let preview: { bytes: ArrayBuffer; width: number; height: number } | null = null
+  let preview: Drawn | null = null
   try {
     const longest = Math.max(width, height)
     const animated = file.type === 'image/gif'
     if (!animated && (longest > PREVIEW_MAX_EDGE || bytes.byteLength > PREVIEW_MIN_BYTES)) {
-      const scale = Math.min(1, PREVIEW_MAX_EDGE / longest)
-      const w = Math.max(1, Math.round(width * scale))
-      const h = Math.max(1, Math.round(height * scale))
-      const canvas = new OffscreenCanvas(w, h)
-      const context = canvas.getContext('2d')
-      if (context) {
-        context.imageSmoothingQuality = 'high'
-        context.drawImage(bitmap, 0, 0, w, h)
-        const blob = await canvas.convertToBlob({ type: 'image/webp', quality: 0.86 })
-        // Only keep the preview when it is actually smaller than the original.
-        if (blob.size < bytes.byteLength * 0.9) preview = { bytes: await blob.arrayBuffer(), width: w, height: h }
-      }
+      preview = await webpOf(bitmap, width, height, Math.min(1, PREVIEW_MAX_EDGE / longest))
+      // Only keep the preview when it is actually smaller than the original.
+      if (preview && preview.bytes.byteLength >= bytes.byteLength * 0.9) preview = null
     }
   } finally {
     bitmap.close()
@@ -135,13 +126,32 @@ async function readIn(file: File): Promise<ImportedImage> {
   return { attachment, width, height }
 }
 
+interface Drawn {
+  bytes: ArrayBuffer
+  width: number
+  height: number
+}
+
+/** A picture drawn smaller, as a WebP. */
+export async function webpOf(picture: CanvasImageSource, fullWidth: number, fullHeight: number, scale: number): Promise<Drawn | null> {
+  const width = Math.max(1, Math.round(fullWidth * scale))
+  const height = Math.max(1, Math.round(fullHeight * scale))
+  const canvas = new OffscreenCanvas(width, height)
+  const context = canvas.getContext('2d')
+  if (!context) return null
+  context.imageSmoothingQuality = 'high'
+  context.drawImage(picture, 0, 0, width, height)
+  const blob = await canvas.convertToBlob({ type: 'image/webp', quality: 0.86 })
+  return { bytes: await blob.arrayBuffer(), width, height }
+}
+
 // ---------------------------------------------------------------- a picture out of a note
 
 /** A stored picture as the screen would show it, ready to be read back (the window may show attachments, not fetch them). */
-async function decoded(attachmentId: string): Promise<HTMLImageElement> {
+export async function decoded(attachmentId: string, variant: 'preview' | 'full' = 'full'): Promise<HTMLImageElement> {
   const picture = new Image()
   picture.crossOrigin = 'anonymous'
-  picture.src = attachmentUrl(attachmentId, 'full')
+  picture.src = attachmentUrl(attachmentId, variant)
   await picture.decode()
   return picture
 }

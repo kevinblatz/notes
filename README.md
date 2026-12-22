@@ -1082,6 +1082,7 @@ A `.tnbackup` file is an ordinary zip (`manifest.json`, `data.json`, `attachment
 | --- | --- |
 | `notes.db` | Notes, trades, arrangement, pins, settings, and the one-minute prices kept of each trading day (SQLite). A year of those days takes less than a megabyte. |
 | `attachments\` | Your screenshots: the original file plus a smaller preview for large ones. |
+| `attachments-small\` | Small copies of them, for the cards and tiles that show them small. Made again when missing, so no backup holds them. |
 | `note-history.sqlite` | Earlier versions of your notes (up to 60 of each). Not in a `.tnbackup` file. |
 | `backups\` | Automatic safety copies: every trading day, before a restore, before a data format upgrade, and the first time a new version starts ([Upgrading](#upgrading)). |
 | `errors.log` | What went wrong inside the app lately, for finding out why: the time, the version and the error, nothing you wrote. It is there only once something did, and then Settings opens it (*Error log*). |

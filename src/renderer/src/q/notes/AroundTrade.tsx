@@ -20,8 +20,8 @@ import { ArrowUpRight } from 'lucide-react'
 import type { Entry } from '@shared/trades/types'
 import { notesAroundOf } from '@shared/trades/notesAround'
 import { ctStamp } from '@shared/timeWindow'
-import { attachmentUrl } from '@shared/types'
 import { ErrorBoundary } from '../../components/ErrorBoundary'
+import { pictureIn } from '../../lib/smallPictures'
 import { openImagePreview } from '../../state/actions'
 import { useConfig } from '../../trades/select'
 import type { Moment } from '../research/decisions'
@@ -31,6 +31,9 @@ import { noteName, notesAroundTrade, useShared } from './collect'
 import { openNoteAt } from './open'
 import { SaidToQ } from './SaidToQ'
 import './around.css'
+
+/** The most room a picture gets (around.css). */
+const PICTURE = { across: 260, down: 160 }
 
 /** "From 30 min before entry to 30 min after exit"; for a setup he did not take, "From 30 min before the setup to 30 min after it". */
 function stretch(beforeMin: number, afterMin: number, span: TradeSpan): string {
@@ -58,7 +61,7 @@ function Row({ item, span }: { item: AroundItem; span: TradeSpan }) {
       {entry.kind === 'picture' ? (
         <figure className="notes-around-picture">
           <button type="button" className="notes-around-shot" aria-label="Show the picture" onClick={() => openImagePreview(entry.attachmentId ?? '', entry.caption ?? '')}>
-            <img src={attachmentUrl(entry.attachmentId ?? '', 'preview')} alt={entry.caption || 'A picture from your note'} />
+            <img {...pictureIn(PICTURE, entry.attachmentId ?? '')} alt={entry.caption || 'A picture from your note'} />
           </button>
           {entry.caption ? <figcaption>{entry.caption}</figcaption> : null}
         </figure>

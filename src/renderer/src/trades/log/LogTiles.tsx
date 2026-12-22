@@ -27,9 +27,11 @@ export interface TileProps {
   selected: boolean
   /** Not under a day heading: the tile says its own day. */
   showDay: boolean
+  /** How wide it is, in whole steps: no tile is drawn again for each pixel the window grows. */
+  width: number
 }
 
-export const Tile = memo(function Tile({ entry, group, ctx, unit, selected, showDay }: TileProps) {
+export const Tile = memo(function Tile({ entry, group, ctx, unit, selected, showDay, width }: TileProps) {
   const facts = useMemo(() => rowFacts(entry, ctx), [entry, ctx])
   const cover = coverShot(entry.data)
   const shots = entry.data.shots.length
@@ -53,7 +55,7 @@ export const Tile = memo(function Tile({ entry, group, ctx, unit, selected, show
       data-tone={facts.tone ?? undefined}
     >
       <div className="log-tile-cover">
-        {cover ? <ShotImage shot={cover} /> : <DrawnCover entryId={entry.id} words={facts.words} />}
+        {cover ? <ShotImage shot={cover} box={{ across: width, down: (width * 10) / 16, cover: true }} /> : <DrawnCover entryId={entry.id} words={facts.words} />}
         <Star on={facts.starred} size={15} className="log-tile-star" />
         {shots > 1 ? <span className="log-tile-more">{shots} pictures</span> : null}
       </div>

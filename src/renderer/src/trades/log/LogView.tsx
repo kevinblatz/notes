@@ -128,6 +128,7 @@ export function LogView() {
   const figureLine = fit.line.r ?? fit.line.net ?? null
   const across = tileColumns(view.width)
   const tile = tileHeight(view.width, across)
+  const tileWidth = Math.ceil(view.width / across / 100) * 100
   // Pictures stand under the same headings as the rows, each heading with its summary.
   const layout = useMemo(() => (pictures ? layoutTiles(rows, across, tile) : layoutTable(rows)), [pictures, rows, across, tile])
   const contexts = useGroupContexts(layout, ctx)
@@ -225,7 +226,7 @@ export function LogView() {
     return (
       <div key={item.key} className="log-tile-row" role="presentation" style={{ height: item.height - TILE_GAP, gridTemplateColumns: `repeat(${across}, minmax(0, 1fr))` }}>
         {item.entries.map((entry) => (
-          <Tile key={entry.id} entry={entry} group={groupKey} ctx={own} unit={unit} selected={stop?.id === entry.id && stop.group === groupKey} showDay={dim !== 'day'} />
+          <Tile key={entry.id} entry={entry} group={groupKey} ctx={own} unit={unit} selected={stop?.id === entry.id && stop.group === groupKey} showDay={dim !== 'day'} width={tileWidth} />
         ))}
       </div>
     )

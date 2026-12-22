@@ -14,7 +14,7 @@ import type { NoteEntry } from '@shared/noteEntries'
 import { dayOfWriting } from '@shared/sessionLog'
 import { ctStamp, ctTime } from '@shared/timeWindow'
 import type { Entry } from '@shared/trades/types'
-import { attachmentUrl } from '@shared/types'
+import { pictureIn } from '../../lib/smallPictures'
 import { openEntry } from '../../trades/actions'
 import { tradeTitle } from '../../trades/format'
 import { useAllEntries } from '../../trades/select'
@@ -30,6 +30,8 @@ import { laterEntries, readWords } from './reads'
 
 /** What stands in for words Q may no longer read. */
 const NOT_SHARED = 'This note is no longer shared with Q.'
+/** The most room a picture gets (coach.css). */
+const PICTURE = { across: 320, down: 200 }
 
 const clip = (text: string, length: number): string => (text.length > length ? `${text.slice(0, length - 1).trimEnd()}…` : text)
 
@@ -77,7 +79,7 @@ function NoteRow({ item }: { item: Item }) {
     <>
       {entry.kind === 'picture' ? (
         <figure className="q-notes-picture">
-          <img src={attachmentUrl(entry.attachmentId ?? '', 'preview')} alt={entry.caption || 'A picture from your note'} />
+          <img {...pictureIn(PICTURE, entry.attachmentId ?? '')} alt={entry.caption || 'A picture from your note'} />
           {entry.caption && <figcaption>{entry.caption}</figcaption>}
         </figure>
       ) : (

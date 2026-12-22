@@ -55,6 +55,7 @@ const api: TnApi = {
   savePageStore: (changes, more) => ipcRenderer.invoke(IPC.savePageStore, { changes, ...more }),
   loadDays: (kind) => ipcRenderer.invoke(IPC.loadDays, kind),
   importImage: (input: ImportImageInput) => ipcRenderer.invoke(IPC.importImage, input),
+  keepSmallPicture: (id: string, bytes: ArrayBuffer) => ipcRenderer.invoke(IPC.keepSmallPicture, { id, bytes }),
   setPreferences: (patch: Partial<Preferences>) => ipcRenderer.invoke(IPC.setPreferences, patch),
   setShortcut: (accelerator: string) => ipcRenderer.invoke(IPC.setShortcut, accelerator),
   suspendShortcut: (flag: boolean) => ipcRenderer.invoke(IPC.suspendShortcut, flag),

@@ -25,6 +25,7 @@ export const IPC = {
   loadDays: 'tn:page:days',
   setPins: 'tn:pins:set',
   importImage: 'tn:image:import',
+  keepSmallPicture: 'tn:image:small',
   setPreferences: 'tn:prefs:set',
   setShortcut: 'tn:shortcut:set',
   suspendShortcut: 'tn:shortcut:suspend',

@@ -2,6 +2,10 @@
  * Managed image files. Every screenshot a note uses is copied into the app's own
  * attachments folder, so notes keep their images when the original file moves or is deleted.
  * The full-resolution original is always kept; a smaller preview sits beside it.
+ *
+ * In a folder of their own (attachments-small) lie the small copies that cards and tiles show
+ * (shared/smallPicture.ts). They are only a convenience, made again from the picture whenever one is
+ * missing: no backup holds them, and an older version does not know of them.
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -11,6 +15,8 @@ import type { AttachmentRow } from './db'
 
 export const MAX_IMAGE_BYTES = 40 * 1024 * 1024
 export const MAX_PREVIEW_BYTES = 8 * 1024 * 1024
+/** 720 × 720 pixels as they are, four bytes each: no small copy is larger. */
+export const MAX_SMALL_BYTES = 720 * 720 * 4
 
 export interface ImageKind {
   mime: string
@@ -52,8 +58,11 @@ export interface StoreImageInput {
 }
 
 export class AttachmentStore {
+  readonly smallDir: string
+
   constructor(public readonly dir: string) {
     mkdirSync(dir, { recursive: true })
+    this.smallDir = `${dir}-small`
   }
 
   /** Write the original (and preview, if given) and return the record to insert. */
@@ -66,6 +75,8 @@ export class AttachmentStore {
     if (!kind) throw new AttachmentError('Only PNG, JPEG, WebP and GIF images can be added.')
 
     const id = input.id ?? randomUUID()
+    // Of what was stored under this ID before, if anything was.
+    this.removeSmall(id)
     const fileName = `${id}${kind.ext}`
     this.writeAtomic(fileName, input.bytes)
 
@@ -118,6 +129,41 @@ export class AttachmentStore {
     return this.pathOf(row.fileName)
   }
 
+  /** The small copy, or null while there is none. */
+  smallPath(row: AttachmentRow): string | null {
+    const path = join(this.smallDir, `${row.id}.webp`)
+    return existsSync(path) ? path : null
+  }
+
+  /** Keep a small copy the window made of a picture. A moving picture has none: it would stand still. */
+  keepSmall(row: AttachmentRow, bytes: Uint8Array): boolean {
+    if (row.mime === 'image/gif' || bytes.byteLength > MAX_SMALL_BYTES || sniffImage(bytes)?.ext !== '.webp') return false
+    mkdirSync(this.smallDir, { recursive: true })
+    const target = join(this.smallDir, `${row.id}.webp`)
+    const temp = `${target}.${process.pid}.tmp`
+    writeFileSync(temp, bytes)
+    renameSync(temp, target)
+    return true
+  }
+
+  private removeSmall(id: string): void {
+    rmSync(join(this.smallDir, `${id}.webp`), { force: true })
+  }
+
+  /** Small copies of pictures that have no record any more, and leftovers of cut-off writes. */
+  sweepSmall(known: ReadonlySet<string>): void {
+    if (!existsSync(this.smallDir)) return
+    for (const name of readdirSync(this.smallDir)) {
+      const id = /^([A-Za-z0-9_-]{8,64})\.webp(\.\d+\.tmp)?$/.exec(name)
+      if (!id || (!id[2] && known.has(id[1]!))) continue
+      try {
+        rmSync(join(this.smallDir, name), { force: true })
+      } catch {
+        // Held by another program: it goes at a later start.
+      }
+    }
+  }
+
   hasOriginal(row: AttachmentRow): boolean {
     return existsSync(this.pathOf(row.fileName))
   }
@@ -142,6 +188,7 @@ export class AttachmentStore {
   remove(row: AttachmentRow): void {
     rmSync(this.pathOf(row.fileName), { force: true })
     if (row.previewName) rmSync(this.pathOf(row.previewName), { force: true })
+    this.removeSmall(row.id)
   }
 
   /** Every picture file in the folder. Anything not named as this app names them is not ours. */

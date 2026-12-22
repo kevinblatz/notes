@@ -456,6 +456,7 @@ export interface SessionLogResult {
 
 export const ATTACHMENT_SCHEME = 'tn-attachment'
 
-export function attachmentUrl(id: string, variant: 'preview' | 'full'): string {
+/** `small`: at most 720 pixels, for a card or a tile (smallPicture.ts); the preview while there is none. */
+export function attachmentUrl(id: string, variant: 'small' | 'preview' | 'full'): string {
   return `${ATTACHMENT_SCHEME}://file/${encodeURIComponent(id)}?v=${variant}`
 }

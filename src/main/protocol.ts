@@ -30,7 +30,9 @@ export function handleAttachmentRequests(library: Library): void {
       if (url.hostname !== 'file' || !isValidId(id)) return new Response('Bad request', { status: 400 })
       const row = library.getAttachment(id)
       if (!row) return new Response('Not found', { status: 404 })
-      const path = url.searchParams.get('v') === 'full' ? library.attachments.originalPath(row) : library.attachments.previewPath(row)
+      const variant = url.searchParams.get('v')
+      const small = variant === 'small' ? library.attachments.smallPath(row) : null
+      const path = small ?? (variant === 'full' ? library.attachments.originalPath(row) : library.attachments.previewPath(row))
       if (!existsSync(path)) return new Response('Not found', { status: 404 })
       const body = await readFile(path)
       return new Response(new Uint8Array(body), {
@@ -38,8 +40,9 @@ export function handleAttachmentRequests(library: Library): void {
         headers: {
           'content-type': MIME[extname(path).toLowerCase()] ?? 'application/octet-stream',
           'x-content-type-options': 'nosniff',
-          // Attachment files never change once written, so the window can cache them freely.
-          'cache-control': 'private, max-age=31536000, immutable',
+          // Attachment files never change once written, so the window can cache them freely. All but
+          // the preview in place of a small copy: that is made soon (lib/smallPictures.ts).
+          'cache-control': variant === 'small' && !small ? 'no-store' : 'private, max-age=31536000, immutable',
           'access-control-allow-origin': '*'
         }
       })

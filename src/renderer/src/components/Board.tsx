@@ -15,6 +15,7 @@ import { hitDrag, hitEmptySpace, placementsEqual, type BoardGeometry } from '@sh
 import { noteLabel } from '@shared/content'
 import { insertNote, liftNote, placementOf } from '@shared/layout'
 import { placeOf } from '@shared/search'
+import { CARD_PICTURE } from '@shared/smallPicture'
 import type { BoardLayout, Placement } from '@shared/types'
 import { overlayDepth, overlayWasOpenAtPointerDown } from '../lib/escape'
 import { captureBoardPositions, motionReduced, playBoardAnimation, registerBoard } from '../lib/flip'
@@ -27,6 +28,7 @@ import { getState, setState, useStore, type AppState } from '../state/store'
 import { placeOnCard } from './cardFade'
 import { ErrorBoundary } from './ErrorBoundary'
 import { NoteCard, WordsCard } from './NoteCard'
+import { PictureHeight } from './NoteContent'
 
 /** Content width from which a pair is shown side by side instead of stacked. */
 const WIDE_FROM = 700
@@ -77,6 +79,7 @@ export function Board({ hidden }: { hidden: boolean }) {
   const spotlight = useStore((s) => s.spotlight)
   const ready = useStore((s) => s.ready)
   const compact = useStore((s) => s.prefs.compactCards)
+  const pictureHeight = useStore((s) => (s.prefs.compactCards ? s.prefs.fontSize * CARD_PICTURE : Infinity))
 
   const scroller = useRef<HTMLDivElement>(null)
   const board = useRef<HTMLDivElement>(null)
@@ -361,25 +364,27 @@ export function Board({ hidden }: { hidden: boolean }) {
           onDrop={onFileDrop}
         >
           {empty ? <p className="board-hint">Click anywhere to write</p> : null}
-          {(whole || drag ? shown.rows : shown.rows.slice(Math.max(0, (last?.row ?? 0) - 30), (last?.row ?? 0) + 40)).flatMap((row) =>
-            row.notes.map((id, slot) => {
-              const note = notes[id]
-              if (!note) return null
-              return (
-                <ErrorBoundary key={id} where="a note on the board" instead={<WordsCard note={note} rowId={row.id} slot={slot} paired={row.notes.length === 2} />}>
-                  <NoteCard
-                    note={note}
-                    rowId={row.id}
-                    slot={slot}
-                    paired={row.notes.length === 2}
-                    pinned={pinSet.has(id)}
-                    placeholder={drag?.id === id}
-                    spotlit={spotId === id}
-                  />
-                </ErrorBoundary>
-              )
-            })
-          )}
+          <PictureHeight value={pictureHeight}>
+            {(whole || drag ? shown.rows : shown.rows.slice(Math.max(0, (last?.row ?? 0) - 30), (last?.row ?? 0) + 40)).flatMap((row) =>
+              row.notes.map((id, slot) => {
+                const note = notes[id]
+                if (!note) return null
+                return (
+                  <ErrorBoundary key={id} where="a note on the board" instead={<WordsCard note={note} rowId={row.id} slot={slot} paired={row.notes.length === 2} />}>
+                    <NoteCard
+                      note={note}
+                      rowId={row.id}
+                      slot={slot}
+                      paired={row.notes.length === 2}
+                      pinned={pinSet.has(id)}
+                      placeholder={drag?.id === id}
+                      spotlit={spotId === id}
+                    />
+                  </ErrorBoundary>
+                )
+              })
+            )}
+          </PictureHeight>
         </div>
         <DragOverlay dropAnimation={null} modifiers={[chipAtPointer]} zIndex={50}>
           {dragged ? <div className="drag-chip">{noteLabel(dragged, 44)}</div> : null}
