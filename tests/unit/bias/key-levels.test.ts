@@ -274,6 +274,22 @@ describe('the Key Levels indicator', () => {
     }
   })
 
+  it('asks for five months of half hours and no more, and draws from those what it draws from any number of them', () => {
+    // TradingView keeps the list of every one of those bars in memory.
+    const asked = Number(/request\.security\(syminfo\.tickerid, "30", keyLevels\(\), calc_bars_count = (\d+)\)/.exec(code)?.[1])
+    expect(asked).toBe(5000)
+    const long = madeUp(weekdays('2026-03-02', '2026-12-11'), 11)
+    expect(long.length).toBeGreaterThan(asked + 3000)
+    for (const settings of [{}, { lookDays: 10, perSide: 12, weekGapCount: 5, dayGapCount: 5, keepTaken: true }]) {
+      const [all] = runPine(code, long, { settings })
+      const [some] = runPine(code, long.slice(-asked), { settings })
+      expect(drawnAs(all!).length).toBeGreaterThan(3)
+      expect(drawnAs(some!)).toEqual(drawnAs(all!))
+      expect(some!.corner).toEqual(all!.corner)
+      expect(some!.boxes).toEqual(all!.boxes)
+    }
+  })
+
   it('says so in the corner when the chart has no overnight bars', () => {
     const dayOnly = BARS.filter((bar) => inWindow(ctMinutes(bar.t), DEFAULT_RULES.dayStart, DEFAULT_RULES.dayEnd))
     const [drawn] = runPine(code, dayOnly)

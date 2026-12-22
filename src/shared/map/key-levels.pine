@@ -523,8 +523,10 @@ keyLevels() =>
     answer
 
 // 30-minute bars whatever the chart shows: every session starts and ends on a half hour, so the
-// highs and lows are exact, and a few thousand of these bars reach back months.
-array<float> data = request.security(syminfo.tickerid, "30", keyLevels())
+// highs and lows are exact. TradingView keeps a copy of the whole list for every bar it is asked
+// for, so it is asked for about five months of them: enough for every level here, and far less to
+// hold than years of them.
+array<float> data = request.security(syminfo.tickerid, "30", keyLevels(), calc_bars_count = 5000)
 
 // ----------------------------------------------------------------------------- Drawing
 

@@ -589,7 +589,7 @@ test('MES or MNQ: the page and the map follow the contract he picks, and the ind
   await expect(sheet.getByTestId('copy-key-levels')).toHaveText('Copied')
   const keyLevels = await app.evaluate(({ clipboard }) => clipboard.readText())
   expect(keyLevels.startsWith('//@version=6\nindicator("Key Levels"')).toBe(true)
-  expect(keyLevels).toContain('request.security(syminfo.tickerid, "30", keyLevels())')
+  expect(keyLevels).toContain('request.security(syminfo.tickerid, "30", keyLevels(), calc_bars_count = 5000)')
   expect(keyLevels).not.toContain('\r')
   expect(keyLevels.trimEnd().split('\n').length).toBeGreaterThan(500)
   // Nothing but those two names is taken from the window.
