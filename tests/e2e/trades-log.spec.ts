@@ -20,7 +20,7 @@ import { tagsOf } from '../../src/renderer/src/trades/log/tags'
 import { expect, test } from './fixtures'
 import { makePng } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched, type LaunchOptions } from './launch'
-import { blankEntry, dayRecord, FRIDAY, FRIDAY_MORNING, logRows, noSidewaysScroll, openTrades, seedJournal, storedConfig, storedDays, storedLog, storedTrash, viewTab, wordsEntry, type JournalHandle } from './trades-helpers'
+import { blankEntry, dayRecord, FRIDAY, FRIDAY_MORNING, fromFile, logRows, noSidewaysScroll, openTrades, seedJournal, storedConfig, storedDays, storedLog, storedTrash, viewTab, wordsEntry, type JournalHandle } from './trades-helpers'
 import { sampleConfig, sampleEntries } from './trades-seed'
 
 const SIZE = { width: 960, height: 900 }
@@ -1176,7 +1176,9 @@ function manyEntries(count: number): EntryData[] {
     const back = copy * 42 * 86_400_000
     for (const entry of sampleEntries()) {
       const day = new Date(Date.parse(`${entry.day}T12:00:00Z`) - back).toISOString().slice(0, 10)
-      out.push({ ...entry, day, loggedAt: entry.loggedAt - back })
+      const moved = { ...entry, day, loggedAt: entry.loggedAt - back }
+      // Each a trade of its own day's file: one trade of a file is in the journal once.
+      out.push(entry.imported ? fromFile(moved) : moved)
     }
   }
   return out
