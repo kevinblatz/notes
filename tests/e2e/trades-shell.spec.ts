@@ -1451,7 +1451,7 @@ test('a day’s own record goes through every door an entry does (made on first 
   const batch = await page.evaluate(
     async ([day, tradeId]) => {
       const journal = (window as unknown as JournalWindow).__tnJournal
-      const made = { ...journal.getTrades().entries[tradeId!]!.data, rawText: 'a trade from his words', legs: [], r: null, outcome: null, loggedAt: journal.getTrades().entries[tradeId!]!.data.loggedAt + 120_000 }
+      const made = { ...journal.getTrades().entries[tradeId!]!.data, rawText: 'a trade from his words', imported: null, legs: [], r: null, outcome: null, loggedAt: journal.getTrades().entries[tradeId!]!.data.loggedAt + 120_000 }
       return journal.applyBatch(
         {
           create: [made],

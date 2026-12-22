@@ -144,14 +144,26 @@ test('opened from the list: the title and the figures equal the pure modules, th
 })
 
 test('the model example and every "⋯" item are stored and the list follows; Move to Trash closes the page, and Undo and Ctrl+Z bring the entry back', async () => {
-  const { app, page } = await withSample()
-  const id = theLast(await storedLog(app)).id
-  await openById(page, id)
-
+  // The items that say what a trade was are for one he wrote himself; a file's trade is what the file says.
+  const { app, page } = await withSample(() => [blankEntry({ day: FRIDAY, loggedAt: FRIDAY_MORNING - 3_600_000, instrument: 'MES', direction: 'long', outcome: 'win', rawText: 'typed it myself, long MES and a win' })])
+  const filed = theLast(await storedLog(app)).id
+  await openById(page, filed)
+  await page.getByTestId('entry-menu').click()
+  await expect(page.getByRole('menu', { name: 'Trade' })).toBeVisible()
+  await expect(page.getByRole('menuitemcheckbox')).toHaveCount(0)
+  await expect(page.getByRole('menuitem', { name: 'Log time…' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
   await page.getByTestId('entry-model').click()
   await expect(page.getByTestId('entry-model')).toHaveAttribute('aria-pressed', 'true')
-  await expect.poll(async () => (await storedEntry(app, id)).data.review.model).toBe(true)
+  await expect.poll(async () => (await storedEntry(app, filed)).data.review.model).toBe(true)
+  await menu(page, 'Move to Trash')
+  await expect(entryPage(page)).toHaveCount(0)
+  await expect.poll(async () => (await storedTrash(app)).some((item) => item.id === filed)).toBe(true)
+  await page.locator('.toast').filter({ hasText: 'Entry moved to Trash' }).getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(async () => (await storedLog(app)).some((entry) => entry.id === filed)).toBe(true)
 
+  const id = (await storedLog(app)).find((entry) => entry.data.rawText.startsWith('typed it myself'))!.id
+  await openById(page, id)
   await menu(page, 'Several')
   await expect.poll(async () => (await storedEntry(app, id)).data.kind).toBe('run')
   await menu(page, 'One trade')
