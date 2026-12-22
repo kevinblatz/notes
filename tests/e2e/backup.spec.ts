@@ -347,16 +347,22 @@ async function richNoteLook(page: Page): Promise<Record<string, unknown>> {
   })
 }
 
-/** Width, caption and decoded size of each image in the screenshots note, as shown on the board. */
+/**
+ * Width and caption of each image in the screenshots note as shown on the board, and the decoded size
+ * of the picture itself: a card may draw a small copy of it (lib/smallPictures.ts).
+ */
 async function screenshotsLook(page: Page): Promise<Array<{ width: string; caption: string; natural: number }>> {
   return noteByText(page, 'Screens above')
     .locator('.note-image')
     .evaluateAll((figures) =>
-      figures.map((figure) => ({
-        width: (figure as HTMLElement).style.width,
-        caption: figure.querySelector('figcaption')?.textContent ?? '',
-        natural: figure.querySelector('img')?.naturalWidth ?? 0
-      }))
+      Promise.all(
+        figures.map(async (figure) => {
+          const picture = new Image()
+          picture.src = `${figure.querySelector('img')!.src.split('?')[0]}?v=full`
+          await picture.decode()
+          return { width: (figure as HTMLElement).style.width, caption: figure.querySelector('figcaption')?.textContent ?? '', natural: picture.naturalWidth }
+        })
+      )
     )
 }
 
