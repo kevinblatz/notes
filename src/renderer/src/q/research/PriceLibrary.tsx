@@ -6,7 +6,6 @@ import { catalog, chooseSeries, dropSeries, saveSeries, type Series, type Series
 import { mergeBars, parseDataset, describeSeries, symbolOf } from './series'
 import { appNow } from '../../state/store'
 import { issue } from '../coach'
-import { watching, watchKey } from './watch'
 import { panelNames, type Panel } from './routes'
 
 export const intervalText = (t: number) =>
@@ -44,7 +43,6 @@ export default function PriceLibrary({
   const [market, change] = useState(selected?.symbol ?? 'MNQ')
   const [drop, setDrop] = useState(false)
   const [extend, setExtend] = useState(false)
-  const [watch, setWatch] = useState(watching)
   const [busy, wait] = useState('')
   const [warning, warn] = useState('')
   const [remove, setRemove] = useState('')
@@ -297,23 +295,6 @@ export default function PriceLibrary({
           )}
         </div>
       ))}
-      <h2>Order exports</h2>
-      <label>
-        <input
-          type="checkbox"
-          checked={watch}
-          onChange={(e) => {
-            try {
-              localStorage.setItem(watchKey, e.target.checked ? 'on' : 'off')
-              setWatch(watching())
-            } catch {
-              warn('Could not save your preference.')
-            }
-          }}
-        />{' '}
-        Tell me about new Tradesyncer files in Downloads
-      </label>
-      <p>Q checks file names and dates while the app is visible. You review and approve imports before the journal changes.</p>
     </div>
   )
 }

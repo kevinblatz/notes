@@ -1,7 +1,7 @@
 /** Holidays and early closes: what the clock beside the news says, when the market is open, and the flat-by line. */
 import { describe, expect, it } from 'vitest'
 import { ctMoment } from '@shared/bias/clock'
-import { flatByToday, holidayLine, holidayOn, holidaysOf, marketOpen, nextHoliday, phaseAt } from '@shared/bias/dates'
+import { closedAllDay, flatByToday, holidayLine, holidayOn, holidaysOf, marketOpen, nextHoliday, phaseAt } from '@shared/bias/dates'
 
 const at = (day: string, hour: number, minute = 0): number => ctMoment(day, hour * 60 + minute)
 
@@ -34,6 +34,13 @@ describe('the holiday table', () => {
       'Christmas Eve': 735,
       'Christmas Day': 0
     })
+  })
+})
+
+describe('a day with no trading at all', () => {
+  it('the weekend, the closed holidays and Good Friday; a day that only stops early is a trading day', () => {
+    for (const day of ['2026-12-19', '2026-12-20', '2026-12-25', '2027-01-01', '2026-04-03']) expect(closedAllDay(day), day).toBe(true)
+    for (const day of ['2026-12-21', '2026-12-24', '2026-12-31', '2026-11-26', '2026-11-27', '2026-05-25', '2027-01-04']) expect(closedAllDay(day), day).toBe(false)
   })
 })
 

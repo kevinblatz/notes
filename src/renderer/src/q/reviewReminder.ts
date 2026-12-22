@@ -15,7 +15,7 @@ import { dayRollMinutes, tradingDayAt } from '@shared/trades/time'
 import type { Book, Entry } from '@shared/trades/types'
 import { switchTab } from '../state/actions'
 
-/** Monday to Thursday the day, Friday the week too. `weekly` is the week's summary with its counts ("This week · 6 trades · …"). */
+/** Monday to Thursday the day, Friday (and a Thursday that ends the week, watch.ts) the week too. `weekly` is the week's summary with its counts ("This week · 6 trades · …"). */
 export function reviewReminder(weekday: number, weekly: string): string {
   return weekday === 5
     ? `Weekly review. ${weekly}. Import today’s Tradesyncer orders, then go through the day in Trades.`

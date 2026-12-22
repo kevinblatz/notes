@@ -618,6 +618,25 @@ describe('reminders: the weekday review opens the day he just traded, and none a
   })
 })
 
+describe('a day the market is closed', () => {
+  const ev: WatchEvidence = { loaded: true, weekly: 'This week · 6 trades', bestHour: '10:00', bestHourNote: 'made up', clock: CT, todayCount: 4, lossStreak: 3, reminder: 'made up too' }
+  const prefs: WatchPrefs = { daily: true, clock: '16:05', watchTime: true, coach: true, limit: 3, streak: 2 }
+  const keys = (day: string, clock: string): string[] => watchNotices(ct(clock, day), ev, prefs).map((n) => n.key.slice(day.length + 1))
+
+  it('no reminder comes: Christmas, New Year’s Day, Good Friday, the weekend', () => {
+    for (const day of ['2026-12-25', '2027-01-01', '2026-04-03', '2026-12-19', '2026-12-20']) for (const clock of ['10:00', '16:05']) expect(keys(day, clock), day).toEqual([])
+    // Every other weekday, half days too, at the time he set.
+    for (const day of ['2026-12-24', '2026-12-31', '2026-11-26', '2026-11-27', '2026-12-21']) expect(keys(day, '16:05'), day).toEqual(['review', 'limit', 'loss'])
+    expect(keys('2026-12-24', '10:00')).toEqual(['hour', 'limit', 'loss'])
+  })
+
+  it('the week is gone through on its last trading day', () => {
+    const weekly = (day: string): boolean => watchNotices(ct('16:05', day), ev, prefs)[0]!.text.includes('This week')
+    expect(['2026-12-18', '2026-12-24', '2026-12-31', '2026-11-27'].map(weekly)).toEqual([true, true, true, true])
+    expect(['2026-12-17', '2026-12-23', '2026-12-30', '2026-11-26'].map(weekly)).toEqual([false, false, false, false])
+  })
+})
+
 // ---------------------------------------------------------------- [13] [14] [15] the trade's page
 
 describe('notes around a trade on its page: placed as they are, keyed one by one, shown a page at a time', () => {

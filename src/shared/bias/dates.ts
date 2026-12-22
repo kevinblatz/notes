@@ -191,6 +191,16 @@ export function holidayOn(day: string): Holiday | null {
   return found.get(day) ?? null
 }
 
+/**
+ * Whether a Chicago calendar day is no trading day at all: the weekend, a holiday the futures are
+ * closed for, and Good Friday, when they are, or stop before the morning has begun.
+ */
+export function closedAllDay(day: string): boolean {
+  const weekday = weekdayOfDay(day)
+  const holiday = holidayOn(day)
+  return weekday === 0 || weekday === 6 || holiday?.stopsAt === 0 || !!holiday?.unsure
+}
+
 /** The week's own hours, holidays aside: Sunday 5:00 PM to Friday 4:00 PM Chicago, less the daily 4:00 to 5:00 PM break. For a real moment ask `marketOpen`. */
 export function futuresOpen(weekday: number, minutes: number): boolean {
   if (weekday === 6) return false

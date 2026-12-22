@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { marketOpen } from '@shared/bias/dates'
 import { appNow, getState } from '../state/store'
 import { toast } from '../state/actions'
 import { storedSymbol } from '../news/useBias'
@@ -18,12 +19,16 @@ function Watcher({ openQ, openNews }: Navigation) {
   useEffect(() => {
     let cancelled = false
     /**
+     * Everything Q says by itself goes through here: with "Enable reminders" off, nothing does.
      * `to`: what its button opens. A reminder about his day opens its page in Trades, never Q's
-     * chat, and always comes as a toast so its button is there; `at` is when it came.
+     * chat, and always comes as a toast so its button is there; `at` is when it came. Any other
+     * stands above the box while Q's clean page shows (QRoot.tsx `Home`), and is not said twice.
      */
     function notice(key: string, text: string, to: Notice['to'] | 'news' = 'stats', at = appNow()) {
       if (cancelled || !q().prefs.active || !addReminder(text, key)) return
-      if (to === 'review' || to === 'today' || getState().tab !== 'q' || q().lines.length || q().screen !== 'home') {
+      const { screen, lines, thread } = q()
+      const cleanPage = getState().tab === 'q' && screen === 'home' && !lines.some((line) => line.thread === thread)
+      if (to === 'review' || to === 'today' || !cleanPage) {
         toast('Q   ·   ' + text, {
           duration: 15000,
           action:
@@ -51,7 +56,7 @@ function Watcher({ openQ, openNews }: Navigation) {
       try {
         const market = await window.tn.bias({ symbol: storedSymbol(), mode: 'cached' })
         const next = market.events
-          .filter((e) => e.impact === 'high' && e.country === 'USD' && e.at > now && e.at - now <= 15 * 60000)
+          .filter((e) => e.impact === 'high' && e.country === 'USD' && e.at > now && e.at - now <= 15 * 60000 && marketOpen(e.at))
           .sort((a, b) => a.at - b.at)[0]
         if (next)
           notice(
