@@ -140,9 +140,9 @@ describe('the five', () => {
     const { top } = readHeadlines(
       [
         wire(
-          item('Trump says tariffs on Examplia chips start in January', 5),
-          item('Examplia vows answer to Trump chip tariffs', 9),
-          item('Chip stocks fall as Trump sets January tariffs on Examplia', 14),
+          item('Placeholder says tariffs on Examplia chips start in January', 5),
+          item('Examplia vows answer to Placeholder chip tariffs', 9),
+          item('Chip stocks fall as Placeholder sets January tariffs on Examplia', 14),
           item('Fed official: rates can stay where they are for some time', 21),
           item('Oil jumps 4% after Madeupland halts exports', 33),
           item('Treasury yields slip after a strong 10-year auction', 41),

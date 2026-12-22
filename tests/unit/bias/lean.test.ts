@@ -78,17 +78,17 @@ describe('somebody speaking', () => {
   }
 
   it('shows the newest line of what was said, and never one from before', () => {
-    const out = speech('President Trump Speaks')
+    const out = speech('President Placeholder Speaks')
     out.feeds.financialjuice = {
-      value: [line('Trump: we will do a deal with Examplia on chips', start + 7 * MINUTE_MS), line('Trump: rates should be lower', start + 3 * MINUTE_MS), line('Trump: a line from this morning', start - 90 * MINUTE_MS)],
+      value: [line('Placeholder: we will do a deal with Examplia on chips', start + 7 * MINUTE_MS), line('Placeholder: rates should be lower', start + 3 * MINUTE_MS), line('Placeholder: a line from this morning', start - 90 * MINUTE_MS)],
       at: start,
       error: null
     }
     const early = buildSnapshot({ ...out, feeds: { financialjuice: { value: [out.feeds.financialjuice!.value![2]!], at: start, error: null } } }, 'MES', start + MINUTE_MS)
     expect(early.out).toMatchObject({ headline: null, figures: [] })
     const now = start + 10 * MINUTE_MS
-    expect(leadingRelease(out.calendar.value!, now)?.title).toBe('President Trump Speaks')
-    expect(buildSnapshot(out, 'MES', now).out?.headline?.title).toBe('Trump: we will do a deal with Examplia on chips')
+    expect(leadingRelease(out.calendar.value!, now)?.title).toBe('President Placeholder Speaks')
+    expect(buildSnapshot(out, 'MES', now).out?.headline?.title).toBe('Placeholder: we will do a deal with Examplia on chips')
   })
 })
 
