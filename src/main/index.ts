@@ -685,7 +685,12 @@ async function main(): Promise<void> {
   })
 
   let prefs = lib.getPreferences()
-  if (prefs.launchAtStartup && !followAutostart(lib.startupCopy)) prefs = lib.setPreferences({ launchAtStartup: false })
+  try {
+    if (prefs.launchAtStartup && !followAutostart(lib.startupCopy)) prefs = lib.setPreferences({ launchAtStartup: false })
+  } catch (error) {
+    // Another program holds the notes file just now. The notes open without it, and the next start sees to it.
+    errors.add('start with Windows', error)
+  }
 
   shortcuts.start(bindingsFromPreferences(prefs))
   candles.update(prefs.candleTimer, prefs.candleMinutes)
