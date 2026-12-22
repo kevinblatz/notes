@@ -22,6 +22,8 @@ export interface DayBoxProps {
   book: Book
   trades: readonly Entry[]
   record: Entry | null
+  /** This date's page in the other calendar has his words about the day: this one does not ask for them again. */
+  toldElsewhere: boolean
   /** The keyboard starts here when the page opens (no trade of the day has words yet). */
   startHere: boolean
 }
@@ -29,7 +31,7 @@ export interface DayBoxProps {
 const MORE = 'More about the day, or about a trade'
 const PROMPT = 'Tell me about the day. Go trade by trade or put it all down at once: I put each part on its trade.'
 
-export function DayBox({ day, book, trades, record, startHere }: DayBoxProps) {
+export function DayBox({ day, book, trades, record, toldElsewhere, startHere }: DayBoxProps) {
   const field = useRef<HTMLTextAreaElement>(null)
   const hintId = useId()
   const [answer, setAnswer] = useState<Answer | null>(null)
@@ -61,8 +63,8 @@ export function DayBox({ day, book, trades, record, startHere }: DayBoxProps) {
     [day, book]
   )
 
-  // The day is told already (words on a trade, or a write-up kept): the box asks for more, in one line.
-  const more = wordsOnDay(trades) || (record?.data.dayNotes?.writeUps.length ?? 0) > 0
+  // The day is told already (words on a trade, or a write-up kept, here or in the other calendar): the box asks for more, in one line.
+  const more = wordsOnDay(trades) || (record?.data.dayNotes?.writeUps.length ?? 0) > 0 || toldElsewhere
 
   const place = async (): Promise<void> => {
     const box = field.current

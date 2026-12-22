@@ -9,7 +9,7 @@ import { summarize } from '@shared/trades/query'
 import { sanitizeEntryData } from '@shared/trades/sanitize'
 import type { Lens } from '@shared/trades/types'
 import { dayOf, dayToOpen, entriesByCell, hasStar, hiddenBy, monthOf, monthSummary, winShare } from '../../../src/renderer/src/trades/calendar/month'
-import { accountFigures, accountsOfDay, answerLine, cardOf, madeFromWords, neighbourDays, runToSplit, splitLine, withoutWords, wordsOnDay } from '../../../src/renderer/src/trades/day/model'
+import { accountFigures, accountsOfDay, answerLine, cardOf, chartOn, madeFromWords, morningOn, neighbourDays, runToSplit, splitLine, toldOn, withoutWords, wordsOnDay } from '../../../src/renderer/src/trades/day/model'
 import { account, contextFor, entry, filed as onFile, journal, money, trade } from './fixtures'
 
 const DAY = '2026-11-25'
@@ -163,6 +163,16 @@ describe('the day page’s other answers', () => {
     expect(wordsOnDay(list)).toBe(true)
     expect(wordsOnDay(list.slice(1))).toBe(false)
     expect(wordsOnDay([])).toBe(false)
+  })
+  it('what a page of the date holds already, so the other calendar’s page does not ask for it again', () => {
+    const shot = (id: string, role: 'morning' | 'chart') => ({ id: `shot-${id}`, attachmentId: `picture-${id}-0001`, role, caption: '', width: 10, height: 10 })
+    const page = (patch: object) => ({ data: sanitizeEntryData({ kind: 'day', day: DAY, loggedAt: 1, ...patch }, 1) })
+    const notes = (morning: string, writeUps: object[] = []) => ({ dayNotes: { morning, writeUps } })
+    for (const none of [null, page({}), page({ rawText: ' ', ...notes('  ') })]) expect([morningOn(none), toldOn(none), chartOn(none)]).toEqual([null, false, false])
+    expect([page(notes('wait for the sweep')), page({ ...notes('long only'), shots: [shot('a', 'morning')] }), page({ shots: [shot('a', 'morning')] }), page({ shots: [shot('a', 'morning'), shot('b', 'morning')] })].map(morningOn)).toEqual(['Your plan is', 'Your plan is', 'Your morning chart is', 'Your morning charts are'])
+    // The words that belong to no trade, or a write-up that went onto the trades whole.
+    expect([page({ rawText: 'tired' }), page(notes('', [{ id: 'w1', at: 5, text: 'took the first one' }])), page(notes('a plan'))].map(toldOn)).toEqual([true, true, false])
+    expect([page({ shots: [shot('a', 'chart')] }), page({ shots: [shot('a', 'morning')] })].map(chartOn)).toEqual([true, false])
   })
   it('the days before and after that have anything: a live entry, or a day record that is not empty', () => {
     const entries = [entry('a', { day: '2026-11-20' }), entry('b', { day: '2026-11-24' }), entry('gone', { day: '2026-11-25' }, { deletedAt: 5 }), entry('draft', { day: '2026-11-26', draft: true }), entry('c', { day: '2026-12-02' })]

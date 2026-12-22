@@ -2,17 +2,23 @@
  * Before the open (DAY.md 5.3.3): his morning pictures, shown at a real size (a click opens the
  * app's zoom), and a few lines of plan. Pictures come by paste, drop or a chosen file and are
  * kept on the day's own record with role 'morning' (never on a trade, never counted as one);
- * the plan is `dayNotes.morning`. With nothing there it is one quiet line.
+ * the plan is `dayNotes.morning`. With nothing there it is one quiet line; with nothing there and
+ * his plan on this date's page in the other calendar, that line opens it (a picture dropped on it
+ * still lands here).
  */
 import { X } from 'lucide-react'
 import { useRef } from 'react'
+import { otherBook } from '@shared/trades/book'
 import { emptyDayNotes } from '@shared/trades/sanitize'
 import type { Book, DayKey, Entry } from '@shared/trades/types'
 import { IconButton } from '../../components/ui'
 import { imageFilesFrom } from '../../lib/images'
 import { announce, openImagePreview } from '../../state/actions'
 import { addDayPictures, updateDay } from '../actions'
+import { useDayRecord } from '../select'
 import { ShotImage } from '../ui/ShotImage'
+import { Elsewhere } from './Elsewhere'
+import { morningOn } from './model'
 import { useSavedField } from './useSavedField'
 
 const pictures = (files: Iterable<File>): File[] => [...files].filter((file) => file.type.startsWith('image/'))
@@ -28,6 +34,7 @@ export function Morning({ day, book, record }: { day: DayKey; book: Book; record
   const asEntered = useRef(nothing)
   if (!inside || shots.length > 0) asEntered.current = nothing
   const empty = asEntered.current
+  const elsewhere = morningOn(useDayRecord(day, otherBook(book)))
 
   const remove = (id: string): void => {
     announce('Picture removed.')
@@ -71,33 +78,37 @@ export function Morning({ day, book, record }: { day: DayKey; book: Book; record
           ))}
         </div>
       ) : null}
-      <div className="dp-morning-line">
-        <textarea
-          {...field}
-          className="dp-words-input dp-plan"
-          rows={1}
-          placeholder={empty ? 'Before the open: your plan. Paste or drop the morning charts here.' : 'Your plan for the day'}
-          aria-label="The plan before the open"
-          spellCheck={false}
-          data-testid="day-plan"
-        />
-        <button type="button" className="link-button dp-quiet-link dp-morning-add" onClick={() => input.current?.click()} data-testid="day-morning-add">
-          Add a picture
-        </button>
-        <input
-          ref={input}
-          type="file"
-          accept="image/*"
-          multiple
-          hidden
-          onChange={(event) => {
-            const files = pictures(event.currentTarget.files ?? [])
-            event.currentTarget.value = ''
-            if (files.length > 0) void addDayPictures(day, files, 'morning', book)
-          }}
-          data-testid="day-morning-file"
-        />
-      </div>
+      {nothing && !inside && elsewhere !== null ? (
+        <Elsewhere day={day} book={otherBook(book)} what={elsewhere} testId="day-plan-elsewhere" />
+      ) : (
+        <div className="dp-morning-line">
+          <textarea
+            {...field}
+            className="dp-words-input dp-plan"
+            rows={1}
+            placeholder={empty ? 'Before the open: your plan. Paste or drop the morning charts here.' : 'Your plan for the day'}
+            aria-label="The plan before the open"
+            spellCheck={false}
+            data-testid="day-plan"
+          />
+          <button type="button" className="link-button dp-quiet-link dp-morning-add" onClick={() => input.current?.click()} data-testid="day-morning-add">
+            Add a picture
+          </button>
+          <input
+            ref={input}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(event) => {
+              const files = pictures(event.currentTarget.files ?? [])
+              event.currentTarget.value = ''
+              if (files.length > 0) void addDayPictures(day, files, 'morning', book)
+            }}
+            data-testid="day-morning-file"
+          />
+        </div>
+      )}
     </section>
   )
 }

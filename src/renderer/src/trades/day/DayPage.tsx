@@ -20,11 +20,14 @@
  *
  * Eval | Funded (DAY.md 5.1): the page is the date's page in one calendar (`book`, the one showing
  * when it opened; the shell draws a new page when the switch flips). Its bar says which, and
- * everything on it (the trades, the plan, the box, the pictures) is that calendar's.
+ * everything on it (the trades, the plan, the box, the pictures) is that calendar's. Nothing is asked
+ * for twice: where the other calendar's page of the date holds the plan, his words about the day or
+ * the day's chart and this one has none, one dim line opens that page (Elsewhere.tsx).
  */
 import '../../styles/trades-day.css'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FocusEvent as ReactFocusEvent } from 'react'
+import { otherBook } from '@shared/trades/book'
 import type { Book, DayKey } from '@shared/trades/types'
 import { IconButton } from '../../components/ui'
 import { addDayShots, cameBackFrom, dismissClockQuestion, openDay, registerPictureSink, switchClock, usedCameBackFrom } from '../actions'
@@ -40,7 +43,7 @@ import { PageBar } from '../ui/PageBar'
 import { AboutDay, SessionLog } from './AboutDay'
 import { DayBox } from './DayBox'
 import { DayLine } from './DayLine'
-import { neighbourDays, wordsOnDay } from './model'
+import { neighbourDays, toldOn, wordsOnDay } from './model'
 import { Morning } from './Morning'
 import { TradeCards } from './TradeCards'
 
@@ -106,6 +109,7 @@ export function DayPage({ day, book }: DayPageProps) {
   const name = useConfig().profile.name.trim()
   const trades = useDayTrades(day, book)
   const record = useDayRecord(day, book)
+  const toldElsewhere = toldOn(useDayRecord(day, otherBook(book)))
   // ‹ › and Alt+← Alt+→ walk the days of this calendar.
   const entries = useBookEntries(book)
   const days = useBookDays(book)
@@ -192,7 +196,7 @@ export function DayPage({ day, book }: DayPageProps) {
           <DayLine day={day} trades={trades} />
         </header>
 
-        <DayBox day={day} book={book} trades={trades} record={record} startHere={!wordsOnDay(trades) && returnedFrom === null} />
+        <DayBox day={day} book={book} trades={trades} record={record} toldElsewhere={toldElsewhere} startHere={!wordsOnDay(trades) && !toldElsewhere && returnedFrom === null} />
 
         <div className="dp-area" {...morningArea}>
           <Morning day={day} book={book} record={record} />

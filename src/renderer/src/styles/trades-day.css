@@ -332,6 +332,14 @@
 .dp .dp-quiet-link:hover {
   color: var(--ink);
 }
+/* What an empty prompt asks for is on the other calendar's page of the date: one dim line instead of it. */
+.dp .dp-elsewhere {
+  justify-self: start;
+  text-align: left;
+}
+.dp .dp-elsewhere:not(:hover) {
+  color: var(--ink-faint);
+}
 .dp-steps {
   display: inline-flex;
   gap: 2px;

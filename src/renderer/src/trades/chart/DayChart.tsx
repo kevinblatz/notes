@@ -5,7 +5,8 @@
  * drawn and numbered as on the day's cards, with one line under it. More than one chart a day is
  * fine (a 5-minute and a 1-minute chart): each is read and drawn on its own.
  *
- *   no chart yet         an inviting, quiet place: paste (Ctrl+V), drop, or choose a file
+ *   no chart yet         an inviting, quiet place: paste (Ctrl+V), drop, or choose a file; one dim line
+ *                        instead when this date's page in the other calendar has the chart
  *   reading              the picture, quietly, and "Reading the chart…"
  *   read                 the drawing; pointing at a box lifts it and names it, a click opens the
  *                        trade, and the day's card for that trade lights with it (both ways)
@@ -17,9 +18,12 @@
  */
 import '../../styles/trades-chart.css'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { otherBook } from '@shared/trades/book'
 import type { DayKey, Shot } from '@shared/trades/types'
 import { addDayPictures, addDayShots, openEntry, registerPictureSink } from '../actions'
-import { dayTradesOf, useDayRecord, useDayTrades } from '../select'
+import { Elsewhere } from '../day/Elsewhere'
+import { chartOn } from '../day/model'
+import { dayTradesOf, useDayRecord, useDayTrades, useShowingBook } from '../select'
 import { getTrades, useTrades } from '../store'
 import { readDayChart, removeChart, refusalWords, knownRefusal, fillsOf, useChartState } from './actions'
 import { Drawing } from './Drawing'
@@ -38,6 +42,8 @@ const imagesOf = (files: FileList | readonly File[] | null): File[] => [...(file
 
 export function DayChart({ day }: DayChartProps) {
   const record = useDayRecord(day)
+  const other = otherBook(useShowingBook())
+  const elsewhere = chartOn(useDayRecord(day, other))
   const input = useRef<HTMLInputElement>(null)
   const [dropping, setDropping] = useState(false)
   const [adjusting, setAdjusting] = useState<string | null>(null)
@@ -84,7 +90,9 @@ export function DayChart({ day }: DayChartProps) {
         take(pictures)
       }}
     >
-      {charts.length === 0 ? (
+      {charts.length === 0 && elsewhere && !dropping ? (
+        <Elsewhere day={day} book={other} what="The day’s chart is" testId="day-chart-elsewhere" />
+      ) : charts.length === 0 ? (
         <div className="day-chart-invite" data-testid="day-chart-invite">
           <InviteMark />
           <div className="day-chart-invite-words">
