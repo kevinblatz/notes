@@ -24,7 +24,8 @@ import { bloomFrom, endBloom, useInkDrops } from '../lib/ink'
 import { dropNote, openNote, startDraft } from '../state/actions'
 import { getState, setState, useStore, type AppState } from '../state/store'
 import { placeOnCard } from './cardFade'
-import { NoteCard } from './NoteCard'
+import { ErrorBoundary } from './ErrorBoundary'
+import { NoteCard, WordsCard } from './NoteCard'
 
 /** Content width from which a pair is shown side by side instead of stacked. */
 const WIDE_FROM = 700
@@ -404,16 +405,17 @@ export function Board({ hidden }: { hidden: boolean }) {
               const note = notes[id]
               if (!note) return null
               return (
-                <NoteCard
-                  key={id}
-                  note={note}
-                  rowId={row.id}
-                  slot={slot}
-                  paired={row.notes.length === 2}
-                  pinned={pinSet.has(id)}
-                  placeholder={drag?.id === id}
-                  spotlit={spotId === id}
-                />
+                <ErrorBoundary key={id} where="a note on the board" instead={<WordsCard note={note} rowId={row.id} slot={slot} paired={row.notes.length === 2} />}>
+                  <NoteCard
+                    note={note}
+                    rowId={row.id}
+                    slot={slot}
+                    paired={row.notes.length === 2}
+                    pinned={pinSet.has(id)}
+                    placeholder={drag?.id === id}
+                    spotlit={spotId === id}
+                  />
+                </ErrorBoundary>
               )
             })
           )}

@@ -656,6 +656,11 @@ export class WindowManager {
     return { bounds: win.getBounds(), displayId: this.currentDisplay().id }
   }
 
+  /** The page anew, with the window as it is (a view that keeps failing to draw, components/ErrorBoundary.tsx). */
+  reload(): void {
+    this.window?.webContents.reload()
+  }
+
   toggleMaximize(): void {
     const win = this.window
     if (!win) return

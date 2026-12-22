@@ -8,6 +8,7 @@ import { useMemo } from 'react'
 import { otherBook } from '@shared/trades/book'
 import { journalClock, tradingDayAt } from '@shared/trades/time'
 import type { Book, DayKey, Entry } from '@shared/trades/types'
+import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { NoteContent } from '../../components/NoteContent'
 import { openImagePreview, openLink, openNote } from '../../state/actions'
 import { updateDay } from '../actions'
@@ -73,7 +74,9 @@ export function SessionLog({ day }: { day: DayKey }) {
         </button>
       </div>
       <div className="dp-log-body">
-        <NoteContent doc={note.content} onToggleTask={ignoreTask} onOpenLink={(href) => void openLink(href)} onOpenImage={openImagePreview} />
+        <ErrorBoundary where="a session log" instead={<div className="prose note-words">{note.plainText}</div>}>
+          <NoteContent doc={note.content} onToggleTask={ignoreTask} onOpenLink={(href) => void openLink(href)} onOpenImage={openImagePreview} />
+        </ErrorBoundary>
       </div>
     </section>
   )

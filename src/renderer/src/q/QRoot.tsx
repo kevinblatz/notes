@@ -22,6 +22,7 @@ import { useTradesOnce } from '../trades/select'
 import { tradeTitle } from '../trades/format'
 import { isSaidOnly } from '@shared/trades/math'
 import { withoutQuotedNotes } from '@shared/trades/quotedNotes'
+import { ErrorBoundary } from '../components/ErrorBoundary'
 import { appNow, useStore } from '../state/store'
 import { toast } from '../state/actions'
 import { openEntry } from '../trades/actions'
@@ -460,7 +461,9 @@ function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
         {chat.length ? (
           <div className="q-feed">
             {chat.map((line) => (
-              <Bubble key={line.id} line={line} nav={nav} latest={line.id === receipt?.id} last={line === chat.at(-1)} />
+              <ErrorBoundary key={line.id} where="a line in Q" instead={<p className="note-words">{line.shown ?? line.text}</p>}>
+                <Bubble line={line} nav={nav} latest={line.id === receipt?.id} last={line === chat.at(-1)} />
+              </ErrorBoundary>
             ))}
           </div>
         ) : (
@@ -659,42 +662,44 @@ export default function QRoot(nav: Navigation) {
           </button>
         </div>
       )}
-      {screen === 'home' ? (
-        <Home status={status} nav={nav} />
-      ) : screen === 'lab' ? (
-        <Suspense fallback={<div className="q-width">Opening Lab…</div>}>
-          <Lab openTrades={nav.openTrades} onExit={back} />
-        </Suspense>
-      ) : (
-        <div className="q-scroll q-page">
-          <div className="q-width">
-            <Suspense fallback={<p>Opening…</p>}>
-              {screen === 'insights' && <Insights query={query} onAsk={propose} onBack={back} openTrades={nav.openTrades} />}
-              {screen === 'learn' && <Classroom initialTopic={topic} tradeContext={study} onAsk={propose} onBack={back} />}
-              {screen === 'settings' && <Settings status={status} onChange={setStatus} onBack={back} />}
-              {screen === 'history' && <Threads />}
-              {screen === 'candles' && (
-                <CandleReview
-                  onBack={back}
-                  onUse={(flow) => {
-                    patch({ flow, lane: 'ask' })
-                    back()
-                  }}
-                />
-              )}
-              {screen === 'flow' && (
-                <OrderFlow
-                  onBack={back}
-                  onUse={(flow) => {
-                    patch({ flow, lane: 'ask' })
-                    back()
-                  }}
-                />
-              )}
-            </Suspense>
+      <ErrorBoundary key={screen} where={`Q, ${screen}`}>
+        {screen === 'home' ? (
+          <Home status={status} nav={nav} />
+        ) : screen === 'lab' ? (
+          <Suspense fallback={<div className="q-width">Opening Lab…</div>}>
+            <Lab openTrades={nav.openTrades} onExit={back} />
+          </Suspense>
+        ) : (
+          <div className="q-scroll q-page">
+            <div className="q-width">
+              <Suspense fallback={<p>Opening…</p>}>
+                {screen === 'insights' && <Insights query={query} onAsk={propose} onBack={back} openTrades={nav.openTrades} />}
+                {screen === 'learn' && <Classroom initialTopic={topic} tradeContext={study} onAsk={propose} onBack={back} />}
+                {screen === 'settings' && <Settings status={status} onChange={setStatus} onBack={back} />}
+                {screen === 'history' && <Threads />}
+                {screen === 'candles' && (
+                  <CandleReview
+                    onBack={back}
+                    onUse={(flow) => {
+                      patch({ flow, lane: 'ask' })
+                      back()
+                    }}
+                  />
+                )}
+                {screen === 'flow' && (
+                  <OrderFlow
+                    onBack={back}
+                    onUse={(flow) => {
+                      patch({ flow, lane: 'ask' })
+                      back()
+                    }}
+                  />
+                )}
+              </Suspense>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </ErrorBoundary>
     </section>
   )
 }

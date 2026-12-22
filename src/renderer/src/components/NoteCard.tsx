@@ -260,3 +260,22 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
     </article>
   )
 })
+
+/** A note whose card cannot be drawn: its words, and it opens. The others are as they always are. */
+export function WordsCard({ note, rowId, slot, paired }: Pick<Props, 'note' | 'rowId' | 'slot' | 'paired'>) {
+  return (
+    <article
+      className={`note ${paired ? (slot === 0 ? 'is-left' : 'is-right') : 'is-full'}`}
+      data-note-id={note.id}
+      data-row-id={rowId}
+      data-slot={slot}
+      tabIndex={0}
+      aria-label="Note"
+      onClick={() => openNote(note.id)}
+      onKeyDown={(event) => event.key === 'Enter' && openNote(note.id)}
+    >
+      {note.title ? <h2 className="note-title">{note.title}</h2> : null}
+      <div className="prose note-words">{note.plainText}</div>
+    </article>
+  )
+}

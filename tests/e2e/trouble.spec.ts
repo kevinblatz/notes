@@ -7,9 +7,9 @@ import { spawn } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { ElectronApplication } from '@playwright/test'
+import type { ElectronApplication, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { boardLabels, writeNote } from './helpers'
+import { boardLabels, clickEmptySpace, editorBody, storedNotes, writeNote } from './helpers'
 import { expectWindowError, freshDataDir, launch, removeDataDir, ROOT, type Launched } from './launch'
 
 interface Handle {
@@ -212,4 +212,131 @@ test('a page that does not answer for ten seconds: he is asked, and nothing is l
   await app.evaluate(() => globalThis.__answer(1))
   await expect.poll(() => app.evaluate(() => (globalThis as unknown as { __loads: { loads: number } }).__loads.loads)).toBeGreaterThan(loads)
   await expect.poll(() => text(app), { timeout: 15_000 }).toContain('Written before')
+})
+
+/** A bug that shows only on one odd text: whatever reads exactly this fails while it is drawn. */
+const ODD = 'Zqx heading'
+const oddFails = (page: Page): Promise<void> =>
+  page.evaluate((odd) => {
+    const real = String.prototype.toLowerCase
+    ;(window as unknown as { __mend: () => void }).__mend = () => void (String.prototype.toLowerCase = real)
+    String.prototype.toLowerCase = function () {
+      if (String(this) === odd) throw new Error('made up, one odd heading')
+      return real.call(this)
+    }
+  }, ODD)
+/** Every day of a calendar fails to draw. */
+const daysFail = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    const real = Date.prototype.getUTCDay
+    ;(window as unknown as { __mend: () => void }).__mend = () => void (Date.prototype.getUTCDay = real)
+    Date.prototype.getUTCDay = () => { throw new Error('made up, one odd day') }
+  })
+const mend = (page: Page): Promise<void> => page.evaluate(() => (window as unknown as { __mend: () => void }).__mend())
+const broken = (page: Page) => page.locator('[data-testid=view-broken]:visible')
+
+test('a view that cannot be drawn leaves the others alone, and opens again once it can', async () => {
+  expectWindowError(/made up/)
+  const { page, dataDir } = await start()
+  await writeNote(page, ['Written before'])
+  await daysFail(page)
+  await page.keyboard.press('Control+2')
+  await expect(broken(page)).toContainText('This view hit a problem')
+  // The tabs are there, and so is everything on the other ones.
+  await page.keyboard.press('Control+1')
+  await expect(broken(page)).toHaveCount(0)
+  expect(await boardLabels(page)).toEqual(['Written before'])
+  await writeNote(page, ['Written after'])
+  // Coming back to it tries again; so does the button.
+  await page.keyboard.press('Control+2')
+  await expect(broken(page)).toBeVisible()
+  await mend(page)
+  await page.getByRole('button', { name: 'Open it again' }).click()
+  await expect(page.getByTestId('trades-tab-calendar')).toBeVisible()
+  await expect(broken(page)).toHaveCount(0)
+  expect(readFileSync(logFile(dataDir), 'utf8')).toMatch(/Trades.*: Error: made up, one odd day/)
+})
+
+test('a view that fails again right after "Open it again": the next time the page is loaded anew', async () => {
+  expectWindowError(/made up/)
+  const { page } = await start()
+  await writeNote(page, ['Written before'])
+  await daysFail(page)
+  await page.keyboard.press('Control+2')
+  await page.getByRole('button', { name: 'Open it again' }).click()
+  await expect(broken(page)).toBeVisible()
+  // What failed is gone with the page: the fault here lives in it alone.
+  await page.getByRole('button', { name: 'Open it again' }).click()
+  await expect.poll(() => boardLabels(page), { timeout: 15_000 }).toEqual(['Written before'])
+  await page.keyboard.press('Control+2')
+  await expect(page.getByTestId('trades-tab-calendar')).toBeVisible()
+  await expect(broken(page)).toHaveCount(0)
+})
+
+test('the open note cannot be drawn: what he typed a moment before is stored, and one odd note costs only its own card', async () => {
+  expectWindowError(/made up/)
+  const { app, page, dataDir } = await start()
+  await writeNote(page, ['Another note'])
+  await oddFails(page)
+  await clickEmptySpace(page)
+  await editorBody(page).pressSequentially('Typed just now')
+  await page.getByLabel('Title (optional)').fill(ODD)
+  await expect(broken(page)).toBeVisible()
+  await expect.poll(async () => (await storedNotes(app)).map((note) => note.plainText).sort()).toEqual(['Another note', 'Typed just now'])
+  await page.getByRole('button', { name: 'Back' }).click()
+  // On the board: its words, and every other card as it always is.
+  await expect(page.locator('[data-note-id]')).toHaveCount(2)
+  await expect(page.locator('[data-note-id]', { hasText: ODD })).toContainText('Typed just now')
+  await expect(page.locator('[data-note-id]', { hasText: 'Another note' }).locator('.note-tools')).toHaveCount(1)
+  // It opens, and once the fault is gone it is drawn with everything in it, once.
+  await page.locator('[data-note-id]', { hasText: ODD }).click()
+  await expect(broken(page)).toBeVisible()
+  await mend(page)
+  await page.getByRole('button', { name: 'Open it again' }).click()
+  await expect(editorBody(page)).toHaveText('Typed just now')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('[data-note-id]')).toHaveCount(2)
+  expect(readFileSync(logFile(dataDir), 'utf8')).toMatch(/an open note: Error: made up, one odd heading/)
+})
+
+test('words pasted as a new note go in once, also when the note had to be opened again', async () => {
+  expectWindowError(/made up/)
+  const { app, page } = await start()
+  await expect(page.getByTestId('board')).toBeVisible()
+  await page.evaluate(() => {
+    const data = new DataTransfer()
+    data.setData('text/plain', 'Pasted on the board')
+    window.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  })
+  await expect(editorBody(page)).toHaveText('Pasted on the board')
+  await oddFails(page)
+  await page.getByLabel('Title (optional)').fill(ODD)
+  await expect(broken(page)).toBeVisible()
+  await mend(page)
+  await page.getByRole('button', { name: 'Open it again' }).click()
+  await expect(editorBody(page)).toHaveText('Pasted on the board')
+  await pause(700)
+  expect((await storedNotes(app)).map((note) => note.plainText)).toEqual(['Pasted on the board'])
+})
+
+test('a panel that cannot be drawn closes, and opens the next time', async () => {
+  expectWindowError(/made up/)
+  const { page } = await start()
+  await writeNote(page, ['Written before'])
+  await page.evaluate(() => {
+    const real = Array.prototype.map
+    ;(window as unknown as { __mend: () => void }).__mend = () => void (Array.prototype.map = real)
+    // One of the choices only Settings lists.
+    Array.prototype.map = function (this: unknown[], ...args: Parameters<typeof real>) {
+      if ((this[0] as { label?: string } | undefined)?.label === 'Follow Windows') throw new Error('made up, a panel')
+      return real.apply(this, args)
+    } as typeof real
+  })
+  await page.keyboard.press('Control+,')
+  await expect(page.locator('.toast')).toHaveText('That could not be shown. Try it again.')
+  await expect(page.getByTestId('settings')).toHaveCount(0)
+  expect(await boardLabels(page)).toEqual(['Written before'])
+  await mend(page)
+  await page.keyboard.press('Control+,')
+  await expect(page.getByTestId('settings')).toBeVisible()
 })

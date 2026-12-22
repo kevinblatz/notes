@@ -526,6 +526,9 @@ kbd {
   letter-spacing: -0.005em;
   overflow-wrap: anywhere;
 }
+.note-words {
+  white-space: pre-wrap;
+}
 /*
  * A long title wraps, whole, onto as many lines as it needs. Its first line stops short of the
  * note's controls, which appear over the top right corner on hover, so no word is ever hidden

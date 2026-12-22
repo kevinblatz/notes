@@ -405,6 +405,17 @@ async function settleNote(): Promise<boolean> {
   return true
 }
 
+/**
+ * The open note could not be drawn and is about to be drawn again (components/ErrorBoundary.tsx):
+ * from what is stored, so what he typed is stored first. What he opened it with (a picture, pasted
+ * words) is in it by then and does not go in twice. False: it could not be stored yet.
+ */
+export async function redrawNote(): Promise<boolean> {
+  if (!(await settleNote())) return false
+  setState((s) => (s.view.mode === 'note' && s.notes[s.view.noteId] ? { view: { ...s.view, initialFiles: [], pasted: undefined } } : s))
+  return true
+}
+
 async function leaveOpenNote(back: boolean): Promise<boolean> {
   const { view } = getState()
   if (view.mode !== 'note') return true

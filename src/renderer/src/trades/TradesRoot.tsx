@@ -18,13 +18,16 @@ import { ChevronDown, FileUp, MoreHorizontal, Settings2, Table2 } from 'lucide-r
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { isDayKey } from '@shared/trades/time'
 import { ACCOUNT_KINDS, type Book, type Period, type Scope, type TradesViewKey } from '@shared/trades/types'
+import { ErrorBoundary } from '../components/ErrorBoundary'
 import { IconButton, MenuList, Popover, Segmented, type MenuEntry } from '../components/ui'
 import { useEscape } from '../lib/escape'
 import { hasFiles, imageFilesFrom } from '../lib/images'
-import { announce } from '../state/actions'
+import { announce, toast } from '../state/actions'
 import {
   addShots,
   backPage,
+  closeImport,
+  closeSetup,
   ensureJournalLoaded,
   exportCsv,
   openSetup,
@@ -370,20 +373,28 @@ function PageLayer({ page, hidden, book }: { page: TradesPage; hidden: boolean; 
   }, [])
   return (
     <section ref={layer} className="focus-view trades-page" tabIndex={-1} aria-label={PAGE_NAMES[page.kind]} data-page={page.kind}>
-      {page.kind === 'day' ? <DownloadsLine /> : null}
-      {page.kind === 'entry' ? (
-        <EntryPage key={page.entryId} entryId={page.entryId} />
-      ) : page.kind === 'day' ? (
-        <DayPage key={page.day} day={page.day} book={book} />
-      ) : page.kind === 'study' ? (
-        <StudyPlayer ids={page.ids} index={page.index} />
-      ) : page.kind === 'walk' ? (
-        <WalkPage ids={page.ids} index={page.index} />
-      ) : (
-        <ComparePage pinnedId={page.pinnedId} otherIds={page.otherIds} />
-      )}
+      <ErrorBoundary where={`Trades, the page ${page.kind}`} hidden={hidden} back={backPage}>
+        {page.kind === 'day' ? <DownloadsLine /> : null}
+        {page.kind === 'entry' ? (
+          <EntryPage key={page.entryId} entryId={page.entryId} />
+        ) : page.kind === 'day' ? (
+          <DayPage key={page.day} day={page.day} book={book} />
+        ) : page.kind === 'study' ? (
+          <StudyPlayer ids={page.ids} index={page.index} />
+        ) : page.kind === 'walk' ? (
+          <WalkPage ids={page.ids} index={page.index} />
+        ) : (
+          <ComparePage pinnedId={page.pinnedId} otherIds={page.otherIds} />
+        )}
+      </ErrorBoundary>
     </section>
   )
+}
+
+/** A sheet that cannot be drawn closes, and the tab is as it was. */
+const closed = (close: () => void) => (): void => {
+  close()
+  toast('That could not be shown. Try it again.', { kind: 'error' })
 }
 
 // ---------------------------------------------------------------- the pieces (a test page)
@@ -510,13 +521,19 @@ export default function TradesRoot({ hidden }: { hidden: boolean }) {
           {/* The Log draws its chips under its own view bar, by "+ Filter". */}
           {view === 'log' ? null : <FilterRow />}
           <div className="trades-view" id="trades-view" role="tabpanel" aria-labelledby={`trades-tab-${view}`}>
-            {/* On the calendar; with the day's page open the line is on that page instead (PageLayer). */}
-            {view === 'calendar' && !hidden && !page ? <DownloadsLine /> : null}
-            {view === 'log' ? <LogView /> : view === 'study' ? <StudyView /> : hidden ? null : view === 'calendar' ? <CalendarView /> : view === 'stats' ? <StatsView /> : null}
+            <ErrorBoundary key={view} where={`Trades, the ${view}`} hidden={hidden}>
+              {/* On the calendar; with the day's page open the line is on that page instead (PageLayer). */}
+              {view === 'calendar' && !hidden && !page ? <DownloadsLine /> : null}
+              {view === 'log' ? <LogView /> : view === 'study' ? <StudyView /> : hidden ? null : view === 'calendar' ? <CalendarView /> : view === 'stats' ? <StatsView /> : null}
+            </ErrorBoundary>
           </div>
           {page ? <PageLayer key={`${depth}|${book}`} page={page} hidden={hidden} book={book} /> : null}
-          {setup ? <JournalSetup section={setup} /> : null}
-          {importing ? <ImportSheet files={importing.files} /> : null}
+          <ErrorBoundary where="Journal setup" instead={null} onBroken={closed(closeSetup)}>
+            {setup ? <JournalSetup section={setup} /> : null}
+          </ErrorBoundary>
+          <ErrorBoundary where="the import" instead={null} onBroken={closed(closeImport)}>
+            {importing ? <ImportSheet files={importing.files} /> : null}
+          </ErrorBoundary>
           {pieces ? (
             <section className="focus-view trades-page" aria-label="The shared pieces" data-page="pieces">
               <Suspense fallback={null}>

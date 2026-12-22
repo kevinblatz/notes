@@ -84,7 +84,7 @@ export type QChartResult =
   | { ok: true; dataUrl: string; title: string; width: number; height: number; pageOnly: boolean }
   | { ok: false; message: string }
 
-export type WindowAction = 'hide' | 'minimize' | 'toggle-maximize' | 'quit' | 'dock-left' | 'dock-right'
+export type WindowAction = 'hide' | 'minimize' | 'toggle-maximize' | 'reload' | 'quit' | 'dock-left' | 'dock-right'
 
 /** A platform's export found in the Downloads folder, as the window sees it: no path, only an id to read it by. */
 export interface ImportFileInfo {

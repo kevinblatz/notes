@@ -17,6 +17,7 @@ import { BackupPanel } from './components/BackupPanel'
 import { Board } from './components/Board'
 import { reopenSheet, useDrawingSession } from './components/editor/drawingSession'
 import { NoteEditor } from './components/editor/NoteEditor'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { FindPalette } from './components/FindPalette'
 import { HotkeyPanels, preloadTradeBox } from './components/HotkeyPanels'
 import { ImagePreview } from './components/ImagePreview'
@@ -26,13 +27,17 @@ import { Toasts } from './components/Toasts'
 import { TrashPanel } from './components/TrashPanel'
 import { announceUpgrade } from './components/UpgradeCopies'
 import {
+  closeImagePreview,
+  closePanel,
   flushAll,
   followStoredOpacity,
   giveExport,
   initialize,
   journalIfLoaded,
+  leaveNote,
   nextNote,
   openPanel,
+  redrawNote,
   registerFinisher,
   stepWindowOpacity,
   switchTab,
@@ -40,7 +45,7 @@ import {
   trackPointerForOpacity,
   undoLast
 } from './state/actions'
-import { finishQuickNote, handleCandleClose, handleHotkey, handleSnapshot, openQFromUser } from './state/hotkeys'
+import { endCapture, finishQuickNote, handleCandleClose, handleHotkey, handleSnapshot, openQFromUser } from './state/hotkeys'
 import { setState, useStore } from './state/store'
 
 /** The Trades tab is not part of start-up: its code arrives when the tab is first shown. */
@@ -61,6 +66,12 @@ function isTypingTarget(target: EventTarget | null): boolean {
   const element = target as HTMLElement | null
   if (!element || !element.tagName) return false
   return element.isContentEditable || element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.tagName === 'SELECT'
+}
+
+/** Something over the views that cannot be drawn closes, and the views are as they were. */
+const closed = (close: () => void) => (): void => {
+  close()
+  toast('That could not be shown. Try it again.', { kind: 'error' })
 }
 
 /** The board is what he sees, with nothing open over it. */
@@ -301,7 +312,9 @@ export function App() {
 
   return (
     <div className={`app${returning ? ' is-returning' : ''}`} data-view={tab === 'notes' ? view.mode : 'board'} data-tab={tab} data-ready={ready}>
-      <TitleBar />
+      <ErrorBoundary where="the title bar">
+        <TitleBar />
+      </ErrorBoundary>
       {shortcut.enabled && !shortcut.registered && !noticeDismissed && ready ? (
         <div className="banner" role="alert" data-testid="shortcut-banner">
           <span>{shortcut.error ?? 'The show/hide shortcut could not be registered.'} It will not open your notes until you pick another.</span>
@@ -325,46 +338,71 @@ export function App() {
           </div>
         ) : (
           <>
-            <Board hidden={view.mode !== 'board' || tab !== 'notes'} />
-            {view.mode === 'note' ? <NoteEditor key={view.noteId} view={view} hidden={tab !== 'notes'} /> : null}
+            <ErrorBoundary where="the board" hidden={view.mode !== 'board' || tab !== 'notes'}>
+              <Board hidden={view.mode !== 'board' || tab !== 'notes'} />
+            </ErrorBoundary>
+            {view.mode === 'note' ? (
+              <ErrorBoundary key={view.noteId} where="an open note" hidden={tab !== 'notes'} before={redrawNote} back={() => void leaveNote()}>
+                <NoteEditor key={view.noteId} view={view} hidden={tab !== 'notes'} />
+              </ErrorBoundary>
+            ) : null}
             {tradesOpened ? (
-              <Suspense fallback={null}>
-                <TradesRoot hidden={tab !== 'trades'} />
-              </Suspense>
+              <ErrorBoundary where="Trades" hidden={tab !== 'trades'}>
+                <Suspense fallback={null}>
+                  <TradesRoot hidden={tab !== 'trades'} />
+                </Suspense>
+              </ErrorBoundary>
             ) : null}
             {tab === 'q' && ready ? (
-              <Suspense fallback={null}>
-                <QRoot {...coachNavigation} />
-                <QActivation />
-              </Suspense>
+              <ErrorBoundary where="Q">
+                <Suspense fallback={null}>
+                  <QRoot {...coachNavigation} />
+                  <QActivation />
+                </Suspense>
+              </ErrorBoundary>
             ) : null}
             {newsOpened ? (
-              <Suspense fallback={null}>
-                <NewsRoot hidden={tab !== 'news'} />
-              </Suspense>
+              <ErrorBoundary where="News" hidden={tab !== 'news'}>
+                <Suspense fallback={null}>
+                  <NewsRoot hidden={tab !== 'news'} />
+                </Suspense>
+              </ErrorBoundary>
             ) : null}
           </>
         )}
       </main>
 
-      {panel === 'find' || panel === 'pins' ? <FindPalette mode={panel} /> : null}
-      {panel === 'settings' ? <SettingsPanel /> : null}
-      {panel === 'backup' ? <BackupPanel /> : null}
-      {panel === 'trash' ? <TrashPanel /> : null}
+      <ErrorBoundary where={`the ${panel} panel`} instead={null} onBroken={closed(closePanel)}>
+        {panel === 'find' || panel === 'pins' ? <FindPalette mode={panel} /> : null}
+        {panel === 'settings' ? <SettingsPanel /> : null}
+        {panel === 'backup' ? <BackupPanel /> : null}
+        {panel === 'trash' ? <TrashPanel /> : null}
+      </ErrorBoundary>
+      {/* What watches in the background fails in silence; the error log has it. */}
       {ready && !loadError ? (
-        <Suspense fallback={null}>
-          <QWatch {...coachNavigation} />
-        </Suspense>
+        <>
+          <ErrorBoundary where="Q, in the background" instead={null}>
+            <Suspense fallback={null}>
+              <QWatch {...coachNavigation} />
+            </Suspense>
+          </ErrorBoundary>
+          <ErrorBoundary where="the lab, in the background" instead={null}>
+            <Suspense fallback={null}>
+              <TapeWatch />
+              <LabWatch />
+            </Suspense>
+          </ErrorBoundary>
+        </>
       ) : null}
-      {ready && !loadError && (
-        <Suspense fallback={null}>
-          <TapeWatch />
-          <LabWatch />
-        </Suspense>
-      )}
-      <ImagePreview />
-      <HotkeyPanels />
-      <Toasts />
+      <ErrorBoundary where="a picture" instead={null} onBroken={closed(closeImagePreview)}>
+        <ImagePreview />
+      </ErrorBoundary>
+      <ErrorBoundary where="a strip a hotkey opens" instead={null} onBroken={closed(endCapture)}>
+        <HotkeyPanels />
+      </ErrorBoundary>
+      <ErrorBoundary where="a message" instead={null} onBroken={() => setState({ toasts: [] })}>
+        <Toasts />
+      </ErrorBoundary>
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {announcement}
       </div>

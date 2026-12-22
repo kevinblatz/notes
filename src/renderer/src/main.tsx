@@ -13,6 +13,7 @@ import './styles/trades.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { installCursors } from './lib/cursors'
 import { installFieldUndo } from './lib/fieldUndo'
 import { reportUncaught } from './lib/problems'
@@ -23,6 +24,8 @@ installFieldUndo()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary where="the window">
+      <App />
+    </ErrorBoundary>
   </StrictMode>
 )

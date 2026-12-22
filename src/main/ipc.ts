@@ -81,7 +81,7 @@ const zImage = z.object({
   height: z.number().nullable(),
   preview: z.object({ bytes: zBinary, width: z.number(), height: z.number() }).nullable()
 })
-const zWindowAction = z.enum(['hide', 'minimize', 'toggle-maximize', 'quit', 'dock-left', 'dock-right'])
+const zWindowAction = z.enum(['hide', 'minimize', 'toggle-maximize', 'reload', 'quit', 'dock-left', 'dock-right'])
 const zEdit = z.enum(['cut', 'copy', 'paste', 'pastePlain', 'selectAll', 'undo', 'redo'])
 const zBias = z.object({ symbol: z.enum(['MES', 'MNQ']), mode: z.enum(['cached', 'fresh']), history: z.boolean().optional() }).strict()
 const zIndicator = z.enum(['session-map', 'key-levels'])
@@ -389,6 +389,7 @@ export function registerIpc(context: IpcContext): void {
     if (action === 'hide') windows.hide()
     else if (action === 'minimize') windows.minimize()
     else if (action === 'toggle-maximize') windows.toggleMaximize()
+    else if (action === 'reload') windows.reload()
     else if (action === 'dock-left' || action === 'dock-right') {
       const side = action === 'dock-left' ? 'left' : 'right'
       library.setPreferences({ dockSide: side })
