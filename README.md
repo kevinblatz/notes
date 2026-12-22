@@ -94,7 +94,7 @@ the *Trading-Notes-Windows* artifact.)
 
 | File | Use it when |
 | --- | --- |
-| `Trading-Notes-Setup-x.y.z.exe` | You want a normal install with Start menu and desktop shortcuts and an uninstaller. The installer asks whether to install just for you (the default, no administrator rights needed) or for everyone on the computer. |
+| `Trading-Notes-Setup-x.y.z.exe` | You want a normal install with Start menu and desktop shortcuts and an uninstaller. It installs just for you, needs no administrator rights and asks nothing. (On a computer that has it installed for everyone, it asks which of the two you mean.) |
 | `Trading-Notes-Portable-x.y.z.exe` | You want a single file you can run from anywhere without installing. |
 
 The app is not code-signed, so the first time you run it Windows SmartScreen may show
@@ -118,6 +118,12 @@ The installer and the portable app are written to `release/`.
 Install 1.0.0 over the version you have the usual way: run `Trading-Notes-Setup-1.0.0.exe`, or use
 the new portable file in place of the old one. It is the same app with the same data folder, so it
 opens everything where the version before left it (0.9.0, 0.8.1 or 0.6.x).
+
+The notes can stay open while you do. The setup has them store what you are typing and quit, also
+the versions before 1.0.0, puts the new version into the same folder and opens it at the end if you
+leave that ticked. Your pinned taskbar icon stays where it is, and a desktop icon you deleted does
+not come back. Only if the notes do not end (they are asking you about something that could not be
+saved, say) does the setup ask before it closes them.
 
 **A safety copy comes first.** The first time 1.0.0 starts, before it opens your notes or shows
 its window, it copies your notes and Q's data into the `backups` folder inside the notes folder:

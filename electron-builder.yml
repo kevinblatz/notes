@@ -50,10 +50,16 @@ win:
     - target: portable
       arch: [x64]
 nsis:
-  include: build/q-shortcuts.nsh
+  include: build/installer.nsh
   oneClick: false
   perMachine: false
-  allowToChangeInstallationDirectory: true
+  # An update goes into the folder it is in already. With the folder question on, the template takes
+  # every update for a new installation: it unpins the notes from the taskbar and puts back a desktop
+  # icon that was deleted.
+  allowToChangeInstallationDirectory: false
+  # For an updater this app does not have. Without it the setup is some 13 MB smaller, and it shares
+  # its archive with the portable app.
+  differentialPackage: false
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: Trading Notes
