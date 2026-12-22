@@ -135,6 +135,8 @@ async function load(): Promise<boolean> {
     }
     setTrades({ loaded: true, loadError: null, entries, draft, ...splitDayRecords(dayRecords), config: snapshot.config })
     configStored = snapshot.config
+    // Typed before the journal was here: it goes on after the words he left in the box last time.
+    if (pendingText !== null && draft) pendingText = afterKept((draft as Entry).data.rawText, pendingText)
     flusherOff ??= registerFlusher(flushJournal)
     return true
   } catch (error) {
@@ -560,6 +562,12 @@ function newDraftData(): EntryData {
   return newEntryData(appNow(), state.config, lastEntryWithLegs(state))
 }
 
+/** What he typed, after the words that were waiting in the box; those are not said twice. */
+function afterKept(kept: string, typed: string): string {
+  if (kept.trim() === '' || typed.startsWith(kept)) return typed
+  return typed.trim() === '' ? kept : `${kept.trimEnd()}\n${typed.trimStart()}`
+}
+
 /** The box's unsent words as the window holds them. */
 export function draftText(): string {
   return pendingText ?? getTrades().draft?.data.rawText ?? ''
@@ -626,8 +634,9 @@ const sentDrafts: string[] = []
  * the box keeps its words then.
  */
 export async function submitDraft(options: { text?: string; recipe?: (data: EntryData) => EntryData } = {}): Promise<Entry | null> {
-  if (!(await ensureJournalLoaded())) return null
+  // Before the journal is here, the words wait and go in after the ones he left in the box (`load`).
   if (options.text !== undefined && options.text !== draftText()) pendingText = options.text
+  if (!(await ensureJournalLoaded())) return null
   const written = writeDraftText()
   const draft = getTrades().draft
   if (!draft || isEmptyEntry(draft.data)) {

@@ -39,7 +39,7 @@
  */
 import '../../styles/trades-box.css'
 import { Check, X } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { bookOf } from '@shared/trades/book'
 import { isSaidOnly } from '@shared/trades/math'
 import type { DayKey, EntryData } from '@shared/trades/types'
@@ -108,15 +108,20 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   savedRef.current = saved
 
   const storedDraft = draft?.data.rawText ?? ''
+  const wasLoaded = useRef(loaded)
   // The draft changed elsewhere (it arrived with the journal, or was saved as an entry from
   // another place): show it, unless he is typing here or an Enter is being handled. A box opened
   // before the journal was there is focused already: while it is still empty, the words he left
-  // unsent last time come into it, so the next key adds to them and never writes over them.
-  useEffect(() => {
+  // unsent last time come into it, and once he has typed, they come in before what he typed
+  // (actions.ts `load`): the next key adds to them and never writes over them. Before the next key,
+  // so not in an effect that waits.
+  useLayoutEffect(() => {
+    const arrived = loaded && !wasLoaded.current
+    wasLoaded.current = loaded
     if (working.current) return
     const element = field.current
     if (!element || element.value === draftText()) return
-    if (document.activeElement !== element || element.value === '') setText(draftText())
+    if (arrived || document.activeElement !== element || element.value === '') setText(draftText())
   }, [loaded, storedDraft, entries])
 
   // The entry the line answers for left the journal (moved to Trash elsewhere): nothing to answer for.

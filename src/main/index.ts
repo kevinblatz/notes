@@ -581,7 +581,11 @@ async function main(): Promise<void> {
   // Chromium writes the page's own storage (Q's memory, the day's unplaced write-up) about once a
   // minute: written now, before anything that may be the last chance.
   const storeNow = (): void => win.webContents.session.flushStorageData()
-  powerMonitor.on('suspend', storeNow)
+  // Going to sleep, the battery may be empty before it wakes: what he is writing is stored too.
+  powerMonitor.on('suspend', () => {
+    storeNow()
+    void manager.requestFlush(1000).then(storeNow)
+  })
   win.on('show', () => shortcuts.retry())
   win.on('hide', () => {
     storeNow()

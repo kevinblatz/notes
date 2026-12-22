@@ -10,7 +10,7 @@ import { MAX_PARAGRAPH } from '@shared/trades/sanitize'
 import { entry, journal } from './fixtures'
 
 const NOW = Date.UTC(2026, 10, 28, 1, 0)
-const door = vi.hoisted(() => ({ fails: false, gone: false, slow: 0, file: new Map<string, unknown>() }))
+const door = vi.hoisted(() => ({ fails: false, gone: false, slow: 0, file: new Map<string, unknown>(), left: null as unknown, config: null as unknown }))
 const said = vi.hoisted(() => [] as string[])
 
 vi.mock('../../../src/renderer/src/lib/api', () => {
@@ -30,6 +30,10 @@ vi.mock('../../../src/renderer/src/lib/api', () => {
         door.file.set(id, data)
         return { status: 'ok', entry: { id, data, revision: expectedRevision + 1, createdAt: NOW, updatedAt: NOW, deletedAt: null } }
       }),
+      loadJournal: vi.fn(async () => {
+        await wait()
+        return { entries: door.left ? [door.left] : [], config: door.config }
+      }),
       saveJournalConfig: vi.fn(async (config: JournalConfig) => ({ config, keptAccountIds: [] }))
     }
   }
@@ -44,12 +48,12 @@ vi.mock('../../../src/renderer/src/state/actions', () => ({
 }))
 vi.mock('../../../src/renderer/src/state/hotkeys', () => ({ endInlineTyping: vi.fn() }))
 
-const { flushJournalNow: flushJournal, isHeld, resetJournal, trashEntry, updateEntry, whenSaved } = await import('../../../src/renderer/src/trades/actions')
+const { draftText, ensureJournalLoaded, flushJournalNow: flushJournal, isHeld, resetJournal, setDraftText, submitDraft, trashEntry, updateEntry, whenSaved } = await import('../../../src/renderer/src/trades/actions')
 
 beforeEach(() => {
   vi.useFakeTimers()
   vi.stubGlobal('window', { setTimeout, clearTimeout })
-  Object.assign(door, { fails: false, gone: false, slow: 0 })
+  Object.assign(door, { fails: false, gone: false, slow: 0, left: null, config: journal() })
   door.file.clear()
   said.length = 0
 })
@@ -158,4 +162,33 @@ it('a step the app made goes back when it could not be stored', async () => {
   expect(await write(id, 'from a batch', false)).toBe(false)
   expect(words(id)).toBe('Long.')
   expect(isHeld(id)).toBe(false)
+})
+
+describe('the quick box opened before the journal is here', () => {
+  const left = (): Entry => entry('left-1', { rawText: 'watching the low', draft: true })
+
+  it('puts what he types after the words he left in it, and loses neither', async () => {
+    Object.assign(door, { left: left(), slow: 200 })
+    const arrived = ensureJournalLoaded()
+    setDraftText('swept it')
+    await vi.advanceTimersByTimeAsync(250)
+    expect(await arrived).toBe(true)
+    expect(draftText()).toBe('watching the low\nswept it')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(inFile('left-1')).toBe('watching the low\nswept it')
+  })
+
+  it('does the same for an Enter that comes first', async () => {
+    Object.assign(door, { left: left(), slow: 200 })
+    setDraftText('swept i')
+    const sent = submitDraft({ text: 'swept it' })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect((await sent)?.data).toMatchObject({ rawText: 'watching the low\nswept it', draft: false })
+  })
+
+  it('leaves them alone when he typed nothing', async () => {
+    door.left = left()
+    await ensureJournalLoaded()
+    expect(draftText()).toBe('watching the low')
+  })
 })

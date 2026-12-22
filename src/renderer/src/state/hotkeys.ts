@@ -13,8 +13,8 @@ import { playChime } from '../lib/chime'
 import { overlayDepth } from '../lib/escape'
 import { announce, currentEditor, flashOpacityReadout, journal, journalIfLoaded, switchTab, toast } from './actions'
 import { cleanMessage } from './saver'
-import { draft, keepDraft } from './drafts'
-import { appendToSessionLog, openSessionLog } from './sessionLog'
+import { draft, flushDrafts, keepDraft } from './drafts'
+import { appendToSessionLog, ensureSessionLog, openSessionLog } from './sessionLog'
 import { appNow, getState, setState } from './store'
 
 /** Where the keyboard was inside the window when a typing hotkey opened its panel. */
@@ -185,11 +185,17 @@ export async function finishQuickNote(): Promise<boolean> {
   if (!left) return true
   const line = cleanQuickNote(left.text)
   try {
-    if (line) await appendToSessionLog(left.at, [logParagraph(quickNoteLine(left.at, line), left.at)])
+    if (line) {
+      // Killed between the log and this, the line is in the log already: once is enough.
+      const written = quickNoteLine(left.at, line)
+      const log = await ensureSessionLog(left.at)
+      if (!log.plainText.split('\n').includes(written)) await appendToSessionLog(left.at, [logParagraph(written, left.at)])
+    }
   } catch {
     return false
   }
   keepDraft(STRIP_DRAFT, null)
+  void flushDrafts()
   return true
 }
 
@@ -209,6 +215,7 @@ export async function submitQuickNote(text: string): Promise<boolean> {
   const { token, presses, at } = capture
   await appendToSessionLog(at, [logParagraph(quickNoteLine(at, line), at)])
   keepDraft(STRIP_DRAFT, null)
+  void flushDrafts()
   announce('Added to today’s session log.')
   const now = getState().capture
   if (now?.token === token && now.presses === presses) endCapture()

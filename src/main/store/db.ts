@@ -229,7 +229,8 @@ export interface DbOptions {
   backupDir?: string
 }
 
-/** How long one statement may wait for another program to let go of the file while the app runs. */
+/** How long one statement may wait for another program to let go of the file: at the start, and while the app runs. */
+const STARTING_BUSY_MS = 4000
 const RUNNING_BUSY_MS = 250
 
 /** Another program holds the notes file at this moment. Nothing was written; the same call can be made again. */
@@ -254,13 +255,13 @@ export class NotesDb {
     this.db = new DatabaseSync(file)
     // WAL keeps readers and the single writer from blocking each other and survives an app
     // crash; synchronous=FULL additionally asks the OS to flush each commit to disk.
-    this.db.exec('PRAGMA busy_timeout = 4000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;')
+    this.db.exec(`PRAGMA busy_timeout = ${STARTING_BUSY_MS}; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;`)
     this.migrate(existed, options.backupDir ?? (file === ':memory:' ? null : join(dirname(file), 'backups')))
     this.repairNumbers()
     // At the start it is worth waiting for a program that holds the file (a virus scan, a backup
     // tool). Once the window is there, waiting would hold up the window and his hotkeys: whoever
     // asked tries again (ipc.ts), and nothing stands still meanwhile.
-    this.db.exec(`PRAGMA busy_timeout = ${RUNNING_BUSY_MS}`)
+    this.waitLonger(false)
   }
 
   private migrate(existed: boolean, backupDir: string | null): void {
@@ -1102,6 +1103,11 @@ export class NotesDb {
       key,
       JSON.stringify(value)
     )
+  }
+
+  /** Wait four seconds again for a program that holds the file: while a backup is put in place, which is not begun twice. */
+  waitLonger(on: boolean): void {
+    this.db.exec(`PRAGMA busy_timeout = ${on ? STARTING_BUSY_MS : RUNNING_BUSY_MS}`)
   }
 
   deleteSetting(key: string): void {

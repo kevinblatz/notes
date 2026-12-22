@@ -82,7 +82,7 @@ const MAX_ENTRY_WORDS = 8_000_000
 /** Names: an account, a firm, a list item, a view, the trader. */
 export const MAX_NAME = 80
 /** A picture's caption, and the one lesson line added in Study. */
-export const MAX_CAPTION = 300
+export const MAX_CAPTION = 2_000
 /** A rule in the trader's words. */
 export const MAX_RULE_TEXT = 200
 /** A reader key ("pnl:140000/total") or a filter value. */

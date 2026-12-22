@@ -18,6 +18,7 @@
 import { ChevronDown, ImagePlus, Plus } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { flushSync } from 'react-dom'
+import { MAX_CAPTION } from '@shared/trades/sanitize'
 import { SHOT_ROLES, type Shot } from '@shared/trades/types'
 import { SpellTextArea } from '../../components/SpellInput'
 import { MenuList, Popover } from '../../components/ui'
@@ -239,7 +240,7 @@ function ShotLine({ entryId, shot }: { entryId: string; shot: Shot }) {
         fieldClassName="entry-caption-field"
         placeholder="Add a caption"
         aria-label="Caption"
-        maxLength={300}
+        maxLength={MAX_CAPTION}
         data-testid="shot-caption"
         onChange={(event) => {
           const text = event.target.value

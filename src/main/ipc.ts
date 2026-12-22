@@ -436,6 +436,7 @@ export function registerIpc(context: IpcContext): void {
     let result: Awaited<ReturnType<typeof importBackup>>
     try {
       await windows.requestFlush(1500)
+      library.db.waitLonger(true)
       const work = importBackup(library, reader, mode, { appVersion: app.getVersion() })
       importing = work.catch(() => undefined)
       result = await work
@@ -443,6 +444,7 @@ export function registerIpc(context: IpcContext): void {
       return failed(`Nothing was changed. ${messageOf(error)}`)
     } finally {
       importing = null
+      library.db.waitLonger(false)
       reader.close()
     }
     // What was in the backup is his collection now: whatever fails from here on, the window shows it.

@@ -8,8 +8,8 @@ import type { RichDoc, RichNode } from './types'
 
 /** The key in Note.extra that marks a session log, holding its local date. */
 export const SESSION_LOG_FIELD = 'sessionLog'
-/** A quick note is one line; anything longer is cut here. */
-export const MAX_QUICK_NOTE_LENGTH = 2000
+/** A quick note is one line. Far more than anyone dictates into one: a paste is not cut without a word. */
+export const MAX_QUICK_NOTE_LENGTH = 200_000
 
 const pad = (n: number): string => String(n).padStart(2, '0')
 

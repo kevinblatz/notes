@@ -22,7 +22,7 @@ import {
   type InstrumentKey,
   type StopUnit
 } from '@shared/risk'
-import { clockTime } from '@shared/sessionLog'
+import { clockTime, MAX_QUICK_NOTE_LENGTH } from '@shared/sessionLog'
 import { useEscape } from '../lib/escape'
 import { loadSpelling } from '../lib/spelling'
 import { updatePreferences } from '../state/actions'
@@ -203,7 +203,7 @@ function QuickNoteStrip({ capture }: { capture: CaptureState }) {
           className="quick-note-input"
           type="text"
           value={text}
-          maxLength={2000}
+          maxLength={MAX_QUICK_NOTE_LENGTH}
           placeholder="Quick note for today’s log"
           aria-label="Quick note"
           aria-describedby="quick-note-hint"
