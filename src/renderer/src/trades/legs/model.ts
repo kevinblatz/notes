@@ -54,6 +54,17 @@ export function accountRows(data: Pick<EntryData, 'legs'>, config: Pick<JournalC
   return config.accounts.filter((account) => !account.archived || legOf.has(account.id)).map((account) => ({ account, leg: legOf.get(account.id) ?? null }))
 }
 
+/**
+ * The setup as the editor of a trade in both calendars needs it: `seen` is what the calendar showing
+ * sees of the `whole` (shared/trades/book.ts). An account that took it in the other calendar is
+ * changed there, so it is not offered here as one that did not.
+ */
+export function configHere<C extends Pick<JournalConfig, 'accounts'>>(config: C, whole: Pick<EntryData, 'legs'>, seen: Pick<EntryData, 'legs'>): C {
+  const own = new Set(seen.legs.map((leg) => leg.id))
+  const elsewhere = new Set(whole.legs.filter((leg) => !own.has(leg.id)).map((leg) => leg.accountId))
+  return elsewhere.size === 0 ? config : { ...config, accounts: config.accounts.filter((account) => !elsewhere.has(account.id)) }
+}
+
 /** Legs on accounts the journal no longer has (removed since): shown by name "Account removed", never dropped silently. */
 export function orphanLegs(data: Pick<EntryData, 'legs'>, config: Pick<JournalConfig, 'accounts'>): Leg[] {
   return data.legs.filter((leg) => leg.accountId !== null && !config.accounts.some((account) => account.id === leg.accountId))

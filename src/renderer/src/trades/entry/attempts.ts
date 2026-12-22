@@ -49,5 +49,6 @@ export function tryAgain(id: string): Promise<boolean> {
   if (isHeld(id)) return whenSaved(id)
   const lost = watches.get(id)?.lost ?? null
   // Nothing kept (the page opened after the failure): writing what is shown clears the state once it goes through.
-  return updateEntry(id, (data) => (lost ? { ...lost, draft: data.draft } : { ...data }))
+  // Both are the whole trade, the calendars its accounts are in with it: a move that failed is made again.
+  return updateEntry(id, (data) => (lost ? { ...lost, draft: data.draft } : { ...data }), { rebook: true })
 }

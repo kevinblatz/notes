@@ -254,7 +254,11 @@ export interface JournalConfig {
 
 /** 'day' is a trading day's own record (DAY.md 3): never a trade, kept out of every list and figure. */
 export type EntryKind = 'trade' | 'run' | 'day'
-/** Which calendar an entry is in (book.ts): Eval or Funded. He chooses it; it is never worked out from an account. */
+/**
+ * The two calendars (book.ts): Eval or Funded. A trade he types is in the one he made it in. A trade from
+ * a file is ONE trade, and each account's part of it is in the calendar of that account's kind when it came
+ * in (`Leg.book`): it stands in every calendar one of its parts is in, and each counts only its own parts.
+ */
 export type Book = 'eval' | 'funded'
 export type Direction = 'long' | 'short'
 export type Bias = 'bullish' | 'bearish' | 'neutral'
@@ -351,6 +355,8 @@ export interface Leg {
   feesFrom?: 'file' | 'setting'
   /** On a leg from a file, when it is not twice the size: every contract bought and sold on this trade, which is what a fee is paid on (he added to it on the way). */
   sides?: number
+  /** This account's part is in the Funded calendar, on a trade that has parts in Eval (book.ts `legBook`). Missing: it is where its trade's own `book` says. */
+  book?: 'funded'
   origin?: Origin
 }
 

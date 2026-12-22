@@ -13,7 +13,7 @@ import { useEscape } from '../../lib/escape'
 import { announce } from '../../state/actions'
 import { exportCsv, setArrangement, setSearch } from '../actions'
 import { dimensionName } from '../format'
-import { logRows, useArrangement } from '../select'
+import { entrySeen, logRows, useArrangement } from '../select'
 import { getTrades, useTrades } from '../store'
 import { ColumnsPanel } from './ColumnsPanel'
 import { FilterPicker } from './FilterPicker'
@@ -198,7 +198,7 @@ function MoreMenu() {
       icon: <Table2 size={15} />,
       onSelect: () => {
         button.current?.focus()
-        void exportCsv(logRows(getTrades()).order)
+        void exportCsv(logRows(getTrades()).order.flatMap((id) => entrySeen(id) ?? []))
       }
     }
   ]

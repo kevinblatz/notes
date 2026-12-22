@@ -6,7 +6,7 @@
  *
  * CONTRACT for the views (stage B). Hooks re-render only when their result changes:
  *
- *   useEntry(id)            one entry (the draft included), or null
+ *   useEntry(id)            one entry (the draft included) as the calendar showing sees it, or null
  *   useAllEntries()         every live entry, in no particular order
  *   useQueryContext(book?)  the QueryContext for query.ts and stats.ts (config, today, the lens's scope, tells)
  *   useLensEntries()        the entries the lens lets through (Log, Stats and Study start here)
@@ -31,19 +31,23 @@
  * Eval | Funded (DAY.md 5.1, shared/trades/book.ts): the journal holds two calendars, and every view
  * of the calendar shows the one showing. `entries` and `days` hold both; the lens, the Log's rows,
  * the Calendar, Stats, Study, a day's trades and the box's starting accounts start from
- * `bookEntries` (the calendar showing unless one is named). `allEntries` and `useAllEntries` stay
- * both calendars: Q, the strategy system, Find and matching (an import, Q's log) read everything.
+ * `bookEntries` (the calendar showing unless one is named). A trade with accounts in both stands in
+ * each, and is handed out with that calendar's accounts alone (book.ts `entryIn`), so no view and no
+ * figure has to know. `allEntries` and `useAllEntries` are the entries as they are stored, both
+ * calendars: Q, the strategy system, Find and matching (an import, Q's log) read everything.
  *   useShowingBook()        'eval' | 'funded': the calendar showing
  *   useBookEntries(book?)   one calendar's live entries
+ *   useTradesOnce()         both calendars' entries, each trade once, for a list over both
  *   useBookDays(book?)      one calendar's day pages, by day
  *
  * The same answers without a hook, for actions: the functions taking a TradesState.
  */
 import { useSyncExternalStore } from 'react'
-import { bookOf, BOOKS, daySlot, soleBookOf } from '@shared/trades/book'
+import { bookOf, BOOKS, daySlot, entriesIn, entryIn, shownIn, soleBookOf } from '@shared/trades/book'
 import { compareWhen, facetCounts, filterEntries, groupEntries, isLive, queryContext, searchEntries, sortEntries, summarize, tradeNumbers, type Facet, type Grouping, type QueryContext, type Summary } from '@shared/trades/query'
 import { findLookAlikes, type LookAlike } from '@shared/trades/similar'
 import { computerZone, sameClock, tradingDayAt } from '@shared/trades/time'
+import { joinTwins } from '@shared/trades/twins'
 import type { Arrangement, Book, DayKey, Dimension, Entry, JournalConfig, Lens, SortKey } from '@shared/trades/types'
 import { appNow, useStore } from '../state/store'
 import { entryById, getTrades, useTrades, type TradesState } from './store'
@@ -87,11 +91,24 @@ export const showingBook = (state: TradesState = getTrades()): Book => (state.co
  */
 const perBook = <Args extends readonly unknown[], R>(make: (book: Book) => (...args: Args) => R): Record<Book, (...args: Args) => R> => ({ eval: memo(make('eval')), funded: memo(make('funded')) })
 
-const bookLists = perBook((book) => (entries: Entry[]): Entry[] => entries.filter((entry) => bookOf(entry.data) === book))
+const bookLists = perBook((book) => (entries: Entry[]): Entry[] => entriesIn(entries, book))
 
 /** One calendar's live entries (the one showing unless named). Every view of the calendar starts here; Q never does. */
 export function bookEntries(state: TradesState = getTrades(), book: Book = showingBook(state)): Entry[] {
   return bookLists[book](allEntries(state))
+}
+
+/** An entry as it is shown: a trade with accounts in both calendars, with those of the one showing. What is stored is `entryById`. */
+export function entrySeen(id: string | null, state: TradesState = getTrades()): Entry | null {
+  const entry = id === null ? null : entryById(id, state)
+  return entry && entryIn(entry, shownIn(entry.data, showingBook(state)))
+}
+
+const onceLists = perBook((book) => (entries: Entry[]): Entry[] => joinTwins(entries, book).map((entry) => entryIn(entry, shownIn(entry.data, book))))
+
+/** The entries of both calendars for one list: each trade once, also one kept twice (twins.ts), as `entrySeen` gives it. Never to save from. */
+export function tradesOnce(state: TradesState = getTrades()): Entry[] {
+  return onceLists[showingBook(state)](allEntries(state))
 }
 
 const bookPages = perBook(
@@ -140,8 +157,9 @@ export function lensEntries(state: TradesState = getTrades()): Entry[] {
 
 /**
  * Both calendars under the lens, in the Log's order (More › Export CSV). Each calendar is asked by
- * itself, with its own tells, so the file holds exactly what the two of them list; only the order
- * is over both (no sort reads the tells).
+ * itself, with its own tells, so the file holds exactly what the two of them list (a trade in both
+ * is there twice, each time with that calendar's accounts); only the order is over both (no sort
+ * reads the tells).
  */
 export function bothCalendarsUnderLens(state: TradesState = getTrades()): Entry[] {
   const { lens, arrangement } = state.config.ui
@@ -224,7 +242,7 @@ const lookAlikeCache = { entries: null as Entry[] | null, config: null as Journa
 const NO_LOOK_ALIKES: LookAlike[] = []
 
 export function lookAlikesOf(entryId: string, state: TradesState = getTrades()): LookAlike[] {
-  const entries = allEntries(state)
+  const entries = tradesOnce(state)
   const config = stableConfig(state.config)
   if (lookAlikeCache.entries !== entries || lookAlikeCache.config !== config) {
     lookAlikeCache.entries = entries
@@ -233,7 +251,7 @@ export function lookAlikesOf(entryId: string, state: TradesState = getTrades()):
   }
   let found = lookAlikeCache.found.get(entryId)
   if (!found) {
-    const entry = state.entries[entryId]
+    const entry = entrySeen(entryId, state)
     found = entry ? findLookAlikes(entry, entries, config) : NO_LOOK_ALIKES
     lookAlikeCache.found.set(entryId, found.length > 0 ? found : NO_LOOK_ALIKES)
   }
@@ -282,12 +300,12 @@ export function dayTradesOf(day: DayKey, state: TradesState = getTrades(), book:
 }
 
 /**
- * A trade's number in its day, from 1 ("Trade 3 of 11"), among the trades that count in its own
- * calendar; null for anything else (a trade only said, a setup not taken, a note, a draft).
+ * A trade's number in its day, from 1 ("Trade 3 of 11"), among the trades that count in the
+ * calendar it is shown in; null for anything else (a trade only said, a setup not taken, a note, a draft).
  */
 export function tradeNumberOf(id: string, state: TradesState = getTrades()): number | null {
   const entry = state.entries[id]
-  const book = entry ? bookOf(entry.data) : showingBook(state)
+  const book = entry ? shownIn(entry.data, showingBook(state)) : showingBook(state)
   return dayIndexes[book](bookEntries(state, book), state.config.profile.timeZone).numbers.get(id) ?? null
 }
 
@@ -366,7 +384,7 @@ function useClockOffset(): void {
   useSyncExternalStore(followDay, () => todayOf())
 }
 
-export const useEntry = (id: string | null): Entry | null => useTrades((s) => (id === null ? null : entryById(id, s)))
+export const useEntry = (id: string | null): Entry | null => useTrades((s) => entrySeen(id, s))
 export const useDraft = (): Entry | null => useTrades((s) => s.draft)
 export const useConfig = (): JournalConfig => useTrades((s) => s.config)
 export const useLens = (): Lens => useTrades((s) => s.config.ui.lens)
@@ -374,6 +392,8 @@ export const useArrangement = (): Arrangement => useTrades((s) => s.config.ui.ar
 /** 'r' hides every dollar figure in the tab. */
 export const useUnit = (): Lens['unit'] => useTrades((s) => s.config.ui.lens.unit)
 export const useAllEntries = (): Entry[] => useTrades(allEntries)
+/** Both calendars' entries, each trade once (`tradesOnce`). */
+export const useTradesOnce = (): Entry[] => useTrades(tradesOnce)
 /** The calendar showing: Eval | Funded. */
 export const useShowingBook = (): Book => useTrades(showingBook)
 /** One calendar's live entries (the one showing unless named). */

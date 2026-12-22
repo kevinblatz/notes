@@ -287,7 +287,7 @@ function MoreMenu() {
       icon: <Table2 size={15} />,
       onSelect: () => {
         // Both calendars under the lens, in the Log's order: the file says which each row is in.
-        void exportCsv(bothCalendarsUnderLens().map((entry) => entry.id), { both: true })
+        void exportCsv(bothCalendarsUnderLens(), { both: true })
       }
     }
   ]

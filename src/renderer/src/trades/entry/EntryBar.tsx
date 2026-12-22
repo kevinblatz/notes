@@ -17,7 +17,7 @@
  */
 import { ArrowLeft, ChevronLeft, ChevronRight, MoreHorizontal, Trash2 } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
-import { BOOK_NAME, bookOf, otherBook } from '@shared/trades/book'
+import { BOOK_NAME, bookOf, inBoth, otherBook } from '@shared/trades/book'
 import { setByHand, type HandValues } from '@shared/trades/reader/apply'
 import type { Entry, EntryData } from '@shared/trades/types'
 import { IconButton, MenuList, Popover, type MenuEntry } from '../../components/ui'
@@ -25,7 +25,7 @@ import { backPage, moveEntry, openWalk, toggleStar, trashEntry, updateEntry } fr
 import { BookTag } from '../BookSwitch'
 import { setKindByHand, tookIt } from '../box/reading'
 import { dayTradesOf } from '../select'
-import { getTrades, useTrades } from '../store'
+import { entryById, getTrades, useTrades } from '../store'
 import { ClockField } from '../ui/fields'
 import { Star } from '../ui/Star'
 import { tryAgain } from './attempts'
@@ -113,6 +113,12 @@ function withoutWords(entry: Entry): string[] {
   return at > 0 ? [...ids.slice(at), ...ids.slice(0, at)] : ids
 }
 
+/** The trade itself, not as this calendar sees it: whether other accounts took it in the other calendar. */
+function standsInBoth(id: string): boolean {
+  const whole = entryById(id)
+  return whole !== null && inBoth(whole.data)
+}
+
 export function EntryBarEnd({ entry, walking = false }: { entry: Entry; walking?: boolean }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [timeOpen, setTimeOpen] = useState(false)
@@ -139,8 +145,8 @@ export function EntryBarEnd({ entry, walking = false }: { entry: Entry; walking?
     ...his,
     ...(toWalk.length > 0 ? [{ label: toWalk.length === 1 ? 'Write on the trade without notes' : `Go through the ${toWalk.length} trades without notes`, onSelect: () => openWalk(toWalk, 0) } as MenuEntry] : []),
     ...(his.length > 0 || toWalk.length > 0 ? [{ kind: 'separator' } as MenuEntry] : []),
-    // Into the other calendar (DAY.md 5.1): one quiet item, one undo step.
-    ...(walking ? [] : [{ label: `Move to ${BOOK_NAME[otherBook(bookOf(data))]}`, onSelect: () => void moveEntry(entry.id) } as MenuEntry]),
+    // Into the other calendar (DAY.md 5.1): one quiet item, one undo step. A trade with accounts in both is there already.
+    ...(walking || !menuOpen || standsInBoth(entry.id) ? [] : [{ label: `Move to ${BOOK_NAME[otherBook(bookOf(data))]}`, onSelect: () => void moveEntry(entry.id) } as MenuEntry]),
     { label: 'Move to Trash', danger: true, icon: <Trash2 size={14} />, onSelect: () => void trashEntry(entry.id) }
   ]
 

@@ -12,6 +12,8 @@
  *                                    Shown at once, written in order. When the write fails a toast says so, and
  *                                    with `opts.hold` (whatever he wrote, pasted or set himself) the change stays
  *                                    and is tried again; without it, it is taken back.
+ *                                    `recipe` gets a trade as the calendar showing sees it (book.ts `seenIn`): with
+ *                                    accounts in both calendars, those of the other are kept as they are.
  *                                    `opts.undoLabel` makes it one Ctrl+Z step ("Filled 10 from your words");
                                     with `opts.joinUndo` it joins the step on top when that has the same label.
  *   draftText() / setDraftText(t)    the box's unsent words. The draft entry is made on the first non-empty
@@ -30,15 +32,16 @@
  *   addDayShots(day, metas, role)    pictures onto a day: 'morning' (before the open) or 'chart' (the day's chart).
  *   addDayPictures(day, files, role) the same from files (pasted, dropped, chosen).
  *   flipBook(to?) / toggleBook()     Eval | Funded: the calendar the whole tab shows (DAY.md 5.1). Remembered.
- *   moveEntry(id)                    a trade or run into the other calendar, one undo step. `undoMove(id, label)` takes
- *                                    back the move alone: what he wrote on it since stays.
+ *   moveEntry(id)                    a trade or run that stands in one calendar into the other, one undo step.
+ *                                    `undoMove(id, label)` takes back the move alone: what he wrote on it since stays.
  *   toggleStar(id) / setLabel(id, text)   a trade's star and its name, one undo step each.
  *   switchClock(zone)                the journal's clock becomes `zone`: windows moved, imported times read again,
  *                                    one Undo. dismissClockQuestion() answers "keep it" (select.ts clockQuestion).
  *   applyBatch({ create, update, days, book }, label)   several entries made and changed as ONE undo step (an
  *                                    import, a day's write-up placed on its trades and on the day's record).
  *                                    Resolves the new entries' ids. What it makes goes to `book` (the calendar
- *                                    showing when it starts, unless named); what it changes keeps its own.
+ *                                    showing when it starts, unless named); what it changes keeps its own. With
+ *                                    `rebook` (an import) each says itself, account by account, where it stands.
  *   saveConfig(recipe)               change the JournalConfig (lists, accounts, rules, profile, saved views).
  *   setUi(patch) and the setters under "the lens and the arrangement": remembered, written after a pause.
  *   openEntry / openDay / openStudy / openCompare / openWalk / backPage / closePages / showInLog(filters)
@@ -47,13 +50,13 @@
  *   registerPictureSink(sink)        a view that takes pasted, dropped and snapshot pictures itself while it
  *                                    shows (the day's chart): the newest sink is asked first.
  *   attachSnapshot(meta)             the app's own chart snapshot, when the hotkey's box or an entry page is open.
- *   exportCsv(ids, { both })         the entries given, in that order, through the save dialog.
+ *   exportCsv(entries, { both })     the entries given (each as its calendar sees it), in that order, through the save dialog.
  *   caretToBox()                     Ctrl+N in Trades: today's page, which is where a day is written (DAY.md 2.5).
  *   focusBox()                       always false: the list holds no box any more, so the global hotkey opens its own.
  *   inlineBoxDone()                  gives the keyboard back to the chart when a box inside the window was
  *                                    reached by the global hotkey.
  */
-import { BOOK_NAME, BOOKS, bookOf, daySlot, otherBook, slotOfRecord, withBook } from '@shared/trades/book'
+import { BOOK_NAME, BOOKS, bookOf, calendarNames, calendarsOf, changedIn, daySlot, inBoth, inCalendarsOf, legBook, movedTo, otherBook, seenIn, shownIn, slotOfRecord, standsIn, withBook, withPartBooks } from '@shared/trades/book'
 import { entriesToCsv } from '@shared/trades/csv'
 import { isLive } from '@shared/trades/query'
 import { newEntryData } from '@shared/trades/reader/apply'
@@ -386,10 +389,11 @@ export const isHeld = (id: string): boolean => lanes.get(id)?.held != null
 /**
  * A new entry, in the views at once. It is written in the background; `whenSaved(entry.id)` tells
  * how that went. Every new trade, run and day page is in the calendar showing unless `book` names
- * one (whatever calendar the data carried); the box's draft is in none until it is sent.
+ * one, whatever calendar the data carried (`rebook`: the data's own stands, account by account: a
+ * trade an import brings); the box's draft is in none until it is sent.
  */
-export function createEntry(data: EntryData, options: { book?: Book; hold?: boolean } = {}): Entry {
-  const stamped = data.draft ? data : withBook(data, options.book ?? showingBook())
+export function createEntry(data: EntryData, options: { book?: Book; rebook?: boolean; hold?: boolean } = {}): Entry {
+  const stamped = data.draft || (options.rebook === true && data.kind !== 'day') ? data : movedTo(data, options.book ?? showingBook())
   // A day has one record in each calendar: a second one's words and pictures go onto the one that is there.
   const held = stamped.kind === 'day' ? getTrades().days[slotOfRecord(stamped)] : undefined
   if (held) {
@@ -408,10 +412,12 @@ export function createEntry(data: EntryData, options: { book?: Book; hold?: bool
 
 /**
  * Change an entry (the draft included). `recipe` gets the entry's data as the window holds it and
- * returns the next; returning the same object means nothing changed. With `undoLabel` the
- * change is one step of the journal's undo. The entry keeps its calendar whatever the recipe
- * returns; only `rebook` lets the recipe's calendar stand (`moveEntry`, an undo putting a whole
- * earlier record back). `hold`: he wrote, pasted or set this himself, so a failed write leaves it
+ * returns the next; returning the same object means nothing changed. A trade with accounts in both
+ * calendars is given as the calendar showing sees it, with that calendar's accounts, and those of
+ * the other stay as they are whatever the recipe returns. With `undoLabel` the change is one step
+ * of the journal's undo. The entry keeps its calendar whatever the recipe returns; only `rebook`
+ * gives the recipe the whole trade and lets its calendars stand (`moveEntry`, an import, an undo
+ * putting a whole earlier record back). `hold`: he wrote, pasted or set this himself, so a failed write leaves it
  * in the window and is tried again; without it a failed write takes the change back. Resolves true
  * once written, false when the write failed.
  */
@@ -420,7 +426,7 @@ export function updateEntry(id: string, recipe: (data: EntryData) => EntryData, 
   if (!found) return Promise.resolve(false)
   // A day's record first takes in what other records of its day hold (a backup brought a second one).
   const entry = found.data.kind === 'day' ? absorbDayExtras(found) : found
-  const next = sameKind(entry.data, recipe(entry.data), options.rebook === true)
+  const next = made(entry.data, recipe, options.rebook === true ? null : showingBook())
   if (next === entry.data) return whenSaved(id)
   const lane = laneOf(entry)
   // `joinUndo`: a change written as he types (a caption) joins the step just before it when that is the same one.
@@ -431,6 +437,14 @@ export function updateEntry(id: string, recipe: (data: EntryData) => EntryData, 
   lane.dirty = true
   if (options.hold) lane.held = next
   return run(id, lane)
+}
+
+/** What `recipe` makes of an entry: of what the calendar `showing` sees of it (book.ts `changedIn`), or of the whole of it (null). */
+function made(data: EntryData, recipe: (data: EntryData) => EntryData, showing: Book | null): EntryData {
+  if (showing === null) return sameKind(data, recipe(data), true)
+  const book = shownIn(data, showing)
+  const seen = seenIn(data, book)
+  return changedIn(data, book, sameKind(seen, recipe(seen)))
 }
 
 /**
@@ -678,10 +692,10 @@ function dropPages(drop: (page: TradesPage) => boolean): void {
 /** An entry's own page, and a side by side it is pinned on, close. */
 const closePagesOf = (id: string): void => dropPages((page) => (page.kind === 'entry' && page.entryId === id) || (page.kind === 'compare' && page.pinnedId === id))
 
-/** An entry's page is only ever open over the calendar it is in (`openEntry`): after its calendar changed, one that is in the other now closes. */
+/** An entry's page is only ever open over a calendar it stands in (`openEntry`): after its calendar changed, one that is only in the other now closes. */
 function closeIfElsewhere(id: string): void {
   const entry = getTrades().entries[id]
-  if (entry && bookOf(entry.data) !== showingBook()) closePagesOf(id)
+  if (entry && !standsIn(entry.data, showingBook())) closePagesOf(id)
 }
 
 const NOT_MOVED = 'The entry could not be moved to Trash.'
@@ -706,9 +720,10 @@ export async function trashEntry(id: string): Promise<boolean> {
     closePagesOf(id)
     setState({ trashCount: result.trashCount })
     pushUndo({ kind: 'trash', id, label: 'Move to Trash' })
-    const what = wasDay ? 'The day’s notes' : 'Entry'
-    toast(`${what} moved to Trash`, { action: { label: 'Undo', run: () => void restoreEntry(id) } })
-    announce(`${what} moved to Trash.`)
+    // One trade, wherever it is seen: it leaves the other calendar too, and that is said.
+    const what = `${wasDay ? 'The day’s notes' : 'Entry'} moved to Trash${inBoth(found.data) ? ', out of both calendars' : ''}`
+    toast(what, { action: { label: 'Undo', run: () => void restoreEntry(id) } })
+    announce(`${what}.`)
     return true
   } catch (error) {
     errorToast(NOT_MOVED, error)
@@ -777,20 +792,30 @@ export function entriesPurged(ids: string[] | 'all'): void {
   }))
 }
 
-/** The calendars of these entries and day pages, Eval first; the box's draft is in none. */
-function booksOf(ids: readonly string[]): Book[] {
-  const found = new Set<Book>()
-  for (const id of ids) {
+/** The calendars these entries and day pages are seen in: the one showing for a trade that stands in both. The box's draft is in none. */
+const booksOf = (ids: readonly string[]): Book[] =>
+  ids.flatMap((id) => {
     const entry = entryById(id)
-    if (entry && !entry.data.draft) found.add(bookOf(entry.data))
-  }
-  return BOOKS.filter((book) => found.has(book))
+    return entry && !entry.data.draft ? [shownIn(entry.data, showingBook())] : []
+  })
+
+/**
+ * Where a change of one entry is seen: the calendar showing when it looks another there now, else the
+ * other one it is in, else the one it left. The accounts of the other calendar, and the file's own
+ * list of them, are not seen in this one.
+ */
+function booksChanged(was: EntryData, now: EntryData): readonly Book[] {
+  if (now.draft) return []
+  const look = (data: EntryData, book: Book): string => (standsIn(data, book) ? stable({ ...seenIn(data, book), imported: null }) : '')
+  const changed = BOOKS.filter((book) => look(was, book) !== look(now, book))
+  const here = changed.filter((book) => standsIn(now, book))
+  return here.includes(showingBook()) ? [showingBook()] : here.length > 0 ? here : changed
 }
 
 /** What was taken back is in the calendar he is not looking at, all of it or a part: a toast says so. In the one showing, he sees it. */
-function sayWhereUndone(label: string, books: readonly Book[]): void {
-  if (books.every((book) => book === showingBook())) return
-  toast(`${label} undone, in ${books.map((book) => BOOK_NAME[book]).join(' and ')}`)
+function sayWhereUndone(label: string, found: readonly Book[]): void {
+  if (found.every((book) => book === showingBook())) return
+  toast(`${label} undone, in ${calendarNames(found)}`)
 }
 
 /**
@@ -810,20 +835,29 @@ export async function undoJournal(options: { quiet?: boolean } = {}): Promise<vo
     return
   }
   if (step.kind === 'batch') {
-    // Before it is taken back: what it made is gone after.
-    const books = booksOf([...step.made, ...step.changed.map((change) => change.id)])
+    // What it made is gone after it is taken back, so where that was is read before.
+    const books = booksOf(step.made)
+    const were = step.changed.map(({ id }) => ({ id, data: entryById(id)?.data }))
     await undoBatch(step)
     // The journal's clock is both calendars': there is no "where" to say.
-    if (!step.clock) say(books)
+    if (step.clock) return
+    say([
+      ...books,
+      ...were.flatMap(({ id, data }) => {
+        const now = entryById(id)?.data
+        return data && now ? booksChanged(data, now) : []
+      })
+    ])
     return
   }
-  if (!entryById(step.id)) return
+  const was = entryById(step.id)?.data
+  if (!was) return
   // The whole earlier record, its calendar included (a move is taken back by this too).
   const written = updateEntry(step.id, () => step.before, { rebook: true })
   closeIfElsewhere(step.id)
   if (!(await written)) return
   announce(`${step.label} undone.`)
-  say(booksOf([step.id]))
+  say(booksChanged(was, step.before))
 }
 
 /**
@@ -834,7 +868,7 @@ export async function undoJournal(options: { quiet?: boolean } = {}): Promise<vo
  * ids (in the order given) and whether every write went through; a write that failed is rolled
  * back and said by its own toast, as for a single entry. What it makes, and the days' records it
  * changes, are in `book`: the calendar showing when the step starts, unless named. What it
- * changes by id keeps its own calendar.
+ * changes by id keeps its own calendar, and is given as `book` sees it (`updateEntry`).
  */
 export async function applyBatch(
   batch: {
@@ -848,6 +882,8 @@ export async function applyBatch(
     back?: ReadonlyArray<{ id: string; recipe: (data: EntryData) => EntryData }>
     /** The calendar what it makes goes to; the one showing when it starts, when not given. */
     book?: Book
+    /** The trades it makes and changes say themselves in which calendars they stand, account by account, and each recipe gets the whole trade (an import). */
+    rebook?: boolean
   },
   undoLabel: string
 ): Promise<{ ok: boolean; made: string[] }> {
@@ -897,18 +933,19 @@ export async function applyBatch(
     const found = entryById(id)
     if (!found) return
     const entry = found.data.kind === 'day' ? absorbDayExtras(found) : found
-    const next = sameKind(entry.data, recipe(entry.data))
+    const next = made(entry.data, recipe, batch.rebook === true ? null : book)
     if (next === entry.data) return
     const record: { id: string; before: EntryData; after?: EntryData } = { id, before: entry.data, after: next }
     changed.push(record)
     // What the step left is the entry as stored (the store takes the stored copy once written).
     waits.push(
-      updateEntry(id, () => next).then((ok) => {
+      updateEntry(id, () => next, { rebook: true }).then((ok) => {
         const now = entryById(id)?.data
         if (ok && now) record.after = now
         return ok
       })
     )
+    closeIfElsewhere(id)
   }
   for (const item of batch.update ?? []) change(item.id, item.recipe)
   for (const item of batch.back ?? []) if (back.includes(item.id)) change(item.id, item.recipe)
@@ -928,16 +965,16 @@ export async function applyBatch(
     waits.push(whenSaved(entry.id))
   }
   // A day's record among `create` goes through the same door (one record a day in each calendar).
-  const made: string[] = []
+  const fresh: string[] = []
   for (const data of batch.create ?? []) {
     const held = data.kind === 'day' ? getTrades().days[daySlot(book, data.day)] : undefined
     if (held) change(held.id, (mine) => mergeDayData(mine, data) ?? mine)
-    else made.push(createEntry(data, { book }).id)
+    else fresh.push(createEntry(data, { book, rebook: batch.rebook }).id)
   }
-  for (const id of made) waits.push(whenSaved(id))
-  if (made.length > 0 || changed.length > 0 || trashed.length > 0 || back.length > 0) pushUndo({ kind: 'batch', label: undoLabel, made, changed, ...(trashed.length > 0 ? { trashed } : {}), ...(back.length > 0 ? { back } : {}) })
+  for (const id of fresh) waits.push(whenSaved(id))
+  if (fresh.length > 0 || changed.length > 0 || trashed.length > 0 || back.length > 0) pushUndo({ kind: 'batch', label: undoLabel, made: fresh, changed, ...(trashed.length > 0 ? { trashed } : {}), ...(back.length > 0 ? { back } : {}) })
   const results = await Promise.all(waits)
-  return { ok: !missed && !results.includes(false), made }
+  return { ok: !missed && !results.includes(false), made: fresh }
 }
 
 /** The trades from a file that are in the Trash, for the import (one he threw away is not offered as new). None when they cannot be read. */
@@ -966,10 +1003,11 @@ function stable(value: unknown): string {
 /**
  * An entry as it was before a step, keeping every part he changed since (a step taken back out
  * of order, by its own Undo: the star, the name or the words he gave a trade after his write-up
- * was placed stay his). Without `after` (an older step) it is simply `before`.
+ * was placed stay his). Without `after` (the clock's step) it is simply `before`, in the calendar
+ * it is in now. Its accounts and their calendars go together when the trade stood in both.
  */
 function takenBack(now: EntryData, before: EntryData, after: EntryData | undefined): EntryData {
-  if (!after) return before
+  if (!after) return inCalendarsOf(before, now)
   const out: Record<string, unknown> = { ...now }
   const was = before as unknown as Record<string, unknown>
   const left = after as unknown as Record<string, unknown>
@@ -979,7 +1017,10 @@ function takenBack(now: EntryData, before: EntryData, after: EntryData | undefin
     if (key in was) out[key] = was[key]
     else delete out[key]
   }
-  return out as unknown as EntryData
+  const back = out as unknown as EntryData
+  // The accounts he changed since are kept: so is where each of them is, which the trade's own key says for some of them.
+  if (stable(now.legs) !== stable(after.legs) && [now, before, after].some((data) => data.legs.some((leg) => leg.book === 'funded'))) return withBook(back, bookOf(now))
+  return withPartBooks(back, (leg) => legBook(leg, back))
 }
 
 async function undoBatch(step: Extract<JournalUndo, { kind: 'batch' }>): Promise<void> {
@@ -995,9 +1036,14 @@ async function undoBatch(step: Extract<JournalUndo, { kind: 'batch' }>): Promise
       }
     })
   }
-  // One that was in the Trash before the step is again as it was there, the calendar it was in included.
   const back = new Set(step.back ?? [])
-  for (const change of step.changed) if (entryById(change.id)) await updateEntry(change.id, (now) => takenBack(now, change.before, change.after), { rebook: back.has(change.id) })
+  // Each as it was, the calendars its accounts were in included.
+  for (const change of step.changed) {
+    if (!entryById(change.id)) continue
+    const written = updateEntry(change.id, (now) => takenBack(now, change.before, change.after), { rebook: true })
+    closeIfElsewhere(change.id)
+    await written
+  }
   let trashCount: number | null = null
   for (const id of [...step.made, ...back]) {
     const entry = entryById(id)
@@ -1146,7 +1192,7 @@ export async function switchClock(zone: string): Promise<boolean> {
     const next = reclocked(entry.data, from, zone)
     if (next === entry.data) continue
     changed.push({ id: entry.id, before: entry.data })
-    waits.push(updateEntry(entry.id, () => next))
+    waits.push(updateEntry(entry.id, () => next, { rebook: true }))
   }
   waits.push(saveConfig((config) => ({ ...config, profile: { ...config.profile, timeZone: zone, clockChecked: true }, windows: shiftWindows(config.windows, from, zone, at) })))
   pushUndo({ kind: 'batch', label: 'Change the clock', made: [], changed, clock: { from, to: zone, at, wasChecked: state.config.profile.clockChecked } })
@@ -1231,14 +1277,14 @@ export const toggleBook = (): void => flipBook()
  * A trade or run into the other calendar (the trade page's "Move to Funded"): one undo step
  * (Ctrl+Z, or the toast's Undo). Its words, pictures, marks and links go with it; its day's own
  * page stays where it is. When it leaves the calendar showing, its page closes onto that calendar.
- * False for the draft, a day's page, or an entry that is not here.
+ * False for the draft, a day's page, an entry that is not here, or a trade that stands in both.
  */
 export async function moveEntry(id: string): Promise<boolean> {
   const entry = getTrades().entries[id]
-  if (!entry) return false
-  const to = otherBook(bookOf(entry.data))
+  if (!entry || inBoth(entry.data)) return false
+  const to = otherBook(calendarsOf(entry.data)[0]!)
   const label = `Move to ${BOOK_NAME[to]}`
-  const written = updateEntry(id, (data) => withBook(data, to), { undoLabel: label, rebook: true })
+  const written = updateEntry(id, (data) => movedTo(data, to), { undoLabel: label, rebook: true })
   closeIfElsewhere(id)
   // Rolled back with updateEntry's own toast.
   if (!(await written)) return false
@@ -1261,9 +1307,9 @@ export async function undoMove(id: string, label: string): Promise<boolean> {
   }
   const step = undo[at]
   if (!step || step.kind !== 'data' || !entryById(id)) return false
-  const from = bookOf(step.before)
-  setTrades({ undo: undo.flatMap((other, index) => (index === at ? [] : index > at && other.kind === 'data' && other.id === id ? [{ ...other, before: withBook(other.before, from) }] : [other])) })
-  const written = updateEntry(id, (data) => withBook(data, from), { rebook: true })
+  const was = step.before
+  setTrades({ undo: undo.flatMap((other, index) => (index === at ? [] : index > at && other.kind === 'data' && other.id === id ? [{ ...other, before: inCalendarsOf(other.before, was) }] : [other])) })
+  const written = updateEntry(id, (data) => inCalendarsOf(data, was), { rebook: true })
   closeIfElsewhere(id)
   if (!(await written)) return false
   announce(`${label} undone.`)
@@ -1335,13 +1381,13 @@ function pushPage(page: TradesPage, replace = false): void {
 /**
  * Open an entry's page. `replace` swaps the page showing for it (← → on the entry page) instead of
  * stacking. A trade of the other calendar flips the switch first (Q, Find, a look-alike lead
- * anywhere): an entry's page is only ever open over the calendar it is in, and Back leads to the
- * pages he came from.
+ * anywhere): an entry's page is only ever open over a calendar it stands in, and Back leads to the
+ * pages he came from. One that stands in both opens where he is.
  */
 export function openEntry(entryId: string, options: { replace?: boolean } = {}): void {
   if (!entryById(entryId)) return
   const trade = getTrades().entries[entryId]
-  if (trade && bookOf(trade.data) !== showingBook()) flipToOpen(bookOf(trade.data))
+  if (trade && !standsIn(trade.data, showingBook())) flipToOpen(calendarsOf(trade.data)[0]!)
   const top = topPage()
   if (top?.kind === 'entry' && top.entryId === entryId) return
   pushPage({ kind: 'entry', entryId }, options.replace === true && top?.kind === 'entry')
@@ -1388,11 +1434,11 @@ export function backPage(): void {
   setTrades((s) => (s.pages.length === 0 ? s : { pages: s.pages.slice(0, -1) }))
 }
 
-/** The pages of a way back that can still be shown: not one of an entry that is gone since, or in the other calendar now. */
+/** The pages of a way back that can still be shown: not one of an entry that is gone since, or only in the other calendar now. */
 function stillOpen(way: WayBack, state: TradesState): TradesPage[] {
   const here = (id: string): boolean => {
     const entry = state.entries[id]
-    return entry !== undefined && bookOf(entry.data) === way.book
+    return entry !== undefined && standsIn(entry.data, way.book)
   }
   return way.pages.filter((page) => (page.kind === 'entry' ? here(page.entryId) : page.kind === 'compare' ? here(page.pinnedId) : true))
 }
@@ -1643,10 +1689,15 @@ export function attachSnapshot(meta: ShotMeta): boolean {
 
 // ---------------------------------------------------------------- export
 
-/** Write these entries (in this order) as CSV through the save dialog. `both`: they are both calendars' (More › Export CSV), and the toast says so. */
-export async function exportCsv(ids: readonly string[], options: { both?: boolean } = {}): Promise<void> {
-  const { entries, config } = getTrades()
-  const list = ids.map((id) => entries[id]).filter((entry): entry is Entry => entry !== undefined && isLive(entry))
+/**
+ * Write these entries (in this order) as CSV through the save dialog, each as its calendar sees it.
+ * `both`: they are both calendars' (More › Export CSV), and the toast says so; a trade that stands in
+ * both comes once for each, with that calendar's accounts, and counts as one.
+ */
+export async function exportCsv(entries: readonly Entry[], options: { both?: boolean } = {}): Promise<void> {
+  const { config } = getTrades()
+  const list = entries.filter(isLive)
+  const count = new Set(list.map((entry) => entry.id)).size
   if (list.length === 0) {
     toast('There is nothing to export here yet.', { duration: 4000 })
     return
@@ -1655,7 +1706,7 @@ export async function exportCsv(ids: readonly string[], options: { both?: boolea
     const today = tradingDayAt(appNow(), config.profile.timeZone)
     const result = await api.exportJournalCsv(entriesToCsv(list, config), `trades-${today}.csv`)
     if ('canceled' in result) return
-    toast(`Exported ${list.length} ${list.length === 1 ? 'entry' : 'entries'}${options.both ? ' from both calendars' : ''}`, { duration: 5000 })
+    toast(`Exported ${count} ${count === 1 ? 'entry' : 'entries'}${options.both ? ' from both calendars' : ''}`, { duration: 5000 })
     announce('Export finished.')
   } catch (error) {
     errorToast('The export could not be written.', error)

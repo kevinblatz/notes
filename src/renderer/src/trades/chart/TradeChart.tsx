@@ -14,8 +14,8 @@
 import '../../styles/trades-chart.css'
 import { useEffect, useMemo, useState } from 'react'
 import type { Entry, Shot } from '@shared/trades/types'
-import { useEntry, useQueryContext, useTradeNumber, useUnit } from '../select'
-import { entryById, useTrades, type TradesState } from '../store'
+import { entrySeen, useEntry, useQueryContext, useTradeNumber, useUnit } from '../select'
+import { useTrades, type TradesState } from '../store'
 import { dayChartRecordFor } from './dayRecord'
 import { Drawing, type DrawnTrade } from './Drawing'
 import { markOf, textsOf } from './marks'
@@ -71,14 +71,14 @@ function chartOfEntry(entry: Entry | null, state: TradesState): { shot: ChartSho
 }
 
 /** The day page this entry's chart is read from (dayRecord.ts): the same answer for the drawing and for the pictures that stand in. */
-export const useDayChartRecord = (entryId: string): Entry | null => useTrades((state) => dayChartRecordFor(entryById(entryId, state), state))
+export const useDayChartRecord = (entryId: string): Entry | null => useTrades((state) => dayChartRecordFor(entrySeen(entryId, state), state))
 
 /** `useHasEntryChart` for one of many, outside a hook. */
 export const hasEntryChart = (entry: Entry, state: TradesState): boolean => chartOfEntry(entry, state) !== null
 
 /** Whether EntryChart would draw something for this entry (so a page can lay itself out before it does). */
 export function useHasEntryChart(entryId: string): boolean {
-  return useTrades((state) => chartOfEntry(entryById(entryId, state), state) !== null)
+  return useTrades((state) => chartOfEntry(entrySeen(entryId, state), state) !== null)
 }
 
 export function EntryChart({ entryId, view, onOpen, aspect = DEFAULT_ASPECT, className, testId }: EntryChartProps) {

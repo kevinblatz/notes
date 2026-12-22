@@ -38,7 +38,7 @@ export function ComparePage({ pinnedId, otherIds }: ComparePageProps) {
   const others = useMemo(() => otherIds.filter((id) => id !== pinnedId && entries[id]), [otherIds, pinnedId, entries])
   const [at, setAt] = useState(0)
   const index = Math.max(0, Math.min(at, others.length - 1))
-  const other: Entry | null = entries[others[index] ?? ''] ?? null
+  const other = useEntry(others[index] ?? '')
   const gone = pinned === null || other === null
 
   // Moved to Trash elsewhere, or gone with an import: the page closes without a word.

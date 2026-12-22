@@ -361,11 +361,13 @@ function leg(value: unknown): Leg | null {
       netFrom: netCents === null ? null : oneOf(l.netFrom, ['typed', 'split', 'file'] as const),
       feesCents,
       ...(feesFrom ? { feesFrom } : {}),
-      ...(sides !== null ? { sides } : {})
+      ...(sides !== null ? { sides } : {}),
+      // Only Funded is written, as on the entry: a leg of before has no such key at all.
+      ...(l.book === 'funded' ? { book: 'funded' as const } : {})
     },
     l.origin
   )
-  return withUnknown(clean, l, ['feesFrom', 'sides', 'origin'])
+  return withUnknown(clean, l, ['feesFrom', 'sides', 'book', 'origin'])
 }
 
 const pixels = (value: unknown): number | null => int(value, 1, 99_999)

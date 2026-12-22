@@ -12,7 +12,8 @@
  *   a counted leg       "3 evals, not named", with Name them
  *
  * A line at the bottom always says what the legs add up to. Every change is one undo step,
- * made with `setByHand` through `updateEntry`; the arithmetic is legs/model.ts.
+ * made with `setByHand` through `updateEntry`; the arithmetic is legs/model.ts. On a trade in both
+ * calendars (Eval | Funded) all of it is about the accounts of the calendar showing.
  */
 import '../../styles/trades-entry.css'
 import { ChevronDown, Minus, Plus } from 'lucide-react'
@@ -20,20 +21,21 @@ import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { legAccounts, legContracts } from '@shared/trades/math'
 import { setByHand } from '@shared/trades/reader/apply'
 import { bookOf } from '@shared/trades/book'
-import { ACCOUNT_KINDS, type Account, type AccountKind, type EntryData, type Leg } from '@shared/trades/types'
+import { ACCOUNT_KINDS, type Account, type AccountKind, type EntryData, type JournalConfig, type Leg } from '@shared/trades/types'
 import { IconButton, MenuList, Popover } from '../../components/ui'
 import { useEscape } from '../../lib/escape'
 import { newId } from '../../lib/ids'
 import { updateEntry } from '../actions'
 import { kindWord, money } from '../format'
 import { useBookEntries, useConfig, useEntry, useUnit } from '../select'
-import { getTrades } from '../store'
+import { entryById, getTrades, useTrades } from '../store'
 import { MoneyField, WholeField } from '../ui/fields'
 import {
   accountRows,
   commonContracts,
   commonFees,
   commonStatus,
+  configHere,
   defaultNames,
   feesField,
   groupState,
@@ -74,9 +76,14 @@ function changeLegs(entryId: string, legsOf: (data: EntryData) => Leg[], label: 
   void updateEntry(entryId, (data) => setByHand(data, 'legs', legsOf(data), getTrades().config), { undoLabel: label, hold: true })
 }
 
+/** The journal's setup as it is now, for a change to `now` (the trade as the calendar showing sees it). */
+const setupFor = (entryId: string, now: EntryData): JournalConfig => configHere(getTrades().config, entryById(entryId)?.data ?? now, now)
+
 export function LegsEditor({ entryId }: LegsEditorProps) {
   const entry = useEntry(entryId)
-  const config = useConfig()
+  const whole = useTrades((state) => entryById(entryId, state))
+  const journal = useConfig()
+  const config = useMemo(() => (whole && entry ? configHere(journal, whole.data, entry.data) : journal), [journal, whole, entry])
   const unit = useUnit()
   // "Same as last time": the last trade with accounts in this trade's own calendar.
   const entries = useBookEntries(entry ? bookOf(entry.data) : undefined)
@@ -111,7 +118,7 @@ export function LegsEditor({ entryId }: LegsEditorProps) {
               data-testid="legs-same"
               aria-pressed={sameNow}
               disabled={sameNow}
-              onClick={() => changeLegs(entryId, () => sameAsLast(last!.data, getTrades().config, newId) ?? [], 'Same as last time')}
+              onClick={() => changeLegs(entryId, (now) => sameAsLast(last!.data, setupFor(entryId, now), newId) ?? [], 'Same as last time')}
             >
               Same as last time
             </button>
@@ -127,7 +134,7 @@ export function LegsEditor({ entryId }: LegsEditorProps) {
                 data-testid="legs-group"
                 data-group={group.id}
                 title={state === 'all' ? `Take ${group.name} off` : `Put ${group.name} on, with its sizes`}
-                onClick={() => changeLegs(entryId, (now) => toggleGroup(now, group, getTrades().config, newId), state === 'all' ? `Take ${group.name} off` : `Put ${group.name} on`)}
+                onClick={() => changeLegs(entryId, (now) => toggleGroup(now, group, setupFor(entryId, now), newId), state === 'all' ? `Take ${group.name} off` : `Put ${group.name} on`)}
               >
                 {group.name}
               </button>

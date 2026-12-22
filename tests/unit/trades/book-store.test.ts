@@ -9,9 +9,10 @@ import { withBook } from '@shared/trades/book'
 import { sanitizeEntryData } from '@shared/trades/sanitize'
 import type { Book, Entry, EntryData, Filter, JournalConfig, SortKey } from '@shared/trades/types'
 import type { TnApi } from '../../../src/preload/api'
-import { allEntries, bookEntries, bothCalendarsUnderLens, dayRecordOf, dayTradesOf, lastEntryWithLegs, lensEntries, lensSummary, logRows, lookAlikesOf, queryContextOf, scopeEntries, showingBook, soleBookOfDay, tradeNumberOf } from '../../../src/renderer/src/trades/select'
+import { allEntries, bookEntries, bothCalendarsUnderLens, dayRecordOf, dayTradesOf, entrySeen, lastEntryWithLegs, lensEntries, lensSummary, logRows, lookAlikesOf, queryContextOf, scopeEntries, showingBook, soleBookOfDay, tradeNumberOf } from '../../../src/renderer/src/trades/select'
 import { clearTrades, getTrades, setTrades, splitDayRecords, type TradesState } from '../../../src/renderer/src/trades/store'
 import { TODAY, entry, journal, money, trade } from './fixtures'
+import { leg } from './harness'
 
 const NOW = Date.UTC(2026, 10, 28, 1, 0)
 const D = TODAY
@@ -47,7 +48,7 @@ interface Actions {
   updateEntry: (id: string, recipe: Recipe, options?: { undoLabel?: string; joinUndo?: boolean; rebook?: boolean }) => Promise<boolean>
   updateDay: (day: string, recipe: Recipe, options?: { undoLabel?: string; joinUndo?: boolean; book?: Book }) => Promise<boolean>
   applyBatch: (
-    batch: { create?: readonly EntryData[]; update?: ReadonlyArray<{ id: string; recipe: Recipe }>; days?: ReadonlyArray<{ day: string; recipe: Recipe }>; trash?: readonly string[]; book?: Book },
+    batch: { create?: readonly EntryData[]; update?: ReadonlyArray<{ id: string; recipe: Recipe }>; days?: ReadonlyArray<{ day: string; recipe: Recipe }>; trash?: readonly string[]; book?: Book; rebook?: boolean },
     undoLabel: string
   ) => Promise<{ ok: boolean; made: string[] }>
   updateDraft: (recipe: Recipe) => Promise<boolean>
@@ -67,6 +68,7 @@ interface Actions {
   whenSaved: (id: string) => Promise<boolean>
   resetJournal: () => Promise<void>
   newDayData: (day: string, book?: Book) => EntryData
+  exportCsv: (entries: readonly Entry[], options?: { both?: boolean }) => Promise<void>
 }
 /** The day's write-up (trades/day/writeUp.ts), the same way. */
 interface WriteUp {
@@ -79,7 +81,7 @@ const actions = await vi.importActual<Actions>('../../../src/renderer/src/trades
 const writeUp = await vi.importActual<WriteUp>('../../../src/renderer/src/trades/day/writeUp')
 const { api } = await vi.importMock<{ api: { [K in keyof TnApi]: ReturnType<typeof vi.fn> } }>('../../../src/renderer/src/lib/api')
 const { announce, toast } = await vi.importMock<{ announce: ReturnType<typeof vi.fn>; toast: ReturnType<typeof vi.fn> }>('../../../src/renderer/src/state/actions')
-const { createEntry, updateEntry, updateDay, applyBatch, updateDraft, submitDraft, moveEntry, undoJournal, undoEntryStep, flipBook, openEntry, openDay, toggleStar, whenSaved, resetJournal, newDayData, trashEntry, backPage, closePages, openCompare } = actions
+const { createEntry, updateEntry, updateDay, applyBatch, updateDraft, submitDraft, moveEntry, undoJournal, undoEntryStep, flipBook, openEntry, openDay, toggleStar, whenSaved, resetJournal, newDayData, trashEntry, backPage, closePages, openCompare, exportCsv } = actions
 
 /** Local storage for the day box's drafts, kept in memory. */
 const stored = new Map<string, string>()
@@ -347,6 +349,133 @@ describe('an entry keeps its calendar', () => {
     await undoJournal()
     expect(getTrades().entries['eval-1']!.data.book).toBeUndefined()
     expect(getTrades().entries['eval-1']!.data.starredAt ?? null).toBeNull()
+  })
+})
+
+// ---------------------------------------------------------------- a trade in both
+
+describe('a trade with accounts in both calendars', () => {
+  /** Two evaluations and the funded account on one trade a file brought. */
+  const parts = [leg('l1', 'acct-eval-1', { netCents: 30000 }), leg('l2', 'acct-eval-2', { netCents: 29500 }), { ...leg('l3', 'acct-pa-1', { netCents: 10000, contracts: 1 }), book: 'funded' as const }]
+  const both = (id = 'both-1', patch: Partial<EntryData> = {}): Entry => trade(id, null, null, { contracts: 3, rawText: 'long off the sweep', legs: parts, ...patch })
+  const stored = (id = 'both-1'): EntryData => getTrades().entries[id]!.data
+  const amounts = (data: EntryData): Array<[string, number | null, string | undefined]> => data.legs.map((one) => [one.id, one.netCents, one.book])
+  const THREE = [['l1', 30000, undefined], ['l2', 29500, undefined], ['l3', 10000, 'funded']]
+
+  it('is in both lists, each with its own accounts and its own size, and one entry with one set of words', () => {
+    seed({ entries: [both()] })
+    const seen = (): [string, string[], number | null] => {
+      const [only, ...more] = bookEntries()
+      expect(more).toEqual([])
+      expect(entrySeen('both-1')).toBe(only)
+      return [only!.data.rawText, only!.data.legs.map((one) => one.id), only!.data.contracts]
+    }
+    expect(seen()).toEqual(['long off the sweep', ['l1', 'l2'], 3])
+    expect(lensSummary().net).toBe(59500)
+    openEntry('both-1')
+    expect([showingBook(), getTrades().pages]).toEqual(['eval', [{ kind: 'entry', entryId: 'both-1' }]])
+    flipBook('funded')
+    expect(seen()).toEqual(['long off the sweep', ['l3'], 1])
+    expect(lensSummary().net).toBe(10000)
+    // Opened where he is: no calendar is changed for it.
+    openEntry('both-1')
+    expect([showingBook(), getTrades().pages]).toEqual(['funded', [{ kind: 'entry', entryId: 'both-1' }]])
+    expect([dayTradesOf(D).length, tradeNumberOf('both-1'), soleBookOfDay(D)]).toEqual([1, 1, undefined])
+  })
+
+  it('what he changes in one calendar is the trade’s words and that calendar’s accounts; Ctrl+Z takes it back, and says where when it is not in front of him', async () => {
+    seed({ entries: [both()], showing: 'funded' })
+    const given: string[][] = []
+    await updateEntry('both-1', (data) => {
+      given.push(data.legs.map((one) => one.id))
+      return { ...data, rawText: 'long, calm', setup: 'judas', legs: data.legs.map((one) => ({ ...one, netCents: 9000 })) }
+    }, { undoLabel: 'Edit' })
+    expect(given).toEqual([['l3']])
+    expect([stored().rawText, stored().setup, stored().contracts, amounts(stored())]).toEqual(['long, calm', 'judas', 3, [['l1', 30000, undefined], ['l2', 29500, undefined], ['l3', 9000, 'funded']]])
+    // Written whole: nothing of the other calendar is left out of what is saved.
+    expect(amounts(lastSent(api.saveEntry))).toEqual(amounts(stored()))
+    await undoJournal()
+    expect([stored().rawText, stored().setup, amounts(stored())]).toEqual(['long off the sweep', null, THREE])
+    expect(toast).not.toHaveBeenCalled()
+
+    // The funded amount alone, taken back from Eval: nothing in front of him changed.
+    await updateEntry('both-1', (data) => ({ ...data, legs: data.legs.map((one) => ({ ...one, netCents: 9000 })) }), { undoLabel: 'Edit accounts' })
+    flipBook('eval')
+    await undoJournal()
+    expect(amounts(stored())).toEqual(THREE)
+    expect(toast.mock.calls).toEqual([['Edit accounts undone, in Funded']])
+    // Its words are seen in both: nothing to say.
+    toast.mockClear()
+    await updateEntry('both-1', (data) => ({ ...data, rawText: 'more' }), { undoLabel: 'Edit' })
+    flipBook('funded')
+    await undoJournal()
+    expect([stored().rawText, toast.mock.calls]).toEqual(['long off the sweep', []])
+  })
+
+  it('a step over several entries changes them as its calendar sees them; an import is given the whole trade, and its Undo leaves the rest of what he did since', async () => {
+    seed({ entries: [both(), both('both-2', { entryMin: 700 })] })
+    await applyBatch({ update: [{ id: 'both-1', recipe: (data) => ({ ...data, legs: data.legs.map((one) => ({ ...one, netCents: 1 })) }) }], book: 'funded' }, 'A batch')
+    expect(amounts(stored())).toEqual([['l1', 30000, undefined], ['l2', 29500, undefined], ['l3', 1, 'funded']])
+    await undoJournal()
+    expect(amounts(stored())).toEqual(THREE)
+    expect(toast).toHaveBeenLastCalledWith('A batch undone, in Funded')
+
+    // An import: the funded account comes to a trade that was Eval's alone.
+    seed({ entries: [both('both-1', { legs: parts.slice(0, 2) })] })
+    toast.mockClear()
+    await applyBatch({ update: [{ id: 'both-1', recipe: (data) => ({ ...data, legs: [...data.legs, parts[2]!] }) }], rebook: true }, 'Import 1 trade for Fri Nov 27')
+    expect(amounts(stored())).toEqual(THREE)
+    expect(bookEntries(getTrades(), 'funded')).toHaveLength(1)
+    await updateEntry('both-1', (data) => ({ ...data, rawText: 'long off the sweep, held it' }))
+    // Its page is open in Funded; the import taken back, the trade is not there any more.
+    openEntry('both-1')
+    flipBook('funded')
+    openEntry('both-1')
+    await undoJournal()
+    expect([amounts(stored()), stored().rawText, stored().book]).toEqual([THREE.slice(0, 2), 'long off the sweep, held it', undefined])
+    expect([showingBook(), getTrades().pages]).toEqual(['funded', []])
+    expect(bookEntries()).toEqual([])
+    flipBook('eval')
+    // The same with Eval showing says that it was Funded that changed.
+    await applyBatch({ update: [{ id: 'both-1', recipe: (data) => ({ ...data, legs: [...data.legs, parts[2]!] }) }], rebook: true }, 'Import 1 trade for Fri Nov 27')
+    toast.mockClear()
+    await undoJournal()
+    expect(toast.mock.calls).toEqual([['Import 1 trade for Fri Nov 27 undone, in Funded']])
+  })
+
+  it('an import taken back after he changed an account of it: his change stays, and where each account is', async () => {
+    seed({ entries: [both('both-1', { legs: parts.slice(0, 2) })] })
+    await applyBatch({ update: [{ id: 'both-1', recipe: (data) => ({ ...data, legs: [...data.legs, parts[2]!] }) }], rebook: true }, 'Import 1 trade for Fri Nov 27')
+    await updateEntry('both-1', (data) => ({ ...data, legs: data.legs.map((one) => (one.id === 'l1' ? { ...one, netCents: 5 } : one)) }))
+    await undoJournal()
+    expect(amounts(stored())).toEqual([['l1', 5, undefined], ['l2', 29500, undefined], ['l3', 10000, 'funded']])
+  })
+
+  it('is one trade in the Trash too, and says so; it is not moved from one calendar to the other', async () => {
+    const whole = both()
+    seed({ entries: [whole] })
+    expect(await moveEntry('both-1')).toBe(false)
+    expect([api.saveEntry.mock.calls.length, getTrades().undo]).toEqual([0, []])
+    expect(await trashEntry('both-1')).toBe(true)
+    expect(toast).toHaveBeenLastCalledWith('Entry moved to Trash, out of both calendars', expect.anything())
+    expect([bookEntries(getTrades(), 'eval'), bookEntries(getTrades(), 'funded')]).toEqual([[], []])
+    toast.mockClear()
+    api.restoreEntry.mockResolvedValueOnce({ entry: whole, trashCount: 0 })
+    await undoJournal()
+    expect([bookEntries(getTrades(), 'eval').length, bookEntries(getTrades(), 'funded').length, toast.mock.calls]).toEqual([1, 1, []])
+  })
+
+  it('More › Export CSV: a row for each account, in the calendar that account is in, and the trade counted once', async () => {
+    seed({ entries: [both(), trade('eval-1', 100, 5000)] })
+    const lists = bothCalendarsUnderLens()
+    expect(lists.map((item) => [item.id, item.data.legs.length])).toEqual(expect.arrayContaining([['both-1', 2], ['both-1', 1], ['eval-1', 1]]))
+    await exportCsv(lists, { both: true })
+    const [csv] = api.exportJournalCsv.mock.calls.at(-1) as [string]
+    const rows = csv.trim().split('\r\n').map((line) => line.split(','))
+    const [head, ...lines] = rows as [string[], ...string[][]]
+    const column = (name: string): number => head.indexOf(name)
+    expect(lines.map((line) => [line[column('calendar')], line[column('account')], line[column('net')]]).sort()).toEqual([['Eval', 'Eval 1', '300.00'], ['Eval', 'Eval 2', '295.00'], ['Eval', 'not named', '50.00'], ['Funded', 'PA 1', '100.00']])
+    expect(toast).toHaveBeenLastCalledWith('Exported 2 entries from both calendars', expect.anything())
   })
 })
 

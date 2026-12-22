@@ -13,7 +13,7 @@ import { searchEntries, type EntrySearchResult } from '@shared/trades/query'
 import type { Segment } from '@shared/search'
 import { closePanel, switchTab } from '../../state/actions'
 import { ensureJournalLoaded, openEntry } from '../actions'
-import { useAllEntries, useQueryContext } from '../select'
+import { useAllEntries, useEntry, useQueryContext } from '../select'
 import { useTrades } from '../store'
 import { Mark, markName } from '../ui/Mark'
 
@@ -37,7 +37,7 @@ async function openFound(id: string): Promise<void> {
 
 function ResultRow({ result, active, optionId, onHover }: { result: EntrySearchResult; active: boolean; optionId: string; onHover: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
-  const entry = useTrades((s) => s.entries[result.id])
+  const entry = useEntry(result.id)
   const config = useTrades((s) => s.config)
   useEffect(() => {
     if (active) ref.current?.scrollIntoView({ block: 'nearest' })
