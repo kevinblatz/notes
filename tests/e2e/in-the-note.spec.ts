@@ -125,6 +125,12 @@ test('tags: typing narrows the known ones, Enter takes the first, and Ctrl+Z put
   await expect(suggestions).toHaveCount(0)
   await page.keyboard.press('Enter')
   await expect(chips(page)).toHaveText(['Journal', 'patience'])
+  // Taken back from the field itself, which is still open; typed again.
+  await page.keyboard.press('Control+z')
+  await expect(chips(page)).toHaveText(['Journal'])
+  await page.keyboard.type('patience')
+  await page.keyboard.press('Enter')
+  await expect(chips(page)).toHaveText(['Journal', 'patience'])
   await page.keyboard.press('Enter')
 
   // The last change comes back with Ctrl+Z, once; the words only after that.

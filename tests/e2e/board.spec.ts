@@ -449,10 +449,11 @@ test('a 40-line note is cut on its card with a fade and whole when opened; a not
     expect(fits.seen.length, text).toBe(fits.blocks)
   }
 
-  // Finding the long note marks its card on the board, cut as it is.
+  // Finding a line the card shows marks the card on the board, cut as it is. (One under the cut
+  // opens the note at that line: on-the-board.spec.ts.)
   await page.getByTestId('board-scroll').evaluate((element) => (element.scrollTop = 0))
   await page.keyboard.press('Control+k')
-  await page.keyboard.type('review line 37')
+  await page.keyboard.type('review line 03')
   await expect(page.getByTestId('palette').locator('.result')).toHaveCount(1)
   await expect(page.getByTestId('palette').locator('.result mark').first()).toBeVisible()
   await page.keyboard.press('Enter')

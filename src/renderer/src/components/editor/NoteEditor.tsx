@@ -500,7 +500,11 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
   const undoTags = useRef<() => boolean>(() => false)
   undoTags.current = () => {
     const before = tagsBefore.current
-    if (hiddenNow.current || before === null || overlayDepth() > 1 || document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement) return false
+    if (hiddenNow.current || before === null) return false
+    // In a box Ctrl+Z is the box's own; the tag field with nothing in it has nothing of its own to take back.
+    const box = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement ? document.activeElement : null
+    const tagField = box !== null && box.closest('.tag-adder') !== null && box.value === ''
+    if ((box && !tagField) || overlayDepth() > (tagField ? 2 : 1)) return false
     tagsBefore.current = null
     putTags(before)
     return true
