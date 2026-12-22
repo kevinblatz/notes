@@ -13,7 +13,7 @@
  * Units: money in cents, R in hundredths, rates as a fraction from 0 to 1, the profit factor in
  * hundredths (1.85 is 185). Averages are rounded to the whole cent and the whole hundredth.
  */
-import { inNoFigure, isSaidOnly, legAccounts, legNet, inScope, markOf, planOf } from './math'
+import { inNoFigure, isSaidOnly, markOf, planOf } from './math'
 import { TELLS, compareWhen, groupContext, groupEntries, groupKeysOf, isCounted, isLive, labelOf, netOf, tallyOf, togetherIds, togetherKeysOf, togetherLabel, tradeR, tradesIn, type QueryContext, type Tell } from './query'
 import type { AccountKind, Cents, DayKey, Dimension, Entry, Filter, R100 } from './types'
 import { MIN_SAMPLE } from '../sampleSize'
@@ -862,26 +862,16 @@ export interface AccountCard {
   line: EquityPoint[]
 }
 
-export interface KindTotal {
-  kind: AccountKind | 'unknown'
-  /** Entries with a taken leg on an account of this kind, and the trades they are. */
-  entries: number
-  trades: number
-  /** Accounts with a money result, added over the entries. */
-  accountResults: number
-  net: Cents
-}
-
 export interface AccountCards {
   /** In the order of his accounts list, accounts not named yet last. */
   accounts: AccountCard[]
-  /** Evaluation, funded, personal, sim: only the kinds that have entries. */
-  kinds: KindTotal[]
 }
 
-const KIND_ORDER: ReadonlyArray<AccountKind | 'unknown'> = ['evaluation', 'funded', 'personal', 'sim', 'unknown']
-
-/** Per account: net, entries and its line; then the totals by kind of account. All inside the lens's accounts. */
+/**
+ * Per account: net, entries and its line, inside the lens's accounts. Nothing is added up by the kind
+ * an account has today: his evals' money and his funded money are the two calendars, and an account
+ * called funded later has made nothing else while it was an eval.
+ */
 export function accountCards(entries: readonly Entry[], ctx: QueryContext): AccountCards {
   const counted = entries.filter(isCounted)
   const config = ctx.config
@@ -897,25 +887,5 @@ export function accountCards(entries: readonly Entry[], ctx: QueryContext): Acco
       return { key: group.key, label: group.label, kind: account?.kind ?? null, firm: account?.firm ?? '', entries: group.entries.length, trades: g.trades, net: netFigure(g), line: equityOf(g, inGroup, 'money').points }
     })
 
-  const totals = new Map<AccountKind | 'unknown', KindTotal>()
-  for (const entry of counted) {
-    const seen = new Set<AccountKind | 'unknown'>()
-    for (const leg of entry.data.legs) {
-      if (leg.status !== 'taken' || !inScope(leg, ctx.scope, config)) continue
-      const kind = (leg.accountId !== null ? config.accounts.find((item) => item.id === leg.accountId)?.kind : leg.unnamed?.kind) ?? 'unknown'
-      let total = totals.get(kind)
-      if (!total) totals.set(kind, (total = { kind, entries: 0, trades: 0, accountResults: 0, net: 0 }))
-      if (!seen.has(kind)) {
-        seen.add(kind)
-        total.entries++
-        total.trades += tradesIn(entry)
-      }
-      const net = legNet(leg, entry.data, config.profile)
-      if (net) {
-        total.net += net.cents
-        total.accountResults += legAccounts(leg)
-      }
-    }
-  }
-  return { accounts, kinds: KIND_ORDER.flatMap((kind) => totals.get(kind) ?? []) }
+  return { accounts }
 }

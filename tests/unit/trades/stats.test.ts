@@ -482,19 +482,17 @@ describe('accounts', () => {
     expect(cards.accounts[2]!.net.leftOut).toEqual([{ reason: 'no-money', count: 1 }])
   })
 
-  it('totals by kind of account', () => {
-    expect(accountCards(list, contextFor(list, config)).kinds).toEqual([
-      { kind: 'evaluation', entries: 1, trades: 1, accountResults: 4, net: 19000 },
-      { kind: 'funded', entries: 2, trades: 2, accountResults: 2, net: 26000 },
-      { kind: 'personal', entries: 1, trades: 1, accountResults: 0, net: 0 },
-      { kind: 'unknown', entries: 1, trades: 1, accountResults: 1, net: -100 }
-    ])
+  it('adds nothing up by the kind an account has today: an eval called funded later made nothing else', () => {
+    const later = { ...config, accounts: config.accounts.map((account) => (account.id === 'acct-eval-1' ? { ...account, kind: 'funded' as const } : account)) }
+    const [before, after] = [accountCards(list, contextFor(list, config)), accountCards(list, contextFor(list, later))]
+    expect(Object.keys(after)).toEqual(['accounts'])
+    expect(after.accounts.map((card) => ({ ...card, kind: null }))).toEqual(before.accounts.map((card) => ({ ...card, kind: null })))
+    expect(after.accounts[0]).toMatchObject({ key: 'acct-eval-1', kind: 'funded', net: { value: 10000 } })
   })
 
   it('stays inside the lens’s accounts', () => {
     const cards = accountCards(list, contextFor(list, config, { type: 'kind', kind: 'funded' }))
     expect(cards.accounts.map((card) => card.key)).toEqual(['acct-pa-1'])
-    expect(cards.kinds.map((total) => total.kind)).toEqual(['funded'])
   })
 })
 
