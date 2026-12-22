@@ -5,9 +5,10 @@
 import { describe, expect, it } from 'vitest'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { entryFromTrades, tradesOf, type FileFill, type FileOrder } from '@shared/trades/import'
-import { readInto, settleDefaults } from '@shared/trades/reader/apply'
+import { readInto, setByHand, settleDefaults } from '@shared/trades/reader/apply'
 import { readEntry } from '@shared/trades/reader/read'
 import type { Account, EntryData, JournalConfig } from '@shared/trades/types'
+import { setKindByHand, tookIt } from '../../../src/renderer/src/trades/box/reading'
 import { ACCOUNTS, GROUPS } from './corpus'
 import { journalContext, NOW } from './harness'
 
@@ -78,6 +79,34 @@ describe('guard 1: it stays one trade, taken, on its day', () => {
       expect(legsOf(next)).toEqual(legsOf(start))
     })
   }
+})
+
+describe('guard 1, by hand: nobody turns a trade of the file into something else', () => {
+  const config = journal()
+  const start = imported(config)
+
+  it('several trades, not taken, another day, a time window: refused, for him and for Q', () => {
+    expect(setByHand(start, 'kind', 'run', config)).toBe(start)
+    expect(setByHand(start, 'missed', true, config)).toBe(start)
+    expect(setByHand(start, 'day', '2026-11-20', config)).toBe(start)
+    expect(setByHand(start, 'window', { startMin: 510, endMin: 570 }, config)).toBe(start)
+    expect(setKindByHand(start, 'run', config)).toBe(start)
+    expect(setKindByHand(start, 'trade', config)).toBe(start)
+  })
+
+  it('his own things on it are his as ever, and one an older version let go can be put right', () => {
+    expect(setByHand(start, 'stopPrice', 737000, config).stopPrice).toBe(737000)
+    expect(setByHand(start, 'setup', 'silver-bullet', config).setup).toBe('silver-bullet')
+    expect(tookIt({ ...start, missed: true }, config).missed).toBe(false)
+    expect(setKindByHand({ ...start, kind: 'run' }, 'trade', config).kind).toBe('trade')
+  })
+
+  it('a trade he logged himself takes all of them', () => {
+    const his = { ...start, imported: null }
+    expect(setByHand(his, 'kind', 'run', config).kind).toBe('run')
+    expect(setByHand(his, 'missed', true, config).missed).toBe(true)
+    expect(setByHand(his, 'day', '2026-11-20', config).day).toBe('2026-11-20')
+  })
 })
 
 describe('guard 2: its legs are the file’s', () => {

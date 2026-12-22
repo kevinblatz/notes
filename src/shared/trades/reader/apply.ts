@@ -843,15 +843,26 @@ function sameButOrigin(a: object, b: object): boolean {
 }
 
 /**
+ * What nobody sets on a trade from a file, his hand and Q included: it was one trade, it was taken,
+ * and it was on its day. Setting it back (from an entry an older version let go) works.
+ */
+function againstTheFile(data: EntryData, field: HandField, value: unknown): boolean {
+  if (!data.imported) return false
+  return field === 'day' || field === 'window' || (field === 'kind' && value !== 'trade') || (field === 'missed' && value === true)
+}
+
+/**
  * Set a value by hand: it loses its origin, and from then on no reading changes it.
  *   - A single field: the value, or null to empty it.
  *   - A list (timeframes, confluences, states, mistakes, rules, legs): the whole list as it should
  *     now be. Items passed back unchanged keep where they came from; changed and new ones are his.
  * A reading he overrides or removes this way is remembered as dismissed, so it is not offered
  * again. A net typed onto a leg ends the sharing-out of a total read from words: every net then
- * stands as it is.
+ * stands as it is. On a trade from a file, what the file settles is refused (`againstTheFile`):
+ * the entry comes back as it was.
  */
 export function setByHand<F extends HandField>(data: EntryData, field: F, value: HandValues[F], config?: Pick<JournalConfig, 'rules' | 'profile'>, options?: ApplyOptions): EntryData {
+  if (againstTheFile(data, field, value)) return data
   const draft = structuredClone(data)
   const before = ownedKeys(draft)
   if (LIST_FIELDS.has(field)) setListByHand(draft, field as ListField, structuredClone(value) as never)

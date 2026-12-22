@@ -487,7 +487,7 @@ describe('the review of this fix: "I took it" on the trade page, and what the im
       const again = plan([bugged])
       expect(again.entries.map((item) => [item.action, item.entryId]), text).toEqual([['same', 'box-1']])
       expect(again.entries[0]!.data, text).toBe(bugged.data)
-      expect(again.warnings.filter((warning) => warning.startsWith('Your words')), text).toEqual(['Your words on the 10:10 MES short read as a setup you did not take. Open it to keep them as a missed setup.'])
+      expect(again.warnings.filter((warning) => warning.startsWith('Your words')), text).toEqual(['Your words on the 10:10 MES short read as a setup you did not take. The trade stays as it is. If they are about another setup, move them to an entry of their own.'])
       // Once he said he took it, or for a thought in the trade, nothing is said.
       expect(plan([{ ...bugged, data: tookIt(bugged.data, config) }]).warnings.filter((warning) => warning.startsWith('Your words')), text).toEqual([])
     }

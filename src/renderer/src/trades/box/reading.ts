@@ -314,6 +314,8 @@ export function dropOffer(data: EntryData, offer: Offer): EntryData {
  * the next reading must not flip the switch back.
  */
 export function setKindByHand(data: EntryData, kind: EntryData['kind'], config: JournalConfig, options?: ApplyOptions): EntryData {
+  // A trade from a file is one trade: nothing to set.
+  if (data.imported && data.kind === 'trade') return data
   if (kind === 'run') return data.kind === 'run' && !data.origins.kind ? data : setByHand(data, 'kind', 'run', config, options)
   const key = data.origins.kind?.from === 'words' ? data.origins.kind.key : 'kind:run'
   const next = data.origins.kind?.from === 'words' ? takeBack(data, key, config, options) : setByHand(data, 'kind', 'trade', config, options)

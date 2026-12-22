@@ -9,7 +9,8 @@
  *   Saved             said once, quietly; "Not saved · Try again" when a write failed
  *   ☆                 the star of a trade to come back to (S)
  *   Trash, ⋯          One trade | Several, Didn't take it, Log time…, Go through the day,
- *                     Move to Funded (or Eval), Move to Trash
+ *                     Move to Funded (or Eval), Move to Trash. A trade from a file was one trade,
+ *                     was taken and has its time: its menu starts at Go through the day
  *
  * Going through the day (import/WalkPage.tsx) uses the same bar with its own middle:
  * "Going through the day · 3 of 5". Every change goes through `updateEntry` as one undo step.
@@ -119,15 +120,25 @@ export function EntryBarEnd({ entry, walking = false }: { entry: Entry; walking?
   const data = entry.data
   // Read when the menu opens: the day's other trades are no business of the bar until then.
   const toWalk = menuOpen && !walking ? withoutWords(entry) : []
-  const entries: MenuEntry[] = [
+  const kinds: MenuEntry[] = [
     { label: 'One trade', checked: data.kind === 'trade', onSelect: () => change(entry.id, (current) => setKindByHand(current, 'trade', getTrades().config), 'Log as one trade') },
-    { label: 'Several', checked: data.kind === 'run', onSelect: () => change(entry.id, (current) => setKindByHand(current, 'run', getTrades().config), 'Log as several') },
-    { kind: 'separator' },
-    // Turned off, it is "I took it": his words are never read as a setup he did not take again (box/reading.ts tookIt).
-    { label: 'Didn’t take it', checked: data.missed, onSelect: () => change(entry.id, (current) => (current.missed ? tookIt(current, getTrades().config) : setByHand(current, 'missed', true, getTrades().config)), current(data.missed)) },
-    { label: 'Log time…', onSelect: () => setTimeOpen(true) },
+    { label: 'Several', checked: data.kind === 'run', onSelect: () => change(entry.id, (current) => setKindByHand(current, 'run', getTrades().config), 'Log as several') }
+  ]
+  // Turned off, it is "I took it": his words are never read as a setup he did not take again (box/reading.ts tookIt).
+  const notTaken: MenuEntry = { label: 'Didn’t take it', checked: data.missed, onSelect: () => change(entry.id, (current) => (current.missed ? tookIt(current, getTrades().config) : setByHand(current, 'missed', true, getTrades().config)), current(data.missed)) }
+  // What the file settles is not his to change by a slip (reader/apply.ts refuses it too). An entry an older version let
+  // go wrong still has the item that puts it right.
+  const file = !!data.imported
+  const his: MenuEntry[] = [
+    ...(!file || data.kind === 'run' ? kinds : []),
+    ...(!file ? [{ kind: 'separator' } as MenuEntry] : []),
+    ...(!file || data.missed ? [notTaken] : []),
+    ...(!file ? [{ label: 'Log time…', onSelect: () => setTimeOpen(true) } as MenuEntry] : [])
+  ]
+  const entries: MenuEntry[] = [
+    ...his,
     ...(toWalk.length > 0 ? [{ label: toWalk.length === 1 ? 'Write on the trade without notes' : `Go through the ${toWalk.length} trades without notes`, onSelect: () => openWalk(toWalk, 0) } as MenuEntry] : []),
-    { kind: 'separator' },
+    ...(his.length > 0 || toWalk.length > 0 ? [{ kind: 'separator' } as MenuEntry] : []),
     // Into the other calendar (DAY.md 5.1): one quiet item, one undo step.
     ...(walking ? [] : [{ label: `Move to ${BOOK_NAME[otherBook(bookOf(data))]}`, onSelect: () => void moveEntry(entry.id) } as MenuEntry]),
     { label: 'Move to Trash', danger: true, icon: <Trash2 size={14} />, onSelect: () => void trashEntry(entry.id) }
