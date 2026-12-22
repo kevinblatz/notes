@@ -75,9 +75,13 @@ export function BackupPanel() {
         const outcome = await api.runImport(preview.token, mode)
         setPreview(null)
         if (!outcome.ok) throw new Error(outcome.error ?? 'The import did not complete.')
-        setResult(outcome)
-        await reloadAfterImport()
-        if (outcome.page && !(await takePageStore(outcome.mode, outcome.page))) throw new Error('Your notes are in. Some of what Q remembers could not be read from the backup.')
+        try {
+          await reloadAfterImport()
+          if (outcome.page && !(await takePageStore(outcome.mode, outcome.page))) throw new Error('Your notes are in. Some of what Q remembers could not be read from the backup.')
+        } finally {
+          // Said once all of it is in: until then the panel cannot be closed.
+          setResult(outcome)
+        }
       })
     })
 
@@ -97,7 +101,7 @@ export function BackupPanel() {
       <section className="setting-section">
         <h2>Export</h2>
         <p className="setting-help">
-          Writes one <code>.tnbackup</code> file with every note and every trade journal entry (including Trash), every screenshot at full resolution, your board arrangement, pins, journal setup, settings and what Q remembers. Replay videos, and prices and decisions saved with Q, are not in it. Keep it somewhere other than this computer.
+          Writes one <code>.tnbackup</code> file with every note and every trade journal entry (including Trash), every screenshot at full resolution, your board arrangement, pins, journal setup, settings and what Q remembers. Replay videos, and prices saved with Q, are not in it. Keep it somewhere other than this computer.
         </p>
         <button type="button" className="primary-button" disabled={busy !== null} onClick={() => void doExport()} data-testid="export-backup">
           Export backup…
