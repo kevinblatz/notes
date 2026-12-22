@@ -207,10 +207,11 @@ test('a long script pastes in one step, every line with the moment it was pasted
   const LINES = 3000
   await app.evaluate(({ clipboard }, lines) => clipboard.writeText(Array.from({ length: lines }, (_, index) => `plot${index} = ta.ema(close, ${index + 1})`).join('\n')), LINES)
   const steps = await page.evaluate(() => {
-    const { editor } = document.querySelector('.focus-editor .ProseMirror') as unknown as { editor: { on: (event: string, listener: (event: { transaction: { steps: unknown[] } }) => void) => void } }
+    const { editor } = document.querySelector('.focus-editor .ProseMirror') as unknown as { editor: { on: (event: string, listener: (event: { transaction: { steps: unknown[] }; appendedTransactions: Array<{ steps: unknown[] }> }) => void) => void } }
     const seen: number[] = []
     ;(window as unknown as { __steps: number[] }).__steps = seen
-    editor.on('transaction', ({ transaction }) => seen.push(transaction.steps.length))
+    // With what the time stamps add behind it.
+    editor.on('transaction', ({ transaction, appendedTransactions }) => seen.push(...[transaction, ...appendedTransactions].map((tr) => tr.steps.length)))
     return seen
   })
   expect(steps).toEqual([])
