@@ -15,7 +15,7 @@ import { z } from 'zod'
 import { Q_CHANNEL, Q_CLOUD_SETTING, type QLocal, type QReply, type QRequest, type QStatus, type QResult } from '@shared/qAi'
 import { forgetKeyInCopies } from './store/upgradeCopy'
 import type { WindowManager } from './windowManager'
-import { registerQSpeak } from './qSpeak'
+import { georgeAnswers, registerQSpeak } from './qSpeak'
 import { Q_SPEAK } from '@shared/qSpeak'
 
 const system = `You are Q, a personal trading assistant and logger. Be brief, plain-spoken and factual. No motivational language, academic framing, generic advice, titles or unsolicited lectures. Focus on what the trader asked. Only teach or critique when requested. Never place orders, promise returns, tell the user to buy or sell, or claim live visibility or continuous monitoring. Evaluate evidence against the trader's own stated plan. Separate observed facts from interpretation and missing evidence. Be brief, direct and kind. Challenge hindsight and cherry-picking. When information is missing ask one high-value question, such as for a higher-timeframe chart or the trader's invalidation rule. When teaching, give one step, a plain-language example and a comprehension check. Wait for the answer before advancing.
@@ -390,7 +390,7 @@ export function installQAi(windows: Pick<WindowManager, 'window' | 'isTrustedFra
   // A spoken reply may still be rendering when the user asks a follow-up.
   const active = new Set<string>()
   // What he can always do or ask, an answer on its way or not: his switch is one of them.
-  const anytime = new Set<string>([Q_CHANNEL.status, Q_CHANNEL.find, Q_CHANNEL.local, Q_CHANNEL.setUp])
+  const anytime = new Set<string>([Q_CHANNEL.status, Q_CHANNEL.find, Q_CHANNEL.local, Q_CHANNEL.setUp, Q_CHANNEL.george])
   const listen = <T>(channel: string, action: (payload: unknown) => T | Promise<T>): void => {
     ipcMain.handle(channel, async (event, payload: unknown): Promise<QResult<T>> => {
       const frame = event.senderFrame
@@ -449,6 +449,7 @@ export function installQAi(windows: Pick<WindowManager, 'window' | 'isTrustedFra
   listen(Q_CHANNEL.setUp, async () => {
     if (await shell.openPath(setupFile())) throw new QError('The setup did not open. It is “Q - Local AI Setup” in the Start menu.')
   })
+  listen(Q_CHANNEL.george, () => georgeAnswers())
   registerQSpeak(listen, async () => {
     // A voice chosen when it was offered says what to do instead, and never asks for a key.
     if (!cloudAllowed()) throw new QError('That voice needed a paid cloud service. Choose George or an installed Windows voice under Voices.')

@@ -68,6 +68,8 @@ export interface QAi {
   local(on?: boolean): Promise<QLocal>
   /** Opens the setup the installer brings. */
   setUp(): Promise<void>
+  /** Whether George, the voice of a program he may run on this PC, can speak now. */
+  george(): Promise<boolean>
   configure(settings: QSettings): Promise<QStatus>
   probe(): Promise<string>
   ask(request: QRequest): Promise<QReply>
@@ -79,6 +81,7 @@ export const Q_CHANNEL = {
   find: 'q:find',
   local: 'q:local',
   setUp: 'q:set-up',
+  george: 'q:george',
   configure: 'q:configure',
   probe: 'q:probe',
   ask: 'q:ask',

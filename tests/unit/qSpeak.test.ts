@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { playbackChoice, Q_MAX_SPEECH, Q_SPEAK, Q_VOICES, spokenIntro } from '@shared/qSpeak'
-import { registerQSpeak } from '../../src/main/qSpeak'
+import { georgeAnswers, registerQSpeak } from '../../src/main/qSpeak'
 
 vi.mock('../../src/main/qAi', () => ({ QError: class QError extends Error {} }))
 const key = vi.fn(async (): Promise<string | null> => 'fakeKey')
@@ -77,6 +77,23 @@ describe('speech IPC', () => {
       'http://127.0.0.1:8880/v1/audio/speech',
       expect.objectContaining({ headers: { 'Content-Type': 'application/json' }, redirect: 'error' })
     )
+  })
+
+  it('George is offered only when his program answers on this PC and has him', async () => {
+    vi.stubGlobal('fetch', fetchMock)
+    fetchMock.mockResolvedValueOnce(Response.json({ voices: ['af_heart', 'bm_george'] }))
+    expect(await georgeAnswers()).toBe(true)
+    fetchMock.mockResolvedValueOnce(Response.json({ voices: ['af_heart'] }))
+    expect(await georgeAnswers()).toBe(false)
+    fetchMock.mockResolvedValueOnce(new Response('"bm_george"', { status: 404 }))
+    expect(await georgeAnswers()).toBe(false)
+    fetchMock.mockRejectedValueOnce(new TypeError('fetch failed'))
+    expect(await georgeAnswers()).toBe(false)
+    for (const [url, opts] of fetchMock.mock.calls) {
+      expect(url).toBe('http://127.0.0.1:8880/v1/audio/voices')
+      expect(opts?.redirect).toBe('error')
+      expect(opts?.headers).toBeUndefined()
+    }
   })
 
   it('keeps provider errors private and sends only the explicit British delivery instruction', async () => {

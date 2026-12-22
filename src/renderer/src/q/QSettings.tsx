@@ -63,7 +63,7 @@ function Toggle({ name, label, detail, disabled }: { name: ToggleKey; label: str
   )
 }
 
-function Reminders({ cloud }: { cloud: boolean }) {
+function Reminders() {
   const prefs = useQ((s) => s.prefs)
   const disabled = !prefs.active
   return (
@@ -102,11 +102,7 @@ function Reminders({ cloud }: { cloud: boolean }) {
           name="spoken"
           label="Read reminders aloud"
           disabled={disabled}
-          detail={
-            cloud
-              ? 'Enable a voice under Voice first. A cloud voice sends reminder text to OpenAI and incurs API costs.'
-              : 'Enable a voice under Voice first. George and installed Windows voices read reminders on this PC.'
-          }
+          detail="When “Read answers aloud” is on, under Voice."
         />
       </section>
       <section className="qs-card">
@@ -160,12 +156,12 @@ function Reminders({ cloud }: { cloud: boolean }) {
   )
 }
 
-  // A whole note could be copied here once. Those copies stay his until he forgets them, and Q goes
-  // on reading them whatever the note's q switch says: so each says what it is.
 const maxFact = 20_000
 const kinds: Fact['kind'][] = ['Rule', 'Reference', 'Preference']
 function Memory() {
   const facts = useQ((s) => s.facts)
+  // A whole note could be copied here once. Those copies stay his until he forgets them, and Q goes
+  // on reading them whatever the note's q switch says: so each says what it is.
   const notes = useStore((s) => s.notes)
   const copied = useMemo(() => {
     const references = facts.filter((f) => f.kind === 'Reference')
@@ -492,7 +488,7 @@ export default function QSettings({ status, onChange, onBack }: Props) {
         </div>
       )}
       {section === 'memory' && <Memory />}
-      {section === 'reminders' && <Reminders cloud={status.cloud} />}
+      {section === 'reminders' && <Reminders />}
     </section>
   )
 }

@@ -52,9 +52,10 @@ export function stopSpeaking() {
   setAudio()
 }
 
+/** The voices Windows has on this PC: the natural ones first, then the English ones. */
 export function installed(): SpeechSynthesisVoice[] {
   const weight = (voice: SpeechSynthesisVoice) =>
-    /en[-_]GB/i.test(voice.lang) ? (/george/i.test(voice.name) ? 0 : 1) : /^en/i.test(voice.lang) ? 2 : 3
+    (/^en/i.test(voice.lang) ? 0 : 10) + (/natural/i.test(voice.name) ? 0 : 5) + (/en[-_]GB/i.test(voice.lang) ? (/george/i.test(voice.name) ? 0 : 1) : 2)
   return (window.speechSynthesis?.getVoices() ?? [])
     .filter((v) => v.localService && v.voiceURI)
     .sort((a, b) => weight(a) - weight(b) || a.name.localeCompare(b.name))
@@ -63,9 +64,27 @@ export function installed(): SpeechSynthesisVoice[] {
 export const audition =
   'Good morning. I’m Q. Your trade is logged. Would you like me to pull up the last time you took this setup?'
 
-function sayLocally(uri: string, text: string, rate: number): Promise<void> {
-  const voice = installed().find((v) => v.voiceURI === uri)
-  if (!voice) throw new Error('That local voice is unavailable. Choose an installed voice.')
+/** Windows tells its voices a moment after they are first asked for. */
+function told(): Promise<SpeechSynthesisVoice[]> {
+  const now = installed()
+  if (now.length || !window.speechSynthesis) return Promise.resolve(now)
+  return new Promise((resolve) => {
+    const done = () => {
+      window.clearTimeout(timer)
+      window.speechSynthesis.removeEventListener('voiceschanged', done)
+      resolve(installed())
+    }
+    const timer = window.setTimeout(done, 1_500)
+    window.speechSynthesis.addEventListener('voiceschanged', done)
+  })
+}
+
+/** In his voice, or while that one is not on this PC in the first one that is. */
+async function sayLocally(uri: string, text: string, rate: number, token: number): Promise<void> {
+  const voices = await told()
+  if (token !== current) return
+  const voice = voices.find((v) => v.voiceURI === uri) ?? voices[0]
+  if (!voice) throw new Error('This PC has no voice to read with.')
   return new Promise((resolve, reject) => {
     const speech = new SpeechSynthesisUtterance(text)
     speech.voice = voice
@@ -121,23 +140,23 @@ async function perform(id: string, fn: (token: number) => Promise<void>) {
 export function preview(id: string, url?: string) {
   if (state.playing === id) return stopSpeaking()
   const rate = choice().rate
-  void perform(id, () => (url ? play(url, rate) : sayLocally(id, audition, rate)))
+  void perform(id, (token) => (url ? play(url, rate) : sayLocally(id, audition, rate, token)))
 }
 
-/** Playback never silently falls back to another service. An interrupted request may complete,
- * but its audio cannot displace newer playback and its URL is always released. */
+/** A voice that does not answer now is stood in for by one of this PC's own, never by another service.
+ * An interrupted request may complete, but its audio cannot displace newer playback and its URL is
+ * always released. */
 export async function speak(text: string): Promise<void> {
   const prefs = choice()
   if (!prefs.enabled || !text.trim()) return
   const words = spokenIntro(text)
   if (!words) return
   await perform('reply', async (token) => {
-    if (prefs.local) return sayLocally(prefs.local, words, prefs.rate)
-    if (!prefs.voice) return
-    if (!window.tn?.qSpeak) throw new Error('Generated speech requires the Q desktop app.')
+    if (!prefs.voice) return sayLocally(prefs.local ?? '', words, prefs.rate, token)
     const voice = prefs.composed && prefs.voice !== 'bm_george' ? 'uk:' + prefs.voice : prefs.voice
-    const bytes = await window.tn.qSpeak(voice, words)
+    const bytes = await window.tn.qSpeak(voice, words).catch(() => null)
     if (token !== current) return
+    if (!bytes) return sayLocally('', words, prefs.rate, token)
     const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'audio/mpeg' }))
     try {
       await play(url, prefs.rate)

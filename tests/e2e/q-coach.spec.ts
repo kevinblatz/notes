@@ -88,9 +88,8 @@ test('Q never asks for an API key: no cloud engine, key field or cloud voice unl
   await expect(root.locator('.q-settings')).not.toContainText(/openai|ollama|api key/i)
   await snap(page, 'ai')
   await root.getByRole('button', { name: 'Voice', exact: true }).click()
-  await expect(root.locator('.qv-play')).toHaveCount(1)
-  await expect(root.getByRole('button', { name: 'Preview George' })).toBeVisible()
-  await expect(root.locator('.q-voices')).not.toContainText(/openai/i)
+  await expect(root.getByRole('switch', { name: 'Read answers aloud' })).not.toBeChecked()
+  await expect(root.locator('.q-settings')).not.toContainText(/openai|kokoro|george|port/i)
   // Asked directly, the app's own bridge refuses OpenAI and any key.
   const refused = await page.evaluate(async () => {
     const bridge = (window as unknown as { qAi: { configure: (settings: unknown) => Promise<unknown> } }).qAi
@@ -150,15 +149,20 @@ test('Q remembers whether to listen on open independently of the reply voice', a
   await back.click()
   await voices.click()
   await expect(listen).toBeChecked()
-  await expect(root.locator('.qv-pick[aria-pressed=true]')).toHaveCount(0)
+  await expect(root.getByRole('switch', { name: 'Read answers aloud' })).not.toBeChecked()
   await quit()
   removeDataDir(dataDir)
 })
 
 test('Q auditions play locally, history opens and Classroom pauses for the learner', async () => {
   // The five OpenAI voices are offered only under the developer setting (no API key otherwise):
-  // this test plays all six bundled auditions, so it starts the app with that setting on.
-  const { page, quit, dataDir } = await launch({ args: ['--q'], size: { width: 760, height: 900 }, env: { TRADING_NOTES_Q_OPENAI: '1' } })
+  // this test plays all six bundled auditions, so it starts the app with that setting on, and the
+  // page is told that George answers on this PC.
+  const { app, page, quit, dataDir } = await launch({ args: ['--q'], size: { width: 760, height: 900 }, env: { TRADING_NOTES_Q_OPENAI: '1' } })
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('q:george')
+    ipcMain.handle('q:george', () => ({ ok: true, value: true }))
+  })
   const root = page.getByTestId('q-root')
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -166,14 +170,24 @@ test('Q auditions play locally, history opens and Classroom pauses for the learn
     if (msg.text().includes('Content Security Policy')) errors.push(msg.text())
   })
   await root.getByRole('button', { name: 'Voices', exact: true }).click()
-  await expect(root.locator('.qv-play')).toHaveCount(6)
+  // Off until he turns it on, and only then there is a voice to pick.
+  const aloud = root.getByRole('switch', { name: 'Read answers aloud' })
+  await expect(aloud).not.toBeChecked()
+  await expect(root.locator('.q-voices select')).toHaveCount(0)
+  await aloud.click()
+  const pick = root.getByRole('combobox', { name: 'Voice' })
+  await expect(pick.getByRole('option')).toHaveText([
+    'George · British English',
+    ...['Fable', 'Onyx', 'Echo', 'Ash', 'Nova'].map((name) => name + ' · OpenAI')
+  ])
   await snap(page, 'voices')
-  for (const voice of ['George', 'Fable', 'Onyx', 'Echo', 'Ash', 'Nova']) {
-    await root.getByRole('button', { name: 'Preview ' + voice }).click()
-    await expect(root.getByRole('button', { name: 'Stop ' + voice })).toBeVisible()
-    await expect(root.locator('.qv-pick[aria-pressed=true]')).toHaveCount(0)
-    await root.getByRole('button', { name: 'Stop ' + voice }).click()
+  for (const { value } of await pick.getByRole('option').evaluateAll((options) => (options as HTMLOptionElement[]).map(({ value }) => ({ value })))) {
+    await pick.selectOption(value)
+    await root.getByRole('button', { name: 'Play', exact: true }).click()
+    await root.getByRole('button', { name: 'Stop', exact: true }).click()
+    await expect(root.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
   }
+  await expect(root.locator('.q-voices [role=alert]')).toHaveCount(0)
   await root.getByRole('button', { name: 'Learn', exact: true }).click()
   await expect(page.locator('.ql-feature')).toBeVisible()
   await snap(page, 'classroom')

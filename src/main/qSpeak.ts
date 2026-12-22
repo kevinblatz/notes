@@ -10,6 +10,16 @@ const uk =
 const standard =
   'Speak clearly and conversationally as a calm, concise personal assistant. Pause briefly between sentences. Read all text as given.'
 
+/** Whether the program that speaks as George (Kokoro) runs on this PC and has him. */
+export async function georgeAnswers(): Promise<boolean> {
+  try {
+    const response = await fetch('http://127.0.0.1:8880/v1/audio/voices', { redirect: 'error', signal: AbortSignal.timeout(1_000) })
+    return response.ok && (await response.text()).slice(0, 64 * 1024).includes('"bm_george"')
+  } catch {
+    return false
+  }
+}
+
 type Register = (channel: string, fn: (payload: unknown) => Promise<Uint8Array>) => void
 
 /** Mounted behind the same main-frame validation, provider and concurrency gate as chat. */
@@ -42,7 +52,7 @@ export function registerQSpeak(register: Register, getKey: () => Promise<string 
         await response.body?.cancel()
         throw new QError(
           local
-            ? 'Start Kokoro-FastAPI locally on port 8880 with bm_george.'
+            ? 'George does not answer on this PC.'
             : 'OpenAI could not generate speech. Check your model access, key and usage limit.'
         )
       }
@@ -59,7 +69,7 @@ export function registerQSpeak(register: Register, getKey: () => Promise<string 
       if (error instanceof QError) throw error
       throw new QError(
         local
-          ? 'Start Kokoro-FastAPI on this device at port 8880 or use an installed voice.'
+          ? 'George does not answer on this PC.'
           : 'Speech is unavailable. Check your connection or use an installed voice.'
       )
     }
