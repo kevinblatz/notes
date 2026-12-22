@@ -5,6 +5,8 @@ import { join, resolve } from 'node:path'
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
 
 export const ROOT = resolve(__dirname, '../..')
+/** The build every test starts: this folder's, or another one TRADING_NOTES_E2E_ENTRY names, to see a test fail there. */
+export const APP = process.env.TRADING_NOTES_E2E_ENTRY ?? ROOT
 
 export interface Launched {
   app: ElectronApplication
@@ -145,8 +147,7 @@ export interface LaunchOptions {
 export async function launch(options: LaunchOptions = {}): Promise<Launched> {
   const dataDir = options.dataDir ?? freshDataDir()
   const app = await electron.launch({
-    // TRADING_NOTES_E2E_ENTRY lets a run target a different build of the main process.
-    args: [process.env.TRADING_NOTES_E2E_ENTRY ?? ROOT, '--no-sandbox', ...(options.args ?? [])],
+    args: [APP, '--no-sandbox', ...(options.args ?? [])],
     cwd: ROOT,
     env: {
       ...(process.env as Record<string, string>),

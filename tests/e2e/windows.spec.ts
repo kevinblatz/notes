@@ -10,7 +10,7 @@ import { _electron as electron, type ElectronApplication, type Page } from '@pla
 import type Electron from 'electron'
 import { expect, test } from './fixtures'
 import { clickEmptySpace, focusView, makePng, storedNotes } from './helpers'
-import { crash, expectWindowError, freshDataDir, launch, removeDataDir, ROOT, type Launched } from './launch'
+import { APP, crash, expectWindowError, freshDataDir, launch, removeDataDir, ROOT, type Launched } from './launch'
 import { FRIDAY, FRIDAY_MORNING, openCalendar, seedJournal } from './trades-helpers'
 import { sampleConfig, sampleEntries } from './trades-seed'
 
@@ -249,7 +249,7 @@ for (const [when, what] of [
 async function whileStarting(early: (electron: typeof Electron, chart: string) => boolean, then: (page: Page, app: ElectronApplication) => Promise<void>): Promise<void> {
   const dataDir = freshDataDir()
   const chart = makePng(800, 600, [40, 160, 150]).toString('base64')
-  const app = await electron.launch({ args: [ROOT, '--no-sandbox'], cwd: ROOT, env: { ...(process.env as Record<string, string>), TRADING_NOTES_TEST: '1', TRADING_NOTES_DATA_DIR: dataDir } })
+  const app = await electron.launch({ args: [APP, '--no-sandbox'], cwd: ROOT, env: { ...(process.env as Record<string, string>), TRADING_NOTES_TEST: '1', TRADING_NOTES_DATA_DIR: dataDir } })
   try {
     await expect.poll(() => app.evaluate(early, chart).catch(() => false), { intervals: [5] }).toBe(true)
     const page = await app.firstWindow()

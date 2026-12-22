@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { clickEmptySpace, collectConsoleErrors, editorBody, focusView, storedNotes, windowCount, type TestHandle } from './helpers'
-import { crash, freshDataDir, launch, removeDataDir, ROOT, type Launched, type LaunchOptions } from './launch'
+import { APP, crash, freshDataDir, launch, removeDataDir, ROOT, type Launched, type LaunchOptions } from './launch'
 
 interface Rect { x: number; y: number; width: number; height: number }
 
@@ -331,7 +331,7 @@ test('a draft survives another window taking focus, and the notes window never g
 function appProcess(dataDir: string, ...arguments_: string[]): ChildProcess {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const electronPath = require('electron') as unknown as string
-  return spawn(electronPath, [process.env.TRADING_NOTES_E2E_ENTRY ?? ROOT, '--no-sandbox', ...arguments_], {
+  return spawn(electronPath, [APP, '--no-sandbox', ...arguments_], {
     cwd: ROOT,
     env: { ...process.env, TRADING_NOTES_TEST: '1', TRADING_NOTES_DATA_DIR: dataDir },
     stdio: 'ignore'
@@ -611,7 +611,7 @@ test('--hidden starts with no visible window until the tray or shortcut asks for
   const dataDir = freshDataDir()
   dirs.add(dataDir)
   const app = await electron.launch({
-    args: [process.env.TRADING_NOTES_E2E_ENTRY ?? ROOT, '--no-sandbox', '--hidden'],
+    args: [APP, '--no-sandbox', '--hidden'],
     cwd: ROOT,
     env: { ...(process.env as Record<string, string>), TRADING_NOTES_TEST: '1', TRADING_NOTES_DATA_DIR: dataDir }
   })

@@ -10,7 +10,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { boardLabels, clickEmptySpace, editorBody, storedNotes, writeNote } from './helpers'
-import { expectWindowError, freshDataDir, launch, removeDataDir, ROOT, type Launched } from './launch'
+import { APP, expectWindowError, freshDataDir, launch, removeDataDir, ROOT, type Launched } from './launch'
 
 interface Handle {
   library: { getSession: () => { cleanExit: boolean }; getPreferences: () => { windowOpacity: number; alwaysOnTop: boolean }; db: { setSetting: (key: string, value: unknown) => void } }
@@ -45,7 +45,7 @@ const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 const refused = (dir: string): Promise<{ code: number | null; said: string }> =>
   new Promise((resolve) => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const child = spawn(require('electron') as unknown as string, [ROOT, '--no-sandbox'], { cwd: ROOT, env: { ...process.env, TRADING_NOTES_TEST: '1', TRADING_NOTES_DATA_DIR: dir } })
+    const child = spawn(require('electron') as unknown as string, [APP, '--no-sandbox'], { cwd: ROOT, env: { ...process.env, TRADING_NOTES_TEST: '1', TRADING_NOTES_DATA_DIR: dir } })
     let said = ''
     const limit = setTimeout(() => child.kill('SIGKILL'), 20_000)
     child.stderr.on('data', (chunk: Buffer) => (said += chunk.toString()))

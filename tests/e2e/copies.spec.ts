@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { boardLabels, noteByText, writeNote } from './helpers'
-import { launch, removeDataDir, ROOT, freshDataDir, type Launched } from './launch'
+import { APP, launch, removeDataDir, ROOT, freshDataDir, type Launched } from './launch'
 
 const dirs: string[] = []
 const fresh = (): string => {
@@ -92,7 +92,7 @@ test('left open into the next trading day, the running app makes that day’s co
 const refused = (dir: string): Promise<{ code: number | null; said: string }> =>
   new Promise((resolve) => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const child = spawn(require('electron') as unknown as string, [ROOT, '--no-sandbox'], { cwd: ROOT, env: { ...process.env, TRADING_NOTES_TEST: '1', TRADING_NOTES_DATA_DIR: dir } })
+    const child = spawn(require('electron') as unknown as string, [APP, '--no-sandbox'], { cwd: ROOT, env: { ...process.env, TRADING_NOTES_TEST: '1', TRADING_NOTES_DATA_DIR: dir } })
     let said = ''
     child.stderr.on('data', (chunk: Buffer) => (said += chunk.toString()))
     child.on('exit', (code) => resolve({ code, said }))
