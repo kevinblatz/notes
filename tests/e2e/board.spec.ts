@@ -167,6 +167,84 @@ test('rearranging with the keyboard, and through the note menu', async () => {
   await expect.poll(() => storedLayout(app)).toEqual([['Bravo note'], ['Charlie note'], ['Keyboard note']])
 })
 
+test('arrows pressed faster than the board is drawn all move the same note', async () => {
+  const { page, app } = ctx
+  await seed(page, ['Alpha', 'Bravo', 'Charlie', 'Delta'])
+  await noteByText(page, 'Alpha note').focus()
+  // Held down, or pressed again before the next picture of the board: each key goes to whatever has the focus then.
+  await page.evaluate(async () => {
+    for (let press = 0; press < 3; press++) {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true, cancelable: true }))
+      await Promise.resolve()
+    }
+  })
+  await expect(noteByText(page, 'Alpha note')).toBeFocused()
+  await expect.poll(() => storedLayout(app)).toEqual([['Bravo note'], ['Charlie note'], ['Delta note'], ['Alpha note']])
+  await expect(page.locator('.sr-only')).toContainText('row 4 of 4')
+})
+
+test('a note moved with the arrows stays in sight, and what is next to it too', async () => {
+  const { page, app } = ctx
+  // Cards of very different heights: past a tall one the note lands far below where it was.
+  await app.evaluate(() => {
+    const { library } = (globalThis as unknown as { __tnTest: { library: { createNote: (input: unknown) => unknown } } }).__tnTest
+    for (let n = 0; n < 12; n++) {
+      const lines = n === 0 ? ['Mover note', 'Two lines.'] : Array.from({ length: n % 3 === 0 ? 2 : 14 }, (_, k) => `Note ${n}, line ${k + 1}.`)
+      library.createNote({ id: `mover-note-${String(n).padStart(4, '0')}`, title: null, content: { type: 'doc', content: lines.map((text) => ({ type: 'paragraph', content: [{ type: 'text', text }] })) }, tags: [], placement: { kind: 'row', index: 999 } })
+    }
+  })
+  await page.reload()
+  await page.waitForSelector('.app[data-ready="true"]')
+  await setWindowSize(app, page, 620, 620)
+  /** How far the card is out of the board's window, above or below. */
+  const outOfSight = (): Promise<number> =>
+    noteByText(page, 'Mover note').evaluate((card) => {
+      const view = document.querySelector('[data-testid="board-scroll"]')!.getBoundingClientRect()
+      const box = card.getBoundingClientRect()
+      return Math.round(Math.max(view.top - box.top, box.bottom - view.bottom, 0))
+    })
+  await noteByText(page, 'Mover note').focus()
+  for (const [key, row] of [['ArrowDown', 1], ['ArrowDown', 2], ['ArrowDown', 3], ['ArrowDown', 4], ['ArrowUp', 3], ['ArrowUp', 2], ['ArrowUp', 1], ['ArrowUp', 0]] as const) {
+    await page.keyboard.press(`Alt+${key}`)
+    await expect.poll(async () => (await storedLayout(app)).findIndex((notes) => notes[0] === 'Mover note')).toBe(row)
+    await expect.poll(outOfSight, `out of sight after ${key} to row ${row + 1}`).toBe(0)
+  }
+  // Held down: the same, at the end of it.
+  await page.keyboard.down('Alt')
+  for (let press = 0; press < 11; press++) await page.keyboard.down('ArrowDown')
+  await page.keyboard.up('ArrowDown')
+  await page.keyboard.up('Alt')
+  await expect.poll(async () => (await storedLayout(app)).at(-1)).toEqual(['Mover note'])
+  await expect.poll(outOfSight).toBe(0)
+  await expect(noteByText(page, 'Mover note')).toBeFocused()
+})
+
+test('what changed on the board while another tab was open is in its place when the board shows: nothing glides', async () => {
+  const { page, app } = ctx
+  await seed(page, ['Alpha', 'Bravo', 'Charlie'])
+  await page.getByTestId('tab-trades').click()
+  await expect(page.getByTestId('trades')).toBeVisible()
+  await page.evaluate(() => {
+    const counted = window as unknown as { __glides: number }
+    counted.__glides = 0
+    const real = Element.prototype.animate
+    Element.prototype.animate = function (this: Element, ...args: Parameters<Element['animate']>) {
+      if (this.matches('.board > .note')) counted.__glides++
+      return real.apply(this, args)
+    }
+  })
+  // A line sent to today's log with the hotkey makes a note on the board behind the Trades tab.
+  await app.evaluate(() => (globalThis as unknown as { __tnTest: { shortcuts: { trigger: (id: string) => boolean } } }).__tnTest.shortcuts.trigger('quickNote'))
+  await expect(page.getByTestId('quick-note')).toBeVisible()
+  await page.keyboard.type('sent from the chart')
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => (await storedLayout(app)).length).toBe(4)
+  await page.getByTestId('tab-notes').click()
+  await expect(notes(page)).toHaveCount(4)
+  await page.waitForTimeout(300)
+  expect(await page.evaluate(() => (window as unknown as { __glides: number }).__glides)).toBe(0)
+})
+
 test('one- and two-column layouts: pairs stack when narrow and return side by side when wide', async () => {
   const { page, app } = ctx
   await seed(page, ['Alpha', 'Bravo', 'Charlie'])

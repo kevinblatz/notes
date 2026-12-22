@@ -515,16 +515,16 @@ function pushUndo(entry: UndoEntry): void {
 }
 
 /** Replace the board layout, animating notes to their new places. */
-export function applyLayout(next: BoardLayout, options: { undoLabel?: string; movedNoteId?: string; animate?: boolean; persist?: boolean; toast?: number } = {}): void {
+export function applyLayout(next: BoardLayout, options: { undoLabel?: string; movedNoteId?: string; follow?: boolean; toast?: number } = {}): void {
   const before = getState().layout
   if (layoutsEqual(before, next)) return
-  if (options.animate !== false) captureBoardPositions()
+  captureBoardPositions(options.follow ? options.movedNoteId : null)
   if (options.undoLabel) {
     const noteId = options.movedNoteId ?? null
     pushUndo({ kind: 'layout', before, after: next, noteId, anchor: noteId ? anchorOf(before, noteId) : null, label: options.undoLabel, toast: options.toast })
   }
   setState({ layout: next })
-  if (options.persist !== false) persistLayout(next)
+  persistLayout(next)
 }
 
 /** Drop a dragged note at `placement` (interpreted against the board without that note). */
@@ -543,7 +543,7 @@ export function moveNoteByKeyboard(noteId: string, direction: MoveDirection): vo
     announce(`Cannot move ${direction} from here.`)
     return
   }
-  applyLayout(next, { undoLabel: 'Move', movedNoteId: noteId })
+  applyLayout(next, { undoLabel: 'Move', movedNoteId: noteId, follow: true })
   announce(`Moved to ${describePosition(next, noteId)}.`)
 }
 

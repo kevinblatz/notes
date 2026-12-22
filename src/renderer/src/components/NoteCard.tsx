@@ -87,11 +87,8 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
   )
 
   const refocus = (): void => {
-    // Rearranging moves the element in the document, which drops focus; put it back.
-    requestAnimationFrame(() => {
-      card.current?.focus({ preventScroll: true })
-      card.current?.scrollIntoView({ block: 'nearest' })
-    })
+    // From the menu the focus was in the menu; the note he moved has it, so the arrows go on from there.
+    requestAnimationFrame(() => card.current?.focus({ preventScroll: true }))
   }
 
   const pin = (): void => {
