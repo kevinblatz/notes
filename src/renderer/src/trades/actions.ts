@@ -729,8 +729,8 @@ function takeRestored(result: EntryRestoreResult): Entry | null {
   return result.entry
 }
 
-/** Every write on its way has come back: the main process then judges by what the window shows. */
-const allSaved = (): Promise<unknown> => Promise.all([...lanes.values()].map((lane) => lane.running ?? true))
+/** Every write on its way has come back, and what waited for its next try is written: the main process then judges by what the window shows. */
+const allSaved = (): Promise<unknown> => Promise.all([...lanes.keys()].map(whenSaved))
 
 const HERE_ALREADY = 'This trade is in your journal already, so the old copy stays in Trash.'
 const RESTORE = 'Restore'

@@ -41,7 +41,7 @@ interface Actions {
   trashEntry: (id: string) => Promise<boolean>
   restoreEntry: (id: string) => Promise<boolean>
   trashedTrades: () => Promise<Entry[]>
-  updateEntry: (id: string, recipe: Recipe, options?: { undoLabel?: string }) => Promise<boolean>
+  updateEntry: (id: string, recipe: Recipe, options?: { undoLabel?: string; hold?: boolean }) => Promise<boolean>
 }
 const actions = await vi.importActual<Actions>('../../../src/renderer/src/trades/actions')
 const { clearTrades, getTrades } = await import('../../../src/renderer/src/trades/store')
@@ -197,5 +197,16 @@ describe('Restore when the trade came in again since', () => {
     expect(toasts().at(-1)).toBe('This trade is in your journal already, so the old copy stays in Trash.')
     expect(shown()).toEqual([['new words', 10000]])
     expect(lib().listTrash()).toHaveLength(1)
+  })
+
+  it('words on the one here that could not be stored yet are stored first, and count as his', async () => {
+    const id = await asOlder('old words')
+    const save = vi.spyOn(lib(), 'saveEntry').mockImplementationOnce(() => {
+      throw new Error('the disk is full')
+    })
+    expect(await actions.updateEntry(inWindow()[0]!.id, (data) => ({ ...data, rawText: 'new words' }), { hold: true })).toBe(false)
+    expect(await actions.restoreEntry(id)).toBe(false)
+    save.mockRestore()
+    expect(shown()).toEqual([['new words', 10000]])
   })
 })
