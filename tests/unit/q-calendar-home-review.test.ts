@@ -1,8 +1,9 @@
 /**
  * The calendar is home (docs/Q.md "The calendar is home"), after review: the cases the first tests
- * left out. His notes quoted in a draft are context, never his words about the trade; Similar
- * setups takes only his market reads of that day written, and never changed, before the entry, and
- * sees them when it picks a trade; Behavior reads his own answers only (none the app gave, no
+ * left out. His notes quoted in a draft are context, never his words about the trade, also with
+ * lines of his among them or their first line taken away; Similar setups takes only his market
+ * reads written, and never changed, before the entry since the session before closed, worked out
+ * from the notes as they stood then, and sees them when it picks a trade; Behavior reads his own answers only (none the app gave, no
  * warning to himself, no rating as hours, no payout refused), and his later word counts where a
  * check-in he saved before and the page differ; the weekday review opens the day he just traded;
  * no reminder asks him for a lesson; notes around a setup he did not take, or inside a typed entry
@@ -233,6 +234,98 @@ describe('his notes quoted in Add context with Q are context, never his words ab
   })
 })
 
+describe('his notes stay quoted when he types among them, takes the first line away, or it comes after words of his', () => {
+  const said = (cfg = config, words = 'Long MES at 9:42 after the London sweep.'): EntryData => prepareThought(words, ct('09:50'), cfg, null).data
+  const PASSED = 'Thought about a short at the high, passed on it.'
+
+  it('a line of his own between two quoted lines: the quoted lines after it are still quoted, for every reader', () => {
+    const before = said()
+    const text = quoted('9:20 AM CT, before entry: Drew the range from the overnight high.', 'This is the one I meant.', `9:30 AM CT, before entry: ${PASSED}`)
+    const next = prepareThought(text, ct('16:00'), config, null, before)
+    expect(next.warning).toBeUndefined()
+    expect(next.data).toMatchObject({ kind: 'trade', missed: false, entryMin: 9 * 60 + 42 })
+    expect(isSaidOnly(next.data)).toBe(true)
+    // Another minute or another market in a quoted line after his stands against nothing.
+    const minute = prepareThought(quoted('9:20 AM CT, before entry: Drew the range.', 'Good read.', '9:44 AM CT, in the trade: In long at 9:44 off the FVG.'), ct('16:00'), config, null, before)
+    expect(minute.warning).toBeUndefined()
+    expect(minute.data.entryMin).toBe(9 * 60 + 42)
+    const market = prepareThought(quoted('9:20 AM CT, before entry: Drew the range.', 'Good read.', '9:44 AM CT, in the trade: MNQ short looked better.'), ct('16:00'), config, null, before)
+    expect(market.warning).toBeUndefined()
+    expect(market.data).toMatchObject({ instrument: 'MES', direction: 'long' })
+    // His own line is his; the chat and the replay bookmark keep it, and how many entries, never theirs.
+    expect(withoutQuotedNotes(text)).toBe('This is the one I meant.')
+    expect(chatText(text)).toBe('My notes around this trade · 2 entries, kept in my notes\nThis is the one I meant.')
+    expect(quotedCounts(text)).toEqual([2])
+    // Behavior reads no stop-out or rating from a quoted line after a line of his.
+    const page = pageSays({ ...before, rawText: before.rawText + '\n' + quoted('9:20 AM CT, before entry: Drew the range.', 'Notes from today:', '9:58 AM CT, after exit: Got stopped out on the NQ short, confidence 2/5.') })
+    expect(page).toEqual({})
+    // "and 3 more entries…" under the first line is quoted wherever it is, and counted.
+    const more = quoted('9:20 AM CT, before entry: a', 'My line.', '9:30 AM CT, before entry: b', '', "and 3 more entries on the trade's page.")
+    expect(withoutQuotedNotes(more)).toBe('My line.')
+    expect(quotedCounts(more)).toEqual([5])
+  })
+
+  it('read again by the import, a block with a line of his among its lines still says nothing: the import confirms the said-only trade', () => {
+    const A1 = 'DEMO-000000-01'
+    const T0 = Date.UTC(2026, 11, 1, 14, 30)
+    const at = (minutes: number): number => T0 + minutes * MINUTE
+    const york = defaultJournalConfig()
+    const told = prepareThought('Long MES after the London low sweep, entered at 10:10', at(45), york, null).data
+    const block = quoted('10:02 AM CT, before entry: Watching the low.', 'This is the read I traded.', `9:58 AM CT, before entry: ${PASSED}`)
+    const withNotes = prepareThought(block, at(300), york, null, told)
+    expect(withNotes.warning).toBeUndefined()
+    expect(receipt(withNotes.data, york, true)).toContain('Added to the same trade in Trades. It stays said only')
+    const entry: Entry = { id: 'said-1', revision: 2, createdAt: at(45), updatedAt: at(300), deletedAt: null, data: sanitizeEntryData({ ...withNotes.data, day: '2026-12-01', said: { at: at(45), via: 'typed' } }, at(300)) }
+    expect(entry.data.missed).toBe(false)
+    let fillId = 0
+    const fill = (t: number, side: 'buy' | 'sell', price: number): FileFill => ({ t, account: A1, contract: 'MESZ6', side, qty: 1, price: Math.round(price * 10_000), fillId: String(++fillId), orderId: null, feeCents: null })
+    const file: ParsedFile = { kind: 'fills', name: 'fills.csv', accounts: [A1], fills: [fill(at(40), 'buy', 7412), fill(at(44), 'sell', 7421.25)], orders: [], pairs: [], rows: 2, skipped: 0, warnings: [], zoned: false, completeFrom: null }
+    const importing = importingJournal()
+    importing.accounts[0]!.platformIds = [A1]
+    let leg = 0
+    const plan = planImport([file], { entries: [entry], config: importing }, { now: at(400), newId: () => 'leg-' + ++leg })
+    expect(plan.entries.map((item) => [item.action, item.entryId])).toEqual([['fills', 'said-1']])
+  })
+
+  it('a line of his own after the block and an empty line is his, even when it starts with a place: “At entry: …”', () => {
+    const before = said()
+    const text = quoted('9:20 AM CT, before entry: Drew the range from the overnight high.', '', 'At entry: I felt rushed and anxious.')
+    expect(withoutQuotedNotes(text)).toBe('At entry: I felt rushed and anxious.')
+    const next = prepareThought(text, ct('16:00'), config, null, before)
+    expect(next.data.states.map((s) => s.id)).toEqual(expect.arrayContaining(['anxious']))
+    // Right under a quoted line, with its time taken out, a line keeps its entry's place: still quoted.
+    expect(withoutQuotedNotes(quoted('9:20 AM CT, before entry: a', 'in the trade: b'))).toBe('')
+  })
+
+  it('the first line taken away: lines in an entry’s own form are his notes still, for the reader and for Q’s chat', () => {
+    const before = said()
+    const lines = ['9:20 AM CT, before entry: Drew the range from the overnight high.', `9:30 AM CT, before entry: ${PASSED}`].join('\n')
+    const next = prepareThought(lines, ct('16:00'), config, null, before)
+    expect(next.warning).toBeUndefined()
+    expect(next.data.missed).toBe(false)
+    expect(isSaidOnly(next.data)).toBe(true)
+    expect(chatText(lines)).toBe('My notes around this trade · 2 entries, kept in my notes')
+    const asked = 'What should I have done differently here?\n' + lines
+    expect(chatText(asked)).toBe('What should I have done differently here?\nMy notes around this trade · 2 entries, kept in my notes')
+    expect(withoutQuotedNotes(asked)).toBe('What should I have done differently here?')
+    // With its date, or written later.
+    expect(withoutQuotedNotes('Dec 16, 11:40 PM CT, before entry: Gap down.\n10:10 AM CT, after exit (written later, 2:14 PM CT): Cut it early.\nMine.')).toBe('Mine.')
+    // A time of his own in his words is not one of them.
+    expect(withoutQuotedNotes('Entered at 9:42 AM CT, at the low.')).toBe('Entered at 9:42 AM CT, at the low.')
+  })
+
+  it('the first line after words of his on its line (“My trade · …”, as Learn puts it): his words stay, theirs do not', () => {
+    const block = quoted('9:20 AM CT, before entry: Drew the range from the overnight high.', '9:44 AM CT, in the trade: Holding, stop below the low.')
+    const text = 'Help me check my reading of Sweeps and liquidity pools.\nMy trade · ' + block
+    expect(chatText(text)).toBe('Help me check my reading of Sweeps and liquidity pools.\nMy trade · My notes around this trade · 2 entries, kept in my notes')
+    expect(withoutQuotedNotes(text)).toBe('Help me check my reading of Sweeps and liquidity pools.\nMy trade ·')
+    expect(blankQuotedNotes(text).length).toBe(text.length)
+    // Cut off inside a line, the rest of that line is quoted too.
+    const cut = text.slice(0, text.indexOf('stop below'))
+    expect(chatText(cut)).not.toContain('Holding')
+  })
+})
+
 // ---------------------------------------------------------------- [1] [11] [2] Similar setups
 
 describe('Similar setups: his market reads that day, written and never changed before the entry, and only about this trade', () => {
@@ -294,17 +387,58 @@ describe('Similar setups: his market reads that day, written and never changed b
     expect(shortTags).toEqual(expect.arrayContaining(['1h', 'FVG']))
   })
 
-  it('the trading day starts at the evening open: a read from the evening before counts, one from that afternoon does not', () => {
+  it('his reads for a trade begin at the close of the session before: the evening and the 4–5 PM halt count, that afternoon’s session does not', () => {
     setNotes(
       note('n-evening', docOf(p('Asia low swept, 4H FVG below.', ct('18:10', '2026-12-16')))),
-      note('n-afternoon', docOf(p('London high swept, 1h FVG above.', ct('16:30', '2026-12-16'))))
+      note('n-halt-01', docOf(p('London high swept, 1h FVG above.', ct('16:30', '2026-12-16')))),
+      note('n-session', docOf(p('NY AM high swept, 15m FVG above.', ct('15:30', '2026-12-16'))))
     )
-    expect(notesBeforeEntry(config)(ct('09:00'))).toEqual(['Asia low swept, 4H FVG below.'])
-    // On a New York journal the day turns at the same moment (6 PM there).
-    expect(notesBeforeEntry(defaultJournalConfig(NEW_YORK, ct('08:00')))(ct('09:00'))).toEqual(['Asia low swept, 4H FVG below.'])
-    // Monday's day began on Sunday evening; Friday's reads are another day's.
-    setNotes(note('n-friday-1', docOf(p('Swept the Asia low, 4H FVG below.', ct('10:00', '2026-12-18')))), note('n-sunday-1', docOf(p('Gap up, 15m FVG below.', ct('17:30', '2026-12-20')))))
-    expect(notesBeforeEntry(config)(ct('09:00', '2026-12-21'))).toEqual(['Gap up, 15m FVG below.'])
+    const evening = ['London high swept, 1h FVG above.', 'Asia low swept, 4H FVG below.']
+    expect(notesBeforeEntry(config)(ct('09:00'))).toEqual(evening)
+    // On a New York journal the session closes at the same moment (5 PM there).
+    expect(notesBeforeEntry(defaultJournalConfig(NEW_YORK, ct('08:00')))(ct('09:00'))).toEqual(evening)
+    // Written in the halt, a read counts for the evening session's trades.
+    setNotes(note('n-halt-02', docOf(p('Swept the London high, 15m FVG above for the evening.', ct('16:40', '2026-12-16')))))
+    for (const cfg of [config, defaultJournalConfig(NEW_YORK, ct('08:00'))]) expect(notesBeforeEntry(cfg)(ct('17:20', '2026-12-16'))).toEqual(['Swept the London high, 15m FVG above for the evening.'])
+  })
+
+  it('Monday’s reads begin at Friday’s close: his weekend prep counts, Friday’s session does not', () => {
+    setNotes(
+      note('n-friday-1', docOf(p('Swept the Asia low, 4H FVG below.', ct('10:00', '2026-12-18')))),
+      note('n-weekend', docOf(p('Weekly prep: 4H FVG below, expecting a sweep of the Friday low.', ct('14:00', '2026-12-20')))),
+      note('n-sunday-1', docOf(p('Gap up, 15m FVG below.', ct('17:30', '2026-12-20'))))
+    )
+    const monday = ['Weekly prep: 4H FVG below, expecting a sweep of the Friday low.', 'Gap up, 15m FVG below.']
+    expect(notesBeforeEntry(config)(ct('09:00', '2026-12-21'))).toEqual(monday)
+    expect(notesBeforeEntry(defaultJournalConfig(NEW_YORK, ct('08:00')))(ct('09:00', '2026-12-21'))).toEqual(monday)
+    // From Friday 4 PM CT: a read written after Friday's close counts too.
+    setNotes(note('n-friday-2', docOf(p('Friday close: 1h FVG below, Asia low next.', ct('16:05', '2026-12-18')))))
+    expect(notesBeforeEntry(config)(ct('09:00', '2026-12-21'))).toEqual(['Friday close: 1h FVG below, Asia low next.'])
+  })
+
+  it('a line he wrote after the entry decides nothing about what he had read before it: below, above or between his lines', () => {
+    const trade = fileTrade('trade-912', ct('09:12'))
+    const j = indexJournal([trade], config, '2026-12-18', ct('16:00', '2026-12-18'), CT)
+    const asOf = (): { reads: readonly string[]; tags: string[] } => ({ reads: notesBeforeEntry(config)(ct('09:12')), tags: savedSetup(trade, j, config, undefined, indexMarks([]), notesBeforeEntry(config))!.tags })
+    // How he felt at 9:00 is no market read; market words he wrote at 9:18, after the entry, do not make it one.
+    setNotes(note('n-later-a', docOf(p('Feeling FOMO and anxious this morning.', ct('09:00')))))
+    const feeling = asOf()
+    expect(feeling).toEqual({ reads: [], tags: [] })
+    setNotes(note('n-later-a', docOf(p('Feeling FOMO and anxious this morning.', ct('09:00')), p('15m FVG got filled, swept the Asia low.', ct('09:18')))))
+    expect(asOf()).toEqual(feeling)
+    // A heading typed above his 9:00 read at 9:15 takes nothing away.
+    setNotes(note('n-later-b', docOf(p('15m FVG below, liquidity sweep of the Asia low.', ct('09:00')))))
+    const read = asOf()
+    expect(read.reads).toEqual(['15m FVG below, liquidity sweep of the Asia low.'])
+    expect(read.tags).toEqual(expect.arrayContaining(['15m', 'FVG']))
+    setNotes(note('n-later-b', docOf({ type: 'heading', attrs: { level: 2, writtenAt: ct('09:15') }, content: [{ type: 'text', text: 'ES Thursday' }] }, p('15m FVG below, liquidity sweep of the Asia low.', ct('09:00')))))
+    expect(asOf()).toEqual(read)
+    // A line put between two of his lines after the entry splits nothing: they are one read, as they were.
+    const together = docOf(p('Feeling FOMO and anxious.', ct('09:00')), p('15m FVG below, swept the Asia low.', ct('09:05')))
+    setNotes(note('n-later-c', together))
+    expect(notesBeforeEntry(config)(ct('09:40'))).toEqual(['Feeling FOMO and anxious.\n15m FVG below, swept the Asia low.'])
+    setNotes(note('n-later-c', docOf(p('Feeling FOMO and anxious.', ct('09:00')), p('Stopped out, should have waited.', ct('09:45')), p('15m FVG below, swept the Asia low.', ct('09:05')))))
+    expect(notesBeforeEntry(config)(ct('09:40'))).toEqual(['Feeling FOMO and anxious.\n15m FVG below, swept the Asia low.'])
   })
 
   it('a trade whose only pre-entry context is a read in his notes is ready: chosen, with its terms, like one with a Before picture', () => {
@@ -415,7 +549,21 @@ describe('a day’s page: how he is, said outright; a warning to himself is not'
     ['Avoid revenge and FOMO today.', []],
     ['No FOMO today, feeling calm.', ['Calm']],
     ['Feeling tired. Watch out for FOMO at the open.', ['Tired']],
-    ['Slept 5 hours, feeling tired.', ['Tired']]
+    ['Slept 5 hours, feeling tired.', ['Tired']],
+    // A state said outright stays, with an aim or a reminder after it in the same sentence.
+    ['Feeling anxious, need to slow down.', ['Anxious']],
+    ['Tired, keep size small today.', ['Tired']],
+    ['Feeling calm, waiting for the open.', ['Calm']],
+    ['Feeling confident, will only take A+ setups.', ['Confident']],
+    ['Anxious about CPI, staying small.', ['Anxious']],
+    ['Feeling focused - stay patient at the open.', ['Focused']],
+    ['Am I anxious, or just tired?', []],
+    // A warning, or another day, holds for the list after it: only what he says he feels now is kept.
+    ['Last week I was anxious, tired and rushed.', []],
+    ['Avoid FOMO, revenge, rushed entries.', []],
+    ['Watch out for FOMO, getting anxious and overtrading.', []],
+    ['Need to slow down, feeling anxious.', ['Anxious']],
+    ['Avoid FOMO today, I’m tired.', ['Tired']]
   ])('the plan “%s” says he goes into the day %j', (morning, feelings) => {
     expect(dayFacts(dayPage(morning), config).feelings).toEqual(feelings)
   })
@@ -491,6 +639,29 @@ describe('notes around a trade on its page: placed as they are, keyed one by one
     expect(placeOf(ct('09:43'), span)).toBe('in the trade')
     // To the second from his file, inside the trade.
     expect(placeOf(ct('09:42:30'), tradeSpan(fileTrade('file-1', ct('09:42')).data, CT)!)).toBe('in the trade')
+  })
+
+  it('a trade’s notes cost the entries of its stretch, not every entry of every note', () => {
+    // 750 days of notes, 150 timed lines each: one trade's stretch holds a few of them.
+    const notes: Note[] = []
+    for (let d = 0; d < 750; d++) {
+      const day = new Date(Date.UTC(2024, 0, 1) + d * 86_400_000).toISOString().slice(0, 10)
+      notes.push(note(`n-day-${String(d).padStart(4, '0')}`, docOf(...Array.from({ length: 150 }, (_, i) => p(`Line ${i + 1} of the day.`, ct('06:00', day) + i * 2 * MINUTE)))))
+    }
+    setNotes(...notes)
+    const trade = fileTrade('trade-many', ct('09:42', '2025-06-03'))
+    const first = collect.notesAroundTrade(trade.data, config)
+    expect(first.length).toBeGreaterThan(0)
+    expect(first.every((item) => item.entry.at >= ct('09:12', '2025-06-03') && item.entry.at <= ct('10:28', '2025-06-03'))).toBe(true)
+    // Counted, not timed: each entry of the stretch is placed among its twins with a key, and an
+    // entry outside it is passed over (on a busy machine a time says little).
+    const keyed = vi.spyOn(Map.prototype, 'set')
+    try {
+      expect(collect.notesAroundTrade(trade.data, config)).toEqual(first)
+      expect(keyed.mock.calls.length).toBeLessThan(1_000)
+    } finally {
+      keyed.mockRestore()
+    }
   })
 
   it('two pictures put in at one moment, and a paste of thousands of lines, each have a key of their own, worked out in one pass', () => {

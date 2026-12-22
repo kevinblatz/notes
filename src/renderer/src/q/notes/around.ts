@@ -119,9 +119,10 @@ export function laterText(item: Pick<AroundItem, 'entry' | 'later'>): string {
 }
 
 /**
- * The first line of the block in a draft: how the chat knows a message carries his notes (coach.ts
- * keeps it from a cloud model, and a follow-up that starts with it stays a follow-up), and how
- * every reader of his words knows the lines under it quote his notes (shared/trades/quotedNotes.ts).
+ * The first line of the block in a draft. With the lines in an entry's own form that `draftLines`
+ * writes under it, it is how the chat knows a message carries his notes (coach.ts keeps it from a
+ * cloud model, and a follow-up that quotes them stays a follow-up), and how every reader of his
+ * words knows which lines quote his notes (shared/trades/quotedNotes.ts), with this line or without.
  */
 export { NOTES_AROUND_HEADER }
 

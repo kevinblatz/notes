@@ -1,9 +1,10 @@
 /**
  * How far around a trade his notes count with it (Journal setup → Times → Notes around a trade):
  * the entries of his notes written from `beforeMin` minutes before the trade's entry to `afterMin`
- * minutes after its exit are shown on the trade's page, go into Q's review drafts, and the ones
- * written before the entry are part of what Similar setups compares. A journal of before keeps no
- * setting: it reads the default, 30 minutes each side.
+ * minutes after its exit are shown on the trade's page and go into Q's review drafts. Similar setups
+ * is apart from it: it reads his market reads written before the entry since the session before
+ * closed, whatever this setting (renderer q/notes/collect.ts `readsBefore`). A journal of before
+ * keeps no setting: it reads the default, 30 minutes each side.
  */
 import type { Profile } from './types'
 

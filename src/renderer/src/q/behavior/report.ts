@@ -16,7 +16,7 @@ import {
   type Range
 } from '../insights/model'
 import { dayFacts, dayRecordsOf, saysExitOnPlan, saysStopped } from './calendar'
-import { dayKey, tradeKey, type Checkins, type TradeNote } from './checkins'
+import { dayKey, tradeKey, type Checkins, type DayNote, type Sight, type TradeNote, type TradeSeen } from './checkins'
 import { pathAfter, type Bars, type Coverage, type Horizon, type PathRead, type Side } from './path'
 import { MINUTE_MS, receiptOf, writtenBefore } from '../research/decisions'
 import { enough, enoughGroup, notYet, rate } from '../sample'
@@ -165,6 +165,8 @@ export interface Difference {
   /** As the page has it. */
   page: string
   counts: 'check-in' | 'page'
+  /** The page's answer is what he told Q at the moment (a bookmark linked to the trade), not its own tags or words. */
+  told?: true
 }
 
 export interface Settled {
@@ -188,20 +190,29 @@ const labels = {
 
 /**
  * The trade's page and a check-in he saved in Q before it stopped asking, field by field. What
- * only one of them says counts. Where both say something and differ, his later word counts: the
- * check-in when he saved it at or after the trade last changed (`changedAt`, the entry's
- * updatedAt), else the page; each such field is a Difference, shown on the trade's page beside the
- * Earlier check-in so he can settle it there, and never changed in silence.
+ * only one of them says counts. Where both say something and differ, his later word counts. Its
+ * first sight (checkins.ts `seen`, kept by `firstSight`) decided which, and stands while the page
+ * still gives the answer it gave then; once the page's answer changes, the page counts: he changed
+ * it after the check-in. Never seen yet: the check-in when he saved it at or after the trade last
+ * changed (`changedAt`, the entry's updatedAt), else the page. Each such field is a Difference,
+ * shown on the trade's page beside the Earlier check-in so he can settle it there, and never
+ * changed in silence. `told`: the fields whose answer on the page's side is what he told Q at the
+ * moment (`tradeSide`).
  */
-export function settle(page: PageSays, checkin: TradeNote | undefined, changedAt: number): Settled {
+export function settle(page: PageSays, checkin: TradeNote | undefined, changedAt: number, told: readonly Difference['field'][] = []): Settled {
   const differs: Difference[] = []
   const later = !!checkin && checkin.at >= changedAt
-  /** One field: the page's, the check-in's, or, when they differ, the later one's. */
+  const seen = checkin?.seen
+  /** Which of the two counts where they differ (see above). */
+  const counts = (field: Difference['field'], own: unknown): Difference['counts'] =>
+    seen && seen.page[field] !== own ? 'page' : (seen?.counts[field] ?? (later ? 'check-in' : 'page'))
+  /** One field: the page's, the check-in's, or, when they differ, his later word. */
   function pick<T>(field: Difference['field'], own: T | undefined, saved: T | undefined, text: (value: T) => string): T | undefined {
     if (own === undefined) return saved
     if (saved === undefined || saved === own) return own
-    differs.push({ field, checkin: text(saved), page: text(own), counts: later ? 'check-in' : 'page' })
-    return later ? saved : own
+    const by = counts(field, own)
+    differs.push({ field, checkin: text(saved), page: text(own), counts: by, ...(told.includes(field) ? { told: true as const } : {}) })
+    return by === 'check-in' ? saved : own
   }
   const revenge = pick('revenge', page.revenge ? true : undefined, checkin?.revenge === undefined ? undefined : checkin.revenge === 'yes', labels.revenge) === true
   const exit = pick<NonNullable<TradeNote['exit']>>('exit', page.exit, checkin?.exit, labels.exit)
@@ -218,11 +229,157 @@ export function settle(page: PageSays, checkin: TradeNote | undefined, changedAt
   }
 }
 
-/** Hours slept: the day's page, a day check-in saved before, or, when they differ, the later of the two. */
-function laterSleep(page: number | undefined, record: Entry | undefined, checkin: { sleep?: number; at: number } | undefined): number | undefined {
+/** Which counts where a day check-in's hours of sleep and the day's page differ: as `settle` decides for a trade. */
+function sleepCounts(page: number, record: Entry | undefined, checkin: DayNote): 'check-in' | 'page' {
+  const seen = checkin.seen
+  if (seen && seen.sleep !== page) return 'page'
+  return seen?.counts ?? (record && checkin.at >= record.updatedAt ? 'check-in' : 'page')
+}
+
+/** Hours slept: the day's page, a day check-in saved before, or, when they differ, his later word (`sleepCounts`). */
+function laterSleep(page: number | undefined, record: Entry | undefined, checkin: DayNote | undefined): number | undefined {
   if (page === undefined) return checkin?.sleep
   if (checkin?.sleep === undefined || checkin.sleep === page) return page
-  return record && checkin.at >= record.updatedAt ? checkin.sleep : page
+  return sleepCounts(page, record, checkin) === 'check-in' ? checkin.sleep : page
+}
+
+/** What he told Q at the moment about a trade, from the bookmarks linked to it. */
+export interface SaidToQ {
+  /** The idea he said before the entry, about its market and side, written before it. */
+  idea?: MomentHint
+  /** The words of its one exit bookmark, at its exit. */
+  exitText: string
+  /** Those words, when they say outright how the exit went (no "not", "should", "if"…). */
+  exit: string
+  /** A rating he said at the entry, else in that idea. */
+  confidence?: number
+}
+
+/** Whether a bookmark counts for its trade by `now`: said by then, and no pass written after its moment. */
+const linkedBy = (m: MomentHint, now: number): boolean => Number.isFinite(m.at) && m.at <= now && !(m.kind === 'pass' && receiptOf(m) !== 'live')
+
+/** The bookmarks linked to a trade that count for it by `now`. */
+export const linkedTo = (entryId: string, moments: readonly MomentHint[], now: number): MomentHint[] => moments.filter((m) => m.entryId === entryId && linkedBy(m, now))
+
+/** What he told Q at the moment, from a trade's linked bookmarks (`linked`): its idea, its exit, its entry. */
+function saidToQ(row: Observation, direction: Side | undefined, linked: readonly MomentHint[]): SaidToQ {
+  // Only a directly linked idea stated before the execution can evidence an ex-ante view.
+  const idea = linked
+    .filter(
+      (m) =>
+        m.kind === 'idea' &&
+        m.direction &&
+        row.start !== null &&
+        m.at < row.start &&
+        writtenBefore(m, row.start) &&
+        m.symbol === row.symbol &&
+        tradingDayAt(m.at, CT) === row.day
+    )
+    .sort((a, b) => b.at - a.at)[0]
+  const closed = linked.filter(
+    (m) =>
+      m.kind === 'exit' &&
+      row.start !== null &&
+      m.at >= row.start &&
+      row.end !== null &&
+      Math.abs(m.at - row.end) <= 2 * minute &&
+      (!m.symbol || m.symbol === row.symbol)
+  )
+  const exitText = closed.length === 1 ? closed[0]!.text : ''
+  const exit = exitText && !/\b(?:not|never|no|didn['’]?t|could|perhaps|maybe|should|if|without|wasn['’]?t)\b/i.test(exitText) ? exitText : ''
+  const opening = linked.filter(
+    (m) =>
+      m.kind === 'entry' &&
+      row.start !== null &&
+      Math.abs(m.at - row.start) <= 2 * minute &&
+      (!m.symbol || m.symbol === row.symbol) &&
+      (!m.direction || m.direction === direction) &&
+      (row.end === null || m.at < row.end)
+  )
+  const openingScore = opening.length === 1 ? ratingOf(opening[0]!.text) : undefined
+  return { idea, exitText, exit, confidence: openingScore ?? ratingOf(idea?.text ?? '') }
+}
+
+/**
+ * The side of a trade an earlier check-in is compared with, built once for Behavior and for the
+ * trade's page (TradeCheckin.tsx), so the differences he sees are the ones Behavior settles: what
+ * its page says (`pageSays`), with what he told Q at the moment (`saidToQ`: an exit bookmark's
+ * words, a rating at the entry or in the idea before it). `row`: the trade in the journal Behavior
+ * reads (insights/model.ts `indexJournal`); without one, Behavior does not read the trade, and only
+ * its page counts. `told`: the answers that are what he told Q, not the page's own.
+ */
+export function tradeSide(entry: Entry, row: Observation | undefined, linked: readonly MomentHint[]): { page: PageSays; told: Difference['field'][]; said: SaidToQ } {
+  const d = entry.data
+  if (!row) return { page: pageSays(d), told: [], said: { exitText: '', exit: '' } }
+  const direction = d.origins.direction?.from === 'default' ? undefined : (d.direction ?? undefined)
+  const said = saidToQ(row, direction, linked)
+  const own = pageSays(d)
+  const page = pageSays(d, { exit: said.exit, confidence: said.confidence })
+  return { page, told: (['exit', 'confidence'] as const).filter((field) => page[field] !== own[field]), said }
+}
+
+/** A check-in's first sight of its trade's side: what it said, and which of the two counted where they differed. */
+function tradeSeen(page: PageSays, checkin: TradeNote, changedAt: number, now: number): TradeSeen {
+  const { differs } = settle(page, { ...checkin, seen: undefined }, changedAt)
+  return { at: now, page: { ...page }, counts: Object.fromEntries(differs.map((d) => [d.field, d.counts])) }
+}
+
+const FIELDS = ['revenge', 'exit', 'timing', 'confidence'] as const
+
+/**
+ * A check-in's first sight after he changed the page: `was` and `own` are what the page itself said
+ * before and after (`pageSays`), `side` what its side says now (`tradeSide`). An answer the page now
+ * gives otherwise is his later word, and stays it: one he takes off and gives again counts over the
+ * check-in it was first compared with. Null when the change gave no answer (a picture, a star).
+ */
+export function givenAgain(seen: TradeSeen, was: PageSays, own: PageSays, side: PageSays): TradeSeen | null {
+  const given = FIELDS.filter((field) => was[field] !== own[field])
+  if (!given.length) return null
+  const page: PageSays = { ...seen.page }
+  const counts = { ...seen.counts }
+  for (const field of given) {
+    delete page[field]
+    delete counts[field]
+    if (side[field] === undefined) continue
+    Object.assign(page, { [field]: side[field] })
+    counts[field] = 'page'
+  }
+  return { ...seen, page, counts }
+}
+
+/**
+ * First sight of the check-ins he saved before (`settle`), for those not seen yet: for a trade,
+ * what its side says now and which of the two counts where they differ (one Behavior does not read
+ * yet, like a trade he only told Q, is seen by its page, so the import that confirms it moves none
+ * of its answers); for a Chicago day with hours of sleep, the hours its page gives now and which counts where they
+ * differ. Both decided as before, by when the page last changed. Kept with the check-ins
+ * (checkins.ts `keepSight`), from then on a change to a page that has nothing to do with an answer
+ * moves none of them.
+ */
+export function firstSight(input: Pick<Inputs, 'journal' | 'entries' | 'days' | 'config' | 'notes' | 'moments' | 'now'>): Sight {
+  const { journal: j, entries, config, notes, moments, now } = input
+  const sight: Sight = { trades: {}, days: {} }
+  const unseen = new Set(Object.keys(notes.trades).filter((key) => !notes.trades[key]!.seen))
+  if (unseen.size) {
+    const index = new Map(entries.filter((e) => isLive(e) && e.data.kind === 'trade' && !e.data.missed && unseen.has(tradeKey(e))).map((e) => [e.id, e]))
+    const rows = new Map(j.rows.filter((row) => index.has(row.id)).map((row) => [row.id, row]))
+    for (const entry of index.values()) {
+      const key = tradeKey(entry)
+      sight.trades[key] = tradeSeen(tradeSide(entry, rows.get(entry.id), linkedTo(entry.id, moments, now)).page, notes.trades[key]!, entry.updatedAt, now)
+    }
+  }
+  const days = dayRecordsOf(entries, input.days)
+  for (const [key, note] of Object.entries(notes.days)) {
+    if (note.seen || note.sleep === undefined || !key.startsWith(CT + '|')) continue
+    const record = days.get(key.slice(-10))
+    const page = dayFacts(record, config).sleep
+    sight.days[key] = {
+      at: now,
+      ...(page === undefined ? {} : { sleep: page }),
+      ...(page === undefined || page === note.sleep ? {} : { counts: sleepCounts(page, record, { ...note, seen: undefined }) })
+    }
+  }
+  return sight
 }
 
 function validSize(row: Observation, entry: Entry) {
@@ -335,21 +492,12 @@ function sample(input: Inputs, horizon: Horizon) {
     const day = dayFacts(record, config)
     const direction = d.origins.direction?.from === 'default' ? undefined : (d.direction ?? undefined)
     const path = direction ? pathAfter(data, row.symbol, row.start, direction, horizon, now) : undefined
+    // What its page says, with what he told Q at the moment (its linked idea, exit and entry): the
+    // side the trade's page compares an earlier check-in with too (`tradeSide`).
+    const side = tradeSide(entry, row, linked.get(row.id) ?? [])
     // Only a directly linked idea stated before the execution can evidence an ex-ante view.
     // A manually entered bias can have been written later. Keep those cohorts separate.
-    const idea = linked
-      .get(row.id)
-      ?.filter(
-        (m) =>
-          m.kind === 'idea' &&
-          m.direction &&
-          row.start !== null &&
-          m.at < row.start &&
-          writtenBefore(m, row.start) &&
-          m.symbol === row.symbol &&
-          tradingDayAt(m.at, CT) === row.day
-      )
-      .sort((a, b) => b.at - a.at)[0]
+    const { idea, exitText, exit: explicit } = side.said
     const bias =
       idea?.direction ??
       (d.origins.bias?.from !== 'default' && d.bias === 'bullish'
@@ -367,23 +515,6 @@ function sample(input: Inputs, horizon: Horizon) {
         }
       : undefined
     const states = d.states.filter((s) => s.origin?.from !== 'default' && s.phase !== 'after')
-    const closed =
-      linked
-        .get(row.id)
-        ?.filter(
-          (m) =>
-            m.kind === 'exit' &&
-            row.start !== null &&
-            m.at >= row.start &&
-            row.end !== null &&
-            Math.abs(m.at - row.end) <= 2 * minute &&
-            (!m.symbol || m.symbol === row.symbol)
-        ) ?? []
-    const exitText = closed.length === 1 ? closed[0]!.text : ''
-    const explicit =
-      exitText && !/\b(?:not|never|no|didn['’]?t|could|perhaps|maybe|should|if|without|wasn['’]?t)\b/i.test(exitText)
-        ? exitText
-        : ''
     const exitMood = /\b(?:i (?:was |got |felt |am )?|i['’]m |feeling )(?:nervous|anxious|scared|fearful)\b/i.test(explicit)
     // How he felt: the trade's own states, an exit he said nervously, and a check-in he saved before;
     // how he went into the day: the feelings of the day's plan before the open, and a day check-in.
@@ -395,23 +526,9 @@ function sample(input: Inputs, horizon: Horizon) {
       exitMood ||
       checkin?.feeling === 'Anxious' ||
       checkin?.feeling === 'Fearful'
-    const opening =
-      linked
-        .get(row.id)
-        ?.filter(
-          (m) =>
-            m.kind === 'entry' &&
-            row.start !== null &&
-            Math.abs(m.at - row.start) <= 2 * minute &&
-            (!m.symbol || m.symbol === row.symbol) &&
-            (!m.direction || m.direction === direction) &&
-            (row.end === null || m.at < row.end)
-        ) ?? []
-    const openingScore = opening.length === 1 ? ratingOf(opening[0]!.text) : undefined
     // The exit: Cut winner early (his tag or his words at the exit), stopped out, or to plan in his
     // words; the entry: his Entered early or Entered late tag; confidence: a rating he said.
-    const page = pageSays(d, { exit: explicit, confidence: openingScore ?? ratingOf(idea?.text ?? '') })
-    const { revenge, noRevenge, exit, timing, confidence, confidenceFrom } = settle(page, checkin, entry.updatedAt)
+    const { revenge, noRevenge, exit, timing, confidence, confidenceFrom } = settle(side.page, checkin, entry.updatedAt, side.told)
     const earlyExit = exit === 'cut early'
     const stopped = exit === 'stopped'
     const exitAtStop =

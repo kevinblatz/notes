@@ -71,11 +71,13 @@ export function querySetup(
 }
 
 /**
- * His notes before an entry: his market reads in his notes with q on, from the trading day of the
- * entry on the journal's clock, with only the words he had provably written before it, none
- * written or changed at or after it (collect.ts `readsBefore`). Apart from the stretch the trade's
- * page shows (Notes around a trade): a read from the morning counts for a trade in the afternoon.
- * savedSetup (model.ts) keeps a read only when the market and the side it names are the trade's.
+ * His notes before an entry: his market reads in his notes with q on, written since the session
+ * before the entry closed (4 PM CT the trading day before; Friday's for Monday, so his weekend prep
+ * counts), read from only the words he had provably written before it, none written or changed at
+ * or after it (collect.ts `readsBefore`). Apart from the stretch the trade's page shows (Notes
+ * around a trade), whatever that setting: a read from the morning counts for a trade in the
+ * afternoon. savedSetup (model.ts) keeps a read only when the market and the side it names are
+ * the trade's.
  */
 export function notesBeforeEntry(config: JournalConfig): NotesBefore {
   const zone = config.profile.timeZone

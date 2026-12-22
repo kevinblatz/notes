@@ -7,7 +7,8 @@
  *   sleepOf(text)        hours slept, when one sentence says how many ("slept 6 hours", "7.5h sleep");
  *                        a rating is not hours ("sleep: 6/10")
  *   payoutOf(text)       a payout received that day, said outright ("payout came in", "got my payout");
- *                        one denied, approved or still processing is not one received
+ *                        one denied, approved or still processing is not one received, and what its
+ *                        status was before ("after it was on hold all week") takes nothing away
  *   saysStopped(text)    "I got stopped out", "my stop was hit"
  *   saysExitOnPlan(text) "hit my target", "took profit at my target", "exited per my plan"
  *   feelingsOf(plan, config)   the states of mind he says he is in, in the plan before the open
@@ -90,8 +91,19 @@ const PAYOUT = [
   /\bgot paid out\b/i
 ]
 
-/** A payout asked for, refused or on its way is not one received: "got my payout denied", "got my payout approved". */
-const NOT_RECEIVED = /\b(?:denied|deny|rejected|declined|refused|approved|approval|processing|in process|on hold|held|cancell?ed|under review|in review|submitted|flagged)\b/i
+/** Where a payout can stand short of received. */
+const STATUS = String.raw`(?:denied|rejected|declined|refused|approv(?:ed|al)|processing|in process|on hold|held(?!\s+off\b)|cancell?ed|under review|in review|submitted|flagged)\b`
+const LINKING = String.raw`request(?:s|ed)?|was|is|got|has been|had been|been|just|still|now|again`
+
+/**
+ * A payout asked for, refused or on its way is not one received. Only a status said of the payout
+ * itself, right after it ("got my payout denied", "got my payout approved", "my payout request was
+ * denied", "payout is processing") or as where it stands now ("got my payout but it's still
+ * processing", "now it's under review"): what it was before ("got my payout after it was on hold
+ * all week", "after 3 days processing") or "held" said of something else ("held off trading the
+ * open") is not one.
+ */
+const NOT_RECEIVED = new RegExp(String.raw`\bpay ?outs?\b(?:\s+(?:` + LINKING + String.raw`))*\s+` + STATUS + String.raw`|\b(?:but|now)\s+(?:(?:it['’]?s|it|` + LINKING + String.raw`)\s+)*` + STATUS, 'i')
 
 /** A payout received that day, said outright: "payout came in", "got my payout", "received a $1,500 payout". */
 export function payoutOf(text: string): boolean {
@@ -112,16 +124,38 @@ export function saysExitOnPlan(text: string): boolean {
   return sentences(withoutQuotedNotes(text)).some((sentence) => says(sentence) && ON_PLAN.test(sentence))
 }
 
+/** A sentence's clauses: split at its commas, semicolons and spaced dashes, never at "and", "but" or "so". */
+const clauses = (sentence: string): string[] =>
+  sentence
+    .split(/[,;]|\s+[-–—]\s+/)
+    .map((clause) => clause.trim())
+    .filter(Boolean)
+
+/** A clause that says outright how he feels now: "feeling anxious", "I'm tired", "and I feel calm". */
+const FEELS_NOW = /^(?:(?:and|but|so|though|today|now|still)\s+)*(?:feeling|i\s+feel|i\s+am|i['’]?m)\b/i
+
 /**
  * The states of mind he says he is in, in the plan before the open: his own list of states, read
- * in each sentence that says how he is now. A sentence that warns him or sets him an aim, plans,
- * wishes, asks or speaks of another day says nothing of how he is ("Watch out for FOMO at the
- * open.", "FOMO kills, wait for the sweep.", "Stay patient.", "Last week I was anxious all week.");
- * a "no" or a "not" is left to the trade reader, which knows how far it reaches ("No FOMO today,
- * feeling calm": calm).
+ * in each clause that says how he is now. A question says nothing; nor does a clause that warns
+ * him or sets him an aim, plans, wishes or speaks of another day ("Watch out for FOMO at the
+ * open.", "FOMO kills, wait for the sweep.", "Stay patient.", "Avoid revenge and FOMO today."), nor
+ * the rest of its sentence ("Avoid FOMO, revenge, rushed entries.", "Last week I was anxious, tired
+ * and rushed."). The state he says outright beside it stays: before it ("Feeling anxious, need to
+ * slow down.") or after it, said as how he feels ("Need to slow down, feeling anxious."). A "no" or
+ * a "not" is left to the trade reader, which knows how far it reaches ("No FOMO today, feeling
+ * calm": calm).
  */
 export function feelingsOf(plan: string, config: JournalConfig): string[] {
-  const kept = sentences(plan).filter((sentence) => !WARNS.test(sentence) && !NOT_NOW.test(sentence) && !sentence.endsWith('?'))
+  const kept: string[] = []
+  for (const sentence of sentences(plan)) {
+    if (sentence.endsWith('?')) continue
+    let elsewhere = false
+    for (const clause of clauses(sentence)) {
+      if (WARNS.test(clause) || NOT_NOW.test(clause)) elsewhere = true
+      else if (FEELS_NOW.test(clause)) elsewhere = false
+      if (!elsewhere) kept.push(clause)
+    }
+  }
   if (kept.length === 0) return []
   const names = new Map(config.states.map((state) => [state.id, state.name]))
   return [...new Set(marksOf(kept.join('\n'), config).flatMap((mark) => (mark.kind === 'state' && mark.id && names.has(mark.id) ? [names.get(mark.id)!] : [])))]

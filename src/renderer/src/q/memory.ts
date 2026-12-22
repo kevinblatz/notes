@@ -95,7 +95,12 @@ const withoutNoteWords = <T extends { text: string; evidence?: string; researchQ
   for (const field of ['evidence', 'researchQuery', 'heard'] as const) if (typeof line[field] === 'string') next[field] = chatText(line[field]!)
   return (['text', 'evidence', 'researchQuery', 'heard'] as const).every((field) => next[field] === line[field]) ? line : next
 }
-export type Line = z.infer<typeof chat> & { images?: string[]; marks?: QAnnotation[] }
+/**
+ * A chat line as Q holds it. `images` and `marks` stay in this window only, and so does `shown`: a
+ * model's answer to a message that quoted his notes, shown in place of its kept `text`
+ * (shared/trades/quotedNotes.ts `NOTES_ANSWER`), since it can repeat their words.
+ */
+export type Line = z.infer<typeof chat> & { images?: string[]; marks?: QAnnotation[]; shown?: string }
 const options = z.object({
   active: z.boolean(),
   events: z.boolean(),

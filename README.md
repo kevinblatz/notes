@@ -638,7 +638,8 @@ words long after, and **Open** to go to it in the note. Pictures from that stret
 Change the minutes under **Journal setup → Times → Notes around a trade**. A note is never a
 trade: these are the trade's context, and switched off a note leaves the section at once. Sent
 with **Add context with Q**, they go onto the trade's words as your notes, quoted: nothing reads
-them as what you say about the trade, and Q's chat keeps how many, never their words.
+them as what you say about the trade, and Q's chat keeps how many, never their words, nor a
+model's answer to them (shown, never kept).
 
 For a [saved trade review](docs/LAB.md#review-a-saved-trade), add a chart picture and mark
 it **Before** only when it shows what you could see before entry. Trades is home: how you felt,
@@ -647,7 +648,7 @@ page, and Q reads them there; it asks for no check-in (one you saved before show
 **Earlier check-in**). **Review with Q** and **Add context with Q** put your notes around the
 trade in their drafts, with their times. **Watch replay** opens matching footage when available.
 **Similar setups** compares saved trades automatically, with your market reads written in your
-notes that day before the entry as part of what you saw. Use **Trade videos → Add video** for an existing recording.
+notes from the last session’s close up to the entry as part of what you saw. Use **Trade videos → Add video** for an existing recording.
 Keep the original file in place.
 
 **Trades** lists every trade by day, each day with its money. Your tags sit above the list as

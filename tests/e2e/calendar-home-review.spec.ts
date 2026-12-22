@@ -5,14 +5,16 @@
  * short and passed on it, and that he got in a minute later than he told Q. Add context with Q
  * puts those lines in its draft; sent, they go onto the trade's words as his notes, quoted: the
  * trade stays a trade, on the same time, with no tag from them, and Q's chat keeps how many
- * entries he sent, never their words, and no bookmark is made of them.
+ * entries he sent, never their words, and no bookmark is made of them. Taken to Learn, the trade
+ * goes with its own words only.
  *
  * A trade whose only pre-entry context is a market read in his notes is ready in Similar setups:
  * its terms are listed, and the comparison runs and finds the earlier trade with the same read.
  *
  * On a fresh profile Behavior still offers Earlier check-ins, so a check-in file he exported comes
  * back with Merge backup. Where a check-in he saved before and the trade's page differ, the page
- * he changed later counts and the trade's page says so.
+ * he changed later counts and the trade's page says so. Where the check-in is the later one, a
+ * star moves nothing, and the answer he takes off the page and gives again is the page's.
  *
  * Every word and number here is made up.
  */
@@ -150,12 +152,30 @@ test('Add context with Q on a said-only trade: his notes go onto it quoted, the 
     expect(memory).not.toContain(PASSED)
     expect(memory).not.toContain(LATER)
     expect(await bookmarks(page)).toEqual(marks)
+
+    // He adds words of his own that name a lesson, and takes it to Learn with the trade: the draft
+    // it makes has the trade's own words, never his notes quoted onto them.
+    await page.locator('.q-line').last().getByRole('button', { name: 'View trade', exact: true }).click()
+    await trade.getByRole('button', { name: 'Add context with Q', exact: true }).click()
+    await input.fill('It was a liquidity sweep of the London low.')
+    await input.press('Enter')
+    await page.locator('.q-line').last().getByRole('button', { name: 'Sweeps and liquidity pools' }).click()
+    await page.getByRole('button', { name: 'Apply to my trade' }).click()
+    await expect(input).toHaveValue(/My trade · Long MES at 9:42 after the London sweep\.\nIt was a liquidity sweep of the London low\.$/)
+    expect(await input.inputValue()).not.toContain('Notes I wrote around this trade')
     expect(errors).toEqual([])
   } finally {
     await quit()
     removeDataDir(dataDir)
   }
 })
+
+/** Back to the list, and that trade's page from it. */
+async function openTrade(page: Page, id: string): Promise<void> {
+  await page.keyboard.press('Escape')
+  await page.locator(`[data-testid="log-row"][data-id="${id}"]`).click()
+  await expect(page.getByTestId('entry-page')).toBeVisible()
+}
 
 const READ = '15m FVG below, liquidity sweep of the Asia low.'
 
@@ -203,7 +223,10 @@ test('Behavior on a fresh profile still offers Earlier check-ins: Merge backup b
   try {
     await setNow(app, page, fri(12, 0))
     // A trade his file brought, tagged Revenge trade on its page.
-    const [tradeId] = await seedJournal(app, [scoredTrade('Long MES off the sweep.', -100, -2_500, { instrument: 'MES', direction: 'long', entryMin: 10 * 60 + 42, exitMin: 10 * 60 + 50, mistakes: [{ id: 'revenge' }] })])
+    const [tradeId, laterId] = await seedJournal(app, [
+      scoredTrade('Long MES off the sweep.', -100, -2_500, { instrument: 'MES', direction: 'long', entryMin: 10 * 60 + 42, exitMin: 10 * 60 + 50, mistakes: [{ id: 'revenge' }] }),
+      scoredTrade('Short MES at the high.', -100, -2_500, { instrument: 'MES', direction: 'short', entryMin: 11 * 60 + 10, exitMin: 11 * 60 + 20, mistakes: [{ id: 'revenge' }] })
+    ])
     await openTrades(page)
     await page.getByTestId('tab-q').click()
     await page.locator('.q-header').getByRole('button', { name: 'Lab', exact: true }).click()
@@ -217,12 +240,18 @@ test('Behavior on a fresh profile still offers Earlier check-ins: Merge backup b
     await expect(earlier.getByTestId('earlier-checkins-none')).toHaveText('No earlier check-ins on this PC. If you exported them before, choose Merge backup to bring them back.')
     await expect(earlier.getByRole('button', { name: 'Merge backup' })).toBeVisible()
 
-    // The file he exported on his other PC: a day, and a check-in on this trade saved before he tagged it.
-    const created = (await storedLog(app))[0]!.createdAt
+    // The file he exported on his other PC: a day, a check-in on this trade saved before he tagged
+    // it, and one on the next trade saved as soon as it was stored, before any other change to it.
+    const stored = await storedLog(app)
+    const created = stored.find((entry) => entry.id === tradeId)!.createdAt
+    const createdLater = stored.find((entry) => entry.id === laterId)!.createdAt
     const backup = {
       version: 1,
       days: { 'America/Chicago|2026-11-20': { sleep: 8, feeling: 'Calm', at: fri(8, 0) - 7 * 86_400_000 } },
-      trades: { [`${tradeId}|${created}`]: { revenge: 'no', confidence: 3, at: created - 60_000 } }
+      trades: {
+        [`${tradeId}|${created}`]: { revenge: 'no', confidence: 3, at: created - 60_000 },
+        [`${laterId}|${createdLater}`]: { revenge: 'no', at: createdLater }
+      }
     }
     await earlier.locator('input[type="file"]').setInputFiles({ name: 'Q-checkins-2026-11-20.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) })
     await expect(earlier.getByRole('status')).toHaveText('Check-ins merged. Existing entries were kept.')
@@ -238,6 +267,27 @@ test('Behavior on a fresh profile still offers Earlier check-ins: Merge backup b
     await expect(checkin.getByTestId('earlier-checkin-differs').locator('li')).toHaveText([
       'Your check-in said No revenge; this page says Revenge. This page counts: it changed after you saved the check-in.'
     ])
+
+    // The next trade's check-in came after its tag, so it counts; a star on the trade moves nothing.
+    await openTrade(page, laterId!)
+    const differs = checkin.getByTestId('earlier-checkin-differs').locator('li')
+    const checkinCounts = 'Your check-in said No revenge; this page says Revenge. Your check-in counts: you saved it later. Change this answer on the page to settle it.'
+    await expect(differs).toHaveText([checkinCounts])
+    await page.getByTestId('entry-star').click()
+    await expect.poll(async () => typeof (await storedLog(app)).find((entry) => entry.id === laterId)!.data.starredAt).toBe('number')
+    await expect(differs).toHaveText([checkinCounts])
+    // He settles it on the page: the tag off (his check-in alone speaks), and on again (the page's now).
+    const revenge = page.getByTestId('trade-chips-mistakes').locator('[data-testid="tick"][data-id="revenge"]')
+    await revenge.click()
+    await expect(revenge).toHaveAttribute('aria-pressed', 'false')
+    await expect(checkin.locator('summary')).toContainText('No revenge')
+    await expect(differs).toHaveCount(0)
+    await revenge.click()
+    await expect(differs).toHaveText(['Your check-in said No revenge; this page says Revenge. This page counts: it changed after you saved the check-in.'])
+    // Kept with the check-in, so it is the same when he comes back to the trade.
+    await openTrade(page, tradeId!)
+    await openTrade(page, laterId!)
+    await expect(differs).toHaveText(['Your check-in said No revenge; this page says Revenge. This page counts: it changed after you saved the check-in.'])
     expect(errors).toEqual([])
   } finally {
     await quit()

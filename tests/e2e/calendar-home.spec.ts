@@ -165,6 +165,10 @@ test('a trade’s page lists his notes around the trade with their times, asks n
     await page.getByTestId('setup-tab-times').click()
     await expect(page.getByTestId('setup-notes-before')).toHaveAccessibleName('Notes before the entry: 30 min')
     await expect(page.getByTestId('setup-notes-after')).toHaveAccessibleName('Notes after the exit: 30 min')
+    // What the setting decides, and what it does not: Similar setups reads his reads whatever it is.
+    await expect(page.getByTestId('setup-notes-around').locator('.setup-help')).toHaveText(
+      'What you write in your notes from this long before a trade’s entry to this long after its exit shows on the trade’s page and goes into Q’s review drafts. Similar setups has a stretch of its own, whatever you set here: your market reads from the last session’s close (4 PM CT) up to the entry. Only notes with the q switch on.'
+    )
     await page.getByTestId('setup-notes-after').click()
     await page.getByRole('menuitemcheckbox', { name: 'None' }).click()
     await expect(page.getByTestId('setup-notes-after')).toHaveAccessibleName('Notes after the exit: None')

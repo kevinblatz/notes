@@ -94,7 +94,11 @@ function WindowGroup({ kind, windows, inUse }: { kind: WindowKind; windows: Time
 
 const minutesText = (minutes: number): string => (minutes === 0 ? 'None' : minutes < 60 ? `${minutes} min` : lengthText(minutes))
 
-/** How long before the entry and after the exit his notes count with a trade: on its page, in Q's review drafts, in Similar setups. */
+/**
+ * How long before the entry and after the exit his notes count with a trade: on its page and in Q's
+ * review drafts. Similar setups reads his market reads written before the entry since the session
+ * before closed, whatever this is (q/notes/collect.ts `readsBefore`).
+ */
 function NotesAroundTrade() {
   const setting = notesAroundOf(useConfig().profile)
   const set = (patch: Partial<NotesAround>): void => void change((config) => ({ ...config, profile: { ...config.profile, notesAround: { ...notesAroundOf(config.profile), ...patch } } }))
@@ -115,8 +119,8 @@ function NotesAroundTrade() {
         </span>
       </div>
       <p className="setup-help">
-        What you write in your notes from this long before a trade’s entry to this long after its exit shows on the trade’s page, goes into Q’s review drafts, and what you wrote before the entry
-        is part of what Similar setups compares. Only notes with the q switch on.
+        What you write in your notes from this long before a trade’s entry to this long after its exit shows on the trade’s page and goes into Q’s review drafts. Similar setups has a stretch of
+        its own, whatever you set here: your market reads from the last session’s close (4 PM CT) up to the entry. Only notes with the q switch on.
       </p>
     </div>
   )

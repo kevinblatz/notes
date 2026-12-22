@@ -17,22 +17,23 @@
  *   readAt(id, at, timeKnown)       one read, found again by its time
  *   entriesBetween(from, to)        the timed entries and pictures written in [from, to)
  *   notesAroundTrade(data, config)  the entries and pictures written around one trade, placed against it (around.ts)
- *   readsBefore(at, zone)           his market reads of that trading day written before `at`, no word of them at or after it
+ *   readsBefore(at, zone)           his market reads written before `at` since the session before closed, no word of them at or after it
  *   noteName(id)                    the shared note's name, as the board shows it
  *   besideQ()                       the note open when Q came to the front, for "this"
  *   useShared()                     for views: draws again whenever the notes change
  */
+import { CT } from '@shared/bias/clock'
 import { EDIT_GRACE_MS } from '@shared/content'
 import { entriesOf, type NoteEntry } from '@shared/noteEntries'
 import { qHeading, qNotes } from '@shared/qSwitch'
 import { SESSION_LOG_FIELD } from '@shared/sessionLog'
 import { notesAroundOf } from '@shared/trades/notesAround'
-import { tradingDayAt } from '@shared/trades/time'
+import { momentOf, tradingDayAt } from '@shared/trades/time'
 import type { EntryData, JournalConfig } from '@shared/trades/types'
 import type { Note } from '@shared/types'
 import { getState, useStore } from '../../state/store'
 import { aroundWindow, placed, tradeSpan, type AroundItem } from './around'
-import { readsOf, type MarketReadItem } from './reads'
+import { readsOf, readWords, type MarketReadItem } from './reads'
 
 interface Shared {
   note: Note
@@ -41,6 +42,11 @@ interface Shared {
   last: number | null
   /** Worked out the first time they are asked for. */
   reads: MarketReadItem[] | null
+  /**
+   * The reads of some of its entries (readsBefore: those he had written before a moment), by which
+   * entries, each worked out the first time it is asked for. Gone with the note's revision.
+   */
+  partReads?: Map<string, ReadonlyArray<{ at: number; words: string }>>
 }
 
 /** When the latest timed entry of a note was written, or null. */
@@ -145,12 +151,13 @@ export function entriesBetween(from: number, to: number): Array<{ noteId: string
   for (const [noteId, item] of sharedNotes()) {
     const seen = new Map<string, number>()
     for (const entry of item.entries) {
-      if (entry.at === null) continue
+      // Twins share their moment, so they are all in the stretch or all out of it: only the
+      // entries in it are counted, and an entry outside it costs a comparison.
+      if (entry.at === null || entry.at < from || entry.at >= to) continue
       // Its twins (`twins`): the entries of its kind, and its picture, written at that same moment.
       const key = `${entry.kind}|${entry.at}|${entry.kind === 'picture' ? (entry.attachmentId ?? '') : ''}`
       const n = seen.get(key) ?? 0
       seen.set(key, n + 1)
-      if (entry.at < from || entry.at >= to) continue
       found.push({ noteId, entry: entry as NoteEntry & { at: number }, n })
     }
   }
@@ -173,6 +180,8 @@ export function notesAroundTrade(data: EntryData, config: Pick<JournalConfig, 'p
 /** Longer than any trading day: Friday's runs from Thursday's evening open over the weekend. */
 const TRADING_DAY_SPAN_MS = 4 * 86_400_000
 const MINUTE_MS = 60_000
+/** The session closes at 4 PM on the Chicago clock (the 4–5 PM halt, and Friday's close for the weekend). */
+const SESSION_CLOSE_MIN = 16 * 60
 
 /**
  * The first minute of the trading day of `at` on `zone`'s clock. The trading day only ever moves
@@ -192,6 +201,20 @@ function tradingDayStart(at: number, zone: string): number {
 }
 
 /**
+ * Where his reads for a moment begin: when the session before it closed, 4 PM on the Chicago clock
+ * of the trading day before (Friday's for the day that opens on Sunday evening). What he wrote
+ * while the market was closed, in the 4–5 PM halt or over the weekend, is on the trading day that
+ * just ended, whose trades were all over: it is read for the next session's. Read on the Chicago
+ * clock, never as a fixed number of hours, so a weekend that changes the clocks is no different.
+ * Never later than the first minute of the trading day of `at`.
+ */
+export function readsFrom(at: number, zone: string): number {
+  const start = tradingDayStart(at, zone)
+  const close = momentOf(tradingDayAt(start - MINUTE_MS, zone), SESSION_CLOSE_MIN, CT)
+  return Number.isFinite(close) ? Math.min(start, close) : start
+}
+
+/**
  * Whether every word of an entry is sure to have been written before `at`: a line with its written
  * time kept, begun more than EDIT_GRACE_MS before `at`, whose words no mark says were changed at or
  * after it. Words added to a line within that grace of starting it carry no mark (the editor's
@@ -204,23 +227,31 @@ export function provablyBefore(entry: NoteEntry, at: number): boolean {
 }
 
 /**
- * His market reads (reads.ts) in his shared notes from the trading day of `at` on `zone`'s clock,
- * each with the words of its entries he had provably written before `at` (`provablyBefore`), the
- * oldest read first: what he had read of the market before that moment, for Similar setups
- * (matches/search.ts). A read none of whose entries is sure is left out, and so is every word of a
- * read written, or changed, at or after `at`.
+ * His market reads (reads.ts) in his shared notes written since the session before `at` closed
+ * (`readsFrom`), the oldest read first: what he had read of the market before that moment, for
+ * Similar setups (matches/search.ts). Only the entries he had provably written before `at`
+ * (`provablyBefore`) are read, and they alone make the reads: which of their words are a read, and
+ * where a read begins, are as the notes stood then. A line written or changed at or after `at`,
+ * below his lines, above them or between them, changes none of it.
  */
 export function readsBefore(at: number, zone: string): string[] {
-  const start = tradingDayStart(at, zone)
+  const start = readsFrom(at, zone)
   const found: Array<{ at: number; words: string }> = []
   for (const item of sharedNotes().values()) {
-    // A note with nothing written that day has no read of it: its reads are not worked out for this.
+    // A note with nothing written since then has no read of it.
     if (item.last === null || item.last < start) continue
-    for (const read of readsOfShared(item)) {
-      if (!read.timeKnown || read.at >= at || read.last < start) continue
-      const words = read.entries.filter((entry) => entry.kind === 'text' && !!entry.text?.trim() && provablyBefore(entry, at) && entry.at! >= start).map((entry) => entry.text!)
-      if (words.length) found.push({ at: read.at, words: words.join('\n') })
+    const picked: number[] = []
+    for (const [i, entry] of item.entries.entries())
+      if (entry.kind === 'text' && entry.text?.trim() && entry.at !== null && entry.at >= start && provablyBefore(entry, at)) picked.push(i)
+    if (!picked.length) continue
+    const key = picked.join(',')
+    item.partReads ??= new Map()
+    let reads = item.partReads.get(key)
+    if (!reads) {
+      reads = readsOf(item.note.id, picked.map((i) => item.entries[i]!), item.note.createdAt).map((read) => ({ at: read.at, words: readWords(read) }))
+      item.partReads.set(key, reads)
     }
+    found.push(...reads)
   }
   return found.sort((a, b) => a.at - b.at).map((read) => read.words)
 }

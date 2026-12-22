@@ -4,10 +4,13 @@
  * and what he wrote about the day), and Behavior reads them there (report.ts). What he saved stays
  * readable and is never deleted: a trade's on its page (TradeCheckin.tsx), the days here, with
  * Export and Merge backup so the file he keeps still works. A said-only trade linked by hand
- * carries its check-in to the trade from the file (`moveCheckin`).
+ * carries its check-in to the trade from the file (`moveCheckin`). Where one and its page differ,
+ * his later word is decided at first sight and kept with it (`seeEarlierCheckins`).
  */
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Download, Upload } from 'lucide-react'
+import { CT } from '@shared/bias/clock'
+import { tradingDayAt } from '@shared/trades/time'
 import type { Entry } from '@shared/trades/types'
 import {
   CHECKIN_KEY,
@@ -15,6 +18,7 @@ import {
   decodeCheckins,
   readCheckins,
   emptyCheckins,
+  keepSight,
   mergeBackup,
   moveTradeCheckin,
   tradeKey,
@@ -64,7 +68,11 @@ export function EarlierCheckins({ notes, zone, today, save, unreadable }: { note
     try {
       if (selected.size > 6_000_000) throw Error()
       const source = decodeCheckins(await selected.text())
-      if (save((next) => Object.assign(next, mergeBackup(next, source)))) setMessage('Check-ins merged. Existing entries were kept.')
+      if (save((next) => Object.assign(next, mergeBackup(next, source)))) {
+        setMessage('Check-ins merged. Existing entries were kept.')
+        // The ones it brought back are seen now, before a page changes for anything else.
+        void seeEarlierCheckins()
+      }
     } catch {
       setMessage('Choose a valid Q check-in backup up to 6 MB.')
     }
@@ -133,6 +141,45 @@ export function moveCheckin(from: Pick<Entry, 'id' | 'createdAt'>, to: Pick<Entr
   for (const update of listeners) update(next)
   return true
 }
+/**
+ * First sight of the check-ins he saved before (report.ts `firstSight`): for each one not compared
+ * yet with its trade's or its day's page, what the page says now and which of the two counts where
+ * they differ, kept with it (checkins.ts `keepSight`) and shown to every open check-in. Run as soon
+ * as the journal and the bookmarks are read (research/watch.tsx), and after Merge backup, so a page
+ * that later changes for anything else moves none of their answers. Writes nothing when nothing is
+ * new, and never over check-ins it cannot read. Resolves whether it kept any.
+ */
+export async function seeEarlierCheckins(): Promise<boolean> {
+  try {
+    const notes = readCheckins(localStorage)
+    if (!Object.values(notes.trades).some((note) => !note.seen) && !Object.values(notes.days).some((note) => !note.seen && note.sleep !== undefined)) return false
+    const [{ ensureJournalLoaded }, { getTrades }, { allEntries }, moments, { indexJournal }, { firstSight }, { appNow }] = await Promise.all([
+      import('../../trades/actions'),
+      import('../../trades/store'),
+      import('../../trades/select'),
+      import('../research/moments'),
+      import('../insights/model'),
+      import('./report'),
+      import('../../state/store')
+    ])
+    if (!(await ensureJournalLoaded())) return false
+    await moments.loadMoments()
+    // Linked to the trades as they are now that the journal is read.
+    moments.relinkMoments()
+    const now = appNow()
+    const entries = allEntries()
+    const { config, days } = getTrades()
+    const sight = firstSight({ journal: indexJournal(entries, config, tradingDayAt(now, CT), now, CT), entries, days, config, notes, moments: moments.readMoments(), now })
+    if (!Object.keys(sight.trades).length && !Object.keys(sight.days).length) return false
+    let kept = false
+    const next = changeCheckins(localStorage, (latest) => void (kept = keepSight(latest, sight)))
+    for (const update of listeners) update(next)
+    return kept
+  } catch {
+    return false
+  }
+}
+
 export function useCheckins() {
   const [error, problem] = useState('')
   const [initial] = useState(() => {

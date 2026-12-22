@@ -238,7 +238,20 @@ describe('Behavior reads the trade’s and the day’s pages in Trades', () => {
     ['Got my payout approved.', false],
     ['Payout is processing.', false],
     ['Got my payout rejected again.', false],
-    ['Payout came in, finally.', true]
+    ['Payout came in, finally.', true],
+    // What its status was before, or "held" said of something else, takes nothing from one received.
+    ['Got my payout after it was on hold all week.', true],
+    ['Received my $2,000 payout after 3 days processing.', true],
+    ['Got my first payout, it was under review since Monday.', true],
+    ['Got my payout today, held off trading the open.', true],
+    ['Got my payout request denied.', false],
+    ['Got my payout approval email.', false],
+    ['My payout has been approved.', false],
+    // Where it stands now, said after it, still does.
+    ['Got my payout but it’s still processing.', false],
+    ['Got my payout, now it’s under review again.', false],
+    ['Got my payout but it got denied.', false],
+    ['Got my payout but held off trading the open.', true]
   ])('a payout in “%s”', (text, said) => {
     expect(payoutOf(text)).toBe(said)
   })

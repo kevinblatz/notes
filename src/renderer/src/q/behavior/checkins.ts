@@ -4,12 +4,38 @@ import type { Entry } from '@shared/trades/types'
 
 export const moods = ['Calm', 'Focused', 'Confident', 'Anxious', 'Fearful', 'Rushed', 'Tired', 'Frustrated', 'FOMO'] as const
 const at = z.number().int().nonnegative().safe()
+/** Which of the two counts where an earlier check-in and the page differ. */
+const side = z.enum(['check-in', 'page'])
+/**
+ * First sight (report.ts `firstSight`): what the page said when this version first compared an
+ * earlier check-in with it, and, where the two differed, which counted then: his later word, by when
+ * the page had last changed. Kept with the check-in, in its backup too, and through a link by hand.
+ * From then on an answer moves to the page only when the page's answer changes (report.ts `settle`,
+ * and `givenAgain` for one he takes off and gives again), so a change that has nothing to do with it
+ * (a picture, a star, the import's fills, the journal's clock) moves nothing.
+ */
+const daySeen = z.object({ at, sleep: z.number().min(0).max(24).optional(), counts: side.optional() }).strict()
+const tradeSeen = z
+  .object({
+    at,
+    page: z
+      .object({
+        revenge: z.literal(true).optional(),
+        exit: z.enum(['cut early', 'stopped', 'on plan']).optional(),
+        timing: z.enum(['early', 'late']).optional(),
+        confidence: z.number().min(0).max(5).optional()
+      })
+      .strict(),
+    counts: z.object({ revenge: side.optional(), exit: side.optional(), timing: side.optional(), confidence: side.optional() }).strict()
+  })
+  .strict()
 const day = z
   .object({
     sleep: z.number().min(0).max(24).optional(),
     feeling: z.enum(moods).optional(),
     payout: z.literal(true).optional(),
-    at
+    at,
+    seen: daySeen.optional()
   })
   .strict()
 const trade = z
@@ -19,12 +45,20 @@ const trade = z
     timing: z.enum(['early', 'on plan', 'late']).optional(),
     exit: z.enum(['cut early', 'stopped', 'on plan', 'other']).optional(),
     revenge: z.enum(['yes', 'no']).optional(),
-    at
+    at,
+    seen: tradeSeen.optional()
   })
   .strict()
 
 export type DayNote = z.infer<typeof day>
 export type TradeNote = z.infer<typeof trade>
+export type DaySeen = z.infer<typeof daySeen>
+export type TradeSeen = z.infer<typeof tradeSeen>
+/** First sights to keep (report.ts `firstSight`), by the check-in's key. */
+export interface Sight {
+  trades: Record<string, TradeSeen>
+  days: Record<string, DaySeen>
+}
 // Creating a timezone formatter once per past session is expensive on a multi-year backup.
 const zones = new Set<string>()
 const validDay = z
@@ -83,9 +117,31 @@ export function changeCheckins(port: StoragePort, edit: (next: Checkins) => void
 export function moveTradeCheckin(notes: Checkins, from: string, to: string): boolean {
   const note = notes.trades[from]
   if (!note || from === to || notes.trades[to]) return false
+  // Its first sight goes with it: the link brings his words and tags onto this page, and an answer
+  // they give as before keeps the later word it had. One this page gives otherwise is the page's.
   notes.trades[to] = note
   delete notes.trades[from]
   return true
+}
+
+/** Keeps first sights on the check-ins that have none: one already kept never changes. True when any was added. */
+export function keepSight(notes: Checkins, sight: Sight): boolean {
+  let added = false
+  for (const [key, seen] of Object.entries(sight.trades)) {
+    const note = notes.trades[key]
+    if (note && !note.seen) {
+      note.seen = seen
+      added = true
+    }
+  }
+  for (const [key, seen] of Object.entries(sight.days)) {
+    const note = notes.days[key]
+    if (note && !note.seen) {
+      note.seen = seen
+      added = true
+    }
+  }
+  return added
 }
 
 export function mergeBackup(current: Checkins, backup: Checkins): Checkins {
@@ -93,7 +149,7 @@ export function mergeBackup(current: Checkins, backup: Checkins): Checkins {
 }
 
 export function setCheckin<T extends { at: number }>(items: Record<string, T>, id: string, note: T) {
-  if (Object.entries(note).some(([k, v]) => k !== 'at' && v !== undefined)) items[id] = note
+  if (Object.entries(note).some(([k, v]) => k !== 'at' && k !== 'seen' && v !== undefined)) items[id] = note
   else delete items[id]
 }
 

@@ -111,8 +111,8 @@ export function indexMarks(marks: readonly VoiceMark[]) {
 
 /**
  * What he had read of the market in his notes before a moment: his market reads in his notes with
- * q on (q/notes/collect.ts `readsBefore`), from that trading day, with only the words provably
- * written before it, one string to a read. Left out, notes add nothing.
+ * q on (q/notes/collect.ts `readsBefore`), written since the session before it closed, read from
+ * only the words provably written before it, one string to a read. Left out, notes add nothing.
  */
 export type NotesBefore = (at: number) => readonly string[]
 

@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { indexJournal, reportEvidence, type Observation } from '../../src/renderer/src/q/insights/model'
 import { defaultJournalConfig } from '@shared/trades/defaults'
+import { NOTES_ANSWER, NOTES_AROUND_HEADER } from '@shared/trades/quotedNotes'
 
 const state = vi.hoisted(() => ({
   provider: 'off',
@@ -10,7 +11,10 @@ const state = vi.hoisted(() => ({
   flow: '',
   lines: [],
   prefs: {},
+  /** What Q's chat keeps of its answer. */
   reply: '',
+  /** What Q shows of its answer without keeping it (memory.ts `Line.shown`), if anything. */
+  shown: '',
   error: '',
   /** What reached a model, if anything did. */
   asked: [] as string[]
@@ -20,8 +24,11 @@ vi.mock('../../src/renderer/src/q/memory', () => ({
   patch: (p: { warning?: string }) => {
     if (p.warning) state.error = p.warning
   },
-  addLine: (speaker: string, text: string) => {
-    if (speaker === 'Q') state.reply = text
+  addLine: (speaker: string, text: string, extra?: { shown?: string }) => {
+    if (speaker === 'Q') {
+      state.reply = text
+      state.shown = extra?.shown ?? ''
+    }
   },
   relevant: () => []
 }))
@@ -160,7 +167,30 @@ it('his notes around a trade, put in a draft for him, never go to a cloud model;
   await send()
   expect(state.error).toBe('')
   expect(state.asked).toHaveLength(1)
-  expect(state.reply).toBe('From the model.')
+  // Its answer may repeat their words: shown, and Q's chat keeps only that it answered.
+  expect(state.shown).toBe('From the model.')
+  expect(state.reply).toBe(NOTES_ANSWER)
+})
+it('his own words with his notes go on like any message he types: the times in his notes are no time filter, and the model on this PC answers', async () => {
+  const notes = [NOTES_AROUND_HEADER, '8:28 AM CT, before entry: Asia swept the highs, 15m FVG below.', '8:38 AM CT, in the trade: Holding above the FVG.', '8:43 AM CT, after exit: Out at the target.']
+  state.provider = 'ollama'
+  for (const draft of ['Talk me through this one, be blunt.\n' + notes.join('\n'), 'Talk me through this one, be blunt.\n' + notes.slice(0, 2).join('\n'), notes.join('\n')]) {
+    state.asked = []
+    state.draft = draft
+    state.reply = state.shown = state.error = ''
+    await send()
+    expect(state.error).toBe('')
+    expect(state.asked).toEqual([draft])
+    expect(state.shown).toBe('From the model.')
+    expect(state.reply).toBe(NOTES_ANSWER)
+  }
+  // His own words still ask for his stats by time, and get them here.
+  state.draft = 'What was my win rate on MES between 9:10 AM and 9:20 AM CT?\n' + notes.join('\n')
+  state.asked = []
+  state.reply = state.shown = state.error = ''
+  await send()
+  expect(state.asked).toEqual([])
+  expect(state.reply).toContain('0 of 1')
 })
 it('a follow-up that starts with his notes around the trade stays words for the trade, even when a line of them ends with a question', async () => {
   const { NOTES_AROUND_HEADER } = await import('../../src/renderer/src/q/notes/around')

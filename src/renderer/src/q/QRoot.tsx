@@ -22,6 +22,7 @@ import {
 import { useAllEntries } from '../trades/select'
 import { tradeTitle } from '../trades/format'
 import { isSaidOnly } from '@shared/trades/math'
+import { withoutQuotedNotes } from '@shared/trades/quotedNotes'
 import { appNow, useStore } from '../state/store'
 import { openEntry } from '../trades/actions'
 import { openJournal } from './review'
@@ -207,7 +208,9 @@ function Bubble({ line, nav, latest }: { line: Line; nav: Navigation; latest: bo
         )}
         <time>{showDate(line.at)}</time>
       </div>
-      <div className="q-bubble">{line.text}</div>
+      <div className="q-bubble">{line.shown ?? line.text}</div>
+      {/* A model's answer to his notes around a trade: shown here, never kept (shared/trades/quotedNotes.ts NOTES_ANSWER). */}
+      {line.shown !== undefined && <p className="q-caption">{line.text}</p>}
       {!you && <NoteAnswerCard timeline={line.timeline} reads={line.reads} nav={nav} />}
       {line.heard && line.heard !== line.text && (
         <details className="q-caption q-heard">
@@ -267,7 +270,8 @@ function Bubble({ line, nav, latest }: { line: Line; nav: Navigation; latest: bo
             <button
               className="qb-action"
               onClick={() =>
-                goLesson(lesson.id, line.entry ? entryById(line.entry)?.data.rawText.slice(0, 450) : line.evidence?.slice(0, 450))
+                // The trade's own words: his notes quoted onto it stay in his notes, out of Learn's draft and Q's chat.
+                goLesson(lesson.id, line.entry ? withoutQuotedNotes(entryById(line.entry)?.data.rawText ?? '').slice(0, 450) : line.evidence?.slice(0, 450))
               }
             >
               <BookOpen size={14} />

@@ -27,6 +27,11 @@ export default function LabWatch() {
       .then(relinkMoments)
       .catch(() => {})
   }, [ready, loaded, entries])
+  // Check-ins he saved before are seen against their pages once the journal is read, before a page
+  // changes for anything else (behavior/Editor.tsx `seeEarlierCheckins`).
+  useEffect(() => {
+    if (ready && loaded) void import('../behavior/Editor').then((m) => m.seeEarlierCheckins()).catch(() => {})
+  }, [ready, loaded])
   useEffect(() => {
     if (!ready) return
     let cancelled = false,
