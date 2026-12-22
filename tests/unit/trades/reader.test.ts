@@ -372,6 +372,36 @@ describe('ratings, other people, jokes and corrections', () => {
   })
 })
 
+describe('his spelling', () => {
+  const ctx = context()
+  const fills = (text: string): string[] => readEntry(text, ctx).suggestions.filter((suggestion) => suggestion.confidence === 'high').map((suggestion) => suggestion.key)
+
+  it('a slip in a word of his lists is that word, however rare, though autocorrect would never write it', () => {
+    for (const [text, right] of [
+      ['long 7304 out 7298, overiszed', 'long 7304 out 7298, oversized'],
+      ['long 7304 out 7298, countertrned', 'long 7304 out 7298, countertrend'],
+      ['long 7304 on the sellsdie sweep, out 7311', 'long 7304 on the sellside sweep, out 7311'],
+      ['long 7304 off the ovenight low, out 7311', 'long 7304 off the overnight low, out 7311'],
+      ['long 7304 out 7298, was tlted', 'long 7304 out 7298, was tilted']
+    ] as const) {
+      expect(fills(text), text).toEqual(fills(right))
+      expect(fills(text).length, text).toBeGreaterThan(fills('long 7304 out 7298').length)
+    }
+    expect(fills('long 7304 out 7298, overiszed')).toContain('mistake:oversized')
+  })
+
+  it('a word without its last g is read with it', () => {
+    for (const text of ['short 7326 out 7331, overtrading again', 'long 7304 out 7298, forcing trades', 'short 7326 out 7331, tilting', 'long 7304 out 7298, hesitating on the entry', 'long 7304 out 7298, revenge trading', 'took MES long 7304 waiting for the retest, out 7311']) {
+      const said = text.replace(/ing\b/g, 'in')
+      expect(said).not.toBe(text)
+      expect(fills(said), said).toEqual(fills(text))
+    }
+    expect(fills('long 7304 out 7298, revenge tradin')).toContain('mistake:revenge')
+    // A name one slip from a word of his lists ("marco", not macro) says nothing of the trade.
+    expect(fills('long 7304 out 7298, marco was up too')).toEqual(fills('long 7304 out 7298, he was up too'))
+  })
+})
+
 describe('without the word list', () => {
   it('still reads words typed correctly, and guesses at none', () => {
     const ctx = defaultContext(NOW, null)

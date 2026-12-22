@@ -372,6 +372,12 @@ interface Candidate {
   cost: number
 }
 
+/** The word a misspelling most likely stands for. `sure`: enough so to write it into his text. */
+interface Guess {
+  word: string
+  sure: boolean
+}
+
 function compareCandidates(a: Candidate, b: Candidate): number {
   return a.distance - b.distance || Number(b.boosted) - Number(a.boosted) || a.level - b.level || a.cost - b.cost
 }
@@ -417,7 +423,7 @@ export function addSpellingExtras(dictionary: Dictionary): Dictionary {
 export class Speller {
   private readonly user: Set<string>
   private readonly userList: string[]
-  private readonly guesses = new Map<string, string | null>()
+  private readonly guesses = new Map<string, Guess | null>()
   private readonly searches = new Map<string, Candidate[]>()
 
   constructor(
@@ -527,11 +533,26 @@ export class Speller {
     return false
   }
 
-  /** What autocorrect writes instead of `word`, or null to leave it as it is. */
-  fix(word: string, context: WordContext = NO_CONTEXT): string | null {
+  /**
+   * A word said without its last g, with it: "waitin" is waiting. What he wrote stays (`fix` leaves
+   * it); this is for whoever reads it. Null for any other word, and for a name ("Rollin said").
+   */
+  withG(word: string, context: WordContext = NO_CONTEXT): string | null {
+    const lower = word.toLowerCase()
+    if (!this.dropsG(lower) || this.dictionary?.level(lower) !== undefined || this.user.has(lower) || lookupTerm(word) || CASUAL_WORD_SET.has(lower) || KNOWN_NAMES.has(lower)) return null
+    if ((isCapitalised(word) && !context.sentenceStart) || (isAllCaps(word) && letterCount(word) <= 6)) return null
+    return `${lower}g`
+  }
+
+  /**
+   * What autocorrect writes instead of `word`, or null to leave it as it is. Only what is sure is
+   * written; whoever only reads his words says which ones it goes by (`goesBy`) and is told those
+   * on a likely guess too: "overiszed" is oversized to the trade reader, which knows that mistake.
+   */
+  fix(word: string, context: WordContext = NO_CONTEXT, goesBy?: (word: string) => boolean): string | null {
     if (!LETTER.test(word)) return null
     // Typed with a curly apostrophe: looked up with a straight one, written back curly.
-    if (word.includes('’')) return this.fix(word.replace(/’/g, "'"), context)?.replace(/'/g, '’') ?? null
+    if (word.includes('’')) return this.fix(word.replace(/’/g, "'"), context, goesBy)?.replace(/'/g, '’') ?? null
     const lower = word.toLowerCase()
     if (this.user.has(lower)) return null
     const term = lookupTerm(word)
@@ -549,7 +570,7 @@ export class Speller {
     if (fixed) return matchCase(word, fixed)
     const possessive = POSSESSIVE_RE.exec(word)
     if (possessive) {
-      const base = this.fix(possessive[1]!, context)
+      const base = this.fix(possessive[1]!, context, goesBy)
       return base === null ? null : `${base}${possessive[2]}`
     }
     if (CASUAL_WORD_SET.has(lower)) return null
@@ -564,7 +585,7 @@ export class Speller {
     if (isCapitalised(word) && !context.sentenceStart) return null
     if (letterCount(word) <= 2) return null
     const guess = this.guess(lower)
-    return guess === null ? null : matchCase(word, guess)
+    return guess !== null && (guess.sure || goesBy?.(guess.word)) ? matchCase(word, guess.word) : null
   }
 
   /**
@@ -764,18 +785,19 @@ export class Speller {
    * wins: within one edit, or two for words of five letters or more; closest first, then
    * trading words, then the more common word, then the likelier slip of the finger. With
    * nothing within two edits, a long word may still be badly misspelled (`farGuess`). A rare word
-   * is never the answer: a word this close to one is as often a name or a coinage the list lacks
-   * (imma is not imam), so it is underlined and offered in the menu instead.
+   * is never written: a word this close to one is as often a name or a coinage the list lacks
+   * (imma is not imam), so it is underlined and offered in the menu instead (not `sure`).
    */
-  private guess(lower: string): string | null {
+  private guess(lower: string): Guess | null {
     const cached = this.guesses.get(lower)
     if (cached !== undefined) return cached
     if (this.guesses.size > 4000) this.guesses.clear()
-    let result: string | null = null
+    const sure = (word: string | null): Guess | null => (word === null ? null : { word, sure: true })
+    let result: Guess | null = null
     const letters = letterCount(lower)
     const near = this.candidates(lower, letters >= 5 ? 2 : 1)
     if (near.length === 0) {
-      result = this.farGuess(lower)
+      result = sure(this.farGuess(lower))
       this.guesses.set(lower, result)
       return result
     }
@@ -785,7 +807,7 @@ export class Speller {
     // most likely a real word the list lacks, so it is left alone, unless its own ending is
     // put on wrong ("opportunitys").
     if (best && isInflectionOf(lower, best.word.toLowerCase())) {
-      result = this.endingFix(lower, ranked)
+      result = sure(this.endingFix(lower, ranked))
       this.guesses.set(lower, result)
       return result
     }
@@ -801,7 +823,7 @@ export class Speller {
       const short = letters <= 4 && !isSwap(lower, best.word.toLowerCase())
       // A word made of known parts ("journaling", "backtest", "fakeout") is kept as typed,
       // unless the correction only fixes its ending ("stoped" -> "stopped").
-      if (!unsure && !short && this.isKnownEnough(best) && this.keepsParts(lower, best.word)) result = best.word
+      if (!unsure && !short) result = { word: best.word, sure: this.isKnownEnough(best) && this.keepsParts(lower, best.word) }
     }
     this.guesses.set(lower, result)
     return result

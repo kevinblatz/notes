@@ -50,6 +50,9 @@ export function loosely(raw: string, speller: Speller | null | undefined): strin
   const lower = raw.toLowerCase().replace(/’/g, "'")
   if (SMALL_SLIPS[lower]) return SMALL_SLIPS[lower]!
   if (lower.length < 5 || KEYS.has(lower)) return lower
+  // "Waitin", "sellin": how he talks, read with its g.
+  const said = speller?.withG(raw)
+  if (said) return said
   const known = cache.get(lower)
   if (known !== undefined) return known
   let read = lower

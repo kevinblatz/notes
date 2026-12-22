@@ -669,6 +669,25 @@ describe('names, slang and shorthand', () => {
     expect(corrected('aight done')).toBe('aight done')
   })
 
+  it('is surer of what it reads than of what it writes: whoever reads his words says which ones it goes by', () => {
+    // A rare word, and a word whose parts the guess would change, are offered and never written.
+    for (const [typed, meant] of [['overiszed', 'oversized'], ['countertrned', 'countertrend'], ['sellsdie', 'sellside'], ['ovenight', 'overnight'], ['tlted', 'tilted']] as const) {
+      expect(speller.fix(typed, inSentence), typed).toBeNull()
+      expect(speller.fix(typed, inSentence, (word) => word === meant), typed).toBe(meant)
+      expect(speller.fix(typed, inSentence, () => false), typed).toBeNull()
+      expect(corrected(`it was ${typed}`), typed).toBe(`it was ${typed}`)
+    }
+    // What is sure is the same to both, and a name stays a name to both.
+    expect(speller.fix('displacment', inSentence, () => false)).toBe('displacement')
+    for (const name of ['marco', 'trent']) expect(speller.fix(name, inSentence, () => true), name).toBeNull()
+    // A word said without its g has it only for who reads: "tradin", but not a word of its own, a name or a code.
+    for (const [said, meant] of [['tradin', 'trading'], ['forcin', 'forcing'], ['overtradin', 'overtrading'], ['Waitin', 'waiting']] as const) {
+      expect(speller.withG(said, { ...inSentence, sentenceStart: true }), said).toBe(meant)
+      expect(speller.fix(said, inSentence), said).toBeNull()
+    }
+    for (const word of ['margin', 'begin', 'cabin', 'win', 'in', 'austin', 'Rollin', 'BALLIN', 'waiting', 'displacment']) expect(speller.withG(word, inSentence), word).toBeNull()
+  })
+
   it('Organize only underlines a word whose nearest guess is a rare one', () => {
     expect(speller.fix('tarrif', inSentence)).toBe('tariff')
     expect(corrected('tarrif news')).toBe('tariff news')

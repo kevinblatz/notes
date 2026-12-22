@@ -24,6 +24,22 @@ describe('readMarket: what a read names, seen or expected', () => {
     expect(modesOf(text)).toEqual(expected)
   })
 
+  it('reads a word without its last g as the word it is', () => {
+    const own = [
+      'sweeping the overnight low then closing back above the 0.79', 'waiting for the 4h fvg to hold, expecting a pump', 'price kept dropping into the 15m fvg and rejecting it',
+      'looking for it to keep pushing higher off the 15m fvg', 'they are raiding the asia high before dumping', 'the 4h candle is wicking into the range', 'nothing in the way, hoping it keeps running to the pdh'
+    ]
+    for (const text of own) expect(modesOf(text), text).not.toBeNull()
+    const table = [...TABLE.filter(([text]) => /[a-z]{2}ing\b/.test(text)), ...own.map((text) => [text, modesOf(text)] as const)]
+    expect(table.length).toBeGreaterThanOrEqual(14)
+    for (const [text, expected] of table) {
+      const said = text.replace(/(?<=[a-z]{2}in)g\b/g, '')
+      expect(modesOf(said), said).toEqual(expected)
+    }
+    // A word of its own gets no g.
+    expect(modesOf('margin in the cabin again')).toBeNull()
+  })
+
   it('reads a whole note of his kind of read: one set of keys, the expectation kept apart from what he saw', () => {
     const note = [
       '12/17 trades.',

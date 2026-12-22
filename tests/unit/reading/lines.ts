@@ -56,7 +56,7 @@ export const LINES: Line[] = [
   { shows: 'never again', door: 'quick', text: 'not taking that setup again. long 7317 out 7313.5', keeps: ['took MES long in 7317 out 7313.5 lost'] },
   { shows: 'chickened out of the rest of it', door: 'quick', text: 'long 7302 out 7309, chickened out of the runner', keeps: ['took MES long in 7302 out 7309 won'] },
   { shows: 'second guessed it and stayed in', door: 'quick', text: 'second guessed it the whole way, short 7328 out 7319.75', keeps: ['took MES short in 7328 out 7319.75 won'] },
-  { shows: 'it left without him adding', door: 'quick', text: 'shorted 7323 and it left without me adding, out 7314', keeps: ['took MES short in 7323 out 7314 won'], twins: { typo: 'Q7' } },
+  { shows: 'it left without him adding', door: 'quick', text: 'shorted 7323 and it left without me adding, out 7314', keeps: ['took MES short in 7323 out 7314 won'] },
   { shows: 'froze, then took it', door: 'quick', text: 'froze for a second then took the 7311 long, out 7318', keeps: ['took MES long … out 7318 …'] },
   { shows: 'missed the first, took the next', door: 'quick', text: 'missed the first tap, finally got the 7315 short, out 7306.5', keeps: ['took MES short … out 7306.5 …'] },
 

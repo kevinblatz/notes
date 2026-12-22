@@ -21,7 +21,7 @@ The method is NegEx/ConText (trigger words with a scope, pseudo-triggers, termin
 
 ## 1. Pipeline (`readEntry`, `tradeReader.ts:2471`)
 
-**1 Lex** (`:320`). The stored text never changes; every token keeps raw offsets. A word is matched as, in order: its contraction (`didnt`→`didn't`); itself when the reader's vocabulary has it (`shoulda`, `fomod`, `tpd`, `sweeped`; the corrector would turn "shoulda" into "should"); `Speller.fix`; else, for a word the checker rejects, the nearest reader-vocabulary word (1 edit, 2 for 8+ letters), marked `fuzzy` and never above medium. "to" before a `TOO_WORDS` word reads "too"; `b/e` and `tp 1` become one token. Without the word list it reads correctly typed text and guesses nothing.
+**1 Lex** (`:320`). The stored text never changes; every token keeps raw offsets. A word is matched as, in order: its contraction (`didnt`→`didn't`); itself when the reader's vocabulary has it (`shoulda`, `fomod`, `tpd`, `sweeped`; the corrector would turn "shoulda" into "should"); with its last g (`Speller.withG`: "tradin"); `Speller.fix`, which also gives the reader a guess it is not sure enough of to write, when the vocabulary has that word ("overiszed"→oversized); else, for a word the checker rejects, the nearest reader-vocabulary word (1 edit, 2 for 8+ letters), marked `fuzzy` and never above medium. "to" before a `TOO_WORDS` word reads "too"; `b/e` and `tp 1` become one token. Without the word list it reads correctly typed text and guesses nothing.
 
 **2 Clauses** (`:410`): at `, ; : ( ) —`, and with no punctuation before `but then because cuz tho though however btw which except`, before "so" + subject, and before "and/or" + subject or past verb.
 

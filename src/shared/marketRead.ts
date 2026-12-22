@@ -87,6 +87,12 @@ const MARKS: Record<string, '.' | ','> = { '.': '.', '!': '.', '?': '.', ';': '.
 /** A written-out term as one word: "fair value gap" reads as "fvg", "breaker block" as "breaker". */
 const TERM_WORDS: Record<string, string> = { BB: 'breaker' }
 
+/** Words the rules below go by that he says without their last g as well ("sweepin the lows", "expectin a pump"): read with it. */
+const WITH_G: ReadonlySet<string> = new Set(
+  ('anticipating closing coming crashing dealing dipping displacing dropping dumping expanding expecting failing falling filling flushing going grabbing heading holding hoping hunting inverting looking melting mooning ' +
+    'moving nothing opening planning pumping purging pushing raiding rallying reclaiming rejecting respecting ripping running selling squeezing sweeping taking tanking tapping targeting trading waiting watching wicking wishing').split(' ')
+)
+
 function tokenize(text: string): Token[] {
   const terms = spelledOutTerms(text)
   const out: Token[] = []
@@ -101,7 +107,8 @@ function tokenize(text: string): Token[] {
     }
     const raw = match[0]
     // "London's low" reads as "London low".
-    out.push({ t: MARKS[raw] ?? raw.toLowerCase().replace(/’/g, "'").replace(/'s$/, ''), from, to: from + raw.length })
+    const word = MARKS[raw] ?? raw.toLowerCase().replace(/’/g, "'").replace(/'s$/, '')
+    out.push({ t: WITH_G.has(`${word}g`) ? `${word}g` : word, from, to: from + raw.length })
   }
   return out
 }

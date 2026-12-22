@@ -748,8 +748,9 @@ function lex(text: string, ctx: ReaderContext, table: PhraseTable): Tok[] {
         tok.num = num
       }
     } else if (!vocab.has(lower)) {
-      // The corrector's answer, unless the reader knows the word as typed ("shoulda", "fomod", "tpd").
-      const fixed = speller ? speller.fix(raw, context) : null
+      // The corrector's answer, unless the reader knows the word as typed ("shoulda", "fomod", "tpd"). What it is not sure enough of
+      // to write, and what he says without its g, is read here when it is one of the reader's words: "overiszed", "forcin it".
+      const fixed = speller ? speller.withG(raw, context) ?? speller.fix(raw, context, (word) => vocab.has(word)) : null
       if (speller && /^[a-z]{3,}$/.test(lower) && !speller.check(raw, context)) unknown.push({ tok, typed: lower })
       if (fixed) tok.norm = straight(fixed).toLowerCase()
       else if (speller && lower.length >= 5 && !speller.check(raw, context)) {
