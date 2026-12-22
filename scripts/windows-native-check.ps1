@@ -22,10 +22,20 @@
       changes the window's layered alpha and back (reported for information). The database is
       read with Node's built-in node:sqlite, read-only; without Node on PATH those database
       checks are reported for information.
-    - clicking the tray icon hides and shows it (reported for information; locating the
-      icon depends on the Windows version)
+    - the show/hide key held down shows or hides the notes once, and the snapshot key held down
+      takes one snapshot; how long the notes take to show is reported
+    - clicking the tray icon hides and shows it: the click is sent the way the taskbar sends it, to
+      Electron's own window for its icons (finding the icon on the taskbar as well is reported for
+      information; that depends on the Windows version)
     - launching the app a second time does not create a second window
     - Alt+F4 hides to the tray instead of quitting
+    - a page whose process died is there again by itself, in the same window, on top, and takes a
+      quick note
+    - docked notes follow the screen to another resolution and back (where the machine can change it)
+    - Windows can end its session: the app lets it, and stores that it was closed properly
+    - asked to end from outside (--quit, what the setup of a newer version does), the app ends
+    - at 125% and 150% the notes dock, the banner runs across and the snapshot keeps the page
+      (reported for information: only the app is told this scaling, not Windows)
     - the daily banner (put up at start-up for this check, whatever the time is) runs across the
       top of the work area above the notes, cannot be activated, leaves the keyboard where it
       was when it appears and when it is clicked, stays above the notes when they come forward,
@@ -81,6 +91,8 @@ public static class Native {
   [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr parent, EnumProc callback, IntPtr lParam);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hWnd, StringBuilder name, int max);
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hWnd, int attribute, out RECT value, int size);
+  [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeoutW(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
 }
 "@
 [void][Native]::SetProcessDPIAware()
@@ -207,6 +219,25 @@ function Chord([string]$combo) {
   foreach ($key in $keys) { [Native]::keybd_event($key, 0, 0x2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }
   Start-Sleep -Milliseconds 500
 }
+# Holds a combination down the way a keyboard does it: after half a second its last key is sent again
+# some thirty times a second. Answers how often the notes were shown or hidden by it.
+function Hold([string]$combo, [int]$ms) {
+  $keys = @(KeysOf $combo); $last = $keys[-1]; $changes = 0
+  $was = [Native]::IsWindowVisible($notes)
+  $watch = [System.Diagnostics.Stopwatch]::StartNew()
+  foreach ($key in $keys) { [Native]::keybd_event($key, 0, 0, [UIntPtr]::Zero) }
+  while ($watch.ElapsedMilliseconds -lt $ms) {
+    if ($watch.ElapsedMilliseconds -ge 500) { [Native]::keybd_event($last, 0, 0, [UIntPtr]::Zero) }
+    Start-Sleep -Milliseconds 30
+    $now = [Native]::IsWindowVisible($notes)
+    if ($now -ne $was) { $changes++; $was = $now }
+  }
+  [array]::Reverse($keys)
+  foreach ($key in $keys) { [Native]::keybd_event($key, 0, 0x2, [UIntPtr]::Zero) }
+  Start-Sleep -Milliseconds 800
+  if ([Native]::IsWindowVisible($notes) -ne $was) { $changes++ }
+  return $changes
+}
 # The show/hide key to press: -Shortcut when given, else the key the app reports it registered,
 # else the app's default, the backtick.
 function ShowHideKey($report) {
@@ -317,6 +348,12 @@ try {
       logImages: logs.reduce((sum, note) => sum + images(parse(note.content_json)), 0),
       inLogText: logs.some((note) => has(note.plain_text)),
       inOtherText: others.filter((note) => has(note.plain_text)).length,
+      // Whether the app noted at its end that nothing was left to store (src/main/index.ts).
+      closedProperly: (() => {
+        const row = db.prepare("SELECT value_json FROM settings WHERE key = 'session'").get()
+        const session = row && parse(row.value_json)
+        return !!session && session.cleanExit === true
+      })(),
       // The picture stored last, as the app recorded it (its file is in attachments/ beside the database).
       latest: (() => {
         const row = db.prepare('SELECT file_name, width, height FROM attachments ORDER BY created_at DESC LIMIT 1').get()
@@ -383,6 +420,36 @@ function LogLineCheck([string]$name, [string]$word) {
   Check $name ([bool]$found -and $found.inOtherText -eq 0) (ProbeText $last $word)
 }
 
+# The picture the app stored last, held against the browser window it was taken of: only the web page
+# is kept, so its top row is the page's background and not the browser's bars.
+function CheckPicture([string]$what, $latest, $frame, $pageRect) {
+  $picture = $null
+  if ($latest) {
+    $pictureFile = Join-Path (Join-Path (Split-Path $dbFile -Parent) "attachments") $latest.file
+    try { $picture = New-Object System.Drawing.Bitmap $pictureFile } catch { Say "  (the stored snapshot could not be opened: $_)" }
+  }
+  if (-not $picture) {
+    Check "$what is shorter than the window by at least its tab strip and toolbar" $false "the stored picture could not be found or opened"
+    return
+  }
+  try {
+    $frameW = $frame.Right - $frame.Left; $frameH = $frame.Bottom - $frame.Top
+    # Chrome's tab strip and toolbar together are well over 40 pixels high at any scale.
+    $browserBar = 40
+    $sizeText = "picture {0}x{1}, browser window frame {2}x{3}, page window {4}" -f $picture.Width, $picture.Height, $frameW, $frameH, $(if ($pageRect) { "{0}x{1}" -f ($pageRect.Right - $pageRect.Left), ($pageRect.Bottom - $pageRect.Top) } else { "not found" })
+    Check "$what is shorter than the window by at least its tab strip and toolbar" ($picture.Height -le ($frameH - $browserBar) -and $picture.Width -le $frameW) $sizeText
+    if ($pageRect) {
+      $pageW = $pageRect.Right - $pageRect.Left; $pageH = $pageRect.Bottom - $pageRect.Top
+      Check "$what is the size of the browser's page window" ([math]::Abs($picture.Width - $pageW) -le 2 -and [math]::Abs($picture.Height - $pageH) -le 2) $sizeText $false
+    }
+    # Its top corners (and the middle of its top row) are the page's background, not the browser's bars.
+    $near = { param($c) [math]::Abs($c.R - $pageColour.R) -le 8 -and [math]::Abs($c.G - $pageColour.G) -le 8 -and [math]::Abs($c.B - $pageColour.B) -le 8 }
+    $corners = @(@(0, 0), @([int][math]::Floor($picture.Width / 2), 0), @(($picture.Width - 1), 0)) | ForEach-Object { $picture.GetPixel($_[0], $_[1]) }
+    $cornerText = ($corners | ForEach-Object { "#{0:x2}{1:x2}{2:x2}" -f $_.R, $_.G, $_.B }) -join " "
+    Check "${what}: its top-left and top-right pixels are the page background (#131722), not the browser's tab strip" (@($corners | Where-Object { -not (& $near $_) }).Count -eq 0) ("top row left, middle, right: $cornerText")
+  } finally { $picture.Dispose() }
+}
+
 $AppExe = (Resolve-Path $AppExe).Path
 $appName = [System.IO.Path]::GetFileNameWithoutExtension($AppExe)
 $dataDir = Join-Path ([System.IO.Path]::GetTempPath()) ("tn-native-" + [guid]::NewGuid().ToString("N"))
@@ -409,6 +476,7 @@ try { [System.IO.File]::WriteAllText($dbProbe, $probeSource) } catch { Say "  (c
 Say ("Node: " + $(if ($nodeExe) { $nodeExe } else { "not found; the notes database checks are reported for information only" }))
 
 $chrome = $null
+$resized = $false
 try {
   # ---------------------------------------------------------------- launch
   Start-Process -FilePath $AppExe | Out-Null
@@ -620,10 +688,42 @@ try {
   Chord $Shortcut
   Check "The shortcut shows the notes again" ([bool](WaitFor { if ([Native]::IsWindowVisible($notes)) { $true } } 4000))
   Start-Sleep -Milliseconds 600
+  # Held a moment too long the key is sent again and again, and each time counts for Windows.
+  $changes = Hold $Shortcut 1500
+  Check "The show/hide key held for 1.5 s hides the notes once" (($changes -eq 1) -and -not [Native]::IsWindowVisible($notes)) ("$changes change(s)")
+  if (-not [Native]::IsWindowVisible($notes)) { Chord $Shortcut }
+  [void](WaitFor { if ([Native]::IsWindowVisible($notes)) { $true } } 4000)
+  # From the key going down to the notes being on the screen.
+  $waits = @(foreach ($i in 1..5) {
+    Chord $Shortcut
+    [void](WaitFor { if (-not [Native]::IsWindowVisible($notes)) { $true } } 4000)
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    foreach ($key in @(KeysOf $Shortcut)) { [Native]::keybd_event($key, 0, 0, [UIntPtr]::Zero) }
+    while (-not [Native]::IsWindowVisible($notes) -and $watch.ElapsedMilliseconds -lt 4000) { [System.Threading.Thread]::Sleep(1) }
+    $watch.ElapsedMilliseconds
+    foreach ($key in @(KeysOf $Shortcut)) { [Native]::keybd_event($key, 0, 0x2, [UIntPtr]::Zero) }
+    Start-Sleep -Milliseconds 700
+  })
+  $median = ($waits | Sort-Object)[2]
+  Check "The show/hide key puts the notes on the screen within 150 ms (the middle one of 5)" ($median -le 150) (($waits -join ", ") + " ms") $false
 
   # ---------------------------------------------------------------- tray icon
-  # Informational: finding another app's tray icon depends on the Windows version and on
-  # whether the icon sits in the overflow area.
+  # The taskbar tells an app about a click on its icon with a message to a window the app made for
+  # that. Electron's is of the class Electron_NotifyIconHostWindow, takes WM_APP + 1 and gives its
+  # first icon the number 2 (shell/browser/ui/win/notify_icon_host.cc). 0x201 is the left button.
+  $iconWindow = [IntPtr]::Zero
+  foreach ($w in (FindWindows "" $appName $false)) { if ((ClassOf $w) -eq "Electron_NotifyIconHostWindow") { $iconWindow = $w } }
+  Check "The app has its window for the tray icon" ($iconWindow -ne [IntPtr]::Zero)
+  if ($iconWindow -ne [IntPtr]::Zero) {
+    [void][Native]::PostMessageW($iconWindow, 0x8001, [IntPtr]2, [IntPtr]0x201)
+    Check "A click on the tray icon hides the notes" ([bool](WaitFor { if (-not [Native]::IsWindowVisible($notes)) { $true } } 4000))
+    Start-Sleep -Milliseconds 700
+    [void][Native]::PostMessageW($iconWindow, 0x8001, [IntPtr]2, [IntPtr]0x201)
+    Check "Another click on it shows the same notes window again" ([bool](WaitFor { if ([Native]::IsWindowVisible($notes)) { $true } } 4000) -and (FindWindows "^Trading Notes$" $appName).Count -eq 1)
+    Start-Sleep -Milliseconds 700
+  }
+  # Informational: finding another app's tray icon on the taskbar depends on the Windows version and
+  # on whether the icon sits in the overflow area.
   try {
     $icon = FindTrayIcon "Trading Notes"
     if ($icon) {
@@ -752,39 +852,42 @@ try {
       }
       if (-not $snapReport) { Say "  (the app wrote no snapshot report)" }
       Check "Snapshot takes the browser window, not the display" ($snapReport -and $snapReport.from -eq "window") ($(if ($snapReport) { "from: $($snapReport.from)" } else { "no report" }))
-      # The stored picture itself: of the browser window only the web page is kept.
-      $latest = $snapStored.latest
-      $picture = $null
-      if ($latest) {
-        $pictureFile = Join-Path (Join-Path (Split-Path $dbFile -Parent) "attachments") $latest.file
-        try { $picture = New-Object System.Drawing.Bitmap $pictureFile } catch { Say "  (the stored snapshot could not be opened: $_)" }
-      }
-      if ($picture) {
-        try {
-          $frameW = $snapFrame.Right - $snapFrame.Left; $frameH = $snapFrame.Bottom - $snapFrame.Top
-          # Chrome's tab strip and toolbar together are well over 40 pixels high at any scale.
-          $browserBar = 40
-          $sizeText = "picture {0}x{1}, browser window frame {2}x{3}, page window {4}" -f $picture.Width, $picture.Height, $frameW, $frameH, $(if ($snapPage) { "{0}x{1}" -f ($snapPage.Right - $snapPage.Left), ($snapPage.Bottom - $snapPage.Top) } else { "not found" })
-          Check "Snapshot of the browser window is shorter than the window by at least its tab strip and toolbar" ($picture.Height -le ($frameH - $browserBar) -and $picture.Width -le $frameW) $sizeText
-          if ($snapPage) {
-            $pageW = $snapPage.Right - $snapPage.Left; $pageH = $snapPage.Bottom - $snapPage.Top
-            Check "Snapshot is the size of the browser's page window" ([math]::Abs($picture.Width - $pageW) -le 2 -and [math]::Abs($picture.Height - $pageH) -le 2) $sizeText $false
-          }
-          # Its top corners (and the middle of its top row) are the page's background, not the browser's bars.
-          $near = { param($c) [math]::Abs($c.R - $pageColour.R) -le 8 -and [math]::Abs($c.G - $pageColour.G) -le 8 -and [math]::Abs($c.B - $pageColour.B) -le 8 }
-          $corners = @(@(0, 0), @([int][math]::Floor($picture.Width / 2), 0), @(($picture.Width - 1), 0)) | ForEach-Object { $picture.GetPixel($_[0], $_[1]) }
-          $cornerText = ($corners | ForEach-Object { "#{0:x2}{1:x2}{2:x2}" -f $_.R, $_.G, $_.B }) -join " "
-          Check "Snapshot's top-left and top-right pixels are the page background (#131722), not the browser's tab strip" (@($corners | Where-Object { -not (& $near $_) }).Count -eq 0) ("top row left, middle, right: $cornerText")
-        } finally { $picture.Dispose() }
-      } else {
-        Check "Snapshot of the browser window is shorter than the window by at least its tab strip and toolbar" $false "the stored picture could not be found or opened"
-      }
+      CheckPicture "Snapshot of the browser window" $snapStored.latest $snapFrame $snapPage
     }
   } else {
     Check "Snapshot is stored in the notes database (one more image)" $false (ProbeText $null) $false
   }
   $fg = [Native]::GetForegroundWindow()
   Check "The chart still has the keyboard once the snapshot is stored" ((ProcessNameOf $fg) -eq $browserName) ("foreground: '" + (Title $fg) + "' [" + (ProcessNameOf $fg) + "]")
+  if ($dbReadable) {
+    # The key held down: one picture, however often Windows sends the key.
+    $heldBefore = DbProbe
+    [void](Hold "ctrl+alt+s" 1500)
+    [void](WaitFor { $answer = DbProbe; if ($answer -and $answer.attachments -gt $heldBefore.attachments) { $true } } 10000)
+    Start-Sleep -Seconds 3
+    $heldAfter = DbProbe
+    Check "The snapshot key held for 1.5 s takes one snapshot" ($heldBefore -and $heldAfter -and ($heldAfter.attachments - $heldBefore.attachments) -eq 1) ("before: " + (ProbeText $heldBefore) + "; after: " + (ProbeText $heldAfter))
+    # The chart over the whole screen, with the notes on top of its right half: Windows places a
+    # maximized window a few pixels beyond the screen's edges.
+    [void][Native]::ShowWindow($chrome, 3)
+    Start-Sleep -Seconds 1
+    Click ($work.X + 200) ($work.Y + [int]($work.Height / 2))
+    $fullFrame = FrameOf $chrome
+    $fullPage = PageWindowOf $chrome
+    $fullBefore = DbProbe
+    Chord "ctrl+alt+s"
+    $fullStored = WaitFor { $answer = DbProbe; if ($answer -and $answer.attachments -gt $fullBefore.attachments) { $answer } } 10000
+    Check "A snapshot of the maximized chart is stored" ($null -ne $fullStored) (ProbeText $(if ($fullStored) { $fullStored } else { DbProbe }))
+    if ($fullStored) {
+      if (Test-Path $snapLogFile) { Say ("  app's snapshot report: " + @(Get-Content $snapLogFile)[-1]) }
+      CheckPicture "Snapshot of the maximized browser window" $fullStored.latest $fullFrame $fullPage
+    }
+    Shot "13b-snapshot-of-maximized-chart"
+    [void][Native]::ShowWindow($chrome, 9)
+    [void][Native]::MoveWindow($chrome, $work.X, $work.Y, $halfWidth, $work.Height, $true)
+    Start-Sleep -Seconds 1
+    Click $chartPoint[0] $chartPoint[1]
+  }
   # See-through on and off again, also without taking the keyboard. Reported only, as the
   # alpha is read from Windows' layered-window state, which Electron owns.
   if ((ProcessNameOf ([Native]::GetForegroundWindow())) -ne $browserName) {
@@ -849,6 +952,92 @@ try {
   } else {
     Say "  (the app recorded no keyboard hand-backs)"
   }
+
+  # ---------------------------------------------------------------- the page dies
+  # The page runs in a process of its own. When that one ends (memory, a driver), the notes have to
+  # be back by themselves, in the same window.
+  Chord $Shortcut
+  [void](WaitFor { if ([Native]::IsWindowVisible($notes)) { $true } } 4000)
+  function PageProcesses { @(Get-CimInstance Win32_Process -Filter "Name='$appName.exe'" | Where-Object { $_.CommandLine -match "--type=renderer" }) }
+  $died = PageProcesses | Sort-Object WorkingSetSize -Descending | Select-Object -First 1
+  if ($died) {
+    Stop-Process -Id $died.ProcessId -Force
+    $next = WaitFor { PageProcesses | Where-Object { $_.ProcessId -ne $died.ProcessId } | Select-Object -First 1 } 10000
+    Check "A page whose process died is loaded again by itself" ($null -ne $next)
+    Start-Sleep -Seconds 3
+    Check "The notes are still the same window, on the screen and on top" ([Native]::IsWindowVisible($notes) -and (IsTopmost $notes) -and (FindWindows "^Trading Notes$" $appName).Count -eq 1)
+    Click $chartPoint[0] $chartPoint[1]
+    $againWord = "tnp" + (RandomLetters 8)
+    Chord "ctrl+alt+n"
+    [void](WaitFor { if ([Native]::GetForegroundWindow() -eq $notes) { $true } } 4000)
+    TypeText "after a dead page $againWord"
+    Chord "enter"
+    LogLineCheck "A quick note works again after the page died" $againWord
+    Shot "15-after-dead-page"
+  } else { Check "The process of the notes' page was found" $false }
+
+  # ---------------------------------------------------------------- the screen changes size
+  if (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue) {
+    foreach ($size in @(@(1280, 1024), @($screen.Width, $screen.Height))) {
+      try { Set-DisplayResolution -Width $size[0] -Height $size[1] -Force } catch { Check "The screen changes to $($size[0])x$($size[1])" $false "$_" $false; continue }
+      $resized = $size[0] -ne $screen.Width
+      Start-Sleep -Seconds 4
+      $area = [System.Windows.Forms.Screen]::FromHandle($notes).WorkingArea
+      $frame = FrameOf $notes
+      $follows = ([math]::Abs($frame.Left - ($area.X + [math]::Ceiling($area.Width / 2))) -le 4) -and ([math]::Abs($frame.Right - ($area.X + $area.Width)) -le 4) -and
+                 ([math]::Abs($frame.Top - $area.Y) -le 4) -and ([math]::Abs($frame.Bottom - ($area.Y + $area.Height)) -le 4)
+      Check "Docked notes follow the screen to $($size[0])x$($size[1])" $follows ("notes " + (RectText $frame) + ", work area $($area.X),$($area.Y) $($area.Width)x$($area.Height)")
+      Shot "16-screen-$($size[0])"
+    }
+  } else { Check "Docked notes follow the screen to another resolution" $false "this machine has no Set-DisplayResolution" $false }
+
+  # ---------------------------------------------------------------- Windows ends the session
+  # The two messages every window gets when he signs out or shuts down. Windows ends what is left.
+  $answer = [IntPtr]::Zero
+  [void][Native]::SendMessageTimeoutW($notes, 0x11, [IntPtr]::Zero, [IntPtr]::Zero, 0x2, 5000, [ref]$answer)
+  Check "The app lets Windows end the session" ($answer -ne [IntPtr]::Zero)
+  Start-Sleep -Milliseconds 800
+  [void][Native]::SendMessageTimeoutW($notes, 0x16, [IntPtr]1, [IntPtr]::Zero, 0x2, 5000, [ref]$answer)
+  Start-Sleep -Milliseconds 500
+  Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 1
+  if ($dbReadable) {
+    $atTheEnd = DbProbe
+    Check "What was noted then: closed properly" ($atTheEnd -and $atTheEnd.closedProperly) (ProbeText $atTheEnd)
+  }
+
+  # ---------------------------------------------------------------- 125% and 150%, and --quit
+  foreach ($percent in 125, 150) {
+    Start-Process -FilePath $AppExe -ArgumentList ("--force-device-scale-factor=" + ($percent / 100).ToString([System.Globalization.CultureInfo]::InvariantCulture)) | Out-Null
+    $notes = WaitFor { $w = FindWindows "^Trading Notes$" $appName; if ($w.Count -gt 0) { $w[0] } } 30000
+    Check "The app starts again after the end of the session, at $percent%" ($null -ne $notes)
+    if ($null -eq $notes) { continue }
+    Start-Sleep -Seconds 3
+    $frame = FrameOf $notes
+    $docked = ([math]::Abs($frame.Left - ($work.X + [math]::Ceiling($work.Width / 2))) -le 4) -and ([math]::Abs($frame.Right - ($work.X + $work.Width)) -le 4) -and
+              ([math]::Abs($frame.Top - $work.Y) -le 4) -and ([math]::Abs($frame.Bottom - ($work.Y + $work.Height)) -le 4)
+    Check "The notes are docked on the right half at $percent%" $docked ("notes " + (RectText $frame)) $false
+    $banner = WaitFor { $w = FindWindows $bannerTitle $appName; if ($w.Count -gt 0) { $w[0] } } 15000
+    if ($banner) {
+      Start-Sleep -Milliseconds 900
+      $br = RectOf $banner
+      Check "The banner runs from edge to edge at $percent%" (([math]::Abs($br.Left - $work.X) -le 2) -and ([math]::Abs($br.Top - $work.Y) -le 2) -and ([math]::Abs($br.Right - ($work.X + $work.Width)) -le 2)) ("banner " + (RectText $br)) $false
+    } else { Check "The banner runs from edge to edge at $percent%" $false "no banner" $false }
+    Shot "17-at-$percent"
+    if ($dbReadable) {
+      Click $chartPoint[0] $chartPoint[1]
+      $scaledPage = PageWindowOf $chrome
+      $scaledBefore = DbProbe
+      Chord "ctrl+alt+s"
+      $scaledStored = WaitFor { $answer = DbProbe; if ($answer -and $answer.attachments -gt $scaledBefore.attachments) { $answer } } 10000
+      $kept = $scaledStored -and $scaledStored.latest -and $scaledPage -and [math]::Abs($scaledStored.latest.width - ($scaledPage.Right - $scaledPage.Left)) -le 3 -and [math]::Abs($scaledStored.latest.height - ($scaledPage.Bottom - $scaledPage.Top)) -le 3
+      Check "The snapshot keeps the browser's page at $percent%" ([bool]$kept) ($(if ($scaledStored -and $scaledStored.latest) { "picture $($scaledStored.latest.width)x$($scaledStored.latest.height)" } else { "no picture" }) + $(if ($scaledPage) { ", page window " + (RectText $scaledPage) } else { "" })) $false
+    }
+    Start-Process -FilePath $AppExe -ArgumentList "--quit" | Out-Null
+    $gone = WaitFor { if (@(Get-Process -Name $appName -ErrorAction SilentlyContinue).Count -eq 0) { $true } } 20000
+    Check "Asked to end from outside (--quit), the app ends ($percent%)" ([bool]$gone)
+    if ($dbReadable) { $answer = DbProbe; Check "And nothing was left to store ($percent%)" ($answer -and $answer.closedProperly) (ProbeText $answer) }
+  }
 }
 catch {
   Say "ERROR: $_"
@@ -858,6 +1047,8 @@ catch {
 finally {
   Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   if ($chrome) { try { Stop-Process -Id (ProcessIdOf $chrome) -Force -ErrorAction SilentlyContinue } catch {} }
+  # The run ended between the two resolutions.
+  if ($resized) { try { Set-DisplayResolution -Width $screen.Width -Height $screen.Height -Force } catch {} }
   Start-Sleep -Seconds 1
   Remove-Item -Recurse -Force $dataDir, $chromeProfile, $dbProbe -ErrorAction SilentlyContinue
   $results | ConvertTo-Json | Set-Content (Join-Path $OutDir "native-check.json")

@@ -2,7 +2,10 @@ node_modules/
 out/
 dist/
 release/
+last-release/
 test-results/
+install-check/
+native-check/
 playwright-report/
 .e2e-data/
 *.log

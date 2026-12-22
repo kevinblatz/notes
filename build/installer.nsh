@@ -1,7 +1,7 @@
 ; What the setup does beyond electron-builder's own template, which is in
 ; node_modules/app-builder-lib/templates/nsis. Its build takes every warning as an error, so nothing
 ; may be declared here and left unused. tests/unit/installer.test.ts reads this file; whether it
-; really works only scripts/windows-install-check.ps1 can say, on Windows.
+; really works is tried on Windows, with the finished setup (tests/install/setup.spec.ts).
 
 ; ---- The app that is running ---------------------------------------------------------------------
 ; The notes live in the tray, so nearly every update finds them running. The template asks first and

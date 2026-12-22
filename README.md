@@ -1080,30 +1080,32 @@ instead of dropping the text.
 
 ## What has been verified, and what has not
 
-Every push builds the app on a real Windows machine and runs three things there
+Every push builds the app on a real Windows machine and runs four things there
 (`.github/workflows/build.yml`):
 
 | Check | What it covers |
 | --- | --- |
 | Unit tests | Layout rules (no note is ever lost or overwritten), storage, stale-save rejection, Trash, backup round trip and import validation, search, window placement on made-up monitor arrangements, the spelling checker and autocorrect, and Organize (with a property test over 300 generated notes: no word or picture lost or duplicated, the same words between the same pictures, pictures kept in their order, and organizing twice gives the same note as once). The update's safety copy, on made-up profiles written the way Q 0.8.1 and 0.6.1 leave them: what it holds, byte for byte, with its manifest; every note, journal entry, setting row and Q store unchanged afterwards; the 3 kept, a copy made again for the same update never pushing out its first one, in the order they were made whatever the clock said; a folder over the size limit; a copy that cannot be made, and one a kill cut short; a full disk; a version record that cannot be written; an older version that ran in between, however this one last ended; a restore, its undo, one cut short by a crash, one stopped halfway by a file another program holds (nothing opens until a start has put it back), and one whose tidying is put off; a restore asked for before 0.8.1 ran, not done after it; Q's key file and video links readable by him alone in the copy and after a restore; and trades told to Q kept said only through a run of 0.8.1. |
 | Desktop tests | The real app driven through the acceptance checks: writing and autosave, screenshots by paste, drop and file picker, formatting surviving a restart, rearranging, narrow and wide layouts, pins, search, Trash, backup and import, docking, hide and show, drafts surviving hide, quit and a crash, a failed save, an unavailable shortcut, a window left off screen, spelling underlines and suggestions, fixing spelling as you type (its undo by Backspace or Ctrl + Z, and its Settings switch), Organize and its undo (also on a session log and a 2,000-word dump), performance with 300 notes and 80 screenshots, the daily banner (up at 8:30 AM Chicago and not before, across the top of the screen, never focused, closed by its X only and then done for the day, back after a late start and the next morning, the Settings switch), and the update to 0.9.0 (a profile written the way Q 0.8.1 and 0.6.1 leave it, Chromium's own Local Storage and IndexedDB included, started in this version: the copy made before anything writes, every note, trade, Q memory and decision there, no OpenAI use, and Restore from Settings). |
-| Native window check | `scripts/windows-native-check.ps1`, with real mouse and keyboard input against a real Chrome window: the notes are always-on-top and stay put; every click on Chrome gives Chrome the keyboard; the notes never take focus back; typing lands in Chrome; the notes stay above a maximized and a fullscreen Chrome; the global shortcut hides and shows the one window, and hiding gives the keyboard back to Chrome; a second launch does not open a second window; Alt+F4 hides to the tray and gives Chrome the keyboard; the tray icon exists; the trading hotkeys with real key presses (quick note and risk calculator give the keyboard back to Chrome, also from hidden notes; snapshot and see-through never take it; what was typed is in today's log; the snapshot takes the Chrome window and keeps only its page: the stored picture is shorter than the window by at least the tab strip and toolbar, and its top corners are the page's colour). It also lists Chrome's child windows, to show where Chrome keeps the page. The daily banner is put up and checked the same way: across the top of the work area, above the notes also after they come forward, not able to take the keyboard when it appears or when it is clicked, and closed by a real click on its X. |
+| Native window check | `scripts/windows-native-check.ps1`, with real mouse and keyboard input against a real Chrome window: the notes are always-on-top and stay put; every click on Chrome gives Chrome the keyboard; the notes never take focus back; typing lands in Chrome; the notes stay above a maximized and a fullscreen Chrome; the global shortcut hides and shows the one window, and hiding gives the keyboard back to Chrome; a second launch does not open a second window; Alt+F4 hides to the tray and gives Chrome the keyboard; a click on the tray icon hides and shows the notes; a hotkey held down counts once; the trading hotkeys with real key presses (quick note and risk calculator give the keyboard back to Chrome, also from hidden notes; snapshot and see-through never take it; what was typed is in today's log; the snapshot takes the Chrome window and keeps only its page: the stored picture is shorter than the window by at least the tab strip and toolbar, and its top corners are the page's colour, also with Chrome maximized). A page whose process is ended comes back by itself, docked notes follow the screen to another resolution and back, and when Windows ends the session the app lets it and notes that it was closed properly. It also lists Chrome's child windows, to show where Chrome keeps the page. The daily banner is put up and checked the same way: across the top of the work area, above the notes also after they come forward, not able to take the keyboard when it appears or when it is clicked, and closed by a real click on its X. |
+| The setup itself | `tests/install/setup.spec.ts`, with the finished files, used the way you use them: the version released last is installed and takes a note; this one is installed over it while it runs, with words typed a moment before; the note, the folder and the Start menu icon a pin hangs on are the same afterwards, a desktop icon that was deleted stays away, and the safety copy is there. Then the setup with its window, over the running notes: nothing to answer, one *Finish* button, and the notes open. *Start with Windows* is switched on, what Windows was told to start is started, and it is switched off the way Task Manager does it and on again. The portable file opens the same notes, the dictation runs on its own files, and uninstalling takes everything away but the notes, which are there when it is installed again. |
 
 Not verified by automation, so worth a look on your own machine:
 
-- **Clicking the tray icon.** The check confirms the icon is created, but could not locate it
-  in the hidden-icons flyout to click it. It runs the same code as the shortcut.
+- **The tray icon where Windows puts it.** The check sends the app the click the way the taskbar
+  sends it, but could not find the icon itself among the hidden icons.
 - **More than one monitor, and scaling other than 100%.** The placement rules are unit-tested
   with multi-monitor and scaled arrangements, and the interface was reviewed at 125% and 150%,
   but the CI machine has a single 1920x1080 screen at 100%. To check: move the notes to a
   second monitor, quit, start again (they should reopen there); then unplug that monitor
   (they should move to the main screen).
-- **Start with Windows.** The setting is wired to the Windows login items but was not
-  exercised by a real sign-in.
+- **Start with Windows at a real sign-in.** What the setting writes down for Windows is read and
+  started the same way, but nobody signed in for it.
 - **The daily banner over a real night, on more than one monitor, or at 125% or 150% scaling.**
   When it is due is unit-tested (8:30 AM Chicago to the millisecond, both clock changes, a late
   start, a clock that was changed) and the banner itself is driven in the desktop tests and, with
-  real clicks, in the native check, on one screen at 100%. That it comes up by itself after the
+  real clicks, in the native check, on one screen at 100% (at 125% and 150% the check only reports
+  how it looks, with the app told that scaling and not Windows). That it comes up by itself after the
   computer slept through 8:30, and that it picks the screen your pointer is on when there are
   several, were not watched on a real machine.
 - **Drawing with a real pen or touch screen.** Pen pressure, the pen's eraser end and touch are
@@ -1113,18 +1115,18 @@ Not verified by automation, so worth a look on your own machine:
   (the default) this does not come into play.
 - **The new pointers at 125% and 150% display scaling on a real screen.** They were checked at
   those scales on Linux, not on Windows hardware.
-- **The chart snapshot at 125% or 150% scaling, on a second monitor, or with Chrome maximized.**
+- **The chart snapshot at 125% or 150% scaling, or on a second monitor.**
   The native check cuts a real Chrome window at 100%; the other cases are unit-tested with the
   window layouts Windows reports for them (at a scale such as 125% or 150% the picture is cut a
   pixel inside the page, as Chrome may round the page's place outwards by that much). To check:
   press Ctrl + Alt + S and look at the picture's top edge for a line of Chrome's toolbar.
-- **Installing 1.0.0 over your own copy.** The desktop tests write a profile the way 0.8.1 and
-  0.6.1 leave it and start this version on it; they do not run the installer over a real
-  install, and under test the app does not start itself again after **Restore and restart** (the
-  test starts it). To check: after installing, **Backup and import** lists the copy
+- **Installing 1.0.0 over 0.8.1 or 0.9.0.** The setup is tried over the version released last;
+  for these two the desktop tests write a profile the way they leave it and start this version on
+  it. Under test the app also does not start itself again after **Restore and restart** (the test
+  starts it). To check: after installing, **Backup and import** lists the copy
   "0.9.0 → 1.0.0" (or "before 1.0.0 → 1.0.0"), and your notes, trades, Q's memory and decisions are all there.
-- **Windows shutting down while you type.** Handled in code (pending text is written, and the
-  next start is honest about anything that was not), not exercised by a real shutdown.
+- **Windows shutting down while you type.** The messages Windows sends then are sent in the native
+  check; a real shutdown was not part of it.
 - **Your own Tradesyncer exports.** The import was built and checked against one real "Orders
   history" export of four accounts (every price, time and dollar matched by hand) and against
   made-up files in the same layout. If an export ever looks different, the review says which
@@ -1198,6 +1200,7 @@ For local microphone testing on Windows x64, run `npm run prebuild` once before
 | `npm run package:win` | Build the Windows installer and portable app into `release/`. |
 | `npm run icons` | Regenerate the icons from the SVG in `scripts/make-icons.cjs`. |
 | `pwsh scripts/windows-native-check.ps1` | On Windows, after packaging: verify always-on-top, focus and shortcut behaviour against a real Chrome window. |
+| `npx playwright test -c playwright.install.config.ts` | On a Windows PC without Trading Notes, after packaging and with the setup released last in `last-release/`: install, update, start with Windows, the portable file and uninstalling, for real. It refuses to run where the app or its notes are. |
 
 Layout of the source:
 
@@ -1209,7 +1212,7 @@ Layout of the source:
 | `src/main/store/` | Persistence: SQLite (Electron's built-in `node:sqlite`), managed image files, backup and import. No Electron imports, so it is unit-tested directly. |
 | `src/preload/` | The only bridge to the window (`window.tn`). The page has no Node or file access. |
 | `src/renderer/` | The React interface: board, editor (Tiptap), find and pins, settings, backup, trash. |
-| `tests/unit/`, `tests/e2e/` | Unit tests and desktop tests. |
+| `tests/unit/`, `tests/e2e/`, `tests/install/` | Unit tests, desktop tests, and the check of the finished setup. |
 
 The stack is Electron, React, TypeScript, Tiptap (free extensions only), dnd-kit and SQLite.
 Every dependency is bundled at build time except one: [koffi](https://koffi.dev/), which lets

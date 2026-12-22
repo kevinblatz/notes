@@ -12,7 +12,9 @@
   },
   "include": [
     "tests/e2e/**/*",
+    "tests/install/**/*",
     "playwright.config.ts",
+    "playwright.install.config.ts",
     "src/shared/**/*",
     "src/preload/api.d.ts"
   ]

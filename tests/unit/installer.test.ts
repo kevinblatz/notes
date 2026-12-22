@@ -2,8 +2,8 @@
  * The setup's own part (build/installer.nsh, electron-builder.yml). makensis runs only where the
  * setup is built, so two things are looked at here: that everything the script leans on is in the
  * electron-builder installed now, under the name and with the parameters used, and what it does, one
- * instruction after the other, when it finds the app running. The setup file itself is run by
- * scripts/windows-install-check.ps1.
+ * instruction after the other, when it finds the app running. The setup file itself is run on
+ * Windows by tests/install/setup.spec.ts.
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
