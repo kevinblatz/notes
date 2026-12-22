@@ -518,6 +518,7 @@ export function NoteEditor({ view }: { view: NoteView }) {
           if (event.target === event.currentTarget || (event.target as HTMLElement).classList.contains('focus-column')) {
             event.preventDefault()
             editor.commands.focus('end')
+            editor.view.focus()
           }
         }}
       >
@@ -549,6 +550,8 @@ export function NoteEditor({ view }: { view: NoteView }) {
               if (intoText) {
                 event.preventDefault()
                 editor.commands.focus('start')
+                // Now, not a frame later: a quick first letter belongs in the text.
+                editor.view.focus()
               } else if (event.key === 'Enter') {
                 event.preventDefault()
                 void returnToBoard()

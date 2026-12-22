@@ -139,8 +139,11 @@ export function ImageNodeView({ node, updateAttributes, selected, editor, getPos
           if (event.nativeEvent.isComposing) return
           if (event.key === 'Enter') {
             event.preventDefault()
-            event.currentTarget.blur()
-            editor.commands.focus()
+            // On with the note, under this picture (extensions.ts KeepPictures). The keyboard goes there
+            // now: `commands.focus` gives it a frame later, and a quick first letter would be lost.
+            const at = getPos()
+            if (at !== undefined) editor.commands.setNodeSelection(at)
+            editor.view.focus()
           }
         }}
       />

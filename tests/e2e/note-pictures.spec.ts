@@ -43,8 +43,13 @@ test('Enter in a caption, then writing on: the words go under the chart', async 
   await page.keyboard.press('Enter')
   await page.keyboard.type('held nicely')
   await expect.poll(() => blocks(page)).toEqual(['entry', '[640]', 'held nicely'])
+  // Under this chart, wherever the caret was before.
+  await editorBody(page).getByText('entry').click()
+  await page.locator('.image-caption').click()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('from the retest')
   await page.keyboard.press('Control+Enter')
-  await expect.poll(() => stored(app)).toEqual([['entry', '[640]', 'held nicely']])
+  await expect.poll(() => stored(app)).toEqual([['entry', '[640]', 'from the retest', 'held nicely']])
 })
 
 test('a chart first, then a title, Enter and the words; and a chart that is selected takes nothing pasted or typed', async () => {
