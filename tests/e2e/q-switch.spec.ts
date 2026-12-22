@@ -16,10 +16,12 @@
  * Every note and trade here is made up. Set Q_SHOTS to a folder to save pictures of the switch.
  */
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { clickEmptySpace, collectConsoleErrors, editorBody, focusView, makePng } from './helpers'
-import { launch, removeDataDir, setWindowSize, type Launched } from './launch'
+import { expectWindowError, launch, removeDataDir, setWindowSize, type Launched } from './launch'
 import { blankEntry, openCalendar, seedJournal, tabNotes, tabTrades, type JournalHandle } from './trades-helpers'
 
 interface StoredNote {
@@ -297,6 +299,27 @@ test('a session log switched off gives q nothing: it leaves the day page and the
   await expect(again.page.getByTestId('day-session-log')).toContainText('London low swept')
   expect(errors).toEqual([])
   expect(errorsAfter).toEqual([])
+})
+
+test('a session log that cannot be drawn: the day page has its words, and everything else as it is', async () => {
+  expectWindowError(/made up/)
+  const { page, dataDir } = await started()
+  await openCalendar(page)
+  // A bug that shows only on this one text, wherever a note is drawn.
+  await page.evaluate((words) => {
+    const real = Array.prototype.map
+    Array.prototype.map = function (this: unknown[], ...args: Parameters<typeof real>) {
+      if ((this[0] as { text?: string } | undefined)?.text === words) throw new Error('made up, one odd log')
+      return real.apply(this, args)
+    } as typeof real
+  }, LOG_WORDS)
+  await page.locator(`[data-testid="calendar-day"][data-day="${MONDAY}"]`).click()
+  const log = page.getByTestId('day-session-log')
+  await expect(log.locator('.note-words')).toHaveText(LOG_WORDS)
+  await expect(log.getByTestId('day-open-note')).toBeVisible()
+  await expect(page.getByTestId('day-page').getByTestId('day-card-open')).toHaveCount(1)
+  await expect(page.locator('[data-testid=view-broken]:visible')).toHaveCount(0)
+  expect(readFileSync(join(dataDir, 'library', 'errors.log'), 'utf8')).toMatch(/a session log: Error: made up, one odd log/)
 })
 
 // ---------------------------------------------------------------- a new note
