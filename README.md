@@ -1227,7 +1227,7 @@ For local microphone testing on Windows x64, run `npm run prebuild` once before
 | --- | --- |
 | `npm run dev` | Run the app with live reload. Uses a separate "Trading Notes (dev)" data folder. |
 | `npm run typecheck` | Type-check main process, window and tests, and name any promise nobody waits for. |
-| `npm test` | Unit tests: layout rules, storage, backup, search, window placement, spelling and Organize. |
+| `npm test` | Unit tests: layout rules, storage, backup, search, window placement, spelling and Organize. The ones that hold the app to a time run by themselves, after the others. |
 | `npm run build` | Production build into `out/`. |
 | `npm run test:e2e` | Build, then drive the real app through the acceptance checks (Playwright). On Linux run it under `xvfb-run -a --server-args="-screen 0 1920x1080x24"`: some checks need a full-size screen. One worker for each screen: two on the same one take the keyboard from each other, so to run parts side by side (`--shard=1/2`, `--shard=2/2`) give each its own `xvfb-run`. |
 | `npm run package:win` | Build the Windows installer and portable app into `release/`. |
