@@ -89,8 +89,9 @@ those answers at once. The [Q guide](docs/Q.md#ask-about-your-notes) has the det
 ## Install
 
 **From a build** (no tools needed): download one of the two files from the repository's
-*Releases* page on GitHub. (Every run of the *Build and test* workflow also attaches them as
-the *Trading-Notes-Windows* artifact.)
+*Releases* page on GitHub. (A run of the *Build and test* workflow that passed every check has
+them too, each by itself: *Trading-Notes-Setup* and *Trading-Notes-Portable*. One that did not has
+neither.)
 
 | File | Use it when |
 | --- | --- |
@@ -1196,7 +1197,7 @@ For local microphone testing on Windows x64, run `npm run prebuild` once before
 | `npm run typecheck` | Type-check main process, window and tests. |
 | `npm test` | Unit tests: layout rules, storage, backup, search, window placement, spelling and Organize. |
 | `npm run build` | Production build into `out/`. |
-| `npm run test:e2e` | Build, then drive the real app through the acceptance checks (Playwright). On Linux run it under `xvfb-run -a --server-args="-screen 0 1920x1080x24"`: some checks need a full-size screen. |
+| `npm run test:e2e` | Build, then drive the real app through the acceptance checks (Playwright). On Linux run it under `xvfb-run -a --server-args="-screen 0 1920x1080x24"`: some checks need a full-size screen. One worker for each screen: two on the same one take the keyboard from each other, so to run parts side by side (`--shard=1/2`, `--shard=2/2`) give each its own `xvfb-run`. |
 | `npm run package:win` | Build the Windows installer and portable app into `release/`. |
 | `npm run icons` | Regenerate the icons from the SVG in `scripts/make-icons.cjs`. |
 | `pwsh scripts/windows-native-check.ps1` | On Windows, after packaging: verify always-on-top, focus and shortcut behaviour against a real Chrome window. |

@@ -1,0 +1,79 @@
+/**
+ * What he downloads is what was tried: the workflow (.github/workflows/build.yml) offers nothing
+ * before every check has passed, may do no more than it needs to, and runs no code that could be
+ * changed under its name.
+ */
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { describe, expect, it } from 'vitest'
+import desktop from '../../playwright.config'
+
+interface Step {
+  name?: string
+  uses?: string
+  run?: string
+  if?: string
+  with?: Record<string, unknown>
+}
+interface Job {
+  needs?: string | string[]
+  if?: string
+  permissions?: Record<string, string>
+  strategy?: { matrix?: { part?: number[] } }
+  steps: Step[]
+}
+
+// electron-builder brings the reader of its own settings file.
+const { load } = createRequire(import.meta.url)('js-yaml') as { load: (text: string) => unknown }
+const text = readFileSync('.github/workflows/build.yml', 'utf8')
+const { permissions, jobs } = load(text) as { permissions: Record<string, string>; jobs: Record<string, Job> }
+const needs = (job: Job | undefined): string[] => [job?.needs ?? []].flat()
+const uploads = (job: Job): Step[] => job.steps.filter((step) => step.uses?.startsWith('actions/upload-artifact@'))
+
+describe('the build on GitHub', () => {
+  it('puts the setup and the portable app up only after every other job has passed', () => {
+    const tried = Object.keys(jobs).filter((name) => name !== 'offer' && name !== 'release')
+    expect(tried).toEqual(['package', 'desktop'])
+    expect(needs(jobs.offer)).toEqual(tried)
+    expect(jobs.offer!.if).toBe(undefined)
+    expect(needs(jobs.release)).toEqual(['offer'])
+    expect(uploads(jobs.offer!).map((step) => step.with?.path)).toEqual(['files/Trading-Notes-Setup-*.exe', 'files/Trading-Notes-Portable-*.exe'])
+    // What the others put up holds no program under a name that runs.
+    for (const name of tried) for (const step of uploads(jobs[name]!)) expect(String(step.with?.path)).not.toMatch(/release|\.exe/)
+  })
+
+  it('hands over the very files that were looked into, installed, started and uninstalled', () => {
+    const steps = jobs.package!.steps
+    const at = (command: string): number => {
+      const found = steps.findIndex((step) => step.run?.includes(command))
+      expect(found, command).toBeGreaterThanOrEqual(0)
+      return found
+    }
+    const order = ['npm run typecheck', 'npm test', 'electron-builder --win', 'check-package.cjs release/win-unpacked', 'playwright.install.config.ts', 'windows-native-check.ps1', '.untested'].map(at)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    // A step runs after a failed one only when it says so, and the handing over does not.
+    expect(steps.slice(order.at(-1)).map((step) => step.if)).toEqual([undefined, undefined])
+    expect(steps.some((step) => step.run?.includes('continue-on-error'))).toBe(false)
+    expect(text).not.toContain('continue-on-error')
+  })
+
+  it('gives each part of the desktop tests a machine of its own, and leaves none out', () => {
+    const parts = jobs.desktop!.strategy!.matrix!.part!
+    expect(parts).toEqual(parts.map((_, index) => index + 1))
+    expect(jobs.desktop!.steps.map((step) => step.run).filter((run) => run?.includes('playwright'))).toEqual([`npx playwright test --shard=\${{ matrix.part }}/${parts.length}`])
+    // Two at once on one screen take the keyboard from each other.
+    expect(desktop.workers).toBe(1)
+  })
+
+  it('may only read, but for the release', () => {
+    expect(permissions).toEqual({ contents: 'read' })
+    expect(Object.entries(jobs).filter(([, job]) => job.permissions).map(([name, job]) => [name, job.permissions])).toEqual([['release', { contents: 'write' }]])
+  })
+
+  it('names the actions by their commit, all but the one whose commit no run has shown yet', () => {
+    const used = Object.values(jobs).flatMap((job) => job.steps.flatMap((step) => step.uses ?? []))
+    expect(used.length).toBeGreaterThan(8)
+    const byTag = used.filter((action) => !/^actions\/[a-z-]+@[0-9a-f]{40}$/.test(action))
+    expect([...new Set(byTag)]).toEqual(['actions/download-artifact@v4'])
+  })
+})

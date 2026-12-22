@@ -59,6 +59,9 @@ const file = (path: string): bigint => statSync(path, { bigint: true }).ino
 const running = (): number => (execFileSync('tasklist', ['/NH', '/FO', 'CSV', '/FI', 'IMAGENAME eq Trading Notes.exe'], { encoding: 'utf8' }).match(/^"Trading Notes\.exe"/gm) ?? []).length
 const ended = (): Promise<void> => expect.poll(running, { message: 'Trading Notes has ended', timeout: 60_000 }).toBe(0)
 
+/** Not cut off: a program that is ended by force leaves another number. (Node hears of the end a moment after Windows does.) */
+const endedByItself = (app: ChildProcess): Promise<void> => expect.poll(() => app.exitCode, { message: 'the notes ended by themselves' }).toBe(0)
+
 function powershell(script: string, seconds = 60): { code: number | null; said: string } {
   const { status, stdout, stderr } = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { encoding: 'utf8', timeout: seconds * 1000 })
   return { code: status, said: `${stdout ?? ''}${stderr ?? ''}`.trim() }
@@ -241,7 +244,7 @@ test('the setup started with a double-click asks nothing: one button at the end,
   const { code, said } = powershell(FINISH, 200)
   expect(code, `no Finish button. On the screen: ${said}`).toBe(0)
   await expect.poll(() => setup.exitCode, { message: 'the setup has ended' }).toBe(0)
-  expect(app.exitCode, 'the notes ended by themselves').toBe(0)
+  await endedByItself(app)
   await expect.poll(() => powershell("(Get-Process 'Trading Notes' -ErrorAction SilentlyContinue).MainWindowTitle").said, { message: 'the notes are open', timeout: 60_000 }).toContain('Trading Notes')
   shown = null
   await quit()
@@ -318,7 +321,7 @@ test('uninstalling takes the app away while it runs, with its icons and its star
   await expect.poll(() => existsSync(APP), { message: 'its folder is gone', timeout: 120_000 }).toBe(false)
   await expect.poll(listed, { message: 'its row in the list of apps is gone' }).toEqual([])
   await ended()
-  expect(shown!.app.exitCode, 'the notes ended by themselves').toBe(0)
+  await endedByItself(shown!.app)
   shown = null
   expect([...icons(MENU), ...icons(desktop())]).toEqual([])
   expect([valuesIn(registry(RUN))[ENTRY], valuesIn(registry(SWITCHED))[ENTRY]]).toEqual([undefined, undefined])
