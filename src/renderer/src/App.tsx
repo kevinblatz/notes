@@ -145,7 +145,7 @@ export function App() {
   useEffect(() => {
     // Then, once: a quiet line when this start made the update's safety copy or restored one.
     void initialize().then(() => {
-      announceUpgrade()
+      void announceUpgrade()
       // After a crash: a quick note left in its strip goes into its day's log, as quitting puts it
       // there, and a drawing left on its sheet opens again over its note.
       void finishQuickNote()
