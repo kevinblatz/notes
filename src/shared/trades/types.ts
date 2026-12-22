@@ -509,6 +509,11 @@ export interface ImportMark {
   /** The trade's own moments from the file (ms UTC): exact where entryMin and exitMin are whole minutes. */
   tIn: number
   tOut: number | null
+  /**
+   * There only when the file shows that he moved his stop: the level it had first; null: the file
+   * no longer tells it. `stopPrice` is the stop as the file has it at the end, not what he risked.
+   */
+  stopMoved?: { first: Hundredths | null }
 }
 
 /**

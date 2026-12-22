@@ -129,6 +129,11 @@ export function leadOf(trades: readonly FileTrade[]): FileTrade {
   return [...trades].sort((a, b) => Number(b.leader === true) - Number(a.leader === true) || a.tIn - b.tIn || (a.account < b.account ? -1 : a.account > b.account ? 1 : 0))[0]!
 }
 
+/** What the mark keeps of a trade as a whole: its moments, its contract, and that its stop was moved when the file shows it. */
+function marked(lead: FileTrade): Pick<ImportMark, 'contract' | 'tIn' | 'tOut' | 'stopMoved'> {
+  return { contract: lead.contract, tIn: lead.tIn, tOut: lead.tOut, ...(lead.stopMoved ? { stopMoved: { first: entryPrice(lead, lead.stopMoved.first) } } : {}) }
+}
+
 const markOf = (trade: FileTrade): { account: string; key: string } => ({ account: trade.account, key: trade.key })
 
 /**
@@ -202,7 +207,7 @@ export function entryFromTrades(trades: readonly FileTrade[], config: JournalCon
   const legs = ordered.map((trade) => fileLeg(options.newId(), trade, config))
   const taken = new Set(legs.map((leg) => leg.accountId).filter((id): id is string => id !== null))
   draft.legs = [...legs, ...copyLegs(ordered, taken, config, options)]
-  draft.imported = { source: lead.source ?? 'tradovate', at: options.now, contract: lead.contract, trades: ordered.map(markOf), tIn: lead.tIn, tOut: lead.tOut }
+  draft.imported = { source: lead.source ?? 'tradovate', at: options.now, trades: ordered.map(markOf), ...marked(lead) }
   return settled(draft, config, options)
 }
 
@@ -257,7 +262,7 @@ function fillTyped(before: EntryData, trades: readonly FileTrade[], config: Jour
   const hisAccounts = new Set(his.map((leg) => leg.accountId).filter((id): id is string => id !== null))
   const copies = copyLegs(ordered, new Set([...named, ...hisAccounts]), config, options)
   draft.legs = [...fromFile, ...copies, ...his]
-  draft.imported = { source: lead.source ?? 'tradovate', at: options.now, contract: lead.contract, trades: ordered.map(markOf), tIn: lead.tIn, tOut: lead.tOut }
+  draft.imported = { source: lead.source ?? 'tradovate', at: options.now, trades: ordered.map(markOf), ...marked(lead) }
   return settled(draft, config, options)
 }
 
@@ -298,13 +303,13 @@ function refreshImported(before: EntryData, mark: ImportMark, trades: readonly F
   // The leader's own trade first: when it joins an entry a copy made, it becomes the entry's first account.
   for (const trade of [...trades].sort((a, b) => Number(b.leader === true) - Number(a.leader === true))) {
     const name = platformName(trade.account)
-    const marked = next.trades.findIndex((item) => platformName(item.account) === name)
-    if (marked === -1 && trade.leader === true && name !== first) {
+    const place = next.trades.findIndex((item) => platformName(item.account) === name)
+    if (place === -1 && trade.leader === true && name !== first) {
       next.trades.unshift(markOf(trade))
       next.source = trade.source ?? next.source
       first = name
-    } else if (marked === -1) next.trades.push(markOf(trade))
-    else next.trades[marked] = markOf(trade)
+    } else if (place === -1) next.trades.push(markOf(trade))
+    else next.trades[place] = markOf(trade)
 
     const accountId = accountIdOf(trade.account, config)
     let index = legs.get(name) ?? -1
@@ -315,9 +320,8 @@ function refreshImported(before: EntryData, mark: ImportMark, trades: readonly F
 
     if (first === null || name === first || next.trades.length === 1) {
       putNumbers(draft, trade, config, false)
-      next.contract = trade.contract
-      next.tIn = trade.tIn
-      next.tOut = trade.tOut
+      delete next.stopMoved
+      Object.assign(next, marked(trade))
     }
   }
   draft.imported = next

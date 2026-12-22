@@ -461,6 +461,7 @@ function importMark(value: unknown): ImportMark | null {
   const source = oneOf(m?.source, ['tradovate', 'tradesyncer'] as const)
   if (!m || source === null || tIn === null) return null
   const tOut = int(m.tOut, 0, MAX_MOMENT)
+  const moved = bag(m.stopMoved)
   return {
     source,
     at: int(m.at, 0, MAX_MOMENT) ?? 0,
@@ -478,7 +479,8 @@ function importMark(value: unknown): ImportMark | null {
     ),
     tIn,
     // A trade cannot close before it opened.
-    tOut: tOut !== null && tOut >= tIn ? tOut : null
+    tOut: tOut !== null && tOut >= tIn ? tOut : null,
+    ...(moved ? { stopMoved: { first: price(moved.first) } } : {})
   }
 }
 

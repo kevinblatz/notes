@@ -12,6 +12,7 @@
  */
 import { splitTotal } from '../math'
 import type { Cents } from '../types'
+import { compareIds } from './position'
 import { contractRoot, instrumentOf, pointValueCents, tick4Of } from './products'
 import { joinPages } from './tradesyncer'
 import type { ExportSource, FileFill, FileOrder, FilePair, FileTrade, ParsedFile, Price4 } from './types'
@@ -21,12 +22,6 @@ const ORDER_TOLERANCE_MS = 1000
 
 const SEPARATOR = '\u0000'
 const slot = (account: string, contract: string): string => `${account}${SEPARATOR}${contract}`
-
-/** Ids are numbers written as text: the shorter is the smaller, equal lengths compare as text. Anything else compares as text. */
-function compareIds(a: string, b: string): number {
-  if (/^\d+$/.test(a) && /^\d+$/.test(b) && a.length !== b.length) return a.length - b.length
-  return a < b ? -1 : a > b ? 1 : 0
-}
 
 /** Time order; fills of one moment by fill id, else by order id (an order placed later was sent later), else as the file has them. */
 function inTimeOrder(fills: readonly FileFill[]): FileFill[] {
@@ -228,13 +223,20 @@ function withOrders(trade: FileTrade, orders: readonly FileOrder[]): FileTrade {
   const stop = legs.find((order) => (order.type === 'stop' || order.type === 'stop-limit') && order.stop !== null && (trade.entry - order.stop) * side > 0)?.stop ?? null
   const target = legs.find((order) => order.type === 'limit' && order.limit !== null && (order.limit - trade.entry) * side > 0)?.limit ?? null
 
+  // Changed since it was placed, or taken back and placed again at another level: the stop of the file is not the one he
+  // took the trade with. The one he placed first still tells it, unless that one was changed itself.
+  const stops = legs.filter((order) => (order.type === 'stop' || order.type === 'stop-limit' || order.type === 'trailing-stop') && order.stop !== null)
+  const changed = (order: FileOrder): boolean => order.type === 'trailing-stop' || (order.changedAt != null && order.placedAt !== null && order.changedAt > order.placedAt)
+  const replaced = stops.some((order) => order.status !== 'filled' && order.doneAt != null && stops.some((later) => later.stop !== order.stop && later.placedAt !== null && later.placedAt > order.placedAt! && later.placedAt >= order.doneAt! - ORDER_TOLERANCE_MS))
+  const stopMoved = replaced || stops.some(changed) ? { first: changed(stops[0]!) ? null : stops[0]!.stop } : null
+
   let exitBy: FileTrade['exitBy'] = null
   if (trade.tOut !== null) {
     const closingId = [...trade.fills].reverse().find((fill) => fill.side === closingSide)?.orderId ?? null
     const closer = closingId === null ? null : orders.find((order) => order.id === closingId) ?? null
     if (closer) exitBy = closer.type === 'stop' || closer.type === 'stop-limit' || closer.type === 'trailing-stop' ? 'stop' : closer.type === 'limit' ? 'target' : closer.type === 'market' ? 'market' : null
   }
-  return { ...trade, stop, target, exitBy }
+  return { ...trade, stop, target, exitBy, ...(stopMoved ? { stopMoved } : {}) }
 }
 
 // ---------------------------------------------------------------- a P&L the file states

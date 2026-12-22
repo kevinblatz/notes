@@ -58,10 +58,13 @@ export interface FileOrder {
   text: string
   /** A copier's file: the leader's order this one copies; null: none named (the leader's own order, or a copy the file does not link). */
   leaderId?: string | null
+  /** When it was last changed (a stop that was moved), and when it was done with: filled or canceled. Missing or null: the file does not say. */
+  changedAt?: number | null
+  doneAt?: number | null
   /**
-   * A file whose orders come as brackets (an entry with a stop and a target on the other side):
-   * the entry order this one protects; null: it is an entry itself, or its entry is not in the
-   * file. Missing: the file says nothing about brackets.
+   * A file whose stops and targets can be tied to their trade (position.ts): an entry order of the
+   * trade this one protects or closes; null: it opened a trade itself, or its trade is not in the
+   * file or not certain. Missing: the file says nothing about it.
    */
   entryId?: string | null
 }
@@ -105,8 +108,10 @@ export interface ParsedFile {
    * in `orders` and `cut.orders`, never in `fills`: they cannot become a trade.
    */
   completeFrom: number | null
-  /** With `completeFrom`: the ids of the orders left out, and the warning that says so (it is in `warnings` too). */
-  cut?: { orders: string[]; warning: string } | null
+  /** With `completeFrom`: the ids of the orders left out, the accounts whose they are, and the warning that says so (it is in `warnings` too). */
+  cut?: { orders: string[]; accounts: string[]; warning: string } | null
+  /** Accounts left out whole: the file is cut, and does not show whether they were in a trade at its start (each is named in `warnings`). */
+  unclear?: string[]
   /** The zone its warnings tell times on. */
   clock?: string
 }
@@ -147,6 +152,8 @@ export interface FileTrade {
   /** The first protective stop placed while the trade was open (Orders report). */
   stop: Price4 | null
   target: Price4 | null
+  /** Only when the file shows that he moved his stop: the level it had first; null: the file no longer tells. */
+  stopMoved?: { first: Price4 | null }
   /** Which order closed it, by the order of its last closing fill. */
   exitBy: 'stop' | 'target' | 'market' | null
   warnings: string[]

@@ -406,27 +406,26 @@ describe('a file that starts in the middle of a trade', () => {
     expect(buildTrades([full])).toHaveLength(32)
   })
 
-  it('a bare exit with no bracket at the start is left out when only that reading ends flat', () => {
+  it('a plain first order is never left out only because the account then ends flat: read from flat, or on a full page not at all', () => {
     const header = 'id,accountName,symbol,side,type,price,stopPrice,status,quantity,openTime,fillTime,fillPrice,fillSize'
     const day = (clock: string): string => `2026-11-18 ${clock}`
     const rows = [
-      // He closed an earlier long by hand: its entry is not in the file.
+      // A plain sell, then a short with its bracket: the end of an earlier long, or a short he added to and is still in.
       ['1', A1, 'MESZ6', 'short', 'market', '6901', '0', 'Filled', '2', day('15:00:00'), day('15:00:00'), '6901', '2'],
       ['2', A1, 'MESZ6', 'short', 'market', '6905', '0', 'Filled', '2', day('15:10:00'), day('15:10:00'), '6905', '2'],
       ['3', A1, 'MESZ6', 'long', 'stop', '6908', '6908', 'Filled', '2', day('15:10:00'), day('15:12:00'), '6908', '2'],
       ['4', A1, 'MESZ6', 'long', 'limit', '6895', '0', 'Canceled', '2', day('15:10:00'), '', '0', '0']
     ]
-    const file = parse([header, ...rows.map((cells) => cells.join(','))].join('\n')) as ParsedFile
-    expect(file.cut?.orders).toEqual(['1'])
-    // No bracket says the first fill was an exit: the position alone does, and the file says that it went by that.
-    expect(file.warnings).toEqual([
-      `${A1}: its first fill has no entry in the file and was read as the end of an earlier trade, because only so is the account flat after its last fill. If a trade was still open when you exported, check this account's trades against the platform.`,
-      'This file starts in the middle of a trade. It is complete from 9:10 on: the orders before that are missing, and 1 order that ended an earlier trade was left out. Export the earlier orders too if those trades should be in the journal.'
-    ])
-    expect(file.completeFrom).toBe(utc(18, '15:10:00'))
-    const trades = buildTrades([file])
-    expect(trades).toHaveLength(1)
-    expect(trades[0]).toMatchObject({ direction: 'short', entry: p(6905), exit: p(6908), grossCents: -3000, exitBy: 'stop', stop: p(6908) })
+    const whole = parse([header, ...rows.map((cells) => cells.join(','))].join('\n')) as ParsedFile
+    expect(whole).toMatchObject({ cut: null, completeFrom: null, warnings: [] })
+    expect(buildTrades([whole])).toMatchObject([{ direction: 'short', qty: 4, tOut: null, grossCents: null }])
+
+    const idle = Array.from({ length: 96 }, (_, n) => [String(100 + n), A1, 'MESZ6', 'long', 'limit', '6800', '0', 'Canceled', '1', day('16:00:00'), '', '0', '0'])
+    const page = parse([header, ...[...rows, ...idle].map((cells) => cells.join(','))].join('\n')) as ParsedFile
+    expect(page.rows).toBe(100)
+    expect(page.unclear).toEqual([A1])
+    expect(page.warnings).toEqual([`${A1}: the file does not show whether it was in a trade when the file starts, so its trades are left out. Export the next page too and drop it here with this one.`])
+    expect(buildTrades([page])).toEqual([])
   })
 })
 
