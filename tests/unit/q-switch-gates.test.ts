@@ -125,7 +125,7 @@ const READERS: Record<string, string> = {
   'src/renderer/src/trades/links/EntryLinks.tsx': 'his act: the notes he linked to a trade, and the "Link a note" picker he opens (the day’s session log comes through sessionLogs.ts)',
   'src/renderer/src/trades/links/noteToTrade.ts': 'his act: "Log as a trade" from the note’s own menu',
   'src/shared/trades/noteToEntry.ts': 'his act: what "Log as a trade" copies (called from noteToTrade.ts only)',
-  'src/renderer/src/q/QSettings.tsx': 'his act: Memory, "Choose from Notes" copies the note he picks into a draft he reads before saving',
+  'src/renderer/src/q/QSettings.tsx': 'his act: Memory says of an item he saved that it is a copy of a whole note; nothing of a note is shown, kept or taken from there',
 
   'src/main/index.ts': 'the notes app: reopens the note he had open',
   'src/main/ipc.ts': 'the notes app: the window’s own copy of his notes, his saves and his Trash',

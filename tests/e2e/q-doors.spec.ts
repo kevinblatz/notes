@@ -7,7 +7,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { makePng } from './helpers'
+import { makePng, writeNote } from './helpers'
 import { launch, removeDataDir, type Launched } from './launch'
 
 let ctx: Launched
@@ -70,6 +70,24 @@ test('a rule is saved, changed, kept through a restart and a backup, and one he 
   ctx = await launch({ args: ['--q'], dataDir, size: { width: 860, height: 940 } })
   await settings(ctx.page, 'Memory')
   await expect(ctx.page.locator('.qs-fact')).toHaveText(/No trades in the first ten minutes/)
+})
+
+test('Memory takes no note any more, and a whole one he once copied in says so and can go', async () => {
+  const { page } = ctx
+  await page.getByTestId('tab-notes').click()
+  await writeNote(page, ['A made-up line he keeps to himself'])
+  await page.getByTestId('tab-q').click()
+  await settings(page, 'Memory')
+  await expect(page.locator('.q-settings option')).toHaveText(['Rule', 'Reference', 'Preference'])
+  // As "Choose from Notes" left it in an earlier version: a reference with the note's words.
+  for (const words of ['A made-up line he keeps to himself', 'A reference of his own']) {
+    await page.getByLabel('Memory type').selectOption('Reference')
+    await page.getByLabel('Memory text').fill(words)
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+  }
+  await expect(page.locator('.qs-fact .qs-kicker')).toHaveText(['Reference', 'Copied from a note'])
+  await page.getByRole('button', { name: /^Forget A made-up line/ }).click()
+  await expect(page.locator('.qs-fact .qs-kicker')).toHaveText(['Reference'])
 })
 
 test('reminders: each switch and number is kept through a restart', async () => {

@@ -14,7 +14,6 @@ import {
   Trash2,
   Upload
 } from 'lucide-react'
-import { noteLabel } from '@shared/content'
 import { draft, keepDraft } from '../state/drafts'
 import { appNow, useStore } from '../state/store'
 import QProvider, { type QStatus } from './QProvider'
@@ -161,18 +160,18 @@ function Reminders({ cloud }: { cloud: boolean }) {
   )
 }
 
+  // A whole note could be copied here once. Those copies stay his until he forgets them, and Q goes
+  // on reading them whatever the note's q switch says: so each says what it is.
 const maxFact = 20_000
 const kinds: Fact['kind'][] = ['Rule', 'Reference', 'Preference']
 function Memory() {
   const facts = useQ((s) => s.facts)
   const notes = useStore((s) => s.notes)
-  const choices = useMemo(
-    () =>
-      Object.values(notes)
-        .filter((n) => !n.deletedAt && n.plainText.trim())
-        .sort((a, b) => b.updatedAt - a.updatedAt),
-    [notes]
-  )
+  const copied = useMemo(() => {
+    const references = facts.filter((f) => f.kind === 'Reference')
+    const words = new Set(references.length ? Object.values(notes).map((n) => n.plainText.trim()) : [])
+    return new Set(references.filter((f) => words.has(f.text.trim())).map((f) => f.id))
+  }, [facts, notes])
   const [kind, setKind] = useState<Fact['kind']>('Rule')
   const [words, setWords] = useState(() => draft('q-rule') ?? '')
   const [edit, setEdit] = useState('')
@@ -282,26 +281,9 @@ function Memory() {
     <>
       <section className="qs-card">
         <h3>{edit ? 'Edit memory' : 'Add to memory'}</h3>
-        <p>Save a rule, a preference or a reference for Q. Importing text makes a copy here. The original stays unchanged.</p>
+        <p>Save a rule, a preference or a reference for Q.</p>
         {!edit && (
           <div className="qs-row">
-            <select
-              className="qs-input qs-note"
-              aria-label="Import text from Notes"
-              disabled={!choices.length || !!words}
-              value=""
-              onChange={(e) => {
-                const note = notes[e.target.value]
-                if (note) preview(note.plainText)
-              }}
-            >
-              <option value="">{choices.length ? 'Choose from Notes' : 'No text notes yet'}</option>
-              {choices.map((note) => (
-                <option key={note.id} value={note.id}>
-                  {noteLabel(note, 62)}
-                </option>
-              ))}
-            </select>
             <button className="qs-btn" disabled={!!words} onClick={() => file.current?.click()}>
               <FileText size={14} /> .txt / .md
             </button>
@@ -381,7 +363,7 @@ function Memory() {
         {results.map((f) => (
           <article className="qs-fact" key={f.id}>
             <div className="qs-row">
-              <span className="qs-kicker">{f.kind}</span>
+              <span className="qs-kicker">{copied.has(f.id) ? 'Copied from a note' : f.kind}</span>
               <button className="qs-btn" disabled={!!edit || !!words} onClick={() => open(f)}>
                 <Pencil size={13} /> Edit
               </button>
