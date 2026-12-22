@@ -23,6 +23,7 @@ import { spelledOutTerms } from '../../tradingTerms'
 import { CONTRACTIONS, IRREGULAR_PAST, TOO_WORDS } from '../../wordFixes'
 import * as LX from './lexicon'
 import type { Account, AccountGroup, AccountKind, InstrumentInfo, ListItem, RuleItem } from './lexicon'
+import { plainMinus } from '../minus'
 import { blankQuotedNotes } from '../quotedNotes'
 import type { Span } from '../types'
 
@@ -4449,7 +4450,7 @@ const READ_LENGTH = 30_000
 export function readEntry(given: string, ctx: ReaderContext): Reading {
   // His words are kept to the last one (sanitize.ts); a trade is told in the first pages of them,
   // and reading a whole book for its numbers would hold the window up.
-  const text = blankQuotedNotes(given.length > READ_LENGTH ? given.slice(0, READ_LENGTH) : given)
+  const text = plainMinus(blankQuotedNotes(given.length > READ_LENGTH ? given.slice(0, READ_LENGTH) : given))
   if (ctx.taken) {
     const before = readOnce(text, { ...ctx, taken: false })
     if (!before.notTaken?.setup) return before

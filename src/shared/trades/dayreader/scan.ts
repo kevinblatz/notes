@@ -4,6 +4,7 @@
  * trade's), and the whole cut into clauses.
  */
 import type { Speller } from '../../spelling'
+import { plainMinus } from '../minus'
 import * as LX from '../reader/lexicon'
 import type { Direction, Hundredths } from '../types'
 import { isContractNoun, loosely, set } from './words'
@@ -84,7 +85,8 @@ export interface Clause {
 
 const TOKEN = /(\d{1,2}):(\d{2})(?::\d{2})?(?:\s?(am|pm)\b)?|([#$+\-−])?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)((?:am|pm|st|nd|rd|th|ish|secs?|mins?|hrs?|ticks?|pts?|rr|mes|mnq|es|nq|[smhkxrdw])\b|%)?|\p{L}[\p{L}'’]*|\S/giu
 
-export function tokenize(text: string, speller: Speller | null | undefined): Tok[] {
+export function tokenize(given: string, speller: Speller | null | undefined): Tok[] {
+  const text = plainMinus(given)
   const toks: Tok[] = []
   let sentence = 0
   let line = 0

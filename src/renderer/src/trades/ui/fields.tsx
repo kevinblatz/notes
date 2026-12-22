@@ -14,6 +14,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { parseDecimal, parseDollars } from '@shared/risk'
+import { plainMinus } from '@shared/trades/minus'
 import { parseClock } from '@shared/trades/time'
 import { useEscape } from '../../lib/escape'
 import { useLeaving } from '../../lib/leaving'
@@ -135,7 +136,7 @@ const CLOCK: Kind<number> = { parse: parseClock, show: clock, hint: 'A time, lik
 
 /** Money may be a loss: a leading minus (either kind) or brackets are read, then the amount as the risk panel reads dollars. */
 function parseSignedDollars(text: string): number | null {
-  const trimmed = text.trim()
+  const trimmed = plainMinus(text).trim()
   const bracketed = /^\(.*\)$/.test(trimmed)
   const negative = bracketed || /^[-−]/.test(trimmed)
   const cents = parseDollars(trimmed.replace(/^\(|\)$/g, '').replace(/^[-+−]\s*/, ''))

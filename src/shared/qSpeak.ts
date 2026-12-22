@@ -36,6 +36,8 @@ export function spokenIntro(text: string): string {
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/(?:https?:\/\/|data:\w+\/|blob:)\S+/gi, ' ')
     .replace(/[\u0000-\u001F#*`|_]+/g, ' ')
+    // The invisible character that keeps a minus with its dollars (trades/minus.ts) is not said.
+    .replace(/\u2060/g, '')
     .replace(/\s+/g, ' ')
     .replace(/ ([.,?!])/g, '$1')
     .trim()
