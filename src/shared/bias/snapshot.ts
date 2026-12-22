@@ -3,7 +3,7 @@
  * the contract on the map, the tiles, the calendar, the ranked headlines, the lean and the notes.
  * Pure: the same things held at the same moment give the same snapshot.
  */
-import { redOut } from './calendar'
+import { isSpoken, leadAt, redOut } from './calendar'
 import { ctParts, MINUTE_MS } from './clock'
 import { dateNotes } from './dates'
 import { leanOf } from './lean'
@@ -115,14 +115,12 @@ const aboutOf = (event: EconEvent): RegExp | null => wordsOf(event)?.[1] ?? null
 /** The words of a story that names this release as the thing it waits for; null for a release this list does not know. */
 const namedOf = (event: EconEvent): RegExp | null => wordsOf(event)?.[2] ?? aboutOf(event)
 
-/** A speech or a press conference: nothing comes out at its minute, so nothing written before it is made old by it. */
-const SPOKEN = /\b(speaks?|speech|press conference|testif(y|ies)|testimony|remarks)\b/i
-
 /** The releases already out that a story still listed could have been a preview of. */
 export function passedOf(events: readonly EconEvent[], now: number): PassedRelease[] {
   const passed: PassedRelease[] = []
   for (const event of redOut(events, now, STORY_REACH_MS)) {
-    const about = SPOKEN.test(event.title) ? null : namedOf(event)
+    // Nothing comes out at the minute a speech starts, so nothing written before it is made old by it.
+    const about = isSpoken(event) ? null : namedOf(event)
     if (about) passed.push({ at: event.at, about })
   }
   return passed
@@ -130,13 +128,16 @@ export function passedOf(events: readonly EconEvent[], now: number): PassedRelea
 
 /**
  * The release that leads the page as just out: the latest one inside its three quarters of an
- * hour. A press conference or a speech does not push out a release with a result that is still
- * inside its own time, so the decision and its figures stay up while the chair starts to speak.
+ * hour, and of several that come out in the same minute the one the index moves on (CPI before
+ * the weekly claims, payrolls before the unemployment rate). A press conference or a speech does
+ * not push out a release with a result that is still inside its own time, so the decision and
+ * its figures stay up while the chair starts to speak.
  */
 export function leadingRelease(events: readonly EconEvent[], now: number): EconEvent | null {
   const recent = redOut(events, now, OUT_FOR_MS)
-  const withResult = recent.filter((event) => !SPOKEN.test(event.title))
-  return withResult[withResult.length - 1] ?? recent[recent.length - 1] ?? null
+  const withResult = recent.filter((event) => !isSpoken(event))
+  const from = withResult.length > 0 ? withResult : recent
+  return from.length > 0 ? leadAt(from, from[from.length - 1]!.at) : null
 }
 
 /**

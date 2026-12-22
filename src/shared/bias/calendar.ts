@@ -6,6 +6,7 @@
  * holds no actual figures, and only the week in progress. Figures are shown as written.
  */
 import { ctParts } from './clock'
+import { releaseRank } from './results'
 import type { EconEvent, Impact } from './types'
 
 const MAX_ROWS = 2000
@@ -58,11 +59,20 @@ export function eventsOn(events: readonly EconEvent[], day: string): EconEvent[]
   return events.filter((event) => (event.country === 'USD' || event.impact === 'high') && ctParts(event.at).day === day)
 }
 
+/** A speech, testimony or a press conference: it starts at its minute and has no figure to give. */
+export const isSpoken = (event: Pick<EconEvent, 'title'>): boolean => /\b(speaks?|speech|press conference|testif(y|ies)|testimony|remarks)\b/i.test(event.title)
+
 const isRed = (event: EconEvent): boolean => event.country === 'USD' && event.impact === 'high'
 
-/** The next high-impact US release at or after `now`; null when the week has none left. */
+/** Of the releases that come out at `at`, the one the index moves on: the first by rank, two alike in the calendar's own order. */
+export function leadAt(events: readonly EconEvent[], at: number): EconEvent | null {
+  return events.filter((event) => event.at === at).reduce<EconEvent | null>((best, event) => (best === null || releaseRank(event.title) < releaseRank(best.title) ? event : best), null)
+}
+
+/** The next high-impact US release at or after `now` (of several in one minute, the one that leads it); null when the week has none left. */
 export function nextRed(events: readonly EconEvent[], now: number): EconEvent | null {
-  return events.find((event) => isRed(event) && event.at >= now) ?? null
+  const ahead = events.filter((event) => isRed(event) && event.at >= now)
+  return ahead.length > 0 ? leadAt(ahead, ahead[0]!.at) : null
 }
 
 /** Every high-impact US release that came out within `withinMs` before `now`, the oldest first. */
@@ -70,11 +80,10 @@ export function redOut(events: readonly EconEvent[], now: number, withinMs: numb
   return events.filter((event) => isRed(event) && event.at < now && now - event.at <= withinMs)
 }
 
-/** The latest high-impact US release that came out within `withinMs` before `now`. */
+/** The latest high-impact US release that came out within `withinMs` before `now` (of several in one minute, the one that leads it). */
 export function justOut(events: readonly EconEvent[], now: number, withinMs: number): EconEvent | null {
-  let found: EconEvent | null = null
-  for (const event of events) if (isRed(event) && event.at < now && now - event.at <= withinMs) found = event
-  return found
+  const out = redOut(events, now, withinMs)
+  return out.length > 0 ? leadAt(out, out[out.length - 1]!.at) : null
 }
 
 /** The high-impact US releases on later days of the week. */

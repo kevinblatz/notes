@@ -14,6 +14,7 @@
  * there, not what it does to the index.
  */
 import { HOUR_MS } from './clock'
+import { releaseRank } from './results'
 import { outletName } from './sources'
 import type { Headline, NewsSection, ReleaseFigure, Telling } from './types'
 
@@ -834,8 +835,8 @@ export function leadersOf(headlines: readonly Headline[], section: NewsSection, 
 
 // ---------------------------------------------------------------- a release's figures
 
-/** "US CPI MoM Actual 0.3% (Forecast 0.3%, Previous 0.2%)", with ", Revised 0.1%" at times. */
-const FIGURE = /^(.{2,90}?)\s+Actual\s+(\S{1,18})\s+\(Forecast\s+(\S{1,18}?),\s+Previous\s+(\S{1,18}?)(?:,\s+Revised\s+(\S{1,18}?))?\)$/
+/** "US CPI MoM Actual 0.3% (Forecast 0.3%, Previous 0.2%)", and where the last figure was revised "Previous 0.2% ,Revision 0.1%" (the wire's own spacing) or ", Revised 0.1%". */
+const FIGURE = /^(.{2,90}?)\s+Actual\s+(\S{1,18})\s+\(Forecast\s+(\S{1,18}?)\s*,\s*Previous\s+(\S{1,18}?)(?:\s*,\s*Revis(?:ed|ion)\s+(\S{1,18}?))?\s*\)$/
 /** On the wire a US release goes by the country's name or by the body that publishes it. */
 const US_FIGURE = /^(US|U\.S\.|Fed|FOMC|EIA|API)\b/
 
@@ -861,8 +862,9 @@ function horizonOf(name: string): { series: string; rank: number } | null {
 
 /**
  * The US figures the wires carried between `from` and `to`, each once: those whose name `first`
- * matches (the release's own) before the rest, and in the order they came out; a projection given
- * for several horizons (this year, next year … the long run) is listed in that order.
+ * matches (the release's own) before the rest, then the ones that move the index most (see
+ * `releaseRank`), and in the order they came out; a projection given for several horizons (this
+ * year, next year … the long run) is listed in that order.
  */
 export function releaseFigures(feeds: readonly FeedInput[], from: number, to: number, first: RegExp | null, limit = 6): ReleaseFigure[] {
   const found: ReleaseFigure[] = []
@@ -894,7 +896,8 @@ export function releaseFigures(feeds: readonly FeedInput[], from: number, to: nu
   const keyOf = (figure: ReleaseFigure, index: number): number[] => {
     const horizon = horizonOf(figure.name)
     const run = horizon ? runs.get(horizon.series)! : null
-    return horizon && run ? [own(figure), run.at, 1, run.index, horizon.rank, figure.at] : [own(figure), figure.at, 0, index, 0, figure.at]
+    const rank = releaseRank(figure.name)
+    return horizon && run ? [own(figure), rank, run.at, 1, run.index, horizon.rank, figure.at] : [own(figure), rank, figure.at, 0, index, 0, figure.at]
   }
   return found
     .map((figure, index) => ({ figure, key: keyOf(figure, index) }))
