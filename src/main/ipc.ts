@@ -39,6 +39,7 @@ import type {
 } from '@shared/types'
 import { autostartSupported, startupState } from './autostart'
 import type { BiasService } from './bias'
+import type { CandleKeeper } from './candleKeeper'
 import { BUILD_ID } from './buildId'
 import type { ErrorLog } from './errorLog'
 import type { HotkeyController } from './hotkeys'
@@ -83,6 +84,7 @@ const zImage = z.object({
 })
 const zWindowAction = z.enum(['hide', 'minimize', 'toggle-maximize', 'reload', 'quit', 'dock-left', 'dock-right'])
 const zEdit = z.enum(['cut', 'copy', 'paste', 'pastePlain', 'selectAll', 'undo', 'redo'])
+const zDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const zBias = z.object({ symbol: z.enum(['MES', 'MNQ']), mode: z.enum(['cached', 'fresh']), history: z.boolean().optional() }).strict()
 const zIndicator = z.enum(['session-map', 'key-levels'])
 const zImport = z.object({ token: z.string().max(100), mode: z.enum(['merge', 'replace']) })
@@ -180,6 +182,8 @@ export interface IpcContext {
   qVoiceTranscribe: (wav: unknown) => Promise<QResult<string>>
   /** The Bias view’s sources. */
   bias: BiasService
+  /** The kept one-minute candles of each trading day. */
+  candleKeeper: CandleKeeper
   errors: ErrorLog
   /** Test-only switches; all false in normal use. */
   testHooks: { failSaves: boolean; quitChoice: 'ask' | 'keep' | 'quit'; clockOffsetMs: number }
@@ -636,6 +640,7 @@ export function registerIpc(context: IpcContext): void {
 
   // The window names a contract and nothing else: no address ever crosses over.
   handle(IPC.bias, (payload) => context.bias.snapshot(zBias.parse(payload)))
+  handle(IPC.dayCandles, (payload) => context.candleKeeper.day(zDay.parse(payload)))
   // An indicator's code is the app's own file: the window names which of the two, and nothing it
   // sends reaches the clipboard. (A Windows checkout may hold the file with CRLF line ends; the
   // clipboard always gets plain ones.)

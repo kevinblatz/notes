@@ -41,6 +41,7 @@ import {
   HOURLY_EVERY_MS,
   isAllowedUrl,
   MAP_EVERY_MS,
+  spanUrl,
   TILE_EVERY_MS,
   TILES,
   tileDef,
@@ -50,6 +51,7 @@ import {
   type PriceDef
 } from '@shared/bias/sources'
 import { MAP_SYMBOLS, type Bar, type BiasRequest, type BiasSnapshot, type EconEvent, type Impact, type MapSymbol, type TileKey } from '@shared/bias/types'
+import { FEED_BEHIND_MS } from '@shared/candles/day'
 import { Pace, type Outcome } from './biasPace'
 
 /** The marks a source puts on an answer, sent back so that it can say "still the same" (304). */
@@ -268,8 +270,9 @@ export class BiasService {
   private symbol: MapSymbol = 'MES'
   /** When the window last asked for fresh numbers. */
   private watchedAt = Number.NEGATIVE_INFINITY
-  /** Keep only original completed bars in memory for the price library. */
+  /** Only original, completed bars of the contract itself, as far back as the feed went; and when it last answered. */
   private readonly history = new Map<string, NonNullable<BiasSnapshot['history']>>()
+  private readonly historyAt = new Map<string, number>()
   /** The rate decision read from each statement (by its address); null while its page has not given one. */
   private readonly decisions = new Map<string, { decision: FomcDecision | null; tries: number }>()
 
@@ -441,6 +444,37 @@ export class BiasService {
       const name = `hour:${key}`
       if (this.pace.due(name, watched ? HOURLY_EVERY_MS : HOURLY_BACKGROUND_MS)) add(name, () => this.loadBars(tileDef(key), '60m'))
     }
+  }
+
+  /** The completed one-minute bars held of a contract, and when the feed last gave them: what the kept days are made of (candleKeeper.ts). */
+  minutes(symbol: MapSymbol): { bars: readonly Bar[]; at: number } | null {
+    const bars = this.history.get(symbol)
+    const at = this.historyAt.get(symbol)
+    return bars && bars.length > 0 && at !== undefined ? { bars, at } : null
+  }
+
+  /**
+   * One-minute bars of one contract between two moments, for a day that is not held. 'none': the
+   * feed has nothing under that name for it. 'later': it did not say; its "too many requests" is
+   * shared with every other price, in both directions.
+   */
+  async minutesBetween(name: string, from: number, to: number): Promise<{ bars: Bar[] } | 'none' | 'later'> {
+    if (this.pricesWait() || this.pace.down) return 'later'
+    let got = await this.get(spanUrl(name, from, to))
+    if (!got.ok && (got.status === 0 || got.status >= 500)) got = await this.get(spanUrl(name, from, to, 2))
+    if (!got.ok) {
+      if (got.status === 429) this.coolDown()
+      return got.status === 404 || got.status === 400 || got.status === 422 ? 'none' : 'later'
+    }
+    let json: unknown = null
+    try {
+      json = JSON.parse('body' in got ? got.body : '')
+    } catch {
+      return 'later'
+    }
+    this.cooldowns = 0
+    const bars = parseChart(json, true)
+    return bars && bars.length > 0 ? { bars } : 'none'
   }
 
   /** Something answered. When there was no connection until now, everything is asked at once and not at the timer's next turn. */
@@ -648,9 +682,15 @@ export class BiasService {
       if (interval === '1m') {
         if (wide) this.wideAt.set(def.key, this.options.now())
         // Never relabel the full-size fallback as the selected micro contract: the history waits for its own.
-        // The latest interval is dropped, which may be partial even on a delayed feed.
+        // The latest interval is dropped, which may be partial even on a delayed feed; not when it is
+        // so old that nothing can come to it any more (the last minute before a close).
         const newest = bars[bars.length - 1]!.t
-        if (standIn === null) this.history.set(def.key, joinBars(wide ? [] : (this.history.get(def.key) ?? []), (parseChart(json, true) ?? []).filter((bar) => bar.t + MINUTE_MS <= newest && bar.t + MINUTE_MS <= this.options.now())))
+        const now = this.options.now()
+        if (standIn === null) {
+          const completed = (parseChart(json, true) ?? []).filter((bar) => bar.t + MINUTE_MS <= now && (bar.t + MINUTE_MS <= newest || bar.t + MINUTE_MS + FEED_BEHIND_MS <= now))
+          this.history.set(def.key, joinBars(wide ? [] : (this.history.get(def.key) ?? []), completed))
+          this.historyAt.set(def.key, now)
+        }
       }
       slots[def.key] = {
         value: interval === '1m' && !wide && before.value !== null && before.standIn === standIn ? joinBars(before.value, bars) : bars,

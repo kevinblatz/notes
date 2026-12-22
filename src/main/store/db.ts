@@ -41,6 +41,7 @@ import type {
   SaveNoteResult,
   TrashOrigin
 } from '@shared/types'
+import { CandleRows } from './candles'
 
 /** Bump when the schema changes and append a migration to MIGRATIONS. */
 export const SCHEMA_VERSION = 2
@@ -254,6 +255,8 @@ export class NotesDb {
   private readonly statements = new Map<string, StatementSync>()
   private txDepth = 0
   private closed = false
+  /** The kept one-minute candles of each trading day (candles.ts). */
+  readonly candles: CandleRows
 
   constructor(
     public readonly file: string,
@@ -268,6 +271,8 @@ export class NotesDb {
     this.db.exec(`PRAGMA busy_timeout = ${STARTING_BUSY_MS}; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;`)
     this.migrate(existed, options.backupDir ?? (file === ':memory:' ? null : join(dirname(file), 'backups')))
     this.repairNumbers()
+    // Not a migration: the file keeps its number, so an older version still opens it.
+    this.candles = new CandleRows(this.db)
     // At the start it is worth waiting for a program that holds the file (a virus scan, a backup
     // tool). Once the window is there, waiting would hold up the window and his hotkeys: whoever
     // asked tries again (ipc.ts), and nothing stands still meanwhile.
@@ -1393,7 +1398,12 @@ export class NotesDb {
     return row.stamp
   }
 
-  /** Remove every note, pin, layout row, journal entry and attachment record. Settings are left alone. */
+  /** The same for the trades alone. */
+  entriesStamp(): string {
+    return (this.stmt(`SELECT COUNT(*) || '.' || TOTAL(revision) || '.' || TOTAL(deleted_at) AS stamp FROM trades`).get() as { stamp: string }).stamp
+  }
+
+  /** Remove every note, pin, layout row, journal entry and attachment record. Settings and the kept candles are left alone. */
   clearCollection(): void {
     this.transaction(() => {
       this.db.exec(

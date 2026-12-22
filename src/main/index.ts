@@ -17,6 +17,7 @@ import { applyAutostart, AUTOSTART_ARG, followAutostart } from './autostart'
 import { BannerClock } from './bannerClock'
 import { BannerWindow } from './bannerWindow'
 import { BiasService, type FetchText } from './bias'
+import { CandleKeeper } from './candleKeeper'
 import { answerFromStandIns, requestText } from './biasRequest'
 import { BUILD_ID } from './buildId'
 import { CandleClock } from './candleClock'
@@ -616,11 +617,14 @@ async function main(): Promise<void> {
   }
   const fetchText: FetchText = requestText
   const bias = new BiasService({ fetchText, now, cacheFile: join(lib.dataDir, 'bias-cache.json') })
+  // Each finished trading day's candles are kept out of what News holds (candleKeeper.ts).
+  const candleKeeper = new CandleKeeper({ rows: lib.db.candles, feed: bias, entries: () => lib.db.listLiveEntries(), stamp: () => lib.db.entriesStamp(), now })
+  const newsTurn = (): Promise<void> => bias.tick().then(() => candleKeeper.tick())
   // The sources are kept fresh for as long as the app runs, each at its own pace (see
   // BiasService.tick), so the view is already filled when it is opened. Tests ask by hand.
   if (!isTest) {
-    setTimeout(() => void bias.tick(), 4000)
-    const keepFresh = setInterval(() => void bias.tick(), BIAS_TICK_MS)
+    setTimeout(() => void newsTurn(), 4000)
+    const keepFresh = setInterval(() => void newsTurn(), BIAS_TICK_MS)
     app.on('before-quit', () => clearInterval(keepFresh))
   }
 
@@ -680,6 +684,7 @@ async function main(): Promise<void> {
       unsavedInWindow = unsaved
     },
     bias,
+    candleKeeper,
     errors,
     testHooks
   })
@@ -849,6 +854,8 @@ async function main(): Promise<void> {
       copyToday: copyRunning,
       /** One turn of the News tab's background refresh (its timer does not run under test). */
       newsTick: () => bias.tick(),
+      /** One turn of the keeper of the day's candles, which follows it. */
+      candleTurn: () => candleKeeper.tick(),
       /** Move the app's clock to `ms` (the hotkeys, the session log and the candle timer follow). Over once the page has it too: words typed before that were stamped with the old time. */
       setNow: async (ms: number) => {
         const offsetMs = (testHooks.clockOffsetMs = ms - Date.now())

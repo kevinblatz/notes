@@ -6,14 +6,15 @@
  *   data.json       every note (including Trash), the board layout, pins and preferences, and
  *                   since format version 2 the trade journal: every entry (including Trash)
  *                   and its config; since 1.0.0 also what the window keeps in the browser's
- *                   storage: Q's memory, his check-ins, lesson notes (shared/pageStore.ts)
+ *                   storage: Q's memory, his check-ins, lesson notes (shared/pageStore.ts),
+ *                   and the one-minute candles kept of each trading day (candles.ts)
  *   attachments/    the full-resolution images and their previews
  *
  * Import never trusts the archive: the manifest and data are schema-checked, note content and
  * journal entries are re-sanitised, archive paths are validated and never used as file names on
  * disk, and every image is checked against its recorded hash and its real file signature.
  *
- * What a backup leaves out: the earlier versions of notes (note-history.sqlite), saved prices and
+ * What a backup leaves out: the earlier versions of notes (note-history.sqlite), price files and
  * decisions of Q's lab, and replay videos, which stay where they are on the disk. The copy a
  * Replace makes of what was here also names the videos linked to each trade.
  *
@@ -35,6 +36,7 @@ import { configOnAccounts, onAccounts, sameAccounts, Together } from '@shared/tr
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import type { BoardLayout, ImportMode, ImportResult, RichDoc, RichNode } from '@shared/types'
 import { MAX_IMAGE_BYTES, sha256Hex, sniffImage } from './attachments'
+import type { PackedDay } from './candles'
 import { newRowId, SCHEMA_VERSION, type AttachmentRow, type NoteRecord } from './db'
 import type { Library } from './library'
 
@@ -116,9 +118,10 @@ const zData = z.object({
   preferences: z.unknown().optional(),
   // Since format version 2. Checked on its own, so a damaged journal never stops the notes from importing.
   journal: z.unknown().optional(),
-  // Since 1.0.0, each checked on its own (`readPage`, `readVideos`). An older version reads the file without them.
+  // Since 1.0.0, each checked on its own (`readPage`, `readVideos`, `readCandles`). An older version reads the file without them.
   page: z.unknown().optional(),
-  videos: z.unknown().optional()
+  videos: z.unknown().optional(),
+  candles: z.unknown().optional()
 })
 
 /** A replay video linked to a trade: where it is on this PC, and how it is known again (qTradeVideoStore.ts). */
@@ -130,6 +133,14 @@ const zVideo = z.object({
   signature: z.string().regex(/^[a-f0-9]{64}$/)
 })
 export type VideoLink = z.infer<typeof zVideo>
+
+/** One trading day's candles of one contract, packed (candles.ts). Whether they are candles of that day is looked at when they are brought in. */
+const zCandles = z.object({
+  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  symbol: z.string().min(1).max(20),
+  minutes: z.number().int().positive(),
+  candles: z.string().max(100_000)
+})
 
 export type BackupManifest = z.infer<typeof zManifest>
 type ManifestAttachment = z.infer<typeof zManifestAttachment>
@@ -230,6 +241,7 @@ async function writeBackup(library: Library, destPath: string, appVersion: strin
     counts: { notes: live, trashed: notes.length - live, attachments: manifestAttachments.length, pins: library.db.getPins().length, entries: liveEntries },
     attachments: manifestAttachments
   }
+  const candles = library.db.candles.all().map(({ bytes, ...day }) => ({ ...day, candles: Buffer.from(bytes).toString('base64') }))
   const data = {
     notes,
     layout: library.db.getLayout(),
@@ -239,7 +251,8 @@ async function writeBackup(library: Library, destPath: string, appVersion: strin
     // Every entry, Trash and the box's unsent draft included.
     journal: { entries, config: library.db.getJournalConfig() },
     page: library.getPageStore(),
-    ...(videos && videos.length > 0 ? { videos } : {})
+    ...(videos && videos.length > 0 ? { videos } : {}),
+    ...(candles.length > 0 ? { candles } : {})
   }
   zip.addBuffer(Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'), 'manifest.json', { compress: true })
   zip.addBuffer(Buffer.from(JSON.stringify(data), 'utf8'), 'data.json', { compress: true })
@@ -394,6 +407,13 @@ function readVideos(raw: unknown): VideoLink[] {
   })
 }
 
+function readCandles(raw: unknown): PackedDay[] {
+  return (Array.isArray(raw) ? raw.slice(0, MAX_ENTRIES) : []).flatMap((item) => {
+    const day = zCandles.safeParse(item)
+    return day.success ? [{ day: day.data.day, symbol: day.data.symbol, minutes: day.data.minutes, bytes: Buffer.from(day.data.candles, 'base64') }] : []
+  })
+}
+
 export class BackupReader {
   private constructor(
     public readonly filePath: string,
@@ -408,6 +428,8 @@ export class BackupReader {
     /** Q's memory, his check-ins, lesson notes and the rest of the window's own stores. Empty in a file of before 1.0.0. */
     public readonly page: PageStore,
     public readonly videos: VideoLink[],
+    /** The one-minute candles kept of his trading days. */
+    public readonly candles: PackedDay[],
     public readonly warnings: string[]
   ) {}
 
@@ -474,7 +496,7 @@ export class BackupReader {
 
       const journal = readJournal(dataResult.data.journal, manifest.formatVersion, warnings)
 
-      return new BackupReader(filePath, zip, entries, manifest, notes, dataResult.data.layout, dataResult.data.pins, dataResult.data.preferences, journal, readPage(dataResult.data.page), readVideos(dataResult.data.videos), warnings)
+      return new BackupReader(filePath, zip, entries, manifest, notes, dataResult.data.layout, dataResult.data.pins, dataResult.data.preferences, journal, readPage(dataResult.data.page), readVideos(dataResult.data.videos), readCandles(dataResult.data.candles), warnings)
     } catch (error) {
       zip.close()
       throw error
@@ -885,6 +907,8 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
       }
       for (const [id, data] of gains) db.gainFromBackup(id, remapEntryData(data, attachmentIdMap, noteIdMap))
       for (const entry of keptEntries) db.insertImportedEntry(entry)
+      // What the market did is the same in both: the days here stay, also at a Replace, and the backup's come beside them.
+      db.candles.bringIn(reader.candles, reader.manifest.createdAt)
       if (reader.journal.config) {
         db.replaceJournalConfig(mode === 'replace' ? reader.journal.config : mergeJournalConfig(db.getJournalConfig(), configOnAccounts(reader.journal.config, accountMap)))
       }

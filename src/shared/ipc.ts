@@ -60,6 +60,8 @@ export const IPC = {
   savePicture: 'tn:picture:save',
   /** The Bias view's market snapshot. */
   bias: 'tn:bias',
+  /** The one-minute candles there are of a trading day. */
+  dayCandles: 'tn:day-candles',
   /** Put a TradingView indicator's code on the clipboard. The window names which of the two; the code is the app's own. */
   copyIndicator: 'tn:bias:copy-indicator',
   /** Put the chart's written read for a contract on the clipboard, as plain text. The window names the contract only. */

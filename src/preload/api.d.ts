@@ -1,6 +1,7 @@
 import type { TradeVideoApi } from '@shared/qTradeVideo'
 import type { ReplayApi } from '@shared/qReplay'
 import type { BiasRequest, BiasSnapshot, IndicatorName, MapSymbol } from '@shared/bias/types'
+import type { DayCandles } from '@shared/candles/day'
 import type { HotkeyId } from '@shared/hotkeys'
 import type { DayChanges, DayKind, DayRow } from '@shared/qDays'
 import type { ImportFileInfo, QChartResult, WindowAction } from '@shared/ipc'
@@ -126,6 +127,8 @@ export interface TnApi {
    * request that goes online); 'cached' answers at once from what was last fetched.
    */
   bias(request: BiasRequest): Promise<BiasSnapshot>
+  /** The one-minute candles there are of a trading day (YYYY-MM-DD), each contract by itself; an empty list when there are none. Asks nothing online. */
+  dayCandles(day: string): Promise<DayCandles[]>
   /**
    * Put an indicator's code (for TradingView's Pine Editor) on the clipboard: Session Map (today's
    * six lines) or Key Levels (the week's draws).

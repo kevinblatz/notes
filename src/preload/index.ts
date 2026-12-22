@@ -83,6 +83,7 @@ const api: TnApi = {
   savePicture: (id: string, suggestedName: string) => ipcRenderer.invoke(IPC.savePicture, { id, suggestedName }),
   openExternal: (url: string) => ipcRenderer.invoke(IPC.openExternal, url),
   bias: (request: BiasRequest) => ipcRenderer.invoke(IPC.bias, request),
+  dayCandles: (day: string) => ipcRenderer.invoke(IPC.dayCandles, day),
   copyIndicator: (which: IndicatorName) => ipcRenderer.invoke(IPC.copyIndicator, which),
   copyRead: (symbol: MapSymbol) => ipcRenderer.invoke(IPC.copyRead, symbol),
   openDataFolder: () => ipcRenderer.invoke(IPC.openDataFolder),

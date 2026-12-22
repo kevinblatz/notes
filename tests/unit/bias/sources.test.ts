@@ -11,7 +11,7 @@ import { sessionLevels } from '@shared/bias/levels'
 import { parseFeed, readHeadlines, scoreHeadline } from '@shared/bias/news'
 import { parseChart, quoteOf } from '@shared/bias/quotes'
 import { buildSnapshot, emptyState, type BiasState } from '@shared/bias/snapshot'
-import { chartUrl, FEEDS, isAllowedUrl, tileDef, TILES } from '@shared/bias/sources'
+import { chartUrl, FEEDS, isAllowedUrl, spanUrl, tileDef, TILES } from '@shared/bias/sources'
 import type { Bar, MapSymbol } from '@shared/bias/types'
 import { CALENDAR_ROWS, chartJson, feedXml, MES_BARS, MNQ_BARS, NOW, OTHER_BARS } from '../../e2e/bias-data'
 
@@ -132,6 +132,8 @@ describe('prices', () => {
     expect(chartUrl('MES=F', '1m')).toBe('https://query1.finance.yahoo.com/v8/finance/chart/MES%3DF?interval=1m&range=5d&includePrePost=true')
     expect(chartUrl('^VIX', '5m', 2)).toContain('https://query2.finance.yahoo.com/v8/finance/chart/%5EVIX?interval=5m')
     for (const def of TILES) for (const symbol of def.symbols) expect(isAllowedUrl(chartUrl(symbol, '5m'))).toBe(true)
+    expect(spanUrl('MESZ26.CME', 1_796_000_000_999, 1_796_082_800_000, 2)).toBe('https://query2.finance.yahoo.com/v8/finance/chart/MESZ26.CME?interval=1m&period1=1796000000&period2=1796082800&includePrePost=true')
+    expect(isAllowedUrl(spanUrl('MES=F', 1_796_000_000_000, 1_796_082_800_000))).toBe(true)
     expect(isAllowedUrl('http://query1.finance.yahoo.com/v8/finance/chart/ES')).toBe(false)
     expect(isAllowedUrl('https://query1.finance.yahoo.com.example.com/')).toBe(false)
     expect(isAllowedUrl('https://user:pw@investinglive.com/feed')).toBe(false)

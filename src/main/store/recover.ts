@@ -15,6 +15,7 @@ import { collectAttachmentIds, isValidId, sanitizeDoc } from '@shared/content'
 import { entryAttachmentIds, isRowId, sanitizeEntryData } from '@shared/trades/sanitize'
 import type { CopyCounts, NotesDamage } from '@shared/upgrade'
 import { timestampForFile } from './backup'
+import { CandleRows } from './candles'
 import { NotesDb } from './db'
 import { checkNotesFile, openToRead, schemaInHeader } from './notesCheck'
 import { backupDirOf, checkCopy, copyHashed, DAMAGED_PREFIX, holdsBytes, listCopies, notesFile, notesFileIn, remove, renameRetrying, withFoldedNotes, type StoredCopy } from './upgradeCopy'
@@ -135,6 +136,10 @@ function bringOver(from: DatabaseSync, into: DatabaseSync): CopyCounts {
     link('trade_attachments', 'trade_id', row.id, entryAttachmentIds(sanitizeEntryData(data, row.created_at as number)))
     if (row.deleted_at === null && data.kind !== 'day' && data.draft !== true) since.trades++
   }
+  const candles = rowsOf(from, 'day_candles', 'day').flatMap(({ day, symbol, minutes, candles: bytes }) =>
+    typeof day === 'string' && typeof symbol === 'string' && moment(minutes) && bytes instanceof Uint8Array ? [{ day, symbol, minutes, bytes }] : []
+  )
+  new CandleRows(into).bringIn(candles, Date.now())
   bringBoard(from, into)
   return since
 }

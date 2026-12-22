@@ -319,6 +319,12 @@ export function chartUrl(symbol: string, interval: '1m' | '5m' | '60m', host: 1 
   return `https://query${host}.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${interval}&range=${interval === '60m' ? '1mo' : `${days}d`}&includePrePost=true`
 }
 
+/** One-minute bars of one contract from one moment to another: for the days kept of it (main/candleKeeper.ts). */
+export function spanUrl(symbol: string, from: number, to: number, host: 1 | 2 = 1): string {
+  const seconds = (ms: number): number => Math.floor(ms / 1000)
+  return `https://query${host}.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1m&period1=${seconds(from)}&period2=${seconds(to)}&includePrePost=true`
+}
+
 /** How often the contract on the map is asked for, and each tile. */
 export const MAP_EVERY_MS = MINUTE_MS
 export const TILE_EVERY_MS = 3 * MINUTE_MS

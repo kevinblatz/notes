@@ -991,6 +991,13 @@ the same on any chart timeframe.
   otherwise every five. Once an hour the one-minute bars are asked for eight days back. For last week's
   levels and the usual day's range, a month of hourly bars for MES and MNQ every half hour with
   the tab on screen and every two hours without.
+- The same source for your own days. When a trading day is over, its one-minute prices are kept in
+  your notes file, because the source forgets them within a month. They are the ones News has loaded
+  anyway, so an ordinary day asks for nothing more. The first time, and after days with the PC off,
+  what is missing is asked for: up to four weeks back, a week at a time, one request at a time, a
+  dozen a day at the most. When your own fills do not lie in those prices (the week the contract
+  changes over), the contract your file names is asked for. Such a request names a contract and two
+  times, and nothing else.
 
 With the market closed, or with the News tab not opened for three days, all of it slows down
 until you open the tab: the wire and the prices every 15 to 30 minutes, the rest once an hour. A
@@ -999,7 +1006,8 @@ nothing answers at all, a few are tried every quarter minute, and the rest follo
 does. A source that can say "nothing new" is asked just that, and nothing is downloaded twice.
 
 News requests carry an ordinary browser's name and not this app's. They exclude your notes and trades. They carry no account and no
-cookies, and nothing they return is kept on disk beyond the last answers. If a source does not
+cookies, and nothing they return is kept on disk beyond the last answers and each day's one-minute
+prices. If a source does not
 answer, the last numbers stay with their age beside them, and the foot of the page says which
 source is quiet and why.
 
@@ -1014,9 +1022,10 @@ recording folder and original linked videos. A journal backup cannot restore tho
 
 - **Export backup** writes one `.tnbackup` file containing every note (including Trash), every
   screenshot at full resolution, your arrangement, pins and settings, your trade journal with
-  both calendars (Eval and Funded) and which one was showing, and what Q remembers: your rules,
-  the whole chat, your Decisions, check-ins and lesson notes. Not in it: replay videos, Q's saved
-  prices, and earlier versions of notes. A screenshot whose file is gone or damaged is counted, and the rest
+  both calendars (Eval and Funded) and which one was showing, the one-minute prices kept of your
+  trading days, and what Q remembers: your rules, the whole chat, your Decisions, check-ins and
+  lesson notes. Not in it: replay videos, price files you gave Q's lab, and earlier versions of
+  notes. A screenshot whose file is gone or damaged is counted, and the rest
   is written. Keep a copy somewhere other than this computer.
 - **Import** first shows what the chosen file contains. Then you choose:
   - **Add to my notes** keeps everything you have and adds the backup's notes at the bottom of
@@ -1054,7 +1063,7 @@ A `.tnbackup` file is an ordinary zip (`manifest.json`, `data.json`, `attachment
 
 | Item | Contents |
 | --- | --- |
-| `notes.db` | Notes, arrangement, pins and settings (SQLite). |
+| `notes.db` | Notes, trades, arrangement, pins, settings, and the one-minute prices kept of each trading day (SQLite). A year of those days takes less than a megabyte. |
 | `attachments\` | Your screenshots: the original file plus a smaller preview for large ones. |
 | `note-history.sqlite` | Earlier versions of your notes (up to 60 of each). Not in a `.tnbackup` file. |
 | `backups\` | Automatic safety copies: every trading day, before a restore, before a data format upgrade, and the first time a new version starts ([Upgrading](#upgrading)). |
