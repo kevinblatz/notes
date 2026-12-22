@@ -18,7 +18,9 @@ import { noteLabel } from '@shared/content'
 import { appNow, useStore } from '../state/store'
 import QProvider, { type QStatus } from './QProvider'
 import VoicePicker from './voice/VoicePicker'
-import { patch, preference, q, remember, restore, save, snapshot, useQ, type Fact, type Preferences } from './memory'
+import { toast } from '../state/actions'
+import { forget, patch, preference, q, remember, save, useQ, type Fact, type Preferences } from './memory'
+import { exportMemory, restore } from './notesFile'
 import { voiceOnOpen, voiceOnOpenKey } from './activation'
 import { MIN_SAMPLE } from './sample'
 import { HELD_OUT_SHARE } from './scenarios/holdout'
@@ -173,7 +175,6 @@ function Memory() {
   const [kind, setKind] = useState<Fact['kind']>('Rule')
   const [words, setWords] = useState('')
   const [edit, setEdit] = useState('')
-  const [remove, setRemove] = useState('')
   const [query, setQuery] = useState('')
   const [notice, setNotice] = useState('')
   const [backup, setBackup] = useState('')
@@ -210,16 +211,13 @@ function Memory() {
     setEdit(f.id)
     setWords(f.text)
     setKind(f.kind)
-    setRemove('')
     setNotice('')
     editor.current?.focus()
   }
-  function forget(id: string) {
-    patch({ facts: q().facts.filter((f) => f.id !== id) })
-    save()
-    if (id === edit) clear()
-    setRemove('')
-    setNotice(q().error || 'Removed from Q memory.')
+  function remove(f: Fact) {
+    const back = forget(f.id)
+    if (f.id === edit) clear()
+    toast(`${f.kind} deleted`, { action: { label: 'Undo', run: back } })
   }
   function preview(text: string) {
     if (!text.trim()) {
@@ -242,8 +240,7 @@ function Memory() {
     try {
       if (isBackup) {
         if (!/\.json$/i.test(selected.name) || selected.size > 32 * 1024 * 1024) throw new Error()
-        restore(await selected.text())
-        setBackup('Merged saved items and chat history. Current settings were kept.')
+        setBackup(['Merged saved items and chat history. Current settings were kept.', await restore(await selected.text())].filter(Boolean).join(' '))
       } else {
         if (!/\.(md|txt)$/i.test(selected.name) || selected.size > 4 * maxFact) {
           setNotice('Choose a .txt or .md file with up to 20,000 characters.')
@@ -261,9 +258,9 @@ function Memory() {
       else setNotice('Could not read that file. Try a UTF-8 text file.')
     }
   }
-  function exportFile() {
+  async function exportFile() {
     try {
-      const blob = new Blob([JSON.stringify(snapshot(), null, 2)], { type: 'application/json' })
+      const blob = new Blob([await exportMemory()], { type: 'application/json' })
       const link = document.createElement('a')
       link.download = 'Q-memory-' + new Date(appNow()).toISOString().slice(0, 10) + '.json'
       link.href = URL.createObjectURL(blob)
@@ -380,25 +377,12 @@ function Memory() {
           <article className="qs-fact" key={f.id}>
             <div className="qs-row">
               <span className="qs-kicker">{f.kind}</span>
-              {remove === f.id ? (
-                <>
-                  <button className="qs-btn" onClick={() => setRemove('')}>
-                    Cancel
-                  </button>
-                  <button className="qs-btn qs-danger" onClick={() => forget(f.id)}>
-                    Forget item
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button className="qs-btn" disabled={!!edit || !!words} onClick={() => open(f)}>
-                    <Pencil size={13} /> Edit
-                  </button>
-                  <button className="qs-btn" aria-label={'Forget ' + f.text.slice(0, 40)} onClick={() => setRemove(f.id)}>
-                    <Trash2 size={14} />
-                  </button>
-                </>
-              )}
+              <button className="qs-btn" disabled={!!edit || !!words} onClick={() => open(f)}>
+                <Pencil size={13} /> Edit
+              </button>
+              <button className="qs-btn" aria-label={'Forget ' + f.text.slice(0, 40)} onClick={() => remove(f)}>
+                <Trash2 size={14} />
+              </button>
             </div>
             <p>{f.text}</p>
           </article>
@@ -408,11 +392,10 @@ function Memory() {
         <h3>Local backup</h3>
         <p>
           The JSON file contains saved items, reminders, Q preferences and chat text, including trade details shared in chat. It
-          excludes images and the Trades database. Restore merges saved items and recent chats while keeping your
-          current settings.
+          excludes images and the Trades database. Restore merges saved items and chats while keeping your current settings.
         </p>
         <div className="qs-row">
-          <button className="qs-btn" onClick={exportFile}>
+          <button className="qs-btn" onClick={() => void exportFile()}>
             <Download size={15} /> Export JSON
           </button>
           <button className="qs-btn" onClick={() => archive.current?.click()}>

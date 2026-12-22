@@ -15,6 +15,7 @@
 import { pathToFileURL } from 'node:url'
 import { BrowserWindow, screen, systemPreferences, type Display, type Rectangle } from 'electron'
 import { IPC } from '@shared/ipc'
+import { PAGE_AT_ARG } from '@shared/pageStore'
 import { clampOpacity, opacityFadeSteps, windowOpacityTarget } from '@shared/preferences'
 import type { DockSide, MainEvents, Preferences, WindowStatus } from '@shared/types'
 import {
@@ -57,6 +58,8 @@ export interface WindowManagerOptions {
   /** The notes gave the keyboard back (for the start-up diagnostics' event log). */
   onKeyboardReleased?: (how: KeyboardRelease) => void
   allowDevTools: boolean
+  /** When the window's own stores were last written to the notes file (shared/pageStore.ts `PAGE_AT`). */
+  pageAt: number
 }
 
 /** How long after a monitor change window moves are attributed to Windows rather than to the user. */
@@ -210,7 +213,8 @@ export class WindowManager {
         // terms. Chromium's is off everywhere, so it never underlines FVG or NWOG (and the
         // session's own checker is off too, so no dictionary is downloaded: see index.ts).
         spellcheck: false,
-        devTools: this.options.allowDevTools
+        devTools: this.options.allowDevTools,
+        additionalArguments: [PAGE_AT_ARG + this.options.pageAt]
       }
     })
     this.win = win

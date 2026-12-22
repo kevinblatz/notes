@@ -6,7 +6,8 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { countImages, emptyDoc, IMAGE_NODE, isContentEmpty, noteLabel, truncate } from '@shared/content'
-import { isPageKey, type PageStore } from '@shared/pageStore'
+import { CHAT_KEY, isPageKey, pageStamp, type PageStore } from '@shared/pageStore'
+import { changedChat, chatRows, type ChatChanges, type ChatRow } from '@shared/qChat'
 import { loadPreferences, mergePreferences, rememberSeeThrough } from '@shared/preferences'
 import { localDateKey, SESSION_LOG_FIELD, sessionLogTitle } from '@shared/sessionLog'
 import { calendarNames, calendarsOf } from '@shared/trades/book'
@@ -70,6 +71,11 @@ export interface StoredSession {
    * (store/upgradeCopy.ts `sessionWriter`). Missing when none is written.
    */
   writer?: string
+  /**
+   * When the window's own stores were last written here (shared/pageStore.ts `PAGE_AT`). An older
+   * version's start drops it too: it does not write them here, so the browser's storage is the newer.
+   */
+  pageAt?: number
 }
 
 export class Library {
@@ -320,22 +326,37 @@ export class Library {
 
   // ---- the window's own stores
 
-  /** Q's memory and what else the window keeps in the browser's storage, mirrored here (shared/pageStore.ts). */
-  getPageStore(): PageStore {
+  /** Q's memory and what else the window keeps in the browser's storage, mirrored here (shared/pageStore.ts); `chat` with Q's whole chat, by day. */
+  getPageStore(chat = true): PageStore {
     return Object.fromEntries(
-      Object.entries(this.db.settingsUnder(PAGE_ROW))
+      Object.entries(this.db.settingsUnder(PAGE_ROW, chat ? undefined : PAGE_ROW + CHAT_KEY))
         .map(([key, value]) => [key.slice(PAGE_ROW.length), value] as const)
         .filter((pair): pair is [string, string] => isPageKey(pair[0]) && typeof pair[1] === 'string')
     )
   }
 
-  savePageStore(changes: Record<string, string | null>): void {
+  /** `at`: when the window wrote it, and `chat` what changed in Q's chat, all in one go. */
+  savePageStore(changes: Record<string, string | null>, { at, chat = {} }: { at?: number; chat?: ChatChanges } = {}): void {
     this.db.transaction(() => {
       for (const [key, value] of Object.entries(changes)) {
         if (value === null) this.db.deleteSetting(PAGE_ROW + key)
         else this.db.setSetting(PAGE_ROW + key, value)
       }
+      for (const [key, change] of Object.entries(chat)) {
+        const stored = this.db.getSetting<string>(PAGE_ROW + key)
+        const next = changedChat(stored, change)
+        if (next === null) this.db.deleteSetting(PAGE_ROW + key)
+        else if (next !== stored) this.db.setSetting(PAGE_ROW + key, next)
+      }
+      if (at !== undefined) this.setSession({ pageAt: at })
     })
+  }
+
+  /** Every line of Q's chat, from the first. */
+  getChat(): ChatRow[] {
+    return Object.entries(this.db.settingsUnder(PAGE_ROW + CHAT_KEY))
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .flatMap(([, stored]) => (typeof stored === 'string' ? chatRows(stored) : []))
   }
 
   // ---- attachments
@@ -455,7 +476,8 @@ export class Library {
       openNoteId: typeof value?.openNoteId === 'string' ? value.openNoteId : null,
       // A missing record means first launch, which is not an unclean exit.
       cleanExit: value?.cleanExit !== false,
-      ...(typeof value?.writer === 'string' ? { writer: value.writer } : {})
+      ...(typeof value?.writer === 'string' ? { writer: value.writer } : {}),
+      ...(pageStamp(value?.pageAt) > 0 ? { pageAt: value!.pageAt } : {})
     }
   }
 

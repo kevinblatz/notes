@@ -650,6 +650,12 @@
   padding: 10px 12px;
   margin-bottom: 8px;
 }
+.q-history h3 {
+  margin: 20px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--q-soft);
+}
 .q-history .q-row {
   border-bottom: 1px solid var(--q-line);
 }

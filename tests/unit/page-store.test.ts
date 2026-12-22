@@ -67,12 +67,13 @@ const started = async () => {
 
 describe('the mirror', () => {
   it('has what the window has: what is there at the first start, what changes, and what goes', async () => {
-    storage.setItem('tn.q.coach.1', 'rules')
+    const rules = MEMORY(['a rule'])
+    storage.setItem('tn.q.coach.1', rules)
     storage.setItem('tn.q.replay.queue', '[1]')
     storage.setItem('someone.else', 'x')
     file.rows = { 'tn.news.section': 'left by an older run' }
     await started()
-    expect(file.rows).toEqual({ 'tn.q.coach.1': 'rules' })
+    expect(file.rows).toEqual({ 'tn.q.coach.1': rules })
     expect(storage.getItem(PAGE_KEPT)).toBe('1')
     const writes = file.writes
     await file.flush!()

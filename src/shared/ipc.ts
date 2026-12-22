@@ -21,6 +21,8 @@ export const IPC = {
   /** The same, answered before the page starts (preload). */
   pageStoreNow: 'tn:page:load-now',
   savePageStore: 'tn:page:save',
+  /** Every line of Q's chat (shared/qChat.ts). */
+  loadChat: 'tn:page:chat',
   setPins: 'tn:pins:set',
   importImage: 'tn:image:import',
   setPreferences: 'tn:prefs:set',

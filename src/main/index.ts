@@ -426,7 +426,8 @@ async function main(): Promise<void> {
     getPreferences: () => lib.getPreferences(),
     onStatusChange,
     onKeyboardReleased: keyboardLog,
-    allowDevTools: !app.isPackaged || isTest
+    allowDevTools: !app.isPackaged || isTest,
+    pageAt: stored.pageAt ?? 0
   })
   windows = manager
   // Load user32 now rather than at the first hotkey, which must act at once.

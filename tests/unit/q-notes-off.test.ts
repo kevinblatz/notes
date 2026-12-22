@@ -18,6 +18,8 @@ vi.stubGlobal('localStorage', {
 })
 const calls = vi.hoisted(() => ({ followup: [] as Array<[string, string]>, decisions: [] as Array<[string, string, string | undefined]>, asked: [] as string[], contexts: [] as string[], provider: 'off', echo: false, labels: [] as string[], tags: [] as string[] }))
 vi.mock('../../src/renderer/src/state/store', () => ({ appNow: () => Date.now(), getState: () => ({ notes: {} }), useStore: () => undefined }))
+vi.mock('../../src/renderer/src/state/pageStore', () => ({ keptPage: () => new Promise(() => undefined) }))
+vi.mock('../../src/renderer/src/lib/api', () => ({ api: {} }))
 vi.mock('../../src/renderer/src/news/useBias', () => ({ storedSymbol: () => 'MES' }))
 vi.mock('../../src/renderer/src/trades/actions', () => ({ ensureJournalLoaded: async () => true }))
 vi.mock('../../src/renderer/src/q/voice/VoicePicker', () => ({ stopSpeaking: () => {}, isSpeechEnabled: () => false, speak: async () => {} }))
@@ -49,6 +51,8 @@ vi.mock('../../src/renderer/src/q/insights/evidence', () => ({
 }))
 
 const memory = await import('../../src/renderer/src/q/memory')
+const { exported } = await import('../../src/renderer/src/q/saved')
+const { restore } = await import('../../src/renderer/src/q/notesFile')
 const { intent, send } = await vi.importActual<{ intent: (text: string, lane: string) => { lane: string; body: string }; send: () => Promise<void> }>('../../src/renderer/src/q/coach')
 const { NOTES_AROUND_HEADER, NOTES_ANSWER } = await import('@shared/trades/quotedNotes')
 
@@ -83,7 +87,7 @@ describe('off means off: Q keeps no copy of his notes’ words', () => {
     ])
     expect(stored()).not.toContain(BEFORE)
     expect(stored()).not.toContain(IN_TRADE)
-    expect(JSON.stringify(memory.snapshot())).not.toContain(IN_TRADE)
+    expect(exported(memory.q())).not.toContain(IN_TRADE)
   })
 
   it('his own words with them: the bookmark and the chat keep his words, never the notes', async () => {
@@ -116,7 +120,7 @@ describe('off means off: Q keeps no copy of his notes’ words', () => {
     expect(answer.shown).toContain(IN_TRADE)
     expect(answer.text).toBe(NOTES_ANSWER)
     expect(stored()).not.toContain(IN_TRADE)
-    expect(JSON.stringify(memory.snapshot())).not.toContain(IN_TRADE)
+    expect(exported(memory.q())).not.toContain(IN_TRADE)
     // The next message to the model carries none of it in its conversation.
     calls.echo = false
     memory.patch({ lane: 'ask', draft: 'And what about my exit?' })
@@ -138,7 +142,7 @@ describe('off means off: Q keeps no copy of his notes’ words', () => {
     expect(answer.marks).toHaveLength(1)
     expect(answer.evidence ?? '').not.toContain(BEFORE)
     expect(stored()).not.toContain(BEFORE)
-    expect(JSON.stringify(memory.snapshot())).not.toContain(BEFORE)
+    expect(exported(memory.q())).not.toContain(BEFORE)
     // With no notes in his message the label finds his trades, as before.
     memory.patch({ lane: 'ask', draft: 'What do you see here?', images: ['data:image/png;base64,AAAA'] })
     calls.labels = ['Range high']
@@ -216,10 +220,10 @@ describe('off means off: Q keeps no copy of his notes’ words', () => {
     expect(stored()).not.toContain(BEFORE)
   })
 
-  it('a memory backup brought back keeps none of their words either', () => {
-    const backup = memory.snapshot()
+  it('a memory backup brought back keeps none of their words either', async () => {
+    const backup = JSON.parse(exported(memory.q())) as { thread: string; lines: unknown[] }
     backup.lines = [{ id: 'old-line-1', thread: backup.thread, who: 'You', text: 'Review my MES long.\n' + block, at: 1 }]
-    memory.restore(JSON.stringify(backup))
+    await restore(JSON.stringify(backup))
     expect(memory.q().lines.find((line) => line.id === 'old-line-1')!.text).toBe('Review my MES long.\nMy notes around this trade · 2 entries, kept in my notes')
     expect(stored()).not.toContain(IN_TRADE)
   })

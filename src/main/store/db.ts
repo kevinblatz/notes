@@ -1299,9 +1299,14 @@ export class NotesDb {
     this.stmt('DELETE FROM settings WHERE key = ?').run(key)
   }
 
-  /** Every setting whose name starts with `prefix`. */
-  settingsUnder(prefix: string): Record<string, unknown> {
-    const rows = this.stmt('SELECT key, value_json FROM settings WHERE substr(key, 1, ?) = ?').all(prefix.length, prefix) as Array<{ key: string; value_json: string }>
+  /** Every setting whose name starts with `prefix`, and none that starts with `but`. */
+  settingsUnder(prefix: string, but = '\u0000'): Record<string, unknown> {
+    const rows = this.stmt('SELECT key, value_json FROM settings WHERE substr(key, 1, ?) = ? AND substr(key, 1, ?) <> ?').all(
+      prefix.length,
+      prefix,
+      but.length,
+      but
+    ) as Array<{ key: string; value_json: string }>
     return Object.fromEntries(rows.map((row) => [row.key, safeJson<unknown>(row.value_json, null)]))
   }
 

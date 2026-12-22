@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, useRef, lazy, Suspense } from 'react'
+import { Fragment, useMemo, useState, useEffect, useRef, lazy, Suspense } from 'react'
 import {
   ArrowUpRight,
   ArrowLeft,
@@ -24,10 +24,12 @@ import { tradeTitle } from '../trades/format'
 import { isSaidOnly } from '@shared/trades/math'
 import { withoutQuotedNotes } from '@shared/trades/quotedNotes'
 import { appNow, useStore } from '../state/store'
+import { toast } from '../state/actions'
 import { openEntry } from '../trades/actions'
 import { openJournal } from './review'
 import { entryById } from '../trades/store'
-import { addLine, navigate, patch, preference, q, save, startThread, useQ, type Navigation, type Line } from './memory'
+import { addLine, hasDraft, navigate, patch, preference, q, save, startThread, useQ, type Navigation, type Line } from './memory'
+import { takeLines, wholeChat } from './notesFile'
 import { issue, send } from './coach'
 import { useEvidence } from './insights/evidence'
 import { Composer, focus, prompt } from './Composer'
@@ -39,7 +41,9 @@ import { stopSpeaking } from './voice/VoicePicker'
 import { audioState, observeAudio } from './voice/playback'
 import { useSyncExternalStore } from 'react'
 import { Mark, Signal } from './Signal'
-import { CT, ctParts } from '@shared/bias/clock'
+import { CT, ctParts, tradeDay } from '@shared/bias/clock'
+import { dayLabel } from '@shared/trades/query'
+import type { DayKey } from '@shared/trades/types'
 import { goLab, panelNames } from './research/routes'
 import { NoteAnswerCard } from './notes/NoteCards'
 import './coach.css'
@@ -58,10 +62,6 @@ function goLesson(topic = '', study = '') {
 }
 function goInsights(query = '') {
   navigate('insights', { query })
-}
-function hasDraft() {
-  const state = q()
-  return !!(state.draft.trim() || state.images.length || state.flow)
 }
 function propose(question: string) {
   if (q().busy) return
@@ -298,11 +298,45 @@ function Bubble({ line, nav, latest }: { line: Line; nav: Navigation; latest: bo
     </article>
   )
 }
+/** One chat of History: its lines in the order they were said, under the trading day of the last. */
+interface Chat {
+  id: string
+  said: Line[]
+  day: DayKey
+}
+function chatsOf(lines: Line[]): Chat[] {
+  const threads = new Map<string, Line[]>()
+  for (const line of lines) {
+    const said = threads.get(line.thread)
+    if (said) said.push(line)
+    else threads.set(line.thread, [line])
+  }
+  return [...threads]
+    .map(([id, said]) => ({ id, said, at: said.at(-1)!.at }))
+    .sort((a, b) => b.at - a.at)
+    .map(({ id, said, at }) => ({ id, said, day: tradeDay(at) }))
+}
 function Threads() {
-  const { lines, busy } = useQ()
+  const lines = useQ((s) => s.lines)
+  const busy = useQ((s) => s.busy)
+  const today = tradeDay(appNow())
   const [query, set] = useState('')
-  const [confirm, arm] = useState('')
-  const ids = Array.from(new Set([...lines].reverse().map((l) => l.thread)))
+  const [short, setShort] = useState(false)
+  useEffect(() => void wholeChat().catch(() => setShort(true)), [])
+  const chats = useMemo(() => chatsOf(lines), [lines])
+  const words = query.trim().toLowerCase()
+  const found = chats.flatMap(({ id, said, day }) => {
+    const first = said.find((line) => line.text.toLowerCase().includes(words))
+    return first ? [{ id, first, day, last: said.at(-1)!, count: said.length }] : []
+  })
+  async function remove(id: string) {
+    try {
+      const back = await takeLines((line) => line.thread === id)
+      toast('Chat deleted', { action: { label: 'Undo', run: back } })
+    } catch {
+      toast('This chat could not be deleted. Try again.', { kind: 'error' })
+    }
+  }
   return (
     <div className="q-history">
       <button className="qb-link" onClick={back}>
@@ -315,43 +349,25 @@ function Threads() {
         placeholder="Find a conversation"
         aria-label="Find conversation"
       />
-      {hasDraft() && <p className="q-caption">Finish or clear your draft before switching conversations.</p>}
-      {ids.map((id) => {
-        const thread = lines.filter((l) => l.thread === id)
-        const last = thread.at(-1)
-        const sample = thread.find((l) => l.text.toLowerCase().includes(query.toLowerCase()))
-        if (!last || !sample) return null
-        return (
-          <div className="q-row" key={id}>
-            <button className="q-thread" disabled={!!busy || hasDraft()} onClick={() => startThread(id)}>
-              <b>{sample.text.slice(0, 104)}</b>
+      {short && <p className="q-caption">Your earlier chats could not be read just now. Open History again.</p>}
+      {found.map(({ id, first, day, last, count }, n) => (
+        <Fragment key={id}>
+          {day !== found[n - 1]?.day && <h3>{dayLabel(day, today)}</h3>}
+          <div className="q-row">
+            <button className="q-thread" disabled={!!busy} onClick={() => startThread(id)}>
+              <b>{first.text.slice(0, 104)}</b>
               <small>
-                {showDate(last.at)} · {thread.length} messages
+                {showDate(last.at)} · {count} messages
               </small>
             </button>
-            <button
-              className="qb-icon"
-              disabled={!!busy}
-              title="Delete chat"
-              onClick={() => {
-                if (confirm !== id) {
-                  arm(id)
-                  return
-                }
-                patch({ lines: lines.filter((l) => l.thread !== id) })
-                save()
-                arm('')
-              }}
-            >
-              {confirm === id ? 'Delete?' : <Trash2 size={16} />}
+            <button className="qb-icon" title="Delete chat" disabled={!!busy} onClick={() => void remove(id)}>
+              <Trash2 size={16} />
             </button>
           </div>
-        )
-      })}
-      {!ids.length && <p>Your first question will appear here.</p>}
-      <p className="q-caption">
-        The latest 400 messages are saved on this computer. Deleting a chat keeps your trade entries and saved rules.
-      </p>
+        </Fragment>
+      ))}
+      {!found.length && <p>{chats.length ? 'Nothing found.' : 'Your first question will appear here.'}</p>}
+      <p className="q-caption">Deleting a chat keeps your trade entries and saved rules.</p>
     </div>
   )
 }
@@ -559,7 +575,7 @@ function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
   )
 }
 export default function QRoot(nav: Navigation) {
-  const { screen, query, topic, study, error } = useQ()
+  const { screen, query, topic, study, error, told } = useQ()
   const [status, setStatus] = useState<QStatus>({ provider: 'off', hasKey: false, canTranscribe: false, model: '', cloud: false, storedKey: false })
   const shortcut = useStore((s) => s.prefs.hotkeys.askQ)
   useEffect(() => {
@@ -617,6 +633,20 @@ export default function QRoot(nav: Navigation) {
       {error && (
         <div role="alert" className="qc-feedback warn">
           {error}
+        </div>
+      )}
+      {told && (
+        <div role="status" className="q-note">
+          {told}
+          <button
+            aria-label="Dismiss"
+            onClick={() => {
+              patch({ told: '' })
+              save()
+            }}
+          >
+            <X size={15} />
+          </button>
         </div>
       )}
       {screen === 'home' ? (

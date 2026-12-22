@@ -15,7 +15,7 @@ import { IPC, type QChartResult } from '@shared/ipc'
 import type { QResult } from '@shared/qAi'
 import keyLevelsPine from '@shared/map/key-levels.pine?raw'
 import sessionMapPine from '@shared/map/session-map.pine?raw'
-import { isPageKey, MAX_PAGE_VALUE } from '@shared/pageStore'
+import { isChatKey, isPageKey, MAX_PAGE_VALUE } from '@shared/pageStore'
 import { MAX_USER_WORD_LENGTH, MAX_USER_WORDS } from '@shared/preferences'
 import { MAX_CONTRACTS } from '@shared/risk'
 import type { CreateEntryInput, EntryData, JournalSnapshot, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
@@ -131,7 +131,13 @@ function toBytes(value: ArrayBuffer | ArrayBufferView): Uint8Array {
 const HELD_TRIES = 12
 const HELD_PAUSE_MS = 100
 
-const zPageChanges = z.record(z.string().refine(isPageKey), z.string().max(MAX_PAGE_VALUE).nullable())
+const zPageChanges = z.record(z.string().refine((key) => isPageKey(key) && !isChatKey(key)), z.string().max(MAX_PAGE_VALUE).nullable())
+const zChatRow = z.looseObject({ id: z.string().min(1).max(200), at: z.number() })
+const zSavePage = z.object({
+  changes: zPageChanges,
+  at: z.number().int().positive().optional(),
+  chat: z.record(z.string().refine((key) => isPageKey(key) && isChatKey(key)), z.object({ put: z.array(zChatRow).max(100000), drop: z.array(z.string().max(200)).max(100000) })).optional()
+})
 
 /** What the window writes into the collection a backup replaces or adds to. */
 const WRITES = new Set<string>([
@@ -273,18 +279,22 @@ export function registerIpc(context: IpcContext): void {
     assertWritable()
     return library.saveLayout(payload)
   })
-  handle(IPC.pageStore, () => library.getPageStore())
+  handle(IPC.pageStore, () => library.getPageStore(false))
+  handle(IPC.loadChat, () => library.getChat())
   ipcMain.on(IPC.pageStoreNow, (event) => {
     // The page waits for this answer: there is always one.
     let kept: Record<string, string> = {}
     try {
-      if (fromApp(event)) kept = library.getPageStore()
+      if (fromApp(event)) kept = library.getPageStore(false)
     } catch {
       // It starts without.
     }
     event.returnValue = kept
   })
-  handle(IPC.savePageStore, (payload) => library.savePageStore(zPageChanges.parse(payload)))
+  handle(IPC.savePageStore, (payload) => {
+    const { changes, at, chat } = zSavePage.parse(payload)
+    library.savePageStore(changes, { at, chat })
+  })
 
   handle(IPC.saveDraft, (payload) => {
     assertWritable()
