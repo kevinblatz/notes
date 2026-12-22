@@ -39,7 +39,7 @@ const note = (id: string, words: string): Note =>
 const caret = (blockIndex: number): { blockIndex: number; textOffset: number } => ({ blockIndex, textOffset: 3 })
 /** The editor of the open note, with the caret where the test puts it. */
 const editing = (noteId: string, at: unknown, saves = true): void => {
-  actions.setActiveEditor({ noteId, caret: () => at })
+  actions.setActiveEditor({ noteId, caret: () => at, captureSelection: () => undefined })
   actions.setActiveSaver({ flush: async () => saves })
 }
 const shown = (): string => {

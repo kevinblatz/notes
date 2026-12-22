@@ -89,7 +89,8 @@ export class HotkeyController {
     } else {
       // A first press; or a press after the keyboard went elsewhere while the panel stayed
       // open (the chart was clicked): then where the keyboard is now is where it goes back to.
-      const handBack: HandBack = !visible ? 'hide' : minimized ? 'minimize' : focused ? 'none' : 'blur'
+      // Pressed while the notes were starting, he is not left without the window he just started.
+      const handBack: HandBack = !visible ? (windows.arriving ? 'none' : 'hide') : minimized ? 'minimize' : focused ? 'none' : 'blur'
       this.typing = { token: this.typing?.token ?? ++this.tokens, action, handBack }
     }
     const { token } = this.typing

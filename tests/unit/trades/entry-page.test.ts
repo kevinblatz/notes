@@ -3,6 +3,7 @@
  * headline's figures (math.ts's, never its own), and the pictures in the filmstrip's order.
  */
 import { describe, expect, it } from 'vitest'
+import { MAX_CAPTION } from '@shared/trades/sanitize'
 import type { Leg, Shot } from '@shared/trades/types'
 import {
   backLabel,
@@ -125,7 +126,8 @@ describe('pictures', () => {
     expect(withShotRole(data, 'a', 'exit').shots.find((item) => item.id === 'a')?.role).toBe('exit')
     expect(withShotRole(data, 'a', 'after')).toBe(data)
     expect(withShotCaption(data, 'h', 'daily\nbias').shots.find((item) => item.id === 'h')?.caption).toBe('daily bias')
-    expect(withShotCaption(data, 'h', 'x'.repeat(400)).shots.find((item) => item.id === 'h')?.caption).toHaveLength(300)
+    expect(withShotCaption(data, 'h', 'x'.repeat(400)).shots.find((item) => item.id === 'h')?.caption).toHaveLength(400)
+    expect(withShotCaption(data, 'h', 'x'.repeat(4000)).shots.find((item) => item.id === 'h')?.caption).toHaveLength(MAX_CAPTION)
     expect(withShotCaption(data, 'h', '')).toBe(data)
     const removed = withoutShot(data, 'e')
     expect(removed.shots.map((item) => item.id)).toEqual(['a', 'h', 'e2'])

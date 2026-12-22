@@ -135,6 +135,8 @@ export class WindowManager {
   private away = false
   /** When the page was loaded again after it died. */
   private revivals: number[] = []
+  /** Starting, and about to show itself for the first time. */
+  arriving = false
 
   // Opacity. The pointer is over the notes when it is over the page or over the window frame.
   private pointerOnPage = false
@@ -290,7 +292,9 @@ export class WindowManager {
     })
     win.on('show', revive)
 
+    this.arriving = mode === 'focus' || mode === 'inactive'
     win.once('ready-to-show', () => {
+      this.arriving = false
       if (mode === 'focus') this.show(true)
       else if (mode === 'inactive') this.show(false)
     })

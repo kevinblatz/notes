@@ -761,6 +761,9 @@ test('find from inside the editor: Ctrl+K opens over the draft, Esc returns to i
   await expect(pal).toBeHidden()
   await expect(focusView(page)).toBeVisible()
   await expect(editorBody(page).locator('p').first()).toHaveText('Charlie note')
+  // The note he was in is behind it: Esc goes back there, then to the board.
+  await page.keyboard.press('Escape')
+  await expect(editorBody(page).locator('p').first()).toHaveText('Alpha note amended')
   await page.keyboard.press('Escape')
   await expect(focusView(page)).toBeHidden()
   expect((await storedNotes(app)).map((n) => n.plainText.split('\n')[0])).toEqual(['Alpha note amended', 'Bravo note', 'Charlie note', 'Draft in progress continues'])

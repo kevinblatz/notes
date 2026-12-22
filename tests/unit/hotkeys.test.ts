@@ -183,7 +183,8 @@ describe('session log', () => {
     expect(clockTime(local(25, 0, 0, 5))).toBe('00:00:05')
     expect(clockTime(local(25, 23, 59, 59))).toBe('23:59:59')
     expect(quickNoteLine(local(25, 10, 32, 14), '  Swept the\nlow  ')).toBe('10:32:14 — Swept the low')
-    expect(cleanQuickNote('a'.repeat(3000))).toHaveLength(2000)
+    // A long paste is not cut without a word.
+    expect(cleanQuickNote('a'.repeat(3000))).toHaveLength(3000)
     expect(localDateKey(local(25, 23, 59, 59))).toBe('2026-11-25')
     expect(localDateKey(local(26, 0, 0, 0))).toBe('2026-11-26')
     expect(sessionLogTitle(local(25, 10, 0, 0), 'en-GB')).toBe('Session log · Wed 25 Nov')

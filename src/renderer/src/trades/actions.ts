@@ -81,6 +81,7 @@ import { api } from '../lib/api'
 import { newId } from '../lib/ids'
 import { motionReduced } from '../lib/flip'
 import { importImageFile } from '../lib/images'
+import { finishOpenFields } from '../lib/leaving'
 import { announce, registerFlusher, reportUnsavedFrom, toast } from '../state/actions'
 import { endInlineTyping } from '../state/hotkeys'
 import { cleanMessage, DEBOUNCE_MS, MAX_WAIT_MS, RETRY_DELAYS } from '../state/saver'
@@ -88,7 +89,7 @@ import { appNow, getState, setState } from '../state/store'
 import { arrivalRole } from './entry/model'
 import { zoneName } from './format'
 import { dayTradesOf, lastEntryWithLegs, showingBook } from './select'
-import { clearTrades, entryById, getTrades, joinDayData, MAX_JOURNAL_UNDO, mergeDayData, setTrades, splitDayRecords, topPage, type ImportFile, type JournalUndo, type SetupList, type SetupSection, type TradesPage, type TradesState, type WayBack } from './store'
+import { clearTrades, entryById, getTrades, joinDayData, MAX_JOURNAL_UNDO, mergeDayData, setTrades, splitDayRecords, topPage, useTrades, type ImportFile, type JournalUndo, type SetupList, type SetupSection, type TradesPage, type TradesState, type WayBack } from './store'
 
 /** Counts resets: an answer that arrives for the journal as it was before an import is dropped. */
 let epoch = 0
@@ -1259,6 +1260,12 @@ export function setSearch(search: string): void {
 }
 
 // ---------------------------------------------------------------- pages
+
+// Another page in front, whatever brought it there (Alt+arrows above all, which take no focus away first): a price
+// or a size he was typing is stored, on the trade it was typed on. Esc has put it back before it closes a page.
+useTrades.subscribe((now, before) => {
+  if (now.pages !== before.pages) finishOpenFields()
+})
 
 function pushPage(page: TradesPage, replace = false): void {
   setTrades((s) => ({ pages: replace && s.pages.length > 0 ? [...s.pages.slice(0, -1), page] : [...s.pages, page], setup: null }))

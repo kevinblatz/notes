@@ -79,16 +79,16 @@ function TagRow({ tags, onChange, onSubmit }: { tags: string[]; onChange: (next:
     const seen = new Set<string>()
     return known.filter((t) => !taken.has(t.toLowerCase()) && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase())).slice(0, 8)
   }, [notes, tags])
+  // Esc gives a half typed tag up, as it does a half typed figure; every other way out keeps it.
+  useEscape(adding, () => {
+    setAdding(false)
+    setValue('')
+  })
   const add = (raw: string): void => {
     const next = sanitizeTags([...tags, raw])
     if (next.length !== tags.length) onChange(next)
     setValue('')
   }
-  // Esc closes the field, as every other way out does: with the word that is in it as a tag.
-  useEscape(adding, () => {
-    if (value.trim()) add(value)
-    setAdding(false)
-  })
   const field = useRef<HTMLInputElement>(null)
   const leaving = useLeaving(field, () => {
     if (value.trim()) add(value)

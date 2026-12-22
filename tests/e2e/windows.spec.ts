@@ -266,11 +266,14 @@ async function whileStarting(early: (electron: typeof Electron, chart: string) =
 test('quick note pressed while the notes are still starting opens its strip', async () => {
   await whileStarting(
     () => (globalThis.__tnTest ? globalThis.__tnTest.shortcuts.trigger('quickNote') : false),
-    async (page) => {
+    async (page, app) => {
       await expect(page.getByTestId('quick-note')).toBeVisible()
       await page.keyboard.type('alert at 7410')
       await page.keyboard.press('Enter')
       await expect(page.getByTestId('quick-note')).toHaveCount(0)
+      // The line is in; the window he just started is still there.
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.isVisible())).toBe(true)
     }
   )
 })

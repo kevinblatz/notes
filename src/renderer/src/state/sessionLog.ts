@@ -5,7 +5,7 @@
  * save is retried on top of the stored note, so nothing written elsewhere is lost.
  */
 import { flushSync } from 'react-dom'
-import { appendLogBlocks } from '@shared/sessionLog'
+import { appendLogBlocks, logParagraph } from '@shared/sessionLog'
 import type { Note, RichNode } from '@shared/types'
 import { api } from '../lib/api'
 import { captureBoardPositions } from '../lib/flip'
@@ -32,6 +32,12 @@ export function appendToSessionLog(at: number, blocks: RichNode[]): Promise<Note
   const run = chain.then(() => appendNow(at, blocks))
   chain = run.catch(() => undefined)
   return run
+}
+
+/** A line left over from before a crash: killed between the log and forgetting it, it is in the log already. */
+export async function addLineOnce(at: number, line: string): Promise<void> {
+  const log = await ensureSessionLog(at)
+  if (!log.plainText.split('\n').includes(line)) await appendToSessionLog(at, [logParagraph(line, at)])
 }
 
 async function appendNow(at: number, blocks: RichNode[]): Promise<Note> {

@@ -296,7 +296,7 @@ async function main(): Promise<void> {
           cancelId: 0,
           noLink: true,
           title: 'Trading Notes',
-          message: 'The note you are writing could not be saved.',
+          message: 'What you were writing could not be saved.',
           detail: 'If you quit now, what you typed since the last successful save will be lost. Keep editing to try again or to copy the text somewhere safe.'
         }
         const answer = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options)

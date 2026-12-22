@@ -358,6 +358,8 @@ function leaving(back: boolean): Promise<boolean> {
 /** Everything the open note still waits for goes into it, and it is written. False: it could not be, and he was told. */
 async function settleNote(): Promise<boolean> {
   if (getState().view.mode !== 'note') return true
+  // The caret is where he sees it, also when he pressed an arrow a moment before.
+  activeEditor?.captureSelection()
   const saver = activeSaver
   // A drawing on its open sheet goes into the note first (it says so itself when it cannot).
   if (!(await finishAll('note'))) return false

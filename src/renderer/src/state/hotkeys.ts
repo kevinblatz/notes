@@ -14,7 +14,7 @@ import { overlayDepth } from '../lib/escape'
 import { announce, currentEditor, flashOpacityReadout, journal, journalIfLoaded, switchTab, toast } from './actions'
 import { cleanMessage } from './saver'
 import { draft, flushDrafts, keepDraft } from './drafts'
-import { appendToSessionLog, ensureSessionLog, openSessionLog } from './sessionLog'
+import { addLineOnce, appendToSessionLog, openSessionLog } from './sessionLog'
 import { appNow, getState, setState } from './store'
 
 /** Where the keyboard was inside the window when a typing hotkey opened its panel. */
@@ -185,12 +185,7 @@ export async function finishQuickNote(): Promise<boolean> {
   if (!left) return true
   const line = cleanQuickNote(left.text)
   try {
-    if (line) {
-      // Killed between the log and this, the line is in the log already: once is enough.
-      const written = quickNoteLine(left.at, line)
-      const log = await ensureSessionLog(left.at)
-      if (!log.plainText.split('\n').includes(written)) await appendToSessionLog(left.at, [logParagraph(written, left.at)])
-    }
+    if (line) await addLineOnce(left.at, quickNoteLine(left.at, line))
   } catch {
     return false
   }
