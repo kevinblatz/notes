@@ -440,8 +440,9 @@ test('a profile Q 0.8.1 left: the copy is made before anything writes, everythin
   expect(memory.lines.map((line) => line.text)).not.toContain('What are my rules?')
   // The IndexedDB folder Chromium reads now is the copy's: the Decision written after the update is not in it.
   expect(await storedMoments(page)).toEqual([MOMENT])
-  // The AI setting and the video links are the copy's too.
-  expect(readFileSync(join(dataDir, 'q-provider.json'), 'utf8')).toBe(PROVIDER_081)
+  // The AI setting and the video links are the copy's too. The key he let go of after the update
+  // went out of the copies as well, so a restore never brings it back.
+  expect(JSON.parse(readFileSync(join(dataDir, 'q-provider.json'), 'utf8'))).toEqual({ ...(JSON.parse(PROVIDER_081) as object), encrypted: '' })
   expect(videoLinks(dataDir)).toEqual([{ owner: 'entry-made-up', file: 'C:\\Videos\\made-up-trade.mp4' }])
   // What was there just before is kept as a copy of its own, the note written after the update in it.
   expect(copiesIn(dataDir, 'before-restore-')).toEqual([safety])
