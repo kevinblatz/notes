@@ -1,17 +1,19 @@
 /**
  * Eval | Funded (DAY.md 5.1, 5.12): two calendars and one switch. One click (or Ctrl+Shift+E)
  * flips the whole Trades tab: the calendar, its money and counts, the list, Stats, Study, the day
- * pages and the trade pages. It is remembered across a restart. New trades go to the calendar
- * showing; a trade on file is found in either and keeps its calendar; a trade moves by one quiet
- * item on its page. Q reads both. Backups and More › Export CSV carry both. Everything here is
- * made up: no figure stands for a real trade, and no account is a real one.
+ * pages and the trade pages. It is remembered across a restart. What he types goes to the calendar
+ * showing; each account's part of a trade from a file goes to the calendar of that account's kind
+ * (his first funded days: trades-funded.spec.ts); a trade moves by one quiet item on its page. Q
+ * reads both. Backups and More › Export CSV carry both. Everything here is made up: no figure
+ * stands for a real trade, and no account is a real one.
  */
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
+import { entriesIn } from '@shared/trades/book'
 import { defaultJournalConfig } from '@shared/trades/defaults'
-import type { EntryData, JournalConfig } from '@shared/trades/types'
+import type { Account, EntryData, JournalConfig } from '@shared/trades/types'
 import { expect, test } from './fixtures'
 import { setAutocorrect } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched, type LaunchOptions } from './launch'
@@ -297,7 +299,9 @@ test('each calendar has its own page of a date: its plan, its tag, its words, it
   await page.keyboard.press('Control+Shift+E')
   await showing(page, 'eval')
   await expect(dayPage(page).getByTestId('day-book')).toHaveText('Eval')
-  await expect(dayPage(page).getByTestId('day-plan')).toHaveValue('')
+  // Thursday's Eval page has no plan of its own, and does not ask for one: it says where the plan is.
+  await expect(dayPage(page).getByTestId('day-plan')).toHaveCount(0)
+  await expect(dayPage(page).getByTestId('day-plan-elsewhere')).toHaveText('Your plan is in Funded')
   await expect(dayPage(page).getByTestId('day-box')).toHaveValue('')
   await dayPage(page).locator('.dp-date').click()
   await page.keyboard.press('Control+Shift+E')
@@ -523,7 +527,7 @@ const CHICAGO = 'America/Chicago'
 /** Wednesday 18 November 2026, 16:00 in Chicago: the afternoon after the fixture day's session. */
 const WEDNESDAY_AFTERNOON = Date.UTC(2026, 10, 18, 22, 0)
 
-test('Q keeps a trade in the calendar showing and says so; the import matches across both calendars and puts only new trades in the one showing', async () => {
+test('Q keeps a trade in the calendar showing and says so; the copier’s file finds it there, and it comes to the calendar of the accounts that took it', async () => {
   const ctx = await launch({ size: { width: 1040, height: 900 }, env: { TZ: CHICAGO } })
   live.push(ctx)
   dirs.add(ctx.dataDir)
@@ -558,24 +562,23 @@ test('Q keeps a trade in the calendar showing and says so; the import matches ac
   await expect(sheet).toBeVisible()
   const lines = sheet.getByTestId('import-line')
   await expect(lines).toHaveCount(8)
-  // The 8:35 long is the trade he told Q about, although it is in the other calendar.
+  // The 8:35 long is the trade he told Q about, although it is in the other calendar: the evals took it, so it comes to Eval, and its line says so.
   await expect(lines.first()).toHaveAttribute('data-action', 'fills')
-  await expect(sheet.getByTestId('import-book')).toHaveText('New trades go to your Eval calendar.')
-  await expect(sheet.getByTestId('import-book-tag')).toHaveText('Eval')
+  await expect(lines.first()).toContainText(/Confirms what you told Q: .*, now in Eval/)
+  // All of it goes to the calendar showing: nothing to say about that.
+  await expect(sheet.getByTestId('import-book')).toHaveCount(0)
   await sheet.getByTestId('import-run').click()
   await expect(page.getByTestId('day-page')).toBeVisible()
   // Seven new trades and the one he told Q about: eight, not nine.
   await expect.poll(async () => (await storedLog(app)).length).toBe(8)
   const stored = await storedLog(app)
   const confirmed = stored.find((entry) => entry.id === said.id)!
-  expect(confirmed.data.book).toBe('funded')
   expect(confirmed.data.imported?.source).toBe('tradesyncer')
-  expect(stored.filter((entry) => entry.id !== said.id).every((entry) => !('book' in entry.data))).toBe(true)
-  // The day page it opens is Eval's: the seven new ones.
+  expect(stored.every((entry) => !('book' in entry.data) && entry.data.legs.every((leg) => !('book' in leg)))).toBe(true)
   await expect(page.getByTestId('day-page').getByTestId('day-book')).toHaveText('Eval')
-  await expect(page.getByTestId('day-page').getByTestId('day-card')).toHaveCount(7)
+  await expect(page.getByTestId('day-page').getByTestId('day-card')).toHaveCount(8)
 
-  // On Funded, the same file again: every line is already here, nothing new.
+  // On Funded, the same file again: every line is already here, nothing new, and it says where they are.
   await page.getByTestId('page-back').click()
   await toggle(page).click()
   await showing(page, 'funded')
@@ -584,12 +587,13 @@ test('Q keeps a trade in the calendar showing and says so; the import matches ac
   await expect(lines).toHaveCount(8)
   for (const line of await lines.all()) await expect(line).toHaveAttribute('data-action', 'same')
   await expect(sheet.getByTestId('import-book')).toHaveCount(0)
+  await expect(sheet.getByTestId('import-elsewhere')).toHaveText('All 8 are in your Eval calendar.')
   await sheet.getByTestId('import-done').click()
   expect((await storedLog(app)).length).toBe(8)
   expect(errors).toEqual([])
 })
 
-test('Q answers for the calendar he names, and a trade he tells it goes to the one his words name', async () => {
+test('Q answers for the calendar he names, never adds the dollars of the two, and a trade he tells it goes to the one his words name', async () => {
   const { app, page } = await start()
   await showing(page, 'eval')
   await page.getByTestId('tab-q').click()
@@ -603,7 +607,17 @@ test('Q answers for the calendar he names, and a trade he tells it goes to the o
   }
   await expect(await answer('How much did I make on my Funded calendar this month?')).toContainText(/^Funded · This month · 1 trade\b.*\+\$500 net/)
   await expect(await answer('How much did I make on eval this month?')).toContainText(/^Eval · This month · 2 trades\b.*\+\$100 net/)
-  await expect(await answer('How much did I make this month?')).toContainText(/^This month · 3 trades\b.*\+\$600 net/)
+  // Naming none: every trade counts, the dollars are those of the calendar showing, by name.
+  await expect(await answer('How much did I make this month?')).toContainText(/^This month · 3 trades\b.*\+\$100 net in Eval on 2/)
+  await page.getByTestId('tab-trades').click()
+  await toggle(page).click()
+  await showing(page, 'funded')
+  await page.getByTestId('tab-q').click()
+  await expect(await answer('How much did I make this month?')).toContainText(/^This month · 3 trades\b.*\+\$500 net in Funded on 1/)
+  await page.getByTestId('tab-trades').click()
+  await toggle(page).click()
+  await showing(page, 'eval')
+  await page.getByTestId('tab-q').click()
 
   // Eval is showing; his words say Funded.
   const reply = await answer('Log this trade. Short MES at 10:20 on my funded, faded the high.')
@@ -613,17 +627,20 @@ test('Q answers for the calendar he names, and a trade he tells it goes to the o
 })
 
 /** The app on Chicago's clock the afternoon after the fixture day, Trades open on the calendar. */
-async function afternoon(entries: EntryData[] = [], book: 'eval' | 'funded' = 'eval'): Promise<Launched> {
+async function afternoon(entries: EntryData[] = [], accounts: Account[] = []): Promise<Launched> {
   const base = defaultJournalConfig(CHICAGO, WEDNESDAY_AFTERNOON)
   const ctx = await launch({ size: { width: 1040, height: 900 }, env: { TZ: CHICAGO } })
   live.push(ctx)
   dirs.add(ctx.dataDir)
   await setNow(ctx.app, WEDNESDAY_AFTERNOON)
-  await seedJournal(ctx.app, entries, { profile: base.profile, windows: base.windows, ui: book === 'funded' ? { ...base.ui, book } : base.ui })
+  await seedJournal(ctx.app, entries, { profile: base.profile, windows: base.windows, ui: base.ui, accounts })
   await openCalendar(ctx.page)
-  await showing(ctx.page, book)
+  await showing(ctx.page, 'eval')
   return ctx
 }
+
+/** The file's four accounts, all funded. */
+const FOUR_FUNDED = ['01', '02', '03', '04'].map((n, index) => accountOf(`acct-${n}`, { name: `Funded ${index + 1}`, kind: 'funded', platformIds: [`APEX-000000-${n}`] }))
 
 /** The copier's file of the fixture day: every account, or the rows of these only (their last digits). */
 function dayFile(accounts: string[] = ['01', '02', '03', '04']): string {
@@ -631,23 +648,23 @@ function dayFile(accounts: string[] = ['01', '02', '03', '04']): string {
   return [rows[0]!, ...rows.slice(1).filter((line) => accounts.some((account) => line.endsWith(`-${account}`)))].join('\r\n')
 }
 
-/** What is stored in each calendar: how many trades, their money, and on which kind of account. */
+/** What is stored in each calendar: how many trades stand in it, the money of its own accounts, and their kinds. */
 async function kept(app: ElectronApplication): Promise<Record<'eval' | 'funded', { trades: number; cents: number; kinds: string[] }>> {
   const [log, config] = [await storedLog(app), await storedConfig(app)]
   const of = (book: 'eval' | 'funded'): { trades: number; cents: number; kinds: string[] } => {
-    const legs = log.filter((entry) => (entry.data.book ?? 'eval') === book).map((entry) => entry.data.legs)
+    const legs = entriesIn(log, book).map((entry) => entry.data.legs)
     const kindOf = (id: string | null): string => config.accounts.find((account) => account.id === id)?.kind ?? '?'
     return { trades: legs.length, cents: legs.flat().reduce((sum, leg) => sum + (leg.netCents ?? 0), 0), kinds: [...new Set(legs.flat().map((leg) => kindOf(leg.accountId)))].sort() }
   }
   return { eval: of('eval'), funded: of('funded') }
 }
 
-test('two files of the same copied day, one imported on each calendar: each has its own trades, money and kind of account', async () => {
+test('two files of the same copied day, one imported on each calendar: the same trades stand in both, each with its own accounts and money', async () => {
   const { app, page } = await afternoon()
   const sheet = page.getByTestId('import-sheet')
   await dropFile(page, 'orders_history_evals.csv', dayFile(['01', '02']))
   await expect(sheet.getByTestId('import-line')).toHaveCount(8)
-  await expect(sheet.getByTestId('import-book')).toHaveText('New trades go to your Eval calendar.')
+  await expect(sheet.getByTestId('import-book')).toHaveCount(0)
   await sheet.getByTestId('import-run').click()
   await expect(dayPage(page).getByTestId('day-card')).toHaveCount(8)
   await expect.poll(() => kept(app)).toEqual({ eval: { trades: 8, cents: 51_000, kinds: ['evaluation'] }, funded: { trades: 0, cents: 0, kinds: [] } })
@@ -657,8 +674,9 @@ test('two files of the same copied day, one imported on each calendar: each has 
   await showing(page, 'funded')
   await dropFile(page, 'orders_history_funded.csv', dayFile(['03', '04']))
   await expect(sheet.getByTestId('import-line')).toHaveCount(8)
-  for (const line of await sheet.getByTestId('import-line').all()) await expect(line).toHaveAttribute('data-action', 'new')
-  await expect(sheet.getByTestId('import-book')).toHaveText('New trades go to your Funded calendar.')
+  // The very trades his evals took, taken on two more accounts: they join them, and go to the calendar showing.
+  for (const line of await sheet.getByTestId('import-line').all()) await expect(line).toHaveAttribute('data-action', 'joins')
+  await expect(sheet.getByTestId('import-book')).toHaveCount(0)
   await expect(sheet.getByTestId('import-elsewhere')).toHaveCount(0)
   // The new accounts start as the calendar they go to.
   await expect(sheet).toContainText('Funded 1')
@@ -667,13 +685,15 @@ test('two files of the same copied day, one imported on each calendar: each has 
   await expect(dayPage(page).getByTestId('day-book')).toHaveText('Funded')
   await expect(dayPage(page).getByTestId('day-card')).toHaveCount(8)
   await expect.poll(() => kept(app)).toEqual({ eval: { trades: 8, cents: 51_000, kinds: ['evaluation'] }, funded: { trades: 8, cents: 50_750, kinds: ['funded'] } })
+  // Eight decisions, not sixteen.
+  expect(await storedLog(app)).toHaveLength(8)
   await page.getByTestId('page-back').click()
   await expect(monthFigure(page)).toHaveText('+$507.50 before fees')
   await toggle(page).click()
   await expect(monthFigure(page)).toHaveText('+$510 before fees')
 })
 
-test('one file with every account: untick an account and all of its trades are left out; the same file then brings them to the other calendar', async () => {
+test('one file with every account: untick an account and its part of every trade is left out; the same file then brings it to the other calendar', async () => {
   const { app, page } = await afternoon()
   const sheet = page.getByTestId('import-sheet')
   await dropFile(page, 'orders_history_1.csv', dayFile())
@@ -694,21 +714,23 @@ test('one file with every account: untick an account and all of its trades are l
   await toggle(page).click()
   await showing(page, 'funded')
   await dropFile(page, 'orders_history_1.csv', dayFile())
+  for (const line of await sheet.getByTestId('import-line').all()) await expect(line).toHaveAttribute('data-action', 'joins')
   await expect(sheet.getByTestId('import-run')).toContainText('Import 8 trades')
   await sheet.getByTestId('import-run').click()
   await expect(dayPage(page).getByTestId('day-book')).toHaveText('Funded')
   await expect.poll(() => kept(app)).toEqual({ eval: { trades: 8, cents: 51_000, kinds: ['evaluation'] }, funded: { trades: 8, cents: 50_750, kinds: ['funded'] } })
+  expect(await storedLog(app)).toHaveLength(8)
 })
 
-test('trades he told in Funded, filled by a file dropped on Eval: the sheet says where they are, and the day opens there', async () => {
+test('trades he told in Funded, filled by the file of his funded accounts dropped on Eval: the sheet says where they go, and the day opens there', async () => {
   const at: Array<[number, 'long' | 'short']> = [[515, 'long'], [524, 'short'], [530, 'long'], [535, 'short'], [545, 'long'], [560, 'long'], [579, 'short'], [590, 'short']]
-  const { app, page } = await afternoon(at.map(([entryMin, direction]) => blankEntry({ rawText: `${direction} MES`, day: '2026-11-18', loggedAt: WEDNESDAY_AFTERNOON - 3_600_000, instrument: 'MES', direction, entryMin, book: 'funded' })))
+  const { app, page } = await afternoon(at.map(([entryMin, direction]) => blankEntry({ rawText: `${direction} MES`, day: '2026-11-18', loggedAt: WEDNESDAY_AFTERNOON - 3_600_000, instrument: 'MES', direction, entryMin, book: 'funded' })), FOUR_FUNDED)
   const sheet = page.getByTestId('import-sheet')
   await dropFile(page, 'orders_history_1.csv', dayFile())
   await expect(sheet.getByTestId('import-line')).toHaveCount(8)
   for (const line of await sheet.getByTestId('import-line').all()) await expect(line).toHaveAttribute('data-action', 'fills')
-  await expect(sheet.getByTestId('import-book')).toHaveCount(0)
-  await expect(sheet.getByTestId('import-elsewhere')).toHaveText('All 8 are in your Funded calendar.')
+  await expect(sheet.getByTestId('import-book')).toHaveText('8 trades to Funded')
+  await expect(sheet.getByTestId('import-elsewhere')).toHaveCount(0)
   await sheet.getByTestId('import-run').click()
   await expect(dayPage(page).getByTestId('day-book')).toHaveText('Funded')
   await showing(page, 'funded')
