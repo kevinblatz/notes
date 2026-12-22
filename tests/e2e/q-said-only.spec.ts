@@ -157,7 +157,9 @@ test('a said-only trade is linked by hand to the trade on file; it counts once, 
     ])
     // What Q keeps by the said-only trade's id: its note from "Log a trade", a check-in, a linked video.
     const created = Object.fromEntries((await storedLog(app)).map((entry) => [entry.id, entry.createdAt]))
+    // (Put in behind the app's back, so the page is loaded again: it reads its decisions at the start.)
     await putMoment(page, { id: 'm-note', kind: 'note', at: tIn + 3 * 60_000, text: words, entryId: said, image: false })
+    await page.reload()
     await page.evaluate(
       (key) => localStorage.setItem('tn.q.behavior.1', JSON.stringify({ version: 1, days: {}, trades: { [key]: { confidence: 4, feeling: 'Calm', at: Date.now() } } })),
       `${said}|${created[said!]}`
