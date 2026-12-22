@@ -386,9 +386,17 @@ export function registerIpc(context: IpcContext): void {
     } catch (error) {
       return failed(`Nothing was changed. ${messageOf(error)}`)
     }
+    let result: Awaited<ReturnType<typeof importBackup>>
     try {
       await windows.requestFlush(1500)
-      const result = await importBackup(library, reader, mode, { appVersion: app.getVersion() })
+      result = await importBackup(library, reader, mode, { appVersion: app.getVersion() })
+    } catch (error) {
+      return failed(`Nothing was changed. ${messageOf(error)}`)
+    } finally {
+      reader.close()
+    }
+    // What was in the backup is his collection now: whatever fails from here on, the window shows it.
+    try {
       if (result.safetyBackupPath) revealable.add(result.safetyBackupPath)
       if (mode === 'replace') {
         if (result.ok) context.purgeVideoLinks('all')
@@ -398,13 +406,11 @@ export function registerIpc(context: IpcContext): void {
         context.applyPreferences(previous, library.getPreferences())
         library.setSession({ openNoteId: null })
       }
-      windows.send('data-replaced', null)
-      return result
     } catch (error) {
-      return failed(`Nothing was changed. ${messageOf(error)}`)
-    } finally {
-      reader.close()
+      console.error('After an import:', error)
     }
+    windows.send('data-replaced', null)
+    return result
   })
 
   // ---- the trade journal

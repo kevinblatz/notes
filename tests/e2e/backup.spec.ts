@@ -1357,6 +1357,44 @@ test('after an import the window shows the board, even when this run began with 
   removeDataDir(dataDir)
 })
 
+test('Replace with an old picture held by another program, and a hotkey that cannot be set: done, said so, and the window shows what is there now', async () => {
+  const dataDir = freshDataDir()
+  const file = join(tempDir('tn-backup-held-'), 'small.tnbackup')
+  const ctx = await launch({ dataDir, size: SIZE })
+  const { page, app } = ctx
+  await writeNote(page, ['Only in the backup'])
+  await answerSaveDialog(app, file)
+  await openBackupPanel(page)
+  await sheet(page).getByTestId('export-backup').click()
+  await expect(sheet(page).locator('.setting-success').first()).toBeVisible()
+  await closePanel(page)
+  await clickEmptySpace(page)
+  await page.keyboard.type('Written after it, with a chart')
+  await pasteScreenshot(ctx, RED, 1)
+  await logNote(page)
+  await app.evaluate(() => {
+    const { library, shortcuts } = (globalThis as unknown as { __tnTest: { library: { attachments: { remove: () => void } }; shortcuts: { apply: () => void } } }).__tnTest
+    library.attachments.remove = () => {
+      throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
+    }
+    shortcuts.apply = () => {
+      throw new Error('no hotkeys now')
+    }
+  })
+  await openBackupPanel(page)
+  await chooseBackupFile(ctx, file)
+  await replaceChoice(page).check()
+  await page.getByTestId('confirm-replace').check()
+  await runImport(page).click()
+  await expect(importResult(page)).toBeVisible()
+  await expect(sheet(page)).not.toContainText('Nothing was changed')
+  await closePanel(page)
+  await expect(notes(page)).toHaveCount(1)
+  await expect(notes(page).first()).toContainText('Only in the backup')
+  await ctx.quit()
+  removeDataDir(dataDir)
+})
+
 test('a pinned note that was in Trash is still pinned when it is brought back from a restored backup', async () => {
   const dataDir = freshDataDir()
   const file = join(tempDir('tn-backup-pin-'), 'pinned-in-trash.tnbackup')
