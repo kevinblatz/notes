@@ -1643,6 +1643,7 @@ test('Eval | Funded: a trade that stands in both comes back with each account in
     } else await expect(addChoice(page)).toBeChecked()
     await runImport(page).click()
     await expect(importResult(page)).toBeVisible({ timeout: RESTORE_WAIT })
+    await expect(page.getByTestId('backup-busy')).toHaveCount(0)
     await closePanel(page)
     await bothRight(ctx, 'off the sweep')
     await ctx.quit()
