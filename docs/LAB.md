@@ -1,6 +1,6 @@
 # Q · Trading lab
 
-In Trading Notes 0.9.0, use **Trades** to review a single trade and **Q → Lab** to compare trades or manage recordings. Both use the same journal. The built-in tools need no API key and no broker connection. Q cannot place orders.
+In Trading Notes 1.0.0, use **Trades** to review a single trade and **Q → Lab** to compare trades or manage recordings. Both use the same journal. The built-in tools need no API key and no broker connection. Q cannot place orders.
 
 **Opening TradingView alone never starts recording.** Choose the chart window and start recording or enable the schedule each time you launch Trading Notes. Once recording begins, Q saves the whole selected window even when you're just watching. A recording, spoken bookmark or screenshot cannot establish that an order filled.
 
@@ -21,7 +21,7 @@ Open **Trades → day → trade**. You can return here to update any of these de
 
 | What you want to do | Where to do it |
 | --- | --- |
-| Record what you saw | Write your notes and select the setup and confluences. To dictate, use **Add context with Q** and tap the mic. Paste or drop a picture, or use **Picture**. Under the picture, open the role menu and mark each pre-entry image **Before**. Use **Entry** for a picture showing the fill. |
+| Record what you saw | Write your notes and select the setup and confluences. To dictate, use **Add context with Q** and tap the mic. Paste or drop a picture, or use **Picture**. What you wrote before the entry is found by itself; a picture’s role (under it) is there if you want to say when it was taken. |
 | Check your execution | Tag it on the trade’s page: state of mind under **More**, mistakes such as **Entered early**, **Cut winner early** or **Revenge trade**, and your rules with **Track my rules** on. Write *confidence 4/5*, *stopped out* or *hit my target* in your words. Q reads them there and asks for no check-in; one you saved before shows read only as **Earlier check-in**. |
 | See what you wrote around it | **Your notes around this trade** lists the entries of your notes with the q switch on from 30 minutes before the entry to 30 minutes after the exit, each with the time you wrote it (CT), *before entry*, *at entry*, *in the trade* or *after exit*, and **Open**. Change the minutes in **Journal setup → Times → Notes around a trade**. **Add context with Q** puts them in its draft; what you send goes onto the trade’s words, and the notes in it are quoted, never read as what you say about the trade. |
 | Review Q's recording | Read the coverage line. Choose **Watch replay** when footage overlaps. Check whether the entry and exit themselves are covered. |
@@ -64,7 +64,7 @@ Use **Session replay → Trades**, **Bookmarks** or **Sessions** to find the cor
 
 In **Q → Lab → Similar setups → Saved trades**, pick a reference trade or filter to favorites. Q can use **Before** pictures, linked pre-entry captures or ideas, your market reads in your notes since the session before closed (4 PM CT the trading day before, Friday’s for Monday; notes with the q switch on: lines begun more than five minutes before the entry and never changed after it, read as they stood then, and a read that names another market or the other side is not the trade’s), and the last 24 uninterrupted closed candles for the same symbol when price history is available. Select a different saved picture to change the comparison. You only need to attach a picture once, on the trade.
 
-Only earlier closed trades with known times qualify. Copied accounts count once. **Entry** pictures and later review notes stay out of matching. A linked idea or note counts only if its written time is before the entry, so a hindsight bookmark, or an older note with no written time, stays out. An older idea was saved as you said it, so it counts. Wins show as a count; a win rate, the best half hour and **Worth checking** need 30 trades in each group. Q relies on your **Before** label, so avoid images with exit annotations or future candles. Use consistent zoom and chart layouts. A high score means the setups look alike. It cannot predict a win.
+Only earlier closed trades with known times qualify. Copied accounts count once. **Entry** pictures and later review notes stay out of matching. A linked idea or note counts only if its written time is before the entry, so a hindsight bookmark, or an older note with no written time, stays out. An older idea was saved as you said it, so it counts. Wins show as a count; a win rate, the best half hour and **Worth checking** need 30 trades in each group. If you do mark a picture **Before**, Q takes your word for it, so not one with your exit or later candles on it. Use consistent zoom and chart layouts. A high score means the setups look alike. It cannot predict a win.
 
 Use **Quick comparison** for a temporary chart or ask Q “Have I taken this MNQ sweep before?” Set the original time when checking an older image. Open the results to inspect prior trades, sample size and exclusions.
 

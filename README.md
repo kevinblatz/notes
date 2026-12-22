@@ -6,11 +6,11 @@ Q opens external study links on request. Q needs no account and no API key, and 
 one: it runs on your PC with its built-in rules, the chart reader and candle checks, and an
 optional free local model (Ollama). See the [Q guide](docs/Q.md) for privacy and backups.
 
-## Review a trade in 0.9.0
+## Review a trade in 1.0.0
 
 Open a saved trade in **Trades** to add notes and pictures, check your execution, watch
-available footage and compare similar setups. Mark pre-entry photos **Before** so Q can
-use them automatically. **Add video** links a local file without copying or cutting it.
+available footage and compare similar setups: Q reads what you wrote before the entry by itself.
+**Add video** links a local file without copying or cutting it.
 
 **Opening TradingView alone never starts recording.** Each time you launch Trading Notes,
 go to **Q → Lab → Session replay → Choose chart**, then choose **Record now** or enable the
@@ -112,18 +112,18 @@ npm run package:win
 
 The installer and the portable app are written to `release/`.
 
-## Upgrading from 0.8.1
+## Upgrading
 
-Install 0.9.0 over 0.8.1 the usual way: run `Trading-Notes-Setup-0.9.0.exe`, or use the new
-portable file in place of the old one. It is the same app with the same data folder, so it opens
-everything where 0.8.1 left it. A 0.6.x install upgrades the same way.
+Install 1.0.0 over the version you have the usual way: run `Trading-Notes-Setup-1.0.0.exe`, or use
+the new portable file in place of the old one. It is the same app with the same data folder, so it
+opens everything where the version before left it (0.9.0, 0.8.1 or 0.6.x).
 
-**A safety copy comes first.** The first time 0.9.0 starts, before it opens your notes or shows
+**A safety copy comes first.** The first time 1.0.0 starts, before it opens your notes or shows
 its window, it copies your notes and Q's data into the `backups` folder inside the notes folder:
-`%APPDATA%\Trading Notes\library\backups\upgrade-before-0.9.0-to-0.9.0-<date>_<time>\`. (0.8.1
-and 0.6.x did not write their version down, so the copy says "before 0.9.0". From 0.9.0 on, the
-folder names both versions, for example `upgrade-0.9.0-to-0.9.1-…`.) It takes seconds, once for
-each new version, and a short line says so when the window opens. Your own files are only read.
+`%APPDATA%\Trading Notes\library\backups\upgrade-0.9.0-to-1.0.0-<date>_<time>\`. (0.8.1 and
+0.6.x did not write their version down, so a copy of theirs is named `upgrade-before-1.0.0-…`.) It
+takes seconds, once for each new version and for each new build of one, and a short line says so
+when the window opens. Your own files are only read.
 It holds:
 
 | What | Where it lives in `%APPDATA%\Trading Notes` |
@@ -146,8 +146,8 @@ Three copies are kept, the newest. A copy made again for the same update (after 
 0.8.1 and forward again, for example) never pushes out the first one, which holds your notes as
 the version before left them. If a copy cannot be made (a full disk, for example), the app says
 so before it opens anything: quit and make room, or start without it. It tries again at the
-next start, and that copy says it was made after 0.9.0 had already run, so it is not mistaken
-for your notes as 0.8.1 left them.
+next start, and that copy says it was made after 1.0.0 had already run, so it is not mistaken
+for your notes as the version before left them.
 
 **Going back to the copy.** Gear, then **Backup and import**. Under **Copies made by updates**,
 choose **Restore…** beside a copy, tick the box, then **Restore and restart**. The app quits,
@@ -163,30 +163,30 @@ computer, then start Trading Notes.
 
 **Going back to 0.8.1.** Restore the copy first, and wait until the app has started again and
 says "Restored the copy". Then quit and install 0.8.1. A restore you asked for that has not run
-yet is not done later, once 0.8.1 has used your notes: 0.9.0 says so and changes nothing, so
+yet is not done later, once 0.8.1 has used your notes: 1.0.0 says so and changes nothing, so
 the weeks you wrote in 0.8.1 are never replaced by an old copy. Ask for it again if you still
 want it.
 
 0.8.1 knows nothing of trades kept as **said only** (a trade you told Q that no file has
 confirmed yet). It shows such a trade as a taken trade, counts it in its money and win figures,
 and drops the "said only" mark when it saves the trade (an edit, a follow-up, or a file's
-numbers). 0.9.0 keeps every mark beside your trades as well, where 0.8.1 leaves it alone, and
+numbers). 1.0.0 keeps every mark beside your trades as well, where 0.8.1 leaves it alone, and
 puts each one back the next time it starts, before the window opens: the trade is in no figure
 again until your file confirms it, and a short line says how many. A trade whose fill a file
 brought in 0.8.1 gets its mark back too, as the record that you told Q first, and stays counted.
 
-**Trades you typed count once their file is in.** From 0.9.0, a trade from your own words with no
+**Trades you typed count once their file is in.** Since 0.9.0, a trade from your own words with no
 copier file behind it is **said only**, like one you told Q, so your totals, win rate and R drop to
-what your imports show. The first time 0.9.0 starts, one line says how many ("12 trades from your
+what your imports show. The first time 0.9.0 or later starts, one line says how many ("12 trades from your
 own words have no copier file behind them, so they now count as said only. Only trades from a
 copier file count: import your files and they count."), once, with its X to close it. A thought
 or a market observation ("nice fvg on the 1m") is not a trade and is not in that number. Nothing in
 your journal is changed for it: the rule is worked out from each trade every time, so 0.8.1 still
 reads your trades as it always did.
 
-When you install 0.9.0 again after 0.8.1 has run, it sees that 0.8.1 used your notes (0.9.0
+When you install 1.0.0 again after 0.8.1 has run, it sees that 0.8.1 used your notes (1.0.0
 writes its name into the notes each time it starts, and 0.8.1 drops it when it starts) and makes
-a fresh copy first, listed as "another version → 0.9.0". That works however 0.9.0 last ended: a
+a fresh copy first, listed as "another version → 1.0.0". That works however 1.0.0 last ended: a
 quit, Windows shutting down, or an installer closing it.
 
 **By hand**, if the app will not start (each copy's `READ ME.txt` lists exactly what to move for
@@ -203,7 +203,7 @@ that copy):
    `READ ME.txt` into `%APPDATA%\Trading Notes`.
 5. Start Trading Notes.
 
-**Q's OpenAI setting.** If you saved OpenAI with a key in 0.8.1, 0.9.0 keeps the file and the
+**Q's OpenAI setting.** If you saved OpenAI with a key in 0.8.1, 1.0.0 keeps the file and the
 key but never uses them: Q runs on your PC with no API key. Settings says so in one line. (Only
 a developer setting, `TRADING_NOTES_Q_OPENAI=1` when the app starts, turns that path on.)
 
@@ -672,8 +672,8 @@ with **Add context with Q**, they go onto the trade's words as your notes, quote
 them as what you say about the trade, and Q's chat keeps how many, never their words, nor a
 model's answer to them (shown, never kept).
 
-For a [saved trade review](docs/LAB.md#review-a-saved-trade), add a chart picture and mark
-it **Before** only when it shows what you could see before entry. Trades is home: how you felt,
+In a [saved trade review](docs/LAB.md#review-a-saved-trade) Q starts from your notes around the
+trade; a chart picture is there if you want one. Trades is home: how you felt,
 your mistakes and rules go on the trade's page and the plan and how the day went on the day's
 page, and Q reads them there; it asks for no check-in (one you saved before shows read only as
 **Earlier check-in**). **Review with Q** and **Add context with Q** put your notes around the
@@ -938,7 +938,7 @@ recording folder and original linked videos. A journal backup cannot restore tho
     `backups` folder inside the notes folder.
 
 - **Copies made by updates** lists the safety copies made the first time a new version starts,
-  and puts one back ([Upgrading from 0.8.1](#upgrading-from-081)).
+  and puts one back ([Upgrading](#upgrading)).
 
 A `.tnbackup` file is an ordinary zip (`manifest.json`, `data.json`, `attachments/`).
 
@@ -950,7 +950,7 @@ A `.tnbackup` file is an ordinary zip (`manifest.json`, `data.json`, `attachment
 | --- | --- |
 | `notes.db` | Notes, arrangement, pins and settings (SQLite). |
 | `attachments\` | Your screenshots: the original file plus a smaller preview for large ones. |
-| `backups\` | Automatic safety copies: before a restore, before a data format upgrade, and the first time a new version starts ([Upgrading from 0.8.1](#upgrading-from-081)). |
+| `backups\` | Automatic safety copies: before a restore, before a data format upgrade, and the first time a new version starts ([Upgrading](#upgrading)). |
 
 Settings shows this folder and can open it. Uninstalling the app does not delete it. The
 folder around it, `%APPDATA%\Trading Notes`, also holds Q's stores and `last-run-version.json`,
@@ -1011,11 +1011,11 @@ Not verified by automation, so worth a look on your own machine:
   window layouts Windows reports for them (at a scale such as 125% or 150% the picture is cut a
   pixel inside the page, as Chrome may round the page's place outwards by that much). To check:
   press Ctrl + Alt + S and look at the picture's top edge for a line of Chrome's toolbar.
-- **Installing 0.9.0 over your own 0.8.1.** The desktop tests write a profile the way 0.8.1 and
-  0.6.1 leave it and start this version on it; they do not run the installer over a real 0.8.1
+- **Installing 1.0.0 over your own copy.** The desktop tests write a profile the way 0.8.1 and
+  0.6.1 leave it and start this version on it; they do not run the installer over a real
   install, and under test the app does not start itself again after **Restore and restart** (the
   test starts it). To check: after installing, **Backup and import** lists the copy
-  "before 0.9.0 → 0.9.0", and your notes, trades, Q's memory and decisions are all there.
+  "0.9.0 → 1.0.0" (or "before 1.0.0 → 1.0.0"), and your notes, trades, Q's memory and decisions are all there.
 - **Windows shutting down while you type.** Handled in code (pending text is written, and the
   next start is honest about anything that was not), not exercised by a real shutdown.
 - **Your own Tradesyncer exports.** The import was built and checked against one real "Orders

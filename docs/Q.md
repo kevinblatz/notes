@@ -4,12 +4,12 @@ Save your read of a trade while it’s fresh. Bring in the numbers from Tradesyn
 
 ![Q log in the desktop app](q/coach.png)
 
-## Daily routine in 0.9.0
+## Daily routine in 1.0.0
 
 1. For optional video, choose **Q → Lab → Session replay → Choose chart** each time you start Trading Notes. Choose **Record now** or enable the schedule. **Opening TradingView alone never starts recording.** While recording, Q saves the selected window silently, including time spent just watching. Stop in the app or from the system tray.
 2. At the chart, press **Ctrl + Alt + Q** to speak or type. “Bookmark this” marks the time. Every bookmark keeps two times: the moment it marks and when you wrote it. One you add later, for example while watching the replay, is marked **Hindsight**. “Log a trade” keeps what you say in Trades as **said only**. Your words are not a fill: a said-only trade counts in no stat until your Tradesyncer import confirms it. A setup you say you passed on is kept as a missed setup, never a trade.
 3. Export **Orders history** from Tradesyncer. In **Q → Log → Import CSV**, check each proposed match before approving. Q uses the fill times to find overlapping video.
-4. Open the [saved trade in Trades](LAB.md#review-a-saved-trade) for pictures, your words and tags, **Your notes around this trade**, **Watch replay** and **Similar setups**. Mark a pre-entry chart **Before** to include it in automatic comparisons. Use **Get charts from replay** to select pictures around an imported fill. **Add context with Q** lets you type or dictate what you saw; its draft starts with your notes around the trade. **Add video** links an existing local video. Q leaves that file in place and plays it without automatically cutting it.
+4. Open the [saved trade in Trades](LAB.md#review-a-saved-trade) for pictures, your words and tags, **Your notes around this trade**, **Watch replay** and **Similar setups**. Q compares setups from what you wrote before the entry; you don’t have to mark or add anything. Use **Get charts from replay** to select pictures around an imported fill. **Add context with Q** lets you type or dictate what you saw; its draft starts with your notes around the trade. **Add video** links an existing local video. Q leaves that file in place and plays it without automatically cutting it.
 
 Trades is home: everything you write about a trade or a day goes on its page there, and Q reads it from there. Q asks you for nothing it holds (see [The calendar is home](#the-calendar-is-home-q-works-in-the-background)).
 
@@ -17,7 +17,7 @@ Q and Session replay default to **Chicago time (CT)**. Times you dictate for Tra
 
 ## Open it
 
-1. Before installing a preview, quit Trading Notes and make a backup of the current profile. The normal Windows profile lives in `%APPDATA%\Trading Notes`. Keep an extra copy of your exports. From 0.9.0 on, the app also copies your notes and Q's stores itself the first time a new version starts, before anything changes, and can put that copy back from **Backup and import** ([Upgrading from 0.8.1](../README.md#upgrading-from-081)).
+1. Before installing a preview, quit Trading Notes and make a backup of the current profile. The normal Windows profile lives in `%APPDATA%\Trading Notes`. Keep an extra copy of your exports. From 0.9.0 on, the app also copies your notes and Q's stores itself the first time a new version or build starts, before anything changes, and can put that copy back from **Backup and import** ([Upgrading](../README.md#upgrading)).
 2. Run the **Trading Notes Setup** installer on Windows x64. This is an unsigned preview. Check the installer hash against the draft release. The preview uses the existing app identity and can update a prior installation.
 3. Look for **Q - Trading Notes** under Windows Start and pin that shortcut to the taskbar. The shortcut opens the Q tab in the same app, sharing your journal. The main Trading Notes shortcut still works.
 4. Press **Ctrl + Alt + Q** from the chart while Trading Notes is running. If that combination is already taken, change it under app settings. **Ctrl + 4** also opens Q inside the app.
