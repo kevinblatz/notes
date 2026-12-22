@@ -265,16 +265,24 @@ test('clicking empty space drops ink where the click was; the draft grows from t
   await writeNote(page, ['Alpha note'])
   await expect.poll(() => runningAnimations(page)).toEqual([])
   const space = await openSpace(page)
+  // The drop is there for under half a second: it is measured as it is drawn, not looked for after.
+  await page.evaluate(() => {
+    const seen = window as unknown as { __drop?: unknown }
+    const watch = new MutationObserver(() => {
+      const element = document.querySelector<HTMLElement>('.ink-layer .ink-drop')
+      if (!element) return
+      watch.disconnect()
+      const layer = element.closest<HTMLElement>('.ink-layer')!
+      const rect = element.getBoundingClientRect()
+      seen.__drop = { x: rect.left, y: rect.top, layerZ: Number(getComputedStyle(layer).zIndex), pointerEvents: getComputedStyle(layer).pointerEvents, inBody: layer.parentElement === document.body }
+    })
+    watch.observe(document.body, { childList: true, subtree: true })
+  })
   await page.mouse.click(space.x, space.y)
 
   // The drop: in a layer above everything, centred on the click, ignoring the pointer.
-  const drop = await page.evaluate(() => {
-    const element = document.querySelector<HTMLElement>('.ink-layer .ink-drop')
-    if (!element) return null
-    const layer = element.closest<HTMLElement>('.ink-layer')!
-    const rect = element.getBoundingClientRect()
-    return { x: rect.left, y: rect.top, layerZ: Number(getComputedStyle(layer).zIndex), pointerEvents: getComputedStyle(layer).pointerEvents, inBody: layer.parentElement === document.body }
-  })
+  await expect.poll(() => page.evaluate(() => '__drop' in window)).toBe(true)
+  const drop = await page.evaluate(() => (window as unknown as { __drop: { x: number; y: number; layerZ: number; pointerEvents: string; inBody: boolean } | null }).__drop)
   expect(drop).not.toBeNull()
   expect(drop!.x).toBeCloseTo(space.x, 0)
   expect(drop!.y).toBeCloseTo(space.y, 0)

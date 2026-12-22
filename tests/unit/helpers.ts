@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readlinkSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
@@ -14,7 +14,26 @@ export function tempDir(prefix = 'tn-test-'): string {
 }
 
 export function cleanupTempDirs(): void {
-  for (const dir of created.splice(0)) rmSync(dir, { recursive: true, force: true })
+  const dirs = created.splice(0)
+  const open = openUnder(dirs)
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
+  if (open.length > 0) throw new Error(`Left open when its folder is removed (Windows refuses with EBUSY): ${open.join(', ')}`)
+}
+/**
+ * The databases under these folders this process still holds open (Linux lists them in /proc).
+ * Only databases: Windows lets a file Node itself opened be removed, and the backup reader lets
+ * go of its archive a moment after it is closed.
+ */
+function openUnder(dirs: string[]): string[] {
+  if (process.platform !== 'linux') return []
+  return readdirSync('/proc/self/fd').flatMap((fd) => {
+    try {
+      const path = readlinkSync(`/proc/self/fd/${fd}`)
+      return dirs.some((dir) => path.startsWith(dir)) && /\.(db|sqlite)(-\w+)?$/.test(path) ? [path.split('/').pop()!] : []
+    } catch {
+      return []
+    }
+  })
 }
 
 function crc32(bytes: Uint8Array): number {

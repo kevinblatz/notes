@@ -8,7 +8,7 @@ import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import yauzl from 'yauzl'
 import yazl from 'yazl'
 import { boardLabels, clickEmptySpace, collectConsoleErrors, copyImageToClipboard, dragNote, editorBody, focusView, makePng, noteByText, notes, RESTORE_WAIT, writeNote } from './helpers'
-import { freshDataDir, launch, removeDataDir, type Launched } from './launch'
+import { expectWindowError, freshDataDir, launch, removeDataDir, type Launched } from './launch'
 import { FRIDAY, FRIDAY_MORNING, dayRecord, openCalendar, scoredTrade, seedJournal, storedConfig, storedDays, storedLog } from './trades-helpers'
 
 /**
@@ -1106,6 +1106,8 @@ test('Add to my notes keeps what is here, appends the backup in its own order, a
 })
 
 test('invalid backups are refused with a clear message and change nothing; a missing image is reported and the words still import', async () => {
+  // The picture that is missing on purpose.
+  expectWindowError(/status of 404/)
   const dataDir = freshDataDir()
   const files = tempDir('tn-backup-crafted-')
   const outside = `evil-${sha256(Buffer.from(dataDir)).slice(0, 12)}.png`

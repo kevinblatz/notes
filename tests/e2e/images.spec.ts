@@ -2,7 +2,7 @@ import { expect, test } from './fixtures'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { clickEmptySpace, collectConsoleErrors, copyHtmlToClipboard, copyImageToClipboard, editorBody, focusView, makePng, notes, storedNotes, writeNote } from './helpers'
-import { freshDataDir, launch, removeDataDir, type Launched } from './launch'
+import { expectWindowError, freshDataDir, launch, removeDataDir, type Launched } from './launch'
 
 const RED = makePng(640, 360, [220, 70, 60])
 const BLUE = makePng(2400, 1350, [60, 110, 220])
@@ -306,6 +306,8 @@ test('fonts, sizes, colours and highlights persist across a restart', async () =
 })
 
 test('pasting from a website keeps structure but not scripts, remote images or foreign styling', async () => {
+  // The page's own rules refuse the pasted script, and say so.
+  expectWindowError(/Content Security Policy/)
   const ctx = await launch({ size: { width: 960, height: 1000 } })
   const { page, app } = ctx
   await clickEmptySpace(page)

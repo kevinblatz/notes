@@ -275,7 +275,7 @@ test('pin and unpin from the hover controls, the note menu and the keyboard; the
   await expect(focusView(page)).toBeHidden()
 
   // Pinning added references; nothing on the board moved.
-  expect(await storedLayout(app)).toEqual(layout)
+  await expect.poll(() => storedLayout(app)).toEqual(layout)
   expect(await boardLabels(page)).toEqual(order)
   expect(await settledBoxes(page)).toEqual(before)
   await page.getByTestId('gear').click()
@@ -292,7 +292,7 @@ test('pin and unpin from the hover controls, the note menu and the keyboard; the
   await expect(charlie.getByRole('button', { name: 'Pin', exact: true })).toHaveAttribute('aria-pressed', 'false')
   await expect.poll(() => pinLabels(app)).toEqual(['Delta note'])
 
-  expect(await storedLayout(app)).toEqual(layout)
+  await expect.poll(() => storedLayout(app)).toEqual(layout)
   expect(await boardLabels(page)).toEqual(order)
   expect(await settledBoxes(page)).toEqual(before)
   expect((await storedNotes(app)).map((n) => n.plainText).sort()).toEqual(['Alpha', 'Bravo', 'Charlie', 'Delta'].map((n) => `${n} note\nDetails for ${n.toLowerCase()}.`))
@@ -327,7 +327,7 @@ test('pinned index: pin order, reveal with a brief outline, reorder by keyboard 
   await expect(golf).not.toHaveClass(/is-spotlit/, { timeout: 5000 })
   await expect(focusView(page)).toBeHidden()
   expect(await boardLabels(page)).toEqual(order)
-  expect(await storedLayout(app)).toEqual(layout)
+  await expect.poll(() => storedLayout(app)).toEqual(layout)
 
   // The same index is one tab away inside Find.
   await page.keyboard.press('Control+k')
@@ -383,12 +383,12 @@ test('pinned index: pin order, reveal with a brief outline, reorder by keyboard 
   await expect(pal).toBeHidden()
   await expect(noteByText(page, 'Echo note')).not.toHaveClass(/is-pinned/)
   expect(await boardLabels(page)).toEqual(order)
-  expect(await storedLayout(app)).toEqual(layout)
+  await expect.poll(() => storedLayout(app)).toEqual(layout)
 
   await restart()
   ;({ page, app } = ctx)
   expect(await pinLabels(app)).toEqual(['Golf note', 'Bravo note'])
-  expect(await storedLayout(app)).toEqual(layout)
+  await expect.poll(() => storedLayout(app)).toEqual(layout)
   expect(await boardLabels(page)).toEqual(order)
   await expect(noteByText(page, 'Golf note')).toHaveClass(/is-pinned/)
   await expect(noteByText(page, 'Bravo note')).toHaveClass(/is-pinned/)
@@ -432,7 +432,7 @@ test('menus take keyboard focus when they open, so Trash can be reached and used
   await expect(notes(page)).toHaveCount(2)
   await page.keyboard.press('Escape')
   await expect(sheet).toBeHidden()
-  expect(await storedLayout(app)).toEqual([['Alpha note'], ['Bravo note']])
+  await expect.poll(() => storedLayout(app)).toEqual([['Alpha note'], ['Bravo note']])
 })
 
 test('the pinned index keeps the keyboard inside itself while it is open', async () => {
@@ -589,7 +589,7 @@ test('find: empty query lists pinned and recent notes; titles, text, captions an
   await page.keyboard.press('Control+k')
   await expect(sections.nth(1).locator('.result-label').first()).toHaveText('Opening range')
   await page.keyboard.press('Escape')
-  expect(await storedLayout(app)).toEqual(layout)
+  await expect.poll(() => storedLayout(app)).toEqual(layout)
 })
 
 test('find: typing faster than the window can catch up never loses a character', async () => {
@@ -655,7 +655,7 @@ test('find: arrows and Enter reveal, Ctrl+Enter opens, Esc leaves the board exac
   expect(Math.abs((await settledScrollTop(page)) - before)).toBeLessThanOrEqual(3)
   expect(await boardLabels(page)).toEqual(order)
   expect(await settledBoxes(page)).toEqual(boxesBefore)
-  expect(await storedLayout(app)).toEqual(layout)
+  await expect.poll(() => storedLayout(app)).toEqual(layout)
   await expect(page.locator('.note.is-spotlit')).toHaveCount(0)
 
   // Enter shows the chosen note on the board.
@@ -675,7 +675,7 @@ test('find: arrows and Enter reveal, Ctrl+Enter opens, Esc leaves the board exac
   await expect(focusView(page)).toBeHidden()
   await expect(alpha).not.toHaveClass(/is-spotlit/, { timeout: 5000 })
   expect(await boardLabels(page)).toEqual(order)
-  expect(await storedLayout(app)).toEqual(layout)
+  await expect.poll(() => storedLayout(app)).toEqual(layout)
 
   // Ctrl+Enter opens the chosen note in the editor.
   await page.keyboard.press('Control+k')
@@ -708,7 +708,7 @@ test('find: arrows and Enter reveal, Ctrl+Enter opens, Esc leaves the board exac
 
   // After all that looking around: same notes, same order, same words.
   expect(await boardLabels(page)).toEqual(order)
-  expect(await storedLayout(app)).toEqual(layout)
+  await expect.poll(() => storedLayout(app)).toEqual(layout)
   expect(await storedNotes(app)).toHaveLength(8)
 })
 
@@ -747,7 +747,7 @@ test('find from inside the editor: Ctrl+K opens over the draft, Esc returns to i
   await expect(pal).toBeHidden()
   await expect(focusView(page)).toBeHidden()
   await expectRevealed(page, 'Bravo note')
-  expect(await storedLayout(app)).toEqual([['Alpha note'], ['Bravo note'], ['Charlie note'], ['Draft in progress continues']])
+  await expect.poll(() => storedLayout(app)).toEqual([['Alpha note'], ['Bravo note'], ['Charlie note'], ['Draft in progress continues']])
 
   // Ctrl+Enter on a result while another note is open: that note is saved, the chosen one opens.
   await noteByText(page, 'Alpha note').locator('.prose p').first().click()
@@ -764,7 +764,7 @@ test('find from inside the editor: Ctrl+K opens over the draft, Esc returns to i
   await page.keyboard.press('Escape')
   await expect(focusView(page)).toBeHidden()
   expect((await storedNotes(app)).map((n) => n.plainText.split('\n')[0])).toEqual(['Alpha note amended', 'Bravo note', 'Charlie note', 'Draft in progress continues'])
-  expect(await storedLayout(app)).toEqual([['Alpha note amended'], ['Bravo note'], ['Charlie note'], ['Draft in progress continues']])
+  await expect.poll(() => storedLayout(app)).toEqual([['Alpha note amended'], ['Bravo note'], ['Charlie note'], ['Draft in progress continues']])
 })
 
 // ---------------------------------------------------------------- tags
@@ -867,7 +867,7 @@ test('tags: add by typing and from the suggested labels, remove, see them on the
   await page.keyboard.press('Control+k')
   await expect(filters).toHaveText(['Breakouts', 'Journal'])
   await page.keyboard.press('Escape')
-  expect(await storedLayout(app)).toEqual(layout)
+  await expect.poll(() => storedLayout(app)).toEqual(layout)
 })
 
 test('the tag row does not trap the keyboard: Esc only cancels a half-typed tag, Ctrl+Enter still logs the note', async () => {
@@ -958,7 +958,7 @@ test('delete from the note menu and with the Delete key; the toast Undo and Ctrl
   // Menu -> Move to Trash on the right half of the pair; Undo in the toast.
   await noteMenuItem(page, 'Charlie note', /Move to Trash/)
   await expect(notes(page)).toHaveCount(3)
-  expect(await storedLayout(app)).toEqual([['Alpha note'], ['Bravo note'], ['Delta note']])
+  await expect.poll(() => storedLayout(app)).toEqual([['Alpha note'], ['Bravo note'], ['Delta note']])
   expect(await trashCount(app)).toBe(1)
   await expect(trashToast(page)).toHaveCount(1)
   await trashToast(page).getByRole('button', { name: 'Undo' }).click()
@@ -974,7 +974,7 @@ test('delete from the note menu and with the Delete key; the toast Undo and Ctrl
   await noteByText(page, 'Bravo note').focus()
   await page.keyboard.press('Delete')
   await expect(notes(page)).toHaveCount(3)
-  expect(await storedLayout(app)).toEqual([['Alpha note'], ['Charlie note'], ['Delta note']])
+  await expect.poll(() => storedLayout(app)).toEqual([['Alpha note'], ['Charlie note'], ['Delta note']])
   await expect(trashToast(page).getByRole('button', { name: 'Undo' })).toBeVisible()
   await page.keyboard.press('Control+z')
   await expect(notes(page)).toHaveCount(4)
@@ -987,7 +987,7 @@ test('delete from the note menu and with the Delete key; the toast Undo and Ctrl
   await expect(notes(page)).toHaveCount(3)
   await noteMenuItem(page, 'Delta note', /Move to Trash/)
   await expect(notes(page)).toHaveCount(2)
-  expect(await storedLayout(app)).toEqual([['Bravo note', 'Charlie note']])
+  await expect.poll(() => storedLayout(app)).toEqual([['Bravo note', 'Charlie note']])
   expect(await pinLabels(app)).toEqual([])
   expect(await trashCount(app)).toBe(2)
   await page.keyboard.press('Control+z')
@@ -1090,7 +1090,7 @@ test('trash panel: restore, delete forever and empty trash each ask first; purgi
   await writeNote(page, ['An idea that did not age well.'], { title: 'Old idea' })
   await writeNote(page, ['Comeback note', 'Deleted by mistake.'])
   await writeNote(page, ['Bystander note'])
-  expect(await storedLayout(app)).toEqual([['Keeper chart'], ['Doomed chart'], ['Old idea'], ['Comeback note'], ['Bystander note']])
+  await expect.poll(() => storedLayout(app)).toEqual([['Keeper chart'], ['Doomed chart'], ['Old idea'], ['Comeback note'], ['Bystander note']])
 
   // Both notes point at the one stored copy of the shared screenshot.
   const keeperImages = attachmentIds(await storedContent(app, 'Keeper chart'))
@@ -1115,7 +1115,7 @@ test('trash panel: restore, delete forever and empty trash each ask first; purgi
   await expect(notes(page)).toHaveCount(3)
   await noteMenuItem(page, 'Comeback note', /Move to Trash/)
   await expect(notes(page)).toHaveCount(2)
-  expect(await storedLayout(app)).toEqual([['Keeper chart'], ['Bystander note']])
+  await expect.poll(() => storedLayout(app)).toEqual([['Keeper chart'], ['Bystander note']])
   expect(await trashCount(app)).toBe(3)
   // Trash keeps the screenshots.
   expect(files()).toEqual(allFiles)
@@ -1184,13 +1184,13 @@ test('trash panel: restore, delete forever and empty trash each ask first; purgi
   await page.getByTestId('gear').click()
   await expect(page.getByRole('menuitem', { name: 'Trash', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
-  expect(await storedLayout(app)).toEqual([['Keeper chart'], ['Comeback note'], ['Bystander note']])
+  await expect.poll(() => storedLayout(app)).toEqual([['Keeper chart'], ['Comeback note'], ['Bystander note']])
   await imagesLoaded(noteByText(page, 'Keeper chart').locator('.note-image img'), 1)
 
   // Still true after a restart (startup housekeeping must not take the kept screenshot).
   await restart()
   ;({ page, app } = ctx)
-  expect(await storedLayout(app)).toEqual([['Keeper chart'], ['Comeback note'], ['Bystander note']])
+  await expect.poll(() => storedLayout(app)).toEqual([['Keeper chart'], ['Comeback note'], ['Bystander note']])
   expect(await trashCount(app)).toBe(0)
   expect(files()).toEqual([redFile])
   await imagesLoaded(noteByText(page, 'Keeper chart').locator('.note-image img'), 1)
@@ -1217,7 +1217,7 @@ test('collapse and expand from the note menu keep the note in place and survive 
   await expect.poll(() => collapsedLabels(app)).toEqual(['Alpha note'])
 
   // Same place on the board: same row, same left edge, top and width; only shorter.
-  expect(await storedLayout(app)).toEqual(layout)
+  await expect.poll(() => storedLayout(app)).toEqual(layout)
   expect(await boardIds(page)).toEqual(ids)
   const collapsed = await settledBoxes(page)
   expect({ x: collapsed[alphaId]!.x, y: collapsed[alphaId]!.y, width: collapsed[alphaId]!.width }).toEqual({ x: before[alphaId]!.x, y: before[alphaId]!.y, width: before[alphaId]!.width })
@@ -1237,7 +1237,7 @@ test('collapse and expand from the note menu keep the note in place and survive 
   const both = await settledBoxes(page)
   expect(both[charlieId]!.x).toBe(before[charlieId]!.x)
   expect(both[charlieId]!.width).toBe(before[charlieId]!.width)
-  expect(await storedLayout(app)).toEqual(layout)
+  await expect.poll(() => storedLayout(app)).toEqual(layout)
 
   await restart()
   ;({ page, app } = ctx)
@@ -1247,7 +1247,7 @@ test('collapse and expand from the note menu keep the note in place and survive 
   await expect(charlie.locator('.note-collapsed')).toContainText('Charlie note')
   await expect(noteByText(page, 'Bravo note').locator('.prose p')).toHaveText(['Bravo note', 'Details for bravo.'])
   expect(await collapsedLabels(app)).toEqual(['Alpha note', 'Charlie note'])
-  expect(await storedLayout(app)).toEqual(layout)
+  await expect.poll(() => storedLayout(app)).toEqual(layout)
   expect(await boardIds(page)).toEqual(ids)
 
   // Expand from the menu: the words are all still there.
@@ -1259,7 +1259,7 @@ test('collapse and expand from the note menu keep the note in place and survive 
   await expect(charlie.locator('.prose p')).toHaveText(['Charlie note', 'Details for charlie.'])
   await expect(focusView(page)).toBeHidden()
   await expect.poll(() => collapsedLabels(app)).toEqual([])
-  expect(await storedLayout(app)).toEqual(layout)
+  await expect.poll(() => storedLayout(app)).toEqual(layout)
   expect(await boardIds(page)).toEqual(ids)
   expect(await settledBoxes(page)).toEqual(before)
 
@@ -1267,7 +1267,7 @@ test('collapse and expand from the note menu keep the note in place and survive 
   ;({ page, app } = ctx)
   expect(await collapsedLabels(app)).toEqual([])
   await expect(page.locator('.note-collapsed')).toHaveCount(0)
-  expect(await storedLayout(app)).toEqual(layout)
+  await expect.poll(() => storedLayout(app)).toEqual(layout)
 })
 
 // ---------------------------------------------------------------- live content on the board

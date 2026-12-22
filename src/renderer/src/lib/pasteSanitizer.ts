@@ -51,6 +51,8 @@ export function sanitizePastedHtml(html: string): string {
     ALLOW_UNKNOWN_PROTOCOLS: false,
     RETURN_DOM_FRAGMENT: true
   })
+  // The library's types allow for no answer at all: then nothing is pasted, never the raw text.
+  if (!fragment) return ''
   const walker = document.createTreeWalker(fragment, NodeFilter.SHOW_ELEMENT)
   const remove: Element[] = []
   const unwrap: Element[] = []

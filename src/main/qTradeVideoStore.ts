@@ -260,7 +260,7 @@ export class TradeVideoStore {
       const body = Readable.toWeb(reader, {
         strategy: { highWaterMark: chunkSize, size: (chunk: Uint8Array) => chunk.byteLength }
       })
-      const response = new Response(body, init)
+      const response = new Response(body as unknown as NonNullable<ConstructorParameters<typeof Response>[0]>, init)
       streaming = true
       return response
     } finally {

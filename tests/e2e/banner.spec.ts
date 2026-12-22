@@ -84,6 +84,18 @@ const windowFacts = (app: ElectronApplication) =>
     }
   }, BANNER_WINDOW_TITLE)
 
+/**
+ * Press the banner's X. The banner's page is gone the moment its X is pressed, sometimes before
+ * Playwright's own click has come back to say it was done: that is what the X is for, not an error.
+ */
+async function pressX(banner: Page): Promise<void> {
+  const gone = banner.waitForEvent('close')
+  await banner.locator('#banner-close').click().catch((error: unknown) => {
+    if (!banner.isClosed()) throw error
+  })
+  await gone
+}
+
 test('at 8:30 AM Chicago a big banner comes up across the top of the screen, never takes the keyboard, and only its X closes it', async () => {
   const { app, page } = await start()
   const errors: string[] = []
@@ -188,7 +200,7 @@ test('at 8:30 AM Chicago a big banner comes up across the top of the screen, nev
   expect(await closedDay(app)).toBeNull()
 
   // The X: gone, and done for the day.
-  await banner.locator('#banner-close').click()
+  await pressX(banner)
   await expect.poll(async () => (await bannerState(app)).open).toBe(false)
   await expect.poll(() => banner.isClosed()).toBe(true)
   expect(await closedDay(app)).toBe('2026-12-10')
@@ -223,7 +235,7 @@ test('a late start still gets the day’s banner, quitting is not the X, and the
   await setNow(ctx.app, chicago('2026-12-10', 13, 40))
   await startTimer(ctx.app)
   const again = await shownBanner(ctx.app)
-  await again.locator('#banner-close').click()
+  await pressX(again)
   await expect.poll(async () => (await bannerState(ctx.app)).open).toBe(false)
   expect(await closedDay(ctx.app)).toBe('2026-12-10')
   await stop(ctx)
@@ -303,7 +315,7 @@ test('the switch in Settings takes the banner away and brings it back, and it we
   await app.evaluate(() => (globalThis as unknown as { __tnTest: Handle }).__tnTest.windows.show(true))
   await pause(300)
   expect((await windowFacts(app)).visible).toBe(true)
-  await banner.locator('#banner-close').click()
+  await pressX(banner)
   await expect.poll(async () => (await bannerState(app)).open).toBe(false)
   expect(await closedDay(app)).toBe('2026-07-15')
 })

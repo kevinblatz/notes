@@ -402,6 +402,23 @@ describe('the plan', () => {
     expect(other(fill(at(8, 30), 'buy', 1, 7380), fill(at(27, 14), 'sell', 1, 7408))).toBe('new')
   })
 
+  it('between two trades it could join, joins the nearer one; as near to both, it is guessed onto neither', () => {
+    const made = config()
+    // Two accounts in the same direction, 100 seconds apart: too far to be copies, so two entries.
+    const early = [fill(at(8, 0), 'buy', 1, 7380), fill(at(27, 0), 'sell', 1, 7408)]
+    const late = [fill(at(9, 40), 'buy', 1, 7382, { account: A3 }), fill(at(27, 0), 'sell', 1, 7408, { account: A3 })]
+    const entries = applied([], planImport([file([...early, ...late])], { entries: [], config: made }, options()))
+    expect(entries).toHaveLength(2)
+    const joined = (minutes: number, seconds: number): { action: string; entry: number | null } => {
+      const own = [fill(at(minutes, seconds), 'buy', 1, 7381, { account: A2 }), fill(at(27, 1), 'sell', 1, 7408, { account: A2 })]
+      const [item] = planImport([file(own)], { entries, config: made }, options()).entries
+      return { action: item!.action, entry: item!.entryId === null ? null : entries.find((e) => e.id === item!.entryId)!.data.entryPrice }
+    }
+    expect(joined(8, 40)).toEqual({ action: 'joins', entry: 738000 })
+    expect(joined(9, 0)).toEqual({ action: 'joins', entry: 738200 })
+    expect(joined(8, 50)).toEqual({ action: 'new', entry: null })
+  })
+
   it('still joins two copies of a trade of a few seconds, a copier’s moment apart', () => {
     const made = config()
     const lead = [fill(at(8, 7), 'buy', 1, 7380), fill(at(8, 9), 'sell', 1, 7381)]

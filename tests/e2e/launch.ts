@@ -91,6 +91,29 @@ function killTree(app: ElectronApplication): void {
 
 const running = new Set<ElectronApplication>()
 
+/** What went wrong inside the app's windows during this test, and what the test said it expects. */
+const windowErrors: string[] = []
+const expectedErrors: RegExp[] = []
+
+/** This test makes the window log an error on purpose (a picture that is gone, a refused paste). */
+export function expectWindowError(pattern: RegExp): void {
+  expectedErrors.push(pattern)
+}
+
+/** The errors no test asked for, and a clean slate for the next test. */
+export function takeWindowErrors(): string[] {
+  const expected = expectedErrors.splice(0)
+  return windowErrors.splice(0).filter((text) => !expected.some((pattern) => pattern.test(text)))
+}
+
+export function watchWindow(page: Page): void {
+  page.on('pageerror', (error) => windowErrors.push(error.stack ?? String(error)))
+  page.on('crash', () => windowErrors.push('The window\u2019s page crashed'))
+  page.on('console', (message) => {
+    if (message.type() === 'error') windowErrors.push(`${message.text()} (${message.location().url})`)
+  })
+}
+
 /** Force-close anything a failed test left running, so it cannot disturb the next test. */
 export async function closeLeftovers(): Promise<void> {
   for (const app of [...running]) {
@@ -122,6 +145,9 @@ export async function launch(options: LaunchOptions = {}): Promise<Launched> {
     }
   })
   running.add(app)
+  // From the first moment of every window, the banner's and the replay's too.
+  for (const opened of app.windows()) watchWindow(opened)
+  app.on('window', watchWindow)
   app.on('close', () => running.delete(app))
   // With a debugger attached, as these tests are, the app's main process prints this line while
   // it ends and then waits until the debugger lets go of it. When it was printed tells a quit
