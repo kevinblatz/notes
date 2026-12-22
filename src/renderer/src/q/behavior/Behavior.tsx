@@ -463,9 +463,10 @@ export default function Behavior(props: Props) {
           <ListChecks size={16} /> Earlier check-ins <ChevronDown size={14} />
         </button>
       </div>
-      <h1>
-        Behavior <BookTag book={book} testId="behavior-book" />
-      </h1>
+      <div className="qbh-title">
+        <h1>Behavior</h1>
+        <BookTag book={book} testId="behavior-book" />
+      </div>
       <p>
         One decision per trade across all accounts in this calendar, including sim. Chicago time (CT). The next trading day starts at 5 PM. Q
         reads your trades and days in Trades: your tags, mistakes, rules and words, and each day’s plan before the open and About

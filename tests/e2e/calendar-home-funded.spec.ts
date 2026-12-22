@@ -100,12 +100,15 @@ test('Behavior reads the Eval and the Funded page of a date as one: a Funded tra
       { ...scoredTrade('Long MES off the sweep.', 120, 3_000, { instrument: 'MES', direction: 'long', entryMin: 10 * 60 + 42, exitMin: 10 * 60 + 50 }), book: 'funded' }
     ])
     await openTrades(page)
-    await expect(trades(page)).toHaveAttribute('data-book', 'eval')
+    // Behavior is about the trades of the calendar showing; the pages of the date are both read, whichever that is.
+    await page.getByTestId('book-switch').click()
+    await expect(trades(page)).toHaveAttribute('data-book', 'funded')
     await page.getByTestId('tab-q').click()
     await page.locator('.q-header').getByRole('button', { name: 'Lab', exact: true }).click()
     await page.getByTestId('q-lab').locator('button').filter({ has: page.getByText('Behavior', { exact: true }) }).first().click()
     const behavior = page.getByRole('region', { name: 'Trading behavior' })
     await expect(behavior.getByRole('heading', { name: 'Behavior', exact: true })).toBeVisible()
+    await expect(behavior.getByTestId('behavior-book')).toHaveText('Funded')
     await behavior.getByRole('button', { name: 'Mindset', exact: true }).click()
     const sleep = behavior.locator('.qbh-panel').filter({ has: page.getByRole('heading', { name: 'Sleep and results' }) })
     await expect(sleep.locator('.qbh-group').first()).toContainText('Under 7 hours')

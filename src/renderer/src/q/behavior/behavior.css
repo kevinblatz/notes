@@ -27,6 +27,17 @@
   margin: 20px 0 2px;
   line-height: 1.16;
 }
+/* The calendar it reads stands beside the title, not in it. */
+.qbh .qbh-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+  margin: 20px 0 2px;
+}
+.qbh .qbh-title h1 {
+  margin: 0;
+}
 .qbh h2 {
   line-height: 1.2;
   font-size: 23px;

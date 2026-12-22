@@ -486,6 +486,9 @@ for (const also of ['nothing', 'parts', 'copies'] as const) {
       await home.click()
       await lab.locator('button').filter({ has: page.getByText(name, { exact: true }) }).first().click()
       await expect(lab.getByTestId(tag)).toHaveText('Eval')
+      // Beside the title, in Q's own ink: Q is light whatever theme the app has.
+      await expect(lab.getByRole('heading', { level: 1 })).toHaveText(name === 'What if' ? 'What if?' : name)
+      await expect(lab.getByTestId(tag)).toHaveCSS('color', 'rgb(83, 102, 103)')
       await expect(lab).toContainText(says)
     }
     await expect(lab).toContainText('Recorded+$630')

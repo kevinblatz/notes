@@ -767,6 +767,10 @@
   background: #c9eade;
   color: #102927;
 }
+/* The calendar's tag beside a title: Q is light whatever theme the app has, so its ink is Q's. */
+.q-root .book-tag {
+  color: var(--q-soft);
+}
 
 @container qroot (width < 407px) {
   .q-suggestions svg,
