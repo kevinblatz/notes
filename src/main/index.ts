@@ -47,6 +47,8 @@ const isTest = process.env.TRADING_NOTES_TEST === '1'
 const QUIT_ERROR_MARK = '[trading-notes] error while quitting:'
 /** ... and one that nothing caught while the app runs. */
 const ERROR_MARK = '[trading-notes] error:'
+/** The app that runs is to end (the setup of a newer version asks for it). Where none runs, nothing starts. */
+const QUIT_ARG = '--quit'
 /** How often the running app looks whether a new trading day has begun without its copy (store/dailyCopy.ts). */
 const DAILY_CHECK_MS = 10 * 60_000
 /** How often the Bias sources are looked over for anything due. */
@@ -69,6 +71,8 @@ let windowMade = false
 // One app, one window: launching the shortcut again brings the existing notes forward.
 if (!app.requestSingleInstanceLock()) {
   app.quit()
+} else if (process.argv.includes(QUIT_ARG)) {
+  app.exit(0)
 } else {
   main().catch((error: unknown) => {
     errors.add('start', error)
@@ -159,7 +163,15 @@ async function main(): Promise<void> {
   // loaded the library. The normal launcher also leads back from Q to Notes.
   let pendingQ = process.argv.includes('--q')
   let shellReady = false
+  /** Quit, once the app can: asked for earlier, it is done then. */
+  let quitNow: (() => void) | null = null
+  let pendingQuit = false
   app.on('second-instance', (_event, argv) => {
+    if (argv.includes(QUIT_ARG)) {
+      pendingQuit = true
+      quitNow?.()
+      return
+    }
     const openQ = argv.includes('--q')
     windows?.show(true)
     if (!shellReady) pendingQ = openQ
@@ -811,6 +823,8 @@ async function main(): Promise<void> {
     event.preventDefault()
     void quit()
   })
+  quitNow = () => void quit()
+  if (pendingQuit) quitNow()
 
   if (isTest) {
     // Handles for the automated desktop tests. Never present in a normal run.

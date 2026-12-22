@@ -5,8 +5,8 @@
  *
  * Real OS focus, tray clicks and z-order are verified on Windows by scripts/windows-native-check.ps1.
  */
-import { spawn } from 'node:child_process'
-import { readdirSync, readFileSync } from 'node:fs'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
 import { expect, test } from './fixtures'
@@ -328,14 +328,18 @@ test('a draft survives another window taking focus, and the notes window never g
   expect((await storedNotes(app)).map((n) => n.plainText)).toEqual(['alpha Xbeta'])
 })
 
-async function launchAgain(dataDir: string, ...arguments_: string[]): Promise<void> {
+function appProcess(dataDir: string, ...arguments_: string[]): ChildProcess {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const electronPath = require('electron') as unknown as string
-  const child = spawn(electronPath, [process.env.TRADING_NOTES_E2E_ENTRY ?? ROOT, '--no-sandbox', ...arguments_], {
+  return spawn(electronPath, [process.env.TRADING_NOTES_E2E_ENTRY ?? ROOT, '--no-sandbox', ...arguments_], {
     cwd: ROOT,
     env: { ...process.env, TRADING_NOTES_TEST: '1', TRADING_NOTES_DATA_DIR: dataDir },
     stdio: 'ignore'
   })
+}
+
+async function launchAgain(dataDir: string, ...arguments_: string[]): Promise<void> {
+  const child = appProcess(dataDir, ...arguments_)
   const exited = await new Promise<boolean>((resolve) => {
     const timer = setTimeout(() => {
       child.kill('SIGKILL')
@@ -365,6 +369,40 @@ test('a second launch exits by itself and leaves the one existing window', async
   await launchAgain(dataDir)
   await expect(page.getByTestId('tab-notes')).toHaveAttribute('aria-selected', 'true')
   expect(await windowCount(app)).toBe(1)
+})
+
+test('asked to end by the setup of a newer version (--quit), the hidden app quits as from the tray, with what he was typing', async () => {
+  let ctx = await start({ size: { width: 960, height: 1000 } })
+  await openDraft(ctx.page, 'Typed a moment before the update')
+  await toggle(ctx.app)
+  const closed = ctx.app.waitForEvent('close', { timeout: 20_000 })
+  await launchAgain(ctx.dataDir, '--quit')
+  await closed
+  live.splice(live.indexOf(ctx), 1)
+  ctx = await start({ dataDir: ctx.dataDir })
+  await expect(editorBody(ctx.page)).toHaveText('Typed a moment before the update')
+  await expect(ctx.page.locator('.notice')).toHaveCount(0)
+})
+
+test('asked to end while it is still starting, the app ends once it can', async () => {
+  const dataDir = freshDataDir()
+  const child = appProcess(dataDir)
+  const ended = new Promise<void>((resolve) => child.on('exit', () => resolve()))
+  // Its lock is there from the first moment; the notes are not yet.
+  await expect.poll(() => readdirSync(dataDir).some((name) => name.startsWith('Singleton') || name === 'lockfile'), { intervals: [5] }).toBe(true)
+  await launchAgain(dataDir, '--quit')
+  const limit = setTimeout(() => child.kill('SIGKILL'), 20_000)
+  await ended
+  clearTimeout(limit)
+  expect(child.signalCode).toBe(null)
+  removeDataDir(dataDir)
+})
+
+test('--quit where no app runs starts nothing and leaves nothing behind', async () => {
+  const dataDir = freshDataDir()
+  await launchAgain(dataDir, '--quit')
+  expect(existsSync(join(dataDir, 'library'))).toBe(false)
+  removeDataDir(dataDir)
 })
 
 test('quitting while typing keeps the text', async () => {
