@@ -15,11 +15,13 @@
  *
  * For the day rebuild (DAY.md 5.2): `monthSummary` (what the month made, over its own days),
  * `hiddenBy` (why a month with trades shows none), `winShare` (the "61 %" of the month's line), `hasStar` (a cell's star) and `dayToOpen` (the day
- * page a cell leads to).
+ * page a cell leads to), `wroteWord` (the word of a square with no trade).
  */
 import { DEFAULT_TIME_ZONE } from '@shared/trades/defaults'
 import { inNoFigure, markOf, planOf, type Mark } from '@shared/trades/math'
+import { saysNoTrades } from '@shared/trades/noTrades'
 import { compareWhen, summarize, type QueryContext, type Summary } from '@shared/trades/query'
+import { isEmptyDay } from '@shared/trades/sanitize'
 import { addDays, dayRollMinutes, daysOfMonthGrid, monthKey, weekdayOf } from '@shared/trades/time'
 import type { DayKey, Entry, EntryData, Lens } from '@shared/trades/types'
 import { MIN_SAMPLE } from '@shared/sampleSize'
@@ -148,6 +150,18 @@ export function winShare(summary: Pick<Summary, 'wins' | 'losses'>): number | nu
 /** True when a trade among these is starred. */
 export function hasStar(entries: readonly Entry[]): boolean {
   return entries.some((entry) => entry.data.starredAt != null)
+}
+
+/**
+ * What a square with no trade says of what he wrote that day: that he took none, that there is
+ * something, or nothing. `record` is the day's own page, `inNotes` his notes of that day
+ * (q/notes/dayNotes.ts): undefined for none, true when a line there says he took none.
+ */
+export function wroteWord(record: Pick<Entry, 'data'> | null, inNotes: boolean | undefined): 'No trades' | 'Notes' | null {
+  const page = record?.data
+  const words = page ? [page.rawText, page.dayNotes?.morning ?? '', ...(page.dayNotes?.writeUps ?? []).map((writeUp) => writeUp.text)] : []
+  if (inNotes === true || words.some(saysNoTrades)) return 'No trades'
+  return inNotes !== undefined || (page && !isEmptyDay(page)) ? 'Notes' : null
 }
 
 /**

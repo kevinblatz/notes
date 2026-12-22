@@ -9,7 +9,8 @@
  *                      A month whose trades his accounts or filters hide says that, with the way out
  *   a cell             the date; the day's money, large and coloured; "11 trades · 6 W 4 L"; a
  *                      star when a trade of the day is starred. The wash behind follows the amount.
- *                      Today with nothing yet says "Log today".
+ *                      A day with no trade that he wrote on says so in one dim word: "No trades" when
+ *                      he wrote that he took none, else "Notes". Today with no trade says "Log today".
  *   the week           that week's money and trades
  *   a click, Enter     opens the day's page (day/DayPage.tsx)
  *   a .csv dropped     starts the import
@@ -29,21 +30,22 @@ import { addDays, monthKey, weekdayOf } from '@shared/trades/time'
 import type { DayKey, Entry } from '@shared/trades/types'
 import { IconButton, Segmented } from '../../components/ui'
 import { announce } from '../../state/actions'
+import { useNoteDays } from '../../q/notes/dayNotes'
 import { clearFilters, openDay, setCalendarTint, setLens } from '../actions'
 import { day as dayLabel, daySaid, figureText, money, month as monthLabel, rShare, scopeLabel, shortTally, tallyOf, tradesLine, tradesParts, tradesShort, type Unit } from '../format'
-import { useBookEntries, useConfig, useQueryContext, useScopeEntries, useShowRules, useToday, useUnit } from '../select'
+import { useAllEntries, useBookDays, useBookEntries, useConfig, useQueryContext, useScopeEntries, useShowRules, useToday, useUnit } from '../select'
 import { percent } from '../stats/figures'
 import { Star } from '../ui/Star'
 import { mayBeExport, takeExportDrop } from './dropFile'
 import { SummaryFigure } from './Figure'
-import { addMonths, dayOf, dayToOpen, dayValue, entriesByCell, hasStar, hiddenBy, monthOf, monthSummary, moneyStep, moveDay, planStep, startDayOf, tintCap, winShare, type CalendarDay, type CalendarWeek } from './month'
+import { addMonths, dayOf, dayToOpen, dayValue, entriesByCell, hasStar, hiddenBy, monthOf, monthSummary, moneyStep, moveDay, planStep, startDayOf, tintCap, winShare, wroteWord, type CalendarDay, type CalendarWeek } from './month'
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] as const
 
 /** What a cell is read out as: the same facts it shows, in one sentence. */
-function cellName(cell: CalendarDay, unit: Unit, starred: boolean, today: DayKey): string {
+function cellName(cell: CalendarDay, wrote: Wrote, unit: Unit, starred: boolean, today: DayKey): string {
   const parts = [dayLabel(cell.day, today)]
-  if (cell.entries.length === 0) parts.push(cell.day === today ? 'nothing yet, log today' : 'nothing logged')
+  if (cell.entries.length === 0) parts.push(wrote === null ? (cell.day === today ? 'nothing yet, log today' : 'nothing logged') : `${wrote.toLowerCase()}${logs(cell, wrote, today) ? ', log today' : ''}`)
   else {
     parts.push(daySaid(tallyOf(cell.summary, unit)))
     const figure = figureText(cell.summary, unit)
@@ -70,8 +72,15 @@ function cellWords(summary: Summary, unit: Unit): string[] {
   return share === null ? [words] : [share.replace(' trades', ''), words]
 }
 
+type Wrote = ReturnType<typeof wroteWord>
+
+/** Today asks for its trades while it has none, unless he wrote that he took none. */
+const logs = (cell: CalendarDay, wrote: Wrote, today: DayKey): boolean => cell.day === today && cell.entries.length === 0 && wrote !== 'No trades'
+
 interface CellProps {
   cell: CalendarDay
+  /** What a day with no trade says of what he wrote on it. */
+  wrote: Wrote
   unit: Unit
   wash: string | undefined
   today: DayKey
@@ -80,7 +89,7 @@ interface CellProps {
   onFocusDay: (day: DayKey) => void
 }
 
-function DayCell({ cell, unit, wash, today, focused, onPick, onFocusDay }: CellProps) {
+function DayCell({ cell, wrote, unit, wash, today, focused, onPick, onFocusDay }: CellProps) {
   const starred = hasStar(cell.entries)
   const isToday = cell.day === today
   const empty = cell.entries.length === 0
@@ -90,7 +99,7 @@ function DayCell({ cell, unit, wash, today, focused, onPick, onFocusDay }: CellP
     <div
       role="gridcell"
       tabIndex={focused ? 0 : -1}
-      aria-label={cellName(cell, unit, starred, today)}
+      aria-label={cellName(cell, wrote, unit, starred, today)}
       title={exactTitle(cell.summary, unit)}
       className={`cal-cell mday${state}`}
       data-wash={wash}
@@ -106,9 +115,18 @@ function DayCell({ cell, unit, wash, today, focused, onPick, onFocusDay }: CellP
         <Star on={starred} size={12} className="mday-star" testId="calendar-star" />
       </span>
       {empty ? (
-        isToday ? (
-          <span className="mday-log" aria-hidden="true" data-testid="calendar-log-today">
-            Log today
+        logs(cell, wrote, today) || wrote ? (
+          <span className="mday-body" aria-hidden="true">
+            {logs(cell, wrote, today) ? (
+              <span className="mday-log" data-testid="calendar-log-today">
+                Log today
+              </span>
+            ) : null}
+            {wrote ? (
+              <span className="mday-wrote" data-testid="calendar-day-wrote">
+                {wrote}
+              </span>
+            ) : null}
           </span>
         ) : null
       ) : (
@@ -223,6 +241,11 @@ export function CalendarView() {
   const zone = ctx.config.profile.timeZone
   const byCell = useMemo(() => entriesByCell(entries, zone), [entries, zone])
   const page = useMemo(() => monthOf(month, byCell, ctx), [month, byCell, ctx])
+  // A trade his accounts or filters hide, or one in the other calendar, makes the day no day without a trade.
+  const every = useAllEntries()
+  const traded = useMemo(() => new Set(entriesByCell(every, zone).keys()), [every, zone])
+  const records = useBookDays()
+  const noteDays = useNoteDays(page.weeks[0]!.days[0]!.day)
   const made = useMemo(() => monthSummary(page, ctx), [page, ctx])
   const cap = useMemo(() => capOf(byCell, ctx), [byCell, ctx])
 
@@ -341,7 +364,17 @@ export function CalendarView() {
         {page.weeks.map((week) => (
           <div key={week.week} className="month-row" role="row">
             {week.days.map((cell) => (
-              <DayCell key={cell.day} cell={cell} unit={unit} wash={washOf(cell, tintKind, cap)} today={today} focused={cell.day === focusDay} onPick={pick} onFocusDay={setFocusDay} />
+              <DayCell
+                key={cell.day}
+                cell={cell}
+                wrote={traded.has(cell.day) ? null : wroteWord(records[cell.day] ?? null, noteDays.get(cell.day))}
+                unit={unit}
+                wash={washOf(cell, tintKind, cap)}
+                today={today}
+                focused={cell.day === focusDay}
+                onPick={pick}
+                onFocusDay={setFocusDay}
+              />
             ))}
             <WeekCell week={week} unit={unit} />
           </div>

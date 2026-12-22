@@ -16,6 +16,7 @@
  *   entryAt(id, ref)                one entry, found again by its kind and time
  *   readAt(id, at, timeKnown)       one read, found again by its time
  *   entriesBetween(from, to)        the timed entries and pictures written in [from, to)
+ *   sharedSince(from)               the shared notes changed since then, for the readers of a day (dayNotes.ts)
  *   notesAroundTrade(data, config)  the entries and pictures written around one trade, placed against it (around.ts)
  *   readsBefore(at, zone)           his market reads written before `at` since the session before closed, no word of them at or after it
  *   noteName(id)                    the shared note's name, as the board shows it
@@ -27,10 +28,10 @@ import { EDIT_GRACE_MS } from '@shared/content'
 import { entriesOf, type NoteEntry } from '@shared/noteEntries'
 import { qHeading, qNotes } from '@shared/qSwitch'
 import { saysPractice } from '@shared/reading/whose'
-import { SESSION_LOG_FIELD } from '@shared/sessionLog'
+import { dayOfLog, SESSION_LOG_FIELD } from '@shared/sessionLog'
 import { notesAroundOf } from '@shared/trades/notesAround'
-import { momentOf, tradingDayAt } from '@shared/trades/time'
-import type { EntryData, JournalConfig } from '@shared/trades/types'
+import { isDayKey, momentOf, tradingDayAt } from '@shared/trades/time'
+import type { DayKey, EntryData, JournalConfig } from '@shared/trades/types'
 import type { Note } from '@shared/types'
 import { getState, useStore } from '../../state/store'
 import { aroundWindow, placed, tradeSpan, type AroundItem } from './around'
@@ -183,6 +184,26 @@ export function entriesBetween(from: number, to: number): Array<{ noteId: string
     }
   }
   return found.sort((a, b) => a.entry.at - b.entry.at)
+}
+
+/** A shared note, for the readers of a day (dayNotes.ts). */
+export interface SharedNote {
+  noteId: string
+  /** The day it is the session log of (shared/sessionLog.ts `dayOfLog`), or null: any other note. */
+  logDay: DayKey | null
+  /** Another object once the note is changed: what is worked out from the note is kept by it. */
+  held: object
+}
+
+/** The shared notes last changed at or after `from`: one changed before it holds nothing written since. */
+export function sharedSince(from: number): SharedNote[] {
+  const found: SharedNote[] = []
+  for (const [noteId, item] of sharedNotes()) {
+    if (item.note.updatedAt < from) continue
+    const log = item.note.extra[SESSION_LOG_FIELD]
+    found.push({ noteId, logDay: typeof log === 'string' && isDayKey(log) ? dayOfLog(log, item.note.createdAt) : null, held: item })
+  }
+  return found
 }
 
 /**
