@@ -9,7 +9,7 @@ import { countImages, emptyDoc, IMAGE_NODE, isContentEmpty, noteLabel, truncate 
 import { DAYS_KEY, isPageKey, pageStamp, type PageStore } from '@shared/pageStore'
 import { changedDay, dayRows, daysKey, type DayChanges, type DayKind, type DayRow } from '@shared/qDays'
 import { loadPreferences, mergePreferences, rememberSeeThrough } from '@shared/preferences'
-import { localDateKey, SESSION_LOG_FIELD, sessionLogTitle } from '@shared/sessionLog'
+import { dayOfWriting, SESSION_LOG_FIELD, sessionLogTitle } from '@shared/sessionLog'
 import { calendarNames, calendarsOf } from '@shared/trades/book'
 import { DEFAULT_TIME_ZONE } from '@shared/trades/defaults'
 import { computerZone, isTimeZone } from '@shared/trades/time'
@@ -121,16 +121,16 @@ export class Library {
   }
 
   /**
-   * Today's session log: the live note marked with the local date of `at`, created at the top
+   * Today's session log: the live note marked with the day `at` belongs to, created at the top
    * of the board on first use of the day (and again if that day's log was moved to Trash).
    */
   ensureSessionLog(at: number, locale?: string): SessionLogResult {
-    const key = localDateKey(at)
+    const key = dayOfWriting(at)
     return this.db.transaction(() => {
       const existing = this.db.findLiveByExtra(SESSION_LOG_FIELD, key)
       if (existing) return { note: existing, layout: this.db.getLayout(), created: false }
       const created = this.db.createNote(
-        { id: randomUUID(), title: sessionLogTitle(at, locale), content: emptyDoc(), tags: [], placement: { kind: 'row', index: 0 } },
+        { id: randomUUID(), title: sessionLogTitle(new Date(`${key}T12:00:00`).getTime(), locale), content: emptyDoc(), tags: [], placement: { kind: 'row', index: 0 } },
         { [SESSION_LOG_FIELD]: key }
       )
       return { ...created, created: true }

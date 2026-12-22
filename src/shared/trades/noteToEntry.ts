@@ -4,10 +4,10 @@
  * (no copies), and its day.
  */
 import { IMAGE_NODE, isValidId } from '../content'
-import { SESSION_LOG_FIELD } from '../sessionLog'
+import { dayOfLog, SESSION_LOG_FIELD } from '../sessionLog'
 import type { Note, RichNode } from '../types'
 import { DEFAULT_TIME_ZONE } from './defaults'
-import { addDays, isDayKey, journalClock, tradingDayAt, weekdayOf } from './time'
+import { isDayKey, tradingDayAt } from './time'
 import type { DayKey, Shot } from './types'
 
 export interface NoteSeed {
@@ -55,18 +55,6 @@ export function entryFromNote(note: Pick<Note, 'title' | 'plainText' | 'content'
   return {
     rawText: [title, body].filter(Boolean).join('\n'),
     shots,
-    day: isLog ? logDay(logDate, note.createdAt, zone) : tradingDayAt(note.createdAt, zone)
+    day: isLog ? dayOfLog(logDate, note.createdAt, zone) : tradingDayAt(note.createdAt, zone)
   }
-}
-
-/**
- * A session log's date as a trading day. A weekday is its own; a weekend has none (weeks run
- * Monday to Friday), so a log dated Saturday or Sunday goes where the note was made: the Friday
- * before, or Monday once Sunday's evening session has opened.
- */
-function logDay(date: DayKey, createdAt: number, zone: string): DayKey {
-  const weekday = weekdayOf(date)
-  if (weekday !== 0 && weekday !== 6) return date
-  if (journalClock(createdAt, zone).date === date) return tradingDayAt(createdAt, zone)
-  return addDays(date, weekday === 6 ? -1 : -2)
 }

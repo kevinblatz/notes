@@ -3,7 +3,7 @@
  * marked with its date (shared/sessionLog.ts); it is found in the notes' store, so it follows
  * every edit made on the board.
  *
- *   useSessionLogDays()      the dates that have a live session log (the Calendar's sign)
+ *   useSessionLogDays()      the days that have a live session log
  *   useSessionLog(day)       that day's log note, or null
  *   sessionLogOf(day)        the same without a hook
  *   sessionLogWords(day)     its bare words, for the moment its page cannot be drawn
@@ -14,15 +14,16 @@
  * the moment the switch goes off, and comes back when it goes on again.
  */
 import { qReads } from '@shared/qSwitch'
-import { SESSION_LOG_FIELD } from '@shared/sessionLog'
+import { dayOfLog, SESSION_LOG_FIELD } from '@shared/sessionLog'
+import { isDayKey } from '@shared/trades/time'
 import type { Note } from '@shared/types'
 import type { DayKey } from '@shared/trades/types'
 import { getState, useStore } from '../state/store'
 
-/** The date of a live session log q may read, else null. */
-const dateOf = (note: Note): string | null => {
+/** The day of a live session log q may read, else null. One from before a weekend's words went to a trading day has that day too. */
+const dateOf = (note: Note): DayKey | null => {
   const value = note.extra[SESSION_LOG_FIELD]
-  return note.deletedAt === null && typeof value === 'string' && qReads(note) ? value : null
+  return note.deletedAt === null && isDayKey(value) && qReads(note) ? dayOfLog(value, note.createdAt) : null
 }
 
 /** Remembered while the notes object is the same, so the Calendar does not walk every note on each render. */
@@ -38,9 +39,10 @@ export function indexSessionLogs(notes: Record<string, Note>): void {
     const day = dateOf(note)
     if (day === null) continue
     days.add(day)
-    // Two logs for one date should not happen; the newer one is the one shown.
+    // The log of the date itself, before an old weekend's; of two of the same, the newer one.
     const known = byDay.get(day)
-    if (!known || known.updatedAt < note.updatedAt) byDay.set(day, note)
+    const own = (log: Note): boolean => log.extra[SESSION_LOG_FIELD] === day
+    if (!known || (own(note) === own(known) ? known.updatedAt < note.updatedAt : own(note))) byDay.set(day, note)
   }
   lastNotes = notes
   lastDays = days

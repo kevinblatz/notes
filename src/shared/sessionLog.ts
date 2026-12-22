@@ -1,12 +1,14 @@
 /**
- * Today's session log: one ordinary note per local calendar day that quick notes and chart
+ * Today's session log: one ordinary note per day (`dayOfWriting`) that quick notes and chart
  * snapshots are added to. It is found again through the note's free-form `extra` field
  * (extra.sessionLog = "2026-11-25"); everything else about it is a normal note.
  */
 import { IMAGE_NODE, WRITTEN_AT } from './content'
+import { DEFAULT_TIME_ZONE } from './trades/defaults'
+import { addDays, computerZone, dayRollMinutes, isDayKey, journalClock, tradingDayAt, weekdayOf } from './trades/time'
 import type { RichDoc, RichNode } from './types'
 
-/** The key in Note.extra that marks a session log, holding its local date. */
+/** The key in Note.extra that marks a session log, holding its day. */
 export const SESSION_LOG_FIELD = 'sessionLog'
 /** A quick note is one line. Far more than anyone dictates into one: a paste is not cut without a word. */
 export const MAX_QUICK_NOTE_LENGTH = 200_000
@@ -17,6 +19,46 @@ const pad = (n: number): string => String(n).padStart(2, '0')
 export function localDateKey(ms: number): string {
   const d = new Date(ms)
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+const isWeekend = (day: string): boolean => weekdayOf(day) === 0 || weekdayOf(day) === 6
+
+/**
+ * The day of the calendar that something written at this moment belongs to: the date it was written
+ * on, in the evening too (after the close he writes about the day behind him). Saturday and Sunday
+ * have no square there, so what he writes then goes where a trade of that moment goes: Friday, and
+ * Monday once Sunday's evening session is open.
+ */
+export function dayOfWriting(ms: number): string {
+  const date = localDateKey(ms)
+  const zone = isWeekend(date) ? computerZone() : null
+  return zone ? tradingDayAt(ms, zone) : date
+}
+
+/**
+ * Every moment that belongs to a day (`dayOfWriting`), as [from, to): midnight to midnight, Monday
+ * from Sunday's evening open, Friday until it. Null for a Saturday or a Sunday, which have none.
+ */
+export function writingSpan(day: string): { from: number; to: number } | null {
+  if (!isDayKey(day) || isWeekend(day)) return null
+  const local = (date: string, minutes: number): number => {
+    const [year, month, of] = date.split('-').map(Number) as [number, number, number]
+    return new Date(year, month - 1, of, Math.floor(minutes / 60), minutes % 60).getTime()
+  }
+  const open = dayRollMinutes(computerZone() ?? DEFAULT_TIME_ZONE)
+  const weekday = weekdayOf(day)
+  return { from: weekday === 1 ? local(addDays(day, -1), open) : local(day, 0), to: weekday === 5 ? local(addDays(day, 2), open) : local(addDays(day, 1), 0) }
+}
+
+/**
+ * A session log's own date as such a day. A log kept before that rule can be dated a Saturday or a
+ * Sunday: it goes where the note was made, the Friday before, or Monday once Sunday's evening
+ * session was open.
+ */
+export function dayOfLog(date: string, createdAt: number, zone: string = computerZone() ?? DEFAULT_TIME_ZONE): string {
+  if (!isWeekend(date)) return date
+  if (journalClock(createdAt, zone).date === date) return tradingDayAt(createdAt, zone)
+  return addDays(date, weekdayOf(date) === 6 ? -1 : -2)
 }
 
 /** "Session log · Wed 25 Nov" (the date in the given locale's own short form). */
