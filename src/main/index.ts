@@ -34,6 +34,7 @@ import { countMissingPictures, markClosed, prepareProfile, restoreHalfDone, star
 import { TrayController } from './tray'
 import { installUpgrade } from './upgrade'
 import { lookUpWindowGeometry, windowGeometryStatus } from './windowGeometry'
+import { lockWindowSession } from './windowLock'
 import { WindowManager, type ShowMode } from './windowManager'
 
 const isTest = process.env.TRADING_NOTES_TEST === '1'
@@ -235,6 +236,7 @@ async function main(): Promise<void> {
   session.defaultSession.setSpellCheckerEnabled(false)
   if (process.platform !== 'darwin') session.defaultSession.setSpellCheckerLanguages([])
   handleAttachmentRequests(lib)
+  await lockWindowSession(join(__dirname, '../renderer'), !app.isPackaged && !!process.env.ELECTRON_RENDERER_URL)
 
   /** A desktopCapturer source as a test describes it: a known picture under a known title. */
   interface TestSource {

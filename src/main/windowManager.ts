@@ -31,6 +31,7 @@ import {
 } from '@shared/windowBounds'
 import { appUsedLast, foregroundApi, handleFromBuffer, isReturnTarget, SHELL_CLASSES, type WindowHandle } from './foreground'
 import type { Library } from './store/library'
+import { lockWindow } from './windowLock'
 
 export type ShowMode = 'focus' | 'inactive' | 'hidden'
 
@@ -204,6 +205,7 @@ export class WindowManager {
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     win.webContents.on('will-navigate', (event) => event.preventDefault())
     win.webContents.on('will-attach-webview', (event) => event.preventDefault())
+    lockWindow(win.webContents)
 
     // Once the keyboard has gone elsewhere, the window that had it before is no longer the one to go back to.
     win.on('blur', () => {

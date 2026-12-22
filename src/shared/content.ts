@@ -265,7 +265,8 @@ function sanitizeChildren(raw: unknown, depth: number, budget: { nodes: number }
       continue
     }
 
-    const spec = NODE_SPECS[child.type]
+    // Its own names only: 'constructor' or 'toString' is on every object and is no node of ours.
+    const spec = Object.hasOwn(NODE_SPECS, child.type) ? NODE_SPECS[child.type] : undefined
     if (!spec) {
       out.push(...sanitizeChildren(child.content, depth + 1, budget))
       continue

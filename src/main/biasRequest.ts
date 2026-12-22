@@ -18,6 +18,11 @@ const ACCEPT = 'application/json, application/rss+xml, application/xml;q=0.9, te
 
 let prepared: Session | null = null
 
+/** Chromium's own name with the app's and Electron's taken out, and its version as Chrome gives it. */
+export function plainBrowser(agent: string): string {
+  return agent.replace(/ (?!Mozilla|AppleWebKit|Chrome|Safari)[\w-]+\/[\d.]+(?= )/g, '').replace(/Chrome\/(\d+)[\d.]*/, 'Chrome/$1.0.0.0')
+}
+
 /**
  * The session every request here is made in. A new session starts with Chromium's own spelling
  * checker on, and on Linux and macOS that checker fetches a dictionary: it is switched off here
@@ -26,6 +31,8 @@ let prepared: Session | null = null
 export function biasSession(): Session {
   if (!prepared) {
     prepared = session.fromPartition(PARTITION)
+    // The sites see an ordinary browser, not this app's name and version: he is its only user.
+    prepared.setUserAgent(plainBrowser(prepared.getUserAgent()))
     prepared.setSpellCheckerEnabled(false)
     if (process.platform !== 'darwin') prepared.setSpellCheckerLanguages([])
   }

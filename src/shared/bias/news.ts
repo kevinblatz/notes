@@ -68,20 +68,38 @@ function decode(text: string): string {
   })
 }
 
+/*
+ * What a site sends is read on the thread that also saves his notes, so nothing here may take long,
+ * whatever arrives. Every search below moves forward only: a tag never reaches past the next "<",
+ * and a part whose end is not found is looked for once, not again from each place it could start.
+ */
+const TAG = /<[^<>]*>/g
+
+/** The words inside a feed's CDATA wrappers, the wrappers themselves taken away. */
+function unwrapped(raw: string): string {
+  let out = ''
+  let from = 0
+  for (;;) {
+    const open = raw.indexOf('<![CDATA[', from)
+    const close = open < 0 ? -1 : raw.indexOf(']]>', open + 9)
+    if (close < 0) return out + raw.slice(from)
+    out += raw.slice(from, open) + raw.slice(open + 9, close)
+    from = close + 3
+  }
+}
+
 /** Plain words from a feed's field: its CDATA wrapper, markup and character codes taken away. */
 export function clean(raw: string, max: number): string {
-  const unwrapped = raw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
   // Decoded on both sides of the markup: feeds escape their markup, and some escape it twice.
-  const words = decode(decode(unwrapped).replace(/<[^>]*>/g, ' '))
+  const words = decode(decode(unwrapped(raw)).replace(TAG, ' '))
   const flat = words.replace(/\s+/g, ' ').trim()
   return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat
 }
 
-const CDATA = /<!\[CDATA\[([\s\S]*?)\]\]>/g
 /** Parts of a page that are not its words. */
-const NOT_TEXT = /<(script|style|figure|figcaption|table|iframe|noscript|svg|form|aside|picture|video|audio)\b[\s\S]*?<\/\1>/gi
+const NOT_TEXT = ['script', 'style', 'figure', 'figcaption', 'table', 'iframe', 'noscript', 'svg', 'form', 'aside', 'picture', 'video', 'audio']
 /** Markup that ends a line. */
-const LINE_END = /<\/?(p|div|br|li|ul|ol|h[1-6]|blockquote|tr|section|article|hr)\b[^>]*>/gi
+const LINE_END = /<\/?(p|div|br|li|ul|ol|h[1-6]|blockquote|tr|section|article|hr)\b[^<>]*>/gi
 /** Lines a feed puts around the story itself. */
 const AROUND =
   /^(the post\b.*\bappeared first on\b|read (more|the full|full)\b|continue reading\b|click here\b|subscribe\b|sign up\b|follow us\b|©|copyright\b|images?( credit)?:|photos?( credit)?:|credit:|source:|advertisement\b|related( stories| articles| reading)?:|see also\b|read next\b|latest ratings for\b|view more\b|comments?$|this (essay|article|story|post) (originally|first) appeared\b|insider brief$|market news and data brought to you by\b|benzinga does not provide\b|©\s?20\d\d)/i
@@ -91,15 +109,43 @@ const MAX_PARAGRAPHS = 3
 const SHORT_LINE = 60
 const SENTENCE_END = /[.!?…"”’)]$/
 
+/** `<name ...> ... </name>` for any of the names, first to last. `after` is what may follow the name. */
+function* spans(text: string, names: readonly string[], after = '\\b'): Generator<{ start: number; end: number }> {
+  const open = new RegExp(`<(${names.join('|')})${after}`, 'gi')
+  const neverClosed = new Set<string>()
+  for (let found = open.exec(text); found; found = open.exec(text)) {
+    const name = found[1]!.toLowerCase()
+    if (neverClosed.has(name)) continue
+    const close = new RegExp(`</${name}>`, 'gi')
+    close.lastIndex = open.lastIndex
+    if (!close.exec(text)) {
+      neverClosed.add(name)
+      continue
+    }
+    open.lastIndex = close.lastIndex
+    yield { start: found.index, end: close.lastIndex }
+  }
+}
+
+function withoutParts(text: string): string {
+  let out = ''
+  let from = 0
+  for (const { start, end } of spans(text, NOT_TEXT)) {
+    out += text.slice(from, start) + ' '
+    from = end
+  }
+  return out + text.slice(from)
+}
+
 /**
  * The words of a feed's longer field as paragraphs: markup and the lines around the story taken
  * away, at most three paragraphs and about nine hundred characters, ended at a sentence where
  * there is one to end at.
  */
 export function paragraphs(raw: string, max = MAX_BODY_CHARS): string[] {
-  let text = raw.replace(CDATA, '$1')
+  let text = unwrapped(raw)
   // Twice: feeds escape their markup, and some escape it twice.
-  for (let pass = 0; pass < 2; pass++) text = decode(text).replace(NOT_TEXT, ' ').replace(LINE_END, '\n').replace(/<[^>]*>/g, ' ')
+  for (let pass = 0; pass < 2; pass++) text = withoutParts(decode(text)).replace(LINE_END, '\n').replace(TAG, ' ')
   const found: string[] = []
   let used = 0
   for (const line of text.split('\n')) {
@@ -126,27 +172,53 @@ export function paragraphs(raw: string, max = MAX_BODY_CHARS): string[] {
   return found
 }
 
-const RELATED = /<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>(?:\s|&nbsp;)*<font\b[^>]*>([\s\S]*?)<\/font>/gi
+const LINK_TAG = /<a\b[^<>]*>/gi
+const LINK_HREF = /\bhref\s*=\s*["']([^"'<>]+)["']/i
+/** The outlet stands straight after its link. */
+const OUTLET_TAG = /(?:\s|&nbsp;)*<font\b[^<>]*>/iy
 const MAX_RELATED = 6
+/** Where a Google News entry lists its coverage: about 4,500 characters, never near this. */
+const MAX_LISTED_CHARS = 20_000
 
 /** The coverage a Google News entry lists under its story: each one's title, page and outlet. */
 function relatedOf(raw: string): RelatedLink[] {
-  const html = decode(raw.replace(CDATA, '$1'))
+  const html = decode(unwrapped(raw.slice(0, MAX_LISTED_CHARS)))
   const found: RelatedLink[] = []
-  for (const match of html.matchAll(RELATED)) {
-    const link = webLink(decode(match[1] ?? ''))
-    const title = clean(match[2] ?? '', 240)
-    const outlet = clean(match[3] ?? '', 80)
+  for (const tag of html.matchAll(LINK_TAG)) {
+    const inside = tag.index + tag[0].length
+    const end = html.indexOf('</a>', inside)
+    if (end < 0) break
+    OUTLET_TAG.lastIndex = end + 4
+    const after = OUTLET_TAG.exec(html)
+    const last = after ? html.indexOf('</font>', OUTLET_TAG.lastIndex) : -1
+    if (!after || last < 0) continue
+    const link = webLink(decode(LINK_HREF.exec(tag[0])?.[1] ?? ''))
+    const title = clean(html.slice(inside, end), 240)
+    const outlet = clean(html.slice(OUTLET_TAG.lastIndex, last), 80)
     if (link !== '' && title !== '' && outlet !== '') found.push({ title, link, outlet })
     if (found.length === MAX_RELATED) break
   }
   return found
 }
 
-const field = (name: string): RegExp => new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, 'i')
+/** The first `<name>...</name>` of an entry: `exec(block)?.[1]` is what stands inside it. */
+function field(name: string): { exec: (block: string) => [string, string] | null } {
+  const open = new RegExp(`<${name}(?:\\s[^<>]*)?>`, 'i')
+  return {
+    exec: (block) => {
+      const from = open.exec(block)
+      if (!from) return null
+      const start = from.index + from[0].length
+      const close = new RegExp(`</${name}>`, 'gi')
+      close.lastIndex = start
+      const end = close.exec(block)
+      return end ? [block.slice(from.index, close.lastIndex), block.slice(start, end.index)] : null
+    }
+  }
+}
 const TITLE = field('title')
 const LINK = field('link')
-const HREF = /<link\b[^>]*\bhref\s*=\s*["']([^"']+)["']/i
+const HREF = /<link\b[^<>]*\bhref\s*=\s*["']([^"']+)["']/i
 const SUMMARY = [field('description'), field('summary')]
 /** Where a feed puts the story's longer text, when it gives any. */
 const CONTENT = [field('content:encoded'), field('content')]
@@ -166,9 +238,11 @@ function webLink(value: string): string {
 /** The items of a feed. Text that is not a feed gives none; an item with no title or no date is skipped. */
 export function parseFeed(xml: string): FeedItem[] {
   if (typeof xml !== 'string' || xml.length > MAX_FEED_CHARS) return []
-  const blocks = xml.match(/<(item|entry)[\s>][\s\S]*?<\/\1>/gi) ?? []
   const items: FeedItem[] = []
-  for (const block of blocks.slice(0, MAX_ITEMS)) {
+  let read = 0
+  for (const { start, end } of spans(xml, ['item', 'entry'], '[\\s>]')) {
+    if (read++ === MAX_ITEMS) break
+    const block = xml.slice(start, end)
     const title = clean(TITLE.exec(block)?.[1] ?? '', 240)
     let at = Number.NaN
     for (const pattern of DATES) {
