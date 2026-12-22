@@ -37,6 +37,7 @@ import { BookSwitch } from './BookSwitch'
 import { CalendarView } from './calendar/CalendarView'
 import { DayPage } from './day/DayPage'
 import { EntryPage } from './entry/EntryPage'
+import { readKeptWords } from './entry/keptWords'
 import { periodLabel, scopeLabel } from './format'
 import { endImportToast } from './import/afterImport'
 import { DownloadsLine } from './import/DownloadsLine'
@@ -431,6 +432,11 @@ export default function TradesRoot({ hidden }: { hidden: boolean }) {
     const active = document.activeElement
     if (!(active instanceof HTMLElement) || active === document.body || active.offsetParent === null) root.current?.focus({ preventScroll: true })
   }, [hidden])
+
+  // Words he was still writing when the app last ended are stored, not read yet.
+  useEffect(() => {
+    if (loaded) void readKeptWords()
+  }, [loaded])
 
   // The import's toast lasts until the page changes: the day's page it opens says what came in,
   // and its Undo must not stay over other pages beside theirs. Before paint, so it never flickers.

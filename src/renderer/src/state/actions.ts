@@ -11,6 +11,7 @@ import { api } from '../lib/api'
 import { captureBoardPositions } from '../lib/flip'
 import { newId } from '../lib/ids'
 import { picturesArrived } from '../lib/images'
+import { finishOpenFields } from '../lib/leaving'
 import { cleanMessage, type NoteSaver, type SaveState } from './saver'
 import { appNow, getState, setState, useStore, type CaretHint, type Panel, type Tab, type Toast, type UndoEntry } from './store'
 
@@ -319,10 +320,12 @@ export async function revealNote(noteId: string): Promise<void> {
 /**
  * Write whatever is pending. Used before the window hides, the app quits, or a backup runs.
  * Resolves false when the note being edited, or anything a registered flusher holds (the
- * trade journal), could not be written.
+ * trade journal), could not be written. `last`: the app is about to end, so a field he is still
+ * in (a price, a tag) is done with; before that it is his, and only looked away from.
  */
-export async function flushAll(): Promise<boolean> {
+export async function flushAll(last = false): Promise<boolean> {
   let saved = true
+  if (last) finishOpenFields()
   try {
     await picturesArrived()
     if (activeSaver) saved = await activeSaver.flush()

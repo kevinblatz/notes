@@ -125,7 +125,7 @@ export function App() {
     const unsubscribe = [
       () => document.removeEventListener('visibilitychange', onVisibility),
       // The main process asks for pending edits to be written before hiding or quitting.
-      api.on('flush-request', ({ token }) => void flushAll().then((saved) => api.flushDone(token, saved))),
+      api.on('flush-request', ({ token, last }) => void flushAll(last).then((saved) => api.flushDone(token, saved))),
       api.on('shortcut-status', (status) => setState({ shortcut: status })),
       api.on('hotkey-status', (statuses) => setState({ hotkeys: statuses })),
       // Hotkeys the window acts on: quick note, risk calculator, today's log, see-through.

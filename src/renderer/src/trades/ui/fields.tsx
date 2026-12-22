@@ -6,6 +6,7 @@
  *   Enter or leaving the field   commits: `onCommit(value)` with the parsed value, or null when
  *                                the field was emptied. Text that cannot be read is not
  *                                committed: the field keeps it, marked, with a plain hint.
+ *                                A look at the chart is not leaving it (lib/leaving.ts).
  *   Escape                       while the field holds an edit: puts back what was there and gives the
  *                                edit up (`onCancel`); the page or popover around it stays open.
  *
@@ -15,6 +16,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import { parseDecimal, parseDollars } from '@shared/risk'
 import { parseClock } from '@shared/trades/time'
 import { useEscape } from '../../lib/escape'
+import { useLeaving } from '../../lib/leaving'
 import { clock, MINUS, price } from '../format'
 
 interface FieldProps<T> {
@@ -81,6 +83,11 @@ function Field<T>({ kind, value, onCommit, onCancel, label, placeholder, autoFoc
     onCommit(parsed)
   }
 
+  const leaving = useLeaving(input, () => {
+    setFocused(false)
+    commit()
+  })
+
   const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
     if (event.nativeEvent.isComposing) return
     if (event.key === 'Enter') {
@@ -106,11 +113,11 @@ function Field<T>({ kind, value, onCommit, onCancel, label, placeholder, autoFoc
           setText(event.target.value)
           if (unread) setUnread(false)
         }}
-        onFocus={() => setFocused(true)}
-        onBlur={() => {
-          setFocused(false)
-          commit()
+        onFocus={() => {
+          setFocused(true)
+          leaving.onFocus()
         }}
+        onBlur={leaving.onBlur}
         onKeyDown={onKeyDown}
         data-testid={testId}
       />

@@ -4,6 +4,7 @@
  * plain hint and is not saved, as the journal's number fields do.
  */
 import { useEffect, useRef, useState } from 'react'
+import { useLeaving } from '../../lib/leaving'
 import { parseSize, sizeText } from './model'
 
 export function SizeField({ value, onCommit, label, testId }: { value: number | null; onCommit: (cents: number | null) => void; label: string; testId?: string }) {
@@ -36,6 +37,7 @@ export function SizeField({ value, onCommit, label, testId }: { value: number | 
     element.value = sizeText(cents)
     onCommit(cents)
   }
+  const leaving = useLeaving(input, () => input.current && commit(input.current))
 
   return (
     <span className={`setup-size${unread ? ' is-unread' : ''}`}>
@@ -53,7 +55,7 @@ export function SizeField({ value, onCommit, label, testId }: { value: number | 
         spellCheck={false}
         data-testid={testId}
         onInput={() => unread && setUnread(false)}
-        onBlur={(event) => commit(event.currentTarget)}
+        {...leaving}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || event.key !== 'Enter') return
           event.preventDefault()

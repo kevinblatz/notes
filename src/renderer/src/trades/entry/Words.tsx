@@ -2,7 +2,8 @@
  * "What I wrote" on the trade page (DAY.md 5.4): his words on this trade exactly as typed, with
  * the key ideas marked (ui/Marked with the day reader's `marksOf`).
  *
- *   a click, or Edit    makes the words a box, the caret where he clicked. Leaving the box after a
+ *   a click, or Edit    makes the words a box, the caret where he clicked. A look at the chart
+ *                       leaves the box open, the words stored (keptWords.ts). Leaving it after a
  *                       change saves the words and reads them again as ONE undo step: what he set
  *                       by hand stays, what he turned down stays turned down, values whose words
  *                       are gone go. One line then says what the reading did, with Undo.
@@ -20,18 +21,16 @@ import { MAX_PARAGRAPH } from '@shared/trades/sanitize'
 import { SpellTextArea } from '../../components/SpellInput'
 import { Popover } from '../../components/ui'
 import { useEscape } from '../../lib/escape'
-import { loadSpelling } from '../../lib/spelling'
-import { announce } from '../../state/actions'
-import { showInLog, undoEntryStep, updateEntry } from '../actions'
-import { planReading, receiptLine } from '../box/reading'
+import { leftForGood } from '../../lib/leaving'
+import { announce, registerFlusher } from '../../state/actions'
+import { showInLog, undoEntryStep } from '../actions'
 import { count, r as rText, shortTally } from '../format'
 import { bookEntries, queryContextOf, useConfig, useEntry, useUnit } from '../select'
 import { getTrades } from '../store'
 import { Marked, markKindName, type TextMark } from '../ui/Marked'
 import { Money } from '../ui/Money'
+import { EDIT_LABEL, keepWords, saveWords } from './keptWords'
 import { markStats, type MarkStats } from './tradeview'
-
-const EDIT_LABEL = 'Edit your words'
 
 /** While going through the day: what Enter and Esc do beyond saving. */
 export interface WalkWords {
@@ -39,31 +38,6 @@ export interface WalkWords {
   onNext: (wrote: boolean) => void
   /** Esc: back to the day. */
   onLeave: (wrote: boolean) => void
-}
-
-/**
- * Save edited words and read them again, as one undo step. Resolves the line that says what the
- * reading did ("Filled 2 more from your words"), or null when nothing was saved.
- */
-export async function saveWords(entryId: string, typed: string): Promise<string | null> {
-  const speller = await loadSpelling({ urgent: true }).catch(() => null)
-  let filled = 0
-  let withdrawn = 0
-  let changed = false
-  const ok = await updateEntry(
-    entryId,
-    (data) => {
-      if (data.rawText === typed) return data
-      const state = getTrades()
-      const plan = planReading({ id: entryId, data: { ...data, rawText: typed } }, state.config, Object.values(state.entries), speller)
-      filled = plan.filled.length
-      withdrawn = plan.withdrawn.length
-      changed = true
-      return plan.data
-    },
-    { undoLabel: EDIT_LABEL }
-  )
-  return ok && changed ? receiptLine(filled, withdrawn, true) : null
 }
 
 /** How far into the container's text a point of the selection is (the marks split the words into several nodes). */
@@ -107,29 +81,57 @@ export function Words({ entryId, walk }: { entryId: string; walk?: WalkWords }) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing])
 
-  /** Typed and not yet handed to the store; null once it has been (or nothing was typed). */
-  const dirty = useRef<string | null>(null)
+  /** What he has typed since the box opened; null when nothing, and once he is done with it. */
+  const typed = useRef<string | null>(null)
+  /** All of `typed` is stored already (he looked at the chart), though not read. */
+  const kept = useRef(false)
+  /** This time in the box has its undo step. */
+  const stepped = useRef(false)
   /** Words were written on this trade while this box was open (the walk counts it). */
   const wrote = useRef(false)
-  /** Write what the box holds. Resolves once it is stored and read. */
+  /** Store what the box holds; he is still in it. Resolves false when it could not be. */
+  const keep = async (): Promise<boolean> => {
+    const words = typed.current
+    if (words === null || kept.current || (!stepped.current && words === rawText)) return true
+    kept.current = true
+    if (words.trim() !== '') wrote.current = true
+    const joins = stepped.current
+    stepped.current = true
+    const stored = await keepWords(entryId, words, joins)
+    // Not stored: they are still in the box, and the next look away or Quit tries again.
+    if (!stored && typed.current === words) kept.current = false
+    return stored
+  }
+  /** He is done with the box: store what it holds and read it. */
   const save = async (say: boolean): Promise<void> => {
-    const typed = dirty.current
-    dirty.current = null
-    if (typed === null || !data || typed === data.rawText) return
-    if (typed.trim() !== '') wrote.current = true
-    const said = await saveWords(entryId, typed)
-    if (said && say) {
-      setLine(said)
-      announce(said)
+    const words = typed.current
+    const joins = stepped.current
+    typed.current = null
+    kept.current = stepped.current = false
+    if (words === null || (!joins && words === rawText)) return
+    if (words.trim() !== '') wrote.current = true
+    const { stored, line } = await saveWords(entryId, words, joins)
+    if (!stored && !walk && typed.current === null) {
+      // Back in the box with his words, not shut on what is stored.
+      typed.current = words
+      setText(words)
+      setEditing(true)
+    }
+    if (line && say) {
+      setLine(line)
+      announce(line)
     }
   }
+  const latestKeep = useRef(keep)
+  latestKeep.current = keep
   // The page replaced under the box (Alt+→, the next trade): what was typed is still saved.
   useEffect(
     () => () => {
-      if (dirty.current !== null) void saveWords(entryId, dirty.current)
+      if (typed.current !== null) void saveWords(entryId, typed.current, stepped.current)
     },
     [entryId]
   )
+  useEffect(() => registerFlusher(() => latestKeep.current()), [])
   const finish = (): void => {
     if (!walk) setEditing(false)
     void save(!walk)
@@ -168,7 +170,7 @@ export function Words({ entryId, walk }: { entryId: string; walk?: WalkWords }) 
 
   const edit = (at: number | null): void => {
     caret.current = at
-    dirty.current = null
+    typed.current = null
     setText(data.rawText)
     setLine(null)
     setEditing(true)
@@ -185,10 +187,16 @@ export function Words({ entryId, walk }: { entryId: string; walk?: WalkWords }) 
       aria-label="Your words on this trade"
       data-testid="entry-words-input"
       onChange={(event) => {
-        dirty.current = event.target.value
+        typed.current = event.target.value
+        kept.current = false
         setText(event.target.value)
       }}
-      onBlur={finish}
+      onBlur={(event) => {
+        // He looks at the chart mid-sentence: the words are stored, the box stays open, and the
+        // keyboard is still in it when he comes back.
+        if (leftForGood(event)) finish()
+        else void keep()
+      }}
       onKeyDown={
         walk
           ? (event) => {

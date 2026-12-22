@@ -8,6 +8,7 @@
  *   save     write them (resolves false when the write failed: the field then keeps what he typed)
  */
 import { useEffect, useRef, type RefObject } from 'react'
+import { registerFlusher } from '../../state/actions'
 
 export function useSavedField(stored: string, save: (text: string) => Promise<boolean>): { ref: RefObject<HTMLTextAreaElement | null>; defaultValue: string; onBlur: () => void } {
   const ref = useRef<HTMLTextAreaElement>(null)
@@ -26,6 +27,16 @@ export function useSavedField(stored: string, save: (text: string) => Promise<bo
       if (!ok) base.current = latest.current.stored
     })
   }
+
+  useEffect(() => registerFlusher(async () => {
+    const field = ref.current
+    if (!field || field.value === base.current) return true
+    const text = field.value
+    base.current = text
+    const ok = await latest.current.save(text)
+    if (!ok) base.current = latest.current.stored
+    return ok
+  }), [])
 
   // The stored words changed elsewhere: show them, unless he is in the middle of typing here.
   useEffect(() => {

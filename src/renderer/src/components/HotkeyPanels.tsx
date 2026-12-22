@@ -119,6 +119,7 @@ function Layer({ children, onOutside, label }: { children: React.ReactNode; onOu
     <div
       className="capture-layer"
       data-overlay
+      data-strip
       onMouseDown={(event) => {
         if (event.target !== event.currentTarget) return
         event.preventDefault()

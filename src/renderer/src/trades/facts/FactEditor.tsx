@@ -14,6 +14,7 @@ import { setByHand, type HandField, type HandValues } from '@shared/trades/reade
 import { TIMEFRAMES, type EntryData, type JournalConfig, type ListItem, type Phase, type ScalarField, type Timeframe } from '@shared/trades/types'
 import { MenuList, Popover, type MenuEntry } from '../../components/ui'
 import { useEscape } from '../../lib/escape'
+import { useLeaving } from '../../lib/leaving'
 import { openSetup, saveConfig, updateEntry } from '../actions'
 import { distance, points, r as rText } from '../format'
 import { allEntries, todayOf, useConfig, useEntry } from '../select'
@@ -401,9 +402,12 @@ function TypedField({ shown, label, parse, onCommit }: { shown: string; label: s
     if (value === null) setUnread(true)
     else onCommit(value)
   }
+  const field = useRef<HTMLInputElement>(null)
+  const leaving = useLeaving(field, commit)
   return (
     <span className={`trade-field${unread ? ' is-unread' : ''}`}>
       <input
+        ref={field}
         type="text"
         data-autofocus
         autoComplete="off"
@@ -417,7 +421,7 @@ function TypedField({ shown, label, parse, onCommit }: { shown: string; label: s
           setText(event.target.value)
           if (unread) setUnread(false)
         }}
-        onBlur={commit}
+        {...leaving}
         onKeyDown={(event) => {
           if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
           event.preventDefault()

@@ -16,6 +16,7 @@ import type { RichDoc, RichNode } from '@shared/types'
 import { api } from '../../lib/api'
 import { overlayDepth, useEscape } from '../../lib/escape'
 import { ACCEPT_ATTRIBUTE, hasFiles, imageFilesFrom } from '../../lib/images'
+import { useLeaving } from '../../lib/leaving'
 import { sanitizePastedHtml } from '../../lib/pasteSanitizer'
 import { getSpeller, loadSpelling, useSpeller } from '../../lib/spelling'
 import { SeenBefore } from '../../q/notes/SeenBefore'
@@ -86,6 +87,11 @@ function TagRow({ tags, onChange, onSubmit }: { tags: string[]; onChange: (next:
     if (next.length !== tags.length) onChange(next)
     setValue('')
   }
+  const field = useRef<HTMLInputElement>(null)
+  const leaving = useLeaving(field, () => {
+    if (value.trim()) add(value)
+    setAdding(false)
+  })
   return (
     <div className="tag-row" aria-label="Tags">
       {tags.map((tag) => (
@@ -99,6 +105,7 @@ function TagRow({ tags, onChange, onSubmit }: { tags: string[]; onChange: (next:
       {adding ? (
         <span className="tag-adder">
           <SpellInput
+            ref={field}
             fieldClassName="tag-input-field"
             fixAsYouType={false}
             autoFocus
@@ -119,10 +126,7 @@ function TagRow({ tags, onChange, onSubmit }: { tags: string[]; onChange: (next:
               } else if (value.trim()) add(value)
               else setAdding(false)
             }}
-            onBlur={() => {
-              if (value.trim()) add(value)
-              setAdding(false)
-            }}
+            {...leaving}
           />
           {suggestions.map((tag) => (
             <button key={tag} type="button" className="tag-suggestion" onMouseDown={(event) => event.preventDefault()} onClick={() => add(tag)}>
