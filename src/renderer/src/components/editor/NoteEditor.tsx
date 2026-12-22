@@ -34,7 +34,7 @@ import { MenuList, Popover } from '../ui'
 import { autocorrectExtension } from './autocorrect'
 import { openDrawing, useDrawingSession } from './drawingSession'
 import { bringBack, versionEntries } from './earlierVersions'
-import { appendLogEntries, buildExtensions, hintAt, openable, positionFromHint, syncSelectionFromPage } from './extensions'
+import { appendLogEntries, buildExtensions, hintAt, openable, positionFromHint, removeImageNode, syncSelectionFromPage } from './extensions'
 import { FormatBar, SelectionBubble } from './FormatBar'
 import { useKeyboardHome } from './keyboardHome'
 import { pasteImageFiles } from './pasteImages'
@@ -384,6 +384,7 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
       noteId: view.noteId,
       openedAt: initial?.revision ?? 0,
       appendBlocks: (blocks) => appendLogEntries(editor, blocks),
+      removePicture: (attachmentId) => removeImageNode(editor, attachmentId),
       captureSelection: () => syncSelectionFromPage(editor),
       restoreFocus: () => {
         if (!editor.isDestroyed) editor.view.focus()

@@ -204,6 +204,8 @@ export interface WindowStatus {
   alwaysOnTop: boolean
   focused: boolean
   maximized: boolean
+  /** On the screen: neither hidden nor minimized. */
+  shown: boolean
 }
 
 export interface SessionInfo {
@@ -442,7 +444,7 @@ export type HotkeyEvent =
   | { action: 'seeThrough'; opacity: number }
 
 export type SnapshotEvent =
-  | { ok: true; at: number; attachment: AttachmentMeta; width: number; height: number; caption: string; windowShown: boolean }
+  | { ok: true; at: number; attachment: AttachmentMeta; width: number; height: number; caption: string; windowShown: boolean; /** No chart was in sight: the picture is of the whole screen. */ wholeScreen: boolean }
   | { ok: false; at: number; message: string; windowShown: boolean }
 
 export interface SessionLogResult {

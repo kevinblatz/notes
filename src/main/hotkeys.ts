@@ -223,8 +223,9 @@ export class HotkeyController {
       this.record.snapshots++
       this.record.lastCapture = { from: result.from, title: result.title }
       this.record.lastCrop = result.crop
-      onSnapshotState(`Last chart snapshot ${clockTime(at)}`)
-      this.tellSnapshot({ ok: true, at, attachment, width: encoded.width, height: encoded.height, caption: snapshotCaption(at, result.title), windowShown })
+      const wholeScreen = result.from === 'display'
+      onSnapshotState(wholeScreen ? `Last snapshot ${clockTime(at)}: the whole screen, no chart` : `Last chart snapshot ${clockTime(at)}`)
+      this.tellSnapshot({ ok: true, at, attachment, width: encoded.width, height: encoded.height, caption: snapshotCaption(at, wholeScreen ? null : result.title), windowShown, wholeScreen })
     } catch (error) {
       failed(`The snapshot could not be stored: ${plainError(error)}`)
     }

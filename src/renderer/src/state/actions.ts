@@ -35,6 +35,8 @@ export interface EditorHandle {
   openedAt: number
   /** Add log entries at the end (before empty lines left there), without moving the caret. */
   appendBlocks(blocks: RichNode[]): void
+  /** Take a picture out of the note again, wherever it is in it by now. */
+  removePicture(attachmentId: string): void
   /**
    * Take the caret from the page into the editor's own state before the keyboard leaves. The
    * browser moves the caret for arrow keys and the editor reads it a moment later; the hotkey

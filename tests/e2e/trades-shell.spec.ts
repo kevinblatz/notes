@@ -544,6 +544,55 @@ test('pictures: a pasted picture goes onto the trade page showing, or into the q
   await expect(logRows(page)).toHaveCount(4)
 })
 
+test('a snapshot with no chart in sight: he is told it is the whole screen, once he can see it, and Undo takes it out of the log and off the trade', async () => {
+  const { app, page } = await start()
+  await setNow(app, FRIDAY_MORNING)
+  const [id] = await seedJournal(app, [wordsEntry('still open, no result')])
+  await openTrades(page)
+  await app.evaluate(({ screen }, png) => {
+    const { testHooks } = (globalThis as unknown as { __tnTest: Handle }).__tnTest
+    testHooks.desktopSources = [
+      { id: 'window:7:0', name: 'Inbox - Mail', png },
+      { id: 'screen:1:0', name: 'Entire screen', display_id: String(screen.getPrimaryDisplay().id), png }
+    ]
+  }, makePng(1920, 1080, [90, 90, 160]).toString('base64'))
+  const shots = async (): Promise<number> => (await storedLog(app)).find((entry) => entry.id === id)!.data.shots.length
+  const inLog = async (): Promise<number> => JSON.stringify((await storedNotes(app)).find((note) => note.title?.startsWith('Session log'))?.content ?? '').split('"type":"noteImage"').length - 1
+  const told = page.locator('.toast').filter({ hasText: 'No TradingView window in sight, so the whole screen went into today’s log' })
+
+  // On a trade's page: in the log and on the trade, and off both again.
+  await logRows(page).filter({ hasText: 'still open' }).click()
+  await press(app, 'snapshot')
+  await expect(told).toContainText('today’s log and this entry')
+  await expect.poll(shots).toBe(1)
+  await expect.poll(inLog).toBe(1)
+  await told.getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(shots).toBe(0)
+  await expect.poll(inLog).toBe(0)
+
+  // The log open in front of him, words in it: only the picture goes.
+  await page.keyboard.press('Control+1')
+  await page.locator('[data-note-id]', { hasText: 'Session log' }).click()
+  await editorBody(page).click()
+  await page.keyboard.type('waiting for the sweep')
+  await press(app, 'snapshot')
+  await expect(editorBody(page).locator('.image-node')).toHaveCount(1)
+  await told.getByRole('button', { name: 'Undo' }).click()
+  await expect(editorBody(page).locator('.image-node')).toHaveCount(0)
+  await expect(editorBody(page)).toContainText('waiting for the sweep')
+  await expect.poll(inLog).toBe(0)
+
+  // Taken while the notes are hidden: he hears of it when he shows them, not to an empty room.
+  await app.evaluate(() => (globalThis as unknown as { __tnTest: { windows: { hide: () => void } } }).__tnTest.windows.hide())
+  await press(app, 'snapshot')
+  await expect.poll(inLog).toBe(1)
+  await expect(told).toHaveCount(0)
+  await app.evaluate(() => (globalThis as unknown as { __tnTest: { windows: { show: (focus: boolean) => void } } }).__tnTest.windows.show(true))
+  await expect(told).toBeVisible()
+  await told.getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(inLog).toBe(0)
+})
+
 test('a picture pasted on the day page lands on that day (before the open while it has no trades, else the day’s chart); with no day or trade showing it is not hidden anywhere', async () => {
   const { app, page } = await start()
   await setNow(app, FRIDAY_MORNING)

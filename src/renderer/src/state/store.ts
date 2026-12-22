@@ -148,7 +148,7 @@ export const useStore = create<AppState>(() => ({
   prefs: DEFAULT_PREFERENCES,
   shortcut: { accelerator: DEFAULT_PREFERENCES.shortcut, enabled: true, registered: true, error: null },
   hotkeys: defaultStatuses(),
-  windowStatus: { dock: 'right', alwaysOnTop: true, focused: true, maximized: false },
+  windowStatus: { dock: 'right', alwaysOnTop: true, focused: true, maximized: false, shown: true },
   app: null,
   tab: 'notes',
   qRequest: null,

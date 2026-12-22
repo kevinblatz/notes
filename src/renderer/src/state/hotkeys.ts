@@ -14,8 +14,8 @@ import { overlayDepth } from '../lib/escape'
 import { announce, currentEditor, flashOpacityReadout, journal, journalIfLoaded, switchTab, toast } from './actions'
 import { cleanMessage } from './saver'
 import { draft, flushDrafts, keepDraft } from './drafts'
-import { addLineOnce, appendToSessionLog, openSessionLog } from './sessionLog'
-import { appNow, getState, setState } from './store'
+import { addLineOnce, appendToSessionLog, openSessionLog, takeOutOfSessionLog } from './sessionLog'
+import { appNow, getState, setState, useStore } from './store'
 
 /** Where the keyboard was inside the window when a typing hotkey opened its panel. */
 let returnFocusTo: Element | null = null
@@ -235,18 +235,39 @@ export async function copyContractsAndClose(contracts: number): Promise<void> {
 /** A chart snapshot was captured and stored by the main process: add it to today's log. */
 export async function handleSnapshot(event: SnapshotEvent): Promise<void> {
   if (!event.ok) {
-    toast(`Chart snapshot failed. ${event.message}`, { kind: 'error', duration: 9000 })
+    onceSeen(() => toast(`Chart snapshot failed. ${event.message}`, { kind: 'error', duration: 9000 }))
     return
   }
   try {
     await appendToSessionLog(event.at, [logImage({ attachmentId: event.attachment.id, caption: event.caption, width: event.width, height: event.height }, event.at)])
     // The entry he is working on (its page, or the box) gets the picture too.
     const onEntry = journalIfLoaded()?.attachSnapshot({ attachmentId: event.attachment.id, width: event.width, height: event.height, caption: event.caption }) === true
+    if (event.wholeScreen) {
+      // It is not the chart, and may show what he would not keep.
+      const undo = (): void => {
+        journalIfLoaded()?.detachSnapshot(event.attachment.id)
+        void takeOutOfSessionLog(event.at, event.attachment.id).catch((error: unknown) => toast(`The picture could not be taken out. ${cleanMessage(error)}`, { kind: 'error', duration: 9000 }))
+      }
+      const said = `No TradingView window in sight, so the whole screen went into today’s log${onEntry ? ' and this entry' : ''}`
+      onceSeen(() => toast(said, { duration: 15_000, action: { label: 'Undo', run: undo } }))
+      announce(said)
+      return
+    }
     if (event.windowShown) toast(onEntry ? 'Chart snapshot added to today’s log and to this entry' : 'Chart snapshot added to today’s log', { duration: 4000, action: { label: 'Open', run: () => void openSessionLog(appNow()) } })
     announce(onEntry ? 'Chart snapshot added to today’s session log and to this entry.' : 'Chart snapshot added to today’s session log.')
   } catch (error) {
     toast(`The chart snapshot could not be added to today’s log. ${cleanMessage(error)}`, { kind: 'error', duration: 9000 })
   }
+}
+
+/** Said now, or as he shows the notes: something he has to know must not come and go while they are hidden. */
+function onceSeen(say: () => void): void {
+  if (getState().windowStatus.shown) return say()
+  const off = useStore.subscribe(({ windowStatus }) => {
+    if (!windowStatus.shown) return
+    off()
+    say()
+  })
 }
 
 /** A candle closed: a soft chime (unless switched off) and a pulse of the chip. */

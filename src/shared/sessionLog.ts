@@ -155,6 +155,12 @@ export function logInsertIndex(doc: RichDoc): number {
   return index
 }
 
+/** The log without a picture that went into it by mistake. */
+export function withoutLogImage(doc: RichDoc, attachmentId: string): RichDoc {
+  const content = (doc.content ?? []).filter((block) => block.type !== IMAGE_NODE || block.attrs?.attachmentId !== attachmentId)
+  return { type: 'doc', content: content.length > 0 ? content : [{ type: 'paragraph' }] }
+}
+
 /**
  * Add entries to a session log that is not open in the editor. Trailing empty paragraphs are
  * dropped first; a picture at the very end is followed by an empty line to write on, as a

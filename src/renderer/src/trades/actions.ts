@@ -51,6 +51,7 @@
  *   registerPictureSink(sink)        a view that takes pasted, dropped and snapshot pictures itself while it
  *                                    shows (the day's chart): the newest sink is asked first.
  *   attachSnapshot(meta)             the app's own chart snapshot, when the hotkey's box or an entry page is open.
+ *   detachSnapshot(attachmentId)     that picture off again: it was not the chart (the toast's Undo).
  *   exportCsv(entries, { both })     the entries given (each as its calendar sees it), in that order, through the save dialog.
  *   caretToBox()                     Ctrl+N in Trades: today's page, which is where a day is written (DAY.md 2.5).
  *   focusBox()                       always false: the list holds no box any more, so the global hotkey opens its own.
@@ -1700,6 +1701,17 @@ export function attachSnapshot(meta: ShotMeta): boolean {
   const receipt = boxReceipts.overlay
   void attach([meta], receipt !== null && entryById(receipt) ? { entryId: receipt } : 'draft')
   return true
+}
+
+/** A snapshot that was not the chart comes off again, wherever `attachSnapshot` put it. */
+export function detachSnapshot(attachmentId: string): void {
+  const without = (data: EntryData): EntryData =>
+    data.shots.some((shot) => shot.attachmentId === attachmentId) ? { ...data, shots: data.shots.filter((shot) => shot.attachmentId !== attachmentId) } : data
+  const { overlay } = heldSnapshots
+  overlay.splice(0, overlay.length, ...overlay.filter((held) => held.attachmentId !== attachmentId))
+  const { entries, days } = getTrades()
+  for (const entry of [...Object.values(entries), ...Object.values(days)]) if (without(entry.data) !== entry.data) void updateEntry(entry.id, without, { hold: true })
+  void changeDraft(without)
 }
 
 // ---------------------------------------------------------------- export

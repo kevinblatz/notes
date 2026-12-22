@@ -401,6 +401,14 @@ export function appendLogEntries(editor: Editor, blocks: RichNode[]): void {
   endUndoStep(editor)
 }
 
+/** Take the picture showing `attachmentId` out of the note, as an undo step of its own. */
+export function removeImageNode(editor: Editor, attachmentId: string): void {
+  const found = editor.isDestroyed ? null : findImage(editor, attachmentId, undefined)
+  if (!found) return
+  editor.view.dispatch(closeHistory(editor.state.tr.delete(found.pos, found.pos + found.node.nodeSize)))
+  endUndoStep(editor)
+}
+
 /**
  * Bring the editor's selection in line with the caret the page shows. The browser moves the
  * caret for arrow keys itself and the editor reads it on the next selection event; called just

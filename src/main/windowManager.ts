@@ -679,7 +679,8 @@ export class WindowManager {
       dock: this.dock,
       alwaysOnTop: win ? win.isAlwaysOnTop() : this.options.getPreferences().alwaysOnTop,
       focused: win ? win.isFocused() : false,
-      maximized: win ? win.isMaximized() : false
+      maximized: win ? win.isMaximized() : false,
+      shown: this.isShown()
     }
   }
 
