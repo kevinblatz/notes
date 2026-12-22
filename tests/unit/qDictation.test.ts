@@ -124,7 +124,8 @@ describe('offline dictation', () => {
       await expect(transcribeLocal(wav())).rejects.toThrow(/clear speech/)
     }
     simulate('', { message: 'private stderr', code: -1073741515 })
-    await expect(transcribeLocal(wav())).rejects.toThrow(/Microsoft Visual C\+\+/)
+    // The runtime comes with the app, so a missing file means a damaged installation, not a download at Microsoft's.
+    await expect(transcribeLocal(wav())).rejects.toThrow(/Install Trading Notes again/)
     simulate('partial', { message: 'private stderr', killed: true })
     await expect(transcribeLocal(wav())).rejects.toThrow(/too long/)
     const stdin = simulate('partial')

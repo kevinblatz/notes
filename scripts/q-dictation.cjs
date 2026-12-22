@@ -8,6 +8,7 @@ const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { pipeline } = require('node:stream/promises')
 const yauzl = require('yauzl')
+const { CPP_RUNTIME, compareVersions, findRuntime, linkerOf, missingIn } = require('./windows-programs.cjs')
 
 const out = join(__dirname, '..', 'resources', 'q-dictation')
 const cli = {
@@ -21,7 +22,11 @@ const model = {
   sha256: 'bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30'
 }
 
-const notices = `whisper.cpp v1.9.2 and ggml, Windows x64 CPU build
+const notices = `${CPP_RUNTIME.join(', ')}
+Microsoft Visual C++ runtime, (c) Microsoft Corporation. Unchanged files that Microsoft's Visual
+Studio license allows to be passed on with a program built with them.
+
+whisper.cpp v1.9.2 and ggml, Windows x64 CPU build
 Copyright (c) 2023-2026 The ggml authors
 ${cli.url}
 SHA-256 ${cli.sha256}
@@ -32,7 +37,7 @@ https://github.com/openai/whisper
 ${model.url}
 SHA-256 ${model.sha256}
 
-The following MIT License applies to both components.
+The following MIT License applies to whisper.cpp with ggml and to the Whisper weights.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -76,6 +81,27 @@ async function download(dir, asset) {
   return file
 }
 
+// The engine is built against Microsoft's C++ runtime, and Windows does not bring it: on a PC
+// without it, dictation did not start at all. Its four files go beside the engine, from the
+// Visual Studio of the machine that builds.
+async function addRuntime(dir) {
+  const runtime = findRuntime()
+  if (!runtime) {
+    const why = 'No Visual Studio with the C++ runtime (VC\\Redist) was found on this machine.'
+    if (process.env.CI) throw new Error(why)
+    console.warn(why, 'Dictation works on this PC only if the runtime is installed on it.')
+    return
+  }
+  const engine = linkerOf(await readFile(join(dir, 'whisper.dll')))
+  if (compareVersions(runtime.version, engine) < 0) {
+    throw new Error(`The C++ runtime on this machine (${runtime.version.join('.')}) is older than the one the engine was built with (${engine.join('.')}).`)
+  }
+  for (const [name, path] of runtime.files) await copyFile(path, join(dir, name))
+  const missing = missingIn(dir)
+  if (missing.length) throw new Error('Dictation would not start on every PC:\n- ' + missing.join('\n- '))
+  console.info('C++ runtime', runtime.version.join('.'), 'goes with the engine')
+}
+
 // Exercise the real DLLs, model and binary pipes during a native Windows CI
 // build. This public upstream fixture stays in temporary storage.
 async function checkWindows(dir, tmp) {
@@ -117,13 +143,14 @@ async function stage() {
       required.delete(name)
     }
     if (required.size) throw new Error('Missing Whisper binaries: ' + [...required].join(', '))
+    await addRuntime(stageDir)
     await writeFile(join(stageDir, 'THIRD-PARTY-NOTICES.txt'), notices)
     if (process.platform === 'win32' && process.env.CI) await checkWindows(stageDir, tmp)
     await mkdir(out, { recursive: true })
     const assets = await readdir(stageDir)
     // ggml loads CPU plugins by filename. Do not ship old or unknown DLLs.
     for (const existing of await readdir(out, { withFileTypes: true })) {
-      if (!existing.isFile() || !assets.includes(existing.name)) {
+      if (!existing.isFile() || !(assets.includes(existing.name) || CPP_RUNTIME.includes(existing.name))) {
         throw new Error('Unexpected file in q-dictation: ' + existing.name)
       }
     }

@@ -153,7 +153,7 @@ A good first comparison is [the failure to hold above a high](https://innercircl
 
 ![One switch reads answers aloud, in a voice this PC has](q/voices.png)
 
-**Local dictation** uses the bundled English Whisper model on the CPU. It needs no API key, network or Ollama. Q processes microphone audio in memory on your PC without saving a recording or falling back to cloud transcription. Text can persist in Q chat and the journal. If the mic is unavailable, check Windows microphone access for desktop apps. If Q reports a missing runtime, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe) and restart Trading Notes. **Win + H** uses Windows dictation and its own privacy settings.
+**Local dictation** uses the bundled English Whisper model on the CPU. It needs no API key, network or Ollama. Q processes microphone audio in memory on your PC without saving a recording or falling back to cloud transcription. Text can persist in Q chat and the journal. If the mic is unavailable, check Windows microphone access for desktop apps. It brings everything it needs. If Q says a part of the dictation is missing, install Trading Notes again; your notes stay. **Win + H** uses Windows dictation and its own privacy settings.
 
 **Read answers aloud** is off until you turn it on under **Voices**. Below it you pick one of the voices Windows has on this PC, the natural ones first, and try it with **Play**. If yours is gone, another one of this PC reads. George, an original British voice, is in the list while a [local Kokoro service](../src/renderer/src/q/voice/samples/README.md) answers on this PC.
 
@@ -201,7 +201,7 @@ The Trades library retains journal entries and attached trade photos. Everything
 
 Use Windows x64 with Node.js 22 or newer, Go 1.23 or newer and `curl.exe`. From the repository root, run `npm ci`, then `npm run prebuild` once before `npm run dev` for local dictation. Windows `npm run build` also runs prebuild automatically.
 
-[`q-prepare.cjs`](../scripts/q-prepare.cjs) tests and builds the Go setup helper. [`q-dictation.cjs`](../scripts/q-dictation.cjs) verifies SHA-256 hashes for the whisper.cpp 1.9.2 Windows CPU binaries and the roughly 190 MB `ggml-small.en-q5_1.bin` model. Keep generated files under `resources/q-local` and `resources/q-dictation` out of source control.
+[`q-prepare.cjs`](../scripts/q-prepare.cjs) tests and builds the Go setup helper. [`q-dictation.cjs`](../scripts/q-dictation.cjs) verifies SHA-256 hashes for the whisper.cpp 1.9.2 Windows CPU binaries and the roughly 190 MB `ggml-small.en-q5_1.bin` model, and puts Microsoft's C++ runtime beside them from the Visual Studio of the machine that builds (without one, dictation needs that runtime installed on the PC). Keep generated files under `resources/q-local` and `resources/q-dictation` out of source control.
 
 In `tools/q-local`, run `go test ./...` for helper tests or `go run . --check` on Windows for a hardware recommendation without installing software or changing provider settings. The regular setup helper targets the packaged app’s profile. Development uses a separate profile.
 

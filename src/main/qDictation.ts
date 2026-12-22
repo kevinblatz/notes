@@ -110,7 +110,8 @@ export async function transcribeLocal(bytes: ArrayBuffer): Promise<string> {
       (err, stdout) => {
         if (err) {
           if (typeof err.code === 'number' && (err.code >>> 0) === 0xc0000135)
-            return reject(new DictationError('Install the Microsoft Visual C++ x64 Redistributable, then restart Trading Notes.'))
+            // A file the engine needs is gone. The app brings all of them (scripts/q-dictation.cjs).
+            return reject(new DictationError('A part of the dictation is missing. Install Trading Notes again to put it back; your notes stay.'))
           return reject(new DictationError(err.killed
             ? 'Dictation took too long. Try a shorter recording.'
             : 'Local dictation could not start. Check your installation and try again.'))
