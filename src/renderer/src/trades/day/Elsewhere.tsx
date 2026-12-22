@@ -1,6 +1,6 @@
 /**
  * In place of an empty prompt of the day page: what it asks for is on this date's page in the other
- * calendar already (DAY.md 5.1), so he is not asked for it twice. One dim line that opens that page;
+ * calendar already (DAY.md 5.3), so he is not asked for it twice. One dim line that opens that page;
  * Back returns here.
  */
 import { BOOK_NAME } from '@shared/trades/book'

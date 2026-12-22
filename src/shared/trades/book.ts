@@ -1,5 +1,5 @@
 /**
- * Eval | Funded: the journal's two calendars (DAY.md 5.1).
+ * Eval | Funded: the journal's two calendars (DAY.md 5.12).
  *
  * How it is stored. A Funded entry carries `book: 'funded'`; nothing else carries the key, so
  * everything from before the calendars is Eval exactly as stored. A trade from a file is ONE trade

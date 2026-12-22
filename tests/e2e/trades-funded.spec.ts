@@ -17,7 +17,7 @@ import { entriesIn } from '@shared/trades/book'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import type { Account, Book, EntryData } from '@shared/trades/types'
 import { expect, test } from './fixtures'
-import { setAutocorrect } from './helpers'
+import { copyImageToClipboard, makePng, setAutocorrect } from './helpers'
 import { launch, removeDataDir, type Launched } from './launch'
 import { accountOf, blankEntry, dayRecord, fromFile, legOf, openCalendar, seedJournal, storedConfig, storedLog, trades, viewTab, type JournalHandle } from './trades-helpers'
 
@@ -404,7 +404,7 @@ test('More › Export CSV of a day in both calendars: one row for each account, 
 
 test('what one page of a date holds is not asked for on the other: one dim line opens it, and Back returns', async () => {
   const words = 'Slept badly, took only what I had marked.'
-  const { page } = await start({
+  const { app, page } = await start({
     accounts: [...EVALS, FUNDED],
     entries: [dayRecord(WEDNESDAY, { loggedAt: AFTERNOON - 1000, rawText: words, dayNotes: { morning: 'Long above the overnight high, or nothing.', writeUps: [] } })]
   })
@@ -412,6 +412,10 @@ test('what one page of a date holds is not asked for on the other: one dim line 
   await importIt(page)
   await expect(dayPage(page).getByTestId('day-plan')).toHaveValue('Long above the overnight high, or nothing.')
   await expect(dayPage(page).locator('.dp-elsewhere')).toHaveCount(0)
+  await copyImageToClipboard(app, makePng(640, 360, [120, 90, 40]))
+  await dayPage(page).getByTestId('day-chart-choose').focus()
+  await page.keyboard.press('Control+V')
+  await expect(dayPage(page).getByTestId('day-chart-picture')).toHaveCount(1)
 
   // Funded's page of the date: no plan to type again, no story to tell again, and the keyboard is not put in the box.
   await flip(page, 'funded')
@@ -429,6 +433,15 @@ test('what one page of a date holds is not asked for on the other: one dim line 
   await page.getByTestId('page-back').click()
   await inCalendar(page, 'funded')
   await expect(dayPage(page).getByTestId('day-book')).toHaveText('Funded')
+
+  // Nor the day's chart, which has every trade of the date drawn on it there.
+  await expect(dayPage(page).getByTestId('day-chart-invite')).toHaveCount(0)
+  await expect(dayPage(page).getByTestId('day-chart-elsewhere')).toHaveText('The day’s chart is in Eval')
+  await dayPage(page).getByTestId('day-chart-elsewhere').click()
+  await inCalendar(page, 'eval')
+  await expect(dayPage(page).getByTestId('day-chart-picture')).toHaveCount(1)
+  await page.getByTestId('page-back').click()
+  await inCalendar(page, 'funded')
 
   // He can still say more there: it is this page's, and its line about it goes.
   await dayPage(page).getByTestId('day-box').click()
