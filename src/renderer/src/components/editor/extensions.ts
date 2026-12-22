@@ -2,18 +2,18 @@
  * Editor configuration. Built entirely from Tiptap's free, open-source extensions plus one
  * small custom node for managed images.
  */
-import { Extension, mergeAttributes, Node, type Editor } from '@tiptap/core'
+import { Extension, getSchema, mergeAttributes, Node, type Editor } from '@tiptap/core'
 import { Highlight } from '@tiptap/extension-highlight'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
 import { Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-style'
 import { Placeholder } from '@tiptap/extensions'
 import { closeHistory } from '@tiptap/pm/history'
-import type { Node as PMNode } from '@tiptap/pm/model'
+import type { Node as PMNode, Schema } from '@tiptap/pm/model'
 import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { ReactNodeViewRenderer } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { IMAGE_NODE, isValidId, safeLinkHref } from '@shared/content'
-import type { RichNode } from '@shared/types'
+import type { RichDoc, RichNode } from '@shared/types'
 import { drawingScaleAttr } from '@shared/drawing'
 import { importImageFile } from '../../lib/images'
 import type { CaretHint } from '../../state/store'
@@ -151,6 +151,33 @@ const KeepPictures = Extension.create({
     ]
   }
 })
+
+let editorSchema: Schema | null = null
+
+/**
+ * The stored note as the editor can open it. One it cannot (a block of a kind or in a place it
+ * does not know) would open as an empty page, and the first key would be saved over his words:
+ * then the words are shown as plain paragraphs, with the pictures under them. Nothing is stored
+ * until he changes something.
+ */
+export function openable(note: { content: RichDoc; plainText: string }): RichDoc {
+  try {
+    editorSchema ??= getSchema(buildExtensions({ onSubmit: () => undefined }))
+    editorSchema.nodeFromJSON(note.content).check()
+    return note.content
+  } catch {
+    const pictures: RichNode[] = []
+    const collect = (nodes: RichNode[] | undefined): void => {
+      for (const node of nodes ?? []) {
+        if (node.type === IMAGE_NODE) pictures.push(node)
+        else collect(node.content)
+      }
+    }
+    collect(note.content.content)
+    const lines = note.plainText.split('\n').map((text): RichNode => (text ? { type: 'paragraph', content: [{ type: 'text', text }] } : { type: 'paragraph' }))
+    return { type: 'doc', content: [...lines, ...pictures] }
+  }
+}
 
 function linkCandidate(url: string): string {
   return /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`

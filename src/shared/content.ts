@@ -234,16 +234,106 @@ function sanitizeMark(raw: unknown): RichMark | null {
   return null
 }
 
+/** Each kind of mark once, and code text with no other: the editor cannot open words marked any other way. */
+function fittingMarks(marks: RichMark[]): RichMark[] {
+  const code = marks.find((mark) => mark.type === 'code')
+  return code ? [code] : marks.filter((mark, index) => marks.findIndex((other) => other.type === mark.type) === index)
+}
+
 /**
  * Validate and normalise a structured document. Unknown node types are unwrapped (their
  * children are kept) so words written with a newer version of the app are not dropped;
- * unknown marks and unsafe attribute values are removed.
+ * unknown marks and unsafe attribute values are removed. A block where the editor cannot have one
+ * (a paragraph inside a heading, words straight under the note) is moved to where it can: such a
+ * note would open empty, and the first key would replace his words.
  */
 export function sanitizeDoc(input: unknown): RichDoc {
   if (!isRecord(input) || input.type !== 'doc') throw new ContentError('Note content is not a document.')
   const budget = { nodes: 0 }
-  const content = sanitizeChildren(input.content, 1, budget)
+  const found = sanitizeChildren(input.content, 1, budget)
+  const content = found.every(isPlaced) && !found.some(needsParent) ? found : placedBlocks(found)
   return { type: 'doc', content: content.length > 0 ? content : [{ type: 'paragraph' }] }
+}
+
+// ---- which block may be inside which: the editor's own rules (components/editor/extensions.ts)
+
+const INLINE = new Set(['text', 'hardBreak'])
+/** The kinds of item, and the lists that hold them. */
+const ITEM_LISTS: Record<string, readonly string[]> = { listItem: ['bulletList', 'orderedList'], taskItem: ['taskList'] }
+const isTextBlock = (node: RichNode): boolean => TEXT_BLOCKS.has(node.type)
+const itemOf = (list: string): string | null => Object.keys(ITEM_LISTS).find((item) => ITEM_LISTS[item]!.includes(list)) ?? null
+/** Words, a line break or a list's item: never a block of the note on its own. */
+const needsParent = (node: RichNode): boolean => INLINE.has(node.type) || node.type in ITEM_LISTS
+
+/** Whether everything inside this node is where the editor can have it. */
+function isPlaced(node: RichNode): boolean {
+  const content = node.content ?? []
+  if (node.type === 'codeBlock') return content.every((child) => child.type === 'text' && !child.marks)
+  if (isTextBlock(node)) return content.every((child) => INLINE.has(child.type))
+  const item = itemOf(node.type)
+  if (item) return content.length > 0 && content.every((child) => child.type === item && isPlaced(child))
+  if (node.type in ITEM_LISTS) return content[0]?.type === 'paragraph' && content.every((child) => !needsParent(child) && isPlaced(child))
+  if (node.type === 'blockquote') return content.length > 0 && content.every((child) => !needsParent(child) && isPlaced(child))
+  return content.length === 0
+}
+
+/** A block around what cannot stand alone, with the attributes such a block is stored with. */
+function madeBlock(type: string, child: RichNode): RichNode {
+  const attrs = NODE_SPECS[type]?.attrs?.({})
+  return { type, ...(attrs ? { attrs } : {}), content: [child] }
+}
+
+/** The same words, pictures and blocks in the same order, each where it can be. */
+function placedBlocks(nodes: readonly RichNode[]): RichNode[] {
+  const out: RichNode[] = []
+  /** The block made here that the next loose words or items go on in. */
+  let open: RichNode | null = null
+  const into = (type: string, child: RichNode): void => {
+    if (open?.type === type) open.content!.push(child)
+    else out.push((open = madeBlock(type, child)))
+  }
+  for (const node of nodes) {
+    if (INLINE.has(node.type)) into('paragraph', node)
+    else if (node.type in ITEM_LISTS) into(ITEM_LISTS[node.type]![0]!, placedItem(node))
+    else {
+      open = null
+      if (isPlaced(node)) out.push(node)
+      else if (isTextBlock(node)) out.push(...placedTextBlock(node))
+      else {
+        const item = itemOf(node.type)
+        const content = item ? (node.content ?? []).map((child) => placedItem(child.type === item ? child : madeBlock(item, child))) : placedBlocks(node.content ?? [])
+        // A list or a quote with nothing in it holds no words.
+        if (content.length > 0) out.push({ ...node, content })
+      }
+    }
+  }
+  return out
+}
+
+/** A list's item starts with a paragraph. */
+function placedItem(item: RichNode): RichNode {
+  const content = placedBlocks(item.content ?? [])
+  return { ...item, content: content[0]?.type === 'paragraph' ? content : [{ type: 'paragraph' }, ...content] }
+}
+
+/** A line of text with other blocks in it: its own words stay such a line, the blocks follow in their place. */
+function placedTextBlock(node: RichNode): RichNode[] {
+  const code = node.type === 'codeBlock'
+  const out: RichNode[] = []
+  let line: RichNode[] = []
+  const endLine = (): void => {
+    if (line.length > 0) out.push({ ...node, content: line })
+    line = []
+  }
+  for (const child of node.content ?? []) {
+    if (!INLINE.has(child.type)) {
+      endLine()
+      out.push(...placedBlocks([child]))
+    } else if (code) line.push({ type: 'text', text: child.text ?? '\n' })
+    else line.push(child)
+  }
+  endLine()
+  return out
 }
 
 function sanitizeChildren(raw: unknown, depth: number, budget: { nodes: number }): RichNode[] {
@@ -258,7 +348,7 @@ function sanitizeChildren(raw: unknown, depth: number, budget: { nodes: number }
       if (typeof child.text !== 'string' || child.text.length === 0) continue
       const node: RichNode = { type: 'text', text: child.text }
       if (Array.isArray(child.marks)) {
-        const marks = child.marks.map(sanitizeMark).filter((m): m is RichMark => m !== null)
+        const marks = fittingMarks(child.marks.map(sanitizeMark).filter((m): m is RichMark => m !== null))
         if (marks.length > 0) node.marks = marks
       }
       out.push(node)
