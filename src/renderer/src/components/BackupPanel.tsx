@@ -1,7 +1,8 @@
 /**
  * Backup export and import. Import first shows what the chosen file contains, then asks how
  * to bring it in. Replacing the current collection is never the default and needs a second,
- * explicit confirmation. Below them, the copies made when the app was updated (UpgradeCopies).
+ * explicit confirmation. Above them one line for the copy made by itself every day (DailyCopy), below
+ * them the copies made when the app was updated (UpgradeCopies).
  */
 import { useState } from 'react'
 import type { ExportResult, ImportMode, ImportPreview, ImportResult } from '@shared/types'
@@ -9,7 +10,7 @@ import { api } from '../lib/api'
 import { flushAll, reloadAfterImport, whileRestoring } from '../state/actions'
 import { cleanMessage } from '../state/saver'
 import { Sheet } from './Sheet'
-import { UpgradeCopies } from './UpgradeCopies'
+import { DailyCopy, UpgradeCopies, useCopies } from './UpgradeCopies'
 
 /** Shown when the note being written, or something in the trade journal, cannot be stored: a backup taken now would miss it. */
 const UNSAVED_NOTE = 'What you were writing could not be saved yet, so nothing was done. Go back to it and try again first.'
@@ -28,6 +29,7 @@ export function BackupPanel() {
   const [confirmReplace, setConfirmReplace] = useState(false)
   const [result, setResult] = useState<ImportResult | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const copies = useCopies()
 
   const run = async (label: string, work: () => Promise<void>): Promise<void> => {
     setBusy(label)
@@ -78,6 +80,7 @@ export function BackupPanel() {
 
   return (
     <Sheet title="Backup and import" testId="backup">
+      <DailyCopy {...copies} />
       <section className="setting-section">
         <h2>Export</h2>
         <p className="setting-help">
@@ -208,7 +211,7 @@ export function BackupPanel() {
       {busy ? <p ref={inView} className="setting-help" role="status" data-testid="backup-busy">{busy}</p> : null}
       {error ? <p className="setting-warning" role="alert">{error}</p> : null}
 
-      <UpgradeCopies />
+      <UpgradeCopies {...copies} />
     </Sheet>
   )
 }

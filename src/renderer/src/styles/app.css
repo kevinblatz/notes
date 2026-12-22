@@ -2185,6 +2185,21 @@ p.setting-help {
   padding: 10px 0;
   border-top: 1px solid var(--line);
 }
+/* The daily copy's own line, at the top of the panel. */
+.setting-section.copy-row {
+  align-items: center;
+  padding: 10px 0 12px;
+  border-top: 0;
+}
+.setting-section.copy-row .setting-warning {
+  margin: 0 0 4px;
+}
+.copy-day {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 8px;
+}
 .copy-text {
   flex: 1;
   min-width: 220px;

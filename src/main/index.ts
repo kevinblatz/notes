@@ -6,7 +6,7 @@ import { appendFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, desktopCapturer, dialog, nativeImage, powerMonitor, screen, session } from 'electron'
 import { ctParts } from '@shared/bias/clock'
-import { HALFWAY_TEXT } from '@shared/upgrade'
+import { type DailyState, HALFWAY_TEXT } from '@shared/upgrade'
 import { bindingsFromPreferences, HOTKEY_IDS, type HotkeyId } from '@shared/hotkeys'
 import type { WindowGeometry } from '@shared/pageCrop'
 import type { Preferences, SessionInfo } from '@shared/types'
@@ -30,7 +30,10 @@ import { installQShell } from './qShell'
 import { handleAttachmentRequests, registerAttachmentScheme } from './protocol'
 import { ShortcutManager } from './shortcut'
 import { captureChart, type CaptureResult, type GetSources, type ReadGeometry } from './snapshot'
+import { recoverNotes } from './recovery'
+import { dailyCopyAtStart, dailyCopyRunning } from './store/dailyCopy'
 import { Library } from './store/library'
+import { plainError } from './store/plainError'
 import { countMissingPictures, markClosed, prepareProfile, restoreHalfDone, startedWithoutCopy, type StartReport } from './store/upgradeCopy'
 import { TrayController } from './tray'
 import { installUpgrade } from './upgrade'
@@ -41,6 +44,8 @@ import { WindowManager, type ShowMode } from './windowManager'
 const isTest = process.env.TRADING_NOTES_TEST === '1'
 /** Starts the line an error during Quit is written down with (the desktop tests look for it). */
 const QUIT_ERROR_MARK = '[trading-notes] error while quitting:'
+/** How often the running app looks whether a new trading day has begun without its copy (store/dailyCopy.ts). */
+const DAILY_CHECK_MS = 10 * 60_000
 /** How often the Bias sources are looked over for anything due. */
 const BIAS_TICK_MS = 15_000
 
@@ -96,16 +101,18 @@ async function main(): Promise<void> {
   // storage: finish a restore asked for in the last run, and when this version starts here for the
   // first time, copy everything of his first (store/upgradeCopy.ts). A few seconds at most, once.
   const profile = app.getPath('userData')
-  let startReport: StartReport
-  try {
-    startReport = prepareProfile({ profile, version: app.getVersion(), build: BUILD_ID, now: Date.now() })
-  } catch (error) {
-    startReport = {
-      atStart: { state: 'failed', from: null, to: app.getVersion(), error: error instanceof Error ? error.message : String(error) },
-      restore: null,
-      halfway: restoreHalfDone(profile)
+  const prepare = (): StartReport => {
+    try {
+      return prepareProfile({ profile, version: app.getVersion(), build: BUILD_ID, now: Date.now() })
+    } catch (error) {
+      return { atStart: { state: 'failed', from: null, to: app.getVersion(), error: plainError(error) }, restore: null, halfway: restoreHalfDone(profile) }
     }
   }
+  // And once every trading day the copy of that day (store/dailyCopy.ts), as silently.
+  const copyToday = (report: StartReport): DailyState =>
+    report.halfway || report.damage || report.atStart.state === 'failed' ? { state: 'none' } : dailyCopyAtStart({ profile, version: app.getVersion(), build: BUILD_ID, now: Date.now() })
+  let startReport = prepare()
+  let dailyState = copyToday(startReport)
 
   await app.whenReady()
 
@@ -132,6 +139,17 @@ async function main(): Promise<void> {
     if (answer === 0) app.relaunch({ args: process.argv.slice(1).filter((arg) => arg !== '--hidden' && arg !== AUTOSTART_ARG && arg !== '--q') })
     app.exit(0)
     return
+  }
+
+  // The notes file is missing, empty or damaged: he sees what there is to go on with, and nothing
+  // opens it until he has said so (recovery.ts).
+  if (startReport.damage) {
+    if (!(await recoverNotes(profile, startReport.damage, isTest))) {
+      app.exit(isTest ? 3 : 0)
+      return
+    }
+    startReport = { ...prepare(), restore: startReport.restore }
+    dailyState = copyToday(startReport)
   }
 
   // No copy and no change yet: he decides. Under test the start goes on, and Settings says so.
@@ -165,7 +183,7 @@ async function main(): Promise<void> {
   } catch (error) {
     dialog.showErrorBox(
       'Trading Notes could not open your notes',
-      `${error instanceof Error ? error.message : String(error)}\n\nNotes folder: ${join(app.getPath('userData'), 'library')}`
+      `${plainError(error)}\n\nNotes folder: ${join(app.getPath('userData'), 'library')}`
     )
     app.exit(1)
     return
@@ -508,6 +526,17 @@ async function main(): Promise<void> {
     app.on('before-quit', () => clearInterval(keepFresh))
   }
 
+  // Left open past 5 PM, the new trading day's copy is made while he works: SQLite writes it out
+  // on another thread. At a sleep missed in between, when the computer wakes.
+  let copying = false
+  const copyRunning = async (): Promise<void> => {
+    if (copying || quitInProgress) return
+    copying = true
+    dailyState = await dailyCopyRunning({ profile, version: app.getVersion(), build: BUILD_ID, now: now() }, (file) => lib.db.copyTo(file))
+    copying = false
+  }
+  setInterval(() => void copyRunning(), DAILY_CHECK_MS)
+
   // Kept up to date by the window, so that it can be read at a moment when there is no time to ask.
   let unsavedInWindow = false
   installQAi(manager)
@@ -521,7 +550,8 @@ async function main(): Promise<void> {
     missingPictures: () => countMissingPictures(lib),
     remarked,
     typedSaid,
-    doubled
+    doubled,
+    daily: () => dailyState
   })
   const purgeVideoLinks = installTradeVideos(manager, lib)
   const replay = installQReplay(manager, (active) => tray?.setRecording(active))
@@ -566,6 +596,7 @@ async function main(): Promise<void> {
     candles.reschedule()
     bannerClock.check()
     shortcuts.retry()
+    void copyRunning()
     // Last night's news and prices are asked for again now, and not when their turn comes.
     if (!isTest) void bias.wake()
   })
@@ -709,6 +740,8 @@ async function main(): Promise<void> {
       quit,
       /** What the upgrade copy and a restore did at this start. */
       startReport,
+      /** One look whether a new trading day has begun without its copy (every ten minutes in a real run). */
+      copyToday: copyRunning,
       /** One turn of the News tab's background refresh (its timer does not run under test). */
       newsTick: () => bias.tick(),
       /** Move the app's clock to `ms` (the hotkeys, the session log and the candle timer follow). */

@@ -7,9 +7,10 @@
  * after copying aside what is there now, so a restore can itself be undone.
  */
 import { useEffect, useState } from 'react'
-import { capitalized, COPY_ITEM_LABELS, copyTitle, doubledLine, remarkedLine, restoreWarning, startNotice, typedSaidLine, type RestoreReport, type UpgradeCopy, type UpgradeStatus } from '@shared/upgrade'
+import { capitalized, COPY_ITEM_LABELS, copyTitle, copyWhen, countsLine, doubledLine, remarkedLine, restoreWarning, startNotice, typedSaidLine, type RestoreReport, type UpgradeCopy, type UpgradeStatus } from '@shared/upgrade'
 import { flushAll, openPanel, toast } from '../state/actions'
 import { cleanMessage } from '../state/saver'
+import { appNow } from '../state/store'
 
 const UNSAVED = 'What you were writing could not be saved yet, so nothing was restored. Go back to it and try again first.'
 
@@ -79,9 +80,75 @@ export function useCloudKept(): UpgradeStatus['cloudKept'] {
   return kept
 }
 
+/** What putting a copy back does, and the box he ticks before it can be done. */
+function RestoreConfirm({ copy, busy, onRestore, onCancel }: { copy: UpgradeCopy; busy: boolean; onRestore: (name: string) => void; onCancel: () => void }) {
+  const [understood, setUnderstood] = useState(false)
+  return (
+    <div className="copy-confirm">
+      <p className="setting-warning" data-testid="restore-copy-warning">
+        {restoreWarning(copy, when(copy.createdAt))}
+      </p>
+      <label className="confirm-line">
+        <input type="checkbox" checked={understood} onChange={(event) => setUnderstood(event.target.checked)} data-testid="confirm-restore-copy" />
+        I understand that what I wrote since then is replaced.
+      </label>
+      <div className="button-row">
+        <button type="button" className="danger-button" disabled={busy || !understood} onClick={() => onRestore(copy.name)} data-testid="restore-copy">
+          Restore and restart
+        </button>
+        <button type="button" className="small-button" disabled={busy} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** One line: when the last copy was made. Restore… opens it, with the days before it to choose from. */
+export function DailyCopy({ status, busy, restore }: Copies) {
+  const [chosen, setChosen] = useState<string | null>(null)
+  if (!status) return null
+  const last = status.copies.find((copy) => copy.kind !== 'before-restore')
+  const days = status.copies.filter((copy) => copy.kind === 'daily' || copy === last)
+  const copy = days.find((item) => item.name === chosen)
+  const now = appNow()
+  if (!last && status.daily.state !== 'failed') return null
+  return (
+    <section className="setting-section copy-row" data-testid="daily-copies">
+      <div className="copy-text">
+        {status.daily.state === 'failed' ? <p className="setting-warning" role="alert">Today’s copy could not be made. {status.daily.error}</p> : null}
+        {last ? <div className="setting-label" data-testid="last-copy">Last copy: {copyWhen(last.createdAt, now)}</div> : null}
+      </div>
+      {last ? (
+        <div className="button-row copy-actions">
+          <button type="button" className="small-button" disabled={busy} aria-expanded={!!copy} onClick={() => setChosen(copy ? null : last.name)}>
+            Restore…
+          </button>
+        </div>
+      ) : null}
+      {copy ? (
+        <>
+          {days.length > 1 ? (
+            <label className="copy-day">
+              From{' '}
+              <select className="select" value={copy.name} disabled={busy} onChange={(event) => setChosen(event.target.value)} data-testid="copy-day">
+                {days.map((item) => (
+                  <option key={item.name} value={item.name}>
+                    {copyWhen(item.createdAt, now)}{item.counts ? ` · ${countsLine(item.counts)}` : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <RestoreConfirm key={copy.name} copy={copy} busy={busy} onRestore={restore} onCancel={() => setChosen(null)} />
+        </>
+      ) : null}
+    </section>
+  )
+}
+
 function CopyRow({ copy, busy, onRestore }: { copy: UpgradeCopy; busy: boolean; onRestore: (name: string) => void }) {
   const [confirming, setConfirming] = useState(false)
-  const [understood, setUnderstood] = useState(false)
   const copied = copy.items.filter((item) => item.state === 'copied')
   const skipped = copy.items.filter((item) => item.state === 'skipped' && item.bytes > 0)
   const holds = copied.map((item) => COPY_ITEM_LABELS[item.id].label)
@@ -113,38 +180,26 @@ function CopyRow({ copy, busy, onRestore }: { copy: UpgradeCopy; busy: boolean; 
           className="small-button"
           disabled={busy}
           aria-expanded={confirming}
-          onClick={() => {
-            setConfirming(!confirming)
-            setUnderstood(false)
-          }}
+          onClick={() => setConfirming(!confirming)}
         >
           Restore…
         </button>
       </div>
-      {confirming ? (
-        <div className="copy-confirm">
-          <p className="setting-warning" data-testid="restore-copy-warning">
-            {restoreWarning(copy, when(copy.createdAt))}
-          </p>
-          <label className="confirm-line">
-            <input type="checkbox" checked={understood} onChange={(event) => setUnderstood(event.target.checked)} data-testid="confirm-restore-copy" />
-            I understand that what I wrote since then is replaced.
-          </label>
-          <div className="button-row">
-            <button type="button" className="danger-button" disabled={busy || !understood} onClick={() => onRestore(copy.name)} data-testid="restore-copy">
-              Restore and restart
-            </button>
-            <button type="button" className="small-button" disabled={busy} onClick={() => setConfirming(false)}>
-              Cancel
-            </button>
-          </div>
-        </div>
-      ) : null}
+      {confirming ? <RestoreConfirm copy={copy} busy={busy} onRestore={onRestore} onCancel={() => setConfirming(false)} /> : null}
     </li>
   )
 }
 
-export function UpgradeCopies() {
+export interface Copies {
+  status: UpgradeStatus | null
+  /** The app is restarting to put a copy back. */
+  busy: boolean
+  error: string | null
+  restore: (name: string) => void
+}
+
+/** The copies there are, read when Backup opens, and the way back to one. */
+export function useCopies(): Copies {
   const [status, setStatus] = useState<UpgradeStatus | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -164,7 +219,7 @@ export function UpgradeCopies() {
     }
   }, [])
 
-  const restore = async (name: string): Promise<void> => {
+  const putBack = async (name: string): Promise<void> => {
     setBusy(true)
     setError(null)
     try {
@@ -178,7 +233,12 @@ export function UpgradeCopies() {
     }
   }
 
-  const copies = status?.copies ?? []
+  return { status, busy, error, restore: (name) => void putBack(name) }
+}
+
+/** The copies updates and restores made; the daily ones have a line of their own (DailyCopy). */
+export function UpgradeCopies({ status, busy, error, restore }: Copies) {
+  const copies = (status?.copies ?? []).filter((copy) => copy.kind !== 'daily')
   const start = status?.atStart
   return (
     <section className="setting-section" data-testid="upgrade-copies">
@@ -207,7 +267,7 @@ export function UpgradeCopies() {
       {copies.length > 0 ? (
         <ul className="copy-list">
           {copies.map((copy) => (
-            <CopyRow key={copy.name} copy={copy} busy={busy} onRestore={(name) => void restore(name)} />
+            <CopyRow key={copy.name} copy={copy} busy={busy} onRestore={restore} />
           ))}
         </ul>
       ) : null}

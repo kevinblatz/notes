@@ -68,6 +68,7 @@ import {
   closeSync,
   fstatSync,
   fsyncSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -89,9 +90,11 @@ import {
   COPY_ITEM_IDS,
   COPY_ITEM_LABELS,
   type CopyAtStart,
+  type CopyCounts,
   type CopyItemId,
   type CopyKind,
   type CopyOccasion,
+  type NotesDamage,
   type RestoreReport,
   type UpgradeCopy,
   type UpgradeCopyItem
@@ -99,6 +102,8 @@ import {
 import { timestampForFile } from './backup'
 import { SCHEMA_VERSION } from './db'
 import type { Library } from './library'
+import { damageOf, schemaInHeader } from './notesCheck'
+import { plainError as plainWords } from './plainError'
 
 const MiB = 1024 * 1024
 
@@ -152,8 +157,8 @@ const SPECS: ItemSpec[] = COPY_ITEM_IDS.map((id) => ITEMS[id])
 const SIDECARS = ['-wal', '-shm', '-journal'] as const
 const DATA_SIDECARS = ['-wal', '-journal'] as const
 
-/** "upgrade-0.8.1-to-0.9.0-2026-12-15_093012", "before-restore-2026-12-15_094501-2". */
-const COPY_NAME = /^(?:upgrade-[A-Za-z0-9._-]+-to-[A-Za-z0-9._-]+|before-restore)-\d{4}-\d{2}-\d{2}_\d{6}(?:-\d+)?$/
+/** "upgrade-0.8.1-to-0.9.0-2026-12-15_093012", "before-restore-2026-12-15_094501-2", "daily-2026-12-16_080211". */
+const COPY_NAME = /^(?:upgrade-[A-Za-z0-9._-]+-to-[A-Za-z0-9._-]+|before-restore|daily)-\d{4}-\d{2}-\d{2}_\d{6}(?:-\d+)?$/
 /** A replay segment as qReplayStore.ts names it: the name is its index. */
 const SEGMENT = /^q-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}-\d{13}-(?:webm|vp8|vp9|h264)-(?:partial|\d{13}-[a-f0-9]{32})\.webm$/
 /** Videos named in a manifest at most; the count and the size cover all of them. */
@@ -170,7 +175,8 @@ const zRelPath = z
 const zManifest = z.object({
   format: z.literal(COPY_FORMAT),
   formatVersion: z.number().int().positive(),
-  kind: z.enum(['upgrade', 'before-restore']),
+  /** 'daily' since 1.0.0: an older version leaves such a copy alone, and does not list it. */
+  kind: z.enum(['upgrade', 'before-restore', 'daily']),
   /**
    * The order copies were made in: each takes one more than the highest there. The clock can be
    * wrong (a PC whose clock reset), so retention and the list go by this, not by `createdAt`.
@@ -194,7 +200,12 @@ const zManifest = z.object({
       note: z.string().max(600).nullable()
     })
   ),
-  files: z.array(z.object({ path: zRelPath, bytes: z.number().int().nonnegative(), sha256: z.string().regex(/^[a-f0-9]{64}$/) })).max(500_000),
+  /** `mtimeMs`: when the file it was copied from was last written (a daily copy; the next one takes over what has not changed since). */
+  files: z.array(z.object({ path: zRelPath, bytes: z.number().int().nonnegative(), sha256: z.string().regex(/^[a-f0-9]{64}$/), mtimeMs: z.number().optional() })).max(500_000),
+  /** What its notes hold, counted when it was made and checked (a daily copy). */
+  counts: z.object({ notes: z.number().int().nonnegative(), trades: z.number().int().nonnegative() }).optional(),
+  /** A daily copy the running app made: Q's stores are not in it. */
+  running: z.boolean().optional(),
   pictures: z.object({ folder: z.string(), files: z.number().int().nonnegative(), bytes: z.number().nonnegative(), note: z.string().nullable() }),
   recordings: z.object({
     folder: z.string().nullable(),
@@ -220,9 +231,7 @@ export interface StoredCopy {
 export const backupDirOf = (profile: string): string => join(profile, 'library', 'backups')
 
 /** A "/" path under `root`, in this computer's own form. */
-const under = (root: string, path: string): string => join(root, ...path.split('/'))
-
-const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+export const under = (root: string, path: string): string => join(root, ...path.split('/'))
 
 const sizeText = (bytes: number): string => (bytes < MiB ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${Math.round(bytes / MiB)} MB`)
 
@@ -239,21 +248,21 @@ const exists = (path: string): boolean => {
 const pause = (ms: number): void => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 
 /** Plain words for the usual reasons a copy cannot be written. */
-function plainError(error: unknown): string {
+export function copyError(error: unknown): string {
   const code = (error as NodeJS.ErrnoException | undefined)?.code
   if (code === 'ENOSPC') return 'The disk is full.'
   if (code === 'EACCES' || code === 'EPERM') return 'Windows did not allow the copy to be written in the notes folder.'
   if (code === 'EBUSY') return 'Another program is using a file in the notes folder.'
   if (code === 'EEXIST' || code === 'ENOTDIR') return 'Something that is not a folder is in the way of the backups folder.'
   if (code === 'EROFS') return 'The notes folder is on a drive that cannot be written to.'
-  return errorText(error)
+  return plainWords(error)
 }
 
 /** The same reason inside brackets in a longer sentence: "(the disk is full)", without its own full stop. */
-const inBrackets = (error: unknown): string => plainError(error).replace(/\.$/, '')
+export const inBrackets = (error: unknown): string => copyError(error).replace(/\.$/, '')
 
 /** Windows can hold a file that was just written (a virus scan, the search indexer) for a moment: try again then. */
-function renameRetrying(from: string, to: string): void {
+export function renameRetrying(from: string, to: string): void {
   for (let attempt = 0; ; attempt++) {
     try {
       renameSync(from, to)
@@ -266,7 +275,7 @@ function renameRetrying(from: string, to: string): void {
   }
 }
 
-const holdsBytes = (path: string): boolean => {
+export const holdsBytes = (path: string): boolean => {
   try {
     return statSync(path).size > 0
   } catch {
@@ -274,7 +283,7 @@ const holdsBytes = (path: string): boolean => {
   }
 }
 
-const remove = (path: string): void => rmSync(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+export const remove = (path: string): void => rmSync(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
 
 function writeAtomically(file: string, text: string): void {
   mkdirSync(dirname(file), { recursive: true })
@@ -312,7 +321,7 @@ const CHUNK = MiB
  * are readable by him alone (0600), and so are their copies, and the files a restore puts back.
  * On Windows the mode holds only the read-only mark, which a copy does not take on.
  */
-function copyHashed(source: string, target: string, durable = false): { bytes: number; sha256: string } {
+export function copyHashed(source: string, target: string, durable = false): { bytes: number; sha256: string } {
   mkdirSync(dirname(target), { recursive: true })
   const hash = createHash('sha256')
   const buffer = Buffer.allocUnsafe(CHUNK)
@@ -442,7 +451,9 @@ export function startedWithoutCopy(profile: string, version: string, from: strin
   writeAtomically(join(profile, LAST_RUN_FILE), `${JSON.stringify({ version, build, at: now, closed: null, uncopied: { from } })}\n`)
 }
 
-const notesFile = (profile: string): string => under(profile, ITEMS.notes.path)
+export const notesFile = (profile: string): string => under(profile, ITEMS.notes.path)
+/** Where a copy has it. */
+export const notesFileIn = (copy: StoredCopy): string => under(copy.dir, ITEMS.notes.path)
 /** A write-ahead or rollback file with something in it beside notes.db: it was not closed cleanly, or it is open. */
 const notesOpen = (profile: string): boolean => DATA_SIDECARS.some((suffix) => holdsBytes(notesFile(profile) + suffix))
 
@@ -484,23 +495,35 @@ function changedSinceClosed(profile: string, closed: NonNullable<LastRun['closed
  * opened here.
  */
 export function sessionWriter(profile: string): string | null | undefined {
-  const live = notesFile(profile)
-  if (!exists(live)) return null
+  if (!exists(notesFile(profile))) return null
+  let writer: string | null = null
+  try {
+    withFoldedNotes(profile, (file) => {
+      const db = new DatabaseSync(file)
+      try {
+        const row = db.prepare(`SELECT value_json FROM settings WHERE key = 'session'`).get() as { value_json?: unknown } | undefined
+        const named = typeof row?.value_json === 'string' ? (JSON.parse(row.value_json) as { writer?: unknown } | null)?.writer : null
+        writer = typeof named === 'string' ? named : null
+      } finally {
+        db.close()
+      }
+    })
+    return writer
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * notes.db with what a crash left beside it, both copied into a scratch folder where SQLite can
+ * fold them together: `use` gets that copy, and it is gone when this returns.
+ */
+export function withFoldedNotes(profile: string, use: (file: string) => void): void {
   const scratch = join(backupDirOf(profile), READING)
   try {
     remove(scratch)
     for (const path of databaseFiles(profile, ITEMS.notes)) copyHashed(under(profile, path), join(scratch, basename(path)))
-    const db = new DatabaseSync(join(scratch, basename(live)))
-    try {
-      const row = db.prepare(`SELECT value_json FROM settings WHERE key = 'session'`).get() as { value_json?: unknown } | undefined
-      if (typeof row?.value_json !== 'string') return null
-      const writer = (JSON.parse(row.value_json) as { writer?: unknown } | null)?.writer
-      return typeof writer === 'string' ? writer : null
-    } finally {
-      db.close()
-    }
-  } catch {
-    return undefined
+    use(join(scratch, basename(notesFile(profile))))
   } finally {
     try {
       remove(scratch)
@@ -508,6 +531,15 @@ export function sessionWriter(profile: string): string | null | undefined {
       // Removed at the next read.
     }
   }
+}
+
+/** What is wrong with his notes file, or null (notesCheck.ts). Reads it, and changes nothing. */
+export function notesDamage(profile: string): NotesDamage | null {
+  return damageOf(
+    join(profile, 'library'),
+    () => listCopies(profile).some((copy) => copy.manifest.items.some((item) => item.id === 'notes' && item.state === 'copied')),
+    (read) => withFoldedNotes(profile, read)
+  )
 }
 
 /**
@@ -545,13 +577,26 @@ export interface CopyOptions {
   limitBytes?: number
   /** Only these things (the copy made before a restore holds what that restore replaces). */
   only?: readonly CopyItemId[]
+  /**
+   * A daily copy: the last one. A file of Q's stores that has not been written since is taken over
+   * from it (a hard link: no reading, no room) instead of being copied again. Null copies it all.
+   */
+  previous?: StoredCopy | null
+  /**
+   * A daily copy made while the app runs: notes.db as the database itself wrote it out just now,
+   * moved into the copy. Chromium has its folders open then, so they are left to the next copy
+   * made at a start; Q's memory is in notes.db as well (library.ts `savePageStore`).
+   */
+  running?: { notes: string }
+  /** Looks the copied notes.db over before the copy counts; throws when it is not good. */
+  check?: (notes: string) => CopyCounts
 }
 
 const versionPart = (version: string): string => version.replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, 40) || 'unknown'
 
 function copyNameFor(kind: CopyKind, from: string | null, to: string, now: number): string {
   const stamp = timestampForFile(now)
-  if (kind === 'before-restore') return `before-restore-${stamp}`
+  if (kind !== 'upgrade') return `${kind}-${stamp}`
   return `upgrade-${from === null ? `before-${versionPart(to)}` : versionPart(from)}-to-${versionPart(to)}-${stamp}`
 }
 
@@ -588,7 +633,8 @@ function databaseFiles(profile: string, spec: ItemSpec): string[] {
   return [spec.path, ...DATA_SIDECARS.map((suffix) => spec.path + suffix).filter((path) => holdsBytes(under(profile, path)))]
 }
 
-function copyItem(spec: ItemSpec, profile: string, into: string, limit: number, durable: boolean, files: ManifestFile[]): ManifestItem {
+function copyItem(spec: ItemSpec, profile: string, into: string, limit: number, options: CopyOptions, files: ManifestFile[]): ManifestItem {
+  const durable = options.kind === 'before-restore'
   const source = under(profile, spec.path)
   const item = (state: ManifestItem['state'], bytes: number, count: number, note: string | null = null): ManifestItem => ({
     id: spec.id,
@@ -598,24 +644,39 @@ function copyItem(spec: ItemSpec, profile: string, into: string, limit: number, 
     files: count,
     note
   })
+  if (options.running && spec.id === 'notes') {
+    mkdirSync(dirname(under(into, spec.path)), { recursive: true })
+    renameRetrying(options.running.notes, under(into, spec.path))
+    const written = hashFile(under(into, spec.path))
+    files.push({ path: spec.path, ...written })
+    return item('copied', written.bytes, 1)
+  }
   let stat
   try {
     stat = lstatSync(source)
   } catch {
     return item('absent', 0, 0)
   }
+  if (options.running && spec.kind === 'folder') return item('skipped', 0, 0, 'Not copied: it is in use while the app runs. The copy made at the next start has it.')
   if (spec.kind === 'folder') {
     if (!stat.isDirectory()) return item('skipped', 0, 0, 'Not copied: something that is not a folder has its name.')
-    const found = walk(source)
-    const total = found.reduce((sum, file) => sum + file.bytes, 0)
+    const found = walk(source).map((file) => ({ ...file, same: unchangedSince(options.previous, `${spec.path}/${file.rel}`, under(source, file.rel)) }))
+    // What the last copy has already costs no room and no time.
+    const total = found.reduce((sum, file) => sum + (file.same ? 0 : file.bytes), 0)
     if (total > limit) {
       return item('skipped', total, found.length, `Not copied: at ${sizeText(total)} it is over the ${sizeText(limit)} a copy made at start-up may take. It is still in place, unchanged.`)
     }
     let bytes = 0
     for (const file of found) {
       const path = `${spec.path}/${file.rel}`
+      if (file.same && linked(under(options.previous!.dir, path), under(into, path))) {
+        files.push(file.same)
+        bytes += file.same.bytes
+        continue
+      }
+      const mtimeMs = options.kind === 'daily' ? statSync(under(source, file.rel)).mtimeMs : undefined
       const copied = copyHashed(under(source, file.rel), under(into, path), durable)
-      files.push({ path, ...copied })
+      files.push({ path, ...copied, ...(mtimeMs === undefined ? {} : { mtimeMs }) })
       bytes += copied.bytes
     }
     return item('copied', bytes, found.length)
@@ -651,6 +712,29 @@ function copyItem(spec: ItemSpec, profile: string, into: string, limit: number, 
     names.length,
     names.length > 1 ? 'It could not be read as a database, so it was copied exactly as it is, with the files SQLite keeps beside it.' : null
   )
+}
+
+/** The last copy's file, when the live one is still what it was copied from: the same size, last written at the same moment. */
+function unchangedSince(previous: StoredCopy | null | undefined, path: string, live: string): ManifestFile | null {
+  const held = previous?.manifest.files.find((file) => file.path === path)
+  if (!held || held.mtimeMs === undefined) return null
+  try {
+    const now = statSync(live)
+    return now.size === held.bytes && now.mtimeMs === held.mtimeMs && statSync(under(previous!.dir, path)).size === held.bytes ? held : null
+  } catch {
+    return null
+  }
+}
+
+/** One file under two names, when the drive can do that. A copy is never written to, so neither name can change the other. */
+function linked(from: string, to: string): boolean {
+  try {
+    mkdirSync(dirname(to), { recursive: true })
+    linkSync(from, to)
+    return true
+  } catch {
+    return false
+  }
 }
 
 function describePictures(profile: string): CopyManifest['pictures'] {
@@ -727,6 +811,7 @@ function introOf(manifest: CopyManifest): string {
   const when = new Date(manifest.createdAt).toString()
   const sameVersion = manifest.from === manifest.to
   const before = `The version before it: ${sameVersion ? `an earlier build of ${manifest.to}` : (manifest.from ?? `one from before ${manifest.to}, which did not record its number`)}.`
+  if (manifest.kind === 'daily') return `Trading Notes made this copy on ${when}, as it does once every trading day. The last 7 days are kept, and one a week for the 4 weeks before them.`
   if (manifest.kind === 'before-restore') return `Trading Notes made this copy on ${when}, just before it restored an earlier copy, so that restore can be undone.`
   if (manifest.occasion === 'returned') {
     return `Trading Notes made this copy on ${when}, when version ${manifest.to} started again after another version of Trading Notes (an older one, which writes no version down) had used your notes, before it opened or changed anything.`
@@ -789,8 +874,9 @@ export function makeCopy(options: CopyOptions): StoredCopy {
     const items = SPECS.map((spec) =>
       options.only && !options.only.includes(spec.id)
         ? { id: spec.id, path: spec.path, state: 'skipped' as const, bytes: 0, files: 0, note: 'Not part of this copy: the restore did not replace it.' }
-        : copyItem(spec, profile, partial, limit, kind === 'before-restore', files)
+        : copyItem(spec, profile, partial, limit, options, files)
     )
+    const counts = items.some((item) => item.id === 'notes' && item.state === 'copied') ? options.check?.(under(partial, ITEMS.notes.path)) : undefined
     const manifest: CopyManifest = {
       format: COPY_FORMAT,
       formatVersion: COPY_FORMAT_VERSION,
@@ -804,6 +890,8 @@ export function makeCopy(options: CopyOptions): StoredCopy {
       limitBytes: Number.isFinite(limit) ? limit : null,
       items,
       files,
+      ...(counts ? { counts } : {}),
+      ...(options.running ? { running: true } : {}),
       pictures: describePictures(profile),
       recordings: listRecordings(profile)
     }
@@ -832,8 +920,9 @@ function readManifest(dir: string): CopyManifest | null {
  * Every copy this app made that is still in the backups folder, newest first: by the number each
  * took when it was made, then by the clock. A folder without a readable manifest is never one.
  */
-export function listCopies(profile: string): StoredCopy[] {
-  const backups = backupDirOf(profile)
+export const listCopies = (profile: string): StoredCopy[] => listCopiesIn(backupDirOf(profile))
+
+export function listCopiesIn(backups: string): StoredCopy[] {
   let entries
   try {
     entries = readdirSync(backups, { withFileTypes: true })
@@ -866,7 +955,8 @@ export function describeCopy(copy: StoredCopy): UpgradeCopy {
     bytes: manifest.files.reduce((sum, file) => sum + file.bytes, 0),
     items,
     pictures: { files: manifest.pictures.files, bytes: manifest.pictures.bytes },
-    recordings: { files: manifest.recordings.count, bytes: manifest.recordings.bytes }
+    recordings: { files: manifest.recordings.count, bytes: manifest.recordings.bytes },
+    counts: manifest.counts ?? null
   }
 }
 
@@ -911,23 +1001,6 @@ function belongs(file: ManifestFile, manifest: CopyManifest): boolean {
     if (spec.kind === 'database') return file.path === spec.path || DATA_SIDECARS.some((suffix) => file.path === spec.path + suffix)
     return file.path === spec.path
   })
-}
-
-/** The schema version written in a notes database's header (SQLite keeps user_version at byte 60). */
-function schemaInHeader(file: string): number | null {
-  try {
-    const head = Buffer.alloc(100)
-    const handle = openSync(file, 'r')
-    try {
-      if (readSync(handle, head, 0, 100, 0) < 64) return null
-    } finally {
-      closeSync(handle)
-    }
-    if (head.toString('latin1', 0, 16) !== 'SQLite format 3\u0000') return null
-    return head.readUInt32BE(60)
-  } catch {
-    return null
-  }
 }
 
 /** The first thing wrong with a copy, or null. `full` reads every file for its SHA-256; otherwise sizes only (quick, while the window waits). */
@@ -1273,6 +1346,8 @@ export interface StartReport {
    * profile is the copy's and part his. The app must not open it; the next start puts it back.
    */
   halfway: boolean
+  /** The notes file is missing, empty or damaged: nothing is copied and nothing may open it until he has chosen (store/recover.ts). */
+  damage?: NotesDamage | null
 }
 
 /**
@@ -1303,6 +1378,9 @@ export function prepareProfile(options: StartOptions): StartReport {
     restore = { ok: false, name: pending?.name ?? '', error: `The restore could not be done (${inBrackets(error)}).` }
   }
   if (restoreHalfDone(profile)) return { atStart: { state: 'none' }, restore, halfway: true }
+  // Before a copy is made of it, and before the copies a new one would push out are gone.
+  const damage = notesDamage(profile)
+  if (damage) return { atStart: { state: 'none' }, restore, halfway: false, damage }
   // A restore at this start put a copy back itself: nothing to copy again for it.
   const restored = restore?.ok === true
   const startRecorded = (): void => {
@@ -1335,7 +1413,7 @@ export function prepareProfile(options: StartOptions): StartReport {
   try {
     made = makeCopy({ profile, kind: 'upgrade', from, to: version, build, now, limitBytes: options.limitBytes, occasion })
   } catch (error) {
-    return { atStart: { state: 'failed', from, to: version, error: plainError(error) }, restore, halfway: false }
+    return { atStart: { state: 'failed', from, to: version, error: copyError(error) }, restore, halfway: false }
   }
   try {
     pruneCopies(profile, 'upgrade', KEEP_COPIES, [made.name])

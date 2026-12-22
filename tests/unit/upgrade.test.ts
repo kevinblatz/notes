@@ -212,8 +212,9 @@ describe('when the copy is made', () => {
     mkdirSync(join(profile, 'library'), { recursive: true })
     writeFileSync(join(profile, 'library', 'notes.db'), 'not a database at all')
     writeFileSync(join(profile, 'library', 'notes.db-wal'), 'and its write-ahead file')
-    const report = prepareProfile({ profile, version: '0.9.0', now: T0 })
-    const dir = join(backupDirOf(profile), (report.atStart as { name: string }).name)
+    // A start says so and copies nothing (recover.test.ts); the copy before a restore still takes it as it is.
+    expect(prepareProfile({ profile, version: '0.9.0', now: T0 })).toMatchObject({ atStart: { state: 'none' }, damage: 'damaged' })
+    const { dir } = makeCopy({ profile, kind: 'before-restore', from: '0.9.0', to: '0.9.0', now: T0 })
     const manifest = manifestOf(dir)
     expect(manifest.files.map((file) => file.path)).toEqual(['library/notes.db', 'library/notes.db-wal'])
     expect(manifest.items[0]).toMatchObject({ id: 'notes', state: 'copied', files: 2, note: expect.stringContaining('copied exactly as it is') })

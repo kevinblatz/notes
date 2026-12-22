@@ -1,0 +1,143 @@
+/**
+ * The copy made by itself every trading day, and the window he gets when his notes file is missing,
+ * empty or damaged. Everything here is made up.
+ */
+import { spawn } from 'node:child_process'
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, rmSync, truncateSync, writeSync } from 'node:fs'
+import { join } from 'node:path'
+import type { ElectronApplication, Page } from '@playwright/test'
+import { expect, test } from './fixtures'
+import { boardLabels, writeNote } from './helpers'
+import { launch, removeDataDir, ROOT, freshDataDir, type Launched } from './launch'
+
+const dirs: string[] = []
+const fresh = (): string => {
+  const dir = freshDataDir()
+  dirs.push(dir)
+  return dir
+}
+let ctx: Launched | null = null
+test.afterEach(async () => {
+  await ctx?.quit().catch(() => undefined)
+  ctx = null
+  for (const dir of dirs.splice(0)) removeDataDir(dir)
+})
+
+const notesFile = (dir: string): string => join(dir, 'library', 'notes.db')
+const copies = (dir: string, kind = 'daily-'): string[] => (existsSync(join(dir, 'library', 'backups')) ? readdirSync(join(dir, 'library', 'backups')).filter((name) => name.startsWith(kind)) : [])
+const start = async (dataDir: string, env: Record<string, string> = {}): Promise<Launched> => (ctx = await launch({ dataDir, env, size: { width: 960, height: 900 } }))
+const stop = async (): Promise<void> => {
+  await ctx!.quit()
+  ctx = null
+}
+
+async function openBackup(page: Page): Promise<void> {
+  await page.getByTestId('gear').click()
+  await page.getByRole('menuitem', { name: /backup/i }).click()
+  await expect(page.getByTestId('backup')).toBeVisible()
+}
+
+const copyTomorrow = (app: ElectronApplication): Promise<void> =>
+  app.evaluate(async () => {
+    const test = (globalThis as unknown as { __tnTest: { testHooks: { clockOffsetMs: number }; copyToday: () => Promise<void> } }).__tnTest
+    test.testHooks.clockOffsetMs = 86_400_000
+    await test.copyToday()
+  })
+
+test('the day’s first start makes the copy without a word; Backup shows one line, and Restore puts it back', async () => {
+  const dir = fresh()
+  let { page } = await start(dir)
+  await writeNote(page, ['Written on the first day'])
+  await page.evaluate(() => localStorage.setItem('tn.q.study.v2', '{"made-up":"a lesson note"}'))
+  await stop()
+  expect(copies(dir)).toEqual([])
+
+  ;({ page } = await start(dir))
+  expect(copies(dir)).toHaveLength(1)
+  await expect(page.locator('.toast')).toHaveCount(0)
+  await writeNote(page, ['Written after the copy'])
+  await page.evaluate(() => localStorage.setItem('tn.q.study.v2', '{"made-up":"changed later"}'))
+  await openBackup(page)
+  await expect(page.getByTestId('last-copy')).toHaveText(/^Last copy: (today|yesterday) \d{1,2}:\d\d [AP]M$/)
+  await expect(page.getByTestId('upgrade-copy')).toHaveCount(0)
+  await page.getByTestId('daily-copies').getByRole('button', { name: 'Restore…' }).click()
+  await expect(page.getByTestId('restore-copy')).toBeDisabled()
+  await page.getByTestId('confirm-restore-copy').check()
+  const closed = ctx!.app.waitForEvent('close', { timeout: 30_000 })
+  await page.getByTestId('restore-copy').click()
+  await closed
+  ctx = null
+
+  ;({ page } = await start(dir))
+  expect(await boardLabels(page)).toEqual(['Written on the first day'])
+  expect(await page.evaluate(() => localStorage.getItem('tn.q.study.v2'))).toBe('{"made-up":"a lesson note"}')
+})
+
+test('left open into the next trading day, the running app makes that day’s copy while he writes', async () => {
+  const dir = fresh()
+  const { page, app } = await start(dir)
+  await writeNote(page, ['Written while it stays open'])
+  const state = (): Promise<unknown> => page.evaluate(async () => (await window.tnUpgrade.status()).daily)
+  await copyTomorrow(app)
+  expect(await state()).toEqual({ state: 'made' })
+  expect(copies(dir)).toHaveLength(1)
+  await copyTomorrow(app)
+  expect(await state()).toEqual({ state: 'none' })
+  expect(copies(dir)).toHaveLength(1)
+  await writeNote(page, ['And after it'])
+  await expect.poll(() => boardLabels(page)).toEqual(expect.arrayContaining(['And after it', 'Written while it stays open']))
+})
+
+/** The app on a folder it must not open: what it says, and how it ends. */
+const refused = (dir: string): Promise<{ code: number | null; said: string }> =>
+  new Promise((resolve) => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const child = spawn(require('electron') as unknown as string, [ROOT, '--no-sandbox'], { cwd: ROOT, env: { ...process.env, TRADING_NOTES_TEST: '1', TRADING_NOTES_DATA_DIR: dir } })
+    let said = ''
+    child.stderr.on('data', (chunk: Buffer) => (said += chunk.toString()))
+    child.on('exit', (code) => resolve({ code, said }))
+  })
+
+for (const [name, says, harm] of [
+  ['empty', 'Your notes file is empty.', (file: string) => truncateSync(file, 0)],
+  ['gone', 'Your notes file is missing.', (file: string) => rmSync(file)],
+  ['cut short', 'Your notes file is damaged.', (file: string) => truncateSync(file, 9000)],
+  [
+    'damaged in one place',
+    'Your notes file is damaged.',
+    (file: string) => {
+      const at = readFileSync(file).indexOf('Written after the copy')
+      const handle = openSync(file, 'r+')
+      writeSync(handle, Buffer.alloc(4096, 0xa5), 0, 4096, Math.floor(at / 4096) * 4096)
+      closeSync(handle)
+    }
+  ]
+] as const) {
+  test(`a notes file that is ${name}: he is told, nothing is opened, and one click goes on with the newest copy`, async () => {
+    const dir = fresh()
+    let { page } = await start(dir)
+    await writeNote(page, ['Written on the first day'])
+    await stop()
+    ;({ page } = await start(dir))
+    await writeNote(page, ['Written after the copy'])
+    await stop()
+    harm(notesFile(dir))
+    const before = existsSync(notesFile(dir)) ? readFileSync(notesFile(dir)) : null
+
+    const { code, said } = await refused(dir)
+    expect(code).toBe(3)
+    expect(said).toContain(says)
+    expect(said).toMatch(/Newest good copy: (today|yesterday) \d{1,2}:\d\d [AP]M\. With it you have 1 note, 0 trades\./)
+    expect(said).toContain('[Use this copy] [Open folder] [Quit]')
+    // He quit: everything is as it was.
+    expect(existsSync(notesFile(dir)) ? readFileSync(notesFile(dir)) : null).toEqual(before)
+
+    ;({ page } = await start(dir, { TRADING_NOTES_TEST_RECOVER: 'use' }))
+    expect(await boardLabels(page)).toEqual(['Written on the first day'])
+    expect(copies(dir, 'damaged-')).toHaveLength(before && before.length > 0 ? 1 : 0)
+    await writeNote(page, ['And on he goes'])
+    await stop()
+    ;({ page } = await start(dir))
+    expect(await boardLabels(page)).toHaveLength(2)
+  })
+}

@@ -6,6 +6,8 @@
  * the notes database is opened and before the window loads, so nothing can write in between.
  */
 
+import { ctClockLabel, ctParts, daysBetween, whenLabel } from './bias/clock'
+
 /** The things of his a copy holds, each by the place it has in the profile folder (upgradeCopy.ts ITEMS). */
 export const COPY_ITEM_IDS = ['notes', 'localStorage', 'indexedDB', 'provider', 'videoLinks', 'replayFolder'] as const
 
@@ -51,8 +53,9 @@ export interface UpgradeCopyItem {
 /**
  * upgrade         made the first time a version started on a profile another version last ran
  * before-restore  what was there just before a restore put a copy back, so the restore can be undone
+ * daily           made once every trading day, by itself (src/main/store/dailyCopy.ts)
  */
-export type CopyKind = 'upgrade' | 'before-restore'
+export type CopyKind = 'upgrade' | 'before-restore' | 'daily'
 
 /**
  * Why an update's copy was made:
@@ -81,7 +84,21 @@ export interface UpgradeCopy {
   pictures: { files: number; bytes: number }
   /** His replay videos: listed in the manifest by name and size, never copied. */
   recordings: { files: number; bytes: number }
+  /** A daily copy: what its notes hold. */
+  counts: CopyCounts | null
 }
+
+/** What came of the daily copy: none was due, it was made, or why it could not be. */
+export type DailyState = { state: 'none' } | { state: 'made' } | { state: 'failed'; error: string }
+
+/** Live notes, and entries that are neither a day page nor an unsent draft. */
+export interface CopyCounts {
+  notes: number
+  trades: number
+}
+
+/** The notes file as a start finds it, when it is not as it should be: gone, with nothing in it, or not readable. */
+export type NotesDamage = 'missing' | 'empty' | 'damaged'
 
 /**
  * What happened to the upgrade copy at this start. `skipped`: folders over the size limit, left in
@@ -140,6 +157,8 @@ export interface UpgradeStatus {
   typedSaid: number
   /** Copies of a trade of a file that the journal held twice, moved to Trash at this start (store/db.ts `settleDoubled`), said once (`doubledLine`). */
   doubled: number
+  /** What came of today's copy; an earlier failure is gone once one is made. */
+  daily: DailyState
 }
 
 export type UpgradeResult = { ok: true } | { ok: false; error: string }
@@ -166,6 +185,7 @@ export interface UpgradeApi {
  */
 export function copyTitle(copy: Pick<UpgradeCopy, 'kind' | 'from' | 'to'> & { occasion?: CopyOccasion | null }): string {
   if (copy.kind === 'before-restore') return 'Before a restore'
+  if (copy.kind === 'daily') return 'Daily copy'
   if (copy.occasion === 'returned') return `another version → ${copy.to}`
   const title = `${copy.from === copy.to ? `an earlier ${copy.to}` : (copy.from ?? `before ${copy.to}`)} → ${copy.to}`
   return copy.occasion === 'late' ? `${title} (made after ${copy.to} had run)` : title
@@ -265,6 +285,36 @@ export const HALFWAY_TEXT = {
   detail:
     'Part of your notes folder is the copy and part is still yours, so Trading Notes does not open it: that way nothing you write can be lost. Another program is probably still reading a file there (a virus scan, for example). Try again in a moment: Trading Notes starts again and first puts everything back as it was. If this keeps happening, restart the computer, then start Trading Notes.'
 } as const
+
+const some = (count: number, one: string): string => `${count.toLocaleString('en-US')} ${one}${count === 1 ? '' : 's'}`
+/** "61 notes, 214 trades" */
+export const countsLine = (counts: CopyCounts): string => `${some(counts.notes, 'note')}, ${some(counts.trades, 'trade')}`
+
+/** When a copy was made, as he says it: "today 8:02 AM", "yesterday 5:01 PM", "Fri 8:02 AM", "Dec 1, 8:02 AM". Chicago's clock. */
+export function copyWhen(ms: number, now: number): string {
+  const days = daysBetween(ctParts(ms).day, ctParts(now).day)
+  return days === 0 ? `today ${ctClockLabel(ms)}` : days === 1 ? `yesterday ${ctClockLabel(ms)}` : whenLabel(ms, now)
+}
+
+/**
+ * What the app says before anything opens when the notes file is missing, empty or damaged
+ * (index.ts, store/recover.ts): what there is to go on with, and one button that does it.
+ */
+export function recoverText(found: { damage: NotesDamage; copyAt: number | null; counts: CopyCounts; since: CopyCounts }, now: number): { message: string; detail: string; button: string } {
+  const { damage, copyAt, counts, since } = found
+  const nothing = counts.notes + counts.trades === 0
+  const later = [since.notes > 0 ? some(since.notes, 'note') : '', since.trades > 0 ? some(since.trades, 'trade') : ''].filter(Boolean).join(' and ')
+  const kept = damage === 'damaged' ? 'The damaged file is kept beside your copies.' : null
+  const lines =
+    copyAt !== null
+      ? [`Newest good copy: ${copyWhen(copyAt, now)}. With it you have ${countsLine(counts)}.`, later ? `That includes ${later} you wrote after it, which can still be read.` : null, kept]
+      : [`There is no copy of it.${nothing ? ' Nothing in it can be read.' : ` What can still be read: ${countsLine(counts)}.`}`, kept]
+  return {
+    message: `Your notes file is ${damage}.`,
+    detail: lines.filter(Boolean).join('\n'),
+    button: copyAt !== null ? 'Use this copy' : nothing ? 'Start with no notes' : 'Use what can be read'
+  }
+}
 
 /** The one line in Settings about an OpenAI engine or key an earlier version saved: kept, never used. */
 export function cloudKeptLine(kept: CloudKept): string {

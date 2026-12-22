@@ -6,7 +6,8 @@
  */
 import { ipcMain, shell } from 'electron'
 import { z } from 'zod'
-import { UPGRADE_CHANNEL, type RestoreReport, type UpgradeResult, type UpgradeStatus } from '@shared/upgrade'
+import { type DailyState, UPGRADE_CHANNEL, type RestoreReport, type UpgradeResult, type UpgradeStatus } from '@shared/upgrade'
+import { plainError } from './store/plainError'
 import { cancelRestore, checkCopy, cloudKept, describeCopy, listCopies, requestRestore, type StartReport } from './store/upgradeCopy'
 import type { WindowManager } from './windowManager'
 
@@ -30,6 +31,8 @@ export interface UpgradeContext {
   typedSaid: number
   /** Second copies of a trade moved to Trash at this start (store/db.ts settleDoubled). */
   doubled: number
+  /** What came of today's copy (store/dailyCopy.ts). */
+  daily: () => DailyState
 }
 
 export function installUpgrade(windows: Pick<WindowManager, 'window' | 'isTrustedFrameUrl'>, context: UpgradeContext): void {
@@ -66,7 +69,8 @@ export function installUpgrade(windows: Pick<WindowManager, 'window' | 'isTruste
     cloudKept: cloudKept(context.profile, context.cloudAllowed()),
     remarked: context.remarked,
     typedSaid: context.typedSaid,
-    doubled: context.doubled
+    doubled: context.doubled,
+    daily: context.daily()
   }))
 
   handle(UPGRADE_CHANNEL.restore, async (payload): Promise<UpgradeResult> => {
@@ -86,7 +90,7 @@ export function installUpgrade(windows: Pick<WindowManager, 'window' | 'isTruste
       return { ok: false, error: 'What you were writing could not be saved, so nothing was restored.' }
     } catch (error) {
       cancelRestore(context.profile)
-      return { ok: false, error: `The restore could not be started: ${error instanceof Error ? error.message : String(error)}` }
+      return { ok: false, error: `The restore could not be started: ${plainError(error)}` }
     } finally {
       restoring = false
     }

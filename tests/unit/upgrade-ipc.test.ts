@@ -32,7 +32,7 @@ function install(overrides: Partial<UpgradeContext> = {}): void {
   mocks.handlers.clear()
   installUpgrade(
     { window: { webContents: event.sender } as unknown as Electron.BrowserWindow, isTrustedFrameUrl: (url) => url === 'file:///index.html' },
-    { profile, version: '0.9.0', report, cloudAllowed: () => false, restart, now: () => T0 + 1000, missingPictures: () => 0, remarked: 0, typedSaid: 0, doubled: 0, ...overrides }
+    { profile, version: '0.9.0', report, cloudAllowed: () => false, restart, now: () => T0 + 1000, missingPictures: () => 0, remarked: 0, typedSaid: 0, doubled: 0, daily: () => ({ state: 'none' }), ...overrides }
   )
 }
 

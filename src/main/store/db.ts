@@ -8,7 +8,7 @@
  * All calls are synchronous and run on the main process, which makes writes naturally
  * serialised: two saves can never interleave.
  */
-import { DatabaseSync, type StatementSync } from 'node:sqlite'
+import { backup, DatabaseSync, type StatementSync } from 'node:sqlite'
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -323,6 +323,20 @@ export class NotesDb {
       // Checkpointing is best effort; the WAL is replayed on next open either way.
     }
     this.db.close()
+  }
+
+  /**
+   * Everything in it as it is now, written to a file of its own by SQLite, on another thread and
+   * through a door of its own: his saves neither wait for it nor disturb it.
+   */
+  async copyTo(target: string): Promise<void> {
+    const reader = new DatabaseSync(this.file, { readOnly: true })
+    try {
+      // All its pages in one go: what is saved meanwhile never makes it begin again.
+      await backup(reader, target, { rate: 1_000_000_000 })
+    } finally {
+      reader.close()
+    }
   }
 
   /** Force everything committed so far into the main database file. */
