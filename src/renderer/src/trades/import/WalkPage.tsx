@@ -90,7 +90,7 @@ export function WalkPage({ ids, index }: WalkPageProps) {
       void updateEntry(id, (data) => {
         const role = roleOnArrival(data)
         return { ...data, shots: [...data.shots, ...metas.map((meta) => ({ id: newId(), attachmentId: meta.attachmentId, role, caption: meta.caption ?? '', width: meta.width, height: meta.height }))] }
-      })
+      }, { hold: true })
       announce(metas.length === 1 ? 'Picture added.' : `${metas.length} pictures added.`)
       return true
     })

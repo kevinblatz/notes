@@ -22,6 +22,7 @@ import { SHOT_ROLES, type Shot } from '@shared/trades/types'
 import { SpellTextArea } from '../../components/SpellInput'
 import { MenuList, Popover } from '../../components/ui'
 import { ACCEPT_ATTRIBUTE } from '../../lib/images'
+import { useSoon } from '../../lib/soon'
 import { announce, toast } from '../../state/actions'
 import { addShots, undoJournal, updateEntry } from '../actions'
 import { EntryChart, useDayChartRecord, useHasEntryChart } from '../chart/TradeChart'
@@ -29,11 +30,9 @@ import { useEntry } from '../select'
 import { getTrades } from '../store'
 import { ShotImage } from '../ui/ShotImage'
 import { Stage, StagePicture } from '../ui/Stage'
-import { orderedShots, ROLE_NAMES, withoutShot, withShotBack, withShotCaption, withShotRole } from './model'
+import { oneLine, orderedShots, ROLE_NAMES, withoutShot, withShotBack, withShotCaption, withShotRole } from './model'
 import type { Size } from './zoom'
 
-/** A pause in typing a caption before it is written. */
-const CAPTION_PAUSE_MS = 400
 /** The trade drawn on the day's chart, as one of the things the stage can show. */
 const DRAWN = 'drawn'
 /** The shape the drawn trade is cropped to (chart/TradeChart.tsx's default). */
@@ -196,37 +195,28 @@ function ShotLine({ entryId, shot }: { entryId: string; shot: Shot }) {
   const [caption, setCaption] = useState(shot.caption)
   const [roleMenu, setRoleMenu] = useState(false)
   const roleButton = useRef<HTMLButtonElement>(null)
-  const timer = useRef<number | null>(null)
   const typed = useRef(shot.caption)
 
-  // A caption changed elsewhere (undo) shows, unless he is typing in this one.
-  useEffect(() => {
-    if (timer.current === null) {
-      typed.current = shot.caption
-      setCaption(shot.caption)
-    }
-  }, [shot.caption])
+  // Stored as he types (lib/soon.ts), and written when the page goes. A step of its own (one per
+  // caption, however often it is written): Ctrl+Z on an earlier change must never take his caption
+  // back with it.
+  const soon = useSoon(() => updateEntry(entryId, (data) => withShotCaption(data, shot.id, typed.current), { undoLabel: 'Caption', joinUndo: true, hold: true }))
+  const flush = (): void => void soon.now()
 
-  const flush = (): void => {
-    if (timer.current !== null) window.clearTimeout(timer.current)
-    timer.current = null
-    const text = typed.current
-    // A step of its own (one per caption, however often it is written as he types): Ctrl+Z on an
-    // earlier change must never take his caption back with it.
-    void updateEntry(entryId, (data) => withShotCaption(data, shot.id, text), { undoLabel: 'Caption', joinUndo: true })
-  }
-  // Leaving the page writes what was typed: no timer outlives it.
-  useEffect(() => () => {
-    if (timer.current !== null) flush()
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  // A caption changed elsewhere (undo) shows, unless he is typing in this one. The store keeps no
+  // doubled or trailing spaces: the one he has just typed stays in the box.
+  useEffect(() => {
+    if (soon.waiting || oneLine(typed.current) === oneLine(shot.caption)) return
+    typed.current = shot.caption
+    setCaption(shot.caption)
+  }, [shot.caption, soon])
 
   const remove = (): void => {
     const at = getTrades().entries[entryId]?.data.shots.findIndex((item) => item.id === shot.id) ?? -1
     if (at < 0) return
-    if (timer.current !== null) flush()
+    flush()
     const kept = { ...shot, caption: typed.current }
-    void updateEntry(entryId, (data) => withoutShot(data, shot.id), { undoLabel: 'Remove picture' })
+    void updateEntry(entryId, (data) => withoutShot(data, shot.id), { undoLabel: 'Remove picture', hold: true })
     toast('Picture removed', {
       action: {
         label: 'Undo',
@@ -255,16 +245,13 @@ function ShotLine({ entryId, shot }: { entryId: string; shot: Shot }) {
           const text = event.target.value
           typed.current = text
           setCaption(text)
-          if (timer.current !== null) window.clearTimeout(timer.current)
-          timer.current = window.setTimeout(flush, CAPTION_PAUSE_MS)
+          soon.touch()
         }}
-        onBlur={() => {
-          if (timer.current !== null) flush()
-        }}
+        onBlur={flush}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
             event.preventDefault()
-            if (timer.current !== null) flush()
+            flush()
           }
         }}
       />
@@ -293,7 +280,7 @@ function ShotLine({ entryId, shot }: { entryId: string; shot: Shot }) {
           entries={SHOT_ROLES.map((role) => ({
             label: ROLE_NAMES[role],
             checked: role === shot.role,
-            onSelect: () => void updateEntry(entryId, (data) => withShotRole(data, shot.id, role), { undoLabel: 'Picture role' })
+            onSelect: () => void updateEntry(entryId, (data) => withShotRole(data, shot.id, role), { undoLabel: 'Picture role', hold: true })
           }))}
         />
       </Popover>

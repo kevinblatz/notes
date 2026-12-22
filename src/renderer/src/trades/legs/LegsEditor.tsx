@@ -69,7 +69,7 @@ export interface LegsEditorProps {
 
 /** Change the legs as one undo step. */
 function changeLegs(entryId: string, legsOf: (data: EntryData) => Leg[], label: string): void {
-  void updateEntry(entryId, (data) => setByHand(data, 'legs', legsOf(data), getTrades().config), { undoLabel: label })
+  void updateEntry(entryId, (data) => setByHand(data, 'legs', legsOf(data), getTrades().config), { undoLabel: label, hold: true })
 }
 
 export function LegsEditor({ entryId }: LegsEditorProps) {

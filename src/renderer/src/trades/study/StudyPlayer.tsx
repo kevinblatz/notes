@@ -24,10 +24,12 @@ import { readerContext } from '@shared/trades/reader/context'
 import { readEntry } from '@shared/trades/reader/read'
 import { MAX_CAPTION } from '@shared/trades/sanitize'
 import type { Entry, JournalConfig, Review, RuleAnswer, Shot } from '@shared/trades/types'
+import { useSoon } from '../../lib/soon'
 import { openImagePreview } from '../../state/actions'
 import { appNow } from '../../state/store'
 import { backPage, openStudy, updateEntry } from '../actions'
 import { EntryChart, useHasEntryChart } from '../chart/TradeChart'
+import { oneLine } from '../entry/model'
 import { FactSheet } from '../facts/FactSheet'
 import { useConfig, useEntry, useToday } from '../select'
 import { getTrades } from '../store'
@@ -69,14 +71,14 @@ function sentenceFields(config: JournalConfig, loggedAt: number): SentenceFields
  * undo (`label`), so Ctrl+Z on an earlier change never takes his study answers back with it; the
  * lesson line joins its own step while he edits it (`join`), as a caption does.
  */
-function setReview(id: string, patch: Partial<Review>, label?: string, join = false): void {
-  void updateEntry(
+function setReview(id: string, patch: Partial<Review>, label?: string, join = false): Promise<boolean> {
+  return updateEntry(
     id,
     (data) => {
       const same = (Object.keys(patch) as Array<keyof Review>).every((key) => data.review[key] === patch[key])
       return same ? data : { ...data, review: { ...data.review, ...patch } }
     },
-    label ? { undoLabel: label, joinUndo: join } : {}
+    { ...(label ? { undoLabel: label, joinUndo: join } : {}), hold: true }
   )
 }
 
@@ -88,7 +90,7 @@ function answerRule(id: string, ruleId: string, answer: RuleAnswer): void {
       if (!rule || rule.answer === answer) return data
       return setByHand(data, 'rules', data.rules.map((item) => (item.ruleId === ruleId ? { ...item, answer } : item)), getTrades().config)
     },
-    { undoLabel: 'Rule answer' }
+    { undoLabel: 'Rule answer', hold: true }
   )
 }
 
@@ -104,7 +106,7 @@ export function StudyPlayer({ ids, index }: StudyPlayerProps) {
 
   const moveOn = (button: 'Next' | null = null): void => {
     lesson.current()
-    if (getTrades().entries[id]) setReview(id, { lookedAt: appNow() })
+    if (getTrades().entries[id]) void setReview(id, { lookedAt: appNow() })
     stepButton = button
     if (index < ids.length - 1) openStudy(ids, index + 1)
     else setFinished(index)
@@ -207,7 +209,7 @@ function StudyCard({ entry, onNext, onPrevious, last, keepLesson }: StudyCardPro
 
   const takeAgain = (value: NonNullable<Review['takeAgain']>): void => {
     setAnswered(true)
-    setReview(entry.id, { takeAgain: value }, 'Study answer')
+    void setReview(entry.id, { takeAgain: value }, 'Study answer')
   }
   const chosen = answered ? data.review.takeAgain : null
   const lastTime = revealed && !answered ? TAKE_AGAIN.find((option) => option.value === earlier) : undefined
@@ -336,15 +338,20 @@ function StudyCard({ entry, onNext, onPrevious, last, keepLesson }: StudyCardPro
 function Revealed({ entry, later, words, keepLesson }: { entry: Entry; later: Shot[]; words: WordsPart[]; keepLesson: StudyCardProps['keepLesson'] }) {
   const data = entry.data
   const field = useRef<HTMLInputElement>(null)
-  const keep = (): void => {
-    const typed = field.current?.value.trim()
-    if (typed !== undefined) setReview(entry.id, { lesson: typed.slice(0, MAX_CAPTION) }, 'Lesson', true)
+  /** What was typed and is not with the entry yet; null when all of it is. */
+  const typed = useRef<string | null>(null)
+  const store = async (): Promise<boolean> => {
+    const lesson = typed.current
+    typed.current = null
+    return lesson === null ? true : setReview(entry.id, { lesson: oneLine(lesson).slice(0, MAX_CAPTION) }, 'Lesson', true)
   }
+  const soon = useSoon(store)
+  const keep = (): void => void soon.now()
   keepLesson.current = keep
   // Changed behind the field (Ctrl+Z took it back): the field shows what is stored, so leaving it never writes the old line again.
   useEffect(() => {
     const input = field.current
-    if (input && input.value.trim() !== data.review.lesson) input.value = data.review.lesson
+    if (input && typed.current === null && oneLine(input.value) !== data.review.lesson) input.value = data.review.lesson
   }, [data.review.lesson])
   useEffect(
     () => () => {
@@ -375,6 +382,10 @@ function Revealed({ entry, later, words, keepLesson }: { entry: Entry; later: Sh
           aria-label="One lesson from this one"
           maxLength={MAX_CAPTION}
           spellCheck
+          onInput={(event) => {
+            typed.current = event.currentTarget.value
+            soon.touch()
+          }}
           onBlur={keep}
           onKeyDown={onKeyDown}
         />
@@ -383,7 +394,7 @@ function Revealed({ entry, later, words, keepLesson }: { entry: Entry; later: Sh
           className={`ghost-button study-model${data.review.model ? ' is-on' : ''}`}
           data-testid="study-model"
           aria-pressed={data.review.model}
-          onClick={() => setReview(entry.id, { model: !data.review.model }, 'Model example')}
+          onClick={() => void setReview(entry.id, { model: !data.review.model }, 'Model example')}
           title="A model example of its setup"
         >
           <Star size={15} aria-hidden="true" fill={data.review.model ? 'currentColor' : 'none'} />

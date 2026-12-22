@@ -3,7 +3,8 @@
  * the key ideas marked (ui/Marked with the day reader's `marksOf`).
  *
  *   a click, or Edit    makes the words a box, the caret where he clicked. A look at the chart
- *                       leaves the box open, the words stored (keptWords.ts). Leaving it after a
+ *                       leaves the box open, the words stored (keptWords.ts), as they are while
+ *                       he types (lib/soon.ts). Leaving it after a
  *                       change saves the words and reads them again as ONE undo step: what he set
  *                       by hand stays, what he turned down stays turned down, values whose words
  *                       are gone go. One line then says what the reading did, with Undo.
@@ -22,7 +23,8 @@ import { SpellTextArea } from '../../components/SpellInput'
 import { Popover } from '../../components/ui'
 import { useEscape } from '../../lib/escape'
 import { leftForGood } from '../../lib/leaving'
-import { announce, registerFlusher } from '../../state/actions'
+import { useSoon } from '../../lib/soon'
+import { announce } from '../../state/actions'
 import { showInLog, undoEntryStep } from '../actions'
 import { count, r as rText, shortTally } from '../format'
 import { bookEntries, queryContextOf, useConfig, useEntry, useUnit } from '../select'
@@ -62,7 +64,8 @@ export function Words({ entryId, walk }: { entryId: string; walk?: WalkWords }) 
 
   const data = entry?.data ?? null
   const rawText = data?.rawText ?? ''
-  const marks = useMemo(() => marksOf(rawText, config), [rawText, config])
+  // Not worked out under his fingers: the box shows none.
+  const marks = useMemo(() => (editing ? [] : marksOf(rawText, config)), [editing, rawText, config])
 
   useEffect(() => {
     if (!editing) return
@@ -104,6 +107,7 @@ export function Words({ entryId, walk }: { entryId: string; walk?: WalkWords }) 
   }
   /** He is done with the box: store what it holds and read it. */
   const save = async (say: boolean): Promise<void> => {
+    soon.settled()
     const words = typed.current
     const joins = stepped.current
     typed.current = null
@@ -112,8 +116,9 @@ export function Words({ entryId, walk }: { entryId: string; walk?: WalkWords }) 
     if (words.trim() !== '') wrote.current = true
     const { stored, line } = await saveWords(entryId, words, joins)
     if (!stored && !walk && typed.current === null) {
-      // Back in the box with his words, not shut on what is stored.
+      // Back in the box: his words are not read until they are stored, and leaving it again tries both.
       typed.current = words
+      stepped.current = true
       setText(words)
       setEditing(true)
     }
@@ -122,16 +127,17 @@ export function Words({ entryId, walk }: { entryId: string; walk?: WalkWords }) 
       announce(line)
     }
   }
-  const latestKeep = useRef(keep)
-  latestKeep.current = keep
   // The page replaced under the box (Alt+→, the next trade): what was typed is still saved.
   useEffect(
     () => () => {
-      if (typed.current !== null) void saveWords(entryId, typed.current, stepped.current)
+      if (typed.current === null) return
+      soon.settled()
+      void saveWords(entryId, typed.current, stepped.current)
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [entryId]
   )
-  useEffect(() => registerFlusher(() => latestKeep.current()), [])
+  const soon = useSoon(keep)
   const finish = (): void => {
     if (!walk) setEditing(false)
     void save(!walk)
@@ -190,12 +196,13 @@ export function Words({ entryId, walk }: { entryId: string; walk?: WalkWords }) 
         typed.current = event.target.value
         kept.current = false
         setText(event.target.value)
+        soon.touch()
       }}
       onBlur={(event) => {
         // He looks at the chart mid-sentence: the words are stored, the box stays open, and the
         // keyboard is still in it when he comes back.
         if (leftForGood(event)) finish()
-        else void keep()
+        else void soon.now()
       }}
       onKeyDown={
         walk

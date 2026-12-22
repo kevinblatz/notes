@@ -9,8 +9,10 @@
  *                                    It is in the calendar showing (Eval | Funded) unless `book` names one.
  *   updateEntry(id, recipe, opts)    THE way to change an entry (the draft included): `recipe` gets the current
  *                                    EntryData and returns the next (return the same object for "no change").
- *                                    Shown at once, written in order, rolled back with a toast when the write
- *                                    fails. `opts.undoLabel` makes it one Ctrl+Z step ("Filled 10 from your words");
+ *                                    Shown at once, written in order. When the write fails a toast says so, and
+ *                                    with `opts.hold` (whatever he wrote, pasted or set himself) the change stays
+ *                                    and is tried again; without it, it is taken back.
+ *                                    `opts.undoLabel` makes it one Ctrl+Z step ("Filled 10 from your words");
                                     with `opts.joinUndo` it joins the step on top when that has the same label.
  *   draftText() / setDraftText(t)    the box's unsent words. The draft entry is made on the first non-empty
  *                                    change, written as he types (450 ms pause, 1500 ms at most) and thrown
@@ -81,7 +83,7 @@ import { motionReduced } from '../lib/flip'
 import { importImageFile } from '../lib/images'
 import { announce, registerFlusher, reportUnsavedFrom, toast } from '../state/actions'
 import { endInlineTyping } from '../state/hotkeys'
-import { cleanMessage, DEBOUNCE_MS, MAX_WAIT_MS } from '../state/saver'
+import { cleanMessage, DEBOUNCE_MS, MAX_WAIT_MS, RETRY_DELAYS } from '../state/saver'
 import { appNow, getState, setState } from '../state/store'
 import { arrivalRole } from './entry/model'
 import { zoneName } from './format'
@@ -146,6 +148,7 @@ export async function resetJournal(): Promise<void> {
   const inUse = getTrades().loaded || loading !== null
   epoch++
   loading = null
+  for (const lane of lanes.values()) if (lane.retry !== null) window.clearTimeout(lane.retry)
   lanes.clear()
   pendingText = null
   if (draftTimer !== null) window.clearTimeout(draftTimer)
@@ -222,7 +225,7 @@ function flag(key: 'saving' | 'failed', id: string, on: boolean): void {
 
 /** The main process goes by the last report when Windows shuts down: true while anything here is unwritten. */
 function syncUnsaved(): void {
-  reportUnsavedFrom('journal', pendingText !== null || uiTimer !== null || configRunning !== null || [...lanes.values()].some((lane) => lane.running !== null))
+  reportUnsavedFrom('journal', pendingText !== null || uiTimer !== null || configRunning !== null || [...lanes.values()].some((lane) => lane.running !== null || lane.dirty))
 }
 
 // ---------------------------------------------------------------- saving entries
@@ -230,15 +233,27 @@ function syncUnsaved(): void {
 // Each entry has a lane: its writes go out one at a time, always with the newest data the window
 // holds, on the revision the last answer gave. An edit made while a write is in flight is sent
 // when that write comes back. A write refused as out of date is sent once more on the stored
-// revision (the window holds the newest data); if it still fails the entry goes back to what is
-// stored and a toast says so.
+// revision (the window holds the newest data). If it still fails, a toast says so, and:
+//
+//   what he wrote, pasted or set by hand (`hold`) stays in the window as he left it. The entry says
+//   "Not saved", and the write is tried again after the pauses an open note has, and whenever
+//   something asks for everything to be written (hiding, quitting, a backup).
+//
+//   a step the app made of several changes (a batch, Undo, a move) goes back to what was there
+//   before it, so that the caller can say it was not done and he can do it again.
 
 interface Lane {
   /** The entry as last known stored; null until its first write has come back. */
   stored: Entry | null
   dirty: boolean
   running: Promise<boolean> | null
+  /** The newest data that must not go back, because he wrote it; null once it is stored. */
+  held: EntryData | null
+  failures: number
+  retry: number | null
 }
+
+const newLane = (stored: Entry | null, dirty: boolean): Lane => ({ stored, dirty, running: null, held: null, failures: 0, retry: null })
 
 const lanes = new Map<string, Lane>()
 
@@ -246,19 +261,22 @@ function laneOf(entry: Entry): Lane {
   let lane = lanes.get(entry.id)
   if (!lane) {
     // No lane yet: what the store holds is what is stored.
-    lane = { stored: entry, dirty: false, running: null }
+    lane = newLane(entry, false)
     lanes.set(entry.id, lane)
   }
   return lane
 }
 
 function run(id: string, lane: Lane): Promise<boolean> {
+  if (lane.retry !== null) window.clearTimeout(lane.retry)
+  lane.retry = null
   if (!lane.running) {
     flag('saving', id, true)
     const mine: Promise<boolean> = drain(id, lane).catch(() => false).then(async (ok) => {
       lane.running = null
-      // An edit that slipped in after the last write was read goes out now.
-      if (lane.dirty && lanes.get(id) === lane) return (await run(id, lane)) && ok
+      // An edit that slipped in after the last write was read goes out now. After a failed write
+      // what he wrote waits for the next try.
+      if (lane.dirty && lane.retry === null && lanes.get(id) === lane) return (await run(id, lane)) && ok
       flag('saving', id, false)
       syncUnsaved()
       return ok
@@ -282,7 +300,9 @@ async function drain(id: string, lane: Lane): Promise<boolean> {
         const stored = await write(entry, lane)
         if (started !== epoch) return false
         lane.stored = stored
+        lane.failures = 0
         const now = entryById(id)
+        if (now?.data === sent || lane.held === sent) lane.held = null
         // Typed on meanwhile: his newer words stay, on the revision just stored.
         if (now) putEntry(now.data === sent ? stored : { ...now, revision: stored.revision, createdAt: stored.createdAt })
         if (stored.data.draft && isEmptyEntry(stored.data) && !lane.dirty) {
@@ -300,6 +320,23 @@ async function drain(id: string, lane: Lane): Promise<boolean> {
       flag('failed', id, false)
     } catch (error) {
       if (started !== epoch) return false
+      const now = entryById(id)
+      if (lane.held !== null && now) {
+        const told = getTrades().failed[id] === true
+        // Only what he wrote stays; a step the app put on top of it is taken back.
+        if (now.data !== lane.held) putEntry({ ...now, data: lane.held })
+        // Gone from the file altogether: his words are written as a new entry then.
+        if (error instanceof GoneError) lane.stored = null
+        lane.dirty = true
+        lane.retry = window.setTimeout(() => {
+          lane.retry = null
+          if (started === epoch && lanes.get(id) === lane && lane.dirty) void run(id, lane)
+        }, RETRY_DELAYS[Math.min(lane.failures, RETRY_DELAYS.length - 1)]!)
+        lane.failures++
+        flag('failed', id, true)
+        if (!told) errorToast(`${sent.draft ? 'What you typed' : 'That'} could not be saved yet. It is still here, and the app keeps trying.`, error)
+        return false
+      }
       lane.dirty = false
       // Back to what is stored. Undo steps that lead to data never written go with it.
       if (lane.stored) putEntry(lane.stored)
@@ -316,35 +353,44 @@ async function drain(id: string, lane: Lane): Promise<boolean> {
   return true
 }
 
+class GoneError extends Error {}
+
 async function write(entry: Entry, lane: Lane): Promise<Entry> {
   if (!lane.stored) return (await api.createEntry({ id: entry.id, data: entry.data })).entry
   let result = await api.saveEntry({ id: entry.id, expectedRevision: lane.stored.revision, data: entry.data })
   if (result.status === 'stale') result = await api.saveEntry({ id: entry.id, expectedRevision: result.current.revision, data: entry.data })
   if (result.status === 'ok') return result.entry
-  throw new Error(result.status === 'missing' ? 'It is no longer in the journal.' : 'It changed elsewhere.')
+  if (result.status === 'missing') throw new GoneError('It is no longer in the journal.')
+  throw new Error('It changed elsewhere.')
 }
 
-/** Resolves once everything known about this entry is written: true when it is, false when a write failed. */
+/** Resolves once everything known about this entry is written: true when it is, false when a write failed. What a failed write left waiting is tried again. */
 export function whenSaved(id: string): Promise<boolean> {
-  return lanes.get(id)?.running ?? Promise.resolve(true)
+  const lane = lanes.get(id)
+  if (!lane) return Promise.resolve(true)
+  return lane.running ?? (lane.dirty ? run(id, lane) : Promise.resolve(true))
 }
+
+/** What he wrote on this entry is not stored yet, and still in the window. */
+export const isHeld = (id: string): boolean => lanes.get(id)?.held != null
 
 /**
  * A new entry, in the views at once. It is written in the background; `whenSaved(entry.id)` tells
  * how that went. Every new trade, run and day page is in the calendar showing unless `book` names
  * one (whatever calendar the data carried); the box's draft is in none until it is sent.
  */
-export function createEntry(data: EntryData, options: { book?: Book } = {}): Entry {
+export function createEntry(data: EntryData, options: { book?: Book; hold?: boolean } = {}): Entry {
   const stamped = data.draft ? data : withBook(data, options.book ?? showingBook())
   // A day has one record in each calendar: a second one's words and pictures go onto the one that is there.
   const held = stamped.kind === 'day' ? getTrades().days[slotOfRecord(stamped)] : undefined
   if (held) {
-    void updateEntry(held.id, (mine) => mergeDayData(mine, stamped) ?? mine)
+    void updateEntry(held.id, (mine) => mergeDayData(mine, stamped) ?? mine, { hold: options.hold })
     return entryById(held.id) ?? held
   }
   const now = appNow()
   const entry: Entry = { id: newId(), revision: 0, createdAt: now, updatedAt: now, deletedAt: null, data: stamped }
-  const lane: Lane = { stored: null, dirty: true, running: null }
+  const lane = newLane(null, true)
+  if (options.hold) lane.held = stamped
   lanes.set(entry.id, lane)
   putEntry(entry)
   void run(entry.id, lane)
@@ -356,9 +402,11 @@ export function createEntry(data: EntryData, options: { book?: Book } = {}): Ent
  * returns the next; returning the same object means nothing changed. With `undoLabel` the
  * change is one step of the journal's undo. The entry keeps its calendar whatever the recipe
  * returns; only `rebook` lets the recipe's calendar stand (`moveEntry`, an undo putting a whole
- * earlier record back). Resolves true once written, false when it was rolled back.
+ * earlier record back). `hold`: he wrote, pasted or set this himself, so a failed write leaves it
+ * in the window and is tried again; without it a failed write takes the change back. Resolves true
+ * once written, false when the write failed.
  */
-export function updateEntry(id: string, recipe: (data: EntryData) => EntryData, options: { undoLabel?: string; joinUndo?: boolean; rebook?: boolean } = {}): Promise<boolean> {
+export function updateEntry(id: string, recipe: (data: EntryData) => EntryData, options: { undoLabel?: string; joinUndo?: boolean; rebook?: boolean; hold?: boolean } = {}): Promise<boolean> {
   const found = entryById(id)
   if (!found) return Promise.resolve(false)
   // A day's record first takes in what other records of its day hold (a backup brought a second one).
@@ -372,6 +420,7 @@ export function updateEntry(id: string, recipe: (data: EntryData) => EntryData, 
   if (options.undoLabel && !joins) pushUndo({ kind: 'data', id, before: entry.data, label: options.undoLabel })
   putEntry({ ...entry, data: next, updatedAt: appNow() })
   lane.dirty = true
+  if (options.hold) lane.held = next
   return run(id, lane)
 }
 
@@ -457,17 +506,18 @@ export function newDayData(day: DayKey, book: Book = 'eval'): EntryData {
  * nothing. With `undoLabel` the change is one step of the journal's undo (`joinUndo` as for
  * `updateEntry`). Each calendar has its own page of a date: `book` names whose (the calendar
  * showing unless given; the day page passes its own, so words typed on it land there even when
- * the switch has moved meanwhile). Resolves true once written, false when it was rolled back.
+ * the switch has moved meanwhile). `hold` as for `updateEntry`. Resolves true once written, false
+ * when the write failed.
  */
-export function updateDay(day: DayKey, recipe: (data: EntryData) => EntryData, options: { undoLabel?: string; joinUndo?: boolean; book?: Book } = {}): Promise<boolean> {
+export function updateDay(day: DayKey, recipe: (data: EntryData) => EntryData, options: { undoLabel?: string; joinUndo?: boolean; book?: Book; hold?: boolean } = {}): Promise<boolean> {
   if (!getTrades().loaded || !isDayKey(day)) return Promise.resolve(false)
   const book = options.book ?? showingBook()
   const held = getTrades().days[daySlot(book, day)]
-  if (held) return updateEntry(held.id, recipe, { undoLabel: options.undoLabel, joinUndo: options.joinUndo })
+  if (held) return updateEntry(held.id, recipe, { undoLabel: options.undoLabel, joinUndo: options.joinUndo, hold: options.hold })
   const base = newDayData(day, book)
   const next = sameKind(base, recipe(base))
   if (next === base || isEmptyDay(next)) return Promise.resolve(true)
-  const entry = createEntry(next, { book })
+  const entry = createEntry(next, { book, hold: options.hold })
   // Taking it back leaves the day with an empty record, which shows nowhere.
   if (options.undoLabel) pushUndo({ kind: 'data', id: entry.id, before: base, label: options.undoLabel })
   return whenSaved(entry.id)
@@ -479,17 +529,17 @@ export function toggleStar(id: string): Promise<boolean> {
   if (!entry) return Promise.resolve(false)
   const on = entry.data.starredAt == null
   announce(on ? 'Starred.' : 'Star removed.')
-  return updateEntry(id, (data) => ({ ...data, starredAt: on ? appNow() : null }), { undoLabel: on ? 'Star' : 'Remove the star' })
+  return updateEntry(id, (data) => ({ ...data, starredAt: on ? appNow() : null }), { undoLabel: on ? 'Star' : 'Remove the star', hold: true })
 }
 
-/** A few words of his naming a trade: one line, at most 80 characters; '' takes the name away. One undo step (typing on joins it). */
-export function setLabel(id: string, text: string): Promise<boolean> {
+/** A few words of his naming a trade: one line, at most 80 characters; '' takes the name away. One undo step (typing on joins it). `quiet`: he is still typing it. */
+export function setLabel(id: string, text: string, quiet = false): Promise<boolean> {
   const entry = getTrades().entries[id]
   if (!entry) return Promise.resolve(false)
   const label = cleanLabel(text)
   if (label === (entry.data.label ?? '')) return whenSaved(id)
-  announce(label === '' ? 'Name removed.' : 'Name saved.')
-  return updateEntry(id, (data) => ({ ...data, label }), { undoLabel: 'Name the trade', joinUndo: true })
+  if (!quiet) announce(label === '' ? 'Name removed.' : 'Name saved.')
+  return updateEntry(id, (data) => ({ ...data, label }), { undoLabel: 'Name the trade', joinUndo: true, hold: true })
 }
 
 // ---------------------------------------------------------------- the draft (the box's unsent words)
@@ -536,13 +586,11 @@ async function writeDraftText(): Promise<boolean> {
   pendingText = null
   const draft = getTrades().draft
   let saved: Promise<boolean>
-  if (draft) saved = updateEntry(draft.id, (data) => (data.rawText === text ? data : { ...data, rawText: text }))
+  if (draft) saved = updateEntry(draft.id, (data) => (data.rawText === text ? data : { ...data, rawText: text }), { hold: true })
   else if (text.trim() === '') saved = Promise.resolve(true)
-  else saved = whenSaved(createEntry({ ...newDraftData(), rawText: text }).id)
+  else saved = whenSaved(createEntry({ ...newDraftData(), rawText: text }, { hold: true }).id)
+  // Not written: the draft holds them, and is written as soon as it can be.
   const ok = await saved
-  // Not written: the words are held here again, so the next flush (hiding, quitting) tries once more.
-  // (A failed write puts the draft back to its older stored words, so those are not his words either.)
-  if (!ok && pendingText === null && getTrades().draft?.data.rawText !== text) pendingText = text
   syncUnsaved()
   return ok
 }
@@ -551,10 +599,10 @@ async function writeDraftText(): Promise<boolean> {
 function changeDraft(recipe: (data: EntryData) => EntryData): Promise<boolean> {
   void writeDraftText()
   const draft = getTrades().draft
-  if (draft) return updateEntry(draft.id, recipe)
+  if (draft) return updateEntry(draft.id, recipe, { hold: true })
   const data = recipe({ ...newDraftData(), rawText: pendingText ?? '' })
   if (isEmptyEntry(data)) return Promise.resolve(true)
-  return whenSaved(createEntry({ ...data, draft: true }).id)
+  return whenSaved(createEntry({ ...data, draft: true }, { hold: true }).id)
 }
 
 /** Change the draft, making it when there is none (pictures, One trade | Several). A draft left with no words and no pictures is dropped. */
@@ -620,12 +668,18 @@ function closeIfElsewhere(id: string): void {
   if (entry && bookOf(entry.data) !== showingBook()) closePagesOf(id)
 }
 
+const NOT_MOVED = 'The entry could not be moved to Trash.'
+
 /** Move an entry to Trash (with an Undo toast). It leaves every view and any page showing it closes. */
 export async function trashEntry(id: string): Promise<boolean> {
   const found = entryById(id)
   if (!found) return false
   const wasDay = found.data.kind === 'day'
-  await whenSaved(id)
+  // What is not stored would not be in the Trash either: it stays where it is, and says so.
+  if (!(await whenSaved(id)) && isHeld(id)) {
+    errorToast(NOT_MOVED, new Error('It is not saved yet.'))
+    return false
+  }
   const lane = lanes.get(id)
   // Never stored (its first write failed): there is nothing to move.
   if (lane && !lane.stored) return false
@@ -641,7 +695,7 @@ export async function trashEntry(id: string): Promise<boolean> {
     announce(`${what} moved to Trash.`)
     return true
   } catch (error) {
-    errorToast('The entry could not be moved to Trash.', error)
+    errorToast(NOT_MOVED, error)
     return false
   }
 }
@@ -751,11 +805,12 @@ export async function applyBatch(
   for (const id of batch.trash ?? []) {
     const found = entryById(id)
     if (!found || found.data.kind === 'day') continue
-    await whenSaved(id)
+    const written = await whenSaved(id)
     const lane = lanes.get(id)
     // Never stored (its first write failed): there is nothing to move.
-    if (lane && !lane.stored) continue
+    if (lane && !lane.stored && !isHeld(id)) continue
     try {
+      if (!written && isHeld(id)) throw new Error('It is not saved yet.')
       const result = await api.trashEntry(id)
       removeEntry(id)
       lanes.delete(id)
@@ -763,7 +818,7 @@ export async function applyBatch(
       setState({ trashCount: result.trashCount })
       trashed.push(id)
     } catch (error) {
-      errorToast('The entry could not be moved to Trash.', error)
+      errorToast(NOT_MOVED, error)
       await untrash(trashed)
       return { ok: false, made: [] }
     }
@@ -1375,7 +1430,7 @@ function attach(metas: readonly ShotMeta[], target: ShotTarget, place: Place = p
   }
   if (entryId !== null) {
     if (!entryById(entryId)) return 0
-    void updateEntry(entryId, count)
+    void updateEntry(entryId, count, { hold: true })
   } else void changeDraft(count)
   const added = after - before
   if (added < metas.length) toast(`An entry holds up to ${MAX_SHOTS} pictures.`, { duration: 5000 })
@@ -1431,7 +1486,7 @@ export function addDayShots(day: DayKey, metas: readonly ShotMeta[], role: 'morn
       added = shots.length
       return shots.length === 0 ? data : { ...data, shots: [...data.shots, ...shots] }
     },
-    { undoLabel: metas.length === 1 ? 'Add a picture' : 'Add pictures', book }
+    { undoLabel: metas.length === 1 ? 'Add a picture' : 'Add pictures', book, hold: true }
   )
   if (added < metas.length) toast(`A day holds up to ${MAX_SHOTS} pictures.`, { duration: 5000 })
   if (added > 0) announce(added === 1 ? 'Picture added.' : `${added} pictures added.`)
@@ -1579,9 +1634,11 @@ export function inlineBoxDone(): void {
 
 /** Before the window hides, the app quits or a backup runs: everything typed or changed is written. */
 async function flushJournal(): Promise<boolean> {
-  const results = await Promise.all([writeDraftText(), uiTimer !== null ? writeConfig() : (configRunning ?? true), ...[...lanes.values()].map((lane) => lane.running ?? true)])
+  // `whenSaved` also tries again what a failed write left waiting.
+  const lanesWritten = (): Array<Promise<boolean>> => [...lanes.keys()].map((id) => whenSaved(id))
+  const results = await Promise.all([writeDraftText(), uiTimer !== null ? writeConfig() : (configRunning ?? true), ...lanesWritten()])
   // The draft's own write was started by writeDraftText above; wait for whatever that queued too.
-  const late = await Promise.all([...lanes.values()].map((lane) => lane.running ?? true))
+  const late = results.includes(false) ? [] : await Promise.all(lanesWritten())
   return !results.includes(false) && !late.includes(false)
 }
 

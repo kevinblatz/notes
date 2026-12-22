@@ -101,7 +101,7 @@ export function FactSheet({ entryId, mode }: FactSheetProps) {
       const chips = Array.from(sheet.current?.querySelectorAll('button.chip-main') ?? [])
       const at = chips.findIndex((chip) => chip.closest('[data-testid]')?.getAttribute('data-testid') === `fact-${fact.id}`)
       pointAt(entryId, [])
-      void updateEntry(entryId, recipe, { undoLabel: label })
+      void updateEntry(entryId, recipe, { undoLabel: label, hold: true })
       focusChipAt(sheet.current, at)
     }
     if (fact.key) {

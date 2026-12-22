@@ -16,6 +16,8 @@ import { Check, ChevronRight, Plus } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { cleanLabel } from '@shared/trades/sanitize'
 import type { Entry } from '@shared/trades/types'
+import { useSoon } from '../../lib/soon'
+import { announce } from '../../state/actions'
 import { setLabel, updateEntry } from '../actions'
 import { FactEditor } from '../facts/FactEditor'
 import type { FieldId } from '../facts/model'
@@ -64,8 +66,9 @@ export function Tags({ entry }: { entry: Entry }) {
 /** The trade's own name: one line, at most 80 characters, stored by `setLabel`. */
 function NameLine({ entryId, label }: { entryId: string; label: string }) {
   const field = useRef<HTMLInputElement>(null)
-  /** Typed and not yet saved; null once it has been. */
+  /** Typed, and he is not done with it; null once he is. */
   const typed = useRef<string | null>(null)
+  const soon = useSoon(async () => (typed.current === null ? true : setLabel(entryId, typed.current, true)))
   // A name changed elsewhere (undo) shows, unless he is typing in it.
   useEffect(() => {
     const input = field.current
@@ -73,19 +76,14 @@ function NameLine({ entryId, label }: { entryId: string; label: string }) {
   }, [label])
   const save = (): void => {
     const input = field.current
+    const changed = typed.current !== null
+    void soon.now()
     typed.current = null
     if (!input) return
     const clean = cleanLabel(input.value)
     if (clean !== input.value) input.value = clean
-    if (clean !== label) void setLabel(entryId, clean)
+    if (changed) announce(clean === '' ? 'Name removed.' : 'Name saved.')
   }
-  // The page replaced under the box (Alt+→ to the next trade): what was typed is still saved.
-  useEffect(
-    () => () => {
-      if (typed.current !== null) void setLabel(entryId, typed.current)
-    },
-    [entryId]
-  )
   return (
     <input
       ref={field}
@@ -100,6 +98,7 @@ function NameLine({ entryId, label }: { entryId: string; label: string }) {
       data-testid="trade-name"
       onChange={(event) => {
         typed.current = event.target.value
+        soon.touch()
       }}
       onBlur={save}
       onKeyDown={(event) => {
@@ -158,7 +157,7 @@ function ChipRow({ entry, list }: { entry: Entry; list: ChipList }) {
   const model = entry.data.review.model
 
   const tick = (chip: TickChip): void => {
-    void updateEntry(entry.id, (current) => tickChip(current, list, chip, getTrades().config), { undoLabel: tickLabel(chip) })
+    void updateEntry(entry.id, (current) => tickChip(current, list, chip, getTrades().config), { undoLabel: tickLabel(chip), hold: true })
   }
 
   const chipButton = (chip: TickChip): React.ReactNode => (
@@ -208,7 +207,7 @@ function ChipRow({ entry, list }: { entry: Entry; list: ChipList }) {
             aria-pressed={model}
             title="The trade that shows this setup best: Study brings it up first"
             data-testid="entry-model"
-            onClick={() => void updateEntry(entry.id, (current) => ({ ...current, review: { ...current.review, model: !current.review.model } }), { undoLabel: model ? 'Not a model example' : 'Model example' })}
+            onClick={() => void updateEntry(entry.id, (current) => ({ ...current, review: { ...current.review, model: !current.review.model } }), { undoLabel: model ? 'Not a model example' : 'Model example', hold: true })}
           >
             {model ? <Check size={12} strokeWidth={2.4} aria-hidden="true" /> : null}
             Model example

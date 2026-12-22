@@ -1,0 +1,147 @@
+/**
+ * A write that fails (a full disk, a backup program holding the file) and what he wrote
+ * (trades/actions.ts, `hold`): his words stay in the window, are tried again by themselves, and go
+ * out before anything ends. Only a step the app made of several changes goes back.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
+import { clearTrades, getTrades, setTrades } from '../../../src/renderer/src/trades/store'
+import { entry, journal } from './fixtures'
+
+const NOW = Date.UTC(2026, 10, 28, 1, 0)
+const door = vi.hoisted(() => ({ fails: false, gone: false, slow: 0, file: new Map<string, unknown>() }))
+const said = vi.hoisted(() => [] as string[])
+
+vi.mock('../../../src/renderer/src/lib/api', () => {
+  const wait = (): Promise<void> => (door.slow ? new Promise((resolve) => setTimeout(resolve, door.slow)) : Promise.resolve())
+  return {
+    api: {
+      createEntry: vi.fn(async ({ id, data }: { id: string; data: EntryData }) => {
+        await wait()
+        if (door.fails) throw new Error('The disk is full.')
+        door.file.set(id, data)
+        return { entry: { id, data, revision: 1, createdAt: NOW, updatedAt: NOW, deletedAt: null } }
+      }),
+      saveEntry: vi.fn(async ({ id, data, expectedRevision }: { id: string; data: EntryData; expectedRevision: number }) => {
+        await wait()
+        if (door.fails) throw new Error('The disk is full.')
+        if (door.gone) return { status: 'missing' }
+        door.file.set(id, data)
+        return { status: 'ok', entry: { id, data, revision: expectedRevision + 1, createdAt: NOW, updatedAt: NOW, deletedAt: null } }
+      }),
+      saveJournalConfig: vi.fn(async (config: JournalConfig) => ({ config, keptAccountIds: [] }))
+    }
+  }
+})
+vi.mock('../../../src/renderer/src/lib/images', () => ({ importImageFile: vi.fn() }))
+vi.mock('../../../src/renderer/src/state/actions', () => ({
+  announce: vi.fn(),
+  registerFlusher: vi.fn(() => () => undefined),
+  reportUnsavedFrom: vi.fn(),
+  toast: (message: string) => said.push(message),
+  switchTab: async () => true
+}))
+vi.mock('../../../src/renderer/src/state/hotkeys', () => ({ endInlineTyping: vi.fn() }))
+
+const { flushJournalNow: flushJournal, isHeld, resetJournal, trashEntry, updateEntry, whenSaved } = await import('../../../src/renderer/src/trades/actions')
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.stubGlobal('window', { setTimeout, clearTimeout })
+  Object.assign(door, { fails: false, gone: false, slow: 0 })
+  door.file.clear()
+  said.length = 0
+})
+afterEach(async () => {
+  clearTrades()
+  await resetJournal()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+let count = 0
+function holds(rawText: string): Entry {
+  const held = entry(`held-${++count}`, { rawText })
+  setTrades({ loaded: true, entries: { [held.id]: held }, config: journal() })
+  return held
+}
+const words = (id: string): string => getTrades().entries[id]!.data.rawText
+const inFile = (id: string): string | undefined => (door.file.get(id) as EntryData | undefined)?.rawText
+const write = (id: string, rawText: string, hold = true): Promise<boolean> => updateEntry(id, (data) => ({ ...data, rawText }), { hold })
+
+describe('what he wrote, when it cannot be stored', () => {
+  it('stays in the window, is said once, and is stored by itself when the file can be written again', async () => {
+    const { id } = holds('Long.')
+    door.fails = true
+    expect(await write(id, 'Long. Waited for the sweep.')).toBe(false)
+    expect(words(id)).toBe('Long. Waited for the sweep.')
+    expect(isHeld(id)).toBe(true)
+    expect(getTrades().failed[id]).toBe(true)
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(words(id)).toBe('Long. Waited for the sweep.')
+    expect(said).toHaveLength(1)
+    door.fails = false
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(inFile(id)).toBe('Long. Waited for the sweep.')
+    expect(isHeld(id)).toBe(false)
+    expect(getTrades().failed[id]).toBeUndefined()
+  })
+
+  it('is written before anything ends, without waiting for the next try', async () => {
+    const { id } = holds('Long.')
+    door.fails = true
+    await write(id, 'Long. All of it.')
+    expect(await flushJournal()).toBe(false)
+    door.fails = false
+    expect(await flushJournal()).toBe(true)
+    expect(inFile(id)).toBe('Long. All of it.')
+  })
+
+  it('keeps the newest of what he typed on with', async () => {
+    const { id } = holds('')
+    door.fails = true
+    door.slow = 300
+    const first = write(id, 'one')
+    void write(id, 'one two')
+    await vi.advanceTimersByTimeAsync(350)
+    expect(await first).toBe(false)
+    void write(id, 'one two three')
+    door.fails = false
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(await whenSaved(id)).toBe(true)
+    expect(inFile(id)).toBe('one two three')
+    expect(words(id)).toBe('one two three')
+  })
+
+  it('does not come back changed: a step the app put on top goes back, his words stay', async () => {
+    const { id } = holds('Long.')
+    door.fails = true
+    await write(id, 'Long. Mine.')
+    expect(await write(id, 'the app put this', false)).toBe(false)
+    expect(words(id)).toBe('Long. Mine.')
+  })
+
+  it('is written as new when the entry is gone from the file', async () => {
+    const { id } = holds('Long.')
+    door.gone = true
+    await write(id, 'Long. Still mine.')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(inFile(id)).toBe('Long. Still mine.')
+  })
+
+  it('is not moved to Trash while the Trash would get older words', async () => {
+    const { id } = holds('Long.')
+    door.fails = true
+    await write(id, 'Long. Not stored.')
+    await trashEntry(id)
+    expect(words(id)).toBe('Long. Not stored.')
+  })
+})
+
+it('a step the app made goes back when it could not be stored', async () => {
+  const { id } = holds('Long.')
+  door.fails = true
+  expect(await write(id, 'from a batch', false)).toBe(false)
+  expect(words(id)).toBe('Long.')
+  expect(isHeld(id)).toBe(false)
+})

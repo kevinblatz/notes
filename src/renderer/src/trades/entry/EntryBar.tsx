@@ -100,7 +100,7 @@ export function SavedState({ entryId }: { entryId: string }) {
 }
 
 const change = (entryId: string, recipe: (data: EntryData) => EntryData, label: string): void => {
-  void updateEntry(entryId, recipe, { undoLabel: label })
+  void updateEntry(entryId, recipe, { undoLabel: label, hold: true })
 }
 
 /** The day's trades (in its own calendar) that have no words yet, in time order, starting from this one when it is one of them. */

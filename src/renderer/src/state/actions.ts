@@ -59,13 +59,15 @@ export function currentEditor(): EditorHandle | null {
 }
 
 let reportedUnsaved = false
-const unsavedSources = new Set<'note' | 'journal'>()
+type UnsavedSource = 'note' | 'journal' | `box-${number}`
+const unsavedSources = new Set<UnsavedSource>()
 /**
  * Keep the main process informed about whether the window holds writing that is not stored
- * yet: the open note, or the trade journal. When Windows shuts down there is no time to ask,
- * so it goes by the last report. One report covers both; it is true while either has something.
+ * yet: the open note, the trade journal, or a box he is typing in (lib/soon.ts). When Windows
+ * shuts down there is no time to ask, so it goes by the last report. One report covers all of
+ * them; it is true while any has something.
  */
-export function reportUnsavedFrom(source: 'note' | 'journal', unsaved: boolean): void {
+export function reportUnsavedFrom(source: UnsavedSource, unsaved: boolean): void {
   if (unsaved) unsavedSources.add(source)
   else unsavedSources.delete(source)
   const any = unsavedSources.size > 0

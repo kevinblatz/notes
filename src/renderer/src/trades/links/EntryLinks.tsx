@@ -32,12 +32,12 @@ function link(entryId: string, noteId: string): void {
   void updateEntry(
     entryId,
     (data) => (data.noteIds.includes(noteId) || data.noteIds.length >= MAX_ENTRY_LIST ? data : { ...data, noteIds: [...data.noteIds, noteId] }),
-    { undoLabel: 'Link a note' }
+    { undoLabel: 'Link a note', hold: true }
   )
 }
 
 function unlink(entryId: string, noteId: string): void {
-  void updateEntry(entryId, (data) => (data.noteIds.includes(noteId) ? { ...data, noteIds: data.noteIds.filter((id) => id !== noteId) } : data), { undoLabel: 'Unlink a note' })
+  void updateEntry(entryId, (data) => (data.noteIds.includes(noteId) ? { ...data, noteIds: data.noteIds.filter((id) => id !== noteId) } : data), { undoLabel: 'Unlink a note', hold: true })
 }
 
 const EMPTY: Note[] = []

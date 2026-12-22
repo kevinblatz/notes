@@ -18,7 +18,8 @@ import { api } from '../lib/api'
 export const DEBOUNCE_MS = 450
 /** Longest that typed text waits for its first save attempt, however fast the typing. */
 export const MAX_WAIT_MS = 1500
-const RETRY_DELAYS = [1500, 4000, 10000, 20000]
+/** Pauses before a save that failed is tried again (the journal's writes use the same). */
+export const RETRY_DELAYS = [1500, 4000, 10000, 20000]
 
 export interface DraftSnapshot {
   title: string | null

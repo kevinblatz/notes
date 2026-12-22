@@ -1,13 +1,14 @@
 /**
- * "Not saved · Try again" on the entry page. When a write fails, actions.ts puts the entry back
- * to what is stored (and says so in a toast); what he had just changed would be gone. This
- * keeps, for the entry the page shows, the data that was last on screen before such a roll
+ * "Not saved · Try again" on the entry page. What he wrote or set himself stays in the window when
+ * its write fails (actions.ts `hold`): "Try again" only writes it now instead of a little later.
+ * A step the app takes back when its write fails (a move to the other calendar) would be gone:
+ * this keeps, for the entry the page shows, the data that was last on screen before such a roll
  * back, so "Try again" can save that once more. It reads the store and never sets it.
  *
  * Any change counts, from the page itself or from the fact sheet and the legs editor inside it.
  */
 import type { EntryData } from '@shared/trades/types'
-import { updateEntry } from '../actions'
+import { isHeld, updateEntry, whenSaved } from '../actions'
 import { entryById, useTrades } from '../store'
 
 interface Watch {
@@ -33,7 +34,7 @@ export function watchAttempts(id: string): () => void {
     }
     const nowFailed = state.failed[id] === true
     // The roll back lands just before the failure is flagged: what came before it is what he had.
-    if (nowFailed && !failed) watch.lost = watch.before
+    if (nowFailed && !failed) watch.lost = isHeld(id) ? null : watch.before
     if (!nowFailed) watch.lost = null
     failed = nowFailed
   })
@@ -45,6 +46,7 @@ export function watchAttempts(id: string): () => void {
 
 /** Save again what the failed write held. Resolves true once it is stored. */
 export function tryAgain(id: string): Promise<boolean> {
+  if (isHeld(id)) return whenSaved(id)
   const lost = watches.get(id)?.lost ?? null
   // Nothing kept (the page opened after the failure): writing what is shown clears the state once it goes through.
   return updateEntry(id, (data) => (lost ? { ...lost, draft: data.draft } : { ...data }))

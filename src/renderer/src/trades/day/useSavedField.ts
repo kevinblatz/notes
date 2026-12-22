@@ -1,60 +1,60 @@
 /**
  * A multi-line field of the day page that saves itself: uncontrolled (typing never re-renders
- * the page), saved when the keyboard leaves it and when the page is left with the keyboard still
- * in it, so nothing typed is lost. When the stored words change under it (an Undo) and he is not
- * typing in it, the field shows them.
+ * the page), stored while he types (lib/soon.ts), when the keyboard leaves it and when the page is
+ * left with the keyboard still in it, so nothing typed is lost. When the stored words change under
+ * it (an Undo) and he is not typing in it, the field shows them.
  *
  *   stored   the words as stored
- *   save     write them (resolves false when the write failed: the field then keeps what he typed)
+ *   save     write them. A write that fails keeps them where they are and is tried again (actions.ts `hold`).
+ *   inside   the caret is in it: what the page draws around it waits until he is out
  */
-import { useEffect, useRef, type RefObject } from 'react'
-import { registerFlusher } from '../../state/actions'
+import { useEffect, useRef, useState, type FocusEvent, type RefObject } from 'react'
+import { leftForGood } from '../../lib/leaving'
+import { useSoon } from '../../lib/soon'
 
-export function useSavedField(stored: string, save: (text: string) => Promise<boolean>): { ref: RefObject<HTMLTextAreaElement | null>; defaultValue: string; onBlur: () => void } {
+export interface SavedField {
+  field: { ref: RefObject<HTMLTextAreaElement | null>; defaultValue: string; onInput: () => void; onFocus: () => void; onBlur: (event: FocusEvent) => void }
+  inside: boolean
+}
+
+export function useSavedField(stored: string, save: (text: string) => Promise<boolean>): SavedField {
   const ref = useRef<HTMLTextAreaElement>(null)
-  const latest = useRef({ stored, save })
-  latest.current = { stored, save }
+  const latest = useRef(save)
+  latest.current = save
+  const [inside, setInside] = useState(false)
   /** What the field held when it was last in step with the store. */
   const base = useRef(stored)
+  /** The element outlives its ref while the page is being taken down. */
+  const element = useRef<HTMLTextAreaElement | null>(null)
 
-  const flush = (): void => {
-    const field = ref.current
-    if (!field || field.value === base.current) return
-    const text = field.value
-    base.current = text
-    void latest.current.save(text).then((ok) => {
-      // Not stored: his words stay in the field, and the next blur tries again.
-      if (!ok) base.current = latest.current.stored
-    })
-  }
-
-  useEffect(() => registerFlusher(async () => {
-    const field = ref.current
+  const soon = useSoon(async () => {
+    const field = element.current
     if (!field || field.value === base.current) return true
-    const text = field.value
-    base.current = text
-    const ok = await latest.current.save(text)
-    if (!ok) base.current = latest.current.stored
-    return ok
-  }), [])
+    base.current = field.value
+    return latest.current(field.value)
+  })
 
   // The stored words changed elsewhere: show them, unless he is in the middle of typing here.
   useEffect(() => {
     const field = ref.current
+    element.current = field
     if (!field || stored === base.current) return
     const untouched = field.value === base.current
     base.current = stored
     if (untouched || document.activeElement !== field) field.value = stored
-  }, [stored])
+  })
 
-  // Leaving the page with the keyboard still in the field: no blur comes, so save here.
-  useEffect(() => {
-    const field = ref.current
-    return () => {
-      if (!field || field.value === base.current) return
-      void latest.current.save(field.value)
+  return {
+    inside,
+    field: {
+      ref,
+      defaultValue: stored,
+      onInput: () => soon.touch(),
+      onFocus: () => setInside(true),
+      onBlur: (event) => {
+        void soon.now()
+        if (leftForGood(event)) setInside(false)
+      }
     }
-  }, [])
-
-  return { ref, defaultValue: stored, onBlur: flush }
+  }
 }

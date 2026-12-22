@@ -1003,7 +1003,8 @@ test('a narrow window: the trade’s bar keeps its star, its bin and its ⋯ ins
   }
   await failSaves(false)
   await setWindowSize(app, page, 420, 860)
-  await page.getByTestId('entry-retry').click()
+  // The app tries again by itself as well, and may have been quicker: then there is nothing left to press.
+  await page.getByTestId('entry-retry').click({ timeout: 2000 }).catch(() => undefined)
   await expect(page.getByTestId('entry-saved')).toHaveAttribute('data-state', 'saved')
   await expect(entryPage(page).getByTestId('entry-book')).toBeVisible()
 

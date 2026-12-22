@@ -47,7 +47,7 @@ function alreadySet(data: EntryData, field: HandField, value: unknown): boolean 
  * and one undo step).
  */
 export function changeByHand<F extends HandField>(entryId: string, field: F, value: HandValues[F], what: string): void {
-  void updateEntry(entryId, (data) => (alreadySet(data, field, value) ? data : setByHand(data, field, value, getTrades().config)), { undoLabel: `Change ${what}` })
+  void updateEntry(entryId, (data) => (alreadySet(data, field, value) ? data : setByHand(data, field, value, getTrades().config)), { undoLabel: `Change ${what}`, hold: true })
 }
 
 type OwnList = 'setups' | 'confluences' | 'states' | 'mistakes'
@@ -138,11 +138,11 @@ export function FactEditor({ entryId, field, item, anchor, onClose }: FactEditor
     case 'missed':
       return menu([
         // Always his answer, whatever the flag says now: his words are never read as a setup he did not take again (box/reading.ts tookIt).
-        { label: 'I took it', checked: !data.missed, onSelect: () => void updateEntry(entryId, (current) => tookIt(current, getTrades().config), { undoLabel: `Change ${what}` }) },
+        { label: 'I took it', checked: !data.missed, onSelect: () => void updateEntry(entryId, (current) => tookIt(current, getTrades().config), { undoLabel: `Change ${what}`, hold: true }) },
         { label: 'Did not take it', checked: data.missed, onSelect: () => set('missed', true) }
       ])
     case 'kind': {
-      const setKind = (kind: EntryData['kind']): void => void updateEntry(entryId, (current) => setKindByHand(current, kind, getTrades().config), { undoLabel: 'Change one trade or several' })
+      const setKind = (kind: EntryData['kind']): void => void updateEntry(entryId, (current) => setKindByHand(current, kind, getTrades().config), { undoLabel: 'Change one trade or several', hold: true })
       return menu([
         { label: 'One trade', checked: data.kind === 'trade', onSelect: () => setKind('trade') },
         { label: 'Several', checked: data.kind === 'run', onSelect: () => setKind('run') }

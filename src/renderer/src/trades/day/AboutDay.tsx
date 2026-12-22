@@ -21,8 +21,9 @@ export function AboutDay({ day, book, record }: { day: DayKey; book: Book; recor
   const zone = useConfig().profile.timeZone
   const words = record?.data.rawText ?? ''
   const writeUps = record?.data.dayNotes?.writeUps ?? []
-  const field = useSavedField(words, (text) => updateDay(day, (data) => ({ ...data, rawText: text }), { undoLabel: 'About the day', joinUndo: true, book }))
-  const shown = words.trim() !== '' || writeUps.length > 0
+  const { field, inside } = useSavedField(words, (text) => updateDay(day, (data) => ({ ...data, rawText: text }), { undoLabel: 'About the day', joinUndo: true, book, hold: true }))
+  // Emptied under his caret, the box stays until he is out of it.
+  const shown = inside || words.trim() !== '' || writeUps.length > 0
   if (!shown) return null
   return (
     <section className="dp-about" aria-label="About the day" data-testid="day-about">

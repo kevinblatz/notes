@@ -107,12 +107,12 @@ describe('words he is still writing', () => {
     expect(dataOf(id).entryPrice).toBe(740_225)
   })
 
-  it('say so when they could not be stored', async () => {
+  it('say so when they could not be stored, and stay where he wrote them', async () => {
     const { id } = holds('Long.')
     door.fails = true
     expect(await keepWords(id, 'Long. Waited')).toBe(false)
     expect(await saveWords(id, 'Long. Waited for it')).toEqual({ stored: false, line: null })
-    expect(dataOf(id).rawText).toBe('Long.')
+    expect(dataOf(id).rawText).toBe('Long. Waited for it')
   })
 
   it('are read when the journal next opens, once', async () => {

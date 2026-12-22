@@ -22,12 +22,16 @@ export function Morning({ day, book, record }: { day: DayKey; book: Book; record
   const input = useRef<HTMLInputElement>(null)
   const shots = (record?.data.shots ?? []).filter((shot) => shot.role === 'morning')
   const plan = record?.data.dayNotes?.morning ?? ''
-  const field = useSavedField(plan, (text) => updateDay(day, (data) => ({ ...data, dayNotes: { ...(data.dayNotes ?? emptyDayNotes()), morning: text } }), { undoLabel: 'The plan', joinUndo: true, book }))
-  const empty = shots.length === 0 && plan.trim() === ''
+  const { field, inside } = useSavedField(plan, (text) => updateDay(day, (data) => ({ ...data, dayNotes: { ...(data.dayNotes ?? emptyDayNotes()), morning: text } }), { undoLabel: 'The plan', joinUndo: true, book, hold: true }))
+  // The heading comes and goes when he is out of the plan, never while he types in it.
+  const nothing = shots.length === 0 && plan.trim() === ''
+  const asEntered = useRef(nothing)
+  if (!inside || shots.length > 0) asEntered.current = nothing
+  const empty = asEntered.current
 
   const remove = (id: string): void => {
     announce('Picture removed.')
-    void updateDay(day, (data) => ({ ...data, shots: data.shots.filter((shot) => shot.id !== id) }), { undoLabel: 'Remove picture', book })
+    void updateDay(day, (data) => ({ ...data, shots: data.shots.filter((shot) => shot.id !== id) }), { undoLabel: 'Remove picture', book, hold: true })
   }
 
   return (

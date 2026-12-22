@@ -33,6 +33,8 @@ import { DayChart } from '../chart/DayChart'
 import { day as dayShort, dayLong, zoneName } from '../format'
 import { BookTag } from '../BookSwitch'
 import { useBookDays, useBookEntries, useClockQuestion, useConfig, useDayRecord, useDayTrades, useToday } from '../select'
+import { SavedState } from '../entry/EntryBar'
+import { useTrades } from '../store'
 import { Page } from '../ui/Page'
 import { PageBar } from '../ui/PageBar'
 import { AboutDay, SessionLog } from './AboutDay'
@@ -111,6 +113,8 @@ export function DayPage({ day, book }: DayPageProps) {
   const morningArea = usePictureArea(day, 'morning', book)
   const chartArea = usePictureArea(day, 'chart', book)
   const [dropping, setDropping] = useState(false)
+  // Something he wrote on this page could not be stored: said in the bar until it is (nothing is said while all is well).
+  const unsaved = useTrades((s) => record !== null && s.failed[record.id] === true)
 
   // Back from a trade's page: the eye and the keyboard return to that trade's card, not to the top of the day.
   const returnedFrom = useRef(cameBackFrom()).current
@@ -146,6 +150,7 @@ export function DayPage({ day, book }: DayPageProps) {
 
   const steps = (
     <span className="dp-steps">
+      {unsaved && record ? <SavedState entryId={record.id} /> : null}
       <IconButton label={previous ? `The day before: ${dayShort(previous, today)}` : 'No earlier day'} hint="Alt+←" disabled={!previous} onClick={() => previous && openDay(previous, { replace: true })} data-testid="day-previous">
         <ChevronLeft size={16} />
       </IconButton>

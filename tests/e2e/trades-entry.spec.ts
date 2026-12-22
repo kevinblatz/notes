@@ -545,7 +545,8 @@ test('a write that fails says Not saved, calmly; Try again saves what he had don
   })
   expect(colours.shown).not.toBe(colours.danger)
   await failSaves(app, false)
-  await page.getByTestId('entry-retry').click()
+  // The app tries again by itself as well, and may have been quicker: then there is nothing left to press.
+  await page.getByTestId('entry-retry').click({ timeout: 2000 }).catch(() => undefined)
   await expect.poll(async () => (await storedEntry(app, id)).data.review.model).toBe(true)
   await expect(page.getByTestId('entry-saved')).toHaveText('Saved')
   await expect(page.getByTestId('entry-model')).toHaveAttribute('aria-pressed', 'true')

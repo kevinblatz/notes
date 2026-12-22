@@ -43,7 +43,7 @@ function remember(entryId: string, kept: boolean): void {
 /** Resolves false when they could not be stored. */
 export function keepWords(entryId: string, typed: string, joins = false): Promise<boolean> {
   remember(entryId, true)
-  return updateEntry(entryId, (data) => (data.rawText === typed ? data : { ...data, rawText: typed }), { undoLabel: EDIT_LABEL, joinUndo: joins })
+  return updateEntry(entryId, (data) => (data.rawText === typed ? data : { ...data, rawText: typed }), { undoLabel: EDIT_LABEL, joinUndo: joins, hold: true })
 }
 
 /** `line` says what the reading did ("Filled 2 more from your words"); null when it did not run. */
@@ -67,7 +67,7 @@ async function readWords(entryId: string, typed: string, speller: Speller | null
       line = receiptLine(plan.filled.length, plan.withdrawn.length, true)
       return plan.data
     },
-    undo ? { undoLabel: EDIT_LABEL, joinUndo: true } : {}
+    undo ? { undoLabel: EDIT_LABEL, joinUndo: true, hold: true } : { hold: true }
   )
   if (line !== null && stored) remember(entryId, false)
   return { stored, line: stored ? line : null }

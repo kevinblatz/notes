@@ -192,6 +192,9 @@ export function withShotRole(data: EntryData, shotId: string, role: ShotRole): E
   return { ...data, shots: data.shots.map((item) => (item.id === shotId ? { ...item, role } : item)) }
 }
 
+/** A line as the store keeps it. */
+export const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
+
 /** A caption as he types it: one line, at most MAX_CAPTION characters (what the store keeps). */
 export function withShotCaption(data: EntryData, shotId: string, caption: string): EntryData {
   const clean = caption.replace(/[\r\n]+/g, ' ').slice(0, MAX_CAPTION)
