@@ -11,16 +11,17 @@
  * Nothing is kept here but what he chose on the sheet; the review itself is worked out by
  * flow.ts from the files and the journal each time either changes.
  *
- * Eval | Funded (DAY.md 5.1, 5.10): the file is matched against both calendars, so a trade already
- * on file is found wherever it is and keeps its calendar; only the new trades go to the calendar
- * showing when he clicks Import, and the foot says which. One file with every account in it: the
- * boxes on the accounts' totals say whose trades this import takes.
+ * Eval | Funded (DAY.md 5.1, 5.10): one file has every account in it, and each account's part of a
+ * trade goes to the calendar of that account's kind. A new account's kind stands beside its name,
+ * set beforehand. When the trades go anywhere but simply to the calendar showing, one line above the
+ * button says where ("8 trades to Eval, 8 to Funded"), and what they make is said for each calendar
+ * by itself: the money of the two is never added.
  *
  * A trade he threw away is not new: its line says "In Trash" and starts unticked; ticked, it says
  * "Back from Trash". What is in Trash is asked for once, before the first review is drawn.
  */
 import { FileUp } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import '../../styles/trades-import.css'
 import { newId } from '../../lib/ids'
 import { announce, toast } from '../../state/actions'
@@ -36,11 +37,11 @@ import { Side } from '../ui/Side'
 import { WideSheet } from '../ui/WideSheet'
 import { endImportToast, holdImportToast } from './afterImport'
 import { keysOf } from './downloads'
-import { applyImport, idBook, NEW_ACCOUNT, readFiles, reviewOf, startingChoices, stepsOf, withDismissed, withLine, type Choices, type FileProblem, type NewAccount, type Review, type ReviewLine } from './flow'
+import { applyImport, idBook, NEW_ACCOUNT, readFiles, reviewOf, startingChoices, stepsOf, withDismissed, withLine, type Choices, type Figures, type FileProblem, type NewAccount, type Review, type ReviewLine } from './flow'
 import { giveFiles, isOversize } from './given'
-import { otherBook } from '@shared/trades/book'
+import { BOOK_NAME, otherBook } from '@shared/trades/book'
 import { platformName } from '@shared/trades/import'
-import type { Entry } from '@shared/trades/types'
+import type { AccountKind, Entry } from '@shared/trades/types'
 
 /** The words for a count of accounts in a sentence: "Both", "All 4". */
 const allOf = (n: number): string => (n === 2 ? 'Both are' : `All ${n} are`)
@@ -104,8 +105,39 @@ function Problems({ problems, alone }: { problems: FileProblem[]; alone: boolean
 
 // ---------------------------------------------------------------- the parts of a review
 
+/** What the trades make in one calendar. `tagged`: they are in both, so it says which. */
+function Figure({ made, showMoney, tagged }: { made: Figures; showMoney: boolean; tagged: boolean }) {
+  const money = showMoney && made.sum !== null
+  return (
+    <p className={`import-figure${money ? '' : ' is-words'}`}>
+      {money ? <Money cents={made.sum} size="xl" beforeFees={made.fees === 'some' ? 'some' : made.fees === 'before'} testId="import-sum" /> : count(made.tally.trades, 'trade', 'trades')}
+      {tagged ? <BookTag book={made.of} testId="import-made-tag" /> : null}
+    </p>
+  )
+}
+
+/** How many trades, and how they went. */
+function Tally({ made, showMoney, allHere }: { made: Figures; showMoney: boolean; allHere: boolean }) {
+  const trades = count(made.tally.trades, 'trade', 'trades')
+  return (
+    <p className="import-tally" data-testid="import-tally">
+      {/* The count in ink: with the money above and the button below, it is what he checks. */}
+      <strong>{trades}</strong>
+      {dayLine(made.tally).slice(trades.length)}
+      {/* Money on accounts no file is from: how many, and that it is worked out. */}
+      {made.copies ? ` · on ${count(made.copies.accounts, 'account', 'accounts')}, ${made.copies.worked} worked out by size` : ''}
+      {showMoney && made.fees === 'after' ? ' · after fees' : ''}
+      {allHere ? ' · all already here' : ''}
+    </p>
+  )
+}
+
+/** The trades went the same way in both calendars: one line says it. */
+const wentAlike = (a: Figures, b: Figures): boolean => a.fees === b.fees && !a.copies && !b.copies && (['trades', 'wins', 'losses', 'flats'] as const).every((of) => a.tally[of] === b.tally[of])
+
 function Hero({ review, lines, showMoney, allHere }: { review: Review; lines: number; showMoney: boolean; allHere: boolean }) {
-  const trades = count(review.tally.trades, 'trade', 'trades')
+  const once = review.also === null || wentAlike(review, review.also)
+  const figures = review.also !== null && (showMoney || !once) ? [review, review.also] : [review]
   return (
     <header className="import-hero" data-testid="import-hero">
       <p className="import-source" data-testid="import-source">
@@ -123,24 +155,19 @@ function Hero({ review, lines, showMoney, allHere }: { review: Review; lines: nu
       </p>
       {review.tally.trades === 0 ? (
         <p className="import-figure is-words">{lines > 0 ? 'Nothing ticked' : review.skipped > 0 ? 'No account ticked' : 'No finished trades in this file'}</p>
-      ) : showMoney && review.sum !== null ? (
-        <p className="import-figure">
-          <Money cents={review.sum} size="xl" beforeFees={review.fees === 'some' ? 'some' : review.fees === 'before'} testId="import-sum" />
-        </p>
       ) : (
-        <p className="import-figure is-words">{trades}</p>
+        <>
+          <div className="import-mades">
+            {figures.map((made) => (
+              <div key={made.of} className="import-made" data-testid="import-made" data-book={made.of}>
+                <Figure made={made} showMoney={showMoney} tagged={figures.length === 2} />
+                {once ? null : <Tally made={made} showMoney={showMoney} allHere={allHere} />}
+              </div>
+            ))}
+          </div>
+          {once ? <Tally made={review} showMoney={showMoney} allHere={allHere} /> : null}
+        </>
       )}
-      {review.tally.trades > 0 ? (
-        <p className="import-tally" data-testid="import-tally">
-          {/* The count in ink: with the money above and the button below, it is what he checks. */}
-          <strong>{trades}</strong>
-          {dayLine(review.tally).slice(trades.length)}
-          {/* Money on accounts no file is from: how many, and that it is worked out. */}
-          {review.copies ? ` · on ${count(review.copies.accounts, 'account', 'accounts')}, ${review.copies.worked} worked out by size` : ''}
-          {showMoney && review.fees === 'after' ? ' · after fees' : ''}
-          {allHere ? ' · all already here' : ''}
-        </p>
-      ) : null}
     </header>
   )
 }
@@ -229,6 +256,7 @@ function NewAccounts({ accounts, choices, change }: { accounts: NewAccount[]; ch
     change({ names })
   }
   const setTie = (platform: string, id: string): void => change({ ties: { ...choices.ties, [platformName(platform)]: id } })
+  const setKind = (platform: string, kind: AccountKind): void => change({ kinds: { ...choices.kinds, [platformName(platform)]: kind } })
   const title = asks ? (n === 1 ? 'Which account is this?' : 'Which accounts are these?') : n === 1 ? 'The account in this file is new' : `${n} accounts in this file are new`
   return (
     <section className="import-section" aria-labelledby="import-accounts-title" data-testid="import-accounts">
@@ -238,7 +266,12 @@ function NewAccounts({ accounts, choices, change }: { accounts: NewAccount[]; ch
           return (
             <li key={account.platform} className="import-account" data-testid="import-account" data-tie={account.tie ?? ''}>
               {asks ? <TieMenu account={account} onTie={(id) => setTie(account.platform, id)} /> : null}
-              {account.tie === null ? <NameBox account={account} typed={choices.names[platformName(account.platform)] !== undefined} onName={(text) => setName(account.platform, text)} /> : null}
+              {account.tie === null ? (
+                <>
+                  <NameBox account={account} typed={choices.names[platformName(account.platform)] !== undefined} onName={(text) => setName(account.platform, text)} />
+                  <KindSelect value={account.kind} label={`Kind of ${account.name}`} testId="import-account-kind" onChange={(kind) => setKind(account.platform, kind)} />
+                </>
+              ) : null}
               <span className="import-account-platform" title={account.platform}>
                 {account.platform}
               </span>
@@ -246,34 +279,30 @@ function NewAccounts({ accounts, choices, change }: { accounts: NewAccount[]; ch
           )
         })}
       </ul>
-      {fresh === 0 ? null : <NewKind n={fresh} some={asks} choices={choices} change={change} />}
+      {fresh === 0 ? null : <NewFirm n={fresh} some={asks} choices={choices} change={change} />}
     </section>
   )
 }
 
-/** One kind and one firm for every new account. */
-function NewKind({ n, some, choices, change }: { n: number; some: boolean; choices: Choices; change: (patch: Partial<Choices>) => void }) {
+/** One firm for every new account. */
+function NewFirm({ n, some, choices, change }: { n: number; some: boolean; choices: Choices; change: (patch: Partial<Choices>) => void }) {
   return (
-    <>
-      <p className="import-accounts-all">
-        {/* Beside his own accounts, which ones are meant: the new ones. */}
-        <span>{some ? (n === 1 ? 'The new one is' : `The ${n} new ones are`) : n === 1 ? 'It is' : allOf(n)}</span>
-        <KindSelect value={choices.kind} label={n === 1 ? 'Kind of the new account' : 'Kind of the new accounts'} testId="import-accounts-kind" onChange={(kind) => change({ kind })} />
-        <span>at</span>
-        <input
-          type="text"
-          className="setup-input import-accounts-firm"
-          defaultValue={choices.firm}
-          placeholder="Firm, if you like"
-          maxLength={60}
-          autoComplete="off"
-          spellCheck={false}
-          aria-label={n === 1 ? 'Firm of the new account' : 'Firm of the new accounts'}
-          data-testid="import-accounts-firm"
-          onInput={(event) => change({ firm: event.currentTarget.value })}
-        />
-      </p>
-    </>
+    <p className="import-accounts-all">
+      {/* Beside his own accounts, which ones are meant: the new ones. */}
+      <span>{some ? (n === 1 ? 'The new one is' : `The ${n} new ones are`) : n === 1 ? 'It is' : allOf(n)} at</span>
+      <input
+        type="text"
+        className="setup-input import-accounts-firm"
+        defaultValue={choices.firm}
+        placeholder="Firm, if you like"
+        maxLength={60}
+        autoComplete="off"
+        spellCheck={false}
+        aria-label={n === 1 ? 'Firm of the new account' : 'Firm of the new accounts'}
+        data-testid="import-accounts-firm"
+        onInput={(event) => change({ firm: event.currentTarget.value })}
+      />
+    </p>
   )
 }
 
@@ -347,12 +376,16 @@ function Line({ line, elsewhere, showMoney, allNew, onToggle }: { line: ReviewLi
 function Lines({ review, showMoney, choices, change }: { review: Review; showMoney: boolean; choices: Choices; change: (patch: Partial<Choices>) => void }) {
   if (review.days.length === 0) return null
   const toggle = (line: ReviewLine, included: boolean): void => change(withLine(choices, line, included))
-  const allNew = review.days.every((day) => day.lines.every((line) => line.action === 'new'))
+  // Every trade new, and all of them in the same calendars: the heading and the foot say it once.
+  const every = review.days.flatMap((day) => day.lines)
+  const allNew = every.every((line) => line.action === 'new' && line.note === every[0]!.note)
   return (
     <section className={`import-section${allNew ? ' is-all-new' : ''}`} aria-labelledby="import-lines-title" data-testid="import-lines">
       <h2 id="import-lines-title">
         {review.days.length > 1 ? 'The trades, day by day' : 'The trades'}
         {allNew ? ' · all new' : ''}
+        {/* In both calendars: whose money the lines say. */}
+        {showMoney && review.also ? <BookTag book={review.of} testId="import-lines-tag" /> : null}
       </h2>
       {review.days.map((day) => (
         <div key={day.day} className="import-day" data-testid="import-day" data-day={day.day}>
@@ -374,9 +407,9 @@ function Lines({ review, showMoney, choices, change }: { review: Review; showMon
 }
 
 /**
- * Each account's total as the file has it, and the sum. One account: the figure on top already says
- * it. A box on each says whose trades this import takes: a copier's file has every account in it,
- * and the funded ones go to the other calendar (the same file again, with that one showing).
+ * Each account's total as the file has it, and the sum (one for each calendar). One account: the
+ * figure on top already says it. A box on each says whose trades this import takes: a copier's file
+ * has every account in it, also one he keeps no journal of.
  */
 function Totals({ review, showMoney, allHere, choices, change }: { review: Review; showMoney: boolean; allHere: boolean; choices: Choices; change: (patch: Partial<Choices>) => void }) {
   if (review.totals.length < 2) return null
@@ -404,17 +437,21 @@ function Totals({ review, showMoney, allHere, choices, change }: { review: Revie
             <span className="import-total-money">{showMoney ? <Money cents={total.cents} size="sm" /> : null}</span>
           </li>
         ))}
-        {showMoney ? (
-          <li className="import-total is-sum" data-testid="import-total-sum">
-            {boxes ? <span className="import-check-gap" aria-hidden="true" /> : null}
-            <span className="import-total-name">{review.skipped === 0 ? `All ${all} accounts` : `${all - review.skipped} of ${all} accounts`}</span>
-            <span className="import-total-platform" />
-            <span className="import-total-count" />
-            <span className="import-total-money">
-              <Money cents={review.sum} size="md" />
-            </span>
-          </li>
-        ) : null}
+        {showMoney
+          ? (review.also ? [review, review.also] : [review]).map((made, index) => (
+              <li key={made.of} className={`import-total is-sum${index > 0 ? ' is-second' : ''}`} data-testid="import-total-sum" data-book={made.of}>
+                {boxes ? <span className="import-check-gap" aria-hidden="true" /> : null}
+                <span className="import-total-name">
+                  {review.also ? `${BOOK_NAME[made.of]}, ${count(made.accounts, 'account', 'accounts')}` : review.skipped === 0 ? `All ${all} accounts` : `${all - review.skipped} of ${all} accounts`}
+                </span>
+                <span className="import-total-platform" />
+                <span className="import-total-count" />
+                <span className="import-total-money">
+                  <Money cents={made.sum} size="md" />
+                </span>
+              </li>
+            ))
+          : null}
       </ul>
     </section>
   )
@@ -448,12 +485,12 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
     }
   }, [])
   const entries = useMemo(() => (trashed === null || trashed.length === 0 ? live : [...live, ...trashed.filter((entry) => !live.some((other) => other.id === entry.id))]), [live, trashed])
-  // Where the new trades go (`book` below is the sheet's own id book, not a calendar).
+  // The calendar showing (`book` below is the sheet's own id book, not a calendar).
   const showing = useShowingBook()
   const today = useToday()
   const showMoney = useUnit() === 'money'
   const zone = config.profile.timeZone
-  const [choices, setChoices] = useState<Choices>(() => startingChoices(showing))
+  const [choices, setChoices] = useState<Choices>(startingChoices)
   const [busy, setBusy] = useState(false)
   const [trouble, setTrouble] = useState<string | null>(null)
   const book = useRef(idBook(newId)).current
@@ -464,7 +501,6 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
     () => (read.files.length === 0 || trashed === null ? null : reviewOf(read.files, { entries, config }, choices, { now: appNow(), newId, ids: book, today, book: showing })),
     [read, entries, trashed, config, choices, today, showing]
   )
-  const anyNew = review !== null && review.days.some((day) => day.lines.some((line) => line.action === 'new'))
   const lines = review?.days.reduce((sum, day) => sum + day.lines.length, 0) ?? 0
   // Everything is in the journal, or in Trash and left there.
   const allHere = review !== null && lines > 0 && review.days.every((day) => day.lines.every((line) => line.action === 'same' || (line.action === 'back' && !line.included)))
@@ -495,7 +531,7 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
     document.querySelector<HTMLElement>('[data-testid="import-sheet"] [data-autofocus]')?.focus({ preventScroll: true })
   }, [stage])
 
-  // An account left out: the file is not done with, and stays offered (for the other calendar).
+  // An account left out: the file is not done with, and stays offered.
   const finished = review === null || review.skipped > 0 ? [] : keysOf(files)
 
   /** Closing with nothing left to import: the Downloads files it came from are done with. */
@@ -568,9 +604,13 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
               {trouble}
             </p>
           ) : null}
-          {anyNew ? (
+          {review?.goes ? (
             <p className="import-book" data-testid="import-book">
-              New trades go to your <BookTag book={showing} testId="import-book-tag" /> calendar.
+              {review.goes.map((item, index) => (
+                <Fragment key={item.book}>
+                  {index === 0 ? count(item.trades, 'trade', 'trades') : `, ${item.trades}`} to <BookTag book={item.book} testId="import-book-tag" />
+                </Fragment>
+              ))}
             </p>
           ) : null}
           {review !== null && review.elsewhere > 0 ? (

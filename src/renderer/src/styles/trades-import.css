@@ -54,6 +54,20 @@
   color: var(--ink);
   font-weight: 650;
 }
+/* Trades in both calendars: what they made in each, side by side with its tag, never added. */
+.import-mades {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 34px;
+}
+.import-made {
+  min-width: 0;
+}
+.import-made .import-figure:has(.book-tag) {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
 
 /* ------------------------------------------------------------------ warnings, problems, the clock */
 
@@ -122,16 +136,19 @@
   font-size: 12.5px;
   font-weight: 600;
 }
+.import-section h2 .book-tag {
+  margin-left: 8px;
+}
 .import-help {
   margin: 7px 0 0;
   color: var(--ink-soft);
   font-size: 12.5px;
 }
 
-/* New accounts: a name each, the platform's own name small beside it. */
+/* New accounts: a name and a kind each, the platform's own name small beside them. */
 .import-accounts {
   display: grid;
-  grid-template-columns: minmax(0, 13em) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 13em) auto minmax(0, 1fr);
   gap: 5px 12px;
   margin: 0;
   padding: 0;
@@ -397,6 +414,12 @@
   padding-top: 8px;
   border-top: 1px solid var(--line-strong);
 }
+/* The other calendar's sum: one line above the two of them, not one between, so neither reads as the total of both. */
+.import-total.is-second {
+  margin-top: 0;
+  padding-top: 4px;
+  border-top: 0;
+}
 
 /* ------------------------------------------------------------------ no file yet */
 
@@ -495,8 +518,17 @@
   .import-total-platform {
     display: none;
   }
+  /* The platform's name heads its account: beside the name and the kind there is no room for it. */
   .import-accounts {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 10px;
+  }
+  .import-account {
+    row-gap: 2px;
+  }
+  .import-account-platform {
+    grid-column: 1 / -1;
+    order: -1;
   }
 }
 
@@ -556,18 +588,19 @@
   color: var(--ink-faint);
 }
 
-/* His own accounts to choose from: the choice, the name box of a new one, the platform's name. */
+/* His own accounts to choose from: under the platform's name, the choice, and a new one's name and kind. */
 .import-accounts.has-ties {
   grid-template-columns: minmax(0, 1fr);
+  row-gap: 10px;
 }
 .import-accounts.has-ties .import-account {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px 12px;
+  gap: 2px 12px;
   align-items: center;
 }
 .import-accounts.has-ties .import-account-tie {
-  flex: 0 1 13em;
+  flex: 0 1 auto;
   min-width: 0;
 }
 .import-accounts.has-ties .import-account-name {
@@ -575,18 +608,11 @@
   min-width: 0;
 }
 .import-accounts.has-ties .import-account-platform {
-  flex: 1 1 8em;
+  order: -1;
+  flex: 0 0 100%;
 }
-/* Narrow: the platform's name heads its row, so a wrapped row never reads as the next one's. */
 @media (max-width: 520px) {
-  .import-accounts.has-ties {
-    row-gap: 10px;
-  }
-  .import-accounts.has-ties .import-account {
-    row-gap: 2px;
-  }
-  .import-accounts.has-ties .import-account-platform {
-    order: -1;
-    flex-basis: 100%;
+  .import-accounts.has-ties .import-account-name {
+    flex: 1 1 7em;
   }
 }

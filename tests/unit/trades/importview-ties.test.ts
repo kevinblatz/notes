@@ -135,6 +135,13 @@ describe('his accounts with no platform name yet', () => {
     expect(two.newAccounts.map((item) => [item.tie, item.offers.length])).toEqual([[null, 2]])
   })
 
+  it('his one free account is not taken for the file’s when the platform’s name says it is of the other kind', () => {
+    const offered = (platform: string, kind: Account['kind']): string | null => tieOffers([platform], 1, [account('a', 'Eval 1', { kind })], {})[0]!.tie
+    expect([offered('PA-APEX-000000-04', 'evaluation'), offered('PA-APEX-000000-04', 'funded'), offered('APEX-000000-04', 'evaluation'), offered('APEX-000000-04', 'funded')]).toEqual([null, 'a', 'a', 'a'])
+    // Still offered, for him to say.
+    expect(tieOffers(['PA-APEX-000000-04'], 1, [account('a', 'Eval 1')], {})[0]!.offers).toEqual([{ id: 'a', name: 'Eval 1' }])
+  })
+
   it('an account he named as the platform does is chosen; archived accounts and ones with a platform name are not offered', () => {
     const offers = tieOffers(['APEX-000000-01', 'APEX-000000-02'], 2, [account('a', 'apex-000000-02'), account('b', 'Old', { archived: true }), account('c', 'Known', { platformIds: ['OTHER-1'] }), account('d', 'Eval 9')], {})
     expect(offers.map((item) => [item.platform, item.tie, item.offers.map((offer) => offer.id)])).toEqual([

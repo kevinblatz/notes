@@ -2,18 +2,19 @@
  * What the import sheet says is what is stored. For every example file and for made-up days of
  * every kind, with every choice the sheet offers: the large figure, each line and each account's
  * total are read off the sheet, the import is written into a real journal, and the journal is asked
- * for the same money the way the day's page asks (query.ts `summarize`). The trades and their money
- * are also worked out a second way that shares no code with the import (generated-days.ts).
+ * for the same money the way the day's page asks (query.ts `summarize`), each calendar by itself.
+ * The trades and their money are also worked out a second way that shares no code with the import
+ * (generated-days.ts).
  */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { bookOf } from '@shared/trades/book'
+import { entriesIn, entryIn } from '@shared/trades/book'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { accountIdOf, orderKeys } from '@shared/trades/import'
 import { entryNet, legNet } from '@shared/trades/math'
 import { isCounted, queryContext, summarize } from '@shared/trades/query'
-import type { Entry, JournalConfig } from '@shared/trades/types'
+import type { AccountKind, Book, Entry, JournalConfig } from '@shared/trades/types'
 import { Library } from '../../../src/main/store/library'
 import { tallyOf } from '../../../src/renderer/src/trades/format'
 import { applyImport, idBook, readFiles, reviewOf, startingChoices, stepsOf, withLine, type Choices, type GivenFile, type Review } from '../../../src/renderer/src/trades/import/flow'
@@ -38,10 +39,10 @@ function journal(change: (config: JournalConfig) => JournalConfig = (config) => 
   const book = idBook(newId)
   const config = (): JournalConfig => lib.loadJournal().config
   const live = (): Entry[] => lib.loadJournal().entries
-  const review = (files: GivenFile[], choices: Partial<Choices> = {}): Review => {
+  const review = (files: GivenFile[], choices: Partial<Choices> = {}, showing: Book = 'eval'): Review => {
     const read = readFiles(files, ZONE)
     expect(read.problems).toEqual([])
-    return reviewOf(read.files, { config: config(), entries: [...live(), ...lib.trashedTrades()] }, { ...startingChoices(), ...choices }, { now: NOW, newId, ids: book, today: TODAY })
+    return reviewOf(read.files, { config: config(), entries: [...live(), ...lib.trashedTrades()] }, { ...startingChoices(), ...choices }, { now: NOW, newId, ids: book, today: TODAY, book: showing })
   }
   const store = async (sheet: Review): Promise<void> => {
     await applyImport(stepsOf(sheet, [], TODAY), {
@@ -67,22 +68,20 @@ function journal(change: (config: JournalConfig) => JournalConfig = (config) => 
 }
 type Journal = ReturnType<typeof journal>
 
-/** The money and the counts of these entries, asked for a day at a time as the day's page does. */
-function pagesSay(entries: readonly Entry[], config: JournalConfig) {
+/** The money and the counts of these entries in one calendar, asked for a day at a time as its day's page does. */
+function pagesSay(entries: readonly Entry[], config: JournalConfig, book: Book = 'eval') {
   const total = { net: 0, known: 0, trades: 0, wins: 0, losses: 0, flats: 0 }
   for (const day of new Set(entries.map((entry) => entry.data.day))) {
-    for (const book of ['eval', 'funded'] as const) {
-      const own = entries.filter((entry) => entry.data.day === day && bookOf(entry.data) === book && isCounted(entry))
-      if (own.length === 0) continue
-      const summary = summarize(own, queryContext(config, [], TODAY))
-      const tally = tallyOf(summary)
-      total.net += summary.net
-      total.known += summary.netEntries
-      total.trades += tally.trades
-      total.wins += tally.wins
-      total.losses += tally.losses
-      total.flats += tally.flats
-    }
+    const own = entriesIn(entries, book).filter((entry) => entry.data.day === day && isCounted(entry))
+    if (own.length === 0) continue
+    const summary = summarize(own, queryContext(config, [], TODAY))
+    const tally = tallyOf(summary)
+    total.net += summary.net
+    total.known += summary.netEntries
+    total.trades += tally.trades
+    total.wins += tally.wins
+    total.losses += tally.losses
+    total.flats += tally.flats
   }
   return total
 }
@@ -98,13 +97,18 @@ function same(sheet: Review, own: Journal, said: string): void {
   const all = own.live().flatMap((entry) => orderKeys(entry.data))
   expect(new Set(all).size, said).toBe(all.length)
 
-  const pages = pagesSay(stored, config)
-  expect(sheet.sum ?? 0, `${said}: the large figure`).toBe(pages.net)
-  expect(sheet.sum === null, said).toBe(pages.known === 0)
-  expect(sheet.tally, said).toMatchObject({ trades: pages.trades, wins: pages.wins, losses: pages.losses, flats: pages.flats })
+  // The figures it says, each its own calendar's; a calendar it says nothing of has none of these trades.
+  const figures = sheet.also ? [sheet, sheet.also] : [sheet]
+  for (const made of figures) {
+    const pages = pagesSay(stored, config, made.of)
+    expect(made.sum ?? 0, `${said}: the large figure in ${made.of}`).toBe(pages.net)
+    expect(made.sum === null, said).toBe(pages.known === 0)
+    expect(made.tally, said).toMatchObject({ trades: pages.trades, wins: pages.wins, losses: pages.losses, flats: pages.flats })
+  }
+  for (const book of ['eval', 'funded'] as const) if (!figures.some((made) => made.of === book)) expect(pagesSay(stored, config, book).trades, `${said}: ${book}`).toBe(0)
   for (const line of lines) {
     const entry = stored.find((item) => orderKeys(item.data).some((key) => orderKeys(line.planned.data).includes(key)))!
-    const net = entryNet(entry.data, { config })
+    const net = entryNet(entryIn(entry, line.book).data, { config })
     expect(line.cents, `${said}: the ${line.minutes} line`).toBe(net.known ? net.cents : null)
   }
   // Each account's row, for the accounts he took.
@@ -205,6 +209,39 @@ describe('made-up days, with every choice on the sheet', () => {
       expect(own.review([fileOf(day)]).count, said).toBe(0)
       own.close()
     }
+  }, 60_000)
+
+  it('evaluations, funded accounts, his own money and sim in one file, whichever calendar shows: each calendar’s figure is its own accounts’ money', async () => {
+    const KINDS: readonly AccountKind[] = ['evaluation', 'funded', 'personal', 'sim']
+    let both = 0
+    for (let seed = 1; seed <= 40; seed++) {
+      const day = makeDay({ seed: 4000 + seed, accounts: 2 + (seed % 3), style: 'mixed', symbols: seed % 4 === 0 ? ['MESZ6', 'MNQZ6'] : ['MESZ6'] })
+      const pick = random(seed)
+      const kinds = Object.fromEntries(['01', '02', '03', '04'].map((n) => [`apex-000000-${n}`, KINDS[Math.floor(pick() * pick() * 4)]!]))
+      const showing: Book = pick() < 0.5 ? 'eval' : 'funded'
+      const said = `day ${4000 + seed}, ${showing}, ${Object.values(kinds).join(' ')}`
+      const calendarOf = (platform: string): Book => (kinds[platform.toLowerCase()] === 'evaluation' ? 'eval' : kinds[platform.toLowerCase()] === 'funded' ? 'funded' : showing)
+      const own = journal()
+      // In one go, or the first two accounts, then the whole file; what is left out comes in after.
+      if (pick() < 0.4) {
+        const some = own.review([fileOf(day)], { kinds, skipped: new Set(['apex-000000-01']) }, showing)
+        await own.store(some)
+        same(some, own, `${said}, without one`)
+      }
+      const sheet = own.review([fileOf(day)], { kinds }, showing)
+      await own.store(sheet)
+      same(sheet, own, said)
+      const money = truth(day).accounts
+      for (const book of ['eval', 'funded'] as const) {
+        const its = [...money].filter(([account]) => calendarOf(account) === book)
+        expect(pagesSay(own.live(), own.config(), book).net, `${said}: ${book}`).toBe(its.reduce((sum, [, cents]) => sum + cents, 0))
+      }
+      // One trade is one entry, whatever calendars it stands in, and the same file again writes nothing with either showing.
+      if (sheet.also) both++
+      for (const next of ['eval', 'funded'] as const) expect(own.review([fileOf(day)], { kinds }, next).count, `${said}, again on ${next}`).toBe(0)
+      own.close()
+    }
+    expect(both).toBeGreaterThan(10)
   }, 60_000)
 
   it('dropped in while the day goes on: every sheet is true, and the last one is the whole day', async () => {

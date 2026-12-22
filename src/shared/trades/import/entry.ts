@@ -6,14 +6,18 @@
  * prices, size, legs) carry no origin: to the paragraph reader they look set by hand, so it never
  * overwrites them. Everything of his (the paragraph, setup, confluences, timeframes, feelings,
  * mistakes, rule answers, pictures, review, a typed R) is passed through untouched.
+ *
+ * Eval | Funded (book.ts): the trade is one, and each account's part of it goes to the calendar of
+ * that account's kind when it comes in. A part an earlier import brought stays where it is.
  */
+import { bookOf, bookOfKind, legBook, withPartBooks } from '../book'
 import { MAX_PRICE } from '../sanitize'
 import { fileGross, usualStopOf } from '../math'
 import { realEndMin, realStartMin } from '../query'
 import { newEntryData, withdrawKeys } from '../reader/apply'
 import { addDays, hasLegacyTradingDay, journalClock, momentOf, tradingDayAt } from '../time'
 import type { InstrumentKey } from '../../risk'
-import type { Cents, EntryData, Hundredths, ImportMark, JournalConfig, Leg } from '../types'
+import type { Book, Cents, EntryData, Hundredths, ImportMark, JournalConfig, Leg } from '../types'
 import { contractRoot, ticksInHundredths } from './products'
 import type { FileTrade, PlanOptions, Price4 } from './types'
 
@@ -230,6 +234,14 @@ function settled(draft: EntryData, config: JournalConfig, options: PlanOptions):
 }
 
 /**
+ * Every part in its calendar: the one it is in already (`had`, by its id), else the one its account's
+ * kind says, else `otherwise` (an account of neither kind, or with no name yet).
+ */
+export function inCalendars(data: EntryData, config: Pick<JournalConfig, 'accounts'>, otherwise: Book, had: ReadonlyMap<string, Book> = new Map()): EntryData {
+  return withPartBooks(data, (leg) => had.get(leg.id) ?? bookOfKind(config.accounts.find((account) => account.id === leg.accountId)?.kind, otherwise))
+}
+
+/**
  * A new entry from one copied trade: one FileTrade per account whose file holds it. The rules
  * are the active ones, unanswered, as any new entry gets them (the app's own answers included).
  */
@@ -244,7 +256,7 @@ export function entryFromTrades(trades: readonly FileTrade[], config: JournalCon
   const taken = new Set(legs.map((leg) => leg.accountId).filter((id): id is string => id !== null))
   draft.legs = [...legs, ...copyLegs(ordered, taken, config, options)]
   draft.imported = { source: lead.source ?? 'tradovate', at: options.now, trades: ordered.map(markOf), ...marked(lead) }
-  return settled(draft, config, options)
+  return inCalendars(settled(draft, config, options), config, options.book ?? 'eval')
 }
 
 const isMoneyKey = (key: string): boolean => key.startsWith('pnl:')
@@ -259,6 +271,8 @@ const isMoneyKey = (key: string): boolean => key.startsWith('pnl:')
  * account, and an account he named in his words (its money, when it was only a share of a total,
  * left to be worked out). A leg with no account, last time's accounts (defaults) and accounts a
  * trade only had by default (an old run's, split into its trades) go.
+ *
+ * It then stands in the calendars of the accounts that took it, whichever he typed it in.
  */
 function fillTyped(before: EntryData, trades: readonly FileTrade[], config: JournalConfig, options: PlanOptions): EntryData {
   const lead = leadOf(trades)
@@ -299,7 +313,7 @@ function fillTyped(before: EntryData, trades: readonly FileTrade[], config: Jour
   const copies = copyLegs(ordered, new Set([...named, ...hisAccounts]), config, options)
   draft.legs = [...fromFile, ...copies, ...his]
   draft.imported = { source: lead.source ?? 'tradovate', at: options.now, trades: ordered.map(markOf), ...marked(lead) }
-  return settled(draft, config, options)
+  return inCalendars(settled(draft, config, options), config, bookOf(before))
 }
 
 /** Which leg of an imported entry belongs to each platform account of its mark: by the journal account, else in order among the unnamed. */
@@ -405,7 +419,9 @@ function refreshImported(before: EntryData, mark: ImportMark, trades: readonly F
     }
   }
   draft.imported = next
-  return settled(draft, config, options)
+  // His accounts' kinds count for what comes in: a part that was here stays in its calendar.
+  const had = new Map(before.legs.map((leg) => [leg.id, legBook(leg, before)]))
+  return inCalendars(settled(draft, config, options), config, options.book ?? 'eval', had)
 }
 
 /**

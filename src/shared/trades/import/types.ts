@@ -189,7 +189,7 @@ export interface ImportPlan {
   /**
    * His trades of those days that the files do not hold, on accounts they had only by default (or
    * none): they take the accounts the file's trades that day were on, in their own calendar only
-   * (Eval | Funded: an evaluation file never puts its accounts on a Funded trade). Written with
+   * (Eval | Funded: an evaluation is never put on a Funded trade). Written with
    * the entries, in the same step, for each day Import writes.
    */
   alongside: Array<{ entryId: string; day: DayKey; before: EntryData; data: EntryData }>
@@ -228,9 +228,9 @@ export interface PlanOptions {
    */
   accounts?: readonly Account[]
   /**
-   * The calendar the new trades will go to (book.ts: the one showing). Missing: Eval. Another
-   * account's fill joins an entry only there; his own entries are looked for there first; and
-   * `alongside` touches a trade by the accounts of its own calendar.
+   * The calendar showing (Eval | Funded, book.ts). Missing: Eval. An account's part of a trade goes to
+   * the calendar of its kind; this one is for an account whose kind says neither (his own money, sim, an
+   * account with no name yet), and where his own entries are looked for first when a trade is in both.
    */
   book?: Book
   /**

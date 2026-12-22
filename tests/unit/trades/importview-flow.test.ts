@@ -8,8 +8,9 @@ import { describe, expect, it } from 'vitest'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { newAccountsFor, planImport } from '@shared/trades/import'
 import { sanitizeEntryData, sanitizeJournalConfig } from '@shared/trades/sanitize'
-import { bookOf, withBook } from '@shared/trades/book'
-import type { Account, Book, Entry, EntryData, JournalConfig } from '@shared/trades/types'
+import { calendarsOf, entriesIn, seenIn } from '@shared/trades/book'
+import type { Account, AccountKind, Book, Entry, EntryData, JournalConfig } from '@shared/trades/types'
+import { market, text } from './made-files'
 import { applyImport, COPY_GROUP_NAME, failureText, idBook, readFiles, reviewOf, startingChoices, stepsOf, withDismissed, type Choices, type Doors, type GivenFile, type Review } from '../../../src/renderer/src/trades/import/flow'
 
 const ZONE = 'America/Chicago'
@@ -127,10 +128,10 @@ describe('the review of a four-account day', () => {
     for (const line of lines) expect(line.planned.data.legs.map((leg) => leg.accountId).sort()).toEqual(got.newAccounts.map((item) => item.id).sort())
   })
 
-  it('keeps each new account’s id from one review to the next, takes his names, and renames the others with the kind and the firm', () => {
+  it('keeps each new account’s id from one review to the next, takes his names, and renames the others with their kind and the firm', () => {
     const { review } = harness()
     const a = review([given('day-four-accounts.csv')])
-    const b = review([given('day-four-accounts.csv')], { names: { 'apex-000000-02': '  the  big one ' }, kind: 'funded', firm: 'Apex' })
+    const b = review([given('day-four-accounts.csv')], { names: { 'apex-000000-02': '  the  big one ' }, kinds: Object.fromEntries(['01', '02', '03', '04'].map((n) => [`apex-000000-${n}`, 'funded'] as const)), firm: 'Apex' })
     expect(b.newAccounts.map((item) => item.id)).toEqual(a.newAccounts.map((item) => item.id))
     expect(b.newAccounts.map((item) => item.name)).toEqual(['Apex Funded 1', 'the big one', 'Apex Funded 3', 'Apex Funded 4'])
     expect(b.newAccounts[1]!.prefilled).toBe('Apex Funded 2')
@@ -250,72 +251,145 @@ describe('importing', () => {
     }
   })
 
-  describe('Eval | Funded: whose trades, and which calendar', () => {
+  describe('Eval | Funded: each account’s trades in the calendar of its kind', () => {
     const ONE = 'APEX-000000-01'
     const TWO = 'APEX-000000-02'
     const THREE = 'APEX-000000-03'
     const FOUR = 'APEX-000000-04'
-    /** The rows of these accounts only, as a copier's file of a part of his accounts. */
-    const part = (accounts: string[], name: string): GivenFile => {
+    /** The day with the fourth account called what a funded one is by its platform. */
+    const PA = `PA-${FOUR}`
+    const firstFunded = (): GivenFile => {
       const whole = given('day-four-accounts.csv')
-      const rows = whole.text.split('\r\n')
-      return { name, text: [rows[0]!, ...rows.slice(1).filter((line) => accounts.some((each) => line.endsWith(each)))].join('\r\n') }
+      return { ...whole, text: whole.text.replaceAll(FOUR, PA) }
     }
-    /** The sheet with a calendar showing, against a journal that keeps what it is given in that calendar. */
-    function sheet() {
+    /** The rows of these accounts only, as a copier's file of a part of his accounts. */
+    const part = (accounts: string[], name: string, of = given('day-four-accounts.csv')): GivenFile => {
+      const rows = of.text.split('\r\n')
+      return { name, text: [rows[0]!, ...rows.slice(1).filter((line) => accounts.some((each) => line.endsWith(`,${each}`)))].join('\r\n') }
+    }
+    const EVALS = [ONE, TWO, THREE].map((platform, index) => account(`acct-0000000${index + 1}`, `Eval ${index + 1}`, { platformIds: [platform] }))
+    /** The sheet with a calendar showing, against a journal that keeps what it is given. */
+    function sheet(accounts: Account[] = []) {
       const newId = ids('id')
       const book = idBook(ids('kept'))
-      const { state, doors } = journal(defaultJournalConfig(ZONE, NOW))
+      const { state, doors } = journal({ ...defaultJournalConfig(ZONE, NOW), accounts })
       const look = (file: GivenFile, showing: Book, choices: Partial<Choices> = {}): Review =>
-        reviewOf(readFiles([file], ZONE).files, { config: state.config, entries: state.entries }, { ...startingChoices(showing), ...choices }, { now: NOW, newId, ids: book, today: TODAY, book: showing })
-      const run = async (review: Review, showing: Book): Promise<void> => {
-        const had = new Set(state.entries.map((entry) => entry.id))
-        expect(await applyImport(stepsOf(review, [], TODAY), doors)).toBe('done')
-        state.entries = state.entries.map((entry) => (had.has(entry.id) ? entry : { ...entry, data: withBook(entry.data, showing) }))
-      }
-      const made = (showing: Book): Array<{ trades: number; cents: number; accounts: string[] }> => {
-        const own = state.entries.filter((entry) => bookOf(entry.data) === showing)
-        const named = (id: string | null): string => state.config.accounts.find((account) => account.id === id)?.platformIds?.[0] ?? ''
-        return [{ trades: own.length, cents: own.flatMap((entry) => entry.data.legs).reduce((sum, leg) => sum + (leg.netCents ?? 0), 0), accounts: [...new Set(own.flatMap((entry) => entry.data.legs.map((leg) => named(leg.accountId))))].sort() }]
+        reviewOf(readFiles([file], ZONE).files, { config: state.config, entries: state.entries }, { ...startingChoices(), ...choices }, { now: NOW, newId, ids: book, today: TODAY, book: showing })
+      const run = async (review: Review): Promise<void> => expect(await applyImport(stepsOf(review, [], TODAY), doors)).toBe('done')
+      /** What a calendar holds: its trades, its own accounts' money, and which accounts those are. */
+      const made = (showing: Book): { trades: number; cents: number; accounts: string[] } => {
+        const own = entriesIn(state.entries, showing)
+        const named = (id: string | null): string => state.config.accounts.find((each) => each.id === id)?.platformIds?.[0] ?? ''
+        const legs = own.flatMap((entry) => entry.data.legs)
+        return { trades: own.length, cents: legs.reduce((sum, leg) => sum + (leg.netCents ?? 0), 0), accounts: [...new Set(legs.map((leg) => named(leg.accountId)))].sort() }
       }
       return { state, look, run, made }
     }
+    /** What the sheet says of each calendar it speaks of. */
+    const says = (review: Review): Array<[Book, number | null, number, number]> => [review, ...(review.also ? [review.also] : [])].map((made) => [made.of, made.sum, made.tally.trades, made.accounts])
 
-    it('two files of the same copied trades, one for each calendar: each keeps its own money', async () => {
-      const { look, run, made } = sheet()
-      await run(look(part([ONE, TWO], 'evals.csv'), 'eval'), 'eval')
-      const second = look(part([THREE, FOUR], 'funded.csv'), 'funded')
-      expect(second.plan.counts).toMatchObject({ new: 8, joins: 0 })
-      await run(second, 'funded')
-      expect(made('eval')).toEqual([{ trades: 8, cents: 51000, accounts: [ONE, TWO] }])
-      expect(made('funded')).toEqual([{ trades: 8, cents: 50750, accounts: [THREE, FOUR] }])
+    it('his first funded day, one file with three evaluations and the new account: each calendar gets its own, whichever is showing', async () => {
+      for (const showing of ['eval', 'funded'] as const) {
+        const { state, look, run, made } = sheet(EVALS)
+        const review = look(firstFunded(), showing)
+        // The platform's own name says it: PA.
+        expect(review.newAccounts.map((each) => [each.platform, each.kind, each.name]), showing).toEqual([[PA, 'funded', 'Funded 1']])
+        expect(review.goes, showing).toEqual([{ book: 'eval', trades: 8 }, { book: 'funded', trades: 8 }])
+        // The money of the two is said apart, the calendar showing first.
+        const figures: Array<[Book, number, number, number]> = [['eval', 76375, 8, 3], ['funded', 25375, 8, 1]]
+        expect(says(review), showing).toEqual(showing === 'eval' ? figures : [...figures].reverse())
+        expect([review.count, review.elsewhere], showing).toEqual([8, 0])
+        expect(review.days[0]!.lines.map((line) => line.note), showing).toEqual(Array(8).fill('New'))
+        // A line's money is of the calendar showing: the first trade made five contracts’ 50 points on each account.
+        expect(review.days[0]!.lines[0]!.cents, showing).toBe(showing === 'eval' ? 75000 : 25000)
+        expect(stepsOf(review, [], TODAY).book, showing).toBe(showing)
+        await run(review)
+        expect(state.entries, showing).toHaveLength(8)
+        expect([made('eval'), made('funded')], showing).toEqual([{ trades: 8, cents: 76375, accounts: [ONE, TWO, THREE] }, { trades: 8, cents: 25375, accounts: [PA] }])
+        expect(state.openedIn, showing).toEqual([showing])
+        // The next drop of it: everything is here, in both, and nothing is written.
+        const again = look(firstFunded(), showing)
+        expect([again.count, again.elsewhere, again.goes, says(again)], showing).toEqual([0, 0, null, says(review)])
+      }
     })
 
-    it('one file with every account: the ones unticked are left out whole, and the same file brings them to the other calendar', async () => {
-      const { state, look, run, made } = sheet()
+    it('a new account whose name does not say what it is starts as the calendar showing, and his choice on its line counts', async () => {
+      const { look, run, made } = sheet(EVALS)
       const whole = given('day-four-accounts.csv')
+      const asEval = look(whole, 'eval')
+      expect(asEval.newAccounts.map((each) => [each.kind, each.name])).toEqual([['evaluation', 'Eval 4']])
+      // Simply to the calendar showing: nothing to say.
+      expect([asEval.goes, asEval.also]).toEqual([null, null])
+      const asFunded = look(whole, 'eval', { kinds: { [FOUR.toLowerCase()]: 'funded' } })
+      expect(asFunded.newAccounts.map((each) => [each.kind, each.name])).toEqual([['funded', 'Funded 1']])
+      expect(asFunded.goes).toEqual([{ book: 'eval', trades: 8 }, { book: 'funded', trades: 8 }])
+      await run(asFunded)
+      expect([made('eval').cents, made('funded').cents]).toEqual([76375, 25375])
+    })
+
+    it('every account new: one kind and one name for each, numbered by kind', () => {
+      const { look } = sheet()
+      expect(look(firstFunded(), 'eval').newAccounts.map((each) => each.name)).toEqual(['Eval 1', 'Eval 2', 'Eval 3', 'Funded 1'])
+      const got = look(given('day-four-accounts.csv'), 'funded')
+      expect(got.newAccounts.map((each) => each.name)).toEqual(['Funded 1', 'Funded 2', 'Funded 3', 'Funded 4'])
+      expect(got.config.accounts.every((each) => each.kind === 'funded')).toBe(true)
+      const kinds: Record<string, AccountKind> = { [TWO.toLowerCase()]: 'evaluation', [THREE.toLowerCase()]: 'personal' }
+      expect(look(given('day-four-accounts.csv'), 'funded', { kinds }).newAccounts.map((each) => each.name)).toEqual(['Funded 1', 'Eval 1', 'Personal 1', 'Funded 2'])
+    })
+
+    it('a file of the funded account alone, with Eval showing: its trades and the page that opens are Funded’s', async () => {
+      const { state, look, run, made } = sheet(EVALS)
+      const review = look(part([PA], 'funded.csv', firstFunded()), 'eval')
+      expect(review.goes).toEqual([{ book: 'funded', trades: 8 }])
+      expect(says(review)).toEqual([['funded', 25375, 8, 1]])
+      expect(review.days[0]!.lines.map((line) => line.note)).toEqual(Array(8).fill('New, in Funded'))
+      await run(review)
+      expect(state.openedIn).toEqual(['funded'])
+      // As a Funded trade always was stored: on the trade itself.
+      expect(state.entries.every((entry) => entry.data.book === 'funded' && entry.data.legs.every((leg) => !('book' in leg)))).toBe(true)
+      expect([made('eval').trades, made('funded')]).toEqual([0, { trades: 8, cents: 25375, accounts: [PA] }])
+    })
+
+    it('two files of the same copied trades, one after the other: one trade each, and each calendar has its own money', async () => {
+      const { state, look, run, made } = sheet(EVALS)
+      await run(look(part([ONE, TWO], 'evals.csv'), 'eval'))
+      const second = look(part([THREE, PA], 'more.csv', firstFunded()), 'eval')
+      expect(second.plan.counts).toMatchObject({ new: 0, joins: 8 })
+      expect(second.goes).toEqual([{ book: 'eval', trades: 8 }, { book: 'funded', trades: 8 }])
+      await run(second)
+      expect(state.entries).toHaveLength(8)
+      expect([made('eval'), made('funded')]).toEqual([{ trades: 8, cents: 76375, accounts: [ONE, TWO, THREE] }, { trades: 8, cents: 25375, accounts: [PA] }])
+      // The funded one joining alone goes to Funded and nowhere else.
+      const alone = sheet(EVALS)
+      await alone.run(alone.look(part([ONE], 'evals.csv'), 'eval'))
+      expect(alone.look(part([PA], 'funded.csv', firstFunded()), 'eval').goes).toEqual([{ book: 'funded', trades: 8 }])
+      expect(alone.look(part([PA], 'funded.csv', firstFunded()), 'funded').goes).toBeNull()
+    })
+
+    it('one file with every account: the ones unticked are left out whole, and the same file brings them later', async () => {
+      const { state, look, run, made } = sheet()
+      const whole = firstFunded()
       const all = look(whole, 'eval')
       expect(all.totals.map((total) => total.ticked)).toEqual([true, true, true, true])
-      const evals = look(whole, 'eval', { skipped: new Set(['apex-000000-03', 'apex-000000-04']) })
+      const evals = look(whole, 'eval', { skipped: new Set(['apex-000000-03', PA.toLowerCase()]) })
       // Their rows stay, with the file's figures, to be ticked again; nothing else of theirs does.
-      expect(evals.totals.map((total) => [total.platform, total.ticked, total.cents])).toEqual([[ONE, true, 25625], [TWO, true, 25375], [THREE, false, 25375], [FOUR, false, 25375]])
-      expect(evals.newAccounts.map((account) => [account.platform, account.name])).toEqual([[ONE, 'Eval 1'], [TWO, 'Eval 2']])
+      expect(evals.totals.map((total) => [total.platform, total.ticked, total.cents])).toEqual([[ONE, true, 25625], [TWO, true, 25375], [THREE, false, 25375], [PA, false, 25375]])
+      expect(evals.newAccounts.map((each) => [each.platform, each.name])).toEqual([[ONE, 'Eval 1'], [TWO, 'Eval 2']])
       expect(evals.sum).toBe(51000)
+      expect(evals.also).toBeNull()
       expect(evals.tally).toEqual({ trades: 8, wins: 4, losses: 3, flats: 1 })
       expect(evals.days[0]!.lines[0]!.cents).toBe(50000)
-      await run(evals, 'eval')
-      expect(state.config.accounts.map((account) => account.platformIds)).toEqual([[ONE], [TWO]])
-      // Then the same file with Funded showing, every account ticked: the evals' trades are here, the funded ones are new.
-      const funded = look(whole, 'funded')
-      expect(funded.plan.counts).toEqual({ new: 8, fills: 0, joins: 0, refresh: 0, same: 8 })
-      expect(funded.newAccounts.map((account) => account.name)).toEqual(['Funded 1', 'Funded 2'])
-      expect(funded.count).toBe(8)
-      await run(funded, 'funded')
-      expect(made('eval')).toEqual([{ trades: 8, cents: 51000, accounts: [ONE, TWO] }])
-      expect(made('funded')).toEqual([{ trades: 8, cents: 50750, accounts: [THREE, FOUR] }])
+      await run(evals)
+      expect(state.config.accounts.map((each) => each.platformIds)).toEqual([[ONE], [TWO]])
+      // Then the same file with every account ticked: the two others join the trades that are here.
+      const rest = look(whole, 'eval')
+      expect(rest.plan.counts).toEqual({ new: 0, fills: 0, joins: 8, refresh: 0, same: 0 })
+      expect(rest.newAccounts.map((each) => each.name)).toEqual(['Eval 3', 'Funded 1'])
+      await run(rest)
+      expect([made('eval'), made('funded')]).toEqual([{ trades: 8, cents: 76375, accounts: [ONE, TWO, THREE] }, { trades: 8, cents: 25375, accounts: [PA] }])
       // With no account ticked there is nothing to import, and nothing is said of the file's trades being here.
-      const none = look(whole, 'eval', { skipped: new Set([ONE, TWO, THREE, FOUR].map((name) => name.toLowerCase())) })
-      expect([none.count, none.sum, none.tally.trades, none.newAccounts, none.skipped]).toEqual([0, null, 0, [], 4])
+      const none = look(whole, 'eval', { skipped: new Set([ONE, TWO, THREE, PA].map((name) => name.toLowerCase())) })
+      expect([none.count, none.sum, none.tally.trades, none.newAccounts, none.skipped, none.goes]).toEqual([0, null, 0, [], 4, null])
     })
 
     it('a trade he left out stays out when he unticks an account after it', () => {
@@ -326,44 +400,59 @@ describe('importing', () => {
       expect(less.days[0]!.lines.map((each) => each.included)).toEqual([true, true, false, true, true, true, true, true])
     })
 
-    it('the kind of the new accounts starts as the calendar showing', () => {
-      const { look } = sheet()
-      const whole = given('day-four-accounts.csv')
-      expect(startingChoices().kind).toBe('evaluation')
-      expect(startingChoices('eval').kind).toBe('evaluation')
-      const got = look(whole, 'funded')
-      expect(got.newAccounts.map((account) => account.name)).toEqual(['Funded 1', 'Funded 2', 'Funded 3', 'Funded 4'])
-      expect(got.config.accounts.every((account) => account.kind === 'funded')).toBe(true)
-      // His to change, as before.
-      expect(look(whole, 'funded', { kind: 'evaluation' }).newAccounts.map((account) => account.name)).toEqual(['Eval 1', 'Eval 2', 'Eval 3', 'Eval 4'])
+    it('the funded account trades another size: each calendar has its own, on the sheet and after', async () => {
+      const rows = [
+        market('long', 3, '09:30:00', 6900),
+        market('short', 3, '09:40:00', 6904),
+        market('long', 1, '09:30:01', 6900.25, { account: TWO }),
+        market('short', 1, '09:40:01', 6904, { account: TWO })
+      ]
+      const { state, look, run } = sheet([EVALS[0]!, account('acct-00000009', 'Funded 1', { kind: 'funded', platformIds: [TWO] })])
+      const two = { name: 'two.csv', text: text(rows) }
+      const line = (showing: Book) => look(two, showing).days[0]!.lines[0]!
+      expect((['eval', 'funded'] as const).map((showing) => [line(showing).qty, line(showing).cents])).toEqual([[3, 6000], [1, 1875]])
+      await run(look(two, 'eval'))
+      expect((['eval', 'funded'] as const).map((showing) => seenIn(state.entries[0]!.data, showing).contracts)).toEqual([3, 1])
+      expect(look(two, 'funded').count).toBe(0)
     })
 
     it('the day opens in the calendar the trades are in: the one showing when any of them is there, else the other', async () => {
-      const { state, look, run } = sheet()
-      const whole = given('day-four-accounts.csv')
-      const day = look(whole, 'eval').days[0]!.day
+      const PLUS = [...EVALS, account('acct-00000004', 'Funded 1', { kind: 'funded', platformIds: [FOUR] })]
+      const { state, look, run } = sheet(PLUS)
+      const alone = part([FOUR], 'funded.csv')
+      const day = look(alone, 'eval').days[0]!.day
       const said = (id: string, patch: Partial<EntryData>): Entry => asEntry(id, sanitizeEntryData({ kind: 'trade', day, loggedAt: NOW, instrument: 'MES', book: 'funded', rawText: 'told Q', ...patch }, NOW))
-      // Every one of the file's trades is one he typed in Funded; Eval is showing.
-      const times = look(whole, 'eval').days[0]!.lines.map((line) => ({ entryMin: line.minutes, direction: line.direction }))
+      // Every one of the funded account's trades is one he typed in Funded; Eval is showing.
+      const times = look(alone, 'eval').days[0]!.lines.map((line) => ({ entryMin: line.minutes, direction: line.direction }))
       state.entries = times.map((at, index) => said(`said-${index}`, at))
-      const filled = look(whole, 'eval')
+      const filled = look(alone, 'eval')
       expect(filled.plan.counts).toMatchObject({ fills: 8, new: 0 })
-      expect(filled.elsewhere).toBe(8)
-      expect(filled.days[0]!.lines.every((line) => line.book === 'funded')).toBe(true)
+      expect(filled.goes).toEqual([{ book: 'funded', trades: 8 }])
+      expect(filled.days[0]!.lines.every((line) => line.book === 'funded' && line.note.endsWith(', in Funded'))).toBe(true)
       expect(stepsOf(filled, [], TODAY)).toMatchObject({ day, book: 'funded' })
-      // Six of them, and two new ones: the new ones are on the calendar showing, so that is the page.
-      state.entries = state.entries.slice(0, 6)
-      const mixed = look(whole, 'eval')
-      expect(mixed.elsewhere).toBe(6)
-      expect(stepsOf(mixed, [], TODAY).book).toBe('eval')
-      // The two left out: nothing of this import is on the calendar showing.
-      const fresh = mixed.days[0]!.lines.filter((line) => line.action === 'new').flatMap((line) => line.keys)
-      expect(stepsOf(look(whole, 'eval', { leftOut: new Set(fresh) }), [], TODAY).book).toBe('funded')
-      expect(look(whole, 'funded').elsewhere).toBe(0)
-      expect(stepsOf(look(whole, 'funded'), [], TODAY).book).toBe('funded')
-      state.entries = times.map((at, index) => said(`said-${index}`, at))
-      await run(look(whole, 'eval'), 'eval')
+      await run(filled)
       expect([state.opened, state.openedIn]).toEqual([[day], ['funded']])
+      // The whole file: the evaluations join them, and are in the calendar showing.
+      const whole = look(given('day-four-accounts.csv'), 'eval')
+      expect(whole.goes).toBeNull()
+      expect(stepsOf(whole, [], TODAY).book).toBe('eval')
+      // Dropped once more on Eval, the funded account's file: all here, in the other calendar.
+      const again = look(alone, 'eval')
+      expect([again.count, again.elsewhere, again.goes]).toEqual([0, 8, null])
+      expect(look(alone, 'funded').elsewhere).toBe(0)
+    })
+
+    it('what he told Q in Funded, taken on evaluations: the file’s trade is Eval’s, with his words', async () => {
+      const { state, look, run, made } = sheet(EVALS)
+      const file = part([ONE, TWO, THREE], 'evals.csv')
+      const day = look(file, 'eval').days[0]!
+      state.entries = day.lines.map((line, index) => asEntry(`said-${index}`, sanitizeEntryData({ kind: 'trade', day: day.day, loggedAt: NOW, instrument: 'MES', book: 'funded', rawText: `told Q ${index}`, entryMin: line.minutes, direction: line.direction }, NOW)))
+      const filled = look(file, 'eval')
+      expect([filled.goes, filled.elsewhere]).toEqual([null, 0])
+      expect(filled.days[0]!.lines[0]!.note).toBe('Adds numbers to your 8:35 MES long, now in Eval')
+      await run(filled)
+      expect(state.entries.map((entry) => [entry.data.rawText, calendarsOf(entry.data).join()])).toEqual(day.lines.map((_line, index) => [`told Q ${index}`, 'eval']))
+      expect([made('eval').cents, made('funded').trades]).toEqual([76375, 0])
     })
   })
 

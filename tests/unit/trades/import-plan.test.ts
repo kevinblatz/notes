@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { bookOf, withBook } from '@shared/trades/book'
+import { calendarsOf, entriesIn, legBook, seenIn } from '@shared/trades/book'
 import { tradesOf } from '@shared/trades/import/build'
 import { accountIdOf, entryFromTrades, mergeTrades, momentsOf, toHundredths } from '@shared/trades/import/entry'
-import { planImport } from '@shared/trades/import/plan'
+import { kindInName, planImport } from '@shared/trades/import/plan'
 import type { FileFill, FileOrder, FileTrade, ImportPlan, ParsedFile, PlanOptions } from '@shared/trades/import/types'
 import { entryNet, legNet, outcomeOf, realizedR } from '@shared/trades/math'
 import { compareWhen } from '@shared/trades/query'
@@ -377,7 +377,8 @@ describe('the plan', () => {
     // Its leg gets its exact numbers (27.75 points × $5 less $1.24), in place; the first account's leg and the entry's numbers stay.
     expect(first.data.legs).toEqual([
       entries[0]!.data.legs[0],
-      { id: entries[0]!.data.legs[1]!.id, accountId: 'acct-pa-1', unnamed: null, contracts: 1, instrument: null, status: 'taken', netCents: 13875 - 124, netFrom: 'file', feesCents: 124, feesFrom: 'file' }
+      // PA 1 is a funded account: its part is in the Funded calendar, and says so.
+      { id: entries[0]!.data.legs[1]!.id, accountId: 'acct-pa-1', unnamed: null, contracts: 1, instrument: null, status: 'taken', netCents: 13875 - 124, netFrom: 'file', feesCents: 124, feesFrom: 'file', book: 'funded' }
     ])
     expect(first.data).toMatchObject({ entryPrice: 738000, entryMin: 578, imported: { at: NOW, tIn: at(8, 7), trades: [{ account: A1 }, { account: A3, key: `${A3}|MES|long|2026-12-01T14:38:08Z` }] } })
     // Then both files are already here.
@@ -718,62 +719,144 @@ describe('a trade he typed himself', () => {
   })
 })
 
-describe('Eval | Funded: another account’s fill, and the trade he typed', () => {
+describe('Eval | Funded: one trade, each account’s part in the calendar of its kind', () => {
+  // Eval 1 and Eval 2 are evaluations, PA 1 is funded.
   const solo = config()
-  const showing = (book: 'eval' | 'funded', more: Partial<PlanOptions> = {}): PlanOptions => ({ ...options(), book, ...more })
-  /** What an import with this calendar showing leaves in the journal: new entries in it, the others where they were. */
-  const stored = (entries: readonly Entry[], plan: ImportPlan, book: 'eval' | 'funded'): Entry[] => {
-    const had = new Set(entries.map((item) => item.id))
-    return applied(entries, plan).map((item) => (had.has(item.id) ? item : { ...item, data: withBook(item.data, book) }))
-  }
+  let legIds = 0
+  const showing = (book: 'eval' | 'funded', more: Partial<PlanOptions> = {}): PlanOptions => ({ now: NOW, newId: () => `leg-${++legIds}`, book, ...more })
   const typed = (patch: Partial<EntryData> = {}): Entry => entry({ instrument: 'MES', direction: 'long', entryMin: 9 * 60 + 38, rawText: 'swept london low, felt calm', ...patch })
-  const net = (entries: readonly Entry[], book: 'eval' | 'funded'): number => entries.filter((item) => bookOf(item.data) === book).reduce((sum, item) => sum + item.data.legs.reduce((all, l) => all + (l.netCents ?? 0), 0), 0)
+  /** What a calendar counts: its trades, and the money of its own accounts. */
+  const counts = (entries: readonly Entry[], book: 'eval' | 'funded'): { trades: number; cents: number; accounts: string[] } => {
+    const own = entriesIn(entries, book)
+    return { trades: own.length, cents: own.reduce((sum, item) => sum + (entryNet(item.data, { config: solo }).cents ?? 0), 0), accounts: [...new Set(own.flatMap((item) => item.data.legs.map((l) => l.accountId ?? '?')))].sort() }
+  }
+  const EVALS = { trades: 3, cents: 23750, accounts: ['acct-eval-1', 'acct-eval-2'] }
+  const FUNDED = { trades: 3, cents: 11875, accounts: ['acct-pa-1'] }
+  const whole = (): ParsedFile => file([...day(A1), ...day(A2, 1), ...day(A3, 2)])
 
-  it('a funded account’s file joins no trade of the Eval calendar: its trades are new, in Funded', () => {
-    const first = stored([], planImport([file([...day(A1), ...day(A2, 1)])], { entries: [], config: solo }, showing('eval')), 'eval')
-    const plan = planImport([file(day(A3, 2))], { entries: first, config: solo }, showing('funded'))
-    expect(plan.counts).toEqual({ new: 3, fills: 0, joins: 0, refresh: 0, same: 0 })
-    const all = stored(first, plan, 'funded')
-    // Each calendar keeps its own money.
-    expect([net(all, 'eval'), net(all, 'funded')]).toEqual([23750, 11875])
-    for (const item of all) expect(item.data.legs.map((l) => l.accountId === 'acct-pa-1'), item.id).toEqual(bookOf(item.data) === 'funded' ? [true] : [false, false])
-    // Inside the calendar showing, another account's file still joins what the first one made.
-    expect(planImport([file(day(A2, 2))], { entries: all.filter((item) => !item.data.legs.some((l) => l.accountId === 'acct-eval-2')), config: solo }, showing('funded')).counts).toMatchObject({ joins: 3, new: 0 })
+  it('one file of evaluations and a funded account: the same trades in both calendars, each with its own money, whichever is showing', () => {
+    for (const book of ['eval', 'funded'] as const) {
+      const plan = planImport([whole()], { entries: [], config: solo }, showing(book))
+      expect(plan.counts, book).toEqual({ new: 3, fills: 0, joins: 0, refresh: 0, same: 0 })
+      const all = applied([], plan)
+      expect([counts(all, 'eval'), counts(all, 'funded')], book).toEqual([EVALS, FUNDED])
+      for (const item of all) expect(item.data.legs.map((l) => legBook(l, item.data)), book).toEqual(['eval', 'eval', 'funded'])
+      expect(plan.entries.map((item) => item.line.note), book).toEqual(['New', 'New', 'New'])
+      // The same file again, whichever calendar shows then: nothing is written.
+      for (const next of ['eval', 'funded'] as const) expect(planImport([whole()], { entries: all, config: solo }, showing(next)).counts, `${book} ${next}`).toEqual({ new: 0, fills: 0, joins: 0, refresh: 0, same: 3 })
+    }
   })
 
-  it('every account’s file after the evals’ one: the evals’ trades are here already, and the funded account’s come in new in Funded', () => {
-    const first = stored([], planImport([file([...day(A1), ...day(A2, 1)])], { entries: [], config: solo }, showing('eval')), 'eval')
-    const whole = file([...day(A1), ...day(A2, 1), ...day(A3, 2)])
-    const plan = planImport([whole], { entries: first, config: solo }, showing('funded'))
-    expect(plan.counts).toEqual({ new: 3, fills: 0, joins: 0, refresh: 0, same: 3 })
-    const all = stored(first, plan, 'funded')
-    expect([net(all, 'eval'), net(all, 'funded')]).toEqual([23750, 11875])
-    // The same file again, whichever calendar shows: found in both, nothing written.
-    for (const book of ['eval', 'funded'] as const) expect(planImport([whole], { entries: all, config: solo }, showing(book)).counts, book).toEqual({ new: 0, fills: 0, joins: 0, refresh: 0, same: 6 })
-    // With Eval showing it is one calendar's trade: the third account joins it, as it always did.
-    expect(planImport([whole], { entries: first, config: solo }, showing('eval')).counts).toEqual({ new: 0, fills: 0, joins: 3, refresh: 0, same: 0 })
+  it('a funded account’s file after the evaluations’ one joins their trades, in Funded, and changes nothing in Eval', () => {
+    for (const given of [file(day(A3, 2)), whole()]) {
+      for (const book of ['eval', 'funded'] as const) {
+        const first = applied([], planImport([file([...day(A1), ...day(A2, 1)])], { entries: [], config: solo }, showing('eval')))
+        const plan = planImport([given], { entries: first, config: solo }, showing(book))
+        expect(plan.counts, book).toEqual({ new: 0, fills: 0, joins: 3, refresh: 0, same: 0 })
+        const all = applied(first, plan)
+        expect([counts(all, 'eval'), counts(all, 'funded')], book).toEqual([EVALS, FUNDED])
+        for (const [at, item] of all.entries()) expect(seenIn(item.data, 'eval').legs, item.id).toEqual(first[at]!.data.legs)
+      }
+    }
   })
 
-  it('a line whose trade is in the other calendar says which', () => {
-    const first = stored([], planImport([file(day(A1))], { entries: [], config: solo }, showing('eval')), 'eval')
+  it('an account whose kind says neither, or that has no name yet, goes to the calendar showing', () => {
+    const own = config((c) => {
+      c.accounts[0]!.kind = 'personal'
+      c.accounts[1]!.kind = 'sim'
+      c.accounts[2]!.platformIds = []
+    })
+    for (const book of ['eval', 'funded'] as const) {
+      const all = applied([], planImport([whole()], { entries: [], config: own }, showing(book)))
+      expect(all.map((item) => calendarsOf(item.data)), book).toEqual([[book], [book], [book]])
+      // All of it in Funded is stored as a Funded trade always was: on the trade, none on its parts.
+      expect(all.every((item) => ('book' in item.data) === (book === 'funded') && item.data.legs.every((l) => !('book' in l))), book).toBe(true)
+    }
+  })
+
+  it('a kind changed since counts for what comes in: the parts that are here stay where they are', () => {
+    const first = applied([], planImport([whole()], { entries: [], config: config((c) => (c.accounts[2]!.kind = 'evaluation')) }, showing('eval')))
+    expect(first.every((item) => !('book' in item.data) && item.data.legs.every((l) => !('book' in l)))).toBe(true)
+    // PA 1 is Funded now. The same file: nothing moves, nothing is written.
+    const again = planImport([whole()], { entries: first, config: solo }, showing('funded'))
+    expect(again.counts).toEqual({ new: 0, fills: 0, joins: 0, refresh: 0, same: 3 })
+    expect(again.entries.map((item) => item.line.note)).toEqual(['Already here, in Eval', 'Already here, in Eval', 'Already here, in Eval'])
+    // The next day's trades are in both.
+    const next = whole()
+    const later = { ...next, fills: next.fills.map((f) => ({ ...f, t: f.t + 86_400_000 })) }
+    const all = applied(first, planImport([later], { entries: first, config: solo }, showing('eval')))
+    expect([counts(all, 'eval').trades, counts(all, 'funded')]).toEqual([6, FUNDED])
+    // Numbers that changed in the file are put right where the part is, not moved.
+    const fees = { ...next, fills: next.fills.map((f) => ({ ...f, feeCents: 62 * f.qty })) }
+    const refreshed = planImport([fees], { entries: first, config: solo }, showing('eval'))
+    expect(refreshed.counts.refresh).toBe(3)
+    expect(refreshed.entries.every((item) => calendarsOf(item.data).join() === 'eval')).toBe(true)
+  })
+
+  it('a trade he threw away comes back with each part where its account’s kind says now', () => {
+    const first = applied([], planImport([whole()], { entries: [], config: config((c) => (c.accounts[2]!.kind = 'evaluation')) }, showing('eval')))
+    const thrown = first.map((item) => ({ ...item, deletedAt: NOW, data: { ...item.data, rawText: 'mine' } }))
+    const back = planImport([whole()], { entries: thrown, config: solo }, showing('eval'))
+    expect(back.entries.map((item) => [item.action, item.data.rawText, item.data.legs.map((l) => legBook(l, item.data))])).toEqual(Array(3).fill(['back', 'mine', ['eval', 'eval', 'funded']]))
+    // An account Trash does not know is the same trade: it goes with it.
+    const evals = applied([], planImport([file([...day(A1), ...day(A2, 1)])], { entries: [], config: solo }, showing('eval'))).map((item) => ({ ...item, deletedAt: NOW, data: { ...item.data, rawText: 'mine' } }))
+    const joined = planImport([whole()], { entries: evals, config: solo }, showing('funded'))
+    expect(joined.counts).toMatchObject({ back: 3, new: 0 })
+    expect(joined.entries.every((item) => calendarsOf(item.data).length === 2)).toBe(true)
+  })
+
+  it('a journal an older version kept a trade in twice, once in each calendar: a new account joins the one in its own', () => {
+    const twice = [
+      ...applied([], planImport([file(day(A1))], { entries: [], config: solo }, showing('eval'))),
+      ...applied([], planImport([file(day(A3, 2))], { entries: [], config: solo }, showing('eval')))
+    ]
+    expect([counts(twice, 'eval').trades, counts(twice, 'funded').trades]).toEqual([3, 3])
+    for (const given of [file(day(A2, 3)), whole()]) {
+      const plan = planImport([given], { entries: twice, config: solo }, showing('funded'))
+      expect(plan.counts.joins).toBe(3)
+      expect(plan.counts.new).toBe(0)
+      const all = applied(twice, plan)
+      expect(all).toHaveLength(6)
+      expect([counts(all, 'eval'), counts(all, 'funded')]).toEqual([EVALS, FUNDED])
+    }
+  })
+
+  it('a line whose trade is in the other calendar only says which; one he typed there that is not in it any more says so', () => {
+    const first = applied([], planImport([file(day(A1))], { entries: [], config: solo }, showing('eval')))
     const notes = (book: 'eval' | 'funded', entries: readonly Entry[], fills = day(A1)): string[] => planImport([file(fills)], { entries, config: solo }, showing(book)).entries.map((item) => item.line.note)
     expect(notes('funded', first)).toEqual(['Already here, in Eval', 'Already here, in Eval', 'Already here, in Eval'])
     expect(notes('eval', first)).toEqual(['Already here', 'Already here', 'Already here'])
+    expect(notes('funded', [])).toEqual(['New, in Eval', 'New, in Eval', 'New, in Eval'])
     expect(notes('funded', [typed()])[0]).toBe('Adds numbers to your 9:38 MES long, in Eval')
     expect(notes('eval', [typed()])[0]).toBe('Adds numbers to your 9:38 MES long')
-    expect(notes('eval', [typed({ book: 'funded', said: { at: NOW, via: 'typed' } })])[0]).toBe('Confirms what you told Q: your 9:38 MES long, in Funded')
+    // Typed with Funded showing, and taken on an evaluation: the file knows.
+    expect(notes('eval', [typed({ book: 'funded', said: { at: NOW, via: 'typed' } })])[0]).toBe('Confirms what you told Q: your 9:38 MES long, now in Eval')
+    expect(notes('funded', [typed({ book: 'funded' })])[0]).toBe('Adds numbers to your 9:38 MES long, now in Eval')
+    // On both, it stays where he typed it, and is in the other too: nothing to say.
+    expect(notes('funded', [typed({ book: 'funded' })], [...day(A1), ...day(A3, 1)])[0]).toBe('Adds numbers to your 9:38 MES long')
+    expect(notes('eval', first, day(A3, 1))[0]).toBe('Adds PA 1’s numbers')
   })
 
-  it('typed in both calendars: the file’s fill goes to the one showing, and nothing is taken for a tie', () => {
+  it('what he typed becomes the trade in every calendar an account of it is in, with his words on it once', () => {
+    for (const book of ['eval', 'funded'] as const) {
+      const his = typed(book === 'funded' ? { book } : {})
+      const [first] = planImport([whole()], { entries: [his], config: solo }, showing(book)).entries
+      expect([first!.action, first!.entryId, first!.data.rawText], book).toEqual(['fills', his.id, 'swept london low, felt calm'])
+      expect(first!.data.legs.map((l) => legBook(l, first!.data)), book).toEqual(['eval', 'eval', 'funded'])
+    }
+  })
+
+  it('typed in both calendars: the file’s fill goes to the one in its account’s calendar, the one showing when it has both, and nothing is taken for a tie', () => {
     const inEval = typed()
     const inFunded = typed({ book: 'funded' })
-    for (const [book, id] of [['eval', inEval.id], ['funded', inFunded.id]] as const) {
-      const plan = planImport([file(day())], { entries: [inEval, inFunded], config: solo }, showing(book))
+    const cases: Array<[FileFill[], 'eval' | 'funded', string]> = [[day(), 'eval', inEval.id], [day(), 'funded', inEval.id], [day(A3), 'eval', inFunded.id], [[...day(), ...day(A3, 1)], 'eval', inEval.id], [[...day(), ...day(A3, 1)], 'funded', inFunded.id]]
+    for (const [fills, book, id] of cases) {
+      const plan = planImport([file(fills)], { entries: [inEval, inFunded], config: solo }, showing(book))
       expect(plan.entries.map((item) => [item.action, item.entryId]), book).toEqual([['fills', id], ['new', null], ['new', null]])
       expect(plan.warnings, book).toEqual([])
     }
-    // Two in the calendar showing are still never guessed between, whatever the other one holds.
-    const tie = planImport([file(day())], { entries: [inEval, typed({ entryMin: 577, book: 'funded' }), typed({ entryMin: 579, book: 'funded' })], config: solo }, showing('funded'))
+    // Two in its own calendar are still never guessed between, whatever the other one holds.
+    const tie = planImport([file(day(A3))], { entries: [inEval, typed({ entryMin: 577, book: 'funded' }), typed({ entryMin: 579, book: 'funded' })], config: solo }, showing('funded'))
     expect(tie.entries.map((item) => item.action)).toEqual(['new', 'new', 'new'])
     expect(tie.warnings).toEqual(['9:38 MES long could be more than one of your entries (9:37 MES long, 9:39 MES long): it comes in as a new entry.'])
   })
@@ -789,27 +872,43 @@ describe('Eval | Funded: another account’s fill, and the trade he typed', () =
     expect(planImport([file(day())], { entries: [early, off], config: solo }, showing('funded')).entries.map((item) => [item.action, item.entryId])).toEqual([['fills', early.id], ['new', null], ['new', null]])
   })
 
-  it('a price in the other calendar does not outweigh a time in the one showing', () => {
+  it('an evaluation’s trade and the funded account’s own one a minute later, typed in their calendars: each gets its own', () => {
+    // Not copies: opened two minutes apart. The times he typed are both nearer the funded one.
+    const evals = [fill(at(8, 0), 'buy', 1, 7380), fill(at(27, 0), 'sell', 1, 7408)]
+    const own = [fill(at(10, 0), 'buy', 1, 7381, { account: A3 }), fill(at(28, 0), 'sell', 1, 7409, { account: A3 })]
+    const inEval = typed({ entryMin: 9 * 60 + 40 })
+    const inFunded = typed({ entryMin: 9 * 60 + 40, book: 'funded', rawText: 'the funded one' })
+    for (const book of ['eval', 'funded'] as const) {
+      const plan = planImport([file([...evals, ...own])], { entries: [inEval, inFunded], config: solo }, showing(book))
+      expect(plan.entries.map((item) => [item.action, item.entryId, item.data.legs.map((l) => l.accountId)]), book).toEqual([['fills', inEval.id, ['acct-eval-1']], ['fills', inFunded.id, ['acct-pa-1']]])
+      expect(plan.warnings, book).toEqual([])
+    }
+  })
+
+  it('a price in the other calendar does not outweigh a time in the trade’s own', () => {
     const priced = typed({ entryPrice: 738000, entryMin: null })
     const timed = typed({ book: 'funded' })
-    expect(planImport([file(day())], { entries: [priced, timed], config: solo }, showing('funded')).entries.map((item) => [item.action, item.entryId])).toEqual([['fills', timed.id], ['new', null], ['new', null]])
-    expect(planImport([file(day())], { entries: [priced, timed], config: solo }, showing('eval')).entries.map((item) => [item.action, item.entryId])).toEqual([['fills', priced.id], ['new', null], ['new', null]])
+    const actions = (fills: FileFill[], book: 'eval' | 'funded'): unknown[] => planImport([file(fills)], { entries: [priced, timed], config: solo }, showing(book)).entries.map((item) => [item.action, item.entryId])
+    expect(actions(day(A3), 'eval')).toEqual([['fills', timed.id], ['new', null], ['new', null]])
+    expect(actions([...day(), ...day(A3, 1)], 'funded')).toEqual([['fills', timed.id], ['new', null], ['new', null]])
+    expect(actions([...day(), ...day(A3, 1)], 'eval')).toEqual([['fills', priced.id], ['new', null], ['new', null]])
+    expect(actions(day(), 'funded')).toEqual([['fills', priced.id], ['new', null], ['new', null]])
   })
 
   it('a trade with no time is weighed against the trades of its own calendar only', () => {
-    // The Eval calendar holds the file's one short already; he typed the funded one without a time.
-    const first = stored([], planImport([file(day(A1))], { entries: [], config: solo }, showing('eval')), 'eval')
+    // The Eval calendar holds the evaluation's one short already; he typed the funded account's own one without a time.
+    const first = applied([], planImport([file(day(A1))], { entries: [], config: solo }, showing('eval')))
     const short = typed({ direction: 'short', entryMin: null, book: 'funded', rawText: 'faded the high' })
-    const plan = planImport([file([...day(A1), ...day(A3, 1)])], { entries: [...first, short], config: solo }, showing('funded'))
+    const own = [fill(at(50), 'sell', 1, 7410, { account: A3 }), fill(at(55), 'buy', 1, 7405, { account: A3 })]
+    const plan = planImport([file([...day(A1), ...own])], { entries: [...first, short], config: solo }, showing('funded'))
     expect(plan.entries.filter((item) => item.action === 'fills').map((item) => [item.entryId, item.data.legs.map((l) => l.accountId)])).toEqual([[short.id, ['acct-pa-1']]])
-    expect(plan.counts).toMatchObject({ same: 3, new: 2, fills: 1 })
+    expect(plan.counts).toMatchObject({ same: 3, new: 0, fills: 1 })
   })
 
-  it('an account left out brings no trade, no leg, no accounts to his other trades; its row stays, and its trades come in the next time', () => {
+  it('an account left out brings no trade, no leg, no accounts to his other trades; its row stays, and its part comes in the next time', () => {
     const copying = config((c) => (c.importing = { copyTo: 'group-copy', zone: null, chartOffsets: [], dismissed: [] }))
     const byHand = typed({ entryMin: 13 * 60, entryPrice: 736500, exitPrice: 736600, legs: [] })
-    const whole = file([...day(A1), ...day(A2, 1), ...day(A3, 2)])
-    const plan = planImport([whole], { entries: [byHand], config: copying }, showing('eval', { without: new Set([` ${A3.toLowerCase()} `]) }))
+    const plan = planImport([whole()], { entries: [byHand], config: copying }, showing('eval', { without: new Set([` ${A3.toLowerCase()} `]) }))
     expect(plan.counts).toMatchObject({ new: 3, joins: 0 })
     // PA 1 is in his copy group: left out, it is not put back as a copy either.
     for (const item of plan.entries) expect(item.data.legs.map((l) => l.accountId)).toEqual(['acct-eval-1', 'acct-eval-2'])
@@ -817,11 +916,47 @@ describe('Eval | Funded: another account’s fill, and the trade he typed', () =
     // Its row stays, as the file has it.
     expect(plan.accounts.map((item) => [item.name, item.trades])).toEqual([[A1, 3], [A2, 3], [A3, 3]])
     expect(plan.totals.map((item) => [item.account, item.grossCents])).toEqual([[A1, 11875], [A2, 11875], [A3, 11875]])
-    // Then the same file with Funded showing: the evals' trades are here, the funded account's are new.
-    const all = stored([byHand], plan, 'eval')
-    const second = planImport([whole], { entries: all, config: solo }, showing('funded'))
-    expect(second.counts).toEqual({ new: 3, fills: 0, joins: 0, refresh: 0, same: 3 })
-    for (const item of second.entries.filter((each) => each.action === 'new')) expect(item.data.legs.map((l) => l.accountId)).toEqual(['acct-pa-1'])
+    // Then the same file whole: the funded account's part comes in, in Funded, and the evaluations' trades are as they were.
+    const all = applied([byHand], plan)
+    const second = planImport([whole()], { entries: all, config: solo }, showing('funded'))
+    expect(second.counts).toEqual({ new: 0, fills: 0, joins: 3, refresh: 0, same: 0 })
+    const after = applied(all, second).filter((item) => item.data.imported)
+    expect([counts(after, 'eval'), counts(after, 'funded')]).toEqual([EVALS, FUNDED])
+  })
+
+  it('a file of one account copied to the others: each copy in the calendar of its account', () => {
+    const copying = config((c) => (c.importing = { copyTo: 'group-copy', zone: null, chartOffsets: [], dismissed: [] }))
+    const plan = planImport([file(day())], { entries: [], config: copying }, showing('eval'))
+    for (const item of plan.entries) expect(item.data.legs.map((l) => [l.accountId, legBook(l, item.data)])).toEqual([['acct-eval-1', 'eval'], ['acct-pa-1', 'funded']])
+  })
+})
+
+describe('what a platform’s own name says of the account', () => {
+  it('only when it says it plainly', () => {
+    const names: Array<[string, ReturnType<typeof kindInName>]> = [
+      ['PA-APEX-000000-04', 'funded'],
+      ['pa 000000 04', 'funded'],
+      ['Funded 50K #2', 'funded'],
+      ['XFA-000000', 'funded'],
+      ['50K-EVAL-000000', 'evaluation'],
+      ['Combine 000000', 'evaluation'],
+      ['CHALLENGE_000000', 'evaluation'],
+      ['APEX-000000-01', null],
+      ['000000', null],
+      ['', null],
+      // Letters that only happen to be in a word.
+      ['PALM-000000', null],
+      ['MEDIEVAL-000000', null],
+      // Both: it says neither.
+      ['EVAL-TO-FUNDED-000000', null]
+    ]
+    for (const [name, kind] of names) expect(kindInName(name), name).toBe(kind)
+  })
+
+  it('PA before the name his other accounts have, written as one word', () => {
+    expect(kindInName('PAAPEX000000004', ['APEX000000001', 'APEX000000002'])).toBe('funded')
+    expect(kindInName('PAAPEX000000004', ['OTHER000000001'])).toBeNull()
+    expect(kindInName('PAAPEX000000004')).toBeNull()
   })
 })
 

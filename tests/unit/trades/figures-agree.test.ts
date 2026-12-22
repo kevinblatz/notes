@@ -4,8 +4,9 @@
  * a stop typed, an account that missed it, a few logged as one), and every place that says how
  * many trades there were, how they went and what they made is asked: the import sheet, the trade
  * card, the list's row, the day, the calendar's cells, the weeks, the month, the headings of the
- * list and Stats. They must agree in both calendars, on every choice of accounts, under every
- * filter and in both units:
+ * list and Stats. They must agree in both calendars (the days are on evaluations and on funded
+ * accounts, so most trades stand in both, each calendar with its own part), on every choice of
+ * accounts, under every filter and in both units:
  *
  *   wins + losses + breakevens are never more than the trades
  *   the parts add up to the whole, to the cent
@@ -13,7 +14,7 @@
  *   a total in R never says the opposite of the money in the money's own colours
  */
 import { describe, expect, it } from 'vitest'
-import { bookOf } from '@shared/trades/book'
+import { entriesIn, inBoth, legBook } from '@shared/trades/book'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { filterEntries, groupContext, groupEntries, queryContext, summarize, type QueryContext, type Summary } from '@shared/trades/query'
 import { computeOverview, cutBreakdown, dailySeries, equitySeries } from '@shared/trades/stats'
@@ -64,11 +65,13 @@ function journalOf(seed: number): Made {
     const sheet = reviewOf(read.files, { config, entries: [] }, startingChoices(), { now: NOW, newId, ids: idBook(newId), today: TODAY })
     const steps = stepsOf(sheet, [], TODAY)
     config = steps.config(config)
-    // The sheet and the day it makes say the same.
+    // The sheet and the day it makes say the same, in each calendar.
     const own = steps.create.map((data): Entry => ({ id: newId(), createdAt: NOW, updatedAt: NOW, revision: 1, deletedAt: null, data }))
-    const stored = summarize(own, queryContext(config, own, TODAY))
-    expect(sheet.tally, `journal ${seed}, ${day}: the sheet`).toEqual({ trades: stored.trades, wins: stored.wins, losses: stored.losses, flats: stored.breakevens })
-    expect(sheet.sum ?? 0, `journal ${seed}, ${day}: the sheet`).toBe(stored.net)
+    for (const made of sheet.also ? [sheet, sheet.also] : [sheet]) {
+      const stored = summarize(entriesIn(own, made.of), queryContext(config, own, TODAY))
+      expect(made.tally, `journal ${seed}, ${day}: the sheet, ${made.of}`).toEqual({ trades: stored.trades, wins: stored.wins, losses: stored.losses, flats: stored.breakevens })
+      expect(made.sum ?? 0, `journal ${seed}, ${day}: the sheet, ${made.of}`).toBe(stored.net)
+    }
     for (const data of steps.create) keep(touched(data, pick))
   })
   // What counts nowhere, and a few trades logged as one.
@@ -198,14 +201,15 @@ function agree(list: readonly Entry[], ctx: QueryContext, said: string): Summary
 
 describe('every place says the same of the same trades', () => {
   it('both calendars, every choice of accounts, every filter', () => {
-    const seen = { trades: 0, runs: 0, partOfR: 0, flats: 0 }
+    const seen = { trades: 0, runs: 0, partOfR: 0, flats: 0, both: 0 }
     for (let seed = 1; seed <= 24; seed++) {
       const { config, entries } = journalOf(seed)
+      seen.both += entries.filter((entry) => inBoth(entry.data)).length
       for (const book of [null, 'eval', 'funded'] as const) {
-        const own = book === null ? entries : entries.filter((entry) => bookOf(entry.data) === book)
+        const own = book === null ? entries : entriesIn(entries, book)
         for (const scope of SCOPES) {
           for (const filters of FILTERS) {
-            const ctx = queryContext(config, entries, TODAY, scope)
+            const ctx = queryContext(config, own, TODAY, scope)
             const list = filterEntries(own, { ...config.ui.lens, scope, filters, period: { type: 'all' } }, ctx)
             const whole = agree(list, ctx, `journal ${seed}, ${book ?? 'both'}, ${JSON.stringify(scope)}, ${JSON.stringify(filters)}`)
             seen.trades += whole.trades
@@ -221,14 +225,24 @@ describe('every place says the same of the same trades', () => {
     expect(seen.runs).toBeGreaterThan(100)
     expect(seen.partOfR).toBeGreaterThan(100)
     expect(seen.flats).toBeGreaterThan(100)
+    expect(seen.both).toBeGreaterThan(100)
   }, 60_000)
 
-  it('the two calendars are the whole journal between them', () => {
+  it('the two calendars are the whole journal between them: every account’s part in one of them, and a trade in both counted once', () => {
     for (let seed = 1; seed <= 24; seed++) {
       const { config, entries } = journalOf(seed)
       const ctx = queryContext(config, entries, TODAY)
-      const books = (['eval', 'funded'] as const).map((book) => summarize(entries.filter((entry) => bookOf(entry.data) === book), ctx))
-      expect(add(books), `journal ${seed}`).toEqual(of(summarize(entries, ctx)))
+      const [ofEval, ofFunded] = (['eval', 'funded'] as const).map((book) => entriesIn(entries, book))
+      const [inEval, inFunded, all] = [ofEval!, ofFunded!, entries].map((list) => summarize(list, ctx))
+      expect(inEval!.net + inFunded!.net, `journal ${seed}`).toBe(all!.net)
+      const twice = summarize(entries.filter((entry) => inBoth(entry.data)), ctx).trades
+      expect(inEval!.trades + inFunded!.trades - twice, `journal ${seed}`).toBe(all!.trades)
+      // No calendar counts a dollar of an account of the other.
+      for (const [list, kind] of [[ofEval!, 'evaluation'], [ofFunded!, 'funded']] as const) {
+        const kinds = new Set(list.filter((entry) => entry.data.imported).flatMap((entry) => entry.data.legs.filter((leg) => leg.status === 'taken' || inBoth(entry.data)).map((leg) => config.accounts.find((account) => account.id === leg.accountId)?.kind)))
+        expect([...kinds].filter((other) => other !== kind), `journal ${seed}, ${kind}`).toEqual([])
+      }
+      for (const entry of entries) for (const leg of entry.data.legs) if (entry.data.imported) expect(legBook(leg, entry.data) === 'funded', `journal ${seed}`).toBe(config.accounts.find((account) => account.id === leg.accountId)?.kind === 'funded')
     }
   }, 60_000)
 
