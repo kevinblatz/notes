@@ -3,7 +3,8 @@
  * trading vocabulary) are not part of the startup bundle: they are separate files of the
  * app's own, loaded once the window has settled (or when a note or the quick note strip opens
  * before that) and read in the browser's idle moments, so typing and transitions are never held
- * up. Until they are in, nothing is underlined, and autocorrect fixes only what needs no list
+ * up; on a computer so busy that no such moments come, the rest is read in short tasks after three
+ * seconds. Until they are in, nothing is underlined, and autocorrect fixes only what needs no list
  * (teh, dont, fvg, a lone i); what was typed before is gone through once they are. Organize asks
  * for them at once.
  */
@@ -48,6 +49,9 @@ export function useSpeller(): Speller {
 
 /** Organize asked for the list: read it now, in short tasks, without waiting for idle moments. */
 let urgent = false
+/** The longest the list waits for idle moments, and the moment that wait ends. */
+const PATIENCE_MS = 3000
+let patientUntil = Infinity
 /** The wait for an idle moment in progress, so an urgent request can end it. */
 let waiting: ((deadline: IdleDeadline) => void) | null = null
 
@@ -63,7 +67,8 @@ function shortTask(): IdleDeadline {
  */
 function idle(): Promise<IdleDeadline> {
   return new Promise((resolve) => {
-    if (urgent) {
+    const left = patientUntil - performance.now()
+    if (urgent || left <= 0) {
       setTimeout(() => resolve(shortTask()), 0)
       return
     }
@@ -73,7 +78,7 @@ function idle(): Promise<IdleDeadline> {
       resolve(deadline)
     }
     waiting = done
-    if (typeof requestIdleCallback === 'function') requestIdleCallback(done, { timeout: 2000 })
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(done, { timeout: Math.min(2000, left) })
     else setTimeout(() => done(shortTask()), 0)
   })
 }
@@ -82,6 +87,7 @@ function idle(): Promise<IdleDeadline> {
 const STEP = 4000
 
 async function readWordList(): Promise<Dictionary> {
+  patientUntil = performance.now() + PATIENCE_MS
   await idle()
   const lists = await Promise.all([import('@shared/words/en-US.txt?raw'), import('@shared/words/trading-en.txt?raw')])
   const next = new Dictionary()

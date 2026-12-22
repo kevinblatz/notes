@@ -198,6 +198,18 @@ test('what he types before the word list is in is fixed once it is', async () =>
   await expect(editorBody(page)).toHaveText('the displacement didnt hold at the entery and stoped waiting ')
 })
 
+test('on a computer with no idle moment to spare the word list still comes in', async () => {
+  const { page } = ctx
+  // As when the chart beside the notes takes all there is: an idle moment comes only when its wait is up, and is over at once.
+  await page.addInitScript(() => {
+    window.requestIdleCallback = (callback, options) => window.setTimeout(() => callback({ didTimeout: true, timeRemaining: () => 0 }), options?.timeout ?? 60_000)
+    window.cancelIdleCallback = (handle) => window.clearTimeout(handle)
+  })
+  await page.reload()
+  await page.waitForSelector('.app[data-ready="true"]')
+  await newNote(page)
+})
+
 test('Ctrl+Z right after undoes only the fix, and keeps the word; Enter fixes the word before it, its new line an undo step of its own', async () => {
   const { page, app } = ctx
   await newNote(page)
