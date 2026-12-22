@@ -13,7 +13,7 @@
  * carry it, where that section's front page puts it, its age), which says how big a story it is
  * there, not what it does to the index.
  */
-import { HOUR_MS } from './clock'
+import { HOUR_MS, statedMoment } from './clock'
 import { releaseRank } from './results'
 import { outletName } from './sources'
 import type { Headline, NewsSection, ReleaseFigure, Telling } from './types'
@@ -248,7 +248,7 @@ export function parseFeed(xml: string): FeedItem[] {
     let at = Number.NaN
     for (const pattern of DATES) {
       const found = pattern.exec(block)?.[1]
-      if (found) at = Date.parse(clean(found, 80))
+      if (found) at = statedMoment(clean(found, 80), 'UTC')
       if (Number.isFinite(at)) break
     }
     if (title === '' || !Number.isFinite(at)) continue

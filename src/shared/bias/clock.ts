@@ -79,6 +79,35 @@ export function ctMoment(day: string, minutes: number): number {
   return zonedMoment(Number(match[1]), Number(match[2]), Number(match[3]), Math.floor(minutes / 60), minutes % 60, 0, CT)
 }
 
+const FIRST_YEAR = Date.UTC(2000, 0, 1)
+const LAST_YEAR = Date.UTC(2100, 0, 1)
+
+/** A moment that can be one: a number, and in this century. Anything else a feed or a file on disk holds is not a time (and one far enough out cannot be written as a date at all). */
+export function isMoment(value: unknown): value is number {
+  return typeof value === 'number' && value >= FIRST_YEAR && value < LAST_YEAR
+}
+
+/** The time ends in its own zone: an offset, a Z or a zone's letters. */
+const ZONED = /(\dZ|[+-]\d{2}:?\d{2}|\b(GMT|UTC|UT|[ECMP][SD]T))\s*(\([^()]*\))?$/i
+
+/**
+ * The moment a source's own text names. One that gives no zone is read on `zone`'s clock, never on
+ * the computer's: the same text is the same moment on every PC. NaN when it is not a time.
+ */
+export function statedMoment(text: string, zone: string): number {
+  const said = text.trim()
+  const zoned = ZONED.test(said) && !/^\d{4}-\d{2}-\d{2}$/.test(said)
+  let at = Date.parse(said)
+  if (!zoned && isMoment(at)) {
+    // Read as if it were UTC, and the clock it then shows is the one meant on the zone's wall.
+    const wall = new Date(/^\d{4}-\d{2}-\d{2}([T ]\d|$)/.test(said) ? Date.parse(said.length > 10 ? `${said.replace(' ', 'T')}Z` : said) : Date.parse(`${said} GMT`))
+    at = isMoment(wall.getTime())
+      ? zonedMoment(wall.getUTCFullYear(), wall.getUTCMonth() + 1, wall.getUTCDate(), wall.getUTCHours(), wall.getUTCMinutes(), wall.getUTCSeconds(), zone)
+      : Number.NaN
+  }
+  return isMoment(at) ? at : Number.NaN
+}
+
 /** A calendar day some days on. */
 export function shiftDay(day: string, count: number): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day)
