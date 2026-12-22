@@ -20,10 +20,10 @@ test.afterEach(async () => {
 
 const PARA = 'Waited for the sweep, then the gap. In at 7402.25'
 
-async function start(): Promise<Launched> {
+async function start(at = FRIDAY_MORNING): Promise<Launched> {
   ctx = await launch({ size: { width: 960, height: 900 } })
   dataDir = ctx.dataDir
-  await ctx.app.evaluate((_electron, at) => (globalThis as unknown as Handles).__tnTest.setNow(at), FRIDAY_MORNING)
+  await ctx.app.evaluate((_electron, ms) => (globalThis as unknown as Handles).__tnTest.setNow(ms), at)
   return ctx
 }
 async function again(): Promise<Launched> {
@@ -60,7 +60,8 @@ test('Hidden, or Windows shutting down, with the caret in the words on a trade',
 })
 
 test('Quit with the caret in the plan', async () => {
-  const l = await start()
+  // 8:15 in Chicago: the plan is written before the open.
+  const l = await start(FRIDAY_MORNING - 75 * 60_000)
   await openCalendar(l.page)
   await l.page.keyboard.press('Control+n')
   await l.page.getByTestId('day-plan').click()

@@ -262,7 +262,8 @@ test('remembered across a restart; Eval is stored as no key at all', async () =>
 // ---------------------------------------------------------------- 4. day pages
 
 test('each calendar has its own page of a date: its plan, its tag, its words, its box', async () => {
-  const { app, page } = await start()
+  // Thursday's Funded page holds the beginning of a plan (an empty one has no line of its own once the day is over).
+  const { app, page } = await start([...bothCalendars(), { ...dayRecord(THURSDAY, { dayNotes: { morning: 'Funded only', writeUps: [] } }), book: 'funded' }])
   await toggle(page).click()
   await showing(page, 'funded')
   await dayCell(page, FRIDAY).click()
@@ -284,13 +285,14 @@ test('each calendar has its own page of a date: its plan, its tag, its words, it
   expect(pages.map((record) => record.data.book ?? 'eval').sort()).toEqual(['eval', 'funded'])
   await page.getByTestId('page-back').click()
 
-  // A plan typed on Thursday's Funded page is stored as a Funded day page and is not on Thursday's Eval page.
+  // What he adds to the plan on Thursday's Funded page is stored on that page and is not on Thursday's Eval page.
   await toggle(page).click()
   await showing(page, 'funded')
   await dayCell(page, THURSDAY).click()
   await expect(dayPage(page).getByTestId('day-book')).toHaveText('Funded')
   await dayPage(page).getByTestId('day-plan').click()
-  await page.keyboard.type('Funded only: size down.')
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type(': size down.')
   // Words typed in the box and not placed stay with this page.
   await dayPage(page).getByTestId('day-box').click()
   await page.keyboard.type('half a thought')

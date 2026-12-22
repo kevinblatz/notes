@@ -169,7 +169,9 @@ test('a chart pasted on the day page is read, stored on the day with its fit, an
   const reads = picture.cases.find((each) => each.refusal === null)!
   const { app, page } = await dayWith(reads.hints.fills)
   const chart = page.getByTestId('day-chart')
-  await expect(chart.getByTestId('day-chart-invite')).toContainText('Paste the day’s chart and I draw every trade on it')
+  // A day that has its trades is asked for nothing: one quiet way to add a picture.
+  await expect(chart.getByTestId('day-chart-invite')).toHaveCount(0)
+  await expect(chart.getByTestId('day-chart-choose')).toHaveText('Add picture')
 
   await pasteChart(app, page, picture.file)
   const drawing = chart.getByTestId('day-chart-drawing')
@@ -216,8 +218,8 @@ async function nudge(page: Page, axis: 'x' | 'y', from: number, to: number): Pro
 }
 
 /** Tab until the locator has the keyboard (at most `limit` presses). */
-async function tabTo(page: Page, target: Locator, limit = 14): Promise<void> {
-  for (let step = 0; step < limit && !(await target.evaluate((element) => element === document.activeElement || element.contains(document.activeElement))); step++) await page.keyboard.press('Tab')
+async function tabTo(page: Page, target: Locator, limit = 14, key: 'Tab' | 'Shift+Tab' = 'Tab'): Promise<void> {
+  for (let step = 0; step < limit && !(await target.evaluate((element) => element === document.activeElement || element.contains(document.activeElement))); step++) await page.keyboard.press(key)
   await expect(target).toBeFocused()
 }
 
@@ -281,8 +283,8 @@ test('set the scales by hand, keyboard only: two price lines, two time lines, th
   const figure = page.getByTestId('day-chart-picture')
   await expect(figure).toHaveAttribute('data-state', 'refused')
 
-  // Esc is Cancel: nothing stored.
-  await tabTo(page, figure.getByTestId('day-chart-by-hand'))
+  // Esc is Cancel: nothing stored. (From "Add picture" under the picture, back up into its line.)
+  await tabTo(page, figure.getByTestId('day-chart-by-hand'), 14, 'Shift+Tab')
   await page.keyboard.press('Enter')
   const panel = page.getByTestId('hand-fit')
   await expect(panel).toBeVisible()
@@ -362,7 +364,7 @@ test('Adjust starts from the fit and stores a hand fit; Remove takes the chart o
 
   // Remove: off the day in one step; Ctrl+Z brings the picture back with its fit.
   await page.getByTestId('day-chart-remove').click()
-  await expect(page.getByTestId('day-chart-invite')).toBeVisible()
+  await expect(page.getByTestId('day-chart-picture')).toHaveCount(0)
   await expect.poll(async () => (await chartShots(app)).length).toBe(0)
   await page.keyboard.press('Control+z')
   await expect(page.getByTestId('day-chart-drawing')).toBeVisible()

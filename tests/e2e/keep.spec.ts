@@ -25,7 +25,9 @@ interface Handles {
 }
 
 let ctx: Launched
-const setNow = (): Promise<void> => ctx.app.evaluate((_electron, at) => (globalThis as unknown as Handles).__tnTest.setNow(at), FRIDAY_MORNING)
+const setNow = (at = FRIDAY_MORNING): Promise<void> => ctx.app.evaluate((_electron, ms) => (globalThis as unknown as Handles).__tnTest.setNow(ms), at)
+/** 8:15 in Chicago: the day's page has a line for the plan until 8:30, and after that when it holds one. */
+const BEFORE_THE_OPEN = FRIDAY_MORNING - 75 * 60_000
 async function start(dataDir?: string): Promise<void> {
   ctx = await launch({ size: { width: 1000, height: 1000 }, ...(dataDir ? { dataDir } : {}) })
   await setNow()
@@ -192,6 +194,7 @@ const PAGE_BOXES: Box[] = [
   {
     name: 'the plan of a day',
     kind: 'page',
+    before: () => setNow(BEFORE_THE_OPEN),
     open: async (page) => {
       await toDay('eval')(page)
       await page.getByTestId('day-plan').click()
@@ -202,6 +205,7 @@ const PAGE_BOXES: Box[] = [
   {
     name: 'the plan of a Funded day',
     kind: 'page',
+    before: () => setNow(BEFORE_THE_OPEN),
     open: async (page) => {
       await toDay('funded')(page)
       await page.getByTestId('day-plan').click()
@@ -674,6 +678,7 @@ test('a drawing on its open sheet: Quit puts it in the note, a crash opens it ag
 test('words on the day’s page that cannot be stored stay, it says so, and they are stored once they can be', async () => {
   const { app, page } = ctx
   const failSaves = (on: boolean): Promise<void> => app.evaluate((_electron, value) => void Object.assign((globalThis as unknown as { __tnTest: { testHooks: object } }).__tnTest.testHooks, { failSaves: value }), on)
+  await setNow(BEFORE_THE_OPEN)
   await toDay('eval')(page)
   await failSaves(true)
   await page.getByTestId('day-plan').click()

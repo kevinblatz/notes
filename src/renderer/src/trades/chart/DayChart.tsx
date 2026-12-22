@@ -16,9 +16,9 @@
  *
  * A picture pasted or dropped anywhere on the page, or snapped while it shows, comes here (actions.ts
  * `attach`): as the day's chart once there are trades to draw on it. A day with no picture and no trades
- * shows a place for one; any other day only a quiet line under what is there. When this page has no
- * chart and this date's page in the other calendar has one, a dim line opens that page instead: his own
- * chart always wins, wherever it is.
+ * shows a place for one; any other day only a quiet line under what is there. What this date's page in
+ * the other calendar has and this one has not is not asked for: a dim line opens that page, and his chart
+ * there is not drawn here a second time from the kept candles.
  */
 import '../../styles/trades-chart.css'
 import { X } from 'lucide-react'
@@ -34,7 +34,7 @@ import { announce, openImagePreview } from '../../state/actions'
 import { addDayPictures, openEntry, updateDay } from '../actions'
 import { count } from '../format'
 import { Elsewhere } from '../day/Elsewhere'
-import { chartOn } from '../day/model'
+import { chartOn, picturesOn } from '../day/model'
 import { useDayRecord, useDayTrades } from '../select'
 import { useTrades } from '../store'
 import { ShotImage } from '../ui/ShotImage'
@@ -65,19 +65,21 @@ export function DayChart({ day, book, trades, record }: DayChartProps) {
   const shots = record?.data.shots ?? NO_SHOTS
   const charts = useMemo(() => shots.filter((shot) => shot.role === 'chart'), [shots])
   const others = useMemo(() => shots.filter((shot) => shot.role !== 'chart'), [shots])
-  const elsewhere = chartOn(useDayRecord(day, other)) && charts.length === 0
+  const theirs = useDayRecord(day, other)
+  const chartThere = charts.length === 0 && chartOn(theirs)
+  const elsewhere = chartThere || shots.length === 0 ? picturesOn(theirs) : null
   const marks = useDayMarks(day)
   const held = useFeedDay(trades.some((entry) => entry.data.imported) ? day : null)
   const feed = useTrades((state) => feedMarkets(day, state, held))
   // His own chart always wins: a market one of them shows is not drawn a second time, nor a day whose chart is on the other calendar's page.
   const drawn = useMemo(() => {
-    if (elsewhere) return []
+    if (chartThere) return []
     const onHis = (mark: DayMark): boolean => charts.some((shot) => shot.chart && heldBox(shot.chart, mark.mark) !== null)
     return feed.flatMap((market) => {
       const its = marks.filter((mark) => importedRoot(mark.entry.data) === market.root)
       return its.length > 0 && !its.some(onHis) ? [{ market, marks: its }] : []
     })
-  }, [charts, elsewhere, feed, marks])
+  }, [charts, chartThere, feed, marks])
 
   const remove = (id: string): void => {
     announce('Picture removed.')
@@ -85,7 +87,7 @@ export function DayChart({ day, book, trades, record }: DayChartProps) {
   }
   const adjustingShot = adjusting === null ? null : charts.find((shot) => shot.id === adjusting) ?? null
   const choose = (): void => input.current?.click()
-  const nothing = shots.length === 0 && trades.length === 0 && !elsewhere
+  const nothing = shots.length === 0 && trades.length === 0 && elsewhere === null
 
   return (
     <section className={`day-chart${nothing ? ' is-empty' : ''}`} data-testid="day-chart" aria-label="Pictures of the day">
@@ -122,7 +124,7 @@ export function DayChart({ day, book, trades, record }: DayChartProps) {
         </div>
       ) : (
         <p className="day-chart-more">
-          {elsewhere ? <Elsewhere day={day} book={other} what="The day’s chart is" testId="day-chart-elsewhere" /> : null}
+          {elsewhere ? <Elsewhere day={day} book={other} what={elsewhere} testId="day-chart-elsewhere" /> : null}
           <button type="button" className="link-button dp-quiet-link" data-testid="day-chart-choose" onClick={choose}>
             Add picture
           </button>

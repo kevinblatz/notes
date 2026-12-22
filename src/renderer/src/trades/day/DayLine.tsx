@@ -1,7 +1,8 @@
 /**
  * The day's line (DAY.md 5.3.1): the day's money, large and coloured; under it the counts,
  * "8 trades · 4 W 3 L 1 BE", and the accounts, which open to each account's own
- * figure. On the right: Import trades, the main action while the day has no trades.
+ * figure. On the right: Import trades, the main action while the day has no trades. "Nothing on
+ * this day yet." stands there only when that is so: a day he wrote on or put a picture on has something.
  *
  * The money is query.ts `summarize` over the day's trades under the lens's accounts; with the
  * lens on R the same place shows the day's R and no dollar figure. Nothing is added up here.
@@ -17,7 +18,7 @@ import { useQueryContext, useUnit } from '../select'
 import { Money } from '../ui/Money'
 import { accountFigures, accountsOfDay } from './model'
 
-export function DayLine({ day, trades }: { day: DayKey; trades: readonly Entry[] }) {
+export function DayLine({ day, trades, nothing }: { day: DayKey; trades: readonly Entry[]; nothing: boolean }) {
   const ctx = useQueryContext()
   const unit = useUnit()
   const [open, setOpen] = useState(false)
@@ -32,9 +33,11 @@ export function DayLine({ day, trades }: { day: DayKey; trades: readonly Entry[]
     <div className="dp-line" data-testid="day-line" data-day={day}>
       <div className="dp-line-main">
         {empty ? (
-          <p className="dp-line-none" data-testid="day-empty">
-            Nothing on this day yet.
-          </p>
+          nothing ? (
+            <p className="dp-line-none" data-testid="day-empty">
+              Nothing on this day yet.
+            </p>
+          ) : null
         ) : (
           <>
             <SummaryFigure summary={summary} unit={unit} size="xl" fees testId="day-figure" />

@@ -26,7 +26,7 @@ import { percent } from '../../src/renderer/src/trades/stats/figures'
 import { expect, test } from './fixtures'
 import { copyImageToClipboard, makePng } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched } from './launch'
-import { FRIDAY, FRIDAY_MORNING, blankEntry, fromFile, legOf, noSidewaysScroll, openCalendar, openPieces, closePieces, scoredTrade, seedJournal, storedConfig, storedDays, storedLog, storedTrash, viewTab, drawnMoney, type JournalHandle, type JournalWindow } from './trades-helpers'
+import { FRIDAY, FRIDAY_MORNING, blankEntry, dayRecord, fromFile, legOf, noSidewaysScroll, openCalendar, openPieces, closePieces, scoredTrade, seedJournal, storedConfig, storedDays, storedLog, storedTrash, viewTab, drawnMoney, type JournalHandle, type JournalWindow } from './trades-helpers'
 import { sampleConfig, sampleEntries } from './trades-seed'
 
 interface Handle extends JournalHandle {
@@ -83,10 +83,12 @@ function fileDay(): { config: JournalConfig; entries: EntryData[] } {
   return { config: { ...base, accounts: [...base.accounts, ...accounts] }, entries: plan.entries.map((planned) => planned.data) }
 }
 
-async function withFileDay(size?: { width: number; height: number }): Promise<Launched> {
+async function withFileDay(size?: { width: number; height: number }, extra: EntryData[] = []): Promise<Launched> {
   const { config, entries } = fileDay()
-  return start(entries, config, { now: WEDNESDAY_AFTERNOON, size })
+  return start([...entries, ...extra], config, { now: WEDNESDAY_AFTERNOON, size })
 }
+/** The day's own page with a plan he typed that morning. */
+const withPlan = (morning: string): EntryData => dayRecord(WEDNESDAY, { dayNotes: { morning, writeUps: [] } })
 
 // Typed the way he types, about the fixture day: one trade the file does not hold (8:20), then its eight, then nothing more.
 const WRITE_UP =
@@ -774,8 +776,8 @@ test('a write that fails leaves the words in the box and says so, with nothing h
   await expect(box(page)).toHaveValue('')
 })
 
-test('the star on a card is stored and shown on the calendar; morning pictures and the plan are stored on the day’s record and never counted as a trade', async () => {
-  const { app, page } = await withFileDay()
+test('the star on a card is stored and shown on the calendar; pictures of the day and the plan are stored on the day’s record and never counted as a trade', async () => {
+  const { app, page } = await withFileDay(undefined, [withPlan('bias long above 6900')])
   await cell(page, WEDNESDAY).click()
   const day = dayPage(page)
   const before = await stored(app, WEDNESDAY)
@@ -790,41 +792,26 @@ test('the star on a card is stored and shown on the calendar; morning pictures a
   await expect.poll(async () => (await storedLog(app)).find((entry) => entry.id === second.id)!.data.starredAt ?? null).not.toBeNull()
   expect((await storedLog(app)).filter((entry) => entry.data.starredAt != null).map((entry) => entry.id)).toEqual([second.id])
 
-  // Before the open is one quiet line while empty.
+  // One place for pictures, and it is not the plan's: a chosen one, then one pasted with the keyboard in the plan.
   const morning = day.getByTestId('day-morning')
-  await expect(morning).toHaveClass(/is-empty/)
-  await expect(morning.locator('h2')).toHaveCount(0)
-  await expect(morning.getByTestId('day-plan')).toHaveAttribute('placeholder', 'Before the open: your plan. Paste or drop the morning charts here.')
-
-  // A chosen picture, then one pasted while the morning area has the keyboard.
-  await morning.getByTestId('day-morning-file').setInputFiles({ name: 'morning.png', mimeType: 'image/png', buffer: makePng(640, 360, [40, 90, 120]) })
-  await expect(morning.getByTestId('day-morning-shot')).toHaveCount(1)
+  await expect(morning.locator('h2')).toHaveText('Plan')
+  await expect(day.locator('input[type="file"]')).toHaveCount(1)
+  await day.getByTestId('day-chart-file').setInputFiles({ name: 'day.png', mimeType: 'image/png', buffer: makePng(640, 360, [40, 90, 120]) })
+  await expect(day.getByTestId('day-chart-picture')).toHaveCount(1)
   await morning.getByTestId('day-plan').click()
   await copyImageToClipboard(app, makePng(640, 360, [120, 90, 40]))
   await page.keyboard.press('Control+v')
-  await expect(morning.getByTestId('day-morning-shot')).toHaveCount(2)
-  await expect(morning.locator('h2')).toHaveText('Before the open')
-  await expect.poll(async () => (await storedDays(app))[0]?.data.shots.map((shot) => shot.role)).toEqual(['morning', 'morning'])
-  // Shown at a real size (the column's width), and a click opens the app's zoom.
-  const widths = await morning.getByTestId('day-morning-shot').first().evaluate((figure) => [figure.getBoundingClientRect().width, figure.parentElement!.getBoundingClientRect().width])
-  expect(widths[0]).toBeGreaterThan(400)
-  expect(Math.abs(widths[0]! - widths[1]!)).toBeLessThanOrEqual(1)
-  await morning.getByTestId('day-morning-shot').first().getByRole('button', { name: 'Open picture' }).click()
-  await expect(page.getByTestId('image-preview')).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(day).toBeVisible()
+  await expect(day.getByTestId('day-chart-picture')).toHaveCount(2)
+  await expect.poll(async () => (await storedDays(app))[0]?.data.shots.map((shot) => shot.role)).toEqual(['chart', 'chart'])
   // One can be taken off again.
-  await morning.getByTestId('day-morning-shot').nth(1).getByRole('button', { name: 'Remove picture' }).click()
-  await expect(morning.getByTestId('day-morning-shot')).toHaveCount(1)
+  await day.getByTestId('day-chart-picture').nth(1).getByTestId('day-chart-remove').click()
+  await expect(day.getByTestId('day-chart-picture')).toHaveCount(1)
   await expect.poll(async () => (await storedDays(app))[0]!.data.shots.length).toBe(1)
 
   // A few lines of plan, saved as the keyboard leaves the field.
   await morning.getByTestId('day-plan').fill('bias long above 6900\ntwo losses and i am done')
   await morning.getByTestId('day-plan').blur()
   await expect.poll(async () => (await storedDays(app))[0]!.data.dayNotes?.morning).toBe('bias long above 6900\ntwo losses and i am done')
-
-  // The day's chart section sits under it (the chart package's), and takes its own pictures as the day's chart.
-  await expect(day.getByTestId('day-chart')).toBeVisible()
 
   // None of it is a trade: the day's record is kept apart, and every count and figure is as before.
   const record = (await storedDays(app))[0]!
@@ -1064,15 +1051,15 @@ test('keyboard only: the grid by arrows and PageUp / PageDown, a day by Enter, a
 })
 
 test('1400, 680 and 420 px: nothing scrolls sideways on the calendar or the day page; three themes; nothing left running', async () => {
-  const { app, page } = await withFileDay({ width: 1400, height: 900 })
-  // A full day: words placed, a morning picture, a plan, the accounts open.
+  const { app, page } = await withFileDay({ width: 1400, height: 900 }, [withPlan('bias long above 6900')])
+  // A full day: words placed, a picture, a plan, the accounts open.
   await cell(page, WEDNESDAY).click()
   const day = dayPage(page)
   await box(page).fill(WRITE_UP)
   await box(page).press('Enter')
   await expect(day.getByTestId('day-card')).toHaveCount(9)
-  await day.getByTestId('day-morning-file').setInputFiles({ name: 'morning.png', mimeType: 'image/png', buffer: makePng(1280, 420, [40, 90, 120]) })
-  await expect(day.getByTestId('day-morning-shot')).toHaveCount(1)
+  await day.getByTestId('day-chart-file').setInputFiles({ name: 'day.png', mimeType: 'image/png', buffer: makePng(1280, 420, [40, 90, 120]) })
+  await expect(day.getByTestId('day-chart-picture')).toHaveCount(1)
   await day.getByTestId('day-plan').fill('bias long above 6900, only the 8:30 to 10 window, two losses and i am done for the day and that is that')
   await day.getByTestId('day-plan').blur()
   await page.keyboard.press('Escape')

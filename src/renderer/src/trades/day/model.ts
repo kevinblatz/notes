@@ -12,8 +12,8 @@
  *   answerLine        the one line under the box, in his words
  *   wordsOnDay        whether any trade of the day has words (where the keyboard starts)
  *   holdsNothing      whether the day has nothing at all: no trade, no word of his, no picture
- *   morningOn, toldOn, chartOn   what a page of the date holds already, so the other calendar's page
- *                     of it does not ask for it again (Elsewhere.tsx)
+ *   planOn, toldOn, picturesOn, chartOn   what a page of the date holds already, so the other calendar's
+ *                     page of it does not ask for it again (Elsewhere.tsx)
  *
  * Money is never added up here: every figure is math.ts / query.ts on the entry itself.
  */
@@ -205,11 +205,9 @@ export function holdsNothing(trades: readonly Entry[], record: PageRecord): bool
 
 type PageRecord = Pick<Entry, 'data'> | null
 
-/** What a page holds from before the open, as the start of "Your plan is in Eval"; null when it has none. */
-export function morningOn(record: PageRecord): string | null {
-  if ((record?.data.dayNotes?.morning ?? '').trim() !== '') return 'Your plan is'
-  const charts = (record?.data.shots ?? []).filter((shot) => shot.role === 'morning').length
-  return charts === 0 ? null : charts === 1 ? 'Your morning chart is' : 'Your morning charts are'
+/** True when the page has his plan for the day. */
+export function planOn(record: PageRecord): boolean {
+  return (record?.data.dayNotes?.morning ?? '').trim() !== ''
 }
 
 /** True when the page has his words about the day: those that belong to no trade, or a write-up as he typed it. */
@@ -220,6 +218,12 @@ export function toldOn(record: PageRecord): boolean {
 /** True when the page has a picture of the day's chart. */
 export function chartOn(record: PageRecord): boolean {
   return (record?.data.shots ?? []).some((shot) => shot.role === 'chart')
+}
+
+/** The pictures of the page, as the start of "The day’s chart is in Eval"; null when it has none. */
+export function picturesOn(record: PageRecord): string | null {
+  const count = record?.data.shots.length ?? 0
+  return chartOn(record) ? 'The day’s chart is' : count === 0 ? null : count === 1 ? 'Your picture is' : 'Your pictures are'
 }
 
 /**

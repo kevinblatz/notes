@@ -9,7 +9,7 @@ import { summarize } from '@shared/trades/query'
 import { sanitizeEntryData } from '@shared/trades/sanitize'
 import type { Lens } from '@shared/trades/types'
 import { dayOf, dayToOpen, entriesByCell, hasStar, hiddenBy, monthOf, monthSummary, winShare } from '../../../src/renderer/src/trades/calendar/month'
-import { accountFigures, accountsOfDay, answerLine, cardOf, chartOn, madeFromWords, morningOn, neighbourDays, runToSplit, splitLine, toldOn, withoutWords, wordsOnDay } from '../../../src/renderer/src/trades/day/model'
+import { accountFigures, accountsOfDay, answerLine, cardOf, chartOn, madeFromWords, neighbourDays, picturesOn, planOn, runToSplit, splitLine, toldOn, withoutWords, wordsOnDay } from '../../../src/renderer/src/trades/day/model'
 import { account, contextFor, entry, filed as onFile, journal, money, trade } from './fixtures'
 
 const DAY = '2026-11-25'
@@ -168,8 +168,9 @@ describe('the day page’s other answers', () => {
     const shot = (id: string, role: 'morning' | 'chart') => ({ id: `shot-${id}`, attachmentId: `picture-${id}-0001`, role, caption: '', width: 10, height: 10 })
     const page = (patch: object) => ({ data: sanitizeEntryData({ kind: 'day', day: DAY, loggedAt: 1, ...patch }, 1) })
     const notes = (morning: string, writeUps: object[] = []) => ({ dayNotes: { morning, writeUps } })
-    for (const none of [null, page({}), page({ rawText: ' ', ...notes('  ') })]) expect([morningOn(none), toldOn(none), chartOn(none)]).toEqual([null, false, false])
-    expect([page(notes('wait for the sweep')), page({ ...notes('long only'), shots: [shot('a', 'morning')] }), page({ shots: [shot('a', 'morning')] }), page({ shots: [shot('a', 'morning'), shot('b', 'morning')] })].map(morningOn)).toEqual(['Your plan is', 'Your plan is', 'Your morning chart is', 'Your morning charts are'])
+    for (const none of [null, page({}), page({ rawText: ' ', ...notes('  ') })]) expect([planOn(none), toldOn(none), chartOn(none), picturesOn(none)]).toEqual([false, false, false, null])
+    expect([page(notes('wait for the sweep')), page({ ...notes('long only'), shots: [shot('a', 'morning')] }), page({ shots: [shot('a', 'morning')] })].map(planOn)).toEqual([true, true, false])
+    expect([page({ shots: [shot('a', 'morning')] }), page({ shots: [shot('a', 'morning'), shot('b', 'morning')] }), page({ shots: [shot('a', 'morning'), shot('b', 'chart')] })].map(picturesOn)).toEqual(['Your picture is', 'Your pictures are', 'The day’s chart is'])
     // The words that belong to no trade, or a write-up that went onto the trades whole.
     expect([page({ rawText: 'tired' }), page(notes('', [{ id: 'w1', at: 5, text: 'took the first one' }])), page(notes('a plan'))].map(toldOn)).toEqual([true, true, false])
     expect([page({ shots: [shot('a', 'chart')] }), page({ shots: [shot('a', 'morning')] })].map(chartOn)).toEqual([true, false])

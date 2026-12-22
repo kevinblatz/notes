@@ -304,7 +304,7 @@
   margin: 0 auto;
   padding-top: 18px;
 }
-.dp-area {
+.dp-plan-area {
   min-width: 0;
 }
 /* A section's name: small and quiet, never in capitals. */
@@ -571,12 +571,11 @@
   border-left-color: var(--ink-soft);
 }
 
-/* ------------------------------------------------------------------ before the open */
+/* ------------------------------------------------------------------ other pictures of the day */
 
 .dp-morning-shots {
   display: grid;
   gap: 10px;
-  margin-bottom: 12px;
 }
 .dp-shot {
   position: relative;
@@ -612,20 +611,6 @@
 .dp-shot .dp-shot-remove:focus-visible {
   opacity: 1;
 }
-.dp-morning-line {
-  display: flex;
-  align-items: baseline;
-  gap: 16px;
-  min-width: 0;
-}
-.dp-morning-line .dp-plan {
-  flex: 1;
-}
-.dp-morning-add {
-  flex: none;
-  white-space: nowrap;
-}
-
 /* ------------------------------------------------------------------ the day's chart (trades/chart/DayChart.tsx) */
 
 .day-chart {
@@ -643,11 +628,6 @@
   border: 1px dashed var(--line-strong);
   border-radius: 12px;
   transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
-}
-.day-chart.is-dropping .day-chart-invite,
-.day-chart.is-dropping .day-chart-frame {
-  border-color: var(--accent);
-  background-color: var(--accent-wash);
 }
 .day-chart-invite-mark {
   flex: none;
@@ -761,9 +741,6 @@
   padding: 0 2px;
   color: var(--ink-faint);
   font-size: 13px;
-}
-.day-chart-hint {
-  color: var(--ink-faint);
 }
 /* A card whose box on the chart is pointed at (and the other way round). */
 .tcard[data-chart-lit] {
