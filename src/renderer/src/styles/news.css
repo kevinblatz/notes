@@ -263,8 +263,8 @@ a.news-out-title:hover {
 }
 /* Over the news: the next release, and on a narrow window, where the cards are under the news,
    the rest of the day's and the nearest levels, in the same box. */
-.news-glance:empty {
-  display: none;
+.news-glance {
+  display: contents;
 }
 .near-row {
   display: none;
@@ -278,7 +278,8 @@ a.news-out-title:hover {
     max-height: none;
     overflow: visible;
   }
-  .news-glance {
+  .news-glance:not(:empty) {
+    display: block;
     overflow: hidden;
     border: 1px solid var(--line);
     border-radius: var(--radius);
