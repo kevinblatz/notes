@@ -329,3 +329,9 @@ export async function closePieces(page: Page): Promise<void> {
   })
   await expect(page.getByTestId('pieces')).toHaveCount(0)
 }
+
+/** What Q can do with the trade in front: its "Q" button, and the line of its menu. */
+export async function askQ(page: Page, line: 'Add context with Q' | 'Similar setups' | 'Review with Q'): Promise<void> {
+  await page.getByTestId('trade-q').click()
+  await page.getByRole('menuitem', { name: line, exact: true }).click()
+}

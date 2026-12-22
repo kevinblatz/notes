@@ -12,7 +12,7 @@
 .viewer {
   position: relative;
   display: grid;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  grid-template: minmax(0, 1fr) 32px / minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -57,17 +57,26 @@
   -webkit-user-drag: none;
 }
 
+/* Under the picture, never over it (the last times of a chart stand in that corner), and only while
+   the pointer is on the picture or the keyboard is in it. Its line is always kept: nothing moves. */
 .viewer-tools {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
   display: inline-flex;
+  justify-self: end;
+  align-self: center;
   align-items: center;
   gap: 1px;
-  padding: 2px;
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--sheet) 90%, transparent);
-  box-shadow: 0 0 0 1px var(--line);
+  margin-right: 4px;
+  opacity: 0;
+  transition: opacity 0.12s var(--ease);
+}
+.viewer:hover .viewer-tools,
+.viewer:has(:focus-visible) .viewer-tools {
+  opacity: 1;
+}
+@media (hover: none) {
+  .viewer-tools {
+    opacity: 1;
+  }
 }
 .viewer-tools .icon-button {
   width: 26px;
@@ -106,8 +115,7 @@
   background: color-mix(in srgb, var(--ground) 94%, black);
 }
 .viewer.is-full .viewer-tools {
-  right: 12px;
-  bottom: 12px;
+  margin-right: 12px;
 }
 
 /* The Notes zoom (components/ImagePreview.tsx): the stage fills the layer under its bar. */
@@ -116,7 +124,7 @@
   background: transparent;
 }
 .preview-layer .viewer-frame {
-  margin: 6px 14px 16px;
+  margin: 6px 14px 0;
 }
 
 /* ------------------------------------------------------------------ the bar */
@@ -459,7 +467,7 @@
 .trade-place .trade-value {
   color: inherit;
 }
-/* A session he set by hand reads like one worked out from the time: "NY AM · NY AM killzone". */
+/* A session he set by hand reads like one worked out from the time: "London · Silver bullet". */
 .trade-place > .trade-value + span,
 .trade-place > span + span {
   margin-left: -8px;
@@ -560,8 +568,15 @@
   outline: 0;
 }
 
+.trade-chip-rows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  min-width: 0;
+}
 .trade-chip-row {
   display: grid;
+  flex: 0 0 100%;
   grid-template-columns: 104px minmax(0, 1fr);
   align-items: start;
   gap: 4px 10px;
@@ -571,6 +586,17 @@
   .trade-chip-row {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+/* A list with nothing of it on the trade: its name and "+", on one line with the others like it. */
+.trade-chip-row.is-none {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.trade-chip-row.is-none .trade-chip-title {
+  padding-top: 0;
+  color: var(--ink-faint);
 }
 .trade-chip-title {
   margin: 0;
@@ -666,28 +692,6 @@
 .tick.is-model.is-on svg {
   color: var(--star);
 }
-.trade-more {
-  display: inline-flex;
-  align-items: center;
-  justify-self: start;
-  gap: 4px;
-  min-height: 26px;
-  margin-left: -6px;
-  padding: 2px 8px 2px 4px;
-  border-radius: 6px;
-  color: var(--ink-soft);
-}
-.trade-more:hover {
-  background: var(--line);
-  color: var(--ink);
-}
-.trade-more svg {
-  transition: transform 0.12s var(--ease);
-}
-.trade-more.is-open svg {
-  transform: rotate(90deg);
-}
-
 /* His words: a quiet line to click while there are none. */
 .entry-words-empty {
   display: block;

@@ -120,7 +120,8 @@ export function installTradeVideos(manager: WindowManager, library: Library) {
               title: input.replaceId ? 'Relink trade video' : 'Link a video to this trade',
               buttonLabel: input.replaceId ? 'Relink video' : 'Link video',
               properties: ['openFile', 'dontAddToRecent'],
-              filters: [{ name: 'Video files', extensions: videoExtensions }]
+              // The one place that says what plays (an MP4 or a WebM does on any PC, the rest by their codec).
+              filters: [{ name: 'Videos (MP4, MOV, M4V, MKV, WebM)', extensions: videoExtensions }]
             })
             if (picked.canceled || !picked.filePaths[0]) return { ok: true, value: null }
             if (!current()) throw denied()

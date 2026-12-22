@@ -5,17 +5,18 @@
  *   Confluences    his list as chips he ticks on and off: the ones on first, then the rest of
  *                  his list, quieter, most used first (laid out when the page opens: a tick never
  *                  moves a chip); "+" finds any item by typing and adds a new one to his list
- *   Setup          the same way, one of; with "Model example" for the trade that shows the setup best
- *   More           state of mind and mistakes, the same way; open by itself when any is set
+ *   Setup, State of mind, Mistakes
+ *                  only what is on it, and "+". The ones with nothing on it share one quiet line.
+ *                  With a setup, "Model example" for the trade that shows it best
  *
  * A tick is one click and one undo step. What the reader read from his words shows as ticked,
  * with a small dot, and is unticked like anything else: `setByHand` then remembers it as turned
  * down, so the next reading does not put it back (reader/apply.ts).
  */
-import { Check, ChevronRight, Plus } from 'lucide-react'
+import { Check, Plus } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { cleanLabel } from '@shared/trades/sanitize'
-import type { Entry } from '@shared/trades/types'
+import type { Entry, EntryData } from '@shared/trades/types'
 import { useSoon } from '../../lib/soon'
 import { announce } from '../../state/actions'
 import { setLabel, updateEntry } from '../actions'
@@ -25,8 +26,8 @@ import { allEntries, useConfig } from '../select'
 import { getTrades } from '../store'
 import { tickChip, tickChips, tickLabel, usageOf, type ChipList, type TickChip } from './tradeview'
 
-/** How many unticked chips a row shows before the rest wait behind "+". */
-const QUIET_CHIPS = 8
+/** How many of the chips that are not on a row shows; the rest wait behind "+". */
+const QUIET: Record<ChipList, number> = { confluences: 8, setups: 0, states: 0, mistakes: 0 }
 
 const ROWS: Record<ChipList, { title: string; field: FieldId; add: string }> = {
   confluences: { title: 'Confluences', field: 'confluences', add: 'Find or add a confluence' },
@@ -35,31 +36,32 @@ const ROWS: Record<ChipList, { title: string; field: FieldId; add: string }> = {
   mistakes: { title: 'Mistakes', field: 'mistakes', add: 'Find or add a mistake' }
 }
 
-export function Tags({ entry }: { entry: Entry }) {
-  const data = entry.data
-  const anySet = data.states.length > 0 || data.mistakes.length > 0
-  const [more, setMore] = useState(anySet)
-  // Something read into it later (his words edited) opens it; he can close it again.
-  useEffect(() => {
-    if (anySet) setMore(true)
-  }, [anySet])
+const FOLDED = ['setups', 'states', 'mistakes'] as const
+const holds = (data: EntryData, list: (typeof FOLDED)[number]): boolean => (list === 'setups' ? data.setup !== null || data.review.model : data[list].length > 0)
 
+export function Tags({ entry }: { entry: Entry }) {
   return (
     <section className="trade-tags" aria-label="Name and tags" data-testid="trade-tags">
-      <NameLine entryId={entry.id} label={data.label ?? ''} />
-      <ChipRow entry={entry} list="confluences" />
-      <ChipRow entry={entry} list="setups" />
-      <button type="button" className={`trade-more${more ? ' is-open' : ''}`} aria-expanded={more} data-testid="trade-more" onClick={() => setMore((on) => !on)}>
-        <ChevronRight size={14} aria-hidden="true" />
-        More
-      </button>
-      {more ? (
-        <>
-          <ChipRow entry={entry} list="states" />
-          <ChipRow entry={entry} list="mistakes" />
-        </>
-      ) : null}
+      <NameLine entryId={entry.id} label={entry.data.label ?? ''} />
+      <ChipRows key={entry.id} entry={entry} />
     </section>
+  )
+}
+
+function ChipRows({ entry }: { entry: Entry }) {
+  // What once had a chip stays a row until the page is left: unticking its last one moves nothing under the pointer.
+  const [rows, setRows] = useState<readonly ChipList[]>([])
+  const fresh = FOLDED.filter((list) => holds(entry.data, list) && !rows.includes(list))
+  if (fresh.length > 0) setRows([...rows, ...fresh])
+  const isRow = (list: ChipList): boolean => rows.includes(list)
+  return (
+    <div className="trade-chip-rows">
+      <ChipRow entry={entry} list="confluences" />
+      {/* The rows first, in one list with the rest: the one that gets its first chip moves up with the editor that gave it still open. */}
+      {[...FOLDED.filter(isRow), ...FOLDED.filter((list) => !isRow(list))].map((list) => (
+        <ChipRow key={list} entry={entry} list={list} none={!isRow(list)} />
+      ))}
+    </div>
   )
 }
 
@@ -111,14 +113,14 @@ function NameLine({ entryId, label }: { entryId: string; label: string }) {
   )
 }
 
-/** Where each chip stood when the page opened, and which were in sight: the ones on, then the first quiet ones. */
+/** Where each chip stood when the page opened, and which were in sight: the ones on, then the first `quiet` others. */
 interface Layout {
   byKey: ReadonlyMap<string, number>
   byId: ReadonlyMap<string, number>
   inSight: ReadonlySet<string>
 }
 
-function layoutOf(chips: readonly TickChip[]): Layout {
+function layoutOf(chips: readonly TickChip[], quiet: number): Layout {
   const byKey = new Map<string, number>()
   const byId = new Map<string, number>()
   const on = chips.filter((chip) => chip.on)
@@ -127,21 +129,22 @@ function layoutOf(chips: readonly TickChip[]): Layout {
     byKey.set(chip.key, index)
     if (!byId.has(chip.id)) byId.set(chip.id, index)
   })
-  const inSight = new Set([...on, ...first.slice(on.length, on.length + QUIET_CHIPS)].map((chip) => chip.id))
+  const inSight = new Set([...on, ...first.slice(on.length, on.length + quiet)].map((chip) => chip.id))
   return { byKey, byId, inSight }
 }
 
-/** The chips in sight now, each where it stood when the page opened (a chip new since then at the end). */
-function placed(chips: readonly TickChip[], layout: Layout): TickChip[] {
+/** The chips in sight now, with what has been on `since`, each where it stood when the page opened (a chip new since then at the end). */
+function placed(chips: readonly TickChip[], layout: Layout, since: ReadonlySet<string>): TickChip[] {
   const rank = (chip: TickChip): number => layout.byKey.get(chip.key) ?? layout.byId.get(chip.id) ?? Number.MAX_SAFE_INTEGER
   return chips
     .map((chip, index) => ({ chip, index }))
-    .filter(({ chip }) => chip.on || layout.inSight.has(chip.id))
+    .filter(({ chip }) => chip.on || layout.inSight.has(chip.id) || since.has(chip.id))
     .sort((a, b) => rank(a.chip) - rank(b.chip) || a.index - b.index)
     .map(({ chip }) => chip)
 }
 
-function ChipRow({ entry, list }: { entry: Entry; list: ChipList }) {
+/** One list of his. `none`: nothing of it is on the trade, so it is its name and "+", beside the others like it. */
+function ChipRow({ entry, list, none = false }: { entry: Entry; list: ChipList; none?: boolean }) {
   const config = useConfig()
   const row = ROWS[list]
   const [picker, setPicker] = useState<HTMLElement | null>(null)
@@ -151,8 +154,12 @@ function ChipRow({ entry, list }: { entry: Entry; list: ChipList }) {
   const chips = tickChips(entry.data, config, list, counts)
   // Laid out once when the page opens (or the trade changes): ticking never moves a chip.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const layout = useMemo(() => layoutOf(chips), [list, entry.id])
-  const shown = placed(chips, layout)
+  const layout = useMemo(() => layoutOf(chips, QUIET[list]), [list, entry.id])
+  // What came on since then stays in sight too: unticked by a slip, it is ticked again where it is.
+  const [since, setSince] = useState<ReadonlySet<string>>(new Set())
+  const fresh = chips.filter((chip) => chip.on && !since.has(chip.id))
+  if (fresh.length > 0) setSince(new Set([...since, ...fresh.map((chip) => chip.id)]))
+  const shown = placed(chips, layout, since)
   const hidden = chips.length - shown.length
   const model = entry.data.review.model
 
@@ -178,7 +185,7 @@ function ChipRow({ entry, list }: { entry: Entry; list: ChipList }) {
   )
 
   return (
-    <div className="trade-chip-row" data-list={list} data-testid={`trade-chips-${list}`}>
+    <div className={`trade-chip-row${none ? ' is-none' : ''}`} data-list={list} data-testid={`trade-chips-${list}`}>
       <h2 className="trade-chip-title" id={`trade-chips-${list}-${entry.id}`}>
         {row.title}
       </h2>

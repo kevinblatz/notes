@@ -2,7 +2,7 @@ import { attachmentUrl } from '@shared/types'
 import { expect, test } from './fixtures'
 import { makePaintedPng } from './helpers'
 import { launch, removeDataDir } from './launch'
-import { FRIDAY_MORNING, storedLog, seedJournal, scoredTrade, openTrades } from './trades-helpers'
+import { askQ, FRIDAY_MORNING, storedLog, seedJournal, scoredTrade, openTrades } from './trades-helpers'
 
 test('one Q log supplies the saved trade and Before picture to Similar setups; Q asks no check-in, and one saved before stays readable', async () => {
   const { app, page, quit, dataDir } = await launch({ args: ['--q'], size: { width: 1040, height: 880 } })
@@ -37,8 +37,12 @@ test('one Q log supplies the saved trade and Before picture to Similar setups; Q
     const trade = page.getByTestId('entry-page')
     await expect(trade.locator('.trade[data-entry]')).toHaveAttribute('data-entry', saved!.id)
     if (await page.evaluate(() => typeof window.qTradeVideo?.pick === 'function')) {
-      await expect(trade.getByRole('button', { name: 'Add video', exact: true })).toBeVisible()
+      await expect(trade.getByRole('button', { name: 'Add a video', exact: true })).toBeVisible()
     }
+    // One "Q" button and the way to a video; no box, no text about videos or recordings while there are none.
+    await expect(trade.getByTestId('trade-videos')).toHaveCount(0)
+    await expect(trade.getByTestId('replay-coverage')).toHaveCount(0)
+    await expect(trade.getByRole('region', { name: 'Q and videos' })).toHaveText(/^\s*Q\s*(Add a video)?\s*Earlier check-in/)
 
     // Use the file input to avoid clipboard and native picker races on Windows.
     await trade.getByTestId('entry-file').setInputFiles({
@@ -65,7 +69,7 @@ test('one Q log supplies the saved trade and Before picture to Similar setups; Q
     await expect(checkin).toContainText('Q no longer asks for check-ins')
     await expect(checkin.locator('select, input, textarea')).toHaveCount(0)
 
-    await trade.getByRole('button', { name: 'Similar setups', exact: true }).click()
+    await askQ(page, 'Similar setups')
     const lab = page.getByTestId('q-lab')
     await expect(lab.getByRole('heading', { name: 'Similar setups', exact: true })).toBeVisible()
     await expect(lab.getByRole('button', { name: 'Saved trades', exact: true })).toHaveAttribute('aria-pressed', 'true')
@@ -77,7 +81,7 @@ test('one Q log supplies the saved trade and Before picture to Similar setups; Q
       .poll(async () => (await storedLog(app)).map((e) => [e.id, e.data.rawText, e.data.shots]))
       .toEqual([[saved!.id, note, [shot]]])
     await lab.getByRole('button', { name: 'Open trade', exact: true }).click()
-    await page.getByRole('button', { name: 'Review with Q', exact: true }).click()
+    await askQ(page, 'Review with Q')
     await expect(input).toHaveValue(/Review my MES long/)
     await input.press('Enter')
     const review = page.locator('.q-bubble').last()
@@ -113,7 +117,7 @@ test('a Chicago-time statistics answer links to the same trades and an added not
     const [chosen] = await seedJournal(app, [trade(-60, 100, 'Context one'), trade(30, -100, 'Context two')])
     await openTrades(page)
     await page.locator('[data-testid="log-row"][data-id="' + chosen + '"]').click()
-    await page.getByRole('button', { name: 'Add context with Q' }).click()
+    await askQ(page, 'Add context with Q')
     const input = page.getByLabel('Message Q')
     await expect(page.locator('.qc-label').first()).toContainText('MES')
     await input.fill('I waited for the displacement. Confidence 4 out of 5.')

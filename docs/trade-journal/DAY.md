@@ -512,7 +512,7 @@ what it was); its times are still his to change on the page.
   changed in place as on the 0.2.0 page; nothing asks to be filled.
 - **Name**: one line, "Name this trade".
 - **Confluences**: his list as chips he ticks on and off, the ones on first; `+` adds to his list.
-  **Setup** the same way, one of. State of mind and mistakes sit behind "More", shown when set.
+  **Setup** the same way, one of. A list with nothing of it on the trade (Setup, State of mind, Mistakes) is its name and "+", side by side; its first chip makes it a row.
 - **What I wrote**: his words on this trade with the marks; a click edits them; the trade reader
   reads them on save as before. A click on a marked word: "FVG · 14 trades · 9 W 5 L · +$1,240 ·
   Show them".

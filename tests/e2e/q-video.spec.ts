@@ -14,7 +14,10 @@ test('journal links and plays a selected video locally, repairs a moved file and
     await openTrades(page)
     await page.locator(`[data-testid="log-row"][data-id="${id}"]`).click()
     const area = page.getByTestId('trade-videos')
-    await expect(area).toBeVisible()
+    // No video: one quiet button, and no box of small print.
+    const add = page.getByTestId('trade-add-video')
+    await expect(add).toHaveText('Add a video')
+    await expect(area).toHaveCount(0)
 
     // Produce a real local VP8 file without any camera, display or network access.
     const bytes = Buffer.from(
@@ -47,13 +50,20 @@ test('journal links and plays a selected video locally, repairs a moved file and
     await writeFile(file, bytes)
     const picker = (path: string) =>
       app.evaluate(({ dialog }, path) => {
-        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
+        dialog.showOpenDialog = (async (_window: unknown, options: Electron.OpenDialogOptions) => {
+          ;(globalThis as { __picker?: Electron.OpenDialogOptions }).__picker = options
+          return { canceled: false, filePaths: [path] }
+        }) as unknown as typeof dialog.showOpenDialog
       }, path)
     await picker(file)
-    await area.getByRole('button', { name: 'Add video' }).click()
+    await add.click()
     const video = area.locator('video')
+    await expect(add).toHaveCount(0)
+    await expect(area.getByRole('button', { name: 'Add video' })).toBeVisible()
     await expect(video).toHaveAttribute('src', /^tn-trade-video:\/\/local\/[a-f0-9-]+$/)
     await expect.poll(() => video.evaluate((v) => (v as HTMLVideoElement).videoWidth)).toBe(320)
+    // What plays is said where he chooses the file.
+    expect(await app.evaluate(() => (globalThis as { __picker?: Electron.OpenDialogOptions }).__picker?.filters?.[0]?.name)).toBe('Videos (MP4, MOV, M4V, MKV, WebM)')
     const checked = await page.evaluate(
       async ([id, other]) => {
         const list = await window.qTradeVideo.list(id!)
@@ -79,6 +89,9 @@ test('journal links and plays a selected video locally, repairs a moved file and
     await expect.poll(() => video.evaluate((v) => (v as HTMLVideoElement).videoWidth)).toBe(320)
     await area.getByRole('button', { name: 'Unlink' }).click()
     await expect(video).toHaveCount(0)
+    // The last link gone: the box goes with it.
+    await expect(area).toHaveCount(0)
+    await expect(add).toBeVisible()
     expect(await readFile(moved)).toEqual(bytes)
     expect(await page.evaluate((id) => window.qTradeVideo.list(id!), id)).toEqual([])
   } finally {

@@ -22,7 +22,7 @@ import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { clickEmptySpace, collectConsoleErrors, editorBody, focusView } from './helpers'
 import { launch, removeDataDir } from './launch'
-import { openTrades, scoredTrade, seedJournal, storedLog } from './trades-helpers'
+import { askQ, openTrades, scoredTrade, seedJournal, storedLog } from './trades-helpers'
 
 const CHICAGO = 'America/Chicago'
 /** Wednesday 16 December 2026 at a Chicago wall-clock time (CST, UTC-6). */
@@ -132,7 +132,7 @@ test('Add context with Q on a said-only trade: his notes go onto it quoted, the 
 
     // Add context with Q: the draft starts with them; sent as it is.
     await setNow(app, page, wed(16, 0))
-    await trade.getByRole('button', { name: 'Add context with Q', exact: true }).click()
+    await askQ(page, 'Add context with Q')
     await expect(input).toHaveValue(`Notes I wrote around this trade, Chicago time:\n9:30 AM CT, before entry: ${PASSED}\n9:43 AM CT, after entry: ${LATER}`)
     await expect(page.getByTestId('q-root')).toContainText('What you send goes onto this trade’s words in Trades, your notes too.')
     await input.press('Enter')
@@ -156,7 +156,7 @@ test('Add context with Q on a said-only trade: his notes go onto it quoted, the 
     // He adds words of his own that name a lesson, and takes it to Learn with the trade: the draft
     // it makes has the trade's own words, never his notes quoted onto them.
     await page.locator('.q-line').last().getByRole('button', { name: 'View trade', exact: true }).click()
-    await trade.getByRole('button', { name: 'Add context with Q', exact: true }).click()
+    await askQ(page, 'Add context with Q')
     await input.fill('It was a liquidity sweep of the London low.')
     await input.press('Enter')
     // (Learn offers that when an AI on this PC can answer: the page is told there is one.)
@@ -205,7 +205,7 @@ test('Similar setups: a trade whose only pre-entry context is a read in his note
     const trade = page.getByTestId('entry-page')
     await expect(trade.getByTestId('notes-around-row').filter({ hasText: READ }).locator('.notes-around-place')).toHaveText(['before entry'])
 
-    await trade.getByRole('button', { name: 'Similar setups', exact: true }).click()
+    await askQ(page, 'Similar setups')
     const lab = page.getByTestId('q-lab')
     await expect(lab.getByRole('heading', { name: 'Similar setups', exact: true })).toBeVisible()
     await expect(lab.getByRole('combobox', { name: 'Reference trade', exact: true })).toHaveValue(later!)

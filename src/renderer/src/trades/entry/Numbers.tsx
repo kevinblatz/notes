@@ -33,7 +33,7 @@ import { Money } from '../ui/Money'
 import { ResultMark } from '../ui/ResultMark'
 import { Side } from '../ui/Side'
 import { entryTitle } from './model'
-import { contractHint, hasNumbers, numberRows, placeLine, placeOf, sizeQuestion, type Cell } from './tradeview'
+import { contractHint, hasNumbers, numberRows, placeLine, placeOf, placeParts, sizeQuestion, type Cell } from './tradeview'
 
 interface OpenEditor {
   field: FieldId
@@ -67,7 +67,8 @@ export function Numbers({ entry }: { entry: Entry }) {
   const inMoney = unit === 'money'
   const showRows = hasNumbers(data) || rowsAsked
   const accounts = accountsLine(told, config, unit)
-  const place = placeLine(placeOf(data, config))
+  const place = placeOf(data, config)
+  const [first, ...within] = placeParts(place)
   const question = sizeQuestion(data)
   const noResult = !aside && !net.known && rValue === null && outcome === null
   const notes = [net.beforeFees ? 'before fees' : '', net.partial ? 'so far' : ''].filter(Boolean).join(', ')
@@ -170,7 +171,8 @@ export function Numbers({ entry }: { entry: Entry }) {
           <div className="trade-what" data-testid="trade-what">
             {run ? null : plain('direction', 'Side', data.direction === null ? null : data.direction === 'long' ? 'Long' : 'Short', data.direction ? <Side direction={data.direction} /> : undefined)}
             {plain('contracts', run ? 'Contracts a trade' : 'Contracts', told.contracts === null ? null : String(told.contracts))}
-            {plain('instrument', 'Market', told.instrument)}
+            {/* Asked "Micro or mini?", he sees which one it is taken for. */}
+            {plain('instrument', 'Market', question ? data.instrument : told.instrument)}
           </div>
           {question ? <SizeQuestion entryId={entry.id} choices={question} /> : null}
 
@@ -196,17 +198,17 @@ export function Numbers({ entry }: { entry: Entry }) {
         </button>
       )}
 
-      {place ? (
+      {first ? (
         <p className="trade-place" data-testid="fact-row-worked">
           {data.session !== null ? (
             <>
-              {plain('session', 'Session', placeOf(data, config).session)}
-              {placeOf(data, config).killzones.map((name) => (
+              {plain('session', 'Session', first)}
+              {within.map((name) => (
                 <span key={name}>{name}</span>
               ))}
             </>
           ) : (
-            place
+            placeLine(place)
           )}
         </p>
       ) : null}

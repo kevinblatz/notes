@@ -16,6 +16,7 @@ import {
   markStats,
   numberRows,
   placeLine,
+  placeParts,
   placeOf,
   sizeLine,
   sizeQuestion,
@@ -101,6 +102,10 @@ describe('the place', () => {
     const place = placeOf(data({ entryMin: 9 * 60 + 52, session: 'london' }), config)
     expect(place.session).toBe('London')
     expect(place.sessionSaid).toBe(true)
+    // On the page the session is a button with the killzones after it: said once there too, by the killzone that says it.
+    expect(placeParts(place)).toEqual(['London', 'NY AM killzone'])
+    expect(placeParts(placeOf(data({ entryMin: 9 * 60 + 52, session: 'ny-am' }), config))).toEqual(['NY AM killzone'])
+    expect(placeParts({ session: 'NY AM', sessionSaid: true, killzones: ['Silver bullet', 'NY AM killzone'] })).toEqual(['NY AM killzone', 'Silver bullet'])
   })
 
   it('a time that is only when it was logged places nothing', () => {

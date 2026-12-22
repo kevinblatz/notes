@@ -19,7 +19,7 @@ import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { clickEmptySpace, collectConsoleErrors, editorBody, focusView } from './helpers'
 import { launch, removeDataDir } from './launch'
-import { dayRecord, FRIDAY, openTrades, scoredTrade, seedJournal, storedConfig, storedLog } from './trades-helpers'
+import { askQ, dayRecord, FRIDAY, openTrades, scoredTrade, seedJournal, storedConfig, storedLog } from './trades-helpers'
 
 /** Friday 27 November 2026 at a Chicago wall-clock time (CST, UTC-6). */
 const ct = (hours: number, minutes: number): number => Date.UTC(2026, 10, 27, hours + 6, minutes)
@@ -107,7 +107,7 @@ test('a trade’s page lists his notes around the trade with their times, asks n
     await expect(trade.getByTestId('earlier-checkin')).toHaveCount(0)
 
     // Review with Q: his notes are in the draft with their times; the answer, built here, counts them.
-    await trade.getByRole('button', { name: 'Review with Q', exact: true }).click()
+    await askQ(page, 'Review with Q')
     const input = page.getByTestId('q-root').getByRole('textbox', { name: 'Message Q' })
     await expect(input).toHaveValue(/^Review my MES long on 2026-11-27 at 09:42 CT\./)
     await expect(input).toHaveValue(
@@ -122,7 +122,7 @@ test('a trade’s page lists his notes around the trade with their times, asks n
 
     // Add context with Q: the draft for this trade starts with his notes; sent, they are its words, on the same trade.
     await page.getByTestId('tab-trades').click()
-    await trade.getByRole('button', { name: 'Add context with Q', exact: true }).click()
+    await askQ(page, 'Add context with Q')
     await expect(input).toHaveValue(/^Notes I wrote around this trade, Chicago time:\n9:20 AM CT, before entry: /)
     await expect(page.locator('.qc-label').first()).toContainText('MES')
     await input.press('Enter')

@@ -10,7 +10,7 @@ optional free local model (Ollama). See the [Q guide](docs/Q.md) for privacy and
 
 Open a saved trade in **Trades** to add notes and pictures, check your execution, watch
 available footage and compare similar setups: Q reads what you wrote before the entry by itself.
-**Add video** links a local file without copying or cutting it.
+**Add a video** links a local file without copying or cutting it.
 
 **Opening TradingView alone never starts recording.** Each time you launch Trading Notes,
 go to **Q → Lab → Session replay → Choose chart**, then choose **Record now** or enable the
@@ -713,13 +713,13 @@ notes yet: type a line, **Enter** saves it and opens the next. **‹ ›** (or *
 the days before and after. An old "several trades" entry offers **Split this into its trades**.
 
 **A trade's page**: the trade drawn on the day's chart (or its own pictures), large, with real zoom: the wheel zooms where you point, drag to
-move, double-click to go close or back, **+ − 0**, **Fit**, **1:1** and **Full window**. Beside it
+move, double-click to go close or back, **+ − 0**, **Fit**, **1:1** and **Full window** (its buttons show under it while you point at it). Beside it
 the money with its mark, points and R, side and size, in and out with their times and how long it
 was held, stop and target, session and killzone, and the accounts (click for each account's
 numbers). Click any number to change it. Under it: **Name this trade** (a few words), your
-**Confluences** and **Setup** as chips you tick on and off (**+** adds a new one to your list),
-**More** for state of mind and mistakes, and **What I wrote** with the key words marked: click a
-marked word to see how the trades with it did, and **Show them**. **S** stars the trade; **‹ ›**
+**Confluences** as chips you tick on and off, **Setup**, **State of mind** and **Mistakes** as their
+name and **+** until one is on the trade (**+** also adds a new one to your list), and **What I wrote**
+with the key words marked: click a marked word to see how the trades with it did, and **Show them**. **S** stars the trade; **‹ ›**
 (**Alt + ← / →**) step through the day.
 
 **Your notes around this trade**, a quiet section on the trade's page: what you wrote in your notes
@@ -737,11 +737,12 @@ In a [saved trade review](docs/LAB.md#review-a-saved-trade) Q starts from your n
 trade; a chart picture is there if you want one. Trades is home: how you felt,
 your mistakes and rules go on the trade's page and the plan and how the day went on the day's
 page, and Q reads them there; it asks for no check-in (one you saved before shows read only as
-**Earlier check-in**). **Review with Q** and **Add context with Q** put your notes around the
-trade in their drafts, with their times. **Watch replay** opens matching footage when available.
-**Similar setups** compares saved trades automatically, with your market reads written in your
-notes from the last session’s close up to the entry as part of what you saw. Use **Trade videos → Add video** for an existing recording.
-Keep the original file in place.
+**Earlier check-in**). The one **Q** button on the trade's page holds **Add context with Q**,
+**Similar setups** and **Review with Q**. The first and the last put your notes around the trade in
+their drafts, with their times. **Similar setups** compares saved trades automatically, with your market
+reads and the charts you put in your notes from the last session’s close up to the entry as part of what
+you saw. **Watch replay** is there when a recording holds the trade. **Add a video** links an existing
+recording; keep the original file in place.
 
 **Trades** lists every trade by day, each day with its money. Your tags sit above the list as
 chips: pick several (say "London sweep", "IFVG" and "CISD") to see only the trades that have all of

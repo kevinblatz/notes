@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowUpRight, Bookmark, ChevronRight, Clapperboard, Clock3, 
 import { bookOf, inBoth } from '@shared/trades/book'
 import type { Entry } from '@shared/trades/types'
 import { entryNet, inNoFigure, isSaidOnly, realizedR } from '@shared/trades/math'
-import { TradeVideos } from '../clip/TradeVideos'
+import { LinkedVideos } from '../clip/TradeVideos'
 import { openJournal } from '../review'
 import { attachmentUrl } from '@shared/types'
 import { ensureJournalLoaded, openEntry } from '../../trades/actions'
@@ -81,7 +81,7 @@ function Receipt({ entry, props }: { entry?: Entry; props: Props }) {
   ].filter(Boolean)
   return (
     <>
-      {entry.data.kind === 'trade' && !entry.data.draft && <TradeVideos key={entry.id} entryId={entry.id} readOnly />}
+      {entry.data.kind === 'trade' && !entry.data.draft && <LinkedVideos key={entry.id} entryId={entry.id} />}
       <div className="qt-receipt">
         <div className="qt-row qt-wrap">
           {(book !== showing || inBoth(entry.data)) && <BookTag book={book} testId="qt-book" />}

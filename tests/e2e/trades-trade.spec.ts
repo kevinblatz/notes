@@ -397,7 +397,7 @@ test('a run opens in the same page without In and Out; the plan shows only when 
 
 // ---------------------------------------------------------------- chips
 
-test('chips: ticked and unticked with one click and one undo each; a setup is one of; More; a new confluence joins his list', async () => {
+test('chips: ticked and unticked with one click and one undo each; a setup is one of; a list with nothing on the trade is its name and "+"; a new confluence joins his list', async () => {
   const { app, page, main } = await withDay()
   await openById(page, main)
   const row = (list: string): Locator => page.getByTestId(`trade-chips-${list}`)
@@ -438,25 +438,39 @@ test('chips: ticked and unticked with one click and one undo each; a setup is on
   await chip('confluences', last).click()
   await expect.poll(confluences).toEqual(['fvg@5m', 'sweep@'])
 
-  // A setup is one of.
-  await expect(chip('setups', 'silver-bullet')).toHaveAttribute('aria-pressed', 'true')
-  await chip('setups', 'unicorn').click()
+  // A setup is one of: the chip on the trade is in sight, the others wait behind "+", and picking one replaces it.
+  const chips = (list: string): Promise<string[]> => row(list).getByTestId('tick').evaluateAll((all) => all.map((element) => `${element.getAttribute('data-id')}:${element.getAttribute('aria-pressed')}`))
+  const pick = async (list: string, menu: string, name: string): Promise<void> => {
+    await page.getByTestId(`trade-chips-add-${list}`).click()
+    await page.getByRole('listbox', { name: menu }).getByRole('option').filter({ has: page.getByText(name, { exact: true }) }).click()
+  }
+  expect(await chips('setups')).toEqual(['silver-bullet:true'])
+  await pick('setups', 'Setup', 'Unicorn')
   await expect.poll(async () => (await storedEntry(app, main)).data.setup).toBe('unicorn')
-  await expect(row('setups').locator('[data-testid="tick"][aria-pressed="true"]')).toHaveCount(1)
+  // The one it was stays in sight, unticked: a slip is one click back.
+  await expect.poll(() => chips('setups')).toEqual(['silver-bullet:false', 'unicorn:true'])
   await chip('setups', 'unicorn').click()
   await expect.poll(async () => (await storedEntry(app, main)).data.setup).toBeNull()
+  await expect.poll(() => chips('setups')).toEqual(['silver-bullet:false', 'unicorn:false'])
   await page.keyboard.press('Control+z')
   await page.keyboard.press('Control+z')
   await expect.poll(async () => (await storedEntry(app, main)).data.setup).toBe('silver-bullet')
 
-  // State of mind and mistakes wait behind More.
-  await expect(row('states')).toHaveCount(0)
-  await page.getByTestId('trade-more').click()
-  await expect(page.getByTestId('trade-more')).toHaveAttribute('aria-expanded', 'true')
-  await chip('states', 'calm').click()
+  // State of mind and mistakes have nothing on this trade: each is its name and "+", with no choices
+  // laid out. The first one he picks makes it a row of its own, and the list he picks from stays open.
+  expect(await chips('states')).toEqual([])
+  expect(await chips('mistakes')).toEqual([])
+  expect((await row('states').boundingBox())!.y).toBe((await row('mistakes').boundingBox())!.y)
+  await pick('states', 'State of mind', 'Calm')
   await expect.poll(async () => (await storedEntry(app, main)).data.states).toEqual([{ id: 'calm', phase: null }])
-  await chip('mistakes', 'no-plan').click()
+  await expect(page.getByRole('listbox', { name: 'State of mind' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  expect(await chips('states')).toEqual(['calm:true'])
+  await expect(entryPage(page)).toBeVisible()
+  await pick('mistakes', 'Mistakes', 'No plan')
   await expect.poll(async () => (await storedEntry(app, main)).data.mistakes).toEqual([{ id: 'no-plan' }])
+  await page.keyboard.press('Escape')
+  expect((await row('mistakes').boundingBox())!.y).toBeGreaterThan((await row('states').boundingBox())!.y)
 
   // "+": type to find, and add a new one to his list.
   await page.getByTestId('trade-chips-add-confluences').click()
@@ -862,8 +876,11 @@ test('the viewer: the wheel zooms at the pointer, drag pans within bounds, doubl
   await expect(frame(page)).toBeFocused()
   const window = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
   const full = await geometry(page)
+  const tools = (await stage(page).locator('.viewer-tools').boundingBox())!
+  // All of the window but the line its tools stand in: they never cover a candle.
   expect(full.frame.width).toBe(window.width)
-  expect(full.frame.height).toBe(window.height)
+  expect(full.frame.height).toBeGreaterThanOrEqual(window.height - 32)
+  expect(tools.y).toBeGreaterThanOrEqual(full.frame.y + full.frame.height)
   // The zoom is kept: the same picture, the same size, in a larger frame.
   expect(full.scale).toBeCloseTo(fit.scale * 1.4 ** 3, 4)
   await page.keyboard.press('0')
@@ -962,7 +979,6 @@ test('the Notes zoom is the same viewer: wheel at the pointer, double click, the
 test('1400, 900, 680 and 420 px: the stage beside the numbers from 900 px and above them when narrower; nothing scrolls sideways with everything open', async () => {
   const { app, page, main } = await withDay({ size: { width: 1400, height: 900 } })
   await openById(page, main)
-  await page.getByTestId('trade-more').click()
   await page.getByTestId('fact-legs-toggle').click()
   await expect(page.getByTestId('legs-editor')).toBeVisible()
   await page.getByTestId('trade-name').fill('a long name for a trade that says a lot about what it was and why he took it at all')
