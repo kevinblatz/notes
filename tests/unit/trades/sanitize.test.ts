@@ -92,7 +92,7 @@ describe('sanitizeEntryData', () => {
     }
   })
 
-  it('drops keys it does not know, at every level', () => {
+  it('keeps keys a newer version may have written, and never one inside a list of its own names', () => {
     const data = sanitizeEntryData(
       {
         ...fullEntry(),
@@ -105,11 +105,10 @@ describe('sanitizeEntryData', () => {
       },
       NOW
     )
-    expect(data).not.toHaveProperty('net')
-    expect(data).not.toHaveProperty('winRate')
-    expect(data.legs[0]).not.toHaveProperty('secret')
-    expect(data.shots[0]).not.toHaveProperty('path')
-    expect(data.review).not.toHaveProperty('score')
+    expect(data).toMatchObject({ net: 99999, winRate: 0.9, legs: [{ secret: 1 }], shots: [{ path: 'C:\\Windows' }], review: { score: 10 } })
+    // Beside them everything is as it is without them.
+    expect(sanitizeEntryData(data, NOW)).toEqual(data)
+    expect(sanitizeEntryData(fullEntry(), NOW)).toEqual(fullEntry())
     expect(data.origins).toEqual({ instrument: { from: 'words', key: 'instrument:MES' } })
   })
 
@@ -360,18 +359,19 @@ describe('sanitizeJournalConfig', () => {
     expect(config.rules).toEqual([])
   })
 
-  it('drops junk: unknown keys, items without a usable id, bad kinds, repeated ids', () => {
+  it('drops junk: items without a usable id, bad kinds, repeated ids', () => {
     const config = sanitizeJournalConfig({
-      telemetry: true,
+      laterOn: true,
       version: 7,
-      accounts: [account(1, { apiKey: 'x', color: 'teal', sizeCents: -1 }), account(1, { name: 'Same id again' }), account(2, { kind: 'hedge fund' }), account(3, { id: 'not an id' }), 'acct', null],
+      accounts: [account(1, { color: 'teal', sizeCents: -1 }), account(1, { name: 'Same id again' }), account(2, { kind: 'hedge fund' }), account(3, { id: 'not an id' }), 'acct', null],
       groups: [{ id: 'grp-1', name: 'Evals', members: [{ accountId: 'acct-1', contracts: 0 }, { accountId: 'acct-1', contracts: 2 }, { accountId: 'acct-gone', contracts: 1 }] }],
       rules: [{ id: 'r1', text: ' A   rule\nover two lines ', aliases: ['one', 'ONE', ' ', 5, 'two'], active: 'yes', auto: 'by-magic' }],
       setups: [{ id: 'fvg', name: 'FVG', aliases: [], strong: 'no', hidden: true }],
       windows: [{ id: 'w1', name: 'Mine', kind: 'session', startMin: 600, endMin: 1500 }, { id: 'w2', name: 'Odd', kind: 'nap', startMin: 1, endMin: 2 }, { id: 'w3', name: 'Over midnight', kind: 'killzone', startMin: 1200, endMin: 60 }],
       views: [{ id: 'v1', name: 'Mine', lens: { scope: { type: 'kind', kind: 'huge' }, period: { type: 'range', from: '2026-11-20', to: '2026-11-02' }, filters: [{ dim: 'colour', values: ['x'] }, { dim: 'setup', values: ['fvg', 'fvg', 9], not: 'no' }], unit: 'euros' }, arrangement: { group: 'luck', sort: [{ by: 'net', dir: 'up' }, { by: 'net', dir: 'asc' }, { by: 'mood', dir: 'asc' }], layout: 'cards', columns: ['net', 'net', 'secret'] } }]
     })
-    expect(config).not.toHaveProperty('telemetry')
+    // Not junk: a newer version may have written it.
+    expect(config).toHaveProperty('laterOn', true)
     expect(config.version).toBe(1)
     expect(config.accounts).toEqual([{ id: 'acct-1', name: 'Eval 1', firm: 'Apex', kind: 'evaluation', sizeCents: null, color: 'gray', archived: false }])
     expect(config.groups).toEqual([{ id: 'grp-1', name: 'Evals', members: [{ accountId: 'acct-1', contracts: null }] }])

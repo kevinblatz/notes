@@ -45,7 +45,6 @@ describe('sanitising an imported entry', () => {
   it('cleans what is inside a mark', () => {
     const dirty = {
       ...mark(),
-      extra: true,
       at: 'now',
       contract: `  MES\nZ6 ${'x'.repeat(100)}`,
       tOut: T_IN - 1,

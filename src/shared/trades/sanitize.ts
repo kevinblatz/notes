@@ -6,7 +6,11 @@
  * The rules are the same everywhere: a field that is not of its type becomes empty (null, '',
  * false or an empty list), never a guess; a number outside its range is dropped, not pulled to
  * the edge (a price of 9 billion is a slip, not 1,000,000); text is capped; lists are capped and
- * hold each item once; keys this file does not name are dropped.
+ * hold each item once.
+ *
+ * A key this file does not name was written by a newer version of the app: an entry, its legs,
+ * pictures, review and import mark, and the config keep such a key as it is (`withUnknown`), so his notes
+ * file and a backup go through an older version with nothing lost.
  *
  * Pure, and free of the other trades modules: it needs only the contract, the defaults and the
  * check of a chart's fit.
@@ -174,6 +178,25 @@ export function isRowId(value: unknown): value is string {
   return typeof value === 'string' && ROW_ID.test(value)
 }
 
+/** A name a version of the app would give a key. */
+const KEY_NAME = /^[A-Za-z][A-Za-z0-9]{0,39}$/
+/** The unknown keys of one thing together, as JSON. */
+const MAX_UNKNOWN = 64 * 1024
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+/** `clean` with the keys of `raw` this version does not know. `optional`: the ones it knows and leaves out when they say nothing. */
+function withUnknown<T extends object>(clean: T, raw: Bag, optional: readonly string[]): T {
+  let extra: Bag | null = null
+  let size = 0
+  for (const key of Object.keys(raw).sort()) {
+    if (key in clean || optional.includes(key) || UNSAFE_KEYS.has(key) || !KEY_NAME.test(key)) continue
+    const json = JSON.stringify(raw[key]) as string | undefined
+    if (json === undefined || (size += json.length) > MAX_UNKNOWN) continue
+    ;(extra ??= {})[key] = JSON.parse(json) as unknown
+  }
+  return extra ? { ...clean, ...extra } : clean
+}
+
 const listId = (value: unknown): string | null => (isListId(value) ? value : null)
 
 /** 'YYYY-MM-DD' naming a day that exists. */
@@ -324,7 +347,7 @@ function leg(value: unknown): Leg | null {
   const feesCents = int(l.feesCents, 0, MAX_MONEY_CENTS)
   // Where fees came from means nothing without the fees.
   const feesFrom = feesCents === null ? null : oneOf(l.feesFrom, ['file', 'setting'] as const)
-  return withOrigin(
+  const clean = withOrigin(
     {
       id,
       accountId,
@@ -340,6 +363,7 @@ function leg(value: unknown): Leg | null {
     },
     l.origin
   )
+  return withUnknown(clean, l, ['feesFrom', 'origin'])
 }
 
 const pixels = (value: unknown): number | null => int(value, 1, 99_999)
@@ -357,7 +381,7 @@ function shot(value: unknown, roles: readonly ShotRole[]): Shot | null {
   const id = listId(s?.id)
   if (!s || !id || !isRowId(s.attachmentId)) return null
   const chart = cleanFit(s.chart)
-  return {
+  const clean = {
     id,
     attachmentId: s.attachmentId,
     role: oneOf(s.role, roles) ?? 'entry',
@@ -366,6 +390,7 @@ function shot(value: unknown, roles: readonly ShotRole[]): Shot | null {
     height: pixels(s.height),
     ...(chart ? { chart } : {})
   }
+  return withUnknown(clean, s, ['chart'])
 }
 
 const tradeShot = (value: unknown): Shot | null => shot(value, SHOT_ROLES)
@@ -405,8 +430,6 @@ function span(value: unknown): Span | null {
 }
 
 /** Names an object must never take as its own key. */
-const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
-
 function readerRecord(value: unknown): ReaderRecord {
   const r = bag(value) ?? {}
   const spans: Record<string, Span[]> = {}
@@ -425,12 +448,13 @@ function readerRecord(value: unknown): ReaderRecord {
 
 function review(value: unknown): Review {
   const r = bag(value) ?? {}
-  return {
+  const clean: Review = {
     lookedAt: int(r.lookedAt, 0, MAX_MOMENT),
     takeAgain: oneOf(r.takeAgain, ['yes', 'change', 'no'] as const),
     model: r.model === true,
     lesson: line(r.lesson, MAX_CAPTION)
   }
+  return withUnknown(clean, r, [])
 }
 
 /** Every single-valued field, so a new one in types.ts cannot be forgotten here. */
@@ -462,7 +486,7 @@ function importMark(value: unknown): ImportMark | null {
   if (!m || source === null || tIn === null) return null
   const tOut = int(m.tOut, 0, MAX_MOMENT)
   const moved = bag(m.stopMoved)
-  return {
+  const clean: ImportMark = {
     source,
     at: int(m.at, 0, MAX_MOMENT) ?? 0,
     contract: line(m.contract, MAX_CONTRACT),
@@ -483,6 +507,7 @@ function importMark(value: unknown): ImportMark | null {
     ...(moved ? { stopMoved: { first: price(moved.first) } } : {}),
     ...(m.undone === true ? { undone: true as const } : {})
   }
+  return withUnknown(clean, m, ['stopMoved', 'undone'])
 }
 
 /** Q's mark on a trade it kept from his words alone (types.ts `SaidMark`): kept whole or not at all. */
@@ -532,6 +557,9 @@ export function emptyDayNotes(): DayNotes {
   return { morning: '', writeUps: [] }
 }
 
+/** Keys of an entry that are only there when they say something. */
+const OPTIONAL_KEYS: ReadonlyArray<keyof EntryData> = ['imported', 'said', 'starredAt', 'label', 'dayNotes', 'book']
+
 /**
  * A trading day's own record (DAY.md 3): its day, his words about the day as a whole, its
  * pictures and its notes. It is never a trade and never a draft, so every trade field is the
@@ -539,7 +567,7 @@ export function emptyDayNotes(): DayNotes {
  */
 function dayRecord(d: Bag, fallbackNow: number): EntryData {
   const loggedAt = int(d.loggedAt, 0, MAX_MOMENT) ?? fallbackNow
-  return {
+  const clean: EntryData = {
     draft: false,
     kind: 'day',
     missed: false,
@@ -586,6 +614,7 @@ function dayRecord(d: Bag, fallbackNow: number): EntryData {
     // Its calendar (book.ts): only Funded is written, so an Eval page of before comes out as it went in.
     ...(d.book === 'funded' ? { book: 'funded' as const } : {})
   }
+  return withUnknown(clean, d, OPTIONAL_KEYS)
 }
 
 /**
@@ -608,7 +637,7 @@ export function sanitizeEntryData(input: unknown, fallbackNow: number): EntryDat
   const loggedAt = int(d.loggedAt, 0, MAX_MOMENT) ?? fallbackNow
   const tradeCountMin = count(d.tradeCountMin, 1)
   const tradeCountMax = count(d.tradeCountMax, 1)
-  return {
+  const clean: EntryData = {
     draft: d.draft === true,
     kind: d.kind === 'run' ? 'run' : 'trade',
     missed: d.missed === true,
@@ -676,6 +705,7 @@ export function sanitizeEntryData(input: unknown, fallbackNow: number): EntryDat
     // Only Funded is written: missing is Eval, and any other value reads as Eval.
     ...(d.book === 'funded' ? { book: 'funded' as const } : {})
   }
+  return withUnknown(clean, d, OPTIONAL_KEYS)
 }
 
 /** Nothing typed and no picture: the only kind of entry that may be thrown away without asking. */
@@ -710,7 +740,7 @@ function account(value: unknown): Account | null {
   const aliases = words(a.aliases, MAX_ALIASES, MAX_NAME)
   // The same for its names in the platform's files.
   const platformIds = words(a.platformIds, MAX_PLATFORM_IDS, MAX_NAME)
-  return {
+  const clean: Account = {
     id,
     name: line(a.name, MAX_NAME),
     firm: line(a.firm, MAX_NAME),
@@ -721,6 +751,7 @@ function account(value: unknown): Account | null {
     ...(aliases.length > 0 ? { aliases } : {}),
     ...(platformIds.length > 0 ? { platformIds } : {})
   }
+  return withUnknown(clean, a, ['aliases', 'platformIds'])
 }
 
 /** A group lists accounts of this config only, each once. */
@@ -914,7 +945,7 @@ function profile(value: unknown, base: Profile): Profile {
     const afterMin = int(around.afterMin, 0, MAX_NOTES_AROUND_MIN)
     if (beforeMin !== null && afterMin !== null) next.notesAround = { beforeMin, afterMin }
   }
-  return next
+  return withUnknown(next, p, ['usualStop', 'feePerSide', 'trackRules', 'clockChecked', 'notesAround'])
 }
 
 /** What importing remembers. A copy group must be a group of this config; a clock must be one the runtime knows. */
@@ -958,7 +989,7 @@ function withNewBuiltIns(views: SavedView[]): SavedView[] {
 function ui(value: unknown, base: JournalUi): JournalUi {
   const u = bag(value)
   if (!u) return base
-  return {
+  const clean: JournalUi = {
     view: oneOf(u.view, VIEW_KEYS) ?? base.view,
     lens: u.lens === undefined ? base.lens : lens(u.lens),
     arrangement: u.arrangement === undefined ? base.arrangement : arrangement(u.arrangement),
@@ -968,6 +999,7 @@ function ui(value: unknown, base: JournalUi): JournalUi {
     // The calendar showing (book.ts): only Funded is written, so a config of before stays as it was stored.
     ...(u.book === 'funded' ? { book: 'funded' as const } : {})
   }
+  return withUnknown(clean, u, ['book'])
 }
 
 const byId = (item: { id: string }): string => item.id
@@ -985,7 +1017,7 @@ export function sanitizeJournalConfig(input: unknown): JournalConfig {
   const known = new Set(accounts.map(byId))
   const groups = collect(Array.isArray(c.groups) ? c.groups : base.groups, MAX_CONFIG_LIST, (g) => group(g, known), byId)
   const importing = importPrefs(c.importing, new Set(groups.map(byId)))
-  return {
+  const clean: JournalConfig = {
     version: 1,
     profile: profile(c.profile, base.profile),
     accounts,
@@ -1001,4 +1033,5 @@ export function sanitizeJournalConfig(input: unknown): JournalConfig {
     // Missing until he imports for the first time.
     ...(importing ? { importing } : {})
   }
+  return withUnknown(clean, c, ['importing'])
 }

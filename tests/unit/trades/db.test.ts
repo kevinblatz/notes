@@ -175,7 +175,7 @@ describe('journal entries', () => {
 
   it('sanitises what the window sends on create and on save', () => {
     const lib = ticking()
-    const junk = { ...entry({ rawText: 'kept' }), entryPrice: 1e15, net: 5, legs: [{ id: 'bad id', accountId: 'a' }], shots: [{ id: 's', attachmentId: '../x' }] } as unknown as EntryData
+    const junk = { ...entry({ rawText: 'kept' }), entryPrice: 1e15, legs: [{ id: 'bad id', accountId: 'a' }], shots: [{ id: 's', attachmentId: '../x' }] } as unknown as EntryData
     expect(lib.createEntry({ id: entryId(1), data: junk }).entry.data).toEqual(entry({ rawText: 'kept' }))
     const saved = lib.saveEntry({ id: entryId(1), expectedRevision: 1, data: junk })
     expect(saved.status === 'ok' && saved.entry.data).toEqual(entry({ rawText: 'kept' }))
@@ -511,12 +511,12 @@ describe('journal config', () => {
     const dir = tempDir()
     const lib = ticking(dir)
     lib.setPreferences({ fontSize: 19 })
-    const sent = { ...defaultJournalConfig(), profile: { name: ' Sam ', timeZone: 'Nowhere/Land', breakevenBandR100: 15, tradingWindow: null }, accounts: [account('acct-1', 'Eval 1'), { id: 'bad id', name: 'x', kind: 'evaluation' }], secret: 1 }
+    const sent = { ...defaultJournalConfig(), profile: { name: ' Sam ', timeZone: 'Nowhere/Land', breakevenBandR100: 15, tradingWindow: null }, accounts: [account('acct-1', 'Eval 1'), { id: 'bad id', name: 'x', kind: 'evaluation' }], groups: 'none' }
     const result = lib.saveJournalConfig(sent)
     expect(result.keptAccountIds).toEqual([])
     expect(result.config.profile).toEqual({ name: 'Sam', timeZone: 'America/New_York', breakevenBandR100: 15, tradingWindow: null })
     expect(result.config.accounts).toEqual([account('acct-1', 'Eval 1')])
-    expect(result.config).not.toHaveProperty('secret')
+    expect(result.config.groups).toEqual(defaultJournalConfig().groups)
     lib.close()
 
     const reopened = new Library(dir)
