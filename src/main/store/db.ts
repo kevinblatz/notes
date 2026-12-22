@@ -361,6 +361,8 @@ export class NotesDb {
       } catch {
         // The original error is the one worth reporting.
       }
+      // Rows that left the journal are back: where each trade of a file is, is read again.
+      this.keyRows = null
       throw error
     } finally {
       this.txDepth = 0
@@ -642,8 +644,12 @@ export class NotesDb {
     return Number((this.stmt('SELECT COUNT(*) AS n FROM trades').get() as { n: number }).n)
   }
 
-  /** trade_attachments is derived: it always lists exactly the attachments of the entry's pictures. */
-  private linkEntryAttachments(entryId: string, data: EntryData): void {
+  /**
+   * What is derived from an entry's data, with every write of it: trade_attachments always lists
+   * exactly the attachments of its pictures, and `keyRows` where the trades of a file are.
+   */
+  private linkEntry(entryId: string, data: EntryData): void {
+    if (this.keyRows) for (const { key } of data.imported?.trades ?? []) this.noteKey(this.keyRows, key, entryId)
     this.stmt('DELETE FROM trade_attachments WHERE trade_id = ?').run(entryId)
     const insert = this.stmt('INSERT OR IGNORE INTO trade_attachments (trade_id, attachment_id) VALUES (?, ?)')
     for (const attachmentId of entryAttachmentIds(data)) insert.run(entryId, attachmentId)
@@ -655,14 +661,35 @@ export class NotesDb {
    * entry here asks.
    */
   private holdersOf(id: string, data: EntryData): Entry[] {
-    const found = new Map<string, Entry>()
-    for (const { key } of data.imported?.trades ?? []) {
-      // The key stands in the stored text exactly as it is written now; only the few rows that have it are read.
-      for (const row of this.stmt('SELECT * FROM trades WHERE deleted_at IS NULL AND id <> ? AND instr(data_json, ?) > 0').all(id, JSON.stringify(key)) as unknown as TradeRow[]) {
-        if (!found.has(row.id)) found.set(row.id, this.toEntry(row))
-      }
-    }
-    return holding({ id, data }, found.values())
+    const keys = (data.imported?.trades ?? []).map((trade) => trade.key)
+    if (keys.length === 0) return []
+    const rows = (this.keyRows ??= this.readKeyRows())
+    const ids = new Set(keys.flatMap((key) => [...(rows.get(key) ?? [])]))
+    ids.delete(id)
+    return holding({ id, data }, [...ids].flatMap((other) => this.getEntry(other) ?? []))
+  }
+
+  /**
+   * Which rows hold, or held, a trade of a file, by its key: read once, then kept in step by
+   * `linkEntry`. It only says which rows to look at (one since changed, trashed or gone is seen to
+   * be so when it is read), so that putting thousands of trades back from a backup does not read
+   * the whole journal for each of them.
+   */
+  private keyRows: Map<string, Set<string>> | null = null
+
+  private readKeyRows(): Map<string, Set<string>> {
+    const rows = new Map<string, Set<string>>()
+    const stored = this.stmt(
+      `SELECT t.id AS id, json_extract(m.value, '$.key') AS key FROM trades AS t, json_each(CASE WHEN json_valid(t.data_json) THEN t.data_json ELSE '{}' END, '$.imported.trades') AS m`
+    ).all() as Array<{ id: string; key: unknown }>
+    for (const { id, key } of stored) if (typeof key === 'string') this.noteKey(rows, key, id)
+    return rows
+  }
+
+  private noteKey(rows: Map<string, Set<string>>, key: string, id: string): void {
+    const ids = rows.get(key)
+    if (ids) ids.add(id)
+    else rows.set(key, new Set([id]))
   }
 
   /** Refuse to write a trade another live entry holds. `before`: what this entry held already (an old journal may hold one twice; writing on it still works). */
@@ -682,7 +709,7 @@ export class NotesDb {
       const data = sanitizeEntryData(input.data, now)
       this.refuseSecond(input.id, data, null)
       this.stmt('INSERT INTO trades (id, data_json, created_at, updated_at, revision) VALUES (?, ?, ?, ?, 1)').run(input.id, JSON.stringify(data), now, now)
-      this.linkEntryAttachments(input.id, data)
+      this.linkEntry(input.id, data)
       this.keepSaidMark(input.id, data.said, null)
       this.keepFunded(input.id, data.book === 'funded', false)
       return this.getEntry(input.id)!
@@ -709,7 +736,7 @@ export class NotesDb {
   /** The one way a stored entry's data is replaced: its pictures, its said mark and its calendar's row go with it. */
   private writeEntry(current: Entry, data: EntryData, at = this.now()): void {
     this.stmt('UPDATE trades SET data_json = ?, updated_at = ?, revision = revision + 1 WHERE id = ?').run(JSON.stringify(data), at, current.id)
-    this.linkEntryAttachments(current.id, data)
+    this.linkEntry(current.id, data)
     this.keepSaidMark(current.id, data.said, current.data.said)
     this.keepFunded(current.id, data.book === 'funded', current.data.book === 'funded')
   }
@@ -1254,7 +1281,7 @@ export class NotesDb {
       entry.deletedAt,
       Math.max(1, Math.trunc(entry.revision) || 1)
     )
-    this.linkEntryAttachments(entry.id, data)
+    this.linkEntry(entry.id, data)
     this.keepSaidMark(entry.id, data.said, null)
     // Always reconciled: a Replace leaves the row in place, so a restored entry may reuse an id it lists.
     this.keepFunded(entry.id, data.book === 'funded', true)

@@ -53,6 +53,37 @@ describe('a second entry of one trade is never written', () => {
     expect(net(lib)).toBe(5000 + 10000 + 15000 + 5000)
     lib.close()
   })
+
+  it('nor after a step that was taken back halfway', () => {
+    const lib = open()
+    lib.createEntry({ id: id(1), data: trade(1) })
+    lib.close()
+    const again = open(lib.dataDir)
+    // The first look at where the trades are comes while the journal is empty, and that is then undone.
+    expect(() =>
+      again.db.transaction(() => {
+        again.trashEntry(id(1))
+        again.db.purgeEntries([id(1)])
+        again.createEntry({ id: id(2), data: trade(1) })
+        throw new Error('the disk is full')
+      })
+    ).toThrow('the disk is full')
+    expect(live(again).map((entry) => entry.id)).toEqual([id(1)])
+    expect(() => again.createEntry({ id: id(3), data: trade(1) })).toThrow('in the journal already')
+    again.close()
+  })
+
+  it('and asking costs nothing to speak of, however long the journal: thousands of trades come back from a backup', () => {
+    const lib = open()
+    const started = performance.now()
+    lib.db.transaction(() => {
+      for (let n = 0; n < 4000; n++) lib.db.insertImportedEntry({ id: `entry-${String(n).padStart(8, '0')}`, revision: 1, createdAt: NOW, updatedAt: NOW, deletedAt: null, data: trade(3, { rawText: 'words '.repeat(100) }, IN + n * 60_000) })
+    })
+    // About half a second; looking through the whole journal for each took over a minute.
+    expect(performance.now() - started).toBeLessThan(10_000)
+    expect(live(lib)).toHaveLength(4000)
+    lib.close()
+  })
 })
 
 describe('back from Trash while the same file brought the trade again', () => {
