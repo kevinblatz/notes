@@ -70,6 +70,12 @@ async function waitForExit(app: ElectronApplication, timeoutMs = 60_000): Promis
   }
 }
 
+/** Until the window is on the screen; one that stays away is for the test itself to find. */
+async function waitForWindow(app: ElectronApplication): Promise<void> {
+  const deadline = Date.now() + 5_000
+  while (Date.now() < deadline && !(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((win) => win.isVisible())))) await new Promise((resolve) => setTimeout(resolve, 50))
+}
+
 function killHard(app: ElectronApplication): void {
   const pid = mainPids.get(app)
   for (const target of [pid, app.process().pid]) {
@@ -163,6 +169,8 @@ export async function launch(options: LaunchOptions = {}): Promise<Launched> {
   mainPids.set(app, await app.evaluate(() => process.pid))
   const page = await app.firstWindow()
   await page.waitForSelector('.app[data-ready="true"]')
+  // The window shows itself a moment after its page is ready. On a busy machine a test's first hotkey came in between, and hid the window again when it was done.
+  if (!options.args?.includes('--hidden')) await waitForWindow(app)
   if (options.size) await setWindowSize(app, page, options.size.width, options.size.height)
   const quit = async (): Promise<void> => {
     const started = Date.now()
