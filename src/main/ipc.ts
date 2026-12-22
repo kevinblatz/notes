@@ -128,8 +128,9 @@ function toBytes(value: ArrayBuffer | ArrayBufferView): Uint8Array {
 const HELD_TRIES = 12
 const HELD_PAUSE_MS = 100
 
-/** What the window writes into the collection a backup replaces or adds to. */
 const zPageChanges = z.record(z.string().refine(isPageKey), z.string().max(MAX_PAGE_VALUE).nullable())
+
+/** What the window writes into the collection a backup replaces or adds to. */
 const WRITES = new Set<string>([
   IPC.createNote,
   IPC.saveNote,
