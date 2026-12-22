@@ -1235,6 +1235,13 @@ For local microphone testing on Windows x64, run `npm run prebuild` once before
 | `pwsh scripts/windows-native-check.ps1` | On Windows, after packaging: verify always-on-top, focus and shortcut behaviour against a real Chrome window. |
 | `npx playwright test -c playwright.install.config.ts` | On a Windows PC without Trading Notes, after packaging and with the setup released last in `last-release/`: install, update, start with Windows, the portable file and uninstalling, for real. It refuses to run where the app or its notes are. |
 
+Three unit tests read real files and run only where those are, since they are never committed: an
+orders export, a day's write-up with its trades, and a chart screenshot. Before a version goes out:
+
+```bash
+IMPORT_REAL=<orders.csv> DAY_REAL=<folder> CHART_REAL=<chart.png> npx vitest run -t "real" tests/unit/trades
+```
+
 Layout of the source:
 
 | Path | Role |
