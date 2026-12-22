@@ -182,7 +182,9 @@ async function request(path: string, body: string | FormData | undefined, auth?:
   const headers: Record<string, string> = {}
   if (cloud) headers.Authorization = auth
   if (typeof body === 'string') headers['Content-Type'] = 'application/json'
-  const signal = AbortSignal.timeout(cloud ? 75_000 : 150_000)
+  // Ollama says at once what a model can do; an answer may have a model to load first. Later than
+  // that Q answers by itself (renderer q/coach.ts), and nothing waits for it meanwhile.
+  const signal = AbortSignal.timeout(path === '/api/show' ? 4_000 : 75_000)
   try {
     const response = await fetch((cloud ? openAiOrigin : localOrigin) + path, {
       method: body === undefined ? 'GET' : 'POST',

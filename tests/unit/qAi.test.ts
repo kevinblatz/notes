@@ -119,6 +119,20 @@ describe('Q private inference', () => {
     expect(call).toHaveBeenCalledTimes(2)
   })
 
+  it('gives a local model that says nothing up after a while, so that Q can answer by itself', async () => {
+    const limits = vi.spyOn(AbortSignal, 'timeout')
+    await invoke('configure', local)
+    limits.mockReturnValueOnce(new AbortController().signal).mockReturnValueOnce(AbortSignal.abort())
+    call.mockResolvedValueOnce(Response.json({ capabilities: ['completion'] })).mockRejectedValueOnce(new DOMException('late', 'TimeoutError'))
+    expect(await invoke('ask', { ...ask, images: [] })).toEqual({ ok: false, message: expect.stringContaining('timed out') })
+    expect(limits.mock.calls).toEqual([[4_000], [75_000]])
+    // And the next question is taken.
+    limits.mockRestore()
+    call.mockResolvedValueOnce(Response.json({ capabilities: ['completion'] }))
+    call.mockResolvedValueOnce(Response.json({ message: { content: '{"text":"Here again","annotations":[]}' } }))
+    expect(await invoke('ask', { ...ask, images: [] })).toMatchObject({ ok: true })
+  })
+
   it('refuses a cloud model from the saved settings before contacting Ollama', async () => {
     writeFileSync(config(), JSON.stringify({ ...local, model: 'server:Cloud', encrypted: '' }))
     install()

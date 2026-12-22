@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState, useEffect, useRef, lazy, Suspense } from 'react'
+import { Fragment, useMemo, useState, useEffect, useLayoutEffect, useRef, lazy, Suspense } from 'react'
 import {
   ArrowUpRight,
   ArrowLeft,
@@ -13,7 +13,6 @@ import {
   ScanLine,
   X,
   AudioLines,
-  SquarePen,
   Trash2,
   Undo2,
   ZoomIn,
@@ -28,7 +27,7 @@ import { toast } from '../state/actions'
 import { openEntry } from '../trades/actions'
 import { openJournal } from './review'
 import { entryById } from '../trades/store'
-import { addLine, hasDraft, navigate, patch, preference, q, save, startThread, useQ, type Navigation, type Line } from './memory'
+import { addLine, hasDraft, navigate, newDay, patch, preference, q, save, startThread, toToday, useQ, type Navigation, type Line } from './memory'
 import { takeLines, wholeChat } from './notesFile'
 import { issue, send } from './coach'
 import { useEvidence } from './insights/evidence'
@@ -64,7 +63,6 @@ function goInsights(query = '') {
   navigate('insights', { query })
 }
 function propose(question: string) {
-  if (q().busy) return
   if (hasDraft()) {
     navigate('home', { warning: 'Finish or clear your current draft before starting a different question.' })
     focus()
@@ -73,7 +71,7 @@ function propose(question: string) {
   prompt(question)
 }
 function askNow(question: string, local: boolean) {
-  if (q().busy || hasDraft()) return
+  if (hasDraft()) return
   prompt(question)
   if (local) void send()
 }
@@ -318,7 +316,6 @@ function chatsOf(lines: Line[]): Chat[] {
 }
 function Threads() {
   const lines = useQ((s) => s.lines)
-  const busy = useQ((s) => s.busy)
   const today = tradeDay(appNow())
   const [query, set] = useState('')
   const [short, setShort] = useState(false)
@@ -354,13 +351,19 @@ function Threads() {
         <Fragment key={id}>
           {day !== found[n - 1]?.day && <h3>{dayLabel(day, today)}</h3>}
           <div className="q-row">
-            <button className="q-thread" disabled={!!busy} onClick={() => startThread(id)}>
+            <button
+              className="q-thread"
+              onClick={() => {
+                startThread(id)
+                back()
+              }}
+            >
               <b>{first.text.slice(0, 104)}</b>
               <small>
                 {showDate(last.at)} · {count} messages
               </small>
             </button>
-            <button className="qb-icon" title="Delete chat" disabled={!!busy} onClick={() => void remove(id)}>
+            <button className="qb-icon" title="Delete chat" onClick={() => void remove(id)}>
               <Trash2 size={16} />
             </button>
           </div>
@@ -394,10 +397,7 @@ function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
   useEffect(() => {
     const el = scroller.current
     if (el) el.scrollTop = chat.length ? el.scrollHeight : 0
-  }, [chat.length, thread, busy])
-  useEffect(() => {
-    focus()
-  }, [])
+  }, [chat.length, thread])
   const last = reminders[0]
   const [dismiss, clear] = useState('')
   const note =
@@ -435,18 +435,6 @@ function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
         {audio.playing === 'reply' && (
           <button className="qb-link" onClick={stopSpeaking}>
             Stop audio
-          </button>
-        )}
-        {chat.length > 0 && (
-          <button
-            className="qb-link"
-            disabled={!!busy || hasDraft()}
-            onClick={() => {
-              startThread()
-              focus()
-            }}
-          >
-            <SquarePen size={15} /> New chat
           </button>
         )}
         <button className="qb-link" onClick={() => navigate('history')}>
@@ -490,12 +478,12 @@ function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
             )}
             <Composer status={status} />
             <div className="q-suggestions">
-              <button disabled={!!busy || hasDraft()} onClick={() => goLab('matches')}>
+              <button onClick={() => goLab('matches')}>
                 <ScanLine />
                 Similar trades
               </button>
               <button
-                disabled={!!busy || hasDraft()}
+                disabled={hasDraft()}
                 onClick={() =>
                   askNow(
                     recent.length ? 'What stands out in my trading history?' : 'When am I most profitable by entry hour?',
@@ -589,6 +577,16 @@ export default function QRoot(nav: Navigation) {
       stopSpeaking()
     }
   }, [])
+  // A new trading day starts on a clean page, before he sees yesterday's; left open overnight, when he comes back to it.
+  useLayoutEffect(() => {
+    newDay()
+    window.addEventListener('focus', newDay)
+    document.addEventListener('visibilitychange', newDay)
+    return () => {
+      window.removeEventListener('focus', newDay)
+      document.removeEventListener('visibilitychange', newDay)
+    }
+  }, [])
   useEffect(() => {
     document.querySelector('.q-page')?.scrollTo(0, 0)
   }, [screen, topic])
@@ -610,8 +608,9 @@ export default function QRoot(nav: Navigation) {
           <button
             aria-current={screen === 'home' ? 'page' : undefined}
             onClick={() => {
-              if (screen === 'home' && !q().busy && !q().draft && !q().images.length && !q().flow) startThread()
+              if (screen === 'home') toToday()
               back()
+              document.querySelector('.q-conversation')?.scrollTo(0, 0)
             }}
           >
             <NotebookPen /> Log

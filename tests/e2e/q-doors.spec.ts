@@ -24,7 +24,7 @@ const settings = async (page: Page, section: string): Promise<void> => {
   await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: section }).click()
 }
 
-test('a rule is saved, changed, kept through a restart and a backup, and forgotten only when asked twice', async () => {
+test('a rule is saved, changed, kept through a restart and a backup, and one he forgets comes back with Undo', async () => {
   const { page, dataDir } = ctx
   await settings(page, 'Memory')
   await page.getByLabel('Memory text').fill('No trades in the first five minutes')
@@ -49,9 +49,13 @@ test('a rule is saved, changed, kept through a restart and a backup, and forgott
   }, file)
   await page.getByRole('button', { name: 'Export JSON' }).click()
   await expect.poll(() => existsSync(file) && readFileSync(file, 'utf8')).toContain('first ten minutes')
-  await page.getByRole('button', { name: /^Forget No trades/ }).click()
-  await expect(page.locator('.qs-fact')).toHaveCount(1)
-  await page.getByRole('button', { name: 'Forget item' }).click()
+  // Forgotten at once, as everything else is deleted here, and Undo brings it back.
+  const forget = page.getByRole('button', { name: /^Forget No trades/ })
+  await forget.click()
+  await expect(page.locator('.qs-fact')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(page.locator('.qs-fact')).toHaveText(/No trades in the first ten minutes/)
+  await forget.click()
   await expect(page.locator('.qs-fact')).toHaveCount(0)
   await page.getByLabel('Restore Q backup').setInputFiles(file)
   await expect(page.locator('.qs-fact')).toHaveText(/No trades in the first ten minutes/)

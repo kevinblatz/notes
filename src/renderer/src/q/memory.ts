@@ -5,6 +5,7 @@
  */
 import type { LabRoute } from './research/routes'
 import { create } from 'zustand'
+import { tradeDay } from '@shared/bias/clock'
 import { appNow } from '../state/store'
 import { ALL_LOST, MAX_FACT, MAX_FACTS, NEWEST, nothingSaved, readSaved, withoutNoteWords, writtenOut, type Fact, type Line, type Preferences, type Saved } from './saved'
 
@@ -67,7 +68,10 @@ interface State extends Omit<Saved, 'lines'> {
   draft: string
   lane: Lane
   link: string
+  /** A short job a button started: a picture on its way, a file. */
   busy: string
+  /** What Q is doing with what he sent. Nothing waits for it. */
+  working: string
   images: string[]
   warning: string
   topic: string
@@ -85,6 +89,7 @@ export const useQ = create<State>(() => ({
   lane: 'ask',
   link: '',
   busy: '',
+  working: '',
   images: [],
   warning: '',
   query: '',
@@ -119,9 +124,13 @@ export function preference(change: Partial<Preferences>) {
   save()
 }
 
-export function addLine(who: Line['who'], text: string, extra: Partial<Line> = {}) {
+/** `after`: the line it answers, when he may have gone on since. It goes under that one, and nowhere when he deleted it. */
+export function addLine(who: Line['who'], text: string, extra: Partial<Line> = {}, after?: Line): Line {
   const { lines, thread } = q()
-  const next: Line[] = [...lines, withoutNoteWords({ who, id: crypto.randomUUID(), thread, at: appNow(), ...extra, text: text.slice(0, 23999) })]
+  const line: Line = withoutNoteWords({ who, id: crypto.randomUUID(), thread, at: after?.at ?? appNow(), ...extra, text: text.slice(0, 23999) })
+  const place = after ? lines.findIndex((other) => other.id === after.id) + 1 : lines.length
+  if (after && place === 0) return line
+  const next = lines.toSpliced(place, 0, line)
   // Keep only two recent image pairs in memory. Chat exports and disk history never contain pixels.
   let kept = 0
   for (let i = next.length - 1; i >= 0; i--) {
@@ -130,24 +139,46 @@ export function addLine(who: Line['who'], text: string, extra: Partial<Line> = {
   }
   patch({ lines: next })
   save()
+  return line
 }
-/** Something stands in the box, or hangs on it. */
-export function hasDraft(): boolean {
-  const { draft, images, flow } = q()
+/** What stands in the box, and what hangs on it. */
+export type Box = Pick<State, 'draft' | 'lane' | 'link' | 'images' | 'flow' | 'pendingVoice' | 'review'>
+export function hasDraft({ draft, images, flow }: Pick<Box, 'draft' | 'images' | 'flow'> = q()): boolean {
   return draft.trim() !== '' || images.length > 0 || flow !== ''
 }
+/** Back in the box: it could not be sent, or the app was closed over it. What he has typed since stays after it. */
+export function putBack(box: Box, warning = '') {
+  const since = q()
+  patch({
+    ...box,
+    draft: [box.draft, since.draft].filter((text) => text.trim()).join('\n'),
+    images: [...box.images, ...since.images],
+    flow: box.flow || since.flow,
+    pendingVoice: since.draft.trim() ? undefined : box.pendingVoice,
+    warning
+  })
+}
+
+/** When something was last said in a chat. */
+const lastSaid = (id: string) => q().lines.findLast((line) => line.thread === id)?.at
+/** The trading day he opened this chat on. '': before the app started. */
+let opened = ''
 /** Opens another chat, or a new one. What stands in the box stays there. */
 export function startThread(id: string = crypto.randomUUID()) {
-  if (q().busy) return
-  patch({
-    screen: 'home',
-    thread: id,
-    warning: '',
-    study: '',
-    query: '',
-    ...(hasDraft() ? {} : { pendingVoice: undefined, link: '', review: undefined, lane: 'ask' as const, draft: '' })
-  })
+  opened = tradeDay(appNow())
+  patch({ thread: id, ...(hasDraft() ? {} : { warning: '', pendingVoice: undefined, link: '', review: undefined, lane: 'ask' as const, draft: '' }) })
   save()
+}
+/** Back to today's chat from an older one. */
+export function toToday() {
+  const today = tradeDay(appNow())
+  const said = lastSaid(q().thread)
+  if (said !== undefined && tradeDay(said) !== today) startThread(q().lines.findLast((line) => tradeDay(line.at) === today)?.thread)
+}
+/** From 5 PM CT Q is a clean page: each trading day has a chat of its own. One he is in the middle of goes on. */
+export function newDay() {
+  const { thread, busy, working } = q()
+  if (opened !== tradeDay(appNow()) && !busy && !working && appNow() - (lastSaid(thread) ?? 0) >= 3_600_000) toToday()
 }
 export function remember(text: string, kind: Fact['kind'] = 'Rule') {
   const clean = text.trim()

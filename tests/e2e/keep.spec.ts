@@ -20,7 +20,7 @@ interface Handles {
     setNow: (ms: number) => void
     windows: { hide: () => void; show: (focus: boolean) => void }
     shortcuts: { trigger: (id: string) => boolean }
-    library: { getDrafts: () => Record<string, string> }
+    library: { getDrafts: () => Record<string, string>; getPageStore: (chat: boolean) => Record<string, string> }
   }
 }
 
@@ -103,7 +103,7 @@ const captions = (content: unknown): string[] => ((content as Block).content ?? 
 
 interface Box {
   name: string
-  kind: 'note' | 'page' | 'strip'
+  kind: 'note' | 'page' | 'strip' | 'q'
   /** Esc gives up what is half typed here, as in a figure: a name he picks, not his words. */
   escGivesUp?: boolean
   /** What is there before (through the library, or by hand). */
@@ -317,7 +317,49 @@ const STRIP_BOXES: Box[] = [
   }
 ]
 
-const BOXES = [...NOTE_BOXES, ...PAGE_BOXES, LESSON, ...STRIP_BOXES]
+/** What Q keeps of what he tells it, in the notes file (shared/pageStore.ts): his lines and his rules. */
+const toldQ = async (app: ElectronApplication): Promise<string[]> => {
+  const kept = await app.evaluate(() => (globalThis as unknown as Handles).__tnTest.library.getPageStore(true))
+  return Object.entries(kept).flatMap(([key, text]) =>
+    key.startsWith('tn.q.chat.')
+      ? (JSON.parse(text) as Array<{ who: string; text: string }>).filter((line) => line.who === 'You').map((line) => line.text)
+      : key === 'tn.q.coach.1'
+        ? (JSON.parse(text) as { facts: Array<{ text: string }> }).facts.map((fact) => fact.text)
+        : []
+  )
+}
+const toQ = async (page: Page): Promise<void> => {
+  await toBoard(page)
+  await page.getByTestId('tab-q').click()
+  await expect(page.getByTestId('q-root')).toBeVisible()
+}
+const Q_BOXES: Box[] = [
+  {
+    name: 'the message to Q',
+    kind: 'q',
+    open: async (page) => {
+      await toQ(page)
+      await page.getByRole('textbox', { name: 'Message Q' }).click()
+      await page.keyboard.press('Control+End')
+    },
+    // In the box, or said to Q once he has sent it.
+    stored: async (app) => [(JSON.parse((await drafts(app))['q'] ?? '{}') as { draft?: string }).draft ?? '', ...(await toldQ(app))].join('\n')
+  },
+  {
+    name: 'a new rule for Q',
+    kind: 'q',
+    open: async (page) => {
+      await toQ(page)
+      await page.getByRole('button', { name: 'Q settings' }).click()
+      await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Memory' }).click()
+      await page.getByLabel('Memory text').click()
+      await page.keyboard.press('Control+End')
+    },
+    stored: async (app) => [(await drafts(app))['q-rule'] ?? '', ...(await toldQ(app))].join('\n')
+  }
+]
+
+const BOXES = [...NOTE_BOXES, ...PAGE_BOXES, LESSON, ...STRIP_BOXES, ...Q_BOXES]
 
 // ---------------------------------------------------------------- the ways out
 
@@ -327,17 +369,17 @@ interface Way {
   go: (page: Page, app: ElectronApplication) => Promise<void>
 }
 const key = (name: string, keys: string, kinds: Way['kinds']): Way => ({ name, kinds, go: (page) => page.keyboard.press(keys) })
-const everywhere: Way['kinds'] = ['note', 'page', 'strip']
+const everywhere: Way['kinds'] = ['note', 'page', 'strip', 'q']
 
 /** Those the app goes on after. */
 const WAYS: Way[] = [
   key('Esc', 'Escape', everywhere),
   key('Ctrl+Enter', 'Control+Enter', everywhere),
-  key('the Trades tab', 'Control+2', ['note']),
-  key('the Notes tab', 'Control+1', ['page']),
+  key('the Trades tab', 'Control+2', ['note', 'q']),
+  key('the Notes tab', 'Control+1', ['page', 'q']),
   key('Alt+Left', 'Alt+ArrowLeft', ['page']),
   key('Alt+Right', 'Alt+ArrowRight', ['page']),
-  key('Find', 'Control+k', ['note', 'page']),
+  key('Find', 'Control+k', ['note', 'page', 'q']),
   { name: 'Back', kinds: ['note'], go: (page) => page.locator('.focus-bar').getByRole('button', { name: 'Back' }).click() },
   { name: 'Back', kinds: ['page'], go: (page) => page.getByTestId('page-back').click() },
   {
@@ -426,7 +468,7 @@ for (const box of BOXES) {
     expect(['apple', 'bridge', 'candle'].map((word) => times(all, word))).toEqual([1, 1, 1])
     // And he finds it: the box, opened again, goes on after it.
     await type('dragon')
-    await ctx.page.keyboard.press(box.kind === 'page' ? 'Control+1' : box.kind === 'note' ? 'Control+Enter' : 'Escape')
+    await ctx.page.keyboard.press(box.kind === 'page' || box.kind === 'q' ? 'Control+1' : box.kind === 'note' ? 'Control+Enter' : 'Escape')
     await expect.poll(() => holds('dragon')).toBe(1)
     expect(await holds('candle')).toBe(1)
   })

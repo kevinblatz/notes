@@ -35,6 +35,7 @@ export const mirrorsQ = (side: QSide): void => void (qSide = side)
 export function startPageStore(): void {
   if (kept) return
   kept = {}
+  void import('../q/box').catch(() => undefined)
   void api.pageStore().then(
     async (stored) => {
       tell(stored)

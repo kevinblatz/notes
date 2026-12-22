@@ -11,7 +11,7 @@ import {
   Square,
   X
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useConfig, useEntry } from '../trades/select'
 import { ctClockLabel } from '@shared/bias/clock'
 import { momentsOf } from '@shared/trades/import/entry'
@@ -19,7 +19,7 @@ import { zoneName } from '../trades/format'
 import { issue, intent, send } from './coach'
 import { useEscape } from '../lib/escape'
 import { stopSpeaking } from './voice/playback'
-import { navigate, patch, q, useQ, type Lane } from './memory'
+import { hasDraft, navigate, newDay, patch, q, useQ, type Lane } from './memory'
 import { transcribe, type QStatus } from './QProvider'
 import { recordUtterance } from './localRecorder'
 import { speechCorrections } from './capture/spoken'
@@ -31,55 +31,59 @@ export function focus() {
   requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('#q-input')?.focus({ preventScroll: true }))
 }
 export function prompt(draft: string, lane: Lane = 'ask') {
-  if (q().busy) return
   navigate('home', { draft, lane })
   focus()
 }
 const names: Record<Lane, string> = { ask: 'Ask Q', log: 'Log trade', followup: 'Add to trade', remember: 'Remember' }
+
+/** Pictures come into the box one after the other. He types on meanwhile; only sending waits for them. */
+let pictures: Promise<void> = Promise.resolve()
+function bring(what: string, picture: () => Promise<void>, otherwise = ''): Promise<void> {
+  return (pictures = pictures.then(async () => {
+    patch({ busy: what, warning: '' })
+    try {
+      await picture()
+      focus()
+    } catch (e) {
+      patch({ warning: issue(e) + otherwise })
+    } finally {
+      patch({ busy: '' })
+    }
+  }))
+}
+const readFile = (file: File) =>
+  new Promise<string>((ok, fail) => {
+    const r = new FileReader()
+    r.onload = () => ok(String(r.result))
+    r.onerror = () => fail(new Error('Could not open that image.'))
+    r.readAsDataURL(file)
+  })
 async function attachFiles(files: File[]) {
-  if (!files.length || q().busy) return
-  patch({ busy: 'Reading chart', warning: '' })
-  try {
+  if (!files.length) return
+  await bring('Reading chart', async () => {
     if (q().images.length + files.length > 2)
       throw new Error('Attach up to two charts, for example the entry and a higher timeframe.')
-    const items = await Promise.all(
-      files.map(async (file) => {
-        if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 6 * 1024 * 1024)
-          throw new Error('Use a JPEG, PNG or WebP up to 6 MB.')
-        return await new Promise<string>((ok, fail) => {
-          const r = new FileReader()
-          r.onload = () => ok(String(r.result))
-          r.onerror = () => fail(new Error('Could not open that image.'))
-          r.readAsDataURL(file)
-        })
-      })
-    )
+    if (files.some((file) => !['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 6 * 1024 * 1024))
+      throw new Error('Use a JPEG, PNG or WebP up to 6 MB.')
+    const items = await Promise.all(files.map(readFile))
     patch({ images: [...q().images, ...items] })
-    focus()
-  } catch (e) {
-    patch({ warning: issue(e) })
-  } finally {
-    patch({ busy: '' })
-  }
+  })
 }
-export async function capture() {
-  if (q().busy || q().images.length >= 2) return
-  patch({ busy: 'Capturing chart', warning: '' })
-  try {
-    const snap = await window.tn.qChart()
-    if (!snap.ok) throw new Error(snap.message)
-    patch({
-      images: [...q().images, snap.dataUrl],
-      warning: snap.pageOnly
-        ? ''
-        : 'This preview includes the full browser window. Check the tabs and address bar before sending.'
-    })
-    focus()
-  } catch (e) {
-    patch({ warning: issue(e) + ' You can also paste an image.' })
-  } finally {
-    patch({ busy: '' })
-  }
+async function capture() {
+  await bring(
+    'Capturing chart',
+    async () => {
+      const snap = await window.tn.qChart()
+      if (!snap.ok) throw new Error(snap.message)
+      patch({
+        images: [...q().images, snap.dataUrl],
+        warning: snap.pageOnly
+          ? ''
+          : 'This preview includes the full browser window. Check the tabs and address bar before sending.'
+      })
+    },
+    ' You can also paste an image.'
+  )
 }
 
 function useRecording(status: QStatus) {
@@ -210,54 +214,64 @@ function useRecording(status: QStatus) {
   return { toggle, active, cancel, held, seconds }
 }
 
-function needsReview() {
-  const { draft, images, flow } = q()
-  return Boolean(draft.trim() || images.length || flow)
-}
-
+/**
+ * The microphone of this PC. Nothing of Q waits for it: he can type, click and read on. What he says
+ * to Q goes on by itself; what he says into a box with something in it, or while he goes on to
+ * something else, waits there for him.
+ */
 function useLocalMic(cloudActive: boolean) {
   const [phase, setPhase] = useState<'' | 'Starting mic' | 'Listening' | 'Transcribing locally'>('')
   const meter = useRef<HTMLProgressElement>(null)
-  type Session = { recorder?: ReturnType<typeof recordUtterance> }
+  type Session = { recorder?: ReturnType<typeof recordUtterance>; waits: boolean; left?: boolean }
   const current = useRef<Session | null>(null)
 
+  /** Thrown away: Escape, his typing, Q out of sight. */
   function cancel() {
     const session = current.current
     if (!session) return
     current.current = null
     session.recorder?.cancel()
     setPhase('')
-    patch({ busy: '' })
   }
   useEscape(!!phase, cancel)
+  /** He went on to something else. */
+  function leave() {
+    const session = current.current
+    if (!session) return
+    session.waits = session.left = true
+    if (session.recorder) session.recorder.stop()
+    else cancel()
+  }
 
+  /** `automatic`: Q was opened, or asked him for something. Then silence is no news. */
   async function start(automatic = false) {
-    if (current.current || q().busy || cloudActive || document.hidden || document.querySelector('[role=dialog]')) return
+    if (current.current || cloudActive || document.hidden || document.querySelector('[role=dialog]')) return
     if (automatic && !voiceOnOpen()) return
-    const session: Session = {}
+    const session: Session = { waits: hasDraft() }
+    /** A line for him: when he pressed the mic himself, and still looks at it. */
+    const tell = (warning: string) => {
+      if (!automatic && !session.left) patch({ warning })
+    }
     current.current = session
     const valid = () => current.current === session && !document.hidden
-    const review = needsReview()
     setPhase('Starting mic')
-    patch({ busy: 'Starting mic' })
     let words = ''
     try {
       const available = await window.qVoice?.available()
       if (!valid()) return
       if (!available) {
-        if (!automatic) {
-          patch({ warning: 'Local speech is unavailable. Press Win + H to dictate into the box.' })
-          focus()
-        }
+        tell('Local speech is unavailable. Press Win + H to dictate into the box.')
+        if (!automatic) focus()
         return
       }
-      patch({ warning: '' })
+      tell('')
       stopSpeaking()
       session.recorder = recordUtterance(
         () => setPhase('Listening'),
         (value) => {
           if (meter.current) meter.current.value = value
-        }
+        },
+        automatic && q().lane !== 'log' ? 5 : 12
       )
       const wav = await session.recorder.result
       if (!valid()) return
@@ -267,28 +281,38 @@ function useLocalMic(cloudActive: boolean) {
       }
       if (!valid()) return
       if (!words) {
-        patch({ warning: 'No speech detected. Try the mic again or press Ctrl + M.' })
+        tell('No speech detected. Try the mic again or press Ctrl + M.')
         return
       }
     } catch (error) {
-      if (valid()) patch({ warning: issue(error) })
+      if (valid()) tell(issue(error))
       return
     } finally {
       if (current.current === session) cancel()
     }
-    // Release the microphone and clear the busy guard before dispatching a
-    // command. handleSpeech may immediately start another job or change views.
-    if (review || needsReview()) {
+    if (session.waits || hasDraft()) {
       patch({ draft: [q().draft, words].filter(Boolean).join(' '), warning: 'Review the transcript, then press Enter.' })
-      focus()
+      if (!session.left) focus()
       return
     }
     try {
-      await handleSpeech(words)
+      newDay()
+      await handleSpeech(words, automatic)
     } catch (error) {
       patch({ warning: issue(error) })
     }
   }
+
+  const listening = phase === 'Starting mic' || phase === 'Listening'
+  useEffect(() => {
+    if (!listening) return
+    const away = (event: PointerEvent) => {
+      // The mark and the tab of Q ask it to listen: it does.
+      if (!(event.target as Element).closest('.qc, .q-logo, [data-testid=tab-q]')) leave()
+    }
+    window.addEventListener('pointerdown', away, true)
+    return () => window.removeEventListener('pointerdown', away, true)
+  }, [listening])
 
   useEffect(() => {
     const hidden = () => {
@@ -300,7 +324,7 @@ function useLocalMic(cloudActive: boolean) {
     return () => {
       unsubscribe?.()
       document.removeEventListener('visibilitychange', hidden)
-      cancel()
+      leave()
     }
   }, [])
 
@@ -326,27 +350,37 @@ function useLocalMic(cloudActive: boolean) {
     if (current.current) current.current.recorder?.stop()
     else void start()
   }
-  return { phase, meter, toggle, cancel }
+  return { phase, listening, meter, toggle, cancel, leave }
 }
 export function Composer({ status }: { status: QStatus }) {
-  const { lane, draft, busy, images, warning, flow, pendingVoice, link } = useQ()
+  const { lane, draft, busy, working, images, warning, flow, pendingVoice, link } = useQ()
   const [menu, setMenu] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const area = useRef<HTMLTextAreaElement>(null)
   const { toggle: cloud, active: cloudActive, cancel, held, seconds } = useRecording(status)
   const mic = useLocalMic(cloudActive)
-  const active = cloudActive || !!mic.phase
   const toggle = cloudActive ? cloud : mic.toggle
   const mode = intent(draft, lane).lane
   const journalZone = useConfig().profile.timeZone
   const linked = useEntry(lane === 'followup' ? link : null)?.data
   const at = linked && momentsOf(linked, journalZone)?.tIn
+  const empty = !hasDraft({ draft, images, flow })
   const submit = () => {
-    if (!active) {
-      setMenu(false)
-      void send().then(focus)
-    }
+    if (cloudActive) return
+    setMenu(false)
+    // Enter after speaking: that was all. Over words he typed it sends those.
+    if (mic.phase && !draft.trim()) return mic.toggle()
+    mic.leave()
+    newDay()
+    void send()
+    focus()
   }
+  // The first answer moves the box from the middle of the page to its foot: he types on in it.
+  useLayoutEffect(() => {
+    const box = area.current!
+    box.focus({ preventScroll: true })
+    box.setSelectionRange(box.value.length, box.value.length)
+  }, [])
   useEffect(() => {
     if (!area.current) return
     area.current.style.height = 'auto'
@@ -359,7 +393,7 @@ export function Composer({ status }: { status: QStatus }) {
       }
       if (event.key === 'm' && event.ctrlKey && !event.altKey && !event.isComposing && !document.querySelector('[role=dialog]')) {
         event.preventDefault()
-        if (event.repeat || (q().busy && !mic.phase)) return
+        if (event.repeat) return
         setMenu(false)
         void toggle()
       }
@@ -367,17 +401,14 @@ export function Composer({ status }: { status: QStatus }) {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   })
-  const disabled = !!busy || active
-  const corrections =
-    !disabled && pendingVoice?.draft === draft && pendingVoice.lane === 'log' && lane === 'log' ? speechCorrections(draft) : []
-  const canInterrupt = mic.phase === 'Starting mic' || mic.phase === 'Listening'
+  const corrections = pendingVoice?.draft === draft && pendingVoice.lane === 'log' && lane === 'log' ? speechCorrections(draft) : []
   return (
     <div
       className="qc"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault()
-        if (!disabled) void attachFiles(Array.from(e.dataTransfer.files))
+        void attachFiles(Array.from(e.dataTransfer.files))
       }}
     >
       <div className="qc-panel">
@@ -395,7 +426,6 @@ export function Composer({ status }: { status: QStatus }) {
                   : 'Choose a saved trade first'}
             <button
               aria-label="Cancel mode"
-              disabled={disabled}
               onClick={() => {
                 patch({ lane: 'ask', draft: intent(draft, lane).body })
                 focus()
@@ -410,11 +440,7 @@ export function Composer({ status }: { status: QStatus }) {
             {images.map((img, i) => (
               <div key={i}>
                 <img alt={'Attachment ' + (i + 1)} src={img} />
-                <button
-                  disabled={disabled}
-                  aria-label="Remove chart"
-                  onClick={() => patch({ images: images.filter((_, j) => i !== j) })}
-                >
+                <button aria-label="Remove chart" onClick={() => patch({ images: images.filter((_, j) => i !== j) })}>
                   <X size={14} />
                 </button>
               </div>
@@ -430,15 +456,13 @@ export function Composer({ status }: { status: QStatus }) {
           id="q-input"
           rows={1}
           aria-label="Message Q"
-          maxLength={12000}
           ref={area}
-          readOnly={disabled && !canInterrupt}
           placeholder={
             mic.phase
               ? mic.phase === 'Listening'
                 ? lane === 'log'
                   ? 'Tell me the market, long or short, and what you saw.'
-                  : 'Pause when finished or press Stop.'
+                  : 'Pause when finished.'
                 : mic.phase + '…'
               : cloudActive
                 ? held
@@ -457,11 +481,11 @@ export function Composer({ status }: { status: QStatus }) {
             if (e.clipboardData.files.length) {
               e.preventDefault()
               e.stopPropagation()
-              if (!disabled) void attachFiles(Array.from(e.clipboardData.files))
+              void attachFiles(Array.from(e.clipboardData.files))
             }
           }}
           onChange={(e) => {
-            if (canInterrupt) mic.cancel()
+            if (mic.listening) mic.cancel()
             patch({ draft: e.target.value, warning: '', pendingVoice: undefined })
           }}
           onKeyDown={(e) => {
@@ -471,23 +495,7 @@ export function Composer({ status }: { status: QStatus }) {
             }
           }}
         />
-        {mic.phase ? (
-          <div className="qc-tools qc-record qc-local">
-            <span role="status" className="qc-listening">
-              {mic.phase}
-              {mic.phase === 'Listening' && <progress ref={mic.meter} max={1} value={0} aria-label="Microphone level" />}
-            </span>
-            <div className="qb-spacer" />
-            <button type="button" className="qb-action" onClick={mic.cancel} title="Discard recording · Esc">
-              Discard
-            </button>
-            {mic.phase === 'Listening' && (
-              <button type="button" className="qc-send" onClick={mic.toggle} title="Finish speaking · Ctrl+M">
-                <Square size={11} fill="currentColor" /> Stop
-              </button>
-            )}
-          </div>
-        ) : cloudActive ? (
+        {cloudActive ? (
           <div className="qc-tools qc-record">
             <span className="qc-listening">
               <AudioLines size={17} /> {held ? 'Ready' : seconds + 's left'}
@@ -511,7 +519,6 @@ export function Composer({ status }: { status: QStatus }) {
               type="button"
               className="qb-icon"
               aria-label="More input options"
-              disabled={disabled}
               aria-expanded={menu}
               onClick={() => setMenu(!menu)}
             >
@@ -563,7 +570,7 @@ export function Composer({ status }: { status: QStatus }) {
               type="button"
               className="qb-action"
               title="Preview the active TradingView chart"
-              disabled={disabled || images.length >= 2 || mode === 'remember'}
+              disabled={!!busy || images.length >= 2 || mode === 'remember'}
               onClick={() => void capture()}
             >
               <Camera size={16} />
@@ -571,7 +578,6 @@ export function Composer({ status }: { status: QStatus }) {
             </button>
             <button
               className="qb-action"
-              disabled={disabled}
               aria-pressed={mode === 'log'}
               onClick={() => {
                 patch({ lane: lane === 'log' ? 'ask' : 'log' })
@@ -581,35 +587,35 @@ export function Composer({ status }: { status: QStatus }) {
               Log trade
             </button>
             <div className="qb-spacer" />
+            {mic.phase && (
+              <span role="status" className="qc-listening qc-local">
+                <span>{mic.phase}</span>
+                {mic.phase === 'Listening' && <progress ref={mic.meter} max={1} value={0} aria-label="Microphone level" />}
+              </span>
+            )}
             <button
               type="button"
               className="qb-icon qc-mic"
-              disabled={!!busy}
-              aria-label="Voice input"
-              title="Speak to Q · On-device transcription · Ctrl+M"
+              aria-label={mic.phase ? 'Stop listening' : 'Voice input'}
+              aria-pressed={!!mic.phase}
+              title={mic.phase ? 'Finish speaking · Ctrl+M · Esc discards it' : 'Speak to Q · On-device transcription · Ctrl+M'}
               onClick={() => {
                 setMenu(false)
                 void toggle()
               }}
             >
-              <Mic size={18} />
+              {mic.phase ? <Square size={14} fill="currentColor" /> : <Mic size={18} />}
             </button>
-            <button
-              type="button"
-              className="qc-send"
-              disabled={disabled || (!draft.trim() && !images.length && !flow)}
-              aria-label="Send"
-              onClick={submit}
-            >
+            <button type="button" className="qc-send" disabled={!!busy || empty} aria-label="Send" onClick={submit}>
               {mode === 'ask' ? 'Ask' : 'Save'}
               <ArrowUp size={15} strokeWidth={2.5} />
             </button>
           </div>
         )}
       </div>
-      {!mic.phase && (warning || busy) && (
+      {(warning || busy || working) && (
         <div className={'qc-feedback' + (warning ? ' warn' : '')} role="status">
-          {busy ? busy + '…' : warning}
+          {warning || (busy || working) + '…'}
         </div>
       )}
       {corrections.length > 0 && pendingVoice && (
@@ -629,16 +635,7 @@ export function Composer({ status }: { status: QStatus }) {
           ))}
         </div>
       )}
-      {mic.phase ? (
-        <div className="qc-disclosure">
-          On-device mic · 45s max · Esc discards.{' '}
-          {needsReview()
-            ? 'Text goes into your draft.'
-            : status.provider === 'openai'
-              ? 'Review questions before sending to OpenAI.'
-              : 'Q responds after a pause.'}
-        </div>
-      ) : cloudActive ? (
+      {cloudActive ? (
         <div className="qc-disclosure">90s max · Transcribe or Ctrl+M sends audio to OpenAI. Esc discards.</div>
       ) : (
         status.provider === 'openai' && (

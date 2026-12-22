@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import {
   ArrowLeft,
   Bell,
@@ -15,6 +15,7 @@ import {
   Upload
 } from 'lucide-react'
 import { noteLabel } from '@shared/content'
+import { draft, keepDraft } from '../state/drafts'
 import { appNow, useStore } from '../state/store'
 import QProvider, { type QStatus } from './QProvider'
 import VoicePicker from './voice/VoicePicker'
@@ -173,8 +174,12 @@ function Memory() {
     [notes]
   )
   const [kind, setKind] = useState<Fact['kind']>('Rule')
-  const [words, setWords] = useState('')
+  const [words, setWords] = useState(() => draft('q-rule') ?? '')
   const [edit, setEdit] = useState('')
+  // Half typed, a new one outlives this page. (One he changes stands in the list as it was.)
+  useEffect(() => {
+    if (!edit) keepDraft('q-rule', words)
+  }, [edit, words])
   const [query, setQuery] = useState('')
   const [notice, setNotice] = useState('')
   const [backup, setBackup] = useState('')

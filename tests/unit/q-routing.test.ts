@@ -30,6 +30,11 @@ vi.mock('../../src/renderer/src/q/memory', () => ({
       state.shown = extra?.shown ?? ''
     }
   },
+  /** The box he sent is empty at once: words that were not sent come back into it, and Q says why. */
+  putBack: (box: { draft: string }, warning: string) => {
+    state.draft = box.draft
+    state.error = warning
+  },
   relevant: () => []
 }))
 vi.mock('../../src/renderer/src/q/insights/evidence', () => ({
