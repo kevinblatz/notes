@@ -24,6 +24,7 @@ const h = vi.hoisted(() => ({
   entries: [] as unknown[],
   moments: { visible: [] as unknown[], loaded: true, error: '' }
 }))
+vi.mock('../../src/renderer/src/lib/api', () => ({ api: {} }))
 vi.mock('../../src/renderer/src/state/store', () => ({ getState: () => h.store, useStore: () => undefined, appNow: () => NOW }))
 vi.mock('../../src/renderer/src/state/actions', () => ({ goToNote: async () => {} }))
 vi.mock('../../src/renderer/src/trades/store', () => ({ getTrades: () => h.trades, useTrades: (pick: (s: unknown) => unknown) => pick(h.trades) }))

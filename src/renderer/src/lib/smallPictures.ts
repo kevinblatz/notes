@@ -19,7 +19,7 @@ let busy = false
 
 /** What an <img> needs to show a stored picture in this box. */
 export function pictureIn(box: PictureBox, id: string, size: PictureSize = {}): { src: string; onLoad?: (event: SyntheticEvent<HTMLImageElement>) => void } {
-  const copy = copyFor(size, box, window.devicePixelRatio || 1)
+  const copy = copyFor(size, box, globalThis.devicePixelRatio || 1)
   return {
     src: attachmentUrl(id, copy),
     onLoad: copy === 'small' ? ({ currentTarget: { naturalWidth, naturalHeight } }) => Math.max(naturalWidth, naturalHeight) > SMALL_EDGE && want(id) : undefined
