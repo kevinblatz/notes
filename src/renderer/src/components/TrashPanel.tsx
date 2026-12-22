@@ -20,6 +20,8 @@ export function TrashPanel() {
   const trashCount = useStore((s) => s.trashCount)
   const [entries, setEntries] = useState<TrashEntry[] | null>(null)
   const [confirming, setConfirming] = useState<'all' | string | null>(null)
+  /** Counts the entries restored: one can go back in another's place, and Trash then holds as many as before. */
+  const [restored, setRestored] = useState(0)
 
   useEffect(() => {
     let live = true
@@ -29,7 +31,7 @@ export function TrashPanel() {
     return () => {
       live = false
     }
-  }, [trashCount])
+  }, [trashCount, restored])
 
   return (
     <Sheet title="Trash" testId="trash">
@@ -59,7 +61,7 @@ export function TrashPanel() {
                     <button
                       type="button"
                       className="small-button"
-                      onClick={() => void (entry.kind === 'entry' ? restoreTrashedEntry(entry.id) : restoreNote(entry.id))}
+                      onClick={() => void (entry.kind === 'entry' ? restoreTrashedEntry(entry.id).then(() => setRestored((times) => times + 1)) : restoreNote(entry.id))}
                       data-testid={entry.kind === 'entry' ? 'restore-entry' : 'restore-note'}
                     >
                       <RotateCcw size={14} /> Restore

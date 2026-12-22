@@ -16,8 +16,8 @@
  * showing when he clicks Import, and the foot says which. One file with every account in it: the
  * boxes on the accounts' totals say whose trades this import takes.
  *
- * A trade he threw away is not new: its line says "Back from Trash" and starts unticked. What is in
- * Trash is asked for once, before the first review is drawn.
+ * A trade he threw away is not new: its line says "In Trash" and starts unticked; ticked, it says
+ * "Back from Trash". What is in Trash is asked for once, before the first review is drawn.
  */
 import { FileUp } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
@@ -309,8 +309,8 @@ function AlsoOnBoxes({ review, change }: { review: Review; change: (patch: Parti
 function Line({ line, elsewhere, showMoney, allNew, onToggle }: { line: ReviewLine; elsewhere: boolean; showMoney: boolean; allNew: boolean; onToggle: (included: boolean) => void }) {
   const what = `${clock(line.minutes)} ${line.market} ${line.direction}`
   const here = line.action === 'same'
-  // "New" and "Already here" fit beside the money; a sentence gets its own line.
-  const short = line.action === 'new' || here
+  // "New", "Already here" and "In Trash" fit beside the money; a sentence gets its own line.
+  const short = line.action === 'new' || line.action === 'back' || here
   return (
     <li className={`import-line${line.included ? '' : ' is-out'}${short ? '' : ' has-sentence'}${elsewhere ? ' is-elsewhere' : ''}`} data-testid="import-line" data-action={line.action} data-key={line.key}>
       {here ? (

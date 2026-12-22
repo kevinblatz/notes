@@ -408,6 +408,7 @@ export function reviewOf(files: readonly ParsedFile[], journal: { entries: reado
 
   const lines: ReviewLine[] = plan.entries.map((planned) => {
     const keys = planned.trades.map(tradeKey)
+    const included = startsOut(planned) ? keys.some((key) => choices.brought.has(key)) : planned.action !== 'same' && !keys.some((key) => choices.leftOut.has(key))
     const net = entryNet(planned.data, { type: 'all' }, config)
     return {
       key: tradeKey(leadOf(planned.trades)),
@@ -421,9 +422,10 @@ export function reviewOf(files: readonly ParsedFile[], journal: { entries: reado
       entry: planned.line.entry,
       exit: planned.line.exit,
       cents: net.known ? net.cents : null,
-      note: planned.line.note,
+      // Left where it is, it is in Trash; ticked, it comes back from there.
+      note: planned.action === 'back' && !included ? 'In Trash' : planned.line.note,
       book: planned.before === null ? showing : bookOf(planned.before),
-      included: startsOut(planned) ? keys.some((key) => choices.brought.has(key)) : planned.action !== 'same' && !keys.some((key) => choices.leftOut.has(key)),
+      included,
       planned
     }
   })

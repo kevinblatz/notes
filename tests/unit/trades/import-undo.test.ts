@@ -147,9 +147,9 @@ describe('a trade he threw away, and the same file again', () => {
     expect(shown()).toEqual([['', 5000]])
   })
 
-  it('is offered as Back from Trash, unticked, and nothing changes unless he ticks it', async () => {
+  it('is shown as in Trash, unticked, and nothing changes unless he ticks it', async () => {
     const again = await sheet([...first, ...second])
-    expect(again.days[0]!.lines.map((line) => [line.note, line.included])).toEqual([['Back from Trash', false], ['Already here', false]])
+    expect(again.days[0]!.lines.map((line) => [line.note, line.included])).toEqual([['In Trash', false], ['Already here', false]])
     expect(again.count).toBe(0)
     await importNow([...first, ...second])
     expect(shown()).toEqual([['', 5000]])

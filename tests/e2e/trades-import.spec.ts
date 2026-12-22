@@ -24,6 +24,7 @@ import type { Account, Entry, EntryData, JournalConfig } from '@shared/trades/ty
 import { clock, money, price } from '../../src/renderer/src/trades/format'
 import { expect, test } from './fixtures'
 import { launch, removeDataDir, setWindowSize, type Launched } from './launch'
+import { A1, market, text as csvText } from '../unit/trades/made-files'
 import { accountOf, blankEntry, boxInput, noSidewaysScroll, openCalendar, seedJournal, storedConfig, storedDays, storedLog, storedTrash, tabNotes, tabTrades, trades, type JournalHandle } from './trades-helpers'
 
 interface Handle extends JournalHandle {
@@ -484,9 +485,13 @@ test('the leader’s own file: "Also on" as boxes of his other accounts; ticked 
   await sheet(page).getByRole('checkbox', { name: 'Eval 4' }).check()
   await expect(sheet(page).getByTestId('import-also-line')).toHaveText('Eval 2 and Eval 4 get the same trades, worked out by size')
   expect((await storedConfig(app)).groups).toEqual([])
+  // The large figure is what will be stored: three accounts' money, and how much of it is worked out.
+  await expect(sheet(page).getByTestId('import-sum')).toHaveText('+$768.75 before fees')
+  await expect(sheet(page).getByTestId('import-tally')).toHaveText('8 trades · 4 wins · 3 losses · 1 flat · on 3 accounts, 2 worked out by size')
 
   await runButton(page).click()
   await importedTo(page, '8 trades imported for Wed Nov 18')
+  await expect(dayPage(page).getByTestId('day-figure')).toContainText('+$768.75')
   await expect.poll(async () => (await storedLog(app)).length).toBe(8)
   const config = await storedConfig(app)
   expect(config.groups).toHaveLength(1)
@@ -1071,4 +1076,128 @@ test('a picture dropped on the open sheet, the calendar or the list is answered 
   await expect(toast(page)).toHaveCount(2)
   await expect(toast(page).nth(1)).toHaveText('Pictures go on a day or a trade: open one, then paste or drop the picture there.')
   expect(await storedLog(app)).toEqual([])
+})
+
+// ---------------------------------------------------------------- the same day, more than once
+
+/** One round trip of one contract on Eval 1: ten points of MES are $50. */
+const trip = (inAt: string, outAt: string, account: string = A1): string[] => [market('long', 1, inAt, 6900, { account }), market('short', 1, outAt, 6910, { account })]
+const dayText = (page: Page): Locator => dayPage(page).getByTestId('day-counts')
+
+test('dropped while a trade is still open: that one waits in one plain line, and the fuller file brings it, with nothing of the first drop lost or doubled', async () => {
+  const { app, page } = await start({ config: { accounts: [LEAD] } })
+  const closed = trip('14:35:00', '14:40:00')
+  const entry = market('short', 2, '14:50:00', 6920)
+  const exit = market('long', 2, '15:05:00', 6912)
+  await drop(page, [{ name: 'orders_history_1.csv', text: csvText([...closed, entry]) }])
+  await settled(page)
+  await expect(sheet(page).getByTestId('import-warning')).toHaveText(['1 trade is still open: import again after it closes.'])
+  await expect(lines(page)).toHaveCount(1)
+  await expect(sheet(page).getByTestId('import-sum')).toHaveText('+$50 before fees')
+  await runButton(page).click()
+  await importedTo(page, '1 trade imported for Wed Nov 18')
+  await expect(dayPage(page).getByTestId('day-figure')).toContainText('+$50')
+  // He writes on it, then drops the file of the whole day.
+  const [first] = await storedLog(app)
+  await page.evaluate(({ id, revision, data }) => (window as unknown as { tn: { saveEntry: (input: unknown) => Promise<unknown> } }).tn.saveEntry({ id, expectedRevision: revision, data: { ...data, rawText: 'took the sweep' } }), first!)
+  await page.reload()
+  await openCalendar(page, { newJournalClock: CHICAGO })
+  await drop(page, [{ name: 'orders_history_1.csv', text: csvText([...closed, entry, exit]) }])
+  await settled(page)
+  await expect(sheet(page).getByTestId('import-warnings')).toHaveCount(0)
+  await expect(lines(page).getByTestId('import-line-note')).toHaveText(['Already here', 'New'])
+  await expect(sheet(page).getByTestId('import-sum')).toHaveText('+$130 before fees')
+  await runButton(page).click()
+  await importedTo(page, '1 trade imported for Wed Nov 18')
+  await expect(dayPage(page).getByTestId('day-figure')).toContainText('+$130')
+  await expect(dayText(page)).toHaveText('2 trades · 2 wins')
+  expect(byTime(await storedLog(app)).map((item) => [item.data.rawText, item.data.legs.map((leg) => leg.netCents)])).toEqual([['took the sweep', [5000]], ['', [8000]]])
+})
+
+test('a trade he threw away is shown as in Trash, unticked; ticked it comes back with his words', async () => {
+  const { app, page } = await start({ config: { accounts: [LEAD] } })
+  const text = csvText([...trip('14:35:00', '14:40:00'), ...trip('14:50:00', '14:55:00')])
+  const file = [{ name: 'orders_history_1.csv', text }]
+  await drop(page, file)
+  await settled(page)
+  await runButton(page).click()
+  await importedTo(page, '2 trades imported for Wed Nov 18')
+  const [first] = byTime(await storedLog(app))
+  await page.evaluate(
+    async ({ id, revision, data }) => {
+      const tn = (window as unknown as { tn: { saveEntry: (input: unknown) => Promise<unknown>; trashEntry: (id: string) => Promise<unknown> } }).tn
+      await tn.saveEntry({ id, expectedRevision: revision, data: { ...data, rawText: 'revenge trade' } })
+      await tn.trashEntry(id)
+    },
+    first!
+  )
+  await page.reload()
+  await openCalendar(page, { newJournalClock: CHICAGO })
+
+  await drop(page, file)
+  await settled(page)
+  await expect(lines(page).getByTestId('import-line-note')).toHaveText(['In Trash', 'Already here'])
+  await expect(lines(page).first().getByTestId('import-line-box')).not.toBeChecked()
+  await expect(sheet(page).getByTestId('import-sum')).toHaveText('+$50 before fees')
+  // Nothing to import as it stands: one button closes the sheet. Ticked, the trade comes back.
+  await expect(runButton(page)).toHaveCount(0)
+  await lines(page).first().getByTestId('import-line-box').check()
+  await expect(lines(page).first().getByTestId('import-line-note')).toHaveText('Back from Trash')
+  await expect(sheet(page).getByTestId('import-sum')).toHaveText('+$100 before fees')
+  await runButton(page).click()
+  await importedTo(page, '1 trade imported for Wed Nov 18')
+  expect(byTime(await storedLog(app)).map((item) => [item.id, item.data.rawText])).toEqual([[first!.id, 'revenge trade'], [expect.any(String), '']])
+  expect(await storedTrash(app)).toEqual([])
+  await expect(dayPage(page).getByTestId('day-figure')).toContainText('+$100')
+})
+
+test('Restore in the Trash panel when the file brought the trade again since: his words go back on it, it is one trade, and Undo gives both back', async () => {
+  const { app, page } = await start({ config: { accounts: [LEAD] } })
+  await drop(page, [{ name: 'orders_history_1.csv', text: csvText(trip('14:35:00', '14:40:00')) }])
+  await settled(page)
+  await runButton(page).click()
+  await importedTo(page, '1 trade imported for Wed Nov 18')
+  const [first] = await storedLog(app)
+  // Thrown away with words on it, then in again as an older version brought it: new, without them.
+  await page.evaluate(
+    async ({ id, revision, data }) => {
+      const tn = (window as unknown as { tn: { saveEntry: (input: unknown) => Promise<unknown>; trashEntry: (id: string) => Promise<unknown>; createEntry: (input: unknown) => Promise<unknown> } }).tn
+      await tn.saveEntry({ id, expectedRevision: revision, data: { ...data, rawText: 'revenge trade' } })
+      await tn.trashEntry(id)
+      await tn.createEntry({ id: 'entry-again-0001', data })
+    },
+    first!
+  )
+  await page.reload()
+  await openCalendar(page, { newJournalClock: CHICAGO })
+  await page.getByTestId('gear').click()
+  await page.getByRole('menuitem', { name: 'Trash (1)' }).click()
+  const panel = page.getByTestId('trash')
+  await expect(panel.locator('.trash-row')).toHaveCount(1)
+  await expect(panel).toContainText('revenge trade')
+  await panel.getByTestId('restore-entry').click()
+  await expect(toast(page)).toContainText('This trade was in your journal already, without notes. Yours are on it again.')
+  // The copy without words is what Trash holds now.
+  await expect(panel).not.toContainText('revenge trade')
+  await expect(panel.locator('.trash-row')).toHaveCount(1)
+  expect((await storedLog(app)).map((entry) => [entry.id, entry.data.rawText])).toEqual([[first!.id, 'revenge trade']])
+  await toast(page).getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(async () => (await storedLog(app)).map((entry) => [entry.id, entry.data.rawText])).toEqual([['entry-again-0001', '']])
+  expect((await storedTrash(app)).map((entry) => entry.id)).toEqual([first!.id])
+})
+
+test('a trade from a file: its menu offers nothing that would turn it into something else', async () => {
+  const { app, page } = await start({ config: { accounts: [LEAD] } })
+  await drop(page, [{ name: 'orders_history_1.csv', text: csvText([...trip('14:35:00', '14:40:00'), ...trip('14:50:00', '14:55:00')]) }])
+  await settled(page)
+  await runButton(page).click()
+  await importedTo(page, '2 trades imported for Wed Nov 18')
+  await dayPage(page).getByTestId('day-card-open').first().click()
+  await page.getByTestId('entry-menu').click()
+  const menu = page.getByRole('menu', { name: 'Trade' })
+  await expect(menu).toBeVisible()
+  expect(await menu.getByRole('menuitem').allTextContents()).toEqual(['Go through the 2 trades without notes', 'Move to Funded', 'Move to Trash'])
+  await expect(menu.getByRole('menuitemcheckbox')).toHaveCount(0)
+  await expect(menu.getByRole('separator')).toHaveCount(1)
+  expect((await storedLog(app)).every((entry) => entry.data.kind === 'trade' && !entry.data.missed)).toBe(true)
 })
