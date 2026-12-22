@@ -95,7 +95,7 @@ test('autosaves while typing; Esc and Back keep the draft; an empty draft leaves
   await expect(notes(page)).toHaveCount(1)
   expect((await storedNotes(app)).map((n) => n.plainText)).toEqual(['unlogged draft text plus more'])
 
-  // A note that is emptied again is removed rather than left as a blank sheet.
+  // A note that is emptied again leaves no blank sheet: it is in the Trash, with its words (keep.spec.ts).
   await notes(page).first().click()
   await page.keyboard.press('Control+a')
   await page.keyboard.press('Delete')
