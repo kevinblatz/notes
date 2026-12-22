@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowUpRight } from 'lucide-react'
+import { ctClockLabel } from '@shared/bias/clock'
 import { pictureUrl } from './imageCache'
 import { intervalLabel } from './context'
 import { keyOf, type Picture, type Setup } from './model'
@@ -55,11 +56,13 @@ export function SavedTrade({
   interval
 }: Props) {
   const { ref, setup } = current ?? {}
-  const before = pics.filter((pic) => pic.kind === 'shot').length
-  const captured = pics.length - before
+  const noted = pics.filter((pic) => pic.noteAt !== undefined).length
+  const captured = pics.filter((pic) => pic.kind === 'voice').length
+  const before = pics.length - noted - captured
   const summary = [
     setup?.session,
     before ? before + ' Before ' + (before === 1 ? 'picture' : 'pictures') : '',
+    noted ? noted + (noted === 1 ? ' chart' : ' charts') + ' from your notes' : '',
     captured ? captured + ' linked ' + (captured === 1 ? 'capture' : 'captures') : '',
     setup?.geometry && interval ? '24 × ' + intervalLabel(interval) + ' bars' : '',
     ...(setup?.tags ?? [])
@@ -101,16 +104,13 @@ export function SavedTrade({
             <p className="qm-soft">Showing the latest trade with information from before the fill.</p>
           )}
           {summary.length > 0 && <p className="qm-soft">{summary.join(' · ')}</p>}
-          {!pics.length && hasEvidence(setup) && ref.entry.data.shots.some((s) => s.role === 'entry') && (
-            <p className="qm-soft">
-              A picture labeled Entry shows the fill itself, so it is not compared.
-            </p>
-          )}
+          {!pics.length && hasEvidence(setup) && ref.entry.data.shots.length > 0 && <p className="qm-soft">No chart from before this entry.</p>}
           {!!pics.length && (
             <div className="qm-pictures" role="group" aria-label="Saved pictures">
               {pics.map((pic, i) => {
                 const active = keyOf(pic) === selected
-                const label = pic.kind === 'shot' ? 'Before ' + (i + 1) : 'Capture ' + (i + 1 - before)
+                const nth = 1 + pics.slice(0, i).filter((other) => other.kind === pic.kind && other.noteAt === undefined).length
+                const label = pic.noteAt !== undefined ? 'Your notes, ' + ctClockLabel(pic.noteAt) : (pic.kind === 'shot' ? 'Before ' : 'Capture ') + nth
                 return (
                   <button
                     type="button"
@@ -129,10 +129,9 @@ export function SavedTrade({
           )}
           {!hasEvidence(setup) && (
             <div className="qm-empty">
-              <h3>Q has nothing from before this fill yet</h3>
+              <h3>No chart from before this entry.</h3>
               <p>
-                What you write about the market before an entry, in a note with the q switch on, is enough: Q finds it by
-                itself. Candles count too. A picture labeled Entry shows the fill and is not compared.
+                A chart or a line about the market in your notes before an entry is enough: Q finds it by itself.
               </p>
               <button type="button" className="qm-link" onClick={onData}>
                 Load price history instead

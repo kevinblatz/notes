@@ -1,4 +1,4 @@
-import type { Entry, JournalConfig } from '@shared/trades/types'
+import type { Entry, JournalConfig, Shot } from '@shared/trades/types'
 import { importedRoot, momentsOf } from '@shared/trades/import/entry'
 import { withoutQuotedNotes } from '@shared/trades/quotedNotes'
 import { stamp, intervalLabel } from './context'
@@ -23,7 +23,8 @@ export interface VoiceMark {
   imageAt?: number
   direction?: string
 }
-export type Picture = { kind: 'shot' | 'voice' | 'query'; id: string; intervalMs?: number }
+/** `noteAt`: when he put it in a note, for one that is in his notes and not on the trade. */
+export type Picture = { kind: 'shot' | 'voice' | 'query'; id: string; intervalMs?: number; noteAt?: number }
 export const keyOf = (pic: Picture) => pic.kind + '/' + pic.id
 export interface Setup {
   symbol: string
@@ -112,9 +113,25 @@ export function indexMarks(marks: readonly VoiceMark[]) {
 /**
  * What he had read of the market in his notes before a moment: his market reads in his notes with
  * q on (q/notes/collect.ts `readsBefore`), written since the session before it closed, read from
- * only the words provably written before it, one string to a read. Left out, notes add nothing.
+ * only the words provably written before it, one string to a read. `charts`: the pictures he had
+ * put in them by then, in the same stretch (`chartsBefore`). Left out, notes add nothing.
  */
-export type NotesBefore = (at: number) => readonly string[]
+export interface NotesBefore {
+  (at: number): readonly string[]
+  charts?: (at: number) => ReadonlyArray<{ attachmentId: string; at: number; caption: string }>
+}
+
+/** How many charts from his notes stand for one entry: the last ones he put in before it. */
+export const NOTE_CHARTS = 6
+
+/** Whether the time scale read from a chart says that all of it is from before a moment, its last candle closed. */
+function endsBefore(chart: Shot['chart'], at: number): boolean {
+  if (!chart) return false
+  const { time, barMs, plot } = chart
+  if (!(barMs && barMs > 0 && time.x1 > time.x0 && time.t1 > time.t0)) return false
+  const right = time.t0 + ((plot.x1 - time.x0) * (time.t1 - time.t0)) / (time.x1 - time.x0)
+  return Number.isFinite(right) && right + barMs <= at
+}
 
 export function savedSetup(
   entry: Entry,
@@ -153,22 +170,26 @@ export function savedSetup(
   // His notes quoted in his words (shared/trades/quotedNotes.ts) are none of his words about the trade.
   if (entry.updatedAt > 0 && entry.updatedAt < at && d.loggedAt < at) tags.push(...words(withoutQuotedNotes(d.rawText), journal, config).tags)
   const charts: Picture[] = before.filter((m) => m.image && (m.imageAt ?? m.at) < at).map((m) => ({ kind: 'voice', id: m.id }))
-  // Only a trader's explicit Before label is trusted for a static screenshot.
-  // Imported images and attachments marked Entry or HTF may show the result.
+  // Of the trade's own pictures, the ones he labeled Before, and any whose own time scale says it
+  // ends before the entry. Another one may show the result.
   for (const shot of d.shots) {
-    if (shot.role !== 'before' || !shot.attachmentId) continue
+    if (!shot.attachmentId || (shot.role !== 'before' && !shot.chart)) continue
     // If a corrected fill or a relabel moves replay evidence past entry,
     // it can remain in the journal but must never enter a blind comparison.
     const time = /^qs-(?:before|entry|exit)-(\d+)$/.exec(shot.id)
     if (time && Number(time[1]) >= at) continue
-    if (shot.chart) {
-      const { time, barMs, plot } = shot.chart
-      if (!(barMs && barMs > 0 && time.x1 > time.x0 && time.t1 > time.t0)) continue
-      const right = time.t0 + ((plot.x1 - time.x0) * (time.t1 - time.t0)) / (time.x1 - time.x0)
-      if (!Number.isFinite(right) || right + barMs > at) continue
-    }
+    if (shot.chart && !endsBefore(shot.chart, at)) continue
     charts.push({ kind: 'shot', id: shot.attachmentId, intervalMs: shot.chart?.barMs ?? undefined })
   }
+  // A chart he had put in a note by then was on his screen before the entry: its time says so, and
+  // he is asked for no label. One whose caption names another market or the other side is not this
+  // trade's, and of a morning with twenty charts the last few before the entry are the setup's.
+  const noted: Picture[] = []
+  for (const { attachmentId: id, at: noteAt, caption } of notesBefore?.charts?.(at) ?? []) {
+    if (noted.length === NOTE_CHARTS) break
+    if (![...charts, ...noted].some((pic) => pic.kind === 'shot' && pic.id === id) && aboutTrade(caption, journal, symbol, side)) noted.push({ kind: 'shot', id, noteAt })
+  }
+  charts.push(...noted)
   return { symbol, side, at, session: when(at, config), tags: unique(tags), geometry: structureAt(series, symbol, at), charts }
 }
 
@@ -377,7 +398,7 @@ export function describe(matches: Match[], history?: History) {
 
 export function summary(matches: Match[], history?: History, query?: Setup) {
   const { r, win, median, hour, mistakes, recurrent, adverseN } = describe(matches, history)
-  if (!matches.length) return 'No close matches. Add a chart marked Before to a past trade or try another session.'
+  if (!matches.length) return 'No close matches. Try another setup or another session.'
   const top = matches[0]!
   const example = [
     'Closest match',

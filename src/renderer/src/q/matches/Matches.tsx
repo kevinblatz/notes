@@ -525,14 +525,14 @@ export default function Matches({
           </div>
         )}
         <p>
-          Only closed trades with known times qualify. Copied accounts count once. Q uses what you wrote before the entry, ideas
-          and pictures from before it, and the last 24 uninterrupted closed bars for the same symbol. It skips later review
-          notes. When uploading older charts, set their original time. A picture labeled Entry shows the fill and is
-          excluded, even if it looks similar.
+          Only closed trades with known times qualify. Copied accounts count once. Q uses what you wrote and the charts you put in
+          your notes before the entry, ideas from before it, and the last 24 uninterrupted closed bars for the same symbol. It
+          skips later review notes. A picture on the trade itself counts when its own time scale ends before the entry, or when
+          it is labeled Before.
         </p>
         <p>
           The local image index compares the visible price path and color distribution. Use similar zoom and clean screenshots. Q
-          goes by a picture’s label and cannot verify what the image shows.
+          goes by when a picture was put in and cannot verify what it shows.
         </p>
         <p>
           Candle matching compares normalized movement, pullbacks, sweeps and three-candle gaps. Session levels start at 17:00

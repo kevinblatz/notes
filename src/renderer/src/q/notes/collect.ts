@@ -19,6 +19,8 @@
  *   sharedSince(from)               the shared notes changed since then, for the readers of a day (dayNotes.ts)
  *   notesAroundTrade(data, config)  the entries and pictures written around one trade, placed against it (around.ts)
  *   readsBefore(at, zone)           his market reads written before `at` since the session before closed, no word of them at or after it
+ *   chartsBefore(at, zone)          the pictures he had put in them by then, in the same stretch
+ *   pictureIds()                    every picture of theirs with a time
  *   noteName(id)                    the shared note's name, as the board shows it
  *   besideQ()                       the note open when Q came to the front, for "this"
  *   useShared()                     for views: draws again whenever the notes change
@@ -301,6 +303,51 @@ export function readsBefore(at: number, zone: string): string[] {
   }
   return found.sort((a, b) => a.at - b.at).map((read) => read.words)
 }
+
+type TimedPicture = NoteEntry & { at: number; attachmentId: string }
+/** Every picture of the shared notes whose own time was kept, by that time: worked out once for each change of the notes. */
+let charted: { of: Map<string, Shared>; pictures: TimedPicture[] } | null = null
+function timedPictures(): TimedPicture[] {
+  const of = sharedNotes()
+  if (charted?.of !== of) {
+    const pictures = [...of.values()].flatMap((item) =>
+      item.entries.filter((entry): entry is TimedPicture => entry.kind === 'picture' && entry.atSource === 'written' && entry.at !== null && !!entry.attachmentId)
+    )
+    charted = { of, pictures: pictures.sort((a, b) => a.at - b.at) }
+  }
+  return charted.pictures
+}
+
+/**
+ * The pictures he had put in his shared notes before `at`, since the session before it closed
+ * (`readsFrom`), the latest first: his charts from before an entry, for Similar setups
+ * (matches/search.ts). A picture is whole the moment it is put in, so its own kept time is enough;
+ * a drawing of his is left out, because he can go on drawing on it after that.
+ */
+export function chartsBefore(at: number, zone: string): Array<{ attachmentId: string; at: number; caption: string }> {
+  const pictures = timedPictures()
+  const from = readsFrom(at, zone)
+  const found: Array<{ attachmentId: string; at: number; caption: string }> = []
+  let i = firstFrom(pictures, at)
+  while (--i >= 0 && pictures[i]!.at >= from) {
+    const { attachmentId, at: put, caption = '', drawn } = pictures[i]!
+    if (!drawn) found.push({ attachmentId, at: put, caption })
+  }
+  return found
+}
+
+/** The place of the first picture put in at or after `at`, in a list by time. */
+function firstFrom(pictures: readonly TimedPicture[], at: number): number {
+  let [low, high] = [0, pictures.length]
+  while (low < high) {
+    const mid = (low + high) >> 1
+    if (pictures[mid]!.at < at) low = mid + 1
+    else high = mid
+  }
+  return low
+}
+
+export const pictureIds = (): string[] => timedPictures().map((picture) => picture.attachmentId)
 
 /** The shared note's name as the board shows it ("12/17 trades"), or null. */
 export function noteName(noteId: string): string | null {

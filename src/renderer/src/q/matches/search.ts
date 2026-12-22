@@ -2,7 +2,7 @@ import { CT } from '@shared/bias/clock'
 import { tradingDayAt, windowsAt, journalClock } from '@shared/trades/time'
 import type { Entry, JournalConfig } from '@shared/trades/types'
 import { indexJournal } from '../insights/model'
-import { readsBefore } from '../notes/collect'
+import { chartsBefore, pictureIds, readsBefore } from '../notes/collect'
 import { loadMoments, readMoments } from '../research/moments'
 import type { Series } from '../research/data'
 import { indexPictures } from './imageCache'
@@ -65,7 +65,8 @@ export function querySetup(
   const live = new Set<string>()
   for (const entry of entries)
     if (entry.deletedAt === null)
-      for (const shot of entry.data.shots) if (shot.role === 'before') live.add(keyOf({ kind: 'shot', id: shot.attachmentId }))
+      for (const shot of entry.data.shots) live.add(keyOf({ kind: 'shot', id: shot.attachmentId }))
+  for (const id of pictureIds()) live.add(keyOf({ kind: 'shot', id }))
   for (const m of marks) if (m.image) live.add(keyOf({ kind: 'voice', id: m.id }))
   return { journal, indexed, live, query, written }
 }
@@ -77,11 +78,12 @@ export function querySetup(
  * or after it (collect.ts `readsBefore`). Apart from the stretch the trade's page shows (Notes
  * around a trade), whatever that setting: a read from the morning counts for a trade in the
  * afternoon. savedSetup (model.ts) keeps a read only when the market and the side it names are
- * the trade's.
+ * the trade's. The charts he had put in those notes by then are his charts from before the entry,
+ * whatever they are labeled: there is no label to set (`chartsBefore`).
  */
 export function notesBeforeEntry(config: JournalConfig): NotesBefore {
   const zone = config.profile.timeZone
-  return (at) => readsBefore(at, zone)
+  return Object.assign((at: number) => readsBefore(at, zone), { charts: (at: number) => chartsBefore(at, zone) })
 }
 
 export async function search(
@@ -102,7 +104,7 @@ export async function search(
   const charts = (mode === 'visual' || mode === 'blend') && query.charts.length > 0
   const bars = !!query.geometry && (mode === 'structure' || mode === 'blend')
   const terms = query.tags.length > 0 && (mode === 'tags' || mode === 'blend')
-  if (mode === 'visual' && !charts) throw Error('Add a screenshot or choose a trade with a Before picture.')
+  if (mode === 'visual' && !charts) throw Error('No chart from before this entry. Add a screenshot, or choose another trade.')
   if ((mode === 'structure' || args.latest) && !bars && mode !== 'tags')
     throw Error(
       'I need ' +
@@ -152,7 +154,7 @@ export function explainEmpty(report: Report) {
     return 'No completed earlier trades fit this time, market and direction. Check the recorded entry and exit times.'
   if (report.eligible === 0) {
     if (report.query.charts.length && report.mode !== 'structure' && report.mode !== 'tags')
-      return 'No comparable Before charts yet. Label pre-entry pictures Before in Trades, or save a chart with a pre-entry idea.'
+      return 'No earlier trade has a chart from before its entry yet. The charts you put in your notes before an entry count by themselves.'
     if (report.query.geometry && report.mode !== 'tags')
       return 'I couldn’t find enough uninterrupted price history before those entries. Load more history for the same market and interval.'
     return 'No matching setup terms were recorded before entry. Try a chart or name a different setup.'

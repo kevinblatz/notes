@@ -13,6 +13,7 @@
  * (shared/qSwitch.ts): a reader of Q's must take its notes from there.
  */
 import { EDITED_AT, IMAGE_NODE, isBlank, listNumber, storedTime, WRITTEN_AT } from './content'
+import { drawingScaleAttr } from './drawing'
 import { leadingClock, LOG_LINE } from './sessionLog'
 import { zonedMoment } from './trades/time'
 import type { RichDoc, RichNode } from './types'
@@ -37,6 +38,8 @@ export interface NoteEntry {
   text?: string
   attachmentId?: string
   caption?: string
+  /** A picture he drew himself: he can go on drawing on it, so it may hold what is later than `at`. */
+  drawn?: true
 }
 
 export interface EntryFallback {
@@ -105,7 +108,8 @@ export function entriesOf(doc: RichDoc, fallback: EntryFallback = {}): NoteEntry
         atSource: written !== null ? 'written' : captioned !== null ? 'caption' : null,
         end: chars,
         attachmentId: String(node.attrs?.attachmentId ?? ''),
-        caption
+        caption,
+        ...(drawingScaleAttr(node.attrs?.drawing) === null ? {} : { drawn: true as const })
       })
       return
     }

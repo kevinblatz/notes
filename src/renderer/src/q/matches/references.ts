@@ -41,8 +41,8 @@ export function hasEvidence(setup?: Setup | null) {
 /** Resolve only as far back as the first usable trade. An explicit choice,
  * even a trade needing a picture, must never turn into another trade. A trade's pre-entry
  * evidence is what the comparison itself reads (search.ts): its Before pictures, its candles,
- * its linked ideas and his market reads before its entry (`notesBefore`), so a trade whose only
- * evidence is a read in his notes is ready, chosen and compared like any other. */
+ * its linked ideas, and his market reads and charts in his notes before its entry (`notesBefore`),
+ * so a trade whose only evidence is in his notes is ready, chosen and compared like any other. */
 export function chooseReference(
   list: Reference[],
   requested: string | undefined,
@@ -69,11 +69,11 @@ export function chooseReference(
   return first
 }
 
-/** A manual Before label takes precedence over an automatic capture. Keep
- * all other eligible picture IDs to avoid matching a different copy of one. */
+/** A picture on the trade itself takes precedence over an automatic capture and
+ * one in his notes. Keep all other eligible picture IDs to avoid matching a different copy of one. */
 export function referencePictures(charts: readonly Picture[], selected?: string) {
   const unique = Array.from(new Map(charts.map((pic) => [keyOf(pic), pic])).values())
-  const score = (p: Picture) => (keyOf(p) === selected ? 2 : p.kind === 'shot' ? 1 : 0)
+  const score = (p: Picture) => (keyOf(p) === selected ? 2 : p.kind === 'shot' && p.noteAt === undefined ? 1 : 0)
   return unique.sort((a, b) => score(b) - score(a))
 }
 
