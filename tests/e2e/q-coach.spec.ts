@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, expect } from './fixtures'
 import { freshDataDir, launch, removeDataDir, setWindowSize } from './launch'
@@ -72,7 +72,7 @@ test('Q logs typed instructions in the journal and Undo removes only the latest 
   removeDataDir(dataDir)
 })
 
-test('Q never asks for an API key: no cloud engine, key field or cloud voice unless the developer setting is on', async () => {
+test('Q never asks for an API key: no cloud engine, key field or cloud voice', async () => {
   const { page, quit, dataDir } = await launch({ args: ['--q'], size: { width: 760, height: 900 } })
   const root = page.getByTestId('q-root')
   const errors: string[] = []
@@ -110,8 +110,39 @@ test('Q never asks for an API key: no cloud engine, key field or cloud voice unl
   removeDataDir(dataDir)
 })
 
+test('the app as it is built has no way to a cloud model, whatever is set on the PC', async () => {
+  // A profile 0.8.1 left with OpenAI chosen and its key saved, and the developer setting on: neither turns anything on.
+  const dataDir = freshDataDir()
+  writeFileSync(join(dataDir, 'q-provider.json'), JSON.stringify({ provider: 'openai', model: 'gpt-4.1-mini', encrypted: Buffer.from('opaque bytes').toString('base64') }))
+  const { app, page, quit } = await launch({ dataDir, args: ['--q'], size: { width: 760, height: 900 }, env: { TRADING_NOTES_Q_OPENAI: '1' } })
+  const root = page.getByTestId('q-root')
+  await root.getByTitle('AI and privacy').click()
+  await expect(root.getByRole('group', { name: 'AI connection' }).getByRole('button')).toHaveText(['Built-in', 'Ollama'])
+  await expect(root.locator('input[type=password]')).toHaveCount(0)
+  const refused = await page.evaluate(async () => {
+    const { qAi, tn } = window as unknown as {
+      qAi: Record<'configure' | 'ask', (input: unknown) => Promise<unknown>>
+      tn: { qSpeak: (voice: string, text: string) => Promise<unknown> }
+    }
+    const said = (answer: Promise<unknown>): Promise<string> => answer.then(() => 'done', (error: Error) => error.message)
+    return [
+      await said(qAi.configure({ provider: 'openai', model: 'gpt-4.1-mini', key: 'sk-' + 'x'.repeat(20) })),
+      await said(qAi.ask({ question: 'What do you see?', context: 'long at 6104', images: [] })),
+      await said(tn.qSpeak('onyx', 'Target reached.'))
+    ]
+  })
+  expect(refused).toEqual([expect.stringContaining('no API key'), expect.stringContaining('Select a provider'), expect.stringContaining('needed a paid cloud service')])
+  // Not only refused: the code of the app names no such place at all.
+  const code = join(await app.evaluate(({ app: electron }) => electron.getAppPath()), 'out', 'main')
+  const scripts = readdirSync(code, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.js'))
+  expect(scripts.length).toBeGreaterThan(0)
+  for (const name of scripts) expect(readFileSync(join(code, name), 'utf8')).not.toMatch(/openai\.com|Authorization/)
+  await quit()
+  removeDataDir(dataDir)
+})
+
 test('a key an earlier version saved is said plainly, never used, and Remove takes it off this PC', async () => {
-  // A profile 0.8.1 left with OpenAI chosen and its key saved (made-up bytes), and the developer setting off.
+  // A profile 0.8.1 left with OpenAI chosen and its key saved (made-up bytes).
   const dataDir = freshDataDir()
   const file = join(dataDir, 'q-provider.json')
   writeFileSync(file, JSON.stringify({ provider: 'openai', model: 'gpt-4.1-mini', encrypted: Buffer.from('opaque bytes').toString('base64') }))
@@ -155,14 +186,18 @@ test('Q remembers whether to listen on open independently of the reply voice', a
 })
 
 test('Q auditions play locally, history opens and Classroom pauses for the learner', async () => {
-  // The five OpenAI voices are offered only under the developer setting (no API key otherwise):
-  // this test plays all six bundled auditions, so it starts the app with that setting on, and the
-  // page is told that George answers on this PC.
-  const { app, page, quit, dataDir } = await launch({ args: ['--q'], size: { width: 760, height: 900 }, env: { TRADING_NOTES_Q_OPENAI: '1' } })
+  const { app, page, quit, dataDir } = await launch({ args: ['--q'], size: { width: 760, height: 900 } })
+  // The five OpenAI voices are offered only in a developer's own run (no API key otherwise), and the
+  // app as it is built has no such setting. This test plays all six bundled auditions, so the page
+  // is told that it is one, and that George answers on this PC.
   await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('q:status')
     ipcMain.removeHandler('q:george')
     ipcMain.handle('q:george', () => ({ ok: true, value: true }))
+    ipcMain.handle('q:status', () => ({ ok: true, value: { provider: 'off', model: '', hasKey: false, canTranscribe: false, cloud: true, storedKey: false } }))
   })
+  await page.reload()
+  await page.getByTestId('tab-q').click()
   const root = page.getByTestId('q-root')
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))

@@ -206,8 +206,8 @@ that copy):
 5. Start Trading Notes.
 
 **Q's OpenAI setting.** If you saved OpenAI with a key in 0.8.1, 1.0.0 keeps the file and the
-key but never uses them: Q runs on your PC with no API key. Settings says so in one line. (Only
-a developer setting, `TRADING_NOTES_Q_OPENAI=1` when the app starts, turns that path on.)
+key but never uses them: Q runs on your PC with no API key. Settings says so in one line. (The
+app you install has no code that could: that path is left out when it is built.)
 
 ## Keeping Chrome beside the notepad
 

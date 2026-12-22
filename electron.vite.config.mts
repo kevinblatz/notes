@@ -41,10 +41,15 @@ const contentSecurityPolicy = (): Plugin => ({
 // src/main/foreground.ts): its prebuilt native module is shipped in node_modules and loaded at
 // run time. Nothing needs a native rebuild (SQLite comes from Electron's built-in node:sqlite,
 // and koffi uses Node-API, which does not depend on the Electron version).
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   main: {
     resolve: { alias: shared },
-    define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
+    define: {
+      __BUILD_ID__: JSON.stringify(BUILD_ID),
+      // The OpenAI path (src/main/qAi.ts) is in the developer's `npm run dev` only. A build has
+      // neither its address nor its code, whatever is set on the PC it runs on.
+      __Q_CLOUD__: JSON.stringify(command === 'serve')
+    },
     build: { externalizeDeps: false, minify: true, rollupOptions: { external: ['koffi'] } }
   },
   preload: {
@@ -75,4 +80,4 @@ export default defineConfig({
       }
     }
   }
-})
+}))

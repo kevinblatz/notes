@@ -4,9 +4,11 @@
  * The encrypted credential lives outside library/ so it never travels in a notes backup.
  *
  * No API key: Q runs on this PC with its built-in rules or a local Ollama model, and never asks
- * for a key. The OpenAI path is kept behind a developer setting (`Q_CLOUD_SETTING=1` in the
- * environment at start), off by default: while it is off, OpenAI is never offered, configured,
- * called or asked for a key, and a provider saved as OpenAI earlier reads as the built-in one.
+ * for a key. The OpenAI path exists only in the developer's own `npm run dev` (`__Q_CLOUD__`, see
+ * electron.vite.config.mts), and there only with `Q_CLOUD_SETTING=1` in the environment at start.
+ * A build leaves its code out, so nothing set on the PC can turn it on. While it is off, OpenAI is
+ * never offered, configured, called or asked for a key, and a provider saved as OpenAI earlier
+ * reads as the built-in one.
  */
 import { app, ipcMain, safeStorage, shell } from 'electron'
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -94,14 +96,16 @@ const ollamaModel = z.object({
 })
 const ollamaMetadata = ollamaModel.extend({ capabilities: z.array(z.string().min(1)).min(1), error: z.string().optional() })
 const ollamaList = z.object({ models: z.array(z.unknown()) })
-const openAiOrigin = 'https://api.openai.com/v1'
+/** Whether the OpenAI path is in this build at all; written in by the build. */
+declare const __Q_CLOUD__: boolean
+const openAiOrigin = __Q_CLOUD__ ? 'https://api.openai.com/v1' : ''
 const localOrigin = 'http://127.0.0.1:11434'
 const disabled: Stored = { provider: 'off', model: '', encrypted: '' }
 export class QError extends Error {}
 
-/** The developer setting that allows OpenAI. Off unless the app was started with it: nobody is asked for a key. */
+/** The developer setting that allows OpenAI, in a build that has it. Off unless the app was started with it: nobody is asked for a key. */
 export function cloudAllowed(): boolean {
-  return process.env[Q_CLOUD_SETTING] === '1'
+  return __Q_CLOUD__ && process.env[Q_CLOUD_SETTING] === '1'
 }
 
 /** The engine Q really uses: a provider saved as OpenAI earlier is the built-in one while the developer setting is off. */
@@ -178,7 +182,7 @@ async function authorization(config: Stored): Promise<string> {
 }
 
 async function request(path: string, body: string | FormData | undefined, auth?: string): Promise<unknown> {
-  const cloud = auth !== undefined
+  const cloud = __Q_CLOUD__ && auth !== undefined
   const headers: Record<string, string> = {}
   if (cloud) headers.Authorization = auth
   if (typeof body === 'string') headers['Content-Type'] = 'application/json'
@@ -278,6 +282,7 @@ async function probe(config: Stored): Promise<string> {
       ? 'Ollama reports that this model supports images.'
       : 'Model found. Chart support is unconfirmed, so Q can use text only.'
   }
+  if (!__Q_CLOUD__) throw new QError(cloudOff)
   const data = await request('/models/' + encodeURIComponent(config.model), undefined, await authorization(config))
   if (!z.object({ id: z.string() }).safeParse(data).success) throw new QError('OpenAI did not confirm this model.')
   return 'OpenAI recognized this model. Chat, images and billing have not been tested.'
@@ -325,6 +330,7 @@ async function ask(config: Stored, payload: unknown): Promise<QReply> {
     if (!result.success) throw new QError('Ollama did not return a usable reply. Check your installed model.')
     return parseReply(result.data.message.content, input)
   }
+  if (!__Q_CLOUD__) throw new QError(cloudOff)
   const data = await request(
     '/responses',
     JSON.stringify({
@@ -353,6 +359,7 @@ async function ask(config: Stored, payload: unknown): Promise<QReply> {
 }
 
 async function transcribe(config: Stored, payload: unknown): Promise<string> {
+  if (!__Q_CLOUD__) throw new QError(cloudOff)
   const parsed = recording.safeParse(payload)
   if (!parsed.success) throw new QError('Record a short WebM, MP4, WAV or MP3 clip under 12 MB.')
   const { bytes, mime } = parsed.data
@@ -455,7 +462,7 @@ export function installQAi(windows: Pick<WindowManager, 'window' | 'isTrustedFra
   listen(Q_CHANNEL.george, () => georgeAnswers())
   registerQSpeak(listen, async () => {
     // A voice chosen when it was offered says what to do instead, and never asks for a key.
-    if (!cloudAllowed()) throw new QError('That voice needed a paid cloud service. Choose George or an installed Windows voice under Voices.')
+    if (!__Q_CLOUD__ || !cloudAllowed()) throw new QError('That voice needed a paid cloud service. Choose George or an installed Windows voice under Voices.')
     return config.provider === 'openai' ? (await authorization(config)).slice('Bearer '.length) : null
   })
   listen(Q_CHANNEL.probe, () => probe(inUse(config)))

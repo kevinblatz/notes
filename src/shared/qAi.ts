@@ -1,11 +1,11 @@
 /**
  * A separate, optional conversation lane. It cannot write the journal, run tools or place orders.
  * Q needs no account and no API key: 'off' (the built-in rules, counts, chart reader and candle
- * checks) and 'ollama' (a local model on this PC) are all it offers. 'openai' is a developer
- * setting only, off unless the app is started with TRADING_NOTES_Q_OPENAI=1 (`Q_CLOUD_SETTING`).
+ * checks) and 'ollama' (a local model on this PC) are all it offers. 'openai' is for the developer's
+ * own `npm run dev`, started with TRADING_NOTES_Q_OPENAI=1 (`Q_CLOUD_SETTING`); a build has no such code.
  */
 export type QEngine = 'off' | 'ollama' | 'openai'
-/** The environment variable of the developer setting that shows the OpenAI option. Off by default. */
+/** The environment variable that shows the OpenAI option in `npm run dev`. Off by default, and nothing in a build. */
 export const Q_CLOUD_SETTING = 'TRADING_NOTES_Q_OPENAI'
 export interface QStatus {
   provider: QEngine

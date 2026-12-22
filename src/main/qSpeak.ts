@@ -5,6 +5,8 @@ import { QError } from './qAi'
 const schema = z.object({ voice: z.string().max(40), text: z.string().trim().min(1).max(Q_MAX_SPEECH) }).strict()
 const voiceSchema = z.enum(Q_VOICES)
 const maxBytes = 4 * 1024 * 1024
+/** Whether the OpenAI voices are in this build at all; written in by the build (electron.vite.config.mts). */
+declare const __Q_CLOUD__: boolean
 const uk =
   'Speak in a natural British English accent. Use a composed, precise, dry delivery. Never imitate any real person or character. Use subtle pauses and keep prices and times clear.'
 const standard =
@@ -32,20 +34,20 @@ export function registerQSpeak(register: Register, getKey: () => Promise<string 
     if (!voice.success) throw new QError('Choose an available voice.')
     const local = voice.data === 'bm_george'
     const key = local ? null : await getKey()
-    if (!local && !key) throw new QError('Enable OpenAI in Q settings or choose an installed voice.')
-    const endpoint = local ? 'http://127.0.0.1:8880/v1/audio/speech' : 'https://api.openai.com/v1/audio/speech'
+    if (!local && (!key || !__Q_CLOUD__)) throw new QError('Enable OpenAI in Q settings or choose an installed voice.')
+    const endpoint = __Q_CLOUD__ && !local ? 'https://api.openai.com/v1/audio/speech' : 'http://127.0.0.1:8880/v1/audio/speech'
     const body = {
       voice: voice.data,
       input: parsed.data.text,
       response_format: 'mp3',
-      ...(local ? { model: 'kokoro' } : { model: 'gpt-4o-mini-tts', instructions: composed ? uk : standard })
+      ...(__Q_CLOUD__ && !local ? { model: 'gpt-4o-mini-tts', instructions: composed ? uk : standard } : { model: 'kokoro' })
     }
     try {
       const response = await fetch(endpoint, {
         method: 'POST',
         redirect: 'error',
         signal: AbortSignal.timeout(40_000),
-        headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: 'Bearer ' + key } : {}) },
+        headers: { 'Content-Type': 'application/json', ...(__Q_CLOUD__ && key ? { Authorization: 'Bearer ' + key } : {}) },
         body: JSON.stringify(body)
       })
       if (!response.ok || !response.body) {

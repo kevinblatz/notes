@@ -140,8 +140,8 @@ export interface UpgradeStatus {
   restore: RestoreReport | null
   /**
    * An engine saved as OpenAI by an earlier version (0.8.1) is still in q-provider.json, with its
-   * key when it had one, and stays unused: the developer setting TRADING_NOTES_Q_OPENAI=1 is off
-   * (src/shared/qAi.ts). Null when there is none, or when the setting is on.
+   * key when it had one, and stays unused: this app has no OpenAI path (src/shared/qAi.ts). Null
+   * when there is none, or in a developer's `npm run dev` with TRADING_NOTES_Q_OPENAI=1.
    */
   cloudKept: CloudKept | null
   /**
