@@ -329,6 +329,7 @@ test("a fix's glow is its own: its fading never ends the glow of Organize run ri
   await page.keyboard.type('we stoped out at teh ')
   await expect(editorBody(page)).toHaveText('we stoped out at the ')
   // How long Organize's glow on "stopped" lasts, from when it shows until it goes (-1: it never did).
+  // Timed as the page changes, not frame by frame: a busy computer draws the first frame late.
   const glow = page.evaluate(
     () =>
       new Promise<number>((resolve) => {
@@ -338,9 +339,8 @@ test("a fix's glow is its own: its fading never ends the glow of Organize run ri
           const lit = Array.from(document.querySelectorAll('.focus-editor .organize-flash')).some((element) => element.textContent === 'stopped')
           if (lit && !shown) shown = performance.now()
           if (shown && !lit) resolve(performance.now() - shown)
-          else requestAnimationFrame(look)
         }
-        look()
+        new MutationObserver(look).observe(document.querySelector('.focus-editor')!, { subtree: true, childList: true, attributes: true, characterData: true })
       })
   )
   // Organize while the fix still glows: its own glow lasts its whole time.
