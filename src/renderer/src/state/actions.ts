@@ -10,6 +10,7 @@ import type { BoardLayout, Note, Placement, Preferences, RichNode } from '@share
 import { api } from '../lib/api'
 import { captureBoardPositions } from '../lib/flip'
 import { newId } from '../lib/ids'
+import { picturesArrived } from '../lib/images'
 import { cleanMessage, type NoteSaver, type SaveState } from './saver'
 import { appNow, getState, setState, useStore, type CaretHint, type Panel, type Tab, type Toast, type UndoEntry } from './store'
 
@@ -270,6 +271,8 @@ async function leaveNote(): Promise<boolean> {
   const { noteId } = state.view
   const saver = activeSaver
   if (saver) {
+    // A picture he just pasted goes into the note before it closes.
+    await picturesArrived()
     const ok = await saver.flush()
     if (!ok) {
       toast('This note could not be saved yet, so it stays open. Your text is still here.', { kind: 'error', duration: 9000 })
@@ -321,6 +324,7 @@ export async function revealNote(noteId: string): Promise<void> {
 export async function flushAll(): Promise<boolean> {
   let saved = true
   try {
+    await picturesArrived()
     if (activeSaver) saved = await activeSaver.flush()
     await layoutChain
   } catch {

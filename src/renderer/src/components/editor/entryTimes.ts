@@ -147,9 +147,39 @@ function stampPlugin(options: EntryTimesOptions): Plugin {
   // of one line go into the line they are pasted on, which keeps its own attributes: a line whose
   // words all came that way gets the time they were written, and so does a picture.
   let pasted: SliceTimes | null = null
+  /** Lines started by an input method, waiting for their time until it is done. */
+  let waiting: number[] = []
+  const noteNewLines = (transactions: readonly Transaction[], before: PMNode, after: PMNode): void => {
+    waiting = waiting.map((pos) => transactions.reduce((at, tr) => tr.mapping.map(at, -1), pos))
+    const transform = combineTransactionSteps(before, [...transactions])
+    const back = transform.mapping.invert()
+    for (const { newRange } of getChangedRanges(transform)) {
+      for (const { node, pos } of findChildrenInRange(after, newRange, (child) => child.isTextblock && TIMED.has(child.type.name))) {
+        if (!hasWords(node) || timeIn(node) !== null || waiting.includes(pos)) continue
+        const at = back.mapResult(pos, 1)
+        const was = at.deleted ? null : before.nodeAt(at.pos)
+        if (!was || !hasWords(was)) waiting.push(pos)
+      }
+    }
+  }
   return new Plugin({
     key: new PluginKey('entryTimesStamp'),
     props: {
+      handleDOMEvents: {
+        compositionend: (view) => {
+          window.setTimeout(() => {
+            if (view.isDestroyed || view.composing || waiting.length === 0) return
+            const tr = view.state.tr
+            for (const pos of waiting) {
+              const node = tr.doc.nodeAt(pos)
+              if (node?.isTextblock && hasWords(node) && timeIn(node) === null) tr.setNodeMarkup(pos, undefined, { ...node.attrs, [WRITTEN_AT]: options.now() })
+            }
+            waiting = []
+            if (tr.docChanged) view.dispatch(tr.setMeta(KEEP_TIMES, true))
+          }, 80)
+          return false
+        }
+      },
       transformCopied: (slice) => {
         copied = { words: wordsOf(slice), times: timesIn(slice, true) }
         return slice
@@ -162,6 +192,13 @@ function stampPlugin(options: EntryTimesOptions): Plugin {
       }
     },
     appendTransaction(transactions, oldState, newState) {
+      // Voice typing and other input methods write over their own words until they are done: marking
+      // the line meanwhile makes the page write them twice. The line gets its time when they finish.
+      if (transactions.some((tr) => tr.getMeta('composition') !== undefined)) {
+        noteNewLines(transactions, oldState.doc, newState.doc)
+        return null
+      }
+      waiting = waiting.map((pos) => transactions.reduce((at, tr) => tr.mapping.map(at, -1), pos))
       if (!writes(transactions)) return null
       const carriedIn = transactions.some(isPaste) ? pasted : null
       const transform = combineTransactionSteps(oldState.doc, [...transactions])

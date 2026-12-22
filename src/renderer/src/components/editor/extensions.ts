@@ -9,7 +9,7 @@ import { Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-s
 import { Placeholder } from '@tiptap/extensions'
 import { closeHistory } from '@tiptap/pm/history'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import { NodeSelection, TextSelection } from '@tiptap/pm/state'
+import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { ReactNodeViewRenderer } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { IMAGE_NODE, isValidId, safeLinkHref } from '@shared/content'
@@ -99,6 +99,59 @@ export const NoteImage = Node.create({
   }
 })
 
+/** The caret on a text line of its own after a selected picture: the empty line under it, else a new one. Null when no picture is selected. */
+function caretAfterPicture(state: EditorState): Transaction | null {
+  const { selection } = state
+  if (!(selection instanceof NodeSelection) || selection.node.type.name !== IMAGE_NODE) return null
+  const tr = state.tr
+  const after = selection.to
+  const next = tr.doc.resolve(after).nodeAfter
+  if (!next || !next.isTextblock || next.content.size > 0) tr.insert(after, state.schema.nodes.paragraph!.create())
+  return tr.setSelection(TextSelection.create(tr.doc, after + 1))
+}
+
+/**
+ * Typing, pasting text or an input method never takes the place of a selected picture: the words go
+ * on the line under it. Only Backspace, Delete and Cut remove one, and a Backspace held down stops at it.
+ */
+const KeepPictures = Extension.create({
+  name: 'keepPictures',
+  priority: 1100,
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: new PluginKey('keepPictures'),
+        props: {
+          handleTextInput: (view, _from, _to, text) => {
+            const tr = caretAfterPicture(view.state)
+            if (!tr) return false
+            view.dispatch(tr.insertText(text).scrollIntoView())
+            return true
+          },
+          handlePaste: (view) => {
+            const tr = caretAfterPicture(view.state)
+            if (tr) view.dispatch(tr)
+            return false
+          },
+          handleKeyDown: (view, event) => {
+            if (event.key !== 'Backspace' || !event.repeat) return false
+            const { selection } = view.state
+            if (selection instanceof NodeSelection && selection.node.type.name === IMAGE_NODE) return true
+            return selection.empty && selection.$from.parentOffset === 0 && view.state.doc.resolve(selection.$from.before()).nodeBefore?.type.name === IMAGE_NODE
+          },
+          handleDOMEvents: {
+            compositionstart: (view) => {
+              const tr = caretAfterPicture(view.state)
+              if (tr) view.dispatch(tr)
+              return false
+            }
+          }
+        }
+      })
+    ]
+  }
+})
+
 function linkCandidate(url: string): string {
   return /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`
 }
@@ -129,6 +182,7 @@ export function buildExtensions(options: { onSubmit: () => void; createdAt?: () 
     TaskItem.configure({ nested: true }),
     Placeholder.configure({ placeholder: 'Write…' }),
     NoteImage,
+    KeepPictures,
     EntryTimes.configure({ createdAt: options.createdAt ?? (() => null) }),
     Extension.create({
       name: 'logNoteShortcut',
@@ -150,7 +204,7 @@ export function buildExtensions(options: { onSubmit: () => void; createdAt?: () 
  * paragraph after it, so typing or adding another image continues below instead of
  * replacing the image that was just added.
  */
-function insertImageNode(editor: Editor, attrs: Record<string, unknown>, position?: number, ownUndoStep = false): void {
+function insertImageNode(editor: Editor, attrs: Record<string, unknown>, position?: number, ownUndoStep = false, keepCaret = false): void {
   editor
     .chain()
     .focus()
@@ -174,9 +228,12 @@ function insertImageNode(editor: Editor, attrs: Record<string, unknown>, positio
       })
       if (inserted === -1) return true
       const after = inserted + 1
+      tr.setMeta(PICTURE_PLACED, { at: reference, after } satisfies Placed)
       const next = tr.doc.resolve(after).nodeAfter
       if (!next || !next.isTextblock) tr.insert(after, paragraph.create())
-      tr.setSelection(TextSelection.create(tr.doc, after + 1)).scrollIntoView()
+      // He typed on while the picture was read in: his caret stays with his words.
+      if (!keepCaret) tr.setSelection(TextSelection.create(tr.doc, after + 1))
+      tr.scrollIntoView()
       return true
     })
     .run()
@@ -294,22 +351,64 @@ export function syncSelectionFromPage(editor: Editor): void {
   }
 }
 
-/** Import image files and insert them as image blocks, one after another, at `position` (or the selection). */
-export async function insertImageFiles(editor: Editor, files: File[], position?: number): Promise<string[]> {
-  const errors: string[] = []
-  let at = position
-  for (const file of files) {
-    try {
-      const { attachment, width, height } = await importImageFile(file)
-      if (editor.isDestroyed) break
-      insertImageNode(editor, { attachmentId: attachment.id, width: 100, caption: '', naturalWidth: width, naturalHeight: height }, at)
-      // Later images follow the one just inserted.
-      at = undefined
-    } catch (error) {
-      errors.push(error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '') : String(error))
-    }
+/** Marks the step that put a picture in the note. */
+const PICTURE_PLACED = 'picturePlaced'
+/** Where a picture was asked for, before it went in, and the place right after it. */
+interface Placed {
+  at: number
+  after: number
+}
+
+/** Pictures go in one at a time, in the order they were given. */
+let importing: Promise<unknown> = Promise.resolve()
+
+/** Import image files and insert them as image blocks, one after another, where the caret was (or at `position`) when they were given. */
+export function insertImageFiles(editor: Editor, files: File[], position?: number): Promise<string[]> {
+  const { selection } = editor.state
+  let at = position ?? (selection instanceof NodeSelection ? selection.to : selection.from)
+  // Words typed meanwhile at that spot come after the picture.
+  let typedOn = false
+  const follow = ({ transaction }: { transaction: Transaction }): void => {
+    if (!transaction.docChanged) return
+    // Another picture pasted before this one stays before it; words typed on stay after it.
+    const placed = transaction.getMeta(PICTURE_PLACED) as Placed | undefined
+    at = placed?.at === at ? placed.after : transaction.mapping.map(at, placed ? 1 : -1)
+    if (!placed) typedOn = true
   }
-  return errors
+  editor.on('transaction', follow)
+  const run = importing.then(async () => {
+    const errors: string[] = []
+    try {
+      for (const file of files) {
+        try {
+          const { attachment, width, height } = await importImageFile(file)
+          if (editor.isDestroyed) {
+            errors.push('A picture was not added: its note was closed before it was ready.')
+            break
+          }
+          editor.off('transaction', follow)
+          insertImageNode(editor, { attachmentId: attachment.id, width: 100, caption: '', naturalWidth: width, naturalHeight: height }, at, true, typedOn)
+          const placed = findImage(editor, attachment.id, undefined)
+          if (placed) at = placed.pos + placed.node.nodeSize
+          editor.on('transaction', follow)
+        } catch (error) {
+          errors.push(error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '') : String(error))
+        }
+      }
+    } finally {
+      editor.off('transaction', follow)
+    }
+    if (!editor.isDestroyed) {
+      endUndoStep(editor)
+      // The picture has no height until it is drawn: bring the caret back into view after that.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (!editor.isDestroyed) editor.view.dispatch(editor.state.tr.scrollIntoView().setMeta('addToHistory', false))
+      }))
+    }
+    return errors
+  })
+  importing = run.catch(() => undefined)
+  return run
 }
 
 /**

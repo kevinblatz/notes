@@ -563,6 +563,9 @@ export async function updateDraft(recipe: (data: EntryData) => EntryData): Promi
   return changeDraft(recipe)
 }
 
+/** The drafts sent in this run: a picture pasted in the box and still being stored goes with the words it was pasted beside. */
+const sentDrafts: string[] = []
+
 /**
  * Enter in the box: the draft becomes an entry. `text` is what the box holds (so nothing typed
  * a moment ago is missed); `recipe` runs in the same step, on the data about to be saved (the
@@ -582,13 +585,14 @@ export async function submitDraft(options: { text?: string; recipe?: (data: Entr
   const zone = getTrades().config.profile.timeZone
   // The draft is in no calendar: it goes to the one showing as he sends it (read in the same task as his Enter).
   const book = showingBook()
-  const ok = await updateEntry(draft.id, (data) => {
+  const saved = updateEntry(draft.id, (data) => {
     // Logged now, not when the first word was typed; a day nobody chose is today's.
     const sent: EntryData = { ...data, draft: false, loggedAt: now, day: data.origins.day?.from === 'default' ? tradingDayAt(now, zone) : data.day }
     // After the reader's fills, so no recipe can drop it.
     return withBook(options.recipe ? options.recipe(sent) : sent, book)
   })
-  if (!ok) return null
+  sentDrafts.push(draft.id)
+  if (!(await saved)) return null
   announce('Entry saved.')
   return entryById(draft.id)
 }
@@ -1329,9 +1333,10 @@ function withShots(data: EntryData, metas: readonly ShotMeta[]): EntryData {
 
 /**
  * A view that takes pictures itself while it is showing (the day's chart on the day page, the
- * walk-through's trade). Returns true when it took them; the newest sink is asked first.
+ * walk-through's trade). Returns true when it took them; the newest sink is asked first. `book` is
+ * the calendar that was showing when he gave them; the view itself may be gone by then.
  */
-export type PictureSink = (metas: readonly ShotMeta[]) => boolean
+export type PictureSink = (metas: readonly ShotMeta[], book: Book) => boolean
 const pictureSinks: PictureSink[] = []
 
 export function registerPictureSink(sink: PictureSink): () => void {
@@ -1342,19 +1347,23 @@ export function registerPictureSink(sink: PictureSink): () => void {
   }
 }
 
-function sinkTakes(metas: readonly ShotMeta[]): boolean {
-  for (let index = pictureSinks.length - 1; index >= 0; index--) if (pictureSinks[index]!(metas)) return true
-  return false
+/** What shows as he gives a picture: that is where it goes, wherever he is by the time it is stored. */
+interface Place {
+  sinks: readonly PictureSink[]
+  page: TradesPage | null
+  book: Book
 }
+const placeNow = (): Place => ({ sinks: [...pictureSinks].reverse(), page: topPage(), book: showingBook() })
+const viewTakes = (metas: readonly ShotMeta[], place: Place): boolean => place.sinks.some((sink) => sink(metas, place.book))
 
 /** With the journal here. Resolves how many were added. */
-function attach(metas: readonly ShotMeta[], target: ShotTarget): number {
+function attach(metas: readonly ShotMeta[], target: ShotTarget, place: Place = placeNow()): number {
   if (metas.length === 0) return 0
-  if (target === 'auto' && sinkTakes(metas)) return metas.length
-  const top = topPage()
+  if (target === 'auto' && viewTakes(metas, place)) return metas.length
+  const { page: top, book } = place
   // On a day's page, outside its picture areas: onto that day, where he sees it. Before the day has
   // trades it is a morning chart; once it has some, the day's chart.
-  if (target === 'auto' && top?.kind === 'day') return addDayShots(top.day, metas, dayTradesOf(top.day).length > 0 ? 'chart' : 'morning')
+  if (target === 'auto' && top?.kind === 'day') return addDayShots(top.day, metas, dayTradesOf(top.day, getTrades(), book).length > 0 ? 'chart' : 'morning', book)
   const entryId = target === 'auto' ? (top?.kind === 'entry' ? top.entryId : null) : target === 'draft' ? null : target.entryId
   let before = 0
   let after = 0
@@ -1377,15 +1386,19 @@ function attach(metas: readonly ShotMeta[], target: ShotTarget): number {
 /** Add picture files (pasted, dropped, picked). Resolves how many were added. */
 export async function addShots(files: readonly File[], target: ShotTarget = 'auto'): Promise<number> {
   const pictures = files.filter((file) => file.type.startsWith('image/'))
+  // Decided now, not once they are stored: he may be on the next trade, or have sent the box, by then.
+  const place = placeNow()
+  const sent = sentDrafts.length
   if (pictures.length === 0 || !(await ensureJournalLoaded())) return 0
   // Pasted or dropped with no trade and no day showing: there is nothing in view to put it on, and
   // the quick box's hidden draft is not a place he would look for it.
-  const top = topPage()
-  if (target === 'auto' && pictureSinks.length === 0 && top?.kind !== 'entry' && top?.kind !== 'day') {
+  if (target === 'auto' && place.sinks.length === 0 && place.page?.kind !== 'entry' && place.page?.kind !== 'day') {
     toast('Pictures go on a day or a trade: open one, then paste or drop the picture there.', { duration: 6000 })
     return 0
   }
-  return attach(await importPictures(pictures), target)
+  const metas = await importPictures(pictures)
+  const went = target === 'draft' ? sentDrafts[sent] : undefined
+  return attach(metas, went === undefined ? target : { entryId: went }, place)
 }
 
 /** Store picture files as attachments. One that cannot be read is said by a toast and left out. */
@@ -1475,7 +1488,7 @@ export function attachSnapshot(meta: ShotMeta): boolean {
   const overlay = app.capture?.kind === 'logTrade'
   const inFront = app.tab === 'trades'
   // A view that is collecting pictures (the day's chart) comes before the entry and the box.
-  if (!overlay && inFront && sinkTakes([meta])) return true
+  if (!overlay && inFront && viewTakes([meta], placeNow())) return true
   if (!overlay && inFront && top?.kind === 'entry') {
     void attach([meta], { entryId: top.entryId })
     return true

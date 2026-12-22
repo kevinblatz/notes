@@ -19,8 +19,8 @@ import '../../styles/trades-chart.css'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DayKey, Shot } from '@shared/trades/types'
 import { addDayPictures, addDayShots, openEntry, registerPictureSink } from '../actions'
-import { useDayRecord, useDayTrades } from '../select'
-import { useTrades } from '../store'
+import { dayTradesOf, useDayRecord, useDayTrades } from '../select'
+import { getTrades, useTrades } from '../store'
 import { readDayChart, removeChart, refusalWords, knownRefusal, fillsOf, useChartState } from './actions'
 import { Drawing } from './Drawing'
 import { HandFit } from './HandFit'
@@ -42,14 +42,11 @@ export function DayChart({ day }: DayChartProps) {
   const [dropping, setDropping] = useState(false)
   const [adjusting, setAdjusting] = useState<string | null>(null)
   const charts = useMemo(() => (record?.data.shots ?? []).filter((shot) => shot.role === 'chart'), [record])
-  const dayTrades = useDayTrades(day)
 
   // While the day's chart shows, a picture that arrives is the day's chart, once the day has trades
   // to draw on it. Before that (the morning, before the open) it is not taken here: the day page
   // puts it with the morning pictures.
-  const hasTrades = useRef(false)
-  hasTrades.current = dayTrades.length > 0
-  useEffect(() => registerPictureSink((metas) => hasTrades.current && addDayShots(day, metas, 'chart') > 0), [day])
+  useEffect(() => registerPictureSink((metas, book) => dayTradesOf(day, getTrades(), book).length > 0 && addDayShots(day, metas, 'chart', book) > 0), [day])
 
   const take = (files: FileList | readonly File[] | null): void => {
     const pictures = imagesOf(files)

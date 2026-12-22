@@ -37,7 +37,34 @@ export interface ImportedImage {
   height: number
 }
 
-export async function importImageFile(file: File): Promise<ImportedImage> {
+/** Pictures he gave that are still being read in and stored. */
+const arriving = new Set<Promise<unknown>>()
+
+/**
+ * Until every picture he gave is where he put it (or could not be read): a note is not closed, and
+ * the app not hidden or quit, before that. A picture that takes longer than `limitMs` is not waited for.
+ */
+export async function picturesArrived(limitMs = 10_000): Promise<void> {
+  if (arriving.size === 0) return
+  let late = false
+  const limit = window.setTimeout(() => (late = true), limitMs)
+  while (arriving.size > 0 && !late) {
+    await Promise.race([Promise.allSettled(arriving), new Promise((resolve) => setTimeout(resolve, 100))])
+    // It goes into its note or trade as soon as it is here, and the next of several is read.
+    await new Promise((resolve) => setTimeout(resolve))
+  }
+  window.clearTimeout(limit)
+}
+
+export function importImageFile(file: File): Promise<ImportedImage> {
+  const run = readIn(file)
+  arriving.add(run)
+  const done = (): void => void arriving.delete(run)
+  run.then(done, done)
+  return run
+}
+
+async function readIn(file: File): Promise<ImportedImage> {
   const bytes = await file.arrayBuffer()
   let bitmap: ImageBitmap
   try {

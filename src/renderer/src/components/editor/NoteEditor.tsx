@@ -211,6 +211,9 @@ export function NoteEditor({ view }: { view: NoteView }) {
     extensions,
     content: initial?.content ?? emptyDoc(),
     editorProps: {
+      // The line being written keeps some room under it, clear of the bar.
+      scrollMargin: { top: 24, bottom: 110, left: 0, right: 0 },
+      scrollThreshold: { top: 24, bottom: 90, left: 0, right: 0 },
       // The app's own spelling checker underlines; Chromium's would flag every FVG and NWOG.
       attributes: { class: 'prose editor-prose', 'aria-label': 'Note text', role: 'textbox', 'aria-multiline': 'true', spellcheck: 'false' },
       transformPastedHTML: sanitizePastedHtml,
