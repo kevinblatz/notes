@@ -105,6 +105,23 @@ export function isSaidOnly(data: EntryData): boolean {
   return !!data.said || tellsATrade(data)
 }
 
+/** He said of an account that it did not take the trade ("copier didnt fire on the PA"): a status read onto last time's accounts. */
+const SAID_OF_AN_ACCOUNT = /^leg:(skipped|copier-missed):/
+
+/**
+ * A trade only said, with only what he said, for showing it. The size, the market and the accounts
+ * of his last trade are kept on it for the file to check (reader/apply.ts `newEntryData`), and he
+ * never typed them: the size and the market are left out, and the accounts unless he named one.
+ * Any other trade comes back as it is.
+ */
+export function asSaid(data: EntryData): EntryData {
+  if (!isSaidOnly(data)) return data
+  const carried = (field: 'contracts' | 'instrument'): boolean => data.origins[field]?.from === 'default'
+  const named = data.legs.some((leg) => leg.origin?.from !== 'default') || data.reader.applied.some((key) => SAID_OF_AN_ACCOUNT.test(key))
+  const legs = !named ? [] : carried('contracts') ? data.legs.map((leg) => (leg.origin?.from === 'default' ? { ...leg, contracts: null } : leg)) : data.legs
+  return { ...data, contracts: carried('contracts') ? null : data.contracts, instrument: carried('instrument') ? null : data.instrument, legs }
+}
+
 /** Said only, and typed by him in the journal rather than told to Q (no said mark): "long MES 6915, out at 6920" in the quick box. */
 export function isTypedSaidOnly(data: EntryData): boolean {
   return !data.said && isSaidOnly(data)

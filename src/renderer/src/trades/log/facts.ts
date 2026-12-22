@@ -4,7 +4,7 @@
  * null) and is not drawn. Only the rows near the viewport ask for this, so it never runs over
  * the whole journal.
  */
-import { inNoFigure, isSaidOnly, markOf, outcomeOf, planOf, pointsOf, type EntryNet, type Mark } from '@shared/trades/math'
+import { asSaid, inNoFigure, isSaidOnly, markOf, outcomeOf, planOf, pointsOf, type EntryNet, type Mark } from '@shared/trades/math'
 import { inScope, legAccounts } from '@shared/trades/math'
 import { JOINED_MINUS, MINUS } from '@shared/trades/minus'
 import { labelOf, netOf, realStartMin, tradeR, type QueryContext, type Summary } from '@shared/trades/query'
@@ -115,7 +115,7 @@ export function coverShot(data: Pick<EntryData, 'shots'>): Shot | null {
  * money and the dot are that account's alone.
  */
 export function rowFacts(entry: Entry, ctx: QueryContext): RowFacts {
-  const data = entry.data
+  const data = asSaid(entry.data)
   const start = realStartMin(data)
   const plan = planOf(data)
   const open = openRules(data)

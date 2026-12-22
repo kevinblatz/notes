@@ -15,7 +15,7 @@ import { dayContextFor, dayTradesFor, planDay, readDay } from '@shared/trades/da
 import { parseCsv } from '@shared/trades/import/csv'
 import { planImport } from '@shared/trades/import/plan'
 import type { FileFill, ParsedFile } from '@shared/trades/import/types'
-import { entryNet, inNoFigure, isSaidOnly, isTypedSaidOnly, markOf, ONE_TRADE_KEY, outcomeOf, tellsATrade, TOOK_IT_KEY } from '@shared/trades/math'
+import { asSaid, entryNet, inNoFigure, isSaidOnly, isTypedSaidOnly, markOf, ONE_TRADE_KEY, outcomeOf, tellsATrade, TOOK_IT_KEY } from '@shared/trades/math'
 import { entryFromNote } from '@shared/trades/noteToEntry'
 import { isCounted, summarize, tellsOf, tradeNumbers } from '@shared/trades/query'
 import { newEntryData, setByHand } from '@shared/trades/reader/apply'
@@ -297,6 +297,30 @@ describe('every figure leaves a trade he only typed out, and says so with its co
     expect(netFact(typed.data, cfg, 'money')).toBeNull()
     expect(entryNet(typed.data, { config: cfg }).known).toBe(false)
     expect(drawable(typed.data)).toBe(false)
+  })
+
+  it('the size, the market and the accounts carried over from his last trade are kept for the file and never told as his', () => {
+    const last = filed(entry('last', { instrument: 'MES', legs: [money(5_000, 'acct-eval-1'), money(5_000, 'acct-eval-2')], contracts: 2 }))
+    const after = (rawText: string): Entry => ({ id: 'box-2', revision: 1, createdAt: NOW, updatedAt: NOW, deletedAt: null, data: planQuickReading({ id: 'box-2', data: { ...newEntryData(NOW, config, last, counter('new')), draft: false, rawText } }, config, [last], speller, counter()).data })
+    const shown = (one: Entry): unknown[] => {
+      const card = cardOf(one, null, ctx)
+      const row = rowFacts(one, ctx)
+      return [card.contracts, card.instrument, row.size, row.accounts, accountsLine(asSaid(one.data), config, 'money')]
+    }
+    const plain = after('long mes 6999 stop 6995 off .79 5m, stopped 9:46')
+    expect(plain.data).toMatchObject({ contracts: 2, instrument: 'MES', origins: { contracts: { from: 'default' } } })
+    expect(plain.data.legs.map((leg) => leg.origin?.from)).toEqual(['default', 'default'])
+    expect(shown(plain)).toEqual([null, 'MES', 'MES', 0, ''])
+    // No market in his words: the last one is a guess, and the page asks for it.
+    const bare = after('long 6999 stop 6995, stopped 9:46')
+    expect(shown({ ...bare, data: { ...bare.data, instrument: 'MES', origins: { ...bare.data.origins, instrument: { from: 'default' } } } })).toEqual([null, null, '', 0, ''])
+    // What he said, he is told: a size, and an account he named.
+    expect(shown(after('long 3 mes 6999 stop 6995, stopped 9:46')).slice(0, 3)).toEqual([3, 'MES', '3 MES'])
+    const oneLess = after('long mes 6999 stop 6995, stopped 9:46. copier missed Eval 2')
+    expect(shown(oneLess)).toEqual([null, 'MES', 'MES', 1, 'Eval 1, 1 not taken'])
+    // The file's own size and accounts, and a trade that is not only said, are as they were.
+    expect(asSaid(filed(plain).data)).toEqual(filed(plain).data)
+    expect(shown(filed(plain)).slice(0, 4)).toEqual([2, 'MES', '2 MES', 2])
   })
 
   it('Study, the export, the look-alike line and Q’s receipt', () => {

@@ -11,12 +11,13 @@
  *   runToSplit        the old "several trades" entry a day may still hold, when it has words
  *   answerLine        the one line under the box, in his words
  *   wordsOnDay        whether any trade of the day has words (where the keyboard starts)
+ *   holdsNothing      whether the day has nothing at all: no trade, no word of his, no picture
  *   morningOn, toldOn, chartOn   what a page of the date holds already, so the other calendar's page
  *                     of it does not ask for it again (Elsewhere.tsx)
  *
  * Money is never added up here: every figure is math.ts / query.ts on the entry itself.
  */
-import { inNoFigure, isSaidOnly, legAccounts, legNet, inScope, outcomeOf, pointsOf } from '@shared/trades/math'
+import { asSaid, inNoFigure, isSaidOnly, legAccounts, legNet, inScope, outcomeOf, pointsOf } from '@shared/trades/math'
 import { labelOf, netOf, realEndMin, realStartMin, tradeR, type QueryContext } from '@shared/trades/query'
 import { isEmptyDay } from '@shared/trades/sanitize'
 import type { Cents, ClockMinutes, DayKey, Direction, Entry, EntryData, Hundredths, Outcome, R100 } from '@shared/trades/types'
@@ -33,7 +34,7 @@ export interface TradeCard {
   startMin: ClockMinutes | null
   endMin: ClockMinutes | null
   direction: Direction | null
-  /** Contracts on one account, as he says his size. */
+  /** Contracts on one account, as he says his size; null on a trade only said when he said none (math.ts `asSaid`). */
   contracts: number | null
   instrument: string | null
   entryPrice: Hundredths | null
@@ -75,7 +76,7 @@ export function madeFromWords(data: Pick<EntryData, 'kind' | 'imported' | 'logge
 }
 
 export function cardOf(entry: Entry, number: number | null, ctx: QueryContext, dayRecord: Pick<Entry, 'data'> | null = null): TradeCard {
-  const data = entry.data
+  const data = asSaid(entry.data)
   const kind = data.kind === 'run' ? 'run' : 'trade'
   const net = netOf(entry, ctx)
   const aside = inNoFigure(data)
@@ -195,6 +196,11 @@ export function withoutWords(trades: readonly Entry[]): string[] {
 /** True when some trade of the day has words. */
 export function wordsOnDay(trades: readonly Entry[]): boolean {
   return trades.some((entry) => entry.data.rawText.trim() !== '')
+}
+
+/** True when there is nothing on the day: only then does its page say so. */
+export function holdsNothing(trades: readonly Entry[], record: PageRecord): boolean {
+  return trades.length === 0 && (record === null || isEmptyDay(record.data))
 }
 
 type PageRecord = Pick<Entry, 'data'> | null

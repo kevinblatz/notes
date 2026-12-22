@@ -7,8 +7,9 @@
  * Every figure is changed in place: a click opens the same editor the fact sheet uses
  * (facts/FactEditor), so each change is `setByHand` and one undo step. Nothing asks to be
  * filled: a number the trade does not have is a quiet dash that can be clicked. A value that is
- * not his own (his usual stop, the time it was logged) is dim. With the lens on R, the R leads
- * and no dollar figure is drawn.
+ * not his own (his usual stop, the time it was logged) is dim; the size and the accounts carried
+ * over onto a trade he only said are not drawn at all. With the lens on R, the R leads and no
+ * dollar figure is drawn.
  *
  * A run (several trades logged as one) shows its window and counts in place of In and Out.
  * The plan (his rules) is drawn only when he tracks rules (useShowRules).
@@ -16,7 +17,7 @@
 import { ChevronRight } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import type { InstrumentKey } from '@shared/risk'
-import { entryNet, inNoFigure, isSaidOnly, outcomeOf, pointsOf, realizedR } from '@shared/trades/math'
+import { asSaid, entryNet, inNoFigure, isSaidOnly, outcomeOf, pointsOf, realizedR } from '@shared/trades/math'
 import type { Entry, EntryData } from '@shared/trades/types'
 import { quoteOf } from '../box/reading'
 import { changeByHand, FactEditor } from '../facts/FactEditor'
@@ -56,6 +57,7 @@ export function Numbers({ entry }: { entry: Entry }) {
   const net = entryNet(data, { config })
   const aside = inNoFigure(data)
   const saidOnly = isSaidOnly(data)
+  const told = asSaid(data)
   const outcome = aside ? null : outcomeOf(data, { config })
   const rValue = aside || run ? null : realizedR(data, { config })
   // His own R as he gave it; one worked out as every other R is written.
@@ -64,7 +66,7 @@ export function Numbers({ entry }: { entry: Entry }) {
   const points = aside || run ? null : pointsOf(data)
   const inMoney = unit === 'money'
   const showRows = hasNumbers(data) || rowsAsked
-  const accounts = accountsLine(data, config, unit)
+  const accounts = accountsLine(told, config, unit)
   const place = placeLine(placeOf(data, config))
   const question = sizeQuestion(data)
   const noResult = !aside && !net.known && rValue === null && outcome === null
@@ -167,8 +169,8 @@ export function Numbers({ entry }: { entry: Entry }) {
         <>
           <div className="trade-what" data-testid="trade-what">
             {run ? null : plain('direction', 'Side', data.direction === null ? null : data.direction === 'long' ? 'Long' : 'Short', data.direction ? <Side direction={data.direction} /> : undefined)}
-            {plain('contracts', run ? 'Contracts a trade' : 'Contracts', data.contracts === null ? null : String(data.contracts))}
-            {plain('instrument', 'Market', data.instrument)}
+            {plain('contracts', run ? 'Contracts a trade' : 'Contracts', told.contracts === null ? null : String(told.contracts))}
+            {plain('instrument', 'Market', told.instrument)}
           </div>
           {question ? <SizeQuestion entryId={entry.id} choices={question} /> : null}
 
@@ -212,7 +214,7 @@ export function Numbers({ entry }: { entry: Entry }) {
       {accounts || legsOpen ? (
         <div className="trade-accounts" data-row="accounts">
           <button ref={legsToggle} type="button" className={`trade-accounts-line${legsOpen ? ' is-open' : ''}`} aria-expanded={legsOpen} aria-label={`Accounts${accounts ? `: ${accounts}` : ''}`} data-testid="fact-legs-toggle" onClick={() => setLegsOpen((on) => !on)}>
-            <AccountDots dots={legDots(data, config)} />
+            <AccountDots dots={legDots(told, config)} />
             <span className="trade-accounts-text" data-testid="trade-accounts">
               {accounts ? <Phrases text={accounts} /> : 'Accounts'}
             </span>
