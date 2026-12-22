@@ -288,6 +288,29 @@ describe('the Funded calendar, kept beside the entries', () => {
     expect(lib.db.restoreFundedEntries()).toBe(0)
     lib.close()
   })
+
+  it('a trade in both calendars: its Funded accounts are listed for as long as they are, and it is no Funded entry', () => {
+    const parts = (lib: Library): Record<string, string[]> | undefined => lib.db.getSetting<{ legs: Record<string, string[]> }>('fundedParts')?.legs
+    const funded = (id: string): Leg => ({ ...leg(id, `acct-${id}`), book: 'funded' })
+    const lib = ticking()
+    lib.createEntry({ id: entryId(1), data: entry({ rawText: 'an eval trade', legs: [leg('l1', 'acct-1')] }) })
+    expect(parts(lib)).toBeUndefined()
+    lib.createEntry({ id: entryId(2), data: entry({ rawText: 'on both', legs: [leg('l1', 'acct-1'), funded('l2')] }) })
+    lib.createEntry({ id: entryId(3), data: entry({ rawText: 'on both too', legs: [leg('l1', 'acct-1'), funded('l2'), funded('l3')] }) })
+    expect(parts(lib)).toEqual({ [entryId(2)]: ['l2'], [entryId(3)]: ['l2', 'l3'] })
+    expect(listed(lib)).toBeUndefined()
+    expect(lib.db.getEntry(entryId(2))!.data.legs.map((one) => one.book)).toEqual([undefined, 'funded'])
+    // One account off, then all of it Funded, then all of it Eval.
+    const save = (id: string, revision: number, patch: Partial<EntryData>): void => void expect(lib.saveEntry({ id, expectedRevision: revision, data: entry({ rawText: 'changed', ...patch }) })).toMatchObject({ status: 'ok' })
+    save(entryId(3), 1, { legs: [leg('l1', 'acct-1'), funded('l3')] })
+    expect(parts(lib)).toEqual({ [entryId(2)]: ['l2'], [entryId(3)]: ['l3'] })
+    save(entryId(3), 2, { legs: [leg('l1', 'acct-1'), leg('l3', 'acct-l3')], book: 'funded' })
+    expect([parts(lib), listed(lib)]).toEqual([{ [entryId(2)]: ['l2'] }, [entryId(3)]])
+    save(entryId(2), 1, { legs: [leg('l1', 'acct-1'), leg('l2', 'acct-l2')] })
+    expect([parts(lib), listed(lib)]).toEqual([{}, [entryId(3)]])
+    expect(lib.db.restoreFundedEntries()).toBe(0)
+    lib.close()
+  })
 })
 
 describe('a large journal', () => {
@@ -364,6 +387,9 @@ describe('trash covers notes and entries', () => {
     expect(entryTrashLabel(entry({ day: '2026-01-05', rawText: 'w'.repeat(200), book: 'funded' }))).toHaveLength(80)
     expect(entryTrashLabel(entry({ day: '2026-03-02', book: 'funded' }))).toBe('Funded · Mon Mar 2')
     expect(entryTrashLabel(entry({ kind: 'day', book: 'funded' }))).toBe('Funded · Thu Nov 19 · Notes on the day')
+    // One trade on accounts of both is one thing in the Trash.
+    expect(entryTrashLabel(entry({ rawText: 'the open', legs: [leg('l1', 'acct-1'), { ...leg('l2', 'acct-2'), book: 'funded' }] }))).toBe('Eval and Funded · Thu Nov 19 · the open')
+    expect(entryTrashLabel(entry({ rawText: 'the open', legs: [leg('l1', 'acct-1')] }))).toBe('Thu Nov 19 · the open')
   })
 
   it('restores an entry with everything it held', () => {

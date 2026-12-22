@@ -9,6 +9,7 @@ import { countImages, emptyDoc, IMAGE_NODE, isContentEmpty, noteLabel, truncate 
 import { isPageKey, type PageStore } from '@shared/pageStore'
 import { loadPreferences, mergePreferences, rememberSeeThrough } from '@shared/preferences'
 import { localDateKey, SESSION_LOG_FIELD, sessionLogTitle } from '@shared/sessionLog'
+import { calendarNames, calendarsOf } from '@shared/trades/book'
 import { DEFAULT_TIME_ZONE } from '@shared/trades/defaults'
 import { computerZone, isTimeZone } from '@shared/trades/time'
 import type { CreateEntryInput, Entry, EntryData, JournalConfig, JournalSnapshot, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
@@ -489,9 +490,10 @@ function dayLabel(day: string): string {
   return Number.isNaN(at.getTime()) ? day : `${WEEKDAYS[at.getUTCDay()]} ${MONTHS[at.getUTCMonth()]} ${at.getUTCDate()}`
 }
 
-/** How a trashed entry is named in the Trash panel: its day, then how its paragraph starts. One of the Funded calendar says so first. */
-export function entryTrashLabel(data: Pick<EntryData, 'day' | 'rawText' | 'shots'> & Partial<Pick<EntryData, 'kind' | 'dayNotes' | 'book'>>, max = 80): string {
-  const day = `${data.book === 'funded' ? 'Funded · ' : ''}${dayLabel(data.day)}`
+/** How a trashed entry is named in the Trash panel: its day, then how its paragraph starts. One of the Funded calendar, or of both, says so first. */
+export function entryTrashLabel(data: Pick<EntryData, 'day' | 'rawText' | 'shots'> & Partial<Pick<EntryData, 'kind' | 'dayNotes' | 'book' | 'legs'>>, max = 80): string {
+  const books = calendarsOf({ legs: data.legs ?? [], ...(data.book ? { book: data.book } : {}) })
+  const day = `${books.includes('funded') ? `${calendarNames(books)} · ` : ''}${dayLabel(data.day)}`
   // A day's own record: its words about the day, else its plan, else what it is.
   const words = data.kind === 'day' && data.rawText.trim() === '' ? (data.dayNotes?.morning ?? '') : data.rawText
   const firstLine = words.split('\n').find((line) => line.trim().length > 0)

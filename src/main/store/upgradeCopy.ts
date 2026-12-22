@@ -6,7 +6,7 @@
  *                             every setting row (preferences, with the words he added to the
  *                             dictionary; window, session, journal, journalHome, journalWords,
  *                             orphanedAttachments, dailyBanner, saidMarks, saidTypedNotice,
- *                             fundedEntries). Schema 2 since 0.2.0:
+ *                             fundedEntries, fundedParts). Schema 2 since 0.2.0:
  *                             0.6.x, Q 0.8.1 and 0.9.0 all write schema 2, so the database's own copy
  *                             before a migration (db.ts) does not run for this upgrade.
  *   library\attachments\      his screenshots. Written once and never changed in place.

@@ -10,8 +10,10 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { BackupReader, exportBackup, importBackup } from '../../src/main/store/backup'
 import { Library } from '../../src/main/store/library'
+import { calendarsOf } from '@shared/trades/book'
 import { inNoFigure, isSaidOnly } from '@shared/trades/math'
 import { sanitizeEntryData } from '@shared/trades/sanitize'
+import type { Entry } from '@shared/trades/types'
 import { cloudKeptLine, copyTitle, forgottenWordsLine, restoreWarning, startNotice, typedSaidLine, type UpgradeCopyItem } from '@shared/upgrade'
 import {
   backupDirOf,
@@ -1097,6 +1099,110 @@ describe('trades in the Funded calendar keep it through a run of an older versio
     expect(library.db.restoreFundedEntries()).toBe(0)
     expect('book' in library.db.getEntry(ID)!.data).toBe(false)
     library.close()
+  })
+
+  describe('a trade with accounts in both calendars', () => {
+    const part = (id: string, book?: 'funded') => ({ id, accountId: `acct-${id}`, unnamed: null, contracts: 1, instrument: null, status: 'taken' as const, netCents: 5000, netFrom: 'file' as const, feesCents: null, ...(book ? { book } : {}) })
+    const both = (library: Library): void => {
+      library.openJournal('America/Chicago')
+      library.createEntry({ id: ID, data: fundedData({ book: undefined, legs: [part('l1'), part('l2'), part('l3', 'funded')] }) })
+    }
+    /** What an older version's save leaves of it: every mark it does not know dropped, and what he changed there. */
+    const savedWith = (change: (legs: Array<{ id: string; book?: 'funded' }>) => Array<{ id: string }>) => (library: Library): void => {
+      const entry = library.db.getEntry(ID)!
+      const raw = new DatabaseSync(join(library.dataDir, 'notes.db'))
+      const legs = change(entry.data.legs).map((leg) => ({ ...leg, book: undefined }))
+      raw.prepare('UPDATE trades SET data_json = ?, updated_at = ?, revision = revision + 1 WHERE id = ?').run(JSON.stringify({ ...entry.data, book: undefined, rawText: `${entry.data.rawText} Edited there.`, legs }), T0 + 2 * DAY, ID)
+      raw.close()
+    }
+    const parts = (library: Library): unknown => library.db.getSetting<{ legs: unknown }>('fundedParts')?.legs
+    const start = (edit: (legs: Array<{ id: string }>) => Array<{ id: string }>): { library: Library; stripped: Entry } => {
+      const profile = tempDir()
+      seedProfile(profile, '0.8.1')
+      const made = new Library(join(profile, 'library'))
+      both(made)
+      expect(calendarsOf(made.db.getEntry(ID)!.data)).toEqual(['eval', 'funded'])
+      expect(parts(made)).toEqual({ [ID]: ['l3'] })
+      made.close()
+      runOlderVersion(profile, savedWith(edit), T0 + 2 * DAY)
+      const stripped = entryOf(profile)
+      expect(calendarsOf(stripped.data)).toEqual(['eval'])
+      return { library: new Library(join(profile, 'library')), stripped }
+    }
+
+    it('its Funded account is in Funded again at the next start, once, and nothing else of it changed', () => {
+      const { library, stripped } = start((legs) => legs)
+      expect(library.db.restoreFundedEntries()).toBe(1)
+      const back = library.db.getEntry(ID)!
+      expect(back.data.legs.map((leg) => [leg.id, leg.book])).toEqual([['l1', undefined], ['l2', undefined], ['l3', 'funded']])
+      expect([back.data.rawText, back.revision, back.updatedAt]).toEqual(['Made-up: went long MES at the retest. Edited there.', stripped.revision + 1, stripped.updatedAt])
+      expect({ ...back.data, legs: back.data.legs.map(({ book: _mark, ...leg }) => leg) }).toEqual(stripped.data)
+      expect(library.db.restoreFundedEntries()).toBe(0)
+      expect(listed(library)).toBeUndefined()
+      library.close()
+    })
+
+    it('an account he took off there stays off: the Funded one alone is a Funded trade, and with that one gone it is Eval’s', () => {
+      const alone = start((legs) => legs.filter((leg) => leg.id === 'l3')).library
+      expect(alone.db.restoreFundedEntries()).toBe(1)
+      expect(alone.db.getEntry(ID)!.data).toMatchObject({ book: 'funded', legs: [{ id: 'l3' }] })
+      expect([listed(alone), parts(alone), alone.db.restoreFundedEntries()]).toEqual([[ID], {}, 0])
+      alone.close()
+      const without = start((legs) => legs.filter((leg) => leg.id !== 'l3')).library
+      expect(without.db.restoreFundedEntries()).toBe(0)
+      expect(calendarsOf(without.db.getEntry(ID)!.data)).toEqual(['eval'])
+      expect(parts(without)).toEqual({})
+      without.close()
+    })
+
+    it('moved whole to Funded there, it is a Funded trade, and it stays whole when he moves it to Eval here', () => {
+      const profile = tempDir()
+      seedProfile(profile, '0.8.1')
+      const made = new Library(join(profile, 'library'))
+      both(made)
+      made.close()
+      // A build of 0.9.0 that has the calendars, and no parts: "Move to Funded" there takes every account.
+      runOlderVersion(profile, (library) => {
+        const entry = library.db.getEntry(ID)!
+        const raw = new DatabaseSync(join(library.dataDir, 'notes.db'))
+        raw.prepare('UPDATE trades SET data_json = ?, revision = revision + 1 WHERE id = ?').run(JSON.stringify({ ...entry.data, legs: entry.data.legs.map((leg) => ({ ...leg, book: undefined })), book: 'funded' }), ID)
+        raw.prepare('INSERT INTO settings (key, value_json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json').run('fundedEntries', JSON.stringify({ version: 1, ids: [ID] }))
+        raw.close()
+      }, T0 + 2 * DAY)
+      const library = new Library(join(profile, 'library'))
+      expect(library.db.restoreFundedEntries()).toBe(0)
+      expect([calendarsOf(library.db.getEntry(ID)!.data), listed(library), parts(library)]).toEqual([['funded'], [ID], {}])
+      const { book: _funded, ...data } = library.db.getEntry(ID)!.data
+      expect(library.saveEntry({ id: ID, expectedRevision: library.db.getEntry(ID)!.revision, data })).toMatchObject({ status: 'ok' })
+      expect([library.db.restoreFundedEntries(), calendarsOf(library.db.getEntry(ID)!.data), listed(library)]).toEqual([0, ['eval'], []])
+      library.close()
+    })
+
+    it('what this version moved itself is not put back, one gone for good leaves the row, and a row damaged by hand is left as it is', () => {
+      const profile = tempDir()
+      seedProfile(profile, '0.6.1')
+      let clock = T0
+      const library = new Library(join(profile, 'library'), { now: () => (clock += 1000) })
+      both(library)
+      const entry = library.db.getEntry(ID)!
+      expect(library.saveEntry({ id: ID, expectedRevision: entry.revision, data: { ...entry.data, legs: entry.data.legs.map(({ book: _mark, ...leg }) => leg) } })).toMatchObject({ status: 'ok' })
+      expect([library.db.restoreFundedEntries(), calendarsOf(library.db.getEntry(ID)!.data)]).toEqual([0, ['eval']])
+      library.db.insertImportedEntry({ ...entry, id: 'entry-broken-00043' })
+      library.db.insertImportedEntry({ ...entry, id: 'entry-purged-00044', deletedAt: T0 })
+      expect(parts(library)).toEqual({ 'entry-broken-00043': ['l3'], 'entry-purged-00044': ['l3'] })
+      library.db.purgeEntries(['entry-purged-00044'])
+      library.close()
+      const raw = new DatabaseSync(join(profile, 'library', 'notes.db'))
+      raw.prepare('UPDATE trades SET data_json = ? WHERE id = ?').run('{ damaged by hand', 'entry-broken-00043')
+      raw.close()
+      const again = new Library(join(profile, 'library'))
+      expect(again.db.restoreFundedEntries()).toBe(0)
+      expect(parts(again)).toEqual({ 'entry-broken-00043': ['l3'] })
+      again.close()
+      const check = new DatabaseSync(join(profile, 'library', 'notes.db'), { readOnly: true })
+      expect(check.prepare('SELECT data_json FROM trades WHERE id = ?').get('entry-broken-00043')).toEqual({ data_json: '{ damaged by hand' })
+      check.close()
+    })
   })
 
   it('an entry a backup brings in Funded is listed too, and a row damaged by hand is left exactly as it is', () => {

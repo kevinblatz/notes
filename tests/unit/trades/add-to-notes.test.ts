@@ -4,9 +4,10 @@
  */
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { entriesIn } from '@shared/trades/book'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { sanitizeEntryData } from '@shared/trades/sanitize'
-import type { Account, Entry, EntryData, JournalConfig, Leg } from '@shared/trades/types'
+import type { Account, Book, Entry, EntryData, JournalConfig, Leg } from '@shared/trades/types'
 import type { ImportResult } from '@shared/types'
 import { BackupReader, exportBackup, importBackup } from '../../../src/main/store/backup'
 import { Library } from '../../../src/main/store/library'
@@ -175,6 +176,58 @@ describe('a day page', () => {
     other.createEntry({ id: id(2), data: page({ rawText: 'funded page', book: 'funded' }) })
     await add(lib, await backup(other))
     expect(pages(lib).map((entry) => [entry.data.book ?? 'eval', entry.data.rawText])).toEqual([['eval', 'eval page'], ['funded', 'funded page']])
+  })
+})
+
+describe('a trade with accounts in both calendars', () => {
+  const funded = (netCents: number, legId = 'l2'): Leg => ({ ...leg(netCents, 'acct-pa', legId), book: 'funded' })
+  const mark = (n: number, accounts: string[]): Partial<EntryData> => ({ imported: { ...fromFile(n, 0).imported!, trades: accounts.map((account) => ({ account, key: account === 'SAMPLE-1' ? `k${n}` : `f${n}` })) } })
+  /** On the evaluation and the funded account; or as it was before: the evaluation alone, and the funded account's own entry. */
+  const both = (n: number, over: Partial<EntryData> = {}): EntryData => fromFile(n, 0, { legs: [leg(10000), funded(4000)], ...mark(n, ['SAMPLE-1', 'PA-SAMPLE-4']), ...over })
+  const evalOnly = (n: number): EntryData => fromFile(n, 10000)
+  const fundedOnly = (n: number): EntryData => fromFile(n, 0, { legs: [leg(4000, 'acct-pa')], book: 'funded', ...mark(n, ['PA-SAMPLE-4']) })
+  const money = (lib: Library): Record<Book, [number, number]> => {
+    const of = (book: Book): [number, number] => {
+      const own = entriesIn(trades(lib), book)
+      return [own.length, own.reduce((sum, entry) => sum + entry.data.legs.reduce((all, item) => all + (item.netCents ?? 0), 0), 0)]
+    }
+    return { eval: of('eval'), funded: of('funded') }
+  }
+
+  it('a backup of before its funded account came in, and one of when each calendar had an entry of its own: nothing twice, nothing gone', async () => {
+    const [before, apart, lib] = [open(), open(), open()]
+    for (let n = 1; n <= 3; n++) {
+      before.createEntry({ id: id(n), data: evalOnly(n) })
+      apart.createEntry({ id: id(n), data: evalOnly(n) })
+      apart.createEntry({ id: id(`5${n}`), data: fundedOnly(n) })
+    }
+    for (let n = 1; n <= 3; n++) lib.createEntry({ id: id(n), data: both(n) })
+    const whole = { eval: [3, 30000], funded: [3, 12000] }
+    expect(money(lib)).toEqual(whole)
+    for (const file of [await backup(before), await backup(apart), await backup(lib)]) {
+      for (let time = 0; time < 2; time++) {
+        expect(await add(lib, file)).toMatchObject({ entriesAdded: 0, entriesCopied: 0 })
+        expect([money(lib), trashed(lib)]).toEqual([whole, []])
+      }
+    }
+    // The other way: the journal that has each calendar's own entry, given the backup with the one trade.
+    const file = await backup(lib)
+    await add(apart, file)
+    expect([trades(apart).length, money(apart)]).toEqual([6, whole])
+    // And one that knows the evaluation's part only gains the funded account's, in Funded.
+    await add(before, file)
+    expect([trades(before).length, money(before)]).toEqual([3, whole])
+    expect(before.db.restoreFundedEntries()).toBe(0)
+  })
+
+  it('one he typed on the other computer in either calendar is that trade when that calendar’s money is the same', async () => {
+    const lib = open()
+    lib.createEntry({ id: id(1), data: both(1) })
+    const other = open()
+    other.createEntry({ id: id(91), data: typed(1, 4000, { book: 'funded', rawText: '' }) })
+    other.createEntry({ id: id(92), data: typed(1, 14000, { rawText: 'another one' }) })
+    expect(await add(lib, await backup(other))).toMatchObject({ entriesAdded: 1, entriesSkipped: 1 })
+    expect(trades(lib).map((entry) => entry.data.rawText)).toEqual(['', 'another one'])
   })
 })
 

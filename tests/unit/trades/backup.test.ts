@@ -3,6 +3,7 @@ import { createWriteStream, existsSync, readdirSync, readFileSync } from 'node:f
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import yazl from 'yazl'
+import { calendarsOf } from '@shared/trades/book'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { sanitizeEntryData } from '@shared/trades/sanitize'
 import type { Account, EntryData, JournalConfig, Leg, ListItem, Shot } from '@shared/trades/types'
@@ -358,7 +359,9 @@ describe('backup format version 2', () => {
 })
 
 describe('Eval | Funded in a backup (DAY.md 5.1)', () => {
-  /** Two Eval trades, a Funded trade, and an Eval and a Funded page of one date, with the switch on Funded. */
+  const leg = (id: string, accountId: string): Leg => ({ id, accountId, unnamed: null, contracts: 1, instrument: null, status: 'taken', netCents: 5000, netFrom: 'typed', feesCents: null })
+
+  /** Two Eval trades, a Funded trade, a trade with an account in each, and an Eval and a Funded page of one date, with the switch on Funded. */
   function bothCalendars(dir = tempDir()): Library {
     const lib = new Library(dir)
     lib.saveJournalConfig({ ...SOURCE_CONFIG, ui: { ...SOURCE_CONFIG.ui, book: 'funded' } })
@@ -367,6 +370,7 @@ describe('Eval | Funded in a backup (DAY.md 5.1)', () => {
     lib.createEntry({ id: entryId(3), data: entry({ rawText: 'funded trade', instrument: 'MES', direction: 'long', book: 'funded' }) })
     lib.createEntry({ id: entryId(4), data: entry({ kind: 'day', dayNotes: { morning: 'Eval plan: wait for the sweep.', writeUps: [] } }) })
     lib.createEntry({ id: entryId(5), data: entry({ kind: 'day', dayNotes: { morning: 'Funded plan: one trade, small.', writeUps: [] }, book: 'funded' }) })
+    lib.createEntry({ id: entryId(6), data: entry({ rawText: 'on both', instrument: 'MES', direction: 'long', legs: [leg('l1', 'acct-1'), { ...leg('l2', 'acct-2'), book: 'funded' }] }) })
     return lib
   }
 
@@ -382,8 +386,11 @@ describe('Eval | Funded in a backup (DAY.md 5.1)', () => {
     target.createEntry({ id: entryId(60), data: entry({ rawText: 'will be replaced' }) })
     const result = await importBackup(target, reader, 'replace', APP)
     reader.close()
-    expect(result).toMatchObject({ ok: true, entriesAdded: 5, entriesCopied: 0 })
+    expect(result).toMatchObject({ ok: true, entriesAdded: 6, entriesCopied: 0 })
     expect(stored(target)).toEqual(stored(source))
+    // The trade on both is one entry in both calendars, its Funded account noted beside the entries like the Funded ids.
+    expect(calendarsOf(target.db.getEntry(entryId(6))!.data)).toEqual(['eval', 'funded'])
+    expect(target.db.getSetting<{ legs: unknown }>('fundedParts')?.legs).toEqual({ [entryId(6)]: ['l2'] })
     expect(target.getJournalConfig().ui.book).toBe('funded')
     expect(target.getJournalConfig()).toEqual(source.getJournalConfig())
     // Two day records on that date, only the Funded one with the key.

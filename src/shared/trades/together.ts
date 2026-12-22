@@ -14,7 +14,7 @@
  * typed is known by its id, and by its minute, market, side and money when he logged it on two
  * computers.
  */
-import { bookOf } from './book'
+import { bookOf, calendarsOf, seenIn, standsIn } from './book'
 import { mergeDayData } from './dayTogether'
 import { platformName } from './import/entry'
 import { equal, hasHisOwn, holding, orderKeys, withNumbersOf } from './import/once'
@@ -62,9 +62,14 @@ const netOf = (data: EntryData): number | null => {
 function typedTwice(a: EntryData, b: EntryData): boolean {
   if (a.draft || b.draft || a.kind === 'day') return false
   if (equal(a, b)) return true
-  if (a.kind !== 'trade' || b.kind !== 'trade' || (a.imported && b.imported) || a.missed !== b.missed || a.day !== b.day || bookOf(a) !== bookOf(b)) return false
+  if (a.kind !== 'trade' || b.kind !== 'trade' || (a.imported && b.imported) || a.missed !== b.missed || a.day !== b.day) return false
   if (a.entryMin === null || a.instrument === null || a.direction === null) return false
   if (a.entryMin !== b.entryMin || a.instrument !== b.instrument || a.direction !== b.direction) return false
+  // In a calendar both stand in, as that one sees them.
+  return calendarsOf(a).some((book) => standsIn(b, book) && sameNumbers(seenIn(a, book), seenIn(b, book)))
+}
+
+function sameNumbers(a: EntryData, b: EntryData): boolean {
   const net = netOf(a)
   return (net !== null && net === netOf(b)) || (a.entryPrice !== null && a.exitPrice !== null && a.entryPrice === b.entryPrice && a.exitPrice === b.exitPrice && a.contracts === b.contracts)
 }

@@ -228,8 +228,8 @@ async function main(): Promise<void> {
   } catch {
     // Tried again at the next start: the marks are kept beside the trades until then.
   }
-  // Trades and day pages of the Funded calendar that an older version saved without it go back to
-  // Funded before the window loads (store/db.ts restoreFundedEntries).
+  // Trades, day pages and single accounts' parts of the Funded calendar that an older version saved
+  // without it go back to Funded before the window loads (store/db.ts restoreFundedEntries).
   try {
     lib.db.restoreFundedEntries()
   } catch {
