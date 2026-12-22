@@ -449,7 +449,8 @@ export type SnapshotEvent =
 
 export interface SessionLogResult {
   note: Note
-  layout: BoardLayout
+  /** The board with the log that was made now; null when there was one, and the board is as it was. */
+  layout: BoardLayout | null
   created: boolean
 }
 

@@ -128,7 +128,7 @@ export class Library {
     const key = dayOfWriting(at)
     return this.db.transaction(() => {
       const existing = this.db.findLiveByExtra(SESSION_LOG_FIELD, key)
-      if (existing) return { note: existing, layout: this.db.getLayout(), created: false }
+      if (existing) return { note: existing, layout: null, created: false }
       const created = this.db.createNote(
         { id: randomUUID(), title: sessionLogTitle(new Date(`${key}T12:00:00`).getTime(), locale), content: emptyDoc(), tags: [], placement: { kind: 'row', index: 0 } },
         { [SESSION_LOG_FIELD]: key }
@@ -175,13 +175,12 @@ export class Library {
   }
 
   trashNote(id: string): LayoutResult {
-    this.db.trashNote(id)
-    return this.layoutState()
+    return { layout: this.db.trashNote(id) ?? this.db.getLayout(), pins: this.db.getPins(), trashCount: this.db.countTrash() }
   }
 
   restoreNote(id: string): RestoreResult | null {
-    const note = this.db.restoreNote(id)
-    return note ? { note, ...this.layoutState() } : null
+    const back = this.db.restoreNote(id)
+    return back && { ...back, pins: this.db.getPins(), trashCount: this.db.countTrash() }
   }
 
   /** Everything in Trash, notes and journal entries together, the most recently trashed first. */

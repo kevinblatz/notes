@@ -14,13 +14,12 @@ import { getState, setState } from './store'
 
 /** Fetch (or create) the log for the day of `at`, and bring the board up to date with it. */
 export async function ensureSessionLog(at: number): Promise<Note> {
-  const result = await api.ensureSessionLog(at)
-  const { note } = result
-  if (result.created) captureBoardPositions()
+  const { note, layout } = await api.ensureSessionLog(at)
+  if (layout) captureBoardPositions()
   setState((s) => {
     const known = s.notes[note.id]
     const newer = known && known.revision > note.revision ? known : note
-    return { notes: { ...s.notes, [note.id]: newer }, layout: result.created ? result.layout : s.layout }
+    return { notes: { ...s.notes, [note.id]: newer }, layout: layout ?? s.layout }
   })
   return note
 }

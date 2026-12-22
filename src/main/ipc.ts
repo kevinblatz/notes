@@ -5,6 +5,7 @@
 import { copyFile, readFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { app, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
 import { isValidAccelerator } from '@shared/accelerator'
@@ -287,7 +288,8 @@ export function registerIpc(context: IpcContext): void {
   })
   handle(IPC.saveLayout, (payload) => {
     assertWritable()
-    return library.saveLayout(payload)
+    const stored = library.saveLayout(payload)
+    return isDeepStrictEqual(stored, payload) ? null : stored
   })
   handle(IPC.pageStore, () => library.getPageStore(false))
   handle(IPC.loadDays, (kind) => library.getDays(z.enum(DAY_KINDS).parse(kind)))

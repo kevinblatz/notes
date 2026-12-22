@@ -57,7 +57,8 @@ export interface TnApi {
   listTrash(): Promise<TrashEntry[]>
   /** Delete from Trash for good. The ids may name notes, journal entries or both. */
   purge(ids: string[] | 'all'): Promise<LayoutResult>
-  saveLayout(layout: BoardLayout): Promise<BoardLayout>
+  /** Null: stored just so. Else the board as it had to be put right, so that every note is on it. */
+  saveLayout(layout: BoardLayout): Promise<BoardLayout | null>
   setPins(ids: string[]): Promise<string[]>
   /** Keep what a box holds that has no note or trade of its own yet; null forgets it. */
   saveDraft(key: string, text: string | null): Promise<void>

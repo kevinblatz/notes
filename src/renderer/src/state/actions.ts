@@ -503,7 +503,7 @@ function persistLayout(layout: BoardLayout): void {
     try {
       const stored = await api.saveLayout(layout)
       // The main process may have repaired the layout; adopt its version if ours is still current.
-      if (layoutsEqual(getState().layout, layout) && !layoutsEqual(stored, layout)) setState({ layout: stored })
+      if (stored && layoutsEqual(getState().layout, layout)) setState({ layout: stored })
     } catch (error) {
       reportError('The new arrangement could not be saved.', error)
     }

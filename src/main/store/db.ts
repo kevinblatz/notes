@@ -41,7 +41,14 @@ import type {
   SaveNoteResult,
   TrashOrigin
 } from '@shared/types'
+import { placesToWrite } from './boardRows'
 import { CandleRows } from './candles'
+
+/** The board as it is stored, its rows in order. */
+interface StoredBoard {
+  rows: Array<{ id: string; position: number }>
+  slots: Array<{ note_id: string; row_id: string; slot: number }>
+}
 
 /** Bump when the schema changes and append a migration to MIGRATIONS. */
 export const SCHEMA_VERSION = 2
@@ -507,7 +514,10 @@ export class NotesDb {
          VALUES (?, 'note', ?, ?, ?, ?, ?, ?, ?, 1, ?)`
       ).run(input.id, title, JSON.stringify(content), extractPlainText(content), extractCaptions(content), JSON.stringify(tags), now, now, JSON.stringify(stored))
       this.linkAttachments(input.id, content)
-      const layout = this.writeLayout(insertNote(this.getLayout([input.id]), input.id, input.placement, newRowId))
+      const live = this.liveIds()
+      const board = this.readBoard()
+      const before = normalizeLayout(this.layoutOf(board), live.filter((id) => id !== input.id), newRowId)
+      const layout = this.writeBoard(board, insertNote(before, input.id, input.placement, newRowId), live)
       return { note: stripInternal(this.getNote(input.id)!), layout }
     })
   }
@@ -574,34 +584,36 @@ export class NotesDb {
       if (!note) return true
       if (!isContentEmpty(note.title, note.content)) return false
       this.stmt('DELETE FROM notes WHERE id = ?').run(id)
-      this.writeLayout(removeNote(this.getLayout(), id))
+      this.saveLayout(this.getLayout())
       return true
     })
   }
 
-  /** Move a note to Trash, remembering its board position. */
-  trashNote(id: string): boolean {
+  /** Move a note to Trash, remembering its board position. The board without it; null when it is not on the board. */
+  trashNote(id: string): BoardLayout | null {
     return this.transaction(() => {
       const note = this.getNote(id)
-      if (!note || note.deletedAt !== null) return false
-      const layout = this.getLayout()
-      const origin = trashOriginOf(layout, id)
+      if (!note || note.deletedAt !== null) return null
+      const live = this.liveIds()
+      const board = this.readBoard()
+      const before = normalizeLayout(this.layoutOf(board), live, newRowId)
+      const origin = trashOriginOf(before, id)
       this.stmt('UPDATE notes SET deleted_at = ?, trash_origin_json = ? WHERE id = ?').run(this.now(), origin ? JSON.stringify(origin) : null, id)
-      this.writeLayout(removeNote(layout, id))
-      return true
+      return this.writeBoard(board, removeNote(before, id), live.filter((liveId) => liveId !== id))
     })
   }
 
-  /** Bring a note back from Trash to (as near as possible) its old board position. */
-  restoreNote(id: string): Note | null {
+  /** Bring a note back from Trash to (as near as possible) its old board position. The note, and the board with it. */
+  restoreNote(id: string): CreateNoteResult | null {
     return this.transaction(() => {
       const note = this.getNote(id)
       if (!note || note.deletedAt === null) return null
       this.stmt('UPDATE notes SET deleted_at = NULL, trash_origin_json = NULL WHERE id = ?').run(id)
-      const liveBefore = this.liveIds().filter((liveId) => liveId !== id)
-      const current = normalizeLayout(this.readLayoutRows(), liveBefore, newRowId)
-      this.writeLayout(restoreAt(current, id, note.trashOrigin, newRowId))
-      return stripInternal(this.getNote(id)!)
+      const live = this.liveIds()
+      const board = this.readBoard()
+      const before = normalizeLayout(this.layoutOf(board), live.filter((liveId) => liveId !== id), newRowId)
+      const layout = this.writeBoard(board, restoreAt(before, id, note.trashOrigin, newRowId), live)
+      return { note: stripInternal(this.getNote(id)!), layout }
     })
   }
 
@@ -1145,9 +1157,14 @@ export class NotesDb {
 
   // ---------------------------------------------------------------- layout
 
-  private readLayoutRows(): BoardLayout {
-    const rows = this.stmt('SELECT id FROM board_rows ORDER BY position').all() as Array<{ id: string }>
-    const slots = this.stmt('SELECT note_id, row_id FROM board_slots ORDER BY slot').all() as Array<{ note_id: string; row_id: string }>
+  private readBoard(): StoredBoard {
+    return {
+      rows: this.stmt('SELECT id, position FROM board_rows ORDER BY position').all() as StoredBoard['rows'],
+      slots: this.stmt('SELECT note_id, row_id, slot FROM board_slots ORDER BY slot').all() as StoredBoard['slots']
+    }
+  }
+
+  private layoutOf({ rows, slots }: StoredBoard): BoardLayout {
     const byRow = new Map<string, string[]>()
     for (const slot of slots) {
       const list = byRow.get(slot.row_id)
@@ -1164,29 +1181,47 @@ export class NotesDb {
   getLayout(exclude: string[] = []): BoardLayout {
     const skip = new Set(exclude)
     return normalizeLayout(
-      this.readLayoutRows(),
+      this.layoutOf(this.readBoard()),
       this.liveIds().filter((id) => !skip.has(id)),
       newRowId
     )
   }
 
-  private writeLayout(layout: BoardLayout): BoardLayout {
-    const normalized = normalizeLayout(layout, this.liveIds(), newRowId)
-    this.transaction(() => {
-      this.db.exec('DELETE FROM board_slots; DELETE FROM board_rows;')
-      const insertRow = this.stmt('INSERT INTO board_rows (id, position) VALUES (?, ?)')
-      const insertSlot = this.stmt('INSERT INTO board_slots (note_id, row_id, slot) VALUES (?, ?, ?)')
-      normalized.rows.forEach((row, position) => {
-        insertRow.run(row.id, position)
-        row.notes.forEach((noteId, slot) => insertSlot.run(noteId, row.id, slot))
-      })
-    })
-    return normalized
+  /** Persist a layout sent by the window. */
+  saveLayout(layout: unknown): BoardLayout {
+    return this.transaction(() => this.writeBoard(this.readBoard(), layout, this.liveIds()))
   }
 
-  /** Persist a layout sent by the window. It is normalised first, so no live note can be dropped. */
-  saveLayout(layout: unknown): BoardLayout {
-    return this.writeLayout(normalizeLayout(layout, this.liveIds(), newRowId))
+  /**
+   * Make `layout` the stored board. It is normalised against the live notes first, so no live note
+   * can be dropped by it. Then what differs from the board as it is stored is written, and nothing
+   * else (boardRows.ts).
+   */
+  private writeBoard(stored: StoredBoard, layout: unknown, live: string[]): BoardLayout {
+    const board = normalizeLayout(layout, live, newRowId)
+    const places = new Map(stored.rows.map((row) => [row.id, row.position]))
+    const slots = new Map(stored.slots.map((slot) => [slot.note_id, slot]))
+    const gone = new Set(places.keys())
+    for (const row of board.rows) gone.delete(row.id)
+    // Another board altogether (a backup put back): letting its rows go one by one would take far longer.
+    if (gone.size > 100) {
+      this.db.exec('DELETE FROM board_slots; DELETE FROM board_rows;')
+      for (const known of [gone, places, slots]) known.clear()
+    }
+    const putRow = this.stmt('INSERT INTO board_rows (id, position) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET position = excluded.position')
+    for (const [id, position] of placesToWrite(board.rows.map((row) => row.id), places)) putRow.run(id, position)
+    const putSlot = this.stmt('INSERT INTO board_slots (note_id, row_id, slot) VALUES (?, ?, ?) ON CONFLICT (note_id) DO UPDATE SET row_id = excluded.row_id, slot = excluded.slot')
+    for (const row of board.rows) {
+      row.notes.forEach((noteId, slot) => {
+        const known = slots.get(noteId)
+        if (known?.row_id !== row.id || known.slot !== slot) putSlot.run(noteId, row.id, slot)
+        slots.delete(noteId)
+      })
+    }
+    // What is on the board no more. The rows last: a row takes along what still lies in it.
+    for (const noteId of slots.keys()) this.stmt('DELETE FROM board_slots WHERE note_id = ?').run(noteId)
+    for (const id of gone) this.stmt('DELETE FROM board_rows WHERE id = ?').run(id)
+    return board
   }
 
   // ---------------------------------------------------------------- pins
