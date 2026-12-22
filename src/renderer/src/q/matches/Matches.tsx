@@ -500,8 +500,7 @@ export default function Matches({
                 {journal.rows.length} {journal.rows.length === 1 ? 'result' : 'results'} in Trades
               </h3>
               <p>
-                In Trades, set the picture role to <strong>Before</strong> only if it shows the setup before entry. Linked
-                pre-entry ideas can also supply charts. Add price history for candle comparisons.
+                Q goes by what you wrote before each entry, by itself. Add price history to compare candles too.
               </p>
               <button type="button" className="qm-link" onClick={() => void openJournal()}>
                 Open Trades
@@ -526,13 +525,14 @@ export default function Matches({
           </div>
         )}
         <p>
-          Only closed trades with known times qualify. Copied accounts count once. Q uses prior ideas, screenshots labeled Before
-          and the last 24 uninterrupted closed bars for the same symbol. It skips later review notes. When uploading older charts,
-          set their original time. A picture labeled Entry shows the fill and is excluded, even if it looks similar.
+          Only closed trades with known times qualify. Copied accounts count once. Q uses what you wrote before the entry, ideas
+          and pictures from before it, and the last 24 uninterrupted closed bars for the same symbol. It skips later review
+          notes. When uploading older charts, set their original time. A picture labeled Entry shows the fill and is
+          excluded, even if it looks similar.
         </p>
         <p>
           The local image index compares the visible price path and color distribution. Use similar zoom and clean screenshots. Q
-          relies on the Before label you set. It cannot verify what an image shows.
+          goes by a picture’s label and cannot verify what the image shows.
         </p>
         <p>
           Candle matching compares normalized movement, pullbacks, sweeps and three-candle gaps. Session levels start at 17:00

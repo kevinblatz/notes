@@ -103,7 +103,7 @@ export function SavedTrade({
           {summary.length > 0 && <p className="qm-soft">{summary.join(' · ')}</p>}
           {!pics.length && hasEvidence(setup) && ref.entry.data.shots.some((s) => s.role === 'entry') && (
             <p className="qm-soft">
-              Pictures labeled Entry show the fill itself. For image matching, mark only earlier pictures Before on the trade.
+              A picture labeled Entry shows the fill itself, so it is not compared.
             </p>
           )}
           {!!pics.length && (
@@ -129,11 +129,10 @@ export function SavedTrade({
           )}
           {!hasEvidence(setup) && (
             <div className="qm-empty">
-              <h3>Q needs a picture or candles from before the fill</h3>
+              <h3>Q has nothing from before this fill yet</h3>
               <p>
-                Open this trade to label a picture <strong>Before</strong> if it shows the setup before the fill. A picture
-                labeled <strong>Entry</strong> shows the fill itself and stays out of the comparison. A market read you wrote
-                that day in a note with the q switch on, before the entry, counts too.
+                What you write about the market before an entry, in a note with the q switch on, is enough: Q finds it by
+                itself. Candles count too. A picture labeled Entry shows the fill and is not compared.
               </p>
               <button type="button" className="qm-link" onClick={onData}>
                 Load price history instead
@@ -146,8 +145,7 @@ export function SavedTrade({
         <div className="qm-empty">
           <h3>{invalid ? 'This trade is unavailable or needs a valid trade time' : 'Your saved trades will appear here'}</h3>
           <p>
-            Log or import trades in Trades. Add pictures there once and mark any taken before the fill as Before. Q will compare
-            them automatically.
+            Log or import trades in Trades. Q compares them by itself.
           </p>
           <button type="button" className="qm-link" onClick={openTrades}>
             Open Trades

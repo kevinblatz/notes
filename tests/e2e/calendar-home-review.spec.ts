@@ -204,7 +204,7 @@ test('Similar setups: a trade whose only pre-entry context is a read in his note
     const lab = page.getByTestId('q-lab')
     await expect(lab.getByRole('heading', { name: 'Similar setups', exact: true })).toBeVisible()
     await expect(lab.getByRole('combobox', { name: 'Reference trade', exact: true })).toHaveValue(later!)
-    await expect(lab.getByText('Q needs a picture or candles from before the fill')).toHaveCount(0)
+    await expect(lab.getByText('Q has nothing from before this fill yet')).toHaveCount(0)
     await expect(lab.locator('.qm-soft').filter({ hasText: 'FVG' }).first()).toContainText('15m')
     // It runs by itself and finds the earlier trade with the same read.
     await expect(lab.locator('.qm-total b').first()).toHaveText('1')
