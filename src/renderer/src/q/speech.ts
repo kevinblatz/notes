@@ -98,12 +98,12 @@ export async function handleSpeech(raw: string, opened = false) {
         patch({ warning: 'Full browser window captured. Check the preview before sending.' })
         return
       }
-      const status = await getStatus()
+      const status = await getStatus(true)
       if (status.provider !== 'ollama') {
         patch({
           warning:
             status.provider === 'off'
-              ? 'A local vision model is needed to read this image. See Q settings → AI.'
+              ? 'I can’t read this picture without the local AI. See Q settings → AI.'
               : 'Check this preview before sending it to OpenAI.'
         })
         return

@@ -10,6 +10,9 @@ export async function invoke<T>(channel: string, input?: unknown): Promise<T> {
 export function exposeQAi(): void {
   const api: QAi = {
     status: () => invoke(Q_CHANNEL.status),
+    find: () => invoke(Q_CHANNEL.find),
+    local: (on) => invoke(Q_CHANNEL.local, on),
+    setUp: () => invoke(Q_CHANNEL.setUp),
     configure: (settings) => invoke(Q_CHANNEL.configure, settings),
     probe: () => invoke(Q_CHANNEL.probe),
     ask: (request) => invoke(Q_CHANNEL.ask, request),

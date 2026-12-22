@@ -20,6 +20,19 @@ export interface QStatus {
    */
   storedKey: boolean
 }
+/** The AI on this PC (Ollama), as Q settings shows it. */
+export interface QLocal {
+  /** His switch, on until he turns it off. On, Q finds the AI by itself when a question needs it; off, it never looks. */
+  on: boolean
+  /** The model Q uses; '' while there is none on this PC. */
+  model: string
+  /** That model can look at pictures. */
+  sees: boolean
+  /** There is none now, but he had one: its program is not running, most likely. */
+  stopped: boolean
+  /** The setup the installer brings is here to be opened. */
+  setup: boolean
+}
 export interface QAnnotation {
   /** Relative to the original image, with the origin at its upper left. */
   x: number
@@ -49,6 +62,12 @@ export interface QRecording {
 }
 export interface QAi {
   status(): Promise<QStatus>
+  /** The same, once Q has looked for an AI on this PC, if he left that on. */
+  find(): Promise<QStatus>
+  /** What Q settings shows of it, looked up now; `on`: his switch. */
+  local(on?: boolean): Promise<QLocal>
+  /** Opens the setup the installer brings. */
+  setUp(): Promise<void>
   configure(settings: QSettings): Promise<QStatus>
   probe(): Promise<string>
   ask(request: QRequest): Promise<QReply>
@@ -57,6 +76,9 @@ export interface QAi {
 export type QResult<T> = { ok: true; value: T } | { ok: false; message: string }
 export const Q_CHANNEL = {
   status: 'q:status',
+  find: 'q:find',
+  local: 'q:local',
+  setUp: 'q:set-up',
   configure: 'q:configure',
   probe: 'q:probe',
   ask: 'q:ask',

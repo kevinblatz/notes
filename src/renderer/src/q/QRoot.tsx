@@ -203,7 +203,7 @@ function Bubble({ line, nav, latest, last }: { line: Line; nav: Navigation; late
       <div className="q-by">
         {!you && <Mark size={17} />}
         <b>{line.who}</b>
-        <span>{line.source}</span>
+        <span title={line.engineModel || undefined}>{line.engine === 'ollama' && line.source === line.engineModel ? 'Local AI' : line.source}</span>
         {you && !!line.chartCount && (
           <span>
             {' '}
@@ -429,7 +429,7 @@ function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
       patch({ busy: '' })
     }
   }
-  const badge = status.provider === 'off' ? 'Local' : status.provider === 'ollama' ? 'Ollama' : 'OpenAI'
+  const badge = status.provider === 'openai' ? 'OpenAI' : 'Local'
   return (
     <div className="q-home">
       <div className="q-sub">
@@ -498,7 +498,7 @@ function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
                 onClick={() =>
                   askNow(
                     recent.length ? 'What stands out in my trading history?' : 'When am I most profitable by entry hour?',
-                    status.provider === 'off'
+                    status.provider !== 'openai'
                   )
                 }
               >

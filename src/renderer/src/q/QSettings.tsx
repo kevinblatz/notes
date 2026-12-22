@@ -436,9 +436,7 @@ export default function QSettings({ status, onChange, onBack }: Props) {
       </nav>
       {section === 'model' && (
         <>
-          <div className="qs-card">
-            <QProvider onChange={onChange} />
-          </div>
+          <QProvider onChange={onChange} />
           {/* Only under the developer setting: with no API key there is no cloud to share context with. */}
           {status.cloud && (
             <section className="qs-card">
@@ -446,7 +444,7 @@ export default function QSettings({ status, onChange, onBack }: Props) {
                 <ShieldCheck size={18} /> OpenAI context
               </h3>
               <p>
-                These choices apply to OpenAI questions. Q can use local context with built-in tools and Ollama. Your prompt, recent
+                These choices apply to OpenAI questions. Q can use local context with built-in tools and the local AI. Your prompt, recent
                 messages with this model, attached charts and any tape summary go to the engine you choose.
               </p>
               <Toggle

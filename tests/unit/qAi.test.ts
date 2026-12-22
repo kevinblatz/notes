@@ -1,5 +1,5 @@
 /** Offline IPC tests. No Electron window, real credential, local model or network needed. */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -332,6 +332,135 @@ describe('No API key: the developer setting off, as everyone has it', () => {
     call.mockResolvedValueOnce(Response.json({ message: { content: JSON.stringify(reply) } }))
     expect(await invoke('ask', ask)).toEqual({ ok: true, value: reply })
     for (const [url] of call.mock.calls) expect(String(url)).toMatch(/^http:\/\/127\.0\.0\.1:11434\//)
+  })
+})
+
+describe('the AI on this PC finds itself', () => {
+  const COMPLETE = ['completion']
+  const SEES = ['completion', 'vision']
+  /** What is installed: name to what it can do. `null`: nothing answers at all. */
+  let installed: Array<{ name: string; capabilities?: string[]; [more: string]: unknown }> | null
+  const asked = () => call.mock.calls.map(([url, init]) => String(url).replace('http://127.0.0.1:11434/api/', '') + (init?.body ? ' ' + String((JSON.parse(String(init.body)) as { model: string }).model) : ''))
+  const stored = () => (existsSync(config()) ? (JSON.parse(readFileSync(config(), 'utf8')) as unknown) : null)
+  const off = { provider: 'off', model: '', hasKey: false, canTranscribe: false, cloud: false, storedKey: false }
+  beforeEach(() => {
+    vi.stubEnv(Q_CLOUD_SETTING, '')
+    installed = null
+    call.mockImplementation(async (input, init) => {
+      if (!installed) throw new TypeError('fetch failed')
+      const path = String(input).split('/api/')[1]
+      if (path === 'tags') return Response.json({ models: installed.map(({ capabilities: _, ...model }) => model) })
+      const named = (JSON.parse(String(init?.body)) as { model: string }).model
+      const model = installed.find((each) => each.name === named)
+      if (!model) return new Response('', { status: 404 })
+      if (path === 'show') return Response.json({ capabilities: model.capabilities })
+      return Response.json({ message: { content: '{"text":"From ' + named + '","annotations":[]}' } })
+    })
+    install()
+  })
+
+  it('when a question needs it: the one that sees pictures first, none in a cloud, and nothing is written down', async () => {
+    installed = [
+      { name: 'big:cloud', capabilities: SEES },
+      { name: 'passed-on:1', capabilities: SEES, remote_host: 'https://elsewhere.invalid' },
+      { name: 'index:1', capabilities: ['embedding'] },
+      { name: 'reads:1', capabilities: COMPLETE },
+      { name: 'sees:2', capabilities: SEES },
+      { name: 'sees:1', capabilities: SEES }
+    ]
+    expect(await invoke('status')).toEqual({ ok: true, value: off })
+    expect(call).not.toHaveBeenCalled()
+    expect(await invoke('find')).toEqual({ ok: true, value: { ...off, provider: 'ollama', model: 'sees:2' } })
+    expect(asked()).toEqual(['tags', 'show index:1', 'show reads:1', 'show sees:2'])
+    expect(await invoke('ask', ask)).toMatchObject({ ok: true, value: { text: 'From sees:2' } })
+    // Known from here on: the next question looks for nothing.
+    call.mockClear()
+    expect(await invoke('find')).toMatchObject({ value: { model: 'sees:2' } })
+    expect(call).not.toHaveBeenCalled()
+    expect(stored()).toBeNull()
+    // Only words to go by when there is no other.
+    installed = installed.slice(0, 4)
+    expect(await invoke('local')).toEqual({ ok: true, value: { on: true, model: 'reads:1', sees: false, stopped: false, setup: false } })
+  })
+
+  it('nothing there: Q answers by itself at once, and does not ask the PC again at every question', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
+    for (let i = 0; i < 3; i++) expect(await invoke('find')).toEqual({ ok: true, value: off })
+    expect(asked()).toEqual(['tags'])
+    // He put one there: Q settings shows it at once, a question sees it after a while.
+    installed = [{ name: 'sees:1', capabilities: SEES }]
+    expect(await invoke('find')).toMatchObject({ value: { provider: 'off' } })
+    clock.mockReturnValue(1_000_000 + 600_001)
+    expect(await invoke('find')).toMatchObject({ value: { provider: 'ollama', model: 'sees:1' } })
+    installed = null
+    expect(await invoke('local')).toEqual({ ok: true, value: { on: true, model: '', sees: false, stopped: false, setup: false } })
+    clock.mockRestore()
+  })
+
+  it('the one he set up is used while it is installed, whatever else there is; gone, the best one is', async () => {
+    writeFileSync(config(), JSON.stringify({ provider: 'ollama', model: 'small:1b', encrypted: '' }))
+    install()
+    installed = [{ name: 'sees:9', capabilities: SEES }, { name: 'small:1b', capabilities: COMPLETE }]
+    expect(await invoke('find')).toMatchObject({ value: { provider: 'ollama', model: 'small:1b' } })
+    installed = [{ name: 'sees:9', capabilities: SEES }]
+    expect(await invoke('ask', { ...ask, images: [] })).toMatchObject({ ok: false })
+    // It failed him, so the next question looks again.
+    expect(await invoke('find')).toMatchObject({ value: { provider: 'ollama', model: 'sees:9' } })
+    expect(await invoke('ask', { ...ask, images: [] })).toMatchObject({ ok: true, value: { text: 'From sees:9' } })
+    expect(stored()).toEqual({ provider: 'ollama', model: 'small:1b', encrypted: '' })
+    // Its program is closed: Q settings says that, not that he never had one.
+    installed = null
+    expect(await invoke('local')).toMatchObject({ value: { on: true, model: '', stopped: true } })
+  })
+
+  it('off stays off: nothing is looked for, after a restart too, until he turns it on again', async () => {
+    installed = [{ name: 'sees:1', capabilities: SEES }]
+    expect(await invoke('local', false)).toEqual({ ok: true, value: { on: false, model: '', sees: false, stopped: false, setup: false } })
+    expect(stored()).toEqual({ provider: 'off', model: '', encrypted: '' })
+    for (let i = 0; i < 2; i++) {
+      expect(await invoke('find')).toEqual({ ok: true, value: off })
+      expect(await invoke('local')).toMatchObject({ value: { on: false, model: '' } })
+      expect(await invoke('ask', ask)).toMatchObject({ ok: false })
+      install()
+    }
+    expect(call).not.toHaveBeenCalled()
+    // On: in the file as an older version and the setup program read it, the same three words.
+    expect(await invoke('local', true)).toEqual({ ok: true, value: { on: true, model: 'sees:1', sees: true, stopped: false, setup: false } })
+    expect(stored()).toEqual({ provider: 'ollama', model: 'sees:1', encrypted: '' })
+    // On with nothing there is no file: Q goes on looking when a question needs it.
+    installed = null
+    expect(await invoke('local', false)).toMatchObject({ ok: true })
+    expect(await invoke('local', true)).toMatchObject({ value: { on: true, model: '' } })
+    expect(stored()).toBeNull()
+  })
+
+  it('a file that cannot be read, or one with OpenAI in it, never makes Q look; turning it on takes the old key away', async () => {
+    installed = [{ name: 'sees:1', capabilities: SEES }]
+    for (const file of ['bad config', JSON.stringify({ provider: 'openai', model: cloud.model, encrypted: 'b3BhcXVl' })]) {
+      writeFileSync(config(), file)
+      install()
+      expect(await invoke('find')).toMatchObject({ value: { provider: 'off' } })
+      expect(await invoke('local')).toMatchObject({ value: { on: false } })
+      expect(call).not.toHaveBeenCalled()
+      expect(readFileSync(config(), 'utf8')).toBe(file)
+    }
+    expect(await invoke('local', true)).toMatchObject({ value: { on: true, model: 'sees:1' } })
+    expect(await invoke('status')).toEqual({ ok: true, value: { ...off, provider: 'ollama', model: 'sees:1' } })
+    expect(stored()).toEqual({ provider: 'ollama', model: 'sees:1', encrypted: '' })
+  })
+
+  it('turned off while it is answering, its answer is not taken', async () => {
+    installed = [{ name: 'sees:1', capabilities: SEES }]
+    await invoke('find')
+    let resolve!: (response: Response) => void
+    const slow = new Promise<Response>((done) => (resolve = done))
+    call.mockImplementation(async (input) => (String(input).endsWith('/chat') ? slow : Response.json({ capabilities: SEES })))
+    const answer = invoke('ask', ask)
+    // The next question can still be told what there is.
+    expect(await invoke('find')).toMatchObject({ value: { model: 'sees:1' } })
+    expect(await invoke('local', false)).toMatchObject({ value: { on: false } })
+    resolve(Response.json({ message: { content: '{"text":"Too late","annotations":[]}' } }))
+    expect(await answer).toEqual({ ok: false, message: 'The local AI was turned off.' })
   })
 })
 

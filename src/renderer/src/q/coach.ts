@@ -350,12 +350,12 @@ async function handle(sent: Sent, mode: Lane, decision: { kind: Moment['kind']; 
         return
       }
     }
-    const status = await getStatus()
+    const status = await getStatus(true)
     if (unseen && status.provider === 'openai') return putBack({ ...box, lane: 'ask' }, 'Review your words before sending this question to OpenAI.')
     // His notes around a trade, put in a draft for him (review.ts), never go to a cloud model: with
     // their first line, after words of his on its line, or with it taken away.
     if (status.provider === 'openai' && (question.includes(NOTES_AROUND_HEADER) || quoted))
-      return putBack({ ...box, lane: 'ask' }, 'Your notes around this trade stay on this PC. Take them out of the message, or choose Built-in or Ollama, to send it.')
+      return putBack({ ...box, lane: 'ask' }, 'Your notes around this trade stay on this PC. Take them out of the message, or turn OpenAI off, to send it.')
     const lesson = findLesson(asked) ?? (/review my|learn from this trade/i.test(asked) ? findLesson(ev.answer) : undefined)
     const refs = relevant(facts, asked)
     const brief = asksBrief(asked)
@@ -427,7 +427,7 @@ async function handle(sent: Sent, mode: Lane, decision: { kind: Moment['kind']; 
         const ready = /\b(stop|invalidat\w*|sl)\b/i.test(asked)
         answer = [
           ...(images.length
-            ? ['I can’t read this image in local mode. Choose a vision model in Settings → AI, or use + to check a candle CSV.']
+            ? ['I can’t read a picture without the local AI (Q settings → AI). Or use + to check a candle CSV.']
             : []),
           checkingHistory ? ev.answer : '',
           prefs.plan ||
@@ -452,7 +452,7 @@ async function handle(sent: Sent, mode: Lane, decision: { kind: Moment['kind']; 
             .join('\n')
       else
         answer =
-          'I can look up a setup, compare your trading hours, log a thought or teach a lesson. Try “Teach me rejection blocks” or “What if I stopped after two losses?” For open-ended conversation, connect a model in Settings → AI.'
+          'I can look up a setup, compare your trading hours, log a thought or teach a lesson. Try “Teach me rejection blocks” or “What if I stopped after two losses?” For open-ended conversation, set up the local AI in Q settings → AI.'
       return answer
     }
     const engine = localStats ? {} : { engine: status.provider, engineModel: status.model }

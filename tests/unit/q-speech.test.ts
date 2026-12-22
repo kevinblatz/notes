@@ -200,7 +200,7 @@ describe('Speech with existing drafts and charts', () => {
     const raw = 'Check this chart'
     await handleSpeech(raw)
     expect(state).toMatchObject({ draft: raw, images: [page.dataUrl], busy: '' })
-    expect(state.warning).toMatch(provider === 'off' ? /model/i : /preview/i)
+    expect(state.warning).toMatch(provider === 'off' ? /local AI/ : /preview/i)
     expect(send).not.toHaveBeenCalled()
   })
   it('requires review of full browser captures even with local AI', async () => {

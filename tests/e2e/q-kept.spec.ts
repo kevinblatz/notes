@@ -116,7 +116,7 @@ test('a local model that hangs holds nothing up: he types on, a trade is saved, 
       ipcMain.removeHandler(channel)
       ipcMain.handle(channel, answer)
     }
-    say('q:status', () => ({ ok: true, value: { provider: 'ollama', model: 'made-up:1b', hasKey: false, canTranscribe: false, cloud: false, storedKey: false } }))
+    say('q:find', () => ({ ok: true, value: { provider: 'ollama', model: 'made-up:1b', hasKey: false, canTranscribe: false, cloud: false, storedKey: false } }))
     say('q:ask', () => new Promise((done) => owed.push((text) => done(text ? { ok: true, value: { text, annotations: [] } } : { ok: false, message: 'The response timed out.' }))))
   })
   await tell(page, 'talk me through waiting')

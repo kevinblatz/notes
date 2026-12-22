@@ -8,11 +8,11 @@
  * environment at start), off by default: while it is off, OpenAI is never offered, configured,
  * called or asked for a key, and a provider saved as OpenAI earlier reads as the built-in one.
  */
-import { app, ipcMain, safeStorage } from 'electron'
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { app, ipcMain, safeStorage, shell } from 'electron'
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
-import { Q_CHANNEL, Q_CLOUD_SETTING, type QReply, type QRequest, type QStatus, type QResult } from '@shared/qAi'
+import { Q_CHANNEL, Q_CLOUD_SETTING, type QLocal, type QReply, type QRequest, type QStatus, type QResult } from '@shared/qAi'
 import { forgetKeyInCopies } from './store/upgradeCopy'
 import type { WindowManager } from './windowManager'
 import { registerQSpeak } from './qSpeak'
@@ -85,15 +85,15 @@ const openAiResponse = z.object({
   output: z.array(z.object({ type: z.string(), content: z.array(typed).optional() }))
 })
 const ollamaResponse = z.object({ message: z.object({ content: z.string() }) })
-const ollamaMetadata = z.object({
+const ollamaModel = z.object({
   name: z.string().optional(),
   model: z.string().optional(),
-  capabilities: z.array(z.string().min(1)).min(1),
   remote_host: z.string().optional(),
   remote_model: z.string().optional(),
-  cloud: z.boolean().optional(),
-  error: z.string().optional()
+  cloud: z.boolean().optional()
 })
+const ollamaMetadata = ollamaModel.extend({ capabilities: z.array(z.string().min(1)).min(1), error: z.string().optional() })
+const ollamaList = z.object({ models: z.array(z.unknown()) })
 const openAiOrigin = 'https://api.openai.com/v1'
 const localOrigin = 'http://127.0.0.1:11434'
 const disabled: Stored = { provider: 'off', model: '', encrypted: '' }
@@ -120,9 +120,9 @@ function readConfig(file: string): Stored {
   } // A damaged configuration must never select a provider.
 }
 
-function status(saved: Stored): QStatus {
+/** `v`: the engine Q really uses (`inUse`), of what is `saved`. */
+function status(saved: Stored, v: Stored): QStatus {
   const cloud = cloudAllowed()
-  const v = inUse(saved)
   return {
     provider: v.provider,
     model: v.model,
@@ -182,9 +182,9 @@ async function request(path: string, body: string | FormData | undefined, auth?:
   const headers: Record<string, string> = {}
   if (cloud) headers.Authorization = auth
   if (typeof body === 'string') headers['Content-Type'] = 'application/json'
-  // Ollama says at once what a model can do; an answer may have a model to load first. Later than
-  // that Q answers by itself (renderer q/coach.ts), and nothing waits for it meanwhile.
-  const signal = AbortSignal.timeout(path === '/api/show' ? 4_000 : 75_000)
+  // Ollama says at once what is there and what it can do; an answer may have a model to load first.
+  // Later than that Q answers by itself (renderer q/coach.ts), and nothing waits for it meanwhile.
+  const signal = AbortSignal.timeout(path === '/api/tags' ? 1_000 : path === '/api/show' ? 4_000 : 75_000)
   try {
     const response = await fetch((cloud ? openAiOrigin : localOrigin) + path, {
       method: body === undefined ? 'GET' : 'POST',
@@ -221,25 +221,55 @@ async function request(path: string, body: string | FormData | undefined, auth?:
   }
 }
 
+/** Whether a model only passes what it is asked on to a computer elsewhere. */
+function elsewhere(info: z.infer<typeof ollamaModel> & { capabilities?: string[] }): boolean {
+  return !!info.remote_host || !!info.remote_model || !!info.cloud || [info.name, info.model, ...(info.capabilities ?? [])].some((name) => !!name && /cloud/i.test(name))
+}
+
 // Inspect capabilities before sharing any evidence with Ollama. Cloud-backed models
 // can be called through localhost too. Refuse those instead of treating them as local.
-async function localVision(model: string): Promise<boolean> {
+async function abilities(model: string): Promise<string[]> {
   // Recheck saved settings as well as live metadata. A local alias can
   // change between requests, including after a successful settings probe.
   if (!model || /cloud/i.test(model)) throw new QError('Choose an installed local Ollama model.')
   const info = ollamaMetadata.safeParse(await request('/api/show', JSON.stringify({ model })))
-  if (
-    !info.success ||
-    info.data.error ||
-    info.data.remote_host ||
-    info.data.remote_model ||
-    info.data.cloud ||
-    [info.data.name, info.data.model, ...info.data.capabilities].some((name) => name && /cloud/i.test(name))
-  ) {
+  if (!info.success || info.data.error || elsewhere(info.data)) {
     throw new QError('Choose a local model and check that Ollama is running on this PC.')
   }
-  return info.data.capabilities.includes('vision')
+  return info.data.capabilities
 }
+const localVision = async (model: string): Promise<boolean> => (await abilities(model)).includes('vision')
+
+interface Found {
+  model: string
+  sees: boolean
+}
+/**
+ * The AI on this PC for his questions: the one `saved`, when it is installed, else the best there is:
+ * one that can look at pictures before one that only reads, and the newest first, as Ollama lists
+ * them. Only what is installed is asked, never a word of his. Null when nothing answers.
+ */
+async function findLocal(saved: string): Promise<Found | null> {
+  const listed = ollamaList.parse(await request('/api/tags', undefined)).models.flatMap((each) => {
+    const info = ollamaModel.safeParse(each)
+    const name = model.safeParse(info.data?.name || info.data?.model)
+    return info.success && !elsewhere(info.data) && name.success && name.data ? [name.data] : []
+  })
+  const his = listed.filter((name) => name === saved || name === saved + ':latest')
+  let reads: Found | null = null
+  for (const name of [...his, ...listed.filter((each) => !his.includes(each)).slice(0, 10)]) {
+    const can = await abilities(name).catch((): string[] => [])
+    if (!can.includes('completion')) continue
+    const found = { model: name, sees: can.includes('vision') }
+    if (found.sees || his.includes(name)) return found
+    reads ??= found
+  }
+  return reads
+}
+/** Nothing there: how long Q leaves it at that before a question makes it look again. One he has set up may only be starting. */
+const lookAgainAfter = (saved: string): number => (saved ? 60_000 : 600_000)
+/** The setup of the local AI, where the installer puts it (electron-builder.yml, tools/q-local). */
+const setupFile = (): string => join(process.resourcesPath ?? '', 'q-local', 'Q-Local-Setup.exe')
 
 async function probe(config: Stored): Promise<string> {
   if (config.provider === 'off') throw new QError('Save an AI engine first.')
@@ -339,8 +369,28 @@ async function transcribe(config: Stored, payload: unknown): Promise<string> {
 export function installQAi(windows: Pick<WindowManager, 'window' | 'isTrustedFrameUrl'>): void {
   const file = join(app.getPath('userData'), 'q-provider.json')
   let config = readConfig(file)
+  // On until he turns it off: then the file says so, and Q never looks.
+  const on = (): boolean => !existsSync(file) || inUse(config).provider !== 'off'
+  /** What a look found, and when; null until a question needs it, or he opens the settings. */
+  let looked: { found: Found | null; at: number } | null = null
+  let looking: Promise<unknown> | null = null
+  const look = (): Promise<unknown> =>
+    (looking ??= findLocal(config.model)
+      .catch(() => null)
+      .then((found) => {
+        looked = { found, at: Date.now() }
+        looking = null
+      }))
+  /** What a question goes to now. */
+  const engine = (): Stored => {
+    const used = inUse(config)
+    if (used.provider === 'openai' || !on() || !looked) return used
+    return looked.found ? { ...used, provider: 'ollama', model: looked.found.model } : disabled
+  }
   // A spoken reply may still be rendering when the user asks a follow-up.
   const active = new Set<string>()
+  // What he can always do or ask, an answer on its way or not: his switch is one of them.
+  const anytime = new Set<string>([Q_CHANNEL.status, Q_CHANNEL.find, Q_CHANNEL.local, Q_CHANNEL.setUp])
   const listen = <T>(channel: string, action: (payload: unknown) => T | Promise<T>): void => {
     ipcMain.handle(channel, async (event, payload: unknown): Promise<QResult<T>> => {
       const frame = event.senderFrame
@@ -352,7 +402,7 @@ export function installQAi(windows: Pick<WindowManager, 'window' | 'isTrustedFra
       ) {
         return { ok: false, message: 'Request refused.' }
       }
-      const key = channel === Q_CHANNEL.status ? '' : channel === Q_SPEAK ? 'speech' : 'coaching'
+      const key = anytime.has(channel) ? '' : channel === Q_SPEAK ? 'speech' : 'coaching'
       if (key && (active.has(key) || active.has('config') || (channel === Q_CHANNEL.configure && active.size))) {
         return { ok: false, message: 'Q is still processing the last request.' }
       }
@@ -370,10 +420,34 @@ export function installQAi(windows: Pick<WindowManager, 'window' | 'isTrustedFra
       }
     })
   }
-  listen(Q_CHANNEL.status, () => status(config))
+  listen(Q_CHANNEL.status, () => status(config, engine()))
+  listen(Q_CHANNEL.find, async () => {
+    const wanted = on() && inUse(config).provider !== 'openai'
+    if (wanted && (!looked || (!looked.found && Date.now() - looked.at > lookAgainAfter(config.model)))) await look()
+    return status(config, engine())
+  })
   listen(Q_CHANNEL.configure, async (payload) => {
     config = await configure(file, config, payload)
-    return status(config)
+    looked = null
+    return status(config, engine())
+  })
+  listen(Q_CHANNEL.local, async (payload): Promise<QLocal> => {
+    const wanted = z.boolean().optional().parse(payload)
+    if (wanted === false) config = await configure(file, config, { provider: 'off', model: '' })
+    if (wanted === true) {
+      // Without the file Q finds the model by itself; a key an earlier version left in it goes along, as with any choice here.
+      rmSync(file, { force: true })
+      if (config.encrypted) forgetKeyInCopies(dirname(file))
+      config = disabled
+    }
+    if (on()) await look()
+    const found = on() ? looked?.found : null
+    // Written down as well, unless he turned it off again meanwhile: an older version looks for nothing by itself.
+    if (wanted && found) config = await configure(file, config, { provider: 'ollama', model: found.model })
+    return { on: on(), model: found?.model ?? '', sees: !!found?.sees, stopped: on() && !found && !!config.model, setup: existsSync(setupFile()) }
+  })
+  listen(Q_CHANNEL.setUp, async () => {
+    if (await shell.openPath(setupFile())) throw new QError('The setup did not open. It is “Q - Local AI Setup” in the Start menu.')
   })
   registerQSpeak(listen, async () => {
     // A voice chosen when it was offered says what to do instead, and never asks for a key.
@@ -381,6 +455,18 @@ export function installQAi(windows: Pick<WindowManager, 'window' | 'isTrustedFra
     return config.provider === 'openai' ? (await authorization(config)).slice('Bearer '.length) : null
   })
   listen(Q_CHANNEL.probe, () => probe(inUse(config)))
-  listen(Q_CHANNEL.ask, (payload) => ask(inUse(config), payload))
+  listen(Q_CHANNEL.ask, async (payload) => {
+    const used = engine()
+    if (used.provider !== 'ollama') return ask(used, payload)
+    try {
+      const reply = await ask(used, payload)
+      if (on()) return reply
+    } catch (error) {
+      // Gone, or too slow: the next question looks again.
+      looked = null
+      throw error
+    }
+    throw new QError('The local AI was turned off.')
+  })
   listen(Q_CHANNEL.transcribe, (payload) => transcribe(inUse(config), payload))
 }
