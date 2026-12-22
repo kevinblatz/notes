@@ -11,7 +11,7 @@
  */
 import { Check, Copy } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { ctClockLabel } from '@shared/bias/clock'
+import { whenLabel } from '@shared/bias/clock'
 import { priceText, signed } from '@shared/bias/lean'
 import { MAP_SYMBOLS, type BiasSnapshot, type ChartRead, type IndicatorName, type Level, type MapSymbol } from '@shared/bias/types'
 import { Segmented } from '../components/ui'
@@ -19,9 +19,9 @@ import { announce } from '../state/actions'
 import { WideSheet } from '../trades/ui/WideSheet'
 import { asOf, MapChart } from './MapChart'
 
-export function levelStatus(level: Level): string {
+export function levelStatus(level: Level, now: number): string {
   if (level.state === 'forming') return 'Forming'
-  return level.takenAt === null ? 'Holding' : `Taken ${ctClockLabel(level.takenAt)}`
+  return level.takenAt === null ? 'Holding' : `Taken ${whenLabel(level.takenAt, now)}`
 }
 
 /** The levels from the highest down, with the last price in its place among them. */
@@ -35,7 +35,7 @@ export function LevelLadder({ snapshot, digits }: { snapshot: BiasSnapshot; digi
       <th scope="row">Last</th>
       <td className="num">{priceText(set.last, digits)}</td>
       <td className="num" />
-      <td>{ctClockLabel(set.lastAt)}</td>
+      <td>{whenLabel(set.lastAt, snapshot.now)}</td>
     </tr>
   )
   const out = rows.map((level) => (
@@ -44,7 +44,7 @@ export function LevelLadder({ snapshot, digits }: { snapshot: BiasSnapshot; digi
       <td className="num">{priceText(level.price, digits)}</td>
       <td className="num level-away">{signed(level.price - set.last, digits)}</td>
       <td>
-        <span className={`level-status${level.takenAt !== null ? ' is-taken' : level.state === 'forming' ? ' is-forming' : ''}`}>{levelStatus(level)}</span>
+        <span className={`level-status${level.takenAt !== null ? ' is-taken' : level.state === 'forming' ? ' is-forming' : ''}`}>{levelStatus(level, snapshot.now)}</span>
       </td>
     </tr>
   ))
@@ -69,12 +69,12 @@ export function LevelLadder({ snapshot, digits }: { snapshot: BiasSnapshot; digi
 }
 
 /** The breakdown: each part of the read as a short list, a label and its number on the left and the sentence beside it. */
-export function Breakdown({ read, onCopy, copied }: { read: ChartRead; onCopy: () => void; copied: boolean }) {
+export function Breakdown({ read, now, onCopy, copied }: { read: ChartRead; now: number; onCopy: () => void; copied: boolean }) {
   return (
     <section className="read" data-testid="chart-read" aria-label={`Breakdown for ${read.symbol}`}>
       <header className="read-head">
         <h2>Breakdown</h2>
-        <span className="read-asof">Measured from the bars, as of {ctClockLabel(read.asOf)}. Not a forecast.</span>
+        <span className="read-asof">Measured from the bars, as of {whenLabel(read.asOf, now)}. Not a forecast.</span>
         <button type="button" className="small-button map-copy" onClick={onCopy} title="The breakdown as plain text, to paste into a note." data-testid="copy-read">
           {copied ? <Check size={14} /> : <Copy size={14} />}
           {copied ? 'Copied' : 'Copy as text'}
@@ -180,7 +180,7 @@ export function MapSheet({ snapshot, symbol, onSymbol, onClose, now }: { snapsho
           <MapChart candles={snapshot?.candles ?? []} levels={set} digits={digits} label={names === '' ? `${symbol} chart: no prices yet` : `${symbol} chart with its session levels: ${names}`} />
         </div>
         {snapshot ? <LevelLadder snapshot={snapshot} digits={digits} /> : null}
-        {read ? <Breakdown read={read} onCopy={copyRead} copied={readCopied} /> : null}
+        {read ? <Breakdown read={read} now={now} onCopy={copyRead} copied={readCopied} /> : null}
         <p className="map-note">
           Chicago time. Previous day 8:30 AM to 4:00 PM, Asia 7:00 to 11:00 PM, London 1:00 to 4:00 AM. Prices here are delayed: your TradingView chart is the real one.
         </p>

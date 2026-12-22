@@ -890,62 +890,77 @@ function storiesOf(feeds: readonly FeedInput[], now: number): Story[] {
   }
   // The strongest telling of a story stands for it; the others add their names, their pages and where they file it.
   found.sort((a, b) => b.worth - a.worth || b.draw - a.draw || b.at - a.at)
+  // The same story first by its words, most of the shorter title's being in the other; then, of
+  // what is left, by what it says. A title is only held against the stories it shares some with.
+  const told: Story[] = []
+  const having = new Shared()
+  for (const item of found) {
+    let match = -1
+    // Of several, the strongest: the first found.
+    for (const [index, words] of having.with(item.words)) {
+      const story = told[index]!
+      if (words / Math.min(story.words.size, item.words.size) >= SAME_STORY && (match === -1 || index < match) && near(story, item) && !otherNames(story, item)) match = index
+    }
+    if (match !== -1) join(told[match]!, item)
+    else {
+      having.add(item.words, told.length)
+      told.push(item)
+    }
+  }
   const likeness = new Likeness(found.map((item) => item.terms))
   const stories: Story[] = []
-  // Which stories have a word, and which say a thing: a title is only held against the stories it shares some with.
-  const having = new Shared()
   const saying = new Shared()
-  for (const item of found) {
-    // The same story: most of the shorter title's words are in the other, or most of what it says is.
-    // Of several, the strongest (the first found) that has the words, else the one it is most like.
+  for (const item of told) {
     let match = -1
-    let like = -1
     let share = SAME_THING
-    const near = (story: Story): boolean => Math.abs(story.toldAt - item.at) <= SAME_WITHIN_MS && story.figure === item.figure && story.says.way * item.says.way !== -1
-    for (const [index, words] of having.with(item.words)) {
+    // Of several, the one it is most like. Bare lines of figures are never joined by what they sound like.
+    for (const [index, words] of item.figure === '' ? saying.with(item.terms) : []) {
       const story = stories[index]!
-      if (words / Math.min(story.words.size, item.words.size) >= SAME_STORY && (match === -1 || index < match) && near(story) && !otherNames(story, item)) match = index
-    }
-    if (match === -1 && item.figure === '') {
-      for (const [index, words] of saying.with(item.terms)) {
-        const story = stories[index]!
-        if (words < 3 || !near(story)) continue
-        const found = likeness.between(story.terms, item.terms)
-        if (words >= (found.share >= NEARLY_ALL ? 3 : 4) && (found.share > share || (found.share === share && like === -1))) {
-          like = index
-          share = found.share
-        }
+      if (words < 3 || !near(story, item)) continue
+      const like = likeness.between(story.terms, item.terms)
+      if (words >= (like.share >= NEARLY_ALL ? 3 : 4) && (like.share > share || (like.share === share && match === -1))) {
+        match = index
+        share = like.share
       }
-      match = like
     }
-    if (match === -1) {
-      having.add(item.words, stories.length)
+    // A source that writes again has mostly something new to say: its own two join only when nearly all of one is in the other.
+    if (match !== -1 && share < NEARLY_ALL && [...item.sources].some((source) => stories[match]!.sources.has(source))) match = -1
+    if (match !== -1) join(stories[match]!, item)
+    else {
       saying.add(item.terms, stories.length)
       stories.push(item)
-      continue
-    }
-    const same = stories[match]!
-    same.at = Math.min(same.at, item.at)
-    same.newest = Math.max(same.newest, item.at)
-    same.told.push(...item.told)
-    for (const section of item.sections) same.sections.add(section)
-    for (const desk of item.desks) same.desks.add(desk)
-    same.draw = Math.max(same.draw, item.draw)
-    if (same.related.length === 0) same.related = item.related
-    if (item.source !== same.source && !same.sources.has(item.source) && item.link !== '' && same.tellings.length < MAX_TELLINGS) {
-      same.tellings.push({ source: item.source, title: item.title, link: item.link, at: item.at })
-    }
-    same.sources.add(item.source)
-    // Told in its own words where it has them; otherwise in those of the telling that says the
-    // most, be that the story's text or the one line its source gives with the headline.
-    const own = Math.max(same.bodyFrom === '' ? same.body.length : 0, same.summary.length)
-    const said = item.body !== '' ? item.body : item.summary
-    if (own < OWN_WORDS && said.length > Math.max(same.body.length, same.summary.length)) {
-      same.body = said
-      same.bodyFrom = item.source === same.source ? '' : item.source
     }
   }
   return stories
+}
+
+/** Whether two could be one story at all: hours apart at most, the same figure or none, and not one up and the other down. */
+const near = (story: Story, item: Story): boolean => Math.abs(story.toldAt - item.at) <= SAME_WITHIN_MS && story.figure === item.figure && story.says.way * item.says.way !== -1
+
+/** Another telling of a story, with whatever had joined that one. */
+function join(same: Story, item: Story): void {
+  same.at = Math.min(same.at, item.at)
+  same.newest = Math.max(same.newest, item.newest)
+  same.told.push(...item.told)
+  for (const section of item.sections) same.sections.add(section)
+  for (const desk of item.desks) same.desks.add(desk)
+  same.draw = Math.max(same.draw, item.draw)
+  if (same.related.length === 0) same.related = item.related
+  for (const telling of [{ source: item.source, title: item.title, link: item.link, at: item.toldAt }, ...item.tellings]) {
+    if (same.tellings.length >= MAX_TELLINGS) break
+    if (telling.source !== same.source && !same.sources.has(telling.source) && telling.link !== '') same.tellings.push(telling)
+    same.sources.add(telling.source)
+  }
+  for (const source of item.sources) same.sources.add(source)
+  // Told in its own words where it has them; otherwise in those of the telling that says the
+  // most, be that the story's text or the one line its source gives with the headline.
+  const own = Math.max(same.bodyFrom === '' ? same.body.length : 0, same.summary.length)
+  const said = item.body !== '' ? item.body : item.summary
+  if (own < OWN_WORDS && said.length > Math.max(same.body.length, same.summary.length)) {
+    const whose = item.body !== '' && item.bodyFrom !== '' ? item.bodyFrom : item.source
+    same.body = said
+    same.bodyFrom = whose === same.source ? '' : whose
+  }
 }
 
 const round = (value: number): number => Math.round(value * 100) / 100
@@ -989,7 +1004,7 @@ function headlineOf(story: Story, now: number, id: string): Headline {
     tellings.push({ source: outlet, title: other.title.endsWith(` - ${given}`) ? other.title.slice(0, -given.length - 3).trim() : other.title, link: other.link, at: 0 })
   }
   const paragraphs = story.body === '' ? [] : story.body.split('\n')
-  return {
+  const headline: Headline = {
     id,
     title: story.title,
     link: story.link,
@@ -1008,6 +1023,9 @@ function headlineOf(story: Story, now: number, id: string): Headline {
     tier: score >= 5 ? 'high' : score >= 2.5 ? 'medium' : 'low',
     heat
   }
+  // The words its title says it in were read with the entry.
+  terms.set(headline, story.terms)
+  return headline
 }
 
 const terms = new WeakMap<Headline, ReadonlySet<string>>()

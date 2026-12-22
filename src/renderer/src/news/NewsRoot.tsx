@@ -1,6 +1,7 @@
 /**
  * The News tab: the news first. A red-folder release the moment it is out, with the headline that
- * carries its result; the next release and how long until it; then the stories (see Stories.tsx):
+ * carries its result; the next release and how long until it, on a narrow window with the rest of
+ * the day's and the nearest levels price has not taken; then the stories (see Stories.tsx):
  * the section he picks, the few that lead it, the recent ones, and the older ones behind a fold.
  *
  * Beside the news on a wide window, under it on a narrow one: today's calendar (Forex Factory),
@@ -12,11 +13,12 @@
  */
 import { ArrowDown, ArrowUp, ChartCandlestick, Minus, TriangleAlert } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { eventsOn, nextRed, redAhead } from '@shared/bias/calendar'
-import { ctClockLabel, ctClockSeconds, ctParts, dayLabel, MINUTE_MS, spanLabel, weekdayLabel } from '@shared/bias/clock'
+import { eventsOn, isSpoken, nextRed, redAhead, restOfDay } from '@shared/bias/calendar'
+import { ctClockLabel, ctClockSeconds, ctParts, dayLabel, MINUTE_MS, spanLabel, weekdayLabel, whenLabel } from '@shared/bias/clock'
 import { flatByToday, holidayLine, nextHoliday, phaseAt } from '@shared/bias/dates'
 import { priceText, signed } from '@shared/bias/lean'
-import { MAP_SYMBOLS, type BiasSnapshot, type EconEvent, type Headline, type Lean, type MapSymbol, type Quote, type ReleaseFigure, type SourceStatus, type TileKey } from '@shared/bias/types'
+import { nearestUntaken } from '@shared/bias/levels'
+import { MAP_SYMBOLS, type BiasSnapshot, type EconEvent, type Headline, type Lean, type Level, type MapSymbol, type Quote, type ReleaseFigure, type SourceStatus, type TileKey } from '@shared/bias/types'
 import { Segmented } from '../components/ui'
 import { motionReduced } from '../lib/flip'
 import { announce } from '../state/actions'
@@ -54,14 +56,33 @@ function Countdown({ to }: { to: number }) {
   return <span className="num">{left > 0 ? `in ${spanLabel(left)}` : `${spanLabel(-left)} ago`}</span>
 }
 
-/** When anything last came in. */
-function Updated({ sources }: { sources: readonly SourceStatus[] }) {
+/** When anything last came in; once nothing has for a while, since when that is. */
+function Updated({ snapshot, now }: { snapshot: BiasSnapshot; now: number }) {
+  const { all } = snapshot.silence
+  if (all !== null) {
+    return (
+      <span className="news-updated is-out" role="status" data-testid="news-updated">
+        {all > 0 ? `No connection since ${whenLabel(all, now)}` : 'No connection'}
+      </span>
+    )
+  }
   let at: number | null = null
-  for (const source of sources) if (source.at !== null && (at === null || source.at > at)) at = source.at
+  for (const source of snapshot.sources) if (source.at !== null && (at === null || source.at > at)) at = source.at
   return (
     <span className="news-updated" data-testid="news-updated">
-      {at === null ? 'Loading' : `Updated ${ctClockLabel(at)}`}
+      {at === null ? 'Loading' : `Updated ${whenLabel(at, now)}`}
     </span>
+  )
+}
+
+/** Under a heading whose own source has gone quiet while the others go on. */
+function Late({ what, at, now }: { what: string; at: number | null; now: number }) {
+  // Nothing has ever come: the block itself says that.
+  if (at === null || at === 0) return null
+  return (
+    <p className="news-late" data-testid="news-late">
+      {what} since {whenLabel(at, now)}.
+    </p>
   )
 }
 
@@ -84,6 +105,62 @@ function NextUp({ events, now }: { events: readonly EconEvent[]; now: number }) 
       <span className="bias-next-when">
         <Countdown to={event.at} />
       </span>
+    </div>
+  )
+}
+
+/** A level and how far it is from the last price. */
+function Near({ level, last, digits, up }: { level: Level | null; last: number; digits: number; up: boolean }) {
+  if (!level) return null
+  const Way = up ? ArrowUp : ArrowDown
+  return (
+    <span className="near-level">
+      <Way size={13} aria-label={up ? 'Above' : 'Below'} />
+      <strong className="num">{priceText(level.price, digits)}</strong>
+      <span>{level.label}</span>
+      <span className="num level-away">{signed(level.price - last, digits)}</span>
+    </span>
+  )
+}
+
+/**
+ * What a glance is for, over the news: the next release and, on a window too narrow for the cards
+ * beside the news, what else is left of the day and the nearest level each way that price has not
+ * taken. A press goes to the full card further down.
+ */
+function Glance({ snapshot, now, digits }: { snapshot: BiasSnapshot; now: number; digits: number }) {
+  const rest = restOfDay(snapshot.events, now, nextRed(snapshot.events, now))
+  const set = snapshot.levels
+  const near = set ? nearestUntaken(set) : null
+  const loaded = snapshot.events.length > 0
+  return (
+    <div className="news-glance" data-testid="news-glance">
+      <NextUp events={snapshot.events} now={now} />
+      {rest.length > 0 || (loaded && !snapshot.calendarToday) ? (
+        <button type="button" className="near-row" onClick={() => jumpTo('news-today')} title="Go to today's releases" data-testid="glance-releases">
+          {!snapshot.calendarToday ? (
+            <span className="near-none">{NOT_IN_YET}</span>
+          ) : (
+            rest.slice(0, GLANCE_ROWS).map((events) => (
+              <span key={events[0]!.at} className="near-release">
+                <span className="num">{ctClockLabel(events[0]!.at)}</span>
+                <span className={`impact-dot is-${events.some((event) => event.impact === 'high') ? 'high' : 'medium'}`} aria-hidden="true" />
+                <span className="near-names">{events.map((event) => event.title).join(', ')}</span>
+              </span>
+            ))
+          )}
+          {rest.length > GLANCE_ROWS ? <span className="near-more">and {rest.length - GLANCE_ROWS} more today</span> : null}
+        </button>
+      ) : null}
+      {set && near && (near.above || near.below) ? (
+        <button type="button" className="near-row is-levels" onClick={() => jumpTo('news-levels')} title="Go to the session levels" data-testid="glance-levels">
+          <Near level={near.above} last={set.last} digits={digits} up />
+          <Near level={near.below} last={set.last} digits={digits} up={false} />
+          <span className="near-from num">
+            {snapshot.symbol} {priceText(set.last, digits)}, {whenLabel(set.lastAt, now)}
+          </span>
+        </button>
+      ) : null}
     </div>
   )
 }
@@ -117,15 +194,15 @@ function StoryLink({ headline, className }: { headline: Headline; className?: st
 /** The red-folder release that just came out, with the headline that carries its result. */
 function Released({ out, now }: { out: NonNullable<BiasSnapshot['out']>; now: number }) {
   const { event, headline, figures } = out
+  // Nothing comes out of a speech or a press conference: it is on, and the newest line of it is shown when there is one.
+  const spoken = isSpoken(event)
   return (
-    <section className="news-out" role="status" aria-label={`Just out: ${event.title}`} data-testid="news-out">
+    <section className="news-out" role="status" aria-label={`${spoken ? 'Speaking' : 'Just out'}: ${event.title}`} data-testid="news-out">
       <p className="news-out-what">
         <span className="impact-dot is-high" aria-hidden="true" />
-        <strong>Just out</strong>
-        <span>
-          {event.title} · {ctClockLabel(event.at)}
-        </span>
-        <span className="news-out-ago num">{spanLabel(now - event.at)} ago</span>
+        <strong>{spoken ? `Speaking since ${ctClockLabel(event.at)}` : 'Just out'}</strong>
+        <span>{spoken ? event.title : `${event.title} · ${ctClockLabel(event.at)}`}</span>
+        {spoken ? null : <span className="news-out-ago num">{spanLabel(now - event.at)} ago</span>}
       </p>
       {headline ? (
         <>
@@ -133,7 +210,7 @@ function Released({ out, now }: { out: NonNullable<BiasSnapshot['out']>; now: nu
           {headline.summary !== '' ? <p className="news-out-more">{headline.summary}</p> : null}
           <Meta headline={headline} now={now} />
         </>
-      ) : figures.length === 0 ? (
+      ) : figures.length === 0 && !spoken ? (
         <p className="news-out-wait">The result shows here the moment a source carries it.</p>
       ) : null}
       {figures.length > 0 ? <Figures figures={figures} /> : null}
@@ -147,7 +224,7 @@ function Figures({ figures }: { figures: readonly ReleaseFigure[] }) {
     <table className="news-figures" data-testid="news-figures">
       <thead>
         <tr>
-          <th scope="col">From {figures[0]!.source}</th>
+          <th scope="col">From {[...new Set(figures.map((figure) => figure.source))].join(' and ')}</th>
           <th scope="col">Actual</th>
           <th scope="col">Forecast</th>
           <th scope="col">Previous</th>
@@ -175,7 +252,8 @@ function Figures({ figures }: { figures: readonly ReleaseFigure[] }) {
 const SIDE_WORDS: Record<Lean['side'], string> = {
   bullish: 'Bullish',
   bearish: 'Bearish',
-  mixed: 'Mixed'
+  mixed: 'Mixed',
+  none: 'No lean'
 }
 
 function Vote({ vote }: { vote: -1 | 0 | 1 }) {
@@ -185,13 +263,15 @@ function Vote({ vote }: { vote: -1 | 0 | 1 }) {
 }
 
 function LeanCard({ lean, symbol }: { lean: Lean | null; symbol: MapSymbol }) {
+  // With the market closed, or on old prices, the signs are listed as they stood and no side is called.
+  const called = lean !== null && lean.side !== 'none'
   return (
     <section className="bias-card lean" id="news-lean" aria-label={`Lean for ${symbol}`} data-testid="bias-lean" data-side={lean?.side ?? 'none'}>
       <header className="bias-card-head">
         <h2>Lean · {symbol}</h2>
-        {lean ? (
+        {called ? (
           <span className="lean-count">
-            {lean.up} up · {lean.down} down
+            {lean?.up} up · {lean?.down} down
           </span>
         ) : null}
       </header>
@@ -199,13 +279,15 @@ function LeanCard({ lean, symbol }: { lean: Lean | null; symbol: MapSymbol }) {
         <>
           <div className="lean-top">
             <strong className={`lean-side is-${lean.side}`} data-testid="lean-side">
-              {SIDE_WORDS[lean.side]}
+              {called ? SIDE_WORDS[lean.side] : `${SIDE_WORDS.none}: ${lean.why}`}
             </strong>
             {/* The meter: the middle is neither way, the marker sits where the count lands. */}
-            <div className="lean-meter" role="img" aria-label={`Score ${signed(lean.score, 2)} on a scale from minus one to one`}>
-              <span className="lean-meter-mid" />
-              <span className={`lean-meter-mark is-${lean.side}`} style={{ left: `${50 + lean.score * 50}%` }} />
-            </div>
+            {called ? (
+              <div className="lean-meter" role="img" aria-label={`Score ${signed(lean.score, 2)} on a scale from minus one to one`}>
+                <span className="lean-meter-mid" />
+                <span className={`lean-meter-mark is-${lean.side}`} style={{ left: `${50 + lean.score * 50}%` }} />
+              </div>
+            ) : null}
           </div>
           <ul className="lean-reasons">
             {lean.reasons.map((reason) => (
@@ -245,7 +327,8 @@ const IMPACT_WORDS: Record<EconEvent['impact'], string> = {
 
 function EventRow({ event, now }: { event: EconEvent; now: number }) {
   const past = event.at < now
-  const figures = [event.forecast !== '' ? `Forecast ${event.forecast}` : '', event.previous !== '' ? `Previous ${event.previous}` : ''].filter(Boolean).join(' · ')
+  const revised = event.revised ? ` (rev. ${event.revised})` : ''
+  const figures = [event.forecast !== '' ? `Forecast ${event.forecast}` : '', event.previous !== '' ? `Previous ${event.previous}${revised}` : ''].filter(Boolean).join(' · ')
   return (
     <li className={`event${past ? ' is-past' : ''}${event.country === 'USD' ? '' : ' is-other'}`} data-testid="bias-event" data-impact={event.impact}>
       <span className="event-time num">{event.impact === 'holiday' ? 'All day' : ctClockLabel(event.at)}</span>
@@ -257,7 +340,7 @@ function EventRow({ event, now }: { event: EconEvent; now: number }) {
         </span>
         {figures !== '' ? <span className="event-figures">{figures}</span> : null}
       </span>
-      <span className="event-when">{event.impact === 'holiday' ? '' : past ? 'out' : event.at - now <= 6 * 60 * MINUTE_MS ? `in ${spanLabel(event.at - now)}` : ''}</span>
+      <span className={`event-when${past && event.actual ? ' is-actual' : ''}`}>{event.impact === 'holiday' ? '' : past ? event.actual || (isSpoken(event) ? '' : 'out') : event.at - now <= 6 * 60 * MINUTE_MS ? `in ${spanLabel(event.at - now)}` : ''}</span>
     </li>
   )
 }
@@ -285,6 +368,7 @@ function TodayCard({ snapshot, now }: { snapshot: BiasSnapshot; now: number }) {
           </button>
         ) : null}
       </header>
+      <Late what="No answer from the calendar" at={snapshot.silence.calendar} now={now} />
       {shown.length > 0 ? (
         <ul className="events">
           {shown.map((event) => (
@@ -292,7 +376,7 @@ function TodayCard({ snapshot, now }: { snapshot: BiasSnapshot; now: number }) {
           ))}
         </ul>
       ) : (
-        <p className="bias-empty">{!loaded ? 'The calendar has not loaded yet.' : today.length > 0 ? 'Only low-impact releases today.' : 'Nothing on the calendar today.'}</p>
+        <p className="bias-empty">{!loaded ? 'The calendar has not loaded yet.' : !snapshot.calendarToday ? NOT_IN_YET : today.length > 0 ? 'Only low-impact releases today.' : 'Nothing on the calendar today.'}</p>
       )}
       {later.length > 0 ? (
         <div className="events-later" data-testid="bias-later">
@@ -372,7 +456,7 @@ const wayOf = (quote: Quote): 'up' | 'down' | 'flat' => (quote.change === null |
 /** How old a price is: the feed is delayed, and a closed market's last price is older still. */
 function ageText(quote: Quote, now: number): string {
   const age = Math.max(0, Math.round((now - quote.at) / MINUTE_MS))
-  return age < 2 ? 'just now' : age < 120 ? `${age} min ago` : ctClockLabel(quote.at)
+  return age < 2 ? 'just now' : age < 120 ? `${age} min ago` : whenLabel(quote.at, now)
 }
 
 /** Crude oil, the one he wants in front of him. */
@@ -390,7 +474,8 @@ function OilTile({ quote, now }: { quote: Quote; now: number }) {
       </span>
       <Spark quote={quote} />
       <span className="price-hero-age">
-        Price from {ctClockLabel(quote.at)} · {ageText(quote, now)}
+        Price from {whenLabel(quote.at, now)}
+        {now - quote.at < 120 * MINUTE_MS ? ` · ${ageText(quote, now)}` : ''}
       </span>
     </div>
   )
@@ -436,6 +521,7 @@ function Prices({ snapshot, now }: { snapshot: BiasSnapshot; now: number }) {
   return (
     <section className="prices-card" id="news-prices" aria-label="Prices" data-testid="bias-tiles">
       {head}
+      <Late what="No new prices" at={snapshot.silence.prices} now={now} />
       <div className={`news-prices${oil ? '' : ' no-hero'}`}>
         {oil ? <OilTile quote={oil} now={now} /> : null}
         <ul className="tiles">
@@ -450,13 +536,13 @@ function Prices({ snapshot, now }: { snapshot: BiasSnapshot; now: number }) {
 
 // ---------------------------------------------------------------- the sources
 
-function Sources({ sources }: { sources: readonly SourceStatus[] }) {
+function Sources({ sources, now }: { sources: readonly SourceStatus[]; now: number }) {
   return (
     <footer className="bias-sources" data-testid="bias-sources">
       {sources.map((source) => (
         <span key={source.key} className={source.error ? 'is-failing' : ''} data-source={source.key} data-ok={source.error === null && source.at !== null}>
           <strong>{source.label}</strong>{' '}
-          {source.error ? `${source.error}${source.at !== null ? ` (last answer ${ctClockLabel(source.at)})` : ''}` : source.at !== null ? ctClockLabel(source.at) : 'loading'}
+          {source.error ? `${source.error}${source.at !== null ? ` (last answer ${whenLabel(source.at, now)})` : ''}` : source.at !== null ? whenLabel(source.at, now) : 'loading'}
         </span>
       ))}
       <span>Prices are delayed 10 to 15 minutes. Your TradingView chart is the real price.</span>
@@ -486,14 +572,11 @@ export default function NewsRoot({ hidden }: { hidden: boolean }) {
   )
 }
 
-/** Where the cards under the news are, for a narrow window: a press scrolls to one. */
-const JUMPS: ReadonlyArray<readonly [id: string, label: string]> = [
-  ['news-today', 'Calendar'],
-  ['news-levels', 'Levels'],
-  ['news-lean', 'Lean'],
-  ['news-prices', 'Prices']
-]
+const NOT_IN_YET = "Today's calendar has not come in yet."
+/** So many times of the day are listed over the news; the calendar has them all. */
+const GLANCE_ROWS = 4
 
+/** To one of the cards under the news, on a narrow window. */
 function jumpTo(id: string): void {
   document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: motionReduced() ? 'auto' : 'smooth' })
 }
@@ -507,7 +590,7 @@ function Page({ snapshot, waiting, symbol, onSymbol, map, onMap }: { snapshot: B
       <header className="bias-head">
         <Clock />
         <div className="bias-tools">
-          {snapshot ? <Updated sources={snapshot.sources} /> : null}
+          {snapshot ? <Updated snapshot={snapshot} now={now} /> : null}
           <Segmented label="Contract" value={symbol} options={MAP_SYMBOLS.map((value) => ({ value, label: value }))} onChange={onSymbol} />
           <button type="button" className="small-button bias-map-button" onClick={() => onMap(true)} data-testid="bias-map">
             <ChartCandlestick size={15} />
@@ -519,15 +602,7 @@ function Page({ snapshot, waiting, symbol, onSymbol, map, onMap }: { snapshot: B
       {snapshot ? (
         <>
           {snapshot.out ? <Released out={snapshot.out} now={now} /> : null}
-          <NextUp events={snapshot.events} now={now} />
-          <nav className="bias-jump" aria-label="Further down the page" data-testid="news-jump">
-            <span>Below the news</span>
-            {JUMPS.map(([id, label]) => (
-              <button key={id} type="button" className="bias-link" onClick={() => jumpTo(id)}>
-                {label}
-              </button>
-            ))}
-          </nav>
+          <Glance snapshot={snapshot} now={now} digits={digits} />
           <div className="bias-layout">
             <main className="bias-main">
               <Stories snapshot={snapshot} now={now} />
@@ -541,13 +616,14 @@ function Page({ snapshot, waiting, symbol, onSymbol, map, onMap }: { snapshot: B
                     Open the chart
                   </button>
                 </header>
+                <Late what="No new prices" at={snapshot.silence.prices} now={now} />
                 <LevelLadder snapshot={snapshot} digits={digits} />
               </section>
               <LeanCard lean={snapshot.lean} symbol={symbol} />
               <Prices snapshot={snapshot} now={now} />
             </aside>
           </div>
-          <Sources sources={snapshot.sources} />
+          <Sources sources={snapshot.sources} now={now} />
         </>
       ) : (
         <p className="bias-empty bias-loading" data-testid="bias-loading">

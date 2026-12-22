@@ -76,6 +76,17 @@ describe('the same story in other words', () => {
     }
   })
 
+  it('a source that writes again about the same people has something new to say, and that is a row of its own', () => {
+    const first = 'Example Labs shows an AI model that writes its own tests'
+    const next = 'Example Labs opens its AI model to everyone'
+    const desk = (...items: FeedItem[]): FeedInput => paper('Desk', ...items)
+    const got = readHeadlines([desk(item(next, 2), item(first, 38)), paper('Second desk', item(first, 28)), wire(...DAY)], NOW).latest.filter((headline) => headline.title.startsWith('Example Labs'))
+    expect(got.map((headline) => [headline.title, [headline.source, ...headline.also].sort()])).toEqual([
+      [next, ['Desk']],
+      [first, ['Desk', 'Second desk']]
+    ])
+  })
+
   it('a figure is only joined with the very same figure', () => {
     expect(rows('US CPI MoM Actual 0.5% (Forecast 0.3%, Previous 0.2%)', 'US Core CPI MoM Actual 0.4% (Forecast 0.3%, Previous 0.2%)', 0)).toBe(2)
   })

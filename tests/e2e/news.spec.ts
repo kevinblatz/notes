@@ -107,7 +107,7 @@ test('News is its own tab: the news first, five top stories, every headline, and
   expect(Math.abs(railBox.y - storiesBox.y)).toBeLessThanOrEqual(2)
   const railOrder = await page.getByTestId('news-rail').evaluate((rail) => Array.from(rail.children).map((child) => (child as HTMLElement).dataset.testid))
   expect(railOrder).toEqual(['bias-today', 'bias-levels', 'bias-lean', 'bias-tiles'])
-  await expect(page.getByTestId('news-jump')).toBeHidden()
+  await expect(page.getByTestId('glance-releases')).toBeHidden()
   await expect(page.getByTestId('bias-tiles')).toContainText('Delayed 10 to 15 minutes')
 
   // The prices: crude oil first and large, then the six under it, each measured from yesterday's close.
@@ -190,7 +190,8 @@ test('News is its own tab: the news first, five top stories, every headline, and
   expect(titles.filter((title) => title.startsWith('Fed seen holding'))).toHaveLength(1)
   expect(titles.join('\n')).not.toMatch(/two days ago|gadgets/)
   expect(titles.length).toBeGreaterThanOrEqual(5)
-  await expect(stream.first()).toContainText('16m')
+  // Two sources carry the lead: it is as old as the first of them.
+  await expect(stream.first()).toContainText('18m')
   await expect(stream.first()).toHaveAttribute('data-tier', 'high')
 
   // Where it all came from, and that the prices are delayed.
@@ -209,20 +210,20 @@ test('News is its own tab: the news first, five top stories, every headline, and
   // The rail never scrolls sideways, and the whole page keeps inside the window.
   expect(await runsOff(page), 'the page at 1040').toEqual([])
 
-  // Beside a chart and at the narrowest window the rail goes under the news, with a row of links
-  // to its cards above; nothing runs off the side, on the page or in the map.
+  // Beside a chart and at the narrowest window the rail goes under the news, with what matters of
+  // it in a few lines above; nothing runs off the side, on the page or in the map.
   for (const width of [680, 420]) {
     await setWindowSize(app, page, width, 900)
     await expect(page.getByTestId('tile-oil')).toBeVisible()
     await expect(page.getByTestId('lean-side')).toBeVisible()
     const stories = await box(page, 'stories')
     expect((await box(page, 'news-rail')).y, `the rail under the news at ${width}`).toBeGreaterThanOrEqual(stories.y + stories.height)
-    await expect(page.getByTestId('news-jump')).toBeVisible()
+    await expect(page.getByTestId('glance-releases')).toBeVisible()
     expect(await runsOff(page), `the page at ${width}`).toEqual([])
   }
-  await expect(page.getByTestId('bias-tiles')).not.toBeInViewport()
-  await page.getByTestId('news-jump').getByRole('button', { name: 'Prices' }).click()
-  await expect(page.getByTestId('bias-tiles')).toBeInViewport()
+  await expect(page.getByTestId('bias-levels')).not.toBeInViewport()
+  await page.getByTestId('glance-levels').click()
+  await expect(page.getByTestId('bias-levels')).toBeInViewport()
   await page.getByTestId('bias-map').click()
   await expect(page.getByTestId('map-chart')).toHaveAttribute('data-bars', /[1-9]/)
   // (The sheet slides in for a moment, as every sheet of the app does: the check waits for it to rest.)
@@ -319,13 +320,14 @@ test('a story opens in place with its text, what it touches and who else carries
     'Example Corp names a new chief executive',
     'Made-up Phones ships a folding handset'
   ])
-  await expect(rows.first().locator('.story-time')).toHaveText('9:26 AM')
+  // When it broke, not when the front page repeated it.
+  await expect(rows.first().locator('.story-time')).toHaveText('9:24 AM')
   const folds = page.getByTestId('news-earlier')
   await expect(folds).toHaveCount(3)
   await expect(folds.nth(0)).toHaveAttribute('data-group', '2-6')
   await expect(folds.nth(0).locator('.stream-group-head')).toHaveText(/^2 to 6 hours ago3:4\d AM to 7:4\d AM4 stories$/)
-  await expect(folds.nth(1).locator('.stream-group-head')).toHaveText(/^6 to 12 hours ago9:4\d PM to 3:4\d AM1 story$/)
-  await expect(folds.nth(2).locator('.stream-group-head')).toHaveText(/^12 to 24 hours ago9:4\d AM to 9:4\d PM1 story$/)
+  await expect(folds.nth(1).locator('.stream-group-head')).toHaveText(/^6 to 12 hours agoTue 9:4\d PM to 3:4\d AM1 story$/)
+  await expect(folds.nth(2).locator('.stream-group-head')).toHaveText(/^12 to 24 hours agoTue 9:4\d AM to Tue 9:4\d PM1 story$/)
   await expect(folds.getByTestId('bias-headline')).toHaveCount(0)
   await folds.nth(0).locator('.stream-group-head').click()
   await expect(folds.nth(0).locator('.stream-group-head')).toHaveAttribute('aria-expanded', 'true')
@@ -722,7 +724,7 @@ test('Settings discloses which features can send data online', async () => {
   // No API key: nothing in Settings points to a cloud AI service.
   await expect(line).not.toContainText('OpenAI')
   await expect(page.getByTestId('settings')).not.toContainText(/openai/i)
-  await expect(line).toContainText('The News tab reads public headlines, the economic calendar and delayed prices.')
+  await expect(line).toContainText('The News tab reads public headlines, the economic calendar and delayed prices. It keeps them fresh while the app is open, and nothing about you is sent.')
   await expect(line).toContainText(/Version \d+\.\d+\.\d+\./)
   // It used to say "no network", which stopped being true when the News tab came.
   await expect(page.getByTestId('settings')).not.toContainText(/no network/i)

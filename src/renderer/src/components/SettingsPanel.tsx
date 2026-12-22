@@ -238,7 +238,7 @@ export function SettingsPanel() {
           <button type="button" className="small-button" onClick={() => void api.openDataFolder()}>Show</button>
         </div>
         <p className="setting-help" data-testid="settings-privacy">
-          Your journal is stored on this computer. The News tab reads public headlines, the economic calendar and delayed prices. Q needs no account and no API key: it works on this computer, and its optional local AI (Ollama) runs here too. Q’s study links open their sites only when you click them. <span title={app ? `Build ${app.build}` : undefined}>Version {app?.version}.</span>
+          Your journal is stored on this computer. The News tab reads public headlines, the economic calendar and delayed prices. It keeps them fresh while the app is open, and nothing about you is sent. Q needs no account and no API key: it works on this computer, and its optional local AI (Ollama) runs here too. Q’s study links open their sites only when you click them. <span title={app ? `Build ${app.build}` : undefined}>Version {app?.version}.</span>
         </p>
         {cloudKept ? (
           <p className="setting-help" data-testid="settings-cloud-kept">

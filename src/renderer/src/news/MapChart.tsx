@@ -9,7 +9,7 @@
  * Nothing animates: it redraws when the data, the size or the theme changes, and under the pointer.
  */
 import { useEffect, useMemo, useRef } from 'react'
-import { clockLabel, ctParts, MINUTE_MS, weekdayLabel } from '@shared/bias/clock'
+import { clockLabel, ctParts, MINUTE_MS, weekdayLabel, whenLabel } from '@shared/bias/clock'
 import { priceText } from '@shared/bias/lean'
 import { widen } from '@shared/bias/levels'
 import type { Bar, LevelSet } from '@shared/bias/types'
@@ -385,7 +385,6 @@ export function MapChart({ candles, levels, digits, label }: { candles: readonly
 /** How old a price is, for the line under the chart: "as of 9:31 AM, 11 min ago". */
 export function asOf(at: number, now: number): string {
   const minutes = Math.max(0, Math.round((now - at) / MINUTE_MS))
-  const parts = ctParts(at)
   const age = minutes < 1 ? 'just now' : minutes < 90 ? `${minutes} min ago` : minutes < 48 * 60 ? `${Math.round(minutes / 60)} h ago` : `${Math.round(minutes / 1440)} days ago`
-  return `as of ${clockLabel(parts.minutes)}, ${age}`
+  return `as of ${whenLabel(at, now)}, ${age}`
 }

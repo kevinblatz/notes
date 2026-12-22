@@ -84,6 +84,19 @@
   font-size: 12px;
   white-space: nowrap;
 }
+/* What has stopped coming in, in the colour of the other cautions. */
+.news-updated.is-out,
+.news-late {
+  color: var(--ink-amber);
+}
+.news-late {
+  margin: 0;
+  font-size: 12.5px;
+}
+.bias-card > .news-late,
+.prices-card > .news-late {
+  margin-bottom: 7px;
+}
 
 /* A red-folder release that has just come out, with the headline that carries its result. */
 .news-out {
@@ -248,14 +261,13 @@ a.news-out-title:hover {
   overflow-x: hidden;
   overflow-y: auto;
 }
-/* Under the news on a narrow window, with a row of links to it above. */
-.bias-jump {
+/* Over the news: the next release, and on a narrow window, where the cards are under the news,
+   the rest of the day's and the nearest levels, in the same box. */
+.news-glance:empty {
   display: none;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 14px;
-  color: var(--ink-faint);
-  font-size: 12px;
+}
+.near-row {
+  display: none;
 }
 @media (max-width: 1039px) {
   .bias-layout {
@@ -266,8 +278,75 @@ a.news-out-title:hover {
     max-height: none;
     overflow: visible;
   }
-  .bias-jump {
+  .news-glance {
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--sheet);
+  }
+  .news-glance > .bias-next {
+    border: 0;
+    border-radius: 0;
+  }
+  .near-row {
+    display: grid;
+    gap: 3px;
+    width: 100%;
+    padding: 7px 12px 8px;
+    color: var(--ink-soft);
+    font-size: 13px;
+    line-height: 1.35;
+    text-align: left;
+    transition: background-color 0.12s;
+  }
+  .near-row + .near-row,
+  .news-glance > .bias-next + .near-row {
+    border-top: 1px solid var(--line);
+  }
+  .near-row:hover {
+    background: var(--sheet-hover);
+  }
+  .near-release {
     display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+  }
+  .near-release > .num {
+    flex: none;
+    min-width: 5.2em;
+  }
+  .near-names {
+    min-width: 0;
+    color: var(--ink);
+  }
+  .near-more,
+  .near-from {
+    color: var(--ink-faint);
+    font-size: 12px;
+  }
+  .near-row.is-levels {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 3px 18px;
+  }
+  .near-level {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .near-level svg {
+    align-self: center;
+    color: var(--ink-faint);
+  }
+  .near-level strong {
+    color: var(--ink);
+    font-weight: 650;
+  }
+  .near-from {
+    margin-left: auto;
   }
   /* A card scrolled to sits a little under the top edge. */
   .bias-rail > * {
@@ -340,6 +419,13 @@ a.news-out-title:hover {
   font-size: 23px;
   font-weight: 700;
   letter-spacing: -0.01em;
+}
+/* No side called: the reason in its place, in an ordinary size. */
+.lean-side.is-none {
+  flex: 1;
+  color: var(--ink-soft);
+  font-size: 16px;
+  font-weight: 650;
 }
 .lean-meter {
   position: relative;
@@ -457,6 +543,9 @@ a.news-out-title:hover {
 }
 .level-ladder td:last-child {
   width: 34%;
+  /* "Taken Mon 4:24 AM" is two lines beside the news. */
+  white-space: normal;
+  text-wrap: balance;
   color: var(--ink-soft);
 }
 .level-away {
@@ -547,6 +636,11 @@ a.news-out-title:hover {
 .event.is-other {
   color: var(--ink-faint);
 }
+.event-when.is-actual {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 650;
+}
 .event.is-past .impact-dot {
   opacity: 0.45;
 }
@@ -615,14 +709,6 @@ a.news-out-title:hover {
     grid-template-columns: minmax(0, 1fr);
   }
 }
-@media (min-width: 1040px) {
-  .news-prices .tiles {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .price-hero-last {
-    font-size: 40px;
-  }
-}
 .price-hero {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -675,6 +761,15 @@ a.news-out-title:hover {
 @media (max-width: 519px) {
   .news-prices .tiles {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* Beside the news the column is narrow: two of them side by side. */
+@media (min-width: 1040px) {
+  .news-prices .tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .price-hero-last {
+    font-size: 40px;
   }
 }
 .news-tile {
@@ -1001,6 +1096,10 @@ a.news-out-title:hover {
   font-size: 11.5px;
   text-align: left;
   white-space: nowrap;
+}
+.story-day {
+  display: block;
+  line-height: 1.1;
 }
 .story-title {
   color: var(--ink);

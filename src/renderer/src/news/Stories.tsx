@@ -9,11 +9,12 @@
  */
 import { ChevronDown, ExternalLink, Search, X } from 'lucide-react'
 import { memo, useEffect, useId, useMemo, useState } from 'react'
-import { ctClockLabel, ctClockSeconds, ctParts, dayLabel, MINUTE_MS } from '@shared/bias/clock'
+import { ctClockLabel, ctClockSeconds, ctParts, dayLabel, MINUTE_MS, weekdayLabel, whenLabel } from '@shared/bias/clock'
 import { byAge, inFilter, isNewsFilter, leadersFor, matchesQuery, standing, type AgeGroup, type NewsFilter } from '@shared/bias/stream'
 import { SECTION_NAMES, touchesOf } from '@shared/bias/touches'
 import { NEWS_SECTIONS, type BiasSnapshot, type Headline, type Telling } from '@shared/bias/types'
 import { appNow } from '../state/store'
+import { useKept } from './place'
 
 const FILTERS: ReadonlyArray<{ value: NewsFilter; label: string }> = [{ value: 'all', label: 'All' }, ...NEWS_SECTIONS.map((section) => ({ value: section, label: SECTION_NAMES[section] }))]
 
@@ -23,6 +24,7 @@ const SEEN_KEY = 'tn.news.seenAt'
 const FIRST_ROWS = 20
 const MORE_ROWS = 30
 const TOP_ROWS = 5
+const NOTHING: ReadonlySet<string> = new Set()
 
 function stored(key: string): string | null {
   try {
@@ -77,27 +79,28 @@ export function Meta({ headline, now }: { headline: Headline; now: number }) {
 }
 
 /** Another source's telling: a click opens its page. */
-function TellingRow({ telling }: { telling: Telling }) {
+function TellingRow({ telling, now }: { telling: Telling; now: number }) {
   return (
     <li>
       <button type="button" className="story-telling" onClick={() => openPage(telling.link)} title="Open in the browser">
         <strong>{telling.source}</strong>
         <span>{telling.title}</span>
-        {telling.at > 0 ? <span className="num story-telling-at">{ctClockLabel(telling.at)}</span> : null}
+        {telling.at > 0 ? <span className="num story-telling-at">{whenLabel(telling.at, now)}</span> : null}
       </button>
     </li>
   )
 }
 
 /** What an opened story shows under its headline. */
-function StoryDetail({ headline, id }: { headline: Headline; id: string }) {
+function StoryDetail({ headline, now, id }: { headline: Headline; now: number; id: string }) {
   const text = headline.body.length > 0 ? headline.body : headline.summary !== '' ? [headline.summary] : []
   const touches = touchesOf(headline)
   const same = headline.tellings.filter((telling) => telling.at > 0)
   const related = headline.tellings.filter((telling) => telling.at === 0)
   // A source that carries it with no page of its own to open is still named.
   const named = headline.also.filter((name) => !headline.tellings.some((telling) => telling.source === name))
-  const day = ctParts(headline.at).day
+  // The moment of this telling; the row's own time is when the story broke.
+  const day = ctParts(headline.toldAt).day
   return (
     <div className="story-detail" id={id} data-testid="story-detail">
       {text.length > 0 ? (
@@ -130,7 +133,7 @@ function StoryDetail({ headline, id }: { headline: Headline; id: string }) {
           <h4>Also carried by</h4>
           <ul className="story-tellings">
             {same.map((telling) => (
-              <TellingRow key={`${telling.source}:${telling.link}`} telling={telling} />
+              <TellingRow key={`${telling.source}:${telling.link}`} telling={telling} now={now} />
             ))}
           </ul>
           {named.length > 0 ? <p className="story-named">{named.join(', ')}</p> : null}
@@ -141,7 +144,7 @@ function StoryDetail({ headline, id }: { headline: Headline; id: string }) {
           <h4>Related coverage</h4>
           <ul className="story-tellings">
             {related.map((telling) => (
-              <TellingRow key={`${telling.source}:${telling.link}`} telling={telling} />
+              <TellingRow key={`${telling.source}:${telling.link}`} telling={telling} now={now} />
             ))}
           </ul>
         </div>
@@ -154,10 +157,21 @@ function StoryDetail({ headline, id }: { headline: Headline; id: string }) {
           </button>
         ) : null}
         <span className="story-stamp" data-testid="story-stamp">
-          {headline.source} · {dayLabel(day)}, {ctClockSeconds(headline.at)} Chicago · {headline.sections.map((section) => SECTION_NAMES[section]).join(', ')}
+          {headline.source} · {dayLabel(day)}, {ctClockSeconds(headline.toldAt)} Chicago · {headline.sections.map((section) => SECTION_NAMES[section]).join(', ')}
         </span>
       </div>
     </div>
+  )
+}
+
+/** When a story broke, for its row: a story from before midnight has its day over the time. */
+function StoryTime({ at, now }: { at: number; now: number }) {
+  const { day } = ctParts(at)
+  return (
+    <span className="story-time num">
+      {day === ctParts(now).day ? null : <span className="story-day">{weekdayLabel(day)} </span>}
+      {ctClockLabel(at)}
+    </span>
   )
 }
 
@@ -200,7 +214,7 @@ const Story = memo(function Story({ headline, now, tier, open, onToggle, fresh, 
         ) : (
           <>
             <span className="story-mark" aria-hidden="true" />
-            <span className="story-time num">{ctClockLabel(headline.at)}</span>
+            <StoryTime at={headline.at} now={now} />
           </>
         )}
         <span className="story-main">
@@ -209,7 +223,7 @@ const Story = memo(function Story({ headline, now, tier, open, onToggle, fresh, 
         </span>
         <ChevronDown size={16} className="story-chevron" aria-hidden="true" />
       </button>
-      {open ? <StoryDetail headline={headline} id={id} /> : null}
+      {open ? <StoryDetail headline={headline} now={now} id={id} /> : null}
     </li>
   )
 })
@@ -234,7 +248,7 @@ function Earlier({
   onToggle: (id: string) => void
   seenAt: number | null
 }) {
-  const [rows, setRows] = useState(FIRST_ROWS)
+  const [rows, setRows] = useKept(`rows:${group.key}`, FIRST_ROWS)
   const id = useId()
   const shown = group.headlines.slice(0, rows)
   return (
@@ -242,7 +256,7 @@ function Earlier({
       <button type="button" className="stream-group-head" aria-expanded={opened} aria-controls={opened ? id : undefined} onClick={() => onOpened(group.key)}>
         <ChevronDown size={16} className="story-chevron" aria-hidden="true" />
         <strong>{group.label}</strong>
-        <span className="num">{group.from === null ? `before ${ctClockLabel(group.to)}` : `${ctClockLabel(group.from)} to ${ctClockLabel(group.to)}`}</span>
+        <span className="num">{group.from === null ? `before ${whenLabel(group.to, now)}` : `${whenLabel(group.from, now)} to ${whenLabel(group.to, now)}`}</span>
         <span className="stream-group-count num">
           {group.headlines.length} {group.headlines.length === 1 ? 'story' : 'stories'}
         </span>
@@ -251,7 +265,7 @@ function Earlier({
         <div id={id}>
           <ul className="stories-list">
             {shown.map((item) => (
-              <Story key={item.id} headline={item} now={now} tier={standing(item, filter)} open={open.has(item.id)} onToggle={onToggle} fresh={seenAt !== null && item.at > seenAt} />
+              <Story key={item.id} headline={item} now={now} tier={standing(item, filter)} open={open.has(item.id)} onToggle={onToggle} fresh={seenAt !== null && item.seenAt > seenAt} />
             ))}
           </ul>
           {group.headlines.length > rows ? (
@@ -271,11 +285,11 @@ export function Stories({ snapshot, now }: { snapshot: BiasSnapshot; now: number
     const found = stored(FILTER_KEY)
     return isNewsFilter(found) ? found : 'all'
   })
-  const [query, setQuery] = useState('')
-  const [bigOnly, setBigOnly] = useState(false)
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
-  const [groups, setGroups] = useState<ReadonlySet<string>>(() => new Set())
-  const [rows, setRows] = useState(FIRST_ROWS)
+  const [query, setQuery] = useKept('query', '')
+  const [bigOnly, setBigOnly] = useKept('big', false)
+  const [open, setOpen] = useKept<ReadonlySet<string>>('open', NOTHING)
+  const [groups, setGroups] = useKept<ReadonlySet<string>>('groups', NOTHING)
+  const [rows, setRows] = useKept('rows', FIRST_ROWS)
   // When he last had the page in front of him: what came in after that is marked as new. The
   // moment is kept as he leaves (another tab, another window) and read as he comes back.
   const [since, setSince] = useState<number | null>(lastSeen)
@@ -304,7 +318,7 @@ export function Stories({ snapshot, now }: { snapshot: BiasSnapshot; now: number
           if (!next.delete(row)) next.add(row)
           return next
         }),
-    []
+    [setOpen]
   )
   const toggleGroup = (key: string): void =>
     setGroups((before) => {
@@ -325,7 +339,7 @@ export function Stories({ snapshot, now }: { snapshot: BiasSnapshot; now: number
     const counts = new Map<NewsFilter, number>()
     if (since === null) return counts
     for (const headline of snapshot.latest) {
-      if (headline.at <= since) continue
+      if (headline.seenAt <= since) continue
       counts.set('all', (counts.get('all') ?? 0) + 1)
       for (const section of headline.sections) counts.set(section, (counts.get(section) ?? 0) + 1)
     }
@@ -333,6 +347,7 @@ export function Stories({ snapshot, now }: { snapshot: BiasSnapshot; now: number
   }, [snapshot.latest, since])
 
   const name = filter === 'all' ? '' : SECTION_NAMES[filter]
+  const { wire } = snapshot.silence
   return (
     <div className="stories" data-testid="stories" data-filter={filter}>
       <div className="stories-bar">
@@ -367,6 +382,12 @@ export function Stories({ snapshot, now }: { snapshot: BiasSnapshot; now: number
         </div>
       </div>
 
+      {wire !== null ? (
+        <p className="news-late" data-testid="news-late">
+          {snapshot.sources.find((source) => source.key === 'wire')?.label ?? 'The fast wire'} {wire > 0 ? `has not answered since ${whenLabel(wire, now)}` : 'is not answering'}: headlines may be late.
+        </p>
+      ) : null}
+
       {/* The leaders step aside for what is found, and a section that has none shows none. */}
       {searching || (leaders.length === 0 && snapshot.latest.length > 0) ? null : (
         <section className="news-top" aria-label={name === '' ? 'Top stories' : `Top stories in ${name}`} data-testid="news-top">
@@ -377,7 +398,7 @@ export function Stories({ snapshot, now }: { snapshot: BiasSnapshot; now: number
           {leaders.length > 0 ? (
             <ol className="top-stories">
               {leaders.map((item, index) => (
-                <Story key={item.id} headline={item} now={now} tier={standing(item, filter)} open={open.has(leaderRow(item.id))} onToggle={toggle} fresh={since !== null && item.at > since} rank={index + 1} />
+                <Story key={item.id} headline={item} now={now} tier={standing(item, filter)} open={open.has(leaderRow(item.id))} onToggle={toggle} fresh={since !== null && item.seenAt > since} rank={index + 1} />
               ))}
             </ol>
           ) : (
@@ -390,7 +411,7 @@ export function Stories({ snapshot, now }: { snapshot: BiasSnapshot; now: number
         <header className="bias-card-head">
           <h2>{searching ? `Found ${listed.length}` : 'Latest'}</h2>
           <span className="bias-fine">
-            {since !== null && (fresh.get(filter) ?? 0) > 0 ? `${fresh.get(filter)} since you last looked at ${ctClockLabel(since)} · ` : ''}
+            {since !== null && (fresh.get(filter) ?? 0) > 0 ? `${fresh.get(filter)} since you last looked at ${whenLabel(since, now)} · ` : ''}
             Newest first
           </span>
         </header>
@@ -398,7 +419,7 @@ export function Stories({ snapshot, now }: { snapshot: BiasSnapshot; now: number
           <>
             <ul className="stories-list">
               {recent.slice(0, rows).map((item) => (
-                <Story key={item.id} headline={item} now={now} tier={standing(item, filter)} open={open.has(item.id)} onToggle={toggle} fresh={since !== null && item.at > since} />
+                <Story key={item.id} headline={item} now={now} tier={standing(item, filter)} open={open.has(item.id)} onToggle={toggle} fresh={since !== null && item.seenAt > since} />
               ))}
             </ul>
             {recent.length > rows ? (
