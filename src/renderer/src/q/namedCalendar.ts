@@ -46,3 +46,11 @@ const phrase = new RegExp(`\\s*(?:${PLACED}|\\b)${NAME}(?:${JOIN}${NAME})*(?:\\s
 export function withoutCalendar(text: string): string {
   return text.replace(phrase, ' ').replace(/\s+/g, ' ').replace(/\s+([?.!,])/g, '$1').trim()
 }
+
+/** Each calendar's own answer to it, under its name when it has one; '' when none has an answer. */
+export const answersOf = <Part extends { name: string }>(each: readonly Part[], answer: (part: Part) => string, between = '\n'): string =>
+  each
+    .map((part) => ({ name: part.name, text: answer(part) }))
+    .filter((part) => part.text)
+    .map((part) => (part.name ? `${part.name} · ${part.text}` : part.text))
+    .join(between)

@@ -4,8 +4,9 @@ import { INSTRUMENT_KEYS } from '@shared/risk'
 import { CT } from '@shared/bias/clock'
 import { clockText, shiftWindows } from '@shared/trades/time'
 import { appNow } from '../../state/store'
-import { useAllEntries, useConfig } from '../../trades/select'
-import { useJournal } from '../insights/evidence'
+import { BookTag } from '../../trades/BookSwitch'
+import { useBookEntries, useConfig } from '../../trades/select'
+import { useAsked, useJournal } from '../insights/evidence'
 import { basisText, type Basis } from '../insights/model'
 import { describeRule, type Policy } from '../insights/scenarioModel'
 import type { Series } from '../research/data'
@@ -368,9 +369,11 @@ function Bracket({ series, onData, plan, set }: { series?: Series; onData: () =>
 }
 
 export default function Scenarios(props: Props) {
-  const { onBack, series, onData, query = '' } = props
-  const { journal, loaded, error } = useJournal()
-  const entries = useAllEntries()
+  const { onBack, series, onData, query: asked = '' } = props
+  // A rule is tried on the days of one calendar, never on two calendars' dollars added up.
+  const { book, query } = useAsked(asked)
+  const { journal, loaded, error } = useJournal(book)
+  const entries = useBookEntries(book)
   const seed = useMemo(() => initialStudy(query, journal.today), [query, journal.today])
   const [price, setPrice] = useState(seed.price)
   const [plan, setPlan] = useState<Plan>(seed.plan)
@@ -397,6 +400,7 @@ export default function Scenarios(props: Props) {
           <ArrowLeft size={19} />
         </button>
         <h1>What if?</h1>
+        <BookTag book={book} testId="scenarios-book" />
         <small>Chicago time</small>
         <span className="qb-spacer" />
         <button

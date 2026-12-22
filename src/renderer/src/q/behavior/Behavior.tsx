@@ -16,9 +16,10 @@ import { CT, ctClockLabel } from '@shared/bias/clock'
 import { displayTime } from './time'
 import { appNow } from '../../state/store'
 import { openEntry } from '../../trades/actions'
-import { useConfig, useAllEntries } from '../../trades/select'
+import { BookTag } from '../../trades/BookSwitch'
+import { useBookEntries, useConfig } from '../../trades/select'
 import { useTrades } from '../../trades/store'
-import { useJournal } from '../insights/evidence'
+import { useAsked, useJournal } from '../insights/evidence'
 import { basisText, valueText, type Basis } from '../insights/model'
 import { type Series } from '../research/data'
 import { useMoments, useMomentError, loadMoments } from '../research/moments'
@@ -411,10 +412,11 @@ function picker(t: Topic | undefined) {
 }
 
 export default function Behavior(props: Props) {
-  const { query = '', entryId, series, onBack } = props
-  const { journal, loaded, error } = useJournal()
+  const { query: asked = '', entryId, series, onBack } = props
+  const { book, query } = useAsked(asked)
+  const { journal, loaded, error } = useJournal(book)
   const config = useConfig()
-  const entries = useAllEntries()
+  const entries = useBookEntries(book)
   // The calendar's day pages: the plan before the open and About the day (calendar.ts).
   const days = useTrades((s) => s.days)
   // Check-ins he saved before Q stopped asking: kept, shown read only, never asked for again, and a
@@ -461,9 +463,11 @@ export default function Behavior(props: Props) {
           <ListChecks size={16} /> Earlier check-ins <ChevronDown size={14} />
         </button>
       </div>
-      <h1>Behavior</h1>
+      <h1>
+        Behavior <BookTag book={book} testId="behavior-book" />
+      </h1>
       <p>
-        One decision per trade across all accounts, including sim. Chicago time (CT). The next trading day starts at 5 PM. Q
+        One decision per trade across all accounts in this calendar, including sim. Chicago time (CT). The next trading day starts at 5 PM. Q
         reads your trades and days in Trades: your tags, mistakes, rules and words, and each day’s plan before the open and About
         the day. It asks you for nothing.
       </p>

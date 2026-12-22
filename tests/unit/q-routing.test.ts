@@ -33,7 +33,7 @@ vi.mock('../../src/renderer/src/q/memory', () => ({
   relevant: () => []
 }))
 vi.mock('../../src/renderer/src/q/insights/evidence', () => ({
-  getEvidence: (text: string) => ({ ...reportEvidence(journal, text), journal, loaded: true, error: null })
+  getEvidence: (text: string) => ({ ...reportEvidence(journal, text), journal, each: () => [{ name: '', journal, entries: [] }], loaded: true, error: null })
 }))
 vi.mock('../../src/renderer/src/q/voice/VoicePicker', () => ({ stopSpeaking: () => {}, isSpeechEnabled: () => false }))
 vi.mock('../../src/renderer/src/q/capture/log', () => ({}))

@@ -8,7 +8,7 @@
  * review opens the one before it, the day he just traded.
  */
 import { ctParts } from '@shared/bias/clock'
-import { bookOf, soleBookOf } from '@shared/trades/book'
+import { calendarsOf, soleBookOf } from '@shared/trades/book'
 import { momentsOf } from '@shared/trades/import/entry'
 import { isCounted } from '@shared/trades/query'
 import { dayRollMinutes, tradingDayAt } from '@shared/trades/time'
@@ -40,17 +40,18 @@ export function reviewedDay(at: number, zone: string): string {
 /**
  * The calendar (Eval | Funded) of the last trade he had taken on `day` by `at`, on the journal's
  * clock, among the trades that count: where the trades a reminder about today speaks of are, or the
- * last of them (insights/model.ts). Undefined when none of that day has a time.
+ * last of them (insights/model.ts). Undefined when none of that day has a time, and when that trade
+ * is in both: the calendar showing has it.
  */
 export function lastBookOf(entries: Iterable<Entry>, day: string, zone: string, at: number): Book | undefined {
-  let last: { tIn: number; id: string; book: Book } | undefined
+  let last: { tIn: number; id: string; books: readonly Book[] } | undefined
   for (const entry of entries) {
     if (entry.data.kind !== 'trade' || entry.data.day !== day || !isCounted(entry)) continue
     const tIn = momentsOf(entry.data, zone)?.tIn
     if (tIn === undefined || !(tIn <= at)) continue
-    if (!last || tIn > last.tIn || (tIn === last.tIn && entry.id < last.id)) last = { tIn, id: entry.id, book: bookOf(entry.data) }
+    if (!last || tIn > last.tIn || (tIn === last.tIn && entry.id < last.id)) last = { tIn, id: entry.id, books: calendarsOf(entry.data) }
   }
-  return last?.book
+  return last?.books.length === 1 ? last.books[0] : undefined
 }
 
 /**

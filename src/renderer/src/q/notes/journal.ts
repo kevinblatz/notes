@@ -13,6 +13,7 @@ import { tradeDay } from '@shared/bias/clock'
 import { isSaidOnly } from '@shared/trades/math'
 import { isLive } from '@shared/trades/query'
 import { momentOf } from '@shared/trades/time'
+import { joinTwins } from '@shared/trades/twins'
 import type { Entry, EntryData } from '@shared/trades/types'
 import type { Moment } from '../research/decisions'
 
@@ -56,10 +57,10 @@ export function tally(entries: readonly Entry[], decisions: number): JournalDay 
   return out
 }
 
-/** A trading day's journal: its entries by label, and its Lab decisions. */
+/** A trading day's journal: its entries by label (a trade his Eval and Funded calendars each hold is one), and its Lab decisions. */
 export function dayInJournal(day: string, entries: readonly Entry[], moments: readonly Moment[]): JournalDay {
   return tally(
-    entries.filter((entry) => isLive(entry) && entry.data.day === day),
+    joinTwins(entries.filter((entry) => isLive(entry) && entry.data.day === day), 'eval'),
     moments.filter((moment) => tradeDay(moment.at) === day).length
   )
 }

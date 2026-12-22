@@ -44,7 +44,7 @@ vi.mock('../../src/renderer/src/q/research/moments', () => ({ loadMoments: async
 vi.mock('../../src/renderer/src/q/insights/evidence', async () => {
   const { indexJournal, reportEvidence } = await vi.importActual<typeof import('../../src/renderer/src/q/insights/model')>('../../src/renderer/src/q/insights/model')
   const journal = indexJournal([], defaultJournalConfig('America/Chicago', 0), '2026-12-17')
-  return { getEvidence: (text: string) => ({ ...reportEvidence(journal, text), journal, loaded: true, error: null }) }
+  return { getEvidence: (text: string) => ({ ...reportEvidence(journal, text), journal, each: () => [{ name: '', journal, entries: [] }], loaded: true, error: null }) }
 })
 vi.mock('../../src/renderer/src/q/voice/VoicePicker', () => ({ stopSpeaking: () => {}, isSpeechEnabled: () => false }))
 vi.mock('../../src/renderer/src/q/capture/log', () => ({}))

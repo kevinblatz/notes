@@ -5,7 +5,7 @@ import { references, chooseReference, hasEvidence, initialSource, referencePictu
 import { SavedTrade } from './SavedTrade'
 import { stamp, localInput, decisionTime, intervalLabel } from './context'
 import { openEntry } from '../../trades/actions'
-import { useAllEntries, useConfig } from '../../trades/select'
+import { useConfig, useTradesOnce } from '../../trades/select'
 import { appNow } from '../../state/store'
 import { useJournal } from '../insights/evidence'
 import type { Series } from '../research/data'
@@ -61,7 +61,7 @@ export default function Matches({
 }: Props) {
   const { loaded, error, journal } = useJournal()
   const config = useConfig(),
-    entries = useAllEntries()
+    entries = useTradesOnce()
   const moments = useMoments()
   // His notes with q on: a market read written before a trade's entry is part of its pre-entry
   // evidence, so the trade is ready when it is the only evidence; drawn again when the notes change.

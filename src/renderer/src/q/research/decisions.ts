@@ -1,4 +1,5 @@
 import { CT, MINUTE_MS } from '@shared/bias/clock'
+import { joinTwins } from '@shared/trades/twins'
 import type { Entry } from '@shared/trades/types'
 export interface Moment {
   id: string
@@ -169,12 +170,12 @@ type Fill = { id: string; at: number; out: number | null; symbol: string; direct
 export function reconcileMoments(rows: Moment[], entries: readonly Entry[]): Moment[] {
   const live = new Set<string>()
   const fills: Fill[] = []
-  for (const entry of entries) {
-    const d = entry.data
-    if (entry.deletedAt != null || d.draft || d.kind !== 'trade') continue
-    live.add(entry.id)
+  const trades = entries.filter((entry) => entry.deletedAt == null && !entry.data.draft && entry.data.kind === 'trade')
+  for (const { id } of trades) live.add(id)
+  // A trade his Eval and Funded calendars each hold is one execution: its Eval copy's.
+  for (const { id, data: d } of joinTwins(trades, 'eval')) {
     if (!d.missed && d.imported && d.direction && d.instrument)
-      fills.push({ id: entry.id, at: d.imported.tIn, out: d.imported.tOut, symbol: d.instrument, direction: d.direction })
+      fills.push({ id, at: d.imported.tIn, out: d.imported.tOut, symbol: d.instrument, direction: d.direction })
   }
   fills.sort((a, b) => a.at - b.at)
   const groups = new Map<string, Moment[]>()

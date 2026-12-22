@@ -5,7 +5,7 @@
  * visible, editable and linkable in Trades, and in no figure until his Tradesyncer import confirms
  * a fill. The import then fills that same entry, so the trade is counted once. */
 import type { Speller } from '@shared/spelling'
-import { BOOK_NAME, bookOf, otherBook } from '@shared/trades/book'
+import { BOOK_NAME, bookOf, otherBook, shownIn, standsIn } from '@shared/trades/book'
 import { isSaidOnly } from '@shared/trades/math'
 import { isLive } from '@shared/trades/query'
 import { withoutQuotedNotes } from '@shared/trades/quotedNotes'
@@ -20,7 +20,7 @@ import { applyBatch, ensureJournalLoaded, openImport, roleOnArrival, undoJournal
 import { importOffers } from '../../trades/import/downloads'
 import { offersOf } from '../../trades/import/offers'
 import { onFileFor, linkedData } from '../../trades/said/model'
-import { showingBook } from '../../trades/select'
+import { entrySeen, showingBook } from '../../trades/select'
 import { entryById, getTrades, type JournalUndo } from '../../trades/store'
 import { calendarSaid } from '../namedCalendar'
 import { alreadySaid, matchingEntries, onFileReceipt, prepareThought, receipt } from './thought'
@@ -42,7 +42,7 @@ const unavailable = { message: 'I couldn’t open the journal. Try again from Tr
 function withCalendar(message: string, entryId: string): string {
   const entry = entryById(entryId)
   if (!entry) return message
-  const book = bookOf(entry.data)
+  const book = shownIn(entry.data, showingBook())
   if (book === 'eval' && showingBook() === 'eval') return message
   const lines = message.split('\n')
   const asked = lines.length > 1 && lines.at(-1)!.endsWith('?') ? lines.splice(-1) : []
@@ -176,7 +176,7 @@ async function save(id: string | undefined, text: string, images: string[], now:
     const book = named ?? showingBook()
     const zone = config.profile.timeZone
     const within = (where: Book) => {
-      const those = Object.values(entries).filter((entry) => bookOf(entry.data) === where)
+      const those = Object.values(entries).filter((entry) => standsIn(entry.data, where))
       const matches = matchingEntries(note, those)
       return { matches, file: matches.length || note.missed ? null : onFileFor(note, those, zone) }
     }
@@ -211,9 +211,10 @@ async function save(id: string | undefined, text: string, images: string[], now:
     id = matches[0]!.id
   }
   const entry = entries[id]
-  if (!entry || !isLive(entry) || entry.data.kind !== 'trade')
+  // As the calendar showing sees it: with accounts in both, `updateEntry` leaves the other calendar's as they are.
+  const prior = entrySeen(id, state)?.data
+  if (!entry || !prior || !isLive(entry) || prior.kind !== 'trade')
     return { message: 'I couldn’t find that trade. Check the original entry in Trades.' }
-  const prior = entry.data
   shots = shots.filter((shot) => !prior.shots.some((held) => held.id === shot.id))
   const words = alreadySaid(prior, text) ? '' : text
   if (!words.trim() && shots.length === 0)
@@ -232,10 +233,10 @@ async function save(id: string | undefined, text: string, images: string[], now:
   const stack = getTrades().undo
   const step = stack.at(-1)
   const ok = await write
-  if (ok && step?.kind === 'data' && step.id === id && step.before === prior && !state.saving[id])
+  if (ok && step?.kind === 'data' && step.id === id && step.before === entry.data && !state.saving[id])
     rememberCapture(id, stack, step, entry.revision + 1)
   // A said-only trade whose day's file is in, in its own calendar: say why it still waits (no import will confirm it by itself).
-  const own = Object.values(entries).filter((other) => bookOf(other.data) === bookOf(next))
+  const own = Object.values(entries).filter((other) => standsIn(other.data, bookOf(next)))
   const file = isSaidOnly(next) ? onFileFor(next, own, config.profile.timeZone) : null
   return ok ? { entryId: id, message: withCalendar(receipt(next, config, true, file), id) } : failed
 }
@@ -247,7 +248,7 @@ async function save(id: string | undefined, text: string, images: string[], now:
  */
 async function addToTradeOnFile(target: Entry, note: EntryData, text: string, now: number, speller: Speller | null): Promise<CaptureReply> {
   const { config } = getTrades()
-  const prior = target.data
+  const prior = (entrySeen(target.id) ?? target).data
   const role = roleOnArrival(prior)
   const told = { ...note, shots: note.shots.map((shot) => ({ ...shot, role })) }
   if (alreadySaid(prior, text) && told.shots.every((shot) => prior.shots.some((held) => held.id === shot.id)))
@@ -258,7 +259,7 @@ async function addToTradeOnFile(target: Entry, note: EntryData, text: string, no
   const stack = getTrades().undo
   const step = stack.at(-1)
   const ok = await write
-  if (ok && step?.kind === 'data' && step.id === target.id && step.before === prior && !getTrades().saving[target.id])
+  if (ok && step?.kind === 'data' && step.id === target.id && step.before === target.data && !getTrades().saving[target.id])
     rememberCapture(target.id, stack, step, target.revision + 1)
   return ok ? { entryId: target.id, message: withCalendar(onFileReceipt(joined.data, config), target.id) } : failed
 }

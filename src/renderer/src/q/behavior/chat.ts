@@ -1,8 +1,8 @@
 import { brief, filters, isBehaviorQuestion } from './questions'
 import { report } from './report'
 import { readCheckins } from './checkins'
-import type { Entry } from '@shared/trades/types'
-import type { Journal } from '../insights/model'
+import type { NamedJournal } from '../insights/evidence'
+import { answersOf } from '../namedCalendar'
 export { isBehaviorQuestion }
 
 // Keep this import safe for both the tiny routing path and offline tests.
@@ -15,7 +15,6 @@ export async function askBehavior(text: string): Promise<string> {
       { getEvidence },
       { appNow },
       { getTrades },
-      { allEntries },
       { ensureJournalLoaded }
     ] = await Promise.all([
       import('../research/data'),
@@ -23,19 +22,19 @@ export async function askBehavior(text: string): Promise<string> {
       import('../insights/evidence'),
       import('../../state/store'),
       import('../../trades/store'),
-      import('../../trades/select'),
       import('../../trades/actions')
     ])
     if (!(await ensureJournalLoaded())) return 'I couldn’t load your trade history. Try opening Trades.'
     await loadMoments()
     const data = await getSeries()
-    const { journal, calendars } = getEvidence(text)
-    // His day pages, check-ins and what he told Q are about him, in either calendar; the trades are the ones he names.
-    const answer = (part: { journal: Journal; entries: Entry[] }): string =>
+    // His day pages, check-ins and what he told Q are about him, in either calendar; the trades are the
+    // ones of the calendar he names, else of the one showing, as on Behavior's page.
+    const answer = ({ journal, entries }: NamedJournal): string =>
       brief(
         report(
           {
-            ...part,
+            journal,
+            entries,
             days: getTrades().days,
             config: getTrades().config,
             now: appNow(),
@@ -47,8 +46,7 @@ export async function askBehavior(text: string): Promise<string> {
         ),
         text
       )
-    if (!calendars?.length) return answer({ journal, entries: allEntries() })
-    return calendars.map((item) => `${item.name} · ${answer({ journal: item.journal, entries: item.entries })}`).join('\n\n')
+    return answersOf(getEvidence(text).each(), answer, '\n\n')
   } catch {
     return 'I couldn’t read your local research data. Check the journal in Trades and your earlier check-ins in Behavior.'
   }

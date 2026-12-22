@@ -1,10 +1,9 @@
 import { useMemo, useState } from 'react'
 import { ArrowLeft, ArrowUpRight, ChevronDown, Clock3, Import, Search, Sparkles } from 'lucide-react'
-import { BOOK_NAME } from '@shared/trades/book'
 import { clockText } from '@shared/trades/time'
 import { ensureJournalLoaded, openEntry, openImport } from '../../trades/actions'
-import { calendarsNamed, withoutCalendar } from '../namedCalendar'
-import { useJournal } from './evidence'
+import { BookTag } from '../../trades/BookSwitch'
+import { useAsked, useJournal } from './evidence'
 import {
   analyze,
   basisText,
@@ -251,10 +250,7 @@ function Readout({
 }
 
 export default function Insights({ query: asked = '', onAsk, onBack, openTrades }: Props) {
-  // Opened from an answer about one calendar (Eval | Funded): that calendar's trades, and its name in the heading.
-  const named = calendarsNamed(asked)
-  const book = named.length === 1 ? named[0] : undefined
-  const query = book ? withoutCalendar(asked) : asked
+  const { book, query } = useAsked(asked)
   const { journal, loaded, error } = useJournal(book)
   const [period, setPeriod] = useState<Range>(() => rangeOf(query))
   const [selected, setSelected] = useState<Basis | undefined>()
@@ -274,7 +270,8 @@ export default function Insights({ query: asked = '', onAsk, onBack, openTrades 
         <button type="button" className="qi-link" onClick={onBack}>
           <ArrowLeft size={15} aria-hidden /> Q
         </button>
-        <h2>Trade insights{book ? ` · ${BOOK_NAME[book]}` : ''}</h2>
+        <h2>Trade insights</h2>
+        <BookTag book={book} testId="insights-book" />
         {loaded && journal.rows.length > 0 ? (
           <div className="qi-filters">
             <select
@@ -378,7 +375,7 @@ export default function Insights({ query: asked = '', onAsk, onBack, openTrades 
             />
           ) : null}
           <small>
-            {journal.scope}. Copied trades count once. P/L includes every account that took the trade. I use your breakeven
+            {journal.scope}. Copied trades count once. P/L includes every account of this calendar that took the trade. I use your breakeven
             setting and leave missing values blank. I skip drafts, missed trades and trades logged as a group.
           </small>
         </>

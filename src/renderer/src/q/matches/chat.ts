@@ -1,5 +1,5 @@
 import { ensureJournalLoaded } from '../../trades/actions'
-import { allEntries } from '../../trades/select'
+import { tradesOnce } from '../../trades/select'
 import { getTrades } from '../../trades/store'
 import { appNow } from '../../state/store'
 import { getSeries } from '../research/data'
@@ -12,7 +12,7 @@ export async function askMatches(text: string, image?: string): Promise<string> 
   try {
     const series = await getSeries().catch(() => undefined)
     const state = getTrades()
-    const report = await search({ text, image }, allEntries(state), state.config, series, appNow())
+    const report = await search({ text, image }, tradesOnce(state), state.config, series, appNow())
     if (!report.matches.length) return explainEmpty(report)
     const n = report.matches.filter((m) => m.picture !== null).length
     return (

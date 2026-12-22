@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ArrowUpRight, Bookmark, ChevronRight, Clapperboard, Clock3, Search, ShieldCheck, Video } from 'lucide-react'
+import { bookOf, inBoth } from '@shared/trades/book'
 import type { Entry } from '@shared/trades/types'
 import { entryNet, inNoFigure, isSaidOnly, realizedR } from '@shared/trades/math'
 import { TradeVideos } from '../clip/TradeVideos'
 import { openJournal } from '../review'
 import { attachmentUrl } from '@shared/types'
 import { ensureJournalLoaded, openEntry } from '../../trades/actions'
-import { useAllEntries, useConfig } from '../../trades/select'
+import { BookTag } from '../../trades/BookSwitch'
+import { useAllEntries, useConfig, useEntry, useShowingBook } from '../../trades/select'
 import { useTrades } from '../../trades/store'
 import { money, price, r, tradeTitle } from '../../trades/format'
 import { readMomentImage, useMoments, loadMoments, useMomentError } from '../research/moments'
@@ -60,8 +62,12 @@ function timestamp(clip: Clip) {
 }
 function Receipt({ entry, props }: { entry?: Entry; props: Props }) {
   const config = useConfig()
-  if (!entry) return null
-  const d = entry.data
+  const showing = useShowingBook()
+  // Its money is that of the calendar showing in Trades, else of the one it is in: said when that is not plain.
+  const seen = useEntry(entry?.id ?? '') ?? entry
+  if (!entry || !seen) return null
+  const d = seen.data
+  const book = bookOf(d)
   const net = entryNet(d, { config })
   const R = inNoFigure(d) ? null : realizedR(d, { config })
   const items = [
@@ -78,6 +84,7 @@ function Receipt({ entry, props }: { entry?: Entry; props: Props }) {
       {entry.data.kind === 'trade' && !entry.data.draft && <TradeVideos key={entry.id} entryId={entry.id} readOnly />}
       <div className="qt-receipt">
         <div className="qt-row qt-wrap">
+          {(book !== showing || inBoth(entry.data)) && <BookTag book={book} testId="qt-book" />}
           {items.map((item, i) => (
             <span key={i}>{item}</span>
           ))}

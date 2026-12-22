@@ -1,16 +1,18 @@
 /**
  * Q reads the journal. It never writes a signal, a grade, or the model's guess back as a fact.
- * One idea = one observation even when copied. Net, gross, R and missing values stay separate.
+ * One idea = one observation however many accounts, or calendars (Eval | Funded), it was on. Net,
+ * gross, R and missing values stay separate, and so do the dollars of the two calendars.
  * No embeddings, account identifiers, raw paragraphs or attachments leave this module.
  */
-import { BOOK_NAME, bookOf } from '@shared/trades/book'
+import { BOOK_NAME, bookOf, entryIn, inBoth, shownIn } from '@shared/trades/book'
 import { momentsOf } from '@shared/trades/import/entry'
 import { CT } from '@shared/bias/clock'
 import { timeFilters, inTimeFilter } from './timeFilters'
 import { entryNet, isSaidOnly, legNet, outcomeOf, planOf, realizedR, riskStopOf } from '@shared/trades/math'
 import { hasTradeFacts, isCounted, isLive } from '@shared/trades/query'
 import { addDays, clockText, momentOf, periodRange, journalClock, tradingDayAt } from '@shared/trades/time'
-import type { Entry, JournalConfig, ListItem, Outcome, Period } from '@shared/trades/types'
+import { joinTwins } from '@shared/trades/twins'
+import type { Book, Entry, JournalConfig, ListItem, Outcome, Period } from '@shared/trades/types'
 import { moneyText, rText } from '@shared/trades/similar'
 import { shortTally } from '../../trades/format'
 import { MIN_SAMPLE, rate as rateText } from '../sample'
@@ -52,8 +54,18 @@ export interface Observation {
   setups: string[]
   framed: string[]
   fromFile: boolean
-  /** In the Funded calendar (Eval | Funded). Q counts both; only where to look for the trade differs. */
+  /** It is in Funded and not in Eval: where to look for it, and whose its dollars are. */
   funded?: true
+  /** It is in both calendars; its result here is the part of the one showing. */
+  both?: true
+  /**
+   * The calendar its dollars are of, on every row when the journal has to say so: some trade of it is not in
+   * the calendar showing, or not in that one alone. Every trade counts, once; dollars are only ever added
+   * within one calendar (`moneyOf`). Missing: there is one calendar to speak of, and nothing is said of it.
+   */
+  of?: Book
+  /** It is not in the calendar showing, so its dollars wait outside that one's. */
+  away?: true
 }
 export interface Journal {
   rows: Observation[]
@@ -131,7 +143,10 @@ export function indexJournal(
     mistakes = fromList(config.mistakes)
   const zone = config.profile.timeZone
   const trackRules = config.profile.trackRules === true
-  for (const entry of entries) {
+  /** The calendar showing in Trades: a trade in both is read with that one's accounts and money. */
+  const showing = bookOf(config.ui)
+  for (const whole of joinTwins(entries, showing)) {
+    const entry = entryIn(whole, shownIn(whole.data, showing))
     const d = entry.data
     // A trade only said to Q is in no figure, but it is a trade of its day with no result on file
     // yet: like a trade with no result, it marks that day as not complete (`runs`), so today's
@@ -222,8 +237,15 @@ export function indexJournal(
       rules: status === 'none' ? [] : [status === 'broke' ? 'Rule broken' : 'Followed marked rules'],
       framed: d.confluences.filter((c) => c.origin?.from !== 'default' && c.tf).map((c) => c.tf + ' ' + (conf.get(c.id) ?? '')),
       fromFile: !!d.imported,
-      ...(bookOf(d) === 'funded' ? { funded: true as const } : {})
+      ...(inBoth(whole.data) ? { both: true as const } : bookOf(d) === 'funded' ? { funded: true as const } : {})
     })
+  }
+  const calendar = (row: Observation): Book => (row.both ? showing : row.funded ? 'funded' : 'eval')
+  if (rows.some((row) => row.both || calendar(row) !== showing)) {
+    for (const row of rows) {
+      row.of = calendar(row)
+      if (row.of !== showing) row.away = true
+    }
   }
   rows.sort((a, b) => b.day.localeCompare(a.day) || (b.start ?? 0) - (a.start ?? 0) || a.id.localeCompare(b.id))
   return {
@@ -239,8 +261,19 @@ export function indexJournal(
   }
 }
 
+/**
+ * Whose dollars stand for these trades when they are of both calendars: the one showing's when any of
+ * them is in it, else the other's. Undefined when there is nothing to say, and for R: that is the
+ * trade's own, whatever account it was on.
+ */
+export const moneyOf = (rows: readonly Observation[], basis: Basis): Book | undefined =>
+  basis === 'r' ? undefined : (rows.find((row) => !row.away) ?? rows[0])?.of
+/** The trades whose dollars can be added. */
+const addable = (rows: readonly Observation[], of: Book | undefined) => rows.filter((row) => of === undefined || row.of === of)
+
 export type Totals = ReturnType<typeof totals>
-export function totals(rows: Observation[], basis: Basis) {
+/** Counts and outcomes over all of them; the sum over those with a result in `of`'s dollars. Compared groups are given one `of`. */
+export function totals(rows: Observation[], basis: Basis, of = moneyOf(rows, basis)) {
   let wins = 0,
     known = 0,
     losses = 0,
@@ -250,29 +283,31 @@ export function totals(rows: Observation[], basis: Basis) {
     if (row.outcome !== null) known++
     if (row.outcome === 'win') wins++
     if (row.outcome === 'loss') losses++
-    if (row[basis] !== null) {
+    if (row[basis] !== null && (of === undefined || row.of === of)) {
       sum += row[basis]
       measured++
     }
   }
   const total = measured && Number.isSafeInteger(sum) ? sum : null
-  return { n: rows.length, known, wins, losses, measured, total, mean: total === null ? null : total / measured }
+  return { n: rows.length, known, wins, losses, measured, total, mean: total === null ? null : total / measured, of }
 }
 export const valueText = (n: number | null, basis: Basis) =>
   n === null ? '—' : basis === 'r' ? rText(Math.round(n)) : moneyText(Math.round(n))
-export const basisText = (basis: Basis) => (basis === 'net' ? 'net' : basis === 'gross' ? 'before fees' : 'in R')
+/** "net", "before fees", "in R"; "net in Eval" when both calendars have trades. */
+export const basisText = (basis: Basis, of?: Book) =>
+  basis === 'r' ? 'in R' : (basis === 'net' ? 'net' : 'before fees') + (of ? ' in ' + BOOK_NAME[of] : '')
 /** "4 W 2 L 1 BE": as Trades writes it. */
 export const winsAndLosses = (t: Pick<Totals, 'known' | 'wins' | 'losses'>) =>
   shortTally({ wins: t.wins, losses: t.losses, flats: t.known - t.wins - t.losses })
 export function tally(t: Totals, basis: Basis) {
   const result =
-    t.total === null ? '' : ` · ${valueText(t.total, basis)} ${basisText(basis)}${t.measured < t.n ? ' on ' + t.measured : ''}`
+    t.total === null ? '' : ` · ${valueText(t.total, basis)} ${basisText(basis, t.of)}${t.measured < t.n ? ' on ' + t.measured : ''}`
   return `${t.n} trade${t.n === 1 ? '' : 's'}${t.known ? ' · ' + winsAndLosses(t) : ''}${result}`
 }
 export function rowResult(row: Observation, unit: Journal['unit']) {
   if (unit === 'money') {
-    if (row.net !== null) return moneyText(row.net) + ' net'
-    if (row.gross !== null) return moneyText(row.gross) + ' before fees'
+    if (row.net !== null) return moneyText(row.net) + ' ' + basisText('net', row.of)
+    if (row.gross !== null) return moneyText(row.gross) + ' ' + basisText('gross', row.of)
   }
   return row.r === null ? (row.outcome ?? 'No result') : rText(row.r)
 }
@@ -291,9 +326,15 @@ export function selectPeriod(j: Journal, range: Range) {
   return span ? j.rows.filter((x) => x.day >= span.from && x.day <= span.to) : j.rows
 }
 export function chooseBasis(j: Journal, rows: Observation[]): Basis {
-  return j.unit === 'r' ? 'r' : rows.some((x) => x.net !== null) ? 'net' : rows.some((x) => x.gross !== null) ? 'gross' : 'r'
+  const own = addable(rows, moneyOf(rows, 'net'))
+  return j.unit === 'r' ? 'r' : own.some((x) => x.net !== null) ? 'net' : own.some((x) => x.gross !== null) ? 'gross' : 'r'
 }
-export function breakdown(rows: Observation[], basis: Basis, dimension: 'hours' | 'mistakes' | 'setups' | 'rules' | 'days') {
+export function breakdown(
+  rows: Observation[],
+  basis: Basis,
+  dimension: 'hours' | 'mistakes' | 'setups' | 'rules' | 'days',
+  of = moneyOf(rows, basis)
+) {
   const by = bucket(rows, (t) =>
     dimension === 'hours'
       ? t.minute === null
@@ -303,7 +344,7 @@ export function breakdown(rows: Observation[], basis: Basis, dimension: 'hours' 
         ? [t.day]
         : t[dimension]
   )
-  return Array.from(by, ([label, items]) => ({ label, items, ...totals(items, basis) })).sort((a, b) =>
+  return Array.from(by, ([label, items]) => ({ label, items, ...totals(items, basis, of) })).sort((a, b) =>
     dimension === 'hours' || dimension === 'days' ? a.label.localeCompare(b.label) : b.n - a.n || a.label.localeCompare(b.label)
   )
 }
@@ -374,7 +415,7 @@ export function analyze(j: Journal, range: Range = 'all', preferred?: Basis) {
   const setups = breakdown(rows, basis, 'setups')
   const rules = breakdown(rows, basis, 'rules')
   const figures = totals(rows, basis)
-  const scenario = replay(rows, j.runs, basis)
+  const scenario = replay(addable(rows, figures.of), j.runs, basis)
   return { range, rows, basis, figures, hours, best, worst, mistakes, setups, rules, scenario }
 }
 export type Analysis = ReturnType<typeof analyze>
@@ -383,6 +424,8 @@ const hourOf = (t: Observation) => (t.minute === null ? null : clockText(Math.fl
 export interface HeldHour {
   label: string
   basis: Basis
+  /** Whose dollars these are, when both calendars have trades (`moneyOf`). */
+  of: Book | undefined
   /** The first held-out day. */
   split: string
   learned: { mean: number; measured: number }
@@ -403,24 +446,28 @@ export function heldOutHour(j: Journal): HeldHour | null {
   const learning = past.filter((t) => t.day < split),
     later = past.filter((t) => t.day >= split)
   const basis: Basis = j.unit === 'r' ? 'r' : chooseBasis(j, learning)
-  const ranked = breakdown(learning, basis, 'hours')
+  const of = moneyOf(past, basis)
+  const ranked = breakdown(learning, basis, 'hours', of)
     .filter((h) => h.measured >= MIN_SAMPLE && h.mean !== null)
     .sort((a, b) => b.mean! - a.mean!)
   const top = ranked[0]
   if (ranked.length < 2 || !top || top.mean! <= 0 || top.mean === ranked[1]!.mean) return null
   const held = totals(
     later.filter((t) => hourOf(t) === top.label),
-    basis
+    basis,
+    of
   )
   const rest = totals(
     later.filter((t) => hourOf(t) !== null && hourOf(t) !== top.label),
-    basis
+    basis,
+    of
   )
   if (held.measured < MIN_SAMPLE || rest.measured < MIN_SAMPLE || held.mean === null || rest.mean === null) return null
   if (held.mean <= 0 || held.mean <= rest.mean) return null
   return {
     label: top.label,
     basis,
+    of,
     split,
     learned: { mean: top.mean!, measured: top.measured },
     held: { mean: held.mean, measured: held.measured },
@@ -429,7 +476,7 @@ export function heldOutHour(j: Journal): HeldHour | null {
 }
 /** The reminder's words, with every number's n. */
 export function heldHourText(h: HeldHour, zone: string) {
-  const v = (n: number) => valueText(n, h.basis) + ' ' + basisText(h.basis)
+  const v = (n: number) => valueText(n, h.basis) + ' ' + basisText(h.basis, h.of)
   return (
     `${h.label} (${zone}) starts now. Before ${h.split} it had your best average, ${v(h.learned.mean)} across ${h.learned.measured} trades. ` +
     `From ${h.split} on it held: ${v(h.held.mean)} across ${h.held.measured}, against ${v(h.rest.mean)} across ${h.rest.measured} in your other hours. No forecast.`
@@ -459,17 +506,24 @@ function timedMatches(j: Journal, rows: Observation[], question: string) {
   const rate = known
     ? `You won ${wins} of ${known} trades with results: ${winsAndLosses(figures)}. Win rate: ${rateText(wins, known)}.`
     : 'No known outcomes for a win rate.'
-  const feeRows = window.fees ? items.filter((row) => row.net !== null && Number.isSafeInteger(row.fees)) : []
+  const feeRows = window.fees ? addable(items, figures.of).filter((row) => row.net !== null && Number.isSafeInteger(row.fees)) : []
   const fees = feeRows.reduce((acc, row) => acc + row.fees!, 0)
   const amounts = window.fees
     ? feeRows.length && Number.isSafeInteger(fees)
-      ? valueText(-fees, 'net') + ' in fees on ' + feeRows.length + ' of ' + n + ' trades with complete fees.'
+      ? valueText(-fees, 'net') +
+        ' in fees' +
+        (figures.of ? ' in ' + BOOK_NAME[figures.of] : '') +
+        ' on ' +
+        feeRows.length +
+        ' of ' +
+        n +
+        ' trades with complete fees.'
       : 'No complete fee records in this group.'
     : total === null
       ? 'No complete results ' + basisText(basis) + ' in this group.'
       : valueText(total, basis) +
         ' ' +
-        basisText(basis) +
+        basisText(basis, figures.of) +
         ' on ' +
         measured +
         ' of ' +
@@ -530,7 +584,7 @@ export function replayText(report: Analysis) {
   if (!s?.days)
     return 'I need entry times, exit times and results for each trade. I skip days with missing details or overlapping trades.'
   const format = (n: number) => valueText(n, report.basis)
-  return `Stopping after two losses in a row would have changed ${s.affected} of ${s.days} days. Your total would go from ${format(s.actual)} to ${format(s.kept)} ${basisText(report.basis)}, a change of ${format(s.delta)}. You’d miss ${s.passedWins} wins and avoid ${s.avoidedLosses} losses. Days left out · ${s.excluded}. Check for missing export pages.`
+  return `Stopping after two losses in a row would have changed ${s.affected} of ${s.days} days. Your total would go from ${format(s.actual)} to ${format(s.kept)} ${basisText(report.basis, report.figures.of)}, a change of ${format(s.delta)}. You’d miss ${s.passedWins} wins and avoid ${s.avoidedLosses} losses. Days left out · ${s.excluded}. Check for missing export pages.`
 }
 
 /** The bucket tagged on more trades than any other, from 2 trades up; none on a tie or from one trade. */
@@ -548,7 +602,7 @@ export function hoursText(report: Analysis, zone: string) {
   const label = (h: Bucket) => h.label + ' · ' + valueText(h.mean, basis) + ' average across ' + h.measured + ' trades'
   if (!best || !worst)
     return `I can compare two hours once each has ${minimum} results. So far, ${report.hours.reduce((n, h) => n + h.measured, 0)} trades have both an entry time and a result ${basisText(basis)} (${zone}).`
-  return `Your best average ${basisText(basis)} was at ${label(best)}. Lowest at ${label(worst)}. Times in ${zone}. Check for changes in trade size or account count.`
+  return `Your best average ${basisText(basis, best.of)} was at ${label(best)}. Lowest at ${label(worst)}. Times in ${zone}. Check for changes in trade size or account count.`
 }
 const rankedAverage = (buckets: Bucket[], lowest: boolean) =>
   buckets
@@ -627,7 +681,7 @@ export function reportEvidence(j: Journal, question: string) {
       result:
         t[timed.basis] === null
           ? (t.outcome ?? 'No result')
-          : valueText(t[timed.basis], timed.basis) + ' ' + basisText(timed.basis)
+          : valueText(t[timed.basis], timed.basis) + ' ' + basisText(timed.basis, t.of)
     }))
     return {
       timedStats: true,
@@ -680,10 +734,10 @@ export function reportEvidence(j: Journal, question: string) {
     today.length >= 2 && !j.runs.has(j.today) && today.every((t) => t.start !== null) && today[0]!.start !== today[1]!.start
       ? today[0]!.mistakes.find((m) => today[1]!.mistakes.includes(m))
       : undefined
-  const onPage =
-    repeated && today[0]!.funded !== today[1]!.funded
-      ? `One is on today’s page in ${BOOK_NAME.eval}, one in ${BOOK_NAME.funded}.`
-      : 'They are on today’s page in Trades.'
+  const apart = repeated && !today[0]!.both && !today[1]!.both && today[0]!.funded !== today[1]!.funded
+  const onPage = apart
+    ? `One is on today’s page in ${BOOK_NAME.eval}, one in ${BOOK_NAME.funded}.`
+    : 'They are on today’s page in Trades.'
   const reminder =
     lossStreak >= 2
       ? `Your last ${lossStreak} trades logged today were losses. Check your limit. What would tell you the next idea is wrong?`
@@ -714,7 +768,7 @@ export function reportEvidence(j: Journal, question: string) {
             const subset = rows.filter(
               (t) => t.cues.includes(axis) && match.cues.every((c) => axes.includes(c) || t.cues.includes(c))
             )
-            const stats = totals(subset, basis)
+            const stats = totals(subset, basis, report.figures.of)
             return (
               axis +
               ' · ' +
@@ -734,7 +788,7 @@ export function reportEvidence(j: Journal, question: string) {
         : ''
 
   let local = current + '. ' + recurring
-  if (comparison) local = ranges[range] + ' · ' + basisText(basis) + '\n' + comparison
+  if (comparison) local = ranges[range] + ' · ' + basisText(basis, report.figures.of) + '\n' + comparison
   else if (periodCompare && !match.cues.length) local = periodCompare
   else if (replayQuestion.test(question)) local = replayHelp
   else if (
@@ -767,12 +821,15 @@ export function reportEvidence(j: Journal, question: string) {
     ...(periodCompare ? [periodCompare] : []),
     ...(teaching ? ['Requested review (logged details) · ' + teaching] : []),
     `Journal day ${j.today}, clock ${j.zone}. ${j.scope}. One record per trade idea. Outcomes use journal breakeven settings. Excludes drafts, missed trades, groups of trades and unresolved ideas. Missing values stay unknown. Net, before-fee and R figures never mixed. No chart pattern inferred.`,
+    ...(j.rows[0]?.of
+      ? ['He has two calendars, Eval and Funded. A trade on both counts once. Their dollars are never added: each amount is of the calendar it names.']
+      : []),
     summary,
     weekly,
     monthly,
     periodSummary('today'),
     current,
-    `For ${ranges[range]} (${basisText(basis)}):`,
+    `For ${ranges[range]} (${basisText(basis, report.figures.of)}):`,
     (match.cues.length && match.items.length ? 'Matching trades only. ' : '') + hours,
     recurring,
     ruleText,

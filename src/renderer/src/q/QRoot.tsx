@@ -19,7 +19,7 @@ import {
   ZoomIn,
   Plus
 } from 'lucide-react'
-import { useAllEntries } from '../trades/select'
+import { useTradesOnce } from '../trades/select'
 import { tradeTitle } from '../trades/format'
 import { isSaidOnly } from '@shared/trades/math'
 import { withoutQuotedNotes } from '@shared/trades/quotedNotes'
@@ -357,7 +357,7 @@ function Threads() {
 }
 function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
   const { lines, thread, reminders, busy } = useQ()
-  const all = useAllEntries()
+  const all = useTradesOnce()
   const recent = useMemo(
     () =>
       [...all]

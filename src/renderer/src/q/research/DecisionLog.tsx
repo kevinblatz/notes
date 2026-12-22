@@ -1,7 +1,7 @@
 import { CT } from '@shared/bias/clock'
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, ChevronDown, Trash2, Image as Picture, Play, Link, Search } from 'lucide-react'
-import { useAllEntries } from '../../trades/select'
+import { useAllEntries, useTradesOnce } from '../../trades/select'
 import { tradeTitle } from '../../trades/format'
 import { openEntry } from '../../trades/actions'
 import { useMoments, readMomentImage, removeMoment, linkMoment, type Moment } from './moments'
@@ -10,7 +10,10 @@ import { goLab } from './routes'
 import { issue } from '../coach'
 
 function Details({ row, openTrades }: { row: Moment; openTrades: () => void }) {
-  const all = useAllEntries()
+  const stored = useAllEntries()
+  const once = useTradesOnce()
+  // Each trade once; the one linked is there whichever calendar's copy it is.
+  const all = useMemo(() => (row.entryId === undefined || once.some((e) => e.id === row.entryId) ? once : [...once, ...stored.filter((e) => e.id === row.entryId)]), [stored, once, row.entryId])
   const [filter, setFilter] = useState('')
   const [confirm, arm] = useState(false)
   const [image, show] = useState('')

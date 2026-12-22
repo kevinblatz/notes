@@ -266,7 +266,7 @@ function Method({ price, report, view }: { price: boolean; report: Outcome; view
         </>
       )}
       <p>
-        Entry and exit times follow Chicago daylight saving time. All accounts, including sim. One copied idea counts once. Only
+        Entry and exit times follow Chicago daylight saving time. All accounts in this calendar, including sim. One copied idea counts once. Only
         closed journal days enter this experiment. Check for missing pages and late edits. Positive means above zero in this unit.
         The largest drop uses cumulative balances at day close.
       </p>

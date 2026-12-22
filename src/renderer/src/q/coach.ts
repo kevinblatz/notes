@@ -6,7 +6,7 @@ import { storedSymbol } from '../news/useBias'
 import { ensureJournalLoaded } from '../trades/actions'
 import { captureTrade, followupTrade } from './capture/log'
 import { ask, getStatus } from './QProvider'
-import { replayHelp, replayQuestion, teachingMoment, type Journal } from './insights/model'
+import { replayHelp, replayQuestion, teachingMoment } from './insights/model'
 import { scenarioAnswer } from './insights/scenarioModel'
 import { patternBrief } from './insights/patterns'
 import { getEvidence } from './insights/evidence'
@@ -16,7 +16,7 @@ import { addLine, patch, q, relevant, remember, type Lane, type Line } from './m
 import { readsAsked, timelineAsked } from './notes/ask'
 import { NOTES_ANSWER, NOTES_AROUND_HEADER, quotesNotes, withoutQuotedNotes } from '@shared/trades/quotedNotes'
 import { asksBrief, personalStats } from './lanes'
-import { withoutCalendar } from './namedCalendar'
+import { answersOf, withoutCalendar } from './namedCalendar'
 
 export function intent(text: string, lane: Lane) {
   // Reviewing an unsent voice question must never reinterpret it as a journal command.
@@ -286,7 +286,7 @@ export async function send(spoken?: { lane: 'log' | 'ask' | 'followup'; body: st
           ? await import('./tape/TapeWatch').then((t) => t.captureTapeFrame()).catch(() => undefined)
           : undefined
       const compared = frame ? [frame] : images
-      const local = await researchAnswer(asked, ev.journal, compared, cue ?? '', ev.calendars)
+      const local = await researchAnswer(asked, ev.each(), compared, cue ?? '')
       if (local) {
         addLine('You', question, { chartCount: images.length, source: heard ? 'Voice' : undefined })
         patch({ draft: '', images: [], flow: '', lane: 'ask', pendingVoice: undefined })
@@ -324,18 +324,14 @@ export async function send(spoken?: { lane: 'log' | 'ask' | 'followup'; body: st
       ) ||
         asked.split(' ').length < 4)
     const journalRequest = ev.loaded && !images.length && !flow && !teaching && !brief
-    // Each calendar he names by itself, under its name (Eval | Funded); both together when he names none.
+    // Made of whole days and their dollars: one calendar at a time, under its name (evidence.ts `each`).
     const plain = ev.calendars?.length ? withoutCalendar(asked) : asked
-    const each = (answer: (journal: Journal) => string): string =>
-      ev.calendars?.length
-        ? ev.calendars.map((item) => [item.name, answer(item.journal)]).filter(([, text]) => text).map((line) => line.join(' · ')).join('\n')
-        : answer(ev.journal)
     const deep =
       journalRequest && replayQuestion.test(asked) && !/\b(chart|bar replay|candles?)\b/i.test(asked)
-        ? each((journal) => scenarioAnswer(journal, plain)) || replayHelp
+        ? answersOf(ev.each(), (part) => scenarioAnswer(part.journal, plain)) || replayHelp
         : journalRequest &&
             !/\b(chart|about to enter|where|target|entry|enter|confirmation|setups?|level|watch|read of)\b/i.test(asked)
-          ? each((journal) => scenarioAnswer(journal, plain) || patternBrief(journal, plain))
+          ? answersOf(ev.each(), (part) => scenarioAnswer(part.journal, plain) || patternBrief(part.journal, plain))
           : ''
     const checkingHistory = metric || !!deep || historyQuestion.test(asked) || ev.matches.length > 0
     const needsCheck =

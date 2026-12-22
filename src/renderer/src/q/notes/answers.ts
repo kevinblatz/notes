@@ -15,7 +15,9 @@
  */
 import { readMarket } from '@shared/marketRead'
 import { ctStamp, type TimeWindow, type WindowRefusal } from '@shared/timeWindow'
+import { bookOf } from '@shared/trades/book'
 import { isLive } from '@shared/trades/query'
+import { joinTwins } from '@shared/trades/twins'
 import type { Entry } from '@shared/trades/types'
 import { allEntries } from '../../trades/select'
 import { getTrades } from '../../trades/store'
@@ -62,7 +64,8 @@ export async function timelineAnswer(window: TimeWindow | WindowRefusal): Promis
   const { loaded: journalRead, config } = getTrades()
   const zone = config.profile.timeZone
   const trades: Entry[] = []
-  for (const entry of allEntries()) {
+  // One trade, one row, also when his Eval and Funded calendars each hold it.
+  for (const entry of joinTwins(allEntries(), bookOf(config.ui ?? {}))) {
     const at = isLive(entry) ? tradeMoment(entry.data, zone) : null
     if (at === null || at < window.from || at >= window.to) continue
     trades.push(entry)

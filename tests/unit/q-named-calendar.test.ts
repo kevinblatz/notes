@@ -1,7 +1,7 @@
 /**
  * Asked about Eval or Funded by name, Q answers for that calendar and says so (docs/Q.md "Eval and
- * Funded"); asked about both, one line for each; asked about neither, both together, word for word
- * as before. A question about his Funded calendar is never one about the economic calendar. The
+ * Funded"); asked about both, one line for each; asked about neither, every trade of both once, and
+ * the dollars of the calendar showing by its name. With one calendar traded, nothing is named. A question about his Funded calendar is never one about the economic calendar. The
  * chat runs with the real journal, evidence and rules; no model is set up. Every trade is made up.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -42,12 +42,14 @@ vi.mock('../../src/renderer/src/q/QProvider', () => ({
 vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined })
 
 import { CT } from '@shared/bias/clock'
+import { withBook } from '@shared/trades/book'
 import { defaultJournalConfig } from '@shared/trades/defaults'
-import type { Entry, EntryData } from '@shared/trades/types'
+import type { Book, Entry, EntryData, Leg } from '@shared/trades/types'
 import { asksBrief } from '../../src/renderer/src/q/lanes'
 import { calendarSaid, calendarsNamed, withoutCalendar } from '../../src/renderer/src/q/namedCalendar'
-import { clearTrades, setTrades } from '../../src/renderer/src/trades/store'
+import { clearTrades, getTrades, setTrades } from '../../src/renderer/src/trades/store'
 import { filed, trade } from './trades/fixtures'
+import { leg } from './trades/harness'
 
 const { send } = await vi.importActual<{ send: () => Promise<void> }>('../../src/renderer/src/q/coach')
 const { getEvidence } = await vi.importActual<{ getEvidence: (query: string) => { answer: string; context: string; count: number } }>('../../src/renderer/src/q/insights/evidence')
@@ -62,6 +64,8 @@ const at = (id: string, clock: string, cents: number, patch: Partial<EntryData> 
   return filed(trade(id, cents / 100, cents, { day: DAY, entryMin: hours * 60 + minutes, exitMin: hours * 60 + minutes + 5, instrument: 'MES', direction: 'long', imported: null, ...patch }), CT)
 }
 const seed = (...entries: Entry[]): void => setTrades({ loaded: true, config: defaultJournalConfig(CT, NOW), entries: Object.fromEntries(entries.map((entry) => [entry.id, entry])) })
+/** The calendar showing in Trades. */
+const show = (book: Book): void => setTrades({ config: { ...getTrades().config, ui: withBook(getTrades().config.ui, book) } })
 async function ask(question: string): Promise<string> {
   h.q.draft = question
   h.error = ''
@@ -109,7 +113,7 @@ describe('the news brief', () => {
 })
 
 describe('Q answers for the calendar he names', () => {
-  it('Funded, or Eval, alone and under its name; with neither named, both together as before', async () => {
+  it('Funded, or Eval, alone and under its name; with neither named, both counted together and the dollars of the one showing', async () => {
     const funded = await ask('How much did I make on my Funded calendar this month?')
     expect(funded).toMatch(/^Funded · This month · 1 trade · 1 W · \+\$500 net/)
     expect(await ask('What is my win rate on Funded?')).toMatch(/^Funded · All time · 1 trade · .*You won 1 of 1 trades with results/)
@@ -117,7 +121,10 @@ describe('Q answers for the calendar he names', () => {
     expect(await ask('how am I doing on my funded calendar')).toMatch(/^Funded · /)
     expect(await ask('show my trades on the calendar')).not.toBe(NO_NEWS)
     expect(await ask('what is on the economic calendar')).toBe(NO_NEWS)
-    expect(await ask('What is my win rate?')).toMatch(/^All time · 3 trades · 2 W 1 L · \+\$600 net/)
+    expect(await ask('What is my win rate?')).toMatch(/^All time · 3 trades · 2 W 1 L · \+\$100 net in Eval on 2\. You won 2 of 3 /)
+    show('funded')
+    expect(await ask('What is my win rate?')).toMatch(/^All time · 3 trades · 2 W 1 L · \+\$500 net in Funded on 1\. You won 2 of 3 /)
+    show('eval')
     // No rate from one calendar's few trades either.
     expect(await ask('What is my win rate on Funded?')).toContain('not enough yet: 1 of 30')
   })
@@ -158,9 +165,68 @@ describe('Q answers for the calendar he names', () => {
     expect(journal).toContain('Only his Funded calendar.')
     expect(journal).toContain('+$500')
     expect(journal).not.toContain('+$600')
-    // Nothing named: as before.
-    expect(getEvidence('What stands out in my results?').context).toContain('+$600')
+    // Nothing named: every trade of both, the dollars of one by its name, and never the two added.
+    expect(getEvidence('What stands out in my results?').context).toContain('3 trades · 2 W 1 L · +$100 net in Eval on 2')
+    expect(getEvidence('What stands out in my results?').context).not.toContain('+$600')
     expect(getEvidence('What stands out in my results?').context).not.toContain('Only his')
+    expect(getEvidence('').count).toBe(3)
+  })
+})
+
+describe('one decision counts once, on however many accounts and in whichever calendars it was', () => {
+  const DAYS = ['02', '03', '04', '05', '06', '09', '10', '11', '12', '13', '16', '17'].map((day) => `2026-11-${day}`)
+  const part = (accountId: string, cents: number, contracts: number, patch: Partial<Leg> = {}): Leg => ({ ...leg(`${accountId}-leg`, accountId, { netCents: cents, netFrom: 'file', feesCents: 0, feesFrom: 'file' }), contracts, ...patch })
+  /** 16 trades over 12 days, 12 won: +$100 or −$90 on the eval, half of it on the funded account. `stamp`: how much later its copy opened. */
+  const sixteen = (made: (id: string, clock: string, day: string, won: boolean) => Entry[]): Entry[] =>
+    Array.from({ length: 16 }, (_, i) => made(String(i).padStart(2, '0'), i < 12 ? '8:40' : '9:20', DAYS[i % 12]!, i % 4 !== 0)).flat()
+  const on = (entry: Entry, account: string, later: number): Entry => ({
+    ...entry,
+    data: { ...entry.data, imported: { ...entry.data.imported!, tIn: entry.data.imported!.tIn + later, tOut: entry.data.imported!.tOut! + later, trades: [{ account, key: `${account}|${entry.id}` }] } }
+  })
+  const evalOnly = (id: string, clock: string, day: string, won: boolean): Entry => on(at(`e${id}`, clock, 0, { day, legs: [part('e1', won ? 10_000 : -9_000, 2)] }), 'EVAL-1', 0)
+  const fundedOnly = (id: string, clock: string, day: string, won: boolean): Entry => on(at(`f${id}`, clock, 0, { day, book: 'funded', legs: [part('pa', won ? 5_000 : -4_500, 1)] }), 'PA-1', 700)
+  const inBoth = (id: string, clock: string, day: string, won: boolean): Entry => {
+    const one = evalOnly(id, clock, day, won)
+    return { ...one, data: { ...one.data, legs: [...one.data.legs, part('pa', won ? 5_000 : -4_500, 1, { book: 'funded' })] } }
+  }
+  const answers = async (): Promise<string[]> => [await ask('What is my win rate?'), await ask('What if I stopped after one loss?'), await ask('What stands out in my results?')]
+
+  it('the same count, the same rate line and the same What if, with the Funded copies and without', async () => {
+    seed(...sixteen((...one) => [evalOnly(...one)]))
+    const [rate, whatIf] = await answers()
+    expect(rate).toContain('16 trades · 12 W 4 L')
+    expect(rate).toContain('Win rate: not enough yet: 16 of 30')
+    expect(whatIf).toMatch(/^All time · Stop after the first loss each day\. Actual /)
+    expect(whatIf).toContain('across 12 eligible days (0 excluded)')
+
+    for (const copies of [
+      // Kept twice: the file was dropped on each calendar.
+      sixteen((...one) => [evalOnly(...one), fundedOnly(...one)]),
+      // One trade that stands in both.
+      sixteen((...one) => [inBoth(...one)])
+    ]) {
+      seed(...copies)
+      const both = await answers()
+      // Only the words that say whose dollars they are come with the second calendar.
+      expect(both[0]!.replace('net in Eval', 'net')).toBe(rate)
+      expect(both[1]).toBe(`Eval · ${whatIf}`)
+      expect(both.join('\n')).not.toMatch(/32 trades|32 of|16 trades · 24/)
+      // With Funded showing: the same decisions, that account's dollars.
+      show('funded')
+      const funded = await answers()
+      expect(funded[0]).toContain('16 trades · 12 W 4 L · +$420 net in Funded. You won 12 of 16')
+      expect(funded[0]).toContain('Win rate: not enough yet: 16 of 30')
+      expect(funded[1]).toMatch(/^Funded · All time · Stop after the first loss each day\. Actual \+\$420 /)
+    }
+  })
+
+  it('two trades a minute apart on both calendars stay two, each with its own copy; one on Funded alone is one more', async () => {
+    const day = DAYS[0]!
+    seed(
+      evalOnly('1', '8:40', day, true), fundedOnly('1', '8:40', day, true),
+      evalOnly('2', '8:41', day, false), fundedOnly('2', '8:41', day, false),
+      fundedOnly('3', '10:00', day, true)
+    )
     expect(getEvidence('').count).toBe(3)
   })
 })
