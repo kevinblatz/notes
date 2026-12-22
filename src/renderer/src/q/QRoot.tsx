@@ -27,7 +27,7 @@ import { toast } from '../state/actions'
 import { openEntry } from '../trades/actions'
 import { openJournal } from './review'
 import { entryById } from '../trades/store'
-import { addLine, hasDraft, navigate, newDay, patch, preference, q, save, startThread, toToday, useQ, type Navigation, type Line } from './memory'
+import { addLine, forget, hasDraft, navigate, newDay, patch, preference, q, save, startThread, toToday, useQ, type Navigation, type Line } from './memory'
 import { takeLines, wholeChat } from './notesFile'
 import { issue, send } from './coach'
 import { useEvidence } from './insights/evidence'
@@ -189,8 +189,14 @@ async function undoNote(line: Line) {
     patch({ busy: '' })
   }
 }
-function Bubble({ line, nav, latest }: { line: Line; nav: Navigation; latest: boolean }) {
+function unremember(line: Line) {
+  forget(line.fact!)
+  patch({ lines: q().lines.map((item) => (item.id === line.id ? { ...item, fact: undefined, source: 'Undone', text: 'Taken out of memory.' } : item)) })
+  save()
+}
+function Bubble({ line, nav, latest, last }: { line: Line; nav: Navigation; latest: boolean; last: boolean }) {
   const you = line.who === 'You'
+  const undoFact = useQ((s) => last && !!line.fact && s.facts.some((fact) => fact.id === line.fact))
   const lesson = line.topic ? findLesson(line.topic) : undefined
   return (
     <article className={you ? 'q-line you' : 'q-line'}>
@@ -250,6 +256,11 @@ function Bubble({ line, nav, latest }: { line: Line; nav: Navigation; latest: bo
                 </button>
               )}
             </>
+          )}
+          {undoFact && (
+            <button className="qb-action" onClick={() => unremember(line)}>
+              <Undo2 size={14} /> Undo
+            </button>
           )}
           {line.research && (
             <button
@@ -449,7 +460,7 @@ function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
         {chat.length ? (
           <div className="q-feed">
             {chat.map((line) => (
-              <Bubble key={line.id} line={line} nav={nav} latest={line.id === receipt?.id} />
+              <Bubble key={line.id} line={line} nav={nav} latest={line.id === receipt?.id} last={line === chat.at(-1)} />
             ))}
           </div>
         ) : (

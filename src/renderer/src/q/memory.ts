@@ -180,15 +180,17 @@ export function newDay() {
   const { thread, busy, working } = q()
   if (opened !== tradeDay(appNow()) && !busy && !working && appNow() - (lastSaid(thread) ?? 0) >= 3_600_000) toToday()
 }
-export function remember(text: string, kind: Fact['kind'] = 'Rule') {
+/** Undefined when it is in there already. */
+export function remember(text: string, kind: Fact['kind'] = 'Rule'): Fact | undefined {
   const clean = text.trim()
   if (!clean || clean.length > MAX_FACT) throw new Error('Use between 1 and 20,000 characters per reference.')
   const facts = q().facts
-  if (facts.some((f) => f.text === clean)) return 'That is already in my memory.'
+  if (facts.some((f) => f.text === clean)) return undefined
   if (facts.length >= MAX_FACTS) throw new Error('Memory is full. Export it and remove some references.')
-  patch({ facts: [{ id: crypto.randomUUID(), text: clean, at: appNow(), kind }, ...facts] })
+  const fact = { id: crypto.randomUUID(), text: clean, at: appNow(), kind }
+  patch({ facts: [fact, ...facts] })
   save()
-  return q().error || 'Saved on this device. You can edit or forget it under Memory.'
+  return fact
 }
 /** A rule or reference taken away. Returns the way back, to where it was. */
 export function forget(id: string): () => void {

@@ -18,6 +18,22 @@ import { NOTES_ANSWER, NOTES_AROUND_HEADER, quotesNotes, withoutQuotedNotes } fr
 import { asksBrief, personalStats } from './lanes'
 import { answersOf, withoutCalendar } from './namedCalendar'
 
+const PAST = /\b(?:\w{2,}ed|took|got|made|lost|hit|swept|ran|had|was|were|did|didn[’']?t|broke|held|blew|went|bought|sold|came|gave|saw)\b/i
+/**
+ * He asks about something that was: "remember when I shorted the high", "remember that trade on
+ * Tuesday", "Remember, how did I do?". Only "remember" and a statement is for Q's memory: "remember
+ * that I wait for the retest", "remember when in doubt stay out".
+ */
+export function asksBack(text: string): boolean {
+  const [, doYou, about] = /^(?:hey\s+)?(?:q[,.:]?\s+)?(?:please\s+)?(do (?:you|u) (?:still )?)?remember\b[\s,:]*(.*)$/is.exec(text.trim()) ?? []
+  if (about === undefined) return false
+  return (
+    (/^when\b/i.test(about) && PAST.test(about)) ||
+    /^(?:how|what) (?:i|we|happened)\b/i.test(about) ||
+    /^(?:that|the|this|last) (?:time|trade|day|one|week|morning)(?:\s+(?:when|where|i|we|on|in|at|with|from|last|that)\b|\W*$)/i.test(about) ||
+    (!doYou && /\?\W*$/.test(about))
+  )
+}
 export function intent(text: string, lane: Lane) {
   // Reviewing an unsent voice question must never reinterpret it as a journal command.
   const held = q().pendingVoice
@@ -38,12 +54,9 @@ export function intent(text: string, lane: Lane) {
     /^(?:hey\s+)?(?:q[,.:]?\s+)?(?:please\s+)?(log(?:\s+(?:this|my|a|that))?(?:\s+trade)?|journal this|record (?:a|this|my) trade|remember(?: that)?)\b(?:[\s:,]|\.(?!\d)|-(?=\s))*/i.exec(
       text.trim()
     )
-  return prefix && (lane === 'ask' || lane === 'followup' || (lane === 'log' && !prefix[1]!.toLowerCase().startsWith('remember')))
-    ? {
-        lane: (prefix[1]!.toLowerCase().startsWith('remember') ? 'remember' : 'log') as Lane,
-        body: text.trim().slice(prefix[0].length)
-      }
-    : { lane, body: text.trim() }
+  const fact = !!prefix?.[1]!.toLowerCase().startsWith('remember')
+  if (!prefix || lane === 'remember' || (fact && (lane === 'log' || asksBack(text)))) return { lane, body: text.trim() }
+  return { lane: (fact ? 'remember' : 'log') as Lane, body: text.trim().slice(prefix[0].length) }
 }
 export function issue(e: unknown) {
   return e && typeof e === 'object' && 'message' in e && typeof e.message === 'string'
@@ -247,9 +260,13 @@ async function handle(sent: Sent, mode: Lane, decision: { kind: Moment['kind']; 
         patch({ lane: 'remember', warning: 'What should I remember? Your notes around this trade stay in your notes.' })
         return
       }
-      const status = remember(fact, 'Rule')
+      const kept = remember(fact, 'Rule')
       addLine('You', body, { thread, source: 'Remember' })
-      reply(status, { thread, source: 'Memory' })
+      reply(q().error || (kept ? 'Saved on this device · “' + (fact.length > 160 ? fact.slice(0, 159).trimEnd() + '…' : fact) + '”' : 'That is already in my memory.'), {
+        thread,
+        source: 'Memory',
+        fact: kept?.id
+      })
       // A rule is words: a picture or an analysis stays in the box.
       const rest: Box = { ...box, draft: '', lane: 'ask' }
       if (hasDraft(rest)) putBack(rest)
@@ -360,7 +377,8 @@ async function handle(sent: Sent, mode: Lane, decision: { kind: Moment['kind']; 
             !/\b(chart|about to enter|where|target|entry|enter|confirmation|setups?|level|watch|read of)\b/i.test(asked)
           ? answersOf(ev.each(), (part) => scenarioAnswer(part.journal, plain) || patternBrief(part.journal, plain))
           : ''
-    const checkingHistory = metric || !!deep || historyQuestion.test(asked) || ev.matches.length > 0
+    const back = asksBack(asked)
+    const checkingHistory = metric || !!deep || back || historyQuestion.test(asked) || ev.matches.length > 0
     const needsCheck =
       images.length > 0 ||
       (preflight.test(asked) &&
@@ -391,7 +409,7 @@ async function handle(sent: Sent, mode: Lane, decision: { kind: Moment['kind']; 
           '\n\nA busy price tells us where activity concentrated. It doesn’t say which side will win. Was price accepted back inside value or did it stay outside?'
       else if (brief) answer = market
       else if (/^review my .+ on [0-9]{4}-/i.test(asked)) answer = ev.answer
-      else if (/\b(remember|memory|my rules|my playbook|my plan|my references)\b/i.test(asked) && refs.length)
+      else if (!back && /\b(remember|memory|my rules|my playbook|my plan|my references)\b/i.test(asked) && refs.length)
         answer = 'From your saved memory\n\n' + refs.slice(0, 4).join('\n\n')
       else if (teaching && lesson && !/review my|learn from this trade/i.test(asked))
         answer = lesson.summary + '\n\nOpen the topic below for a worked example on the original site. Which part is unclear?'

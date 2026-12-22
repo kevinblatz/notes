@@ -86,6 +86,8 @@ export const chatLine = z.object({
   ),
   researchQuery: besides(z.string()),
   entry: besides(z.string()),
+  /** The rule this line says is saved: its Undo takes it back. */
+  fact: besides(z.string()),
   chartCount: besides(z.number()),
   engine: besides(z.string()),
   engineModel: besides(z.string()),

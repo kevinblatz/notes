@@ -211,6 +211,24 @@ describe('Q’s box while Q works', () => {
     expect(memory.q().facts.map((fact) => fact.text)).toEqual(['I wait for the retest'])
     expect(memory.q()).toMatchObject({ draft: '', images: ['data:image/png;base64,AAAA'] })
   })
+
+  it('says what it saved, with the way back, also after a restart; the same words twice are kept once', async () => {
+    const tell = async (draft: string): Promise<void> => {
+      memory.patch({ draft })
+      await send()
+    }
+    await tell('remember that I wait for the retest')
+    const [fact] = memory.q().facts
+    expect(memory.q().lines.at(-1)).toMatchObject({ text: 'Saved on this device · “I wait for the retest”', source: 'Memory', fact: fact!.id })
+    await start()
+    expect(memory.q().lines.at(-1)).toMatchObject({ fact: fact!.id })
+    await tell('remember that I wait for the retest')
+    expect(memory.q().lines.at(-1)).toMatchObject({ text: 'That is already in my memory.', fact: undefined })
+    expect(memory.q().facts).toEqual([fact])
+    await tell('remember ' + 'a long one, '.repeat(40))
+    expect(memory.q().lines.at(-1)!.text.length).toBeLessThan(200)
+    expect(memory.q().facts[0]!.text).toHaveLength('a long one, '.length * 40 - 1)
+  })
 })
 
 describe('Q’s box after a restart', () => {

@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   flow: '',
   lines: [],
   prefs: {},
+  facts: [] as Array<{ id: string; kind: string; text: string; at: number }>,
   /** What Q's chat keeps of its answer. */
   reply: '',
   /** What Q shows of its answer without keeping it (memory.ts `Line.shown`), if anything. */
@@ -35,7 +36,7 @@ vi.mock('../../src/renderer/src/q/memory', () => ({
     state.draft = box.draft
     state.error = warning
   },
-  relevant: () => []
+  relevant: (facts: Array<{ kind: string; text: string }>) => facts.map((fact) => fact.kind + ' · ' + fact.text)
 }))
 vi.mock('../../src/renderer/src/q/insights/evidence', () => ({
   getEvidence: (text: string) => ({ ...reportEvidence(journal, text), journal, each: () => [{ name: '', journal, entries: [] }], loaded: true, error: null })
@@ -116,6 +117,43 @@ it('keeps signs and decimal points in logged results', () => {
 it('routes questions out of automatic follow-up', () => {
   for (const verb of ['explain', 'describe', 'analyze', 'analyse', 'review'])
     expect(intent(verb + ' the setup', 'followup').lane).toBe('ask')
+})
+it('asks about what was are questions; only "remember" and a statement is something to keep', async () => {
+  for (const text of [
+    'remember when i shorted the pdh?',
+    'Remember when I shorted the high',
+    'remember the time i overtraded',
+    'remember that time I got stopped twice',
+    'remember that trade on Tuesday',
+    'Remember that trade',
+    'remember how I did last Friday',
+    'Remember, how did I do on Tuesday?',
+    'hey q, remember what happened at the open?',
+    'do you remember when I took the MES short'
+  ]) {
+    expect(intent(text, 'ask'), text).toEqual({ lane: 'ask', body: text })
+    expect(intent(text, 'followup').lane, text).toBe(text.startsWith('do ') || text.endsWith('?') ? 'ask' : 'followup')
+  }
+  for (const [text, body] of [
+    ['remember that I wait for the retest', 'I wait for the retest'],
+    ['Remember, no trades in the first five minutes', 'no trades in the first five minutes'],
+    ['remember to size down after two losses', 'to size down after two losses'],
+    ['remember when in doubt stay out', 'when in doubt stay out'],
+    ['remember when price runs the high wait for the close', 'when price runs the high wait for the close'],
+    ['remember the time is always Chicago', 'the time is always Chicago'],
+    ['remember my plan is one trade a day', 'my plan is one trade a day'],
+    ['please remember that time spent waiting is free', 'time spent waiting is free']
+  ] as const)
+    expect(intent(text, 'ask'), text).toEqual({ lane: 'remember', body })
+  // He chose "Remember a rule": it is one, however it reads.
+  expect(intent('when I doubted it, was it a trade?', 'remember')).toEqual({ lane: 'remember', body: 'when I doubted it, was it a trade?' })
+})
+it('answers "remember when" from his trades, never by reciting his rules', async () => {
+  state.facts = [{ id: 'a', kind: 'Rule', text: 'MES only after nine', at: 0 }]
+  expect(await query('remember when I traded MES?')).toContain('MES · 3 trades')
+  expect(await query('Remember, how did I do on MES?')).not.toContain('From your saved memory')
+  expect(await query('what do you remember?')).toBe('From your saved memory\n\nRule · MES only after nine')
+  state.facts = []
 })
 it('reads personal numbers before teaching general definitions', async () => {
   expect(await query('What is my win rate on MES?')).toContain('0 of 3')
