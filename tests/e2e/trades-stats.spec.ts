@@ -8,16 +8,15 @@
  */
 import type { ElectronApplication, Page } from '@playwright/test'
 import { defaultJournalConfig } from '@shared/trades/defaults'
-import { filterEntries, isCounted, queryContext, summarize, takenOf, type QueryContext } from '@shared/trades/query'
+import { filterEntries, isCounted, queryContext, summarize, type QueryContext } from '@shared/trades/query'
 import { breakdown, computeOverview, cutBreakdown, cutFilters, processMatrix, type BreakdownRow, type Cut, type Figure } from '@shared/trades/stats'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
-import { accountsOfDay } from '../../src/renderer/src/trades/day/model'
-import { money, r as rText, shortTally } from '../../src/renderer/src/trades/format'
+import { money, rAverage, shortTally, tradesLine } from '../../src/renderer/src/trades/format'
 import { CUT_LEAD, CUT_LINE, atLeastText, cutName, emptyText } from '../../src/renderer/src/trades/stats/cuts'
-import { cellText, percent, ratio, wholeDollars } from '../../src/renderer/src/trades/stats/figures'
+import { cellText, madeForEach, meanCents, percent } from '../../src/renderer/src/trades/stats/figures'
 import { expect, test } from './fixtures'
 import { launch, removeDataDir, setWindowSize, type Launched } from './launch'
-import { FRIDAY, FRIDAY_MORNING, blankEntry, fromFile, legOf, logRows, noSidewaysScroll, openTrades, scoredTrade, seedJournal, storedConfig, storedLog, type JournalHandle } from './trades-helpers'
+import { drawnMoney, FRIDAY, FRIDAY_MORNING, blankEntry, fromFile, legOf, logRows, noSidewaysScroll, openTrades, scoredTrade, seedJournal, storedConfig, storedLog, type JournalHandle } from './trades-helpers'
 import { sampleConfig, sampleEntries } from './trades-seed'
 
 interface Handle extends JournalHandle {
@@ -90,18 +89,18 @@ async function idleFor(page: Page, ms = 1500): Promise<{ setInterval: number; se
 
 // ---------------------------------------------------------------- stats: tiers and figures
 
-test('tiers: 9 scored trades show counts only, 10 give an early average and still no rate, the sample shows ranges', async () => {
+test('tiers: 9 scored trades show what they made and how they went in one row, 10 give an early average and still no rate, the sample shows ranges', async () => {
   const nine = Array.from({ length: 9 }, (_, index) => scoredTrade(`trade ${index}`, index % 3 === 0 ? -100 : 200, index % 3 === 0 ? -10_000 : 20_000, { loggedAt: FRIDAY_MORNING - (index + 1) * 60_000 }))
   let ctx = await start(nine)
   await view(ctx.page, 'stats')
-  for (const id of ['win-rate', 'average-r', 'profit-factor']) {
-    await expect(tile(ctx.page, id)).toHaveAttribute('data-tier', 'few')
-    await expect(tile(ctx.page, id)).toContainText('Too few trades to say')
-    await expect(tile(ctx.page, id)).not.toContainText('likely')
-  }
-  // Counts are facts and always show.
-  await expect(tile(ctx.page, 'win-rate')).toContainText('6W 3L')
-  await expect(tile(ctx.page, 'win-rate')).not.toContainText('%')
+  // Not six tiles that each say "too few": the money and the counts are facts, and how far the win rate is.
+  await expect(ctx.page.getByTestId('stats-tiles')).toHaveCount(0)
+  const start9 = ctx.page.getByTestId('stats-start')
+  await expect(ctx.page.getByTestId('stats-start-figure')).toHaveText('+$900')
+  await expect(ctx.page.getByTestId('stats-start-tally')).toHaveText('6 W 3 L')
+  await expect(start9).toContainText('Win rate shows from 30 won or lost: 21 to go.')
+  await expect(start9).not.toContainText('%')
+  await expect(start9).not.toContainText('likely')
   await ctx.quit()
   live.splice(live.indexOf(ctx), 1)
   removeDataDir(ctx.dataDir)
@@ -109,11 +108,10 @@ test('tiers: 9 scored trades show counts only, 10 give an early average and stil
   ctx = await start([...nine, scoredTrade('the tenth', 200, 20_000, { loggedAt: FRIDAY_MORNING - 20 * 60_000 })])
   await view(ctx.page, 'stats')
   // A rate waits for the app's one minimum of 30, as q's does: 10 trades give the counts, no "70%".
-  await expect(tile(ctx.page, 'win-rate')).toHaveAttribute('data-tier', 'few')
-  await expect(tile(ctx.page, 'win-rate')).toContainText('Too few trades to say')
-  await expect(tile(ctx.page, 'win-rate')).toContainText('7W 3L')
+  await expect(ctx.page.getByTestId('stats-start')).toHaveCount(0)
+  await expect(tile(ctx.page, 'win-rate')).toContainText('7 W 3 L')
+  await expect(tile(ctx.page, 'win-rate')).toContainText('Win rate shows from 30 won or lost: 20 to go')
   await expect(tile(ctx.page, 'win-rate')).not.toContainText('%')
-  await expect(ctx.page.locator('.stats-tiers')).toContainText('A rate (win rate, plan) shows from 30 trades')
   await expect(tile(ctx.page, 'average-r')).toHaveAttribute('data-tier', 'early')
   await expect(tile(ctx.page, 'average-r')).toContainText(/about [+−][\d.]+R to [+−][\d.]+R/)
   await ctx.quit()
@@ -122,7 +120,6 @@ test('tiers: 9 scored trades show counts only, 10 give an early average and stil
 
   ctx = await withSample()
   await view(ctx.page, 'stats')
-  await expect(tile(ctx.page, 'win-rate')).toHaveAttribute('data-tier', 'ok')
   await expect(tile(ctx.page, 'win-rate')).toContainText(/likely \d+ to \d+%/)
   await expect(tile(ctx.page, 'average-r')).toHaveAttribute('data-tier', 'ok')
 })
@@ -136,26 +133,31 @@ test('every Overview figure equals stats.ts on the same entries; the header says
   const { entries, ctx } = await stored(app)
   const overview = computeOverview(entries, ctx)
   const summary = summarize(entries, ctx)
-  // In trades and accounts, as he counts them (0.2.0 said entries and account results): a setup he did not take is no trade, and is said after.
+  // In trades, as he counts them: a setup he did not take is no trade, and is said after.
   // The sample's two entries of only words hold no trade of any kind: no trade, and counted nowhere (only a file makes a trade).
   expect([summary.said, summary.wordsOnly]).toEqual([0, 2])
-  await expect(page.getByTestId('stats-rests-on')).toHaveText(`${takenOf(summary)} trades on ${accountsOfDay(entries, ctx)} accounts · ${summary.missed} not taken, in no figure`)
+  await expect(page.getByTestId('stats-rests-on')).toHaveText(tradesLine(summary))
+  expect(tradesLine(summary)).toBe(`${overview.trades} trades · ${summary.missed} not taken`)
+  // How many trades there are is said there, once: no tile repeats it.
+  await expect(page.getByTestId('stats-tiles')).not.toContainText(/from \d+ trades/)
   await expect(tile(page, 'net')).toContainText(money(overview.net.value!)!)
-  await expect(tile(page, 'net')).toContainText(`from ${overview.net.n} trades`)
   await expect(tile(page, 'win-rate')).toContainText(percent(overview.winRate.value!))
-  await expect(tile(page, 'win-rate')).toContainText(`${overview.wins}W ${overview.losses}L ${overview.breakevens}BE`)
-  await expect(tile(page, 'average-r')).toContainText(rText(overview.averageR.value!))
-  await expect(tile(page, 'average-r')).toContainText(`from ${overview.averageR.n} trades`)
-  await expect(tile(page, 'profit-factor')).toContainText(ratio(overview.profitFactor.value!))
-  await expect(tile(page, 'average-win-loss')).toContainText(money(wholeDollars(overview.averageWin.value!))!)
-  await expect(tile(page, 'average-win-loss')).toContainText(money(wholeDollars(overview.averageLoss.value!))!)
+  await expect(tile(page, 'win-rate')).toContainText(shortTally(overview))
+  await expect(tile(page, 'average-r')).toContainText(rAverage(overview.averageR.value!))
+  // What a trade makes on average, and under it what each lost dollar brought back.
+  await expect(tile(page, 'average-trade')).toContainText('Average per trade')
+  await expect(tile(page, 'average-trade')).toContainText(money(meanCents(overview.averageTrade.value!))!)
+  await expect(tile(page, 'average-trade')).toContainText(madeForEach(overview.profitFactor)!)
+  expect(madeForEach(overview.profitFactor)).toMatch(/^\$\d+\.\d\d made for each \$1 lost$/)
+  await expect(tile(page, 'average-win-loss')).toContainText(money(meanCents(overview.averageWin.value!))!)
+  await expect(tile(page, 'average-win-loss')).toContainText(money(meanCents(overview.averageLoss.value!))!)
   await expect(tile(page, 'drawdown')).toContainText(money(overview.drawdown.value!)!)
-  // The days it rests on, not how long the fall lasted.
-  await expect(tile(page, 'drawdown')).toContainText(`· from ${overview.drawdown.n} days`)
-  // The underwater strip is drawn by day like the tile: one deepest figure on the page.
+  // When the fall was.
+  await expect(tile(page, 'drawdown')).toContainText(overview.drawdown.from === overview.drawdown.to ? 'inside ' : ' to ')
+  // The strip under the line goes trade by trade like the tile: one deepest figure on the page.
   await expect(page.getByTestId('chart-under-deepest')).toHaveText(money(overview.drawdown.value!)!)
   // What each tile left out.
-  await expect(tile(page, 'average-r')).toContainText('2 groups of trades logged as one')
+  await expect(tile(page, 'average-r')).toContainText('2 logged as several trades at once')
   await expect(tile(page, 'net')).toContainText('without money')
   // Each tile says what it left out in one line, and no tile speaks of entries, runs or account results.
   for (const item of await page.getByTestId('stats-tiles').locator('.tile').all()) expect(await item.locator('.tile-line.is-left-out').count()).toBeLessThanOrEqual(1)
@@ -210,7 +212,7 @@ test('a breakdown row, a box of the 2 × 2 (one holding a run) and a day bar eac
   await page.getByTestId('edge-dimension').click()
   await page.getByRole('option', { name: 'Confluence', exact: true }).click()
   await expect(page.getByTestId('stats-edge')).toHaveAttribute('data-dim', 'confluence')
-  await expect(page.getByTestId('edge-overlap')).toBeVisible()
+  await expect(page.locator('#edge-lead')).toHaveAttribute('title', /One trade can sit in several rows, so they do not add up to the total\./)
 
   // A box of the 2 × 2.
   await page.getByTestId('stats-tab-process').click()
@@ -298,17 +300,16 @@ function rowTexts(row: BreakdownRow): { trades: string; tally: string; rate: str
     const text = cellText(figure, write).text
     return text === 'too few' ? '—' : text
   }
-  const tally = shortTally(row)
   return {
-    trades: String(row.entries),
-    tally: `${tally}${row.breakevens > 0 ? `${tally ? ' ' : ''}${row.breakevens} flat` : ''}`,
+    trades: String(row.trades),
+    tally: shortTally(row),
     rate: cellText(row.winRate, percent).text,
-    made: row.net.value !== null && row.net.n > 0 ? money(row.net.value)! : '',
-    average: quiet(row.average, (cents) => money(wholeDollars(cents)))
+    made: row.net.value !== null && row.net.n > 0 ? drawnMoney(row.net.value) : '',
+    average: quiet(row.average, (cents) => money(meanCents(cents)))
   }
 }
 
-test('the breakdown says what it does: its question, the line under it, and the cuts under When, What, Me and Accounts', async () => {
+test('the breakdown says what it does: its question, what the rows are when he points at it, and the cuts under When, What, Me and Accounts', async () => {
   const { page } = await withNamesAndStars()
   await view(page, 'stats')
   await page.getByTestId('stats-tab-edge').click()
@@ -317,12 +318,12 @@ test('the breakdown says what it does: its question, the line under it, and the 
   expect(CUT_LEAD).toBe('Break my results down by')
   await expect(page.getByTestId('edge-dimension')).toHaveText('Setup')
   await expect(page.getByTestId('edge-dimension')).toHaveAccessibleName('Break my results down by: Setup')
-  await expect(page.getByTestId('edge-line')).toHaveText('Each row is the trades that share it, and what they made.')
+  // What the rows are, how they are ordered and from when a figure shows is said when he points at the question, not over every table.
   expect(CUT_LINE).toBe('Each row is the trades that share it, and what they made.')
-  // The line sits under the control, above the table.
-  const tops = await edge.evaluate((element) => ['[data-testid="edge-dimension"]', '[data-testid="edge-line"]', '[data-testid="edge-table"]'].map((selector) => Math.round(element.querySelector(selector)!.getBoundingClientRect().top)))
+  await expect(edge.getByRole('heading', { name: CUT_LEAD })).toHaveAttribute('title', `${CUT_LINE} Most trades first. Averages show from 10 trades (early until 30), the win rate from 30.`)
+  // The control sits above the table.
+  const tops = await edge.evaluate((element) => ['[data-testid="edge-dimension"]', '[data-testid="edge-table"]'].map((selector) => Math.round(element.querySelector(selector)!.getBoundingClientRect().top)))
   expect(tops[0]!).toBeLessThan(tops[1]!)
-  expect(tops[1]!).toBeLessThan(tops[2]!)
 
   // The picker: four plain groups, each with its cuts; no plan and no rules unless he tracks them.
   await page.getByTestId('edge-dimension').click()
@@ -339,7 +340,7 @@ test('the breakdown says what it does: its question, the line under it, and the 
   await expect(edge.getByRole('columnheader').first()).toHaveText('Confluences together')
   await expect(edge.getByRole('columnheader')).toHaveText(['Confluences together', 'Trades', 'Won, lost', 'Win rate', 'Made', 'Average', 'Average R'])
   await expect(page.getByTestId('edge-at-least')).toHaveText(atLeastText({ cut: 'together', atLeast: 3 })!)
-  await expect(page.getByTestId('edge-overlap')).toBeVisible()
+  await expect(page.locator('#edge-lead')).toHaveAttribute('title', /One trade can sit in several rows/)
 
   // The cut is kept while he looks elsewhere.
   await page.getByTestId('stats-tab-overview').click()
@@ -374,7 +375,7 @@ test('each new cut has the rows of the pure figures: confluence, confluences tog
     }
     // Money is the shell's: coloured by its sign.
     const tones = await page.locator('[data-testid="edge-made"] .money').evaluateAll((items) => items.map((item) => [(item as HTMLElement).dataset.tone, item.textContent]))
-    expect(tones, cut).toEqual(table.rows.filter((row) => row.net.n > 0).map((row) => [row.net.value! > 0 ? 'gain' : row.net.value! < 0 ? 'loss' : 'flat', money(row.net.value!)]))
+    expect(tones, cut).toEqual(table.rows.filter((row) => row.net.n > 0).map((row) => [row.net.value! > 0 ? 'gain' : row.net.value! < 0 ? 'loss' : 'flat', drawnMoney(row.net.value!)]))
   }
 
   // What the rows are, cut by cut.
@@ -443,7 +444,7 @@ test('the first time: with no tags on any trade the breakdown opens on the sessi
   // Not his setups (there are none): the session, which every timed trade has.
   await expect(edge).toHaveAttribute('data-dim', 'session')
   await expect(page.getByTestId('edge-row')).toHaveCount(cutBreakdown(entries, 'session', ctx).rows.length)
-  await expect(page.getByTestId('edge-line')).toHaveText(CUT_LINE)
+  await expect(page.locator('#edge-lead')).toHaveAttribute('title', new RegExp(`^${escape(CUT_LINE)}`))
 
   for (const cut of ['setup', 'confluence', 'together', 'state', 'mistake', 'starred', 'name', 'rule'] as const) {
     await pickCut(page, cut)
@@ -452,9 +453,8 @@ test('the first time: with no tags on any trade the breakdown opens on the sessi
     await expect(page.getByTestId('edge-empty'), cut).toHaveText(emptyText(table)!)
     await expect(page.getByTestId('edge-table'), cut).toHaveCount(0)
     await expect(page.getByTestId('edge-row'), cut).toHaveCount(0)
-    // The question and its line stay.
+    // The question stays.
     await expect(page.getByTestId('edge-dimension')).toHaveText(cutName(cut))
-    await expect(page.getByTestId('edge-line')).toBeVisible()
   }
   await pickCut(page, 'confluence')
   await expect(page.getByTestId('edge-empty')).toContainText('No trade here has a confluence yet. Write about a day on its page')
@@ -566,9 +566,8 @@ test('the breakdown at 1400, 680 and 420 px and in three themes: nothing sideway
       await pickCut(page, cut)
       await expect(page.getByTestId('edge-row').first()).toBeVisible()
       expect(await noSidewaysScroll(page), `${cut} at ${width}`).toEqual([])
-      // The question, its line and what each row made are there at every width.
+      // The question and what each row made are there at every width.
       await expect(page.getByTestId('edge-dimension'), `${cut} at ${width}`).toBeVisible()
-      await expect(page.getByTestId('edge-line'), `${cut} at ${width}`).toBeVisible()
       await expect(page.getByTestId('edge-made').first(), `${cut} at ${width}`).toBeVisible()
       await expect(page.getByTestId('edge-trades').first(), `${cut} at ${width}`).toBeVisible()
       // The control is never cut short: it shows the whole name of the cut.
@@ -611,7 +610,7 @@ test('the breakdown at 1400, 680 and 420 px and in three themes: nothing sideway
         gainInk: token('--gain-ink'),
         lossInk: token('--loss-ink'),
         ink: colour('[data-testid="edge-trades"]'),
-        line: colour('[data-testid="edge-line"]')
+        line: colour('[data-testid="edge-luck"]')
       }
     })
     expect([colours.gain, colours.loss], theme).toEqual([colours.gainInk, colours.lossInk])

@@ -16,11 +16,11 @@ import { compareWhen, filterEntries, queryContext } from '@shared/trades/query'
 import type { Entry, EntryData, JournalConfig, Shot } from '@shared/trades/types'
 import { markStats, placeLine, placeOf } from '../../src/renderer/src/trades/entry/tradeview'
 import { accountsLine } from '../../src/renderer/src/trades/facts/model'
-import { clock, count, heldFor, money, price, pts, r as rText, shortTally } from '../../src/renderer/src/trades/format'
+import { clock, count, heldFor, price, pts, r as rText, shortTally } from '../../src/renderer/src/trades/format'
 import { expect, test } from './fixtures'
 import { clickEmptySpace, copyImageToClipboard, focusView, makePaintedPng, makePng, notes, setAutocorrect } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched } from './launch'
-import { blankEntry, dayRecord, FRIDAY, FRIDAY_MORNING, fromFile, legOf, logRows, noSidewaysScroll, openTrades, seedJournal, storedConfig, storedLog, type JournalHandle } from './trades-helpers'
+import { blankEntry, dayRecord, FRIDAY, FRIDAY_MORNING, fromFile, legOf, logRows, noSidewaysScroll, openTrades, seedJournal, storedConfig, storedLog, drawnMoney, type JournalHandle } from './trades-helpers'
 import { sampleConfig, sampleEntries } from './trades-seed'
 
 const SIZE = { width: 1200, height: 900 }
@@ -183,16 +183,16 @@ test('the page of a trade: every number equals the stored entry and the worked-o
   const config = await storedConfig(app)
   await openById(page, main)
   const data = (await storedEntry(app, main)).data
-  const net = entryNet(data, { type: 'all' }, config)
+  const net = entryNet(data, { config })
   expect(net.cents).toBe(46500)
 
   // The money, the mark, points and R.
-  await expect(page.getByTestId('entry-net')).toHaveText(money(net.cents)!)
+  await expect(page.getByTestId('entry-net')).toHaveText(drawnMoney(net.cents))
   await expect(page.getByTestId('entry-net')).toHaveAttribute('data-tone', 'gain')
   await expect(page.getByTestId('entry-mark')).toHaveAttribute('aria-label', 'Win')
-  expect(outcomeOf(data, config.profile.breakevenBandR100)).toBe('win')
+  expect(outcomeOf(data, { config })).toBe('win')
   await expect(page.getByTestId('entry-points')).toHaveText(pts(pointsOf(data)!))
-  await expect(page.getByTestId('entry-r')).toHaveText(rText(realizedR(data)!))
+  await expect(page.getByTestId('entry-r')).toHaveText(rText(realizedR(data, { config })!))
   // Side, size, market; In and Out with their times and the time held; stop and target.
   await expect(page.getByTestId('trade-direction')).toHaveAttribute('aria-label', 'Side: Short')
   await expect(page.getByTestId('trade-contracts')).toHaveText('3')
@@ -239,8 +239,8 @@ test('the page of a trade: every number equals the stored entry and the worked-o
   const leg = page.locator('[data-testid="leg-row"][data-account="acct-ts-50k"]')
   await leg.getByTestId('leg-net').fill('200')
   await leg.getByTestId('leg-net').press('Enter')
-  await expect.poll(async () => entryNet((await storedEntry(app, main)).data, { type: 'all' }, config).cents).toBe(54875)
-  await expect(page.getByTestId('entry-net')).toHaveText(money(54875)!)
+  await expect.poll(async () => entryNet((await storedEntry(app, main)).data, { config }).cents).toBe(54875)
+  await expect(page.getByTestId('entry-net')).toHaveText(drawnMoney(54875))
   await page.getByTestId('fact-legs-toggle').click()
   await expect(page.getByTestId('legs-editor')).toHaveCount(0)
 
@@ -248,7 +248,7 @@ test('the page of a trade: every number equals the stored entry and the worked-o
   await page.keyboard.press('Escape')
   await openById(page, loss)
   const lost = (await storedEntry(app, loss)).data
-  await expect(page.getByTestId('entry-net')).toHaveText(money(entryNet(lost, { type: 'all' }, config).cents)!)
+  await expect(page.getByTestId('entry-net')).toHaveText(drawnMoney(entryNet(lost, { config }).cents))
   await expect(page.getByTestId('entry-net')).toHaveAttribute('data-tone', 'loss')
   await expect(page.getByTestId('entry-mark')).toHaveAttribute('aria-label', 'Loss')
   await expect(page.getByTestId('trade-stopDistance')).toHaveText('4 pts')
@@ -342,7 +342,7 @@ test('a run opens in the same page without In and Out; the plan shows only when 
   await expect(page.getByTestId('trade-tradeCount')).toHaveText('4 trades')
   await expect(page.getByTestId('trade-winners')).toHaveText('3 winners')
   await expect(page.getByTestId('trade-losers')).toHaveText('1 loser')
-  await expect(page.getByTestId('entry-net')).toHaveText(money(entryNet(run.data, { type: 'all' }, config).cents)!)
+  await expect(page.getByTestId('entry-net')).toHaveText(drawnMoney(entryNet(run.data, { config }).cents))
   for (const id of ['trade-entryPrice', 'trade-exitPrice', 'trade-stopPrice', 'trade-targetPrice', 'trade-direction', 'entry-points']) await expect(page.getByTestId(id)).toHaveCount(0)
   await expect(page.getByTestId('entry-words')).toHaveText(run.data.rawText)
   // A count is changed in place like any number.
@@ -553,7 +553,7 @@ test('a marked word: its popover says what the trades with that tag made (the pu
   await expect(pop.getByTestId('mark-pop-name')).toHaveText('FVG')
   await expect(pop.getByTestId('mark-pop-count')).toHaveText(count(stats.trades, 'trade', 'trades'))
   await expect(pop.getByTestId('mark-pop-tally')).toHaveText(shortTally(stats))
-  await expect(pop.getByTestId('mark-pop-net')).toHaveText(money(stats.netCents!)!)
+  await expect(pop.getByTestId('mark-pop-net')).toHaveText(drawnMoney(stats.netCents!))
   // Esc closes the popover only.
   await page.keyboard.press('Escape')
   await expect(pop).toHaveCount(0)
@@ -608,7 +608,7 @@ test('going through the day by the keyboard alone: Enter saves and goes on, an e
   await expect(page.getByTestId('trade-position')).toHaveText('Going through the day · 1 of 3')
   expect(await shownId(page)).toBe(loss)
   // The same page under the words: its numbers are there.
-  await expect(walk.getByTestId('entry-net')).toHaveText(money(-15000)!)
+  await expect(walk.getByTestId('entry-net')).toHaveText(drawnMoney(-15000))
 
   await page.keyboard.type('chased the long, no reason')
   await page.keyboard.press('Enter')

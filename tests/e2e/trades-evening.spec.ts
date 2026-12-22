@@ -17,10 +17,9 @@ import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { entryNet, isSaidOnly } from '@shared/trades/math'
 import type { Account, Entry, EntryData, JournalConfig } from '@shared/trades/types'
-import { money } from '../../src/renderer/src/trades/format'
 import { expect, test } from './fixtures'
 import { launch, removeDataDir, type Launched } from './launch'
-import { blankEntry, fromFile, legOf, openCalendar, seedJournal, storedConfig, storedLog, storedTrash, type JournalHandle } from './trades-helpers'
+import { blankEntry, fromFile, legOf, openCalendar, seedJournal, storedConfig, storedLog, storedTrash, drawnMoney, type JournalHandle } from './trades-helpers'
 
 interface Handle extends JournalHandle {
   setNow: (ms: number) => void
@@ -166,7 +165,7 @@ async function theDay(app: ElectronApplication, page: Page): Promise<unknown> {
     // Only the file makes a trade: one the file does not hold is said only. What his words work out to is kept
     // on it all the same (the README's money), for the day a file confirms it.
     expect(isSaidOnly(trade.data), label).toBe(!truth.file)
-    if (!truth.file) expect(entryNet(fromFile(trade.data), { type: 'all' }, config).cents, label).toBe(truth.cents)
+    if (!truth.file) expect(entryNet(fromFile(trade.data), { config }).cents, label).toBe(truth.cents)
   }
   // His opening words went to the day, not onto the first trade.
   expect(trades[0]!.data.rawText).not.toContain('bias')
@@ -179,7 +178,7 @@ async function theDay(app: ElectronApplication, page: Page): Promise<unknown> {
   for (const [index, truth] of TRUTH.entries()) {
     const card = cards.nth(index)
     await expect(card.getByTestId('day-card-time')).toHaveText(truth.time)
-    if (truth.file) await expect(card.getByTestId('day-card-figure')).toHaveText(money(truth.cents)!)
+    if (truth.file) await expect(card.getByTestId('day-card-figure')).toHaveText(drawnMoney(truth.cents))
     else await expect(card.getByTestId('day-card-figure')).toHaveCount(0)
     await expect(card.getByTestId('day-card-said-only')).toHaveCount(truth.file ? 0 : 1)
     await expect(card.getByTestId('day-card-words')).toContainText(truth.words.slice(0, 12))
@@ -187,7 +186,7 @@ async function theDay(app: ElectronApplication, page: Page): Promise<unknown> {
   await expect(day.getByTestId('day-card-from-words')).toHaveCount(2)
   await expect(day.getByTestId('day-counts')).toContainText('2 said only')
   // The file has no fees.
-  await expect(day.getByTestId('day-figure')).toHaveText(`${money(DAY_CENTS)!} before fees`)
+  await expect(day.getByTestId('day-figure')).toHaveText(`${drawnMoney(DAY_CENTS)} before fees`)
   await expect(day.getByTestId('day-accounts')).toHaveText('on 4 accounts')
   expect(await storedTrash(app)).toHaveLength(1)
 

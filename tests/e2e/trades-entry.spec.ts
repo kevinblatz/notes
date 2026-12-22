@@ -18,11 +18,11 @@ import type { ElectronApplication, Page } from '@playwright/test'
 import { entryNet, realizedR } from '@shared/trades/math'
 import { compareWhen, headlineOf, queryContext } from '@shared/trades/query'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
-import { money, r as rText } from '../../src/renderer/src/trades/format'
+import { r as rText } from '../../src/renderer/src/trades/format'
 import { expect, test } from './fixtures'
 import { copyImageToClipboard, makePng, setAutocorrect } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched, type LaunchOptions } from './launch'
-import { blankEntry, FRIDAY, FRIDAY_MORNING, legOf, logRows, noSidewaysScroll, openTrades, seedJournal, storedConfig, storedLog, storedTrash, wordsEntry, type JournalHandle } from './trades-helpers'
+import { blankEntry, FRIDAY, FRIDAY_MORNING, legOf, logRows, noSidewaysScroll, openTrades, seedJournal, storedConfig, storedLog, storedTrash, wordsEntry, drawnMoney, type JournalHandle } from './trades-helpers'
 import { sampleConfig, sampleEntries } from './trades-seed'
 
 interface Handle extends JournalHandle {
@@ -111,8 +111,8 @@ test('opened from the list: the title and the figures equal the pure modules, th
   const first = entries.find((entry) => entry.id === order[0])!
   await expect(page.getByTestId('page-back')).toHaveText('Trades')
   await expect(page.getByTestId('entry-title')).toHaveText(headlineOf(first, ctx))
-  await expect(page.getByTestId('entry-net')).toHaveText(money(entryNet(first.data, { type: 'all' }, config).cents)!)
-  await expect(page.getByTestId('entry-r')).toHaveText(rText(realizedR(first.data)!))
+  await expect(page.getByTestId('entry-net')).toHaveText(drawnMoney(entryNet(first.data, { config }).cents))
+  await expect(page.getByTestId('entry-r')).toHaveText(rText(realizedR(first.data, { config })!))
   await expect(page.getByTestId('fact-legs-toggle').locator('.account-dot')).toHaveCount(first.data.legs.filter((leg) => leg.status === 'taken').length)
   await expect(page.getByTestId('entry-mark')).toHaveAttribute('aria-label', 'Loss')
   // Its place is in its day (DAY.md 5.4), not in the list.
@@ -393,7 +393,7 @@ test('legs: Skipped leaves the net, a stepper, the All row, a total shared by si
   await openLegs(page)
   const legs = async () => (await storedEntry(app, id)).data.legs
   const config = (await storedConfig(app)) as JournalConfig
-  const net = async () => entryNet((await storedEntry(app, id)).data, { type: 'all' }, config).cents
+  const net = async () => entryNet((await storedEntry(app, id)).data, { config }).cents
 
   expect(await net()).toBe(-25000)
   // Skipped: the PA leaves the net.

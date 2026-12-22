@@ -1689,7 +1689,7 @@ test('the shared pieces in the three themes: money coloured by its sign from the
   await expect(page.getByTestId('money-lg-fees')).toHaveText('−$125.50 before fees')
   await expect(pieces.getByRole('img', { name: 'Win' }).first()).toHaveText('W')
   await expect(pieces.getByRole('img', { name: 'Loss' }).first()).toHaveText('L')
-  await expect(page.getByTestId('mark-flat')).toHaveText('flat')
+  await expect(page.getByTestId('mark-flat')).toHaveText('BE')
   await expect(page.getByTestId('mark-missed')).toHaveText('missed')
   await expect(page.getByTestId('mark-unknown')).toHaveCount(0)
   // An unknown result is never a zero: nothing is drawn. A figure that is not a result is in ink.

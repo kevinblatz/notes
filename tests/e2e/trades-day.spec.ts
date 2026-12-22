@@ -21,12 +21,12 @@ import { sameClock } from '@shared/trades/time'
 import type { Entry, EntryData, JournalConfig, Scope } from '@shared/trades/types'
 import { dayOf, entriesByCell, hasStar, monthOf, monthSummary, moneyStep, tintCap, winShare, dayValue } from '../../src/renderer/src/trades/calendar/month'
 import { accountFigures, accountsOfDay, cardOf } from '../../src/renderer/src/trades/day/model'
-import { clock, clockRange, count, dayLine, money, price, pts, r as rText, shortTally, tallyOf, tradesParts, tradesShort, wholeMoney, zoneName } from '../../src/renderer/src/trades/format'
+import { clock, clockRange, count, dayLine, price, pts, r as rText, shortTally, tallyOf, tradesParts, tradesShort, wholeMoney, zoneName } from '../../src/renderer/src/trades/format'
 import { percent } from '../../src/renderer/src/trades/stats/figures'
 import { expect, test } from './fixtures'
 import { copyImageToClipboard, makePng } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched } from './launch'
-import { FRIDAY, FRIDAY_MORNING, blankEntry, fromFile, legOf, noSidewaysScroll, openCalendar, openPieces, closePieces, scoredTrade, seedJournal, storedConfig, storedDays, storedLog, storedTrash, viewTab, type JournalHandle, type JournalWindow } from './trades-helpers'
+import { FRIDAY, FRIDAY_MORNING, blankEntry, fromFile, legOf, noSidewaysScroll, openCalendar, openPieces, closePieces, scoredTrade, seedJournal, storedConfig, storedDays, storedLog, storedTrash, viewTab, drawnMoney, type JournalHandle, type JournalWindow } from './trades-helpers'
 import { sampleConfig, sampleEntries } from './trades-seed'
 
 interface Handle extends JournalHandle {
@@ -166,7 +166,7 @@ function expectedCards(entries: Entry[], day: string, config: JournalConfig, ctx
       size: [card.contracts, card.instrument].filter((part) => part !== null).join(' '),
       prices: card.entryPrice === null ? '' : `${price(card.entryPrice)}${card.exitPrice === null ? '' : ` → ${price(card.exitPrice)}`}`,
       points: card.points === null || card.missed ? '' : pts(card.points),
-      figure: card.missed ? '' : unit === 'money' ? (card.cents === null ? '' : money(card.cents)!) : card.r === null ? '' : rText(card.r),
+      figure: card.missed ? '' : unit === 'money' ? (card.cents === null ? '' : drawnMoney(card.cents)) : card.r === null ? '' : rText(card.r),
       mark: card.missed ? 'missed' : card.outcome,
       starred: card.starred,
       words: card.words.trim(),
@@ -247,18 +247,20 @@ test('the November grid under two lenses: every cell, week and the month’s lin
     const inScope = filterEntries(entries, { ...config.ui.lens, scope: ctx.scope, period: { type: 'all' } }, ctx)
     const byCell = entriesByCell(inScope)
     const month = monthOf('2026-11', byCell, ctx)
-    const cap = tintCap([...byCell].map(([day, list]) => dayValue(dayOf(day, list, ctx).summary, unit) ?? 0))
-    const figureOf = (summary: ReturnType<typeof summarize>): string => (unit === 'money' ? (summary.netEntries > 0 ? money(summary.net)! : '') : summary.rTrades > 0 ? rText(summary.r) : '')
+    const cap = tintCap([...byCell].map(([day, list]) => dayValue(dayOf(day, list, ctx).summary) ?? 0))
+    const figureOf = (summary: ReturnType<typeof summarize>): string => (unit === 'money' ? (summary.netEntries > 0 ? drawnMoney(summary.net) : '') : summary.rTrades > 0 ? rText(summary.r) : '')
+    const partOf = (summary: ReturnType<typeof summarize>): string[] => (unit === 'r' && summary.rTrades > 0 && summary.rTrades < summary.trades ? [`${summary.rTrades} of ${summary.trades} have R`] : [])
     const expected = month.weeks
       .flatMap((week) => week.days)
       .map((day) => {
-        const step = moneyStep(dayValue(day.summary, unit), cap)
+        const step = moneyStep(dayValue(day.summary), cap)
         const tally = shortTally(tallyOf(day.summary))
         return {
           day: day.day,
           figure: day.entries.length === 0 ? '' : figureOf(day.summary),
-          // A setup he did not take is no trade: a day of only that says "1 not taken".
-          counts: day.entries.length === 0 ? [] : [tradesShort(day.summary), ...(tally === '' ? [] : [tally])],
+          // The wins and losses say how many trades there were too; one trade is "1 trade" (its colour and money say how it
+          // went), and a day of only a setup he did not take, which is no trade, "1 not taken". In R, how many of them have one first.
+          counts: day.entries.length === 0 ? [] : [...partOf(day.summary), tally === '' || day.summary.trades === 1 ? tradesShort(day.summary) : tally],
           star: hasStar(day.entries),
           wash: step === 0 ? '' : `${step > 0 ? 'gain' : 'loss'}-${Math.abs(step)}`
         }
@@ -269,16 +271,16 @@ test('the November grid under two lenses: every cell, week and the month’s lin
     const weeks = page.getByTestId('calendar-week')
     await expect(weeks).toHaveCount(month.weeks.length)
     for (const [index, week] of month.weeks.entries()) {
-      await expect(weeks.nth(index)).toHaveText(week.summary.entries === 0 ? '' : `${figureOf(week.summary)}${tradesShort(week.summary)}`)
+      await expect(weeks.nth(index)).toHaveText(week.summary.entries === 0 ? '' : `${figureOf(week.summary)}${partOf(week.summary)[0] ?? tradesShort(week.summary)}`)
     }
     // The month's line: what the month made over its own days.
     const made = monthSummary(month, ctx)
     await expect(page.getByTestId('calendar-month-figure')).toHaveText(figureOf(made))
-    // The won share is of the trades he took, and only from the one minimum of decided trades (shared/sampleSize.ts);
+    // How they went, then the won share: of the trades he took, and only from the one minimum of decided trades (shared/sampleSize.ts);
     // what he did not take comes after it. A smaller month gives its counts alone.
-    const { trades, beside } = tradesParts(made)
+    const { trades, beside } = tradesParts(made, unit)
     const share = winShare(made)
-    await expect(page.getByTestId('calendar-month-facts')).toHaveText([trades, share === null ? '' : `${percent(share)} won`, ...beside].filter(Boolean).join(' · '))
+    await expect(page.getByTestId('calendar-month-facts')).toHaveText([trades, shortTally(tallyOf(made)), share === null ? '' : `${percent(share)} won`, ...beside].filter(Boolean).join(' · '))
   }
 
   // Every account, in dollars.
@@ -288,16 +290,16 @@ test('the November grid under two lenses: every cell, week and the month’s lin
   // the 13th and the 20th ("didnt trade today") hold no trade of any kind: counted nowhere, so the 20th
   // counts its one trade from the file.
   await expect(cell(page, '2026-11-11').getByTestId('calendar-day-counts')).toHaveText('1 not taken')
-  await expect(cell(page, '2026-11-20').getByTestId('calendar-day-counts')).toHaveText('1 trade1 W 0 L')
-  await expect(page.getByTestId('calendar-month-facts')).toHaveText(/^\d+ trades · \d+% won · 1 not taken$/)
+  await expect(cell(page, '2026-11-20').getByTestId('calendar-day-counts')).toHaveText('1 trade')
+  await expect(page.getByTestId('calendar-month-facts')).toHaveText(/^\d+ trades · \d+ W \d+ L( \d+ BE)? · \d+% won · 1 not taken$/)
   // The same nets straight from summarize, by the entries' own days.
   const wednesday = entries.filter((entry) => entry.data.day === '2026-11-25')
-  await expect(cell(page, '2026-11-25').getByTestId('calendar-day-figure')).toHaveText(money(summarize(wednesday, ctx).net)!)
-  await expect(cell(page, '2026-11-25').getByTestId('calendar-day-counts')).toHaveText('2 trades1 W 1 L')
+  await expect(cell(page, '2026-11-25').getByTestId('calendar-day-figure')).toHaveText(drawnMoney(summarize(wednesday, ctx).net))
+  await expect(cell(page, '2026-11-25').getByTestId('calendar-day-counts')).toHaveText('1 W 1 L')
   // Thanksgiving: nothing logged, nothing drawn. Sunday evening is on Monday the 23rd. The starred trade's day has its star.
   await expect(cell(page, '2026-11-26')).toHaveClass(/is-quiet/)
   await expect(cell(page, '2026-11-26').locator('.money')).toHaveCount(0)
-  await expect(cell(page, '2026-11-23').getByTestId('calendar-day-counts')).toContainText('3 trades')
+  await expect(cell(page, '2026-11-23').getByTestId('calendar-day-counts')).toHaveText('2 W 1 L')
   await expect(cell(page, '2026-11-24').getByTestId('calendar-star')).toHaveCount(1)
   await expect(page.getByTestId('calendar-star')).toHaveCount(1)
   // Gain and loss are coloured by the shell's inks; a wash is a token over the sheet.
@@ -312,7 +314,7 @@ test('the November grid under two lenses: every cell, week and the month’s lin
   await page.getByTestId('lens-accounts').click()
   await page.getByRole('menuitemcheckbox', { name: 'Funded' }).click()
   await check('money', { type: 'kind', kind: 'funded' })
-  await expect(cell(page, '2026-11-25').getByTestId('calendar-day-figure')).not.toHaveText(money(summarize(wednesday, ctx).net)!)
+  await expect(cell(page, '2026-11-25').getByTestId('calendar-day-figure')).not.toHaveText(drawnMoney(summarize(wednesday, ctx).net))
 
   // R: the same places show R, and no dollar figure anywhere.
   await page.getByTestId('lens-accounts').click()
@@ -322,13 +324,68 @@ test('the November grid under two lenses: every cell, week and the month’s lin
   expect(await page.getByTestId('calendar').textContent()).not.toContain('$')
 })
 
+test('in R, a day where only some trades have one says how many of them, in ink, and keeps the wash of its money; setting the fee corrects a day that is already here', async () => {
+  const { app, page } = await withFileDay()
+  const own = cell(page, WEDNESDAY)
+  const { entries, ctx } = await stored(app, WEDNESDAY)
+  const summary = summarize(entries, ctx)
+  // The copier's day: the winners whose stop he trailed have no R, and what the others add up to is under zero on a day that made money.
+  expect(summary.net).toBe(101_750)
+  expect(summary.rTrades).toBeLessThan(summary.trades)
+  expect(summary.r).toBeLessThan(0)
+  const share = `${summary.rTrades} of 8 trades have R`
+  const wash = await own.getAttribute('data-wash')
+  expect(wash).toMatch(/^gain-/)
+
+  await page.getByRole('radiogroup', { name: 'Results in dollars or R' }).getByRole('radio', { name: 'R' }).click()
+  await expect(own.getByTestId('calendar-day-figure')).toHaveText(rText(summary.r))
+  await expect(own.getByTestId('calendar-day-figure')).toHaveAttribute('data-tone', 'flat')
+  await expect(own.getByTestId('calendar-day-counts')).toContainText(`${summary.rTrades} of 8 have R`)
+  await expect(own).toHaveAttribute('data-wash', wash!)
+  await expect(page.getByTestId('calendar-month-figure')).toHaveAttribute('data-tone', 'flat')
+  await expect(page.getByTestId('calendar-month-facts')).toHaveText(`${share} · 4 W 3 L 1 BE`)
+  await own.click()
+  const day = dayPage(page)
+  await expect(day.getByTestId('day-figure')).toHaveAttribute('data-tone', 'flat')
+  await expect(day.getByTestId('day-counts')).toHaveText(`${share} · 4 W 3 L 1 BE`)
+  // A trade without an R says its points, in its own colour.
+  const bare = entries.map((entry) => cardOf(entry, null, ctx)).filter((card) => card.r === null)
+  expect(bare.length).toBe(8 - summary.rTrades)
+  for (const card of bare) await expect(day.locator(`[data-testid="day-card"][data-entry-id="${card.id}"]`).getByTestId('day-card-figure')).toHaveText(pts(card.points!))
+  await page.keyboard.press('Escape')
+  await viewTab(page, 'stats').click()
+  await expect(page.getByTestId('stats-start-figure')).toHaveAttribute('data-tone', 'flat')
+  await expect(page.getByTestId('stats-start-tally')).toHaveText(new RegExp(`^${share} · 4 W 3 L 1 BE`))
+  await page.getByRole('radiogroup', { name: 'Results in dollars or R' }).getByRole('radio', { name: '$' }).click()
+
+  // The fee, set after the file came: the calendar follows at once, and the month no longer says "before fees".
+  await viewTab(page, 'calendar').click()
+  await expect(page.getByTestId('calendar-month-line')).toContainText('+$1,017.50 before fees')
+  await page.getByTestId('trades-more').click()
+  await page.getByRole('menuitem', { name: 'Journal setup' }).click()
+  await page.getByTestId('setup-tab-you').click()
+  await page.getByTestId('setup-fee-MES').fill('0.62')
+  await page.getByTestId('setup-fee-MES').press('Enter')
+  await expect.poll(async () => (await storedConfig(app)).profile.feePerSide).toEqual({ MES: 62 })
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.sheet')).toHaveCount(0)
+  const after = await stored(app, WEDNESDAY)
+  const net = summarize(after.entries, after.ctx).net
+  expect(net).toBeLessThan(101_750)
+  // Nothing was written on the trades for it.
+  expect(after.entries.map((entry) => entry.revision)).toEqual(entries.map((entry) => entry.revision))
+  await expect(own.getByTestId('calendar-day-figure')).toHaveText(drawnMoney(net))
+  await expect(page.getByTestId('calendar-month-figure')).toHaveText(drawnMoney(net))
+  await expect(page.getByTestId('calendar-month-line')).not.toContainText('before fees')
+})
+
 test('paging with ‹ › and Today; a month with nothing says so; today with nothing says Log today; the plan’s tint only with Track my rules', async () => {
   // Friday (today) has nothing yet.
   const entries = sampleEntries().filter((entry) => entry.day !== FRIDAY)
   const { app, page } = await start(entries, sampleConfig())
   await page.getByTestId('calendar-previous').click()
   await expect(page.getByTestId('calendar-month')).toHaveText('October 2026')
-  await expect(cell(page, '2026-10-19').getByTestId('calendar-day-counts')).toContainText('2 trades')
+  await expect(cell(page, '2026-10-19').getByTestId('calendar-day-counts')).toHaveText(/^\d W( \d L)?$/)
   await expect(page.getByTestId('calendar-empty')).toHaveCount(0)
   await page.getByTestId('calendar-next').click()
   await page.getByTestId('calendar-next').click()
@@ -408,9 +465,9 @@ test('a day by click and by Enter: its line, its accounts and every card equal t
   const { entries, ctx, config } = await stored(app)
   const wednesday = ofDay(entries, '2026-11-25', config)
   const summary = summarize(wednesday, ctx)
-  await expect(day.getByTestId('day-figure')).toHaveText(money(summary.net)!)
+  await expect(day.getByTestId('day-figure')).toHaveText(drawnMoney(summary.net))
   await expect(day.getByTestId('day-counts')).toHaveText(dayLine(tallyOf(summary)))
-  await expect(day.getByTestId('day-counts')).toHaveText('2 trades · 1 win · 1 loss')
+  await expect(day.getByTestId('day-counts')).toHaveText('2 trades · 1 W 1 L')
   // The accounts open to each account's own figure, which together are the day's money.
   const accounts = accountsOfDay(wednesday, ctx)
   expect(accounts).toBe(3)
@@ -420,7 +477,7 @@ test('a day by click and by Enter: its line, its accounts and every card equal t
   await expect(day.getByTestId('day-accounts')).toHaveAttribute('aria-expanded', 'true')
   const figures = accountFigures(wednesday, ctx)
   expect(figures.reduce((sum, figure) => sum + (figure.cents ?? 0), 0)).toBe(summary.net)
-  await expect(day.getByTestId('day-account-list').locator('li')).toHaveText(figures.map((figure) => `${figure.name}${money(figure.cents!)}`))
+  await expect(day.getByTestId('day-account-list').locator('li')).toHaveText(figures.map((figure) => `${figure.name}${drawnMoney(figure.cents!)}`))
 
   // One card per trade, numbered in time order, each with its own numbers.
   expect(await cardFacts(page)).toEqual(expectedCards(entries, '2026-11-25', config, ctx, null))
@@ -476,8 +533,8 @@ test('a day by click and by Enter: its line, its accounts and every card equal t
   expect(await cardFacts(page)).toEqual(expectedCards(entries, '2026-10-29', config, ctx, null))
   const run = entries.find((entry) => entry.data.day === '2026-10-29')!
   await expect(day.getByTestId('day-card-run')).toHaveText('4 trades · 3 W 1 L')
-  await expect(day.getByTestId('day-card-figure')).toHaveText(money(summarize([run], ctx).net)!)
-  await expect(day.getByTestId('day-figure')).toHaveText(money(summarize([run], ctx).net)!)
+  await expect(day.getByTestId('day-card-figure')).toHaveText(drawnMoney(summarize([run], ctx).net))
+  await expect(day.getByTestId('day-figure')).toHaveText(drawnMoney(summarize([run], ctx).net))
 
   // R: the same cards show R and no dollar figure.
   await page.keyboard.press('Escape')
@@ -498,7 +555,7 @@ test('a write-up typed into the box over the file’s day: words stored on the r
   expect(before.entries).toHaveLength(8)
   // The file's day as imported: +$1,017.50 over the four accounts, before fees.
   await expect(day.getByTestId('day-figure')).toHaveText('+$1,017.50 before fees')
-  await expect(day.getByTestId('day-counts')).toHaveText('8 trades · 4 wins · 3 losses · 1 flat')
+  await expect(day.getByTestId('day-counts')).toHaveText('8 trades · 4 W 3 L 1 BE')
   await expect(day.getByTestId('day-accounts')).toHaveText('on 4 accounts')
   expect(await cardFacts(page)).toEqual(expectedCards(before.entries, WEDNESDAY, before.config, before.ctx, null))
   await expect(day.getByTestId('day-card-from-words')).toHaveCount(0)
@@ -529,7 +586,7 @@ test('a write-up typed into the box over the file’s day: words stored on the r
     // Made from his words alone, it is said only. What they come to (3.5 points against him on 5 contracts on 4
     // accounts, −$350) is kept on it for when a file confirms it.
     expect(isSaidOnly(made.data)).toBe(true)
-    expect(entryNet(fromFile(made.data), { type: 'all' }, now.config).cents).toBe(-35_000)
+    expect(entryNet(fromFile(made.data), { config: now.config }).cents).toBe(-35_000)
     // The day's own record: the write-up whole, and the words that belong to no trade.
     const records = await storedDays(app)
     expect(records).toHaveLength(1)
@@ -546,7 +603,7 @@ test('a write-up typed into the box over the file’s day: words stored on the r
     await expect(day.getByTestId('day-card').first().getByTestId('day-card-said-only')).toHaveText('Said only')
     await expect(day.getByTestId('day-card-said-only')).toHaveCount(1)
     await expect(day.getByTestId('day-figure')).toHaveText('+$1,017.50 before fees')
-    await expect(day.getByTestId('day-counts')).toHaveText('8 trades · 4 wins · 3 losses · 1 flat · 1 said only')
+    await expect(day.getByTestId('day-counts')).toHaveText('8 trades · 4 W 3 L 1 BE · 1 said only')
     await expect(day.getByTestId('day-nudge')).toHaveCount(0)
     // The box is his again, empty, and asks for more in one line.
     await expect(box(page)).toHaveValue('')
@@ -609,7 +666,7 @@ test('a write-up typed into the box over the file’s day: words stored on the r
   // Never a trade: the list holds nine, the counts the file's eight (the one made from his words is said only).
   expect(await storedLog(app)).toHaveLength(9)
   await page.keyboard.press('Escape')
-  await expect(cell(page, WEDNESDAY).getByTestId('calendar-day-counts')).toContainText('8 trades')
+  await expect(cell(page, WEDNESDAY).getByTestId('calendar-day-counts')).toHaveText('4 W 3 L 1 BE')
   await expect(cell(page, WEDNESDAY).getByTestId('calendar-day-figure')).toHaveText('+$1,017.50')
 
   // Taken back from the calendar, with the day's page closed (Ctrl+Z twice: the edit of the day's words, then the placing):
@@ -743,16 +800,16 @@ test('the star on a card is stored and shown on the calendar; morning pictures a
   expect(record.data.kind).toBe('day')
   expect(record.data.day).toBe(WEDNESDAY)
   expect(await storedLog(app)).toHaveLength(8)
-  await expect(day.getByTestId('day-counts')).toHaveText('8 trades · 4 wins · 3 losses · 1 flat')
+  await expect(day.getByTestId('day-counts')).toHaveText('8 trades · 4 W 3 L 1 BE')
   await expect(day.getByTestId('day-figure')).toHaveText('+$1,017.50 before fees')
   await expect(day.getByTestId('day-card')).toHaveCount(8)
 
   // Back on the calendar the day has its star, and still eight trades.
   await page.keyboard.press('Escape')
   await expect(cell(page, WEDNESDAY).getByTestId('calendar-star')).toHaveCount(1)
-  await expect(cell(page, WEDNESDAY).getByTestId('calendar-day-counts')).toContainText('8 trades')
+  await expect(cell(page, WEDNESDAY).getByTestId('calendar-day-counts')).toHaveText('4 W 3 L 1 BE')
   await expect(cell(page, WEDNESDAY).getByTestId('calendar-day-figure')).toHaveText('+$1,017.50')
-  await expect(cell(page, WEDNESDAY)).toHaveAttribute('aria-label', /8 trades, 4 wins, 3 losses, 1 flat, \+\$1,017\.50, has a starred trade/)
+  await expect(cell(page, WEDNESDAY)).toHaveAttribute('aria-label', /8 trades, 4 wins, 3 losses, 1 breakeven, \+\$1,017\.50, has a starred trade/)
   // The plan typed with the page left by Esc (no blur) is kept as well.
   await cell(page, WEDNESDAY).click()
   await day.getByTestId('day-plan').fill('bias long above 6900')
@@ -778,7 +835,7 @@ test('an old run with words is split into its trades: the run in the Trash, its 
 
   await cell(page, FRIDAY).click()
   await expect(day.getByTestId('day-card')).toHaveCount(1)
-  await expect(day.getByTestId('day-card-run')).toHaveText('2 trades · 2 W 0 L')
+  await expect(day.getByTestId('day-card-run')).toHaveText('2 trades · 2 W')
   await expect(day.getByTestId('day-figure')).toHaveText('+$180')
   const [stored0] = (await storedLog(app)).filter((entry) => entry.data.day === FRIDAY)
 
@@ -1030,6 +1087,9 @@ test('1400, 680 and 420 px: nothing scrolls sideways on the calendar or the day 
       const narrow = exactPart !== null && getComputedStyle(exactPart).display === 'none'
       return { narrow, text: narrow ? getComputedStyle(figure, '::after').content.replace(/^"|"$/g, '') : (figure as HTMLElement).innerText }
     })
+    // Every day and every week of the month is written to the cent, or none is: a week reads as the days beside it.
+    const rounded = await page.getByTestId('calendar').locator('.money-figure[data-whole] .money-exact').evaluateAll((parts) => parts.map((part) => getComputedStyle(part).display === 'none'))
+    expect(new Set(rounded).size, `days and weeks at ${width}`).toBe(1)
     const whole = wholeMoney(Math.round(Number(exact.replace(/[^\d.]/g, '')) * 100) * (exact.startsWith('−') ? -1 : 1))
     expect(shownFigure, `the cell's figure at ${width}`).toEqual({ narrow: width < 1400, text: width < 1400 ? whole : exact })
     await expect(cell(page, WEDNESDAY)).toHaveAttribute('aria-label', new RegExp(exact.replace(/[$+.]/g, '\\$&')))

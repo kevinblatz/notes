@@ -140,16 +140,16 @@ test('opens on Eval; one click flips the whole tab, the calendar, the list, Stat
   await expect(toggle(page)).toHaveAccessibleName('Funded calendar')
   await expect(toggle(page)).toHaveText('EvalFunded')
   await expect(monthFigure(page)).toHaveText('+$100')
-  await expect(monthFacts(page)).toHaveText('2 trades')
-  await expect(dayCell(page, FRIDAY).getByTestId('calendar-day-counts')).toContainText('2 trades')
+  await expect(monthFacts(page)).toHaveText('2 trades · 1 W 1 L')
+  await expect(dayCell(page, FRIDAY).getByTestId('calendar-day-counts')).toHaveText('1 W 1 L')
   const knob = toggle(page).locator('.book-knob')
   const left = (await knob.boundingBox())!
 
   await toggle(page).click()
   await showing(page, 'funded')
   await expect(monthFigure(page)).toHaveText('+$500')
-  await expect(monthFacts(page)).toHaveText('1 trade')
-  await expect(dayCell(page, FRIDAY).getByTestId('calendar-day-counts')).toContainText('1 trade')
+  await expect(monthFacts(page)).toHaveText('1 trade · 1 W')
+  await expect(dayCell(page, FRIDAY).getByTestId('calendar-day-counts')).toHaveText('1 trade')
   // The knob has slid across to Funded's side.
   await expect.poll(async () => (await knob.boundingBox())!.x).toBeGreaterThan(left.x + left.width / 2)
 
@@ -170,7 +170,7 @@ test('opens on Eval; one click flips the whole tab, the calendar, the list, Stat
   await viewTab(page, 'calendar').click()
   // Eval's figures exactly as before.
   await expect(monthFigure(page)).toHaveText('+$100')
-  await expect(monthFacts(page)).toHaveText('2 trades')
+  await expect(monthFacts(page)).toHaveText('2 trades · 1 W 1 L')
 })
 
 // ---------------------------------------------------------------- 2. the keyboard
@@ -330,7 +330,7 @@ test('new trades go where he is looking: the hotkey’s box says which calendar 
   await showing(page, 'eval')
   // Eval's month is as it was.
   await expect(monthFigure(page)).toHaveText('+$100')
-  await expect(monthFacts(page)).toHaveText('2 trades')
+  await expect(monthFacts(page)).toHaveText('2 trades · 1 W 1 L')
   expect(await press(app, 'logTrade')).toBe(true)
   await expect(page.getByTestId('trade-capture').getByTestId('box-book')).toHaveText('Eval')
   await page.keyboard.press('Escape')
@@ -355,7 +355,7 @@ test('Move to Funded from the trade’s page: its page closes, Undo on the toast
   await expect(logRows(page)).toHaveCount(1)
   await viewTab(page, 'calendar').click()
   await expect(monthFigure(page)).toHaveText('+$200')
-  await expect(monthFacts(page)).toHaveText('1 trade')
+  await expect(monthFacts(page)).toHaveText('1 trade · 1 W')
 
   await page.keyboard.press('Control+z')
   await expect.poll(async () => 'book' in (await storedLog(app)).find((entry) => entry.id === loss.id)!.data).toBe(false)
@@ -481,7 +481,7 @@ test('a month with trades that his accounts or his filters hide says so, with th
   )
   const empty = page.getByTestId('calendar-empty')
   await evalsOnly(page)
-  await expect(monthFacts(page)).toHaveText('1 trade')
+  await expect(monthFacts(page)).toHaveText('1 trade · 1 W')
   await toggle(page).click()
   await showing(page, 'funded')
   await expect(empty).toHaveText('Nothing here for Evals in November.Show all accounts')
@@ -514,7 +514,7 @@ test('a month his filters hide says that; filters and accounts together are undo
   // On the filters alone, their own link.
   await toggle(page).click()
   await showing(page, 'eval')
-  await expect(monthFacts(page)).toHaveText('1 trade')
+  await expect(monthFacts(page)).toHaveText('1 trade · 1 W')
 })
 
 // ---------------------------------------------------------------- 8. Q and the import
@@ -668,9 +668,9 @@ test('two files of the same copied day, one imported on each calendar: each has 
   await expect(dayPage(page).getByTestId('day-card')).toHaveCount(8)
   await expect.poll(() => kept(app)).toEqual({ eval: { trades: 8, cents: 51_000, kinds: ['evaluation'] }, funded: { trades: 8, cents: 50_750, kinds: ['funded'] } })
   await page.getByTestId('page-back').click()
-  await expect(monthFigure(page)).toHaveText('+$507.50')
+  await expect(monthFigure(page)).toHaveText('+$507.50 before fees')
   await toggle(page).click()
-  await expect(monthFigure(page)).toHaveText('+$510')
+  await expect(monthFigure(page)).toHaveText('+$510 before fees')
 })
 
 test('one file with every account: untick an account and all of its trades are left out; the same file then brings them to the other calendar', async () => {

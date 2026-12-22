@@ -13,7 +13,7 @@ import type { ElectronApplication, Page } from '@playwright/test'
 import { compareWhen } from '@shared/trades/query'
 import { findLookAlikes, lookAlikeLine } from '@shared/trades/similar'
 import type { Entry, EntryData, JournalConfig, Shot } from '@shared/trades/types'
-import { compareFacts, howItWent, starredOf } from '../../src/renderer/src/trades/study/model'
+import { compareFacts, doorsOf, howItWent, starredOf } from '../../src/renderer/src/trades/study/model'
 import { expect, test } from './fixtures'
 import { makePng, storedNotes } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched } from './launch'
@@ -88,7 +88,7 @@ async function seed(app: ElectronApplication): Promise<{ extraId: string }> {
     rawText: 'ssl swept before the open and price came back into the 5m fvg. took the long on mes. tp hit for +1.5r. felt calm the whole time'
   }))
   const config = await storedConfig(app)
-  const ids = await seedJournal(app, [extra, ...sampleEntries()], { ...sampleConfig(), profile: { ...config.profile, name: 'Sam' } })
+  const ids = await seedJournal(app, [extra, ...sampleEntries()], { ...sampleConfig(), profile: { ...config.profile, name: 'Sam', trackRules: true } })
   return { extraId: ids[0]! }
 }
 
@@ -276,6 +276,8 @@ test('the three doors say what they hold; the player holds the result back, asks
     'America/New_York'
   )
   const models = entries.filter((entry) => entry.data.review.model)
+  // Every one of the sample's trades has words of his: there is something to study in each.
+  expect(doorsOf(entries, 'America/New_York').bare).toBe(0)
 
   await view(page, 'study')
   const study = page.getByTestId('study')
@@ -364,6 +366,32 @@ test('the three doors say what they hold; the player holds the result back, asks
   await expect(page.getByTestId('study-door-model')).toHaveAttribute('data-count', String(models.length + 1))
   const stored = await storedLog(app)
   expect(stored.filter((entry) => entry.data.review.lookedAt === null)).toHaveLength(0)
+})
+
+test('a trade with nothing but its numbers is left out of the doors and counted, and his rules are asked only while he tracks them', async () => {
+  const ctx = await launch({ size: { width: 960, height: 900 } })
+  dirs.add(ctx.dataDir)
+  live.push(ctx)
+  const { app, page } = ctx
+  await setNow(app, FRIDAY_MORNING)
+  const trade = (rawText: string, entryMin: number): EntryData =>
+    fromFile(blankEntry({ day: '2026-11-25', entryMin, instrument: 'MES', direction: 'long', legs: [legOf('acct-apex-e1', 10_000)], rules: [{ ruleId: 'killzone', text: 'Waited for the killzone', answer: null }], rawText }))
+  const ids = await seedJournal(app, [trade('swept the low, then long', 580), trade('', 600), trade('', 620)], sampleConfig())
+  await openTrades(page)
+  await view(page, 'study')
+  const door = page.getByTestId('study-door-replay')
+  await expect(door).toHaveAttribute('data-count', '1')
+  await expect(page.getByTestId('study')).toContainText('2 without a picture or words.')
+  await door.click()
+  await expect.poll(() => shownId(page)).toBe(ids[0]!)
+  await expect(player(page).locator('.page-position .num')).toHaveText('1 of 1')
+  await expect(card(page).getByTestId('study-take-again')).toBeVisible()
+  await expect(card(page).getByTestId('study-rules')).toHaveCount(0)
+  // It went well: the mark the list and the day have, and its money in its colour.
+  await focusPage(page)
+  await page.keyboard.press('Space')
+  await expect(card(page).getByTestId('study-result').getByRole('img', { name: 'Win' })).toHaveText('W')
+  await expect(card(page).getByTestId('study-result')).toContainText('+$100')
 })
 
 test('replaying one he studied before: no answer is chosen before the reveal, then "Last time: Yes"; a new answer replaces it', async () => {

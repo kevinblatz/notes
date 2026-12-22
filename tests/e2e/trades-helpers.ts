@@ -16,6 +16,7 @@ import { expect, type ElectronApplication, type Locator, type Page } from '@play
 import { momentOf } from '@shared/trades/time'
 import type { Account, Entry, EntryData, ImportMark, JournalConfig, JournalSnapshot, Leg } from '@shared/trades/types'
 import type { TrashEntry } from '@shared/types'
+import { money } from '../../src/renderer/src/trades/format'
 
 /** What these tests reach in the main process. */
 export interface JournalHandle {
@@ -29,6 +30,13 @@ export interface JournalHandle {
   }
   now: () => number
 }
+
+/**
+ * A line of text the app writes, as its drawn figures read: in a line, a minus is joined to its dollars by a character
+ * nothing can break at (shared/trades/minus.ts); a drawn figure is one box, which needs none.
+ */
+export const drawn = (text: string): string => text.replaceAll('\u2060', '')
+export const drawnMoney = (cents: number): string => drawn(money(cents)!)
 
 export const trades = (page: Page): Locator => page.getByTestId('trades')
 export const tabNotes = (page: Page): Locator => page.getByTestId('tab-notes')

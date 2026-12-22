@@ -21,11 +21,11 @@ import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { fileNet, leadOf, newAccountsFor, parseFile, planImport, platformName, type ImportPlan, type ParsedFile } from '@shared/trades/import'
 import type { Account, Entry, EntryData, JournalConfig } from '@shared/trades/types'
-import { clock, money, price } from '../../src/renderer/src/trades/format'
+import { clock, price } from '../../src/renderer/src/trades/format'
 import { expect, test } from './fixtures'
 import { launch, removeDataDir, setWindowSize, type Launched } from './launch'
 import { A1, market, text as csvText } from '../unit/trades/made-files'
-import { accountOf, blankEntry, boxInput, noSidewaysScroll, openCalendar, seedJournal, storedConfig, storedDays, storedLog, storedTrash, tabNotes, tabTrades, trades, type JournalHandle } from './trades-helpers'
+import { accountOf, blankEntry, boxInput, noSidewaysScroll, openCalendar, seedJournal, storedConfig, storedDays, storedLog, storedTrash, tabNotes, tabTrades, trades, drawnMoney, type JournalHandle } from './trades-helpers'
 
 interface Handle extends JournalHandle {
   setNow: (ms: number) => void
@@ -226,7 +226,7 @@ test('a dropped four-account file: the review equals the engine’s plan; Import
   await dropFixture(page, 'day-four-accounts.csv')
   await expect(sheet(page).getByTestId('import-source')).toHaveText('Tradesyncer orders · 4 accounts · Wed Nov 18')
   await expect(sheet(page).getByTestId('import-sum')).toHaveText('+$1,017.50 before fees')
-  await expect(sheet(page).getByTestId('import-tally')).toHaveText('8 trades · 4 wins · 3 losses · 1 flat')
+  await expect(sheet(page).getByTestId('import-tally')).toHaveText('8 trades · 4 W 3 L 1 BE')
   await expect(sheet(page).getByTestId('import-warnings')).toHaveCount(0)
   // Enter is Import from the start.
   await expect(runButton(page)).toBeFocused()
@@ -254,7 +254,7 @@ test('a dropped four-account file: the review equals the engine’s plan; Import
     await expect(line.locator('.import-line-time')).toHaveText(clock(planned.line.minutes))
     await expect(line.locator('.import-line-what')).toHaveText(`${planned.line.direction === 'long' ? 'Long' : 'Short'}${planned.line.qty} ${planned.line.market}`)
     await expect(line.locator('.import-line-prices')).toHaveText(`${price(planned.line.entry)} →  to ${price(planned.line.exit!)}`)
-    await expect(line.locator('.import-line-money')).toHaveText(money(net)!)
+    await expect(line.locator('.import-line-money')).toHaveText(drawnMoney(net))
     await expect(line.getByTestId('import-line-box')).toBeChecked()
   }
   await expect(lines(page).first().locator('.import-line-time')).toHaveText('8:35')
@@ -264,7 +264,7 @@ test('a dropped four-account file: the review equals the engine’s plan; Import
   await expect(totals).toHaveCount(4)
   const sortedTotals = [...expected.plan.totals].sort((a, b) => (a.account < b.account ? -1 : 1))
   for (const [index, total] of sortedTotals.entries()) {
-    await expect(totals.nth(index)).toHaveText(`Eval ${index + 1}${total.account}${total.trades} trades${money(total.grossCents!)}`)
+    await expect(totals.nth(index)).toHaveText(`Eval ${index + 1}${total.account}${total.trades} trades${drawnMoney(total.grossCents!)}`)
   }
   expect(sortedTotals.map((total) => total.grossCents)).toEqual([25625, 25375, 25375, 25375])
   await expect(sheet(page).getByTestId('import-total-sum')).toHaveText('All 4 accounts+$1,017.50')
@@ -487,7 +487,7 @@ test('the leader’s own file: "Also on" as boxes of his other accounts; ticked 
   expect((await storedConfig(app)).groups).toEqual([])
   // The large figure is what will be stored: three accounts' money, and how much of it is worked out.
   await expect(sheet(page).getByTestId('import-sum')).toHaveText('+$768.75 before fees')
-  await expect(sheet(page).getByTestId('import-tally')).toHaveText('8 trades · 4 wins · 3 losses · 1 flat · on 3 accounts, 2 worked out by size')
+  await expect(sheet(page).getByTestId('import-tally')).toHaveText('8 trades · 4 W 3 L 1 BE · on 3 accounts, 2 worked out by size')
 
   await runButton(page).click()
   await importedTo(page, '8 trades imported for Wed Nov 18')
@@ -614,7 +614,7 @@ test('a trade typed in the quick box is said only and out of the day’s count; 
   expect(filled.data.imported?.source).toBe('tradesyncer')
   expect(filled.data.rawText).toBe(typed!.data.rawText)
   await expect(day.getByTestId('day-card-said-only')).toHaveCount(0)
-  await expect(day.getByTestId('day-counts')).toHaveText('8 trades · 4 wins · 3 losses · 1 flat')
+  await expect(day.getByTestId('day-counts')).toHaveText('8 trades · 4 W 3 L 1 BE')
   await expect(day.getByTestId('day-figure')).toHaveText('+$1,017.50 before fees')
   // The help was said once: it does not come back.
   await expect(day.getByTestId('said-only-help')).toHaveCount(0)
@@ -693,10 +693,10 @@ test('with a fee per side the imported money is after fees, on the sheet and as 
   await dropFixture(page, 'day-four-accounts.csv')
   // 43 contracts a day on each account, two sides each, 62 cents a side: $53.32 an account.
   const fees = 43 * 2 * 62
-  await expect(sheet(page).getByTestId('import-sum')).toHaveText(money(101750 - 4 * fees)!)
+  await expect(sheet(page).getByTestId('import-sum')).toHaveText(drawnMoney(101750 - 4 * fees))
   await expect(sheet(page).getByTestId('import-tally')).toContainText('after fees')
-  await expect(sheet(page).getByTestId('import-total').first()).toContainText(money(25625 - fees)!)
-  await expect(lines(page).first().locator('.import-line-money')).toHaveText(money(4 * (25000 - 5 * 2 * 62))!)
+  await expect(sheet(page).getByTestId('import-total').first()).toContainText(drawnMoney(25625 - fees))
+  await expect(lines(page).first().locator('.import-line-money')).toHaveText(drawnMoney(4 * (25000 - 5 * 2 * 62)))
   await page.keyboard.press('Enter')
   await expect.poll(async () => (await storedLog(app)).length).toBe(8)
   const stored = byTime(await storedLog(app))
@@ -1110,7 +1110,7 @@ test('dropped while a trade is still open: that one waits in one plain line, and
   await runButton(page).click()
   await importedTo(page, '1 trade imported for Wed Nov 18')
   await expect(dayPage(page).getByTestId('day-figure')).toContainText('+$130')
-  await expect(dayText(page)).toHaveText('2 trades · 2 wins')
+  await expect(dayText(page)).toHaveText('2 trades · 2 W')
   expect(byTime(await storedLog(app)).map((item) => [item.data.rawText, item.data.legs.map((leg) => leg.netCents)])).toEqual([['took the sweep', [5000]], ['', [8000]]])
 })
 

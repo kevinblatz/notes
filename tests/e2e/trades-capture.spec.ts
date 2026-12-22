@@ -226,7 +226,7 @@ test('one trade with prices: hundredths, the market, the direction, R and the ac
   // The words behind each value are kept with it (what lit the chips): the reader's spans are stored.
   expect(Object.keys(entry!.data.reader.spans).length).toBeGreaterThan(10)
   // What his words come to on the three accounts, +$480 before fees, is kept on it for when his file confirms the fill.
-  expect(entryNet(fromFile(entry!.data), { type: 'all' }, await storedConfig(app))).toMatchObject({ cents: 48_000, known: true, beforeFees: true, accountResults: 3 })
+  expect(entryNet(fromFile(entry!.data), { config: await storedConfig(app) })).toMatchObject({ cents: 48_000, known: true, beforeFees: true, accountResults: 3 })
 
   // "Open the day": the panel closes, Trades comes to the front on that day's page.
   await openDayLink(page).click()

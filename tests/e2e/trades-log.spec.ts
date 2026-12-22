@@ -11,16 +11,16 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
-import { filterEntries, groupContext, groupEntries, netOf, queryContext, searchEntries, sortEntries, summarize, type QueryContext } from '@shared/trades/query'
+import { filterEntries, groupContext, groupEntries, netOf, queryContext, searchEntries, sortEntries, summarize, type QueryContext, type Summary } from '@shared/trades/query'
 import type { ColumnKey, Entry, EntryData, JournalConfig, SortKey } from '@shared/trades/types'
-import { money } from '../../src/renderer/src/trades/format'
+import type { Unit } from '../../src/renderer/src/trades/format'
 import { fitColumns, ROW_HEIGHT } from '../../src/renderer/src/trades/log/arrange'
 import { holdsSaid } from '../../src/renderer/src/trades/log/facts'
 import { tagsOf } from '../../src/renderer/src/trades/log/tags'
 import { expect, test } from './fixtures'
 import { makePng } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched, type LaunchOptions } from './launch'
-import { blankEntry, dayRecord, FRIDAY, FRIDAY_MORNING, fromFile, logRows, noSidewaysScroll, openTrades, seedJournal, storedConfig, storedDays, storedLog, storedTrash, viewTab, wordsEntry, type JournalHandle } from './trades-helpers'
+import { blankEntry, dayRecord, FRIDAY, FRIDAY_MORNING, fromFile, logRows, noSidewaysScroll, openTrades, seedJournal, storedConfig, storedDays, storedLog, storedTrash, viewTab, wordsEntry, drawnMoney, drawn, type JournalHandle } from './trades-helpers'
 import { sampleConfig, sampleEntries } from './trades-seed'
 
 const SIZE = { width: 960, height: 900 }
@@ -68,6 +68,9 @@ async function seedPictures(app: ElectronApplication, count: number): Promise<st
     return list.map((b64, index) => library.importImage({ bytes: new Uint8Array(Buffer.from(b64, 'base64')), name: `chart-${index}.png`, width: 320, height: 200, preview: null }).id)
   }, pngs)
 }
+
+/** What a list holds, as its line and its headings show it. */
+const onScreen = (summary: Summary, unit: Unit): string => drawn(holdsSaid(summary, unit))
 
 const WHEN_DESC: SortKey[] = [{ by: 'when', dir: 'desc' }]
 const rowIds = (page: Page): Promise<string[]> => logRows(page).evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.id ?? ''))
@@ -124,7 +127,7 @@ test('the default view: grouped by day with today first, each day with what it m
   const { entries, ctx } = await stored(app)
 
   // What the list holds is said once, with what it made: the sum over the stored entries, by the same function Stats uses.
-  expect(await lineOf(page)).toBe(holdsSaid(summarize(entries, ctx), 'money'))
+  expect(await lineOf(page)).toBe(onScreen(summarize(entries, ctx), 'money'))
   // The two setups he saw and did not take (Oct 22, Nov 11) are no trades: they are counted after the tally.
   // His words alone (Nov 13, Nov 20) hold no trade of any kind, and are counted nowhere.
   await expect(page.getByTestId('log-summary-text')).toHaveText(/^\d+ trades 路 \d+ W \d+ L 路 2 not taken$/)
@@ -137,7 +140,7 @@ test('the default view: grouped by day with today first, each day with what it m
   const shown = await heads(page)
   expect(shown.map((head) => head.label)).toEqual(grouping.groups.map((group, index) => (index === 0 ? `Today 路 ${group.label}` : group.label)))
   expect(shown[0]!.label).toBe('Today 路 Fri Nov 27')
-  expect(shown.map((head) => head.summary)).toEqual(grouping.groups.map((group) => holdsSaid(group.summary, 'money')))
+  expect(shown.map((head) => head.summary)).toEqual(grouping.groups.map((group) => onScreen(group.summary, 'money')))
   // Every entry is a row, in the order the shared selector gives (the trade page walks the same order).
   expect(await rowIds(page)).toEqual(grouping.groups.flatMap((group) => group.entries.map((entry) => entry.id)))
   expect(await viewName(page)).toBe('All trades')
@@ -201,7 +204,7 @@ test('the list holds no box and no day record: nothing to type into, and a day鈥
   // The day record is in no row, no count and no figure.
   await expect(logRows(page)).toHaveCount(entries.length)
   await expect(page.locator('#trades-view')).not.toContainText('the day as a whole')
-  expect(await lineOf(page)).toBe(holdsSaid(summarize(entries, ctx), 'money'))
+  expect(await lineOf(page)).toBe(onScreen(summarize(entries, ctx), 'money'))
   await page.getByTestId('log-search').fill('slept badly')
   await expect(logRows(page)).toHaveCount(0)
   await page.getByTestId('log-search').fill('')
@@ -282,7 +285,7 @@ test('his tags: a row of chips, most used first, each with the pure figures of i
   await expect(tag(page, 'fvg')).toHaveAttribute('aria-pressed', 'true')
   const withFvg = entries.filter((entry) => entry.data.confluences.some((item) => item.id === 'fvg'))
   await expect(logRows(page)).toHaveCount(withFvg.length)
-  expect(await lineOf(page)).toBe(holdsSaid(summarize(withFvg, ctx), 'money'))
+  expect(await lineOf(page)).toBe(onScreen(summarize(withFvg, ctx), 'money'))
   await expect.poll(filters).toEqual([{ dim: 'confluence', values: ['fvg'], not: false }])
   // It is not said a second time as a filter chip.
   await expect(page.getByTestId('filter-row')).toHaveCount(0)
@@ -294,12 +297,12 @@ test('his tags: a row of chips, most used first, each with the pure figures of i
   expect(both.length).toBeLessThan(withFvg.length)
   await expect(logRows(page)).toHaveCount(both.length)
   expect(new Set(await rowIds(page))).toEqual(new Set(both.map((entry) => entry.id)))
-  expect(await lineOf(page)).toBe(holdsSaid(summarize(both, ctx), 'money'))
+  expect(await lineOf(page)).toBe(onScreen(summarize(both, ctx), 'money'))
   await tag(page, 'silver-bullet').click()
   const three = both.filter((entry) => entry.data.setup === 'silver-bullet')
   expect(three.length).toBeGreaterThan(0)
   await expect(logRows(page)).toHaveCount(three.length)
-  expect(await lineOf(page)).toBe(holdsSaid(summarize(three, ctx), 'money'))
+  expect(await lineOf(page)).toBe(onScreen(summarize(three, ctx), 'money'))
   await expect.poll(filters).toEqual([
     { dim: 'confluence', values: ['fvg'], not: false },
     { dim: 'confluence', values: ['sweep'], not: false },
@@ -344,7 +347,7 @@ test('his tags: a row of chips, most used first, each with the pure figures of i
   await tag(page, 'silver-bullet').click()
   await expect.poll(filters).toEqual([])
   await expect(logRows(page)).toHaveCount(entries.length)
-  expect(await lineOf(page)).toBe(holdsSaid(summarize(entries, ctx), 'money'))
+  expect(await lineOf(page)).toBe(onScreen(summarize(entries, ctx), 'money'))
 })
 
 test('the star in a row: stored, shown, on the Starred shelf in Study, and a filter of the list', async () => {
@@ -450,7 +453,7 @@ test('a heading click sorts down, up, off; Shift-click adds a second key; the so
   expect(await rowIds(page)).toEqual(order([]))
   await expect.poll(sortOf).toEqual([])
   // Sorting never changes what the list's line adds up.
-  expect(await lineOf(page)).toBe(holdsSaid(summarize(entries, ctx), 'money'))
+  expect(await lineOf(page)).toBe(onScreen(summarize(entries, ctx), 'money'))
 })
 
 // ---------------------------------------------------------------- grouping
@@ -463,7 +466,7 @@ test('grouping by setup, by confluence (rows repeat, no grand total) and by acco
     const grouping = groupEntries(sorted, dim, ctx)
     const shown = await heads(page)
     expect(shown.map((head) => head.label)).toEqual(grouping.groups.map((group) => group.label))
-    expect(shown.map((head) => head.summary)).toEqual(grouping.groups.map((group) => holdsSaid(group.summary, 'money')))
+    expect(shown.map((head) => head.summary)).toEqual(grouping.groups.map((group) => onScreen(group.summary, 'money')))
     expect(await rowIds(page)).toEqual(grouping.groups.flatMap((group) => group.entries.map((entry) => entry.id)))
     return grouping
   }
@@ -475,7 +478,7 @@ test('grouping by setup, by confluence (rows repeat, no grand total) and by acco
   expect(await headings(page)).toContain('date')
   await expect(page.getByTestId('log-day-page')).toHaveCount(0)
   await expect(page.getByTestId('log-repeat')).toHaveCount(0)
-  expect(await lineOf(page)).toBe(holdsSaid(summarize(entries, ctx), 'money'))
+  expect(await lineOf(page)).toBe(onScreen(summarize(entries, ctx), 'money'))
   await expect.poll(async () => (await storedConfig(app)).ui.arrangement.group).toBe('setup')
   // The menu says which grouping is on.
   await page.getByTestId('log-more').click()
@@ -494,7 +497,7 @@ test('grouping by setup, by confluence (rows repeat, no grand total) and by acco
     const grouping = groupEntries(sortedMonth, dim, ctx)
     const shown = await heads(page)
     expect(shown.map((head) => head.label)).toEqual(grouping.groups.map((group) => group.label))
-    expect(shown.map((head) => head.summary)).toEqual(grouping.groups.map((group) => holdsSaid(group.summary, 'money')))
+    expect(shown.map((head) => head.summary)).toEqual(grouping.groups.map((group) => onScreen(group.summary, 'money')))
     expect(await rowIds(page)).toEqual(grouping.groups.flatMap((group) => group.entries.map((entry) => entry.id)))
     return grouping
   }
@@ -514,14 +517,14 @@ test('grouping by setup, by confluence (rows repeat, no grand total) and by acco
   const byAccount = await expectMonthGroups('account')
   const pa = byAccount.groups.find((group) => group.label === 'Apex PA')!
   const paHead = page.locator('[data-testid="log-group-head"][data-group="acct-apex-pa"]')
-  await expect(paHead.locator('.log-group-summary')).toHaveText(holdsSaid(pa.summary, 'money').split(' 路 ').slice(0, -1).join(' 路 '))
-  await expect(paHead.getByTestId('log-group-figure')).toHaveText(money(pa.summary.net, 'money')!)
+  await expect(paHead.locator('.log-group-summary')).toHaveText(onScreen(pa.summary, 'money').split(' 路 ').slice(0, -1).join(' 路 '))
+  await expect(paHead.getByTestId('log-group-figure')).toHaveText(drawnMoney(pa.summary.net))
   const paRows = page.locator('[data-testid="log-row"][data-group="acct-apex-pa"]')
   await expect(paRows).toHaveCount(pa.entries.length)
   const inside = groupContext(pa, ctx)
   for (const index of [0, 1, 2]) {
     const entry = pa.entries[index]!
-    await expect(paRows.nth(index).locator('.log-cell.is-net')).toHaveText(money(netOf(entry, inside).cents, 'money')!)
+    await expect(paRows.nth(index).locator('.log-cell.is-net')).toHaveText(drawnMoney(netOf(entry, inside).cents))
     // The whole entry made more than this one account did.
     expect(netOf(entry, ctx).cents).not.toBe(netOf(entry, inside).cents)
   }
@@ -556,7 +559,7 @@ test('Filter: one type-ahead with counts adds a filter; "Is not" adds a "not thi
   await expect.poll(filters).toEqual([{ dim: 'setup', values: ['silver-bullet'], not: false }])
   // The list's line follows the rows.
   const silverCtx = (await stored(app)).ctx
-  expect(await lineOf(page)).toBe(holdsSaid(summarize(silver, silverCtx), 'money'))
+  expect(await lineOf(page)).toBe(onScreen(summarize(silver, silverCtx), 'money'))
 
   // "Not this", with the switch: silver bullets that were not losses.
   await page.getByTestId('log-filter').click()
@@ -733,7 +736,7 @@ test('search narrows the rows and the list鈥檚 line; Esc clears the text first; 
   expect(unicorn.length).toBeGreaterThan(0)
   await expect(logRows(page)).toHaveCount(unicorn.length)
   expect(new Set(await rowIds(page))).toEqual(new Set(unicorn.map((entry) => entry.id)))
-  expect(await lineOf(page)).toBe(holdsSaid(summarize(unicorn, ctx), 'money'))
+  expect(await lineOf(page)).toBe(onScreen(summarize(unicorn, ctx), 'money'))
   // The search is never stored.
   expect(JSON.stringify((await storedConfig(app)).ui)).not.toContain('unicorn')
 
@@ -1040,7 +1043,7 @@ test('$ | R hides every dollar figure in the list: the money column goes and R b
   expect(await page.locator('#trades-view').innerText()).toContain('$')
 
   await page.getByRole('radiogroup', { name: 'Results in dollars or R' }).getByRole('radio', { name: 'R' }).click()
-  expect(await lineOf(page)).toBe(holdsSaid(summarize(entries, ctx), 'r'))
+  expect(await lineOf(page)).toBe(onScreen(summarize(entries, ctx), 'r'))
   await expect(page.getByTestId('log-summary-money')).toHaveCount(0)
   expect(await headings(page)).not.toContain('net')
   expect(await headings(page)).toContain('r')
@@ -1052,7 +1055,7 @@ test('$ | R hides every dollar figure in the list: the money column goes and R b
   await expect(logRows(page).filter({ hasText: 'Not taken' })).toHaveCount(2)
   // A day's heading carries its R where its money stood.
   const dayOne = groupEntries(sortEntries(entries, WHEN_DESC, ctx), 'day', ctx).groups[0]!
-  expect((await heads(page))[0]!.summary).toBe(holdsSaid(dayOne.summary, 'r'))
+  expect((await heads(page))[0]!.summary).toBe(onScreen(dayOne.summary, 'r'))
 
   await groupBy(page, 'Account')
   expect(await page.locator('#trades-view').innerText()).not.toContain('$')

@@ -640,7 +640,7 @@ test('you: "Use this computer’s clock" keeps the sessions at their New York ho
   await retype(page.getByTestId('setup-fee-MES'), '0.62')
   await retype(page.getByTestId('setup-fee-NQ'), '2.14')
   await expect.poll(async () => (await stored(app)).profile.feePerSide).toEqual({ MES: 62, NQ: 214 })
-  await expect(page.getByTestId('setup-fees')).toContainText('The copier’s file has no fees. With this, imported money is after fees.')
+  await expect(page.getByTestId('setup-fees')).toContainText('The copier’s file has no fees. With this, your money is after fees, on the days already here too.')
   await retype(page.getByTestId('setup-fee-NQ'), '')
   await expect.poll(async () => (await stored(app)).profile.feePerSide).toEqual({ MES: 62 })
   // Words are not an amount: the box says so and nothing is stored.
