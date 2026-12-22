@@ -224,6 +224,9 @@ export interface AppInfo {
   errors: boolean
 }
 
+/** Whether Windows starts the app when he signs in. "switched-off": its entry is there, and Task Manager has it off. */
+export type Startup = 'on' | 'off' | 'switched-off'
+
 /** An error of the page as it is sent to the error log: its own object cannot cross over. */
 export interface PageError {
   /** The part of the window it was in. */

@@ -25,6 +25,7 @@ import type {
   MainEvents,
   NoteVersion,
   PageError,
+  Startup,
   Preferences,
   RestoreResult,
   SaveNoteInput,
@@ -138,6 +139,8 @@ export interface TnApi {
   openDataFolder(): Promise<boolean>
   /** Open the error log beside the notes, when there is one. */
   openErrors(): Promise<boolean>
+  /** Whether Windows starts the app when he signs in: asked of Windows. */
+  startup(): Promise<Startup>
   showInFolder(path: string): Promise<void>
   edit(command: EditCommand): Promise<void>
   /** Answer a flush request: `saved` is false when the pending edit could not be written. */

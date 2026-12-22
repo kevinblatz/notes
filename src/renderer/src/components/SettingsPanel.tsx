@@ -2,9 +2,10 @@
 import { FONT_KEYS, FONT_LABELS, FONT_SIZES } from '@shared/content'
 import { BANNER_TEXT, BANNER_TITLE } from '@shared/dailyBanner'
 import { OPACITY_SHORTCUT_LABELS, opacityPercent, THEME_LABELS, THEMES } from '@shared/preferences'
-import type { DockSide, FontKey, ReducedMotion, ThemeKey } from '@shared/types'
+import type { DockSide, FontKey, ReducedMotion, Startup, ThemeKey } from '@shared/types'
 import { cloudKeptLine } from '@shared/upgrade'
 import { X } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { openPanel, setSolidWhileInUse, toast, updatePreferences } from '../state/actions'
 import { setState, useStore } from '../state/store'
@@ -93,6 +94,15 @@ export function SettingsPanel() {
   const app = useStore((s) => s.app)
   const cloudKept = useCloudKept()
   const startupSupported = app?.platform === 'win32' || app?.platform === 'darwin'
+  // Windows knows whether it starts the app: asked as Settings opens, and as he comes back (from Task Manager, maybe).
+  const [startup, setStartup] = useState<Startup | null>(null)
+  const askStartup = (): void => void api.startup().then(setStartup)
+  useEffect(() => {
+    if (!startupSupported) return
+    askStartup()
+    window.addEventListener('focus', askStartup)
+    return () => window.removeEventListener('focus', askStartup)
+  }, [startupSupported])
 
   return (
     <Sheet title="Settings" testId="settings">
@@ -126,15 +136,16 @@ export function SettingsPanel() {
         <div className="setting-row">
           <div>
             <div className="setting-label">Start with Windows</div>
-            <div className="setting-help">{startupSupported ? 'Opens beside your chart when you sign in, without taking keyboard focus.' : 'Available in the installed Windows app.'}</div>
+            <div className="setting-help">{!startupSupported ? 'Available in the installed Windows app.' : startup === 'switched-off' ? 'Windows has it switched off. Turn it on here, and it starts again.' : 'Opens beside your chart when you sign in, without taking keyboard focus.'}</div>
           </div>
           <Switch
             label="Start with Windows"
-            checked={prefs.launchAtStartup}
+            checked={startup === null ? prefs.launchAtStartup : startup === 'on'}
             disabled={!startupSupported}
             onChange={(next) =>
               void updatePreferences({ launchAtStartup: next }).then(() => {
                 if (next && !useStore.getState().prefs.launchAtStartup) toast('Starting with Windows is only available in the installed app.', { kind: 'error' })
+                askStartup()
               })
             }
           />

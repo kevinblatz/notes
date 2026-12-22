@@ -13,7 +13,7 @@ import type { Preferences, SessionInfo } from '@shared/types'
 import appIcon from '../../resources/icon.png?asset'
 import trayIco from '../../resources/tray.ico?asset'
 import trayPng from '../../resources/tray.png?asset'
-import { applyAutostart, AUTOSTART_ARG, readAutostart } from './autostart'
+import { applyAutostart, AUTOSTART_ARG, followAutostart } from './autostart'
 import { BannerClock } from './bannerClock'
 import { BannerWindow } from './bannerWindow'
 import { BiasService, type FetchText } from './bias'
@@ -546,7 +546,7 @@ async function main(): Promise<void> {
     candles.update(next.candleTimer, next.candleMinutes)
     if (previous.dailyBanner !== next.dailyBanner) bannerClock.check()
     if (previous.theme !== next.theme || previous.reducedMotion !== next.reducedMotion) bannerWindow.refresh()
-    if (previous.launchAtStartup !== next.launchAtStartup) applyAutostart(next.launchAtStartup)
+    if (previous.launchAtStartup !== next.launchAtStartup) applyAutostart(next.launchAtStartup, lib.startupCopy)
     if (previous.dockSide !== next.dockSide) manager.dockTo(next.dockSide)
     if (previous.windowOpacity !== next.windowOpacity || previous.opacitySolidOnHover !== next.opacitySolidOnHover) manager.updateOpacity()
     manager.send('preferences-changed', next)
@@ -684,9 +684,8 @@ async function main(): Promise<void> {
     testHooks
   })
 
-  // Keep the stored preference honest if the startup entry was removed outside the app.
-  const prefs = lib.getPreferences()
-  if (prefs.launchAtStartup && !readAutostart()) applyAutostart(true)
+  let prefs = lib.getPreferences()
+  if (prefs.launchAtStartup && !followAutostart(lib.startupCopy)) prefs = lib.setPreferences({ launchAtStartup: false })
 
   shortcuts.start(bindingsFromPreferences(prefs))
   candles.update(prefs.candleTimer, prefs.candleMinutes)

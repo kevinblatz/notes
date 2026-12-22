@@ -495,6 +495,15 @@ export class Library {
   setBannerClosedDay(day: string): void {
     this.db.setSetting('dailyBanner', { closedDay: day })
   }
+
+  /** The copy of the app that was entered to start with Windows (src/main/autostart.ts). */
+  readonly startupCopy = {
+    get: (): string | null => {
+      const copy = this.db.getSetting<unknown>('startupCopy')
+      return typeof copy === 'string' ? copy : null
+    },
+    set: (copy: string): void => this.db.setSetting('startupCopy', copy)
+  }
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)

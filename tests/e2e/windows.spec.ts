@@ -316,3 +316,33 @@ test('the day’s write-up is whole after Windows shuts down', async () => {
   await again.page.locator(`[data-testid="calendar-day"][data-day="${FRIDAY}"]`).click()
   await expect(again.page.getByTestId('day-box')).toHaveValue(words)
 })
+
+test('Start with Windows says what Windows says, also while he looks, and turning it on lifts what Task Manager switched off', async () => {
+  const { app, page } = await start()
+  // The installed app on Windows, with Windows' own list of what it starts.
+  await app.evaluate(({ app }) => {
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    Object.defineProperty(app, 'isPackaged', { value: true })
+    const list: { entry: { enabled: boolean } | null } = { entry: null }
+    ;(globalThis as unknown as { __startup: typeof list }).__startup = list
+    app.setLoginItemSettings = ({ openAtLogin }) => void (list.entry = openAtLogin ? { enabled: true } : null)
+    app.getLoginItemSettings = () => ({ openAtLogin: list.entry !== null, executableWillLaunchAtLogin: list.entry?.enabled === true }) as unknown as Electron.LoginItemSettings
+  })
+  const list = (): Promise<{ enabled: boolean } | null> => app.evaluate(() => (globalThis as unknown as { __startup: { entry: { enabled: boolean } | null } }).__startup.entry)
+  await page.reload()
+  await page.keyboard.press('Control+,')
+  const toggle = page.getByRole('switch', { name: 'Start with Windows' })
+  await expect(toggle).toHaveAttribute('aria-checked', 'false')
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-checked', 'true')
+  expect(await list()).toEqual({ enabled: true })
+  // He goes to Task Manager, switches it off there, and comes back.
+  await app.evaluate(() => void ((globalThis as unknown as { __startup: { entry: { enabled: boolean } } }).__startup.entry.enabled = false))
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(toggle).toHaveAttribute('aria-checked', 'false')
+  await expect(page.getByText('Windows has it switched off. Turn it on here, and it starts again.')).toBeVisible()
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-checked', 'true')
+  expect(await list()).toEqual({ enabled: true })
+  await app.evaluate(() => void Object.defineProperty(process, 'platform', { value: 'linux' }))
+})

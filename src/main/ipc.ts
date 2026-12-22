@@ -37,7 +37,7 @@ import type {
   ShortcutStatus,
   Snapshot
 } from '@shared/types'
-import { autostartSupported } from './autostart'
+import { autostartSupported, startupState } from './autostart'
 import type { BiasService } from './bias'
 import { BUILD_ID } from './buildId'
 import type { ErrorLog } from './errorLog'
@@ -333,9 +333,11 @@ export function registerIpc(context: IpcContext): void {
     if ('spellingWords' in patch && !zSpellingWords.safeParse(patch.spellingWords).success) delete patch.spellingWords
     if (patch.launchAtStartup === true && !autostartSupported()) delete patch.launchAtStartup
     const next = library.setPreferences(patch)
-    context.applyPreferences(previous, next)
+    // Turned on here while Windows had it switched off: nothing changed in the notes, but it is applied.
+    context.applyPreferences('launchAtStartup' in patch ? { ...previous, launchAtStartup: !next.launchAtStartup } : previous, next)
     return next
   })
+  handle(IPC.startup, () => startupState())
 
   /** Store what the hotkeys now are, and let the window know. */
   const storeBindings = (): void => {
