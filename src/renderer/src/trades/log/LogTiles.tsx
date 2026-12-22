@@ -7,6 +7,7 @@
 import { memo, useMemo } from 'react'
 import type { QueryContext } from '@shared/trades/query'
 import type { Entry } from '@shared/trades/types'
+import { notedShot, useNotePicture } from '../../q/notes/tradePicture'
 import { r as rText, result, type Unit } from '../format'
 import { markName } from '../ui/Mark'
 import { Money } from '../ui/Money'
@@ -14,7 +15,7 @@ import { Num } from '../ui/Num'
 import { ResultMark } from '../ui/ResultMark'
 import { Star } from '../ui/Star'
 import { ShotImage } from '../ui/ShotImage'
-import { EntryChart, useHasEntryChart } from '../chart/TradeChart'
+import { EntryChart, useDrawnOn } from '../chart/TradeChart'
 import { coverShot, rowFacts, rowSaid, tileLine } from './facts'
 import { stopId } from './LogTable'
 
@@ -72,8 +73,10 @@ export const Tile = memo(function Tile({ entry, group, ctx, unit, selected, show
   )
 })
 
-/** A trade with no picture of its own: drawn on its day's chart when there is one, else its first words. */
+/** A trade with no picture of its own, as its page has it: on its day's chart of his, the picture in his notes, on the kept candles; else its first words. */
 function DrawnCover({ entryId, words }: { entryId: string; words: string }) {
-  const drawn = useHasEntryChart(entryId)
+  const drawn = useDrawnOn(entryId)
+  const noted = useNotePicture(entryId)
+  if (noted && drawn !== 'his') return <ShotImage shot={notedShot(noted)} />
   return drawn ? <EntryChart entryId={entryId} view="trade" bare className="log-tile-drawn" testId="log-tile-chart" /> : <p className="log-tile-words">{words}</p>
 }

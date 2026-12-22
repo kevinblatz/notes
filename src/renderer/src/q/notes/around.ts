@@ -11,6 +11,7 @@
  *                                  with no exit time); for a setup he did not take, 'before the setup',
  *                                  'at the setup', 'after the setup'
  *   placed(found, span)            the found entries, placed, in time order
+ *   pictureFor(items, span, others)  the one picture among them that stands for a trade with none of its own
  *   draftLines(items)              his words with their times, for a draft he reads before sending
  *
  * A note is never a trade: the calendar's entry is the trade, these are its context, and nothing
@@ -89,6 +90,30 @@ export function placed(found: ReadonlyArray<{ noteId: string; entry: NoteEntry &
   return found
     .map(({ noteId, entry, n }) => ({ noteId, entry, n, place: placeOf(entry.at, span), later: entry.editedAt ?? null }))
     .sort((a, b) => a.entry.at - b.entry.at)
+}
+
+/** The places in the order a trade's own picture is looked for in: while it was open, then from before it, then after. */
+const NEAREST: Readonly<Record<Place, number>> = { 'in the trade': 0, 'at entry': 0, 'at the setup': 0, 'before entry': 1, 'before the setup': 1, 'after entry': 2, 'after exit': 2, 'after the setup': 2 }
+const whileOpen = (at: number, span: TradeSpan): boolean => NEAREST[placeOf(at, span)] === 0
+
+/** Whether a picture put in at `at` is another trade's: put in while that one was open, or, before this one's entry, nearer the other one, just closed. */
+const ofAnother = (at: number, span: TradeSpan, other: TradeSpan): boolean =>
+  !other.missed && (whileOpen(at, other) || (at < span.tIn && other.tIn <= at && at - (other.tOut ?? other.tIn) < span.tIn - at))
+
+/**
+ * The picture of his notes that stands for a trade with none of its own: the one nearest its entry,
+ * from while it was open, else from before it, else from after; never one of another trade's
+ * (`others`).
+ */
+export function pictureFor(items: readonly AroundItem[], span: TradeSpan, others: readonly TradeSpan[]): AroundItem | null {
+  let best: AroundItem | null = null
+  const nearer = (a: AroundItem, b: AroundItem): boolean => NEAREST[a.place] < NEAREST[b.place] || (NEAREST[a.place] === NEAREST[b.place] && Math.abs(a.entry.at - span.tIn) < Math.abs(b.entry.at - span.tIn))
+  for (const item of items) {
+    if (item.entry.kind !== 'picture' || !item.entry.attachmentId) continue
+    if (!whileOpen(item.entry.at, span) && others.some((other) => ofAnother(item.entry.at, span, other))) continue
+    if (best === null || nearer(item, best)) best = item
+  }
+  return best
 }
 
 /**

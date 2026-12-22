@@ -4,7 +4,9 @@
  *
  *   the trade on the day's chart   (chart/TradeChart.tsx) when he pasted one that was read
  *   the trade's own first picture
- *   the day's chart pictures        as they are, when the trade has none of its own
+ *   the one in his notes            nearest the entry, when the trade has none of its own: a link to it
+ *                                   with where it is from (q/notes/tradePicture.ts), never a copy
+ *   the day's chart pictures        as they are, when there is neither
  *   the trade on the candles        the app kept of the day by itself, when his fills lie in them
  *   an empty stage                  that takes a paste, a drop or a chosen file
  *
@@ -20,15 +22,21 @@ import { ChevronDown, ImagePlus, Plus } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { MAX_CAPTION } from '@shared/trades/sanitize'
+import { journalClock } from '@shared/trades/time'
 import { SHOT_ROLES, type Shot } from '@shared/trades/types'
 import { SpellTextArea } from '../../components/SpellInput'
 import { MenuList, Popover } from '../../components/ui'
 import { ACCEPT_ATTRIBUTE } from '../../lib/images'
 import { useSoon } from '../../lib/soon'
+import type { AroundItem } from '../../q/notes/around'
+import { noteName } from '../../q/notes/collect'
+import { openNoteAt } from '../../q/notes/open'
+import { notedShot, useNotePicture } from '../../q/notes/tradePicture'
 import { announce, toast } from '../../state/actions'
 import { addShots, undoJournal, updateEntry } from '../actions'
 import { EntryChart, useDayChartRecord, useDrawnOn } from '../chart/TradeChart'
-import { useEntry } from '../select'
+import { clock } from '../format'
+import { useConfig, useEntry } from '../select'
 import { getTrades } from '../store'
 import { ShotImage } from '../ui/ShotImage'
 import { Stage, StagePicture } from '../ui/Stage'
@@ -44,8 +52,10 @@ interface Item {
   /** DRAWN, or a picture's id. */
   id: string
   shot: Shot | null
-  /** One of the trade's own pictures (it has a caption, a role and Remove here); else the day's. */
+  /** One of the trade's own pictures (it has a caption, a role and Remove here); else the day's, or one in his notes. */
   own: boolean
+  /** Where it stands in his notes. */
+  noted?: AroundItem
 }
 
 export function Pictures({ entryId }: { entryId: string }) {
@@ -53,6 +63,7 @@ export function Pictures({ entryId }: { entryId: string }) {
   // The day page its chart is read from (its chart stands in when the trade has no picture).
   const dayRecord = useDayChartRecord(entryId)
   const drawn = useDrawnOn(entryId)
+  const noted = useNotePicture(entryId)
   const shots = entry?.data.shots ?? []
   const [chosen, setChosen] = useState<string | null>(null)
   const [missing, setMissing] = useState<string | null>(null)
@@ -72,10 +83,11 @@ export function Pictures({ entryId }: { entryId: string }) {
   if (!entry) return null
 
   const own = orderedShots(shots)
+  const fromNotes: Item[] = noted ? [notedShot(noted)].map((shot) => ({ id: shot.id, shot, own: false, noted })) : []
   // The day's chart pictures stand in only while nothing of this trade's is there to show.
-  const dayCharts = drawn === 'his' || own.length > 0 ? [] : (dayRecord?.data.shots ?? []).filter((shot) => shot.role === 'chart')
+  const dayCharts = drawn === 'his' || own.length > 0 || noted ? [] : (dayRecord?.data.shots ?? []).filter((shot) => shot.role === 'chart')
   const drawing: Item[] = drawn ? [{ id: DRAWN, shot: null, own: false }] : []
-  const items: Item[] = [...(drawn === 'his' ? drawing : []), ...own.map((shot) => ({ id: shot.id, shot, own: true })), ...dayCharts.map((shot) => ({ id: shot.id, shot, own: false })), ...(drawn === 'feed' ? drawing : [])]
+  const items: Item[] = [...(drawn === 'his' ? drawing : []), ...own.map((shot) => ({ id: shot.id, shot, own: true })), ...fromNotes, ...dayCharts.map((shot) => ({ id: shot.id, shot, own: false })), ...(drawn === 'feed' ? drawing : [])]
   const at = Math.max(0, items.findIndex((item) => item.id === chosen))
   const showing = items[at] ?? null
 
@@ -134,11 +146,11 @@ export function Pictures({ entryId }: { entryId: string }) {
 
   const shot = showing.shot
   const size: Size | null = shot ? (shot.width && shot.height ? { width: shot.width, height: shot.height } : measured?.id === shot.id ? measured.size : null) : null
-  const label = shot ? (shot.caption ? `${ROLE_NAMES[shot.role]} picture: ${shot.caption}` : showing.own ? `${ROLE_NAMES[shot.role]} picture of this trade` : 'The day’s chart') : 'This trade on the day’s chart'
+  const label = showing.noted ? `A picture from your notes${shot?.caption ? `: ${shot.caption}` : ''}` : shot ? (shot.caption ? `${ROLE_NAMES[shot.role]} picture: ${shot.caption}` : showing.own ? `${ROLE_NAMES[shot.role]} picture of this trade` : 'The day’s chart') : 'This trade on the day’s chart'
 
   return (
     <section className="trade-stage" aria-label="Chart and pictures" data-testid="entry-shots" data-count={shots.length}>
-      <div ref={stage} className="trade-stage-view" data-testid="entry-shot" data-shot={showing.id} data-role={shot?.role} data-own={showing.own || undefined} onKeyDown={onStageKey}>
+      <div ref={stage} className="trade-stage-view" data-testid="entry-shot" data-shot={showing.id} data-role={showing.noted ? undefined : shot?.role} data-own={showing.own || undefined} onKeyDown={onStageKey}>
         {shot && missing === shot.id ? (
           <div className="trade-stage-missing" role="status">
             Picture file missing
@@ -171,8 +183,8 @@ export function Pictures({ entryId }: { entryId: string }) {
                 type="button"
                 className={`trade-thumb${item.id === showing.id ? ' is-showing' : ''}`}
                 aria-pressed={item.id === showing.id}
-                aria-label={item.shot ? `Show ${item.shot.caption || `the ${ROLE_NAMES[item.shot.role]} picture`}` : 'Show the trade on the day’s chart'}
-                title={item.shot ? item.shot.caption || ROLE_NAMES[item.shot.role] : 'The trade on the day’s chart'}
+                aria-label={item.shot ? `Show ${item.shot.caption || (item.noted ? 'the picture from your notes' : `the ${ROLE_NAMES[item.shot.role]} picture`)}` : 'Show the trade on the day’s chart'}
+                title={item.shot ? item.shot.caption || (item.noted ? 'From your notes' : ROLE_NAMES[item.shot.role]) : 'The trade on the day’s chart'}
                 data-testid="entry-thumb"
                 data-shot={item.id}
                 onClick={() => setChosen(item.id)}
@@ -182,7 +194,13 @@ export function Pictures({ entryId }: { entryId: string }) {
             ))}
           </div>
         ) : null}
-        {shot && showing.own ? <ShotLine key={shot.id} entryId={entryId} shot={shot} /> : <span className="trade-strip-note">{shot ? 'From the day’s page' : drawn === 'feed' ? 'Drawn from the free feed' : ''}</span>}
+        {shot && showing.own ? (
+          <ShotLine key={shot.id} entryId={entryId} shot={shot} />
+        ) : showing.noted ? (
+          <NotedLine picture={showing.noted} />
+        ) : (
+          <span className="trade-strip-note">{shot ? 'From the day’s page' : drawn === 'feed' ? 'Drawn from the free feed' : ''}</span>
+        )}
         <button type="button" className="entry-quiet trade-add-picture" data-testid="entry-add-picture" onClick={pick}>
           <Plus size={14} aria-hidden="true" />
           Picture
@@ -190,6 +208,19 @@ export function Pictures({ entryId }: { entryId: string }) {
         {picker}
       </div>
     </section>
+  )
+}
+
+/** Under the stage, for the one in his notes: when he put it there, and the way to it. */
+function NotedLine({ picture: { noteId, entry } }: { picture: AroundItem }) {
+  const zone = useConfig().profile.timeZone
+  return (
+    <span className="trade-strip-note">
+      <button type="button" className="link-button dp-quiet-link" title={noteName(noteId) ?? undefined} data-testid="entry-shot-from" onClick={() => void openNoteAt(noteId, entry)}>
+        From your notes, {clock(journalClock(entry.at, zone).minutes)}
+      </button>
+      {entry.caption ? <span> {entry.caption}</span> : null}
+    </span>
   )
 }
 

@@ -3,28 +3,34 @@
  * them. A card: its number, the time, the side with its arrow, size and market, In → Out, the
  * points, the money (coloured), the W / L / flat mark and the star. Under it, when he wrote about
  * the trade: the first lines of his words with the key ideas marked, and its confluences as small
- * chips. "From your words" on a trade the day reader made. A missed trade says so and carries no
+ * chips; and small beside the money, its picture: its own, or the one in his notes nearest its entry
+ * (q/notes/tradePicture.ts). "From your words" on a trade the day reader made. A missed trade says so and carries no
  * result, and so does a trade only said ("Said only": typed, or told to Q) until a file confirms
  * it; the first time a trade he typed shows so, one line says what that means, once in all
  * (said/SaidOnlyHelp.tsx). An old run of several trades is one card with what it has, and offers
  * to be split into its trades (5.3.7).
  *
  * The whole card is one button to the trade; the star is its own button beside it. Above the
- * list, when some trades have no words: "5 trades have no notes yet · Go through them".
+ * list, when some trades have no words: "5 trades have no notes yet · Go through them". One he wrote
+ * about in his notes has notes: with such a one among them, the way through them stands alone.
  */
 import { useMemo, useState, type ReactNode } from 'react'
 import { marksOf } from '@shared/trades/dayreader'
 import { tradeNumbers } from '@shared/trades/query'
 import { isTypedSaidOnly } from '@shared/trades/math'
 import type { DayKey, Entry } from '@shared/trades/types'
+import { notesAroundTrade, useShared } from '../../q/notes/collect'
+import { notedShot, useNotePicture } from '../../q/notes/tradePicture'
 import { announce } from '../../state/actions'
 import { openEntry, openWalk, toggleStar } from '../actions'
 import { Figure } from '../calendar/Figure'
 import { clock, clockRange, count, price, pts, shortTally, tradeTitle } from '../format'
+import { coverShot } from '../log/facts'
 import { useConfig, useQueryContext, useUnit } from '../select'
 import { Chip } from '../ui/Chip'
 import { Marked } from '../ui/Marked'
 import { ResultMark, resultName } from '../ui/ResultMark'
+import { ShotImage } from '../ui/ShotImage'
 import { Side } from '../ui/Side'
 import { Star } from '../ui/Star'
 import { saidTitle } from '../said/model'
@@ -42,6 +48,8 @@ function Card({ entry, card, canSplit, onSplit }: { entry: Entry; card: TradeCar
   // With the lens on R, a trade without one has its points as its result: they are not said twice.
   const pointsHere = card.points !== null && !card.missed && (unit === 'money' || card.r !== null || card.saidOnly)
   const mark = card.saidOnly ? 'said only' : resultName(card.outcome, card.missed)
+  const noted = useNotePicture(card.id)
+  const shot = coverShot(entry.data) ?? (noted ? notedShot(noted) : null)
   // Only a trade that counts goes by a number ("Trade 2"): the day's count and its tells count the same ones.
   const name = [card.number !== null ? `Trade ${card.number}` : null, tradeTitle(entry.data), mark].filter(Boolean).join(', ')
   return (
@@ -101,6 +109,11 @@ function Card({ entry, card, canSplit, onSplit }: { entry: Entry; card: TradeCar
             </span>
           ) : null}
         </span>
+        {shot ? (
+          <span className="tcard-shot" aria-hidden="true" data-testid="day-card-shot" data-from={noted ? 'notes' : 'trade'}>
+            <ShotImage shot={shot} />
+          </span>
+        ) : null}
         <span className="tcard-result">
           {card.missed || card.saidOnly ? null : <Figure cents={card.cents} r={card.r} points={card.points} unit={unit} testId="day-card-figure" />}
           <ResultMark outcome={card.outcome} missed={card.missed} testId="day-card-mark" />
@@ -154,6 +167,14 @@ export function TradeCards({ day, trades, record }: { day: DayKey; trades: reado
     return trades.map((entry) => cardOf(entry, numbers.get(entry.id) ?? null, ctx, record))
   }, [trades, ctx, record])
   const missing = useMemo(() => withoutWords(trades), [trades])
+  const config = useConfig()
+  const notes = useShared()
+  const noted = useMemo(
+    () => trades.some((entry) => missing.includes(entry.id) && notesAroundTrade(entry.data, config).length > 0),
+    // `notes` stands for what he wrote.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [trades, missing, config, notes]
+  )
   // A trade he typed, said only until its file comes in: where he first meets one, it is said once what that means.
   const typedSaid = useMemo(() => trades.some((entry) => isTypedSaidOnly(entry.data)), [trades])
   const splittable = runToSplit(trades)?.id ?? null
@@ -182,7 +203,7 @@ export function TradeCards({ day, trades, record }: { day: DayKey; trades: reado
         <h2 className="dp-h">Trades</h2>
         {missing.length > 0 ? (
           <p className="dp-nudge" data-testid="day-nudge">
-            <span>{missing.length === trades.length && trades.length > 1 ? 'No trade has notes yet' : `${count(missing.length, 'trade has', 'trades have')} no notes yet`}</span>
+            {noted ? null : <span>{missing.length === trades.length && trades.length > 1 ? 'No trade has notes yet' : `${count(missing.length, 'trade has', 'trades have')} no notes yet`}</span>}
             <button type="button" className="link-button" onClick={() => openWalk(missing)} data-testid="day-go-through">
               Go through them
             </button>

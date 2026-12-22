@@ -23,6 +23,7 @@
  *   pictureIds()                    every picture of theirs with a time
  *   noteName(id)                    the shared note's name, as the board shows it
  *   besideQ()                       the note open when Q came to the front, for "this"
+ *   notesVersion()                  a number that changes with the notes
  *   useShared()                     for views: draws again whenever the notes change
  */
 import { CT } from '@shared/bias/clock'
@@ -173,6 +174,7 @@ export function readAt(noteId: string, at: number, timeKnown: boolean): MarketRe
 export function entriesBetween(from: number, to: number): Array<{ noteId: string; entry: NoteEntry & { at: number }; n: number }> {
   const found: Array<{ noteId: string; entry: NoteEntry & { at: number }; n: number }> = []
   for (const [noteId, item] of sharedNotes()) {
+    if (!changedSince(item, from)) continue
     const seen = new Map<string, number>()
     for (const entry of item.entries) {
       // Twins share their moment, so they are all in the stretch or all out of it: only the
@@ -188,6 +190,9 @@ export function entriesBetween(from: number, to: number): Array<{ noteId: string
   return found.sort((a, b) => a.entry.at - b.entry.at)
 }
 
+/** Whether a note can hold something written at or after `from`: one last changed before it cannot (a day before, for a computer's clock set right since). */
+const changedSince = (item: Shared, from: number): boolean => item.note.updatedAt >= from - 86_400_000
+
 /** A shared note, for the readers of a day (dayNotes.ts). */
 export interface SharedNote {
   noteId: string
@@ -197,11 +202,11 @@ export interface SharedNote {
   held: object
 }
 
-/** The shared notes last changed at or after `from`: one changed before it holds nothing written since. */
+/** The shared notes that can hold something written at or after `from`. */
 export function sharedSince(from: number): SharedNote[] {
   const found: SharedNote[] = []
   for (const [noteId, item] of sharedNotes()) {
-    if (item.note.updatedAt < from) continue
+    if (!changedSince(item, from)) continue
     const log = item.note.extra[SESSION_LOG_FIELD]
     found.push({ noteId, logDay: typeof log === 'string' && isDayKey(log) ? dayOfLog(log, item.note.createdAt) : null, held: item })
   }
@@ -361,9 +366,14 @@ export function besideQ(): string | null {
   return tab === 'notes' && view.mode === 'note' ? view.noteId : noteBesideQ
 }
 
+/** A number that changes with the notes: what was worked out from them is as good as this is the same. */
+export function notesVersion(): number {
+  sharedNotes()
+  return version
+}
+
 /** For views that show what Q read: draws again whenever the notes change, and gives a number that changes with them. */
 export function useShared(): number {
   useStore((s) => s.notes)
-  sharedNotes()
-  return version
+  return notesVersion()
 }

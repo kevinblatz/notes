@@ -791,7 +791,7 @@
 /* The whole card is the button: its press area is the card, the star sits above it. */
 .tcard-open {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
+  grid-template-columns: 22px minmax(0, 1fr) auto auto;
   align-items: baseline;
   gap: 7px 14px;
   min-width: 0;
@@ -861,8 +861,40 @@
   font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
-.tcard-result {
+/* Its picture, small, beside the money: it takes no line of its own, so a card is as low with it as without. */
+.tcard-shot {
+  display: none;
   grid-column: 3;
+  grid-row: 1;
+  align-self: start;
+  width: 58px;
+  height: 38px;
+  margin: -9px 0;
+  overflow: hidden;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ground) 93%, black);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.tcard-shot .shot-image,
+.tcard-shot .shot-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  object-fit: cover;
+}
+/* Where there is room for it beside a full first line, and the pictures stand in one column whatever the money. */
+@container (min-width: 520px) {
+  .tcard-shot {
+    display: block;
+  }
+  .dp-cards:has(.tcard-shot) .tcard-result .money {
+    justify-content: flex-end;
+    min-width: 82px;
+  }
+}
+.tcard-result {
+  grid-column: 4;
   grid-row: 1;
   display: inline-flex;
   align-items: center;
@@ -924,7 +956,7 @@
 
 @media (max-width: 559px) {
   .tcard-open {
-    grid-template-columns: 16px minmax(0, 1fr) auto;
+    grid-template-columns: 16px minmax(0, 1fr) auto auto;
     gap: 6px 9px;
     padding: 12px 0 12px 12px;
   }
