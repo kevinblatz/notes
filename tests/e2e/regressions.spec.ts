@@ -517,6 +517,14 @@ test('R2: the pinned index opens with the keyboard on its first entry, and Enter
 const editMenu = (page: Page): Locator => page.getByRole('menu', { name: 'Edit' })
 const LONG_NOTE = Array.from({ length: 50 }, (_, index) => `Rule ${String(index + 1).padStart(2, '0')}: wait for the retest`)
 
+/** The long note, pasted into the open note: what these tests are about is not the typing of it. */
+async function pasteLongNote({ app, page }: Launched): Promise<void> {
+  await expect(focusView(page)).toBeVisible()
+  await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), LONG_NOTE.join('\n'))
+  await page.keyboard.press('Control+v')
+  await expect(editorBody(page).locator('p')).toHaveCount(LONG_NOTE.length)
+}
+
 /** The "Rule NN" that starts the line nearest the middle of the note's scrolling area right now. */
 async function ruleNearMiddle(page: Page): Promise<string> {
   return page.locator('.focus-scroll').evaluate((scroll) => {
@@ -537,11 +545,10 @@ async function ruleNearMiddle(page: Page): Promise<string> {
 }
 
 test('R3: the right-click menu in a note closes when the note is scrolled with the wheel', async () => {
-  const { page } = await start()
+  const ctx = await start()
+  const { page } = ctx
   await clickEmptySpace(page)
-  await expect(focusView(page)).toBeVisible()
-  await typeLines(page, LONG_NOTE)
-  await expect(editorBody(page).locator('p')).toHaveCount(LONG_NOTE.length)
+  await pasteLongNote(ctx)
 
   // The note is longer than the window: it scrolls, and typing has carried it down.
   const scroller = page.locator('.focus-scroll')
@@ -580,9 +587,15 @@ test('R3: the right-click menu in a note closes when the note is scrolled with t
 })
 
 test('R3: the gear menu stays open while the board scrolls underneath it', async () => {
-  const { page } = await start()
+  const ctx = await start()
+  const { page } = ctx
   // Four long notes: one alone is cut short on its card and no longer makes the board scroll.
-  for (let i = 0; i < 4; i++) await writeNote(page, LONG_NOTE)
+  for (let i = 0; i < 4; i++) {
+    await clickEmptySpace(page)
+    await pasteLongNote(ctx)
+    await page.keyboard.press('Control+Enter')
+    await expect(focusView(page)).toBeHidden()
+  }
   await expect(notes(page)).toHaveCount(4)
   const scroller = page.getByTestId('board-scroll')
   const extent = await scroller.evaluate((element) => ({ scrollHeight: element.scrollHeight, clientHeight: element.clientHeight }))
