@@ -43,6 +43,16 @@ export const CANONICAL_TERMS: readonly string[] = [
 ]
 
 /**
+ * More codes with only one meaning: day and session levels, tickers. Written in capitals like the
+ * terms above, but never a guess for a misspelled word: four or five capitals lie one slip from
+ * too many ordinary words.
+ */
+export const MARKET_CODES: readonly string[] = [
+  'PDC', 'PDO', 'CDH', 'CDL', 'NYH', 'NYL', 'NYAM', 'NYPM', 'DFR', 'TGIF', 'OLHC',
+  'NVDA', 'TSLA', 'AAPL', 'AMZN', 'MSFT', 'GOOGL', 'NFLX', 'PLTR', 'SMCI', 'GME', 'TLT', 'TQQQ', 'SQQQ', 'UVXY', 'VXX', 'XLF', 'XLK', 'XRP', 'MBT', 'M6E', 'DAX', 'FTSE', 'SPXL', 'SPXS'
+]
+
+/**
  * Codes that are also ordinary words, names or everyday abbreviations. Their canonical
  * spelling is used only in a sentence that is clearly about the market: one that has another
  * trading term, a price, a time or a timeframe in it. AM and PM go further and need "NY", a
@@ -60,7 +70,7 @@ export const SESSION_NEIGHBOURS: ReadonlySet<string> = new Set(['ny', 'london', 
 /**
  * The core of the everyday trading words. They are known even when the English list lacks them
  * (premarket, killzone), and they win close calls when a misspelling could be one of several
- * words ("displacment" is "displacement"). The rest of the trading vocabulary, in
+ * words ("displacment" is "displacement", "tarrif" is "tariff", not "terrify"). The rest of the trading vocabulary, in
  * trading-en.txt, is known but wins no close calls.
  */
 export const TRADING_WORDS: readonly string[] = [
@@ -80,6 +90,7 @@ export const TRADING_WORDS: readonly string[] = [
   'journal', 'patience', 'discipline', 'overtrade', 'overtrades', 'overtrading', 'overtraded', 'revenge', 'tilt', 'tilted', 'impatient', 'reentry',
   'reentered', 'futures', 'narrative', 'algo', 'algos', 'backtest', 'backtests', 'backtested', 'backtesting', 'journaling', 'journaled',
   'fakeout', 'fakeouts', 'stopout', 'stopouts', 'rewatch', 'rewatched', 'rewatching', 'intraday', 'prop', 'rangebound', 'nonfarm',
+  'tariff', 'tariffs', 'hourly', 'daily', 'weekly', 'monthly',
   'payout', 'payouts', 'gappy', 'uptrend', 'downtrend', 'whipsaw', 'whipsawed', 'daytrade', 'daytrading', 'daytrader'
 ]
 
@@ -95,14 +106,31 @@ export const CASUAL_WORDS: readonly string[] = [
 
 /**
  * Trader's and texting shorthand, kept exactly as typed and never underlined like the casual
- * words, but never offered as a correction either (so a typo is never "fixed" into "mkt").
+ * words, but never offered as a correction either (so a typo is never "fixed" into "mkt"). The
+ * short codes among them (hh, ll, rel, eq, dd) are not given capitals: too many read as words.
  */
 export const SHORTHAND_WORDS: readonly string[] = [
   'acct', 'accts', 'acc', 'avg', 'max', 'vol', 'vols', 'prev', 'liq', 'cont', 'mkt', 'mkts', 'pos', 'qty', 'approx', 'sec', 'vid', 'vids',
   'lon', 'ldn', 'eod', 'eow', 'eom', 'wk', 'wks', 'yr', 'yrs', 'esp', 'bal', 'tf', 'tfs', 'eval', 'evals', 'fxreplay', 'bto', 'stc', 'wknd',
   'r:r', 'premkt', 'nite', 'overnite', 'fomoed', "fomo'd", 'bro', 'bruh', 'fam', 'rekt', 'sus', 'prolly', 'tryna', 'finna', 'lowkey',
   'cuz', 'coz', 'tbf', 'iirc', 'afaik', 'wtf', 'ffs', 'oof', 'welp', 'yolo', 'thx', 'ty', 'np', 'def', 'prob', 'probs', 'rly', 'pic',
-  'pics', 'convo', 'u', 'ur'
+  'pics', 'convo', 'u', 'ur',
+  // highs and lows, sessions, ranges
+  'hh', 'hl', 'lh', 'll', 'hhs', 'hls', 'lhs', 'lls', 'reh', 'rel', 'rehs', 'rels', 'eq', 'eqs', 'asl', 'lsh', 'lsl', 'lcz', 'los', 'hos', 'std', 'dev', 'devs', 'stdv',
+  'sd', 'ext', 'ofl', 'coi', 'dx', 'gx', 'glbx', 'loc', 'med', 'cum', 'div', 'divs', 'mult', 'mults', 'volm', 'conf', 'resis', 'supp', 'res', 'pp', 'wma', 'hma', 'vwma',
+  // tickers that are also words or names, and rates
+  'goog', 'meta', 'amc', 'dia', 'xle', 'hg', 'ng', 'si', 'cb', 'ytd', 'mtd', 'qtd', 'yoy', 'qoq',
+  // managing a trade and an account
+  'dd', 'mdd', 'ev', 'wr', 'pl', 'tpt', 'tpd', 'mtg', 'mtgs', 'partialed', 'partialled', 'breakevened', 'simmed', 'fomoing', 'fakedown', 'fakedowns',
+  'resweep', 'resweeps', 'resweeping', 'overtighten', 'overtightened', 'overmanaged', 'overmanaging', 'snapback', 'snapbacks', 'trappy', 'grinded', 'tradable', 'tradeable',
+  'untradable', 'untradeable', 'tradeless', 'gapless', 'fatfinger', 'fatfingered', 'overnighted', 'premarkets', 'postmarkets', 'orderflows', 'spoofy', 'biasless', 'signalless', 'systemized', 'reoffer', 'newsday',
+  // how he talks: never written into another word
+  'shoulda', 'coulda', 'woulda', 'mighta', 'musta', 'oughta', 'gotcha', 'getcha', 'betcha', 'dontcha', 'whatcha', 'gimme', 'gimmie', 'lemme', 'gunna', 'ima', 'imma', 'iono',
+  'bouta', 'boutta', 'boutda', 'lotta', 'lotsa', 'outta', 'hella', 'aight', 'ight', 'aite', 'yessir', 'yurr', 'naw', 'ahh', 'wassup', 'whassup', 'sesh', 'seshes', 'ragey', 'cus', 'cos',
+  'lmfaoo', 'lmaoo', 'lmaooo', 'lolol', 'bros', 'frfr', 'idc', 'idgaf', 'wth', 'omfg', 'jfc', 'asf', 'fyi', 'tldr', 'nvm', 'ofc', 'obvi', 'deff', 'highkey', 'nocap', 'goated', 'fuckin',
+  'fkn', 'dumbass', 'bs', 'srsly', 'stfu', 'gtfo', 'lfg', 'wagmi', 'ngmi', 'yoloed', "lol'd", 'tmw', 'wknds',
+  // everyday abbreviations
+  'adhd', 'ocd', 'asap', 'faq', 'diy', 'ceo', 'api', 'yt', 'tv', 'ai', 'ml', 'llm', 'llms', 'gpt', 'ui', 'ux', 'pc', 'vpn', 'ppv', 'dm', 'dms', 'dj', 'gf', 'bf', 'hw', 'nyt', 'wsj', 'fb', 'ig', 'intel', 'melatonin', 'creatine', 'preworkout'
 ]
 
 export interface TermEntry {
@@ -125,6 +153,7 @@ function buildTerms(): Map<string, TermEntry> {
     if (acronym && !/S$/.test(canonical)) add(`${canonical}s`, `${canonical}s`, ambiguous)
   }
   for (const term of CANONICAL_TERMS) withForms(term, false)
+  for (const code of MARKET_CODES) withForms(code, false)
   for (const term of AMBIGUOUS_TERMS) withForms(term, true)
   return map
 }

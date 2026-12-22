@@ -445,11 +445,12 @@ describe('badly misspelled words', () => {
       expect(speller.fix(word), word).toBeNull()
     }
     // Three edits away, only an everyday or core trading word in lower case is written: not a place, not a rare word.
-    for (const name of ['brittany', 'madeleine']) {
-      expect(speller.fix(name), name).toBeNull()
-      expect(speller.sureFix(name), name).toBeNull()
-      expect(corrected(`the ${name} was there`), name).toBe(`the ${name} was there`)
-    }
+    expect(speller.fix('madeleine')).toBeNull()
+    expect(speller.sureFix('madeleine')).toBeNull()
+    expect(corrected('the madeleine was there')).toBe('the madeleine was there')
+    // A common name is known now (names.ts): Organize gives it its capital, and it is never Britain.
+    expect(speller.sureFix('brittany')).toBeNull()
+    expect(corrected('told brittany about it')).toBe('told Brittany about it')
   })
 
   it('offer two known words run together as a split, never as a fix', () => {
@@ -620,6 +621,90 @@ describe('reading text', () => {
     const waiting = new Speller(null)
     expect(waiting.ready).toBe(false)
     expect(findMisses('teh displacment dont', waiting)).toEqual([])
+  })
+})
+
+describe('names, slang and shorthand', () => {
+  const inSentence: WordContext = { sentenceStart: false, marketSentence: true, previous: 'told', next: null }
+
+  it('never writes a name, a brand or an app into another word, as he types or with Organize', () => {
+    const names =
+      'steven taylor paige diane claude seattle mendoza meyer david william richard joseph charles daniel andrew brian jason jacob gary stephen brandon dennis tyler nathan ethan ' +
+      'jennifer karen nancy laura nicole johnson williams garcia davis martinez wilson anderson clark lewis chatgpt gemini openai spotify linkedin venmo zelle reuters benzinga bloomberg ' +
+      'dallas houston denver detroit atlanta naperville buffett druckenmiller wyckoff livermore starbucks toyota rolex adderall'
+    for (const name of names.split(' ')) {
+      expect(fixAsTyped(`told ${name}`, '', speller), name).toBeNull()
+      expect((speller.fix(name, inSentence) ?? name).toLowerCase(), name).toBe(name)
+      expect(speller.check(name), name).toBe(true)
+    }
+    expect(corrected('told david and brian about the setup')).toBe('told David and Brian about the setup')
+    expect(corrected('chatgpt said long but claude said wait')).toBe('ChatGPT said long but Claude said wait')
+    expect(corrected('reuters headline at 945 tanked it')).toBe('Reuters headline at 945 tanked it')
+    // A name that is an English word too stays that word: nothing says which was meant.
+    expect(corrected('mark the hunter in chase of grace')).toBe('mark the hunter in chase of grace')
+  })
+
+  it('never offers a name from the list as the right spelling of a word', () => {
+    for (const typed of ['clauze', 'reutters', 'tylor', 'dallus']) for (const word of speller.suggest(typed)) expect(['Claude', 'Reuters', 'Tyler', 'Dallas']).not.toContain(word)
+  })
+
+  it('leaves a name one slip from a trading word to him: underlined, the trading word offered, never changed', () => {
+    for (const [typed, meant] of [['marco', 'macro'], ['trent', 'trend'], ['marcos', 'macros']] as const) {
+      expect(speller.check(typed), typed).toBe(false)
+      expect(speller.fix(typed, inSentence), typed).toBeNull()
+      expect(fixAsTyped(`the ${typed}`, '', speller), typed).toBeNull()
+      expect(speller.suggest(typed), typed).toContain(meant)
+    }
+  })
+
+  it('leaves the way he talks alone, on both paths, without a red line', () => {
+    const slang = 'shoulda coulda woulda mighta musta oughta lotta lotsa imma ima bouta boutta aight ight hella gimmie whatcha gunna sesh yessir naw lmfaoo frfr idc nvm ofc goated tradin waitin sittin holdin sizin sweepin choppin watchin'
+    for (const word of slang.split(' ')) {
+      expect(fixAsTyped(`i ${word}`, '', speller), word).toBeNull()
+      expect(speller.fix(word, inSentence), word).toBeNull()
+      expect(speller.check(word), word).toBe(true)
+    }
+    expect(corrected('shoulda held')).toBe('shoulda held')
+    expect(corrected('imma wait')).toBe('imma wait')
+    expect(corrected('aight done')).toBe('aight done')
+  })
+
+  it('Organize only underlines a word whose nearest guess is a rare one', () => {
+    expect(speller.fix('tarrif', inSentence)).toBe('tariff')
+    expect(corrected('tarrif news')).toBe('tariff news')
+    for (const word of ['phidias', 'elliotte', 'etrades']) {
+      const fixed = speller.fix(word, inSentence)
+      expect(fixed === null || (dictionary.level(fixed) ?? 0) <= 35 || TRADING_WORD_SET.has(fixed), `${word} -> ${fixed}`).toBe(true)
+    }
+    expect(speller.fix('physcology', inSentence)).toBe('psychology')
+    // The everyday slips it fixed before are still fixed.
+    for (const [typed, meant] of [['divergance', 'divergence'], ['absorbtion', 'absorption'], ['resarch', 'research'], ['manipulaton', 'manipulation'], ['patince', 'patience']] as const) expect(speller.fix(typed, inSentence), typed).toBe(meant)
+  })
+
+  it('knows the shorthand of a trading note: never underlined; clear codes get their capitals, the rest stays as typed', () => {
+    const asTyped = 'hh hl lh ll rel rels eq std dev ext div divs cum dd mdd wr pl mtg conf res goog meta ytd ai pc tv adhd asap'
+    for (const word of asTyped.split(' ')) {
+      expect(speller.check(word), word).toBe(true)
+      expect(speller.fix(word, inSentence), word).toBeNull()
+    }
+    const codes = { nvda: 'NVDA', tsla: 'TSLA', aapl: 'AAPL', nyh: 'NYH', nyl: 'NYL', pdc: 'PDC', nyam: 'NYAM', dfr: 'DFR', tgif: 'TGIF', tlt: 'TLT' }
+    for (const [typed, code] of Object.entries(codes)) {
+      expect(speller.check(typed), typed).toBe(true)
+      expect(fixAsTyped(`the ${typed}`, '', speller)?.fix, typed).toBe(code)
+    }
+    // A code is never the guess for a misspelled word.
+    for (const typed of ['nvad', 'aaplle', 'ngmii']) for (const word of speller.suggest(typed)) expect(['NVDA', 'AAPL', 'ngmi']).not.toContain(word)
+  })
+
+  it('leaves a word with a bracket inside it whole', () => {
+    for (const text of ['level(s)', 'setup(s)', 'firm(s)', 'account(s)', 'wait(ing)', 'displacment(s)', 'array[idx]']) {
+      const inner = text.slice(0, -1)
+      expect(fixAsTyped(`the ${inner}`, '', speller), text).toBeNull()
+      expect(corrected(`the ${text} at 7400`), text).toBe(`the ${text} at 7400`)
+      expect(misses(`the ${text} at 7400`), text).toEqual([])
+    }
+    // A word in brackets of its own is still a word.
+    expect(corrected('the low (teh real one)')).toBe('the low (the real one)')
   })
 })
 

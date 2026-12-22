@@ -35,6 +35,7 @@ export const SLIPS: Readonly<Record<string, string>> = {
   occassion: 'occasion', persistant: 'persistent', posession: 'possession', prefered: 'preferred', recomend: 'recommend',
   refered: 'referred', relevent: 'relevant', succesful: 'successful', suprise: 'surprise', truely: 'truly', writting: 'writing',
   fourty: 'forty', loosing: 'losing', carefull: 'careful', successfull: 'successful', helpfull: 'helpful', thankfull: 'thankful',
+  physcology: 'psychology', pyschology: 'psychology', psycology: 'psychology', phycology: 'psychology',
   stressfull: 'stressful', gratefull: 'grateful', mindfull: 'mindful', hopefull: 'hopeful', fearfull: 'fearful', painfull: 'painful',
   wonderfull: 'wonderful', beautifull: 'beautiful', powerfull: 'powerful', peacefull: 'peaceful', forcefull: 'forceful'
 }

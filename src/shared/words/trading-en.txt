@@ -1470,7 +1470,6 @@ minor
 minors
 moneyness
 monthlies
-monthly
 multiplier
 multipliers
 natgas
@@ -1612,7 +1611,6 @@ vomma
 wallet
 wallets
 weeklies
-weekly
 wheat
 wheel
 witching
@@ -1920,8 +1918,6 @@ taper
 tapered
 tapering
 tapers
-tariff
-tariffs
 testimony
 transcript
 transcripts
@@ -2702,7 +2698,6 @@ close
 closed
 closes
 closing
-daily
 day
 days
 evening
@@ -2710,7 +2705,6 @@ evenings
 holiday
 holidays
 hour
-hourly
 hours
 interday
 intraweek

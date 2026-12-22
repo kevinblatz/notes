@@ -7,11 +7,13 @@
  * percentages, timeframes and R multiples (5m, 4H, +2R), tickers (ES1!), web addresses and
  * emails, ALL-CAPS acronyms of 2 to 6 letters, words with a capital inside (TradingView), the
  * user's own words, a hyphenated word that is a known word without its hyphens (intra-day),
- * and a capitalised word in the middle of a sentence that the word list does not know (a name:
- * Powell, Kenzie). Trading terms are never underlined either; autocorrect only writes them in
- * their usual form (fvg -> FVG).
+ * a common name (names.ts: tyler, chicago, chatgpt), a word with its last g left off (waitin),
+ * and a capitalised word in the middle of a sentence that the word list does not know (a name).
+ * Trading terms are never underlined either; autocorrect only writes them in their usual form
+ * (fvg -> FVG).
  */
 import { Dictionary, editDistance, parseWordList } from './dictionary'
+import { isDoubtfulName, KNOWN_NAMES } from './names'
 import { AMBIGUOUS_TERMS, CANONICAL_TERMS, CASUAL_WORD_SET, CASUAL_WORDS, lookupTerm, SESSION_NEIGHBOURS, TRADING_WORD_SET, TRADING_WORDS } from './tradingTerms'
 import { ABBREVIATIONS, ENGLISH_EXTRAS, WORD_FIXES } from './wordFixes'
 
@@ -85,7 +87,8 @@ const LEAD_PUNCT = /^[("'“‘[{<*_¿¡,;:.!?…—–]+/
 const TRAIL_PUNCT = /[)"'”’\]}>.,;:!?…*_]+$/
 const R_MULTIPLE_RE = /^[+\-−]?\d+(?:[.,]\d+)?[rR]$/
 const DOTTED_ABBREVIATION = /^(?:\p{L}\.){1,4}\p{L}?$/u
-const CODE_LIKE = /[_=#@\\<>|~^`{}*$%&+]/
+/** Marks inside a word that make it something else than a plain word: "level(s)", "sweep+ifvg", "a_b". */
+const CODE_LIKE = /[_=#@\\<>|~^`{}()[\]*$%&+]/
 /** A log line's time stamp ("09:31:05") or any clock time. */
 export const TIME_RE = /^\d{1,2}:\d{2}(?::\d{2})?(?:\s?[ap]\.?m\.?)?$/i
 const CHUNK_RE = /[^\s￼]+/g
@@ -440,6 +443,23 @@ export class Speller {
   /** A word the checker knows (lower case): in the list, a trading term, shorthand or the user's. */
   private knows = (lower: string): boolean => this.dictionary?.level(lower) !== undefined || lookupTerm(lower) !== null || CASUAL_WORD_SET.has(lower) || this.user.has(lower)
 
+  /**
+   * A common name or brand the word list does not hold (names.ts), as it is written; null for a
+   * name one slip from a trading word (marco, trent), which stays doubtful.
+   */
+  private nameOf(lower: string): string | null {
+    const name = KNOWN_NAMES.get(lower)
+    return name === undefined || isDoubtfulName(lower) ? null : name
+  }
+
+  /** A word said without its last g, "waitin", "holdin": how it is said, not a slip. */
+  private dropsG(lower: string): boolean {
+    return lower.length >= 4 && /[a-z]{2}in$/.test(lower) && this.dictionary?.level(`${lower}g`) !== undefined
+  }
+
+  /** Known as a part of a longer word. Two or three letters of shorthand (res, dev, cos) are not: "resarch" is one word misspelled. */
+  private isPart = (lower: string): boolean => this.dictionary?.level(lower) !== undefined || lookupTerm(lower) !== null || this.user.has(lower) || (lower.length >= 4 && CASUAL_WORD_SET.has(lower))
+
   /** A hyphenated word that is a known word with its hyphens taken out: "intra-day", "pre-market", "e-mini". */
   private knowsJoined(lower: string): boolean {
     return /^\p{L}[\p{L}'’]*(?:-\p{L}[\p{L}'’]*)+$/u.test(lower) && this.knows(lower.replace(/-/g, ''))
@@ -461,8 +481,8 @@ export class Speller {
       const head = lower.slice(0, i)
       const tail = lower.slice(i)
       const prefix = PREFIXES.includes(head)
-      if (prefix && tail.length >= 3 && this.knows(tail)) out.push({ head, tail, prefix })
-      else if (head.length >= 3 && this.knows(head) && ((tail.length >= 3 && this.knows(tail)) || SUFFIXES.has(tail))) out.push({ head, tail, prefix: false })
+      if (prefix && tail.length >= 3 && this.isPart(tail)) out.push({ head, tail, prefix })
+      else if (head.length >= 3 && this.isPart(head) && ((tail.length >= 3 && this.isPart(tail)) || SUFFIXES.has(tail))) out.push({ head, tail, prefix: false })
     }
     return out
   }
@@ -499,7 +519,7 @@ export class Speller {
     if (lower === 'i') return word === 'I'
     const form = this.dictionary.form(lower)
     if (form !== undefined) return form === lower || word === form || isAllCaps(word)
-    if (this.knowsJoined(lower) || this.isBritish(lower)) return true
+    if (this.knowsJoined(lower) || this.isBritish(lower) || this.nameOf(lower) !== null || this.dropsG(lower)) return true
     // Not a known word. A capitalised one mid-sentence is a name; at the start of a sentence
     // it is only flagged when it is clearly a misspelling ("Imapatient").
     if (isCapitalised(word) && !context.sentenceStart) return true
@@ -537,7 +557,10 @@ export class Speller {
     if (hasInnerCapital(word) || !this.dictionary) return null
     const form = this.dictionary.form(lower)
     if (form !== undefined) return form === lower || word === form || isAllCaps(word) ? null : form
-    if (this.knowsJoined(lower) || this.isBritish(lower)) return null
+    if (this.knowsJoined(lower) || this.isBritish(lower) || this.dropsG(lower)) return null
+    const name = this.nameOf(lower)
+    if (name !== null) return name === word || isAllCaps(word) ? null : name
+    if (KNOWN_NAMES.has(lower)) return null
     if (isCapitalised(word) && !context.sentenceStart) return null
     if (letterCount(word) <= 2) return null
     const guess = this.guess(lower)
@@ -571,6 +594,7 @@ export class Speller {
     }
     if (lookupTerm(word) || WORD_FIXES.has(lower) || lower === 'i' || this.dictionary?.level(lower) !== undefined) return this.fix(word, context)
     if (!this.dictionary || CASUAL_WORD_SET.has(lower) || this.knowsJoined(lower) || this.isBritish(lower) || letterCount(word) < 5) return null
+    if (KNOWN_NAMES.has(lower) || this.dropsG(lower)) return null
     const guess = this.sureGuess(lower)
     if (guess === null || (isCapitalised(word) && !TRADING_WORD_SET.has(guess))) return null
     return matchCase(word, guess)
@@ -730,11 +754,18 @@ export class Speller {
     return ranked
   }
 
+  /** An everyday word, a core trading word, a trading term or one of his own words. */
+  private isKnownEnough(candidate: Candidate): boolean {
+    return candidate.boosted || candidate.level <= COMMON_LEVEL || lookupTerm(candidate.word) !== null
+  }
+
   /**
    * The one word a misspelling most likely stands for, or null when no candidate clearly
    * wins: within one edit, or two for words of five letters or more; closest first, then
    * trading words, then the more common word, then the likelier slip of the finger. With
-   * nothing within two edits, a long word may still be badly misspelled (`farGuess`).
+   * nothing within two edits, a long word may still be badly misspelled (`farGuess`). A rare word
+   * is never the answer: a word this close to one is as often a name or a coinage the list lacks
+   * (imma is not imam), so it is underlined and offered in the menu instead.
    */
   private guess(lower: string): string | null {
     const cached = this.guesses.get(lower)
@@ -770,7 +801,7 @@ export class Speller {
       const short = letters <= 4 && !isSwap(lower, best.word.toLowerCase())
       // A word made of known parts ("journaling", "backtest", "fakeout") is kept as typed,
       // unless the correction only fixes its ending ("stoped" -> "stopped").
-      if (!unsure && !short && this.keepsParts(lower, best.word)) result = best.word
+      if (!unsure && !short && this.isKnownEnough(best) && this.keepsParts(lower, best.word)) result = best.word
     }
     this.guesses.set(lower, result)
     return result
