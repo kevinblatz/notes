@@ -18,9 +18,11 @@ interface Attempt {
   tried: number
   fails: number
   outcome: Outcome
+  /** It said nothing just before something else answered: a dropped second, for all anybody can tell. */
+  dropped?: true
 }
 
-/** A source the page counts on is tried again this soon after it said nothing once. */
+/** A source the page counts on, or one that may have failed in a dropped second, is tried again this soon after it said nothing once. */
 const SOON_MS = MINUTE_MS
 /** The longest a failing source is left alone. */
 const LONGEST_MS = 60 * MINUTE_MS
@@ -70,7 +72,7 @@ export class Pace {
 
   private wait(attempt: Attempt, everyMs: number, { soon, most, mostLimited }: PaceOptions): number {
     if (attempt.fails === 0) return everyMs
-    if (attempt.outcome === 'silent' && soon && attempt.fails === 1) return Math.min(everyMs, SOON_MS)
+    if (attempt.outcome === 'silent' && (soon || attempt.dropped) && attempt.fails === 1) return Math.min(everyMs, SOON_MS)
     // The wait doubles each time, up to eight times the usual pace.
     const doubled = everyMs * Math.min(8, 2 ** (attempt.fails - (attempt.outcome === 'silent' && soon ? 1 : 0)))
     return Math.min(doubled, Math.max(everyMs, LONGEST_MS), (attempt.outcome === 'limited' ? mostLimited : most) ?? Number.POSITIVE_INFINITY)
@@ -92,14 +94,21 @@ export class Pace {
       this.down = null
       this.askAgain()
     } else {
-      // A dropped second: whatever failed once in it is tried again now, and once only.
       for (const name of this.quiet) {
         const attempt = this.attempts.get(name)
-        if (attempt?.outcome === 'silent' && attempt.fails === 1) attempt.tried = Number.NEGATIVE_INFINITY
+        if (attempt?.outcome === 'silent' && attempt.fails === 1) attempt.dropped = true
       }
     }
     this.quiet.clear()
     return back
+  }
+
+  /**
+   * At a turn of the timer: whatever failed in a dropped second is tried again now, and once only. An
+   * ask of the window leaves it for a minute: some of it is down for good, and he would wait for it.
+   */
+  askDropped(): void {
+    for (const attempt of this.attempts.values()) if (attempt.dropped) attempt.tried = Number.NEGATIVE_INFINITY
   }
 
   /** Several said nothing and none has answered since: worth asking the few that would tell. */

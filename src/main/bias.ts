@@ -308,7 +308,12 @@ export class BiasService {
     // The timer stood still for a while: the PC slept, and what failed before says nothing about now.
     if (this.tickedAt !== null && now - this.tickedAt > SLEPT_MS) this.pace.askAgain()
     this.tickedAt = now
-    this.queue = this.queue.then(() => this.refresh(this.symbol)).catch(() => undefined)
+    this.queue = this.queue
+      .then(() => {
+        this.pace.askDropped()
+        return this.refresh(this.symbol)
+      })
+      .catch(() => undefined)
     return this.queue
   }
 

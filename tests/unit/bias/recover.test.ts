@@ -34,8 +34,11 @@ interface World {
   pass: (ms: number, watched?: boolean) => Promise<void>
 }
 
-/** Every feed answers `feedXml()` unless `answers` says otherwise; an address nobody answers has no connection. */
-function world(options: { answers?: Answers; start?: number; cacheFile?: string | null } = {}): World {
+/**
+ * Every feed answers `feedXml()` unless `answers` says otherwise; an address nobody answers has no connection.
+ * `late`: which of the two come in a moment after the others, the answers or the silences.
+ */
+function world(options: { answers?: Answers; start?: number; cacheFile?: string | null; late?: 'answers' | 'silences' } = {}): World {
   const answers: Answers = options.answers ?? everything()
   const asked: string[] = []
   const sent: World['sent'] = []
@@ -49,6 +52,7 @@ function world(options: { answers?: Answers; start?: number; cacheFile?: string 
       sent.push([url, held])
       const key = Object.keys(answers).find((part) => url.includes(part))
       const answer = key === undefined ? new Error('no connection') : answers[key]!
+      if (options.late === (answer instanceof Error ? 'silences' : 'answers')) await new Promise((resolve) => setImmediate(resolve))
       if (answer instanceof Error) throw answer
       return answer.etag !== undefined && held?.etag === answer.etag ? { status: 304, body: '' } : answer
     }
@@ -194,6 +198,53 @@ describe('coming back', () => {
     // The fast wire is named, since it is the one the page counts on.
     expect(snapshot.silence.wire).toBe(0)
     expect(snapshot.sources.find((source) => source.key === 'wire')).toMatchObject({ label: 'FinancialJuice', error: 'could not be reached' })
+  })
+
+  const few = ['bloomberg.com', 'news.google.com', 'dowjones.io']
+  for (const late of ['answers', 'silences'] as const) {
+    it(`opening the tab waits for no source that is down: none is asked again for it (${late === 'answers' ? 'their silence came in before the first answer' : 'the first answer came in before their silence'})`, async () => {
+      const answers = everything()
+      for (const key of Object.keys(answers)) if (few.some((host) => key.includes(host))) delete answers[key]
+      const { service, asked, clock } = world({ answers, late })
+      await service.tick()
+      const turn = asked.length
+      clock.now += 5000
+      await service.snapshot({ symbol: 'MES', mode: 'fresh' })
+      expect(asked.slice(turn)).toEqual([])
+    })
+  }
+
+  for (const watched of [false, true]) {
+    it(`the connection comes up in the middle of the first turn: what missed it is asked again ${watched ? 'within the minute when only the page asks' : 'at the next'}, once`, async () => {
+      const answers = everything()
+      const good = { ...answers }
+      const missed = FEEDS.filter(({ url }) => few.some((host) => url.includes(host)))
+      for (const key of Object.keys(answers)) if (few.some((host) => key.includes(host))) delete answers[key]
+      const { service, asked, pass } = world({ answers, late: 'answers' })
+      await service.tick()
+      Object.assign(answers, good)
+      await pass(watched ? 60_000 : 15_000, watched)
+      for (const feed of missed) expect(count(asked, feed.url), feed.key).toBe(2)
+      await pass(60_000, watched)
+      for (const feed of missed) expect(count(asked, feed.url), feed.key).toBe(2)
+    })
+  }
+
+  it('a dropped second: what was asked in it is asked again at the turn after the next answer', async () => {
+    const { service, asked, answers, clock, pass } = world({ start: ctMoment('2026-12-09', 9 * 60 + 1) })
+    await service.tick()
+    await pass(4 * MINUTE_MS + 45_000)
+    // One turn in which nothing answers, then everything does again.
+    const good = down(answers)
+    const from = asked.length
+    clock.now += 15_000
+    await service.tick()
+    Object.assign(answers, good)
+    const lost = [...new Set(asked.slice(from).filter((url) => !url.includes('query2')))]
+    expect(lost.length).toBeGreaterThan(2)
+    const back = asked.length
+    await pass(30_000)
+    for (const url of lost) expect(count(asked.slice(back), url), url).toBe(1)
   })
 
   it('a source that says "no" keeps its wait when the connection comes back', async () => {
