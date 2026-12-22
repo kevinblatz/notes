@@ -119,12 +119,12 @@ describe('an entry as a mark', () => {
     expect(texts.side).toBe('Long 6 MES')
     expect(texts.inText).toBe('In 7171.50 · 9:36')
     // 13.5 points up on 6 MES at $5 a point is $405; 13.5 of the 20.5 points risked is 0.66R.
-    expect(texts.outText).toBe('Out 7185.00 · 9:47 · +$405 · +0.66R')
+    expect(texts.outText).toBe('Out 7185.00 · 9:47 · +$405 · +0.7R')
     expect(texts.stopText).toBe('Stop 7151.00')
     expect(texts.targetText).toBe('Target 7196.75')
     expect(texts.tone).toBe('gain')
     expect(texts.nameBefore).toBe('Trade 3 · Long 6 MES at 9:36')
-    expect(texts.name).toBe('Trade 3 · Long 6 MES at 9:36 · +$405 · +0.66R')
+    expect(texts.name).toBe('Trade 3 · Long 6 MES at 9:36 · +$405 · +0.7R')
     expect(texts.nameBefore).not.toMatch(/\$|R\b|7185/)
     // The money he typed is what the points and the size make: the same words with no money typed say the same.
     const worked = textsOf(entry('a', { entryMin: 9 * 60 + 36, exitMin: 9 * 60 + 47, stopPrice: 715100, targetPrice: 719675, legs: [leg(null)] }), 3, { config, scope: { type: 'all' }, account: null })

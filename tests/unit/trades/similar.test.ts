@@ -185,7 +185,7 @@ describe('the line', () => {
     expect(lookAlikeLine(current, both, tracking(named), 'money')).toContain('That one: +$480,')
     // Money only: R mode says which way it went, in a word.
     expect(lookAlikeLine(current, match({ legs: [money(-12050)] }), named, 'r')).toMatch(/That one: a loss\.$/)
-    expect(lookAlikeLine(current, match({ legs: [money(-12050)] }), named, 'money')).toMatch(/That one: −\$120\.50\.$/)
+    expect(lookAlikeLine(current, match({ legs: [money(-12050)] }), named, 'money')).toMatch(/That one: −\u2060\$120\.50\.$/)
     // R only: money mode falls back to it.
     expect(lookAlikeLine(current, match({ r: -100 }), named, 'money')).toMatch(/That one: −1R\.$/)
   })
@@ -249,7 +249,7 @@ describe('the line', () => {
 
 describe('money and R as text', () => {
   it('always carries a sign, with the true minus', () => {
-    expect([48000, -48000, 0, 140000, 12050, -5, 123456789].map(moneyText)).toEqual(['+$480', '−$480', '$0', '+$1,400', '+$120.50', '−$0.05', '+$1,234,567.89'])
-    expect([230, -100, 0, 225, 5, -1050].map(rText)).toEqual(['+2.3R', '−1R', '0R', '+2.25R', '+0.05R', '−10.5R'])
+    expect([48000, -48000, 0, 140000, 12050, -5, 123456789].map(moneyText)).toEqual(['+$480', '−\u2060$480', '$0', '+$1,400', '+$120.50', '−\u2060$0.05', '+$1,234,567.89'])
+    expect([230, -100, 0, 225, 5, -1050].map(rText)).toEqual(['+2.3R', '−1R', '0R', '+2.3R', '+0.1R', '−10.5R'])
   })
 })

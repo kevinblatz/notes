@@ -7,17 +7,19 @@
  *
  * CONTRACT for the views (stage B): use these, never toFixed or toLocaleString of your own.
  *
- * For the day rebuild (DAY.md 5): `toneOf` (which way a figure is coloured), `dayLine` and
- * `shortTally` (a day's trades in words), `heldFor` (how long a trade was held), `pts` (points
+ * For the day rebuild (DAY.md 5): `toneOf` (which way a figure is coloured), `shortTally` ("2 W 1 L",
+ * the one way wins and losses are written), `dayLine` (a day's trades with it), `rShare` ("4 of 8
+ * trades have R"), `heldFor` (how long a trade was held), `pts` (points
  * with their unit), `tradeName` and `tradeTitle` (a trade in one line), `zoneName` (a clock by
  * its city).
  */
-import { dayLabel, realStartMin, takenOf, type Summary } from '@shared/trades/query'
+import { JOINED_MINUS, MINUS } from '@shared/trades/minus'
+import { dayLabel, partOfR, realStartMin, type Summary } from '@shared/trades/query'
 import { moneyText, rText } from '@shared/trades/similar'
 import { addDays, weekdayOf } from '@shared/trades/time'
 import type { AccountKind, Cents, ClockMinutes, DayKey, Dimension, EntryData, Hundredths, JournalConfig, Lens, Period, R100, Scope } from '@shared/trades/types'
 
-export const MINUS = '−'
+export { MINUS }
 
 export type Unit = Lens['unit']
 
@@ -51,12 +53,28 @@ export function money(cents: Cents, unit: Unit = 'money'): string | null {
 /** An amount that is not a result (an account's size, a risk): "$50,000", "$150.50". */
 export function amount(cents: Cents): string {
   const [whole, fraction] = (Math.abs(cents) / 100).toFixed(cents % 100 === 0 ? 0 : 2).split('.')
-  return `${cents < 0 ? MINUS : ''}$${grouped(whole!)}${fraction ? `.${fraction}` : ''}`
+  return `${cents < 0 ? JOINED_MINUS : ''}$${grouped(whole!)}${fraction ? `.${fraction}` : ''}`
 }
 
 /** A result in R: "+2.3R", "−1R", "0R". */
 export function r(value: R100): string {
   return rText(value)
+}
+
+/** An R he typed or said himself, as he gave it: "+2.25R". */
+export function rGiven(value: R100): string {
+  return `${signOf(value)}${plain(value)}R`
+}
+
+/** An average in R, always with its one decimal: "+1.0R" under "+1.5R". */
+export function rAverage(value: number): string {
+  const tenths = Math.round(Math.abs(value) / 10)
+  return `${tenths === 0 ? '' : signOf(value)}${(tenths / 10).toFixed(1)}R`
+}
+
+/** "4 of 8 trades have R": said beside every R that is added up over only a part of the trades; null when all of them have one, or none. */
+export function rShare(summary: Pick<Summary, 'rTrades' | 'trades'>): string | null {
+  return partOfR(summary) ? `${summary.rTrades} of ${summary.trades} trades have R` : null
 }
 
 /** A planned reward to risk: "2.5R" (no sign: it is not a result). */
@@ -126,19 +144,9 @@ export function count(n: number, one: string, many: string): string {
  * otherwise, so a trade with only an R still shows something), or R alone when dollars are hidden.
  * Null when there is nothing to show.
  */
-export function result(net: { cents: Cents; known: boolean } | null, rValue: R100 | null, unit: Unit): string | null {
+export function result(net: { cents: Cents; known: boolean } | null, rValue: R100 | null, unit: Unit, pointsMade: Hundredths | null = null): string | null {
   if (unit === 'money' && net?.known) return moneyText(net.cents)
-  return rValue === null ? null : rText(rValue)
-}
-
-/** "23 entries · 61 account results · 13W 7L 2BE · +6.5R · +$3,240": only the parts that have something to say. */
-export function summaryLine(summary: Summary, unit: Unit): string {
-  const parts = [count(summary.entries, 'entry', 'entries')]
-  if (summary.accountResults > 0) parts.push(count(summary.accountResults, 'account result', 'account results'))
-  if (summary.wins + summary.losses + summary.breakevens > 0) parts.push(`${summary.wins}W ${summary.losses}L${summary.breakevens > 0 ? ` ${summary.breakevens}BE` : ''}`)
-  if (summary.rTrades > 0) parts.push(rText(summary.r))
-  if (unit === 'money' && summary.netEntries > 0) parts.push(moneyText(summary.net))
-  return parts.join(' · ')
+  return rValue !== null ? rText(rValue) : unit === 'r' && pointsMade !== null ? pts(pointsMade) : null
 }
 
 const KIND_ONE: Record<AccountKind, string> = { evaluation: 'eval', funded: 'funded account', personal: 'personal account', sim: 'sim account' }
@@ -226,13 +234,40 @@ export function toneOf(value: number): Tone {
   return value > 0 ? 'gain' : value < 0 ? 'loss' : 'flat'
 }
 
+/** The same for an R, by what is written: an R that reads "0R" has no colour. */
+export function toneOfR(value: number): Tone {
+  return rText(value) === '0R' ? 'flat' : toneOf(value)
+}
+
+/**
+ * How the R of a list of trades is coloured. Only an R that is the whole result has a colour: one
+ * added up over a part of the trades (`rShare` says of how many) and one that says the opposite of
+ * the money (unequal sizes) would make a day look the way it did not go.
+ */
+export function rToneOf(summary: Pick<Summary, 'r' | 'rTrades' | 'trades' | 'net' | 'netEntries'>): Tone {
+  if (partOfR(summary) || (summary.netEntries > 0 && summary.r * summary.net <= 0)) return 'flat'
+  return toneOfR(summary.r)
+}
+
+/** Whether a list's money is before fees: all of it, 'some' of it, or none. */
+export function beforeFeesOf(summary: Pick<Summary, 'beforeFees' | 'afterFees'>): boolean | 'some' {
+  return summary.beforeFees && summary.afterFees ? 'some' : summary.beforeFees
+}
+
+/** What a list of trades made, as text for a name that is read out: "+$1,880", "+2.6R"; null when there is none. */
+export function figureText(summary: Pick<Summary, 'net' | 'netEntries' | 'r' | 'rTrades'>, unit: Unit): string | null {
+  if (unit === 'money') return summary.netEntries > 0 ? moneyText(summary.net) : null
+  return summary.rTrades > 0 ? rText(summary.r) : null
+}
+
 /**
  * A result in dollars in its three parts, for a figure drawn large (ui/Money.tsx): the sign
  * ('+', '−' or '' for zero), the dollars ("$1,250") and the cents (".50", or '' when there are
- * none). The three joined are exactly `money(cents)`.
+ * none). The three joined are `money(cents)`, less what holds its minus to the dollars: a figure
+ * drawn in parts never breaks (`.money`, trades.css).
  */
 export function moneyParts(cents: Cents): { sign: string; whole: string; fraction: string } {
-  const match = /^([+−]?)(\$[\d,]+)(\.\d+)?$/.exec(moneyText(cents))
+  const match = /^([+−]?)\u2060?(\$[\d,]+)(\.\d+)?$/.exec(moneyText(cents))
   return match ? { sign: match[1]!, whole: match[2]!, fraction: match[3] ?? '' } : { sign: '', whole: moneyText(cents), fraction: '' }
 }
 
@@ -252,19 +287,23 @@ export interface Tally {
   missed?: number
   /** Trades only said (typed, or told to Q), no file has confirmed them: not among `trades`, and in no figure. */
   said?: number
+  /** With the lens on R, when only a part of the trades has one: "4 of 8 trades have R", which says how many there are too. */
+  share?: string
 }
 
 /** The tally of a `summarize` result (query.ts): the trades he took, then what was not taken and what was only said. */
-export function tallyOf(summary: Pick<Summary, 'entries' | 'wins' | 'losses' | 'breakevens'> & Partial<Pick<Summary, 'missed' | 'said' | 'wordsOnly'>>): Tally {
+export function tallyOf(summary: Pick<Summary, 'trades' | 'wins' | 'losses' | 'breakevens'> & Partial<Pick<Summary, 'missed' | 'said' | 'rTrades'>>, unit: Unit = 'money'): Tally {
   const missed = summary.missed ?? 0
   const said = summary.said ?? 0
+  const share = unit === 'r' ? rShare({ rTrades: summary.rTrades ?? 0, trades: summary.trades }) : null
   return {
-    trades: takenOf({ entries: summary.entries, missed, said, wordsOnly: summary.wordsOnly ?? 0 }),
+    trades: summary.trades,
     wins: summary.wins,
     losses: summary.losses,
     flats: summary.breakevens,
     ...(missed > 0 ? { missed } : {}),
-    ...(said > 0 ? { said } : {})
+    ...(said > 0 ? { said } : {}),
+    ...(share !== null ? { share } : {})
   }
 }
 
@@ -273,11 +312,12 @@ function besideTrades(missed: number, said: number): string[] {
   return [missed > 0 ? `${missed} not taken` : '', said > 0 ? `${said} said only` : ''].filter(Boolean)
 }
 
-/** The parts of `tradesLine`: "3 trades" ('' when there is nothing taken but there is something beside), and what is counted beside it. */
-export function tradesParts(summary: Pick<Summary, 'entries' | 'missed' | 'said' | 'wordsOnly'>): { trades: string; beside: string[] } {
-  const trades = takenOf(summary)
+/** The parts of `tradesLine`: "3 trades" ('' when there is nothing taken but there is something beside; with the lens on R "2 of 3 trades have R" when that is so), and what is counted beside it. */
+export function tradesParts(summary: Pick<Summary, 'trades' | 'missed' | 'said' | 'rTrades'>, unit: Unit = 'money'): { trades: string; beside: string[] } {
+  const { trades } = summary
   const beside = besideTrades(summary.missed, summary.said)
-  return { trades: trades > 0 || beside.length === 0 ? count(trades, 'trade', 'trades') : '', beside }
+  const share = unit === 'r' ? rShare(summary) : null
+  return { trades: share ?? (trades > 0 || beside.length === 0 ? count(trades, 'trade', 'trades') : ''), beside }
 }
 
 /**
@@ -286,33 +326,44 @@ export function tradesParts(summary: Pick<Summary, 'entries' | 'missed' | 'said'
  * missed setup is an observation, and a trade only said (typed, or told to Q) waits for a file to
  * confirm it. Words with no trade in them are counted nowhere ("felt tired today" alone: "0 trades").
  */
-export function tradesLine(summary: Pick<Summary, 'entries' | 'missed' | 'said' | 'wordsOnly'>): string {
-  const { trades, beside } = tradesParts(summary)
+export function tradesLine(summary: Pick<Summary, 'trades' | 'missed' | 'said' | 'rTrades'>, unit: Unit = 'money'): string {
+  const { trades, beside } = tradesParts(summary, unit)
   return [trades, ...beside].filter(Boolean).join(' · ')
 }
 
 /** The short count of a narrow place (a calendar cell): the trades, or "1 said only" or "1 not taken" when a day has nothing but those. */
-export function tradesShort(summary: Pick<Summary, 'entries' | 'missed' | 'said' | 'wordsOnly'>): string {
-  const trades = takenOf(summary)
+export function tradesShort(summary: Pick<Summary, 'trades' | 'missed' | 'said'>): string {
+  const { trades } = summary
   if (trades > 0) return count(trades, 'trade', 'trades')
   if (summary.said > 0) return `${summary.said} said only`
   return summary.missed > 0 ? `${summary.missed} not taken` : count(trades, 'trade', 'trades')
 }
 
-/** "11 trades · 6 wins · 4 losses · 1 flat · 1 not taken · 1 said only": a part with nothing in it is left out ("1 trade · 1 win"). */
+/** "11 trades · 6 W 4 L 1 BE · 1 not taken · 1 said only": a part with nothing in it is left out. */
 export function dayLine(tally: Tally): string {
   const beside = besideTrades(tally.missed ?? 0, tally.said ?? 0)
-  // A day with nothing taken says just what it has ("1 said only", "1 not taken").
-  const parts = tally.trades > 0 || beside.length === 0 ? [count(tally.trades, 'trade', 'trades')] : []
-  if (tally.wins > 0) parts.push(count(tally.wins, 'win', 'wins'))
-  if (tally.losses > 0) parts.push(count(tally.losses, 'loss', 'losses'))
-  if (tally.flats > 0) parts.push(count(tally.flats, 'flat', 'flat'))
-  return [...parts, ...beside].join(' · ')
+  const trades = tally.share ?? (tally.trades > 0 || beside.length === 0 ? count(tally.trades, 'trade', 'trades') : '')
+  return [trades, shortTally(tally), ...beside].filter(Boolean).join(' · ')
 }
 
-/** "6 W 4 L" (a calendar cell, a line beside the tags); '' when nothing was won or lost. */
-export function shortTally(tally: Pick<Tally, 'wins' | 'losses'>): string {
-  return tally.wins + tally.losses === 0 ? '' : `${tally.wins} W ${tally.losses} L`
+/** `dayLine` as it is read out: "11 trades, 6 wins, 4 losses, 1 breakeven, 1 not taken". */
+export function daySaid(tally: Tally): string {
+  const beside = besideTrades(tally.missed ?? 0, tally.said ?? 0)
+  // A day with nothing taken says just what it has ("1 said only", "1 not taken").
+  const parts = tally.trades > 0 || beside.length === 0 ? [tally.share ?? count(tally.trades, 'trade', 'trades')] : []
+  if (tally.wins > 0) parts.push(count(tally.wins, 'win', 'wins'))
+  if (tally.losses > 0) parts.push(count(tally.losses, 'loss', 'losses'))
+  if (tally.flats > 0) parts.push(count(tally.flats, 'breakeven', 'breakevens'))
+  return [...parts, ...beside].join(', ')
+}
+
+/**
+ * "6 W 4 L 1 BE": the one way wins, losses and breakevens are written, in every view. Only the
+ * parts there are ("2 W", "1 BE"); '' when there is no result to count.
+ */
+export function shortTally(tally: { wins: number; losses: number; flats?: number; breakevens?: number }): string {
+  const flats = tally.flats ?? tally.breakevens ?? 0
+  return [tally.wins > 0 ? `${tally.wins} W` : '', tally.losses > 0 ? `${tally.losses} L` : '', flats > 0 ? `${flats} BE` : ''].filter(Boolean).join(' ')
 }
 
 /** How long a trade was held: "52s", "11 min", "1 h 5 min", "2 h". Null when the two moments do not give a length. */

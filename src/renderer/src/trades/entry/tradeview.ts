@@ -11,12 +11,13 @@
  *   the walk        going through a day: what was done, said in one line
  */
 import { INSTRUMENTS, type InstrumentKey } from '@shared/risk'
-import { filterEntries, hasTradeFacts, realStartMin, summarize, takenOf, type QueryContext, type Summary } from '@shared/trades/query'
+import { riskStopOf } from '@shared/trades/math'
+import { filterEntries, hasTradeFacts, realStartMin, summarize, type QueryContext, type Summary } from '@shared/trades/query'
 import { setByHand } from '@shared/trades/reader/apply'
 import { sessionOf, windowsAt } from '@shared/trades/time'
-import type { Dimension, Entry, EntryData, Filter, JournalConfig, Lens, ListItem, Origin, ScalarField } from '@shared/trades/types'
+import type { Dimension, Entry, EntryData, Filter, JournalConfig, Lens, ListItem, Origin, Profile, ScalarField } from '@shared/trades/types'
 import type { FieldId } from '../facts/model'
-import { clock, clockRange, count, distance, heldFor, price } from '../format'
+import { beforeFeesOf, clock, clockRange, count, distance, heldFor, price } from '../format'
 import type { MarkKind, TextMark } from '../ui/marks'
 
 // ---------------------------------------------------------------- the numbers
@@ -61,9 +62,11 @@ export function heldMs(data: Pick<EntryData, 'imported' | 'entryMin' | 'exitMin'
 
 /**
  * The rows of numbers under the money. A trade always has In, Out, Stop and Target (an empty
- * cell is drawn as a quiet dash he can click); a run has its window and its counts instead.
+ * cell is drawn as a quiet dash he can click); a run has its window and its counts instead. The
+ * stop is the one R rests on: with none of its own, a file's trade shows his usual stop (dim). One
+ * he moved on the way is only a quiet note beside it, never the risk he took.
  */
-export function numberRows(data: EntryData): NumberRow[] {
+export function numberRows(data: EntryData, profile: Pick<Profile, 'usualStop'>): NumberRow[] {
   if (data.kind === 'run') {
     const window = data.windowStartMin !== null && data.windowEndMin !== null ? clockRange(data.windowStartMin, data.windowEndMin) : null
     const trades =
@@ -80,9 +83,12 @@ export function numberRows(data: EntryData): NumberRow[] {
       { id: 'count', label: 'Trades', cells: counts.filter((item, index) => index === 0 || item.text !== ''), note: null }
     ]
   }
-  const stop =
+  const usual = data.stopPrice === null && data.stopDistance === null ? riskStopOf(data, profile) : null
+  const stop: Cell =
     data.stopPrice === null && data.stopDistance !== null
       ? cell(data, 'stopDistance', 'stopDistance', 'Stop in points', `${distance(data.stopDistance)} pts`)
+      : usual !== null
+        ? { field: 'stopDistance', name: 'Stop in points', text: `${distance(usual.distance)} pts`, dim: true, key: null }
       : cell(data, 'stopPrice', 'stopPrice', 'Stop', data.stopPrice === null ? null : price(data.stopPrice))
   return [
     {
@@ -97,9 +103,16 @@ export function numberRows(data: EntryData): NumberRow[] {
       cells: [cell(data, 'exitPrice', 'exitPrice', 'Out price', data.exitPrice === null ? null : price(data.exitPrice)), cell(data, 'exitMin', 'exitMin', 'Time out', data.exitMin === null ? null : clock(data.exitMin))],
       note: heldFor(heldMs(data))
     },
-    { id: 'stop', label: 'Stop', cells: [stop], note: null },
+    { id: 'stop', label: 'Stop', cells: [stop], note: movedNote(data) },
     { id: 'target', label: 'Target', cells: [cell(data, 'targetPrice', 'targetPrice', 'Target', data.targetPrice === null ? null : price(data.targetPrice))], note: null }
   ]
+}
+
+/** "moved to 6899.50": where the stop he moved ended, as the file tells it; null when he did not move it. */
+function movedNote(data: EntryData): string | null {
+  const moved = data.imported?.stopMoved
+  if (!moved) return null
+  return moved.last == null ? 'moved' : `moved to ${price(moved.last)}`
 }
 
 /** True when the page should draw the rows of numbers at once: a trade with facts, a run, anything from a file. */
@@ -263,7 +276,7 @@ export interface MarkStats {
   losses: number
   /** What they made; null when none of them has a money result. */
   netCents: number | null
-  beforeFees: boolean
+  beforeFees: boolean | 'some'
   summary: Summary
 }
 
@@ -280,11 +293,11 @@ export function markStats(mark: Pick<TextMark, 'kind' | 'id'>, entries: readonly
   return {
     name: nameOf(ctx.config[list], mark.id!),
     filter,
-    trades: takenOf(summary),
+    trades: summary.trades,
     wins: summary.wins,
     losses: summary.losses,
     netCents: summary.netEntries > 0 ? summary.net : null,
-    beforeFees: summary.beforeFees,
+    beforeFees: beforeFeesOf(summary),
     summary
   }
 }

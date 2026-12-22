@@ -85,14 +85,15 @@ describe('a stop or a target he placed by hand', () => {
 
   it('a stop taken back and placed again: the first one is the trade’s stop, and that he moved it is kept', () => {
     const day = file([market('long', 1, '15:00:00', 6900), resting('stop', 'short', 1, 6894, '15:00:05', '15:03:00', false), resting('stop', 'short', 1, 6898, '15:03:02', '15:09:00', true)])
-    expect(buildTrades([day])[0]).toMatchObject({ stop: 68_940_000, exitBy: 'stop', grossCents: -1000, stopMoved: { first: 68_940_000 } })
+    expect(buildTrades([day])[0]).toMatchObject({ stop: 68_940_000, exitBy: 'stop', grossCents: -1000, stopMoved: { first: 68_940_000, levels: [68_940_000, 68_980_000] } })
     expect(day.warnings).toEqual([])
   })
 
-  it('a stop the platform changed: moved, and the file no longer tells what it was first', () => {
+  it('a stop the platform changed: moved, the file no longer tells what it was first, and where it ended is not the stop he took', () => {
     const day = file([market('long', 1, '15:00:00', 6900), resting('stop', 'short', 1, 6898, '15:00:05', '15:09:00', true, { changed: '15:05:00' })])
-    expect(buildTrades([day])[0]).toMatchObject({ stop: 68_980_000, stopMoved: { first: null } })
+    expect(buildTrades([day])[0]).toMatchObject({ stop: null, stopMoved: { first: null, levels: [68_980_000] } })
     const still = file([market('long', 1, '15:00:00', 6900), resting('stop', 'short', 1, 6898, '15:00:05', '15:09:00', true)])
+    expect(buildTrades([still])[0]).toMatchObject({ stop: 68_980_000 })
     expect(buildTrades([still])[0]!.stopMoved).toBeUndefined()
   })
 

@@ -14,7 +14,7 @@ import type { ImportMark, JournalConfig } from '@shared/trades/types'
 import { dimensionName } from '../../../src/renderer/src/trades/format'
 import { FILTER_ORDER } from '../../../src/renderer/src/trades/log/filters'
 import { contextFor, entry, filed, journal, money, TODAY } from './fixtures'
-import { blankData, leg } from './harness'
+import { PLAIN, blankData, leg } from './harness'
 
 const NOW = Date.UTC(2026, 11, 1, 22, 0)
 const T_IN = Date.UTC(2026, 11, 1, 14, 38, 7)
@@ -192,29 +192,29 @@ describe('a net from a file', () => {
   const data = (legs: ReturnType<typeof leg>[]) => blankData({ instrument: 'MES', direction: 'long', entryPrice: 738000, exitPrice: 740800, contracts: 1, legs, imported: mark() })
 
   it('is before fees when the file gave no fees', () => {
-    expect(legNet(leg('l', 'acct-eval-1', { netCents: 14000, netFrom: 'file' }), data([]))).toEqual({ cents: 14000, beforeFees: true, basis: 'typed' })
+    expect(legNet(leg('l', 'acct-eval-1', { netCents: 14000, netFrom: 'file' }), data([]), PLAIN.config.profile)).toEqual({ cents: 14000, fees: null, beforeFees: true, basis: 'typed' })
   })
 
   it('is the net when the file gave fees (already taken off)', () => {
-    expect(legNet(leg('l', 'acct-eval-1', { netCents: 13876, netFrom: 'file', feesCents: 124 }), data([]))).toEqual({ cents: 13876, beforeFees: false, basis: 'typed' })
-    expect(legNet(leg('l', 'acct-eval-1', { netCents: 14000, netFrom: 'file', feesCents: 0 }), data([]))).toEqual({ cents: 14000, beforeFees: false, basis: 'typed' })
+    expect(legNet(leg('l', 'acct-eval-1', { netCents: 13876, netFrom: 'file', feesCents: 124 }), data([]), PLAIN.config.profile)).toEqual({ cents: 13876, fees: 124, beforeFees: false, basis: 'typed' })
+    expect(legNet(leg('l', 'acct-eval-1', { netCents: 14000, netFrom: 'file', feesCents: 0 }), data([]), PLAIN.config.profile)).toEqual({ cents: 14000, fees: 0, beforeFees: false, basis: 'typed' })
   })
 
   it('leaves every other leg as before: typed and split nets are never "before fees"', () => {
-    expect(legNet(leg('l', 'acct-eval-1', { netCents: 14000, netFrom: 'typed' }), data([]))).toEqual({ cents: 14000, beforeFees: false, basis: 'typed' })
-    expect(legNet(leg('l', 'acct-eval-1', { netCents: 14000, netFrom: 'split' }), data([]))).toEqual({ cents: 14000, beforeFees: false, basis: 'typed' })
-    expect(legNet(leg('l', 'acct-eval-1', { netCents: 14000, netFrom: null }), data([]))).toEqual({ cents: 14000, beforeFees: false, basis: 'typed' })
+    expect(legNet(leg('l', 'acct-eval-1', { netCents: 14000, netFrom: 'typed' }), data([]), PLAIN.config.profile)).toEqual({ cents: 14000, fees: null, beforeFees: false, basis: 'typed' })
+    expect(legNet(leg('l', 'acct-eval-1', { netCents: 14000, netFrom: 'split' }), data([]), PLAIN.config.profile)).toEqual({ cents: 14000, fees: null, beforeFees: false, basis: 'typed' })
+    expect(legNet(leg('l', 'acct-eval-1', { netCents: 14000, netFrom: null }), data([]), PLAIN.config.profile)).toEqual({ cents: 14000, fees: null, beforeFees: false, basis: 'typed' })
     // Worked out from the prices: 28 points × $5.
-    expect(legNet(leg('l', 'acct-eval-1'), data([]))).toEqual({ cents: 14000, beforeFees: true, basis: 'worked-out' })
-    expect(legNet(leg('l', 'acct-eval-1', { feesCents: 124 }), data([]))).toEqual({ cents: 13876, beforeFees: false, basis: 'worked-out' })
+    expect(legNet(leg('l', 'acct-eval-1'), data([]), PLAIN.config.profile)).toEqual({ cents: 14000, fees: null, beforeFees: true, basis: 'worked-out' })
+    expect(legNet(leg('l', 'acct-eval-1', { feesCents: 124 }), data([]), PLAIN.config.profile)).toEqual({ cents: 13876, fees: 124, beforeFees: false, basis: 'worked-out' })
     // A leg that was not taken has no result, whatever is on it.
-    expect(legNet(leg('l', 'acct-eval-1', { netCents: 14000, netFrom: 'file', status: 'copier-missed' }), data([]))).toBeNull()
+    expect(legNet(leg('l', 'acct-eval-1', { netCents: 14000, netFrom: 'file', status: 'copier-missed' }), data([]), PLAIN.config.profile)).toBeNull()
   })
 
   it('makes the entry’s money "before fees" as soon as one part is', () => {
     const legs = [leg('a', 'acct-eval-1', { netCents: 13876, netFrom: 'file', feesCents: 124 }), leg('b', 'acct-eval-2', { netCents: 14000, netFrom: 'file' })]
-    expect(entryNet(data(legs), { type: 'all' }, config)).toEqual({ cents: 27876, known: true, partial: false, beforeFees: true, accountResults: 2 })
-    expect(entryNet(data([legs[0]!]), { type: 'all' }, config).beforeFees).toBe(false)
+    expect(entryNet(data(legs), { config })).toEqual({ cents: 27876, known: true, partial: false, beforeFees: true, afterFees: true, accountResults: 2 })
+    expect(entryNet(data([legs[0]!]), { config }).beforeFees).toBe(false)
   })
 
   it('reads "from file" in the journal’s own CSV', () => {

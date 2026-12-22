@@ -16,9 +16,9 @@ const review = (patch: Partial<EntryData['review']> = {}): EntryData['review'] =
 
 describe('the doors', () => {
   it('walk oldest first whatever order the rows come in, and split by looked at and starred', () => {
-    const a = entry('a', { day: '2026-11-20', review: review({ lookedAt: 1 }) })
-    const b = entry('b', { day: '2026-11-18', review: review({ model: true }) })
-    const c = entry('c', { day: '2026-11-25', review: review({ lookedAt: 2, model: true }) })
+    const a = entry('a', { day: '2026-11-20', rawText: 'long off the low', review: review({ lookedAt: 1 }) })
+    const b = entry('b', { day: '2026-11-18', shots: [shot('s', 'entry')], review: review({ model: true }) })
+    const c = entry('c', { day: '2026-11-25', rawText: 'short', review: review({ lookedAt: 2, model: true }) })
     const doors = doorsOf([c, a, b], NY)
     expect(doors.replay).toEqual(['b', 'a', 'c'])
     expect(doors.unseen).toEqual(['b'])
@@ -26,7 +26,18 @@ describe('the doors', () => {
   })
 
   it('are empty over no rows', () => {
-    expect(doorsOf([], NY)).toEqual({ replay: [], unseen: [], model: [] })
+    expect(doorsOf([], NY)).toEqual({ replay: [], unseen: [], model: [], bare: 0 })
+  })
+
+  it('leave out a trade with nothing but its numbers, and count it; one he marked as an example stays', () => {
+    const told = entry('told', { day: '2026-11-16', rawText: 'swept the low, then long' })
+    const pictured = entry('pictured', { day: '2026-11-17', shots: [shot('p', 'entry')] })
+    const bare = entry('bare', { day: '2026-11-18', rawText: '  ' })
+    const drawn = entry('drawn', { day: '2026-11-19' })
+    const example = entry('example', { day: '2026-11-20', review: review({ model: true }) })
+    const rows = [told, pictured, bare, drawn, example]
+    expect(doorsOf(rows, NY, (item) => item.id === 'drawn')).toEqual({ replay: ['told', 'pictured', 'drawn'], unseen: ['told', 'pictured', 'drawn'], model: ['example'], bare: 2 })
+    expect(doorsOf(rows, NY)).toMatchObject({ replay: ['told', 'pictured'], bare: 3 })
   })
 })
 

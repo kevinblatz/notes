@@ -16,14 +16,13 @@ const live = (entry: Entry): boolean => entry.deletedAt === null && !entry.data.
 /** The live trades of one day, in the order the journal shows them (by their moment, then as logged). Ids are the entries' ids. */
 export function dayTradesFor(entries: readonly Entry[], day: DayKey, config: JournalConfig): DayTrade[] {
   const zone = config.profile.timeZone
-  const band = config.profile.breakevenBandR100
   return entries
     .filter((entry) => live(entry) && entry.data.day === day && entry.data.kind === 'trade')
     .map((entry) => ({ entry, moments: momentsOf(entry.data, zone) }))
     .sort((a, b) => (a.moments?.tIn ?? Number.POSITIVE_INFINITY) - (b.moments?.tIn ?? Number.POSITIVE_INFINITY) || a.entry.data.loggedAt - b.entry.data.loggedAt)
     .map(({ entry, moments }) => {
       const data = entry.data
-      const outcome = data.missed ? null : outcomeOf(data, band)
+      const outcome = data.missed ? null : outcomeOf(data, { config })
       return {
         id: entry.id,
         tIn: moments?.tIn ?? null,

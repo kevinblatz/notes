@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { autoAnswers, entryInScope, entryNet, inScope, legAccounts, legNet, legSize, markOf, outcomeOf, planOf, plannedRR, pointsOf, realizedR, splitTotal, stopDistanceOf } from '@shared/trades/math'
 import type { Account, EntryRule, ImportMark, JournalConfig, Scope } from '@shared/trades/types'
-import { blankData, leg } from './harness'
+import { PLAIN, banded, blankData, leg } from './harness'
 
 /**
  * The mark a platform's file leaves on a trade it brought. Only a broker or copier import makes a
@@ -63,81 +63,81 @@ describe('points and R', () => {
   })
 
   it('takes R as typed, else points over the stop', () => {
-    expect(realizedR(longTrade)).toBe(200)
-    expect(realizedR({ ...longTrade, r: 180 })).toBe(180)
-    expect(realizedR({ ...longTrade, exitPrice: 609625 })).toBe(-100)
-    expect(realizedR(blankData({ resultPoints: 2200, stopDistance: 1000 }))).toBe(220)
+    expect(realizedR(longTrade, PLAIN)).toBe(200)
+    expect(realizedR({ ...longTrade, r: 180 }, PLAIN)).toBe(180)
+    expect(realizedR({ ...longTrade, exitPrice: 609625 }, PLAIN)).toBe(-100)
+    expect(realizedR(blankData({ resultPoints: 2200, stopDistance: 1000 }), PLAIN)).toBe(220)
     // A third of a point over a three-point stop rounds to the nearest hundredth of R.
-    expect(realizedR(blankData({ resultPoints: 100, stopDistance: 300 }))).toBe(33)
-    expect(realizedR(blankData({ resultPoints: -200, stopDistance: 300 }))).toBe(-67)
+    expect(realizedR(blankData({ resultPoints: 100, stopDistance: 300 }), PLAIN)).toBe(33)
+    expect(realizedR(blankData({ resultPoints: -200, stopDistance: 300 }), PLAIN)).toBe(-67)
   })
 
   it('lets an R read from his words yield to the R his In, Out and stop work out, and keeps one he set by hand', () => {
     const said = { ...longTrade, r: 200, origins: { r: { from: 'words' as const, key: 'r:200' } } }
     // "+2r" read from his words; the file's Out says otherwise: the numbers tell.
-    expect(realizedR({ ...said, exitPrice: 609625 })).toBe(-100)
-    expect(realizedR({ ...said, exitPrice: 611625 })).toBe(150)
+    expect(realizedR({ ...said, exitPrice: 609625 }, PLAIN)).toBe(-100)
+    expect(realizedR({ ...said, exitPrice: 611625 }, PLAIN)).toBe(150)
     // Nothing else tells the R: his words do.
-    expect(realizedR({ ...said, stopPrice: null })).toBe(200)
-    expect(realizedR({ ...said, exitPrice: null })).toBe(200)
+    expect(realizedR({ ...said, stopPrice: null }, PLAIN)).toBe(200)
+    expect(realizedR({ ...said, exitPrice: null }, PLAIN)).toBe(200)
     // Set by hand: it stands over the numbers.
-    expect(realizedR({ ...longTrade, r: 180, origins: {} })).toBe(180)
-    expect(outcomeOf({ ...said, exitPrice: 609625 })).toBe('loss')
+    expect(realizedR({ ...longTrade, r: 180, origins: {} }, PLAIN)).toBe(180)
+    expect(outcomeOf({ ...said, exitPrice: 609625 }, PLAIN)).toBe('loss')
   })
 
   it('never lets an R read from his words stand against the trade’s own numbers, even with no stop to work one out', () => {
     const said = { ...longTrade, r: 200, origins: { r: { from: 'words' as const, key: 'r:200' } } }
     // "+2r", no stop, and an Out under the In: no R, and the points tell how it went.
     const lost = { ...said, stopPrice: null, exitPrice: longTrade.entryPrice! - 550 }
-    expect(realizedR(lost)).toBeNull()
-    expect(outcomeOf(lost, 10)).toBe('loss')
-    expect(markOf(lost, 10)).toBe('down')
+    expect(realizedR(lost, PLAIN)).toBeNull()
+    expect(outcomeOf(lost, PLAIN)).toBe('loss')
+    expect(markOf(lost, PLAIN)).toBe('down')
     // No prices, money the other way ("+2r", the file's −$27.50 on the leg): no R, a loss.
     const money = blankData({ r: 200, origins: { r: { from: 'words', key: 'r:200' } }, legs: [leg('leg-00001', 'acct-eval-1', { netCents: -2750, netFrom: 'file' })] })
-    expect([realizedR(money), outcomeOf(money, 10)]).toEqual([null, 'loss'])
+    expect([realizedR(money, PLAIN), outcomeOf(money, PLAIN)]).toEqual([null, 'loss'])
     // The same way as the numbers, it stands: "+2r" on a trade 5.5 points up, "-1r" on one down.
-    expect(realizedR({ ...said, stopPrice: null, exitPrice: longTrade.entryPrice! + 550 })).toBe(200)
-    expect(realizedR({ ...lost, r: -100, origins: { r: { from: 'words' as const, key: 'r:-100' } } })).toBe(-100)
+    expect(realizedR({ ...said, stopPrice: null, exitPrice: longTrade.entryPrice! + 550 }, PLAIN)).toBe(200)
+    expect(realizedR({ ...lost, r: -100, origins: { r: { from: 'words' as const, key: 'r:-100' } } }, PLAIN)).toBe(-100)
     // Nothing tells how it went but his words: they stand.
-    expect(realizedR({ ...said, stopPrice: null, exitPrice: null })).toBe(200)
+    expect(realizedR({ ...said, stopPrice: null, exitPrice: null }, PLAIN)).toBe(200)
     // Set by hand it stands, as before (a value he chose, not a reading).
-    expect(realizedR({ ...lost, origins: {} })).toBe(200)
+    expect(realizedR({ ...lost, origins: {} }, PLAIN)).toBe(200)
   })
 
   it('has no R without a stop, without an Out, or for a run that did not state one', () => {
-    expect(realizedR({ ...longTrade, stopPrice: null })).toBeNull()
-    expect(realizedR({ ...longTrade, exitPrice: null })).toBeNull()
-    expect(realizedR(blankData())).toBeNull()
-    expect(realizedR(blankData({ kind: 'run', resultPoints: 2200, stopDistance: 1000 }))).toBeNull()
-    expect(realizedR(blankData({ kind: 'run', r: 250 }))).toBe(250)
+    expect(realizedR({ ...longTrade, stopPrice: null }, PLAIN)).toBeNull()
+    expect(realizedR({ ...longTrade, exitPrice: null }, PLAIN)).toBeNull()
+    expect(realizedR(blankData(), PLAIN)).toBeNull()
+    expect(realizedR(blankData({ kind: 'run', resultPoints: 2200, stopDistance: 1000 }), PLAIN)).toBeNull()
+    expect(realizedR(blankData({ kind: 'run', r: 250 }), PLAIN)).toBe(250)
   })
 })
 
 describe('outcome and mark', () => {
   it('keeps a typed outcome over everything', () => {
-    expect(outcomeOf({ ...longTrade, outcome: 'loss' }, 10)).toBe('loss')
+    expect(outcomeOf({ ...longTrade, outcome: 'loss' }, PLAIN)).toBe('loss')
   })
 
   it('an outcome read from his words never goes against the trade\'s own numbers', () => {
     const words = { from: 'words', key: 'outcome:win' } as const
     // "the short worked", with typed money that says it lost: the money wins.
     const lost = blankData({ outcome: 'win', origins: { outcome: words }, legs: [leg('leg-00001', 'acct-eval-1', { netCents: -40000, netFrom: 'typed' })], imported: FILE })
-    expect(outcomeOf(lost, 10)).toBe('loss')
-    expect(markOf(lost, 10)).toBe('down')
+    expect(outcomeOf(lost, PLAIN)).toBe('loss')
+    expect(markOf(lost, PLAIN)).toBe('down')
     // Points against the word.
-    expect(outcomeOf(blankData({ outcome: 'loss', origins: { outcome: words }, direction: 'long', entryPrice: 610000, exitPrice: 610400 }), 10)).toBe('win')
+    expect(outcomeOf(blankData({ outcome: 'loss', origins: { outcome: words }, direction: 'long', entryPrice: 610000, exitPrice: 610400 }), PLAIN)).toBe('win')
     // Nothing else known: the word is all there is.
-    expect(outcomeOf(blankData({ outcome: 'loss', origins: { outcome: words } }), 10)).toBe('loss')
+    expect(outcomeOf(blankData({ outcome: 'loss', origins: { outcome: words } }), PLAIN)).toBe('loss')
     // Breakeven said stays for a scratch with no R, and inside the band; R far outside the band wins.
-    expect(outcomeOf(blankData({ outcome: 'breakeven', origins: { outcome: words }, direction: 'long', entryPrice: 610000, exitPrice: 610025 }), 10)).toBe('breakeven')
-    expect(outcomeOf(blankData({ outcome: 'breakeven', origins: { outcome: words }, r: 5 }), 10)).toBe('breakeven')
-    expect(outcomeOf(blankData({ outcome: 'breakeven', origins: { outcome: words }, r: -100 }), 10)).toBe('loss')
+    expect(outcomeOf(blankData({ outcome: 'breakeven', origins: { outcome: words }, direction: 'long', entryPrice: 610000, exitPrice: 610025 }), PLAIN)).toBe('breakeven')
+    expect(outcomeOf(blankData({ outcome: 'breakeven', origins: { outcome: words }, r: 5 }), PLAIN)).toBe('breakeven')
+    expect(outcomeOf(blankData({ outcome: 'breakeven', origins: { outcome: words }, r: -100 }), PLAIN)).toBe('loss')
     // Set by hand (no origin): his choice stands even against the numbers.
-    expect(outcomeOf(blankData({ outcome: 'win', legs: [leg('leg-00001', 'acct-eval-1', { netCents: -40000, netFrom: 'typed' })] }), 10)).toBe('win')
+    expect(outcomeOf(blankData({ outcome: 'win', legs: [leg('leg-00001', 'acct-eval-1', { netCents: -40000, netFrom: 'typed' })] }), PLAIN)).toBe('win')
   })
 
   it('reads R through the breakeven band, edges included', () => {
-    const at = (r: number, band = 10): string | null => outcomeOf(blankData({ r }), band)
+    const at = (r: number, band = 10): string | null => outcomeOf(blankData({ r }), banded(band))
     expect(at(11)).toBe('win')
     expect(at(10)).toBe('breakeven')
     expect(at(0)).toBe('breakeven')
@@ -151,44 +151,44 @@ describe('outcome and mark', () => {
     expect(at(0, 0)).toBe('breakeven')
     expect(at(-1, 0)).toBe('loss')
     // From prices: stopped one tick better than a full stop is still a loss; out one tick from the In is inside a 0.10R band on a wide stop.
-    expect(outcomeOf(blankData({ direction: 'long', entryPrice: 610000, stopPrice: 607500, exitPrice: 610025 }), 10)).toBe('breakeven')
-    expect(outcomeOf(blankData({ direction: 'long', entryPrice: 610000, stopPrice: 609000, exitPrice: 610125 }), 10)).toBe('win')
+    expect(outcomeOf(blankData({ direction: 'long', entryPrice: 610000, stopPrice: 607500, exitPrice: 610025 }), PLAIN)).toBe('breakeven')
+    expect(outcomeOf(blankData({ direction: 'long', entryPrice: 610000, stopPrice: 609000, exitPrice: 610125 }), PLAIN)).toBe('win')
   })
 
   it('falls back to the sign of points, then of money', () => {
     // No stop: no R, so the points decide.
-    expect(outcomeOf({ ...longTrade, stopPrice: null }, 10)).toBe('win')
-    expect(outcomeOf(blankData({ resultPoints: -400 }), 10)).toBe('loss')
-    expect(outcomeOf(blankData({ resultPoints: 0 }), 10)).toBe('breakeven')
+    expect(outcomeOf({ ...longTrade, stopPrice: null }, PLAIN)).toBe('win')
+    expect(outcomeOf(blankData({ resultPoints: -400 }), PLAIN)).toBe('loss')
+    expect(outcomeOf(blankData({ resultPoints: 0 }), PLAIN)).toBe('breakeven')
     // No Out and no points: the money on the legs.
-    expect(outcomeOf(blankData({ legs: [leg('leg-00001', 'acct-eval-1', { netCents: 45000, netFrom: 'typed' })] }), 10)).toBe('win')
-    expect(outcomeOf(blankData({ legs: [leg('leg-00001', 'acct-eval-1', { netCents: 20000 }), leg('leg-00002', 'acct-eval-2', { netCents: -50000 })] }), 10)).toBe('loss')
-    expect(outcomeOf(blankData({ legs: [leg('leg-00001', 'acct-eval-1', { netCents: 0 })] }), 10)).toBe('breakeven')
+    expect(outcomeOf(blankData({ legs: [leg('leg-00001', 'acct-eval-1', { netCents: 45000, netFrom: 'typed' })] }), PLAIN)).toBe('win')
+    expect(outcomeOf(blankData({ legs: [leg('leg-00001', 'acct-eval-1', { netCents: 20000 }), leg('leg-00002', 'acct-eval-2', { netCents: -50000 })] }), PLAIN)).toBe('loss')
+    expect(outcomeOf(blankData({ legs: [leg('leg-00001', 'acct-eval-1', { netCents: 0 })] }), PLAIN)).toBe('breakeven')
     // Money on a leg that was skipped is no result.
-    expect(outcomeOf(blankData({ legs: [leg('leg-00001', 'acct-eval-1', { netCents: 45000, status: 'skipped' })] }), 10)).toBeNull()
-    expect(outcomeOf(blankData({ direction: 'long', entryPrice: 610000, stopPrice: 609000 }), 10)).toBeNull()
-    expect(outcomeOf(blankData(), 10)).toBeNull()
+    expect(outcomeOf(blankData({ legs: [leg('leg-00001', 'acct-eval-1', { netCents: 45000, status: 'skipped' })] }), PLAIN)).toBeNull()
+    expect(outcomeOf(blankData({ direction: 'long', entryPrice: 610000, stopPrice: 609000 }), PLAIN)).toBeNull()
+    expect(outcomeOf(blankData(), PLAIN)).toBeNull()
   })
 
   it('gives a run no single outcome, and marks it by its money, else its typed R', () => {
     const run = blankData({ kind: 'run', outcome: 'win', r: -100, legs: [leg('leg-00001', null, { unnamed: { count: 3, kind: 'evaluation', firm: null }, netCents: 140000, netFrom: 'typed' })], imported: FILE })
-    expect(outcomeOf(run, 10)).toBeNull()
-    expect(markOf(run)).toBe('up')
-    expect(markOf({ ...run, legs: [] })).toBe('down')
-    expect(markOf({ ...run, legs: [], r: 0 })).toBe('flat')
-    expect(markOf({ ...run, legs: [], r: null })).toBe('none')
-    expect(markOf({ ...run, legs: [leg('leg-00001', 'acct-eval-1', { netCents: -30000 })] })).toBe('down')
+    expect(outcomeOf(run, PLAIN)).toBeNull()
+    expect(markOf(run, PLAIN)).toBe('up')
+    expect(markOf({ ...run, legs: [] }, PLAIN)).toBe('down')
+    expect(markOf({ ...run, legs: [], r: 0 }, PLAIN)).toBe('flat')
+    expect(markOf({ ...run, legs: [], r: null }, PLAIN)).toBe('none')
+    expect(markOf({ ...run, legs: [leg('leg-00001', 'acct-eval-1', { netCents: -30000 })] }, PLAIN)).toBe('down')
   })
 
   it('marks a trade by its outcome and takes an entry or its data', () => {
-    expect(markOf(longTrade)).toBe('up')
-    expect(markOf({ ...longTrade, exitPrice: 609625 })).toBe('down')
-    expect(markOf(blankData({ r: 5, imported: FILE }))).toBe('flat')
-    expect(markOf(blankData({ r: 5, imported: FILE }), 0)).toBe('up')
-    expect(markOf(blankData({ imported: FILE }))).toBe('none')
-    expect(markOf({ id: 'entry-0001', revision: 1, createdAt: 0, updatedAt: 0, deletedAt: null, data: longTrade })).toBe('up')
+    expect(markOf(longTrade, PLAIN)).toBe('up')
+    expect(markOf({ ...longTrade, exitPrice: 609625 }, PLAIN)).toBe('down')
+    expect(markOf(blankData({ r: 5, imported: FILE }), PLAIN)).toBe('flat')
+    expect(markOf(blankData({ r: 5, imported: FILE }), banded(0))).toBe('up')
+    expect(markOf(blankData({ imported: FILE }), PLAIN)).toBe('none')
+    expect(markOf({ id: 'entry-0001', revision: 1, createdAt: 0, updatedAt: 0, deletedAt: null, data: longTrade }, PLAIN)).toBe('up')
     // Watched, not taken: no result of his own.
-    expect(markOf({ ...longTrade, missed: true })).toBe('none')
+    expect(markOf({ ...longTrade, missed: true }, PLAIN)).toBe('none')
   })
 })
 
@@ -204,50 +204,50 @@ describe('legs and money', () => {
   })
 
   it('takes the net on the leg when there is one', () => {
-    expect(legNet(leg('leg-00001', 'acct-eval-1', { netCents: -30000, netFrom: 'typed' }), longTrade)).toEqual({ cents: -30000, beforeFees: false, basis: 'typed' })
+    expect(legNet(leg('leg-00001', 'acct-eval-1', { netCents: -30000, netFrom: 'typed' }), longTrade, PLAIN.config.profile)).toEqual({ cents: -30000, fees: null, beforeFees: false, basis: 'typed' })
     // Shared out of a total counts the same.
-    expect(legNet(leg('leg-00001', 'acct-eval-1', { netCents: 46667, netFrom: 'split' }), blankData({ kind: 'run' }))).toEqual({ cents: 46667, beforeFees: false, basis: 'typed' })
+    expect(legNet(leg('leg-00001', 'acct-eval-1', { netCents: 46667, netFrom: 'split' }), blankData({ kind: 'run' }), PLAIN.config.profile)).toEqual({ cents: 46667, fees: null, beforeFees: false, basis: 'typed' })
   })
 
   it('works a trade’s net out from points, point value, contracts and accounts', () => {
     // 16 points × $5 × 2 contracts = $160, before fees.
-    expect(legNet(leg('leg-00001', 'acct-eval-1'), longTrade)).toEqual({ cents: 16000, beforeFees: true, basis: 'worked-out' })
+    expect(legNet(leg('leg-00001', 'acct-eval-1'), longTrade, PLAIN.config.profile)).toEqual({ cents: 16000, fees: null, beforeFees: true, basis: 'worked-out' })
     // 3 accounts: $480; with $7.44 fees known: $472.56.
-    expect(legNet(unnamed3, longTrade)).toEqual({ cents: 48000, beforeFees: true, basis: 'worked-out' })
-    expect(legNet({ ...unnamed3, feesCents: 744 }, longTrade)).toEqual({ cents: 47256, beforeFees: false, basis: 'worked-out' })
+    expect(legNet(unnamed3, longTrade, PLAIN.config.profile)).toEqual({ cents: 48000, fees: null, beforeFees: true, basis: 'worked-out' })
+    expect(legNet({ ...unnamed3, feesCents: 744 }, longTrade, PLAIN.config.profile)).toEqual({ cents: 47256, fees: 744, beforeFees: false, basis: 'worked-out' })
     // The leg's own size and contract win over the entry's: 16 points × $50 × 1.
-    expect(legNet(leg('leg-00001', 'acct-pa-1', { contracts: 1, instrument: 'ES' }), longTrade)).toEqual({ cents: 80000, beforeFees: true, basis: 'worked-out' })
+    expect(legNet(leg('leg-00001', 'acct-pa-1', { contracts: 1, instrument: 'ES' }), longTrade, PLAIN.config.profile)).toEqual({ cents: 80000, fees: null, beforeFees: true, basis: 'worked-out' })
     // A quarter point on MNQ: $0.50 a contract.
-    expect(legNet(leg('leg-00001', 'acct-eval-1'), blankData({ instrument: 'MNQ', contracts: 3, resultPoints: -25 }))).toEqual({ cents: -150, beforeFees: true, basis: 'worked-out' })
+    expect(legNet(leg('leg-00001', 'acct-eval-1'), blankData({ instrument: 'MNQ', contracts: 3, resultPoints: -25 }), PLAIN.config.profile)).toEqual({ cents: -150, fees: null, beforeFees: true, basis: 'worked-out' })
   })
 
   it('leaves the net unknown when a part is missing, never zero', () => {
     const one = leg('leg-00001', 'acct-eval-1')
-    expect(legNet(one, { ...longTrade, exitPrice: null })).toBeNull()
-    expect(legNet(one, { ...longTrade, contracts: null })).toBeNull()
-    expect(legNet(one, { ...longTrade, instrument: null })).toBeNull()
-    expect(legNet(one, { ...longTrade, kind: 'run' })).toBeNull()
-    expect(legNet(leg('leg-00001', null, { unnamed: { count: 0, kind: null, firm: null } }), longTrade)).toBeNull()
+    expect(legNet(one, { ...longTrade, exitPrice: null }, PLAIN.config.profile)).toBeNull()
+    expect(legNet(one, { ...longTrade, contracts: null }, PLAIN.config.profile)).toBeNull()
+    expect(legNet(one, { ...longTrade, instrument: null }, PLAIN.config.profile)).toBeNull()
+    expect(legNet(one, { ...longTrade, kind: 'run' }, PLAIN.config.profile)).toBeNull()
+    expect(legNet(leg('leg-00001', null, { unnamed: { count: 0, kind: null, firm: null } }), longTrade, PLAIN.config.profile)).toBeNull()
   })
 
   it('counts nothing for a leg that was skipped or that the copier missed', () => {
-    expect(legNet(leg('leg-00001', 'acct-eval-1', { status: 'skipped' }), longTrade)).toBeNull()
-    expect(legNet(leg('leg-00001', 'acct-eval-1', { status: 'copier-missed', netCents: 16000 }), longTrade)).toBeNull()
+    expect(legNet(leg('leg-00001', 'acct-eval-1', { status: 'skipped' }), longTrade, PLAIN.config.profile)).toBeNull()
+    expect(legNet(leg('leg-00001', 'acct-eval-1', { status: 'copier-missed', netCents: 16000 }), longTrade, PLAIN.config.profile)).toBeNull()
     const data = { ...longTrade, legs: [leg('leg-00001', 'acct-eval-1'), leg('leg-00002', 'acct-eval-2', { status: 'skipped' }), leg('leg-00003', 'acct-pa-1', { status: 'copier-missed', netCents: 99900 })] }
     // One account result, and the two that were not taken do not make it "partial".
-    expect(entryNet(data, { type: 'all' }, configWith())).toEqual({ cents: 16000, known: true, partial: false, beforeFees: true, accountResults: 1 })
+    expect(entryNet(data, { config: configWith() })).toEqual({ cents: 16000, known: true, partial: false, beforeFees: true, afterFees: false, accountResults: 1 })
   })
 
   it('adds an entry’s legs and says what it could not add', () => {
     const config = configWith()
     const data = { ...longTrade, legs: [leg('leg-00001', 'acct-eval-1', { netCents: 15000, netFrom: 'typed' as const }), leg('leg-00002', 'acct-eval-2', { feesCents: 300 }), unnamed3] }
-    expect(entryNet(data, { type: 'all' }, config)).toEqual({ cents: 15000 + 15700 + 48000, known: true, partial: false, beforeFees: true, accountResults: 5 })
+    expect(entryNet(data, { config })).toEqual({ cents: 15000 + 15700 + 48000, known: true, partial: false, beforeFees: true, afterFees: true, accountResults: 5 })
     // No Out: only the typed leg is known.
-    expect(entryNet({ ...data, exitPrice: null }, { type: 'all' }, config)).toEqual({ cents: 15000, known: true, partial: true, beforeFees: false, accountResults: 1 })
-    expect(entryNet({ ...longTrade, exitPrice: null, legs: [leg('leg-00001', 'acct-eval-1')] }, { type: 'all' }, config)).toEqual({ cents: 0, known: false, partial: false, beforeFees: false, accountResults: 0 })
-    expect(entryNet(longTrade, { type: 'all' }, config)).toEqual({ cents: 0, known: false, partial: false, beforeFees: false, accountResults: 0 })
+    expect(entryNet({ ...data, exitPrice: null }, { config })).toEqual({ cents: 15000, known: true, partial: true, beforeFees: false, afterFees: true, accountResults: 1 })
+    expect(entryNet({ ...longTrade, exitPrice: null, legs: [leg('leg-00001', 'acct-eval-1')] }, { config })).toEqual({ cents: 0, known: false, partial: false, beforeFees: false, afterFees: false, accountResults: 0 })
+    expect(entryNet(longTrade, { config })).toEqual({ cents: 0, known: false, partial: false, beforeFees: false, afterFees: false, accountResults: 0 })
     // Watched, not taken: no money whatever is on it.
-    expect(entryNet({ ...data, missed: true }, { type: 'all' }, config).known).toBe(false)
+    expect(entryNet({ ...data, missed: true }, { config }).known).toBe(false)
   })
 
   it('puts a named leg in scope when its account is, for each kind of scope', () => {
@@ -287,10 +287,10 @@ describe('legs and money', () => {
   it('adds only the legs in scope, and leaves an entry with none of them out', () => {
     const config = configWith()
     const data = { ...longTrade, legs: [leg('leg-00001', 'acct-eval-1'), leg('leg-00002', 'acct-pa-1', { netCents: 20000, netFrom: 'typed' as const }), unnamed3, leg('leg-00004', 'acct-ts-1', { status: 'skipped' as const })] }
-    expect(entryNet(data, { type: 'kind', kind: 'funded' }, config)).toEqual({ cents: 20000, known: true, partial: false, beforeFees: false, accountResults: 1 })
-    expect(entryNet(data, { type: 'kind', kind: 'evaluation' }, config)).toEqual({ cents: 16000 + 48000, known: true, partial: false, beforeFees: true, accountResults: 4 })
-    expect(entryNet(data, { type: 'group', groupId: 'group-copy' }, config).cents).toBe(36000)
-    expect(entryNet(data, { type: 'accounts', accountIds: ['acct-own'] }, config).known).toBe(false)
+    expect(entryNet(data, { config, scope: { type: 'kind', kind: 'funded' } })).toEqual({ cents: 20000, known: true, partial: false, beforeFees: false, afterFees: true, accountResults: 1 })
+    expect(entryNet(data, { config, scope: { type: 'kind', kind: 'evaluation' } })).toEqual({ cents: 16000 + 48000, known: true, partial: false, beforeFees: true, afterFees: false, accountResults: 4 })
+    expect(entryNet(data, { config, scope: { type: 'group', groupId: 'group-copy' } }).cents).toBe(36000)
+    expect(entryNet(data, { config, scope: { type: 'accounts', accountIds: ['acct-own'] } }).known).toBe(false)
     expect(entryInScope(data, { type: 'kind', kind: 'funded' }, config)).toBe(true)
     expect(entryInScope(data, { type: 'accounts', accountIds: ['acct-own'] }, config)).toBe(false)
     // The Topstep leg was skipped: that account did not take this trade.

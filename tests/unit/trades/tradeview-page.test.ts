@@ -26,14 +26,14 @@ import {
   walkLine
 } from '../../../src/renderer/src/trades/entry/tradeview'
 import { contextFor, entry, filed, journal, money, trade } from './fixtures'
-import { blankData } from './harness'
+import { blankData, PLAIN } from './harness'
 
 const data = (patch: Partial<EntryData> = {}): EntryData => blankData({ day: '2026-11-27', ...patch })
 const texts = (rows: ReturnType<typeof numberRows>): Record<string, string[]> => Object.fromEntries(rows.map((row) => [row.id, row.cells.map((cell) => cell.text)]))
 
 describe('the rows of numbers', () => {
   it('a trade: In and Out with their times, stop and target, and how long it was held', () => {
-    const rows = numberRows(data({ entryPrice: 621425, exitPrice: 620650, entryMin: 578, exitMin: 589, stopPrice: 621825, targetPrice: 620600 }))
+    const rows = numberRows(data({ entryPrice: 621425, exitPrice: 620650, entryMin: 578, exitMin: 589, stopPrice: 621825, targetPrice: 620600 }), PLAIN.config.profile)
     expect(rows.map((row) => row.label)).toEqual(['In', 'Out', 'Stop', 'Target'])
     expect(texts(rows)).toEqual({ in: ['6214.25', '9:38'], out: ['6206.50', '9:49'], stop: ['6218.25'], target: ['6206.00'] })
     expect(rows.find((row) => row.id === 'out')!.note).toBe('11 min')
@@ -41,24 +41,24 @@ describe('the rows of numbers', () => {
   })
 
   it('a number the trade does not have is an empty cell with its editor, never a made-up value', () => {
-    const rows = numberRows(data({ entryPrice: 621425 }))
+    const rows = numberRows(data({ entryPrice: 621425 }), PLAIN.config.profile)
     expect(texts(rows)).toEqual({ in: ['6214.25', ''], out: ['', ''], stop: [''], target: [''] })
     expect(rows.flatMap((row) => row.cells.map((cell) => cell.field))).toEqual(['entryPrice', 'entryMin', 'exitPrice', 'exitMin', 'stopPrice', 'targetPrice'])
     expect(rows.find((row) => row.id === 'out')!.note).toBeNull()
   })
 
   it('his usual stop is a distance, and dim; a stop read from his words carries its reading', () => {
-    const usual = numberRows(data({ stopDistance: 400, origins: { stopDistance: { from: 'default' } } })).find((row) => row.id === 'stop')!
+    const usual = numberRows(data({ stopDistance: 400, origins: { stopDistance: { from: 'default' } } }), PLAIN.config.profile).find((row) => row.id === 'stop')!
     expect(usual.cells[0]).toMatchObject({ field: 'stopDistance', text: '4 pts', dim: true, key: null })
-    const read = numberRows(data({ stopPrice: 739525, origins: { stopPrice: { from: 'words', key: 'stop:739525' } } })).find((row) => row.id === 'stop')!
+    const read = numberRows(data({ stopPrice: 739525, origins: { stopPrice: { from: 'words', key: 'stop:739525' } } }), PLAIN.config.profile).find((row) => row.id === 'stop')!
     expect(read.cells[0]).toMatchObject({ field: 'stopPrice', text: '7395.25', dim: false, key: 'stop:739525' })
   })
 
   it('a run has its window and its counts, and no In or Out', () => {
-    const rows = numberRows(data({ kind: 'run', windowStartMin: 570, windowEndMin: 615, tradeCountMin: 4, tradeCountMax: 4, winners: 3, losers: 1 }))
+    const rows = numberRows(data({ kind: 'run', windowStartMin: 570, windowEndMin: 615, tradeCountMin: 4, tradeCountMax: 4, winners: 3, losers: 1 }), PLAIN.config.profile)
     expect(rows.map((row) => row.id)).toEqual(['window', 'count'])
     expect(texts(rows)).toEqual({ window: ['9:30–10:15'], count: ['4 trades', '3 winners', '1 loser'] })
-    const bare = numberRows(data({ kind: 'run' }))
+    const bare = numberRows(data({ kind: 'run' }), PLAIN.config.profile)
     expect(texts(bare)).toEqual({ window: [''], count: [''] })
   })
 

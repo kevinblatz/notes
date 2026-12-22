@@ -15,6 +15,7 @@ import {
   rangeOf,
   rowResult,
   valueText,
+  winsAndLosses,
   type Analysis,
   type Basis,
   type Bucket,
@@ -204,8 +205,8 @@ function Readout({
           <strong>{f.n}</strong>
         </span>
         <span>
-          <small>Wins / results</small>
-          <strong>{f.known ? `${f.wins} / ${f.known}` : '—'}</strong>
+          <small>Won and lost</small>
+          <strong>{f.known ? winsAndLosses(f) : '—'}</strong>
         </span>
         <span>
           <small>Total {basisText(basis)}</small>

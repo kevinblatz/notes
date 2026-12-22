@@ -12,7 +12,7 @@
  */
 import { INSTRUMENT_KEYS, type InstrumentKey } from '../risk'
 import { fold, highlight, tokenize, type Segment } from '../search'
-import { entryInScope, entryNet, inNoFigure, inScope, isSaidOnly, isTradeLike, legAccounts, legContracts, markOf, outcomeOf, planOf, realizedR, type EntryNet } from './math'
+import { accountKey, entryInScope, entryNet, inNoFigure, inScope, isSaidOnly, isTradeLike, legAccounts, legContracts, markOf, outcomeOf, planOf, realizedR, type EntryNet, type View } from './math'
 import { MINUTES_PER_DAY, WEEKDAY_KEYS, addDays, dayRollMinutes, hasLegacyTradingDay, inWindow, journalClock, mondayOf, monthKey, periodRange, sessionOf, tradingDayAt, weekKey, weekdayOf, windowsAt } from './time'
 import { TIMEFRAMES, type Cents, type ClockMinutes, type DayKey, type Dimension, type Entry, type EntryData, type Filter, type JournalConfig, type Leg, type Lens, type R100, type ScalarField, type Scope, type SortField, type SortKey } from './types'
 
@@ -38,7 +38,7 @@ const ALL: Scope = { type: 'all' }
 
 /** `entries` is everything he has logged (not the lens result): tells look at the day and at the trades before. */
 export function queryContext(config: JournalConfig, entries: readonly Entry[], today: DayKey, scope: Scope = ALL): QueryContext {
-  return { config, today, scope, account: null, tells: allTells(entries, config) }
+  return { config, today, scope, account: null, tells: allTells(entries, { config, scope }) }
 }
 
 /** In no view and no figure: the unsent text of the box, anything in the Trash, and a day's own record (math.ts `isTradeLike`). */
@@ -171,16 +171,17 @@ const inSequence = (entry: Entry): boolean => realStartMin(entry.data) !== null 
  * null when it has no time of its own, so no place can be known), the timed trade before it that
  * day, and the sizes of the (up to 20) entries before it, unknown sizes as null.
  */
-function tellsAt(entry: Entry, place: number | null, before: Entry | null, sizesBefore: ReadonlyArray<number | null>, config: Pick<JournalConfig, 'profile'>): Tell[] {
+function tellsAt(entry: Entry, place: number | null, before: Entry | null, sizesBefore: ReadonlyArray<number | null>, view: View): Tell[] {
   const tells: Tell[] = []
+  const { profile } = view.config
   const start = realStartMin(entry.data)
   if (place !== null && start !== null) {
     tells.push(place === 0 ? 'first' : place === 1 ? 'second' : 'third-plus')
     if (before) {
-      if (markOf(before, config.profile.breakevenBandR100) === 'down') tells.push('after-loss')
+      if (markOf(before, view) === 'down') tells.push('after-loss')
       const last = realEndMin(before.data) ?? realStartMin(before.data)
       if (last !== null) {
-        const zone = config.profile.timeZone
+        const zone = profile.timeZone
         const gap = intoDay(start, zone, entry.data) - intoDay(last, zone, before.data)
         if (gap >= 0 && gap < QUICK_REENTRY_MIN) tells.push('quick-reentry')
       }
@@ -190,14 +191,14 @@ function tellsAt(entry: Entry, place: number | null, before: Entry | null, sizes
   const known = sizesBefore.filter((value): value is number => value !== null)
   // At least 1.5 times the median, compared in whole numbers.
   if (size !== null && known.length >= BIG_SIZE_NEEDS && size * 2 >= median(known) * 3) tells.push('big-size')
-  const window = config.profile.tradingWindow
+  const window = profile.tradingWindow
   if (window && start !== null && !inWindow(start, window)) tells.push('outside-window')
   return tells
 }
 
-/** Every counted entry's tells in one pass over the entries in time order. */
-function allTells(entries: readonly Entry[], config: Pick<JournalConfig, 'profile'>): Map<string, Tell[]> {
-  const zone = config.profile.timeZone
+/** Every counted entry's tells in one pass over the entries in time order. A loss is one of the accounts in view, as the row above it shows. */
+function allTells(entries: readonly Entry[], view: View): Map<string, Tell[]> {
+  const zone = view.config.profile.timeZone
   const ordered = entries.filter((entry) => isCounted(entry) && hasTradeFacts(entry.data)).sort((a, b) => compareWhen(a, b, zone))
   const tells = new Map<string, Tell[]>()
   const sizes: Array<number | null> = []
@@ -209,7 +210,7 @@ function allTells(entries: readonly Entry[], config: Pick<JournalConfig, 'profil
       place = 0
     }
     const timed = inSequence(entry)
-    tells.set(entry.id, tellsAt(entry, timed ? place : null, timed ? before : null, sizes.slice(-BIG_SIZE_LOOKS_BACK), config))
+    tells.set(entry.id, tellsAt(entry, timed ? place : null, timed ? before : null, sizes.slice(-BIG_SIZE_LOOKS_BACK), view))
     sizes.push(sizeOf(entry.data))
     if (timed) {
       before = entry
@@ -232,7 +233,7 @@ function allTells(entries: readonly Entry[], config: Pick<JournalConfig, 'profil
  * `dayEntries` are that day's entries, `history` everything logged (only what came before is used).
  * Something he did not take has no tells.
  */
-export function tellsOf(entry: Entry, dayEntries: readonly Entry[], history: readonly Entry[], config: Pick<JournalConfig, 'profile'>): Tell[] {
+export function tellsOf(entry: Entry, dayEntries: readonly Entry[], history: readonly Entry[], config: View['config']): Tell[] {
   if (!isCounted(entry) || !hasTradeFacts(entry.data)) return []
   const zone = config.profile.timeZone
   const earlier = (other: Entry): boolean => other.id !== entry.id && isCounted(other) && hasTradeFacts(other.data) && compareWhen(other, entry, zone) < 0
@@ -243,7 +244,7 @@ export function tellsOf(entry: Entry, dayEntries: readonly Entry[], history: rea
     .slice(-BIG_SIZE_LOOKS_BACK)
     .map((other) => sizeOf(other.data))
   const timed = inSequence(entry)
-  return tellsAt(entry, timed ? sameDay.length : null, timed ? sameDay[sameDay.length - 1] ?? null : null, sizes, config)
+  return tellsAt(entry, timed ? sameDay.length : null, timed ? sameDay[sameDay.length - 1] ?? null : null, sizes, { config })
 }
 
 // ---------------------------------------------------------------- group keys
@@ -259,9 +260,6 @@ export const MULTI_VALUED: ReadonlySet<Dimension> = new Set<Dimension>(['conflue
 const NONE = ['none']
 const pad = (value: number): string => String(value).padStart(2, '0')
 const unique = (keys: string[]): string[] => (keys.length === 0 ? NONE : [...new Set(keys)])
-
-/** The key a leg is grouped under: its account, or 'unnamed' for accounts that are only counted. */
-const accountKey = (leg: Pick<Leg, 'accountId'>): string => leg.accountId ?? 'unnamed'
 
 /**
  * The headings an entry stands under for a dimension. Always at least one key: an entry with
@@ -314,10 +312,10 @@ export function groupKeysOf(entry: Entry, dim: Dimension, ctx: QueryContext): st
     case 'outcome':
       // Something he did not take has no result of his own, whatever the paragraph says it would have done;
       // a trade only said (typed, or told to Q) has none until a file confirms it.
-      return [inNoFigure(data) ? 'none' : data.kind === 'run' ? 'run' : outcomeOf(data, ctx.config.profile.breakevenBandR100) ?? 'none']
+      return [inNoFigure(data) ? 'none' : data.kind === 'run' ? 'run' : outcomeOf(data, ctx) ?? 'none']
     case 'mark':
       // Up, down or flat as the tape and the Process boxes have it: a run by the sign of its money, else of its R.
-      return [markOf(data, ctx.config.profile.breakevenBandR100)]
+      return [markOf(data, ctx)]
     case 'plan': {
       const status = planOf(data).status
       return [status === 'none' ? 'unanswered' : status]
@@ -555,14 +553,13 @@ export function filterEntries(entries: readonly Entry[], lens: Lens, ctx: QueryC
 // ---------------------------------------------------------------- money, R and the tally of one entry
 
 /** An entry's money over the lens's accounts (inside one account's group: on that account alone). */
-export function netOf(entry: Entry, ctx: Pick<QueryContext, 'config' | 'scope' | 'account'>): EntryNet {
-  const data = ctx.account === null ? entry.data : { ...entry.data, legs: entry.data.legs.filter((leg) => accountKey(leg) === ctx.account) }
-  return entryNet(data, ctx.scope, ctx.config)
+export function netOf(entry: Entry, ctx: View): EntryNet {
+  return entryNet(entry.data, ctx)
 }
 
 /** The R of one trade he took. A run has many trades and no single R, so it has none here; nor has a trade only said (typed, or told to Q). */
-export function tradeR(entry: Entry): R100 | null {
-  return inNoFigure(entry.data) || entry.data.kind !== 'trade' ? null : realizedR(entry.data)
+export function tradeR(entry: Entry, ctx: View): R100 | null {
+  return inNoFigure(entry.data) || entry.data.kind !== 'trade' ? null : realizedR(entry.data, ctx)
 }
 
 export interface Tally {
@@ -577,20 +574,32 @@ export interface Tally {
  * What an entry adds to "13W 7L 2BE": one trade adds its outcome; a run adds the winners, losers
  * and breakevens he stated, and nothing when he stated none (they are never guessed from its money).
  */
-export function tallyOf(entry: Entry, band: R100): Tally {
+export function tallyOf(entry: Entry, ctx: View): Tally {
   const data = entry.data
   if (inNoFigure(data)) return { wins: 0, losses: 0, breakevens: 0, counted: false }
   if (data.kind === 'run') {
     const counted = data.winners !== null || data.losers !== null || data.breakevens !== null
     return { wins: data.winners ?? 0, losses: data.losers ?? 0, breakevens: data.breakevens ?? 0, counted }
   }
-  const outcome = outcomeOf(data, band)
+  const outcome = outcomeOf(data, ctx)
   return { wins: outcome === 'win' ? 1 : 0, losses: outcome === 'loss' ? 1 : 0, breakevens: outcome === 'breakeven' ? 1 : 0, counted: outcome !== null }
+}
+
+/**
+ * How many trades an entry is in a count of trades. One trade is one. Several logged as one count
+ * as the number he gave (the least of "4 or 5"), and never as fewer than the winners, losers and
+ * breakevens he gave for them: "1 trade, 1 win and 2 losses" cannot be. 0 for what counts nowhere.
+ */
+export function tradesIn(entry: Entry): number {
+  const data = entry.data
+  if (inNoFigure(data)) return 0
+  if (data.kind !== 'run') return 1
+  return Math.max(1, data.tradeCountMin ?? data.tradeCountMax ?? 1, (data.winners ?? 0) + (data.losers ?? 0) + (data.breakevens ?? 0))
 }
 
 // ---------------------------------------------------------------- the summary line
 
-/** "23 entries · 61 account results · 13W 7L 2BE · +6.5R · +$3,240". */
+/** What a list of entries adds up to: 23 trades, 13 won and 7 lost, +$3,240, and +6.5R from 21 of them. */
 export interface Summary {
   /** Every entry in the list, the ones he did not take included. */
   entries: number
@@ -600,12 +609,17 @@ export interface Summary {
   said: number
   /** Of those, how many hold no trade at all (words or pictures with no trade fact, no file behind them): in none of the figures below. */
   wordsOnly: number
+  /** The trades they are, what the figures are about: one each, several logged as one by how many they were (`tradesIn`). Wins, losses and breakevens are never more. */
+  trades: number
   /** Accounts with a money result, added over the entries. */
   accountResults: number
   wins: number
   losses: number
   breakevens: number
-  /** R added over the single trades that have one (runs have no R of their own). */
+  /**
+   * R added over the single trades that have one (runs have no R of their own), and how many they
+   * are. Fewer than `trades`: only a part of the result (`partOfR`), never to be shown as the result.
+   */
   r: R100
   rTrades: number
   net: Cents
@@ -613,18 +627,23 @@ export interface Summary {
   netEntries: number
   /** Some entry's money is not the whole story (a taken leg without a result). */
   partial: boolean
-  /** Some of the money was worked out from prices without fees. */
+  /** Some of the money is before fees: they are not known, and he has not set his fee. */
   beforeFees: boolean
+  /** Some of the money is after its fees (with `beforeFees`: only some of it is before them). */
+  afterFees: boolean
 }
 
-/** The trades among them, what the figures are about: every entry, less the setups not taken, the trades only said, and the notes. */
-export function takenOf(summary: Pick<Summary, 'entries' | 'missed' | 'said' | 'wordsOnly'>): number {
-  return summary.entries - summary.missed - summary.said - summary.wordsOnly
+/**
+ * Whether the R of a list tells only a part of it: some of its trades have an R and some have
+ * none (no stop is known). Such a total is not how the day went: the day's money tells that. The
+ * trades without one are often the ones he managed best, their stop long past the entry.
+ */
+export function partOfR(summary: Pick<Summary, 'rTrades' | 'trades'>): boolean {
+  return summary.rTrades > 0 && summary.rTrades < summary.trades
 }
 
 export function summarize(entries: readonly Entry[], ctx: QueryContext): Summary {
-  const sum: Summary = { entries: 0, missed: 0, said: 0, wordsOnly: 0, accountResults: 0, wins: 0, losses: 0, breakevens: 0, r: 0, rTrades: 0, net: 0, netEntries: 0, partial: false, beforeFees: false }
-  const band = ctx.config.profile.breakevenBandR100
+  const sum: Summary = { entries: 0, missed: 0, said: 0, wordsOnly: 0, trades: 0, accountResults: 0, wins: 0, losses: 0, breakevens: 0, r: 0, rTrades: 0, net: 0, netEntries: 0, partial: false, beforeFees: false, afterFees: false }
   for (const entry of entries) {
     if (!isLive(entry)) continue
     sum.entries++
@@ -641,11 +660,12 @@ export function summarize(entries: readonly Entry[], ctx: QueryContext): Summary
       sum.wordsOnly++
       continue
     }
-    const tally = tallyOf(entry, band)
+    sum.trades += tradesIn(entry)
+    const tally = tallyOf(entry, ctx)
     sum.wins += tally.wins
     sum.losses += tally.losses
     sum.breakevens += tally.breakevens
-    const r = tradeR(entry)
+    const r = tradeR(entry, ctx)
     if (r !== null) {
       sum.r += r
       sum.rTrades++
@@ -657,6 +677,7 @@ export function summarize(entries: readonly Entry[], ctx: QueryContext): Summary
       sum.accountResults += net.accountResults
       sum.partial ||= net.partial
       sum.beforeFees ||= net.beforeFees
+      sum.afterFees ||= net.afterFees
     }
   }
   return sum
@@ -678,7 +699,7 @@ function sortValue(entry: Entry, by: SortField, ctx: QueryContext): number | str
       return net.known ? net.cents : null
     }
     case 'r':
-      return inNoFigure(data) ? null : realizedR(data)
+      return inNoFigure(data) ? null : realizedR(data, ctx)
     case 'setup':
       return data.setup === null ? null : fold(labelOf('setup', data.setup, ctx))
     case 'market':

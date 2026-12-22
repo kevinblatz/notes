@@ -1457,7 +1457,7 @@ export type ShotTarget = { entryId: string } | 'draft' | 'auto'
 
 /** Role on arrival: 'entry' while the entry has no result, 'after' once it has (entry/model.ts `arrivalRole`). One click changes it later. */
 export function roleOnArrival(data: EntryData): ShotRole {
-  return arrivalRole(data, getTrades().config.profile.breakevenBandR100)
+  return arrivalRole(data, getTrades().config)
 }
 
 function withShots(data: EntryData, metas: readonly ShotMeta[]): EntryData {

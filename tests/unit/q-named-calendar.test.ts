@@ -111,13 +111,13 @@ describe('the news brief', () => {
 describe('Q answers for the calendar he names', () => {
   it('Funded, or Eval, alone and under its name; with neither named, both together as before', async () => {
     const funded = await ask('How much did I make on my Funded calendar this month?')
-    expect(funded).toMatch(/^Funded · This month · 1 trade · 1W 0L 0 flat · \+\$500 net/)
+    expect(funded).toMatch(/^Funded · This month · 1 trade · 1 W · \+\$500 net/)
     expect(await ask('What is my win rate on Funded?')).toMatch(/^Funded · All time · 1 trade · .*You won 1 of 1 trades with results/)
-    expect(await ask('how much did I make on eval this week?')).toMatch(/^Eval · This week · 2 trades · 1W 1L 0 flat · \+\$100 net/)
+    expect(await ask('how much did I make on eval this week?')).toMatch(/^Eval · This week · 2 trades · 1 W 1 L · \+\$100 net/)
     expect(await ask('how am I doing on my funded calendar')).toMatch(/^Funded · /)
     expect(await ask('show my trades on the calendar')).not.toBe(NO_NEWS)
     expect(await ask('what is on the economic calendar')).toBe(NO_NEWS)
-    expect(await ask('What is my win rate?')).toMatch(/^All time · 3 trades · 2W 1L 0 flat · \+\$600 net/)
+    expect(await ask('What is my win rate?')).toMatch(/^All time · 3 trades · 2 W 1 L · \+\$600 net/)
     // No rate from one calendar's few trades either.
     expect(await ask('What is my win rate on Funded?')).toContain('not enough yet: 1 of 30')
   })
@@ -139,8 +139,8 @@ describe('Q answers for the calendar he names', () => {
     )
     const rule = await ask('What if I stopped after two losses on my funded account?')
     expect(rule).toMatch(/^Funded · All time · Stop after 2 consecutive losses each day/)
-    expect(rule).toContain('Actual −$1,100 → replay −$400')
-    expect(await ask('What if I stopped after two losses on eval?')).toContain('Actual +$100 → replay −$200')
+    expect(rule).toContain('Actual −\u2060$1,100 → replay −\u2060$400')
+    expect(await ask('What if I stopped after two losses on eval?')).toContain('Actual +$100 → replay −\u2060$200')
     expect(await ask('What if I only traded between 9:30 and 10:00 on my funded?')).toMatch(/^Funded · Only entries/)
     expect(await ask('Do I trade better long or short on funded?')).toMatch(/^Funded · /)
     expect(await ask('How often do I revenge trade on my funded account?')).toMatch(/^Funded · Revenge trading/)

@@ -42,7 +42,7 @@ import { linkable, linkCandidates, SAID_ONLY_HELP, saidHead, saidTitle, saidWait
 import { contextOf, howItWent, shelfPoints, titleOf } from '../../../src/renderer/src/trades/study/model'
 import { lookAlikeLine } from '../../../src/shared/trades/similar'
 import { contextFor, entry, fileMark, filed, journal, money, rules, TODAY } from './fixtures'
-import { speller } from './harness'
+import { PLAIN, speller } from './harness'
 
 /** Friday 27 November 2026, 10:30 in New York, the journal's clock. */
 const NOW = Date.UTC(2026, 10, 27, 15, 30)
@@ -82,7 +82,7 @@ describe('the rule at the root: only an import makes a trade', () => {
   it('a run he typed is said only too', () => {
     const run = typedInBox('took 4-5 trades in the hour')
     expect(run.data).toMatchObject({ kind: 'run', tradeCountMin: 4, tradeCountMax: 5 })
-    expect([isSaidOnly(run.data), inNoFigure(run.data), markOf(run.data)]).toEqual([true, true, 'none'])
+    expect([isSaidOnly(run.data), inNoFigure(run.data), markOf(run.data, PLAIN)]).toEqual([true, true, 'none'])
   })
 
   it('Q’s mark is the record of how he told it: said only on his say-so, counted once the file confirms it', () => {
@@ -255,9 +255,9 @@ describe('every figure leaves a trade he only typed out, and says so with its co
     const sum = summarize(all, ctx)
     expect(sum).toMatchObject({ entries: 3, said: 1, wordsOnly: 1, missed: 0, wins: 1, losses: 0, net: 5_000, netEntries: 1, accountResults: 1, r: 200, rTrades: 1 })
     expect(tradesLine(sum)).toBe('1 trade · 1 said only')
-    expect(dayLine(tallyOf(sum))).toBe('1 trade · 1 win · 1 said only')
+    expect(dayLine(tallyOf(sum))).toBe('1 trade · 1 W · 1 said only')
     expect(tradesShort(sum)).toBe('1 trade')
-    expect(holdsSaid(sum, 'money')).toBe('1 trade · 1 W 0 L · 1 said only · +$50')
+    expect(holdsSaid(sum, 'money')).toBe('1 trade · 1 W · 1 said only · +$50')
     // A day of only what he typed says just that; a day of only a thought has no trade at all.
     const alone = summarize([typed, thought], contextFor([typed, thought], cfg))
     expect(tradesShort(alone)).toBe('1 said only')
@@ -271,7 +271,7 @@ describe('every figure leaves a trade he only typed out, and says so with its co
     expect(overview).toMatchObject({ entries: 1, said: 1, wordsOnly: 1, wins: 1 })
     expect([overview.net.value, overview.net.n, overview.winRate.n, overview.averageR.n, overview.plan.n]).toEqual([5_000, 1, 1, 1, 1])
     expect(processMatrix(all, ctx).boxes.flatMap((box) => box.ids)).toEqual(['file-1'])
-    expect(dailySeries(all, ctx)).toEqual([{ day: TODAY, entries: 1, net: 5_000, moneyEntries: 1, r: 200, rTrades: 1 }])
+    expect(dailySeries(all, ctx)).toEqual([{ day: TODAY, entries: 1, trades: 1, net: 5_000, moneyEntries: 1, r: 200, rTrades: 1 }])
     expect(equitySeries(all, ctx).points.map((point) => point.id)).toEqual(['file-1'])
     expect(breakdown(all, 'confluence', ctx).rows.map((row) => [row.key, row.entries, row.net.value])).toEqual([['fvg', 1, 5_000]])
     expect(accountCards(all, ctx).accounts.map((card) => card.key)).toEqual(['acct-eval-1'])
@@ -295,7 +295,7 @@ describe('every figure leaves a trade he only typed out, and says so with its co
     // His typed money is his words: the accounts line names the accounts, not a figure.
     expect(accountsLine(typed.data, cfg, 'money')).toBe('Eval 2, PA 1')
     expect(netFact(typed.data, cfg, 'money')).toBeNull()
-    expect(entryNet(typed.data, { type: 'all' }, cfg).known).toBe(false)
+    expect(entryNet(typed.data, { config: cfg }).known).toBe(false)
     expect(drawable(typed.data)).toBe(false)
   })
 
@@ -323,13 +323,13 @@ describe('nothing of his words is worked into a result while it is said only', (
     const typed = typedInBox('long MES 6915.50 at 9:42, out 6920, 2 contracts on eval 1', 'box-1', cfg)
     expect([isSaidOnly(typed.data), typed.data.legs.length]).toEqual([true, 1])
     expect(netArithmetic(typed.data, cfg)).toEqual([])
-    expect(workedNet(typed.data.legs[0]!, typed.data)).toBeNull()
+    expect(workedNet(typed.data.legs[0]!, typed.data, cfg.profile)).toBeNull()
     const typedMoney = typedInBox('long MES 6915.50 at 9:42, out 6920, +$90 on pa 1', 'box-2', cfg)
     expect([isSaidOnly(typedMoney.data), netArithmetic(typedMoney.data, cfg)]).toEqual([true, []])
     // The same trade from the file: its sum and its hint, as before.
     const fromFile = filed(typed)
     expect(netArithmetic(fromFile.data, cfg)).toEqual(['4.5 pts × $5 × 2 × 1 account = +$45, before fees'])
-    expect(workedNet(fromFile.data.legs[0]!, fromFile.data)?.cents).toBe(4_500)
+    expect(workedNet(fromFile.data.legs[0]!, fromFile.data, cfg.profile)?.cents).toBe(4_500)
   })
 
   it('the Result row (Study after the reveal, Side by side) works out no Win and no R', () => {
@@ -370,7 +370,7 @@ describe('the day’s numbers go by the trades that count', () => {
     const day = [note, typed, missed, fromFile]
     const numbers = tradeNumbers(day)
     expect([...numbers]).toEqual([['file-1', 1]])
-    expect(dayLine(tallyOf(summarize(day, contextFor(day, cfg))))).toMatch(/^1 trade · 1 win/)
+    expect(dayLine(tallyOf(summarize(day, contextFor(day, cfg))))).toMatch(/^1 trade · 1 W/)
     expect(tellsOf(fromFile, day, day, cfg)).toEqual(['first'])
     expect(placeInDay(fromFile.data, numbers.get('file-1') ?? null, numbers.size)).toEqual({ label: null, index: 0, total: 1 })
     expect([typed, missed, note].map((item) => placeInDay(item.data, numbers.get(item.id) ?? null, numbers.size).label)).toEqual(['Said only', 'Not taken', 'Note'])
@@ -390,18 +390,17 @@ describe('the Starred shelf’s tile of numbers', () => {
 
 describe('a picture that arrives on a trade only said', () => {
   it('comes after the result his words tell, as on a trade from the file; before it while none is told', () => {
-    const band = config.profile.breakevenBandR100
-    const role = (line: string): string => arrivalRole(typedInBox(line).data, band)
+    const role = (line: string): string => arrivalRole(typedInBox(line).data, config)
     expect(role('long mes off the asia low, hit my target')).toBe('after')
     expect(role('took the long, +2r')).toBe('after')
     expect(role('long MES 6915.50, out 6920')).toBe('after')
     expect(role('short nq from the 15m ob')).toBe('entry')
     // Told to Q: the same.
     const told = typedInBox('long mes off the asia low, hit my target', 'told-1')
-    expect(arrivalRole({ ...told.data, said: { at: NOW, via: 'voice' } }, band)).toBe('after')
+    expect(arrivalRole({ ...told.data, said: { at: NOW, via: 'voice' } }, config)).toBe('after')
     // A setup he did not take goes by its Out price alone, as before.
     const missed = entry('missed-1', { missed: true, outcome: 'win', direction: 'long', entryPrice: 610_400 })
-    expect([arrivalRole(missed.data, band), arrivalRole({ ...missed.data, exitPrice: 612_000 }, band)]).toEqual(['entry', 'after'])
+    expect([arrivalRole(missed.data, config), arrivalRole({ ...missed.data, exitPrice: 612_000 }, config)]).toEqual(['entry', 'after'])
   })
 })
 
@@ -504,7 +503,7 @@ describe('the import confirms a trade he typed: it gets the fill and counts, onc
     const after: Entry = { ...plain, data: planReading({ id: plain.id, data: { ...plain.data, rawText: `${plain.data.rawText}\n+2r` } }, cfg, [], speller, counter('again')).data }
     expect([after.data.r, after.data.origins.r?.from]).toEqual([200, 'words'])
     for (const confirmed of [before, after]) {
-      expect([isCounted(confirmed), outcomeOf(confirmed.data), markOf(confirmed.data)]).toEqual([true, 'loss', 'down'])
+      expect([isCounted(confirmed), outcomeOf(confirmed.data, PLAIN), markOf(confirmed.data, PLAIN)]).toEqual([true, 'loss', 'down'])
       expect(summarize([confirmed], contextFor([confirmed], cfg))).toMatchObject({ wins: 0, losses: 1, r: 0, rTrades: 0, net: -2_750, netEntries: 1 })
       // Q reads the same: a loss with no R, the file's money.
       expect(indexJournal([confirmed], cfg, '2026-11-30').rows[0]).toMatchObject({ outcome: 'loss', r: null, gross: -2_750 })

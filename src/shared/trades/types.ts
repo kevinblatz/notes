@@ -190,11 +190,12 @@ export interface Profile {
   /** "My time window" for the auto rule; null until set. */
   tradingWindow: { startMin: ClockMinutes; endMin: ClockMinutes } | null
   /**
-   * "My usual stop", in points, for ES / MES and for NQ / MNQ. An imported trade whose file holds no
-   * stop order gets it as a default stop distance (dim, replaced by anything typed or read), so it has an R.
+   * "My usual stop", in points, for ES / MES and for NQ / MNQ. An imported trade whose file does not
+   * tell the stop he took it with gets it as a default stop distance (dim, replaced by anything typed
+   * or read), so it has an R; one that came in while none was set gets it when it is read (math.ts `riskStopOf`).
    */
   usualStop?: { sp: Hundredths | null; nq: Hundredths | null }
-  /** Commission and fees for one contract, one side, per market: a file without fees gets them from here (DAY.md 3). */
+  /** Commission and fees for one contract, one side, per market: a trade whose file has no fees gets them from here each time its money is read (DAY.md 3). */
   feePerSide?: Partial<Record<InstrumentKey, Cents>>
   /** false or missing: the plan (his rules) is shown nowhere. */
   trackRules?: boolean
@@ -337,13 +338,19 @@ export interface Leg {
   /**
    * 'split': shared out of a total by size, shown as such until typed over.
    * 'file': what the platform's file says this account made on this trade (its fills add up to it),
-   * less `feesCents` when the file gave fees; before fees when it did not.
+   * less `feesCents`. The fills' own sum is always `netCents` + `feesCents` (math.ts `fileGross`).
    */
   netFrom: 'typed' | 'split' | 'file' | null
   /** Fees of the whole leg; null: unknown (results then read "before fees"). Never assumed zero. */
   feesCents: Cents | null
-  /** Where an imported leg's fees are from: the platform's file, or his fee per side (Profile.feePerSide). Missing: typed or unknown. */
+  /**
+   * Where an imported leg's fees are from: the platform's file, or his fee per side
+   * (Profile.feePerSide). Missing: typed or unknown. What 'setting' wrote down is only what the fee
+   * was that day: the money is always worked out with the fee as it is set now (math.ts `legNet`).
+   */
   feesFrom?: 'file' | 'setting'
+  /** On a leg from a file, when it is not twice the size: every contract bought and sold on this trade, which is what a fee is paid on (he added to it on the way). */
+  sides?: number
   origin?: Origin
 }
 
@@ -510,10 +517,11 @@ export interface ImportMark {
   tIn: number
   tOut: number | null
   /**
-   * There only when the file shows that he moved his stop: the level it had first; null: the file
-   * no longer tells it. `stopPrice` is the stop as the file has it at the end, not what he risked.
+   * There only when the file shows that he moved his stop: the level it had first (null: the file no
+   * longer tells it), and the one it had at the end. Only the first is a stop he took the trade with,
+   * so only the first ever becomes `stopPrice`: the last is no risk of his, and no R comes from it.
    */
-  stopMoved?: { first: Hundredths | null }
+  stopMoved?: { first: Hundredths | null; last?: Hundredths | null }
   /** There only in Trash: an import he took back (Undo) put it there, he did not throw it away. The same file again brings it as new. */
   undone?: true
 }

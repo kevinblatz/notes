@@ -610,10 +610,26 @@
   color: var(--ink-faint);
   font-weight: 400;
 }
-.stats-tiers {
-  margin: 8px 0 0;
-  color: var(--ink-faint);
-  font-size: 12px;
+/* Under 10 trades: what they made and how they went in one row, and when a win rate shows. */
+.stats-start {
+  padding: 6px 0 2px;
+}
+.stats-start-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  margin: 0;
+}
+.stats-start-tally {
+  font-family: var(--font-figure);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.stats-start-when {
+  margin: 6px 0 0;
+  color: var(--ink-soft);
+  font-size: 13px;
 }
 
 /* ------------------------------------------------------------------ charts */
@@ -751,11 +767,6 @@
 .stats-section-head .stats-heading {
   margin: 0;
 }
-.stats-heading-quiet {
-  margin-left: 6px;
-  color: var(--ink-soft);
-  font-weight: 400;
-}
 /* The breakdown's question: "Break my results down by" [the cut], and one line saying what the rows are. */
 .edge-head {
   margin-bottom: 12px;
@@ -782,10 +793,6 @@
   background: var(--line-strong);
 }
 .edge-pick svg {
-  color: var(--ink-soft);
-}
-.edge-line {
-  margin: 0;
   color: var(--ink-soft);
 }
 /* Nothing to cut by yet: what is missing and what to do, where the table would be. */
@@ -832,8 +839,18 @@
 .stats-notes {
   margin-top: 10px;
 }
-.stats-notes p,
-.stats-notes-line {
+/* The rows with too few trades to list at once, one click away. */
+.stats-more {
+  display: flex;
+  gap: 8px;
+  margin: 6px 0 0;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+.stats-table[hidden] {
+  display: none;
+}
+.stats-notes p {
   margin: 4px 0 0;
   color: var(--ink-soft);
   font-size: 12px;
@@ -955,9 +972,6 @@
 /* Wide windows: the columns stay near enough for the eye to follow a row. */
 .edge-table {
   max-width: 1040px;
-}
-.edge-flat {
-  color: var(--ink-soft);
 }
 .stats-table .edge-made .money {
   justify-content: flex-end;

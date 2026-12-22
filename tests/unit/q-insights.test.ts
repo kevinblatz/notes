@@ -186,7 +186,7 @@ describe('Q reads only scored trade ideas', () => {
       now
     )
     const answer = reportEvidence(j, 'Review my MES long on 2026-12-10 at 08:50')
-    expect(answer.context).toContain('1.35R')
+    expect(answer.context).toContain('+1.4R')
     expect(JSON.stringify(answer)).not.toMatch(/bank password|home address|account-123|\$|9331/)
     expect(analyze(j, 'all', 'net').basis).toBe('r')
   })

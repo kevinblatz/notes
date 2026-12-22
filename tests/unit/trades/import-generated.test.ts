@@ -49,18 +49,21 @@ describe('a whole file gives every trade as it was', () => {
         // A whole file is never said to begin inside a trade, and no account's orders to be in doubt.
         expect(file.completeFrom, `${name}, day ${seed}: ${file.warnings.join(' | ')}\n${show(day)}`).toBeNull()
         expect(file.warnings.filter((text) => !text.includes('status other than')), `${name}, day ${seed}\n${show(day)}`).toEqual([])
-        // Every stop and target is the trade's he placed it for: the first one that says something of his risk.
+        // Every stop and target is the trade's he placed it for: the first one that says something of his risk, and never where
+        // a stop he moved was at the end.
         trades.forEach((trade, index) => {
           const own = protectiveOf(day, truth[index]!).filter((order) => orders.includes(order))
           const sign = trade.direction === 'long' ? 1 : -1
-          const stop = own.find((order) => order.type === 'stop' && (trade.entry - order.level * 10_000) * sign > 0)
+          // That he moved it (changed while he was in, or taken back and placed again elsewhere), and what it was first when the file still tells.
+          const stops = own.filter((order) => order.type === 'stop')
+          const changed = (order: MadeOrder): boolean => order.modified !== null && order.modified > truth[index]!.tIn
+          const again = stops.some((order) => order.close !== null && order.fill === null && stops.some((later) => later.open >= order.close! && later.open > order.open && later.level !== order.level))
+          const moved = again || stops.some(changed)
+          const taken = moved ? stops.slice(0, 1).filter((order) => !changed(order)) : stops
+          const stop = taken.find((order) => (trade.entry - order.level * 10_000) * sign > 0)
           const target = own.find((order) => order.type === 'limit' && (order.level * 10_000 - trade.entry) * sign > 0)
           expect([trade.stop, trade.target], `${name}, day ${seed}, trade ${index + 1}\n${show(day)}`).toEqual([stop ? stop.level * 10_000 : null, target ? target.level * 10_000 : null])
-          // That he moved it (changed, or taken back and placed again elsewhere), and what it was first when the file still tells.
-          const stops = own.filter((order) => order.type === 'stop')
-          const again = stops.some((order) => order.close !== null && order.fill === null && stops.some((later) => later.open >= order.close! && later.open > order.open && later.level !== order.level))
-          const moved = again || stops.some((order) => order.modified !== null)
-          expect(trade.stopMoved, `${name}, day ${seed}, trade ${index + 1}\n${show(day)}`).toEqual(moved ? { first: stops[0]!.modified !== null ? null : stops[0]!.firstLevel * 10_000 } : undefined)
+          expect(trade.stopMoved, `${name}, day ${seed}, trade ${index + 1}\n${show(day)}`).toEqual(moved ? { first: changed(stops[0]!) ? null : stops[0]!.firstLevel * 10_000, levels: stops.map((order) => order.level * 10_000) } : undefined)
         })
       }
     }, 60_000)

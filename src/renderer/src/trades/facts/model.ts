@@ -12,7 +12,7 @@ import { entryNet, inNoFigure, isSaidOnly, legAccounts, legContracts, legNet, le
 import { realStartMin } from '@shared/trades/query'
 import { sessionOf, windowsAt } from '@shared/trades/time'
 import type { AccountKind, DayKey, EntryData, EntryRule, JournalConfig, Origin, R100, RuleAnswer, ScalarField } from '@shared/trades/types'
-import { amount, clock, clockRange, count, day, distance, kindWord, money, points, price, r, rr, type Unit } from '../format'
+import { amount, clock, clockRange, count, day, distance, kindWord, money, points, price, r, rGiven, rr, type Unit } from '../format'
 
 export type RowId = 'trade' | 'prices' | 'result' | 'accounts' | 'plan' | 'mind' | 'mistakes' | 'worked'
 
@@ -118,6 +118,9 @@ function priceFacts(data: EntryData, extras: FactExtras): Fact[] {
   return facts
 }
 
+/** What the money of a trade is worked out with: his accounts and groups, and his profile (the fee and the usual stop he set). */
+type MoneyConfig = Pick<JournalConfig, 'accounts' | 'groups' | 'profile'>
+
 /** The trade's in-and-out row is named for what it holds: "Prices" for prices alone, "Entry & exit" once a time is in it. */
 function pricesLabel(facts: readonly Fact[]): string {
   if (facts.some((fact) => fact.id === 'entryMin' || fact.id === 'exitMin')) return 'Entry & exit'
@@ -134,7 +137,7 @@ function unnamedWords(count: number, kind: AccountKind | null, firm: string | nu
  * The Accounts row's one line: "3 evals × 2 MES, +$160 each", "Apex Eval 1, Apex Eval 2 × 2 MES",
  * "8 accounts × 2 MNQ, +$960 in total". '' when the entry has no legs.
  */
-export function accountsLine(data: EntryData, config: Pick<JournalConfig, 'accounts' | 'groups'>, unit: Unit): string {
+export function accountsLine(data: EntryData, config: MoneyConfig, unit: Unit): string {
   if (data.legs.length === 0) return ''
   const taken = data.legs.filter((leg) => leg.status === 'taken')
   const named = taken.filter((leg) => leg.accountId !== null)
@@ -153,10 +156,10 @@ export function accountsLine(data: EntryData, config: Pick<JournalConfig, 'accou
   let line = who
   if (taken.length > 0 && size !== null && size !== undefined) line += ` × ${size}${market ? ` ${market}` : ''}`
 
-  const net = entryNet(data, { type: 'all' }, config)
+  const net = entryNet(data, { config })
   if (net.known && !net.partial) {
     const nets = taken.map((leg) => {
-      const result = legNet(leg, data)
+      const result = legNet(leg, data, config.profile)
       const many = legAccounts(leg)
       return result && many > 0 && result.cents % many === 0 ? result.cents / many : null
     })
@@ -187,7 +190,7 @@ function legsOrigin(data: EntryData): { state: FactState; key: string | null } {
   return { state: hand ? 'plain' : words || status ? 'words' : 'dim', key: hand ? null : (keyOf(words) ?? status) }
 }
 
-export function legsFact(data: EntryData, config: Pick<JournalConfig, 'accounts' | 'groups'>, unit: Unit): Fact | null {
+export function legsFact(data: EntryData, config: MoneyConfig, unit: Unit): Fact | null {
   if (data.legs.length === 0) return null
   return { id: 'legs', field: 'legs', text: accountsLine(data, config, unit), ...legsOrigin(data), figure: true }
 }
@@ -229,8 +232,8 @@ export function legDots(data: EntryData, config: Pick<JournalConfig, 'accounts'>
  * The net of the whole entry as the Result row shows it; null when unknown or when the lens hides
  * dollars. Always in ink, also when it is worked out from the prices: its arithmetic is one click away.
  */
-export function netFact(data: EntryData, config: Pick<JournalConfig, 'accounts' | 'groups'>, unit: Unit): Fact | null {
-  const net = entryNet(data, { type: 'all' }, config)
+export function netFact(data: EntryData, config: MoneyConfig, unit: Unit): Fact | null {
+  const net = entryNet(data, { config })
   const written = net.known ? money(net.cents, unit) : null
   if (!written) return null
   const key = moneyKeyOf(data)
@@ -240,6 +243,8 @@ export function netFact(data: EntryData, config: Pick<JournalConfig, 'accounts' 
 
 /**
  * The Result row: what he said or set of how it went, and what its numbers work out to (dim). A
+ * word or a hand-set result that the file's money contradicts is not repeated: what the trade is
+ * counted as shows instead (dim), so a Win never stands beside a minus. A
  * trade only said (math.ts `isSaidOnly`: typed, or told to Q) has no result until a file confirms
  * it, so nothing is worked out for it: "long MES 6915.50 at 9:42 stop 6910.50, out 6925.50" shows
  * no Win and no +2R of the app's. A setup he did not take has no outcome of his own either.
@@ -248,15 +253,15 @@ function resultFacts(data: EntryData, config: JournalConfig): Fact[] {
   const facts: Fact[] = []
   const said = isSaidOnly(data)
   if (data.kind === 'trade') {
-    if (data.outcome !== null) facts.push(scalar(data, 'outcome', 'outcome', OUTCOME[data.outcome]))
+    const worked = data.missed || said ? null : outcomeOf(data, { config })
+    if (data.outcome !== null && (worked === null || worked === data.outcome)) facts.push(scalar(data, 'outcome', 'outcome', OUTCOME[data.outcome]))
     else {
-      const worked = data.missed || said ? null : outcomeOf(data, config.profile.breakevenBandR100)
       if (worked) facts.push({ id: 'outcome', field: 'outcome', text: OUTCOME[worked], state: 'dim', key: null })
     }
   }
-  if (data.r !== null) facts.push(scalar(data, 'r', 'r', r(data.r), true))
+  const worked = said ? null : realizedR(data, { config })
+  if (data.r !== null && (worked === null || worked === data.r)) facts.push(scalar(data, 'r', 'r', rGiven(data.r), true))
   else {
-    const worked = said ? null : realizedR(data)
     if (worked !== null) facts.push({ id: 'r', field: 'r', text: r(worked), state: 'dim', key: null, figure: true })
   }
   if (data.riskCents !== null) facts.push(scalar(data, 'risk', 'risk', `Risked ${amount(data.riskCents)}`, true))
@@ -396,21 +401,23 @@ export function addChoices(data: EntryData): Array<{ row: RowId; label: string; 
 
 /**
  * How the net came about, one line for each way: "16 pts × $5 × 2 × 3 accounts = +$480" for
- * legs worked out from the prices (legs of one size and contract share a line), and what was
- * typed or shared out of a total for the others. Every figure is math.ts's. Nothing for an entry
+ * legs worked out from the prices (legs of one size and contract share a line), what a file's
+ * fills add up to less the fee ("+$250 in your file − $3.72 fees = +$246.28"), and what was typed
+ * or shared out of a total for the others. Every figure is math.ts's. Nothing for an entry
  * with no money of its own (math.ts `inNoFigure`): a trade no file brought yet ("long MES 6915.50
  * at 9:42, out 6920, 2 contracts on eval 1" is his words, not +$45) and a setup he did not take.
  */
-export function netArithmetic(data: EntryData, config: Pick<JournalConfig, 'accounts' | 'groups'>): string[] {
+export function netArithmetic(data: EntryData, config: MoneyConfig): string[] {
   if (inNoFigure(data)) return []
   const lines: string[] = []
   const pts = pointsOf(data)
   const worked = new Map<string, { contracts: number; pointValue: number; accounts: number; cents: number; fees: number; beforeFees: boolean }>()
+  const file = { gross: 0, cents: 0, fees: 0, accounts: 0, beforeFees: false }
   let typed = 0
   let typedAccounts = 0
   let split = false
   for (const leg of data.legs) {
-    const result = legNet(leg, data)
+    const result = legNet(leg, data, config.profile)
     if (!result) continue
     const instrument = leg.instrument ?? data.instrument
     const contracts = legContracts(leg, data)
@@ -419,9 +426,15 @@ export function netArithmetic(data: EntryData, config: Pick<JournalConfig, 'acco
       const group = worked.get(id) ?? { contracts, pointValue: INSTRUMENTS[instrument].pointValueCents, accounts: 0, cents: 0, fees: 0, beforeFees: false }
       group.accounts += legAccounts(leg)
       group.cents += result.cents
-      group.fees += leg.feesCents ?? 0
+      group.fees += result.fees ?? 0
       group.beforeFees ||= result.beforeFees
       worked.set(id, group)
+    } else if (leg.netFrom === 'file') {
+      file.gross += result.cents + (result.fees ?? 0)
+      file.cents += result.cents
+      file.fees += result.fees ?? 0
+      file.accounts += legAccounts(leg)
+      file.beforeFees ||= result.beforeFees
     } else {
       typed += result.cents
       typedAccounts += legAccounts(leg)
@@ -433,11 +446,15 @@ export function netArithmetic(data: EntryData, config: Pick<JournalConfig, 'acco
     const sum = `${points(pts).replace(/^\+/, '')} pts × ${amount(group.pointValue)} × ${group.contracts} × ${count(group.accounts, 'account', 'accounts')}`
     lines.push(`${sum}${group.fees !== 0 ? ` − ${amount(group.fees)} fees` : ''} = ${money(group.cents)}${group.beforeFees ? ', before fees' : ''}`)
   }
+  if (file.accounts > 0) {
+    const across = file.accounts > 1 ? ` across ${file.accounts} accounts` : ''
+    lines.push(`${money(file.gross)} in your file${across}${file.fees !== 0 ? ` − ${amount(file.fees)} fees = ${money(file.cents)}` : ''}${file.beforeFees ? ', before fees' : ''}`)
+  }
   if (typedAccounts > 0) {
     const how = moneyKeyOf(data) ? 'from your words' : 'as typed'
     lines.push(`${money(typed)} ${how}${typedAccounts > 1 ? ` across ${typedAccounts} accounts` : ''}${split ? ', split by size' : ''}`)
   }
-  const net = entryNet(data, { type: 'all' }, config)
+  const net = entryNet(data, { config })
   if (net.partial) lines.push('Some accounts have no result yet.')
   return lines
 }

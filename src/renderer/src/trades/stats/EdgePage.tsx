@@ -4,19 +4,21 @@
  * it and what they made. Tag, trades, wins and losses, win rate (a dot with its whisker), what
  * they made, the average (a bar from a centre zero). Rows sort by how many trades they hold,
  * never by how they did. A cut where one trade can sit under several rows says so, and the fixed
- * line about luck is always there. A cut with nothing to show yet says what to do instead.
+ * line about luck is always there; how the rows are ordered and from when a figure shows is on hover
+ * of the heading. A cut with nothing to show yet says what to do instead.
  *
  * The cut he picks is kept while the window is open; a row opens its trades in the list.
  */
 import { ChevronDown } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { cutBreakdown, cutFilters, LUCK_LINE, type BreakdownRow, type Cut, type Figure } from '@shared/trades/stats'
-import { count, money, r, shortTally, type Unit } from '../format'
+import { MIN_SAMPLE } from '@shared/sampleSize'
+import { count, money, rAverage, shortTally, toneOf, toneOfR, type Tone, type Unit } from '../format'
 import { useLensEntries, useQueryContext, useShowRules, useUnit } from '../select'
-import { Money } from '../ui/Money'
+import { Money, Signed } from '../ui/Money'
 import { CutPicker } from './CutPicker'
 import { atLeastText, CUT_LEAD, CUT_LINE, cutGroups, cutName, emptyText, firstCut, offersCut } from './cuts'
-import { cellText, percent, rateRange, wholeDollars } from './figures'
+import { cellText, meanCents, percent, rateRange } from './figures'
 import { openInLog } from './open'
 
 /** The cut he picked, kept while the window is open, so coming back from the list finds the same table. Null: not picked yet. */
@@ -54,12 +56,12 @@ function AverageBar({ figure, scale }: { figure: Figure; scale: number }) {
  * A figure in a cell. Under 10 it is not shown: the win rate says "too few", and the averages
  * beside it (`quiet`) a dash with the same words on hover, so a row does not say it three times.
  */
-function Cell({ figure, write, title, quiet = false }: { figure: Figure; write: (value: number) => string | null; title?: string | null; quiet?: boolean }) {
+function Cell({ figure, write, title, quiet = false, toned }: { figure: Figure; write: (value: number) => string | null; title?: string | null; quiet?: boolean; toned?: (value: number) => Tone }) {
   const { text, tier } = cellText(figure, write)
   const few = text === 'too few'
   return (
     <span className={`num${tier === 'early' ? ' is-muted' : ''}${few || text === '—' ? ' is-few' : ''}`} title={few && quiet ? 'Too few trades to say' : title ?? undefined}>
-      {few && quiet ? '—' : text}
+      {few && quiet ? '—' : toned && figure.value !== null && !few ? <Signed tone={toned(figure.value)}>{text}</Signed> : text}
     </span>
   )
 }
@@ -70,20 +72,18 @@ const scaleOf = (rows: readonly BreakdownRow[], pick: (row: BreakdownRow) => Fig
 
 function Row({ row, cut, unit, scale, withR }: { row: BreakdownRow; cut: Cut; unit: Unit; scale: number; withR: boolean }) {
   const open = (): void => openInLog(cutFilters(cut, row.key))
-  const tally = shortTally(row)
   return (
-    <tr className="edge-row" onClick={open} data-testid="edge-row" data-key={row.key} data-trades={row.entries}>
+    <tr className="edge-row" onClick={open} data-testid="edge-row" data-key={row.key} data-trades={row.trades}>
       <th scope="row">
-        <button type="button" className="edge-open" title={`${row.label}: open ${row.entries === 1 ? 'this trade' : `these ${row.entries} trades`} in Trades`}>
+        <button type="button" className="edge-open" title={`${row.label}: open ${row.trades === 1 ? 'this trade' : `these ${row.trades} trades`} in Trades`}>
           {row.label}
         </button>
       </th>
       <td className="num" data-testid="edge-trades">
-        {row.entries}
+        {row.trades}
       </td>
       <td className="num edge-tally" data-testid="edge-tally">
-        {tally}
-        {row.breakevens > 0 ? <span className="edge-flat">{`${tally ? ' ' : ''}${row.breakevens} flat`}</span> : null}
+        {shortTally(row)}
       </td>
       <td className="edge-figure" data-testid="edge-rate">
         <RateMark figure={row.winRate} />
@@ -96,11 +96,11 @@ function Row({ row, cut, unit, scale, withR }: { row: BreakdownRow; cut: Cut; un
       ) : null}
       <td className="edge-figure edge-average" data-testid="edge-average">
         <AverageBar figure={unit === 'money' ? row.average : row.averageR} scale={scale} />
-        {unit === 'money' ? <Cell figure={row.average} write={(cents) => money(wholeDollars(cents))} quiet /> : <Cell figure={row.averageR} write={r} quiet />}
+        {unit === 'money' ? <Cell figure={row.average} write={(cents) => money(meanCents(cents))} toned={toneOf} quiet /> : <Cell figure={row.averageR} write={rAverage} toned={toneOfR} quiet />}
       </td>
       {withR ? (
         <td className="edge-figure edge-r" data-testid="edge-average-r">
-          <Cell figure={row.averageR} write={r} quiet />
+          <Cell figure={row.averageR} write={rAverage} toned={toneOfR} quiet />
         </td>
       ) : null}
     </tr>
@@ -126,6 +126,14 @@ export function EdgePage({ width }: { width: number }) {
   const name = cutName(cut)
   const quiet = emptyText(table)
   const least = atLeastText(table)
+  const help = [
+    CUT_LINE,
+    table.order === 'clock' ? (cut === 'hour' ? 'In the order of the clock.' : 'In the order of the week.') : 'Most trades first.',
+    `Averages show from 10 trades (early until 30), the win rate from ${MIN_SAMPLE}.`,
+    table.overlapping ? 'One trade can sit in several rows, so they do not add up to the total.' : ''
+  ]
+    .filter(Boolean)
+    .join(' ')
 
   const choose = (next: Cut): void => {
     lastCut = next
@@ -138,7 +146,7 @@ export function EdgePage({ width }: { width: number }) {
     <section className="stats-section edge" aria-label="Edge" data-testid="stats-edge" data-dim={cut} data-narrow={narrow || undefined}>
       <div className="edge-head">
         <div className="stats-section-head edge-ask">
-          <h2 className="stats-heading" id="edge-lead">
+          <h2 className="stats-heading" id="edge-lead" title={quiet === null ? help : undefined}>
             {CUT_LEAD}
           </h2>
           <button
@@ -156,9 +164,6 @@ export function EdgePage({ width }: { width: number }) {
           </button>
           <CutPicker anchor={button.current} open={open} onClose={() => setOpen(false)} groups={groups} selected={cut} onPick={choose} />
         </div>
-        <p className="edge-line" data-testid="edge-line">
-          {CUT_LINE}
-        </p>
       </div>
       {quiet !== null ? (
         <p className="edge-empty" data-testid="edge-empty" data-empty={table.empty ?? undefined}>
@@ -203,8 +208,6 @@ export function EdgePage({ width }: { width: number }) {
           </table>
           <div className="stats-notes">
             {least !== null ? <p data-testid="edge-at-least">{least}</p> : null}
-            <p>{`${table.order === 'clock' ? (cut === 'hour' ? 'In the order of the clock.' : 'In the order of the week.') : 'Most trades first.'} Win rate and averages show from 10 trades; from 10 to 29 they are early. A click on a row opens its trades.`}</p>
-            {table.overlapping ? <p data-testid="edge-overlap">Rows overlap: one trade can sit in several, so they do not add up to the total.</p> : null}
             <p data-testid="edge-luck">{LUCK_LINE}</p>
           </div>
         </>

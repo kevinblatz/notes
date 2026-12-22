@@ -2,7 +2,7 @@
  * The Stats charts: static inline SVG, sized by the width the page measured (one ResizeObserver
  * for all of Stats), coloured only through CSS variables, never animated, drawn by no library.
  *
- *   EquityChart   the running total, stepped, from zero, with the underwater strip beneath
+ *   EquityChart   the running total, stepped, from zero, with the strip of how far it fell beneath
  *   DaysChart     one column per trading day, up and down from zero; a column opens that day in the Log
  *   RChart        one dot per trade in half-R bins, the mean with its range; a dot opens its entry
  *   AccountLine   an account's running net, small, on its card
@@ -15,7 +15,8 @@ import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import type { DayPoint, EquitySeries, RDistribution } from '@shared/trades/stats'
 import { R_BIN } from '@shared/trades/stats'
 import type { DayKey } from '@shared/trades/types'
-import { count, day as dayLabel, money, r as rText, type Unit } from '../format'
+import { count, day as dayLabel, money, r as rText, rAverage, rToneOf, toneOf, toneOfR, type Unit } from '../format'
+import { Signed } from '../ui/Money'
 import { binSpan, columnsOf, extentWithZero, linear, niceAxis, pileDots, steppedPath, underwaterPath } from './chartGeometry'
 
 /** A value in the chart's unit: "+$1,880" or "+2.4R". */
@@ -73,7 +74,7 @@ const GUTTER = 58
 const LINE_HEIGHT = 150
 const STRIP_HEIGHT = 34
 
-export function EquityChart({ series, width }: { series: EquitySeries; width: number }) {
+export function EquityChart({ series, width, share = null }: { series: EquitySeries; width: number; share?: string | null }) {
   const unit: Unit = series.unit
   const values = series.points.map((point) => point.value)
   const what = unit === 'r' ? 'trades with R' : 'trades with money'
@@ -93,9 +94,10 @@ export function EquityChart({ series, width }: { series: EquitySeries; width: nu
   const deepest = Math.min(0, ...unders)
   const yUnder = linear(deepest === 0 ? -1 : deepest, 0, STRIP_HEIGHT - 2, 2)
   const last = values[values.length - 1]!
-  const label = `Equity, stepped by trade over ${count(values.length, 'trade', 'trades')}: from 0 to ${valueText(last, unit)}, highest ${valueText(Math.max(0, ...values), unit)}, deepest fall from a high by day ${valueText(deepest, unit)}.`
+  const label = `Equity, stepped by trade over ${count(values.length, 'trade', 'trades')}: from 0 to ${valueText(last, unit)}, highest ${valueText(Math.max(0, ...values), unit)}, deepest fall from a high ${valueText(deepest, unit)}.`
+  const end = <Signed tone={share !== null ? 'flat' : unit === 'r' ? toneOfR(last) : toneOf(last)}>{valueText(last, unit)}</Signed>
   return (
-    <ChartFrame title="Equity" note={`${count(values.length, unit === 'r' ? 'trade with R' : 'trade', unit === 'r' ? 'trades with R' : 'trades')} · ${valueText(last, unit)}`} testId="chart-equity">
+    <ChartFrame title="Equity" note={share !== null ? <>{share} · {end}</> : end} testId="chart-equity">
       <svg className="chart-svg" width={width} height={LINE_HEIGHT} viewBox={`0 0 ${width} ${LINE_HEIGHT}`} role="img" aria-label={label}>
         {axis.ticks.map((tick) => (
           <g key={tick}>
@@ -107,10 +109,10 @@ export function EquityChart({ series, width }: { series: EquitySeries; width: nu
         ))}
         <path className="chart-line" d={steppedPath(values, x, y)} />
       </svg>
-      <svg className="chart-svg chart-strip" width={width} height={STRIP_HEIGHT} viewBox={`0 0 ${width} ${STRIP_HEIGHT}`} role="img" aria-label={deepest === 0 ? 'Underwater: never below a high.' : `Underwater: how far the running total sat under its best at the end of each day, deepest ${valueText(deepest, unit)}.`}>
+      <svg className="chart-svg chart-strip" width={width} height={STRIP_HEIGHT} viewBox={`0 0 ${width} ${STRIP_HEIGHT}`} role="img" aria-label={deepest === 0 ? 'Fall: never below a high.' : `Fall: how far the running total sat under its best after each trade, deepest ${valueText(deepest, unit)}.`}>
         <line className="chart-zero" x1={GUTTER} x2={GUTTER + plot} y1={yUnder(0)} y2={yUnder(0)} />
         <text className="chart-label" x={GUTTER - 8} y={yUnder(0)} dy="0.32em" textAnchor="end">
-          Under
+          Fall
         </text>
         {deepest < 0 ? (
           <>
@@ -137,9 +139,11 @@ export function DaysChart({ days, unit, width, onOpen }: { days: readonly DayPoi
       </ChartFrame>
     )
   }
-  const up = values.filter((value) => value > 0).length
-  const down = values.filter((value) => value < 0).length
-  const flat = values.length - up - down
+  // Which way a day went is its money's to say, in $ and in R alike.
+  const went = shown.map((point) => (point.moneyEntries > 0 ? point.net : point.r))
+  const up = went.filter((value) => value > 0).length
+  const down = went.filter((value) => value < 0).length
+  const flat = went.length - up - down
   const [low, high] = extentWithZero(values)
   const axis = niceAxis(low, high, 3, unit === 'r' ? 50 : 100)
   const plot = Math.max(80, width - GUTTER - 4)
@@ -160,7 +164,8 @@ export function DaysChart({ days, unit, width, onOpen }: { days: readonly DayPoi
         ))}
         {columns.map((column) => {
           const point = shown[column.index]!
-          const name = `${dayLabel(point.day)}: ${valueText(values[column.index]!, unit)}, ${count(point.entries, 'trade', 'trades')}`
+          const name = `${dayLabel(point.day)}: ${valueText(values[column.index]!, unit)}, ${unit === 'r' && point.rTrades < point.trades ? `${point.rTrades} of ${point.trades} trades have R` : count(point.trades, 'trade', 'trades')}`
+          const tone = unit === 'r' ? rToneOf({ ...point, netEntries: point.moneyEntries }) : toneOf(point.net)
           return (
             <g
               key={point.day}
@@ -176,7 +181,7 @@ export function DaysChart({ days, unit, width, onOpen }: { days: readonly DayPoi
             >
               <title>{name}</title>
               <rect className="chart-hit-area" x={GUTTER + column.index * slot} y={2} width={slot} height={DAYS_HEIGHT - 16} />
-              <rect className={`chart-bar is-${column.sign > 0 ? 'gain' : column.sign < 0 ? 'loss' : 'flat'}`} x={GUTTER + column.x} y={column.y} width={column.width} height={column.height} rx={1} />
+              <rect className={`chart-bar is-${tone}`} x={GUTTER + column.x} y={column.y} width={column.width} height={column.height} rx={1} />
             </g>
           )
         })}
@@ -194,7 +199,7 @@ export function DaysChart({ days, unit, width, onOpen }: { days: readonly DayPoi
 const R_HEIGHT = 156
 const DOT = 3.5
 
-export function RChart({ dist, width, nameOf, onOpen }: { dist: RDistribution; width: number; nameOf: (id: string) => string; onOpen: (id: string) => void }) {
+export function RChart({ dist, width, nameOf, onOpen, share = null }: { dist: RDistribution; width: number; nameOf: (id: string) => string; onOpen: (id: string) => void; share?: string | null }) {
   const { dots, mean } = dist
   if (dots.length === 0) {
     return (
@@ -215,12 +220,12 @@ export function RChart({ dist, width, nameOf, onOpen }: { dist: RDistribution; w
   for (let value = Math.ceil(span.from / 100) * 100; value <= span.to + R_BIN; value += 100) wholeRs.push(value)
   const step = wholeRs.length > 9 ? 2 : 1
   const showMean = mean.value !== null && mean.tier !== 'few'
-  const meanLine = mean.value === null ? null : mean.tier === 'few' ? `mean: too few trades to say (${mean.n})` : `mean ${rText(mean.value)}${mean.tier === 'early' ? ', early' : ''}${mean.low !== null && mean.high !== null ? `, about ${rText(Math.round(mean.low))} to ${rText(Math.round(mean.high))}` : ''}`
+  const meanLine = mean.value === null || mean.tier === 'few' ? null : `average ${rAverage(mean.value)}${mean.tier === 'early' ? ', early' : ''}${mean.low !== null && mean.high !== null ? `, about ${rAverage(mean.low)} to ${rAverage(mean.high)}` : ''}`
   const above = dots.filter((dot) => dot.r > 0).length
   const below = dots.filter((dot) => dot.r < 0).length
   return (
-    <ChartFrame title="R distribution" note={`${count(dots.length, 'trade', 'trades')} · ${meanLine}`} testId="chart-r">
-      <svg className="chart-svg" width={width} height={R_HEIGHT} viewBox={`0 0 ${width} ${R_HEIGHT}`} role="group" aria-label={`R of each trade in half-R bins: ${above} above zero, ${below} below; ${meanLine}. Each dot opens its trade.`} onKeyDown={onMarksKey}>
+    <ChartFrame title="R distribution" note={[share, meanLine].filter(Boolean).join(' · ') || undefined} testId="chart-r">
+      <svg className="chart-svg" width={width} height={R_HEIGHT} viewBox={`0 0 ${width} ${R_HEIGHT}`} role="group" aria-label={`R of each trade in half-R bins: ${above} above zero, ${below} below${meanLine ? `; ${meanLine}` : ''}. Each dot opens its trade.`} onKeyDown={onMarksKey}>
         <line className="chart-zero" x1={edgeX(0)} x2={edgeX(0)} y1={4} y2={pileHeight + 2} />
         <line className="chart-axis" x1={left} x2={left + plot} y1={pileHeight + 2} y2={pileHeight + 2} />
         {wholeRs
@@ -271,7 +276,7 @@ export function RChart({ dist, width, nameOf, onOpen }: { dist: RDistribution; w
               const before = start - left > 130
               return (
                 <text className="chart-label" x={before ? start - 8 : end + 8} y={R_HEIGHT - 10} dy="0.32em" textAnchor={before ? 'end' : 'start'}>
-                  mean and its range
+                  average and its range
                 </text>
               )
             })()}

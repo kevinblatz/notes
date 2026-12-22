@@ -15,8 +15,9 @@ import type { Group, QueryContext } from '@shared/trades/query'
 import type { Dimension, Entry, SortKey } from '@shared/trades/types'
 import { announce } from '../../state/actions'
 import { openDay, setArrangement, toggleStar } from '../actions'
-import { r as rText, type Unit } from '../format'
+import { pts, r as rText, type Unit } from '../format'
 import { AccountDots } from '../ui/AccountDots'
+import { SummaryFigure } from '../calendar/Figure'
 import { Money } from '../ui/Money'
 import { Num } from '../ui/Num'
 import { ResultMark } from '../ui/ResultMark'
@@ -128,7 +129,7 @@ export const GroupRow = memo(function GroupRow({ group, dim, unit, today, figure
         )}
       </span>
       <span role={plain ? undefined : 'gridcell'} className="log-group-figure" style={onGrid ? { gridColumn: `${figureLine} / -2` } : undefined} data-testid="log-group-figure">
-        {held.cents !== null ? <Money cents={held.cents} size="md" /> : held.r !== null ? <Num strong>{held.r}</Num> : null}
+        <SummaryFigure summary={group.summary} unit={unit} />
       </span>
     </div>
   )
@@ -258,10 +259,12 @@ function cell(key: LogColumn, id: string, facts: RowFacts, fit: Fit, unit: Unit)
       const leads = fit.result === 'r'
       if (facts.missed) return leads ? notTaken(key, at) : null
       if (facts.saidOnly) return leads ? saidOnly(key, at, facts) : null
-      if (facts.r === null) return null
+      // A trade with no stop has no R: where R is the result, its points say how it went.
+      const said = facts.r !== null ? rText(facts.r) : leads && facts.points !== null ? pts(facts.points) : null
+      if (said === null) return null
       return (
         <span key={key} role="gridcell" className={`${base}${leads ? '' : ' log-figure'}`} style={at}>
-          {leads ? <Num strong>{rText(facts.r)}</Num> : rText(facts.r)}
+          {leads ? <Num strong>{said}</Num> : said}
         </span>
       )
     }
@@ -276,10 +279,11 @@ function cell(key: LogColumn, id: string, facts: RowFacts, fit: Fit, unit: Unit)
           </span>
         )
       }
-      // Without an R column of its own, a trade that only has an R shows it here.
-      return fit.line.r === undefined && facts.r !== null ? (
+      // Without an R column of its own, a trade that only has an R shows it here; with dollars hidden, one with no R its points.
+      const said = fit.line.r !== undefined ? null : facts.r !== null ? rText(facts.r) : unit === 'r' && facts.points !== null ? pts(facts.points) : null
+      return said !== null ? (
         <span key={key} role="gridcell" className={base} style={at}>
-          <Num strong>{rText(facts.r)}</Num>
+          <Num strong>{said}</Num>
         </span>
       ) : null
     }

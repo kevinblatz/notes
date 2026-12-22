@@ -24,7 +24,7 @@ import {
   tellsOf
 } from '@shared/trades/query'
 import type { Dimension, Entry, EntryData, Lens } from '@shared/trades/types'
-import { leg } from './harness'
+import { banded, leg, PLAIN } from './harness'
 import { LOGGED, NY, TODAY, contextFor, entry, filed, generated, journal, money, rules, trade } from './fixtures'
 
 const config = journal()
@@ -453,7 +453,7 @@ describe('the summary line', () => {
       filed(entry('run-bare', { kind: 'run', legs: [money(-5000)] }))
     ]
     expect(summarize(list, contextFor(list, config))).toEqual({
-      entries: 6, missed: 0, said: 0, wordsOnly: 0, accountResults: 5 + 1 + 1 + 1 + 1, wins: 4, losses: 2, breakevens: 2, r: 105, rTrades: 3, net: 108000 - 12000 + 0 + 140000 - 5000, netEntries: 5, partial: false, beforeFees: false
+      entries: 6, trades: 4 + 5 + 1, missed: 0, said: 0, wordsOnly: 0, accountResults: 5 + 1 + 1 + 1 + 1, wins: 4, losses: 2, breakevens: 2, r: 105, rTrades: 3, net: 108000 - 12000 + 0 + 140000 - 5000, netEntries: 5, partial: false, beforeFees: false, afterFees: true
     })
   })
 
@@ -478,10 +478,10 @@ describe('the summary line', () => {
   })
 
   it('tallies a run by the winners and losers he stated, never from its money', () => {
-    expect(tallyOf(filed(entry('a', { kind: 'run', losers: 2 })), 10)).toEqual({ wins: 0, losses: 2, breakevens: 0, counted: true })
-    expect(tallyOf(filed(entry('b', { kind: 'run', legs: [money(50000)] })), 10)).toEqual({ wins: 0, losses: 0, breakevens: 0, counted: false })
-    expect(tallyOf(trade('c', null), 10).counted).toBe(false)
-    expect(tallyOf(trade('d', 20), 25)).toMatchObject({ breakevens: 1, counted: true })
+    expect(tallyOf(filed(entry('a', { kind: 'run', losers: 2 })), PLAIN)).toEqual({ wins: 0, losses: 2, breakevens: 0, counted: true })
+    expect(tallyOf(filed(entry('b', { kind: 'run', legs: [money(50000)] })), PLAIN)).toEqual({ wins: 0, losses: 0, breakevens: 0, counted: false })
+    expect(tallyOf(trade('c', null), PLAIN).counted).toBe(false)
+    expect(tallyOf(trade('d', 20), banded(25))).toMatchObject({ breakevens: 1, counted: true })
   })
 })
 

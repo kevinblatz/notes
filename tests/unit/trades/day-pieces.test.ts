@@ -11,10 +11,10 @@ import { money, moneyParts, toneOf } from '../../../src/renderer/src/trades/form
 import { MARK_ORDER, markKindName, markSegments, type TextMark } from '../../../src/renderer/src/trades/ui/marks'
 
 describe('money in its parts', () => {
-  it('the parts joined are exactly what format.money writes', () => {
+  it('the parts joined are what format.money writes, which holds its minus to the dollars as well', () => {
     for (const cents of [421000, -125050, 0, 5, -99, 100000000, -1]) {
       const parts = moneyParts(cents)
-      expect(parts.sign + parts.whole + parts.fraction).toBe(money(cents))
+      expect(parts.sign + parts.whole + parts.fraction).toBe(money(cents)!.replace('\u2060', ''))
     }
     expect(moneyParts(-125050)).toEqual({ sign: '−', whole: '$1,250', fraction: '.50' })
     expect(moneyParts(48000)).toEqual({ sign: '+', whole: '$480', fraction: '' })

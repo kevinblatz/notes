@@ -196,14 +196,16 @@ describe('an imported entry on another clock', () => {
 
 describe('how the day rebuild writes things', () => {
   it('a day’s line and its short form', () => {
-    expect(dayLine({ trades: 11, wins: 6, losses: 4, flats: 1 })).toBe('11 trades · 6 wins · 4 losses · 1 flat')
-    expect(dayLine({ trades: 1, wins: 1, losses: 0, flats: 0 })).toBe('1 trade · 1 win')
-    expect(dayLine({ trades: 3, wins: 0, losses: 1, flats: 2 })).toBe('3 trades · 1 loss · 2 flat')
+    expect(dayLine({ trades: 11, wins: 6, losses: 4, flats: 1 })).toBe('11 trades · 6 W 4 L 1 BE')
+    expect(dayLine({ trades: 1, wins: 1, losses: 0, flats: 0 })).toBe('1 trade · 1 W')
+    expect(dayLine({ trades: 3, wins: 0, losses: 1, flats: 2 })).toBe('3 trades · 1 L 2 BE')
     expect(dayLine({ trades: 2, wins: 0, losses: 0, flats: 0 })).toBe('2 trades')
     expect(shortTally({ wins: 6, losses: 4 })).toBe('6 W 4 L')
-    expect(shortTally({ wins: 0, losses: 2 })).toBe('0 W 2 L')
+    expect(shortTally({ wins: 0, losses: 2 })).toBe('2 L')
+    expect(shortTally({ wins: 2, losses: 1, flats: 1 })).toBe('2 W 1 L 1 BE')
+    expect(shortTally({ wins: 0, losses: 0, breakevens: 1 })).toBe('1 BE')
     expect(shortTally({ wins: 0, losses: 0 })).toBe('')
-    expect(tallyOf({ entries: 11, wins: 6, losses: 4, breakevens: 1 })).toEqual({ trades: 11, wins: 6, losses: 4, flats: 1 })
+    expect(tallyOf({ trades: 11, wins: 6, losses: 4, breakevens: 1 })).toEqual({ trades: 11, wins: 6, losses: 4, flats: 1 })
   })
 
   it('how long a trade was held', () => {

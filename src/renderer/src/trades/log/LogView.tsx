@@ -25,8 +25,7 @@ import { announce } from '../../state/actions'
 import { clearFilters, openDay, openEntry, setPeriod, setSearch, toggleStar, trashEntry } from '../actions'
 import { useArrangement, useBookEntries, useLens, useLogRows, useQueryContext, useShowRules, useToday } from '../select'
 import { useTrades } from '../store'
-import { Money } from '../ui/Money'
-import { Num } from '../ui/Num'
+import { SummaryFigure } from '../calendar/Figure'
 import { COMPACT_BELOW, fitColumns, findStop, layoutTable, layoutTiles, ROW_HEIGHT, tileColumns, tileHeight, TILE_GAP, windowOf, WINDOW_FROM, type Layout, type LogItem } from './arrange'
 import { holds } from './facts'
 import { FilterRow } from './FilterRow'
@@ -245,12 +244,7 @@ export function LogView() {
             <div className="log-holds">
               {/* What the list holds, said once. A grouping that repeats rows has no total: its headings would not add up to it. */}
               <p className="log-summary" data-testid="log-summary">
-                {!grouping?.overlapping && held.cents !== null ? <Money cents={held.cents} size="lg" beforeFees={summary.beforeFees} testId="log-summary-money" /> : null}
-                {!grouping?.overlapping && held.r !== null ? (
-                  <span className="log-summary-r" data-testid="log-summary-r">
-                    <Num strong>{held.r}</Num>
-                  </span>
-                ) : null}
+                {!grouping?.overlapping ? <SummaryFigure summary={summary} unit={unit} size="lg" fees testId={unit === 'money' ? 'log-summary-money' : 'log-summary-r'} /> : null}
                 <span className="log-summary-text" data-testid="log-summary-text">
                   {grouping?.overlapping ? held.text.split(' · ')[0] : held.text}
                 </span>

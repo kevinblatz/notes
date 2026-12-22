@@ -31,7 +31,7 @@
  */
 import { INSTRUMENT_KEYS, type InstrumentKey } from '../../risk'
 import { DEFAULT_TIME_ZONE } from '../defaults'
-import { autoAnswers, legSize, splitTotal, stopDistanceOf } from '../math'
+import { NO_USUAL_STOP_KEY, autoAnswers, legSize, splitTotal, stopDistanceOf, usualStopOf } from '../math'
 import { isDayKey, parseClock, tradingDayAt } from '../time'
 import {
   TIMEFRAMES,
@@ -792,12 +792,6 @@ function withdrawFrom(draft: EntryData, keys: readonly string[], zone: string, p
   draft.reader.applied = draft.reader.applied.filter((key) => !gone.has(key))
 }
 
-/** "My usual stop" for the entry's market, in hundredths of a point; null when none is set. */
-function usualStopOf(data: Pick<EntryData, 'instrument'>, profile: JournalConfig['profile'] | undefined): Hundredths | null {
-  const usual = data.instrument === 'ES' || data.instrument === 'MES' ? profile?.usualStop?.sp : data.instrument === 'NQ' || data.instrument === 'MNQ' ? profile?.usualStop?.nq : null
-  return usual != null && usual > 0 ? usual : null
-}
-
 /**
  * Remove exactly the values these keys put in. A field goes back to empty (the day: to the
  * trading day the entry was logged on); a list item, a leg, a rule's answer go. Values from
@@ -870,6 +864,8 @@ export function setByHand<F extends HandField>(data: EntryData, field: F, value:
     const scalar = field as ScalarField
     const origin = draft.origins[scalar]
     if (origin?.from === 'default' && (scalar === 'instrument' || scalar === 'contracts') && value === null) dismissKey(draft, defaultMarker(scalar))
+    // His usual stop, emptied on this trade: it is not filled in again here (math.ts `riskStopOf`).
+    if (scalar === 'stopDistance' && value === null && draft.imported) dismissKey(draft, NO_USUAL_STOP_KEY)
     writeScalar(draft, scalar, value as never)
     delete draft.origins[scalar]
   }

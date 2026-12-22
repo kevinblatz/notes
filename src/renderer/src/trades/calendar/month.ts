@@ -5,7 +5,7 @@
  *   cellDayOf      the weekday cell an entry is drawn in (the grid has Monday to Friday only)
  *   monthOf        the weeks of a month: each cell's entries, tape, plan dots and summary, each
  *                  week's summary over its five days
- *   dayValue       the one number a cell shows and is tinted by, in the lens's unit
+ *   dayValue       what a cell is tinted by: the day's money, whichever unit the lens shows
  *   tintCap        his 90th-percentile day: the money tint stops getting deeper there
  *   moneyStep      0 to 3 each way, capped at that day
  *   planStep       0 to 3, neutral: how much of the day's answered plan was followed
@@ -97,13 +97,12 @@ export function entriesOfDay(day: DayKey, entries: readonly Entry[], zone = DEFA
 /** One day's cell (also the day page's list): its entries in time order, their marks and plan dots. */
 export function dayOf(day: DayKey, entries: readonly Entry[], ctx: QueryContext, inMonth = true): CalendarDay {
   const zone = ctx.config.profile.timeZone
-  const band = ctx.config.profile.breakevenBandR100
   const sorted = [...entries].sort((a, b) => compareWhen(a, b, zone))
   return {
     day,
     inMonth,
     entries: sorted,
-    marks: sorted.map((entry) => ({ id: entry.id, mark: markOf(entry, band), run: entry.data.kind === 'run' })),
+    marks: sorted.map((entry) => ({ id: entry.id, mark: markOf(entry, ctx), run: entry.data.kind === 'run' })),
     plan: sorted.filter((entry) => !inNoFigure(entry.data)).map((entry) => planOf(entry.data).status),
     summary: summarize(sorted, ctx)
   }
@@ -161,9 +160,12 @@ export function dayToOpen(cell: Pick<CalendarDay, 'day' | 'entries'>): DayKey {
   return [...days][0]!
 }
 
-/** The figure a cell shows and is tinted by: money in scope, or R with dollars hidden. Null when it has none. */
-export function dayValue(summary: Summary, unit: Lens['unit']): number | null {
-  if (unit === 'r') return summary.rTrades > 0 ? summary.r : null
+/**
+ * What a cell is tinted by: the money the day made, in $ and in R alike (the wash says no amount).
+ * A day he made money on is never red because the trades that did best have no R. Null when no
+ * money is known.
+ */
+export function dayValue(summary: Pick<Summary, 'net' | 'netEntries'>): number | null {
   return summary.netEntries > 0 ? summary.net : null
 }
 

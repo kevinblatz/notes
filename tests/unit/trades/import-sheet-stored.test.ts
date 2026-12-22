@@ -104,13 +104,13 @@ function same(sheet: Review, own: Journal, said: string): void {
   expect(sheet.tally, said).toMatchObject({ trades: pages.trades, wins: pages.wins, losses: pages.losses, flats: pages.flats })
   for (const line of lines) {
     const entry = stored.find((item) => orderKeys(item.data).some((key) => orderKeys(line.planned.data).includes(key)))!
-    const net = entryNet(entry.data, { type: 'all' }, config)
+    const net = entryNet(entry.data, { config })
     expect(line.cents, `${said}: the ${line.minutes} line`).toBe(net.known ? net.cents : null)
   }
   // Each account's row, for the accounts he took.
   for (const total of sheet.totals.filter((item) => item.ticked)) {
     const id = accountIdOf(total.platform, config)!
-    const nets = stored.flatMap((entry) => entry.data.legs.filter((leg) => leg.accountId === id && leg.status === 'taken').map((leg) => legNet(leg, entry.data)))
+    const nets = stored.flatMap((entry) => entry.data.legs.filter((leg) => leg.accountId === id && leg.status === 'taken').map((leg) => legNet(leg, entry.data, config.profile)))
     expect(total.cents ?? 0, `${said}: ${total.name}`).toBe(nets.reduce((sum, net) => sum + (net?.cents ?? 0), 0))
     expect(total.trades, `${said}: ${total.name}`).toBe(nets.length)
   }

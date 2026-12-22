@@ -33,7 +33,7 @@ export const Tile = memo(function Tile({ entry, group, ctx, unit, selected, show
   const cover = coverShot(entry.data)
   const shots = entry.data.shots.length
   const aside = facts.missed || facts.saidOnly
-  const figure = aside ? null : result(facts.net, facts.r, unit)
+  const figure = aside ? null : result(facts.net, facts.r, unit, facts.points)
   // The R beside the money, when both are known and both may show.
   const alsoR = unit === 'money' && facts.net.known && facts.r !== null && !aside ? rText(facts.r) : null
   // The idea leads; with a picture and no facts, the first words stand in for them.

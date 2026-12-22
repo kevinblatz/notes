@@ -10,24 +10,26 @@ import type { AccountColor } from '@shared/trades/types'
 import { count, kindWord, money, type Unit } from '../format'
 import { useConfig, useLensEntries, useQueryContext, useUnit } from '../select'
 import { AccountDots } from '../ui/AccountDots'
+import { Money } from '../ui/Money'
 import { AccountLine } from './Charts'
 import { openKey } from './open'
 
 const KIND_NAMES = { evaluation: 'Evals', funded: 'Funded', personal: 'Personal', sim: 'Sim', unknown: 'Kind not known' } as const
 
 function Card({ card, color, unit, lineWidth }: { card: AccountCard; color: AccountColor | null; unit: Unit; lineWidth: number }) {
-  const net = unit === 'money' && card.net.n > 0 && card.net.value !== null ? money(card.net.value) : null
+  const cents = unit === 'money' && card.net.n > 0 ? card.net.value : null
+  const net = cents === null ? null : money(cents)
   const about = [card.firm, card.kind ? kindWord(card.kind) : null].filter(Boolean).join(' · ')
   return (
-    <button type="button" className="account-card" onClick={() => openKey('account', card.key)} aria-label={`${card.label}${about ? `, ${about}` : ''}: ${count(card.entries, 'trade', 'trades')}${net ? `, ${net}` : ''}`} data-testid="account-card" data-key={card.key}>
+    <button type="button" className="account-card" onClick={() => openKey('account', card.key)} aria-label={`${card.label}${about ? `, ${about}` : ''}: ${count(card.trades, 'trade', 'trades')}${net ? `, ${net}` : ''}`} data-testid="account-card" data-key={card.key}>
       <span className="account-card-head">
         <AccountDots dots={[{ id: card.key, color }]} />
         <span className="account-card-name">{card.label}</span>
       </span>
       {about ? <span className="account-card-about">{about}</span> : null}
       <span className="account-card-figures">
-        {net ? <span className="num is-strong account-card-net">{net}</span> : null}
-        <span className="account-card-count">{count(card.entries, 'trade', 'trades')}</span>
+        <Money cents={cents} className="account-card-net" />
+        <span className="account-card-count">{count(card.trades, 'trade', 'trades')}</span>
       </span>
       {unit === 'money' ? <AccountLine values={card.line.map((point) => point.value)} width={lineWidth} /> : null}
     </button>
@@ -61,7 +63,7 @@ export function AccountsPage({ width }: { width: number }) {
       </section>
       {cards.kinds.length > 0 ? (
         <section className="stats-section" aria-labelledby="accounts-kinds">
-          <h2 className="stats-heading" id="accounts-kinds">
+          <h2 className="stats-heading" id="accounts-kinds" title="A trade on an eval and a funded account is in both rows.">
             By kind
           </h2>
           <table className="stats-table" data-testid="account-kinds">
@@ -84,13 +86,12 @@ export function AccountsPage({ width }: { width: number }) {
                   <th scope="row" className="stats-label">
                     {KIND_NAMES[kind.kind]}
                   </th>
-                  <td className="num">{kind.entries}</td>
-                  {unit === 'money' ? <td className="num is-strong">{kind.accountResults > 0 ? money(kind.net) : ''}</td> : null}
+                  <td className="num">{kind.trades}</td>
+                  {unit === 'money' ? <td className="num">{kind.accountResults > 0 ? <Money cents={kind.net} size="sm" /> : null}</td> : null}
                 </tr>
               ))}
             </tbody>
           </table>
-          <p className="stats-notes-line">A trade on an eval and a funded account is in both rows.</p>
         </section>
       ) : null}
     </div>

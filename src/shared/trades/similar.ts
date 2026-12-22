@@ -7,6 +7,7 @@
  * fixed weight, and an earlier entry is a look-alike only past three fixed thresholds.
  */
 import { entryNet, inNoFigure, isSaidOnly, isTradeLike, markOf, planOf, realizedR } from './math'
+import { JOINED_MINUS, MINUS } from './minus'
 import { compareWhen, dayLabel, isLive, labelOf, sessionKey } from './query'
 import type { Cents, Entry, EntryData, JournalConfig, R100, Timeframe } from './types'
 
@@ -129,7 +130,6 @@ export function findLookAlikes(entry: Entry, entries: readonly Entry[], config: 
 
 // ---------------------------------------------------------------- the line
 
-const MINUS = '−'
 
 const digits = (value: number, places: number): string => {
   const text = (Math.abs(value) / 100).toFixed(places)
@@ -137,16 +137,19 @@ const digits = (value: number, places: number): string => {
   return `${whole!.replace(/\B(?=(\d{3})+$)/g, ',')}${fraction ? `.${fraction}` : ''}`
 }
 
-/** "+$480", "−$1,250.50": always a sign, the true minus, cents only when there are some. */
+/**
+ * "+$480", "−$1,250.50": always a sign, the true minus, cents only when there are some. The minus
+ * is joined to the dollars (minus.ts), so no line ends between them.
+ */
 export function moneyText(cents: Cents): string {
-  const sign = cents > 0 ? '+' : cents < 0 ? MINUS : ''
+  const sign = cents > 0 ? '+' : cents < 0 ? JOINED_MINUS : ''
   return `${sign}$${digits(cents, cents % 100 === 0 ? 0 : 2)}`
 }
 
-/** "+2.3R", "−1R", "0R". */
+/** "+2.3R", "−1R", "0R": one decimal at most, everywhere, so two of them side by side read the same way. */
 export function rText(r: R100): string {
-  const sign = r > 0 ? '+' : r < 0 ? MINUS : ''
-  return `${sign}${digits(r, r % 100 === 0 ? 0 : r % 10 === 0 ? 1 : 2)}R`
+  const tenths = Math.round(Math.abs(r) / 10)
+  return `${tenths === 0 ? '' : r > 0 ? '+' : MINUS}${digits(tenths * 10, tenths % 10 === 0 ? 0 : 1)}R`
 }
 
 /** The id of the liquidity sweep in the starting list: it is said as what came first ("… after a sweep"). */
@@ -179,15 +182,15 @@ function sharedText(shared: readonly SharedFeature[], config: JournalConfig): st
 
 /** How the earlier one went, in the lens's unit: a number when there is one, else the outcome in a word. */
 function resultText(data: EntryData, config: JournalConfig, unit: 'money' | 'r'): string {
-  const r = realizedR(data)
+  const r = realizedR(data, { config })
   if (unit === 'money') {
-    const net = entryNet(data, { type: 'all' }, config)
+    const net = entryNet(data, { config })
     // Said as the rest of the tab says it: worked out without fees, or not every account in yet.
     if (net.known) return `${moneyText(net.cents)}${net.beforeFees ? ' before fees' : ''}${net.partial ? ' so far' : ''}`
   }
   if (r !== null) return rText(r)
   // In R mode a dollar figure is never shown, so money only tells which way it went.
-  const mark = markOf(data, config.profile.breakevenBandR100)
+  const mark = markOf(data, { config })
   return mark === 'up' ? 'a win' : mark === 'down' ? 'a loss' : mark === 'flat' ? 'breakeven' : 'no result logged'
 }
 

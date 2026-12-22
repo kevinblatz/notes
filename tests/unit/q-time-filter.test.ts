@@ -92,7 +92,7 @@ describe('time-of-day stats in Q', () => {
       ).toEqual(['last', 'start'])
       expect(stats.answer).toContain('You won 1 of 2 trades with results')
       expect(stats.answer).toContain('not enough yet: 2 of 30')
-      expect(stats.answer).toContain('1 flat')
+      expect(stats.answer).toContain('1 W 1 BE')
     }
   })
   it('resolves manual entries on their saved NY clock and imported DST dates from UTC', () => {
@@ -175,14 +175,14 @@ describe('time-of-day stats in Q', () => {
     expect(j.rows.find((t) => t.id === 'mixed')).toMatchObject({ net: null, gross: null, outcome: 'loss' })
     expect(ask(rows, morning).answer).toContain('+$34 net on 2 of 5')
     expect(ask(rows, 'My gross profit before 10 AM').answer).toContain('+$50 before fees on 1 of 5')
-    expect(ask(rows, 'How much did I pay in fees before 10 AM?').answer).toContain('−$0.40 in fees on 1 of 5')
+    expect(ask(rows, 'How much did I pay in fees before 10 AM?').answer).toContain('−\u2060$0.40 in fees on 1 of 5')
     expect(ask(rows, 'My MNQ results before 10am').matches.find((m) => m.id === 'gross')?.result).not.toContain('$')
   })
   it('keeps dollar amounts out of a journal showing only R', () => {
     const j = journal([trade('risk', '14:30', 2222, { r: 145 })])
     j.unit = 'r'
     const stats = reportEvidence(j, morning)
-    expect(stats.answer).toContain('1.45R')
+    expect(stats.answer).toContain('+1.5R')
     expect(JSON.stringify(stats)).not.toContain('$')
     expect(reportEvidence(j, 'My net profit before 10 am').count).toBe(0)
   })

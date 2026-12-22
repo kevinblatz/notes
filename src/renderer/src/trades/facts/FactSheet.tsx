@@ -302,7 +302,7 @@ function FactChip({ entryId, fact, quote, onClick, onRemove, expanded }: { entry
 }
 
 /** A line of ", " parts that wraps only between parts: "−$250 in total" never splits. */
-function Phrases({ text }: { text: string }) {
+export function Phrases({ text }: { text: string }) {
   const parts = text.split(', ')
   return (
     <>

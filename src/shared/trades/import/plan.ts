@@ -34,12 +34,13 @@
  */
 import { INSTRUMENT_KEYS, type InstrumentKey } from '../../risk'
 import { BOOK_NAME, BOOKS, bookOf, otherBook } from '../book'
+import { fileGross } from '../math'
 import { isNoted, realStartMin } from '../query'
 import { contextFor } from '../reader/apply'
 import { readerContext } from '../reader/context'
 import { MISSED_KEY, readEntry, type NotTaken, type Reading } from '../reader/read'
 import { journalClock, momentOf, tradingDayAt } from '../time'
-import { ACCOUNT_COLORS, type Account, type AccountKind, type Book, type Cents, type DayKey, type Entry, type EntryData, type JournalConfig } from '../types'
+import { ACCOUNT_COLORS, type Account, type AccountKind, type Book, type Cents, type DayKey, type Entry, type EntryData, type JournalConfig, type Leg } from '../types'
 import { buildTrades } from './build'
 import { coverOf, readAgain } from './again'
 import { accountIdOf, entryFromTrades, feesOf, fileNet, importedRoot, leadOf, mergeTrades, platformName, pricesFit, toHundredths, type Wrong } from './entry'
@@ -76,12 +77,15 @@ const clock = (minutes: number): string => `${Math.floor(minutes / 60)}:${String
 /**
  * Whether two versions of an entry hold the same numbers from the file: what an import writes
  * (day, times, market, direction, prices, size, legs, the mark), leaving aside the moment of the
- * import. Everything else on the entry is his, and no reason to call a trade changed.
+ * import. Everything else on the entry is his, and no reason to call a trade changed. Neither is
+ * his fee: what an import wrote down from it is worked out again whenever the money is read
+ * (math.ts `legNet`), so a fee set since then does not make every trade of an old file new again.
  */
 function sameNumbers(a: EntryData, b: EntryData): boolean {
+  const leg = ({ feesFrom, ...rest }: Leg): unknown => (feesFrom === 'setting' ? { ...rest, netCents: fileGross({ ...rest }) ?? rest.netCents, feesCents: null } : feesFrom ? { ...rest, feesFrom } : rest)
   const numbers = (data: EntryData): unknown => [
     data.day, data.entryMin, data.exitMin, data.instrument, data.direction, data.entryPrice, data.exitPrice, data.stopPrice, data.targetPrice,
-    data.stopDistance, data.contracts, data.legs, data.origins, data.imported ? { ...data.imported, at: 0 } : null
+    data.stopDistance, data.contracts, data.legs.map(leg), data.origins, data.imported ? { ...data.imported, at: 0 } : null
   ]
   return equal(numbers(a), numbers(b))
 }

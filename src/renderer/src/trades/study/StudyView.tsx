@@ -2,7 +2,7 @@
  * Study (spec 6.7, DAY.md 5.7): the Starred shelf on top (Shelf.tsx: every trade he starred, on
  * its own), and under it three doors over the trades the list shows (the lens and its search).
  *
- *   Replay these N        every one of them, oldest first
+ *   Replay these N        those with a picture or words, oldest first; how many have neither is said quietly
  *   Not looked at yet     those Study has not been through: the review queue
  *   Model trades          those he marked as model examples
  *
@@ -13,7 +13,9 @@ import '../../styles/trades-study.css'
 import { ChevronRight, Star } from 'lucide-react'
 import { useMemo } from 'react'
 import { openStudy } from '../actions'
-import { useBookEntries, useConfig, useLogRows } from '../select'
+import { hasEntryChart } from '../chart/TradeChart'
+import { useAllEntries, useBookEntries, useConfig, useLogRows } from '../select'
+import { getTrades } from '../store'
 import { EmptyState } from '../ui/EmptyState'
 import { DOOR_TITLES, doorsOf, type Door } from './model'
 import { Shelf } from './Shelf'
@@ -22,7 +24,7 @@ import { studyFrom } from './session'
 const DOOR_ORDER: readonly Door[] = ['replay', 'unseen', 'model']
 
 const WHAT: Record<Door, string> = {
-  replay: 'Everything showing, oldest first.',
+  replay: 'What is showing, oldest first.',
   unseen: 'The ones Study has not been through yet.',
   model: 'The ones you marked as model examples.'
 }
@@ -39,7 +41,9 @@ export function StudyView() {
   const zone = useConfig().profile.timeZone
   // Anything logged in the calendar showing.
   const anyEntries = useBookEntries().length > 0
-  const doors = useMemo(() => doorsOf(rows, zone), [rows, zone])
+  // The day's charts are on other entries: read again when any of them changes.
+  const all = useAllEntries()
+  const doors = useMemo(() => doorsOf(rows, zone, (entry) => hasEntryChart(entry, getTrades())), [rows, zone, all])
 
   if (!anyEntries) {
     return (
@@ -58,6 +62,14 @@ export function StudyView() {
           const ids = doors[door]
           const empty = ids.length === 0
           const title = DOOR_TITLES[door]
+          const what =
+            doors.bare > 0 && doors.replay.length === 0 && door !== 'model'
+              ? 'None of these has a picture or words yet.'
+              : empty
+                ? WHY_EMPTY[door]
+                : door === 'replay' && doors.bare > 0
+                  ? `${WHAT[door]} ${doors.bare} without a picture or words.`
+                  : WHAT[door]
           const name = door === 'replay' ? `${title} ${ids.length}` : `${title} (${ids.length})`
           return (
             <li key={door}>
@@ -80,7 +92,7 @@ export function StudyView() {
                 </span>
                 <span className="study-door-count num">{ids.length}</span>
                 <span className="study-door-what" id={`study-door-${door}-what`}>
-                  {empty ? WHY_EMPTY[door] : WHAT[door]}
+                  {what}
                 </span>
                 <ChevronRight size={16} className="study-door-go" aria-hidden="true" />
               </button>

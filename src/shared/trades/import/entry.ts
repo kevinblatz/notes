@@ -8,12 +8,13 @@
  * mistakes, rule answers, pictures, review, a typed R) is passed through untouched.
  */
 import { MAX_PRICE } from '../sanitize'
+import { fileGross, usualStopOf } from '../math'
 import { realEndMin, realStartMin } from '../query'
 import { newEntryData, withdrawKeys } from '../reader/apply'
 import { addDays, hasLegacyTradingDay, journalClock, momentOf, tradingDayAt } from '../time'
 import type { InstrumentKey } from '../../risk'
 import type { Cents, EntryData, Hundredths, ImportMark, JournalConfig, Leg } from '../types'
-import { contractRoot, familyOf, ticksInHundredths } from './products'
+import { contractRoot, ticksInHundredths } from './products'
 import type { FileTrade, PlanOptions, Price4 } from './types'
 
 /** A platform account's name as it is compared: spaces evened out, capitals ignored. */
@@ -62,8 +63,11 @@ export function feesOf(trade: Pick<FileTrade, 'grossCents' | 'feesCents' | 'inst
   if (trade.feesCents !== null) return { cents: trade.feesCents, from: 'file' }
   const perSide = trade.instrument === null ? undefined : profile?.feePerSide?.[trade.instrument]
   if (perSide === undefined || !Number.isSafeInteger(perSide) || perSide < 0) return null
-  return { cents: trade.fills.reduce((sides, fill) => sides + fill.qty, 0) * perSide, from: 'setting' }
+  return { cents: sidesOf(trade) * perSide, from: 'setting' }
 }
+
+/** Every contract bought and every contract sold on a trade: what a fee is paid on. */
+const sidesOf = (trade: Pick<FileTrade, 'fills'>): number => trade.fills.reduce((sides, fill) => sides + fill.qty, 0)
 
 /** What this account made on the trade: the fills' gross less its fees when they are known (the file's, or his fee per side); null without a result. */
 export function fileNet(trade: Pick<FileTrade, 'grossCents' | 'feesCents' | 'instrument' | 'fills'>, profile?: Pick<JournalConfig['profile'], 'feePerSide'>): Cents | null {
@@ -89,8 +93,21 @@ function fileLeg(id: string, trade: FileTrade, market: InstrumentKey | null, con
     netCents,
     netFrom: netCents === null ? null : 'file',
     feesCents: fees?.cents ?? null,
-    ...(fees ? { feesFrom: fees.from } : {})
+    ...(fees ? { feesFrom: fees.from } : {}),
+    ...(trade.tOut !== null && sidesOf(trade) !== trade.qty * 2 ? { sides: sidesOf(trade) } : {})
   }
+}
+
+/**
+ * The fees he typed on this account's part stay when its trade is brought up to date from a file
+ * that has none: nothing in the file says otherwise. A file with fees of its own, or a trade that
+ * is another size now, is read as it is.
+ */
+function withHisFees(leg: Leg, was: Leg | null, trade: Pick<FileTrade, 'feesCents'>): Leg {
+  if (was === null || was.netFrom !== 'file' || was.feesCents === null || was.feesFrom || trade.feesCents !== null || was.contracts !== leg.contracts) return leg
+  const { feesFrom: _setting, ...rest } = leg
+  const gross = fileGross(leg)
+  return gross === null ? leg : { ...rest, netCents: gross - was.feesCents, feesCents: was.feesCents }
 }
 
 /**
@@ -141,7 +158,8 @@ export function leadOf(trades: readonly FileTrade[]): FileTrade {
 
 /** What the mark keeps of a trade as a whole: its moments, its contract, and that its stop was moved when the file shows it. */
 function marked(lead: FileTrade): Pick<ImportMark, 'contract' | 'tIn' | 'tOut' | 'stopMoved'> {
-  return { contract: lead.contract, tIn: lead.tIn, tOut: lead.tOut, ...(lead.stopMoved ? { stopMoved: { first: entryPrice(lead, lead.stopMoved.first) } } : {}) }
+  const moved = lead.stopMoved
+  return { contract: lead.contract, tIn: lead.tIn, tOut: lead.tOut, ...(moved ? { stopMoved: { first: entryPrice(lead, moved.first), last: entryPrice(lead, moved.levels[moved.levels.length - 1] ?? null) } } : {}) }
 }
 
 const markOf = (trade: FileTrade): { account: string; key: string } => ({ account: trade.account, key: trade.key })
@@ -155,6 +173,11 @@ const markOf = (trade: FileTrade): { account: string; key: string } => ({ accoun
  * as a default distance (dim, replaced by anything typed or read). On a later import of the same
  * trade a stop or a target only fills an empty place (one he typed since is his), and the
  * stand-in distance is left as it was put: changing "my usual stop" does not rewrite old trades.
+ *
+ * A stop he moved is not the risk he took. The stop he said or typed for that trade stands then,
+ * else the first one when the file still tells it, else none, and the usual stop stands in. An
+ * entry brought in by a version that wrote the moved stop down (`wasMoved`: one of the levels the
+ * file has at the end, on an entry whose mark does not say it was moved) loses it on the next drop.
  */
 function putNumbers(draft: EntryData, lead: FileTrade, config: JournalConfig, first: boolean): void {
   const overwrite = first
@@ -171,7 +194,11 @@ function putNumbers(draft: EntryData, lead: FileTrade, config: JournalConfig, fi
 
   const stop = entryPrice(lead, lead.stop)
   const target = entryPrice(lead, lead.target)
-  if (stop !== null && (overwrite || draft.stopPrice === null)) {
+  const moved = lead.stopMoved?.levels.map((level) => entryPrice(lead, level)) ?? []
+  const wasMoved = !first && !draft.imported?.stopMoved && draft.stopPrice !== stop && draft.origins.stopPrice === undefined && moved.includes(draft.stopPrice)
+  if (wasMoved) draft.stopPrice = null
+  const his = draft.stopPrice !== null || (draft.stopDistance !== null && draft.origins.stopDistance?.from !== 'default')
+  if (stop !== null && (lead.stopMoved ? !his : overwrite || draft.stopPrice === null)) {
     draft.stopPrice = stop
     delete draft.origins.stopPrice
   }
@@ -185,10 +212,9 @@ function putNumbers(draft: EntryData, lead: FileTrade, config: JournalConfig, fi
       draft.stopDistance = null
       delete draft.origins.stopDistance
     }
-  } else if (first && (draft.stopDistance === null || draft.origins.stopDistance?.from === 'default')) {
-    const family = familyOf(lead.instrument)
-    const usual = family === null ? null : config.profile.usualStop?.[family] ?? null
-    if (usual !== null && usual > 0) {
+  } else if ((first || wasMoved) && (draft.stopDistance === null || draft.origins.stopDistance?.from === 'default')) {
+    const usual = usualStopOf(lead, config.profile)
+    if (usual !== null) {
       draft.stopDistance = usual
       draft.origins.stopDistance = { from: 'default' }
     } else if (draft.origins.stopDistance?.from === 'default') {
@@ -357,7 +383,8 @@ function refreshImported(before: EntryData, mark: ImportMark, trades: readonly F
     let index = legs.get(name) ?? -1
     // An account new to the mark may already have a leg here: worked out by size, or typed by him.
     if (index === -1 && accountId !== null) index = draft.legs.findIndex((leg) => leg.accountId === accountId)
-    const leg = fileLeg(index === -1 ? options.newId() : draft.legs[index]!.id, trade, market, config)
+    const was = index === -1 ? null : draft.legs[index]!
+    const leg = withHisFees(fileLeg(was?.id ?? options.newId(), trade, market, config), was, trade)
     if (index === -1) draft.legs.push(leg)
     else draft.legs[index] = leg
 

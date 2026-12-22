@@ -4,11 +4,12 @@
  * null) and is not drawn. Only the rows near the viewport ask for this, so it never runs over
  * the whole journal.
  */
-import { inNoFigure, isSaidOnly, markOf, outcomeOf, planOf, type EntryNet, type Mark } from '@shared/trades/math'
+import { inNoFigure, isSaidOnly, markOf, outcomeOf, planOf, pointsOf, type EntryNet, type Mark } from '@shared/trades/math'
 import { inScope, legAccounts } from '@shared/trades/math'
+import { JOINED_MINUS, MINUS } from '@shared/trades/minus'
 import { labelOf, netOf, realStartMin, tradeR, type QueryContext, type Summary } from '@shared/trades/query'
-import type { AccountColor, Direction, Entry, EntryData, Outcome, R100, Shot } from '@shared/trades/types'
-import { clock, count, day, MINUS, money, price, r as rText, shortTally, toneOf, tradesParts, type Tone, type Unit } from '../format'
+import type { AccountColor, Direction, Entry, EntryData, Hundredths, Outcome, R100, Shot } from '@shared/trades/types'
+import { clock, count, day, money, price, r as rText, shortTally, toneOf, tradesParts, type Tone, type Unit } from '../format'
 import { openRules } from '../facts/model'
 
 /** One dot of ui/AccountDots (its `AccountDot`, restated so this file stays free of React). */
@@ -66,6 +67,8 @@ export interface RowFacts {
   /** Rules on the entry not answered yet (shown as a quiet marker beside `plan`, never coloured). */
   planOpen: number
   r: R100 | null
+  /** What it made in points; null when a price is not known, and for a trade in no figure. */
+  points: Hundredths | null
   net: EntryNet
   /** The first line of the paragraph, cut to a length a row can hold. */
   words: string
@@ -132,9 +135,8 @@ export function rowFacts(entry: Entry, ctx: QueryContext): RowFacts {
     for (let index = 0; index < many && dots.length < MAX_DOTS; index++) dots.push({ id: leg.id, color })
   }
   const words = firstWords(data.rawText)
-  const band = ctx.config.profile.breakevenBandR100
-  const mark = markOf(entry, band)
-  const outcome = inNoFigure(data) || data.kind !== 'trade' ? null : outcomeOf(data, band)
+  const mark = markOf(entry, ctx)
+  const outcome = inNoFigure(data) || data.kind !== 'trade' ? null : outcomeOf(data, ctx)
   const net = netOf(entry, ctx)
   const trades = tradesText(data)
   return {
@@ -166,7 +168,8 @@ export function rowFacts(entry: Entry, ctx: QueryContext): RowFacts {
     plan: plan.answered === 0 ? '' : `${plan.followed}/${plan.answered}`,
     planSaid: plan.answered === 0 ? '' : `Plan: ${plan.followed} of ${plan.answered} followed${open > 0 ? ` · ${open} open` : ''}`,
     planOpen: open,
-    r: tradeR(entry),
+    r: tradeR(entry, ctx),
+    points: inNoFigure(data) ? null : pointsOf(data),
     net,
     words,
     pictureOnly: words === '' && data.shots.length > 0,
@@ -184,7 +187,7 @@ export function tileLine(facts: RowFacts, withDate: boolean): string {
 export function rowSaid(facts: RowFacts, resultText: string | null, markSaid: string): string {
   const market = [facts.instrument, facts.trades ? `${facts.trades.replace('×', '').replace('–', ' to ')} trades` : (facts.direction ?? '')].filter(Boolean).join(' ')
   const what = facts.hasFacts ? [market, facts.setup] : [facts.pictureOnly ? 'Picture only' : facts.words.slice(0, 80)]
-  const result = facts.missed ? 'not taken' : facts.saidOnly ? 'said only' : [markSaid.toLowerCase(), resultText?.replace(MINUS, 'minus ') ?? ''].filter(Boolean).join(', ')
+  const result = facts.missed ? 'not taken' : facts.saidOnly ? 'said only' : [markSaid.toLowerCase(), resultText?.replace(JOINED_MINUS, 'minus ').replace(MINUS, 'minus ') ?? ''].filter(Boolean).join(', ')
   return [facts.date, facts.time, ...what, facts.accounts > 0 ? count(facts.accounts, 'account', 'accounts') : '', facts.planSaid, result].filter(Boolean).join(', ')
 }
 
@@ -192,7 +195,7 @@ export function rowSaid(facts: RowFacts, resultText: string | null, markSaid: st
 
 /** What a set of trades holds and what it made: the list's one line, a heading, a tag's figures. */
 export interface Holds {
-  /** "38 trades · 23 W 13 L": how many, and how they went when any was won or lost. */
+  /** "38 trades · 23 W 13 L 2 BE": how many, and how they went when any has a result. With the lens on R and only a part of them having one: "30 of 38 trades have R · 23 W 13 L 2 BE". */
   text: string
   /** What they made, with dollars showing and at least one result; null otherwise. */
   cents: number | null
@@ -209,7 +212,7 @@ export interface Holds {
  */
 export function holds(summary: Summary, unit: Unit): Holds {
   const tally = shortTally(summary)
-  const { trades, beside } = tradesParts(summary)
+  const { trades, beside } = tradesParts(summary, unit)
   return {
     text: [trades, tally, ...beside].filter(Boolean).join(' · '),
     cents: unit === 'money' && summary.netEntries > 0 ? summary.net : null,

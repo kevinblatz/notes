@@ -73,6 +73,9 @@ function chartOfEntry(entry: Entry | null, state: TradesState): { shot: ChartSho
 /** The day page this entry's chart is read from (dayRecord.ts): the same answer for the drawing and for the pictures that stand in. */
 export const useDayChartRecord = (entryId: string): Entry | null => useTrades((state) => dayChartRecordFor(entryById(entryId, state), state))
 
+/** `useHasEntryChart` for one of many, outside a hook. */
+export const hasEntryChart = (entry: Entry, state: TradesState): boolean => chartOfEntry(entry, state) !== null
+
 /** Whether EntryChart would draw something for this entry (so a page can lay itself out before it does). */
 export function useHasEntryChart(entryId: string): boolean {
   return useTrades((state) => chartOfEntry(entryById(entryId, state), state) !== null)

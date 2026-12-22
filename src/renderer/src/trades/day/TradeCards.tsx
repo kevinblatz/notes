@@ -39,6 +39,8 @@ function Card({ entry, card, canSplit, onSplit }: { entry: Entry; card: TradeCar
   const when = card.startMin === null ? null : card.kind === 'run' && card.endMin !== null ? clockRange(card.startMin, card.endMin) : clock(card.startMin)
   const size = [card.contracts, card.instrument].filter((part) => part !== null).join(' ')
   const run = card.kind === 'run' ? [card.runCount, card.runTally ? shortTally(card.runTally) : null].filter(Boolean).join(' · ') : null
+  // With the lens on R, a trade without one has its points as its result: they are not said twice.
+  const pointsHere = card.points !== null && !card.missed && (unit === 'money' || card.r !== null || card.saidOnly)
   const mark = card.saidOnly ? 'said only' : resultName(card.outcome, card.missed)
   // Only a trade that counts goes by a number ("Trade 2"): the day's count and its tells count the same ones.
   const name = [card.number !== null ? `Trade ${card.number}` : null, tradeTitle(entry.data), mark].filter(Boolean).join(', ')
@@ -66,12 +68,12 @@ function Card({ entry, card, canSplit, onSplit }: { entry: Entry; card: TradeCar
               </span>
             ) : null}
             {/* Prices and points go together: on a narrow list, every card puts them on a second line. */}
-            {card.entryPrice !== null || (card.points !== null && !card.missed) ? (
+            {card.entryPrice !== null || pointsHere ? (
               <span className="tcard-move">
                 {movePrices(card)}
-                {card.points !== null && !card.missed ? (
+                {pointsHere ? (
                   <span className="tcard-points" data-testid="day-card-points">
-                    {pts(card.points)}
+                    {pts(card.points!)}
                   </span>
                 ) : null}
               </span>
@@ -100,7 +102,7 @@ function Card({ entry, card, canSplit, onSplit }: { entry: Entry; card: TradeCar
           ) : null}
         </span>
         <span className="tcard-result">
-          {card.missed || card.saidOnly ? null : <Figure cents={card.cents} r={card.r} unit={unit} testId="day-card-figure" />}
+          {card.missed || card.saidOnly ? null : <Figure cents={card.cents} r={card.r} points={card.points} unit={unit} testId="day-card-figure" />}
           <ResultMark outcome={card.outcome} missed={card.missed} testId="day-card-mark" />
         </span>
       </button>

@@ -1,17 +1,17 @@
 /**
- * The W / L / flat mark of a trade (DAY.md 2.4): a small pill beside its money. The letter says
+ * The W / L / BE mark of a trade (DAY.md 2.4): a small pill beside its money. The letter says
  * it, the colour repeats it, so it never rests on colour alone.
  *
  *   outcome   'win' | 'loss' | 'breakeven' (math.ts `outcomeOf`); null or undefined: unknown, nothing is drawn
  *   missed    a trade he saw and did not take: the pill says "missed" and carries no result
  *   size      'sm' in a row or a calendar cell · 'md' (default) on a card · 'lg' beside a page's money
  *
- * Read out as "Win", "Loss", "Flat" or "Missed".
+ * Read out as "Win", "Loss", "Breakeven" or "Missed".
  */
 import type { Outcome } from '@shared/trades/types'
 
-const TEXT: Record<Outcome, string> = { win: 'W', loss: 'L', breakeven: 'flat' }
-const NAMES: Record<Outcome, string> = { win: 'Win', loss: 'Loss', breakeven: 'Flat' }
+const TEXT: Record<Outcome, string> = { win: 'W', loss: 'L', breakeven: 'BE' }
+const NAMES: Record<Outcome, string> = { win: 'Win', loss: 'Loss', breakeven: 'Breakeven' }
 
 /** What the mark is called when read out; null when there is nothing to say. */
 export function resultName(outcome: Outcome | null | undefined, missed = false): string | null {

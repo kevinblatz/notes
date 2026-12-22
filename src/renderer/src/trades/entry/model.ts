@@ -4,7 +4,7 @@
  * Every figure comes from math.ts and query.ts; nothing here invents one.
  */
 import { hasTradeFacts } from '@shared/trades/reader/apply'
-import { entryNet, inNoFigure, isSaidOnly, legAccounts, markOf, realizedR, toldMark, type Mark } from '@shared/trades/math'
+import { entryNet, inNoFigure, isSaidOnly, legAccounts, markOf, realizedR, toldMark, type Mark, type View } from '@shared/trades/math'
 import { dayLabel, headlineOf, type QueryContext } from '@shared/trades/query'
 import { MAX_CAPTION } from '@shared/trades/sanitize'
 import { SHOT_ROLES, type AccountColor, type Entry, type EntryData, type JournalConfig, type R100, type Shot, type ShotRole, type TradesViewKey } from '@shared/trades/types'
@@ -123,11 +123,11 @@ export function entryTitle(entry: Entry, ctx: Pick<QueryContext, 'config' | 'tod
 export function headlineOfEntry(entry: Entry, ctx: Pick<QueryContext, 'config' | 'today'>, unit: Unit): Headline {
   const data = entry.data
   const config = ctx.config
-  const net = entryNet(data, { type: 'all' }, config)
+  const net = entryNet(data, { config })
   const written = net.known ? money(net.cents, unit) : null
-  const rValue = inNoFigure(data) || data.kind !== 'trade' ? null : realizedR(data)
+  const rValue = inNoFigure(data) || data.kind !== 'trade' ? null : realizedR(data, { config })
   const notes = [net.beforeFees ? 'before fees' : '', net.partial ? 'so far' : ''].filter(Boolean)
-  const mark = markOf(data, config.profile.breakevenBandR100)
+  const mark = markOf(data, { config })
   return {
     title: entryTitle(entry, ctx),
     mark,
@@ -157,8 +157,8 @@ export const ROLE_NAMES: Record<ShotRole, string> = { htf: 'HTF', before: 'Befor
  * numbers without touching its pictures. An Out price is a result too. A setup he did not take
  * goes by its Out price alone, as before.
  */
-export function arrivalRole(data: EntryData, band: R100): ShotRole {
-  return (!data.missed && toldMark(data, band) !== 'none') || data.exitPrice !== null ? 'after' : 'entry'
+export function arrivalRole(data: EntryData, config: View['config']): ShotRole {
+  return (!data.missed && toldMark(data, { config }) !== 'none') || data.exitPrice !== null ? 'after' : 'entry'
 }
 
 /** The pictures in the order the filmstrip walks them: by role (HTF to After), then as added. */

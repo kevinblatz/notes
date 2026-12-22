@@ -1,6 +1,5 @@
 import { ctMinutes } from '@shared/bias/clock'
 import { inWindow, isDayKey, tradingDayAt } from '@shared/trades/time'
-import { legNet } from '@shared/trades/math'
 import type { Entry, Direction } from '@shared/trades/types'
 import { chooseBasis, type Basis, type Journal, type Observation } from '../insights/model'
 import { sampleFor, type Rule } from '../insights/scenarioModel'
@@ -249,8 +248,7 @@ export function policyStudy(j: Journal, entries: readonly Entry[], span: Span, r
           problem = 'Spans trading days'
         // Journal-wide totals flag "before fees" if *any* account lacks
         // costs. A mixed copied trade is neither pure net nor pure gross.
-        const d = raw.get(fill.id)
-        if (basis === 'gross' && d?.legs.some((leg) => legNet(leg, d)?.beforeFees === false))
+        if (basis === 'gross' && row.mixedFees)
           problem = 'Mixed known and unknown fees'
         if (rules.side && !side(row)) problem = 'Missing direction'
         if (rules.symbol && !row.symbol) problem = 'Missing instrument'

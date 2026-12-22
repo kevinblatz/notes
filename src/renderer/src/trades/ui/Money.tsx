@@ -5,19 +5,20 @@
  *
  *   cents        the figure; null or undefined draws nothing (an unknown result is never a zero)
  *   size         'xl' a day's or a month's money · 'lg' a trade's page · 'md' a card, a heading · 'sm' a row
- *   beforeFees   adds the quiet words "before fees" after it
+ *   beforeFees   adds the quiet words "before fees" after it ('some': "some before fees")
  *   plain        in ink whatever the sign (a figure that is not a result of his)
  *
  * The text is exactly format.ts `money(cents)`. With the lens on R, do not draw this at all.
  */
-import { moneyParts, toneOf } from '../format'
+import type { ReactNode } from 'react'
+import { moneyParts, toneOf, type Tone } from '../format'
 
 export type MoneySize = 'xl' | 'lg' | 'md' | 'sm'
 
 export interface MoneyProps {
   cents: number | null | undefined
   size?: MoneySize
-  beforeFees?: boolean
+  beforeFees?: boolean | 'some'
   plain?: boolean
   className?: string
   testId?: string
@@ -34,7 +35,16 @@ export function Money({ cents, size = 'md', beforeFees = false, plain = false, c
         {whole}
         {fraction ? <span className="money-cents">{fraction}</span> : null}
       </span>
-      {beforeFees ? <span className="money-note"> before fees</span> : null}
+      {beforeFees ? <span className="money-note">{beforeFees === 'some' ? ' some before fees' : ' before fees'}</span> : null}
+    </span>
+  )
+}
+
+/** A figure inside a line or a tile, in that place's own type, coloured by its sign as all his money is. */
+export function Signed({ tone, children }: { tone: Tone; children: ReactNode }) {
+  return (
+    <span className={`signed is-${tone}`} data-tone={tone}>
+      {children}
     </span>
   )
 }

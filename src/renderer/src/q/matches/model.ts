@@ -4,7 +4,7 @@ import { withoutQuotedNotes } from '@shared/trades/quotedNotes'
 import { stamp, intervalLabel } from './context'
 import { ctMinutes } from '@shared/bias/clock'
 import { clockText, journalClock, windowsAt } from '@shared/trades/time'
-import { cuesOf, totals, valueText, type Journal, type Observation } from '../insights/model'
+import { cuesOf, totals, valueText, winsAndLosses, type Journal, type Observation } from '../insights/model'
 import { pictureSimilarity, type PictureShape } from './pixels'
 import { adverseR, structuralSimilarity, structureAt, type History, type Structure } from './structure'
 import { writtenBefore } from '../research/decisions'
@@ -391,7 +391,7 @@ export function summary(matches: Match[], history?: History, query?: Setup) {
     .filter(Boolean)
     .join(' · ')
   return [
-    `${matches.length} close prior trade${matches.length === 1 ? '' : 's'} · ${r.wins} won, ${r.losses} lost, ${r.known - r.wins - r.losses} flat. ${r.known ? 'Win rate: ' + win + '.' : ''}`,
+    `${matches.length} close prior trade${matches.length === 1 ? '' : 's'} · ${r.known ? winsAndLosses(r) + '. Win rate: ' + win + '.' : 'no results yet.'}`,
     example,
     r.measured ? 'Average ' + valueText(r.mean, 'r') + ' across ' + r.measured + ' measured.' : '',
     median !== null ? 'Median adverse move ' + median.toFixed(2) + 'R on ' + adverseN + ' trades using full bars only.' : '',

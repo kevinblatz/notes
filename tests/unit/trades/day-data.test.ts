@@ -17,7 +17,7 @@ import { inWindow, sameClock, shiftWindows, zoneOffsetMinutes } from '@shared/tr
 import type { ChartFit } from '@shared/trades/chart/types'
 import type { Entry, EntryData, JournalConfig, TimeWindow } from '@shared/trades/types'
 import { TODAY, contextFor, entry, journal, money, trade } from './fixtures'
-import { blankData } from './harness'
+import { PLAIN, blankData } from './harness'
 
 const NOW = Date.UTC(2026, 11, 1, 16, 0) // Tue 1 Dec 2026, 10:00 in Chicago
 const ATTACHMENT = 'att-00000001'
@@ -198,7 +198,7 @@ describe('a day record among the entries changes nothing', () => {
     expect(isTradeLike(loud)).toBe(false)
     expect(isLive(loud)).toBe(false)
     expect(isCounted(loud)).toBe(false)
-    expect(markOf(loud)).toBe('none')
+    expect(markOf(loud, PLAIN)).toBe('none')
   })
 
   it('query: the lens, the summary, the order, the groups, the facets and the search are the same', () => {

@@ -138,13 +138,15 @@ describe('the overview', () => {
   it('divides gross winning money by gross losing money, by entry', () => {
     // 65,000 ÷ 15,000 = 4.33.
     expect(shape(result.profitFactor)).toEqual([433, 7, 'few'])
-    expect(shape(result.averageWin)).toEqual([16250, 4, 'few'])
-    expect(shape(result.averageLoss)).toEqual([-7500, 2, 'few'])
+    // The single trades the counts call won and lost: several logged as one are not one win.
+    expect(shape(result.averageWin)).toEqual([15000, 3, 'few'])
+    expect(shape(result.averageLoss)).toEqual([-12000, 1, 'few'])
   })
 
-  it('says when nothing was answered, and when there are too few days', () => {
+  it('says when nothing was answered; a fall inside one day is a fall', () => {
     expect(result.plan).toMatchObject({ value: null, n: 0, followed: 0, leftOut: [{ reason: 'unanswered', count: 8 }] })
-    expect(result.drawdown).toMatchObject({ value: null, n: 1, from: null, to: null, leftOut: [{ reason: 'too-few-days', count: 1 }], fact: true })
+    expect(result.drawdown).toMatchObject({ value: -12000, n: 7, leftOut: [], fact: true })
+    expect(result.drawdown.from).toBe(result.drawdown.to)
   })
 
   it('works the plan over the entries with an answered rule', () => {
@@ -208,7 +210,7 @@ describe('the edges of the overview', () => {
     expect(result.winRate).toMatchObject({ value: 1, n: 12, high: 1 })
     // Every R the same: the range closes on the mean.
     expect(result.averageR).toMatchObject({ value: 150, low: 150, high: 150 })
-    expect(result.drawdown).toMatchObject({ value: null })
+    expect(result.drawdown).toMatchObject({ value: 0, from: null, to: null })
   })
 
   it('has no win rate when every trade was a breakeven', () => {
@@ -236,15 +238,17 @@ describe('the largest drawdown', () => {
   })
 
   it('counts a losing start as a fall from zero', () => {
-    expect(overview(days(-10000, 5000)).drawdown).toMatchObject({ value: -10000, n: 2, from: null, to: '2026-11-02' })
+    expect(overview(days(-10000, 5000)).drawdown).toMatchObject({ value: -10000, n: 2, from: '2026-11-02', to: '2026-11-02' })
+    // From the start, over several days.
+    expect(overview(days(-10000, -5000)).drawdown).toMatchObject({ value: -15000, n: 2, from: null, to: '2026-11-03' })
   })
 
   it('is zero when the net never fell', () => {
     expect(overview(days(10000, 10000, 0)).drawdown).toMatchObject({ value: 0, from: null, to: null, leftOut: [] })
   })
 
-  it('is the deepest point of the underwater strip, which is drawn by day too (one deepest figure on the page)', () => {
-    // A day that dips by entry and ends higher, then two losing days: by entry the deepest is −$400, by day −$300.
+  it('is the deepest point of the strip under the line, which goes trade by trade as well (one deepest figure on the page)', () => {
+    // A day that dips to −$300 and ends at zero: the line he sees fell $400 there, more than the two losing days after it.
     const list = [
       trade('a', null, 10000, { day: '2026-11-02', entryMin: 600 }),
       trade('b', null, -40000, { day: '2026-11-03', entryMin: 600 }),
@@ -255,14 +259,14 @@ describe('the largest drawdown', () => {
     const ctx = contextFor(list, config)
     const tile = computeOverview(list, ctx).drawdown
     const strip = equitySeries(list, ctx).points
-    expect(tile).toMatchObject({ value: -30000, from: '2026-11-02', to: '2026-11-05' })
+    expect(tile).toMatchObject({ value: -40000, n: 5, from: '2026-11-02', to: '2026-11-03' })
     expect(Math.min(...strip.map((point) => point.under))).toBe(tile.value)
-    expect(strip.map((point) => point.under)).toEqual([0, -10000, -10000, -25000, -30000])
+    expect(strip.map((point) => point.under)).toEqual([0, -40000, -10000, -25000, -30000])
   })
 
-  it('adds a day’s entries before looking for the fall', () => {
+  it('does not hide a fall inside a day that ended up', () => {
     const list = [trade('a', null, -5000, { day: '2026-11-02' }), trade('b', null, 9000, { day: '2026-11-02' }), trade('c', null, -1000, { day: '2026-11-03' })]
-    expect(overview(list).drawdown).toMatchObject({ value: -1000, n: 2, from: '2026-11-02', to: '2026-11-03' })
+    expect(overview(list).drawdown).toMatchObject({ value: -5000, n: 3, from: '2026-11-02', to: '2026-11-02' })
   })
 })
 
@@ -278,12 +282,11 @@ describe('series', () => {
   ]
   const ctx = contextFor(list, config)
 
-  it('steps the running net by entry in time order, with how far under the high it is by day', () => {
+  it('steps the running net by entry in time order, with how far under its high it is each time', () => {
     const series = equitySeries(list, ctx)
-    // The dip inside the 25th is not a fall by day: the day ended at its best so far.
     expect(series.points).toEqual([
       { id: 'early', day: '2026-11-25', change: 10000, value: 10000, under: 0 },
-      { id: 'late', day: '2026-11-25', change: -4000, value: 6000, under: 0 },
+      { id: 'late', day: '2026-11-25', change: -4000, value: 6000, under: -4000 },
       { id: 'run', day: '2026-11-26', change: 7000, value: 13000, under: 0 }
     ])
     expect([series.unit, series.n, series.leftOut]).toEqual(['money', 3, [{ reason: 'no-money', count: 2 }]])
@@ -291,15 +294,15 @@ describe('series', () => {
 
   it('steps R over the single trades that have one', () => {
     const series = equitySeries(list, ctx, 'r')
-    expect(series.points.map((point) => [point.id, point.change, point.value, point.under])).toEqual([['early', 200, 200, 0], ['late', -100, 100, 0], ['next', 50, 150, 0]])
+    expect(series.points.map((point) => [point.id, point.change, point.value, point.under])).toEqual([['early', 200, 200, 0], ['late', -100, 100, -100], ['next', 50, 150, -50]])
     expect(series.leftOut).toEqual([{ reason: 'no-r', count: 1 }, { reason: 'run', count: 1 }])
   })
 
   it('adds each trading day, oldest first', () => {
     expect(dailySeries(list, ctx)).toEqual([
-      { day: '2026-11-25', entries: 2, net: 6000, moneyEntries: 2, r: 100, rTrades: 2 },
-      { day: '2026-11-26', entries: 2, net: 7000, moneyEntries: 1, r: 50, rTrades: 1 },
-      { day: '2026-11-27', entries: 1, net: 0, moneyEntries: 0, r: 0, rTrades: 0 }
+      { day: '2026-11-25', entries: 2, trades: 2, net: 6000, moneyEntries: 2, r: 100, rTrades: 2 },
+      { day: '2026-11-26', entries: 2, trades: 2, net: 7000, moneyEntries: 1, r: 50, rTrades: 1 },
+      { day: '2026-11-27', entries: 1, trades: 1, net: 0, moneyEntries: 0, r: 0, rTrades: 0 }
     ])
   })
 
@@ -481,10 +484,10 @@ describe('accounts', () => {
 
   it('totals by kind of account', () => {
     expect(accountCards(list, contextFor(list, config)).kinds).toEqual([
-      { kind: 'evaluation', entries: 1, accountResults: 4, net: 19000 },
-      { kind: 'funded', entries: 2, accountResults: 2, net: 26000 },
-      { kind: 'personal', entries: 1, accountResults: 0, net: 0 },
-      { kind: 'unknown', entries: 1, accountResults: 1, net: -100 }
+      { kind: 'evaluation', entries: 1, trades: 1, accountResults: 4, net: 19000 },
+      { kind: 'funded', entries: 2, trades: 2, accountResults: 2, net: 26000 },
+      { kind: 'personal', entries: 1, trades: 1, accountResults: 0, net: 0 },
+      { kind: 'unknown', entries: 1, trades: 1, accountResults: 1, net: -100 }
     ])
   })
 
@@ -503,7 +506,6 @@ describe('what was left out, in words', () => {
     expect(leftOutText({ reason: 'no-outcome', count: 1 })).toBe('1 trade with no outcome')
     expect(leftOutText({ reason: 'no-r', count: 4 })).toBe('4 trades without a stop')
     expect(leftOutText({ reason: 'run', count: 1 })).toBe('1 run')
-    expect(leftOutText({ reason: 'too-few-days', count: 1 })).toBe('fewer than 2 days')
     expect(leftOutText({ reason: 'unanswered', count: 6 })).toBe('6 entries with no rule answered')
     expect(leftOutText({ reason: 'breakeven', count: 2 })).toBe('2 breakevens')
     expect(leftOutText({ reason: 'no-result', count: 1 })).toBe('1 entry with no result')

@@ -10,8 +10,8 @@ import { isSaidOnly, markOf, planOf, pointsOf, realizedR, entryNet, type Mark } 
 import { compareWhen, dayLabel, labelOf, sessionKey } from '@shared/trades/query'
 import { headingOf, HEADINGS } from '@shared/trades/reader/writeUp'
 import { featuresOf, similarity, type Feature, type FeatureKind, type SharedFeature } from '@shared/trades/similar'
-import { SHOT_ROLES, type Entry, type EntryData, type HeadingKey, type Hundredths, type JournalConfig, type Scope, type Shot, type ShotRole } from '@shared/trades/types'
-import { result, type Unit } from '../format'
+import { SHOT_ROLES, type Entry, type EntryData, type HeadingKey, type Hundredths, type JournalConfig, type Outcome, type Scope, type Shot, type ShotRole } from '@shared/trades/types'
+import { result, toneOf, toneOfR, type Tone, type Unit } from '../format'
 
 // ---------------------------------------------------------------- the doors
 
@@ -21,18 +21,29 @@ export interface Doors {
   replay: string[]
   unseen: string[]
   model: string[]
+  /** How many of the trades showing have nothing to look at, so the player leaves them out. */
+  bare: number
+}
+
+/** Whether there is something of a trade to look at again: a picture, his words, or (`drawn`) the day's chart with the trade on it. */
+export function hasSomethingToStudy(data: Pick<EntryData, 'shots' | 'rawText' | 'writeUp'>, drawn = false): boolean {
+  return drawn || data.shots.length > 0 || data.rawText.trim() !== '' || !!data.writeUp?.sections.some((section) => section.sentences.length > 0)
 }
 
 /**
  * The three doors over the entries the Log shows (the lens and the search), each oldest first:
- * the player always goes forward in time, whatever column the Log is sorted by.
+ * the player always goes forward in time, whatever column the Log is sorted by. A trade with
+ * nothing but its numbers is not among them (`bare` counts those); one he marked as a model
+ * example himself always is. `drawn` tells whether the day's chart shows an entry.
  */
-export function doorsOf(rows: readonly Entry[], zone: string): Doors {
+export function doorsOf(rows: readonly Entry[], zone: string, drawn: (entry: Entry) => boolean = () => false): Doors {
   const oldest = [...rows].sort((a, b) => compareWhen(a, b, zone))
+  const worth = oldest.filter((entry) => hasSomethingToStudy(entry.data) || drawn(entry))
   return {
-    replay: oldest.map((entry) => entry.id),
-    unseen: oldest.filter((entry) => entry.data.review.lookedAt === null).map((entry) => entry.id),
-    model: oldest.filter((entry) => entry.data.review.model).map((entry) => entry.id)
+    replay: worth.map((entry) => entry.id),
+    unseen: worth.filter((entry) => entry.data.review.lookedAt === null).map((entry) => entry.id),
+    model: oldest.filter((entry) => entry.data.review.model).map((entry) => entry.id),
+    bare: oldest.length - worth.length
   }
 }
 
@@ -187,7 +198,11 @@ export function unansweredRules(data: Pick<EntryData, 'rules'>): string[] {
 
 export interface HowItWent {
   mark: Mark
-  /** The one figure in the lens's unit ("+$480", or "+2R" when dollars are hidden); null when none. */
+  /** One trade's win, loss or breakeven, for its pill; null for several logged as one, and with no result. */
+  outcome: Outcome | null
+  /** The figure's colour, by what it says. */
+  tone: Tone
+  /** The one figure in the lens's unit ("+$480", or "+2R" when dollars are hidden, its points without an R); null when none. */
   figure: string | null
   /** R beside the money, when the figure is money. */
   r: string | null
@@ -203,14 +218,18 @@ const MARK_WORDS: Record<Mark, string> = { up: 'Win', down: 'Loss', flat: 'Break
 export function howItWent(data: EntryData, config: JournalConfig, scope: Scope, unit: Unit): HowItWent {
   const plan = planOf(data)
   const planText = plan.answered > 0 ? `plan ${plan.followed} of ${plan.answered}` : null
-  if (data.missed) return { mark: 'none', figure: null, r: null, plan: planText, words: 'Didn’t take it' }
-  if (isSaidOnly(data)) return { mark: 'none', figure: null, r: null, plan: planText, words: 'Said only: no result until your file confirms it' }
-  const mark = markOf(data, config.profile.breakevenBandR100)
-  const net = entryNet(data, scope, config)
-  const rValue = realizedR(data)
-  const figure = result(net, rValue, unit)
+  if (data.missed) return { mark: 'none', outcome: null, tone: 'flat', figure: null, r: null, plan: planText, words: 'Didn’t take it' }
+  if (isSaidOnly(data)) return { mark: 'none', outcome: null, tone: 'flat', figure: null, r: null, plan: planText, words: 'Said only: no result until your file confirms it' }
+  const view = { config, scope }
+  const mark = markOf(data, view)
+  const net = entryNet(data, view)
+  const rValue = realizedR(data, view)
+  const points = pointsOf(data)
+  const figure = result(net, rValue, unit, points)
   const showsMoney = unit === 'money' && net.known
-  return { mark, figure, r: showsMoney && rValue !== null ? result(null, rValue, 'r') : null, plan: planText, words: MARK_WORDS[mark] }
+  const outcome = data.kind !== 'trade' || mark === 'none' ? null : mark === 'up' ? 'win' : mark === 'down' ? 'loss' : 'breakeven'
+  const tone = showsMoney ? toneOf(net.cents) : rValue !== null ? toneOfR(rValue) : unit === 'r' && points !== null ? toneOf(points) : 'flat'
+  return { mark, outcome, tone, figure, r: showsMoney && rValue !== null ? result(null, rValue, 'r') : null, plan: planText, words: MARK_WORDS[mark] }
 }
 
 // ---------------------------------------------------------------- compare

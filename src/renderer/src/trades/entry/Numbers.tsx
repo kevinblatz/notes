@@ -20,9 +20,9 @@ import { entryNet, inNoFigure, isSaidOnly, outcomeOf, pointsOf, realizedR } from
 import type { Entry, EntryData } from '@shared/trades/types'
 import { quoteOf } from '../box/reading'
 import { changeByHand, FactEditor } from '../facts/FactEditor'
-import { PlanList } from '../facts/FactSheet'
+import { Phrases, PlanList } from '../facts/FactSheet'
 import { accountsLine, legDots, netArithmetic, planLine, type FieldId } from '../facts/model'
-import { pts, r as rText, toneOf } from '../format'
+import { pts, r as rText, rGiven, toneOf, toneOfR } from '../format'
 import { LegsEditor } from '../legs/LegsEditor'
 import { saidHead, saidWait } from '../said/model'
 import { useAllEntries, useConfig, useQueryContext, useShowRules, useUnit } from '../select'
@@ -53,11 +53,14 @@ export function Numbers({ entry }: { entry: Entry }) {
 
   const data = entry.data
   const run = data.kind === 'run'
-  const net = entryNet(data, { type: 'all' }, config)
+  const net = entryNet(data, { config })
   const aside = inNoFigure(data)
   const saidOnly = isSaidOnly(data)
-  const outcome = aside ? null : outcomeOf(data, config.profile.breakevenBandR100)
-  const rValue = aside || run ? null : realizedR(data)
+  const outcome = aside ? null : outcomeOf(data, { config })
+  const rValue = aside || run ? null : realizedR(data, { config })
+  // His own R as he gave it; one worked out as every other R is written.
+  const worked = rValue !== data.r
+  const rWritten = rValue === null ? '' : worked ? rText(rValue) : rGiven(rValue)
   const points = aside || run ? null : pointsOf(data)
   const inMoney = unit === 'money'
   const showRows = hasNumbers(data) || rowsAsked
@@ -116,9 +119,9 @@ export function Numbers({ entry }: { entry: Entry }) {
                 <Money cents={net.cents} size="xl" testId="entry-net" />
               </button>
             ) : !inMoney && rValue !== null ? (
-              <span className={`money is-xl is-${toneOf(rValue)}`} data-tone={toneOf(rValue)}>
+              <span className={`money is-xl is-${toneOfR(rValue)}`} data-tone={toneOfR(rValue)}>
                 <span className="money-figure" data-testid="entry-r">
-                  {rText(rValue)}
+                  {rWritten}
                 </span>
               </span>
             ) : null}
@@ -153,8 +156,8 @@ export function Numbers({ entry }: { entry: Entry }) {
             )
           ) : null}
           {inMoney && rValue !== null ? (
-            <button type="button" className={`trade-value${data.r === null ? ' is-worked' : ''}`} aria-label={`R: ${rText(rValue)}`} aria-haspopup="dialog" aria-expanded={expanded('r')} title={data.r === null ? 'Worked out from In, Stop and Out' : 'Change R'} data-testid="entry-r" onClick={(event) => open('r', event.currentTarget)}>
-              {rText(rValue)}
+            <button type="button" className={`trade-value${worked ? ' is-worked' : ''}`} aria-label={`R: ${rWritten}`} aria-haspopup="dialog" aria-expanded={expanded('r')} title={worked ? 'Worked out from In, Stop and Out' : 'Change R'} data-testid="entry-r" onClick={(event) => open('r', event.currentTarget)}>
+              {rWritten}
             </button>
           ) : null}
         </p>
@@ -170,7 +173,7 @@ export function Numbers({ entry }: { entry: Entry }) {
           {question ? <SizeQuestion entryId={entry.id} choices={question} /> : null}
 
           <dl className="trade-rows">
-            {numberRows(data).map((row) => (
+            {numberRows(data, config.profile).map((row) => (
               <div key={row.id} className="trade-row" data-row={row.id}>
                 <dt>{row.label}</dt>
                 <dd>
@@ -211,7 +214,7 @@ export function Numbers({ entry }: { entry: Entry }) {
           <button ref={legsToggle} type="button" className={`trade-accounts-line${legsOpen ? ' is-open' : ''}`} aria-expanded={legsOpen} aria-label={`Accounts${accounts ? `: ${accounts}` : ''}`} data-testid="fact-legs-toggle" onClick={() => setLegsOpen((on) => !on)}>
             <AccountDots dots={legDots(data, config)} />
             <span className="trade-accounts-text" data-testid="trade-accounts">
-              {accounts || 'Accounts'}
+              {accounts ? <Phrases text={accounts} /> : 'Accounts'}
             </span>
             <ChevronRight size={15} aria-hidden="true" />
           </button>

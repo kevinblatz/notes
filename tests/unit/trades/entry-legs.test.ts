@@ -33,6 +33,7 @@ import {
   unnamedWords
 } from '../../../src/renderer/src/trades/legs/model'
 import { account, entry, filed, journal } from './fixtures'
+import { PLAIN } from './harness'
 
 let serial = 0
 const makeId = (): string => `new-${++serial}`
@@ -105,10 +106,10 @@ describe('statuses', () => {
   it('a skipped leg leaves the net, and the All row sets every status', () => {
     const data = trade([leg('a', 'e1', { contracts: 2 }), leg('b', 'e2', { contracts: 2 }), leg('c', 'pa', { contracts: 1 })])
     // 16 points × $5 × contracts.
-    expect(entryNet(data, { type: 'all' }, config()).cents).toBe(16000 + 16000 + 8000)
+    expect(entryNet(data, { config: config() }).cents).toBe(16000 + 16000 + 8000)
     const skipped = { ...data, legs: setLegStatus(data, 'c', 'skipped') }
-    expect(entryNet(skipped, { type: 'all' }, config()).cents).toBe(32000)
-    expect(legNet(skipped.legs[2]!, skipped)).toBeNull()
+    expect(entryNet(skipped, { config: config() }).cents).toBe(32000)
+    expect(legNet(skipped.legs[2]!, skipped, PLAIN.config.profile)).toBeNull()
     expect(setAllStatus(data, 'copier-missed').every((item) => item.status === 'copier-missed')).toBe(true)
   })
 })
@@ -118,10 +119,10 @@ describe('money', () => {
     const data = trade([leg('a', 'e1', { contracts: 2 })])
     const typed = { ...data, legs: setLegNet(data, 'a', 15550) }
     expect(typed.legs[0]).toMatchObject({ netCents: 15550, netFrom: 'typed' })
-    expect(entryNet(typed, { type: 'all' }, config()).cents).toBe(15550)
+    expect(entryNet(typed, { config: config() }).cents).toBe(15550)
     const cleared = { ...typed, legs: setLegNet(typed, 'a', null) }
     expect(cleared.legs[0]).toMatchObject({ netCents: null, netFrom: null })
-    expect(entryNet(cleared, { type: 'all' }, config()).cents).toBe(16000)
+    expect(entryNet(cleared, { config: config() }).cents).toBe(16000)
   })
 
   it('a total typed on the All row is shared by size over the legs that took it, to the cent', () => {
@@ -130,7 +131,7 @@ describe('money', () => {
     expect(nets(shared)).toEqual([40001, 40000, 20000, null])
     expect(sum(nets(shared))).toBe(100001)
     expect(shared.slice(0, 3).every((item) => item.netFrom === 'split')).toBe(true)
-    expect(typedTotal({ legs: shared })).toBe(100001)
+    expect(typedTotal({ ...data, legs: shared }, config().profile)).toBe(100001)
     // A loss shares the same way.
     const loss = shareTotal(data, -25003)
     expect(sum(nets(loss))).toBe(-25003)
@@ -158,9 +159,9 @@ describe('money', () => {
     expect(setLegFees(data, 'a', -412)[0]!.feesCents).toBe(412)
     const each = { ...data, legs: setAllFees(data, 400) }
     expect(each.legs.map((item) => item.feesCents)).toEqual([400, 1200])
-    expect(commonFees(each)).toBe(400)
+    expect(commonFees(each, config().profile)).toEqual({ cents: 400, usual: null })
     expect(setAllFees(data, null).every((item) => item.feesCents === null)).toBe(true)
-    expect(commonFees(data)).toBeNull()
+    expect(commonFees(data, config().profile)).toEqual({ cents: null, usual: null })
   })
 })
 
@@ -223,7 +224,7 @@ describe('Name them', () => {
     expect(made.every((item) => item.netFrom === 'split' && item.contracts === 2 && item.unnamed === null)).toBe(true)
     expect(sum(made.map((item) => item.feesCents))).toBe(1001)
     // The whole entry adds up to what it did.
-    expect(entryNet({ ...data, legs: named.legs }, { type: 'all' }, config()).cents).toBe(entryNet(data, { type: 'all' }, config()).cents)
+    expect(entryNet({ ...data, legs: named.legs }, { config: config() }).cents).toBe(entryNet(data, { config: config() }).cents)
   })
 
   it('without a group, without money; refuses names that are not one per account', () => {

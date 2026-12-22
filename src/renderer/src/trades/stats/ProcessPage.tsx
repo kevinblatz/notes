@@ -8,22 +8,53 @@
  *                         Said as "went with", never as a cause.
  *   tells                 worked out, never typed: entries and what they added up to
  *
- * Every box, rule answer, row and tell opens its entries in the Log.
+ * A table lists the rows with 10 trades or more; the others wait behind "Show 25 more". The plan
+ * and the rules are here only while he tracks them (useShowRules). How a table is read is on hover
+ * of its heading. Every box, rule answer, row and tell opens its entries in the Log.
  */
-import { useMemo } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { processMatrix, ruleTable, tellTable, wentWith, type Figure, type ProcessBox, type WentWithRow } from '@shared/trades/stats'
-import { count, money, r, type Unit } from '../format'
-import { useLensEntries, useQueryContext, useUnit } from '../select'
+import { count, rAverage, toneOfR, type Unit } from '../format'
+import { useLensEntries, useQueryContext, useShowRules, useUnit } from '../select'
+import { Money, Signed } from '../ui/Money'
 import { cellText, leftOutLines, percent } from './figures'
 import { openInLog, openKey } from './open'
 import { MIN_SAMPLE } from '@shared/sampleSize'
 
-/** "14 · +0.6R", "5 · too few", "0". */
-/** An average R in a cell: the value, "too few", or "no R" when none of the trades has one (a bare "—" said nothing). */
-function averageRText(figure: Figure): string {
-  return figure.n === 0 ? 'no R' : cellText(figure, r).text
+/** A row needs this many trades to be listed at once. */
+const ROW_NEEDS = 10
+
+/** The rows of a table with enough trades behind them, and the button that shows the rest: "Show 25 more". */
+function useRows<T>(rows: readonly T[], tradesOf: (row: T) => number): { shown: readonly T[]; more: ReactNode } {
+  const [all, setAll] = useState(false)
+  const enough = rows.filter((row) => tradesOf(row) >= ROW_NEEDS)
+  const rest = rows.length - enough.length
+  return {
+    shown: all ? rows : enough,
+    more:
+      rest === 0 ? null : (
+        <p className="stats-more">
+          {enough.length === 0 && !all ? <span>None with {ROW_NEEDS} trades yet.</span> : null}
+          <button type="button" className="link-button" aria-expanded={all} onClick={() => setAll(!all)} data-testid="process-more">
+            {all ? 'Show fewer' : enough.length === 0 ? `Show ${rest}` : `Show ${rest} more`}
+          </button>
+        </p>
+      )
+  }
 }
 
+/** An average R in a cell: the value, "too few", or "no R" when none of the trades has one (a bare "—" said nothing). */
+function averageRText(figure: Figure): string {
+  return figure.n === 0 ? 'no R' : cellText(figure, rAverage).text
+}
+
+/** The same in the colour of its sign. */
+function AverageR({ figure }: { figure: Figure }) {
+  const text = averageRText(figure)
+  return figure.value === null || figure.tier === 'few' ? <>{text}</> : <Signed tone={toneOfR(figure.value)}>{text}</Signed>
+}
+
+/** "14 · +0.6R", "5 · too few", "0". */
 function nAndR(n: number, figure: Figure): string {
   if (n === 0) return '0'
   return `${n} · ${averageRText(figure)}`
@@ -88,13 +119,14 @@ function Rules() {
   const entries = useLensEntries()
   const ctx = useQueryContext()
   const rows = useMemo(() => ruleTable(entries, ctx), [entries, ctx])
+  const { shown, more } = useRows(rows, (row) => row.followed.n + row.broken.n)
   if (rows.length === 0) return null
   return (
     <section className="stats-section" aria-labelledby="process-rules">
-      <h2 className="stats-heading" id="process-rules">
+      <h2 className="stats-heading" id="process-rules" title="How often you followed it, and the average R each way, from 10 trades.">
         Each rule
       </h2>
-      <table className="stats-table process-rules" data-testid="process-rules">
+      <table className="stats-table process-rules" data-testid="process-rules" hidden={shown.length === 0}>
         <thead>
           <tr>
             <th scope="col">Rule</th>
@@ -107,7 +139,7 @@ function Rules() {
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
+          {shown.map((row) => (
             <tr key={row.ruleId}>
               <th scope="row" className="stats-label">
                 {row.text}
@@ -126,7 +158,7 @@ function Rules() {
           ))}
         </tbody>
       </table>
-      <p className="stats-notes-line">Average R shows once 10 trades are behind it.</p>
+      {more}
     </section>
   )
 }
@@ -135,8 +167,10 @@ function WentWith({ dim, title }: { dim: 'mistake' | 'state'; title: string }) {
   const entries = useLensEntries()
   const ctx = useQueryContext()
   const rows = useMemo(() => wentWith(entries, dim, ctx), [entries, dim, ctx])
+  const { shown, more } = useRows(rows, (row) => row.k)
   if (rows.length === 0) return <p className="stats-quiet">No {dim === 'mistake' ? 'mistakes' : 'mind states'} named yet.</p>
   return (
+    <div>
     <table className="stats-table went-with" data-testid={`went-with-${dim}`}>
       <thead>
         <tr>
@@ -153,7 +187,7 @@ function WentWith({ dim, title }: { dim: 'mistake' | 'state'; title: string }) {
         </tr>
       </thead>
       <tbody>
-        {rows.map((row: WentWithRow) => (
+        {shown.map((row: WentWithRow) => (
           <tr key={row.key} className="edge-row" onClick={() => openKey(dim, row.key)}>
             <th scope="row">
               <button type="button" className="edge-open" title={`${row.label}: open these ${row.k} in Trades`}>
@@ -163,12 +197,16 @@ function WentWith({ dim, title }: { dim: 'mistake' | 'state'; title: string }) {
             <td className="num">
               {row.k} of {row.n}
             </td>
-            <td className="num">{averageRText(row.with)}</td>
+            <td className="num">
+              <AverageR figure={row.with} />
+            </td>
             <td className="num">{nAndR(row.n - row.k, row.without)}</td>
           </tr>
         ))}
       </tbody>
     </table>
+    {more}
+    </div>
   )
 }
 
@@ -176,13 +214,14 @@ function Tells({ unit }: { unit: Unit }) {
   const entries = useLensEntries()
   const ctx = useQueryContext()
   const rows = useMemo(() => tellTable(entries, ctx), [entries, ctx])
+  const { shown, more } = useRows(rows, (row) => row.trades)
   if (rows.length === 0) return null
   return (
     <section className="stats-section" aria-labelledby="process-tells">
-      <h2 className="stats-heading" id="process-tells">
-        Tells <span className="stats-heading-quiet">worked out from the times and sizes, never typed</span>
+      <h2 className="stats-heading" id="process-tells" title="Worked out from the times and sizes of your trades. One trade can be in several rows: second of the day and right after a loss.">
+        Tells
       </h2>
-      <table className="stats-table" data-testid="process-tells">
+      <table className="stats-table" data-testid="process-tells" hidden={shown.length === 0}>
         <thead>
           <tr>
             <th scope="col">Tell</th>
@@ -195,41 +234,43 @@ function Tells({ unit }: { unit: Unit }) {
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
+          {shown.map((row) => (
             <tr key={row.tell} className="edge-row" onClick={() => openKey('tell', row.tell)}>
               <th scope="row">
                 <button type="button" className="edge-open">
                   {row.label}
                 </button>
               </th>
-              <td className="num">{row.entries}</td>
-              <td className={`num${unit === 'money' ? ' is-strong' : ''}`}>{unit === 'money' ? (row.net.n > 0 && row.net.value !== null ? money(row.net.value) : '') : averageRText(row.averageR)}</td>
+              <td className="num">{row.trades}</td>
+              <td className="num">{unit === 'money' ? row.net.n > 0 ? <Money cents={row.net.value} size="sm" /> : null : <AverageR figure={row.averageR} />}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      <p className="stats-notes-line">Rows overlap: one trade can be second of the day and right after a loss.</p>
+      {more}
     </section>
   )
 }
 
 export function ProcessPage() {
   const unit = useUnit()
+  const showRules = useShowRules()
   return (
     <div className="stats-process" data-testid="stats-process">
-      <div className="stats-columns">
-        <Matrix />
-        <Rules />
-      </div>
+      {showRules ? (
+        <div className="stats-columns">
+          <Matrix />
+          <Rules />
+        </div>
+      ) : null}
       <section className="stats-section" aria-labelledby="process-went-with">
-        <h2 className="stats-heading" id="process-went-with">
+        <h2 className="stats-heading" id="process-went-with" title="The average R of the trades it went with, and of the others, from 10 trades. One trade can be in several rows.">
           Went with
         </h2>
         <div className="stats-columns">
           <WentWith dim="mistake" title="Mistake" />
           <WentWith dim="state" title="Mind" />
         </div>
-        <p className="stats-notes-line">Rows overlap: one trade can sit in several. “With” is the average R of the trades it went with, from 10 trades.</p>
       </section>
       <Tells unit={unit} />
     </div>

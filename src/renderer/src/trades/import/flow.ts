@@ -206,8 +206,6 @@ export interface ReviewTotal {
   /** The journal's name for it. */
   name: string
   trades: number
-  wins: number
-  losses: number
   cents: Cents | null
 }
 
@@ -233,8 +231,8 @@ export interface Review {
   /** The calendar the new trades go to, and how many of the trades are in the other one. */
   book: Book
   elsewhere: number
-  /** Whether the money is before fees (some of it has none and no fee per side is set), or after. */
-  fees: 'before' | 'after'
+  /** Whether the money is before fees (none known and no fee per side is set), only 'some' of it is, or after. */
+  fees: 'before' | 'some' | 'after'
   /** The same trades by how they went, counted as the day counts them. */
   tally: { trades: number; wins: number; losses: number; flats: number }
   /** In his words, the one that matters most first. */
@@ -409,7 +407,7 @@ export function reviewOf(files: readonly ParsedFile[], journal: { entries: reado
   const lines: ReviewLine[] = plan.entries.map((planned) => {
     const keys = planned.trades.map(tradeKey)
     const included = startsOut(planned) ? keys.some((key) => choices.brought.has(key)) : planned.action !== 'same' && !keys.some((key) => choices.leftOut.has(key))
-    const net = entryNet(planned.data, { type: 'all' }, config)
+    const net = entryNet(planned.data, { config })
     return {
       key: tradeKey(leadOf(planned.trades)),
       keys,
@@ -454,8 +452,6 @@ export function reviewOf(files: readonly ParsedFile[], journal: { entries: reado
       ticked,
       name: config.accounts.find((account) => account.id === id)?.name ?? total.account,
       trades: own ? own.length : total.trades,
-      wins: own ? nets.filter((net) => net > 0).length : total.wins,
-      losses: own ? nets.filter((net) => net < 0).length : total.losses,
       cents: own ? (nets.length === 0 ? null : nets.reduce((sum, net) => sum + net, 0)) : total.grossCents === null ? null : total.grossCents - (total.feesCents ?? 0)
     }
   })
@@ -512,7 +508,7 @@ export function reviewOf(files: readonly ParsedFile[], journal: { entries: reado
     skipped: totals.filter((total) => !total.ticked).length,
     book: showing,
     elsewhere: lines.filter((line) => line.book !== showing).length,
-    fees: summary.netEntries > 0 && !summary.beforeFees ? 'after' : 'before',
+    fees: summary.netEntries === 0 || !summary.afterFees ? 'before' : summary.beforeFees ? 'some' : 'after',
     tally: tallyOf(summary),
     warnings,
     count: lines.filter((line) => line.included).length

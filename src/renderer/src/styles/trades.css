@@ -837,6 +837,16 @@ button.shot-image {
   font-weight: 600;
   letter-spacing: 0;
 }
+/* The same inks on a figure that keeps the type of its place (a tile, a note). */
+.signed {
+  white-space: nowrap;
+}
+.signed.is-gain {
+  color: var(--gain-ink);
+}
+.signed.is-loss {
+  color: var(--loss-ink);
+}
 .money-note {
   color: var(--ink-soft);
   font-size: 12px;

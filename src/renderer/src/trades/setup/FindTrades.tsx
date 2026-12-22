@@ -38,11 +38,11 @@ async function openFound(id: string): Promise<void> {
 function ResultRow({ result, active, optionId, onHover }: { result: EntrySearchResult; active: boolean; optionId: string; onHover: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const entry = useTrades((s) => s.entries[result.id])
-  const band = useTrades((s) => s.config.profile.breakevenBandR100)
+  const config = useTrades((s) => s.config)
   useEffect(() => {
     if (active) ref.current?.scrollIntoView({ block: 'nearest' })
   }, [active])
-  const mark = entry ? markOf(entry.data, band) : 'none'
+  const mark = entry ? markOf(entry.data, { config }) : 'none'
   return (
     <div ref={ref} id={optionId} role="option" aria-selected={active} className={`result${active ? ' is-active' : ''}`} data-testid="find-trade" data-id={result.id} onMouseMove={onHover} onClick={() => void openFound(result.id)}>
       <div className="result-main">

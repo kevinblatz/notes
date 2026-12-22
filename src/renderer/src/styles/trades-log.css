@@ -152,10 +152,6 @@
   min-width: 0;
   margin: 0;
 }
-.log-summary-r {
-  font-size: var(--figure-lg);
-  line-height: 1.1;
-}
 .log-summary-text {
   color: var(--ink-soft);
   font-family: var(--font-figure);

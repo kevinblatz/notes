@@ -14,7 +14,7 @@
  * hundredths (1.85 is 185). Averages are rounded to the whole cent and the whole hundredth.
  */
 import { inNoFigure, isSaidOnly, legAccounts, legNet, inScope, markOf, planOf } from './math'
-import { TELLS, compareWhen, groupContext, groupEntries, groupKeysOf, isCounted, isLive, labelOf, netOf, tallyOf, togetherIds, togetherKeysOf, togetherLabel, tradeR, type QueryContext, type Tell } from './query'
+import { TELLS, compareWhen, groupContext, groupEntries, groupKeysOf, isCounted, isLive, labelOf, netOf, tallyOf, togetherIds, togetherKeysOf, togetherLabel, tradeR, tradesIn, type QueryContext, type Tell } from './query'
 import type { AccountKind, Cents, DayKey, Dimension, Entry, Filter, R100 } from './types'
 import { MIN_SAMPLE } from '../sampleSize'
 
@@ -39,7 +39,6 @@ export type LeftOutReason =
   | 'no-r' // trades with no stop to measure R against
   | 'run' // runs: many trades, no single R
   | 'no-losing-entries' // nothing to divide by yet
-  | 'too-few-days' // fewer than 2 days
   | 'unanswered' // entries with no rule answered
   | 'breakeven' // neither won nor lost
   | 'no-result' // nothing to tell won from lost
@@ -80,8 +79,6 @@ export function leftOutText(item: LeftOut): string {
       return plural(item.count, 'run', 'runs')
     case 'no-losing-entries':
       return 'no losing entries yet'
-    case 'too-few-days':
-      return 'fewer than 2 days'
     case 'unanswered':
       return `${plural(item.count, 'entry', 'entries')} with no rule answered`
     case 'breakeven':
@@ -182,17 +179,20 @@ function totalFigure(value: number, n: number, leftOut: LeftOut[]): Figure {
 
 interface Gathered {
   counted: Entry[]
+  /** The trades they are (query.ts `tradesIn`). */
+  trades: number
   missed: number
   /** Only said (typed by him or told to Q), not confirmed by a file: in the lists, in none of the figures. */
   said: number
   /** Words with no trade in them, no file behind them: in the lists, in none of the figures. */
   wordsOnly: number
-  /** Entries with a money result, with it. */
-  money: Array<{ entry: Entry; cents: Cents }>
+  /** Entries with a money result, with it, and how it counts when it is one trade that won or lost. */
+  money: Array<{ entry: Entry; cents: Cents; went: 'win' | 'loss' | null }>
   noMoney: number
   accountResults: number
   partial: boolean
   beforeFees: boolean
+  afterFees: boolean
   wins: number
   losses: number
   breakevens: number
@@ -209,10 +209,9 @@ interface Gathered {
 
 function gather(entries: readonly Entry[], ctx: QueryContext): Gathered {
   const g: Gathered = {
-    counted: [], missed: 0, said: 0, wordsOnly: 0, money: [], noMoney: 0, accountResults: 0, partial: false, beforeFees: false, wins: 0, losses: 0, breakevens: 0,
+    counted: [], trades: 0, missed: 0, said: 0, wordsOnly: 0, money: [], noMoney: 0, accountResults: 0, partial: false, beforeFees: false, afterFees: false, wins: 0, losses: 0, breakevens: 0,
     runsWithoutCounts: 0, noOutcome: 0, rs: [], noR: 0, runs: 0, planFollowed: 0, planAnswered: 0, planUnanswered: 0
   }
-  const band = ctx.config.profile.breakevenBandR100
   for (const entry of entries) {
     if (!isLive(entry)) continue
     if (entry.data.missed) {
@@ -229,15 +228,17 @@ function gather(entries: readonly Entry[], ctx: QueryContext): Gathered {
       continue
     }
     g.counted.push(entry)
+    g.trades += tradesIn(entry)
+    const tally = tallyOf(entry, ctx)
     const net = netOf(entry, ctx)
     if (net.known) {
-      g.money.push({ entry, cents: net.cents })
+      g.money.push({ entry, cents: net.cents, went: entry.data.kind === 'run' ? null : tally.wins > 0 ? 'win' : tally.losses > 0 ? 'loss' : null })
       g.accountResults += net.accountResults
       g.partial ||= net.partial
       g.beforeFees ||= net.beforeFees
+      g.afterFees ||= net.afterFees
     } else g.noMoney++
 
-    const tally = tallyOf(entry, band)
     g.wins += tally.wins
     g.losses += tally.losses
     g.breakevens += tally.breakevens
@@ -248,7 +249,7 @@ function gather(entries: readonly Entry[], ctx: QueryContext): Gathered {
 
     if (entry.data.kind === 'run') g.runs++
     else {
-      const r = tradeR(entry)
+      const r = tradeR(entry, ctx)
       if (r === null) g.noR++
       else g.rs.push({ entry, r })
     }
@@ -266,13 +267,23 @@ function gather(entries: readonly Entry[], ctx: QueryContext): Gathered {
 const netFigure = (g: Gathered): Figure => totalFigure(g.money.reduce((sum, item) => sum + item.cents, 0), g.money.length, reasons(['no-money', g.noMoney]))
 const winRateFigure = (g: Gathered): Figure => rateFigure(g.wins, g.wins + g.losses, reasons(['run-without-counts', g.runsWithoutCounts], ['no-outcome', g.noOutcome]))
 const averageRFigure = (g: Gathered): Figure => meanFigure(g.rs.map((item) => item.r), reasons(['no-r', g.noR], ['run', g.runs]))
-const averageMoneyFigure = (g: Gathered): Figure => meanFigure(g.money.map((item) => item.cents), reasons(['no-money', g.noMoney]))
+/** What a trade made on average: the money over the trades it came from. Several logged as one count as the trades they were, each with its share. */
+const averageMoneyFigure = (g: Gathered): Figure =>
+  meanFigure(
+    g.money.flatMap(({ entry, cents }) => {
+      const all = tradesIn(entry)
+      return Array.from({ length: all }, () => cents / all)
+    }),
+    reasons(['no-money', g.noMoney])
+  )
 
 // ---------------------------------------------------------------- overview
 
 export interface Overview {
   /** Entries he took: what the figures are about. */
   entries: number
+  /** The trades they are: several logged as one count as how many they were. */
+  trades: number
   /** Seen and not taken: in the lists, in none of the figures. */
   missed: number
   /** Only said (typed by him or told to Q), no file has confirmed them yet: in the lists, in none of the figures. */
@@ -285,31 +296,36 @@ export interface Overview {
   breakevens: number
   /** Some of the money is not the whole story (a taken leg without a result). */
   partial: boolean
-  /** Some of the money was worked out from prices without fees. */
+  /** Some of the money is before fees; with `afterFees`, only some of it. */
   beforeFees: boolean
+  afterFees: boolean
   /** The sum of the money in scope, in cents. n: entries with money. */
   net: Figure
   /** Wins ÷ (wins + losses), with its Wilson range. n: wins + losses (a run adds the ones he stated). */
   winRate: Figure
   /** The mean R of single trades, in hundredths, with its t range. n: trades with R. */
   averageR: Figure
-  /** Gross winning money ÷ gross losing money by entry, in hundredths. Null while no entry has lost. */
+  /** The mean money of a trade, the flat ones too: what one more trade like these is worth. n: the trades with money. */
+  averageTrade: Figure
+  /** Money made ÷ money lost, trade by trade, in hundredths: 180 is $1.80 made for each $1 lost. Null while no trade has lost. */
   profitFactor: Figure
-  /** Mean money of the winning and of the losing entries, each with its own n and tier. */
+  /** Mean money of the trades that won and of the ones that lost (the same wins and losses the counts have), each with its own n and tier. */
   averageWin: Figure
   averageLoss: Figure
-  /** The deepest fall of the running net from its highest point, by day, in cents (0 or below). n: days. */
+  /** The deepest fall of the running net from its highest point, trade by trade as the equity line goes, in cents (0 or below). n: the trades in it. */
   drawdown: Figure & { from: DayKey | null; to: DayKey | null }
   /** Entries with every answered rule followed ÷ entries with an answered rule. */
   plan: Figure & { followed: number }
+  /** How many of his last trades in a row went the same way; null when the last one did not win or lose. */
+  streak: { outcome: 'win' | 'loss'; n: number } | null
 }
 
 export function computeOverview(entries: readonly Entry[], ctx: QueryContext): Overview {
   const g = gather(entries, ctx)
-  const winning = g.money.filter((item) => item.cents > 0).map((item) => item.cents)
-  const losing = g.money.filter((item) => item.cents < 0).map((item) => item.cents)
-  const grossWin = winning.reduce((a, b) => a + b, 0)
-  const grossLoss = -losing.reduce((a, b) => a + b, 0)
+  const grossWin = g.money.reduce((sum, item) => sum + Math.max(0, item.cents), 0)
+  const grossLoss = -g.money.reduce((sum, item) => sum + Math.min(0, item.cents), 0)
+  // The trades the counts call won and lost: a scratch is neither, and several logged as one are not one win.
+  const went = (way: 'win' | 'loss'): number[] => g.money.filter((item) => item.went === way).map((item) => item.cents)
   const noMoney = reasons(['no-money', g.noMoney])
   const profitFactor: Figure = {
     value: grossLoss > 0 ? Math.round((grossWin * 100) / grossLoss) : null,
@@ -322,6 +338,7 @@ export function computeOverview(entries: readonly Entry[], ctx: QueryContext): O
   }
   return {
     entries: g.counted.length,
+    trades: g.trades,
     missed: g.missed,
     said: g.said,
     wordsOnly: g.wordsOnly,
@@ -331,23 +348,39 @@ export function computeOverview(entries: readonly Entry[], ctx: QueryContext): O
     breakevens: g.breakevens,
     partial: g.partial,
     beforeFees: g.beforeFees,
+    afterFees: g.afterFees,
     net: netFigure(g),
     winRate: winRateFigure(g),
     averageR: averageRFigure(g),
+    averageTrade: averageMoneyFigure(g),
     profitFactor,
-    averageWin: meanFigure(winning, []),
-    averageLoss: meanFigure(losing, []),
-    drawdown: drawdownOf(daysOf(g)),
-    plan: { ...rateFigure(g.planFollowed, g.planAnswered, reasons(['unanswered', g.planUnanswered])), followed: g.planFollowed }
+    averageWin: meanFigure(went('win'), []),
+    averageLoss: meanFigure(went('loss'), []),
+    drawdown: drawdownOf(equityOf(g, ctx, 'money').points),
+    plan: { ...rateFigure(g.planFollowed, g.planAnswered, reasons(['unanswered', g.planUnanswered])), followed: g.planFollowed },
+    streak: streakOf(g.counted, ctx)
   }
+}
+
+/** The run of wins or of losses he is in now, back from his last trade. A flat trade, or several logged as one, ends it. */
+function streakOf(counted: readonly Entry[], ctx: QueryContext): Overview['streak'] {
+  const zone = ctx.config.profile.timeZone
+  const latest = [...counted].sort((a, b) => compareWhen(b, a, zone))
+  const markAt = (index: number): string => (latest[index]?.data.kind === 'trade' ? markOf(latest[index], ctx) : 'none')
+  const last = markAt(0)
+  if (last !== 'up' && last !== 'down') return null
+  let n = 1
+  while (markAt(n) === last) n++
+  return { outcome: last === 'up' ? 'win' : 'loss', n }
 }
 
 // ---------------------------------------------------------------- series
 
 export interface DayPoint {
   day: DayKey
-  /** Entries he took that day. */
+  /** Entries he took that day, and the trades they are. */
   entries: number
+  trades: number
   net: Cents
   /** Entries with money that day. */
   moneyEntries: number
@@ -360,10 +393,14 @@ function daysOf(g: Gathered): DayPoint[] {
   const days = new Map<DayKey, DayPoint>()
   const at = (day: DayKey): DayPoint => {
     let point = days.get(day)
-    if (!point) days.set(day, (point = { day, entries: 0, net: 0, moneyEntries: 0, r: 0, rTrades: 0 }))
+    if (!point) days.set(day, (point = { day, entries: 0, trades: 0, net: 0, moneyEntries: 0, r: 0, rTrades: 0 }))
     return point
   }
-  for (const entry of g.counted) at(entry.data.day).entries++
+  for (const entry of g.counted) {
+    const point = at(entry.data.day)
+    point.entries++
+    point.trades += tradesIn(entry)
+  }
   for (const { entry, cents } of g.money) {
     const point = at(entry.data.day)
     point.net += cents
@@ -383,31 +420,26 @@ export function dailySeries(entries: readonly Entry[], ctx: QueryContext): DayPo
 }
 
 /**
- * The deepest peak-to-trough fall of the running net, by day. The running net starts at zero, so
- * a losing first day is a fall from the start (`from` null). Needs two days with money.
+ * The deepest fall of the running net from its highest point, over the points the equity line is
+ * drawn through, so the figure is the fall he sees and never misses one inside a day. The running
+ * net starts at zero: a losing first trade is a fall from the start (`from` null, unless it ended
+ * the day it began).
  */
-function drawdownOf(days: readonly DayPoint[]): Overview['drawdown'] {
-  const withMoney = days.filter((day) => day.moneyEntries > 0)
-  const n = withMoney.length
-  if (n < 2) return { value: null, n, tier: tierOf(n), low: null, high: null, leftOut: [{ reason: 'too-few-days', count: n }], fact: true, from: null, to: null }
-  let running = 0
-  let peak = 0
+function drawdownOf(points: readonly EquityPoint[]): Overview['drawdown'] {
+  const n = points.length
   let peakDay: DayKey | null = null
   let deepest = 0
   let from: DayKey | null = null
   let to: DayKey | null = null
-  for (const day of withMoney) {
-    running += day.net
-    if (running >= peak) {
-      peak = running
-      peakDay = day.day
-    } else if (running - peak < deepest) {
-      deepest = running - peak
-      from = peakDay
-      to = day.day
+  for (const point of points) {
+    if (point.under === 0) peakDay = point.day
+    else if (point.under < deepest) {
+      deepest = point.under
+      from = peakDay ?? (points[0]!.day === point.day ? point.day : null)
+      to = point.day
     }
   }
-  return { value: deepest, n, tier: tierOf(n), low: null, high: null, leftOut: [], fact: true, from, to }
+  return { value: n === 0 ? null : deepest, n, tier: tierOf(n), low: null, high: null, leftOut: [], fact: true, from, to }
 }
 
 export interface EquityPoint {
@@ -417,11 +449,7 @@ export interface EquityPoint {
   change: number
   /** The running total after it. */
   value: number
-  /**
-   * How far the running total at the end of this entry's day is under its highest end of day so
-   * far (0 or below): the underwater strip. By day, as the largest drawdown is, so the strip's
-   * deepest point is that figure (in money); every entry of a day has the day's value.
-   */
+  /** How far the running total after this entry is under its highest so far (0 or below): the strip under the line. Its deepest point is the largest drawdown. */
   under: number
 }
 
@@ -435,28 +463,23 @@ export interface EquitySeries {
 
 /**
  * The running total by entry, in time order, to be drawn stepped: money over the entries that
- * have any, or (unit 'r') R over the single trades that have one. Its underwater values are by
- * day (see `under`), never by entry, so the page has one deepest figure.
+ * have any, or (unit 'r') R over the single trades that have one, with how far each point is
+ * under the highest before it.
  */
 export function equitySeries(entries: readonly Entry[], ctx: QueryContext, unit: 'money' | 'r' = 'money'): EquitySeries {
-  const g = gather(entries, ctx)
+  return equityOf(gather(entries, ctx), ctx, unit)
+}
+
+function equityOf(g: Gathered, ctx: QueryContext, unit: 'money' | 'r'): EquitySeries {
   const zone = ctx.config.profile.timeZone
   const changes = (unit === 'money' ? g.money.map((item) => ({ entry: item.entry, change: item.cents })) : g.rs.map((item) => ({ entry: item.entry, change: item.r }))).sort((a, b) => compareWhen(a.entry, b.entry, zone))
   let value = 0
-  const running = changes.map(({ entry, change }) => {
-    value += change
-    return { entry, change, value }
-  })
-  // The running total at the end of each day (the entries are in time order, so a day's last one).
-  const endOfDay = new Map<DayKey, number>()
-  for (const item of running) endOfDay.set(item.entry.data.day, item.value)
-  const underOn = new Map<DayKey, number>()
   let peak = 0
-  for (const [day, total] of endOfDay) {
-    peak = Math.max(peak, total)
-    underOn.set(day, total - peak)
-  }
-  const points = running.map(({ entry, change, value }): EquityPoint => ({ id: entry.id, day: entry.data.day, change, value, under: underOn.get(entry.data.day)! }))
+  const points = changes.map(({ entry, change }): EquityPoint => {
+    value += change
+    peak = Math.max(peak, value)
+    return { id: entry.id, day: entry.data.day, change, value, under: value - peak }
+  })
   return { unit, points, n: points.length, leftOut: unit === 'money' ? reasons(['no-money', g.noMoney]) : reasons(['no-r', g.noR], ['run', g.runs]) }
 }
 
@@ -499,8 +522,9 @@ export function rDistribution(entries: readonly Entry[], ctx: QueryContext): RDi
 export interface BreakdownRow {
   key: string
   label: string
-  /** Entries he took under this heading. */
+  /** Entries he took under this heading, and the trades they are. */
   entries: number
+  trades: number
   ids: string[]
   wins: number
   losses: number
@@ -508,7 +532,7 @@ export interface BreakdownRow {
   winRate: Figure
   averageR: Figure
   net: Figure
-  /** The mean money of the entries with a money result, in cents, with its t range. n: those entries. */
+  /** The mean money of a trade, in cents, with its t range. n: the trades with money. */
   average: Figure
 }
 
@@ -526,7 +550,7 @@ export const LUCK_LINE = 'With this many rows, some look good or bad by luck.'
 
 function rowOf(key: string, label: string, entries: readonly Entry[], ctx: QueryContext): BreakdownRow {
   const g = gather(entries, ctx)
-  return { key, label, entries: g.counted.length, ids: g.counted.map((entry) => entry.id), wins: g.wins, losses: g.losses, breakevens: g.breakevens, winRate: winRateFigure(g), averageR: averageRFigure(g), net: netFigure(g), average: averageMoneyFigure(g) }
+  return { key, label, entries: g.counted.length, trades: g.trades, ids: g.counted.map((entry) => entry.id), wins: g.wins, losses: g.losses, breakevens: g.breakevens, winRate: winRateFigure(g), averageR: averageRFigure(g), net: netFigure(g), average: averageMoneyFigure(g) }
 }
 
 /** The entries broken down by a dimension. A heading holding only things he did not take has no row. */
@@ -700,7 +724,6 @@ export function processMatrix(entries: readonly Entry[], ctx: QueryContext): Pro
   let unanswered = 0
   let breakeven = 0
   let noResult = 0
-  const band = ctx.config.profile.breakevenBandR100
   for (const entry of entries) {
     if (!isCounted(entry)) continue
     const plan = planOf(entry.data).status
@@ -708,7 +731,7 @@ export function processMatrix(entries: readonly Entry[], ctx: QueryContext): Pro
       unanswered++
       continue
     }
-    const mark = markOf(entry, band)
+    const mark = markOf(entry, ctx)
     if (mark === 'flat') breakeven++
     else if (mark === 'none') noResult++
     else ids[`${plan}-${mark === 'up' ? 'won' : 'lost'}`].push(entry.id)
@@ -806,6 +829,7 @@ export interface TellRow {
   tell: Tell
   label: string
   entries: number
+  trades: number
   ids: string[]
   net: Figure
   averageR: Figure
@@ -818,7 +842,7 @@ export function tellTable(entries: readonly Entry[], ctx: QueryContext): TellRow
     const having = entries.filter((entry) => isCounted(entry) && (ctx.tells.get(entry.id) ?? []).includes(tell))
     if (having.length === 0) continue
     const g = gather(having, ctx)
-    rows.push({ tell, label: labelOf('tell', tell, ctx), entries: having.length, ids: having.map((entry) => entry.id), net: netFigure(g), averageR: averageRFigure(g) })
+    rows.push({ tell, label: labelOf('tell', tell, ctx), entries: having.length, trades: g.trades, ids: having.map((entry) => entry.id), net: netFigure(g), averageR: averageRFigure(g) })
   }
   return rows
 }
@@ -832,6 +856,7 @@ export interface AccountCard {
   kind: AccountKind | null
   firm: string
   entries: number
+  trades: number
   net: Figure
   /** The account's running net by entry, to be drawn stepped. */
   line: EquityPoint[]
@@ -839,8 +864,9 @@ export interface AccountCard {
 
 export interface KindTotal {
   kind: AccountKind | 'unknown'
-  /** Entries with a taken leg on an account of this kind. */
+  /** Entries with a taken leg on an account of this kind, and the trades they are. */
   entries: number
+  trades: number
   /** Accounts with a money result, added over the entries. */
   accountResults: number
   net: Cents
@@ -867,7 +893,8 @@ export function accountCards(entries: readonly Entry[], ctx: QueryContext): Acco
     .map((group): AccountCard => {
       const inGroup = groupContext(group, ctx)
       const account = config.accounts.find((item) => item.id === group.key)
-      return { key: group.key, label: group.label, kind: account?.kind ?? null, firm: account?.firm ?? '', entries: group.entries.length, net: netFigure(gather(group.entries, inGroup)), line: equitySeries(group.entries, inGroup).points }
+      const g = gather(group.entries, inGroup)
+      return { key: group.key, label: group.label, kind: account?.kind ?? null, firm: account?.firm ?? '', entries: group.entries.length, trades: g.trades, net: netFigure(g), line: equityOf(g, inGroup, 'money').points }
     })
 
   const totals = new Map<AccountKind | 'unknown', KindTotal>()
@@ -877,12 +904,13 @@ export function accountCards(entries: readonly Entry[], ctx: QueryContext): Acco
       if (leg.status !== 'taken' || !inScope(leg, ctx.scope, config)) continue
       const kind = (leg.accountId !== null ? config.accounts.find((item) => item.id === leg.accountId)?.kind : leg.unnamed?.kind) ?? 'unknown'
       let total = totals.get(kind)
-      if (!total) totals.set(kind, (total = { kind, entries: 0, accountResults: 0, net: 0 }))
+      if (!total) totals.set(kind, (total = { kind, entries: 0, trades: 0, accountResults: 0, net: 0 }))
       if (!seen.has(kind)) {
         seen.add(kind)
         total.entries++
+        total.trades += tradesIn(entry)
       }
-      const net = legNet(leg, entry.data)
+      const net = legNet(leg, entry.data, config.profile)
       if (net) {
         total.net += net.cents
         total.accountResults += legAccounts(leg)

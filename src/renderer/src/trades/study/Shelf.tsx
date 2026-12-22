@@ -13,9 +13,9 @@ import { inNoFigure, isSaidOnly, outcomeOf } from '@shared/trades/math'
 import { netOf, tradeR, type QueryContext } from '@shared/trades/query'
 import type { Entry } from '@shared/trades/types'
 import { openEntry, toggleStar } from '../actions'
-import { day as dayText, price, pts, r as rText, tradeTitle, type Unit } from '../format'
+import { day as dayText, price, pts, r as rText, toneOf, toneOfR, tradeTitle, type Unit } from '../format'
 import { useBookEntries, useQueryContext, useUnit } from '../select'
-import { Money } from '../ui/Money'
+import { Money, Signed } from '../ui/Money'
 import { Num } from '../ui/Num'
 import { ResultMark, resultName } from '../ui/ResultMark'
 import { ShotImage } from '../ui/ShotImage'
@@ -34,18 +34,20 @@ function ShelfTile({ entry, index, ctx, unit }: { entry: Entry; index: number; c
   const data = entry.data
   const cover = shelfCover(data)
   const net = netOf(entry, ctx)
-  const outcome = inNoFigure(data) || data.kind !== 'trade' ? null : outcomeOf(data, ctx.config.profile.breakevenBandR100)
-  const r = inNoFigure(data) ? null : tradeR(entry)
+  const outcome = inNoFigure(data) || data.kind !== 'trade' ? null : outcomeOf(data, ctx)
+  const r = inNoFigure(data) ? null : tradeR(entry, ctx)
   const saidOnly = isSaidOnly(data)
   const title = tradeTitle(data)
   const date = dayText(data.day, ctx.today)
   // None for a trade only said; a setup he did not take keeps its points (model.ts `shelfPoints`).
   const points = shelfPoints(data)
-  // With dollars hidden the figure is R; an unknown result draws nothing (never a zero).
-  const figure = (size: 'lg' | 'sm') => (unit === 'money' && net.known ? <Money cents={net.cents} size={size} /> : r !== null ? <Num strong>{rText(r)}</Num> : null)
+  // With dollars hidden the figure is R, or its points when it has none; an unknown result draws nothing (never a zero).
+  const inPoints = unit === 'r' && r === null && points !== null && !data.missed
+  const signed = r !== null ? <Signed tone={toneOfR(r)}>{rText(r)}</Signed> : inPoints ? <Signed tone={toneOf(points)}>{pts(points)}</Signed> : null
+  const figure = (size: 'lg' | 'sm') => (unit === 'money' && net.known ? <Money cents={net.cents} size={size} /> : signed ? <Num strong>{signed}</Num> : null)
   // The tile's edge wears how it went, like a row's; a trade with no result yet has none.
   const tone = outcome === 'win' ? 'gain' : outcome === 'loss' ? 'loss' : outcome === 'breakeven' ? 'flat' : undefined
-  const said = [title, date, saidOnly ? 'said only' : resultName(outcome, data.missed), unit === 'money' && net.known ? null : r !== null ? rText(r) : null].filter(Boolean).join(', ')
+  const said = [title, date, saidOnly ? 'said only' : resultName(outcome, data.missed), unit === 'money' && net.known ? null : r !== null ? rText(r) : inPoints ? pts(points) : null].filter(Boolean).join(', ')
   return (
     <li className="shelf-tile" data-testid="shelf-tile" data-id={entry.id}>
       <button type="button" className="shelf-open" data-shelf-open data-tone={tone} aria-label={`Open ${said}`} onClick={() => openEntry(entry.id)} data-testid="shelf-open">
@@ -59,7 +61,7 @@ function ShelfTile({ entry, index, ctx, unit }: { entry: Entry; index: number; c
                 <span className="shelf-prices">
                   {price(data.entryPrice)} <span aria-hidden="true">→</span>
                   <span className="sr-only">to</span> {price(data.exitPrice)}
-                  {points !== null ? <span className="shelf-quiet"> · {pts(points)}</span> : null}
+                  {points !== null && !inPoints ? <span className="shelf-quiet"> · {pts(points)}</span> : null}
                 </span>
               ) : null}
             </span>

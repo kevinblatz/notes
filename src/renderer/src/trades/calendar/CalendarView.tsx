@@ -30,37 +30,44 @@ import type { DayKey, Entry } from '@shared/trades/types'
 import { IconButton, Segmented } from '../../components/ui'
 import { announce } from '../../state/actions'
 import { clearFilters, openDay, setCalendarTint, setLens } from '../actions'
-import { day as dayLabel, dayLine, money, month as monthLabel, scopeLabel, shortTally, tallyOf, tradesLine, tradesParts, tradesShort, type Unit } from '../format'
+import { day as dayLabel, daySaid, figureText, money, month as monthLabel, rShare, scopeLabel, shortTally, tallyOf, tradesLine, tradesParts, tradesShort, type Unit } from '../format'
 import { useBookEntries, useConfig, useQueryContext, useScopeEntries, useShowRules, useToday, useUnit } from '../select'
 import { percent } from '../stats/figures'
 import { Star } from '../ui/Star'
 import { mayBeExport, takeExportDrop } from './dropFile'
-import { Figure, figureText } from './Figure'
+import { SummaryFigure } from './Figure'
 import { addMonths, dayOf, dayToOpen, dayValue, entriesByCell, hasStar, hiddenBy, monthOf, monthSummary, moneyStep, moveDay, planStep, startDayOf, tintCap, winShare, type CalendarDay, type CalendarWeek } from './month'
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] as const
-
-/** The money and the R a summary shows, each null when it has none. */
-const centsOf = (summary: Summary): number | null => (summary.netEntries > 0 ? summary.net : null)
-const rOf = (summary: Summary): number | null => (summary.rTrades > 0 ? summary.r : null)
 
 /** What a cell is read out as: the same facts it shows, in one sentence. */
 function cellName(cell: CalendarDay, unit: Unit, starred: boolean, today: DayKey): string {
   const parts = [dayLabel(cell.day, today)]
   if (cell.entries.length === 0) parts.push(cell.day === today ? 'nothing yet, log today' : 'nothing logged')
   else {
-    parts.push(dayLine(tallyOf(cell.summary)).replace(/ · /g, ', '))
-    const figure = figureText(centsOf(cell.summary), rOf(cell.summary), unit, (cents) => money(cents))
+    parts.push(daySaid(tallyOf(cell.summary, unit)))
+    const figure = figureText(cell.summary, unit)
     if (figure) parts.push(figure)
   }
   if (starred) parts.push('has a starred trade')
   return parts.join(', ')
 }
 
-/** The exact money as a tooltip, where a narrow cell may round it to whole dollars. */
+/** The exact money as a tooltip, where a narrow month may round it to whole dollars. */
 function exactTitle(summary: Summary, unit: Unit): string | undefined {
-  const cents = centsOf(summary)
-  return unit === 'money' && summary.entries > 0 && cents !== null && cents % 100 !== 0 ? (money(cents) ?? undefined) : undefined
+  return unit === 'money' && summary.netEntries > 0 && summary.net % 100 !== 0 ? (money(summary.net) ?? undefined) : undefined
+}
+
+/**
+ * The words under a day's figure: "2 W 1 L" says how many there were too, so nothing is said
+ * twice; one trade is "1 trade" (its colour and its money say how it went). With the lens on R, a
+ * day where only some trades have one says so first.
+ */
+function cellWords(summary: Summary, unit: Unit): string[] {
+  const tally = shortTally(summary)
+  const words = summary.trades === 1 || tally === '' ? tradesShort(summary) : tally
+  const share = unit === 'r' ? rShare(summary) : null
+  return share === null ? [words] : [share.replace(' trades', ''), words]
 }
 
 interface CellProps {
@@ -77,7 +84,6 @@ function DayCell({ cell, unit, wash, today, focused, onPick, onFocusDay }: CellP
   const starred = hasStar(cell.entries)
   const isToday = cell.day === today
   const empty = cell.entries.length === 0
-  const tally = shortTally(tallyOf(cell.summary))
   // `cal-cell` is only a hook for an older test; everything drawn is `.mday` (styles/trades-day.css).
   const state = `${cell.inMonth ? (empty ? ' is-quiet' : '') : ' is-out'}${isToday ? ' is-today' : ''}`
   return (
@@ -107,10 +113,11 @@ function DayCell({ cell, unit, wash, today, focused, onPick, onFocusDay }: CellP
         ) : null
       ) : (
         <span className="mday-body" aria-hidden="true">
-          <Figure cents={centsOf(cell.summary)} r={rOf(cell.summary)} unit={unit} className="mday-figure" testId="calendar-day-figure" narrow />
+          <SummaryFigure summary={cell.summary} unit={unit} className="mday-figure" testId="calendar-day-figure" narrow />
           <span className="mday-counts" data-testid="calendar-day-counts">
-            <span>{tradesShort(cell.summary)}</span>
-            {tally !== '' ? <span className="mday-tally">{tally}</span> : null}
+            {cellWords(cell.summary, unit).map((words) => (
+              <span key={words}>{words}</span>
+            ))}
           </span>
         </span>
       )}
@@ -126,13 +133,13 @@ function WeekCell({ week, unit }: { week: CalendarWeek; unit: Unit }) {
       className="mweek"
       data-testid="calendar-week"
       data-week={week.week}
-      aria-label={summary.entries > 0 ? [figureText(centsOf(summary), rOf(summary), unit, (cents) => money(cents)), tradesLine(summary).replace(/ · /g, ', ')].filter(Boolean).join(', ') : undefined}
+      aria-label={summary.entries > 0 ? [figureText(summary, unit), tradesLine(summary, unit).replace(/ · /g, ', ')].filter(Boolean).join(', ') : undefined}
       title={exactTitle(summary, unit)}
     >
       {summary.entries > 0 ? (
         <>
-          <Figure cents={centsOf(summary)} r={rOf(summary)} unit={unit} size="sm" className="mweek-figure" narrow />
-          <span className="mweek-count">{tradesShort(summary)}</span>
+          <SummaryFigure summary={summary} unit={unit} size="sm" className="mweek-figure" testId="calendar-week-figure" narrow />
+          <span className="mweek-count">{(unit === 'r' ? rShare(summary) : null)?.replace(' trades', '') ?? tradesShort(summary)}</span>
         </>
       ) : null}
     </div>
@@ -167,30 +174,34 @@ function EmptyMonth({ month }: { month: string }) {
   )
 }
 
-/** What the month made: the money, then "38 trades · 61% won · 1 not taken" (the share is of the trades he took). A month with nothing says so. */
+/**
+ * What the month made: the money ("before fees" is said here, once for the whole page), then "38
+ * trades · 23 W 14 L 1 BE · 62% won · 1 not taken" (the share is of the trades he took, from 30 of
+ * them). A month with nothing says so.
+ */
 function MonthLine({ summary, unit, month }: { summary: Summary; unit: Unit; month: string }) {
   if (summary.entries === 0) return <EmptyMonth month={month} />
   const share = winShare(summary)
-  const { trades, beside } = tradesParts(summary)
+  const { trades, beside } = tradesParts(summary, unit)
   return (
     <p className="month-line" data-testid="calendar-month-line">
-      <Figure cents={centsOf(summary)} r={rOf(summary)} unit={unit} size="xl" testId="calendar-month-figure" />
+      <SummaryFigure summary={summary} unit={unit} size="xl" fees testId="calendar-month-figure" />
       <span className="month-facts" data-testid="calendar-month-facts">
-        {[trades, share !== null ? `${percent(share)} won` : '', ...beside].filter(Boolean).join(' · ')}
+        {[trades, shortTally(summary), share !== null ? `${percent(share)} won` : '', ...beside].filter(Boolean).join(' · ')}
       </span>
     </p>
   )
 }
 
-function washOf(cell: CalendarDay, kind: 'money' | 'plan', unit: Unit, cap: number): string | undefined {
-  const step = kind === 'plan' ? planStep(cell.plan) : moneyStep(dayValue(cell.summary, unit), cap)
+function washOf(cell: CalendarDay, kind: 'money' | 'plan', cap: number): string | undefined {
+  const step = kind === 'plan' ? planStep(cell.plan) : moneyStep(dayValue(cell.summary), cap)
   if (step === 0) return undefined
   return `${kind === 'plan' ? 'plan' : step > 0 ? 'gain' : 'loss'}-${Math.abs(step)}`
 }
 
 /** His 90th-percentile day over every day in scope, not only this month's: the same day is the same wash in every month. */
-function capOf(byCell: ReadonlyMap<DayKey, readonly Entry[]>, ctx: QueryContext, unit: Unit): number {
-  return tintCap([...byCell].map(([day, list]) => dayValue(dayOf(day, list, ctx).summary, unit) ?? 0))
+function capOf(byCell: ReadonlyMap<DayKey, readonly Entry[]>, ctx: QueryContext): number {
+  return tintCap([...byCell].map(([day, list]) => dayValue(dayOf(day, list, ctx).summary) ?? 0))
 }
 
 export function CalendarView() {
@@ -213,7 +224,7 @@ export function CalendarView() {
   const byCell = useMemo(() => entriesByCell(entries, zone), [entries, zone])
   const page = useMemo(() => monthOf(month, byCell, ctx), [month, byCell, ctx])
   const made = useMemo(() => monthSummary(page, ctx), [page, ctx])
-  const cap = useMemo(() => capOf(byCell, ctx, unit), [byCell, ctx, unit])
+  const cap = useMemo(() => capOf(byCell, ctx), [byCell, ctx])
 
   // After a key moved the day, the keyboard follows it (into the next month too).
   useLayoutEffect(() => {
@@ -330,7 +341,7 @@ export function CalendarView() {
         {page.weeks.map((week) => (
           <div key={week.week} className="month-row" role="row">
             {week.days.map((cell) => (
-              <DayCell key={cell.day} cell={cell} unit={unit} wash={washOf(cell, tintKind, unit, cap)} today={today} focused={cell.day === focusDay} onPick={pick} onFocusDay={setFocusDay} />
+              <DayCell key={cell.day} cell={cell} unit={unit} wash={washOf(cell, tintKind, cap)} today={today} focused={cell.day === focusDay} onPick={pick} onFocusDay={setFocusDay} />
             ))}
             <WeekCell week={week} unit={unit} />
           </div>

@@ -49,7 +49,7 @@ describe('Q thoughts and Tradesyncer review', () => {
     // write on the trade's page, so Q no longer asks for them (before: "Where was your planned stop…").
     expect(receipt(data, config, false)).not.toContain('planned stop')
     expect(receipt(data, config, false)).not.toMatch(/\?$/)
-    expect(entryNet(data, { type: 'all' }, config).known).toBe(false)
+    expect(entryNet(data, { config }).known).toBe(false)
     expect(missingDetail(thought('felt uncertain', now, config, null))).toContain('market')
   })
 

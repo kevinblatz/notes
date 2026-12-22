@@ -201,7 +201,9 @@ const RESTED: ReadonlySet<FileOrder['status']> = new Set(['filled', 'canceled', 
  * The protective stop and the target of a trade, from the orders of its account and contract: an
  * order on the closing side, placed while the trade was open, that rested in the market. A stop
  * on the losing side of the entry is the stop; one at or beyond the entry was moved to breakeven
- * (or trails a profit) and is not the stop the trade was taken with, so it is left out. A limit
+ * (or trails a profit) and is not the stop the trade was taken with, so it is left out. Neither is
+ * one he moved: what the file has then is where the stop was at the end, not what he risked, so
+ * the stop is the one he placed first when the file still tells it, and none otherwise. A limit
  * on the winning side is the target. With several, the first placed. In a bracket the leg that
  * was canceled still tells the level he had; the one that filled is the exit.
  */
@@ -220,15 +222,17 @@ function withOrders(trade: FileTrade, orders: readonly FileOrder[]): FileTrade {
   const legs = bracketed
     ? orders.filter((order) => order.side === closingSide && order.entryId != null && opening.has(order.entryId) && RESTED.has(order.status)).sort((a, b) => (a.placedAt ?? 0) - (b.placedAt ?? 0) || compareIds(a.id, b.id))
     : during
-  const stop = legs.find((order) => (order.type === 'stop' || order.type === 'stop-limit') && order.stop !== null && (trade.entry - order.stop) * side > 0)?.stop ?? null
+  const resting = legs.find((order) => (order.type === 'stop' || order.type === 'stop-limit') && order.stop !== null && (trade.entry - order.stop) * side > 0)?.stop ?? null
   const target = legs.find((order) => order.type === 'limit' && order.limit !== null && (order.limit - trade.entry) * side > 0)?.limit ?? null
 
-  // Changed since it was placed, or taken back and placed again at another level: the stop of the file is not the one he
-  // took the trade with. The one he placed first still tells it, unless that one was changed itself.
+  // Changed since he was in, or taken back and placed again at another level: the stop of the file is not the one he
+  // took the trade with. The one he placed first still tells it, unless that one was changed itself. One changed while the
+  // entry was still waiting is the stop he was in with.
   const stops = legs.filter((order) => (order.type === 'stop' || order.type === 'stop-limit' || order.type === 'trailing-stop') && order.stop !== null)
-  const changed = (order: FileOrder): boolean => order.type === 'trailing-stop' || (order.changedAt != null && order.placedAt !== null && order.changedAt > order.placedAt)
+  const changed = (order: FileOrder): boolean => order.type === 'trailing-stop' || (order.changedAt != null && order.placedAt !== null && order.changedAt > Math.max(order.placedAt, trade.tIn))
   const replaced = stops.some((order) => order.status !== 'filled' && order.doneAt != null && stops.some((later) => later.stop !== order.stop && later.placedAt !== null && later.placedAt > order.placedAt! && later.placedAt >= order.doneAt! - ORDER_TOLERANCE_MS))
-  const stopMoved = replaced || stops.some(changed) ? { first: changed(stops[0]!) ? null : stops[0]!.stop } : null
+  const stopMoved = replaced || stops.some(changed) ? { first: changed(stops[0]!) ? null : stops[0]!.stop, levels: stops.map((order) => order.stop!) } : null
+  const stop = stopMoved === null ? resting : stopMoved.first !== null && (trade.entry - stopMoved.first) * side > 0 ? stopMoved.first : null
 
   let exitBy: FileTrade['exitBy'] = null
   if (trade.tOut !== null) {

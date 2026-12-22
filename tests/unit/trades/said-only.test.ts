@@ -22,6 +22,7 @@ import { dayLine, tallyOf as dayTally, tradesLine, tradesParts, tradesShort } fr
 import { holdsSaid, rowFacts } from '../../../src/renderer/src/trades/log/facts'
 import { linkCandidates, linkedData } from '../../../src/renderer/src/trades/said/model'
 import { contextFor, entry, journal, money, TODAY } from './fixtures'
+import { PLAIN } from './harness'
 
 const A1 = 'DEMO-000000-01'
 /** Tuesday 1 December 2026, 09:30 in New York, the journal's clock. */
@@ -131,23 +132,23 @@ describe('said only is in no figure', () => {
     const ctx = contextFor(entries, ctxConfig)
     expect(isCounted(entries[0]!)).toBe(true)
     expect(isCounted(entries[1]!)).toBe(false)
-    expect(markOf(entries[1]!)).toBe('none')
-    expect(tradeR(entries[1]!)).toBeNull()
-    expect(tallyOf(entries[1]!, 10)).toEqual({ wins: 0, losses: 0, breakevens: 0, counted: false })
-    expect(entryNet(entries[1]!.data, { type: 'all' }, ctxConfig).known).toBe(false)
+    expect(markOf(entries[1]!, PLAIN)).toBe('none')
+    expect(tradeR(entries[1]!, ctx)).toBeNull()
+    expect(tallyOf(entries[1]!, ctx)).toEqual({ wins: 0, losses: 0, breakevens: 0, counted: false })
+    expect(entryNet(entries[1]!.data, { config: ctxConfig }).known).toBe(false)
     const sum = summarize(entries, ctx)
     expect(sum).toMatchObject({ entries: 2, said: 1, missed: 0, wins: 1, losses: 0, net: 5_000, netEntries: 1, rTrades: 1 })
-    expect(dayLine(dayTally(sum))).toBe('1 trade · 1 win · 1 said only')
+    expect(dayLine(dayTally(sum))).toBe('1 trade · 1 W · 1 said only')
     expect(tradesLine(sum)).toBe('1 trade · 1 said only')
     expect(tradesShort(sum)).toBe('1 trade')
-    expect(holdsSaid(sum, 'money')).toBe('1 trade · 1 W 0 L · 1 said only · +$50')
+    expect(holdsSaid(sum, 'money')).toBe('1 trade · 1 W · 1 said only · +$50')
     // A day with nothing but a trade said to Q says just that, in every line.
     const alone = summarize([saidOnly()], contextFor([saidOnly()], ctxConfig))
     expect(dayLine(dayTally(alone))).toBe('1 said only')
     expect(tradesShort(alone)).toBe('1 said only')
     expect(tradesLine(alone)).toBe('1 said only')
     expect(holdsSaid(alone, 'money')).toBe('1 said only')
-    expect(tradesLine({ entries: 3, missed: 0, said: 0, wordsOnly: 0 })).toBe('3 trades')
+    expect(tradesLine({ trades: 3, missed: 0, said: 0, rTrades: 0 })).toBe('3 trades')
     // A list with nothing in it still says so.
     expect(holdsSaid(summarize([], contextFor([], ctxConfig)), 'money')).toBe('0 trades')
     const overview = computeOverview(entries, ctx)
@@ -174,8 +175,8 @@ describe('said only is in no figure', () => {
     // The calendar's month line puts its won share by the trades he took: "1 trade · 100% won · 1 not taken · 1 said only".
     expect(tradesParts(sum)).toEqual({ trades: '1 trade', beside: ['1 not taken', '1 said only'] })
     expect(tradesShort(sum)).toBe('1 trade')
-    expect(dayLine(dayTally(sum))).toBe('1 trade · 1 win · 1 not taken · 1 said only')
-    expect(holdsSaid(sum, 'money')).toBe('1 trade · 1 W 0 L · 1 not taken · 1 said only · +$50')
+    expect(dayLine(dayTally(sum))).toBe('1 trade · 1 W · 1 not taken · 1 said only')
+    expect(holdsSaid(sum, 'money')).toBe('1 trade · 1 W · 1 not taken · 1 said only · +$50')
     // A day with only a setup he did not take: no trade in any line.
     const only = summarize([missed()], contextFor([missed()], ctxConfig))
     expect(tradesLine(only)).toBe('1 not taken')

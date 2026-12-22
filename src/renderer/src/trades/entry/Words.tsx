@@ -25,11 +25,11 @@ import { leftForGood } from '../../lib/leaving'
 import { useSoon } from '../../lib/soon'
 import { announce } from '../../state/actions'
 import { showInLog, undoEntryStep } from '../actions'
-import { count, r as rText, shortTally } from '../format'
+import { SummaryFigure } from '../calendar/Figure'
+import { shortTally, tradesParts } from '../format'
 import { bookEntries, queryContextOf, useConfig, useEntry, useUnit } from '../select'
 import { getTrades } from '../store'
 import { Marked, markKindName, type TextMark } from '../ui/Marked'
-import { Money } from '../ui/Money'
 import { EDIT_LABEL, keepWords, saveWords } from './keptWords'
 import { markStats, type MarkStats } from './tradeview'
 
@@ -295,7 +295,7 @@ function MarkPop({ mark }: { mark: TextMark }) {
     return markStats(mark, bookEntries(state), state.config.ui.lens, queryContextOf(state))
   }, [mark])
   if (!stats) return null
-  const tally = shortTally(stats)
+  const tally = shortTally(stats.summary)
   return (
     <div className="mark-pop" data-testid="mark-pop" data-dim={stats.filter.dim} data-id={mark.id ?? undefined}>
       <p className="mark-pop-name">
@@ -304,7 +304,7 @@ function MarkPop({ mark }: { mark: TextMark }) {
       </p>
       <p className="mark-pop-line">
         <span className="num" data-testid="mark-pop-count">
-          {count(stats.trades, 'trade', 'trades')}
+          {tradesParts(stats.summary, unit).trades}
         </span>
         {tally ? (
           <span className="num" data-testid="mark-pop-tally">
@@ -312,13 +312,7 @@ function MarkPop({ mark }: { mark: TextMark }) {
           </span>
         ) : null}
       </p>
-      {unit === 'money' ? (
-        <Money cents={stats.netCents} size="md" beforeFees={stats.beforeFees} testId="mark-pop-net" />
-      ) : stats.summary.rTrades > 0 ? (
-        <span className="num is-strong" data-testid="mark-pop-r">
-          {rText(stats.summary.r)} over {count(stats.summary.rTrades, 'trade', 'trades')}
-        </span>
-      ) : null}
+      <SummaryFigure summary={stats.summary} unit={unit} fees testId={unit === 'money' ? 'mark-pop-net' : 'mark-pop-r'} />
       <button type="button" className="link-button mark-pop-show" data-autofocus data-testid="mark-pop-show" onClick={() => showInLog([stats.filter])}>
         Show them
       </button>

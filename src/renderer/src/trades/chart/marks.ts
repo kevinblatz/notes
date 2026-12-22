@@ -83,12 +83,12 @@ export function textsOf(entry: Entry, number: number | null, ctx: Pick<QueryCont
   const inText = ['In', data.entryPrice !== null ? price(data.entryPrice) : null, start !== null ? `· ${clock(start)}` : null].filter(Boolean).join(' ')
   const net = netOf(entry, ctx)
   const cash = net.known ? money(net.cents, unit) : null
-  const rValue = tradeR(entry)
+  const rValue = tradeR(entry, ctx)
   const result = [cash, rValue !== null ? rText(rValue) : null].filter((part): part is string => part !== null)
   const outText =
     data.exitPrice !== null ? [`Out ${price(data.exitPrice)}`, end !== null ? clock(end) : null, ...result].filter(Boolean).join(' · ') : null
   const stop = stopPriceOf(data)
-  const outcome = outcomeOf(data, ctx.config.profile.breakevenBandR100)
+  const outcome = outcomeOf(data, ctx)
   const tone: MarkTone | null =
     outcome === 'win' ? 'gain' : outcome === 'loss' ? 'loss' : outcome === 'breakeven' ? 'flat' : net.known ? (net.cents > 0 ? 'gain' : net.cents < 0 ? 'loss' : 'flat') : null
   const head = number !== null ? `Trade ${number}` : 'The trade'

@@ -5,7 +5,8 @@
 import { describe, expect, it } from 'vitest'
 import { computeOverview } from '@shared/trades/stats'
 import { binSpan, columnsOf, extentWithZero, linear, niceAxis, niceStep, pileDots, steppedPath, underwaterPath } from '../../../src/renderer/src/trades/stats/chartGeometry'
-import { cellText, logFilters, moneyRange, percent, rateRange, ratio, rRange, shown, TAKEN_ONLY, tally, wholeDollars } from '../../../src/renderer/src/trades/stats/figures'
+import { cellText, logFilters, madeForEach, meanCents, moneyRange, percent, rateRange, rateToGo, rRange, shown, streakText, TAKEN_ONLY } from '../../../src/renderer/src/trades/stats/figures'
+import { shortTally } from '../../../src/renderer/src/trades/format'
 import { filterEntries, groupKeysOf, labelOf } from '@shared/trades/query'
 import type { Filter, Lens } from '@shared/trades/types'
 import { contextFor, entry, filed, trade, trades } from './fixtures'
@@ -111,7 +112,7 @@ describe('a figure in its tier', () => {
     expect(shown(nine.winRate, percent)).toBeNull()
     expect(rateRange(nine.winRate)).toBeNull()
     expect(cellText(nine.averageR, String)).toEqual({ text: 'too few', tier: 'few' })
-    expect(tally(nine.wins, nine.losses, nine.breakevens)).toBe('9W 0L')
+    expect(shortTally(nine)).toBe('9 W')
   })
   it('from 10 an average and its range are shown, marked early; a rate waits for 30', () => {
     expect(ten.averageR.tier).toBe('early')
@@ -120,7 +121,8 @@ describe('a figure in its tier', () => {
     expect(ten.winRate.tier).toBe('few')
     expect(shown(ten.winRate, percent)).toBeNull()
     expect(rateRange(ten.winRate)).toBeNull()
-    expect(tally(ten.wins, ten.losses, ten.breakevens)).toBe('10W 0L')
+    expect(shortTally(ten)).toBe('10 W')
+    expect(rateToGo(ten.winRate)).toBe('Win rate shows from 30 won or lost: 20 to go')
     const thirty = computeOverview(trades('v', 30, 100, 1000), contextFor(trades('v', 30, 100, 1000)))
     expect(thirty.winRate.tier).toBe('ok')
     expect(shown(thirty.winRate, percent)).toBe('100%')
@@ -135,12 +137,18 @@ describe('a figure in its tier', () => {
     expect(moneyRange({ ...figure, low: 40_949, high: 62_290 }, 'money')).toBe('about +$409 to +$623')
     expect(moneyRange(figure, 'r')).toBeNull()
   })
-  it('percent, ratio and whole dollars', () => {
+  it('percent, what a dollar lost brought back, the run he is on, and whole dollars', () => {
     expect(percent(0.5749)).toBe('57%')
-    expect(ratio(193)).toBe('1.93')
-    expect(ratio(5)).toBe('0.05')
-    expect(wholeDollars(51_614)).toBe(51_600)
-    expect(wholeDollars(-34_651)).toBe(-34_700)
+    const factor = { ...ten.winRate, value: 180, tier: 'early' as const, leftOut: [] }
+    expect(madeForEach(factor)).toBe('$1.80 made for each $1 lost')
+    expect(madeForEach({ ...factor, value: 5 })).toBe('$0.05 made for each $1 lost')
+    expect(madeForEach({ ...factor, value: null, leftOut: [{ reason: 'no-losing-entries', count: 0 }] })).toBe('no losing trades yet')
+    expect(madeForEach({ ...factor, tier: 'few' })).toBeNull()
+    expect([streakText(null), streakText({ outcome: 'win', n: 2 }), streakText({ outcome: 'loss', n: 3 }), streakText({ outcome: 'win', n: 4 })]).toEqual([null, null, 'last 3 lost', 'last 4 won'])
+    expect(meanCents(51_614)).toBe(51_600)
+    expect(meanCents(-34_651)).toBe(-34_700)
+    // Under ten dollars the cents are most of it.
+    expect([meanCents(340), meanCents(-999)]).toEqual([340, -999])
   })
 })
 

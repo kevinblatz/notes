@@ -3,20 +3,19 @@
  * in `config.ui.statsPage` (`setStatsPage`). The root carries data-testid="stats". It is unmounted
  * whenever it is not showing. A row, box, dot or bar opens its entries with `showInLog(filters)`.
  *
- * Fewer, honest numbers: every figure is stats.ts over his own entries, says how many it rests
- * on and what it left out, and says "Too few trades to say" under 10. Nothing is ranked best or
- * worst; rows sort by how many entries they hold.
+ * Fewer, honest numbers: every figure is stats.ts over his own entries, says what it left out,
+ * and is not shown under its smallest sample. Nothing is ranked best or worst; rows sort by how
+ * many trades they hold.
  *
- * The header says what the page rests on ("14 trades on 4 accounts"). The view measures
+ * The header says once how many trades the page rests on ("40 trades · 2 not taken"). The view measures
  * its width once (one ResizeObserver for every chart on every page) and hands it down.
  */
 import '../../styles/trades-stats.css'
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { summarize, takenOf } from '@shared/trades/query'
+import { summarize } from '@shared/trades/query'
 import type { StatsPage } from '@shared/trades/types'
 import { clearFilters, setPeriod, setStatsPage } from '../actions'
-import { accountsOfDay } from '../day/model'
-import { count } from '../format'
+import { tradesLine } from '../format'
 import { useConfig, useLens, useLensEntries, useQueryContext } from '../select'
 import { EmptyState } from '../ui/EmptyState'
 import { AccountsPage } from './AccountsPage'
@@ -89,19 +88,13 @@ export function StatsView() {
   const summary = useMemo(() => summarize(entries, ctx), [entries, ctx])
   const [measure, width] = useWidth()
 
-  const accounts = useMemo(() => accountsOfDay(entries, ctx), [entries, ctx])
-  // The trades he took (a file confirmed them); what he did not take and what was only said (typed,
-  // or told to Q) are said after, in no figure. Words with no trade in them are no trade: not counted.
-  const restsOn = [`${count(takenOf(summary), 'trade', 'trades')}${accounts > 0 ? ` on ${count(accounts, 'account', 'accounts')}` : ''}`]
-  if (summary.missed > 0) restsOn.push(`${summary.missed} not taken, in no figure`)
-  if (summary.said > 0) restsOn.push(`${summary.said} said only, in no figure until your file confirms ${summary.said === 1 ? 'it' : 'them'}`)
-
   return (
     <div className="stats" data-testid="stats" data-page={page}>
       <div className="stats-bar">
         <PageTabs page={page} />
-        <p className="stats-rests" data-testid="stats-rests-on">
-          {restsOn.join(' · ')}
+        {/* How many trades the page rests on, said here once: "40 trades · 2 not taken". A figure that rests on fewer says what it left out. */}
+        <p className="stats-rests" title={summary.missed + summary.said > 0 ? 'What you did not take, and what you only said, is in no figure here.' : undefined} data-testid="stats-rests-on">
+          {tradesLine(summary)}
         </p>
       </div>
       <div ref={measure} className="stats-page" id="stats-page" role="tabpanel" aria-labelledby={`stats-tab-${page}`}>

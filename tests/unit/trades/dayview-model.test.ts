@@ -87,7 +87,7 @@ describe('a trade as its card', () => {
   it('carries the entry’s own numbers and the money under the lens', () => {
     const card = cardOf(filed, 3, ctx)
     expect(card).toMatchObject({ id: 't1', number: 3, kind: 'trade', missed: false, startMin: 515, endMin: 521, direction: 'long', contracts: 5, instrument: 'MES', entryPrice: 690_200, exitPrice: 691_200, points: 1_000, outcome: 'win', tone: 'gain', starred: false, words: 'long off the fvg', fromWords: false })
-    expect(card.cents).toBe(entryNet(filed.data, { type: 'all' }, config).cents)
+    expect(card.cents).toBe(entryNet(filed.data, { config }).cents)
     expect(card.cents).toBe(50_000)
     expect(card.confluences).toEqual([{ id: 'fvg', label: config.confluences.find((item) => item.id === 'fvg')?.name ?? 'fvg' }])
     // One account in the lens: that account's money alone.

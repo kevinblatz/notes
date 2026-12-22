@@ -49,7 +49,7 @@ export interface TradeCard {
   starred: boolean
   /** A run's trades as he counted them: "4 trades", "3 to 5 trades"; null when he gave no count. */
   runCount: string | null
-  runTally: { wins: number; losses: number } | null
+  runTally: { wins: number; losses: number; flats: number } | null
   words: string
   confluences: Array<{ id: string; label: string }>
   fromWords: boolean
@@ -78,7 +78,7 @@ export function cardOf(entry: Entry, number: number | null, ctx: QueryContext, d
   const net = netOf(entry, ctx)
   const aside = inNoFigure(data)
   const cents = !aside && net.known ? net.cents : null
-  const outcome = aside ? null : outcomeOf(data, ctx.config.profile.breakevenBandR100)
+  const outcome = aside ? null : outcomeOf(data, ctx)
   const tone: TradeCard['tone'] = aside
     ? null
     : outcome !== null
@@ -114,12 +114,12 @@ export function cardOf(entry: Entry, number: number | null, ctx: QueryContext, d
     cents,
     accounts: cents !== null ? net.accountResults : 0,
     beforeFees: cents !== null && net.beforeFees,
-    r: tradeR(entry),
+    r: tradeR(entry, ctx),
     outcome,
     tone,
     starred: data.starredAt != null,
     runCount: kind === 'run' ? runCountOf(data) : null,
-    runTally: counted ? { wins: data.winners ?? 0, losses: data.losers ?? 0 } : null,
+    runTally: counted ? { wins: data.winners ?? 0, losses: data.losers ?? 0, flats: data.breakevens ?? 0 } : null,
     words: data.rawText,
     confluences: data.confluences.map((item) => ({ id: item.id, label: labelOf('confluence', item.id, ctx) })),
     fromWords: madeFromWords(data, dayRecord)
@@ -157,7 +157,7 @@ export function accountFigures(trades: readonly Entry[], ctx: QueryContext): Acc
         byKey.set(key, figure)
       } else if (key === 'unnamed') figure.name = 'Other accounts'
       figure.trades++
-      const net = legNet(leg, data)
+      const net = legNet(leg, data, config.profile)
       if (!net) continue
       figure.cents = (figure.cents ?? 0) + net.cents
       figure.beforeFees ||= net.beforeFees

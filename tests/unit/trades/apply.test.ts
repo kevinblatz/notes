@@ -30,7 +30,7 @@ const fresh = (patch: Partial<EntryData> = {}): EntryData => ({ ...newEntryData(
  * trade. His words alone count nowhere (math.ts `isSaidOnly`), so the sum the words put on the
  * legs is read through the file's mark.
  */
-const sumOnFile = (data: EntryData, cfg: JournalConfig): number => entryNet({ ...data, imported: fileMark('entry', data) }, { type: 'all' }, cfg).cents
+const sumOnFile = (data: EntryData, cfg: JournalConfig): number => entryNet({ ...data, imported: fileMark('entry', data) }, { config: cfg }).cents
 const apply = (data: EntryData, suggestions: Suggestion[], cfg: JournalConfig = config): EntryData => applySuggestions(data, suggestions, cfg, counter())
 const words = (key: string): { from: 'words'; key: string } => ({ from: 'words', key })
 const wordsKey = (item: Leg): string | null => (item.origin?.from === 'words' ? item.origin.key ?? null : null)

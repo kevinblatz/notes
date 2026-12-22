@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUpRight, ChevronLeft, ChevronRight, CirclePlay, Expand, X } from 'lucide-react'
 import { CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, createChart, type UTCTimestamp } from 'lightweight-charts'
 import { intervalLabel, spanLabel, stamp as date, wall } from './context'
-import { rowResult, valueText } from '../insights/model'
+import { rowResult, valueText, winsAndLosses } from '../insights/model'
 import { describe, extraContext, keyOf, limit, type Match, type Picture, type Setup } from './model'
 import { MIN_SAMPLE, countOf } from '../sample'
 import { pictureUrl } from './imageCache'
@@ -366,7 +366,7 @@ export default function Compare({
         </span>
       </div>
       <p className="qm-soft">
-        {r.wins} won · {r.losses} lost · {r.known - r.wins - r.losses} flat
+        {r.known ? winsAndLosses(r) : 'No results'}
         {r.known !== matches.length ? ' · ' + (matches.length - r.known) + ' unknown' : ''}.{' '}
         {r.known < MIN_SAMPLE ? 'Small sample. Treat these as examples.' : 'This history does not predict your next trade.'}
         {matches.length > limit ? ' The closest ' + limit + ' are listed below; the figures count all ' + matches.length + '.' : ''}

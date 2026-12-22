@@ -438,7 +438,7 @@ describe('historical matching integrity', () => {
     ])
     expect(revised.map((x) => x.row.id)).toEqual(['b', 'a'])
     expect(describeMatches(revised)).toMatchObject({ win: 'not enough yet: 2 of 30', r: { measured: 2, mean: -50 }, adverseN: 0 })
-    expect(summary(revised)).toContain('1 won, 1 lost, 0 flat. Win rate: not enough yet: 2 of 30.')
+    expect(summary(revised)).toContain('1 W 1 L. Win rate: not enough yet: 2 of 30.')
     expect(summary(revised)).not.toMatch(/\d%/)
     expect(summary(revised)).toContain('Small sample')
     expect(summary(revised)).toContain('Closest match · MES long · Dec 10, 2026 · 08:40 CT')

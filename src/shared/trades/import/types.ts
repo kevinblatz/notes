@@ -149,11 +149,11 @@ export interface FileTrade {
   grossCents: Cents | null
   /** The fills' fees added up when every fill has one; otherwise null. */
   feesCents: Cents | null
-  /** The first protective stop placed while the trade was open (Orders report). */
+  /** The protective stop he took the trade with (Orders report): the first one placed while it was open. Null when he moved it and the file no longer tells where it was. */
   stop: Price4 | null
   target: Price4 | null
-  /** Only when the file shows that he moved his stop: the level it had first; null: the file no longer tells. */
-  stopMoved?: { first: Price4 | null }
+  /** Only when the file shows that he moved his stop: the level it had first (null: the file no longer tells), and the levels his stop orders had at the end, in the order he placed them. */
+  stopMoved?: { first: Price4 | null; levels: Price4[] }
   /** Which order closed it, by the order of its last closing fill. */
   exitBy: 'stop' | 'target' | 'market' | null
   warnings: string[]

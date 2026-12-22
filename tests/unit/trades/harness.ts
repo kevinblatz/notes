@@ -1,5 +1,6 @@
 import { Speller } from '@shared/spelling'
 import { defaultJournalConfig } from '@shared/trades/defaults'
+import type { View } from '@shared/trades/math'
 import { readerContext } from '@shared/trades/reader/context'
 import { defaultContext, readEntry, type ReaderContext, type Suggestion } from '@shared/trades/reader/read'
 import type { Entry, EntryData, JournalConfig, Leg } from '@shared/trades/types'
@@ -9,6 +10,15 @@ export const speller = new Speller(appDictionary())
 
 /** Saturday 28 November 2026, 14:00 local: the moment every corpus paragraph is logged at. */
 export const NOW = new Date(2026, 10, 28, 14, 0, 0).getTime()
+
+/** Looked at with nothing set: no fee, no usual stop, every account, the app's own breakeven band. */
+export const PLAIN: View = { config: defaultJournalConfig() }
+
+/** The same with a breakeven band of its own, in hundredths of R. */
+export function banded(breakevenBandR100: number): View {
+  const config = defaultJournalConfig()
+  return { config: { ...config, profile: { ...config.profile, breakevenBandR100 } } }
+}
 
 export function context(patch: Partial<ReaderContext> = {}): ReaderContext {
   return { ...defaultContext(NOW, speller), ...patch }

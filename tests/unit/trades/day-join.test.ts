@@ -13,7 +13,7 @@ import { newAccountsFor, parseFile, planImport, type ParsedFile } from '@shared/
 import { entryNet, isSaidOnly, outcomeOf } from '@shared/trades/math'
 import { sanitizeEntryData } from '@shared/trades/sanitize'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
-import { speller } from './harness'
+import { banded, speller } from './harness'
 
 const ZONE = 'America/Chicago'
 const DAY = '2026-11-18'
@@ -75,7 +75,7 @@ describe('a day from the file to the words', () => {
       expect(entry.data.legs.every((leg) => leg.netFrom === 'file' && leg.accountId !== null)).toBe(true)
     }
     // The day's money over the four accounts, before fees (README: +$1,017.50).
-    const total = entries.reduce((sum, entry) => sum + entryNet(entry.data, { type: 'all' }, config).cents, 0)
+    const total = entries.reduce((sum, entry) => sum + entryNet(entry.data, { config }).cents, 0)
     expect(total).toBe(101_750)
   })
 
@@ -89,7 +89,7 @@ describe('a day from the file to the words', () => {
       }
     }
     // 43 contracts a round trip on each account (5+5+5+5+5+6+5+7), four accounts.
-    const total = entries.reduce((sum, entry) => sum + entryNet(entry.data, { type: 'all' }, config).cents, 0)
+    const total = entries.reduce((sum, entry) => sum + entryNet(entry.data, { config }).cents, 0)
     expect(total).toBe(101_750 - 43 * 2 * 62 * 4)
   })
 
@@ -108,7 +108,7 @@ describe('a day from the file to the words', () => {
     for (const entry of entries) {
       const change = plan.update.find((item) => item.id === entry.id)!
       expect(numbers(change.data), entry.id).toEqual(numbers(entry.data))
-      expect(outcomeOf(change.data, band), entry.id).toBe(outcomeOf(entry.data, band))
+      expect(outcomeOf(change.data, banded(band)), entry.id).toBe(outcomeOf(entry.data, banded(band)))
       // Its own words, with its own entry price in them.
       const price = ((entry.data.entryPrice ?? 0) / 100).toFixed(2)
       expect(change.data.rawText, entry.id).toContain(price)
@@ -120,7 +120,7 @@ describe('a day from the file to the words', () => {
     const flatAfter = plan.update.find((item) => item.id === flat.id)!.data
     expect(flatAfter.rawText).toContain('moved my stop to entry')
     expect(flatAfter.outcome).toBe(flat.data.outcome)
-    expect(entryNet(flatAfter, { type: 'all' }, config).cents).toBe(0)
+    expect(entryNet(flatAfter, { config }).cents).toBe(0)
 
     // The trade the file does not hold, from his words: its numbers his own, on the day's accounts, money worked out.
     const madeTrade = plan.create.find((data) => data.kind === 'trade')!
@@ -136,10 +136,10 @@ describe('a day from the file to the words', () => {
     expect(madeTrade.legs).toHaveLength(4)
     // Made from his words alone, it is said only: in no figure until a file confirms it.
     expect(isSaidOnly(madeTrade)).toBe(true)
-    expect(entryNet(madeTrade, { type: 'all' }, config).known).toBe(false)
+    expect(entryNet(madeTrade, { config }).known).toBe(false)
     // What it will count once a file confirms it: 3.50 points against him on 5 contracts at $5 a point, on four accounts.
     const confirmed: EntryData = { ...madeTrade, imported: { source: 'tradesyncer', at: NOW, contract: 'MESZ6', trades: [], tIn: NOW, tOut: NOW } }
-    expect(entryNet(confirmed, { type: 'all' }, config).cents).toBe(-35_000)
+    expect(entryNet(confirmed, { config }).cents).toBe(-35_000)
 
     // The day's own record: the write-up whole, and the words that belong to no trade.
     const record = plan.create.find((data) => data.kind === 'day')!

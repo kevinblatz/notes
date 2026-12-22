@@ -6,8 +6,8 @@
  *   1. Shown: the HTF, before and entry pictures, the context (no result), and "What I saw" and
  *      "Why I took it" from his words. The result, the later pictures and the rest are not drawn
  *      at all until the reveal, so nothing gives them away.
- *   2. "Would I take this again?" 1 Yes · 2 With a change · 3 No, then the rules he left
- *      unanswered: asked BEFORE the reveal, so a win cannot flatter them.
+ *   2. "Would I take this again?" 1 Yes · 2 With a change · 3 No, then (while he tracks his rules)
+ *      the rules he left unanswered: asked BEFORE the reveal, so a win cannot flatter them.
  *   3. Space reveals the result, the later pictures and the rest of his words, with the full fact
  *      sheet; one lesson line can be added and ★ marks a model example.
  *
@@ -31,7 +31,7 @@ import { backPage, openStudy, updateEntry } from '../actions'
 import { EntryChart, useHasEntryChart } from '../chart/TradeChart'
 import { oneLine } from '../entry/model'
 import { FactSheet } from '../facts/FactSheet'
-import { useConfig, useEntry, useToday } from '../select'
+import { useConfig, useEntry, useShowRules, useToday } from '../select'
 import { getTrades } from '../store'
 import { Page } from '../ui/Page'
 import { PageBar } from '../ui/PageBar'
@@ -195,7 +195,9 @@ function StudyCard({ entry, onNext, onPrevious, last, keepLesson }: StudyCardPro
   // A caption on a picture shown first can tell how it went: it waits for the reveal too.
   const firstShown = useMemo(() => (revealed ? pictures.first : captionsBeforeReveal(pictures.first, fields)), [revealed, pictures, fields])
   const context = useMemo(() => contextOf(data, config, today), [data, config, today])
-  const rulesAsked = data.rules.filter((rule) => asked.includes(rule.ruleId))
+  // His rules are asked only while he tracks them (Journal setup), as everywhere else.
+  const showRules = useShowRules()
+  const rulesAsked = showRules ? data.rules.filter((rule) => asked.includes(rule.ruleId)) : []
 
   // A new trade came up: the keyboard stays on the page (or on the button that moved it), never lost to the window.
   useEffect(() => {

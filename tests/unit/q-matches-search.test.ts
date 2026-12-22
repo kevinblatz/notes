@@ -83,7 +83,7 @@ describe('Similar setups through search(), at more close matches than the list s
     expect(extraContext(report.matches, report.query)).toContain('Worth checking · Low swept')
     expect(extraContext(report.matches, report.query)).toContain('with it (40)')
     const said = summary(report.matches, report.series, report.query)
-    expect(said).toContain('80 close prior trades · 40 won, 40 lost, 0 flat.')
+    expect(said).toContain('80 close prior trades · 40 W 40 L.')
     expect(said).toContain('Highest average R · 09:00–09:30 CT on 40 trades.')
     expect(said).toMatch(/Win rate: 50%, range \d+–\d+%\./)
   })

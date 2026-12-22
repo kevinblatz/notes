@@ -7,22 +7,37 @@
  *   ok      the value with its range
  *
  * Money follows the lens: with dollars hidden, `money` gives null and nothing in dollars is drawn.
- * Every text goes through format.ts; only the percent and the ratio, which it has no word for, are here.
+ * Every text goes through format.ts; only the percent, which it has no word for, is here.
  */
 import { MULTI_VALUED } from '@shared/trades/query'
-import { leftOutText, type Figure, type LeftOut } from '@shared/trades/stats'
+import { MIN_SAMPLE } from '@shared/sampleSize'
+import { leftOutText, type Figure, type LeftOut, type Overview } from '@shared/trades/stats'
 import type { Filter } from '@shared/trades/types'
-import { count, MINUS, money, r, type Unit } from '../format'
+import { amount, count, money, rAverage, type Unit } from '../format'
 
 /** A rate from 0 to 1 as a whole percent: "65%". */
 export function percent(rate: number): string {
   return `${Math.round(rate * 100)}%`
 }
 
-/** A ratio in hundredths, as a plain number with two places: 185 → "1.85". */
-export function ratio(value: number): string {
-  const whole = Math.floor(Math.abs(value) / 100)
-  return `${value < 0 ? MINUS : ''}${whole}.${String(Math.abs(value) % 100).padStart(2, '0')}`
+/**
+ * The money made against the money lost, in words that need no working out: "$1.80 made for each $1
+ * lost" ("no losing trades yet" while there is nothing to divide by). Null under 10 trades.
+ */
+export function madeForEach(figure: Figure): string | null {
+  if (figure.tier === 'few') return null
+  if (figure.value === null) return figure.leftOut.some((item) => item.reason === 'no-losing-entries') ? 'no losing trades yet' : null
+  return `${amount(figure.value)} made for each $1 lost`
+}
+
+/** How far the win rate is from being one (it needs `MIN_SAMPLE` trades won or lost): "Win rate shows from 30 won or lost: 23 to go". Null once it shows. */
+export function rateToGo(winRate: Figure): string | null {
+  return winRate.tier === 'few' ? `Win rate shows from ${MIN_SAMPLE} won or lost: ${MIN_SAMPLE - winRate.n} to go` : null
+}
+
+/** "last 3 lost": said beside the wins and losses from three in a row. */
+export function streakText(streak: Overview['streak']): string | null {
+  return streak === null || streak.n < 3 ? null : `last ${streak.n} ${streak.outcome === 'win' ? 'won' : 'lost'}`
 }
 
 /** The figure's value as text, or null when it is not to be shown (few, nothing, or dollars hidden). */
@@ -40,18 +55,18 @@ export function rateRange(figure: Figure): string | null {
 /** "about −0.2R to +1.0R": the t range of an average R. */
 export function rRange(figure: Figure): string | null {
   if (figure.tier === 'few' || figure.low === null || figure.high === null) return null
-  return `about ${r(Math.round(figure.low))} to ${r(Math.round(figure.high))}`
+  return `about ${rAverage(figure.low)} to ${rAverage(figure.high)}`
 }
 
 /** "about +$300 to +$460": the range of an average in money; null with dollars hidden. */
 export function moneyRange(figure: Figure, unit: Unit): string | null {
   if (unit === 'r' || figure.tier === 'few' || figure.low === null || figure.high === null) return null
-  return `about ${money(wholeDollars(figure.low))} to ${money(wholeDollars(figure.high))}`
+  return `about ${money(meanCents(figure.low))} to ${money(meanCents(figure.high))}`
 }
 
-/** An average of money said to the whole dollar: "+$516" (the cents of a mean are not information). */
-export function wholeDollars(cents: number): number {
-  return Math.round(cents / 100) * 100
+/** An average of money said to the whole dollar: "+$516" (the cents of a mean are not information), but for one under ten dollars: "+$3.40". */
+export function meanCents(cents: number): number {
+  return Math.abs(cents) < 1000 ? Math.round(cents) : Math.round(cents / 100) * 100
 }
 
 /** A count a figure could not use, in his words: trades, not entries; a run is trades logged as one. */
@@ -65,7 +80,7 @@ export function leftOutWords(item: LeftOut): string {
       return `${count(n, 'trade', 'trades')} without a result`
     case 'run':
     case 'run-without-counts':
-      return `${count(n, 'group', 'groups')} of trades logged as one`
+      return `${n} logged as several trades at once`
     case 'no-r':
       return `${count(n, 'trade', 'trades')} without a stop`
     case 'no-losing-entries':
@@ -87,11 +102,6 @@ export function leftOutLines(items: readonly LeftOut[], notes: readonly string[]
 export function cellText(figure: Figure, write: (value: number) => string | null): { text: string; tier: Figure['tier'] } {
   const text = shown(figure, write)
   return { text: text ?? (figure.tier === 'few' && figure.n > 0 ? 'too few' : '—'), tier: figure.tier }
-}
-
-/** "13W 7L 2BE". */
-export function tally(wins: number, losses: number, breakevens: number): string {
-  return `${wins}W ${losses}L${breakevens > 0 ? ` ${breakevens}BE` : ''}`
 }
 
 /**

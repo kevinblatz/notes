@@ -35,12 +35,14 @@ import {
   commonFees,
   commonStatus,
   defaultNames,
+  feesField,
   groupState,
   isSameAs,
   lastWithLegs,
   LEG_STATUSES,
   MAX_CONTRACTS,
   nameThem,
+  netField,
   orphanLegs,
   sameAsLast,
   setAccountContracts,
@@ -246,6 +248,8 @@ function StatusMenu({ value, onChange, name, testId }: { value: LegStatus | null
 /** The All row: one size, one status, a total shared by size, fees on each account. */
 function AllRow({ entryId, data }: { entryId: string; data: EntryData }) {
   const unit = useUnit()
+  const profile = useConfig().profile
+  const fees = commonFees(data, profile)
   return (
     <div className="legs-row is-all" data-testid="legs-all">
       <span className="legs-who">
@@ -257,10 +261,10 @@ function AllRow({ entryId, data }: { entryId: string; data: EntryData }) {
         {unit === 'money' ? (
           <>
             <Labelled label="Net">
-              <MoneyField label="Net in total, shared by size" value={typedTotal(data)} placeholder="in total" className="legs-net" testId="legs-all-net" onCommit={(cents) => changeLegs(entryId, (now) => shareTotal(now, cents), 'Net in total')} />
+              <MoneyField label="Net in total, shared by size" value={typedTotal(data, profile)} placeholder="in total" className="legs-net" testId="legs-all-net" onCommit={(cents) => changeLegs(entryId, (now) => shareTotal(now, cents), 'Net in total')} />
             </Labelled>
             <Labelled label="Fees">
-              <MoneyField label="Fees on each account" value={commonFees(data)} placeholder="each" className="legs-fees" testId="legs-all-fees" onCommit={(cents) => changeLegs(entryId, (now) => setAllFees(now, cents), 'Fees on every account')} />
+              <MoneyField label="Fees on each account" value={fees.cents} placeholder={fees.usual === null ? 'each' : (fees.usual / 100).toFixed(2)} className="legs-fees" testId="legs-all-fees" onCommit={(cents) => changeLegs(entryId, (now) => setAllFees(now, cents), 'Fees on every account')} />
             </Labelled>
           </>
         ) : null}
@@ -287,7 +291,9 @@ function LegRow({ entryId, data, leg, account, unit, onName, children }: { entry
   const counted = leg !== null && leg.accountId === null
   const on = leg !== null
   const contracts = leg ? legContracts(leg, data) : null
-  const worked = leg ? workedNet(leg, data) : null
+  const profile = useConfig().profile
+  const worked = leg ? workedNet(leg, data, profile) : null
+  const fees = leg ? feesField(leg, data, profile) : null
 
   const setSize = (next: number): void => {
     if (account) changeLegs(entryId, (now) => setAccountContracts(now, account.id, next, newId), `Contracts on ${account.name}`)
@@ -320,7 +326,7 @@ function LegRow({ entryId, data, leg, account, unit, onName, children }: { entry
               <Labelled label="Net" note={leg.netFrom === 'split' && leg.netCents !== null ? <span className="legs-note" data-testid="leg-split">split by size</span> : null}>
                 <MoneyField
                   label={`Net on ${name}`}
-                  value={leg.netCents}
+                  value={netField(leg, data, profile)}
                   placeholder={worked ? (money(worked.cents) ?? '') : ''}
                   className="legs-net"
                   testId="leg-net"
@@ -328,7 +334,7 @@ function LegRow({ entryId, data, leg, account, unit, onName, children }: { entry
                 />
               </Labelled>
               <Labelled label="Fees">
-                <MoneyField label={`Fees on ${name}`} value={leg.feesCents} placeholder="" className="legs-fees" testId="leg-fees" onCommit={(cents) => changeLegs(entryId, (now) => setLegFees(now, leg.id, cents), `Fees on ${name}`)} />
+                <MoneyField label={`Fees on ${name}`} value={fees?.cents ?? null} placeholder={fees?.usual == null ? '' : (fees.usual / 100).toFixed(2)} className="legs-fees" testId="leg-fees" onCommit={(cents) => changeLegs(entryId, (now) => setLegFees(now, leg.id, cents), `Fees on ${name}`)} />
               </Labelled>
             </>
           ) : null}

@@ -37,7 +37,7 @@ function Fees() {
           </label>
         ))}
       </div>
-      <p className="setup-help">The copier’s file has no fees. With this, imported money is after fees.</p>
+      <p className="setup-help">The copier’s file has no fees. With this, your money is after fees, on the days already here too.</p>
     </div>
   )
 }
@@ -62,7 +62,7 @@ function UsualStop() {
           </label>
         ))}
       </div>
-      <p className="setup-help">An imported trade whose file shows no stop gets this one, shown dim, so it has an R. A stop you type replaces it.</p>
+      <p className="setup-help">An imported trade whose file doesn’t show the stop you took gets this one, shown dim, so it has an R. A stop you type replaces it.</p>
     </div>
   )
 }

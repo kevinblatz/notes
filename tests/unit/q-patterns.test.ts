@@ -66,7 +66,7 @@ describe('Q patterns on individual journal fills', () => {
     const rows = [row(8, -300), row(4, -500), row(0, 600)]
     const result = get('fade', rows)!
     expect(result.line).toContain('1 ended red')
-    expect(result.detail).toContain('−$8')
+    expect(result.detail).toContain('−\u2060$8')
     expect(result.groups[0]!.items.map((t) => t.id)).toEqual(['fill-0', 'fill-4', 'fill-8'])
     expect(answers(rows, [today]).some((p) => p.id === 'fade')).toBe(false)
   })
@@ -74,7 +74,7 @@ describe('Q patterns on individual journal fills', () => {
     const rows = [row(20, 400), row(7, -200), row(0, -300), row(0, -500, { day: '2026-12-09' })]
     const result = get('pace', rows)!
     expect(result.groups.map((group) => group.items.map((t) => t.id))).toEqual([['fill-7'], ['fill-20']])
-    expect(result.line).toContain('−$2')
+    expect(result.line).toContain('−\u2060$2')
     expect(result.line).toContain('+$4')
     expect(get('pace', [row(4, 500), row(0, -900, { day: '2026-12-09' })])).toBeUndefined()
   })
@@ -128,7 +128,7 @@ describe('Q patterns on individual journal fills', () => {
     expect(j.rows.map((t) => t.size)).toEqual([null, null, 2])
     expect(j.rows.map((t) => t.fees)).toEqual([100, null, 300])
     const answer = patternBrief(j, 'How much did I pay in fees?')
-    expect(answer).toContain('−$4')
+    expect(answer).toContain('−\u2060$4')
     expect(answer).toContain('+$13')
     expect(answer).toContain('+$9')
     expect(answer).toContain('2 of 3')

@@ -3,9 +3,23 @@
  * worked in whole hundredths and whole cents. Nothing here guesses: a figure whose parts are not
  * known comes back as null (or `known: false`), never as zero.
  */
-import { INSTRUMENTS } from '../risk'
+import { INSTRUMENTS, tickValueCents } from '../risk'
 import { inWindow } from './time'
-import type { Cents, Entry, EntryData, Hundredths, JournalConfig, Leg, Outcome, R100, RuleAnswer, ScalarField, Scope } from './types'
+import type { Cents, Entry, EntryData, Hundredths, JournalConfig, Leg, Outcome, Profile, R100, RuleAnswer, ScalarField, Scope } from './types'
+
+/**
+ * Through what a trade is looked at: his lists and his profile (the fee and the usual stop he
+ * set), the accounts in view, and inside one account's group that account alone. The money, the
+ * result (win, loss or flat) and the R of a trade from a file are all worked out for the same
+ * view, so a W never stands beside a minus. A `QueryContext` (query.ts) is one.
+ */
+export interface View {
+  config: Pick<JournalConfig, 'accounts' | 'groups' | 'profile'>
+  /** The accounts in view; missing: every account. */
+  scope?: Scope
+  /** Inside one account's group: that account's id, or 'unnamed'. */
+  account?: string | null
+}
 
 /**
  * A trade or a run: anything but a trading day's own record (DAY.md 3). The window keeps day
@@ -132,6 +146,28 @@ export function plannedRR(data: Pick<EntryData, 'entryPrice' | 'stopPrice' | 'st
   return Math.round((Math.abs(data.targetPrice - data.entryPrice) * 100) / stop)
 }
 
+/** "My usual stop" for the entry's market, in hundredths of a point; null when none is set. */
+export function usualStopOf(data: Pick<EntryData, 'instrument'>, profile: Pick<Profile, 'usualStop'> | undefined): Hundredths | null {
+  const usual = data.instrument === 'ES' || data.instrument === 'MES' ? profile?.usualStop?.sp : data.instrument === 'NQ' || data.instrument === 'MNQ' ? profile?.usualStop?.nq : null
+  return usual != null && usual > 0 ? usual : null
+}
+
+/** What the reader's record keeps when he empties the usual stop of one trade by hand: it is not filled in again there. */
+export const NO_USUAL_STOP_KEY = 'default:stopDistance'
+
+/**
+ * The stop R is worked out from: the trade's own (the one he said or typed, else the one the file
+ * shows he took the trade with); for a trade from a file with none, "my usual stop" of its market
+ * (`usual`: shown dim, and left out where he emptied it by hand). Null: no R can be worked out.
+ */
+export function riskStopOf(data: EntryData, profile: Pick<Profile, 'usualStop'>): { distance: Hundredths; usual: boolean } | null {
+  const own = stopDistanceOf(data)
+  if (own !== null) return { distance: own, usual: data.origins.stopDistance?.from === 'default' && data.stopPrice === null }
+  if (data.kind !== 'trade' || inNoFigure(data) || data.reader.dismissed.includes(NO_USUAL_STOP_KEY)) return null
+  const usual = usualStopOf(data, profile)
+  return usual === null ? null : { distance: usual, usual: true }
+}
+
 /** The money typed or read onto the legs that were taken, added up; null when no leg has any. */
 function typedMoney(data: Pick<EntryData, 'legs'>): Cents | null {
   let sum: Cents | null = null
@@ -144,49 +180,117 @@ const against = (value: number, numbers: number | null): boolean => numbers !== 
 
 /**
  * R as set by hand; for one trade, points over the stop distance (over an R only read from his
- * words); else an R read. Null without either. An R only read from his words never stands against
- * the trade's own numbers, its points or else its money: "+2r" on a trade whose file says out 5.5
- * points under the In (−$27.50) is no R of it, so it is no win either (`outcomeOf`). A word cannot
- * make a losing trade a winning one.
+ * words); else an R read. Null without either. The stop is `riskStopOf`'s, so a stop he moved is
+ * never the risk. An R only read from his words never stands against the trade's own numbers, its
+ * points or else its money: "+2r" on a trade whose file says out 5.5 points under the In
+ * (−$27.50) is no R of it. A word cannot make a losing trade a winning one, and on a trade from a
+ * file nothing makes its R say the other thing than its money: a copy that lost what the leader
+ * made is worked out from the money of the accounts in view.
  */
-export function realizedR(data: Pick<EntryData, 'kind' | 'r' | 'direction' | 'entryPrice' | 'exitPrice' | 'resultPoints' | 'stopPrice' | 'stopDistance' | 'legs'> & { origins?: EntryData['origins'] }): R100 | null {
+export function realizedR(data: EntryData, view: View): R100 | null {
+  const r = ownR(data, view)
+  if (r === null || r === 0 || data.kind === 'run') return r
+  const money = weigh(data, view)
+  if (money === null || (r > 0 ? money.cents >= 0 : money.cents <= 0)) return r
+  // The money went the other way: flat money denies nothing, a win or a loss does.
+  if (resultOf(money, view.config.profile) === 'breakeven') return r
+  return money.risked === null ? null : Math.round((money.cents * 100) / money.risked)
+}
+
+/** `realizedR` before it is held against the money of a file's trade. */
+function ownR(data: EntryData, view: View): R100 | null {
   // An R he set by hand stands. One only read from his words ("+2r") yields to the R his In, Out
   // and stop work out (as an outcome read from words does in outcomeOf), and tells it otherwise.
-  const read = data.r !== null && data.origins?.r?.from === 'words'
+  const read = data.r !== null && data.origins.r?.from === 'words'
   if (data.r !== null && !read) return data.r
   if (data.kind !== 'trade') return data.r
   const points = pointsOf(data)
   const said = read && !against(data.r!, points ?? typedMoney(data)) ? data.r : null
   if (read && (data.direction === null || data.entryPrice === null || data.exitPrice === null)) return said
-  const stop = stopDistanceOf(data)
-  if (points === null || stop === null) return said
-  const r = Math.round((points * 100) / stop)
+  const stop = riskStopOf(data, view.config.profile)
+  // His own word for it beats a stand-in: "+2r" on a trade with no stop is 2R, whatever his usual stop is.
+  if (points === null || stop === null || (stop.usual && said !== null)) return said
+  const r = Math.round((points * 100) / stop.distance)
   return r === 0 ? 0 : r
 }
 
 const signOutcome = (value: number): Outcome => (value > 0 ? 'win' : value < 0 ? 'loss' : 'breakeven')
 
+/** What a trade from a file made on the accounts in view, what they had at risk (null when the stop or a size is not known), and what the trade cost them. */
+interface Weighed {
+  cents: Cents
+  risked: Cents | null
+  /** The fees where they are known, else a tick on each contract. */
+  cost: Cents
+}
+
+/** The three figures a trade's result is told by, over the legs in view that have money; null when none has. */
+function weigh(data: EntryData, view: View): Weighed | null {
+  if (inNoFigure(data)) return null
+  const stop = riskStopOf(data, view.config.profile)
+  let known = false
+  let cents = 0
+  let cost = 0
+  let risked: Cents | null = stop === null ? null : 0
+  for (const leg of data.legs) {
+    const net = inView(leg, view) ? legNet(leg, data, view.config.profile) : null
+    if (net === null) continue
+    known = true
+    cents += net.cents
+    const instrument = leg.instrument ?? data.instrument
+    const contracts = legContracts(leg, data)
+    const accounts = legAccounts(leg)
+    if (net.fees !== null) cost += net.fees
+    else if (instrument !== null) cost += tickValueCents(instrument) * (contracts ?? 0) * accounts
+    if (stop === null || risked === null) continue
+    risked = instrument === null || contracts === null ? null : risked + (stop.distance * INSTRUMENTS[instrument].pointValueCents * contracts * accounts) / 100
+  }
+  return known ? { cents, risked: risked === 0 ? null : risked, cost } : null
+}
+
 /**
- * How one trade went. An outcome he set by hand stands. Otherwise the trade's own numbers tell it:
- * R, where anything inside the breakeven band (its edge included) is breakeven; else the sign of
- * its points; else the sign of its money. An outcome only READ from his words ("the short
- * worked", "got stopped out") is used when the numbers say nothing, and never against them: a
- * word cannot make a losing trade a win. "Breakeven" said stays unless R is known and outside the
- * band (a scratch of a tick or two is breakeven to him, whatever its sign). A run has no single
- * outcome (its winners and losers are counted), so it gives null.
+ * How a trade from a file went, by its money: the money shown, over the accounts in view, after
+ * the fees when they are known. Up is a win and down a loss, but inside a small band it is flat:
+ * his breakeven band when the money at risk is known, and never less than what the trade cost him
+ * (its fees, else about a tick on each contract): a tick made that the fees took back is nobody's
+ * win. Null when no money of it is known.
  */
-export function outcomeOf(data: EntryData, band: R100 = DEFAULT_BREAKEVEN_BAND_R100): Outcome | null {
+function resultOf(money: Weighed | null, profile: Pick<Profile, 'breakevenBandR100'>): Outcome | null {
+  if (money === null) return null
+  const band = Math.max(money.cost, money.risked === null ? 0 : (Math.max(0, profile.breakevenBandR100) * money.risked) / 100)
+  return Math.abs(money.cents) <= band ? 'breakeven' : signOutcome(money.cents)
+}
+
+/**
+ * How one trade went. A trade from a file goes by its money (`resultOf`), the same money that
+ * is shown beside it, so the sheet, the day, the list, the calendar and Stats count the same wins;
+ * what he set by hand stands unless the money says the opposite, and words never decide it. With
+ * no money known, and for a trade no file brought, the older rule: an outcome he set by hand
+ * stands; else the trade's own numbers tell it: R, where anything inside the breakeven band (its
+ * edge included) is breakeven; else the sign of its points; else of its money. An outcome only
+ * READ from his words ("the short worked", "got stopped out") is used there when the numbers say
+ * nothing, and never against them. "Breakeven" said stays unless R is known and outside the band
+ * (a scratch of a tick or two is breakeven to him, whatever its sign). A run has no single outcome
+ * (its winners and losers are counted), so it gives null.
+ */
+export function outcomeOf(data: EntryData, view: View): Outcome | null {
   if (data.kind === 'run') return null
   const read = data.outcome !== null && data.origins.outcome?.from === 'words'
-  if (data.outcome !== null && !read) return data.outcome
-  const r = realizedR(data)
-  const fromR = r === null ? null : Math.abs(r) <= Math.max(0, band) ? 'breakeven' : signOutcome(r)
+  const money = weigh(data, view)
+  const byMoney = resultOf(money, view.config.profile)
+  if (data.outcome !== null && !read) {
+    if (money === null || byMoney === null || data.outcome === 'breakeven') return data.outcome
+    return (data.outcome === 'win' ? money.cents > 0 : money.cents < 0) ? data.outcome : byMoney
+  }
+  if (byMoney !== null) return byMoney
+  const r = realizedR(data, view)
+  const fromR = r === null ? null : Math.abs(r) <= Math.max(0, view.config.profile.breakevenBandR100) ? 'breakeven' : signOutcome(r)
   if (read && data.outcome === 'breakeven') return fromR ?? 'breakeven'
   if (fromR !== null) return fromR
   const points = pointsOf(data)
   if (points !== null) return signOutcome(points)
-  const money = typedMoney(data)
-  if (money !== null) return signOutcome(money)
+  const typed = typedMoney(data)
+  if (typed !== null) return signOutcome(typed)
   return data.outcome
 }
 
@@ -198,9 +302,9 @@ export type Mark = 'up' | 'down' | 'flat' | 'none'
  * watched and did not take has no result of his own, and neither has anything no file brought (a
  * trade he only typed or told Q, and words with no trade in them).
  */
-export function markOf(entry: Entry | EntryData, band: R100 = DEFAULT_BREAKEVEN_BAND_R100): Mark {
+export function markOf(entry: Entry | EntryData, view: View): Mark {
   const data = 'data' in entry ? entry.data : entry
-  return inNoFigure(data) ? 'none' : toldMark(data, band)
+  return inNoFigure(data) ? 'none' : toldMark(data, view)
 }
 
 /**
@@ -209,13 +313,14 @@ export function markOf(entry: Entry | EntryData, band: R100 = DEFAULT_BREAKEVEN_
  * low, hit my target" is up), which is what a picture that comes after it shows (actions.ts
  * `roleOnArrival`); it is in no figure, so no candle is drawn for it.
  */
-export function toldMark(data: EntryData, band: R100 = DEFAULT_BREAKEVEN_BAND_R100): Mark {
+export function toldMark(data: EntryData, view: View): Mark {
   if (!isTradeLike(data)) return 'none'
   if (data.kind === 'run') {
-    const value = typedMoney(data) ?? data.r
+    const net = entryNet(data, view)
+    const value = net.known ? net.cents : typedMoney(data) ?? data.r
     return value === null ? 'none' : value > 0 ? 'up' : value < 0 ? 'down' : 'flat'
   }
-  const outcome = outcomeOf(data, band)
+  const outcome = outcomeOf(data, view)
   return outcome === 'win' ? 'up' : outcome === 'loss' ? 'down' : outcome === 'breakeven' ? 'flat' : 'none'
 }
 
@@ -236,11 +341,40 @@ export function legSize(leg: Leg, data: Pick<EntryData, 'contracts'>): number {
   return (legContracts(leg, data) ?? 1) * legAccounts(leg)
 }
 
+/**
+ * What a leg costs by his fee for one contract, one side (Profile.feePerSide): that fee times
+ * every contract bought and every contract sold, on each of its accounts. The file's own count of
+ * them (`Leg.sides`) when he added to the trade on the way, else twice its size. Null: no fee is
+ * set for the market, or the size is not known.
+ */
+export function usualFee(leg: Leg, data: Pick<EntryData, 'contracts' | 'instrument'>, profile: Pick<Profile, 'feePerSide'>): Cents | null {
+  const instrument = leg.instrument ?? data.instrument
+  const contracts = legContracts(leg, data)
+  const perSide = instrument === null ? undefined : profile.feePerSide?.[instrument]
+  if (perSide === undefined || contracts === null) return null
+  return perSide * (leg.sides ?? contracts * 2) * legAccounts(leg)
+}
+
+/**
+ * Whether a leg's fees are known by themselves: the file's own, or typed by him. Otherwise his fee
+ * setting tells them, read every time and never from what an import wrote down (`feesFrom`
+ * 'setting'), so setting or changing the fee corrects every day at once.
+ */
+const ownFees = (leg: Pick<Leg, 'feesCents' | 'feesFrom'>): boolean => leg.feesCents !== null && leg.feesFrom !== 'setting'
+
+/** What the fills of a file's leg add up to, before any fee; null for a leg whose money is not a file's. */
+export function fileGross(leg: Pick<Leg, 'netCents' | 'netFrom' | 'feesCents'>): Cents | null {
+  return leg.netCents === null || leg.netFrom !== 'file' ? null : leg.netCents + (leg.feesCents ?? 0)
+}
+
 export interface LegNet {
   cents: Cents
+  /** The fees that are taken off in `cents`; null when they are not known, or already in a net he typed. */
+  fees: Cents | null
   /**
    * The leg's fees are not in the figure and not known: the true net is a little lower. So for a
-   * net worked out from the prices, and for one a platform's file supplied without fees.
+   * net worked out from the prices, and for one a platform's file supplied without fees, for as
+   * long as he has not set his fee for the market.
    */
   beforeFees: boolean
   /** 'typed': on the leg (typed, read, or shared out of a total). 'worked-out': from points, size and the contract. */
@@ -249,14 +383,20 @@ export interface LegNet {
 
 /**
  * The net result of a whole leg (all its accounts together): what is on the leg when something
- * is (a net from a platform's file is what the fills add up to: before fees when the file gave
- * none); otherwise, for one trade with known points, size and contract, points × point value ×
- * contracts × accounts, less the leg's fees when they are known. Null: unknown, or the leg was
- * not taken (skipped, or the copier missed it) and so has no result at all.
+ * is (a net from a platform's file is what the fills add up to, less the file's fees, else less
+ * his usual fee); otherwise, for one trade with known points, size and contract, points × point
+ * value × contracts × accounts, less the same. Null: unknown, or the leg was not taken (skipped,
+ * or the copier missed it) and so has no result at all.
  */
-export function legNet(leg: Leg, data: EntryData): LegNet | null {
+export function legNet(leg: Leg, data: EntryData, profile: Pick<Profile, 'feePerSide'>): LegNet | null {
   if (leg.status !== 'taken') return null
-  if (leg.netCents !== null) return { cents: leg.netCents, beforeFees: leg.netFrom === 'file' && leg.feesCents === null, basis: 'typed' }
+  const less = (gross: Cents, basis: LegNet['basis']): LegNet => {
+    const fees = ownFees(leg) ? leg.feesCents : usualFee(leg, data, profile)
+    return { cents: gross - (fees ?? 0), fees, beforeFees: fees === null, basis }
+  }
+  const gross = fileGross(leg)
+  if (gross !== null) return less(gross, 'typed')
+  if (leg.netCents !== null) return { cents: leg.netCents, fees: leg.feesCents, beforeFees: false, basis: 'typed' }
   if (data.kind !== 'trade') return null
   const points = pointsOf(data)
   const contracts = legContracts(leg, data)
@@ -264,8 +404,7 @@ export function legNet(leg: Leg, data: EntryData): LegNet | null {
   const accounts = legAccounts(leg)
   if (points === null || contracts === null || instrument === null || accounts === 0) return null
   // Point values are whole dollars, so hundredths of a point times cents per point always divides by 100.
-  const gross = Math.round((points * INSTRUMENTS[instrument].pointValueCents * contracts * accounts) / 100)
-  return leg.feesCents === null ? { cents: gross, beforeFees: true, basis: 'worked-out' } : { cents: gross - leg.feesCents, beforeFees: false, basis: 'worked-out' }
+  return less(Math.round((points * INSTRUMENTS[instrument].pointValueCents * contracts * accounts) / 100), 'worked-out')
 }
 
 const sameFirm = (a: string | null, b: string): boolean => (a ?? '').trim().toLowerCase() === b.trim().toLowerCase() && b.trim() !== ''
@@ -296,6 +435,15 @@ export function inScope(leg: Pick<Leg, 'accountId' | 'unnamed'>, scope: Scope, c
   }
 }
 
+/** The key a leg is grouped under: its account, or 'unnamed' for accounts that are only counted. */
+export const accountKey = (leg: Pick<Leg, 'accountId'>): string => leg.accountId ?? 'unnamed'
+
+/** Whether a leg's money is in the view: taken, on an account of the scope, and in one account's group only that account's. */
+function inView(leg: Leg, view: View): boolean {
+  if (leg.status !== 'taken' || (view.account != null && accountKey(leg) !== view.account)) return false
+  return view.scope === undefined || inScope(leg, view.scope, view.config)
+}
+
 /**
  * Whether an entry counts at all for a scope: it needs a taken leg in it. With every account in
  * scope, an entry without legs still counts for the figures about the idea (win rate, R).
@@ -312,27 +460,30 @@ export interface EntryNet {
   known: boolean
   /** Some taken leg in scope has no result, so `cents` is not the whole story. */
   partial: boolean
-  /** Some part was worked out from the prices without fees. */
+  /** Some part has no fees taken off, and they are not known. */
   beforeFees: boolean
+  /** Some part is after its fees (with `beforeFees`: only some of the money is before fees). */
+  afterFees: boolean
   /** How many accounts the sum covers. */
   accountResults: number
 }
 
-/** An entry's money over the legs in scope. Something he did not take has none, and a trade no file brought (one he only typed or told Q) has none yet. */
-export function entryNet(data: EntryData, scope: Scope, config: Pick<JournalConfig, 'accounts' | 'groups'>): EntryNet {
-  const net: EntryNet = { cents: 0, known: false, partial: false, beforeFees: false, accountResults: 0 }
+/** An entry's money over the accounts in view. Something he did not take has none, and a trade no file brought (one he only typed or told Q) has none yet. */
+export function entryNet(data: EntryData, view: View): EntryNet {
+  const net: EntryNet = { cents: 0, known: false, partial: false, beforeFees: false, afterFees: false, accountResults: 0 }
   if (inNoFigure(data)) return net
   let unknown = false
   for (const leg of data.legs) {
-    if (leg.status !== 'taken' || !inScope(leg, scope, config)) continue
-    const result = legNet(leg, data)
+    if (!inView(leg, view)) continue
+    const result = legNet(leg, data, view.config.profile)
     if (!result) {
       unknown = true
       continue
     }
     net.cents += result.cents
     net.known = true
-    net.beforeFees ||= result.beforeFees
+    if (result.beforeFees) net.beforeFees = true
+    else net.afterFees = true
     net.accountResults += legAccounts(leg)
   }
   net.partial = net.known && unknown

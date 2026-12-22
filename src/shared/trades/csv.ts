@@ -68,15 +68,18 @@ function moment(ms: number | null, zone: string): Cell {
 }
 
 /** A leg's money, as the journal counts it: something he watched and did not take has none, nor has anything no file brought (a trade he only typed or told Q). */
-const netOfRow = (leg: Leg, data: EntryData): number | null => (inNoFigure(data) ? null : legNet(leg, data)?.cents ?? null)
+const netOfRow = (leg: Leg, data: EntryData, config: JournalConfig): number | null => (inNoFigure(data) ? null : legNet(leg, data, config.profile)?.cents ?? null)
+
+/** The fees taken off that money (the file's, typed, or his usual fee), so net and fees add up to what the fills made. */
+const feesOfRow = (leg: Leg, data: EntryData, config: JournalConfig): number | null => (inNoFigure(data) ? leg.feesCents : legNet(leg, data, config.profile)?.fees ?? leg.feesCents)
 
 /** How a leg's net is known, or why it has none. */
-function netBasis(leg: Leg, data: EntryData): string {
+function netBasis(leg: Leg, data: EntryData, config: JournalConfig): string {
   if (data.missed) return 'not taken'
   if (isSaidOnly(data)) return 'said only'
   if (leg.status === 'skipped') return 'skipped'
   if (leg.status === 'copier-missed') return 'copier missed'
-  const net = legNet(leg, data)
+  const net = legNet(leg, data, config.profile)
   if (!net) return ''
   if (net.basis === 'typed') return leg.netFrom === 'split' ? 'split by size' : leg.netFrom === 'file' ? (net.beforeFees ? 'from file, before fees' : 'from file') : 'typed'
   return net.beforeFees ? 'worked out, before fees' : 'worked out'
@@ -121,8 +124,8 @@ const COLUMNS: ReadonlyArray<readonly [string, (row: Row) => Cell]> = [
   ['points', ({ data }) => decimal(isSaidOnly(data) ? null : pointsOf(data))],
   // Something he watched and did not take has no result of his own, as everywhere in the journal;
   // nor has a trade only said (typed, or told to Q) until a file confirms it.
-  ['R', ({ data }) => decimal(inNoFigure(data) ? null : realizedR(data))],
-  ['outcome', ({ data, config }) => text(inNoFigure(data) ? null : outcomeOf(data, config.profile.breakevenBandR100))],
+  ['R', ({ data, config }) => decimal(inNoFigure(data) ? null : realizedR(data, { config }))],
+  ['outcome', ({ data, config }) => text(inNoFigure(data) ? null : outcomeOf(data, { config }))],
   ['trades in run', ({ data }) => tradesInRun(data)],
   // A run's winners and losers are its result: none while it is only said ("took 4-5 trades in the hour, 3 winners 1 loser").
   ['winners', ({ data }) => count(data.kind === 'run' && !isSaidOnly(data) ? data.winners : null)],
@@ -132,9 +135,9 @@ const COLUMNS: ReadonlyArray<readonly [string, (row: Row) => Cell]> = [
   ['firm', (row) => text(row.leg === null ? null : row.leg.accountId === null ? row.leg.unnamed?.firm : accountOf(row)?.firm)],
   ['accounts in row', ({ leg }) => (leg === null ? NO_CELL : count(legAccounts(leg)))],
   ['contracts', ({ data, leg }) => count(leg === null ? data.contracts : legContracts(leg, data))],
-  ['net', ({ data, leg }) => dollars(leg === null ? null : netOfRow(leg, data))],
-  ['net basis', ({ data, leg }) => (leg === null ? NO_CELL : text(netBasis(leg, data)))],
-  ['fees', ({ leg }) => dollars(leg?.feesCents ?? null)],
+  ['net', ({ data, leg, config }) => dollars(leg === null ? null : netOfRow(leg, data, config))],
+  ['net basis', ({ data, leg, config }) => (leg === null ? NO_CELL : text(netBasis(leg, data, config)))],
+  ['fees', ({ data, leg, config }) => dollars(leg === null ? null : feesOfRow(leg, data, config))],
   ['plan followed', ({ data }) => (planOf(data).answered === 0 ? NO_CELL : count(planOf(data).followed))],
   ['plan answered', ({ data }) => (planOf(data).answered === 0 ? NO_CELL : count(planOf(data).answered))],
   ['rules broken', ({ data }) => text(data.rules.filter((rule) => rule.answer === 'broken').map((rule) => rule.text).join('; '))],

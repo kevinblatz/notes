@@ -347,6 +347,7 @@ function leg(value: unknown): Leg | null {
   const feesCents = int(l.feesCents, 0, MAX_MONEY_CENTS)
   // Where fees came from means nothing without the fees.
   const feesFrom = feesCents === null ? null : oneOf(l.feesFrom, ['file', 'setting'] as const)
+  const sides = count(l.sides, 1)
   const clean = withOrigin(
     {
       id,
@@ -359,11 +360,12 @@ function leg(value: unknown): Leg | null {
       // Where a net came from means nothing without the net.
       netFrom: netCents === null ? null : oneOf(l.netFrom, ['typed', 'split', 'file'] as const),
       feesCents,
-      ...(feesFrom ? { feesFrom } : {})
+      ...(feesFrom ? { feesFrom } : {}),
+      ...(sides !== null ? { sides } : {})
     },
     l.origin
   )
-  return withUnknown(clean, l, ['feesFrom', 'origin'])
+  return withUnknown(clean, l, ['feesFrom', 'sides', 'origin'])
 }
 
 const pixels = (value: unknown): number | null => int(value, 1, 99_999)
@@ -504,7 +506,7 @@ function importMark(value: unknown): ImportMark | null {
     tIn,
     // A trade cannot close before it opened.
     tOut: tOut !== null && tOut >= tIn ? tOut : null,
-    ...(moved ? { stopMoved: { first: price(moved.first) } } : {}),
+    ...(moved ? { stopMoved: { first: price(moved.first), last: price(moved.last) } } : {}),
     ...(m.undone === true ? { undone: true as const } : {})
   }
   return withUnknown(clean, m, ['stopMoved', 'undone'])

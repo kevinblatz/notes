@@ -117,7 +117,7 @@ describe('Q stopping policy comparisons', () => {
   it('never leaks money in an R-only journal or combines gross with net', () => {
     const j = journal([row(99999, 0, { r: -100 }), row(-9000, 10, { r: 125 })], { unit: 'r' })
     const answer = scenarioAnswer(j, 'What if I stopped at a 1R daily drawdown?')
-    expect(answer).toContain('+0.25R')
+    expect(answer).toContain('+0.3R')
     expect(answer).toContain('−1R')
     expect(answer).not.toMatch(/\$|99999|9000/)
     expect(scenarioAnswer(j, 'What if I stopped at a $900 drawdown?')).not.toMatch(/\$|900/)
@@ -128,7 +128,7 @@ describe('Q stopping policy comparisons', () => {
   it('uses the requested period and suppresses unsupported comparison questions', () => {
     const j = journal([row(-100, 1), row(250, 3), row(999, 3, { day: '2026-12-04' })])
     expect(scenarioAnswer(j, 'What if I stopped after my first loss last week?')).toContain('+$9.99')
-    expect(scenarioAnswer(j, 'What if I only took one trade per day this week?')).toContain('−$2.50')
+    expect(scenarioAnswer(j, 'What if I only took one trade per day this week?')).toContain('−\u2060$2.50')
     expect(scenarioAnswer(j, 'What is my win rate?')).toBe('')
     expect(scenarioAnswer(j, 'What if I traded in the morning?')).toBe('')
     expect(scenarioAnswer(j, 'What if I stopped after 2 consecutive losses today?')).toContain('completed day')

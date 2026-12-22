@@ -56,7 +56,7 @@ describe('his tags', () => {
     expect(filterEntries(all, three, ctx).map((each) => each.id)).toEqual(['a', 'c'])
     const withMss = lens(toggledTag(both.filters, 'confluence', 'mss'))
     expect(filterEntries(all, withMss, ctx).map((each) => each.id)).toEqual(['c'])
-    expect(holdsSaid(summarize(filterEntries(all, both, ctx), ctx), 'money')).toBe('2 trades · 2 W 0 L · +$300')
+    expect(holdsSaid(summarize(filterEntries(all, both, ctx), ctx), 'money')).toBe('2 trades · 2 W · +$300')
   })
 
   it('a picked tag stays in its place with the same figures; one that never stands with it is dimmed', () => {

@@ -62,8 +62,8 @@ function Receipt({ entry, props }: { entry?: Entry; props: Props }) {
   const config = useConfig()
   if (!entry) return null
   const d = entry.data
-  const net = entryNet(d, { type: 'all' }, config)
-  const R = inNoFigure(d) ? null : realizedR(d)
+  const net = entryNet(d, { config })
+  const R = inNoFigure(d) ? null : realizedR(d, { config })
   const items = [
     isSaidOnly(d) ? 'Said only' : null,
     net.known ? money(net.cents) + (net.partial ? ' partial' : '') + (net.beforeFees ? ' gross' : '') : null,

@@ -7,11 +7,12 @@ import { BOOK_NAME, bookOf } from '@shared/trades/book'
 import { momentsOf } from '@shared/trades/import/entry'
 import { CT } from '@shared/bias/clock'
 import { timeFilters, inTimeFilter } from './timeFilters'
-import { entryNet, isSaidOnly, legNet, outcomeOf, planOf, realizedR } from '@shared/trades/math'
+import { entryNet, isSaidOnly, legNet, outcomeOf, planOf, realizedR, riskStopOf } from '@shared/trades/math'
 import { hasTradeFacts, isCounted, isLive } from '@shared/trades/query'
 import { addDays, clockText, momentOf, periodRange, journalClock, tradingDayAt } from '@shared/trades/time'
 import type { Entry, JournalConfig, ListItem, Outcome, Period } from '@shared/trades/types'
 import { moneyText, rText } from '@shared/trades/similar'
+import { shortTally } from '../../trades/format'
 import { MIN_SAMPLE, rate as rateText } from '../sample'
 import { heldOutFrom } from '../scenarios/holdout'
 
@@ -157,13 +158,13 @@ export function indexJournal(
       runs.add(day)
       continue
     }
-    const net = entryNet(d, { type: 'all' }, config)
+    const net = entryNet(d, { config })
     // entryNet.beforeFees means at least one copy is gross. Preserve the
     // trade for coverage counts while excluding mixed amounts and signs.
-    const mixed = net.beforeFees && d.legs.some((leg) => legNet(leg, d)?.beforeFees === false)
+    const mixed = net.beforeFees && net.afterFees
     const incomplete = net.partial || mixed || !Number.isSafeInteger(net.cents)
     const amount = net.known && !incomplete ? net.cents : null
-    const result = outcomeOf(incomplete ? { ...d, legs: [] } : d, config.profile.breakevenBandR100)
+    const result = outcomeOf(incomplete ? { ...d, legs: [] } : d, { config })
     // No provisional execution or words-only idea in retrospective matches or performance.
     if ((d.imported && end === null) || (!mixed && amount === null && result === null)) {
       runs.add(day)
@@ -183,7 +184,8 @@ export function indexJournal(
     ])
     const tags = unique([...strategy, ...errors, ...mood])
     const taken = d.legs.filter((leg) => leg.status === 'taken')
-    const fees = taken.length && taken.every((l) => l.feesCents !== null) ? taken.reduce((sum, l) => sum + l.feesCents!, 0) : null
+    const costs = taken.map((leg) => legNet(leg, d, config.profile)?.fees ?? leg.feesCents)
+    const fees = costs.length && costs.every((cost) => cost !== null) ? costs.reduce((sum: number, cost) => sum + cost!, 0) : null
     // Compare like contracts only. Adding more copies must never look like increasing size.
     const sizes = taken.map((l) => l.contracts ?? (d.origins.contracts?.from === 'default' ? null : d.contracts))
     const size =
@@ -210,9 +212,9 @@ export function indexJournal(
       net: net.beforeFees ? null : amount,
       gross: net.beforeFees ? amount : null,
       r:
-        d.r === null && (d.origins.stopDistance?.from === 'default' || d.origins.stopPrice?.from === 'default')
+        d.r === null && (riskStopOf(d, config.profile)?.usual || d.origins.stopPrice?.from === 'default')
           ? null
-          : realizedR(d),
+          : realizedR(d, { config }),
       cues: unique([instrument, side, ...tags, ...periods]),
       tags,
       mistakes: errors,
@@ -259,10 +261,13 @@ export function totals(rows: Observation[], basis: Basis) {
 export const valueText = (n: number | null, basis: Basis) =>
   n === null ? '—' : basis === 'r' ? rText(Math.round(n)) : moneyText(Math.round(n))
 export const basisText = (basis: Basis) => (basis === 'net' ? 'net' : basis === 'gross' ? 'before fees' : 'in R')
+/** "4 W 2 L 1 BE": as Trades writes it. */
+export const winsAndLosses = (t: Pick<Totals, 'known' | 'wins' | 'losses'>) =>
+  shortTally({ wins: t.wins, losses: t.losses, flats: t.known - t.wins - t.losses })
 export function tally(t: Totals, basis: Basis) {
   const result =
     t.total === null ? '' : ` · ${valueText(t.total, basis)} ${basisText(basis)}${t.measured < t.n ? ' on ' + t.measured : ''}`
-  return `${t.n} trade${t.n === 1 ? '' : 's'}${t.known ? ' · ' + t.wins + 'W ' + t.losses + 'L ' + (t.known - t.wins - t.losses) + ' flat' : ''}${result}`
+  return `${t.n} trade${t.n === 1 ? '' : 's'}${t.known ? ' · ' + winsAndLosses(t) : ''}${result}`
 }
 export function rowResult(row: Observation, unit: Journal['unit']) {
   if (unit === 'money') {
@@ -452,7 +457,7 @@ function timedMatches(j: Journal, rows: Observation[], question: string) {
   const filter = ['Entries ' + window.label, ...window.cues, j.scope].join(' · ')
   const sample = known < minimum ? 'Small sample. Treat these as examples.' : ''
   const rate = known
-    ? `You won ${wins} of ${known} trades with results. ${losses} lost, ${known - wins - losses} flat. Win rate: ${rateText(wins, known)}.`
+    ? `You won ${wins} of ${known} trades with results: ${winsAndLosses(figures)}. Win rate: ${rateText(wins, known)}.`
     : 'No known outcomes for a win rate.'
   const feeRows = window.fees ? items.filter((row) => row.net !== null && Number.isSafeInteger(row.fees)) : []
   const fees = feeRows.reduce((acc, row) => acc + row.fees!, 0)

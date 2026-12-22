@@ -125,7 +125,7 @@ function Hero({ review, lines, showMoney, allHere }: { review: Review; lines: nu
         <p className="import-figure is-words">{lines > 0 ? 'Nothing ticked' : review.skipped > 0 ? 'No account ticked' : 'No finished trades in this file'}</p>
       ) : showMoney && review.sum !== null ? (
         <p className="import-figure">
-          <Money cents={review.sum} size="xl" beforeFees={review.fees === 'before'} testId="import-sum" />
+          <Money cents={review.sum} size="xl" beforeFees={review.fees === 'some' ? 'some' : review.fees === 'before'} testId="import-sum" />
         </p>
       ) : (
         <p className="import-figure is-words">{trades}</p>

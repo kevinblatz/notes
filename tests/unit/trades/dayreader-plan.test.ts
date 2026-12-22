@@ -5,7 +5,7 @@ import { journalClock } from '@shared/trades/time'
 import type { Entry } from '@shared/trades/types'
 import { CORPUS, contextOf, type CorpusDay } from './dayreader-corpus'
 import { entry, journal } from './fixtures'
-import { leg, speller } from './harness'
+import { PLAIN, leg, speller } from './harness'
 
 const NOW = Date.UTC(2026, 10, 19, 21, 0)
 const ids = (): (() => string) => {
@@ -62,7 +62,7 @@ describe('planDay', () => {
     // A result said in words is read from them, not set by hand: the numbers tell over it.
     expect(first.origins.outcome).toEqual({ from: 'words', key: 'outcome:loss' })
     // Its numbers later say otherwise (the file filled it, or he corrected the Out): the numbers tell.
-    expect(outcomeOf({ ...first, exitPrice: first.entryPrice! - 100 })).toBe('win')
+    expect(outcomeOf({ ...first, exitPrice: first.entryPrice! - 100 }, PLAIN)).toBe('win')
     for (const made of [first, second]) {
       expect([made.draft, made.day, made.instrument, made.missed]).toEqual([false, cut.day, 'MES', false])
       // His own: no origin on any number the words gave, so no later reading overwrites it.
@@ -72,7 +72,7 @@ describe('planDay', () => {
       expect(made.imported ?? null).toBeNull()
     }
     // Short 5 MES from 6712.25 to 6716.00: 3.75 points against him at $5 a point.
-    expect(legNet(first.legs[0]!, first)?.cents).toBe(-9375)
+    expect(legNet(first.legs[0]!, first, PLAIN.config.profile)?.cents).toBe(-9375)
     expect(first.rawText).toBe(reading.pieces.find((piece) => piece.to.type === 'new' && piece.to.index === 0)!.text)
     expect(second.confluences.map((item) => item.id)).toEqual(['displacement'])
 
@@ -132,8 +132,8 @@ describe('planDay', () => {
     const text = 'shorted 4 at 6650.25 9:40 and stopped myself out at 6650.25. then long 4 at 6651 stopped out 6655.50 on the trail'
     const plan = planDay(readDay(text, [], context), text, none, { now: NOW, newId: ids(), speller })
     const [flat, win] = plan.create
-    expect([flat!.entryPrice, flat!.exitPrice, outcomeOf(flat!)]).toEqual([665025, 665025, 'breakeven'])
-    expect([win!.entryPrice, win!.exitPrice, outcomeOf(win!)]).toEqual([665100, 665550, 'win'])
+    expect([flat!.entryPrice, flat!.exitPrice, outcomeOf(flat!, PLAIN)]).toEqual([665025, 665025, 'breakeven'])
+    expect([win!.entryPrice, win!.exitPrice, outcomeOf(win!, PLAIN)]).toEqual([665100, 665550, 'win'])
   })
 
   it('never puts a size on a made trade’s legs: the trade’s own size decides, and with none no money is worked out', () => {
@@ -146,8 +146,8 @@ describe('planDay', () => {
     expect([ten!.contracts, unsaid!.contracts]).toEqual([10, null])
     for (const made of [ten!, unsaid!]) expect(made.legs.map((one) => [one.accountId, one.contracts])).toEqual([['acct-eval-1', null], ['acct-pa-1', null]])
     // 0.75 points on 10 MES; no size said: no money.
-    expect(legNet(ten!.legs[0]!, ten!)?.cents).toBe(3750)
-    expect(legNet(unsaid!.legs[0]!, unsaid!)).toBeNull()
+    expect(legNet(ten!.legs[0]!, ten!, PLAIN.config.profile)?.cents).toBe(3750)
+    expect(legNet(unsaid!.legs[0]!, unsaid!, PLAIN.config.profile)).toBeNull()
   })
 
   it('gives the trades split out of an old run the run’s accounts, without its size', () => {
@@ -157,8 +157,8 @@ describe('planDay', () => {
     const plan = planDay(readDay(text, [], context), text, { ...input, entries: [], accountsFrom: run }, { now: NOW, newId: ids(), speller })
     const [ten, unsaid] = plan.create
     for (const made of [ten!, unsaid!]) expect(made.legs.map((one) => [one.accountId, one.contracts, one.netCents, one.netFrom, one.status])).toEqual([['acct-eval-1', null, null, null, 'taken']])
-    expect(legNet(ten!.legs[0]!, ten!)?.cents).toBe(3750)
-    expect(legNet(unsaid!.legs[0]!, unsaid!)).toBeNull()
+    expect(legNet(ten!.legs[0]!, ten!, PLAIN.config.profile)?.cents).toBe(3750)
+    expect(legNet(unsaid!.legs[0]!, unsaid!, PLAIN.config.profile)).toBeNull()
   })
 
   it('makes one trade of a piece with one In and one Out, whatever "some scalps" says', () => {
@@ -172,7 +172,7 @@ describe('planDay', () => {
       ['trade', 'short', 4, 671100, 671400]
     ])
     expect(trades[1]!.origins.kind).toBeUndefined()
-    expect(legNet({ ...leg('x', null, { unnamed: { count: 1, kind: null, firm: null } }) }, trades[1]!)?.cents).toBe(3500)
+    expect(legNet({ ...leg('x', null, { unnamed: { count: 1, kind: null, firm: null } }) }, trades[1]!, PLAIN.config.profile)?.cents).toBe(3500)
   })
 
   it('makes every trade from the words when the journal has none that day, on the journal\'s clock', () => {

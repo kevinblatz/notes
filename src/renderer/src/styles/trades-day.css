@@ -82,6 +82,7 @@
 }
 
 .month-grid {
+  container: month-grid / inline-size;
   display: grid;
   gap: 6px;
   outline: 0;
@@ -198,10 +199,6 @@
   line-height: 1.35;
   white-space: nowrap;
 }
-.mday-tally::before {
-  content: '· ';
-  color: var(--ink-faint);
-}
 .mday-log {
   align-self: end;
   color: var(--ink);
@@ -211,25 +208,34 @@
   text-decoration-color: var(--line-strong);
   text-underline-offset: 3px;
 }
+/* The dollars are read first: the cents of a day, a week and an account step back. */
+.mday-figure .money-cents,
+.mweek-figure .money-cents,
+.account-card-net .money-cents {
+  font-size: 0.72em;
+  font-weight: 600;
+  letter-spacing: 0;
+}
 /*
  * A figure with cents carries its whole dollars too (calendar/Figure.tsx, rounded, never cut): a
- * narrow cell shows those instead. The exact figure stays the text, the cell's name and its title.
+ * narrow month shows those instead, on every day and every week at once, so a week always reads
+ * as the days beside it. The exact figure stays the text, the cell's name and its title.
  */
 .money-figure[data-whole]::after {
   content: attr(data-whole);
   display: none;
 }
-/* A narrow cell: whole dollars, the counts stack. */
-@container (max-width: 128px) {
-  .mday-figure .money-figure[data-whole] .money-exact {
+/* The month's own width: at 890px "+$9,999.50" still fits the week's column, the narrowest of them. */
+@container month-grid (max-width: 890px) {
+  .money-figure[data-whole] .money-exact {
     display: none;
   }
-  .mday-figure .money-figure[data-whole]::after {
+  .money-figure[data-whole]::after {
     display: inline;
   }
-  .mday-tally::before {
-    content: none;
-  }
+}
+/* A narrow cell: the counts stack. */
+@container (max-width: 128px) {
   .mday-counts {
     flex-direction: column;
     font-size: 10.5px;
@@ -256,15 +262,6 @@
   font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-/* The week's column: whole dollars once "+$9,999.50" would not fit. */
-@container (max-width: 84px) {
-  .mweek-figure .money-figure[data-whole] .money-exact {
-    display: none;
-  }
-  .mweek-figure .money-figure[data-whole]::after {
-    display: inline;
-  }
 }
 
 @media (max-width: 599px) {

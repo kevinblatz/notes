@@ -9,7 +9,7 @@ import { compareWhen } from '@shared/trades/query'
 import { sanitizeEntryData } from '@shared/trades/sanitize'
 import type { Entry, EntryData, JournalConfig, Leg } from '@shared/trades/types'
 import { journal as baseJournal } from './fixtures'
-import { blankData, leg } from './harness'
+import { PLAIN, blankData, leg } from './harness'
 
 const NY = 'America/New_York'
 const A1 = 'APEX-000000-01'
@@ -102,7 +102,7 @@ describe('a new entry from a file’s trade', () => {
     })
     // 8.5 points × $5 × 2 = $85.00, less $2.48 of fees.
     expect(data.legs).toEqual([{ id: 'leg-new-1', accountId: 'acct-eval-1', unnamed: null, contracts: 2, instrument: null, status: 'taken', netCents: 8252, netFrom: 'file', feesCents: 248, feesFrom: 'file' }])
-    expect(legNet(data.legs[0]!, data)).toEqual({ cents: 8252, beforeFees: false, basis: 'typed' })
+    expect(legNet(data.legs[0]!, data, PLAIN.config.profile)).toEqual({ cents: 8252, fees: 248, beforeFees: false, basis: 'typed' })
   })
 
   it('carries the active rules, unanswered, as any new entry does', () => {
@@ -129,11 +129,11 @@ describe('a new entry from a file’s trade', () => {
     const [bare] = tradesOf([fill(at(8, 7), 'buy', 1, 7380), fill(at(27, 12), 'sell', 1, 7408)])
     const data = entryFromTrades([bare!], config(), options())
     expect(data.legs[0]).toMatchObject({ netCents: 14000, netFrom: 'file', feesCents: null })
-    expect(entryNet(data, { type: 'all' }, config())).toMatchObject({ cents: 14000, known: true, beforeFees: true })
+    expect(entryNet(data, { config: config() })).toMatchObject({ cents: 14000, known: true, beforeFees: true })
     expect(data.outcome).toBeNull()
     expect(data.r).toBeNull()
     expect(data.resultPoints).toBeNull()
-    expect(outcomeOf(data)).toBe('win')
+    expect(outcomeOf(data, PLAIN)).toBe('win')
   })
 
   it('survives the sanitiser unchanged', () => {
@@ -158,7 +158,7 @@ describe('a new entry from a file’s trade', () => {
     const data = entryFromTrades([bracket!], config((c) => (c.profile.usualStop = { sp: 1000, nq: null })), options())
     expect(data).toMatchObject({ stopPrice: 737100, targetPrice: 740800, stopDistance: null, origins: {} })
     // 28 points over a 9 point stop.
-    expect(realizedR(data)).toBe(311)
+    expect(realizedR(data, PLAIN)).toBe(311)
   })
 
   it('stands "my usual stop" in as a default distance when the file has no stop', () => {
@@ -167,10 +167,10 @@ describe('a new entry from a file’s trade', () => {
     const data = entryFromTrades([bare!], made, options())
     expect(data).toMatchObject({ stopPrice: null, stopDistance: 1000, origins: { stopDistance: { from: 'default' } } })
     // 28 points over the usual 10.
-    expect(realizedR(data)).toBe(280)
+    expect(realizedR(data, PLAIN)).toBe(280)
     const [nq] = tradesOf([fill(at(8, 7), 'sell', 1, 25200, { contract: 'MNQZ6' }), fill(at(9), 'buy', 1, 25220, { contract: 'MNQZ6' })])
     expect(entryFromTrades([nq!], made, options())).toMatchObject({ stopDistance: 4000, origins: { stopDistance: { from: 'default' } } })
-    expect(realizedR(entryFromTrades([nq!], made, options()))).toBe(-50)
+    expect(realizedR(entryFromTrades([nq!], made, options()), PLAIN)).toBe(-50)
     // None set for the market, or a market with no usual stop: no stop at all, and so no R.
     expect(entryFromTrades([nq!], config((c) => (c.profile.usualStop = { sp: 1000, nq: null })), options())).toMatchObject({ stopDistance: null, origins: {} })
     const [gold] = tradesOf([fill(at(8, 7), 'buy', 1, 4321.1, { contract: 'MGCG7' }), fill(at(9), 'sell', 1, 4325.6, { contract: 'MGCG7' })])
@@ -186,7 +186,7 @@ describe('a new entry from a file’s trade', () => {
       ['acct-pa-1', 2, null, null]
     ])
     // Its money is worked out from the prices and the size: 8.5 points × $5 × 2, before fees.
-    expect(legNet(data.legs[1]!, data)).toEqual({ cents: 8500, beforeFees: true, basis: 'worked-out' })
+    expect(legNet(data.legs[1]!, data, PLAIN.config.profile)).toEqual({ cents: 8500, fees: null, beforeFees: true, basis: 'worked-out' })
     expect(data.legs.every((l) => l.origin === undefined)).toBe(true)
   })
 
@@ -219,7 +219,7 @@ describe('a new entry from a file’s trade', () => {
     const data = entryFromTrades([open!], config(), options())
     expect(data).toMatchObject({ entryMin: 578, exitMin: null, entryPrice: 738000, exitPrice: null, imported: { tIn: at(8, 7), tOut: null } })
     expect(data.legs[0]).toMatchObject({ netCents: null, netFrom: null, feesCents: null })
-    expect(entryNet(data, { type: 'all' }, config()).known).toBe(false)
+    expect(entryNet(data, { config: config() }).known).toBe(false)
   })
 
   it('keeps prices off an entry whose market ticks finer than hundredths of a point, and keeps its money', () => {
@@ -229,7 +229,7 @@ describe('a new entry from a file’s trade', () => {
     expect(data).toMatchObject({ instrument: null, entryPrice: null, exitPrice: null, direction: 'long', contracts: 1 })
     expect(data.legs[0]).toMatchObject({ netCents: 2500, netFrom: 'file' })
     // A win by its money: rounded prices would have read as no move at all.
-    expect(outcomeOf(data)).toBe('win')
+    expect(outcomeOf(data, PLAIN)).toBe('win')
     expect(toHundredths(p(51.235))).toBe(5124)
     expect(toHundredths(73803750)).toBe(738038)
     expect(toHundredths(73803333)).toBe(738033)
@@ -357,7 +357,7 @@ describe('the plan', () => {
     // The entry's own numbers are the first account's; the line's money is both files' together.
     expect(first.data).toMatchObject({ entryPrice: 738000, exitPrice: 740800, imported: { tIn: at(8, 7), trades: [{ account: A1 }, { account: A2 }] } })
     expect(first.line).toMatchObject({ entry: 738000, grossCents: 28000, qty: 1 })
-    expect(entryNet(first.data, { type: 'all' }, made)).toMatchObject({ cents: 28000, accountResults: 2 })
+    expect(entryNet(first.data, { config: made })).toMatchObject({ cents: 28000, accountResults: 2 })
     // The same two files again: all already here.
     expect(planImport([file(day()), file(day(A2, 2).map((f) => ({ ...f, price: f.price + 2500 })))], { entries: applied([], plan), config: made }, options()).counts.same).toBe(3)
   })
@@ -472,7 +472,7 @@ describe('a trade he typed himself', () => {
     expect(data.reader).toEqual({ applied: ['confluence:fvg', 'mindset:calm'], dismissed: ['direction:short'], spans: { 'confluence:fvg': [{ from: 31, to: 37 }], 'mindset:calm': [{ from: 44, to: 48 }] } })
     expect(sanitizeEntryData(data, NOW)).toEqual(data)
     // His typed R stays his.
-    expect(realizedR(data)).toBe(250)
+    expect(realizedR(data, PLAIN)).toBe(250)
   })
 
   it('is then already here on the next import', () => {
@@ -709,7 +709,7 @@ describe('a trade he typed himself', () => {
     const kept = planImport([file(day())], { entries: [said], config: usual }, options()).entries[0]!.data
     expect(kept).toMatchObject({ stopPrice: null, stopDistance: 800, origins: { stopDistance: { from: 'words', key: 'stopDistance:8' } } })
     // 28 points over his 8.
-    expect(realizedR(kept)).toBe(350)
+    expect(realizedR(kept, PLAIN)).toBe(350)
     // With none of his, the usual stop stands in.
     expect(planImport([file(day())], { entries: [typed({ r: null })], config: usual }, options()).entries[0]!.data).toMatchObject({ stopDistance: 1000, origins: { stopDistance: { from: 'default' } } })
     const orders: FileOrder[] = [{ id: '102', account: A1, contract: 'MESZ6', side: 'sell', type: 'stop', qty: 1, limit: null, stop: p(7371), status: 'canceled', placedAt: at(8, 7), filledAt: null, filledQty: 0, avgFill: null, text: '' }]

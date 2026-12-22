@@ -11,9 +11,15 @@
  *   - a net that was shared out of a total (`netFrom: 'split'`) is shared again whenever a size
  *     changes; a typed net is never touched;
  *   - a total typed on the All row is shared out by size over the legs that took it.
+ *
+ * Fees: a leg from a file keeps what its fills add up to whatever is typed as its fee, so a fee
+ * typed, changed or emptied here changes the net by exactly that. Until one is typed, and when the
+ * file has none, the fee is his setting's (math.ts `legNet`): shown grey, never stored here.
  */
-import { entryNet, inNoFigure, isSaidOnly, legAccounts, legContracts, legNet, legSize, splitTotal, type LegNet } from '@shared/trades/math'
-import { ACCOUNT_COLORS, type Account, type AccountColor, type AccountGroup, type AccountKind, type Entry, type EntryData, type JournalConfig, type Leg } from '@shared/trades/types'
+
+type Fees = Pick<Profile, 'feePerSide'>
+import { entryNet, fileGross, inNoFigure, isSaidOnly, legAccounts, legContracts, legNet, legSize, splitTotal, usualFee, type LegNet } from '@shared/trades/math'
+import { ACCOUNT_COLORS, type Account, type AccountColor, type AccountGroup, type AccountKind, type Entry, type EntryData, type JournalConfig, type Leg, type Profile } from '@shared/trades/types'
 import { amount, count, money, type Unit } from '../format'
 
 export type LegStatus = Leg['status']
@@ -62,8 +68,33 @@ export function unnamedLegs(data: Pick<EntryData, 'legs'>): Leg[] {
  * for an entry with no money of its own (math.ts `inNoFigure`): a trade no file brought yet is his
  * words, not a fill, and a setup he did not take was never on an account.
  */
-export function workedNet(leg: Leg, data: EntryData): LegNet | null {
-  return leg.netCents !== null || inNoFigure(data) ? null : legNet(leg, data)
+export function workedNet(leg: Leg, data: EntryData, profile: Fees): LegNet | null {
+  return leg.netCents !== null || inNoFigure(data) ? null : legNet(leg, data, profile)
+}
+
+/** What the Net field of a leg holds: the money it is counted with (a file's leg less its fee), null when none is typed or brought by a file. */
+export function netField(leg: Leg, data: EntryData, profile: Fees): number | null {
+  return leg.netCents === null ? null : (legNet(leg, data, profile)?.cents ?? leg.netCents)
+}
+
+/** What the Fees field of a leg holds: the file's fee or the one he typed; and, grey while there is none, what his fee setting takes off. */
+export function feesField(leg: Leg, data: EntryData, profile: Fees): { cents: number | null; usual: number | null } {
+  if (leg.feesCents !== null && leg.feesFrom !== 'setting') return { cents: leg.feesCents, usual: null }
+  const counted = leg.netCents !== null ? leg.netFrom === 'file' : workedNet(leg, data, profile) !== null
+  return { cents: null, usual: counted ? usualFee(leg, data, profile) : null }
+}
+
+/** A leg with fees typed on it, or emptied (null). What a file's fills add up to stays: only the fee taken off it changes. */
+function withFees(leg: Leg, cents: number | null): Leg {
+  const gross = fileGross(leg)
+  const { feesFrom: _setting, ...rest } = leg
+  return { ...rest, feesCents: cents, ...(gross === null ? {} : { netCents: gross - (cents ?? 0) }) }
+}
+
+/** A leg whose net he now says himself: a fee only the setting gave it is no part of that. */
+function withNet(leg: Leg, netCents: number | null, netFrom: Leg['netFrom']): Leg {
+  const { feesFrom, ...rest } = leg
+  return { ...rest, netCents, netFrom, feesCents: feesFrom === 'setting' ? null : leg.feesCents }
 }
 
 // ---------------------------------------------------------------- sizes
@@ -132,7 +163,7 @@ export function commonStatus(data: Pick<EntryData, 'legs'>): LegStatus | null {
 
 /** A net typed on one leg: it wins over anything worked out or shared out. Emptied: worked out again. */
 export function setLegNet(data: EntryData, legId: string, cents: number | null): Leg[] {
-  return data.legs.map((leg) => (leg.id === legId ? { ...leg, netCents: cents, netFrom: cents === null ? null : 'typed' } : leg))
+  return data.legs.map((leg) => (leg.id === legId ? withNet(leg, cents, cents === null ? null : 'typed') : leg))
 }
 
 /**
@@ -140,36 +171,40 @@ export function setLegNet(data: EntryData, legId: string, cents: number | null):
  * "split by size" until typed over. Emptied: every net is worked out again.
  */
 export function shareTotal(data: EntryData, totalCents: number | null): Leg[] {
-  if (totalCents === null) return data.legs.map((leg) => (leg.netCents === null && leg.netFrom === null ? leg : { ...leg, netCents: null, netFrom: null }))
+  if (totalCents === null) return data.legs.map((leg) => (leg.netCents === null && leg.netFrom === null ? leg : withNet(leg, null, null)))
   const taken = data.legs.filter((leg) => leg.status === 'taken')
   if (taken.length === 0) return [...data.legs]
   const parts = splitTotal(totalCents, taken.map((leg) => legSize(leg, data)))
   const shared = new Map(taken.map((leg, index) => [leg.id, parts[index]!]))
-  return data.legs.map((leg) => (shared.has(leg.id) ? { ...leg, netCents: shared.get(leg.id)!, netFrom: taken.length > 1 ? 'split' : 'typed' } : leg))
+  return data.legs.map((leg) => (shared.has(leg.id) ? withNet(leg, shared.get(leg.id)!, taken.length > 1 ? 'split' : 'typed') : leg))
 }
 
-/** The All row's net: the sum of the legs that took it, when every one of them has a typed or shared net. */
-export function typedTotal(data: Pick<EntryData, 'legs'>): number | null {
-  const taken = data.legs.filter((leg) => leg.status === 'taken')
-  if (taken.length === 0 || taken.some((leg) => leg.netCents === null)) return null
-  return taken.reduce((sum, leg) => sum + leg.netCents!, 0)
+/** The All row's net: the sum of the legs that took it, when every one of them has a net typed, shared or from a file. */
+export function typedTotal(data: EntryData, profile: Fees): number | null {
+  const nets = data.legs.filter((leg) => leg.status === 'taken').map((leg) => netField(leg, data, profile))
+  return nets.length === 0 || nets.some((cents) => cents === null) ? null : nets.reduce((sum: number, cents) => sum + cents!, 0)
 }
 
 /** Fees of one whole leg; empty is unknown (results then read "before fees"), never zero. */
 export function setLegFees(data: EntryData, legId: string, cents: number | null): Leg[] {
-  return data.legs.map((leg) => (leg.id === legId ? { ...leg, feesCents: cents === null ? null : Math.abs(cents) } : leg))
+  return data.legs.map((leg) => (leg.id === legId ? withFees(leg, cents === null ? null : Math.abs(cents)) : leg))
 }
 
 /** Fees typed on the All row are fees on each account: a leg of three accounts pays three times. */
 export function setAllFees(data: EntryData, eachCents: number | null): Leg[] {
-  return data.legs.map((leg) => ({ ...leg, feesCents: eachCents === null ? null : Math.abs(eachCents) * Math.max(1, legAccounts(leg)) }))
+  return data.legs.map((leg) => withFees(leg, eachCents === null ? null : Math.abs(eachCents) * Math.max(1, legAccounts(leg))))
 }
 
-/** What the All row's fees show: the fees on each account when every leg pays the same, else null. */
-export function commonFees(data: Pick<EntryData, 'legs'>): number | null {
-  if (data.legs.length === 0) return null
-  const each = data.legs.map((leg) => (leg.feesCents === null ? null : leg.feesCents / Math.max(1, legAccounts(leg))))
-  return each.every((value) => value !== null && value === each[0] && Number.isInteger(value)) ? each[0]! : null
+/** What the All row's fees show: the fees on each account when every leg pays the same, else none (`feesField` for all of them). */
+export function commonFees(data: EntryData, profile: Fees): { cents: number | null; usual: number | null } {
+  const common = (key: 'cents' | 'usual'): number | null => {
+    const each = data.legs.map((leg) => {
+      const cents = feesField(leg, data, profile)[key]
+      return cents === null ? null : cents / Math.max(1, legAccounts(leg))
+    })
+    return each.length > 0 && each.every((value) => value !== null && value === each[0] && Number.isInteger(value)) ? each[0]! : null
+  }
+  return { cents: common('cents'), usual: common('usual') }
 }
 
 // ---------------------------------------------------------------- groups and last time
@@ -316,6 +351,8 @@ export function nameThem(data: EntryData, legId: string, plan: NamePlan, config:
   const colors = freshColors(names.length, config.accounts)
   const accounts: Account[] = names.map((name, index) => ({ id: makeId(), name, firm: plan.firm.trim(), kind: plan.kind, sizeCents: null, color: colors[index]!, archived: false }))
   const even = names.map(() => 1)
+  // A file's leg shared out is still the file's: his fee setting goes on telling its fee.
+  const file = leg.netFrom === 'file'
   const nets = leg.netCents === null ? null : splitTotal(leg.netCents, even)
   const fees = leg.feesCents === null ? null : splitTotal(leg.feesCents, even)
   const legs = data.legs.flatMap((item): Leg[] =>
@@ -329,8 +366,10 @@ export function nameThem(data: EntryData, legId: string, plan: NamePlan, config:
           instrument: leg.instrument,
           status: leg.status,
           netCents: nets ? nets[index]! : null,
-          netFrom: nets ? (names.length > 1 ? 'split' : leg.netFrom ?? 'typed') : null,
-          feesCents: fees ? fees[index]! : null
+          netFrom: nets ? (names.length > 1 && !file ? 'split' : leg.netFrom ?? 'typed') : null,
+          feesCents: fees ? fees[index]! : null,
+          ...(leg.feesFrom ? { feesFrom: leg.feesFrom } : {}),
+          ...(leg.sides !== undefined ? { sides: leg.sides } : {})
         }))
   )
   const groupName = plan.groupName?.trim() ?? ''
@@ -344,7 +383,7 @@ export function nameThem(data: EntryData, legId: string, plan: NamePlan, config:
  * What the legs add up to, always one line: "3 accounts × 2 MES · +$480 before fees · fees $12 ·
  * 1 skipped". With dollars hidden (the lens on R) no money is written.
  */
-export function totalLine(data: EntryData, config: Pick<JournalConfig, 'accounts' | 'groups'>, unit: Unit): string {
+export function totalLine(data: EntryData, config: Pick<JournalConfig, 'accounts' | 'groups' | 'profile'>, unit: Unit): string {
   if (data.legs.length === 0) return 'No accounts on this entry yet.'
   const taken = data.legs.filter((leg) => leg.status === 'taken')
   const parts: string[] = []
@@ -359,13 +398,13 @@ export function totalLine(data: EntryData, config: Pick<JournalConfig, 'accounts
     if (size !== undefined && size !== null) who += ` × ${size}${market ? ` ${market}` : ''}`
     else if (taken.every((leg) => legContracts(leg, data) !== null)) who += `, ${count(taken.reduce((sum, leg) => sum + legSize(leg, data), 0), 'contract', 'contracts')}`
     parts.push(who)
-    const net = entryNet(data, { type: 'all' }, config)
+    const net = entryNet(data, { config })
     const written = net.known ? money(net.cents, unit) : null
     if (written) parts.push(`${written}${net.beforeFees ? ' before fees' : ''}${net.partial ? ' so far' : ''}`)
     else if (unit === 'money' && isSaidOnly(data)) parts.push('said only, no result until your file confirms it')
     else if (unit === 'money' && !data.missed) parts.push('no result yet')
-    const fees = taken.filter((leg) => leg.feesCents !== null)
-    if (unit === 'money' && fees.length > 0) parts.push(`fees ${amount(fees.reduce((sum, leg) => sum + leg.feesCents!, 0))}`)
+    const fees = taken.map((leg) => feesField(leg, data, config.profile)).map((field) => field.cents ?? field.usual).filter((cents) => cents !== null)
+    if (unit === 'money' && fees.length > 0) parts.push(`fees ${amount(fees.reduce((sum, cents) => sum + cents, 0))}`)
   }
   const skipped = data.legs.filter((leg) => leg.status === 'skipped').length
   const missed = data.legs.filter((leg) => leg.status === 'copier-missed').length
