@@ -466,26 +466,24 @@ export function registerIpc(context: IpcContext): void {
     const { filePath } = pendingImport
     pendingImport = null
     const previous = library.getPreferences()
-    let reader: BackupReader
-    try {
-      // Opened again here, which also re-validates the file in case it changed since the preview.
-      reader = await BackupReader.open(filePath)
-    } catch (error) {
-      return failed(`Nothing was changed. ${plainError(error)}`)
-    }
+    let reader: BackupReader | null = null
     let result: Awaited<ReturnType<typeof importBackup>>
+    let over = (): void => undefined
     try {
       await windows.requestFlush(1500)
+      // From here on, so also while a big file is read once more: written now, it would be replaced.
+      importing = new Promise<void>((resolve) => (over = resolve))
       library.db.waitLonger(true)
-      const work = importBackup(library, reader, mode, { appVersion: app.getVersion(), videos: context.videos.videoLinks })
-      importing = work.catch(() => undefined)
-      result = await work
+      // Opened again here, which also re-validates the file in case it changed since the preview.
+      reader = await BackupReader.open(filePath)
+      result = await importBackup(library, reader, mode, { appVersion: app.getVersion(), videos: context.videos.videoLinks })
     } catch (error) {
       return failed(`Nothing was changed. ${plainError(error)}`)
     } finally {
       importing = null
+      over()
       library.db.waitLonger(false)
-      reader.close()
+      reader?.close()
     }
     const { videos } = reader
     // What was in the backup is his collection now: whatever fails from here on, the window shows it.

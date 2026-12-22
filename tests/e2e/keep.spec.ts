@@ -785,6 +785,12 @@ test('a backup being put back: its panel stays through Esc, and a quick note wri
   await page.getByTestId('choose-backup').click()
   await page.getByTestId('mode-replace').click({ timeout: 60_000 })
   await page.getByTestId('confirm-replace').click()
+  // A big file is read once more before anything is replaced, and that takes a while.
+  await app.evaluate(() => {
+    const fs = process.getBuiltinModule('node:fs') as unknown as { open: (...given: unknown[]) => void }
+    const { open } = fs
+    fs.open = (...given) => void setTimeout(() => open(...given), String(given[0]).endsWith('big.tnbackup') ? 3000 : 0)
+  })
   await page.getByTestId('run-import').click()
   await expect(page.getByTestId('backup-busy')).toBeVisible()
   await page.keyboard.press('Escape')
