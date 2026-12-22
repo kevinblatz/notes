@@ -34,6 +34,7 @@
  *   flipBook(to?) / toggleBook()     Eval | Funded: the calendar the whole tab shows (DAY.md 5.1). Remembered.
  *   moveEntry(id)                    a trade or run that stands in one calendar into the other, one undo step.
  *                                    `undoMove(id, label)` takes back the move alone: what he wrote on it since stays.
+ *   moveAccountDays(id, to, label)   one account's part of every imported trade into `to` (Journal setup), one undo step.
  *   toggleStar(id) / setLabel(id, text)   a trade's star and its name, one undo step each.
  *   switchClock(zone)                the journal's clock becomes `zone`: windows moved, imported times read again,
  *                                    one Undo. dismissClockQuestion() answers "keep it" (select.ts clockQuestion).
@@ -92,7 +93,8 @@ import { cleanMessage, DEBOUNCE_MS, MAX_WAIT_MS, RETRY_DELAYS } from '../state/s
 import { appNow, getState, setState } from '../state/store'
 import { arrivalRole } from './entry/model'
 import { zoneName } from './format'
-import { dayTradesOf, lastEntryWithLegs, showingBook } from './select'
+import { allEntries, dayTradesOf, lastEntryWithLegs, showingBook } from './select'
+import { accountTradesIn } from './setup/model'
 import { clearTrades, entryById, getTrades, joinDayData, MAX_JOURNAL_UNDO, mergeDayData, setTrades, splitDayRecords, topPage, useTrades, type ImportFile, type JournalUndo, type SetupList, type SetupSection, type TradesPage, type TradesState, type WayBack } from './store'
 
 /** Counts resets: an answer that arrives for the journal as it was before an import is dropped. */
@@ -1291,6 +1293,18 @@ export async function moveEntry(id: string): Promise<boolean> {
   announce(`Moved to ${BOOK_NAME[to]}.`)
   toast(`Moved to ${BOOK_NAME[to]}`, { action: { label: 'Undo', run: () => void undoMove(id, label) } })
   return true
+}
+
+/**
+ * Journal setup's one offer once an account's kind says the other calendar (setup/Accounts.tsx): the
+ * part this account has in every trade a file brought goes to `to`, all in one undo step (`label`).
+ * The other accounts of those trades, the days' own pages and what he typed stay where they are.
+ */
+export async function moveAccountDays(accountId: string, to: Book, label: string): Promise<boolean> {
+  const recipe = (data: EntryData): EntryData => withPartBooks(data, (leg) => (leg.accountId === accountId ? to : legBook(leg, data)))
+  const { ok } = await applyBatch({ update: accountTradesIn(allEntries(), accountId, otherBook(to)).map(({ id }) => ({ id, recipe })), rebook: true }, label)
+  if (ok) announce(`Moved to ${BOOK_NAME[to]}.`)
+  return ok
 }
 
 /**

@@ -5,38 +5,100 @@
  * account" and "Add several…". An account no entry uses can be removed; one in use stays (the
  * main process refuses to drop it anyway) and the row says so calmly, offering Archive instead.
  * Archived accounts sit folded at the bottom: they stay on old entries and leave the pickers.
+ *
+ * The kind says which calendar an account's trades come into (book.ts), from now on: changed, a line
+ * under the row says so with Undo, and with days in the other calendar it offers once to take them
+ * along. Nothing moves by itself. Archive says so in a message with Undo.
  */
 import { Archive, Plus, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import { BOOK_NAME, kindBook, otherBook } from '@shared/trades/book'
 import { MAX_ACCOUNTS } from '@shared/trades/sanitize'
-import type { Account, AccountKind } from '@shared/trades/types'
+import type { Account, AccountKind, Book } from '@shared/trades/types'
 import { IconButton } from '../../components/ui'
 import { newId } from '../../lib/ids'
+import { toast } from '../../state/actions'
+import { moveAccountDays, undoBatchStep } from '../actions'
 import { count as countText } from '../format'
 import { useAllEntries, useConfig } from '../select'
 import { getTrades } from '../store'
 import { WholeField } from '../ui/fields'
-import { accountUse, KIND_NAMES, namesFor, oneLine, sizeText, withAccount, withAccountAliases, withNewAccount, withoutAccount, withoutPlatformId, withSeveralAccounts } from './model'
+import { accountTradesIn, accountUse, KIND_NAMES, namesFor, oneLine, sizeText, withAccount, withAccountAliases, withNewAccount, withoutAccount, withoutPlatformId, withSeveralAccounts } from './model'
 import { SizeField } from './SizeField'
-import { change } from './save'
+import { change, track } from './save'
 import { AliasField, ColorButton, Fold, KindSelect, SectionHead, SetupText } from './parts'
 
+/** What the kind he just set means for this account, and what can still be done about it. Gone with Undo, or when he leaves the sheet. */
+function KindNote({ account, was, onUndone }: { account: Account; was: AccountKind; onUndone: () => void }) {
+  const entries = useAllEntries()
+  const undo = useRef<HTMLButtonElement>(null)
+  /** The days he had taken along: the undo step that brings them back, and what the line says of them. */
+  const [moved, setMoved] = useState<{ step: string; says: string } | null>(null)
+  const to = kindBook(account.kind)
+  const days = useMemo(() => (to === null ? 0 : new Set(accountTradesIn(entries, account.id, otherBook(to)).map((entry) => entry.data.day)).size), [entries, account.id, to])
+  const move = (book: Book): void => {
+    const step = `Move ${account.name || 'an account'} to ${BOOK_NAME[book]}`
+    // The button he pressed goes; the keyboard stays on what takes it back.
+    undo.current?.focus()
+    void track(moveAccountDays(account.id, book, step)).then((ok) => ok && setMoved({ step, says: `${days === 1 ? 'That day is' : `Those ${days} days are`} in ${BOOK_NAME[book]} now.` }))
+  }
+  const takeBack = (): void => {
+    if (moved) {
+      void track(undoBatchStep(moved.step)).then(() => setMoved(null))
+      return
+    }
+    const { id, kind } = account
+    void change((config) => (config.accounts.find((each) => each.id === id)?.kind === kind ? withAccount(config, id, { kind: was }) : config))
+    onUndone()
+  }
+  return (
+    <p className="setup-note setup-kind-note" role="status" data-testid="setup-kind-note">
+      {moved ? moved.says : `From now on its trades go to ${to === null ? 'the calendar that is showing' : BOOK_NAME[to]}.`}
+      {!moved && to !== null && days > 0 ? (
+        <>
+          {' '}
+          {days === 1 ? `The day it has in ${BOOK_NAME[otherBook(to)]} stays there.` : `The ${days} days it has in ${BOOK_NAME[otherBook(to)]} stay there.`}{' '}
+          <button type="button" className="link-button" onClick={() => move(to)} data-testid="setup-kind-move">
+            Move {days === 1 ? 'it' : 'them'} to {BOOK_NAME[to]}
+          </button>
+        </>
+      ) : null}{' '}
+      <button ref={undo} type="button" className="link-button" onClick={takeBack} data-testid="setup-kind-undo">
+        Undo
+      </button>
+    </p>
+  )
+}
+
 function AccountRow({ account, used, focusName, onArchive }: { account: Account; used: number; focusName: boolean; onArchive: () => void }) {
+  const row = useRef<HTMLDivElement>(null)
+  // One line under the row at a time: why it stays, or what the kind he set means.
   const [kept, setKept] = useState(false)
+  const [changed, setChanged] = useState<{ was: AccountKind; kind: AccountKind } | null>(null)
   const set = (patch: Partial<Account>): void => void change((config) => withAccount(config, account.id, patch))
+  const setKind = (kind: AccountKind): void => {
+    if (kind === account.kind) return
+    setKept(false)
+    setChanged({ was: account.kind, kind })
+    set({ kind })
+  }
+  const stays = (): void => {
+    setChanged(null)
+    setKept(true)
+  }
   const remove = (): void => {
     if (used > 0) {
-      setKept(true)
+      stays()
       return
     }
     void change((config) => withoutAccount(config, account.id)).then(() => {
       // Main keeps an account a trashed entry still uses: then it is still here, and the row says why.
-      if (getTrades().config.accounts.some((each) => each.id === account.id)) setKept(true)
+      if (getTrades().config.accounts.some((each) => each.id === account.id)) stays()
     })
   }
   const name = account.name || 'this account'
   return (
-    <div className="setup-row setup-account" data-testid="setup-account" data-id={account.id}>
+    <div ref={row} className="setup-row setup-account" data-testid="setup-account" data-id={account.id}>
       <ColorButton color={account.color} name={name} onChange={(color) => set({ color })} />
       <SetupText
         className="setup-account-name"
@@ -50,7 +112,7 @@ function AccountRow({ account, used, focusName, onArchive }: { account: Account;
       />
       <span className="setup-account-details">
         <SetupText className="setup-account-firm" value={account.firm} label={`Firm of ${name}`} placeholder="Firm" tidy={oneLine} testId="setup-account-firm" onCommit={(text) => set({ firm: oneLine(text) })} />
-        <KindSelect value={account.kind} label={`Kind of ${name}`} testId="setup-account-kind" onChange={(kind) => set({ kind })} />
+        <KindSelect value={account.kind} label={`Kind of ${name}`} testId="setup-account-kind" onChange={setKind} />
         <SizeField value={account.sizeCents} label={`Size of ${name}`} testId="setup-account-size" onCommit={(sizeCents) => set({ sizeCents })} />
       </span>
       <span className="setup-account-aliases">
@@ -93,6 +155,17 @@ function AccountRow({ account, used, focusName, onArchive }: { account: Account;
           <X size={15} />
         </IconButton>
       </span>
+      {changed && changed.kind === account.kind ? (
+        <KindNote
+          key={`${changed.was}|${changed.kind}`}
+          account={account}
+          was={changed.was}
+          onUndone={() => {
+            setChanged(null)
+            row.current?.querySelector<HTMLElement>('.setup-kind')?.focus()
+          }}
+        />
+      ) : null}
       {kept ? (
         <p className="setup-note setup-account-kept" role="status" data-testid="setup-account-kept">
           {used > 0 ? `${name} is on ${countText(used, 'entry', 'entries')}, so it stays.` : `${name} is on an entry in Trash, so it stays.`} Archive takes it out of the pickers and keeps it on those entries.{' '}
@@ -197,7 +270,10 @@ export function AccountsSection() {
   const archived = config.accounts.filter((account) => account.archived)
   const full = config.accounts.length >= MAX_ACCOUNTS
 
-  const archive = (id: string): void => void change((now) => withAccount(now, id, { archived: true }))
+  const archive = ({ id, name }: Account): void => {
+    const set = (archived: boolean): Promise<boolean> => change((now) => (now.accounts.find((each) => each.id === id)?.archived === archived ? now : withAccount(now, id, { archived })))
+    void set(true).then((ok) => ok && toast(`${name || 'The account'} archived`, { action: { label: 'Undo', run: () => void set(false) } }))
+  }
 
   return (
     <section className="setup-section" aria-labelledby="setup-accounts-title" data-testid="setup-accounts">
@@ -211,7 +287,7 @@ export function AccountsSection() {
       ) : (
         <div className="setup-rows" data-testid="setup-account-list">
           {live.map((account) => (
-            <AccountRow key={account.id} account={account} used={use.get(account.id) ?? 0} focusName={account.id === added} onArchive={() => archive(account.id)} />
+            <AccountRow key={account.id} account={account} used={use.get(account.id) ?? 0} focusName={account.id === added} onArchive={() => archive(account)} />
           ))}
         </div>
       )}

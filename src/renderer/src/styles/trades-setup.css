@@ -171,6 +171,10 @@
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
+/* Two things he can do about it, apart: they are not one link. */
+.setup-note .link-button + .link-button {
+  margin-left: 6px;
+}
 .setup-meta {
   color: var(--ink-faint);
   font-size: 12px;

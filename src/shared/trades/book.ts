@@ -45,9 +45,11 @@ type Parts = Pick<EntryData, 'legs' | 'book'>
 
 /**
  * The calendar an account's trades come into: an evaluation's Eval, a funded one's Funded. His own
- * money, sim, and an account with no name yet say neither: `otherwise` (the calendar showing).
+ * money, sim, and an account with no name yet say neither (null): there it is `otherwise`, the
+ * calendar showing.
  */
-export const bookOfKind = (kind: AccountKind | undefined, otherwise: Book): Book => (kind === 'evaluation' ? 'eval' : kind === 'funded' ? 'funded' : otherwise)
+export const kindBook = (kind: AccountKind | undefined): Book | null => (kind === 'evaluation' ? 'eval' : kind === 'funded' ? 'funded' : null)
+export const bookOfKind = (kind: AccountKind | undefined, otherwise: Book): Book => kindBook(kind) ?? otherwise
 
 /** The calendar an account's part of a trade is in: Funded when it says so itself, else its trade's own. */
 export const legBook = (leg: Pick<Leg, 'book'>, data: { book?: unknown }): Book => (leg.book === 'funded' ? 'funded' : bookOf(data))

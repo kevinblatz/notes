@@ -54,6 +54,8 @@ interface Actions {
   updateDraft: (recipe: Recipe) => Promise<boolean>
   submitDraft: (options?: { text?: string; recipe?: Recipe }) => Promise<Entry | null>
   moveEntry: (id: string) => Promise<boolean>
+  moveAccountDays: (accountId: string, to: Book, label: string) => Promise<boolean>
+  undoBatchStep: (label: string) => Promise<boolean>
   undoJournal: () => Promise<void>
   trashEntry: (id: string) => Promise<boolean>
   backPage: () => void
@@ -81,7 +83,7 @@ const actions = await vi.importActual<Actions>('../../../src/renderer/src/trades
 const writeUp = await vi.importActual<WriteUp>('../../../src/renderer/src/trades/day/writeUp')
 const { api } = await vi.importMock<{ api: { [K in keyof TnApi]: ReturnType<typeof vi.fn> } }>('../../../src/renderer/src/lib/api')
 const { announce, toast } = await vi.importMock<{ announce: ReturnType<typeof vi.fn>; toast: ReturnType<typeof vi.fn> }>('../../../src/renderer/src/state/actions')
-const { createEntry, updateEntry, updateDay, applyBatch, updateDraft, submitDraft, moveEntry, undoJournal, undoEntryStep, flipBook, openEntry, openDay, toggleStar, whenSaved, resetJournal, newDayData, trashEntry, backPage, closePages, openCompare, exportCsv } = actions
+const { createEntry, updateEntry, updateDay, applyBatch, updateDraft, submitDraft, moveEntry, moveAccountDays, undoBatchStep, undoJournal, undoEntryStep, flipBook, openEntry, openDay, toggleStar, whenSaved, resetJournal, newDayData, trashEntry, backPage, closePages, openCompare, exportCsv } = actions
 
 /** Local storage for the day box's drafts, kept in memory. */
 const stored = new Map<string, string>()
@@ -449,6 +451,37 @@ describe('a trade with accounts in both calendars', () => {
     await updateEntry('both-1', (data) => ({ ...data, legs: data.legs.map((one) => (one.id === 'l1' ? { ...one, netCents: 5 } : one)) }))
     await undoJournal()
     expect(amounts(stored())).toEqual([['l1', 5, undefined], ['l2', 29500, undefined], ['l3', 10000, 'funded']])
+  })
+
+  it('an account he calls Funded later: its part of every imported trade goes along in one step, the others’ stay, and one Undo brings all of it back', async () => {
+    const evals = parts.map((part) => withBook(part, 'eval'))
+    seed({
+      entries: [
+        both('mixed-1', { legs: evals }),
+        both('alone-1', { legs: [evals[2]!], day: D2 }),
+        both('others-1', { legs: evals.slice(0, 2) }),
+        // He typed this one: it stays in the calendar he made it in.
+        both('typed-1', { legs: [evals[2]!], imported: null })
+      ],
+      days: [dayPage('page-eval-1', { rawText: 'my day' })]
+    })
+    const sums = (): number[] => (['eval', 'funded'] as const).map((book) => bookEntries(getTrades(), book).reduce((all, item) => all + item.data.legs.reduce((sum, one) => sum + (one.netCents ?? 0), 0), 0))
+    const before = sums()
+    expect(before).toEqual([69500 + 10000 + 59500 + 10000, 0])
+    expect(await moveAccountDays('acct-pa-1', 'funded', 'Move PA 1 to Funded')).toBe(true)
+    expect(amounts(stored('mixed-1'))).toEqual(THREE)
+    // Its only account: the trade is a Funded one, stored as those always are.
+    expect([stored('alone-1').book, amounts(stored('alone-1'))]).toEqual(['funded', [['l3', 10000, undefined]]])
+    expect([amounts(stored('others-1')), amounts(stored('typed-1')), stored('typed-1').book]).toEqual([THREE.slice(0, 2), [['l3', 10000, undefined]], undefined])
+    expect(Object.values(getTrades().days).map((page) => page.data.book)).toEqual([undefined])
+    expect(sums()).toEqual([before[0]! - 20000, 20000])
+    expect(getTrades().undo.map((step) => step.label)).toEqual(['Move PA 1 to Funded'])
+
+    // The words he wrote since stay when the move alone is taken back.
+    await updateEntry('mixed-1', (data) => ({ ...data, rawText: 'long, held it' }))
+    expect(await undoBatchStep('Move PA 1 to Funded')).toBe(true)
+    expect([sums(), stored('mixed-1').rawText, stored('alone-1').book]).toEqual([before, 'long, held it', undefined])
+    expect(await undoBatchStep('Move PA 1 to Funded')).toBe(false)
   })
 
   it('is one trade in the Trash too, and says so; it is not moved from one calendar to the other', async () => {

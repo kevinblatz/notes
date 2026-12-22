@@ -7,6 +7,7 @@
  * too so that what the sheet shows is what will be stored.
  */
 import type { InstrumentKey } from '@shared/risk'
+import { legBook } from '@shared/trades/book'
 import { MAX_ACCOUNTS, MAX_ALIASES, MAX_CONFIG_LIST, MAX_FEE_PER_SIDE, MAX_MONEY_CENTS, MAX_NAME, MAX_POINTS, MAX_RULE_TEXT } from '@shared/trades/sanitize'
 import {
   ACCOUNT_COLORS,
@@ -14,6 +15,7 @@ import {
   type AccountColor,
   type AccountGroup,
   type AccountKind,
+  type Book,
   type Entry,
   type JournalConfig,
   type ListItem,
@@ -145,6 +147,14 @@ export function accountUse(entries: readonly Entry[]): Map<string, number> {
     for (const id of ids) use.set(id, (use.get(id) ?? 0) + 1)
   }
   return use
+}
+
+/**
+ * The trades from files whose part on this account is in `book`: what stays there when the account's
+ * kind says the other calendar from now on. A trade he typed is in the calendar he made it in.
+ */
+export function accountTradesIn(entries: readonly Entry[], accountId: string, book: Book): Entry[] {
+  return entries.filter(({ data }) => data.imported && data.legs.some((leg) => leg.accountId === accountId && legBook(leg, data) === book))
 }
 
 /** The colour fewest accounts wear (the six in their order on a tie), so new dots stay told apart. */
