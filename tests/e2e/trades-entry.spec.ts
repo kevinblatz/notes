@@ -317,6 +317,8 @@ test('his words as typed (no Organized switch); editing them reads the words aga
   await page.keyboard.type(', stop 6096. hit tp at 6120')
   await page.keyboard.press('Tab')
   await expect.poll(async () => (await storedEntry(app, edited)).data.rawText).toBe('long at 6104 off the fvg, stop 6096. hit tp at 6120')
+  // The words are stored first, on their own, and what they say a moment later.
+  await expect.poll(async () => (await storedEntry(app, edited)).data.stopPrice).toBe(609600)
   const after = (await storedEntry(app, edited)).data
   expect(after.instrument).toBe('ES')
   expect(after.origins.instrument).toBeUndefined()

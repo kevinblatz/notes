@@ -493,9 +493,9 @@ test('his words: written, read as one undo step with its line and Undo; what the
   await expect(entryPage(page)).toBeVisible()
   await expect(page.getByTestId('entry-words')).toHaveText('shorted the 5m fvg after the sweep, felt calm')
   await expect(page.getByTestId('entry-edit-words')).toBeFocused()
-  // The reader read them: ticked from his words, shown as such.
+  // The reader read them (they were stored first, on their own): ticked from his words, shown as such.
+  await expect.poll(async () => (await data()).confluences.map((item) => item.id).sort()).toEqual(['fvg', 'sweep'])
   const read = await data()
-  expect(read.confluences.map((item) => item.id).sort()).toEqual(['fvg', 'sweep'])
   expect(read.confluences.every((item) => item.origin?.from === 'words')).toBe(true)
   const fvg = page.getByTestId('trade-chips-confluences').locator('[data-testid="tick"][data-id="fvg"]')
   await expect(fvg).toHaveAttribute('aria-pressed', 'true')
