@@ -138,6 +138,8 @@ export interface UpgradeStatus {
    * `noticeTypedSaid`), said once (`typedSaidLine`). 0 at every other start.
    */
   typedSaid: number
+  /** Copies of a trade of a file that the journal held twice, moved to Trash at this start (store/db.ts `settleDoubled`), said once (`doubledLine`). */
+  doubled: number
 }
 
 export type UpgradeResult = { ok: true } | { ok: false; error: string }
@@ -242,6 +244,16 @@ export function remarkedLine(count: number): string {
 export function typedSaidLine(count: number): string {
   const one = count === 1
   return `${count} ${one ? 'trade' : 'trades'} from your own words ${one ? 'has' : 'have'} no copier file behind ${one ? 'it' : 'them'}, so ${one ? 'it now counts' : 'they now count'} as said only. Only trades from a copier file count: import your files and they count.`
+}
+
+/**
+ * Once, at a start that found trades of a file in the journal twice (an older version let a trade
+ * back from Trash after the same file had brought it again): his totals went down, and why.
+ */
+export function doubledLine(count: number): string {
+  return count === 1
+    ? '1 trade was in your journal twice, so its money counted twice. The extra copy is in Trash now.'
+    : `${count} trades were in your journal twice, so their money counted twice. The extra copies are in Trash now.`
 }
 
 /**

@@ -374,7 +374,7 @@ describe('trash covers notes and entries', () => {
     expect(lib.loadJournal().entries).toEqual([])
     const restored = lib.restoreEntry(entryId(1))
     expect(restored).toMatchObject({ trashCount: 0, entry: { id: entryId(1), deletedAt: null, revision: 1 } })
-    expect(restored!.entry.data).toEqual(data)
+    expect(restored!.entry!.data).toEqual(data)
     expect(lib.loadJournal().entries).toEqual([restored!.entry])
     // Nothing to restore: a live entry, or an id that was never there.
     expect(lib.restoreEntry(entryId(1))).toBeNull()

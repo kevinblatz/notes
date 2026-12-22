@@ -39,6 +39,8 @@ export const IPC = {
   saveEntry: 'tn:entry:save',
   trashEntry: 'tn:entry:trash',
   restoreEntry: 'tn:entry:restore',
+  /** The trades from a file that are in Trash (the import knows them). */
+  trashedTrades: 'tn:entry:trashed-trades',
   discardEntry: 'tn:entry:discard',
   /** The copier's exports waiting in the Downloads folder (ids, names, sizes, times: never a path). */
   listImportFiles: 'tn:import:list',

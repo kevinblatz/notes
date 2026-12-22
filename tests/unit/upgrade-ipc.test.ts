@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { UPGRADE_CHANNEL, type UpgradeStatus } from '@shared/upgrade'
+import { doubledLine, UPGRADE_CHANNEL, type UpgradeStatus } from '@shared/upgrade'
 import { installUpgrade, type UpgradeContext } from '../../src/main/upgrade'
 import { backupDirOf, prepareProfile, RESTORE_REQUEST_FILE, type StartReport } from '../../src/main/store/upgradeCopy'
 import { cleanupTempDirs, tempDir } from './helpers'
@@ -32,7 +32,7 @@ function install(overrides: Partial<UpgradeContext> = {}): void {
   mocks.handlers.clear()
   installUpgrade(
     { window: { webContents: event.sender } as unknown as Electron.BrowserWindow, isTrustedFrameUrl: (url) => url === 'file:///index.html' },
-    { profile, version: '0.9.0', report, cloudAllowed: () => false, restart, now: () => T0 + 1000, missingPictures: () => 0, remarked: 0, typedSaid: 0, ...overrides }
+    { profile, version: '0.9.0', report, cloudAllowed: () => false, restart, now: () => T0 + 1000, missingPictures: () => 0, remarked: 0, typedSaid: 0, doubled: 0, ...overrides }
   )
 }
 
@@ -73,6 +73,13 @@ describe('what Settings is told', () => {
   it('at the first start with the rule, how many trades he typed have no file behind them, for its one notice', async () => {
     install({ typedSaid: 12 })
     expect(((await call(UPGRADE_CHANNEL.status)) as UpgradeStatus).typedSaid).toBe(12)
+  })
+
+  it('how many second copies of a trade this start moved to Trash, for its one line', async () => {
+    install({ doubled: 2 })
+    expect(((await call(UPGRADE_CHANNEL.status)) as UpgradeStatus).doubled).toBe(2)
+    expect(doubledLine(2)).toBe('2 trades were in your journal twice, so their money counted twice. The extra copies are in Trash now.')
+    expect(doubledLine(1)).toBe('1 trade was in your journal twice, so its money counted twice. The extra copy is in Trash now.')
   })
 
   it('refuses anything but the app’s own page', async () => {

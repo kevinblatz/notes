@@ -16,6 +16,7 @@ import type {
   BoardLayout,
   CreateNoteInput,
   CreateNoteResult,
+  EntryRestoreResult,
   LayoutResult,
   Note,
   NoteVersion,
@@ -234,15 +235,24 @@ export class Library {
     return this.db.saveEntry(input)
   }
 
-  trashEntry(id: string): { trashCount: number } {
-    this.db.trashEntry(id)
+  /** `undone`: an import he took back moved it (db.ts). */
+  trashEntry(id: string, undone = false): { trashCount: number } {
+    this.db.trashEntry(id, undone)
     return { trashCount: this.db.countTrash() }
   }
 
-  /** Null when there is no such entry in Trash. */
-  restoreEntry(id: string): { entry: Entry; trashCount: number } | null {
-    const entry = this.db.restoreEntry(id)
-    return entry ? { entry, trashCount: this.db.countTrash() } : null
+  /** Null when there is no such entry in Trash. One whose trade is in the journal already may stay there (db.ts). */
+  restoreEntry(id: string): EntryRestoreResult | null {
+    const back = this.db.restoreEntry(id)
+    if (!back) return null
+    const trashCount = this.db.countTrash()
+    if (back.entry === null) return { entry: null, trashCount, here: back.here.id }
+    return { entry: back.entry, trashCount, ...(back.instead !== null && back.was ? { instead: { id: back.instead, was: back.was } } : {}) }
+  }
+
+  /** The trades from a file that are in Trash, for the import: one he threw away is not offered as new. */
+  trashedTrades(): Entry[] {
+    return this.db.listTrashedEntries().filter((entry) => !entry.data.draft && !!entry.data.imported)
   }
 
   /** Throws away the box's unsent draft once it is empty; anything else is left alone (`discarded: false`). */

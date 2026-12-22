@@ -221,6 +221,13 @@ async function main(): Promise<void> {
   } catch {
     // Counted at the next start instead: nothing was written.
   }
+  // A trade of a file that an older version stored twice counts once (store/db.ts settleDoubled).
+  let doubled = 0
+  try {
+    doubled = lib.db.settleDoubled()
+  } catch {
+    // Tried again at the next start: nothing was changed.
+  }
   try {
     lib.collectGarbage()
   } catch {
@@ -513,7 +520,8 @@ async function main(): Promise<void> {
     now,
     missingPictures: () => countMissingPictures(lib),
     remarked,
-    typedSaid
+    typedSaid,
+    doubled
   })
   const purgeVideoLinks = installTradeVideos(manager, lib)
   const replay = installQReplay(manager, (active) => tray?.setRecording(active))

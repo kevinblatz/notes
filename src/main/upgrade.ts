@@ -28,6 +28,8 @@ export interface UpgradeContext {
   remarked: number
   /** At the first start with the rule that a typed trade is said only: how many he typed with no file behind them (store/db.ts noticeTypedSaid); 0 after. */
   typedSaid: number
+  /** Second copies of a trade moved to Trash at this start (store/db.ts settleDoubled). */
+  doubled: number
 }
 
 export function installUpgrade(windows: Pick<WindowManager, 'window' | 'isTrustedFrameUrl'>, context: UpgradeContext): void {
@@ -63,7 +65,8 @@ export function installUpgrade(windows: Pick<WindowManager, 'window' | 'isTruste
     restore: restoreReport(),
     cloudKept: cloudKept(context.profile, context.cloudAllowed()),
     remarked: context.remarked,
-    typedSaid: context.typedSaid
+    typedSaid: context.typedSaid,
+    doubled: context.doubled
   }))
 
   handle(UPGRADE_CHANNEL.restore, async (payload): Promise<UpgradeResult> => {

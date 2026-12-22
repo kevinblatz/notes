@@ -112,6 +112,7 @@ const zCreateEntry = z.object({ id: zId, data: zEntryData })
 const zSaveEntry = z.object({ id: zId, expectedRevision: z.number().int().nonnegative(), data: zEntryData })
 const zEntryRef = z.object({ id: zId })
 const zDraft = z.object({ key: z.string().regex(DRAFT_KEY), text: z.string().max(MAX_DRAFT).nullable() })
+const zTrashEntry = z.object({ id: zId, undone: z.boolean().optional() })
 const zSaveConfig = z.object({ config: zSizedObject<Record<string, unknown>>(MAX_CONFIG_JSON) })
 const zCsvExport = z.object({ text: z.string().max(MAX_TEXT_FILE_BYTES), suggestedName: z.string().max(200) })
 
@@ -491,8 +492,11 @@ export function registerIpc(context: IpcContext): void {
 
   handle(IPC.trashEntry, (payload): EntryTrashResult => {
     assertWritable()
-    return library.trashEntry(zEntryRef.parse(payload).id)
+    const input = zTrashEntry.parse(payload)
+    return library.trashEntry(input.id, input.undone)
   })
+
+  handle(IPC.trashedTrades, () => library.trashedTrades())
 
   handle(IPC.restoreEntry, (payload): EntryRestoreResult | null => {
     assertWritable()

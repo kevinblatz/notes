@@ -6,7 +6,7 @@ import { DEFAULT_CANDLE_MINUTES, type CandleMinutes } from './candles'
 import { DEFAULT_HOTKEYS, type HotkeyBindings, type HotkeyId } from './hotkeys'
 import type { InstrumentKey, StopUnit } from './risk'
 import type { QMark } from './qSwitch'
-import type { Entry } from './trades/types'
+import type { Entry, EntryData } from './trades/types'
 
 /** ProseMirror/Tiptap-compatible structured document. This is the source of truth for note content. */
 export interface RichMark {
@@ -381,7 +381,12 @@ export interface EntryTrashResult {
 }
 
 export interface EntryRestoreResult extends EntryTrashResult {
-  entry: Entry
+  /** The entry, live again; null: it stays in Trash, because its trade is in the journal already (`here`). */
+  entry: Entry | null
+  /** With no entry: the live one that is this trade. */
+  here?: string
+  /** It took the place of a live one that had its trade and nothing of his: that one is in Trash now. `was`: its own data before it took that one's numbers. */
+  instead?: { id: string; was: EntryData }
 }
 
 /** The journal's CSV export: where the file was written, or that the save dialog was closed. */

@@ -25,6 +25,7 @@ import {
 import { insertNote, normalizeLayout, removeNote, restoreAt, trashOriginOf } from '@shared/layout'
 import { setQ, type QMark } from '@shared/qSwitch'
 import { defaultJournalConfig, withNewWords, WORD_LISTS_VERSION } from '@shared/trades/defaults'
+import { broughtIn, comingBack, doubled, holding, orderKeys } from '@shared/trades/import/once'
 import { isSaidOnly, isTypedSaidOnly } from '@shared/trades/math'
 import { entryAttachmentIds, isEmptyEntry, isRowId, MAX_ACCOUNTS, sanitizeEntryData, sanitizeJournalConfig } from '@shared/trades/sanitize'
 import type { Account, AccountGroup, CreateEntryInput, Entry, EntryData, JournalConfig, SaidMark, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
@@ -648,6 +649,30 @@ export class NotesDb {
     for (const attachmentId of entryAttachmentIds(data)) insert.run(entryId, attachmentId)
   }
 
+  /**
+   * The live entries, other than `id`, that hold one of these trades of a platform's file. One
+   * trade is on one live entry, whatever path writes it (shared import/once.ts): every write of an
+   * entry here asks.
+   */
+  private holdersOf(id: string, data: EntryData): Entry[] {
+    const found = new Map<string, Entry>()
+    for (const { key } of data.imported?.trades ?? []) {
+      // The key stands in the stored text exactly as it is written now; only the few rows that have it are read.
+      for (const row of this.stmt('SELECT * FROM trades WHERE deleted_at IS NULL AND id <> ? AND instr(data_json, ?) > 0').all(id, JSON.stringify(key)) as unknown as TradeRow[]) {
+        if (!found.has(row.id)) found.set(row.id, this.toEntry(row))
+      }
+    }
+    return holding({ id, data }, found.values())
+  }
+
+  /** Refuse to write a trade another live entry holds. `before`: what this entry held already (an old journal may hold one twice; writing on it still works). */
+  private refuseSecond(id: string, data: EntryData, before: EntryData | null): void {
+    const own = new Set(before ? orderKeys(before) : [])
+    if (orderKeys(data).every((key) => own.has(key))) return
+    const taken = new Set(orderKeys(data).filter((key) => !own.has(key)))
+    if (this.holdersOf(id, data).some((other) => orderKeys(other.data).some((key) => taken.has(key)))) throw new Error('This trade is in the journal already.')
+  }
+
   /** Store a new entry. The id is made in the window; the data is sanitised here. */
   createEntry(input: CreateEntryInput): Entry {
     if (!isRowId(input.id)) throw new Error('Invalid entry ID.')
@@ -655,6 +680,7 @@ export class NotesDb {
       if (this.getEntry(input.id)) throw new Error('An entry with this ID already exists.')
       const now = this.now()
       const data = sanitizeEntryData(input.data, now)
+      this.refuseSecond(input.id, data, null)
       this.stmt('INSERT INTO trades (id, data_json, created_at, updated_at, revision) VALUES (?, ?, ?, ?, 1)').run(input.id, JSON.stringify(data), now, now)
       this.linkEntryAttachments(input.id, data)
       this.keepSaidMark(input.id, data.said, null)
@@ -674,12 +700,18 @@ export class NotesDb {
       if (current.revision !== input.expectedRevision) return { status: 'stale', current }
       const now = this.now()
       const data = sanitizeEntryData(input.data, now)
-      this.stmt('UPDATE trades SET data_json = ?, updated_at = ?, revision = revision + 1 WHERE id = ?').run(JSON.stringify(data), now, input.id)
-      this.linkEntryAttachments(input.id, data)
-      this.keepSaidMark(input.id, data.said, current.data.said)
-      this.keepFunded(input.id, data.book === 'funded', current.data.book === 'funded')
+      this.refuseSecond(input.id, data, current.data)
+      this.writeEntry(current, data, now)
       return { status: 'ok', entry: this.getEntry(input.id)! }
     })
+  }
+
+  /** The one way a stored entry's data is replaced: its pictures, its said mark and its calendar's row go with it. */
+  private writeEntry(current: Entry, data: EntryData, at = this.now()): void {
+    this.stmt('UPDATE trades SET data_json = ?, updated_at = ?, revision = revision + 1 WHERE id = ?').run(JSON.stringify(data), at, current.id)
+    this.linkEntryAttachments(current.id, data)
+    this.keepSaidMark(current.id, data.said, current.data.said)
+    this.keepFunded(current.id, data.book === 'funded', current.data.book === 'funded')
   }
 
   /** The said-only marks kept beside the entries (SAID_MARKS_SETTING), by entry id. */
@@ -822,16 +854,59 @@ export class NotesDb {
     })
   }
 
-  trashEntry(id: string): boolean {
-    return this.stmt('UPDATE trades SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL').run(this.now(), id).changes > 0
+  /**
+   * `undone`: an import he took back moved it, he did not throw it away. It is marked so
+   * (ImportMark.undone), and the same file again offers it as new instead of "Back from Trash".
+   */
+  trashEntry(id: string, undone = false): boolean {
+    return this.transaction(() => {
+      const entry = undone ? this.getEntry(id) : null
+      if (entry?.deletedAt === null && entry.data.imported) this.writeEntry(entry, { ...entry.data, imported: { ...entry.data.imported, undone: true } })
+      return this.stmt('UPDATE trades SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL').run(this.now(), id).changes > 0
+    })
   }
 
-  restoreEntry(id: string): Entry | null {
+  /**
+   * Bring an entry back from Trash; null when it is not there. When the journal holds its trade
+   * already (the same file was imported again since), one of the two is kept (shared
+   * import/once.ts `comingBack`): this one takes the place of one that has nothing of his, with
+   * that one's numbers, and that one goes to Trash (`instead`); otherwise it stays in Trash
+   * (`here`: the one that is the trade).
+   */
+  restoreEntry(id: string): { entry: Entry; instead: string | null; was: EntryData | null } | { entry: null; here: Entry } | null {
     return this.transaction(() => {
       const entry = this.getEntry(id)
       if (!entry || entry.deletedAt === null) return null
+      const back = comingBack(entry, this.holdersOf(id, entry.data))
+      if (back.is === 'stays') return { entry: null, here: back.here }
+      if (back.is === 'takes') this.trashEntry(back.instead.id)
       this.stmt('UPDATE trades SET deleted_at = NULL WHERE id = ?').run(id)
-      return this.getEntry(id)
+      const wanted = back.is === 'takes' ? back.data : entry.data
+      // Back in the journal, it is no longer one an undone import put away.
+      const { undone, ...mark } = wanted.imported ?? {}
+      if (back.is === 'takes' || undone) this.writeEntry(entry, sanitizeEntryData({ ...wanted, imported: wanted.imported ? mark : null }, entry.createdAt))
+      return { entry: this.getEntry(id)!, instead: back.is === 'takes' ? back.instead.id : null, was: back.is === 'takes' ? entry.data : null }
+    })
+  }
+
+  /**
+   * At start-up: a trade an older version stored twice (its trade was in Trash, came in again from
+   * the same file, and was restored) is kept once, and the other copy goes to Trash (shared
+   * import/once.ts `doubled`). Returns how many went, for the one line that says so. 0 at nearly
+   * every start: nothing here writes a second one.
+   */
+  settleDoubled(): number {
+    return this.transaction(() => {
+      const keys = this.stmt(
+        `SELECT json_extract(m.value, '$.key') AS key FROM trades AS t, json_each(CASE WHEN json_valid(t.data_json) THEN t.data_json ELSE '{}' END, '$.imported.trades') AS m
+         WHERE t.deleted_at IS NULL GROUP BY 1 HAVING COUNT(DISTINCT t.id) > 1`
+      ).all() as Array<{ key: string }>
+      if (keys.length === 0) return 0
+      const wanted = new Set(keys.map((row) => row.key))
+      const { keep, drop } = doubled(this.listLiveEntries().filter((entry) => !entry.data.draft && entry.data.imported?.trades.some((item) => wanted.has(item.key))))
+      for (const id of drop) this.trashEntry(id)
+      for (const { id, data } of keep) this.writeEntry(this.getEntry(id)!, data)
+      return drop.length
     })
   }
 
@@ -1148,9 +1223,29 @@ export class NotesDb {
     this.linkAttachments(note.id, content)
   }
 
-  /** Insert an entry from a backup with its own times and revision. Its data is sanitised again here. */
-  insertImportedEntry(entry: Entry): void {
+  /**
+   * Insert an entry from a backup with its own times and revision. Its data is sanitised again here.
+   * A live one whose trade the journal holds already is never a second one (shared import/once.ts
+   * `broughtIn`). What became of it:
+   *   'in'      stored as it is;
+   *   'here'    the trade is here with everything of the backup's: nothing was stored;
+   *   'adds'    the one here has what only the backup had now (his words, or an account's numbers);
+   *   'trash'   both have something of his: the one here stays, the backup's is in Trash.
+   */
+  insertImportedEntry(entry: Entry): 'in' | 'here' | 'adds' | 'trash' {
     const data = sanitizeEntryData(entry.data, entry.createdAt)
+    if (entry.deletedAt === null) {
+      const found = broughtIn({ id: entry.id, data }, this.holdersOf(entry.id, data))
+      if (found.is === 'here') return 'here'
+      if (found.is === 'adds') {
+        this.writeEntry(found.here, found.data)
+        return 'adds'
+      }
+      if (found.is === 'extra') {
+        this.insertImportedEntry({ ...entry, deletedAt: this.now() })
+        return 'trash'
+      }
+    }
     this.stmt('INSERT INTO trades (id, data_json, created_at, updated_at, deleted_at, revision) VALUES (?, ?, ?, ?, ?, ?)').run(
       entry.id,
       JSON.stringify(data),
@@ -1163,6 +1258,7 @@ export class NotesDb {
     this.keepSaidMark(entry.id, data.said, null)
     // Always reconciled: a Replace leaves the row in place, so a restored entry may reuse an id it lists.
     this.keepFunded(entry.id, data.book === 'funded', true)
+    return 'in'
   }
 
   /** Put a whole config in place (used by import). Unlike a save from the window, nothing is held back. */

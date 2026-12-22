@@ -60,6 +60,7 @@ import { newEntryData } from '@shared/trades/reader/apply'
 import { cleanLabel, isEmptyDay, isEmptyEntry, MAX_PARAGRAPH, MAX_SHOTS, sanitizeEntryData, tooLong } from '@shared/trades/sanitize'
 import { computerZone, isDayKey, isTimeZone, reclocked, shiftWindows, tradingDayAt } from '@shared/trades/time'
 import type { ChartFit } from '@shared/trades/chart/types'
+import type { EntryRestoreResult } from '@shared/types'
 import type {
   Arrangement,
   Book,
@@ -715,16 +716,50 @@ export async function trashEntry(id: string): Promise<boolean> {
   }
 }
 
-/** Bring an entry back from Trash (the Undo toast, Ctrl+Z, the Trash panel). */
+/** What bringing an entry back changed, put into the window: it is there again, and the one whose place it took has left. */
+function takeRestored(result: EntryRestoreResult): Entry | null {
+  setState({ trashCount: result.trashCount })
+  if (result.instead) {
+    removeEntry(result.instead.id)
+    lanes.delete(result.instead.id)
+    closePagesOf(result.instead.id)
+  }
+  // Before the journal is fetched there is nothing to bring up to date: the fetch will include it.
+  if (result.entry && getTrades().loaded) putEntry(result.entry)
+  return result.entry
+}
+
+/** Every write on its way has come back: the main process then judges by what the window shows. */
+const allSaved = (): Promise<unknown> => Promise.all([...lanes.values()].map((lane) => lane.running ?? true))
+
+const HERE_ALREADY = 'This trade is in your journal already, so the old copy stays in Trash.'
+const RESTORE = 'Restore'
+
+/**
+ * Bring an entry back from Trash (the Undo toast, Ctrl+Z, the Trash panel). When its trade came in
+ * again from the file since, there is one of it, never two (main store/db.ts `restoreEntry`): his
+ * words come back onto it, in one step that can be undone, or it says why it stays in Trash.
+ */
 export async function restoreEntry(id: string): Promise<boolean> {
   try {
+    await allSaved()
     const result = await api.restoreEntry(id)
     if (!result) return false
-    setState({ trashCount: result.trashCount })
     setTrades((s) => ({ undo: s.undo.filter((step) => !(step.kind === 'trash' && step.id === id)) }))
-    // Before the journal is fetched there is nothing to bring up to date: the fetch will include it.
-    if (getTrades().loaded) putEntry(result.entry)
-    announce(result.entry.data.kind === 'day' ? 'The day’s notes restored.' : 'Entry restored.')
+    const entry = takeRestored(result)
+    if (!entry) {
+      toast(HERE_ALREADY)
+      announce(HERE_ALREADY)
+      return false
+    }
+    if (result.instead) {
+      pushUndo({ kind: 'batch', label: RESTORE, made: [], changed: [{ id, before: result.instead.was, after: entry.data }], trashed: [result.instead.id], back: [id] })
+      const words = 'This trade was in your journal already, without notes. Yours are on it again.'
+      toast(words, { action: { label: 'Undo', run: () => void undoBatchStep(RESTORE) } })
+      announce(words)
+      return true
+    }
+    announce(entry.data.kind === 'day' ? 'The day’s notes restored.' : 'Entry restored.')
     return true
   } catch (error) {
     errorToast('The entry could not be restored.', error)
@@ -793,7 +828,8 @@ export async function undoJournal(options: { quiet?: boolean } = {}): Promise<vo
 
 /**
  * Several entries in one step of the journal's undo: `create` are made new, `update` are changed,
- * `trash` are moved to the Trash quietly (no toast of their own: the step's Undo brings them back).
+ * `trash` are moved to the Trash quietly (no toast of their own: the step's Undo brings them back),
+ * `back` come out of the Trash and are changed (a trade the file has again).
  * Shown at once and written in the background like any single change. Resolves the new entries'
  * ids (in the order given) and whether every write went through; a write that failed is rolled
  * back and said by its own toast, as for a single entry. What it makes, and the days' records it
@@ -808,6 +844,8 @@ export async function applyBatch(
     days?: ReadonlyArray<{ day: DayKey; recipe: (data: EntryData) => EntryData }>
     /** Entries this step replaces (a run split into its trades). Never a day's record. */
     trash?: readonly string[]
+    /** Entries in the Trash this step brings back, each with what it becomes. One that cannot come back is a write that failed. */
+    back?: ReadonlyArray<{ id: string; recipe: (data: EntryData) => EntryData }>
     /** The calendar what it makes goes to; the one showing when it starts, when not given. */
     book?: Book
   },
@@ -838,6 +876,21 @@ export async function applyBatch(
       return { ok: false, made: [] }
     }
   }
+  const back: string[] = []
+  let missed = false
+  if (batch.back && batch.back.length > 0) await allSaved()
+  for (const { id } of batch.back ?? []) {
+    try {
+      const result = await api.restoreEntry(id)
+      if (result && takeRestored(result)) {
+        back.push(id)
+        if (result.instead) trashed.push(result.instead.id)
+      } else missed = true
+    } catch (error) {
+      missed = true
+      errorToast('An entry could not be brought back from Trash.', error)
+    }
+  }
   const changed: Array<{ id: string; before: EntryData; after?: EntryData }> = []
   const waits: Array<Promise<boolean>> = []
   const change = (id: string, recipe: (data: EntryData) => EntryData): void => {
@@ -858,6 +911,7 @@ export async function applyBatch(
     )
   }
   for (const item of batch.update ?? []) change(item.id, item.recipe)
+  for (const item of batch.back ?? []) if (back.includes(item.id)) change(item.id, item.recipe)
   for (const item of batch.days ?? []) {
     if (!isDayKey(item.day)) continue
     const held = getTrades().days[daySlot(book, item.day)]
@@ -881,9 +935,14 @@ export async function applyBatch(
     else made.push(createEntry(data, { book }).id)
   }
   for (const id of made) waits.push(whenSaved(id))
-  if (made.length > 0 || changed.length > 0 || trashed.length > 0) pushUndo({ kind: 'batch', label: undoLabel, made, changed, ...(trashed.length > 0 ? { trashed } : {}) })
+  if (made.length > 0 || changed.length > 0 || trashed.length > 0 || back.length > 0) pushUndo({ kind: 'batch', label: undoLabel, made, changed, ...(trashed.length > 0 ? { trashed } : {}), ...(back.length > 0 ? { back } : {}) })
   const results = await Promise.all(waits)
-  return { ok: !results.includes(false), made }
+  return { ok: !missed && !results.includes(false), made }
+}
+
+/** The trades from a file that are in the Trash, for the import (one he threw away is not offered as new). None when they cannot be read. */
+export async function trashedTrades(): Promise<Entry[]> {
+  return api.trashedTrades().catch(() => [])
 }
 
 /** Bring entries back from the Trash without a word (part of a larger step that says its own). */
@@ -891,9 +950,7 @@ async function untrash(ids: readonly string[]): Promise<void> {
   for (const id of ids) {
     try {
       const result = await api.restoreEntry(id)
-      if (!result) continue
-      setState({ trashCount: result.trashCount })
-      if (getTrades().loaded) putEntry(result.entry)
+      if (result && !takeRestored(result)) toast(HERE_ALREADY)
     } catch (error) {
       errorToast('An entry could not be brought back from Trash.', error)
     }
@@ -938,22 +995,26 @@ async function undoBatch(step: Extract<JournalUndo, { kind: 'batch' }>): Promise
       }
     })
   }
-  for (const change of step.changed) if (entryById(change.id)) await updateEntry(change.id, (now) => takenBack(now, change.before, change.after))
+  // One that was in the Trash before the step is again as it was there, the calendar it was in included.
+  const back = new Set(step.back ?? [])
+  for (const change of step.changed) if (entryById(change.id)) await updateEntry(change.id, (now) => takenBack(now, change.before, change.after), { rebook: back.has(change.id) })
   let trashCount: number | null = null
-  for (const id of step.made) {
-    if (!entryById(id)) continue
+  for (const id of [...step.made, ...back]) {
+    const entry = entryById(id)
+    if (!entry) continue
     await whenSaved(id)
     const lane = lanes.get(id)
     try {
-      // Never stored (its first write failed): it only has to leave the window.
-      if (!lane || lane.stored) trashCount = (await api.trashEntry(id)).trashCount
+      // Never stored (its first write failed): it only has to leave the window. What an import made he did not throw
+      // away: the same file brings it again as new.
+      if (!lane || lane.stored) trashCount = (await (!back.has(id) && entry.data.imported ? api.trashEntry(id, true) : api.trashEntry(id))).trashCount
       removeEntry(id)
       lanes.delete(id)
     } catch (error) {
       errorToast('An entry could not be taken back.', error)
     }
   }
-  const gone = new Set(step.made)
+  const gone = new Set([...step.made, ...back])
   dropPages((page) => (page.kind === 'entry' && gone.has(page.entryId)) || (page.kind === 'compare' && gone.has(page.pinnedId)) || page.kind === 'walk')
   if (trashCount !== null) setState({ trashCount })
   // What the step had moved to the Trash returns, after what it made has gone.

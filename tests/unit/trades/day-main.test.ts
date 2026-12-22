@@ -101,7 +101,7 @@ describe('a day’s own record in the main process', () => {
     lib.trashEntry(entryId(1))
     expect(lib.loadJournal().entries).toEqual([])
     expect(lib.listTrash().map((item) => item.label)).toEqual(['Tue Dec 1 · slept badly, stopped early'])
-    expect(lib.restoreEntry(entryId(1))?.entry.data.rawText).toBe('slept badly, stopped early')
+    expect(lib.restoreEntry(entryId(1))?.entry?.data.rawText).toBe('slept badly, stopped early')
   })
 
   it('is named in Trash by its words, else its plan, else what it is', () => {

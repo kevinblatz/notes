@@ -613,6 +613,8 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
   // The same for journal entries. A Replace from a file whose journal cannot be read keeps the
   // journal here: its entries go back in as they are, with the pictures they use.
   const incomingEntries: Entry[] = []
+  /** Of those, the ones that come in beside an entry here with the same id, under a new one. */
+  const copies = new Set<string>()
   const keptEntries = mode === 'replace' && reader.journal.unreadable ? db.listAllEntries() : []
   if (mode === 'replace') {
     incomingEntries.push(...reader.journal.entries)
@@ -627,8 +629,9 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
         result.entriesSkipped++
       } else {
         if (entry.deletedAt === null && entry.data.draft) boxInUse = true
-        if (existing) result.entriesCopied++
-        incomingEntries.push(existing ? { ...entry, id: randomUUID() } : entry)
+        const asCopy = existing ? { ...entry, id: randomUUID() } : entry
+        if (existing) copies.add(asCopy.id)
+        incomingEntries.push(asCopy)
       }
     }
   }
@@ -713,7 +716,11 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
       }
       for (const [id, mark] of switches) db.setNoteQ(id, mark)
       for (const entry of incomingEntries) {
-        db.insertImportedEntry({ ...entry, data: remapEntryData(entry.data, attachmentIdMap, noteIdMap) })
+        // A trade of a file that is here already is never a second one (db.ts): it is counted with the ones he has.
+        const became = db.insertImportedEntry({ ...entry, data: remapEntryData(entry.data, attachmentIdMap, noteIdMap) })
+        if (became !== 'in') result.entriesSkipped++
+        else if (copies.has(entry.id)) result.entriesCopied++
+        else result.entriesAdded++
       }
       for (const entry of keptEntries) db.insertImportedEntry(entry)
       if (reader.journal.config) {
@@ -750,7 +757,6 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
       }
     }
     result.added = incoming.length - result.copied
-    result.entriesAdded = incomingEntries.length - result.entriesCopied
     return result
   } catch (error) {
     // The transaction rolled back; remove image files written for it that nothing references.

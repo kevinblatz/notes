@@ -87,9 +87,12 @@ export interface TnApi {
   createEntry(input: CreateEntryInput): Promise<{ entry: Entry }>
   /** Save an entry on the revision the edit was based on: `stale` brings the stored entry, `missing` means gone or in Trash. */
   saveEntry(input: SaveEntryInput): Promise<SaveEntryResult>
-  trashEntry(id: string): Promise<EntryTrashResult>
-  /** Null when there is no such entry in Trash. */
+  /** `undone`: an import he took back moves it, he does not throw it away. */
+  trashEntry(id: string, undone?: boolean): Promise<EntryTrashResult>
+  /** Null when there is no such entry in Trash. With no entry in the result it stays there: its trade is in the journal already. */
   restoreEntry(id: string): Promise<EntryRestoreResult | null>
+  /** The trades from a file that are in Trash. */
+  trashedTrades(): Promise<Entry[]>
   /** Delete the box's unsent draft for good, only when it is a draft with no words and no picture. */
   discardEntry(id: string): Promise<{ discarded: boolean }>
   /**

@@ -147,7 +147,7 @@ describe('backup format version 2', () => {
     expect(target.db.unreferencedAttachments()).toEqual([])
     // A restored entry keeps working: it can be saved on its revision and taken out of Trash.
     expect(target.saveEntry({ id: entryId(2), expectedRevision: 1, data: entry({ rawText: 'edited after restore' }) }).status).toBe('ok')
-    expect(target.restoreEntry(entryId(4))!.entry.data.rawText).toBe('thrown away')
+    expect(target.restoreEntry(entryId(4))!.entry!.data.rawText).toBe('thrown away')
     source.close()
     target.close()
   })
