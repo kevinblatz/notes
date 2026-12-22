@@ -27,6 +27,8 @@ export interface SavedWindowState {
   displayId: number | null
   /** Bounds of the display at save time; used to recognise it again if its ID changed. */
   displayBounds: Rect | null
+  /** Docked, but at a width he chose rather than half the screen. */
+  dockWidth?: number
 }
 
 export interface ResolvedWindow {
@@ -51,9 +53,9 @@ const TITLE_REGION = 32
  * scaled display) the window keeps its minimum width and stays flush with its own edge of the
  * screen instead of hanging off it.
  */
-export function dockBounds(workArea: Rect, side: DockSide): Rect {
+export function dockBounds(workArea: Rect, side: DockSide, chosen: number | null = null): Rect {
   const leftHalf = Math.ceil(workArea.width / 2)
-  const half = side === 'left' ? leftHalf : workArea.width - leftHalf
+  const half = chosen !== null ? Math.min(chosen, workArea.width) : side === 'left' ? leftHalf : workArea.width - leftHalf
   const width = Math.max(half, Math.min(MIN_WIDTH, workArea.width))
   const height = Math.max(workArea.height, Math.min(MIN_HEIGHT, workArea.height))
   const x = side === 'left' ? workArea.x : workArea.x + workArea.width - width
@@ -114,7 +116,7 @@ export function fitInside(bounds: Rect, workArea: Rect): Rect {
   return { x, y, width, height }
 }
 
-function findSavedDisplay(saved: SavedWindowState, displays: DisplayInfo[]): DisplayInfo | null {
+export function findSavedDisplay(saved: SavedWindowState, displays: DisplayInfo[]): DisplayInfo | null {
   if (saved.displayId !== null) {
     const byId = displays.find((d) => d.id === saved.displayId)
     if (byId) return byId
@@ -157,7 +159,7 @@ export function resolveWindow(input: ResolveInput): ResolvedWindow {
 
   if (saved.dock !== 'custom') {
     const target = display ?? primary
-    return { bounds: dockBounds(target.workArea, saved.dock), displayId: target.id, dock: saved.dock, recovered: display === null }
+    return { bounds: dockBounds(target.workArea, saved.dock, saved.dockWidth ?? null), displayId: target.id, dock: saved.dock, recovered: display === null }
   }
 
   if (saved.bounds && isUsablyVisible(saved.bounds, displays)) {

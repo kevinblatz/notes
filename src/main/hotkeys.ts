@@ -10,7 +10,7 @@
 import type { HotkeyId } from '@shared/hotkeys'
 import { seeThroughToggleTarget } from '@shared/preferences'
 import { clockTime, localDateKey, snapshotCaption } from '@shared/sessionLog'
-import type { HotkeyEvent, Preferences } from '@shared/types'
+import type { HotkeyEvent, Preferences, SnapshotEvent } from '@shared/types'
 import { encodeSnapshot, type CaptureResult, type CropReport } from './snapshot'
 import type { Library } from './store/library'
 import type { WindowManager } from './windowManager'
@@ -36,10 +36,19 @@ export interface HotkeyControllerOptions {
   onSnapshotState: (text: string) => void
 }
 
+/** A capture that has not answered by now never will. */
+const CAPTURE_LIMIT_MS = 8000
+
 export class HotkeyController {
   private typing: TypingSession | null = null
   private tokens = 0
   private capturing: Promise<void> | null = null
+  /** The page has loaded the notes and listens. Until then what is meant for it waits here. */
+  private pageUp = false
+  /** The last hotkey pressed that opens something in the page. */
+  private early: HotkeyEvent | null = null
+  /** Every snapshot taken: each belongs in today's log. */
+  private earlySnapshots: SnapshotEvent[] = []
   /** For the automated desktop tests: what the last typing session did with the keyboard. */
   readonly record = {
     lastHandBack: null as HandBack | null,
@@ -85,9 +94,29 @@ export class HotkeyController {
     }
     const { token } = this.typing
     // Told before it gets the keyboard, so the strip is ready for the very first key typed.
-    const event: HotkeyEvent = { action, token, at: this.options.now() }
-    windows.send('hotkey', event)
+    this.tellPage({ action, token, at: this.options.now() })
     if (!focused) windows.show(true)
+  }
+
+  private tellPage(event: HotkeyEvent): void {
+    if (this.pageUp) this.options.windows.send('hotkey', event)
+    else this.early = event
+  }
+
+  private tellSnapshot(event: SnapshotEvent): void {
+    if (this.pageUp) this.options.windows.send('snapshot', event)
+    else this.earlySnapshots.push(event)
+  }
+
+  /** The page is up: what was pressed before that opens now. */
+  pageReady(): void {
+    this.pageUp = true
+    const event = this.early
+    const snapshots = this.earlySnapshots
+    this.early = null
+    this.earlySnapshots = []
+    for (const snapshot of snapshots) this.options.windows.send('snapshot', snapshot)
+    if (event) this.options.windows.send('hotkey', event)
   }
 
   /** The window finished typing (Enter or Esc): give the keyboard back to where it was. */
@@ -114,16 +143,17 @@ export class HotkeyController {
     this.typing = null
   }
 
-  /** The page was reloaded or replaced: it can no longer end the session. */
+  /** The page is loading (the start, or again after a crash): it can no longer end the session. */
   pageReset(): void {
     this.typing = null
+    this.pageUp = false
   }
 
   /** A long-lived tab, with the same focus policy as opening the day's log. */
   askQ(): void {
     this.typing = null
     this.options.windows.show(true)
-    this.options.windows.send('hotkey', { action: 'askQ' })
+    this.tellPage({ action: 'askQ' })
   }
 
   /** An explicit request to write in today's log: the notes show with the keyboard and keep it. */
@@ -132,7 +162,7 @@ export class HotkeyController {
     if (!windows.window) return
     this.typing = null
     windows.show(true)
-    windows.send('hotkey', { action: 'openLog', at: this.options.now() })
+    this.tellPage({ action: 'openLog', at: this.options.now() })
   }
 
   /** Solid <-> the see-through value last chosen. Through the stored preference, like the tray menu. */
@@ -166,9 +196,15 @@ export class HotkeyController {
     const windowShown = windows.isShown()
     const failed = (message: string): void => {
       onSnapshotState(`Chart snapshot failed at ${clockTime(at)}`)
-      windows.send('snapshot', { ok: false, at, message, windowShown })
+      this.tellSnapshot({ ok: false, at, message, windowShown })
     }
-    const result = await capture()
+    let limit: NodeJS.Timeout | undefined
+    const result = await Promise.race([
+      capture(),
+      new Promise<CaptureResult>((resolve) => {
+        limit = setTimeout(() => resolve({ ok: false, message: 'Windows did not hand over the picture. Try again.' }), CAPTURE_LIMIT_MS)
+      })
+    ]).finally(() => clearTimeout(limit))
     if (!result.ok) {
       failed(result.message)
       return
@@ -186,7 +222,7 @@ export class HotkeyController {
       this.record.lastCapture = { from: result.from, title: result.title }
       this.record.lastCrop = result.crop
       onSnapshotState(`Last chart snapshot ${clockTime(at)}`)
-      windows.send('snapshot', { ok: true, at, attachment, width: encoded.width, height: encoded.height, caption: snapshotCaption(at, result.title), windowShown })
+      this.tellSnapshot({ ok: true, at, attachment, width: encoded.width, height: encoded.height, caption: snapshotCaption(at, result.title), windowShown })
     } catch (error) {
       failed(`The snapshot could not be stored: ${error instanceof Error ? error.message : String(error)}`)
     }

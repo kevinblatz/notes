@@ -152,6 +152,36 @@ export function foregroundApi(): ForegroundApi | null {
   return loaded
 }
 
+const PUNCTUATION_VK: Record<string, number> = { '`': 0xc0, '-': 0xbd, '=': 0xbb, '[': 0xdb, ']': 0xdd, '\\': 0xdc, ';': 0xba, "'": 0xde, ',': 0xbc, '.': 0xbe, '/': 0xbf }
+const NAMED_VK: Record<string, number> = { Space: 0x20, Tab: 0x09, Backspace: 0x08, Delete: 0x2e, Insert: 0x2d, Home: 0x24, End: 0x23, PageUp: 0x21, PageDown: 0x22, Up: 0x26, Down: 0x28, Left: 0x25, Right: 0x27, Plus: 0xbb, Enter: 0x0d, Escape: 0x1b }
+
+/** The virtual-key code Electron registers for the last key of a combination, or null. */
+export function virtualKeyOf(accelerator: string): number | null {
+  const key = accelerator.split('+').pop() ?? ''
+  if (/^[A-Z0-9]$/.test(key)) return key.charCodeAt(0)
+  const f = /^F(\d{1,2})$/.exec(key)
+  if (f) return 0x6f + Number(f[1])
+  return PUNCTUATION_VK[key] ?? NAMED_VK[key] ?? null
+}
+
+let keyState: ((vk: number) => number) | null | undefined
+/** Windows: whether the key of this combination is down at this moment. False anywhere else. */
+export function keyIsDown(accelerator: string): boolean {
+  if (keyState === undefined) {
+    keyState = null
+    if (process.platform === 'win32') {
+      try {
+        const koffi = require('koffi') as typeof import('koffi')
+        keyState = koffi.load('user32.dll').func('int16_t __stdcall GetAsyncKeyState(int vKey)') as unknown as (vk: number) => number
+      } catch {
+        keyState = null
+      }
+    }
+  }
+  const vk = virtualKeyOf(accelerator)
+  return keyState && vk !== null ? (Number(keyState(vk)) & 0x8000) !== 0 : false
+}
+
 export function foregroundStatus(): ForegroundStatus {
   const api = foregroundApi()
   return { available: api !== null, error: loadError }

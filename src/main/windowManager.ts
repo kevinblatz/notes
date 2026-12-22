@@ -20,6 +20,7 @@ import type { DockSide, MainEvents, Preferences, WindowStatus } from '@shared/ty
 import {
   dockBounds,
   displayForBounds,
+  findSavedDisplay,
   isUsablyVisible,
   MIN_HEIGHT,
   MIN_WIDTH,
@@ -124,6 +125,17 @@ export class WindowManager {
   private flushWaiters = new Map<string, (saved: boolean) => void>()
   private flushCounter = 0
 
+  /** Docked at a width he chose (null: half the screen). */
+  private dockWidth: number | null = null
+  /** Where he put the notes. Only he changes it: never Windows, nor the app finding them a place while his screen is away. */
+  private home: SavedWindowState | null = null
+  /** The last move was Windows' own (a screen went or came). */
+  private movedBySystem = false
+  /** His screen is not there now, or not at its size: the notes stand in somewhere until it is. */
+  private away = false
+  /** When the page was loaded again after it died. */
+  private revivals: number[] = []
+
   // Opacity. The pointer is over the notes when it is over the page or over the window frame.
   private pointerOnPage = false
   private pointerOnFrame = false
@@ -170,6 +182,9 @@ export class WindowManager {
       preferredSide: prefs.dockSide
     })
     this.dock = resolved.dock
+    this.dockWidth = saved?.dockWidth ?? null
+    this.home = saved
+    this.away = saved !== null && resolved.recovered
 
     const win = new BrowserWindow({
       ...resolved.bounds,
@@ -222,7 +237,10 @@ export class WindowManager {
       this.win = null
     })
 
-    const boundsChanged = (): void => this.scheduleSave()
+    const boundsChanged = (): void => {
+      if (!rectsEqual(win.getNormalBounds(), this.lastApplied)) this.movedBySystem = this.displaysSettling()
+      this.scheduleSave()
+    }
     win.on('move', boundsChanged)
     win.on('resize', boundsChanged)
     const statusChanged = (): void => this.options.onStatusChange()
@@ -241,11 +259,13 @@ export class WindowManager {
     win.on('show', () => this.reassertOpacity())
     win.on('restore', () => this.reassertOpacity())
     // Monitor changes are skipped while maximized; catch up once the window is restored.
-    win.on('unmaximize', () => {
+    const settle = (): void => {
       if (!this.displayCheckOwed) return
       this.displayCheckOwed = false
       setTimeout(() => this.afterRestore(), 150)
-    })
+    }
+    win.on('unmaximize', settle)
+    win.on('restore', settle)
 
     const displaysChanged = (): void => this.scheduleDisplayCheck()
     screen.on('display-added', displaysChanged)
@@ -257,6 +277,19 @@ export class WindowManager {
       screen.off('display-metrics-changed', displaysChanged)
     })
 
+    // A page that died is loaded again where it was, without taking the keyboard. One that keeps
+    // dying is left after three times in a minute, and tried again each time he shows the notes.
+    const revive = (): void => {
+      if (!win.isDestroyed() && win.webContents.isCrashed()) win.webContents.reload()
+    }
+    win.webContents.on('render-process-gone', (_event, details) => {
+      if (this.quitting || details.reason === 'clean-exit') return
+      const now = Date.now()
+      this.revivals = [...this.revivals.filter((at) => now - at < 60_000), now]
+      if (this.revivals.length <= 3) setTimeout(revive, 100)
+    })
+    win.on('show', revive)
+
     win.once('ready-to-show', () => {
       if (mode === 'focus') this.show(true)
       else if (mode === 'inactive') this.show(false)
@@ -265,7 +298,7 @@ export class WindowManager {
     if (this.options.rendererUrl) void win.loadURL(this.options.rendererUrl)
     else void win.loadFile(this.options.rendererFile)
 
-    if (resolved.recovered || !saved) this.persistState()
+    if (!saved) this.persistState()
     return win
   }
 
@@ -319,10 +352,17 @@ export class WindowManager {
         this.scheduleSave(Math.max(350, DISPLAY_SETTLE_MS - (Date.now() - this.displaysChangedAt) + 50))
         return
       }
-      this.detectDock()
-      this.persistState()
+      this.rememberPlace()
       this.options.onStatusChange()
     }, delay)
+  }
+
+  /** Remember where the notes are, when it was he who put them there. */
+  private rememberPlace(): void {
+    const standingIn = this.away && rectsEqual(this.window?.getNormalBounds() ?? null, this.lastApplied)
+    if (this.movedBySystem || standingIn) return
+    this.detectDock()
+    this.persistState()
   }
 
   /**
@@ -353,9 +393,12 @@ export class WindowManager {
     const bounds = win.getNormalBounds()
     // Still exactly where the app put it: nothing was moved by hand, whatever Windows rounded.
     if (rectsEqual(bounds, this.lastApplied)) return
-    const display = this.currentDisplay()
-    if (rectsNear(bounds, dockBounds(display.workArea, 'right'))) this.dock = 'right'
-    else if (rectsNear(bounds, dockBounds(display.workArea, 'left'))) this.dock = 'left'
+    const { workArea } = this.currentDisplay()
+    this.dockWidth = null
+    if (rectsNear(bounds, dockBounds(workArea, 'right'))) this.dock = 'right'
+    else if (rectsNear(bounds, dockBounds(workArea, 'left'))) this.dock = 'left'
+    else if (bounds.width < workArea.width && rectsNear(bounds, dockBounds(workArea, 'right', bounds.width))) [this.dock, this.dockWidth] = ['right', bounds.width]
+    else if (bounds.width < workArea.width && rectsNear(bounds, dockBounds(workArea, 'left', bounds.width))) [this.dock, this.dockWidth] = ['left', bounds.width]
     else this.dock = 'custom'
   }
 
@@ -367,8 +410,12 @@ export class WindowManager {
       dock: this.dock,
       bounds: win.getNormalBounds(),
       displayId: display.id,
-      displayBounds: display.bounds
+      displayBounds: display.bounds,
+      ...(this.dockWidth !== null ? { dockWidth: this.dockWidth } : {})
     }
+    this.home = state
+    this.away = false
+    this.movedBySystem = false
     try {
       this.options.library.setWindowState(state)
     } catch {
@@ -381,6 +428,7 @@ export class WindowManager {
     const win = this.window
     if (!win) return
     this.dock = side
+    this.dockWidth = null
     // Only an explicit request to dock takes the window out of the maximized state.
     if (win.isMaximized()) win.unmaximize()
     this.applyBounds(dockBounds(this.currentDisplay().workArea, side))
@@ -409,8 +457,8 @@ export class WindowManager {
     // A maximized window already fills its work area, and Windows keeps it that way. It is
     // left alone: un-maximizing it here would change (and on Windows could show or activate)
     // the window without anyone asking.
-    if (!win || win.isMinimized()) return
-    if (win.isMaximized()) {
+    if (!win) return
+    if (win.isMinimized() || win.isMaximized()) {
       this.displayCheckOwed = true
       return
     }
@@ -418,11 +466,22 @@ export class WindowManager {
     const displays = this.displays()
     if (displays.length === 0) return
     const bounds = win.getNormalBounds()
-    const saved = this.options.library.getWindowState()
+    const saved = this.home
+    const his = saved && findSavedDisplay(saved, displays)
+    // Sized by hand, and his screen is there at the size it had: exactly as he left them.
+    if (saved?.dock === 'custom' && saved.bounds && his && rectsEqual(his.bounds, saved.displayBounds) && isUsablyVisible(saved.bounds, displays)) {
+      this.dock = 'custom'
+      if (this.movedBySystem || this.away) this.applyBounds(saved.bounds)
+      this.movedBySystem = false
+      this.away = false
+      this.options.onStatusChange()
+      return
+    }
+    this.away = saved !== null && (his === null || (saved.dock === 'custom' && !rectsEqual(his.bounds, saved.displayBounds)))
 
     if (this.dock !== 'custom') {
-      const host = displays.find((d) => d.id === saved?.displayId) ?? displayForBounds(bounds, displays) ?? toInfo(screen.getPrimaryDisplay())
-      const wanted = dockBounds(host.workArea, this.dock)
+      const host = his ?? displayForBounds(bounds, displays) ?? toInfo(screen.getPrimaryDisplay())
+      const wanted = dockBounds(host.workArea, this.dock, this.dockWidth)
       if (!rectsEqual(bounds, wanted)) this.applyBounds(wanted)
     } else if (!isUsablyVisible(bounds, displays)) {
       const resolved = resolveWindow({
@@ -435,7 +494,8 @@ export class WindowManager {
       this.dock = resolved.dock
       this.applyBounds(resolved.bounds)
     }
-    this.persistState()
+    // Standing in on another screen is not where he put them: that stays remembered.
+    if (!this.away) this.persistState()
     this.options.onStatusChange()
   }
 
@@ -871,7 +931,7 @@ export class WindowManager {
    *   timeout      the window did not answer in time
    *   unavailable  there is no loaded window, so there is nothing to write
    */
-  requestFlush(timeoutMs: number): Promise<FlushOutcome> {
+  requestFlush(timeoutMs: number, last = false): Promise<FlushOutcome> {
     const win = this.window
     if (!win || win.webContents.isDestroyed() || win.webContents.isLoading()) return Promise.resolve('unavailable')
     const token = `flush-${++this.flushCounter}`
@@ -885,7 +945,7 @@ export class WindowManager {
         this.flushWaiters.delete(token)
         resolve(saved ? 'saved' : 'failed')
       })
-      this.send('flush-request', { token })
+      this.send('flush-request', { token, last })
     })
   }
 
@@ -901,7 +961,6 @@ export class WindowManager {
       this.saveTimer = null
     }
     // Always classify at quit, so a move made in the last moment is remembered.
-    this.detectDock()
-    this.persistState()
+    this.rememberPlace()
   }
 }

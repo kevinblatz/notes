@@ -375,7 +375,8 @@ export type EditCommand = 'cut' | 'copy' | 'paste' | 'pastePlain' | 'selectAll' 
 
 /** Events pushed from the main process to the window. */
 export interface MainEvents {
-  'flush-request': { token: string }
+  /** Write what is pending. `last`: the app is about to end (Quit, or Windows shutting down). */
+  'flush-request': { token: string; last: boolean }
   'shortcut-status': ShortcutStatus
   'window-status': WindowStatus
   'preferences-changed': Preferences

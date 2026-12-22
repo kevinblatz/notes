@@ -267,7 +267,8 @@ export class Library {
       dock: value.dock,
       bounds: isRect(value.bounds) ? value.bounds : null,
       displayId: typeof value.displayId === 'number' ? value.displayId : null,
-      displayBounds: isRect(value.displayBounds) ? value.displayBounds : null
+      displayBounds: isRect(value.displayBounds) ? value.displayBounds : null,
+      ...(typeof value.dockWidth === 'number' && value.dockWidth > 0 ? { dockWidth: value.dockWidth } : {})
     }
   }
 

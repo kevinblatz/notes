@@ -19,8 +19,8 @@ import { BannerWindow } from './bannerWindow'
 import { BiasService, type FetchText } from './bias'
 import { answerFromStandIns, requestText } from './biasRequest'
 import { CandleClock } from './candleClock'
+import { foregroundStatus, keyIsDown } from './foreground'
 import { HotkeyController } from './hotkeys'
-import { foregroundStatus } from './foreground'
 import { registerIpc } from './ipc'
 import { cloudAllowed, installQAi } from './qAi'
 import { installQReplay } from './qReplay'
@@ -266,7 +266,9 @@ async function main(): Promise<void> {
     biasResponses: Record<string, { status: number; body: string }> | null
     /** The addresses the Bias view asked for, in order. */
     biasAsked: string[]
-  } = { failSaves: false, quitChoice: 'ask', clockOffsetMs: 0, desktopSources: null, captureError: null, windowGeometry: null, lastWindowThumbnailSize: null, biasResponses: null, biasAsked: [] }
+    /** What Windows would say of the pressed hotkey's own key: still down. */
+    keyDown: boolean
+  } = { failSaves: false, quitChoice: 'ask', clockOffsetMs: 0, desktopSources: null, captureError: null, windowGeometry: null, lastWindowThumbnailSize: null, biasResponses: null, biasAsked: [], keyDown: false }
   const now = (): number => Date.now() + testHooks.clockOffsetMs
 
   /**
@@ -277,7 +279,7 @@ async function main(): Promise<void> {
     if (quitInProgress) return true
     quitInProgress = true
     // Give the window a moment to write the edit in progress.
-    const outcome = (await windows?.requestFlush(2500)) ?? 'unavailable'
+    const outcome = (await windows?.requestFlush(2500, true)) ?? 'unavailable'
     if (outcome === 'failed') {
       // The note could not be written. Never drop it silently: bring the notes forward and ask.
       windows?.show(true)
@@ -339,7 +341,8 @@ async function main(): Promise<void> {
     () => {
       windows?.send('hotkey-status', shortcuts.statuses())
       windows?.send('shortcut-status', shortcuts.status())
-    }
+    },
+    isTest ? () => testHooks.keyDown : keyIsDown
   )
   // The candle timer keeps time here, because the window's timers slow down while it is hidden.
   const candles = new CandleClock(now, (at, minutes) => windows?.send('candle-close', { at, minutes }))
@@ -519,6 +522,11 @@ async function main(): Promise<void> {
   }, replay.permit)
   registerIpc({
     ...q,
+    // The page says which tab is in front once it is up (and after every reload): a hotkey pressed before that is answered now.
+    qActive: (active) => {
+      q.qActive(active)
+      hotkeys.pageReady()
+    },
     purgeVideoLinks,
     library: lib,
     windows: manager,
@@ -545,14 +553,31 @@ async function main(): Promise<void> {
   powerMonitor.on('resume', () => {
     candles.reschedule()
     bannerClock.check()
+    shortcuts.retry()
   })
-  powerMonitor.on('unlock-screen', () => bannerClock.check())
+  powerMonitor.on('unlock-screen', () => {
+    bannerClock.check()
+    shortcuts.retry()
+  })
 
   const startMode: ShowMode = process.argv.includes('--hidden') ? 'hidden' : process.argv.includes(AUTOSTART_ARG) ? 'inactive' : 'focus'
   const win = manager.create(startMode)
   replay.attach(win)
   win.webContents.on('did-start-loading', () => hotkeys.pageReset())
+  // The page is handed the session as it was at start-up; loaded again after a crash it needs the note open now.
+  win.webContents.on('render-process-gone', () => {
+    const id = lib.getSession().openNoteId
+    const note = id ? lib.db.getNote(id) : null
+    sessionInfo.openNoteId = note && note.deletedAt === null ? note.id : null
+    sessionInfo.recoveredFromUncleanExit = false
+  })
+  // Chromium writes the page's own storage (Q's memory, the day's unplaced write-up) about once a
+  // minute: written now, before anything that may be the last chance.
+  const storeNow = (): void => win.webContents.session.flushStorageData()
+  powerMonitor.on('suspend', storeNow)
+  win.on('show', () => shortcuts.retry())
   win.on('hide', () => {
+    storeNow()
     hotkeys.windowHidden()
     // A shortcut being recorded in Settings has every hotkey released; hidden, the window
     // cannot record anything, and show/hide must work to bring it back.
@@ -564,9 +589,11 @@ async function main(): Promise<void> {
   // that is not stored. (The answer to the request may not arrive before Windows ends the
   // session, so the decision rests on what the window has already reported.)
   win.on('query-session-end', () => {
-    void manager.requestFlush(1000)
+    void manager.requestFlush(1000, true).then(storeNow)
+    storeNow()
   })
   win.on('session-end', () => {
+    storeNow()
     try {
       if (!unsavedInWindow) lib.setSession({ cleanExit: true })
       lib.db.checkpoint()

@@ -27,11 +27,18 @@ export interface ChangeResult {
   takenFrom: HotkeyId[]
 }
 
+/** How often a hotkey another app has is asked for again. */
+const RETRY_MS = 60_000
+
 const INVALID = 'That key combination cannot be used as a global shortcut.'
 
 export class ShortcutManager {
   private entries: Record<HotkeyId, Entry>
   private suspended = false
+  /** Hotkeys whose key has not come up since it was pressed. */
+  private readonly held = new Set<HotkeyId>()
+  /** The next try for a hotkey another app has. */
+  private asking: NodeJS.Timeout | undefined
 
   constructor(
     /** What each hotkey does. A real press and the test trigger run exactly this. */
@@ -39,7 +46,9 @@ export class ShortcutManager {
     /** Test-only: accelerators that should behave as if another app owned them. */
     private readonly blocked: ReadonlySet<string> = new Set(),
     /** Called after anything about the hotkeys changed. */
-    private readonly onChange: () => void = () => undefined
+    private readonly onChange: () => void = () => undefined,
+    /** Whether the combination's own key is down right now; false where that cannot be told. */
+    private readonly isDown: (accelerator: string) => boolean = () => false
   ) {
     this.entries = Object.fromEntries(HOTKEY_IDS.map((id) => [id, { accelerator: '', enabled: false, registered: false, error: null }])) as Record<HotkeyId, Entry>
   }
@@ -60,7 +69,7 @@ export class ShortcutManager {
     if (owner) return this.conflictMessage(accelerator, owner)
     if (this.blocked.has(accelerator)) return this.conflictMessage(accelerator)
     try {
-      const ok = globalShortcut.register(accelerator, () => this.handlers[id]())
+      const ok = globalShortcut.register(accelerator, () => this.press(id))
       // register() can report success even when the OS refused; isRegistered() is the confirmation.
       if (!ok || !globalShortcut.isRegistered(accelerator)) {
         if (ok) globalShortcut.unregister(accelerator)
@@ -70,6 +79,56 @@ export class ShortcutManager {
     } catch {
       return this.conflictMessage(accelerator)
     }
+  }
+
+  /**
+   * A press. Windows repeats a hotkey for as long as its key is held (Chromium registers without
+   * MOD_NOREPEAT), so until the key comes up again only the first one counts.
+   */
+  private press(id: HotkeyId): void {
+    if (this.held.has(id)) return
+    const { accelerator } = this.entries[id]
+    if (this.isDown(accelerator)) {
+      this.held.add(id)
+      const look = (): void => {
+        if (this.isDown(accelerator)) setTimeout(look, 15)
+        else this.held.delete(id)
+      }
+      setTimeout(look, 15)
+    }
+    this.handlers[id]()
+  }
+
+  /**
+   * Ask again for every hotkey another app had: it may have let go since. Done when the window is
+   * shown, when the computer wakes, and once a minute for as long as one is missing. True when one
+   * came back.
+   */
+  retry(): boolean {
+    if (this.suspended) return false
+    let back = false
+    for (const id of HOTKEY_IDS) {
+      const entry = this.entries[id]
+      if (!entry.enabled || entry.registered || !isValidAccelerator(entry.accelerator)) continue
+      entry.error = this.tryRegister(id, entry.accelerator)
+      entry.registered = entry.error === null
+      back ||= entry.registered
+    }
+    if (back) this.changed()
+    return back
+  }
+
+  private changed(): void {
+    this.keepAsking()
+    this.onChange()
+  }
+
+  private keepAsking(): void {
+    clearTimeout(this.asking)
+    if (!HOTKEY_IDS.some((id) => this.entries[id].enabled && !this.entries[id].registered)) return
+    this.asking = setTimeout(() => {
+      if (!this.retry()) this.keepAsking()
+    }, RETRY_MS)
   }
 
   private release(entry: Entry): void {
@@ -87,7 +146,7 @@ export class ShortcutManager {
       entry.error = this.tryRegister(id, accelerator)
       entry.registered = entry.error === null
     }
-    this.onChange()
+    this.changed()
     return this.statuses()
   }
 
@@ -116,13 +175,13 @@ export class ShortcutManager {
         holder.error = this.tryRegister(other, accelerator)
         holder.registered = holder.error === null
       }
-      this.onChange()
+      this.changed()
       return { status: { id, accelerator, enabled: entry.enabled, registered: false, error }, accepted: false, takenFrom: [] }
     }
     if (entry.registered && entry.accelerator !== accelerator) globalShortcut.unregister(entry.accelerator)
     this.entries[id] = { accelerator, enabled: true, registered: true, error: null }
     for (const other of holders) this.entries[other] = { ...this.entries[other], enabled: false, registered: false, error: null }
-    this.onChange()
+    this.changed()
     return { status: this.statusOf(id), accepted: true, takenFrom: holders }
   }
 
@@ -142,7 +201,7 @@ export class ShortcutManager {
       const wanted = bindings[id]
       if (wanted.enabled) this.change(id, wanted.accelerator)
     }
-    this.onChange()
+    this.changed()
   }
 
   /** Switch a hotkey on or off. Switching on fails, and it stays off, when the combination is taken. */
@@ -153,17 +212,17 @@ export class ShortcutManager {
       this.release(entry)
       entry.enabled = false
       entry.error = null
-      this.onChange()
+      this.changed()
       return { status: this.statusOf(id), accepted: true }
     }
     if (entry.enabled && entry.registered) return { status: this.statusOf(id), accepted: true }
     const error = this.tryRegister(id, entry.accelerator)
     if (error) {
-      this.onChange()
+      this.changed()
       return { status: { id, accelerator: entry.accelerator, enabled: false, registered: false, error }, accepted: false }
     }
     this.entries[id] = { accelerator: entry.accelerator, enabled: true, registered: true, error: null }
-    this.onChange()
+    this.changed()
     return { status: this.statusOf(id), accepted: true }
   }
 
@@ -194,7 +253,7 @@ export class ShortcutManager {
       entry.error = this.tryRegister(id, entry.accelerator)
       entry.registered = entry.error === null
     }
-    this.onChange()
+    this.changed()
   }
 
   private statusOf(id: HotkeyId): HotkeyStatus {
@@ -220,11 +279,12 @@ export class ShortcutManager {
   /** For the automated desktop tests: do exactly what pressing the hotkey does. */
   trigger(id: HotkeyId): boolean {
     if (!HOTKEY_IDS.includes(id)) return false
-    this.handlers[id]()
+    this.press(id)
     return true
   }
 
   dispose(): void {
+    clearTimeout(this.asking)
     globalShortcut.unregisterAll()
   }
 }
