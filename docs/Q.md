@@ -152,7 +152,7 @@ A good first comparison is [the failure to hold above a high](https://innercircl
 
 **No API key.** Q has no cloud AI. Open **Q settings → AI** to choose **Built-in** or **Ollama**. Built-in handles logging, reminders, your own statistics, rule-based analysis, the chart reader, the candle and tick checks, and study links; it cannot interpret a picture. Ollama runs a free model on this PC for open-ended conversation and, with a vision model, screenshot review. Nothing here costs money per use.
 
-If an earlier version saved an OpenAI key, Q never uses it. **Q settings → AI** says “A key from an earlier version is still saved, encrypted, on this PC” with **Remove it**; saving any engine also removes it. **Q - Local AI Setup** leaves it out of the settings it writes and keeps it only in the backup it names (`q-provider.json.*.bak` next to your settings); delete that file if you don’t need it.
+If an earlier version saved an OpenAI key, Q never uses it. **Q settings → AI** says “A key from an earlier version is still saved, encrypted, on this PC” with **Remove it**; saving any engine also removes it. The copies in the backups folder lose it too, so putting one back never brings it back. **Q - Local AI Setup** leaves it out of the settings it writes and keeps it only in the backup it names (`q-provider.json.*.bak` next to your settings); delete that file if you don’t need it.
 
 ## Optional local AI setup
 
@@ -184,11 +184,11 @@ Every open note has a small switch marked **q** at its top. On, the line beside 
 
 ## Privacy and backups
 
-Lab decisions, chart frames, check-ins you saved before, saved prices and video use separate storage. Back up the recording folder and original linked videos separately. Follow the [Lab backup steps](LAB.md#data-and-backup).
+Lab decisions, chart frames, saved prices and video use separate storage. Back up the recording folder and original linked videos separately. Follow the [Lab backup steps](LAB.md#data-and-backup).
 
 Q sends nothing you write to a cloud service. With Ollama, questions, context and attached charts go to the model on this PC at `127.0.0.1:11434`, and nowhere else. The Stats tab always works locally. Review drafts can include the trade’s words and your notes around it; with OpenAI chosen your notes stay out.
 
-The Trades library retains journal entries and attached trade photos. Q keeps the latest 400 chat messages as text locally, and up to two recent chart replies in session memory. Saved rules and references persist separately from chat. **Memory → Export JSON** backs up Q text, saved items, settings and reminder history. Restore merges items and chat history while retaining current settings. The file is sensitive plain text. It excludes the trading database, photos, study notes and voice settings. Keep an additional full copy of your closed app profile and original exports.
+The Trades library retains journal entries and attached trade photos. Q keeps the latest 400 chat messages as text locally, and up to two recent chart replies in session memory. Saved rules and references persist separately from chat. **Memory → Export JSON** backs up Q text, saved items, settings and reminder history. Restore merges items and chat history while retaining current settings. A `.tnbackup` file holds the same, with your check-ins and lesson notes, and adding it brings them in. If the window’s own storage is lost, they come back from the notes file at the next start. The file is sensitive plain text. It excludes the trading database, photos, study notes and voice settings. Keep an additional full copy of your closed app profile and original exports.
 
 ## Development
 

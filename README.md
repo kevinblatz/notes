@@ -964,20 +964,38 @@ Gear, then **Backup and import**. Keep a [separate backup of the Lab data](docs/
 recording folder and original linked videos. A journal backup cannot restore those videos.
 
 - **Export backup** writes one `.tnbackup` file containing every note (including Trash), every
-  screenshot at full resolution, your arrangement, pins and settings, and your trade journal with
-  both calendars (Eval and Funded) and which one was showing. Keep a copy somewhere other than
-  this computer.
+  screenshot at full resolution, your arrangement, pins and settings, your trade journal with
+  both calendars (Eval and Funded) and which one was showing, and what Q remembers with your
+  check-ins and lesson notes. Not in it: replay videos, Q's saved prices and Decisions, and
+  earlier versions of notes. A screenshot whose file is gone or damaged is counted, and the rest
+  is written. Keep a copy somewhere other than this computer.
 - **Import** first shows what the chosen file contains. Then you choose:
   - **Add to my notes** keeps everything you have and adds the backup's notes at the bottom of
-    the board. Notes you already have are skipped; if the wording differs, the backup's version
-    is added as a separate copy. Nothing is overwritten.
+    the board. Notes you already have are skipped, also when you only wrote more in them since; if
+    the wording differs, the backup's version is added as a separate copy, once. Nothing is
+    overwritten. A trade, a day page or an account you have is never added a second time: what
+    the backup has besides is filled in where yours is empty, and where the two say different
+    things yours stays and the backup's version goes to Trash. What is in your Trash stays there;
+    **Bring it back** in the result takes it out.
   - **Replace my notes with this backup** restores exactly what the backup holds. It asks for
     confirmation, and first saves what you have now to an automatic safety backup in the
     `backups` folder inside the notes folder. A quick note you write while it is at work is kept: it
     goes into the notes that are there afterwards.
 
+- **Last copy** is the copy the app makes by itself, once every trading day (one begins at
+  5:00 PM Chicago): your notes and journal, Q's memory, check-ins and Decisions, its AI setting and
+  the links to your videos. It is read through before it counts, so a damaged file never takes the
+  place of a good copy. The last 7 days and one a week for the 4 weeks before are kept, in
+  `library\backups\daily-…`. **Restore…** puts one back, and can be undone. Screenshots are not
+  in it: they never change, and one a kept copy still shows is never cleared away. It is on the
+  same disk, so it is no replacement for **Export backup**.
 - **Copies made by updates** lists the safety copies made the first time a new version starts,
   and puts one back ([Upgrading](#upgrading)).
+
+**If the notes file is missing, empty or damaged** at a start, nothing is opened. One window says
+so, with the time of the newest good copy and what is in it; its button puts that copy in place
+and starts. The damaged file is kept beside it, in `library\backups\damaged-…`, and nothing is
+thrown away.
 
 A `.tnbackup` file is an ordinary zip (`manifest.json`, `data.json`, `attachments/`).
 
@@ -990,7 +1008,7 @@ A `.tnbackup` file is an ordinary zip (`manifest.json`, `data.json`, `attachment
 | `notes.db` | Notes, arrangement, pins and settings (SQLite). |
 | `attachments\` | Your screenshots: the original file plus a smaller preview for large ones. |
 | `note-history.sqlite` | Earlier versions of your notes (up to 60 of each). Not in a `.tnbackup` file. |
-| `backups\` | Automatic safety copies: before a restore, before a data format upgrade, and the first time a new version starts ([Upgrading](#upgrading)). |
+| `backups\` | Automatic safety copies: every trading day, before a restore, before a data format upgrade, and the first time a new version starts ([Upgrading](#upgrading)). |
 
 Settings shows this folder and can open it. Uninstalling the app does not delete it. The
 folder around it, `%APPDATA%\Trading Notes`, also holds Q's stores and `last-run-version.json`,
@@ -1000,7 +1018,8 @@ To keep notes somewhere else, set the environment variable `TRADING_NOTES_DATA_D
 before starting the app.
 
 Screenshots that no note uses any more are kept for 14 days before the app tidies them away,
-so an image you cut from one note can still be pasted into another later.
+so an image you cut from one note can still be pasted into another later. One that a kept copy
+still shows stays longer, until that copy is gone.
 
 **What "saved" means.** While you type, a note is written about half a second after you pause,
 at least every second and a half if you keep typing without a pause, and immediately when you
