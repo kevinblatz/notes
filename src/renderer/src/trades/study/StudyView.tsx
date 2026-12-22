@@ -13,11 +13,12 @@ import '../../styles/trades-study.css'
 import { ChevronRight, Star } from 'lucide-react'
 import { useMemo } from 'react'
 import { openStudy } from '../actions'
+import { feedDayOf, useFeed, useFeedDays } from '../chart/feed'
 import { hasEntryChart } from '../chart/TradeChart'
 import { useAllEntries, useBookEntries, useConfig, useLogRows } from '../select'
 import { getTrades } from '../store'
 import { EmptyState } from '../ui/EmptyState'
-import { DOOR_TITLES, doorsOf, type Door } from './model'
+import { DOOR_TITLES, doorsOf, hasSomethingToStudy, type Door } from './model'
 import { Shelf } from './Shelf'
 import { studyFrom } from './session'
 
@@ -43,7 +44,10 @@ export function StudyView() {
   const anyEntries = useBookEntries().length > 0
   // The day's charts are on other entries: read again when any of them changes.
   const all = useAllEntries()
-  const doors = useMemo(() => doorsOf(rows, zone, (entry) => hasEntryChart(entry, getTrades())), [rows, zone, all])
+  // A trade with neither a picture nor words is worth a look when the app kept the candles of its day.
+  useFeedDays(useMemo(() => [...new Set(rows.filter((entry) => !hasSomethingToStudy(entry.data)).map((entry) => feedDayOf(entry.data)))].filter((day) => day !== null), [rows]))
+  const kept = useFeed((s) => s.days)
+  const doors = useMemo(() => doorsOf(rows, zone, (entry) => hasEntryChart(entry, getTrades())), [rows, zone, all, kept])
 
   if (!anyEntries) {
     return (

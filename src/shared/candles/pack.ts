@@ -11,6 +11,13 @@
 import { MINUTE_MS } from '../bias/clock'
 import type { Candle } from './day'
 
+/** One contract's candles of a day, as they cross to the window. */
+export interface PackedCandles {
+  /** The feed's own name of the contract (contract.ts). */
+  symbol: string
+  bytes: Uint8Array
+}
+
 const VERSION = 1
 const TICK = 25
 /** Far past any real day, so that damaged bytes cannot ask for an endless list. */

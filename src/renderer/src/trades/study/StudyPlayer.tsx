@@ -28,7 +28,7 @@ import { useSoon } from '../../lib/soon'
 import { openImagePreview } from '../../state/actions'
 import { appNow } from '../../state/store'
 import { backPage, openStudy, updateEntry } from '../actions'
-import { EntryChart, useHasEntryChart } from '../chart/TradeChart'
+import { EntryChart, useDrawnOn } from '../chart/TradeChart'
 import { oneLine } from '../entry/model'
 import { FactSheet } from '../facts/FactSheet'
 import { useConfig, useEntry, useShowRules, useToday } from '../select'
@@ -190,7 +190,7 @@ function StudyCard({ entry, onNext, onPrevious, last, keepLesson }: StudyCardPro
   const data = entry.data
   const fields = useMemo(() => sentenceFields(config, data.loggedAt), [config, data.loggedAt])
   const pictures = useMemo(() => picturesOf(data), [data])
-  const drawn = useHasEntryChart(entry.id)
+  const drawn = useDrawnOn(entry.id)
   const words = useMemo(() => wordsOf(data, fields), [data, fields])
   // A caption on a picture shown first can tell how it went: it waits for the reveal too.
   const firstShown = useMemo(() => (revealed ? pictures.first : captionsBeforeReveal(pictures.first, fields)), [revealed, pictures, fields])
@@ -215,6 +215,14 @@ function StudyCard({ entry, onNext, onPrevious, last, keepLesson }: StudyCardPro
   }
   const chosen = answered ? data.review.takeAgain : null
   const lastTime = revealed && !answered ? TAKE_AGAIN.find((option) => option.value === earlier) : undefined
+
+  // The trade on the day's chart: up to the entry until the reveal, the whole trade after. Drawn on
+  // the candles the app kept it comes after the pictures he made himself.
+  const chart = (
+    <figure className="study-drawn" data-testid="study-chart" data-view={revealed ? 'trade' : 'before'}>
+      <EntryChart key={revealed ? 'trade' : 'before'} entryId={entry.id} view={revealed ? 'trade' : 'before'} />
+    </figure>
+  )
 
   const reveal = (): void => {
     setRevealed(true)
@@ -250,13 +258,9 @@ function StudyCard({ entry, onNext, onPrevious, last, keepLesson }: StudyCardPro
         {revealed ? null : <span className="study-hidden">result hidden</span>}
       </p>
 
-      {drawn ? (
-        // The trade on the day's chart: cut at the entry candle until the reveal, the whole trade after.
-        <figure className="study-drawn" data-testid="study-chart" data-view={revealed ? 'trade' : 'before'}>
-          <EntryChart key={revealed ? 'trade' : 'before'} entryId={entry.id} view={revealed ? 'trade' : 'before'} />
-        </figure>
-      ) : null}
+      {drawn === 'his' ? chart : null}
       <Pictures shots={firstShown} testId="study-pictures" />
+      {drawn === 'feed' ? chart : null}
       <Words parts={words.first} testId="study-words" />
       {words.first.length === 0 && words.later.length > 0 && !revealed ? <p className="study-quiet">Your words about this one come with the result.</p> : null}
 

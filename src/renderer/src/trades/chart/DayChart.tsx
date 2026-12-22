@@ -1,121 +1,133 @@
 /**
- * The day's chart on the day page (DAY.md 5.3.4, IMPORT.md 5.2): the screenshot of the day he
- * pastes, kept on the day's own record with role 'chart'. Each picture is read once (its price
- * and time scales, checked against the day's fills) and shown whole with every trade it holds
- * drawn and numbered as on the day's cards, with one line under it. More than one chart a day is
- * fine (a 5-minute and a 1-minute chart): each is read and drawn on its own.
+ * The day's pictures, the one place for them on its page (DAY.md 5.3.4, IMPORT.md 5.2):
  *
- *   no chart yet         an inviting, quiet place: paste (Ctrl+V), drop, or choose a file; one dim line
- *                        instead when this date's page in the other calendar has the chart
- *   reading              the picture, quietly, and "Reading the chart…"
- *   read                 the drawing; pointing at a box lifts it and names it, a click opens the
- *                        trade, and the day's card for that trade lights with it (both ways)
- *   not read for sure    the picture as it is, one calm line why, and Set the scales by hand
+ *   the chart he pasted   a screenshot of the day, kept on the day's own record with role 'chart'. It
+ *                         is read once (its price and time scales, checked against the day's fills) and
+ *                         shown whole with every trade it holds drawn and numbered as on the day's cards.
+ *                         More than one is fine: each is read and drawn on its own. Not read for sure:
+ *                         the picture as it is, one calm line why, and Set the scales by hand
+ *   the day by itself     a market none of his charts shows is drawn from the candles the app kept
+ *                         (feed.ts), 8:25 to a quarter of an hour after the last exit. When his fills do
+ *                         not lie in them there is no such chart, and nothing is said
+ *   other pictures        what he put on the day before it had trades (role 'morning')
  *
- * While it shows it takes pasted, dropped and snapshot pictures (a picture sink): they become the
- * day's chart. The card coupling is through the cards' own data attributes (data-entry-id), so
- * the day page passes nothing but the day.
+ * Pointing at a box lifts it and names it, a click opens the trade, and the day's card for that trade
+ * lights with it (both ways), through the cards' own data attributes (data-entry-id).
+ *
+ * A picture pasted or dropped anywhere on the page, or snapped while it shows, comes here (actions.ts
+ * `attach`): as the day's chart once there are trades to draw on it. A day with no picture and no trades
+ * shows a place for one; any other day only a quiet line under what is there. When this page has no
+ * chart and this date's page in the other calendar has one, a dim line opens that page instead: his own
+ * chart always wins, wherever it is.
  */
 import '../../styles/trades-chart.css'
+import { X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { dayStretch, missingIn, pictureOf } from '@shared/candles/picture'
+import { attachmentUrl } from '@shared/types'
 import { otherBook } from '@shared/trades/book'
-import type { DayKey, Shot } from '@shared/trades/types'
-import { addDayPictures, addDayShots, openEntry, registerPictureSink } from '../actions'
+import { importedRoot } from '@shared/trades/import/entry'
+import { zoneOffsetMinutes } from '@shared/trades/time'
+import type { Book, DayKey, Entry, Shot } from '@shared/trades/types'
+import { IconButton } from '../../components/ui'
+import { announce, openImagePreview } from '../../state/actions'
+import { addDayPictures, openEntry, updateDay } from '../actions'
+import { count } from '../format'
 import { Elsewhere } from '../day/Elsewhere'
 import { chartOn } from '../day/model'
-import { dayTradesOf, useDayRecord, useDayTrades, useShowingBook } from '../select'
-import { getTrades, useTrades } from '../store'
-import { readDayChart, removeChart, refusalWords, knownRefusal, fillsOf, useChartState } from './actions'
-import { Drawing } from './Drawing'
+import { useDayRecord, useDayTrades } from '../select'
+import { useTrades } from '../store'
+import { ShotImage } from '../ui/ShotImage'
+import { fillsOf, knownRefusal, readDayChart, refusalWords, removeChart, useChartState } from './actions'
+import type { CandleShot } from './Candles'
+import { Drawing, type DrawnTrade } from './Drawing'
+import { feedMarkets, useFeedDay, type FeedMarket } from './feed'
 import { HandFit } from './HandFit'
-import { coverage, missingLines, type ChartShot } from './scene'
-import { drawnOn, useDayMarks } from './useDayMarks'
+import { coverage, heldBox, missingLines, type ChartShot } from './scene'
+import { drawnOn, useDayMarks, type DayMark } from './useDayMarks'
 import { usePictureSize } from './TradeChart'
 import { fitLine } from './words'
-import { attachmentUrl } from '@shared/types'
 
 export interface DayChartProps {
   day: DayKey
+  /** Whose page of the date (DayPage's own). */
+  book: Book
+  trades: readonly Entry[]
+  record: Entry | null
 }
 
-const imagesOf = (files: FileList | readonly File[] | null): File[] => [...(files ?? [])].filter((file) => file.type.startsWith('image/'))
+const NO_SHOTS: readonly Shot[] = []
 
-export function DayChart({ day }: DayChartProps) {
-  const record = useDayRecord(day)
-  const other = otherBook(useShowingBook())
-  const elsewhere = chartOn(useDayRecord(day, other))
+export function DayChart({ day, book, trades, record }: DayChartProps) {
+  const other = otherBook(book)
   const input = useRef<HTMLInputElement>(null)
-  const [dropping, setDropping] = useState(false)
   const [adjusting, setAdjusting] = useState<string | null>(null)
-  const charts = useMemo(() => (record?.data.shots ?? []).filter((shot) => shot.role === 'chart'), [record])
+  const shots = record?.data.shots ?? NO_SHOTS
+  const charts = useMemo(() => shots.filter((shot) => shot.role === 'chart'), [shots])
+  const others = useMemo(() => shots.filter((shot) => shot.role !== 'chart'), [shots])
+  const elsewhere = chartOn(useDayRecord(day, other)) && charts.length === 0
+  const marks = useDayMarks(day)
+  const held = useFeedDay(trades.some((entry) => entry.data.imported) ? day : null)
+  const feed = useTrades((state) => feedMarkets(day, state, held))
+  // His own chart always wins: a market one of them shows is not drawn a second time, nor a day whose chart is on the other calendar's page.
+  const drawn = useMemo(() => {
+    if (elsewhere) return []
+    const onHis = (mark: DayMark): boolean => charts.some((shot) => shot.chart && heldBox(shot.chart, mark.mark) !== null)
+    return feed.flatMap((market) => {
+      const its = marks.filter((mark) => importedRoot(mark.entry.data) === market.root)
+      return its.length > 0 && !its.some(onHis) ? [{ market, marks: its }] : []
+    })
+  }, [charts, elsewhere, feed, marks])
 
-  // While the day's chart shows, a picture that arrives is the day's chart, once the day has trades
-  // to draw on it. Before that (the morning, before the open) it is not taken here: the day page
-  // puts it with the morning pictures.
-  useEffect(() => registerPictureSink((metas, book) => dayTradesOf(day, getTrades(), book).length > 0 && addDayShots(day, metas, 'chart', book) > 0), [day])
-
-  const take = (files: FileList | readonly File[] | null): void => {
-    const pictures = imagesOf(files)
-    if (pictures.length > 0) void addDayPictures(day, pictures, 'chart')
+  const remove = (id: string): void => {
+    announce('Picture removed.')
+    void updateDay(day, (data) => ({ ...data, shots: data.shots.filter((shot) => shot.id !== id) }), { undoLabel: 'Remove picture', book, hold: true })
   }
   const adjustingShot = adjusting === null ? null : charts.find((shot) => shot.id === adjusting) ?? null
+  const choose = (): void => input.current?.click()
+  const nothing = shots.length === 0 && trades.length === 0 && !elsewhere
 
   return (
-    <section
-      className={`day-chart${charts.length === 0 ? ' is-empty' : ''}${dropping ? ' is-dropping' : ''}`}
-      data-testid="day-chart"
-      aria-label="The day’s chart"
-      onDragOver={(event) => {
-        if ([...event.dataTransfer.items].some((item) => item.kind === 'file' && item.type.startsWith('image/'))) {
-          event.preventDefault()
-          setDropping(true)
-        }
-      }}
-      onDragLeave={(event) => {
-        if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDropping(false)
-      }}
-      onDrop={(event) => {
-        setDropping(false)
-        const pictures = imagesOf(event.dataTransfer.files)
-        if (pictures.length === 0) return
-        event.preventDefault()
-        event.stopPropagation()
-        take(pictures)
-      }}
-      onPaste={(event) => {
-        const pictures = imagesOf(event.clipboardData.files)
-        if (pictures.length === 0) return
-        event.preventDefault()
-        event.stopPropagation()
-        take(pictures)
-      }}
-    >
-      {charts.length === 0 && elsewhere && !dropping ? (
-        <Elsewhere day={day} book={other} what="The day’s chart is" testId="day-chart-elsewhere" />
-      ) : charts.length === 0 ? (
+    <section className={`day-chart${nothing ? ' is-empty' : ''}`} data-testid="day-chart" aria-label="Pictures of the day">
+      {charts.map((shot) => (
+        <ChartPicture key={shot.id} day={day} shot={shot} onAdjust={() => setAdjusting(shot.id)} />
+      ))}
+      {drawn.map(({ market, marks: its }) => (
+        <FeedChart key={market.root} market={market} marks={its} named={drawn.length > 1} />
+      ))}
+      {others.length > 0 ? (
+        <div className="dp-morning-shots">
+          {others.map((shot) => (
+            <figure key={shot.id} className="dp-shot" data-testid="day-morning-shot">
+              <ShotImage shot={shot} variant="full" onOpen={() => openImagePreview(shot.attachmentId, shot.caption)} className="dp-shot-image" />
+              <IconButton label="Remove picture" className="dp-shot-remove" onClick={() => remove(shot.id)}>
+                <X size={14} />
+              </IconButton>
+            </figure>
+          ))}
+        </div>
+      ) : null}
+      {nothing ? (
         <div className="day-chart-invite" data-testid="day-chart-invite">
           <InviteMark />
           <div className="day-chart-invite-words">
-            <p className="day-chart-invite-title">Paste the day’s chart and I draw every trade on it</p>
+            <p className="day-chart-invite-title">Paste a chart</p>
             <p className="day-chart-invite-how">
               <kbd>Ctrl</kbd>+<kbd>V</kbd>, drop it here, or{' '}
-              <button type="button" className="link-button" data-testid="day-chart-choose" onClick={() => input.current?.click()}>
+              <button type="button" className="link-button" data-testid="day-chart-choose" onClick={choose}>
                 choose a file
               </button>
             </p>
           </div>
         </div>
       ) : (
-        charts.map((shot) => <ChartPicture key={shot.id} day={day} shot={shot} onAdjust={() => setAdjusting(shot.id)} />)
-      )}
-      {charts.length > 0 ? (
         <p className="day-chart-more">
-          <button type="button" className="link-button dp-quiet-link" data-testid="day-chart-choose" onClick={() => input.current?.click()}>
-            Add another chart
+          {elsewhere ? <Elsewhere day={day} book={other} what="The day’s chart is" testId="day-chart-elsewhere" /> : null}
+          <button type="button" className="link-button dp-quiet-link" data-testid="day-chart-choose" onClick={choose}>
+            Add picture
           </button>
-          <span className="day-chart-hint"> a 1-minute and a 5-minute chart of the day can sit side by side</span>
         </p>
-      ) : null}
+      )}
       <input
         ref={input}
         type="file"
@@ -126,8 +138,9 @@ export function DayChart({ day }: DayChartProps) {
         aria-hidden="true"
         data-testid="day-chart-file"
         onChange={(event) => {
-          take(event.currentTarget.files)
+          const files = [...(event.currentTarget.files ?? [])]
           event.currentTarget.value = ''
+          if (files.length > 0) void addDayPictures(day, files, trades.length > 0 ? 'chart' : 'morning', book)
         }}
       />
       {adjustingShot ? <HandFit day={day} shot={adjustingShot} onClose={() => setAdjusting(null)} /> : null}
@@ -152,6 +165,93 @@ function InviteMark() {
       </g>
     </svg>
   )
+}
+
+// ---------------------------------------------------------------- the day drawn by itself
+
+/** The day page's shape for it: as wide as the page, half as high. */
+const FEED_ASPECT = 2
+
+function FeedChart({ market, marks, named }: { market: FeedMarket; marks: readonly DayMark[]; named: boolean }) {
+  const zone = useTrades((s) => s.config.profile.timeZone)
+  const picture = useMemo(() => {
+    const spans = marks.map(({ mark }) => mark)
+    return pictureOf(market.candles, {
+      ...dayStretch(market.day, spans),
+      aspect: FEED_ASPECT,
+      offsetMin: zoneOffsetMinutes(spans[0]!.tIn, zone),
+      prices: spans.flatMap((mark) => [mark.stop, mark.target]).filter((price) => price !== null)
+    })
+  }, [market, marks, zone])
+  const shot = useMemo((): CandleShot | null => picture && { id: `feed-${market.root}`, chart: picture.fit, candles: picture.candles }, [picture, market])
+  const drawn = useMemo(() => (shot ? drawnOn(shot.chart, marks) : []), [shot, marks])
+  const [active, setActive] = useLitCards(drawn)
+  if (!picture || !shot || drawn.length === 0) return null
+  const missing = missingIn(picture)
+  return (
+    <figure className="day-chart-figure is-drawn is-feed" data-testid="day-chart-feed" data-market={market.root}>
+      <div className="day-chart-frame" style={{ aspectRatio: `${picture.size.width} / ${picture.size.height}` }}>
+        <Drawing
+          shot={shot}
+          size={picture.size}
+          crop={{ x: 0, y: 0, ...picture.size }}
+          view="day"
+          trades={drawn}
+          active={active}
+          onActive={setActive}
+          onOpen={(id) => openEntry(id)}
+          label={drawnLabel(drawn.length)}
+          testId="day-chart-drawing"
+        />
+      </div>
+      <figcaption className="day-chart-line" data-testid="day-chart-feed-line">
+        {[named ? market.root : null, 'Drawn from the free feed', missing > 0 ? `${count(missing, 'minute', 'minutes')} missing` : null].filter(Boolean).join(' · ')}
+      </figcaption>
+    </figure>
+  )
+}
+
+const drawnLabel = (trades: number): string => `The day’s chart with ${trades === 1 ? 'one trade' : `${trades} trades`} drawn on it`
+
+/** The day's card for the trade pointed at lights with its box, and a card pointed at lights its box. */
+function useLitCards(drawn: readonly DrawnTrade[]): [string | null, (id: string | null) => void] {
+  const [active, setActive] = useState<string | null>(null)
+  useEffect(() => {
+    const cards = document.querySelectorAll<HTMLElement>('[data-testid="day-card"][data-entry-id]')
+    cards.forEach((card) => {
+      if (card.dataset.entryId === active) card.setAttribute('data-chart-lit', '')
+      else card.removeAttribute('data-chart-lit')
+    })
+  }, [active])
+  useEffect(() => {
+    const held = new Set(drawn.map((trade) => trade.mark.id))
+    const cardOf = (target: EventTarget | null): string | null => {
+      const card = target instanceof Element ? target.closest<HTMLElement>('[data-testid="day-card"][data-entry-id]') : null
+      const id = card?.dataset.entryId ?? null
+      return id !== null && held.has(id) ? id : null
+    }
+    const enter = (event: Event): void => {
+      const id = cardOf(event.target)
+      if (id !== null) setActive(id)
+    }
+    const leave = (event: Event): void => {
+      const from = cardOf(event.target)
+      const to = cardOf((event as PointerEvent | FocusEvent).relatedTarget)
+      if (from !== null && to !== from) setActive((was) => (was === from ? null : was))
+    }
+    document.addEventListener('pointerover', enter)
+    document.addEventListener('pointerout', leave)
+    document.addEventListener('focusin', enter)
+    document.addEventListener('focusout', leave)
+    return () => {
+      document.removeEventListener('pointerover', enter)
+      document.removeEventListener('pointerout', leave)
+      document.removeEventListener('focusin', enter)
+      document.removeEventListener('focusout', leave)
+      document.querySelectorAll('[data-chart-lit]').forEach((card) => card.removeAttribute('data-chart-lit'))
+    }
+  }, [drawn])
+  return [active, setActive]
 }
 
 // ---------------------------------------------------------------- one chart picture
@@ -211,48 +311,11 @@ function ChartPicture({ day, shot, onAdjust }: { day: DayKey; shot: Shot; onAdju
 function DrawnChart({ day, shot, size, onAdjust }: { day: DayKey; shot: ChartShot; size: { width: number; height: number }; onAdjust: () => void }) {
   const all = useDayMarks(day)
   const reading = useChartState((s) => s.readings[shot.id] ?? null)
-  const [active, setActive] = useState<string | null>(null)
   const fit = shot.chart
   const drawn = useMemo(() => drawnOn(fit, all), [fit, all])
+  const [active, setActive] = useLitCards(drawn)
   const cover = useMemo(() => coverage(fit, all.map(({ mark, number }) => ({ mark, number }))), [fit, all])
   const missing = missingLines(cover)
-
-  // The day's card for the trade pointed at lights with its box, and a card pointed at lights its box.
-  useEffect(() => {
-    const cards = document.querySelectorAll<HTMLElement>('[data-testid="day-card"][data-entry-id]')
-    cards.forEach((card) => {
-      if (card.dataset.entryId === active) card.setAttribute('data-chart-lit', '')
-      else card.removeAttribute('data-chart-lit')
-    })
-  }, [active])
-  useEffect(() => {
-    const held = new Set(drawn.map((trade) => trade.mark.id))
-    const cardOf = (target: EventTarget | null): string | null => {
-      const card = target instanceof Element ? target.closest<HTMLElement>('[data-testid="day-card"][data-entry-id]') : null
-      const id = card?.dataset.entryId ?? null
-      return id !== null && held.has(id) ? id : null
-    }
-    const enter = (event: Event): void => {
-      const id = cardOf(event.target)
-      if (id !== null) setActive(id)
-    }
-    const leave = (event: Event): void => {
-      const from = cardOf(event.target)
-      const to = cardOf((event as PointerEvent | FocusEvent).relatedTarget)
-      if (from !== null && to !== from) setActive((was) => (was === from ? null : was))
-    }
-    document.addEventListener('pointerover', enter)
-    document.addEventListener('pointerout', leave)
-    document.addEventListener('focusin', enter)
-    document.addEventListener('focusout', leave)
-    return () => {
-      document.removeEventListener('pointerover', enter)
-      document.removeEventListener('pointerout', leave)
-      document.removeEventListener('focusin', enter)
-      document.removeEventListener('focusout', leave)
-      document.querySelectorAll('[data-chart-lit]').forEach((card) => card.removeAttribute('data-chart-lit'))
-    }
-  }, [drawn])
 
   const sure = fit.by === 'auto' && reading !== null && reading.covered > 0 && reading.onCandles >= reading.covered
   const tally = all.length > 0 ? `${drawn.length} of ${all.length} ${all.length === 1 ? 'trade' : 'trades'} ${sure ? 'on their candles' : 'on this chart'}` : 'No trades to draw yet'
@@ -269,7 +332,7 @@ function DrawnChart({ day, shot, size, onAdjust }: { day: DayKey; shot: ChartSho
           active={active}
           onActive={setActive}
           onOpen={(id) => openEntry(id)}
-          label={`The day’s chart with ${drawn.length === 1 ? 'one trade' : `${drawn.length} trades`} drawn on it`}
+          label={drawnLabel(drawn.length)}
           testId="day-chart-drawing"
         />
       </div>

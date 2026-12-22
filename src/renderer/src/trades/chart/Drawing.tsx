@@ -1,7 +1,8 @@
 /**
- * The one drawing of trades over a chart picture (IMPORT.md 5.2): the picture and, over it, one
- * SVG in the picture's own coordinates, so it stays sharp at any zoom. Each trade is drawn the
- * way TradingView's long / short position tool draws one, so he knows it at once:
+ * The one drawing of trades over a chart (IMPORT.md 5.2): his picture of it, or the day's candles
+ * as the app kept them (Candles.tsx), and over it one SVG in the picture's own coordinates, so it
+ * stays sharp at any zoom. Each trade is drawn the way TradingView's long / short position tool
+ * draws one, so he knows it at once:
  *
  *   the target zone in the gain wash and the stop zone in the loss wash, from the entry line to
  *   the target and the stop (a trade with neither: the zone it made, entry to exit, in its result's
@@ -34,6 +35,7 @@ import {
   type TradeMark,
 } from "@shared/trades/chart";
 import { attachmentUrl } from "@shared/types";
+import { Candles, type CandleShot } from "./Candles";
 import { placeTags, type PlacedTag, type Rect, type TagSpec } from "./layout";
 import type { MarkTexts } from "./marks";
 import type { ChartShot } from "./scene";
@@ -47,7 +49,7 @@ export interface DrawnTrade {
 }
 
 export interface DrawingProps {
-  shot: ChartShot;
+  shot: ChartShot | CandleShot;
   /** The picture's own size in pixels. */
   size: { width: number; height: number };
   /** The part of the picture shown (the SVG's viewBox). */
@@ -59,6 +61,8 @@ export interface DrawingProps {
   onActive?: (id: string | null) => void;
   /** 'day': a box opens its trade. */
   onOpen?: (id: string) => void;
+  /** Candles without their scales (a thumbnail, a tile). */
+  bare?: boolean;
   label: string;
   className?: string;
   testId?: string;
@@ -104,6 +108,7 @@ export function Drawing({
   active = null,
   onActive,
   onOpen,
+  bare = false,
   label,
   className,
   testId,
@@ -208,11 +213,13 @@ export function Drawing({
       add("out", texts.outText, box.yExit, texts.tone ?? "ink", "right");
     }
     const inset = 4 * u;
+    // Over candles the tags keep off the prices and the times beside them.
+    const within = "candles" in shot ? area : crop;
     const bounds = {
-      x: crop.x + inset,
-      y: crop.y + inset,
-      width: crop.width - 2 * inset,
-      height: crop.height - 2 * inset,
+      x: within.x + inset,
+      y: within.y + inset,
+      width: within.width - 2 * inset,
+      height: within.height - 2 * inset,
     };
     const placed = placeTags(specs, bounds, GAP * u);
     return specs.map((spec, index) => ({ ...spec, ...placed[index]! }));
@@ -463,15 +470,19 @@ export function Drawing({
       </defs>
       {/* Nothing outside the crop shows, not even where the drawing's box is wider than the crop's shape. */}
       <g clipPath={`url(#${clip}-crop)`}>
-        <image
-          className="tc-picture"
-          href={attachmentUrl(shot.attachmentId, "full")}
-          x={0}
-          y={0}
-          width={size.width}
-          height={size.height}
-          preserveAspectRatio="none"
-        />
+        {"candles" in shot ? (
+          <Candles shot={shot} u={u} bare={bare || compact} />
+        ) : (
+          <image
+            className="tc-picture"
+            href={attachmentUrl(shot.attachmentId, "full")}
+            x={0}
+            y={0}
+            width={size.width}
+            height={size.height}
+            preserveAspectRatio="none"
+          />
+        )}
         <g className="tc-trades">{trades.map((trade) => drawTrade(trade))}</g>
         {liftedCopy ? (
           <g className="tc-lift" aria-hidden="true">

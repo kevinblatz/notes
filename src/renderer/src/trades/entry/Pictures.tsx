@@ -2,9 +2,10 @@
  * The stage of the trade page and the strip under it (DAY.md 5.4): the chart of this one trade,
  * large, with real zoom (ui/Stage.tsx). What the stage shows, in this order of preference:
  *
- *   the trade on the day's chart   (chart/TradeChart.tsx) when the day has a chart that was read
+ *   the trade on the day's chart   (chart/TradeChart.tsx) when he pasted one that was read
  *   the trade's own first picture
  *   the day's chart pictures        as they are, when the trade has none of its own
+ *   the trade on the candles        the app kept of the day by itself, when his fills lie in them
  *   an empty stage                  that takes a paste, a drop or a chosen file
  *
  * Everything else that could be on the stage sits in the strip under it: a click (or ← → on the
@@ -26,7 +27,7 @@ import { ACCEPT_ATTRIBUTE } from '../../lib/images'
 import { useSoon } from '../../lib/soon'
 import { announce, toast } from '../../state/actions'
 import { addShots, undoJournal, updateEntry } from '../actions'
-import { EntryChart, useDayChartRecord, useHasEntryChart } from '../chart/TradeChart'
+import { EntryChart, useDayChartRecord, useDrawnOn } from '../chart/TradeChart'
 import { useEntry } from '../select'
 import { getTrades } from '../store'
 import { ShotImage } from '../ui/ShotImage'
@@ -34,7 +35,7 @@ import { Stage, StagePicture } from '../ui/Stage'
 import { oneLine, orderedShots, ROLE_NAMES, withoutShot, withShotBack, withShotCaption, withShotRole } from './model'
 import type { Size } from './zoom'
 
-/** The trade drawn on the day's chart, as one of the things the stage can show. */
+/** The trade drawn on the day's chart (his, or the kept candles), as one of the things the stage can show. */
 const DRAWN = 'drawn'
 /** The shape the drawn trade is cropped to (chart/TradeChart.tsx's default). */
 const DRAWN_ASPECT = 16 / 10
@@ -51,7 +52,7 @@ export function Pictures({ entryId }: { entryId: string }) {
   const entry = useEntry(entryId)
   // The day page its chart is read from (its chart stands in when the trade has no picture).
   const dayRecord = useDayChartRecord(entryId)
-  const drawn = useHasEntryChart(entryId)
+  const drawn = useDrawnOn(entryId)
   const shots = entry?.data.shots ?? []
   const [chosen, setChosen] = useState<string | null>(null)
   const [missing, setMissing] = useState<string | null>(null)
@@ -72,8 +73,9 @@ export function Pictures({ entryId }: { entryId: string }) {
 
   const own = orderedShots(shots)
   // The day's chart pictures stand in only while nothing of this trade's is there to show.
-  const dayCharts = drawn || own.length > 0 ? [] : (dayRecord?.data.shots ?? []).filter((shot) => shot.role === 'chart')
-  const items: Item[] = [...(drawn ? [{ id: DRAWN, shot: null, own: false }] : []), ...own.map((shot) => ({ id: shot.id, shot, own: true })), ...dayCharts.map((shot) => ({ id: shot.id, shot, own: false }))]
+  const dayCharts = drawn === 'his' || own.length > 0 ? [] : (dayRecord?.data.shots ?? []).filter((shot) => shot.role === 'chart')
+  const drawing: Item[] = drawn ? [{ id: DRAWN, shot: null, own: false }] : []
+  const items: Item[] = [...(drawn === 'his' ? drawing : []), ...own.map((shot) => ({ id: shot.id, shot, own: true })), ...dayCharts.map((shot) => ({ id: shot.id, shot, own: false })), ...(drawn === 'feed' ? drawing : [])]
   const at = Math.max(0, items.findIndex((item) => item.id === chosen))
   const showing = items[at] ?? null
 
@@ -175,12 +177,12 @@ export function Pictures({ entryId }: { entryId: string }) {
                 data-shot={item.id}
                 onClick={() => setChosen(item.id)}
               >
-                {item.shot ? <ShotImage shot={item.shot} variant="preview" /> : <EntryChart entryId={entryId} view="trade" aspect={DRAWN_ASPECT} />}
+                {item.shot ? <ShotImage shot={item.shot} variant="preview" /> : <EntryChart entryId={entryId} view="trade" aspect={DRAWN_ASPECT} bare />}
               </button>
             ))}
           </div>
         ) : null}
-        {shot && showing.own ? <ShotLine key={shot.id} entryId={entryId} shot={shot} /> : <span className="trade-strip-note">{shot ? 'From the day’s page' : ''}</span>}
+        {shot && showing.own ? <ShotLine key={shot.id} entryId={entryId} shot={shot} /> : <span className="trade-strip-note">{shot ? 'From the day’s page' : drawn === 'feed' ? 'Drawn from the free feed' : ''}</span>}
         <button type="button" className="entry-quiet trade-add-picture" data-testid="entry-add-picture" onClick={pick}>
           <Plus size={14} aria-hidden="true" />
           Picture

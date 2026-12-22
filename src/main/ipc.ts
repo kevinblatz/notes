@@ -9,6 +9,7 @@ import { app, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, shell, typ
 import { z } from 'zod'
 import { isValidAccelerator } from '@shared/accelerator'
 import { readText } from '@shared/bias/read'
+import { packCandles, type PackedCandles } from '@shared/candles/pack'
 import { openableUrl } from '@shared/content'
 import { bindingsFromPreferences, HOTKEY_IDS, preferencesFromBindings } from '@shared/hotkeys'
 import { IPC, type QChartResult } from '@shared/ipc'
@@ -640,7 +641,7 @@ export function registerIpc(context: IpcContext): void {
 
   // The window names a contract and nothing else: no address ever crosses over.
   handle(IPC.bias, (payload) => context.bias.snapshot(zBias.parse(payload)))
-  handle(IPC.dayCandles, (payload) => context.candleKeeper.day(zDay.parse(payload)))
+  handle(IPC.dayCandles, (payload): PackedCandles[] => context.candleKeeper.day(zDay.parse(payload)).map(({ symbol, candles }) => ({ symbol, bytes: packCandles(candles) })))
   // An indicator's code is the app's own file: the window names which of the two, and nothing it
   // sends reaches the clipboard. (A Windows checkout may hold the file with CRLF line ends; the
   // clipboard always gets plain ones.)

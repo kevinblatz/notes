@@ -1,7 +1,7 @@
 import type { TradeVideoApi } from '@shared/qTradeVideo'
 import type { ReplayApi } from '@shared/qReplay'
 import type { BiasRequest, BiasSnapshot, IndicatorName, MapSymbol } from '@shared/bias/types'
-import type { DayCandles } from '@shared/candles/day'
+import type { PackedCandles } from '@shared/candles/pack'
 import type { HotkeyId } from '@shared/hotkeys'
 import type { DayChanges, DayKind, DayRow } from '@shared/qDays'
 import type { ImportFileInfo, QChartResult, WindowAction } from '@shared/ipc'
@@ -77,7 +77,7 @@ export interface TnApi {
   setHotkeyEnabled(id: HotkeyId, enabled: boolean): Promise<{ status: HotkeyStatus; accepted: boolean; statuses: HotkeyStatuses }>
   /** Quick note or the risk calculator is closed: the main process gives the keyboard back to where it was. */
   endTyping(token: number): void
-  /** Today's session log for the local day of `at`, created at the top of the board if there is none. */
+  /** The session log of the day `at` belongs to, created at the top of the board if there is none. */
   ensureSessionLog(at: number): Promise<SessionLogResult>
   /** Put a contract count from the risk calculator on the clipboard, as plain text. */
   copyContracts(count: number): Promise<void>
@@ -127,8 +127,8 @@ export interface TnApi {
    * request that goes online); 'cached' answers at once from what was last fetched.
    */
   bias(request: BiasRequest): Promise<BiasSnapshot>
-  /** The one-minute candles there are of a trading day (YYYY-MM-DD), each contract by itself; an empty list when there are none. Asks nothing online. */
-  dayCandles(day: string): Promise<DayCandles[]>
+  /** The one-minute candles there are of a trading day (YYYY-MM-DD), each contract by itself and packed (shared/candles/pack.ts); an empty list when there are none. Asks nothing online. */
+  dayCandles(day: string): Promise<PackedCandles[]>
   /**
    * Put an indicator's code (for TradingView's Pine Editor) on the clipboard: Session Map (today's
    * six lines) or Key Levels (the week's draws).

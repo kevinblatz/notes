@@ -14,7 +14,7 @@ import { bookOf } from '@shared/trades/book'
 import type { Entry } from '@shared/trades/types'
 import { backPage, openEntry } from '../actions'
 import { BookTag } from '../BookSwitch'
-import { EntryChart, useHasEntryChart } from '../chart/TradeChart'
+import { EntryChart, useDrawnOn, useHasEntryChart } from '../chart/TradeChart'
 import { FactSheet } from '../facts/FactSheet'
 import { useConfig, useEntry, useToday } from '../select'
 import { useTrades } from '../store'
@@ -110,8 +110,9 @@ function CompareSide({ entry, pinned, tagged, only, picture, pictures, testId }:
   const config = useConfig()
   const today = useToday()
   const title = titleOf(entry.data, config, today)
-  // The trade drawn on its day's chart comes first: both sides then show the same kind of view.
-  const drawn = useHasEntryChart(entry.id)
+  // The trade drawn on his chart of the day comes first: both sides then show the same kind of view.
+  // Drawn on the kept candles it stands in for a picture he did not make.
+  const drawn = useDrawnOn(entry.id)
   return (
     <section className={`compare-side${pinned ? ' is-pinned' : ''}`} data-testid={testId} data-entry={entry.id} aria-label={pinned ? `${title}, pinned` : title}>
       <header className="compare-side-head">
@@ -121,7 +122,7 @@ function CompareSide({ entry, pinned, tagged, only, picture, pictures, testId }:
         {tagged ? <BookTag book={bookOf(entry.data)} testId={`${testId}-book`} /> : null}
         {pinned ? <span className="compare-pinned">pinned</span> : null}
       </header>
-      {drawn ? (
+      {drawn === 'his' || (drawn && !picture) ? (
         <EntryChart entryId={entry.id} view="trade" className="compare-shot compare-drawn" testId={`${testId}-chart`} />
       ) : picture ? (
         <ShotImage shot={picture} className="compare-shot" />

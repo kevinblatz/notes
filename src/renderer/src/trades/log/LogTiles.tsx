@@ -75,5 +75,5 @@ export const Tile = memo(function Tile({ entry, group, ctx, unit, selected, show
 /** A trade with no picture of its own: drawn on its day's chart when there is one, else its first words. */
 function DrawnCover({ entryId, words }: { entryId: string; words: string }) {
   const drawn = useHasEntryChart(entryId)
-  return drawn ? <EntryChart entryId={entryId} view="trade" className="log-tile-drawn" testId="log-tile-chart" /> : <p className="log-tile-words">{words}</p>
+  return drawn ? <EntryChart entryId={entryId} view="trade" bare className="log-tile-drawn" testId="log-tile-chart" /> : <p className="log-tile-words">{words}</p>
 }

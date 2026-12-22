@@ -14,6 +14,51 @@
   image-rendering: auto;
 }
 
+/* The day's own candles, when there is no picture of his: up is the light body and down the dark one,
+   as on his chart, so green and red mean his trades and nothing else. */
+.tc-candle path {
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.tc-wick {
+  fill: none;
+}
+.tc-candle.is-up path {
+  stroke: var(--candle-up-edge);
+}
+.tc-candle.is-up .tc-body {
+  fill: var(--candle-up);
+}
+.tc-candle.is-down path {
+  stroke: var(--candle-down-edge);
+}
+.tc-candle.is-down .tc-body {
+  fill: var(--candle-down);
+}
+.tc-candles {
+  --candle-up: var(--ink-soft);
+  --candle-up-edge: var(--ink-soft);
+  --candle-down: var(--sheet);
+  --candle-down-edge: var(--ink-faint);
+}
+[data-theme='paper'] .tc-candles {
+  --candle-up: var(--raised);
+  --candle-up-edge: var(--ink-muted);
+  --candle-down: var(--ink-soft);
+  --candle-down-edge: var(--ink-soft);
+}
+.tc-scales line {
+  stroke: var(--line);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.tc-scales text {
+  fill: var(--ink-faint);
+}
+.tc-scales .is-time {
+  text-anchor: middle;
+}
+
 /* the zones: the position tool's washes */
 .tc-zone {
   stroke: none;
