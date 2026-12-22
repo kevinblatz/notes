@@ -133,7 +133,7 @@ export function BackupPanel() {
           <div className="import-preview" data-testid="import-preview">
             <p className="setting-label">{preview.fileName}</p>
             <p className="setting-help">
-              {preview.createdAt ? `Made ${new Date(preview.createdAt).toLocaleString()}. ` : ''}
+              {preview.createdAt ? `Made ${new Date(preview.createdAt).toLocaleString('en-US', { timeZone: 'America/Chicago', dateStyle: 'medium', timeStyle: 'short' })}. ` : ''}
               Contains {plural(preview.noteCount, 'note')}, {plural(preview.attachmentCount, 'image')} and {plural(preview.pinCount, 'pin')}
               {preview.trashedCount > 0 ? `, plus ${plural(preview.trashedCount, 'note')} in Trash` : ''}.
               {preview.entryCount + preview.trashedEntryCount > 0

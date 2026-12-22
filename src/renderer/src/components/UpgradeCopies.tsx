@@ -16,7 +16,8 @@ const UNSAVED = 'What you were writing could not be saved yet, so nothing was re
 
 const plural = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`
 const megabytes = (bytes: number): string => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`)
-const when = (ms: number): string => new Date(ms).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+/** Chicago's clock, like every other time he sees. */
+const when = (ms: number): string => new Date(ms).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
 async function readStatus(): Promise<UpgradeStatus | null> {
   return window.tnUpgrade ? window.tnUpgrade.status() : null
