@@ -20,7 +20,7 @@ import { useLeaving } from '../../lib/leaving'
 import { sanitizePastedHtml } from '../../lib/pasteSanitizer'
 import { getSpeller, loadSpelling, useSpeller } from '../../lib/spelling'
 import { SeenBefore } from '../../q/notes/SeenBefore'
-import { leaveNote, noteSaved, noteSaveState, saveNoteQ, setActiveEditor, setActiveSaver, toast, type EditorHandle } from '../../state/actions'
+import { leaveNote, noteSaved, noteSaveState, openLink, saveNoteQ, setActiveEditor, setActiveSaver, toast, type EditorHandle } from '../../state/actions'
 import { cleanMessage, NoteSaver, type SaveState } from '../../state/saver'
 import { appNow, getState, useStore, type CaretHint, type View } from '../../state/store'
 import { editEntries, openedFromKeyboard, spellingEntries } from '../editMenu'
@@ -257,7 +257,7 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
         if (!(event.ctrlKey || event.metaKey)) return false
         const link = pmView.state.doc.resolve(pos).marks().find((mark) => mark.type.name === 'link')
         if (!link) return false
-        void api.openExternal(String(link.attrs.href))
+        void openLink(String(link.attrs.href))
         return true
       }
     },

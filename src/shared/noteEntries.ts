@@ -12,7 +12,7 @@
  * This reads one document handed to it. Which notes Q may read at all is the q switch's to say
  * (shared/qSwitch.ts): a reader of Q's must take its notes from there.
  */
-import { EDITED_AT, IMAGE_NODE, storedTime, WRITTEN_AT } from './content'
+import { EDITED_AT, IMAGE_NODE, listNumber, storedTime, WRITTEN_AT } from './content'
 import { leadingClock, LOG_LINE } from './sessionLog'
 import { zonedMoment } from './trades/time'
 import type { RichDoc, RichNode } from './types'
@@ -33,7 +33,7 @@ export interface NoteEntry {
    * entry, a list's later item included.
    */
   end: number
-  /** A text entry's words (a line break inside it is "\n"). */
+  /** A text entry's words (a line break inside it is "\n"), with the number a list starts with when it is not 1 (content.ts `listNumber`). */
   text?: string
   attachmentId?: string
   caption?: string
@@ -80,15 +80,19 @@ export function entriesOf(doc: RichDoc, fallback: EntryFallback = {}): NoteEntry
   const entries: NoteEntry[] = []
   /** The characters of the top-level block read so far. */
   let chars = 0
+  /** The number of the list whose first line comes next. */
+  let number = ''
   const visit = (node: RichNode, index: number): void => {
     const written = storedTime(node.attrs?.[WRITTEN_AT])
     if (TEXT_BLOCKS.has(node.type)) {
       const text = textOf(node)
       chars += charsOf(node)
+      const numbered = number + text
+      number = ''
       if (!text.trim()) return
       const stamped = written === null && LOG_LINE.test(text) ? onLogDate(text) : null
       const edited = written === null ? null : storedTime(node.attrs?.[EDITED_AT])
-      entries.push({ index, kind: 'text', at: written ?? stamped, atSource: written !== null ? 'written' : stamped !== null ? 'log-stamp' : null, ...(edited === null ? {} : { editedAt: edited }), end: chars, text })
+      entries.push({ index, kind: 'text', at: written ?? stamped, atSource: written !== null ? 'written' : stamped !== null ? 'log-stamp' : null, ...(edited === null ? {} : { editedAt: edited }), end: chars, text: numbered })
       return
     }
     if (node.type === IMAGE_NODE) {
@@ -105,10 +109,12 @@ export function entriesOf(doc: RichDoc, fallback: EntryFallback = {}): NoteEntry
       })
       return
     }
+    number = listNumber(node) || number
     for (const child of node.content ?? []) visit(child, index)
   }
   doc.content?.forEach((node, index) => {
     chars = 0
+    number = ''
     visit(node, index)
   })
   return entries

@@ -90,15 +90,27 @@ export function safeLinkHref(value: unknown): string | null {
   return url.href
 }
 
-/** Stricter check used before handing a URL to the operating system. */
-export function isOpenableExternalUrl(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length > 2048) return false
+/** One plain e-mail address. */
+const EMAIL = /^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/
+
+/**
+ * The address handed to the operating system for a link he clicked, or null when it is not opened:
+ * a web page, or a plain e-mail address (what a mailto: link would write for him is left off). Not
+ * one with control characters in it, nor one with a user name, which makes an address look like
+ * another site's ("https://broker.com@elsewhere.example").
+ */
+export function openableUrl(value: unknown): string | null {
+  // eslint-disable-next-line no-control-regex
+  if (typeof value !== 'string' || value.length > 2048 || /[\u0000-\u001f\u007f-\u009f]/.test(value)) return null
+  let url: URL
   try {
-    const url = new URL(value)
-    return url.protocol === 'http:' || url.protocol === 'https:'
+    url = new URL(value)
   } catch {
-    return false
+    return null
   }
+  if (url.protocol === 'mailto:') return EMAIL.test(url.pathname) ? `mailto:${url.pathname}` : null
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username !== '' || url.password !== '') return null
+  return url.href
 }
 
 export function normalizeFontSize(value: unknown): string | null {
@@ -378,13 +390,28 @@ function sanitizeChildren(raw: unknown, depth: number, budget: { nodes: number }
 
 const TEXT_BLOCKS = new Set(['paragraph', 'heading', 'codeBlock'])
 
-/** Body text, one line per block, with image captions left out. */
+/**
+ * The number a numbered list starts with, as he typed it ("830. "), or '' when it starts at 1. An
+ * earlier version made such a list out of "830. swept the low": the number was his, a time.
+ */
+export function listNumber(list: RichNode): string {
+  const start = list.type === 'orderedList' ? list.attrs?.start : 1
+  return typeof start === 'number' && start > 1 ? `${start}. ` : ''
+}
+
+/** Body text, one line per block, with image captions left out. A list's own first number (`listNumber`) stays with its line. */
 export function extractPlainText(doc: RichDoc): string {
   const lines: string[] = []
+  let number = ''
   const walk = (nodes: RichNode[] | undefined): void => {
     for (const node of nodes ?? []) {
-      if (TEXT_BLOCKS.has(node.type)) lines.push(inlineText(node))
-      else walk(node.content)
+      if (TEXT_BLOCKS.has(node.type)) {
+        lines.push(number + inlineText(node))
+        number = ''
+      } else {
+        number = listNumber(node) || number
+        walk(node.content)
+      }
     }
   }
   walk(doc.content)

@@ -8,7 +8,7 @@ import { app, clipboard, dialog, ipcMain, shell, type IpcMainEvent, type IpcMain
 import { z } from 'zod'
 import { isValidAccelerator } from '@shared/accelerator'
 import { readText } from '@shared/bias/read'
-import { isOpenableExternalUrl } from '@shared/content'
+import { openableUrl } from '@shared/content'
 import { bindingsFromPreferences, HOTKEY_IDS, preferencesFromBindings } from '@shared/hotkeys'
 import { IPC, type QChartResult } from '@shared/ipc'
 import type { QResult } from '@shared/qAi'
@@ -564,8 +564,9 @@ export function registerIpc(context: IpcContext): void {
   })
 
   handle(IPC.openExternal, async (payload) => {
-    if (!isOpenableExternalUrl(payload)) return false
-    await shell.openExternal(payload)
+    const url = openableUrl(payload)
+    if (url === null) return false
+    await shell.openExternal(url)
     return true
   })
 

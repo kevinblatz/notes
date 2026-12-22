@@ -16,9 +16,8 @@ import { noteLabel } from '@shared/content'
 import type { MoveDirection } from '@shared/layout'
 import { qReads } from '@shared/qSwitch'
 import type { Note } from '@shared/types'
-import { api } from '../lib/api'
 import { motionReduced } from '../lib/flip'
-import { moveNoteByKeyboard, openImagePreview, openNote, setCollapsed, setNoteQ, togglePin, toggleTask, trashNote } from '../state/actions'
+import { moveNoteByKeyboard, openImagePreview, openLink, openNote, setCollapsed, setNoteQ, togglePin, toggleTask, trashNote } from '../state/actions'
 import { useStore, type CaretHint } from '../state/store'
 import { NoteContent } from './NoteContent'
 import { NoteStamps } from './NoteStamps'
@@ -218,7 +217,7 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
           <NoteContent
             doc={note.content}
             onToggleTask={(index, checked) => toggleTask(note.id, index, checked)}
-            onOpenLink={(href) => void api.openExternal(href)}
+            onOpenLink={(href) => void openLink(href)}
             onOpenImage={openImagePreview}
           />
         </div>

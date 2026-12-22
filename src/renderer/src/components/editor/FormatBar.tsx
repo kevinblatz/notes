@@ -29,9 +29,8 @@ import {
 } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { FONT_KEYS, FONT_LABELS, FONT_SIZES, fontVar, HIGHLIGHT_COLORS, highlightVar, INK_COLORS, inkVar, safeLinkHref } from '@shared/content'
-import { api } from '../../lib/api'
 import { overlayDepth, useEscape } from '../../lib/escape'
-import { updatePreferences } from '../../state/actions'
+import { openLink, updatePreferences } from '../../state/actions'
 import { useStore } from '../../state/store'
 import { IconButton, MenuList, Popover, type MenuEntry } from '../ui'
 import { DrawingSpace } from './DrawingSpace'
@@ -146,7 +145,7 @@ function LinkForm({ editor, current, onDone }: { editor: Editor; current: string
       </button>
       {current ? (
         <>
-          <IconButton label="Open link in browser" onClick={() => void api.openExternal(current)}>
+          <IconButton label="Open link in browser" onClick={() => void openLink(current)}>
             <ExternalLink size={15} />
           </IconButton>
           <IconButton
@@ -288,7 +287,7 @@ export function FormatBar({ editor, noteId, onAddImage, onOrganize }: { editor: 
               <IconButton label="Bold" hint="Ctrl+B" active={state.bold} onMouseDown={keepSelection} onClick={run((c) => c.toggleBold())}><Bold size={16} /></IconButton>
               <IconButton label="Italic" hint="Ctrl+I" active={state.italic} onMouseDown={keepSelection} onClick={run((c) => c.toggleItalic())}><Italic size={16} /></IconButton>
               <IconButton label="Underline" hint="Ctrl+U" active={state.underline} onMouseDown={keepSelection} onClick={run((c) => c.toggleUnderline())}><Underline size={16} /></IconButton>
-              <IconButton label="Strikethrough" hint="Ctrl+Shift+S" active={state.strike} onMouseDown={keepSelection} onClick={run((c) => c.toggleStrike())}><Strikethrough size={16} /></IconButton>
+              <IconButton label="Strikethrough" active={state.strike} onMouseDown={keepSelection} onClick={run((c) => c.toggleStrike())}><Strikethrough size={16} /></IconButton>
               <ColorControl editor={editor} kind="ink" current={state.color} />
               <ColorControl editor={editor} kind="highlight" current={state.highlight} />
             </div>

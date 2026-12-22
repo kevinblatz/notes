@@ -8,10 +8,9 @@ import { TaskItem, TaskList } from '@tiptap/extension-list'
 import { Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-style'
 import { Placeholder } from '@tiptap/extensions'
 import { closeHistory } from '@tiptap/pm/history'
-import type { Node as PMNode, Schema } from '@tiptap/pm/model'
+import type { Node as PMNode, Schema, Slice } from '@tiptap/pm/model'
 import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { ReactNodeViewRenderer } from '@tiptap/react'
-import StarterKit from '@tiptap/starter-kit'
 import { IMAGE_NODE, isValidId, safeLinkHref } from '@shared/content'
 import type { RichDoc, RichNode } from '@shared/types'
 import { drawingScaleAttr } from '@shared/drawing'
@@ -19,6 +18,7 @@ import { importImageFile } from '../../lib/images'
 import type { CaretHint } from '../../state/store'
 import { EntryTimes, KEEP_TIMES, pictureLabel } from './entryTimes'
 import { ImageNodeView } from './ImageNodeView'
+import { Kit, TypedLists } from './typedLists'
 
 const numberAttr = (name: string, fallback: number | null) => ({
   default: fallback,
@@ -152,6 +152,27 @@ const KeepPictures = Extension.create({
   }
 })
 
+/** The words of a copied slice for other apps: one line for each line of the note. */
+function copiedText(slice: Slice): string {
+  const lines: string[] = []
+  slice.content.descendants((node) => {
+    if (!node.isTextblock) return true
+    lines.push(node.textBetween(0, node.content.size, undefined, (leaf) => (leaf.type.name === 'hardBreak' ? '\n' : '')))
+    return false
+  })
+  // The empty line the editor keeps under a list or a picture at the end is not his.
+  return lines.join('\n').replace(/\n+$/, '')
+}
+
+/** Copied out of the app, lines come one under the other, not with an empty line between them. */
+const CopyLines = Extension.create({
+  name: 'copyLines',
+  priority: 1100,
+  addProseMirrorPlugins() {
+    return [new Plugin({ key: new PluginKey('copyLines'), props: { clipboardTextSerializer: copiedText } })]
+  }
+})
+
 let editorSchema: Schema | null = null
 
 /**
@@ -183,10 +204,16 @@ function linkCandidate(url: string): string {
   return /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`
 }
 
+/**
+ * What is made a link without him asking: an address that starts as one. Everything else that
+ * could be one is his own words with no space after a full stop ("scared.no", "at.im").
+ */
+const LINK_START = /^(?:https?:\/\/|www\.)/i
+
 /** `createdAt` is when the open note was created (null for a draft not written yet), for its entries' times. */
 export function buildExtensions(options: { onSubmit: () => void; createdAt?: () => number | null }) {
   return [
-    StarterKit.configure({
+    Kit.configure({
       heading: { levels: [1, 2, 3] },
       dropcursor: { color: 'var(--accent)', width: 2 },
       link: {
@@ -194,6 +221,7 @@ export function buildExtensions(options: { onSubmit: () => void; createdAt?: () 
         openOnClick: false,
         autolink: true,
         linkOnPaste: true,
+        shouldAutoLink: (url) => LINK_START.test(url),
         defaultProtocol: 'https',
         protocols: ['http', 'https', 'mailto'],
         isAllowedUri: (url) => safeLinkHref(linkCandidate(url)) !== null,
@@ -210,6 +238,8 @@ export function buildExtensions(options: { onSubmit: () => void; createdAt?: () 
     Placeholder.configure({ placeholder: 'Write…' }),
     NoteImage,
     KeepPictures,
+    CopyLines,
+    TypedLists,
     EntryTimes.configure({ createdAt: options.createdAt ?? (() => null) }),
     Extension.create({
       name: 'logNoteShortcut',

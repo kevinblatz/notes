@@ -197,6 +197,11 @@ export function dismissToast(id: number): void {
   setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }))
 }
 
+/** Open a link of his note in the browser, or an address in the mail program; one that is refused says so (shared/content.ts `openableUrl`). */
+export async function openLink(href: string): Promise<void> {
+  if (!(await api.openExternal(href))) toast('That link was not opened: its address does not look right.', { kind: 'error' })
+}
+
 export function announce(message: string): void {
   // Changing the text is what makes assistive tech read it; clear first so repeats are spoken.
   setState({ announcement: '' })

@@ -28,7 +28,7 @@
  */
 import { combineTransactionSteps, Extension, findChildrenInRange, getChangedRanges } from '@tiptap/core'
 import { isHistoryTransaction } from '@tiptap/pm/history'
-import type { Node as PMNode, Slice } from '@tiptap/pm/model'
+import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey, Selection, type Transaction } from '@tiptap/pm/state'
 import type { Mapping } from '@tiptap/pm/transform'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
@@ -119,6 +119,23 @@ function wordsOf(slice: Slice): string {
  */
 let copied: { words: string; times: SliceTimes } | null = null
 
+/**
+ * The slice with every line of it that has words and no time given `at`, before it lands: 3,000
+ * pasted lines are one step in the note, not one for each line. The first and the last line may
+ * run into the lines they are pasted between, which keep their own time (appendTransaction).
+ */
+function stamped(slice: Slice, at: number): Slice {
+  const stamp = (fragment: Fragment): Fragment => {
+    const nodes: PMNode[] = []
+    fragment.forEach((node) => {
+      if (node.isTextblock) nodes.push(TIMED.has(node.type.name) && hasWords(node) && timeIn(node) === null ? node.type.create({ ...node.attrs, [WRITTEN_AT]: at }, node.content, node.marks) : node)
+      else nodes.push(node.childCount > 0 ? node.copy(stamp(node.content)) : node)
+    })
+    return Fragment.fromArray(nodes)
+  }
+  return new Slice(stamp(slice.content), slice.openStart, slice.openEnd)
+}
+
 const isPaste = (tr: Transaction): boolean => ['paste', 'drop'].includes(tr.getMeta('uiEvent') as string)
 
 /**
@@ -147,18 +164,26 @@ function stampPlugin(options: EntryTimesOptions): Plugin {
   // of one line go into the line they are pasted on, which keeps its own attributes: a line whose
   // words all came that way gets the time they were written, and so does a picture.
   let pasted: SliceTimes | null = null
-  /** Lines started by an input method, waiting for their time until it is done. */
+  /** Lines an input method started, and timed lines it changed the words of: they get their time, or their mark, when it is done. */
   let waiting: number[] = []
+  let changed: number[] = []
+  const follow = (transactions: readonly Transaction[]): void => {
+    const mapped = (positions: number[]): number[] => positions.map((pos) => transactions.reduce((at, tr) => tr.mapping.map(at, -1), pos))
+    waiting = mapped(waiting)
+    changed = mapped(changed)
+  }
   const noteNewLines = (transactions: readonly Transaction[], before: PMNode, after: PMNode): void => {
-    waiting = waiting.map((pos) => transactions.reduce((at, tr) => tr.mapping.map(at, -1), pos))
+    follow(transactions)
     const transform = combineTransactionSteps(before, [...transactions])
     const back = transform.mapping.invert()
     for (const { newRange } of getChangedRanges(transform)) {
       for (const { node, pos } of findChildrenInRange(after, newRange, (child) => child.isTextblock && TIMED.has(child.type.name))) {
-        if (!hasWords(node) || timeIn(node) !== null || waiting.includes(pos)) continue
+        if (waiting.includes(pos) || changed.includes(pos)) continue
         const at = back.mapResult(pos, 1)
         const was = at.deleted ? null : before.nodeAt(at.pos)
-        if (!was || !hasWords(was)) waiting.push(pos)
+        if (timeIn(node) !== null) {
+          if (!was || wordsIn(was) !== wordsIn(node)) changed.push(pos)
+        } else if (hasWords(node) && (!was || !hasWords(was))) waiting.push(pos)
       }
     }
   }
@@ -168,13 +193,22 @@ function stampPlugin(options: EntryTimesOptions): Plugin {
       handleDOMEvents: {
         compositionend: (view) => {
           window.setTimeout(() => {
-            if (view.isDestroyed || view.composing || waiting.length === 0) return
+            if (view.isDestroyed || view.composing || (waiting.length === 0 && changed.length === 0)) return
             const tr = view.state.tr
+            const now = options.now()
             for (const pos of waiting) {
               const node = tr.doc.nodeAt(pos)
-              if (node?.isTextblock && hasWords(node) && timeIn(node) === null) tr.setNodeMarkup(pos, undefined, { ...node.attrs, [WRITTEN_AT]: options.now() })
+              if (node?.isTextblock && hasWords(node) && timeIn(node) === null) tr.setNodeMarkup(pos, undefined, { ...node.attrs, [WRITTEN_AT]: now })
+            }
+            for (const pos of changed) {
+              const node = tr.doc.nodeAt(pos)
+              const time = node?.isTextblock ? timeIn(node) : null
+              if (!node || time === null) continue
+              if (!hasWords(node)) tr.setNodeMarkup(pos, undefined, { ...node.attrs, [WRITTEN_AT]: null, [EDITED_AT]: null })
+              else if (now - time > EDIT_GRACE_MS) tr.setNodeMarkup(pos, undefined, { ...node.attrs, [EDITED_AT]: now })
             }
             waiting = []
+            changed = []
             if (tr.docChanged) view.dispatch(tr.setMeta(KEEP_TIMES, true))
           }, 80)
           return false
@@ -187,8 +221,9 @@ function stampPlugin(options: EntryTimesOptions): Plugin {
       transformPasted: (slice) => {
         // From the app itself, an entry without a time keeps having none. From anywhere else only
         // the times it carries count (a copy out of a note keeps them in its HTML).
-        pasted = copied?.words === wordsOf(slice) ? copied.times : timesIn(slice, false)
-        return slice
+        const ours = copied?.words === wordsOf(slice) ? copied.times : null
+        pasted = ours ?? timesIn(slice, false)
+        return ours ? slice : stamped(slice, options.now())
       }
     },
     appendTransaction(transactions, oldState, newState) {
@@ -198,7 +233,7 @@ function stampPlugin(options: EntryTimesOptions): Plugin {
         noteNewLines(transactions, oldState.doc, newState.doc)
         return null
       }
-      waiting = waiting.map((pos) => transactions.reduce((at, tr) => tr.mapping.map(at, -1), pos))
+      follow(transactions)
       if (!writes(transactions)) return null
       const carriedIn = transactions.some(isPaste) ? pasted : null
       const transform = combineTransactionSteps(oldState.doc, [...transactions])

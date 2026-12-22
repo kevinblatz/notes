@@ -7,8 +7,7 @@ import { useMemo } from 'react'
 import { journalClock, tradingDayAt } from '@shared/trades/time'
 import type { Book, DayKey, Entry } from '@shared/trades/types'
 import { NoteContent } from '../../components/NoteContent'
-import { api } from '../../lib/api'
-import { openImagePreview, openNote } from '../../state/actions'
+import { openImagePreview, openLink, openNote } from '../../state/actions'
 import { updateDay } from '../actions'
 import { clock, day as dayShort } from '../format'
 import { useConfig } from '../select'
@@ -69,7 +68,7 @@ export function SessionLog({ day }: { day: DayKey }) {
         </button>
       </div>
       <div className="dp-log-body">
-        <NoteContent doc={note.content} onToggleTask={ignoreTask} onOpenLink={(href) => void api.openExternal(href)} onOpenImage={openImagePreview} />
+        <NoteContent doc={note.content} onToggleTask={ignoreTask} onOpenLink={(href) => void openLink(href)} onOpenImage={openImagePreview} />
       </div>
     </section>
   )

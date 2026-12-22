@@ -8,8 +8,8 @@ import {
   highlightVar,
   inkVar,
   isContentEmpty,
-  isOpenableExternalUrl,
   noteLabel,
+  openableUrl,
   safeLinkHref,
   sanitizeDoc,
   sanitizeTags,
@@ -19,7 +19,8 @@ import {
 import { highlight, searchNotes, collectTags } from '@shared/search'
 import { acceleratorFromEvent, formatAccelerator, isValidAccelerator } from '@shared/accelerator'
 import { mergePreferences } from '@shared/preferences'
-import { DEFAULT_PREFERENCES, type Note, type RichDoc } from '@shared/types'
+import { entriesOf } from '@shared/noteEntries'
+import { DEFAULT_PREFERENCES, type Note, type RichDoc, type RichNode } from '@shared/types'
 
 const IMG = 'aaaaaaaa-1111-2222-3333-444444444444'
 const p = (text: string, marks?: Array<{ type: string; attrs?: Record<string, unknown> }>): object => ({
@@ -130,9 +131,7 @@ describe('links, titles, tags', () => {
     expect(safeLinkHref('https://example.com/a?b=1')).toBe('https://example.com/a?b=1')
     expect(safeLinkHref('mailto:me@example.com')).toBe('mailto:me@example.com')
     for (const bad of ['javascript:alert(1)', 'file:///c:/x', 'data:text/html,x', 'vbscript:x', 'not a url', '', 42]) expect(safeLinkHref(bad)).toBeNull()
-    expect(isOpenableExternalUrl('https://example.com')).toBe(true)
-    expect(isOpenableExternalUrl('mailto:me@example.com')).toBe(false)
-    expect(isOpenableExternalUrl('file:///etc/passwd')).toBe(false)
+    expect(openableUrl('file:///etc/passwd')).toBeNull()
   })
 
   it('cleans titles and tags', () => {
@@ -257,5 +256,34 @@ describe('preferences', () => {
     const merged = mergePreferences(DEFAULT_PREFERENCES, { dockSide: 'top', fontSize: 400, theme: 'neon', shortcut: 'A', alwaysOnTop: 'yes', extra: 1 })
     expect(merged).toEqual({ ...DEFAULT_PREFERENCES, fontSize: 64 })
     expect(mergePreferences(DEFAULT_PREFERENCES, { dockSide: 'left', theme: 'paper', shortcut: 'Alt+N' })).toMatchObject({ dockSide: 'left', theme: 'paper', shortcut: 'Alt+N' })
+  })
+})
+
+describe('a link he clicks', () => {
+  it('opens a web page or a plain e-mail address, as the parsed address', () => {
+    expect(openableUrl('https://example.com')).toBe('https://example.com/')
+    expect(openableUrl('HTTP://Example.com/a b?x=1#y')).toBe('http://example.com/a%20b?x=1#y')
+    expect(openableUrl('mailto:support@example.com')).toBe('mailto:support@example.com')
+    // What the link would write for him is left off.
+    expect(openableUrl('mailto:support@example.com?subject=Hi&body=text&attach=C:/x.txt')).toBe('mailto:support@example.com')
+  })
+
+  it('opens nothing else, nor an address made to look like another', () => {
+    for (const value of ['file:///etc/passwd', 'javascript:alert(1)', 'ms-settings:', 'mailto:', 'mailto:a@example.com,b@example.com', 'mailto:%0d%0acc:b@example.com', 'https://user:pw@example.com/', 'https://broker.example@elsewhere.example/', 'https://example.com/a\nb', 'https://example.com/\u0000', '\thttps://example.com/', '', 'example.com', 12, null, `https://example.com/${'a'.repeat(2048)}`]) {
+      expect(openableUrl(value), JSON.stringify(value)).toBeNull()
+    }
+  })
+})
+
+describe('the number a list starts with', () => {
+  const item = (text: string): RichNode => ({ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] })
+  const list = (start: number, ...lines: string[]): RichNode => ({ type: 'orderedList', attrs: { start }, content: lines.map(item) })
+
+  it('stays with its line in the stored text and in what Q reads, when he typed it; 1., 2., 3. are only a list', () => {
+    const doc: RichDoc = { type: 'doc', content: [list(830, 'swept the low', 'long after'), list(1, 'wait', 'enter')] }
+    expect(extractPlainText(doc)).toBe('830. swept the low\nlong after\nwait\nenter')
+    expect(entriesOf(doc).map((entry) => entry.text)).toEqual(['830. swept the low', 'long after', 'wait', 'enter'])
+    // Where its words end is counted as before: the number is no text of the note.
+    expect(entriesOf(doc)[0]!.end).toBe('swept the low'.length)
   })
 })
