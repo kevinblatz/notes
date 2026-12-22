@@ -12,14 +12,14 @@
  *
  * Kept: the last 7 days there are copies of, and one a week for the 4 weeks before those. His
  * pictures are not copied: they never change, and one deleted for good stays in its folder until no
- * daily copy shows it any more (`neededPictures`, library.ts).
+ * copy that is kept shows it any more (`neededPictures`, library.ts).
  */
-import { mkdirSync, statfsSync, statSync } from 'node:fs'
+import { mkdirSync, readdirSync, statfsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { daysBetween, shiftDay, tradeDay, weekdayOfDay } from '@shared/bias/clock'
 import type { DailyState } from '@shared/upgrade'
 import { checkNotesFile, openToRead } from './notesCheck'
-import { backupDirOf, copyError, holdsBytes, listCopies, listCopiesIn, makeCopy, notesFile, notesFileIn, remove, type StoredCopy } from './upgradeCopy'
+import { backupDirOf, copyError, DAMAGED_PREFIX, finishForgettingKey, holdsBytes, listCopies, listCopiesIn, makeCopy, notesFile, notesFileIn, remove, type StoredCopy } from './upgradeCopy'
 
 export const KEEP_DAYS = 7
 export const KEEP_WEEKS = 4
@@ -109,6 +109,7 @@ function make(options: DailyOptions, running?: { notes: string }): DailyState {
   makeCopy({ profile, kind: 'daily', from: version, to: version, build, now, limitBytes: DAILY_LIMIT_BYTES, previous, running, check: checkNotesFile })
   try {
     prune(profile)
+    finishForgettingKey(profile)
   } catch {
     // Older copies stay until the next one.
   }
@@ -147,11 +148,15 @@ export async function dailyCopyRunning(options: DailyOptions, writeOut: (file: s
   }
 }
 
-/** The ids of every picture the notes and trades of a daily copy in this backups folder know: their files stay while it is kept. */
-export function neededPictures(backups: string): Set<string> {
+/**
+ * Whether a copy in this backups folder still shows a picture (by its id): its file stays while the
+ * copy is kept. And every picture stays while a damaged notes file is there (recover.ts): a note
+ * that could not be read may be the one that shows it.
+ */
+export function neededPictures(backups: string): (id: string) => boolean {
+  if (setAside(backups)) return () => true
   const needed = new Set<string>()
   for (const copy of listCopiesIn(backups)) {
-    if (copy.manifest.kind !== 'daily') continue
     try {
       const db = openToRead(notesFileIn(copy))
       try {
@@ -163,5 +168,13 @@ export function neededPictures(backups: string): Set<string> {
       // A copy nothing can read shows no picture either.
     }
   }
-  return needed
+  return (id) => needed.has(id)
+}
+
+const setAside = (backups: string): boolean => {
+  try {
+    return readdirSync(backups).some((name) => name.startsWith(DAMAGED_PREFIX))
+  } catch {
+    return false
+  }
 }

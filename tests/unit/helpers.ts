@@ -108,3 +108,14 @@ export function richDoc(imageA: string, imageB: string): RichDoc {
     ]
   }
 }
+
+/** The app started once a day for `days` days, the first a day after `from`: what each start's housekeeping removed, in all, and what still waits. */
+export function startDaily(lib: { collectGarbage(now: number): { removed: number; waiting: number } }, from: number, days: number): { removed: number; waiting: number } {
+  let last = { removed: 0, waiting: 0 }
+  let removed = 0
+  for (let day = 1; day <= days; day++) {
+    last = lib.collectGarbage(from + day * 86_400_000)
+    removed += last.removed
+  }
+  return { removed, waiting: last.waiting }
+}

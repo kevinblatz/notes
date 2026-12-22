@@ -17,7 +17,7 @@ import type { CopyCounts, NotesDamage } from '@shared/upgrade'
 import { timestampForFile } from './backup'
 import { NotesDb } from './db'
 import { checkNotesFile, openToRead, schemaInHeader } from './notesCheck'
-import { backupDirOf, checkCopy, copyHashed, holdsBytes, listCopies, notesFile, notesFileIn, remove, renameRetrying, withFoldedNotes, type StoredCopy } from './upgradeCopy'
+import { backupDirOf, checkCopy, copyHashed, DAMAGED_PREFIX, holdsBytes, listCopies, notesFile, notesFileIn, remove, renameRetrying, withFoldedNotes, type StoredCopy } from './upgradeCopy'
 
 export interface Recovery {
   damage: NotesDamage
@@ -229,7 +229,7 @@ export function finishRecovery(profile: string, now: number): string | null {
   const there = ['', ...SIDECARS].map((suffix) => live + suffix).filter(holdsBytes)
   let aside: string | null = null
   if (there.length > 0) {
-    const wanted = `damaged-${timestampForFile(now)}`
+    const wanted = `${DAMAGED_PREFIX}${timestampForFile(now)}`
     for (let n = 1; aside === null; n++) {
       const name = n === 1 ? wanted : `${wanted}-${n}`
       try {

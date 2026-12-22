@@ -6,7 +6,7 @@ import { flattenOrder } from '@shared/layout'
 import { NotesDb, SCHEMA_VERSION, SchemaTooNewError } from '../../src/main/store/db'
 import { Library } from '../../src/main/store/library'
 import { sniffImage } from '../../src/main/store/attachments'
-import { cleanupTempDirs, makePng, richDoc, tempDir, text } from './helpers'
+import { cleanupTempDirs, makePng, richDoc, tempDir, text, startDaily } from './helpers'
 
 afterEach(cleanupTempDirs)
 
@@ -192,7 +192,7 @@ describe('NotesDb', () => {
     const orphan = lib.importImage({ bytes: makePng(2, 2, [1, 2, 3]), name: null, width: 2, height: 2, preview: null })
     const day = 24 * 60 * 60 * 1000
     expect(lib.collectGarbage(1_000_000)).toEqual({ removed: 0, waiting: 1 })
-    expect(lib.collectGarbage(1_000_000 + 13 * day)).toEqual({ removed: 0, waiting: 1 })
+    expect(startDaily(lib, 1_000_000, 13)).toEqual({ removed: 0, waiting: 1 })
     expect(lib.getAttachment(orphan.id)).not.toBeNull()
     // Pasted into a note in the meantime: no longer an orphan, and the clock is forgotten.
     lib.createNote({ id: id(3), title: null, content: { type: 'doc', content: [{ type: 'noteImage', attrs: { attachmentId: orphan.id } }] }, tags: [], placement: atEnd })
@@ -202,7 +202,7 @@ describe('NotesDb', () => {
     lib.db.purgeNotes([id(3)])
     const again = lib.importImage({ bytes: makePng(2, 2, [4, 5, 6]), name: null, width: 2, height: 2, preview: null })
     expect(lib.collectGarbage(2_000_000_000)).toEqual({ removed: 0, waiting: 1 })
-    expect(lib.collectGarbage(2_000_000_000 + 15 * day)).toEqual({ removed: 1, waiting: 0 })
+    expect(startDaily(lib, 2_000_000_000, 15)).toEqual({ removed: 1, waiting: 0 })
     expect(lib.getAttachment(again.id)).toBeNull()
     expect(lib.getAttachment(a.id)).not.toBeNull()
     lib.close()

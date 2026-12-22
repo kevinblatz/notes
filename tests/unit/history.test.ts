@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { HISTORY_FILE, MAX_VERSIONS, SITTING_MS } from '../../src/main/store/history'
 import { Library, ORPHAN_GRACE_MS } from '../../src/main/store/library'
 import type { RichDoc } from '../../src/shared/types'
-import { cleanupTempDirs, makePng, tempDir, text } from './helpers'
+import { cleanupTempDirs, makePng, tempDir, text, startDaily } from './helpers'
 
 afterEach(cleanupTempDirs)
 
@@ -142,8 +142,7 @@ describe('the pictures and the end of it', () => {
     const picture = lib.importImage({ bytes: makePng(4, 4, [10, 20, 30]), name: 'a.png', width: 4, height: 4, preview: null })
     type({ type: 'doc', content: [...text(PLAN).content!, { type: 'noteImage', attrs: { attachmentId: picture.id } }] })
     type(PLAN)
-    lib.collectGarbage(clock.at)
-    lib.collectGarbage(clock.at + 2 * ORPHAN_GRACE_MS)
+    startDaily(lib, clock.at, 30)
     expect(lib.getAttachment(picture.id)).not.toBeNull()
     lib.trashNote(ID)
     lib.purge([ID])

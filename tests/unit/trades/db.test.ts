@@ -8,7 +8,7 @@ import type { Account, EntryData, JournalConfig, Leg, Shot } from '@shared/trade
 import type { RichDoc } from '@shared/types'
 import { NotesDb, SCHEMA_VERSION } from '../../../src/main/store/db'
 import { entryTrashLabel, Library, ORPHAN_GRACE_MS } from '../../../src/main/store/library'
-import { cleanupTempDirs, makePng, tempDir, text } from '../helpers'
+import { cleanupTempDirs, makePng, tempDir, text, startDaily } from '../helpers'
 
 afterEach(cleanupTempDirs)
 
@@ -469,7 +469,7 @@ describe('pictures shared between notes and entries', () => {
     const later = NOW + 10 * ORPHAN_GRACE_MS
     expect(lib.db.unreferencedAttachments()).toEqual([])
     expect(lib.collectGarbage(later)).toEqual({ removed: 0, waiting: 0 })
-    expect(lib.collectGarbage(later + ORPHAN_GRACE_MS)).toEqual({ removed: 0, waiting: 0 })
+    expect(startDaily(lib, later, 15)).toEqual({ removed: 0, waiting: 0 })
     expect(existsSync(fileOf(lib, kept.id)!)).toBe(true)
     expect(existsSync(fileOf(lib, trashed.id)!)).toBe(true)
 
@@ -479,7 +479,7 @@ describe('pictures shared between notes and entries', () => {
     expect(lib.saveEntry({ id: entryId(1), expectedRevision: 1, data: entry({ rawText: 'picture removed' }) }).status).toBe('ok')
     expect(lib.db.unreferencedAttachments().map((row) => row.id)).toEqual([kept.id])
     expect(lib.collectGarbage(later)).toEqual({ removed: 0, waiting: 1 })
-    expect(lib.collectGarbage(later + ORPHAN_GRACE_MS)).toEqual({ removed: 1, waiting: 0 })
+    expect(startDaily(lib, later, 15)).toEqual({ removed: 1, waiting: 0 })
     expect(existsSync(path)).toBe(false)
     expect(existsSync(fileOf(lib, trashed.id)!)).toBe(true)
     lib.close()

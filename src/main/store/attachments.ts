@@ -126,6 +126,21 @@ export class AttachmentStore {
     if (row.previewName) rmSync(this.pathOf(row.previewName), { force: true })
   }
 
+  /** Every picture file in the folder. Anything not named as this app names them is not ours. */
+  fileNames(): string[] {
+    return readdirSync(this.dir).filter((name) => /^[A-Za-z0-9_-]{8,64}(\.preview)?\.(png|jpg|webp|gif)$/.test(name))
+  }
+
+  /** False when it could not go now. */
+  removeFile(fileName: string): boolean {
+    try {
+      rmSync(this.pathOf(fileName), { force: true })
+      return true
+    } catch {
+      return false
+    }
+  }
+
   /** Delete leftovers of writes that were interrupted (crash or power loss mid-copy). */
   sweepTempFiles(): number {
     let removed = 0

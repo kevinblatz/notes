@@ -9,7 +9,7 @@ import { Library } from '../../src/main/store/library'
 import { checkNotesFile } from '../../src/main/store/notesCheck'
 import { finishRecovery, newestGoodCopy, prepareRecovery } from '../../src/main/store/recover'
 import { listCopies, notesDamage, prepareProfile } from '../../src/main/store/upgradeCopy'
-import { cleanupTempDirs, tempDir, text } from './helpers'
+import { cleanupTempDirs, makePng, startDaily, tempDir, text } from './helpers'
 import { NOTE_PLAN, runThisVersion, seedProfile } from './upgrade-seed'
 
 afterEach(cleanupTempDirs)
@@ -137,6 +137,11 @@ describe('a notes file that is not as it should be', () => {
     expect(library.db.getNote('note-made-up-17')!.plainText).toContain('Words 17')
     expect(library.layoutState().layout.rows[0]!.notes).toEqual(['note-after-copy-01'])
     expect(library.db.listAttachments().filter((row) => library.db.isAttachmentReferenced(row.id))).toHaveLength(1)
+    // While the damaged file is there no picture goes: a note it still holds may show it.
+    const picture = library.importImage({ bytes: makePng(3, 3, [9, 9, 9]), name: null, width: 3, height: 3, preview: null })
+    library.db.deleteAttachment(picture.id)
+    startDaily(library, EIGHT, 30)
+    expect(library.attachments.fileNames().filter((name) => name.startsWith(picture.id))).toHaveLength(1)
     library.close()
   })
 

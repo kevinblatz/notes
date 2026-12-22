@@ -31,6 +31,7 @@ import type {
 } from '@shared/types'
 import type { SavedWindowState } from '@shared/windowBounds'
 import { AttachmentStore, type StoreImageInput } from './attachments'
+import { neededPictures } from './dailyCopy'
 import { NotesDb, toAttachmentMeta, type AttachmentRow, type DbOptions } from './db'
 import { HISTORY_FILE, NoteHistory } from './history'
 
@@ -41,8 +42,16 @@ export const MAX_DRAFT = 16 * 1024 * 1024
 /** Each draft has a row of its own in the settings; an older version of the app leaves such rows alone. */
 const DRAFT_ROW = 'draft.'
 
+const DAY_MS = 24 * 60 * 60 * 1000
 /** How long an image may stay unused by any note or journal entry before startup housekeeping deletes it. */
-export const ORPHAN_GRACE_MS = 14 * 24 * 60 * 60 * 1000
+export const ORPHAN_GRACE_MS = 14 * DAY_MS
+/**
+ * The most the time between two starts counts towards it. A start with a wrong clock (months ahead)
+ * is then a few days like any other gap, and never the end of a picture he cut to paste later.
+ */
+export const LONGEST_GAP_MS = 3 * DAY_MS
+/** `{ at, waited: { [picture]: ms } }`: the last start, and how long each unused picture has waited by that count. */
+const UNUSED_SETTING = 'unusedPictures'
 
 export interface StoredSession {
   openNoteId: string | null
@@ -198,8 +207,25 @@ export class Library {
       this.history.forget([...gone])
       return dropped
     })
-    for (const orphan of orphans) this.attachments.remove(orphan)
+    this.removeFiles(orphans)
     return this.layoutState()
+  }
+
+  /**
+   * The files of pictures whose records are gone. One that a kept copy still shows stays until no
+   * copy does, and one another program holds is tried again: both by the housekeeping at a start.
+   */
+  private removeFiles(rows: readonly AttachmentRow[]): void {
+    if (rows.length === 0) return
+    const needed = neededPictures(this.backupDir)
+    for (const row of rows) {
+      if (needed(row.id)) continue
+      try {
+        this.attachments.remove(row)
+      } catch {
+        // His notes are gone as he asked; the file goes at a later start.
+      }
+    }
   }
 
   // ---- the trade journal
@@ -303,34 +329,54 @@ export class Library {
   }
 
   /**
-   * Startup housekeeping: remove half-written temp files, and images that no note and no
-   * journal entry has referred to for a while. An image is not removed the first time it is seen unused: it
-   * may have been cut to the clipboard to be pasted into another note, possibly after a
-   * restart. It is removed only once it has stayed unused for the whole grace period. One that an
-   * earlier version of a note shows is in use.
+   * Startup housekeeping: remove half-written temp files, pictures that no note and no journal
+   * entry has referred to for a while, and picture files that have no record at all (their delete
+   * was cut short, or a copy still showed them). A picture is not removed the first time it is seen
+   * unused: it may have been cut to the clipboard to be pasted into another note, possibly after a
+   * restart. It is removed only once it has stayed unused for the whole grace period, counted from
+   * start to start (LONGEST_GAP_MS), and once no kept copy shows it. One that an earlier version of
+   * a note shows is in use.
    */
   collectGarbage(now: number = Date.now(), graceMs: number = ORPHAN_GRACE_MS): { removed: number; waiting: number } {
     this.attachments.sweepTempFiles()
-    const stored = this.db.getSetting<Record<string, unknown>>('orphanedAttachments')
-    const since: Record<string, unknown> = stored && typeof stored === 'object' ? stored : {}
-    const stillWaiting: Record<string, number> = {}
-    let removed = 0
-    this.history.forgetStrangers(new Set(this.db.listAll().map((note) => note.id)), now - graceMs)
-    const earlier = this.history.pictures()
-    for (const orphan of this.db.unreferencedAttachments()) {
-      if (earlier.has(orphan.id)) continue
-      const first = since[orphan.id]
-      const firstSeen = typeof first === 'number' && Number.isFinite(first) ? first : now
-      if (now - firstSeen >= graceMs) {
-        this.db.deleteAttachment(orphan.id)
-        this.attachments.remove(orphan)
-        removed++
-      } else {
-        stillWaiting[orphan.id] = firstSeen
-      }
+    const stored = this.db.getSetting<{ at?: unknown; waited?: unknown }>(UNUSED_SETTING)
+    const before = (isRecord(stored?.waited) ? stored.waited : {}) as Record<string, unknown>
+    const gap = typeof stored?.at === 'number' ? now - stored.at : 0
+    const passed = Math.min(Math.max(gap, 0), LONGEST_GAP_MS)
+    // A clock that went back, or forward by more than any pause of his: nothing is thrown away by it.
+    if (gap >= 0 && gap <= 60 * DAY_MS) this.history.forgetStrangers(new Set(this.db.listAll().map((note) => note.id)), now - graceMs)
+
+    const waited: Record<string, number> = {}
+    const due = (key: string): boolean => {
+      const so = before[key]
+      waited[key] = typeof so === 'number' && so >= 0 ? so + passed : 0
+      return waited[key] >= graceMs
     }
-    this.db.setSetting('orphanedAttachments', stillWaiting)
-    return { removed, waiting: Object.keys(stillWaiting).length }
+    const earlier = this.history.pictures()
+    const orphans = this.db.unreferencedAttachments().filter((row) => !earlier.has(row.id))
+    const orphansDue = orphans.filter((row) => due(row.id))
+    const known = new Set(this.db.listAttachments().flatMap((row) => [row.fileName, row.previewName]))
+    const straysDue = this.attachments.fileNames().filter((name) => !known.has(name) && due(name))
+    let removed = 0
+    if (orphansDue.length + straysDue.length > 0) {
+      const needed = neededPictures(this.backupDir)
+      for (const row of orphansDue) {
+        if (needed(row.id)) continue
+        this.db.deleteAttachment(row.id)
+        delete waited[row.id]
+        removed++
+        try {
+          this.attachments.remove(row)
+        } catch {
+          // Without a record now: it goes as a stray.
+        }
+      }
+      for (const name of straysDue) if (!needed(pictureOf(name)) && this.attachments.removeFile(name)) delete waited[name]
+    }
+    this.db.setSetting(UNUSED_SETTING, { at: now, waited })
+    // How 0.9.0 counted it: left behind, a start of 0.9.0 would go by an old date.
+    this.db.deleteSetting('orphanedAttachments')
+    return { removed, waiting: orphans.filter((row) => row.id in waited).length }
   }
 
   // ---- settings
@@ -387,6 +433,11 @@ export class Library {
     this.db.setSetting('dailyBanner', { closedDay: day })
   }
 }
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** Whose file it is: they are named by the picture's id ("<id>.png", "<id>.preview.webp"). */
+const pictureOf = (fileName: string): string => fileName.split('.')[0]!
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
