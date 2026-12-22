@@ -833,6 +833,22 @@ test('candle timer: the chip counts down to the close, and the main process anno
   expect(await windowCount(app)).toBe(1)
 })
 
+test('candle timer: while the futures are closed there is no candle to count and none to announce', async () => {
+  const { app, page } = await start()
+  const closes = async (): Promise<number> => (await app.evaluate(() => (globalThis as unknown as { __tnTest: Handle }).__tnTest.candles.state())).closes
+  // A Saturday morning, three seconds before the clock says a five minute candle would end.
+  await pressAt(app, 'candleTimer', Date.UTC(2026, 10, 28, 15, 4, 57))
+  await expect(page.getByTestId('candle-time')).toHaveText('closed')
+  await expect(page.getByTestId('candle-chip')).toHaveAttribute('title', /^The market is closed/)
+  await expect(page.getByTestId('candle-chip')).toHaveAttribute('data-urgent', 'false')
+  await new Promise((resolve) => setTimeout(resolve, 4500))
+  expect(await closes()).toBe(0)
+  // Sunday, 5 PM Chicago: it opens, and the timer counts at once. Nothing closed at five.
+  await app.evaluate((_electron, ms) => (globalThis as unknown as { __tnTest: Handle }).__tnTest.setNow(ms), Date.UTC(2026, 10, 29, 22, 59, 57))
+  await expect(page.getByTestId('candle-time')).toHaveText(/^4:5\d$/)
+  expect(await closes()).toBe(0)
+})
+
 test('see-through hotkey: solid and the see-through value last chosen, without taking the keyboard', async () => {
   const { app, page } = await start()
   await focusOtherApp(app)

@@ -314,6 +314,10 @@
   font-weight: 600;
   text-align: right;
 }
+.candle-chip.is-closed .candle-time {
+  color: var(--ink-soft);
+  font-weight: 500;
+}
 /* The last ten seconds of a candle. */
 .candle-chip.is-urgent {
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);

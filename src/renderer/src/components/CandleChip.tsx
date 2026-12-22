@@ -1,10 +1,12 @@
 /**
  * The candle timer in the title bar: "5m 2:13" to the next candle close. The main process
  * keeps the time of the closes (and says when one happens, for the chime); this chip only
- * redraws its countdown, once a second, while it is on and the window can be seen.
+ * redraws its countdown, once a second, while it is on and the window can be seen. While the
+ * futures are closed there is no candle to count, and it says so.
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { formatAccelerator } from '@shared/accelerator'
+import { marketOpen } from '@shared/bias/dates'
 import { CANDLE_MINUTES, CANDLE_URGENT_MS, candleLabel, formatCountdown, nextCandleClose, type CandleMinutes } from '@shared/candles'
 import { updatePreferences } from '../state/actions'
 import { appNow, useStore } from '../state/store'
@@ -42,8 +44,9 @@ function CandleCountdown() {
     const tick = (): void => {
       const t = appNow()
       setNow(t)
-      const remaining = nextCandleClose(t, minutes) - t
-      timer = window.setTimeout(tick, (remaining % 1000 || 1000) + 4)
+      // Closed: it opens on a full minute.
+      const remaining = nextCandleClose(t, marketOpen(t) ? minutes : 1) - t
+      timer = window.setTimeout(tick, (marketOpen(t) ? remaining % 1000 || 1000 : remaining) + 4)
     }
     tick()
     return () => window.clearTimeout(timer)
@@ -56,8 +59,9 @@ function CandleCountdown() {
   }, [closes])
 
   const remaining = nextCandleClose(now, minutes) - now
+  const closed = !marketOpen(now)
   const countdown = formatCountdown(remaining)
-  const urgent = remaining <= CANDLE_URGENT_MS
+  const urgent = !closed && remaining <= CANDLE_URGENT_MS
   const keys = hotkey.enabled && hotkey.registered ? ` (${formatAccelerator(hotkey.accelerator)} hides it)` : ''
 
   const entries: MenuEntry[] = [
@@ -77,11 +81,11 @@ function CandleCountdown() {
       <button
         ref={button}
         type="button"
-        className={`candle-chip${urgent ? ' is-urgent' : ''}${pulsing ? ' is-pulsing' : ''}`}
+        className={`candle-chip${urgent ? ' is-urgent' : ''}${closed ? ' is-closed' : ''}${pulsing ? ' is-pulsing' : ''}`}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`Candle timer: ${MINUTE_NAMES[minutes]}, ${countdown} to the close`}
-        title={`Next ${candleLabel(minutes)} candle closes in ${countdown}${keys}`}
+        aria-label={`Candle timer: ${MINUTE_NAMES[minutes]}, ${closed ? 'the market is closed' : `${countdown} to the close`}`}
+        title={`${closed ? 'The market is closed' : `Next ${candleLabel(minutes)} candle closes in ${countdown}`}${keys}`}
         onClick={() => setOpen(!open)}
         onAnimationEnd={() => setPulsing(false)}
         data-testid="candle-chip"
@@ -89,7 +93,7 @@ function CandleCountdown() {
         data-closes={closes}
       >
         <span className="candle-frame" data-testid="candle-frame">{candleLabel(minutes)}</span>
-        <span className="candle-time" data-testid="candle-time">{countdown}</span>
+        <span className="candle-time" data-testid="candle-time">{closed ? 'closed' : countdown}</span>
       </button>
       <Popover anchor={button.current} open={open} onClose={() => setOpen(false)} align="end" role="menu" label="Candle timer" className="candle-popover">
         <MenuList entries={entries} onDone={() => setOpen(false)} />

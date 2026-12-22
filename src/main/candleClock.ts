@@ -1,8 +1,10 @@
 /**
  * The candle timer's clock. The window's own timers are throttled while it is hidden or
  * minimised, so the closes are scheduled here: one timer, to the next close, and only while
- * the user has the timer switched on. At each close the window is told, so it can chime.
+ * the user has the timer switched on. At each close the window is told, so it can chime. While
+ * the futures are closed (the weekend, 4 to 5 PM Chicago, holidays) no candle closes either.
  */
+import { marketOpen } from '@shared/bias/dates'
 import { nextCandleClose, type CandleMinutes } from '@shared/candles'
 
 /** A close noticed this much later than it happened (the computer slept) is not announced. */
@@ -57,7 +59,8 @@ export class CandleClock {
       this.timer = setTimeout(() => this.fire(at), at - now)
       return
     }
-    if (now - at <= LATE_LIMIT_MS) {
+    // Up to its last moment: the candle that ends as the market stops still closes.
+    if (now - at <= LATE_LIMIT_MS && marketOpen(at - 1)) {
       this.closes++
       this.lastCloseAt = at
       this.onClose(at, this.minutes)
