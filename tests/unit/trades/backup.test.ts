@@ -524,7 +524,7 @@ describe('a backup that cannot be trusted', () => {
       'data.json': JSON.stringify({ notes: [{ id: noteId(1), title: null, content: text('still here'), tags: [], createdAt: 1, updatedAt: 2 }], layout: { rows: [] }, journal: { entries: 'all of them' } })
     })
     const reader = await BackupReader.open(file)
-    expect(reader.warnings).toEqual(['The trade journal in the backup could not be read. Your journal here is kept as it is, with Merge or Replace.'])
+    expect(reader.warnings).toEqual(['The trade journal in the backup could not be read. Your journal here is kept as it is, whichever you choose.'])
     expect(reader.journal).toEqual({ entries: [], config: null, unreadable: true })
     const target = new Library(tempDir())
     await importBackup(target, reader, 'merge', APP)
@@ -541,7 +541,7 @@ describe('a backup that cannot be trusted', () => {
     const warnings = summarize(target, reader).warnings
     reader.close()
     // The file was made with the journal; it is damaged, not old. One line, and it says what Replace does.
-    expect(warnings).toEqual(['The trade journal in the backup could not be read. Your journal here is kept as it is, with Merge or Replace.'])
+    expect(warnings).toEqual(['The trade journal in the backup could not be read. Your journal here is kept as it is, whichever you choose.'])
     target.close()
   })
 

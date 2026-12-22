@@ -342,7 +342,7 @@ export interface BackupJournal {
   unreadable: boolean
 }
 
-const UNREADABLE_JOURNAL = 'The trade journal in the backup could not be read. Your journal here is kept as it is, with Merge or Replace.'
+const UNREADABLE_JOURNAL = 'The trade journal in the backup could not be read. Your journal here is kept as it is, whichever you choose.'
 
 /**
  * Read the journal part of data.json. Each entry is checked on its own: one that is not an
@@ -979,8 +979,8 @@ export function summarize(library: Library, reader: BackupReader, appVersion?: s
   if (!reader.journal.unreadable && reader.journal.config === null && reader.journal.entries.length === 0 && library.db.countEntries() > 0) {
     warnings.push(
       reader.manifest.formatVersion < 2
-        ? 'This backup was made before the trade journal existed, so it holds no journal entries. Replace would leave the journal empty; Merge keeps the entries you have.'
-        : 'Replace would leave the journal empty; Merge keeps the entries you have.'
+        ? 'This backup was made before the trade journal existed, so it holds no journal entries. Replace would leave the journal empty; Add to my notes keeps the entries you have.'
+        : 'Replace would leave the journal empty; Add to my notes keeps the entries you have.'
     )
   }
   const loggedEntries = reader.journal.entries.filter(isLoggedEntry)
