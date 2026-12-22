@@ -61,5 +61,8 @@
   },
   "dependencies": {
     "koffi": "3.3.8"
+  },
+  "overrides": {
+    "prosemirror-view": "1.42.9"
   }
 }

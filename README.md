@@ -1187,6 +1187,10 @@ or move one you would have kept (one Ctrl + Z undoes it all).
 npm ci
 ```
 
+One package is held back on purpose, `prosemirror-view` at 1.42.9 (`overrides` in `package.json`):
+from 1.43.0 on, text dragged to the empty last line of a note is not dropped there. Raise it only
+when `tests/e2e/entryTimes.spec.ts` passes with the newer one.
+
 For local microphone testing on Windows x64, run `npm run prebuild` once before
 `npm run dev`. Windows production builds run this step automatically. See the
 [Q development notes](docs/Q.md#development) for prerequisites and setup checks.

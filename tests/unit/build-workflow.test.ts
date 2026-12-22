@@ -1,7 +1,7 @@
 /**
  * What he downloads is what was tried: the workflow (.github/workflows/build.yml) offers nothing
  * before every check has passed, may do no more than it needs to, and runs no code that could be
- * changed under its name.
+ * changed under its name. Nor could a package the app is built from (package-lock.json).
  */
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -75,5 +75,21 @@ describe('the build on GitHub', () => {
     expect(used.length).toBeGreaterThan(8)
     const byTag = used.filter((action) => !/^actions\/[a-z-]+@[0-9a-f]{40}$/.test(action))
     expect([...new Set(byTag)]).toEqual(['actions/download-artifact@v4'])
+  })
+})
+
+describe('what the app is built from', () => {
+  const { packages } = JSON.parse(readFileSync('package-lock.json', 'utf8')) as { packages: Record<string, { version: string; resolved?: string; integrity?: string }> }
+  const held = Object.entries(packages).filter(([path]) => path !== '')
+
+  it('is held to one exact file for each package, by its hash', () => {
+    expect(held.length).toBeGreaterThan(400)
+    expect(held.filter(([, entry]) => !/^sha512-[A-Za-z0-9+/]{86}==$/.test(entry.integrity ?? '')).map(([path]) => path)).toEqual([])
+    expect(held.filter(([, entry]) => !entry.resolved?.startsWith('https://registry.npmjs.org/')).map(([path]) => path)).toEqual([])
+  })
+
+  it('keeps the one prosemirror-view that drops dragged text on the empty last line of a note', () => {
+    // From 1.43.0 on it does not (entryTimes.spec.ts shows it). Two of them would each hold half of the editor.
+    expect(held.filter(([path]) => path.endsWith('node_modules/prosemirror-view')).map(([, entry]) => entry.version)).toEqual(['1.42.9'])
   })
 })
