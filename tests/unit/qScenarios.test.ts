@@ -48,6 +48,7 @@ function journal(rows: Observation[], patch: Partial<Journal> = {}): Journal {
     scope: 'All',
     lists: new Map(),
     indicators: new Set(),
+    ahead: Infinity,
     ...patch
   }
 }

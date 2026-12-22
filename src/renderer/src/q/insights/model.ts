@@ -77,6 +77,8 @@ export interface Journal {
   scope: string
   lists: Map<string, string>
   indicators: Set<string>
+  /** When the first trade written ahead of its time counts: until then, and within the same trading day, the same entries read the same. */
+  ahead: number
 }
 const clean = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 80)
 const normalize = (s: string) =>
@@ -137,6 +139,7 @@ export function indexJournal(
 ): Journal {
   const rows: Observation[] = []
   const runs = new Set<string>()
+  let ahead = Infinity
   const setups = fromList(config.setups),
     conf = fromList(config.confluences),
     states = fromList(config.states),
@@ -168,7 +171,11 @@ export function indexJournal(
       continue
     }
     if (!hasTradeFacts(d)) continue
-    if ((start !== null && start > now) || (end !== null && end > now)) continue
+    const later = Math.max(start !== null && start > now ? start : 0, end !== null && end > now ? end : 0)
+    if (later > 0) {
+      ahead = Math.min(ahead, later)
+      continue
+    }
     if (saidOnly) {
       runs.add(day)
       continue
@@ -257,7 +264,8 @@ export function indexJournal(
     trackRules,
     scope: 'All accounts, including sim',
     lists: vocabulary(config),
-    indicators: new Set(conf.values())
+    indicators: new Set(conf.values()),
+    ahead
   }
 }
 
@@ -270,6 +278,13 @@ export const moneyOf = (rows: readonly Observation[], basis: Basis): Book | unde
   basis === 'r' ? undefined : (rows.find((row) => !row.away) ?? rows[0])?.of
 /** The trades whose dollars can be added. */
 const addable = (rows: readonly Observation[], of: Book | undefined) => rows.filter((row) => of === undefined || row.of === of)
+
+/**
+ * Whether the clock alone changes what a journal says: the trading day turned (or the clock was
+ * put back), or a trade written ahead of its time has come. `at`: the moment it was gone through.
+ */
+export const clockChanged = (journal: Pick<Journal, 'today' | 'zone' | 'ahead'>, at: number, now: number): boolean =>
+  now < at || now >= journal.ahead || tradingDayAt(now, journal.zone) !== journal.today
 
 export type Totals = ReturnType<typeof totals>
 /** Counts and outcomes over all of them; the sum over those with a result in `of`'s dollars. Compared groups are given one `of`. */

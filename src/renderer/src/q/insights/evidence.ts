@@ -7,7 +7,7 @@ import { ensureJournalLoaded } from '../../trades/actions'
 import { allEntries, useAllEntries, useConfig, useShowingBook, useToday } from '../../trades/select'
 import { getTrades, useTrades } from '../../trades/store'
 import { calendarsNamed, withoutCalendar } from '../namedCalendar'
-import { indexJournal, reportEvidence, type Journal } from './model'
+import { clockChanged, indexJournal, reportEvidence, type Journal } from './model'
 import { tradingDayAt } from '@shared/trades/time'
 
 /** One calendar by itself (Eval | Funded): what Q reads of it, and its name before the answer ('' when no other has a trade). */
@@ -39,17 +39,27 @@ export function useJournal(book?: Book) {
   const error = useTrades((s) => s.loadError)
   const all = useAllEntries()
   const config = useConfig()
+  const showing = useShowingBook()
   const today = useToday()
-  const [tick, setTick] = useState(0)
+  const [turned, turn] = useState(0)
   useEffect(() => {
     if (!loaded && !error) void ensureJournalLoaded()
   }, [loaded, error])
+  // Of the settings only what the journal is read with, the calendar showing included: another view, month or filter in Trades changes nothing here.
+  const { setups, confluences, states, mistakes, profile } = config
+  const { unit } = config.ui.lens
+  const read = useMemo(
+    () => ({ journal: book ? alone(all, config, book).journal : indexed(all, config), at: appNow() }),
+    [all, book, showing, setups, confluences, states, mistakes, profile, unit, today, turned]
+  )
+  // Each minute only the clock is looked at. Every trade is gone through again when that changed something.
   useEffect(() => {
-    const id = window.setInterval(() => setTick((x) => x + 1), 60_000)
+    const id = window.setInterval(() => {
+      if (clockChanged(read.journal, read.at, appNow())) turn((n) => n + 1)
+    }, 60_000)
     return () => window.clearInterval(id)
-  }, [])
-  const journal = useMemo(() => (book ? alone(all, config, book).journal : indexed(all, config)), [all, book, config, today, tick])
-  return { journal, loaded, error }
+  }, [read])
+  return { journal: read.journal, loaded, error }
 }
 /**
  * The journal's answer to a question. One that names a calendar is answered from that one, under its
