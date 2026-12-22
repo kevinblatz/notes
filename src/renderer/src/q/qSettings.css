@@ -49,6 +49,9 @@
   gap: 13px;
   padding: clamp(13px, 3.5cqw, 22px);
 }
+.q-settings .qs-card > .qs-btn {
+  align-self: flex-start;
+}
 .q-settings .qs-card > p,
 .q-settings .qs-fact p,
 .q-settings .qs-toggle small {
