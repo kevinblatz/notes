@@ -5,7 +5,8 @@
  * CONTRACT for the views (stage B):
  *
  *   ensureJournalLoaded()            fetch the journal once; false when it could not be (retry by calling again).
- *   createEntry(data)                a new entry, shown at once; returns it. `whenSaved(id)` tells when it is stored.
+ *   createEntry(data, { book })      a new entry, shown at once; returns it. `whenSaved(id)` tells when it is stored.
+ *                                    It is in the calendar showing (Eval | Funded) unless `book` names one.
  *   updateEntry(id, recipe, opts)    THE way to change an entry (the draft included): `recipe` gets the current
  *                                    EntryData and returns the next (return the same object for "no change").
  *                                    Shown at once, written in order, rolled back with a toast when the write
@@ -22,15 +23,19 @@
  *   updateDay(day, recipe, opts)     THE way to change a trading day's own record (his words about the day, its
  *                                    pictures, its notes). The record is made on first use and saved like any
  *                                    entry; every door above (updateEntry by its id, applyBatch, undo, Trash,
- *                                    the saving and failed marks) works for it too.
+ *                                    the saving and failed marks) works for it too. `opts.book`: whose page (the
+ *                                    calendar showing unless named; each calendar has its own page of a date).
  *   addDayShots(day, metas, role)    pictures onto a day: 'morning' (before the open) or 'chart' (the day's chart).
  *   addDayPictures(day, files, role) the same from files (pasted, dropped, chosen).
+ *   flipBook(to?) / toggleBook()     Eval | Funded: the calendar the whole tab shows (DAY.md 5.1). Remembered.
+ *   moveEntry(id)                    a trade or run into the other calendar, one undo step.
  *   toggleStar(id) / setLabel(id, text)   a trade's star and its name, one undo step each.
  *   switchClock(zone)                the journal's clock becomes `zone`: windows moved, imported times read again,
  *                                    one Undo. dismissClockQuestion() answers "keep it" (select.ts clockQuestion).
- *   applyBatch({ create, update, days }, label)   several entries made and changed as ONE undo step (an
+ *   applyBatch({ create, update, days, book }, label)   several entries made and changed as ONE undo step (an
  *                                    import, a day's write-up placed on its trades and on the day's record).
- *                                    Resolves the new entries' ids.
+ *                                    Resolves the new entries' ids. What it makes goes to `book` (the calendar
+ *                                    showing when it starts, unless named); what it changes keeps its own.
  *   saveConfig(recipe)               change the JournalConfig (lists, accounts, rules, profile, saved views).
  *   setUi(patch) and the setters under "the lens and the arrangement": remembered, written after a pause.
  *   openEntry / openDay / openStudy / openCompare / openWalk / backPage / closePages / showInLog(filters)
@@ -39,12 +44,13 @@
  *   registerPictureSink(sink)        a view that takes pasted, dropped and snapshot pictures itself while it
  *                                    shows (the day's chart): the newest sink is asked first.
  *   attachSnapshot(meta)             the app's own chart snapshot, when the hotkey's box or an entry page is open.
- *   exportCsv(ids)                   the entries given, in that order, through the save dialog.
+ *   exportCsv(ids, { both })         the entries given, in that order, through the save dialog.
  *   caretToBox()                     Ctrl+N in Trades: today's page, which is where a day is written (DAY.md 2.5).
  *   focusBox()                       always false: the list holds no box any more, so the global hotkey opens its own.
  *   inlineBoxDone()                  gives the keyboard back to the chart when a box inside the window was
  *                                    reached by the global hotkey.
  */
+import { BOOK_NAME, bookOf, daySlot, otherBook, slotOfRecord, withBook } from '@shared/trades/book'
 import { entriesToCsv } from '@shared/trades/csv'
 import { isLive } from '@shared/trades/query'
 import { newEntryData } from '@shared/trades/reader/apply'
@@ -53,6 +59,7 @@ import { computerZone, isDayKey, isTimeZone, reclocked, shiftWindows, tradingDay
 import type { ChartFit } from '@shared/trades/chart/types'
 import type {
   Arrangement,
+  Book,
   DayKey,
   Entry,
   EntryData,
@@ -69,6 +76,7 @@ import type {
 } from '@shared/trades/types'
 import { api } from '../lib/api'
 import { newId } from '../lib/ids'
+import { motionReduced } from '../lib/flip'
 import { importImageFile } from '../lib/images'
 import { announce, registerFlusher, reportUnsavedFrom, toast } from '../state/actions'
 import { endInlineTyping } from '../state/hotkeys'
@@ -76,7 +84,7 @@ import { cleanMessage, DEBOUNCE_MS, MAX_WAIT_MS } from '../state/saver'
 import { appNow, getState, setState } from '../state/store'
 import { arrivalRole } from './entry/model'
 import { zoneName } from './format'
-import { dayTradesOf, lastEntryWithLegs } from './select'
+import { dayTradesOf, lastEntryWithLegs, showingBook } from './select'
 import { clearTrades, entryById, getTrades, MAX_JOURNAL_UNDO, mergeDayData, setTrades, splitDayRecords, topPage, type ImportFile, type JournalUndo, type SetupList, type SetupSection, type TradesPage, type TradesState } from './store'
 
 /** Counts resets: an answer that arrives for the journal as it was before an import is dropped. */
@@ -150,12 +158,15 @@ export async function resetJournal(): Promise<void> {
 
 // ---------------------------------------------------------------- the store's slots
 
-/** A day's own record into its slot. A second record for the day waits as an extra; the older of two is the day's. */
+/**
+ * A day's own record into its slot (its day in its calendar, book.ts `daySlot`). A second record
+ * for the day in the same calendar waits as an extra; the older of two is the day's.
+ */
 function putDayRecord(s: TradesState, entry: Entry): Partial<TradesState> {
-  const day = entry.data.day
-  const held = s.days[day]
-  if (!held || held.id === entry.id) return { days: { ...s.days, [day]: entry } }
-  const { days, dayExtras } = splitDayRecords([held, ...(s.dayExtras[day] ?? []).filter((extra) => extra.id !== entry.id), entry])
+  const slot = slotOfRecord(entry.data)
+  const held = s.days[slot]
+  if (!held || held.id === entry.id) return { days: { ...s.days, [slot]: entry } }
+  const { days, dayExtras } = splitDayRecords([held, ...(s.dayExtras[slot] ?? []).filter((extra) => extra.id !== entry.id), entry])
   return { days: { ...s.days, ...days }, dayExtras: { ...s.dayExtras, ...dayExtras } }
 }
 
@@ -169,11 +180,11 @@ function removeDayRecord(s: TradesState, id: string): Partial<TradesState> | nul
   }
   const record = Object.values(s.days).find((held) => held.id === id)
   if (!record) return null
-  const day = record.data.day
-  const { [day]: _gone, ...days } = s.days
-  const { [day]: extras = [], ...otherExtras } = s.dayExtras
+  const slot = slotOfRecord(record.data)
+  const { [slot]: _gone, ...days } = s.days
+  const { [slot]: extras = [], ...otherExtras } = s.dayExtras
   if (extras.length === 0) return { days }
-  return { days: { ...days, [day]: extras[0]! }, dayExtras: extras.length > 1 ? { ...otherExtras, [day]: extras.slice(1) } : otherExtras }
+  return { days: { ...days, [slot]: extras[0]! }, dayExtras: extras.length > 1 ? { ...otherExtras, [slot]: extras.slice(1) } : otherExtras }
 }
 
 /** Put an entry where it belongs: the draft in its own slot, a day's record under its day, everything else by id. */
@@ -317,16 +328,21 @@ export function whenSaved(id: string): Promise<boolean> {
   return lanes.get(id)?.running ?? Promise.resolve(true)
 }
 
-/** A new entry, in the views at once. It is written in the background; `whenSaved(entry.id)` tells how that went. */
-export function createEntry(data: EntryData): Entry {
-  // A day has one record: a second one's words and pictures go onto the one that is there.
-  const held = data.kind === 'day' ? getTrades().days[data.day] : undefined
+/**
+ * A new entry, in the views at once. It is written in the background; `whenSaved(entry.id)` tells
+ * how that went. Every new trade, run and day page is in the calendar showing unless `book` names
+ * one (whatever calendar the data carried); the box's draft is in none until it is sent.
+ */
+export function createEntry(data: EntryData, options: { book?: Book } = {}): Entry {
+  const stamped = data.draft ? data : withBook(data, options.book ?? showingBook())
+  // A day has one record in each calendar: a second one's words and pictures go onto the one that is there.
+  const held = stamped.kind === 'day' ? getTrades().days[slotOfRecord(stamped)] : undefined
   if (held) {
-    void updateEntry(held.id, (mine) => mergeDayData(mine, data) ?? mine)
+    void updateEntry(held.id, (mine) => mergeDayData(mine, stamped) ?? mine)
     return entryById(held.id) ?? held
   }
   const now = appNow()
-  const entry: Entry = { id: newId(), revision: 0, createdAt: now, updatedAt: now, deletedAt: null, data }
+  const entry: Entry = { id: newId(), revision: 0, createdAt: now, updatedAt: now, deletedAt: null, data: stamped }
   const lane: Lane = { stored: null, dirty: true, running: null }
   lanes.set(entry.id, lane)
   putEntry(entry)
@@ -337,14 +353,16 @@ export function createEntry(data: EntryData): Entry {
 /**
  * Change an entry (the draft included). `recipe` gets the entry's data as the window holds it and
  * returns the next; returning the same object means nothing changed. With `undoLabel` the
- * change is one step of the journal's undo. Resolves true once written, false when it was rolled back.
+ * change is one step of the journal's undo. The entry keeps its calendar whatever the recipe
+ * returns; only `rebook` lets the recipe's calendar stand (`moveEntry`, an undo putting a whole
+ * earlier record back). Resolves true once written, false when it was rolled back.
  */
-export function updateEntry(id: string, recipe: (data: EntryData) => EntryData, options: { undoLabel?: string; joinUndo?: boolean } = {}): Promise<boolean> {
+export function updateEntry(id: string, recipe: (data: EntryData) => EntryData, options: { undoLabel?: string; joinUndo?: boolean; rebook?: boolean } = {}): Promise<boolean> {
   const found = entryById(id)
   if (!found) return Promise.resolve(false)
   // A day's record first takes in what other records of its day hold (a backup brought a second one).
   const entry = found.data.kind === 'day' ? absorbDayExtras(found) : found
-  const next = sameKind(entry.data, recipe(entry.data))
+  const next = sameKind(entry.data, recipe(entry.data), options.rebook === true)
   if (next === entry.data) return whenSaved(id)
   const lane = laneOf(entry)
   // `joinUndo`: a change written as he types (a caption) joins the step just before it when that is the same one.
@@ -358,12 +376,22 @@ export function updateEntry(id: string, recipe: (data: EntryData) => EntryData, 
 
 /**
  * A day's record stays a day's record of that day, and a trade never becomes one: whatever a
- * recipe returns, the kind (and a day record's day) are the entry's own.
+ * recipe returns, the kind (and a day record's day) are the entry's own. So is its calendar
+ * (book.ts): a day page never moves; a trade or run moves only with `rebook` (`moveEntry`, or an
+ * undo putting a whole earlier record back). The box's draft has none until it is sent.
  */
-function sameKind(before: EntryData, next: EntryData): EntryData {
+function sameKind(before: EntryData, next: EntryData, rebook = false): EntryData {
   if (next === before) return next
-  if (before.kind === 'day') return next.kind === 'day' && next.day === before.day && !next.draft ? next : { ...next, kind: 'day', day: before.day, draft: false }
-  return next.kind === 'day' ? { ...next, kind: before.kind } : next
+  const fixed: EntryData =
+    before.kind === 'day'
+      ? next.kind === 'day' && next.day === before.day && !next.draft
+        ? next
+        : { ...next, kind: 'day', day: before.day, draft: false }
+      : next.kind === 'day'
+        ? { ...next, kind: before.kind }
+        : next
+  if (before.draft) return fixed
+  return before.kind === 'day' || !rebook ? withBook(fixed, bookOf(before)) : fixed
 }
 
 /**
@@ -372,8 +400,8 @@ function sameKind(before: EntryData, next: EntryData): EntryData {
  * the others go to Trash once the day's record is stored. Returns the record to change.
  */
 function absorbDayExtras(record: Entry): Entry {
-  const day = record.data.day
-  const extras = getTrades().dayExtras[day]
+  const slot = slotOfRecord(record.data)
+  const extras = getTrades().dayExtras[slot]
   if (!extras || extras.length === 0) return record
   let data = record.data
   const taken: Entry[] = []
@@ -389,8 +417,8 @@ function absorbDayExtras(record: Entry): Entry {
   if (taken.length === 0) return record
   const lane = laneOf(record)
   setTrades((s) => {
-    const { [day]: _list, ...rest } = s.dayExtras
-    return { dayExtras: left.length > 0 ? { ...rest, [day]: left } : rest }
+    const { [slot]: _list, ...rest } = s.dayExtras
+    return { dayExtras: left.length > 0 ? { ...rest, [slot]: left } : rest }
   })
   const next: Entry = data === record.data ? record : { ...record, data, updatedAt: appNow() }
   if (next !== record) {
@@ -414,10 +442,10 @@ function absorbDayExtras(record: Entry): Entry {
 
 // ---------------------------------------------------------------- a day's own record
 
-/** A day's record with nothing on it yet: the shape of any entry, kind 'day', every trade field empty. */
-export function newDayData(day: DayKey): EntryData {
+/** A day's record with nothing on it yet, in a calendar: the shape of any entry, kind 'day', every trade field empty. */
+export function newDayData(day: DayKey, book: Book = 'eval'): EntryData {
   const now = appNow()
-  return sanitizeEntryData({ kind: 'day', day, loggedAt: now }, now)
+  return withBook(sanitizeEntryData({ kind: 'day', day, loggedAt: now }, now), book)
 }
 
 /**
@@ -426,16 +454,19 @@ export function newDayData(day: DayKey): EntryData {
  * empty one when the day has none yet) and returns the next; returning the same object means
  * nothing changed. The record is made the first time something is put on the day, and never for
  * nothing. With `undoLabel` the change is one step of the journal's undo (`joinUndo` as for
- * `updateEntry`). Resolves true once written, false when it was rolled back.
+ * `updateEntry`). Each calendar has its own page of a date: `book` names whose (the calendar
+ * showing unless given; the day page passes its own, so words typed on it land there even when
+ * the switch has moved meanwhile). Resolves true once written, false when it was rolled back.
  */
-export function updateDay(day: DayKey, recipe: (data: EntryData) => EntryData, options: { undoLabel?: string; joinUndo?: boolean } = {}): Promise<boolean> {
+export function updateDay(day: DayKey, recipe: (data: EntryData) => EntryData, options: { undoLabel?: string; joinUndo?: boolean; book?: Book } = {}): Promise<boolean> {
   if (!getTrades().loaded || !isDayKey(day)) return Promise.resolve(false)
-  const held = getTrades().days[day]
-  if (held) return updateEntry(held.id, recipe, options)
-  const base = newDayData(day)
+  const book = options.book ?? showingBook()
+  const held = getTrades().days[daySlot(book, day)]
+  if (held) return updateEntry(held.id, recipe, { undoLabel: options.undoLabel, joinUndo: options.joinUndo })
+  const base = newDayData(day, book)
   const next = sameKind(base, recipe(base))
   if (next === base || isEmptyDay(next)) return Promise.resolve(true)
-  const entry = createEntry(next)
+  const entry = createEntry(next, { book })
   // Taking it back leaves the day with an empty record, which shows nowhere.
   if (options.undoLabel) pushUndo({ kind: 'data', id: entry.id, before: base, label: options.undoLabel })
   return whenSaved(entry.id)
@@ -548,10 +579,13 @@ export async function submitDraft(options: { text?: string; recipe?: (data: Entr
   }
   const now = appNow()
   const zone = getTrades().config.profile.timeZone
+  // The draft is in no calendar: it goes to the one showing as he sends it (read in the same task as his Enter).
+  const book = showingBook()
   const ok = await updateEntry(draft.id, (data) => {
     // Logged now, not when the first word was typed; a day nobody chose is today's.
     const sent: EntryData = { ...data, draft: false, loggedAt: now, day: data.origins.day?.from === 'default' ? tradingDayAt(now, zone) : data.day }
-    return options.recipe ? options.recipe(sent) : sent
+    // After the reader's fills, so no recipe can drop it.
+    return withBook(options.recipe ? options.recipe(sent) : sent, book)
   })
   if (!ok) return null
   announce('Entry saved.')
@@ -632,7 +666,8 @@ export async function undoJournal(): Promise<void> {
     return
   }
   if (!entryById(step.id)) return
-  if (await updateEntry(step.id, () => step.before)) announce(`${step.label} undone.`)
+  // The whole earlier record, its calendar included (a move is taken back by this too).
+  if (await updateEntry(step.id, () => step.before, { rebook: true })) announce(`${step.label} undone.`)
 }
 
 /**
@@ -640,7 +675,9 @@ export async function undoJournal(): Promise<void> {
  * `trash` are moved to the Trash quietly (no toast of their own: the step's Undo brings them back).
  * Shown at once and written in the background like any single change. Resolves the new entries'
  * ids (in the order given) and whether every write went through; a write that failed is rolled
- * back and said by its own toast, as for a single entry.
+ * back and said by its own toast, as for a single entry. What it makes, and the days' records it
+ * changes, are in `book`: the calendar showing when the step starts, unless named. What it
+ * changes by id keeps its own calendar.
  */
 export async function applyBatch(
   batch: {
@@ -650,9 +687,13 @@ export async function applyBatch(
     days?: ReadonlyArray<{ day: DayKey; recipe: (data: EntryData) => EntryData }>
     /** Entries this step replaces (a run split into its trades). Never a day's record. */
     trash?: readonly string[]
+    /** The calendar what it makes goes to; the one showing when it starts, when not given. */
+    book?: Book
   },
   undoLabel: string
 ): Promise<{ ok: boolean; made: string[] }> {
+  // Read before anything waits: a flip while the step is under way never moves where it lands.
+  const book = batch.book ?? showingBook()
   // What the step replaces goes first: if one cannot be moved, nothing else is done and the others return.
   const trashed: string[] = []
   for (const id of batch.trash ?? []) {
@@ -697,24 +738,25 @@ export async function applyBatch(
   for (const item of batch.update ?? []) change(item.id, item.recipe)
   for (const item of batch.days ?? []) {
     if (!isDayKey(item.day)) continue
-    const held = getTrades().days[item.day]
+    const held = getTrades().days[daySlot(book, item.day)]
     if (held) {
       change(held.id, item.recipe)
       continue
     }
-    const base = newDayData(item.day)
+    const base = newDayData(item.day, book)
     const next = sameKind(base, item.recipe(base))
     if (next === base || isEmptyDay(next)) continue
     // A day's record made here is "changed from empty": undo empties it again (it then shows nowhere).
-    const entry = createEntry(next)
+    const entry = createEntry(next, { book })
     changed.push({ id: entry.id, before: base })
     waits.push(whenSaved(entry.id))
   }
-  // A day's record among `create` goes through the same door (one record a day).
+  // A day's record among `create` goes through the same door (one record a day in each calendar).
   const made: string[] = []
   for (const data of batch.create ?? []) {
-    if (data.kind === 'day' && getTrades().days[data.day]) change(getTrades().days[data.day]!.id, (mine) => mergeDayData(mine, data) ?? mine)
-    else made.push(createEntry(data).id)
+    const held = data.kind === 'day' ? getTrades().days[daySlot(book, data.day)] : undefined
+    if (held) change(held.id, (mine) => mergeDayData(mine, data) ?? mine)
+    else made.push(createEntry(data, { book }).id)
   }
   for (const id of made) waits.push(whenSaved(id))
   if (made.length > 0 || changed.length > 0 || trashed.length > 0) pushUndo({ kind: 'batch', label: undoLabel, made, changed, ...(trashed.length > 0 ? { trashed } : {}) })
@@ -831,7 +873,8 @@ export async function undoEntryStep(id: string, label: string): Promise<boolean>
   if (!step || step.kind !== 'data') return false
   setTrades({ undo: undo.filter((other, index) => index < at || !(other.kind === 'data' && other.id === id)) })
   if (!entryById(id)) return false
-  const ok = await updateEntry(id, () => step.before)
+  // The whole earlier record, its calendar included (the move toast's Undo comes here).
+  const ok = await updateEntry(id, () => step.before, { rebook: true })
   if (ok) announce(`${step.label} undone.`)
   return ok
 }
@@ -935,9 +978,76 @@ export function dismissClockQuestion(): Promise<boolean> {
 /** What the tab remembers between restarts (view, lens, arrangement, tint, stats page): shown at once, written after a pause. */
 export function setUi(patch: Partial<JournalUi>): void {
   setTrades((s) => ({ config: { ...s.config, ui: { ...s.config.ui, ...patch } } }))
+  scheduleUiWrite()
+}
+
+/** What the tab remembers is written after a pause in changing it. */
+function scheduleUiWrite(): void {
   if (uiTimer !== null) window.clearTimeout(uiTimer)
   uiTimer = window.setTimeout(() => void writeConfig(), DEBOUNCE_MS)
   syncUnsaved()
+}
+
+// ---------------------------------------------------------------- Eval | Funded
+
+/** The id of the view's one-shot fade on a flip. */
+const BOOK_FADE = 'book-fade'
+
+/**
+ * The view under the strip fades up once on a flip: never with Reduce motion, never on mount or
+ * on coming back to the tab (a Web Animation, not a CSS one, which `hidden` would restart), and it
+ * ends by itself in 260 ms. Opacity only: nothing positioned inside the view moves, and nothing
+ * waits for it (a second click during it flips back at once).
+ */
+function fadeBook(): void {
+  if (typeof document === 'undefined' || motionReduced() || document.hidden) return
+  const view = document.getElementById('trades-view')
+  if (!view || typeof view.animate !== 'function') return
+  for (const running of view.getAnimations()) if (running.id === BOOK_FADE) running.cancel()
+  view.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: 260, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)' }).id = BOOK_FADE
+}
+
+/**
+ * Eval | Funded (DAY.md 5.1): the calendar showing becomes `to` (the other one when not given):
+ * remembered, announced, every figure of the tab with it. Only `config.ui` and the open pages
+ * change: never the entries, the days' records, the draft or the undo stack, so Q, which reads
+ * both calendars, is untouched. A day page stays open (it shows that date in the other calendar);
+ * every other page closes, since it was about the calendar he left. `how`: 'open' when opening
+ * something of the other calendar flips it (no fade: the page coming up is the change he sees).
+ */
+export function flipBook(to?: Book, how: 'switch' | 'open' = 'switch'): void {
+  const state = getTrades()
+  if (!state.loaded) return
+  const from = showingBook(state)
+  const next = to ?? otherBook(from)
+  if (next === from) return
+  setTrades((s) => ({ config: { ...s.config, ui: withBook(s.config.ui, next) }, pages: s.pages.filter((page) => page.kind === 'day') }))
+  scheduleUiWrite()
+  if (how === 'switch') fadeBook()
+  announce(`${BOOK_NAME[next]} calendar.`)
+}
+
+/** Ctrl+Shift+E and the switch: the other calendar. */
+export const toggleBook = (): void => flipBook()
+
+/**
+ * A trade or run into the other calendar (the trade page's "Move to Funded"): one undo step
+ * (Ctrl+Z, or the toast's Undo). Its words, pictures, marks and links go with it; its day's own
+ * page stays where it is. When it leaves the calendar showing, its page closes onto that calendar.
+ * False for the draft, a day's page, or an entry that is not here.
+ */
+export async function moveEntry(id: string): Promise<boolean> {
+  const entry = getTrades().entries[id]
+  if (!entry) return false
+  const to = otherBook(bookOf(entry.data))
+  const label = `Move to ${BOOK_NAME[to]}`
+  const written = updateEntry(id, (data) => withBook(data, to), { undoLabel: label, rebook: true })
+  if (to !== showingBook()) setTrades((s) => ({ pages: s.pages.filter((page) => !(page.kind === 'entry' && page.entryId === id) && !(page.kind === 'compare' && page.pinnedId === id)) }))
+  // Rolled back with updateEntry's own toast.
+  if (!(await written)) return false
+  announce(`Moved to ${BOOK_NAME[to]}.`)
+  toast(`Moved to ${BOOK_NAME[to]}`, { action: { label: 'Undo', run: () => void undoEntryStep(id, label) } })
+  return true
 }
 
 // ---------------------------------------------------------------- the lens and the arrangement
@@ -995,15 +1105,23 @@ function pushPage(page: TradesPage, replace = false): void {
   setTrades((s) => ({ pages: replace && s.pages.length > 0 ? [...s.pages.slice(0, -1), page] : [...s.pages, page], setup: null }))
 }
 
-/** Open an entry's page. `replace` swaps the page showing for it (← → on the entry page) instead of stacking. */
+/**
+ * Open an entry's page. `replace` swaps the page showing for it (← → on the entry page) instead of
+ * stacking. A trade of the other calendar flips the switch first (Q, Find, a look-alike lead
+ * anywhere): an entry's page is only ever open over the calendar it is in.
+ */
 export function openEntry(entryId: string, options: { replace?: boolean } = {}): void {
   if (!entryById(entryId)) return
+  const trade = getTrades().entries[entryId]
+  if (trade && bookOf(trade.data) !== showingBook()) flipBook(bookOf(trade.data), 'open')
   const top = topPage()
   if (top?.kind === 'entry' && top.entryId === entryId) return
   pushPage({ kind: 'entry', entryId }, options.replace === true && top?.kind === 'entry')
 }
 
-export function openDay(day: DayKey, options: { replace?: boolean } = {}): void {
+/** Open a day's page in the calendar showing; with `book` set to the other calendar, it flips first. */
+export function openDay(day: DayKey, options: { replace?: boolean; book?: Book } = {}): void {
+  if (options.book && options.book !== showingBook()) flipBook(options.book, 'open')
   pushPage({ kind: 'day', day }, options.replace === true && topPage()?.kind === 'day')
 }
 
@@ -1184,9 +1302,9 @@ async function importPictures(pictures: readonly File[]): Promise<ShotMeta[]> {
 /**
  * Pictures onto a trading day: 'morning' for before the open, 'chart' for the day's chart (a
  * meta's `chart` is its fit, when it was read). One undo step. Returns how many were added (a
- * record holds up to 40 pictures).
+ * record holds up to 40 pictures). `book`: whose page of the date (the calendar showing unless given).
  */
-export function addDayShots(day: DayKey, metas: readonly ShotMeta[], role: 'morning' | 'chart'): number {
+export function addDayShots(day: DayKey, metas: readonly ShotMeta[], role: 'morning' | 'chart', book: Book = showingBook()): number {
   if (metas.length === 0 || !getTrades().loaded || !isDayKey(day)) return 0
   let added = 0
   void updateDay(
@@ -1197,7 +1315,7 @@ export function addDayShots(day: DayKey, metas: readonly ShotMeta[], role: 'morn
       added = shots.length
       return shots.length === 0 ? data : { ...data, shots: [...data.shots, ...shots] }
     },
-    { undoLabel: metas.length === 1 ? 'Add a picture' : 'Add pictures' }
+    { undoLabel: metas.length === 1 ? 'Add a picture' : 'Add pictures', book }
   )
   if (added < metas.length) toast(`A day holds up to ${MAX_SHOTS} pictures.`, { duration: 5000 })
   if (added > 0) announce(added === 1 ? 'Picture added.' : `${added} pictures added.`)
@@ -1205,10 +1323,12 @@ export function addDayShots(day: DayKey, metas: readonly ShotMeta[], role: 'morn
 }
 
 /** The same from picture files (pasted, dropped, chosen). Resolves how many were added. */
-export async function addDayPictures(day: DayKey, files: readonly File[], role: 'morning' | 'chart'): Promise<number> {
+export async function addDayPictures(day: DayKey, files: readonly File[], role: 'morning' | 'chart', book?: Book): Promise<number> {
   const pictures = files.filter((file) => file.type.startsWith('image/'))
+  // The calendar is read as the pictures arrive: a flip while they are read never moves them.
+  const target = book ?? showingBook()
   if (pictures.length === 0 || !(await ensureJournalLoaded())) return 0
-  return addDayShots(day, await importPictures(pictures), role)
+  return addDayShots(day, await importPictures(pictures), role, target)
 }
 
 /**
@@ -1270,8 +1390,8 @@ export function attachSnapshot(meta: ShotMeta): boolean {
 
 // ---------------------------------------------------------------- export
 
-/** Write these entries (in this order) as CSV through the save dialog. */
-export async function exportCsv(ids: readonly string[]): Promise<void> {
+/** Write these entries (in this order) as CSV through the save dialog. `both`: they are both calendars' (More › Export CSV), and the toast says so. */
+export async function exportCsv(ids: readonly string[], options: { both?: boolean } = {}): Promise<void> {
   const { entries, config } = getTrades()
   const list = ids.map((id) => entries[id]).filter((entry): entry is Entry => entry !== undefined && isLive(entry))
   if (list.length === 0) {
@@ -1282,7 +1402,7 @@ export async function exportCsv(ids: readonly string[]): Promise<void> {
     const today = tradingDayAt(appNow(), config.profile.timeZone)
     const result = await api.exportJournalCsv(entriesToCsv(list, config), `trades-${today}.csv`)
     if ('canceled' in result) return
-    toast(`Exported ${list.length} ${list.length === 1 ? 'entry' : 'entries'}`, { duration: 5000 })
+    toast(`Exported ${list.length} ${list.length === 1 ? 'entry' : 'entries'}${options.both ? ' from both calendars' : ''}`, { duration: 5000 })
     announce('Export finished.')
   } catch (error) {
     errorToast('The export could not be written.', error)

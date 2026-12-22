@@ -23,7 +23,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type FocusEve
 import { groupContext, summarize, type QueryContext } from '@shared/trades/query'
 import { announce } from '../../state/actions'
 import { clearFilters, openDay, openEntry, setPeriod, setSearch, toggleStar, trashEntry } from '../actions'
-import { useAllEntries, useArrangement, useLens, useLogRows, useQueryContext, useShowRules, useToday } from '../select'
+import { useArrangement, useBookEntries, useLens, useLogRows, useQueryContext, useShowRules, useToday } from '../select'
 import { useTrades } from '../store'
 import { Money } from '../ui/Money'
 import { Num } from '../ui/Num'
@@ -109,7 +109,8 @@ export function LogView() {
   const ctx = useQueryContext()
   const lens = useLens()
   const arrangement = useArrangement()
-  const logged = useAllEntries().length
+  // Logged in the calendar showing.
+  const logged = useBookEntries().length
   const showRules = useShowRules()
   const selected = useLogSelection((s) => s.selected)
 

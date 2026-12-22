@@ -9,6 +9,7 @@ import yauzl from 'yauzl'
 import yazl from 'yazl'
 import { boardLabels, clickEmptySpace, collectConsoleErrors, copyImageToClipboard, dragNote, editorBody, focusView, makePng, noteByText, notes, RESTORE_WAIT, writeNote } from './helpers'
 import { freshDataDir, launch, removeDataDir, type Launched } from './launch'
+import { FRIDAY, FRIDAY_MORNING, dayRecord, openCalendar, scoredTrade, seedJournal, storedConfig, storedDays, storedLog } from './trades-helpers'
 
 /**
  * Backup export and import (requirement 8, acceptance check 10b), driven through the real
@@ -1470,6 +1471,84 @@ test('a failed export says why, writes nothing, and does not leave an earlier su
   await page.getByTestId('export-backup').click()
   await expect(panelError(page)).toContainText('The backup could not be written')
   await expect(success).toHaveCount(0)
+  await ctx.quit()
+  removeDataDir(dataDir)
+})
+
+test('Eval | Funded: a backup carries both calendars and the switch; Replace into a fresh profile puts each back, nothing merged', async () => {
+  const dir = tempDir('tn-backup-books-')
+  const file = join(dir, 'both.tnbackup')
+  const setNow = (app: ElectronApplication, ms: number): Promise<void> => app.evaluate((_electron, at) => (globalThis as unknown as { __tnTest: { setNow: (ms: number) => void } }).__tnTest.setNow(at), ms)
+  const toggle = (page: Page): Locator => page.getByTestId('book-switch')
+  const day = (page: Page): Locator => page.getByTestId('day-page')
+
+  // An Eval trade, a Funded trade, and both pages of one Friday; the switch on Funded.
+  const sourceDir = freshDataDir()
+  const source = await launch({ dataDir: sourceDir, size: SIZE })
+  await setNow(source.app, FRIDAY_MORNING)
+  await seedJournal(source.app, [
+    scoredTrade('eval long off the sweep', 200, 20_000, { entryMin: 9 * 60 + 40, instrument: 'MES', direction: 'long' }),
+    { ...scoredTrade('funded long at the open', 250, 50_000, { entryMin: 9 * 60 + 50, instrument: 'MES', direction: 'long' }), book: 'funded' },
+    dayRecord(FRIDAY, { dayNotes: { morning: 'Eval plan: wait for the sweep.', writeUps: [] } }),
+    { ...dayRecord(FRIDAY, { dayNotes: { morning: 'Funded plan: one clean trade.', writeUps: [] } }), book: 'funded' }
+  ])
+  await openCalendar(source.page)
+  await toggle(source.page).click()
+  await expect(source.page.getByTestId('trades')).toHaveAttribute('data-book', 'funded')
+  await expect.poll(async () => (await storedConfig(source.app)).ui.book).toBe('funded')
+  await source.page.keyboard.press('Control+1')
+  await openBackupPanel(source.page)
+  await answerSaveDialog(source.app, file)
+  await source.page.getByTestId('export-backup').click()
+  await expect(sheet(source.page).locator('.setting-success')).toBeVisible()
+  await source.quit()
+  removeDataDir(sourceDir)
+
+  // A fresh profile: Replace.
+  const dataDir = freshDataDir()
+  const ctx = await launch({ dataDir, size: SIZE })
+  const { page, app } = ctx
+  await setNow(app, FRIDAY_MORNING)
+  await openBackupPanel(page)
+  await chooseBackupFile(ctx, file)
+  await expect(preview(page)).toBeVisible()
+  await replaceChoice(page).check()
+  await page.getByTestId('confirm-replace').check()
+  await runImport(page).click()
+  await expect(importResult(page)).toContainText('Restored', { timeout: RESTORE_WAIT })
+  await closePanel(page)
+
+  // Every entry back as it was: two day records on that Friday, only the Funded one marked.
+  const log = await storedLog(app)
+  expect(log.map((entry) => [entry.data.rawText, entry.data.book ?? 'eval']).sort()).toEqual([
+    ['eval long off the sweep', 'eval'],
+    ['funded long at the open', 'funded']
+  ])
+  const pages = (await storedDays(app)).filter((record) => record.data.day === FRIDAY)
+  expect(pages.map((record) => [record.data.book ?? 'eval', record.data.dayNotes?.morning]).sort()).toEqual([
+    ['eval', 'Eval plan: wait for the sweep.'],
+    ['funded', 'Funded plan: one clean trade.']
+  ])
+
+  // Trades opens on Funded again, its trade and its page.
+  await openCalendar(page)
+  await expect(page.getByTestId('trades')).toHaveAttribute('data-book', 'funded')
+  await expect(page.getByTestId('calendar-month-figure')).toHaveText('+$500')
+  await page.locator(`[data-testid="calendar-day"][data-day="${FRIDAY}"]`).click()
+  await expect(day(page).getByTestId('day-book')).toHaveText('Funded')
+  await expect(day(page).getByTestId('day-plan')).toHaveValue('Funded plan: one clean trade.')
+  await expect(day(page).getByTestId('day-card')).toHaveCount(1)
+  await page.getByTestId('page-back').click()
+
+  // Flip: Eval's trade and page, nothing merged.
+  await toggle(page).click()
+  await expect(page.getByTestId('trades')).toHaveAttribute('data-book', 'eval')
+  await expect(page.getByTestId('calendar-month-figure')).toHaveText('+$200')
+  await page.locator(`[data-testid="calendar-day"][data-day="${FRIDAY}"]`).click()
+  await expect(day(page).getByTestId('day-book')).toHaveText('Eval')
+  await expect(day(page).getByTestId('day-plan')).toHaveValue('Eval plan: wait for the sweep.')
+  await expect(day(page).getByTestId('day-card')).toHaveCount(1)
+  expect((await storedDays(app)).filter((record) => record.data.day === FRIDAY)).toHaveLength(2)
   await ctx.quit()
   removeDataDir(dataDir)
 })

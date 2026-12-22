@@ -15,7 +15,7 @@ import { Popover, Segmented } from '../../components/ui'
 import { announce } from '../../state/actions'
 import { setLens } from '../actions'
 import { dimensionName } from '../format'
-import { useAllEntries, useLens, useLensFacets, useQueryContext } from '../select'
+import { useBookEntries, useLens, useLensFacets, useQueryContext } from '../select'
 import { getTrades } from '../store'
 import { filterChoices, hasFilterValue, pickedFilters } from './filters'
 
@@ -35,7 +35,8 @@ function pick(facet: Facet, not: boolean): void {
  */
 function useChoosableFacets(): Facet[] {
   const showing = useLensFacets()
-  const all = useAllEntries()
+  // Every entry of the calendar showing.
+  const all = useBookEntries()
   const lens = useLens()
   const ctx = useQueryContext()
   return useMemo(() => {

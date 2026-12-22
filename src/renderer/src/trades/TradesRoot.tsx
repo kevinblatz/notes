@@ -1,7 +1,9 @@
 /**
- * The Trades tab: the strip (Calendar, Trades, Stats, Study: DAY.md 5.1), the lens (which
- * accounts, which period, dollars or R), the chips of the filters in force, and under them the
- * view. The tab opens on the calendar. The list of trades is called "Trades" wherever he reads
+ * The Trades tab: the strip (Eval | Funded, then Calendar, Trades, Stats, Study: DAY.md 5.1), the
+ * lens (which accounts, which period, dollars or R), the chips of the filters in force, and under
+ * them the view. The switch at the start of the strip flips the whole tab between his two
+ * calendars (BookSwitch.tsx); the tab carries the calendar's accent (`data-book`). The tab opens
+ * on the calendar. The list of trades is called "Trades" wherever he reads
  * it; in the code, in the stored view key and in the test ids it is still the log. Pages
  * (an entry, a day, the study player, compare) open over all of it in the note editor's
  * Back-bar pattern; Journal setup opens as a sheet.
@@ -14,9 +16,9 @@
  */
 import { ChevronDown, FileUp, MoreHorizontal, Settings2, Table2 } from 'lucide-react'
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { sortEntries } from '@shared/trades/query'
+import { filterEntries, queryContext, sortEntries } from '@shared/trades/query'
 import { isDayKey } from '@shared/trades/time'
-import { ACCOUNT_KINDS, type Period, type Scope, type TradesViewKey } from '@shared/trades/types'
+import { ACCOUNT_KINDS, type Book, type Period, type Scope, type TradesViewKey } from '@shared/trades/types'
 import { IconButton, MenuList, Popover, Segmented, type MenuEntry } from '../components/ui'
 import { useEscape } from '../lib/escape'
 import { hasFiles, imageFilesFrom } from '../lib/images'
@@ -32,6 +34,7 @@ import {
   setUnit,
   setView
 } from './actions'
+import { BookSwitch } from './BookSwitch'
 import { CalendarView } from './calendar/CalendarView'
 import { DayPage } from './day/DayPage'
 import { EntryPage } from './entry/EntryPage'
@@ -44,7 +47,7 @@ import { ImportSheet, pictureOnSheet } from './import/ImportSheet'
 import { WalkPage } from './import/WalkPage'
 import { FilterRow } from './log/FilterRow'
 import { LogView } from './log/LogView'
-import { lensEntries, queryContextOf, useConfig, useLens, useQueryContext, useToday } from './select'
+import { allEntries, todayOf, useConfig, useLens, useQueryContext, useShowingBook, useToday } from './select'
 import { JournalSetup } from './setup/JournalSetup'
 import { StatsView } from './stats/StatsView'
 import { getTrades, topPage, useTrades, type TradesPage } from './store'
@@ -283,10 +286,12 @@ function MoreMenu() {
       label: 'Export CSV',
       icon: <Table2 size={15} />,
       onSelect: () => {
-        // The entries the lens shows, in the Log's order.
+        // Both calendars under the lens, in the Log's order: the file says which each row is in.
         const state = getTrades()
-        const ctx = queryContextOf(state)
-        void exportCsv(sortEntries(lensEntries(state), state.config.ui.arrangement.sort, ctx).map((entry) => entry.id))
+        const all = allEntries(state)
+        const lens = state.config.ui.lens
+        const ctx = queryContext(state.config, all, todayOf(state), lens.scope)
+        void exportCsv(sortEntries(filterEntries(all, { ...lens, unit: 'money' }, ctx), state.config.ui.arrangement.sort, ctx).map((entry) => entry.id), { both: true })
       }
     }
   ]
@@ -323,6 +328,7 @@ function Strip() {
   const unit = useLens().unit
   return (
     <div className="trades-strip" data-testid="trades-strip">
+      <BookSwitch />
       <ViewTabs view={view} />
       <div className="trades-lens" role="group" aria-label="What the figures cover">
         <AccountsMenu />
@@ -351,9 +357,11 @@ const PAGE_NAMES: Record<TradesPage['kind'], string> = { entry: 'Entry', day: 'D
 
 /**
  * A page over the strip. Esc goes back one level; the keyboard moves into the page when it
- * opens and returns to where it was when it closes.
+ * opens and returns to where it was when it closes. Drawn anew when Eval | Funded flips (the
+ * shell keys it by the calendar too): a day's page left open opens as that date's page of the
+ * other calendar, with its usual opening and the keyboard on it.
  */
-function PageLayer({ page, hidden }: { page: TradesPage; hidden: boolean }) {
+function PageLayer({ page, hidden, book }: { page: TradesPage; hidden: boolean; book: Book }) {
   const layer = useRef<HTMLElement>(null)
   // Left open behind the Notes tab, the page is not "on top": Esc and the board's keys are the board's.
   useEscape(!hidden, backPage)
@@ -370,7 +378,7 @@ function PageLayer({ page, hidden }: { page: TradesPage; hidden: boolean }) {
       {page.kind === 'entry' ? (
         <EntryPage key={page.entryId} entryId={page.entryId} />
       ) : page.kind === 'day' ? (
-        <DayPage key={page.day} day={page.day} />
+        <DayPage key={page.day} day={page.day} book={book} />
       ) : page.kind === 'study' ? (
         <StudyPlayer ids={page.ids} index={page.index} />
       ) : page.kind === 'walk' ? (
@@ -411,6 +419,7 @@ export default function TradesRoot({ hidden }: { hidden: boolean }) {
   const page = useTrades((s) => topPage(s))
   const setup = useTrades((s) => s.setup)
   const importing = useTrades((s) => s.importing)
+  const book = useShowingBook()
   const pieces = usePiecesPage()
   const root = useRef<HTMLElement>(null)
   const [dropping, setDropping] = useState(false)
@@ -476,6 +485,7 @@ export default function TradesRoot({ hidden }: { hidden: boolean }) {
       aria-label="Trades"
       data-testid="trades"
       data-loaded={loaded}
+      data-book={book}
       onPaste={onPaste}
       onDragOver={onDragOver}
       onDragLeave={(event) => {
@@ -503,7 +513,7 @@ export default function TradesRoot({ hidden }: { hidden: boolean }) {
             {view === 'calendar' && !hidden && !page ? <DownloadsLine /> : null}
             {view === 'log' ? <LogView /> : view === 'study' ? <StudyView /> : hidden ? null : view === 'calendar' ? <CalendarView /> : view === 'stats' ? <StatsView /> : null}
           </div>
-          {page ? <PageLayer key={depth} page={page} hidden={hidden} /> : null}
+          {page ? <PageLayer key={`${depth}|${book}`} page={page} hidden={hidden} book={book} /> : null}
           {setup ? <JournalSetup section={setup} /> : null}
           {importing ? <ImportSheet files={importing.files} /> : null}
           {pieces ? (

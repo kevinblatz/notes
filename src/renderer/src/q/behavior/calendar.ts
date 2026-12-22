@@ -189,12 +189,53 @@ export function dayFacts(record: Entry | undefined, config: JournalConfig): DayF
   return facts
 }
 
+/** The texts that hold words, a blank line between them. */
+const joined = (...texts: string[]): string =>
+  texts
+    .filter((text) => text.trim() !== '')
+    .join('\n\n')
+
+/** Two pages of one date read as one, by pair: the same pair always gives the same object, so `dayFacts` keeps its answer. */
+const pairs = new WeakMap<Entry, WeakMap<Entry, Entry>>()
+
+/**
+ * The Eval and the Funded page of one date (trades/store.ts keeps them apart, by calendar) read as
+ * one page for Q: his words about the day and both plans, a blank line between them. Read only,
+ * never stored. Ordered by id, so it is the same whichever comes first.
+ */
+function bothPages(a: Entry, b: Entry): Entry {
+  const [first, second] = a.id < b.id ? [a, b] : [b, a]
+  let byFirst = pairs.get(first)
+  if (!byFirst) {
+    byFirst = new WeakMap()
+    pairs.set(first, byFirst)
+  }
+  const held = byFirst.get(second)
+  if (held) return held
+  const page: Entry = {
+    ...first,
+    data: {
+      ...first.data,
+      rawText: joined(first.data.rawText, second.data.rawText),
+      dayNotes: { morning: joined(first.data.dayNotes?.morning ?? '', second.data.dayNotes?.morning ?? ''), writeUps: first.data.dayNotes?.writeUps ?? [] }
+    }
+  }
+  byFirst.set(second, page)
+  return page
+}
+
 /**
  * The calendar's day pages by their day: the journal store keeps them apart from its entries
- * (trades/store.ts `days`); any among `entries` count too.
+ * (trades/store.ts `days`); any among `entries` count too. A date with a page in each calendar
+ * (Eval | Funded) is read as one: Q reads both calendars, and his sleep, feelings or a payout
+ * said on either page are his that day.
  */
 export function dayRecordsOf(entries: readonly Entry[], days: Readonly<Record<string, Entry>> = {}): Map<string, Entry> {
   const found = new Map<string, Entry>()
-  for (const entry of [...entries, ...Object.values(days)]) if (entry.deletedAt === null && entry.data.kind === 'day' && !entry.data.draft) found.set(entry.data.day, entry)
+  for (const entry of [...entries, ...Object.values(days)]) {
+    if (entry.deletedAt !== null || entry.data.kind !== 'day' || entry.data.draft) continue
+    const held = found.get(entry.data.day)
+    found.set(entry.data.day, held && held.id !== entry.id ? bothPages(held, entry) : entry)
+  }
   return found
 }

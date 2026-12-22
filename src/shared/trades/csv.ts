@@ -7,6 +7,7 @@
  * no currency sign). A text cell that would be taken for a formula (it starts with = + - @) gets
  * a leading apostrophe: his paragraphs are free text and must never run as one.
  */
+import { BOOK_NAME, bookOf } from './book'
 import { inNoFigure, isSaidOnly, legAccounts, legContracts, legNet, outcomeOf, planOf, pointsOf, realizedR } from './math'
 import { isLive, labelOf, sessionKey } from './query'
 import { clockText, journalClock, weekdayOf } from './time'
@@ -95,6 +96,8 @@ const COLUMNS: ReadonlyArray<readonly [string, (row: Row) => Cell]> = [
   ['day', ({ data }) => text(data.day)],
   ['weekday', ({ data }) => text(WEEKDAYS[weekdayOf(data.day)])],
   ['kind', ({ data }) => text(data.kind)],
+  // Which calendar it is in (book.ts): Eval or Funded.
+  ['calendar', ({ data }) => text(BOOK_NAME[bookOf(data)])],
   ['missed', ({ data }) => yesNo(data.missed)],
   ['time in', ({ data }) => time(data.kind === 'run' ? data.windowStartMin ?? data.entryMin : data.entryMin)],
   ['time out', ({ data }) => time(data.kind === 'run' ? data.windowEndMin ?? data.exitMin : data.exitMin)],

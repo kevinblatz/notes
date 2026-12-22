@@ -5,7 +5,8 @@
  *   library\notes.db          notes, board, pins, Trash, the trade journal (entries and config) and
  *                             every setting row (preferences, with the words he added to the
  *                             dictionary; window, session, journal, journalHome, journalWords,
- *                             orphanedAttachments, dailyBanner, saidMarks, saidTypedNotice). Schema 2 since 0.2.0:
+ *                             orphanedAttachments, dailyBanner, saidMarks, saidTypedNotice,
+ *                             fundedEntries). Schema 2 since 0.2.0:
  *                             0.6.x, Q 0.8.1 and 0.9.0 all write schema 2, so the database's own copy
  *                             before a migration (db.ts) does not run for this upgrade.
  *   library\attachments\      his screenshots. Written once and never changed in place.
@@ -14,7 +15,8 @@
  *                             prices: nothing of his, fetched again by itself. Not copied.
  *   Local Storage\            Chromium's store for the page: Q's memory and chat (tn.q.coach.1),
  *                             check-ins (tn.q.behavior.1), recorder, replay and voice settings, study
- *                             notes, and since 0.3.0 the day write-up drafts (tn.day.draft.<day>),
+ *                             notes, and since 0.3.0 the day write-up drafts (tn.day.draft.<day>;
+ *                             the Funded calendar's: tn.day.draft.funded.<day>),
  *                             the News section and contract, and the chart's refusals.
  *   IndexedDB\                Q's research store (trading-notes.research.1: price sets, Decisions and
  *                             their chart frames) and the picture-match index (trading-notes.q-visual.1).

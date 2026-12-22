@@ -30,6 +30,9 @@
  *   Enter on an empty box, Esc   close the panel; nothing typed is ever lost (unsent words are
  *            the draft). A write that fails keeps the words in the box and says so.
  *
+ * Eval | Funded (DAY.md 5.1): once the journal is here, a quiet tag in the corner says which
+ * calendar Enter saves to: the one showing in Trades when he sends it (actions.ts `submitDraft`).
+ *
  * What the shell relies on: the root carries data-testid="capture-box" and data-variant; the
  * text field carries data-capture-input="overlay"; the box shows at once, also before the
  * journal has arrived, and waits quietly for it (and for the word list) when Enter comes first.
@@ -37,6 +40,7 @@
 import '../../styles/trades-box.css'
 import { Check, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { bookOf } from '@shared/trades/book'
 import { isSaidOnly } from '@shared/trades/math'
 import type { DayKey, EntryData } from '@shared/trades/types'
 import { SpellTextArea } from '../../components/SpellInput'
@@ -46,8 +50,9 @@ import { imageFilesFrom } from '../../lib/images'
 import { loadSpelling } from '../../lib/spelling'
 import { announce, switchTab } from '../../state/actions'
 import { addShots, draftText, openDay, setBoxBusy, setBoxReceipt, setDraftText, submitDraft, undoEntryStep, updateDraft, updateEntry } from '../actions'
+import { BookTag } from '../BookSwitch'
 import { day as dayText } from '../format'
-import { useEntry, useToday } from '../select'
+import { useEntry, useShowingBook, useToday } from '../select'
 import { entryById, getTrades, useTrades } from '../store'
 import { saidWait, savedSaidLine } from '../said/model'
 import { ShotImage } from '../ui/ShotImage'
@@ -93,6 +98,7 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   const [saved, setSaved] = useState<Saved | null>(null)
 
   const loaded = useTrades((s) => s.loaded)
+  const book = useShowingBook()
   const draft = useTrades((s) => s.draft)
   const entries = useTrades((s) => s.entries)
   const zone = useTrades((s) => s.config.profile.timeZone)
@@ -262,10 +268,11 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
   const openTheDay = async (): Promise<void> => {
     const answer = savedRef.current
     if (!answer) return
-    // The day the trade is on now: his words may have named another one than today.
-    const day = entryById(answer.id)?.data.day ?? answer.day
+    // The day the trade is on now: his words may have named another one than today. Its page in the trade's own calendar.
+    const kept = entryById(answer.id)
+    const day = kept?.data.day ?? answer.day
     finish()
-    if (await switchTab('trades')) openDay(day)
+    if (await switchTab('trades')) openDay(day, kept ? { book: bookOf(kept.data) } : {})
   }
 
   /**
@@ -334,7 +341,8 @@ export function CaptureBox({ variant, onDone }: CaptureBoxProps) {
             : `Saved to ${onDay ?? 'today'}`
         : '')
   return (
-    <div className={`capture-box is-${variant}${saved ? ' has-saved' : ''}`} data-testid="capture-box" data-variant={variant} data-saved={saved?.id} onPaste={onPaste}>
+    <div className={`capture-box is-${variant}${saved ? ' has-saved' : ''}`} data-testid="capture-box" data-variant={variant} data-saved={saved?.id} data-book={loaded ? book : undefined} onPaste={onPaste}>
+      {loaded ? <BookTag book={book} testId="box-book" className="box-book" /> : null}
       <SpellTextArea
         ref={field}
         multiline

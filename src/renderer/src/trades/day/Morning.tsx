@@ -7,7 +7,7 @@
 import { X } from 'lucide-react'
 import { useRef } from 'react'
 import { emptyDayNotes } from '@shared/trades/sanitize'
-import type { DayKey, Entry } from '@shared/trades/types'
+import type { Book, DayKey, Entry } from '@shared/trades/types'
 import { IconButton } from '../../components/ui'
 import { imageFilesFrom } from '../../lib/images'
 import { announce, openImagePreview } from '../../state/actions'
@@ -17,16 +17,17 @@ import { useSavedField } from './useSavedField'
 
 const pictures = (files: Iterable<File>): File[] => [...files].filter((file) => file.type.startsWith('image/'))
 
-export function Morning({ day, record }: { day: DayKey; record: Entry | null }) {
+/** `book`: whose page of the date (DayPage's own), so the plan always lands in that calendar, also when saved as the page closes. */
+export function Morning({ day, book, record }: { day: DayKey; book: Book; record: Entry | null }) {
   const input = useRef<HTMLInputElement>(null)
   const shots = (record?.data.shots ?? []).filter((shot) => shot.role === 'morning')
   const plan = record?.data.dayNotes?.morning ?? ''
-  const field = useSavedField(plan, (text) => updateDay(day, (data) => ({ ...data, dayNotes: { ...(data.dayNotes ?? emptyDayNotes()), morning: text } }), { undoLabel: 'The plan', joinUndo: true }))
+  const field = useSavedField(plan, (text) => updateDay(day, (data) => ({ ...data, dayNotes: { ...(data.dayNotes ?? emptyDayNotes()), morning: text } }), { undoLabel: 'The plan', joinUndo: true, book }))
   const empty = shots.length === 0 && plan.trim() === ''
 
   const remove = (id: string): void => {
     announce('Picture removed.')
-    void updateDay(day, (data) => ({ ...data, shots: data.shots.filter((shot) => shot.id !== id) }), { undoLabel: 'Remove picture' })
+    void updateDay(day, (data) => ({ ...data, shots: data.shots.filter((shot) => shot.id !== id) }), { undoLabel: 'Remove picture', book })
   }
 
   return (
@@ -42,7 +43,7 @@ export function Morning({ day, record }: { day: DayKey; record: Entry | null }) 
         if (files.length === 0) return
         event.preventDefault()
         event.stopPropagation()
-        void addDayPictures(day, files, 'morning')
+        void addDayPictures(day, files, 'morning', book)
       }}
       onPaste={(event) => {
         // A picture and no words on the clipboard: a morning chart. Words are pasted into the plan as usual.
@@ -50,7 +51,7 @@ export function Morning({ day, record }: { day: DayKey; record: Entry | null }) 
         if (files.length === 0 || event.clipboardData.getData('text/plain') !== '') return
         event.preventDefault()
         event.stopPropagation()
-        void addDayPictures(day, files, 'morning')
+        void addDayPictures(day, files, 'morning', book)
       }}
     >
       {empty ? null : <h2 className="dp-h">Before the open</h2>}
@@ -88,7 +89,7 @@ export function Morning({ day, record }: { day: DayKey; record: Entry | null }) 
           onChange={(event) => {
             const files = pictures(event.currentTarget.files ?? [])
             event.currentTarget.value = ''
-            if (files.length > 0) void addDayPictures(day, files, 'morning')
+            if (files.length > 0) void addDayPictures(day, files, 'morning', book)
           }}
           data-testid="day-morning-file"
         />

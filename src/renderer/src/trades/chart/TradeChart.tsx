@@ -12,6 +12,7 @@
  */
 import '../../styles/trades-chart.css'
 import { useEffect, useMemo, useState } from 'react'
+import { bookOf } from '@shared/trades/book'
 import type { Entry, Shot } from '@shared/trades/types'
 import { useDayRecord, useEntry, useQueryContext, useTradeNumber, useUnit } from '../select'
 import { dayRecordOf } from '../select'
@@ -62,7 +63,8 @@ function chartOfEntry(entry: Entry | null, state: TradesState): { shot: ChartSho
   if (!entry) return null
   const mark = markOf(entry, state.config.profile.timeZone)
   if (!mark) return null
-  const record = dayRecordOf(entry.data.day, state)
+  // The day's chart pictures are on that day's page in the trade's own calendar.
+  const record = dayRecordOf(entry.data.day, state, bookOf(entry.data))
   if (!record) return null
   const shot = chartsHolding(record.data.shots, mark)[0]
   return shot ? { shot, mark } : null
@@ -75,7 +77,7 @@ export function useHasEntryChart(entryId: string): boolean {
 
 export function EntryChart({ entryId, view, onOpen, aspect = DEFAULT_ASPECT, className, testId }: EntryChartProps) {
   const entry = useEntry(entryId)
-  const record = useDayRecord(entry?.data.day ?? '')
+  const record = useDayRecord(entry?.data.day ?? '', entry ? bookOf(entry.data) : undefined)
   const zone = useTrades((state) => state.config.profile.timeZone)
   const ctx = useQueryContext()
   const unit = useUnit()

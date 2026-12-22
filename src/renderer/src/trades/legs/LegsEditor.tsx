@@ -19,13 +19,14 @@ import { ChevronDown, Minus, Plus } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { legAccounts, legContracts } from '@shared/trades/math'
 import { setByHand } from '@shared/trades/reader/apply'
+import { bookOf } from '@shared/trades/book'
 import { ACCOUNT_KINDS, type Account, type AccountKind, type EntryData, type Leg } from '@shared/trades/types'
 import { IconButton, MenuList, Popover } from '../../components/ui'
 import { useEscape } from '../../lib/escape'
 import { newId } from '../../lib/ids'
 import { updateEntry } from '../actions'
 import { kindWord, money } from '../format'
-import { useAllEntries, useConfig, useEntry, useUnit } from '../select'
+import { useBookEntries, useConfig, useEntry, useUnit } from '../select'
 import { getTrades } from '../store'
 import { MoneyField, WholeField } from '../ui/fields'
 import {
@@ -75,7 +76,8 @@ export function LegsEditor({ entryId }: LegsEditorProps) {
   const entry = useEntry(entryId)
   const config = useConfig()
   const unit = useUnit()
-  const entries = useAllEntries()
+  // "Same as last time": the last trade with accounts in this trade's own calendar.
+  const entries = useBookEntries(entry ? bookOf(entry.data) : undefined)
   const [naming, setNaming] = useState<string | null>(null)
   const root = useRef<HTMLDivElement>(null)
   // The form closes: the keyboard stays in the editor (Ctrl+Z works from there), never lost to the window.

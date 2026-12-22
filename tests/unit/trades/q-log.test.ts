@@ -178,6 +178,26 @@ describe('Q capture writes through the existing journal', () => {
     expect(Object.values(getTrades().entries)).toHaveLength(1)
   })
 
+  it('with the Funded calendar showing, a trade told to Q is kept there, and the reply says so on its last line', async () => {
+    setTrades((state) => ({ config: { ...state.config, ui: { ...state.config.ui, book: 'funded' } } }))
+    const told = await captureTrade('Log this trade. Long MES at 8:35 after the London sweep.')
+    expect(told.entryId).toBeTruthy()
+    expect((vi.mocked(api.createEntry).mock.calls.at(-1)![0] as { data: EntryData }).data.book).toBe('funded')
+    expect(getTrades().entries[told.entryId!]!.data.book).toBe('funded')
+    expect(told.message).toContain('Saved in Trades as said only')
+    expect(told.message.split('\n').at(-1)).toBe('In your Funded calendar.')
+    // More words for it: still Funded, still said.
+    const more = await followupTrade(told.entryId!, 'My stop was under the low.')
+    expect(getTrades().entries[told.entryId!]!.data.book).toBe('funded')
+    expect(more.message.split('\n').at(-1)).toBe('In your Funded calendar.')
+  })
+
+  it('with Eval showing, an Eval trade’s reply is word for word as before: no calendar named', async () => {
+    const told = await captureTrade('Long MES after the London sweep')
+    expect('book' in getTrades().entries[told.entryId!]!.data).toBe(false)
+    expect(told.message).not.toContain('calendar')
+  })
+
   it('opens an export for review without importing or replacing a pending review', async () => {
     const name = 'orders_history_1.csv'
     vi.mocked(api.listImportFiles).mockResolvedValueOnce([{ name, id: 'file-1', size: 460, modifiedAt: now }])
@@ -240,6 +260,21 @@ describe('a trade told to Q once that day’s file is in', () => {
     expect((await captureTrade('Long MES after the London low sweep, I felt rushed')).message).toContain('Already saved')
     expect(getTrades().entries['file-1']!.data.rawText).toBe('Long MES after the London low sweep, I felt rushed')
     expect(api.saveEntry).toHaveBeenCalledTimes(1)
+  })
+
+  it('finds the trade on file in the other calendar: his words go onto it, it stays where it is, and the reply says which calendar', async () => {
+    const onFile = fromFile('file-eval', 10 * 60 + 10, {}, 40)
+    seed(onFile)
+    setTrades((state) => ({ config: { ...state.config, ui: { ...state.config.ui, book: 'funded' } } }))
+    const reply = await captureTrade('Long MES after the London low sweep, I felt rushed')
+    expect(reply.entryId).toBe('file-eval')
+    expect(api.createEntry).not.toHaveBeenCalled()
+    expect(Object.keys(getTrades().entries)).toEqual(['file-eval'])
+    const data = getTrades().entries['file-eval']!.data
+    expect(data.rawText).toBe('Long MES after the London low sweep, I felt rushed')
+    expect('book' in data).toBe(false)
+    expect(reply.message).toContain('Added to your 10:10 MES long from your file.')
+    expect(reply.message.split('\n').at(-1)).toBe('In your Eval calendar.')
   })
 
   it('takes the import’s own five minutes for a time he gives, and Undo puts the trade back as the file left it', async () => {

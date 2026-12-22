@@ -10,6 +10,10 @@
  *
  * Nothing is kept here but what he chose on the sheet; the review itself is worked out by
  * flow.ts from the files and the journal each time either changes.
+ *
+ * Eval | Funded (DAY.md 5.1, 5.10): the file is matched against both calendars, so a trade already
+ * on file is found wherever it is and keeps its calendar; only the new trades go to the calendar
+ * showing when he clicks Import, and the foot says which.
  */
 import { FileUp } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
@@ -19,7 +23,8 @@ import { announce, toast } from '../../state/actions'
 import { appNow } from '../../state/store'
 import { applyBatch, closeImport, dismissClockQuestion, openDay, saveConfig, switchClock, undoBatchStep } from '../actions'
 import { clock, count, dayLine, price, zoneName } from '../format'
-import { useAllEntries, useClockQuestion, useConfig, useToday, useUnit } from '../select'
+import { BookTag } from '../BookSwitch'
+import { useAllEntries, useClockQuestion, useConfig, useShowingBook, useToday, useUnit } from '../select'
 import { KindSelect, MenuSelect } from '../setup/parts'
 import type { ImportFile } from '../store'
 import { Money } from '../ui/Money'
@@ -410,7 +415,10 @@ export function pictureOnSheet(): boolean {
 
 export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
   const config = useConfig()
+  // Both calendars: a trade on file is matched wherever it is.
   const entries = useAllEntries()
+  // Where the new trades go (`book` below is the sheet's own id book, not a calendar).
+  const showing = useShowingBook()
   const today = useToday()
   const showMoney = useUnit() === 'money'
   const zone = config.profile.timeZone
@@ -422,9 +430,10 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
 
   const read = useMemo(() => readFiles(files.map((file) => ({ name: file.name, text: file.text, oversize: isOversize(file) })), zone), [files, zone])
   const review = useMemo(
-    () => (read.files.length === 0 ? null : reviewOf(read.files, { entries, config }, choices, { now: appNow(), newId, ids: book, today })),
-    [read, entries, config, choices, today]
+    () => (read.files.length === 0 ? null : reviewOf(read.files, { entries, config }, choices, { now: appNow(), newId, ids: book, today, book: showing })),
+    [read, entries, config, choices, today, showing]
   )
+  const anyNew = review !== null && review.days.some((day) => day.lines.some((line) => line.action === 'new'))
   const allHere = review !== null && review.tally.trades > 0 && review.days.every((day) => day.lines.every((line) => line.action === 'same'))
 
   // The toast of the import before this one sits at the bottom of the window, where this sheet's
@@ -515,6 +524,11 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
           {trouble ? (
             <p className="import-note is-main import-trouble" role="alert" data-testid="import-trouble">
               {trouble}
+            </p>
+          ) : null}
+          {anyNew ? (
+            <p className="import-book" data-testid="import-book">
+              New trades go to your <BookTag book={showing} testId="import-book-tag" /> calendar.
             </p>
           ) : null}
           <div className="import-actions">

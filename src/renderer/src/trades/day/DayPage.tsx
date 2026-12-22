@@ -17,18 +17,22 @@
  * The keyboard starts in the box when no trade of the day has words yet. A picture pasted, or
  * snapped by the app, while the morning or the chart area has the keyboard lands there.
  * His name, when the journal has one, is said here once, quietly above the date ("Sam’s day").
+ *
+ * Eval | Funded (DAY.md 5.1): the page is the date's page in one calendar (`book`, the one showing
+ * when it opened; the shell draws a new page when the switch flips). Its bar says which, and
+ * everything on it (the trades, the plan, the box, the pictures) is that calendar's.
  */
 import '../../styles/trades-day.css'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FocusEvent as ReactFocusEvent } from 'react'
-import type { DayKey } from '@shared/trades/types'
+import type { Book, DayKey } from '@shared/trades/types'
 import { IconButton } from '../../components/ui'
 import { addDayShots, cameBackFrom, dismissClockQuestion, openDay, registerPictureSink, switchClock, usedCameBackFrom } from '../actions'
 import { mayBeExport, takeExportDrop } from '../calendar/dropFile'
 import { DayChart } from '../chart/DayChart'
 import { day as dayShort, dayLong, zoneName } from '../format'
-import { useAllEntries, useClockQuestion, useConfig, useDayRecord, useDayTrades, useToday } from '../select'
-import { useTrades } from '../store'
+import { BookTag } from '../BookSwitch'
+import { useBookDays, useBookEntries, useClockQuestion, useConfig, useDayRecord, useDayTrades, useToday } from '../select'
 import { Page } from '../ui/Page'
 import { PageBar } from '../ui/PageBar'
 import { AboutDay, SessionLog } from './AboutDay'
@@ -40,6 +44,8 @@ import { TradeCards } from './TradeCards'
 
 export interface DayPageProps {
   day: DayKey
+  /** Whose page of the date: the calendar showing when it opened. */
+  book: Book
 }
 
 /** The one question about the clock (DAY.md 5.11): answered here, and then never asked again. */
@@ -69,19 +75,19 @@ function ClockLine() {
   )
 }
 
-/** While the keyboard is inside one of these areas, a picture that arrives is the area's. */
-function usePictureArea(day: DayKey, role: 'morning' | 'chart'): { onFocus: () => void; onBlur: (event: ReactFocusEvent<HTMLElement>) => void } {
+/** While the keyboard is inside one of these areas, a picture that arrives is the area's (on this page, in its calendar). */
+function usePictureArea(day: DayKey, role: 'morning' | 'chart', book: Book): { onFocus: () => void; onBlur: (event: ReactFocusEvent<HTMLElement>) => void } {
   const release = useRef<(() => void) | null>(null)
   useEffect(
     () => () => {
       release.current?.()
       release.current = null
     },
-    [day]
+    [day, book]
   )
   return {
     onFocus: () => {
-      release.current ??= registerPictureSink((metas) => addDayShots(day, metas, role) > 0)
+      release.current ??= registerPictureSink((metas) => addDayShots(day, metas, role, book) > 0)
     },
     onBlur: (event) => {
       if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return
@@ -93,16 +99,17 @@ function usePictureArea(day: DayKey, role: 'morning' | 'chart'): { onFocus: () =
   }
 }
 
-export function DayPage({ day }: DayPageProps) {
+export function DayPage({ day, book }: DayPageProps) {
   const today = useToday()
   const name = useConfig().profile.name.trim()
-  const trades = useDayTrades(day)
-  const record = useDayRecord(day)
-  const entries = useAllEntries()
-  const days = useTrades((s) => s.days)
+  const trades = useDayTrades(day, book)
+  const record = useDayRecord(day, book)
+  // ‹ › and Alt+← Alt+→ walk the days of this calendar.
+  const entries = useBookEntries(book)
+  const days = useBookDays(book)
   const { previous, next } = useMemo(() => neighbourDays(day, entries, days), [day, entries, days])
-  const morningArea = usePictureArea(day, 'morning')
-  const chartArea = usePictureArea(day, 'chart')
+  const morningArea = usePictureArea(day, 'morning', book)
+  const chartArea = usePictureArea(day, 'chart', book)
   const [dropping, setDropping] = useState(false)
 
   // Back from a trade's page: the eye and the keyboard return to that trade's card, not to the top of the day.
@@ -149,7 +156,14 @@ export function DayPage({ day }: DayPageProps) {
   )
 
   return (
-    <Page testId="day-page" bar={<PageBar backLabel="Back" end={steps}>{dayShort(day, today)}</PageBar>}>
+    <Page
+      testId="day-page"
+      bar={
+        <PageBar backLabel="Back" end={steps}>
+          {dayShort(day, today)} <BookTag book={book} testId="day-book" />
+        </PageBar>
+      }
+    >
       <article
         className={`dp${dropping ? ' is-dropping' : ''}`}
         data-day={day}
@@ -173,17 +187,17 @@ export function DayPage({ day }: DayPageProps) {
           <DayLine day={day} trades={trades} />
         </header>
 
-        <DayBox day={day} trades={trades} record={record} startHere={!wordsOnDay(trades) && returnedFrom === null} />
+        <DayBox day={day} book={book} trades={trades} record={record} startHere={!wordsOnDay(trades) && returnedFrom === null} />
 
         <div className="dp-area" {...morningArea}>
-          <Morning day={day} record={record} />
+          <Morning day={day} book={book} record={record} />
         </div>
         <div className="dp-area" {...chartArea}>
           <DayChart day={day} />
         </div>
 
         <TradeCards day={day} trades={trades} record={record} />
-        <AboutDay day={day} record={record} />
+        <AboutDay day={day} book={book} record={record} />
         <SessionLog day={day} />
       </article>
     </Page>

@@ -8,6 +8,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, re
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { BackupReader, exportBackup, importBackup } from '../../src/main/store/backup'
 import { Library } from '../../src/main/store/library'
 import { inNoFigure, isSaidOnly } from '@shared/trades/math'
 import { sanitizeEntryData } from '@shared/trades/sanitize'
@@ -947,6 +948,136 @@ describe('trades told to Q keep their said-only mark through a run of 0.8.1', ()
     const again = new Library(join(profile, 'library'))
     expect(again.db.restoreSaidMarks()).toBe(1)
     expect(again.db.getEntry('entry-import-00042')!.data.said).toEqual(SAID)
+    again.close()
+    const check = new DatabaseSync(join(profile, 'library', 'notes.db'), { readOnly: true })
+    expect(check.prepare('SELECT data_json FROM trades WHERE id = ?').get('entry-broken-00043')).toEqual({ data_json: '{ damaged by hand' })
+    check.close()
+  })
+})
+
+describe('trades in the Funded calendar keep it through a run of an older version', () => {
+  const ID = 'entry-funded-0000099'
+  const fundedData = (patch: Record<string, unknown> = {}) =>
+    sanitizeEntryData({ day: '2026-12-12', loggedAt: T0 + DAY, kind: 'trade', instrument: 'MES', direction: 'long', entryMin: 9 * 60 + 41, rawText: 'Made-up: went long MES at the retest.', book: 'funded', ...patch }, T0 + DAY)
+  /** A trade put in the Funded calendar by this version. */
+  const funded = (library: Library): void => {
+    library.openJournal('America/Chicago')
+    library.createEntry({ id: ID, data: fundedData() })
+  }
+  /** An older version saves the entry as it read it: its sanitizer knows no calendar, so the key is not written (its own saveEntry). */
+  const savedByOlder = (library: Library): void => {
+    const entry = library.db.getEntry(ID)!
+    const { book: _dropped, ...rest } = entry.data
+    const raw = new DatabaseSync(join(library.dataDir, 'notes.db'))
+    raw.prepare('UPDATE trades SET data_json = ?, updated_at = ?, revision = revision + 1 WHERE id = ?').run(JSON.stringify({ ...rest, rawText: `${rest.rawText} Edited there.` }), T0 + 2 * DAY, ID)
+    raw.close()
+  }
+  const entryOf = (profile: string) => {
+    const library = new Library(join(profile, 'library'))
+    try {
+      return library.db.getEntry(ID)!
+    } finally {
+      library.close()
+    }
+  }
+  const listed = (library: Library): string[] | undefined => library.db.getSetting<{ ids: string[] }>('fundedEntries')?.ids
+
+  it('an older version drops the key when it saves; the next start of this version puts it back, once, and changes nothing else', () => {
+    const profile = tempDir()
+    seedProfile(profile, '0.8.1')
+    const made = new Library(join(profile, 'library'))
+    funded(made)
+    made.close()
+    expect(entryOf(profile).data.book).toBe('funded')
+    runOlderVersion(profile, savedByOlder, T0 + 2 * DAY)
+    const stripped = entryOf(profile)
+    expect('book' in stripped.data).toBe(false)
+    expect(stripped.data.rawText).toBe('Made-up: went long MES at the retest. Edited there.')
+
+    const library = new Library(join(profile, 'library'))
+    expect(library.db.restoreFundedEntries()).toBe(1)
+    const back = library.db.getEntry(ID)!
+    expect(back.data.book).toBe('funded')
+    expect(back.revision).toBe(stripped.revision + 1)
+    expect(back.updatedAt).toBe(stripped.updatedAt)
+    // Nothing else changed in it (his edit made there stays), and the next start finds nothing to do.
+    const { book: _key, ...rest } = back.data
+    expect(rest).toEqual(stripped.data)
+    expect(library.db.restoreFundedEntries()).toBe(0)
+    expect(listed(library)).toEqual([ID])
+    library.close()
+  })
+
+  it('a move to Eval made in this version is not undone', () => {
+    const profile = tempDir()
+    seedProfile(profile, '0.6.1')
+    let clock = T0
+    const library = new Library(join(profile, 'library'), { now: () => (clock += 1000) })
+    funded(library)
+    const entry = library.db.getEntry(ID)!
+    const { book: _moved, ...rest } = entry.data
+    expect(library.saveEntry({ id: ID, expectedRevision: entry.revision, data: rest })).toMatchObject({ status: 'ok' })
+    expect(listed(library)).toEqual([])
+    expect(library.db.restoreFundedEntries()).toBe(0)
+    expect('book' in library.db.getEntry(ID)!.data).toBe(false)
+    library.close()
+  })
+
+  it('an entry gone for good leaves the row', () => {
+    const profile = tempDir()
+    seedProfile(profile, '0.6.1')
+    const library = new Library(join(profile, 'library'))
+    funded(library)
+    library.trashEntry(ID)
+    // In the Trash it is still Funded, and still listed.
+    expect(library.db.restoreFundedEntries()).toBe(0)
+    expect(listed(library)).toEqual([ID])
+    library.db.purgeEntries([ID])
+    expect(library.db.restoreFundedEntries()).toBe(0)
+    expect(listed(library)).toEqual([])
+    library.close()
+  })
+
+  it('a Replace from a backup that holds the entry in Eval leaves it in Eval: the row lets it go and the next start puts nothing back', async () => {
+    const profile = tempDir()
+    seedProfile(profile, '0.6.1')
+    const library = new Library(join(profile, 'library'))
+    library.openJournal('America/Chicago')
+    library.createEntry({ id: ID, data: fundedData({ book: undefined }) })
+    const file = join(tempDir(), 'eval.tnbackup')
+    await exportBackup(library, file, '0.0.0-test')
+    // Moved to Funded after the backup was made.
+    const entry = library.db.getEntry(ID)!
+    expect(library.saveEntry({ id: ID, expectedRevision: entry.revision, data: { ...entry.data, book: 'funded' } })).toMatchObject({ status: 'ok' })
+    expect(listed(library)).toEqual([ID])
+    const reader = await BackupReader.open(file)
+    expect(await importBackup(library, reader, 'replace', { appVersion: '0.0.0-test' })).toMatchObject({ ok: true })
+    reader.close()
+    expect('book' in library.db.getEntry(ID)!.data).toBe(false)
+    expect(listed(library)).toEqual([])
+    expect(library.db.restoreFundedEntries()).toBe(0)
+    expect('book' in library.db.getEntry(ID)!.data).toBe(false)
+    library.close()
+  })
+
+  it('an entry a backup brings in Funded is listed too, and a row damaged by hand is left exactly as it is', () => {
+    const profile = tempDir()
+    seedProfile(profile, '0.6.1')
+    const library = new Library(join(profile, 'library'))
+    const data = fundedData({ kind: 'day', rawText: 'Made-up: a funded day.' })
+    expect(data.book).toBe('funded')
+    library.db.insertImportedEntry({ id: 'entry-import-00042', data, createdAt: T0, updatedAt: T0, deletedAt: null, revision: 3 })
+    library.db.insertImportedEntry({ id: 'entry-broken-00043', data, createdAt: T0, updatedAt: T0, deletedAt: null, revision: 1 })
+    expect(listed(library)?.sort()).toEqual(['entry-broken-00043', 'entry-import-00042'])
+    library.close()
+    const raw = new DatabaseSync(join(profile, 'library', 'notes.db'))
+    raw.prepare('UPDATE trades SET data_json = ? WHERE id = ?').run('{ damaged by hand', 'entry-broken-00043')
+    raw.prepare('UPDATE trades SET data_json = ? WHERE id = ?').run(JSON.stringify({ ...data, book: undefined }), 'entry-import-00042')
+    raw.close()
+    const again = new Library(join(profile, 'library'))
+    expect(again.db.restoreFundedEntries()).toBe(1)
+    expect(again.db.getEntry('entry-import-00042')!.data).toMatchObject({ kind: 'day', book: 'funded' })
+    expect(again.db.restoreFundedEntries()).toBe(0)
     again.close()
     const check = new DatabaseSync(join(profile, 'library', 'notes.db'), { readOnly: true })
     expect(check.prepare('SELECT data_json FROM trades WHERE id = ?').get('entry-broken-00043')).toEqual({ data_json: '{ damaged by hand' })

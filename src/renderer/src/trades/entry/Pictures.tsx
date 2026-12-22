@@ -18,6 +18,7 @@
 import { ChevronDown, ImagePlus, Plus } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { flushSync } from 'react-dom'
+import { bookOf } from '@shared/trades/book'
 import { SHOT_ROLES, type Shot } from '@shared/trades/types'
 import { SpellTextArea } from '../../components/SpellInput'
 import { MenuList, Popover } from '../../components/ui'
@@ -49,7 +50,8 @@ interface Item {
 
 export function Pictures({ entryId }: { entryId: string }) {
   const entry = useEntry(entryId)
-  const dayRecord = useDayRecord(entry?.data.day ?? '')
+  // The day's own page in the trade's own calendar (its chart stands in when the trade has no picture).
+  const dayRecord = useDayRecord(entry?.data.day ?? '', entry ? bookOf(entry.data) : undefined)
   const drawn = useHasEntryChart(entryId)
   const shots = entry?.data.shots ?? []
   const [chosen, setChosen] = useState<string | null>(null)

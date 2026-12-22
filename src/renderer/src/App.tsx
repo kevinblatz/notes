@@ -203,10 +203,18 @@ export function App() {
         event.preventDefault()
         openPanel('settings')
       } else if (inFront === 'trades') {
-        // In Trades these two keys belong to the journal; they never reach the board underneath.
+        // In Trades these keys belong to the journal; they never reach the board underneath.
         // An open page is the tab's ground (it sits on the Esc stack): these keys work there too.
         const journalActions = journalIfLoaded()
-        if (overlayDepth() !== (journalActions?.baseDepth() ?? 0) || isTypingTarget(event.target) || event.shiftKey) return
+        if (overlayDepth() !== (journalActions?.baseDepth() ?? 0) || isTypingTarget(event.target)) return
+        if (event.shiftKey) {
+          // Ctrl+Shift+E: Eval | Funded, the calendar the whole tab shows (DAY.md 5.1).
+          if (key === 'e') {
+            event.preventDefault()
+            if (!event.repeat) journalActions?.toggleBook()
+          }
+          return
+        }
         if (key === 'n') {
           event.preventDefault()
           journalActions?.caretToBox()

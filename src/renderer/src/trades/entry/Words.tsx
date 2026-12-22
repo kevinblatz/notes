@@ -25,7 +25,7 @@ import { announce } from '../../state/actions'
 import { showInLog, undoEntryStep, updateEntry } from '../actions'
 import { planReading, receiptLine } from '../box/reading'
 import { count, r as rText, shortTally } from '../format'
-import { allEntries, queryContextOf, useConfig, useEntry, useUnit } from '../select'
+import { bookEntries, queryContextOf, useConfig, useEntry, useUnit } from '../select'
 import { getTrades } from '../store'
 import { Marked, markKindName, type TextMark } from '../ui/Marked'
 import { Money } from '../ui/Money'
@@ -273,13 +273,13 @@ export function Words({ entryId, walk }: { entryId: string; walk?: WalkWords }) 
   )
 }
 
-/** "FVG · 14 trades · 9 W 5 L · +$1,240 · Show them": what the trades with this tag made, under the lens. */
+/** "FVG · 14 trades · 9 W 5 L · +$1,240 · Show them": what the trades with this tag made in the calendar showing, under the lens. */
 function MarkPop({ mark }: { mark: TextMark }) {
   const unit = useUnit()
   // Worked out once, when the popover opens.
   const stats: MarkStats | null = useMemo(() => {
     const state = getTrades()
-    return markStats(mark, allEntries(state), state.config.ui.lens, queryContextOf(state))
+    return markStats(mark, bookEntries(state), state.config.ui.lens, queryContextOf(state))
   }, [mark])
   if (!stats) return null
   const tally = shortTally(stats)

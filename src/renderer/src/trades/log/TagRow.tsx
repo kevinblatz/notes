@@ -10,7 +10,7 @@
 import { useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { announce } from '../../state/actions'
 import { setLens } from '../actions'
-import { useAllEntries, useLens, useQueryContext } from '../select'
+import { useBookEntries, useLens, useQueryContext } from '../select'
 import { getTrades } from '../store'
 import { holdsSaid } from './facts'
 import { leadingTags, tagsOf, tagsShown, toggledTag, type Tag } from './tags'
@@ -33,7 +33,8 @@ function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
 }
 
 export function TagRow({ width }: { width: number }) {
-  const entries = useAllEntries()
+  // The calendar showing.
+  const entries = useBookEntries()
   const lens = useLens()
   const ctx = useQueryContext()
   const [all, setAll] = useState(false)

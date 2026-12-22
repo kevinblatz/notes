@@ -18,10 +18,10 @@
  */
 import { create } from 'zustand'
 import { readChart, type ChartFit, type ChartHints, type ChartImage, type ChartReading, type ChartRefusal } from '@shared/trades/chart'
-import type { DayKey, ImportPrefs, Shot } from '@shared/trades/types'
+import type { Book, DayKey, ImportPrefs, Shot } from '@shared/trades/types'
 import { announce } from '../../state/actions'
 import { saveConfig, updateDay } from '../actions'
-import { dayRecordOf, dayTradesOf } from '../select'
+import { dayRecordOf, dayTradesOf, showingBook } from '../select'
 import { getTrades } from '../store'
 import { fillsOf, fingerprint, offsetsFor, refusalWords, withFit } from './hints'
 import { loadPixels } from './pixels'
@@ -156,16 +156,19 @@ function readHere(image: ChartImage, hints: ChartHints): Promise<ChartReading> {
 /** Pictures being read now: a picture is never read twice at once. */
 const inFlight = new Map<string, Promise<ChartReading | null>>()
 
-const findShot = (day: DayKey, shotId: string): Shot | null => dayRecordOf(day)?.data.shots.find((shot) => shot.id === shotId && shot.role === 'chart') ?? null
+/** A chart picture on a day's page (in the calendar showing unless named). */
+const findShot = (day: DayKey, shotId: string, book: Book = showingBook()): Shot | null => dayRecordOf(day, undefined, book)?.data.shots.find((shot) => shot.id === shotId && shot.role === 'chart') ?? null
 
 /**
  * Read one chart picture of a day. A fit is stored on the picture; a refusal is remembered (see
- * above). Resolves the reading, or null when the picture is not there or already has a fit.
+ * above). Resolves the reading, or null when the picture is not there or already has a fit. The
+ * page it is on (its calendar) is read first: a flip while the picture is read never moves its fit.
  */
 export function readDayChart(day: DayKey, shotId: string): Promise<ChartReading | null> {
   const running = inFlight.get(shotId)
   if (running) return running
-  const shot = findShot(day, shotId)
+  const book = showingBook()
+  const shot = findShot(day, shotId, book)
   if (!shot || shot.chart) return Promise.resolve(null)
   const hints = hintsFor(day)
   const key = refusalKey(shot, hints)
@@ -182,7 +185,7 @@ export function readDayChart(day: DayKey, shotId: string): Promise<ChartReading 
     const fit = reading.fit
     if (fit) {
       rememberRefusal(key, null)
-      const stored = await updateDay(day, (data) => withFit(data, shotId, fit))
+      const stored = await updateDay(day, (data) => withFit(data, shotId, fit), { book })
       if (stored) {
         setStatus(shotId, null)
         void rememberOffset(fit.offsetMin)

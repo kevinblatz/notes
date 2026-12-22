@@ -8,6 +8,7 @@
  * review opens the one before it, the day he just traded.
  */
 import { ctParts } from '@shared/bias/clock'
+import { soleBookOf } from '@shared/trades/book'
 import { dayRollMinutes, tradingDayAt } from '@shared/trades/time'
 import { switchTab } from '../state/actions'
 
@@ -33,13 +34,19 @@ export function reviewedDay(at: number, zone: string): string {
   return tradingDayAt(ended, zone)
 }
 
-/** A day's page in Trades, with any other page closed first: `dayOf` names it on the journal's clock, once the journal is read. */
+/**
+ * A day's page in Trades, with any other page closed first: `dayOf` names it on the journal's
+ * clock, once the journal is read. In the calendar (Eval | Funded) that has trades that day when
+ * only one has; otherwise in the calendar showing.
+ */
 export async function openDayInTrades(dayOf: (zone: string) => string): Promise<boolean> {
   const [{ closePages, ensureJournalLoaded, openDay }, { getTrades }] = await Promise.all([import('../trades/actions'), import('../trades/store')])
   await ensureJournalLoaded()
   if (!(await switchTab('trades'))) return false
   closePages()
-  openDay(dayOf(getTrades().config.profile.timeZone))
+  const { config, entries } = getTrades()
+  const day = dayOf(config.profile.timeZone)
+  openDay(day, { book: soleBookOf(Object.values(entries), day) })
   return true
 }
 

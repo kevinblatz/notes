@@ -604,6 +604,31 @@ Good to know:
 losses, and a star when a trade that day is starred. Each week's total sits on the right, and the
 month's total at the top. Click a day (or **Enter**) to open it.
 
+**Eval | Funded: two calendars, one switch.** At the top of the calendar, before **Calendar ·
+Trades · Stats · Study**, a tiny switch reads **Eval | Funded**. One click (or **Ctrl + Shift + E**
+anywhere in Trades, when you are not typing in a field) flips the whole tab to the other calendar:
+the knob springs across and the calendar fades up. Eval is plain. Funded is gold turning to money
+green, and flipping to it lights the switch for a moment, with a few tiny glints; flipping back is
+calm. With **Settings → Motion → Reduced** the colours change and nothing moves. Every number
+follows the switch: the calendar, its money and counts, Trades, Stats, Study, each day's page and
+each trade's page ("Trade 3 of 11"). It remembers where you left it. Everything you had before the
+switch existed is in **Eval**; nothing was moved or changed.
+
+- New trades go to the calendar that is showing: the quick box (its corner says which), the day's
+  box, an import ("New trades go to your Funded calendar" at the foot of the review) and Q's **Log
+  a trade**. A trade already on file is found in either calendar and stays where it is, so one real
+  trade is never two.
+- Each calendar has its own day pages: the plan, About the day, pictures and write-ups of a date in
+  Eval and in Funded never mix. A day's page and a trade's page say which calendar they are in.
+- On a trade's page, **⋯ → Move to Funded** (or **Move to Eval**) moves that one trade, with
+  **Undo**.
+- Shared by both: your notes, Q (it reads both calendars and keeps counting them together, so it
+  still knows everything: [Q guide](docs/Q.md#eval-and-funded-q-reads-both-calendars)), your
+  accounts, Journal setup (rules, setups, lists, times), the period, filters and saved views. The
+  Accounts menu's **Kind → Evals / Funded** still filters by account kind, not by calendar.
+- Backups carry both calendars and the switch; **⋯ → Export CSV** exports both calendars, with a
+  **calendar** column on every row (the list's own export is the calendar showing).
+
 **The day's chart**: once read, each trade sits on its candles the way TradingView's long / short
 position tool draws one: the target and stop zones, the entry, the exit, and its tags (In, Out with
 the money, Stop, Target). Point at a trade to light its card; click it to open the trade. The line
@@ -697,7 +722,7 @@ confluence, **confluences together**, long or short, starred, your names for tra
 mistake, account): each row is the trades that share it and what they made. Any row opens those
 trades.
 
-**Journal setup** (the gear menu, or **⋯** in Trades): your accounts (with the names the copier
+**Journal setup** (the gear menu, or **⋯** in Trades, shared by both calendars): your accounts (with the names the copier
 uses), groups for the copier, your lists of setups, confluences, states of mind and mistakes
 ("also written as" teaches the journal your own spellings), **You** (what to call you, **My
 clock**, fees per contract per side, my usual stop), your sessions and killzones with **Notes
@@ -895,8 +920,9 @@ Gear, then **Backup and import**. Keep a [separate backup of the Lab data](docs/
 recording folder and original linked videos. A journal backup cannot restore those videos.
 
 - **Export backup** writes one `.tnbackup` file containing every note (including Trash), every
-  screenshot at full resolution, your arrangement, pins and settings. Keep a copy somewhere
-  other than this computer.
+  screenshot at full resolution, your arrangement, pins and settings, and your trade journal with
+  both calendars (Eval and Funded) and which one was showing. Keep a copy somewhere other than
+  this computer.
 - **Import** first shows what the chosen file contains. Then you choose:
   - **Add to my notes** keeps everything you have and adds the backup's notes at the bottom of
     the board. Notes you already have are skipped; if the wording differs, the backup's version

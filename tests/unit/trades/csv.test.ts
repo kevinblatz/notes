@@ -82,11 +82,23 @@ describe('the file', () => {
     expect(csv.replace(/\r\n/g, '').split('\n')).toHaveLength(1 + 6)
     expect(parse(csv.slice(1))[0]).toEqual(CSV_COLUMNS)
     expect(CSV_COLUMNS).toEqual([
-      'entry id', 'day', 'weekday', 'kind', 'missed', 'time in', 'time out', 'session', 'instrument', 'direction', 'bias', 'setup', 'confluences', 'timeframes', 'in', 'stop',
+      'entry id', 'day', 'weekday', 'kind', 'calendar', 'missed', 'time in', 'time out', 'session', 'instrument', 'direction', 'bias', 'setup', 'confluences', 'timeframes', 'in', 'stop',
       'target', 'out', 'points', 'R', 'outcome', 'trades in run', 'winners', 'losers', 'account', 'account kind', 'firm', 'accounts in row', 'contracts', 'net', 'net basis',
       'fees', 'plan followed', 'plan answered', 'rules broken', 'mistakes', 'states', 'states before', 'states during', 'states after', 'take again', 'model', 'looked at',
       'logged at', 'pictures', 'paragraph'
     ])
+  })
+
+  it('says which calendar each entry is in: Eval, or Funded (book.ts), right after its kind', () => {
+    const rows = table([filed(entry('entry-eval', { rawText: 'an eval trade' })), filed(entry('entry-funded', { rawText: 'a funded trade', book: 'funded' }))])
+    expect(rows.map((row) => [row['entry id'], row.kind, row.calendar])).toEqual([
+      ['entry-eval', 'trade', 'Eval'],
+      ['entry-funded', 'trade', 'Funded']
+    ])
+    expect(CSV_COLUMNS.indexOf('calendar')).toBe(CSV_COLUMNS.indexOf('kind') + 1)
+    // His words stay the last cell of the row.
+    expect(entriesToCsv([filed(entry('entry-funded-plain', { rawText: 'plain words', book: 'funded' }))], config)).toContain(',Funded,')
+    expect(entriesToCsv([filed(entry('entry-funded-plain', { rawText: 'plain words', book: 'funded' }))], config)).toContain(',plain words\r\n')
   })
 
   it('writes just the header for no entries, and never a draft or a trashed entry', () => {

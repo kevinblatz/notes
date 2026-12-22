@@ -14,7 +14,7 @@ import { netOf, tradeR, type QueryContext } from '@shared/trades/query'
 import type { Entry } from '@shared/trades/types'
 import { openEntry, toggleStar } from '../actions'
 import { day as dayText, price, pts, r as rText, tradeTitle, type Unit } from '../format'
-import { useAllEntries, useQueryContext, useUnit } from '../select'
+import { useBookEntries, useQueryContext, useUnit } from '../select'
 import { Money } from '../ui/Money'
 import { Num } from '../ui/Num'
 import { ResultMark, resultName } from '../ui/ResultMark'
@@ -92,7 +92,8 @@ function ShelfTile({ entry, index, ctx, unit }: { entry: Entry; index: number; c
 }
 
 export function Shelf() {
-  const entries = useAllEntries()
+  // The starred trades of the calendar showing.
+  const entries = useBookEntries()
   const ctx = useQueryContext()
   const unit = useUnit()
   const zone = ctx.config.profile.timeZone

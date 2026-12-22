@@ -109,6 +109,16 @@ Q takes them into consideration:
 - **Similar setups** treats your market reads written before the entry since the session before it closed (4 PM CT the trading day before; Friday’s for Monday, so what you write in the 4–5 PM halt or over the weekend counts) as part of the trade’s pre-entry context, like a **Before** picture: a read from the morning counts for an afternoon trade, apart from the stretch the trade’s page shows and whatever its setting. Only lines you began more than five minutes before the entry and never changed after it count (a line you were still writing when you entered may hold words from after it), and a read that names another market or the other side is not this trade’s. Nothing written after the entry counts, and a line you write or change after it, below, above or between your lines, changes nothing of what you had read. A trade whose only pre-entry context is such a read is picked and compared like any other.
 - A note is never a trade. The calendar’s entry is the trade and your notes are its context: they make, change and count no trade, and no rate comes from them.
 
+## Eval and Funded: Q reads both calendars
+
+Trades has two calendars, **Eval** and **Funded**, and a switch at the top of the calendar flips the whole tab between them (Ctrl+Shift+E). The switch changes what Trades shows, never what Q knows: Q reads the trades and day pages of both calendars, so nothing you wrote in one is hidden from it.
+
+- **Your stats are both calendars together.** Insights, “Ask about your own trades”, Similar setups, What if, Behavior, Matches, Lab, Decisions and the replay’s protected footage read every trade, whichever calendar is showing. The same minimum of **30** results holds; both calendars together reach it sooner. Trade and loss limit reminders are about you, not a calendar.
+- **Log a trade** is kept in the calendar showing in Trades when Q saves it. The reply says so on its last line when it is your Funded calendar (“In your Funded calendar.”), or when the trade it found is in the other calendar; an Eval trade with Eval showing reads exactly as before.
+- **Matching spans both.** When your words fit a trade already on file, in either calendar, Q puts them on that trade and it stays in its calendar, so one real trade is never two entries. The import does the same.
+- **Behavior reads both pages of a date as one.** Your sleep, your feelings in the plan and a payout said on either day page count that day.
+- **View trade** and **Open** from Q open the trade in its own calendar: Trades flips to it. The review reminder’s **Open the day** opens the calendar that has trades that day when only one has.
+
 ## Review your chart
 
 **For a screenshot**, use **Chart** to capture a supported TradingView window, or paste, drop or attach two images through **+**. Include symbol, timeframe, session, price scale and enough earlier action to see the level form. Review the entire image for private information, including browser tabs. Nothing is sent until you ask. A configured vision model can suggest markers. Verify them on the original chart. This one-time capture is separate from an active Session replay recording.

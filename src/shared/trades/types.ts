@@ -227,6 +227,8 @@ export interface JournalUi {
   activeViewId: string | null
   calendarTint: 'money' | 'plan'
   statsPage: StatsPage
+  /** The calendar showing. Missing: Eval. Never written as 'eval'. */
+  book?: 'funded'
 }
 
 /** Stored as one settings row ('journal'); travels in backups. */
@@ -251,6 +253,8 @@ export interface JournalConfig {
 
 /** 'day' is a trading day's own record (DAY.md 3): never a trade, kept out of every list and figure. */
 export type EntryKind = 'trade' | 'run' | 'day'
+/** Which calendar an entry is in (book.ts): Eval or Funded. He chooses it; it is never worked out from an account. */
+export type Book = 'eval' | 'funded'
 export type Direction = 'long' | 'short'
 export type Bias = 'bullish' | 'bearish' | 'neutral'
 export type Outcome = 'win' | 'loss' | 'breakeven'
@@ -480,6 +484,11 @@ export interface EntryData {
   label?: string
   /** On a day record only. */
   dayNotes?: DayNotes | null
+  /**
+   * In the Funded calendar (book.ts). Missing: Eval (everything from before the calendars). Never
+   * written as 'eval'. On trades, runs and day pages; the box's draft has none until it is sent.
+   */
+  book?: 'funded'
 }
 
 /**

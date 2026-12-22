@@ -5,19 +5,23 @@
  *   Trade 3 of 11     its number among its day's trades that count, with ‹ › through all of the
  *                     day's entries (Alt+← and Alt+→ do the same); an entry no figure counts says
  *                     what it is instead ("Said only", "Not taken", "Note": entry/model.ts `placeInDay`)
+ *   Eval | Funded     which calendar it is in (DAY.md 5.1), quietly
  *   Saved             said once, quietly; "Not saved · Try again" when a write failed
  *   ☆                 the star of a trade to come back to (S)
- *   Trash, ⋯          One trade | Several, Didn't take it, Log time…, Go through the day, Move to Trash
+ *   Trash, ⋯          One trade | Several, Didn't take it, Log time…, Go through the day,
+ *                     Move to Funded (or Eval), Move to Trash
  *
  * Going through the day (import/WalkPage.tsx) uses the same bar with its own middle:
  * "Going through the day · 3 of 5". Every change goes through `updateEntry` as one undo step.
  */
 import { ArrowLeft, ChevronLeft, ChevronRight, MoreHorizontal, Trash2 } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
+import { BOOK_NAME, bookOf, otherBook } from '@shared/trades/book'
 import { setByHand, type HandValues } from '@shared/trades/reader/apply'
 import type { Entry, EntryData } from '@shared/trades/types'
 import { IconButton, MenuList, Popover, type MenuEntry } from '../../components/ui'
-import { backPage, openWalk, toggleStar, trashEntry, updateEntry } from '../actions'
+import { backPage, moveEntry, openWalk, toggleStar, trashEntry, updateEntry } from '../actions'
+import { BookTag } from '../BookSwitch'
 import { setKindByHand, tookIt } from '../box/reading'
 import { dayTradesOf } from '../select'
 import { getTrades, useTrades } from '../store'
@@ -99,9 +103,9 @@ const change = (entryId: string, recipe: (data: EntryData) => EntryData, label: 
   void updateEntry(entryId, recipe, { undoLabel: label })
 }
 
-/** The day's trades that have no words yet, in time order, starting from this one when it is one of them. */
+/** The day's trades (in its own calendar) that have no words yet, in time order, starting from this one when it is one of them. */
 function withoutWords(entry: Entry): string[] {
-  const ids = dayTradesOf(entry.data.day)
+  const ids = dayTradesOf(entry.data.day, getTrades(), bookOf(entry.data))
     .filter((other) => other.data.rawText.trim() === '')
     .map((other) => other.id)
   const at = ids.indexOf(entry.id)
@@ -124,11 +128,14 @@ export function EntryBarEnd({ entry, walking = false }: { entry: Entry; walking?
     { label: 'Log time…', onSelect: () => setTimeOpen(true) },
     ...(toWalk.length > 0 ? [{ label: toWalk.length === 1 ? 'Write on the trade without notes' : `Go through the ${toWalk.length} trades without notes`, onSelect: () => openWalk(toWalk, 0) } as MenuEntry] : []),
     { kind: 'separator' },
+    // Into the other calendar (DAY.md 5.1): one quiet item, one undo step.
+    ...(walking ? [] : [{ label: `Move to ${BOOK_NAME[otherBook(bookOf(data))]}`, onSelect: () => void moveEntry(entry.id) } as MenuEntry]),
     { label: 'Move to Trash', danger: true, icon: <Trash2 size={14} />, onSelect: () => void trashEntry(entry.id) }
   ]
 
   return (
     <>
+      <BookTag book={bookOf(data)} testId="entry-book" />
       <SavedState entryId={entry.id} />
       <Star on={data.starredAt != null} onToggle={() => void toggleStar(entry.id)} testId="entry-star" />
       <IconButton label="Move to Trash" data-testid="entry-trash" onClick={() => void trashEntry(entry.id)}>

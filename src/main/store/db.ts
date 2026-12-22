@@ -209,6 +209,14 @@ const SAID_MARKS_SETTING = 'saidMarks'
  * the rule, which is worked out from each entry every time. Q 0.8.1 leaves the row alone.
  */
 const SAID_TYPED_NOTICE_SETTING = 'saidTypedNotice'
+/**
+ * The id of every entry in the Funded calendar (shared/trades/book.ts), kept beside the entries as
+ * `{ version: 1, ids }`. 0.9.0 and Q 0.8.1 know no calendar: they drop `book` when they save an
+ * entry, which would put a Funded trade or day page in Eval without a word. Kept in step by every
+ * write here, in the same transaction; `restoreFundedEntries` puts the key back at the next start
+ * of this version. Not in backups: `insertImportedEntry` rebuilds it from the entries restored.
+ */
+const FUNDED_SETTING = 'fundedEntries'
 
 const isSaidMark = (value: unknown): value is SaidMark => {
   const mark = value as Partial<SaidMark> | null
@@ -614,6 +622,7 @@ export class NotesDb {
       this.stmt('INSERT INTO trades (id, data_json, created_at, updated_at, revision) VALUES (?, ?, ?, ?, 1)').run(input.id, JSON.stringify(data), now, now)
       this.linkEntryAttachments(input.id, data)
       this.keepSaidMark(input.id, data.said, null)
+      this.keepFunded(input.id, data.book === 'funded', false)
       return this.getEntry(input.id)!
     })
   }
@@ -632,6 +641,7 @@ export class NotesDb {
       this.stmt('UPDATE trades SET data_json = ?, updated_at = ?, revision = revision + 1 WHERE id = ?').run(JSON.stringify(data), now, input.id)
       this.linkEntryAttachments(input.id, data)
       this.keepSaidMark(input.id, data.said, current.data.said)
+      this.keepFunded(input.id, data.book === 'funded', current.data.book === 'funded')
       return { status: 'ok', entry: this.getEntry(input.id)! }
     })
   }
@@ -699,6 +709,59 @@ export class NotesDb {
         if (isSaidOnly(data)) restored++
       }
       if (dropped) this.setSetting(SAID_MARKS_SETTING, { version: 1, marks })
+      return restored
+    })
+  }
+
+  /** The entries in the Funded calendar as the row beside them lists them (FUNDED_SETTING). */
+  private fundedIds(): string[] {
+    const stored = this.getSetting<{ ids?: unknown }>(FUNDED_SETTING)
+    if (!stored || !Array.isArray(stored.ids)) return []
+    return [...new Set(stored.ids.filter((id): id is string => typeof id === 'string'))]
+  }
+
+  /**
+   * Keep the row beside the entries in step with an entry written here: a Funded entry is listed,
+   * one that is no longer Funded leaves it. `listed`: the row may hold this id already (it was
+   * Funded, or a backup brings it in). An Eval entry that never was Funded costs nothing.
+   */
+  private keepFunded(id: string, funded: boolean, listed: boolean): void {
+    if (!funded && !listed) return
+    const ids = this.fundedIds()
+    if (ids.includes(id) === funded) return
+    this.setSetting(FUNDED_SETTING, { version: 1, ids: funded ? [...ids, id] : ids.filter((other) => other !== id) })
+  }
+
+  /**
+   * At start-up: put the Funded calendar back on every entry an older version saved without it
+   * (0.9.0 and Q 0.8.1 drop the key they do not know), so a Funded trade or day page never moves
+   * to Eval behind his back. Entries gone for good leave the row. The entry's time of last change
+   * stays: he changed nothing. A row damaged by hand is left exactly as it is. Returns how many
+   * were put back.
+   */
+  restoreFundedEntries(): number {
+    const ids = this.fundedIds()
+    if (ids.length === 0) return 0
+    return this.transaction(() => {
+      // Only the entries that lost the key, and the ones that are gone.
+      const rows = this.stmt(
+        `SELECT f.value AS id, t.id IS NULL AS gone FROM json_each(?) AS f LEFT JOIN trades AS t ON t.id = f.value
+         WHERE t.id IS NULL OR (CASE WHEN json_valid(t.data_json) THEN json_extract(t.data_json, '$.book') IS NOT 'funded' ELSE 0 END)`
+      ).all(JSON.stringify(ids)) as Array<{ id: string; gone: number }>
+      let restored = 0
+      const gone = new Set<string>()
+      for (const row of rows) {
+        if (row.gone) {
+          gone.add(row.id)
+          continue
+        }
+        const entry = this.getEntry(row.id)
+        if (!entry || entry.data.book === 'funded') continue
+        const data = sanitizeEntryData({ ...entry.data, book: 'funded' }, entry.createdAt)
+        this.stmt('UPDATE trades SET data_json = ?, revision = revision + 1 WHERE id = ?').run(JSON.stringify(data), row.id)
+        restored++
+      }
+      if (gone.size > 0) this.setSetting(FUNDED_SETTING, { version: 1, ids: ids.filter((id) => !gone.has(id)) })
       return restored
     })
   }
@@ -1047,6 +1110,8 @@ export class NotesDb {
     )
     this.linkEntryAttachments(entry.id, data)
     this.keepSaidMark(entry.id, data.said, null)
+    // Always reconciled: a Replace leaves the row in place, so a restored entry may reuse an id it lists.
+    this.keepFunded(entry.id, data.book === 'funded', true)
   }
 
   /** Put a whole config in place (used by import). Unlike a save from the window, nothing is held back. */

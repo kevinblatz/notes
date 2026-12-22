@@ -10,7 +10,7 @@
  * so to the box.
  */
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import type { DayKey, Entry } from '@shared/trades/types'
+import type { Book, DayKey, Entry } from '@shared/trades/types'
 import { announce } from '../../state/actions'
 import { takeBoxWanted, undoJournal } from '../actions'
 import { answerLine, wordsOnDay, type Answer } from './model'
@@ -18,6 +18,8 @@ import { draftOf, keepDraft, onWordsReturned, placeWriteUp, undoPlacing } from '
 
 export interface DayBoxProps {
   day: DayKey
+  /** Whose page of the date (DayPage's own): its draft, and where the words are placed. */
+  book: Book
   trades: readonly Entry[]
   record: Entry | null
   /** The keyboard starts here when the page opens (no trade of the day has words yet). */
@@ -27,7 +29,7 @@ export interface DayBoxProps {
 const MORE = 'More about the day, or about a trade'
 const PROMPT = 'Tell me about the day. Go trade by trade or put it all down at once: I put each part on its trade.'
 
-export function DayBox({ day, trades, record, startHere }: DayBoxProps) {
+export function DayBox({ day, book, trades, record, startHere }: DayBoxProps) {
   const field = useRef<HTMLTextAreaElement>(null)
   const hintId = useId()
   const [answer, setAnswer] = useState<Answer | null>(null)
@@ -50,12 +52,13 @@ export function DayBox({ day, trades, record, startHere }: DayBoxProps) {
   // A placing was taken back, here or by Ctrl+Z elsewhere: his words are in the day's draft again, and so in the box.
   useEffect(
     () =>
-      onWordsReturned((of) => {
-        if (of !== day) return
-        if (field.current) field.current.value = draftOf(day)
+      onWordsReturned((of, ofBook) => {
+        // Another page's words (another date, or this date in the other calendar) are not this box's.
+        if (of !== day || ofBook !== book) return
+        if (field.current) field.current.value = draftOf(day, book)
         setAnswer(answerLine({ kind: 'undone' }))
       }),
-    [day]
+    [day, book]
   )
 
   // The day is told already (words on a trade, or a write-up kept): the box asks for more, in one line.
@@ -66,16 +69,16 @@ export function DayBox({ day, trades, record, startHere }: DayBoxProps) {
     if (!box || busy || box.value.trim() === '') return
     const text = box.value
     setBusy(true)
-    const result = await placeWriteUp(day, text).catch(() => ({ kind: 'failed' as const }))
+    const result = await placeWriteUp(day, text, book).catch(() => ({ kind: 'failed' as const }))
     setBusy(false)
     if (result.kind === 'nothing') return
     if (result.kind === 'placed') {
       // Only what was placed leaves the box: anything typed meanwhile stays.
       if (box.value === text) box.value = ''
-      keepDraft(day, box.value)
+      keepDraft(day, box.value, book)
     } else if (result.kind === 'already') {
       box.value = ''
-      keepDraft(day, '')
+      keepDraft(day, '', book)
     }
     const next = answerLine(result)
     setAnswer(next)
@@ -102,7 +105,7 @@ export function DayBox({ day, trades, record, startHere }: DayBoxProps) {
         <textarea
           ref={field}
           className="dp-box-input"
-          defaultValue={draftOf(day)}
+          defaultValue={draftOf(day, book)}
           placeholder={more ? MORE : PROMPT}
           aria-label="Tell me about the day"
           aria-describedby={hintId}
@@ -110,7 +113,7 @@ export function DayBox({ day, trades, record, startHere }: DayBoxProps) {
           spellCheck={false}
           autoCapitalize="off"
           readOnly={busy}
-          onInput={(event) => keepDraft(day, event.currentTarget.value)}
+          onInput={(event) => keepDraft(day, event.currentTarget.value, book)}
           onKeyDown={onKeyDown}
           data-testid="day-box"
         />

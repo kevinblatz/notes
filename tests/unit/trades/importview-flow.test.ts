@@ -230,6 +230,23 @@ describe('importing', () => {
     expect(b.state.opened).toEqual([])
   })
 
+  it('Eval | Funded: importing onto one calendar leaves the other one’s typed trades of that day exactly as they are', () => {
+    // Made up: typed that day, on no account, and at a price and side no trade of the file has.
+    const typed = (id: string, patch: Partial<EntryData> = {}): Entry =>
+      asEntry(id, sanitizeEntryData({ kind: 'trade', day: TODAY, loggedAt: NOW, instrument: 'NQ', direction: 'short', entryMin: 14 * 60 + 30, entryPrice: 2_500_000, exitPrice: 2_499_000, rawText: 'one more by hand', legs: [], ...patch }, NOW))
+    const day = given('day-four-accounts.csv')
+    const config = defaultJournalConfig(ZONE, NOW)
+    const fileDay = harness(config).review([day]).days[0]!.day
+    const entries = [typed('typed-eval-1', { day: fileDay }), typed('typed-funded-1', { day: fileDay, book: 'funded' })]
+    for (const book of ['eval', 'funded'] as const) {
+      const review = reviewOf(readFiles([day], ZONE).files, { config, entries }, startingChoices(), { now: NOW, newId: ids('id'), ids: idBook(ids('kept')), today: TODAY, book })
+      expect(review.plan.counts.new, book).toBe(8)
+      const update = stepsOf(review, [], TODAY).update
+      expect(update.map((item) => item.id), book).toEqual([`typed-${book}-1`])
+      expect(update[0]!.data.legs.length, book).toBeGreaterThan(0)
+    }
+  })
+
   it('remembers the Downloads files it took, the newest 40', () => {
     const { review, config } = harness()
     const steps = stepsOf(review([given('day-four-accounts.csv')]), ['orders_history_1.csv|100|5'], TODAY)

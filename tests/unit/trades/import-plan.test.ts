@@ -665,6 +665,26 @@ describe('a trade he typed himself', () => {
     expect([again.counts.same, again.alongside]).toEqual([3, []])
   })
 
+  it('Eval | Funded: a trade the file does not hold takes accounts only from the file’s trades of its own calendar', () => {
+    const solo = config()
+    const bare = { entryMin: 9 * 60 + 22, entryPrice: 736500, exitPrice: 736600, direction: 'short' as const, contracts: 8, legs: [] }
+    const ofEval = typed(bare)
+    const ofFunded = typed({ ...bare, book: 'funded' })
+    const both = [ofEval, ofFunded]
+    // The evaluation account's file, new trades going to Eval: his Funded trade of that day is left exactly as it is.
+    const toEval = planImport([file(day())], { entries: both, config: solo }, options())
+    expect(toEval.alongside.map((item) => [item.entryId, item.data.legs.map((l) => l.accountId)])).toEqual([[ofEval.id, ['acct-eval-1']]])
+    // The same with Funded showing, for the funded account's file: his Eval trade is left as it is.
+    const toFunded = planImport([file(day(A3))], { entries: both, config: solo }, { ...options(), book: 'funded' })
+    expect(toFunded.alongside.map((item) => [item.entryId, item.data.legs.map((l) => l.accountId)])).toEqual([[ofFunded.id, ['acct-pa-1']]])
+    expect(toFunded.alongside[0]!.data.book).toBe('funded')
+    // A trade already on file counts in its own calendar, whichever is showing: Eval's file again, with Funded showing.
+    const stored = applied(both, toEval)
+    const again = planImport([file(day())], { entries: stored, config: solo }, { ...options(), book: 'funded' })
+    expect(again.counts.new).toBe(0)
+    expect(again.alongside.map((item) => item.entryId)).toEqual([ofEval.id])
+  })
+
   it('keeps a stop he gave when the file has none, and takes the file’s when it has one', () => {
     const usual = config((c) => (c.profile.usualStop = { sp: 1000, nq: null }))
     const said = typed({ stopDistance: 800, origins: { stopDistance: { from: 'words', key: 'stopDistance:8' } }, r: null })

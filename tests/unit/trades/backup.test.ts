@@ -356,6 +356,72 @@ describe('backup format version 2', () => {
   })
 })
 
+describe('Eval | Funded in a backup (DAY.md 5.1)', () => {
+  /** Two Eval trades, a Funded trade, and an Eval and a Funded page of one date, with the switch on Funded. */
+  function bothCalendars(dir = tempDir()): Library {
+    const lib = new Library(dir)
+    lib.saveJournalConfig({ ...SOURCE_CONFIG, ui: { ...SOURCE_CONFIG.ui, book: 'funded' } })
+    lib.createEntry({ id: entryId(1), data: entry({ rawText: 'eval trade one', instrument: 'MES', direction: 'long' }) })
+    lib.createEntry({ id: entryId(2), data: entry({ rawText: 'eval trade two', instrument: 'MES', direction: 'short' }) })
+    lib.createEntry({ id: entryId(3), data: entry({ rawText: 'funded trade', instrument: 'MES', direction: 'long', book: 'funded' }) })
+    lib.createEntry({ id: entryId(4), data: entry({ kind: 'day', dayNotes: { morning: 'Eval plan: wait for the sweep.', writeUps: [] } }) })
+    lib.createEntry({ id: entryId(5), data: entry({ kind: 'day', dayNotes: { morning: 'Funded plan: one trade, small.', writeUps: [] }, book: 'funded' }) })
+    return lib
+  }
+
+  it('Replace puts both calendars back exactly: the two pages of one date, the switch, and the row of Funded ids', async () => {
+    const source = bothCalendars()
+    const file = join(tempDir(), 'j.tnbackup')
+    await exportBackup(source, file, APP.appVersion)
+    const reader = await BackupReader.open(file)
+    expect(reader.journal.config?.ui.book).toBe('funded')
+    expect(reader.journal.entries.filter((e) => e.data.book === 'funded').map((e) => e.id)).toEqual([entryId(3), entryId(5)])
+
+    const target = new Library(tempDir())
+    target.createEntry({ id: entryId(60), data: entry({ rawText: 'will be replaced' }) })
+    const result = await importBackup(target, reader, 'replace', APP)
+    reader.close()
+    expect(result).toMatchObject({ ok: true, entriesAdded: 5, entriesCopied: 0 })
+    expect(stored(target)).toEqual(stored(source))
+    expect(target.getJournalConfig().ui.book).toBe('funded')
+    expect(target.getJournalConfig()).toEqual(source.getJournalConfig())
+    // Two day records on that date, only the Funded one with the key.
+    const pages = target.db.listAllEntries().filter((e) => e.data.kind === 'day' && e.data.day === '2026-11-19')
+    expect(pages.map((e) => [e.id, e.data.book ?? 'eval', e.data.dayNotes?.morning])).toEqual([
+      [entryId(4), 'eval', 'Eval plan: wait for the sweep.'],
+      [entryId(5), 'funded', 'Funded plan: one trade, small.']
+    ])
+    expect(target.db.getSetting<{ ids: string[] }>('fundedEntries')?.ids.sort()).toEqual([entryId(3), entryId(5)])
+    expect(target.db.restoreFundedEntries()).toBe(0)
+    source.close()
+    target.close()
+  })
+
+  it('Merge of a backup from before the calendars skips every entry as identical, makes no copy, and keeps the switch on Funded', async () => {
+    // Before the calendars: everything Eval.
+    const before = new Library(tempDir())
+    before.saveJournalConfig(SOURCE_CONFIG)
+    before.createEntry({ id: entryId(1), data: entry({ rawText: 'eval trade one', instrument: 'MES', direction: 'long' }) })
+    before.createEntry({ id: entryId(2), data: entry({ rawText: 'eval trade two', instrument: 'MES', direction: 'short' }) })
+    before.createEntry({ id: entryId(4), data: entry({ kind: 'day', dayNotes: { morning: 'Eval plan: wait for the sweep.', writeUps: [] } }) })
+    const file = join(tempDir(), 'old.tnbackup')
+    await exportBackup(before, file, APP.appVersion)
+
+    // Now: the same entries, and the Funded calendar beside them.
+    const now = bothCalendars()
+    const held = stored(now)
+    const reader = await BackupReader.open(file)
+    const result = await importBackup(now, reader, 'merge', APP)
+    reader.close()
+    expect(result).toMatchObject({ entriesAdded: 0, entriesSkipped: 3, entriesCopied: 0 })
+    expect(stored(now)).toEqual(held)
+    expect(now.getJournalConfig().ui.book).toBe('funded')
+    expect(now.db.getSetting<{ ids: string[] }>('fundedEntries')?.ids.sort()).toEqual([entryId(3), entryId(5)])
+    before.close()
+    now.close()
+  })
+})
+
 describe('a version 1 backup', () => {
   const v1Note = { id: noteId(1), title: 'From 0.1', content: text('written before the journal'), tags: [], createdAt: 1, updatedAt: 2 }
   const v1 = async (dir: string): Promise<string> => {

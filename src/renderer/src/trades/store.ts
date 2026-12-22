@@ -10,12 +10,19 @@
  *   draft               the unsent text and pictures of the box: a real stored entry (`data.draft`),
  *                       at most one, kept out of `entries` so that typing never recomputes a list.
  *   days                each trading day's own record (EntryData.kind 'day': his words about the day, its pictures,
- *                       its notes), by day. Real stored entries, kept out of `entries` as the draft is, so no list,
- *                       count or figure ever holds one. Read with select.ts `useDayRecord`, change with
- *                       actions.ts `updateDay`.
- *   dayExtras           further records of a day that already has one (a backup brought a second): the oldest is
- *                       the day's; the others wait here until the day's next change adds their words and pictures.
- *   config              the JournalConfig, `config.ui` included (view, lens, arrangement, tint, stats page).
+ *                       its notes), by slot (shared/trades/book.ts `daySlot`): an Eval page under its bare day, a
+ *                       Funded page under 'funded|<day>', so the two calendars' pages of one date never meet. Real
+ *                       stored entries, kept out of `entries` as the draft is, so no list, count or figure ever
+ *                       holds one. Read with select.ts `useDayRecord`, change with actions.ts `updateDay`.
+ *   dayExtras           further records of a day that already has one in the same calendar (a backup brought a
+ *                       second), by slot: the oldest is the day's; the others wait here until the day's next change
+ *                       adds their words and pictures.
+ *   config              the JournalConfig, `config.ui` included (view, lens, arrangement, tint, stats page, and
+ *                       the calendar showing: Eval | Funded, select.ts `showingBook`).
+ *
+ * Both calendars live in `entries` and `days` together: a flip of Eval | Funded changes only
+ * `config.ui` and the pages open (actions.ts `flipBook`), so Q, which reads everything, still
+ * knows everything. Each view of the calendar starts from select.ts `bookEntries`.
  *   pages               the pages open over the strip, the one showing last. Empty: the strip's view shows.
  *   setup               the Journal setup sheet's open section, or null.
  *   setupList           the list the Lists section opens on (from a picker's "Edit list…"), or null.
@@ -26,6 +33,7 @@
  * Nothing derived is kept here: lists, sums and facets are worked out by select.ts.
  */
 import { create } from 'zustand'
+import { slotOfRecord, type DaySlot } from '@shared/trades/book'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { MAX_PARAGRAPH, MAX_SHOTS, MAX_WRITE_UPS, emptyDayNotes } from '@shared/trades/sanitize'
 import type { DayKey, DayNotes, Entry, EntryData, JournalConfig } from '@shared/trades/types'
@@ -77,10 +85,10 @@ export interface TradesState {
   loadError: string | null
   entries: Record<string, Entry>
   draft: Entry | null
-  /** Each day's own record, by trading day. Never in `entries`. */
-  days: Record<DayKey, Entry>
-  /** Other records of a day that has one already, oldest first: added to the day's on its next change. */
-  dayExtras: Record<DayKey, Entry[]>
+  /** Each day's own record, by slot (book.ts `daySlot`: the bare day in Eval, 'funded|<day>' in Funded). Never in `entries`. */
+  days: Record<DaySlot, Entry>
+  /** Other records of a day that has one already in the same calendar, oldest first, by slot: added to the day's on its next change. */
+  dayExtras: Record<DaySlot, Entry[]>
   config: JournalConfig
   pages: TradesPage[]
   setup: SetupSection | null
@@ -136,7 +144,7 @@ export function topPage(state: TradesState = getTrades()): TradesPage | null {
   return state.pages[state.pages.length - 1] ?? null
 }
 
-const dayIds = new WeakMap<Record<DayKey, Entry>, Map<string, Entry>>()
+const dayIds = new WeakMap<Record<DaySlot, Entry>, Map<string, Entry>>()
 
 /** A day's own record by its entry id; null when the id is not one. */
 export function dayRecordById(id: string, state: TradesState = getTrades()): Entry | null {
@@ -163,16 +171,17 @@ export function entryById(id: string, state: TradesState = getTrades()): Entry |
 const olderFirst = (a: Entry, b: Entry): number => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
 /**
- * The day records of a journal, one per day: when a day has several (a backup brought a second),
- * the oldest is the day's and the others are its extras, oldest first.
+ * The day records of a journal, one per day and calendar (by slot, book.ts): when a day has
+ * several in one calendar (a backup brought a second), the oldest is the day's and the others are
+ * its extras, oldest first. An Eval page and a Funded page of one date are two days' records.
  */
 export function splitDayRecords(records: readonly Entry[]): Pick<TradesState, 'days' | 'dayExtras'> {
-  const days: Record<DayKey, Entry> = {}
-  const dayExtras: Record<DayKey, Entry[]> = {}
+  const days: Record<DaySlot, Entry> = {}
+  const dayExtras: Record<DaySlot, Entry[]> = {}
   for (const record of [...records].sort(olderFirst)) {
-    const day = record.data.day
-    if (!(day in days)) days[day] = record
-    else (dayExtras[day] ??= []).push(record)
+    const slot = slotOfRecord(record.data)
+    if (!(slot in days)) days[slot] = record
+    else (dayExtras[slot] ??= []).push(record)
   }
   return { days, dayExtras }
 }

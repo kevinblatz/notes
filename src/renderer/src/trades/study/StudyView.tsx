@@ -13,8 +13,7 @@ import '../../styles/trades-study.css'
 import { ChevronRight, Star } from 'lucide-react'
 import { useMemo } from 'react'
 import { openStudy } from '../actions'
-import { useConfig, useLogRows } from '../select'
-import { useTrades } from '../store'
+import { useBookEntries, useConfig, useLogRows } from '../select'
 import { EmptyState } from '../ui/EmptyState'
 import { DOOR_TITLES, doorsOf, type Door } from './model'
 import { Shelf } from './Shelf'
@@ -38,7 +37,8 @@ const WHY_EMPTY: Record<Door, string> = {
 export function StudyView() {
   const rows = useLogRows().entries
   const zone = useConfig().profile.timeZone
-  const anyEntries = useTrades((s) => Object.keys(s.entries).length > 0)
+  // Anything logged in the calendar showing.
+  const anyEntries = useBookEntries().length > 0
   const doors = useMemo(() => doorsOf(rows, zone), [rows, zone])
 
   if (!anyEntries) {

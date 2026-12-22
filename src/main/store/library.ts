@@ -311,9 +311,9 @@ function dayLabel(day: string): string {
   return Number.isNaN(at.getTime()) ? day : `${WEEKDAYS[at.getUTCDay()]} ${MONTHS[at.getUTCMonth()]} ${at.getUTCDate()}`
 }
 
-/** How a trashed entry is named in the Trash panel: its day, then how its paragraph starts. */
-export function entryTrashLabel(data: Pick<EntryData, 'day' | 'rawText' | 'shots'> & Partial<Pick<EntryData, 'kind' | 'dayNotes'>>, max = 80): string {
-  const day = dayLabel(data.day)
+/** How a trashed entry is named in the Trash panel: its day, then how its paragraph starts. One of the Funded calendar says so first. */
+export function entryTrashLabel(data: Pick<EntryData, 'day' | 'rawText' | 'shots'> & Partial<Pick<EntryData, 'kind' | 'dayNotes' | 'book'>>, max = 80): string {
+  const day = `${data.book === 'funded' ? 'Funded · ' : ''}${dayLabel(data.day)}`
   // A day's own record: its words about the day, else its plan, else what it is.
   const words = data.kind === 'day' && data.rawText.trim() === '' ? (data.dayNotes?.morning ?? '') : data.rawText
   const firstLine = words.split('\n').find((line) => line.trim().length > 0)

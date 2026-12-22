@@ -5,7 +5,7 @@
  */
 import { useMemo } from 'react'
 import { journalClock, tradingDayAt } from '@shared/trades/time'
-import type { DayKey, Entry } from '@shared/trades/types'
+import type { Book, DayKey, Entry } from '@shared/trades/types'
 import { NoteContent } from '../../components/NoteContent'
 import { api } from '../../lib/api'
 import { openImagePreview, openNote } from '../../state/actions'
@@ -16,11 +16,12 @@ import { useSessionLog } from '../sessionLogs'
 import { hasWords } from './review'
 import { useSavedField } from './useSavedField'
 
-export function AboutDay({ day, record }: { day: DayKey; record: Entry | null }) {
+/** `book`: whose page of the date (DayPage's own), so his words always land in that calendar, also when saved as the page closes. */
+export function AboutDay({ day, book, record }: { day: DayKey; book: Book; record: Entry | null }) {
   const zone = useConfig().profile.timeZone
   const words = record?.data.rawText ?? ''
   const writeUps = record?.data.dayNotes?.writeUps ?? []
-  const field = useSavedField(words, (text) => updateDay(day, (data) => ({ ...data, rawText: text }), { undoLabel: 'About the day', joinUndo: true }))
+  const field = useSavedField(words, (text) => updateDay(day, (data) => ({ ...data, rawText: text }), { undoLabel: 'About the day', joinUndo: true, book }))
   const shown = words.trim() !== '' || writeUps.length > 0
   if (!shown) return null
   return (

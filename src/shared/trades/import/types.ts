@@ -4,7 +4,7 @@
  * window is built against these types; nothing here touches the journal.
  */
 import type { InstrumentKey } from '../../risk'
-import type { Account, Cents, ClockMinutes, DayKey, Direction, EntryData, Hundredths } from '../types'
+import type { Account, Book, Cents, ClockMinutes, DayKey, Direction, EntryData, Hundredths } from '../types'
 
 /** Whose export a file is: the platform's own (Tradovate) or the copier's (Tradesyncer: every account in one file). */
 export type ExportSource = 'tradovate' | 'tradesyncer'
@@ -178,8 +178,9 @@ export interface ImportPlan {
   entries: PlannedEntry[]
   /**
    * His trades of those days that the files do not hold, on accounts they had only by default (or
-   * none): they take the accounts the file's trades that day were on. Written with the entries,
-   * in the same step, for each day Import writes.
+   * none): they take the accounts the file's trades that day were on, in their own calendar only
+   * (Eval | Funded: an evaluation file never puts its accounts on a Funded trade). Written with
+   * the entries, in the same step, for each day Import writes.
    */
   alongside: Array<{ entryId: string; day: DayKey; before: EntryData; data: EntryData }>
   /** The platform accounts in the files, and the journal account each belongs to (through Account.platformIds); null: not known yet. */
@@ -213,4 +214,6 @@ export interface PlanOptions {
    * every leg is on its account. Import then stores them with the entries.
    */
   accounts?: readonly Account[]
+  /** The calendar the new trades will go to (book.ts: the one showing). Missing: Eval. It decides no match, only whose trades `alongside` may touch. */
+  book?: Book
 }

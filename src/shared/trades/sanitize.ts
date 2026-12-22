@@ -566,7 +566,9 @@ function dayRecord(d: Bag, fallbackNow: number): EntryData {
     review: review(null),
     reader: readerRecord(null),
     origins: {},
-    dayNotes: dayNotes(d.dayNotes, loggedAt)
+    dayNotes: dayNotes(d.dayNotes, loggedAt),
+    // Its calendar (book.ts): only Funded is written, so an Eval page of before comes out as it went in.
+    ...(d.book === 'funded' ? { book: 'funded' as const } : {})
   }
 }
 
@@ -576,8 +578,9 @@ function dayRecord(d: Bag, fallbackNow: number): EntryData {
  * accounts are not checked against the config: the lists change over time and an old entry keeps
  * what it had.
  *
- * What 0.3.0 added (a star, a name, an import mark, a chart's fit), and Q's said-only mark, are
- * written only when they are there, so an entry of before comes out exactly as it went in.
+ * What 0.3.0 added (a star, a name, an import mark, a chart's fit), Q's said-only mark and the
+ * Funded calendar (book.ts) are written only when they are there, so an entry of before comes out
+ * exactly as it went in.
  */
 export function sanitizeEntryData(input: unknown, fallbackNow: number): EntryData {
   const d = bag(input) ?? {}
@@ -653,7 +656,9 @@ export function sanitizeEntryData(input: unknown, fallbackNow: number): EntryDat
     ...(imported ? { imported } : {}),
     ...(said ? { said } : {}),
     ...(starredAt !== null ? { starredAt } : {}),
-    ...(label !== '' ? { label } : {})
+    ...(label !== '' ? { label } : {}),
+    // Only Funded is written: missing is Eval, and any other value reads as Eval.
+    ...(d.book === 'funded' ? { book: 'funded' as const } : {})
   }
 }
 
@@ -943,7 +948,9 @@ function ui(value: unknown, base: JournalUi): JournalUi {
     arrangement: u.arrangement === undefined ? base.arrangement : arrangement(u.arrangement),
     activeViewId: u.activeViewId === null ? null : (listId(u.activeViewId) ?? base.activeViewId),
     calendarTint: u.calendarTint === 'plan' ? 'plan' : u.calendarTint === 'money' ? 'money' : base.calendarTint,
-    statsPage: oneOf(u.statsPage, STATS_PAGES) ?? base.statsPage
+    statsPage: oneOf(u.statsPage, STATS_PAGES) ?? base.statsPage,
+    // The calendar showing (book.ts): only Funded is written, so a config of before stays as it was stored.
+    ...(u.book === 'funded' ? { book: 'funded' as const } : {})
   }
 }
 

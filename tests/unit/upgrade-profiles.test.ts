@@ -9,6 +9,7 @@ import { copyFileSync, existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Q_CHANNEL, Q_CLOUD_SETTING } from '@shared/qAi'
+import { bookOf } from '@shared/trades/book'
 import { installQAi } from '../../src/main/qAi'
 import { Library } from '../../src/main/store/library'
 import { backupDirOf, cloudKept, describeCopy, listCopies, prepareProfile, readLastRun, type CopyManifest } from '../../src/main/store/upgradeCopy'
@@ -223,5 +224,31 @@ describe('a profile 0.6.1 left opens in 0.9.0 with nothing lost', () => {
     // No Q store appears out of nowhere, and no cloud setting is kept.
     for (const name of ['IndexedDB', 'q-provider.json', 'trade-videos.sqlite']) expect(existsSync(join(profile, name)), name).toBe(false)
     expect(cloudKept(profile, false)).toBeNull()
+  })
+})
+
+describe('Eval | Funded: a profile of before opens with everything in the Eval calendar', () => {
+  it.each(['0.8.1', '0.6.1'] as const)('%s: every trade and day page is Eval, no stored row names a calendar, and nothing is rewritten', (version) => {
+    const { profile, rows, notesFile } = upgrade(version)
+    // Nothing stored names a calendar: missing is Eval.
+    for (const row of rows.trades as Array<{ id: string; data_json: string }>) expect(row.data_json, row.id).not.toContain('"book"')
+    expect(JSON.stringify(rows.settings)).not.toContain('"book"')
+    expect(JSON.stringify(rows.settings)).not.toContain('fundedEntries')
+    const library = new Library(join(profile, 'library'))
+    try {
+      // Nothing to put back, and no row of Funded ids is made for a journal that has none.
+      expect(library.db.restoreFundedEntries()).toBe(0)
+      expect(library.db.getSetting('fundedEntries')).toBeUndefined()
+      const entries = library.db.listAllEntries()
+      expect(entries.some((entry) => entry.data.kind === 'day')).toBe(true)
+      expect(entries.some((entry) => entry.data.kind === 'trade')).toBe(true)
+      for (const entry of entries) expect(bookOf(entry.data), entry.id).toBe('eval')
+      expect(bookOf(library.getJournalConfig().ui)).toBe('eval')
+      expect('book' in library.getJournalConfig().ui).toBe(false)
+    } finally {
+      library.close()
+    }
+    // Byte for byte as it was written.
+    opensIntact(profile, rows, notesFile)
   })
 })

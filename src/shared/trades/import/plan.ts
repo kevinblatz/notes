@@ -19,12 +19,13 @@
  * he said it was a trade after all.
  */
 import { INSTRUMENT_KEYS, type InstrumentKey } from '../../risk'
+import { BOOKS, bookOf } from '../book'
 import { isNoted, realStartMin } from '../query'
 import { contextFor } from '../reader/apply'
 import { readerContext } from '../reader/context'
 import { MISSED_KEY, readEntry, type NotTaken, type Reading } from '../reader/read'
 import { journalClock, momentOf, tradingDayAt } from '../time'
-import { ACCOUNT_COLORS, type Account, type AccountKind, type Cents, type DayKey, type Entry, type EntryData, type JournalConfig } from '../types'
+import { ACCOUNT_COLORS, type Account, type AccountKind, type Book, type Cents, type DayKey, type Entry, type EntryData, type JournalConfig } from '../types'
 import { buildTrades } from './build'
 import { accountIdOf, entryFromTrades, feesOf, fileNet, importedRoot, leadOf, mergeTrades, platformName, pricesFit, toHundredths } from './entry'
 import { joinPages } from './tradesyncer'
@@ -540,19 +541,21 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
   // his words gets the run's, or the day's other trades', DAY.md 4.2) or on none: the day's
   // accounts are the ones the file's trades were on, so it takes them, by default still, no size
   // and no money (the trade's own size and prices work it out). Whichever order he imports and
-  // splits in, the day ends the same.
+  // splits in, the day ends the same. Each calendar (Eval | Funded) by itself: a trade on file is in
+  // its own, a new one goes to `options.book`.
   const alongside: ImportPlan['alongside'] = []
   const inPlan = new Set(planned.map((item) => item.entryId).filter((id): id is string => id !== null))
-  for (const day of new Set(planned.map((item) => item.day))) {
+  const homeOf = (item: PlannedEntry): Book => (item.entryId === null ? options.book ?? 'eval' : bookOf(item.before ?? item.data))
+  for (const day of new Set(planned.map((item) => item.day))) for (const book of BOOKS) {
     const accounts: string[] = []
     for (const item of planned) {
-      if (item.day !== day) continue
+      if (item.day !== day || homeOf(item) !== book) continue
       for (const leg of item.data.legs) if (leg.status === 'taken' && leg.accountId !== null && !accounts.includes(leg.accountId)) accounts.push(leg.accountId)
     }
     if (accounts.length === 0) continue
     for (const entry of entries) {
       const data = entry.data
-      if (inPlan.has(entry.id) || data.imported || data.kind !== 'trade' || data.missed || data.day !== day || data.entryPrice === null || passedOn(entry)) continue
+      if (bookOf(data) !== book || inPlan.has(entry.id) || data.imported || data.kind !== 'trade' || data.missed || data.day !== day || data.entryPrice === null || passedOn(entry)) continue
       if (!data.legs.every((leg) => leg.origin?.from === 'default' && leg.status === 'taken' && leg.netCents === null)) continue
       const now = data.legs.map((leg) => (leg.contracts === null && leg.instrument === null ? leg.accountId : null))
       if (now.length === accounts.length && now.every((id, index) => id === accounts[index])) continue

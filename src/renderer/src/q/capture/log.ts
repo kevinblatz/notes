@@ -5,6 +5,7 @@
  * visible, editable and linkable in Trades, and in no figure until his Tradesyncer import confirms
  * a fill. The import then fills that same entry, so the trade is counted once. */
 import type { Speller } from '@shared/spelling'
+import { BOOK_NAME, bookOf } from '@shared/trades/book'
 import { isSaidOnly } from '@shared/trades/math'
 import { isLive } from '@shared/trades/query'
 import { MAX_PARAGRAPH, MAX_SHOTS, sanitizeEntryData } from '@shared/trades/sanitize'
@@ -18,7 +19,8 @@ import { applyBatch, ensureJournalLoaded, openImport, roleOnArrival, undoJournal
 import { importOffers } from '../../trades/import/downloads'
 import { offersOf } from '../../trades/import/offers'
 import { onFileFor, linkedData } from '../../trades/said/model'
-import { getTrades, type JournalUndo } from '../../trades/store'
+import { showingBook } from '../../trades/select'
+import { entryById, getTrades, type JournalUndo } from '../../trades/store'
 import { alreadySaid, matchingEntries, onFileReceipt, prepareThought, receipt } from './thought'
 
 export interface CaptureReply {
@@ -27,6 +29,18 @@ export interface CaptureReply {
   entryId?: string
 }
 const unavailable = { message: 'I couldn’t open the journal. Try again from Trades.' }
+
+/**
+ * "In your Funded calendar.": said under the reply for a Funded trade, or one not in the calendar
+ * showing (Eval | Funded, DAY.md 5.1), so he knows where to find it. The plain case (an Eval trade
+ * with Eval showing) says nothing, so every reply of before stays word for word.
+ */
+function inCalendar(entryId: string): string {
+  const entry = entryById(entryId)
+  if (!entry) return ''
+  const book = bookOf(entry.data)
+  return book === 'eval' && showingBook() === 'eval' ? '' : `\nIn your ${BOOK_NAME[book]} calendar.`
+}
 const failed = { message: 'I couldn’t save that in Trades. Please try again.' }
 
 /** Accept pasted image bytes only. A supplied URL can never initiate a network request. */
@@ -172,7 +186,7 @@ async function save(id: string | undefined, text: string, images: string[], now:
         !step.clock
       )
         rememberCapture(entryId, stack, step, 1)
-      return { entryId, message: receipt(note, config, false, file) }
+      return { entryId, message: receipt(note, config, false, file) + inCalendar(entryId) }
     }
     id = matches[0]!.id
   }
@@ -202,7 +216,7 @@ async function save(id: string | undefined, text: string, images: string[], now:
     rememberCapture(id, stack, step, entry.revision + 1)
   // A said-only trade whose day's file is in: say why it still waits (no import will confirm it by itself).
   const file = isSaidOnly(next) ? onFileFor(next, Object.values(entries), config.profile.timeZone) : null
-  return ok ? { entryId: id, message: receipt(next, config, true, file) } : failed
+  return ok ? { entryId: id, message: receipt(next, config, true, file) + inCalendar(id) } : failed
 }
 
 /**
@@ -225,7 +239,7 @@ async function addToTradeOnFile(target: Entry, note: EntryData, text: string, no
   const ok = await write
   if (ok && step?.kind === 'data' && step.id === target.id && step.before === prior && !getTrades().saving[target.id])
     rememberCapture(target.id, stack, step, target.revision + 1)
-  return ok ? { entryId: target.id, message: onFileReceipt(joined.data, config) } : failed
+  return ok ? { entryId: target.id, message: onFileReceipt(joined.data, config) + inCalendar(target.id) } : failed
 }
 
 // A repeated shortcut while the first write is waiting must see its result, not an empty journal.

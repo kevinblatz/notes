@@ -20,6 +20,7 @@
 import '../../styles/trades-entry.css'
 import '../../styles/trades-trade.css'
 import { lazy, Suspense, useEffect, useMemo, useRef } from 'react'
+import { bookOf } from '@shared/trades/book'
 import { tradeNumbers } from '@shared/trades/query'
 import type { Entry } from '@shared/trades/types'
 import { NotesAroundTrade } from '../../q/notes/AroundTrade'
@@ -94,7 +95,8 @@ function step(to: string, button: 'trade-previous' | 'trade-next' | null): void 
 export function EntryPage({ entryId }: EntryPageProps) {
   const entry = useEntry(entryId)
   const today = useToday()
-  const dayTrades = useDayTrades(entry?.data.day ?? '')
+  // Its day's trades in its own calendar: "Trade 3 of 11" and ‹ › walk them.
+  const dayTrades = useDayTrades(entry?.data.day ?? '', entry ? bookOf(entry.data) : undefined)
   const pages = useTrades((s) => s.pages)
   const view = useTrades((s) => s.config.ui.view)
   const root = useRef<HTMLDivElement>(null)

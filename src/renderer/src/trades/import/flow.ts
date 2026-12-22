@@ -18,7 +18,7 @@
 import { accountIdOf, fileNet, joinPages, leadOf, newAccountsFor, parseFile, planImport, platformName, TRADESYNCER_PAGE } from '@shared/trades/import'
 import type { ImportAction, ImportPlan, ParsedFile, ParseFailure, PlannedEntry } from '@shared/trades/import'
 import { journalClock } from '@shared/trades/time'
-import type { Account, AccountGroup, AccountKind, Cents, ClockMinutes, DayKey, Direction, EntryData, Hundredths, ImportPrefs, JournalConfig, Entry } from '@shared/trades/types'
+import type { Account, AccountGroup, AccountKind, Book, Cents, ClockMinutes, DayKey, Direction, EntryData, Hundredths, ImportPrefs, JournalConfig, Entry } from '@shared/trades/types'
 import { clock, count, day as dayLabel } from '../format'
 import { namesFor, oneLine } from '../setup/model'
 
@@ -211,6 +211,8 @@ export interface ReviewOptions {
   ids: IdBook
   /** For day labels: the year is said only when it is not today's. */
   today?: DayKey
+  /** The calendar the new trades go to (Eval | Funded: the one showing). Missing: Eval. */
+  book?: Book
 }
 
 /** The name of the group "Also on" keeps its boxes in. */
@@ -305,7 +307,7 @@ export function tieOffers(unknown: readonly string[], fileAccounts: number, acco
 
 /** What Import would do with these files, with what he chose on the sheet. Changes nothing. */
 export function reviewOf(files: readonly ParsedFile[], journal: { entries: readonly Entry[]; config: JournalConfig }, choices: Choices, options: ReviewOptions): Review {
-  const first = planImport(files, journal, { now: options.now, newId: options.newId })
+  const first = planImport(files, journal, { now: options.now, newId: options.newId, book: options.book })
 
   // The accounts the files name and the journal does not know: his own when he says so (the
   // platform's name stored on it), else added, one by one so each keeps its id and its colour.
@@ -358,7 +360,7 @@ export function reviewOf(files: readonly ParsedFile[], journal: { entries: reado
     }
   }
 
-  const plan = config === journal.config ? first : planImport(files, { entries: journal.entries, config }, { now: options.now, newId: options.newId })
+  const plan = config === journal.config ? first : planImport(files, { entries: journal.entries, config }, { now: options.now, newId: options.newId, book: options.book })
   const zone = config.profile.timeZone
 
   const lines: ReviewLine[] = plan.entries.map((planned) => {

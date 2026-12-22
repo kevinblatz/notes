@@ -20,20 +20,30 @@
  *   useLens(), useArrangement(), useUnit(), useToday(), useConfig(), useDraft()
  *
  * The day rebuild (DAY.md 3):
- *   useDayRecord(day)       the day's own record (his words about the day, its pictures, its notes), or null
- *   useDayTrades(day)       that day's entries (trades and runs, never a draft or a day record) in time order,
+ *   useDayRecord(day, book?)  the day's own record (his words about the day, its pictures, its notes), or null
+ *   useDayTrades(day, book?)  that day's entries (trades and runs, never a draft or a day record) in time order,
  *                           whatever the lens: the day page's cards and "Trade 3 of 11" count the same list
  *   useTradeNumber(id)      a trade's 1-based number among its day's trades that count, or null
  *   useClockQuestion()      { journal, computer } (two IANA zones) while the journal's clock has not been
  *                           compared with a computer on another clock; null otherwise
  *   useShowRules()          profile.trackRules === true: the plan is shown nowhere otherwise
  *
+ * Eval | Funded (DAY.md 5.1, shared/trades/book.ts): the journal holds two calendars, and every view
+ * of the calendar shows the one showing. `entries` and `days` hold both; the lens, the Log's rows,
+ * the Calendar, Stats, Study, a day's trades and the box's starting accounts start from
+ * `bookEntries` (the calendar showing unless one is named). `allEntries` and `useAllEntries` stay
+ * both calendars: Q, the strategy system, Find and matching (an import, Q's log) read everything.
+ *   useShowingBook()        'eval' | 'funded': the calendar showing
+ *   useBookEntries(book?)   one calendar's live entries
+ *   useBookDays(book?)      one calendar's day pages, by day
+ *
  * The same answers without a hook, for actions: the functions taking a TradesState.
  */
+import { bookOf, daySlot, soleBookOf } from '@shared/trades/book'
 import { compareWhen, facetCounts, filterEntries, groupEntries, isLive, queryContext, searchEntries, sortEntries, summarize, tradeNumbers, type Facet, type Grouping, type QueryContext, type Summary } from '@shared/trades/query'
 import { findLookAlikes, type LookAlike } from '@shared/trades/similar'
 import { computerZone, sameClock, tradingDayAt } from '@shared/trades/time'
-import type { Arrangement, DayKey, Dimension, Entry, JournalConfig, Lens, SortKey } from '@shared/trades/types'
+import type { Arrangement, Book, DayKey, Dimension, Entry, JournalConfig, Lens, SortKey } from '@shared/trades/types'
 import { appNow, useStore } from '../state/store'
 import { entryById, getTrades, useTrades, type TradesState } from './store'
 
@@ -57,9 +67,38 @@ export function todayOf(state: TradesState = getTrades()): DayKey {
 
 const listEntries = memo((entries: Record<string, Entry>): Entry[] => Object.values(entries))
 
-/** Every live entry (no draft, nothing from Trash), in no particular order. */
+/** Every live entry (no draft, nothing from Trash), in no particular order: both calendars. */
 export function allEntries(state: TradesState = getTrades()): Entry[] {
   return listEntries(state.entries)
+}
+
+// ---------------------------------------------------------------- Eval | Funded
+
+/** The calendar showing: Eval unless he chose Funded. */
+export const showingBook = (state: TradesState = getTrades()): Book => (state.config.ui.book === 'funded' ? 'funded' : 'eval')
+
+/**
+ * One memo per calendar. A view of each can be on screen at once (a compare page over a day page),
+ * and each hook must get the same answer every time it asks (useSyncExternalStore): never share one memo.
+ */
+const perBook = <Args extends readonly unknown[], R>(make: (book: Book) => (...args: Args) => R): Record<Book, (...args: Args) => R> => ({ eval: memo(make('eval')), funded: memo(make('funded')) })
+
+const bookLists = perBook((book) => (entries: Entry[]): Entry[] => entries.filter((entry) => bookOf(entry.data) === book))
+
+/** One calendar's live entries (the one showing unless named). Every view of the calendar starts here; Q never does. */
+export function bookEntries(state: TradesState = getTrades(), book: Book = showingBook(state)): Entry[] {
+  return bookLists[book](allEntries(state))
+}
+
+const bookPages = perBook(
+  (book) =>
+    (days: Record<string, Entry>): Record<DayKey, Entry> =>
+      Object.fromEntries(Object.values(days).filter((record) => bookOf(record.data) === book).map((record) => [record.data.day, record]))
+)
+
+/** One calendar's day pages, by day (the one showing unless named). */
+export function bookDays(state: TradesState = getTrades(), book: Book = showingBook(state)): Record<DayKey, Entry> {
+  return bookPages[book](state.days)
 }
 
 /**
@@ -78,8 +117,9 @@ const stableConfig = (() => {
 
 const contextOf = memo((entries: Entry[], config: JournalConfig, today: DayKey, scope: Lens['scope']): QueryContext => queryContext(config, entries, today, scope))
 
+/** The tells (first trade of the day, after a loss, a quick re-entry) are worked out within the calendar showing. */
 export function queryContextOf(state: TradesState = getTrades()): QueryContext {
-  return contextOf(allEntries(state), stableConfig(state.config), todayOf(state), state.config.ui.lens.scope)
+  return contextOf(bookEntries(state), stableConfig(state.config), todayOf(state), state.config.ui.lens.scope)
 }
 
 // Keyed on the parts of the lens that choose entries, never on the lens object: $ | R makes a new
@@ -88,10 +128,10 @@ const filterMemo = memo((entries: Entry[], scope: Lens['scope'], period: Lens['p
   filterEntries(entries, { scope, period, filters, unit: 'money' }, ctx)
 )
 
-/** The entries the lens lets through. */
+/** The entries of the calendar showing that the lens lets through. */
 export function lensEntries(state: TradesState = getTrades()): Entry[] {
   const lens = state.config.ui.lens
-  return filterMemo(allEntries(state), lens.scope, lens.period, lens.filters, queryContextOf(state))
+  return filterMemo(bookEntries(state), lens.scope, lens.period, lens.filters, queryContextOf(state))
 }
 
 const ALL_TIME: Lens['period'] = { type: 'all' }
@@ -99,10 +139,10 @@ const scopeMemo = memo((entries: Entry[], scope: Lens['scope'], filters: Lens['f
   filterEntries(entries, { scope, period: ALL_TIME, filters, unit: 'money' }, ctx)
 )
 
-/** The lens without its period: the Calendar shows every month under the same accounts and filters. */
+/** The lens without its period: the Calendar shows every month of the calendar showing under the same accounts and filters. */
 export function scopeEntries(state: TradesState = getTrades()): Entry[] {
   const lens = state.config.ui.lens
-  return scopeMemo(allEntries(state), lens.scope, lens.filters, queryContextOf(state))
+  return scopeMemo(bookEntries(state), lens.scope, lens.filters, queryContextOf(state))
 }
 
 const summaryMemo = memo((entries: Entry[], ctx: QueryContext): Summary => summarize(entries, ctx))
@@ -162,9 +202,9 @@ const lastWithLegs = memo((entries: Entry[]): Entry | null => {
   return last
 })
 
-/** The entry logged last among those with accounts: a new entry starts with its accounts and size (spec 3.3). */
+/** The entry logged last among those with accounts, in the calendar showing: a new entry starts with its accounts and size (spec 3.3). */
 export function lastEntryWithLegs(state: TradesState = getTrades()): Entry | null {
-  return lastWithLegs(allEntries(state))
+  return lastWithLegs(bookEntries(state))
 }
 
 /** Look-alikes are asked for one entry at a time (a receipt, an entry page); kept until an entry or the config changes. */
@@ -190,15 +230,21 @@ export function lookAlikesOf(entryId: string, state: TradesState = getTrades()):
 
 // ---------------------------------------------------------------- days
 
-/** A day's own record, or null when nothing was ever put on the day. (One that holds nothing is not shown: sanitize.ts `isEmptyDay`.) */
-export function dayRecordOf(day: DayKey, state: TradesState = getTrades()): Entry | null {
-  return state.days[day] ?? null
+/**
+ * A day's own record in a calendar (the one showing unless named), or null when nothing was ever
+ * put on that day there. (One that holds nothing is not shown: sanitize.ts `isEmptyDay`.)
+ */
+export function dayRecordOf(day: DayKey, state: TradesState = getTrades(), book: Book = showingBook(state)): Entry | null {
+  return state.days[daySlot(book, day)] ?? null
 }
 
 const NO_TRADES: Entry[] = []
 
-/** Every entry by its day, each day in time order (the Log's "when"), and each trade's number in its day (query.ts `tradeNumbers`). */
-const dayIndex = memo((entries: Entry[], zone: string): { byDay: Map<DayKey, Entry[]>; numbers: Map<string, number> } => {
+/**
+ * Every entry of one calendar by its day, each day in time order (the Log's "when"), and each
+ * trade's number in its day (query.ts `tradeNumbers`). One memo per calendar (see `perBook`).
+ */
+const dayIndexes = perBook(() => (entries: Entry[], zone: string): { byDay: Map<DayKey, Entry[]>; numbers: Map<string, number> } => {
   const byDay = new Map<DayKey, Entry[]>()
   for (const entry of entries) {
     if (!isLive(entry)) continue
@@ -215,17 +261,27 @@ const dayIndex = memo((entries: Entry[], zone: string): { byDay: Map<DayKey, Ent
 })
 
 /**
- * A day's entries, the first of the day first: its trades and runs (and anything he only wrote
- * or pictured), never the box's draft, never the day's own record. Not narrowed by the lens, so
- * a trade's number is the same wherever it is shown.
+ * A day's entries in a calendar (the one showing unless named), the first of the day first: its
+ * trades and runs (and anything he only wrote or pictured), never the box's draft, never the day's
+ * own record. Not narrowed by the lens, so a trade's number is the same wherever it is shown.
  */
-export function dayTradesOf(day: DayKey, state: TradesState = getTrades()): Entry[] {
-  return dayIndex(allEntries(state), state.config.profile.timeZone).byDay.get(day) ?? NO_TRADES
+export function dayTradesOf(day: DayKey, state: TradesState = getTrades(), book: Book = showingBook(state)): Entry[] {
+  return dayIndexes[book](bookEntries(state, book), state.config.profile.timeZone).byDay.get(day) ?? NO_TRADES
 }
 
-/** A trade's number in its day, from 1 ("Trade 3 of 11"), among the trades that count; null for anything else (a trade only said, a setup not taken, a note, a draft). */
+/**
+ * A trade's number in its day, from 1 ("Trade 3 of 11"), among the trades that count in its own
+ * calendar; null for anything else (a trade only said, a setup not taken, a note, a draft).
+ */
 export function tradeNumberOf(id: string, state: TradesState = getTrades()): number | null {
-  return dayIndex(allEntries(state), state.config.profile.timeZone).numbers.get(id) ?? null
+  const entry = state.entries[id]
+  const book = entry ? bookOf(entry.data) : showingBook(state)
+  return dayIndexes[book](bookEntries(state, book), state.config.profile.timeZone).numbers.get(id) ?? null
+}
+
+/** The calendar that has trades on `day` when only one has; undefined when both or neither do (book.ts `soleBookOf`). */
+export function soleBookOfDay(day: DayKey, state: TradesState = getTrades()): Book | undefined {
+  return soleBookOf(allEntries(state), day)
 }
 
 // ---------------------------------------------------------------- the journal's clock
@@ -271,6 +327,12 @@ export const useArrangement = (): Arrangement => useTrades((s) => s.config.ui.ar
 /** 'r' hides every dollar figure in the tab. */
 export const useUnit = (): Lens['unit'] => useTrades((s) => s.config.ui.lens.unit)
 export const useAllEntries = (): Entry[] => useTrades(allEntries)
+/** The calendar showing: Eval | Funded. */
+export const useShowingBook = (): Book => useTrades(showingBook)
+/** One calendar's live entries (the one showing unless named). */
+export const useBookEntries = (book?: Book): Entry[] => useTrades((s) => bookEntries(s, book ?? showingBook(s)))
+/** One calendar's day pages, by day (the one showing unless named). */
+export const useBookDays = (book?: Book): Record<DayKey, Entry> => useTrades((s) => bookDays(s, book ?? showingBook(s)))
 
 export function useToday(): DayKey {
   useClockOffset()
@@ -311,8 +373,8 @@ export function useLookAlikes(entryId: string): LookAlike[] {
   return useTrades((s) => lookAlikesOf(entryId, s))
 }
 
-export const useDayRecord = (day: DayKey): Entry | null => useTrades((s) => dayRecordOf(day, s))
-export const useDayTrades = (day: DayKey): Entry[] => useTrades((s) => dayTradesOf(day, s))
+export const useDayRecord = (day: DayKey, book?: Book): Entry | null => useTrades((s) => dayRecordOf(day, s, book ?? showingBook(s)))
+export const useDayTrades = (day: DayKey, book?: Book): Entry[] => useTrades((s) => dayTradesOf(day, s, book ?? showingBook(s)))
 export const useTradeNumber = (id: string): number | null => useTrades((s) => tradeNumberOf(id, s))
 export const useClockQuestion = (): ClockQuestion | null => useTrades((s) => clockQuestion(s))
 /** Whether his rules (the plan) are shown at all: only when he switched "Track my rules" on. */

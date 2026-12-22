@@ -253,6 +253,43 @@ describe('journal entries', () => {
   })
 })
 
+describe('the Funded calendar, kept beside the entries', () => {
+  /** The ids the row beside the entries lists (db.ts FUNDED_SETTING), or undefined when there is no row. */
+  const listed = (lib: Library): string[] | undefined => lib.db.getSetting<{ ids: string[] }>('fundedEntries')?.ids
+
+  it('Eval entries made and saved leave no row at all', () => {
+    const lib = ticking()
+    lib.createEntry({ id: entryId(1), data: entry({ rawText: 'an eval trade' }) })
+    lib.saveEntry({ id: entryId(1), expectedRevision: 1, data: entry({ rawText: 'an eval trade, more words' }) })
+    lib.createEntry({ id: entryId(2), data: entry({ kind: 'day', rawText: 'an eval day' }) })
+    expect(lib.db.getSetting('fundedEntries')).toBeUndefined()
+    lib.close()
+  })
+
+  it('a Funded entry is listed; moved to Eval it leaves the row; moved back it is listed again', () => {
+    const lib = ticking()
+    lib.createEntry({ id: entryId(1), data: entry({ rawText: 'an eval trade' }) })
+    lib.createEntry({ id: entryId(2), data: entry({ rawText: 'a funded trade', book: 'funded' }) })
+    expect(listed(lib)).toEqual([entryId(2)])
+    expect(lib.db.getEntry(entryId(2))!.data.book).toBe('funded')
+    // Saved again, still Funded: nothing changes in the row.
+    lib.saveEntry({ id: entryId(2), expectedRevision: 1, data: entry({ rawText: 'a funded trade, more words', book: 'funded' }) })
+    expect(listed(lib)).toEqual([entryId(2)])
+    // Moved to Eval.
+    lib.saveEntry({ id: entryId(2), expectedRevision: 2, data: entry({ rawText: 'a funded trade, more words' }) })
+    expect(listed(lib)).toEqual([])
+    expect('book' in lib.db.getEntry(entryId(2))!.data).toBe(false)
+    // And back.
+    lib.saveEntry({ id: entryId(2), expectedRevision: 3, data: entry({ rawText: 'a funded trade, more words', book: 'funded' }) })
+    expect(listed(lib)).toEqual([entryId(2)])
+    // A Funded day page is listed too.
+    lib.createEntry({ id: entryId(3), data: entry({ kind: 'day', rawText: 'a funded day', book: 'funded' }) })
+    expect(listed(lib)).toEqual([entryId(2), entryId(3)])
+    expect(lib.db.restoreFundedEntries()).toBe(0)
+    lib.close()
+  })
+})
+
 describe('a large journal', () => {
   it('loads 2,000 entries in one call, quickly', () => {
     const lib = ticking()
@@ -319,6 +356,14 @@ describe('trash covers notes and entries', () => {
     expect(entryTrashLabel(entry({ day: '2026-01-05', rawText: 'w'.repeat(200) }))).toHaveLength(80)
     expect(entryTrashLabel(entry({ day: '2026-01-05', rawText: 'w'.repeat(200) })).endsWith('…')).toBe(true)
     expect(entryTrashLabel(entry({ day: '2026-03-02' }))).toBe('Mon Mar 2')
+  })
+
+  it('says Funded first for an entry of the Funded calendar; an Eval one is named as before', () => {
+    expect(entryTrashLabel(entry({ rawText: 'up 860 across 2 accounts', book: 'funded' }))).toBe('Funded · Thu Nov 19 · up 860 across 2 accounts')
+    expect(entryTrashLabel(entry({ rawText: 'up 860 across 2 accounts', book: 'funded' })).startsWith('Funded · Thu Nov 19 · ')).toBe(true)
+    expect(entryTrashLabel(entry({ day: '2026-01-05', rawText: 'w'.repeat(200), book: 'funded' }))).toHaveLength(80)
+    expect(entryTrashLabel(entry({ day: '2026-03-02', book: 'funded' }))).toBe('Funded · Mon Mar 2')
+    expect(entryTrashLabel(entry({ kind: 'day', book: 'funded' }))).toBe('Funded · Thu Nov 19 · Notes on the day')
   })
 
   it('restores an entry with everything it held', () => {
