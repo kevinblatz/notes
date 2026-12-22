@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { link, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { link, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -106,6 +106,19 @@ describe('Silent local recording storage', () => {
     await expect(reopened.purge([id])).rejects.toThrow()
     expect((await new ReplayStore(root).info(null)).segments).toEqual([])
     expect(await readFile(file)).toEqual(copy)
+  })
+  it('says that a file moved away or deleted by hand is missing, and reads it again once it is back', async () => {
+    const id = await record()
+    const file = await onlyClip()
+    await rename(file, file + '.away')
+    await expect(store.read(id)).rejects.toThrow('This segment is missing, damaged or no longer in the active folder.')
+    expect(await store.verify([id])).toBe(false)
+    await rename(file + '.away', file)
+    expect(new Uint8Array(await store.read(id))).toEqual(new Uint8Array(fake()))
+    // Deleting one that is gone already deletes nothing, and it leaves the list.
+    await rm(file)
+    expect(await store.purge([id])).toBe(0)
+    expect((await store.info(null)).segments).toEqual([])
   })
   it('does not adopt arbitrary folders or follow a symlink into a library', async () => {
     const parent = join(root, 'other')

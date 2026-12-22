@@ -324,7 +324,10 @@ export class ReplayStore {
     await this.ready()
     const row = this.files.get(id)
     if (!row) throw missing()
-    await checkIdentity(row)
+    // Moved or deleted by hand since the folder was read: the same words as for a damaged one.
+    await checkIdentity(row).catch((error) => {
+      throw isMissing(error) ? missing() : error
+    })
     return row
   }
   async read(id: string): Promise<ArrayBuffer> {
