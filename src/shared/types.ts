@@ -220,6 +220,17 @@ export interface AppInfo {
   dataDir: string
   platform: string
   schemaVersion: number
+  /** There is something in the error log (src/main/errorLog.ts). */
+  errors: boolean
+}
+
+/** An error of the page as it is sent to the error log: its own object cannot cross over. */
+export interface PageError {
+  /** The part of the window it was in. */
+  where: string
+  name: string
+  message: string
+  stack: string
 }
 
 /** Everything the window needs at startup, in one round trip. */
@@ -416,6 +427,8 @@ export interface MainEvents {
   'candle-close': { at: number; minutes: CandleMinutes }
   /** Test runs only: the app's clock was moved. */
   'clock': { offsetMs: number }
+  /** Something failed outside the window: one plain line for him. It is written down already. */
+  'trouble': { text: string }
 }
 
 export type HotkeyEvent =

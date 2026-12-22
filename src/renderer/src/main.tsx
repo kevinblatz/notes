@@ -15,7 +15,9 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { installCursors } from './lib/cursors'
 import { installFieldUndo } from './lib/fieldUndo'
+import { reportUncaught } from './lib/problems'
 
+reportUncaught()
 installCursors()
 installFieldUndo()
 

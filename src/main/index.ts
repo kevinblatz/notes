@@ -20,6 +20,7 @@ import { BiasService, type FetchText } from './bias'
 import { answerFromStandIns, requestText } from './biasRequest'
 import { BUILD_ID } from './buildId'
 import { CandleClock } from './candleClock'
+import { ERROR_LOG, ErrorLog } from './errorLog'
 import { foregroundStatus, keyIsDown } from './foreground'
 import { HotkeyController } from './hotkeys'
 import { registerIpc } from './ipc'
@@ -33,7 +34,7 @@ import { captureChart, type CaptureResult, type GetSources, type ReadGeometry } 
 import { recoverNotes } from './recovery'
 import { dailyCopyAtStart, dailyCopyRunning } from './store/dailyCopy'
 import { Library } from './store/library'
-import { plainError } from './store/plainError'
+import { plainError, plainReason } from './store/plainError'
 import { countMissingPictures, markClosed, prepareProfile, restoreHalfDone, startedWithoutCopy, type StartReport } from './store/upgradeCopy'
 import { TrayController } from './tray'
 import { installUpgrade } from './upgrade'
@@ -44,6 +45,8 @@ import { WindowManager, type ShowMode } from './windowManager'
 const isTest = process.env.TRADING_NOTES_TEST === '1'
 /** Starts the line an error during Quit is written down with (the desktop tests look for it). */
 const QUIT_ERROR_MARK = '[trading-notes] error while quitting:'
+/** ... and one that nothing caught while the app runs. */
+const ERROR_MARK = '[trading-notes] error:'
 /** How often the running app looks whether a new trading day has begun without its copy (store/dailyCopy.ts). */
 const DAILY_CHECK_MS = 10 * 60_000
 /** How often the Bias sources are looked over for anything due. */
@@ -59,11 +62,48 @@ if (process.platform === 'win32') app.setAppUserModelId('com.tradingnotes.app')
 
 registerAttachmentScheme()
 
+const errors = new ErrorLog(join(app.getPath('userData'), 'library', ERROR_LOG), `${app.getVersion()} (${BUILD_ID})`)
+/** The notes window is there: from here on a failure is not a failed start. */
+let windowMade = false
+
 // One app, one window: launching the shortcut again brings the existing notes forward.
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  void main()
+  main().catch((error: unknown) => {
+    errors.add('start', error)
+    if (windowMade) console.error(`${ERROR_MARK} ${stackOf(error)}`)
+    else return couldNotStart(error)
+  })
+}
+
+function stackOf(error: unknown): string {
+  return error instanceof Error ? (error.stack ?? `${error.name}: ${error.message}`) : String(error)
+}
+
+/** Started again as he would start it, with the window up: not hidden, not from sign-in. */
+function startAgain(): void {
+  // The portable app runs from a folder that is gone once it ends: its own file starts it again.
+  const portable = process.env.PORTABLE_EXECUTABLE_FILE
+  if (!isTest) app.relaunch({ args: process.argv.slice(1).filter((arg) => arg !== '--hidden' && arg !== AUTOSTART_ARG && arg !== '--q'), ...(portable ? { execPath: portable } : {}) })
+}
+
+/**
+ * A start that fails says why, and ends. Left behind without a window the app would still hold the
+ * single-instance lock, and every later start would end at once without a word.
+ */
+async function couldNotStart(error: unknown): Promise<void> {
+  const message = 'Trading Notes could not start.'
+  const detail = `${plainError(error)}\n\nNotes folder: ${join(app.getPath('userData'), 'library')}`
+  if (isTest) {
+    console.error(`[trading-notes] ${message} ${detail}`)
+    app.exit(3)
+    return
+  }
+  await app.whenReady()
+  const answer = dialog.showMessageBoxSync({ type: 'error', buttons: ['Try again', 'Quit'], defaultId: 0, cancelId: 1, noLink: true, title: 'Trading Notes', message, detail })
+  if (answer === 0) startAgain()
+  app.exit(answer === 0 ? 0 : 1)
 }
 
 async function main(): Promise<void> {
@@ -74,15 +114,46 @@ async function main(): Promise<void> {
   let quitConfirmed = false
   let quitInProgress = false
 
-  // An error nothing caught gets an error box that waits for a click (Electron's own, word for
-  // word, were this listener not here). Once Quit has begun nobody can see or answer that box,
-  // and the app would wait on it for good, still holding the single-instance lock. So from then
-  // on such an error is only written down, and the quit goes on.
+  // An error nothing caught is written down (errorLog.ts) and said in one quiet line, and the notes
+  // go on. Electron's own way, a box that waits for a click, holds up the window and every hotkey
+  // until then: it is only for a start that has no window yet. Once Quit has begun nobody could
+  // answer it at all, and the app would wait on it for good, still holding the single-instance lock.
+  let toldAt = -Infinity
   process.on('uncaughtException', (error) => {
-    const stack = error instanceof Error ? (error.stack ?? `${error.name}: ${error.message}`) : String(error)
-    if (quitInProgress) console.error(`${QUIT_ERROR_MARK} ${stack}`)
-    else dialog.showErrorBox('A JavaScript error occurred in the main process', `Uncaught Exception:\n${stack}`)
+    const isNew = errors.add(quitInProgress ? 'main, quitting' : 'main', error)
+    console.error(`${quitInProgress ? QUIT_ERROR_MARK : ERROR_MARK} ${stackOf(error)}`)
+    if (quitInProgress) return
+    if (!windows?.window) dialog.showErrorBox('Something went wrong', plainError(error))
+    else if (isNew && Date.now() - toldAt > 600_000) {
+      toldAt = Date.now()
+      windows.send('trouble', { text: 'Something went wrong. Trading Notes keeps running.' })
+    }
   })
+  process.on('unhandledRejection', (error) => {
+    errors.add('main, a promise', error)
+    console.error(`${quitInProgress ? QUIT_ERROR_MARK : ERROR_MARK} ${stackOf(error)}`)
+  })
+  const ended = (what: string, { reason, exitCode }: { reason: string; exitCode: number }): void => {
+    if (!quitInProgress && reason !== 'clean-exit') errors.note(`${what} ended: ${reason} (${exitCode})`)
+  }
+  app.on('render-process-gone', (_event, _contents, details) => ended('the page', details))
+  app.on('child-process-gone', (_event, details) => ended(details.name ? `${details.type} ${details.name}` : details.type, details))
+  /** What a hotkey or a choice in the tray does. One that fails says so in the window, and nothing stops for it. */
+  const attempt =
+    <A extends unknown[]>(work: (...args: A) => unknown) =>
+    (...args: A): void => {
+      const failed = (error: unknown): void => {
+        errors.add('a hotkey or the tray', error)
+        console.error(`${ERROR_MARK} ${stackOf(error)}`)
+        windows?.send('trouble', { text: `That did not work. ${plainReason(error) ?? 'Try it again.'}` })
+      }
+      try {
+        const result = work(...args)
+        if (result instanceof Promise) result.catch(failed)
+      } catch (error) {
+        failed(error)
+      }
+    }
 
   // Cold starts and a second launch during startup both wait until the renderer has
   // loaded the library. The normal launcher also leads back from Q to Notes.
@@ -135,8 +206,7 @@ async function main(): Promise<void> {
       message: HALFWAY_TEXT.message,
       detail: `${startReport.restore?.ok === false ? `${startReport.restore.error}\n\n` : ''}${HALFWAY_TEXT.detail}`
     })
-    // Started again as he would start it, with the window up.
-    if (answer === 0) app.relaunch({ args: process.argv.slice(1).filter((arg) => arg !== '--hidden' && arg !== AUTOSTART_ARG && arg !== '--q') })
+    if (answer === 0) startAgain()
     app.exit(0)
     return
   }
@@ -178,17 +248,9 @@ async function main(): Promise<void> {
     }
   }
 
-  try {
-    library = new Library(join(app.getPath('userData'), 'library'))
-  } catch (error) {
-    dialog.showErrorBox(
-      'Trading Notes could not open your notes',
-      `${plainError(error)}\n\nNotes folder: ${join(app.getPath('userData'), 'library')}`
-    )
-    app.exit(1)
-    return
-  }
+  library = new Library(join(app.getPath('userData'), 'library'))
   const lib = library
+  errors.tidy()
   // The database closes last of all: "quit" comes once every window is gone (after app.exit
   // too). It used to close before the window did, and a closing window still has things to say
   // (the pointer left it, it lost the keyboard), each of which looks up a setting. On a slow
@@ -218,8 +280,19 @@ async function main(): Promise<void> {
     recoveredFromUncleanExit: !stored.cleanExit
   }
   // This version's name in the session row: an older version's start drops it, which is how the
-  // next start of this one sees that another version used the notes (store/upgradeCopy.ts).
-  lib.setSession({ cleanExit: false, openNoteId: sessionInfo.openNoteId, writer: app.getVersion() })
+  // next start of this one sees that another version used the notes (store/upgradeCopy.ts). When it
+  // cannot be written now (another program holds the file, the disk is full), the notes open all the
+  // same and it is tried again until it is in.
+  const markRunning = (openNoteId: string | null | undefined): void => {
+    try {
+      lib.setSession({ cleanExit: false, writer: app.getVersion(), ...(openNoteId === undefined ? {} : { openNoteId }) })
+    } catch {
+      setTimeout(() => {
+        if (!quitInProgress) markRunning(undefined)
+      }, 5000)
+    }
+  }
+  markRunning(sessionInfo.openNoteId)
   // Trades he only told Q that an older version (0.8.1) saved without their said-only mark get it
   // back before the window loads (store/db.ts restoreSaidMarks).
   let remarked = 0
@@ -359,8 +432,7 @@ async function main(): Promise<void> {
     banner?.dispose()
     tray?.destroy()
     quitConfirmed = true
-    // Started again as he would start it, with the window up: not hidden, not from sign-in.
-    if (options.restart && !isTest) app.relaunch({ args: process.argv.slice(1).filter((arg) => arg !== '--hidden' && arg !== AUTOSTART_ARG && arg !== '--q') })
+    if (options.restart) startAgain()
     app.quit()
     // Everything is written (the database closes when "quit" comes). If a window or a helper
     // process still keeps the app from ending (seen now and then on a slow Windows machine), end
@@ -376,7 +448,7 @@ async function main(): Promise<void> {
   // Filled in once the window manager and the hotkey actions exist (they need each other).
   const hotkeyHandlers: Partial<Record<HotkeyId, () => void>> = {}
   const shortcuts = new ShortcutManager(
-    Object.fromEntries(HOTKEY_IDS.map((id) => [id, () => hotkeyHandlers[id]?.()])) as Record<HotkeyId, () => void>,
+    Object.fromEntries(HOTKEY_IDS.map((id) => [id, attempt(() => hotkeyHandlers[id]?.())])) as Record<HotkeyId, () => void>,
     blocked,
     () => {
       windows?.send('hotkey-status', shortcuts.statuses())
@@ -426,6 +498,7 @@ async function main(): Promise<void> {
     getPreferences: () => lib.getPreferences(),
     onStatusChange,
     onKeyboardReleased: keyboardLog,
+    restart: () => void quit({ restart: true }),
     allowDevTools: !app.isPackaged || isTest,
     pageAt: stored.pageAt ?? 0
   })
@@ -595,6 +668,7 @@ async function main(): Promise<void> {
       unsavedInWindow = unsaved
     },
     bias,
+    errors,
     testHooks
   })
 
@@ -622,6 +696,7 @@ async function main(): Promise<void> {
 
   const startMode: ShowMode = process.argv.includes('--hidden') ? 'hidden' : process.argv.includes(AUTOSTART_ARG) ? 'inactive' : 'focus'
   const win = manager.create(startMode)
+  windowMade = true
   replay.attach(win)
   win.webContents.on('did-start-loading', () => hotkeys.pageReset())
   // The page is handed the session as it was at start-up; loaded again after a crash it needs the note open now.
@@ -669,30 +744,28 @@ async function main(): Promise<void> {
     }
   })
 
+  const choose = attempt((patch: Partial<Preferences>) => {
+    const previous = lib.getPreferences()
+    applyPreferences(previous, lib.setPreferences(patch))
+  })
   tray = new TrayController(process.platform === 'win32' ? trayIco : trayPng, {
-    toggle: () => manager.toggle(),
+    toggle: attempt(() => manager.toggle()),
     isShown: () => manager.isShown(),
-    quickNote: () => hotkeys.beginTyping('quickNote'),
-    logTrade: () => hotkeys.beginTyping('logTrade'),
-    askQ,
-    stopReplay: replay.trayStop,
-    snapshot: () => void hotkeys.snapshot(),
-    dock: (side) => {
+    quickNote: attempt(() => hotkeys.beginTyping('quickNote')),
+    logTrade: attempt(() => hotkeys.beginTyping('logTrade')),
+    askQ: attempt(askQ),
+    stopReplay: attempt(replay.trayStop),
+    snapshot: attempt(() => hotkeys.snapshot()),
+    dock: attempt((side) => {
       lib.setPreferences({ dockSide: side })
       manager.dockTo(side)
       manager.send('preferences-changed', lib.getPreferences())
-    },
+    }),
     isAlwaysOnTop: () => lib.getPreferences().alwaysOnTop,
-    setAlwaysOnTop: (flag) => {
-      const previous = lib.getPreferences()
-      applyPreferences(previous, lib.setPreferences({ alwaysOnTop: flag }))
-    },
+    setAlwaysOnTop: (flag) => choose({ alwaysOnTop: flag }),
     opacity: () => lib.getPreferences().windowOpacity,
-    setOpacity: (value) => {
-      const previous = lib.getPreferences()
-      applyPreferences(previous, lib.setPreferences({ windowOpacity: value }))
-    },
-    quit: () => void quit()
+    setOpacity: (value) => choose({ windowOpacity: value }),
+    quit: attempt(() => quit())
   })
   try {
     tray.create()

@@ -36,6 +36,7 @@ import {
   registerFinisher,
   stepWindowOpacity,
   switchTab,
+  toast,
   trackPointerForOpacity,
   undoLast
 } from './state/actions'
@@ -159,6 +160,10 @@ export function App() {
       api.on('clock', ({ offsetMs }) => setState({ clockOffsetMs: offsetMs })),
       api.on('window-status', (status) => setState({ windowStatus: status })),
       api.on('preferences-changed', (next) => setState({ prefs: next })),
+      api.on('trouble', ({ text }) => {
+        toast(text, { kind: 'error', duration: 9000 })
+        setState((s) => ({ app: s.app && { ...s.app, errors: true } }))
+      }),
       // "Solid while I use it" needs to know when the pointer is over the notes.
       trackPointerForOpacity(),
       // An opacity chosen in the tray while the opacity control is open reaches the window too.

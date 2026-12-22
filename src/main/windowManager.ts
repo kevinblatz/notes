@@ -32,6 +32,7 @@ import {
   type SavedWindowState
 } from '@shared/windowBounds'
 import { appUsedLast, foregroundApi, handleFromBuffer, isReturnTarget, SHELL_CLASSES, type WindowHandle } from './foreground'
+import { keepPageAlive } from './pageAlive'
 import type { Library } from './store/library'
 import { lockWindow } from './windowLock'
 
@@ -57,6 +58,8 @@ export interface WindowManagerOptions {
   onStatusChange: () => void
   /** The notes gave the keyboard back (for the start-up diagnostics' event log). */
   onKeyboardReleased?: (how: KeyboardRelease) => void
+  /** Quit and start again, when he says so after the page died once too often. */
+  restart: () => void
   allowDevTools: boolean
   /** When the window's own stores were last written to the notes file (shared/pageStore.ts `PAGE_AT`). */
   pageAt: number
@@ -136,8 +139,6 @@ export class WindowManager {
   private movedBySystem = false
   /** His screen is not there now, or not at its size: the notes stand in somewhere until it is. */
   private away = false
-  /** When the page was loaded again after it died. */
-  private revivals: number[] = []
   /** Starting, and about to show itself for the first time. */
   arriving = false
 
@@ -283,18 +284,7 @@ export class WindowManager {
       screen.off('display-metrics-changed', displaysChanged)
     })
 
-    // A page that died is loaded again where it was, without taking the keyboard. One that keeps
-    // dying is left after three times in a minute, and tried again each time he shows the notes.
-    const revive = (): void => {
-      if (!win.isDestroyed() && win.webContents.isCrashed()) win.webContents.reload()
-    }
-    win.webContents.on('render-process-gone', (_event, details) => {
-      if (this.quitting || details.reason === 'clean-exit') return
-      const now = Date.now()
-      this.revivals = [...this.revivals.filter((at) => now - at < 60_000), now]
-      if (this.revivals.length <= 3) setTimeout(revive, 100)
-    })
-    win.on('show', revive)
+    keepPageAlive(win, { ending: () => this.quitting, restart: this.options.restart })
 
     this.arriving = mode === 'focus' || mode === 'inactive'
     win.once('ready-to-show', () => {
@@ -942,6 +932,8 @@ export class WindowManager {
   requestFlush(timeoutMs: number, last = false): Promise<FlushOutcome> {
     const win = this.window
     if (!win || win.webContents.isDestroyed() || win.webContents.isLoading()) return Promise.resolve('unavailable')
+    // A page that died cannot answer any more, and nobody knows what it still had.
+    if (win.webContents.isCrashed()) return Promise.resolve('timeout')
     const token = `flush-${++this.flushCounter}`
     return new Promise<FlushOutcome>((resolve) => {
       const timer = setTimeout(() => {

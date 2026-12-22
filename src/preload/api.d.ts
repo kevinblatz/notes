@@ -24,6 +24,7 @@ import type {
   LayoutResult,
   MainEvents,
   NoteVersion,
+  PageError,
   Preferences,
   RestoreResult,
   SaveNoteInput,
@@ -135,12 +136,16 @@ export interface TnApi {
    */
   copyRead(symbol: MapSymbol): Promise<boolean>
   openDataFolder(): Promise<boolean>
+  /** Open the error log beside the notes, when there is one. */
+  openErrors(): Promise<boolean>
   showInFolder(path: string): Promise<void>
   edit(command: EditCommand): Promise<void>
   /** Answer a flush request: `saved` is false when the pending edit could not be written. */
   flushDone(token: string, saved: boolean): void
   /** Tell the main process whether the open note holds writing that is not stored yet. */
   reportUnsaved(unsaved: boolean): void
+  /** Write an error of the page into the error log. Quoted text is left out there: it may be his. */
+  reportError(error: PageError): void
   /** Tell the main process the pointer came onto the page or left it ("solid while I use it"). */
   reportPointer(inside: boolean): void
   /**

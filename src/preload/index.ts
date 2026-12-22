@@ -14,6 +14,7 @@ import type {
   ImportImageInput,
   ImportMode,
   MainEvents,
+  PageError,
   Preferences,
   SaveNoteInput
 } from '@shared/types'
@@ -85,10 +86,12 @@ const api: TnApi = {
   copyIndicator: (which: IndicatorName) => ipcRenderer.invoke(IPC.copyIndicator, which),
   copyRead: (symbol: MapSymbol) => ipcRenderer.invoke(IPC.copyRead, symbol),
   openDataFolder: () => ipcRenderer.invoke(IPC.openDataFolder),
+  openErrors: () => ipcRenderer.invoke(IPC.openErrors),
   showInFolder: (path: string) => ipcRenderer.invoke(IPC.showInFolder, path),
   edit: (command: EditCommand) => ipcRenderer.invoke(IPC.edit, command),
   flushDone: (token: string, saved: boolean) => ipcRenderer.send(IPC.flushDone, token, saved),
   reportUnsaved: (unsaved: boolean) => ipcRenderer.send(IPC.unsaved, unsaved),
+  reportError: (error: PageError) => ipcRenderer.send(IPC.pageError, error),
   reportPointer: (inside: boolean) => ipcRenderer.send(IPC.pointer, inside),
   previewOpacity: (value: number | null) => ipcRenderer.send(IPC.opacityPreview, value),
   on: <K extends keyof MainEvents>(name: K, listener: (payload: MainEvents[K]) => void) => {

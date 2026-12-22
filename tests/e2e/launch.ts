@@ -99,6 +99,9 @@ const running = new Set<ElectronApplication>()
 
 /** What went wrong inside the app's windows during this test, and what the test said it expects. */
 const windowErrors: string[] = []
+/** Everything the main processes of this test said on their error output. An error nothing caught starts with this mark (src/main/index.ts). */
+let mainsSaid: Array<() => string> = []
+const MAIN_ERRORS = /\[trading-notes\] error: .*(?:\n\s+at .*){0,6}/g
 const expectedErrors: RegExp[] = []
 
 /** This test makes the window log an error on purpose (a picture that is gone, a refused paste). */
@@ -109,7 +112,9 @@ export function expectWindowError(pattern: RegExp): void {
 /** The errors no test asked for, and a clean slate for the next test. */
 export function takeWindowErrors(): string[] {
   const expected = expectedErrors.splice(0)
-  return windowErrors.splice(0).filter((text) => !expected.some((pattern) => pattern.test(text)))
+  const inMain = mainsSaid.flatMap((said) => said().match(MAIN_ERRORS) ?? [])
+  mainsSaid = []
+  return [...windowErrors.splice(0), ...inMain].filter((text) => !expected.some((pattern) => pattern.test(text)))
 }
 
 export function watchWindow(page: Page): void {
@@ -162,6 +167,7 @@ export async function launch(options: LaunchOptions = {}): Promise<Launched> {
   // Everything the main process says on its error output. An error that nothing catches while
   // the app quits is written there, after QUIT_ERROR_MARK (see src/main/index.ts).
   let said = ''
+  mainsSaid.push(() => said)
   app.process().stderr?.on('data', (chunk: Buffer) => {
     said += chunk.toString()
     if (debuggerLineAt === null && said.includes('Waiting for the debugger to disconnect')) debuggerLineAt = Date.now()

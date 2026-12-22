@@ -237,6 +237,15 @@ export function SettingsPanel() {
           </div>
           <button type="button" className="small-button" onClick={() => void api.openDataFolder()}>Show</button>
         </div>
+        {app?.errors ? (
+          <div className="setting-row" data-testid="error-log">
+            <div>
+              <div className="setting-label">Error log</div>
+              <div className="setting-help">What went wrong lately, for finding out why. Nothing you wrote is in it.</div>
+            </div>
+            <button type="button" className="small-button" onClick={() => void api.openErrors()}>Open</button>
+          </div>
+        ) : null}
         <p className="setting-help" data-testid="settings-privacy">
           Your journal is stored on this computer. The News tab reads public headlines, the economic calendar and delayed prices. It keeps them fresh while the app is open, and nothing about you is sent. Q needs no account and no API key: it works on this computer, and its optional local AI (Ollama) runs here too. Q’s study links open their sites only when you click them. <span title={app ? `Build ${app.build}` : undefined}>Version {app?.version}.</span>
         </p>

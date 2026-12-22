@@ -40,6 +40,7 @@ import type {
 import { autostartSupported } from './autostart'
 import type { BiasService } from './bias'
 import { BUILD_ID } from './buildId'
+import type { ErrorLog } from './errorLog'
 import type { HotkeyController } from './hotkeys'
 import type { installTradeVideos } from './qTradeVideo'
 import { ImportFiles } from './importFiles'
@@ -86,6 +87,7 @@ const zBias = z.object({ symbol: z.enum(['MES', 'MNQ']), mode: z.enum(['cached',
 const zIndicator = z.enum(['session-map', 'key-levels'])
 const zImport = z.object({ token: z.string().max(100), mode: z.enum(['merge', 'replace']) })
 const zPointer = z.boolean()
+const zPageError = z.object({ where: z.string().max(40), name: z.string().max(100), message: z.string().max(4000), stack: z.string().max(20_000) })
 // Any finite number is accepted and then held to the allowed range by the window manager.
 const zOpacityPreview = z.number().nullable()
 const zHotkeyId = z.enum(HOTKEY_IDS)
@@ -178,6 +180,7 @@ export interface IpcContext {
   qVoiceTranscribe: (wav: unknown) => Promise<QResult<string>>
   /** The Bias view’s sources. */
   bias: BiasService
+  errors: ErrorLog
   /** Test-only switches; all false in normal use. */
   testHooks: { failSaves: boolean; quitChoice: 'ask' | 'keep' | 'quit'; clockOffsetMs: number }
 }
@@ -198,7 +201,8 @@ export function registerIpc(context: IpcContext): void {
     build: BUILD_ID,
     dataDir: library.dataDir,
     platform: process.platform,
-    schemaVersion: SCHEMA_VERSION
+    schemaVersion: SCHEMA_VERSION,
+    errors: context.errors.any
   })
 
   /** True only for the app's own top-level page in the notes window. */
@@ -647,6 +651,7 @@ export function registerIpc(context: IpcContext): void {
   })
 
   handle(IPC.openDataFolder, async () => (await shell.openPath(library.dataDir)) === '')
+  handle(IPC.openErrors, async () => (await shell.openPath(context.errors.file)) === '')
 
   handle(IPC.showInFolder, (payload) => {
     const target = z.string().max(4000).parse(payload)
@@ -682,6 +687,12 @@ export function registerIpc(context: IpcContext): void {
   ipcMain.on(IPC.unsaved, (event, unsaved: unknown) => {
     if (event.sender !== windows.window?.webContents || typeof unsaved !== 'boolean') return
     context.setUnsaved(unsaved)
+  })
+
+  ipcMain.on(IPC.pageError, (event, value: unknown) => {
+    if (!fromApp(event)) return
+    const parsed = zPageError.safeParse(value)
+    if (parsed.success) context.errors.add(parsed.data.where, parsed.data)
   })
 
   // "Solid while I use it": the page says when the pointer comes onto it and leaves it.
