@@ -871,26 +871,50 @@ export interface Overlap {
   strong: boolean
 }
 
+interface Weighed {
+  key: string
+  name: string
+  tf: string | null
+  detail: string
+  weight: number
+}
+
+/** Each list with its keys taken apart and weighed, kept with the list: a year of reads is compared after every save of an open log. */
+const weighed = new WeakMap<readonly Feature[], { items: Weighed[]; heaviest: Weighed[]; own: number }>()
+
+function weigh(list: readonly Feature[]): { items: Weighed[]; heaviest: Weighed[]; own: number } {
+  let known = weighed.get(list)
+  if (!known) {
+    const items = list.map((feature) => ({ key: feature.key, ...keyParts(feature.key), weight: featureWeight(feature) }))
+    known = { items, heaviest: [...items].sort((x, y) => y.weight - x.weight), own: items.reduce((sum, item) => sum + item.weight, 0) }
+    weighed.set(list, known)
+  }
+  return known
+}
+
 /** What two lists of features share: each of A's features pairs with one of B's at most, the heaviest first, the same key before a looser one. */
 export function overlap(a: readonly Feature[], b: readonly Feature[]): Overlap {
-  const used = new Set<number>()
+  const mine = weigh(a)
+  const theirs = weigh(b)
+  const used: boolean[] = []
   let shared = 0
   let strong = false
   const keys: string[] = []
-  for (const feature of [...a].sort((x, y) => featureWeight(y) - featureWeight(x))) {
+  for (const feature of mine.heaviest) {
     let best = -1
-    for (let j = 0; j < b.length; j++) {
-      if (used.has(j) || !sameFeature(feature.key, b[j]!.key)) continue
+    for (let j = 0; j < theirs.items.length; j++) {
+      const other = theirs.items[j]!
+      // The same thing as `sameFeature` says it.
+      if (other.name !== feature.name || other.detail !== feature.detail || used[j] || !(feature.tf === null || other.tf === null || feature.tf === other.tf)) continue
       best = j
-      if (b[j]!.key === feature.key) break
+      if (other.key === feature.key) break
     }
     if (best < 0) continue
-    used.add(best)
-    const weight = Math.min(featureWeight(feature), featureWeight(b[best]!))
+    used[best] = true
+    const weight = Math.min(feature.weight, theirs.items[best]!.weight)
     shared += weight
     keys.push(feature.key)
     if (weight >= 2 && !feature.key.startsWith('tf:')) strong = true
   }
-  const own = (list: readonly Feature[]): number => list.reduce((sum, f) => sum + featureWeight(f), 0)
-  return { shared, ownA: own(a), ownB: own(b), keys, strong }
+  return { shared, ownA: mine.own, ownB: theirs.own, keys, strong }
 }

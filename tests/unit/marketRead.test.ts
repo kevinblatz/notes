@@ -127,4 +127,35 @@ describe('comparing reads: weights and what two reads share', () => {
     expect(overlap(a, b)).toEqual({ shared: 3 + 2 + 1, ownA: 3 + 2 + 1 + 1, ownB: 3 + 2 + 2 + 1 + 2, keys: ['triple-top@15m', 'fvg@4h', 'expect:up'], strong: true })
     expect(overlap([f('tf:4h'), f('mss@5m')], [f('tf:4h'), f('mss')]).strong).toBe(false)
   })
+
+  it('says for any two reads what going through them key by key says', () => {
+    const keyByKey = (a: readonly Feature[], b: readonly Feature[]): ReturnType<typeof overlap> => {
+      const used = new Set<number>()
+      const keys: string[] = []
+      let shared = 0
+      let strong = false
+      for (const feature of [...a].sort((x, y) => featureWeight(y) - featureWeight(x))) {
+        let best = -1
+        for (let j = 0; j < b.length; j++) {
+          if (used.has(j) || !sameFeature(feature.key, b[j]!.key)) continue
+          best = j
+          if (b[j]!.key === feature.key) break
+        }
+        if (best < 0) continue
+        used.add(best)
+        const weight = Math.min(featureWeight(feature), featureWeight(b[best]!))
+        shared += weight
+        keys.push(feature.key)
+        if (weight >= 2 && !feature.key.startsWith('tf:')) strong = true
+      }
+      const own = (list: readonly Feature[]): number => list.reduce((sum, each) => sum + featureWeight(each), 0)
+      return { shared, ownA: own(a), ownB: own(b), keys, strong }
+    }
+    const KEYS = ['fvg', 'fvg@4h', 'fvg@15m', 'fvg@4h:below', 'fvg:below', 'triple-top', 'triple-top@15m', 'eqh', 'eqh@15m', 'tf:4h', 'tf:15m', 'mss', 'mss@5m', 'sweep', 'sweep:ssl', 'expect:up', 'expect:down', 'candle:close-above:ote', 'candle@4h:close-above:ote', 'fib:0.79', 'ote', 'level:onh']
+    let seed = 7
+    const random = (n: number): number => (seed = (seed * 48_271) % 2_147_483_647) % n
+    const read = (): Feature[] => KEYS.filter(() => random(3) === 0).sort(() => random(3) - 1).map((key) => ({ key, label: key, from: 0, to: 1, mode: random(4) === 0 ? 'expect' : 'seen' }))
+    const reads = Array.from({ length: 60 }, read)
+    for (const a of reads) for (const b of reads) expect(overlap(a, b)).toEqual(keyByKey(a, b))
+  })
 })

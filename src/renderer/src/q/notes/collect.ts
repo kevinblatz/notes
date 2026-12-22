@@ -40,12 +40,12 @@ import { getState, useStore } from '../../state/store'
 import { aroundWindow, placed, tradeSpan, type AroundItem } from './around'
 import { hisWords, readsOf, readWords, type MarketReadItem } from './reads'
 
+/** A note Q may read. What it holds is worked out the first time it is asked for: all of a year's notes at once would hold the window up. */
 interface Shared {
   note: Note
-  entries: NoteEntry[]
+  readonly entries: NoteEntry[]
   /** When its latest timed entry was written; null when none has a time. */
-  last: number | null
-  /** Worked out the first time they are asked for. */
+  readonly last: number | null
   reads: MarketReadItem[] | null
   /** A replay, a sim or a backtest is named in it: which of its lines are his is then worked out over all of them. */
   practice?: boolean
@@ -78,6 +78,22 @@ function lastWritten(entries: readonly NoteEntry[]): number | null {
   return last
 }
 
+function sharedOf(note: Note): Shared {
+  let entries: NoteEntry[] | undefined
+  let last: number | null | undefined
+  return {
+    note,
+    get entries() {
+      return (entries ??= entriesFrom(note))
+    },
+    get last() {
+      if (last === undefined) last = lastWritten(this.entries)
+      return last
+    },
+    reads: null
+  }
+}
+
 let lastNotes: Record<string, Note> | null = null
 /** Every note as last seen, by id: whether Q may read it, and if so what it holds. */
 let seen = new Map<string, { revision: number; shared: Shared | null }>()
@@ -85,7 +101,7 @@ let shared = new Map<string, Shared>()
 /** Counts each time the notes changed, so a view knows to look again. */
 let version = 0
 
-/** The notes Q may read now, each with its entries: asked of the switch again only for a note whose revision changed. */
+/** The notes Q may read now: asked of the switch again only for a note whose revision changed. */
 function sharedNotes(): Map<string, Shared> {
   const all = getState().notes
   if (all === lastNotes) return shared
@@ -96,10 +112,8 @@ function sharedNotes(): Map<string, Shared> {
     if (note.deletedAt !== null) continue
     const known = seen.get(note.id)
     let item = known && known.revision === note.revision ? known.shared : undefined
-    if (item === undefined) {
-      const entries = qNotes([note]).length > 0 ? entriesFrom(note) : null
-      item = entries ? { note, entries, last: lastWritten(entries), reads: null } : null
-    } else if (item) item.note = note
+    if (item === undefined) item = qNotes([note]).length > 0 ? sharedOf(note) : null
+    else if (item) item.note = note
     nextSeen.set(note.id, { revision: note.revision, shared: item })
     if (item) next.set(note.id, item)
   }
@@ -115,6 +129,9 @@ function readsOfShared(item: Shared): MarketReadItem[] {
   return item.reads
 }
 
+/** The longest one piece of the reading goes on for: a key he presses meanwhile waits for it. */
+const PIECE_MS = 8
+
 /**
  * Every shared note's reads worked out in the browser's idle moments, a few at a time: the first
  * look at a year of notes is most of a second of work, and it must never land between two keys.
@@ -123,10 +140,11 @@ export async function readsReady(): Promise<void> {
   for (;;) {
     const left = [...sharedNotes().values()].filter((item) => item.reads === null)
     if (left.length === 0) return
-    const deadline = await new Promise<IdleDeadline>((resolve) => requestIdleCallback(resolve, { timeout: 2000 }))
+    await new Promise<unknown>((resolve) => requestIdleCallback(resolve, { timeout: 2000 }))
+    const until = performance.now() + PIECE_MS
     for (const item of left) {
       readsOfShared(item)
-      if (deadline.timeRemaining() < 4) break
+      if (performance.now() >= until) break
     }
   }
 }
