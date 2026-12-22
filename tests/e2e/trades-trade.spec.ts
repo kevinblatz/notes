@@ -552,7 +552,7 @@ test('a marked word: its popover says what the trades with that tag made (the pu
   await expect(page.getByTestId('entry-words-input')).toHaveCount(0)
   await expect(pop.getByTestId('mark-pop-name')).toHaveText('FVG')
   await expect(pop.getByTestId('mark-pop-count')).toHaveText(count(stats.trades, 'trade', 'trades'))
-  await expect(pop.getByTestId('mark-pop-tally')).toHaveText(shortTally(stats))
+  await expect(pop.getByTestId('mark-pop-tally')).toHaveText(shortTally(stats.summary))
   await expect(pop.getByTestId('mark-pop-net')).toHaveText(drawnMoney(stats.netCents!))
   // Esc closes the popover only.
   await page.keyboard.press('Escape')

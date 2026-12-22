@@ -17,7 +17,7 @@ import { useLensEntries, useQueryContext, useShowRules, useUnit } from '../selec
 import { Signed } from '../ui/Money'
 import { Tile } from '../ui/Tile'
 import { DaysChart, EquityChart, RChart } from './Charts'
-import { leftOutLines, madeForEach, meanCents, moneyRange, percent, rateRange, rateToGo, rRange, shown, streakText } from './figures'
+import { daysWent, leftOutLines, madeForEach, meanCents, moneyRange, percent, rateRange, rateToGo, rRange, shown, streakText } from './figures'
 import { openKey } from './open'
 
 /** One of the two figures of "Average win, loss": its value, "early" when it is, or why not. */
@@ -132,11 +132,8 @@ export function OverviewPage({ width }: { width: number }) {
         />
       )
     }
-    // A day is up or down by its money, in $ and in R alike, as the calendar tints it.
-    const known = days.filter((point) => point.moneyEntries > 0)
-    const up = known.filter((point) => point.net > 0).length
-    const down = known.filter((point) => point.net < 0).length
-    tiles.push(<Tile key="days" testId="tile-days" title="Days" value={count(known.length, 'day', 'days')} basis={known.length > 0 ? `${up} up, ${down} down${known.length - up - down > 0 ? `, ${known.length - up - down} flat` : ''}` : null} />)
+    const all = daysWent(days, unit)
+    tiles.push(<Tile key="days" testId="tile-days" title="Days" value={count(all.days, 'day', 'days')} basis={all.days > 0 ? all.went : null} />)
   }
 
   return (

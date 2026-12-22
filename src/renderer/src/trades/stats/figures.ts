@@ -11,7 +11,7 @@
  */
 import { MULTI_VALUED } from '@shared/trades/query'
 import { MIN_SAMPLE } from '@shared/sampleSize'
-import { leftOutText, type Figure, type LeftOut, type Overview } from '@shared/trades/stats'
+import { leftOutText, type DayPoint, type Figure, type LeftOut, type Overview } from '@shared/trades/stats'
 import type { Filter } from '@shared/trades/types'
 import { amount, count, money, rAverage, type Unit } from '../format'
 
@@ -33,6 +33,21 @@ export function madeForEach(figure: Figure): string | null {
 /** How far the win rate is from being one (it needs `MIN_SAMPLE` trades won or lost): "Win rate shows from 30 won or lost: 23 to go". Null once it shows. */
 export function rateToGo(winRate: Figure): string | null {
   return winRate.tier === 'few' ? `Win rate shows from ${MIN_SAMPLE} won or lost: ${MIN_SAMPLE - winRate.n} to go` : null
+}
+
+/**
+ * How his days went, the same words wherever they are said: "22 up, 4 down, 1 flat". A day is up or
+ * down by its money, in $ and in R alike, as the calendar tints it. `drawn` is what the chart in R
+ * says when some of them have no R and so no column: "25 of 27 days have R".
+ */
+export function daysWent(days: readonly DayPoint[], unit: Unit): { days: number; went: string; drawn: string } {
+  const known = days.filter((point) => point.moneyEntries > 0)
+  const up = known.filter((point) => point.net > 0).length
+  const down = known.filter((point) => point.net < 0).length
+  const flat = known.length - up - down
+  const went = `${up} up, ${down} down${flat > 0 ? `, ${flat} flat` : ''}`
+  const withR = days.filter((point) => point.rTrades > 0).length
+  return { days: known.length, went, drawn: unit === 'r' && withR < known.length ? `${withR} of ${count(known.length, 'day', 'days')} have R` : `${count(known.length, 'day', 'days')} · ${went}` }
 }
 
 /** "last 3 lost": said beside the wins and losses from three in a row. */

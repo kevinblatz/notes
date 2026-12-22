@@ -401,7 +401,7 @@ test('legs: Skipped leaves the net, a stepper, the All row, a total shared by si
   await page.getByRole('menu', { name: 'Apex PA' }).getByRole('menuitemcheckbox', { name: 'Skipped' }).click()
   await expect.poll(async () => (await legs()).find((leg) => leg.accountId === 'acct-apex-pa')?.status).toBe('skipped')
   await expect.poll(net).toBe(-20000)
-  await expect(page.getByTestId('legs-total')).toHaveText('2 accounts × 2 NQ · −$200 · 1 skipped')
+  await expect(page.getByTestId('legs-total')).toHaveText('2 accounts × 2 NQ · −\u2060$200 · 1 skipped')
 
   // A stepper puts Topstep on, typing sets its size.
   await legRow(page, 'acct-ts-50k').getByRole('button', { name: 'More contracts on Topstep 50k' }).click()

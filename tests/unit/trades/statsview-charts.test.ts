@@ -3,9 +3,9 @@
  * three tiers (trades/stats/figures.ts). Every value here comes from stats.ts on made-up entries.
  */
 import { describe, expect, it } from 'vitest'
-import { computeOverview } from '@shared/trades/stats'
+import { computeOverview, dailySeries } from '@shared/trades/stats'
 import { binSpan, columnsOf, extentWithZero, linear, niceAxis, niceStep, pileDots, steppedPath, underwaterPath } from '../../../src/renderer/src/trades/stats/chartGeometry'
-import { cellText, logFilters, madeForEach, meanCents, moneyRange, percent, rateRange, rateToGo, rRange, shown, streakText, TAKEN_ONLY } from '../../../src/renderer/src/trades/stats/figures'
+import { cellText, daysWent, logFilters, madeForEach, meanCents, moneyRange, percent, rateRange, rateToGo, rRange, shown, streakText, TAKEN_ONLY } from '../../../src/renderer/src/trades/stats/figures'
 import { shortTally } from '../../../src/renderer/src/trades/format'
 import { filterEntries, groupKeysOf, labelOf } from '@shared/trades/query'
 import type { Filter, Lens } from '@shared/trades/types'
@@ -149,6 +149,22 @@ describe('a figure in its tier', () => {
     expect(meanCents(-34_651)).toBe(-34_700)
     // Under ten dollars the cents are most of it.
     expect([meanCents(340), meanCents(-999)]).toEqual([340, -999])
+  })
+})
+
+describe('how his days went', () => {
+  it('is said the same way by the tile and the chart, in $ and in R; days without an R are counted, not left out in silence', () => {
+    // Four days: up with an R, up with no stop, down, flat.
+    const entries = [
+      trade('up', 150, 30_000, { day: '2026-11-02' }),
+      trade('up-no-stop', null, 20_000, { day: '2026-11-03' }),
+      trade('down', -100, -20_000, { day: '2026-11-04' }),
+      trade('flat', 0, 0, { day: '2026-11-05' })
+    ]
+    const days = dailySeries(entries, contextFor(entries))
+    expect(daysWent(days, 'money')).toEqual({ days: 4, went: '2 up, 1 down, 1 flat', drawn: '4 days · 2 up, 1 down, 1 flat' })
+    expect(daysWent(days, 'r')).toEqual({ days: 4, went: '2 up, 1 down, 1 flat', drawn: '3 of 4 days have R' })
+    expect(daysWent(days.filter((point) => point.rTrades > 0), 'r').drawn).toBe('3 days · 1 up, 1 down, 1 flat')
   })
 })
 

@@ -130,7 +130,7 @@ test('the default view: grouped by day with today first, each day with what it m
   expect(await lineOf(page)).toBe(onScreen(summarize(entries, ctx), 'money'))
   // The two setups he saw and did not take (Oct 22, Nov 11) are no trades: they are counted after the tally.
   // His words alone (Nov 13, Nov 20) hold no trade of any kind, and are counted nowhere.
-  await expect(page.getByTestId('log-summary-text')).toHaveText(/^\d+ trades · \d+ W \d+ L · 2 not taken$/)
+  await expect(page.getByTestId('log-summary-text')).toHaveText(/^\d+ trades · \d+ W \d+ L 1 BE · 2 not taken$/)
   // The money is the largest thing on the list.
   const sizes = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('[data-testid="log"] *')).filter((element) => element.children.length === 0 && (element.textContent ?? '').trim() !== '').map((element) => parseFloat(getComputedStyle(element).fontSize)))
   expect(parseFloat(await page.locator('[data-testid="log-summary-money"] .money-figure').evaluate((figure) => getComputedStyle(figure).fontSize))).toBe(Math.max(...sizes))
@@ -509,8 +509,11 @@ test('grouping by setup, by confluence (rows repeat, no grand total) and by acco
   expect((await rowIds(page)).length).toBeGreaterThan(month.length)
   await expect(page.getByTestId('log-repeat')).toHaveText('rows repeat')
   // Without a total, the line says only how many trades he took: the ones his file brought (the 11th's
-  // missed setup is none, and neither are his words alone on the 13th and the 20th).
-  expect(await lineOf(page)).toBe(`${month.filter((entry) => !entry.data.missed && !!entry.data.imported).length} trades`)
+  // missed setup is none, and neither are his words alone on the 13th and the 20th). Three trades logged as one count as three.
+  const took = month.filter((entry) => !entry.data.missed && !!entry.data.imported)
+  const inOne = took.filter((entry) => entry.data.kind === 'run')
+  expect(inOne.map((entry) => entry.data.tradeCountMin)).toEqual([3])
+  expect(await lineOf(page)).toBe(`${took.length - 1 + 3} trades`)
 
   // By account: a heading's money, and each row's under it, is that account's alone.
   await groupBy(page, 'Account')
@@ -1218,7 +1221,9 @@ test('2,000 entries: the list opens, sorts, filters and scrolls within budget, a
   const firstRows = await shown('[data-testid="trades-tab-log"]', '[data-testid="log-row"]')
   await expect(logRows(page).first()).toBeVisible()
   // The trades are the ones his file brought: not the setups he did not take, nor his words alone.
-  await expect(page.getByTestId('log-summary-text')).toContainText(`${entries.filter((entry) => !entry.missed && !!entry.imported).length.toLocaleString('en-US')} trades`)
+  // A few logged as one count as the trades they were.
+  const took = entries.filter((entry) => !entry.missed && !!entry.imported).reduce((sum, entry) => sum + (entry.kind === 'run' ? entry.tradeCountMin! : 1), 0)
+  await expect(page.getByTestId('log-summary-text')).toContainText(`${took.toLocaleString('en-US')} trades`)
   const inPage = (): Promise<number> => page.locator('[data-testid="log-row"], [data-testid="log-group-head"], [data-testid="log-tile"]').count()
   const bound = 220
   expect(await inPage()).toBeLessThan(bound)

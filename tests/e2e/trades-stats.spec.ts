@@ -9,11 +9,11 @@
 import type { ElectronApplication, Page } from '@playwright/test'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { filterEntries, isCounted, queryContext, summarize, type QueryContext } from '@shared/trades/query'
-import { breakdown, computeOverview, cutBreakdown, cutFilters, processMatrix, type BreakdownRow, type Cut, type Figure } from '@shared/trades/stats'
+import { breakdown, computeOverview, cutBreakdown, cutFilters, dailySeries, processMatrix, type BreakdownRow, type Cut, type Figure } from '@shared/trades/stats'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import { money, rAverage, shortTally, tradesLine } from '../../src/renderer/src/trades/format'
 import { CUT_LEAD, CUT_LINE, atLeastText, cutName, emptyText } from '../../src/renderer/src/trades/stats/cuts'
-import { cellText, madeForEach, meanCents, percent } from '../../src/renderer/src/trades/stats/figures'
+import { cellText, daysWent, madeForEach, meanCents, percent } from '../../src/renderer/src/trades/stats/figures'
 import { expect, test } from './fixtures'
 import { launch, removeDataDir, setWindowSize, type Launched } from './launch'
 import { drawnMoney, FRIDAY, FRIDAY_MORNING, blankEntry, fromFile, legOf, logRows, noSidewaysScroll, openTrades, scoredTrade, seedJournal, storedConfig, storedLog, type JournalHandle } from './trades-helpers'
@@ -164,6 +164,8 @@ test('every Overview figure equals stats.ts on the same entries; the header says
   for (const tab of ['process', 'accounts', 'overview']) {
     await page.getByTestId(`stats-tab-${tab}`).click()
     await expect(page.getByTestId('stats')).toHaveAttribute('data-page', tab)
+    // He does not track his rules here: no plan, no box and no rule on any page.
+    await expect(page.getByTestId('process-box').or(page.getByTestId('process-rules')).or(tile(page, 'plan'))).toHaveCount(0)
     // ("FOMO entry" is one of his mistakes, by name.)
     expect((await page.getByTestId('stats').innerText()).replace(/FOMO entry/g, ''), tab).not.toMatch(/\bentr(y|ies)\b|account results?\b|\bruns?\b/i)
   }
@@ -188,7 +190,8 @@ test('a breakdown row, a box of the 2 × 2 (one holding a run) and a day bar eac
     rules: [{ ruleId: 'did-not-move-stop', text: 'Did not move the stop', answer: 'broken' }],
     rawText: 'scalped the open 4 times, moved my stop on the last one, gave back 210'
   }))
-  const { app, page } = await withSample([brokeRun])
+  // The plan's boxes and the rules are on the page only while he tracks his rules.
+  const { app, page } = await start([...sampleEntries(), brokeRun], { ...sampleConfig(), profile: { ...defaultJournalConfig().profile, name: 'Sam', trackRules: true } })
   const { entries, ctx } = await stored(app)
   await view(page, 'stats')
 
@@ -264,6 +267,12 @@ test('the Accounts lens changes the numbers; $ | R hides every dollar figure on 
   }
   await page.getByTestId('stats-tab-overview').click()
   await expect(tile(page, 'net')).toContainText('Total R')
+  // One page never says two things about his days: the chart says how many of the tile's days have an R.
+  const went = daysWent(dailySeries(entries, queryContext(config, entries, FRIDAY, { type: 'all' })), 'r')
+  expect(went.drawn).toMatch(/^\d+ of \d+ days have R$/)
+  await expect(tile(page, 'days')).toContainText(`${went.days} days`)
+  await expect(tile(page, 'days')).toContainText(went.went)
+  await expect(page.getByTestId('chart-days')).toContainText(went.drawn)
   await view(page, 'calendar')
   expect(await page.getByTestId('calendar').textContent()).not.toContain('$')
   await cell(page, '2026-11-25').click()

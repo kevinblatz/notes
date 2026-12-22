@@ -362,8 +362,8 @@ export function daySaid(tally: Tally): string {
  * parts there are ("2 W", "1 BE"); '' when there is no result to count.
  */
 export function shortTally(tally: { wins: number; losses: number; flats?: number; breakevens?: number }): string {
-  const flats = tally.flats ?? tally.breakevens ?? 0
-  return [tally.wins > 0 ? `${tally.wins} W` : '', tally.losses > 0 ? `${tally.losses} L` : '', flats > 0 ? `${flats} BE` : ''].filter(Boolean).join(' ')
+  const part = (n: number, mark: string): string => (n > 0 ? `${n.toLocaleString('en-US')} ${mark}` : '')
+  return [part(tally.wins, 'W'), part(tally.losses, 'L'), part(tally.flats ?? tally.breakevens ?? 0, 'BE')].filter(Boolean).join(' ')
 }
 
 /** How long a trade was held: "52s", "11 min", "1 h 5 min", "2 h". Null when the two moments do not give a length. */

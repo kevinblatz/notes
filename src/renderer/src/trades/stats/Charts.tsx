@@ -18,6 +18,7 @@ import type { DayKey } from '@shared/trades/types'
 import { count, day as dayLabel, money, r as rText, rAverage, rToneOf, toneOf, toneOfR, type Unit } from '../format'
 import { Signed } from '../ui/Money'
 import { binSpan, columnsOf, extentWithZero, linear, niceAxis, pileDots, steppedPath, underwaterPath } from './chartGeometry'
+import { daysWent } from './figures'
 
 /** A value in the chart's unit: "+$1,880" or "+2.4R". */
 export function valueText(value: number, unit: Unit): string {
@@ -139,21 +140,16 @@ export function DaysChart({ days, unit, width, onOpen }: { days: readonly DayPoi
       </ChartFrame>
     )
   }
-  // Which way a day went is its money's to say, in $ and in R alike.
-  const went = shown.map((point) => (point.moneyEntries > 0 ? point.net : point.r))
-  const up = went.filter((value) => value > 0).length
-  const down = went.filter((value) => value < 0).length
-  const flat = went.length - up - down
   const [low, high] = extentWithZero(values)
   const axis = niceAxis(low, high, 3, unit === 'r' ? 50 : 100)
   const plot = Math.max(80, width - GUTTER - 4)
   const y = linear(axis.min, axis.max, DAYS_HEIGHT - 18, 6)
   const columns = columnsOf(values, plot, y)
   const slot = plot / values.length
-  const reading = `${up} up, ${down} down${flat > 0 ? `, ${flat} flat` : ''}`
+  const { went, drawn } = daysWent(days, unit)
   return (
-    <ChartFrame title="Days" note={`${count(values.length, 'day', 'days')} · ${reading}`} testId="chart-days">
-      <svg className="chart-svg" width={width} height={DAYS_HEIGHT} viewBox={`0 0 ${width} ${DAYS_HEIGHT}`} role="group" aria-label={`Net by trading day: ${reading}. Each day opens its trades.`} onKeyDown={onMarksKey}>
+    <ChartFrame title="Days" note={drawn} testId="chart-days">
+      <svg className="chart-svg" width={width} height={DAYS_HEIGHT} viewBox={`0 0 ${width} ${DAYS_HEIGHT}`} role="group" aria-label={`${unit === 'r' ? 'R' : 'Net'} by trading day: ${went}. Each day opens its trades.`} onKeyDown={onMarksKey}>
         {axis.ticks.map((tick) => (
           <g key={tick}>
             <line className={tick === 0 ? 'chart-zero' : 'chart-grid'} x1={GUTTER} x2={GUTTER + plot} y1={y(tick)} y2={y(tick)} />

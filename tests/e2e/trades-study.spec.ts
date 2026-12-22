@@ -836,8 +836,8 @@ test('the Starred shelf: a tile per starred trade, newest star first, with its p
 
   // With dollars hidden a tile shows R and no dollar figure.
   await page.getByRole('radiogroup', { name: 'Results in dollars or R' }).getByRole('radio', { name: 'R' }).click()
-  await expect(win.locator('.shelf-money')).toHaveText('+1.55R')
-  await expect(loss.getByTestId('shelf-numbers')).toContainText('−1.15R')
+  await expect(win.locator('.shelf-money')).toHaveText('+1.6R')
+  await expect(loss.getByTestId('shelf-numbers')).toContainText('−1.2R')
   expect(await page.getByTestId('shelf').innerText()).not.toContain('$')
 })
 
