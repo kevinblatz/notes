@@ -5,11 +5,12 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
+import type { EntryData } from '@shared/trades/types'
 import yauzl from 'yauzl'
 import yazl from 'yazl'
 import { boardLabels, clickEmptySpace, collectConsoleErrors, copyImageToClipboard, dragNote, editorBody, focusView, makePng, noteByText, notes, RESTORE_WAIT, writeNote } from './helpers'
 import { expectWindowError, freshDataDir, launch, removeDataDir, type Launched } from './launch'
-import { FRIDAY, FRIDAY_MORNING, dayRecord, openCalendar, scoredTrade, seedJournal, storedConfig, storedDays, storedLog } from './trades-helpers'
+import { FRIDAY, FRIDAY_MORNING, accountOf, blankEntry, dayRecord, fromFile, legOf, openCalendar, scoredTrade, seedJournal, storedConfig, storedDays, storedLog } from './trades-helpers'
 
 /**
  * Backup export and import (requirement 8, acceptance check 10b), driven through the real
@@ -1592,4 +1593,59 @@ test('Eval | Funded: a backup carries both calendars and the switch; Replace int
   expect((await storedDays(app)).filter((record) => record.data.day === FRIDAY)).toHaveLength(2)
   await ctx.quit()
   removeDataDir(dataDir)
+})
+
+test('Eval | Funded: a trade that stands in both comes back with each account in its own calendar; added to a journal that knew its eval alone, it is that trade with the funded account on it', async () => {
+  const dir = tempDir('tn-backup-both-')
+  const file = join(dir, 'both.tnbackup')
+  const setNow = (app: ElectronApplication, ms: number): Promise<void> => app.evaluate((_electron, at) => (globalThis as unknown as { __tnTest: { setNow: (ms: number) => void } }).__tnTest.setNow(at), ms)
+  const accounts = [accountOf('acct-eval', { name: 'Eval 1' }), accountOf('acct-pa', { name: 'Funded 1', kind: 'funded' })]
+  /** One trade of the copier's file, with the accounts it was on. */
+  const trade = (on: Array<{ account: string; platform: string; cents: number; book?: 'funded' }>, rawText: string): EntryData => {
+    const { imported, ...data } = fromFile(blankEntry({ rawText, entryMin: 9 * 60 + 40, exitMin: 9 * 60 + 52, instrument: 'MES', direction: 'long', outcome: 'win', legs: on.map(({ account, cents, book }) => legOf(account, cents, { netFrom: 'file', ...(book ? { book } : {}) })) }))
+    return { ...data, imported: { ...imported!, trades: on.map(({ platform }) => ({ account: platform, key: `${platform}|MES|long|1` })) } }
+  }
+  const evalPart = { account: 'acct-eval', platform: 'APEX-000000-01', cents: 20_000 }
+  const fundedPart = { account: 'acct-pa', platform: 'PA-APEX-000000-04', cents: 7_000, book: 'funded' as const }
+  /** One trade in the journal, its eval's money in Eval and its funded account's in Funded, as stored and as shown. */
+  const bothRight = async ({ app, page }: Launched, words: string): Promise<void> => {
+    await expect.poll(async () => (await storedLog(app)).map(({ data }) => [data.rawText, 'book' in data, data.legs.map((leg) => [leg.accountId, leg.netCents, leg.book ?? 'eval'])])).toEqual([[words, false, [['acct-eval', 20_000, 'eval'], ['acct-pa', 7_000, 'funded']]]])
+    await openCalendar(page)
+    await expect(page.getByTestId('trades')).toHaveAttribute('data-book', 'eval')
+    await expect(page.getByTestId('calendar-month-figure')).toHaveText('+$200 before fees')
+    await page.getByTestId('book-switch').click()
+    await expect(page.getByTestId('trades')).toHaveAttribute('data-book', 'funded')
+    await expect(page.getByTestId('calendar-month-figure')).toHaveText('+$70 before fees')
+  }
+
+  const source = await launch({ dataDir: freshDataDir(), size: SIZE })
+  await setNow(source.app, FRIDAY_MORNING)
+  await seedJournal(source.app, [trade([evalPart, fundedPart], 'off the sweep')], { accounts })
+  await openBackupPanel(source.page)
+  await answerSaveDialog(source.app, file)
+  await source.page.getByTestId('export-backup').click()
+  await expect(sheet(source.page).locator('.setting-success')).toBeVisible()
+  await source.quit()
+  removeDataDir(source.dataDir)
+
+  // A fresh profile: Replace. And the journal of another PC, where the same file had only his eval in it: Add.
+  for (const how of ['replace', 'add'] as const) {
+    const ctx = await launch({ dataDir: freshDataDir(), size: SIZE })
+    const { page, app } = ctx
+    await setNow(app, FRIDAY_MORNING)
+    if (how === 'add') await seedJournal(app, [trade([evalPart], 'off the sweep')], { accounts: accounts.slice(0, 1) })
+    await openBackupPanel(page)
+    await chooseBackupFile(ctx, file)
+    await expect(preview(page)).toBeVisible()
+    if (how === 'replace') {
+      await replaceChoice(page).check()
+      await page.getByTestId('confirm-replace').check()
+    } else await expect(addChoice(page)).toBeChecked()
+    await runImport(page).click()
+    await expect(importResult(page)).toBeVisible({ timeout: RESTORE_WAIT })
+    await closePanel(page)
+    await bothRight(ctx, 'off the sweep')
+    await ctx.quit()
+    removeDataDir(ctx.dataDir)
+  }
 })

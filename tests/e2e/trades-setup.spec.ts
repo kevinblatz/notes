@@ -246,6 +246,44 @@ test('accounts: added, edited, archived and brought back, removed when unused, k
   expect(made.every((a) => a.firm === 'Apex' && a.kind === 'evaluation' && a.sizeCents === 5_000_000)).toBe(true)
 })
 
+test('accounts: a changed kind says where its trades go from now on, and Archive says it is done; each has its Undo', async () => {
+  const { app, page } = await withSample()
+  await openFromGear(page)
+  const kindOf = async (name: string): Promise<string | undefined> => (await stored(app)).accounts.find((account) => account.name === name)?.kind
+  const kind = accountRow(page, 'Apex PA').getByTestId('setup-account-kind')
+  const note = accountRow(page, 'Apex PA').getByTestId('setup-kind-note')
+  const choose = async (label: string): Promise<void> => {
+    await kind.click()
+    await page.getByRole('menuitemcheckbox', { name: label, exact: true }).click()
+  }
+  // The kind it has already: nothing changes, nothing is said.
+  await choose('Funded')
+  await expect(note).toHaveCount(0)
+  await choose('Sim')
+  await expect(note).toHaveText('From now on its trades go to the calendar that is showing. Undo')
+  await choose('Evaluation')
+  await expect(note).toHaveText('From now on its trades go to Eval. Undo')
+  await expect.poll(() => kindOf('Apex PA')).toBe('evaluation')
+  // Undo: the kind before, and the keyboard back on it.
+  await note.getByTestId('setup-kind-undo').click()
+  await expect(note).toHaveCount(0)
+  await expect(kind).toHaveText('Sim')
+  await expect(kind).toBeFocused()
+  await expect.poll(() => kindOf('Apex PA')).toBe('sim')
+
+  // Archive: gone from the list, said in one line, back with its Undo and in its place.
+  const names = (): Promise<string[]> => page.getByTestId('setup-account-name').evaluateAll((fields) => fields.map((field) => (field as HTMLInputElement).value))
+  const before = await names()
+  await accountRow(page, 'Apex PA').getByTestId('setup-account-archive').click()
+  const said = page.locator('.toast').filter({ hasText: 'Apex PA archived' })
+  await expect(said).toBeVisible()
+  expect(await names()).toEqual(before.filter((name) => name !== 'Apex PA'))
+  await said.getByRole('button', { name: 'Undo' }).click()
+  await expect(page.getByTestId('setup-account')).toHaveCount(before.length)
+  expect(await names()).toEqual(before)
+  await expect.poll(async () => (await stored(app)).accounts.find((account) => account.name === 'Apex PA')?.archived).toBe(false)
+})
+
 test('groups: one made here, with a size per member, is put on an entry by the legs editor’s group button', async () => {
   const { app, page, ids } = await withSample()
   await openFromGear(page)
