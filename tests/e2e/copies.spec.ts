@@ -148,20 +148,35 @@ const askQ = async (page: Page, words: string): Promise<void> => {
   await page.locator('#q-input').press('Enter')
 }
 const lastFromQ = (page: Page) => page.locator('.q-bubble').last()
+/** What Q has of the things he told it he did, on its Decisions page. */
+async function expectDecisions(page: Page, words: string[]): Promise<void> {
+  await page.getByTestId('tab-q').click()
+  await page.locator('.q-header').getByRole('button', { name: 'Lab', exact: true }).click()
+  await page.getByTestId('q-lab').getByText('Decisions · ' + words.length).click()
+  await expect(page.locator('.lab-decision')).toHaveCount(words.length)
+  for (const each of words) await expect(page.locator('.lab-decision').filter({ hasText: each })).toHaveCount(1)
+  await page.locator('.q-header').getByRole('button', { name: 'Log', exact: true }).click()
+}
 
 test('what he told Q is there after the browser storage was lost, and in a backup put into another PC; one in Trash comes back at a click', async () => {
   const dir = fresh()
   let { page } = await start(dir)
   await askQ(page, 'Remember that I wait for a retest.')
   await expect(lastFromQ(page)).toContainText('Saved on this device')
+  const decided = ['I’m in, made-up MES long.', 'I’m passing on the next one.']
+  for (const words of decided) {
+    await askQ(page, words)
+    await expect(lastFromQ(page)).toContainText('Saved')
+  }
   await page.getByTestId('tab-notes').click()
   await writeNote(page, ['Written on this PC'])
   await stop()
-  rmSync(join(dir, 'Local Storage'), { recursive: true })
+  for (const lost of ['Local Storage', 'IndexedDB']) rmSync(join(dir, lost), { recursive: true })
 
   ;({ page } = await start(dir))
   await askQ(page, 'What are my rules?')
   await expect(lastFromQ(page)).toContainText('I wait for a retest')
+  await expectDecisions(page, decided)
   await page.getByTestId('tab-notes').click()
   const file = join(fresh(), 'his.tnbackup')
   await ctx!.app.evaluate(({ dialog }, filePath) => {
@@ -199,4 +214,5 @@ test('what he told Q is there after the browser storage was lost, and in a backu
   await expect.poll(() => boardLabels(page)).toEqual(['Written on this PC'])
   await askQ(page, 'What are my rules?')
   await expect(lastFromQ(page)).toContainText('I wait for a retest')
+  await expectDecisions(page, decided)
 })

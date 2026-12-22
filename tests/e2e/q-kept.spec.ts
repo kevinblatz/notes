@@ -63,6 +63,26 @@ test('a rule he told Q is there after a crash two seconds later, and one bad num
   await expect(page.getByText('One setting could not be read. Your rules are all here.')).toBeVisible()
 })
 
+test('Q says back what it keeps, Undo takes it out again, and a question that starts with "remember" is not kept', async () => {
+  const page = await start()
+  const memory = async (): Promise<string[]> => {
+    await page.getByRole('button', { name: 'Q settings' }).click()
+    await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Memory' }).click()
+    const facts = await page.locator('.qs-fact').allInnerTexts()
+    await page.getByRole('button', { name: 'Back to Q' }).click()
+    return facts
+  }
+  await tell(page, 'remember that I wait for the retest')
+  await expect(lines(page).last()).toContainText('Saved on this device · “I wait for the retest”')
+  expect(await memory()).toEqual([expect.stringContaining('I wait for the retest')])
+  await lines(page).last().getByRole('button', { name: 'Undo' }).click()
+  await expect(lines(page).last()).toContainText('Taken out of memory.')
+  await tell(page, 'remember when I shorted the high')
+  await expect(lines(page)).toHaveCount(4)
+  await expect(lines(page).last()).not.toContainText('Saved on this device')
+  expect(await memory()).toEqual([])
+})
+
 test('what stands in Q’s box comes back, picture and all, and goes when it is sent', async () => {
   let page = await start()
   await page.getByRole('button', { name: 'Log trade' }).click()
