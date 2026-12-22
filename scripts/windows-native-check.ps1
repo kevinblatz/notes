@@ -709,16 +709,18 @@ try {
 
   # ---------------------------------------------------------------- tray icon
   # The taskbar tells an app about a click on its icon with a message to a window the app made for
-  # that. Electron's is of the class Electron_NotifyIconHostWindow, takes WM_APP + 1 and gives its
-  # first icon the number 2 (shell/browser/ui/win/notify_icon_host.cc). 0x201 is the left button.
+  # that. Electron's is of the class Electron_NotifyIconHostWindow and takes WM_APP + 1, the icon's
+  # number and the click (0x201, the left button). It counts its icons and drops a click for a number
+  # it has not given out, so a few are offered. (Read from the program of 0.9.0: its first is 3.)
+  function ClickTray { foreach ($number in 1..9) { [void][Native]::PostMessageW($iconWindow, 0x8001, [IntPtr]$number, [IntPtr]0x201) } }
   $iconWindow = [IntPtr]::Zero
   foreach ($w in (FindWindows "" $appName $false)) { if ((ClassOf $w) -eq "Electron_NotifyIconHostWindow") { $iconWindow = $w } }
   Check "The app has its window for the tray icon" ($iconWindow -ne [IntPtr]::Zero)
   if ($iconWindow -ne [IntPtr]::Zero) {
-    [void][Native]::PostMessageW($iconWindow, 0x8001, [IntPtr]2, [IntPtr]0x201)
+    ClickTray
     Check "A click on the tray icon hides the notes" ([bool](WaitFor { if (-not [Native]::IsWindowVisible($notes)) { $true } } 4000))
     Start-Sleep -Milliseconds 700
-    [void][Native]::PostMessageW($iconWindow, 0x8001, [IntPtr]2, [IntPtr]0x201)
+    ClickTray
     Check "Another click on it shows the same notes window again" ([bool](WaitFor { if ([Native]::IsWindowVisible($notes)) { $true } } 4000) -and (FindWindows "^Trading Notes$" $appName).Count -eq 1)
     Start-Sleep -Milliseconds 700
   }
