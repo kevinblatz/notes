@@ -599,7 +599,9 @@ its trades in order, and a page for each trade.
    Downloads: orders_history_1.csv · Import · Not now"). You can also drop the file anywhere on
    the Trades tab, or use **⋯ → Import trades…**.
 3. Look over the review: the day's money, each account's own total, every trade. The first time,
-   the file's accounts are new: give them short names ("Eval 1") and press **Import** (**Enter**).
+   the file's accounts are new: give them short names ("Eval 1"), see that each one's kind is right
+   (**Evaluation**, **Funded**: it says which calendar its trades go to) and press **Import**
+   (**Enter**).
 4. The day's page opens with the keyboard in the box. Tell it about the day, trade by trade or all
    at once, as fast and messy as you like, and press **Enter** (**Shift + Enter** for a new line).
    Each part of what you wrote goes onto the trade it is about. A trade the file did not have is
@@ -655,26 +657,34 @@ follows the switch: the calendar, its money and counts, Trades, Stats, Study, ea
 each trade's page ("Trade 3 of 11"). It remembers where you left it. Everything you had before the
 switch existed is in **Eval**; nothing was moved or changed.
 
-- New trades go to the calendar that is showing: the quick box (its corner says which), the day's
-  box, an import ("New trades go to your Funded calendar" at the foot of the review) and Q's **Log
-  a trade** (unless your words name one: "on my funded"). A trade already on file is found in either
-  calendar and stays where it is, so one real trade is never two.
-- Your copier's file can hold evals and funded accounts together. In the review, untick the accounts
-  that do not belong to the calendar showing and import; then flip the switch and drop the same file
-  again: what is already here is not imported twice, and the other accounts' trades are new.
+- Your copier's file sorts itself, with evals and funded accounts in it together: each account's part
+  of a trade goes to the calendar of that account's kind, and the review says where when it is not
+  simply the calendar showing ("8 trades to Eval, 8 to Funded"). A new account whose platform name
+  says it is funded starts as **Funded**.
+- A trade the copier put on your evals and on your funded account is **one trade that stands in both
+  calendars**. Each calendar counts its own accounts: their money, size, fees and wins. Your words,
+  tags and pictures on it are the same in both.
+- What you type goes to the calendar that is showing: the quick box (its corner says which), the
+  day's box and Q's **Log a trade** (unless your words name one: "on my funded"). When the file
+  brings that trade, it stands where its accounts are.
 - Each calendar has its own day pages: the plan, About the day, pictures and write-ups of a date in
-  Eval and in Funded never mix. A day's page and a trade's page say which calendar they are in.
+  Eval and in Funded never mix. A day's page and a trade's page say which calendar they are in. You
+  write none of it twice: "Your plan is in Eval" opens the page that has it.
 - On a trade's page, **⋯ → Move to Funded** (or **Move to Eval**) moves that one trade, with
-  **Undo**.
+  **Undo**. A trade that stands in both has no such item.
+- Passed an eval and the account is funded now? Change its kind in **Journal setup → Accounts**: from
+  then on its trades go to Funded. The days it already has stay where they are, and one click there
+  takes them along if you want that, with **Undo**.
 - A trade from the other calendar (a look-alike, one opened from Q) flips the switch to it; **Back**
   takes you to where you were, switch included. **Ctrl + Z** says so when what it took back is in the
   calendar you are not looking at.
-- Shared by both: your notes, Q (it reads both calendars, and answers for one when you name it:
-  "how did I do on Funded this week?": [Q guide](docs/Q.md#eval-and-funded-q-reads-both-calendars)), your
+- Shared by both: your notes, Q (it reads both calendars, counts a trade once and never adds the
+  dollars of the two; name one and it answers for that one: "how did I do on Funded this week?":
+  [Q guide](docs/Q.md#eval-and-funded-q-reads-both-calendars)), your
   accounts, Journal setup (rules, setups, lists, times), the period, filters and saved views. The
   Accounts menu's **Kind → Evals / Funded** still filters by account kind, not by calendar.
-- Backups carry both calendars and the switch; **⋯ → Export CSV** exports both calendars, with a
-  **calendar** column on every row (the list's own export is the calendar showing).
+- Backups carry both calendars and the switch; **⋯ → Export CSV** exports both calendars, a row for
+  each account of a trade with its own **calendar** (the list's own export is the calendar showing).
 
 **The day's chart**: once read, each trade sits on its candles the way TradingView's long / short
 position tool draws one: the target and stop zones, the entry, the exit, and its tags (In, Out with

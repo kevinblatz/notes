@@ -117,6 +117,10 @@ An entry with `imported` is read like any other (setup, confluences, timeframes,
 - **In Trash**: a trade he threw away is not new. Its line says "In Trash" and starts unticked; ticked, it says "Back from Trash" and returns with his words and the file's numbers. One his own Undo of an import put there comes in as new, or, with something of his on it, back and ticked.
 - **What the sheet says is what is stored**: the large figure, each line and each account's row are asked of the entries as Import would leave them, through the sums the day's page uses (`flow.ts`; `import-sheet-stored.test.ts` holds it over every example file and made-up days).
 
+### 3.4 Eval | Funded: whose calendar each part is
+
+(`book.ts`; what he sees: DAY.md 5.10 and 5.12.) Decided once, when an account's part first comes in, by that account's kind: `evaluation` Eval, `funded` Funded; `personal`, `sim` and an account with no name yet, the calendar showing (`kindBook`, `bookOfKind`). A part that is on an entry already keeps its calendar on every later file, whatever its account's kind says by then. An entry is one trade whatever calendars its parts are in: `joins`, `same` and `refresh` find it wherever it stands, and a part worked out by size for a copy account goes by that account's kind. `fills` looks for his typed trade in the calendars the file's accounts are in, then in the other; the entry then stands where its parts are.
+
 ## 4. Reading a chart (`src/shared/trades/chart/`, pure, unit-tested)
 
 `readChart(image, hints)` finds the price scale (a column of equally stepped numbers right of the plot) and the time scale (a row of times under it), reads the labels with digit shapes baked from open fonts, decodes each scale as one arithmetic progression (so single misread labels do not matter), picks the chart's clock by which one puts the trades' fills on candles, and returns a `ChartFit` only when it is sure (confidence 0.9 or more); otherwise the reason. `geometry.ts` maps moments and prices to pixels and back, snaps a moment to its candle, gives the boxes to draw (`tradeBoxes`) and the crop for one trade (`viewOf`). The contract is in `chart/types.ts`.
