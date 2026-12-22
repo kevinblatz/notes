@@ -1,12 +1,12 @@
 /**
  * What he told Q, his rules and his chat live through one bad value, a restart, a crash, a restore
  * and going back a version, and are in every copy (src/renderer/src/q/saved.ts, q/memory.ts,
- * q/notesFile.ts, state/pageStore.ts, src/shared/qChat.ts). Everything here is made up.
+ * q/notesFile.ts, state/pageStore.ts, src/shared/qDays.ts). Everything here is made up.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { PAGE_KEPT, putPageBack } from '@shared/pageStore'
-import { chatRows, type ChatChanges } from '@shared/qChat'
+import { dayRows, type DayChanges, type DayKind } from '@shared/qDays'
 import { Library } from '../../src/main/store/library'
 import { cleanupTempDirs, tempDir } from './helpers'
 
@@ -14,13 +14,15 @@ const world = vi.hoisted(() => ({ library: null as unknown as Library, flush: nu
 vi.mock('../../src/renderer/src/lib/api', () => ({
   api: {
     pageStore: async () => world.library.getPageStore(false),
-    loadChat: async () => structuredClone(world.library.getChat()),
-    savePageStore: async (changes: Record<string, string | null>, more?: { at: number; chat: ChatChanges }) => {
+    loadDays: async (kind: DayKind) => structuredClone(world.library.getDays(kind)),
+    savePageStore: async (changes: Record<string, string | null>, more?: { at: number; days: DayChanges }) => {
       if (world.fails) throw new Error('The notes file is held.')
       world.library.savePageStore(structuredClone(changes), structuredClone(more))
     }
   }
 }))
+// What he told Q he did has its own test (q-decisions-kept.test.ts).
+vi.mock('../../src/renderer/src/q/research/notesFile', () => ({}))
 vi.mock('../../src/renderer/src/state/actions', () => ({ registerFlusher: (flush: () => Promise<boolean>) => ((world.flush = flush), () => undefined) }))
 
 /** The browser's storage, with room for `room` characters. */
@@ -144,7 +146,7 @@ async function start() {
 }
 type App = Awaited<ReturnType<typeof start>>
 const facts = (app: App): string[] => app.q().facts.map((fact) => fact.text)
-const inFile = (): string[] => world.library.getChat().map((row) => (row as unknown as { text: string }).text)
+const inFile = (): string[] => world.library.getDays('chat').map((row) => (row as unknown as { text: string }).text)
 /** 0.9.0 opens his files, does something and closes. */
 function older(change: (memory: Old) => void): void {
   const memory = OLD.parse(kept())
@@ -241,8 +243,8 @@ describe('the chat', () => {
     await app.mirrorPage()
     expect(kept().lines).toHaveLength(400)
     expect(OLD.safeParse(kept()).error).toBeUndefined()
-    const days = Object.keys(world.library.getPageStore()).filter((key) => key.startsWith('tn.q.chat.'))
-    expect(days.sort()).toEqual(['07', '08', '09', '10', '11', '12'].map((day) => `tn.q.chat.2026-12-${day}`))
+    const days = Object.keys(world.library.getPageStore()).filter((key) => key.startsWith('tn.q.days.chat.'))
+    expect(days.sort()).toEqual(['07', '08', '09', '10', '11', '12'].map((day) => `tn.q.days.chat.2026-12-${day}`))
     expect(inFile()).toHaveLength(751)
 
     app = await start()
@@ -301,8 +303,8 @@ describe('the chat', () => {
     app.patch({ lines: app.q().lines.map((l) => ({ ...l, entry: undefined, source: 'Undone' })) })
     app.save()
     await app.mirrorPage()
-    expect(world.library.getChat()).toEqual([expect.objectContaining({ source: 'Undone' })])
-    expect(world.library.getChat()[0]).not.toHaveProperty('entry')
+    expect(world.library.getDays('chat')).toEqual([expect.objectContaining({ source: 'Undone' })])
+    expect(world.library.getDays('chat')[0]).not.toHaveProperty('entry')
   })
 
   it('is written a second after he says something, and tried again when the file is held', async () => {
@@ -444,9 +446,9 @@ describe('in every copy', () => {
 
   it('a damaged day of it is said, and the rest comes', async () => {
     const app = await start()
-    expect(await app.takePageStore('merge', { [KEY]: JSON.stringify(MEMORY), 'tn.q.chat.2026-12-01': '[{"id":"x","at":1}', 'tn.q.chat.2026-12-02': JSON.stringify([line(-5000)]) })).toBe(false)
+    expect(await app.takePageStore('merge', { [KEY]: JSON.stringify(MEMORY), 'tn.q.days.chat.2026-12-01': '[{"id":"x","at":1}', 'tn.q.days.chat.2026-12-02': JSON.stringify([line(-5000)]) })).toBe(false)
     expect(app.q().lines).toHaveLength(3)
-    expect(chatRows('nothing')).toEqual([])
+    expect(dayRows('nothing')).toEqual([])
   })
 
   it('Export has all of it, in a file 0.9.0 opens too', async () => {

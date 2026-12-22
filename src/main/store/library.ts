@@ -6,8 +6,8 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { countImages, emptyDoc, IMAGE_NODE, isContentEmpty, noteLabel, truncate } from '@shared/content'
-import { CHAT_KEY, isPageKey, pageStamp, type PageStore } from '@shared/pageStore'
-import { changedChat, chatRows, type ChatChanges, type ChatRow } from '@shared/qChat'
+import { DAYS_KEY, isPageKey, pageStamp, type PageStore } from '@shared/pageStore'
+import { changedDay, dayRows, daysKey, type DayChanges, type DayKind, type DayRow } from '@shared/qDays'
 import { loadPreferences, mergePreferences, rememberSeeThrough } from '@shared/preferences'
 import { localDateKey, SESSION_LOG_FIELD, sessionLogTitle } from '@shared/sessionLog'
 import { calendarNames, calendarsOf } from '@shared/trades/book'
@@ -326,25 +326,25 @@ export class Library {
 
   // ---- the window's own stores
 
-  /** Q's memory and what else the window keeps in the browser's storage, mirrored here (shared/pageStore.ts); `chat` with Q's whole chat, by day. */
-  getPageStore(chat = true): PageStore {
+  /** Q's memory and what else the window keeps in the browser's storage, mirrored here (shared/pageStore.ts); `days` with what Q keeps by the day (shared/qDays.ts). */
+  getPageStore(days = true): PageStore {
     return Object.fromEntries(
-      Object.entries(this.db.settingsUnder(PAGE_ROW, chat ? undefined : PAGE_ROW + CHAT_KEY))
+      Object.entries(this.db.settingsUnder(PAGE_ROW, days ? undefined : PAGE_ROW + DAYS_KEY))
         .map(([key, value]) => [key.slice(PAGE_ROW.length), value] as const)
         .filter((pair): pair is [string, string] => isPageKey(pair[0]) && typeof pair[1] === 'string')
     )
   }
 
-  /** `at`: when the window wrote it, and `chat` what changed in Q's chat, all in one go. */
-  savePageStore(changes: Record<string, string | null>, { at, chat = {} }: { at?: number; chat?: ChatChanges } = {}): void {
+  /** `at`: when the window wrote it, and `days` what changed in what Q keeps by the day, all in one go. */
+  savePageStore(changes: Record<string, string | null>, { at, days = {} }: { at?: number; days?: DayChanges } = {}): void {
     this.db.transaction(() => {
       for (const [key, value] of Object.entries(changes)) {
         if (value === null) this.db.deleteSetting(PAGE_ROW + key)
         else this.db.setSetting(PAGE_ROW + key, value)
       }
-      for (const [key, change] of Object.entries(chat)) {
+      for (const [key, change] of Object.entries(days)) {
         const stored = this.db.getSetting<string>(PAGE_ROW + key)
-        const next = changedChat(stored, change)
+        const next = changedDay(stored, change)
         if (next === null) this.db.deleteSetting(PAGE_ROW + key)
         else if (next !== stored) this.db.setSetting(PAGE_ROW + key, next)
       }
@@ -352,11 +352,11 @@ export class Library {
     })
   }
 
-  /** Every line of Q's chat, from the first. */
-  getChat(): ChatRow[] {
-    return Object.entries(this.db.settingsUnder(PAGE_ROW + CHAT_KEY))
+  /** Every line of it, from the first: Q's chat, or what he told it he did. */
+  getDays(kind: DayKind): DayRow[] {
+    return Object.entries(this.db.settingsUnder(PAGE_ROW + daysKey(kind)))
       .sort(([a], [b]) => (a < b ? -1 : 1))
-      .flatMap(([, stored]) => (typeof stored === 'string' ? chatRows(stored) : []))
+      .flatMap(([, stored]) => (typeof stored === 'string' ? dayRows(stored) : []))
   }
 
   // ---- attachments

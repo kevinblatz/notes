@@ -1,4 +1,4 @@
-import { CT, MINUTE_MS } from '@shared/bias/clock'
+import { CT, LAST_YEAR, MINUTE_MS } from '@shared/bias/clock'
 import { joinTwins } from '@shared/trades/twins'
 import type { Entry } from '@shared/trades/types'
 export interface Moment {
@@ -22,6 +22,35 @@ export interface Moment {
   auto?: boolean
 }
 export const names: Record<Moment['kind'], string> = { idea: 'Idea', entry: 'Entry', exit: 'Exit', pass: 'Pass', note: 'Note' }
+
+/**
+ * One of them as it was stored, read by itself: nothing when it is none, and a field that cannot be
+ * read is only left out. Every field is there, in the same order, so that two can be compared and a
+ * stored one loses what this one lost (@shared/qDays.ts).
+ */
+export function readMoment(value: unknown): Moment | undefined {
+  const m = (typeof value === 'object' && value ? value : {}) as Record<string, unknown>
+  const time = (t: unknown) => (known(t) && t >= 0 && t <= LAST_YEAR ? t : undefined)
+  const words = (t: unknown) => (typeof t === 'string' ? t : undefined)
+  const yes = (t: unknown) => (t === true ? true : undefined)
+  const [id, text, at] = [words(m.id), words(m.text), time(m.at)]
+  if (!id || text === undefined || at === undefined || typeof m.kind !== 'string' || !Object.hasOwn(names, m.kind)) return undefined
+  return {
+    id,
+    kind: m.kind as Moment['kind'],
+    at,
+    // One that is there and no time proves nothing (writtenTime): it stays that way.
+    writtenAt: m.writtenAt === undefined ? undefined : (time(m.writtenAt) ?? NaN),
+    text,
+    symbol: words(m.symbol),
+    direction: m.direction === 'long' || m.direction === 'short' ? m.direction : undefined,
+    entryId: words(m.entryId),
+    group: words(m.group),
+    manual: yes(m.manual),
+    image: yes(m.image),
+    imageAt: time(m.imageAt)
+  }
+}
 
 /** How long Q may take to save words said at the chart and still call them written at that moment. */
 export const LIVE_GRACE_MS = 5_000

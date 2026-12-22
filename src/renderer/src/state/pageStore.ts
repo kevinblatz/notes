@@ -1,11 +1,12 @@
 /**
  * Q's memory and the window's other small stores, mirrored into the notes file (shared/pageStore.ts):
  * about a second after something says so (`mirrorSoon`), a few times a minute, when the window is
- * hidden and before anything is written out for good. Q's chat goes along, whole (@shared/qChat.ts).
+ * hidden and before anything is written out for good. What Q keeps by the day goes along, whole
+ * (@shared/qDays.ts): its chat, and what he told it he did.
  * And what a backup brings of them, put with what is here.
  */
-import { isChatKey, MAX_PAGE_VALUE, PAGE_AT, PAGE_KEPT, pageChanges, pageStamp, readPageStore, type PageStore } from '@shared/pageStore'
-import { chatRows, type ChatChanges } from '@shared/qChat'
+import { isDayKey, MAX_PAGE_VALUE, PAGE_AT, PAGE_KEPT, pageChanges, pageStamp, readPageStore, type PageStore } from '@shared/pageStore'
+import { DAY_KINDS, dayRows, daysKey, type DayChanges } from '@shared/qDays'
 import type { ImportMode } from '@shared/types'
 import { api } from '../lib/api'
 import { registerFlusher } from './actions'
@@ -24,12 +25,13 @@ const atStart = new Promise<PageStore>((resolve) => (tell = resolve))
 export const keptPage = (key: string): Promise<string | undefined> => atStart.then((stored) => stored[key])
 
 /**
- * Q's side of it (q/notesFile.ts): what of its chat the notes file does not have yet, `done` once that
- * was written, and `unread`: a key whose value it could not read, so the notes file keeps what it has.
+ * Q's side of it (q/notesFile.ts, q/research/notesFile.ts): what of its days the notes file does not
+ * have yet, `done` once that was written, and `unread`: a key whose value it could not read, so the
+ * notes file keeps what it has.
  */
-type QSide = () => { chat: ChatChanges; done: () => void; unread?: string }
-let qSide: QSide | null = null
-export const mirrorsQ = (side: QSide): void => void (qSide = side)
+type QSide = () => { days: DayChanges; done: () => void; unread?: string }
+const qSides: QSide[] = []
+export const mirrorsQ = (side: QSide): void => void qSides.push(side)
 
 /** Called once, when the window has loaded. */
 export function startPageStore(): void {
@@ -47,6 +49,7 @@ export function startPageStore(): void {
       window.setInterval(() => void mirrorPage(), EVERY_MS)
       document.addEventListener('visibilitychange', () => void mirrorPage())
       void mirrorPage()
+      void import('../q/research/notesFile').catch(() => undefined)
     },
     () => {
       kept = null
@@ -86,14 +89,15 @@ async function write(): Promise<void> {
     const now = readPageStore(store)
     for (const [key, value] of Object.entries(now)) if (value.length > MAX_PAGE_VALUE) delete now[key]
     const changes = pageChanges(now, kept ?? {})
-    const { chat, done, unread } = qSide?.() ?? { chat: {}, done: () => undefined }
-    if (unread) delete changes[unread]
-    if (Object.keys(changes).length > 0 || Object.keys(chat).length > 0) {
+    const sides = qSides.map((side) => side())
+    for (const { unread } of sides) if (unread) delete changes[unread]
+    const days: DayChanges = Object.assign({}, ...sides.map((side) => side.days))
+    if (Object.keys(changes).length > 0 || Object.keys(days).length > 0) {
       // Both say when: after a crash the later one is the one to go by.
       const at = Math.max(Date.now(), pageStamp(store.getItem(PAGE_AT)) + 1)
       store.setItem(PAGE_AT, String(at))
-      await api.savePageStore(changes, { at, chat })
-      done()
+      await api.savePageStore(changes, { at, days })
+      for (const { done } of sides) done()
     }
     kept = now
     if (store.getItem(PAGE_KEPT) === null) store.setItem(PAGE_KEPT, '1')
@@ -130,10 +134,12 @@ export async function takePageStore(mode: ImportMode, page: PageStore): Promise<
   await put(MEMORY, async (value) => {
     if ((await (await import('../q/notesFile')).restore(value, mode === 'replace')) !== '') whole = false
   })
-  const days = Object.keys(page).filter(isChatKey).map((day) => chatRows(page[day]))
-  if (days.length > 0) {
+  for (const kind of DAY_KINDS) {
+    const days = Object.keys(page).filter((key) => key.startsWith(daysKey(kind))).map((day) => dayRows(page[day]))
+    if (days.length === 0) continue
     try {
-      await (await import('../q/notesFile')).restoreChat(days.flat())
+      if (kind === 'chat') await (await import('../q/notesFile')).restoreChat(days.flat())
+      else await (await import('../q/research/notesFile')).restoreDecisions(days.flat())
       if (days.some((day) => day.length === 0)) whole = false
     } catch {
       whole = false
@@ -142,7 +148,7 @@ export async function takePageStore(mode: ImportMode, page: PageStore): Promise<
   await put(CHECKINS, async (value) => (await import('../q/behavior/Editor')).addCheckins(value))
   await put(LESSONS, (value) => store.setItem(LESSONS, lessons(store.getItem(LESSONS), value, mode === 'replace')))
   for (const [key, value] of Object.entries(page)) {
-    if (key === MEMORY || key === CHECKINS || key === LESSONS || key === SIGHTS || isChatKey(key)) continue
+    if (key === MEMORY || key === CHECKINS || key === LESSONS || key === SIGHTS || isDayKey(key)) continue
     if (store.getItem(key) === null || (mode === 'replace' && !WORDS.test(key))) await put(key, (text) => store.setItem(key, text))
   }
   await mirrorPage()

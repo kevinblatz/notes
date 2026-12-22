@@ -2,7 +2,7 @@ import type { TradeVideoApi } from '@shared/qTradeVideo'
 import type { ReplayApi } from '@shared/qReplay'
 import type { BiasRequest, BiasSnapshot, IndicatorName, MapSymbol } from '@shared/bias/types'
 import type { HotkeyId } from '@shared/hotkeys'
-import type { ChatChanges, ChatRow } from '@shared/qChat'
+import type { DayChanges, DayKind, DayRow } from '@shared/qDays'
 import type { ImportFileInfo, QChartResult, WindowAction } from '@shared/ipc'
 import type { CreateEntryInput, Entry, JournalConfig, JournalSnapshot, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
 import type {
@@ -60,10 +60,10 @@ export interface TnApi {
   saveDraft(key: string, text: string | null): Promise<void>
   /** Q's memory and the window's other small stores as the notes file has them (shared/pageStore.ts). */
   pageStore(): Promise<Record<string, string>>
-  /** Null forgets a key. `at`: when this was; `chat`: what changed in Q's chat. */
-  savePageStore(changes: Record<string, string | null>, more?: { at: number; chat: ChatChanges }): Promise<void>
-  /** Every line of Q's chat (shared/qChat.ts). */
-  loadChat(): Promise<ChatRow[]>
+  /** Null forgets a key. `at`: when this was; `days`: what changed in what Q keeps by the day (shared/qDays.ts). */
+  savePageStore(changes: Record<string, string | null>, more?: { at: number; days: DayChanges }): Promise<void>
+  /** Every line of it, from the first. */
+  loadDays(kind: DayKind): Promise<DayRow[]>
   importImage(input: ImportImageInput): Promise<AttachmentMeta>
   setPreferences(patch: Partial<Preferences>): Promise<Preferences>
   setShortcut(accelerator: string): Promise<{ status: ShortcutStatus; accepted: boolean }>

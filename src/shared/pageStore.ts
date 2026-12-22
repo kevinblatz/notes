@@ -9,7 +9,7 @@
  * time after the page did, up to a minute later, so after a crash or a power cut it can come up
  * older than the notes file: `PAGE_AT` says so, and then too the notes file's go back.
  *
- * Q's chat is there whole, a row for each trading day (qChat.ts), in the notes file only: the
+ * Q's chat is there whole, a row for each trading day (qDays.ts), in the notes file only: the
  * browser's storage has its newest lines, inside Q's memory (q/saved.ts).
  */
 
@@ -32,9 +32,9 @@ export type PageStore = Record<string, string>
 /** A stamp as it is stored; 0 when there is none. */
 export const pageStamp = (value: unknown): number => (Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : 0)
 
-/** Before the trading day, the key of a row of Q's chat (qChat.ts). */
-export const CHAT_KEY = 'tn.q.chat.'
-export const isChatKey = (key: string): boolean => key.startsWith(CHAT_KEY)
+/** What the key of a row of Q's days starts with (qDays.ts). */
+export const DAYS_KEY = 'tn.q.days.'
+export const isDayKey = (key: string): boolean => key.startsWith(DAYS_KEY)
 
 /** What has to be written to `kept` to make it say what `now` says: null forgets a key. */
 export function pageChanges(now: PageStore, kept: PageStore): Record<string, string | null> {
@@ -56,7 +56,7 @@ export function readPageStore(storage: Storage): PageStore {
   const now: PageStore = {}
   for (let i = 0; i < storage.length; i++) {
     const key = storage.key(i)
-    if (isPageKey(key) && !isChatKey(key)) now[key] = storage.getItem(key) ?? ''
+    if (isPageKey(key) && !isDayKey(key)) now[key] = storage.getItem(key) ?? ''
   }
   return now
 }
@@ -69,7 +69,7 @@ export function readPageStore(storage: Storage): PageStore {
 export function putPageBack(storage: Storage, kept: () => PageStore, at = 0): void {
   const fresh = storage.getItem(PAGE_KEPT) === null
   if (!fresh && at <= pageStamp(storage.getItem(PAGE_AT))) return
-  const page = Object.entries(kept()).filter(([key]) => isPageKey(key) && !isChatKey(key))
+  const page = Object.entries(kept()).filter(([key]) => isPageKey(key) && !isDayKey(key))
   if (!fresh && page.length === 0) return
   if (!fresh) for (const key of Object.keys(readPageStore(storage))) if (!page.some(([name]) => name === key)) storage.removeItem(key)
   for (const [key, value] of page) if (!fresh || storage.getItem(key) === null) storage.setItem(key, value)

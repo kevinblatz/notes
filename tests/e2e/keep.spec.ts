@@ -321,7 +321,7 @@ const STRIP_BOXES: Box[] = [
 const toldQ = async (app: ElectronApplication): Promise<string[]> => {
   const kept = await app.evaluate(() => (globalThis as unknown as Handles).__tnTest.library.getPageStore(true))
   return Object.entries(kept).flatMap(([key, text]) =>
-    key.startsWith('tn.q.chat.')
+    key.startsWith('tn.q.days.chat.')
       ? (JSON.parse(text) as Array<{ who: string; text: string }>).filter((line) => line.who === 'You').map((line) => line.text)
       : key === 'tn.q.coach.1'
         ? (JSON.parse(text) as { facts: Array<{ text: string }> }).facts.map((fact) => fact.text)

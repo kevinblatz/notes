@@ -6,7 +6,7 @@
  * It is written so that 0.9.0 and before still open it, which read it whole or not at all: never a
  * value of theirs they would refuse, never more than their 400 chat lines. What they do not know
  * they leave out when they save, which is how the next start of this version sees that one of them
- * ran since (`whole`). The chat itself is in the notes file, whole (@shared/qChat.ts).
+ * ran since (`whole`). The chat itself is in the notes file, whole (@shared/qDays.ts).
  */
 import { z } from 'zod'
 import type { QAnnotation } from '@shared/qAi'

@@ -1,8 +1,8 @@
 /**
  * Q's memory and the notes file. The mirror (state/pageStore.ts) takes it there like the window's
- * other stores; this adds the chat, whole (@shared/qChat.ts), and puts in what a backup brings.
+ * other stores; this adds the chat, whole (@shared/qDays.ts), and puts in what a backup brings.
  */
-import { chatKeyOf, type ChatChanges } from '@shared/qChat'
+import { dayKeyOf, type DayChanges } from '@shared/qDays'
 import { api } from '../lib/api'
 import { keptPage, mirrorPage, mirrorSoon, mirrorsQ } from '../state/pageStore'
 import { canWrite, initial, KEY, patch, q, save, whenSaved, type Fact, type Line, type Preferences } from './memory'
@@ -48,10 +48,10 @@ function deletedElsewhere(had: Line[], here: Line[]): void {
 const BLANK = Object.fromEntries(Object.keys(chatLine.shape).map((field) => [field, undefined]))
 
 /** What the notes file does not have yet, or has and he deleted; `done` when it was written. */
-function changes(): { chat: ChatChanges; done: () => void; unread?: string } {
+function changes(): { days: DayChanges; done: () => void; unread?: string } {
   const has = sent!
-  const chat: ChatChanges = {}
-  const day = (at: number): ChatChanges[string] => (chat[chatKeyOf(at)] ??= { put: [], drop: [] })
+  const days: DayChanges = {}
+  const day = (at: number): DayChanges[string] => (days[dayKeyOf('chat', at)] ??= { put: [], drop: [] })
   const { lines } = q()
   const here = idsOf(lines)
   const put = lines.filter((line) => has.get(line.id) !== line && keptLine(line))
@@ -59,7 +59,7 @@ function changes(): { chat: ChatChanges; done: () => void; unread?: string } {
   for (const line of put) day(line.at).put.push({ ...BLANK, ...keptLine(line)! })
   for (const line of drop) day(line.at).drop.push(line.id)
   return {
-    chat,
+    days,
     done: () => {
       for (const line of put) has.set(line.id, line)
       for (const line of drop) has.delete(line.id)
@@ -74,7 +74,7 @@ export function wholeChat(): Promise<void> {
   whole ??= (async () => {
     if (!sent) throw new Error('The notes file has not answered yet.')
     await mirrorPage()
-    const rows = await api.loadChat()
+    const rows = await api.loadDays('chat')
     // What he deleted since is not in Q's lines, and still in `sent` until it is written.
     const here = new Set([...idsOf(q().lines), ...sent.keys()])
     const older = rows.flatMap((row) => readLine(row) ?? []).filter((line) => !here.has(line.id))
@@ -124,7 +124,7 @@ export async function restore(raw: string, settings = false): Promise<string> {
   together(read.saved.facts, read.saved.lines, settings ? { prefs: read.saved.prefs } : {})
   return read.lost
 }
-/** Days of the chat from a backup (@shared/qChat.ts), put with the chat here. */
+/** Days of the chat from a backup (@shared/qDays.ts), put with the chat here. */
 export async function restoreChat(rows: unknown[]): Promise<void> {
   await wholeChat()
   together([], rows.flatMap((row) => readLine(row) ?? []))

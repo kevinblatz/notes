@@ -129,8 +129,8 @@ It holds:
 | What | Where it lives in `%APPDATA%\Trading Notes` |
 | --- | --- |
 | Your notes, trade journal, every setting, and words you typed in a box and had not placed yet | `library\notes.db`, with anything still in its `-wal` file folded into the copy |
-| Q's memory and chat, check-ins, voice, recorder and study settings | `Local Storage\` |
-| Q's Decisions, their chart frames, saved prices and picture matches | `IndexedDB\` |
+| Q's memory and chat, check-ins, voice, recorder and study settings | `Local Storage\`, and again in `library\notes.db`, which has all of the chat |
+| Q's Decisions, their chart frames, saved prices and picture matches | `IndexedDB\`; the decisions again in `library\notes.db` |
 | Q's AI setting | `q-provider.json` |
 | Links from your trades to your own videos | `trade-videos.sqlite` |
 | The folder you chose for replays | `q-replay-location.json` |

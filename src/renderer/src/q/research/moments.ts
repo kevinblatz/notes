@@ -3,7 +3,7 @@ import { allEntries } from '../../trades/select'
 import { getTrades } from '../../trades/store'
 import { appNow } from '../../state/store'
 import { commit, readAll, readOne, type Store } from './db'
-import { buildDecision, movedMoments, reconcileMoments, type Moment } from './decisions'
+import { buildDecision, movedMoments, readMoment, reconcileMoments, type Moment } from './decisions'
 export type { Moment } from './decisions'
 /** `loaded` once the log has been read: until then an empty list is not an empty log. */
 const store = create<{ raw: Moment[]; visible: Moment[]; error: string; loaded: boolean }>(() => ({ raw: [], visible: [], error: '', loaded: false }))
@@ -16,8 +16,8 @@ export function relinkMoments() {
   if (store.getState().raw.length) rebuild()
 }
 export function loadMoments(): Promise<void> {
-  return (pending ??= readAll<Moment>('ideas')
-    .then((rows) => rebuild(rows.sort((a, b) => a.at - b.at)))
+  return (pending ??= readAll<unknown>('ideas')
+    .then((rows) => rebuild(rows.flatMap((row) => readMoment(row) ?? []).sort((a, b) => a.at - b.at)))
     .catch((err) => {
       store.setState({ error: 'Could not read the local decision log. Check disk space and reopen Trading Notes.' })
       pending = undefined
@@ -28,6 +28,19 @@ export const useMoments = () => store((s) => s.visible)
 export const useMomentError = () => store((s) => s.error)
 export const useMomentsLoaded = () => store((s) => s.loaded)
 export const readMoments = () => store.getState().visible
+/** As they are stored, without the links worked out from his fills. */
+export const storedMoments = () => store.getState().raw
+export const whenMomentsChange = (run: () => void) => store.subscribe((now, was) => void (now.raw !== was.raw && run()))
+/** Some from a copy (notesFile.ts), put with the ones here: one that is here stays as it is. Their chart frames did not come along. */
+export async function addMoments(rows: Moment[]): Promise<void> {
+  await loadMoments()
+  const { raw } = store.getState()
+  const here = new Set(raw.map((m) => m.id))
+  const added = rows.filter((m) => !here.has(m.id)).map((m) => ({ ...m, image: undefined, imageAt: undefined }))
+  if (!added.length) return
+  await commit(...added.map((m): [Store, string, Moment] => ['ideas', m.id, m]))
+  rebuild([...raw, ...added].sort((a, b) => a.at - b.at))
+}
 export const readMomentImage = (id: string) => readOne<string>('frames', id)
 /** Saves a bookmark with the time it was written, next to the moment it is about. */
 export async function writeMoment(input: Omit<Moment, 'id'>, image?: string): Promise<Moment> {
