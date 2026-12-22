@@ -4,10 +4,11 @@
  */
 import { statSync } from 'node:fs'
 import { join } from 'node:path'
+import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { makePng } from './helpers'
 import { launch, removeDataDir, type Launched } from './launch'
-import { closePieces, openPieces, openTrades, scoredTrade, seedJournal, type JournalWindow } from './trades-helpers'
+import { closePieces, openPieces, openTrades, scoredTrade, seedJournal, trades, type JournalWindow } from './trades-helpers'
 
 const MINUTE = 60_000
 
@@ -100,4 +101,95 @@ test('a compact card draws a chart from a small copy, made once; a roomy card an
   await again()
   await expect.poll(drawn).toEqual(['?v=preview', 1920])
   expect(made(), 'not made again').toBe(at)
+})
+
+/** One picture the window painted: how many cards were drawn, and the first card he sees with its place. */
+interface Picture { cards: number; first: string; top: number }
+
+/**
+ * Write down what each picture of the board shows from every start of the window on, read at the last moment before
+ * it is painted: a box that changes in each frame calls an observer, and the change that one makes calls a second
+ * one, after everything else that listens to sizes has had its turn. What he does as soon as there are cards
+ * (`localStorage.atFirst`) is part of the start.
+ */
+async function watchStarts(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const pictures: Picture[] = []
+    Object.assign(window, { __pictures: pictures })
+    const board = (): HTMLElement => document.querySelector<HTMLElement>('[data-testid="board-scroll"]')!
+    const look = (): void => {
+      const cards = [...document.querySelectorAll<HTMLElement>('.board > .note')]
+      if (!cards.length || board().hidden) return
+      const from = board().getBoundingClientRect().top
+      const first = cards.find((card) => card.getBoundingClientRect().bottom > from)!
+      const now = { cards: cards.length, first: first.dataset.noteId!, top: Math.round(first.getBoundingClientRect().top) }
+      if (JSON.stringify(now) !== JSON.stringify(pictures.at(-1))) pictures.push(now)
+    }
+    document.addEventListener('DOMContentLoaded', () => {
+      const outer = document.body.appendChild(document.createElement('div'))
+      const inner = outer.appendChild(document.createElement('div'))
+      outer.style.cssText = 'position:fixed;left:-99px;top:0;height:1px;width:10px'
+      inner.style.cssText = 'height:1px;width:5px'
+      let frame = 0
+      new ResizeObserver(() => { inner.style.width = `${5 + (frame % 2)}px` }).observe(outer)
+      new ResizeObserver(look).observe(inner)
+      const tick = (): void => {
+        outer.style.width = `${10 + (++frame % 2)}px`
+        requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    })
+    const cards = new MutationObserver(() => {
+      if (!document.querySelector('.board > .note')) return
+      cards.disconnect()
+      if (localStorage.getItem('atFirst') === 'scrolls') board().scrollTop -= 900
+      if (localStorage.getItem('atFirst') === 'leaves') document.querySelector<HTMLElement>('[data-testid="tab-trades"]')!.click()
+    })
+    cards.observe(document, { subtree: true, childList: true })
+  })
+}
+
+test('a start with 1,000 notes draws the part he last wrote in first, and nothing he sees moves when the rest comes', async () => {
+  test.setTimeout(180_000)
+  ctx = await launch({ size: { width: 960, height: 900 } })
+  // One under the other, of different heights; the last one written goes in the middle.
+  await ctx.app.evaluate(() => {
+    interface Seed {
+      db: { transaction: (work: () => void) => void }
+      createNote: (input: { id: string; title: null; content: unknown; tags: string[]; placement: { kind: 'row'; index: number } }) => unknown
+    }
+    const { library } = (globalThis as unknown as { __tnTest: { library: Seed } }).__tnTest
+    const line = (text: string): unknown => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+    const write = (n: number, index: number): unknown =>
+      library.createNote({ id: `long-year-${n}`, title: null, content: { type: 'doc', content: Array.from({ length: 1 + ((n * 7) % 5) }, (_, k) => line(`note ${n}, line ${k + 1}`)) }, tags: [], placement: { kind: 'row', index } })
+    library.db.transaction(() => {
+      for (let n = 0; n < 999; n++) write(n, n)
+      write(999, 500)
+    })
+  })
+  const { page } = ctx
+  const last = page.locator('[data-note-id="long-year-999"]')
+  await watchStarts(page)
+  for (const atFirst of ['looks', 'scrolls', 'leaves']) {
+    await page.evaluate((what) => localStorage.setItem('atFirst', what), atFirst)
+    const started = Date.now()
+    await page.reload()
+    await expect(page.locator('.board > .note')).toHaveCount(1000)
+    // Loose on purpose (one or two seconds here): the clock only catches a start that has gone wrong.
+    expect(Date.now() - started, atFirst).toBeLessThan(20_000)
+    if (atFirst === 'leaves') {
+      // Back from Trades, where he went before the rest was there.
+      await expect(trades(page)).toBeVisible()
+      await page.getByTestId('tab-notes').click()
+    }
+    const pictures = (): Promise<Picture[]> => page.evaluate(() => (window as unknown as { __pictures: Picture[] }).__pictures)
+    await expect.poll(async () => (await pictures()).at(-1)?.cards, { message: atFirst }).toBe(1000)
+    if (atFirst !== 'scrolls') await expect(last).toBeInViewport({ ratio: 1 })
+    const [first, ...rest] = await pictures()
+    if (atFirst !== 'leaves') expect(first!.cards, `${atFirst}: cards in the first picture`).toBeLessThanOrEqual(100)
+    for (const picture of rest) {
+      expect(picture.first, atFirst).toBe(first!.first)
+      expect(Math.abs(picture.top - first!.top), `${atFirst}: ${JSON.stringify([first, picture])}`).toBeLessThanOrEqual(2)
+    }
+  }
 })

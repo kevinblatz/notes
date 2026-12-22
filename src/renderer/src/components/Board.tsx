@@ -10,7 +10,7 @@
  *  - The app opens at the note he wrote in last.
  */
 import { DndContext, DragOverlay, PointerSensor, useSensor, useSensors, type DragEndEvent, type DragStartEvent, type Modifier } from '@dnd-kit/core'
-import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { Component, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { hitDrag, hitEmptySpace, placementsEqual, type BoardGeometry } from '@shared/boardGeometry'
 import { noteLabel } from '@shared/content'
 import { insertNote, liftNote, placementOf } from '@shared/layout'
@@ -22,7 +22,7 @@ import { captureBoardPositions, motionReduced, playBoardAnimation, registerBoard
 import { hasFiles, imageFilesFrom } from '../lib/images'
 import { glow } from '../lib/glow'
 import { bloomFrom, endBloom, useInkDrops } from '../lib/ink'
-import { reveal } from '../lib/reveal'
+import { hold, reveal } from '../lib/reveal'
 import { dropNote, openNote, startDraft } from '../state/actions'
 import { getState, setState, useStore, type AppState } from '../state/store'
 import { placeOnCard } from './cardFade'
@@ -66,6 +66,18 @@ const chipAtPointer: Modifier = ({ activatorEvent, draggingNodeRect, transform }
   if (!draggingNodeRect || !activatorEvent || !('clientX' in activatorEvent)) return transform
   const event = activatorEvent as PointerEvent
   return { ...transform, x: transform.x + event.clientX - draggingNodeRect.left + 10, y: transform.y + event.clientY - draggingNodeRect.top + 10 }
+}
+
+/** Looks at the board just before it is drawn anew. React gives only a class that moment. */
+class BeforeDrawing extends Component<{ look: () => void }> {
+  override getSnapshotBeforeUpdate(): null {
+    this.props.look()
+    return null
+  }
+  override componentDidUpdate(): void {}
+  override render(): null {
+    return null
+  }
 }
 
 export function Board({ hidden }: { hidden: boolean }) {
@@ -140,20 +152,23 @@ export function Board({ hidden }: { hidden: boolean }) {
     return () => observer.disconnect()
   }, [])
 
-  /** Until he has scrolled or opened something himself. */
-  const starting = useRef(true)
-  const startAt = useRef<string | null>(null)
-  if (last && starting.current) startAt.current = last.id
   useLayoutEffect(() => {
-    if (!ready || !starting.current) return
-    if (hidden || spotlight) {
-      starting.current = false
-      return
-    }
-    const card = startAt.current && board.current?.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(startAt.current)}"]`)
+    if (!last || hidden || spotlight) return
+    const card = board.current?.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(last.id)}"]`)
     if (card && scroller.current) reveal(scroller.current, card, false)
-    if (whole) starting.current = false
-  }, [ready, whole, hidden, spotlight])
+    // Once, when the notes are there.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready])
+  /** While only a part is drawn: the first card he sees of it, and where. */
+  const seen = useRef<{ card: HTMLElement; top: number } | null>(null)
+  const drawn = useRef(false)
+  const look = (): void => {
+    const view = scroller.current
+    if (drawn.current || !view || view.hidden) return
+    const from = view.getBoundingClientRect().top
+    const card = Array.from(view.querySelectorAll<HTMLElement>('.board > [data-note-id]')).find((element) => element.getBoundingClientRect().bottom > from)
+    seen.current = card ? { card, top: card.getBoundingClientRect().top } : null
+  }
 
   // Notes glide to their new places after every layout change that asked for it.
   useLayoutEffect(() => {
@@ -177,6 +192,14 @@ export function Board({ hidden }: { hidden: boolean }) {
     // The note view that grew from a click is gone; whatever opens next opens normally.
     endBloom()
   }, [hidden])
+
+  // The rest of the board comes around what he sees by then, which stays where it is.
+  useLayoutEffect(() => {
+    if (!whole || hidden) return
+    drawn.current = true
+    if (seen.current && scroller.current) hold(scroller.current, seen.current.card, seen.current.top)
+    seen.current = null
+  }, [whole, hidden])
 
   // What he looked for, on the card: it glows. Where the card does not show it (under the fade, or
   // folded), the note opens there instead, before the board is seen.
@@ -295,6 +318,7 @@ export function Board({ hidden }: { hidden: boolean }) {
     const state = { id, base: liftNote(layout, id), target }
     dragRef.current = state
     setDrag(state)
+    setWhole(true)
   }
 
   const finishDrag = (commit: boolean): void => {
@@ -365,7 +389,7 @@ export function Board({ hidden }: { hidden: boolean }) {
         >
           {empty ? <p className="board-hint">Click anywhere to write</p> : null}
           <PictureHeight value={pictureHeight}>
-            {(whole || drag ? shown.rows : shown.rows.slice(Math.max(0, (last?.row ?? 0) - 30), (last?.row ?? 0) + 40)).flatMap((row) =>
+            {(whole ? shown.rows : shown.rows.slice(Math.max(0, (last?.row ?? 0) - 30), (last?.row ?? 0) + 40)).flatMap((row) =>
               row.notes.map((id, slot) => {
                 const note = notes[id]
                 if (!note) return null
@@ -391,6 +415,7 @@ export function Board({ hidden }: { hidden: boolean }) {
         </DragOverlay>
       </DndContext>
       {ink.layer}
+      <BeforeDrawing look={look} />
     </div>
   )
 }
