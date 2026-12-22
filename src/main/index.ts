@@ -18,6 +18,7 @@ import { BannerClock } from './bannerClock'
 import { BannerWindow } from './bannerWindow'
 import { BiasService, type FetchText } from './bias'
 import { answerFromStandIns, requestText } from './biasRequest'
+import { BUILD_ID } from './buildId'
 import { CandleClock } from './candleClock'
 import { foregroundStatus, keyIsDown } from './foreground'
 import { HotkeyController } from './hotkeys'
@@ -97,7 +98,7 @@ async function main(): Promise<void> {
   const profile = app.getPath('userData')
   let startReport: StartReport
   try {
-    startReport = prepareProfile({ profile, version: app.getVersion(), now: Date.now() })
+    startReport = prepareProfile({ profile, version: app.getVersion(), build: BUILD_ID, now: Date.now() })
   } catch (error) {
     startReport = {
       atStart: { state: 'failed', from: null, to: app.getVersion(), error: error instanceof Error ? error.message : String(error) },
@@ -153,7 +154,7 @@ async function main(): Promise<void> {
     }
     // Written down, so the copy the next start makes says it came after this version ran.
     try {
-      startedWithoutCopy(profile, app.getVersion(), startReport.atStart.from, Date.now())
+      startedWithoutCopy(profile, app.getVersion(), startReport.atStart.from, Date.now(), BUILD_ID)
     } catch {
       // Then the next start copies as if this version had not run.
     }
@@ -651,6 +652,7 @@ async function main(): Promise<void> {
         diagnosticsFile,
         JSON.stringify({
           version: app.getVersion(),
+          build: BUILD_ID,
           packaged: app.isPackaged,
           electron: process.versions.electron,
           tray: tray ? tray.state() : { created: false, iconLoaded: false },

@@ -36,6 +36,7 @@ import type {
 } from '@shared/types'
 import { autostartSupported } from './autostart'
 import type { BiasService } from './bias'
+import { BUILD_ID } from './buildId'
 import type { HotkeyController } from './hotkeys'
 import { ImportFiles } from './importFiles'
 import type { ShortcutManager } from './shortcut'
@@ -151,6 +152,7 @@ export function registerIpc(context: IpcContext): void {
 
   const appInfo = (): AppInfo => ({
     version: app.getVersion(),
+    build: BUILD_ID,
     dataDir: library.dataDir,
     platform: process.platform,
     schemaVersion: SCHEMA_VERSION
@@ -490,7 +492,7 @@ export function registerIpc(context: IpcContext): void {
   // An indicator's code is the app's own file: the window names which of the two, and nothing it
   // sends reaches the clipboard. (A Windows checkout may hold the file with CRLF line ends; the
   // clipboard always gets plain ones.)
-  handle(IPC.copyIndicator, (payload) => {
+  handle(IPC.copyIndicator, async (payload) => {
     const code = zIndicator.parse(payload) === 'key-levels' ? keyLevelsPine : sessionMapPine
     await clipboard.writeText(code.replace(/\r\n/g, '\n'))
   })

@@ -25,14 +25,15 @@
  *   trade-videos.sqlite       links from his trades to his own video files.
  *   q-replay-location.json    the folder he chose for replays, when not the default.
  *   Q Replays\                the replay videos (up to 50 GB): listed, never copied.
- *   last-run-version.json     the version that last ran here (this file), and the size and time of
- *                             notes.db when that version last closed it.
+ *   last-run-version.json     the version and the build of it that last ran here (this file), and
+ *                             the size and time of notes.db when that version last closed it.
  * The rest is Chromium's own (caches, GPU caches, cookies, Session Storage, WebStorage's quota
  * bookkeeping): nothing he wrote. A .tnbackup holds notes.db's notes, journal and settings and the
  * pictures only. 0.6.x (checked at 0.6.1, fdae72c) wrote only library\ itself: no Q stores; its
  * Local Storage held the day write-up drafts, the News choices and the chart's refusals.
  *
- * The first time a version starts on a profile another version last ran, or one from before this
+ * The first time a version starts on a profile another version last ran (or another build of the
+ * same version: the number may stand still while the app changes), or one from before this
  * copy existed (0.8.1 and 0.6.x recorded no version: "before 0.9.0"), `prepareProfile` copies all
  * of it except the pictures and the videos, before the notes database is opened and before the
  * window loads, into library\backups\upgrade-<from>-to-<to>-<time>\, laid out as in the profile,
@@ -179,6 +180,8 @@ const zManifest = z.object({
   occasion: z.enum(['first', 'returned', 'late']).optional(),
   from: z.string().max(80).nullable(),
   to: z.string().max(80),
+  /** The build of `to` it was made for. From one build of a version to the next, `from` and `to` are the same. */
+  build: z.string().max(80).optional(),
   createdAt: z.number(),
   limitBytes: z.number().nullable(),
   items: z.array(
@@ -396,6 +399,8 @@ function checkpoint(file: string): boolean {
 
 const zLastRun = z.object({
   version: z.string().regex(/^[A-Za-z0-9._+-]{1,40}$/),
+  /** Which build of that version (electron.vite.config.mts). 0.9.0 wrote none. */
+  build: z.string().max(80).optional(),
   at: z.number().optional(),
   /** notes.db as this version left it at its last clean quit. Null while a run is under way, and after a crash. */
   closed: z.object({ bytes: z.number().int().nonnegative(), mtimeMs: z.number() }).nullable().optional(),
@@ -423,8 +428,8 @@ export function readLastRun(profile: string): string | null {
 }
 
 /** At start-up: this version runs here now. A stamp of the last clean close goes: from now on this run writes notes.db. */
-export function writeLastRun(profile: string, version: string, now: number): void {
-  writeAtomically(join(profile, LAST_RUN_FILE), `${JSON.stringify({ version, at: now, closed: null })}\n`)
+export function writeLastRun(profile: string, version: string, now: number, build?: string): void {
+  writeAtomically(join(profile, LAST_RUN_FILE), `${JSON.stringify({ version, build, at: now, closed: null })}\n`)
 }
 
 /**
@@ -433,8 +438,8 @@ export function writeLastRun(profile: string, version: string, now: number): voi
  * version ran: it then holds what this version changed too. `from` is the version the copy would
  * have been named from.
  */
-export function startedWithoutCopy(profile: string, version: string, from: string | null, now: number): void {
-  writeAtomically(join(profile, LAST_RUN_FILE), `${JSON.stringify({ version, at: now, closed: null, uncopied: { from } })}\n`)
+export function startedWithoutCopy(profile: string, version: string, from: string | null, now: number, build?: string): void {
+  writeAtomically(join(profile, LAST_RUN_FILE), `${JSON.stringify({ version, build, at: now, closed: null, uncopied: { from } })}\n`)
 }
 
 const notesFile = (profile: string): string => under(profile, ITEMS.notes.path)
@@ -531,6 +536,8 @@ export interface CopyOptions {
   kind: CopyKind
   from: string | null
   to: string
+  /** The build of `to`. */
+  build?: string
   now: number
   /** An update's copy: why it is made. 'first' when not said. */
   occasion?: CopyOccasion
@@ -718,7 +725,8 @@ function byHand(manifest: CopyManifest): string[] {
 /** Why the copy was made and what it is, as the first lines of its READ ME. */
 function introOf(manifest: CopyManifest): string {
   const when = new Date(manifest.createdAt).toString()
-  const before = `The version before it: ${manifest.from ?? `one from before ${manifest.to}, which did not record its number`}.`
+  const sameVersion = manifest.from === manifest.to
+  const before = `The version before it: ${sameVersion ? `an earlier build of ${manifest.to}` : (manifest.from ?? `one from before ${manifest.to}, which did not record its number`)}.`
   if (manifest.kind === 'before-restore') return `Trading Notes made this copy on ${when}, just before it restored an earlier copy, so that restore can be undone.`
   if (manifest.occasion === 'returned') {
     return `Trading Notes made this copy on ${when}, when version ${manifest.to} started again after another version of Trading Notes (an older one, which writes no version down) had used your notes, before it opened or changed anything.`
@@ -730,7 +738,7 @@ function introOf(manifest: CopyManifest): string {
       before
     ].join('\r\n')
   }
-  return `Trading Notes made this copy on ${when}, the first time version ${manifest.to} started on this computer, before it opened or changed anything.\r\n${before}`
+  return `Trading Notes made this copy on ${when}, the first time ${sameVersion ? 'this build of ' : ''}version ${manifest.to} started on this computer, before it opened or changed anything.\r\n${before}`
 }
 
 /** Put into each copy's folder: what it is and how to put it back without the app. */
@@ -791,6 +799,7 @@ export function makeCopy(options: CopyOptions): StoredCopy {
       ...(kind === 'upgrade' ? { occasion: options.occasion ?? 'first' } : {}),
       from,
       to,
+      build: options.build,
       createdAt: now,
       limitBytes: Number.isFinite(limit) ? limit : null,
       items,
@@ -862,7 +871,7 @@ export function describeCopy(copy: StoredCopy): UpgradeCopy {
 }
 
 /** The update a copy was made for: copies made again for it (the record could not be written, or he went back and forward again) share it. */
-const updateOf = (copy: StoredCopy): string => `${copy.manifest.from ?? ''}\u0000${copy.manifest.to}`
+const updateOf = ({ manifest }: StoredCopy): string => [manifest.from ?? '', manifest.to, manifest.from === manifest.to ? (manifest.build ?? '') : ''].join('\u0000')
 
 /**
  * Keep `keep` copies of a kind and remove the others, and any copy a start left unfinished. Only
@@ -1250,6 +1259,8 @@ export interface StartOptions {
   profile: string
   /** This app's version. */
   version: string
+  /** Which build of that version. Not given: only the version counts. */
+  build?: string
   now: number
   limitBytes?: number
 }
@@ -1269,14 +1280,14 @@ export interface StartReport {
  *   1. a restore asked for in the last run (or one a crash cut short), unless another version used
  *      the notes since it was asked for;
  *   2. the upgrade copy: the first time this version starts on a profile another version last ran
- *      (or one from before 0.9.0, which recorded none), when another version used the notes since
+ *      (or another build of this one, or one from before 0.9.0, which recorded none), when another version used the notes since
  *      this one last ran, or at the start after one that ran without its copy. A new profile has
  *      nothing to copy.
  * The version is written down only once the copy is made, so a copy that failed is tried again
  * at the next start. Nothing is copied or written down while a restore is half done. Never throws.
  */
 export function prepareProfile(options: StartOptions): StartReport {
-  const { profile, version, now } = options
+  const { profile, version, build, now } = options
   const record = readLastRunRecord(profile)
   const last = record?.version ?? null
   const pending = readRequest(profile)
@@ -1296,7 +1307,7 @@ export function prepareProfile(options: StartOptions): StartReport {
   const restored = restore?.ok === true
   const startRecorded = (): void => {
     try {
-      writeLastRun(profile, version, now)
+      writeLastRun(profile, version, now, build)
     } catch {
       // The next start copies once more. Retention keeps the first copy of this update all the same.
     }
@@ -1312,6 +1323,9 @@ export function prepareProfile(options: StartOptions): StartReport {
     from = record.uncopied.from
   } else if (elsewhere && !restored) {
     occasion = 'returned'
+  } else if (build !== undefined && record?.build !== build) {
+    occasion = 'first'
+    from = version
   }
   if (occasion === null || !profileHasData(profile)) {
     startRecorded()
@@ -1319,7 +1333,7 @@ export function prepareProfile(options: StartOptions): StartReport {
   }
   let made: StoredCopy
   try {
-    made = makeCopy({ profile, kind: 'upgrade', from, to: version, now, limitBytes: options.limitBytes, occasion })
+    made = makeCopy({ profile, kind: 'upgrade', from, to: version, build, now, limitBytes: options.limitBytes, occasion })
   } catch (error) {
     return { atStart: { state: 'failed', from, to: version, error: plainError(error) }, restore, halfway: false }
   }

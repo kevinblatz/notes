@@ -24,6 +24,13 @@ const CSP = [
   "frame-src 'none'"
 ].join('; ')
 
+/**
+ * Which build this is. Two builds can carry the same version, and the app makes its safety copy at
+ * the first start of each (src/main/store/upgradeCopy.ts); Settings shows it beside the version.
+ */
+const { GITHUB_RUN_NUMBER, GITHUB_SHA } = process.env
+const BUILD_ID = GITHUB_RUN_NUMBER ? `${GITHUB_RUN_NUMBER}-${(GITHUB_SHA ?? '').slice(0, 7)}` : `local-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}`
+
 const contentSecurityPolicy = (): Plugin => ({
   name: 'trading-notes-csp',
   apply: 'build',
@@ -37,6 +44,7 @@ const contentSecurityPolicy = (): Plugin => ({
 export default defineConfig({
   main: {
     resolve: { alias: shared },
+    define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
     build: { externalizeDeps: false, minify: true, rollupOptions: { external: ['koffi'] } }
   },
   preload: {

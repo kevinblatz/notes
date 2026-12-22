@@ -215,6 +215,8 @@ export interface SessionInfo {
 
 export interface AppInfo {
   version: string
+  /** Which build of that version: "131-4ff8f37" from GitHub, "local-…" made by hand. */
+  build: string
   dataDir: string
   platform: string
   schemaVersion: number

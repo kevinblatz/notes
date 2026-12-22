@@ -158,13 +158,14 @@ export interface UpgradeApi {
 
 /**
  * "0.8.1 → 0.9.0"; "before 0.9.0 → 0.9.0" when the version before was not recorded; "another
- * version → 0.9.0" when 0.9.0 started again after an older one used the notes; and "(made after
- * 0.9.0 had run)" on a copy an earlier start could not make.
+ * version → 0.9.0" when 0.9.0 started again after an older one used the notes; "an earlier 1.0.0 →
+ * 1.0.0" from one build of a version to the next; and "(made after 0.9.0 had run)" on a copy an
+ * earlier start could not make.
  */
 export function copyTitle(copy: Pick<UpgradeCopy, 'kind' | 'from' | 'to'> & { occasion?: CopyOccasion | null }): string {
   if (copy.kind === 'before-restore') return 'Before a restore'
   if (copy.occasion === 'returned') return `another version → ${copy.to}`
-  const title = `${copy.from ?? `before ${copy.to}`} → ${copy.to}`
+  const title = `${copy.from === copy.to ? `an earlier ${copy.to}` : (copy.from ?? `before ${copy.to}`)} → ${copy.to}`
   return copy.occasion === 'late' ? `${title} (made after ${copy.to} had run)` : title
 }
 

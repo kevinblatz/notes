@@ -132,6 +132,44 @@ describe('when the copy is made', () => {
     expect(readLastRun(profile)).toBe('0.9.1')
   })
 
+  it('1.0.0 on a profile 0.9.0 left, which wrote no build down, copies first; a start of the same build later does not', () => {
+    const profile = tempDir()
+    seedProfile(profile, '0.6.1')
+    writeFileSync(join(profile, LAST_RUN_FILE), JSON.stringify({ version: '0.9.0', at: T0 }))
+    runThisVersion(profile, '0.9.0')
+    const before = filesOf(profile, STORE_PARTS)
+    const report = prepareProfile({ profile, version: '1.0.0', build: '131-4ff8f37', now: T0 + DAY })
+    expect(report.atStart).toMatchObject({ state: 'made', from: '0.9.0', to: '1.0.0', occasion: 'first' })
+    expect(filesOf(join(backupDirOf(profile), copiesIn(profile)[0]!), STORE_PARTS)).toEqual(before)
+    runThisVersion(profile, '1.0.0')
+    expect(prepareProfile({ profile, version: '1.0.0', build: '131-4ff8f37', now: T0 + 2 * DAY }).atStart).toEqual({ state: 'none' })
+    expect(copiesIn(profile)).toHaveLength(1)
+  })
+
+  it('copies again for another build of the same version, and for one that was not written down', () => {
+    const profile = tempDir()
+    seedProfile(profile, '0.6.1')
+    const start = (build: string | undefined, day: number) => {
+      const report = prepareProfile({ profile, version: '1.0.0', build, now: T0 + day * DAY })
+      runThisVersion(profile, '1.0.0')
+      markClosed(profile, '1.0.0', report)
+      return report.atStart
+    }
+    expect(start(undefined, 1)).toMatchObject({ state: 'made', from: null })
+    const second = start('131-4ff8f37', 2)
+    expect(second).toMatchObject({ state: 'made', from: '1.0.0', to: '1.0.0', occasion: 'first' })
+    expect(startNotice(second)).toEqual({ text: 'Before starting 1.0.0, Trading Notes made a safety copy of your notes, journal and Q data.', error: false })
+    const [copy] = listCopies(profile)
+    expect(copyTitle(describeCopy(copy!))).toBe('an earlier 1.0.0 → 1.0.0')
+    expect(copy!.manifest.build).toBe('131-4ff8f37')
+    expect(readFileSync(join(copy!.dir, 'READ ME.txt'), 'utf8')).toContain('The version before it: an earlier build of 1.0.0.')
+    // A clean quit keeps the build in the record: the next start of it copies nothing.
+    expect(start('131-4ff8f37', 3)).toEqual({ state: 'none' })
+    // Each build is an update of its own.
+    expect(start('140-abcdef0', 4)).toMatchObject({ state: 'made' })
+    expect(copiesIn(profile)).toHaveLength(3)
+  })
+
   it('treats a damaged version file as one from before, and copies', () => {
     const profile = tempDir()
     seedProfile(profile, '0.6.1')

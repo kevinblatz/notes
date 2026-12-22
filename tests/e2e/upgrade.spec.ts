@@ -16,7 +16,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type { ElectronApplication, Page } from '@playwright/test'
 import type { CopyAtStart, RestoreReport } from '@shared/upgrade'
 import { expect, test } from './fixtures'
-import { boardLabels, makePng, notes } from './helpers'
+import { boardLabels, clickEmptySpace, makePng, notes } from './helpers'
 import { freshDataDir, launch, removeDataDir, type Launched } from './launch'
 import { blankEntry, fromFile, legOf, logRows, openTrades, seedJournal, storedEntries } from './trades-helpers'
 
@@ -533,4 +533,40 @@ test('a profile 0.6.x left: the copy holds the notes database and Local Storage,
   ).toBeVisible()
   expect(rowsOf(join(backupsOf(dataDir), name, 'library', 'notes.db'), `SELECT value_json FROM settings WHERE key = 'session'`)).toEqual([{ value_json: session }])
   await back.quit()
+})
+
+test('a profile 0.9.0 left is copied at the first start of this version, and again at the first start of another build of it', async () => {
+  const dataDir = freshDataDir()
+  dirs.add(dataDir)
+  const first = await launch({ dataDir, size: SIZE })
+  const version = await first.app.evaluate(({ app }) => app.getVersion())
+  await clickEmptySpace(first.page)
+  await first.page.keyboard.type('swept the overnight low, long the reclaim')
+  await first.quit()
+  const record = join(dataDir, 'last-run-version.json')
+  const lastRun = (): Record<string, unknown> => JSON.parse(readFileSync(record, 'utf8')) as Record<string, unknown>
+  const { build } = lastRun()
+  expect(build).toMatch(/./)
+
+  // As 0.9.0 wrote it: its number, and no build.
+  writeFileSync(record, JSON.stringify({ ...lastRun(), version: '0.9.0', build: undefined }))
+  const updated = await launch({ dataDir, size: SIZE })
+  expect((await startReport(updated.app)).atStart).toMatchObject({ state: 'made', from: '0.9.0', to: version, occasion: 'first' })
+  await expect(updated.page.locator('.toast').filter({ hasText: `Before starting ${version}, Trading Notes made a safety copy` })).toBeVisible()
+  await expect(updated.page.locator('.note').filter({ hasText: 'long the reclaim' })).toHaveCount(1)
+  await updated.quit()
+  expect(lastRun()).toMatchObject({ version, build })
+
+  // The same number, built again with something changed.
+  writeFileSync(record, JSON.stringify({ ...lastRun(), build: '1-0000000' }))
+  const rebuilt = await launch({ dataDir, size: SIZE })
+  expect((await startReport(rebuilt.app)).atStart).toMatchObject({ state: 'made', from: version, to: version, occasion: 'first' })
+  await openGearItem(rebuilt.page, /^Backup and import/)
+  await expect(rebuilt.page.getByText(`an earlier ${version} → ${version}`)).toBeVisible()
+  await rebuilt.quit()
+
+  const again = await launch({ dataDir, size: SIZE })
+  expect((await startReport(again.app)).atStart).toEqual({ state: 'none' })
+  expect(copiesIn(dataDir, 'upgrade-')).toHaveLength(2)
+  await again.quit()
 })
