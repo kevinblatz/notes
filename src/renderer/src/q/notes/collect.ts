@@ -70,6 +70,8 @@ function sharedNotes(): Map<string, Shared> {
   const nextSeen = new Map<string, { revision: number; shared: Shared | null }>()
   const next = new Map<string, Shared>()
   for (const note of Object.values(all)) {
+    // Moving a note to the Trash does not raise its revision, so what was known of it is not asked.
+    if (note.deletedAt !== null) continue
     const known = seen.get(note.id)
     let item = known && known.revision === note.revision ? known.shared : undefined
     if (item === undefined) {

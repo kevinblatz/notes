@@ -39,6 +39,7 @@
  *
  * The same answers without a hook, for actions: the functions taking a TradesState.
  */
+import { useSyncExternalStore } from 'react'
 import { bookOf, BOOKS, daySlot, soleBookOf } from '@shared/trades/book'
 import { compareWhen, facetCounts, filterEntries, groupEntries, isLive, queryContext, searchEntries, sortEntries, summarize, tradeNumbers, type Facet, type Grouping, type QueryContext, type Summary } from '@shared/trades/query'
 import { findLookAlikes, type LookAlike } from '@shared/trades/similar'
@@ -322,12 +323,47 @@ export function clockQuestion(state: TradesState = getTrades()): ClockQuestion |
 
 // ---------------------------------------------------------------- hooks
 
+const dayWatchers = new Set<() => void>()
+let dayTimer = 0
+
+/** Every clock's evening open is on a quarter of an hour. */
+const DAY_LOOK_MS = 900_000
+
+function lookAtDay(): void {
+  window.clearTimeout(dayTimer)
+  dayTimer = window.setTimeout(lookAtDay, DAY_LOOK_MS - (appNow() % DAY_LOOK_MS) + 20)
+  for (const changed of dayWatchers) changed()
+}
+
+/**
+ * The trading day turns while the window stays open (5:00 PM Chicago), and nothing else tells the
+ * page: a real clock sends no event. One timer for the whole tab looks at each quarter of an hour,
+ * and again when the window comes forward or the computer wakes. A view is drawn again only when
+ * the day is another one.
+ */
+function followDay(changed: () => void): () => void {
+  dayWatchers.add(changed)
+  if (dayWatchers.size === 1) {
+    document.addEventListener('visibilitychange', lookAtDay)
+    window.addEventListener('focus', lookAtDay)
+    lookAtDay()
+  }
+  return () => {
+    dayWatchers.delete(changed)
+    if (dayWatchers.size > 0) return
+    window.clearTimeout(dayTimer)
+    document.removeEventListener('visibilitychange', lookAtDay)
+    window.removeEventListener('focus', lookAtDay)
+  }
+}
+
 /**
  * The app's clock is only ever moved by the automated tests; reading it through the notes'
  * store makes the day-dependent hooks follow when it is.
  */
 function useClockOffset(): void {
   useStore((s) => s.clockOffsetMs)
+  useSyncExternalStore(followDay, () => todayOf())
 }
 
 export const useEntry = (id: string | null): Entry | null => useTrades((s) => (id === null ? null : entryById(id, s)))

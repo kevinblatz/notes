@@ -294,8 +294,8 @@ export function registerIpc(context: IpcContext): void {
   })
 
   // Only a whole number of contracts, never anything else: the calculator does arithmetic only.
-  handle(IPC.copyContracts, (payload) => {
-    clipboard.writeText(String(zContracts.parse(payload)))
+  handle(IPC.copyContracts, async (payload) => {
+    await clipboard.writeText(String(zContracts.parse(payload)))
   })
 
   handle(IPC.windowAction, (payload) => {
@@ -492,13 +492,13 @@ export function registerIpc(context: IpcContext): void {
   // clipboard always gets plain ones.)
   handle(IPC.copyIndicator, (payload) => {
     const code = zIndicator.parse(payload) === 'key-levels' ? keyLevelsPine : sessionMapPine
-    clipboard.writeText(code.replace(/\r\n/g, '\n'))
+    await clipboard.writeText(code.replace(/\r\n/g, '\n'))
   })
   // The read is worked out here, from the bars held: the window names a contract and no text of its own reaches the clipboard.
   handle(IPC.copyRead, async (payload) => {
     const snapshot = await context.bias.snapshot({ symbol: zBias.shape.symbol.parse(payload), mode: 'cached' })
     if (!snapshot.read) return false
-    clipboard.writeText(readText(snapshot.read))
+    await clipboard.writeText(readText(snapshot.read))
     return true
   })
 

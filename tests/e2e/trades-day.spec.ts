@@ -318,7 +318,7 @@ test('the November grid under two lenses: every cell, week and the month’s lin
   await page.getByTestId('lens-accounts').click()
   await page.getByRole('menuitemcheckbox', { name: 'All accounts' }).click()
   await page.getByRole('radiogroup', { name: 'Results in dollars or R' }).getByRole('radio', { name: 'R' }).click()
-  await check('r')
+  await check('r', { type: 'all' })
   expect(await page.getByTestId('calendar').textContent()).not.toContain('$')
 })
 
