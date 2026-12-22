@@ -108,14 +108,21 @@ He exports "Orders history" from Tradesyncer, his copier. Header (verified on hi
 - A Filled order is one fill of `quantity` at `fillPrice` at `fillTime` (`fillSize` may be the
   last partial fill only; `fillPrice` may be an average finer than the tick). A Canceled order
   with a `fillSize` above 0 filled that much.
-- A trade is three orders opened in the same second: the entry and a bracket on the other side, a
-  stop (`stopPrice` is its level) and a limit target. The one that filled is the exit; the
-  canceled one still tells the stop or the target he had. `modifyTime` set: he moved it.
-- **A file that starts in the middle of a trade**: an account's oldest fills that close a position
-  the file never opened (a bracket order whose entry is not in the file; and the reading under
-  which the account is flat after its last fill) are left out, never turned into a trade, and one
-  warning says from what time the file is complete and that earlier orders are missing (with the
-  100-row page as the likely reason when the file has exactly 100 rows).
+- A trade runs from flat to flat, whatever its orders were: added to, taken off in parts, turned
+  round. A bracket is a stop (`stopPrice` is its level) and a limit target opened in the entry's
+  second; the one that filled is the exit, the canceled one still tells the stop or the target he
+  had. A stop or a target placed by hand while exactly one trade was open on that account and
+  contract is that trade's. `modifyTime` set, or a stop taken back and placed again: he moved it
+  (`stopMoved`, with where it was first when the file says).
+- **A file that starts in the middle of a trade** (`import/position.ts`): the file is read from flat
+  unless something says it is cut (its oldest page is full, or an account's oldest orders are exits
+  tied to an entry that is not in it). Then the orders say what was held: which side a stop or a
+  bracket protects, the copier's other accounts, the hour the market is shut. The fills that end
+  the trade cut off are left out, never turned into a trade, and one warning says from what time the
+  file is complete and, when it is not every account, on which (with the 100-row page as the reason
+  when the file has exactly 100 rows). No warning when that trade is in the journal already.
+- **Flat at the end decides nothing**: he may export with a trade open. When only that would tell
+  where a full page starts, the account is left out whole and named, never guessed.
 - No fees in the file (3: `feePerSide`).
 
 `parseFile(text, { name, zone })` reads any known export (Tradesyncer's orders history; Tradovate's
@@ -329,7 +336,9 @@ Eval): one undo step (Ctrl+Z, or the toast's Undo); its words, pictures, marks a
 it, its day's own page stays; when it leaves the calendar showing, its page closes onto that
 calendar. Opening a trade of the other calendar from anywhere (Q, Find, a look-alike) flips the
 switch to it first, and Back flips it back (5.1). Side by side is the one page that can show both
-calendars at once: then each side carries its tag.
+calendars at once: then each side carries its tag. The menu of a trade from a file has nothing
+that would make it something else (no "Several", "Didn't take it" or "Log time…": the file said
+what it was); its times are still his to change on the page.
 
 - **The stage** (left, two thirds at 900 px and wider; on top when narrower): the trade drawn on
   the day's chart, else its own first picture, else an inviting empty stage ("Paste a chart,
@@ -404,7 +413,8 @@ exactly as written. Settings has "Compact cards" (on).
   this file are new", with a name each can be given, the kind and the firm for all; Import adds them.
   The kind starts as the calendar showing (Evaluation on Eval, Funded on Funded) and is his to change;
   it never decides which calendar a trade goes to. Each account's trades are its own, exact.
-- A file with one account keeps "Also on" (IMPORT.md 5.1) as boxes of his accounts to tick.
+- A file with one account keeps "Also on" (IMPORT.md 5.1) as boxes of his accounts to tick. A file
+  with two or more is the whole truth: what was ticked for a file of one adds nothing to it.
 - Warnings in his words: "This file starts at 9:36. Tradesyncer exports 100 orders at a time and
   the day had more: export the next page too and drop it here."
 - After Import the day page opens with the box in focus.

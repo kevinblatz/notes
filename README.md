@@ -593,11 +593,20 @@ Good to know:
 - Tradesyncer exports **100 orders at a time**, newest first. With four accounts that is about
   eight trades. On a busier day the review tells you from what time the file is complete: export
   the next page too and drop both files together. Or filter Tradesyncer to your lead account
-  before exporting: about 33 trades fit, and you tick the copy accounts in the review.
+  before exporting: about 33 trades fit, and you tick the copy accounts in the review. Their money
+  is worked out by size, and the review says so. A file that holds two or more accounts speaks for
+  itself: nothing is added to it.
+- Exported while a trade is still open? That one waits, in one line: "1 trade is still open: import
+  again after it closes." Drop the next file and it comes in whole.
+- The large figure in the review is the money the day's page shows after **Import**.
 - The file has no commissions. **Journal setup → You → Fees per contract, per side** makes the
   imported money after fees; until then it says "before fees".
-- The same file twice changes nothing. One **Undo** takes back a whole import, and one **Undo**
-  takes back a write-up that was placed.
+- The same file twice changes nothing, and a fuller file adds only what is missing; what you wrote
+  stays. One **Undo** takes back a whole import, and one **Undo** takes back a write-up that was
+  placed.
+- A trade you threw away is not brought back by its file: its line says **In Trash** and is unticked.
+  Tick it and it comes back with your words. One trade is in the journal once, whichever way it
+  comes back (the file, Trash, Undo, a backup).
 - Your words never change a number that came from the file, and a word like "worked" never turns
   a trade whose numbers lost into a win.
 - Check **Journal setup → You → My clock** before entering times. Your journal can have a
