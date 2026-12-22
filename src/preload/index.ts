@@ -6,6 +6,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { BiasRequest, IndicatorName, MapSymbol } from '@shared/bias/types'
 import type { HotkeyId } from '@shared/hotkeys'
 import { IPC, type WindowAction } from '@shared/ipc'
+import { putPageBack } from '@shared/pageStore'
 import type { CreateEntryInput, JournalConfig, SaveEntryInput } from '@shared/trades/types'
 import type {
   CreateNoteInput,
@@ -49,6 +50,8 @@ const api: TnApi = {
   saveLayout: (layout) => ipcRenderer.invoke(IPC.saveLayout, layout),
   setPins: (ids: string[]) => ipcRenderer.invoke(IPC.setPins, ids),
   saveDraft: (key: string, text: string | null) => ipcRenderer.invoke(IPC.saveDraft, { key, text }),
+  pageStore: () => ipcRenderer.invoke(IPC.pageStore),
+  savePageStore: (changes) => ipcRenderer.invoke(IPC.savePageStore, changes),
   importImage: (input: ImportImageInput) => ipcRenderer.invoke(IPC.importImage, input),
   setPreferences: (patch: Partial<Preferences>) => ipcRenderer.invoke(IPC.setPreferences, patch),
   setShortcut: (accelerator: string) => ipcRenderer.invoke(IPC.setShortcut, accelerator),
@@ -97,6 +100,14 @@ const api: TnApi = {
       set.delete(wrapped)
     }
   }
+}
+
+// Before anything of the page runs: Q's memory and the rest go back into a storage that lost them.
+try {
+  const page = (globalThis as unknown as { localStorage: Parameters<typeof putPageBack>[0] }).localStorage
+  putPageBack(page, () => ipcRenderer.sendSync(IPC.pageStoreNow) as Record<string, string>)
+} catch {
+  // Then the page starts without them, and they are still in the notes file.
 }
 
 contextBridge.exposeInMainWorld('tn', api)

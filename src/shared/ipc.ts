@@ -16,6 +16,11 @@ export const IPC = {
   purge: 'tn:trash:purge',
   saveLayout: 'tn:layout:save',
   saveDraft: 'tn:draft:save',
+  /** What the window keeps in the browser's storage, as the notes file has it (shared/pageStore.ts). */
+  pageStore: 'tn:page:load',
+  /** The same, answered before the page starts (preload). */
+  pageStoreNow: 'tn:page:load-now',
+  savePageStore: 'tn:page:save',
   setPins: 'tn:pins:set',
   importImage: 'tn:image:import',
   setPreferences: 'tn:prefs:set',

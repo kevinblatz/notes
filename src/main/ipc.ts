@@ -14,6 +14,7 @@ import { IPC, type QChartResult } from '@shared/ipc'
 import type { QResult } from '@shared/qAi'
 import keyLevelsPine from '@shared/map/key-levels.pine?raw'
 import sessionMapPine from '@shared/map/session-map.pine?raw'
+import { isPageKey, MAX_PAGE_VALUE } from '@shared/pageStore'
 import { MAX_USER_WORD_LENGTH, MAX_USER_WORDS } from '@shared/preferences'
 import { MAX_CONTRACTS } from '@shared/risk'
 import type { CreateEntryInput, EntryData, JournalSnapshot, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
@@ -127,6 +128,7 @@ const HELD_TRIES = 12
 const HELD_PAUSE_MS = 100
 
 /** What the window writes into the collection a backup replaces or adds to. */
+const zPageChanges = z.record(z.string().refine(isPageKey), z.string().max(MAX_PAGE_VALUE).nullable())
 const WRITES = new Set<string>([
   IPC.createNote,
   IPC.saveNote,
@@ -266,6 +268,19 @@ export function registerIpc(context: IpcContext): void {
     assertWritable()
     return library.saveLayout(payload)
   })
+  handle(IPC.pageStore, () => library.getPageStore())
+  ipcMain.on(IPC.pageStoreNow, (event) => {
+    // The page waits for this answer: there is always one.
+    let kept: Record<string, string> = {}
+    try {
+      if (fromApp(event)) kept = library.getPageStore()
+    } catch {
+      // It starts without.
+    }
+    event.returnValue = kept
+  })
+  handle(IPC.savePageStore, (payload) => library.savePageStore(zPageChanges.parse(payload)))
+
   handle(IPC.saveDraft, (payload) => {
     assertWritable()
     const { key, text } = zDraft.parse(payload)

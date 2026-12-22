@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { countImages, emptyDoc, IMAGE_NODE, isContentEmpty, noteLabel, truncate } from '@shared/content'
+import { isPageKey, type PageStore } from '@shared/pageStore'
 import { loadPreferences, mergePreferences, rememberSeeThrough } from '@shared/preferences'
 import { localDateKey, SESSION_LOG_FIELD, sessionLogTitle } from '@shared/sessionLog'
 import { DEFAULT_TIME_ZONE } from '@shared/trades/defaults'
@@ -41,6 +42,8 @@ export const DRAFT_KEY = /^[a-z][a-z0-9.-]{0,79}$/
 export const MAX_DRAFT = 16 * 1024 * 1024
 /** Each draft has a row of its own in the settings; an older version of the app leaves such rows alone. */
 const DRAFT_ROW = 'draft.'
+/** And so has each key of the window's own stores. */
+const PAGE_ROW = 'page.'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 /** How long an image may stay unused by any note or journal entry before startup housekeeping deletes it. */
@@ -309,6 +312,26 @@ export class Library {
   saveDraft(key: string, text: string | null): void {
     if (text === null || text === '') this.db.deleteSetting(DRAFT_ROW + key)
     else this.db.setSetting(DRAFT_ROW + key, text)
+  }
+
+  // ---- the window's own stores
+
+  /** Q's memory and what else the window keeps in the browser's storage, mirrored here (shared/pageStore.ts). */
+  getPageStore(): PageStore {
+    return Object.fromEntries(
+      Object.entries(this.db.settingsUnder(PAGE_ROW))
+        .map(([key, value]) => [key.slice(PAGE_ROW.length), value] as const)
+        .filter((pair): pair is [string, string] => isPageKey(pair[0]) && typeof pair[1] === 'string')
+    )
+  }
+
+  savePageStore(changes: Record<string, string | null>): void {
+    this.db.transaction(() => {
+      for (const [key, value] of Object.entries(changes)) {
+        if (value === null) this.db.deleteSetting(PAGE_ROW + key)
+        else this.db.setSetting(PAGE_ROW + key, value)
+      }
+    })
   }
 
   // ---- attachments

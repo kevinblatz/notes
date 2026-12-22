@@ -144,6 +144,12 @@ export function moveCheckin(from: Pick<Entry, 'id' | 'createdAt'>, to: Pick<Entr
   for (const update of listeners) update(next)
   return true
 }
+/** Check-ins from a backup, with the ones here: where both have one, the one here stays. */
+export function addCheckins(raw: string): void {
+  const next = changeCheckins(localStorage, (notes) => Object.assign(notes, mergeBackup(notes, decodeCheckins(raw))))
+  for (const update of listeners) update(next)
+  void seeEarlierCheckins()
+}
 /**
  * First sight of the check-ins he saved before (report.ts `firstSight`): for each one not compared
  * yet with its trade's or its day's page, what the page says now and which of the two counts where

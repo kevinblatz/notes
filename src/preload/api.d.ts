@@ -57,6 +57,10 @@ export interface TnApi {
   setPins(ids: string[]): Promise<string[]>
   /** Keep what a box holds that has no note or trade of its own yet; null forgets it. */
   saveDraft(key: string, text: string | null): Promise<void>
+  /** Q's memory and the window's other small stores as the notes file has them (shared/pageStore.ts). */
+  pageStore(): Promise<Record<string, string>>
+  /** Null forgets a key. */
+  savePageStore(changes: Record<string, string | null>): Promise<void>
   importImage(input: ImportImageInput): Promise<AttachmentMeta>
   setPreferences(patch: Partial<Preferences>): Promise<Preferences>
   setShortcut(accelerator: string): Promise<{ status: ShortcutStatus; accepted: boolean }>

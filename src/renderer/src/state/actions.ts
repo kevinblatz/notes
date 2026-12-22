@@ -14,6 +14,7 @@ import { picturesArrived } from '../lib/images'
 import { finishOpenFields } from '../lib/leaving'
 import { cleanMessage, type NoteSaver, type SaveState } from './saver'
 import { receiveDrafts } from './drafts'
+import { startPageStore } from './pageStore'
 import { appNow, getState, setState, useStore, type CaretHint, type NoteBehind, type Panel, type Tab, type Toast, type UndoEntry, type View } from './store'
 
 const MAX_UNDO = 30
@@ -143,6 +144,7 @@ export async function initialize(restoreSession = true): Promise<void> {
   try {
     const snapshot = await api.loadSnapshot()
     receiveDrafts(snapshot.drafts)
+    startPageStore()
     setState({
       ready: true,
       loadError: null,

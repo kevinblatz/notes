@@ -258,10 +258,12 @@ export function remember(text: string, kind: Fact['kind'] = 'Rule') {
   save()
   return q().error || 'Saved on this device. You can edit or forget it under Memory.'
 }
-export function restore(raw: string) {
+/** `settings`: his choices for Q come from there too, not only its memory and chat. */
+export function restore(raw: string, settings = false) {
   const parsed = persisted.parse(JSON.parse(raw))
   const merged = {
     ...q(),
+    ...(settings ? { prefs: parsed.prefs } : {}),
     facts: [
       ...new Map([...new Map([...parsed.facts, ...q().facts].map((f) => [f.id, f])).values()].map((f) => [f.text, f])).values()
     ],
@@ -270,7 +272,7 @@ export function restore(raw: string) {
   if (initial.error) throw new Error('Cannot replace unreadable memory.')
   const checked = persisted.parse(merged)
   localStorage.setItem(key, JSON.stringify(checked))
-  patch({ facts: checked.facts, lines: checked.lines, error: '' })
+  patch({ facts: checked.facts, lines: checked.lines, prefs: checked.prefs, error: '' })
 }
 export function relevant(facts: Fact[], query: string) {
   const keys = new Set(
