@@ -51,7 +51,7 @@ Q saves local WebM segments about every 30 seconds. As soon as you approve impor
 
 The player reads shared segments so overlapping trades can use the same files. Stripes indicate missing footage. A time match cannot confirm the symbol on screen. If only a manual journal time or a note is available, Q labels the timing source. **Q never infers fills from video.** A later export cannot recover time that was never recorded.
 
-Use **Session replay → Trades**, **Bookmarks** or **Sessions** to find the corresponding footage. A bookmark you add in the player keeps the video moment and the time you wrote it, and says **Hindsight**. It never counts as something you saw live. In **Decisions**, an entry bookmark looks for one matching imported symbol and side within two minutes. An idea alone can match a fill in the next 45 minutes. Exit bookmarks use a two-minute window around the exit. Competing matches can stay unlinked. Passes stay out of execution matches. An explicit “Log a trade” keeps a said-only journal entry, which counts once your Tradesyncer import confirms the fill.
+Use **Session replay → Trades**, **Bookmarks** or **Sessions** to find the corresponding footage. A bookmark you add in the player keeps the video moment and the time you wrote it, and says **Hindsight**. It never counts as something you saw live. In **Decisions**, “I’m in” is tied to the one imported trade that began within two minutes of it, and “I’m out” to the one that ended then: the time is enough, and the market and side come from your file. One you did name has to fit. An idea needs its market and side and can match a fill in the next 45 minutes. Competing matches can stay unlinked. Passes stay out of execution matches. An explicit “Log a trade” keeps a said-only journal entry, which counts once your Tradesyncer import confirms the fill.
 
 ### Storage and cleanup
 
@@ -100,7 +100,7 @@ TradingView's [plan](https://www.tradingview.com/pricing/) and [history limits](
 
 ## Data and backup
 
-The Lab computes locally. News requests go to its existing providers. Optional AI and voice services have separate [privacy and cost settings](Q.md#privacy-and-backups). Turn off new Tradesyncer file notices in **Price history**.
+The Lab computes locally. News requests go to its existing providers. Optional AI and voice services have separate [privacy and cost settings](Q.md#privacy-and-backups).
 
 Keep a copy of the **closed app profile** and the original CSVs. Your decisions are in the notes file, so every copy and every backup of it has them. Bookmark frames and price history use local app storage outside the ordinary Trades backup and Q memory export. The app’s own daily copy has the frames too, on the same disk. Back up the **recording folder and original linked videos separately**. Links alone cannot restore files. Chart pictures saved to Trades are journal attachments. Removing a recording leaves those pictures and decision frames intact. Remove unwanted frames in Decisions.
 

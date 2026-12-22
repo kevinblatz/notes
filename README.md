@@ -40,8 +40,9 @@ The built-in English microphone transcribes on your PC without a key or an AI se
 **Esc** discards the recording. To start with typing instead, turn off **Q settings → Voice →
 Listen when I open Q**. You can still click the mic or press **Ctrl + M** in Q.
 
-For optional local chat and screenshot review, run **Q - Local AI Setup** from Start after
-opening Trading Notes once. The [Q guide](docs/Q.md) covers voice commands, privacy,
+For optional local chat and screenshot review, choose **Set it up** under **Q settings → AI**, or
+run **Q - Local AI Setup** from Start after opening Trading Notes once. If Ollama already runs on
+your PC with a model, Q finds it by itself. The [Q guide](docs/Q.md) covers voice commands, privacy,
 hardware checks, and the separate Ollama and model downloads.
 
 ## The q switch on each note
@@ -77,7 +78,7 @@ same switch: **Keep in q’s logs**.
 Today, a session log you switch off leaves that day's page in **Trades** and the links of that
 day's trades, and any note you switch off leaves **Your notes around this trade** on every trade's
 page, Q's review drafts and Similar setups. Switch it on and it is back at once. What you do yourself works on any note:
-opening it, copying it into Q's **Memory**, linking it to a trade, or **Log as a trade**.
+opening it, linking it to a trade, or **Log as a trade**.
 
 Q also reads the notes that are on to answer two questions on this computer, never through a
 model: whether it has seen a market read like this one before (a quiet *q has seen this before*
@@ -1006,9 +1007,9 @@ recording folder and original linked videos. A journal backup cannot restore tho
 
 - **Export backup** writes one `.tnbackup` file containing every note (including Trash), every
   screenshot at full resolution, your arrangement, pins and settings, your trade journal with
-  both calendars (Eval and Funded) and which one was showing, and what Q remembers with your
-  check-ins and lesson notes. Not in it: replay videos, Q's saved prices and Decisions, and
-  earlier versions of notes. A screenshot whose file is gone or damaged is counted, and the rest
+  both calendars (Eval and Funded) and which one was showing, and what Q remembers: your rules,
+  the whole chat, your Decisions, check-ins and lesson notes. Not in it: replay videos, Q's saved
+  prices, and earlier versions of notes. A screenshot whose file is gone or damaged is counted, and the rest
   is written. Keep a copy somewhere other than this computer.
 - **Import** first shows what the chosen file contains. Then you choose:
   - **Add to my notes** keeps everything you have and adds the backup's notes at the bottom of
