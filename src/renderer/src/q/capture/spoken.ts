@@ -1,3 +1,6 @@
+import { findLesson } from '../learn/catalog'
+import { timelineAsked } from '../notes/ask'
+
 export interface SpokenIntent {
   kind: 'log' | 'ask' | 'followup' | 'confirm' | 'empty'
   body: string
@@ -107,6 +110,14 @@ export function parseSpeech(raw: string, followup: boolean): SpokenIntent {
   if (followup && (evidence || answer.test(body))) return { kind: 'followup', body }
   if (reported.test(body) && /\b(?:a long|a short)[.! ]*$/i.test(body)) return { kind: 'confirm', body }
   return ask
+}
+
+const named = /^(?:(?:hey|okay|ok|hi)\b[\s,.:!]+)?(?:heyq|q|cue|queue)\b/i
+const trading =
+  /\b(?:m?es|m?nq|trad(?:e[sd]?|ing)|long|short|chart|candles?|price|market|levels?|setups?|entry|entries|stops?|stopped|targets?|risk|contracts?|fees?|p&l|payouts?|drawdown|win ?rate|won|winn(?:ers?|ing)|los(?:t|e|ses|ers?|ing)|profit(?:s|able)?|results?|stats|rules?|journal|notes?|news|cpi|fomc|should i (?:take|enter|buy|sell))\b|\bhow (?:was|is|did|am|has|have) (?:i|my|today|yesterday|this|last)\b/i
+/** Of what was heard when Q was opened, what was said to Q: its name, or a question about his trading. */
+export function saidToQ(raw: string): boolean {
+  return named.test(raw.trim()) || timelineAsked(raw) || (question.test(raw) && (trading.test(raw) || !!findLesson(raw)))
 }
 
 // Offer a reversible edit. No correction is applied or saved by the parser.

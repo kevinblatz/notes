@@ -1,5 +1,5 @@
 import { readDecision } from './research/decisions'
-import { parseSpeech } from './capture/spoken'
+import { parseSpeech, saidToQ } from './capture/spoken'
 import { send, issue } from './coach'
 import { patch, q } from './memory'
 import { requestListen, voiceOnOpen } from './activation'
@@ -8,14 +8,16 @@ import { getStatus } from './QProvider'
 let awaitingDetailsUntil = 0
 // Only run against a fresh, local transcription. If the user already has
 // content in the composer we must never attach it to a new voice command.
-export async function handleSpeech(raw: string) {
+// `opened`: heard because Q was opened, not because he pressed the mic. Then talk that was not for
+// Q waits in the box, and noise is no news.
+export async function handleSpeech(raw: string, opened = false) {
   const state = q()
-  if (state.busy) return
   if (!raw.trim()) {
-    patch({ warning: 'I didn’t catch that. Tap the mic to try again.' })
+    if (!opened) patch({ warning: 'I didn’t catch that. Tap the mic to try again.' })
     return
   }
-  if (state.draft.trim() || state.images.length || state.flow || state.lane === 'remember') {
+  // A picture on its way comes into the box too.
+  if (state.busy || state.draft.trim() || state.images.length || state.flow || state.lane === 'remember') {
     patch({ draft: [state.draft, raw].filter(Boolean).join(' '), warning: 'Check the transcript before sending.' })
     return
   }
@@ -36,7 +38,7 @@ export async function handleSpeech(raw: string) {
   if (decision) intent = { kind: 'ask', body: intent.kind === 'ask' ? intent.body : raw }
   const { kind, body } = intent
   if (kind === 'empty') {
-    patch({ warning: 'Nothing recorded. Tap the mic to try again.' })
+    if (!opened) patch({ warning: 'Nothing recorded. Tap the mic to try again.' })
     return
   }
   if (kind === 'log' && !body) {
@@ -74,6 +76,10 @@ export async function handleSpeech(raw: string) {
     return
   }
   patch({ draft: body, lane: kind, warning: '', pendingVoice: kind === 'ask' ? { raw, draft: body, lane: 'ask' } : undefined })
+  if (opened && kind === 'ask' && !decision && !saidToQ(raw)) {
+    patch({ warning: 'Review the transcript, then press Enter.' })
+    return
+  }
   if (
     kind === 'ask' &&
     /^(?:(?:can|could|would) you (?:please )?)?(?:look at|check|scan|read|review|analy[sz]e|capture|mark up) (?:this |my |the )?(?:(?:tradingview|mes|es|mnq|nq) ){0,2}chart\b/i.test(

@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 const { recordUtterance } = await vi.importActual<{
   recordUtterance(
     ready: () => void,
-    level: (value: number) => void
+    level: (value: number) => void,
+    wait?: number
   ): {
     result: Promise<ArrayBuffer | null>
     stop(): void
@@ -11,7 +12,7 @@ const { recordUtterance } = await vi.importActual<{
   }
 }>('../../src/renderer/src/q/localRecorder')
 
-function microphone() {
+function microphone(wait?: number) {
   const closed = vi.fn(async () => {})
   const stop = vi.fn()
   const stream = { getTracks: () => [{ stop }], getAudioTracks: () => [] }
@@ -44,7 +45,7 @@ function microphone() {
   const started = new Promise<void>((resolve) => {
     ready = resolve
   })
-  const audio = recordUtterance(ready, level)
+  const audio = recordUtterance(ready, level, wait)
   function feed(frames: number, quiet = false) {
     const data = Float32Array.from({ length: 1024 }, (_, i) => (quiet ? 0 : Math.sin(i)))
     for (let i = 0; i < frames; i++) input.onaudioprocess?.({ inputBuffer: { getChannelData: () => data } })
@@ -89,6 +90,27 @@ describe('local microphone', () => {
     feed(190, true)
     expect(await audio.result).toBeNull()
     expect(stop).toHaveBeenCalledOnce()
+  })
+  it('lets go after the silence it was given: 12 seconds when he asked for it, 5 when he only opened Q', async () => {
+    for (const [wait, seconds] of [[undefined, 12], [5, 5]] as const) {
+      const { audio, started, feed, stop } = microphone(wait)
+      await started
+      const blocks = Math.ceil((seconds * 16_000) / 1024)
+      feed(blocks - 1, true)
+      expect(stop).not.toHaveBeenCalled()
+      feed(1, true)
+      expect(await audio.result).toBeNull()
+      expect(stop).toHaveBeenCalledOnce()
+    }
+    // A word in time, and it hears him out.
+    const { audio, started, feed, stop } = microphone(5)
+    await started
+    feed(60, true)
+    feed(3)
+    feed(20, true)
+    expect(stop).not.toHaveBeenCalled()
+    feed(9, true)
+    expect(await audio.result).not.toBeNull()
   })
   it('drops captured audio on cancellation and closes late microphone permission grants', async () => {
     const a = microphone()

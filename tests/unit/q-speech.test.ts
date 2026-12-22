@@ -122,11 +122,51 @@ describe('Q voice logging', () => {
     expect(state.warning).not.toBe('')
     expect(state.draft).toBe('')
   })
-  it('leaves an in-flight request untouched', async () => {
-    state.busy = 'Saving'
+  // Q never locks its box any more, so there is no request in flight to leave alone: `busy` is a picture
+  // or a file on its way, and words said meanwhile wait beside it. This test asked for them to be dropped.
+  it('keeps what he says while a picture is on its way to the box, beside it', async () => {
+    state.busy = 'Reading chart'
     await handleSpeech('Q log a trade long MES')
     expect(send).not.toHaveBeenCalled()
-    expect(state).toMatchObject({ busy: 'Saving', draft: '', lane: 'ask' })
+    expect(state).toMatchObject({ busy: 'Reading chart', draft: 'Q log a trade long MES', lane: 'ask' })
+    expect(state.warning).toMatch(/transcript/i)
+  })
+})
+
+describe('What is heard because Q was opened, with no press on the mic', () => {
+  const open = handleSpeech as (raw: string, opened: boolean) => Promise<void>
+  it.each(['I’m in the kitchen', 'What time is dinner', 'yeah bro I went short at the open and got stopped out', 'Can you pass the salt', 'record high today on the S&P', 'I’ll be out in five minutes'])(
+    'lets talk that was not for Q wait in the box: %s',
+    async (raw) => {
+      await open(raw, true)
+      expect(send).not.toHaveBeenCalled()
+      expect(state).toMatchObject({ draft: raw, lane: 'ask', warning: 'Review the transcript, then press Enter.' })
+    }
+  )
+  it.each(['How was today', 'What is my win rate', 'Why did I lose today', 'Hey Q, what’s up', 'Explain order blocks', 'What happened between 9:30 and 10:15', 'Should I take this', 'What does the news say'])(
+    'sends what he asks Q: %s',
+    async (raw) => {
+      await open(raw, true)
+      expect(send).toHaveBeenCalledOnce()
+    }
+  )
+  it.each([
+    ['Log a trade, short MES at 7,104', 'log'],
+    ['I took a short on MES', 'log'],
+    ['I’m in', 'ask'],
+    ['I’m passing', 'ask']
+  ])('sends a trade and a decision he tells: %s', async (raw, lane) => {
+    await open(raw, true)
+    expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ lane, raw }))
+  })
+  it.each(['[BLANK_AUDIO]', 'Thank you for watching.', ' '])('says nothing about noise: %s', async (raw) => {
+    await open(raw, true)
+    expect(send).not.toHaveBeenCalled()
+    expect(state).toMatchObject({ draft: '', warning: '' })
+  })
+  it('sends the same talk when he pressed the mic himself', async () => {
+    await handleSpeech('What time is dinner')
+    expect(send).toHaveBeenCalledOnce()
   })
 })
 

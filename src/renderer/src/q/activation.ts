@@ -15,7 +15,7 @@ let timer: number | undefined
 // the previous tab, a reminder appears, or a review opens from an entry.
 export function requestListen() {
   const now = Date.now()
-  if (!voiceOnOpen() || document.hidden || q().busy || now - lastRequest < 350) return
+  if (!voiceOnOpen() || document.hidden || now - lastRequest < 350) return
   lastRequest = now
   if (timer !== undefined) window.clearTimeout(timer)
   patch({ listenRequested: true })

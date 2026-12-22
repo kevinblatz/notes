@@ -1,5 +1,6 @@
-.qc-local .qc-listening {
+.qc-listening.qc-local {
   color: #006758;
+  white-space: nowrap;
 }
 .qc-local progress {
   appearance: none;
@@ -15,4 +16,14 @@
 .qc-local progress::-webkit-progress-value {
   background: #00856c;
   transition: width 65ms linear;
+}
+/* Beside a chart the level says it all: the word is still read out. */
+@container qroot (width < 500px) {
+  .qc-local > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }

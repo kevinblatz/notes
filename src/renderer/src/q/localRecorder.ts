@@ -26,7 +26,8 @@ function wave(pcm: Int16Array, count: number): ArrayBuffer {
   return bytes
 }
 
-export function recordUtterance(listening: () => void, level: (value: number) => void) {
+/** `wait`: after how many seconds without a word it ends. */
+export function recordUtterance(listening: () => void, level: (value: number) => void, wait = 12) {
   let done = false
   let stream: MediaStream | undefined
   let context: AudioContext | undefined
@@ -90,7 +91,7 @@ export function recordUtterance(listening: () => void, level: (value: number) =>
         lastVoice = count
       }
       const heard = voice >= RATE * 0.12
-      if (count >= LIMIT || (heard ? count - lastVoice >= RATE * 1.8 : count >= RATE * 12)) finish()
+      if (count >= LIMIT || (heard ? count - lastVoice >= RATE * 1.8 : count >= RATE * wait)) finish()
     }
     context.createMediaStreamSource(stream).connect(processor)
     processor.connect(context.destination)
