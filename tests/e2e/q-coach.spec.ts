@@ -194,6 +194,12 @@ test('Q auditions play locally, history opens and Classroom pauses for the learn
   await root.getByRole('searchbox').fill('rejection blocks')
   await page.locator('.ql-row').first().click()
   await expect(page.locator('.ql-summary')).toBeVisible()
+  // One tap: the same in plain words with an example, right there. With no AI on this PC there is nobody to discuss it with.
+  await page.getByRole('button', { name: 'Explain more simply' }).click()
+  await expect(page.locator('.ql-simply')).toContainText('A long wick shows prices the market tried and gave back.')
+  await expect(page.locator('.ql-simply li').nth(1)).toHaveText('The wick above its body, 5010.00 to 5020.00: 10 points. That is the rejection block.')
+  await expect(page.getByRole('button', { name: 'Explain more simply' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Discuss with Q' })).toHaveCount(0)
   await snap(page, 'lesson')
   await expect(page.locator('.ql-source')).toContainText('innercircletrader.net')
   await expect(page.locator('.ql-source button')).toHaveAttribute(

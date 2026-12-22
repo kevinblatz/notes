@@ -1,4 +1,5 @@
 import { fieldwork } from '../../src/renderer/src/q/learn/fieldwork'
+import { simply } from '../../src/renderer/src/q/learn/simply'
 import { sources, path, tv, instruments, replayHelp } from '../../src/renderer/src/q/learn/sources'
 import { describe, expect, it, vi } from 'vitest'
 import { createElement, type FunctionComponent } from 'react'
@@ -6,6 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { findLesson, lessons, searchLessons, tracks } from '../../src/renderer/src/q/learn/catalog'
 import { profile, exercise, tapeKeys, clock } from '../../src/renderer/src/q/learn/cases'
 import { lessons as drawn, practiceWalk, seeded, type Bar } from '../../src/renderer/src/q/learn/practice'
+import { wilson } from '../../src/renderer/src/q/sample'
 import { analyzeCandles } from '../../src/shared/qCandles'
 
 describe('Q classroom', () => {
@@ -35,6 +37,35 @@ describe('Q classroom', () => {
     expect(findLesson('How do I read volume profile?')?.id).toBe('volume')
     expect(findLesson('I need to log a trade')).toBeUndefined()
     expect(searchLessons('time price opportunity', 'ICT')).toHaveLength(0)
+  })
+  it('says every lesson once more in plain words, with a worked example whose sums are right', () => {
+    expect(Object.keys(simply).sort()).toEqual(lessons.map((l) => l.id).sort())
+    let sums = 0
+    const is = (where: string, said: string, sum: number) => {
+      sums++
+      expect(Number(said), where).toBe(sum)
+    }
+    for (const { id, summary } of lessons) {
+      const { plain, example } = simply[id]!
+      // Other words than the lesson's own, short enough for one look.
+      expect(plain, id).not.toBe(summary)
+      expect(plain.length, id).toBeLessThanOrEqual(125)
+      expect(example.length, id).toBeGreaterThan(1)
+      expect(example.length, id).toBeLessThanOrEqual(4)
+      for (const step of example) {
+        expect(step.length, step).toBeLessThanOrEqual(150)
+        // Prices a chart can show; one point is $5 a contract.
+        for (const [price] of step.matchAll(/\b\d{4,5}\.\d\d\b/g)) expect(Number(price) * 4, step).toBe(Math.round(Number(price) * 4))
+        for (const [, from, to, points] of step.matchAll(/([\d.]+) to ([\d.]+): ([\d.]+) points/g)) is(step, points!, Math.abs(Number(to) - Number(from)))
+        for (const [, points, dollars] of step.matchAll(/([\d.]+) points(?: of risk)? \(\$([\d.]+) a contract\)/g)) is(step, dollars!, Number(points) * 5)
+        const plainly = step.replaceAll(/(\d),(\d)/g, '$1$2')
+        for (const [, part, whole, percent] of plainly.matchAll(/(\d+) ÷ (\d+) is (\d+)%/g)) is(step, percent!, (Number(part) / Number(whole)) * 100)
+      }
+    }
+    expect(sums).toBeGreaterThan(30)
+    // The ranges are the ones Q itself gives for a win rate.
+    expect([wilson(7, 10), wilson(70, 100)]).toEqual([[39, 90], [60, 79]])
+    expect(simply.sample!.example.join(' ')).toMatch(/win 7\. .* from 39% to 90%\..* 70 wins in 100 it is from 60% to 79%/)
   })
   it('keeps every practice bar inside its range, on the quarter-point grid, and says the bars are made up', () => {
     for (const key of tapeKeys) {

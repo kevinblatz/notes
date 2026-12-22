@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, CheckCircle2, ChevronRight, Search } from 'lucide-react'
+import { getStatus } from '../QProvider'
 import { findLesson, lessons, searchLessons, tracks, type Lesson, type Track } from './catalog'
 import { fieldwork } from './fieldwork'
+import { simply } from './simply'
 import { instruments, path, replayHelp, sources, tv } from './sources'
 import './classroom.css'
 
@@ -60,6 +62,29 @@ function External({ url, children, primary = false }: { url: string; children: R
   )
 }
 
+/** The lesson in one plain line, with an example he can copy on his chart. Opens where he taps. */
+function Simply({ lesson }: { lesson: Lesson }) {
+  const [open, show] = useState(false)
+  const words = simply[lesson.id]!
+  if (!open)
+    return (
+      <button type="button" className="ql-link" onClick={() => show(true)}>
+        Explain more simply
+      </button>
+    )
+  return (
+    <div className="ql-simply">
+      <strong>{words.plain}</strong>
+      <ol>
+        {words.example.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
+      <small>Made-up MES prices. One point is $5 a contract, one tick (0.25) is $1.25.</small>
+    </div>
+  )
+}
+
 function ExampleLink({ lesson }: { lesson: Lesson }) {
   const example = sources[lesson.id]
   if (!example) return null
@@ -106,6 +131,11 @@ export default function Classroom({ initialTopic = '', tradeContext, onAsk, onBa
   const [query, search] = useState(current ? '' : initialTopic)
   const [track, filter] = useState<Track>()
   const [failed, warn] = useState(false)
+  // Talking a lesson through takes an AI on this PC; what Q knows by itself stands here already.
+  const [talks, setTalks] = useState(false)
+  useEffect(() => {
+    void getStatus(true).then((status) => setTalks(status.provider !== 'off'), () => {})
+  }, [])
   const top = useRef<HTMLElement>(null)
   const resume = lessons.find((l) => l.id === progress.current)
   const done = progress.done
@@ -153,13 +183,11 @@ export default function Classroom({ initialTopic = '', tradeContext, onAsk, onBa
   useEffect(() => {
     top.current?.scrollIntoView({ block: 'start', behavior: 'instant' })
   }, [current, step])
-  function ask(simple = false) {
+  function ask() {
     if (!current) return
     onAsk(
       [
-        simple
-          ? 'Explain ' + current.title + ' in plain words. Give one hint and wait for my answer.'
-          : 'Help me check my reading of ' + current.title + '. Ask for missing evidence before drawing a conclusion.',
+        'Help me check my reading of ' + current.title + '. Ask for missing evidence before drawing a conclusion.',
         item?.question,
         notes ? 'My observation · ' + notes : '',
         tradeContext ? 'My trade · ' + tradeContext : ''
@@ -258,6 +286,7 @@ export default function Classroom({ initialTopic = '', tradeContext, onAsk, onBa
           </div>
           <h2>{item?.title ?? current.title}</h2>
           <p className="ql-summary">{current.summary}</p>
+          <Simply key={current.id} lesson={current} />
           {item && (
             <>
               <TradingView symbol={progress.symbol} choose={(symbol) => write({ symbol })} minutes={item.minutes} />
@@ -312,16 +341,13 @@ export default function Classroom({ initialTopic = '', tradeContext, onAsk, onBa
               </div>
             </>
           )}
-          <div className="ql-actions">
-            <button className="ql-link" onClick={() => ask(true)}>
-              Explain more simply
-            </button>
-            <button className="ql-link" onClick={() => ask()}>
+          {talks && (
+            <button className="ql-link" onClick={ask}>
               {tradeContext ? 'Apply to my trade' : 'Discuss with Q'} <ArrowRight size={14} />
             </button>
-          </div>
+          )}
           <p className="ql-notice">
-            Q can’t see browser tabs. Attach a screenshot or chart data for a review. Third-party examples illustrate one
+            {talks && 'Q can’t see browser tabs. Attach a screenshot or chart data for a review. '}Third-party examples illustrate one
             interpretation. Check the source, timeframe and data before relying on a level.
           </p>
         </>

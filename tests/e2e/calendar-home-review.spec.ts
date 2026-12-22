@@ -159,6 +159,11 @@ test('Add context with Q on a said-only trade: his notes go onto it quoted, the 
     await trade.getByRole('button', { name: 'Add context with Q', exact: true }).click()
     await input.fill('It was a liquidity sweep of the London low.')
     await input.press('Enter')
+    // (Learn offers that when an AI on this PC can answer: the page is told there is one.)
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('q:find')
+      ipcMain.handle('q:find', () => ({ ok: true, value: { provider: 'ollama', model: 'made-up:1b', hasKey: false, canTranscribe: false, cloud: false, storedKey: false } }))
+    })
     await page.locator('.q-line').last().getByRole('button', { name: 'Sweeps and liquidity pools' }).click()
     await page.getByRole('button', { name: 'Apply to my trade' }).click()
     await expect(input).toHaveValue(/My trade · Long MES at 9:42 after the London sweep\.\nIt was a liquidity sweep of the London low\.$/)
