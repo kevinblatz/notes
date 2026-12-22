@@ -13,6 +13,7 @@ import { clockTime, localDateKey, snapshotCaption } from '@shared/sessionLog'
 import type { HotkeyEvent, Preferences, SnapshotEvent } from '@shared/types'
 import { encodeSnapshot, type CaptureResult, type CropReport } from './snapshot'
 import type { Library } from './store/library'
+import { plainError } from './store/plainError'
 import type { WindowManager } from './windowManager'
 
 /** How the keyboard goes back when typing ends. */
@@ -225,7 +226,7 @@ export class HotkeyController {
       onSnapshotState(`Last chart snapshot ${clockTime(at)}`)
       this.tellSnapshot({ ok: true, at, attachment, width: encoded.width, height: encoded.height, caption: snapshotCaption(at, result.title), windowShown })
     } catch (error) {
-      failed(`The snapshot could not be stored: ${error instanceof Error ? error.message : String(error)}`)
+      failed(`The snapshot could not be stored: ${plainError(error)}`)
     }
   }
 }

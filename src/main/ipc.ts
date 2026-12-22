@@ -44,6 +44,7 @@ import { MAX_IMAGE_BYTES, MAX_PREVIEW_BYTES } from './store/attachments'
 import { BACKUP_EXTENSION, BackupReader, exportBackup, importBackup, summarize, timestampForFile } from './store/backup'
 import { isHeldElsewhere, SCHEMA_VERSION } from './store/db'
 import { DRAFT_KEY, MAX_DRAFT, type Library } from './store/library'
+import { plainError, said } from './store/plainError'
 import { MAX_TEXT_FILE_BYTES, safeFileName, writeTextFile } from './store/textFile'
 import type { WindowManager } from './windowManager'
 
@@ -202,7 +203,7 @@ export function registerIpc(context: IpcContext): void {
         try {
           return await fn(payload, event)
         } catch (error) {
-          if (tries === HELD_TRIES || !isHeldElsewhere(error)) throw error
+          if (tries === HELD_TRIES || !isHeldElsewhere(error)) throw said(error, channel === IPC.saveNote)
           await new Promise((resolve) => setTimeout(resolve, HELD_PAUSE_MS))
         }
       }
@@ -389,7 +390,7 @@ export function registerIpc(context: IpcContext): void {
         missingFiles: summary.missingFiles
       }
     } catch (error) {
-      return { ok: false, error: `The backup could not be written: ${messageOf(error)}` }
+      return { ok: false, error: `The backup could not be written: ${plainError(error)}` }
     }
   })
 
@@ -414,7 +415,7 @@ export function registerIpc(context: IpcContext): void {
         reader.close()
       }
     } catch (error) {
-      return { error: messageOf(error) }
+      return { error: plainError(error) }
     }
   })
 
@@ -432,7 +433,7 @@ export function registerIpc(context: IpcContext): void {
       // Opened again here, which also re-validates the file in case it changed since the preview.
       reader = await BackupReader.open(filePath)
     } catch (error) {
-      return failed(`Nothing was changed. ${messageOf(error)}`)
+      return failed(`Nothing was changed. ${plainError(error)}`)
     }
     let result: Awaited<ReturnType<typeof importBackup>>
     try {
@@ -442,7 +443,7 @@ export function registerIpc(context: IpcContext): void {
       importing = work.catch(() => undefined)
       result = await work
     } catch (error) {
-      return failed(`Nothing was changed. ${messageOf(error)}`)
+      return failed(`Nothing was changed. ${plainError(error)}`)
     } finally {
       importing = null
       library.db.waitLonger(false)
@@ -537,7 +538,7 @@ export function registerIpc(context: IpcContext): void {
     try {
       writeTextFile(chosen.filePath, text)
     } catch (error) {
-      throw new Error(`The file could not be written: ${messageOf(error)}`)
+      throw new Error(`The file could not be written: ${plainError(error)}`)
     }
     revealable.add(chosen.filePath)
     return { path: chosen.filePath }
@@ -617,8 +618,4 @@ export function registerIpc(context: IpcContext): void {
     const parsed = zOpacityPreview.safeParse(value)
     if (parsed.success) windows.previewOpacity(parsed.data)
   })
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
