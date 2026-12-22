@@ -105,9 +105,9 @@ const WRITE_UP =
 // ---------------------------------------------------------------- reading the window and the store
 
 /** The stored entries and a context like the window's, for the pure modules. */
-async function stored(app: ElectronApplication, today = FRIDAY, scope?: Scope): Promise<{ entries: Entry[]; config: JournalConfig; ctx: QueryContext }> {
+async function stored(app: ElectronApplication, today = FRIDAY): Promise<{ entries: Entry[]; config: JournalConfig; ctx: QueryContext }> {
   const [entries, config] = await Promise.all([storedLog(app), storedConfig(app)])
-  return { entries, config, ctx: queryContext(config, entries, today, scope ?? config.ui.lens.scope) }
+  return { entries, config, ctx: queryContext(config, entries, today, config.ui.lens.scope) }
 }
 
 /** A day's stored entries in the order the journal shows them. */
@@ -244,8 +244,10 @@ test('the November grid under two lenses: every cell, week and the month’s lin
   const { app, page } = await withSample([sunday, starred])
   await expect(page.getByTestId('calendar-month')).toHaveText('November 2026')
 
-  const check = async (unit: 'money' | 'r', scope?: Scope): Promise<void> => {
-    const { entries, ctx, config } = await stored(app, FRIDAY, scope)
+  const check = async (unit: 'money' | 'r', scope: Scope = { type: 'all' }): Promise<void> => {
+    // What he picks shows at once and is stored a moment later. The grid is held against what is stored.
+    await expect.poll(async () => (await storedConfig(app)).ui.lens).toMatchObject({ unit, scope })
+    const { entries, ctx, config } = await stored(app)
     const inScope = filterEntries(entries, { ...config.ui.lens, scope: ctx.scope, period: { type: 'all' } }, ctx)
     const byCell = entriesByCell(inScope)
     const month = monthOf('2026-11', byCell, ctx)
@@ -322,7 +324,7 @@ test('the November grid under two lenses: every cell, week and the month’s lin
   await page.getByTestId('lens-accounts').click()
   await page.getByRole('menuitemcheckbox', { name: 'All accounts' }).click()
   await page.getByRole('radiogroup', { name: 'Results in dollars or R' }).getByRole('radio', { name: 'R' }).click()
-  await check('r', { type: 'all' })
+  await check('r')
   expect(await page.getByTestId('calendar').textContent()).not.toContain('$')
 })
 
