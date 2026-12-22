@@ -18,6 +18,7 @@
 import '../../styles/trades-box.css'
 import { ChevronRight, Plus } from 'lucide-react'
 import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react'
+import { bookOf } from '@shared/trades/book'
 import { labelOf } from '@shared/trades/query'
 import { setByHand, takeBack } from '@shared/trades/reader/apply'
 import type { EntryData, EntryRule, RuleAnswer, ScalarField } from '@shared/trades/types'
@@ -64,7 +65,8 @@ export function FactSheet({ entryId, mode }: FactSheetProps) {
   const config = useConfig()
   const unit = useUnit()
   const today = useToday()
-  const ctx = useQueryContext()
+  // The tells are its own calendar's: side by side can show a trade of each (Eval | Funded).
+  const ctx = useQueryContext(entry && !entry.data.draft ? bookOf(entry.data) : undefined)
   const sheet = useRef<HTMLDivElement>(null)
   const [editor, setEditor] = useState<OpenEditor | null>(null)
   const [adding, setAdding] = useState<{ anchor: HTMLElement; row: RowId | null } | null>(null)

@@ -13,7 +13,8 @@
  *
  * Eval | Funded (DAY.md 5.1, 5.10): the file is matched against both calendars, so a trade already
  * on file is found wherever it is and keeps its calendar; only the new trades go to the calendar
- * showing when he clicks Import, and the foot says which.
+ * showing when he clicks Import, and the foot says which. One file with every account in it: the
+ * boxes on the accounts' totals say whose trades this import takes.
  */
 import { FileUp } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
@@ -34,6 +35,7 @@ import { endImportToast, holdImportToast } from './afterImport'
 import { keysOf } from './downloads'
 import { applyImport, idBook, NEW_ACCOUNT, readFiles, reviewOf, startingChoices, stepsOf, withDismissed, type Choices, type FileProblem, type NewAccount, type Review, type ReviewLine } from './flow'
 import { giveFiles, isOversize } from './given'
+import { otherBook } from '@shared/trades/book'
 import { platformName } from '@shared/trades/import'
 
 /** The words for a count of accounts in a sentence: "Both", "All 4". */
@@ -116,7 +118,7 @@ function Hero({ review, showMoney, allHere }: { review: Review; showMoney: boole
         )}
       </p>
       {review.tally.trades === 0 ? (
-        <p className="import-figure is-words">No finished trades in this file</p>
+        <p className="import-figure is-words">{review.skipped > 0 ? 'No account ticked' : 'No finished trades in this file'}</p>
       ) : showMoney && review.sum !== null ? (
         <p className="import-figure">
           <Money cents={review.sum} size="xl" beforeFees={review.fees === 'before'} testId="import-sum" />
@@ -298,13 +300,13 @@ function AlsoOnBoxes({ review, change }: { review: Review; change: (patch: Parti
   )
 }
 
-function Line({ line, showMoney, allNew, onToggle }: { line: ReviewLine; showMoney: boolean; allNew: boolean; onToggle: (included: boolean) => void }) {
+function Line({ line, elsewhere, showMoney, allNew, onToggle }: { line: ReviewLine; elsewhere: boolean; showMoney: boolean; allNew: boolean; onToggle: (included: boolean) => void }) {
   const what = `${clock(line.minutes)} ${line.market} ${line.direction}`
   const here = line.action === 'same'
   // "New" and "Already here" fit beside the money; a sentence gets its own line.
   const short = line.action === 'new' || here
   return (
-    <li className={`import-line${line.included ? '' : ' is-out'}${short ? '' : ' has-sentence'}`} data-testid="import-line" data-action={line.action} data-key={line.key}>
+    <li className={`import-line${line.included ? '' : ' is-out'}${short ? '' : ' has-sentence'}${elsewhere ? ' is-elsewhere' : ''}`} data-testid="import-line" data-action={line.action} data-key={line.key}>
       {here ? (
         <span className="import-check-gap" aria-hidden="true" />
       ) : (
@@ -338,10 +340,12 @@ function Line({ line, showMoney, allNew, onToggle }: { line: ReviewLine; showMon
 
 function Lines({ review, showMoney, choices, change }: { review: Review; showMoney: boolean; choices: Choices; change: (patch: Partial<Choices>) => void }) {
   if (review.tally.trades === 0) return null
-  const toggle = (key: string, included: boolean): void => {
+  const toggle = (line: ReviewLine, included: boolean): void => {
     const leftOut = new Set(choices.leftOut)
-    if (included) leftOut.delete(key)
-    else leftOut.add(key)
+    for (const key of line.keys) {
+      if (included) leftOut.delete(key)
+      else leftOut.add(key)
+    }
     change({ leftOut })
   }
   const allNew = review.days.every((day) => day.lines.every((line) => line.action === 'new'))
@@ -361,7 +365,7 @@ function Lines({ review, showMoney, choices, change }: { review: Review; showMon
           ) : null}
           <ul className="import-line-list">
             {day.lines.map((line) => (
-              <Line key={line.key} line={line} showMoney={showMoney} allNew={allNew} onToggle={(included) => toggle(line.key, included)} />
+              <Line key={line.key} line={line} elsewhere={line.book !== review.book} showMoney={showMoney} allNew={allNew} onToggle={(included) => toggle(line, included)} />
             ))}
           </ul>
         </div>
@@ -370,32 +374,48 @@ function Lines({ review, showMoney, choices, change }: { review: Review; showMon
   )
 }
 
-/** Each account's total as the file has it, and the sum. One account: the figure on top already says it. */
-function Totals({ review, showMoney }: { review: Review; showMoney: boolean }) {
-  // With results in R no dollar figure is drawn anywhere in the tab, and these rows are nothing else.
-  if (review.totals.length < 2 || !showMoney) return null
+/**
+ * Each account's total as the file has it, and the sum. One account: the figure on top already says
+ * it. A box on each says whose trades this import takes: a copier's file has every account in it,
+ * and the funded ones go to the other calendar (the same file again, with that one showing).
+ */
+function Totals({ review, showMoney, allHere, choices, change }: { review: Review; showMoney: boolean; allHere: boolean; choices: Choices; change: (patch: Partial<Choices>) => void }) {
+  if (review.totals.length < 2) return null
+  // Every trade here already: nothing to choose, unless he left an account out.
+  const boxes = !allHere || review.skipped > 0
+  // With results in R no dollar figure is drawn anywhere in the tab: the rows are then only whose trades are taken.
+  if (!showMoney && !boxes) return null
+  const toggle = (platform: string, ticked: boolean): void => {
+    const skipped = new Set(choices.skipped)
+    if (ticked) skipped.delete(platformName(platform))
+    else skipped.add(platformName(platform))
+    change({ skipped })
+  }
+  const all = review.totals.length
   return (
     <section className="import-section" aria-labelledby="import-totals-title" data-testid="import-totals">
       <h2 id="import-totals-title">Each account, as the file has it</h2>
-      <ul className="import-totals">
+      <ul className={`import-totals${boxes ? ' has-boxes' : ''}`}>
         {review.totals.map((total) => (
-          <li key={total.platform} className="import-total" data-testid="import-total">
+          <li key={total.platform} className={`import-total${total.ticked ? '' : ' is-out'}`} data-testid="import-total">
+            {boxes ? <input type="checkbox" className="import-check" checked={total.ticked} aria-label={`Import ${total.name}’s trades`} data-testid="import-total-box" onChange={(event) => toggle(total.platform, event.currentTarget.checked)} /> : null}
             <span className="import-total-name">{total.name}</span>
             <span className="import-total-platform">{total.name === total.platform ? '' : total.platform}</span>
             <span className="import-total-count">{count(total.trades, 'trade', 'trades')}</span>
-            <span className="import-total-money">
-              <Money cents={total.cents} size="sm" />
-            </span>
+            <span className="import-total-money">{showMoney ? <Money cents={total.cents} size="sm" /> : null}</span>
           </li>
         ))}
-        <li className="import-total is-sum" data-testid="import-total-sum">
-          <span className="import-total-name">All {review.totals.length} accounts</span>
-          <span className="import-total-platform" />
-          <span className="import-total-count" />
-          <span className="import-total-money">
-            <Money cents={review.sum} size="md" />
-          </span>
-        </li>
+        {showMoney ? (
+          <li className="import-total is-sum" data-testid="import-total-sum">
+            {boxes ? <span className="import-check-gap" aria-hidden="true" /> : null}
+            <span className="import-total-name">{review.skipped === 0 ? `All ${all} accounts` : `${all - review.skipped} of ${all} accounts`}</span>
+            <span className="import-total-platform" />
+            <span className="import-total-count" />
+            <span className="import-total-money">
+              <Money cents={review.sum} size="md" />
+            </span>
+          </li>
+        ) : null}
       </ul>
     </section>
   )
@@ -422,7 +442,7 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
   const today = useToday()
   const showMoney = useUnit() === 'money'
   const zone = config.profile.timeZone
-  const [choices, setChoices] = useState<Choices>(startingChoices)
+  const [choices, setChoices] = useState<Choices>(() => startingChoices(showing))
   const [busy, setBusy] = useState(false)
   const [trouble, setTrouble] = useState<string | null>(null)
   const book = useRef(idBook(newId)).current
@@ -434,7 +454,11 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
     [read, entries, config, choices, today, showing]
   )
   const anyNew = review !== null && review.days.some((day) => day.lines.some((line) => line.action === 'new'))
-  const allHere = review !== null && review.tally.trades > 0 && review.days.every((day) => day.lines.every((line) => line.action === 'same'))
+  const lines = review?.tally.trades ?? 0
+  const allHere = review !== null && lines > 0 && review.days.every((day) => day.lines.every((line) => line.action === 'same'))
+
+  // Nothing to import and nothing to choose: the sheet only closes. (No account ticked is a choice he can take back.)
+  const nothing = review !== null && (allHere || (lines === 0 && review.skipped === 0))
 
   // The toast of the import before this one sits at the bottom of the window, where this sheet's
   // button is: a new review takes it away (Ctrl+Z still takes that import back).
@@ -457,9 +481,12 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
     document.querySelector<HTMLElement>('[data-testid="import-sheet"] [data-autofocus]')?.focus({ preventScroll: true })
   }, [stage])
 
+  // An account left out: the file is not done with, and stays offered (for the other calendar).
+  const finished = review === null || review.skipped > 0 ? [] : keysOf(files)
+
   /** Closing with nothing left to import: the Downloads files it came from are done with. */
   const done = (): void => {
-    const keys = keysOf(files)
+    const keys = finished
     if (allHere && keys.length > 0) void saveConfig((now) => withDismissed(now, keys))
     closeImport()
   }
@@ -469,7 +496,7 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
     if (review.count === 0) return
     setBusy(true)
     setTrouble(null)
-    const outcome = await applyImport(stepsOf(review, keysOf(files), today), {
+    const outcome = await applyImport(stepsOf(review, finished, today), {
       saveConfig,
       applyBatch,
       undoBatchStep,
@@ -479,9 +506,10 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
         announce(message)
       },
       // The sheet goes first, so the keyboard lands on the day's page.
-      openDay: (day) => {
+      // It opens in the calendar the trades are in (flow.ts `ImportSteps.book`).
+      openDay: (day, book) => {
         closeImport()
-        openDay(day)
+        openDay(day, { book })
       }
     })
     if (outcome === 'done') return
@@ -514,7 +542,7 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
               {/* Every trade here already: nothing to copy to, and "Only this account" would be wrong beside them. */}
               {allHere ? null : <AlsoOnBoxes review={review} change={change} />}
               <Lines review={review} showMoney={showMoney} choices={choices} change={change} />
-              <Totals review={review} showMoney={showMoney} />
+              <Totals review={review} showMoney={showMoney} allHere={allHere} choices={choices} change={change} />
             </>
           ) : (
             <AskForFile problems={read.problems} />
@@ -531,10 +559,15 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
               New trades go to your <BookTag book={showing} testId="import-book-tag" /> calendar.
             </p>
           ) : null}
+          {review !== null && review.elsewhere > 0 ? (
+            <p className="import-book" data-testid="import-elsewhere">
+              {review.elsewhere === lines ? (lines === 1 ? 'It is' : allOf(lines)) : `${review.elsewhere} of these ${review.elsewhere === 1 ? 'is' : 'are'}`} in your <BookTag book={otherBook(showing)} testId="import-elsewhere-tag" /> calendar.
+            </p>
+          ) : null}
           <div className="import-actions">
             {review === null ? (
               <ChooseFiles label="Choose a file…" className="primary-button" autoFocus testId="import-choose" />
-            ) : allHere || review.tally.trades === 0 ? (
+            ) : nothing ? (
               // Nothing to import: the default action closes the sheet.
               <button type="button" className="primary-button" data-autofocus data-testid="import-done" onClick={done}>
                 Done
@@ -545,7 +578,7 @@ export function ImportSheet({ files }: { files: readonly ImportFile[] }) {
                 {busy || review.count === 0 ? null : <kbd>Enter</kbd>}
               </button>
             )}
-            {review !== null && (allHere || review.tally.trades === 0) ? null : (
+            {nothing ? null : (
               // With nothing to import, Done is the only way out worth a button (Esc and the cross still close).
               <button type="button" className="ghost-button" onClick={closeImport} data-testid="import-cancel">
                 Cancel

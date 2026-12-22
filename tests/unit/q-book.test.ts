@@ -215,6 +215,26 @@ describe('a reminder about today opens the calendar his trades are in', () => {
     expect(lastBookOf([], TODAY, CT, ct('10:30'))).toBeUndefined()
   })
 
+  it('a setup he passed on, or words with no trade in them, is no trade of a calendar: the review opens the one he traded in', async () => {
+    const funded = [chased('f1', '9:35', 'funded'), chased('f2', '10:05', 'funded'), chased('f3', '10:20', 'funded')]
+    /** One no file brought. */
+    const typed = (id: string, patch: Partial<EntryData>): Entry => ({ ...at(id, '9:00'), data: { ...at(id, '9:00', patch).data, imported: null } })
+    show(at('e-missed', '9:00', { missed: true }), ...funded)
+    expect(await openReviewedDay(ct('15:30'))).toBe(true)
+    expect(opened()).toEqual(['funded', today])
+    show(typed('e-words', { entryMin: null, instrument: null, direction: null, legs: [], r: null, rawText: 'felt tired today' }), ...funded)
+    expect(await openReviewedDay(ct('15:30'))).toBe(true)
+    expect(opened()).toEqual(['funded', today])
+    // One he typed and no file has yet is a trade of his: it is what the review is for.
+    show(typed('e-said', { rawText: 'long MES 6915 out 6920' }), ...funded)
+    expect(await openReviewedDay(ct('15:30'))).toBe(true)
+    expect(opened()).toEqual(['eval', today])
+    // With no trade in either, where the day's words are.
+    show(at('f-missed', '9:00', { missed: true, book: 'funded' }))
+    expect(await openReviewedDay(ct('15:30'))).toBe(true)
+    expect(opened()).toEqual(['funded', today])
+  })
+
   it('says where the two trades are: today’s page, or one in each calendar', () => {
     const reminder = (...entries: Entry[]): string | null => reportEvidence(indexJournal(entries, config, TODAY, ct('10:30'), CT), '').reminder
     expect(reminder(chased('f1', '9:35', 'funded'), chased('f2', '10:05', 'funded'))).toBe('You tagged Chased on your last two trades today. They are on today’s page in Trades.')

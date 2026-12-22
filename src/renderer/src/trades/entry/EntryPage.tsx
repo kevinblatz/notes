@@ -98,6 +98,7 @@ export function EntryPage({ entryId }: EntryPageProps) {
   // Its day's trades in its own calendar: "Trade 3 of 11" and ‹ › walk them.
   const dayTrades = useDayTrades(entry?.data.day ?? '', entry ? bookOf(entry.data) : undefined)
   const pages = useTrades((s) => s.pages)
+  const way = useTrades((s) => s.cameFrom[s.cameFrom.length - 1])
   const view = useTrades((s) => s.config.ui.view)
   const root = useRef<HTMLDivElement>(null)
   const gone = entry === null
@@ -136,7 +137,7 @@ export function EntryPage({ entryId }: EntryPageProps) {
       className="entry-page"
       bar={
         <TradeBar
-          backLabel={backLabel(pages, view, today)}
+          backLabel={backLabel(pages, view, today, way)}
           noun="Trade"
           position={position && place ? { ...place, label: place.label ?? undefined, onPrevious: previous ? () => step(previous, 'trade-previous') : null, onNext: next ? () => step(next, 'trade-next') : null } : null}
           end={entry ? <EntryBarEnd entry={entry} /> : null}

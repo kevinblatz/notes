@@ -28,7 +28,8 @@
  *   addDayShots(day, metas, role)    pictures onto a day: 'morning' (before the open) or 'chart' (the day's chart).
  *   addDayPictures(day, files, role) the same from files (pasted, dropped, chosen).
  *   flipBook(to?) / toggleBook()     Eval | Funded: the calendar the whole tab shows (DAY.md 5.1). Remembered.
- *   moveEntry(id)                    a trade or run into the other calendar, one undo step.
+ *   moveEntry(id)                    a trade or run into the other calendar, one undo step. `undoMove(id, label)` takes
+ *                                    back the move alone: what he wrote on it since stays.
  *   toggleStar(id) / setLabel(id, text)   a trade's star and its name, one undo step each.
  *   switchClock(zone)                the journal's clock becomes `zone`: windows moved, imported times read again,
  *                                    one Undo. dismissClockQuestion() answers "keep it" (select.ts clockQuestion).
@@ -50,7 +51,7 @@
  *   inlineBoxDone()                  gives the keyboard back to the chart when a box inside the window was
  *                                    reached by the global hotkey.
  */
-import { BOOK_NAME, bookOf, daySlot, otherBook, slotOfRecord, withBook } from '@shared/trades/book'
+import { BOOK_NAME, BOOKS, bookOf, daySlot, otherBook, slotOfRecord, withBook } from '@shared/trades/book'
 import { entriesToCsv } from '@shared/trades/csv'
 import { isLive } from '@shared/trades/query'
 import { newEntryData } from '@shared/trades/reader/apply'
@@ -85,7 +86,7 @@ import { appNow, getState, setState } from '../state/store'
 import { arrivalRole } from './entry/model'
 import { zoneName } from './format'
 import { dayTradesOf, lastEntryWithLegs, showingBook } from './select'
-import { clearTrades, entryById, getTrades, MAX_JOURNAL_UNDO, mergeDayData, setTrades, splitDayRecords, topPage, type ImportFile, type JournalUndo, type SetupList, type SetupSection, type TradesPage, type TradesState } from './store'
+import { clearTrades, entryById, getTrades, MAX_JOURNAL_UNDO, mergeDayData, setTrades, splitDayRecords, topPage, type ImportFile, type JournalUndo, type SetupList, type SetupSection, type TradesPage, type TradesState, type WayBack } from './store'
 
 /** Counts resets: an answer that arrives for the journal as it was before an import is dropped. */
 let epoch = 0
@@ -598,6 +599,23 @@ function pushUndo(step: JournalUndo): void {
   setTrades((s) => ({ undo: [...s.undo.slice(-(MAX_JOURNAL_UNDO - 1)), step] }))
 }
 
+/** Close every open page `drop` names, and forget a way back (store.ts `WayBack`) whose page went with them. */
+function dropPages(drop: (page: TradesPage) => boolean): void {
+  setTrades((s) => {
+    const pages = s.pages.filter((page) => !drop(page))
+    return pages.length === s.pages.length ? s : { pages, cameFrom: s.cameFrom.filter((way) => way.depth <= pages.length) }
+  })
+}
+
+/** An entry's own page, and a side by side it is pinned on, close. */
+const closePagesOf = (id: string): void => dropPages((page) => (page.kind === 'entry' && page.entryId === id) || (page.kind === 'compare' && page.pinnedId === id))
+
+/** An entry's page is only ever open over the calendar it is in (`openEntry`): after its calendar changed, one that is in the other now closes. */
+function closeIfElsewhere(id: string): void {
+  const entry = getTrades().entries[id]
+  if (entry && bookOf(entry.data) !== showingBook()) closePagesOf(id)
+}
+
 /** Move an entry to Trash (with an Undo toast). It leaves every view and any page showing it closes. */
 export async function trashEntry(id: string): Promise<boolean> {
   const found = entryById(id)
@@ -611,7 +629,7 @@ export async function trashEntry(id: string): Promise<boolean> {
     const result = await api.trashEntry(id)
     removeEntry(id)
     lanes.delete(id)
-    setTrades((s) => ({ pages: s.pages.filter((page) => !(page.kind === 'entry' && page.entryId === id) && !(page.kind === 'compare' && page.pinnedId === id)) }))
+    closePagesOf(id)
     setState({ trashCount: result.trashCount })
     pushUndo({ kind: 'trash', id, label: 'Move to Trash' })
     const what = wasDay ? 'The day’s notes' : 'Entry'
@@ -651,23 +669,53 @@ export function entriesPurged(ids: string[] | 'all'): void {
   }))
 }
 
-/** Ctrl+Z in Trades: take back the last journal action. */
-export async function undoJournal(): Promise<void> {
+/** The calendars of these entries and day pages, Eval first; the box's draft is in none. */
+function booksOf(ids: readonly string[]): Book[] {
+  const found = new Set<Book>()
+  for (const id of ids) {
+    const entry = entryById(id)
+    if (entry && !entry.data.draft) found.add(bookOf(entry.data))
+  }
+  return BOOKS.filter((book) => found.has(book))
+}
+
+/** What was taken back is in the calendar he is not looking at, all of it or a part: a toast says so. In the one showing, he sees it. */
+function sayWhereUndone(label: string, books: readonly Book[]): void {
+  if (books.every((book) => book === showingBook())) return
+  toast(`${label} undone, in ${books.map((book) => BOOK_NAME[book]).join(' and ')}`)
+}
+
+/**
+ * Ctrl+Z in Trades: take back the last journal action. There is one stack over both calendars, so
+ * a step in the one not showing says where it was (`quiet`: a caller that says it itself).
+ */
+export async function undoJournal(options: { quiet?: boolean } = {}): Promise<void> {
   const { undo } = getTrades()
   const step = undo[undo.length - 1]
   if (!step) return
   setTrades({ undo: undo.slice(0, -1) })
+  const say = (books: readonly Book[]): void => {
+    if (options.quiet !== true) sayWhereUndone(step.label, books)
+  }
   if (step.kind === 'trash') {
-    await restoreEntry(step.id)
+    if (await restoreEntry(step.id)) say(booksOf([step.id]))
     return
   }
   if (step.kind === 'batch') {
+    // Before it is taken back: what it made is gone after.
+    const books = booksOf([...step.made, ...step.changed.map((change) => change.id)])
     await undoBatch(step)
+    // The journal's clock is both calendars': there is no "where" to say.
+    if (!step.clock) say(books)
     return
   }
   if (!entryById(step.id)) return
   // The whole earlier record, its calendar included (a move is taken back by this too).
-  if (await updateEntry(step.id, () => step.before, { rebook: true })) announce(`${step.label} undone.`)
+  const written = updateEntry(step.id, () => step.before, { rebook: true })
+  closeIfElsewhere(step.id)
+  if (!(await written)) return
+  announce(`${step.label} undone.`)
+  say(booksOf([step.id]))
 }
 
 /**
@@ -707,7 +755,7 @@ export async function applyBatch(
       const result = await api.trashEntry(id)
       removeEntry(id)
       lanes.delete(id)
-      setTrades((s) => ({ pages: s.pages.filter((page) => !(page.kind === 'entry' && page.entryId === id) && !(page.kind === 'compare' && page.pinnedId === id)) }))
+      closePagesOf(id)
       setState({ trashCount: result.trashCount })
       trashed.push(id)
     } catch (error) {
@@ -832,7 +880,7 @@ async function undoBatch(step: Extract<JournalUndo, { kind: 'batch' }>): Promise
     }
   }
   const gone = new Set(step.made)
-  setTrades((s) => ({ pages: s.pages.filter((page) => !(page.kind === 'entry' && gone.has(page.entryId)) && !(page.kind === 'compare' && gone.has(page.pinnedId)) && page.kind !== 'walk') }))
+  dropPages((page) => (page.kind === 'entry' && gone.has(page.entryId)) || (page.kind === 'compare' && gone.has(page.pinnedId)) || page.kind === 'walk')
   if (trashCount !== null) setState({ trashCount })
   // What the step had moved to the Trash returns, after what it made has gone.
   await untrash(step.trashed ?? [])
@@ -873,8 +921,10 @@ export async function undoEntryStep(id: string, label: string): Promise<boolean>
   if (!step || step.kind !== 'data') return false
   setTrades({ undo: undo.filter((other, index) => index < at || !(other.kind === 'data' && other.id === id)) })
   if (!entryById(id)) return false
-  // The whole earlier record, its calendar included (the move toast's Undo comes here).
-  const ok = await updateEntry(id, () => step.before, { rebook: true })
+  // The whole earlier record, its calendar included.
+  const written = updateEntry(id, () => step.before, { rebook: true })
+  closeIfElsewhere(id)
+  const ok = await written
   if (ok) announce(`${step.label} undone.`)
   return ok
 }
@@ -1021,10 +1071,22 @@ export function flipBook(to?: Book, how: 'switch' | 'open' = 'switch'): void {
   const from = showingBook(state)
   const next = to ?? otherBook(from)
   if (next === from) return
-  setTrades((s) => ({ config: { ...s.config, ui: withBook(s.config.ui, next) }, pages: s.pages.filter((page) => page.kind === 'day') }))
+  // Flipped by hand: the calendar he chose is where he is, and Back leads nowhere else.
+  setTrades((s) => ({ config: { ...s.config, ui: withBook(s.config.ui, next) }, pages: s.pages.filter((page) => page.kind === 'day'), ...(how === 'switch' && s.cameFrom.length > 0 ? { cameFrom: [] } : {}) }))
   scheduleUiWrite()
   if (how === 'switch') fadeBook()
   announce(`${BOOK_NAME[next]} calendar.`)
+}
+
+/**
+ * Flip to open a page of the other calendar. With pages open, the way back to them is kept
+ * (store.ts `WayBack`): Back from that page is where he was, not the same date in this calendar.
+ */
+function flipToOpen(to: Book): void {
+  const { pages } = getTrades()
+  const book = showingBook()
+  flipBook(to, 'open')
+  if (pages.length > 0) setTrades((s) => ({ cameFrom: [...s.cameFrom, { book, pages, depth: s.pages.length + 1 }] }))
 }
 
 /** Ctrl+Shift+E and the switch: the other calendar. */
@@ -1042,11 +1104,35 @@ export async function moveEntry(id: string): Promise<boolean> {
   const to = otherBook(bookOf(entry.data))
   const label = `Move to ${BOOK_NAME[to]}`
   const written = updateEntry(id, (data) => withBook(data, to), { undoLabel: label, rebook: true })
-  if (to !== showingBook()) setTrades((s) => ({ pages: s.pages.filter((page) => !(page.kind === 'entry' && page.entryId === id) && !(page.kind === 'compare' && page.pinnedId === id)) }))
+  closeIfElsewhere(id)
   // Rolled back with updateEntry's own toast.
   if (!(await written)) return false
   announce(`Moved to ${BOOK_NAME[to]}.`)
-  toast(`Moved to ${BOOK_NAME[to]}`, { action: { label: 'Undo', run: () => void undoEntryStep(id, label) } })
+  toast(`Moved to ${BOOK_NAME[to]}`, { action: { label: 'Undo', run: () => void undoMove(id, label) } })
+  return true
+}
+
+/**
+ * Take back a move alone (its toast's Undo): the entry returns to the calendar it was in, and
+ * everything he put on it since stays, as do the undo steps of that, which no longer lead back to
+ * the other calendar. False when the move is no longer on the stack or the write failed.
+ */
+export async function undoMove(id: string, label: string): Promise<boolean> {
+  const { undo } = getTrades()
+  let at = -1
+  for (let index = undo.length - 1; index >= 0 && at < 0; index--) {
+    const step = undo[index]!
+    if (step.kind === 'data' && step.id === id && step.label === label) at = index
+  }
+  const step = undo[at]
+  if (!step || step.kind !== 'data' || !entryById(id)) return false
+  const from = bookOf(step.before)
+  setTrades({ undo: undo.flatMap((other, index) => (index === at ? [] : index > at && other.kind === 'data' && other.id === id ? [{ ...other, before: withBook(other.before, from) }] : [other])) })
+  const written = updateEntry(id, (data) => withBook(data, from), { rebook: true })
+  closeIfElsewhere(id)
+  if (!(await written)) return false
+  announce(`${label} undone.`)
+  sayWhereUndone(label, booksOf([id]))
   return true
 }
 
@@ -1108,12 +1194,13 @@ function pushPage(page: TradesPage, replace = false): void {
 /**
  * Open an entry's page. `replace` swaps the page showing for it (← → on the entry page) instead of
  * stacking. A trade of the other calendar flips the switch first (Q, Find, a look-alike lead
- * anywhere): an entry's page is only ever open over the calendar it is in.
+ * anywhere): an entry's page is only ever open over the calendar it is in, and Back leads to the
+ * pages he came from.
  */
 export function openEntry(entryId: string, options: { replace?: boolean } = {}): void {
   if (!entryById(entryId)) return
   const trade = getTrades().entries[entryId]
-  if (trade && bookOf(trade.data) !== showingBook()) flipBook(bookOf(trade.data), 'open')
+  if (trade && bookOf(trade.data) !== showingBook()) flipToOpen(bookOf(trade.data))
   const top = topPage()
   if (top?.kind === 'entry' && top.entryId === entryId) return
   pushPage({ kind: 'entry', entryId }, options.replace === true && top?.kind === 'entry')
@@ -1121,7 +1208,7 @@ export function openEntry(entryId: string, options: { replace?: boolean } = {}):
 
 /** Open a day's page in the calendar showing; with `book` set to the other calendar, it flips first. */
 export function openDay(day: DayKey, options: { replace?: boolean; book?: Book } = {}): void {
-  if (options.book && options.book !== showingBook()) flipBook(options.book, 'open')
+  if (options.book && options.book !== showingBook()) flipToOpen(options.book)
   pushPage({ kind: 'day', day }, options.replace === true && topPage()?.kind === 'day')
 }
 
@@ -1143,14 +1230,30 @@ export function openWalk(ids: string[], index = 0): void {
   pushPage({ kind: 'walk', ids, index: Math.max(0, Math.min(index, ids.length - 1)) }, topPage()?.kind === 'walk')
 }
 
-/** Back one level (the Back bar, Esc). */
 /** The entry whose page Back just closed, until the page under it has used it (`cameBackFrom`, `usedCameBackFrom`). */
 let lastClosed: string | null = null
 
+/** Back one level (the Back bar, Esc). From a page of the other calendar that flipped Eval | Funded to open: to the pages he had open before it. */
 export function backPage(): void {
   const top = topPage()
   lastClosed = top?.kind === 'entry' ? top.entryId : top?.kind === 'walk' ? (top.ids[top.index] ?? null) : null
+  const { pages, cameFrom } = getTrades()
+  const way = cameFrom[cameFrom.length - 1]
+  if (way && way.depth === pages.length) {
+    flipBook(way.book, 'open')
+    setTrades((s) => ({ pages: stillOpen(way, s), cameFrom: cameFrom.slice(0, -1) }))
+    return
+  }
   setTrades((s) => (s.pages.length === 0 ? s : { pages: s.pages.slice(0, -1) }))
+}
+
+/** The pages of a way back that can still be shown: not one of an entry that is gone since, or in the other calendar now. */
+function stillOpen(way: WayBack, state: TradesState): TradesPage[] {
+  const here = (id: string): boolean => {
+    const entry = state.entries[id]
+    return entry !== undefined && bookOf(entry.data) === way.book
+  }
+  return way.pages.filter((page) => (page.kind === 'entry' ? here(page.entryId) : page.kind === 'compare' ? here(page.pinnedId) : true))
 }
 
 /**
@@ -1167,7 +1270,7 @@ export function usedCameBackFrom(): void {
 }
 
 export function closePages(): void {
-  setTrades((s) => (s.pages.length === 0 ? s : { pages: [] }))
+  setTrades((s) => (s.pages.length === 0 ? s : { pages: [], cameFrom: [] }))
 }
 
 /** "Open these in the Log": a Stats row, box, dot or bar sets the lens's filters and shows the Log. */

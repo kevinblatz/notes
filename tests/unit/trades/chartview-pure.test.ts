@@ -9,11 +9,13 @@ import { defaultJournalConfig } from '@shared/trades/defaults'
 import { momentsOf } from '@shared/trades/import/entry'
 import type { Entry, EntryData, Shot } from '@shared/trades/types'
 import { handFitOf, readMoment, readPrice } from '../../../src/renderer/src/trades/chart/handScales'
+import { dayChartRecordFor } from '../../../src/renderer/src/trades/chart/dayRecord'
 import { fillsOf, fingerprint, offsetsFor, refusalWords, withFit } from '../../../src/renderer/src/trades/chart/hints'
 import { anyOverlap, placeTags, type TagSpec } from '../../../src/renderer/src/trades/chart/layout'
 import { drawable, markOf, stopPriceOf, textsOf } from '../../../src/renderer/src/trades/chart/marks'
 import { chartsHolding, coverage, cropOf, entryCut, heldBox, missingLines, tradesWord } from '../../../src/renderer/src/trades/chart/scene'
 import { chartTime, clockName, fitLine } from '../../../src/renderer/src/trades/chart/words'
+import { getTrades, splitDayRecords, type TradesState } from '../../../src/renderer/src/trades/store'
 
 const MIN = 60_000
 const at = (hm: string): number => Date.parse(`2026-12-01T${hm}:00Z`)
@@ -205,6 +207,30 @@ describe('what a view shows', () => {
     const shots = [shot('five', five), shot('none', undefined), shot('one', fit), shot('morning', fit, 'morning')]
     expect(chartsHolding(shots, mark).map((each) => each.id)).toEqual(['one', 'five'])
     expect(chartsHolding(shots, { ...mark, entry: 900000 })).toEqual([])
+  })
+
+  it('Eval | Funded: a trade is drawn on its own calendar’s chart of that date; with none there that holds it, on the other calendar’s', () => {
+    const chart = (id: string, held: ChartFit | undefined): Shot => ({ id, attachmentId: id, role: 'chart', caption: '', width: 1920, height: 1080, ...(held ? { chart: held } : {}) })
+    const page = (id: string, shots: Shot[], book?: 'funded'): Entry => ({ id, revision: 1, createdAt: 0, updatedAt: 0, deletedAt: null, data: { ...data({ kind: 'day', shots }), ...(book ? { book } : {}) } })
+    const state = (...pages: Entry[]): TradesState => ({ ...getTrades(), config: defaultJournalConfig(ZONE), ...splitDayRecords(pages) })
+    const imported: EntryData['imported'] = { source: 'tradesyncer', at: 0, contract: 'MESZ6', trades: [], tIn: mark.tIn, tOut: mark.tOut }
+    const inEval = entry('a', { imported })
+    const inFunded: Entry = { ...inEval, data: { ...inEval.data, book: 'funded' } }
+    const elsewhere: ChartFit = { ...fit, price: { ...fit.price, p0: 900000, p1: 893200 } }
+    const evalPage = page('page-eval', [chart('read', fit)])
+    const asked = (trade: Entry, ...pages: Entry[]): string | null => dayChartRecordFor(trade, state(...pages))?.id ?? null
+    // Moved to Funded, with no Funded page of that date, one with no picture, one whose chart does not hold it.
+    expect(asked(inEval, evalPage)).toBe('page-eval')
+    expect(asked(inFunded, evalPage)).toBe('page-eval')
+    expect(asked(inFunded, evalPage, page('page-funded', [], 'funded'))).toBe('page-eval')
+    expect(asked(inFunded, evalPage, page('page-funded', [chart('other', elsewhere)], 'funded'))).toBe('page-eval')
+    // Its own calendar's chart comes first, whichever is finer.
+    expect(asked(inFunded, evalPage, page('page-funded', [chart('own', { ...fit, barMs: 5 * MIN })], 'funded'))).toBe('page-funded')
+    // No chart holds it: its own page's pictures, or the other page's when only that one has a chart.
+    expect(asked(inFunded, page('page-eval', [chart('unread', undefined)]), page('page-funded', [chart('unread-too', undefined)], 'funded'))).toBe('page-funded')
+    expect(asked(inFunded, page('page-eval', [chart('unread', undefined)]))).toBe('page-eval')
+    expect(asked(inFunded, page('page-eval', []), page('page-funded', [], 'funded'))).toBe('page-funded')
+    expect(asked(inFunded)).toBeNull()
   })
 })
 

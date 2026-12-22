@@ -16,7 +16,6 @@
  */
 import { ChevronDown, FileUp, MoreHorizontal, Settings2, Table2 } from 'lucide-react'
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { filterEntries, queryContext, sortEntries } from '@shared/trades/query'
 import { isDayKey } from '@shared/trades/time'
 import { ACCOUNT_KINDS, type Book, type Period, type Scope, type TradesViewKey } from '@shared/trades/types'
 import { IconButton, MenuList, Popover, Segmented, type MenuEntry } from '../components/ui'
@@ -47,7 +46,7 @@ import { ImportSheet, pictureOnSheet } from './import/ImportSheet'
 import { WalkPage } from './import/WalkPage'
 import { FilterRow } from './log/FilterRow'
 import { LogView } from './log/LogView'
-import { allEntries, todayOf, useConfig, useLens, useQueryContext, useShowingBook, useToday } from './select'
+import { bothCalendarsUnderLens, useConfig, useLens, useQueryContext, useShowingBook, useToday } from './select'
 import { JournalSetup } from './setup/JournalSetup'
 import { StatsView } from './stats/StatsView'
 import { getTrades, topPage, useTrades, type TradesPage } from './store'
@@ -287,11 +286,7 @@ function MoreMenu() {
       icon: <Table2 size={15} />,
       onSelect: () => {
         // Both calendars under the lens, in the Log's order: the file says which each row is in.
-        const state = getTrades()
-        const all = allEntries(state)
-        const lens = state.config.ui.lens
-        const ctx = queryContext(state.config, all, todayOf(state), lens.scope)
-        void exportCsv(sortEntries(filterEntries(all, { ...lens, unit: 'money' }, ctx), state.config.ui.arrangement.sort, ctx).map((entry) => entry.id), { both: true })
+        void exportCsv(bothCalendarsUnderLens().map((entry) => entry.id), { both: true })
       }
     }
   ]

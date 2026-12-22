@@ -7,9 +7,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { withBook } from '@shared/trades/book'
 import { sanitizeEntryData } from '@shared/trades/sanitize'
-import type { Book, Entry, EntryData, JournalConfig } from '@shared/trades/types'
+import type { Book, Entry, EntryData, Filter, JournalConfig, SortKey } from '@shared/trades/types'
 import type { TnApi } from '../../../src/preload/api'
-import { allEntries, bookEntries, dayRecordOf, dayTradesOf, lastEntryWithLegs, lensEntries, lensSummary, logRows, lookAlikesOf, queryContextOf, scopeEntries, showingBook, soleBookOfDay, tradeNumberOf } from '../../../src/renderer/src/trades/select'
+import { allEntries, bookEntries, bothCalendarsUnderLens, dayRecordOf, dayTradesOf, lastEntryWithLegs, lensEntries, lensSummary, logRows, lookAlikesOf, queryContextOf, scopeEntries, showingBook, soleBookOfDay, tradeNumberOf } from '../../../src/renderer/src/trades/select'
 import { clearTrades, getTrades, setTrades, splitDayRecords, type TradesState } from '../../../src/renderer/src/trades/store'
 import { TODAY, entry, journal, money, trade } from './fixtures'
 
@@ -54,11 +54,15 @@ interface Actions {
   submitDraft: (options?: { text?: string; recipe?: Recipe }) => Promise<Entry | null>
   moveEntry: (id: string) => Promise<boolean>
   undoJournal: () => Promise<void>
+  trashEntry: (id: string) => Promise<boolean>
+  backPage: () => void
+  closePages: () => void
   undoEntryStep: (id: string, label: string) => Promise<boolean>
   flipBook: (to?: Book, how?: 'switch' | 'open') => void
   toggleBook: () => void
   openEntry: (id: string, options?: { replace?: boolean }) => void
   openDay: (day: string, options?: { replace?: boolean; book?: Book }) => void
+  openCompare: (pinnedId: string, otherIds: string[]) => void
   toggleStar: (id: string) => Promise<boolean>
   whenSaved: (id: string) => Promise<boolean>
   resetJournal: () => Promise<void>
@@ -75,7 +79,7 @@ const actions = await vi.importActual<Actions>('../../../src/renderer/src/trades
 const writeUp = await vi.importActual<WriteUp>('../../../src/renderer/src/trades/day/writeUp')
 const { api } = await vi.importMock<{ api: { [K in keyof TnApi]: ReturnType<typeof vi.fn> } }>('../../../src/renderer/src/lib/api')
 const { announce, toast } = await vi.importMock<{ announce: ReturnType<typeof vi.fn>; toast: ReturnType<typeof vi.fn> }>('../../../src/renderer/src/state/actions')
-const { createEntry, updateEntry, updateDay, applyBatch, updateDraft, submitDraft, moveEntry, undoJournal, undoEntryStep, flipBook, openEntry, openDay, toggleStar, whenSaved, resetJournal, newDayData } = actions
+const { createEntry, updateEntry, updateDay, applyBatch, updateDraft, submitDraft, moveEntry, undoJournal, undoEntryStep, flipBook, openEntry, openDay, toggleStar, whenSaved, resetJournal, newDayData, trashEntry, backPage, closePages, openCompare } = actions
 
 /** Local storage for the day box's drafts, kept in memory. */
 const stored = new Map<string, string>()
@@ -99,6 +103,7 @@ function seed(over: { entries?: Entry[]; days?: Entry[]; draft?: Entry | null; s
     draft: over.draft ?? null,
     ...splitDayRecords(over.days ?? []),
     pages: over.pages ?? [],
+    cameFrom: [],
     undo: []
   })
 }
@@ -267,6 +272,69 @@ describe('an entry keeps its calendar', () => {
     expect(api.saveEntry.mock.calls.length + api.createEntry.mock.calls.length).toBe(writes)
   })
 
+  it('the toast’s Undo of a move takes back the move alone: the words he wrote since stay, and Ctrl+Z then takes back only those', async () => {
+    seed({ entries: [trade('eval-1', 100, 10000, { rawText: 'mes long' })] })
+    await moveEntry('eval-1')
+    const undo = (toast.mock.calls.at(-1)![1] as { action: { run: () => void } }).action.run
+    await updateEntry('eval-1', (data) => ({ ...data, rawText: 'mes long, first funded trade ever' }), { undoLabel: 'Edit' })
+    await toggleStar('eval-1')
+    undo()
+    await settle()
+    const now = (): EntryData => getTrades().entries['eval-1']!.data
+    expect([now().book, now().rawText, now().starredAt]).toEqual([undefined, 'mes long, first funded trade ever', expect.any(Number)])
+    expect('book' in lastSent(api.saveEntry)).toBe(false)
+    expect(getTrades().undo.map((step) => step.label)).toEqual(['Edit', 'Star'])
+    // The later steps no longer lead back to Funded.
+    await undoJournal()
+    await undoJournal()
+    expect([now().book, now().rawText, now().starredAt ?? null]).toEqual([undefined, 'mes long', null])
+    expect(getTrades().undo).toEqual([])
+    // Said again after it was taken back: nothing to do.
+    undo()
+    await settle()
+    expect(now().book).toBeUndefined()
+  })
+
+  it('a move taken back while its page is open in the other calendar closes that page, and says where the trade is', async () => {
+    const pages: TradesState['pages'] = [{ kind: 'day', day: D }, { kind: 'entry', entryId: 'eval-1' }]
+    const list = [trade('eval-1', 100, 10000, { rawText: 'eval trade' }), trade('funded-1', 100, 10000, { book: 'funded' })]
+    seed({ entries: list })
+    // By Ctrl+Z.
+    await moveEntry('eval-1')
+    flipBook('funded')
+    setTrades({ pages: [...pages, { kind: 'compare', pinnedId: 'eval-1', otherIds: ['funded-1'] }] })
+    await undoJournal()
+    expect(getTrades().pages).toEqual([{ kind: 'day', day: D }])
+    expect(showingBook()).toBe('funded')
+    expect(toast).toHaveBeenLastCalledWith('Move to Funded undone, in Eval')
+    // By the toast's Undo.
+    flipBook('eval')
+    await moveEntry('eval-1')
+    const undo = (toast.mock.calls.at(-1)![1] as { action: { run: () => void } }).action.run
+    flipBook('funded')
+    setTrades({ pages })
+    undo()
+    await settle()
+    expect(getTrades().entries['eval-1']!.data.book).toBeUndefined()
+    expect(getTrades().pages).toEqual([{ kind: 'day', day: D }])
+    expect(toast).toHaveBeenLastCalledWith('Move to Funded undone, in Eval')
+    // By the step's own undo.
+    flipBook('eval')
+    await moveEntry('eval-1')
+    flipBook('funded')
+    setTrades({ pages })
+    expect(await undoEntryStep('eval-1', 'Move to Funded')).toBe(true)
+    expect(getTrades().pages).toEqual([{ kind: 'day', day: D }])
+    // Back in the calendar showing: the page stays, and nothing more is said.
+    flipBook('eval')
+    await moveEntry('eval-1')
+    const said = toast.mock.calls.length
+    setTrades({ pages: [{ kind: 'day', day: D }] })
+    await undoJournal()
+    expect(getTrades().pages).toEqual([{ kind: 'day', day: D }])
+    expect(toast.mock.calls.length).toBe(said)
+  })
+
   it('a star, then a move: Ctrl+Z takes back the move (still starred), then the star', async () => {
     seed({ entries: [trade('eval-1', 100, 10000, { rawText: 'eval trade' })] })
     await toggleStar('eval-1')
@@ -279,6 +347,52 @@ describe('an entry keeps its calendar', () => {
     await undoJournal()
     expect(getTrades().entries['eval-1']!.data.book).toBeUndefined()
     expect(getTrades().entries['eval-1']!.data.starredAt ?? null).toBeNull()
+  })
+})
+
+// ---------------------------------------------------------------- Ctrl+Z
+
+describe('Ctrl+Z says when it changed the calendar he is not looking at', () => {
+  const words = (rawText: string, book?: 'funded'): EntryData => sanitizeEntryData({ kind: 'trade', day: D, loggedAt: NOW, rawText, ...(book ? { book } : {}) }, NOW)
+
+  it('an import, an edit or a trashed trade of the other calendar: a toast names it; of the one showing, none', async () => {
+    seed({ entries: [trade('eval-1', 100, 10000, { rawText: 'eval trade' })] })
+    await applyBatch({ create: [words('one'), words('two')] }, 'Import 2 trades for Fri Nov 27')
+    flipBook('funded')
+    await undoJournal()
+    expect(Object.keys(getTrades().entries)).toEqual(['eval-1'])
+    expect(toast.mock.calls).toEqual([['Import 2 trades for Fri Nov 27 undone, in Eval']])
+    await updateEntry('eval-1', (data) => ({ ...data, rawText: 'eval trade, more' }), { undoLabel: 'Edit' })
+    await undoJournal()
+    expect(toast).toHaveBeenLastCalledWith('Edit undone, in Eval')
+    // From the Trash.
+    const gone = getTrades().entries['eval-1']!
+    await trashEntry('eval-1')
+    toast.mockClear()
+    api.restoreEntry.mockResolvedValueOnce({ entry: gone, trashCount: 0 })
+    await undoJournal()
+    expect(getTrades().entries['eval-1']).toBe(gone)
+    expect(toast.mock.calls).toEqual([['Move to Trash undone, in Eval']])
+
+    // The same three with Eval showing: the change is in front of him.
+    toast.mockClear()
+    flipBook('eval')
+    await applyBatch({ create: [words('one')] }, 'Import 1 trade for Fri Nov 27')
+    await undoJournal()
+    await updateEntry('eval-1', (data) => ({ ...data, rawText: 'eval trade, more' }), { undoLabel: 'Edit' })
+    await undoJournal()
+    expect(toast).not.toHaveBeenCalled()
+  })
+
+  it('a step over both calendars names both; a day’s page counts as its calendar’s', async () => {
+    seed({ entries: [trade('eval-1', 100, 10000), trade('funded-1', 100, 10000, { book: 'funded' })], days: [dayPage('page-funded-1', { book: 'funded', rawText: 'a funded day' })] })
+    const more = (data: EntryData): EntryData => ({ ...data, rawText: `${data.rawText} more` })
+    await applyBatch({ update: [{ id: 'eval-1', recipe: more }, { id: 'funded-1', recipe: more }] }, 'Import 2 trades for Fri Nov 27')
+    await undoJournal()
+    expect(toast.mock.calls).toEqual([['Import 2 trades for Fri Nov 27 undone, in Eval and Funded']])
+    await updateDay(D, more, { undoLabel: 'About the day', book: 'funded' })
+    await undoJournal()
+    expect(toast).toHaveBeenLastCalledWith('About the day undone, in Funded')
   })
 })
 
@@ -337,6 +451,88 @@ describe('the flip', () => {
   })
 })
 
+describe('Back, after a trade of the other calendar was opened', () => {
+  const both = (): Entry[] => [trade('eval-1', 100, 10000), trade('eval-2', 50, 5000), trade('funded-1', 100, 10000, { book: 'funded', day: D2 })]
+  const day = { kind: 'day', day: D } as const
+  const first = { kind: 'entry', entryId: 'eval-1' } as const
+  const beside: TradesState['pages'][number] = { kind: 'compare', pinnedId: 'eval-1', otherIds: ['funded-1', 'eval-2'] }
+  const opened = { kind: 'entry', entryId: 'funded-1' } as const
+
+  it('leads to the pages he came from, in the calendar they are in', () => {
+    seed({ entries: both(), pages: [day, first, beside] })
+    openEntry('funded-1')
+    expect([showingBook(), getTrades().pages.at(-1)]).toEqual(['funded', opened])
+    // On from there, and back: still the way he came.
+    openCompare('funded-1', ['eval-1'])
+    backPage()
+    expect([showingBook(), getTrades().pages.at(-1)]).toEqual(['funded', opened])
+    backPage()
+    expect([showingBook(), getTrades().pages]).toEqual(['eval', [day, first, beside]])
+    backPage()
+    expect([showingBook(), getTrades().pages]).toEqual(['eval', [day, first]])
+    // There and back twice over.
+    openEntry('funded-1')
+    openEntry('eval-2')
+    expect([showingBook(), getTrades().pages.at(-1)]).toEqual(['eval', { kind: 'entry', entryId: 'eval-2' }])
+    backPage()
+    expect([showingBook(), getTrades().pages.at(-1)]).toEqual(['funded', opened])
+    backPage()
+    expect([showingBook(), getTrades().pages]).toEqual(['eval', [day, first]])
+    // A day opened in the other calendar, the same.
+    openDay(D2, { book: 'funded' })
+    expect(showingBook()).toBe('funded')
+    backPage()
+    expect([showingBook(), getTrades().pages]).toEqual(['eval', [day, first]])
+  })
+
+  it('opened over the bare calendar, Back is that calendar; the switch, closing every page, or the trade leaving forget the way', async () => {
+    seed({ entries: both() })
+    openEntry('funded-1')
+    backPage()
+    expect([showingBook(), getTrades().pages]).toEqual(['funded', []])
+
+    // He chose a calendar himself since.
+    seed({ entries: both(), pages: [day, first] })
+    openEntry('funded-1')
+    flipBook('eval')
+    flipBook('funded')
+    openEntry('funded-1')
+    backPage()
+    expect([showingBook(), getTrades().pages]).toEqual(['funded', [day]])
+
+    seed({ entries: both(), pages: [day, first] })
+    openEntry('funded-1')
+    closePages()
+    openDay(D2)
+    openEntry('funded-1')
+    backPage()
+    expect([showingBook(), getTrades().pages]).toEqual(['funded', [{ kind: 'day', day: D2 }]])
+
+    // The trade he opened moved away, or went to the Trash: its page closes where he is.
+    seed({ entries: both(), pages: [first] })
+    openEntry('funded-1')
+    await moveEntry('funded-1')
+    expect([showingBook(), getTrades().pages]).toEqual(['funded', []])
+    openDay(D2)
+    backPage()
+    expect([showingBook(), getTrades().pages]).toEqual(['funded', []])
+    seed({ entries: both(), pages: [first] })
+    openEntry('funded-1')
+    await trashEntry('funded-1')
+    openDay(D2)
+    backPage()
+    expect([showingBook(), getTrades().pages]).toEqual(['funded', []])
+  })
+
+  it('leaves out the pages of a trade that is gone since, or in the other calendar now', async () => {
+    seed({ entries: both(), pages: [day, first, beside] })
+    openEntry('funded-1')
+    await trashEntry('eval-1')
+    backPage()
+    expect([showingBook(), getTrades().pages]).toEqual(['eval', [day]])
+  })
+})
+
 // ---------------------------------------------------------------- every view of the calendar
 
 describe('the views read the calendar showing; Q’s door reads both', () => {
@@ -365,6 +561,10 @@ describe('the views read the calendar showing; Q’s door reads both', () => {
     expect(tradeNumberOf('f1')).toBe(1)
     expect(queryContextOf().tells.get('f1')).toBeUndefined()
     expect(queryContextOf().tells.get('e1')).toContain('first')
+    // Asked for by name, as Side by side does for a trade of the other calendar: its own calendar's tells.
+    expect(queryContextOf(getTrades(), 'funded').tells.get('f1')).toContain('first')
+    expect(queryContextOf(getTrades(), 'funded')).toBe(queryContextOf(getTrades(), 'funded'))
+    expect(queryContextOf()).toBe(queryContextOf(getTrades(), 'eval'))
     expect(lastEntryWithLegs()?.id).toBe('e2')
 
     flipBook('funded')
@@ -382,6 +582,44 @@ describe('the views read the calendar showing; Q’s door reads both', () => {
     // Q's door, and pattern memory: both calendars.
     expect(ids(allEntries())).toEqual(['e1', 'e2', 'f1', 'f2'])
     expect(lookAlikesOf('f2').map((found) => found.entry.id)).toContain('e1')
+  })
+
+  it('both calendars under the lens, for More › Export CSV: what each one lists, never what neither does', () => {
+    const lens = (filters: Filter[], sort: SortKey[] = []): void => {
+      const { config } = getTrades()
+      setTrades({ config: { ...config, ui: { ...config.ui, lens: { ...config.ui.lens, filters }, arrangement: { ...config.ui.arrangement, sort } } } })
+    }
+    const exported = (): string[] => bothCalendarsUnderLens().map((item) => item.id)
+    /** What the list shows with each calendar showing. */
+    const listed = (): string[] => {
+      const found = ['eval', 'funded'].flatMap((book) => {
+        flipBook(book as Book)
+        return lensEntries().map((item) => item.id)
+      })
+      flipBook('eval')
+      return found.sort()
+    }
+    // The first of its day in each calendar: 9:40 in Eval, 10:00 in Funded.
+    seed({
+      entries: [
+        trade('e1', 100, 10000, { entryMin: 9 * 60 + 40 }),
+        trade('e2', 100, 10000, { entryMin: 10 * 60 + 40 }),
+        trade('f1', 100, 10000, { entryMin: 10 * 60, book: 'funded' }),
+        trade('f2', 100, 10000, { entryMin: 11 * 60, book: 'funded' })
+      ]
+    })
+    lens([{ dim: 'tell', values: ['first'], not: false }])
+    expect(listed()).toEqual(['e1', 'f1'])
+    expect(exported().sort()).toEqual(['e1', 'f1'])
+    // In the list's order, over both: newest first until he sorts.
+    lens([])
+    expect(exported()).toEqual(['f2', 'e2', 'f1', 'e1'])
+    lens([], [{ by: 'when', dir: 'asc' }])
+    expect(exported()).toEqual(['e1', 'f1', 'e2', 'f2'])
+    // A loss in Funded is no loss before an Eval trade.
+    seed({ entries: [trade('f1', -100, -10000, { entryMin: 9 * 60 + 50, book: 'funded' }), trade('e1', 100, 10000, { entryMin: 10 * 60 + 40 })] })
+    lens([{ dim: 'tell', values: ['after-loss'], not: false }])
+    expect([listed(), exported()]).toEqual([[], []])
   })
 
   it('each calendar keeps its own answers: the same arrays after flipping there and back, and stable side by side', () => {

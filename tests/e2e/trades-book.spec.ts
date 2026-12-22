@@ -15,7 +15,7 @@ import type { EntryData, JournalConfig } from '@shared/trades/types'
 import { expect, test } from './fixtures'
 import { setAutocorrect } from './helpers'
 import { launch, removeDataDir, setWindowSize, type Launched, type LaunchOptions } from './launch'
-import { FRIDAY, FRIDAY_MORNING, dayRecord, logRows, noSidewaysScroll, openCalendar, scoredTrade, seedJournal, storedConfig, storedDays, storedLog, trades, viewTab, type JournalHandle } from './trades-helpers'
+import { FRIDAY, FRIDAY_MORNING, accountOf, blankEntry, dayRecord, legOf, logRows, noSidewaysScroll, openCalendar, scoredTrade, seedJournal, storedConfig, storedDays, storedLog, trades, viewTab, type JournalHandle } from './trades-helpers'
 
 interface Handle extends JournalHandle {
   setNow: (ms: number) => void
@@ -216,6 +216,21 @@ test('Ctrl+Shift+E flips and flips back; never while he types in a field or with
   await page.keyboard.press('Enter')
   await showing(page, 'eval')
   await expect(toggle(page)).toBeFocused()
+
+  // Held down, each key flips once: never the whole tab back and forth for as long as it is down.
+  await page.evaluate(() => {
+    const w = window as unknown as { __bookFlips: string[] }
+    w.__bookFlips = []
+    const button = document.querySelector('[data-testid="book-switch"]')!
+    new MutationObserver(() => w.__bookFlips.push(button.getAttribute('data-book')!)).observe(button, { attributes: true, attributeFilter: ['data-book'] })
+  })
+  const flips = (): Promise<string[]> => page.evaluate(() => (window as unknown as { __bookFlips: string[] }).__bookFlips.splice(0))
+  for (const [key, to] of [['Enter', 'funded'], ['Space', 'eval']] as const) {
+    for (let down = 0; down < 12; down++) await page.keyboard.down(key)
+    await page.keyboard.up(key)
+    await showing(page, to)
+    expect(await flips(), `${key} held`).toEqual([to])
+  }
 })
 
 // ---------------------------------------------------------------- 3. remembered
@@ -370,6 +385,138 @@ test('opening a trade of the other calendar from Find flips to it; its bar count
   await expect(monthFigure(page)).toHaveText('+$500')
 })
 
+// ---------------------------------------------------------------- 7b. both calendars at once: undo, and the look-alike
+
+test('Ctrl+Z on what is in the other calendar says where; a move taken back never leaves its page open over the wrong calendar', async () => {
+  const { app, page } = await start()
+  const loss = (await storedLog(app)).find((entry) => entry.data.rawText === 'eval short, chased it')!
+  await viewTab(page, 'log').click()
+  const row = page.locator(`[data-testid="log-row"][data-id="${loss.id}"]`)
+  await row.click()
+  await entryPage(page).getByTestId('entry-menu').click()
+  await page.getByRole('menuitem', { name: 'Move to Funded' }).click()
+  await expect(entryPage(page)).toHaveCount(0)
+  // Its page open in Funded, then the move taken back: it is in Eval again, so the page closes over Funded and a line says where it went.
+  await toggle(page).click()
+  await showing(page, 'funded')
+  await row.click()
+  await expect(entryPage(page).getByTestId('entry-book')).toHaveText('Funded')
+  await page.getByTestId('trades').locator('.trades-page').focus()
+  await page.keyboard.press('Control+z')
+  await expect(entryPage(page)).toHaveCount(0)
+  await showing(page, 'funded')
+  await expect(page.locator('.toast').filter({ hasText: 'Move to Funded undone, in Eval' })).toBeVisible()
+  await expect(logRows(page)).toHaveCount(1)
+  await expect.poll(async () => 'book' in (await storedLog(app)).find((entry) => entry.id === loss.id)!.data).toBe(false)
+})
+
+/** Two trades that look alike, one in each calendar: Friday's in Eval, Wednesday's in Funded. */
+function lookAlikes(): EntryData[] {
+  const base = defaultJournalConfig()
+  const same: Partial<EntryData> = { instrument: 'MES', direction: 'long', setup: base.setups[0]!.id, confluences: base.confluences.slice(0, 3).map(({ id }) => ({ id, tf: null })) }
+  return [
+    scoredTrade('eval one', 200, 20_000, { ...same, entryMin: 9 * 60 + 36, exitMin: 9 * 60 + 42 }),
+    { ...scoredTrade('funded one', 250, 50_000, { ...same, day: '2026-11-25', entryMin: 9 * 60 + 35, exitMin: 9 * 60 + 41 }), book: 'funded' }
+  ]
+}
+
+test('a look-alike from the other calendar: Side by side says which is which, and Back from it returns there with the switch as he left it', async () => {
+  const { app, page } = await start(lookAlikes())
+  await dayCell(page, FRIDAY).click()
+  await dayPage(page).getByTestId('day-card-open').first().click()
+  await entryPage(page).getByTestId('look-alike-compare').click()
+  const compare = page.getByTestId('compare')
+  await expect(compare).toBeVisible()
+  await expect(compare.getByTestId('compare-left-book')).toHaveText('Eval')
+  await expect(compare.getByTestId('compare-right-book')).toHaveText('Funded')
+
+  // Its title opens it in its own calendar; Back is Side by side again, then the trade, the day and the month he came from.
+  await compare.getByTestId('compare-right').locator('.compare-open').click()
+  await expect(entryPage(page).getByTestId('entry-book')).toHaveText('Funded')
+  await showing(page, 'funded')
+  await page.getByTestId('page-back').click()
+  await expect(compare).toBeVisible()
+  await showing(page, 'eval')
+  await page.getByTestId('page-back').click()
+  await expect(entryPage(page).getByTestId('entry-book')).toHaveText('Eval')
+  await page.getByTestId('page-back').click()
+  await expect(dayPage(page).getByTestId('day-book')).toHaveText('Eval')
+  await expect(dayPage(page).getByTestId('day-card')).toHaveCount(1)
+  await page.getByTestId('page-back').click()
+  await expect(monthFigure(page)).toHaveText('+$200')
+  await showing(page, 'eval')
+  await expect.poll(async () => 'book' in (await storedConfig(app)).ui).toBe(false)
+})
+
+test('two of one calendar side by side: no tags, the page as plain as it is', async () => {
+  const { page } = await start(lookAlikes().map((data) => ({ ...data, book: 'funded' as const })))
+  await toggle(page).click()
+  await showing(page, 'funded')
+  await dayCell(page, FRIDAY).click()
+  await dayPage(page).getByTestId('day-card-open').first().click()
+  await entryPage(page).getByTestId('look-alike-compare').click()
+  await expect(page.getByTestId('compare')).toBeVisible()
+  await expect(page.getByTestId('compare').locator('.book-tag')).toHaveCount(0)
+})
+
+// ---------------------------------------------------------------- 7c. a month his lens hides
+
+const SAMPLE_ACCOUNTS = [accountOf('sample-eval', { name: 'Eval 1' }), accountOf('sample-funded', { name: 'Funded 1', kind: 'funded' })]
+
+/** The lens on his evals alone. */
+async function evalsOnly(page: Page): Promise<void> {
+  await page.getByTestId('lens-accounts').click()
+  await page.getByRole('menuitemcheckbox', { name: 'Evals' }).click()
+  await expect(page.getByTestId('lens-accounts')).toHaveText('Evals')
+}
+
+test('a month with trades that his accounts or his filters hide says so, with the way out; one with nothing says "Nothing logged"', async () => {
+  const on = (account: string): Pick<EntryData, 'legs'> => ({ legs: [legOf(account, 20_000)] })
+  const { page } = await start(
+    [
+      scoredTrade('on an eval', 200, null, { ...on('sample-eval'), entryMin: 9 * 60 + 40, instrument: 'MES', direction: 'short' }),
+      { ...scoredTrade('on a funded account', 200, null, { ...on('sample-funded'), entryMin: 9 * 60 + 50, instrument: 'MES', direction: 'long' }), book: 'funded' }
+    ],
+    { accounts: SAMPLE_ACCOUNTS }
+  )
+  const empty = page.getByTestId('calendar-empty')
+  await evalsOnly(page)
+  await expect(monthFacts(page)).toHaveText('1 trade')
+  await toggle(page).click()
+  await showing(page, 'funded')
+  await expect(empty).toHaveText('Nothing here for Evals in November.Show all accounts')
+  await empty.getByRole('button', { name: 'Show all accounts' }).click()
+  await expect(page.getByTestId('lens-accounts')).toHaveText('All accounts')
+  await expect(empty).toHaveCount(0)
+  await expect(monthFigure(page)).toHaveText('+$200')
+  // A month with nothing in it at all keeps the plain line, whatever the lens.
+  await evalsOnly(page)
+  await page.getByTestId('calendar-previous').click()
+  await expect(empty).toHaveText('Nothing logged in October.')
+})
+
+test('a month his filters hide says that; filters and accounts together are undone by the one link', async () => {
+  const base = defaultJournalConfig()
+  const long = { ...scoredTrade('on a funded account', 200, null, { legs: [legOf('sample-funded', 20_000)], entryMin: 9 * 60 + 50, instrument: 'MES', direction: 'long' }), book: 'funded' as const }
+  const { page } = await start([long, scoredTrade('on an eval', 200, null, { legs: [legOf('sample-eval', 20_000)], entryMin: 9 * 60 + 40, instrument: 'MES', direction: 'short' })], {
+    accounts: SAMPLE_ACCOUNTS,
+    ui: { ...base.ui, book: 'funded', lens: { ...base.ui.lens, filters: [{ dim: 'direction', values: ['short'], not: false }] } }
+  })
+  const empty = page.getByTestId('calendar-empty')
+  await showing(page, 'funded')
+  await expect(empty).toHaveText('Nothing matches your filters in November.Clear filters')
+  await evalsOnly(page)
+  await expect(empty).toHaveText('Nothing here for Evals in November.Show everything')
+  await empty.getByRole('button').click()
+  await expect(page.getByTestId('lens-accounts')).toHaveText('All accounts')
+  await expect(monthFigure(page)).toHaveText('+$200')
+
+  // On the filters alone, their own link.
+  await toggle(page).click()
+  await showing(page, 'eval')
+  await expect(monthFacts(page)).toHaveText('1 trade')
+})
+
 // ---------------------------------------------------------------- 8. Q and the import
 
 const CHICAGO = 'America/Chicago'
@@ -377,7 +524,7 @@ const CHICAGO = 'America/Chicago'
 const WEDNESDAY_AFTERNOON = Date.UTC(2026, 10, 18, 22, 0)
 
 test('Q keeps a trade in the calendar showing and says so; the import matches across both calendars and puts only new trades in the one showing', async () => {
-  const ctx = await launch({ args: ['--q'], size: { width: 1040, height: 900 }, env: { TZ: CHICAGO } })
+  const ctx = await launch({ size: { width: 1040, height: 900 }, env: { TZ: CHICAGO } })
   live.push(ctx)
   dirs.add(ctx.dataDir)
   const { app, page } = ctx
@@ -385,8 +532,9 @@ test('Q keeps a trade in the calendar showing and says so; the import matches ac
   page.on('pageerror', (error) => errors.push(error.message))
   await setNow(app, WEDNESDAY_AFTERNOON)
   const base = defaultJournalConfig(CHICAGO, WEDNESDAY_AFTERNOON)
-  // A journal on Chicago's clock with the Funded calendar showing.
+  // A journal on Chicago's clock with the Funded calendar showing. Seeded before Q opens: Q fetches the journal, once, as it does.
   await seedJournal(app, [], { profile: base.profile, windows: base.windows, ui: { ...base.ui, book: 'funded' } })
+  await page.getByTestId('tab-q').click()
   const input = page.getByTestId('q-root').getByRole('textbox', { name: 'Message Q' })
   await expect(input).toBeVisible()
   await input.fill('Log this trade. Long MES at 8:35 after the London sweep.')
@@ -439,6 +587,135 @@ test('Q keeps a trade in the calendar showing and says so; the import matches ac
   await sheet.getByTestId('import-done').click()
   expect((await storedLog(app)).length).toBe(8)
   expect(errors).toEqual([])
+})
+
+test('Q answers for the calendar he names, and a trade he tells it goes to the one his words name', async () => {
+  const { app, page } = await start()
+  await showing(page, 'eval')
+  await page.getByTestId('tab-q').click()
+  const input = page.getByTestId('q-root').getByRole('textbox', { name: 'Message Q' })
+  const answer = async (question: string): Promise<Locator> => {
+    const had = await page.locator('.q-bubble').count()
+    await input.fill(question)
+    await input.press('Enter')
+    await expect(page.locator('.q-bubble')).toHaveCount(had + 2)
+    return page.locator('.q-bubble').last()
+  }
+  await expect(await answer('How much did I make on my Funded calendar this month?')).toContainText(/^Funded · This month · 1 trade\b.*\+\$500 net/)
+  await expect(await answer('How much did I make on eval this month?')).toContainText(/^Eval · This month · 2 trades\b.*\+\$100 net/)
+  await expect(await answer('How much did I make this month?')).toContainText(/^This month · 3 trades\b.*\+\$600 net/)
+
+  // Eval is showing; his words say Funded.
+  const reply = await answer('Log this trade. Short MES at 10:20 on my funded, faded the high.')
+  await expect(reply).toContainText('Saved in Trades as said only')
+  await expect(reply).toContainText('In your Funded calendar.')
+  await expect.poll(async () => (await storedLog(app)).find((entry) => entry.data.said)?.data.book).toBe('funded')
+})
+
+/** The app on Chicago's clock the afternoon after the fixture day, Trades open on the calendar. */
+async function afternoon(entries: EntryData[] = [], book: 'eval' | 'funded' = 'eval'): Promise<Launched> {
+  const base = defaultJournalConfig(CHICAGO, WEDNESDAY_AFTERNOON)
+  const ctx = await launch({ size: { width: 1040, height: 900 }, env: { TZ: CHICAGO } })
+  live.push(ctx)
+  dirs.add(ctx.dataDir)
+  await setNow(ctx.app, WEDNESDAY_AFTERNOON)
+  await seedJournal(ctx.app, entries, { profile: base.profile, windows: base.windows, ui: book === 'funded' ? { ...base.ui, book } : base.ui })
+  await openCalendar(ctx.page)
+  await showing(ctx.page, book)
+  return ctx
+}
+
+/** The copier's file of the fixture day: every account, or the rows of these only (their last digits). */
+function dayFile(accounts: string[] = ['01', '02', '03', '04']): string {
+  const rows = readFileSync(resolve(__dirname, '../fixtures/tradesyncer/day-four-accounts.csv'), 'utf8').split('\r\n')
+  return [rows[0]!, ...rows.slice(1).filter((line) => accounts.some((account) => line.endsWith(`-${account}`)))].join('\r\n')
+}
+
+/** What is stored in each calendar: how many trades, their money, and on which kind of account. */
+async function kept(app: ElectronApplication): Promise<Record<'eval' | 'funded', { trades: number; cents: number; kinds: string[] }>> {
+  const [log, config] = [await storedLog(app), await storedConfig(app)]
+  const of = (book: 'eval' | 'funded'): { trades: number; cents: number; kinds: string[] } => {
+    const legs = log.filter((entry) => (entry.data.book ?? 'eval') === book).map((entry) => entry.data.legs)
+    const kindOf = (id: string | null): string => config.accounts.find((account) => account.id === id)?.kind ?? '?'
+    return { trades: legs.length, cents: legs.flat().reduce((sum, leg) => sum + (leg.netCents ?? 0), 0), kinds: [...new Set(legs.flat().map((leg) => kindOf(leg.accountId)))].sort() }
+  }
+  return { eval: of('eval'), funded: of('funded') }
+}
+
+test('two files of the same copied day, one imported on each calendar: each has its own trades, money and kind of account', async () => {
+  const { app, page } = await afternoon()
+  const sheet = page.getByTestId('import-sheet')
+  await dropFile(page, 'orders_history_evals.csv', dayFile(['01', '02']))
+  await expect(sheet.getByTestId('import-line')).toHaveCount(8)
+  await expect(sheet.getByTestId('import-book')).toHaveText('New trades go to your Eval calendar.')
+  await sheet.getByTestId('import-run').click()
+  await expect(dayPage(page).getByTestId('day-card')).toHaveCount(8)
+  await expect.poll(() => kept(app)).toEqual({ eval: { trades: 8, cents: 51_000, kinds: ['evaluation'] }, funded: { trades: 0, cents: 0, kinds: [] } })
+  await page.getByTestId('page-back').click()
+
+  await toggle(page).click()
+  await showing(page, 'funded')
+  await dropFile(page, 'orders_history_funded.csv', dayFile(['03', '04']))
+  await expect(sheet.getByTestId('import-line')).toHaveCount(8)
+  for (const line of await sheet.getByTestId('import-line').all()) await expect(line).toHaveAttribute('data-action', 'new')
+  await expect(sheet.getByTestId('import-book')).toHaveText('New trades go to your Funded calendar.')
+  await expect(sheet.getByTestId('import-elsewhere')).toHaveCount(0)
+  // The new accounts start as the calendar they go to.
+  await expect(sheet).toContainText('Funded 1')
+  await expect(sheet).not.toContainText('Eval 3')
+  await sheet.getByTestId('import-run').click()
+  await expect(dayPage(page).getByTestId('day-book')).toHaveText('Funded')
+  await expect(dayPage(page).getByTestId('day-card')).toHaveCount(8)
+  await expect.poll(() => kept(app)).toEqual({ eval: { trades: 8, cents: 51_000, kinds: ['evaluation'] }, funded: { trades: 8, cents: 50_750, kinds: ['funded'] } })
+  await page.getByTestId('page-back').click()
+  await expect(monthFigure(page)).toHaveText('+$507.50')
+  await toggle(page).click()
+  await expect(monthFigure(page)).toHaveText('+$510')
+})
+
+test('one file with every account: untick an account and all of its trades are left out; the same file then brings them to the other calendar', async () => {
+  const { app, page } = await afternoon()
+  const sheet = page.getByTestId('import-sheet')
+  await dropFile(page, 'orders_history_1.csv', dayFile())
+  const accounts = sheet.getByTestId('import-total')
+  await expect(accounts).toHaveCount(4)
+  const sum = sheet.getByTestId('import-total-sum')
+  await expect(sum).toContainText('All 4 accounts')
+  for (const at of [2, 3]) await accounts.nth(at).getByTestId('import-total-box').uncheck()
+  await expect(accounts).toHaveCount(4)
+  await expect(sum).toContainText('2 of 4 accounts')
+  await expect(sum).toContainText('+$510')
+  await sheet.getByTestId('import-run').click()
+  await expect(dayPage(page).getByTestId('day-card')).toHaveCount(8)
+  await expect.poll(() => kept(app)).toEqual({ eval: { trades: 8, cents: 51_000, kinds: ['evaluation'] }, funded: { trades: 0, cents: 0, kinds: [] } })
+  expect((await storedConfig(app)).accounts).toHaveLength(2)
+  await page.getByTestId('page-back').click()
+
+  await toggle(page).click()
+  await showing(page, 'funded')
+  await dropFile(page, 'orders_history_1.csv', dayFile())
+  await expect(sheet.getByTestId('import-run')).toContainText('Import 8 trades')
+  await sheet.getByTestId('import-run').click()
+  await expect(dayPage(page).getByTestId('day-book')).toHaveText('Funded')
+  await expect.poll(() => kept(app)).toEqual({ eval: { trades: 8, cents: 51_000, kinds: ['evaluation'] }, funded: { trades: 8, cents: 50_750, kinds: ['funded'] } })
+})
+
+test('trades he told in Funded, filled by a file dropped on Eval: the sheet says where they are, and the day opens there', async () => {
+  const at: Array<[number, 'long' | 'short']> = [[515, 'long'], [524, 'short'], [530, 'long'], [535, 'short'], [545, 'long'], [560, 'long'], [579, 'short'], [590, 'short']]
+  const { app, page } = await afternoon(at.map(([entryMin, direction]) => blankEntry({ rawText: `${direction} MES`, day: '2026-11-18', loggedAt: WEDNESDAY_AFTERNOON - 3_600_000, instrument: 'MES', direction, entryMin, book: 'funded' })))
+  const sheet = page.getByTestId('import-sheet')
+  await dropFile(page, 'orders_history_1.csv', dayFile())
+  await expect(sheet.getByTestId('import-line')).toHaveCount(8)
+  for (const line of await sheet.getByTestId('import-line').all()) await expect(line).toHaveAttribute('data-action', 'fills')
+  await expect(sheet.getByTestId('import-book')).toHaveCount(0)
+  await expect(sheet.getByTestId('import-elsewhere')).toHaveText('All 8 are in your Funded calendar.')
+  await sheet.getByTestId('import-run').click()
+  await expect(dayPage(page).getByTestId('day-book')).toHaveText('Funded')
+  await showing(page, 'funded')
+  await expect(dayPage(page).getByTestId('day-card')).toHaveCount(8)
+  const stored = await storedLog(app)
+  expect(stored).toHaveLength(8)
+  expect(stored.every((entry) => entry.data.book === 'funded' && entry.data.imported?.source === 'tradesyncer')).toBe(true)
 })
 
 // ---------------------------------------------------------------- 9. export
@@ -533,6 +810,30 @@ test('the switch is minuscule, first in the strip; Eval is plain, Funded is gold
   await showing(page, 'eval')
   await expect.poll(async () => (await metal(page)).opacity).toBe(0)
   expect(await accent()).toBe(plain.accent)
+})
+
+test('flipping back to Eval, the metal fades out as it is: gold to green on its first frame in every theme, never the app’s accent', async () => {
+  const { page } = await start()
+  /** The gradients and rings of the pill's two metal layers. */
+  const wears = (): Promise<string[]> =>
+    toggle(page).evaluate((element) =>
+      ['.book-knob', '.book-track'].flatMap((part) => {
+        const style = getComputedStyle(element.querySelector(part)!, '::before')
+        return [style.backgroundImage, style.boxShadow]
+      })
+    )
+  for (const theme of ['Charcoal', 'Midnight', 'Paper'] as const) {
+    await setTheme(page, theme)
+    await toggle(page).click()
+    await showing(page, 'funded')
+    await expect.poll(async () => (await metal(page)).opacity).toBe(1)
+    const rest = await wears()
+    await flipAndLook(page)
+    // Still fading, or already gone: what it wears while it goes is what it wore at rest.
+    expect(await wears(), theme).toEqual(rest)
+    await showing(page, 'eval')
+    await expect.poll(async () => (await metal(page)).opacity).toBe(0)
+  }
 })
 
 test('the knob springs and the view fades up once; a flip to Funded lights the pill for a moment, a flip to Eval does not; then nothing runs, also on coming back to the tab', async () => {
@@ -648,6 +949,74 @@ test('with Reduced motion the flip is instant both ways: the colours change, not
 })
 
 // ---------------------------------------------------------------- 11. widths, themes, cursors
+
+/** Everything in the trade page's bar lies wholly inside the window, up to its last button, and that one can be clicked. */
+async function barFits(page: Page, what: string): Promise<void> {
+  const out = await page.locator('.trade-bar').evaluate((bar) => {
+    const wide = document.documentElement.clientWidth
+    const past = [...bar.querySelectorAll('button, .book-tag')]
+      .map((each) => ({ name: each.textContent || each.getAttribute('aria-label'), box: each.getBoundingClientRect() }))
+      .filter(({ box }) => box.right > wide || box.left < 0)
+      .map(({ name, box }) => `${name} ends at ${Math.round(box.right)} of ${wide}`)
+    const more = bar.querySelector('[data-testid="entry-menu"]')!.getBoundingClientRect()
+    const top = document.elementFromPoint(more.right - 2, more.top + more.height / 2)
+    return { past, more: top?.closest('[data-testid="entry-menu"]') != null }
+  })
+  expect(out, what).toEqual({ past: [], more: true })
+}
+
+test('a narrow window: the trade’s bar keeps its star, its bin and its ⋯ inside, on a day of eleven trades and going through it', async () => {
+  const WEDNESDAY = '2026-11-18'
+  const day = Array.from({ length: 11 }, (_, index) => scoredTrade('', index % 2 ? -50 : 100, index % 2 ? -5_000 : 10_000, { day: WEDNESDAY, entryMin: 9 * 60 + 31 + index * 5, instrument: 'MES', direction: 'long', book: 'funded' as const }))
+  const said = blankEntry({ rawText: 'one more, by hand', day: WEDNESDAY, instrument: 'MES', direction: 'short', entryMin: 11 * 60, book: 'funded' })
+  const { app, page } = await start([...day, said])
+  await toggle(page).click()
+  await showing(page, 'funded')
+  await setWindowSize(app, page, 420, 860)
+  await dayCell(page, WEDNESDAY).click()
+  await dayPage(page).getByTestId('day-card-open').nth(10).click()
+  const position = page.locator('.trade-bar').getByTestId('trade-position')
+  await expect(position).toHaveText('Trade 11 of 11')
+  await expect(entryPage(page).getByTestId('page-back')).toHaveText('Wed Nov 18')
+  for (const width of [420, 480, 520, 521, 600]) {
+    await setWindowSize(app, page, width, 860)
+    await barFits(page, `trade at ${width}`)
+  }
+  await setWindowSize(app, page, 420, 860)
+  // One that is no trade of the count says what it is in the same place.
+  await page.keyboard.press('Alt+ArrowRight')
+  await expect(position).toHaveText('Said only')
+  await expect(position).toBeVisible()
+  await barFits(page, 'said only at 420')
+  await page.keyboard.press('Alt+ArrowLeft')
+  await expect(position).toHaveText('Trade 11 of 11')
+
+  // A write that failed: "Try again" is in the window too.
+  const failSaves = (value: boolean): Promise<void> => app.evaluate((_electron, on) => void ((globalThis as unknown as { __tnTest: { testHooks: { failSaves: boolean } } }).__tnTest.testHooks.failSaves = on), value)
+  await failSaves(true)
+  await entryPage(page).getByTestId('entry-star').click()
+  await expect(page.getByTestId('entry-saved')).toHaveAttribute('data-state', 'failed')
+  for (const width of [420, 521, 560, 600]) {
+    await setWindowSize(app, page, width, 860)
+    await barFits(page, `not saved at ${width}`)
+    await expect(page.getByTestId('entry-retry')).toBeVisible()
+  }
+  await failSaves(false)
+  await setWindowSize(app, page, 420, 860)
+  await page.getByTestId('entry-retry').click()
+  await expect(page.getByTestId('entry-saved')).toHaveAttribute('data-state', 'saved')
+  await expect(entryPage(page).getByTestId('entry-book')).toBeVisible()
+
+  // The bin's neighbour is the only way to "Move to Eval" and to going through the day.
+  await entryPage(page).getByTestId('entry-menu').click()
+  await expect(page.getByRole('menuitem', { name: 'Move to Eval' })).toBeVisible()
+  await page.getByRole('menuitem', { name: 'Go through the 11 trades without notes' }).click()
+  await expect(position).toHaveText('Going through the day · 1 of 11')
+  for (const width of [420, 500, 521, 530, 560, 583, 600, 640, 700]) {
+    await setWindowSize(app, page, width, 860)
+    await barFits(page, `walk at ${width}`)
+  }
+})
 
 test('420 px: nothing scrolls sideways with the switch and the four tabs; each theme gives each calendar its own accent, never gain or loss; one cursor family', async () => {
   const { app, page } = await start()

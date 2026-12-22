@@ -15,8 +15,9 @@
  * Every number comes from the files through src/shared/trades/import: nothing is worked out here
  * but sums of what the engine gave.
  */
+import { bookOf, otherBook } from '@shared/trades/book'
 import { accountIdOf, fileNet, joinPages, leadOf, newAccountsFor, parseFile, planImport, platformName, TRADESYNCER_PAGE } from '@shared/trades/import'
-import type { ImportAction, ImportPlan, ParsedFile, ParseFailure, PlannedEntry } from '@shared/trades/import'
+import type { FileTrade, ImportAction, ImportPlan, ParsedFile, ParseFailure, PlannedEntry } from '@shared/trades/import'
 import { journalClock } from '@shared/trades/time'
 import type { Account, AccountGroup, AccountKind, Book, Cents, ClockMinutes, DayKey, Direction, EntryData, Hundredths, ImportPrefs, JournalConfig, Entry } from '@shared/trades/types'
 import { clock, count, day as dayLabel } from '../format'
@@ -98,11 +99,14 @@ export interface Choices {
   firm: string
   /** "Also on", for a file of one account: the accounts ticked. null: as last time. */
   alsoOn: readonly string[] | null
-  /** Trades he left out, by their line's key. */
+  /** Trades he left out, by the keys of their line (`ReviewLine.keys`). */
   leftOut: ReadonlySet<string>
+  /** The file's accounts he left out (the boxes on their totals), by the platform's name: none of their trades is imported. */
+  skipped: ReadonlySet<string>
 }
 
-export const startingChoices = (): Choices => ({ names: {}, ties: {}, kind: 'evaluation', firm: '', alsoOn: null, leftOut: new Set() })
+/** `book`: the calendar showing. New accounts start as its kind (his to change on the sheet); it never says which calendar a trade goes to. */
+export const startingChoices = (book: Book = 'eval'): Choices => ({ names: {}, ties: {}, kind: book === 'funded' ? 'funded' : 'evaluation', firm: '', alsoOn: null, leftOut: new Set(), skipped: new Set() })
 
 /** In `Choices.ties`: the file's account is a new one. */
 export const NEW_ACCOUNT = ''
@@ -130,6 +134,8 @@ export function idBook(newId: () => string): IdBook {
 
 export interface ReviewLine {
   key: string
+  /** The keys of every account's trade on the line: left out by all of them, so it stays out whichever accounts he unticks after. */
+  keys: string[]
   action: ImportAction
   day: DayKey
   minutes: ClockMinutes
@@ -142,6 +148,8 @@ export interface ReviewLine {
   cents: Cents | null
   /** What happens to it: "New", "Already here", "Adds numbers to your 9:42 MES long". */
   note: string
+  /** The calendar it is in, or goes to when new. */
+  book: Book
   /** False: he left it out, or it is here already. */
   included: boolean
   planned: PlannedEntry
@@ -173,6 +181,8 @@ export interface AlsoOn {
 
 export interface ReviewTotal {
   platform: string
+  /** False: he left this account out. Its row stays, with the file's figures, to be ticked again. */
+  ticked: boolean
   /** The journal's name for it. */
   name: string
   trades: number
@@ -194,8 +204,13 @@ export interface Review {
   /** The trades in time order, by trading day. */
   days: Array<{ day: DayKey; label: string; lines: ReviewLine[] }>
   totals: ReviewTotal[]
-  /** Every account together, as the files have it. */
+  /** Every account together, as the files have it (the ones left out are not in it). */
   sum: Cents | null
+  /** How many of the files' accounts he left out. */
+  skipped: number
+  /** The calendar the new trades go to, and how many of the trades are in the other one. */
+  book: Book
+  elsewhere: number
   /** Whether the money is before fees (the file has none and no fee per side is set), or after. */
   fees: 'before' | 'after'
   tally: { trades: number; wins: number; losses: number; flats: number }
@@ -218,10 +233,7 @@ export interface ReviewOptions {
 /** The name of the group "Also on" keeps its boxes in. */
 export const COPY_GROUP_NAME = 'Copied together'
 
-const lineKey = (planned: PlannedEntry): string => {
-  const lead = leadOf(planned.trades)
-  return `${platformName(lead.account)}|${lead.key}`
-}
+const tradeKey = (trade: FileTrade): string => `${platformName(trade.account)}|${trade.key}`
 
 const sameMembers = (group: AccountGroup, ids: readonly string[]): boolean => group.members.length === ids.length && ids.every((id) => group.members.some((member) => member.accountId === id))
 
@@ -307,11 +319,14 @@ export function tieOffers(unknown: readonly string[], fileAccounts: number, acco
 
 /** What Import would do with these files, with what he chose on the sheet. Changes nothing. */
 export function reviewOf(files: readonly ParsedFile[], journal: { entries: readonly Entry[]; config: JournalConfig }, choices: Choices, options: ReviewOptions): Review {
-  const first = planImport(files, journal, { now: options.now, newId: options.newId, book: options.book })
+  const showing: Book = options.book ?? 'eval'
+  const skipped = (platform: string): boolean => choices.skipped.has(platformName(platform))
+  const planning = { now: options.now, newId: options.newId, book: showing, without: choices.skipped }
+  const first = planImport(files, journal, planning)
 
   // The accounts the files name and the journal does not know: his own when he says so (the
   // platform's name stored on it), else added, one by one so each keeps its id and its colour.
-  const unknown = first.accounts.filter((account) => account.accountId === null && platformName(account.name) !== '').sort((a, b) => byPlatformName(a.name, b.name))
+  const unknown = first.accounts.filter((account) => account.accountId === null && platformName(account.name) !== '' && !skipped(account.name)).sort((a, b) => byPlatformName(a.name, b.name))
   const tied = tieOffers(
     unknown.map((account) => account.name),
     first.accounts.length,
@@ -360,14 +375,15 @@ export function reviewOf(files: readonly ParsedFile[], journal: { entries: reado
     }
   }
 
-  const plan = config === journal.config ? first : planImport(files, { entries: journal.entries, config }, { now: options.now, newId: options.newId, book: options.book })
+  const plan = config === journal.config ? first : planImport(files, { entries: journal.entries, config }, planning)
   const zone = config.profile.timeZone
 
   const lines: ReviewLine[] = plan.entries.map((planned) => {
-    const key = lineKey(planned)
+    const keys = planned.trades.map(tradeKey)
     const nets = planned.trades.map((trade) => fileNet(trade, config.profile))
     return {
-      key,
+      key: tradeKey(leadOf(planned.trades)),
+      keys,
       action: planned.action,
       day: planned.day,
       minutes: planned.line.minutes,
@@ -378,7 +394,8 @@ export function reviewOf(files: readonly ParsedFile[], journal: { entries: reado
       exit: planned.line.exit,
       cents: nets.every((net) => net !== null) ? nets.reduce<number>((sum, net) => sum + net!, 0) : null,
       note: planned.line.note,
-      included: planned.action !== 'same' && !choices.leftOut.has(key),
+      book: planned.before === null ? showing : bookOf(planned.before),
+      included: planned.action !== 'same' && !keys.some((key) => choices.leftOut.has(key)),
       planned
     }
   })
@@ -388,6 +405,7 @@ export function reviewOf(files: readonly ParsedFile[], journal: { entries: reado
     const id = accountIdOf(total.account, config)
     return {
       platform: total.account,
+      ticked: !skipped(total.account),
       name: config.accounts.find((account) => account.id === id)?.name ?? total.account,
       trades: total.trades,
       wins: total.wins,
@@ -395,7 +413,8 @@ export function reviewOf(files: readonly ParsedFile[], journal: { entries: reado
       cents: total.grossCents === null ? null : total.grossCents - (total.feesCents ?? 0)
     }
   })
-  const withMoney = totals.filter((total) => total.cents !== null)
+  const taken = plan.totals.filter((total) => !skipped(total.account))
+  const withMoney = totals.filter((total) => total.ticked && total.cents !== null)
   const scored = lines.filter((line) => line.cents !== null)
 
   // The cut-off first and in his words; the engine's own sentence about it is left out, the rest follows.
@@ -426,7 +445,10 @@ export function reviewOf(files: readonly ParsedFile[], journal: { entries: reado
     days,
     totals,
     sum: withMoney.length === 0 ? null : withMoney.reduce((sum, total) => sum + total.cents!, 0),
-    fees: plan.totals.length > 0 && plan.totals.every((total) => total.grossCents === null || total.feesFrom !== null) ? 'after' : 'before',
+    skipped: totals.length - taken.length,
+    book: showing,
+    elsewhere: lines.filter((line) => line.book !== showing).length,
+    fees: taken.length > 0 && taken.every((total) => total.grossCents === null || total.feesFrom !== null) ? 'after' : 'before',
     tally: { trades: lines.length, wins: scored.filter((line) => line.cents! > 0).length, losses: scored.filter((line) => line.cents! < 0).length, flats: scored.filter((line) => line.cents === 0).length },
     warnings,
     count: lines.filter((line) => line.included).length
@@ -448,6 +470,8 @@ export interface ImportSteps {
   toast: string
   /** The day whose page opens after: the one that got the most trades, the latest of equals. */
   day: DayKey | null
+  /** The calendar it opens in: the one showing when any trade of that day is there, else the other (every one of them was found there). */
+  book: Book
 }
 
 const MAX_DISMISSED = 40
@@ -473,6 +497,8 @@ export function stepsOf(review: Review, dismiss: readonly string[] = [], today?:
   for (const line of taken) perDay.set(line.day, (perDay.get(line.day) ?? 0) + 1)
   const dayKeys = [...perDay.keys()].sort()
   const day = dayKeys.reduce<DayKey | null>((best, key) => (best === null || perDay.get(key)! >= perDay.get(best)! ? key : best), null)
+  const opened = taken.filter((line) => line.day === day)
+  const book = opened.length === 0 || opened.some((line) => line.book === review.book) ? review.book : otherBook(review.book)
   const label = (key: DayKey): string => dayLabel(key, today)
   const when = dayKeys.length === 0 ? '' : dayKeys.length === 1 ? label(dayKeys[0]!) : dayKeys.length === 2 ? `${label(dayKeys[0]!)} and ${label(dayKeys[1]!)}` : `${label(dayKeys[0]!)} to ${label(dayKeys[dayKeys.length - 1]!)}`
   const trades = count(taken.length, 'trade', 'trades')
@@ -504,7 +530,8 @@ export function stepsOf(review: Review, dismiss: readonly string[] = [], today?:
     update,
     label: `Import ${trades} for ${when}`,
     toast: `${trades} imported for ${when}`,
-    day
+    day,
+    book
   }
 }
 
@@ -514,7 +541,7 @@ export interface Doors {
   applyBatch: (batch: { create?: readonly EntryData[]; update?: ReadonlyArray<{ id: string; recipe: (data: EntryData) => EntryData }> }, undoLabel: string) => Promise<{ ok: boolean; made: string[] }>
   undoBatchStep: (label: string) => Promise<boolean>
   toast: (message: string, options: { action: { label: string; run: () => void } }) => unknown
-  openDay: (day: DayKey) => void
+  openDay: (day: DayKey, book: Book) => void
 }
 
 /**
@@ -533,6 +560,6 @@ export async function applyImport(steps: ImportSteps, doors: Doors): Promise<Imp
   const result = await doors.applyBatch({ create: steps.create, update: steps.update.map((item) => ({ id: item.id, recipe: () => item.data })) }, steps.label)
   if (!result.ok) return 'partly'
   doors.toast(steps.toast, { action: { label: 'Undo', run: () => void doors.undoBatchStep(steps.label) } })
-  if (steps.day !== null) doors.openDay(steps.day)
+  if (steps.day !== null) doors.openDay(steps.day, steps.book)
   return 'done'
 }

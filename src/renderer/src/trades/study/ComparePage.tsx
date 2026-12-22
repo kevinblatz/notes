@@ -3,14 +3,17 @@
  * (best first, as the look-alike line found them) flip against it on the right with ‹ › and
  * ← →. Each side shows its picture (the same role where both have one), how it went and its plan;
  * above them "In common: …", and under each "Only here: …", in words from similar.ts, never as a
- * score. Each side's heading opens its entry page. Under 760 px the two sides stack.
+ * score. Each side's heading opens its entry page, and names its calendar when the two are in
+ * different ones (Eval | Funded). Under 760 px the two sides stack.
  *
  * Opened over the strip by `openCompare(pinnedId, otherIds)`.
  */
 import '../../styles/trades-study.css'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { bookOf } from '@shared/trades/book'
 import type { Entry } from '@shared/trades/types'
 import { backPage, openEntry } from '../actions'
+import { BookTag } from '../BookSwitch'
 import { EntryChart, useHasEntryChart } from '../chart/TradeChart'
 import { FactSheet } from '../facts/FactSheet'
 import { useConfig, useEntry, useToday } from '../select'
@@ -46,6 +49,9 @@ export function ComparePage({ pinnedId, otherIds }: ComparePageProps) {
   const facts = useMemo(() => (pinned && other ? compareFacts(pinned, other, config) : null), [pinned, other, config])
   const pictures = useMemo(() => (pinned && other ? pairedPictures(pinned.data, other.data) : null), [pinned, other])
 
+  // The one page where both calendars can show at once: two of one calendar need no tag.
+  const tagged = pinned !== null && other !== null && bookOf(pinned.data) !== bookOf(other.data)
+
   // With no picture on either side no frame is drawn; with one, the other side keeps its place.
   const leftDrawn = useHasEntryChart(pinned?.id ?? '')
   const rightDrawn = useHasEntryChart(other?.id ?? '')
@@ -78,8 +84,8 @@ export function ComparePage({ pinnedId, otherIds }: ComparePageProps) {
               <span className="compare-facts">{facts.common.length > 0 ? facts.common.join(' · ') : 'Nothing in particular'}</span>
             </p>
             <div className="compare-sides">
-              <CompareSide entry={pinned} pinned only={facts.onlyLeft} picture={pictures.left} pictures={hasPictures} testId="compare-left" />
-              <CompareSide key={other.id} entry={other} pinned={false} only={facts.onlyRight} picture={pictures.right} pictures={hasPictures} testId="compare-right" />
+              <CompareSide entry={pinned} pinned tagged={tagged} only={facts.onlyLeft} picture={pictures.left} pictures={hasPictures} testId="compare-left" />
+              <CompareSide key={other.id} entry={other} pinned={false} tagged={tagged} only={facts.onlyRight} picture={pictures.right} pictures={hasPictures} testId="compare-right" />
             </div>
           </>
         ) : null}
@@ -93,12 +99,14 @@ interface CompareSideProps {
   pinned: boolean
   only: string[]
   picture: ReturnType<typeof pairedPictures>['left']
+  /** The two are in different calendars (Eval | Funded): each side then says which it is in. */
+  tagged: boolean
   /** Either side has a picture: a side without one shows a quiet frame in its place. */
   pictures: boolean
   testId: string
 }
 
-function CompareSide({ entry, pinned, only, picture, pictures, testId }: CompareSideProps) {
+function CompareSide({ entry, pinned, tagged, only, picture, pictures, testId }: CompareSideProps) {
   const config = useConfig()
   const today = useToday()
   const title = titleOf(entry.data, config, today)
@@ -110,6 +118,7 @@ function CompareSide({ entry, pinned, only, picture, pictures, testId }: Compare
         <button type="button" className="compare-open" onClick={() => openEntry(entry.id)} title={`Open ${title}`}>
           {title}
         </button>
+        {tagged ? <BookTag book={bookOf(entry.data)} testId={`${testId}-book`} /> : null}
         {pinned ? <span className="compare-pinned">pinned</span> : null}
       </header>
       {drawn ? (

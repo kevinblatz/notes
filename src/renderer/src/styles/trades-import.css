@@ -379,6 +379,19 @@
 .import-total-money {
   justify-self: end;
 }
+/* A box on each account: whose trades this import takes. */
+.import-totals.has-boxes {
+  grid-template-columns: 16px auto minmax(0, 1fr) auto auto;
+}
+.import-totals.has-boxes .import-total {
+  align-items: center;
+}
+.import-total.is-out > :not(.import-check) {
+  opacity: 0.5;
+}
+.import-total.is-out .money-figure {
+  color: var(--ink-soft);
+}
 .import-total.is-sum {
   margin-top: 3px;
   padding-top: 8px;
@@ -463,8 +476,21 @@
   .import-line.has-sentence .import-line-note {
     grid-row: 3;
   }
+  /* "Already here, in Eval" beside the money leaves no room for the trade: it goes under it, as a sentence does. */
+  .import-line.is-elsewhere .import-line-note {
+    grid-column: 3 / -1;
+    grid-row: 3;
+    padding-bottom: 3px;
+    text-align: left;
+  }
+  .import-line.is-elsewhere.has-sentence .import-line-note {
+    grid-column: 2 / -1;
+  }
   .import-totals {
     grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .import-totals.has-boxes {
+    grid-template-columns: 16px minmax(0, 1fr) auto auto;
   }
   .import-total-platform {
     display: none;

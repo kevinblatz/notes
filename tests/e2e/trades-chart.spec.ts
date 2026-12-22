@@ -416,6 +416,33 @@ test('the trade page draws the trade on the day’s chart, cropped around it, zo
   await expect(tile.getByTestId('log-tile-chart')).toHaveAttribute('data-view', 'trade')
 })
 
+test('a trade moved to the Funded calendar keeps the chart of its day, which is on the Eval page', async () => {
+  const picture = fixture('page-liberation-1080.png')
+  const { app, page } = await dayWith(picture.cases.find((each) => each.refusal === null)!.hints.fills)
+  await pasteChart(app, page, picture.file)
+  await expect(page.getByTestId('day-chart-drawing')).toBeVisible()
+  const [first] = await marksOf(app)
+  await tabTo(page, page.locator(`[data-testid="chart-trade"][data-entry-id="${first!.entry.id}"]`), 30)
+  await page.keyboard.press('Enter')
+  const drawn = page.getByTestId('entry-stage').getByTestId('entry-chart')
+  await expect(drawn).toBeVisible()
+  const crop = await drawn.getAttribute('data-crop')
+  await page.getByTestId('entry-menu').click()
+  await page.getByRole('menuitem', { name: 'Move to Funded' }).click()
+  await expect(page.getByTestId('entry-page')).toHaveCount(0)
+
+  // Opened in Funded, where that day's page has no chart of its own: the same candles, cut the same.
+  await page.locator('.dp-date').click()
+  await page.keyboard.press('Control+Shift+E')
+  await expect(page.getByTestId('day-book')).toHaveText('Funded')
+  await expect(page.getByTestId('day-card')).toHaveCount(1)
+  await page.getByTestId('day-card-open').click()
+  await expect(page.getByTestId('entry-book')).toHaveText('Funded')
+  await expect(drawn).toBeVisible()
+  await expect(drawn).toHaveAttribute('data-crop', crop!)
+  expect((await storedDays(app)).map((record) => record.data.book ?? 'eval')).toEqual(['eval'])
+})
+
 test('Study: before the reveal the trade is cut at its entry candle with nothing of the result in the DOM; after it, the whole trade', async () => {
   const picture = fixture('page-liberation-1080.png')
   const reads = picture.cases.find((each) => each.refusal === null)!

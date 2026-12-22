@@ -8,7 +8,8 @@ import { describe, expect, it } from 'vitest'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { newAccountsFor, planImport } from '@shared/trades/import'
 import { sanitizeEntryData, sanitizeJournalConfig } from '@shared/trades/sanitize'
-import type { Account, Entry, EntryData, JournalConfig } from '@shared/trades/types'
+import { bookOf, withBook } from '@shared/trades/book'
+import type { Account, Book, Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import { applyImport, COPY_GROUP_NAME, failureText, idBook, readFiles, reviewOf, startingChoices, stepsOf, withDismissed, type Choices, type Doors, type GivenFile, type Review } from '../../../src/renderer/src/trades/import/flow'
 
 const ZONE = 'America/Chicago'
@@ -35,7 +36,7 @@ function harness(config: JournalConfig = defaultJournalConfig(ZONE, NOW), entrie
 
 /** A journal that takes what the doors are given, as the window's store would (entries through the sanitiser). */
 function journal(start: JournalConfig) {
-  const state = { config: start, entries: [] as Entry[], calls: [] as string[], toasts: [] as string[], opened: [] as string[], failConfig: false, failBatch: false }
+  const state = { config: start, entries: [] as Entry[], calls: [] as string[], toasts: [] as string[], opened: [] as string[], openedIn: [] as string[], failConfig: false, failBatch: false }
   const entryId = ids('entry')
   const doors: Doors = {
     saveConfig: async (recipe) => {
@@ -59,9 +60,10 @@ function journal(start: JournalConfig) {
       state.calls.push('toast')
       state.toasts.push(message)
     },
-    openDay: (day) => {
+    openDay: (day, book) => {
       state.calls.push('open')
       state.opened.push(day)
+      state.openedIn.push(book)
     }
   }
   return { state, doors }
@@ -245,6 +247,123 @@ describe('importing', () => {
       expect(update.map((item) => item.id), book).toEqual([`typed-${book}-1`])
       expect(update[0]!.data.legs.length, book).toBeGreaterThan(0)
     }
+  })
+
+  describe('Eval | Funded: whose trades, and which calendar', () => {
+    const ONE = 'APEX-000000-01'
+    const TWO = 'APEX-000000-02'
+    const THREE = 'APEX-000000-03'
+    const FOUR = 'APEX-000000-04'
+    /** The rows of these accounts only, as a copier's file of a part of his accounts. */
+    const part = (accounts: string[], name: string): GivenFile => {
+      const whole = given('day-four-accounts.csv')
+      const rows = whole.text.split('\r\n')
+      return { name, text: [rows[0]!, ...rows.slice(1).filter((line) => accounts.some((each) => line.endsWith(each)))].join('\r\n') }
+    }
+    /** The sheet with a calendar showing, against a journal that keeps what it is given in that calendar. */
+    function sheet() {
+      const newId = ids('id')
+      const book = idBook(ids('kept'))
+      const { state, doors } = journal(defaultJournalConfig(ZONE, NOW))
+      const look = (file: GivenFile, showing: Book, choices: Partial<Choices> = {}): Review =>
+        reviewOf(readFiles([file], ZONE).files, { config: state.config, entries: state.entries }, { ...startingChoices(showing), ...choices }, { now: NOW, newId, ids: book, today: TODAY, book: showing })
+      const run = async (review: Review, showing: Book): Promise<void> => {
+        const had = new Set(state.entries.map((entry) => entry.id))
+        expect(await applyImport(stepsOf(review, [], TODAY), doors)).toBe('done')
+        state.entries = state.entries.map((entry) => (had.has(entry.id) ? entry : { ...entry, data: withBook(entry.data, showing) }))
+      }
+      const made = (showing: Book): Array<{ trades: number; cents: number; accounts: string[] }> => {
+        const own = state.entries.filter((entry) => bookOf(entry.data) === showing)
+        const named = (id: string | null): string => state.config.accounts.find((account) => account.id === id)?.platformIds?.[0] ?? ''
+        return [{ trades: own.length, cents: own.flatMap((entry) => entry.data.legs).reduce((sum, leg) => sum + (leg.netCents ?? 0), 0), accounts: [...new Set(own.flatMap((entry) => entry.data.legs.map((leg) => named(leg.accountId))))].sort() }]
+      }
+      return { state, look, run, made }
+    }
+
+    it('two files of the same copied trades, one for each calendar: each keeps its own money', async () => {
+      const { look, run, made } = sheet()
+      await run(look(part([ONE, TWO], 'evals.csv'), 'eval'), 'eval')
+      const second = look(part([THREE, FOUR], 'funded.csv'), 'funded')
+      expect(second.plan.counts).toMatchObject({ new: 8, joins: 0 })
+      await run(second, 'funded')
+      expect(made('eval')).toEqual([{ trades: 8, cents: 51000, accounts: [ONE, TWO] }])
+      expect(made('funded')).toEqual([{ trades: 8, cents: 50750, accounts: [THREE, FOUR] }])
+    })
+
+    it('one file with every account: the ones unticked are left out whole, and the same file brings them to the other calendar', async () => {
+      const { state, look, run, made } = sheet()
+      const whole = given('day-four-accounts.csv')
+      const all = look(whole, 'eval')
+      expect(all.totals.map((total) => total.ticked)).toEqual([true, true, true, true])
+      const evals = look(whole, 'eval', { skipped: new Set(['apex-000000-03', 'apex-000000-04']) })
+      // Their rows stay, with the file's figures, to be ticked again; nothing else of theirs does.
+      expect(evals.totals.map((total) => [total.platform, total.ticked, total.cents])).toEqual([[ONE, true, 25625], [TWO, true, 25375], [THREE, false, 25375], [FOUR, false, 25375]])
+      expect(evals.newAccounts.map((account) => [account.platform, account.name])).toEqual([[ONE, 'Eval 1'], [TWO, 'Eval 2']])
+      expect(evals.sum).toBe(51000)
+      expect(evals.tally).toEqual({ trades: 8, wins: 4, losses: 3, flats: 1 })
+      expect(evals.days[0]!.lines[0]!.cents).toBe(50000)
+      await run(evals, 'eval')
+      expect(state.config.accounts.map((account) => account.platformIds)).toEqual([[ONE], [TWO]])
+      // Then the same file with Funded showing, every account ticked: the evals' trades are here, the funded ones are new.
+      const funded = look(whole, 'funded')
+      expect(funded.plan.counts).toEqual({ new: 8, fills: 0, joins: 0, refresh: 0, same: 8 })
+      expect(funded.newAccounts.map((account) => account.name)).toEqual(['Funded 1', 'Funded 2'])
+      expect(funded.count).toBe(8)
+      await run(funded, 'funded')
+      expect(made('eval')).toEqual([{ trades: 8, cents: 51000, accounts: [ONE, TWO] }])
+      expect(made('funded')).toEqual([{ trades: 8, cents: 50750, accounts: [THREE, FOUR] }])
+      // With no account ticked there is nothing to import, and nothing is said of the file's trades being here.
+      const none = look(whole, 'eval', { skipped: new Set([ONE, TWO, THREE, FOUR].map((name) => name.toLowerCase())) })
+      expect([none.count, none.sum, none.tally.trades, none.newAccounts, none.skipped]).toEqual([0, null, 0, [], 4])
+    })
+
+    it('a trade he left out stays out when he unticks an account after it', () => {
+      const { look } = sheet()
+      const whole = given('day-four-accounts.csv')
+      const line = look(whole, 'eval').days[0]!.lines[2]!
+      const less = look(whole, 'eval', { leftOut: new Set(line.keys), skipped: new Set([ONE.toLowerCase()]) })
+      expect(less.days[0]!.lines.map((each) => each.included)).toEqual([true, true, false, true, true, true, true, true])
+    })
+
+    it('the kind of the new accounts starts as the calendar showing', () => {
+      const { look } = sheet()
+      const whole = given('day-four-accounts.csv')
+      expect(startingChoices().kind).toBe('evaluation')
+      expect(startingChoices('eval').kind).toBe('evaluation')
+      const got = look(whole, 'funded')
+      expect(got.newAccounts.map((account) => account.name)).toEqual(['Funded 1', 'Funded 2', 'Funded 3', 'Funded 4'])
+      expect(got.config.accounts.every((account) => account.kind === 'funded')).toBe(true)
+      // His to change, as before.
+      expect(look(whole, 'funded', { kind: 'evaluation' }).newAccounts.map((account) => account.name)).toEqual(['Eval 1', 'Eval 2', 'Eval 3', 'Eval 4'])
+    })
+
+    it('the day opens in the calendar the trades are in: the one showing when any of them is there, else the other', async () => {
+      const { state, look, run } = sheet()
+      const whole = given('day-four-accounts.csv')
+      const day = look(whole, 'eval').days[0]!.day
+      const said = (id: string, patch: Partial<EntryData>): Entry => asEntry(id, sanitizeEntryData({ kind: 'trade', day, loggedAt: NOW, instrument: 'MES', book: 'funded', rawText: 'told Q', ...patch }, NOW))
+      // Every one of the file's trades is one he typed in Funded; Eval is showing.
+      const times = look(whole, 'eval').days[0]!.lines.map((line) => ({ entryMin: line.minutes, direction: line.direction }))
+      state.entries = times.map((at, index) => said(`said-${index}`, at))
+      const filled = look(whole, 'eval')
+      expect(filled.plan.counts).toMatchObject({ fills: 8, new: 0 })
+      expect(filled.elsewhere).toBe(8)
+      expect(filled.days[0]!.lines.every((line) => line.book === 'funded')).toBe(true)
+      expect(stepsOf(filled, [], TODAY)).toMatchObject({ day, book: 'funded' })
+      // Six of them, and two new ones: the new ones are on the calendar showing, so that is the page.
+      state.entries = state.entries.slice(0, 6)
+      const mixed = look(whole, 'eval')
+      expect(mixed.elsewhere).toBe(6)
+      expect(stepsOf(mixed, [], TODAY).book).toBe('eval')
+      // The two left out: nothing of this import is on the calendar showing.
+      const fresh = mixed.days[0]!.lines.filter((line) => line.action === 'new').flatMap((line) => line.keys)
+      expect(stepsOf(look(whole, 'eval', { leftOut: new Set(fresh) }), [], TODAY).book).toBe('funded')
+      expect(look(whole, 'funded').elsewhere).toBe(0)
+      expect(stepsOf(look(whole, 'funded'), [], TODAY).book).toBe('funded')
+      state.entries = times.map((at, index) => said(`said-${index}`, at))
+      await run(look(whole, 'eval'), 'eval')
+      expect([state.opened, state.openedIn]).toEqual([[day], ['funded']])
+    })
   })
 
   it('remembers the Downloads files it took, the newest 40', () => {

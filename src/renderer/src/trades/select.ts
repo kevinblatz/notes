@@ -8,7 +8,7 @@
  *
  *   useEntry(id)            one entry (the draft included), or null
  *   useAllEntries()         every live entry, in no particular order
- *   useQueryContext()       the QueryContext for query.ts and stats.ts (config, today, the lens's scope, tells)
+ *   useQueryContext(book?)  the QueryContext for query.ts and stats.ts (config, today, the lens's scope, tells)
  *   useLensEntries()        the entries the lens lets through (Log, Stats and Study start here)
  *   useScopeEntries()       the lens without its period (the Calendar pages by month itself)
  *   useLensSummary()        "23 entries · 61 account results · 13W 7L 2BE · +6.5R · +$3,240" as numbers
@@ -39,7 +39,7 @@
  *
  * The same answers without a hook, for actions: the functions taking a TradesState.
  */
-import { bookOf, daySlot, soleBookOf } from '@shared/trades/book'
+import { bookOf, BOOKS, daySlot, soleBookOf } from '@shared/trades/book'
 import { compareWhen, facetCounts, filterEntries, groupEntries, isLive, queryContext, searchEntries, sortEntries, summarize, tradeNumbers, type Facet, type Grouping, type QueryContext, type Summary } from '@shared/trades/query'
 import { findLookAlikes, type LookAlike } from '@shared/trades/similar'
 import { computerZone, sameClock, tradingDayAt } from '@shared/trades/time'
@@ -59,6 +59,9 @@ function memo<Args extends readonly unknown[], Result>(compute: (...args: Args) 
     return last
   }
 }
+
+/** Newest first when no column is sorted: the Log is never in "no particular order". */
+const WHEN_DESC: SortKey[] = [{ by: 'when', dir: 'desc' }]
 
 /** Today's trading day on the journal's clock. Worked out when asked, so it is right after midnight too. */
 export function todayOf(state: TradesState = getTrades()): DayKey {
@@ -115,11 +118,11 @@ const stableConfig = (() => {
   }
 })()
 
-const contextOf = memo((entries: Entry[], config: JournalConfig, today: DayKey, scope: Lens['scope']): QueryContext => queryContext(config, entries, today, scope))
+const contexts = perBook(() => (entries: Entry[], config: JournalConfig, today: DayKey, scope: Lens['scope']): QueryContext => queryContext(config, entries, today, scope))
 
-/** The tells (first trade of the day, after a loss, a quick re-entry) are worked out within the calendar showing. */
-export function queryContextOf(state: TradesState = getTrades()): QueryContext {
-  return contextOf(bookEntries(state), stableConfig(state.config), todayOf(state), state.config.ui.lens.scope)
+/** The tells (first trade of the day, after a loss, a quick re-entry) are worked out within one calendar: the one showing, unless named. */
+export function queryContextOf(state: TradesState = getTrades(), book: Book = showingBook(state)): QueryContext {
+  return contexts[book](bookEntries(state, book), stableConfig(state.config), todayOf(state), state.config.ui.lens.scope)
 }
 
 // Keyed on the parts of the lens that choose entries, never on the lens object: $ | R makes a new
@@ -132,6 +135,17 @@ const filterMemo = memo((entries: Entry[], scope: Lens['scope'], period: Lens['p
 export function lensEntries(state: TradesState = getTrades()): Entry[] {
   const lens = state.config.ui.lens
   return filterMemo(bookEntries(state), lens.scope, lens.period, lens.filters, queryContextOf(state))
+}
+
+/**
+ * Both calendars under the lens, in the Log's order (More › Export CSV). Each calendar is asked by
+ * itself, with its own tells, so the file holds exactly what the two of them list; only the order
+ * is over both (no sort reads the tells).
+ */
+export function bothCalendarsUnderLens(state: TradesState = getTrades()): Entry[] {
+  const { lens, arrangement } = state.config.ui
+  const listed = BOOKS.flatMap((book) => filterEntries(bookEntries(state, book), { ...lens, unit: 'money' }, queryContextOf(state, book)))
+  return sortEntries(listed, arrangement.sort.length > 0 ? arrangement.sort : WHEN_DESC, queryContextOf(state))
 }
 
 const ALL_TIME: Lens['period'] = { type: 'all' }
@@ -166,9 +180,6 @@ export interface LogRows {
   /** Ids in the order the Log shows them, each once (a grouping that repeats rows counts the first place). */
   order: string[]
 }
-
-/** Newest first when no column is sorted: the Log is never in "no particular order". */
-const WHEN_DESC: SortKey[] = [{ by: 'when', dir: 'desc' }]
 
 const logRowsMemo = memo((entries: Entry[], sort: SortKey[], group: Dimension | null, search: string, ctx: QueryContext): LogRows => {
   let rows = entries
@@ -339,9 +350,9 @@ export function useToday(): DayKey {
   return useTrades(todayOf)
 }
 
-export function useQueryContext(): QueryContext {
+export function useQueryContext(book?: Book): QueryContext {
   useClockOffset()
-  return useTrades(queryContextOf)
+  return useTrades((s) => queryContextOf(s, book ?? showingBook(s)))
 }
 
 export function useLensEntries(): Entry[] {

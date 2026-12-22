@@ -7,7 +7,9 @@
  * In the code the concept is a book; on screen it is always the calendar ("Eval", "Funded",
  * "your Funded calendar").
  */
-import type { Book, DayKey } from './types'
+import { isSaidOnly } from './math'
+import { isCounted } from './query'
+import type { Book, DayKey, Entry } from './types'
 
 export const BOOKS: readonly Book[] = ['eval', 'funded']
 export const BOOK_NAME: Readonly<Record<Book, string>> = { eval: 'Eval', funded: 'Funded' }
@@ -25,19 +27,17 @@ export function withBook<T extends { book?: 'funded' }>(data: T, book: Book): T 
 }
 
 /**
- * Of these entries (his trades of the journal), the calendar that has some on `day` when only one
- * of the two has; undefined when both or neither do. Where to open a day that is named without
- * a calendar ("Open the day" of the review reminder).
+ * Of these entries (his trades of the journal), the calendar he traded in on `day` when it is only
+ * one of the two; undefined when it is both. A trade is one that counts, or one he typed or told Q
+ * that no file has yet; a setup he passed on, or words with no trade in them, says where to look only
+ * when neither calendar has a trade. Where to open a day that is named without a calendar ("Open the
+ * day" of the review reminder).
  */
-export function soleBookOf(entries: Iterable<{ data: { day: DayKey; book?: unknown } }>, day: DayKey): Book | undefined {
-  let found: Book | undefined
-  for (const entry of entries) {
-    if (entry.data.day !== day) continue
-    const book = bookOf(entry.data)
-    if (found === undefined) found = book
-    else if (found !== book) return undefined
-  }
-  return found
+export function soleBookOf(entries: Iterable<Entry>, day: DayKey): Book | undefined {
+  const that = [...entries].filter((entry) => entry.data.day === day)
+  const traded = that.filter((entry) => isCounted(entry) || isSaidOnly(entry.data))
+  const books = new Set((traded.length > 0 ? traded : that).map((entry) => bookOf(entry.data)))
+  return books.size === 1 ? [...books][0] : undefined
 }
 
 /** A day page's slot in TradesState.days and dayExtras. */

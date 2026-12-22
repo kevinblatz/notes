@@ -103,19 +103,20 @@ function copySize(member: { contracts: number | null }, lead: { contracts: numbe
 /**
  * The legs of the other accounts of the copy group, when a file's account is a member: one per
  * member that is not archived and has no leg yet, with a size and no money (math.ts works the
- * money out from the prices and says "worked out").
+ * money out from the prices and says "worked out"). Never on an account he left out of the import.
  */
-function copyLegs(trades: readonly FileTrade[], taken: ReadonlySet<string>, config: JournalConfig, newId: () => string): Leg[] {
+function copyLegs(trades: readonly FileTrade[], taken: ReadonlySet<string>, config: JournalConfig, options: Pick<PlanOptions, 'newId' | 'without'>): Leg[] {
   const group = config.groups.find((item) => item.id === (config.importing?.copyTo ?? null))
   if (!group) return []
   const lead = trades.map((trade) => ({ trade, member: group.members.find((member) => member.accountId === accountIdOf(trade.account, config)) })).find((item) => item.member)
   if (!lead || !lead.member) return []
+  const leftOut = new Set([...(options.without ?? [])].map((name) => accountIdOf(name, config)))
   const legs: Leg[] = []
   for (const member of group.members) {
-    if (taken.has(member.accountId)) continue
+    if (taken.has(member.accountId) || leftOut.has(member.accountId)) continue
     const account = config.accounts.find((item) => item.id === member.accountId)
     if (!account || account.archived) continue
-    legs.push({ id: newId(), accountId: member.accountId, unnamed: null, contracts: copySize(member, lead.member, lead.trade.qty), instrument: null, status: 'taken', netCents: null, netFrom: null, feesCents: null })
+    legs.push({ id: options.newId(), accountId: member.accountId, unnamed: null, contracts: copySize(member, lead.member, lead.trade.qty), instrument: null, status: 'taken', netCents: null, netFrom: null, feesCents: null })
   }
   return legs
 }
@@ -200,7 +201,7 @@ export function entryFromTrades(trades: readonly FileTrade[], config: JournalCon
   putNumbers(draft, lead, config, true)
   const legs = ordered.map((trade) => fileLeg(options.newId(), trade, config))
   const taken = new Set(legs.map((leg) => leg.accountId).filter((id): id is string => id !== null))
-  draft.legs = [...legs, ...copyLegs(ordered, taken, config, options.newId)]
+  draft.legs = [...legs, ...copyLegs(ordered, taken, config, options)]
   draft.imported = { source: lead.source ?? 'tradovate', at: options.now, contract: lead.contract, trades: ordered.map(markOf), tIn: lead.tIn, tOut: lead.tOut }
   return settled(draft, config, options)
 }
@@ -254,7 +255,7 @@ function fillTyped(before: EntryData, trades: readonly FileTrade[], config: Jour
     else if (leg.origin?.from === 'words') his.push({ ...leg, netCents: null, netFrom: null })
   }
   const hisAccounts = new Set(his.map((leg) => leg.accountId).filter((id): id is string => id !== null))
-  const copies = copyLegs(ordered, new Set([...named, ...hisAccounts]), config, options.newId)
+  const copies = copyLegs(ordered, new Set([...named, ...hisAccounts]), config, options)
   draft.legs = [...fromFile, ...copies, ...his]
   draft.imported = { source: lead.source ?? 'tradovate', at: options.now, contract: lead.contract, trades: ordered.map(markOf), tIn: lead.tIn, tOut: lead.tOut }
   return settled(draft, config, options)

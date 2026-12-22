@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react'
 import { ArrowLeft, ArrowUpRight, ChevronDown, Clock3, Import, Search, Sparkles } from 'lucide-react'
+import { BOOK_NAME } from '@shared/trades/book'
 import { clockText } from '@shared/trades/time'
 import { ensureJournalLoaded, openEntry, openImport } from '../../trades/actions'
+import { calendarsNamed, withoutCalendar } from '../namedCalendar'
 import { useJournal } from './evidence'
 import {
   analyze,
@@ -247,8 +249,12 @@ function Readout({
   )
 }
 
-export default function Insights({ query = '', onAsk, onBack, openTrades }: Props) {
-  const { journal, loaded, error } = useJournal()
+export default function Insights({ query: asked = '', onAsk, onBack, openTrades }: Props) {
+  // Opened from an answer about one calendar (Eval | Funded): that calendar's trades, and its name in the heading.
+  const named = calendarsNamed(asked)
+  const book = named.length === 1 ? named[0] : undefined
+  const query = book ? withoutCalendar(asked) : asked
+  const { journal, loaded, error } = useJournal(book)
   const [period, setPeriod] = useState<Range>(() => rangeOf(query))
   const [selected, setSelected] = useState<Basis | undefined>()
   const [input, setInput] = useState(() =>
@@ -267,7 +273,7 @@ export default function Insights({ query = '', onAsk, onBack, openTrades }: Prop
         <button type="button" className="qi-link" onClick={onBack}>
           <ArrowLeft size={15} aria-hidden /> Q
         </button>
-        <h2>Trade insights</h2>
+        <h2>Trade insights{book ? ` · ${BOOK_NAME[book]}` : ''}</h2>
         {loaded && journal.rows.length > 0 ? (
           <div className="qi-filters">
             <select

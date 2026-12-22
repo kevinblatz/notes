@@ -120,6 +120,11 @@ it('reads personal numbers before teaching general definitions', async () => {
   expect(await query('What are my best setups?')).toContain('same tag')
   expect(await query('Teach me about win rate')).toContain('Open the topic')
 })
+it('keeps a question about his own calendar away from the news, and the economic calendar with it', async () => {
+  const news = 'No market snapshot is available. Check News for feed status.'
+  for (const question of ['How much did I make on my Funded calendar this month?', 'how am I doing on my funded calendar', 'what is my win rate in my funded calendar?', 'show my trades on the calendar']) expect(await query(question), question).not.toBe(news)
+  for (const question of ['what is on the economic calendar', 'what’s on the calendar today']) expect(await query(question), question).toBe(news)
+})
 it('uses only the requested symbol for fee totals', async () => {
   expect(await query('How much did I pay in fees for NQ?')).toContain('−$3 in fees on 3 of 3')
   expect(await query('How much did I pay in fees for MNQ?')).toContain('didn’t find')

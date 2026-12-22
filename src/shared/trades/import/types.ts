@@ -214,6 +214,16 @@ export interface PlanOptions {
    * every leg is on its account. Import then stores them with the entries.
    */
   accounts?: readonly Account[]
-  /** The calendar the new trades will go to (book.ts: the one showing). Missing: Eval. It decides no match, only whose trades `alongside` may touch. */
+  /**
+   * The calendar the new trades will go to (book.ts: the one showing). Missing: Eval. Another
+   * account's fill joins an entry only there; his own entries are looked for there first; and
+   * `alongside` touches a trade by the accounts of its own calendar.
+   */
   book?: Book
+  /**
+   * Platform accounts he left out on the sheet, as the files name them (however they are spaced or
+   * written): none of their trades is imported and no leg is put on them, and each keeps its row in
+   * `accounts` and `totals`.
+   */
+  without?: ReadonlySet<string>
 }

@@ -5,14 +5,15 @@
  *
  * One native button with role="switch": both words always show, a click anywhere on it flips (it
  * is a flip, not a choice that ignores a click on the side already showing), Space and Enter work
- * as on any button, ← and Home choose Eval, → and End Funded. Ctrl+Shift+E does the same from
+ * as on any button (once each, however long they are held), ← and Home choose Eval, → and End Funded. Ctrl+Shift+E does the same from
  * anywhere in Trades (App.tsx). Screen readers hear "Funded calendar, switch, on/off", and every
  * flip says "Funded calendar." or "Eval calendar." (actions.ts `flipBook`).
  *
  * Funded is the step up, and looks it (styles/trades.css "Eval | Funded"): Eval is a plain knob in
  * the app's calm accent; Funded is gold turning to money green, with a soft glow. The knob squishes
  * under the press and springs across. Flipping to Funded lights the pill once (a shimmer, a few
- * glints that pop and fade, all inside 600 ms); flipping back to Eval is calm.
+ * glints that pop and fade, all inside 600 ms); flipping back to Eval is calm: the metal fades out
+ * as gold and green, and never passes through another colour.
  */
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { BOOK_NAME } from '@shared/trades/book'
@@ -101,6 +102,11 @@ export function BookSwitch() {
       data-testid="book-switch"
       onClick={() => flipBook()}
       onKeyDown={(event) => {
+        // Held down, Enter clicks a button again and again: here one press is one flip, as Space's is.
+        if (event.key === 'Enter' && event.repeat) {
+          event.preventDefault()
+          return
+        }
         if (event.altKey || event.ctrlKey || event.metaKey) return
         const to: Book | null = event.key === 'ArrowLeft' || event.key === 'Home' ? 'eval' : event.key === 'ArrowRight' || event.key === 'End' ? 'funded' : null
         if (!to) return

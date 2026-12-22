@@ -14,7 +14,8 @@
  *   library\bias-cache.json   the News tab's saved copy of public headlines, calendar and delayed
  *                             prices: nothing of his, fetched again by itself. Not copied.
  *   Local Storage\            Chromium's store for the page: Q's memory and chat (tn.q.coach.1),
- *                             check-ins (tn.q.behavior.1), recorder, replay and voice settings, study
+ *                             check-ins (tn.q.behavior.1) and how each first compared with its page
+ *                             (tn.q.behavior.seen.1), recorder, replay and voice settings, study
  *                             notes, and since 0.3.0 the day write-up drafts (tn.day.draft.<day>;
  *                             the Funded calendar's: tn.day.draft.funded.<day>),
  *                             the News section and contract, and the chart's refusals.

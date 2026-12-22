@@ -284,6 +284,12 @@ describe('a question about something else keeps its own answer', () => {
       expect(timelineAsked(question), question).toBe(false)
       expect((await ask(question)).extra.research, question).toBe('replay')
     }
+    // The economic calendar is news; his Funded or Eval calendar is his results.
+    for (const question of ['what is on the economic calendar', 'what’s on the calendar today']) expect((await ask(question)).text, question).toBe('No market snapshot is available. Check News for feed status.')
+    for (const question of ['How much did I make on my Funded calendar this month?', 'how am I doing on my funded calendar', 'what is my win rate in my funded calendar?']) {
+      expect(timelineAsked(question), question).toBe(false)
+      expect((await ask(question)).extra.evidence, question).toBe(`${question} `)
+    }
     // His own words still ask for the timeline.
     expect(timelineAsked('Hey Q, give me what happened between the time of 9:30 and 10:15')).toBe(true)
     expect(timelineAsked('what did I write this morning')).toBe(true)

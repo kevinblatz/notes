@@ -8,6 +8,7 @@
  */
 import { createElement, type FunctionComponent } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { z } from 'zod'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({ now: Date.parse('2026-12-31T15:00:00-06:00'), disk: new Map<string, string>(), moments: [] as unknown[], config: null as unknown }))
@@ -31,7 +32,7 @@ import { newEntryData } from '@shared/trades/reader/apply'
 import { reclocked, tradingDayAt } from '@shared/trades/time'
 import type { Entry, EntryData, JournalConfig, Shot } from '@shared/trades/types'
 
-const { CHECKIN_KEY, decodeCheckins, emptyCheckins, keepSight, mergeBackup, moveTradeCheckin, tradeKey } = await import('../../src/renderer/src/q/behavior/checkins')
+const { backupText, changeCheckins, CHECKIN_KEY, decodeCheckins, emptyCheckins, keepSight, mergeBackup, moveTradeCheckin, readCheckins, SEEN_KEY, setCheckin, tidyCheckins, tradeKey } = await import('../../src/renderer/src/q/behavior/checkins')
 const { firstSight, givenAgain, pageSays, report, settle, tradeSide } = await import('../../src/renderer/src/q/behavior/report')
 const { indexJournal } = await import('../../src/renderer/src/q/insights/model')
 // Through vi.importActual: the node project has no JSX or DOM, so its type check does not follow the renderer.
@@ -198,6 +199,86 @@ describe('his later word, where an earlier check-in and the page differ, is deci
     expect(sleep(dayPage(ct('16:00'), 'Slept 5 hours.', 'Patient all morning.'))).toBe(8)
     // He puts 6 hours on the page: the page's now.
     expect(sleep(dayPage(ct('16:30'), 'Slept 6 hours.', 'Patient all morning.'))).toBe(6)
+  })
+})
+
+describe('going back to an older version finds his check-ins as it left them', () => {
+  /** The check-ins as 0.9.0 reads them: every object strict, so one field it does not know pauses all of Behavior. */
+  const at = z.number().int().nonnegative().safe()
+  const moods = z.enum(['Calm', 'Focused', 'Confident', 'Anxious', 'Fearful', 'Rushed', 'Tired', 'Frustrated', 'FOMO'])
+  const as090 = z
+    .object({
+      version: z.literal(1),
+      days: z.record(z.string(), z.object({ sleep: z.number().min(0).max(24).optional(), feeling: moods.optional(), payout: z.literal(true).optional(), at }).strict()),
+      trades: z.record(
+        z.string(),
+        z
+          .object({
+            confidence: z.number().int().min(1).max(5).optional(),
+            feeling: moods.optional(),
+            timing: z.enum(['early', 'on plan', 'late']).optional(),
+            exit: z.enum(['cut early', 'stopped', 'on plan', 'other']).optional(),
+            revenge: z.enum(['yes', 'no']).optional(),
+            at
+          })
+          .strict()
+      )
+    })
+    .strict()
+  const old = (raw: string | undefined): unknown => as090.parse(JSON.parse(raw ?? 'null'))
+  const tagged = fileTrade('t-back-1', { r: 100, mistakes: [{ id: 'revenge' }], rawText: 'Hit my target.' }, ct('10:00'))
+  const key = tradeKey(tagged)
+  const slept = 'America/Chicago|' + DAY
+  /** Saved by 0.9.0: a trade's check-in and a day's. */
+  const saved = (): Checkins => ({ ...emptyCheckins(), days: { [slept]: { at: ct('08:00'), sleep: 8 } }, trades: { [key]: { at: ct('16:00'), revenge: 'no', exit: 'cut early' } } })
+  const sight = (notes: Checkins) => firstSight(inputs([tagged], notes))
+  const seen = { at: h.now, page: { revenge: true, exit: 'on plan' }, counts: { revenge: 'check-in', exit: 'check-in' } }
+
+  it('the first sights are kept beside the check-ins, never in them, and are read back with them', () => {
+    h.disk.set(CHECKIN_KEY, JSON.stringify(saved()))
+    const kept = changeCheckins(localStorage, (notes) => void keepSight(notes, sight(notes)))
+    expect(kept.trades[key]!.seen).toEqual(seen)
+    expect(old(h.disk.get(CHECKIN_KEY))).toEqual(saved())
+    expect(h.disk.get(SEEN_KEY)).toContain('"revenge":"check-in"')
+    expect(readCheckins(localStorage)).toEqual(kept)
+    // Export: a file the older version merges too.
+    expect(old(backupText(kept))).toEqual(saved())
+    // A backup file, or check-ins, with the sight inside are read, and put right.
+    expect(decodeCheckins(JSON.stringify(kept)).trades[key]!.seen).toEqual(seen)
+    h.disk.clear()
+    h.disk.set(CHECKIN_KEY, JSON.stringify(kept))
+    expect(readCheckins(localStorage)).toEqual(kept)
+    tidyCheckins(localStorage)
+    expect(old(h.disk.get(CHECKIN_KEY))).toEqual(saved())
+    expect(readCheckins(localStorage)).toEqual(kept)
+  })
+
+  it('a sight goes with its check-in: moved with it, gone with it, and not kept for one an older version saved again', () => {
+    h.disk.set(CHECKIN_KEY, JSON.stringify(saved()))
+    changeCheckins(localStorage, (notes) => void keepSight(notes, sight(notes)))
+    const other = 't-back-2|' + ct('09:00')
+    changeCheckins(localStorage, (notes) => void moveTradeCheckin(notes, key, other))
+    expect(readCheckins(localStorage).trades).toMatchObject({ [other]: { exit: 'cut early', seen } })
+    expect(h.disk.get(SEEN_KEY)).not.toContain(key)
+    // Saved again in 0.9.0, which knows no sights: it is a new answer, not seen yet.
+    const again = saved()
+    again.trades = { [other]: { at: ct('19:00'), exit: 'stopped' } }
+    h.disk.set(CHECKIN_KEY, JSON.stringify(again))
+    expect(readCheckins(localStorage).trades[other]).toEqual({ at: ct('19:00'), exit: 'stopped' })
+    // Deleted here: its sight goes too.
+    changeCheckins(localStorage, (notes) => {
+      setCheckin(notes.trades, other, { at: ct('20:00') })
+      setCheckin(notes.days, slept, { at: ct('20:00') })
+    })
+    expect(JSON.parse(h.disk.get(SEEN_KEY)!)).toEqual({ version: 1, days: {}, trades: {} })
+  })
+
+  it('first sights that cannot be read are made again: his check-ins are read all the same', () => {
+    h.disk.set(CHECKIN_KEY, JSON.stringify(saved()))
+    h.disk.set(SEEN_KEY, 'corrupt')
+    expect(readCheckins(localStorage)).toEqual(saved())
+    changeCheckins(localStorage, (notes) => void keepSight(notes, sight(notes)))
+    expect(readCheckins(localStorage).trades[key]!.seen).toEqual(seen)
   })
 })
 

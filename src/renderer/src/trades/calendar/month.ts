@@ -14,7 +14,7 @@
  * itself, so a cell and the Log's day heading always agree.
  *
  * For the day rebuild (DAY.md 5.2): `monthSummary` (what the month made, over its own days),
- * `winShare` (the "61 %" of the month's line), `hasStar` (a cell's star) and `dayToOpen` (the day
+ * `hiddenBy` (why a month with trades shows none), `winShare` (the "61 %" of the month's line), `hasStar` (a cell's star) and `dayToOpen` (the day
  * page a cell leads to).
  */
 import { DEFAULT_TIME_ZONE } from '@shared/trades/defaults'
@@ -122,6 +122,18 @@ export function monthOf(month: string, byCell: ReadonlyMap<DayKey, readonly Entr
 /** What the month made: `summarize` over the entries on the month's own days (never the grey days at its edges). */
 export function monthSummary(page: CalendarMonth, ctx: QueryContext): Summary {
   return summarize(page.weeks.flatMap((week) => week.days.filter((cell) => cell.inMonth).flatMap((cell) => cell.entries)), ctx)
+}
+
+/**
+ * An empty month of the calendar showing, said truly: null when that calendar has nothing in it,
+ * else what keeps its trades from showing. The accounts and the filters he chose are one choice
+ * over both calendars, so "Evals" left on over Funded hides every trade there: such a month never
+ * says "Nothing logged". `entries` are the calendar's own, before the lens.
+ */
+export function hiddenBy(month: string, entries: readonly Entry[], lens: Pick<Lens, 'scope' | 'filters'>, zone = DEFAULT_TIME_ZONE): 'accounts' | 'filters' | 'both' | null {
+  if (!entries.some((entry) => monthKey(cellDayOf(entry.data, zone)) === month)) return null
+  if (lens.scope.type === 'all') return lens.filters.length > 0 ? 'filters' : null
+  return lens.filters.length > 0 ? 'both' : 'accounts'
 }
 
 /**

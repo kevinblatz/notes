@@ -616,14 +616,20 @@ switch existed is in **Eval**; nothing was moved or changed.
 
 - New trades go to the calendar that is showing: the quick box (its corner says which), the day's
   box, an import ("New trades go to your Funded calendar" at the foot of the review) and Q's **Log
-  a trade**. A trade already on file is found in either calendar and stays where it is, so one real
-  trade is never two.
+  a trade** (unless your words name one: "on my funded"). A trade already on file is found in either
+  calendar and stays where it is, so one real trade is never two.
+- Your copier's file can hold evals and funded accounts together. In the review, untick the accounts
+  that do not belong to the calendar showing and import; then flip the switch and drop the same file
+  again: what is already here is not imported twice, and the other accounts' trades are new.
 - Each calendar has its own day pages: the plan, About the day, pictures and write-ups of a date in
   Eval and in Funded never mix. A day's page and a trade's page say which calendar they are in.
 - On a trade's page, **⋯ → Move to Funded** (or **Move to Eval**) moves that one trade, with
   **Undo**.
-- Shared by both: your notes, Q (it reads both calendars and keeps counting them together, so it
-  still knows everything: [Q guide](docs/Q.md#eval-and-funded-q-reads-both-calendars)), your
+- A trade from the other calendar (a look-alike, one opened from Q) flips the switch to it; **Back**
+  takes you to where you were, switch included. **Ctrl + Z** says so when what it took back is in the
+  calendar you are not looking at.
+- Shared by both: your notes, Q (it reads both calendars, and answers for one when you name it:
+  "how did I do on Funded this week?": [Q guide](docs/Q.md#eval-and-funded-q-reads-both-calendars)), your
   accounts, Journal setup (rules, setups, lists, times), the period, filters and saved views. The
   Accounts menu's **Kind → Evals / Funded** still filters by account kind, not by calendar.
 - Backups carry both calendars and the switch; **⋯ → Export CSV** exports both calendars, with a

@@ -9,7 +9,9 @@ const side = z.enum(['check-in', 'page'])
 /**
  * First sight (report.ts `firstSight`): what the page said when this version first compared an
  * earlier check-in with it, and, where the two differed, which counted then: his later word, by when
- * the page had last changed. Kept with the check-in, in its backup too, and through a link by hand.
+ * the page had last changed. Read with the check-in and moved with it by a link by hand, but stored
+ * beside the check-ins, never in them (`SEEN_KEY`): 0.9.0 reads the saved check-ins and a backup
+ * file strictly, and a field it does not know would pause all of Behavior there.
  * From then on an answer moves to the page only when the page's answer changes (report.ts `settle`,
  * and `givenAgain` for one he takes off and gives again), so a change that has nothing to do with it
  * (a picture, a star, the import's fills, the journal's clock) moves nothing.
@@ -86,7 +88,46 @@ export const emptyCheckins = (): Checkins => ({ version: 1, days: {}, trades: {}
 export const dayKey = (zone: string, date: string) => zone + '|' + date
 export const tradeKey = (entry: Pick<Entry, 'id' | 'createdAt'>) => entry.id + '|' + entry.createdAt
 export const CHECKIN_KEY = 'tn.q.behavior.1'
+/** The first sights, by the check-in's key (`Sights`). */
+export const SEEN_KEY = 'tn.q.behavior.seen.1'
 type StoragePort = { getItem(key: string): string | null; setItem(key: string, value: string): void }
+
+/** `of`: when the check-in it was made of was saved. One saved again since (in an older version, which knows no sights) is not seen yet. */
+const sights = z
+  .object({
+    version: z.literal(1),
+    days: z.record(validDay, z.object({ of: at, seen: daySeen }).strict()),
+    trades: z.record(validTrade, z.object({ of: at, seen: tradeSeen }).strict())
+  })
+  .strict()
+type Sights = z.infer<typeof sights>
+
+/** Nothing stored, or nothing that can be read: no check-in is seen yet (they are only compared again). */
+function readSights(port: StoragePort): Sights | null {
+  try {
+    return sights.parse(JSON.parse(port.getItem(SEEN_KEY) ?? 'null'))
+  } catch {
+    return null
+  }
+}
+
+/** The check-ins as every version reads them, and their first sights apart. */
+function apart(notes: Checkins): { plain: Checkins; seen: Sights } {
+  const seen: Sights = { version: 1, days: {}, trades: {} }
+  const plain = emptyCheckins()
+  for (const [key, { seen: own, ...note }] of Object.entries(notes.days)) {
+    plain.days[key] = note
+    if (own) seen.days[key] = { of: note.at, seen: own }
+  }
+  for (const [key, { seen: own, ...note }] of Object.entries(notes.trades)) {
+    plain.trades[key] = note
+    if (own) seen.trades[key] = { of: note.at, seen: own }
+  }
+  return { plain, seen }
+}
+
+/** The file Export makes: the check-ins alone, which any version can merge back (their first sights are made again then). */
+export const backupText = (notes: Checkins): string => JSON.stringify(apart(notes).plain)
 
 export function decodeCheckins(raw: string): Checkins {
   if (raw.length > 6_000_000) throw new Error('Check-in file exceeds 6 MB.')
@@ -95,7 +136,12 @@ export function decodeCheckins(raw: string): Checkins {
 
 export function readCheckins(port: StoragePort): Checkins {
   const raw = port.getItem(CHECKIN_KEY)
-  return raw === null ? emptyCheckins() : decodeCheckins(raw)
+  if (raw === null) return emptyCheckins()
+  const notes = decodeCheckins(raw)
+  const seen = readSights(port)
+  for (const [key, sight] of Object.entries(seen?.days ?? {})) if (notes.days[key]?.at === sight.of) notes.days[key]!.seen = sight.seen
+  for (const [key, sight] of Object.entries(seen?.trades ?? {})) if (notes.trades[key]?.at === sight.of) notes.trades[key]!.seen = sight.seen
+  return notes
 }
 
 // Keep the records separate from the execution ledger and cloud model context.
@@ -103,10 +149,28 @@ export function readCheckins(port: StoragePort): Checkins {
 export function changeCheckins(port: StoragePort, edit: (next: Checkins) => void): Checkins {
   const next = readCheckins(port)
   edit(next)
-  const json = JSON.stringify(next)
-  const valid = decodeCheckins(json)
-  port.setItem(CHECKIN_KEY, json)
+  const valid = decodeCheckins(JSON.stringify(next))
+  const { plain, seen } = apart(valid)
+  const before = readSights(port)
+  const some = (held: Sights | null): boolean => held !== null && Object.keys(held.days).length + Object.keys(held.trades).length > 0
+  const changed = (some(before) || some(seen)) && JSON.stringify(before) !== JSON.stringify(seen)
+  if (changed) port.setItem(SEEN_KEY, JSON.stringify(seen))
+  try {
+    port.setItem(CHECKIN_KEY, JSON.stringify(plain))
+  } catch (error) {
+    // Nothing was changed: the sights are as they were too.
+    if (changed) port.setItem(SEEN_KEY, JSON.stringify(before ?? { version: 1, days: {}, trades: {} }))
+    throw error
+  }
   return valid
+}
+
+/** Saved check-ins that hold a first sight inside (a build between 0.9.0 and this one kept them so) are written as every version reads them. */
+export function tidyCheckins(port: StoragePort): void {
+  const raw = port.getItem(CHECKIN_KEY)
+  if (raw === null) return
+  const notes = decodeCheckins(raw)
+  if ([...Object.values(notes.days), ...Object.values(notes.trades)].some((note) => note.seen)) changeCheckins(port, () => undefined)
 }
 
 /**

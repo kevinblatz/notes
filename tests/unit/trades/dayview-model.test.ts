@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest'
 import { entryNet } from '@shared/trades/math'
 import { summarize } from '@shared/trades/query'
 import { sanitizeEntryData } from '@shared/trades/sanitize'
-import { dayOf, dayToOpen, entriesByCell, hasStar, monthOf, monthSummary, winShare } from '../../../src/renderer/src/trades/calendar/month'
+import type { Lens } from '@shared/trades/types'
+import { dayOf, dayToOpen, entriesByCell, hasStar, hiddenBy, monthOf, monthSummary, winShare } from '../../../src/renderer/src/trades/calendar/month'
 import { accountFigures, accountsOfDay, answerLine, cardOf, madeFromWords, neighbourDays, runToSplit, splitLine, withoutWords, wordsOnDay } from '../../../src/renderer/src/trades/day/model'
 import { account, contextFor, entry, filed as onFile, journal, money, trade } from './fixtures'
 
@@ -36,6 +37,21 @@ describe('the month line and a cell', () => {
     expect(winShare({ wins: 20, losses: 9 })).toBeNull()
     expect(winShare({ wins: 0, losses: 0 })).toBeNull()
     expect(winShare(summarize([a, b, c], ctx))).toBeNull()
+  })
+  it('a month with trades that his accounts or his filters hide never says it has nothing', () => {
+    const evals: Lens['scope'] = { type: 'kind', kind: 'evaluation' }
+    const shorts: Lens['filters'] = [{ dim: 'direction', values: ['short'], not: false }]
+    const everything: Lens['scope'] = { type: 'all' }
+    expect(hiddenBy('2026-11', [a], { scope: evals, filters: [] })).toBe('accounts')
+    expect(hiddenBy('2026-11', [a], { scope: everything, filters: shorts })).toBe('filters')
+    expect(hiddenBy('2026-11', [a], { scope: evals, filters: shorts })).toBe('both')
+    // Nothing in that month of this calendar: the plain line, whatever the lens.
+    expect(hiddenBy('2026-10', [a, next], { scope: evals, filters: shorts })).toBeNull()
+    expect(hiddenBy('2026-11', [], { scope: evals, filters: [] })).toBeNull()
+    // The month of the cell it is drawn in: a Sunday 1 November dated by hand is on Friday 30 October.
+    const sunday = trade('w', 100, null, { day: '2026-11-01', entryMin: 600 })
+    expect(hiddenBy('2026-11', [sunday], { scope: evals, filters: [] })).toBeNull()
+    expect(hiddenBy('2026-10', [sunday], { scope: evals, filters: [] })).toBe('accounts')
   })
   it('a cell has a star when a trade of the day is starred', () => {
     expect(hasStar([a, b])).toBe(true)

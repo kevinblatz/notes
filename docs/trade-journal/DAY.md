@@ -236,7 +236,8 @@ stay on the right. `⋯`: Import trades…, Journal setup, Export.
 
 **Eval | Funded.** Before the tabs, at the start of the strip: `[ Eval | Funded ]`, one switch
 for which of his two calendars the whole tab shows (trades/BookSwitch.tsx). One click flips it,
-anywhere on it; Space and Enter too, ← / Home choose Eval and → / End Funded; **Ctrl+Shift+E**
+anywhere on it; Space and Enter too (once each, however long held), ← / Home choose Eval and → / End
+Funded; **Ctrl+Shift+E**
 does the same from anywhere in Trades (not while he types in a field, nor under a menu or a sheet
 or with the hotkey's box open, the rule of Ctrl+N and Ctrl+Z). The choice is remembered across
 restarts (`ui.book` in the config). Screen readers hear "Funded calendar, switch, on/off", and each
@@ -249,7 +250,8 @@ strip's lower edge and the tags on the pages carry the same colours, so it is al
 calendar is showing; they never colour a figure or a wash. The knob squishes a little under the
 press and slides across in 380 ms, a touch too far, then settles. Flipping to Funded lights the pill
 once: a shimmer crosses it and six tiny glints pop and fade, all inside 600 ms, and then they are
-out of the page. Flipping to Eval is only the slide. The flourish belongs to the flip: never on
+out of the page. Flipping to Eval is only the slide, and the metal fading out as gold and green (it
+never passes through the accent). The flourish belongs to the flip: never on
 opening the app or coming back to the tab with Funded showing, nor when opening a Funded trade from
 Q or Find flips the switch under its page. CSS and inline SVG only, no picture and no sound. With
 Reduce motion nothing slides, squishes, shimmers or pops; the colours change at once.
@@ -259,9 +261,17 @@ undo stack stay exactly as they are (Q reads both calendars, section 5.12). A da
 opens as that date's page in the other calendar; any other page (a trade, Study, side by side)
 closes, because it was about the calendar he left.
 
+That is for his own flip. When something he opens is in the other calendar (a look-alike, a trade
+found from Q), the switch follows it, and Back brings back the pages he came from with the switch as
+it was. Undo is one stack over both calendars: a step taken back in the one not showing says so in a
+toast ("Import 8 trades for Wed Nov 18 undone, in Eval").
+
 ### 5.2 Calendar (home)
 
 - The month's own line: its name, ‹ ›, Today, and what the month made: "+$4,210 · 38 trades · 61 %".
+  A month whose trades his accounts or filters hide never says it has nothing: "Nothing here for Evals
+  in November. Show all accounts", "Nothing matches your filters in November. Clear filters" (the lens
+  is shared by both calendars, so "Evals" left on over Funded hides every trade there).
 - A cell of a day with trades: the day's money, large and coloured; "6 trades · 3 W 2 L"; a star
   when a trade of the day is starred. The wash behind follows the amount. No rule marks, no legend.
 - The week column: the week's money and trades.
@@ -310,12 +320,15 @@ and has not placed per page: `tn.day.draft.<day>` in Eval, as always, and
 ### 5.4 The trade page
 
 Bar: back to the day, "Trade 3 of 6", ‹ › (Alt+Left / Alt+Right), the calendar's tag (`Eval` or
-`Funded`), the star (S), `⋯`. The count, ‹ ›, the day's chart behind the trade and "Same as last
-time" are of the trade's own calendar. `⋯` has one quiet item, **Move to Funded** (or Move to
+`Funded`), the star (S), `⋯`. In a narrow window the words of the position make room ("3 of 6"), so
+`⋯` is always in it. The count, ‹ › and "Same as last time" are of the trade's own calendar. The day's
+chart behind the trade is its own page's when that chart holds the trade, else the one on the same
+date's page in the other calendar: a trade moved after the chart was pasted is still drawn. `⋯` has one quiet item, **Move to Funded** (or Move to
 Eval): one undo step (Ctrl+Z, or the toast's Undo); its words, pictures, marks and links go with
 it, its day's own page stays; when it leaves the calendar showing, its page closes onto that
 calendar. Opening a trade of the other calendar from anywhere (Q, Find, a look-alike) flips the
-switch to it first.
+switch to it first, and Back flips it back (5.1). Side by side is the one page that can show both
+calendars at once: then each side carries its tag.
 
 - **The stage** (left, two thirds at 900 px and wider; on top when narrower): the trade drawn on
   the day's chart, else its own first picture, else an inviting empty stage ("Paste a chart,
@@ -387,8 +400,9 @@ exactly as written. Settings has "Compact cards" (on).
 ### 5.10 Import (IMPORT.md 5.1, changed)
 
 - The file names its accounts: ones the journal does not know are listed once, "4 accounts in
-  this file are new", with a name each can be given, the kind (Evaluation by default) and the
-  firm for all; Import adds them. Each account's trades are its own, exact.
+  this file are new", with a name each can be given, the kind and the firm for all; Import adds them.
+  The kind starts as the calendar showing (Evaluation on Eval, Funded on Funded) and is his to change;
+  it never decides which calendar a trade goes to. Each account's trades are its own, exact.
 - A file with one account keeps "Also on" (IMPORT.md 5.1) as boxes of his accounts to tick.
 - Warnings in his words: "This file starts at 9:36. Tradesyncer exports 100 orders at a time and
   the day had more: export the next page too and drop it here."
@@ -400,13 +414,21 @@ exactly as written. Settings has "Compact cards" (on).
 - His trades on the day that the file does not hold (made from his words before the file came)
   take the file's accounts, so the day ends on the file's accounts whatever order he did things in.
   Each calendar by itself: an evaluation file never puts its accounts on a Funded trade of that day.
-- Eval | Funded: the file is matched against both calendars, so one real trade is never two
-  entries: a trade already on file is found wherever it is and keeps its calendar (`same`,
-  `fills`, a refresh). Only the new trades go to the calendar showing when he clicks Import, and
-  the sheet's foot says so: "New trades go to your Funded calendar." The calendar is never worked
-  out from an account: the lens's Accounts › Kind › Evals / Funded filters accounts by their kind,
-  not calendars. A file with both evaluation and funded accounts in it puts its new trades in the
-  calendar showing; he can untick lines and import twice, or move trades after.
+- Eval | Funded: a trade already on file is found in either calendar and keeps it (`same`, a
+  refresh), so one real trade is never two entries. The rest is about the calendar showing when he
+  clicks Import: new trades go to it, and the sheet's foot says so ("New trades go to your Funded
+  calendar."). Another account's fill of a trade joins it only there: when his evals and his funded
+  accounts copy the same trades, each calendar has its own entry with its own accounts and money.
+  A trade he typed is looked for there first, and in the other calendar only when nothing there fits;
+  a line that confirms or refreshes one of the other calendar says so (", in Funded"; "8 of these are
+  in your Funded calendar."). The day that opens after is in the calendar showing when any of its
+  trades is, else in the other.
+- Eval | Funded: a file often holds every account the copier trades. With two or more accounts in it,
+  each has a box beside its total: an account he unticks is left out whole (its legs, its money, its
+  name among the new accounts). Import the evals with Eval showing, then drop the same file with Funded
+  showing: the evals' trades are "Already here" and the funded accounts' are new. The boxes are for one
+  import and nothing is remembered; the calendar is never worked out from an account (the lens's
+  Accounts › Kind › Evals / Funded filters accounts by their kind, not calendars).
 
 ### 5.11 Setup
 
@@ -429,9 +451,11 @@ out from its trades.
 Data (SPEC.md 3): a Funded trade, run or day page carries `book: 'funded'`; nothing else carries the
 key, so everything from before the calendars is Eval exactly as stored, and nothing was migrated.
 Every new entry (the box, the day's write-up, the import, Q's "Log a trade", "Log as a trade" from a
-note) is in the calendar showing; a change never moves an entry (only Move to … and an Undo do).
-Backups, restores and More › Export CSV carry both calendars; a restore puts each back, the switch
-included.
+note) is in the calendar showing, except a trade told to Q in words that name one ("on my funded"),
+which is in that one; a change never moves an entry (only Move to … and an Undo do). Q answers for one
+calendar when his question names it (Q.md). Whether a trade is the first of its day or comes after a
+loss is worked out within its own calendar, on its page and in every list and export. Backups,
+restores and More › Export CSV carry both calendars; a restore puts each back, the switch included.
 
 ## 6. Tests
 
@@ -445,11 +469,16 @@ nothing left running.
 
 Eval | Funded: unit, `tests/unit/trades/book.test.ts` (the key through the sanitiser, old data
 unchanged), `book-store.test.ts` (day pages by calendar, where new entries land, the carry rule,
-Move and its Undo, the flip changing nothing Q reads, every selector per calendar, the write-up and
-its drafts), `tests/unit/q-book.test.ts` (Q reads both), and cases in csv, q-log, backup, db,
-upgrade and upgrade-profiles. Desktop, `tests/e2e/trades-book.spec.ts`: one click flips the whole
+Move and its Undo, the way back from the other calendar, the flip changing nothing Q reads, every
+selector per calendar, the write-up and its drafts), `tests/unit/q-book.test.ts` (Q reads both),
+`tests/unit/q-named-calendar.test.ts` (Q answers for the one he names), and cases in import-plan and
+importview-flow (whose trades, and which calendar), chartview-pure, dayview-model, csv, q-log, backup,
+db, upgrade and upgrade-profiles. Desktop, `tests/e2e/trades-book.spec.ts`: one click flips the whole
 tab; the keyboard; remembered across a restart; day pages per calendar; new trades where he is
-looking; Move from the trade page; opening a trade of the other calendar; Q and the import across
-calendars; Export carries both; the switch's size and colours; its motion, the flourish once and
-only on a flip to Funded, and Reduce motion; widths, themes and cursors. And a
-Replace restore of both calendars in `tests/e2e/backup.spec.ts`.
+looking; Move from the trade page; opening a trade of the other calendar; an Undo in the other
+calendar; Side by side across them and Back; a month his lens hides; Q and the import across
+calendars; two files, one for each; one file with an account left out; trades of the other calendar
+confirmed by a file; Export carries both; the switch's size and colours; its motion, the flourish once
+and only on a flip to Funded, the metal on the way back, and Reduce motion; widths (the trade's bar at
+420 px too), themes and cursors. And a Replace restore of both calendars in
+`tests/e2e/backup.spec.ts`, and a moved trade on its day's chart in `tests/e2e/trades-chart.spec.ts`.

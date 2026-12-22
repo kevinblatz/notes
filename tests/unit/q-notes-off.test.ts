@@ -16,7 +16,7 @@ vi.stubGlobal('localStorage', {
   setItem: (key: string, value: string) => void disk.set(key, value),
   removeItem: (key: string) => void disk.delete(key)
 })
-const calls = vi.hoisted(() => ({ followup: [] as Array<[string, string]>, decisions: [] as Array<[string, string, string | undefined]>, asked: [] as string[], contexts: [] as string[], provider: 'off', echo: false }))
+const calls = vi.hoisted(() => ({ followup: [] as Array<[string, string]>, decisions: [] as Array<[string, string, string | undefined]>, asked: [] as string[], contexts: [] as string[], provider: 'off', echo: false, labels: [] as string[], tags: [] as string[] }))
 vi.mock('../../src/renderer/src/state/store', () => ({ appNow: () => Date.now(), getState: () => ({ notes: {} }), useStore: () => undefined }))
 vi.mock('../../src/renderer/src/news/useBias', () => ({ storedSymbol: () => 'MES' }))
 vi.mock('../../src/renderer/src/trades/actions', () => ({ ensureJournalLoaded: async () => true }))
@@ -40,11 +40,12 @@ vi.mock('../../src/renderer/src/q/QProvider', () => ({
     calls.asked.push(question)
     calls.contexts.push(context)
     // `echo`: a model whose answer repeats what it was sent, as a model may.
-    return { text: calls.echo ? 'You wrote: ' + question : 'From the model on this PC.', annotations: [] }
+    return { text: calls.echo ? 'You wrote: ' + question : 'From the model on this PC.', annotations: calls.labels.map((label) => ({ label, x: 0.5, y: 0.5 })) }
   }
 }))
 vi.mock('../../src/renderer/src/q/insights/evidence', () => ({
-  getEvidence: () => ({ loaded: false, timedStats: false, matches: [], answer: '', context: '', journal: null })
+  // `tags`: what his journal's tags match, as a label that names one does.
+  getEvidence: (text: string) => ({ loaded: false, timedStats: false, matches: calls.tags.some((tag) => text.includes(tag)) ? [{ id: 'trade-0001' }] : [], answer: '', context: '', journal: null })
 }))
 
 const memory = await import('../../src/renderer/src/q/memory')
@@ -64,6 +65,8 @@ beforeEach(() => {
   calls.contexts = []
   calls.provider = 'off'
   calls.echo = false
+  calls.labels = []
+  calls.tags = []
   memory.patch({ lines: [], facts: [], busy: '', images: [], flow: '', pendingVoice: undefined, review: undefined, warning: '' })
 })
 
@@ -122,6 +125,25 @@ describe('off means off: Q keeps no copy of his notes’ words', () => {
     const sent = JSON.parse(calls.contexts.at(-1)!) as { conversation: Array<[string, string]> }
     expect(JSON.stringify(sent.conversation)).not.toContain(IN_TRADE)
     expect(sent.conversation.map(([, text]) => text)).not.toContain(NOTES_ANSWER)
+  })
+
+  it('a label the model puts on his chart can repeat them too: it is on the picture, and Q’s chat and memory backup keep none of it', async () => {
+    calls.provider = 'ollama'
+    calls.labels = ['Range: ' + BEFORE]
+    calls.tags = ['Range']
+    memory.patch({ lane: 'ask', link: '', draft: 'What do you see here?\n' + block, images: ['data:image/png;base64,AAAA'] })
+    await send()
+    const answer = memory.q().lines.at(-1)!
+    expect(answer.text).toBe(NOTES_ANSWER)
+    expect(answer.marks).toHaveLength(1)
+    expect(answer.evidence ?? '').not.toContain(BEFORE)
+    expect(stored()).not.toContain(BEFORE)
+    expect(JSON.stringify(memory.snapshot())).not.toContain(BEFORE)
+    // With no notes in his message the label finds his trades, as before.
+    memory.patch({ lane: 'ask', draft: 'What do you see here?', images: ['data:image/png;base64,AAAA'] })
+    calls.labels = ['Range high']
+    await send()
+    expect(memory.q().lines.at(-1)!.evidence).toBe('Range high')
   })
 
   it('Learn’s “Apply to my trade” with his notes on the trade’s words: Q’s chat keeps how many, never their words', async () => {

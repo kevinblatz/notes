@@ -19,6 +19,7 @@ import {
   withShotCaption,
   withShotRole
 } from '../../../src/renderer/src/trades/entry/model'
+import type { TradesPage, WayBack } from '../../../src/renderer/src/trades/store'
 import { account, entry, filed, journal, TODAY } from './fixtures'
 
 const shot = (id: string, role: Shot['role']): Shot => ({ id, attachmentId: `att-${id}`, role, caption: '', width: 320, height: 200 })
@@ -32,6 +33,11 @@ describe('the back bar', () => {
     expect(backLabel([{ kind: 'day', day: '2026-11-19' }, { kind: 'entry', entryId: 'a' }], 'calendar', TODAY)).toBe('Thu Nov 19')
     expect(backLabel([{ kind: 'study', ids: ['a'], index: 0 }, { kind: 'entry', entryId: 'a' }], 'study', TODAY)).toBe('Study')
     expect(backLabel([{ kind: 'compare', pinnedId: 'a', otherIds: ['b'] }, { kind: 'entry', entryId: 'b' }], 'log', TODAY)).toBe('Side by side')
+    // Opened from the other calendar: the page Back returns to there, not the one under it here.
+    const here: TradesPage[] = [{ kind: 'day', day: TODAY }, { kind: 'entry', entryId: 'b' }]
+    const way: WayBack = { book: 'eval', pages: [{ kind: 'day', day: TODAY }, { kind: 'compare', pinnedId: 'a', otherIds: ['b'] }], depth: 2 }
+    expect(backLabel(here, 'log', TODAY, way)).toBe('Side by side')
+    expect(backLabel([...here, { kind: 'entry', entryId: 'c' }], 'log', TODAY, way)).toBe('Entry')
   })
 
   it('"3 of 23" in the order given, with the neighbours; none when the entry is not in it', () => {

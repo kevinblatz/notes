@@ -50,7 +50,7 @@ async function undoFill(id: string, label: string, before: EntryData): Promise<v
     const stack = getTrades().undo
     const top = stack[stack.length - 1]
     if (!top || top.kind !== 'data' || top.id !== id) break
-    await undoJournal()
+    await undoJournal({ quiet: true })
     if (top.label === label) return
   }
   if (entryById(id)) await updateEntry(id, () => before)

@@ -10,15 +10,19 @@ import { MAX_CAPTION } from '@shared/trades/sanitize'
 import { SHOT_ROLES, type AccountColor, type Entry, type EntryData, type JournalConfig, type R100, type Shot, type ShotRole, type TradesViewKey } from '@shared/trades/types'
 import { count, dayNear, money, r, type Unit } from '../format'
 import { firstWords } from '../log/facts'
-import type { TradesPage } from '../store'
+import type { TradesPage, WayBack } from '../store'
 
 // ---------------------------------------------------------------- the back bar
 
 const VIEW_NAMES: Record<TradesViewKey, string> = { log: 'Trades', calendar: 'Calendar', stats: 'Stats', study: 'Study' }
 
-/** Where Back leads: the page under this one when there is one ("Fri Nov 27", "Study"), else the view of the strip. */
-export function backLabel(pages: readonly TradesPage[], view: TradesViewKey, today: string): string {
-  const under = pages[pages.length - 2]
+/**
+ * Where Back leads: the page under this one when there is one ("Fri Nov 27", "Study"), else the view
+ * of the strip. `way`: the way back to the other calendar, when this page flipped Eval | Funded to
+ * open (store.ts `WayBack`).
+ */
+export function backLabel(pages: readonly TradesPage[], view: TradesViewKey, today: string, way?: WayBack): string {
+  const under = way?.depth === pages.length ? way.pages[way.pages.length - 1] : pages[pages.length - 2]
   if (!under) return VIEW_NAMES[view]
   if (under.kind === 'day') return dayNear(under.day, today)
   if (under.kind === 'study') return 'Study'

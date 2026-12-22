@@ -5,11 +5,12 @@
  * visible, editable and linkable in Trades, and in no figure until his Tradesyncer import confirms
  * a fill. The import then fills that same entry, so the trade is counted once. */
 import type { Speller } from '@shared/spelling'
-import { BOOK_NAME, bookOf } from '@shared/trades/book'
+import { BOOK_NAME, bookOf, otherBook } from '@shared/trades/book'
 import { isSaidOnly } from '@shared/trades/math'
 import { isLive } from '@shared/trades/query'
+import { withoutQuotedNotes } from '@shared/trades/quotedNotes'
 import { MAX_PARAGRAPH, MAX_SHOTS, sanitizeEntryData } from '@shared/trades/sanitize'
-import type { Entry, EntryData, SaidMark, Shot } from '@shared/trades/types'
+import type { Book, Entry, EntryData, SaidMark, Shot } from '@shared/trades/types'
 import { api } from '../../lib/api'
 import { importImageFile } from '../../lib/images'
 import { loadSpelling } from '../../lib/spelling'
@@ -21,6 +22,7 @@ import { offersOf } from '../../trades/import/offers'
 import { onFileFor, linkedData } from '../../trades/said/model'
 import { showingBook } from '../../trades/select'
 import { entryById, getTrades, type JournalUndo } from '../../trades/store'
+import { calendarSaid } from '../namedCalendar'
 import { alreadySaid, matchingEntries, onFileReceipt, prepareThought, receipt } from './thought'
 
 export interface CaptureReply {
@@ -114,7 +116,7 @@ export async function undoCapture(entryId: string): Promise<boolean> {
   latest = undefined
   // No await between checking identity and undoJournal popping the top step. Queue
   // subsequent Q submissions behind this undo so they see its stored result.
-  const result = undoJournal()
+  const result = undoJournal({ quiet: true })
     .then(() => {
       const state = getTrades()
       if (!state.loaded || state.failed[entryId] || state.saving[entryId]) return false
@@ -167,16 +169,29 @@ async function save(id: string | undefined, text: string, images: string[], now:
     if (prepared.warning) return { message: prepared.warning }
     // His words are not a fill: the entry is said only until an import confirms it.
     const note = { ...prepared.data, shots, said: { at: now, via } }
-    const matches = matchingEntries(note, Object.values(entries))
+    // Eval | Funded: the calendar his own words name is where the trade is, and where it goes when it is
+    // new (his notes quoted in them name none). None named: the calendar showing first, and the other
+    // one only when nothing there fits, so one real trade is still found wherever it is.
+    const named = calendarSaid(withoutQuotedNotes(text))
+    const book = named ?? showingBook()
+    const zone = config.profile.timeZone
+    const within = (where: Book) => {
+      const those = Object.values(entries).filter((entry) => bookOf(entry.data) === where)
+      const matches = matchingEntries(note, those)
+      return { matches, file: matches.length || note.missed ? null : onFileFor(note, those, zone) }
+    }
+    const here = within(book)
+    const found = named !== null || here.matches.length > 0 || (here.file?.near.length ?? 0) > 0 ? here : within(otherBook(book))
+    const { matches } = found
     if (matches.length > 1) return { message: 'More than one trade fits. Open the right trade in Trades to add these words.' }
     // Told once that day's file is in: no import will confirm a new entry (the file's trades are
     // already on file), so his words go on the one trade of the file that fits, by the import's
     // own rule; a market he named is needed for that. Otherwise it is said only, and says why.
-    const file = matches.length || note.missed ? null : onFileFor(note, Object.values(entries), config.profile.timeZone)
-    const named = note.instrument !== null && note.origins.instrument?.from !== 'default'
-    if (file && file.near.length === 1 && named) return addToTradeOnFile(file.near[0]!, note, text, now, speller)
+    const file = found.file ?? here.file
+    const market = note.instrument !== null && note.origins.instrument?.from !== 'default'
+    if (file && file.near.length === 1 && market) return addToTradeOnFile(file.near[0]!, note, text, now, speller)
     if (!matches.length) {
-      const write = applyBatch({ create: [note] }, 'Log a trade with Q')
+      const write = applyBatch({ create: [note], book }, 'Log a trade with Q')
       const stack = getTrades().undo
       const step = stack.at(-1)
       const saved = await write
@@ -219,8 +234,9 @@ async function save(id: string | undefined, text: string, images: string[], now:
   const ok = await write
   if (ok && step?.kind === 'data' && step.id === id && step.before === prior && !state.saving[id])
     rememberCapture(id, stack, step, entry.revision + 1)
-  // A said-only trade whose day's file is in: say why it still waits (no import will confirm it by itself).
-  const file = isSaidOnly(next) ? onFileFor(next, Object.values(entries), config.profile.timeZone) : null
+  // A said-only trade whose day's file is in, in its own calendar: say why it still waits (no import will confirm it by itself).
+  const own = Object.values(entries).filter((other) => bookOf(other.data) === bookOf(next))
+  const file = isSaidOnly(next) ? onFileFor(next, own, config.profile.timeZone) : null
   return ok ? { entryId: id, message: withCalendar(receipt(next, config, true, file), id) } : failed
 }
 

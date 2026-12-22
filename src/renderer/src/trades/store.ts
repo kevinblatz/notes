@@ -24,6 +24,7 @@
  * `config.ui` and the pages open (actions.ts `flipBook`), so Q, which reads everything, still
  * knows everything. Each view of the calendar starts from select.ts `bookEntries`.
  *   pages               the pages open over the strip, the one showing last. Empty: the strip's view shows.
+ *   cameFrom            the way back when opening something of the other calendar flipped it (`WayBack`), newest last.
  *   setup               the Journal setup sheet's open section, or null.
  *   setupList           the list the Lists section opens on (from a picker's "Edit list…"), or null.
  *   search              the Log's search text (never stored).
@@ -36,7 +37,7 @@ import { create } from 'zustand'
 import { slotOfRecord, type DaySlot } from '@shared/trades/book'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { MAX_PARAGRAPH, MAX_SHOTS, MAX_WRITE_UPS, emptyDayNotes } from '@shared/trades/sanitize'
-import type { DayKey, DayNotes, Entry, EntryData, JournalConfig } from '@shared/trades/types'
+import type { Book, DayKey, DayNotes, Entry, EntryData, JournalConfig } from '@shared/trades/types'
 
 /** A page over the strip, in the note editor's Back-bar pattern. */
 export type TradesPage =
@@ -46,6 +47,17 @@ export type TradesPage =
   | { kind: 'compare'; pinnedId: string; otherIds: string[] }
   /** Going through trades that need notes, one at a time (IMPORT.md 5.3). */
   | { kind: 'walk'; ids: string[]; index: number }
+
+/**
+ * Where Back leads from a page that flipped Eval | Funded to open (a look-alike in the other
+ * calendar): the calendar he was on and the pages he had open there. `depth`: how many pages are
+ * open with that page showing; Back from any page above it is an ordinary Back.
+ */
+export interface WayBack {
+  book: Book
+  pages: TradesPage[]
+  depth: number
+}
 
 /** The sections of the Journal setup sheet (spec 6.8). */
 export type SetupSection = 'accounts' | 'groups' | 'rules' | 'lists' | 'times' | 'you'
@@ -91,6 +103,7 @@ export interface TradesState {
   dayExtras: Record<DaySlot, Entry[]>
   config: JournalConfig
   pages: TradesPage[]
+  cameFrom: WayBack[]
   setup: SetupSection | null
   /** The list the Lists section should open on, when he came from a picker's "Edit list…"; null otherwise. */
   setupList: SetupList | null
@@ -119,6 +132,7 @@ function emptyState(): TradesState {
     // Only until the stored config arrives; nothing is drawn from it before `loaded`.
     config: defaultJournalConfig(),
     pages: [],
+    cameFrom: [],
     setup: null,
     setupList: null,
     importing: null,

@@ -290,6 +290,47 @@ describe('a trade told to Q once that day’s file is in', () => {
     expect(reply.message.split('\n').at(-1)).toBe('In your Eval calendar.')
   })
 
+  const showFunded = (): void => setTrades((state) => ({ config: { ...state.config, ui: { ...state.config.ui, book: 'funded' } } }))
+
+  it('on my funded: with only the evals’ file in, his words make a said-only Funded trade, and never go onto the Eval one', async () => {
+    const onFile = fromFile('file-eval', 10 * 60 + 10, {}, 40)
+    seed(onFile)
+    showFunded()
+    const reply = await captureTrade('Log this trade. Long MES at 10:11 on my funded, swept the London low.')
+    expect(reply.entryId).not.toBe('file-eval')
+    const made = getTrades().entries[reply.entryId!]!.data
+    expect(made).toMatchObject({ book: 'funded', instrument: 'MES', direction: 'long', entryMin: 10 * 60 + 11, said: { via: 'typed' } })
+    expect(getTrades().entries['file-eval']!.data).toEqual(onFile.data)
+    // The funded accounts' file is still to come, and can confirm it.
+    expect(reply.message).toContain('until your Tradesyncer import confirms the fill')
+    expect(reply.message).not.toContain('choose Link')
+    expect(reply.message.split('\n').at(-1)).toBe('In your Funded calendar.')
+    const more = await followupTrade(reply.entryId!, 'My stop was under the low.')
+    expect(more.message).not.toContain('choose Link')
+    // The calendar he names wins over the one showing, both ways.
+    const evals = await captureTrade('Short MES at 11:30 on my eval, faded the high')
+    expect('book' in getTrades().entries[evals.entryId!]!.data).toBe(false)
+    expect(evals.message.split('\n').at(-1)).toBe('In your Eval calendar.')
+    const named = await captureTrade('Long MES at 10:12 on my eval, felt calm')
+    expect(named.entryId).toBe('file-eval')
+  })
+
+  it('a trade that fits in both calendars is the one of the calendar showing', async () => {
+    const both = () => seed(fromFile('file-eval', 10 * 60 + 10, {}, 40), fromFile('file-funded', 10 * 60 + 10, { book: 'funded' }, 42))
+    both()
+    expect((await captureTrade('Long MES at 10:11 off the 5m gap')).entryId).toBe('file-eval')
+    both()
+    showFunded()
+    const reply = await captureTrade('Long MES at 10:11 off the 5m gap')
+    expect(reply.entryId).toBe('file-funded')
+    expect(reply.message.split('\n').at(-1)).toBe('In your Funded calendar.')
+    expect(getTrades().entries['file-eval']!.data.rawText).toBe('')
+    // The same for the exact minute, which is matched before the file's own rule.
+    both()
+    showFunded()
+    expect((await captureTrade('Long MES at 10:10, took the retest')).entryId).toBe('file-funded')
+  })
+
   it('takes the import’s own five minutes for a time he gives, and Undo puts the trade back as the file left it', async () => {
     const onFile = fromFile('file-near', 10 * 60 + 10, {}, 40)
     seed(onFile)

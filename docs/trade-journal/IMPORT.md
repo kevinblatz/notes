@@ -121,7 +121,7 @@ The fit is stored on the picture (`Shot.chart`), so drawing is live: correct a s
   - **Also on**: a copy group, or "Only this account" (remembered in `importing.copyTo`); the line says what that means: "Apex Eval 2 and Apex PA get the same trades, worked out by size";
   - the clock of the file's times when the file does not say it (this computer's by default, remembered);
   - the trades, in time order: time, market, direction, size, in and out, money, and what happens to each: New, "Adds numbers to your 9:42 MES long", "Confirms what you told Q: your 9:42 MES long" (a trade said to Q, kept said only until this file confirms it; when the same trade was also typed, the typed one is filled and the said-only one is left for Link, so it counts once), "Already here", "Adds Apex Eval 2's numbers"; a trade can be left out with a tick box;
-  - totals for the day as the file has them, and any warning in plain words (rows not read, an open position, a P&L that does not agree with the fills);
+  - totals for the day as the file has them, each account with a box when the file has two or more (unticked, all of its trades are left out: Eval | Funded, DAY.md 5.10), and any warning in plain words (rows not read, an open position, a P&L that does not agree with the fills);
   - **Import 6 trades** (Enter) and Cancel (Esc).
 - **After:** a toast "6 trades imported for Wed Nov 18 · Undo" (Undo takes back the whole import: new entries go, changed ones return to what they were) and the day's page opens, where the day's chart and the walk-through are offered (5.3).
 - Files are never kept: only the numbers go onto entries.

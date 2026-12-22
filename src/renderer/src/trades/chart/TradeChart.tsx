@@ -1,6 +1,7 @@
 /**
  * One entry drawn on the day's chart (DAY.md 3 and 5.4, IMPORT.md 5.2). The day's chart pictures
- * live on the day's own record, each with its fit (how its pixels map to prices and moments).
+ * live on the day's own record, each with its fit (how its pixels map to prices and moments);
+ * Eval | Funded: on the page of the trade's own calendar, or the other one's when only that holds it.
  * The picture is never changed: the trade is drawn over it, live, from the entry's own numbers.
  *
  *   'trade'   the picture cropped around this trade with room around it: entry, exit, stop and target drawn
@@ -12,11 +13,10 @@
  */
 import '../../styles/trades-chart.css'
 import { useEffect, useMemo, useState } from 'react'
-import { bookOf } from '@shared/trades/book'
 import type { Entry, Shot } from '@shared/trades/types'
-import { useDayRecord, useEntry, useQueryContext, useTradeNumber, useUnit } from '../select'
-import { dayRecordOf } from '../select'
+import { useEntry, useQueryContext, useTradeNumber, useUnit } from '../select'
 import { entryById, useTrades, type TradesState } from '../store'
+import { dayChartRecordFor } from './dayRecord'
 import { Drawing, type DrawnTrade } from './Drawing'
 import { markOf, textsOf } from './marks'
 import { sizeOf } from './pixels'
@@ -63,12 +63,15 @@ function chartOfEntry(entry: Entry | null, state: TradesState): { shot: ChartSho
   if (!entry) return null
   const mark = markOf(entry, state.config.profile.timeZone)
   if (!mark) return null
-  // The day's chart pictures are on that day's page in the trade's own calendar.
-  const record = dayRecordOf(entry.data.day, state, bookOf(entry.data))
+  // The day's chart pictures are on that day's page: in the trade's own calendar, else the other one's (dayRecord.ts).
+  const record = dayChartRecordFor(entry, state)
   if (!record) return null
   const shot = chartsHolding(record.data.shots, mark)[0]
   return shot ? { shot, mark } : null
 }
+
+/** The day page this entry's chart is read from (dayRecord.ts): the same answer for the drawing and for the pictures that stand in. */
+export const useDayChartRecord = (entryId: string): Entry | null => useTrades((state) => dayChartRecordFor(entryById(entryId, state), state))
 
 /** Whether EntryChart would draw something for this entry (so a page can lay itself out before it does). */
 export function useHasEntryChart(entryId: string): boolean {
@@ -77,7 +80,7 @@ export function useHasEntryChart(entryId: string): boolean {
 
 export function EntryChart({ entryId, view, onOpen, aspect = DEFAULT_ASPECT, className, testId }: EntryChartProps) {
   const entry = useEntry(entryId)
-  const record = useDayRecord(entry?.data.day ?? '', entry ? bookOf(entry.data) : undefined)
+  const record = useDayChartRecord(entryId)
   const zone = useTrades((state) => state.config.profile.timeZone)
   const ctx = useQueryContext()
   const unit = useUnit()

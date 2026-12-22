@@ -13,6 +13,7 @@ import { CT } from '@shared/bias/clock'
 import { tradingDayAt } from '@shared/trades/time'
 import type { Entry } from '@shared/trades/types'
 import {
+  backupText,
   CHECKIN_KEY,
   changeCheckins,
   decodeCheckins,
@@ -21,6 +22,8 @@ import {
   keepSight,
   mergeBackup,
   moveTradeCheckin,
+  SEEN_KEY,
+  tidyCheckins,
   tradeKey,
   type Checkins
 } from './checkins'
@@ -51,7 +54,7 @@ export function EarlierCheckins({ notes, zone, today, save, unreadable }: { note
   function download() {
     try {
       const link = document.createElement('a')
-      const url = URL.createObjectURL(new Blob([JSON.stringify(notes)], { type: 'application/json' }))
+      const url = URL.createObjectURL(new Blob([backupText(notes)], { type: 'application/json' }))
       link.href = url
       link.download = 'Q-checkins-' + today + '.json'
       link.click()
@@ -151,6 +154,7 @@ export function moveCheckin(from: Pick<Entry, 'id' | 'createdAt'>, to: Pick<Entr
  */
 export async function seeEarlierCheckins(): Promise<boolean> {
   try {
+    tidyCheckins(localStorage)
     const notes = readCheckins(localStorage)
     if (!Object.values(notes.trades).some((note) => !note.seen) && !Object.values(notes.days).some((note) => !note.seen && note.sleep !== undefined)) return false
     const [{ ensureJournalLoaded }, { getTrades }, { allEntries }, moments, { indexJournal }, { firstSight }, { appNow }] = await Promise.all([
@@ -192,7 +196,7 @@ export function useCheckins() {
   const [notes, set] = useState(initial.notes)
   useEffect(() => {
     function refresh(e: StorageEvent) {
-      if (e.key !== null && e.key !== CHECKIN_KEY) return
+      if (e.key !== null && e.key !== CHECKIN_KEY && e.key !== SEEN_KEY) return
       try {
         set(readCheckins(localStorage))
         problem('')

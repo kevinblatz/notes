@@ -14,12 +14,17 @@
  * Nothing is matched on a guess: where two entries, or two trades, could equally be meant, the
  * trade becomes a new entry and the plan says why.
  *
+ * Eval | Funded (book.ts): a trade found again (`same`, `refresh`) is found in either calendar and
+ * stays there. Another account's fill `joins` an entry only inside `options.book`, the calendar the
+ * new trades go to: a funded account's money never lands on an Eval trade. What he typed is looked
+ * for in that calendar first, and in the other one only for a trade nothing there fits.
+ *
  * A trade he did not take is never his trade to fill: an entry marked so, and one whose own words
  * tell a setup he saw and passed on ("missed the short off the eqh sweep, didnt take it"), unless
  * he said it was a trade after all.
  */
 import { INSTRUMENT_KEYS, type InstrumentKey } from '../../risk'
-import { BOOKS, bookOf } from '../book'
+import { BOOK_NAME, BOOKS, bookOf, otherBook } from '../book'
 import { isNoted, realStartMin } from '../query'
 import { contextFor } from '../reader/apply'
 import { readerContext } from '../reader/context'
@@ -129,8 +134,13 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
   // Notes specify whole minutes, so e.g. 08:35 still fits an 08:35:10 cutoff.
   const cutoff = files.find((file) => file.source === 'tradesyncer')?.completeFrom
   const firstMinute = cutoff == null ? null : Math.floor(cutoff / 60_000) * 60_000
-  const trades = buildTrades(files)
+  // The accounts he left out on the sheet keep their row there (`everyTrade`), and nothing else of theirs is read.
+  const everyTrade = buildTrades(files)
+  const without = new Set([...(options.without ?? [])].map(platformName))
+  const trades = without.size === 0 ? everyTrade : everyTrade.filter((trade) => !without.has(platformName(trade.account)))
   const entries = journal.entries.filter(live)
+  /** The calendar the new trades go to. */
+  const into: Book = options.book ?? 'eval'
 
   // What his own words say (reader/read.ts), read once for each entry: what they name, and a trade not taken
   // (none once he said he took it: reader/apply.ts contextFor).
@@ -199,12 +209,12 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
   const resolved: Resolved[] = []
   const pending: FileTrade[][] = []
 
-  /** An entry another account's file made of the same trade, when exactly one is nearest. */
+  /** An entry another account's file made of the same trade, in the calendar the new trades go to, when exactly one is nearest. */
   const joinTarget = (cluster: readonly FileTrade[]): Entry | null => {
     const lead = leadOf(cluster)
     const candidates = entries.filter((entry) => {
       const mark = entry.data.imported
-      if (!mark || importedRoot(entry.data) !== lead.root || entry.data.direction !== lead.direction) return false
+      if (!mark || bookOf(entry.data) !== into || importedRoot(entry.data) !== lead.root || entry.data.direction !== lead.direction) return false
       if (Math.abs(mark.tIn - lead.tIn) > COPY_WINDOW_MS || !overlapping(mark, lead)) return false
       const accounts = onMark.get(entry.id)!
       return !cluster.some((trade) => accounts.has(platformName(trade.account)))
@@ -226,11 +236,14 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
       else homes.set(entry, [...(homes.get(entry) ?? []), trade])
     }
     if (homes.size > 0) {
-      let first = true
+      // The other accounts of this copied trade join its entry in the calendar the new trades go to. With none there
+      // (the evals' trades are in Eval, and this is the funded accounts' file, or every account's), they are a trade of their own.
+      const home = [...homes.keys()].find((entry) => bookOf(entry.data) === into)
+      if (!home && rest.length > 0) queue.push(rest)
       for (const [entry, own] of homes) {
         const joining: FileTrade[] = []
-        if (first) {
-          // The other accounts of this copied trade join the same entry, unless it already holds another trade of theirs.
+        if (entry === home) {
+          // Unless it already holds another trade of theirs.
           for (const trade of rest) {
             const accounts = onMark.get(entry.id)!
             if (accounts.has(platformName(trade.account))) queue.push([trade])
@@ -239,7 +252,6 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
               joining.push(trade)
             }
           }
-          first = false
         }
         resolved.push({ action: joining.length > 0 ? 'joins' : 'same', entry, trades: [...own, ...joining], joining })
       }
@@ -263,19 +275,19 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
     return start === null ? null : momentOf(entry.data.day, start, zone)
   }
   /**
-   * His own entries that could be this trade: that day, the same market family, the direction equal
-   * or unsaid (and then no other side named in his words); never words of a setup he passed on, and
-   * never a time he typed before a complete export begins. `passed`: words of a setup he passed on
-   * too (only to tell him why one was not given its trade).
+   * His own entries in a calendar that could be this trade: that day, the same market family, the
+   * direction equal or unsaid (and then no other side named in his words); never words of a setup he
+   * passed on, and never a time he typed before a complete export begins. `passed`: words of a setup
+   * he passed on too (only to tell him why one was not given its trade).
    */
-  const typedFor = (cluster: readonly FileTrade[], passed = false): Entry[] => {
+  const typedFor = (cluster: readonly FileTrade[], book: Book, passed = false): Entry[] => {
     const lead = leadOf(cluster)
     const family = familyOf(lead.instrument)
     if (family === null) return []
     const day = dayOf(cluster)
     return entries.filter((entry) => {
       const data = entry.data
-      if (data.imported || data.kind !== 'trade' || data.missed || data.day !== day || familyOf(data.instrument) !== family || (data.direction !== null && data.direction !== lead.direction) || (!passed && passedOn(entry))) return false
+      if (bookOf(data) !== book || data.imported || data.kind !== 'trade' || data.missed || data.day !== day || familyOf(data.instrument) !== family || (data.direction !== null && data.direction !== lead.direction) || (!passed && passedOn(entry))) return false
       if (!nameIt(entry, lead, family, data)) return false
       if (firstMinute !== null && lead.source === 'tradesyncer') {
         const at = typedAt(entry)
@@ -299,30 +311,41 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
   }
   const open = (): FileTrade[][] => pending.filter((cluster) => !settledClusters.has(cluster))
 
-  // His prices first: a trade of his (typed, or made from his words) whose In, and Out when he
-  // gave one, are the file's to the tick is that trade, whatever its time says. Each must be the
-  // other's only match.
   const hundredthsOf = (price: number | null): number | null => (price === null ? null : toHundredths(price))
-  const pricedFor = (cluster: readonly FileTrade[], passed = false): Entry[] =>
-    typedFor(cluster, passed).filter((entry) => {
+  const pricedFor = (cluster: readonly FileTrade[], book: Book, passed = false): Entry[] =>
+    typedFor(cluster, book, passed).filter((entry) => {
       if (typedUsed.has(entry.id) || entry.data.entryPrice === null) return false
       return cluster.some((trade) => pricesFit(trade) && hundredthsOf(trade.entry) === entry.data.entryPrice && (entry.data.exitPrice === null || trade.exit === null || hundredthsOf(trade.exit) === entry.data.exitPrice))
     })
-  const priced = new Map(open().map((cluster) => [cluster, pricedFor(cluster)]))
-  for (const [cluster, matches] of priced) {
-    if (matches.length !== 1) continue
-    const entry = matches[0]!
-    if ([...priced.values()].filter((others) => others.includes(entry)).length === 1) fillWith(cluster, entry)
-  }
-
-  // Then a time he typed: within five minutes, paired by the nearest minute, one to one. Only a
-  // trade with two of his as near, or one of his with two trades as near, is not guessed.
   const minuteOf = (cluster: readonly FileTrade[]): number => Math.floor(leadOf(cluster).tIn / 60_000) * 60_000
-  const timedFor = (cluster: readonly FileTrade[], passed = false): Entry[] =>
-    typedFor(cluster, passed).filter((entry) => {
+  const timedFor = (cluster: readonly FileTrade[], book: Book, passed = false): Entry[] =>
+    typedFor(cluster, book, passed).filter((entry) => {
       const moment = typedAt(entry)
       return !typedUsed.has(entry.id) && moment !== null && Math.abs(moment - minuteOf(cluster)) <= TYPED_WINDOW_MS
     })
+  // A thought from the quick box (DAY.md 5.6): no time or price typed, saved while a trade of the
+  // file was open. That trade is the one he was in: its numbers come to his words. Each must be
+  // the other's only match; a market or a side his words name must be the trade's, whatever they
+  // say of it (nameIt: "watching MNQ" is no thought about an MES trade, "missed the mnq long" then
+  // "I took it" neither). Words of a setup he did not take are no thought about the trade he was
+  // in, whenever he typed them; words that only look like it are ("missed my alarm").
+  const heldFor = (cluster: readonly FileTrade[], book: Book, passed = false): Entry[] => {
+    const lead = leadOf(cluster)
+    const tOut = lead.tOut
+    if (tOut === null) return []
+    const day = dayOf(cluster)
+    const family = familyOf(lead.instrument)
+    return entries.filter((entry) => {
+      const data = entry.data
+      if (bookOf(data) !== book || typedUsed.has(entry.id) || data.imported || data.kind !== 'trade' || data.missed || data.day !== day) return false
+      if (realStartMin(data) !== null || data.entryPrice !== null || (data.direction !== null && data.direction !== lead.direction)) return false
+      if (data.instrument !== null && familyOf(data.instrument) !== family) return false
+      if (data.loggedAt < lead.tIn || data.loggedAt > tOut + HELD_GRACE_MS) return false
+      // "eyeing the MES short", "if MES gets to 6915.5 I'll short": a trade he only looks at is no thought in the one he is in.
+      if (readingOf(entry)?.looking) return false
+      return nameIt(entry, lead, family, data) && (passed || !passedOn(entry))
+    })
+  }
   const distance = (cluster: readonly FileTrade[], entry: Entry): number => Math.abs(typedAt(entry)! - minuteOf(cluster))
   const nearest = <T>(items: readonly T[], far: (item: T) => number): T[] => {
     const best = Math.min(...items.map(far))
@@ -346,96 +369,114 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
       toldToo.set(other, cluster)
     }
   }
-  for (let paired = true; paired; ) {
-    paired = false
-    const left = open()
-    for (const cluster of left) {
-      if (settledClusters.has(cluster)) continue
-      const near = nearest(timedFor(cluster), (entry) => distance(cluster, entry))
-      const one = counting(near)
-      if (one.length !== 1) continue
-      const entry = one[0]!
-      const claimants = nearest(open().filter((other) => timedFor(other).includes(entry)), (other) => distance(other, entry))
-      if (claimants.length !== 1 || claimants[0] !== cluster) continue
-      fillCounted(cluster, near, entry)
-      paired = true
-    }
-  }
-  /** A trade whose time still fits a typed time of his: it waits for no other rule. */
-  const timed = new Map(open().map((cluster) => [cluster, timedFor(cluster)]))
-  const timedLeft = (cluster: FileTrade[]): number => timed.get(cluster)?.length ?? 0
-  for (const [cluster, matches] of timed) {
-    const near = matches.length === 0 ? [] : nearest(matches, (entry) => distance(cluster, entry))
-    if (near.length > 1) warn(`${tradeLabel(leadOf(cluster))} could be more than one of your entries (${near.map(label).join(', ')}): it comes in as a new entry.`)
-  }
-  const warnedEntries = new Set<string>()
-  for (const [, matches] of timed) {
-    for (const entry of matches) {
-      if (warnedEntries.has(entry.id)) continue
-      const claimants = [...timed.keys()].filter((cluster) => timed.get(cluster)!.includes(entry))
-      const near = nearest(claimants, (cluster) => distance(cluster, entry))
-      if (near.length > 1) {
-        warnedEntries.add(entry.id)
-        warn(`Your ${label(entry)} could be more than one trade in the file (${near.map((other) => tradeLabel(leadOf(other))).join(', ')}): it is left as it is.`)
-      }
-    }
-  }
-  const untimed = new Map(pending.map((cluster) => [cluster, typedFor(cluster).filter((entry) => realStartMin(entry.data) === null)]))
-  // A thought from the quick box (DAY.md 5.6): no time or price typed, saved while a trade of the
-  // file was open. That trade is the one he was in: its numbers come to his words. Each must be
-  // the other's only match; a market or a side his words name must be the trade's, whatever they
-  // say of it (nameIt: "watching MNQ" is no thought about an MES trade, "missed the mnq long" then
-  // "I took it" neither). Words of a setup he did not take are no thought about the trade he was
-  // in, whenever he typed them; words that only look like it are ("missed my alarm").
-  const heldFor = (cluster: readonly FileTrade[], passed = false): Entry[] => {
-    const lead = leadOf(cluster)
-    const tOut = lead.tOut
-    if (tOut === null) return []
-    const day = dayOf(cluster)
-    const family = familyOf(lead.instrument)
-    return entries.filter((entry) => {
-      const data = entry.data
-      if (typedUsed.has(entry.id) || data.imported || data.kind !== 'trade' || data.missed || data.day !== day) return false
-      if (realStartMin(data) !== null || data.entryPrice !== null || (data.direction !== null && data.direction !== lead.direction)) return false
-      if (data.instrument !== null && familyOf(data.instrument) !== family) return false
-      if (data.loggedAt < lead.tIn || data.loggedAt > tOut + HELD_GRACE_MS) return false
-      // "eyeing the MES short", "if MES gets to 6915.5 I'll short": a trade he only looks at is no thought in the one he is in.
-      if (readingOf(entry)?.looking) return false
-      return nameIt(entry, lead, family, data) && (passed || !passedOn(entry))
-    })
-  }
-  const heldClaims = new Map<string, FileTrade[][]>()
-  for (const cluster of pending) {
-    if (settledClusters.has(cluster) || timedLeft(cluster) > 0) continue
-    const matches = heldFor(cluster)
-    if (matches.length === 1) heldClaims.set(matches[0]!.id, [...(heldClaims.get(matches[0]!.id) ?? []), cluster])
-  }
-  for (const cluster of pending) {
-    if (settledClusters.has(cluster) || timedLeft(cluster) > 0) continue
-    const matches = heldFor(cluster)
-    if (matches.length !== 1 || heldClaims.get(matches[0]!.id)!.length !== 1) continue
-    resolved.push({ action: 'fills', entry: matches[0]!, trades: cluster, joining: [] })
-    settledClusters.add(cluster)
-    typedUsed.add(matches[0]!.id)
-  }
-  // No time typed: only when it is the only candidate either way. Every other trade of that day,
-  // family and direction counts as one it could have been, whether in these files or imported before.
+  /** Every other trade of that day, family and direction one with no time could have been: in these files, or imported before into its own calendar. */
   const couldBe = (entry: Entry): number => {
+    const own = bookOf(entry.data)
     const family = familyOf(entry.data.instrument)
     const fits = (instrument: EntryData['instrument'], direction: EntryData['direction'], day: DayKey): boolean => day === entry.data.day && familyOf(instrument) === family && (entry.data.direction === null || entry.data.direction === direction)
     const inPlan = new Set(resolved.filter((item) => item.entry && item.action !== 'fills').map((item) => item.entry!.id))
     let count = 0
-    for (const item of resolved) if (item.action !== 'fills' && fits(leadOf(item.trades).instrument, leadOf(item.trades).direction, dayOf(item.trades))) count++
-    for (const cluster of pending) if (!settledClusters.has(cluster) && fits(leadOf(cluster).instrument, leadOf(cluster).direction, dayOf(cluster))) count++
-    for (const other of entries) if (other.data.imported && !inPlan.has(other.id) && fits(other.data.instrument, other.data.direction, other.data.day)) count++
+    for (const item of resolved) if (item.action !== 'fills' && item.entry && bookOf(item.entry.data) === own && fits(leadOf(item.trades).instrument, leadOf(item.trades).direction, dayOf(item.trades))) count++
+    for (const cluster of open()) if (fits(leadOf(cluster).instrument, leadOf(cluster).direction, dayOf(cluster))) count++
+    for (const other of entries) if (other.data.imported && bookOf(other.data) === own && !inPlan.has(other.id) && fits(other.data.instrument, other.data.direction, other.data.day)) count++
     return count
   }
-  for (const cluster of pending) {
-    if (settledClusters.has(cluster)) continue
-    const matches = timedLeft(cluster) === 0 ? untimed.get(cluster)!.filter((entry) => !typedUsed.has(entry.id)) : []
-    const one = counting(matches)
-    if (one.length === 1 && couldBe(one[0]!) === 1) fillCounted(cluster, matches, one[0]!)
-    else resolved.push({ action: 'new', entry: null, trades: cluster, joining: [] })
+  /** The entries with no time each trade of the files was weighed against. */
+  const untimed = new Map<FileTrade[], Entry[]>()
+
+  /**
+   * The trades of `mine` given to his entries of one calendar, by every rule in its order, and the
+   * ones nothing in that calendar fits. A trade that fits several of his there is not among those:
+   * it stays new with its warning, and is not looked for in the other calendar.
+   */
+  const matchIn = (book: Book, mine: ReadonlySet<FileTrade[]>): Set<FileTrade[]> => {
+    // His prices first: a trade of his (typed, or made from his words) whose In, and Out when he
+    // gave one, are the file's to the tick is that trade, whatever its time says. Each must be the
+    // other's only match.
+    const priced = new Map(open().map((cluster) => [cluster, pricedFor(cluster, book)]))
+    for (const [cluster, matches] of priced) {
+      if (!mine.has(cluster) || matches.length !== 1) continue
+      const entry = matches[0]!
+      if ([...priced.values()].filter((others) => others.includes(entry)).length === 1) fillWith(cluster, entry)
+    }
+
+    // Then a time he typed: within five minutes, paired by the nearest minute, one to one. Only a
+    // trade with two of his as near, or one of his with two trades as near, is not guessed.
+    for (let paired = true; paired; ) {
+      paired = false
+      for (const cluster of open()) {
+        if (settledClusters.has(cluster) || !mine.has(cluster)) continue
+        const near = nearest(timedFor(cluster, book), (entry) => distance(cluster, entry))
+        const one = counting(near)
+        if (one.length !== 1) continue
+        const entry = one[0]!
+        const claimants = nearest(open().filter((other) => timedFor(other, book).includes(entry)), (other) => distance(other, entry))
+        if (claimants.length !== 1 || claimants[0] !== cluster) continue
+        fillCounted(cluster, near, entry)
+        paired = true
+      }
+    }
+    /** A trade whose time still fits a typed time of his: it waits for no other rule. */
+    const timed = new Map(open().map((cluster) => [cluster, timedFor(cluster, book)]))
+    const timedLeft = (cluster: FileTrade[]): number => timed.get(cluster)?.length ?? 0
+    for (const [cluster, matches] of timed) {
+      const near = matches.length === 0 || !mine.has(cluster) ? [] : nearest(matches, (entry) => distance(cluster, entry))
+      if (near.length > 1) warn(`${tradeLabel(leadOf(cluster))} could be more than one of your entries (${near.map(label).join(', ')}): it comes in as a new entry.`)
+    }
+    const warnedEntries = new Set<string>()
+    for (const [, matches] of timed) {
+      for (const entry of matches) {
+        if (warnedEntries.has(entry.id)) continue
+        const claimants = [...timed.keys()].filter((cluster) => timed.get(cluster)!.includes(entry))
+        const near = nearest(claimants, (cluster) => distance(cluster, entry))
+        if (near.length > 1) {
+          warnedEntries.add(entry.id)
+          warn(`Your ${label(entry)} could be more than one trade in the file (${near.map((other) => tradeLabel(leadOf(other))).join(', ')}): it is left as it is.`)
+        }
+      }
+    }
+
+    // Then a thought he saved in the trade he was in (heldFor).
+    const heldClaims = new Map<string, FileTrade[][]>()
+    for (const cluster of open()) {
+      if (timedLeft(cluster) > 0) continue
+      const matches = heldFor(cluster, book)
+      if (matches.length === 1) heldClaims.set(matches[0]!.id, [...(heldClaims.get(matches[0]!.id) ?? []), cluster])
+    }
+    for (const cluster of open()) {
+      if (!mine.has(cluster) || timedLeft(cluster) > 0) continue
+      const matches = heldFor(cluster, book)
+      if (matches.length !== 1 || heldClaims.get(matches[0]!.id)!.length !== 1) continue
+      fillWith(cluster, matches[0]!)
+    }
+
+    // No time typed: only when it is the only candidate either way (couldBe). In the other calendar a
+    // price of his that is not this trade's says it is another one (his own of that price may just have
+    // been given to a trade of the calendar showing).
+    const loose = (cluster: FileTrade[]): Entry[] => typedFor(cluster, book).filter((entry) => realStartMin(entry.data) === null && (book === into || entry.data.entryPrice === null))
+    for (const cluster of pending) if (mine.has(cluster)) untimed.set(cluster, [...(untimed.get(cluster) ?? []), ...loose(cluster)])
+    for (const cluster of open()) {
+      if (!mine.has(cluster)) continue
+      const matches = timedLeft(cluster) === 0 ? loose(cluster).filter((entry) => !typedUsed.has(entry.id)) : []
+      const one = counting(matches)
+      if (one.length === 1 && couldBe(one[0]!) === 1) fillCounted(cluster, matches, one[0]!)
+    }
+
+    return new Set(
+      open().filter(
+        (cluster) =>
+          mine.has(cluster) &&
+          pricedFor(cluster, book).length === 0 &&
+          timedFor(cluster, book).length === 0 &&
+          heldFor(cluster, book).length === 0 &&
+          !loose(cluster).some((entry) => !typedUsed.has(entry.id) && entry.data.entryPrice === null)
+      )
+    )
+  }
+  // The calendar the new trades go to first, with every rule; only a trade nothing there fits is looked for in the other one.
+  matchIn(otherBook(into), matchIn(into, new Set(pending)))
+  for (const cluster of open()) {
+    resolved.push({ action: 'new', entry: null, trades: cluster, joining: [] })
     settledClusters.add(cluster)
   }
   for (const [entry, cluster] of toldToo) {
@@ -450,7 +491,9 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
   }
   for (const item of resolved) {
     if (item.action !== 'new') continue
-    const would = new Set([...heldFor(item.trades, true), ...pricedFor(item.trades, true), ...timedFor(item.trades, true)].filter(passedOn))
+    const wouldIn = (book: Book): Set<Entry> => new Set([...heldFor(item.trades, book, true), ...pricedFor(item.trades, book, true), ...timedFor(item.trades, book, true)].filter(passedOn))
+    const here = wouldIn(into)
+    const would = here.size > 0 ? here : wouldIn(otherBook(into))
     if (would.size !== 1) continue
     const entry = [...would][0]!
     warn(`Your line '${lineOf(entry)}' (${clock(journalClock(entry.data.loggedAt, zone).minutes)}) reads as a setup you did not take, so the ${tradeLabel(leadOf(item.trades))} was not given to it. If you took it, open it and choose I took it.`)
@@ -514,6 +557,8 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
       : // A trade he told Q about: the file's fill confirms it, and from now on it is counted (once).
         before?.said ? `Confirms what you told Q: your ${label(item.entry!)}`
       : `Adds numbers to your ${label(item.entry!)}${isNoted(before!) ? '' : ' (no notes yet)'}`
+    // A trade that stays in the other calendar says which: what the import does to it is not on the calendar showing.
+    const where = before !== null && bookOf(before) !== into ? `, in ${BOOK_NAME[bookOf(before)]}` : ''
     planned.push({
       action,
       entryId: item.entry?.id ?? null,
@@ -529,7 +574,7 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
         entry: toHundredths(lead.entry),
         exit: lead.exit === null ? null : toHundredths(lead.exit),
         grossCents: gross,
-        note
+        note: `${note}${where}`
       }
     })
   }
@@ -545,7 +590,7 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
   // its own, a new one goes to `options.book`.
   const alongside: ImportPlan['alongside'] = []
   const inPlan = new Set(planned.map((item) => item.entryId).filter((id): id is string => id !== null))
-  const homeOf = (item: PlannedEntry): Book => (item.entryId === null ? options.book ?? 'eval' : bookOf(item.before ?? item.data))
+  const homeOf = (item: PlannedEntry): Book => (item.entryId === null ? into : bookOf(item.before ?? item.data))
   for (const day of new Set(planned.map((item) => item.day))) for (const book of BOOKS) {
     const accounts: string[] = []
     for (const item of planned) {
@@ -574,8 +619,8 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
     if (!names.some((other) => platformName(other) === platformName(name))) names.push(name)
   }
   for (const file of files) for (const name of file.accounts) note(name)
-  for (const trade of trades) note(trade.account)
-  const ofAccount = (name: string): FileTrade[] => trades.filter((trade) => platformName(trade.account) === platformName(name))
+  for (const trade of everyTrade) note(trade.account)
+  const ofAccount = (name: string): FileTrade[] => everyTrade.filter((trade) => platformName(trade.account) === platformName(name))
   const accounts = names.map((name) => ({ name, accountId: accountIdOf(name, config), trades: ofAccount(name).length }))
   const totals = names
     .map((name) => {

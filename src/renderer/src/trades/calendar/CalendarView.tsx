@@ -6,6 +6,7 @@
  *
  *   the month's line   its name, ‹ ›, Today, and what the month made: the money, large and
  *                      coloured, then "38 trades · 61% won"
+ *                      A month whose trades his accounts or filters hide says that, with the way out
  *   a cell             the date; the day's money, large and coloured; "11 trades · 6 W 4 L"; a
  *                      star when a trade of the day is starred. The wash behind follows the amount.
  *                      Today with nothing yet says "Log today".
@@ -27,14 +28,15 @@ import type { QueryContext, Summary } from '@shared/trades/query'
 import { addDays, monthKey, weekdayOf } from '@shared/trades/time'
 import type { DayKey, Entry } from '@shared/trades/types'
 import { IconButton, Segmented } from '../../components/ui'
-import { openDay, setCalendarTint } from '../actions'
-import { day as dayLabel, dayLine, money, month as monthLabel, shortTally, tallyOf, tradesLine, tradesParts, tradesShort, type Unit } from '../format'
-import { useConfig, useQueryContext, useScopeEntries, useShowRules, useToday, useUnit } from '../select'
+import { announce } from '../../state/actions'
+import { clearFilters, openDay, setCalendarTint, setLens } from '../actions'
+import { day as dayLabel, dayLine, money, month as monthLabel, scopeLabel, shortTally, tallyOf, tradesLine, tradesParts, tradesShort, type Unit } from '../format'
+import { useBookEntries, useConfig, useQueryContext, useScopeEntries, useShowRules, useToday, useUnit } from '../select'
 import { percent } from '../stats/figures'
 import { Star } from '../ui/Star'
 import { mayBeExport, takeExportDrop } from './dropFile'
 import { Figure, figureText } from './Figure'
-import { addMonths, dayOf, dayToOpen, dayValue, entriesByCell, hasStar, monthOf, monthSummary, moneyStep, moveDay, planStep, startDayOf, tintCap, winShare, type CalendarDay, type CalendarWeek } from './month'
+import { addMonths, dayOf, dayToOpen, dayValue, entriesByCell, hasStar, hiddenBy, monthOf, monthSummary, moneyStep, moveDay, planStep, startDayOf, tintCap, winShare, type CalendarDay, type CalendarWeek } from './month'
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] as const
 
@@ -137,15 +139,37 @@ function WeekCell({ week, unit }: { week: CalendarWeek; unit: Unit }) {
   )
 }
 
-/** What the month made: the money, then "38 trades · 61% won · 1 not taken" (the share is of the trades he took). A month with nothing says so. */
-function MonthLine({ summary, unit, month }: { summary: Summary; unit: Unit; month: string }) {
-  if (summary.entries === 0) {
+/** A month that shows nothing: it has nothing, or his accounts or filters hide what it has, with the one click that shows it. */
+function EmptyMonth({ month }: { month: string }) {
+  const config = useConfig()
+  const { scope, filters } = config.ui.lens
+  const why = hiddenBy(month, useBookEntries(), { scope, filters }, config.profile.timeZone)
+  const name = monthLabel(month).replace(/ \d+$/, '')
+  if (why === null) {
     return (
       <p className="month-line is-empty" data-testid="calendar-empty">
-        Nothing logged in {monthLabel(month).replace(/ \d+$/, '')}.
+        Nothing logged in {name}.
       </p>
     )
   }
+  const show = (): void => {
+    if (why === 'filters') clearFilters()
+    else setLens({ scope: { type: 'all' }, filters: [] })
+    announce(why === 'filters' ? 'Filters cleared.' : 'Showing all accounts.')
+  }
+  return (
+    <p className="month-line is-empty" data-testid="calendar-empty">
+      <span>{why === 'filters' ? `Nothing matches your filters in ${name}.` : `Nothing here for ${scopeLabel(scope, config)} in ${name}.`}</span>
+      <button type="button" className="link-button" onClick={show}>
+        {why === 'filters' ? 'Clear filters' : why === 'accounts' ? 'Show all accounts' : 'Show everything'}
+      </button>
+    </p>
+  )
+}
+
+/** What the month made: the money, then "38 trades · 61% won · 1 not taken" (the share is of the trades he took). A month with nothing says so. */
+function MonthLine({ summary, unit, month }: { summary: Summary; unit: Unit; month: string }) {
+  if (summary.entries === 0) return <EmptyMonth month={month} />
   const share = winShare(summary)
   const { trades, beside } = tradesParts(summary)
   return (

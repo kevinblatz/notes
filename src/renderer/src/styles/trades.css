@@ -1094,21 +1094,29 @@ button.marked-mark.is-setup:hover {
  * Nothing here loops, and nothing plays on coming back to the tab: the slide and the press are
  * transitions, and the flourish is in the page only for the moment after a flip to Funded.
  */
+:root {
+  /* The metal itself, whichever calendar shows: the switch's gradient is drawn from these, so that
+     fading out on a flip to Eval it stays gold to green, and never turns the accent on its way. */
+  --metal: color-mix(in oklab, var(--ink-amber) 55%, #efb30c);
+  --metal-to: color-mix(in oklab, var(--ink-green) 50%, #1fa85a);
+}
+/* On paper the theme's amber is a dark ink: less of it, so the metal stays gold and not mustard. */
+[data-theme='paper'] {
+  --metal: color-mix(in oklab, var(--ink-amber) 22%, #f0b323);
+  --metal-to: color-mix(in oklab, var(--ink-green) 40%, #2bb665);
+}
 [data-book='eval'] {
   --book: var(--accent);
   --book-to: var(--accent);
   --book-edge: 22%;
 }
 [data-book='funded'] {
-  --book: color-mix(in oklab, var(--ink-amber) 55%, #efb30c);
-  --book-to: color-mix(in oklab, var(--ink-green) 50%, #1fa85a);
+  --book: var(--metal);
+  --book-to: var(--metal-to);
   --book-edge: 50%;
   --book-glint: color-mix(in oklab, var(--book) 78%, white);
 }
-/* On paper the theme's amber is a dark ink: less of it, so the metal stays gold and not mustard. */
 [data-theme='paper'] [data-book='funded'] {
-  --book: color-mix(in oklab, var(--ink-amber) 22%, #f0b323);
-  --book-to: color-mix(in oklab, var(--ink-green) 40%, #2bb665);
   --book-glint: color-mix(in oklab, var(--ink-amber) 45%, #e09a00);
 }
 [data-book] {
@@ -1162,8 +1170,8 @@ button.marked-mark.is-setup:hover {
   transition: opacity 240ms var(--ease);
 }
 .book-track::before {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--book) 30%, transparent), color-mix(in srgb, var(--book-to) 30%, transparent));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--book) 32%, transparent);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--metal) 30%, transparent), color-mix(in srgb, var(--metal-to) 30%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--metal) 32%, transparent);
 }
 .book-switch[data-book='funded'] :is(.book-track, .book-knob)::before {
   opacity: 1;
@@ -1191,7 +1199,7 @@ button.marked-mark.is-setup:hover {
 .book-knob::before {
   background:
     linear-gradient(180deg, rgb(255 255 255 / 0.34), rgb(255 255 255 / 0) 55%),
-    linear-gradient(100deg in oklab, var(--book) 14%, var(--book-to) 94%);
+    linear-gradient(100deg in oklab, var(--metal) 14%, var(--metal-to) 94%);
 }
 .book-switch[data-book='funded'] .book-knob {
   translate: 38px 0;
