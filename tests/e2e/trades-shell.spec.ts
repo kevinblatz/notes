@@ -142,10 +142,10 @@ test('the app opens on Notes; the tabs switch by click and by Ctrl+1 / Ctrl+2, a
   await expect(focusView(page)).toBeVisible()
   await page.keyboard.type('Second note')
 
-  // Going to Trades writes the open note and returns to the board first.
+  // Going to Trades writes the open note; it stays open under the tab.
   await page.keyboard.press('Control+2')
   await expect(trades(page)).toBeVisible()
-  await expect(focusView(page)).toHaveCount(0)
+  await expect(focusView(page)).toBeHidden()
   await expect.poll(async () => (await storedNotes(app)).map((note) => note.plainText).sort()).toEqual(['A note that stays', 'Second note'])
 
   // Opening a note brings Notes to the front: Find from the Trades tab.
@@ -155,6 +155,7 @@ test('the app opens on Notes; the tabs switch by click and by Ctrl+1 / Ctrl+2, a
   await expect(focusView(page)).toBeVisible()
   expect(await tab(page)).toBe('notes')
   await expect(trades(page)).toBeHidden()
+  await expect(editorBody(page)).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(focusView(page)).toHaveCount(0)
 

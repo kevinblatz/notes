@@ -25,7 +25,7 @@ const h = vi.hoisted(() => ({
   moments: { visible: [] as unknown[], loaded: true, error: '' }
 }))
 vi.mock('../../src/renderer/src/state/store', () => ({ getState: () => h.store, useStore: () => undefined, appNow: () => NOW }))
-vi.mock('../../src/renderer/src/state/actions', () => ({ returnToBoard: async () => true, openNote: () => {}, editorFor: () => null }))
+vi.mock('../../src/renderer/src/state/actions', () => ({ goToNote: async () => {} }))
 vi.mock('../../src/renderer/src/trades/store', () => ({ getTrades: () => h.trades, useTrades: (pick: (s: unknown) => unknown) => pick(h.trades) }))
 vi.mock('../../src/renderer/src/trades/select', () => ({ allEntries: () => h.entries, useAllEntries: () => h.entries }))
 vi.mock('../../src/renderer/src/trades/actions', () => ({ openEntry: () => {} }))

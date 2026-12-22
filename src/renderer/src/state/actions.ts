@@ -14,7 +14,7 @@ import { picturesArrived } from '../lib/images'
 import { finishOpenFields } from '../lib/leaving'
 import { cleanMessage, type NoteSaver, type SaveState } from './saver'
 import { receiveDrafts } from './drafts'
-import { appNow, getState, setState, useStore, type CaretHint, type Panel, type Tab, type Toast, type UndoEntry } from './store'
+import { appNow, getState, setState, useStore, type CaretHint, type NoteBehind, type Panel, type Tab, type Toast, type UndoEntry, type View } from './store'
 
 const MAX_UNDO = 30
 let toastCounter = 0
@@ -43,8 +43,8 @@ export interface EditorHandle {
   restoreFocus(): void
   /** Caret to the very end, ready to write. */
   focusEnd(): void
-  /** Caret to a block and character, as a click on the board puts it, scrolled into view. */
-  moveCaret(hint: CaretHint): void
+  /** Where the caret is, to open the note there again. */
+  caret(): CaretHint | null
 }
 
 let activeEditor: EditorHandle | null = null
@@ -209,6 +209,8 @@ function reportError(prefix: string, error: unknown): void {
 
 export function openPanel(panel: Panel): void {
   if (restoring) return
+  // Where he is in the note, while the keyboard is still in it: Find may lead away and back.
+  activeEditor?.captureSelection()
   setState({ panel, gearOpen: false })
 }
 
@@ -242,22 +244,34 @@ export function closeImagePreview(): void {
 
 // ---------------------------------------------------------------- tabs
 
+// Whatever brings another tab to the front, the field he was in is left: a price, a tag, a size stores what it
+// holds. (What is under the other tab is only hidden, and a hidden field says nothing of being left.)
+useStore.subscribe((now, before) => {
+  if (now.tab !== before.tab) finishOpenFields()
+})
+
 /**
- * Notes, Trades, News or Q in front. Leaving Notes first writes the open note and returns to the
- * board; when that write fails the note stays open (with its toast) and the tab does not
- * change. The journal is fetched the first time Trades shows. Q is told which note was open, its
- * id only: what he means by "this".
+ * Notes, Trades, News or Q in front. Leaving Notes first writes the open note; when that write
+ * fails the note stays in front (with its toast) and the tab does not change. The note stays open
+ * under the other tab, with the caret and Ctrl+Z as they were; one with nothing left in it is
+ * done with, as when he leaves it. The journal is fetched the first time Trades shows. Q is told
+ * which note was open, its id only: what he means by "this".
  */
 export async function switchTab(tab: Tab): Promise<boolean> {
   if (getState().tab === tab) return true
   if (restoring) return false
   if (tab === 'notes') {
     setState({ tab: 'notes', gearOpen: false })
-  } else {
     const { view } = getState()
-    const open = view.mode === 'note' ? view.noteId : null
-    if (!(await returnToBoard())) return false
+    if (view.mode === 'note') void api.setSession(view.noteId)
+  } else {
+    const { view, tab: from } = getState()
+    const open = from === 'notes' && view.mode === 'note' ? view.noteId : null
+    if (!(await settleNote())) return false
+    const stored = open === null ? undefined : getState().notes[open]
+    if (stored && isNoteEmpty(stored) && !(await closeNote())) return false
     setState({ tab, gearOpen: false, ...(tab === 'q' ? { noteBesideQ: open } : {}) })
+    void api.setSession(null)
     if (tab === 'trades') void journal().then((actions) => actions.ensureJournalLoaded())
   }
   announce(tab === 'trades' ? 'Trades' : tab === 'news' ? 'News' : tab === 'q' ? 'Q' : 'Notes')
@@ -274,12 +288,38 @@ export function startDraft(placement: Placement, files: File[] = []): void {
   void api.setSession(noteId)
 }
 
-export function openNote(noteId: string, caret: CaretHint | null = null, options: { versions?: boolean } = {}): void {
-  const state = getState()
-  if (!state.notes[noteId] || state.view.mode !== 'board' || restoring) return
+export function openNote(noteId: string, caret: CaretHint | null = null, options: { versions?: boolean; behind?: NoteBehind | null } = {}): void {
+  const { notes, view, tab } = getState()
+  if (!notes[noteId] || restoring) return
+  if (view.mode === 'note' && view.noteId !== noteId) {
+    // Another one is open: in front it is his; under another tab it is saved and this one opens over it.
+    if (tab !== 'notes') void goToNote(noteId, caret)
+    return
+  }
   // Whatever opens a note brings the Notes tab to the front with it.
-  setState({ tab: 'notes', view: { mode: 'note', noteId, isNew: false, placement: null, caret, initialFiles: [], ...options }, panel: null, gearOpen: false })
+  const next: View = view.mode === 'note' ? { ...view, caret: caret ?? view.caret } : { mode: 'note', noteId, isNew: false, placement: null, caret, initialFiles: [], ...options }
+  setState({ tab: 'notes', view: next, panel: null, gearOpen: false })
   void api.setSession(noteId)
+}
+
+/** The note that is open, as the one behind the next (`noteId`, which is then not behind itself). */
+function behindNow(noteId: string): NoteBehind | null {
+  const { view } = getState()
+  if (view.mode !== 'note') return null
+  const without = (from: NoteBehind | null): NoteBehind | null => from && (from.noteId === noteId ? without(from.behind) : { ...from, behind: without(from.behind) })
+  return without({ noteId: view.noteId, caret: activeEditor?.caret() ?? null, behind: view.behind ?? null })
+}
+
+/**
+ * Open a note from anywhere but the board (Find, a trade, Q). The note he was in is saved and is
+ * behind this one: leaving this one goes back to it.
+ */
+export async function goToNote(noteId: string, caret: CaretHint | null = null): Promise<void> {
+  const { view, notes } = getState()
+  if (!notes[noteId] || restoring) return
+  if (view.mode === 'board' || view.noteId === noteId) return openNote(noteId, caret)
+  const behind = behindNow(noteId)
+  if (await closeNote()) openNote(noteId, caret, { behind })
 }
 
 /** Called by the saver whenever the open note has been written. */
@@ -293,22 +333,31 @@ export function noteSaved(note: Note, layout: BoardLayout | null): void {
 
 /**
  * Back / Log note / Ctrl+Enter / Esc. Writes pending edits first. If that write fails the
- * editor stays open with the text intact; nothing is discarded.
+ * editor stays open with the text intact; nothing is discarded. Then the note he came from
+ * (`goToNote`), or the board.
  */
 let returning: Promise<boolean> | null = null
 
-export function returnToBoard(): Promise<boolean> {
+export function leaveNote(): Promise<boolean> {
+  return leaving(true)
+}
+
+/** The same, to the board whatever he came from: something else is about to show. */
+export function closeNote(): Promise<boolean> {
+  return leaving(false)
+}
+
+function leaving(back: boolean): Promise<boolean> {
   // Back, Log note, Ctrl+Enter and Esc can arrive together; they share one return.
-  returning ??= leaveNote().finally(() => {
+  returning ??= leaveOpenNote(back).finally(() => {
     returning = null
   })
   return returning
 }
 
-async function leaveNote(): Promise<boolean> {
-  const state = getState()
-  if (state.view.mode !== 'note') return true
-  const { noteId } = state.view
+/** Everything the open note still waits for goes into it, and it is written. False: it could not be, and he was told. */
+async function settleNote(): Promise<boolean> {
+  if (getState().view.mode !== 'note') return true
   const saver = activeSaver
   // A drawing on its open sheet goes into the note first (it says so itself when it cannot).
   if (!(await finishAll('note'))) return false
@@ -321,6 +370,14 @@ async function leaveNote(): Promise<boolean> {
       return false
     }
   }
+  return true
+}
+
+async function leaveOpenNote(back: boolean): Promise<boolean> {
+  const { view } = getState()
+  if (view.mode !== 'note') return true
+  const { noteId } = view
+  if (!(await settleNote())) return false
   const note = getState().notes[noteId]
   let spotlightId: string | null = noteId
   if (!note) {
@@ -344,19 +401,24 @@ async function leaveNote(): Promise<boolean> {
   }
   activeSaver = null
   activeEditor = null
-  setState({ view: { mode: 'board' }, recoveredNotice: false, spotlight: spotlightId ? { noteId: spotlightId, token: ++spotlightCounter } : null })
-  void api.setSession(null)
+  let behind = back ? (view.behind ?? null) : null
+  while (behind && !getState().notes[behind.noteId]) behind = behind.behind
+  if (behind) {
+    setState({ view: { mode: 'note', noteId: behind.noteId, isNew: false, placement: null, caret: behind.caret, initialFiles: [], behind: behind.behind }, recoveredNotice: false })
+  } else {
+    setState({ view: { mode: 'board' }, recoveredNotice: false, spotlight: spotlightId ? { noteId: spotlightId, token: ++spotlightCounter } : null })
+  }
+  void api.setSession(behind && getState().tab === 'notes' ? behind.noteId : null)
   return true
 }
 
-/** Scroll the board to a note and outline it briefly. Leaves the editor first if needed. */
+/** Scroll the board to a note and outline it briefly. Leaves the editor first if needed, with the way back to it. */
 export async function revealNote(noteId: string): Promise<void> {
   if (!getState().notes[noteId] || restoring) return
-  if (getState().view.mode === 'note') {
-    const ok = await returnToBoard()
-    if (!ok) return
-  }
+  const from = behindNow(noteId)
+  if (!(await closeNote())) return
   setState({ tab: 'notes', panel: null, gearOpen: false, spotlight: { noteId, token: ++spotlightCounter } })
+  if (from && getState().notes[from.noteId]) toast(`Saved "${noteLabelOf(from.noteId)}"`, { action: { label: 'Back to it', run: () => openNote(from.noteId, from.caret, { behind: from.behind }) } })
 }
 
 /**

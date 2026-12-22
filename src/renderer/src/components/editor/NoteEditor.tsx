@@ -20,9 +20,9 @@ import { useLeaving } from '../../lib/leaving'
 import { sanitizePastedHtml } from '../../lib/pasteSanitizer'
 import { getSpeller, loadSpelling, useSpeller } from '../../lib/spelling'
 import { SeenBefore } from '../../q/notes/SeenBefore'
-import { noteSaved, noteSaveState, returnToBoard, saveNoteQ, setActiveEditor, setActiveSaver, toast, type EditorHandle } from '../../state/actions'
+import { leaveNote, noteSaved, noteSaveState, saveNoteQ, setActiveEditor, setActiveSaver, toast, type EditorHandle } from '../../state/actions'
 import { cleanMessage, NoteSaver, type SaveState } from '../../state/saver'
-import { appNow, getState, useStore, type View } from '../../state/store'
+import { appNow, getState, useStore, type CaretHint, type View } from '../../state/store'
 import { editEntries, openedFromKeyboard, spellingEntries } from '../editMenu'
 import { NoteStamps } from '../NoteStamps'
 import { QSwitch } from '../QSwitch'
@@ -31,7 +31,7 @@ import { MenuList, Popover } from '../ui'
 import { autocorrectExtension } from './autocorrect'
 import { useDrawingSession } from './drawingSession'
 import { bringBack, versionEntries } from './earlierVersions'
-import { appendLogEntries, buildExtensions, insertImageFiles, openable, positionFromHint, syncSelectionFromPage } from './extensions'
+import { appendLogEntries, buildExtensions, hintAt, insertImageFiles, openable, positionFromHint, syncSelectionFromPage } from './extensions'
 import { FormatBar, SelectionBubble } from './FormatBar'
 import { followTitleThroughUndo, isOrganizeShortcut, organizeOpenNote, type TitleAccess } from './organizeAction'
 import { spellingExtension, spellKey, wordAtPosition } from './spelling'
@@ -79,15 +79,16 @@ function TagRow({ tags, onChange, onSubmit }: { tags: string[]; onChange: (next:
     const seen = new Set<string>()
     return known.filter((t) => !taken.has(t.toLowerCase()) && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase())).slice(0, 8)
   }, [notes, tags])
-  useEscape(adding, () => {
-    setAdding(false)
-    setValue('')
-  })
   const add = (raw: string): void => {
     const next = sanitizeTags([...tags, raw])
     if (next.length !== tags.length) onChange(next)
     setValue('')
   }
+  // Esc closes the field, as every other way out does: with the word that is in it as a tag.
+  useEscape(adding, () => {
+    if (value.trim()) add(value)
+    setAdding(false)
+  })
   const field = useRef<HTMLInputElement>(null)
   const leaving = useLeaving(field, () => {
     if (value.trim()) add(value)
@@ -173,7 +174,8 @@ function OpenNoteStamps({ noteId }: { noteId: string }) {
   return note ? <NoteStamps createdAt={note.createdAt} updatedAt={note.updatedAt} /> : null
 }
 
-export function NoteEditor({ view }: { view: NoteView }) {
+/** `hidden`: another tab is in front. The note stays as it is, and nothing here answers the keyboard. */
+export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }) {
   // The stored note as it was when the editor opened. Later saves must not reset the editor.
   const initial = useRef(getState().notes[view.noteId] ?? null).current
   const recovered = useStore((s) => s.recoveredNotice)
@@ -198,6 +200,11 @@ export function NoteEditor({ view }: { view: NoteView }) {
   const versionsAnchor = useRef<HTMLSpanElement>(null)
   titleRef.current = title
   tagsRef.current = tags
+  const hiddenNow = useRef(hidden)
+  hiddenNow.current = hidden
+  const section = useRef<HTMLElement>(null)
+  /** The box he was last in (the title, a tag, a caption), or null for the text. */
+  const lastBox = useRef<HTMLElement | null>(null)
 
   const editorRef = useRef<Editor | null>(null)
   const extensions = useMemo(
@@ -205,7 +212,7 @@ export function NoteEditor({ view }: { view: NoteView }) {
       ...buildExtensions({
         onSubmit: () => {
           // With a menu open above the note, Ctrl+Enter belongs to that menu, not to the note.
-          if (overlayDepth() <= 1) void returnToBoard()
+          if (overlayDepth() <= 1) void leaveNote()
         },
         createdAt: () => getState().notes[view.noteId]?.createdAt ?? null
       }),
@@ -301,7 +308,7 @@ export function NoteEditor({ view }: { view: NoteView }) {
   // Ctrl+Shift+D. It waits while a menu or the drawing space is open.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || event.isComposing || !isOrganizeShortcut(event)) return
+      if (hiddenNow.current || event.defaultPrevented || event.isComposing || !isOrganizeShortcut(event)) return
       event.preventDefault()
       if (overlayDepth() > 1 || useDrawingSession.getState().target) return
       organizeNow.current()
@@ -353,11 +360,10 @@ export function NoteEditor({ view }: { view: NoteView }) {
         editor.commands.focus('end', { scrollIntoView: true })
         editor.view.focus()
       },
-      moveCaret: (hint) => {
-        const at = editor.isDestroyed ? null : positionFromHint(editor.state.doc, hint)
-        if (at === null) return
-        editor.commands.focus(at, { scrollIntoView: true })
-        editor.view.focus()
+      caret: () => {
+        if (editor.isDestroyed) return null
+        syncSelectionFromPage(editor)
+        return hintAt(editor.state.doc, editor.state.selection.head)
       }
     }
     setActiveEditor(handle)
@@ -370,14 +376,30 @@ export function NoteEditor({ view }: { view: NoteView }) {
   // Place the caret: where the user clicked on the board, or at the end, or at the start of a new draft.
   // Focus happens in the same frame the editor appears, so typing can start immediately
   // after the click without losing the first keystrokes.
+  // In front again after another tab, he is where he was, or at the place something pointed him to.
+  const placed = useRef<{ caret: CaretHint | null } | null>(null)
   useLayoutEffect(() => {
     if (editor.isDestroyed) return
+    if (hidden) {
+      const active = document.activeElement
+      if (active instanceof HTMLElement && section.current?.contains(active)) active.blur()
+      setMenu(null)
+      setVersions(null)
+      return
+    }
+    const before = placed.current
+    placed.current = { caret: view.caret }
+    if (before && before.caret === view.caret) {
+      if (lastBox.current?.isConnected) lastBox.current.focus({ preventScroll: true })
+      else editor.view.focus()
+      return
+    }
     const hinted = positionFromHint(editor.state.doc, view.caret)
     editor.commands.focus(hinted ?? (view.isNew ? 'start' : 'end'), { scrollIntoView: true })
     // The command above moves keyboard focus on the next frame; do it now as well.
     editor.view.focus()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editor])
+  }, [editor, hidden, view.caret])
 
   useEffect(() => {
     if (view.initialFiles.length > 0) void insertImageFiles(editor, view.initialFiles).then(reportImageErrors)
@@ -402,17 +424,17 @@ export function NoteEditor({ view }: { view: NoteView }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  useEscape(true, () => void returnToBoard())
+  useEscape(!hidden, () => void leaveNote())
 
   // Ctrl+Enter logs the note whenever this view is showing, wherever keyboard focus happens
   // to be (in the text, the title, a caption, on a toolbar button, or nowhere at all just
   // after a menu closed). Skipped when the editor already handled it or a menu is open.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.defaultPrevented || event.isComposing) return
+      if (hiddenNow.current || event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.defaultPrevented || event.isComposing) return
       if (overlayDepth() > 1) return
       event.preventDefault()
-      void returnToBoard()
+      void leaveNote()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -516,14 +538,23 @@ export function NoteEditor({ view }: { view: NoteView }) {
   const spelling = menu?.spelling ?? null
 
   return (
-    <section className="focus-view" aria-label="Note" data-testid="focus-view">
+    <section
+      ref={section}
+      className="focus-view"
+      aria-label="Note"
+      data-testid="focus-view"
+      hidden={hidden}
+      onFocus={(event) => {
+        lastBox.current = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement ? event.target : null
+      }}
+    >
       <header className="focus-bar">
-        <button type="button" className="ghost-button" onClick={() => void returnToBoard()} title="Back to the board (Esc)">
+        <button type="button" className="ghost-button" onClick={() => void leaveNote()} title="Back to the board (Esc)">
           <ArrowLeft size={16} />
           Back
         </button>
         <SaveStatus state={saveState} onRetry={() => void saverRef.current?.flush()} />
-        <button type="button" className="primary-button" onClick={() => void returnToBoard()} title="Log note and return to the board (Ctrl+Enter)">
+        <button type="button" className="primary-button" onClick={() => void leaveNote()} title="Log note and return to the board (Ctrl+Enter)">
           Log note
           <kbd>Ctrl ↵</kbd>
         </button>
@@ -580,13 +611,13 @@ export function NoteEditor({ view }: { view: NoteView }) {
                 editor.view.focus()
               } else if (event.key === 'Enter') {
                 event.preventDefault()
-                void returnToBoard()
+                void leaveNote()
               }
             }}
           />
           <EditorContent editor={editor} className="focus-editor" />
           <TagRow
-            onSubmit={() => void returnToBoard()}
+            onSubmit={() => void leaveNote()}
             tags={tags}
             onChange={(next) => {
               setTags(next)
@@ -601,8 +632,12 @@ export function NoteEditor({ view }: { view: NoteView }) {
         </div>
       </div>
 
-      <FormatBar editor={editor} noteId={view.noteId} onAddImage={() => fileInput.current?.click()} onOrganize={organize} />
-      <SelectionBubble editor={editor} />
+      {hidden ? null : (
+        <>
+          <FormatBar editor={editor} noteId={view.noteId} onAddImage={() => fileInput.current?.click()} onOrganize={organize} />
+          <SelectionBubble editor={editor} />
+        </>
+      )}
 
       <input
         ref={fileInput}

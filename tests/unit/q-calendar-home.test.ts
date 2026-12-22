@@ -28,8 +28,7 @@ vi.mock('../../src/renderer/src/state/actions', () => ({
   },
   toast: (text: string) => ui.toasts.push(text),
   editorFor: () => null,
-  returnToBoard: async () => true,
-  openNote: () => undefined
+  goToNote: async () => undefined
 }))
 const journal = vi.hoisted(() => ({ entries: {} as Record<string, unknown>, config: null as unknown }))
 vi.mock('../../src/renderer/src/trades/store', () => ({

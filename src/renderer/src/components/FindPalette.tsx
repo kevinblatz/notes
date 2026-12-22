@@ -15,7 +15,7 @@ import { noteLabel } from '@shared/content'
 import { collectTags, searchNotes, type SearchResult, type Segment } from '@shared/search'
 import type { Note } from '@shared/types'
 import { useEscape } from '../lib/escape'
-import { closePanel, openNote, openPanel, reorderPins, revealNote, togglePin } from '../state/actions'
+import { closePanel, goToNote, openPanel, reorderPins, revealNote, togglePin } from '../state/actions'
 import { useStore } from '../state/store'
 import { IconButton, useFocusTrap } from './ui'
 
@@ -72,7 +72,7 @@ function ResultRow({ result, active, pinned, onHover, optionId }: { result: Sear
       className={`result${active ? ' is-active' : ''}`}
       onMouseMove={onHover}
       onClick={() => void revealNote(result.id)}
-      onDoubleClick={() => void revealNote(result.id).then(() => openNote(result.id))}
+      onDoubleClick={() => void goToNote(result.id)}
     >
       <div className="result-main">
         <div className="result-label">
@@ -219,7 +219,7 @@ export function FindPalette({ mode }: { mode: 'find' | 'pins' }) {
       event.preventDefault()
       const chosen = flat[active]
       if (!chosen) return
-      if (event.ctrlKey || event.metaKey) void revealNote(chosen.id).then(() => openNote(chosen.id))
+      if (event.ctrlKey || event.metaKey) void goToNote(chosen.id)
       else void revealNote(chosen.id)
     }
   }

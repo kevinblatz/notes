@@ -4,11 +4,12 @@
  * are saved through the ordinary save path, naming the revision they are based on; a stale
  * save is retried on top of the stored note, so nothing written elsewhere is lost.
  */
+import { flushSync } from 'react-dom'
 import { appendLogBlocks } from '@shared/sessionLog'
 import type { Note, RichNode } from '@shared/types'
 import { api } from '../lib/api'
 import { captureBoardPositions } from '../lib/flip'
-import { editorFor, openNote, returnToBoard } from './actions'
+import { closeNote, editorFor, openNote } from './actions'
 import { getState, setState } from './store'
 
 /** Fetch (or create) the log for the day of `at`, and bring the board up to date with it. */
@@ -60,19 +61,13 @@ async function appendNow(at: number, blocks: RichNode[]): Promise<Note> {
   throw new Error('Today’s session log could not be written.')
 }
 
-/** Open today's log in the editor with the caret at the end. */
+/** Open today's log in the editor with the caret at the end; the note he was in is saved and closed. */
 export async function openSessionLog(at: number): Promise<void> {
   const note = await ensureSessionLog(at)
-  const open = editorFor(note.id)
-  if (open) {
-    setState({ panel: null, gearOpen: false, preview: null })
-    open.focusEnd()
-    return
-  }
-  if (getState().view.mode === 'note') {
-    const left = await returnToBoard()
-    if (!left) return
-  }
   setState({ preview: null })
-  openNote(note.id)
+  const open = editorFor(note.id)
+  if (!open && !(await closeNote())) return
+  // Drawn now: the end of the note can be shown only once the note is.
+  flushSync(() => openNote(note.id))
+  open?.focusEnd()
 }

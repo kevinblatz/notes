@@ -2,7 +2,7 @@
  * The window has four tabs. Notes has two states: the Board (all notes) and Focused Note (one
  * note, full window). Trades is the trade journal and News is the market dashboard (headlines,
  * prices, the lean, the calendar); the code of each is fetched the first time it is needed and
- * the board stays mounted (hidden) underneath. Panels (find, pins, settings,
+ * the board and an open note stay mounted (hidden) underneath. Panels (find, pins, settings,
  * backup, trash) and the image preview are overlays inside this same window.
  */
 import { X } from 'lucide-react'
@@ -256,7 +256,7 @@ export function App() {
   }, [])
 
   return (
-    <div className={`app${returning ? ' is-returning' : ''}`} data-view={view.mode} data-tab={tab} data-ready={ready}>
+    <div className={`app${returning ? ' is-returning' : ''}`} data-view={tab === 'notes' ? view.mode : 'board'} data-tab={tab} data-ready={ready}>
       <TitleBar />
       {shortcut.enabled && !shortcut.registered && !noticeDismissed && ready ? (
         <div className="banner" role="alert" data-testid="shortcut-banner">
@@ -282,7 +282,7 @@ export function App() {
         ) : (
           <>
             <Board hidden={view.mode !== 'board' || tab !== 'notes'} />
-            {view.mode === 'note' ? <NoteEditor key={view.noteId} view={view} /> : null}
+            {view.mode === 'note' ? <NoteEditor key={view.noteId} view={view} hidden={tab !== 'notes'} /> : null}
             {tradesOpened ? (
               <Suspense fallback={null}>
                 <TradesRoot hidden={tab !== 'trades'} />

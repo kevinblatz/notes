@@ -1010,6 +1010,9 @@ kbd {
   background: var(--ground);
   animation: focus-in 170ms var(--ease);
 }
+.focus-view[hidden] {
+  display: none;
+}
 @keyframes focus-in {
   from {
     opacity: 0;

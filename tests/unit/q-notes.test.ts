@@ -10,17 +10,10 @@ import type { ReadMatch } from '../../src/renderer/src/q/notes/reads'
 import { setQ } from '@shared/qSwitch'
 import type { Note, RichDoc, RichNode } from '@shared/types'
 
-const store = vi.hoisted(() => ({ state: { notes: {} as Record<string, unknown>, view: { mode: 'board' } as unknown, noteBesideQ: null as string | null } }))
+const store = vi.hoisted(() => ({ state: { notes: {} as Record<string, unknown>, tab: 'notes', view: { mode: 'board' } as unknown, noteBesideQ: null as string | null } }))
 vi.mock('../../src/renderer/src/state/store', () => ({ getState: () => store.state, useStore: () => undefined, appNow: () => Date.now() }))
-const app = vi.hoisted(() => ({ open: null as { noteId: string; moveCaret: (hint: unknown) => void } | null, did: [] as unknown[] }))
-vi.mock('../../src/renderer/src/state/actions', () => ({
-  editorFor: (noteId: string) => (app.open?.noteId === noteId ? app.open : null),
-  returnToBoard: async () => {
-    app.did.push('board')
-    return true
-  },
-  openNote: (noteId: string, caret: unknown) => app.did.push(['open', noteId, caret])
-}))
+const app = vi.hoisted(() => ({ did: [] as unknown[] }))
+vi.mock('../../src/renderer/src/state/actions', () => ({ goToNote: async (noteId: string, caret: unknown) => app.did.push(['go', noteId, caret]) }))
 
 const { laterEntries, latestRead, readsAbout, readsOf, readWords, similarReads, askedLabels, READ_GAP_MS } = await import('../../src/renderer/src/q/notes/reads')
 const collect = await import('../../src/renderer/src/q/notes/collect')
@@ -171,7 +164,7 @@ describe('the collector (q/notes/collect.ts) sees only notes with q on, never on
   const noteIds = (): string[] => [...new Set(collect.allReads().map((r) => r.noteId))].sort()
 
   beforeEach(() => {
-    store.state = { notes: {}, view: { mode: 'board' }, noteBesideQ: null }
+    store.state = { notes: {}, tab: 'notes', view: { mode: 'board' }, noteBesideQ: null }
   })
 
   it('a dated trades note and a session log are on by default; a read or a lecture note only when he switches it on', () => {
@@ -229,29 +222,28 @@ describe('the collector (q/notes/collect.ts) sees only notes with q on, never on
     expect(collect.readsIn('t1')![0]!.features.map((f) => f.key)).toContain('sweep:level:asia-low')
   })
 
-  it('"this" is the note open in the editor, else the one open when Q came to the front', () => {
+  it('"this" is the note he is in, else the one he was in when Q came to the front', () => {
     store.state = { ...store.state, noteBesideQ: 'r1' }
     expect(collect.besideQ()).toBe('r1')
     store.state = { ...store.state, view: { mode: 'note', noteId: 't1' } }
     expect(collect.besideQ()).toBe('t1')
+    // A note open under the tabs that he did not come from is not "this".
+    store.state = { ...store.state, tab: 'q', noteBesideQ: null }
+    expect(collect.besideQ()).toBeNull()
+    store.state = { ...store.state, tab: 'notes', view: { mode: 'board' } }
   })
 })
 
 // ---------------------------------------------------------------- opening a note at an entry
 
 describe('Open puts the caret at the end of the entry', () => {
-  it('in the note already open: its caret moves there and the editor stays, with its undo; another note goes back to the board first', async () => {
+  // That the note already open stays open, and another one is behind it: open-notes.test.ts and keep.spec.ts.
+  it('goes to the note, with the block and the character the entry ends at', async () => {
     // Through vi.importActual: the node project has no DOM, so its type check does not follow the editor's actions.
     const { openNoteAt } = await vi.importActual<{ openNoteAt: (noteId: string, entry: Pick<NoteEntry, 'index' | 'end'>) => Promise<void> }>('../../src/renderer/src/q/notes/open')
-    const moved: unknown[] = []
-    app.open = { noteId: 'r1', moveCaret: (hint) => moved.push(hint) }
     app.did = []
-    await openNoteAt('r1', { index: 0, end: 30 })
-    expect(moved).toEqual([{ blockIndex: 0, textOffset: 30 }])
-    expect(app.did).toEqual([])
     await openNoteAt('t1', { index: 2, end: 12 })
-    expect(app.did).toEqual(['board', ['open', 't1', { blockIndex: 2, textOffset: 12 }]])
-    app.open = null
+    expect(app.did).toEqual([['go', 't1', { blockIndex: 2, textOffset: 12 }]])
   })
 
   it('the end of an entry is counted as the caret counts: a list item after the ones before it, a line break not at all', async () => {

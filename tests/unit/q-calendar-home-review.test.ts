@@ -28,8 +28,7 @@ vi.mock('../../src/renderer/src/state/actions', () => ({
   },
   toast: () => undefined,
   editorFor: () => null,
-  returnToBoard: async () => true,
-  openNote: () => undefined
+  goToNote: async () => undefined
 }))
 const journalStore = vi.hoisted(() => ({ config: null as unknown }))
 vi.mock('../../src/renderer/src/trades/store', () => ({ entryById: () => null, getTrades: () => ({ config: journalStore.config, entries: {}, loaded: true }) }))

@@ -307,6 +307,8 @@ function TitleTabs() {
           tabIndex={tab === item.tab ? 0 : -1}
           className={tab === item.tab ? 'is-selected' : ''}
           title={`${item.label} (${item.keys})`}
+          // Pressed while Notes is in front, it leaves the caret in the note he is writing.
+          onMouseDown={(event) => { if (item.tab === 'notes' && tab === 'notes') event.preventDefault() }}
           onClick={() => item.tab === 'q' ? void openQFromUser() : void switchTab(item.tab)}
           data-testid={`tab-${item.tab}`}
         >

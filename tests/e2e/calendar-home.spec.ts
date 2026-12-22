@@ -141,8 +141,8 @@ test('a trade’s page lists his notes around the trade with their times, asks n
     await expect(rows.nth(2).locator('.notes-around-later')).toHaveText('written later, 12:14 PM CT')
 
     // Switched off, the note leaves the trade's page at once; switched on again, it is back.
+    // (The note is still open under the tab.)
     await page.getByTestId('tab-notes').click()
-    await page.locator('.board > .note').filter({ hasText: BEFORE }).first().click()
     await expect(focusView(page)).toBeVisible()
     await qSwitch(page).click()
     await expect(qSwitch(page)).toHaveAttribute('aria-checked', 'false')
@@ -150,7 +150,6 @@ test('a trade’s page lists his notes around the trade with their times, asks n
     await expect(trade).toBeVisible()
     await expect(trade.getByTestId('notes-around')).toHaveCount(0)
     await page.getByTestId('tab-notes').click()
-    await page.locator('.board > .note').filter({ hasText: BEFORE }).first().click()
     await qSwitch(page).click()
     await expect(qSwitch(page)).toHaveAttribute('aria-checked', 'true')
     await page.getByTestId('tab-trades').click()

@@ -142,6 +142,7 @@ const READERS: Record<string, string> = {
   'src/renderer/src/components/NoteCard.tsx': 'the notes app: one note on the board',
   'src/renderer/src/components/editor/NoteEditor.tsx': 'the notes app: the open note',
   'src/renderer/src/components/editor/earlierVersions.ts': 'the notes app: “Earlier versions” of the open note, for him to bring back',
+  'src/renderer/src/components/editor/extensions.ts': 'the notes app: “Earlier versions” of the open note, for him to bring back',
   'src/renderer/src/components/FindPalette.tsx': 'the notes app: Find, for the words he types into it',
   'src/renderer/src/components/TrashPanel.tsx': 'the notes app: Trash',
   'src/shared/content.ts': 'the notes app: a note’s words, pictures and name',

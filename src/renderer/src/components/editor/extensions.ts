@@ -438,6 +438,20 @@ export function insertImageFiles(editor: Editor, files: File[], position?: numbe
   return run
 }
 
+/** The other way round: a place in the note as a block and a character, to open the note there again. */
+export function hintAt(doc: PMNode, pos: number): CaretHint | null {
+  if (doc.childCount === 0) return null
+  const blockIndex = Math.min(doc.resolve(pos).index(0), doc.childCount - 1)
+  let blockStart = 0
+  for (let i = 0; i < blockIndex; i++) blockStart += doc.child(i).nodeSize
+  let textOffset = 0
+  doc.child(blockIndex).descendants((node, at) => {
+    if (node.isText) textOffset += Math.max(0, Math.min(node.nodeSize, pos - (blockStart + 1 + at)))
+    return true
+  })
+  return { blockIndex, textOffset }
+}
+
 /**
  * Translate "the user clicked block N at character K" (measured on the board's read-only
  * rendering) into a document position, so the editor opens with the caret where they clicked.

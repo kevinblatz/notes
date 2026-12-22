@@ -71,7 +71,8 @@ test('one session through every tab: Notes, the calendar, a day, the list and St
   const pages: Record<string, () => Promise<void>> = {
     'an open note': async () => {
       await page.getByTestId('tab-notes').click()
-      await page.locator('.board > .note .prose p').first().click()
+      // Left open the first time, it is still open under the tabs the second.
+      if (await page.getByTestId('board').isVisible()) await page.locator('.board > .note .prose p').first().click()
       await expect(editorBody(page)).toBeFocused()
     },
     'the calendar': async () => {

@@ -23,6 +23,14 @@ export interface CaretHint {
   textOffset: number
 }
 
+/** The note he was in when another opened over it, and where: leaving that one goes back to it. */
+export interface NoteBehind {
+  noteId: string
+  caret: CaretHint | null
+  behind: NoteBehind | null
+}
+
+/** What the Notes tab shows. An open note stays open while another tab is in front. */
 export type View =
   | { mode: 'board' }
   | {
@@ -36,11 +44,12 @@ export type View =
       initialFiles: File[]
       /** Its earlier versions show as it opens (asked for in the note's menu on the board). */
       versions?: boolean
+      behind?: NoteBehind | null
     }
 
 export type Panel = 'find' | 'pins' | 'settings' | 'backup' | 'trash'
 
-/** The tabs of the title bar. The board stays mounted under Trades; the journal loads on first use. */
+/** The tabs of the title bar. The board and an open note stay mounted under the others; the journal loads on first use. */
 export type Tab = 'notes' | 'trades' | 'news' | 'q'
 
 export interface Toast {

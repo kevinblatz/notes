@@ -280,10 +280,10 @@ export function noteName(noteId: string): string | null {
   return item ? qHeading(item.note) || null : null
 }
 
-/** The note open in the editor, or the one that was open when Q came to the front; null when none was. */
+/** The note he is in, or the one he was in when Q came to the front; null when there was none. */
 export function besideQ(): string | null {
-  const { view, noteBesideQ } = getState()
-  return view.mode === 'note' ? view.noteId : noteBesideQ
+  const { tab, view, noteBesideQ } = getState()
+  return tab === 'notes' && view.mode === 'note' ? view.noteId : noteBesideQ
 }
 
 /** For views that show what Q read: draws again whenever the notes change, and gives a number that changes with them. */
