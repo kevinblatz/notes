@@ -385,7 +385,8 @@ describe('what Q keeps by the trade’s id comes with a link by hand', () => {
     expect(reconcileMoments(rows, trashed).find((m) => m.id === 'm-note')!.entryId).toBeUndefined()
     const after = rows.map((m) => moved.find((item) => item.id === m.id) ?? m)
     const shown = reconcileMoments(after, trashed)
-    expect(shown.filter((m) => m.entryId === 'file-1').map((m) => m.id)).toEqual(['m-note', 'm-hand'])
+    // His "I'm in" of that minute is tied to it by its time (reconcileMoments), not by the move.
+    expect(shown.filter((m) => m.entryId === 'file-1').map((m) => [m.id, !!m.auto])).toEqual([['m-note', false], ['m-hand', false], ['m-auto', true]])
     // An automatic link follows the fills by itself, and nothing moves onto the same trade.
     expect(movedMoments([{ ...rows[2]!, entryId: 'said-1' }], 'said-1', 'file-1')).toEqual([])
     expect(movedMoments(rows, 'said-1', 'said-1')).toEqual([])

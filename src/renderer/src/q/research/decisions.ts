@@ -164,7 +164,9 @@ export function movedMoments(rows: readonly Moment[], fromId: string, toId: stri
   if (fromId === toId) return []
   return rows.filter((m) => m.entryId === fromId && !m.auto).map((m) => ({ ...m, entryId: toId, manual: true }))
 }
-type Fill = { id: string; at: number; out: number | null; symbol: string; direction: string }
+type Fill = { id: string; at: number; out: number | null; symbol: string; direction: 'long' | 'short' }
+/** How far his word and the fill may be apart. */
+const NEAR = 2 * MINUTE_MS
 // Index once by entry time. Only one nearby *actual* execution may claim a
 // bookmark. A later corrected import or deletion can remove the link.
 export function reconcileMoments(rows: Moment[], entries: readonly Entry[]): Moment[] {
@@ -178,6 +180,32 @@ export function reconcileMoments(rows: Moment[], entries: readonly Entry[]): Mom
       fills.push({ id, at: d.imported.tIn, out: d.imported.tOut, symbol: d.instrument, direction: d.direction })
   }
   fills.sort((a, b) => a.at - b.at)
+  const closed = fills.filter((f) => f.out !== null).sort((a, b) => a.out! - b.out!)
+  /** The one fill that starts (or ends) in reach and that nothing in `said` speaks against. Of two, neither. */
+  const only = (sorted: Fill[], time: 'at' | 'out', from: number, to: number, said: Moment[]): Fill | undefined => {
+    let a = 0,
+      b = sorted.length
+    while (a < b) {
+      const mid = (a + b) >> 1
+      if (sorted[mid]![time]! < from) a = mid + 1
+      else b = mid
+    }
+    let found: Fill | undefined
+    for (let i = a; i < sorted.length && sorted[i]![time]! <= to; i++) {
+      const f = sorted[i]!
+      const fits = said.every(
+        (m) =>
+          (!m.symbol || m.symbol === f.symbol) &&
+          (!m.direction || m.direction === f.direction) &&
+          (m.kind !== 'idea' || m.at <= f.at) &&
+          (m.kind !== 'exit' || (f.out !== null && Math.abs(m.at - f.out) <= NEAR))
+      )
+      if (!fits) continue
+      if (found) return undefined
+      found = f
+    }
+    return found
+  }
   const groups = new Map<string, Moment[]>()
   for (const row of rows) {
     if (!row.group || row.kind === 'pass' || row.kind === 'note') continue
@@ -186,44 +214,43 @@ export function reconcileMoments(rows: Moment[], entries: readonly Entry[]): Mom
     groups.set(row.group, set)
   }
   for (const row of rows) if ((row.kind === 'pass' || row.manual) && row.group) groups.delete(row.group)
-  const links = new Map<string, string>()
+  const links = new Map<Moment, { fill: Fill; claim: string }>()
+  // A trade is entered once and closed once: two that say so, and neither has it.
   const claims = new Map<string, number>()
-  for (const [group, set] of groups) {
-    const ref = set.find((x) => x.kind === 'entry') ?? set.find((x) => x.kind === 'idea') ?? set[0]!
-    if (!ref.symbol || !ref.direction || ref.kind === 'exit') continue
-    const start = ref.at - (ref.kind === 'entry' ? 120000 : 0)
-    const end = ref.at + (ref.kind === 'entry' ? 120000 : 45 * 60000)
-    let a = 0,
-      b = fills.length
-    while (a < b) {
-      const mid = (a + b) >> 1
-      if (fills[mid]!.at < start) a = mid + 1
-      else b = mid
+  const link = (said: Moment[], fill: Fill, end: 'in' | 'out'): void => {
+    const claim = end + ' ' + fill.id
+    claims.set(claim, (claims.get(claim) ?? 0) + 1)
+    for (const m of said) links.set(m, { fill, claim })
+  }
+  for (const set of groups.values()) {
+    const ref = set.find((x) => x.kind === 'entry') ?? set.find((x) => x.kind === 'idea')
+    const exits = set.filter((x) => x.kind === 'exit')
+    // "I'm in" is known by its time. An idea comes up to 45 minutes before, so it has to name its market and side.
+    const entered = (said: Moment[]): Fill | undefined =>
+      !ref || (ref.kind === 'idea' && (!ref.symbol || !ref.direction))
+        ? undefined
+        : only(fills, 'at', ref.at - (ref.kind === 'entry' ? NEAR : 0), ref.at + (ref.kind === 'entry' ? NEAR : 45 * MINUTE_MS), said)
+    const fill = entered(set)
+    if (fill) {
+      link(set, fill, 'in')
+      if (exits.length) link([], fill, 'out')
+      continue
     }
-    const fits = []
-    for (let i = a; i < fills.length && fills[i]!.at <= end; i++) {
-      const f = fills[i]!
-      if (
-        f.symbol === ref.symbol &&
-        f.direction === ref.direction &&
-        set.every(
-          (m) =>
-            (m.kind !== 'idea' || m.at <= f.at) && (m.kind !== 'exit' || (f.out !== null && Math.abs(m.at - f.out) <= 120000))
-        )
-      )
-        fits.push(f)
-    }
-    if (fits.length === 1) {
-      const key = fits[0]!.id
-      links.set(group, key)
-      claims.set(key, (claims.get(key) ?? 0) + 1)
-    }
+    if (exits.length !== 1) continue
+    // His "I'm out" by itself, or put with an earlier "I'm in" he never closed: each then goes by its own time.
+    const out = only(closed, 'out', exits[0]!.at - NEAR, exits[0]!.at + NEAR, exits)
+    const said = set.filter((x) => x.kind !== 'exit')
+    const own = said.length ? entered(said) : undefined
+    if (!out || (said.length && (!own || own === out))) continue
+    link(exits, out, 'out')
+    if (own) link(said, own, 'in')
   }
   return rows.map((m) => {
     if (m.manual || (m.entryId && !m.auto)) return m.entryId && !live.has(m.entryId) ? { ...m, entryId: undefined } : m
-    const link = m.group ? links.get(m.group) : undefined
-    return link && claims.get(link) === 1
-      ? { ...m, entryId: link, auto: true }
+    const found = links.get(m)
+    // What he did not say, his file does: its market and side.
+    return found && claims.get(found.claim) === 1
+      ? { ...m, entryId: found.fill.id, auto: true, symbol: m.symbol ?? found.fill.symbol, direction: m.direction ?? found.fill.direction }
       : m.auto
         ? { ...m, auto: undefined, entryId: undefined }
         : m

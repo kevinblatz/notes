@@ -90,6 +90,57 @@ describe('Local decisions', () => {
     ] as [Moment[], Entry[]][])
       expect(reconcileMoments(marks, fills).some((m) => m.entryId)).toBe(false)
   })
+  it('“I’m in” and “I’m out” are enough: the one fill within two minutes of each is the trade, with its market and side', () => {
+    const at = start + 20_000
+    const out = start + 600_000 - 45_000
+    const say = (...said: Array<[Moment['kind'], string, number]>) =>
+      said.reduce<Moment[]>((prior, [kind, text, when], i) => [...prior, buildDecision(kind, text, when, prior, 'said-' + i)], [])
+    for (const said of [
+      say(['entry', 'I’m in', at], ['exit', 'I’m out', out]),
+      say(['entry', 'I’m in long', at], ['exit', 'I’m out', out]),
+      say(['entry', 'I’m in MNQ', at]),
+      say(['exit', 'I’m out', out]),
+      say(['exit', 'I’m out of MNQ', out])
+    ]) {
+      const linked = reconcileMoments(said, [fill(), fill(start + 3_600_000, 'later')])
+      expect(linked.map((m) => [m.entryId, m.symbol, m.direction])).toEqual(said.map(() => ['trade', 'MNQ', 'long']))
+      // Only in what is shown: what he said stays as he said it.
+      expect(said[0]!.direction).toBe(/long/.test(said[0]!.text) ? 'long' : undefined)
+    }
+  })
+  it('a word against it, or two that fit, and nothing is linked', () => {
+    const at = start + 20_000
+    const out = start + 600_000
+    for (const [said, fills] of [
+      [[buildDecision('entry', 'I’m in short', at, [], 'a')], [fill()]],
+      [[buildDecision('entry', 'I’m in MES', at, [], 'a')], [fill()]],
+      [[buildDecision('exit', 'I’m out of MES', out, [], 'a')], [fill()]],
+      [[buildDecision('entry', 'I’m in', at, [], 'a')], [fill(), fill(start + 90_000, 'other')]],
+      [[buildDecision('exit', 'I’m out', out, [], 'a')], [fill(), fill(start + 90_000, 'other')]],
+      [[buildDecision('entry', 'I’m in', start + 121_000, [], 'a')], [fill()]],
+      [[buildDecision('exit', 'I’m out', out + 121_000, [], 'a')], [fill()]],
+      // Said twice for one trade: which one was it?
+      [[buildDecision('entry', 'I’m in', at, [], 'a'), buildDecision('entry', 'I’m in', at + 30_000, [], 'b')], [fill()]],
+      [[buildDecision('exit', 'I’m out', out, [], 'a'), buildDecision('exit', 'I’m out', out + 30_000, [], 'b')], [fill()]],
+      // An idea comes long before: without its market and side it could be any trade.
+      [[buildDecision('idea', 'Looking at a long', start - 60_000, [], 'a')], [fill()]],
+      // A trade put in the Trash, or one he did not take, is none.
+      [[buildDecision('entry', 'I’m in', at, [], 'a')], [{ ...fill(), deletedAt: 100 }]],
+      [[buildDecision('entry', 'I’m in', at, [], 'a')], [{ ...fill(), data: { ...fill().data, missed: true } }]]
+    ] as [Moment[], Entry[]][])
+      expect(reconcileMoments(said, fills).filter((m) => m.entryId), said.map((m) => m.text).join(', ')).toEqual([])
+  })
+  it('an “I’m out” he said for one trade is not held against an “I’m in” he never closed', () => {
+    const entry = buildDecision('entry', 'I’m in', start, [], 'a')
+    // Q puts it with the only open entry; by the clock it closed the second trade.
+    const exit = buildDecision('exit', 'I’m out', start + 1_800_000 + 600_000, [entry], 'b')
+    expect(exit.group).toBe('a')
+    expect(reconcileMoments([entry, exit], [fill(), fill(start + 1_800_000, 'second')]).map((m) => m.entryId)).toEqual(['trade', 'second'])
+    // His entry and exit of one trade, and an exit of the same minute besides: the pair keeps it.
+    const pair = [entry, buildDecision('exit', 'I’m out', start + 600_000, [entry], 'c')]
+    const stray = buildDecision('exit', 'I’m out', start + 610_000, pair, 'd')
+    expect(reconcileMoments([...pair, stray], [fill()]).map((m) => m.entryId)).toEqual(['trade', 'trade', undefined])
+  })
   it('honors manual correction, unlink and changes in evidence', () => {
     const manual = { ...idea, manual: true, entryId: 'mine' }
     expect(reconcileMoments([manual], [fill(), fill(start + 999999, 'mine')])[0]?.entryId).toBe('mine')
