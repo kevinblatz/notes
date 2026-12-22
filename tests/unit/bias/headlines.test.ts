@@ -124,7 +124,7 @@ describe('many feeds, one list', () => {
       expect(feed.hotMs, feed.key).toBeGreaterThanOrEqual(30_000)
     }
     expect(new Set(FEEDS.map((feed) => feed.key)).size).toBe(FEEDS.length)
-    expect(FEEDS.filter((feed) => !feed.optional).map((feed) => feed.key)).toEqual(['investinglive'])
+    expect(FEEDS.filter((feed) => !feed.optional).map((feed) => feed.key)).toEqual(['financialjuice'])
     expect(ALLOWED_HOSTS).toContain('news.google.com')
   })
 })
@@ -346,12 +346,14 @@ describe("a release's figures", () => {
 
 describe('the result of a release', () => {
   const event = (title: string): EconEvent => ({ id: title, title, country: 'USD', at: NOW - 3 * MINUTE_MS, impact: 'high', forecast: '', previous: '', key: true })
-  const headline = (title: string, minutesAgo: number, score: number): Headline => ({ id: title, title, link: '', at: NOW - minutesAgo * MINUTE_MS, source: 'Wire', also: [], tellings: [], summary: '', body: [], bodyFrom: '', tags: [], sections: ['markets'], score, tier: 'high', heat: score })
+  const headline = (title: string, minutesAgo: number, score: number): Headline => ({ id: title, title, link: '', at: NOW - minutesAgo * MINUTE_MS, toldAt: NOW - minutesAgo * MINUTE_MS, seenAt: NOW - minutesAgo * MINUTE_MS, source: 'Wire', also: [], tellings: [], summary: '', body: [], bodyFrom: '', tags: [], sections: ['markets'], score, tier: 'high', heat: score })
 
   it('is the strongest headline about the same thing that is not older than the release', () => {
     const list = [headline('Fed seen holding rates today', 40, 30), headline('Fed holds rates at 3.75%–4.00%', 2, 25), headline('Fed statement drops the word patient', 1, 9), headline('Oil jumps', 1, 50)]
     expect(resultOf(event('Federal Funds Rate'), list)?.title).toBe('Fed holds rates at 3.75%–4.00%')
-    expect(resultOf(event('FOMC Press Conference'), list)?.title).toBe('Fed holds rates at 3.75%–4.00%')
+    // A press conference has no result: what the chair last said, and nothing until a line names the chair.
+    expect(resultOf(event('FOMC Press Conference'), list)).toBeNull()
+    expect(resultOf(event('FOMC Press Conference'), [...list, headline('Fed Chair Example: the made-up path is not set', 1, 3)])?.title).toBe('Fed Chair Example: the made-up path is not set')
   })
 
   it('knows what each kind of release is about', () => {

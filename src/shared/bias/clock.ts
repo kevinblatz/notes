@@ -80,7 +80,8 @@ export function ctMoment(day: string, minutes: number): number {
 }
 
 const FIRST_YEAR = Date.UTC(2000, 0, 1)
-const LAST_YEAR = Date.UTC(2100, 0, 1)
+/** No feed says anything about a moment past this; far enough out there is no date at all. */
+export const LAST_YEAR = Date.UTC(2100, 0, 1)
 
 /** A moment that can be one: a number, and in this century. Anything else a feed or a file on disk holds is not a time (and one far enough out cannot be written as a date at all). */
 export function isMoment(value: unknown): value is number {
@@ -160,6 +161,31 @@ export function dayLabel(day: string): string {
 /** "Wed" for a calendar day. */
 export function weekdayLabel(day: string): string {
   return WEEKDAYS[weekdayOfDay(day)] ?? ''
+}
+
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const
+
+/** "Dec 9" for a calendar day. */
+export function dateLabel(day: string): string {
+  return dayLabel(day).replace(/^\w+, /, '')
+}
+
+/**
+ * A moment as it is said on the page: "9:42 AM" when it is today's, "Fri 3:59 PM" when it is not,
+ * "Dec 1, 3:59 PM" when it is far enough off that a weekday would be taken for a nearer one. A
+ * bare clock time is always today's.
+ */
+export function whenLabel(ms: number, now: number): string {
+  const day = ctParts(ms).day
+  const off = Math.abs(daysBetween(day, ctParts(now).day))
+  return off === 0 ? ctClockLabel(ms) : off <= 6 ? `${weekdayLabel(day)} ${ctClockLabel(ms)}` : `${dateLabel(day)}, ${ctClockLabel(ms)}`
+}
+
+/** Whose a price was, by the day it is from: "yesterday's", "Friday's" on a Monday, "today's" in the evening. */
+export function whoseDay(ms: number, now: number): string {
+  const day = ctParts(ms).day
+  const off = daysBetween(day, ctParts(now).day)
+  return off <= 0 ? "today's" : off === 1 ? "yesterday's" : off <= 6 ? `${WEEKDAY_NAMES[weekdayOfDay(day)]!}'s` : `${dateLabel(day)}'s`
 }
 
 /**

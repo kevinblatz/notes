@@ -191,3 +191,15 @@ export function widen(bars: readonly Bar[], minutes: number): Bar[] {
   }
   return out
 }
+
+/** The nearest level over the last price and the nearest under it that price has not taken, of the sessions that are over. */
+export function nearestUntaken(set: LevelSet): { above: Level | null; below: Level | null } {
+  let above: Level | null = null
+  let below: Level | null = null
+  for (const level of set.levels) {
+    if (level.state !== 'set' || level.takenAt !== null) continue
+    if (level.price > set.last && (above === null || level.price < above.price)) above = level
+    if (level.price < set.last && (below === null || level.price > below.price)) below = level
+  }
+  return { above, below }
+}

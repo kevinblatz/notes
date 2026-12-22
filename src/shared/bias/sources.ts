@@ -4,10 +4,14 @@
  * address from this file.
  *
  * - Calendar: Forex Factory's weekly export. Its file changes about hourly and its server allows
- *   only a couple of requests in five minutes, so it is asked once an hour.
+ *   only a couple of requests in five minutes, so it is asked once an hour, and every five minutes
+ *   only while the week held is not the one today is in.
  * - Headlines: public news feeds and a few Google News pages and searches. Each has three paces:
  *   with nobody looking, with the News tab on screen, and around a red-folder US release. The
- *   first one is the one that counts; the others are left out quietly when they do not answer.
+ *   first one is the fast wire the page counts on, and is named when it stops; the others are
+ *   left out quietly when they do not answer.
+ * - Agencies: the BEA's and the Census Bureau's own pages, asked only in the minutes after one of
+ *   their releases while no wire has given its figure (see `agencies.ts`).
  * - Prices: Yahoo Finance's chart data. It is free, unofficial and delayed (10 to 30 minutes by
  *   exchange), and it can stop answering. The TradingView chart is the real price.
  */
@@ -43,6 +47,11 @@ export interface FeedDef {
   /** Words the feed puts in front of every title. */
   prefix?: string
   /**
+   * The feed is put together again once an hour, this long after the hour: it is asked then, and
+   * a few times in between in case that changes.
+   */
+  hourlyAtMs?: number
+  /**
    * Every entry is kept: a wire, or a desk that writes on one subject. Without it an entry has to
    * be about something that moves the market (a paper's feed carries plenty that is not).
    */
@@ -56,12 +65,14 @@ const search = (words: string): string => google(`/search?q=${encodeURIComponent
 type Pace = Pick<FeedDef, 'everyMs' | 'openMs' | 'hotMs'>
 /** A wire: lines within seconds of the news. */
 const WIRE: Pace = { everyMs: 5 * MINUTE_MS, openMs: 60 * SECOND, hotMs: 30 * SECOND }
+/** A wire whose feed is put together once an hour: between two of them there is nothing new to fetch. */
+const HOURLY_WIRE: Pace = { everyMs: 15 * MINUTE_MS, openMs: 10 * MINUTE_MS, hotMs: 5 * MINUTE_MS }
 /** A paper's own feed. */
-const PAPER: Pace = { everyMs: 5 * MINUTE_MS, openMs: 2 * MINUTE_MS, hotMs: MINUTE_MS }
+const PAPER: Pace = { everyMs: 15 * MINUTE_MS, openMs: 2 * MINUTE_MS, hotMs: MINUTE_MS }
 /** A Google News page or search. */
-const SEARCH: Pace = { everyMs: 5 * MINUTE_MS, openMs: 3 * MINUTE_MS, hotMs: 2 * MINUTE_MS }
+const SEARCH: Pace = { everyMs: 15 * MINUTE_MS, openMs: 3 * MINUTE_MS, hotMs: 2 * MINUTE_MS }
 /** A desk whose news is not the minute's: the world, technology. A release changes nothing for it. */
-const DESK: Pace = { everyMs: 15 * MINUTE_MS, openMs: 5 * MINUTE_MS, hotMs: 5 * MINUTE_MS }
+const DESK: Pace = { everyMs: 30 * MINUTE_MS, openMs: 5 * MINUTE_MS, hotMs: 5 * MINUTE_MS }
 /** A site that publishes a few pieces a day. */
 const SLOW: Pace = { everyMs: 30 * MINUTE_MS, openMs: 10 * MINUTE_MS, hotMs: 10 * MINUTE_MS }
 
@@ -69,15 +80,15 @@ const dowJones = (name: string): string => `https://feeds.content.dowjones.io/pu
 const bloomberg = (desk: string): string => `https://www.bloomberg.com/feeds/${desk}/news.rss`
 
 /**
- * The headlines. Markets: two fast wires, the big financial papers' own feeds, the Fed, and what
+ * The headlines. Markets: the fast wire and a second one that comes out by the hour, the big financial papers' own feeds, the Fed, and what
  * Google News puts on its front pages. Stocks: the short company lines (a stock running after
  * hours, a deal, a halt). The world, technology and energy each have their own desks. All of it
  * becomes one list, a story carried by several of them shown once.
  */
 export const FEEDS: readonly FeedDef[] = [
   // Markets
-  { key: 'investinglive', label: 'investingLive', url: 'https://investinglive.com/feed', section: 'markets', ...WIRE, optional: false, all: true },
-  { key: 'financialjuice', label: 'FinancialJuice', url: 'https://www.financialjuice.com/feed.ashx?xy=rss', section: 'markets', ...WIRE, optional: true, prefix: 'FinancialJuice:', all: true },
+  { key: 'financialjuice', label: 'FinancialJuice', url: 'https://www.financialjuice.com/feed.ashx?xy=rss', section: 'markets', ...WIRE, optional: false, prefix: 'FinancialJuice:', all: true },
+  { key: 'investinglive', label: 'investingLive', url: 'https://investinglive.com/feed', section: 'markets', ...HOURLY_WIRE, optional: true, hourlyAtMs: 75 * SECOND, all: true },
   { key: 'fed', label: 'Federal Reserve', url: 'https://www.federalreserve.gov/feeds/press_monetary.xml', section: 'markets', ...PAPER, hotMs: 30 * SECOND, optional: true },
   { key: 'bloomberg-markets', label: 'Bloomberg', url: bloomberg('markets'), section: 'markets', ...PAPER, optional: true },
   { key: 'bloomberg-economics', label: 'Bloomberg', url: bloomberg('economics'), section: 'markets', ...PAPER, optional: true },
@@ -117,7 +128,7 @@ export const FEEDS: readonly FeedDef[] = [
   { key: 'google-quantum', label: 'Google News', url: search('quantum computing OR "post-quantum"'), section: 'tech', ...DESK, optional: true, kind: 'outlets', all: true },
   { key: 'google-chips', label: 'Google News', url: search('AI chips OR semiconductors'), section: 'tech', ...DESK, optional: true, kind: 'outlets', all: true },
   // Energy
-  { key: 'oilprice', label: 'OilPrice.com', url: 'https://oilprice.com/rss/main', section: 'energy', everyMs: 10 * MINUTE_MS, openMs: 5 * MINUTE_MS, hotMs: 10 * MINUTE_MS, optional: true, all: true },
+  { key: 'oilprice', label: 'OilPrice.com', url: 'https://oilprice.com/rss/main', section: 'energy', everyMs: 15 * MINUTE_MS, openMs: 5 * MINUTE_MS, hotMs: 10 * MINUTE_MS, optional: true, all: true },
   { key: 'google-oil', label: 'Google News', url: search('oil prices'), section: 'energy', ...SEARCH, optional: true, kind: 'outlets', all: true }
 ]
 
@@ -296,10 +307,16 @@ export const TILES: readonly PriceDef[] = [
 
 export const tileDef = (key: TileKey): PriceDef => TILES.find((tile) => tile.key === key)!
 
-/** One-minute bars for the contract on the map, five-minute bars for the tiles; five trading days of each. */
-export function chartUrl(symbol: string, interval: '1m' | '5m' | '60m', host: 1 | 2 = 1): string {
-  // One- and five-minute bars reach back five days; hourly ones a month.
-  return `https://query${host}.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${interval}&range=${interval === '60m' ? '1mo' : '5d'}&includePrePost=true`
+/** How far back the contract on the map is asked for at the start and once an hour: as far as the feed gives one-minute bars. */
+export const WIDE_DAYS = 8
+export const WIDE_EVERY_MS = 60 * MINUTE_MS
+
+/**
+ * One-minute bars for the contract on the map, five-minute bars for the tiles, five trading days
+ * of each (`days` where the map asks for more); hourly bars reach back a month.
+ */
+export function chartUrl(symbol: string, interval: '1m' | '5m' | '60m', host: 1 | 2 = 1, days = 5): string {
+  return `https://query${host}.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${interval}&range=${interval === '60m' ? '1mo' : `${days}d`}&includePrePost=true`
 }
 
 /** How often the contract on the map is asked for, and each tile. */
@@ -325,6 +342,9 @@ export const ALLOWED_HOSTS: readonly string[] = [
   'oilprice.com',
   'news.google.com',
   'www.federalreserve.gov',
+  // The offices that publish the numbers (see agencies.ts).
+  'apps.bea.gov',
+  'www.census.gov',
   'feeds.bbci.co.uk',
   'seekingalpha.com',
   'www.benzinga.com',

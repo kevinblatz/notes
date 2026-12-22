@@ -92,12 +92,19 @@ export function figureOf(event: Pick<EconEvent, 'title' | 'country' | 'at' | 'fo
   if (place === SUBJECTS.length) return null
   const core = CORE.test(event.title)
   const period = periodOf(event.title)
-  let fits = figures.filter((figure) => {
+  // Of one name the newest: a line sent again with another number corrects the first.
+  const latest = new Map<string, ReleaseFigure>()
+  const fitting = figures.filter((figure) => {
     if (figure.actual === '' || figure.at < event.at - MINUTE_MS || figure.at > event.at + FIGURE_WITHIN_MS) return false
     if (placeOf(figure.name) !== place || CORE.test(figure.name) !== core) return false
     const given = periodOf(figure.name)
     return given === period || given === null || period === null
   })
+  for (const figure of fitting) {
+    const before = latest.get(figure.name.toLowerCase())
+    if (!before || figure.at >= before.at) latest.set(figure.name.toLowerCase(), figure)
+  }
+  let fits = [...latest.values()]
   // Told apart by the period where only one gives it, then by the forecast both were measured against.
   const narrow = (test: (figure: ReleaseFigure) => boolean): void => {
     const kept = fits.filter(test)
@@ -109,4 +116,21 @@ export function figureOf(event: Pick<EconEvent, 'title' | 'country' | 'at' | 'fo
     narrow((figure) => figure.forecast === forecast)
   }
   return new Set(fits.map((figure) => figure.actual)).size === 1 ? fits[0]! : null
+}
+
+/** What came out for a release, kept beside the calendar for as long as the week is held. */
+export interface Result {
+  actual: string
+  revised: string
+}
+
+/** The results the wires carried for the releases of a calendar, by the release's id. */
+export function resultsFor(events: readonly EconEvent[], figures: readonly ReleaseFigure[]): Record<string, Result> {
+  const found: Record<string, Result> = {}
+  if (figures.length === 0) return found
+  for (const event of events) {
+    const figure = figureOf(event, figures)
+    if (figure) found[event.id] = { actual: figure.actual, revised: figure.revised }
+  }
+  return found
 }

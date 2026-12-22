@@ -71,6 +71,9 @@ export interface EconEvent {
   previous: string
   /** One of the releases that most often move the index futures (rate decision, CPI, jobs). */
   key: boolean
+  /** What came out, once a wire has carried it ("0.4%"), and what the last figure was revised to; the calendar itself has neither. */
+  actual?: string
+  revised?: string
 }
 
 /**
@@ -101,10 +104,16 @@ export interface Telling {
 }
 
 export interface Headline {
+  /** The same for as long as the story is held, whoever's telling of it is shown. */
   id: string
   title: string
   link: string
+  /** When the story broke: the earliest of the tellings held. */
   at: number
+  /** When this telling of it, whose title is shown, came out. */
+  toldAt: number
+  /** When the story first came in here, whatever time its source gave it. */
+  seenAt: number
   /** Whose headline it is: investingLive, MarketWatch. */
   source: string
   /** The other sources that carry the same story. */
@@ -142,6 +151,8 @@ export interface Quote {
   at: number
   /** The close of the trading day before; null when the data does not reach back that far. */
   previousClose: number | null
+  /** The minute that close is from; null with it. */
+  previousAt: number | null
   change: number | null
   changePct: number | null
   /** The trading day so far, for the small line under the number. */
@@ -150,7 +161,8 @@ export interface Quote {
   standIn: string | null
 }
 
-export type LeanSide = 'bullish' | 'bearish' | 'mixed'
+/** 'none': the prices are not from now (a closed market, an old feed), so no side is called. */
+export type LeanSide = 'bullish' | 'bearish' | 'mixed' | 'none'
 
 export interface LeanReason {
   key: string
@@ -163,6 +175,8 @@ export interface LeanReason {
 
 export interface Lean {
   side: LeanSide
+  /** Why there is no side ("the market is closed"); empty when one is called. */
+  why: string
   /** From -1 (everything points down) to 1 (everything points up). */
   score: number
   up: number
@@ -232,6 +246,18 @@ export interface ChartRead {
   groups: ReadGroup[]
 }
 
+/**
+ * What has stopped coming in, each as the moment it last did (0 when it never has); null while it
+ * keeps coming. When nothing answers at all only `all` is set: one line says it.
+ */
+export interface Silence {
+  all: number | null
+  /** The fast wire the page counts on for what has just happened. */
+  wire: number | null
+  prices: number | null
+  calendar: number | null
+}
+
 export interface BiasSnapshot {
   /** Strict completed bars for the explicitly requested instrument only. No proxy contracts. */
   history?: (Bar & { v?:number })[]
@@ -258,6 +284,9 @@ export interface BiasSnapshot {
   lean: Lean | null
   dates: DateNotes
   sources: SourceStatus[]
+  silence: Silence
+  /** False when the calendar held is another week's: today's releases have not come in yet. */
+  calendarToday: boolean
   /** How many sources are still being asked: what they bring is on the page at the next ask. */
   pending: number
 }

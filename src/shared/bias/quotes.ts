@@ -5,7 +5,7 @@
  * price of the trading day before (the 4:00 PM Chicago close for futures) to the last price held,
  * so every tile is measured the same way and can be checked against a chart.
  */
-import { tradeDay } from './clock'
+import { LAST_YEAR, tradeDay } from './clock'
 import type { Bar, Quote, TileKey } from './types'
 
 const MAX_BARS = 12_000
@@ -35,7 +35,7 @@ export function parseChart(json: unknown, strict = false): (Bar & { v?: number }
   for (let index = Math.max(0, times.length - MAX_BARS); index < times.length; index++) {
     const seconds = times[index]
     const close = closes[index]
-    if (!finite(seconds) || !finite(close) || seconds <= before) continue
+    if (!finite(seconds) || seconds * 1000 >= LAST_YEAR || !finite(close) || seconds <= before) continue
     before = seconds
     if (strict) {
       // Research bars may never contain repaired OHLC values. Leave gaps visible.
@@ -91,6 +91,7 @@ export function quoteOf(def: TileDef, bars: readonly Bar[], standIn: string | nu
     last: final.c,
     at: final.t,
     previousClose,
+    previousAt: before ? before.t : null,
     change,
     changePct: change === null || previousClose === null || previousClose === 0 ? null : (change / previousClose) * 100,
     spark,

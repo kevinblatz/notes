@@ -15,7 +15,7 @@
  * counts only once its five minutes are over, and the two indexes are compared through the last
  * moment both have bars for.
  */
-import { clockLabel, ctClockLabel, ctMinutes, ctParts, dayLabel, GLOBEX_OPEN_MIN, HOUR_MS, MINUTE_MS, shiftDay, tradeDay, weekdayLabel, weekdayOfDay } from './clock'
+import { clockLabel, ctClockLabel, ctMinutes, ctParts, dateLabel, dayLabel, daysBetween, GLOBEX_OPEN_MIN, HOUR_MS, MINUTE_MS, shiftDay, tradeDay, weekdayLabel, weekdayOfDay, whenLabel, whoseDay } from './clock'
 import { sessionPhase } from './dates'
 import { priceText, signed } from './lean'
 import { DEFAULT_RULES, sessionLevels, widen, type SessionRules } from './levels'
@@ -33,6 +33,8 @@ export interface ReadSeries {
   hourly: readonly Bar[]
   /** Since the close of the trading day before, in percent; null when unknown. */
   changePct: number | null
+  /** When that close was; null or absent when unknown. */
+  closeAt?: number | null
 }
 
 export interface ReadInput {
@@ -40,6 +42,8 @@ export interface ReadInput {
   chart: ReadSeries
   /** The other index, when there is anything held for it. */
   other: ReadSeries | null
+  /** The moment it is read at, for the words that name a day; the last bar's when it is not said. */
+  now?: number
   rules?: SessionRules
 }
 
@@ -417,7 +421,7 @@ const endOf = (series: ReadSeries): number => {
   return final ? Math.floor(final.t / (series.minutes * MINUTE_MS)) * series.minutes * MINUTE_MS + series.minutes * MINUTE_MS : Number.NEGATIVE_INFINITY
 }
 
-function pairGroup(chart: ReadSeries, other: ReadSeries, rules: SessionRules): ReadGroup | null {
+function pairGroup(chart: ReadSeries, other: ReadSeries, rules: SessionRules, now: number): ReadGroup | null {
   if (other.bars.length === 0) return null
   // Both are read through the same moment: the end of the last whole bar both have.
   const size = Math.max(chart.minutes, other.minutes) * MINUTE_MS
@@ -435,7 +439,7 @@ function pairGroup(chart: ReadSeries, other: ReadSeries, rules: SessionRules): R
     const stronger = chart.changePct > other.changePct ? chart.symbol : other.symbol
     items.push({
       key: 'strength',
-      label: "Since yesterday's close",
+      label: `Since ${chart.closeAt == null ? "yesterday's" : whoseDay(chart.closeAt, now)} close`,
       value: '',
       ...none,
       text: `${chart.symbol} ${pct(chart.changePct)}, ${other.symbol} ${pct(other.changePct)}: ${apart < TOGETHER_PCT ? 'the two are moving together' : `${stronger} is the stronger of the two`}.`
@@ -575,7 +579,8 @@ function olderDraws(bars: readonly Bar[], rules: SessionRules): { highs: Draw[];
   const lows: Draw[] = []
   for (const span of made) {
     if (!span.whole || span.day >= today || (span.name === 'NY' && span.day === dayBefore)) continue
-    const label = `${weekdayLabel(span.day)} ${span.name}`
+    // A week ago has the same weekday as today: from there on a day goes by its date.
+    const label = `${daysBetween(span.day, today) >= 6 ? dateLabel(span.day) : weekdayLabel(span.day)} ${span.name}`
     if (highAfter[span.end + 1]! <= span.hi) highs.push({ name: `${label} High`, price: span.hi })
     if (lowAfter[span.end + 1]! >= span.lo) lows.push({ name: `${label} Low`, price: span.lo })
   }
@@ -625,16 +630,17 @@ export function chartRead(input: ReadInput): ChartRead | null {
   const set = sessionLevels(chart.bars, rules)
   if (!set) return null
   const { digits } = chart
+  const now = input.now ?? set.lastAt
   const span = spanOf(chart.bars, chart.hourly)
   const groups: ReadGroup[] = []
   groups.push({
     key: 'now',
     title: 'Where price is',
     items: [
-      { key: 'last', label: chart.symbol, value: priceText(set.last, digits), state: '', tone: 'none', text: `As of ${ctClockLabel(set.lastAt)} Chicago. ${phaseOf(set.lastAt)}.` },
+      { key: 'last', label: chart.symbol, value: priceText(set.last, digits), state: '', tone: 'none', text: `As of ${whenLabel(set.lastAt, now)} Chicago. ${phaseOf(set.lastAt)}.` },
       ...draws(set, span, chart.bars, rules, digits)
     ],
-    note: 'Untaken: no bar has traded through it since it was made. Earlier days go back as far as the one-minute bars do, about five trading days.'
+    note: 'Untaken: no bar has traded through it since it was made. Earlier days go back as far as the one-minute bars do, about seven trading days.'
   })
   const levels = [...set.levels].sort((a, b) => b.price - a.price)
   if (levels.length > 0) {
@@ -651,7 +657,7 @@ export function chartRead(input: ReadInput): ChartRead | null {
   if (opens) groups.push(opens)
   const range = rangeGroup(span, set, set.lastAt, digits)
   if (range) groups.push(range)
-  const pair = other ? pairGroup(chart, other, rules) : null
+  const pair = other ? pairGroup(chart, other, rules, now) : null
   if (pair) groups.push(pair)
   return { symbol: chart.symbol, asOf: set.lastAt, groups }
 }

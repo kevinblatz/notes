@@ -39,7 +39,12 @@ export interface FeedItem {
   body?: string
   /** The other coverage the entry lists. */
   related?: RelatedLink[]
+  /** When it first came in here (the service notes it): what is new to him is decided by this, not by the outlet's own stamp. */
+  seen?: number
 }
+
+/** What an entry is known by for as long as its feed holds it: its page, or its title where it has none. */
+export const itemKey = (item: Pick<FeedItem, 'title' | 'link'>): string => (item.link !== '' && item.link.length <= 400 ? item.link : item.title)
 
 const MAX_FEED_CHARS = 3_000_000
 const MAX_ITEMS = 80
@@ -295,6 +300,8 @@ interface Topic {
   test: RegExp
   /** Words that count only as written: "AI", not "ai". */
   exact?: RegExp
+  /** Words that are about it only in company: "attack" beside a country or an army, and not in "cyber attack". */
+  beside?: { test: RegExp; with: RegExp; not: RegExp }
   /** Counts on its own for little: politics, a company's name. A front page's place adds nothing to a story that is only this. */
   soft?: boolean
   /**
@@ -310,6 +317,13 @@ interface Topic {
 const MARKETS: readonly NewsSection[] = ['markets']
 const TECH: readonly NewsSection[] = ['tech']
 const STOCKS: readonly NewsSection[] = ['stocks']
+
+/** A country, a front or an army: what makes "attack", "war" or "nuclear" a matter between states. */
+const STATES =
+  /\b(united states|america|china|chinese|beijing|taiwan|japan|(north|south) korean?|pyongyang|russian?|moscow|kremlin|ukrain(e|ian)|kyiv|iran(ian)?|tehran|iraqi?|israeli?|gaza|lebanon|lebanese|syrian?|yemen|saudi|gulf|middle east|mideast|hormuz|red sea|black sea|shipping|europe|allies|qatar|egypt|turkey|india|pakistan|kashmir|poland|baltic|cuba|venezuela|libya|sudan|army|navy|military|pentagon|nato|air force|marines?|militants?|rebels?|terror(ists?|ism)?|border|embassy|air ?base|warheads?|tankers?|pipelines?|oil fields?|refiner(y|ies))\b|\b[Uu]\.?[Ss]\. |\bUS\b/i
+/** The same words where nobody is at war: a trade war, a cyber attack, nuclear power, a politician attacking another. */
+const NOT_WAR =
+  /\b(trade|price|tariff|bidding|talent|chip|culture|console|streaming|currency|word)[- ]wars?\b|\bwar (chest|room|on (drugs|inflation|cash|talent|woke))\b|\bstar wars\b|\b(cyber|phishing|ransomware|hack(er|ing)?|supply[- ]chain|side[- ]channel|malware|heart|panic|shark|short[- ]seller)[- ]?attack(s|ed)?\b|\battack(s|ed)? (surface|vectors?|ads?)\b|\b(trump|biden|president|senators?|democrats?|republicans?|ceo|chairman|critics?) attack(s|ed)\b|\bnuclear[- ](power(ed)?|energy|plants?|reactors?|fuel|fusion|stocks?|start-?ups?|developers?|medicine|family)\b|\bdrone (makers?|deliver(y|ies)|stocks?|shows?|start-?ups?)\b/gi
 
 /** What a headline can be about, and how much each counts. */
 const TOPICS: readonly Topic[] = [
@@ -335,7 +349,8 @@ const TOPICS: readonly Topic[] = [
     tag: 'Geopolitics',
     weight: 4,
     sections: ['world'],
-    test: /\b(war|attacks?|missiles?|drones?|air ?strikes?|invasion|invades?|ceasefire|sanctions|strait of hormuz|nuclear|troops|houthis?|hezbollah|hamas)\b/i
+    test: /\b(missiles?|air ?strikes?|invasion|invades?|ceasefire|sanctions|strait of hormuz|troops|houthis?|hezbollah|hamas|warships?|drone (strikes?|attacks?)|declares? war|at war with|war in|world war|brink of war|acts? of war)\b/i,
+    beside: { test: /\b(war|attacks?|drones?|nuclear)\b/i, with: STATES, not: NOT_WAR }
   },
   {
     tag: 'Trade',
@@ -490,7 +505,12 @@ interface Reading {
   noise: boolean
 }
 
-const matches = (topic: Topic, text: string): boolean => topic.test.test(text) || (topic.exact?.test(text) ?? false)
+function matches(topic: Topic, text: string): boolean {
+  if (topic.test.test(text) || (topic.exact?.test(text) ?? false)) return true
+  if (!topic.beside?.test.test(text)) return false
+  const said = text.replace(topic.beside.not, ' ')
+  return topic.beside.test.test(said) && topic.beside.with.test(said)
+}
 
 function readTopics(title: string, summary: string): Reading {
   if (NOISE.test(title) || FILLER.test(title)) return { score: 0, tags: [], solid: false, lead: false, sections: [], named: false, noise: true }
@@ -552,6 +572,120 @@ function wordsOf(title: string): Set<string> {
   )
 }
 
+/** Words that say nothing about which story it is. */
+const SMALL_WORDS = new Set(
+  'the an of to in on for and or as at by with after before from into over is are be was were it its his her their our your you we they this that these those will would could may can has have had not no but than how why what who when where says say said saying tells told new more most amid wake us up out off about make makes made get gets take takes took'.split(' ')
+)
+/** Different words for one thing, as papers put it: a bill that "passes", "clears" or is "approved". */
+const ALIKE: Record<string, string> = Object.fromEntries(
+  (
+    [
+      ['pass', 'passed passage approve approved approval vote voted voting clear cleared'],
+      ['curb', 'restriction restrict restricted control controlled tighten tightened tightening crackdown'],
+      ['bill', 'legislation']
+    ] as const
+  ).flatMap(([word, others]) => others.split(' ').map((other) => [other, word]))
+)
+
+/** A word without its ending: "chips" and "chip", "raises" and "raise", "halted" and "halt". */
+function stem(word: string): string {
+  let short = word
+  if (word.length > 4) short = word.replace(/ies$/, 'y').replace(/(ss|sh|ch|x|z)es$/, '$1').replace(/([^s])s$/, '$1')
+  if (short.length > 5) short = short.replace(/([^e])ing$/, '$1').replace(/([^e])ed$/, '$1')
+  return ALIKE[short] ?? ALIKE[word] ?? short
+}
+
+/** What a title is about, as the words that carry it. */
+export function termsOf(title: string): Set<string> {
+  return new Set(
+    title
+      .toLowerCase()
+      .replace(/\ba\.i\.(?!\w)/g, 'ai')
+      .replace(/\bu\.s\.(?!\w)/g, ' ')
+      .replace(/[’']s\b/g, '')
+      .replace(/(\d)[.,](?=\d)/g, '$1')
+      .replace(/[^\p{L}\p{N} ]+/gu, ' ')
+      .split(' ')
+      .filter((word) => word.length > 1 && !SMALL_WORDS.has(word))
+      .map(stem)
+  )
+}
+
+/** Which way a title says something went, and who or what it is about: its first word that carries anything. */
+interface Says {
+  way: 1 | -1 | 0
+  first: string
+}
+
+const UP = /(?<![-\w])(up|rises?|rose|rising|jumps?|jumped|surges?|surged|climbs?|climbed|gains?|gained|soars?|soared|rall(y|ies|ied)|higher|above|beats?|tops|raises?|raised|hikes?|hiked)(?![-\w])/i
+const DOWN = /(?<![-\w])(down|falls?|fell|falling|drops?|dropped|slides?|slid|sinks?|sank|tumbles?|tumbled|plunges?|plunged|slips?|slipped|lower|below|miss(es|ed)?|cuts?)(?![-\w])/i
+
+function saysOf(title: string): Says {
+  const up = UP.test(title)
+  return { way: up === DOWN.test(title) ? 0 : up ? 1 : -1, first: termsOf(title).values().next().value ?? '' }
+}
+
+/** Each begins with a name the other does not have: "Example Bank reports profit above estimates" and the next bank's, word for word but one. */
+const otherNames = (a: Pick<Story, 'says' | 'terms'>, b: Pick<Story, 'says' | 'terms'>): boolean => !b.terms.has(a.says.first) && !a.terms.has(b.says.first)
+
+/** Which of a growing list hold each word, so that one title is held against the few it shares words with and not against them all. */
+class Shared {
+  private readonly holding = new Map<string, number[]>()
+
+  add(words: ReadonlySet<string>, index: number): void {
+    for (const word of words) {
+      const list = this.holding.get(word)
+      if (list) list.push(index)
+      else this.holding.set(word, [index])
+    }
+  }
+
+  /** Those that share a word with these, each with how many it shares. */
+  with(words: ReadonlySet<string>): Map<number, number> {
+    const counts = new Map<number, number>()
+    for (const word of words) for (const index of this.holding.get(word) ?? []) counts.set(index, (counts.get(index) ?? 0) + 1)
+    return counts
+  }
+}
+
+/** How much two titles are about the same thing, by words that count for more the fewer titles use them. */
+class Likeness {
+  private readonly weights = new Map<string, number>()
+  private readonly masses = new Map<ReadonlySet<string>, number>()
+
+  constructor(titles: ReadonlyArray<ReadonlySet<string>>) {
+    for (const terms of titles) for (const term of terms) this.weights.set(term, (this.weights.get(term) ?? 0) + 1)
+    for (const [term, uses] of this.weights) this.weights.set(term, Math.log(1 + titles.length / uses))
+  }
+
+  private weight(term: string): number {
+    return this.weights.get(term) ?? 0
+  }
+
+  private mass(terms: ReadonlySet<string>): number {
+    let mass = this.masses.get(terms)
+    if (mass === undefined) {
+      mass = 0
+      for (const term of terms) mass += this.weight(term)
+      this.masses.set(terms, mass)
+    }
+    return mass
+  }
+
+  /** The words two titles share, and the share of the lighter title's weight that is in them. */
+  between(a: ReadonlySet<string>, b: ReadonlySet<string>): { words: number; share: number } {
+    let words = 0
+    let mass = 0
+    for (const term of a) {
+      if (!b.has(term)) continue
+      words++
+      mass += this.weight(term)
+    }
+    const least = Math.min(this.mass(a), this.mass(b))
+    return { words, share: least > 0 ? mass / least : 0 }
+  }
+}
+
 export interface FeedInput {
   /** The source's name. An entry of an 'outlets' feed goes by its own outlet's name instead. */
   source: string
@@ -572,10 +706,21 @@ export interface Headlines {
   latest: Headline[]
 }
 
+/** One entry a story was told by. */
+interface Told {
+  key: string
+  seen: number
+  at: number
+}
+
 interface Story {
   title: string
   link: string
+  /** When the first of its tellings came out, and the last: the one is shown, the other says how fresh it still is. */
   at: number
+  newest: number
+  /** When the telling that stands for it came out. */
+  toldAt: number
   source: string
   summary: string
   /** Its fuller text and whose words they are. */
@@ -589,6 +734,10 @@ interface Story {
   /** What it counts for in its own section before its age: topic and any front page's place. */
   draw: number
   words: Set<string>
+  terms: ReadonlySet<string>
+  figure: string
+  says: Says
+  told: Told[]
   /** Every source that carries it. */
   sources: Set<string>
   /** Those of them that are market desks: only they make it count for more for the index. */
@@ -617,6 +766,14 @@ const OWN_WORDS = 140
 
 /** Two titles are the same story when this much of the shorter one's words are in the other. */
 const SAME_STORY = 0.75
+/** Or when this much of what the lighter one says, by the weight of its words, is in the other: in four words or more, or in three that are nearly all of it. */
+const SAME_THING = 0.53
+const NEARLY_ALL = 0.62
+/** Tellings of one story come out within hours of each other; the same words a day later are the next one. */
+const SAME_WITHIN_MS = 8 * HOUR_MS
+/** Two of the few at the top are about one subject when they share three words, or two that are this much of the lighter one. */
+const SAME_SUBJECT = 0.3
+const SAME_SUBJECT_WORDS = 3
 /** In its own section a story's subject counts for this much at most: there the front page and how many carry it say more. */
 const SUBJECT_CAP = 3
 
@@ -630,6 +787,10 @@ interface Entry {
   summary: string
   read: Reading
   words: Set<string>
+  terms: ReadonlySet<string>
+  /** A wire's bare line of figures as its name and its number; '' for any other headline. */
+  figure: string
+  says: Says
 }
 
 /**
@@ -666,7 +827,17 @@ function readEntry(item: FeedItem, feed: FeedInput, desk: boolean): Entry | null
   }
   if (title === '') return null
   // A market desk's first lines are about the market too. A world or technology desk's mention all sorts of things: there the title alone says what a story is about.
-  return { title, source, summary, read: readTopics(title, desk ? summary : ''), words: wordsOf(title) }
+  const figure = parseFigure(title)
+  return {
+    title,
+    source,
+    summary,
+    read: readTopics(title, desk ? summary : ''),
+    words: wordsOf(title),
+    terms: termsOf(title),
+    figure: figure ? `${figure.name.toLowerCase()} ${figure.actual}` : '',
+    says: saysOf(title)
+  }
 }
 
 function storiesOf(feeds: readonly FeedInput[], now: number): Story[] {
@@ -675,7 +846,9 @@ function storiesOf(feeds: readonly FeedInput[], now: number): Story[] {
     const home = feed.section ?? 'markets'
     const desk = isDesk(home)
     feed.items.forEach((item, place) => {
-      const at = Math.min(item.at, now)
+      // Nothing comes out after it has come in: an entry stamped ahead of the clock is from the moment it was first seen.
+      const seen = item.seen ?? Math.min(item.at, now)
+      const at = Math.min(item.at, seen, now)
       if (now - at > MAX_AGE_MS) return
       const entry = entryOf(item, feed, desk)
       if (!entry) return
@@ -691,6 +864,8 @@ function storiesOf(feeds: readonly FeedInput[], now: number): Story[] {
         title: entry.title,
         link: item.link,
         at,
+        newest: at,
+        toldAt: at,
         source: entry.source,
         summary: entry.summary,
         body: item.body ?? '',
@@ -702,6 +877,10 @@ function storiesOf(feeds: readonly FeedInput[], now: number): Story[] {
         worth: worth + (home === 'markets' && read.solid ? front : 0),
         draw: Math.min(worth, SUBJECT_CAP) + front,
         words: entry.words,
+        terms: entry.terms,
+        figure: entry.figure,
+        says: entry.says,
+        told: [{ key: itemKey(item), seen, at }],
         sources: new Set([entry.source]),
         desks: new Set(desk ? [entry.source] : []),
         tellings: [],
@@ -711,31 +890,44 @@ function storiesOf(feeds: readonly FeedInput[], now: number): Story[] {
   }
   // The strongest telling of a story stands for it; the others add their names, their pages and where they file it.
   found.sort((a, b) => b.worth - a.worth || b.draw - a.draw || b.at - a.at)
+  const likeness = new Likeness(found.map((item) => item.terms))
   const stories: Story[] = []
-  // Which stories have a word: a title is only held against the stories it shares a word with.
-  const having = new Map<string, number[]>()
-  const shared = new Uint16Array(found.length)
+  // Which stories have a word, and which say a thing: a title is only held against the stories it shares some with.
+  const having = new Shared()
+  const saying = new Shared()
   for (const item of found) {
-    const touched: number[] = []
-    for (const word of item.words) {
-      for (const index of having.get(word) ?? []) if (shared[index]!++ === 0) touched.push(index)
-    }
-    // The same story: most of the shorter title's words are in the other. Of several, the strongest (the first found).
+    // The same story: most of the shorter title's words are in the other, or most of what it says is.
+    // Of several, the strongest (the first found) that has the words, else the one it is most like.
     let match = -1
-    for (const index of touched) {
-      if (shared[index]! / Math.min(stories[index]!.words.size, item.words.size) >= SAME_STORY && (match === -1 || index < match)) match = index
-      shared[index] = 0
+    let like = -1
+    let share = SAME_THING
+    const near = (story: Story): boolean => Math.abs(story.toldAt - item.at) <= SAME_WITHIN_MS && story.figure === item.figure && story.says.way * item.says.way !== -1
+    for (const [index, words] of having.with(item.words)) {
+      const story = stories[index]!
+      if (words / Math.min(story.words.size, item.words.size) >= SAME_STORY && (match === -1 || index < match) && near(story) && !otherNames(story, item)) match = index
+    }
+    if (match === -1 && item.figure === '') {
+      for (const [index, words] of saying.with(item.terms)) {
+        const story = stories[index]!
+        if (words < 3 || !near(story)) continue
+        const found = likeness.between(story.terms, item.terms)
+        if (words >= (found.share >= NEARLY_ALL ? 3 : 4) && (found.share > share || (found.share === share && like === -1))) {
+          like = index
+          share = found.share
+        }
+      }
+      match = like
     }
     if (match === -1) {
-      for (const word of item.words) {
-        const list = having.get(word)
-        if (list) list.push(stories.length)
-        else having.set(word, [stories.length])
-      }
+      having.add(item.words, stories.length)
+      saying.add(item.terms, stories.length)
       stories.push(item)
       continue
     }
     const same = stories[match]!
+    same.at = Math.min(same.at, item.at)
+    same.newest = Math.max(same.newest, item.at)
+    same.told.push(...item.told)
     for (const section of item.sections) same.sections.add(section)
     for (const desk of item.desks) same.desks.add(desk)
     same.draw = Math.max(same.draw, item.draw)
@@ -758,8 +950,31 @@ function storiesOf(feeds: readonly FeedInput[], now: number): Story[] {
 
 const round = (value: number): number => Math.round(value * 100) / 100
 
-function headlineOf(story: Story, now: number): Headline {
-  const fresh = freshness(now - story.at)
+/**
+ * The name each story goes by, kept from one reading of the feeds to the next: an entry's key and
+ * the story it was last in. A story takes its first telling's key and keeps that name when a
+ * stronger telling comes to stand for it, or when the first drops off the end of its feed.
+ */
+export type StoryNames = Map<string, string>
+const MAX_NAMES = 12_000
+
+function nameOf(story: Story, taken: Set<string>, names: StoryNames | undefined): string {
+  const told = [...story.told].sort((a, b) => a.seen - b.seen || a.at - b.at || (a.key < b.key ? -1 : 1))
+  const before = told.flatMap(({ key }) => names?.get(key) ?? [])
+  const name = [...before, ...told.map(({ key }) => key)].find((key) => !taken.has(key)) ?? `${told[0]!.key}#${taken.size}`
+  taken.add(name)
+  if (names) {
+    for (const { key } of told) {
+      // Put back at the end, so the names in use are the last to go.
+      names.delete(key)
+      names.set(key, name)
+    }
+  }
+  return name
+}
+
+function headlineOf(story: Story, now: number, id: string): Headline {
+  const fresh = freshness(now - story.newest)
   const score = round((story.worth + Math.max(0, Math.min(3, story.desks.size - 1)) * CARRIED) * fresh)
   const heat = round((story.draw + Math.min(3, story.sources.size - 1) * CARRIED) * fresh)
   const tellings = [...story.tellings]
@@ -775,10 +990,12 @@ function headlineOf(story: Story, now: number): Headline {
   }
   const paragraphs = story.body === '' ? [] : story.body.split('\n')
   return {
-    id: `${story.source}:${story.at}:${story.title.slice(0, 48)}`,
+    id,
     title: story.title,
     link: story.link,
     at: story.at,
+    toldAt: story.toldAt,
+    seenAt: Math.min(...story.told.map((telling) => telling.seen)),
     source: story.source,
     also: [...story.sources].filter((name) => name !== story.source).slice(0, 6),
     tellings,
@@ -793,13 +1010,20 @@ function headlineOf(story: Story, now: number): Headline {
   }
 }
 
+const terms = new WeakMap<Headline, ReadonlySet<string>>()
+function termsIn(headline: Headline): ReadonlySet<string> {
+  let found = terms.get(headline)
+  if (!found) terms.set(headline, (found = termsOf(headline.title)))
+  return found
+}
+
 /**
- * The few that lead a list, the biggest first by `value`: no two of them the same story, and a
- * second one on the same subject counted for less, so the few are not five tellings of one thing.
- * A story about no named subject is its own subject.
+ * The few that lead a list, the biggest first by `value`: no two of them about the same thing, and
+ * a second one on the same subject (the Fed, oil) counted for less, so the few are not five
+ * tellings of one thing. A story about no named subject is its own subject.
  */
-function pick(from: readonly Headline[], count: number, value: (headline: Headline) => number): Headline[] {
-  const left = [...from]
+function pick(from: readonly Headline[], count: number, value: (headline: Headline) => number, likeness: Likeness): Headline[] {
+  let left = [...from]
   const top: Headline[] = []
   const picked = new Map<string, number>()
   while (top.length < count && left.length > 0) {
@@ -807,13 +1031,18 @@ function pick(from: readonly Headline[], count: number, value: (headline: Headli
     let bestValue = -1
     left.forEach((headline, index) => {
       const counted = value(headline) * SAME_TOPIC ** (picked.get(headline.tags[0] ?? headline.id) ?? 0)
-      if (counted > bestValue || (counted === bestValue && headline.at > left[best]!.at)) {
+      if (counted > bestValue || (counted === bestValue && headline.toldAt > left[best]!.toldAt)) {
         best = index
         bestValue = counted
       }
     })
-    const headline = left.splice(best, 1)[0]!
+    const headline = left[best]!
     top.push(headline)
+    left = left.filter((other) => {
+      if (other === headline) return false
+      const { words, share } = likeness.between(termsIn(other), termsIn(headline))
+      return words < SAME_SUBJECT_WORDS && (words < SAME_SUBJECT_WORDS - 1 || share < SAME_SUBJECT)
+    })
     const subject = headline.tags[0] ?? headline.id
     picked.set(subject, (picked.get(subject) ?? 0) + 1)
   }
@@ -829,7 +1058,8 @@ export function leadersOf(headlines: readonly Headline[], section: NewsSection, 
   return pick(
     headlines.filter((headline) => headline.heat >= LEAD_FLOOR && headline.sections.includes(section) && !parseFigure(headline.title)),
     count,
-    (headline) => headline.heat
+    (headline) => headline.heat,
+    new Likeness(headlines.map(termsIn))
   )
 }
 
@@ -860,6 +1090,23 @@ function horizonOf(name: string): { series: string; rank: number } | null {
   return found && rank >= 0 ? { series: found[1]!.toLowerCase(), rank } : null
 }
 
+/** Every US figure the wires carried between `from` and `to`, wire by wire, the oldest first. */
+export function usFigures(feeds: readonly FeedInput[], from = Number.NEGATIVE_INFINITY, to = Number.POSITIVE_INFINITY): ReleaseFigure[] {
+  const found: ReleaseFigure[] = []
+  for (const feed of feeds) {
+    if (feed.kind === 'outlets') continue
+    // A feed lists its newest entry first: read from the oldest, so entries of one second keep their order.
+    for (let index = feed.items.length - 1; index >= 0; index--) {
+      const item = feed.items[index]!
+      if (item.at < from || item.at > to || !item.title.includes('Actual')) continue
+      const title = feed.prefix && item.title.toLowerCase().startsWith(feed.prefix.toLowerCase()) ? item.title.slice(feed.prefix.length) : item.title
+      const figure = parseFigure(title)
+      if (figure && figure.actual !== '' && US_FIGURE.test(figure.name)) found.push({ ...figure, at: item.at, source: feed.source })
+    }
+  }
+  return found
+}
+
 /**
  * The US figures the wires carried between `from` and `to`, each once: those whose name `first`
  * matches (the release's own) before the rest, then the ones that move the index most (see
@@ -867,21 +1114,14 @@ function horizonOf(name: string): { series: string; rank: number } | null {
  * year, next year … the long run) is listed in that order.
  */
 export function releaseFigures(feeds: readonly FeedInput[], from: number, to: number, first: RegExp | null, limit = 6): ReleaseFigure[] {
-  const found: ReleaseFigure[] = []
-  const seen = new Set<string>()
-  for (const feed of feeds) {
-    if (feed.kind === 'outlets') continue
-    // A feed lists its newest entry first: read from the oldest, so entries of one second keep their order.
-    for (let index = feed.items.length - 1; index >= 0; index--) {
-      const item = feed.items[index]!
-      if (item.at < from || item.at > to) continue
-      const title = feed.prefix && item.title.toLowerCase().startsWith(feed.prefix.toLowerCase()) ? item.title.slice(feed.prefix.length) : item.title
-      const figure = parseFigure(title)
-      if (!figure || figure.actual === '' || !US_FIGURE.test(figure.name) || seen.has(figure.name.toLowerCase())) continue
-      seen.add(figure.name.toLowerCase())
-      found.push({ ...figure, at: item.at, source: feed.source })
-    }
+  // A line sent again with another number is a correction: it takes the first one's place in the table.
+  const byName = new Map<string, ReleaseFigure>()
+  for (const figure of usFigures(feeds, from, to)) {
+    const before = byName.get(figure.name.toLowerCase())
+    if (before && (before.actual === figure.actual || figure.at < before.at)) continue
+    byName.set(figure.name.toLowerCase(), before ? { ...figure, at: before.at } : figure)
   }
+  const found = [...byName.values()]
   const own = (figure: ReleaseFigure): number => (first?.test(figure.name) ? 0 : 1)
   // One projection given for several horizons is one run of rows, in the order of the years. The run
   // stands where its first row came out, after a single figure of the same second.
@@ -948,17 +1188,25 @@ export function readHeadlines(
   feeds: readonly FeedInput[],
   now: number,
   limits: { top: number; latest: number; each?: number } = { top: 5, latest: 60 },
-  passed: readonly PassedRelease[] = []
+  passed: readonly PassedRelease[] = [],
+  names?: StoryNames
 ): Headlines {
   const stories = storiesOf(feeds, now)
-  const scored = stories.map((story) => ({ story, headline: headlineOf(story, now) }))
+  const taken = new Set<string>()
+  const scored = stories.map((story) => ({ story, headline: headlineOf(story, now, nameOf(story, taken, names)) }))
+  if (names) {
+    for (const key of names.keys()) {
+      if (names.size <= MAX_NAMES) break
+      names.delete(key)
+    }
+  }
 
   // One of the five is about something: a story whose title names no market subject stays in the list below.
   // Nor is a wire's bare line of figures (those are shown as figures), nor a story that waited for a release now out.
   const candidates = scored
-    .filter(({ story, headline }) => headline.score >= TOP_FLOOR && story.lead && story.desks.size > 0 && !parseFigure(headline.title) && !isPreview(headline, passed))
+    .filter(({ story, headline }) => headline.score >= TOP_FLOOR && story.lead && story.desks.size > 0 && !parseFigure(headline.title) && !isPreview({ title: headline.title, at: headline.toldAt }, passed))
     .map(({ headline }) => headline)
-  const top = pick(candidates, limits.top, (headline) => headline.score)
+  const top = pick(candidates, limits.top, (headline) => headline.score, new Likeness(scored.map(({ headline }) => termsIn(headline))))
 
   const each = limits.each ?? limits.latest
   const held = new Map<NewsSection, number>()

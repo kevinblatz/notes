@@ -14,6 +14,8 @@ const story = (title: string, minutesAgo: number, more: Partial<Headline> = {}):
   title,
   link: `https://example.com/${encodeURIComponent(title)}`,
   at: NOW - minutesAgo * MINUTE_MS,
+  toldAt: NOW - minutesAgo * MINUTE_MS,
+  seenAt: NOW - minutesAgo * MINUTE_MS,
   source: 'Made-up Wire',
   also: [],
   tellings: [],

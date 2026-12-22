@@ -5,7 +5,7 @@
  * an impact (High, Medium, Low, Holiday) and the forecast and previous figures as loose text. It
  * holds no actual figures, and only the week in progress. Figures are shown as written.
  */
-import { ctParts, statedMoment } from './clock'
+import { ctParts, shiftDay, statedMoment } from './clock'
 import { releaseRank } from './results'
 import type { EconEvent, Impact } from './types'
 
@@ -60,6 +60,32 @@ export function parseCalendar(json: unknown): EconEvent[] {
     })
   }
   return known ? out.sort((a, b) => a.at - b.at) : []
+}
+
+/**
+ * True when a held calendar is the week a day is in. The export holds one week, Sunday to Saturday,
+ * and the last one stays on disk: a day outside it has not come in yet, which is not the same as a
+ * day with nothing on it.
+ */
+export function coversDay(events: readonly EconEvent[], day: string): boolean {
+  const middle = events[Math.floor(events.length / 2)]
+  if (!middle) return false
+  const of = ctParts(middle.at)
+  const sunday = shiftDay(of.day, -of.weekday)
+  return day >= sunday && day <= shiftDay(sunday, 6)
+}
+
+/** What is left of a day's US releases that can move the index, those of one minute together: "9:30 AM", its names. `but`: the one already on show. */
+export function restOfDay(events: readonly EconEvent[], now: number, but: EconEvent | null): EconEvent[][] {
+  const { day } = ctParts(now)
+  const minutes: EconEvent[][] = []
+  for (const event of events) {
+    if (event.country !== 'USD' || (event.impact !== 'high' && event.impact !== 'medium') || event.at <= now || event === but || ctParts(event.at).day !== day) continue
+    const last = minutes[minutes.length - 1]
+    if (last && last[0]!.at === event.at) last.push(event)
+    else minutes.push([event])
+  }
+  return minutes
 }
 
 /** A day's list (Chicago calendar day): every US release, and the high-impact ones of other currencies. */

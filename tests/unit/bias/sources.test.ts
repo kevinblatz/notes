@@ -255,7 +255,7 @@ describe('the lean and the snapshot', () => {
     expect(leanOf(input(rate.at + 4 * MINUTE_MS))!.cautions).toContain('Federal Funds Rate came out 4 min ago. Let the first move settle.')
     expect(leanOf(input(NOW + 50 * MINUTE_MS))!.cautions).toEqual(['Prices are 51 min old.'])
     // Saturday.
-    expect(leanOf(input(NOW + 3 * 86_400_000))!.cautions).toEqual(['The market is closed. This is where it stood at the close.'])
+    expect(leanOf(input(NOW + 3 * 86_400_000))!).toMatchObject({ side: 'none', why: 'the market is closed', cautions: ['This is where it stood at the close.'] })
     const base = input(NOW)
     const split = leanOf({ ...base, other: { ...base.other!, changePct: -0.4 } })!
     expect(split.cautions).toEqual([`MES and MNQ disagree (MES ${signed(base.index!.changePct!, 2, '%')}, MNQ −0.40%).`])
