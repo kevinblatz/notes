@@ -19,7 +19,7 @@
  *   findingsOf(table, limits, options)  the patterns, and two ways to ask about others (Findings)
  *   reading(…)                          the same, in pieces, for the window's idle moments
  *   verdict, leader, soFar, faded       what may be said of one; '' when nothing may
- *   onlySoFar, callsAt                  the caution about few trades, and what a best needs
+ *   caution, onlySoFar, callsAt         the one caution it carries, or few trades do, and what a best needs
  *   one, bestWas, worstWas              one trade or one day out of some: a fact, not a pattern
  */
 import { chooseBasis, moneyOf, totals, type Observation } from '../insights/model'
@@ -116,6 +116,8 @@ const AGREE = 0.1
 const GONE = 0.2
 /** A pattern with this share of its trades on one side of a stronger one is that one told again, unless it passes the gate there too. */
 const SAME_TRADES = 0.7
+/** This share of the trades he asks about may be on neither side of a listed cut, and it is still that cut he asks about: an evening trade is not "after 10" there. */
+const ASIDE = 0.1
 
 /** The numbers of trades at which Q looks, up to `trades` of them. */
 export function looksAt(trades: number): number[] {
@@ -383,6 +385,17 @@ export function* reading(table: Table, limits: Limits = {}, { held, upTo }: Opti
       const score = alone(inside.map((i) => weighed[i]!), Int8Array.from(inside, (i) => weaker.sides[i]!), weaker.cut.across)
       return !score || score.luck > GATE
     })
+  /** Whether two groups he asks about are the two sides of a cut. With a setup, trades with nothing written may be among the others. */
+  const alike = ({ cut, sides }: Track, on: Sides): boolean => {
+    let [placed, aside] = [0, 0]
+    for (let i = 0; i < on.length; i++) {
+      if (sides[i]! >= 0) {
+        if (on[i] !== sides[i]) return false
+        placed++
+      } else if (on[i] === 1 || (on[i] === 0 && !cut.tags)) aside++
+    }
+    return placed > 0 && aside <= ASIDE * (placed + aside)
+  }
   /** Size is his call: that a bigger one went better is never brought up. */
   const tellable = (track: Track): boolean => (track.cut.kind === 'size' ? at(track).leads === 'b' : at(track).leads !== null || at(track).why === 'split')
   const kept: Track[] = []
@@ -410,12 +423,12 @@ export function* reading(table: Table, limits: Limits = {}, { held, upTo }: Opti
         const [a, b] = [new Set(first), new Set(second)]
         const asked = (row: Row): boolean | null => (a.has(row.id) === b.has(row.id) ? null : a.has(row.id))
         const on = sidesOf({ side: asked }, weighed)
-        // The same question as one of the lists': the same answer. Trades that cut leaves out make no difference to that.
+        const turned = on.map((side) => (side < 0 ? side : 1 - side))
+        // The same question as one of the lists': the same answer.
         const others = own.filter((cut) => !tracks.some((track) => track.cut === cut)).map((cut) => walk(cut, placedBy(cut), (look) => look.scores.get(cut.id) ?? null))
         for (const track of [...tracks, ...others]) {
-          const alike = (turn: boolean): boolean => track.sides.some((side) => side >= 0) && track.sides.every((side, i) => side < 0 || on[i] === (turn ? 1 - side : side))
-          if (alike(false)) return known(track, tell(track, names))
-          if (alike(true)) return known(track, turnedRound(tell(track, [names[1], names[0]])))
+          if (alike(track, on)) return known(track, tell(track, names))
+          if (alike(track, turned)) return known(track, turnedRound(tell(track, [names[1], names[0]])))
         }
         const cut: Cut = { id: 'asked', version: 1, own: false, kind: 'side', a: names[0], b: names[1], side: asked }
         return tell(walk(cut, on, (look) => scoreBeside(look.look, { sides: on }, look.largest)))
@@ -447,7 +460,8 @@ export function findingsOf(table: Table, limits?: Limits, options?: Options): Fi
 
 // ---------------------------------------------------------------- the words
 
-const capital = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1)
+/** As it starts a sentence. */
+export const capital = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1)
 /** "Longs work better", "before 10 works better". */
 const many = (name: string): boolean => /^(?:the others|the first two|trades|your first [2-9])\b/.test(name) || (/[A-Za-z]s$/.test(name) && !/(?:ss|us|is|ias|udas)$/.test(name))
 const WEEKDAY = /^(?:Mon|Tues|Wednes|Thurs|Fri)days$/
@@ -487,6 +501,9 @@ export const soFar = (f: Finding): string => (f.level === 'early' && f.leads ? '
 
 /** A pattern he was told that his newer trades take back. */
 export const faded = (f: Finding): string => (f.level === 'faded' && f.newer ? `I told you ${f.a.name} looked ${f.side === 'a' ? 'good' : 'bad'}. The last ${f.newer.a.ids.length} say no.` : '')
+
+/** The one caution of a pattern Q picked by itself; none for his own limits, nor for one that newer trades confirmed. */
+export const caution = (f: Finding): string => (f.own || f.level === 'count' ? '' : f.late ? 'You write setups at night, so losers get written up less.' : f.level === 'early' ? 'Found by looking back.' : '')
 
 /** The one caution when the trades are few. */
 export const onlySoFar = (n: number): string => `Only ${n} so far.`

@@ -336,6 +336,38 @@ describe('the words, and what each level allows', () => {
     expect(best!.late).toBe(true)
     const said = (share: number) => read(trades).knowing((row) => new Set(Number(row.id.slice(-2)) < share ? ['Liquidity sweep'] : [])).rank('setup').best!.late
     expect([said(100), said(70), said(30), said(0)]).toEqual([false, false, true, true])
+    // Asked about that setup against all the rest, those with nothing written still count for neither side.
+    const asked = read(trades).weigh(best!.a.ids, [...best!.b.ids, ...none], ['sweeps', 'the rest'])
+    expect(asked).toMatchObject({ id: best!.id, level: best!.level, leads: 'a', a: { name: 'sweeps', ids: best!.a.ids }, b: { name: 'the rest', ids: best!.b.ids }, apart: { ids: none } })
+  })
+
+  it('asked about some trades, the answer is about those: never that of a cut which covers only a few of them', () => {
+    // Two trades a day. The ones he asks about win and the others lose. Now and then he is back in with one of
+    // them minutes after a loss, and now and then he wrote a setup on one.
+    const trades = weekdays(60).flatMap((day, i): MadeTrade[] => {
+      const base = { day, market: 'MES' as const, side: 'long' as const, size: 1 }
+      const asked = { ...base, win: true, dollars: 20, tags: i % 10 ? [] : ['sweep'] }
+      const other = { ...base, win: false, dollars: -10, tags: i % 12 ? [] : ['fvg'] }
+      if (i % 5) return [{ ...asked, minute: 540, nth: 1, after: null }, { ...other, minute: 575, nth: 2, after: 'win' }]
+      return [{ ...other, minute: 540, nth: 1, after: null }, { ...asked, minute: 546, nth: 2, after: 'loss' }]
+    })
+    for (const some of [trades, trades.map((trade) => ({ ...trade, tags: [] })), trades.map((trade) => (trade.minute === 546 ? { ...trade, minute: 600 } : trade))]) {
+      const { rows } = journalOf(some).journal
+      const [won, lost] = (['win', 'loss'] as const).map((outcome) => rows.filter((row) => row.outcome === outcome).map((row) => row.id)) as [string[], string[]]
+      const f = read(some).weigh(won, lost, ['the ones he marked', 'the rest'])
+      expect([f.a.name, f.a.ids.length, f.b.ids.length, f.leads]).toEqual(['the ones he marked', 60, 60, 'a'])
+    }
+  })
+
+  it('and his own cutoff answers for "after 10", a stray evening trade or not', () => {
+    const trades = madeTrades(12, { days: 160, wins: (trade) => (trade.minute >= 600 ? 0.2 : 0.7) }).map((trade, i) => (i % 40 ? trade : { ...trade, minute: 1090 }))
+    const { rows } = journalOf(trades).journal
+    const [after, before] = [rows.filter((row) => row.minute! >= 600), rows.filter((row) => row.minute! < 600)].map((some) => some.map((row) => row.id)) as [string[], string[]]
+    const [mine] = read(trades).list
+    const f = read(trades).weigh(after, before, ['after 10', 'before 10'])
+    expect(mine).toMatchObject({ id: 'after:600', own: true })
+    expect(f).toEqual(mine)
+    expect(f.a.ids.length).toBeLessThan(after.length)
   })
 
   it('one trade or one day may be the best or the worst of a few: that is a fact, not a pattern', () => {
