@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import { lessons } from '../../src/renderer/src/q/learn/catalog'
 import type { Entry } from '../../src/shared/trades/types'
-import { asks, at, reads, slotsOf, threeWeeks } from './ask-made'
+import { asks, at, chicago, reads, slotsOf, threeWeeks } from './ask-made'
 import { numbers, on, took } from './findings-made'
 import { entry } from './trades/fixtures'
 
@@ -223,4 +223,18 @@ describe('a journal with next to nothing in it', () => {
         expect(text, why).not.toContain('at 9:15, stopped')
       }
     })
+})
+
+describe('a trade on both calendars, made on one and lost on the other', () => {
+  it('went as the money said beside it went, in every answer', async () => {
+    // Two trades on both: the eval made on the first and lost on the second, the funded one the other way round, by more.
+    const made = [took('b1', TODAY, 570, [on('one', 5000), on('two', -20000, { book: 'funded' })]), took('b2', TODAY, 600, [on('one', -4000), on('two', 20000, { book: 'funded' })]), took('b3', TODAY, 630, [on('one', 6000)])]
+    const config = { ...world.config!, ui: { ...chicago().ui } }
+    const say = async (question: string, book?: 'funded'): Promise<string> => (await asks(question, made, { ...world, config: book ? { ...config, ui: { ...config.ui, book } } : config })).text
+    expect(await say('how did i do today')).toMatch(/\+\$70 in Eval on 3 trades/)
+    expect(await say('how many trades did i lose today')).toMatch(/1 of 3 lost, .*\$40/)
+    expect(await say('average winner today')).toMatch(/\+\$55\b.*2 won, 1 lost/)
+    expect(await say('how do i do after a loss')).toMatch(/after a loss: once, .*\$60/)
+    expect(await say('how many trades did i lose today', 'funded')).toMatch(/1 of 3 lost, .*\$200/)
+  })
 })

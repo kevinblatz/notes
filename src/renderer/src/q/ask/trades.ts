@@ -128,12 +128,26 @@ function madeBefore(row: Row, day: readonly Row[]): number | null {
   }
   return sum
 }
+/**
+ * How each went by the money that is said beside it: that of its calendar's accounts. The table has a trade in both
+ * calendars by all its accounts (findings compare those); here a count of wins would then differ from its own dollars.
+ */
+function asSeen(rows: readonly Row[]): Row[] {
+  const done = new Map<string, Row>()
+  for (const row of rows) {
+    const prev = row.prev && done.get(row.prev.id)!
+    const lost = !prev || row.lost === null ? row.lost : prev.outcome === null ? null : prev.outcome !== 'loss' ? 0 : prev.lost === null ? null : prev.lost + 1
+    done.set(row.id, { ...row, outcome: row.seen.outcome, prev, lost })
+  }
+  return [...done.values()]
+}
 /** The trades that count, oldest first, as the table has them. */
 export function takenOf(table: Table, entries: readonly Entry[], config: JournalConfig): Taken[] {
   const whole = new Map(joinTwins(entries, bookOf(config.ui)).map((entry) => [entry.id, entry]))
   const days = new Map<DayKey, Row[]>()
-  for (const row of table.rows) days.set(row.day, [...(days.get(row.day) ?? []), row])
-  return table.rows.map((row) => {
+  const rows = asSeen(table.rows)
+  for (const row of rows) days.set(row.day, [...(days.get(row.day) ?? []), row])
+  return rows.map((row) => {
     const entry = whole.get(row.id) ?? null
     const { start, end } = row.seen
     return {
