@@ -144,6 +144,7 @@ export class World {
         const block = blocks.find((one) => this.holds(one, name))!
         return blocks.filter((one) => one !== block).toSpliced(to, 0, block)
       })
+      this.truth.moved(c, name)
       this.say(c, `moves the line ${name} of ${id} to line ${to + 1}`)
     } else if (kind < 0.9) {
       const attachmentId = this.picture(c, roll)

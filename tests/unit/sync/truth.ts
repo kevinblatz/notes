@@ -110,6 +110,13 @@ export class Truth {
     if (this.latest.has(key) && this.latest.get(key) !== shows) this.mixed.add(key)
   }
 
+  /** He moved a line, maybe past one that says nothing of its own. */
+  moved(c: Computer, name: string): void {
+    const known = this.blocks.get(name)
+    known?.movedBy.add(c.name)
+    if (known && this.strange) known.loose = true
+  }
+
   /** While a computer is there whose past is not known, a change is not told from how it was. */
   private unsure(key: string): void {
     if (!this.strange || !this.latest.has(key)) return
