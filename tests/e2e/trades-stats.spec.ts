@@ -514,6 +514,8 @@ test('the breakdown by keyboard: the picker opens, moves and picks by keys, and 
   await page.getByTestId('stats-tab-overview').focus()
   await page.keyboard.press('ArrowRight')
   await expect(page.getByTestId('stats')).toHaveAttribute('data-page', 'edge')
+  // The tab the arrow went to takes the keyboard a frame later: only then is it free to be moved on.
+  await expect(page.getByTestId('stats-tab-edge')).toBeFocused()
   const control = page.getByTestId('edge-dimension')
   await control.focus()
   await page.keyboard.press('Enter')

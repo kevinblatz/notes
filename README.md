@@ -139,7 +139,7 @@ The installer and the portable app are written to `release/`. On a Mac it is `np
 
 ## Upgrading
 
-Install 1.0.0 over the version you have the usual way: run `Trading-Notes-Setup-1.0.0.exe`, or use
+Install the new version over the one you have the usual way: run `Trading-Notes-Setup-1.0.1.exe`, or use
 the new portable file in place of the old one. It is the same app with the same data folder, so it
 opens everything where the version before left it (0.9.0, 0.8.1 or 0.6.x).
 
