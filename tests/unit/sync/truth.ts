@@ -60,6 +60,9 @@ function inAnyOrder(print: string): string {
 const entryWords = (entry: Entry): string[] =>
   wordsIn([entry.data.rawText, entry.data.review.lesson, entry.data.label ?? '', entry.data.dayNotes?.morning ?? '', ...(entry.data.dayNotes?.writeUps ?? []).map((item) => item.text)].join(' '))
 
+/** The line with more words after it. "w30" is another word than "w3". */
+const goesOn = (text: string, longer: string): boolean => longer === text || longer.startsWith(`${text} `)
+
 /** What Q keeps under a key, as things with a name each. */
 function rowsOf(key: string, value: string | undefined): Map<string, string> {
   if (value === undefined) return new Map()
@@ -164,7 +167,7 @@ export class Truth {
       const known = this.blocks.get(block.name)
       if (!known) this.blocks.set(block.name, { note: id, latest: block.text, loose: back, movedBy: new Set(), touchedBy: new Set([c.name]) })
       else if (old?.text !== block.text) {
-        if (back || known.latest !== (old?.text ?? null) || (this.strange && !(old && block.text.startsWith(old.text)))) known.loose = true
+        if (back || known.latest !== (old?.text ?? null) || (this.strange && !(old && goesOn(old.text, block.text)))) known.loose = true
         known.latest = block.text
         known.touchedBy.add(c.name)
       }
@@ -307,7 +310,7 @@ export class Truth {
           const twin = there.find((block) => block.name === name)
           const known = this.blocks.get(name)
           if (!known) this.blocks.set(name, { note: note.id, latest: text, loose: true, movedBy: new Set(), touchedBy: new Set() })
-          else if (twin && !twin.text.startsWith(text) && !text.startsWith(twin.text)) known.loose = true
+          else if (twin && !goesOn(text, twin.text) && !goesOn(twin.text, text)) known.loose = true
         }
         for (const known of this.blocks.values()) if (known.note === note.id && (known.latest === null || known.movedBy.size > 0)) known.loose = true
       }
@@ -353,6 +356,8 @@ export class Truth {
         if ((this.hands.get(key)?.size ?? 0) > 1 && inAnyOrder(c.printNote(note)) === inAnyOrder(latest)) continue
         // Notes put back without a picture that was deleted since: the cloud may still have had it.
         if (latest.includes(NO_FILE) && withoutPictures(c.printNote(note)) === withoutPictures(latest)) continue
+        // Thrown away on one while the other wrote in it and took that out again: it lives, as after any writing there. Nothing is lost.
+        if (note?.deletedAt === null && (this.hands.get(key)?.size ?? 0) > 1 && deeds?.has('trash') && deeds.has('write') && latest !== '' && c.printNote({ ...note, deletedAt: 1 }) === latest) continue
         if (c.printNote(note) !== latest) wrong.push(`note ${id}: only one computer changed it, and it is not as he left it: ${note ? c.printNote(note) : 'GONE'} instead of ${latest || 'GONE'}`)
         continue
       }

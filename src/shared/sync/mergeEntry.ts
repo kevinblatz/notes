@@ -8,7 +8,7 @@
  * the reader's marks go with the paragraph they were made of, and money and R are worked out when
  * the entry is read, as always.
  */
-import { MAX_SHOTS, tooLong } from '../trades/sanitize'
+import { MAX_CAPTION, MAX_SHOTS, tooLong } from '../trades/sanitize'
 import type { DayNotes, EntryData, ImportMark, Leg, Origin, ReaderRecord, ScalarField, Shot } from '../trades/types'
 import { mergeText } from './blocks'
 import { canon } from './canon'
@@ -76,11 +76,11 @@ function field(name: ScalarField, base: EntryData | null, a: EntryData, b: Entry
   return from(b)
 }
 
-/** Words changed on both. One that says all the other does is enough; else both stand, line by line. */
-function bothWords(base: string | null, a: string, b: string): string {
+/** Words changed on both. One that says all the other does is enough; else both stand, line by line (`join`: a field of one line). */
+function bothWords(base: string | null, a: string, b: string, join: (a: string, b: string) => string = (one, two) => mergeText(base, one, two)): string {
   if (a === b || a === base) return b
   if (b === base) return a
-  return holds(b, a) && b.trim() !== '' ? b : holds(a, b) ? a : mergeText(base, a, b)
+  return holds(b, a) && b.trim() !== '' ? b : holds(a, b) ? a : join(a, b)
 }
 
 /** His paragraph. The tidied one is of the paragraph it was made of. */
@@ -205,7 +205,11 @@ export function mergeEntry(sides: Sides<EntryValue>): Merged<EntryValue> {
   data.shots = named(was?.shots, one.shots, two.shots, (shot: Shot) => `${shot.attachmentId} ${shot.role}`, (before, x, y) => each(before, x, y, [], lost))
 
   data.review = each(was?.review, one.review, two.review, [], (name) => (name === 'lesson' ? undefined : lost(name)))
-  data.review.lesson = bothWords(was?.review.lesson ?? null, one.review.lesson, two.review.lesson)
+  data.review.lesson = bothWords(was?.review.lesson ?? null, one.review.lesson, two.review.lesson, (a, b) => `${a} · ${b}`)
+  if (data.review.lesson.length > MAX_CAPTION) {
+    lost('lesson')
+    data.review.lesson = two.review.lesson
+  }
   data.review.lookedAt = Math.max(one.review.lookedAt ?? 0, two.review.lookedAt ?? 0) || null
   const imported = importMark(was?.imported, one.imported, two.imported, deletedAt === null)
   // Not there at all when it says nothing, as the app stores it.

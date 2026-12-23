@@ -47,9 +47,10 @@ describe('a trade', () => {
     expect(found).toMatchObject({ data: { entryMin: 600 }, spare: false })
     expect(found.data.origins.entryMin).toBeUndefined()
   })
-  test('a paragraph that goes on is the longer one; two others: the later, and the older to Trash', () => {
+  test('a paragraph that goes on is the longer one; two others both stand, the older first', () => {
     expect(mergeData({ rawText: 'long' }, { rawText: 'long from' }, { rawText: 'long from the low' })).toMatchObject({ data: { rawText: 'long from the low' }, spare: false })
-    expect(mergeData({ rawText: 'long' }, { rawText: 'long here' }, { rawText: 'long there' })).toMatchObject({ data: { rawText: 'long there' }, spare: true })
+    expect(mergeData({ rawText: 'long' }, { rawText: 'long here' }, { rawText: 'long there' })).toMatchObject({ data: { rawText: 'long here\nlong there' }, spare: false })
+    expect(mergeData({ rawText: 'size open' }, { rawText: '1 contract' }, { rawText: '11 contracts' })).toMatchObject({ data: { rawText: '1 contract\n11 contracts' } })
   })
   test('the reader’s marks are of the paragraph that stands', () => {
     const read = (key: string, from: number): Partial<EntryData> => ({ reader: { applied: [key], dismissed: [], spans: { [key]: [{ from, to: from + 4 }] } } })
