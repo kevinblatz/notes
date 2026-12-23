@@ -195,7 +195,7 @@ export class Versions {
   }
 
   /** The version every item has now is with the others. */
-  allSent(names: ReadonlyMap<ItemKey, string>): void {
+  allSent(names: Iterable<readonly [ItemKey, string]>): void {
     this.together(() => {
       const mark = this.stmt('UPDATE items SET sent = ? WHERE key = ?')
       for (const [key, v] of names) {

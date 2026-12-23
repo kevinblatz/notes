@@ -30,6 +30,8 @@ const LONGEST_MS = 45_000
 const PICTURES_MS = 120_000
 /** The main process is held no longer than this at a time (his typing, his hotkeys). */
 const BREATH_MS = 25
+/** And as many versions written at once as take no longer. */
+const BREATH_ITEMS = 500
 /** Pictures of one round, in real time: then what is ready goes in, and the rest goes on at once. */
 const PICTURE_ROUND_MS = 20_000
 /** Moving more notes or trades than this to Trash is done after a whole backup. */
@@ -317,7 +319,7 @@ class Engine implements Sync {
     const changes = new Map<ItemKey, Change>()
     let since = performance.now()
     const breath = async (): Promise<void> => {
-      if (performance.now() - since < BREATH_MS) return
+      if (performance.now() - since < BREATH_MS && changes.size < BREATH_ITEMS) return
       versions.write(changes)
       changes.clear()
       await this.breathe()
@@ -548,7 +550,7 @@ class Engine implements Sync {
       if (known && (is === 'same' || is === 'keep')) this.agree(changes, item, known, is)
       else if (!known && item.gone) changes.set(item.key, this.tombstone(item, known))
       else left.push(item)
-      if (performance.now() - since > BREATH_MS) {
+      if (performance.now() - since > BREATH_MS || changes.size >= BREATH_ITEMS) {
         this.versions.write(changes)
         changes.clear()
         await this.breathe()
@@ -589,6 +591,7 @@ class Engine implements Sync {
     const settled = await this.settled()
     if (!settled) return false
     const { rows, notHere, rushed } = pictures
+    await this.breathe()
     this.before = this.boardNow()
     const ready = (item: StateItem): boolean => !notHere.has(item.key) && !settled.leave.has(idOf(item.key))
     const rank = (item: StateItem): number => ['note', 'entry', 'candles', 'config', 'page', 'board', 'pins'].indexOf(kindOf(item.key))
@@ -785,20 +788,24 @@ class Engine implements Sync {
         const item = jobs[left]!
         const kind = kindOf(item.key)
         if ((kind === 'board' || kind === 'pins') && boardIsOld) {
+          // Of thousands of notes that alone is a breath.
+          if (left > 0 && performance.now() - since > BREATH_MS / 5) break
           library.db.saveLayout(library.db.getLayout())
           boardIsOld = false
         }
         left++
+        const live = (): boolean => kind === 'note' && library.db.getNote(idOf(item.key))?.deletedAt === null
+        const was = live()
         if (!this.putOne(item, changes, purge, news, twins, rows, pictures)) continue
         taken.push(item)
-        if (kind === 'note') boardIsOld = true
+        if (live() !== was) boardIsOld = true
       }
       const settled = settleTwins(library, this.items, [...twins, ...this.twins], leave)
       this.twins = new Set(settled.later)
       for (const key of settled.touched) this.note(news, key)
       for (const key of settled.drop) purge.push({ key, item: null })
       // At the last of them, or a board of thousands is put right again and again.
-      if (left === jobs.length && (news.board || boardIsOld || settled.touched.length > 0)) library.db.saveLayout(library.db.getLayout())
+      if (left === jobs.length && (boardIsOld || settled.touched.length > 0)) library.db.saveLayout(library.db.getLayout())
     })
     for (const [id, { ref, missing }] of pictures) this.versions.keepPicture(id, ref, missing)
     this.purge(purge, changes, taken)
@@ -1156,7 +1163,11 @@ class Engine implements Sync {
       versions.set('written', { counter, size: bytes.length })
     })
     await this.wait(folder.write(join('computers', this.computer), stateName(counter), bytes))
-    versions.allSent(names)
+    const sent = [...names]
+    for (let from = 0; from < sent.length; from += 4 * BREATH_ITEMS) {
+      if (from > 0) await this.breathe()
+      versions.allSent(sent.slice(from, from + 4 * BREATH_ITEMS))
+    }
     if (!versions.get('unheard')) versions.set('unheard', { counter, at: now })
     this.unsent = [...versions.items].some(([key, item]) => names.get(key) !== item.v)
     this.dirtyAt = this.unsent ? now : null
