@@ -181,6 +181,34 @@ test('a page that keeps dying is loaded again three times, then he is asked to r
   expect(await boardLabels((await start(dataDir)).page)).toEqual(['Written before'])
 })
 
+test('a page that cannot be loaded is tried again as one that died is; an empty window is never left without a word', async () => {
+  expectWindowError(/Failed to load resource|ERR_FAILED/)
+  const { app, page } = await start()
+  await writeNote(page, ['Written before'])
+  await watchQuestions(app)
+  /** The next `times` loads of the page find no file (a virus scanner holds it just after an update, say). */
+  const loadsFail = (times: number): Promise<void> =>
+    app.evaluate(({ BrowserWindow, net, protocol }, count) => {
+      let left = count
+      protocol.unhandle('file')
+      protocol.handle('file', (request) => (request.url.endsWith('index.html') && left-- > 0 ? Response.error() : net.fetch(request, { bypassCustomProtocolHandlers: true })))
+      BrowserWindow.getAllWindows()[0]!.webContents.reload()
+    }, times)
+  await loadsFail(3)
+  await expect.poll(() => text(app), { timeout: 15_000 }).toContain('Written before')
+  expect(await asked(app)).toEqual([])
+  // A fourth time within the minute he is asked; left alone, it is tried once more when he shows the notes.
+  await loadsFail(1)
+  await expect.poll(() => asked(app), { timeout: 15_000 }).toEqual([{ message: 'The notes window keeps failing.', detail: '', buttons: ['Restart Trading Notes', 'Not now'], gone: false }])
+  await app.evaluate(() => globalThis.__answer(1))
+  await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0]!
+    win.hide()
+    win.show()
+  })
+  await expect.poll(() => text(app), { timeout: 15_000 }).toContain('Written before')
+})
+
 test('a page that does not answer for ten seconds: he is asked, and nothing is loaded again by itself', async () => {
   expectWindowError(/page crashed/)
   const { app, page } = await start()

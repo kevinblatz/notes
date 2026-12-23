@@ -1,8 +1,9 @@
 /**
  * The page runs in a process of its own, which can die (a graphics driver, memory) or stop
- * answering. One that died is loaded again where it was, without taking the keyboard. One that
- * keeps dying, or has not answered for ten seconds, is his to decide about: it may be storing what
- * he wrote, so it is never loaded again by itself while it may still answer.
+ * answering. One that died, or could not be loaded at all, is loaded again where it was, without
+ * taking the keyboard. One that keeps dying, or has not answered for ten seconds, is his to decide
+ * about: it may be storing what he wrote, so it is never loaded again by itself while it may still
+ * answer.
  */
 import { dialog, type BrowserWindow } from 'electron'
 
@@ -35,8 +36,10 @@ export function keepPageAlive(win: BrowserWindow, { ending, restart }: PageAlive
       })
   }
 
+  /** Without its page the window is an empty dark sheet, with nothing on it to close it by. */
+  let empty = false
   const revive = (): void => {
-    if (!ending() && !win.isDestroyed() && win.webContents.isCrashed()) win.webContents.reload()
+    if (!ending() && !win.isDestroyed() && empty) win.webContents.reload()
   }
   const answers = (): void => {
     clearTimeout(stuck)
@@ -57,14 +60,19 @@ export function keepPageAlive(win: BrowserWindow, { ending, restart }: PageAlive
 
   win.on('unresponsive', () => watch(STUCK_MS))
   win.on('responsive', answers)
-  win.webContents.on('render-process-gone', (_event, details) => {
+  const gone = (): void => {
     answers()
-    if (ending() || details.reason === 'clean-exit') return
+    if (ending()) return
+    empty = true
     const now = Date.now()
     deaths = [...deaths.filter((at) => now - at < 60_000), now]
     if (deaths.length <= TRIES_A_MINUTE) setTimeout(revive, 100)
     else setTimeout(() => ask({ message: 'The notes window keeps failing.', buttons: ['Restart Trading Notes', 'Not now'], cancelId: 1 }, (choice) => choice === 0 && restart()), 100)
-  })
+  }
+  win.webContents.on('render-process-gone', (_event, details) => details.reason !== 'clean-exit' && gone())
+  // -3 is a load given up for the next one.
+  win.webContents.on('did-fail-load', (_event, code, _text, _address, isPage) => isPage && code !== -3 && gone())
+  win.webContents.on('did-navigate', () => (empty = false))
   // Left alone after that, it is tried again each time he shows the notes.
   win.on('show', revive)
   win.once('closed', () => clearTimeout(stuck))
