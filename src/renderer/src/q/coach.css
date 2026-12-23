@@ -480,6 +480,9 @@
   background: #ecf4fa;
   width: fit-content;
 }
+.q-more {
+  margin-top: 8px;
+}
 .q-next {
   flex-wrap: wrap;
   margin-top: 12px;
