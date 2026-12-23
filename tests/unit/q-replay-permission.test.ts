@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { SCREEN_NOT_ALLOWED } from '@shared/platform'
 import { REPLAY_CHANNEL, REPLAY_STOP, REPLAY_MINUTE } from '@shared/qReplay'
 import { installQReplay } from '../../src/main/qReplay'
 import { installQShell } from '../../src/main/qShell'
@@ -14,7 +15,9 @@ const harness = vi.hoisted(() => ({
   display: vi.fn(),
   getSources: vi.fn(),
   identity: vi.fn(),
-  power: vi.fn()
+  power: vi.fn(),
+  /** What a Mac says about Screen Recording. */
+  screen: vi.fn(() => 'granted')
 }))
 vi.mock('electron', () => ({
   app: { getPath: () => harness.home },
@@ -23,6 +26,7 @@ vi.mock('electron', () => ({
   shell: {},
   powerMonitor: { on: harness.power },
   desktopCapturer: { getSources: harness.getSources },
+  systemPreferences: { getMediaAccessStatus: harness.screen },
   session: {
     defaultSession: {
       setPermissionRequestHandler: harness.request,
@@ -82,6 +86,7 @@ beforeEach(async () => {
   vi.stubEnv('TRADING_NOTES_TEST', '0')
   harness.home = await mkdtemp(join(tmpdir(), 'q-replay-guard-'))
   harness.getSources.mockResolvedValue([monitor, nonChart, chart])
+  harness.screen.mockReturnValue('granted')
   harness.identity.mockImplementation((id: string) => id + '|pid')
 })
 afterEach(async () => {
@@ -112,6 +117,13 @@ describe('Q single-window capture grant', () => {
     expect((await ipc('sources')).value).toEqual([])
     expect(harness.getSources).not.toHaveBeenCalled()
   })
+  it.runIf(process.platform === 'darwin')('says where a Mac allows it, and shows no window until it does', async () => {
+    const { ipc } = launch()
+    harness.screen.mockReturnValueOnce('denied')
+    expect(await ipc('sources')).toMatchObject({ ok: false, message: SCREEN_NOT_ALLOWED })
+    expect((await ipc('sources')).value).toHaveLength(1)
+  })
+
   it('refuses audio, subframes, navigation and a reused handle, and permits a single matching grant', async () => {
     const { ipc, permission, display, reserve, wc, replay, indicator } = launch()
     await reserve()
