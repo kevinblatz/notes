@@ -8,7 +8,7 @@ import { closeHistory } from '@tiptap/pm/history'
 import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { ArrowLeft, Pencil, Plus, Tag, X } from 'lucide-react'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { emptyDoc, extractCaptions, extractPlainText, IMAGE_NODE, SUGGESTED_TAGS, sanitizeTags } from '@shared/content'
 import { drawingScaleAttr } from '@shared/drawing'
 import { qDefault, qMarkOf, type QMark } from '@shared/qSwitch'
@@ -21,7 +21,6 @@ import { ACCEPT_ATTRIBUTE, hasFiles, imageFilesFrom, picturesToPaste } from '../
 import { useLeaving } from '../../lib/leaving'
 import { sanitizePastedHtml } from '../../lib/pasteSanitizer'
 import { getSpeller, loadSpelling, useSpeller } from '../../lib/spelling'
-import { SeenBefore } from '../../q/notes/SeenBefore'
 import { leaveNote, noteSaved, noteSaveState, openLink, saveNoteQ, setActiveEditor, setActiveSaver, toast, type EditorHandle } from '../../state/actions'
 import { cleanMessage, NoteSaver, type SaveState } from '../../state/saver'
 import { appNow, getState, useStore, type CaretHint, type View } from '../../state/store'
@@ -40,6 +39,15 @@ import { useKeyboardHome } from './keyboardHome'
 import { pasteImageFiles } from './pasteImages'
 import { followTitleThroughUndo, isOrganizeShortcut, organizeOpenNote, type TitleAccess } from './organizeAction'
 import { spellingExtension, spellKey, wordAtPosition } from './spelling'
+
+/**
+ * "q has seen this before" has the whole reader of his market words behind it, so it is no part of the
+ * start: it says nothing until a moment after a note was last saved, and is loaded when the window is idle.
+ */
+const SeenBefore = lazy(async () => {
+  await new Promise((resolve) => requestIdleCallback(resolve, { timeout: 2000 }))
+  return { default: (await import('../../q/notes/SeenBefore')).SeenBefore }
+})
 
 type NoteView = Extract<View, { mode: 'note' }>
 
@@ -733,7 +741,9 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
           {/* Under the text and the tags, so a stamp that changes while he types moves nothing he is reading. */}
           <OpenNoteStamps noteId={view.noteId} />
           {/* Under the stamps: when q may read this note and has seen its latest read before. */}
-          <SeenBefore noteId={view.noteId} />
+          <Suspense fallback={null}>
+            <SeenBefore noteId={view.noteId} />
+          </Suspense>
         </div>
       </div>
 
