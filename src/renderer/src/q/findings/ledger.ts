@@ -95,7 +95,7 @@ const rowOf = (ledger: Ledger, finding: Finding): Kept | undefined => ledger.row
 
 /**
  * The one pattern the line under a week may tell on `day`: what it told that day, so the page never
- * changes; else the first of the list he was not told yet at this level.
+ * changes; else one he was told that no longer holds; else the first of the list that is new to him.
  */
 export function toTell(findings: Findings, ledger: Ledger, day: DayKey): Finding | null {
   const at = (finding: Finding): DayKey | undefined => {
@@ -103,7 +103,8 @@ export function toTell(findings: Findings, ledger: Ledger, day: DayKey): Finding
     const { lastTold = {} } = rowOf(ledger, finding) ?? {}
     return lastTold[finding.level] ?? (finding.level === 'early' ? lastTold.holds : undefined)
   }
-  return findings.list.find((finding) => at(finding) === day) ?? findings.list.find((finding) => at(finding) === undefined) ?? null
+  const fresh = findings.list.filter((finding) => at(finding) === undefined)
+  return findings.list.find((finding) => at(finding) === day) ?? fresh.find((finding) => finding.level === 'faded') ?? fresh[0] ?? null
 }
 
 export function told(ledger: Ledger, finding: Finding, day: DayKey): Ledger {

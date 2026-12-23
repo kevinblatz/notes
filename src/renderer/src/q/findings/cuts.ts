@@ -83,8 +83,9 @@ export function ownCuts(limits: Limits): Cut[] {
     cuts.push({ ...cut, version: 1, own: true, pair: true, since: limits.since?.[which] ?? null })
   }
   if (max) own('max', { id: `past:${max}`, kind: 'order', a: `past your ${max}`, b: `your first ${max}`, side: (row) => (row.nth === null ? null : row.nth > max) })
-  if (cutoff) own('cutoff', { id: `after:${cutoff}`, kind: 'clock', a: `after ${clockName(cutoff)}`, b: `before ${clockName(cutoff)}`, side: (row) => (row.minute === null || row.minute >= EVENING ? null : row.minute >= cutoff) })
-  if (start) own('start', { id: `before:${start}`, kind: 'clock', a: `before ${clockName(start)}`, b: `from ${clockName(start)} on`, side: (row) => (row.minute === null ? null : row.minute < start || row.minute >= EVENING) })
+  // Hours that run through the evening have no cutoff a trading day could be cut by.
+  if (cutoff && cutoff < EVENING && cutoff > (start ?? 0)) own('cutoff', { id: `after:${cutoff}`, kind: 'clock', a: `after ${clockName(cutoff)}`, b: `before ${clockName(cutoff)}`, side: (row) => (row.minute === null || row.minute >= EVENING ? null : row.minute >= cutoff) })
+  if (start && start < EVENING) own('start', { id: `before:${start}`, kind: 'clock', a: `before ${clockName(start)}`, b: `from ${clockName(start)} on`, side: (row) => (row.minute === null ? null : row.minute < start || row.minute >= EVENING) })
   if (losses) own('losses', { id: `losses:${losses}`, kind: 'order', a: losses === 1 ? 'after a loss' : `after ${losses} losses in a row`, b: 'your other later trades', side: (row) => (row.nth === null || row.nth <= losses || row.lost === null ? null : row.lost >= losses) })
   const afterLoss = (row: Row): Row | null => (row.prev?.outcome === 'loss' ? row.prev : null)
   cuts.push(

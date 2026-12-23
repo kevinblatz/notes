@@ -14,70 +14,49 @@ import { emptyLedger, heldFrom, noted, readLedger, toTell, told, writeLedger, ty
 import { bestWas, callsAt, faded, findingsOf, leader, one, onlySoFar, soFar, verdict, worstWas, type Finding, type Findings, type Level } from '../../src/renderer/src/q/findings/level'
 import { factsIn, tableOf, type DayOf, type Row, type Table } from '../../src/renderer/src/q/findings/table'
 import { indexJournal } from '../../src/renderer/src/q/insights/model'
-import { journalOf, madeTrades, weekdays, type MadeTrade } from './findings-made'
+import { entriesOf, journalOf, madeTrades, on, took, weekdays, type MadeTrade } from './findings-made'
 import { entry } from './trades/fixtures'
-import { leg } from './trades/harness'
 
 const NOW = Date.UTC(2026, 10, 28, 1, 0)
 const TODAY = '2026-11-27'
 const config = defaultJournalConfig(CT, NOW)
 const showing = (book: Book): JournalConfig => (book === 'funded' ? { ...config, ui: { ...config.ui, book } } : config)
 
-/** What one account made on it. */
-const on = (account: string, cents: number, patch: Partial<Leg> = {}): Leg => leg(`leg-${account}`, account, { netCents: cents, netFrom: 'file', feesCents: 0, ...patch })
-
-/** A trade a file brought: `minute` on the Chicago clock, held `held` minutes. */
-function took(id: string, minute: number, legs: Leg[], { held = 4, contract = 'MESZ6', late = 0, ...patch }: Partial<EntryData> & { held?: number; contract?: string; late?: number } = {}): Entry {
-  const day = patch.day ?? TODAY
-  const tIn = momentOf(day, minute, CT) + late * 1000
-  const direction = patch.direction ?? 'long'
-  return entry(id, {
-    day,
-    instrument: 'MES',
-    direction,
-    contracts: 1,
-    entryMin: minute,
-    exitMin: minute + held,
-    legs,
-    imported: { source: 'tradesyncer', at: NOW, contract, trades: legs.map((part) => ({ account: `P-${part.accountId}`, key: `${part.accountId}|${id}` })), tIn, tOut: tIn + held * 60_000 },
-    ...patch
-  })
-}
 const tableFor = (entries: Entry[], book: Book = 'eval', days?: (day: string) => DayOf): Table => tableOf(indexJournal(entries, showing(book), TODAY, NOW, CT), factsIn(entries, showing(book)), days)
 const rowOf = (table: Table, id: string): Row => table.rows.find((row) => row.id === id)!
 
 describe('the table: one row an idea', () => {
   it('a trade copied to three accounts is one row, with one contract’s result and no bigger size', () => {
-    const alone = rowOf(tableFor([took('a', 520, [on('x', 2500)])]), 'a')
-    const copied = rowOf(tableFor([took('a', 520, [on('x', 2500), on('y', 2500), on('z', 2500)])]), 'a')
+    const alone = rowOf(tableFor([took('a', TODAY, 520, [on('x', 2500)])]), 'a')
+    const copied = rowOf(tableFor([took('a', TODAY, 520, [on('x', 2500), on('y', 2500), on('z', 2500)])]), 'a')
     expect(alone).toMatchObject({ unit: 2500, sizeEach: 1, market: 'sp', side: 'long', outcome: 'win' })
     expect(copied).toMatchObject({ unit: 2500, sizeEach: 1 })
     // Ten micros are one mini: the same points give the same result for one micro, and the same market.
-    expect(rowOf(tableFor([took('a', 520, [on('x', 25000)], { instrument: 'ES', contract: 'ESZ6' })]), 'a')).toMatchObject({ unit: 2500, sizeEach: 10, market: 'sp' })
+    expect(rowOf(tableFor([took('a', TODAY, 520, [on('x', 25000)], { instrument: 'ES', contract: 'ESZ6' })]), 'a')).toMatchObject({ unit: 2500, sizeEach: 10, market: 'sp' })
     // Two contracts, and the file's fees: still what one contract moved.
-    expect(rowOf(tableFor([took('a', 520, [on('x', 4800, { feesCents: 200, contracts: 2 })], { contracts: 2 })]), 'a')).toMatchObject({ unit: 2500, sizeEach: 2 })
+    expect(rowOf(tableFor([took('a', TODAY, 520, [on('x', 4800, { feesCents: 200, contracts: 2 })], { contracts: 2 })]), 'a')).toMatchObject({ unit: 2500, sizeEach: 2 })
   })
 
   it('the same trade in both calendars is one row, and the same one whichever is showing', () => {
-    const entries = [took('e', 520, [on('x', 2500), on('y', 2300)]), took('f', 520, [on('pa', 2100)], { book: 'funded', late: 2 }), took('g', 560, [on('x', -900)])]
+    const entries = [took('e', TODAY, 520, [on('x', 2500), on('y', 2300)]), took('f', TODAY, 520, [on('pa', 2100)], { book: 'funded', late: 2 }), took('g', TODAY, 560, [on('x', -900)])]
     const [inEval, inFunded] = [tableFor(entries), tableFor(entries, 'funded')]
     expect(inEval.rows.map((row) => row.id)).toEqual(['e', 'g'])
     expect(inFunded.rows.map((row) => row.id)).toEqual(['f', 'g'])
     for (const table of [inEval, inFunded]) expect(table.rows.map((row) => [row.unit, row.sizeEach, row.books, row.nth])).toEqual([[2300, 1, 'both', 1], [-900, 1, 'eval', 2]])
     // Two contracts on one calendar's account and one on the other's: no one size.
-    const uneven = [took('e', 520, [on('x', 5000)], { contracts: 2 }), took('f', 520, [on('pa', 2500)], { book: 'funded', late: 2 })]
+    const uneven = [took('e', TODAY, 520, [on('x', 5000)], { contracts: 2 }), took('f', TODAY, 520, [on('pa', 2500)], { book: 'funded', late: 2 })]
     expect(rowOf(tableFor(uneven), 'e')).toMatchObject({ unit: 2500, sizeEach: null })
   })
 
   it('a setup he passed on, a trade only said and a run are in no row, and make their day open', () => {
-    const base = [took('a', 520, [on('x', 2500)]), took('b', 560, [on('x', -900)])]
+    const base = [took('a', TODAY, 520, [on('x', 2500)]), took('b', TODAY, 560, [on('x', -900)])]
     const closed = tableFor(base)
     expect(closed.rows.map((row) => [row.id, row.nth])).toEqual([['a', 1], ['b', 2]])
     // One he passed on leaves the day as it was.
     const passed = entry('p', { day: TODAY, entryMin: 540, instrument: 'MES', direction: 'short', missed: true })
     expect(tableFor([...base, passed]).rows.map((row) => [row.id, row.nth])).toEqual([['a', 1], ['b', 2]])
     const saidOnly = entry('s', { day: TODAY, entryMin: 540, instrument: 'MES', direction: 'short', outcome: 'win' })
-    const run = entry('r', { ...took('r', 540, [on('x', 100)]).data, kind: 'run', windowStartMin: 540 })
+    const run = entry('r', { ...took('r', TODAY, 540, [on('x', 100)]).data, kind: 'run', windowStartMin: 540 })
     for (const other of [saidOnly, run]) {
       const open = tableFor([...base, other])
       expect(open.rows.map((row) => row.id), other.id).toEqual(['a', 'b'])
@@ -87,24 +66,24 @@ describe('the table: one row an idea', () => {
   })
 
   it('order: the first, the one before it and the wait; two at once, one inside the other or one with no time are not known', () => {
-    const table = tableFor([took('a', 520, [on('x', -900)]), took('b', 534, [on('x', -700)]), took('c', 560, [on('x', 2500)])])
+    const table = tableFor([took('a', TODAY, 520, [on('x', -900)]), took('b', TODAY, 534, [on('x', -700)]), took('c', TODAY, 560, [on('x', 2500)])])
     expect(table.rows.map((row) => [row.nth, row.prev?.id ?? null, row.gapMin, row.lost])).toEqual([[1, null, null, 0], [2, 'a', 10, 1], [3, 'b', 22, 2]])
     // Two at the same moment: neither has a place; the one after them is still the third, behind no one trade.
-    const tied = tableFor([took('a', 520, [on('x', -900)]), took('b', 520, [on('x', 700)], { direction: 'short' }), took('c', 560, [on('x', 2500)])])
+    const tied = tableFor([took('a', TODAY, 520, [on('x', -900)]), took('b', TODAY, 520, [on('x', 700)], { direction: 'short' }), took('c', TODAY, 560, [on('x', 2500)])])
     expect(tied.rows.map((row) => row.nth)).toEqual([null, null, 3])
     expect(rowOf(tied, 'c').prev).toBeNull()
     // One still open when the next went in: that one follows nothing.
-    const inside = tableFor([took('a', 520, [on('x', -900)], { held: 60 }), took('b', 534, [on('x', -700)])])
+    const inside = tableFor([took('a', TODAY, 520, [on('x', -900)], { held: 60 }), took('b', TODAY, 534, [on('x', -700)])])
     expect(rowOf(inside, 'b')).toMatchObject({ nth: 2, prev: null, gapMin: null, lost: null })
     // No time on one: no place for any of that day.
-    const untimed = tableFor([took('a', 520, [on('x', -900)]), { ...took('b', 534, [on('x', -700)]), data: { ...took('b', 534, [on('x', -700)]).data, imported: { ...took('b', 534, [on('x', -700)]).data.imported!, tIn: Number.NaN } } }])
+    const untimed = tableFor([took('a', TODAY, 520, [on('x', -900)]), { ...took('b', TODAY, 534, [on('x', -700)]), data: { ...took('b', TODAY, 534, [on('x', -700)]).data, imported: { ...took('b', TODAY, 534, [on('x', -700)]).data.imported!, tIn: Number.NaN } } }])
     for (const row of untimed.rows) expect(row.nth).toBeNull()
   })
 
   it('his setups and confluences, by their ids; one the app filled in is not his; mistakes and moods are not in the table', () => {
     const table = tableFor([
-      took('a', 520, [on('x', 2500)], { setup: 'judas', confluences: [{ id: 'sweep', tf: null }, { id: 'fvg', tf: '5m' }], mistakes: [{ id: 'chasing' }], states: [{ id: 'fomo', phase: null }] }),
-      took('b', 560, [on('x', 2500)], { setup: 'judas', confluences: [{ id: 'sweep', tf: null, origin: { from: 'default' } }], origins: { setup: { from: 'default' } } })
+      took('a', TODAY, 520, [on('x', 2500)], { setup: 'judas', confluences: [{ id: 'sweep', tf: null }, { id: 'fvg', tf: '5m' }], mistakes: [{ id: 'chasing' }], states: [{ id: 'fomo', phase: null }] }),
+      took('b', TODAY, 560, [on('x', 2500)], { setup: 'judas', confluences: [{ id: 'sweep', tf: null, origin: { from: 'default' } }], origins: { setup: { from: 'default' } } })
     ])
     expect(rowOf(table, 'a').tags).toEqual(['judas', 'sweep', 'fvg'])
     expect(rowOf(table, 'b').tags).toEqual([])
@@ -113,7 +92,7 @@ describe('the table: one row an idea', () => {
   })
 
   it('sleep and a plan come from the day’s page, and missing is missing', () => {
-    const entries = [took('a', 520, [on('x', 2500)]), took('b', 520, [on('x', 2500)], { day: '2026-11-25' })]
+    const entries = [took('a', TODAY, 520, [on('x', 2500)]), took('b', '2026-11-25', 520, [on('x', 2500)])]
     const table = tableFor(entries, 'eval', (day) => (day === TODAY ? { sleep: 5, plan: true } : {}))
     expect([rowOf(table, 'a').sleep, rowOf(table, 'a').plan]).toEqual([5, true])
     expect([rowOf(table, 'b').sleep, rowOf(table, 'b').plan]).toEqual([null, null])

@@ -1,12 +1,15 @@
 /**
  * Made-up journals for the tests of Q's luck gate (q/findings): trades drawn from a fixed seed, nobody's.
- * `madeTrades` draws them, with nothing to find in them unless a test plants something; `journalOf` gives
- * them to Q the way `indexJournal` would, without the days it takes to build a year of entries.
+ * `madeTrades` draws them, with nothing to find in them unless a test plants something. `journalOf` gives
+ * them to Q the way `indexJournal` would, thousands in no time; `entriesOf` as the entries a file brings.
  */
 import { CT } from '../../src/shared/bias/clock'
-import { addDays, weekdayOf } from '../../src/shared/trades/time'
+import { addDays, momentOf, weekdayOf } from '../../src/shared/trades/time'
+import type { Entry, EntryData, Leg } from '../../src/shared/trades/types'
 import type { Facts, Source } from '../../src/renderer/src/q/findings/table'
 import type { Journal, Observation } from '../../src/renderer/src/q/insights/model'
+import { entry } from './trades/fixtures'
+import { leg } from './trades/harness'
 
 /** The same numbers from the same seed, from 0 up to 1. */
 export function numbers(seed: number): () => number {
@@ -155,3 +158,34 @@ export function journalOf(trades: readonly MadeTrade[], { accounts = 1, open = [
     }
   }
 }
+
+/** What one account made on a trade, as its file says. */
+export const on = (account: string, cents: number, patch: Partial<Leg> = {}): Leg => leg(`leg-${account}`, account, { netCents: cents, netFrom: 'file', feesCents: 0, ...patch })
+
+/** A trade a file brought: in at `minute` on the Chicago clock, held `held` minutes. */
+export function took(id: string, day: string, minute: number, legs: Leg[], { held = 4, contract = 'MESZ6', late = 0, ...patch }: Partial<EntryData> & { held?: number; contract?: string; late?: number } = {}): Entry {
+  const tIn = momentOf(day, minute, CT) + late * 1000
+  return entry(id, {
+    day,
+    instrument: 'MES',
+    direction: 'long',
+    contracts: 1,
+    entryMin: minute,
+    exitMin: minute + held,
+    legs,
+    imported: { source: 'tradesyncer', at: tIn, contract, trades: legs.map((part) => ({ account: `P-${part.accountId}`, key: `${part.accountId}|${id}` })), tIn, tOut: tIn + held * 60_000 },
+    ...patch
+  })
+}
+
+/** The trades as a file brings them, on one Eval account, with what he wrote on them. */
+export const entriesOf = (trades: readonly MadeTrade[]): Entry[] =>
+  trades.map((trade, i) =>
+    took(`${trade.day}-${String(i).padStart(4, '0')}`, trade.day, trade.minute, [on('x', Math.round(trade.dollars * 100) * trade.size)], {
+      instrument: trade.market,
+      contract: `${trade.market}Z6`,
+      direction: trade.side,
+      contracts: trade.size,
+      confluences: trade.tags.map((id) => ({ id, tf: null }))
+    })
+  )

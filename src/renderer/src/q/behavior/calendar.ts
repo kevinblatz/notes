@@ -14,6 +14,7 @@
  *   feelingsOf(plan, config)   the states of mind he says he is in, in the plan before the open
  *   dayFacts(record, config)   one day's page: hours slept, the feelings in the plan before the
  *                              open (his own list of states), a payout
+ *   sleptOn(record)      the hours slept alone, for every day at once (the rest of a page takes longer to read)
  *
  * Only what he says outright counts: a wish, a plan, a question, "not", "no", "should", a usual
  * habit or another day ("yesterday") says nothing, and two different hours of sleep in one day
@@ -178,16 +179,25 @@ const known = new WeakMap<Entry, { config: JournalConfig; facts: DayFacts }>()
 /** The words a day's page is read by for his sleep and a payout: the plan before the open and About the day. */
 const wordsOf = (record: Entry): string => [record.data.dayNotes?.morning ?? '', record.data.rawText].filter((text) => text.trim()).join('\n')
 
+/** Hours slept by record: a record is a new object whenever it changes. */
+const slept = new WeakMap<Entry, { hours: number | undefined }>()
+/** Hours slept by one day's page. */
+export function sleptOn(record: Entry | undefined): number | undefined {
+  if (!record || record.deletedAt !== null || record.data.kind !== 'day') return undefined
+  let held = slept.get(record)
+  if (!held) slept.set(record, (held = { hours: sleepOf(wordsOf(record)) }))
+  return held.hours
+}
+
 /** One day's page: hours slept and a payout from its words, the feelings of the plan before the open. */
 export function dayFacts(record: Entry | undefined, config: JournalConfig): DayFacts {
   if (!record || record.deletedAt !== null || record.data.kind !== 'day') return NO_DAY
   const held = known.get(record)
   if (held && held.config === config) return held.facts
   const plan = record.data.dayNotes?.morning ?? ''
-  const words = wordsOf(record)
   const feelings = plan.trim() ? feelingsOf(plan, config) : []
-  const sleep = sleepOf(words)
-  const facts: DayFacts = { ...(sleep === undefined ? {} : { sleep }), feelings, payout: payoutOf(words) }
+  const sleep = sleptOn(record)
+  const facts: DayFacts = { ...(sleep === undefined ? {} : { sleep }), feelings, payout: payoutOf(wordsOf(record)) }
   known.set(record, { config, facts })
   return facts
 }
@@ -218,10 +228,10 @@ function bothPages(a: Entry, b: Entry): Entry {
   }
   const held = byFirst.get(second)
   if (held) return held
-  const slept = [first, second].filter((record) => sleepOf(wordsOf(record)) !== undefined)
+  const saying = [first, second].filter((record) => sleptOn(record) !== undefined)
   const page: Entry = {
     ...first,
-    updatedAt: Math.max(...(slept.length ? slept : [first, second]).map((record) => record.updatedAt)),
+    updatedAt: Math.max(...(saying.length ? saying : [first, second]).map((record) => record.updatedAt)),
     data: {
       ...first.data,
       rawText: joined(first.data.rawText, second.data.rawText),
