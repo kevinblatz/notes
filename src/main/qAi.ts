@@ -373,6 +373,8 @@ export function installQAi(windows: Pick<WindowManager, 'window' | 'isTrustedFra
   const on = (): boolean => !existsSync(file) || inUse(config).provider !== 'off'
   /** What a look found, and when; null until a question needs it, or he opens the settings. */
   let looked: { found: Found | null; at: number } | null = null
+  /** He opened its setup: each question looks from then on, until it is there. */
+  let settingUp = false
   let looking: Promise<unknown> | null = null
   const look = (): Promise<unknown> =>
     (looking ??= findLocal(config.model)
@@ -423,7 +425,7 @@ export function installQAi(windows: Pick<WindowManager, 'window' | 'isTrustedFra
   listen(Q_CHANNEL.status, () => status(config, engine()))
   listen(Q_CHANNEL.find, async () => {
     const wanted = on() && inUse(config).provider !== 'openai'
-    if (wanted && (!looked || (!looked.found && Date.now() - looked.at > lookAgainAfter(config.model)))) await look()
+    if (wanted && (!looked || (!looked.found && (settingUp || Date.now() - looked.at > lookAgainAfter(config.model))))) await look()
     return status(config, engine())
   })
   listen(Q_CHANNEL.configure, async (payload) => {
@@ -448,6 +450,7 @@ export function installQAi(windows: Pick<WindowManager, 'window' | 'isTrustedFra
   })
   listen(Q_CHANNEL.setUp, async () => {
     if (await shell.openPath(setupFile())) throw new QError('The setup did not open. It is “Q - Local AI Setup” in the Start menu.')
+    settingUp = true
   })
   listen(Q_CHANNEL.george, () => georgeAnswers())
   registerQSpeak(listen, async () => {

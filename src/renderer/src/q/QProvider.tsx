@@ -43,15 +43,19 @@ export default function QProvider({ onChange }: { onChange: (status: QStatus) =>
   const [saved, setSaved] = useState<QStatus>(empty)
   const [feedback, setFeedback] = useState('')
   const [error, setError] = useState(false)
+  const [opened, setOpened] = useState(false)
 
+  async function show() {
+    const next = await getStatus()
+    setSaved(next)
+    onChange(next)
+  }
   /** Does it, then shows what is so now. What it says to him, if anything. */
   async function run(work: () => Promise<string | void>) {
     setError(false)
     try {
       const said = await work()
-      const next = await getStatus()
-      setSaved(next)
-      onChange(next)
+      await show()
       setFeedback(said ?? '')
     } catch (err) {
       setError(true)
@@ -75,7 +79,12 @@ export default function QProvider({ onChange }: { onChange: (status: QStatus) =>
       return settings.forgetKey ? 'Saved key removed.' : ''
     })
   useEffect(() => {
-    if (window.qAi) void look()
+    if (!window.qAi) return
+    void look()
+    // Back from the setup's window, or any other: what is there by now.
+    const back = () => void window.qAi.local().then(setLocal).then(show).catch(() => undefined)
+    window.addEventListener('focus', back)
+    return () => window.removeEventListener('focus', back)
   }, [])
 
   return (
@@ -93,18 +102,25 @@ export default function QProvider({ onChange }: { onChange: (status: QStatus) =>
         <input type="checkbox" role="switch" aria-label="Local AI" checked={!!local?.on} disabled={!local} onChange={(e) => void look(e.target.checked)} />
       </label>
       {local?.on && !local.model && local.setup && (
-        <button
-          type="button"
-          className="qs-btn"
-          onClick={() =>
-            void run(async () => {
-              await window.qAi.setUp()
-              return 'Follow the window that opened. Q finds the AI when it is done.'
-            })
-          }
-        >
-          Set it up
-        </button>
+        <>
+          <button
+            type="button"
+            className="qs-btn"
+            onClick={() =>
+              void run(async () => {
+                await window.qAi.setUp()
+                setOpened(true)
+              })
+            }
+          >
+            Set it up
+          </button>
+          {opened && (
+            <p className="qs-feedback" role="status">
+              Follow the window that opened. Q finds the AI when it is done.
+            </p>
+          )}
+        </>
       )}
       {!saved.cloud && saved.storedKey && (
         <div className="qs-row" data-testid="q-leftover-key">

@@ -12,11 +12,14 @@ const mocks = vi.hoisted(() => ({
   root: '',
   encrypted: true,
   key: 'sk-' + 'test_credential_1234',
+  /** What Windows says when the setup is opened: '' when it opened. */
+  opening: '',
   handlers: new Map<string, Listener>()
 }))
 vi.mock('electron', () => ({
   ipcMain: { handle: (channel: string, listener: Listener) => mocks.handlers.set(channel, listener) },
   app: { getPath: () => mocks.root },
+  shell: { openPath: async () => mocks.opening },
   safeStorage: {
     isAsyncEncryptionAvailable: async () => mocks.encrypted,
     getSelectedStorageBackend: () => 'gnome_libsecret',
@@ -394,6 +397,22 @@ describe('the AI on this PC finds itself', () => {
     expect(await invoke('find')).toMatchObject({ value: { provider: 'ollama', model: 'sees:1' } })
     installed = null
     expect(await invoke('local')).toEqual({ ok: true, value: { on: true, model: '', sees: false, stopped: false, setup: false } })
+    clock.mockRestore()
+  })
+
+  it('once he has opened its setup, the first question after it is done finds it', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
+    expect(await invoke('local')).toMatchObject({ value: { on: true, model: '' } })
+    mocks.opening = 'Failed to open path'
+    expect(await invoke('setUp')).toMatchObject({ ok: false, message: expect.stringContaining('Start menu') })
+    mocks.opening = ''
+    installed = [{ name: 'sees:1', capabilities: SEES }]
+    expect(await invoke('find')).toMatchObject({ value: { provider: 'off' } })
+    installed = null
+    expect(await invoke('setUp')).toMatchObject({ ok: true })
+    for (let i = 0; i < 2; i++) expect(await invoke('find')).toMatchObject({ value: { provider: 'off' } })
+    installed = [{ name: 'sees:1', capabilities: SEES }]
+    expect(await invoke('find')).toMatchObject({ value: { provider: 'ollama', model: 'sees:1' } })
     clock.mockRestore()
   })
 

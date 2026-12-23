@@ -112,4 +112,16 @@ test('none on this PC: Q answers by itself at once, and Q settings opens the set
   await page.getByRole('button', { name: 'AI', exact: true }).click()
   await card(page).getByRole('button', { name: 'Set it up' }).click()
   await expect(card(page)).toContainText('Follow the window that opened. Q finds the AI when it is done.')
+  // Back from that window with the setup still running, then with it done.
+  const back = (): Promise<unknown> => page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await back()
+  await expect(card(page)).toContainText('Follow the window that opened.')
+  await ctx.app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('q:local')
+    ipcMain.handle('q:local', () => ({ ok: true, value: { on: true, model: 'made-up', sees: true, stopped: false, setup: true } }))
+  })
+  await back()
+  await expect(card(page)).toContainText('Local AI: ready (made-up)')
+  await expect(card(page)).not.toContainText('Follow the window')
+  await expect(card(page).getByRole('button')).toHaveCount(0)
 })
