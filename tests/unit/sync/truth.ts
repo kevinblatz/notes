@@ -14,7 +14,7 @@ import { orderKeys } from '@shared/trades/import'
 import type { Entry } from '@shared/trades/types'
 import type { NoteRecord } from '../../../src/main/store/db'
 import type { RichNode } from '@shared/types'
-import { type Computer, LESSONS, MEMORY } from './computer'
+import { canonical, type Computer, LESSONS, MEMORY } from './computer'
 
 export const wordsIn = (text: string): string[] => text.match(/\b[pw]\d+\b/g) ?? []
 
@@ -54,7 +54,7 @@ const entryWords = (entry: Entry): string[] =>
 /** What Q keeps under a key, as things with a name each. */
 function rowsOf(key: string, value: string | undefined): Map<string, string> {
   if (value === undefined) return new Map()
-  if (isDayKey(key)) return new Map(dayRows(value).map((row) => [row.id, JSON.stringify(row)]))
+  if (isDayKey(key)) return new Map(dayRows(value).map((row) => [row.id, canonical(row)]))
   if (key === MEMORY) return new Map((JSON.parse(value) as { facts: Array<{ id: string; text: string }> }).facts.map((fact) => [fact.id, fact.text]))
   if (key === LESSONS) return new Map(Object.entries((JSON.parse(value) as { notes: Record<string, string> }).notes))
   return new Map([['all', value]])
@@ -220,7 +220,10 @@ export class Truth {
         for (const word of after ? entryWords(after) : []) this.gone.delete(word)
       }
     }
-    for (const row of this.rows.values()) row.loose = true
+    for (const row of this.rows.values()) {
+      row.loose = true
+      for (const word of wordsIn(row.value ?? '')) this.mayGo.add(word)
+    }
     for (const pin of this.pins.values()) pin.by.add('the past')
     this.forgive(c)
   }
@@ -231,31 +234,37 @@ export class Truth {
     for (const entry of c.library.db.listAllEntries()) for (const word of entryWords(entry)) this.gone.delete(word)
   }
 
-  /** A computer that was made from an older backup of another joins, with what he wrote on it since. */
-  stranger(c: Computer): void {
+  /**
+   * A computer that was made from an older backup of another joins, with what he wrote on it since.
+   * What the two say differently of one thing has no known beginning: what only one has may have
+   * been taken out on the other or never been there, so it stays.
+   */
+  stranger(c: Computer, others: readonly Computer[]): void {
     this.strange = true
     this.forgive(c)
-    for (const note of c.library.db.listAll()) {
-      const key = `note/${note.id}`
-      const print = c.printNote(note)
-      if (this.latest.get(key) === print) continue
+    const differs = (key: string): void => {
       this.mixed.add(key)
       ;(this.deeds.get(key) ?? this.deeds.set(key, new Set()).get(key)!).add('restore')
-      const titles = this.titles.get(key) ?? this.titles.set(key, new Set()).get(key)!
-      const other = this.latest.get(key)
-      for (const title of [note.title, other ? (JSON.parse(other) as { title: string | null }).title : null]) if (title) titles.add(title)
-      for (const { name, text } of blocksOf(c, note)) {
-        const known = this.blocks.get(name)
-        if (!known) this.blocks.set(name, { note: note.id, latest: text, loose: true, movedBy: new Set(), touchedBy: new Set() })
-        else if (known.latest === null || !known.latest.startsWith(text) || known.movedBy.size > 0) known.loose = true
-      }
-      for (const [name, known] of this.blocks) if (known.note === note.id && known.movedBy.size > 0) this.blocks.get(name)!.loose = true
     }
-    for (const entry of c.library.db.listAllEntries()) {
-      const key = `entry/${entryKey(entry)}`
-      if (this.latest.get(key) === c.printEntry(entry)) continue
-      this.mixed.add(key)
-      ;(this.deeds.get(key) ?? this.deeds.set(key, new Set()).get(key)!).add('restore')
+    for (const other of others) {
+      if (other === c) continue
+      for (const note of c.library.db.listAll()) {
+        const its = other.library.db.getNote(note.id)
+        const key = `note/${note.id}`
+        if (c.printNote(note) === other.printNote(its) && this.latest.get(key) === c.printNote(note)) continue
+        differs(key)
+        const titles = this.titles.get(key) ?? this.titles.set(key, new Set()).get(key)!
+        for (const title of [note.title, its?.title]) if (title) titles.add(title)
+        const [here, there] = [blocksOf(c, note), its ? blocksOf(other, its) : []]
+        for (const { name, text } of here) {
+          const twin = there.find((block) => block.name === name)
+          const known = this.blocks.get(name)
+          if (!known) this.blocks.set(name, { note: note.id, latest: text, loose: true, movedBy: new Set(), touchedBy: new Set() })
+          else if (twin && !twin.text.startsWith(text) && !text.startsWith(twin.text)) known.loose = true
+        }
+        for (const known of this.blocks.values()) if (known.note === note.id && (known.latest === null || known.movedBy.size > 0)) known.loose = true
+      }
+      for (const entry of c.library.db.listAllEntries()) if (c.printEntry(entry) !== other.printEntry(other.library.db.getEntry(entry.id)) || this.latest.get(`entry/${entryKey(entry)}`) !== c.printEntry(entry)) differs(`entry/${entryKey(entry)}`)
     }
     for (const row of this.rows.values()) if (row.value === null) row.loose = true
     for (const pin of this.pins.values()) pin.by.add('the past')
