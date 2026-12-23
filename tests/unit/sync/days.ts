@@ -485,6 +485,7 @@ export class World {
         c.fuss()
         await c.tick('quiet')
         this.cloud.step(FAIR, () => 0)
+        await new Promise((resolve) => setImmediate(resolve))
       }
       const now = shows()
       quiet = now === last && this.cloud.still ? quiet + 1 : 0

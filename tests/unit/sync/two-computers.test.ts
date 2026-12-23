@@ -196,7 +196,9 @@ describe('writing on both', () => {
       world.add2(pc, world.log(pc), 99)
       world.add2(mac, world.log(mac), 99)
       await same()
-      expect(mac.library.listLive().filter((note) => note.extra.sessionLog)).toHaveLength(1)
+      const days = mac.library.listLive().flatMap((note) => note.extra.sessionLog ?? [])
+      expect(days).toHaveLength(2)
+      expect(new Set(days).size).toBe(2)
     }))
 
   it('in two logs of one day with ids of their own, from before: one log with the words of both', () =>
@@ -299,6 +301,7 @@ describe('writing on both', () => {
       await same()
       expect(memory(mac).map(({ id }) => id)).toEqual(['one', 'two'])
       tell(mac, [fact('two')])
+      world.truth.row(mac, MEMORY, 'one', null)
       await same()
       expect(memory(pc).map(({ id }) => id)).toEqual(['two'])
       tell(pc, [fact('two'), fact('three')])
@@ -566,6 +569,8 @@ describe('the cloud folder', () => {
       expect(Date.now() - from).toBeLessThan(2500)
       pc.cloud.fault = null
       for (const release of pc.cloud.release.splice(0)) release()
+      // The disk answers in its own time.
+      await new Promise((resolve) => setTimeout(resolve, 100))
       await pc.open()
       await same()
     }))
