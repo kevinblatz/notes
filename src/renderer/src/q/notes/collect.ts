@@ -56,6 +56,21 @@ interface Shared {
   partReads?: Map<string, ReadonlyArray<{ at: number; words: string }>>
 }
 
+/**
+ * What a note holds. One that cannot be read (a bug, one odd line) takes no other with it: it counts
+ * as one line without a time, its bare words.
+ */
+function entriesFrom(note: Note): NoteEntry[] {
+  const log = note.extra[SESSION_LOG_FIELD]
+  try {
+    return entriesOf(note.content, typeof log === 'string' ? { sessionLogDate: log } : {})
+  } catch (error) {
+    void import('../../lib/problems').then(({ reportProblem }) => reportProblem('a note, read by its lines', error))
+    const text = note.plainText.trim()
+    return text ? [{ index: 0, kind: 'text', at: null, atSource: null, end: 0, text }] : []
+  }
+}
+
 /** When the latest timed entry of a note was written, or null. */
 function lastWritten(entries: readonly NoteEntry[]): number | null {
   let last: number | null = null
@@ -82,8 +97,7 @@ function sharedNotes(): Map<string, Shared> {
     const known = seen.get(note.id)
     let item = known && known.revision === note.revision ? known.shared : undefined
     if (item === undefined) {
-      const log = note.extra[SESSION_LOG_FIELD]
-      const entries = qNotes([note]).length > 0 ? entriesOf(note.content, typeof log === 'string' ? { sessionLogDate: log } : {}) : null
+      const entries = qNotes([note]).length > 0 ? entriesFrom(note) : null
       item = entries ? { note, entries, last: lastWritten(entries), reads: null } : null
     } else if (item) item.note = note
     nextSeen.set(note.id, { revision: note.revision, shared: item })

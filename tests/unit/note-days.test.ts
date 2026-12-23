@@ -14,6 +14,8 @@ import type { Moment } from '../../src/renderer/src/q/research/decisions'
 
 const store = vi.hoisted(() => ({ state: { notes: {} as Record<string, unknown> } }))
 vi.mock('../../src/renderer/src/state/store', () => ({ getState: () => store.state, useStore: () => undefined, appNow: () => Date.now() }))
+const reportProblem = vi.hoisted(() => vi.fn())
+vi.mock('../../src/renderer/src/lib/problems', () => ({ reportProblem }))
 
 const { dayItems, daysWritten, laterOf, partsOf } = await vi.importActual<typeof import('../../src/renderer/src/q/notes/dayNotes')>('../../src/renderer/src/q/notes/dayNotes')
 const { wroteWord } = await import('../../src/renderer/src/trades/calendar/month')
@@ -119,6 +121,22 @@ describe('what stands on a day’s page', () => {
     expect(said(items)).toEqual(['at the top', '08:31 — swept', 'and one more thing', 'displacement', '10:12 — done'])
     expect(items.map((item) => item.at === null)).toEqual([true, false, true, false, false])
     expect(new Set(items.map((item) => item.key)).size).toBe(5)
+  })
+
+  it('a note that cannot be read costs only itself: its bare words are one line without a time', async () => {
+    const odd = { type: 'doc', content: [null] } as unknown as RichDoc
+    keep('n1', docOf(p('displacement', ct(16, '08:50'))))
+    const log = keep('log', odd, { title: 'Session log · Wed 16 Dec', plainText: '09:31 — swept\nand in', extra: { sessionLog: '2026-12-16' } })
+    keep('n2', odd, { plainText: 'on no day that can be told' })
+    keep('n3', odd)
+    expect(said(dayItems('2026-12-16', []))).toEqual(['09:31 — swept\nand in', 'displacement'])
+    expect(all()).toEqual({ '2026-12-16': false })
+    // Written down once each, not at every look.
+    await vi.waitFor(() => expect(reportProblem).toHaveBeenCalledTimes(3))
+    expect(reportProblem).toHaveBeenCalledWith('a note, read by its lines', expect.any(TypeError))
+    // Switched off, its bare words go with it.
+    keep('log', odd, { ...log, extra: setQ(log, false, ct(16, '10:00')), revision: revision++ })
+    expect(said(dayItems('2026-12-16', []))).toEqual(['displacement'])
   })
 
   it('what he told Q stands in the same list, by its time', () => {

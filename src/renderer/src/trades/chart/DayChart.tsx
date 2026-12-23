@@ -29,6 +29,7 @@ import { otherBook } from '@shared/trades/book'
 import { importedRoot } from '@shared/trades/import/entry'
 import { zoneOffsetMinutes } from '@shared/trades/time'
 import type { Book, DayKey, Entry, Shot } from '@shared/trades/types'
+import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { IconButton } from '../../components/ui'
 import { announce, openImagePreview } from '../../state/actions'
 import { addDayPictures, openEntry, updateDay } from '../actions'
@@ -95,7 +96,9 @@ export function DayChart({ day, book, trades, record }: DayChartProps) {
         <ChartPicture key={shot.id} day={day} shot={shot} onAdjust={() => setAdjusting(shot.id)} />
       ))}
       {drawn.map(({ market, marks: its }) => (
-        <FeedChart key={market.root} market={market} marks={its} named={drawn.length > 1} />
+        <ErrorBoundary key={market.root} where="the day drawn by itself" instead={null}>
+          <FeedChart market={market} marks={its} named={drawn.length > 1} />
+        </ErrorBoundary>
       ))}
       {others.length > 0 ? (
         <div className="dp-morning-shots">

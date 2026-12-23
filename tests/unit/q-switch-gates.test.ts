@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { setQ } from '@shared/qSwitch'
 import { entryFromNote } from '@shared/trades/noteToEntry'
 import type { Note } from '@shared/types'
-import { indexSessionLogs, sessionLogOf, sessionLogWords } from '../../src/renderer/src/trades/sessionLogs'
+import { indexSessionLogs, sessionLogOf } from '../../src/renderer/src/trades/sessionLogs'
 import { getState, setState } from '../../src/renderer/src/state/store'
 import { cleanupTempDirs, tempDir } from './helpers'
 
@@ -70,12 +70,6 @@ describe('the session log on the trade page (trades/sessionLogs.ts)', () => {
     setState((s) => ({ notes: { ...s.notes, [monday.id]: switched(monday, false) } }))
     expect(sessionLogOf('2026-11-16')).toBeNull()
     expect(logDays()).toEqual(['2026-11-13'])
-  })
-
-  it('its bare words, for when its page cannot be drawn, go with it', () => {
-    expect(sessionLogWords('2026-11-16')).toBe(monday.plainText)
-    setState((s) => ({ notes: { ...s.notes, [monday.id]: switched(monday, false) } }))
-    expect(sessionLogWords('2026-11-16')).toBe('')
   })
 
   it('switched on again, it is back at once (nothing was kept while it was off)', () => {

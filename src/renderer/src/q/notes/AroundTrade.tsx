@@ -21,6 +21,7 @@ import type { Entry } from '@shared/trades/types'
 import { notesAroundOf } from '@shared/trades/notesAround'
 import { ctStamp } from '@shared/timeWindow'
 import { attachmentUrl } from '@shared/types'
+import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { openImagePreview } from '../../state/actions'
 import { useConfig } from '../../trades/select'
 import type { Moment } from '../research/decisions'
@@ -87,6 +88,13 @@ function Told({ moment, span }: { moment: Moment; span: TradeSpan | null }) {
   )
 }
 
+/** A row that cannot be drawn: his words alone. */
+const Bare = ({ words }: { words: string | undefined }) => (
+  <li className="notes-around-row">
+    <p className="notes-around-words">{words}</p>
+  </li>
+)
+
 export function NotesAroundTrade({ entry }: { entry: Entry }) {
   useShared()
   const config = useConfig()
@@ -108,7 +116,17 @@ export function NotesAroundTrade({ entry }: { entry: Entry }) {
       </h2>
       {span ? <p className="notes-around-span">{stretch(beforeMin, afterMin, span)} · Chicago time</p> : null}
       <ol className="notes-around-list">
-        {shown.map((one) => ('item' in one ? <Row key={rowKey(one.item)} item={one.item} span={span!} /> : <Told key={one.moment.id} moment={one.moment} span={span} />))}
+        {shown.map((one) =>
+          'item' in one ? (
+            <ErrorBoundary key={rowKey(one.item)} where="a line around a trade" instead={<Bare words={one.item.entry.text ?? one.item.entry.caption} />}>
+              <Row item={one.item} span={span!} />
+            </ErrorBoundary>
+          ) : (
+            <ErrorBoundary key={one.moment.id} where="a line around a trade" instead={<Bare words={one.moment.text} />}>
+              <Told moment={one.moment} span={span} />
+            </ErrorBoundary>
+          )
+        )}
       </ol>
       {more > 0 ? (
         <p className="notes-around-more" data-testid="notes-around-more">

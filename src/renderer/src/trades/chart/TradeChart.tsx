@@ -22,6 +22,7 @@ import { beforeStretch, minuteOf, pictureOf, tradeStretch } from '@shared/candle
 import type { TradeMark } from '@shared/trades/chart'
 import { zoneOffsetMinutes } from '@shared/trades/time'
 import type { Entry, Shot } from '@shared/trades/types'
+import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { entrySeen, useEntry, useQueryContext, useTradeNumber, useUnit } from '../select'
 import { useTrades, type TradesState } from '../store'
 import type { CandleShot } from './Candles'
@@ -133,7 +134,16 @@ interface Found {
   size: { width: number; height: number } | null
 }
 
-export function EntryChart({ entryId, view, onOpen, aspect = DEFAULT_ASPECT, bare = false, className, testId }: EntryChartProps) {
+/** One that cannot be drawn is none: whatever it stands on is as it is. */
+export function EntryChart(props: EntryChartProps) {
+  return (
+    <ErrorBoundary key={props.entryId} where="a trade’s chart" instead={null}>
+      <DrawnEntry {...props} />
+    </ErrorBoundary>
+  )
+}
+
+function DrawnEntry({ entryId, view, onOpen, aspect = DEFAULT_ASPECT, bare = false, className, testId }: EntryChartProps) {
   const entry = useEntry(entryId)
   const record = useDayChartRecord(entryId)
   const zone = useTrades((state) => state.config.profile.timeZone)

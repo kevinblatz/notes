@@ -6,7 +6,8 @@
  *
  *   YourNotes    the list at the foot of the page, its first rows and "Show all". What already stands
  *                on the pages of the trades his file brought is folded into "6 lines on your trades"
- *   NoteRows     the rows, also in the place of a plan he did not type (Plan.tsx)
+ *   NoteRows     the rows, also in the place of a plan he did not type (Plan.tsx). One that cannot be
+ *                drawn is its bare words, and the others are as they are
  *   useDayNotes  the day's rows in those three parts
  */
 import { useEffect, useMemo, useState } from 'react'
@@ -16,6 +17,7 @@ import type { NoteEntry } from '@shared/noteEntries'
 import { LOG_LINE } from '@shared/sessionLog'
 import { journalClock } from '@shared/trades/time'
 import type { DayKey, Entry } from '@shared/trades/types'
+import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { rowKey, toldApart, toldAround } from '../../q/notes/around'
 import { noteName, notesAroundTrade, useShared } from '../../q/notes/collect'
 import { dayItems, laterOf, partsOf, type DayItem, type DayParts } from '../../q/notes/dayNotes'
@@ -76,6 +78,29 @@ function Written({ noteId, entries }: { noteId: string; entries: readonly NoteEn
   )
 }
 
+/** What stands beside its time. */
+function Row({ item }: { item: DayItem }) {
+  const later = laterOf(item)
+  return (
+    <>
+      {item.moment ? <SaidToQ moment={item.moment} /> : <Written noteId={item.noteId} entries={item.entries} />}
+      {later ? <span className="dn-later">{later}</span> : null}
+    </>
+  )
+}
+
+/** The same when it cannot be drawn: his words alone, and the way to them. */
+function Bare({ item }: { item: DayItem }) {
+  if (item.moment) return <span>{item.moment.text}</span>
+  const { noteId, entries } = item
+  const first = entries[0]!
+  return (
+    <button type="button" className="dn-words" data-testid="day-note-words" onClick={() => void openNoteAt(noteId, first)}>
+      {first.text || first.caption || 'Open the note'}
+    </button>
+  )
+}
+
 export function NoteRows({ items, all: showing = false }: { items: readonly DayItem[]; all?: boolean }) {
   const zone = useConfig().profile.timeZone
   const [asked, ask] = useState(false)
@@ -87,7 +112,6 @@ export function NoteRows({ items, all: showing = false }: { items: readonly DayI
         {shown.map((item) => {
           const time = item.at === null ? '' : clock(journalClock(item.at, zone).minutes)
           const again = time === said
-          const later = laterOf(item)
           if (time) said = time
           return (
             <li key={item.key} className="dn-row" data-testid="day-note">
@@ -97,8 +121,9 @@ export function NoteRows({ items, all: showing = false }: { items: readonly DayI
                 </time>
               ) : null}
               <div className="dn-what">
-                {item.moment ? <SaidToQ moment={item.moment} /> : <Written noteId={item.noteId} entries={item.entries} />}
-                {later ? <span className="dn-later">{later}</span> : null}
+                <ErrorBoundary where="a line of his day" instead={<Bare item={item} />}>
+                  <Row item={item} />
+                </ErrorBoundary>
               </div>
             </li>
           )

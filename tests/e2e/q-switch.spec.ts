@@ -316,12 +316,14 @@ test('a session log that cannot be drawn: the day page has its words, and everyt
     } as typeof real
   }, LOG_WORDS)
   await page.locator(`[data-testid="calendar-day"][data-day="${MONDAY}"]`).click()
-  const log = page.getByTestId('day-session-log')
-  await expect(log.locator('.note-words')).toHaveText(LOG_WORDS)
-  await expect(log.getByTestId('day-open-note')).toBeVisible()
+  const words = hisNotes(page).getByTestId('day-note-words')
+  await expect(words).toHaveText(LOG_WORDS)
   await expect(page.getByTestId('day-page').getByTestId('day-card-open')).toHaveCount(1)
   await expect(page.locator('[data-testid=view-broken]:visible')).toHaveCount(0)
-  expect(readFileSync(join(dataDir, 'library', 'errors.log'), 'utf8')).toMatch(/a session log: Error: made up, one odd log/)
+  expect(readFileSync(join(dataDir, 'library', 'errors.log'), 'utf8')).toMatch(/a line of his day: Error: made up, one odd log/)
+  // They still open the note.
+  await words.click()
+  await expect(page.locator('.focus-title')).toHaveValue(LOG)
 })
 
 // ---------------------------------------------------------------- a new note

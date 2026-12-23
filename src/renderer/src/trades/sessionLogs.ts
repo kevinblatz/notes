@@ -6,7 +6,6 @@
  *
  *   useSessionLog(day)       that day's log note, or null
  *   sessionLogOf(day)        the same without a hook
- *   sessionLogWords(day)     its bare words, for the moment its page cannot be drawn
  *
  * This is how the journal reads a note on its own, matched by date, with nothing asked: so only
  * a log q may read counts (the q switch, shared/qSwitch.ts). A log switched off is not linked from
@@ -56,5 +55,3 @@ export function sessionLogOf(day: DayKey): Note | null {
   indexSessionLogs(getState().notes)
   return lastById.get(day) ?? null
 }
-
-export const sessionLogWords = (day: DayKey): string => sessionLogOf(day)?.plainText ?? ''
