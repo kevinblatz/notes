@@ -367,7 +367,6 @@ export function placeTold({ words, day, book }: ToTrades): Promise<CaptureReply>
  */
 export function correctTrade(entryId: string, words: string, { kind, role, now: value }: Right): Promise<CaptureReply> {
   return enqueue(async () => {
-    latest = undefined
     if (!(await ensureJournalLoaded())) return unavailable
     const state = getTrades()
     const entry = state.entries[entryId]
@@ -382,6 +381,8 @@ export function correctTrade(entryId: string, words: string, { kind, role, now: 
     const minute = (at: number): number => (prior.entryMin !== null && prior.entryMin >= 720 && at < 720 ? at + 720 : at < 6 * 60 ? at + 720 : at)
     const set = (data: EntryData): EntryData => setByHand({ ...structuredClone(data), rawText: `${data.rawText}\n${words}` }, field, (kind === 'time' ? minute(value as number) : value) as never, state.config)
     if (prior.rawText.length + words.length + 1 > MAX_PARAGRAPH) return { message: 'There’s too much for one trade. Try a shorter note.' }
+    // Only now: a correction that changed nothing leaves "undo that" what it was.
+    latest = undefined
     const write = updateEntry(entryId, set, { undoLabel: 'Correct a trade with Q' })
     const stack = getTrades().undo
     const step = stack.at(-1)

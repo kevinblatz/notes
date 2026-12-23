@@ -55,6 +55,8 @@ const RULE = /\b(?:if (?:we|it|price|this|that|they|there|pdh|pdl|es|mes|nq|mnq)
 const NAMED = new RegExp(`^(?:the|that|this|those|these|my|any|every|all|both)\\b[^.!,;]{0,40}\\bi (?:passed on|skipped|missed|sat out|let go|took|didn'?t (?:take|click))(?: (?:at|on|from|this|last|today|yesterday|morning|week|\\d\\S*|\\w+day))*[.! ]*$`)
 /** What is said of a trade, beside its name. */
 const SAID = /\b(?:was|were|wasn'?t|is|felt|should|shouldn'?t|did|didn'?t|got|ran|paid|worked|hit|held|moved|sucked|chased|rushed|because|bc|cuz|cause|too)\b/
+/** Where he got in and where he got out. */
+const IN_AND_OUT = /\b(\d{4,5}(?:\.\d+)?)\b[^\d]*\b(?:out|sold|covered|closed|exited)\b[^\d]*(\d{4,5}(?:\.\d+)?)\b/
 /** What he asks beside it, in sentences of their own: "short mes 6181 out 6174. how am i doing today?" */
 function parted(text: string): { told: string; asked: string } {
   const sentences = text.match(/[^?!\n]*?(?:[?!]+|\n|\.(?=\s)|$)\s*/g)?.filter((part) => part.trim()) ?? []
@@ -89,6 +91,16 @@ export function tellsTrade(text: string, given: readonly DayTrade[], context: Da
   if (told.length > 0) return { kind: 'new', pieces: told, asked }
   const on = pieces.flatMap(({ to, sure, why }) => (to.type === 'trade' ? [{ id: to.id, sure: sure && why.some((one) => one === 'time' || one === 'price' || one === 'ordinal') }] : []))
   if (new Set(on.map((piece) => piece.id)).size !== 1 || !on.some((piece) => piece.sure)) return null
+  // "Shorted 6870" at the price his long got out: a price alone never puts a short on a long of his.
+  const file = given.find((trade) => trade.id === on[0]!.id)
+  const his = file?.direction
+  const said = [/\bshort(?:ed)?\b/.test(words) && 'short', /\blong(?:ed)?\b/.test(words) && 'long'].filter(Boolean)
+  const byPrice = !pieces.some(({ why }) => why.includes('time') || why.includes('ordinal'))
+  if (byPrice && his && said.length === 1 && said[0] !== his) return null
+  // "Long 6870 out 6875" beside one that got in at 6875: neither end is that trade's.
+  const ends = IN_AND_OUT.exec(words)
+  const off = (typed: string, price: number | null): boolean => price !== null && Math.abs(Number(typed) * 100 - price) > price * 0.0003
+  if (byPrice && file && ends && off(ends[1]!, file.entry) && off(ends[2]!, file.exit)) return null
   return done || SAID.test(words) ? { kind: 'more', id: on[0]!.id, asked } : null
 }
 

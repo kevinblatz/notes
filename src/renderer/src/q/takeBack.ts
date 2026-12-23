@@ -4,6 +4,7 @@
  * instead ("actually it was mnq") is read in capture/right.ts.
  */
 import { MINUTE_MS } from '@shared/bias/clock'
+import { getTrades } from '../trades/store'
 import { canUndoCapture, undoCapture } from './capture/log'
 import { SOFT } from './capture/right'
 import { forget, patch, q, save, type Line } from './memory'
@@ -67,5 +68,9 @@ export async function takeBack(line: Line | null, now: number): Promise<string> 
     return 'Taken back. It’s off your notes.'
   }
   if (!canUndoCapture(line.entry)) return 'Something changed since I kept it. Open the trade in Trades to change it.'
-  return (await undoNote(line)) ? 'Taken back. It’s out of Trades.' : 'I couldn’t take that back. Open the trade in Trades to change it.'
+  const id = line.entry
+  if (!(await undoNote(line))) return 'I couldn’t take that back. Open the trade in Trades to change it.'
+  // His words went onto a trade that was there before: that trade stays, and only they are gone.
+  const there = getTrades().entries[id]
+  return there && there.deletedAt === null ? 'Taken back. The trade is as it was before.' : 'Taken back. It’s out of Trades.'
 }

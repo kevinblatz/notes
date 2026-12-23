@@ -150,6 +150,10 @@ describe('a trade typed into Q’s own box', () => {
     expect(Object.keys(getTrades().entries)).toEqual(['file'])
     expect(getTrades().entries.file!.data.rawText).toBe('the 942 short was a chase, got lucky')
     expect(getTrades().entries.file!.data).toMatchObject({ entryPrice: 618_825, exitPrice: 618_100, direction: 'short' })
+    // Taken back, the trade of his file is still there, and Q does not say it is gone.
+    expect(await say('undo that')).toBe('Taken back. The trade is as it was before.')
+    expect(getTrades().entries.file).toMatchObject({ deletedAt: null, data: { entryPrice: 618_825 } })
+    expect(getTrades().entries.file!.data.rawText).not.toContain('chase')
   })
 })
 
@@ -177,6 +181,13 @@ describe('"undo that"', () => {
     await say('short mes 6181 out 6174', '9:50')
     expect(await say('undo that', '10:01')).toBe('That was more than ten minutes ago. Open the trade in Trades to change it.')
     expect(kept()).toHaveLength(1)
+  })
+  it('still takes the trade back after a correction Q could not place', async () => {
+    await say('long mes 6142 out 6149.5')
+    expect(await say('no it was 6147')).toContain('I can’t tell which price that is')
+    expect(kept()).toMatchObject([{ entryPrice: 614_200, exitPrice: 614_950 }])
+    expect(await say('undo that')).toBe('Taken back. It’s out of Trades.')
+    expect(kept()).toEqual([])
   })
   it('with nothing kept there is nothing to take back', async () => {
     expect(await say('undo that')).toBe('There’s nothing left of mine to take back.')

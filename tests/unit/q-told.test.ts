@@ -217,3 +217,18 @@ describe('what he tells Q, and what he asks it', () => {
     expect(more('long mes 6171 at 10:15 out 6177')).toMatchObject({ kind: 'new' })
   })
 })
+
+describe('a price that a trade of his has too', () => {
+  const file = (direction: 'long' | 'short'): Entry => ({ id: 'file', createdAt: at(DAY, '10:00'), updatedAt: at(DAY, '10:00'), deletedAt: null, revision: 1, data: { ...newEntryData(at(DAY, '10:00'), config), draft: false, day: DAY, instrument: 'MES', direction, entryMin: 583, exitMin: 595, entryPrice: 614_200, exitPrice: 613_500, contracts: 1 } }) as Entry
+  const told = (line: string, direction: 'long' | 'short'): Telling | null => tellsTrade(line, dayTradesFor([file(direction)], DAY, config), dayContextFor(DAY, [file(direction)], config, { speller }))
+  it('never puts his short on a long', () => {
+    expect(told('shorted 6135, out be', 'long')).not.toMatchObject({ kind: 'more' })
+  })
+  it('never puts a trade with two other ends on it', () => {
+    expect(told('long 6130 out 6142, felt rushed', 'long')).not.toMatchObject({ kind: 'more' })
+    expect(told('long 6142 out 6135, felt rushed', 'long')).toMatchObject({ kind: 'more', id: 'file' })
+  })
+  it('his words still go onto the trade when he names its time', () => {
+    expect(told('got stopped on my 9:43 long, chased it', 'long')).toMatchObject({ kind: 'more', id: 'file' })
+  })
+})
