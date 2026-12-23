@@ -46,8 +46,9 @@ export function Shots({ look, noteId, pictures, room, below }: ShotsProps) {
 interface NoteItemProps extends Omit<ShotsProps, 'pictures' | 'below'> {
   /** Pictures, then the words under them; the first is what the row stands at. */
   entries: readonly NoteEntry[]
-  /** The pictures its words stand under, from before this part of the list. */
+  /** The pictures its words stand under, from before this part of the list, and the most room one gets: they have a row of their own. */
   under?: readonly NoteEntry[]
+  beside?: PictureBox
   /** Said over them, in the place of their times. */
   lead?: string
   /** A moment as this list says it. */
@@ -59,7 +60,7 @@ interface NoteItemProps extends Omit<ShotsProps, 'pictures' | 'below'> {
   opens?: boolean
 }
 
-export function NoteItem({ look, noteId, entries, under = [], lead, room, clock, words, marks, opens = false }: NoteItemProps) {
+export function NoteItem({ look, noteId, entries, under = [], beside, lead, room, clock, words, marks, opens = false }: NoteItemProps) {
   const first = entries[0]!
   const pictures = entries.filter((entry) => entry.kind === 'picture')
   const lines = entries.filter((entry) => entry.kind === 'text')
@@ -87,7 +88,7 @@ export function NoteItem({ look, noteId, entries, under = [], lead, room, clock,
   return (
     <div className={`ni ${look}-item`}>
       {lead ? <p className="ni-lead">{lead}</p> : null}
-      <Shots look={look} noteId={noteId} pictures={under} room={room} below={lead ? undefined : (picture, i) => own(picture.at, i > 0 ? time(under[i - 1]!.at) : time(first.at))} />
+      <Shots look={look} noteId={noteId} pictures={under} room={beside ?? room} below={lead ? undefined : (picture, i) => own(picture.at, i > 0 ? time(under[i - 1]!.at) : time(first.at))} />
       <Shots
         look={look}
         noteId={noteId}

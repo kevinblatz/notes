@@ -36,8 +36,9 @@ import { openNoteAt } from './open'
 import { SaidToQ } from './SaidToQ'
 import './around.css'
 
-/** The most room a picture gets. */
+/** The most room a picture gets, and the picture beside words from another part of the trade. */
 const PICTURE = { across: 260, down: 160 }
+const BESIDE = { across: 124, down: 78 }
 
 /** "From 30 min before entry to 30 min after exit"; for a setup he did not take, "From 30 min before the setup to 30 min after it". */
 function stretch(beforeMin: number, afterMin: number, span: TradeSpan): string {
@@ -70,6 +71,7 @@ function Row({ items: [first, ...rest], under, span }: { items: ItemRow<AroundIt
         noteId={noteId}
         entries={[entry, ...rest.map((item) => item.entry)]}
         under={under}
+        beside={BESIDE}
         room={PICTURE}
         clock={(at) => aroundTime(at, span)}
         words={(one) => (one.kind === 'picture' ? one.caption : one.text) ?? ''}

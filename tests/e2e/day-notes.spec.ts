@@ -1,7 +1,8 @@
 /**
  * What he wrote that day, on the day itself (docs/trade-journal/DAY.md 5.3): the lines and pictures of
  * his notes with q on, and what he told Q at the chart, by the time; before the open in the place of a
- * plan he did not type; folded once they stand on the page of a trade out of his file. A trade without a
+ * plan he did not type; folded once they stand on the page of a trade out of his file. A picture and the
+ * words under it are one row, here, around its trade and in what Q says. A trade without a
  * picture shows the one from his notes. "Nothing on this day yet." only when that is true. Every word,
  * price and picture is made up.
  */
@@ -38,7 +39,7 @@ test.afterEach(async () => {
   }
 })
 
-/** One line, or one picture (its colour), by the time he put it there; with no time, from before notes kept one. */
+/** One line, or one picture (its colour), by the time he put it there; with no time, from before notes kept one. Without words, an empty line. */
 type Piece = { at?: number; text: string } | { at: number; picture: [number, number, number] }
 interface MadeNote {
   id: string
@@ -46,6 +47,8 @@ interface MadeNote {
   pieces: Piece[]
   extra?: Record<string, unknown>
 }
+/** Two empty lines under a picture: what follows is none of its words (shared/pictureWords.ts). */
+const APART: Piece[] = [{ text: '' }, { text: '' }]
 const NOTE = '00000000-0000-4000-8000-0000000000a1'
 const LOG = '00000000-0000-4000-8000-0000000000a2'
 const CHOP = '00000000-0000-4000-8000-0000000000a3'
@@ -59,7 +62,7 @@ const seedNotes = (app: ElectronApplication, notes: MadeNote[]): Promise<string[
       for (const note of made) {
         const content = note.pieces.map((piece) => {
           const time = piece.at === undefined ? {} : { writtenAt: piece.at }
-          if (!('png' in piece)) return { type: 'paragraph', attrs: time, content: [{ type: 'text', text: piece.text }] }
+          if (!('png' in piece)) return { type: 'paragraph', attrs: time, ...(piece.text ? { content: [{ type: 'text', text: piece.text }] } : {}) }
           const { id } = library.importImage({ bytes: new Uint8Array(Buffer.from(piece.png, 'base64')), name: 'chart.png', width: 480, height: 270, preview: null })
           pictures.push(id)
           return { type: 'noteImage', attrs: { attachmentId: id, caption: '', width: null, ...time } }
@@ -106,7 +109,7 @@ const GREEN: [number, number, number] = [60, 140, 90]
 test('a day he only wrote on: the calendar says so, its page has what he wrote, each line opens the note there, and q off takes it away', async () => {
   const { app, page } = await start(
     [
-      { id: NOTE, title: '12/8 Trade notes', pieces: [{ at: at(8, 5, TUESDAY), text: 'bias long off the 4H gap' }, { at: at(8, 12, TUESDAY), picture: RED }, { at: at(9, 40, TUESDAY), text: 'they took the low and never came back' }, { at: at(9, 40, TUESDAY), text: 'no clean retest, watching' }] },
+      { id: NOTE, title: '12/8 Trade notes', pieces: [{ at: at(8, 5, TUESDAY), text: 'bias long off the 4H gap' }, { at: at(8, 12, TUESDAY), picture: RED }, ...APART, { at: at(9, 40, TUESDAY), text: 'they took the low and never came back' }, { at: at(9, 40, TUESDAY), text: 'no clean retest, watching' }] },
       { id: LOG, title: 'Session log · Tue 8 Dec', pieces: [{ at: at(12, 41, TUESDAY), text: '12:41 — choppy, sitting on hands' }], extra: { sessionLog: TUESDAY } },
       { id: CHOP, title: '12/7 Trade notes', pieces: [{ at: at(14, 0, MONDAY), text: 'No trades today, all chop.' }] }
     ],
@@ -171,7 +174,7 @@ test('a day with trades out of his file: his morning stands for the plan, the li
       {
         id: NOTE,
         title: '12/9 Trade notes',
-        pieces: [...morning, { at: at(8, 36), text: 'in off the retest' }, { at: at(8, 40), picture: RED }, { at: at(8, 43), text: 'gave back 6 pts' }, { at: at(11, 5), picture: BLUE }, ...[0, 1, 2, 3, 4, 5, 6].map((n) => ({ at: at(13, 10 + n), text: `afternoon ${n + 1}` }))]
+        pieces: [...morning, { at: at(8, 36), text: 'in off the retest' }, { at: at(8, 40), picture: RED }, { at: at(8, 43), text: 'gave back 6 pts' }, { at: at(11, 5), picture: BLUE }, ...APART, ...[0, 1, 2, 3, 4, 5, 6].map((n) => ({ at: at(13, 10 + n), text: `afternoon ${n + 1}` }))]
       }
     ],
     [traded(8 * 60 + 35, 8 * 60 + 41, 5_000), traded(11 * 60, 11 * 60 + 9, -2_500), traded(14 * 60 + 30, 14 * 60 + 33, 1_000)],
@@ -191,7 +194,7 @@ test('a day with trades out of his file: his morning stands for the plan, the li
   await expect(fold).toHaveText('4 lines on your trades')
   await expect(fold).toHaveAttribute('aria-expanded', 'false')
   await fold.click()
-  expect((await rows(notes)).slice(0, 5)).toEqual(['8:36 in off the retest', '8:40 [picture] 12/9 Trade notes', '8:43 gave back 6 pts', '11:05 [picture] 12/9 Trade notes', '13:10 afternoon 1'])
+  expect((await rows(notes)).slice(0, 5)).toEqual(['8:36 in off the retest', '8:40 [picture] gave back 6 pts', '11:05 [picture] 12/9 Trade notes', '13:10 afternoon 1', '13:11 afternoon 2'])
   await fold.click()
   await expect(notes).not.toContainText('in off the retest')
 
@@ -238,6 +241,71 @@ test('a day with trades out of his file: his morning stands for the plan, the li
   await viewTab(page, 'log').click()
   await page.getByTestId('log-layout-pictures').click()
   await expect(page.locator(`[data-testid="log-tile"][data-id="${ids[1]}"] img`)).toHaveAttribute('src', new RegExp(second!))
+})
+
+test('a picture and the words under it are one row on the day, around its trade and in what Q says; a line from after the entry stands where he wrote it', async () => {
+  const { page } = await start(
+    [
+      {
+        id: NOTE,
+        title: '12/9 Trade notes',
+        pieces: [{ at: at(8, 36), picture: RED }, { at: at(8, 37), text: 'long off the gap' }, { at: at(8, 44), text: 'added here' }, { at: at(15, 20), text: 'should have held it' }, ...APART, { at: at(13, 10), text: 'water, phone away' }]
+      }
+    ],
+    [traded(8 * 60 + 40, 8 * 60 + 50, 5_000)],
+    at(15, 40)
+  )
+  /** What the rows of a list say, piece by piece. */
+  const said = (list: Locator): Promise<string[]> =>
+    list.evaluateAll((items) => items.map((item) => [...item.querySelectorAll('time, img, .ni-lead, .dn-words, .notes-around-words, .q-notes-words')].map((one) => (one.tagName === 'IMG' ? '[picture]' : one.textContent!.trim())).join(' | ')))
+  const day = await openDay(page)
+  const notes = day.getByTestId('day-notes')
+  // What is on the trade's page is folded: the line he wrote hours after it is not, and has its picture beside it.
+  expect(await said(notes.getByTestId('day-note'))).toEqual(['13:10 | water, phone away', '15:20 | [picture] | 8:36 | should have held it'])
+  const fold = notes.getByTestId('day-notes-on-trades')
+  await expect(fold).toHaveText('3 lines on your trades')
+  await fold.click()
+  const whole = ['8:36 | [picture] | long off the gap | 8:37 | added here | 8:44 | should have held it | 15:20', '13:10 | water, phone away']
+  expect(await said(notes.getByTestId('day-note'))).toEqual(whole)
+  expect(await noSidewaysScroll(page)).toEqual([])
+  // Opened large it has its words, as in the note.
+  await notes.getByRole('button', { name: 'Open picture' }).click()
+  await expect(page.getByTestId('preview-words')).toContainText('should have held it')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('image-preview')).toHaveCount(0)
+
+  // Around the trade: before the entry what he wrote before it, and no more.
+  await day.getByTestId('day-card').first().getByTestId('day-card-open').click()
+  const around = page.getByTestId('notes-around-row')
+  await expect(around.locator('.notes-around-place')).toHaveText(['before entry', 'in the trade'])
+  expect(await said(around)).toEqual(['8:36 AM CT | [picture] | long off the gap | 8:37 AM CT', '8:44 AM CT | [picture] | 8:36 AM CT | added here'])
+  expect(await noSidewaysScroll(page)).toEqual([])
+
+  // Q lists the trade among them, so the line he wrote in it stands after it.
+  await page.getByTestId('tab-q').click()
+  await page.getByLabel('Message Q').fill('what happened today between 8:30 and 9:00')
+  await page.getByLabel('Message Q').press('Enter')
+  const answer = page.locator('.q-line:not(.you)').last().getByTestId('q-timeline-row')
+  await expect(answer).toHaveCount(3)
+  const [first, , last] = await said(answer)
+  expect([first, last]).toEqual(['8:36 AM CT | [picture] | long off the gap | 8:37 AM CT', '8:44 AM CT | Under your 8:36 AM chart you wrote | [picture] | added here'])
+  // Its picture opens large here too.
+  await answer.last().getByRole('button', { name: 'Open picture' }).click()
+  await expect(page.getByTestId('preview-words')).toContainText('added here')
+  await page.keyboard.press('Escape')
+
+  // With the note switched off nothing of it is anywhere: no words, and no picture beside them.
+  await answer.last().getByRole('button', { name: 'Open note' }).click()
+  await focusView(page).getByRole('switch', { name: 'q', exact: true }).click()
+  await page.getByTestId('tab-q').click()
+  await expect(answer.locator('.q-notes-gone')).toHaveText(['This note is no longer shared with Q.', 'This note is no longer shared with Q.', 'This note is no longer shared with Q.'])
+  await expect(answer.locator('img, .ni-lead')).toHaveCount(0)
+  await tabTrades(page).click()
+  await expect(page.getByTestId('entry-page')).toBeVisible()
+  await expect(page.getByTestId('notes-around')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(day).toBeVisible()
+  await expect(notes).toHaveCount(0)
 })
 
 test('what he told Q at the chart stands on that day among his notes, and can be taken away and back', async () => {

@@ -25,7 +25,7 @@ import { names, receiptText, type Moment } from '../research/decisions'
 import { loadMoments, useMomentError, useMoments, useMomentsLoaded } from '../research/moments'
 import { openDayInTrades } from '../reviewReminder'
 import { entriesIn, entryAt, noteName, noteShared, readAt, useShared } from './collect'
-import { itemRows, picturesOver, underSaid } from './items'
+import { itemRows, underSaid } from './items'
 import { dayInJournal, journalWords, tradeKind } from './journal'
 import { NoteItem, Shots } from './NoteItem'
 import { openNoteAt } from './open'
@@ -104,7 +104,8 @@ function NoteRow({ noteId, entries, under, clock }: { noteId?: string; entries: 
         entries={entries}
         under={under}
         lead={under.length > 0 && first.at !== null ? underSaid(under, first.at) : undefined}
-        room={under.length > 0 ? BESIDE : PICTURE}
+        beside={BESIDE}
+        room={PICTURE}
         clock={clock}
         words={(entry) => (entry.kind === 'picture' ? (entry.caption ?? '') : clip(entry.text ?? '', 600))}
         marks={(entry) => <Marks entry={entry} />}
@@ -237,10 +238,12 @@ function ReadWords({ read: { noteId, entries } }: { read: MarketReadItem }) {
       break
     }
     shown.push(
-      <div key={all[0].index} className="q-notes-under">
+      <div key={shown.length} className="ni">
         {under.length > 0 && <p className="ni-lead">{underSaid(under, all[0].at!)}</p>}
         <Shots look="q-notes" noteId={noteId} pictures={under} room={BESIDE} />
-        <p className="q-notes-words">{clip(words, letters)}</p>
+        <div className="ni-lines">
+          <p className="q-notes-words">{clip(words, letters)}</p>
+        </div>
       </div>
     )
     letters -= words.length
@@ -266,7 +269,7 @@ function ReadRow({ read, journal, told, title }: { read: Read; journal: Journal;
         <p className="q-notes-gone">{shared ? 'This read is no longer in the note.' : NOT_SHARED}</p>
       </div>
     )
-  const later = laterEntries(entriesIn(read.noteId) ?? [], live)
+  const later = itemRows(laterEntries(entriesIn(read.noteId) ?? [], live), (entry) => ({ noteId: read.noteId, entry, part: '' }))
   return (
     <div className="q-notes-what" data-testid="q-read">
       {head}
@@ -275,12 +278,16 @@ function ReadRow({ read, journal, told, title }: { read: Read; journal: Journal;
       {later.length > 0 && (
         <div className="q-notes-later">
           <small>Later that day</small>
-          {later.map((entry, i) => (
-            <div key={i}>
-              <Shots look="q-notes" noteId={read.noteId} pictures={picturesOver(read.noteId, entry)} room={BESIDE} />
-              <p>
-                <time>{ctTime(entry.at)}</time> {clip(entry.text ?? '', 300)}
-              </p>
+          {later.map(({ all, under }, i) => (
+            <div key={i} className="ni">
+              <Shots look="q-notes" noteId={read.noteId} pictures={under} room={BESIDE} />
+              <div className="ni-lines">
+                {all.map((entry, n) => (
+                  <p key={n}>
+                    <time>{ctTime(entry.at)}</time> {clip(entry.text ?? '', 300)}
+                  </p>
+                ))}
+              </div>
             </div>
           ))}
         </div>

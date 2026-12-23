@@ -22,7 +22,7 @@
   justify-items: start;
   gap: 2px;
   min-width: 0;
-  max-width: 100%;
+  max-width: var(--ni-across);
   margin: 0;
 }
 .ni-shot .shot-image {
@@ -46,7 +46,7 @@
   display: block;
   width: auto;
   height: auto;
-  max-width: min(100%, var(--ni-across));
+  max-width: 100%;
   max-height: var(--ni-down);
 }
 .ni-lines {
