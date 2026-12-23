@@ -65,6 +65,16 @@ function writing(): { type: (text: string) => void; saver: NoteSaver; typed: () 
 }
 
 describe('autosave', () => {
+  it('says that it is stored also when the note went off the screen before it was', async () => {
+    const note = writing()
+    note.type('typed just now')
+    note.saver.dispose()
+    expect(note.state().kind).toBe('pending')
+    const flushed = note.saver.flush()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect([await flushed, stored(), note.state().kind]).toEqual([true, 'typed just now', 'saved'])
+  })
+
   it('writes while he types without a pause, at least every second and a half', async () => {
     const note = writing()
     for (let i = 0; i < 40; i++) {

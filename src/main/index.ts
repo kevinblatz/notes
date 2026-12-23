@@ -732,6 +732,8 @@ async function main(): Promise<void> {
   windowMade = true
   replay.attach(win)
   win.webContents.on('did-start-loading', () => hotkeys.pageReset())
+  // A page that starts anew holds nothing yet, whatever the one before it last said.
+  win.webContents.on('did-navigate', () => (unsavedInWindow = false))
   // The page is handed the session as it was at start-up; loaded again after a crash it needs the note open now.
   win.webContents.on('render-process-gone', () => {
     const id = lib.getSession().openNoteId

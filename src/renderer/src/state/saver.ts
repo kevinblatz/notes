@@ -76,7 +76,9 @@ export class NoteSaver {
 
   private setState(state: SaveState): void {
     this.state = state
-    if (!this.disposed) this.options.onState(state)
+    // Also once the note is off the screen (it could not be drawn): what it still held is stored after that,
+    // and until this says so the app takes it that something is not.
+    this.options.onState(state)
   }
 
   /** Note that the content changed; a save follows after a short pause. */
