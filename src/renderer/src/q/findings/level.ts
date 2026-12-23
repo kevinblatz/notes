@@ -30,8 +30,6 @@ import type { DayKey } from '@shared/trades/types'
 import type { Row, Table } from './table'
 
 export type Level = 'count' | 'early' | 'holds' | 'faded'
-/** The levels there is something to say at. */
-export type Told = Exclude<Level, 'count'>
 
 /** One side of a cut. Figures are worked out from its ids (insights/model.ts `totals`), so a number and the trades it opens never differ. */
 export interface Side {
@@ -82,13 +80,18 @@ export interface Findings {
   weigh(a: Iterable<string>, b: Iterable<string>, names: readonly [string, string]): Finding
   /** The best and the worst of a kind: "best setup", "worst weekday". In both, side `a` is the one meant. */
   rank(kind: Kind): { best: Finding | null; worst: Finding | null; why: 'few' | 'close' | null }
-  /** Every cut that is early, holds or faded now, folded or not: what the ledger keeps. */
-  found: Array<{ id: string; version: number; seen: DayKey; level: Told }>
+  /** The same patterns with what his notes prove he had in mind before a trade (table.ts `knownWhen`): each `late`, and their order. */
+  knowing(words: Words): Findings
+  /** Every cut that was ever early, with the first day it was and its level now: what the ledger keeps. */
+  found: Array<{ id: string; version: number; seen: DayKey; level: Level }>
   /** Every level each cut has had, oldest first. */
   steps: ReadonlyMap<string, Step[]>
   /** The last day read; null when there is no trade. */
   upTo: DayKey | null
 }
+
+/** The names of the setups he had in mind before a trade, as far as his notes prove it. */
+export type Words = (row: Row) => ReadonlySet<string>
 
 /** What Q kept of its patterns (ledger.ts), as far as a level needs it. */
 export interface Held {
@@ -103,8 +106,6 @@ export interface Options {
   held?: Held
   /** Read as it stood at the end of this day. */
   upTo?: DayKey
-  /** The names of the setups his notes prove he had in mind before a trade (table.ts `knownWhen`). */
-  words?: (row: Row) => ReadonlySet<string>
 }
 
 /** Once in a hundred journals: the luck a pattern may have, in each of the two lists. */
@@ -185,6 +186,8 @@ interface Track {
   leads: Way
   /** How strong it was at the last look. */
   z: number
+  /** The first day it was early, and the last time it became so. */
+  first: DayKey | null
   seen: DayKey | null
   /** The day after which trades are newer: when it was found, or when it held. */
   since: DayKey | null
@@ -193,15 +196,16 @@ interface Track {
   steps: Step[]
 }
 
-export function* reading(table: Table, limits: Limits = {}, { held, upTo, words }: Options = {}): Generator<void, Findings, void> {
+export function* reading(table: Table, limits: Limits = {}, { held, upTo }: Options = {}): Generator<void, Findings, void> {
   const rows = upTo === undefined ? table.rows : table.rows.filter((row) => row.day <= upTo)
   // Only a trade whose result for one contract is known can be weighed; the others count in the figures.
   const weighed = rows.filter((row) => row.unit !== null)
   const last = rows.at(-1)?.day ?? null
+  const final = table.rows.at(-1)?.day ?? ''
   const own = ownCuts(limits)
   const cuts = new Map<string, Cut>()
   const sides = new Map<string, Sides>()
-  const known = (cut: Cut): Sides => {
+  const placedBy = (cut: Cut): Sides => {
     if (!sides.has(cut.id)) {
       cuts.set(cut.id, cut)
       sides.set(cut.id, sidesOf(cut, weighed))
@@ -219,7 +223,7 @@ export function* reading(table: Table, limits: Limits = {}, { held, upTo, words 
     const look = lookAt(seen, size)
     const scores = new Map<string, Score | null>()
     const weigh = (list: readonly Cut[]): Float64Array => {
-      const found = scoresOf(look, list.map((cut) => ({ sides: known(cut), across: cut.across })))
+      const found = scoresOf(look, list.map((cut) => ({ sides: placedBy(cut), across: cut.across })))
       list.forEach((cut, i) => scores.set(cut.id, found.scores[i]!))
       return found.largest
     }
@@ -243,14 +247,13 @@ export function* reading(table: Table, limits: Limits = {}, { held, upTo, words 
     const kept = held?.rows.get(keyOf(cut))
     if (kept) return later(kept.firstSeen, day)
     if (cut.since) return later(cut.since, day)
-    // A limit from who knows when may have been picked by looking at these very trades. And one that shows up
-    // in days Q had read without it comes from words he added since, or from trades put right.
-    if (cut.since === null || (held?.ran && day <= held.ran)) return last!
-    return day
+    // A limit from who knows when may have been picked by looking at these very trades. And a setup that shows
+    // up in days Q had read without it comes from words he added since. Only trades still to come count for them.
+    return cut.since === null || (cut.tags && held?.ran && day <= held.ran) ? final : day
   }
 
   const walk = (cut: Cut, at: Sides, scoreAt: (look: Taken) => Score | null): Track => {
-    const track: Track = { cut, sides: at, level: 'count', leads: 0, z: 0, seen: null, since: null, looked: false, steps: [] }
+    const track: Track = { cut, sides: at, level: 'count', leads: 0, z: 0, first: null, seen: null, since: null, looked: false, steps: [] }
     const go = (level: Level, day: DayKey): void => {
       track.level = level
       track.steps.push({ day, level })
@@ -285,10 +288,11 @@ export function* reading(table: Table, limits: Limits = {}, { held, upTo, words 
       track.leads = way(score.z)
       track.z = score.z
       track.seen = track.since = found(cut, look.day)
+      track.first ??= track.seen
       go('early', look.day)
     }
-    // Read as of a day before Q had found it.
-    if (track.seen !== null && track.seen > last! && track.level !== 'count') track.level = 'count'
+    // Read as of a day before Q found it.
+    if (track.seen !== null && track.seen > last!) track.level = 'count'
     return track
   }
 
@@ -296,34 +300,32 @@ export function* reading(table: Table, limits: Limits = {}, { held, upTo, words 
   for (const cut of cuts.values()) {
     if (!taken.some((look) => (look.scores.get(cut.id)?.luck ?? 1) <= GATE)) continue
     // A setup can leave the list of the ones he writes most; it is held to the same bar all the same.
-    const beside = (look: Taken): Score | null => (look.scores.has(cut.id) ? look.scores.get(cut.id)! : scoreBeside(look.look, { sides: known(cut), across: cut.across }, look.largest))
-    tracks.push(walk(cut, known(cut), beside))
+    const beside = (look: Taken): Score | null => (look.scores.has(cut.id) ? look.scores.get(cut.id)! : scoreBeside(look.look, { sides: placedBy(cut), across: cut.across }, look.largest))
+    tracks.push(walk(cut, placedBy(cut), beside))
   }
   yield
 
   const basis = chooseBasis(table.journal, rows.map((row) => row.seen))
   const of = moneyOf(rows.map((row) => row.seen).reverse(), basis)
   const figures = (some: readonly Row[]) => totals(some.map((row) => row.seen), basis, of)
+  const lostMoney = (some: readonly Row[]): boolean => (figures(some).total ?? 0) < 0
   const sideOf = (name: string, some: readonly Row[]): Side => ({ name, ids: some.map((row) => row.id).reverse(), days: new Set(some.map((row) => row.day)).size })
-  /** Whether the words a pattern rests on were mostly written once the trades were over. */
-  const late = (tags: readonly string[] | undefined, some: readonly Row[]): boolean =>
-    !!tags && some.filter((row) => tags.every((tag) => words?.(row).has(table.names.get(tag) ?? ''))).length * 2 < some.length
 
   /** The finding of a cut as his trades stand now, in the names given. */
   const tell = (track: Track, names: readonly [string, string] = [track.cut.a, track.cut.b]): Finding => {
     const { cut } = track
     const on = rows.map(cut.side)
-    const [a, b] = [rows.filter((_, i) => on[i] === true), rows.filter((_, i) => on[i] === false)]
+    const placed = (side: boolean | null, from: DayKey = ''): Row[] => rows.filter((row, i) => on[i] === side && row.day > from)
+    const [a, b] = [placed(true), placed(false)]
     const now = tally(weighed, track.sides, 0, weighed.length)
     const [shownA, shownB] = [figures(a), figures(b)]
     // The dollars he sees are his size and all his accounts; a word that did not fit them would read as a mistake.
     const shown = shownA.mean === null || shownB.mean === null ? now.money : way(shownA.mean - shownB.mean)
-    const told = !!held?.rows.get(keyOf(cut))?.told
-    const newer = track.since === null || track.level === 'count' ? null : rows.map((row, i) => (row.day > track.since! ? i : -1)).filter((i) => i >= 0)
-    const turned = newer && tally(weighed, track.sides, through(track.since!), weighed.length)
     // Between two looks: newer trades that already say the opposite take the word away before the next look does.
-    const against = !!turned && turned.told && turned.wins === -track.leads && turned.money === -track.leads
-    const level: Level = track.level === 'faded' ? (told ? 'faded' : 'count') : against ? 'count' : track.level
+    const turned = track.since === null ? null : tally(weighed, track.sides, through(track.since), weighed.length)
+    const against = !!turned?.told && turned.wins === -track.leads && turned.money === -track.leads
+    // Only what he was told is taken back.
+    const level: Level = track.level === 'faded' ? (held?.rows.get(keyOf(cut))?.told ? 'faded' : 'count') : against ? 'count' : track.level
     const finding: Finding = {
       id: cut.id,
       version: cut.version,
@@ -331,79 +333,102 @@ export function* reading(table: Table, limits: Limits = {}, { held, upTo, words 
       own: cut.own,
       a: sideOf(names[0], a),
       b: sideOf(names[1], b),
-      apart: cut.tags ? sideOf('no setup written', rows.filter((_, i) => on[i] === null)) : null,
+      apart: cut.tags ? sideOf('no setup written', placed(null)) : null,
       leads: null,
       why: null,
       side: null,
-      lost: shownA.total !== null && shownA.total < 0,
-      late: late(cut.tags, a),
+      lost: lostMoney(a),
+      late: !!cut.tags,
       seen: level === 'count' ? null : track.seen,
-      newer: level === 'count' || !newer ? null : { a: sideOf(names[0], newer.filter((i) => on[i] === true).map((i) => rows[i]!)), b: sideOf(names[1], newer.filter((i) => on[i] === false).map((i) => rows[i]!)) }
+      newer: level === 'count' ? null : { a: sideOf(names[0], placed(true, track.since!)), b: sideOf(names[1], placed(false, track.since!)) }
     }
     if (level === 'faded') return { ...finding, side: track.leads > 0 ? 'a' : 'b' }
     if (level === 'count') {
-      const ranges = [shownA, shownB].map((side) => wilson(side.wins, side.known))
-      const overlap = ranges[0]![0] <= ranges[1]![1] && ranges[1]![0] <= ranges[0]![1]
-      // A gap this wide that luck still explains is not close, and not told either: only the counts are.
-      return { ...finding, why: track.looked && overlap ? 'close' : 'few' }
+      const [one, other] = [wilson(shownA.wins, shownA.known), wilson(shownB.wins, shownB.known)]
+      // A gap so wide that the ranges part, and luck still explains it: not close, and not told either. Only the counts are.
+      return { ...finding, why: track.looked && one[0] <= other[1] && other[0] <= one[1] ? 'close' : 'few' }
     }
     if (now.wins && shown && now.wins !== shown) return { ...finding, why: 'split', side: shown > 0 ? 'a' : 'b' }
     if (now.wins !== track.leads || shown !== track.leads || now.money !== track.leads) return { ...finding, why: 'close' }
     return { ...finding, leads: track.leads > 0 ? 'a' : 'b' }
   }
+  /** The same finding, with the other side as the one it is about. */
+  const turnedRound = (f: Finding): Finding => {
+    const other = (side: 'a' | 'b' | null) => (side === null ? null : side === 'a' ? 'b' : 'a')
+    const ids = new Set(f.b.ids)
+    return { ...f, a: f.b, b: f.a, leads: other(f.leads), side: other(f.side), lost: lostMoney(rows.filter((row) => ids.has(row.id))), newer: f.newer && { a: f.newer.b, b: f.newer.a } }
+  }
 
   const strongest = (a: Track, b: Track): number => Number(b.level === 'holds') - Number(a.level === 'holds') || Math.abs(b.z) - Math.abs(a.z) || (a.cut.id < b.cut.id ? -1 : 1)
-  const alive = tracks.filter((track) => track.level !== 'count')
-  const told = new Map(alive.map((track) => [track, tell(track)]))
-  const standing = alive.filter((track) => told.get(track)!.level !== 'count' && (told.get(track)!.leads || told.get(track)!.why === 'split')).sort((a, b) => Number(b.cut.own) - Number(a.cut.own) || strongest(a, b))
+  const ownFirst = (a: Track, b: Track): number => Number(b.cut.own) - Number(a.cut.own)
+  const told = new Map(tracks.filter((track) => track.level !== 'count').map((track) => [track, tell(track)]))
+  const alive = [...told.keys()].sort(strongest)
+  const at = (track: Track): Finding => told.get(track)!
 
   /** Whether `weaker` is `stronger` over again: most of its trades sit on one side of it, and it shows nothing of its own there. */
   const same = (stronger: Track, weaker: Track): boolean =>
     [1, 0].some((side) => {
-      const mine = weighed.map((_, i) => i).filter((i) => weaker.sides[i] === 1)
-      if (mine.filter((i) => stronger.sides[i] === side).length < SAME_TRADES * mine.length) return false
-      const inside = weighed.map((_, i) => i).filter((i) => stronger.sides[i] === side)
+      const inside: number[] = []
+      let [mine, there] = [0, 0]
+      for (let i = 0; i < weighed.length; i++) {
+        if (stronger.sides[i] === side) inside.push(i)
+        if (weaker.sides[i] !== 1) continue
+        mine++
+        if (stronger.sides[i] === side) there++
+      }
+      if (there < SAME_TRADES * mine) return false
       const score = alone(inside.map((i) => weighed[i]!), Int8Array.from(inside, (i) => weaker.sides[i]!), weaker.cut.across)
       return !score || score.luck > GATE
     })
   const kept: Track[] = []
-  for (const track of standing) if (!kept.some((stronger) => same(stronger, track))) kept.push(track)
+  for (const track of alive.filter((track) => at(track).leads !== null || at(track).why === 'split').sort(ownFirst)) if (!kept.some((stronger) => same(stronger, track))) kept.push(track)
+  const takenBack = alive.filter((track) => at(track).level === 'faded')
   yield
 
-  const turned = alive.filter((track) => told.get(track)!.level === 'faded')
-  const list = [...kept.sort((a, b) => Number(b.cut.own) - Number(a.cut.own) || Number(told.get(a)!.late) - Number(told.get(b)!.late) || strongest(a, b)), ...turned.sort(strongest)].map((track) => told.get(track)!)
-  const flipped = (f: Finding): Finding => {
-    const [a, b] = [f.b, f.a]
-    const over = (side: Finding['leads']): Finding['leads'] => (side === null ? null : side === 'a' ? 'b' : 'a')
-    const total = figures(rows.filter((row) => new Set(a.ids).has(row.id))).total
-    return { ...f, a, b, leads: over(f.leads), side: over(f.side), lost: total !== null && total < 0, newer: f.newer && { a: f.newer.b, b: f.newer.a } }
+  const findings = (words: Words | null): Findings => {
+    /** Whether the words a pattern rests on were mostly written once the trades were over. */
+    const written = new Map<Track, boolean>()
+    const late = (track: Track): boolean => {
+      const { tags } = track.cut
+      if (!tags || !words) return !!tags
+      if (!written.has(track)) {
+        const names = tags.map((tag) => table.names.get(tag) ?? '')
+        const on = rows.filter((row) => track.cut.side(row))
+        written.set(track, on.filter((row) => names.every((name) => words(row).has(name))).length * 2 < on.length)
+      }
+      return written.get(track)!
+    }
+    const known = (track: Track, finding: Finding): Finding => ({ ...finding, late: late(track) })
+    return {
+      list: [...[...kept].sort((a, b) => ownFirst(a, b) || Number(late(a)) - Number(late(b))), ...takenBack].map((track) => known(track, at(track))),
+      weigh(first, second, names) {
+        const [a, b] = [new Set(first), new Set(second)]
+        const asked = (row: Row): boolean | null => (a.has(row.id) === b.has(row.id) ? null : a.has(row.id))
+        const on = sidesOf({ side: asked }, weighed)
+        // The same question as one of the lists': the same answer. Trades that cut leaves out make no difference to that.
+        const others = own.filter((cut) => !tracks.some((track) => track.cut === cut)).map((cut) => walk(cut, placedBy(cut), (look) => look.scores.get(cut.id) ?? null))
+        for (const track of [...tracks, ...others]) {
+          const alike = (turn: boolean): boolean => track.sides.some((side) => side >= 0) && track.sides.every((side, i) => side < 0 || on[i] === (turn ? 1 - side : side))
+          if (alike(false)) return known(track, tell(track, names))
+          if (alike(true)) return known(track, turnedRound(tell(track, [names[1], names[0]])))
+        }
+        const cut: Cut = { id: 'asked', version: 1, own: false, kind: 'side', a: names[0], b: names[1], side: asked }
+        return tell(walk(cut, on, (look) => scoreBeside(look.look, { sides: on }, look.largest)))
+      },
+      rank(kind) {
+        const of = alive.filter((track) => track.cut.kind === kind && at(track).leads !== null)
+        const led = (side: 'a' | 'b'): Finding[] => of.flatMap((track) => (at(track).leads === side ? [known(track, at(track))] : track.cut.pair ? [known(track, turnedRound(at(track)))] : []))
+        const [best, worst] = [led('a')[0] ?? null, led('b').find((finding) => finding.lost) ?? null]
+        const looked = [...cuts.values()].some((cut) => cut.kind === kind && taken.at(-1)?.scores.get(cut.id))
+        return { best, worst, why: best || worst ? null : looked ? 'close' : 'few' }
+      },
+      knowing: findings,
+      found: tracks.flatMap(({ cut, first, level }) => (first === null ? [] : [{ id: cut.id, version: cut.version, seen: first, level }])),
+      steps: new Map(tracks.map((track) => [track.cut.id, track.steps])),
+      upTo: last
+    }
   }
-
-  return {
-    list,
-    weigh(first, second, names) {
-      const [a, b] = [new Set(first), new Set(second)]
-      const asked = (row: Row): boolean | null => (a.has(row.id) === b.has(row.id) ? null : a.has(row.id))
-      const at = sidesOf({ side: asked }, weighed)
-      // The same question as one of the lists': the same answer. Trades that cut leaves out make no difference to that.
-      for (const track of [...tracks, ...own.filter((cut) => !tracks.some((held) => held.cut === cut)).map((cut) => walk(cut, known(cut), (look) => look.scores.get(cut.id) ?? null))])
-        for (const turn of [false, true]) if (track.sides.some((side) => side >= 0) && track.sides.every((side, i) => side < 0 || at[i] === (turn ? 1 - side : side))) return turn ? flipped(tell(track, [names[1], names[0]])) : tell(track, names)
-      const cut: Cut = { id: 'asked', version: 1, own: false, kind: 'side', a: names[0], b: names[1], side: asked }
-      return tell(walk(cut, at, (look) => scoreBeside(look.look, { sides: at }, look.largest)))
-    },
-    rank(kind) {
-      const of = alive.filter((track) => track.cut.kind === kind && told.get(track)!.leads !== null).sort(strongest)
-      const each = of.map((track) => ({ track, finding: told.get(track)! }))
-      const pick = (lead: 'a' | 'b'): Finding[] => each.flatMap(({ track, finding }) => (finding.leads === lead ? [finding] : track.cut.pair ? [flipped(finding)] : []))
-      const [best, worst] = [pick('a')[0] ?? null, pick('b').find((finding) => finding.lost) ?? null]
-      const final = taken.at(-1)
-      const looked = !!final && [...cuts.values()].some((cut) => cut.kind === kind && final.scores.get(cut.id))
-      return { best, worst, why: best || worst ? null : looked ? 'close' : 'few' }
-    },
-    found: tracks.flatMap(({ cut, seen, level }) => (level === 'count' ? [] : [{ id: cut.id, version: cut.version, seen: seen!, level }])),
-    steps: new Map(tracks.map((track) => [track.cut.id, track.steps])),
-    upTo: last
-  }
+  return findings(null)
 }
 
 export function findingsOf(table: Table, limits?: Limits, options?: Options): Findings {

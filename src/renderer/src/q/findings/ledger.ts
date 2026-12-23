@@ -12,16 +12,17 @@
  * Without it, patterns start again as new.
  */
 import type { DayKey } from '@shared/trades/types'
-import { keyOf, type Finding, type Findings, type Held, type Told } from './level'
+import { keyOf, type Finding, type Findings, type Held, type Level } from './level'
 
 export interface Kept {
   /** The cut (cuts.ts): ids and numbers. */
   id: string
   version: number
+  /** The first day it was "so far", whatever became of it. */
   firstSeen: DayKey
-  level: Told
+  level: Level
   /** The day he was told, for each level. */
-  lastTold: Partial<Record<Told, DayKey>>
+  lastTold: Partial<Record<Level, DayKey>>
 }
 export interface Ledger {
   version: 1
@@ -32,7 +33,7 @@ export interface Ledger {
 
 export const FOUND_KEY = 'tn.q.found.1'
 const ROWS_MAX = 200
-const LEVELS: readonly Told[] = ['early', 'holds', 'faded']
+const LEVELS: readonly Level[] = ['count', 'early', 'holds', 'faded']
 
 export const emptyLedger = (): Ledger => ({ version: 1, ran: null, rows: [] })
 
@@ -80,10 +81,10 @@ export function noted(ledger: Ledger, findings: Findings): Ledger {
   for (const { id, version, seen, level } of findings.found) {
     const key = keyOf({ id, version })
     const row = rows.get(key)
-    if (row && row.firstSeen === seen && row.level === level) continue
+    if (row?.level === level) continue
     // The last one touched goes last, so the ones that go when there are too many are the oldest.
     rows.delete(key)
-    rows.set(key, { id, version, firstSeen: seen, level, lastTold: row?.lastTold ?? {} })
+    rows.set(key, row ? { ...row, level } : { id, version, firstSeen: seen, level, lastTold: {} })
     changed = true
   }
   const ran = ledger.ran !== null && ledger.ran > findings.upTo ? ledger.ran : findings.upTo

@@ -7,11 +7,11 @@ import { describe, expect, it } from 'vitest'
 import { CT } from '@shared/bias/clock'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { QUICK_REENTRY_MIN } from '@shared/trades/query'
-import { momentOf } from '@shared/trades/time'
+import { addDays, momentOf } from '@shared/trades/time'
 import type { Book, Entry, EntryData, JournalConfig, Leg } from '@shared/trades/types'
 import { LIST_MAX, ownCuts, searchCuts, type Cut } from '../../src/renderer/src/q/findings/cuts'
 import { emptyLedger, heldFrom, noted, readLedger, toTell, told, writeLedger, type Ledger } from '../../src/renderer/src/q/findings/ledger'
-import { bestWas, callsAt, faded, findingsOf, leader, one, onlySoFar, soFar, verdict, worstWas, type Finding, type Level } from '../../src/renderer/src/q/findings/level'
+import { bestWas, callsAt, faded, findingsOf, leader, one, onlySoFar, soFar, verdict, worstWas, type Finding, type Findings, type Level } from '../../src/renderer/src/q/findings/level'
 import { factsIn, tableOf, type DayOf, type Row, type Table } from '../../src/renderer/src/q/findings/table'
 import { indexJournal } from '../../src/renderer/src/q/insights/model'
 import { journalOf, madeTrades, weekdays, type MadeTrade } from './findings-made'
@@ -282,8 +282,10 @@ describe('the words, and what each level allows', () => {
     expect(best!.apart!.ids).toEqual(none)
     expect(best!.b.ids.some((id) => none.includes(id))).toBe(false)
     expect(best!.a.ids.length + best!.b.ids.length + none.length).toBe(trades.length)
-    // Nothing shows they were written before the trades.
+    // Nothing shows they were written before the trades; unless his notes do, for at least half of them.
     expect(best!.late).toBe(true)
+    const said = (share: number) => read(trades).knowing((row) => new Set(Number(row.id.slice(-2)) < share ? ['Liquidity sweep'] : [])).rank('setup').best!.late
+    expect([said(100), said(70), said(30), said(0)]).toEqual([false, false, true, true])
   })
 
   it('one trade or one day may be the best or the worst of a few: that is a fact, not a pattern', () => {
@@ -352,6 +354,36 @@ describe('what Q keeps of a pattern', () => {
     const after = read(atEarly, ledger).list.find((item) => item.id === 'tag:sweep')!
     expect(after).toMatchObject({ level: 'early', seen: atEarly.at(-1)!.day })
     expect(after.newer!.a.ids).toEqual([])
+  })
+
+  it('reading every other week with the ledger comes to the same as reading it all at once', () => {
+    let patterns = 0
+    for (let seed = 1; seed <= 12; seed++) {
+      const days = weekdays(260)
+      const turns = seed % 3 === 0
+      const all = madeTrades(400 + seed, { days: 260, wins: (trade) => (trade.tags.includes('sweep') === (turns && trade.day > days[80]!) ? 0.35 : 0.75) })
+      let ledger = emptyLedger()
+      for (let at = 9; at < 260; at += 10) ledger = noted(ledger, read(all.filter((trade) => trade.day <= days[at]!), ledger))
+      const [again, once] = [read(all, ledger), read(all)]
+      expect([...again.steps], `seed ${seed}`).toEqual([...once.steps])
+      const plain = (f: Findings) => f.list.map(({ id, level, leads, seen }) => [id, level, leads, seen])
+      // One that faded is only taken back when he was told of it, which nobody was here.
+      expect(plain(again)).toEqual(plain(once))
+      patterns += again.steps.size
+    }
+    expect(patterns).toBeGreaterThan(20)
+  }, 60_000)
+
+  it('a day in the past does not know what was found after it', () => {
+    const ledger = noted(emptyLedger(), read(atEarly))
+    const { journal, source } = journalOf(trades)
+    const at = (day: string) => findingsOf(tableOf(journal, source), {}, { held: heldFrom(ledger), upTo: day })
+    const found = atEarly.at(-1)!.day
+    expect(at(found).list.map((item) => item.id)).toEqual(['tag:sweep'])
+    expect(at(addDays(found, -1)).list).toEqual([])
+    // Words he wrote on old trades since then make a pattern of today, not of that day.
+    const late = heldFrom({ ...emptyLedger(), ran: trades.at(-1)!.day })
+    expect(findingsOf(tableOf(journal, source), {}, { held: late, upTo: found }).list).toEqual([])
   })
 
   it('lost, broken or from another program: patterns start again as new, and nothing breaks', () => {
