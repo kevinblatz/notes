@@ -6,6 +6,7 @@ import { DEFAULT_CANDLE_MINUTES, type CandleMinutes } from './candles'
 import { DEFAULT_HOTKEYS, type HotkeyBindings, type HotkeyId } from './hotkeys'
 import type { InstrumentKey, StopUnit } from './risk'
 import type { QMark } from './qSwitch'
+import type { SyncApplied, SyncPage, SyncState } from './sync/types'
 import type { Entry, EntryData } from './trades/types'
 
 /** ProseMirror/Tiptap-compatible structured document. This is the source of truth for note content. */
@@ -436,6 +437,12 @@ export interface MainEvents {
   'menu-edit': { command: 'undo' | 'redo' }
   /** Something failed outside the window: one plain line for him. It is written down already. */
   'trouble': { text: string }
+  /** What the "Sync computers" panel shows has changed. */
+  'sync-state': SyncState
+  /** Something may come in from his other computer: store what he is typing, and say whether it may now. */
+  'sync-settle': { token: string }
+  'sync-applied': SyncApplied
+  'sync-page': SyncPage
 }
 
 export type HotkeyEvent =

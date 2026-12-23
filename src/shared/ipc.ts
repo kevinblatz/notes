@@ -76,6 +76,19 @@ export const IPC = {
   pageError: 'tn:page-error',
   openErrors: 'tn:open-errors',
   startup: 'tn:startup',
+  /** Keeping his computers the same (shared/sync/types.ts). `look`: also look for cloud folders again. */
+  syncState: 'tn:sync:state',
+  syncLook: 'tn:sync:look',
+  /** Through a place found here, by its id; null: he picks a folder. */
+  syncStart: 'tn:sync:start',
+  syncStop: 'tn:sync:stop',
+  /** Nothing of his in this app yet. */
+  syncBare: 'tn:sync:bare',
+  /** The notes that came in, and the board as it is now. */
+  syncRead: 'tn:sync:read',
+  /** window -> main, no reply: the answers to 'sync-settle' and 'sync-page'. */
+  syncSettled: 'tn:sync:settled',
+  syncPaged: 'tn:sync:paged',
   /** window -> main, no reply: the pointer came onto the page (true) or left it (false). */
   pointer: 'tn:window:pointer',
   /** window -> main, no reply: show this opacity now because the user is adjusting it (null: done). */

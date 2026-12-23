@@ -3,6 +3,7 @@
  * What the parts of it say to each other. How it works: docs/SYNC.md.
  */
 import type { PageStore } from '../pageStore'
+import type { BoardLayout, Note } from '../types'
 
 /** One thing that is kept the same on its own. */
 export type ItemKind = 'note' | 'entry' | 'config' | 'board' | 'pins' | 'page' | 'candles'
@@ -83,6 +84,21 @@ export interface SyncState {
   /** Something is being brought in or sent; `pictures`: how many are still to go. */
   working: { way: 'in' | 'out'; from: string | null; pictures: number } | null
   trouble: SyncTrouble | null
+}
+
+/** The window's answer to 'sync-settle'. `busy`: nothing may change now; `leave`: the items (ItemKey) that may not. */
+export interface SyncSettled {
+  token: string
+  busy: boolean
+  leave: string[]
+}
+
+/** The notes that came in as they are stored now, with the board around them. */
+export interface SyncNotes {
+  notes: Note[]
+  layout: BoardLayout
+  pins: string[]
+  trashCount: number
 }
 
 /** What came in, for the open window: it shows these again and leaves everything else as it is. */

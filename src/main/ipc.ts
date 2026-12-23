@@ -21,6 +21,7 @@ import { isDayKey, isPageKey, MAX_PAGE_VALUE } from '@shared/pageStore'
 import { DAY_KINDS } from '@shared/qDays'
 import { MAX_USER_WORD_LENGTH, MAX_USER_WORDS } from '@shared/preferences'
 import { MAX_CONTRACTS } from '@shared/risk'
+import type { SyncNotes, SyncState } from '@shared/sync/types'
 import type { CreateEntryInput, EntryData, JournalSnapshot, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
 import type {
   AppInfo,
@@ -54,6 +55,7 @@ import { isHeldElsewhere, SCHEMA_VERSION } from './store/db'
 import { DRAFT_KEY, MAX_DRAFT, type Library } from './store/library'
 import { plainError, said } from './store/plainError'
 import { MAX_TEXT_FILE_BYTES, safeFileName, writeTextFile } from './store/textFile'
+import type { SyncRunner } from './syncHost'
 import type { WindowManager } from './windowManager'
 
 const zId = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/)
@@ -188,11 +190,13 @@ export interface IpcContext {
   /** The kept one-minute candles of each trading day. */
   candleKeeper: CandleKeeper
   errors: ErrorLog
+  sync: SyncRunner
   /** Test-only switches; all false in normal use. */
   testHooks: { failSaves: boolean; quitChoice: 'ask' | 'keep' | 'quit'; clockOffsetMs: number }
 }
 
-export function registerIpc(context: IpcContext): void {
+/** `busy`: a backup is being written or put in place, or a file dialog is open: nothing may come in from his other computer. */
+export function registerIpc(context: IpcContext): { busy: () => boolean } {
   const { library, windows, shortcuts, hotkeys } = context
   // Only the path is remembered between the preview and the import. The archive itself is
   // closed in between, so the file is never held open while the user decides (on Windows an
@@ -200,6 +204,16 @@ export function registerIpc(context: IpcContext): void {
   let pendingImport: { token: string; filePath: string } | null = null
   /** Settles when the import that is running is done; null when none is. */
   let importing: Promise<unknown> | null = null
+  /** Requests that open a file dialog, or work on the whole collection, and are not over yet: meanwhile nothing comes in from his other computer. */
+  let engaged = 0
+  const engage = async <T>(work: () => Promise<T>): Promise<T> => {
+    engaged++
+    try {
+      return await work()
+    } finally {
+      engaged--
+    }
+  }
   /** Files written by this run (backups, a CSV export); the only paths "Show file" may reveal. */
   const revealable = new Set<string>()
 
@@ -420,7 +434,7 @@ export function registerIpc(context: IpcContext): void {
     library.setSession({ openNoteId })
   })
 
-  handle(IPC.exportBackup, async (): Promise<ExportResult> => {
+  handle(IPC.exportBackup, () => engage(async (): Promise<ExportResult> => {
     const win = windows.window
     if (!win) return { ok: false, error: 'The notes window is not available.' }
     const chosen = await dialog.showSaveDialog(win, {
@@ -445,9 +459,9 @@ export function registerIpc(context: IpcContext): void {
     } catch (error) {
       return { ok: false, error: `The backup could not be written: ${plainError(error)}` }
     }
-  })
+  }))
 
-  handle(IPC.inspectBackup, async (): Promise<ImportPreview | { error: string } | null> => {
+  handle(IPC.inspectBackup, () => engage(async (): Promise<ImportPreview | { error: string } | null> => {
     const win = windows.window
     if (!win) return null
     const chosen = await dialog.showOpenDialog(win, {
@@ -470,7 +484,7 @@ export function registerIpc(context: IpcContext): void {
     } catch (error) {
       return { error: plainError(error) }
     }
-  })
+  }))
 
   handle(IPC.runImport, async (payload): Promise<ImportResult> => {
     const { token, mode } = zImport.parse(payload)
@@ -488,6 +502,8 @@ export function registerIpc(context: IpcContext): void {
       await windows.requestFlush(1500)
       // From here on, so also while a big file is read once more: written now, it would be replaced.
       importing = new Promise<void>((resolve) => (over = resolve))
+      // What was just coming in from his other computer is in before the backup's safety copy is made.
+      await context.sync.idle(10_000)
       library.db.waitLonger(true)
       // Opened again here, which also re-validates the file in case it changed since the preview.
       reader = await BackupReader.open(filePath)
@@ -670,6 +686,32 @@ export function registerIpc(context: IpcContext): void {
   handle(IPC.openDataFolder, async () => (await shell.openPath(library.dataDir)) === '')
   handle(IPC.openErrors, async () => (await shell.openPath(context.errors.file)) === '')
 
+  // ---- keeping his computers the same
+
+  handle(IPC.syncState, (): SyncState => context.sync.state())
+  handle(IPC.syncLook, (): Promise<SyncState> => context.sync.look())
+  handle(IPC.syncStop, (): Promise<SyncState> => context.sync.stop())
+  // The window names a place by its id. A path only ever comes from a dialog here.
+  handle(IPC.syncStart, async (payload): Promise<SyncState> => {
+    const id = z.string().max(200).nullable().parse(payload)
+    if (id !== null) {
+      const place = context.sync.state().places.find((one) => one.id === id)
+      if (!place) throw new Error('That folder is not there any more.')
+      return context.sync.start(place.path, place.name)
+    }
+    const win = windows.window
+    if (!win) throw new Error('The notes window is not available.')
+    const chosen = await engage(() => dialog.showOpenDialog(win, { title: 'The folder both computers have', buttonLabel: 'Use this folder', properties: ['openDirectory', 'createDirectory'] }))
+    if (chosen.canceled || !chosen.filePaths[0]) return context.sync.state()
+    const { folder, name } = context.sync.picked(chosen.filePaths[0])
+    return context.sync.start(folder, name)
+  })
+  handle(IPC.syncBare, () => library.db.countTrash() === 0 && library.listLive().length === 0 && library.db.listLiveEntries().every((entry) => entry.data.draft))
+  handle(IPC.syncRead, (payload): SyncNotes => {
+    const ids = new Set(z.array(zId).max(100_000).parse(payload))
+    return { notes: ids.size === 0 ? [] : library.listLive().filter((note) => ids.has(note.id)), ...library.layoutState() }
+  })
+
   handle(IPC.showInFolder, (payload) => {
     const target = z.string().max(4000).parse(payload)
     // Only files this app itself wrote during this run can be revealed: the exported backup,
@@ -725,4 +767,6 @@ export function registerIpc(context: IpcContext): void {
     const parsed = zOpacityPreview.safeParse(value)
     if (parsed.success) windows.previewOpacity(parsed.data)
   })
+
+  return { busy: () => engaged > 0 || importing !== null }
 }

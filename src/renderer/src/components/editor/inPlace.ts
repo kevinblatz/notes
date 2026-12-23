@@ -1,0 +1,119 @@
+/**
+ * The open note takes in words written on his other computer without being opened again: only the
+ * blocks that differ are replaced, so the caret, what is selected, the scroll place and Ctrl+Z stay
+ * his. It is no step of his own: Ctrl+Z never takes the other computer's words out.
+ */
+import type { Editor } from '@tiptap/core'
+import type { Node as PMNode } from '@tiptap/pm/model'
+import { TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { KEEP_TIMES } from './entryTimes'
+
+const blocksOf = (doc: PMNode): PMNode[] => Array.from({ length: doc.childCount }, (_, index) => doc.child(index))
+
+interface Hunk {
+  /** Blocks `from` to `to` of what is here become `nextFrom` to `nextTo` of what is to be. */
+  from: number
+  to: number
+  nextFrom: number
+  nextTo: number
+}
+
+/** Where two lists of blocks differ, the longest run of blocks both have kept as it is. */
+function differences(here: readonly PMNode[], next: readonly PMNode[]): Hunk[] {
+  let start = 0
+  while (start < here.length && start < next.length && here[start]!.eq(next[start]!)) start++
+  let end = 0
+  while (end < here.length - start && end < next.length - start && here[here.length - 1 - end]!.eq(next[next.length - 1 - end]!)) end++
+  const rows = here.length - end - start
+  const cols = next.length - end - start
+  if (rows === 0 && cols === 0) return []
+  const whole = { from: start, to: here.length - end, nextFrom: start, nextTo: next.length - end }
+  // Two notes with nothing in common: worked out block by block it would take seconds and find nothing.
+  if (rows === 0 || cols === 0 || rows * cols > 1_000_000) return [whole]
+  const same = (row: number, col: number): boolean => here[start + row]!.eq(next[start + col]!)
+  const longest = Array.from({ length: rows + 1 }, () => new Uint32Array(cols + 1))
+  for (let row = rows - 1; row >= 0; row--)
+    for (let col = cols - 1; col >= 0; col--) longest[row]![col] = same(row, col) ? longest[row + 1]![col + 1]! + 1 : Math.max(longest[row + 1]![col]!, longest[row]![col + 1]!)
+  const hunks: Hunk[] = []
+  let [row, col] = [0, 0]
+  while (row < rows || col < cols) {
+    const [rowFrom, colFrom] = [row, col]
+    while (row < rows || col < cols) {
+      if (row < rows && col < cols && same(row, col)) break
+      if (col >= cols || (row < rows && longest[row + 1]![col]! >= longest[row]![col + 1]!)) row++
+      else col++
+    }
+    if (row > rowFrom || col > colFrom) hunks.push({ from: start + rowFrom, to: start + row, nextFrom: start + colFrom, nextTo: start + col })
+    while (row < rows && col < cols && same(row, col)) {
+      row++
+      col++
+    }
+  }
+  return hunks
+}
+
+const startsOf = (blocks: readonly PMNode[]): number[] => {
+  const starts = [0]
+  for (const block of blocks) starts.push(starts[starts.length - 1]! + block.nodeSize)
+  return starts
+}
+
+/** The change that makes the note say `next`; null when it does already. */
+export function changeTo(state: EditorState, next: PMNode): Transaction | null {
+  const [here, wanted] = [blocksOf(state.doc), blocksOf(next)]
+  const hunks = differences(here, wanted)
+  if (hunks.length === 0) return null
+  const [starts, nextStarts] = [startsOf(here), startsOf(wanted)]
+  const { tr } = state
+  // From the last to the first, so that the places of those before stay as they are.
+  for (const hunk of hunks.reverse()) {
+    let [from, to] = [starts[hunk.from]!, starts[hunk.to]!]
+    let [nextFrom, nextTo] = [nextStarts[hunk.nextFrom]!, nextStarts[hunk.nextTo]!]
+    // One block that says something else now: only the words in it that changed.
+    if (hunk.to - hunk.from === 1 && hunk.nextTo - hunk.nextFrom === 1 && here[hunk.from]!.sameMarkup(wanted[hunk.nextFrom]!)) {
+      const [old, now] = [here[hunk.from]!, wanted[hunk.nextFrom]!]
+      const first = old.content.findDiffStart(now.content)
+      const last = old.content.findDiffEnd(now.content as Parameters<typeof old.content.findDiffEnd>[0])
+      if (first !== null && last) {
+        const overlap = first - Math.min(last.a, last.b)
+        const more = Math.max(0, overlap)
+        ;[to, nextTo] = [from + 1 + last.a + more, nextFrom + 1 + last.b + more]
+        ;[from, nextFrom] = [from + 1 + first, nextFrom + 1 + first]
+      }
+    }
+    tr.replace(from, to, next.slice(nextFrom, nextTo))
+  }
+  // Only a hair's breadth of a cut can go wrong here; then the whole note is put in.
+  if (!tr.doc.eq(next)) return state.tr.replaceWith(0, state.doc.content.size, next.content)
+  return tr
+}
+
+/** Put `content` in the open note, the caret and what he sees staying where they are. */
+export function putInPlace(editor: Editor, content: unknown): void {
+  if (editor.isDestroyed) return
+  const { state, view } = editor
+  const tr = changeTo(state, state.schema.nodeFromJSON(content))
+  if (!tr) return
+  // Words that came in right at the caret go after it: he writes on where he was.
+  const { selection } = state
+  if (selection instanceof TextSelection) {
+    const at = (pos: number): number => Math.min(tr.mapping.map(pos, -1), tr.doc.content.size)
+    tr.setSelection(TextSelection.between(tr.doc.resolve(at(selection.anchor)), tr.doc.resolve(at(selection.head)), -1))
+  }
+  tr.setMeta(KEEP_TIMES, true).setMeta('addToHistory', false)
+
+  const scroller = view.dom.closest<HTMLElement>('.focus-scroll')
+  const anchor = scroller && scroller.scrollTop > 0 ? firstInSight(scroller, view.dom) : null
+  view.dispatch(tr)
+  // What he reads stays where it is on the screen.
+  if (scroller && anchor?.element.isConnected) scroller.scrollTop += anchor.element.getBoundingClientRect().top - anchor.top
+}
+
+function firstInSight(scroller: HTMLElement, text: HTMLElement): { element: Element; top: number } | null {
+  const from = scroller.getBoundingClientRect().top
+  for (const element of text.children) {
+    const { top, bottom } = element.getBoundingClientRect()
+    if (bottom > from) return { element, top }
+  }
+  return null
+}

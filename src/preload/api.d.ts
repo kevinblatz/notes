@@ -5,6 +5,7 @@ import type { PackedCandles } from '@shared/candles/pack'
 import type { HotkeyId } from '@shared/hotkeys'
 import type { DayChanges, DayKind, DayRow } from '@shared/qDays'
 import type { ImportFileInfo, QChartResult, WindowAction } from '@shared/ipc'
+import type { SyncNotes, SyncSettled, SyncState } from '@shared/sync/types'
 import type { CreateEntryInput, Entry, JournalConfig, JournalSnapshot, SaveConfigResult, SaveEntryInput, SaveEntryResult } from '@shared/trades/types'
 import type {
   AttachmentMeta,
@@ -147,6 +148,19 @@ export interface TnApi {
   openErrors(): Promise<boolean>
   /** Whether Windows starts the app when he signs in: asked of Windows. */
   startup(): Promise<Startup>
+  /** Keeping his computers the same, as the panel shows it. */
+  syncState(): Promise<SyncState>
+  /** The same, after looking for cloud folders again. */
+  syncLook(): Promise<SyncState>
+  /** Go through this place from now on, by its id; null: he picks a folder first. */
+  syncStart(place: string | null): Promise<SyncState>
+  syncStop(): Promise<SyncState>
+  /** Nothing of his is in this app yet. */
+  syncBare(): Promise<boolean>
+  /** Notes that came in, as they are stored now (those in Trash are left out), and the board. */
+  syncRead(notes: string[]): Promise<SyncNotes>
+  syncSettled(said: SyncSettled): void
+  syncPaged(token: string, ok: boolean): void
   showInFolder(path: string): Promise<void>
   edit(command: EditCommand): Promise<void>
   /** Answer a flush request: `saved` is false when the pending edit could not be written. */

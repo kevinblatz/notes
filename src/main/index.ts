@@ -39,6 +39,8 @@ import { dailyCopyAtStart, dailyCopyRunning } from './store/dailyCopy'
 import { Library } from './store/library'
 import { plainError, plainReason } from './store/plainError'
 import { countMissingPictures, markClosed, prepareProfile, restoreHalfDone, startedWithoutCopy, type StartReport } from './store/upgradeCopy'
+import { openSync } from './sync/engine'
+import { startSync } from './syncHost'
 import { TrayController } from './tray'
 import { installUpgrade } from './upgrade'
 import { lookUpWindowGeometry, windowGeometryStatus } from './windowGeometry'
@@ -414,6 +416,8 @@ async function main(): Promise<void> {
   // Whether the window holds something of his that is not stored yet: kept up to date by the window,
   // so that it can be read at a moment when there is no time to ask.
   let unsavedInWindow = false
+  /** A backup or a file dialog is open (ipc.ts). */
+  let engaged = (): boolean => false
 
   /**
    * Quit, or with `restart` quit and start again (a restore is done at the next start; under test
@@ -455,6 +459,8 @@ async function main(): Promise<void> {
     } catch {
       // If this write fails the next start simply reports an unclean exit.
     }
+    // What he just wrote still goes to his other computer when that is quick; else at the next start.
+    await sync.close(1500)
     await replay.shutdown()
     windows?.prepareToQuit()
     shortcuts.dispose()
@@ -683,7 +689,17 @@ async function main(): Promise<void> {
       hotkeys.askQ()
     }
   }, replay.permit)
-  registerIpc({
+  const sync = startSync({
+    library: lib,
+    windows: manager,
+    appVersion: app.getVersion(),
+    isTest,
+    now: () => Date.now(),
+    busy: () => quitInProgress || engaged(),
+    open: openSync,
+    failed: (what, error) => errors.add(what, error)
+  })
+  const requests = registerIpc({
     ...q,
     // The page says which tab is in front once it is up (and after every reload): a hotkey pressed before that is answered now.
     qActive: (active) => {
@@ -704,8 +720,10 @@ async function main(): Promise<void> {
     bias,
     candleKeeper,
     errors,
+    sync,
     testHooks
   })
+  engaged = requests.busy
 
   let prefs = lib.getPreferences()
   try {
@@ -724,6 +742,7 @@ async function main(): Promise<void> {
     bannerClock.check()
     shortcuts.retry()
     void copyRunning()
+    void sync.round()
     // Last night's news and prices are asked for again now, and not when their turn comes.
     if (!isTest) void bias.wake()
   })
@@ -755,7 +774,10 @@ async function main(): Promise<void> {
     storeNow()
     void manager.requestFlush(1000).then(storeNow)
   })
-  win.on('show', () => shortcuts.retry())
+  win.on('show', () => {
+    shortcuts.retry()
+    void sync.round()
+  })
   win.on('hide', () => {
     storeNow()
     hotkeys.windowHidden()
@@ -890,6 +912,8 @@ async function main(): Promise<void> {
       startReport,
       /** One look whether a new trading day has begun without its copy (every ten minutes in a real run). */
       copyToday: copyRunning,
+      /** Keeping his computers the same: a round by hand (its timer runs only when a test sets its pace). */
+      sync,
       /** One turn of the News tab's background refresh (its timer does not run under test). */
       newsTick: () => bias.tick(),
       /** One turn of the keeper of the day's candles, which follows it. */

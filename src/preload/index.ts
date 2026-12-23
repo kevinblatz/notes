@@ -7,6 +7,7 @@ import type { BiasRequest, IndicatorName, MapSymbol } from '@shared/bias/types'
 import type { HotkeyId } from '@shared/hotkeys'
 import { IPC, type WindowAction } from '@shared/ipc'
 import { PAGE_AT_ARG, pageStamp, putPageBack } from '@shared/pageStore'
+import type { SyncSettled } from '@shared/sync/types'
 import type { CreateEntryInput, JournalConfig, SaveEntryInput } from '@shared/trades/types'
 import type {
   CreateNoteInput,
@@ -90,6 +91,14 @@ const api: TnApi = {
   openDataFolder: () => ipcRenderer.invoke(IPC.openDataFolder),
   openErrors: () => ipcRenderer.invoke(IPC.openErrors),
   startup: () => ipcRenderer.invoke(IPC.startup),
+  syncState: () => ipcRenderer.invoke(IPC.syncState),
+  syncLook: () => ipcRenderer.invoke(IPC.syncLook),
+  syncStart: (place: string | null) => ipcRenderer.invoke(IPC.syncStart, place),
+  syncStop: () => ipcRenderer.invoke(IPC.syncStop),
+  syncBare: () => ipcRenderer.invoke(IPC.syncBare),
+  syncRead: (notes: string[]) => ipcRenderer.invoke(IPC.syncRead, notes),
+  syncSettled: (said: SyncSettled) => ipcRenderer.send(IPC.syncSettled, said),
+  syncPaged: (token: string, ok: boolean) => ipcRenderer.send(IPC.syncPaged, { token, ok }),
   showInFolder: (path: string) => ipcRenderer.invoke(IPC.showInFolder, path),
   edit: (command: EditCommand) => ipcRenderer.invoke(IPC.edit, command),
   flushDone: (token: string, saved: boolean) => ipcRenderer.send(IPC.flushDone, token, saved),

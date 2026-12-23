@@ -48,10 +48,18 @@ export interface SaverOptions {
   read: () => DraftSnapshot
   onState: (state: SaveState) => void
   onSaved: (note: Note, layout: BoardLayout | null) => void
+  /**
+   * The note as it came from his other computer, `theirs`, goes into the open editor, in place. `base`:
+   * the note both were written from; `typed`: he wrote since, and both are put together. Returns
+   * whether the editor now says something that `theirs` does not.
+   */
+  onTakeIn?: (theirs: Note, base: Note, typed: boolean) => boolean
 }
 
 export class NoteSaver {
   private revision: number | null
+  /** The note as it was last stored: what he has written since is what the editor says besides. */
+  private base: Note | null
   private dirty = false
   /** When the oldest change that has not been sent for saving was made. */
   private dirtySince: number | null = null
@@ -64,6 +72,7 @@ export class NoteSaver {
 
   constructor(private readonly options: SaverOptions) {
     this.revision = options.existing ? options.existing.revision : null
+    this.base = options.existing
   }
 
   get created(): boolean {
@@ -94,6 +103,25 @@ export class NoteSaver {
       this.timer = null
       void this.run()
     }, delay)
+  }
+
+  /** The note was written over by what came from his other computer (state/sync.ts). */
+  takeIn(theirs: Note): void {
+    // A save on its way finds that out by itself, or was there first.
+    if (this.running) return void this.running.then(() => this.takeIn(theirs))
+    if (this.revision === null || theirs.revision <= this.revision || this.disposed) return
+    this.dirty = this.together(theirs, this.dirty)
+    if (this.dirty) return this.touch()
+    if (this.timer !== null) window.clearTimeout(this.timer)
+    this.timer = this.dirtySince = null
+    if (this.state.kind === 'pending') this.setState({ kind: 'idle' })
+  }
+
+  private together(theirs: Note, typed: boolean): boolean {
+    const more = this.base !== null && (this.options.onTakeIn?.(theirs, this.base, typed) ?? typed)
+    this.base = theirs
+    this.revision = theirs.revision
+    return more
   }
 
   /** Write now. Resolves true once everything typed so far is stored (or there was nothing to store). */
@@ -142,10 +170,17 @@ export class NoteSaver {
             ...(snapshot.q ? { q: snapshot.q } : {})
           })
           this.revision = created.note.revision
+          this.base = created.note
           this.options.onSaved(created.note, created.layout)
         } else {
           this.setState({ kind: 'saving' })
           let result = await api.saveNote({ id: this.options.id, expectedRevision: this.revision, ...snapshot })
+          if (!result.ok && result.reason === 'stale' && this.base && !sameWords(this.base, result.current)) {
+            // His other computer's words came in while he typed: both stand, in the editor and in the note.
+            this.together(result.current, true)
+            this.dirty = true
+            continue
+          }
           if (!result.ok && result.reason === 'stale') {
             // Something else touched the note (for example a checklist tick on the board).
             // The editor holds the newest writing, so save again on top of the stored revision.
@@ -155,6 +190,7 @@ export class NoteSaver {
             throw new Error(result.reason === 'missing' ? 'This note is no longer in your collection (it may have been deleted).' : 'The note changed elsewhere while saving.')
           }
           this.revision = result.note.revision
+          this.base = result.note
           this.options.onSaved(result.note, null)
         }
         this.failures = 0
@@ -183,6 +219,9 @@ export class NoteSaver {
     if (this.retryTimer !== null) window.clearTimeout(this.retryTimer)
   }
 }
+
+/** Whether two states of a note say the same (its q switch, its place and whether it is folded aside). */
+export const sameWords = (a: Note, b: Note): boolean => a.title === b.title && JSON.stringify([a.tags, a.content]) === JSON.stringify([b.tags, b.content])
 
 export function cleanMessage(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error)
