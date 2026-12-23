@@ -136,7 +136,7 @@ it('asks about what was are questions; only "remember" and a statement is someth
     expect(intent(text, 'followup').lane, text).toBe('ask')
   }
   for (const [text, body] of [
-    ['remember that I wait for the retest', 'I wait for the retest'],
+    ['remember that I wait for a retest', 'I wait for a retest'],
     ['Remember, no trades in the first five minutes', 'no trades in the first five minutes'],
     ['remember to size down after two losses', 'to size down after two losses'],
     ['remember when in doubt stay out', 'when in doubt stay out'],

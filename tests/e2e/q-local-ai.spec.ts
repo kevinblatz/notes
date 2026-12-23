@@ -56,7 +56,7 @@ test('an AI on this PC answers with nothing set; his switch turns it off for goo
   const models = { 'made-up-words:1b': ['completion'], 'maker/made-up:4b': ['completion', 'vision'] }
   await onThisPc(ctx.app, models)
   // What Q knows by itself asks nothing of it.
-  await tell(page, 'remember that I wait for the retest')
+  await tell(page, 'remember that I wait for a retest')
   await expect(last(page)).toContainText('Saved on this device')
   expect(await asked(ctx.app)).toEqual([])
   await tell(page, 'talk me through waiting')

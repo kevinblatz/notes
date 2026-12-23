@@ -42,7 +42,7 @@ const lines = (page: Page) => page.locator('.q-conversation article')
 
 test('a rule he told Q is there after a crash two seconds later, and one bad number costs only that number', async () => {
   let page = await start()
-  await tell(page, 'remember that I wait for the retest')
+  await tell(page, 'remember that I wait for a retest')
   await expect(page.getByText('Saved on this device')).toBeVisible()
   await page.waitForTimeout(2_500)
   await crash(ctx.app)
@@ -59,7 +59,7 @@ test('a rule he told Q is there after a crash two seconds later, and one bad num
   page = await start({ dataDir: ctx.dataDir })
   await page.getByRole('button', { name: 'Q settings' }).click()
   await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Memory' }).click()
-  await expect(page.locator('.qs-fact')).toHaveText(/I wait for the retest/)
+  await expect(page.locator('.qs-fact')).toHaveText(/I wait for a retest/)
   await expect(page.getByText('One setting could not be read. Your rules are all here.')).toBeVisible()
 })
 
@@ -72,9 +72,9 @@ test('Q says back what it keeps, Undo takes it out again, and a question that st
     await page.getByRole('button', { name: 'Back to Q' }).click()
     return facts
   }
-  await tell(page, 'remember that I wait for the retest')
-  await expect(lines(page).last()).toContainText('Saved on this device · “I wait for the retest”')
-  expect(await memory()).toEqual([expect.stringContaining('I wait for the retest')])
+  await tell(page, 'remember that I wait for a retest')
+  await expect(lines(page).last()).toContainText('Saved on this device · “I wait for a retest”')
+  expect(await memory()).toEqual([expect.stringContaining('I wait for a retest')])
   await lines(page).last().getByRole('button', { name: 'Undo' }).click()
   await expect(lines(page).last()).toContainText('Taken out of memory.')
   await tell(page, 'remember when I shorted the high')

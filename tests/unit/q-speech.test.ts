@@ -143,7 +143,7 @@ describe('What is heard because Q was opened, with no press on the mic', () => {
       expect(state).toMatchObject({ draft: raw, lane: 'ask', warning: 'Review the transcript, then press Enter.' })
     }
   )
-  it.each(['How was today', 'What is my win rate', 'Why did I lose today', 'Hey Q, what’s up', 'Explain order blocks', 'What happened between 9:30 and 10:15', 'Should I take this', 'What does the news say'])(
+  it.each(['How was today', 'What is my win rate', 'Why did I lose today', 'Hey Q, what’s up', 'Explain order blocks', 'What happened between 9:30 and 10:15', 'Is this a good short', 'What does the news say'])(
     'sends what he asks Q: %s',
     async (raw) => {
       await open(raw, true)
@@ -152,7 +152,7 @@ describe('What is heard because Q was opened, with no press on the mic', () => {
   )
   it.each([
     ['Log a trade, short MES at 7,104', 'log'],
-    ['I took a short on MES', 'log'],
+    ['I took an MNQ long', 'log'],
     ['I’m in', 'ask'],
     ['I’m passing', 'ask']
   ])('sends a trade and a decision he tells: %s', async (raw, lane) => {

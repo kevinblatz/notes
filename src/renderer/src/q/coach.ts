@@ -22,7 +22,7 @@ const PAST = /\b(?:\w{2,}ed|took|got|made|lost|hit|swept|ran|had|was|were|did|di
 /**
  * He asks about something that was: "remember when I shorted the high", "remember that trade on
  * Tuesday", "Remember, how did I do?". Only "remember" and a statement is for Q's memory: "remember
- * that I wait for the retest", "remember when in doubt stay out".
+ * that I wait for a retest", "remember when in doubt stay out".
  */
 export function asksBack(text: string): boolean {
   const [, doYou, about] = /^(?:hey\s+)?(?:q[,.:]?\s+)?(?:please\s+)?(do (?:you|u) (?:still )?)?remember\b[\s,:]*(.*)$/is.exec(text.trim()) ?? []

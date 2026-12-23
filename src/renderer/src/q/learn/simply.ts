@@ -17,7 +17,7 @@ export const simply: Record<string, Simply> = {
     example: [
       'A candle opens at 5010.00, spikes to 5020.00 and closes at 5008.00.',
       'The wick above its body, 5010.00 to 5020.00: 10 points. That is the rejection block.',
-      'Later price comes back up to 5012.00, into the wick. Watch if it turns down there.',
+      'Later price is at 5012.00 again, inside the wick. Watch if it turns down there.',
       'A close above 5020.00 ends the idea.'
     ]
   },
@@ -35,7 +35,7 @@ export const simply: Record<string, Simply> = {
     example: [
       'Candle 1 has its high at 5003.00. Candle 2 runs up. Candle 3 has its low at 5007.00.',
       'The gap is 5003.00 to 5007.00: 4 points ($20 a contract). Its middle, the CE, is 5005.00.',
-      'Had candle 3 dipped to 5003.00, there would be no gap.'
+      'If candle 3 dips to 5003.00, there is no gap.'
     ]
   },
   inverse: {
@@ -43,7 +43,7 @@ export const simply: Record<string, Simply> = {
     example: [
       'A bullish gap sits at 5003.00 to 5007.00.',
       'A candle closes at 5001.50, below all of it. It failed as support, so it is an inversion gap now.',
-      'Price comes back up to 5004.00, into it from below. Watch if it turns down there.',
+      'Price rises to 5004.00, into it from below. Watch if it turns down there.',
       'A close above 5007.00 ends the idea.'
     ]
   },
@@ -86,7 +86,7 @@ export const simply: Record<string, Simply> = {
     example: [
       'A bullish order block sits at 5001.00 to 5004.00.',
       'Price closes at 4998.50, below it, and breaks the last swing low. The block failed.',
-      'When price comes back up into 5001.00 to 5004.00, that is a bearish breaker.',
+      'When price rises back into 5001.00 to 5004.00, that is a bearish breaker.',
       'A close above 5004.00 ends the idea.'
     ]
   },
@@ -115,7 +115,7 @@ export const simply: Record<string, Simply> = {
     ]
   },
   draw: {
-    plain: 'Price goes from one obvious spot to the next: a gap inside the range, or the high or low outside it.',
+    plain: 'Price goes from one obvious spot to the next: a gap inside the range, or a high or low outside it.',
     example: [
       'The range is 5000.00 to 5040.00 and price is at 5022.00.',
       'Inside it sits an open gap at 5012.00, internal liquidity. From 5022.00 to 5012.00: 10 points.',
@@ -128,7 +128,7 @@ export const simply: Record<string, Simply> = {
     example: [
       'MES takes its morning high of 5020.00 and trades 5022.00.',
       'MNQ has its morning high at 18050.00 and only gets to 18038.00.',
-      'One made a new high, the other did not. That is SMT at the highs, a warning if you are long.',
+      'One made a new high, the other did not. That is SMT, a warning if you are long.',
       'Once MNQ trades above 18050.00 too, it is gone.'
     ]
   },
@@ -205,7 +205,7 @@ export const simply: Record<string, Simply> = {
       'MES opens at 5010.00 at 8:30 AM.',
       'Drive: it goes straight to 5022.00 and does not come back.',
       'Test drive: it dips to 5006.00, a low from yesterday, and then runs to 5022.00.',
-      'Rejection reversal: it pushes to 5016.00, gives it all back and trades 5003.00.'
+      'Rejection reversal: it pushes to 5016.00, gives all of that back and trades 5003.00.'
     ]
   },
   relative: {
@@ -245,7 +245,7 @@ export const simply: Record<string, Simply> = {
     example: [
       'On the 1-hour chart MES sits between 5000.00 and 5060.00. Price is 5012.00, near the bottom.',
       'Up there is room, 5012.00 to 5060.00: 48 points. Down there is less, 5012.00 to 5000.00: 12 points.',
-      'So on the 1-minute chart you wait for a long.',
+      'So on a 1-minute chart you wait for a long.',
       'Go by the last hour that closed. The one still running can change.'
     ]
   },

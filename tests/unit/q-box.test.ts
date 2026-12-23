@@ -206,9 +206,9 @@ describe('Q’s box while Q works', () => {
   })
 
   it('a rule is words: a chart that hangs on the box stays there for the trade', async () => {
-    memory.patch({ draft: 'remember that I wait for the retest', images: ['data:image/png;base64,AAAA'] })
+    memory.patch({ draft: 'remember that I wait for a retest', images: ['data:image/png;base64,AAAA'] })
     await send()
-    expect(memory.q().facts.map((fact) => fact.text)).toEqual(['I wait for the retest'])
+    expect(memory.q().facts.map((fact) => fact.text)).toEqual(['I wait for a retest'])
     expect(memory.q()).toMatchObject({ draft: '', images: ['data:image/png;base64,AAAA'] })
   })
 
@@ -217,12 +217,12 @@ describe('Q’s box while Q works', () => {
       memory.patch({ draft })
       await send()
     }
-    await tell('remember that I wait for the retest')
+    await tell('remember that I wait for a retest')
     const [fact] = memory.q().facts
-    expect(memory.q().lines.at(-1)).toMatchObject({ text: 'Saved on this device · “I wait for the retest”', source: 'Memory', fact: fact!.id })
+    expect(memory.q().lines.at(-1)).toMatchObject({ text: 'Saved on this device · “I wait for a retest”', source: 'Memory', fact: fact!.id })
     await start()
     expect(memory.q().lines.at(-1)).toMatchObject({ fact: fact!.id })
-    await tell('remember that I wait for the retest')
+    await tell('remember that I wait for a retest')
     expect(memory.q().lines.at(-1)).toMatchObject({ text: 'That is already in my memory.', fact: undefined })
     expect(memory.q().facts).toEqual([fact])
     await tell('remember ' + 'a long one, '.repeat(40))
