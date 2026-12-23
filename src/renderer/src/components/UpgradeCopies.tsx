@@ -247,7 +247,7 @@ export function UpgradeCopies({ status, busy, error, restore }: Copies) {
     <section className="setting-section" data-testid="upgrade-copies">
       <h2>Copies made by updates</h2>
       <p className="setting-help">
-        The first time a new version starts, Trading Notes copies your notes, trade journal and settings and Q’s memory, decisions and AI setting into the backups folder,
+        The first time a new version starts, Trading Notes copies your notes, trade journal and settings, Q’s memory and AI setting and what you told Q into the backups folder,
         before anything changes. The last 3 are kept, but a copy made again for the same update never pushes out its first one. Screenshots and replay videos stay where they are.
       </p>
       {start?.state === 'failed' ? (

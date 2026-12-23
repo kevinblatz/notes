@@ -7,7 +7,6 @@ import {
   FlaskConical,
   Focus,
   ScanSearch,
-  NotebookText,
   Database,
   FolderOpen
 } from 'lucide-react'
@@ -15,11 +14,10 @@ import { useQ, patch } from '../memory'
 import { useTape } from '../tape/controller'
 import { useJournal } from '../insights/evidence'
 import { openJournal } from '../review'
-import { useMoments, useMomentError, loadMoments } from './moments'
+import { useMomentError, loadMoments } from './moments'
 import { getSeries, type Series } from './data'
 import { goLab, type LabRoute } from './routes'
 import PriceLibrary, { intervalText } from './PriceLibrary'
-import Decisions from './DecisionLog'
 import { issue } from '../coach'
 import './lab.css'
 const Matches = lazy(() => import('../matches/Matches'))
@@ -34,8 +32,6 @@ const start: LabRoute = { panel: 'home' }
 
 function Home({ series, exit, count }: { series?: Series; exit: () => void; count: number }) {
   const phase = useTape((s) => s.phase)
-  const moments = useMoments()
-  const last = moments.at(-1)
   return (
     <div className="qlab">
       <div className="lab-band">
@@ -110,16 +106,6 @@ function Home({ series, exit, count }: { series?: Series; exit: () => void; coun
                   ' bars selected'
                 : 'Load MNQ or MES from News, or add candle CSVs.'}
             </small>
-          </div>
-          <ChevronRight size={18} />
-        </button>
-        <button className="lab-line" onClick={() => goLab('moments')}>
-          <i>
-            <NotebookText size={20} />
-          </i>
-          <div>
-            <strong>Decisions{last ? ' · ' + moments.length : ''}</strong>
-            <small>{last ? last.text.slice(0, 112) : 'Save a plan, entry, exit or pass with your voice.'}</small>
           </div>
           <ChevronRight size={18} />
         </button>
@@ -202,8 +188,6 @@ export default function Lab({ openTrades, onExit }: { openTrades: () => void; on
               })
             }}
           />
-        ) : panel === 'moments' ? (
-          <Decisions entryId={entryId} openTrades={openTrades} onBack={returnHome} />
         ) : panel === 'scenarios' ? (
           <Scenarios {...shared} />
         ) : panel === 'behavior' ? (

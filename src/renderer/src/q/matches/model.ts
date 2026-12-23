@@ -163,7 +163,7 @@ export function savedSetup(
   const tags = before.flatMap((m) => words(m.text, journal, config).tags)
   // A market read he wrote in his notes before the entry is part of what he saw before it, like a
   // Before picture: only words written, and never changed, before the entry (collect.ts
-  // `readsBefore`), and only a read about this market and this side, as a Decisions mark is above.
+  // `readsBefore`), and only a read about this market and this side, as what he told Q is above.
   if (notesBefore) for (const text of notesBefore(at)) if (aboutTrade(text, journal, symbol, side)) tags.push(...words(text, journal, config).tags)
   // A journal setup or confluence can be edited after exit. Without a
   // timestamped pre-entry version we can't use those labels as inputs.

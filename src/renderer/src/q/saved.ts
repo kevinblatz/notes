@@ -82,7 +82,7 @@ export const chatLine = z.object({
   research: besides(
     z
       .enum(['replay', 'machine', 'matches', 'scenarios', 'behavior', 'prices', 'moments', 'home'])
-      .transform((value) => (value === 'machine' ? undefined : value)) // Preserve earlier messages without a retired link.
+      .transform((value) => (value === 'machine' || value === 'moments' ? undefined : value)) // Preserve earlier messages without a retired link.
   ),
   researchQuery: besides(z.string()),
   entry: besides(z.string()),

@@ -19,7 +19,7 @@ export function loadMoments(): Promise<void> {
   return (pending ??= readAll<unknown>('ideas')
     .then((rows) => rebuild(rows.flatMap((row) => readMoment(row) ?? []).sort((a, b) => a.at - b.at)))
     .catch((err) => {
-      store.setState({ error: 'Could not read the local decision log. Check disk space and reopen Trading Notes.' })
+      store.setState({ error: 'I couldn’t read what you told Q. Check disk space and reopen Trading Notes.' })
       pending = undefined
       throw err
     }))

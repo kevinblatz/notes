@@ -208,7 +208,7 @@ export default function Matches({
     }
   }
   useEffect(() => {
-    void loadMoments().catch(() => note('The decision log could not be opened. Check your storage.'))
+    void loadMoments().catch(() => note('What you told Q could not be read. Check disk space and reopen Trading Notes.'))
     return () => req.current?.abort()
   }, [])
   // The journal view follows the selected trade and its media automatically.

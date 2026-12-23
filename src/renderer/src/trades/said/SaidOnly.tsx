@@ -35,7 +35,7 @@ function toldAt(ms: number, zone: string, onDay: string, today: string): string 
 
 /**
  * What Q keeps by the trade's own id comes with the link (said-only entries can have them like any
- * trade): Q's notes on it (the "Log a trade" note, links he made in Decisions), its trade check-in
+ * trade): what he told Q that is linked to it, its trade check-in
  * (only when the trade from the file has none), and its linked videos. Resolves what could not be
  * moved; that stays on the said-only entry in the Trash. Undo takes back the link, not these:
  * they stay on the trade from the file, where nothing of them is lost.

@@ -138,7 +138,7 @@ It holds:
 | --- | --- |
 | Your notes, trade journal, every setting, and words you typed in a box and had not placed yet | `library\notes.db`, with anything still in its `-wal` file folded into the copy |
 | Q's memory and chat, check-ins, voice, recorder and study settings | `Local Storage\`, and again in `library\notes.db`, which has all of the chat |
-| Q's Decisions, their chart frames, saved prices and picture matches | `IndexedDB\`; the decisions again in `library\notes.db` |
+| What you told Q at the chart, the chart frames with it, saved prices and picture matches | `IndexedDB\`; what you told Q again in `library\notes.db` |
 | Q's AI setting | `q-provider.json` |
 | Links from your trades to your own videos | `trade-videos.sqlite` |
 | The folder you chose for replays | `q-replay-location.json` |
@@ -265,7 +265,8 @@ Settings (**Ctrl + ,**) → *Hotkeys*.
 | **Ctrl + Alt + J** | **Log a trade.** The trade box opens at the top of the notes: type what happened, messy is fine, and press **Enter** to save it to the trade journal (**Shift + Enter** for a new line). What you type is kept as you type it, so **Esc**, or hiding the notes, loses nothing: the words are still in the box next time. When the **Trades** tab is already in front, the caret goes into the box at the top of the Log instead. Afterwards the keyboard goes back to where it was, as for a quick note. |
 
 *Today's session log* is one ordinary note per day, titled like *Session log · Wed 25 Nov* and
-placed at the top of the board the first time you use it that day. Its lines are normal
+placed at the top of the board the first time you use it that day. A quick note on a Saturday, or on a
+Sunday before 5:00 PM Chicago, goes into Friday's; from Sunday 5:00 PM on it goes into Monday's. Its lines are normal
 paragraphs: searchable, editable and movable like any note. Delete it and the next quick note
 starts a new one. If the log is open in the editor when a quick note or snapshot arrives, it is
 added right there, below what you are typing.
@@ -1039,8 +1040,8 @@ recording folder and original linked videos. A journal backup cannot restore tho
 - **Export backup** writes one `.tnbackup` file containing every note (including Trash), every
   screenshot at full resolution, your arrangement, pins and settings, your trade journal with
   both calendars (Eval and Funded) and which one was showing, the one-minute prices kept of your
-  trading days, and what Q remembers: your rules, the whole chat, your Decisions, check-ins and
-  lesson notes. Not in it: replay videos, price files you gave Q's lab, and earlier versions of
+  trading days, and what Q remembers: your rules, the whole chat, what you told it at the
+  chart, check-ins and lesson notes. Not in it: replay videos, price files you gave Q's lab, and earlier versions of
   notes. A screenshot whose file is gone or damaged is counted, and the rest
   is written. Keep a copy somewhere other than this computer.
 - **Import** first shows what the chosen file contains. Then you choose:
@@ -1057,7 +1058,7 @@ recording folder and original linked videos. A journal backup cannot restore tho
     goes into the notes that are there afterwards.
 
 - **Last copy** is the copy the app makes by itself, once every trading day (one begins at
-  5:00 PM Chicago): your notes and journal, Q's memory, check-ins and Decisions, its AI setting and
+  5:00 PM Chicago): your notes and journal, Q's memory, check-ins and what you told it at the chart, its AI setting and
   the links to your videos. It is read through before it counts, so a damaged file never takes the
   place of a good copy. The last 7 days and one a week for the 4 weeks before are kept, in
   `library\backups\daily-…`. **Restore…** puts one back, and can be undone. Screenshots are not

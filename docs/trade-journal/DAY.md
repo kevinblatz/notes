@@ -502,6 +502,10 @@ The page is in the order he looks at it: the money (1), the trades (5), what he 
    all". Lines that stand on the page of a trade out of his file fold into "6 lines on your trades".
    It is read each time and never copied, so q off, or a line deleted, takes it away at once, and
    nothing here makes or changes a trade. Q marks, tags and figures do not read it.
+   A setup he passes on, told to Q at the chart ("I'm passing on the short, no shift yet"), is no line
+   but the "Didn't take it" entry 4.2 makes of one, there at once (q/capture/pass.ts); told again in
+   the box in the evening, his words go onto it. What an entry holds as its own words is never listed
+   beside it (q/notes/around.ts `toldApart`).
    The day of a line is the day he wrote it: Monday to Friday the date itself, evening included; a
    Saturday's, and a Sunday's before 5 PM, is Friday's; a Sunday evening's is Monday's (shared/
    sessionLog.ts `dayOfWriting`; the quick note's session log goes by the same).

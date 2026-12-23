@@ -20,7 +20,7 @@ export type CopyItemId = (typeof COPY_ITEM_IDS)[number]
 export const COPY_ITEM_LABELS: Record<CopyItemId, { label: string; name: string }> = {
   notes: { label: 'your notes, trade journal and settings', name: 'library\\notes.db' },
   localStorage: { label: 'Q’s memory and check-ins, your drafts and window choices', name: 'Local Storage' },
-  indexedDB: { label: 'Q’s Decisions, chart frames and saved prices', name: 'IndexedDB' },
+  indexedDB: { label: 'what you told Q at the chart, chart frames and saved prices', name: 'IndexedDB' },
   provider: { label: 'Q’s AI setting', name: 'q-provider.json' },
   videoLinks: { label: 'the links to your trade videos', name: 'trade-videos.sqlite' },
   replayFolder: { label: 'where your replays are kept', name: 'q-replay-location.json' }
@@ -197,7 +197,7 @@ export function copyTitle(copy: Pick<UpgradeCopy, 'kind' | 'from' | 'to'> & { oc
   return copy.occasion === 'late' ? `${title} (made after ${copy.to} had run)` : title
 }
 
-/** A folder's name with what it holds: "the IndexedDB folder (Q’s Decisions, chart frames and saved prices)". */
+/** A folder's name with what it holds: "the IndexedDB folder (what you told Q at the chart, chart frames and saved prices)". */
 const folderOf = (id: CopyItemId): string => `the ${COPY_ITEM_LABELS[id].name} folder (${COPY_ITEM_LABELS[id].label})`
 
 /** What a copy made at this start is, in one sentence, by why it was made. */

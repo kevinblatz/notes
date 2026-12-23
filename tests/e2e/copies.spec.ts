@@ -6,9 +6,11 @@ import { spawn } from 'node:child_process'
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, rmSync, truncateSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
+import { dayOfWriting } from '@shared/sessionLog'
 import { expect, test } from './fixtures'
 import { boardLabels, noteByText, writeNote } from './helpers'
 import { APP, launch, removeDataDir, ROOT, freshDataDir, type Launched } from './launch'
+import { openCalendar, storedLog } from './trades-helpers'
 
 const dirs: string[] = []
 const fresh = (): string => {
@@ -148,14 +150,16 @@ const askQ = async (page: Page, words: string): Promise<void> => {
   await page.locator('#q-input').press('Enter')
 }
 const lastFromQ = (page: Page) => page.locator('.q-bubble').last()
-/** What Q has of the things he told it he did, on its Decisions page. */
-async function expectDecisions(page: Page, words: string[]): Promise<void> {
-  await page.getByTestId('tab-q').click()
-  await page.locator('.q-header').getByRole('button', { name: 'Lab', exact: true }).click()
-  await page.getByTestId('q-lab').getByText('Decisions · ' + words.length).click()
-  await expect(page.locator('.lab-decision')).toHaveCount(words.length)
-  for (const each of words) await expect(page.locator('.lab-decision').filter({ hasText: each })).toHaveCount(1)
-  await page.locator('.q-header').getByRole('button', { name: 'Log', exact: true }).click()
+/** What he told Q he did, on that day's page in Trades: his words, and the setup he passed on as the entry it is. */
+async function expectTold(page: Page, [said, passed]: readonly [string, string]): Promise<void> {
+  await openCalendar(page)
+  await page.locator(`[data-testid="calendar-day"][data-day="${dayOfWriting(Date.now())}"]`).click()
+  const day = page.getByTestId('day-page')
+  await expect(day.getByTestId('said-to-q')).toHaveCount(1)
+  await expect(day.getByTestId('said-to-q')).toContainText(said)
+  await expect(day.getByTestId('day-card')).toHaveCount(1)
+  await expect(day.getByTestId('day-card-mark')).toHaveText('missed')
+  expect((await storedLog(ctx!.app)).map(({ data }) => data.rawText)).toEqual([passed])
 }
 
 test('what he told Q is there after the browser storage was lost, and in a backup put into another PC; one in Trash comes back at a click', async () => {
@@ -163,8 +167,8 @@ test('what he told Q is there after the browser storage was lost, and in a backu
   let { page } = await start(dir)
   await askQ(page, 'Remember that I wait for a retest.')
   await expect(lastFromQ(page)).toContainText('Saved on this device')
-  const decided = ['I’m in, made-up MES long.', 'I’m passing on the next one.']
-  for (const words of decided) {
+  const told = ['I’m in, made-up MES long.', 'I’m passing on the next one.'] as const
+  for (const words of told) {
     await askQ(page, words)
     await expect(lastFromQ(page)).toContainText('Saved')
   }
@@ -176,7 +180,7 @@ test('what he told Q is there after the browser storage was lost, and in a backu
   ;({ page } = await start(dir))
   await askQ(page, 'What are my rules?')
   await expect(lastFromQ(page)).toContainText('I wait for a retest')
-  await expectDecisions(page, decided)
+  await expectTold(page, told)
   await page.getByTestId('tab-notes').click()
   const file = join(fresh(), 'his.tnbackup')
   await ctx!.app.evaluate(({ dialog }, filePath) => {
@@ -214,5 +218,5 @@ test('what he told Q is there after the browser storage was lost, and in a backu
   await expect.poll(() => boardLabels(page)).toEqual(['Written on this PC'])
   await askQ(page, 'What are my rules?')
   await expect(lastFromQ(page)).toContainText('I wait for a retest')
-  await expectDecisions(page, decided)
+  await expectTold(page, told)
 })

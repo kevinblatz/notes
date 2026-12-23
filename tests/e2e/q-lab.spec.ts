@@ -1,7 +1,8 @@
 import { test, expect } from './fixtures'
 import { launch, removeDataDir, setWindowSize } from './launch'
-import { storedLog } from './trades-helpers'
+import { openCalendar, storedLog } from './trades-helpers'
 import type { Page } from '@playwright/test'
+import { dayOfWriting } from '@shared/sessionLog'
 
 async function snap(page: Page, name: string) {
   if (process.env.Q_LAB_SHOTS) {
@@ -26,7 +27,7 @@ test('Lab opens all reviews from a single journal at desktop and dock widths', a
     await expect(lab.getByText('Time Machine')).toHaveCount(0)
     await expect(lab.getByRole('button', { name: 'Open Trades', exact: true })).toBeVisible()
     await snap(page, 'lab-' + width)
-    for (const name of ['Session replay', 'Similar setups', 'What if', 'Behavior', 'Decisions', 'Price history']) {
+    for (const name of ['Session replay', 'Similar setups', 'What if', 'Behavior', 'Price history']) {
       await lab
         .locator('button')
         .filter({ has: page.getByText(name, { exact: true }) })
@@ -44,26 +45,33 @@ test('Lab opens all reviews from a single journal at desktop and dock widths', a
   removeDataDir(dataDir)
 })
 
-test('ideas and price imports persist without recording fills, and a rejected CSV leaves saved prices intact', async () => {
+test('what he tells Q at the chart and price imports persist without recording fills, and a rejected CSV leaves saved prices intact', async () => {
   const { app, page, quit, dataDir } = await launch({ args: ['--q'], size: { width: 860, height: 900 } })
   const input = page.getByLabel('Message Q')
   for (const [words, receipt] of [
     ['Looking at an MNQ long on a sweep', 'Idea · MNQ long'],
     ["I'm in.", 'Entry · MNQ long'],
     ["I'm out. I was nervous.", 'Exit · MNQ long'],
-    ["I'm passing.", 'Kept out of your trading results.']
+    ["I'm passing.", 'Saved as “Didn’t take it” in Trades.']
   ] as const) {
     await input.fill(words)
     await input.press('Enter')
     await expect(page.locator('.q-bubble').last()).toContainText(receipt)
   }
-  expect(await storedLog(app)).toHaveLength(0)
+  // A setup he passes on is a setup he did not take: no trade, in no figure.
+  const passed = async (from: typeof app): Promise<unknown[]> => (await storedLog(from)).map(({ data }) => [data.rawText, data.missed, data.outcome, data.contracts])
+  expect(await passed(app)).toEqual([["I'm passing.", true, null, null]])
+  // The other three stand on that day among his notes.
+  const today = dayOfWriting(Date.now())
+  const told = async (of: Page): Promise<void> => {
+    await openCalendar(of)
+    await of.locator(`[data-testid="calendar-day"][data-day="${today}"]`).click()
+    await expect(of.getByTestId('day-page').getByTestId('said-to-q')).toContainText(['Looking at an MNQ long on a sweep', "I'm in.", "I'm out. I was nervous."])
+  }
+  await told(page)
+  await page.getByTestId('tab-q').click()
   const lab = page.getByTestId('q-lab')
   const home = page.locator('.q-header').getByRole('button', { name: 'Lab', exact: true })
-  await home.click()
-  await lab.getByText('Decisions · 4').click()
-  await expect(lab.locator('.lab-decision')).toHaveCount(4)
-  await snap(page, 'decisions')
   await home.click()
   await lab.getByText('Price history', { exact: true }).click()
   const csv =
@@ -84,8 +92,8 @@ test('ideas and price imports persist without recording fills, and a rejected CS
   const reopened = await launch({ dataDir, args: ['--q'] })
   await reopened.page.locator('.q-header').getByRole('button', { name: 'Lab', exact: true }).click()
   await expect(reopened.page.getByTestId('q-lab')).toContainText('180 bars selected')
-  await expect(reopened.page.getByTestId('q-lab')).toContainText('Decisions · 4')
-  expect(await storedLog(reopened.app)).toHaveLength(0)
+  expect(await passed(reopened.app)).toHaveLength(1)
+  await told(reopened.page)
   await reopened.quit()
   removeDataDir(dataDir)
 })

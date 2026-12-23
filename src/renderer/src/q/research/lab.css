@@ -125,8 +125,7 @@
   font-weight: 590;
 }
 .lab-list,
-.lab-review,
-.lab-decision {
+.lab-review {
   border-radius: 16px;
   border: 1px solid #dae5e2;
   background: #fff;
@@ -271,45 +270,6 @@
   padding: 12px;
   border-radius: 12px;
   font-size: 14px;
-}
-.lab-detail {
-  border-top: 1px solid #e5eeea;
-  padding: 14px;
-}
-.lab-detail img {
-  width: 100%;
-  height: auto;
-  max-height: 500px;
-  object-fit: contain;
-}
-.lab-detail p {
-  white-space: pre-line;
-}
-.lab-detail input,
-.lab-detail select {
-  width: 100%;
-  margin-block: 5px;
-}
-.qlab .lab-decision {
-  margin: 8px 0;
-}
-.qlab .lab-decision > .lab-wide {
-  width: 100%;
-  padding: 17px;
-}
-.qlab .lab-decision .lab-wide strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.qlab .lab-decision .lab-wide svg:last-child {
-  margin-left: auto;
-  flex: none;
-}
-.qlab .lab-detail summary {
-  font-size: 13px;
-  cursor: pointer;
-  color: var(--q-mint);
 }
 .lab-source {
   justify-content: center;

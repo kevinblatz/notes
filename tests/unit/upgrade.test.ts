@@ -252,12 +252,12 @@ describe('when the copy is made', () => {
     // Settings says so, and so does the line shown once the window loads.
     expect(describeCopy(listCopies(profile)[0]!).items.find((entry) => entry.id === 'indexedDB')).toMatchObject({ state: 'skipped', note: item.note })
     expect(startNotice(report.atStart)).toEqual({
-      text: 'Before starting 0.9.0, Trading Notes made a safety copy of your notes, journal and Q data. Not in it, because it was too big to copy at start-up: the IndexedDB folder (Q’s Decisions, chart frames and saved prices). It stays where it is, unchanged.',
+      text: 'Before starting 0.9.0, Trading Notes made a safety copy of your notes, journal and Q data. Not in it, because it was too big to copy at start-up: the IndexedDB folder (what you told Q at the chart, chart frames and saved prices). It stays where it is, unchanged.',
       error: false
     })
     // The steps by hand leave the folder the copy does not hold where it is.
     const readMe = readFileSync(join(dir, 'READ ME.txt'), 'utf8')
-    expect(readMe).toContain('- IndexedDB: Q’s Decisions, chart frames and saved prices. Not copied: at')
+    expect(readMe).toContain('- IndexedDB: what you told Q at the chart, chart frames and saved prices. Not copied: at')
     expect(readMe).toContain('"Local Storage", "q-provider.json"')
     expect(readMe).not.toContain('"IndexedDB",')
     expect(readMe).toContain('4. Leave "IndexedDB" where it is: this copy does not hold it.\r\n5. Copy everything')
@@ -1368,7 +1368,7 @@ describe('what he is told', () => {
   it('before a restore: what goes back, what the copy had none of, and that what is here now is kept', () => {
     const full = { items: [item('notes', 'copied'), item('localStorage', 'copied'), item('indexedDB', 'copied'), item('provider', 'copied'), item('videoLinks', 'copied'), item('replayFolder', 'absent')] }
     expect(restoreWarning(full, 'Fri, Dec 11, 9:00 AM')).toBe(
-      'Restoring puts back your notes, trade journal and settings; Q’s memory and check-ins, your drafts and window choices; Q’s Decisions, chart frames and saved prices; Q’s AI setting; the links to your trade videos exactly as they were on Fri, Dec 11, 9:00 AM. What you wrote in them since then is replaced. ' +
+      'Restoring puts back your notes, trade journal and settings; Q’s memory and check-ins, your drafts and window choices; what you told Q at the chart, chart frames and saved prices; Q’s AI setting; the links to your trade videos exactly as they were on Fri, Dec 11, 9:00 AM. What you wrote in them since then is replaced. ' +
         'This copy has none of these, so any you have now are set aside too: where your replays are kept. ' +
         'What is here now is copied aside first, so the restore can be undone. Trading Notes restarts to do it.'
     )
@@ -1376,11 +1376,11 @@ describe('what he is told', () => {
     const old = { items: [item('notes', 'copied'), item('localStorage', 'absent'), item('indexedDB', 'absent'), item('provider', 'absent'), item('videoLinks', 'absent'), item('replayFolder', 'absent')] }
     expect(restoreWarning(old, 'Fri, Dec 11, 9:00 AM')).toBe(
       'Restoring puts back your notes, trade journal and settings exactly as it was on Fri, Dec 11, 9:00 AM. What you wrote in it since then is replaced. ' +
-        'This copy has none of these, so any you have now are set aside too: Q’s memory and check-ins, your drafts and window choices; Q’s Decisions, chart frames and saved prices; Q’s AI setting; the links to your trade videos; where your replays are kept. ' +
+        'This copy has none of these, so any you have now are set aside too: Q’s memory and check-ins, your drafts and window choices; what you told Q at the chart, chart frames and saved prices; Q’s AI setting; the links to your trade videos; where your replays are kept. ' +
         'What is here now is copied aside first, so the restore can be undone. Trading Notes restarts to do it.'
     )
     // A folder left out for its size is neither put back nor set aside, so it is not named.
-    expect(restoreWarning({ items: [item('notes', 'copied'), item('indexedDB', 'skipped')] }, 'then')).not.toContain('Decisions')
+    expect(restoreWarning({ items: [item('notes', 'copied'), item('indexedDB', 'skipped')] }, 'then')).not.toContain('told Q')
   })
 
   it('the restore of a 0.6.x copy sets aside the Q stores made since, and keeps them in the copy made first', () => {
