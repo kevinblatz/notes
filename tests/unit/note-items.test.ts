@@ -231,8 +231,11 @@ describe('a line stands where he wrote it, never where its picture is', () => {
   it('a line of another day stands on that day, beside the chart of the day before; the chart is on its own day only', async () => {
     keep('n1', [chart('a', ct('14:50', '2026-12-16')), p('gave it all back', ct('14:52', '2026-12-16')), p('still the level that matters', ct('08:40'))])
     expect(day(dayItems('2026-12-16', []))).toEqual(['14:50 | [a] | gave it all back | 14:52'])
-    expect(day(dayItems(DAY, []))).toEqual(['8:40 | [a] | 14:50 | still the level that matters'])
+    expect(day(dayItems(DAY, []))).toEqual(['8:40 | [a] | Wed Dec 16, 14:50 | still the level that matters'])
     expect(await between('what happened today between 8:00 and 9:00')).toEqual(['8:40 AM CT | Note | Under your Dec 16, 2:50 PM chart you wrote | [a] | still the level that matters'])
+    // Saturday's words are on Friday's page, and stand by themselves there too.
+    keep('n1', [chart('a', ct('14:50', '2026-12-18')), p('gave it all back', ct('14:52', '2026-12-18')), p('it was the news', ct('10:05', '2026-12-19'))])
+    expect(day(dayItems('2026-12-18', []))).toEqual(['14:50 | [a] | gave it all back | 14:52', '10:05 | [a] | Fri Dec 18, 14:50 | it was the news'])
   })
 
   it('a picture or a line without a time is given none: in a session log it stands under the line above it', () => {

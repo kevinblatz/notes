@@ -358,8 +358,12 @@ older notes have it when you open them.
 - **Backspace** or **Delete** pressed against a picture outlines it first; pressed again it removes it.
 
 They stand together everywhere: close to each other on the board's card, under the chart in the
-bigger view, and in Find. It is only how the note is shown, so the note itself, your backups and
-older versions of the app are as they were.
+bigger view, in Find, on the day's page, around a trade and in what Q says. It is only how the note is
+shown, so the note itself, your backups and older versions of the app are as they were.
+
+**Log as a trade**, chosen on a chart, takes that chart and its words, on the day you put it in;
+anywhere else on the note it takes the whole note. A chart you copy here and paste on a trade or a day
+has its words there as its caption.
 
 Right-click a note, then **Earlier versions**, to get back what it said before you deleted or typed over
 part of it. Pick one and it is in the note again, and **Ctrl + Z** takes that back too. They are kept on this computer only,

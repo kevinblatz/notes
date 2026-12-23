@@ -499,8 +499,10 @@ The page is in the order he looks at it: the money (1), the trades (5), what he 
    trades" (the day reader over its words; the old entry goes to the Trash; one Undo).
 8. **Your notes**: the lines and pictures of his notes with q on that he wrote on that trading day,
    by the time he put them there, and what he told Q at the chart among them ("to Q"). Faint times, a
-   minute said once. A line opens its note there; a picture opens large. The first five, then "Show
-   all". Lines that stand on the page of a trade out of his file fold into "6 lines on your trades".
+   minute said once. A picture and the words under it are one row, at the picture's time (shared/
+   pictureWords.ts; q/notes/items.ts makes the rows last, after the folding, so a line on a trade's
+   page folds without its picture, and one beside a picture from another day has a row of its own). A
+   line opens its note there; a picture opens large. The first five, then "Show all". Lines that stand on the page of a trade out of his file fold into "6 lines on your trades".
    It is read each time and never copied, so q off, or a line deleted, takes it away at once, and
    nothing here makes or changes a trade. Q marks, tags and figures do not read it.
    A setup he passes on, told to Q at the chart ("I'm passing on the short, no shift yet"), is no line

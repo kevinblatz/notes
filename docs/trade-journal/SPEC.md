@@ -122,7 +122,7 @@ Applied by the window when an entry is created, each with origin `default` (dim;
 | `stats.ts` | `computeOverview`, `equitySeries`, `dailySeries`, `rDistribution`, `breakdown(entries, dim)`, `processMatrix`, `ruleTable`, `wentWith(dim: 'mistake' \| 'state')`, `tellTable`, `accountCards`, `wilson(k, n)`, `meanInterval(values)` | Below. |
 | `similar.ts` | `featuresOf`, `similarity(a, b) → {score, sharedWeight, shared}`, `findLookAlikes(entry, entries) → LookAlike[]`, `lookAlikeLine(entry, match, config, unit)` | Below. |
 | `csv.ts` | `entriesToCsv(entries, config) → string` | One row per leg (an entry without legs: one row); of a trade that stands in both calendars, each row says the calendar of its own account. UTF-8 with BOM, CRLF, RFC 4180 quoting; text cells that start with `= + - @` get a leading `'`. Columns: entry id, day, weekday, kind, calendar (Eval or Funded), missed, time in, time out, session, instrument, direction, bias, setup, confluences, timeframes, in, stop, target, out, points, R, outcome, trades in run, winners, losers, account, account kind, firm, accounts in row, contracts, net, net basis, fees, plan followed, plan answered, rules broken, mistakes, states before / during / after, take again, model, looked at, logged at, pictures, paragraph. |
-| `noteToEntry.ts` | `entryFromNote(note) → {rawText, shots, day}` | Text is the note's title and plain text; pictures keep their attachment ids and captions; day is the session log's date, else the note's creation day. |
+| `noteToEntry.ts` | `entryFromNote(note) → {rawText, shots, day}` | Text is the note's title and plain text; pictures keep their attachment ids and captions; day is the session log's date, else the note's creation day. With `only` (one of its pictures): that one, those that stand with it and the words under them (`shared/pictureWords.ts`), no title, on the day he put it in. |
 | `reader/` | `readEntry`, `reconcile`, `organizeWriteUp`, `readerContext(config, history, now, speller, refPrices)`, `applySuggestions`, `withdrawKeys`, `takeBack`, `setByHand` | Below. |
 
 `defaults.ts`: the logic package fills `rules`, `setups`, `confluences`, `states`, `mistakes` from the reader's lexicon (same ids, names and aliases; one source). Default rules, all active: *Liquidity swept first*, *Waited for the killzone*, *HTF bias aligned* (`auto: 'with-bias'`), *Risk as planned*, *Did not move the stop*; plus *Inside my time window* (`auto: 'time-window'`, inactive until a window is set).
@@ -261,7 +261,7 @@ Sections: **Accounts** (name, firm, kind, size, colour, archive; add several at 
 
 ### 6.9 Notes and trades
 
-- **Log as a trade** in a note's menu (card and open note): `entryFromNote`, then the same reading as the box; the two link (`noteIds`); the note is untouched.
+- **Log as a trade** in a note's menu (card and open note): `entryFromNote`, then the same reading as the box; the two link (`noteIds`); the note is untouched. Chosen on a picture it takes that picture with its words, else the whole note. A picture copied in a note and pasted on an entry or a day brings its caption and the words under it as its caption there (`captionWith`).
 - An entry's **Links**: that day's session log (matched by date), linked notes, "Link a note".
 - Find (Ctrl+K) gains a **Trades** tab over paragraphs, setups and days (cut first).
 - Trash, Undo and Backup cover both, and the gear menu's wording says so.

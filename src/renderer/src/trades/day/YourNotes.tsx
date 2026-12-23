@@ -26,7 +26,7 @@ import { NoteItem } from '../../q/notes/NoteItem'
 import { openNoteAt } from '../../q/notes/open'
 import { SaidToQ } from '../../q/notes/SaidToQ'
 import { loadMoments, useMoments, useMomentsLoaded } from '../../q/research/moments'
-import { clock, count } from '../format'
+import { clock, count, day as dateOf } from '../format'
 import { useConfig } from '../select'
 import { entryById } from '../store'
 
@@ -74,6 +74,12 @@ function Row({ item, lines }: { item: DayItem; lines: number }) {
       </>
     )
   const pictures = item.entries.filter((entry) => entry.kind === 'picture').length
+  const own = journalClock(item.order, zone).date
+  /** A picture from another day beside his words says which. */
+  const said = (at: number): string => {
+    const { date, minutes } = journalClock(at, zone)
+    return date === own ? clock(minutes) : `${dateOf(date)}, ${clock(minutes)}`
+  }
   return (
     <NoteItem
       look="dn"
@@ -81,7 +87,7 @@ function Row({ item, lines }: { item: DayItem; lines: number }) {
       entries={item.entries.slice(0, pictures + lines)}
       under={item.under}
       room={SHOT}
-      clock={(at) => clock(journalClock(at, zone).minutes)}
+      clock={said}
       words={wordsOf}
       marks={(entry) => mark({ ...item, entries: [entry], at: entry.at })}
       opens
