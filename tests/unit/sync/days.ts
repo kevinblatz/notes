@@ -28,6 +28,8 @@ export class World {
   readonly truth = new Truth()
   readonly story: string[] = []
   weather: Weather = { brings: 0.4, odd: 0.3 }
+  /** Told after every round of an evening, when somebody asks. */
+  seen: ((what: string) => void) | null = null
   private n = 0
   private readonly copies = new Map<Computer, { path: string; story: number }>()
 
@@ -442,6 +444,7 @@ export class World {
     await from.close()
     const c = await this.add('Laptop', 'win32', from.dir, first)
     c.linked = from.linked
+    this.truth.copied()
     await from.open()
     this.say(from, `is copied whole to a third computer${first ? '' : ', whose cloud folder is still empty'}`)
   }
@@ -484,6 +487,7 @@ export class World {
         // The window works some of its own things out again.
         c.fuss()
         await c.tick('quiet')
+        this.seen?.(`in the evening, after a round of ${c.name}`)
         this.cloud.step(FAIR, () => 0)
         await new Promise((resolve) => setImmediate(resolve))
       }
@@ -575,9 +579,10 @@ export interface Told {
 }
 
 /** Lives through a plan; what was wrong at the first evening that was. */
-export async function live(plan: Plan, openSync: OpenSync, seed: number, seen?: (world: World) => void): Promise<Told> {
+export async function live(plan: Plan, openSync: OpenSync, seed: number, seen?: (world: World, what: string) => void): Promise<Told> {
   seedIds(seed)
   const world = new World(openSync)
+  if (seen) world.seen = (what) => seen(world, what)
   let wrong: string[] = []
   try {
     const pc = await world.add('PC', 'win32')
@@ -626,7 +631,7 @@ export async function live(plan: Plan, openSync: OpenSync, seed: number, seen?: 
         const all = madeDay(day)
         c.library.db.candles.keep(day, 'MES=F', all.slice(0, all.length - Math.floor(roll() * 200)), c.now())
       }
-      seen?.(world)
+      seen?.(world, '')
     }
   } catch (error) {
     wrong = [`THE TEST ITSELF: ${error instanceof Error ? error.stack : String(error)}`]
