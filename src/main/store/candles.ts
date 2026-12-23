@@ -102,6 +102,14 @@ export class CandleRows {
     return rows.map(({ candles, ...row }) => ({ ...row, bytes: candles }))
   }
 
+  /** One kept day as it is stored. */
+  packed(day: string, symbol: string): PackedDay | null {
+    const row = this.db.prepare('SELECT day, symbol, minutes, candles FROM day_candles WHERE day = ? AND symbol = ? AND minutes > 0').get(day, symbol) as { day: string; symbol: string; minutes: number; candles: Uint8Array } | undefined
+    if (!row) return null
+    const { candles, ...rest } = row
+    return { ...rest, bytes: candles }
+  }
+
   /** Days out of a backup or another notes file, beside what is here. Each is read first: one that is not whole is left out. How many were new or fuller. */
   bringIn(days: readonly PackedDay[], at: number): number {
     const here = this.held('')

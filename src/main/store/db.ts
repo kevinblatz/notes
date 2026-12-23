@@ -204,7 +204,7 @@ const JOURNAL_SETTING = 'journal'
 /** Set once the journal has been opened by 0.3.0 or later: its home (the calendar) was put in place then. */
 const JOURNAL_HOME_SETTING = 'journalHome'
 /** The version of the built-in word lists this journal has taken in (defaults.ts WORD_LISTS_VERSION). */
-const JOURNAL_WORDS_SETTING = 'journalWords'
+export const JOURNAL_WORDS_SETTING = 'journalWords'
 /**
  * The said-only mark of every entry that has one ("Log a trade" told to Q), kept beside the entries
  * as `{ version: 1, marks: { [entryId]: SaidMark } }`. Q 0.8.1 knows no such mark: it reads such an
@@ -1496,6 +1496,17 @@ export class NotesDb {
   /** A setting as it is stored, not read. */
   settingText(key: string): string | null {
     return (this.stmt('SELECT value_json FROM settings WHERE key = ?').get(key) as { value_json: string } | undefined)?.value_json ?? null
+  }
+
+  /** The settings whose name starts with `prefix`, as they are stored. */
+  settingTexts(prefix: string): Array<[key: string, text: string]> {
+    return (this.stmt('SELECT key, value_json FROM settings WHERE substr(key, 1, ?) = ?').all(prefix.length, prefix) as Array<{ key: string; value_json: string }>).map((row) => [row.key, row.value_json])
+  }
+
+  /** The notes and the entries, in Trash too, that show a picture. */
+  showing(attachmentId: string): { notes: string[]; entries: string[] } {
+    const ids = (sql: string): string[] => (this.stmt(sql).all(attachmentId) as Array<{ id: string }>).map((row) => row.id)
+    return { notes: ids('SELECT note_id AS id FROM note_attachments WHERE attachment_id = ?'), entries: ids('SELECT trade_id AS id FROM trade_attachments WHERE attachment_id = ?') }
   }
 
   /**

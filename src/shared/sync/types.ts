@@ -72,6 +72,8 @@ export type SyncTrouble =
   | 'full'
   /** The other computer has a newer version of the app. */
   | 'older-app'
+  /** What this one writes never gets to the other computer, although that one was on: the cloud is full, or off. */
+  | 'not-arriving'
 
 export interface SyncState {
   on: boolean
