@@ -50,7 +50,7 @@ afterEach(() => {
 describe('a spoken reply with a key an earlier version left, and no API key in use', () => {
   it('a cloud voice asks for another voice: no request is made and the key is never unlocked', async () => {
     for (const voice of ['fable', 'onyx', 'echo', 'ash', 'nova', 'uk:fable']) {
-      expect(await speak(voice), voice).toEqual({ ok: false, message: expect.stringContaining('Choose George or an installed Windows voice') })
+      expect(await speak(voice), voice).toEqual({ ok: false, message: expect.stringContaining(`Choose George or an installed ${process.platform === 'darwin' ? '' : 'Windows '}voice`) })
     }
     expect(call).not.toHaveBeenCalled()
     expect(mocks.decrypted).toBe(0)
