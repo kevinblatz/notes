@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { ChevronDown, ChartNoAxesCombined } from 'lucide-react'
 import { basisText, type Analysis, type Journal, type Observation } from './model'
 import { buildPatterns, patternIntent, type Pattern } from './patterns'
+import type { Finding as Found } from '../findings/level'
 import { MIN_SAMPLE } from '../sample'
 import './patterns.css'
 
@@ -9,6 +10,8 @@ interface Props {
   journal: Journal
   report: Analysis
   query: string
+  /** What beat luck, when the report is of the whole journal (findings/now.ts). */
+  found?: readonly Found[]
   showTrades: (items: Observation[]) => ReactNode
 }
 
@@ -48,11 +51,11 @@ function Finding({ item, showTrades, initial }: { item: Pattern; showTrades: Pro
   )
 }
 
-export default function Patterns({ journal, report, query, showTrades }: Props) {
+export default function Patterns({ journal, report, query, found, showTrades }: Props) {
   const intent = patternIntent(query)
   const patterns = useMemo(
-    () => buildPatterns(report.rows, journal.runs, report.basis, journal.today),
-    [report, journal.runs, journal.today]
+    () => buildPatterns(report.rows, journal.runs, report.basis, journal.today, found),
+    [report, journal.runs, journal.today, found]
   )
   const [all, setAll] = useState(intent === 'all')
   const chosen = patterns.find((p) => p.id === intent)

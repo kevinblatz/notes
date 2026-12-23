@@ -1,16 +1,21 @@
 /**
- * A small, fixed set of questions. No search over arbitrary slices to find a lucky streak.
+ * A small, fixed set of questions, always in the same order: putting the widest gap first would put
+ * luck first. Only what beat luck (findings/level.ts) goes before them and may be called better.
  * Rows arrive newest first. Days stay intact when splitting history, and a wait starts
  * at the previous exit. For session questions a missing fill invalidates the whole day.
  */
+import { dayLabel, QUICK_REENTRY_MIN } from '@shared/trades/query'
+import { capital, caution, faded, rowsOf, verdict, type Finding, type Findings } from '../findings/level'
 import {
   basisText,
   chooseBasis,
   findMatches,
   minimum,
+  moneyOf,
   rangeOf,
   ranges,
   selectPeriod,
+  tally,
   totals,
   valueText,
   type Basis,
@@ -20,7 +25,7 @@ import {
 import { enough, notYet } from '../sample'
 
 const topics = {
-  focus: { label: 'Best day', ask: /\b(best day|best session|one day|concentration|outsized|biggest day)\b/i },
+  focus: { label: 'Biggest day', ask: /\b(best day|best session|one day|concentration|outsized|biggest day)\b/i },
   split: {
     label: 'Consistency',
     ask: /\b(consistency|consistent|improving|improved|halves|first half|second half|getting better|getting worse)\b/i
@@ -53,13 +58,13 @@ interface Group {
   items: Observation[]
 }
 export interface Pattern {
-  id: Topic
+  /** A topic, or the cut of what beat luck (findings/cuts.ts). */
+  id: string
   title: string
   line: string
   detail: string
   groups: Group[]
   limited: boolean
-  score: number
 }
 
 const total = (rows: Observation[], basis: Basis) => totals(rows, basis).total
@@ -91,21 +96,35 @@ function fullTime(t: Observation) {
   return t.start !== null && t.end !== null && t.start <= t.end && Number.isFinite(t.end - t.start)
 }
 
-export function buildPatterns(rows: Observation[], blocked: Set<string>, basis: Basis, today?: string): Pattern[] {
+/** What beat luck: what may be said of it, then the counts of both sides, the one that did better first. */
+function beatLuck(f: Finding, rows: Observation[], basis: Basis): Pattern {
+  const of = moneyOf(rows, basis)
+  const groups = (f.leads === 'b' ? [f.b, f.a] : [f.a, f.b]).map((side): Group => ({ name: capital(side.name), items: rowsOf(side, rows) }))
+  return {
+    id: f.id,
+    title: verdict(f) || faded(f) || capital(f.a.name) + '.',
+    line: groups.map((g) => `${g.name} · ${tally(totals(g.items, basis, of), basis)}.`).join(' '),
+    detail: [f.seen && `Seen since ${dayLabel(f.seen)}${f.level === 'holds' ? ', and the trades since say the same' : ''}.`, caution(f)].filter(Boolean).join(' '),
+    groups: f.apart && f.apart.ids.length > 0 ? [...groups, { name: capital(f.apart.name), items: rowsOf(f.apart, rows) }] : groups,
+    limited: false
+  }
+}
+
+/** `found`: what beat luck among these same rows. */
+export function buildPatterns(rows: Observation[], blocked: Set<string>, basis: Basis, today?: string, found: readonly Finding[] = []): Pattern[] {
   const ready = rows.filter((t) => t[basis] !== null)
   const data: Pattern[] = []
   const show = (n: number) => valueText(n, basis)
-  const add = (id: Topic, line: string, detail: string, groups: Group[], limited = false, score = 0) => {
-    data.push({ id, title: topics[id].label, line, detail, groups, limited, score })
+  const add = (id: Topic, line: string, detail: string, groups: Group[], limited = false) => {
+    data.push({ id, title: topics[id].label, line, detail, groups, limited })
   }
-  // Compare average trade outcomes, with a fixed minimum before ranking differences.
   function contrast(id: Topic, a: Group, b: Group, hint: string) {
     const left = totals(a.items, basis),
       right = totals(b.items, basis)
     if (left.mean === null || right.mean === null) return
     const small = Math.min(left.measured, right.measured) < minimum
     const summary = `${a.name} · ${show(left.mean)} on ${denominator(left.measured)}. ${b.name} · ${show(right.mean)} on ${denominator(right.measured)}.`
-    add(id, summary, `Averages per trade. ${hint}`, [a, b], small, small ? 0 : Math.abs(left.mean - right.mean))
+    add(id, summary, `Averages per trade. ${hint}`, [a, b], small)
   }
   const complete = Array.from(groupDays(rows), ([day, items]) => ({ day, items, sum: total(items, basis) })).filter(
     (d): d is { day: string; items: Observation[]; sum: number } =>
@@ -113,7 +132,7 @@ export function buildPatterns(rows: Observation[], blocked: Set<string>, basis: 
   )
   const gains = complete.filter((d) => d.sum > 0)
   const days = complete.length
-  const good = gains.reduce((best, d) => (!best || best.sum < d.sum ? d : best), gains[0])
+  const good = gains.reduce((top, d) => (!top || top.sum < d.sum ? d : top), gains[0])
   const positive = gains.reduce((v, d) => v + d.sum, 0)
   const all = complete.reduce((v, d) => v + d.sum, 0)
   if (good && days >= 2 && [all, positive, all - good.sum].every(Number.isSafeInteger)) {
@@ -123,7 +142,7 @@ export function buildPatterns(rows: Observation[], blocked: Set<string>, basis: 
     add(
       'focus',
       `${good.day} made ${show(good.sum)} of the ${show(positive)} your ${dayCount(gains.length)} in profit made.${share} Without that day, ${show(all - good.sum)}.`,
-      `${gains.length} of ${days} days finished positive. The full total was ${show(all)}, including ${show(good.sum)} on your best day. I counted past days with complete results.`,
+      `${gains.length} of ${days} days finished positive. The full total was ${show(all)}, including ${show(good.sum)} on that day. I counted past days with complete results.`,
       [
         { name: good.day, items: good.items },
         { name: 'All other days', items: rest.flatMap((d) => d.items) }
@@ -167,7 +186,7 @@ export function buildPatterns(rows: Observation[], blocked: Set<string>, basis: 
       const last = items[i - 1]
       if (last && last[basis]! < 0) {
         const wait = t.start! - last.end!
-        ;(wait <= 5 * min ? fast : slow).push(t)
+        ;(wait < QUICK_REENTRY_MIN * min ? fast : slow).push(t)
       }
     }
     if (peak <= 0) continue
@@ -190,7 +209,7 @@ export function buildPatterns(rows: Observation[], blocked: Set<string>, basis: 
   }
   contrast(
     'pace',
-    { name: 'Back in within 5 min', items: fast },
+    { name: `Back in within ${QUICK_REENTRY_MIN} min`, items: fast },
     { name: 'Waited longer', items: slow },
     'The clock runs from a losing exit to the next entry that day. Only past days with clear timing count. Speed alone can’t tell us why you traded.'
   )
@@ -226,44 +245,50 @@ export function buildPatterns(rows: Observation[], blocked: Set<string>, basis: 
       )
     }
   }
-  const short: Observation[] = [],
-    long: Observation[] = [],
-    buys: Observation[] = [],
+  // How long each kind ran, and never how each holding time did: the stop ends a loser fast.
+  const held = rows.filter((t) => fullTime(t) && t.end! > t.start!)
+  const [winners, losers] = (['win', 'loss'] as const).map((outcome) => held.filter((t) => t.outcome === outcome)) as [Observation[], Observation[]]
+  if (winners.length > 0 && losers.length > 0) {
+    const ran = (items: Observation[]) => items.reduce((sum, t) => sum + (t.end! - t.start!), 0) / items.length / min
+    const said = (minutes: number) => (minutes < 1 ? 'under a minute' : Math.round(minutes) === 1 ? '1 minute' : Math.round(minutes) + ' minutes')
+    add(
+      'hold',
+      `Winners ran ${said(ran(winners))}, losers ${said(ran(losers))}.`,
+      `The average from entry to exit, on ${winners.length} winners and ${losers.length} losers. A stop ends a loser fast, so this says nothing of how long to hold.`,
+      [
+        { name: 'Winners', items: winners },
+        { name: 'Losers', items: losers }
+      ],
+      Math.min(winners.length, losers.length) < minimum
+    )
+  }
+  const buys: Observation[] = [],
     sells: Observation[] = []
   for (const t of ready) {
-    if (fullTime(t) && t.end! > t.start!) {
-      if (t.end! - t.start! <= 5 * min) short.push(t)
-      else long.push(t)
-    }
     if (t.cues.includes('long')) buys.push(t)
     else if (t.cues.includes('short')) sells.push(t)
   }
-  contrast(
-    'hold',
-    { name: 'Held up to 5 min', items: short },
-    { name: 'Held longer', items: long },
-    'I used trades with clear entry and exit times. The outcome can affect how long you hold, so this doesn’t establish an ideal exit time.'
-  )
   contrast(
     'side',
     { name: 'Long', items: buys },
     { name: 'Short', items: sells },
     'I used trades with a recorded direction. Size and market conditions can differ.'
   )
-  return data.sort((a, b) => Number(a.limited) - Number(b.limited) || b.score - a.score)
+  return [...found.map((f) => beatLuck(f, rows, basis)), ...data.sort((a, b) => Number(a.limited) - Number(b.limited))]
 }
 
 const needs: Record<Topic, string> = {
   focus: 'I need two past days with complete results, including one winning day.',
   split: 'I need at least two full days to compare earlier and later results.',
   fade: 'I need a past day when you were up, with complete results and no overlapping trades.',
-  pace: 'I need examples of entering again within five minutes of a loss and after a longer pause on the same day.',
+  pace: `I need examples of entering again within ${QUICK_REENTRY_MIN} minutes of a loss and after a longer pause on the same day.`,
   fees: 'Choose Net and make sure each account has fees recorded. Tradesyncer files may need your fee settings.',
-  hold: 'I need timed trades held for up to five minutes and others held longer.',
+  hold: 'I need trades that won and trades that lost, with entry and exit times.',
   side: 'I need results on both long and short trades.',
   size: 'I need examples above and below your usual size on the same symbol, with equal size across copies.'
 }
-export function patternBrief(j: Journal, text: string): string {
+/** `found`: what beat luck in this whole journal (findings/now.ts). */
+export function patternBrief(j: Journal, text: string, found?: Findings): string {
   const intent = patternIntent(text)
   if (!intent) return ''
   const period = rangeOf(text)
@@ -278,8 +303,8 @@ export function patternBrief(j: Journal, text: string): string {
   if (scoped && ['focus', 'split', 'fade', 'pace', 'all'].includes(intent))
     return 'This comparison needs the full trading day. Ask without setup, side or instrument filters.'
   const basis = intent === 'fees' && j.unit === 'money' ? 'net' : chooseBasis(j, rows)
-  const findings = buildPatterns(rows, j.runs, basis, j.today)
-  const selected = intent === 'all' ? findings.slice(0, 3) : findings.filter((f) => f.id === intent)
+  const patterns = buildPatterns(rows, j.runs, basis, j.today, intent === 'all' && period === 'all' ? found?.list : [])
+  const selected = intent === 'all' ? patterns.slice(0, 3) : patterns.filter((p) => p.id === intent)
   const scope = `${ranges[period]} · All accounts · ${scoped ? match.cues.join(' + ') + ' · ' : ''}${basisText(basis)}`
   if (!selected.length)
     return (
@@ -294,7 +319,7 @@ export function patternBrief(j: Journal, text: string): string {
       .map(
         (p) =>
           p.title +
-          ' · ' +
+          (p.title.endsWith('.') ? ' ' : ' · ') +
           p.line +
           (p.limited ? ' Too few examples to rely on this.' : '') +
           (intent === 'all' ? '' : ' ' + p.detail)

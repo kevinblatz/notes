@@ -5,9 +5,12 @@ import { defaultJournalConfig } from '@shared/trades/defaults'
 import { newEntryData } from '@shared/trades/reader/apply'
 import { momentOf } from '@shared/trades/time'
 import type { Entry, Leg } from '@shared/trades/types'
-import { analyze, indexJournal, type Observation } from '../../src/renderer/src/q/insights/model'
+import { findingsOf, verdict } from '../../src/renderer/src/q/findings/level'
+import { tableOf } from '../../src/renderer/src/q/findings/table'
+import { analyze, indexJournal, tally, totals, type Observation } from '../../src/renderer/src/q/insights/model'
 import { buildPatterns, patternBrief } from '../../src/renderer/src/q/insights/patterns'
 import { MIN_SAMPLE } from '../../src/renderer/src/q/sample'
+import { journalOf, madeTrades } from './findings-made'
 
 const today = '2026-12-10'
 const start = Date.parse('2026-12-10T12:00Z')
@@ -70,13 +73,35 @@ describe('Q patterns on individual journal fills', () => {
     expect(result.groups[0]!.items.map((t) => t.id)).toEqual(['fill-0', 'fill-4', 'fill-8'])
     expect(answers(rows, [today]).some((p) => p.id === 'fade')).toBe(false)
   })
-  it('measures the gap after exit, includes equality at 5 minutes and never crosses days', () => {
-    const rows = [row(20, 400), row(7, -200), row(0, -300), row(0, -500, { day: '2026-12-09' })]
+  it('measures the gap after exit: under 15 minutes is back in quickly, as in Stats, and it never crosses days', () => {
+    // Out at 2, back in at 16; out at 18, back in 15 minutes later.
+    const rows = [row(33, 400), row(16, -200), row(0, -300), row(0, -500, { day: '2026-12-09' })]
     const result = get('pace', rows)!
-    expect(result.groups.map((group) => group.items.map((t) => t.id))).toEqual([['fill-7'], ['fill-20']])
+    expect(result.groups.map((group) => [group.name, group.items.map((t) => t.id)])).toEqual([
+      ['Back in within 15 min', ['fill-16']],
+      ['Waited longer', ['fill-33']]
+    ])
     expect(result.line).toContain('−\u2060$2')
     expect(result.line).toContain('+$4')
     expect(get('pace', [row(4, 500), row(0, -900, { day: '2026-12-09' })])).toBeUndefined()
+    expect(patternBrief(journal([row(0, 100)]), 'after a loss')).toContain('within 15 minutes of a loss')
+  })
+  it('says how long winners and losers ran, and never which holding time does better: the stop ends a loser fast', () => {
+    const win = (n: number, min: number) => row(n, 500, { id: 'w' + n, outcome: 'win', end: start + (n + min) * 60000 })
+    const loss = (n: number, min: number) => row(n, -300, { id: 'l' + n, outcome: 'loss', end: start + (n + min) * 60000 })
+    const rows = [win(0, 20), win(1, 9), loss(2, 5), loss(3, 4), row(4, 100, { id: 'open', outcome: 'win', end: null })]
+    const hold = get('hold', rows)!
+    expect(hold.line).toBe('Winners ran 15 minutes, losers 5 minutes.')
+    expect(hold.groups.map((group) => [group.name, group.items.map((t) => t.id)])).toEqual([
+      ['Winners', ['w0', 'w1']],
+      ['Losers', ['l2', 'l3']]
+    ])
+    expect(hold.detail).toContain('2 winners and 2 losers')
+    expect(hold.limited).toBe(true)
+    expect(hold.line + hold.detail).not.toContain('$')
+    expect(get('hold', [win(0, 20), win(1, 9)])).toBeUndefined()
+    expect(get('hold', [win(0, 0.4), loss(2, 1)])!.line).toBe('Winners ran under a minute, losers 1 minute.')
+    expect(patternBrief(journal([win(0, 20)]), 'how long do I hold winners?')).toContain('trades that won and trades that lost')
   })
   it('excludes ambiguous timing and incomplete days from session results', () => {
     for (const fields of [{ net: null }, { start: null }, { end: null }, { start: start + 60000 }]) {
@@ -145,20 +170,51 @@ describe('Q patterns on individual journal fills', () => {
     expect(result.line).not.toContain('MNQ')
     expect(result.groups.map((g) => g.items.length)).toEqual([2, 1])
   })
-  it('orders well-supported comparisons by absolute average difference and keeps small samples separate', () => {
-    // The shared minimum is 30 a side (q/sample.ts). 29 a side stays a limited, unranked lead.
-    const sides = (each: number) =>
-      Array.from({ length: 2 * each }, (_, n) => row(2 * each + 1 - n, n < each ? 1000 : -300, { cues: [n < each ? 'long' : 'short'] }))
-    const short = answers(sides(29)).find((p) => p.id === 'side')!
-    expect(short.limited).toBe(true)
-    expect(short.score).toBe(0)
-    const rows = sides(30)
-    const result = answers(rows)
-    expect(result[0]!.id).toBe('side')
-    expect(result[0]!.limited).toBe(false)
-    expect(result[0]!.score).toBe(1300)
-    expect(patternBrief(journal(rows), 'Show hidden patterns')).toContain('Long or short')
-    expect(patternBrief(journal(rows), 'How do my longs vs shorts compare?')).toContain('+$10')
+  it('keeps small samples behind, and never puts a comparison first because its gap is the widest', () => {
+    // The shared minimum is 30 a side (q/sample.ts). 29 a side stays a limited lead.
+    const sides = (each: number, long = 1000, big = 0) =>
+      Array.from({ length: 2 * each }, (_, n) =>
+        row(2 * each + 1 - n, (n < each ? long : -300) + (n % 2 ? big : 0), { cues: [n < each ? 'long' : 'short'], symbol: 'MES', size: n % 2 ? 4 : 1 })
+      )
+    const order = (rows: Observation[]) => answers(rows).map((p) => [p.id, p.limited])
+    expect(order(sides(29))).toEqual([
+      ['size', true],
+      ['side', true]
+    ])
+    const [wideSide, wideSize] = [sides(30), sides(30, -290, 5000)]
+    // The widest gap first would turn the two round.
+    expect(order(wideSide)).toEqual([
+      ['size', false],
+      ['side', false]
+    ])
+    expect(order(wideSize)).toEqual(order(wideSide))
+    // A comparison with enough on both sides comes before one without.
+    expect(order(wideSide.map((r, n) => ({ ...r, symbol: n < 58 ? 'MES' : undefined })))).toEqual([
+      ['side', false],
+      ['size', true]
+    ])
+    expect(patternBrief(journal(wideSide), 'Show hidden patterns')).toContain('Long or short')
+    expect(patternBrief(journal(wideSide), 'How do my longs vs shorts compare?')).toContain('+$10')
+  })
+  it('what stands out is what beat luck, with the counts of both sides; everything else comes after it', () => {
+    const made = madeTrades(41, { days: 60, wins: (trade) => (trade.tags.includes('sweep') ? 0.8 : 0.35) })
+    const { journal: j, source } = journalOf(made)
+    const findings = findingsOf(tableOf(j, source))
+    const [best] = findings.list
+    expect(best).toMatchObject({ id: 'tag:sweep', leads: 'a' })
+    const [first, ...rest] = buildPatterns(j.rows, j.runs, 'net', j.today, findings.list)
+    expect(first).toMatchObject({ id: 'tag:sweep', title: verdict(best!) })
+    const counts = (ids: string[]) => tally(totals(j.rows.filter((r) => ids.includes(r.id)), 'net'), 'net')
+    expect(first!.line).toBe(`Liquidity sweep · ${counts(best!.a.ids)}. The others you wrote up · ${counts(best!.b.ids)}.`)
+    expect(first!.detail).toContain('You write setups at night, so losers get written up less.')
+    // The trades with no setup written are one tap away, by themselves.
+    expect(first!.groups.map((group) => group.items.length)).toEqual([best!.a.ids.length, best!.b.ids.length, best!.apart!.ids.length])
+    expect(rest).toEqual(buildPatterns(j.rows, j.runs, 'net', j.today))
+    const said = patternBrief(j, 'What stands out in my trading history?', findings)
+    expect(said.split('\n')[1]).toBe(`${first!.title} ${first!.line}`)
+    // Only over all of his trades: a week has no pattern of its own. And without one, only facts.
+    expect(patternBrief(j, 'What stands out this month?', findings)).not.toContain(first!.title)
+    expect(patternBrief(j, 'What stands out?')).not.toMatch(/so far|better/i)
   })
   it('returns an empty answer outside the supported queries and respects last month', () => {
     const j = journal([row(0, 100)])
@@ -166,6 +222,12 @@ describe('Q patterns on individual journal fills', () => {
     expect(patternBrief(j, 'What if I stopped after a loss?')).toBe('')
     expect(patternBrief(j, 'This trade needs a chart')).toBe('')
     expect(patternBrief(j, 'My best day last month')).toContain('Last month')
+  })
+  it('one day is told as what it made, never called his best', () => {
+    const rows = [row(0, 200), row(0, 900, { day: '2026-12-08' }), row(0, 300, { day: '2026-12-07' })]
+    const said = patternBrief(journal(rows), 'Show my best day')
+    expect(said).toContain('2026-12-08 made +$9 of the +$12')
+    expect(said).not.toMatch(/\bbest\b/i)
   })
 })
 

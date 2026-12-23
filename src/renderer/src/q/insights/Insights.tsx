@@ -3,6 +3,8 @@ import { ArrowLeft, ArrowUpRight, ChevronDown, Clock3, Import, Search, Sparkles 
 import { clockText } from '@shared/trades/time'
 import { ensureJournalLoaded, openEntry, openImport } from '../../trades/actions'
 import { BookTag } from '../../trades/BookSwitch'
+import { verdict } from '../findings/level'
+import { useFindings } from '../findings/now'
 import { useAsked, useJournal } from './evidence'
 import {
   analyze,
@@ -157,13 +159,16 @@ function Readout({
   src,
   zone,
   trackRules,
-  query
+  query,
+  clock
 }: {
   report: Analysis
   src: Sources
   zone: string
   trackRules: boolean
   query: string
+  /** Which part of the day does better, when one beat luck; else ''. */
+  clock: string
 }) {
   const [view, setView] = useState<View>(() =>
     /mistakes?/i.test(query)
@@ -174,18 +179,15 @@ function Readout({
           ? 'setups'
           : 'hours'
   )
-  const { basis, figures: f, rows, best, worst } = report
+  const { basis, figures: f, rows } = report
   const names: Record<View, string> = {
-    hours: 'When did I trade best?',
+    hours: 'How did each hour go?',
     setups: 'How did my setups do?',
     mistakes: 'Which mistakes keep showing up?',
     rules: 'Did I follow my plan?'
   }
   const notes: Record<View, string> = {
-    hours:
-      best && worst
-        ? `Best average at ${best.label}, lowest at ${worst.label}. I compare hours with ${minimum}+ results. Times in ${zone}.`
-        : `I compare hours once you log ${minimum}+ results per hour. I use entry times in ${zone}.`,
+    hours: `${clock} By entry time, in ${zone}.`.trim(),
     setups: 'Open a tag to see the trades. One trade can have several tags.',
     mistakes: 'One trade can have several tags. A tag alone can’t tell us why a trade lost.',
     rules: 'I count only the rules you marked. One miss puts the trade under “Rule broken”.'
@@ -263,6 +265,11 @@ export default function Insights({ query: asked = '', onAsk, onBack, openTrades 
     () => (match.timedStats ? analyze({ ...journal, rows: match.items }, period, selected) : all),
     [match, journal, period, selected, all]
   )
+  // What beat luck is of the whole calendar: a week or a few hours have no pattern of their own.
+  const patterns = useFindings(book)
+  const found = period === 'all' && report === all ? patterns : undefined
+  const { best = null, worst = null } = found?.rank('clock') ?? {}
+  const lead = best ?? worst
   const src = { unit: journal.unit, openTrades, onAsk }
   return (
     <section className="qi" aria-label="Q journal insights">
@@ -351,7 +358,7 @@ export default function Insights({ query: asked = '', onAsk, onBack, openTrades 
           {(!match.timedStats || report.rows.length > 0) && (
             <div className="qi-box">
               {report.rows.length ? (
-                <Readout query={query} report={report} src={src} zone={journal.zone} trackRules={journal.trackRules} />
+                <Readout query={query} report={report} src={src} zone={journal.zone} trackRules={journal.trackRules} clock={lead ? verdict(lead) : ''} />
               ) : (
                 <>
                   <p>I couldn’t find any trades with results for these dates.</p>
@@ -371,6 +378,7 @@ export default function Insights({ query: asked = '', onAsk, onBack, openTrades 
               journal={journal}
               report={report}
               query={query}
+              found={found?.list}
               showTrades={(items) => <TradeList items={items} {...src} />}
             />
           ) : null}
