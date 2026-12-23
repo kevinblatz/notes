@@ -170,14 +170,16 @@ describe('turned out well', () => {
       await new Promise((resolve) => setTimeout(resolve, 50))
     }))
   it('a half-written file of a round cut short is cleaned up some day', () =>
-    two(() => undefined, async ({ pc, rounds, write }) => {
-      const own = readdirSync(join(pc.cloudDir, 'Trading Notes Sync', 'computers')).map((id) => join(pc.cloudDir, 'Trading Notes Sync', 'computers', id))[0]!
-      writeFileSync(join(own, 'state-0000000002.tnsync.0a1b2c3d.tmp'), 'half')
+    two(() => undefined, async ({ pc, mac, rounds, write }) => {
+      const all = readdirSync(join(pc.cloudDir, 'Trading Notes Sync', 'computers')).map((id) => join(pc.cloudDir, 'Trading Notes Sync', 'computers', id))
+      for (const own of all) writeFileSync(join(own, 'state-0000000002.tnsync.0a1b2c3d.tmp'), 'half')
       write(pc, 'note-1-here', 'line 1', 'more')
       await rounds()
-      await pc.close()
-      await pc.open()
+      for (const c of [pc, mac]) {
+        await c.close()
+        await c.open()
+      }
       await rounds()
-      expect(readdirSync(own).filter((name) => name.endsWith('.tmp'))).toEqual([])
+      for (const own of all) expect(readdirSync(own).filter((name) => name.endsWith('.tmp'))).toEqual([])
     }))
 })

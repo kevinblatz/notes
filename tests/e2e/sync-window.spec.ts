@@ -14,7 +14,7 @@ import { expect, test } from './fixtures'
 import { expectWindowError, launch } from './launch'
 import { blankEntry, openTrades, seedJournal } from './trades-helpers'
 
-type Change = { note?: { id: string; title?: string | null; lines?: string[] }; trash?: string; entry?: { id: string; data: Partial<EntryData> } }
+type Change = { note?: { id: string; title?: string | null; lines?: string[] }; trash?: string; purge?: string; entry?: { id: string; data: Partial<EntryData> } }
 
 /** His other computer changed these; the window hears of it. */
 async function comes(app: ElectronApplication, changes: Change[], quiet = false): Promise<void> {
@@ -26,11 +26,12 @@ async function comes(app: ElectronApplication, changes: Change[], quiet = false)
         saveNote: (input: object) => unknown
         createNote: (input: object) => unknown
         trashNote: (id: string) => unknown
+        purge: (ids: string[]) => unknown
         loadJournal: () => { entries: Array<{ id: string; revision: number; data: object }> }
         saveEntry: (input: object) => unknown
       }
       const what = { notes: [] as string[], notesGone: [] as string[], board: true, pins: true, journal: false }
-      for (const { note, trash, entry } of changes) {
+      for (const { note, trash, purge, entry } of changes) {
         if (note) {
           const there = library.listLive().find((one) => one.id === note.id)
           // A line that says the same is the same line, with its time and all.
@@ -44,6 +45,11 @@ async function comes(app: ElectronApplication, changes: Change[], quiet = false)
         if (trash) {
           library.trashNote(trash)
           what.notesGone.push(trash)
+        }
+        if (purge) {
+          library.trashNote(purge)
+          library.purge([purge])
+          what.notesGone.push(purge)
         }
         if (entry) {
           const there = library.loadJournal().entries.find((one) => one.id === entry.id)!
@@ -177,6 +183,16 @@ test('the open note went to Trash there: the board shows; written on in that mom
   await comes(app, [{ trash: second!.id }])
   await expect.poll(async () => (await stored(app)).map((one) => one.plainText)).toEqual(['stays because he writes'])
   await expect(focusView(page)).toBeVisible()
+  // Deleted for good there: his words of this moment still have their note. With none, he is told.
+  await page.keyboard.type(' and writes')
+  await comes(app, [{ purge: second!.id }])
+  await expect.poll(async () => (await stored(app)).map((one) => one.plainText)).toEqual(['stays because he writes and writes'])
+  await page.keyboard.type(' on')
+  await expect.poll(async () => (await stored(app)).map((one) => one.plainText)).toEqual(['stays because he writes and writes on'])
+  await expect(focusView(page)).toBeVisible()
+  await comes(app, [{ purge: second!.id }])
+  await expect(focusView(page)).toBeHidden()
+  await expect(page.locator('.toast').last()).toContainText('was deleted on your other computer.')
   await quit()
 })
 

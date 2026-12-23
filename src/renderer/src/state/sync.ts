@@ -5,6 +5,7 @@
  */
 import { flushSync } from 'react-dom'
 import type { ItemKey, SyncApplied, SyncPage, SyncPlace } from '@shared/sync/types'
+import type { Note } from '@shared/types'
 import { noteLabel } from '@shared/content'
 import { layoutsEqual } from '@shared/layout'
 import { api } from '../lib/api'
@@ -121,7 +122,7 @@ async function takeIn(what: SyncApplied): Promise<void> {
     if (view.mode === 'note') {
       const note = came.get(view.noteId)
       if (note) takeIntoEditor(note)
-      else if (gone.includes(view.noteId)) await openNoteLeft(view.noteId, open ? noteLabel(open, 40) : 'The note')
+      else if (gone.includes(view.noteId)) await openNoteLeft(view.noteId, open)
     }
   }
   if (what.journal) await journalIfLoaded()?.takeInJournal()
@@ -129,7 +130,7 @@ async function takeIn(what: SyncApplied): Promise<void> {
 }
 
 /** The note he has open went to Trash on his other computer. Written on since, it comes back with his words. */
-async function openNoteLeft(noteId: string, label: string): Promise<void> {
+async function openNoteLeft(noteId: string, was: Note | undefined): Promise<void> {
   if (openNoteWaits()) {
     const back = await api.restoreNote(noteId)
     if (back) {
@@ -137,12 +138,21 @@ async function openNoteLeft(noteId: string, label: string): Promise<void> {
       takeIntoEditor(back.note)
       return
     }
+    // Deleted for good there: his words of this moment still have their note.
+    if (was) {
+      const { note, layout } = await api.createNote({ id: noteId, title: was.title, content: was.content, tags: was.tags, placement: { kind: 'row', index: 0 } })
+      setState((s) => ({ notes: { ...s.notes, [noteId]: note }, layout }))
+      takeIntoEditor(note)
+      return
+    }
   }
   openNoteGone()
   // He was reading it: a word on where it went.
   const from = getState().sync?.peers ?? []
   const where = from.length === 1 ? `on your ${from[0]!.name}` : 'on your other computer'
-  toast(`"${label}" was moved to Trash ${where}.`, { action: { label: 'Bring it back', run: () => void restoreNote(noteId) }, duration: 9000 })
+  const label = was ? `"${noteLabel(was, 40)}"` : 'The note'
+  if ((await api.listTrash()).some((item) => item.id === noteId)) toast(`${label} was moved to Trash ${where}.`, { action: { label: 'Bring it back', run: () => void restoreNote(noteId) }, duration: 9000 })
+  else toast(`${label} was deleted ${where}.`, { duration: 9000 })
 }
 
 async function takePage({ token, mode, page, gone }: SyncPage): Promise<void> {
