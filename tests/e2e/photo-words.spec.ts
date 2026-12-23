@@ -5,7 +5,7 @@
  * that is outlined. Made-up charts and words only.
  */
 import { expect, test } from './fixtures'
-import { clickEmptySpace, copyImageToClipboard, editorBody, focusView, noteByText } from './helpers'
+import { clickEmptySpace, copyImageToClipboard, editorBody, focusView, makePaintedPng, noteByText } from './helpers'
 import { launch, type Launched } from './launch'
 import { chartPng, seedNote, setNow, today, type Handle, type Part } from './photo-kit'
 
@@ -306,6 +306,28 @@ test.describe('as he writes', () => {
     await press('Control+v')
     await ctx.page.keyboard.type('then this', { delay: 15 })
     await shows('plan / ([1] / one long) / ([9] / then this) / _ / one more / ([2] / two short) / ([8] / about the new one / and more of it)')
+  })
+
+  test('a big chart still being read in never takes the keyboard out of the title or the quick note strip', async () => {
+    await open([{ text: 'plan', at: today(8, 0) }])
+    const { app, page } = ctx
+    const title = page.locator('.focus-title')
+    const strip = page.locator('[data-strip] input, [data-strip] textarea').first()
+    const big = (k: number): Buffer => makePaintedPng(1910 + k, 1050, (x, y) => [(x * y + k * 9) % 256, (x * 7 + y * 13) % 256, (x ^ y) % 256])
+    for (const [k, box, words] of [[1, title, ' and the short'], [2, strip, 'out at the high']] as const) {
+      await caret('plan', 'end')
+      await copyImageToClipboard(app, big(k))
+      await press('Control+v')
+      if (box === title) await title.click()
+      else await app.evaluate(() => (globalThis as unknown as { __tnTest: { shortcuts: { trigger: (id: string) => boolean } } }).__tnTest.shortcuts.trigger('quickNote'))
+      await expect(box).toBeFocused()
+      await press('End')
+      // It goes in while he types.
+      await page.keyboard.type(words, { delay: 60 })
+      await expect(editorBody(page).locator('.image-node')).toHaveCount(k)
+      expect(await box.inputValue()).toContain(words)
+      await expect(editorBody(page).locator('p').filter({ hasText: /short|high/ })).toHaveCount(0)
+    }
   })
 
   test('an input method, letter by letter: under a bare chart, after its words, off its sheet and inside a line', async () => {

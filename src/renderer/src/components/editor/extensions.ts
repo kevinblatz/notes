@@ -312,6 +312,8 @@ interface Placing {
   copy?: boolean
   /** Put there with the mouse. */
   dropped?: boolean
+  /** He types somewhere else by now: the keyboard stays there. */
+  quiet?: boolean
 }
 
 const EMPTY_LINE = 2
@@ -354,9 +356,8 @@ function placePicture(tr: Transaction, at: number, picture: PMNode, { typed = nu
  */
 function insertImageNode(editor: Editor, attrs: Record<string, unknown>, placing: Placing = {}): number | null {
   let after: number | null = null
-  editor
-    .chain()
-    .focus()
+  const chain = editor.chain()
+  ;(placing.quiet ? chain : chain.focus())
     .command(({ tr, state }) => {
       const type = state.schema.nodes[IMAGE_NODE]
       const paragraph = state.schema.nodes.paragraph
@@ -541,6 +542,9 @@ interface Placed {
   after: number
 }
 
+/** The box beside the note he types in (its title, a caption, the quick note strip), null when it is none. */
+const boxHeIsIn = (): Element | null => (typeof document === 'undefined' || !document.activeElement?.matches('input, textarea') ? null : document.activeElement)
+
 /** Pictures go in one at a time, in the order they were given. */
 let importing: Promise<unknown> = Promise.resolve()
 
@@ -549,6 +553,7 @@ export function insertImageFiles(editor: Editor, files: File[], position?: numbe
   /** Where the next one goes. Words he types there meanwhile come after it, and are for it: they end at `until`. */
   let at = position ?? selectedPlace(editor.state)
   let until = at
+  const box = boxHeIsIn()
   const follow = ({ transaction }: { transaction: Transaction }): void => {
     if (!transaction.docChanged) return
     // Another picture pasted before this one stays before it.
@@ -570,7 +575,9 @@ export function insertImageFiles(editor: Editor, files: File[], position?: numbe
           }
           const typed = editor.state.doc.textBetween(at, until).trim() ? { from: at, to: until } : null
           editor.off('transaction', follow)
-          const after = insertImageNode(editor, attrs, { position: at, ownUndoStep: true, typed, dropped })
+          // Reading a big one takes a moment: a box he went to meanwhile keeps the keyboard, or half a word would end up in the note.
+          const now = boxHeIsIn()
+          const after = insertImageNode(editor, attrs, { position: at, ownUndoStep: true, typed, dropped, quiet: now !== null && now !== box })
           if (after !== null) {
             // What he typed stands as far below it as it did.
             until += after - at
