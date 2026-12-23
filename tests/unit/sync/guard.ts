@@ -31,11 +31,13 @@ export interface Watched {
   removed: string[]
   /** Files that cannot be opened for writing just now: the cloud's own program is at them. */
   holds: RegExp | null
+  /** Files that are only names here and cannot be brought: Windows without internet. */
+  absent: RegExp | null
 }
 
 const watched = new Set<Watched>()
 export function watch(root: string): Watched {
-  const one: Watched = { root: resolve(root), fault: null, dead: false, touches: 0, onTouch: null, froze: [], open: 0, most: 0, release: [], removed: [], holds: null }
+  const one: Watched = { root: resolve(root), fault: null, dead: false, touches: 0, onTouch: null, froze: [], open: 0, most: 0, release: [], removed: [], holds: null, absent: null }
   watched.add(one)
   return one
 }
@@ -63,6 +65,7 @@ function ask(name: string, args: unknown[]): void {
   if (one.fault === 'refused') throw trouble('EPERM', name, args[0])
   const writes = WRITES.has(name) || (name === 'open' && typeof args[1] === 'string' && args[1] !== 'r')
   if (one.holds && name === 'open' && writes && one.holds.test(String(args[0]))) throw trouble('EBUSY', name, args[0])
+  if (one.absent && name === 'readFile' && one.absent.test(String(args[0]))) throw trouble('UNKNOWN', 'read', args[0])
   if (one.fault === 'full' && writes) throw trouble('ENOSPC', name, args[0])
   if (one.fault === 'held' && one.touches % 3 === 0) throw trouble(one.touches % 2 === 0 ? 'EBUSY' : 'EPERM', name, args[0])
 }

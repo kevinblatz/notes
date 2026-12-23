@@ -46,7 +46,7 @@ describe('the build on GitHub', () => {
 
   it('puts the Mac’s two up only after all of its jobs have passed, and neither side waits for the other', () => {
     const tried = Object.keys(jobs).filter((name) => name.startsWith('mac') && !/offer|release/.test(name))
-    expect(tried).toEqual(['mac', 'mac-chip', 'mac-desktop'])
+    expect(tried).toEqual(['mac', 'mac-chip'])
     expect(needs(jobs['mac-offer'])).toEqual(tried)
     expect(jobs['mac-offer']!.if).toBe(undefined)
     expect(uploads(jobs['mac-offer']!).map((step) => [step.with?.name, step.with?.path])).toEqual([
@@ -61,7 +61,7 @@ describe('the build on GitHub', () => {
 
   it('hands over the very Mac downloads whose app was looked into and started', () => {
     const steps = jobs.mac!.steps
-    const order = ['npm run typecheck', 'npm test', 'electron-builder --mac', 'codesign --verify --deep --strict', 'check-package.cjs', 'packed.spec.ts', '.untested'].map((command) => steps.findIndex((step) => step.run?.includes(command)))
+    const order = ['npm run typecheck', 'npm test', 'native.spec.ts', '--grep @mac', 'electron-builder --mac', 'codesign --verify --deep --strict', 'check-package.cjs', 'packed.spec.ts', '.untested'].map((command) => steps.findIndex((step) => step.run?.includes(command)))
     expect(order).not.toContain(-1)
     expect(order).toEqual([...order].sort((a, b) => a - b))
     expect(steps.slice(order.at(-1)).map((step) => step.if)).toEqual([undefined, undefined])

@@ -64,6 +64,8 @@ export interface SyncPeer {
   name: string
   /** When something of it was last taken in here. */
   lastTakenAt: number | null
+  /** When it wrote the newest that has come: what it wrote since is not known here. */
+  wroteAt?: number
   /** It has not taken in yet what was sent last: the app is closed there. */
   behind?: true
   /** He pressed "Stop syncing" there. */
@@ -75,7 +77,7 @@ export type SyncTrouble =
   | 'unreachable'
   /** The Mac does not let the app into the folder: it asked him, and he said no. */
   | 'not-allowed'
-  /** No room left where the folder is. */
+  /** The disk of this computer is full. A cloud account without room says nothing here: that is `not-arriving`. */
   | 'full'
   /** The other computer has a newer version of the app. */
   | 'older-app'
@@ -96,6 +98,10 @@ export interface SyncState {
   waiting?: true
   /** Something he has just written goes over once he pauses. */
   unsent?: true
+  /** Pictures that are still on their way here. */
+  pictures?: number
+  /** Since when what was written here has not been taken in there (`behind`). */
+  behindSince?: number
   peers: SyncPeer[]
   /** Something is being brought in or sent; `pictures`: how many are still to go. */
   working: { way: 'in' | 'out'; from: string | null; pictures: number } | null

@@ -9,11 +9,11 @@ name: Build and test
 # Only when all of it passed does "offer" put the two files up to be downloaded, each by itself.
 #
 # On Macs, beside them; neither side waits for the other:
-#   mac          types, unit tests, both downloads; the app copied out of its download and started twice
-#   mac-desktop  what only a Mac has (menu bar, Dock, keyboard), and the desktop tests marked @mac
+#   mac       types, unit tests, what only a Mac has (menu bar, Dock, keyboard), the desktop tests marked
+#             @mac, both downloads; the app copied out of the one for Intel and started twice
+#   mac-chip  the app copied out of the one for an Apple chip and started twice, on such a Mac
 # Only when both passed does "mac-offer" put the two up: Trading-Notes-Mac-Apple-chip and -Intel.
-# "mac-release" adds them to a release. The Intel one is built and looked into, but started nowhere:
-# these machines have an Apple chip.
+# "mac-release" adds them to a release.
 #
 # The actions are named by their commit: a tag can be moved to other code, a commit cannot. One is
 # still named by its tag, download-artifact: no run had used it yet when this was written, so its
@@ -243,12 +243,13 @@ jobs:
           gh release upload "$tag" release/*.exe --clobber
           if [[ "$PUBLISH" == "true" ]]; then gh release edit "$tag" --draft=false --latest; fi
 
-  # On the Macs with an Intel chip: GitHub often has none of the others free, and drops a job that waits. The two
-  # downloads come out the same; an app for an Apple chip only starts on one, and that is "mac-chip".
+  # One job, and on a Mac with an Intel chip: GitHub often has a single Mac free, and none with an Apple chip. A
+  # second job then waits a quarter of an hour and is dropped. The two downloads come out the same; an app for an
+  # Apple chip only starts on one, and that is "mac-chip".
   mac:
     name: The Mac downloads, built and tried
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -275,6 +276,17 @@ jobs:
       - name: Production build
         run: npx electron-vite build
 
+      - name: Fetch the Electron binary
+        run: node node_modules/electron/install.js
+
+      - name: What only a Mac has
+        run: npx playwright test -c playwright.mac.config.ts native.spec.ts
+
+      # Also when the one before failed: one run then says all there is to say.
+      - name: The desktop tests marked for the Mac
+        if: ${{ !cancelled() }}
+        run: npx playwright test --grep @mac
+
       - name: Package both downloads
         run: npx electron-builder --mac --publish never
         env:
@@ -293,12 +305,14 @@ jobs:
       - name: Copy the app out of its download, start it twice, keep a note
         run: npx playwright test -c playwright.mac.config.ts packed.spec.ts
 
-      - name: Keep what the check saw
+      - name: Keep what the checks saw
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mac-checks
-          path: mac-check/
+          path: |
+            test-results/
+            mac-check/
           if-no-files-found: ignore
           retention-days: 14
 
@@ -360,55 +374,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  mac-desktop:
-    name: Desktop tests on a Mac
-    runs-on: macos-15-intel
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-          cache: npm
-
-      # The temporary folder of a Mac is behind a link; the one of the build is not.
-      - name: Use a temporary folder with a plain path
-        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-
-      - name: Install dependencies
-        run: npm ci
-        env:
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-
-      - name: Fetch the Electron binary
-        run: node node_modules/electron/install.js
-
-      - name: Build
-        run: npx electron-vite build
-
-      - name: What only a Mac has
-        run: npx playwright test -c playwright.mac.config.ts native.spec.ts
-
-      # Also when the one before failed: one run then says all there is to say.
-      - name: The desktop tests marked for the Mac
-        if: ${{ !cancelled() }}
-        run: npx playwright test --grep @mac
-
-      - name: Upload failed desktop test output
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: mac-desktop-test-results
-          path: |
-            test-results/
-            mac-check/
-          if-no-files-found: ignore
-          retention-days: 14
-
   mac-offer:
     name: The Mac downloads, tested
-    needs: [mac, mac-chip, mac-desktop]
+    needs: [mac, mac-chip]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

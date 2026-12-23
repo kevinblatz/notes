@@ -3,7 +3,7 @@ import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { SyncPlace } from '@shared/sync/types'
-import { limited } from './folder'
+import { isRefused, limited } from './folder'
 
 export type Found = Omit<SyncPlace, 'holds'>
 
@@ -49,7 +49,8 @@ export async function foundPlaces({ platform, home, env }: Computer = { platform
   const found: Found[] = []
   for (const { id, name, paths } of candidates) {
     for (const path of new Set(paths)) {
-      if (!(await limited(async () => (await stat(path)).isDirectory(), MS).catch(() => false))) continue
+      // One the Mac does not let us into is there: once he picks it, the panel says where to allow it.
+      if (!(await limited(async () => (await stat(path)).isDirectory(), MS).catch((error: unknown) => platform === 'darwin' && isRefused(error)))) continue
       found.push({ id, name, path: await limited(() => realpath(path), MS).catch(() => path) })
       break
     }

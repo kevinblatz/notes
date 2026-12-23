@@ -418,7 +418,8 @@ test('menus take keyboard focus when they open, so Trash can be reached and used
   await expect(settings).toBeVisible()
   // An open menu owns the keyboard: its first item has focus and the arrow keys walk through it.
   await expect(settings, 'the first item of the opened gear menu has keyboard focus').toBeFocused({ timeout: 2500 })
-  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown')
+  const items = await page.getByRole('menu', { name: 'Menu' }).getByRole('menuitem').allTextContents()
+  for (let above = items.findIndex((text) => text.startsWith('Trash')); above > 0; above--) await page.keyboard.press('ArrowDown')
   await expect(page.getByRole('menuitem', { name: 'Trash (1)' })).toBeFocused()
   await page.keyboard.press('Enter')
   const sheet = page.getByTestId('trash')

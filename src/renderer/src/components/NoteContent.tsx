@@ -15,6 +15,7 @@ import { IMAGE_NODE } from '@shared/content'
 import type { RichDoc, RichMark, RichNode } from '@shared/types'
 import { whenPictureCame } from '../lib/latePictures'
 import { pictureIn } from '../lib/smallPictures'
+import { PictureMissing } from './PictureMissing'
 
 /** The most height the cards around here give a picture (a compact board); as much as it needs elsewhere. */
 export const PictureHeight = createContext(Infinity)
@@ -165,7 +166,7 @@ function renderBlock(node: RichNode, key: number, context: Context, place = ''):
         <figure key={key} className={`note-image ${place}`.trim()} data-picture={id} style={{ width: `${width}%`, '--picture-width': `${width}%` } as CSSProperties}>
           <div className="note-image-frame">
             <NotePicture id={id} caption={caption} width={naturalWidth} height={naturalHeight} />
-            <span className="note-image-missing">Image file missing</span>
+            <span className="note-image-missing"><PictureMissing /></span>
             <button type="button" className="note-image-zoom" data-interactive title="Open bigger" aria-label={caption ? `Open bigger: ${caption}` : 'Open bigger'} onClick={() => context.onOpenImage(id, caption, nth)}>
               <Maximize2 size={14} />
             </button>

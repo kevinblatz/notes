@@ -5,8 +5,10 @@
  */
 import type { Editor } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import { TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { EditorState, TextSelection, type Transaction } from '@tiptap/pm/state'
+import { Transform } from '@tiptap/pm/transform'
 import { KEEP_TIMES } from './entryTimes'
+import { freeSpan, standAt } from './freeLine'
 
 const blocksOf = (doc: PMNode): PMNode[] => Array.from({ length: doc.childCount }, (_, index) => doc.child(index))
 
@@ -127,24 +129,38 @@ export function placeAfter(state: EditorState, tr: Transaction, pos: number): nu
 export function putInPlace(editor: Editor, content: unknown): void {
   if (editor.isDestroyed) return
   const { state, view } = editor
-  const tr = changeTo(state, state.schema.nodeFromJSON(content))
+  const came = state.schema.nodeFromJSON(content)
+  // An empty line he clicked is not in what came: it stays above the same picture or words, under what
+  // was written there at that very place, which belongs to the picture before it.
+  const free = freeSpan(state)
+  let at = 0
+  let next: PMNode = came
+  if (free) {
+    const bare = EditorState.create({ doc: state.tr.delete(free.from, free.to).doc })
+    const place = came.resolve(Math.min(changeTo(bare, came)?.mapping.map(free.from, 1) ?? free.from, came.content.size))
+    at = place.depth === 0 ? place.pos : place.after(1)
+    next = new Transform(came).insert(at, state.doc.slice(free.from, free.to).content).doc
+  }
+  const tr = changeTo(state, next)
   if (!tr) return
   const { selection } = state
-  if (selection instanceof TextSelection) {
-    const at = (pos: number): number => placeAfter(state, tr, pos)
-    tr.setSelection(TextSelection.between(tr.doc.resolve(at(selection.anchor)), tr.doc.resolve(at(selection.head)), -1))
+  if (free) standAt(tr, { from: at, to: at + free.to - free.from })
+  if (free && selection.from >= free.from && selection.to <= free.to) tr.setSelection(TextSelection.create(tr.doc, at + selection.from - free.from))
+  else if (selection instanceof TextSelection) {
+    const now = (pos: number): number => placeAfter(state, tr, pos)
+    tr.setSelection(TextSelection.between(tr.doc.resolve(now(selection.anchor)), tr.doc.resolve(now(selection.head)), -1))
   }
   tr.setMeta(KEEP_TIMES, true).setMeta('addToHistory', false)
 
   const scroller = view.dom.closest<HTMLElement>('.focus-scroll')
   const anchor = scroller && scroller.scrollTop > 0 ? firstInSight(scroller, view.dom) : null
   const block = anchor && blockAt(state.doc, view.posAtDOM(anchor.element, 0))
-  const next = block === null ? null : blockAt(tr.doc, placeAfter(state, tr, Math.min(block + 1, state.doc.content.size)))
+  const put = block === null ? null : blockAt(tr.doc, placeAfter(state, tr, Math.min(block + 1, state.doc.content.size)))
   view.dispatch(tr)
   if (!scroller || !anchor) return
   // What he reads stays where it is on the screen. By its place in the note: the editor may have put
   // another line into the very element it was in.
-  const now = next === null ? anchor.element : view.nodeDOM(next)
+  const now = put === null ? anchor.element : view.nodeDOM(put)
   if (now instanceof HTMLElement && now.isConnected) scroller.scrollTop += now.getBoundingClientRect().top - anchor.top
 }
 

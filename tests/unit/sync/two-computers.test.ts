@@ -550,12 +550,38 @@ describe('the cloud folder', () => {
       await rounds(world, mac, 3)
       expect(mac.library.db.getNote(id)).toBeNull()
       expect(text(mac, B!)).toContain(other)
+      const coming = mac.sync!.state().pictures
+      expect(coming).toBeGreaterThan(0)
       await rounds(world, mac, 14)
       expect(wordsIn(text(mac, id))).toEqual(wordsIn(text(pc, id)))
+      expect(mac.sync!.state()).toMatchObject({ pictures: coming })
+      expect(mac.sync!.state().waiting).toBe(undefined)
+      // None for an hour: the other computer has lost them as well, and nothing is on its way.
+      world.clock.now += 61 * 60 * SECOND
+      await rounds(world, mac, 1)
+      expect(mac.sync!.state().pictures).toBe(undefined)
       for (const [path, bytes] of kept) disk.writeFileSync(path, bytes)
       await rounds(world, mac, 3)
       expect(mac.printNote(mac.library.db.getNote(id))).toBe(pc.printNote(pc.library.db.getNote(id)))
+      expect(mac.sync!.state().pictures).toBe(undefined)
       await same()
+    }))
+
+  it('what the other wrote cannot be brought just now (no internet): his own words are in the folder all the same', () =>
+    two(async ({ world, pc, mac, same }) => {
+      world.add2(mac, A!, 1)
+      await rounds(world, mac, 6)
+      world.cloud.step(FAIR, none)
+      pc.cloud.absent = /\.tnsync$/
+      const mine = world.extend(pc, B!, 'p9')
+      await rounds(world, pc, 6)
+      expect(pc.sync!.state().trouble).toBe('unreachable')
+      world.cloud.step(FAIR, none)
+      await rounds(world, mac, 3)
+      expect(text(mac, B!)).toContain(mine)
+      pc.cloud.absent = null
+      await same()
+      expect(pc.sync!.state().trouble).toBeNull()
     }))
 
   it('hangs: the round ends, no more than two calls wait, and quitting is not held up', { timeout: 60_000 }, () =>

@@ -403,9 +403,13 @@ test('ticking, pinning and pressing give feedback without moving anything, and t
   // A pop that opening the note cuts short does not play again when the board comes back.
   await card.hover({ position: { x: 30, y: 12 } })
   await card.getByRole('button', { name: 'Unpin' }).click()
+  // Held from its first moment, so the note is certainly opened while it is still going: it lasts under half
+  // a second, and a computer that is busy may need longer than that to come back from the click.
+  await page.evaluate(() => {
+    const hold = (): void => document.getAnimations().forEach((a) => (a as CSSAnimation).animationName?.startsWith('pin-') && a.pause())
+    document.addEventListener('animationstart', hold, true)
+  })
   await card.getByRole('button', { name: 'Pin', exact: true }).click()
-  // Hold it mid-way, so the note is certainly opened while it is still going.
-  await page.evaluate(() => document.getAnimations().forEach((a) => (a as CSSAnimation).animationName?.startsWith('pin-') && a.pause()))
   await expect(card.locator('.is-popping')).toHaveCount(1)
   await card.locator('.prose li p').first().click()
   await expect(focusView(page)).toBeVisible()

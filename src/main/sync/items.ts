@@ -196,6 +196,8 @@ export class Items {
   private picture(id: string): PictureRef | null {
     const known = this.versions.pictures.get(id)
     const row = this.library.db.getAttachment(id)
+    // Its record is gone here while something shows it again: it comes out of the folder (engine.ts `mend`).
+    if (known && !row && !known.missing) this.versions.keepPicture(id, known.ref, true)
     if (known && (!row || row.sha256 === known.ref.sha256 || known.missing)) return known.ref
     if (!row) return null
     const { sha256, mime, byteSize, originalName, width, height, createdAt } = row

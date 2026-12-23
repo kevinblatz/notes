@@ -21,7 +21,7 @@ import { BACKUP_EXTENSION, exportBackup, timestampForFile } from '../store/backu
 import type { AttachmentRow } from '../store/db'
 import { PUT_BACK_FILE } from '../store/recover'
 import type { Sync, SyncHost, SyncOptions } from './api'
-import { CloudAway, CloudFolder, countersIn, headOf, isFull, isGone, isHanging, packState, stateName, STATE_FORMAT, TooSlow, unpackState, type StateHead, type StateItem } from './folder'
+import { CloudAway, CloudFolder, countersIn, headOf, isFull, isGone, isHanging, isRefused, packState, stateName, STATE_FORMAT, TooSlow, unpackState, type StateHead, type StateItem } from './folder'
 import { idOf, Items, kindOf, settleTwins, spareId } from './items'
 import { foundPlaces } from './places'
 import { type Based, hashOf, knows, short, verdict, Versions, type Change, type Kept, type Named } from './versions'
@@ -47,6 +47,8 @@ const KEEP_BACKUPS = 2
 const SLOW_MS = 5 * 60 * 1000
 /** Another computer was on and has not taken what was sent for this long: it never arrived there. */
 const NOT_ARRIVING_MS = 24 * 60 * 60 * 1000
+/** When none has come for this long, those that are missing are not on their way: the other computer has lost them too. */
+const PICTURES_COME_MS = 60 * 60 * 1000
 /** Beside its states: he pressed "Stop syncing" there. */
 const STOPPED = 'stopped'
 /** A round longer than this is said to be under way. */
@@ -147,6 +149,11 @@ class Engine implements Sync {
   private tellBad = false
   /** Pictures another computer found damaged there. */
   private readonly again = new Set<string>()
+  private readonly asked = new Set<string>()
+  /** Pictures that something in the folder waits for before it comes in. */
+  private awaited = 0
+  /** When one last came, or something came in without its own. */
+  private picturesAt = -Infinity
   private swept = false
   /** The cloud folders have been looked for since the start. */
   private looked = false
@@ -186,6 +193,8 @@ class Engine implements Sync {
     const was = [...this.was(), ...Object.values(this.peers).flatMap((peer) => peer.was)]
     // A name a computer gave up is not a computer, unless something still writes under it.
     const real = Object.values(this.peers).filter((peer) => !was.some((old) => old.id === peer.id && peer.at <= old.at))
+    const pictures = this.picturesToCome()
+    const since = real.some((peer) => peer.behind && !peer.stopped) ? this.versions.get<{ at: number } | null>('unheard')?.at : undefined
     return {
       on: this.place !== null,
       place: this.place && { name: this.place.name, path: this.place.path },
@@ -194,10 +203,19 @@ class Engine implements Sync {
       ...(this.place && (!this.checked || this.slowly) ? { checking: true as const } : {}),
       ...(this.place && this.waits ? { waiting: true as const } : {}),
       ...(this.place && this.checked && this.unsent ? { unsent: true as const } : {}),
-      peers: real.map((peer): SyncPeer => ({ id: peer.id, name: peer.name === own ? `other ${peer.name}` : peer.name, lastTakenAt: peer.lastTakenAt, ...(peer.stopped ? { stopped: true as const } : peer.behind ? { behind: true as const } : {}) })),
+      ...(pictures > 0 ? { pictures } : {}),
+      ...(since === undefined ? {} : { behindSince: since }),
+      peers: real.map((peer): SyncPeer => ({ id: peer.id, name: peer.name === own ? `other ${peer.name}` : peer.name, lastTakenAt: peer.lastTakenAt, wroteAt: peer.at, ...(peer.stopped ? { stopped: true as const } : peer.behind ? { behind: true as const } : {}) })),
       working: this.working,
       trouble: this.trouble ?? (this.newer ? 'older-app' : this.notArriving ? 'not-arriving' : null)
     }
+  }
+
+  private picturesToCome(): number {
+    if (!this.place || this.host.now() - this.picturesAt > PICTURES_COME_MS) return 0
+    let count = this.awaited
+    for (const picture of this.versions.pictures.values()) if (picture.missing) count++
+    return count
   }
 
   look(): Promise<SyncState> {
@@ -373,12 +391,20 @@ class Engine implements Sync {
         await this.wait(folder.sweep(this.computer))
         this.swept = true
       }
+      // A file from there that cannot be read (no internet, OneDrive is off) holds back nothing of his here.
+      let unread: unknown = null
       if (!this.closing) {
-        await this.readOthers(folder)
-        more = await this.take(folder)
-        if (!more) more = await this.mend(folder)
+        try {
+          await this.readOthers(folder)
+          more = await this.take(folder)
+          if (!more) more = await this.mend(folder)
+        } catch (error) {
+          if (!isCloud(error) || isFull(error)) throw error
+          unread = error
+        }
       }
       if (await this.send(folder, own, send)) more = true
+      if (unread) throw unread
       this.trouble = null
       this.checked = !more
       this.waits = this.incoming.size > 0
@@ -660,8 +686,13 @@ class Engine implements Sync {
         this.peers[id] = { id, name: head.name, taken: before?.taken ?? 0, at: head.at, lastTakenAt: before?.lastTakenAt ?? null, was: head.was, has: head.took[this.computer] ?? 0, stopped: names.includes(STOPPED) }
         this.versions.set('peers', this.peers)
         for (const item of read.items) item.from = id
-        for (const sha of head.bad ?? []) this.again.add(sha)
-        if (head.bad?.length) this.unsent = true
+        // Once for each computer that asks: a picture nobody has whole is no reason to go on writing.
+        for (const sha of head.bad ?? []) {
+          if (this.asked.has(`${id} ${sha}`)) continue
+          this.asked.add(`${id} ${sha}`)
+          this.again.add(sha)
+          this.unsent = true
+        }
         this.incoming.set(id, { counter, items: read.items })
         for (const key of [...this.unread.keys()]) if (key.startsWith(`computers/${id}/`)) this.unread.delete(key)
         arriving = this.heard(head) ?? arriving
@@ -688,6 +719,7 @@ class Engine implements Sync {
   /** True when something is still on its way that a next round could go on with at once. */
   private async take(folder: CloudFolder): Promise<boolean> {
     let more = false
+    this.awaited = 0
     if (this.lost.size > 0 && (await this.settled()) && (await this.wait(this.host.takePage({ mode: 'merge', page: Object.fromEntries(this.lost), gone: [] })))) {
       this.lost.clear()
       await this.lookHere()
@@ -909,6 +941,10 @@ class Engine implements Sync {
       if (this.host.now() - since < PICTURES_MS) notHere.add(key)
       else this.waiting.delete(mark)
     }
+    if (notHere.size > 0) {
+      this.awaited += new Set([...notHere].flatMap((key) => users.get(key)!.filter((id) => !rows.has(id)))).size
+      this.picturesAt = this.host.now()
+    }
     return { rows, notHere, rushed }
   }
 
@@ -941,6 +977,7 @@ class Engine implements Sync {
     if (!bytes) return null
     const preview = ref.preview ? await load(ref.preview) : null
     if (ref.preview && !preview && !late) return null
+    this.picturesAt = this.host.now()
     return this.wait(
       this.host.library.attachments.bring({ id, bytes, sha256: ref.sha256, name: ref.originalName, width: ref.width, height: ref.height, createdAt: ref.createdAt, preview: preview && { bytes: preview, width: 0, height: 0 } })
     )
@@ -971,7 +1008,8 @@ class Engine implements Sync {
       if (performance.now() > until) return true
       const row = await this.fetchPicture(folder, names, id, ref, true)
       if (!row) continue
-      db.mendAttachment(row)
+      if (db.getAttachment(id)) db.mendAttachment(row)
+      else if (db.isAttachmentReferenced(id)) db.insertAttachment(row)
       this.versions.keepPicture(id, ref)
       this.mended = true
       this.tell(false)
@@ -1098,6 +1136,7 @@ class Engine implements Sync {
       const row = rows.get(id)
       db.insertAttachment(row ?? { ...ref, id, fileName: `${id}${EXTENSIONS[ref.mime] ?? '.png'}`, previewName: null })
       pictures.set(id, { ref, missing: !row })
+      if (!row) this.picturesAt = this.host.now()
       // The values read back below show it already.
       this.versions.pictures.set(id, { ref, missing: !row })
     }
@@ -1504,6 +1543,5 @@ function nothingNew(): SyncApplied {
 }
 
 /** What a Mac answers when he did not let the app into the folder. */
-const isRefused = (error: unknown): boolean => ['EPERM', 'EACCES'].includes(String((error as { code?: unknown } | null)?.code))
 /** Something about the folder, not a mistake of ours. OneDrive that is off answers with codes of all kinds. */
 const isCloud = (error: unknown): boolean => error instanceof CloudAway || (typeof (error as { code?: unknown } | null)?.code === 'string' && typeof (error as { syscall?: unknown }).syscall === 'string')

@@ -206,7 +206,10 @@ export function startSync(): () => void {
 
 export function openSyncPanel(): void {
   openPanel('sync')
-  void api.syncLook().then((sync) => setState({ sync }), () => undefined)
+  void flushAll()
+    .catch(() => false)
+    .then(() => api.syncLook())
+    .then((sync) => setState({ sync }), () => undefined)
 }
 
 /**

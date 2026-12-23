@@ -147,6 +147,8 @@ are open or the next time they are. It shows up by itself, also in a note you ha
   its own in `library/backups/before-sync-...`. The first and the newest two are kept.
 - No internet, or the cloud program is off: everything keeps working and goes over later. The panel
   says how it stands: "Same as your Mac" only once the Mac has everything. **Stop syncing on this computer** deletes nothing anywhere.
+- "Same as your PC as of Mon, 2:41 PM": nothing has come from it for a day. If you wrote there since, look
+  at the OneDrive icon there: it may be paused, full or signed out, and it tells the app nothing about it.
 - The folder `Trading Notes Sync` in your cloud is the app's. Leave it as it is.
 
 ### From source

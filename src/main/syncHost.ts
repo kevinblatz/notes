@@ -10,6 +10,7 @@ import { z } from 'zod'
 import { IPC } from '@shared/ipc'
 import type { ItemKey, SyncPage, SyncPlace, SyncState } from '@shared/sync/types'
 import type { Sync, SyncHost, SyncOptions } from './sync/api'
+import { CloudFolder, keepHere } from './sync/folder'
 import type { Library } from './store/library'
 import type { WindowManager } from './windowManager'
 
@@ -118,6 +119,8 @@ export function startSync(context: SyncContext): SyncRunner {
 
   let running: Promise<void> | null = null
   let again: 'quiet' | 'now' | null = null
+  /** The folder that Windows was told to keep on this disk. */
+  let kept: string | null = null
   const round = (send: 'quiet' | 'now' = 'quiet'): Promise<void> => {
     if (closed || !sync.state().on) return Promise.resolve()
     if (running) {
@@ -129,6 +132,11 @@ export function startSync(context: SyncContext): SyncRunner {
         again = null
         try {
           await sync.tick(next)
+          const { place, trouble } = sync.state()
+          if (place && !trouble && kept !== place.path && !isTest) {
+            kept = place.path
+            void keepHere(new CloudFolder(place.path).root)
+          }
         } catch (error) {
           context.failed('sync', error)
         }
@@ -143,7 +151,11 @@ export function startSync(context: SyncContext): SyncRunner {
 
   return {
     state: () => sync.state(),
-    look: () => sync.look(),
+    look: () => {
+      // He looks whether all is over there: what he has just written goes now.
+      void round('now')
+      return sync.look()
+    },
     start: async (folder, name) => {
       const state = await sync.start(folder, name)
       void round('now')

@@ -55,7 +55,7 @@ const status = (page: Page) => page.getByTestId('sync').getByTestId('sync-status
 async function link(first: Page, second: Page): Promise<void> {
   await openPanel(first)
   await first.getByTestId('sync').getByRole('button', { name: 'Use OneDrive' }).click()
-  await expect(status(first)).toContainText('Your notes are in OneDrive now. On your other computer: gear, Sync computers, Use OneDrive.', OVER)
+  await expect(status(first)).toContainText('Your notes are in OneDrive now. On your other computer: gear, Sync computers, Bring them here.', OVER)
   await closePanel(first)
   await openPanel(second)
   await expect(second.getByTestId('sync')).toContainText(/Your (PC|Mac)'s notes are in OneDrive\./)

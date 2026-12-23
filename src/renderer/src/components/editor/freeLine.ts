@@ -8,7 +8,7 @@
  */
 import type { Editor } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import { NodeSelection, Plugin, PluginKey, Selection } from '@tiptap/pm/state'
+import { NodeSelection, Plugin, PluginKey, Selection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { pictureSets, type BlockKind } from '@shared/pictureWords'
 import type { RichDoc } from '@shared/types'
@@ -30,6 +30,10 @@ function nothingOn(doc: PMNode, { from, to }: Span): boolean {
   doc.nodesBetween(from, to, (node) => ((empty &&= node.type.name === 'paragraph' && node.content.size === 0), false))
   return empty
 }
+
+/** Where the lines put in for him stand, while they do, and the word that they stand there. */
+export const freeSpan = (state: EditorState): Span | null => freeLineKey.getState(state) ?? null
+export const standAt = (tr: Transaction, span: Span): Transaction => tr.setMeta(freeLineKey, span)
 
 /** The open note as it is stored: without the lines put in for him that have nothing on them yet. */
 export function noteIn({ state }: Editor): RichDoc {

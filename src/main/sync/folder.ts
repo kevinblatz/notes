@@ -32,6 +32,7 @@ export class TooSlow extends CloudAway {}
 const codeOf = (error: unknown): string => String((error as { code?: unknown } | null)?.code ?? '')
 export const isGone = (error: unknown): boolean => codeOf(error) === 'ENOENT'
 export const isFull = (error: unknown): boolean => ['ENOSPC', 'EDQUOT'].includes(codeOf(error))
+export const isRefused = (error: unknown): boolean => ['EPERM', 'EACCES'].includes(codeOf(error))
 const isHeld = (error: unknown): boolean => ['EPERM', 'EACCES', 'EBUSY'].includes(codeOf(error))
 
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
@@ -206,8 +207,9 @@ export class CloudFolder {
   /**
    * A new file made out of an old one of ours: other bytes, then the new name. What is deleted lies in
    * the cloud's own bin for a month and takes room there, of the 5 GB a free OneDrive has: a day of
-   * writing would leave 90 MB in it. A file that changes leaves nothing. Under its old name nobody
-   * reads it any more, and one that is cut short or has the wrong name is not taken for a whole one.
+   * writing would leave 90 MB in it. Of a file that changes it keeps the last 25 at most. Under its old
+   * name nobody reads it any more, and one that is cut short or has the wrong name is not taken for a
+   * whole one.
    * False: it is held just now, or not on this disk, and nothing was done.
    */
   async writeOver(dir: string, old: string, name: string, bytes: Uint8Array): Promise<boolean> {
@@ -252,6 +254,17 @@ export class CloudFolder {
     if (process.platform !== 'darwin') return
     execFile('/usr/bin/brctl', ['download', this.at(...parts)], { timeout: SHORT_MS }, () => undefined)
   }
+}
+
+/**
+ * Windows: OneDrive brings what is in our folder to this disk by itself, as with "Always keep on this
+ * device". Otherwise a file from the other computer comes down only when the app reads it: Windows then
+ * says that an app downloads files and offers to block it, and without internet it cannot be read.
+ */
+export async function keepHere(root: string): Promise<void> {
+  if (process.platform !== 'win32') return
+  const attrib = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'attrib.exe')
+  for (const what of [[root], [join(root, '*'), '/S', '/D']]) await new Promise<void>((resolve) => execFile(attrib, ['+P', '-U', ...what], { timeout: LONG_MS, windowsHide: true }, () => resolve()))
 }
 
 // ------------------------------------------------------------------ a whole state

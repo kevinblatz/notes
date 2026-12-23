@@ -7,6 +7,7 @@ import { attachmentUrl } from '@shared/types'
 import type { RichDoc } from '@shared/types'
 import { picturesToPaste } from '../../lib/images'
 import { useLatePicture } from '../../lib/latePictures'
+import { PictureMissing } from '../PictureMissing'
 import { openNotePictures } from '../pictureMenu'
 import { getState } from '../../state/store'
 import { SpellTextArea } from '../SpellInput'
@@ -77,7 +78,7 @@ export function ImageNodeView({ node, updateAttributes, selected, editor, getPos
       <div className="image-frame">
         {written && !missing ? <span className="entry-written" contentEditable={false} aria-hidden="true" title={written.full} {...labelData(written)} /> : null}
         {missing ? (
-          <div className="image-missing">Image file missing</div>
+          <div className="image-missing"><PictureMissing /></div>
         ) : (
           <img
             src={attachmentUrl(attachmentId, 'preview') + again}

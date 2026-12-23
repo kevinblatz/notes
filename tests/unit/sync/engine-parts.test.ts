@@ -1,9 +1,10 @@
 /** The parts of the sync engine by themselves: names of versions, a state on the disk, the cloud folders. */
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it } from 'vitest'
-import { countersIn, headOf, packState, type StateHead, type StateItem, stateName, unpackState } from '../../../src/main/sync/folder'
+import { countersIn, headOf, keepHere, packState, type StateHead, type StateItem, stateName, unpackState } from '../../../src/main/sync/folder'
 import { foundPlaces } from '../../../src/main/sync/places'
 import { knows, short, verdict } from '../../../src/main/sync/versions'
 import { cleanupTempDirs, tempDir } from '../helpers'
@@ -77,7 +78,8 @@ describe('a state on the disk', () => {
 
 describe('the cloud folders of a computer', () => {
   const home = (dirs: string[]): string => {
-    const dir = realpathSync(tempDir())
+    // As the engine names it: Windows also has a short name for a folder (RUNNER~1).
+    const dir = realpathSync.native(tempDir())
     for (const one of dirs) mkdirSync(join(dir, one), { recursive: true })
     return dir
   }
@@ -94,11 +96,19 @@ describe('the cloud folders of a computer', () => {
 
   it('the Mac: OneDrive, iCloud Drive and Google Drive where a Mac keeps them', async () => {
     const dir = home(['Library/CloudStorage/OneDrive-Personal', 'Library/CloudStorage/GoogleDrive-someone/My Drive', 'Library/Mobile Documents/com~apple~CloudDocs'])
-    expect((await foundPlaces({ platform: 'darwin', home: dir, env: {} })).map(({ id, path }) => [id, path.slice(dir.length)])).toEqual([
+    expect((await foundPlaces({ platform: 'darwin', home: dir, env: {} })).map(({ id, path }) => [id, path.slice(dir.length).replaceAll('\\', '/')])).toEqual([
       ['onedrive', '/Library/CloudStorage/OneDrive-Personal'],
       ['icloud', '/Library/Mobile Documents/com~apple~CloudDocs'],
       ['google', '/Library/CloudStorage/GoogleDrive-someone/My Drive']
     ])
+  })
+
+  it.runIf(process.platform === 'win32')('Windows is told to keep our folder on this disk, and all that is in it', async () => {
+    const dir = home(['Trading Notes Sync/computers/abcdef12'])
+    const file = join(dir, 'Trading Notes Sync', 'computers', 'abcdef12', 'state-0000000001.tnsync')
+    writeFileSync(file, 'x')
+    await keepHere(join(dir, 'Trading Notes Sync'))
+    for (const path of [join(dir, 'Trading Notes Sync'), join(dir, 'Trading Notes Sync', 'computers'), file]) expect(execFileSync('attrib.exe', [path], { encoding: 'utf8' }).split(':')[0]).toContain('P')
   })
 
   it('none there: none found', async () => {
