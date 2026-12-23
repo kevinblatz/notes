@@ -10,6 +10,38 @@ export interface Simply {
   example: string[]
 }
 
+/** The levels he marks, each by its own name: no lesson is about one of them. */
+export const levels: Readonly<Record<string, string>> = {
+  pdh: 'The highest price of the day before.',
+  pdl: 'The lowest price of the day before.',
+  pwh: 'The highest price of the week before.',
+  pwl: 'The lowest price of the week before.',
+  onh: 'The highest price overnight, before the open at 8:30.',
+  onl: 'The lowest price overnight, before the open at 8:30.',
+  hod: 'The highest price of the day so far.',
+  lod: 'The lowest price of the day so far.',
+  eqh: 'Equal highs: two or more highs at about the same price.',
+  eql: 'Equal lows: two or more lows at about the same price.',
+  bsl: 'Buy-side liquidity: the orders resting above a high.',
+  ssl: 'Sell-side liquidity: the orders resting below a low.',
+  nwog: 'New week opening gap: from Friday’s close to Sunday’s open.',
+  ndog: 'New day opening gap: from the 4:00 close to the 5:00 open.'
+}
+/** Names that a lesson speaks of among others: its own line is about the whole of it, these say what the one word means. */
+export const parts: ReadonlyArray<readonly [name: string, said: RegExp, plain: string]> = [
+  ['OTE', /\b(?:ote|optimal trade entry)\b/, 'Optimal trade entry: the deep part of a pullback, 62% to 79% of the move before it.'],
+  ['PD array', /\bpd arrays?\b/, 'A spot price can turn from: a gap, an order block, a breaker, an old high or low.'],
+  ['Equilibrium', /\bequilibrium\b|\beq\b/, 'The middle of a move, 50% of it.'],
+  ['CE', /\bce\b|\bconsequent encroachment\b/, 'Consequent encroachment: the middle of a gap.'],
+  ['Mean threshold', /\bmean threshold\b/, 'The middle of an order block.'],
+  ['Judas swing', /\bjudas\b/, 'A fake move one way early in the session, before the real one the other way.'],
+  ['Silver bullet', /\bsilver bullets?\b/, 'A gap entry taken inside one set hour, mostly 9 to 10 in the morning.']
+]
+/** The words of the first of these names that stands in what he says. */
+export const partIn = (words: string): string[] | null => parts.map(([, said]) => said.exec(words.toLowerCase())?.[0].split(/\s+/)).find(Boolean) ?? null
+/** "The Asia high": the level of one session, by the session's name. */
+export const sessionLevel = (session: string, side: 'high' | 'low'): string => `The ${side === 'high' ? 'highest' : 'lowest'} price of the ${session} session.`
+
 export const simply: Record<string, Simply> = {
   // ICT
   rejection: {
@@ -39,7 +71,7 @@ export const simply: Record<string, Simply> = {
     ]
   },
   inverse: {
-    plain: 'A gap that got broken can work from the other side.',
+    plain: 'A gap that price closed through. It flips: what held price up can now hold it down.',
     example: [
       'A bullish gap sits at 5003.00 to 5007.00.',
       'A candle closes at 5001.50, below all of it. It failed as support, so it is an inversion gap now.',

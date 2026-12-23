@@ -414,6 +414,11 @@ export function findLesson(query: string): Lesson | undefined {
   }
   return best
 }
+/** The names of lessons that stand in these words, whole: "vwap", "mean threshold". */
+export function namesIn(words: string): string[] {
+  const said = ` ${normalize(words)} `
+  return [...new Set(lessons.flatMap((l) => (l.category === 'Process' ? [] : [l.title, ...l.aliases])).map(normalize))].filter((name) => said.includes(` ${name} `))
+}
 export function searchLessons(query: string, track?: Track): Lesson[] {
   const terms = normalize(query).split(' ')
   const match = findLesson(query)
