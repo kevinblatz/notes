@@ -71,7 +71,7 @@ interface Job {
   from: readonly unknown[]
   table: Table
   limits: Limits
-  held: Held | undefined
+  held: Held
   work: Generator<void, Findings, void>
   findings: Findings | null
   past: Map<DayKey, Findings>
@@ -88,12 +88,19 @@ function jobOf(book: Book | null): Job {
   const from = [all, state.days, config.setups, config.confluences, config.profile, bookOf(config.ui), config.ui.lens.unit, today, JSON.stringify(limits)]
   const last = jobs.get(book)
   if (last && from.every((part, i) => part === last.from[i])) return last
-  const own = book ? { ...config, ui: withBook(config.ui, book) } : config
   const entries = book ? entriesIn(all, book) : all
+  // All he has is in that calendar: the one reading of everything serves both.
+  if (book && entries.length === all.length && entries.every((entry, i) => entry === all[i])) {
+    const whole = jobOf(null)
+    jobs.set(book, whole)
+    return whole
+  }
+  const own = book ? { ...config, ui: withBook(config.ui, book) } : config
   const pages = dayRecordsOf(all, state.days)
   const table = tableOf(indexJournal(entries, own, today, now, CT), factsIn(entries, own), (day) => ({ sleep: sleptOn(pages.get(day)) }))
-  // The ledger is of the whole journal: one calendar by itself is read as if for the first time.
-  const held = book ? undefined : heldFrom(ledgerNow())
+  const kept = heldFrom(ledgerNow())
+  // What he was told was of the whole journal: one calendar by itself takes nothing back.
+  const held: Held = book ? { ...kept, rows: new Map([...kept.rows].map(([key, row]) => [key, { ...row, told: false }])) } : kept
   const job: Job = { from, table, limits, held, work: reading(table, limits, { held }), findings: null, past: new Map() }
   jobs.set(book, job)
   return job

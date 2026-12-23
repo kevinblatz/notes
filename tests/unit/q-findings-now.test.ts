@@ -106,6 +106,40 @@ describe('his journal as the window has it', () => {
   })
 })
 
+describe('one calendar by itself, as the page of his figures asks for it', () => {
+  const last = trades.at(-1)!.day
+  const inFunded = (some: readonly MadeTrade[]): Entry[] => entriesOf(some).map((entry): Entry => ({ ...entry, id: `f-${entry.id}`, data: { ...entry.data, book: 'funded' } }))
+  const read = (entries: Entry[], ledger: object | null): [Finding[], Finding[]] => {
+    clearTrades()
+    disk.clear()
+    if (ledger) disk.set('tn.q.found.1', JSON.stringify({ version: 1, ran: last, rows: [], ...ledger }))
+    setTrades({ loaded: true, config: base, entries: byId(entries), ...splitDayRecords([]) })
+    return [now.findingsNow('eval').list, now.findingsNow().list]
+  }
+
+  it('goes by what Q kept too: a setup he wrote up later proves nothing there either', () => {
+    for (const entries of [entriesOf(trades), [...entriesOf(trades), ...inFunded([{ ...trades.at(-1)!, minute: 700 }])]]) {
+      // Read for the first time: the level it would have had all along.
+      expect(read(entries, null)[0]).toMatchObject([{ id: 'tag:sweep', level: 'holds' }])
+      // Q had read all these days while no sweep stood on them: only trades still to come can confirm it.
+      for (const list of read(entries, {})) expect(list).toMatchObject([{ id: 'tag:sweep', level: 'early', seen: last }])
+      // Seen back then and confirmed since.
+      for (const list of read(entries, { rows: [{ id: 'tag:sweep', version: 1, firstSeen: FOUND, level: 'holds', lastTold: {} }] })) expect(list).toMatchObject([{ id: 'tag:sweep', level: 'holds', seen: FOUND }])
+    }
+  })
+
+  it('takes nothing back there: what he was told was of both calendars', () => {
+    const turned = madeTrades(5, { days: 260, wins: (trade) => (trade.day <= weekdays(61)[60]! ? sweepWorks(trade) : trade.tags.includes('sweep') ? 0.15 : 0.75) })
+    const { journal, source } = journalOf(turned)
+    const { steps } = findingsOf(tableOf(journal, source))
+    const [id, since] = [...steps].flatMap(([cut, levels]) => levels.filter((step) => step.level === 'faded').map((step) => [cut, step.day] as const))[0]!
+    const told = { ran: '2026-02-20', rows: [{ id, version: 1, firstSeen: '2026-01-20', level: 'early', lastTold: { early: '2026-02-20' } }] }
+    const both = [...entriesOf(turned.filter((trade) => trade.day <= since)), ...inFunded([{ ...turned[0]!, day: addDays(since, 3) }])]
+    const [inEval, inAll] = read(both, told).map((list) => list.find((item) => item.id === id)?.level)
+    expect([inEval, inAll]).toEqual([undefined, 'faded'])
+  })
+})
+
 describe('what his notes say', () => {
   const swept = trades.filter((trade) => trade.tags.includes('sweep'))
   const line = (words: string, at: number): RichNode => ({ type: 'paragraph', attrs: { writtenAt: at }, content: [{ type: 'text', text: words }] })
