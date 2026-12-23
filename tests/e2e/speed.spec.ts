@@ -192,6 +192,10 @@ test('a start with 1,000 notes draws the part he last wrote in first, and nothin
       expect(Math.abs(picture.top - first!.top), `${atFirst}: ${JSON.stringify([first, picture])}`).toBeLessThanOrEqual(2)
     }
   }
+  // All of them are there; the ones far from what he sees are neither laid out nor drawn.
+  const drawn = await page.evaluate(() => [...document.querySelectorAll('.board > .note')].filter((card) => card.lastElementChild!.checkVisibility({ contentVisibilityAuto: true })).length)
+  expect(drawn).toBeGreaterThan(0)
+  expect(drawn, 'cards laid out').toBeLessThan(100)
 })
 
 test('turning the month looks at the trades of the weeks it shows, never at the rest of the journal', async () => {
