@@ -275,6 +275,10 @@ jobs:
 
       - name: Package both downloads
         run: npx electron-builder --mac --publish never
+        env:
+          # electron-builder signs nothing in a pull request, for a certificate could leak there. This one has
+          # none: the signature is the nameless one (electron-builder.yml), and an Apple chip starts nothing without.
+          CSC_FOR_PULL_REQUEST: 'true'
 
       - name: Both apps are signed whole
         run: |
