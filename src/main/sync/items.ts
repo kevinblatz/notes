@@ -282,7 +282,7 @@ export class Items {
   merge(key: ItemKey, sides: Sides<unknown>): Merged<unknown> | null {
     switch (kindOf(key)) {
       case 'note':
-        return mergeNote(sides as Sides<NoteValue>)
+        return twoOfOneName(sides as Sides<NoteValue>) ?? mergeNote(sides as Sides<NoteValue>)
       case 'entry':
         return mergeEntry(sides as Sides<EntryValue>)
       case 'config': {
@@ -309,23 +309,33 @@ export class Items {
 }
 
 const SHA = /^[a-f0-9]{64}$/
+
+/**
+ * The logs of one day have one name on every computer. One he threw away, and one he began since on
+ * the other computer, are two notes all the same: the first stays in Trash, beside the other.
+ */
+function twoOfOneName({ base, here, theirs }: Sides<NoteValue>): { value: NoteValue; spare: NoteValue } | null {
+  if (base !== null || here.createdAt === theirs.createdAt || (here.deletedAt === null) === (theirs.deletedAt === null)) return null
+  return here.deletedAt === null ? { value: here, spare: theirs } : { value: theirs, spare: here }
+}
 /** What Q keeps in mind of what he told it. */
 const MEMORY = 'tn.q.coach.1'
 
 /**
  * What of it is everybody's, written one way: each window writes its own. Of Q's memory not where
  * the talk is and what it has reminded him of (the chat travels by the day), and of what he told it
- * not the chart frame, which stays on its computer.
+ * not the chart frame, which stays on its computer. With its keys in order: two computers that put the same
+ * two together in the other order say the same, and would else take it from each other for ever.
  */
 function ofAll(id: string, stored: string): string {
-  if (isDays(id)) return JSON.stringify(dayRows(stored).map(({ image: _image, imageAt: _imageAt, ...row }: DayRow & { image?: unknown; imageAt?: unknown }) => row))
+  if (isDays(id)) return canon(dayRows(stored).map(({ image: _image, imageAt: _imageAt, ...row }: DayRow & { image?: unknown; imageAt?: unknown }) => row))
   try {
     const said: unknown = JSON.parse(stored)
-    if (id !== MEMORY || typeof said !== 'object' || said === null) return JSON.stringify(said)
+    if (id !== MEMORY || typeof said !== 'object' || said === null) return canon(said)
     const { thread: _thread, reminders: _reminders, told: _told, lines: _lines, prefs, ...memory } = said as Record<string, unknown>
-    if (typeof prefs !== 'object' || prefs === null) return JSON.stringify(memory)
+    if (typeof prefs !== 'object' || prefs === null) return canon(memory)
     const { activatedAt: _activatedAt, ...choices } = prefs as Record<string, unknown>
-    return JSON.stringify({ ...memory, prefs: choices })
+    return canon({ ...memory, prefs: choices })
   } catch {
     return stored
   }

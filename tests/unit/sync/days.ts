@@ -13,7 +13,7 @@ import type { NoteRecord } from '../../../src/main/store/db'
 import { makePng, tempDir } from '../helpers'
 import { madeDay } from '../made-candles'
 import { Cloud, FAIR, type Weather } from './cloud'
-import { canonical, Computer, LESSONS, MEMORY, type OpenSync } from './computer'
+import { canonical, Computer, LESSONS, MEMORY, type OpenSync, sha } from './computer'
 import { dice, disk, type Fault, seedIds } from './guard'
 import { blocksOf, Truth, wordsIn } from './truth'
 
@@ -431,6 +431,7 @@ export class World {
     const to = join(tempDir('tn-copy-'), 'notes.db')
     c.library.db.checkpoint()
     disk.copyFileSync(join(c.dir, 'notes.db'), to)
+    disk.cpSync(c.library.attachments.dir, join(to, '..', 'attachments'), { recursive: true })
     this.copies.set(c, { path: to, story: this.story.length + 1 })
     this.say(c, 'keeps a copy of its notes')
   }
@@ -445,6 +446,14 @@ export class World {
     await c.close()
     for (const end of ['-wal', '-shm']) disk.rmSync(join(c.dir, `notes.db${end}`), { force: true })
     disk.copyFileSync(copy.path, join(c.dir, 'notes.db'))
+    // Pictures are beside the notes. One that is still in the cloud has to come from there.
+    const kept = join(copy.path, '..', 'attachments')
+    const there = new Set(this.cloud.files(c.cloudDir).map((rel) => rel.slice(rel.lastIndexOf('/') + 1)))
+    for (const name of disk.readdirSync(kept)) {
+      const own = join(c.library.attachments.dir, name)
+      if (!disk.existsSync(own) && !there.has(sha(disk.readFileSync(join(kept, name))))) disk.copyFileSync(join(kept, name), own)
+    }
+    c.lookAgain()
     await c.open()
     this.truth.back(c, records, prints)
     this.say(c, `has its notes put back as they were at ${copy.story}`)
