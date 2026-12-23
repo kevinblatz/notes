@@ -317,16 +317,17 @@ Settings (Ctrl + Shift + Space was the default before).
 | **Tab** | Move a list item in (**Shift + Tab** moves it out). In any other line it does nothing, so it never takes the keyboard out of your words. |
 | **Ctrl + Enter**, *Log note*, *Back*, or **Esc** | Return to the board, or to the note you were in when you opened this one from Find, a trade or Q. The note is kept either way. |
 | **Trades**, **News** or **Q** while a note is open | Look, and come back: the note is as you left it, with the caret in the same place. |
-| **Ctrl + V** | Paste text, or a screenshot you just took (Win + Shift + S). On the board it starts a new note with it; with the caret in the title or a caption, a picture goes into the note right under. A table (a fills list, cells from Excel) goes in as one line for each row, the cells apart. |
+| **Ctrl + V** | Paste text, or a screenshot you just took (Win + Shift + S). On the board it starts a new note with it; with the caret in the title a picture goes in at the top of the note, in a caption right after that picture and its words. A table (a fills list, cells from Excel) goes in as one line for each row, the cells apart. |
 | **Ctrl + Shift + V** | Paste as plain text. |
-| Drag an image file in | Onto empty board space: a new image note there. Onto a note: at its end. Into an open note: at that spot. |
+| Drag an image file in | Onto empty board space: a new image note there. Onto a note: at its end. Into an open note: a line shows where it lands, never in the middle of your words. |
 | Drop your copier's CSV anywhere on the notes | The import sheet of Trades opens with it. |
 | Select text | A small bar appears for bold, italic, underline, strikethrough, colour, highlight and links. |
 | Bar under the note | Paragraph style, font, size, Draw, Organize, lists, checklists, link, add image, undo and redo. The small arrow on its edge folds it away. |
 | **Organize** (the wand beside Draw), or **Ctrl + Shift + O** | Fix the spelling, grammar and punctuation of the whole note, and put back together a thought that strayed off and came back. See *Organize and spelling* below. |
 | Right-click an underlined word | Pick one of up to four suggestions, or *Add to dictionary*. |
-| Click an image, drag its corner | Resize it (the proportions are kept). Type under it to add a caption. |
-| Right-click an image, in the note or on its card | *Open bigger*, *Copy picture* (or click it and press **Ctrl + C**) to paste it in any other app, *Save picture as*. The arrow keys go through the note's other pictures in the bigger view. |
+| Click an image, drag its corner | Resize it (the proportions are kept). Type in the field right under it to add a caption. |
+| Drag an image | Move it. The words under it go with it: see *A picture and the words under it* below. |
+| Right-click an image, in the note or on its card | *Open bigger*, *Copy picture* (or click it and press **Ctrl + C**) to paste it in any other app, *Save picture as*. In the bigger view its words stand under it with their times, and the arrow keys go through the note's other pictures. |
 | Point at an image in an open note, then the pencil (**Draw on this**) | Mark it up: see *Drawing* below. |
 | Type a long title or caption | It wraps onto as many lines as it needs, so all of it stays readable in a narrow window (on the board too). It is still one line of text: **Enter** in the title goes on to the note text (so does **↓** on the title's last line), **Enter** in a caption goes back to the note text, and a pasted line break becomes a space. **Ctrl + Z** there takes back only what was typed or pasted there, never the note text. |
 | **Ctrl + click** a link while editing | Open it in your browser. On the board a plain click opens it. |
@@ -340,6 +341,25 @@ starts with `http://`, `https://` or `www.`. An e-mail link opens your mail app.
 Notes save themselves as you type (within about half a second). *Log note* is just the way back to the board; it is not the
 only thing that saves. A new note you leave completely empty is thrown away; a note with only a
 screenshot is kept. A note you emptied goes to Trash with the words it had, with *Undo* in the message.
+
+**A picture and the words under it** are one thing. What you type right under a chart lies with it on
+one lighter sheet, up to the first empty line, heading or next picture. Nothing to press, and your
+older notes have it when you open them.
+
+- Paste, type, paste, type: each chart has its own words. **Enter** goes on under the same chart;
+  **Enter** twice starts something new. Charts pasted right after each other share the words under
+  the last one.
+- Drag the chart and its words come along. Delete it and the words stay where they are, and never
+  end up under the chart above. One **Ctrl + Z** takes any of it back.
+- A line you write hours later, straight under a chart or its words, is one of its words too, and
+  keeps its own time.
+- To have a line stand on its own, put an empty line above it. To have it join the chart above, take
+  that empty line out.
+- **Backspace** or **Delete** pressed against a picture outlines it first; pressed again it removes it.
+
+They stand together everywhere: close to each other on the board's card, under the chart in the
+bigger view, and in Find. It is only how the note is shown, so the note itself, your backups and
+older versions of the app are as they were.
 
 Right-click a note, then **Earlier versions**, to get back what it said before you deleted or typed over
 part of it. Pick one and it is in the note again, and **Ctrl + Z** takes that back too. They are kept on this computer only,
@@ -502,7 +522,8 @@ when the window is wide enough again.
 Write it the way you type: *didnt* finds *didn't*, *fair value gap* finds *FVG* and *orderblock* finds
 *order block*, *4hr* finds *4H*. A day (*today*, *monday*, *12/21*, *dec 21*) finds the notes you started
 or wrote in on that Chicago day, and those that name it. When nothing has a word, one wrong letter is
-allowed for (*londn*). Search looks at the words you typed. It does not read text inside screenshots.
+allowed for (*londn*). Words found under a chart come with that chart, small, beside them. Search looks
+at the words you typed. It does not read text inside screenshots.
 
 **When a note was written.** Every note carries two tiny stamps at its foot, on the board and
 under the tags when it is open: **Created**, when it was first written down, and **Edited**, when
