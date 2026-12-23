@@ -4,6 +4,7 @@
  * (extra.sessionLog = "2026-11-25"); everything else about it is a normal note.
  */
 import { IMAGE_NODE, WRITTEN_AT } from './content'
+import { keptUnder, kindsOf } from './pictureWords'
 import { addDays, computerZone, dayRollMinutes, DEFAULT_TIME_ZONE, isDayKey, journalClock, tradingDayAt, weekdayOf } from './trades/time'
 import type { RichDoc, RichNode } from './types'
 
@@ -101,6 +102,14 @@ export function leadingClock(text: string): { hours: number; minutes: number; se
   return hours < 24 && minutes < 60 && seconds < 60 ? { hours, minutes, seconds } : null
 }
 
+/** Whether a text starts with the clock of `at`, its own time: a time beside it would say it again. A clock whose own time is not known is taken at its word. */
+export function startsWithOwnClock(text: string, at: number | null): boolean {
+  const clock = leadingClock(text)
+  if (!clock || at === null) return clock !== null
+  const written = new Date(at)
+  return written.getHours() === clock.hours && written.getMinutes() === clock.minutes
+}
+
 export interface ChartTitle {
   symbol: string
   price: string
@@ -186,14 +195,15 @@ function isEmptyParagraph(node: RichNode | undefined): boolean {
 const isTextBlock = (node: RichNode | undefined): boolean => !!node && ['paragraph', 'heading'].includes(node.type)
 
 /**
- * Where new log entries go: after the last block that holds anything. Empty paragraphs at the
- * very end (a line someone started) stay after the new entries.
+ * Where new log entries go: after the last block that holds anything, and after the empty line kept
+ * under his last picture, where its words go. Empty paragraphs at the very end (a line someone
+ * started) stay after the new entries.
  */
 export function logInsertIndex(doc: RichDoc): number {
   const blocks = doc.content ?? []
   let index = blocks.length
   while (index > 0 && isEmptyParagraph(blocks[index - 1])) index--
-  return index
+  return Math.max(index, keptUnder(kindsOf(doc)))
 }
 
 /** The log without a picture that went into it by mistake. */

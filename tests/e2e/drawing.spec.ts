@@ -157,7 +157,7 @@ test('a drawing goes into the note like a pasted screenshot, survives a restart,
 
   // At the caret, as an image block, loaded from the managed attachments.
   await waitForImages(page, '.focus-editor .image-node img', 1)
-  expect(await blocks(page)).toEqual(['Before the drawing', 'image', 'After the drawing'])
+  expect(await blocks(page)).toEqual(['Before the drawing', 'image', '', '', 'After the drawing'])
   await expect(images(page).first()).toHaveAttribute('data-drawing', '')
   // Sized down the way a screenshot of the whole sheet would be: the sheet maps onto the note's width.
   const shown = (await images(page).first().locator('img').boundingBox())!
@@ -238,7 +238,7 @@ test('a drawing goes into the note like a pasted screenshot, survives a restart,
   await expect(space(page)).toBeHidden()
   await expect(focusView(page)).toBeVisible()
   await waitForImages(page, '.focus-editor .image-node img', 1)
-  expect(await blocks(page)).toEqual(['Before the drawing', 'image', 'After the drawing'])
+  expect(await blocks(page)).toEqual(['Before the drawing', 'image', '', '', 'After the drawing'])
   expect(await images(page).first().evaluate((element) => (element as HTMLElement).style.width)).toBe(widthStyle)
   await expect(images(page).first().locator('.image-caption')).toHaveValue('Sweep then retest')
   const tall = await images(page).first().locator('img').evaluate((element) => (element as HTMLImageElement).naturalHeight)

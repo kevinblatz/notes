@@ -39,6 +39,7 @@ import { FormatBar, SelectionBubble } from './FormatBar'
 import { keys } from '../../lib/platform'
 import { useKeyboardHome } from './keyboardHome'
 import { pasteImageFiles } from './pasteImages'
+import { dropPlace } from './pictureDrag'
 import { followTitleThroughUndo, isOrganizeShortcut, organizeOpenNote, type TitleAccess } from './organizeAction'
 import { spellingExtension, spellKey, wordAtPosition } from './spelling'
 
@@ -281,9 +282,9 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
         const files = imageFilesFrom(event.dataTransfer)
         if (files.length === 0) return false
         event.preventDefault()
-        const position = pmView.posAtCoords({ left: event.clientX, top: event.clientY })?.pos
+        const position = dropPlace(pmView, event)
         const current = editorRef.current
-        if (current) pasteImageFiles(current, files, position)
+        if (current) pasteImageFiles(current, files, position, true)
         return true
       },
       handleDOMEvents: {

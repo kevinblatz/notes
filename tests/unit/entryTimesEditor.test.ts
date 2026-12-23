@@ -457,7 +457,8 @@ describe('pictures and the session log', () => {
     clockAt(T1)
     caret(e, e.state.doc.content.size - 1)
     insertDrawingNode(e, { attachmentId: PICTURE, width: 50, naturalWidth: 640, naturalHeight: 360, drawing: 1.5 })
-    expect(times(e)).toEqual([['above', T0], [`[${OLD_PICTURE}]`, null], [`[${PICTURE}]`, T1], ['', null]])
+    // The old picture has no words: the empty line kept for them stays between the two (shared/pictureWords.ts).
+    expect(times(e)).toEqual([['above', T0], [`[${OLD_PICTURE}]`, null], ['', null], [`[${PICTURE}]`, T1], ['', null]])
     clockAt(T1 + MINUTE)
     const pictureAt = (id: string): { pos: number; node: PMNode } => {
       let found: { pos: number; node: PMNode } | null = null
@@ -471,7 +472,7 @@ describe('pictures and the session log', () => {
       const { pos, node } = pictureAt(id)
       dispatch(e, (state) => state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, caption: 'NQ 5 minute', width: 60 }))
     }
-    expect(times(e)).toEqual([['above', T0], [`[${OLD_PICTURE}]`, null], [`[${PICTURE}]`, T1], ['', null]])
+    expect(times(e)).toEqual([['above', T0], [`[${OLD_PICTURE}]`, null], ['', null], [`[${PICTURE}]`, T1], ['', null]])
     // Moved to the top (as dragging it does): still the picture it was.
     const { pos, node } = pictureAt(OLD_PICTURE)
     dispatch(e, (state) => state.tr.delete(pos, pos + node.nodeSize).insert(0, node))

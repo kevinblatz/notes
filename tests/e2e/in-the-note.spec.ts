@@ -158,13 +158,13 @@ test('a chart pasted in the title or a caption goes in the note; a picture copie
   await page.keyboard.type('Thursday')
   await paste(app, page, RED, 1)
   await expect(page.locator('.focus-title')).toHaveValue('Thursday')
-  expect(await lines(page)).toEqual(['[]', 'swept the low'])
+  expect(await lines(page)).toEqual(['[]', '', '', 'swept the low'])
 
   await pictures(page).first().locator('img').click()
   await page.locator('.image-caption').fill('the entry')
   await page.locator('.image-caption').click()
   await paste(app, page, BLUE, 2)
-  expect(await lines(page)).toEqual(['[the entry]', '[]', 'swept the low'])
+  expect(await lines(page)).toEqual(['[the entry]', '[]', '', '', 'swept the low'])
 
   // As a browser copies a picture: the picture, a page with nothing but it, and its address.
   await editorBody(page).locator('p').last().click()

@@ -11,6 +11,7 @@ import { SpellTextArea } from '../SpellInput'
 import { openDrawing } from './drawingSession'
 import { labelData, pictureLabel } from './entryTimes'
 import { pasteImageFiles } from './pasteImages'
+import { afterItsWords } from './pictureWords'
 
 const MIN_WIDTH = 10
 
@@ -142,7 +143,7 @@ export function ImageNodeView({ node, updateAttributes, selected, editor, getPos
           const pos = at()
           if (files.length === 0 || pos === undefined) return
           event.preventDefault()
-          pasteImageFiles(editor, files, pos + node.nodeSize)
+          pasteImageFiles(editor, files, afterItsWords(editor.state.doc, pos))
         }}
         onKeyDown={(event) => {
           // Ctrl+Enter logs the note from here too: let it through to the note view.

@@ -1197,7 +1197,7 @@ kbd {
  */
 .entry-written {
   position: absolute;
-  right: calc(100% + 14px);
+  right: calc(100% + 20px);
   width: max-content;
   color: color-mix(in srgb, var(--ink-faint) 82%, transparent);
   text-align: right;
@@ -1341,6 +1341,98 @@ kbd {
 /* An empty caption field only appears once the image is selected, so reading is uncluttered. */
 .image-node:not(.is-selected):not(:focus-within) .image-caption:placeholder-shown {
   display: none;
+}
+
+/*
+ * A picture and its words lie on one sheet: the board card's colour on the note's ground, with no
+ * line and no shadow. editor/pictureSheets.ts says which blocks. Each draws its own piece of it, edge
+ * to edge, so the room between them is padding, never margin. The sheet reaches into the margin of
+ * the note, and a picture keeps its whole width.
+ *
+ * Once most of a note lies on sheets the note has a class itself (`picsets`), and then only what lies
+ * on none is marked: a class on every block of a long note would be felt at every key.
+ */
+.focus-editor {
+  position: relative;
+  --picset-side: 11px;
+}
+.focus-editor .prose > .picset,
+.focus-editor .prose.picsets > :not(.picset-off, .ProseMirror-widget) {
+  margin: 0 calc(-1 * var(--picset-side));
+  padding: 0 var(--picset-side) 0.5em;
+  background-color: var(--sheet);
+
+  &.picset-top {
+    margin-top: 16px;
+    padding-top: var(--picset-side);
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+  &.picset-top:first-child {
+    margin-top: 0;
+  }
+  &.picset-foot {
+    border-bottom-left-radius: var(--radius);
+    border-bottom-right-radius: var(--radius);
+  }
+  &.node-noteImage {
+    display: flow-root;
+    padding-bottom: 0.45em;
+  }
+  &.node-noteImage.picset-foot {
+    padding-bottom: var(--picset-side);
+  }
+  & > .image-node {
+    margin: 0;
+  }
+  &:is(ul, ol) {
+    padding-left: calc(var(--picset-side) + 1.4em);
+  }
+  &:is(ul[data-type='taskList']) {
+    padding-left: calc(var(--picset-side) + 0.1em);
+  }
+  /* The bar of a quote and the box of a block of code stand inside the sheet. */
+  &:is(blockquote) {
+    border-left: 0;
+    padding-left: calc(var(--picset-side) + 0.9em);
+    background-image: linear-gradient(var(--line-strong), var(--line-strong));
+    background-size: 2px calc(100% - 0.7em);
+    background-position: var(--picset-side) 0;
+    background-repeat: no-repeat;
+  }
+  &:is(pre) {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+  &:is(pre):not(.picset-foot) {
+    border-radius: 0;
+  }
+  &:is(pre) > code {
+    display: block;
+    padding: 0.7em 0.9em;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--ground) 70%, var(--sheet));
+  }
+}
+/* What lies on no sheet, right under one. */
+.focus-editor .prose > .picset-foot + :not(.picset, .picset-next) {
+  margin-top: 16px;
+}
+
+/* A picture being dragged (editor/pictureDrag.ts): what goes along is paler, and a line shows where it lands. */
+.focus-editor .prose > .is-carried {
+  opacity: 0.45;
+}
+.picset-drop {
+  position: absolute;
+  z-index: 5;
+  height: 3px;
+  margin-top: -1.5px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.is-placing-picture ~ :is(.prosemirror-dropcursor-block, .prosemirror-dropcursor-inline) {
+  display: none !important;
 }
 
 .tag-row {

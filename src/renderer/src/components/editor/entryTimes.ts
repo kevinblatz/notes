@@ -34,7 +34,7 @@ import type { Mapping } from '@tiptap/pm/transform'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { EDIT_GRACE_MS, EDITED_AT, IMAGE_NODE, TIMED_NODES, WRITTEN_AT, writtenTime } from '@shared/content'
 import { entryStamps, type EntryStamp } from '@shared/noteStamps'
-import { leadingClock, LOG_LINE } from '@shared/sessionLog'
+import { LOG_LINE, startsWithOwnClock } from '@shared/sessionLog'
 import { appNow } from '../../state/store'
 
 /** Set on a transaction that rewrites the note without writing anything in it (Organize, a drawing drawn on again): every time stays as it was. */
@@ -330,18 +330,11 @@ function labelElement(stamp: EntryStamp): HTMLElement {
   return label
 }
 
-/**
- * Its words start with the clock it was written at, as a session log line and a snapshot's caption
- * do: a label would say it again. A clock it does not know the time of is taken at its word.
- */
+/** Its words start with the clock it was written at, as a session log line and a snapshot's caption do: a label would say it again. */
 function ownClock(node: PMNode): boolean {
   const picture = node.type.name === IMAGE_NODE
   const words = picture ? String(node.attrs.caption ?? '') : node.textContent
-  const clock = picture || LOG_LINE.test(words) ? leadingClock(words) : null
-  const at = timeIn(node)
-  if (!clock || at === null) return clock !== null
-  const written = new Date(at)
-  return written.getHours() === clock.hours && written.getMinutes() === clock.minutes
+  return (picture || LOG_LINE.test(words)) && startsWithOwnClock(words, timeIn(node))
 }
 
 function labelsFor(doc: PMNode, options: EntryTimesOptions): DecorationSet {
