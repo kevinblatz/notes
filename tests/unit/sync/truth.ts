@@ -74,6 +74,8 @@ export class Truth {
   /** Who changed a note today. */
   private hands = new Map<string, Set<string>>()
   private blocks = new Map<string, Known>()
+  /** How often a line was there when the day began. */
+  private times = new Map<string, number>()
   /** Words that may be gone: he took them out, or threw away the note they were in. */
   private mayGo = new Set<string>()
   /** Every word that is somewhere, and where he wrote it. */
@@ -358,7 +360,8 @@ export class Truth {
       const alive = found.filter((block) => block.live)
       const key = `note/${known.note}`
       const free = oneOfMore.has(key) || (this.mixed.has(key) && [...(this.deeds.get(key) ?? [])].some((deed) => deed !== 'write'))
-      if (alive.length > 4) wrong.push(`${name} is there ${alive.length} times`)
+      // What stood twice and was changed by each of them may stand that often: more is a line that breeds.
+      if (alive.length > Math.max(4, (this.times.get(name) ?? 1) * known.touchedBy.size)) wrong.push(`${name} is there ${alive.length} times`)
       if (known.loose || (known.movedBy.size > 0 && known.touchedBy.size > 0 && this.mixed.has(key))) continue
       if (!this.mixed.has(key) && !oneOfMore.has(key)) continue
       if (known.latest === null) {
@@ -434,11 +437,13 @@ export class Truth {
     this.titles.clear()
     this.tags.clear()
     this.blocks.clear()
+    this.times.clear()
     this.pins.clear()
     const twins = new Set<string>()
     for (const note of notes)
       for (const { name, text } of blocksOf(c, note)) {
         if (this.blocks.has(name)) twins.add(name)
+        this.times.set(name, (this.times.get(name) ?? 0) + 1)
         this.blocks.set(name, { note: note.id, latest: text, loose: false, movedBy: new Set(), touchedBy: new Set() })
       }
     for (const name of twins) this.blocks.get(name)!.loose = true
