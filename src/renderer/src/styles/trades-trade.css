@@ -127,6 +127,28 @@
   margin: 6px 14px 0;
 }
 
+/* Words under the picture: they stand close to its lower edge, and at the foot once it is zoomed in. */
+.viewer.has-under {
+  grid-template-rows: minmax(0, 1fr) auto 32px;
+}
+.viewer.has-under .viewer-frame:focus-visible {
+  box-shadow: none;
+}
+.viewer.has-under .viewer-frame:focus-visible .viewer-picture {
+  outline: calc(2px / var(--stage-scale, 1)) solid var(--accent);
+  outline-offset: calc(-2px / var(--stage-scale, 1));
+}
+.viewer-under {
+  container-type: inline-size;
+  position: relative;
+  max-height: 34vh;
+  margin: 8px 14px 0;
+  overflow-y: auto;
+}
+.viewer-under.is-easing {
+  transition: transform 150ms var(--ease);
+}
+
 /* ------------------------------------------------------------------ the bar */
 
 .trade-position {

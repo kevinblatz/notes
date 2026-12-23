@@ -11,7 +11,7 @@ import { SpellTextArea } from '../SpellInput'
 import { openDrawing } from './drawingSession'
 import { labelData, pictureLabel } from './entryTimes'
 import { pasteImageFiles } from './pasteImages'
-import { afterItsWords } from './pictureWords'
+import { afterItsWords, picturesBefore } from './pictureWords'
 
 const MIN_WIDTH = 10
 
@@ -27,8 +27,8 @@ export function ImageNodeView({ node, updateAttributes, selected, editor, getPos
   // When it was put in the note, faint beside it, as each line of the note shows (entryTimes.ts).
   const written = pictureLabel(decorations)
 
-  const openBigger = (): void => openNotePictures(editor.getJSON() as RichDoc, attachmentId, caption)
   const at = (): number | undefined => (typeof getPos === 'function' ? getPos() : undefined)
+  const openBigger = (): void => openNotePictures(editor.getJSON() as RichDoc, picturesBefore(editor.state.doc, at() ?? 0))
 
   const startResize = (event: ReactPointerEvent<HTMLSpanElement>): void => {
     event.preventDefault()

@@ -4,10 +4,11 @@
  */
 import { Copy, ImageDown, Maximize2 } from 'lucide-react'
 import { imagesOf } from '@shared/content'
-import type { RichDoc } from '@shared/types'
+import { setsOf } from '@shared/pictureWords'
+import type { RichDoc, RichNode } from '@shared/types'
 import { api } from '../lib/api'
 import { copyPicture } from '../lib/images'
-import { openImagePreview, toast } from '../state/actions'
+import { toast } from '../state/actions'
 import { cleanMessage } from '../state/saver'
 import { openImageList } from './ImagePreview'
 import type { MenuEntry } from './ui'
@@ -15,12 +16,13 @@ import type { MenuEntry } from './ui'
 /** One picture of a note, as the note holds it. */
 export type NotePicture = { attachmentId: string; caption: string } & Record<string, unknown>
 
-/** The pictures of a note open bigger, this one first; ← and → go through the others. */
-export function openNotePictures(doc: RichDoc, attachmentId: string, caption: string): void {
-  const items = imagesOf(doc)
-  const index = items.findIndex((item) => item.attachmentId === attachmentId)
-  if (items.length > 1 && index >= 0) openImageList(items, index)
-  else openImagePreview(attachmentId, caption)
+/** The pictures of a note open bigger, each with the words that stand with it, the `nth` of them first; ← and → go through the others. */
+export function openNotePictures(doc: RichDoc, nth: number): void {
+  const blocks = doc.content ?? []
+  const words = new Map<number, RichNode[]>()
+  for (const set of setsOf(doc)) for (const at of set.pictures) words.set(at, set.words.map((index) => blocks[index]!))
+  const pictures = blocks.flatMap((block, at) => imagesOf({ type: 'doc', content: [block] }).map((picture) => ({ ...picture, words: words.get(at) })))
+  openImageList(pictures, nth)
 }
 
 /** Copy it. `quiet`: with Ctrl+C, where nothing needs saying. */

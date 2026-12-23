@@ -17,13 +17,16 @@ import { pictureIn } from '../lib/smallPictures'
 export const PictureHeight = createContext(Infinity)
 
 export interface NoteContentHandlers {
-  onToggleTask: (taskIndex: number, checked: boolean) => void
+  /** Left out: the boxes show how they stand and cannot be ticked. */
+  onToggleTask?: (taskIndex: number, checked: boolean) => void
   onOpenLink: (href: string) => void
-  onOpenImage: (attachmentId: string, caption: string) => void
+  /** `nth`: which of the note's pictures it is, from 0; the same one may stand in it twice. */
+  onOpenImage: (attachmentId: string, caption: string, nth: number) => void
 }
 
 interface Context extends NoteContentHandlers {
   taskCounter: { value: number }
+  pictureCounter: { value: number }
 }
 
 const GAP = 'is-gap'
@@ -130,7 +133,7 @@ function renderBlock(node: RichNode, key: number, context: Context): ReactNode {
       return (
         <li key={key} className={gap} data-type="taskItem" data-checked={checked}>
           <label data-interactive contentEditable={false}>
-            <input type="checkbox" checked={checked} onChange={(event) => context.onToggleTask(taskIndex, event.target.checked)} aria-label="Done" />
+            <input type="checkbox" checked={checked} disabled={!context.onToggleTask} onChange={(event) => context.onToggleTask?.(taskIndex, event.target.checked)} aria-label="Done" />
           </label>
           <div>{renderBlocks(node.content, context)}</div>
         </li>
@@ -152,11 +155,12 @@ function renderBlock(node: RichNode, key: number, context: Context): ReactNode {
       const width = Number(node.attrs?.width ?? 100)
       const naturalWidth = Number(node.attrs?.naturalWidth) || undefined
       const naturalHeight = Number(node.attrs?.naturalHeight) || undefined
+      const nth = context.pictureCounter.value++
       return (
         // The width is also given as a value of its own: a compact card sizes a picture by its
         // height and keeps the note's width only as the most it may take (style sheet).
         <figure key={key} className="note-image" data-picture={id} style={{ width: `${width}%`, '--picture-width': `${width}%` } as CSSProperties}>
-          <button type="button" className="note-image-button" data-interactive onClick={() => context.onOpenImage(id, caption)} aria-label={caption ? `Open image: ${caption}` : 'Open image'}>
+          <button type="button" className="note-image-button" data-interactive onClick={() => context.onOpenImage(id, caption, nth)} aria-label={caption ? `Open image: ${caption}` : 'Open image'}>
             <NotePicture id={id} caption={caption} width={naturalWidth} height={naturalHeight} />
             <span className="note-image-missing">Image file missing</span>
           </button>
@@ -191,7 +195,7 @@ interface Props extends NoteContentHandlers {
 
 export const NoteContent = memo(
   function NoteContent({ doc, onToggleTask, onOpenLink, onOpenImage }: Props) {
-    const context: Context = { onToggleTask, onOpenLink, onOpenImage, taskCounter: { value: 0 } }
+    const context: Context = { onToggleTask, onOpenLink, onOpenImage, taskCounter: { value: 0 }, pictureCounter: { value: 0 } }
     // The editor keeps an empty paragraph at the end for the caret; the board does not show it.
     let blocks = doc.content ?? []
     while (blocks.length > 1 && blocks[blocks.length - 1]!.type === 'paragraph' && !blocks[blocks.length - 1]!.content?.length) blocks = blocks.slice(0, -1)

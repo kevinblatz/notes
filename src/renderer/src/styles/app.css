@@ -2221,6 +2221,50 @@ p.setting-help {
   color: var(--ink-soft);
   user-select: text;
 }
+/* "2 of 5", and when this one was put in. */
+.preview-step {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.preview-count {
+  min-width: 48px;
+  color: var(--ink-soft);
+  font-family: var(--font-figure);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+.preview-when,
+.preview-word-when {
+  flex: none;
+  color: var(--ink-faint);
+  font: 450 11px/1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.preview-when {
+  margin: 0 10px;
+}
+/* The words of a picture under it, as wide as it is (trades/ui/Stage.tsx), each with its own time at its right: near it, also under a wide picture. */
+@container (min-width: 880px) {
+  .preview-words {
+    max-width: 640px;
+  }
+}
+.preview-word {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.preview-word + .preview-word {
+  margin-top: 0.35em;
+}
+.preview-word > .prose {
+  flex: 1;
+  min-width: 0;
+}
 .preview-zoom {
   width: 46px;
   color: var(--ink-faint);

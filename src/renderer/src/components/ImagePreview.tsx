@@ -12,15 +12,64 @@
 import { ChevronLeft, ChevronRight, Copy, ImageDown, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
+import { storedTime } from '@shared/content'
+import { entryStamps, type EntryStamp } from '@shared/noteStamps'
+import { startsWithOwnClock } from '@shared/sessionLog'
+import type { RichNode } from '@shared/types'
 import { useEscape } from '../lib/escape'
-import { closeImagePreview, openImagePreview } from '../state/actions'
-import { useStore, type ImagePreviewState } from '../state/store'
+import { closeImagePreview, openImagePreview, openLink } from '../state/actions'
+import { appNow, useStore, type ImagePreviewState } from '../state/store'
 import { Stage, StagePicture } from '../trades/ui/Stage'
+import { NoteContent } from './NoteContent'
 import { copyNotePicture, savePictureAs, type NotePicture } from './pictureMenu'
 import { IconButton, useFocusTrap } from './ui'
 
+/** A picture of a list. One of a note brings when it was put in and the words that stand with it. */
+type ListItem = ImagePreviewState & { writtenAt?: unknown; words?: readonly RichNode[] }
+
+/** When a block was written: its own time, or its first line's (a list keeps them on its items). */
+function writtenIn(node: RichNode): number | null {
+  const own = storedTime(node.attrs?.writtenAt)
+  if (own !== null) return own
+  for (const child of node.content ?? []) {
+    const at = writtenIn(child)
+    if (at !== null) return at
+  }
+  return null
+}
+
+/** A list as its items, one row each, so each shows its own time. */
+const rowsOf = (node: RichNode): RichNode[] =>
+  ['bulletList', 'orderedList', 'taskList'].includes(node.type)
+    ? (node.content ?? []).map((item, n) => ({ ...node, ...(node.type === 'orderedList' ? { attrs: { ...node.attrs, start: (Number(node.attrs?.start) || 1) + n } } : {}), content: [item] }))
+    : [node]
+
+/** The times of the picture and of each row of its words, as the note shows them; the first says its day when that is not today. */
+function stampsOf(item: ListItem | undefined, rows: readonly RichNode[]): Array<EntryStamp | null> {
+  const now = appNow()
+  const at = storedTime(item?.writtenAt)
+  return entryStamps([{ at, ownClock: startsWithOwnClock(item?.caption ?? '', at) }, ...rows.map((node) => ({ at: writtenIn(node) }))], now, now)
+}
+
+/** The words that stand with the picture, each with its own time, as the note has them; to read here, not to change. */
+function PictureWords({ rows, stamps }: { rows: readonly RichNode[]; stamps: ReadonlyArray<EntryStamp | null> }) {
+  return (
+    <div className="preview-words" data-testid="preview-words">
+      {rows.map((node, index) => {
+        const when = stamps[index]
+        return (
+          <div className="preview-word" key={index}>
+            <NoteContent doc={{ type: 'doc', content: [node] }} onOpenLink={(href) => void openLink(href)} onOpenImage={() => undefined} />
+            {when ? <time className="preview-word-when" dateTime={when.iso} title={when.full}>{when.words}</time> : null}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 interface PreviewList {
-  items: ImagePreviewState[]
+  items: ListItem[]
   index: number
   /** Where the keyboard was when the list opened; it goes back there when the preview closes. */
   returnTo: HTMLElement | null
@@ -29,7 +78,7 @@ interface PreviewList {
 const usePreviewList = create<{ list: PreviewList | null }>(() => ({ list: null }))
 
 /** Open the preview on one picture of a list; ← and → then step through the others. */
-export function openImageList(items: readonly ImagePreviewState[], index: number): void {
+export function openImageList(items: readonly ListItem[], index: number): void {
   const item = items[index]
   if (!item) return
   const returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -58,7 +107,9 @@ export function ImagePreview() {
   /** The picture's own size, read from the file once it has loaded. */
   const [sized, setSized] = useState<{ id: string; width: number; height: number } | null>(null)
   const panel = useRef<HTMLDivElement>(null)
-  const stepping = list !== null
+  const stepping = list !== null && list.items.length > 1
+  const rows = (list?.items[list.index]?.words ?? []).flatMap(rowsOf)
+  const [when, ...stamps] = stampsOf(list?.items[list.index], rows)
 
   useEscape(preview !== null, closeImagePreview)
   useFocusTrap(panel, preview !== null)
@@ -77,11 +128,13 @@ export function ImagePreview() {
 
   const picture = useRef<NotePicture | null>(null)
   picture.current = preview && ((list?.items[list.index] as NotePicture | undefined) ?? { ...preview })
-  // Ctrl+C wherever the keyboard is in the viewer: the picture is all there is to copy.
+  // Ctrl+C wherever the keyboard is in the viewer copies the picture; words of it he has marked copy as words.
   useEffect(() => {
     if (!preview) return
     const onKeyDown = (event: KeyboardEvent): void => {
       if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'c' || !picture.current) return
+      const marked = window.getSelection()
+      if (marked && !marked.isCollapsed && panel.current?.contains(marked.anchorNode)) return
       event.preventDefault()
       void copyNotePicture(picture.current)
     }
@@ -92,6 +145,8 @@ export function ImagePreview() {
   if (!preview) return null
 
   const size = sized && sized.id === preview.attachmentId ? { width: sized.width, height: sized.height } : null
+  /** The same picture may stand in the note twice, each time with other words. */
+  const pictureKey = `${list?.index ?? ''} ${preview.attachmentId}`
 
   return (
     <div
@@ -113,7 +168,7 @@ export function ImagePreview() {
       }
     >
       <div className="preview-bar">
-        {list ? (
+        {list && stepping ? (
           <span className="preview-step">
             <IconButton label="Previous picture" hint="←" disabled={list.index === 0} onClick={() => stepList(-1)}><ChevronLeft size={16} /></IconButton>
             <span className="preview-count" aria-live="polite" data-testid="preview-count">
@@ -122,6 +177,7 @@ export function ImagePreview() {
             <IconButton label="Next picture" hint="→" disabled={list.index === list.items.length - 1} onClick={() => stepList(1)}><ChevronRight size={16} /></IconButton>
           </span>
         ) : null}
+        {when ? <time className="preview-when" dateTime={when.iso} title={when.full} data-testid="preview-when">{when.words}</time> : null}
         <span className="preview-caption" title={preview.caption || undefined} data-testid="preview-caption">
           {preview.caption}
         </span>
@@ -132,9 +188,10 @@ export function ImagePreview() {
       <Stage
         label={stepping ? `Picture ${list.index + 1} of ${list.items.length}${preview.caption ? `: ${preview.caption}` : ''}. Left and right arrows step through the pictures.` : preview.caption ? `Picture: ${preview.caption}` : 'Picture'}
         size={size}
-        pictureKey={preview.attachmentId}
+        pictureKey={pictureKey}
         fullWindow={false}
         onEmptyClick={closeImagePreview}
+        under={rows.length > 0 ? <PictureWords rows={rows} stamps={stamps} /> : undefined}
       >
         <StagePicture key={preview.attachmentId} attachmentId={preview.attachmentId} alt={preview.caption} onSize={(next) => setSized({ id: preview.attachmentId, ...next })} />
       </Stage>

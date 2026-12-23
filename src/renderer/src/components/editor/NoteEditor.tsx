@@ -40,6 +40,7 @@ import { keys } from '../../lib/platform'
 import { useKeyboardHome } from './keyboardHome'
 import { pasteImageFiles } from './pasteImages'
 import { dropPlace } from './pictureDrag'
+import { picturesBefore } from './pictureWords'
 import { followTitleThroughUndo, isOrganizeShortcut, organizeOpenNote, type TitleAccess } from './organizeAction'
 import { spellingExtension, spellKey, wordAtPosition } from './spelling'
 
@@ -782,7 +783,7 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
           entries={[
             ...(picture
               ? [
-                  ...pictureEntries(picture.attrs, () => openNotePictures(editor.getJSON() as RichDoc, picture.attrs.attachmentId, picture.attrs.caption)),
+                  ...pictureEntries(picture.attrs, () => openNotePictures(editor.getJSON() as RichDoc, picturesBefore(editor.state.doc, picture.pos))),
                   ...(drawingScaleAttr(picture.attrs.drawing) === null ? [{ label: 'Draw on this', icon: <Pencil size={15} />, onSelect: () => openDrawing({ kind: 'mark', attachmentId: picture.attrs.attachmentId, getPos: () => picture.pos }) }] : []),
                   { kind: 'separator' as const }
                 ]

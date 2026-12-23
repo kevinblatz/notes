@@ -69,7 +69,7 @@ const ARROWS: Record<string, MoveDirection> = { ArrowUp: 'up', ArrowDown: 'down'
 export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinned, placeholder, spotlit }: Props) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef } = useDraggable({ id: note.id })
   /** The menu, at its button (`{}`) or where he right-clicked, on a picture maybe. */
-  const [menu, setMenu] = useState<{ at?: { x: number; y: number }; picture?: string } | null>(null)
+  const [menu, setMenu] = useState<{ at?: { x: number; y: number }; picture?: number } | null>(null)
   const menuOpen = menu !== null
   const [point, setPoint] = useState<HTMLElement | null>(null)
   const [pinPop, setPinPop] = useState(false)
@@ -152,9 +152,10 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
     }
   }
 
-  const clicked = useMemo(() => (menu?.picture ? imagesOf(note.content).find((image) => image.attachmentId === menu.picture) : undefined), [menu, note.content])
+  const nth = menu?.picture ?? -1
+  const clicked = useMemo(() => (nth < 0 ? undefined : imagesOf(note.content)[nth]), [nth, note.content])
   const entries: MenuEntry[] = !menuOpen ? [] : [
-    ...(clicked ? [...pictureEntries(clicked, () => openNotePictures(note.content, clicked.attachmentId, clicked.caption)), { kind: 'separator' as const }] : []),
+    ...(clicked ? [...pictureEntries(clicked, () => openNotePictures(note.content, nth)), { kind: 'separator' as const }] : []),
     { label: 'Open', icon: <Pencil size={15} />, hint: 'Enter', onSelect: () => openNote(note.id) },
     { label: pinned ? 'Unpin' : 'Pin', icon: pinned ? <PinOff size={15} /> : <Pin size={15} />, onSelect: pin },
     {
@@ -192,9 +193,11 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
       onClick={onClick}
       onKeyDown={onKeyDown}
       onContextMenu={(event) => {
-        if ((event.target as HTMLElement).closest('a, input')) return
+        const target = event.target as HTMLElement
+        if (target.closest('a, input')) return
         event.preventDefault()
-        setMenu({ at: { x: event.clientX, y: event.clientY }, picture: (event.target as HTMLElement).closest<HTMLElement>('.note-image')?.dataset.picture })
+        const picture = target.closest('.note-image')
+        setMenu({ at: { x: event.clientX, y: event.clientY }, picture: picture ? [...event.currentTarget.querySelectorAll('.note-image')].indexOf(picture) : undefined })
       }}
     >
       <div className="note-tools">
@@ -242,7 +245,7 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
             doc={note.content}
             onToggleTask={(index, checked) => toggleTask(note.id, index, checked)}
             onOpenLink={(href) => void openLink(href)}
-            onOpenImage={(id, caption) => openNotePictures(note.content, id, caption)}
+            onOpenImage={(_id, _caption, nth) => openNotePictures(note.content, nth)}
           />
         </div>
       )}

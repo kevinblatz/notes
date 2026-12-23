@@ -478,23 +478,6 @@
   gap: 8px;
 }
 
-/* ------------------------------------------------------------------ the zoomed picture's list */
-
-.preview-step {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 2px;
-}
-.preview-count {
-  min-width: 48px;
-  color: var(--ink-soft);
-  font-family: var(--font-figure);
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-  white-space: nowrap;
-}
-
 .legs:focus {
   outline: 0;
 }

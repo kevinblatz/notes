@@ -20,7 +20,7 @@
  */
 import '../../styles/trades-trade.css'
 import { Maximize2, Minimize2, Minus, Plus } from 'lucide-react'
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { attachmentUrl } from '@shared/types'
 import { IconButton, useFocusTrap } from '../../components/ui'
 import { useEscape } from '../../lib/escape'
@@ -42,6 +42,8 @@ export interface StageProps {
   fullWindow?: boolean
   /** A click beside the picture while it fits (the Notes zoom closes on it). */
   onEmptyClick?: () => void
+  /** Words that go with the picture: they stand right under it, and at the foot of the stage once it is zoomed in. Long ones scroll (↑ and ↓ too, while the picture fits). */
+  under?: ReactNode
   /** Drawn in the picture's coordinates: it moves and scales with the picture. */
   children: ReactNode
   className?: string
@@ -50,12 +52,16 @@ export interface StageProps {
 
 const HINT = 'Roll the wheel or press plus and minus to zoom. Drag or use the arrow keys to move. Double click zooms to a point. 0 fits.'
 
+/** Words under a picture get at least this much room across, as far as there is any. */
+const UNDER_AT_LEAST = 320
+
 /** One pixel of the picture on one pixel of the screen. */
 const realScale = (): number => 1 / (window.devicePixelRatio || 1)
 
-export function Stage({ label, size, aspect, pictureKey, fullWindow = true, onEmptyClick, children, className, testId }: StageProps) {
+export function Stage({ label, size, aspect, pictureKey, fullWindow = true, onEmptyClick, under, children, className, testId }: StageProps) {
   const root = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLDivElement>(null)
+  const words = useRef<HTMLDivElement>(null)
   const fullButton = useRef<HTMLButtonElement>(null)
   const [viewport, setViewport] = useState<Size>({ width: 0, height: 0 })
   /** null: the picture fits, whatever the frame's size becomes. */
@@ -171,6 +177,10 @@ export function Stage({ label, size, aspect, pictureKey, fullWindow = true, onEm
     const arrows: Record<string, [number, number]> = { ArrowLeft: [PAN_STEP, 0], ArrowRight: [-PAN_STEP, 0], ArrowUp: [0, PAN_STEP], ArrowDown: [0, -PAN_STEP] }
     const move = arrows[event.key]
     if (move) {
+      if (fitted && !event.shiftKey && move[1] !== 0 && words.current) {
+        event.preventDefault()
+        words.current.scrollBy({ top: -move[1] })
+      }
       // A picture that fits has nowhere to go: the arrows stay the page's (the next picture, the next trade).
       if (fitted || event.shiftKey) return
       apply(pan(shown, move[0], move[1], content, viewport, real), true)
@@ -187,13 +197,26 @@ export function Stage({ label, size, aspect, pictureKey, fullWindow = true, onEm
   const atReal = shown !== null && Math.abs(shown.scale - real) < real * 0.0005
   const density = shown ? shown.scale * (window.devicePixelRatio || 1) : 0
 
+  /** The empty room between the picture's edges and the frame's: the words come up by the one below, and stand as wide as the picture. */
+  const room = (from: number, picture: number, frame: number): number => Math.max(0, Math.floor(frame - (from + picture)))
+  const lift = shown && content ? room(shown.y, content.height * shown.scale, viewport.height) : 0
+  const atLeft = shown ? Math.max(0, Math.round(shown.x)) : 0
+  // A narrow picture's words may be wider than it is.
+  const atRight = shown && content ? Math.min(room(shown.x, content.width * shown.scale, viewport.width), Math.max(0, viewport.width - atLeft - UNDER_AT_LEAST)) : 0
+
+  /** Beside the picture, not on it and not on a button; and not the end of marking some of its words. */
+  const isBeside = (target: EventTarget): boolean => {
+    if (target !== words.current) return target === root.current || target === frame.current
+    const marked = window.getSelection()
+    return !marked || marked.isCollapsed || !words.current.contains(marked.anchorNode)
+  }
+
   return (
-    <div ref={root} className={`viewer${full ? ' is-full' : ''}${className ? ` ${className}` : ''}`} data-testid={testId} data-full={full || undefined}
+    <div ref={root} className={`viewer${under ? ' has-under' : ''}${full ? ' is-full' : ''}${className ? ` ${className}` : ''}`} data-testid={testId} data-full={full || undefined}
       // On the whole viewer: the keys work from its buttons too (after Full window the keyboard is on one).
       onKeyDown={onKeyDown}
       onClick={(event) => {
-        // Beside the picture, not on it and not on a button.
-        if (onEmptyClick && fitted && (event.target === root.current || event.target === frame.current)) onEmptyClick()
+        if (onEmptyClick && fitted && isBeside(event.target)) onEmptyClick()
       }}
       {...(full ? { role: 'dialog', 'aria-modal': true, 'aria-label': label, 'data-overlay': true } : {})}>
       <div
@@ -218,7 +241,7 @@ export function Stage({ label, size, aspect, pictureKey, fullWindow = true, onEm
           className={`viewer-layer${easing ? ' is-easing' : ''}`}
           data-testid="stage-layer"
           data-scale={shown ? shown.scale : undefined}
-          style={shown && content ? { width: content.width, height: content.height, transform: `translate(${shown.x}px, ${shown.y}px) scale(${shown.scale})` } : { visibility: 'hidden' }}
+          style={shown && content ? ({ width: content.width, height: content.height, transform: `translate(${shown.x}px, ${shown.y}px) scale(${shown.scale})`, '--stage-scale': shown.scale } as CSSProperties) : { visibility: 'hidden' }}
           onTransitionEnd={(event) => {
             if (event.target === event.currentTarget) setEasing(false)
           }}
@@ -226,6 +249,12 @@ export function Stage({ label, size, aspect, pictureKey, fullWindow = true, onEm
           <StageDensity.Provider value={density}>{children}</StageDensity.Provider>
         </div>
       </div>
+      {under ? (
+        // Another picture's words start at their top. Clicked, it keeps the keyboard in the viewer.
+        <div key={pictureKey} ref={words} tabIndex={-1} className={`viewer-under${easing ? ' is-easing' : ''}`} style={{ transform: `translateY(${-lift}px)`, paddingLeft: atLeft, paddingRight: atRight }}>
+          {under}
+        </div>
+      ) : null}
       <span id={hint} className="sr-only">
         {HINT}
       </span>
