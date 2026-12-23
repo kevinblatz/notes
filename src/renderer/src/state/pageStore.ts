@@ -10,6 +10,7 @@ import { DAY_KINDS, dayRows, daysKey, type DayChanges } from '@shared/qDays'
 import type { ImportMode } from '@shared/types'
 import { api } from '../lib/api'
 import { registerFlusher } from './actions'
+import { sayAllSettled } from './settled'
 
 const EVERY_MS = 20_000
 const SOON_MS = 1000
@@ -159,12 +160,9 @@ export async function takePageStore(mode: ImportMode, page: PageStore): Promise<
 
 /** What was mirrored when the window last said that something may come in (state/sync.ts). */
 let settled: PageStore = {}
-const settles: Array<() => void> = []
-/** Q's side notes what it has at that moment: what he tells Q after it is not the other computer's to take away. */
-export const whenSettled = (run: () => void): void => void settles.push(run)
 export function pageSettled(): void {
   settled = kept ?? {}
-  for (const run of settles) run()
+  sayAllSettled()
 }
 
 /** Said to a page that is open and shows one of these (q/learn/Classroom.tsx); `detail`: the keys. */

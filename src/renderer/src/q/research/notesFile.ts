@@ -6,7 +6,8 @@
  */
 import { dayKeyOf, type DayChanges } from '@shared/qDays'
 import { api } from '../../lib/api'
-import { mirrorSoon, mirrorsQ, whenSettled } from '../../state/pageStore'
+import { mirrorSoon, mirrorsQ } from '../../state/pageStore'
+import { whenSettled } from '../../state/settled'
 import { initial } from '../memory'
 import { readMoment, type Moment } from './decisions'
 import { addMoments, loadMoments, replaceMoments, storedMoments, whenMomentsChange } from './moments'

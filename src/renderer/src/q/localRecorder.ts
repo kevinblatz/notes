@@ -30,7 +30,7 @@ function wave(pcm: Int16Array, count: number): ArrayBuffer {
 export function recordUtterance(listening: () => void, level: (value: number) => void, wait = 12) {
   let done = false
   // Nothing comes in from his other computer while he speaks (state/sync.ts).
-  globalThis.document?.documentElement.toggleAttribute('data-recording', true)
+  globalThis.document?.documentElement?.toggleAttribute('data-recording', true)
   let stream: MediaStream | undefined
   let context: AudioContext | undefined
   let processor: ScriptProcessorNode | undefined
@@ -50,7 +50,7 @@ export function recordUtterance(listening: () => void, level: (value: number) =>
   const finish = (discard = false, error?: Error) => {
     if (done) return
     done = true
-    globalThis.document?.documentElement.removeAttribute('data-recording')
+    globalThis.document?.documentElement?.removeAttribute('data-recording')
     window.clearTimeout(timer)
     release()
     if (processor) {
