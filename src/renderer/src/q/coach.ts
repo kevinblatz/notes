@@ -1,5 +1,6 @@
 import { CT } from '@shared/bias/clock'
 import { readDecision, type Moment } from './research/decisions'
+import { registerFinisher } from '../state/finishers'
 import { appNow } from '../state/store'
 import { storedSymbol } from '../news/useBias'
 import { ensureJournalLoaded } from '../trades/actions'
@@ -177,6 +178,8 @@ async function doing<T>(word: string, job: Promise<T>): Promise<T> {
 /** What he sends is done in its order, but what is to be saved never waits for a question. */
 let saves: Promise<unknown> = Promise.resolve()
 let all = saves
+// Told, and the app closed at once: it is kept first.
+registerFinisher(() => saves.then(() => true, () => true), 'end')
 export async function send(spoken?: { lane: 'log' | 'ask' | 'followup'; body: string; raw: string }) {
   const { thread, busy, draft, lane, link, images, flow, pendingVoice, review, lines } = q()
   const box: Box = { draft, lane, link, images, flow, pendingVoice, review }

@@ -10,6 +10,7 @@ import { dayOfWriting } from '@shared/sessionLog'
 import { expect, test } from './fixtures'
 import { boardLabels, noteByText, writeNote } from './helpers'
 import { APP, launch, removeDataDir, ROOT, freshDataDir, type Launched } from './launch'
+import { setNow } from './photo-kit'
 import { openCalendar, storedLog } from './trades-helpers'
 
 const dirs: string[] = []
@@ -144,6 +145,13 @@ for (const [name, says, harm] of [
   })
 }
 
+/** This morning in Chicago, on a computer that keeps Chicago time: at some hours another zone is in the next trading day already. */
+const MORNING = Date.parse(`${dayOfWriting(Date.now())}T16:00:00Z`)
+const startInTheMorning = async (dir: string): Promise<Launched> => {
+  const started = await start(dir, { TZ: 'America/Chicago' })
+  await setNow(started.app, MORNING)
+  return started
+}
 const askQ = async (page: Page, words: string): Promise<void> => {
   await page.getByTestId('tab-q').click()
   await page.locator('#q-input').fill(words)
@@ -153,7 +161,7 @@ const lastFromQ = (page: Page) => page.locator('.q-bubble').last()
 /** What he told Q he did, on that day's page in Trades: his words, and the setup he passed on as the entry it is. */
 async function expectTold(page: Page, [said, passed]: readonly [string, string]): Promise<void> {
   await openCalendar(page)
-  await page.locator(`[data-testid="calendar-day"][data-day="${dayOfWriting(Date.now())}"]`).click()
+  await page.locator(`[data-testid="calendar-day"][data-day="${dayOfWriting(MORNING)}"]`).click()
   const day = page.getByTestId('day-page')
   await expect(day.getByTestId('said-to-q')).toHaveCount(1)
   await expect(day.getByTestId('said-to-q')).toContainText(said)
@@ -164,12 +172,14 @@ async function expectTold(page: Page, [said, passed]: readonly [string, string])
 
 test('what he told Q is there after the browser storage was lost, and in a backup put into another PC; one in Trash comes back at a click', async () => {
   const dir = fresh()
-  let { page } = await start(dir)
+  let { page } = await startInTheMorning(dir)
   await askQ(page, 'Remember that I wait for a retest.')
   await expect(lastFromQ(page)).toContainText('Saved on this device')
   const told = ['I’m in, made-up MES long.', 'I’m passing on the next one.'] as const
-  for (const words of told) {
+  for (const [index, words] of told.entries()) {
     await askQ(page, words)
+    // Its own answer, not the one before it: his words and Q's, for each.
+    await expect(page.locator('.q-bubble')).toHaveCount(2 * index + 4)
     await expect(lastFromQ(page)).toContainText('Saved')
   }
   await page.getByTestId('tab-notes').click()
@@ -177,7 +187,7 @@ test('what he told Q is there after the browser storage was lost, and in a backu
   await stop()
   for (const lost of ['Local Storage', 'IndexedDB']) rmSync(join(dir, lost), { recursive: true })
 
-  ;({ page } = await start(dir))
+  ;({ page } = await startInTheMorning(dir))
   await askQ(page, 'What are my rules?')
   await expect(lastFromQ(page)).toContainText('I wait for a retest')
   await expectTold(page, told)
@@ -191,7 +201,7 @@ test('what he told Q is there after the browser storage was lost, and in a backu
   await expect(page.getByTestId('backup')).toContainText('Saved 1 note')
   await stop()
 
-  ;({ page } = await start(fresh()))
+  ;({ page } = await startInTheMorning(fresh()))
   const add = async (): Promise<void> => {
     await ctx!.app.evaluate(({ dialog }, filePath) => {
       dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [filePath] })) as unknown as typeof dialog.showOpenDialog
@@ -218,5 +228,17 @@ test('what he told Q is there after the browser storage was lost, and in a backu
   await expect.poll(() => boardLabels(page)).toEqual(['Written on this PC'])
   await askQ(page, 'What are my rules?')
   await expect(lastFromQ(page)).toContainText('I wait for a retest')
+  await expectTold(page, told)
+})
+
+test('what he tells Q and closes the app at once: it is kept', async () => {
+  const dir = fresh()
+  let { page } = await startInTheMorning(dir)
+  await askQ(page, 'Remember that I wait for a retest.')
+  await expect(lastFromQ(page)).toContainText('Saved on this device')
+  const told = ['I’m in, made-up MES long.', 'I’m passing on the next one.'] as const
+  for (const words of told) await askQ(page, words)
+  await stop()
+  ;({ page } = await startInTheMorning(dir))
   await expectTold(page, told)
 })

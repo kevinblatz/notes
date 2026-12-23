@@ -11,7 +11,7 @@ name: Build and test
 # On Macs, beside them; neither side waits for the other:
 #   mac       types, unit tests, what only a Mac has (menu bar, Dock, keyboard), the desktop tests marked
 #             @mac, both downloads; the app copied out of the one for this Mac's chip and started twice.
-#             On a Mac with an Intel chip and on one with an Apple chip
+#             On both kinds of chip, each with the two newest macOS
 # Only when both passed does "mac-offer" put the two up: Trading-Notes-Mac-Apple-chip and -Intel.
 # "mac-release" adds them to a release.
 #
@@ -243,19 +243,15 @@ jobs:
           gh release upload "$tag" release/*.exe --clobber
           if [[ "$PUBLISH" == "true" ]]; then gh release edit "$tag" --draft=false --latest; fi
 
-  # On a Mac of each kind, for an app starts only on its own (an Intel one on both). Each makes both downloads: GitHub
-  # often has a single Mac free and drops a job that found none for a quarter of an hour, and one of the two is then
+  # On both kinds of chip, for an app starts only on its own (an Intel one on both). Each makes both downloads: GitHub
+  # often has a single Mac free and drops a job that found none for a quarter of an hour, and one of the four is then
   # enough to go on with ("untested-mac-..." of that run).
   mac:
-    name: The Mac downloads, built and tried (${{ matrix.chip }})
+    name: The Mac downloads, built and tried (${{ matrix.machine }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - chip: Intel
-            machine: macos-15-intel
-          - chip: Apple
-            machine: macos-latest
+        machine: [macos-26-intel, macos-15-intel, macos-26, macos-15]
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 60
     steps:
@@ -317,7 +313,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: mac-checks-${{ matrix.chip }}
+          name: mac-checks-${{ matrix.machine }}
           path: |
             test-results/
             mac-check/
@@ -334,7 +330,7 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: untested-mac-${{ matrix.chip }}
+          name: untested-mac-${{ matrix.machine }}
           path: untested/
           if-no-files-found: error
           compression-level: 0
@@ -351,11 +347,11 @@ jobs:
           pattern: untested-mac-*
           path: each
 
-      # Of each Mac the one that was started on it.
+      # From each kind of chip the one that was started on it.
       - name: Take the two that were tried
         run: |
           mkdir files
-          mv each/untested-mac-Apple/*-apple-chip.dmg.untested each/untested-mac-Intel/*-intel.dmg.untested files/
+          mv each/untested-mac-macos-26/*-apple-chip.dmg.untested each/untested-mac-macos-26-intel/*-intel.dmg.untested files/
 
       - name: Give the files their names back
         run: for file in files/*.untested; do mv "$file" "${file%.untested}"; done
