@@ -88,16 +88,50 @@ export function changeTo(state: EditorState, next: PMNode): Transaction | null {
   return tr
 }
 
+/** How much of two blocks reads the same, from the front and from the back: 0 to 1. */
+function alike(a: string, b: string): number {
+  const least = Math.min(a.length, b.length)
+  let front = 0
+  while (front < least && a[front] === b[front]) front++
+  let back = 0
+  while (back < least - front && a[a.length - 1 - back] === b[b.length - 1 - back]) back++
+  return (front + back) / Math.max(a.length, b.length, 1)
+}
+
+/**
+ * Where a place in the note is once `tr` is done. Words that came in right at the caret go after it:
+ * he writes on where he was. In a block that was replaced whole, it is the same place in the block
+ * that says most of the same.
+ */
+export function placeAfter(state: EditorState, tr: Transaction, pos: number): number {
+  const moved = Math.min(tr.mapping.map(pos, -1), tr.doc.content.size)
+  const here = state.doc.resolve(pos)
+  if (here.depth === 0 || !tr.mapping.mapResult(pos, -1).deletedAcross) return moved
+  const old = here.node(1)
+  const text = old.textContent
+  let best = { score: 0.4, start: -1, node: old }
+  tr.doc.forEach((node, start) => {
+    if (node.type !== old.type) return
+    const score = alike(text, node.textContent)
+    if (score > best.score) best = { score, start, node }
+  })
+  if (best.start < 0) return moved
+  const offset = pos - here.start(1)
+  const first = old.content.findDiffStart(best.node.content)
+  const last = old.content.findDiffEnd(best.node.content as Parameters<typeof old.content.findDiffEnd>[0])
+  const inside = first === null || offset <= first ? offset : last && offset >= last.a ? offset - last.a + last.b : first
+  return Math.min(best.start + 1 + inside, tr.doc.content.size)
+}
+
 /** Put `content` in the open note, the caret and what he sees staying where they are. */
 export function putInPlace(editor: Editor, content: unknown): void {
   if (editor.isDestroyed) return
   const { state, view } = editor
   const tr = changeTo(state, state.schema.nodeFromJSON(content))
   if (!tr) return
-  // Words that came in right at the caret go after it: he writes on where he was.
   const { selection } = state
   if (selection instanceof TextSelection) {
-    const at = (pos: number): number => Math.min(tr.mapping.map(pos, -1), tr.doc.content.size)
+    const at = (pos: number): number => placeAfter(state, tr, pos)
     tr.setSelection(TextSelection.between(tr.doc.resolve(at(selection.anchor)), tr.doc.resolve(at(selection.head)), -1))
   }
   tr.setMeta(KEEP_TIMES, true).setMeta('addToHistory', false)
