@@ -101,7 +101,30 @@ neither.)
 The app is not code-signed, so the first time you run it Windows SmartScreen may show
 "Windows protected your PC". Choose **More info**, then **Run anyway**.
 
-**From source** on Windows x64, install Node.js 22 or newer, Go 1.23 or newer and curl.
+### On a Mac
+
+1. Download the file for your Mac: `Trading-Notes-Mac-x.y.z-apple-chip.dmg`, or
+   `Trading-Notes-Mac-x.y.z-intel.dmg` for an older one. (Apple menu, **About This Mac**: it says
+   *Chip Apple M…* or *Processor … Intel*. It needs macOS 13 or newer.)
+2. Open it and drag **Trading Notes** onto **Applications**.
+3. Open it from Applications. The first time the Mac says it cannot check the app: choose **Done**,
+   then go to **System Settings, Privacy & Security**, scroll down and choose **Open Anyway**.
+   After that it opens like any other.
+4. For **Snapshot** the Mac asks once to let the app see your screen: **System Settings, Privacy &
+   Security, Screen Recording**, turn on *Trading Notes*, then quit it and open it again.
+
+Every Ctrl key is ⌘ there. The hotkeys from any app are ⌃⌥ (Control and Option) with the same letters.
+
+**To bring your notes over**: on the PC, gear, **Backup and import**, **Export backup**; bring that one
+file to the Mac (a USB stick, a mail to yourself), and there choose **Import**. It works the other
+way too. The two computers do not keep each other up to date by themselves: what you write on one
+is on the other only after another backup, and **Add to my notes** then adds what is new.
+
+To speak instead of type, use the Mac's own dictation: it types into any box.
+
+### From source
+
+On Windows x64, install Node.js 22 or newer, Go 1.23 or newer and curl.
 The first Windows build downloads and verifies the local speech engine and English model.
 
 ```bash
@@ -112,7 +135,7 @@ npm ci
 npm run package:win
 ```
 
-The installer and the portable app are written to `release/`.
+The installer and the portable app are written to `release/`. On a Mac it is `npm run package:mac`.
 
 ## Upgrading
 
@@ -1076,7 +1099,7 @@ A `.tnbackup` file is an ordinary zip (`manifest.json`, `data.json`, `attachment
 
 ## Where your notes live
 
-`%APPDATA%\Trading Notes\library\`
+`%APPDATA%\Trading Notes\library\`, on a Mac `~/Library/Application Support/Trading Notes/library/`
 
 | Item | Contents |
 | --- | --- |
