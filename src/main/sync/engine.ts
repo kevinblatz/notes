@@ -326,6 +326,13 @@ class Engine implements Sync {
       await this.breathe()
       since = performance.now()
     }
+    // The program was stopped after these were put in and before it was written down: they are no words of his.
+    for (const [key, change] of versions.expected()) {
+      const now = items.read(key)
+      if (now && versions.items.get(key)?.v !== change.v && hashOf(now.text) === (change.local ?? change.h)) changes.set(key, { ...change, stamp: now.stamp })
+    }
+    versions.write(changes, true)
+    changes.clear()
     // Nothing of his is here yet: the setup and the rest are what every app starts with, and never stand against another computer's.
     const fresh = ![...here.keys()].some((key) => key.startsWith('note/') || key.startsWith('entry/')) && ![...versions.items.keys()].some((key) => key.startsWith('note/') || key.startsWith('entry/'))
     for (const [key, stamp] of here) {
@@ -801,10 +808,11 @@ class Engine implements Sync {
       for (const key of settled.drop) purge.push({ key, item: null })
       // At the last of them, or a board of thousands is put right again and again.
       if (left === jobs.length && (boardIsOld || settled.touched.length > 0)) library.db.saveLayout(library.db.getLayout())
+      this.versions.expect(changes)
     })
     for (const [id, { ref, missing }] of pictures) this.versions.keepPicture(id, ref, missing)
     this.purge(purge, changes, taken)
-    this.versions.write(changes)
+    this.versions.write(changes, true)
     // They have to hear that this one has it: what both have had is the base of the next merge.
     if (taken.length > 0) this.mark(this.host.now())
     jobs.splice(0, left)
@@ -930,7 +938,7 @@ class Engine implements Sync {
     if (mine || ((kind === 'board' || kind === 'pins') && h !== item.h)) {
       // Made out of both. (Of the board: with the notes that are only here.)
       const v = mine?.v ?? this.versions.nextName()
-      changes.set(key, { v, h, at, seen: short([...seen, item.v], v), gone: false, binned: false, bases: known && !known.gone ? basesWith(known, theirBase(item), ownBase(known)) : bases, local: null, stamp: now.stamp, sent, value: now.text })
+      changes.set(key, { v, h, at, seen: short([...seen, item.v], v), gone: false, binned: false, bases: known && this.versions.mayBeThere(known) ? basesWith(known, theirBase(item), ownBase(known)) : bases, local: null, stamp: now.stamp, sent, value: now.text })
     } else {
       changes.set(key, { v: item.v, h: item.h, at, seen: short(seen, item.v), gone: false, binned: false, bases, local: h === item.h ? null : h, stamp: now.stamp, sent, value: item.value! })
     }
@@ -1107,7 +1115,7 @@ class Engine implements Sync {
     const v = this.versions.nextName()
     const text = now?.text ?? GONE_TEXT
     const h = hashOf(text)
-    changes.set(item.key, { v, h, at: Math.max(known!.at, item.at), seen: short([...seen, item.v], v), gone: !now, binned: false, bases: basesWith(known, theirBase(item), ownBase(known!)), local: null, stamp: now?.stamp ?? '', sent, value: text })
+    changes.set(item.key, { v, h, at: Math.max(known!.at, item.at), seen: short([...seen, item.v], v), gone: !now, binned: false, bases: this.versions.mayBeThere(known!) ? basesWith(known, theirBase(item), ownBase(known!)) : basesWith(known, theirBase(item)), local: null, stamp: now?.stamp ?? '', sent, value: text })
   }
 
   // ---------------------------------------------------------------- telling the window

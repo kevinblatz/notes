@@ -12,6 +12,7 @@ import { canon } from '@shared/sync/canon'
 import { mergeEntry } from '@shared/sync/mergeEntry'
 import { mergeBoard, mergeCandles, mergeConfig, mergePins } from '@shared/sync/mergeLists'
 import { mergeNote } from '@shared/sync/mergeNote'
+import { inOrder, mergeKeyed, pick, pickEach } from '@shared/sync/three'
 import type { ItemKey, ItemKind, Merged, Sides } from '@shared/sync/types'
 import type { BoardValue, EntryValue, NoteValue, PictureRef } from '@shared/sync/values'
 import { bookOf } from '@shared/trades/book'
@@ -301,12 +302,15 @@ export class Items {
         return { value: mergeCandles({ ...sides, base: null, here, theirs: packed(sides.theirs) }).value === here ? sides.here : sides.theirs }
       }
       case 'page':
-        return isDays(idOf(key)) ? { value: mergeDays(sides as Sides<string>) } : null
+        if (isDays(idOf(key))) return { value: mergeDays(sides as Sides<string>) }
+        return idOf(key) === MEMORY && sides.base !== null ? mergeMemory(sides as Sides<string>) : null
     }
   }
 }
 
 const SHA = /^[a-f0-9]{64}$/
+/** What Q keeps in mind of what he told it. */
+const MEMORY = 'tn.q.coach.1'
 
 /**
  * What of it is everybody's, written one way: each window writes its own. Of Q's memory not where
@@ -317,7 +321,7 @@ function ofAll(id: string, stored: string): string {
   if (isDays(id)) return JSON.stringify(dayRows(stored).map(({ image: _image, imageAt: _imageAt, ...row }: DayRow & { image?: unknown; imageAt?: unknown }) => row))
   try {
     const said: unknown = JSON.parse(stored)
-    if (id !== 'tn.q.coach.1' || typeof said !== 'object' || said === null) return JSON.stringify(said)
+    if (id !== MEMORY || typeof said !== 'object' || said === null) return JSON.stringify(said)
     const { thread: _thread, reminders: _reminders, told: _told, lines: _lines, prefs, ...memory } = said as Record<string, unknown>
     if (typeof prefs !== 'object' || prefs === null) return JSON.stringify(memory)
     const { activatedAt: _activatedAt, ...choices } = prefs as Record<string, unknown>
@@ -325,6 +329,26 @@ function ofAll(id: string, stored: string): string {
   } catch {
     return stored
   }
+}
+
+/** What he told Q to keep in mind, changed on both since they said the same: what he took away on one is gone. Null: one that cannot be read. */
+function mergeMemory(sides: Sides<string>): { value: string } | null {
+  type Fact = { id: string }
+  type Memory = Record<string, unknown> & { facts: Fact[]; prefs?: object }
+  const read = (stored: string): Memory | null => {
+    try {
+      const memory = JSON.parse(stored) as Partial<Memory> | null
+      return Array.isArray(memory?.facts) && memory.facts.every((fact) => typeof (fact as Fact | null)?.id === 'string') ? (memory as Memory) : null
+    } catch {
+      return null
+    }
+  }
+  const { base, a, b } = inOrder(sides)
+  const [was, one, two] = [read(base!), read(a), read(b)]
+  if (!was || !one || !two) return null
+  const facts = mergeKeyed(was.facts, one.facts, two.facts, (fact) => fact.id, (before, first, second) => pick(before, first, second).value)
+  const prefs = one.prefs && two.prefs ? { prefs: pickEach(was.prefs, one.prefs, two.prefs) } : {}
+  return { value: JSON.stringify({ ...pickEach(was, one, two), ...prefs, facts }) }
 }
 
 /** A day of Q's chat, or of what he told it, changed on both: every line of either, but the ones one of them took away. */

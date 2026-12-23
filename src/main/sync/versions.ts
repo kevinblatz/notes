@@ -119,6 +119,8 @@ export class Versions {
   private run = randomBytes(6).toString('hex')
   private last = 0
   private closed = false
+  /** Something may be in `expected`. */
+  private waits = true
 
   constructor(file: string) {
     this.db = open(file)
@@ -162,7 +164,7 @@ export class Versions {
 
   /** Whether another computer can have this one: it was sent, or it is from before the app was started, and the profile was copied since. */
   mayBeThere(known: Kept): boolean {
-    return known.sent === known.v || !known.v.startsWith(`${this.run}.`)
+    return !known.gone && (known.sent === known.v || !known.v.startsWith(`${this.run}.`))
   }
 
   get<T>(key: string): T | undefined {
@@ -185,9 +187,22 @@ export class Versions {
     return text ? (JSON.parse(text) as unknown[]) : []
   }
 
-  write(changes: ReadonlyMap<ItemKey, Change>): void {
+  /** What is about to be in the notes file, before it is: `write` follows when it is, or the next start finds it here. */
+  expect(changes: ReadonlyMap<ItemKey, Change>): void {
     if (changes.size === 0) return
+    this.set('expected', [...changes].map(([key, change]) => [key, change.value === undefined && !change.gone ? { ...change, value: this.value(key) ?? undefined } : change]))
+    this.waits = true
+  }
+
+  expected(): Array<[ItemKey, Change]> {
+    return this.waits ? (this.get<Array<[ItemKey, Change]> | null>('expected') ?? []) : []
+  }
+
+  /** `done`: nothing is expected any more. */
+  write(changes: ReadonlyMap<ItemKey, Change>, done = false): void {
+    if (changes.size === 0 && !(done && this.waits)) return
     this.together(() => {
+      if (done && this.waits) this.set('expected', null)
       const put = this.stmt(
         `INSERT INTO items (${COLUMNS}, value, base) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (key) DO UPDATE SET v = excluded.v, h = excluded.h, at = excluded.at, seen = excluded.seen, gone = excluded.gone, binned = excluded.binned,
@@ -199,6 +214,7 @@ export class Versions {
         put.run(key, change.v, change.h, change.at, JSON.stringify(change.seen), Number(change.gone), Number(change.binned), JSON.stringify(bases), change.local, change.stamp, change.sent, value, this.baseText(key, change))
       }
     })
+    if (done) this.waits = false
     for (const [key, { value: _value, ...kept }] of changes) this.items.set(key, { ...kept, bases: kept.bases.map(({ value: _said, ...base }) => base) })
   }
 
@@ -233,6 +249,7 @@ export class Versions {
   /** Whatever was known of the items is forgotten. */
   forget(): void {
     this.db.exec('DELETE FROM items')
+    this.set('expected', null)
     this.items.clear()
     // What is made from here on was not made from what came before.
     this.run = randomBytes(6).toString('hex')
