@@ -212,12 +212,14 @@ describe('as facts', () => {
     for (const text of ['price tapped 7303 and i dont short it', 'didnt short before 9', 'never shorted the sweep of the highs'])
       expect(passesIn(text, context), text).toHaveLength(1)
   })
-  it('costs next to nothing: a line well under 5 ms, a long day under 50 ms', () => {
+  it('costs next to nothing: a line well under 5 ms, a long day at once less than its lines one at a time', () => {
     const lines = [...PASSED.map((line) => line.text), ...TAKEN.map((line) => line.text)]
     const long = lines.join('. ')
     for (let warm = 0; warm < 3; warm++) for (const line of lines) passesIn(line, context)
     const best = (run: () => void): number => Math.min(...Array.from({ length: 5 }, () => { const from = performance.now(); run(); return performance.now() - from }))
-    expect(best(() => { for (const line of lines) passesIn(line, context) }) / lines.length).toBeLessThan(5)
-    expect(best(() => { passesIn(long, context) })).toBeLessThan(50)
+    const each = best(() => { for (const line of lines) passesIn(line, context) })
+    expect(each / lines.length).toBeLessThan(5)
+    // Against its lines, not the clock: GitHub's machines take up to four times as long as a PC for the same work.
+    expect(best(() => { passesIn(long, context) })).toBeLessThan(each)
   })
 })
