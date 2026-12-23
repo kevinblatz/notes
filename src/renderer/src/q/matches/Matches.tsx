@@ -287,6 +287,7 @@ export default function Matches({
             list={list}
             current={saved}
             requested={chosen}
+            untimed={entries.some((entry) => entry.id === chosen && entry.deletedAt === null && entry.data.entryMin === null)}
             choose={switchTrade}
             favorites={favorites}
             toggleFavorites={() => {

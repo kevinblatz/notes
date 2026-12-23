@@ -2,7 +2,7 @@ import { attachmentUrl } from '@shared/types'
 import { expect, test } from './fixtures'
 import { makePaintedPng } from './helpers'
 import { launch, removeDataDir } from './launch'
-import { askQ, FRIDAY_MORNING, storedLog, seedJournal, scoredTrade, openTrades } from './trades-helpers'
+import { askQ, FRIDAY_MORNING, logRows, storedLog, seedJournal, scoredTrade, openTrades, wordsEntry } from './trades-helpers'
 
 test('one Q log supplies the saved trade and Before picture to Similar setups; Q asks no check-in, and one saved before stays readable', async () => {
   const { app, page, quit, dataDir } = await launch({ args: ['--q'], size: { width: 1040, height: 880 } })
@@ -135,6 +135,24 @@ test('a Chicago-time statistics answer links to the same trades and an added not
     await expect(result.locator('.qi-trade')).toHaveCount(1)
     await result.locator('.qi-trade').click()
     await expect(page.getByTestId('entry-page').locator('.trade[data-entry]').last()).toHaveAttribute('data-entry', chosen!)
+  } finally {
+    await quit()
+    removeDataDir(dataDir)
+  }
+})
+
+test('Similar setups of a trade he typed without a time says what is missing, and leads to that trade', async () => {
+  const { app, page, quit, dataDir } = await launch({ size: { width: 960, height: 880 } })
+  try {
+    await app.evaluate((_electron, ms) => (globalThis as unknown as { __tnTest: { setNow: (ms: number) => void } }).__tnTest.setNow(ms), FRIDAY_MORNING)
+    const [id] = await seedJournal(app, [wordsEntry('long mes off the sweep, hit tp', { instrument: 'MES', direction: 'long' })])
+    await openTrades(page)
+    await logRows(page).first().click()
+    await askQ(page, 'Similar setups')
+    const lab = page.getByTestId('q-lab')
+    await expect(lab.getByRole('heading', { name: 'This trade has no entry time', exact: true })).toBeVisible()
+    await lab.getByRole('button', { name: 'Open the trade', exact: true }).click()
+    await expect(page.getByTestId('entry-page').locator('.trade[data-entry]')).toHaveAttribute('data-entry', id!)
   } finally {
     await quit()
     removeDataDir(dataDir)

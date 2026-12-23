@@ -28,6 +28,8 @@ interface Props {
   list: Reference[]
   current?: { ref: Reference; setup: Setup | null }
   requested?: string
+  /** The trade asked for is there, but has no entry time to look back from. */
+  untimed: boolean
   choose: (id: string) => void
   favorites: boolean
   toggleFavorites: () => void
@@ -44,6 +46,7 @@ export function SavedTrade({
   list,
   current,
   requested,
+  untimed,
   choose,
   favorites,
   toggleFavorites,
@@ -142,13 +145,25 @@ export function SavedTrade({
       )}
       {!ref && (
         <div className="qm-empty">
-          <h3>{invalid ? 'This trade is unavailable or needs a valid trade time' : 'Your saved trades will appear here'}</h3>
-          <p>
-            Log or import trades in Trades. Q compares them by itself.
-          </p>
-          <button type="button" className="qm-link" onClick={openTrades}>
-            Open Trades
-          </button>
+          {invalid && untimed ? (
+            <>
+              <h3>This trade has no entry time</h3>
+              <p>Q compares what came before an entry. Put the time beside In on the trade’s page.</p>
+              <button type="button" className="qm-link" onClick={() => onOpen(requested)}>
+                Open the trade
+              </button>
+            </>
+          ) : (
+            <>
+              <h3>{invalid ? 'This trade is unavailable or needs a valid trade time' : 'Your saved trades will appear here'}</h3>
+              <p>
+                Log or import trades in Trades. Q compares them by itself.
+              </p>
+              <button type="button" className="qm-link" onClick={openTrades}>
+                Open Trades
+              </button>
+            </>
+          )}
         </div>
       )}
     </>
