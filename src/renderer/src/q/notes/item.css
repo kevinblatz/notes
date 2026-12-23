@@ -1,0 +1,80 @@
+/* One row of his notes (NoteItem.tsx): his picture, small, and the words under it, beside it where there is room. */
+.ni {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px 12px;
+  min-width: 0;
+}
+.ni-lead {
+  flex: 1 1 100%;
+  margin: 0;
+}
+.ni-shots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.ni-shot {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+.ni-shot .shot-image {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+}
+.ni-shot button.shot-image {
+  cursor: var(--cursor-zoom-in);
+}
+.ni-shot .shot-image.is-missing {
+  display: grid;
+  place-items: center;
+  width: var(--ni-across);
+  min-height: 72px;
+}
+.ni-shot:not(.dn-picture) .shot-image img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: min(100%, var(--ni-across));
+  max-height: var(--ni-down);
+}
+.ni-lines {
+  display: grid;
+  flex: 1 1 180px;
+  gap: 2px;
+  min-width: 0;
+}
+.ni-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  min-width: 0;
+}
+/* Its own time stands right after the words, on their first line, also when they take more than one. */
+.ni-line > :first-child {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+.ni-line > :first-child:not(:last-child) {
+  max-width: calc(100% - var(--ni-when, 44px));
+}
+.ni-time {
+  flex: none;
+  color: var(--ink-faint);
+  font-family: var(--font-figure);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}

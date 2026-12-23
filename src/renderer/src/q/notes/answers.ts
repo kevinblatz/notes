@@ -24,6 +24,7 @@ import { getTrades } from '../../trades/store'
 import type { ReadsAnswer, TimelineAnswer } from '../memory'
 import { toldApart } from './around'
 import { allReads, besideQ, entriesBetween, noteShared, readsIn, sharedCount } from './collect'
+import { picturesOver, underNamed } from './items'
 import { count, journalWords, tally, tradeMoment } from './journal'
 import { askedLabels, latestRead, readsAbout, similarReads, writtenWhen, type MarketReadItem, type ReadMatch } from './reads'
 
@@ -125,7 +126,8 @@ export function readsAnswer(question: string, lastLine: string | undefined, now:
     const newest = matches[0]!.read
     // Words he changed on it later are hindsight: said with its time, never passed off as written then.
     const changed = newest.changed === null ? '' : `; its words were changed ${ctStamp(newest.changed)}`
-    const latest = lastOne ? ` The latest is ${writtenWhen(newest)}${changed}.` : ''
+    const under = underNamed(picturesOver(newest.noteId, newest.entries[0]!), newest.at)
+    const latest = lastOne ? ` The latest is ${writtenWhen(newest)}${under}${changed}.` : ''
     return { text: `${count(matches.length, 'read')} in your notes ${matches.length === 1 ? 'names' : 'name'} ${about}.${latest}${shownBelow(matches.length)}\n${clockLine(listed(matches))}`, reads: { items: listed(matches).map(kept) } }
   }
   if (!POINTS.test(question)) return null

@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { setQ } from '@shared/qSwitch'
 import { entryFromNote } from '@shared/trades/noteToEntry'
 import type { Note } from '@shared/types'
+import { entriesIn, itemOf, pictureAt } from '../../src/renderer/src/q/notes/collect'
 import { indexSessionLogs, sessionLogOf } from '../../src/renderer/src/trades/sessionLogs'
 import { getState, setState } from '../../src/renderer/src/state/store'
 import { cleanupTempDirs, tempDir } from './helpers'
@@ -95,6 +96,19 @@ describe('the session log on the trade page (trades/sessionLogs.ts)', () => {
   it('a log in Trash stays out, as before', () => {
     setState((s) => ({ notes: { ...s.notes, [friday.id]: { ...friday, deletedAt: Date.UTC(2026, 10, 14) } } }))
     expect(logDays()).toEqual(['2026-11-16'])
+  })
+})
+
+describe('a picture and the words under it, for Q (q/notes/collect.ts)', () => {
+  it('a note switched off gives neither, also for a line and a picture known from before', () => {
+    const made = note('chart-note-00001', { title: '11/16 Trade notes', plainText: 'long off the gap', extra: { q: { on: true, at: 1 } } })
+    const his: Note = { ...made, content: { type: 'doc', content: [{ type: 'noteImage', attrs: { attachmentId: 'chart-a', caption: '' } }, ...made.content.content!] } }
+    setState({ notes: { [his.id]: his } })
+    const [picture, line] = entriesIn(his.id)!
+    expect(itemOf(his.id, line!)).toEqual({ pictures: [picture], words: [line] })
+    expect(pictureAt(his.id, picture!)).toEqual({ doc: his.content, nth: 0 })
+    setState({ notes: { [his.id]: switched(his, false) } })
+    expect([entriesIn(his.id), itemOf(his.id, line!), itemOf(his.id, picture!), pictureAt(his.id, picture!)]).toEqual([null, null, null, null])
   })
 })
 

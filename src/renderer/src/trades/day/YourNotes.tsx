@@ -1,8 +1,9 @@
 /**
  * What he wrote that day, on the day's page (DAY.md 5.3.7): the lines and pictures of his notes with
- * q on by the time he put them there, with what he told Q at the chart, the first first. Times are
- * faint and said once a minute; a click on a line opens the note at it, one on a picture shows it
- * large. Nothing is kept or copied here: a note switched off, or a line deleted, is gone from the day.
+ * q on by the time he put them there, with what he told Q at the chart, the first first. A picture with
+ * the words under it is one row. Times are faint and said once a minute; a click on a line opens the
+ * note at it, one on a picture shows it large. Nothing is kept or copied here: a note switched off, or
+ * a line deleted, is gone from the day.
  *
  *   YourNotes    the list at the foot of the page, its first rows and "Show all". What already stands
  *                on the pages of the trades his file brought is folded into "6 lines on your trades"
@@ -19,20 +20,19 @@ import { journalClock } from '@shared/trades/time'
 import type { DayKey, Entry } from '@shared/trades/types'
 import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { rowKey, toldApart, toldAround } from '../../q/notes/around'
-import { noteName, notesAroundTrade, useShared } from '../../q/notes/collect'
-import { dayItems, laterOf, partsOf, type DayItem, type DayParts } from '../../q/notes/dayNotes'
+import { notesAroundTrade, useShared } from '../../q/notes/collect'
+import { dayItems, dayRows, laterOf, partsOf, type DayItem, type DayParts } from '../../q/notes/dayNotes'
+import { NoteItem } from '../../q/notes/NoteItem'
 import { openNoteAt } from '../../q/notes/open'
 import { SaidToQ } from '../../q/notes/SaidToQ'
 import { loadMoments, useMoments, useMomentsLoaded } from '../../q/research/moments'
-import { openImagePreview } from '../../state/actions'
 import { clock, count } from '../format'
 import { useConfig } from '../select'
 import { entryById } from '../store'
-import { ShotImage } from '../ui/ShotImage'
 
 /** The New York open, on Chicago's clock: what he wrote before it is his plan for the day. */
 export const OPEN_MIN = 8 * 60 + 30
-/** The rows shown before "Show all". */
+/** The rows shown before "Show all", and the lines of one. */
 const SHOWN = 5
 
 /** `planned`: he typed a plan for the day, so nothing stands in for one. `known`: all of the day has been read. */
@@ -59,37 +59,33 @@ const wordsOf = (entry: NoteEntry): string => ((entry.kind === 'picture' ? entry
 /** The room of a picture in the list (styles/trades-day.css, `.dn-shot`). */
 const SHOT = { across: 124, down: 78 }
 
-function Written({ noteId, entries }: { noteId: string; entries: readonly NoteEntry[] }) {
-  const words = entries.map(wordsOf).filter(Boolean).join('\n')
-  const first = entries[0]!
+/** What stands beside its time: of a picture with many words under it, its first `lines`. */
+function Row({ item, lines }: { item: DayItem; lines: number }) {
+  const zone = useConfig().profile.timeZone
+  const mark = (of: DayItem) => {
+    const later = laterOf(of)
+    return later ? <span className="dn-later">{later}</span> : null
+  }
+  if (item.moment)
+    return (
+      <>
+        <SaidToQ moment={item.moment} />
+        {mark(item)}
+      </>
+    )
+  const pictures = item.entries.filter((entry) => entry.kind === 'picture').length
   return (
-    <>
-      {entries.map((entry) =>
-        entry.kind === 'picture' ? (
-          <ShotImage
-            key={entry.attachmentId}
-            className="dn-shot"
-            box={SHOT}
-            shot={{ attachmentId: entry.attachmentId ?? '', caption: entry.caption ?? '', width: null, height: null }}
-            onOpen={() => openImagePreview(entry.attachmentId ?? '', entry.caption ?? '')}
-          />
-        ) : null
-      )}
-      <button type="button" className={`dn-words${words ? '' : ' is-name'}`} title={noteName(noteId) ?? undefined} data-testid="day-note-words" onClick={() => void openNoteAt(noteId, first)}>
-        {words || noteName(noteId) || 'Open the note'}
-      </button>
-    </>
-  )
-}
-
-/** What stands beside its time. */
-function Row({ item }: { item: DayItem }) {
-  const later = laterOf(item)
-  return (
-    <>
-      {item.moment ? <SaidToQ moment={item.moment} /> : <Written noteId={item.noteId} entries={item.entries} />}
-      {later ? <span className="dn-later">{later}</span> : null}
-    </>
+    <NoteItem
+      look="dn"
+      noteId={item.noteId}
+      entries={item.entries.slice(0, pictures + lines)}
+      under={item.under}
+      room={SHOT}
+      clock={(at) => clock(journalClock(at, zone).minutes)}
+      words={wordsOf}
+      marks={(entry) => mark({ ...item, entries: [entry], at: entry.at })}
+      opens
+    />
   )
 }
 
@@ -97,18 +93,22 @@ function Row({ item }: { item: DayItem }) {
 function Bare({ item }: { item: DayItem }) {
   if (item.moment) return <span>{item.moment.text}</span>
   const { noteId, entries } = item
-  const first = entries[0]!
   return (
-    <button type="button" className="dn-words" data-testid="day-note-words" onClick={() => void openNoteAt(noteId, first)}>
-      {first.text || first.caption || 'Open the note'}
+    <button type="button" className="dn-words" data-testid="day-note-words" onClick={() => void openNoteAt(noteId, entries[0]!)}>
+      {entries.flatMap((entry) => entry.text || entry.caption || []).join('\n') || 'Open the note'}
     </button>
   )
 }
 
+const wordsUnder = (item: DayItem): number => (item.moment ? 0 : item.entries.filter((entry) => entry.kind === 'text').length)
+
 export function NoteRows({ items, all: showing = false }: { items: readonly DayItem[]; all?: boolean }) {
   const zone = useConfig().profile.timeZone
   const [asked, ask] = useState(false)
-  const shown = asked || showing ? items : items.slice(0, SHOWN)
+  const all = asked || showing
+  const rows = useMemo(() => dayRows(items), [items])
+  const shown = all ? rows : rows.slice(0, SHOWN)
+  const more = !all && (shown.length < rows.length || shown.some((item) => wordsUnder(item) > SHOWN))
   let said = ''
   return (
     <>
@@ -126,14 +126,14 @@ export function NoteRows({ items, all: showing = false }: { items: readonly DayI
               ) : null}
               <div className="dn-what">
                 <ErrorBoundary where="a line of his day" instead={<Bare item={item} />}>
-                  <Row item={item} />
+                  <Row item={item} lines={all ? Infinity : SHOWN} />
                 </ErrorBoundary>
               </div>
             </li>
           )
         })}
       </ol>
-      {shown.length < items.length ? (
+      {more ? (
         <button type="button" className="link-button dp-quiet-link dn-more" data-testid="day-notes-all" onClick={() => ask(true)}>
           Show all {items.length}
         </button>

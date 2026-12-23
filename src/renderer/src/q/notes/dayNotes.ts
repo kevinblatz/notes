@@ -6,12 +6,14 @@
  *   dayItems(day, moments)     what he wrote and put in his notes that day, with what he told Q at the
  *                              chart, in the order he did ("Your notes" on the day's page)
  *   partsOf(items, …)          the same in three: from before the open, the rest, on his trades' pages
+ *   dayRows(items)             the rows of one of them as he reads it: a picture with the words under it is one
  *   daysWritten(from, until)   the days from `from` on that hold something he wrote, as far as they
  *                              can be told before `until`, and whether that was all of them
  *   useNoteDays(from)          the same for the Calendar, told in pieces: a year of notes is never
  *                              read between two keys
  */
 import { useEffect, useState } from 'react'
+import { ctParts } from '@shared/bias/clock'
 import type { NoteEntry } from '@shared/noteEntries'
 import { dayOfWriting, writingSpan } from '@shared/sessionLog'
 import { saysNoTrades } from '@shared/trades/noTrades'
@@ -19,6 +21,7 @@ import type { DayKey } from '@shared/trades/types'
 import { receiptOf, type Moment } from '../research/decisions'
 import { rowKey, toldLater, writtenLater } from './around'
 import { entriesBetween, entriesIn, sharedSince, useShared, type SharedNote } from './collect'
+import { itemRows } from './items'
 
 /** By day: true when a line of that day says he took no trade. */
 export type NoteDays = ReadonlyMap<DayKey, boolean>
@@ -76,7 +79,16 @@ export function useNoteDays(from: DayKey): NoteDays {
 
 /** One row of a day: something in a note of his, or what he told Q at the chart. */
 export type DayItem = { key: string; /** Where it stands in the day. */ order: number } & (
-  | { noteId: string; entries: readonly NoteEntry[]; /** Null for a line without a time of its own. */ at: number | null; moment?: undefined }
+  | {
+      noteId: string
+      /** One, or a picture with the words under it (`dayRows`). */
+      entries: readonly NoteEntry[]
+      /** The pictures its words stand under, from before this part of the day (items.ts). */
+      under?: readonly NoteEntry[]
+      /** Null for a line without a time of its own. */
+      at: number | null
+      moment?: undefined
+    }
   | { moment: Moment; at: number }
 )
 
@@ -127,4 +139,12 @@ export function partsOf(items: readonly DayItem[], { open, held }: { open: numbe
     ;(early ? parts.early : held.has(item.key) ? parts.onTrades : parts.rest).push(item)
   }
   return parts
+}
+
+/** Made last of all, from the part of the day a list shows: the lines from before the open and those on his trades' pages are taken out first, each by its own time. */
+export function dayRows(items: readonly DayItem[]): DayItem[] {
+  const rows = itemRows(items, (item) => (item.moment ? null : { noteId: item.noteId, entry: item.entries[0]!, part: ctParts(item.order).day }))
+  return rows.map(({ all: [first, ...rest], under }) =>
+    first.moment || rest.length + under.length === 0 ? first : { ...first, entries: [first, ...rest].flatMap((item) => (item.moment ? [] : item.entries)), under }
+  )
 }

@@ -1071,9 +1071,7 @@
 }
 .dn-words {
   display: -webkit-box;
-  flex: 1 1 180px;
   min-width: 0;
-  max-width: 72ch;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 5;
@@ -1095,6 +1093,9 @@
   font-size: 12px;
   font-style: italic;
   line-height: 21.7px;
+}
+.dn-what .ni-lines {
+  max-width: 72ch;
 }
 .dn-what .dn-shot,
 .dn-what .dn-shot img {

@@ -2,8 +2,10 @@
  * The cards under Q's answers about his notes: a timeline ("what happened between X and Y") and
  * a list of reads ("have I seen this before?"). The answer keeps ids and times only; the words
  * are read here, each time the card is drawn, through the q switch (collect.ts), and found again
- * by when they were written. A note switched off or put in the Trash shows "This note is no longer
- * shared with Q" instead of its words, and an entry or a read no longer in the note says so. A
+ * by when they were written. A picture has the words under it in its row, and words shown apart from
+ * their picture have it beside them, small: "Under your 8:52 AM chart you wrote" (items.ts). A note
+ * switched off or put in the Trash shows "This note is no longer shared with Q" instead of its words,
+ * and an entry or a read no longer in the note says so. A
  * trade, or a line he told Q at the chart, is gone only once the journal or those lines have loaded:
  * until then the card says it is loading, and one that could not be read says that.
  */
@@ -14,7 +16,6 @@ import type { NoteEntry } from '@shared/noteEntries'
 import { dayOfWriting } from '@shared/sessionLog'
 import { ctStamp, ctTime } from '@shared/timeWindow'
 import type { Entry } from '@shared/trades/types'
-import { pictureIn } from '../../lib/smallPictures'
 import { openEntry } from '../../trades/actions'
 import { tradeTitle } from '../../trades/format'
 import { useAllEntries } from '../../trades/select'
@@ -24,14 +25,20 @@ import { names, receiptText, type Moment } from '../research/decisions'
 import { loadMoments, useMomentError, useMoments, useMomentsLoaded } from '../research/moments'
 import { openDayInTrades } from '../reviewReminder'
 import { entriesIn, entryAt, noteName, noteShared, readAt, useShared } from './collect'
+import { itemRows, picturesOver, underSaid } from './items'
 import { dayInJournal, journalWords, tradeKind } from './journal'
+import { NoteItem, Shots } from './NoteItem'
 import { openNoteAt } from './open'
-import { laterEntries, readWords } from './reads'
+import { laterEntries, readWords, type MarketReadItem } from './reads'
 
 /** What stands in for words Q may no longer read. */
 const NOT_SHARED = 'This note is no longer shared with Q.'
-/** The most room a picture gets (coach.css). */
+/** The most room a picture gets, and the picture beside words shown apart from it. */
 const PICTURE = { across: 320, down: 200 }
+const BESIDE = { across: 160, down: 100 }
+/** The most of a read one row shows: its letters, and the pictures beside them. */
+const READ_LETTERS = 600
+const READ_PICTURES = 3
 
 const clip = (text: string, length: number): string => (text.length > length ? `${text.slice(0, length - 1).trimEnd()}…` : text)
 
@@ -68,27 +75,42 @@ function useTold(): { moments: Moment[]; loaded: Loaded } {
 type Item = TimelineAnswer['items'][number]
 const KINDS: Record<Item['kind'], string> = { entry: 'Note', picture: 'Picture', trade: 'Trade', moment: 'To Q' }
 
-function NoteRow({ item }: { item: Item }) {
-  const { noteId, at, attachmentId, n } = item
-  if (!noteId || noteShared(noteId) !== 'on') return <p className="q-notes-gone">{NOT_SHARED}</p>
-  const entry = entryAt(noteId, { kind: item.kind === 'picture' ? 'picture' : 'text', at, attachmentId, n })
-  if (!entry) return <p className="q-notes-gone">This entry is no longer in the note.</p>
+/** The entry a row of the answer is of, as the note has it now; null when it is gone, or not his notes'. */
+const entryOf = ({ kind, noteId, at, attachmentId, n }: Item): NoteEntry | null =>
+  noteId && (kind === 'entry' || kind === 'picture') ? entryAt(noteId, { kind: kind === 'picture' ? 'picture' : 'text', at, attachmentId, n }) : null
+
+/** Where an entry's time is from when it is not its own, and when its words were changed. */
+function Marks({ entry }: { entry: NoteEntry }) {
   const source = entry.atSource === 'log-stamp' ? 'Time from its log line' : entry.atSource === 'caption' ? 'Time from its caption' : ''
-  const changed = entry.editedAt === undefined ? null : ctParts(entry.editedAt).day === ctParts(at).day ? ctTime(entry.editedAt) : ctStamp(entry.editedAt)
+  const changed = entry.editedAt === undefined || entry.at === null ? null : ctParts(entry.editedAt).day === ctParts(entry.at).day ? ctTime(entry.editedAt) : ctStamp(entry.editedAt)
   return (
     <>
-      {entry.kind === 'picture' ? (
-        <figure className="q-notes-picture">
-          <img {...pictureIn(PICTURE, entry.attachmentId ?? '')} alt={entry.caption || 'A picture from your note'} />
-          {entry.caption && <figcaption>{entry.caption}</figcaption>}
-        </figure>
-      ) : (
-        <p className="q-notes-words">{clip(entry.text ?? '', 600)}</p>
-      )}
       {source && <small>{source}</small>}
       {changed && <small>Words changed {changed}</small>}
+    </>
+  )
+}
+
+/** `entries`: the one of the row, or a picture with the words under it; none when it is gone. */
+function NoteRow({ noteId, entries, under, clock }: { noteId?: string; entries: readonly NoteEntry[]; under: readonly NoteEntry[]; clock: (at: number) => string }) {
+  if (!noteId || noteShared(noteId) !== 'on') return <p className="q-notes-gone">{NOT_SHARED}</p>
+  const [first] = entries
+  if (!first) return <p className="q-notes-gone">This entry is no longer in the note.</p>
+  return (
+    <>
+      <NoteItem
+        look="q-notes"
+        noteId={noteId}
+        entries={entries}
+        under={under}
+        lead={under.length > 0 && first.at !== null ? underSaid(under, first.at) : undefined}
+        room={under.length > 0 ? BESIDE : PICTURE}
+        clock={clock}
+        words={(entry) => (entry.kind === 'picture' ? (entry.caption ?? '') : clip(entry.text ?? '', 600))}
+        marks={(entry) => <Marks entry={entry} />}
+      />
       <div className="q-row">
-        <OpenNote noteId={noteId} entry={entry} />
+        <OpenNote noteId={noteId} entry={first} />
       </div>
     </>
   )
@@ -153,25 +175,36 @@ function TimelineCard({ timeline, nav }: { timeline: TimelineAnswer; nav: Naviga
   const journal = useJournal()
   const told = useTold()
   const days = ctParts(timeline.from).day !== ctParts(timeline.to - 1).day
+  const clock = days ? ctStamp : ctTime
+  // A trade, or what he told Q, parts what he wrote before it from what he wrote after: a line under a chart from before it stands after it.
+  let part = 0
+  const items = timeline.items.map((item) => {
+    if (item.kind === 'trade' || item.kind === 'moment') part++
+    return { item, entry: entryOf(item), part: `${part} ${ctParts(item.at).day}` }
+  })
+  const rows = itemRows(items, ({ item, entry, part }) => entry && { noteId: item.noteId!, entry, part })
   return (
     <ol className="q-notes-card" data-testid="q-timeline" aria-label={timeline.label}>
-      {timeline.items.map((item, i) => (
-        <li key={i} className="q-notes-row" data-kind={item.kind} data-testid="q-timeline-row">
-          <div className="q-notes-when">
-            <time dateTime={new Date(item.at).toISOString()}>{days ? ctStamp(item.at) : ctTime(item.at)}</time>
-            <span>{KINDS[item.kind]}</span>
-          </div>
-          <div className="q-notes-what">
-            {item.kind === 'trade' ? (
-              <TradeRow entry={journal.entries.find((entry) => entry.id === item.entryId)} loaded={journal.loaded} nav={nav} />
-            ) : item.kind === 'moment' ? (
-              <ToldRow moment={told.moments.find((moment) => moment.id === item.momentId)} loaded={told.loaded} nav={nav} />
-            ) : (
-              <NoteRow item={item} />
-            )}
-          </div>
-        </li>
-      ))}
+      {rows.map(({ all, under }, i) => {
+        const [{ item }] = all
+        return (
+          <li key={i} className="q-notes-row" data-kind={item.kind} data-testid="q-timeline-row">
+            <div className="q-notes-when">
+              <time dateTime={new Date(item.at).toISOString()}>{clock(item.at)}</time>
+              <span>{KINDS[item.kind]}</span>
+            </div>
+            <div className="q-notes-what">
+              {item.kind === 'trade' ? (
+                <TradeRow entry={journal.entries.find((entry) => entry.id === item.entryId)} loaded={journal.loaded} nav={nav} />
+              ) : item.kind === 'moment' ? (
+                <ToldRow moment={told.moments.find((moment) => moment.id === item.momentId)} loaded={told.loaded} nav={nav} />
+              ) : (
+                <NoteRow noteId={item.noteId} entries={all.flatMap(({ entry }) => entry ?? [])} under={under} clock={clock} />
+              )}
+            </div>
+          </li>
+        )
+      })}
     </ol>
   )
 }
@@ -187,6 +220,32 @@ function dayWords(day: string, journal: Journal, told: Told): string {
   if (unread.length) return `That day: I couldn’t read ${unread.join(' or ')}.`
   const words = journalWords(dayInJournal(day, journal.entries, told.moments))
   return words.length ? `That day: ${words.join(', ')}.` : 'That day: nothing in your journal.'
+}
+
+/** A read's words, those under a picture with it: as many as a card has room for. */
+function ReadWords({ read: { noteId, entries } }: { read: MarketReadItem }) {
+  const rows = itemRows(entries, (entry) => ({ noteId, entry, part: '' }))
+  if (rows.every(({ under }) => under.length === 0)) return <p className="q-notes-words">{clip(readWords({ entries }), READ_LETTERS)}</p>
+  let letters = READ_LETTERS
+  let pictures = READ_PICTURES
+  const shown = []
+  for (const { all, under } of rows) {
+    const words = readWords({ entries: all })
+    pictures -= under.length > 0 ? 1 : 0
+    if (letters <= 0 || pictures < 0) {
+      shown.push(<p key="more" className="q-notes-words">…</p>)
+      break
+    }
+    shown.push(
+      <div key={all[0].index} className="q-notes-under">
+        {under.length > 0 && <p className="ni-lead">{underSaid(under, all[0].at!)}</p>}
+        <Shots look="q-notes" noteId={noteId} pictures={under} room={BESIDE} />
+        <p className="q-notes-words">{clip(words, letters)}</p>
+      </div>
+    )
+    letters -= words.length
+  }
+  return <>{shown}</>
 }
 
 /** One read: when he wrote it, its words as they are now, what he wrote after it that day, and that day's journal. */
@@ -211,15 +270,18 @@ function ReadRow({ read, journal, told, title }: { read: Read; journal: Journal;
   return (
     <div className="q-notes-what" data-testid="q-read">
       {head}
-      <p className="q-notes-words">{clip(readWords(live), 600)}</p>
+      <ReadWords read={live} />
       {live.changed !== null && <small>Words changed {ctStamp(live.changed)}</small>}
       {later.length > 0 && (
         <div className="q-notes-later">
           <small>Later that day</small>
           {later.map((entry, i) => (
-            <p key={i}>
-              <time>{ctTime(entry.at)}</time> {clip(entry.text ?? '', 300)}
-            </p>
+            <div key={i}>
+              <Shots look="q-notes" noteId={read.noteId} pictures={picturesOver(read.noteId, entry)} room={BESIDE} />
+              <p>
+                <time>{ctTime(entry.at)}</time> {clip(entry.text ?? '', 300)}
+              </p>
+            </div>
           ))}
         </div>
       )}

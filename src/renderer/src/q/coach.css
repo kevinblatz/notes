@@ -537,9 +537,21 @@
   font-style: italic;
 }
 .q-notes-what small,
-.q-notes-later small {
+.q-notes-later small,
+.q-notes-what .ni-lead,
+.q-notes-what .ni-time {
   font-size: 12.5px;
   color: #607371;
+}
+.q-notes-item {
+  --ni-when: 88px;
+}
+.q-notes-item .ni-line > small {
+  flex: 1 1 100%;
+}
+.q-notes-under {
+  display: grid;
+  gap: 4px;
 }
 .q-notes-later {
   display: grid;
@@ -551,13 +563,7 @@
   font-variant-numeric: tabular-nums;
   color: #536667;
 }
-.q-notes-picture {
-  margin: 0;
-}
 .q-notes-picture img {
-  display: block;
-  max-width: min(100%, 320px);
-  max-height: 200px;
   border-radius: 6px;
   border: 1px solid var(--q-line);
 }

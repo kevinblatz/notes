@@ -46,8 +46,11 @@
 .notes-around-later {
   font-style: italic;
 }
-.notes-around-words {
+.notes-around-item {
+  --ni-when: 84px;
   grid-column: 1 / 2;
+}
+.notes-around-words {
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -55,21 +58,7 @@
 .notes-around-row .said {
   grid-column: 1 / -1;
 }
-.notes-around-picture {
-  grid-column: 1 / 2;
-  margin: 0;
-}
-.notes-around-shot {
-  display: block;
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: var(--cursor-pointer);
-}
 .notes-around-shot img {
-  display: block;
-  max-width: min(100%, 260px);
-  max-height: 160px;
   border: 1px solid var(--line);
   border-radius: 6px;
 }

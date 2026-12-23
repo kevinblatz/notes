@@ -14,6 +14,8 @@
  *   allReads()                      every read of every shared note (reads.ts)
  *   readsIn(id), entriesIn(id)      one shared note's reads and entries; null when not shared
  *   entryAt(id, ref)                one entry, found again by its kind and time
+ *   itemOf(id, entry)               the pictures and words it stands together with (shared/pictureWords.ts)
+ *   pictureAt(id, entry)            the note's content and which of its pictures this one is, to open it large
  *   readAt(id, at, timeKnown)       one read, found again by its time
  *   entriesBetween(from, to)        the timed entries and pictures written in [from, to)
  *   sharedSince(from)               the shared notes changed since then, for the readers of a day (dayNotes.ts)
@@ -30,13 +32,14 @@
 import { CT } from '@shared/bias/clock'
 import { EDIT_GRACE_MS } from '@shared/content'
 import { entriesOf, type NoteEntry } from '@shared/noteEntries'
+import { itemsOf, type NoteItem } from '@shared/pictureWords'
 import { qHeading, qNotes } from '@shared/qSwitch'
 import { saysPractice } from '@shared/reading/whose'
 import { dayOfLog, SESSION_LOG_FIELD } from '@shared/sessionLog'
 import { notesAroundOf } from '@shared/trades/notesAround'
 import { isDayKey, momentOf, tradingDayAt } from '@shared/trades/time'
 import type { DayKey, EntryData, JournalConfig } from '@shared/trades/types'
-import type { Note } from '@shared/types'
+import type { Note, RichDoc } from '@shared/types'
 import { getState, useStore } from '../../state/store'
 import { aroundWindow, placed, tradeSpan, type AroundItem } from './around'
 import { hisWords, readsOf, readWords, type MarketReadItem } from './reads'
@@ -80,6 +83,7 @@ class Shared {
    */
   partReads?: Map<string, ReadonlyArray<{ at: number; words: string }>>
   private held: NoteEntry[] | null = null
+  private paired: Map<NoteEntry, NoteItem> | null = null
   private span: { first: number; last: number } | null | undefined = undefined
 
   constructor(note: Note) {
@@ -88,6 +92,18 @@ class Shared {
 
   get entries(): NoteEntry[] {
     return (this.held ??= entriesFrom(this.note))
+  }
+
+  /** By entry, what it stands together with. In a note that cannot be read by its blocks each stands alone. */
+  get items(): ReadonlyMap<NoteEntry, NoteItem> {
+    if (this.paired) return this.paired
+    this.paired = new Map()
+    try {
+      for (const item of itemsOf(this.note.content, this.entries)) for (const entry of [...item.pictures, ...item.words]) this.paired.set(entry, item)
+    } catch {
+      this.paired.clear()
+    }
+    return this.paired
   }
 
   /** Whether some of it may have been written in [from, to). The notes of other days are left out by it, unread. */
@@ -194,6 +210,18 @@ const twins = (entries: readonly NoteEntry[], ref: EntryRef): NoteEntry[] =>
 export function entryAt(noteId: string, ref: EntryRef): NoteEntry | null {
   const entries = entriesIn(noteId)
   return entries ? (twins(entries, ref)[ref.n ?? 0] ?? null) : null
+}
+
+/** His picture and the words under it, as one: what an entry of a shared note stands together with; null for one that is no longer the note's. */
+export function itemOf(noteId: string, entry: NoteEntry): NoteItem | null {
+  return sharedNotes().get(noteId)?.items.get(entry) ?? null
+}
+
+/** Where a picture of a shared note is: the note's content, and which of its pictures it is; null when it is no longer there. */
+export function pictureAt(noteId: string, entry: NoteEntry): { doc: RichDoc; nth: number } | null {
+  const item = sharedNotes().get(noteId)
+  const nth = item ? item.entries.filter((one) => one.kind === 'picture' && one.attachmentId).indexOf(entry) : -1
+  return item && nth >= 0 ? { doc: item.note.content, nth } : null
 }
 
 /** One read of a shared note, found again by its time (a note's one read with no times, by the note's); null when the note is not shared or the read is no longer there. */
