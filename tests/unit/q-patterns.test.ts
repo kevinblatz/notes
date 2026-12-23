@@ -233,6 +233,10 @@ describe('Q patterns on individual journal fills', () => {
     // Asked for just that, he gets it, with the counts of both sides; of one week, the averages of that week.
     expect(patternBrief(j, 'How do my longs vs shorts compare?', findings)).toContain(`${patterns[0]!.title} ${patterns[0]!.line}`)
     expect(patternBrief(j, 'How do my longs vs shorts compare this month?', findings)).toContain('Long or short')
+    // And of one setup, only what those trades say: the pattern is of all of them.
+    const ofSweeps = patternBrief(j, 'How do my longs vs shorts compare with a liquidity sweep?', findings)
+    expect(ofSweeps).toContain('Liquidity sweep · net\nLong or short')
+    expect(ofSweeps).not.toMatch(/better|so far/i)
   })
   it('one day is told as what it made, never called his best', () => {
     const rows = [row(0, 200), row(0, 900, { day: '2026-12-08' }), row(0, 300, { day: '2026-12-07' })]

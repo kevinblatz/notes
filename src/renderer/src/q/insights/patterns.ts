@@ -307,7 +307,8 @@ export function patternBrief(j: Journal, text: string, found?: Findings): string
   if (scoped && ['focus', 'split', 'fade', 'pace', 'all'].includes(intent))
     return 'This comparison needs the full trading day. Ask without setup, side or instrument filters.'
   const basis = intent === 'fees' && j.unit === 'money' ? 'net' : chooseBasis(j, rows)
-  const patterns = buildPatterns(rows, j.runs, basis, j.today, period === 'all' ? found?.list : [])
+  // A pattern is of all his trades: a week or one setup has none of its own.
+  const patterns = buildPatterns(rows, j.runs, basis, j.today, period === 'all' && !scoped ? found?.list : [])
   const selected = intent === 'all' ? patterns.slice(0, 3) : patterns.filter((p) => p.id === intent)
   const scope = `${ranges[period]} · All accounts · ${scoped ? match.cues.join(' + ') + ' · ' : ''}${basisText(basis)}`
   if (!selected.length)
