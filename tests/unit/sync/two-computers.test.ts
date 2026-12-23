@@ -5,7 +5,7 @@
  *   SYNC_SEEDS=200     so many days made from numbers, and not the usual few
  *   SYNC_SEED=1234     the first number; with SYNC_SEEDS=1 that day alone
  *   SYNC_PLANS=folder  every day that goes wrong is kept there, as short as it got
- *   SYNC_PLAN=file     one of those again, and what each computer has after every step
+ *   SYNC_PLAN=file     one of those again, and what each computer has after every step; a folder: all of them
  */
 import { join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
@@ -609,16 +609,23 @@ describe('a program that is killed, a profile that is copied', () => {
 
 describe('days made from a number', () => {
   const one = process.env.SYNC_PLAN
-  if (one)
-    it('one of them, step by step', { timeout: 120_000 }, async () => {
-      const { seed, plan } = JSON.parse(disk.readFileSync(one, 'utf8')) as { seed: number; plan: Plan }
-      let told = 0
-      const { wrong } = await live(plan, openSync, seed, (world) => {
-        console.log([...world.story.slice(told), ...world.computers.map((c) => `      ${c.name}: ${c.library.db.listAll().map((note) => `${note.id}${note.deletedAt === null ? '' : ' (Trash)'} ${note.title ?? ''}[${note.plainText.replaceAll('\n', ' | ')}${note.captions}]`).join('; ')}; pins ${c.library.db.getAllPins().join()}; ${c.library.db.listAllEntries().map((entry) => `${entry.id}${entry.deletedAt === null ? '' : ' (Trash)'} "${entry.data.rawText}"`).join('; ')}`)].join('\n'))
-        told = world.story.length
-      })
-      expect(wrong).toEqual([])
+  const kept = !one ? [] : disk.statSync(one).isDirectory() ? disk.readdirSync(one).map((name) => join(one, name)) : [one]
+  const steps = (world: World): string[] =>
+    world.computers.map((c) => `      ${c.name}: ${c.library.db.listAll().map((note) => `${note.id}${note.deletedAt === null ? '' : ' (Trash)'} ${note.title ?? ''}[${note.plainText.replaceAll('\n', ' | ')}${note.captions}]`).join('; ')}; pins ${c.library.db.getAllPins().join()}; ${c.library.db.listAllEntries().map((entry) => `${entry.id}${entry.deletedAt === null ? '' : ' (Trash)'} "${entry.data.rawText}"`).join('; ')}`)
+  it.each(kept)('again, step by step: %s', { timeout: 120_000 }, async (file) => {
+    const { seed, plan } = JSON.parse(disk.readFileSync(file, 'utf8')) as { seed: number; plan: Plan }
+    let told = 0
+    let last: string[] = []
+    const { wrong } = await live(plan, openSync, seed, (world, what) => {
+      if (kept.length > 1) return
+      const now = steps(world)
+      const news = now.filter((line, n) => line !== last[n])
+      if (what === '' || news.length > 0) console.log([...world.story.slice(told), ...(what && news.length > 0 ? [`      ${what}:`] : []), ...news].join('\n'))
+      told = world.story.length
+      last = now
     })
+    expect(wrong.map((what) => what.slice(0, 500)).join('\n')).toBe('')
+  })
   const many = one ? 0 : Number(process.env.SYNC_SEEDS ?? 24)
   const first = Number(process.env.SYNC_SEED ?? 1)
   const lanes = Math.min(4, many)

@@ -60,6 +60,9 @@ export const ORPHAN_GRACE_MS = 14 * DAY_MS
 export const LONGEST_GAP_MS = 3 * DAY_MS
 /** `{ at, waited: { [picture]: ms } }`: the last start, and how long each unused picture has waited by that count. */
 const UNUSED_SETTING = 'unusedPictures'
+/** `{ ids }`: see `thrownAway`. Older versions leave the row alone. */
+const THROWN_AWAY_SETTING = 'thrownAway'
+const MOST_THROWN_AWAY = 1000
 
 export interface StoredSession {
   openNoteId: string | null
@@ -83,8 +86,8 @@ export class Library {
   readonly attachments: AttachmentStore
   /** Earlier versions of his notes, in a file of their own. */
   readonly history: NoteHistory
-  /** What he deleted for good since the start, for his other computer (main/sync): something that is only gone, as after an older copy was put back, is not in it. */
-  readonly thrownAway = new Set<string>()
+  /** The last things he deleted for good, for his other computer (main/sync): something that is only gone, as after an older copy was put back, is not in it. */
+  readonly thrownAway: Set<string>
 
   constructor(
     public readonly dataDir: string,
@@ -93,6 +96,8 @@ export class Library {
     this.db = new NotesDb(join(dataDir, 'notes.db'), { backupDir: join(dataDir, 'backups'), ...options })
     this.attachments = new AttachmentStore(join(dataDir, 'attachments'))
     this.history = new NoteHistory(join(dataDir, HISTORY_FILE), options.now)
+    const thrown = this.db.getSetting<{ ids?: unknown }>(THROWN_AWAY_SETTING)?.ids
+    this.thrownAway = new Set(Array.isArray(thrown) ? thrown.filter((id): id is string => typeof id === 'string') : [])
   }
 
   get backupDir(): string {
@@ -228,10 +233,12 @@ export class Library {
     const orphans = this.db.transaction(() => {
       const dropped = [...this.db.purgeNotes([...gone], kept), ...this.db.purgeEntries(ids, kept), ...this.db.dropUnreferenced(earlier, kept)]
       this.history.forget([...gone])
+      // With what it is about, or a program that is killed here has forgotten that he meant it.
+      for (const id of [...gone, ...[...all.keys()].filter((id) => this.db.stampOf('trades', id) === null)]) this.thrownAway.add(id)
+      for (const id of this.thrownAway) if (this.thrownAway.size > MOST_THROWN_AWAY) this.thrownAway.delete(id)
+      this.db.setSetting(THROWN_AWAY_SETTING, { ids: [...this.thrownAway] })
       return dropped
     })
-    for (const id of gone) this.thrownAway.add(id)
-    for (const id of all.keys()) if (this.db.stampOf('trades', id) === null) this.thrownAway.add(id)
     this.removeFiles(orphans)
     return this.layoutState()
   }

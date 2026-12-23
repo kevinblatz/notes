@@ -346,7 +346,7 @@ class Engine implements Sync {
       const value = kind === 'page' ? null : (JSON.parse(versions.value(key) ?? GONE_TEXT) as { deletedAt?: number | null } | null)
       const binned = this.host.library.thrownAway.has(idOf(key)) || (value?.deletedAt ?? null) !== null
       this.mark(this.host.now())
-      changes.set(key, { ...this.after(known), h: GONE, at: this.host.now(), gone: true, binned, local: null, stamp: '' })
+      changes.set(key, { ...this.after(key, known), h: GONE, at: this.host.now(), gone: true, binned, local: null, stamp: '' })
       await breath()
     }
     versions.write(changes)
@@ -355,9 +355,13 @@ class Engine implements Sync {
   }
 
   /** A version of an item that was made here from the one before it. */
-  private after(known: Kept | undefined): Pick<Kept, 'v' | 'seen' | 'base' | 'sent'> {
+  private after(key: ItemKey, known: Kept | undefined): Pick<Change, 'v' | 'seen' | 'base' | 'baseValue' | 'sent'> {
     const v = this.versions.nextName()
-    return { v, seen: known ? short([...known.seen, known.v], v) : [], base: known?.base ?? null, sent: known?.sent ?? null }
+    if (!known) return { v, seen: [], base: null, sent: null }
+    const next = { v, seen: short([...known.seen, known.v], v), sent: known.sent }
+    if (known.base || known.gone) return { ...next, base: known.base }
+    // No other computer has had any yet that we know of. One this profile was copied to has: this is where the two parted (`baseOf` asks).
+    return { ...next, base: { v: known.v, h: known.h, at: known.at, seen: known.seen }, baseValue: this.versions.value(key) }
   }
 
   private changed(changes: Map<ItemKey, Change>, key: ItemKey, known: Kept | undefined, read: { text: string; stamp: string; at: number | null }, fresh: boolean): void {
@@ -372,7 +376,7 @@ class Engine implements Sync {
     // Its own time when that has moved on, as when an older copy is put back it has not.
     const at = fresh ? 0 : kept ? known!.at : read.at !== null && read.at > (known?.at ?? -1) ? read.at : now
     this.mark(read.at !== null && at === read.at ? Math.min(at, now) : now)
-    changes.set(key, { ...this.after(known), h, at, gone: false, binned: false, local: null, stamp: read.stamp, value: read.text })
+    changes.set(key, { ...this.after(key, known), h, at, gone: false, binned: false, local: null, stamp: read.stamp, value: read.text })
   }
 
   /** Something has to go over, and this is when he did it. */
@@ -564,12 +568,13 @@ class Engine implements Sync {
       changes.set(item.key, { ...known, base: this.theirBase(item), baseValue: item.value })
       return
     }
-    const v = item.v > known.v || (knows(item, known.v) && !knows(known, item.v)) ? item.v : known.v
+    // Said on both without either knowing: each keeps its own name for it. Under the other's, what
+    // came before it here would be forgotten, and could come back.
+    const v = knows(item, known.v) && !knows(known, item.v) ? item.v : known.v
     const seen = short([...known.seen, ...item.seen, known.v, item.v], v)
-    if (v === known.v && known.base?.v === v && seen.length === known.seen.length && seen.every((name) => known.seen.includes(name))) return
-    const at = v === item.v ? item.at : known.at
+    if (v === known.v && known.base && knows(known.base, item.v) && seen.length === known.seen.length && seen.every((name) => known.seen.includes(name))) return
     // They have these words already: a new name for them alone is no reason to write.
-    changes.set(item.key, { ...known, v, at, seen, base: { v, h: known.h, at, seen }, sent: known.sent === known.v ? v : known.sent })
+    changes.set(item.key, { ...known, v, at: v === item.v ? item.at : known.at, seen, base: this.theirBase(item), baseValue: item.value, sent: known.sent === known.v ? v : known.sent })
   }
 
   private tombstone(item: StateItem, known: Kept | undefined): Change {
@@ -897,10 +902,9 @@ class Engine implements Sync {
           changes.set(key, { ...known!, seen: short(seen, known!.v), base: this.theirBase(item), baseValue: item.value })
           return true
         }
-        if (h !== item.h) {
-          value = merged.value
-          mine = { v: this.versions.nextName(), at }
-        }
+        // Also when it comes out as they have it: under their name nobody would know that ours is in it.
+        value = h === item.h ? theirs : merged.value
+        mine = { v: this.versions.nextName(), at }
       }
     }
     if (kind === 'note') this.before?.put.add(idOf(key))
@@ -1026,7 +1030,8 @@ class Engine implements Sync {
     for (const item of pages) {
       const id = idOf(item.key)
       const known = this.versions.items.get(item.key)
-      if (known && !known.gone && this.items.stampOf(item.key) !== known.stamp) continue
+      const stamp = this.items.stampOf(item.key)
+      if (known && !known.gone ? stamp !== known.stamp : stamp !== null) continue
       const is = verdict(known, item)
       const theirs: unknown = item.value === null ? null : JSON.parse(item.value)
       if (theirs !== null && !this.items.fits(item.key, theirs)) {
@@ -1090,8 +1095,7 @@ class Engine implements Sync {
     const v = this.versions.nextName()
     const text = now?.text ?? GONE_TEXT
     const h = hashOf(text)
-    const same = h === item.h
-    changes.set(item.key, { v: same ? item.v : v, h, at: Math.max(known!.at, item.at), seen: short([...seen, item.v], same ? item.v : v), gone: !now, binned: false, base, baseValue: item.value, local: null, stamp: now?.stamp ?? '', sent, value: text })
+    changes.set(item.key, { v, h, at: Math.max(known!.at, item.at), seen: short([...seen, item.v], v), gone: !now, binned: false, base, baseValue: item.value, local: null, stamp: now?.stamp ?? '', sent, value: text })
   }
 
   // ---------------------------------------------------------------- telling the window
