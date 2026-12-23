@@ -324,8 +324,8 @@ export function* reading(table: Table, limits: Limits = {}, { held, upTo }: Opti
     // Between two looks: newer trades that already say the opposite take the word away before the next look does.
     const turned = track.since === null ? null : tally(weighed, track.sides, through(track.since), weighed.length)
     const against = !!turned?.told && turned.wins === -track.leads && turned.money === -track.leads
-    // Only what he was told is taken back.
-    const level: Level = track.level === 'faded' ? (held?.rows.get(keyOf(cut))?.told ? 'faded' : 'count') : against ? 'count' : track.level
+    // Only what he was told is taken back, and never one of size: "I told you a bigger size looked bad" says to go bigger.
+    const level: Level = track.level === 'faded' ? (held?.rows.get(keyOf(cut))?.told && cut.kind !== 'size' ? 'faded' : 'count') : against ? 'count' : track.level
     const finding: Finding = {
       id: cut.id,
       version: cut.version,
@@ -383,7 +383,7 @@ export function* reading(table: Table, limits: Limits = {}, { held, upTo }: Opti
       const score = alone(inside.map((i) => weighed[i]!), Int8Array.from(inside, (i) => weaker.sides[i]!), weaker.cut.across)
       return !score || score.luck > GATE
     })
-  /** That a bigger size went better is never brought up: size is his call. */
+  /** Size is his call: that a bigger one went better is never brought up. */
   const tellable = (track: Track): boolean => (track.cut.kind === 'size' ? at(track).leads === 'b' : at(track).leads !== null || at(track).why === 'split')
   const kept: Track[] = []
   for (const track of alive.filter(tellable).sort(ownFirst)) if (!kept.some((stronger) => same(stronger, track))) kept.push(track)

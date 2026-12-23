@@ -252,19 +252,25 @@ describe('the words, and what each level allows', () => {
       expect([verdict(f), leader(f)]).toEqual(['', ''])
     }
     // The first trade of each day loses and the second is bigger or not, by turns.
-    const planted = (bigWins: number, evenWins: number): Finding[] => {
+    const planted = (days: number, wins: (day: number) => [big: number, even: number]): Table => {
       const draw = numbers(17)
-      const trades = weekdays(160).flatMap((day, i): MadeTrade[] => {
+      const trades = weekdays(days).flatMap((day, i): MadeTrade[] => {
         const big = i % 2 === 0
-        const win = draw() < (big ? bigWins : evenWins)
+        const win = draw() < wins(i)[big ? 0 : 1]
         const base = { day, market: 'MES' as const, side: 'long' as const, tags: [], size: 1 }
         return [{ ...base, minute: 520, nth: 1, after: null, win: false, dollars: -8 - draw() }, { ...base, minute: 560, nth: 2, after: 'loss', win, dollars: (win ? 18 : -9) + draw(), size: big ? 3 : 1 }]
       })
       const { journal, source } = journalOf(trades)
-      return findingsOf(tableOf(journal, source)).list
+      return tableOf(journal, source)
     }
-    expect(planted(0.1, 0.8).find((f) => f.id === 'bigger:1')).toMatchObject({ level: 'holds', leads: 'b' })
-    expect(planted(0.8, 0.1).some((f) => f.id === 'bigger:1')).toBe(false)
+    const size = (findings: Findings) => findings.list.find((f) => f.id === 'bigger:1')
+    expect(size(findingsOf(planted(160, () => [0.1, 0.8])))).toMatchObject({ level: 'holds', leads: 'b' })
+    expect(size(findingsOf(planted(160, () => [0.8, 0.1])))).toBeUndefined()
+    // Taken back, it would say "size up". Then nothing is said.
+    const turns = planted(400, (day) => (day < 60 ? [0.1, 0.8] : [0.8, 0.1]))
+    const { day } = findingsOf(turns).steps.get('bigger:1')!.find((step) => step.level === 'faded')!
+    const held = { ran: null, rows: new Map([['bigger:1@1', { firstSeen: '2026-01-05', told: true }]]) }
+    expect(size(findingsOf(turns, {}, { upTo: day, held }))).toBeUndefined()
   })
 
   it('every cut reads as he would say it, in every sentence', () => {
@@ -277,7 +283,6 @@ describe('the words, and what each level allows', () => {
       'after 10': ['After 10 works better.', 'Fewer wins after 10, but more money.', 'Your best is after 10.', 'I told you after 10 looked bad. The last 14 say no.'],
       'your first 3': ['Your first 3 work better.', 'Fewer wins on your first 3, but more money.', 'Your best is your first 3.', 'I told you your first 3 looked bad. The last 14 say no.'],
       'going back in within 15 minutes of a loss': ['Going back in within 15 minutes of a loss works better.', 'Fewer wins going back in within 15 minutes of a loss, but more money.', 'Your best is going back in within 15 minutes of a loss.', 'I told you going back in within 15 minutes of a loss looked bad. The last 14 say no.'],
-      'sizing up after a loss': ['Sizing up after a loss works better.', 'Fewer wins sizing up after a loss, but more money.', 'Your best is sizing up after a loss.', 'I told you sizing up after a loss looked bad. The last 14 say no.'],
       '9 to 10': ['9 to 10 works better.', 'Fewer wins from 9 to 10, but more money.', 'Your best is 9 to 10.', 'I told you 9 to 10 looked bad. The last 14 say no.'],
       'other hours': ['Other hours work better.', 'Fewer wins in other hours, but more money.', 'Your best is other hours.', 'I told you other hours looked bad. The last 14 say no.'],
       Fridays: ['Fridays work better.', 'Fewer wins on Fridays, but more money.', 'Your best is Friday.', 'I told you Fridays looked bad. The last 14 say no.'],
