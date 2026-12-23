@@ -346,7 +346,7 @@ class Engine implements Sync {
       const value = kind === 'page' ? null : (JSON.parse(versions.value(key) ?? GONE_TEXT) as { deletedAt?: number | null } | null)
       const binned = this.host.library.thrownAway.has(idOf(key)) || (value?.deletedAt ?? null) !== null
       this.mark(this.host.now())
-      changes.set(key, { ...this.after(known), h: GONE, at: this.host.now(), gone: true, binned, local: null, stamp: '' })
+      changes.set(key, { ...this.after(key, known), h: GONE, at: this.host.now(), gone: true, binned, local: null, stamp: '' })
       await breath()
     }
     versions.write(changes)
@@ -355,9 +355,13 @@ class Engine implements Sync {
   }
 
   /** A version of an item that was made here from the one before it. */
-  private after(known: Kept | undefined): Pick<Kept, 'v' | 'seen' | 'base' | 'sent'> {
+  private after(key: ItemKey, known: Kept | undefined): Pick<Change, 'v' | 'seen' | 'base' | 'baseValue' | 'sent'> {
     const v = this.versions.nextName()
-    return { v, seen: known ? short([...known.seen, known.v], v) : [], base: known?.base ?? null, sent: known?.sent ?? null }
+    if (!known) return { v, seen: [], base: null, sent: null }
+    const next = { v, seen: short([...known.seen, known.v], v), sent: known.sent }
+    if (known.base || known.gone) return { ...next, base: known.base }
+    // No other computer has had any yet that we know of. One this profile was copied to has: this is where the two parted (`baseOf` asks).
+    return { ...next, base: { v: known.v, h: known.h, at: known.at, seen: known.seen }, baseValue: this.versions.value(key) }
   }
 
   private changed(changes: Map<ItemKey, Change>, key: ItemKey, known: Kept | undefined, read: { text: string; stamp: string; at: number | null }, fresh: boolean): void {
@@ -372,7 +376,7 @@ class Engine implements Sync {
     // Its own time when that has moved on, as when an older copy is put back it has not.
     const at = fresh ? 0 : kept ? known!.at : read.at !== null && read.at > (known?.at ?? -1) ? read.at : now
     this.mark(read.at !== null && at === read.at ? Math.min(at, now) : now)
-    changes.set(key, { ...this.after(known), h, at, gone: false, binned: false, local: null, stamp: read.stamp, value: read.text })
+    changes.set(key, { ...this.after(key, known), h, at, gone: false, binned: false, local: null, stamp: read.stamp, value: read.text })
   }
 
   /** Something has to go over, and this is when he did it. */
