@@ -15,9 +15,9 @@ import { leftOutText, type DayPoint, type Figure, type LeftOut, type Overview } 
 import type { Filter } from '@shared/trades/types'
 import { amount, count, money, rAverage, type Unit } from '../format'
 
-/** A rate from 0 to 1 as a whole percent: "65%". */
+/** A rate from 0 to 1 as a whole percent: "65%". 23 of 40 is 58%: 0.575 × 100 falls just under 57.5 in the computer's own sums. */
 export function percent(rate: number): string {
-  return `${Math.round(rate * 100)}%`
+  return `${Math.round(Number((rate * 100).toFixed(6)))}%`
 }
 
 /**

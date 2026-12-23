@@ -139,6 +139,8 @@ describe('a figure in its tier', () => {
   })
   it('percent, what a dollar lost brought back, the run he is on, and whole dollars', () => {
     expect(percent(0.5749)).toBe('57%')
+    // A half goes up, also where the computer's own product falls just under it (0.575 × 100 is 57.49999…).
+    expect(percent(23 / 40)).toBe('58%')
     const factor = { ...ten.winRate, value: 180, tier: 'early' as const, leftOut: [] }
     expect(madeForEach(factor)).toBe('$1.80 made for each $1 lost')
     expect(madeForEach({ ...factor, value: 5 })).toBe('$0.05 made for each $1 lost')
