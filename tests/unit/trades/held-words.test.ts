@@ -48,6 +48,7 @@ vi.mock('../../../src/renderer/src/state/actions', () => ({
 }))
 vi.mock('../../../src/renderer/src/state/hotkeys', () => ({ endInlineTyping: vi.fn() }))
 
+const { registerFlusher } = await import('../../../src/renderer/src/state/actions')
 const { disposeJournal, draftText, ensureJournalLoaded, flushJournalNow: flushJournal, isHeld, resetJournal, setDraftText, submitDraft, trashEntry, updateEntry, whenSaved } = await import('../../../src/renderer/src/trades/actions')
 
 beforeEach(() => {
@@ -165,6 +166,15 @@ it('a step the app made goes back when it could not be stored', async () => {
 })
 
 describe('the quick box opened before the journal is here', () => {
+  it('has its words written at Quit from the first letter on, also when the journal was not asked for yet', async () => {
+    vi.mocked(registerFlusher).mockClear()
+    disposeJournal()
+    setDraftText('apple')
+    const flush = vi.mocked(registerFlusher).mock.calls[0]?.[0]
+    expect(await flush?.()).toBe(true)
+    expect([...door.file.values()].map((data) => (data as EntryData).rawText)).toEqual(['apple'])
+  })
+
   const left = (): Entry => entry('left-1', { rawText: 'watching the low', draft: true })
 
   it('puts what he types after the words he left in it, and loses neither', async () => {

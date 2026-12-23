@@ -600,6 +600,8 @@ export function draftText(): string {
  */
 export function setDraftText(text: string): void {
   if (text === draftText()) return
+  // With his first letter, not only once the journal is asked for (`load`): on a busy PC that is a moment later, and he may have quit by then.
+  flusherOff ??= registerFlusher(flushJournal)
   pendingText = text
   const now = Date.now()
   draftDirtySince ??= now

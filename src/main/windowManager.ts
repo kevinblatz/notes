@@ -947,7 +947,8 @@ export class WindowManager {
    *   unavailable  there is no loaded window, so there is nothing to write
    * `unsaved` says whether the window still holds something of his that is not stored. While it does,
    * the wait goes on past `timeoutMs` (the words may have to wait for a slow disk themselves), up to
-   * `UNSAVED_WAIT_MS`; not written by then counts as failed.
+   * `UNSAVED_WAIT_MS`; not written by then counts as failed. "Saved" is not believed while it does:
+   * a box that opened this moment may not have been asked, so the window is asked once more.
    */
   requestFlush(timeoutMs: number, last = false, unsaved: () => boolean = () => false): Promise<FlushOutcome> {
     const win = this.window
@@ -957,8 +958,11 @@ export class WindowManager {
     const token = `flush-${++this.flushCounter}`
     return new Promise<FlushOutcome>((resolve) => {
       const asked = performance.now()
+      const ask = (): void => this.send('flush-request', { token, last })
+      let again: ReturnType<typeof setTimeout> | undefined
       const end = (outcome: FlushOutcome): void => {
         clearTimeout(timer)
+        clearTimeout(again)
         this.flushWaiters.delete(token)
         resolve(outcome)
       }
@@ -968,8 +972,11 @@ export class WindowManager {
         else timer = setTimeout(timeUp, 100)
       }
       let timer = setTimeout(timeUp, timeoutMs)
-      this.flushWaiters.set(token, (saved) => end(saved ? 'saved' : 'failed'))
-      this.send('flush-request', { token, last })
+      this.flushWaiters.set(token, (saved) => {
+        if (saved && unsaved()) again = setTimeout(ask, 50)
+        else end(saved ? 'saved' : 'failed')
+      })
+      ask()
     })
   }
 

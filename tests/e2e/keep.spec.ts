@@ -613,6 +613,16 @@ test('words that are still not in the file after ten seconds: Quit asks before i
   await expect.poll(inTheBox, { timeout: 15_000 }).toEqual(['bridge'])
 })
 
+test('the window says "saved" and still holds something: Quit asks it again until it holds nothing', async () => {
+  const quit = await ctx.app.evaluate(async () => {
+    const { windows } = (globalThis as unknown as { __tnTest: { windows: { requestFlush: (ms: number, last: boolean, unsaved: () => boolean) => Promise<string> } } }).__tnTest
+    let looks = 0
+    const outcome = await windows.requestFlush(2500, true, () => ++looks < 4)
+    return { outcome, looks }
+  })
+  expect(quit).toEqual({ outcome: 'saved', looks: 4 })
+})
+
 // ---------------------------------------------------------------- what he can have back
 
 test('a note emptied by a slip is in the Trash with its words, and Undo puts it back', async () => {
