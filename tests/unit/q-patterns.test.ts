@@ -47,7 +47,7 @@ describe('Q patterns on individual journal fills', () => {
     const rows = [row(5, 805), row(0, 195), row(2, -300, { day: '2026-12-09' }), row(1, 3000, { day: '2026-12-08' })]
     const focus = get('focus', rows)!
     // Three days: the amounts with their n, and the share held back until the shared minimum.
-    expect(focus.line).toContain('2026-12-08 made +$30 of the +$40 your 2 days in profit made.')
+    expect(focus.line).toContain('Tue Dec 8 made +$30 of the +$40 your 2 days in profit made.')
     expect(focus.line).toContain('Share: not enough yet: 3 of 30 days.')
     expect(focus.line).not.toMatch(/\d%/)
     expect(focus.line).toContain('+$7')
@@ -58,7 +58,7 @@ describe('Q patterns on individual journal fills', () => {
       row(0, i === 0 ? 3000 : 100, { id: 'day-' + i, day: '2026-11-' + String(i + 1).padStart(2, '0') })
     )
     const wide = get('focus', month)!
-    expect(wide.line).toContain('2026-11-01 made +$30 of the +$59 your 30 days in profit made. That is 51% of it.')
+    expect(wide.line).toContain('Sun Nov 1 made +$30 of the +$59 your 30 days in profit made. That is 51% of it.')
     expect(wide.limited).toBe(false)
     const split = get('split', rows)!
     expect(split.line).toContain('+$30')
@@ -223,10 +223,21 @@ describe('Q patterns on individual journal fills', () => {
     expect(patternBrief(j, 'This trade needs a chart')).toBe('')
     expect(patternBrief(j, 'My best day last month')).toContain('Last month')
   })
+  it('one thing once: longs against shorts that beat luck stand first, and not again as plain averages', () => {
+    const { journal: j, source } = journalOf(madeTrades(9, { days: 90, wins: (trade) => (trade.side === 'short' ? 0.8 : 0.3) }))
+    const findings = findingsOf(tableOf(j, source))
+    expect(findings.list.map((f) => f.id)).toEqual(['side:long'])
+    const patterns = buildPatterns(j.rows, j.runs, 'net', j.today, findings.list)
+    expect(patterns[0]).toMatchObject({ id: 'side', title: verdict(findings.list[0]!) })
+    expect(patterns.filter((p) => p.id === 'side')).toHaveLength(1)
+    // Asked for just that, he gets it, with the counts of both sides; of one week, the averages of that week.
+    expect(patternBrief(j, 'How do my longs vs shorts compare?', findings)).toContain(`${patterns[0]!.title} ${patterns[0]!.line}`)
+    expect(patternBrief(j, 'How do my longs vs shorts compare this month?', findings)).toContain('Long or short')
+  })
   it('one day is told as what it made, never called his best', () => {
     const rows = [row(0, 200), row(0, 900, { day: '2026-12-08' }), row(0, 300, { day: '2026-12-07' })]
     const said = patternBrief(journal(rows), 'Show my best day')
-    expect(said).toContain('2026-12-08 made +$9 of the +$12')
+    expect(said).toContain('Tue Dec 8 made +$9 of the +$12')
     expect(said).not.toMatch(/\bbest\b/i)
   })
 })
@@ -234,8 +245,8 @@ describe('Q patterns on individual journal fills', () => {
 it('leaves an open session out of full-day comparisons', () => {
   const rows = [row(0, 100000), row(0, -300, { day: '2026-12-09' }), row(0, 500, { day: '2026-12-08' })]
   const brief = patternBrief(journal(rows), 'Show my best day')
-  expect(brief).toContain('2026-12-08')
-  expect(brief).not.toContain('2026-12-10')
+  expect(brief).toContain('Tue Dec 8')
+  expect(brief).not.toContain('Thu Dec 10')
   expect(brief).not.toContain('1,000')
 })
 

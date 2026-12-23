@@ -92,7 +92,7 @@ Somewhere in any journal one hour or one setup looks good, by luck alone. So Q c
 - **A setup is compared with the others you wrote up**, never with trades that have nothing written: those may well have had it. They are counted apart. Words written after the trades carry one caution: “You write setups at night, so losers get written up less.”
 - **What Q never compares**, because it lies: the last trade of the day (you stop because of how it went), busy days against quiet ones, time held against the result (a stop ends a loser fast), a mistake or a mood against the result (you tagged it knowing how it went), money on setups you passed on, and a best day or hour picked and scored on the same trades.
 - **Your size is your call.** Sizing up after a loss is only ever shown as counts, and only when it went worse.
-- **Where you see it.** **Patterns in your trades** and “What stands out in my trading history?” put what beat luck first; everything after it is counts. **Similar setups** names an added signal only when it did.
+- **Where you see it.** **Patterns in your trades** puts what beat luck first; everything after it is counts. **Similar setups** names an added signal only when it did.
 - **What Q keeps** is which pattern, the first day it saw it, its level and the day it told you: no words, no prices, no trades. It is in your notes file, in every backup and in the Memory export.
 
 ## Ask about your notes

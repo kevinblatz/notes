@@ -96,15 +96,18 @@ function fullTime(t: Observation) {
   return t.start !== null && t.end !== null && t.start <= t.end && Number.isFinite(t.end - t.start)
 }
 
+/** Q's cuts (findings/cuts.ts) that ask what a question here asks: told as a pattern, the question is answered. */
+const ASKS: Record<string, Topic> = { 'side:long': 'side', [`back:${QUICK_REENTRY_MIN}`]: 'pace' }
+
 /** What beat luck: what may be said of it, then the counts of both sides, the one that did better first. */
-function beatLuck(f: Finding, rows: Observation[], basis: Basis): Pattern {
+function beatLuck(f: Finding, rows: Observation[], basis: Basis, today?: string): Pattern {
   const of = moneyOf(rows, basis)
   const groups = (f.leads === 'b' ? [f.b, f.a] : [f.a, f.b]).map((side): Group => ({ name: capital(side.name), items: rowsOf(side, rows) }))
   return {
-    id: f.id,
+    id: ASKS[f.id] ?? f.id,
     title: verdict(f) || faded(f) || capital(f.a.name) + '.',
     line: groups.map((g) => `${g.name} · ${tally(totals(g.items, basis, of), basis)}.`).join(' '),
-    detail: [f.seen && `Seen since ${dayLabel(f.seen)}${f.level === 'holds' ? ', and the trades since say the same' : ''}.`, caution(f)].filter(Boolean).join(' '),
+    detail: [f.seen && `Seen since ${dayLabel(f.seen, today)}${f.level === 'holds' ? ', and the trades since say the same' : ''}.`, caution(f)].filter(Boolean).join(' '),
     groups: f.apart && f.apart.ids.length > 0 ? [...groups, { name: capital(f.apart.name), items: rowsOf(f.apart, rows) }] : groups,
     limited: false
   }
@@ -141,10 +144,10 @@ export function buildPatterns(rows: Observation[], blocked: Set<string>, basis: 
     const share = enough(days) ? ` That is ${Math.round((100 * good.sum) / positive)}% of it.` : ` Share: ${notYet(days)} days.`
     add(
       'focus',
-      `${good.day} made ${show(good.sum)} of the ${show(positive)} your ${dayCount(gains.length)} in profit made.${share} Without that day, ${show(all - good.sum)}.`,
+      `${dayLabel(good.day, today)} made ${show(good.sum)} of the ${show(positive)} your ${dayCount(gains.length)} in profit made.${share} Without that day, ${show(all - good.sum)}.`,
       `${gains.length} of ${days} days finished positive. The full total was ${show(all)}, including ${show(good.sum)} on that day. I counted past days with complete results.`,
       [
-        { name: good.day, items: good.items },
+        { name: dayLabel(good.day, today), items: good.items },
         { name: 'All other days', items: rest.flatMap((d) => d.items) }
       ],
       days < minimum
@@ -274,7 +277,8 @@ export function buildPatterns(rows: Observation[], blocked: Set<string>, basis: 
     { name: 'Short', items: sells },
     'I used trades with a recorded direction. Size and market conditions can differ.'
   )
-  return [...found.map((f) => beatLuck(f, rows, basis)), ...data.sort((a, b) => Number(a.limited) - Number(b.limited))]
+  const first = found.map((f) => beatLuck(f, rows, basis, today))
+  return [...first, ...data.filter((p) => !first.some((f) => f.id === p.id)).sort((a, b) => Number(a.limited) - Number(b.limited))]
 }
 
 const needs: Record<Topic, string> = {
@@ -303,7 +307,7 @@ export function patternBrief(j: Journal, text: string, found?: Findings): string
   if (scoped && ['focus', 'split', 'fade', 'pace', 'all'].includes(intent))
     return 'This comparison needs the full trading day. Ask without setup, side or instrument filters.'
   const basis = intent === 'fees' && j.unit === 'money' ? 'net' : chooseBasis(j, rows)
-  const patterns = buildPatterns(rows, j.runs, basis, j.today, intent === 'all' && period === 'all' ? found?.list : [])
+  const patterns = buildPatterns(rows, j.runs, basis, j.today, period === 'all' ? found?.list : [])
   const selected = intent === 'all' ? patterns.slice(0, 3) : patterns.filter((p) => p.id === intent)
   const scope = `${ranges[period]} · All accounts · ${scoped ? match.cues.join(' + ') + ' · ' : ''}${basisText(basis)}`
   if (!selected.length)
