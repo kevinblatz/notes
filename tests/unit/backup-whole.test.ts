@@ -1,7 +1,7 @@
 /** What a backup holds and what an import puts right: damaged pictures, what a newer version wrote, Q's memory, video links, what is in Trash. Everything here is made up. */
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defaultJournalConfig } from '@shared/trades/defaults'
 import { sanitizeEntryData, sanitizeJournalConfig } from '@shared/trades/sanitize'
 import type { EntryData, JournalConfig } from '@shared/trades/types'
@@ -148,6 +148,31 @@ it('Q’s memory and the window’s other stores are in the backup and come out 
   const other = open()
   expect((await bring(other, file, 'merge')).page).toEqual({ 'tn.q.coach.1': '{"facts":["wait for the retest"]}', 'tn.day.draft.2026-12-14': 'not placed yet' })
   expect(await bring(other, without, 'merge')).not.toHaveProperty('page')
+})
+
+it('two Replaces in one second leave two safety copies, each with what was there before it', async () => {
+  const lib = open()
+  note(lib, 'note-00000001', text('mine'))
+  const other = open()
+  note(other, 'note-00000002', text('another PC'))
+  const theirs = await backup(other)
+  const holds = async (file: string): Promise<string[]> => {
+    const into = open()
+    await bring(into, file, 'replace')
+    return into.db.listAll().map((row) => row.id)
+  }
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW)
+  let first: ImportResult, second: ImportResult
+  try {
+    first = await bring(lib, theirs, 'replace')
+    // Undone at once: the copy it reads from is the one a second copy of the same name would write over.
+    second = await bring(lib, first.safetyBackupPath!, 'replace')
+  } finally {
+    clock.mockRestore()
+  }
+  expect(second.safetyBackupPath).not.toBe(first.safetyBackupPath)
+  expect(await holds(first.safetyBackupPath!)).toEqual(['note-00000001'])
+  expect(await holds(second.safetyBackupPath!)).toEqual(['note-00000002'])
 })
 
 describe('replay videos linked to a trade', () => {

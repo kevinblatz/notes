@@ -671,6 +671,14 @@ function sameWriting(a: NoteRecord, b: NoteRecord): boolean {
   )
 }
 
+/** A name for a backup in the folder that no file has yet: of two made in one second, both stay. */
+function freePath(folder: string, name: string): string {
+  for (let n = 1; ; n++) {
+    const path = join(folder, `${name}${n > 1 ? `-${n}` : ''}.${BACKUP_EXTENSION}`)
+    if (!existsSync(path)) return path
+  }
+}
+
 export function timestampForFile(ms: number): string {
   const d = new Date(ms)
   const pad = (n: number): string => String(n).padStart(2, '0')
@@ -812,7 +820,7 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
       if (turn === MAX_SAFETY_TURNS) throw new Error('Your notes kept changing while the safety backup was made.')
       copied = db.collectionStamp()
       if (db.listAll().length === 0 && db.countEntries() === 0) continue
-      const safetyPath = result.safetyBackupPath ?? join(library.backupDir, `before-restore-${timestampForFile(Date.now())}.${BACKUP_EXTENSION}`)
+      const safetyPath = result.safetyBackupPath ?? freePath(library.backupDir, `before-restore-${timestampForFile(Date.now())}`)
       await exportBackup(library, safetyPath, options.appVersion, options.videos?.())
       result.safetyBackupPath = safetyPath
     }
