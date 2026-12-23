@@ -126,7 +126,8 @@ test('the charts at the fills come out of the recording, and only the ones he ti
   // A trade nobody recorded has nothing to take a chart from.
   await page.keyboard.press('Escape')
   await openTrade(page, other)
-  await expect(page.getByTestId('replay-coverage')).toHaveText('No recording overlaps this trade in the current replay folder.')
+  await expect(page.getByTestId('trade-q')).toBeVisible()
+  await expect(page.getByTestId('replay-coverage')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Get charts from replay' })).toHaveCount(0)
 })
 
