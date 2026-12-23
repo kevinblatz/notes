@@ -8,10 +8,11 @@
  * missing: no backup holds them, and an older version does not know of them.
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AttachmentRow } from './db'
+import { renameRetrying } from './rename'
 
 export const MAX_IMAGE_BYTES = 40 * 1024 * 1024
 export const MAX_PREVIEW_BYTES = 8 * 1024 * 1024
@@ -107,7 +108,7 @@ export class AttachmentStore {
     const target = join(this.dir, fileName)
     const temp = `${target}.${process.pid}.tmp`
     writeFileSync(temp, bytes, { flush: true })
-    renameSync(temp, target)
+    renameRetrying(temp, target)
   }
 
   /** Absolute path of a stored file. `fileName` always comes from a database row, never from user input. */
@@ -142,7 +143,7 @@ export class AttachmentStore {
     const target = join(this.smallDir, `${row.id}.webp`)
     const temp = `${target}.${process.pid}.tmp`
     writeFileSync(temp, bytes)
-    renameSync(temp, target)
+    renameRetrying(temp, target)
     return true
   }
 

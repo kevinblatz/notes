@@ -107,6 +107,7 @@ import { SCHEMA_VERSION } from './db'
 import type { Library } from './library'
 import { damageOf, schemaInHeader } from './notesCheck'
 import { plainError as plainWords } from './plainError'
+import { pause, renameRetrying } from './rename'
 
 const MiB = 1024 * 1024
 
@@ -249,9 +250,6 @@ const exists = (path: string): boolean => {
   }
 }
 
-/** Wait without a timer: everything here runs before the app is ready, in one go. */
-const pause = (ms: number): void => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
-
 /** Plain words for the usual reasons a copy cannot be written. */
 export function copyError(error: unknown): string {
   const code = (error as NodeJS.ErrnoException | undefined)?.code
@@ -265,20 +263,6 @@ export function copyError(error: unknown): string {
 
 /** The same reason inside brackets in a longer sentence: "(the disk is full)", without its own full stop. */
 export const inBrackets = (error: unknown): string => copyError(error).replace(/\.$/, '')
-
-/** Windows can hold a file that was just written (a virus scan, the search indexer) for a moment: try again then. */
-export function renameRetrying(from: string, to: string): void {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      renameSync(from, to)
-      return
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code
-      if (attempt >= 20 || (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY')) throw error
-      pause(50)
-    }
-  }
-}
 
 export const holdsBytes = (path: string): boolean => {
   try {

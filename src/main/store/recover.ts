@@ -18,7 +18,8 @@ import { timestampForFile } from './backup'
 import { CandleRows } from './candles'
 import { NotesDb } from './db'
 import { checkNotesFile, openToRead, schemaInHeader } from './notesCheck'
-import { backupDirOf, checkCopy, copyHashed, DAMAGED_PREFIX, holdsBytes, listCopies, notesFile, notesFileIn, remove, renameRetrying, withFoldedNotes, type StoredCopy } from './upgradeCopy'
+import { backupDirOf, checkCopy, copyHashed, DAMAGED_PREFIX, holdsBytes, listCopies, notesFile, notesFileIn, remove, withFoldedNotes, type StoredCopy } from './upgradeCopy'
+import { renameRetrying } from './rename'
 
 export interface Recovery {
   damage: NotesDamage

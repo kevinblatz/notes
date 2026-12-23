@@ -20,7 +20,7 @@
  *
  * A version 1 file (made before the journal existed) still imports: it simply holds no journal.
  */
-import { createReadStream, createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync, type ReadStream } from 'node:fs'
+import { createReadStream, createWriteStream, existsSync, mkdirSync, rmSync, statSync, type ReadStream } from 'node:fs'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { pipeline } from 'node:stream/promises'
@@ -39,6 +39,7 @@ import { MAX_IMAGE_BYTES, sha256Hex, sniffImage } from './attachments'
 import type { PackedDay } from './candles'
 import { newRowId, SCHEMA_VERSION, type AttachmentRow, type NoteRecord } from './db'
 import type { Library } from './library'
+import { renameRetrying } from './rename'
 
 export const BACKUP_FORMAT = 'trading-notes-backup'
 export const BACKUP_FORMAT_VERSION = 2
@@ -271,7 +272,7 @@ async function writeBackup(library: Library, destPath: string, appVersion: strin
     })
     zip.end()
     await Promise.race([pipeline(zip.outputStream, createWriteStream(partial, { flush: true })), broken])
-    renameSync(partial, destPath)
+    renameRetrying(partial, destPath)
   } catch (error) {
     ;(reading as ReadStream | null)?.destroy()
     rmSync(partial, { force: true })
