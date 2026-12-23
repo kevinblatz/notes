@@ -18,7 +18,15 @@ const VERDICT = /\b(?:so far|best|worst|too close to call|better than|(?:works?|
 const RANKS = /\b(?:highest|lowest|strongest|weakest|biggest|largest)\b/i
 
 /** Words of his that Q looks for in what he writes: none of them is ever shown. */
-const READS = ['src/shared/reading/pass.ts', 'src/shared/reading/signs.ts', 'src/shared/reading/whose.ts', 'src/shared/trades/dayreader/ways.ts', 'src/shared/trades/reader/lexicon.ts', 'src/shared/wordFixes.ts']
+const READS = [
+  ...['pass.ts', 'signs.ts', 'whose.ts', 'fib.ts'].map((file) => 'src/shared/reading/' + file),
+  'src/shared/trades/dayreader/ways.ts',
+  'src/shared/trades/reader/lexicon.ts',
+  'src/shared/wordFixes.ts',
+  ...['read.ts', 'want.ts', 'when.ts', 'words.ts'].map((file) => Q + 'ask/' + file)
+]
+/** What he asked for, as the code names it (q/ask/types.ts): the word by itself, and never a sentence. */
+const NAMED = /^(?:best|worst|biggest)$/
 /** Lessons on the market and on how to study it: the same for everyone. */
 const LESSONS = ['fieldwork.ts', 'linksAuction.ts', 'linksFlow.ts', 'simply.ts'].map((file) => Q + 'learn/' + file)
 /** Everything else that holds such a word: how the string starts, and why it is no verdict. */
@@ -47,8 +55,6 @@ const FACTS: Record<string, Array<readonly [start: string, why: string]>> = {
   ],
   [Q + 'scenarios/Scenarios.tsx']: [['Skip weakest', 'a rule of What if: picked on older days, tried on the days after them']]
 }
-/** Still to be swapped for level.ts: the old best hour and best setup. */
-const OLD = Q + 'insights/model.ts'
 
 /** The strings of a file that can reach the screen, or a model: literals, JSX text and the fixed parts of templates. */
 function stringsOf(file: string, text: string): string[] {
@@ -99,12 +105,12 @@ describe('words that say one part of his trading is better than another', () => 
   it('come from q/findings/level.ts alone, or are listed here as a fact', () => {
     const found = verdicts()
     expect(found.get(LEVEL)).toEqual(expect.arrayContaining(['Too close to call.', 'Best was', 'Worst was']))
-    const listed = (file: string, string: string): boolean => READS.includes(file) || LESSONS.includes(file) || file === OLD || (FACTS[file] ?? []).some(([start]) => string.startsWith(start))
+    const listed = (file: string, string: string): boolean => (file.startsWith(Q + 'ask/') && NAMED.test(string)) || READS.includes(file) || LESSONS.includes(file) || (FACTS[file] ?? []).some(([start]) => string.startsWith(start))
     const unlisted = [...found].flatMap(([file, strings]) => (file === LEVEL ? [] : strings.filter((string) => !listed(file, string)).map((string) => `${file}: ${string.slice(0, 120)}`)))
     expect(unlisted, 'Say it with q/findings/level.ts (verdict, leader, soFar, bestWas, worstWas). If it is a fact and no verdict, list it in this test with the reason.').toEqual([])
     // And the list holds nothing that is gone.
     const gone = [
-      ...[...READS, ...LESSONS, OLD].filter((file) => !found.has(file)),
+      ...[...READS, ...LESSONS].filter((file) => !found.has(file)),
       ...Object.entries(FACTS).flatMap(([file, facts]) => facts.filter(([start]) => !found.get(file)?.some((string) => string.startsWith(start))).map(([start]) => `${file}: ${start}`))
     ]
     expect(gone, 'Take these off the list: the app no longer says them.').toEqual([])

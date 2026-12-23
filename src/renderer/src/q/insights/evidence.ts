@@ -7,12 +7,14 @@ import { ensureJournalLoaded } from '../../trades/actions'
 import { allEntries, useAllEntries, useConfig, useShowingBook, useToday } from '../../trades/select'
 import { getTrades, useTrades } from '../../trades/store'
 import { calendarsNamed, withoutCalendar } from '../namedCalendar'
-import { clockChanged, indexJournal, reportEvidence, type Journal } from './model'
+import { readDays } from '../ask/when'
+import { clockChanged, indexJournal, reportEvidence, type Journal, type Stretch } from './model'
 import { tradingDayAt } from '@shared/trades/time'
 
 /** One calendar by itself (Eval | Funded): what Q reads of it, and its name before the answer ('' when no other has a trade). */
 export interface NamedJournal {
   name: string
+  book: Book
   journal: Journal
   entries: Entry[]
 }
@@ -21,7 +23,7 @@ const indexed = (entries: readonly Entry[], config: JournalConfig): Journal => i
 /** `book` by itself, read as it reads when it is the one showing: the parts in it, and nothing said of the other. */
 function alone(all: readonly Entry[], config: JournalConfig, book: Book, name: string = BOOK_NAME[book]): NamedJournal {
   const entries = entriesIn(all, book)
-  return { name, entries, journal: indexed(entries, { ...config, ui: withBook(config.ui, book) }) }
+  return { name, book, entries, journal: indexed(entries, { ...config, ui: withBook(config.ui, book) }) }
 }
 
 /**
@@ -61,23 +63,28 @@ export function useJournal(book?: Book) {
   }, [read])
   return { journal: read.journal, loaded, error }
 }
+/** The days he names, however he names them: what a period of the report does not know is never all time. */
+function daysIn(query: string): Stretch | undefined {
+  const [first, ...more] = readDays(query.toLowerCase(), appNow())
+  return first && !more.length ? { from: first.from, to: first.to, label: first.label.charAt(0).toUpperCase() + first.label.slice(1) } : undefined
+}
 /**
- * The journal's answer to a question. One that names a calendar is answered from that one, under its
+ * What the journal has on a question, for its matches and for a model. One that names a calendar is answered from that one, under its
  * name; one that names both, by a line for each; one that names neither, from both together: every
  * trade once, and the dollars of one calendar by its name (model.ts `moneyOf`). The shared minimum of
  * results (q/sample.ts) holds for the trades it is answered from.
  */
 function evidence(journal: Journal, calendars: NamedJournal[], loaded: boolean, error: string | null, query: string) {
-  const data = reportEvidence(calendars.length === 1 ? calendars[0]!.journal : journal, calendars.length ? withoutCalendar(query) : query)
+  const days = query ? daysIn(query) : undefined
+  const data = reportEvidence(calendars.length === 1 ? calendars[0]!.journal : journal, calendars.length ? withoutCalendar(query) : query, days)
   if (calendars.length) {
-    const each = calendars.map((item) => ({ name: item.name, data: calendars.length === 1 ? data : reportEvidence(item.journal, withoutCalendar(query)) }))
-    data.answer = each.map((item) => `${item.name} · ${item.data.answer}`).join('\n')
+    const each = calendars.map((item) => ({ name: item.name, data: calendars.length === 1 ? data : reportEvidence(item.journal, withoutCalendar(query), days) }))
     data.summary = each.map((item) => `${item.name} · ${item.data.summary}`).join('\n')
     data.context = each.map((item) => `Only his ${item.name} calendar. ${item.data.context}`.slice(0, Math.floor(3800 / each.length))).join('\n\n')
   }
   if (!loaded) {
     const status = error ? 'I could not open your journal. Retry from Trades.' : 'Your journal is loading.'
-    data.answer = data.summary = data.context = status
+    data.summary = data.context = status
   }
   return { ...data, loaded, error, journal: calendars.length === 1 ? calendars[0]!.journal : journal, calendars }
 }

@@ -16,7 +16,6 @@ import type { Book, Entry, JournalConfig, ListItem, Outcome, Period } from '@sha
 import { moneyText, rText } from '@shared/trades/similar'
 import { shortTally } from '../../trades/format'
 import { MIN_SAMPLE, rate as rateText } from '../sample'
-import { heldOutFrom } from '../scenarios/holdout'
 
 export type Basis = 'net' | 'gross' | 'r'
 export type Range = Extract<Period['type'], 'all' | 'week' | 'month' | 'today' | 'last-month'> | 'last-week'
@@ -422,81 +421,14 @@ export function analyze(j: Journal, range: Range = 'all', preferred?: Basis) {
   const rows = selectPeriod(j, range)
   const basis = j.unit === 'r' ? 'r' : (preferred ?? chooseBasis(j, rows))
   const hours = breakdown(rows, basis, 'hours')
-  const ranked = hours.filter((h) => h.measured >= minimum && h.mean !== null).sort((a, b) => b.mean! - a.mean!)
-  const diverse = ranked.length >= 2 && ranked[0]!.mean !== ranked.at(-1)!.mean
-  const best = diverse ? ranked[0]! : null
-  const worst = diverse ? ranked.at(-1)! : null
   const mistakes = breakdown(rows, basis, 'mistakes')
   const setups = breakdown(rows, basis, 'setups')
   const rules = breakdown(rows, basis, 'rules')
   const figures = totals(rows, basis)
   const scenario = replay(addable(rows, figures.of), j.runs, basis)
-  return { range, rows, basis, figures, hours, best, worst, mistakes, setups, rules, scenario }
+  return { range, rows, basis, figures, hours, mistakes, setups, rules, scenario }
 }
 export type Analysis = ReturnType<typeof analyze>
-
-const hourOf = (t: Observation) => (t.minute === null ? null : clockText(Math.floor(t.minute / 60) * 60))
-export interface HeldHour {
-  label: string
-  basis: Basis
-  /** Whose dollars these are, when both calendars have trades (`moneyOf`). */
-  of: Book | undefined
-  /** The first held-out day. */
-  split: string
-  learned: { mean: number; measured: number }
-  held: { mean: number; measured: number }
-  rest: { mean: number; measured: number }
-}
-/**
- * The hour with the highest average on his older days, kept only if it held up on the held-out
- * days (the latest 30% of closed days, scenarios/holdout.ts): there it needs MIN_SAMPLE results
- * of its own, a positive average, and a higher average than his other hours, which need
- * MIN_SAMPLE results too. Otherwise null, and nothing is claimed.
- */
-export function heldOutHour(j: Journal): HeldHour | null {
-  const past = j.rows.filter((t) => t.day < j.today)
-  const days = [...new Set([...[...j.runs].filter((d) => d < j.today), ...past.map((t) => t.day)])].sort()
-  const split = heldOutFrom(days)
-  if (!split) return null
-  const learning = past.filter((t) => t.day < split),
-    later = past.filter((t) => t.day >= split)
-  const basis: Basis = j.unit === 'r' ? 'r' : chooseBasis(j, learning)
-  const of = moneyOf(past, basis)
-  const ranked = breakdown(learning, basis, 'hours', of)
-    .filter((h) => h.measured >= MIN_SAMPLE && h.mean !== null)
-    .sort((a, b) => b.mean! - a.mean!)
-  const top = ranked[0]
-  if (ranked.length < 2 || !top || top.mean! <= 0 || top.mean === ranked[1]!.mean) return null
-  const held = totals(
-    later.filter((t) => hourOf(t) === top.label),
-    basis,
-    of
-  )
-  const rest = totals(
-    later.filter((t) => hourOf(t) !== null && hourOf(t) !== top.label),
-    basis,
-    of
-  )
-  if (held.measured < MIN_SAMPLE || rest.measured < MIN_SAMPLE || held.mean === null || rest.mean === null) return null
-  if (held.mean <= 0 || held.mean <= rest.mean) return null
-  return {
-    label: top.label,
-    basis,
-    of,
-    split,
-    learned: { mean: top.mean!, measured: top.measured },
-    held: { mean: held.mean, measured: held.measured },
-    rest: { mean: rest.mean, measured: rest.measured }
-  }
-}
-/** The reminder's words, with every number's n. */
-export function heldHourText(h: HeldHour, zone: string) {
-  const v = (n: number) => valueText(n, h.basis) + ' ' + basisText(h.basis, h.of)
-  return (
-    `${h.label} (${zone}) starts now. Before ${h.split} it had your best average, ${v(h.learned.mean)} across ${h.learned.measured} trades. ` +
-    `From ${h.split} on it held: ${v(h.held.mean)} across ${h.held.measured}, against ${v(h.rest.mean)} across ${h.rest.measured} in your other hours. No forecast.`
-  )
-}
 
 function timedMatches(j: Journal, rows: Observation[], question: string) {
   const window = timeFilters(question, j)
@@ -610,20 +542,6 @@ export function mostOften(buckets: readonly Bucket[]): Bucket | undefined {
 function bucketLine(b: Bucket, basis: Basis) {
   return b.label + ' (' + tally(b, basis) + ')'
 }
-export function hoursText(report: Analysis, zone: string) {
-  const { best, worst, basis } = report
-  if (!best && report.hours.filter((h) => h.measured >= minimum && h.mean !== null).length >= 2)
-    return 'Every hour I could compare had the same average.'
-  const label = (h: Bucket) => h.label + ' · ' + valueText(h.mean, basis) + ' average across ' + h.measured + ' trades'
-  if (!best || !worst)
-    return `I can compare two hours once each has ${minimum} results. So far, ${report.hours.reduce((n, h) => n + h.measured, 0)} trades have both an entry time and a result ${basisText(basis)} (${zone}).`
-  return `Your best average ${basisText(basis, best.of)} was at ${label(best)}. Lowest at ${label(worst)}. Times in ${zone}. Check for changes in trade size or account count.`
-}
-const rankedAverage = (buckets: Bucket[], lowest: boolean) =>
-  buckets
-    .filter((g) => g.measured >= minimum && g.mean !== null)
-    .sort((a, b) => (lowest ? a.mean! - b.mean! : b.mean! - a.mean!))[0]
-
 export const replayQuestion = /\b(what if|if i stopped|stopped after|simulate|replay|drawdown limit|stop after)\b/i
 export const replayHelp =
   'Which daily rule should I replay? I can test a trade limit, consecutive losses, a pause in minutes after a loss, or a drawdown in dollars or R. I use complete past days only.'
@@ -681,13 +599,26 @@ function lastLosses(today: Observation[], excluded: boolean) {
   return n
 }
 
-export function reportEvidence(j: Journal, question: string) {
-  const range = rangeOf(question)
-  const timed = question.trim() ? timedMatches(j, selectPeriod(j, range), question) : undefined
+/** The days a question names (ask/when.ts), when they are more than a period of the list above. */
+export interface Stretch {
+  from: string
+  to: string
+  label: string
+}
+/**
+ * What the reminders and a model read of his journal: counts and amounts, none of them called best or worst (what
+ * may be is told by findings/level.ts alone). `days`: those the question names, so that a day it does not know
+ * by name is never answered with all of them.
+ */
+export function reportEvidence(j: Journal, question: string, days?: Stretch) {
+  const range = days ? 'all' : rangeOf(question)
+  const period = days ? days.label : ranges[range]
+  const within = days ? { ...j, rows: j.rows.filter((row) => row.day >= days.from && row.day <= days.to) } : j
+  const timed = question.trim() ? timedMatches(j, selectPeriod(within, range), question) : undefined
   if (timed) {
     // Every exposed field is scoped. Empty or unsupported filters must never
     // carry an unrelated global figure or a summary into Q's history.
-    const answer = ranges[range] + ' · ' + timed.title
+    const answer = period + ' · ' + timed.title
     const matches = timed.items.slice(0, 8).map((t) => ({
       id: t.id,
       title: t.title,
@@ -704,19 +635,14 @@ export function reportEvidence(j: Journal, question: string) {
       summary: answer,
       weekly: '',
       monthly: '',
-      clock: CT,
       todayCount: timed.items.filter((t) => t.day === j.today).length,
       lossStreak: 0,
       reminder: null,
-      bestHour: null,
-      bestHourNote: null,
       matches,
-      context: answer,
-      answer
+      context: answer
     }
   }
-  const report = analyze(j, range)
-  const held = heldOutHour(j)
+  const report = analyze(within, range)
   const { basis, rows, mistakes, rules, setups } = report
   const match = findMatches(j, rows, question)
   const periodSummary = (period: Range) => {
@@ -759,16 +685,8 @@ export function reportEvidence(j: Journal, question: string) {
       : repeated
         ? `You tagged ${repeated} on your last two trades today. ${onPage}`
         : null
-  const bottom = /\bworst\b/i.test(question)
-  const rankSetups = /\b(best|worst|top|profitable) (?:performing )?(?:setups?|models?)\b/i.test(question)
-  const scopedRank = rankSetups && match.cues.length > 0
-  const setupBasis = scopedRank ? chooseBasis(j, match.items) : basis
-  const top = rankedAverage(scopedRank ? breakdown(match.items, setupBasis, 'setups') : setups, bottom)
-  const bestSetup = top
-    ? `Your ${bottom ? 'lowest' : 'highest'} average was ${valueText(top.mean, setupBasis)} for ${bucketLine(top, setupBasis)}. I compared tags with ${minimum}+ results. Trades can have several tags.`
-    : `I need ${minimum} results with the same tag to start comparing setups.`
-  const hours = hoursText(match.items.length ? analyze({ ...j, rows: match.items }, range) : report, j.zone)
-  const current = periodSummary(range)
+  const unit = chooseBasis(j, rows)
+  const current = `${period} · ${tally(totals(rows, unit), unit)}`
   const selected = match.cues.length ? match.figures : report.figures
   const rate = selected.known
     ? `You won ${selected.wins} of ${selected.known} trades with results. That includes flat trades. Win rate: ${rateText(selected.wins, selected.known)}.${selected.known < minimum ? ' Too early to call it a pattern.' : ''}`
@@ -802,26 +720,6 @@ export function reportEvidence(j: Journal, question: string) {
         ? periodSummary('month') + '\n' + periodSummary('last-month')
         : ''
 
-  let local = current + '. ' + recurring
-  if (comparison) local = ranges[range] + ' · ' + basisText(basis, report.figures.of) + '\n' + comparison
-  else if (periodCompare && !match.cues.length) local = periodCompare
-  else if (replayQuestion.test(question)) local = replayHelp
-  else if (
-    /\b(best hour|worst hour|time|times|hours?|profitable hour|when do i|when am i)\b/i.test(question) &&
-    (!match.cues.length || match.items.length)
-  )
-    local = (match.items.length ? match.title : current) + '. ' + hours
-  else if (/\b(win rate|winrate|win percentage|winning percentage|how often)\b/i.test(question))
-    local = (match.cues.length ? ranges[range] + ' · ' + match.title : current + '.') + ' ' + rate
-  else if (scopedRank && match.items.length) local = ranges[range] + ' · ' + match.title + ' ' + bestSetup
-  else if (match.cues.length) local = ranges[range] + ' · ' + match.title
-  else if (/\b(similar|taken this|like this|like mine|same setup|looks? good|confluences?)\b/i.test(question)) local = match.title
-  else if (/\b(setup|setups|model|models)\b/i.test(question)) local = current + '. ' + bestSetup
-  else if (/\b(plan|rule|rules|discipline)\b/i.test(question)) local = current + '. ' + ruleText
-  else if (/\b(review|recap|report|summarize)\b/i.test(question)) local = current + '. ' + recurring + ' ' + hours
-  if (!j.rows.length)
-    local =
-      'I don’t see any trades with results yet. Import your Tradesyncer file, then add a setup tag so I can find similar trades.'
   const matches = match.items.slice(0, 8).map((item) => ({
     id: item.id,
     title: item.title,
@@ -830,7 +728,6 @@ export function reportEvidence(j: Journal, question: string) {
     result: rowResult(item, j.unit)
   }))
   const teaching = teachingMoment(j, question)
-  if (teaching) local = teaching
   const context = [
     ...(comparison ? [comparison] : []),
     ...(periodCompare ? [periodCompare] : []),
@@ -844,11 +741,10 @@ export function reportEvidence(j: Journal, question: string) {
     monthly,
     periodSummary('today'),
     current,
-    `For ${ranges[range]} (${basisText(basis, report.figures.of)}):`,
-    (match.cues.length && match.items.length ? 'Matching trades only. ' : '') + hours,
+    `For ${period} (${basisText(basis, report.figures.of)}):`,
+    ...(report.hours.length ? ['Entries by hour, counts only: ' + report.hours.map(explain).join(', ')] : []),
     recurring,
     ruleText,
-    scopedRank ? 'Matching tags only · ' + match.cues.join(' + ') + ' · ' + bestSetup : bestSetup,
     'Top tags by count, overlapping: ' + setups.slice(0, 4).map(explain).join(', '),
     'Mistakes by count, overlapping: ' + mistakes.slice(0, 4).map(explain).join(', '),
     ...(comparison ? [] : ['Question match: ' + match.title + ' ' + rate]),
@@ -874,15 +770,10 @@ export function reportEvidence(j: Journal, question: string) {
     summary,
     weekly,
     monthly,
-    clock: j.zone,
     todayCount: today.length,
     lossStreak,
     reminder,
-    // Only an hour that led on older days and held up on the held-out days (heldOutHour).
-    bestHour: held?.label ?? null,
-    bestHourNote: held ? heldHourText(held, j.zone) : null,
     matches,
-    context,
-    answer: local
+    context
   }
 }

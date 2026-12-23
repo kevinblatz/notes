@@ -49,7 +49,10 @@ const LASTING = /\b(?:how|too|so|as|very) (?:long|short)\b|\b(?:long|short) enou
 const list = Object.keys(topics) as Topic[]
 const broad =
   /\b(unusual|uncommon|surprising|what stands out|overlooked|deep(er)? (dive|stats|statistics)|hidden (stats|patterns|trends)|patterns?|blind spots?|what am i missing|leaks?)\b/i
-export function patternIntent(text: string): Topic | 'all' | null {
+/** "What is holding me back" asks for a cause, not how long he holds. */
+const HELD_BACK = /\b(?:hold(?:s|ing)?|held) (?:me|us|my \w+) back\b/gi
+export function patternIntent(said: string): Topic | 'all' | null {
+  const text = said.replace(HELD_BACK, '')
   if (/\breview my .* on \d{4}-\d{2}-\d{2}|\bwhat if\b|\bstop(?:ped)? after\b|\bteach me\b|\bchart pattern\b/i.test(text))
     return null
   return list.find((key) => topics[key].ask.test(text)) ?? (broad.test(text) ? 'all' : null)

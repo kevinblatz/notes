@@ -236,6 +236,9 @@ describe('Q patterns on individual journal fills', () => {
     expect(patternBrief(j, 'Teach me chart patterns')).toBe('')
     expect(patternBrief(j, 'What if I stopped after a loss?')).toBe('')
     expect(patternBrief(j, 'This trade needs a chart')).toBe('')
+    // What holds him back is no time in a trade; how long he holds is.
+    expect(patternBrief(j, 'what holds me back the most')).toBe('')
+    expect(patternBrief(j, 'how long do I hold')).not.toBe('')
     expect(patternBrief(j, 'My best day last month')).toContain('Last month')
   })
   it('one thing once: longs against shorts that beat luck stand first, and not again as plain averages', () => {
