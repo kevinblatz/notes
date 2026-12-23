@@ -43,6 +43,7 @@ import type {
 } from '@shared/types'
 import { placesToWrite } from './boardRows'
 import { CandleRows } from './candles'
+import { lineTimes, readLineTimes, TIMES_ROW, withLineTimes } from './lineTimes'
 
 /** The board as it is stored, its rows in order. */
 interface StoredBoard {
@@ -513,6 +514,7 @@ export class NotesDb {
         `INSERT INTO notes (id, kind, title, content_json, plain_text, captions_text, tags_json, created_at, updated_at, revision, extra_json)
          VALUES (?, 'note', ?, ?, ?, ?, ?, ?, ?, 1, ?)`
       ).run(input.id, title, JSON.stringify(content), extractPlainText(content), extractCaptions(content), JSON.stringify(tags), now, now, JSON.stringify(stored))
+      this.keepTimes(input.id, content, 1)
       this.linkAttachments(input.id, content)
       const live = this.liveIds()
       const board = this.readBoard()
@@ -552,10 +554,58 @@ export class NotesDb {
         `UPDATE notes SET title = ?, content_json = ?, plain_text = ?, captions_text = ?, tags_json = ?, collapsed = ?,
            updated_at = ?, revision = revision + 1 WHERE id = ?`
       ).run(title, contentJson, extractPlainText(content), extractCaptions(content), tagsJson, collapsed ? 1 : 0, updatedAt, input.id)
+      this.keepTimes(input.id, content, current.revision + 1)
       // The q switch goes in extra.q; whatever else extra holds (a session log's date) stays.
       if (input.q !== undefined) this.stmt('UPDATE notes SET extra_json = ? WHERE id = ?').run(JSON.stringify(setQ(current, input.q.on, input.q.at)), input.id)
       if (input.content !== undefined) this.linkAttachments(input.id, content)
       return { ok: true, note: stripInternal(this.getNote(input.id)!) }
+    })
+  }
+
+  /** The times of a note's lines beside the note (lineTimes.ts), in step with what is stored of it. */
+  private keepTimes(id: string, content: RichDoc, revision: number): void {
+    const lines = lineTimes(content)
+    if (lines) this.setSetting(TIMES_ROW + id, { version: 1, revision, lines })
+    else this.deleteSetting(TIMES_ROW + id)
+  }
+
+  /**
+   * At start-up: put the time back on every line and picture that an older version saved without it
+   * (lineTimes.ts), before Q or the note shows one as if it never had a time. Only the notes that
+   * were saved since their row was written are looked at. A note with times and no row yet gets one;
+   * the row of a note gone for good goes. The note's time of last change stays: he changed nothing.
+   * Returns how many notes got times back.
+   */
+  restoreLineTimes(): number {
+    return this.transaction(() => {
+      const rows = this.stmt(
+        `SELECT s.key AS key, n.id AS id FROM settings AS s LEFT JOIN notes AS n ON n.id = substr(s.key, ${TIMES_ROW.length + 1})
+         WHERE substr(s.key, 1, ${TIMES_ROW.length}) = '${TIMES_ROW}'
+           AND (n.id IS NULL OR (CASE WHEN json_valid(s.value_json) THEN json_extract(s.value_json, '$.revision') END) IS NOT n.revision)`
+      ).all() as Array<{ key: string; id: string | null }>
+      const unlisted = this.stmt(
+        `SELECT id FROM notes WHERE instr(content_json, '"writtenAt"') > 0 AND NOT EXISTS (SELECT 1 FROM settings WHERE key = '${TIMES_ROW}' || notes.id)`
+      ).all() as Array<{ id: string }>
+      let restored = 0
+      for (const row of rows) {
+        const note = row.id === null ? null : this.getNote(row.id)
+        if (!note) {
+          this.deleteSetting(row.key)
+          continue
+        }
+        const put = withLineTimes(note.content, readLineTimes(this.getSetting(row.key)))
+        const content = put ? sanitizeDoc(put) : note.content
+        if (put) {
+          this.stmt('UPDATE notes SET content_json = ?, revision = revision + 1 WHERE id = ?').run(JSON.stringify(content), note.id)
+          restored++
+        }
+        this.keepTimes(note.id, content, note.revision + (put ? 1 : 0))
+      }
+      for (const { id } of unlisted) {
+        const note = this.getNote(id)
+        if (note) this.keepTimes(id, note.content, note.revision)
+      }
+      return restored
     })
   }
 
@@ -1380,6 +1430,7 @@ export class NotesDb {
       Math.max(1, Math.trunc(note.revision) || 1),
       JSON.stringify(note.extra ?? {})
     )
+    this.keepTimes(note.id, content, this.getNote(note.id)!.revision)
     this.linkAttachments(note.id, content)
   }
 

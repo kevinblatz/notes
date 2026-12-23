@@ -323,6 +323,13 @@ async function main(): Promise<void> {
   } catch {
     // Tried again at the next start: the ids are kept beside the trades until then.
   }
+  // The times of lines and pictures of a note that an older version (0.8.1) saved without them
+  // (store/db.ts restoreLineTimes).
+  try {
+    lib.db.restoreLineTimes()
+  } catch {
+    // Tried again at the next start: the times are kept beside the notes until then.
+  }
   // At the first start with the rule that a trade he typed is said only until a file confirms it:
   // how many he has, said once in the window (store/db.ts noticeTypedSaid). After the marks are
   // back, so a trade he told Q is not counted as typed.
