@@ -119,6 +119,11 @@ test('a local model that hangs holds nothing up: he types on, a trade is saved, 
     say('q:find', () => ({ ok: true, value: { provider: 'ollama', model: 'made-up:1b', hasKey: false, canTranscribe: false, cloud: false, storedKey: false } }))
     say('q:ask', () => new Promise((done) => owed.push((text) => done(text ? { ok: true, value: { text, annotations: [] } } : { ok: false, message: 'The response timed out.' }))))
   })
+  /** Once the model has been asked: it says this ('': it gives up). */
+  const answer = async (text: string): Promise<void> => {
+    await expect.poll(() => ctx.app.evaluate(() => (globalThis as unknown as Handles).__owed.length)).toBe(1)
+    await ctx.app.evaluate((_electron, words) => (globalThis as unknown as Handles).__owed.shift()!(words), text)
+  }
   await tell(page, 'talk me through waiting')
   await expect(page.locator('.qc-feedback')).toHaveText('Checking…')
   await expect(lines(page)).toHaveCount(1)
@@ -128,14 +133,14 @@ test('a local model that hangs holds nothing up: he types on, a trade is saved, 
   await tell(page, 'log short MES, swept the high')
   await expect(lines(page).filter({ hasText: 'short MES, swept the high' })).toHaveCount(1)
   await expect(page.locator('.qc-feedback')).toHaveText('Checking…')
-  await ctx.app.evaluate(() => (globalThis as unknown as Handles).__owed.shift()!('Wait for the close.'))
+  await answer('Wait for the close.')
   await expect(lines(page).nth(1)).toContainText('Wait for the close.')
   await expect(page.locator('.qc-feedback')).toHaveCount(0)
 
   // One that gives up: Q answers by itself, and says nothing about it.
   await tell(page, 'explain order blocks')
   await expect(page.locator('.qc-feedback')).toHaveText('Checking…')
-  await ctx.app.evaluate(() => (globalThis as unknown as Handles).__owed.shift()!(''))
+  await answer('')
   await expect(lines(page).last()).toContainText('Built-in')
   await expect(page.locator('.qc-feedback')).toHaveCount(0)
 })
