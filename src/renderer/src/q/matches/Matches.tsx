@@ -547,9 +547,8 @@ export default function Matches({
           Results appear only after ranking, and every figure counts all the close matches, not only the 50 listed. Wins always
           show with their count. A win rate, which includes flat results, shows
           only from {MIN_SAMPLE} known outcomes, with its range. Median MAE measures the adverse move in R during fully held
-          candles with explicit risk, so it may miss an extreme. Time comparisons require two half-hour groups with {MIN_SAMPLE}{' '}
-          measured trades each. Added signals compare mean R in groups of at least {MIN_SAMPLE} trades each, using only
-          observations where that condition can be checked. These are selected examples.
+          candles with explicit risk, so it may miss an extreme. An added signal is named only with {MIN_SAMPLE} trades on each
+          side and when luck alone would hardly make the difference. It uses only trades where that condition can be checked.
         </p>
         <button
           className="qm-link"
