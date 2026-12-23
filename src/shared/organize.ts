@@ -24,11 +24,14 @@
  *     session log lines ("09:31:05 — text"), lines broken with Shift+Enter, and a label line
  *     ("Lessons:") with the lines under it. Each of them ends a run of paragraphs, so everything
  *     keeps its place around them, and so does a paragraph that starts a new day ("Tuesday ...").
+ *     The words under a picture (pictureWords.ts) are a run of their own: no sentence goes out of
+ *     them and none comes in.
  *
  * Nothing is ever lost or duplicated, and organizing an organized note changes nothing: a
  * regrouping is only made when a second look at the result would leave it as it is.
  */
 import { applyTextEdits, correctText, type TextEdit } from './autocorrect'
+import { setsOf } from './pictureWords'
 import { LOG_LINE } from './sessionLog'
 import { capitalise, isAllCaps, isCapitalised, letterCount, TIME_RE, tokenize, type Speller, type Token } from './spelling'
 import { lookupTerm, spelledOutTerms, TERMS } from './tradingTerms'
@@ -988,7 +991,8 @@ const DAY_START =
 /**
  * Regroup each run of plain paragraphs on its own. Anything else ends a run and stays where it
  * is: headings, lists, quotes, code, pictures, session log lines, label lines and their lines,
- * and lines broken with Shift+Enter. A paragraph that starts a new day starts a new run.
+ * and lines broken with Shift+Enter. A paragraph that starts a new day starts a new run, and so
+ * does the first block after a picture's words.
  */
 function regroupDocument(nodes: RichNode[], speller: Speller, counter: Counter): { content: RichNode[]; regrouped: number } {
   const content: RichNode[] = []
@@ -1006,7 +1010,9 @@ function regroupDocument(nodes: RichNode[], speller: Speller, counter: Counter):
     content.push(...trailing)
     run = []
   }
-  for (const node of nodes) {
+  const edges = new Set(setsOf({ type: 'doc', content: nodes }).map((set) => set.end))
+  for (const [index, node] of nodes.entries()) {
+    if (edges.has(index)) flush()
     if (node.type !== 'paragraph') {
       flush()
       underLabel = false

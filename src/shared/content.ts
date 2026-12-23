@@ -390,6 +390,9 @@ function sanitizeChildren(raw: unknown, depth: number, budget: { nodes: number }
 
 const TEXT_BLOCKS = new Set(['paragraph', 'heading', 'codeBlock'])
 
+/** Nothing to read in it: spaces of every kind, and the characters that take no room at all. */
+export const isBlank = (text: string): boolean => /^[\s\u200B-\u200D\u2060\uFEFF]*$/.test(text)
+
 /**
  * The number a numbered list starts with, as he typed it ("830. "), or '' when it starts at 1. An
  * earlier version made such a list out of "830. swept the low": the number was his, a time.

@@ -6,15 +6,12 @@
  *
  * Pure functions of a note's content, shared with the unit tests.
  */
-import { IMAGE_NODE } from './content'
+import { IMAGE_NODE, isBlank } from './content'
 import type { RichDoc, RichNode } from './types'
-
-/** Spaces of every kind, and the characters that take no room at all. */
-const BLANK = /^[\s​‌‍⁠﻿]*$/
 
 function isBlankInline(node: RichNode): boolean {
   if (node.type === 'hardBreak') return true
-  if (node.type === 'text') return BLANK.test(node.text ?? '')
+  if (node.type === 'text') return isBlank(node.text ?? '')
   return false
 }
 
@@ -28,7 +25,7 @@ const CONTAINERS = new Set(['bulletList', 'orderedList', 'taskList', 'listItem',
  */
 export function isGapBlock(node: RichNode): boolean {
   if (node.type === 'paragraph' || node.type === 'heading') return (node.content ?? []).every(isBlankInline)
-  if (node.type === 'codeBlock') return BLANK.test((node.content ?? []).map((child) => child.text ?? '').join(''))
+  if (node.type === 'codeBlock') return isBlank((node.content ?? []).map((child) => child.text ?? '').join(''))
   if (CONTAINERS.has(node.type)) return (node.content ?? []).every(isGapBlock)
   return false
 }

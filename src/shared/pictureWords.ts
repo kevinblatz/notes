@@ -1,0 +1,103 @@
+/**
+ * Which words of a note stand with which picture: the one place that says so. The open note, the
+ * card, the large view, Find, Organize, "Log as a trade", a day's page, a trade's page and Q all
+ * ask here. It is read from the order of the note alone, so nothing is stored for it, every note
+ * has it already, and an older version of the app loses nothing.
+ *
+ *  1. A picture's words are the blocks straight under it (lines, lists, checklists, quotes, code),
+ *     down to the first empty line, heading, line across or next picture. When they were written
+ *     plays no part.
+ *  2. One empty line straight under a picture is the place kept for its words: it ends nothing.
+ *  3. Pictures with nothing between them are one set and share the words under the last.
+ *  4. Everything else stands with no picture: the words above one, a quote or a list with a picture
+ *     inside, and the lines the app itself puts in a session log. A log's snapshot never joins the
+ *     picture above it.
+ */
+import { IMAGE_NODE, isBlank } from './content'
+import type { NoteEntry } from './noteEntries'
+import type { RichDoc, RichNode } from './types'
+
+/**
+ * What a top-level block is to the rule: a picture, a snapshot the app took for the log, words that
+ * can stand under a picture, an empty line, or something that stands alone and ends the words above it.
+ */
+export type BlockKind = 'picture' | 'snapshot' | 'words' | 'empty' | 'alone'
+
+/** Pictures and the words that stand with them, as numbers of the note's top-level blocks. */
+export interface PictureSet {
+  /** One, or several with nothing between them. */
+  pictures: number[]
+  /** The words under the last of them; none when he wrote none yet. */
+  words: number[]
+  /** The first block after the set, the empty line kept for its words counted in. */
+  end: number
+}
+
+/** Pictures with their words, or one entry that stands with none: how a list of what he wrote is made. */
+export interface NoteItem {
+  pictures: NoteEntry[]
+  words: NoteEntry[]
+}
+
+/** A line the app itself put in a log, exactly as sessionLog.ts `quickNoteLine` writes it. */
+const isQuickNoteLine = (text: string): boolean => /^\d{2}:\d{2}:\d{2} — /.test(text)
+/** The caption of a picture the app itself put there, exactly as sessionLog.ts `snapshotCaption` writes it. */
+const isSnapshotCaption = (caption: unknown): boolean => typeof caption === 'string' && /^\d{2}:\d{2}:\d{2}(?: · |$)/.test(caption)
+
+/** `text`: a paragraph's words. `holdsPicture`: a picture is somewhere inside the block. `caption`: a picture's own. */
+export function kindOf(type: string, text: string, holdsPicture: boolean, caption: unknown): BlockKind {
+  if (type === IMAGE_NODE) return isSnapshotCaption(caption) ? 'snapshot' : 'picture'
+  if (holdsPicture || type === 'heading' || type === 'horizontalRule') return 'alone'
+  if (type !== 'paragraph') return 'words'
+  return isBlank(text) ? 'empty' : isQuickNoteLine(text) ? 'alone' : 'words'
+}
+
+export function pictureSets(kinds: readonly BlockKind[]): PictureSet[] {
+  const sets: PictureSet[] = []
+  for (let at = 0; at < kinds.length; at++) {
+    if (kinds[at] !== 'picture' && kinds[at] !== 'snapshot') continue
+    const pictures = [at]
+    while (kinds[at + 1] === 'picture') pictures.push(++at)
+    let end = at + 1
+    if (kinds[end] === 'empty') end++
+    const words: number[] = []
+    while (kinds[end] === 'words') words.push(end++)
+    sets.push({ pictures, words, end })
+  }
+  return sets
+}
+
+const textOf = (node: RichNode): string => (node.type === 'text' ? (node.text ?? '') : (node.content ?? []).map(textOf).join(''))
+const holdsPicture = (node: RichNode): boolean => (node.content ?? []).some((child) => child.type === IMAGE_NODE || holdsPicture(child))
+
+export const kindsOf = (doc: RichDoc): BlockKind[] => (doc.content ?? []).map((node) => kindOf(node.type, node.type === 'paragraph' ? textOf(node) : '', holdsPicture(node), node.attrs?.caption))
+
+export const setsOf = (doc: RichDoc): PictureSet[] => pictureSets(kindsOf(doc))
+
+/** The note's entries (noteEntries.ts `entriesOf`) as items, in the note's order: every entry is in exactly one. */
+export function itemsOf(doc: RichDoc, entries: readonly NoteEntry[]): NoteItem[] {
+  const setOfBlock = new Map<number, number>()
+  setsOf(doc).forEach(({ pictures, words }, n) => [...pictures, ...words].forEach((index) => setOfBlock.set(index, n)))
+  const items: NoteItem[] = []
+  const bySet = new Map<number, NoteItem>()
+  for (const entry of entries) {
+    const n = setOfBlock.get(entry.index)
+    let item = n === undefined ? undefined : bySet.get(n)
+    if (!item) {
+      items.push((item = { pictures: [], words: [] }))
+      if (n !== undefined) bySet.set(n, item)
+    }
+    item[entry.kind === 'picture' ? 'pictures' : 'words'].push(entry)
+  }
+  return items
+}
+
+/**
+ * Up to where the end of a note is his last picture's: its words, or the empty line kept for them.
+ * What the app adds by itself goes after it. 0 when his last picture is a snapshot of the app's own,
+ * or there is none.
+ */
+export function keptUnder(kinds: readonly BlockKind[]): number {
+  const last = pictureSets(kinds).at(-1)
+  return last && kinds[last.pictures[0]!] === 'picture' ? last.end : 0
+}
