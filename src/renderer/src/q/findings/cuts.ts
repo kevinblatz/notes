@@ -64,7 +64,7 @@ export interface Limits {
   since?: Partial<Record<'max' | 'cutoff' | 'start' | 'losses', DayKey>>
 }
 
-/** The session opens at 5 PM: an evening trade is early in its trading day, not past a morning cutoff. */
+/** The session opens at 5 PM: an evening trade is early in its trading day, neither past a morning cutoff nor "before 9". */
 const EVENING: ClockMinutes = 17 * 60
 /** At least this much more on each account is a bigger size. */
 const BIGGER = 1.5
@@ -82,21 +82,21 @@ export function ownCuts(limits: Limits): Cut[] {
   const own = (which: keyof NonNullable<Limits['since']>, cut: Omit<Cut, 'version' | 'own' | 'pair' | 'since'>): void => {
     cuts.push({ ...cut, version: 1, own: true, pair: true, since: limits.since?.[which] ?? null })
   }
-  if (max) own('max', { id: `past:${max}`, kind: 'order', a: `past your ${max}`, b: `your first ${max}`, side: (row) => (row.nth === null ? null : row.nth > max) })
+  if (max) own('max', { id: `past:${max}`, kind: 'order', a: max === 1 ? 'past your first trade' : `past your ${max}`, b: max === 1 ? 'your first trade' : `your first ${max}`, side: (row) => (row.nth === null ? null : row.nth > max) })
   // Hours that run through the evening have no cutoff a trading day could be cut by.
   if (cutoff && cutoff < EVENING && cutoff > (start ?? 0)) own('cutoff', { id: `after:${cutoff}`, kind: 'clock', a: `after ${clockName(cutoff)}`, b: `before ${clockName(cutoff)}`, side: (row) => (row.minute === null || row.minute >= EVENING ? null : row.minute >= cutoff) })
-  if (start && start < EVENING) own('start', { id: `before:${start}`, kind: 'clock', a: `before ${clockName(start)}`, b: `from ${clockName(start)} on`, side: (row) => (row.minute === null ? null : row.minute < start || row.minute >= EVENING) })
+  if (start && start < EVENING) own('start', { id: `before:${start}`, kind: 'clock', a: `before ${clockName(start)}`, b: `from ${clockName(start)} on`, side: (row) => (row.minute === null || row.minute >= EVENING ? null : row.minute < start) })
   if (losses) own('losses', { id: `losses:${losses}`, kind: 'order', a: losses === 1 ? 'after a loss' : `after ${losses} losses in a row`, b: 'your other later trades', side: (row) => (row.nth === null || row.nth <= losses || row.lost === null ? null : row.lost >= losses) })
   const afterLoss = (row: Row): Row | null => (row.prev?.outcome === 'loss' ? row.prev : null)
   cuts.push(
-    { id: `back:${QUICK_REENTRY_MIN}`, version: 1, own: true, kind: 'order', a: `back in within ${QUICK_REENTRY_MIN} minutes of a loss`, b: 'a longer wait after a loss', side: (row) => (afterLoss(row) && row.gapMin !== null ? row.gapMin < QUICK_REENTRY_MIN : null) },
+    { id: `back:${QUICK_REENTRY_MIN}`, version: 1, own: true, kind: 'order', a: `going back in within ${QUICK_REENTRY_MIN} minutes of a loss`, b: 'waiting longer after a loss', side: (row) => (afterLoss(row) && row.gapMin !== null ? row.gapMin < QUICK_REENTRY_MIN : null) },
     {
       id: 'bigger:1',
       version: 1,
       own: true,
       kind: 'size',
-      a: 'a bigger size after a loss',
-      b: 'the same size after a loss',
+      a: 'sizing up after a loss',
+      b: 'not sizing up after a loss',
       side: (row) => {
         const before = afterLoss(row)
         return !before || row.sizeEach === null || before.sizeEach === null || row.market === null || row.market !== before.market ? null : row.sizeEach >= before.sizeEach * BIGGER
@@ -134,26 +134,26 @@ export function searchCuts(rows: readonly Row[], names: ReadonlyMap<string, stri
     if (row.seen.symbol) count(symbols.get(row.market)!, row.seen.symbol)
   }
   const traded = byCount(markets)
-  /** A market by what he trades of it: "MES", "MES and ES". */
-  const nameOf = (market: string): string => byCount(symbols.get(market)!).join(' and ') || market
+  /** A market by what he trades of it: "MES", "MES/ES". */
+  const nameOf = (market: string): string => byCount(symbols.get(market)!).join('/') || market
   // Of two markets one cut says it all.
   if (traded.length === 2) add('market', `market:${traded[0]}`, nameOf(traded[0]!), nameOf(traded[1]!), (row) => (row.market === null ? null : row.market === traded[0]), { across: true, pair: true })
   else if (traded.length > 2) for (const market of traded.slice(0, 4)) add('market', `market:${market}`, nameOf(market), 'your other markets', (row) => (row.market === null ? null : row.market === market), { across: true })
 
-  const hours = (id: string, a: string, b: string, from: ClockMinutes, to: ClockMinutes): void => add('clock', id, a, b, (row) => (row.minute === null ? null : row.minute >= from && row.minute < to))
-  hours('clock:0-540', 'before 9', 'later on', 0, 540)
+  const hours = (id: string, a: string, b: string, from: ClockMinutes, to: ClockMinutes): void => add('clock', id, a, b, (row) => (row.minute === null || row.minute >= EVENING ? null : row.minute >= from && row.minute < to))
+  hours('clock:0-540', 'before 9', 'from 9 on', 0, 540)
   hours('clock:540-600', '9 to 10', 'other hours', 540, 600)
   hours('clock:600-660', '10 to 11', 'other hours', 600, 660)
-  hours('clock:660-1020', 'after 11', 'earlier on', 660, EVENING)
+  hours('clock:660-1020', 'after 11', 'before 11', 660, EVENING)
   WEEKDAYS.forEach((name, i) => add('weekday', `weekday:${i + 1}`, name, 'other days', (row) => row.weekday === i + 1))
 
   const place = (id: string, a: string, b: string, is: (nth: number) => boolean): void => add('order', id, a, b, (row) => (row.nth === null ? null : is(row.nth)))
   place('nth:1', 'the first trade of the day', 'later ones', (nth) => nth === 1)
   place('nth:2', 'the second trade of the day', 'the others', (nth) => nth === 2)
-  place('nth:3+', 'the third trade of the day and later', 'the first two', (nth) => nth >= 3)
+  place('nth:3+', 'trades after the second', 'the first two', (nth) => nth >= 3)
   add('order', 'lost:1', 'after a loss', 'after a win', (row) => (row.prev?.outcome === 'loss' ? true : row.prev?.outcome === 'win' ? false : null), { pair: true })
-  add('day', 'sleep:5', `on ${SHORT_SLEEP} hours of sleep or less`, 'on more sleep', (row) => (row.sleep === null ? null : row.sleep <= SHORT_SLEEP))
-  add('day', 'plan', 'with a plan before the open', 'without one', (row) => row.plan)
+  add('day', 'sleep:5', `${SHORT_SLEEP} hours of sleep or less`, 'more sleep', (row) => (row.sleep === null ? null : row.sleep <= SHORT_SLEEP))
+  add('day', 'plan', 'a plan before the open', 'no plan before the open', (row) => row.plan)
   add('calendar', 'book:eval', 'Eval', 'Funded', (row) => (row.books === 'both' ? null : row.books === 'eval'), { pair: true })
 
   const named = rows.filter((row) => row.tags.length > 0)
@@ -174,7 +174,7 @@ export function searchCuts(rows: readonly Row[], names: ReadonlyMap<string, stri
   for (const tag of most) setup(`tag:${tag}`, callIt(tag), [tag], (row) => row.tags.includes(tag))
   for (const pair of byCount(together).slice(0, PAIRS)) {
     const [one, two] = pair.split('+') as [string, string]
-    setup(`tags:${pair}`, `${callIt(one)} with ${callIt(two)}`, [one, two], (row) => row.tags.includes(one) && row.tags.includes(two))
+    setup(`tags:${pair}`, `${callIt(one)} + ${callIt(two)}`, [one, two], (row) => row.tags.includes(one) && row.tags.includes(two))
   }
   for (const tag of most)
     for (const side of ['long', 'short'] as const) setup(`tag:${tag}:${side}`, `${callIt(tag)} ${side}s`, [tag], (row) => row.tags.includes(tag) && row.side === side)

@@ -26,7 +26,7 @@ const bell = (draw: () => number): number => Math.sqrt(-2 * Math.log(draw() + 1e
 export interface MadeTrade {
   day: string
   minute: number
-  market: 'MES' | 'MNQ'
+  market: 'MES' | 'ES' | 'MNQ'
   side: 'long' | 'short'
   tags: string[]
   /** Its place that day, and how the one before it went. */
@@ -117,7 +117,7 @@ export function journalOf(trades: readonly MadeTrade[], { accounts = 1, open = [
     const id = `${trade.day}-${String(i).padStart(4, '0')}`
     const start = Date.parse(`${trade.day}T06:00:00Z`) + trade.minute * 60_000
     const names = trade.tags.map((tag) => NAMES.get(tag)!)
-    facts.set(id, { side: trade.side, market: trade.market === 'MES' ? 'sp' : 'nq', unit: trade.dollars * 100, sizeEach: trade.size, tags: trade.tags })
+    facts.set(id, { side: trade.side, market: trade.market === 'MNQ' ? 'nq' : 'sp', unit: trade.dollars * 100, sizeEach: trade.size, tags: trade.tags })
     return {
       id,
       day: trade.day,

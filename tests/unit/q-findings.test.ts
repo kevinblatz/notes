@@ -11,10 +11,10 @@ import { addDays, momentOf } from '@shared/trades/time'
 import type { Book, Entry, EntryData, JournalConfig, Leg } from '@shared/trades/types'
 import { LIST_MAX, ownCuts, searchCuts, type Cut } from '../../src/renderer/src/q/findings/cuts'
 import { emptyLedger, heldFrom, noted, readLedger, toTell, told, writeLedger, type Ledger } from '../../src/renderer/src/q/findings/ledger'
-import { bestWas, callsAt, faded, findingsOf, leader, one, onlySoFar, soFar, verdict, worstWas, type Finding, type Findings, type Level } from '../../src/renderer/src/q/findings/level'
+import { bestWas, callsAt, faded, findingsOf, leader, one, onlySoFar, soFar, verdict, worstWas, type Finding, type Findings, type Level, type Side } from '../../src/renderer/src/q/findings/level'
 import { factsIn, tableOf, type DayOf, type Row, type Table } from '../../src/renderer/src/q/findings/table'
 import { indexJournal } from '../../src/renderer/src/q/insights/model'
-import { entriesOf, journalOf, madeTrades, on, took, weekdays, type MadeTrade } from './findings-made'
+import { entriesOf, journalOf, madeTrades, numbers, on, took, weekdays, type MadeTrade } from './findings-made'
 import { entry } from './trades/fixtures'
 
 const NOW = Date.UTC(2026, 10, 28, 1, 0)
@@ -149,6 +149,10 @@ describe('the fixed list of cuts', () => {
     const after = cut('after:600', own)
     expect([after.a, after.b]).toEqual(['after 10', 'before 10'])
     expect([after.side(row({ minute: 600 })), after.side(row({ minute: 599 })), after.side(row({ minute: 1090 })), after.side(row({ minute: null }))]).toEqual([true, false, null, null])
+    const early = cut('before:510', own)
+    expect([early.side(row({ minute: 509 })), early.side(row({ minute: 510 })), early.side(row({ minute: 1090 })), early.side(row({ minute: null }))]).toEqual([true, false, null, null])
+    // Nor is it "before 9" or "after 11".
+    for (const id of ['clock:0-540', 'clock:540-600', 'clock:600-660', 'clock:660-1020']) expect(cut(id).side(row({ minute: 1090 })), id).toBeNull()
     const past = cut('past:3', own)
     expect([past.side(row({ nth: 4 })), past.side(row({ nth: 3 })), past.side(row({ nth: null }))]).toEqual([true, false, null])
     const losses = cut('losses:2', own)
@@ -229,6 +233,68 @@ describe('the words, and what each level allows', () => {
     const { best, worst } = read(trades).rank('side')
     expect(best!.a.name).toBe('shorts')
     expect(worst).toBeNull()
+  })
+
+  it('and a best must have made some: the side that lost less is not his best', () => {
+    const trades = madeTrades(9, { days: 260, wins: (trade) => (trade.side === 'short' ? 0.6 : 0.2) }).map((trade) => ({ ...trade, dollars: trade.win ? 10 : -30 }))
+    const { best, worst } = read(trades).rank('side')
+    expect(best).toBeNull()
+    expect(leader(worst!)).toBe('Your worst is longs.')
+    // Asked which of the two, he is still told.
+    expect(verdict(sides(trades))).toBe('Shorts work better.')
+  })
+
+  it('his size is his call: a bigger one after a loss is told as counts, and only when it went worse', () => {
+    const base = { id: 'bigger:1', version: 1, level: 'holds' as const, own: true, apart: null, why: null, side: null, late: false, seen: null, newer: null }
+    const side = (name: string): Side => ({ name, ids: ['x'], days: 5 })
+    for (const [leads, lost] of [['a', false], ['b', true]] as const) {
+      const f: Finding = { ...base, a: side('sizing up after a loss'), b: side('not sizing up after a loss'), leads, lost }
+      expect([verdict(f), leader(f)]).toEqual(['', ''])
+    }
+    // The first trade of each day loses and the second is bigger or not, by turns.
+    const planted = (bigWins: number, evenWins: number): Finding[] => {
+      const draw = numbers(17)
+      const trades = weekdays(160).flatMap((day, i): MadeTrade[] => {
+        const big = i % 2 === 0
+        const win = draw() < (big ? bigWins : evenWins)
+        const base = { day, market: 'MES' as const, side: 'long' as const, tags: [], size: 1 }
+        return [{ ...base, minute: 520, nth: 1, after: null, win: false, dollars: -8 - draw() }, { ...base, minute: 560, nth: 2, after: 'loss', win, dollars: (win ? 18 : -9) + draw(), size: big ? 3 : 1 }]
+      })
+      const { journal, source } = journalOf(trades)
+      return findingsOf(tableOf(journal, source)).list
+    }
+    expect(planted(0.1, 0.8).find((f) => f.id === 'bigger:1')).toMatchObject({ level: 'holds', leads: 'b' })
+    expect(planted(0.8, 0.1).some((f) => f.id === 'bigger:1')).toBe(false)
+  })
+
+  it('every cut reads as he would say it, in every sentence', () => {
+    const say = (name: string): string[] => {
+      const side = (of: string): Side => ({ name: of, ids: Array(14).fill('x'), days: 5 })
+      const f = (more: Partial<Finding>): Finding => ({ id: 'x', version: 1, level: 'holds', own: false, a: side(name), b: side('the rest'), apart: null, leads: null, why: null, side: null, lost: false, late: false, seen: null, newer: { a: side(name), b: side('the rest') }, ...more })
+      return [verdict(f({ leads: 'a' })), verdict(f({ why: 'split', side: 'a' })), leader(f({ leads: 'a' })), faded(f({ level: 'faded', side: 'b' }))]
+    }
+    const said: Record<string, string[]> = {
+      'after 10': ['After 10 works better.', 'Fewer wins after 10, but more money.', 'Your best is after 10.', 'I told you after 10 looked bad. The last 14 say no.'],
+      'your first 3': ['Your first 3 work better.', 'Fewer wins on your first 3, but more money.', 'Your best is your first 3.', 'I told you your first 3 looked bad. The last 14 say no.'],
+      'going back in within 15 minutes of a loss': ['Going back in within 15 minutes of a loss works better.', 'Fewer wins going back in within 15 minutes of a loss, but more money.', 'Your best is going back in within 15 minutes of a loss.', 'I told you going back in within 15 minutes of a loss looked bad. The last 14 say no.'],
+      'sizing up after a loss': ['Sizing up after a loss works better.', 'Fewer wins sizing up after a loss, but more money.', 'Your best is sizing up after a loss.', 'I told you sizing up after a loss looked bad. The last 14 say no.'],
+      '9 to 10': ['9 to 10 works better.', 'Fewer wins from 9 to 10, but more money.', 'Your best is 9 to 10.', 'I told you 9 to 10 looked bad. The last 14 say no.'],
+      'other hours': ['Other hours work better.', 'Fewer wins in other hours, but more money.', 'Your best is other hours.', 'I told you other hours looked bad. The last 14 say no.'],
+      Fridays: ['Fridays work better.', 'Fewer wins on Fridays, but more money.', 'Your best is Friday.', 'I told you Fridays looked bad. The last 14 say no.'],
+      'the first trade of the day': ['The first trade of the day works better.', 'Fewer wins on the first trade of the day, but more money.', 'Your best is the first trade of the day.', 'I told you the first trade of the day looked bad. The last 14 say no.'],
+      'later ones': ['Later ones work better.', 'Fewer wins on later ones, but more money.', 'Your best is later ones.', 'I told you later ones looked bad. The last 14 say no.'],
+      '5 hours of sleep or less': ['5 hours of sleep or less works better.', 'Fewer wins with 5 hours of sleep or less, but more money.', 'Your best is 5 hours of sleep or less.', 'I told you 5 hours of sleep or less looked bad. The last 14 say no.'],
+      'a plan before the open': ['A plan before the open works better.', 'Fewer wins with a plan before the open, but more money.', 'Your best is a plan before the open.', 'I told you a plan before the open looked bad. The last 14 say no.'],
+      Funded: ['Funded works better.', 'Fewer wins in Funded, but more money.', 'Your best is Funded.', 'I told you Funded looked bad. The last 14 say no.'],
+      'FVG + Liquidity sweep': ['FVG + Liquidity sweep works better.', 'Fewer wins with FVG + Liquidity sweep, but more money.', 'Your best is FVG + Liquidity sweep.', 'I told you FVG + Liquidity sweep looked bad. The last 14 say no.']
+    }
+    for (const [name, sentences] of Object.entries(said)) expect(say(name)).toEqual(sentences)
+    const { journal, source } = journalOf(madeTrades(41, { days: 60 }).map((trade, i) => ({ ...trade, market: i % 5 ? 'MES' : i % 2 ? 'ES' : 'MNQ' })))
+    const { rows, names } = tableOf(journal, source)
+    const list = [...ownCuts({ max: 1, cutoff: 600, start: 510, losses: 2 }), ...searchCuts(rows, names)]
+    expect(list.map((cut) => cut.a)).toEqual(expect.arrayContaining([...Object.keys(said).filter((name) => !['your first 3', 'other hours', 'later ones', 'Funded'].includes(name)), 'past your first trade', 'MES/ES']))
+    const twoLittleWords = /\b(?:with|on|in|from) (?:with|on|in|from|after|before|past|going|not|later on)\b/
+    for (const name of list.flatMap((cut) => [cut.a, cut.b])) for (const words of say(name)) expect(words).not.toMatch(twoLittleWords)
   })
 
   it('money and wins that point opposite ways are said just so, and nothing is called better', () => {

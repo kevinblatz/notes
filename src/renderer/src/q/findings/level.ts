@@ -58,7 +58,7 @@ export interface Finding {
   why: 'few' | 'close' | 'split' | null
   /** split: the side with fewer wins and more money. faded: the side that led when it was told. */
   side: 'a' | 'b' | null
-  /** Side `a` lost money: without that nothing is a worst. */
+  /** Side `a` lost money: without that nothing is a worst, and with it nothing is a best. */
   lost: boolean
   /** It rests on words he mostly wrote after the trades. */
   late: boolean
@@ -308,7 +308,7 @@ export function* reading(table: Table, limits: Limits = {}, { held, upTo }: Opti
   const basis = chooseBasis(table.journal, rows.map((row) => row.seen))
   const of = moneyOf(rows.map((row) => row.seen).reverse(), basis)
   const figures = (some: readonly Row[]) => totals(some.map((row) => row.seen), basis, of)
-  const lostMoney = (some: readonly Row[]): boolean => (figures(some).total ?? 0) < 0
+  const made = (some: readonly Row[]): number => figures(some).total ?? 0
   const sideOf = (name: string, some: readonly Row[]): Side => ({ name, ids: some.map((row) => row.id).reverse(), days: new Set(some.map((row) => row.day)).size })
 
   /** The finding of a cut as his trades stand now, in the names given. */
@@ -337,7 +337,7 @@ export function* reading(table: Table, limits: Limits = {}, { held, upTo }: Opti
       leads: null,
       why: null,
       side: null,
-      lost: lostMoney(a),
+      lost: made(a) < 0,
       late: !!cut.tags,
       seen: level === 'count' ? null : track.seen,
       newer: level === 'count' ? null : { a: sideOf(names[0], placed(true, track.since!)), b: sideOf(names[1], placed(false, track.since!)) }
@@ -352,11 +352,14 @@ export function* reading(table: Table, limits: Limits = {}, { held, upTo }: Opti
     if (now.wins !== track.leads || shown !== track.leads || now.money !== track.leads) return { ...finding, why: 'close' }
     return { ...finding, leads: track.leads > 0 ? 'a' : 'b' }
   }
+  const rowsAt = ({ ids }: Side): Row[] => {
+    const has = new Set(ids)
+    return rows.filter((row) => has.has(row.id))
+  }
   /** The same finding, with the other side as the one it is about. */
   const turnedRound = (f: Finding): Finding => {
     const other = (side: 'a' | 'b' | null) => (side === null ? null : side === 'a' ? 'b' : 'a')
-    const ids = new Set(f.b.ids)
-    return { ...f, a: f.b, b: f.a, leads: other(f.leads), side: other(f.side), lost: lostMoney(rows.filter((row) => ids.has(row.id))), newer: f.newer && { a: f.newer.b, b: f.newer.a } }
+    return { ...f, a: f.b, b: f.a, leads: other(f.leads), side: other(f.side), lost: made(rowsAt(f.b)) < 0, newer: f.newer && { a: f.newer.b, b: f.newer.a } }
   }
 
   const strongest = (a: Track, b: Track): number => Number(b.level === 'holds') - Number(a.level === 'holds') || Math.abs(b.z) - Math.abs(a.z) || (a.cut.id < b.cut.id ? -1 : 1)
@@ -380,8 +383,10 @@ export function* reading(table: Table, limits: Limits = {}, { held, upTo }: Opti
       const score = alone(inside.map((i) => weighed[i]!), Int8Array.from(inside, (i) => weaker.sides[i]!), weaker.cut.across)
       return !score || score.luck > GATE
     })
+  /** That a bigger size went better is never brought up: size is his call. */
+  const tellable = (track: Track): boolean => (track.cut.kind === 'size' ? at(track).leads === 'b' : at(track).leads !== null || at(track).why === 'split')
   const kept: Track[] = []
-  for (const track of alive.filter((track) => at(track).leads !== null || at(track).why === 'split').sort(ownFirst)) if (!kept.some((stronger) => same(stronger, track))) kept.push(track)
+  for (const track of alive.filter(tellable).sort(ownFirst)) if (!kept.some((stronger) => same(stronger, track))) kept.push(track)
   const takenBack = alive.filter((track) => at(track).level === 'faded')
   yield
 
@@ -418,7 +423,8 @@ export function* reading(table: Table, limits: Limits = {}, { held, upTo }: Opti
       rank(kind) {
         const of = alive.filter((track) => track.cut.kind === kind && at(track).leads !== null)
         const led = (side: 'a' | 'b'): Finding[] => of.flatMap((track) => (at(track).leads === side ? [known(track, at(track))] : track.cut.pair ? [known(track, turnedRound(at(track)))] : []))
-        const [best, worst] = [led('a')[0] ?? null, led('b').find((finding) => finding.lost) ?? null]
+        const best = led('a').find((finding) => made(rowsAt(finding.a)) > 0) ?? null
+        const worst = led('b').find((finding) => finding.lost) ?? null
         const looked = [...cuts.values()].some((cut) => cut.kind === kind && taken.at(-1)?.scores.get(cut.id))
         return { best, worst, why: best || worst ? null : looked ? 'close' : 'few' }
       },
@@ -443,12 +449,24 @@ export function findingsOf(table: Table, limits?: Limits, options?: Options): Fi
 
 const capital = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1)
 /** "Longs work better", "before 10 works better". */
-const many = (name: string): boolean => /[a-z]s$/.test(name) ? !/ss$/.test(name) : /^the (?:others|first two)\b|^your first [2-9]/.test(name)
+const many = (name: string): boolean => /^(?:the others|the first two|trades|your first [2-9])\b/.test(name) || (/[A-Za-z]s$/.test(name) && !/(?:ss|us|is|ias|udas)$/.test(name))
+const WEEKDAY = /^(?:Mon|Tues|Wednes|Thurs|Fri)days$/
+/** The little word a name takes behind "fewer wins"; none when it brings its own ("after 10", "waiting longer after a loss"). */
+const LITTLE: ReadonlyArray<readonly [name: RegExp, word: string]> = [
+  [/^(?:after|before|past|from|on|in|with|without|this|last|yesterday|today|not)\b|^(?!(?:morning|evening|opening|closing)\b)[a-z]+ing\b/, ''],
+  [/^\d+(?::\d\d)? to \d/, 'from '],
+  [/hours$|^(?:Eval|Funded)$/, 'in '],
+  [/days$|^(?:the (?:first|second|others)|later ones|trades|your (?:first|other later))\b/, 'on ']
+]
 /** "with longs", "on Mondays", "after 10". */
-const where = (name: string): string => (/^(?:after|before|from|on|with|without|past|in|later|earlier|back in)\b/.test(name) ? name : /^[A-Z][a-z]+days$/.test(name) ? `on ${name}` : /^\d+(?::\d+)? to /.test(name) ? `from ${name}` : `with ${name}`)
+const where = (name: string): string => (LITTLE.find(([is]) => is.test(name))?.[1] ?? 'with ') + name
+
+/** Q's own cut by size (cuts.ts). His size is his call: its counts may be told, never that one does better. */
+const bySize = (f: Finding): boolean => f.id.startsWith('bigger:')
 
 /** The first sentence for "does this or that work better". */
 export function verdict(f: Finding): string {
+  if (bySize(f)) return ''
   if (f.leads) {
     const { name } = f[f.leads]
     return f.level === 'holds' ? `${capital(name)} ${many(name) ? 'work' : 'works'} better.` : `${capital(name)}, so far.`
@@ -459,8 +477,9 @@ export function verdict(f: Finding): string {
 
 /** The first sentence for "my best" or "my worst", from `rank`: side `a` is the one meant. */
 export function leader(f: Finding): string {
-  if (!f.leads || (f.leads === 'b' && !f.lost)) return ''
-  return f.level === 'holds' ? `Your ${f.leads === 'a' ? 'best' : 'worst'} is ${f.a.name}.` : `So far, ${f.a.name}.`
+  if (!f.leads || f.lost !== (f.leads === 'b') || bySize(f)) return ''
+  const { name } = f.a
+  return f.level === 'holds' ? `Your ${f.leads === 'a' ? 'best' : 'worst'} is ${WEEKDAY.test(name) ? name.slice(0, -1) : name}.` : `So far, ${name}.`
 }
 
 /** Goes behind a count: `2 of 13 won${soFar(f)}`. */

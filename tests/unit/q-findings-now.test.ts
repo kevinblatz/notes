@@ -92,7 +92,7 @@ describe('his journal as the window has it', () => {
     has(tired, base, pages)
     const { list } = now.findingsNow()
     const sleep = list.find((item) => item.id === 'sleep:5')!
-    expect(sleep).toMatchObject({ leads: 'b', a: { name: 'on 5 hours of sleep or less' } })
+    expect(sleep).toMatchObject({ leads: 'b', a: { name: '5 hours of sleep or less' } })
     expect(sleep.a.ids.length + sleep.b.ids.length).toBe(tired.filter((trade) => wrote.has(trade.day)).length)
     has(tired)
     expect(now.findingsNow().list.some((item) => item.id === 'sleep:5')).toBe(false)
