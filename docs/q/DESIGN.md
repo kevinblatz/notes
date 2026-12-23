@@ -1274,8 +1274,8 @@ minimum of its own.
 - Every count shows its n and what it counts: "9 of 23 matched mornings", "34 confirmed trades".
 - **A share** (a percentage) shows only when its group holds 30 or more decided items (`MIN_SAMPLE`),
   and then with its 95% Wilson range: "17 of 31 (55%, range 37–71%)". Below that: the counts and
-  "unmeasured" ("not enough yet: 17 of 30"). Decided means a result exists: won, lost or breakeven for a
-  trade; target first or stop first for a hypothetical.
+  "unmeasured" ("not enough yet: 17 of 30"). Decided means won or lost for a trade, the breakevens
+  named beside it; target first or stop first for a hypothetical.
 - **An average or a median** always shows its n ("median hold 6 min, n = 34"); below 10 items the items
   are listed instead of one number.
 - **Comparing two groups** ("better when you wait") needs 30 or more decided in each, the same order on

@@ -5,6 +5,7 @@ import { isLive } from '@shared/trades/query'
 import { withoutQuotedNotes } from '@shared/trades/quotedNotes'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import {
+  evenWords,
   basisText,
   chooseBasis,
   ranges,
@@ -605,7 +606,8 @@ export function results(items: Decision[], basis: Basis) {
   return {
     ...t,
     days: new Set(items.map((d) => d.day)).size,
-    winRate: rateText(t.wins, t.known),
+    // Out of those won or lost, as Stats counts them; the breakevens beside.
+    winRate: t.known && !t.decided ? evenWords(t.flats) : rateText(t.wins, t.decided) + (t.flats ? ' · ' + t.flats + ' BE' : ''),
     meanLabel: valueText(t.mean, basis),
     sumLabel: valueText(t.total, basis)
   }

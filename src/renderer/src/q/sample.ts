@@ -2,6 +2,8 @@
  * One sample rule for every rate or ranking q shows from his trades.
  *
  * - Counts always carry their n: "7 of 12".
+ * - A win rate, and every "N of M won", is wins out of wins + losses, the breakevens named beside it:
+ *   the same as in the calendar, the trade list and Stats (@shared/trades/stats).
  * - A rate (a percentage) shows only from MIN_SAMPLE decided items, with its 95% range:
  *   "18 of 32 (56%, range 39–72%)". Below that it is withheld: "not enough yet: 12 of 30".
  * - Any "best" or "worst" claim needs MIN_SAMPLE in every group it compares, and a group comparison

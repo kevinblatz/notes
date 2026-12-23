@@ -286,7 +286,7 @@ export const clockChanged = (journal: Pick<Journal, 'today' | 'zone' | 'ahead'>,
   now < at || now >= journal.ahead || tradingDayAt(now, journal.zone) !== journal.today
 
 export type Totals = ReturnType<typeof totals>
-/** Counts and outcomes over all of them; the sum over those with a result in `of`'s dollars. Compared groups are given one `of`. */
+/** Counts and outcomes over all of them (`decided`: won or lost, what a win rate is of; `flats`: the breakevens, named beside it); the sum over those with a result in `of`'s dollars. Compared groups are given one `of`. */
 export function totals(rows: Observation[], basis: Basis, of = moneyOf(rows, basis)) {
   let wins = 0,
     known = 0,
@@ -303,13 +303,20 @@ export function totals(rows: Observation[], basis: Basis, of = moneyOf(rows, bas
     }
   }
   const total = measured && Number.isSafeInteger(sum) ? sum : null
-  return { n: rows.length, known, wins, losses, measured, total, mean: total === null ? null : total / measured, of }
+  const decided = wins + losses
+  return { n: rows.length, known, decided, flats: known - decided, wins, losses, measured, total, mean: total === null ? null : total / measured, of }
 }
 export const valueText = (n: number | null, basis: Basis) =>
   n === null ? '—' : basis === 'r' ? rText(Math.round(n)) : moneyText(Math.round(n))
 /** "net", "before fees", "in R"; "net in Eval" when both calendars have trades. */
 export const basisText = (basis: Basis, of?: Book) =>
   basis === 'r' ? 'in R' : (basis === 'net' ? 'net' : 'before fees') + (of ? ' in ' + BOOK_NAME[of] : '')
+/** Nothing won and nothing lost: "came out even", "both came out even", "all 3 came out even". */
+export const evenWords = (n: number): string => (n === 1 ? '' : n === 2 ? 'both ' : `all ${n} `) + 'came out even'
+/** The same as a sentence of its own: "It came out even", "All 3 came out even". */
+export const evenSaid = (n: number): string => (n === 1 ? 'It came out even' : evenWords(n).replace(/^./, (first) => first.toUpperCase()))
+/** "You won 32 of 46 trades with results, 10 BE aside": wins out of wins and losses, as Stats counts them. */
+const youWon = (t: Totals): string => (t.decided ? `You won ${t.wins} of ${t.decided} trades with results${t.flats ? `, ${t.flats} BE aside` : ''}` : evenSaid(t.flats))
 /** "4 W 2 L 1 BE": as Trades writes it. */
 export const winsAndLosses = (t: Pick<Totals, 'known' | 'wins' | 'losses'>) =>
   shortTally({ wins: t.wins, losses: t.losses, flats: t.known - t.wins - t.losses })
@@ -447,11 +454,11 @@ function timedMatches(j: Journal, rows: Observation[], question: string) {
   const items = rows.filter((row) => inTimeFilter(j, row, window))
   const basis = window.basis ?? chooseBasis(j, items)
   const figures = totals(items, basis)
-  const { n, known, wins, losses, total, measured, mean } = figures
+  const { n, known, wins, decided, total, measured, mean } = figures
   const filter = ['Entries ' + window.label, ...window.cues, j.scope].join(' · ')
-  const sample = known < minimum ? 'Small sample. Treat these as examples.' : ''
+  const sample = decided < minimum ? 'Small sample. Treat these as examples.' : ''
   const rate = known
-    ? `You won ${wins} of ${known} trades with results: ${winsAndLosses(figures)}. Win rate: ${rateText(wins, known)}.`
+    ? `${youWon(figures)}: ${winsAndLosses(figures)}. Win rate: ${rateText(wins, decided)}.`
     : 'No known outcomes for a win rate.'
   const feeRows = window.fees ? addable(items, figures.of).filter((row) => row.net !== null && Number.isSafeInteger(row.fees)) : []
   const fees = feeRows.reduce((acc, row) => acc + row.fees!, 0)
@@ -689,7 +696,7 @@ export function reportEvidence(j: Journal, question: string, days?: Stretch) {
   const current = `${period} · ${tally(totals(rows, unit), unit)}`
   const selected = match.cues.length ? match.figures : report.figures
   const rate = selected.known
-    ? `You won ${selected.wins} of ${selected.known} trades with results. That includes flat trades. Win rate: ${rateText(selected.wins, selected.known)}.${selected.known < minimum ? ' Too early to call it a pattern.' : ''}`
+    ? `${youWon(selected)}. Win rate: ${rateText(selected.wins, selected.decided)}.${selected.decided < minimum ? ' Too early to call it a pattern.' : ''}`
     : 'I need results for those trades to calculate your win rate.'
   const compare = /\b(?:compare|versus|vs|better|worse|more profitable|or)\b/i.test(question)
   const symbols = match.cues.filter((t) => ['MES', 'MNQ', 'ES', 'NQ'].includes(t))

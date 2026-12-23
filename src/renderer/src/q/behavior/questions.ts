@@ -1,5 +1,5 @@
 import { displayTime } from './time'
-import { rangeOf, valueText } from '../insights/model'
+import { evenSaid, rangeOf, valueText } from '../insights/model'
 import {
   avgFollowing,
   directionStats,
@@ -231,7 +231,9 @@ export function groupText(t: Topic, g: Group, r: Report) {
     v.days +
     (v.days === 1 ? ' day. ' : ' days. ') +
     (v.known
-      ? v.wins + (v.wins === 1 ? ' win' : ' wins') + ' from ' + v.known + (v.known === 1 ? ' known result. ' : ' known results. ')
+      ? v.decided
+        ? v.wins + (v.wins === 1 ? ' win' : ' wins') + ' from ' + v.decided + (v.decided === 1 ? ' known result' : ' known results') + (v.flats ? ', ' + v.flats + ' BE aside. ' : '. ')
+        : evenSaid(v.flats) + '. '
       : '') +
     (v.measured ? valueText(v.total, r.basis) + ' total, ' + v.meanLabel + ' average on ' + v.measured + '. ' : '') +
     (['afterWins', 'payout'].includes(t) ? perDay(g) + ' trades per day.' : '')

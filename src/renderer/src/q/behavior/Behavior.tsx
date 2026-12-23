@@ -171,7 +171,7 @@ function GroupLine({ data, context, topic }: { data: Group; context: Context; to
   const movement = topic === 'taken' || topic === 'bias'
   const read = directionStats(items, topic === 'bias' ? 'read' : 'path')
   const numerator = movement ? read.aligned : topic === 'cutAfterLoss' ? items.filter((d) => d.earlyExit).length : value.wins
-  const denominator = movement ? read.count : topic === 'cutAfterLoss' ? items.length : value.known
+  const denominator = movement ? read.count : topic === 'cutAfterLoss' ? items.length : value.decided
   // Counts with their n always; a bar and a percentage only from the shared minimum (q/sample.ts).
   const pct = percent(numerator, denominator)
   const note = movement ? 'aligned' : topic === 'cutAfterLoss' ? 'cut early' : 'won'
@@ -200,7 +200,7 @@ function GroupLine({ data, context, topic }: { data: Group; context: Context; to
               <i style={{ width: (pct ?? 0) + '%' }} />
             </span>
             <small>
-              {rateText(numerator, denominator)}
+              {note === 'won' ? value.winRate : rateText(numerator, denominator)}
               {movement && read.flat > 0 ? ' · ' + read.flat + ' flat' : ''}
             </small>
           </span>
@@ -221,7 +221,7 @@ function GroupLine({ data, context, topic }: { data: Group; context: Context; to
               {value.measured
                 ? value.sumLabel + ' total ' + r.source + ' on ' + value.measured + ' of ' + items.length + '. '
                 : 'No ' + r.source + ' result. '}
-              {value.known} known outcomes. Breakevens count in the win-rate denominator.
+              {value.known} known outcomes. The win rate is out of those won or lost{value.flats ? ', ' + value.flats + ' BE beside it' : ''}.
             </small>
           )}
           <Rows items={items} context={context} />
@@ -601,7 +601,7 @@ export default function Behavior(props: Props) {
                   </small>
                 </span>
                 <span>
-                  <b>{r.summary.known ? r.summary.wins + ' of ' + r.summary.known : '—'}</b>
+                  <b>{r.summary.decided ? r.summary.wins + ' of ' + r.summary.decided : '—'}</b>
                   <small>Wins · {r.summary.winRate}</small>
                 </span>
                 <span>

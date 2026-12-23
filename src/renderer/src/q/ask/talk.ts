@@ -39,7 +39,7 @@ export function shouldOf(ask: Ask, of: Of): Answer {
     const { rows } = chosen(own, of)
     const figures = figuresOf(of, rows)
     const scope = scopeFor(own, of)
-    if (rows.length) return { text: say('Your call.', `${capital(scope)}: ${resultWords(figures)}.`, says || fewWords(figures.t.known)) }
+    if (rows.length) return { text: say('Your call.', `${capital(scope)}: ${resultWords(figures)}.`, says || fewWords(figures.t.decided)) }
     const passes = letGo(own, of).length
     return { text: say('Your call.', `You have no ${scopeOf(own, of.config, true)} in your file yet.`, passes > 0 && `You passed on ${passes}.`, says) }
   }
@@ -128,7 +128,7 @@ const FIGURES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bdrawdown\b/i, 'How far you fell from your high before you made a new one.'],
   [/\br(?: multiples?)?$|\br multiples?\b/i, 'What a trade made or lost, counted in what you risked on it. 2R is twice the risk.'],
   [/\b(?:risk (?:to )?reward|rr)\b/i, 'What a trade can make beside what it can lose. 2 to 1 is twice as much.'],
-  [/\bwin ?rate\b/i, 'How many of your trades won, out of all that have a result.']
+  [/\bwin ?rate\b/i, 'How many of your trades won, out of all that won or lost. Breakevens are named beside it.']
 ]
 /** The levels he asks about, each with its own meaning: "what is bsl", "bsl vs ssl", "what is the asia high". */
 function levelsIn(asked: string): Array<{ name: string; plain: string }> {

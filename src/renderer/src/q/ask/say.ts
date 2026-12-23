@@ -15,7 +15,7 @@ import { BOOK_NAME } from '@shared/trades/book'
 import { addDays, weekdayOf } from '@shared/trades/time'
 import type { Book, DayKey } from '@shared/trades/types'
 import { capital, onlySoFar } from '../findings/level'
-import { chooseBasis, moneyOf, totals, valueText, type Basis, type Totals } from '../insights/model'
+import { chooseBasis, evenWords, moneyOf, totals, valueText, type Basis, type Totals } from '../insights/model'
 import { enough, rate } from '../sample'
 import type { Of } from './of'
 import { scopeOf, tagName } from './scope'
@@ -137,11 +137,11 @@ export const sumOnTrades = (figures: Figures, n: number): string => {
   const { t, money } = figures
   return t.total !== null && t.measured < t.n ? `${amountWords(t.total, money)} on ${t.measured} of ${count(n, 'trade')}` : `${sumWords(figures) || wonWords(figures)} on ${count(n, 'trade')}`
 }
-/** "6 of 10 won", "31 of 56 won (55%, range 42–68%)". */
+/** "4 of 7 won, 1 BE", "32 of 46 won (70%, range 55–81%), 10 BE": out of those won or lost, as Stats counts them, the breakevens beside. */
 export function wonWords({ t }: Figures): string {
   if (t.known === 0) return 'no results yet'
-  const flat = t.known - t.wins - t.losses
-  return `${t.wins} of ${t.known} won${enough(t.known) ? ` (${rate(t.wins, t.known)})` : ''}${flat > 0 && !enough(t.known) ? `, ${flat} BE` : ''}`
+  if (t.decided === 0) return evenWords(t.flats)
+  return `${t.wins} of ${t.decided} won${enough(t.decided) ? ` (${rate(t.wins, t.decided)})` : ''}${t.flats > 0 ? `, ${t.flats} BE` : ''}`
 }
 /** "6 of 10 won, +$479"; the money first when that is what he asks for. */
 export const resultWords = (figures: Figures, moneyFirst = false): string => (moneyFirst ? [sumWords(figures), wonWords(figures)] : [wonWords(figures), sumWords(figures)]).filter(Boolean).join(', ')

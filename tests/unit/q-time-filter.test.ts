@@ -90,8 +90,8 @@ describe('time-of-day stats in Q', () => {
         stats.matches.map((m) => m.id),
         query
       ).toEqual(['last', 'start'])
-      expect(stats.context).toContain('You won 1 of 2 trades with results')
-      expect(stats.context).toContain('not enough yet: 2 of 30')
+      expect(stats.context).toContain('You won 1 of 1 trades with results')
+      expect(stats.context).toContain('not enough yet: 1 of 30')
       expect(stats.context).toContain('1 W 1 BE')
     }
   })

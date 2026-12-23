@@ -12,7 +12,7 @@ import { addDays, momentOf, monthKey, mondayOf, weekdayOf } from '@shared/trades
 import type { DayKey } from '@shared/trades/types'
 import { clockName, SHORT_SLEEP } from '../findings/cuts'
 import { bestWas, callsAt, caution, leader, one, tooClose, verdict, worstWas, type Finding } from '../findings/level'
-import { valueText } from '../insights/model'
+import { evenWords, valueText } from '../insights/model'
 import { countOf, enough } from '../sample'
 import { groupsBy, KIND, slotOf, type Group } from './groups'
 import {
@@ -151,11 +151,11 @@ export function record(ask: Ask, of: Of): Answer {
   if (ask.measure === 'fees' || ask.measure === 'points' || ask.measure === 'r') return answer(under(scope, sumOf(ask, rows, of)), partly(ask.days, of))
   const figures = figuresOf(of, rows, moneyIn(of, rows, ask.measure === 'gross' ? 'gross' : undefined))
   if (!scope && ask.measure !== 'rate') return whole(figures, of)
-  const known = figures.t.known
+  const { known, decided } = figures.t
   if (rows.length === 1 && ask.measure === 'rate' && known) return { ...answer(under(scope, `${wonWords(figures)}: ${tradeWords(rows[0]!, of, !isDay(ask))}, ${sumWords(figures) || wonWords(figures)}.`), !isDay(ask) && 'One trade says nothing.', leftOpen(open)), counted: [rows[0]!.id] }
   const forMoney = ask.measure !== 'rate' && MONEY.test(ask.said)
   if (rows.length === 1) return { text: say(under(scope, `${isDay(ask) ? 'one' : 'once'}, ${tradeWords(rows[0]!, of, !isDay(ask))}, ${sumWords(figures) || wonWords(figures)}.`), !isDay(ask) && 'One trade says nothing.', leftOpen(open)), entry: rows[0]!.id }
-  const few = ask.measure === 'rate' && !enough(known) ? say('No rate yet.', fewWords(known)) : ofAWay(ask) && !(ask.mistake || ask.state || isDay(ask)) ? fewWords(known) : ''
+  const few = ask.measure === 'rate' && !enough(decided) ? say('No rate yet.', fewWords(decided)) : ofAWay(ask) && !(ask.mistake || ask.state || isDay(ask)) ? fewWords(decided) : ''
   const beside = say(sameWeekday(ask, rows), besideIt(ask, of, rows, figures.money))
   // What was held to how long says nothing of holding: the stop ends the losers fast.
   const held = ask.held && ask.held.max !== null ? 'Your stop ends the losers fast, so this says little.' : ''
@@ -200,8 +200,11 @@ export function counted(ask: Ask, of: Of): Answer {
   // "How many losers today", "how many of my last 20 won": so many of so many.
   if (ask.outcome) {
     const over = chosen(ask, of, { outcome: null }).rows.filter((row) => row.outcome !== null)
-    const verb = ask.outcome === 'win' ? 'won' : ask.outcome === 'loss' ? 'lost' : 'came out even'
-    return { ...answer(under(scopeFor(ask, of, { ...ask, outcome: null }), `${rows.length} of ${over.length} ${verb}${sumWords(figures) && rows.length > 0 && ask.outcome !== 'breakeven' ? `, ${sumWords(figures)} on ${rows.length === 1 ? 'that one' : 'those'}` : ''}.`), sameWeekday(ask, rows), partly(ask.days, of), leftOpen(open)), counted: rows.map((row) => row.id) }
+    const flats = over.filter((row) => row.outcome === 'breakeven').length
+    // Won and lost are out of those two alone, the breakevens beside; how many came out even is of them all.
+    const decided = over.length - flats
+    const said = ask.outcome === 'breakeven' ? `${rows.length} of ${over.length} came out even` : decided ? `${rows.length} of ${decided} ${ask.outcome === 'win' ? 'won' : 'lost'}${flats ? `, ${flats} BE` : ''}` : flats ? evenWords(flats) : 'no results yet'
+    return { ...answer(under(scopeFor(ask, of, { ...ask, outcome: null }), `${said}${sumWords(figures) && rows.length > 0 && ask.outcome !== 'breakeven' ? `, ${sumWords(figures)} on ${rows.length === 1 ? 'that one' : 'those'}` : ''}.`), sameWeekday(ask, rows), partly(ask.days, of), leftOpen(open)), counted: rows.map((row) => row.id) }
   }
   const passes = ask.tags.length ? letGo(ask, of).length : 0
   const won = ask.outcome ? sumWords(figures) && `${sumWords(figures)} in all.` : `${figures.t.wins} won${sumWords(figures) ? `, ${sumWords(figures)} in all` : ''}.`
@@ -306,7 +309,7 @@ export function ranked(ask: Ask, of: Of): Answer {
   const same = (a: Group, b: Group): boolean => a.rows.length === b.rows.length && a.rows.every((row) => b.rows.includes(row))
   const groups = each.filter((group, n) => !each.some((other, m) => m !== n && same(group, other) && (/^\d/.test(group.name) === /^\d/.test(other.name) ? m < n : /^\d/.test(group.name))))
   // "Which setup has the best win rate": the one that leads by its result leads by its wins too, or none is named.
-  const share = (some: readonly Taken[]): number => figuresOf(of, some, money).t.wins / Math.max(1, figuresOf(of, some, money).t.known)
+  const share = (some: readonly Taken[]): number => figuresOf(of, some, money).t.wins / Math.max(1, figuresOf(of, some, money).t.decided)
   const leads = way === 'best' ? best : worst
   const beaten = ask.measure === 'rate' && leads !== null && groups.some((group) => group.rows.length * 2 >= leads.a.ids.length && (way === 'best' ? share(group.rows) > share(byIds(leads.a.ids, of)) : share(group.rows) < share(byIds(leads.a.ids, of))))
   const found = beaten ? null : leads
@@ -545,8 +548,8 @@ export function averaged(ask: Ask, of: Of): Answer {
     const mean = inR.reduce((sum, row) => sum + row.seen.r!, 0) / inR.length
     const rest = own.filter((row) => row.seen.r === null)
     if (ask.outcome) return answer(under(ofThem, `${averageR(mean)}, on the ${count(inR.length, 'trade')} where I know your stop.`), rest.length > 0 && `The other ${rest.length} have none.`)
-    const won = rest.filter((row) => row.outcome === 'win').length
-    return answer(under(scope, `${averageR(mean)}, on the ${count(inR.length, 'trade')} where I know your stop.`), rest.length > 0 && `The other ${rest.length} have none, and ${won} of them won.`)
+    const { t } = figuresOf(of, rest)
+    return answer(under(scope, `${averageR(mean)}, on the ${count(inR.length, 'trade')} where I know your stop.`), rest.length > 0 && `The other ${rest.length} have none, and ${t.flats ? wonWords(figuresOf(of, rest)) : `${t.wins} of them won`}.`)
   }
   const money = moneyIn(of, rows, ask.measure === 'gross' ? 'gross' : undefined)
   // "How often do I trade": so many a day.

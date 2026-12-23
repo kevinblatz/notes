@@ -308,8 +308,8 @@ describe('Q timeframes and journal outcomes', () => {
   })
   it('reports wins over known outcomes including flat, and withholds the rate below the shared minimum', async () => {
     const report = reportEvidence(entries([trade(580, 110), trade(600, 0), trade(615, -133)]), 'What is my win rate?')
-    expect(report.context).toContain('You won 1 of 3 trades with results. That includes flat trades.')
-    expect(report.context).toContain('Win rate: not enough yet: 3 of 30.')
+    expect(report.context).toContain('You won 1 of 2 trades with results, 1 BE aside.')
+    expect(report.context).toContain('Win rate: not enough yet: 2 of 30.')
     expect(report.context).toContain('Too early to call it a pattern.')
     expect(report.context).not.toMatch(/\d%/)
     // Thirty results: the rate shows, with its 95% range.
@@ -319,7 +319,7 @@ describe('Q timeframes and journal outcomes', () => {
     expect(rate).toContain('Win rate: 40%, range 24–58%.')
     expect(rate).not.toContain('Too early')
     // The same two journals, as Q answers him.
-    expect((await asks('What is my win rate?', [trade(580, 110), trade(600, 0), trade(615, -133)], { now, config })).text).toMatch(/^1 of 3 won, 1 BE, .*No rate yet\. Only 3 so far\.$/)
+    expect((await asks('What is my win rate?', [trade(580, 110), trade(600, 0), trade(615, -133)], { now, config })).text).toMatch(/^1 of 2 won, 1 BE, .*No rate yet\. Only 2 so far\.$/)
     expect((await asks('What is my win rate?', thirty, { now, config })).text).toContain('12 of 30 won (40%, range 24–58%)')
   })
 })

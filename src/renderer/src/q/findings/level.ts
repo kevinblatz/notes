@@ -156,7 +156,7 @@ interface Tally {
 }
 
 function tally(rows: readonly Row[], sides: Sides, from: number, to: number): Tally {
-  const side = () => ({ n: 0, known: 0, wins: 0, made: 0, days: new Set<DayKey>() })
+  const side = () => ({ n: 0, decided: 0, wins: 0, made: 0, days: new Set<DayKey>() })
   const [b, a] = [side(), side()]
   for (let i = from; i < to; i++) {
     const at = sides[i]!
@@ -166,7 +166,8 @@ function tally(rows: readonly Row[], sides: Sides, from: number, to: number): Ta
     into.n++
     into.made += row.unit
     into.days.add(row.day)
-    if (row.outcome !== null) into.known++
+    // A share of wins is out of those won or lost, as everywhere he sees one.
+    if (row.outcome === 'win' || row.outcome === 'loss') into.decided++
     if (row.outcome === 'win') into.wins++
   }
   return {
@@ -175,7 +176,7 @@ function tally(rows: readonly Row[], sides: Sides, from: number, to: number): Ta
     told: a.n >= SIDE_MIN && b.n >= SIDE_MIN && a.days.size >= SIDE_DAYS && b.days.size >= SIDE_DAYS,
     many: enoughGroup(a.n, a.days.size) && enoughGroup(b.n, b.days.size),
     // Compared in whole numbers: 6 of 9 and 4 of 6 are the same.
-    wins: a.known && b.known ? way(a.wins * b.known - b.wins * a.known) : 0,
+    wins: a.decided && b.decided ? way(a.wins * b.decided - b.wins * a.decided) : 0,
     money: a.n && b.n ? way(a.made / a.n - b.made / b.n) : 0
   }
 }
@@ -347,7 +348,7 @@ export function* reading(table: Table, limits: Limits = {}, { held, upTo }: Opti
     }
     if (level === 'faded') return { ...finding, side: track.leads > 0 ? 'a' : 'b' }
     if (level === 'count') {
-      const [one, other] = [wilson(shownA.wins, shownA.known), wilson(shownB.wins, shownB.known)]
+      const [one, other] = [wilson(shownA.wins, shownA.decided), wilson(shownB.wins, shownB.decided)]
       // A gap so wide that the ranges part, and luck still explains it: not close, and not told either. Only the counts are.
       return { ...finding, why: track.looked && one[0] <= other[1] && other[0] <= one[1] ? 'close' : 'few' }
     }

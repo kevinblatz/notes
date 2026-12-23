@@ -148,7 +148,7 @@ it('reads personal numbers before teaching general definitions', async () => {
   expect(await query('My win rate')).not.toMatch(/\d%/)
   // Nothing is written on them, so there is no setup to lead: said so, and never one picked out.
   expect(await query('What are my best setups?')).toBe('You wrote no setup on these trades, so there’s nothing to pick from.')
-  expect(await query('Teach me about win rate')).toBe('How many of your trades won, out of all that have a result.')
+  expect(await query('Teach me about win rate')).toBe('How many of your trades won, out of all that won or lost. Breakevens are named beside it.')
 })
 it('keeps a question about his own calendar away from the news, and the economic calendar with it', async () => {
   const news = 'No market snapshot is available. Check News for feed status.'

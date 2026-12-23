@@ -53,7 +53,7 @@ export function recapped(ask: Ask, of: Of): Answer {
   const figures = figuresOf(of, rows)
   const { t, money } = figures
   const day = isDay(ask) || daysOf(rows) === 1
-  const won = rows.length > 3 ? `, ${t.wins} won${enough(t.known) ? ` (${rate(t.wins, t.known)})` : ''}` : ''
+  const won = rows.length > 3 ? `, ${t.wins} won${enough(t.decided) ? ` (${rate(t.wins, t.decided)})${t.flats > 0 ? `, ${t.flats} BE` : ''}` : ''}` : ''
   const head = under(scopeFor(ask, of), `${sumOnTrades(figures, rows.length)}${won}.`)
   const passes = ask.last === null ? passedOn(letGo(ask, of), of, !isDay(ask)) : ''
   if (rows.length < 4) return { text: say(head, each(rows, of, money, !isDay(ask)), passes, partly(ask.days, of)), ...(rows.length === 1 ? { entry: rows[0]!.id } : {}) }

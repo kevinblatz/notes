@@ -3,7 +3,7 @@ import { importedRoot, momentsOf } from '@shared/trades/import/entry'
 import { withoutQuotedNotes } from '@shared/trades/quotedNotes'
 import { stamp, intervalLabel } from './context'
 import { journalClock, windowsAt } from '@shared/trades/time'
-import { cuesOf, totals, valueText, winsAndLosses, type Journal, type Observation } from '../insights/model'
+import { cuesOf, evenWords, totals, valueText, winsAndLosses, type Journal, type Observation } from '../insights/model'
 import { pictureSimilarity, type PictureShape } from './pixels'
 import { adverseR, structuralSimilarity, structureAt, type History, type Structure } from './structure'
 import { writtenBefore } from '../research/decisions'
@@ -366,7 +366,7 @@ export function describe(matches: Match[], history?: History) {
   const mid = Math.floor(adverse.length / 2)
   const median = adverse.length ? (adverse[mid]! + adverse[Math.floor((adverse.length - 1) / 2)]!) / 2 : null
   // Wins always come with their n; the rate itself only from the shared minimum.
-  const win = rate(r.wins, r.known)
+  const win = r.known && !r.decided ? evenWords(r.flats) : rate(r.wins, r.decided)
   return { r, win, median, adverseN: adverse.length, mistakes, recurrent }
 }
 
@@ -393,7 +393,7 @@ export function summary(matches: Match[], history?: History, query?: Setup, weig
     extraContext(matches, query, weigh),
     recurrent ? 'Shared ' + recurrent.name + ' on ' + recurrent.count + '.' : '',
     mistakes ? 'Most frequent recorded mistake · ' + mistakes.name + ' on ' + mistakes.count + '.' : '',
-    r.known < MIN_SAMPLE ? 'Small sample. Treat these as examples.' : 'This selected history does not predict your next trade.'
+    r.decided < MIN_SAMPLE ? 'Small sample. Treat these as examples.' : 'This selected history does not predict your next trade.'
   ]
     .filter(Boolean)
     .join('\n')
