@@ -13,19 +13,23 @@ import { cleanMessage } from '../state/saver'
 import { openImageList } from './ImagePreview'
 import type { MenuEntry } from './ui'
 
-/** One picture of a note, as the note holds it. */
-export type NotePicture = { attachmentId: string; caption: string } & Record<string, unknown>
+/** One picture of a note, as the note holds it, and the words that stand with it. */
+export type NotePicture = { attachmentId: string; caption: string; words?: readonly RichNode[] } & Record<string, unknown>
 
-/** The pictures of a note open bigger, each with the words that stand with it, the `nth` of them first; ← and → go through the others. */
-export function openNotePictures(doc: RichDoc, nth: number): void {
+/** The pictures of a note in order, each with the words that stand with it. */
+export function picturesWithWords(doc: RichDoc): NotePicture[] {
   const blocks = doc.content ?? []
   const words = new Map<number, RichNode[]>()
   for (const set of setsOf(doc)) for (const at of set.pictures) words.set(at, set.words.map((index) => blocks[index]!))
-  const pictures = blocks.flatMap((block, at) => imagesOf({ type: 'doc', content: [block] }).map((picture) => ({ ...picture, words: words.get(at) })))
-  openImageList(pictures, nth)
+  return blocks.flatMap((block, at) => imagesOf({ type: 'doc', content: [block] }).map((picture) => ({ ...picture, words: words.get(at) })))
 }
 
-/** Copy it. `quiet`: with Ctrl+C, where nothing needs saying. */
+/** They open bigger, the `nth` of them first; ← and → go through the others. */
+export function openNotePictures(doc: RichDoc, nth: number): void {
+  openImageList(picturesWithWords(doc), nth)
+}
+
+/** Copy it. On a trade or a day it brings its words as its caption (lib/images.ts). `quiet`: with Ctrl+C, where nothing needs saying. */
 export async function copyNotePicture(picture: NotePicture, quiet = false): Promise<void> {
   try {
     await copyPicture(picture)

@@ -1,13 +1,13 @@
 /**
  * Which words of a note stand with which picture (shared/pictureWords.ts): the rule as a table of its
  * hard cases, the same rule read another way over random notes, the items a list of a note is made
- * of, and Organize, which carries nothing over the edge of a picture's words. Made-up words only.
+ * of, one picture's set by itself and as one caption, and Organize, which carries nothing over the edge of a picture's words. Made-up words only.
  */
 import { describe, expect, test } from 'vitest'
 import { IMAGE_NODE, withoutTimes } from '@shared/content'
 import { entriesOf } from '@shared/noteEntries'
 import { organizeNote } from '@shared/organize'
-import { itemsOf, keptUnder, kindsOf, setsOf } from '@shared/pictureWords'
+import { captionWith, itemsOf, keptUnder, kindsOf, setOfPicture, setsOf } from '@shared/pictureWords'
 import { logParagraph, quickNoteLine, snapshotCaption } from '@shared/sessionLog'
 import { Speller } from '@shared/spelling'
 import type { RichDoc, RichNode } from '@shared/types'
@@ -168,6 +168,28 @@ test('random notes: a line is with at most one set of pictures, the order stays,
   // It must have met what it is for.
   expect(sets).toBeGreaterThan(4000)
   expect(shared).toBeGreaterThan(300)
+})
+
+test('one picture of a note by itself: its set, counted as the note counts its pictures, those inside a quote or a list too', () => {
+  const d = doc(p('above'), pic(1), p('a'), quote(p('said'), pic(2), pic(3)), pic(4), pic(5), p(''), p('b'), p('c'), list('bulletList', [pic(6)]), pic(1))
+  const of = (nth: number): string | null => {
+    const set = setOfPicture(d, nth)
+    return set && `${set.pictures.map(words).join('+')}: ${set.words.map(words).join(' / ') || '-'}`
+  }
+  expect([0, 1, 2, 3, 4, 5, 6].map(of)).toEqual(['P1: a', 'P2: -', 'P3: -', 'P4+P5: b / c', 'P4+P5: b / c', 'P6: -', 'P1: -'])
+  expect([of(-1), of(7), setOfPicture(doc(), 0)]).toEqual([null, null, null])
+})
+
+test('its caption and its words as one caption: whole lines, each item and each part of a broken line by itself, none cut in two', () => {
+  expect(captionWith('  the sweep ', [p('swept the low,\n  waiting'), list('taskList', [p('bigger chart')], [p('waited for the close')]), { type: 'paragraph', content: [{ type: 'text', text: 'long' }, br, { type: 'text', text: 'off the gap' }] }], 200)).toBe(
+    'the sweep · swept the low, · waiting · bigger chart · waited for the close · long · off the gap'
+  )
+  expect(captionWith('', [], 200)).toBe('')
+  expect(captionWith('', [p('one'), p(''), p('two')], 200)).toBe('one · two')
+  expect(captionWith('', [p('one'), p('two'), p('three')], 9)).toBe('one …')
+  expect(captionWith('', [p('one'), p('two'), p('three')], 11)).toBe('one · two …')
+  expect(captionWith('', [p('a line longer than all of it')], 10)).toBe('a line l …')
+  expect(captionWith('', lines(400).map((line) => p(line)), 2000).length).toBeLessThanOrEqual(2000)
 })
 
 test('Organize carries no sentence out of a picture’s words and none into them, and regroups the rest as before', () => {

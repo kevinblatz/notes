@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { IMAGE_NODE } from '@shared/content'
 import { entryFromNote } from '@shared/trades/noteToEntry'
 import type { Note, RichNode } from '@shared/types'
@@ -91,6 +91,76 @@ describe('a note as the start of an entry', () => {
     // The same moment on a Tokyo clock is Thursday 09:30.
     expect(entryFromNote(note({ createdAt: Date.UTC(2026, 10, 26, 0, 30) }), { ...options, zone: 'Asia/Tokyo' }).day).toBe('2026-11-26')
     expect(entryFromNote(note({ createdAt: Date.UTC(2026, 10, 25, 4, 0) }), { ...options, zone: 'Asia/Tokyo' }).day).toBe('2026-11-25')
+  })
+
+  describe('chosen on one of its pictures', () => {
+    const zone = process.env.TZ
+    beforeAll(() => {
+      process.env.TZ = 'America/Chicago'
+    })
+    afterAll(() => {
+      if (zone === undefined) delete process.env.TZ
+      else process.env.TZ = zone
+    })
+    /** A moment on Chicago's clock in November 2026 (CST). */
+    const ct = (day: number, clock: string): number => Date.parse(`2026-11-${day}T${clock}:00-06:00`)
+    const bullets = (...lines: string[]): RichNode => ({ type: 'bulletList', content: lines.map((line) => ({ type: 'listItem', content: [paragraph(line)] })) })
+    const EMPTY: RichNode = { type: 'paragraph' }
+    const content = {
+      type: 'doc' as const,
+      content: [
+        paragraph('plan: one idea at a time'),
+        image('att-00000001', { caption: 'the sweep', writtenAt: ct(25, '08:52') }),
+        paragraph('swept the low, waiting on the retest'),
+        image('att-00000002', { writtenAt: ct(26, '10:11') }),
+        image('att-00000003', { writtenAt: ct(26, '10:12'), naturalWidth: 1920, naturalHeight: 1080 }),
+        paragraph('long off the gap'),
+        bullets('part off at the old high', 'rest left on'),
+        EMPTY,
+        paragraph('water'),
+        image('att-00000001', { writtenAt: ct(27, '09:00') }),
+        EMPTY,
+        EMPTY,
+        paragraph('loose words'),
+        { type: 'blockquote', content: [image('att-00000004', { writtenAt: ct(27, '09:30') }), paragraph('someone else said so')] },
+        paragraph('under the quote')
+      ]
+    }
+    const day = note({ title: '11/25 trades', plainText: 'all of it', content })
+    const of = (only: number, from = day) => {
+      const { rawText, shots, day } = entryFromNote(from, { ...options, only })
+      return [rawText, shots.map((shot) => shot.attachmentId.slice(-1)).join(''), day]
+    }
+
+    it('takes that one with the words under it, on the day he put it in, and leaves the title and everything else', () => {
+      expect(of(0)).toEqual(['swept the low, waiting on the retest', '1', '2026-11-25'])
+      expect(entryFromNote(day, { ...options, only: 0 }).shots[0]).toMatchObject({ caption: 'the sweep', role: 'entry' })
+    })
+
+    it('pictures that stand together go together, whichever he chose', () => {
+      expect(of(1)).toEqual(['long off the gap\npart off at the old high\nrest left on', '23', '2026-11-26'])
+      expect(of(2)).toEqual(of(1))
+      expect(entryFromNote(day, { ...options, only: 2 }).shots[1]).toMatchObject({ width: 1920, height: 1080 })
+    })
+
+    it('the same picture put in twice is told apart: its second place has no words, and its own day', () => {
+      expect(of(3)).toEqual(['', '1', '2026-11-27'])
+    })
+
+    it('one inside a quote is that picture alone', () => {
+      expect(of(4)).toEqual(['', '4', '2026-11-27'])
+    })
+
+    it('one without a time is of the day the note was made; one in a session log of the log’s day, whenever he put it in', () => {
+      const old = note({ content: { type: 'doc', content: [image('att-00000001'), paragraph('from before times were kept')] } })
+      expect(of(0, old)).toEqual(['from before times were kept', '1', '2026-11-25'])
+      const log = note({ title: 'Session log · Thu 19 Nov', extra: { sessionLog: '2026-11-19' }, content: { type: 'doc', content: [image('att-00000001', { writtenAt: ct(20, '07:00') }), paragraph('in on the retest')] } })
+      expect(of(0, log)).toEqual(['in on the retest', '1', '2026-11-19'])
+    })
+
+    it('a picture that is not in the note any more is the whole note, as before', () => {
+      expect(entryFromNote(day, { ...options, only: 9 }).rawText).toBe('11/25 trades\nall of it')
+    })
   })
 
   it('does not change the note', () => {

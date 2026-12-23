@@ -60,9 +60,10 @@
  */
 import { BOOK_NAME, BOOKS, bookOf, calendarNames, calendarsOf, changedIn, daySlot, inBoth, inCalendarsOf, legBook, movedTo, otherBook, seenIn, shownIn, slotOfRecord, standsIn, withBook, withPartBooks } from '@shared/trades/book'
 import { entriesToCsv } from '@shared/trades/csv'
+import { captionWith } from '@shared/pictureWords'
 import { isLive } from '@shared/trades/query'
 import { newEntryData } from '@shared/trades/reader/apply'
-import { cleanLabel, isEmptyDay, isEmptyEntry, MAX_PARAGRAPH, MAX_SHOTS, sanitizeEntryData, tooLong } from '@shared/trades/sanitize'
+import { cleanLabel, isEmptyDay, isEmptyEntry, MAX_CAPTION, MAX_PARAGRAPH, MAX_SHOTS, sanitizeEntryData, tooLong } from '@shared/trades/sanitize'
 import { computerZone, isDayKey, isTimeZone, reclocked, shiftWindows, tradingDayAt } from '@shared/trades/time'
 import type { ChartFit } from '@shared/trades/chart/types'
 import type { EntryRestoreResult } from '@shared/types'
@@ -86,7 +87,7 @@ import type {
 import { api } from '../lib/api'
 import { newId } from '../lib/ids'
 import { motionReduced } from '../lib/flip'
-import { importImageFile } from '../lib/images'
+import { pictureForTrade } from '../lib/images'
 import { finishOpenFields } from '../lib/leaving'
 import { announce, registerFlusher, reportUnsavedFrom, toast } from '../state/actions'
 import { endInlineTyping } from '../state/hotkeys'
@@ -1601,13 +1602,13 @@ export async function addShots(files: readonly File[], target: ShotTarget = 'aut
   return attach(metas, went === undefined ? target : { entryId: went }, place)
 }
 
-/** Store picture files as attachments. One that cannot be read is said by a toast and left out. */
+/** Store picture files as attachments. One he copied out of a note has the words under it there as its caption. One that cannot be read is said by a toast and left out. */
 async function importPictures(pictures: readonly File[]): Promise<ShotMeta[]> {
   const metas: ShotMeta[] = []
   for (const file of pictures) {
     try {
-      const image = await importImageFile(file)
-      metas.push({ attachmentId: image.attachment.id, width: image.width, height: image.height })
+      const { caption, words, ...picture } = await pictureForTrade(file)
+      metas.push({ ...picture, caption: captionWith(caption, words, MAX_CAPTION) })
     } catch (error) {
       toast(cleanMessage(error), { kind: 'error', duration: 9000 })
     }

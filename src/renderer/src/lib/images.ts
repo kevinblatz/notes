@@ -4,7 +4,7 @@
  * managed attachments folder. Nothing is uploaded anywhere and the clipboard is only read at
  * the moment the user pastes.
  */
-import { attachmentUrl, type AttachmentMeta } from '@shared/types'
+import { attachmentUrl, type AttachmentMeta, type RichNode } from '@shared/types'
 import { api } from './api'
 import { sanitizePastedHtml } from './pasteSanitizer'
 
@@ -87,16 +87,31 @@ export function importImageFile(file: File): Promise<ImportedImage> {
   return arrive(readIn(file))
 }
 
-/** A picture as a note holds it. */
-export type PictureAttrs = { attachmentId: string } & Record<string, unknown>
+/** A picture as a note holds it, and the words that stood with it when he copied it there. */
+export type PictureAttrs = { attachmentId: string; words?: readonly RichNode[] } & Record<string, unknown>
 
-/** The picture of a file as a note takes it in: stored now, or, when he copied it out of a note, as that note held it. */
+/** The picture of a file as a note takes it in: stored now, or, when he copied it out of a note, as that note held it. Copied alone it goes alone: its words stay where they are. */
 export function pictureForNote(file: File): Promise<PictureAttrs> {
   return arrive(
     copiedHere(file).then(async (own) => {
-      if (own) return own
+      if (own) {
+        const { words, ...held } = own
+        return held
+      }
       const { attachment, width, height } = await readIn(file)
       return { attachmentId: attachment.id, width: 100, caption: '', naturalWidth: width, naturalHeight: height }
+    })
+  )
+}
+
+/** The same for a trade or a day, which keep pictures and no note: one he copied out of a note comes with its caption and the words that stood with it. */
+export function pictureForTrade(file: File): Promise<{ attachmentId: string; width: number | null; height: number | null; caption: string; words: readonly RichNode[] }> {
+  const size = (value: unknown): number | null => (typeof value === 'number' && value > 0 ? Math.round(value) : null)
+  return arrive(
+    copiedHere(file).then(async (own) => {
+      if (own) return { attachmentId: own.attachmentId, width: size(own.naturalWidth), height: size(own.naturalHeight), caption: typeof own.caption === 'string' ? own.caption : '', words: own.words ?? [] }
+      const { attachment, width, height } = await readIn(file)
+      return { attachmentId: attachment.id, width, height, caption: '', words: [] }
     })
   )
 }

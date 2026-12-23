@@ -11,6 +11,7 @@ import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/p
 import { Mapping, ReplaceAroundStep, ReplaceStep, type Mappable } from '@tiptap/pm/transform'
 import { IMAGE_NODE } from '@shared/content'
 import { kindOf, pictureSets, type BlockKind, type PictureSet } from '@shared/pictureWords'
+import type { RichNode } from '@shared/types'
 
 export const isPicture = (node: PMNode | null | undefined): node is PMNode => node?.type.name === IMAGE_NODE
 
@@ -51,6 +52,13 @@ export function afterItsWords(doc: PMNode, pos: number): number {
   if (!set) return pos + doc.nodeAt(pos)!.nodeSize
   // The empty line kept for its words is still free: the next picture stands on it.
   return blockStart(doc, set.words.length > 0 ? set.end : set.pictures.at(-1)! + 1)
+}
+
+/** The words that stand with the picture at a place, as the note holds them. */
+export function wordsUnder(doc: PMNode, pos: number): RichNode[] {
+  const $pos = doc.resolve(pos)
+  const set = $pos.depth === 0 ? setAround(kindsIn(doc), $pos.index()) : undefined
+  return (set?.words ?? []).map((index) => doc.child(index).toJSON() as RichNode)
 }
 
 /** How many of the note's pictures stand before a place: which one the picture there is. */

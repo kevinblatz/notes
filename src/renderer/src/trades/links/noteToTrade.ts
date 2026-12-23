@@ -4,8 +4,9 @@
  *   1. The Trades tab comes forward (an open note is written and closed first, as for any
  *      switch), and the journal is fetched if it was not yet.
  *   2. `entryFromNote` gives the note's words, its pictures (the same attachments, no copies)
- *      and its day; a new entry is made from them, linked with the note (`noteIds`). The note
- *      itself is never changed.
+ *      and its day; chosen on one of its pictures (`only`), that picture with the words under it
+ *      and the day he put it in. A new entry is made from them, linked with the note (`noteIds`).
+ *      The note itself is never changed.
  *   3. The words are read exactly as Enter in the box reads them (box/reading.ts): his words
  *      saved, then the fill as ONE undo step, "Filled 6 from your words".
  *   4. The entry's page opens, and a toast says what was filled, with Undo for the fill.
@@ -56,7 +57,8 @@ async function undoFill(id: string, label: string, before: EntryData): Promise<v
   if (entryById(id)) await updateEntry(id, () => before)
 }
 
-export async function logNoteAsTrade(noteId: string): Promise<string | null> {
+/** `only`: which of the note's pictures it was chosen on, the first being 0. */
+export async function logNoteAsTrade(noteId: string, only?: number): Promise<string | null> {
   const before = getState()
   // A note being written for the first time is in the store only once it is written (the switch does that).
   const open = before.view.mode === 'note' && before.view.noteId === noteId
@@ -69,14 +71,15 @@ export async function logNoteAsTrade(noteId: string): Promise<string | null> {
 
   const state = getTrades()
   const config = state.config
-  const seed = entryFromNote(note, { zone: config.profile.timeZone })
+  const seed = entryFromNote(note, { zone: config.profile.timeZone, only })
   const data = entryDataFromNote(seed, noteId, newEntryData(appNow(), config, lastEntryWithLegs(state)), config, todayOf(state))
   const entry = createEntry(data)
   closePages()
   openEntry(entry.id)
 
   if (data.rawText.trim() === '') {
-    toast(data.shots.length > 0 ? 'Saved the note’s pictures as a trade.' : 'Made a trade from the note. It had no words to fill in from.')
+    const saved = only === undefined ? 'the note’s pictures' : data.shots.length === 1 ? 'the picture' : 'the pictures'
+    toast(data.shots.length > 0 ? `Saved ${saved} as a trade.` : 'Made a trade from the note. It had no words to fill in from.')
     return entry.id
   }
   // The same reading as Enter in the box: his words first, then the fill as one undo step.

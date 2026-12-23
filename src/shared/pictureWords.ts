@@ -69,6 +69,7 @@ export function pictureSets(kinds: readonly BlockKind[]): PictureSet[] {
 
 const textOf = (node: RichNode): string => (node.type === 'text' ? (node.text ?? '') : (node.content ?? []).map(textOf).join(''))
 const holdsPicture = (node: RichNode): boolean => (node.content ?? []).some((child) => child.type === IMAGE_NODE || holdsPicture(child))
+const picturesIn = (node: RichNode): RichNode[] => (node.type === IMAGE_NODE ? [node] : (node.content ?? []).flatMap(picturesIn))
 
 export const kindsOf = (doc: RichDoc): BlockKind[] => (doc.content ?? []).map((node) => kindOf(node.type, node.type === 'paragraph' ? textOf(node) : '', holdsPicture(node), node.attrs?.caption))
 
@@ -90,6 +91,43 @@ export function itemsOf(doc: RichDoc, entries: readonly NoteEntry[]): NoteItem[]
     item[entry.kind === 'picture' ? 'pictures' : 'words'].push(entry)
   }
   return items
+}
+
+/**
+ * The nth picture of a note (as `imagesOf` counts them) by itself: the blocks of the set it stands in,
+ * its pictures and its words apart. One inside a quote or a list is alone, and has no words. Null
+ * when the note has no such picture.
+ */
+export function setOfPicture(doc: RichDoc, nth: number): { pictures: RichNode[]; words: RichNode[] } | null {
+  const blocks = doc.content ?? []
+  let before = 0
+  for (const [at, block] of blocks.entries()) {
+    const inside = picturesIn(block)
+    before += inside.length
+    if (nth < 0 || nth >= before) continue
+    const set = setsOf(doc).find(({ pictures }) => pictures.includes(at))
+    const pick = (indexes: readonly number[]): RichNode[] => indexes.map((index) => blocks[index]!)
+    return set ? { pictures: pick(set.pictures), words: pick(set.words) } : { pictures: [inside[nth - before + inside.length]!], words: [] }
+  }
+  return null
+}
+
+/** The lines of a block as they read: a list's items, one by one. */
+const linesOf = (node: RichNode): string[] =>
+  (node.content ?? []).some((child) => child.type === 'text') ? (node.content ?? []).map((child) => (child.type === 'hardBreak' ? '\n' : textOf(child))).join('').split('\n') : (node.content ?? []).flatMap(linesOf)
+
+/** A picture's own caption and the words under it as one caption, for a place that keeps pictures and no note: at most `most` letters, whole lines, "…" when there were more. */
+export function captionWith(caption: string, words: readonly RichNode[], most: number): string {
+  const lines = [caption, ...words.flatMap(linesOf)].map((line) => line.replace(/\s+/g, ' ').trim()).filter(Boolean)
+  const all = lines.join(' · ')
+  if (all.length <= most) return all
+  let said = ''
+  for (const line of lines) {
+    const next = said ? `${said} · ${line}` : line
+    if (next.length > most - 2) break
+    said = next
+  }
+  return `${said || lines[0]!.slice(0, most - 2).trimEnd()} …`
 }
 
 /**

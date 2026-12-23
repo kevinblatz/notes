@@ -40,7 +40,7 @@ import { keys } from '../../lib/platform'
 import { useKeyboardHome } from './keyboardHome'
 import { pasteImageFiles } from './pasteImages'
 import { dropPlace } from './pictureDrag'
-import { picturesBefore } from './pictureWords'
+import { picturesBefore, wordsUnder } from './pictureWords'
 import { followTitleThroughUndo, isOrganizeShortcut, organizeOpenNote, type TitleAccess } from './organizeAction'
 import { spellingExtension, spellKey, wordAtPosition } from './spelling'
 
@@ -294,7 +294,7 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
           const { selection } = pmView.state
           if (!(selection instanceof NodeSelection) || selection.node.type.name !== IMAGE_NODE) return false
           event.preventDefault()
-          void copyNotePicture(selection.node.attrs as NotePicture, true)
+          void copyNotePicture({ ...(selection.node.attrs as NotePicture), words: wordsUnder(pmView.state.doc, selection.from) }, true)
           return true
         }
       },
@@ -783,7 +783,7 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
           entries={[
             ...(picture
               ? [
-                  ...pictureEntries(picture.attrs, () => openNotePictures(editor.getJSON() as RichDoc, picturesBefore(editor.state.doc, picture.pos))),
+                  ...pictureEntries({ ...picture.attrs, words: wordsUnder(editor.state.doc, picture.pos) }, () => openNotePictures(editor.getJSON() as RichDoc, picturesBefore(editor.state.doc, picture.pos))),
                   ...(drawingScaleAttr(picture.attrs.drawing) === null ? [{ label: 'Draw on this', icon: <Pencil size={15} />, onSelect: () => openDrawing({ kind: 'mark', attachmentId: picture.attrs.attachmentId, getPos: () => picture.pos }) }] : []),
                   { kind: 'separator' as const }
                 ]
@@ -800,8 +800,8 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
                   )
               : editEntries(hasSelection, refocusText)),
             { kind: 'separator' },
-            // The journal's code is fetched only when this is first used; the note is written and closed first.
-            { label: 'Log as a trade', onSelect: () => void import('../../trades/links/noteToTrade').then((module) => module.logNoteAsTrade(view.noteId)) },
+            // The journal's code is fetched only when this is first used; the note is written and closed first. On a picture: that one, with the words under it.
+            { label: 'Log as a trade', onSelect: () => void import('../../trades/links/noteToTrade').then((module) => module.logNoteAsTrade(view.noteId, picture ? picturesBefore(editor.state.doc, picture.pos) : undefined)) },
             { label: 'Earlier versions', onSelect: () => menu && showVersions(menu.x, menu.y) }
           ]}
         />

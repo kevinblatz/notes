@@ -13,7 +13,7 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChartCandlestick, ChevronsDo
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type AnimationEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { hasPicture } from '@shared/compactCard'
-import { imagesOf, noteLabel } from '@shared/content'
+import { noteLabel } from '@shared/content'
 import type { MoveDirection } from '@shared/layout'
 import { qReads } from '@shared/qSwitch'
 import type { Note } from '@shared/types'
@@ -23,7 +23,7 @@ import { useStore, type CaretHint } from '../state/store'
 import { fadeOf } from './cardFade'
 import { NoteContent } from './NoteContent'
 import { NoteStamps } from './NoteStamps'
-import { openNotePictures, pictureEntries } from './pictureMenu'
+import { openNotePictures, pictureEntries, picturesWithWords } from './pictureMenu'
 import { IconButton, MenuList, Popover, type MenuEntry } from './ui'
 
 interface Props {
@@ -153,7 +153,7 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
   }
 
   const nth = menu?.picture ?? -1
-  const clicked = useMemo(() => (nth < 0 ? undefined : imagesOf(note.content)[nth]), [nth, note.content])
+  const clicked = useMemo(() => (nth < 0 ? undefined : picturesWithWords(note.content)[nth]), [nth, note.content])
   const entries: MenuEntry[] = !menuOpen ? [] : [
     ...(clicked ? [...pictureEntries(clicked, () => openNotePictures(note.content, nth)), { kind: 'separator' as const }] : []),
     { label: 'Open', icon: <Pencil size={15} />, hint: 'Enter', onSelect: () => openNote(note.id) },
@@ -163,8 +163,8 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
       icon: note.collapsed ? <ChevronsUpDown size={15} /> : <ChevronsDownUp size={15} />,
       onSelect: () => setCollapsed(note.id, !note.collapsed)
     },
-    // The journal's code is fetched only when this is first used.
-    { label: 'Log as a trade', icon: <ChartCandlestick size={15} />, onSelect: () => void import('../trades/links/noteToTrade').then((module) => module.logNoteAsTrade(note.id)) },
+    // The journal's code is fetched only when this is first used. On a picture: that one, with the words under it.
+    { label: 'Log as a trade', icon: <ChartCandlestick size={15} />, onSelect: () => void import('../trades/links/noteToTrade').then((module) => module.logNoteAsTrade(note.id, clicked ? nth : undefined)) },
     // The q switch, as at the top of the open note (shared/qSwitch.ts): ticked while q keeps it.
     { label: 'Keep in q’s logs', checked: qOn, onSelect: () => setNoteQ(note.id, !qOn) },
     { label: 'Earlier versions', icon: <History size={15} />, onSelect: () => openNote(note.id, null, { versions: true }) },
