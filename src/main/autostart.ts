@@ -18,8 +18,12 @@ export interface EnteredCopy {
   set: (copy: string) => void
 }
 
-/** This copy: when its file was put there, and where. Installed again it is another one. */
-const thisCopy = (): string => `${Math.round(statSync(program()).birthtimeMs)} ${program()}`
+/**
+ * This copy: when its file was put there, and where. Installed again it is another one. Not by the date it
+ * was created: a file that takes the place of another within 15 seconds, as in an update, gets the old one's
+ * from Windows.
+ */
+const thisCopy = (): string => `${Math.round(statSync(program()).ctimeMs)} ${program()}`
 const fileOf = (copy: string): string => copy.slice(copy.indexOf(' ') + 1)
 
 export function autostartSupported(): boolean {
