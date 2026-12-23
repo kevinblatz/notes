@@ -93,7 +93,7 @@ test('a compact card draws a chart from a small copy, made once; a roomy card an
   await again()
   await expect.poll(drawn).toEqual(['?v=small', 720])
   expect(await picture.boundingBox(), 'the card looks as it did').toEqual(place)
-  await picture.click()
+  await page.locator('.board .note-image-zoom').click()
   await expect.poll(() => page.locator('[data-testid="image-preview"] img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1920)
   await page.keyboard.press('Escape')
 
