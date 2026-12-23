@@ -4,7 +4,7 @@
  * explicit confirmation. Above them one line for the copy made by itself every day (DailyCopy), below
  * them the copies made when the app was updated (UpgradeCopies).
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ExportResult, ImportMode, ImportPreview, ImportResult } from '@shared/types'
 import { api } from '../lib/api'
 import { flushAll, reloadAfterImport, restoreNote, restoreTrashedEntry, whileRestoring } from '../state/actions'
@@ -30,6 +30,12 @@ export function BackupPanel() {
   const [confirmReplace, setConfirmReplace] = useState(false)
   const [result, setResult] = useState<ImportResult | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // What a backup would bring is worked out beside the notes as they are: nothing comes in from his other computer meanwhile (state/sync.ts).
+  const open = busy !== null || preview !== null
+  useEffect(() => {
+    document.documentElement.toggleAttribute('data-backup-open', open)
+    return () => document.documentElement.removeAttribute('data-backup-open')
+  }, [open])
   const copies = useCopies()
 
   const run = async (label: string, work: () => Promise<void>): Promise<void> => {

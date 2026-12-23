@@ -5,12 +5,13 @@
  */
 import { flushSync } from 'react-dom'
 import type { ItemKey, SyncApplied, SyncPage, SyncPlace } from '@shared/sync/types'
+import { noteLabel } from '@shared/content'
 import { layoutsEqual } from '@shared/layout'
 import { api } from '../lib/api'
 import { picturesCame } from '../lib/latePictures'
 import { hold } from '../lib/reveal'
 import { useDrawingSession } from '../components/editor/drawingSession'
-import { flushAll, isRestoring, journalIfLoaded, layoutStored, openNoteGone, openNoteWaits, openPanel, takeIntoEditor } from './actions'
+import { flushAll, isRestoring, journalIfLoaded, layoutStored, openNoteGone, openNoteWaits, openPanel, restoreNote, takeIntoEditor, toast } from './actions'
 import { mergingReady } from './merging'
 import { pageSettled, replacePageStore, takePageStore } from './pageStore'
 import { cleanMessage } from './saver'
@@ -27,7 +28,6 @@ let dragging = false
 
 /** He is in the middle of something: nothing may change under his hands. */
 function busy(): boolean {
-  const { panel } = getState()
   const root = document.documentElement
   return (
     performance.now() - lastKey < QUIET_MS ||
@@ -37,8 +37,8 @@ function busy(): boolean {
     root.hasAttribute('data-dragging-note') ||
     root.hasAttribute('data-recording') ||
     isRestoring() ||
-    // A backup may be open there, and an import here.
-    panel === 'backup' ||
+    // A backup is open there, or an import here.
+    root.hasAttribute('data-backup-open') ||
     journalIfLoaded()?.isImporting() === true
   )
 }
@@ -96,6 +96,8 @@ async function takeIn(what: SyncApplied): Promise<void> {
     const came = new Map(read.notes.map((note) => [note.id, note]))
     const gone = [...what.notesGone, ...what.notes].filter((id) => !came.has(id))
     const place = cardInSight()
+    const { view: before, notes: had } = getState()
+    const open = before.mode === 'note' ? had[before.noteId] : undefined
     flushSync(() =>
       setState((s) => {
         const notes = { ...s.notes }
@@ -119,7 +121,7 @@ async function takeIn(what: SyncApplied): Promise<void> {
     if (view.mode === 'note') {
       const note = came.get(view.noteId)
       if (note) takeIntoEditor(note)
-      else if (gone.includes(view.noteId)) await openNoteLeft(view.noteId)
+      else if (gone.includes(view.noteId)) await openNoteLeft(view.noteId, open ? noteLabel(open, 40) : 'The note')
     }
   }
   if (what.journal) await journalIfLoaded()?.takeInJournal()
@@ -127,7 +129,7 @@ async function takeIn(what: SyncApplied): Promise<void> {
 }
 
 /** The note he has open went to Trash on his other computer. Written on since, it comes back with his words. */
-async function openNoteLeft(noteId: string): Promise<void> {
+async function openNoteLeft(noteId: string, label: string): Promise<void> {
   if (openNoteWaits()) {
     const back = await api.restoreNote(noteId)
     if (back) {
@@ -137,6 +139,10 @@ async function openNoteLeft(noteId: string): Promise<void> {
     }
   }
   openNoteGone()
+  // He was reading it: a word on where it went.
+  const from = getState().sync?.peers ?? []
+  const where = from.length === 1 ? `on your ${from[0]!.name}` : 'on your other computer'
+  toast(`"${label}" was moved to Trash ${where}.`, { action: { label: 'Bring it back', run: () => void restoreNote(noteId) }, duration: 9000 })
 }
 
 async function takePage({ token, mode, page, gone }: SyncPage): Promise<void> {

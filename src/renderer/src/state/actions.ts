@@ -182,7 +182,7 @@ export const takeIntoEditor = (note: Note): void => activeSaver?.takeIn(note)
 /** He has written in the open note since it was last stored. */
 export const openNoteWaits = (): boolean => activeSaver?.waiting === true
 
-/** The open note was taken away on his other computer: the board shows, with nothing said of it. */
+/** The open note was taken away on his other computer: the board shows (sync.ts says where it went). */
 export function openNoteGone(): void {
   activeSaver = null
   activeEditor = null

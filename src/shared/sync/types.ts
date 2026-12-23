@@ -64,6 +64,10 @@ export interface SyncPeer {
   name: string
   /** When something of it was last taken in here. */
   lastTakenAt: number | null
+  /** It has not taken in yet what was sent last: the app is closed there. */
+  behind?: true
+  /** He pressed "Stop syncing" there. */
+  stopped?: true
 }
 
 export type SyncTrouble =
@@ -82,6 +86,14 @@ export interface SyncState {
   place: { name: string; path: string } | null
   /** Off: the cloud folders found here. */
   places: SyncPlace[]
+  /** Off: they are still being looked for. */
+  looking?: true
+  /** The folder has not been looked through yet, or that takes long just now: whether all is the same is not known. */
+  checking?: true
+  /** Something new is there and comes in once he pauses. */
+  waiting?: true
+  /** Something he has just written goes over once he pauses. */
+  unsent?: true
   peers: SyncPeer[]
   /** Something is being brought in or sent; `pictures`: how many are still to go. */
   working: { way: 'in' | 'out'; from: string | null; pictures: number } | null

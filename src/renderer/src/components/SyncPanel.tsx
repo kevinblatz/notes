@@ -37,10 +37,22 @@ export function syncWords(state: SyncState, now: number): string[] {
   const said: string[] = []
   const working = state.working
   if (state.peers.length > 0) {
-    const same = !working && !state.trouble
+    const names = (those: SyncPeer[]): string => list(those.map((peer) => peer.name))
+    const [stopped, behind] = [state.peers.filter((peer) => peer.stopped), state.peers.filter((peer) => peer.behind && !peer.stopped)]
+    const calm = !working && !state.trouble
+    const same = calm && !state.checking && !state.waiting && !state.unsent && stopped.length + behind.length === 0
     const last = (peer: SyncPeer): string => `Last change from ${state.peers.length === 1 && same ? 'it' : `your ${peer.name}`}: ${lastChange(peer.lastTakenAt!, now)}.`
-    if (same) said.push(`Same as your ${list(state.peers.map((peer) => peer.name))}.`)
+    if (same) said.push(`Same as your ${names(state.peers)}.`)
+    else if (calm) {
+      if (state.waiting) said.push(`Something new from your ${names(state.peers)} comes in when you pause.`)
+      else if (state.checking) said.push(`Looking in ${place} for what is new…`)
+      else if (state.unsent) said.push(`What you just wrote goes to ${place} in a moment.`)
+      if (stopped.length > 0) said.push(`Syncing is stopped on your ${names(stopped)}. What you write waits in ${place} until you turn it on there again.`)
+      if (behind.length > 0 && !state.unsent) said.push(`What you wrote is in ${place}. Your ${names(behind)} takes it in when Trading Notes is open there.`)
+    }
     if (working?.way !== 'in') said.push(...state.peers.filter((peer) => peer.lastTakenAt !== null).map(last))
+  } else if (!working && !state.trouble && (state.checking || state.unsent)) {
+    said.push(state.checking ? `Looking in ${place}…` : `Your notes go to ${place} in a moment.`)
   } else if (!working && !state.trouble) {
     said.push(`Your notes are in ${place} now. On your other computer: gear, Sync computers, ${isKnown(place) ? `Use ${place}` : 'Choose another folder, and pick this same one'}.`)
   }
@@ -99,15 +111,17 @@ export function SyncPanel() {
           <p className="setting-help">
             Keep your PC and your Mac the same: notes, trades, pictures and what Q remembers. It goes through a cloud folder you already have, in your own account.
           </p>
-          {state.places.length === 0 ? (
+          {state.looking ? (
+            <p className="setting-help" role="status" data-testid="sync-looking">Looking for your cloud folders…</p>
+          ) : state.places.length === 0 ? (
             <p className="setting-help" data-testid="sync-none">Install OneDrive, iCloud Drive, Google Drive or Dropbox on both computers and sign in, then come back here.</p>
           ) : null}
-          <div className="button-row sync-places">
+          {state.looking ? null : <div className="button-row sync-places">
             {state.places.filter((place) => place.holds === null).map(use)}
             <button type="button" className="small-button" disabled={busy} onClick={() => run(() => startSyncWith(null))} data-testid="sync-choose">
               Choose another folder…
             </button>
-          </div>
+          </div>}
         </section>
       )}
       {error ? <p className="setting-warning" role="alert">{error}</p> : null}

@@ -47,6 +47,12 @@ const KEEP_BACKUPS = 2
 const SLOW_MS = 5 * 60 * 1000
 /** Another computer was on and has not taken what was sent for this long: it never arrived there. */
 const NOT_ARRIVING_MS = 24 * 60 * 60 * 1000
+/** Beside its states: he pressed "Stop syncing" there. */
+const STOPPED = 'stopped'
+/** A round longer than this is said to be under way. */
+const SLOWLY_MS = 3000
+/** Whether a folder holds his notes has to be answered this fast, or it is offered like any other. */
+const HOLDS_MS = 8000
 const GONE_TEXT = 'null'
 const GONE = hashOf(GONE_TEXT)
 
@@ -65,12 +71,23 @@ interface Peer {
   at: number
   lastTakenAt: number | null
   was: StateHead['was']
+  /** The newest state of ours it has taken in. */
+  has?: number
+  stopped?: boolean
+  /** Worked out at the end of a round (`behind`). */
+  behind?: boolean
 }
 
 /** A state of another computer that still has something for this one. */
 interface Incoming {
   counter: number
   items: StateItem[]
+}
+
+/** What comes of it within `ms`, else nothing. */
+async function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
+  let timer: NodeJS.Timeout | undefined
+  return Promise.race([work, new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), ms)))]).finally(() => clearTimeout(timer))
 }
 
 /** The app was closed in the middle of a round. */
@@ -131,6 +148,13 @@ class Engine implements Sync {
   /** Pictures another computer found damaged there. */
   private readonly again = new Set<string>()
   private swept = false
+  /** The cloud folders have been looked for since the start. */
+  private looked = false
+  /** A round has gone all the way through since the start. */
+  private checked = false
+  /** The round under way takes long: whether all is the same is not known. */
+  private slowly = false
+  private waits = false
   /** The notes file is an older copy that took the place of a damaged one. */
   private putBackFile: string
   /** Whether the files of the pictures were looked for since the start. */
@@ -164,7 +188,11 @@ class Engine implements Sync {
       on: this.place !== null,
       place: this.place && { name: this.place.name, path: this.place.path },
       places: this.place ? [] : this.places,
-      peers: real.map((peer): SyncPeer => ({ id: peer.id, name: peer.name === own ? `other ${peer.name}` : peer.name, lastTakenAt: peer.lastTakenAt })),
+      ...(!this.place && !this.looked ? { looking: true as const } : {}),
+      ...(this.place && (!this.checked || this.slowly) ? { checking: true as const } : {}),
+      ...(this.place && this.waits ? { waiting: true as const } : {}),
+      ...(this.place && this.checked && this.unsent ? { unsent: true as const } : {}),
+      peers: real.map((peer): SyncPeer => ({ id: peer.id, name: peer.name === own ? `other ${peer.name}` : peer.name, lastTakenAt: peer.lastTakenAt, ...(peer.stopped ? { stopped: true as const } : peer.behind ? { behind: true as const } : {}) })),
       working: this.working,
       trouble: this.trouble ?? (this.newer ? 'older-app' : this.notArriving ? 'not-arriving' : null)
     }
@@ -174,15 +202,29 @@ class Engine implements Sync {
     if (!this.place && !this.closed) {
       const found = await (this.options.places ?? foundPlaces)().catch(() => [])
       const places: SyncPlace[] = []
-      for (const place of found) places.push({ ...place, holds: await this.holds(place.path).catch(() => null) })
+      const newest = new Map<string, { place: SyncPlace; at: number }>()
+      for (const place of found) {
+        const holds = await within(this.holds(place.path).catch(() => null), HOLDS_MS)
+        const one = { ...place, holds: holds && holds.name }
+        places.push(one)
+        if (!holds) continue
+        // He changed folders there: only the one it goes through now is his notes.
+        const other = newest.get(holds.computer)
+        if (other && other.at >= holds.at) one.holds = null
+        else {
+          if (other) other.place.holds = null
+          newest.set(holds.computer, { place: one, at: holds.at })
+        }
+      }
       this.places = places
+      this.looked = true
       this.say()
     }
     return this.state()
   }
 
   /** The other computer whose notes are in a folder already. */
-  private async holds(path: string): Promise<string | null> {
+  private async holds(path: string): Promise<StateHead | null> {
     const folder = new CloudFolder(path)
     let newest: StateHead | null = null
     for (const id of await folder.computers()) {
@@ -191,7 +233,7 @@ class Engine implements Sync {
       const head = counter === undefined ? null : await headOf(await folder.readStart(4096, 'computers', id, stateName(counter))).catch(() => null)
       if (head && head.at > (newest?.at ?? -1)) newest = head
     }
-    return newest && newest.name
+    return newest
   }
 
   async start(folder: string, name: string): Promise<SyncState> {
@@ -215,6 +257,7 @@ class Engine implements Sync {
     this.unsent = true
     this.incoming.clear()
     this.trouble = null
+    this.checked = this.waits = false
     this.say()
     return this.state()
   }
@@ -226,6 +269,8 @@ class Engine implements Sync {
       this.versions.keepPlace(null, this.computer)
     }
     await this.pause()
+    // The other computer says so, instead of that all is the same.
+    if (this.folder && !this.closed) await within(this.folder.write(join('computers', this.computer), STOPPED, Buffer.from('')).catch(() => undefined), 3000)
     this.folder = null
     this.working = null
     this.trouble = null
@@ -304,11 +349,16 @@ class Engine implements Sync {
   /** True when there is more to do at once. */
   private async round(send: 'quiet' | 'now'): Promise<boolean> {
     let more = false
+    const timer = setTimeout(() => {
+      this.slowly = true
+      this.say()
+    }, SLOWLY_MS)
     try {
       await this.lookHere()
       const folder = this.folder!
       if (!this.prepared) {
         await this.wait(folder.prepare())
+        await this.wait(folder.remove('computers', this.computer, STOPPED))
         this.prepared = true
       }
       const own = await this.wait(this.ownStates(folder))
@@ -323,6 +373,9 @@ class Engine implements Sync {
       }
       if (await this.send(folder, own, send)) more = true
       this.trouble = null
+      this.checked = !more
+      this.waits = this.incoming.size > 0
+      this.findBehind()
     } catch (error) {
       more = false
       if (error instanceof Stopped || this.closed) return false
@@ -330,12 +383,28 @@ class Engine implements Sync {
       this.trouble = isFull(error) ? 'full' : isCloud(error) ? 'unreachable' : this.trouble
       if (!isFull(error) && !isCloud(error)) throw error
     } finally {
+      clearTimeout(timer)
+      this.slowly = false
       if (!this.closed) {
         this.tell(true)
         this.at(null)
       }
     }
     return more
+  }
+
+  /** Which of the others have not taken in what was sent. One that says the same has it, whether it has said so or not. */
+  private findBehind(): void {
+    for (const peer of Object.values(this.peers)) {
+      peer.behind = false
+      if (this.counter === 0 || (peer.has ?? 0) >= this.counter) continue
+      for (const [key, item] of this.versions.items) {
+        const kind = kindOf(key)
+        if (item.sent !== item.v || item.gone || (kind !== 'note' && kind !== 'entry') || item.bases.some((base) => base.of === peer.id && base.h === item.h)) continue
+        peer.behind = true
+        break
+      }
+    }
   }
 
   // ---------------------------------------------------------------- look: what changed here
@@ -557,6 +626,7 @@ class Engine implements Sync {
       if (id === this.computer) continue
       const names = await this.wait(folder.list('computers', id))
       const { here, away } = countersIn(names)
+      if (this.peers[id]) this.peers[id].stopped = names.includes(STOPPED)
       const had = this.incoming.get(id)?.counter ?? this.peers[id]?.taken ?? 0
       const newestAway = away[0]
       if (newestAway !== undefined && newestAway > Math.max(had, here[0] ?? 0)) folder.fetch('computers', id, stateName(newestAway))
@@ -580,7 +650,7 @@ class Engine implements Sync {
         }
         const { head } = read
         const before = this.peers[id]
-        this.peers[id] = { id, name: head.name, taken: before?.taken ?? 0, at: head.at, lastTakenAt: before?.lastTakenAt ?? null, was: head.was }
+        this.peers[id] = { id, name: head.name, taken: before?.taken ?? 0, at: head.at, lastTakenAt: before?.lastTakenAt ?? null, was: head.was, has: head.took[this.computer] ?? 0, stopped: names.includes(STOPPED) }
         this.versions.set('peers', this.peers)
         for (const item of read.items) item.from = id
         for (const sha of head.bad ?? []) this.again.add(sha)

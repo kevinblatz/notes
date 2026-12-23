@@ -63,6 +63,7 @@ import { canon } from '@shared/sync/canon'
 import { mergeConfig } from '@shared/sync/mergeLists'
 import { entriesToCsv } from '@shared/trades/csv'
 import { captionWith } from '@shared/pictureWords'
+import { orderKeys } from '@shared/trades/import/once'
 import { isLive } from '@shared/trades/query'
 import { newEntryData } from '@shared/trades/reader/apply'
 import { cleanLabel, isEmptyDay, isEmptyEntry, MAX_CAPTION, MAX_PARAGRAPH, MAX_SHOTS, sanitizeEntryData, tooLong } from '@shared/trades/sanitize'
@@ -243,10 +244,18 @@ export async function takeInJournal(): Promise<void> {
     }
   }
   const differs = changed.size > 0 || gone.size > 0
+  // A trade the same file brought on both computers is one now, maybe under the other's id: Undo of the import here means that one.
+  const under = new Map<string, string>()
+  const imported = [...gone].flatMap((id) => orderKeys(entryById(id, now)!.data).map((key) => [key, id] as const))
+  if (imported.length > 0) {
+    const holder = new Map(Object.values(entries).flatMap((entry) => orderKeys(entry.data).map((key) => [key, entry.id] as const)))
+    for (const [key, id] of imported) if (holder.has(key)) under.set(id, holder.get(key)!)
+  }
+  const nowUnder = (step: JournalUndo): JournalUndo => (step.kind === 'batch' && step.made.some((id) => under.has(id)) ? { ...step, made: [...new Set(step.made.map((id) => under.get(id) ?? id))] } : step)
   setTrades({
     ...(differs ? { entries, ...splitDayRecords(records) } : {}),
     // An Undo that puts back all of an earlier trade would take the other computer's words out with it.
-    ...(differs ? { undo: now.undo.filter((step) => !((step.kind === 'data' || step.kind === 'trash') && changed.has(step.id)) && !(step.kind === 'data' && gone.has(step.id))) } : {})
+    ...(differs ? { undo: now.undo.filter((step) => !((step.kind === 'data' || step.kind === 'trash') && changed.has(step.id)) && !(step.kind === 'data' && gone.has(step.id))).map(nowUnder) } : {})
   })
   takeInConfig(snapshot.config)
   if (gone.size > 0) dropPages((page) => (page.kind === 'entry' && gone.has(page.entryId)) || (page.kind === 'compare' && gone.has(page.pinnedId)))

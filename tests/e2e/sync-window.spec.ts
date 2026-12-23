@@ -164,6 +164,10 @@ test('the open note went to Trash there: the board shows; written on in that mom
   await comes(app, [{ trash: note!.id }])
   await expect(focusView(page)).toBeHidden()
   await expect(notes(page)).toHaveCount(0)
+  await expect(page.locator('.toast')).toContainText('"goes" was moved to Trash on your other computer.')
+  await page.getByRole('button', { name: 'Bring it back' }).click()
+  await expect(notes(page)).toHaveCount(1)
+  await comes(app, [{ trash: note!.id }])
 
   await writeNote(page, ['stays'])
   const [second] = await stored(app)
@@ -176,7 +180,7 @@ test('the open note went to Trash there: the board shows; written on in that mom
   await quit()
 })
 
-test('when nothing may come in: while he types, with a backup open; the panel itself is no reason', async () => {
+test('when nothing may come in: while he types, with a backup open; a panel with nothing open in it is no reason', async () => {
   const { app, page, quit } = await launch()
   await writeNote(page, ['some words'])
   expect((await settle(app)).busy).toBe(true)
@@ -189,6 +193,9 @@ test('when nothing may come in: while he types, with a backup open; the panel it
   await page.getByRole('button', { name: 'Close' }).click()
   await page.getByTestId('gear').click()
   await page.getByRole('menuitem', { name: 'Backup and import' }).click()
+  await expect(page.getByTestId('backup')).toBeVisible()
+  expect((await settle(app)).busy).toBe(false)
+  await page.evaluate(() => document.documentElement.toggleAttribute('data-backup-open', true))
   expect((await settle(app)).busy).toBe(true)
   await quit()
 })

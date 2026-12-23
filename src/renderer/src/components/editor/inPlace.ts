@@ -138,9 +138,20 @@ export function putInPlace(editor: Editor, content: unknown): void {
 
   const scroller = view.dom.closest<HTMLElement>('.focus-scroll')
   const anchor = scroller && scroller.scrollTop > 0 ? firstInSight(scroller, view.dom) : null
+  const block = anchor && blockAt(state.doc, view.posAtDOM(anchor.element, 0))
+  const next = block === null ? null : blockAt(tr.doc, placeAfter(state, tr, Math.min(block + 1, state.doc.content.size)))
   view.dispatch(tr)
-  // What he reads stays where it is on the screen.
-  if (scroller && anchor?.element.isConnected) scroller.scrollTop += anchor.element.getBoundingClientRect().top - anchor.top
+  if (!scroller || !anchor) return
+  // What he reads stays where it is on the screen. By its place in the note: the editor may have put
+  // another line into the very element it was in.
+  const now = next === null ? anchor.element : view.nodeDOM(next)
+  if (now instanceof HTMLElement && now.isConnected) scroller.scrollTop += now.getBoundingClientRect().top - anchor.top
+}
+
+/** Where the note's own block at `pos` begins. */
+function blockAt(doc: PMNode, pos: number): number | null {
+  const { index, offset } = doc.childBefore(Math.min(pos + 1, doc.content.size))
+  return index < doc.childCount ? offset : null
 }
 
 function firstInSight(scroller: HTMLElement, text: HTMLElement): { element: Element; top: number } | null {
