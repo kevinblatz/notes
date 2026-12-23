@@ -1721,7 +1721,8 @@ export function detachSnapshot(attachmentId: string): void {
 // ---------------------------------------------------------------- export
 
 /**
- * Write these entries (in this order) as CSV through the save dialog, each as its calendar sees it.
+ * Write these entries (in this order) as CSV through the save dialog, each as its calendar sees it,
+ * with the accounts he is looking at alone.
  * `both`: they are both calendars' (More › Export CSV), and the toast says so; a trade that stands in
  * both comes once for each, with that calendar's accounts, and counts as one.
  */
@@ -1735,7 +1736,7 @@ export async function exportCsv(entries: readonly Entry[], options: { both?: boo
   }
   try {
     const today = tradingDayAt(appNow(), config.profile.timeZone)
-    const result = await api.exportJournalCsv(entriesToCsv(list, config), `trades-${today}.csv`)
+    const result = await api.exportJournalCsv(entriesToCsv(list, config, config.ui.lens.scope), `trades-${today}.csv`)
     if ('canceled' in result) return
     toast(`Exported ${count} ${count === 1 ? 'entry' : 'entries'}${options.both ? ' from both calendars' : ''}`, { duration: 5000 })
     announce('Export finished.')

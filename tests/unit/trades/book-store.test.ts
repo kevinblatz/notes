@@ -510,6 +510,21 @@ describe('a trade with accounts in both calendars', () => {
     expect(lines.map((line) => [line[column('calendar')], line[column('account')], line[column('net')]]).sort()).toEqual([['Eval', 'Eval 1', '300.00'], ['Eval', 'Eval 2', '295.00'], ['Eval', 'not named', '50.00'], ['Funded', 'PA 1', '100.00']])
     expect(toast).toHaveBeenLastCalledWith('Exported 2 entries from both calendars', expect.anything())
   })
+
+  it('Export CSV under an account he chose: that account’s rows alone, so the money adds up to the list’s', async () => {
+    seed({ entries: [both(), trade('eval-1', 100, 5000)] })
+    const { config } = getTrades()
+    const chosen = both().data.legs.find((leg) => leg.accountId !== null)!.accountId!
+    setTrades({ config: { ...config, ui: { ...config.ui, lens: { ...config.ui.lens, scope: { type: 'accounts', accountIds: [chosen] } } } } })
+    await exportCsv(bothCalendarsUnderLens(), { both: true })
+    const [csv] = api.exportJournalCsv.mock.calls.at(-1) as [string]
+    const [head, ...lines] = csv.trim().split('\r\n').map((line) => line.split(',')) as [string[], ...string[][]]
+    const name = config.accounts.find((account) => account.id === chosen)!.name
+    expect(lines.length).toBeGreaterThan(0)
+    expect(new Set(lines.map((line) => line[head.indexOf('account')]))).toEqual(new Set([name]))
+    const made = lines.reduce((sum, line) => sum + Math.round(Number(line[head.indexOf('net')]) * 100), 0)
+    expect(made).toBe(lensSummary().net)
+  })
 })
 
 // ---------------------------------------------------------------- Ctrl+Z

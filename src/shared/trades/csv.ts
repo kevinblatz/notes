@@ -8,10 +8,10 @@
  * a leading apostrophe: his paragraphs are free text and must never run as one.
  */
 import { BOOK_NAME, bookOf } from './book'
-import { inNoFigure, isSaidOnly, legAccounts, legContracts, legNet, outcomeOf, planOf, pointsOf, realizedR } from './math'
+import { inNoFigure, inScope, isSaidOnly, legAccounts, legContracts, legNet, outcomeOf, planOf, pointsOf, realizedR } from './math'
 import { isLive, labelOf, sessionKey } from './query'
 import { clockText, journalClock, weekdayOf } from './time'
-import type { ClockMinutes, Entry, EntryData, JournalConfig, Leg, Phase } from './types'
+import type { ClockMinutes, Entry, EntryData, JournalConfig, Leg, Phase, Scope } from './types'
 
 type Cell = { text: string; number: boolean }
 
@@ -54,7 +54,7 @@ function write(cell: Cell): string {
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
 const TAKE_AGAIN = { yes: 'yes', change: 'with a change', no: 'no' } as const
 
-type Row = { entry: Entry; data: EntryData; leg: Leg | null; config: JournalConfig }
+type Row = { entry: Entry; data: EntryData; leg: Leg | null; config: JournalConfig; scope: Scope }
 
 const names = (ids: readonly string[], list: ReadonlyArray<{ id: string; name: string }>): Cell => text([...new Set(ids)].map((id) => list.find((item) => item.id === id)?.name ?? id).join('; '))
 const statesOf = (row: Row, phase: Phase | null): Cell => names(row.data.states.filter((state) => state.phase === phase).map((state) => state.id), row.config.states)
@@ -124,8 +124,8 @@ const COLUMNS: ReadonlyArray<readonly [string, (row: Row) => Cell]> = [
   ['points', ({ data }) => decimal(isSaidOnly(data) ? null : pointsOf(data))],
   // Something he watched and did not take has no result of his own, as everywhere in the journal;
   // nor has a trade only said (typed, or told to Q) until a file confirms it.
-  ['R', ({ data, config }) => decimal(inNoFigure(data) ? null : realizedR(data, { config }))],
-  ['outcome', ({ data, config }) => text(inNoFigure(data) ? null : outcomeOf(data, { config }))],
+  ['R', ({ data, config, scope }) => decimal(inNoFigure(data) ? null : realizedR(data, { config, scope }))],
+  ['outcome', ({ data, config, scope }) => text(inNoFigure(data) ? null : outcomeOf(data, { config, scope }))],
   ['trades in run', ({ data }) => tradesInRun(data)],
   // A run's winners and losers are its result: none while it is only said ("took 4-5 trades in the hour, 3 winners 1 loser").
   ['winners', ({ data }) => count(data.kind === 'run' && !isSaidOnly(data) ? data.winners : null)],
@@ -156,14 +156,18 @@ const COLUMNS: ReadonlyArray<readonly [string, (row: Row) => Cell]> = [
 
 export const CSV_COLUMNS: readonly string[] = COLUMNS.map(([name]) => name)
 
-/** The entries given (the ones showing), in their order. Drafts and trashed entries are never written. */
-export function entriesToCsv(entries: readonly Entry[], config: JournalConfig): string {
+/**
+ * The entries given (the ones showing), in their order. Drafts and trashed entries are never written.
+ * `scope`: the accounts he is looking at; the others' rows are left out, as their money is in the list.
+ */
+export function entriesToCsv(entries: readonly Entry[], config: JournalConfig, scope: Scope = { type: 'all' }): string {
   const lines = [CSV_COLUMNS.join(',')]
   for (const entry of entries) {
     if (!isLive(entry)) continue
-    const legs: Array<Leg | null> = entry.data.legs.length > 0 ? entry.data.legs : [null]
+    const seen = entry.data.legs.filter((leg) => inScope(leg, scope, config))
+    const legs: Array<Leg | null> = seen.length > 0 ? seen : [null]
     for (const leg of legs) {
-      const row: Row = { entry, data: entry.data, leg, config }
+      const row: Row = { entry, data: entry.data, leg, config, scope }
       lines.push(COLUMNS.map(([, cell]) => write(cell(row))).join(','))
     }
   }
