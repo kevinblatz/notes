@@ -412,14 +412,16 @@ test('a value picked with the wheel is kept when the app quits straight after', 
 test('solid while in use: the pointer and the keyboard decide, with a grace period and a short fade', async () => {
   const { app, page } = await start()
   await setPrefs(page, { windowOpacity: 0.6, opacitySolidOnHover: true, reducedMotion: 'off' })
-  // Nobody is at the notes. Said until it holds: a busy PC gives a new window the keyboard only after a while.
+  // Nobody is at the notes. Said until it holds: a busy PC gives a new window the keyboard only after a while,
+  // and a real mouse may lie where the window opened.
   await expect
     .poll(async () => {
       await windowEvent(app, 'blur')
       await pointer(page, false)
-      return requested(app)
+      await app.evaluate(() => (globalThis as unknown as { __tnTest: Handle }).__tnTest.windows.reportPointer('frame', false))
+      return opacity(app)
     })
-    .toBe(0.6)
+    .toMatchObject({ focused: false, pointerInside: false, preview: null, chosen: 0.6, requested: 0.6 })
   await expect.poll(async () => (await opacity(app)).fading).toBe(false)
   expect((await opacity(app)).applied).toBe(0.6)
   await expectNative(app, 0.6)

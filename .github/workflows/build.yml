@@ -58,6 +58,9 @@ jobs:
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "Could not change resolution: $_" }
           Add-Type -AssemblyName System.Windows.Forms
           [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          # Out of the way, on the taskbar: the notes count a mouse resting on their frame as being used.
+          [System.Windows.Forms.Cursor]::Position = [System.Drawing.Point]::new(960, 1075)
+          [System.Windows.Forms.Cursor]::Position
 
       - name: Install dependencies
         run: npm ci
@@ -143,6 +146,9 @@ jobs:
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "Could not change resolution: $_" }
           Add-Type -AssemblyName System.Windows.Forms
           [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          # Out of the way, on the taskbar: the notes count a mouse resting on their frame as being used.
+          [System.Windows.Forms.Cursor]::Position = [System.Drawing.Point]::new(960, 1075)
+          [System.Windows.Forms.Cursor]::Position
 
       - name: Install dependencies
         run: npm ci
